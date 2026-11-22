@@ -1,0 +1,32 @@
+error: a register served by read methods has no word: none of its fields is `wonce`, `rc`, or `rs`
+  --> tests/compile/module/fail_served_register_with_wonce.rs:7:35
+   |
+ 7 |             KEY @ 0x0 reset 0x0 { LOCK @ 0:8 rw + wonce; }
+   |                                   ^^^^
+...
+14 | #[sim_regs_macro::model(regs = kept_regs)]
+   | ------------------------------------------ in this attribute macro expansion
+   |
+   = note: this error originates in the macro `kept_regs` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: a register served by read methods has no word: none of its fields is `wonce`, `rc`, or `rs`
+  --> tests/compile/module/fail_served_register_with_wonce.rs:8:35
+   |
+ 8 |             CLR @ 0x4 reset 0x0 { F @ 0 ro + rc; }
+   |                                   ^
+...
+28 | #[sim_regs_macro::model(regs = kept_regs)]
+   | ------------------------------------------ in this attribute macro expansion
+   |
+   = note: this error originates in the macro `kept_regs` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: a register served by read methods has no word: none of its fields is `wonce`, `rc`, or `rs`
+  --> tests/compile/module/fail_served_register_with_wonce.rs:9:35
+   |
+ 9 |             SET @ 0x8 reset 0x0 { F @ 0 ro + rs; }
+   |                                   ^
+...
+42 | #[sim_regs_macro::model(regs = kept_regs)]
+   | ------------------------------------------ in this attribute macro expansion
+   |
+   = note: this error originates in the macro `kept_regs` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)

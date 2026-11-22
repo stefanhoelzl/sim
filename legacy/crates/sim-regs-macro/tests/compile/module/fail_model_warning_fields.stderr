@@ -1,0 +1,5 @@
+error: #[derive(ModelWarning)]: a model warning names its case only; this variant has fields
+ --> tests/compile/module/fail_model_warning_fields.rs:7:12
+  |
+7 |     Overrun(u8),
+  |            ^^^^

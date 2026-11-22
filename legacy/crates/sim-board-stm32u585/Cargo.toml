@@ -1,0 +1,31 @@
+[package]
+name = "sim-board-stm32u585"
+description = "STM32U585 SoC/board definition and board binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-board = { path = "../sim-board" }
+sim-types = { path = "../sim-types" }
+sim-machine = { path = "../sim-machine" }
+sim-periph = { path = "../sim-periph" }
+sim-armv8m-bus = { path = "../sim-armv8m-bus" }
+sim-periph-generic = { path = "../sim-periph-generic" }
+sim-periph-stm32 = { path = "../sim-periph-stm32" }
+sim-cortex-m = { path = "../sim-cortex-m" }
+
+[dev-dependencies]
+sim-loader = { path = "../sim-loader", features = ["test-elf"] }
+sim-iface = { path = "../sim-iface" }
+sim-semihost = { path = "../sim-semihost" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sim-profile = { path = "../sim-profile" }
+sim-gdb = { path = "../sim-gdb" }

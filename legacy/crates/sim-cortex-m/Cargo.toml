@@ -1,0 +1,32 @@
+[package]
+name = "sim-cortex-m"
+description = "Cortex-M core model: `CortexMSpec`, the register block, the exception model and halting debug, and the processor-internal registers (NVIC, SCB, SysTick, MPU, DWT, DCB, FPB, and others) of the core's window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-periph = { path = "../sim-periph" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+sim-ir = { path = "../sim-ir" }
+sim-isa-thumb = { path = "../sim-isa-thumb" }
+bytemuck.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The core bench (`sim_machine::CoreBench`) the unit tests run the core on.
+sim-machine = { path = "../sim-machine" }
+# The timeline checks (`sim_periph::time::check`) for the property tests of this crate's timelines.
+sim-periph = { path = "../sim-periph", features = ["check"] }
+proptest.workspace = true
+serde_json.workspace = true
+# The counting-allocator test of the interrupt lines' pulse rule (coding-guidelines.md "Runtime hygiene").
+allocation-counter.workspace = true
+# The compile tests of the configuration's range types.
+trybuild.workspace = true

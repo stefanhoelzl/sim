@@ -1,0 +1,6 @@
+blocks=0
+translations=0
+deliveries=5
+mmio=1
+timers=0
+commits=0

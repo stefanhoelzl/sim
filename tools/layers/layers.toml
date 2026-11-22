@@ -1,0 +1,40 @@
+# Allowed workspace-internal dependency edges (crate -> crates it may depend on).
+# Checked by tools/layers/check.py against `cargo metadata`. Changing this file needs human approval.
+[allowed]
+"sim-types" = []
+"sim-host" = []   # host platform ports: profiler clock (quanta), CPU name (sysinfo); crates.md (human 2026-10-28, platform-deps (a'))
+"sim-time" = ["sim-types"]
+"sim-periph" = ["sim-types", "sim-time", "sim-ir", "sim-isa"]
+"sim-regs-macro" = []
+"sim-machine-macro" = []   # proc-macro: #[derive(Composite)] (machine-description.md "Describe", "Limits")
+"sim-svd" = []
+"sim-armv8m-bus" = ["sim-types", "sim-periph"]   # Arm memory system Armv8mAhb5 (human 2026-11-17, OD4-3)
+"sim-iface" = ["sim-types", "sim-time", "sim-periph"]   # types of the external interfaces (uart.md, pin.md; human 2026-10-21)
+"sim-periph-stm32" = ["sim-types", "sim-time", "sim-periph", "sim-armv8m-bus", "sim-regs-macro", "sim-iface", "sim-machine"]   # sim-machine: dev-dependency, the L3 tests on `Harness` (human 2026-11-13: requirement tests on the machine's harness)
+"sim-periph-generic" = ["sim-types", "sim-time", "sim-periph", "sim-regs-macro", "sim-machine"]   # sim-machine: dev-dependency, the L3 tests on `Harness` (human 2026-11-13: requirement tests on the machine's harness)
+"sim-cortex-m" = ["sim-types", "sim-time", "sim-periph", "sim-armv8m-bus", "sim-regs-macro", "sim-ir", "sim-isa", "sim-isa-thumb", "sim-machine"]   # sim-machine: dev-dependency, the L3 tests on `Harness` (human 2026-11-13: requirement tests on the machine's harness)
+"sim-ir" = ["sim-types"]
+"sim-isa" = ["sim-types", "sim-ir"]
+"sim-isa-thumb" = ["sim-types", "sim-ir", "sim-isa", "sim-l1-format"]   # sim-l1-format: dev-dependency, the L1 vector replay in tests/thumb/vectors.rs (human 2026-10-26)
+"sim-engine" = ["sim-types", "sim-ir"]
+"sim-machine" = ["sim-types", "sim-time", "sim-periph", "sim-ir", "sim-isa", "sim-engine", "sim-machine-macro", "sim-profile", "sim-host"]   # sim-profile: the profiler (profiling.md "Concepts", human 2026-10-28)
+"sim-profile" = ["sim-types"]   # profiling data model and pprof (profiling.md "Concepts", human 2026-10-28)
+"sim-cli" = ["sim-types", "sim-profile"]   # the `sim` binary, `sim profile show` (profiling.md "Command line and library", human 2026-10-28)
+"sim-l1-format" = []   # serde only: the L1 vector format, a dev-dependency of sim-isa-thumb and a dependency of sim-harness (human 2026-10-26)
+"sim-loader" = ["sim-types"]
+"sim-semihost" = ["sim-types"]
+"sim-trace" = ["sim-types"]
+"sim-gdb" = ["sim-types", "sim-machine"]
+"sim-board" = ["sim-types", "sim-machine", "sim-periph", "sim-armv8m-bus", "sim-periph-generic", "sim-cortex-m", "sim-loader", "sim-semihost", "sim-gdb", "sim-profile"]   # board-independent part: Assembly, Board, cli (human 2026-10-29 armcm33-home (b)); sim-profile: --profile-views (profiling.md "Concepts", human 2026-10-28)
+"sim-board-stm32u585" = ["sim-board", "sim-types", "sim-machine", "sim-periph", "sim-armv8m-bus", "sim-iface", "sim-periph-stm32", "sim-periph-generic", "sim-cortex-m", "sim-loader", "sim-semihost", "sim-gdb", "sim-trace", "sim-profile"]   # sim-loader/sim-semihost/sim-gdb/sim-profile: dev-dependencies of its tests
+"sim-board-armcm33" = ["sim-board", "sim-machine", "sim-periph", "sim-armv8m-bus", "sim-periph-generic", "sim-cortex-m", "sim-loader", "sim-semihost", "sim-types"]   # generic ARMCM33 machine (human 2026-10-29 armcm33-home (b)); sim-loader/sim-semihost/sim-types: dev-dependencies (sim-types: the ARMCM33 configuration test reads the core through a probe, accepted at the review of K4, 67b4f3382)
+"sim-harness" = ["sim-types", "sim-machine", "sim-loader", "sim-trace", "sim-board-stm32u585", "sim-l1-format",
+    "sim-engine", "sim-cortex-m", "sim-periph", "sim-isa", "sim-isa-thumb", "sim-ir"]   # sim-l1-format: the L1 vector format; the rest are dev-dependencies of tests/l1_jit.rs (human 2026-10-26)
+"oracle-unicorn" = ["sim-types", "sim-harness", "sim-loader", "sim-semihost"]
+"sim-docs-tests" = ["sim-board", "sim-board-stm32u585", "sim-cortex-m", "sim-iface", "sim-machine", "sim-periph", "sim-armv8m-bus", "sim-periph-generic",
+    "sim-periph-stm32", "sim-regs-macro", "sim-types"]   # no library code: the Rust examples of specs/ and docs/ as doctests; dev-dependencies, the crates the examples use (human 2026-11-04 Doc-examples (b))
+
+[rules]
+unsafe_allowed = ["sim-engine"]
+harness_only = ["sim-harness", "oracle-unicorn", "sim-docs-tests"]   # no product crate may depend on these
+private_allowed = ["sim-periph", "sim-regs-macro", "sim-machine", "sim-machine-macro"]   # the crates whose .rs files may name a `__private` module: sim-periph defines `sim_periph::__private` and sim-regs-macro emits code that names it (ports.md "Generated code"); sim-machine names it for the framework items the machine takes from sim-periph, such as the test core, the clock anchoring, and the mapped memory, and defines its own `sim_machine::__private` (human 2026-11-05); sim-machine-macro names the latter: `#[derive(Composite)]` emits `impl ::sim_machine::__private::Register` (crates/sim-machine-macro/src/lib.rs; the human decided on 2026-11-16 that it stays in this list)

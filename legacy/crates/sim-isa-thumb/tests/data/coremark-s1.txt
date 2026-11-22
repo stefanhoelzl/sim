@@ -1,0 +1,1596 @@
+# Unique (encoding, ITSTATE) pairs of the bench S1-coremark.elf (u585 build, sha256 2f19e85bd42b34fa843d32167046fc6a30b9414482458ffd814e431e532aedfa),
+# from `arm-none-eabi-objdump -d` (data excluded). Columns: halfwords, ITSTATE, disassembly.
+005b	00	lsls r3, r3, #1
+0089	00	lsls r1, r1, #2
+0092	00	lsls r2, r2, #2
+0094	00	lsls r4, r2, #2
+009b	00	lsls r3, r3, #2
+00db	00	lsls r3, r3, #3
+012c	00	lsls r4, r5, #4
+0623	00	lsls r3, r4, #24
+0747	00	lsls r7, r0, #29
+0758	00	lsls r0, r3, #29
+0759	00	lsls r1, r3, #29
+0783	00	lsls r3, r0, #30
+0798	00	lsls r0, r3, #30
+079c	00	lsls r4, r3, #30
+07c2	00	lsls r2, r0, #31
+07da	00	lsls r2, r3, #31
+07dd	00	lsls r5, r3, #31
+0840	00	lsrs r0, r0, #1
+0852	00	lsrs r2, r2, #1
+085b	00	lsrs r3, r3, #1
+0864	00	lsrs r4, r4, #1
+087f	00	lsrs r7, r7, #1
+0892	00	lsrs r2, r2, #2
+089b	00	lsrs r3, r3, #2
+08a4	00	lsrs r4, r4, #2
+08bf	00	lsrs r7, r7, #2
+0912	00	lsrs r2, r2, #4
+091b	00	lsrs r3, r3, #4
+0923	00	lsrs r3, r4, #4
+0924	00	lsrs r4, r4, #4
+093f	00	lsrs r7, r7, #4
+0940	00	lsrs r0, r0, #5
+0943	00	lsrs r3, r0, #5
+095b	00	lsrs r3, r3, #5
+0a1a	00	lsrs r2, r3, #8
+0a3c	00	lsrs r4, r7, #8
+18c7	00	adds r7, r0, r3
+1967	00	adds r7, r4, r5
+1a20	00	subs r0, r4, r0
+1a89	00	subs r1, r1, r2
+1ac0	00	subs r0, r0, r3
+1b1b	00	subs r3, r3, r4
+1b9b	00	subs r3, r3, r6
+1c44	b8	addlt r4, r0, #1
+1c46	b8	addlt r6, r0, #1
+1c46	c8	addgt r6, r0, #1
+1c4a	00	adds r2, r1, #1
+1c53	00	adds r3, r2, #1
+1c69	00	adds r1, r5, #1
+1c93	00	adds r3, r2, #2
+1ca2	00	adds r2, r4, #2
+1d0c	00	adds r4, r1, #4
+1d29	00	adds r1, r5, #4
+1dac	00	adds r4, r5, #6
+1e45	00	subs r5, r0, #1
+1e62	00	subs r2, r4, #1
+1e6b	00	subs r3, r5, #1
+1e95	00	subs r5, r2, #2
+1e9d	00	subs r5, r3, #2
+1e9f	00	subs r7, r3, #2
+1ea7	00	subs r7, r4, #2
+1f0b	00	subs r3, r1, #4
+1f0c	00	subs r4, r1, #4
+1f0e	00	subs r6, r1, #4
+2000	00	movs r0, #0
+2001	00	movs r0, #1
+2002	00	movs r0, #2
+2003	00	movs r0, #3
+2004	00	movs r0, #4
+2005	00	movs r0, #5
+2007	08	moveq r0, #7
+2009	00	movs r0, #9
+2018	00	movs r0, #24
+2100	00	movs r1, #0
+2101	00	movs r1, #1
+2200	00	movs r2, #0
+2201	00	movs r2, #1
+2201	08	moveq r2, #1
+220a	00	movs r2, #10
+222d	00	movs r2, #45
+2300	00	movs r3, #0
+2300	08	moveq r3, #0
+2301	00	movs r3, #1
+2302	00	movs r3, #2
+2303	00	movs r3, #3
+2304	00	movs r3, #4
+2305	00	movs r3, #5
+2306	00	movs r3, #6
+2307	00	movs r3, #7
+230a	00	movs r3, #10
+2310	00	movs r3, #16
+232d	00	movs r3, #45
+2366	00	movs r3, #102
+2400	00	movs r4, #0
+2500	00	movs r5, #0
+2501	00	movs r5, #1
+2600	00	movs r6, #0
+2700	00	movs r7, #0
+2720	00	movs r7, #32
+2800	00	cmp r0, #0
+2804	00	cmp r0, #4
+2809	00	cmp r0, #9
+2900	00	cmp r1, #0
+2909	00	cmp r1, #9
+2920	00	cmp r1, #32
+2a00	00	cmp r2, #0
+2a09	00	cmp r2, #9
+2a20	00	cmp r2, #32
+2a21	00	cmp r2, #33
+2a2c	00	cmp r2, #44
+2b00	00	cmp r3, #0
+2b01	00	cmp r3, #1
+2b03	00	cmp r3, #3
+2b04	00	cmp r3, #4
+2b07	00	cmp r3, #7
+2b09	00	cmp r3, #9
+2b0e	00	cmp r3, #14
+2b25	00	cmp r3, #37
+2b2b	00	cmp r3, #43
+2b2c	00	cmp r3, #44
+2b2d	00	cmp r3, #45
+2b2e	00	cmp r3, #46
+2b30	00	cmp r3, #48
+2b6c	00	cmp r3, #108
+2c00	00	cmp r4, #0
+2c2c	00	cmp r4, #44
+2c2e	00	cmp r4, #46
+2d00	00	cmp r5, #0
+2d01	00	cmp r5, #1
+2e00	00	cmp r6, #0
+2f00	00	cmp r7, #0
+302d	00	adds r0, #45
+3101	00	adds r1, #1
+3104	00	adds r1, #4
+3201	00	adds r2, #1
+3204	00	adds r2, #4
+3301	00	adds r3, #1
+3401	00	adds r4, #1
+3501	00	adds r5, #1
+3701	00	adds r7, #1
+3801	00	subs r0, #1
+3901	00	subs r1, #1
+3a01	00	subs r2, #1
+3b01	00	subs r3, #1
+3b03	00	subs r3, #3
+3b2b	00	subs r3, #43
+3b30	00	subs r3, #48
+3d01	00	subs r5, #1
+3d02	00	subs r5, #2
+3f01	00	subs r7, #1
+4008	00	ands r0, r1
+400a	00	ands r2, r1
+400c	00	ands r4, r1
+400f	00	ands r7, r1
+4013	00	ands r3, r2
+4018	00	ands r0, r3
+4022	00	ands r2, r4
+402c	00	ands r4, r5
+402f	00	ands r7, r5
+4202	00	tst r2, r0
+424a	58	negpl r2, r1
+4251	00	negs r1, r2
+4252	b8	neglt r2, r2
+4284	00	cmp r4, r0
+4286	00	cmp r6, r0
+428a	00	cmp r2, r1
+428b	00	cmp r3, r1
+428c	00	cmp r4, r1
+428e	00	cmp r6, r1
+428f	00	cmp r7, r1
+4290	00	cmp r0, r2
+4291	00	cmp r1, r2
+4293	00	cmp r3, r2
+4294	00	cmp r4, r2
+4295	00	cmp r5, r2
+4296	00	cmp r6, r2
+4298	00	cmp r0, r3
+429a	00	cmp r2, r3
+429c	00	cmp r4, r3
+429d	00	cmp r5, r3
+42a0	00	cmp r0, r4
+42a1	00	cmp r1, r4
+42a2	00	cmp r2, r4
+42a6	00	cmp r6, r4
+42a7	00	cmp r7, r4
+42a8	00	cmp r0, r5
+42a9	00	cmp r1, r5
+42aa	00	cmp r2, r5
+42ae	00	cmp r6, r5
+42b3	00	cmp r3, r6
+42b4	00	cmp r4, r6
+42b5	00	cmp r5, r6
+42b8	00	cmp r0, r7
+42bd	00	cmp r5, r7
+4304	00	orrs r4, r0
+4313	00	orrs r3, r2
+4323	00	orrs r3, r4
+4401	00	add r1, r0
+4404	00	add r4, r0
+4405	00	add r5, r0
+4407	00	add r7, r0
+440a	00	add r2, r1
+440b	00	add r3, r1
+440e	00	add r6, r1
+4411	00	add r1, r2
+4413	00	add r3, r2
+441a	00	add r2, r3
+441c	00	add r4, r3
+4427	00	add r7, r4
+442c	00	add r4, r5
+4430	00	add r0, r6
+4432	00	add r2, r6
+443e	00	add r6, r7
+4441	00	add r1, r8
+4443	00	add r3, r8
+4444	00	add r4, r8
+444f	00	add r7, r9
+4461	00	add r1, ip
+4462	00	add r2, ip
+449e	00	add lr, r3
+44a3	00	add fp, r4
+44a6	00	add lr, r4
+44c4	00	add ip, r8
+4544	00	cmp r4, r8
+4547	00	cmp r7, r8
+4549	00	cmp r1, r9
+454b	00	cmp r3, r9
+454e	00	cmp r6, r9
+455b	00	cmp r3, fp
+455c	00	cmp r4, fp
+4563	00	cmp r3, ip
+4564	00	cmp r4, ip
+4567	00	cmp r7, ip
+4570	00	cmp r0, lr
+4571	00	cmp r1, lr
+4573	00	cmp r3, lr
+4584	00	cmp ip, r0
+4591	00	cmp r9, r2
+4596	00	cmp lr, r2
+4599	00	cmp r9, r3
+459c	00	cmp ip, r3
+45a0	00	cmp r8, r4
+45a3	00	cmp fp, r4
+45a4	00	cmp ip, r4
+45a9	00	cmp r9, r5
+45b0	00	cmp r8, r6
+45c1	00	cmp r9, r8
+45c4	00	cmp ip, r8
+45d8	00	cmp r8, fp
+45e0	00	cmp r8, ip
+45e6	00	cmp lr, ip
+4601	00	mov r1, r0
+4602	00	mov r2, r0
+4603	00	mov r3, r0
+4604	00	mov r4, r0
+4604	ac	movge r4, r0
+4605	00	mov r5, r0
+4606	00	mov r6, r0
+4606	ac	movge r6, r0
+4606	d4	movle r6, r0
+4607	00	mov r7, r0
+4608	00	mov r0, r1
+460a	00	mov r2, r1
+460a	18	movne r2, r1
+460b	00	mov r3, r1
+460c	00	mov r4, r1
+460d	00	mov r5, r1
+460e	00	mov r6, r1
+460f	00	mov r7, r1
+4611	00	mov r1, r2
+4613	00	mov r3, r2
+4614	00	mov r4, r2
+4615	00	mov r5, r2
+4616	00	mov r6, r2
+4617	00	mov r7, r2
+4618	00	mov r0, r3
+4619	00	mov r1, r3
+4619	08	moveq r1, r3
+461a	00	mov r2, r3
+461a	18	movne r2, r3
+461d	00	mov r5, r3
+461e	00	mov r6, r3
+461f	00	mov r7, r3
+4620	00	mov r0, r4
+4621	00	mov r1, r4
+4623	00	mov r3, r4
+4625	00	mov r5, r4
+4626	00	mov r6, r4
+4627	00	mov r7, r4
+4628	00	mov r0, r5
+4629	00	mov r1, r5
+462c	00	mov r4, r5
+462e	00	mov r6, r5
+4630	00	mov r0, r6
+4631	00	mov r1, r6
+4631	18	movne r1, r6
+4632	00	mov r2, r6
+4633	00	mov r3, r6
+4634	00	mov r4, r6
+4635	00	mov r5, r6
+4637	00	mov r7, r6
+4638	00	mov r0, r7
+4639	00	mov r1, r7
+463b	00	mov r3, r7
+463d	00	mov r5, r7
+463e	00	mov r6, r7
+4640	00	mov r0, r8
+4641	00	mov r1, r8
+4642	00	mov r2, r8
+4646	00	mov r6, r8
+4649	00	mov r1, r9
+4652	00	mov r2, sl
+4658	00	mov r0, fp
+465b	00	mov r3, fp
+4661	00	mov r1, ip
+4662	00	mov r2, ip
+4666	00	mov r6, ip
+4669	00	mov r1, sp
+4670	00	mov r0, lr
+4672	00	mov r2, lr
+4673	00	mov r3, lr
+4674	00	mov r4, lr
+4676	00	mov r6, lr
+4682	00	mov sl, r0
+4683	00	mov fp, r0
+4684	ac	movge ip, r0
+4686	00	mov lr, r0
+4686	ac	movge lr, r0
+4688	00	mov r8, r1
+4689	00	mov r9, r1
+468a	00	mov sl, r1
+468c	00	mov ip, r1
+4691	00	mov r9, r2
+4692	00	mov sl, r2
+4694	00	mov ip, r2
+4696	00	mov lr, r2
+4698	00	mov r8, r3
+4699	00	mov r9, r3
+469c	00	mov ip, r3
+469e	00	mov lr, r3
+46a0	00	mov r8, r4
+46b0	00	mov r8, r6
+46b6	00	mov lr, r6
+46b8	00	mov r8, r7
+46b9	00	mov r9, r7
+46bc	00	mov ip, r7
+46be	00	mov lr, r7
+46cb	00	mov fp, r9
+46d4	00	mov ip, sl
+46d9	00	mov r9, fp
+46e0	00	mov r8, ip
+46e2	00	mov sl, ip
+46e3	00	mov fp, ip
+46e6	00	mov lr, ip
+46e8	00	mov r8, sp
+46f0	00	mov r8, lr
+46f1	00	mov r9, lr
+46f2	00	mov sl, lr
+46f3	00	mov fp, lr
+46f4	00	mov ip, lr
+4770	00	bx lr
+47d0	00	blx sl
+4803	00	ldr r0, [pc, #12]
+4807	00	ldr r0, [pc, #28]
+4814	00	ldr r0, [pc, #80]
+4815	00	ldr r0, [pc, #84]
+481f	00	ldr r0, [pc, #124]
+4820	00	ldr r0, [pc, #128]
+4822	00	ldr r0, [pc, #136]
+4824	00	ldr r0, [pc, #144]
+4825	00	ldr r0, [pc, #148]
+4826	00	ldr r0, [pc, #152]
+482c	00	ldr r0, [pc, #176]
+4830	00	ldr r0, [pc, #192]
+4832	c8	ldrgt r0, [pc, #200]
+4832	d4	ldrle r0, [pc, #200]
+4836	00	ldr r0, [pc, #216]
+483a	00	ldr r0, [pc, #232]
+483e	00	ldr r0, [pc, #248]
+4846	00	ldr r0, [pc, #280]
+4848	00	ldr r0, [pc, #288]
+484c	00	ldr r0, [pc, #304]
+4852	00	ldr r0, [pc, #328]
+4859	00	ldr r0, [pc, #356]
+485a	00	ldr r0, [pc, #360]
+485b	00	ldr r0, [pc, #364]
+4862	00	ldr r0, [pc, #392]
+4865	00	ldr r0, [pc, #404]
+4866	00	ldr r0, [pc, #408]
+4896	00	ldr r0, [pc, #600]
+4903	00	ldr r1, [pc, #12]
+4904	00	ldr r1, [pc, #16]
+4905	00	ldr r1, [pc, #20]
+4907	00	ldr r1, [pc, #28]
+490e	00	ldr r1, [pc, #56]
+4913	00	ldr r1, [pc, #76]
+4915	00	ldr r1, [pc, #84]
+491f	00	ldr r1, [pc, #124]
+493b	00	ldr r1, [pc, #236]
+495a	00	ldr r1, [pc, #360]
+4a07	00	ldr r2, [pc, #28]
+4a0e	00	ldr r2, [pc, #56]
+4a0f	00	ldr r2, [pc, #60]
+4a14	00	ldr r2, [pc, #80]
+4a16	00	ldr r2, [pc, #88]
+4a1b	00	ldr r2, [pc, #108]
+4a50	00	ldr r2, [pc, #320]
+4aa0	00	ldr r2, [pc, #640]
+4b02	00	ldr r3, [pc, #8]
+4b04	00	ldr r3, [pc, #16]
+4b06	00	ldr r3, [pc, #24]
+4b07	00	ldr r3, [pc, #28]
+4b08	00	ldr r3, [pc, #32]
+4b0a	00	ldr r3, [pc, #40]
+4b12	00	ldr r3, [pc, #72]
+4b13	00	ldr r3, [pc, #76]
+4b14	00	ldr r3, [pc, #80]
+4b3b	00	ldr r3, [pc, #236]
+4b4e	00	ldr r3, [pc, #312]
+4b9e	00	ldr r3, [pc, #632]
+4c19	00	ldr r4, [pc, #100]
+4e24	00	ldr r6, [pc, #144]
+4e39	00	ldr r6, [pc, #228]
+4e3b	00	ldr r6, [pc, #236]
+4e68	00	ldr r6, [pc, #416]
+4e81	00	ldr r6, [pc, #516]
+4e8b	00	ldr r6, [pc, #556]
+6001	00	str r1, [r0, #0]
+6002	00	str r2, [r0, #0]
+6003	00	str r3, [r0, #0]
+6008	00	str r0, [r1, #0]
+6009	00	str r1, [r1, #0]
+600b	00	str r3, [r1, #0]
+600f	00	str r7, [r1, #0]
+6018	00	str r0, [r3, #0]
+6019	00	str r1, [r3, #0]
+601a	00	str r2, [r3, #0]
+6020	00	str r0, [r4, #0]
+6026	00	str r6, [r4, #0]
+6033	00	str r3, [r6, #0]
+603b	00	str r3, [r7, #0]
+603c	00	str r4, [r7, #0]
+603e	00	str r6, [r7, #0]
+6041	00	str r1, [r0, #4]
+6043	00	str r3, [r0, #4]
+604a	00	str r2, [r1, #4]
+604c	00	str r4, [r1, #4]
+6051	00	str r1, [r2, #4]
+6059	00	str r1, [r3, #4]
+6063	00	str r3, [r4, #4]
+6087	00	str r7, [r0, #8]
+60cb	00	str r3, [r1, #12]
+60cc	00	str r4, [r1, #12]
+60de	00	str r6, [r3, #12]
+610b	00	str r3, [r1, #16]
+610c	00	str r4, [r1, #16]
+6118	00	str r0, [r3, #16]
+614b	00	str r3, [r1, #20]
+614c	00	str r4, [r1, #20]
+618c	00	str r4, [r1, #24]
+6217	00	str r7, [r2, #32]
+6298	00	str r0, [r3, #40]
+62d1	00	str r1, [r2, #44]
+62d9	00	str r1, [r3, #44]
+665a	00	str r2, [r3, #100]
+6800	00	ldr r0, [r0, #0]
+6803	00	ldr r3, [r0, #0]
+6804	00	ldr r4, [r0, #0]
+6807	00	ldr r7, [r0, #0]
+680b	00	ldr r3, [r1, #0]
+680c	00	ldr r4, [r1, #0]
+6810	00	ldr r0, [r2, #0]
+6816	00	ldr r6, [r2, #0]
+6818	00	ldr r0, [r3, #0]
+6819	00	ldr r1, [r3, #0]
+681a	00	ldr r2, [r3, #0]
+681b	00	ldr r3, [r3, #0]
+681c	00	ldr r4, [r3, #0]
+681e	00	ldr r6, [r3, #0]
+6821	00	ldr r1, [r4, #0]
+6823	00	ldr r3, [r4, #0]
+6824	00	ldr r4, [r4, #0]
+6826	00	ldr r6, [r4, #0]
+6830	00	ldr r0, [r6, #0]
+6831	00	ldr r1, [r6, #0]
+6832	00	ldr r2, [r6, #0]
+6833	00	ldr r3, [r6, #0]
+6839	00	ldr r1, [r7, #0]
+6842	00	ldr r2, [r0, #4]
+6843	00	ldr r3, [r0, #4]
+684a	00	ldr r2, [r1, #4]
+684b	00	ldr r3, [r1, #4]
+6858	00	ldr r0, [r3, #4]
+685b	00	ldr r3, [r3, #4]
+685d	00	ldr r5, [r3, #4]
+685e	00	ldr r6, [r3, #4]
+6861	00	ldr r1, [r4, #4]
+6863	00	ldr r3, [r4, #4]
+686b	00	ldr r3, [r5, #4]
+6870	00	ldr r0, [r6, #4]
+688b	00	ldr r3, [r1, #8]
+68c1	00	ldr r1, [r0, #12]
+68cb	00	ldr r3, [r1, #12]
+68cc	00	ldr r4, [r1, #12]
+690b	00	ldr r3, [r1, #16]
+690c	00	ldr r4, [r1, #16]
+694b	00	ldr r3, [r1, #20]
+694c	00	ldr r4, [r1, #20]
+698c	00	ldr r4, [r1, #24]
+69c6	00	ldr r6, [r0, #28]
+6a0b	00	ldr r3, [r1, #32]
+6a44	00	ldr r4, [r0, #36]
+6b0b	00	ldr r3, [r1, #48]
+7003	00	strb r3, [r0, #0]
+701a	00	strb r2, [r3, #0]
+701a	18	strbne r2, [r3, #0]
+7023	18	strbne r3, [r4, #0]
+780b	00	ldrb r3, [r1, #0]
+7812	00	ldrb r2, [r2, #0]
+7813	00	ldrb r3, [r2, #0]
+781a	00	ldrb r2, [r3, #0]
+781b	00	ldrb r3, [r3, #0]
+7823	00	ldrb r3, [r4, #0]
+782d	00	ldrb r5, [r5, #0]
+7853	00	ldrb r3, [r2, #1]
+7863	00	ldrb r3, [r4, #1]
+7893	00	ldrb r3, [r2, #2]
+78a3	00	ldrb r3, [r4, #2]
+8003	00	strh r3, [r0, #0]
+800b	00	strh r3, [r1, #0]
+8034	00	strh r4, [r6, #0]
+804f	00	strh r7, [r1, #2]
+8720	00	strh r0, [r4, #56]
+8723	00	strh r3, [r4, #56]
+872b	00	strh r3, [r5, #56]
+8760	00	strh r0, [r4, #58]
+87a8	00	strh r0, [r5, #60]
+87e8	00	strh r0, [r5, #62]
+8f21	00	ldrh r1, [r4, #56]
+8f29	00	ldrh r1, [r5, #56]
+8fab	00	ldrh r3, [r5, #60]
+8feb	00	ldrh r3, [r5, #62]
+9001	00	str r0, [sp, #4]
+900c	00	str r0, [sp, #48]
+900d	00	str r0, [sp, #52]
+900e	00	str r0, [sp, #56]
+9100	00	str r1, [sp, #0]
+9101	00	str r1, [sp, #4]
+9103	00	str r1, [sp, #12]
+9200	00	str r2, [sp, #0]
+9201	00	str r2, [sp, #4]
+9205	00	str r2, [sp, #20]
+9300	00	str r3, [sp, #0]
+9301	00	str r3, [sp, #4]
+9303	00	str r3, [sp, #12]
+9304	00	str r3, [sp, #16]
+9305	00	str r3, [sp, #20]
+930c	00	str r3, [sp, #48]
+9401	00	str r4, [sp, #4]
+940b	00	str r4, [sp, #44]
+9607	00	str r6, [sp, #28]
+9700	00	str r7, [sp, #0]
+9703	00	str r7, [sp, #12]
+9707	00	str r7, [sp, #28]
+9801	00	ldr r0, [sp, #4]
+980b	00	ldr r0, [sp, #44]
+9901	00	ldr r1, [sp, #4]
+9902	00	ldr r1, [sp, #8]
+9908	00	ldr r1, [sp, #32]
+9909	00	ldr r1, [sp, #36]
+990b	00	ldr r1, [sp, #44]
+990c	00	ldr r1, [sp, #48]
+9a00	00	ldr r2, [sp, #0]
+9a01	00	ldr r2, [sp, #4]
+9a0a	00	ldr r2, [sp, #40]
+9b00	00	ldr r3, [sp, #0]
+9b01	00	ldr r3, [sp, #4]
+9b02	00	ldr r3, [sp, #8]
+9b03	00	ldr r3, [sp, #12]
+9b05	00	ldr r3, [sp, #20]
+9b0c	00	ldr r3, [sp, #48]
+9b0d	00	ldr r3, [sp, #52]
+9b13	00	ldr r3, [sp, #76]
+9c01	00	ldr r4, [sp, #4]
+9c04	00	ldr r4, [sp, #16]
+9d02	00	ldr r5, [sp, #8]
+9d10	00	ldr r5, [sp, #64]
+9e03	00	ldr r6, [sp, #12]
+9e05	00	ldr r6, [sp, #20]
+9f04	00	ldr r7, [sp, #16]
+9f07	00	ldr r7, [sp, #28]
+9f11	00	ldr r7, [sp, #68]
+a101	00	add r1, pc, #4
+a801	00	add r0, sp, #4
+a802	00	add r0, sp, #8
+a805	00	add r0, sp, #20
+a902	00	add r1, sp, #8
+a903	00	add r1, sp, #12
+a90a	00	add r1, sp, #40
+aa04	00	add r2, sp, #16
+aa16	00	add r2, sp, #88
+aa44	00	add r2, sp, #272
+ab0f	00	add r3, sp, #60
+ab12	00	add r3, sp, #72
+ab16	00	add r3, sp, #88
+ac09	00	add r4, sp, #36
+ae01	00	add r6, sp, #4
+af09	00	add r7, sp, #36
+b002	00	add sp, #8
+b003	00	add sp, #12
+b004	00	add sp, #16
+b005	00	add sp, #20
+b007	00	add sp, #28
+b009	00	add sp, #36
+b013	00	add sp, #76
+b017	00	add sp, #92
+b043	00	add sp, #268
+b082	00	sub sp, #8
+b083	00	sub sp, #12
+b085	00	sub sp, #20
+b087	00	sub sp, #28
+b089	00	sub sp, #36
+b093	00	sub sp, #76
+b097	00	sub sp, #92
+b0c3	00	sub sp, #268
+b10b	00	cbz r3, 800095a <core_list_mergesort+0x36>
+b118	00	cbz r0, 800090c <core_list_find+0x30>
+b126	00	cbz r6, 8000af0 <core_bench_list+0x7c>
+b12a	00	cbz r2, 8000782 <cmp_idx+0xe>
+b12f	00	cbz r7, 80009e8 <core_list_mergesort+0xc4>
+b138	00	cbz r0, 8000922 <core_list_reverse+0x12>
+b140	00	cbz r0, 800090c <core_list_find+0x30>
+b144	00	cbz r4, 8000c48 <core_bench_list+0x1d4>
+b14b	00	cbz r3, 8000302 <fmt_uint+0x52>
+b14c	00	cbz r4, 8000c04 <core_bench_list+0x190>
+b157	00	cbz r7, 8000a3e <core_list_mergesort+0x11a>
+b158	00	cbz r0, 80005a2 <bench_exit+0x1e>
+b164	00	cbz r4, 8000d44 <core_list_init+0xe8>
+b173	00	cbz r3, 8001160 <main+0x3c0>
+b178	00	cbz r0, 800090c <core_list_find+0x30>
+b17b	00	cbz r3, 8001ae8 <core_bench_state+0x98>
+b182	00	cbz r2, 80010e8 <main+0x348>
+b183	00	cbz r3, 8000b4e <core_bench_list+0xda>
+b1a0	00	cbz r0, 80013f0 <matrix_add_const+0x2c>
+b1bb	00	cbz r3, 800191c <core_state_transition+0xa4>
+b1be	00	cbz r6, 8000d9c <iterate+0x3c>
+b1c0	00	cbz r0, 80013c0 <matrix_mul_const+0x34>
+b1d3	00	cbz r3, 8001968 <core_state_transition+0xf0>
+b1e0	00	cbz r0, 8001430 <matrix_mul_vect+0x3c>
+b1f1	00	cbz r1, 8000d44 <core_list_init+0xe8>
+b200	00	sxth r0, r0
+b220	00	sxth r0, r4
+b230	00	sxth r0, r6
+b23f	00	sxth r7, r7
+b280	00	uxth r0, r0
+b289	00	uxth r1, r1
+b28d	00	uxth r5, r1
+b28f	00	uxth r7, r1
+b290	00	uxth r0, r2
+b292	00	uxth r2, r2
+b299	00	uxth r1, r3
+b29a	00	uxth r2, r3
+b29b	00	uxth r3, r3
+b2a0	00	uxth r0, r4
+b2a4	00	uxth r4, r4
+b2b6	00	uxth r6, r6
+b2bf	00	uxth r7, r7
+b2c9	00	uxtb r1, r1
+b2d1	00	uxtb r1, r2
+b2d2	00	uxtb r2, r2
+b2e4	00	uxtb r4, r4
+b303	00	cbz r3, 8001160 <main+0x3c0>
+b32c	00	cbz r4, 8000a04 <core_list_mergesort+0xe0>
+b33b	00	cbz r3, 80018d4 <core_state_transition+0x5c>
+b348	00	cbz r0, 8001388 <matrix_sum+0x5c>
+b34b	00	cbz r3, 80009f2 <core_list_mergesort+0xce>
+b34c	00	cbz r4, 8001a4a <core_state_transition+0x1d2>
+b378	00	cbz r0, 8001496 <matrix_mul_matrix+0x62>
+b3a8	00	cbz r0, 8001506 <matrix_mul_matrix_bitextract+0x6e>
+b3bd	00	cbz r5, 8000332 <fmt_uint+0x82>
+b40f	00	push {r0, r1, r2, r3}
+b500	00	push {lr}
+b508	00	push {r3, lr}
+b510	00	push {r4, lr}
+b530	00	push {r4, r5, lr}
+b570	00	push {r4, r5, r6, lr}
+b5f0	00	push {r4, r5, r6, r7, lr}
+b903	00	cbnz r3, 80007f2 <calc_func+0x42>
+b905	00	cbnz r5, 8000d96 <iterate+0x36>
+b910	00	cbnz r0, 80008ec <core_list_find+0x10>
+b94c	00	cbnz r4, 800069c <plat_dma_m2m_start+0x1c>
+b9d3	00	cbnz r3, 8000e9c <main+0xfc>
+bd00	00	pop {pc}
+bd10	00	pop {r4, pc}
+bd30	00	pop {r4, r5, pc}
+bd70	00	pop {r4, r5, r6, pc}
+bdf0	00	pop {r4, r5, r6, r7, pc}
+beab	00	bkpt 0x00ab
+bf00	00	nop
+bf08	00	it eq
+bf18	00	it ne
+bf1c	00	itt ne
+bf58	00	it pl
+bf98	00	it ls
+bfac	00	ite ge
+bfb8	00	it lt
+bfd4	00	ite le
+d001	00	beq.n 800031a <fmt_uint+0x6a>
+d002	00	beq.n 8001594 <matrix_test+0x8c>
+d005	00	beq.n 8000c20 <core_bench_list+0x1ac>
+d00a	00	beq.n 8000fd6 <main+0x236>
+d00c	00	beq.n 80015dc <matrix_test+0xd4>
+d00d	00	beq.n 800137a <matrix_sum+0x4e>
+d012	00	beq.n 8000992 <core_list_mergesort+0x6e>
+d018	00	beq.n 8000b52 <core_bench_list+0xde>
+d01d	00	beq.n 8000816 <calc_func+0x66>
+d021	00	beq.n 8000338 <fmt_uint+0x88>
+d022	00	beq.n 8001986 <core_state_transition+0x10e>
+d023	00	beq.n 8001830 <core_init_state+0x6c>
+d024	00	beq.n 8000d00 <core_list_init+0xa4>
+d026	00	beq.n 8000a60 <core_list_mergesort+0x13c>
+d031	00	beq.n 80009f2 <core_list_mergesort+0xce>
+d038	00	beq.n 8000b3a <core_bench_list+0xc6>
+d03c	00	beq.n 8001a40 <core_state_transition+0x1c8>
+d041	00	beq.n 8000c20 <core_bench_list+0x1ac>
+d045	00	beq.n 8000b36 <core_bench_list+0xc2>
+d049	00	beq.n 8001a2a <core_state_transition+0x1b2>
+d04b	00	beq.n 8001326 <core_init_matrix+0xd2>
+d04c	00	beq.n 8001010 <main+0x270>
+d052	00	beq.n 80019dc <core_state_transition+0x164>
+d054	00	beq.n 8001318 <core_init_matrix+0xc4>
+d071	00	beq.n 8000a1c <core_list_mergesort+0xf8>
+d073	00	beq.n 8000468 <vformat.constprop.0+0x11c>
+d077	00	beq.n 8000a68 <core_list_mergesort+0x144>
+d078	00	beq.n 8000460 <vformat.constprop.0+0x114>
+d07b	00	beq.n 800104e <main+0x2ae>
+d082	00	beq.n 80018a8 <core_state_transition+0x30>
+d084	00	beq.n 80018a8 <core_state_transition+0x30>
+d0d5	00	beq.n 8000368 <vformat.constprop.0+0x1c>
+d0e0	00	beq.n 80009f0 <core_list_mergesort+0xcc>
+d0e7	00	beq.n 8000a04 <core_list_mergesort+0xe0>
+d0ed	00	beq.n 8000e6a <main+0xca>
+d0f5	00	beq.n 8000986 <core_list_mergesort+0x62>
+d0fb	00	beq.n 80003b0 <vformat.constprop.0+0x64>
+d103	00	bne.n 80003b8 <vformat.constprop.0+0x6c>
+d118	00	bne.n 8000810 <calc_func+0x60>
+d146	00	bne.n 80009fe <core_list_mergesort+0xda>
+d176	00	bne.n 8000f20 <main+0x180>
+d177	00	bne.n 8000a6e <core_list_mergesort+0x14a>
+d186	00	bne.n 8001932 <core_state_transition+0xba>
+d18d	00	bne.n 8000938 <core_list_mergesort+0x14>
+d1a6	00	bne.n 8000944 <core_list_mergesort+0x20>
+d1be	00	bne.n 8000ba8 <core_bench_list+0x134>
+d1d9	00	bne.n 80014b4 <matrix_mul_matrix_bitextract+0x1c>
+d1da	00	bne.n 80007f2 <calc_func+0x42>
+d1db	00	bne.n 80017e8 <core_init_state+0x24>
+d1de	00	bne.n 8000cbe <core_list_init+0x62>
+d1df	00	bne.n 8001450 <matrix_mul_matrix+0x1c>
+d1e4	00	bne.n 8001932 <core_state_transition+0xba>
+d1e6	00	bne.n 80014bc <matrix_mul_matrix_bitextract+0x24>
+d1e7	00	bne.n 80018ec <core_state_transition+0x74>
+d1e8	00	bne.n 8000d6e <iterate+0xe>
+d1e9	00	bne.n 80009a6 <core_list_mergesort+0x82>
+d1ec	00	bne.n 8001458 <matrix_mul_matrix+0x24>
+d1ed	00	bne.n 800139a <matrix_mul_const+0xe>
+d1ee	00	bne.n 800140a <matrix_mul_vect+0x16>
+d1ef	00	bne.n 80014c2 <matrix_mul_matrix_bitextract+0x2a>
+d1f0	00	bne.n 80013d0 <matrix_add_const+0xc>
+d1f1	00	bne.n 800135e <matrix_sum+0x32>
+d1f2	00	bne.n 80015c2 <matrix_test+0xba>
+d1f3	00	bne.n 8000362 <vformat.constprop.0+0x16>
+d1f4	00	bne.n 8000a28 <core_list_mergesort+0x104>
+d1f5	00	bne.n 8000bf0 <core_bench_list+0x17c>
+d1f6	00	bne.n 80004ee <vformat.constprop.0+0x1a2>
+d1f7	00	bne.n 800031c <fmt_uint+0x6c>
+d1f8	00	bne.n 80008e8 <core_list_find+0xc>
+d1f9	00	bne.n 8000262 <Reset_Handler+0x1a>
+d1fb	00	bne.n 8000286 <Reset_Handler+0x3e>
+d208	00	bcs.n 800185a <core_init_state+0x96>
+d20b	00	bcs.n 800028e <Reset_Handler+0x46>
+d20c	00	bcs.n 8001aca <core_bench_state+0x7a>
+d20d	00	bcs.n 800026e <Reset_Handler+0x26>
+d216	00	bcs.n 80008aa <core_list_insert_new+0x3e>
+d21e	00	bcs.n 8001844 <core_init_state+0x80>
+d2db	00	bcs.n 80002f4 <fmt_uint+0x44>
+d2f1	00	bcs.n 80002ce <fmt_uint+0x1e>
+d3c4	00	bcc.n 8001ab0 <core_bench_state+0x60>
+d3e0	00	bcc.n 8001688 <matrix_test+0x180>
+d3f0	00	bcc.n 80010c8 <main+0x328>
+d3f1	00	bcc.n 800169e <matrix_test+0x196>
+d3f6	00	bcc.n 8001ab2 <core_bench_state+0x62>
+d3f8	00	bcc.n 8001732 <matrix_test+0x22a>
+d459	00	bmi.n 8000f06 <main+0x166>
+d4ac	00	bmi.n 8000f6a <main+0x1ca>
+d503	00	bpl.n 80007c4 <calc_func+0x14>
+d505	00	bpl.n 8000e62 <main+0xc2>
+d507	00	bpl.n 8000e4e <main+0xae>
+d510	00	bpl.n 8000fd6 <main+0x236>
+d511	00	bpl.n 800113c <main+0x39c>
+d512	00	bpl.n 80010e8 <main+0x348>
+d513	00	bpl.n 8001114 <main+0x374>
+d514	00	bpl.n 8001004 <main+0x264>
+d5a6	00	bpl.n 800113c <main+0x39c>
+d80b	00	bhi.n 80003aa <vformat.constprop.0+0x5e>
+d813	00	bhi.n 8001b56 <get_seed_32+0x2e>
+d835	00	bhi.n 800185e <core_init_state+0x9a>
+d83d	00	bhi.n 8001868 <core_init_state+0xa4>
+d86c	00	bhi.n 800196e <core_state_transition+0xf6>
+d8c9	00	bhi.n 8000368 <vformat.constprop.0+0x1c>
+d8cb	00	bhi.n 8000368 <vformat.constprop.0+0x1c>
+d8e0	00	bhi.n 80016e2 <matrix_test+0x1da>
+d8f1	00	bhi.n 8000d18 <core_list_init+0xbc>
+d8f8	00	bhi.n 8001270 <core_init_matrix+0x1c>
+d8f9	00	bhi.n 800030e <fmt_uint+0x5e>
+d905	00	bls.n 800032c <fmt_uint+0x7c>
+d908	00	bls.n 8001afe <core_bench_state+0xae>
+d909	00	bls.n 8000cfc <core_list_init+0xa0>
+d90b	00	bls.n 8000cfc <core_list_init+0xa0>
+d90c	00	bls.n 8001960 <core_state_transition+0xe8>
+d90d	00	bls.n 8001714 <matrix_test+0x20c>
+d910	00	bls.n 80008aa <core_list_insert_new+0x3e>
+d924	00	bls.n 8000f30 <main+0x190>
+d939	00	bls.n 8001848 <core_init_state+0x84>
+d956	00	bls.n 8000d50 <core_list_init+0xf4>
+d95a	00	bls.n 8000d50 <core_list_init+0xf4>
+d974	00	bls.n 80019b6 <core_state_transition+0x13e>
+d976	00	bls.n 8000460 <vformat.constprop.0+0x114>
+d97b	00	bls.n 8001184 <main+0x3e4>
+d983	00	bls.n 8001910 <core_state_transition+0x98>
+d9f3	00	bls.n 8000392 <vformat.constprop.0+0x46>
+d9f4	00	bls.n 80019b8 <core_state_transition+0x140>
+da05	00	bge.n 8000b9c <core_bench_list+0x128>
+dac8	00	bge.n 8000aa0 <core_bench_list+0x2c>
+daee	00	bge.n 800134c <matrix_sum+0x20>
+daf0	00	bge.n 80015b4 <matrix_test+0xac>
+db09	00	blt.n 80008f8 <core_list_find+0x1c>
+db10	00	blt.n 8000b18 <core_bench_list+0xa4>
+dcb4	00	bgt.n 80009b6 <core_list_mergesort+0x92>
+dcdc	00	bgt.n 8000966 <core_list_mergesort+0x42>
+dcfa	00	bgt.n 8000950 <core_list_mergesort+0x2c>
+dd05	00	ble.n 8000b6e <core_bench_list+0xfa>
+dd06	00	ble.n 80009d6 <core_list_mergesort+0xb2>
+dd09	00	ble.n 800031a <fmt_uint+0x6a>
+dd22	00	ble.n 80009ac <core_list_mergesort+0x88>
+dd2f	00	ble.n 8000a42 <core_list_mergesort+0x11e>
+dd35	00	ble.n 8000a58 <core_list_mergesort+0x134>
+dd4a	00	ble.n 8000a4c <core_list_mergesort+0x128>
+ddef	00	ble.n 800168e <matrix_test+0x186>
+deff	00	udf #255
+e000	00	b.n 8000918 <core_list_reverse+0x8>
+e001	00	b.n 8000904 <core_list_find+0x28>
+e002	00	b.n 8000956 <core_list_mergesort+0x32>
+e003	00	b.n 8000316 <fmt_uint+0x66>
+e004	00	b.n 8000a08 <core_list_mergesort+0xe4>
+e005	00	b.n 800036e <vformat.constprop.0+0x22>
+e006	00	b.n 80015c2 <matrix_test+0xba>
+e007	00	b.n 800169e <matrix_test+0x196>
+e008	00	b.n 800135e <matrix_sum+0x32>
+e009	00	b.n 8000b2c <core_bench_list+0xb8>
+e012	00	b.n 800090e <core_list_find+0x32>
+e014	00	b.n 80009b0 <core_list_mergesort+0x8c>
+e017	00	b.n 8000f9a <main+0x1fa>
+e023	00	b.n 8000f4e <main+0x1ae>
+e040	00	b.n 8000c14 <core_bench_list+0x1a0>
+e606	00	b.n 8000df8 <main+0x58>
+e6bc	00	b.n 8000f4e <main+0x1ae>
+e6c2	00	b.n 8000f4e <main+0x1ae>
+e6c8	00	b.n 8000f4e <main+0x1ae>
+e6e7	00	b.n 8000df8 <main+0x58>
+e71f	00	b.n 8000368 <vformat.constprop.0+0x1c>
+e722	00	b.n 8000368 <vformat.constprop.0+0x1c>
+e732	00	b.n 8000368 <vformat.constprop.0+0x1c>
+e741	00	b.n 80018d4 <core_state_transition+0x5c>
+e742	00	b.n 8000368 <vformat.constprop.0+0x1c>
+e747	00	b.n 80018d4 <core_state_transition+0x5c>
+e751	00	b.n 8000368 <vformat.constprop.0+0x1c>
+e752	00	b.n 80018d4 <core_state_transition+0x5c>
+e754	00	b.n 80018d4 <core_state_transition+0x5c>
+e756	00	b.n 8000368 <vformat.constprop.0+0x1c>
+e75d	00	b.n 80018d4 <core_state_transition+0x5c>
+e764	00	b.n 800104e <main+0x2ae>
+e767	00	b.n 8000368 <vformat.constprop.0+0x1c>
+e76c	00	b.n 8001082 <main+0x2e2>
+e771	00	b.n 8000b2c <core_bench_list+0xb8>
+e776	00	b.n 80018d4 <core_state_transition+0x5c>
+e77b	00	b.n 80018d4 <core_state_transition+0x5c>
+e77d	00	b.n 8000970 <core_list_mergesort+0x4c>
+e77e	00	b.n 800108c <main+0x2ec>
+e780	00	b.n 8000e32 <main+0x92>
+e788	00	b.n 8000382 <vformat.constprop.0+0x36>
+e793	00	b.n 8000b5c <core_bench_list+0xe8>
+e798	00	b.n 8000e52 <main+0xb2>
+e7a0	00	b.n 8001968 <core_state_transition+0xf0>
+e7a7	00	b.n 80009b0 <core_list_mergesort+0x8c>
+e7ac	00	b.n 8000cb0 <core_list_init+0x54>
+e7b0	00	b.n 8000ab4 <core_bench_list+0x40>
+e7b2	00	b.n 80018d4 <core_state_transition+0x5c>
+e7b4	00	b.n 8001290 <core_init_matrix+0x3c>
+e7b7	00	b.n 8001160 <main+0x3c0>
+e7b9	00	b.n 8000f8a <main+0x1ea>
+e7bc	00	b.n 8000ab4 <core_bench_list+0x40>
+e7be	00	b.n 8000ab4 <core_bench_list+0x40>
+e7c3	00	b.n 8000ba8 <core_bench_list+0x134>
+e7c5	00	b.n 8000962 <core_list_mergesort+0x3e>
+e7c6	00	b.n 80002c6 <fmt_uint+0x16>
+e7c9	00	b.n 80017fc <core_init_state+0x38>
+e7ca	00	b.n 80019e0 <core_state_transition+0x168>
+e7cd	00	b.n 8000bc8 <core_bench_list+0x154>
+e7ce	00	b.n 80009f6 <core_list_mergesort+0xd2>
+e7cf	00	b.n 80019e0 <core_state_transition+0x168>
+e7d0	00	b.n 8000af0 <core_bench_list+0x7c>
+e7d1	00	b.n 80019e0 <core_state_transition+0x168>
+e7d4	00	b.n 80019e0 <core_state_transition+0x168>
+e7d6	00	b.n 80019e0 <core_state_transition+0x168>
+e7d8	00	b.n 80007f4 <calc_func+0x44>
+e7d9	00	b.n 8001618 <matrix_test+0x110>
+e7db	00	b.n 80009bc <core_list_mergesort+0x98>
+e7dd	00	b.n 8000300 <fmt_uint+0x50>
+e7de	00	b.n 800116e <main+0x3ce>
+e7e5	00	b.n 80012f8 <core_init_matrix+0xa4>
+e7e9	00	b.n 80009bc <core_list_mergesort+0x98>
+e7ea	00	b.n 8000d1a <core_list_init+0xbe>
+e7ee	00	b.n 80007f4 <calc_func+0x44>
+e7f2	00	b.n 800058c <bench_exit+0x8>
+e7f3	00	b.n 8000a2a <core_list_mergesort+0x106>
+e7f8	00	b.n 80009e2 <core_list_mergesort+0xbe>
+e7fc	00	b.n 800059c <bench_exit+0x18>
+e8bd 4010	00	ldmia.w sp!, {r4, lr}
+e8bd 47f0	00	ldmia.w sp!, {r4, r5, r6, r7, r8, r9, sl, lr}
+e8bd 81f0	00	ldmia.w sp!, {r4, r5, r6, r7, r8, pc}
+e8bd 83f0	00	ldmia.w sp!, {r4, r5, r6, r7, r8, r9, pc}
+e8bd 87f0	00	ldmia.w sp!, {r4, r5, r6, r7, r8, r9, sl, pc}
+e8bd 8ff0	00	ldmia.w sp!, {r4, r5, r6, r7, r8, r9, sl, fp, pc}
+e8df f000	00	tbb [pc, r0]
+e8df f003	00	tbb [pc, r3]
+e92d 41f0	00	stmdb sp!, {r4, r5, r6, r7, r8, lr}
+e92d 43f0	00	stmdb sp!, {r4, r5, r6, r7, r8, r9, lr}
+e92d 47f0	00	stmdb sp!, {r4, r5, r6, r7, r8, r9, sl, lr}
+e92d 4ff0	00	stmdb sp!, {r4, r5, r6, r7, r8, r9, sl, fp, lr}
+e9c0 550e	00	strd r5, r5, [r0, #56]
+e9c1 3200	00	strd r3, r2, [r1]
+e9c9 4202	00	strd r4, r2, [r9, #8]
+e9cd 1202	00	strd r1, r2, [sp, #8]
+e9cd 4500	00	strd r4, r5, [sp]
+e9cd c701	00	strd ip, r7, [sp, #4]
+e9cd ce01	00	strd ip, lr, [sp, #4]
+e9cd e301	00	strd lr, r3, [sp, #4]
+e9d0 2301	00	ldrd r2, r3, [r0, #4]
+e9d0 3100	00	ldrd r3, r1, [r0]
+e9d1 3200	00	ldrd r3, r2, [r1]
+e9d3 9200	00	ldrd r9, r2, [r3]
+e9d5 1005	00	ldrd r1, r0, [r5, #20]
+e9dd 2303	00	ldrd r2, r3, [sp, #12]
+e9dd 3902	00	ldrd r3, r9, [sp, #8]
+e9dd 4500	00	ldrd r4, r5, [sp]
+ea02 020c	00	and.w r2, r2, ip
+ea02 020e	00	and.w r2, r2, lr
+ea03 030c	00	and.w r3, r3, ip
+ea03 030e	00	and.w r3, r3, lr
+ea04 040c	00	and.w r4, r4, ip
+ea04 0700	00	and.w r7, r4, r0
+ea04 0702	00	and.w r7, r4, r2
+ea04 0703	00	and.w r7, r4, r3
+ea07 0402	00	and.w r4, r7, r2
+ea07 0403	00	and.w r4, r7, r3
+ea40 0043	00	orr.w r0, r0, r3, lsl #1
+ea40 2003	00	orr.w r0, r0, r3, lsl #8
+ea42 0244	00	orr.w r2, r2, r4, lsl #1
+ea42 0283	00	orr.w r2, r2, r3, lsl #2
+ea42 1200	00	orr.w r2, r2, r0, lsl #4
+ea42 1204	00	orr.w r2, r2, r4, lsl #4
+ea42 2203	00	orr.w r2, r2, r3, lsl #8
+ea42 4204	00	orr.w r2, r2, r4, lsl #16
+ea43 030a	00	orr.w r3, r3, sl
+ea43 0342	00	orr.w r3, r3, r2, lsl #1
+ea43 0382	00	orr.w r3, r3, r2, lsl #2
+ea43 1302	00	orr.w r3, r3, r2, lsl #4
+ea43 1305	00	orr.w r3, r3, r5, lsl #4
+ea44 0448	00	orr.w r4, r4, r8, lsl #1
+ea44 044e	00	orr.w r4, r4, lr, lsl #1
+ea44 0483	00	orr.w r4, r4, r3, lsl #2
+ea44 0487	00	orr.w r4, r4, r7, lsl #2
+ea44 1407	00	orr.w r4, r4, r7, lsl #4
+ea44 2406	00	orr.w r4, r4, r6, lsl #8
+ea44 2407	00	orr.w r4, r4, r7, lsl #8
+ea47 0444	00	orr.w r4, r7, r4, lsl #1
+ea47 0484	00	orr.w r4, r7, r4, lsl #2
+ea47 0744	00	orr.w r7, r7, r4, lsl #1
+ea47 0e8e	00	orr.w lr, r7, lr, lsl #2
+ea47 1704	00	orr.w r7, r7, r4, lsl #4
+ea47 1708	00	orr.w r7, r7, r8, lsl #4
+ea47 2404	00	orr.w r4, r7, r4, lsl #8
+ea47 2704	00	orr.w r7, r7, r4, lsl #8
+ea48 0887	00	orr.w r8, r8, r7, lsl #2
+ea4e 1e07	00	orr.w lr, lr, r7, lsl #4
+ea4f 0898	00	mov.w r8, r8, lsr #2
+ea4f 0949	00	mov.w r9, r9, lsl #1
+ea4f 0e44	00	mov.w lr, r4, lsl #1
+ea4f 0e9e	00	mov.w lr, lr, lsr #2
+ea4f 1e1e	00	mov.w lr, lr, lsr #4
+ea4f 3e1e	00	mov.w lr, lr, lsr #12
+ea4f 77d2	00	mov.w r7, r2, lsr #31
+ea4f 7e1e	00	mov.w lr, lr, lsr #28
+ea6f 5506	00	mvn.w r5, r6, lsl #20
+ea6f 5515	00	mvn.w r5, r5, lsr #20
+ea82 020a	1c	eorne.w r2, r2, sl
+ea82 2213	00	eor.w r2, r2, r3, lsr #8
+ea82 2303	00	eor.w r3, r2, r3, lsl #8
+ea83 0309	1c	eorne.w r3, r3, r9
+ea84 2417	00	eor.w r4, r4, r7, lsr #8
+ea84 2707	00	eor.w r7, r4, r7, lsl #8
+ea85 0402	00	eor.w r4, r5, r2
+ea86 2607	00	eor.w r6, r6, r7, lsl #8
+ea8c 0305	00	eor.w r3, ip, r5
+eb00 004b	00	add.w r0, r0, fp, lsl #1
+eb01 014b	00	add.w r1, r1, fp, lsl #1
+eb01 0444	00	add.w r4, r1, r4, lsl #1
+eb01 0480	00	add.w r4, r1, r0, lsl #2
+eb01 04ce	00	add.w r4, r1, lr, lsl #3
+eb01 0784	00	add.w r7, r1, r4, lsl #2
+eb01 0984	00	add.w r9, r1, r4, lsl #2
+eb01 0c40	00	add.w ip, r1, r0, lsl #1
+eb01 1201	00	add.w r2, r1, r1, lsl #4
+eb02 0105	00	add.w r1, r2, r5
+eb02 0240	00	add.w r2, r2, r0, lsl #1
+eb02 0440	00	add.w r4, r2, r0, lsl #1
+eb02 0787	00	add.w r7, r2, r7, lsl #2
+eb02 0e03	00	add.w lr, r2, r3
+eb02 0e40	00	add.w lr, r2, r0, lsl #1
+eb03 0080	00	add.w r0, r3, r0, lsl #2
+eb03 0140	00	add.w r1, r3, r0, lsl #1
+eb03 0383	00	add.w r3, r3, r3, lsl #2
+eb03 0484	00	add.w r4, r3, r4, lsl #2
+eb03 0740	00	add.w r7, r3, r0, lsl #1
+eb03 0785	00	add.w r7, r3, r5, lsl #2
+eb03 0787	00	add.w r7, r3, r7, lsl #2
+eb03 0908	00	add.w r9, r3, r8
+eb03 2303	00	add.w r3, r3, r3, lsl #8
+eb04 020e	00	add.w r2, r4, lr
+eb04 0440	00	add.w r4, r4, r0, lsl #1
+eb04 0487	00	add.w r4, r4, r7, lsl #2
+eb04 068e	00	add.w r6, r4, lr, lsl #2
+eb04 0880	00	add.w r8, r4, r0, lsl #2
+eb04 0a0c	00	add.w sl, r4, ip
+eb04 1304	00	add.w r3, r4, r4, lsl #4
+eb05 0546	00	add.w r5, r5, r6, lsl #1
+eb05 054b	00	add.w r5, r5, fp, lsl #1
+eb05 1705	00	add.w r7, r5, r5, lsl #4
+eb06 000c	00	add.w r0, r6, ip
+eb06 0181	00	add.w r1, r6, r1, lsl #2
+eb06 0640	00	add.w r6, r6, r0, lsl #1
+eb06 0c0a	00	add.w ip, r6, sl
+eb06 0c84	00	add.w ip, r6, r4, lsl #2
+eb07 0040	00	add.w r0, r7, r0, lsl #1
+eb07 018e	00	add.w r1, r7, lr, lsl #2
+eb07 0784	00	add.w r7, r7, r4, lsl #2
+eb09 0940	00	add.w r9, r9, r0, lsl #1
+eb09 0a4b	00	add.w sl, r9, fp, lsl #1
+eb09 0c86	00	add.w ip, r9, r6, lsl #2
+eb0a 018e	00	add.w r1, sl, lr, lsl #2
+eb0a 0a84	00	add.w sl, sl, r4, lsl #2
+eb0c 0102	00	add.w r1, ip, r2
+eb0c 0c40	00	add.w ip, ip, r0, lsl #1
+eb0c 0c8c	00	add.w ip, ip, ip, lsl #2
+eb0d 0283	00	add.w r2, sp, r3, lsl #2
+eb0d 030c	00	add.w r3, sp, ip
+eb0d 0383	00	add.w r3, sp, r3, lsl #2
+eb0e 0087	00	add.w r0, lr, r7, lsl #2
+eb0e 0840	00	add.w r8, lr, r0, lsl #1
+eb0e 0a85	00	add.w sl, lr, r5, lsl #2
+eb0e 0b05	00	add.w fp, lr, r5
+eb0e 0c4c	00	add.w ip, lr, ip, lsl #1
+eb0e 0e40	00	add.w lr, lr, r0, lsl #1
+eb0e 0e84	00	add.w lr, lr, r4, lsl #2
+eba0 034b	00	sub.w r3, r0, fp, lsl #1
+eba1 024b	00	sub.w r2, r1, fp, lsl #1
+eba7 070c	00	sub.w r7, r7, ip
+ebab 0b04	00	sub.w fp, fp, r4
+ebac 0340	00	sub.w r3, ip, r0, lsl #1
+ebae 0140	00	sub.w r1, lr, r0, lsl #1
+ebb0 0fc4	00	cmp.w r0, r4, lsl #3
+ebc2 028e	00	rsb r2, r2, lr, lsl #2
+f000 001f	00	and.w r0, r0, #31
+f000 0201	00	and.w r2, r0, #1
+f000 80a2	00	beq.w 8001a36 <core_state_transition+0x1be>
+f000 80a9	00	beq.w 80019e0 <core_state_transition+0x168>
+f000 80ae	00	beq.w 8000522 <vformat.constprop.0+0x1d6>
+f000 80b6	00	beq.w 8001a26 <core_state_transition+0x1ae>
+f000 80b9	00	beq.w 8001a32 <core_state_transition+0x1ba>
+f000 80da	00	beq.w 8000c48 <core_bench_list+0x1d4>
+f000 80ea	00	beq.w 8000528 <vformat.constprop.0+0x1dc>
+f000 8112	00	beq.w 8001016 <main+0x276>
+f000 8118	00	beq.w 8001752 <matrix_test+0x24a>
+f000 8141	00	beq.w 80011bc <main+0x41c>
+f000 8166	00	beq.w 80011b0 <main+0x410>
+f000 816c	00	beq.w 80011c8 <main+0x428>
+f000 81ee	00	beq.w 80011d4 <main+0x434>
+f000 bc48	00	b.w 8002054 <crc16>
+f000 f94c	00	bl 8001dac <crcu32>
+f000 f951	00	bl 8001dac <crcu32>
+f000 f974	00	bl 8000584 <bench_exit>
+f000 f99c	00	bl 8001254 <core_init_matrix>
+f000 f99e	00	bl 8000584 <bench_exit>
+f000 fc5c	00	bl 8002054 <crc16>
+f000 fc66	00	bl 8002054 <crc16>
+f000 fc70	00	bl 8002054 <crc16>
+f000 fc7e	00	bl 8002054 <crc16>
+f000 fc96	00	bl 8002054 <crc16>
+f000 fcb1	00	bl 80017c4 <core_init_state>
+f000 fcc4	00	bl 8002054 <crc16>
+f000 fcf3	00	bl 8002054 <crc16>
+f000 fd2f	00	bl 8002054 <crc16>
+f000 fd87	00	bl 8000da0 <main>
+f000 fea3	00	bl 8001b28 <get_seed_32>
+f000 fea7	00	bl 8001b28 <get_seed_32>
+f000 feac	00	bl 8001b28 <get_seed_32>
+f000 feb1	00	bl 8001b28 <get_seed_32>
+f000 feb6	00	bl 8001b28 <get_seed_32>
+f000 ff5a	00	bl 8001c44 <crcu16>
+f000 ff64	00	bl 8001c44 <crcu16>
+f000 ffdd	00	bl 80017a4 <core_bench_matrix>
+f001 f818	00	bl 80021cc <time_in_secs>
+f001 f837	00	bl 80021e4 <portable_fini>
+f001 f8a2	00	bl 80021cc <time_in_secs>
+f001 f8a8	00	bl 80021cc <time_in_secs>
+f001 f8af	00	bl 80021cc <time_in_secs>
+f001 f8b4	00	bl 80021bc <check_data_types>
+f001 f8be	00	bl 8002054 <crc16>
+f001 f8c3	00	bl 8002054 <crc16>
+f001 f8c8	00	bl 8002054 <crc16>
+f001 f8cd	00	bl 8002054 <crc16>
+f001 f90e	00	bl 8001a50 <core_bench_state>
+f001 f98d	00	bl 80021c4 <stop_time>
+f001 f990	00	bl 80021c0 <start_time>
+f001 f9a1	00	bl 80021c4 <stop_time>
+f001 f9a4	00	bl 80021c0 <start_time>
+f001 fa0d	00	bl 80021d0 <portable_init>
+f001 fa26	00	bl 8001c44 <crcu16>
+f001 fa2c	00	bl 8002054 <crc16>
+f001 fa50	00	bl 8002054 <crc16>
+f002 0307	00	and.w r3, r2, #7
+f003 0301	00	and.w r3, r3, #1
+f003 0333	00	and.w r3, r3, #51
+f003 0378	00	and.w r3, r3, #120
+f003 04cc	00	and.w r4, r3, #204
+f003 0cdf	00	and.w ip, r3, #223
+f004 007f	00	and.w r0, r4, #127
+f004 02aa	00	and.w r2, r4, #170
+f004 0455	00	and.w r4, r4, #85
+f004 050f	00	and.w r5, r4, #15
+f007 007f	00	and.w r0, r7, #127
+f007 0733	00	and.w r7, r7, #51
+f007 08cc	00	and.w r8, r7, #204
+f008 04aa	00	and.w r4, r8, #170
+f008 0855	00	and.w r8, r8, #85
+f00c 0a07	00	and.w sl, ip, #7
+f00e 04aa	00	and.w r4, lr, #170
+f00e 07cc	00	and.w r7, lr, #204
+f00e 080f	00	and.w r8, lr, #15
+f00e 0e33	00	and.w lr, lr, #51
+f00e 0e55	00	and.w lr, lr, #85
+f010 0f02	00	tst.w r0, #2
+f010 0f04	00	tst.w r0, #4
+f014 0307	00	ands.w r3, r4, #7
+f016 0f01	00	tst.w r6, #1
+f021 0103	00	bic.w r1, r1, #3
+f021 0503	00	bic.w r5, r1, #3
+f022 0203	00	bic.w r2, r2, #3
+f022 0233	00	bic.w r2, r2, #51
+f022 0255	00	bic.w r2, r2, #85
+f023 02ff	00	bic.w r2, r3, #255
+f023 030f	00	bic.w r3, r3, #15
+f023 0333	00	bic.w r3, r3, #51
+f023 0355	00	bic.w r3, r3, #85
+f024 04ff	00	bic.w r4, r4, #255
+f040 8082	00	bne.w 8001048 <main+0x2a8>
+f040 8086	00	bne.w 800118e <main+0x3ee>
+f040 80a7	00	bne.w 8001048 <main+0x2a8>
+f042 0201	00	orr.w r2, r2, #1
+f042 0207	00	orr.w r2, r2, #7
+f044 0480	00	orr.w r4, r4, #128
+f04f 0200	00	mov.w r2, #0
+f04f 0300	00	mov.w r3, #0
+f04f 030a	00	mov.w r3, #10
+f04f 072c	00	mov.w r7, #44
+f04f 0800	00	mov.w r8, #0
+f04f 0804	00	mov.w r8, #4
+f04f 0808	00	mov.w r8, #8
+f04f 0901	00	mov.w r9, #1
+f04f 0b00	00	mov.w fp, #0
+f04f 0b01	00	mov.w fp, #1
+f04f 0b02	00	mov.w fp, #2
+f04f 0b03	00	mov.w fp, #3
+f04f 0b04	00	mov.w fp, #4
+f04f 0c00	00	mov.w ip, #0
+f04f 0c01	00	mov.w ip, #1
+f04f 0c08	00	mov.w ip, #8
+f04f 0c22	98	movls.w ip, #34
+f04f 0e00	00	mov.w lr, #0
+f04f 0e02	00	mov.w lr, #2
+f04f 0e30	00	mov.w lr, #48
+f04f 1e0a	00	mov.w lr, #655370
+f04f 26e0	00	mov.w r6, #3758153728
+f04f 2ce0	00	mov.w ip, #3758153728
+f04f 31ff	00	mov.w r1, #4294967295
+f04f 33ff	00	mov.w r3, #4294967295
+f04f 4380	00	mov.w r3, #1073741824
+f04f 5e00	00	mov.w lr, #536870912
+f06f 4300	00	mvn.w r3, #2147483648
+f080 80f2	00	bcs.w 800117e <main+0x3de>
+f100 040a	00	add.w r4, r0, #10
+f100 060a	00	add.w r6, r0, #10
+f100 06ff	00	add.w r6, r0, #255
+f100 0c01	b8	addlt.w ip, r0, #1
+f100 0c08	00	add.w ip, r0, #8
+f100 0c0a	00	add.w ip, r0, #10
+f100 0e01	b8	addlt.w lr, r0, #1
+f100 0e0a	00	add.w lr, r0, #10
+f101 0210	00	add.w r2, r1, #16
+f101 0308	00	add.w r3, r1, #8
+f101 0904	00	add.w r9, r1, #4
+f102 0808	00	add.w r8, r2, #8
+f102 0e01	00	add.w lr, r2, #1
+f102 0e02	00	add.w lr, r2, #2
+f102 0e03	00	add.w lr, r2, #3
+f103 0c01	00	add.w ip, r3, #1
+f103 4360	00	add.w r3, r3, #3758096384
+f104 0108	00	add.w r1, r4, #8
+f104 0201	00	add.w r2, r4, #1
+f104 0401	00	add.w r4, r4, #1
+f104 0c04	00	add.w ip, r4, #4
+f104 0e02	00	add.w lr, r4, #2
+f105 0028	00	add.w r0, r5, #40
+f108 0401	00	add.w r4, r8, #1
+f108 0801	00	add.w r8, r8, #1
+f108 0802	00	add.w r8, r8, #2
+f109 0901	00	add.w r9, r9, #1
+f10b 0b02	00	add.w fp, fp, #2
+f10b 0c02	00	add.w ip, fp, #2
+f10b 3bff	00	add.w fp, fp, #4294967295
+f10c 0101	00	add.w r1, ip, #1
+f10c 0c01	00	add.w ip, ip, #1
+f10c 31ff	00	add.w r1, ip, #4294967295
+f10d 0056	00	add.w r0, sp, #86
+f10d 0c44	00	add.w ip, sp, #68
+f10e 0201	00	add.w r2, lr, #1
+f10e 0e01	00	add.w lr, lr, #1
+f10e 0e02	00	add.w lr, lr, #2
+f1a1 0e04	00	sub.w lr, r1, #4
+f1a3 0230	00	sub.w r2, r3, #48
+f1a3 0258	00	sub.w r2, r3, #88
+f1a3 0358	00	sub.w r3, r3, #88
+f1a3 0e04	00	sub.w lr, r3, #4
+f1a3 0e30	00	sub.w lr, r3, #48
+f1a4 0330	00	sub.w r3, r4, #48
+f1ae 0e02	00	sub.w lr, lr, #2
+f1b8 0f00	00	cmp.w r8, #0
+f1b9 0f00	00	cmp.w r9, #0
+f1ba 0f30	00	cmp.w sl, #48
+f1bb 0f00	00	cmp.w fp, #0
+f1bc 0f45	00	cmp.w ip, #69
+f1be 0f00	00	cmp.w lr, #0
+f1be 0f01	00	cmp.w lr, #1
+f240 1201	00	movw r2, #257
+f240 1701	00	movw r7, #257
+f240 483c	00	movw r8, #1084
+f243 3133	00	movw r1, #13107
+f243 3e33	00	movw lr, #13107
+f245 5c55	00	movw ip, #21845
+f248 0280	00	movw r2, #32896
+f2c0 80d3	00	blt.w 8000c34 <core_bench_list+0x1c0>
+f340 80d2	00	ble.w 8000c2c <core_bench_list+0x1b8>
+f3c2 01c1	00	ubfx r1, r2, #3, #2
+f3c2 0a83	00	ubfx sl, r2, #2, #4
+f3c2 1246	00	ubfx r2, r2, #5, #7
+f3c3 030d	00	ubfx r3, r3, #0, #14
+f3c3 2007	00	ubfx r0, r3, #8, #8
+f3c3 2307	00	ubfx r3, r3, #8, #8
+f3c4 01c3	00	ubfx r1, r4, #3, #4
+f3c4 2707	00	ubfx r7, r4, #8, #8
+f3c6 2407	00	ubfx r4, r6, #8, #8
+f3c6 2640	00	ubfx r6, r6, #9, #1
+f3c7 2407	00	ubfx r4, r7, #8, #8
+f3ce 1703	00	ubfx r7, lr, #4, #4
+f3ce 2703	00	ubfx r7, lr, #8, #4
+f3ce 2803	00	ubfx r8, lr, #8, #4
+f3ce 3703	00	ubfx r7, lr, #12, #4
+f3ce 3e03	00	ubfx lr, lr, #12, #4
+f3ce 4803	00	ubfx r8, lr, #16, #4
+f3ce 5703	00	ubfx r7, lr, #20, #4
+f3ce 6703	00	ubfx r7, lr, #24, #4
+f406 63e0	00	and.w r3, r6, #1792
+f420 6370	00	bic.w r3, r0, #3840
+f422 43aa	00	bic.w r3, r2, #21760
+f422 534c	00	bic.w r3, r2, #13056
+f422 6370	00	bic.w r3, r2, #3840
+f423 42aa	00	bic.w r2, r3, #21760
+f423 524c	00	bic.w r2, r3, #13056
+f423 6340	00	bic.w r3, r3, #3072
+f43f af36	00	beq.w 8000368 <vformat.constprop.0+0x1c>
+f43f af3d	00	beq.w 8000368 <vformat.constprop.0+0x1c>
+f442 4280	00	orr.w r2, r2, #16384
+f443 6380	00	orr.w r3, r3, #1024
+f44f 62fa	00	mov.w r2, #2000
+f44f 64fa	00	mov.w r4, #2000
+f44f 7600	00	mov.w r6, #512
+f44f 7680	00	mov.w r6, #256
+f44f 7c00	00	mov.w ip, #512
+f44f 7c80	00	mov.w ip, #256
+f47f ae0d	00	bne.w 8000df8 <main+0x58>
+f47f aeec	00	bne.w 8000df8 <main+0x58>
+f47f af77	00	bne.w 8000944 <core_list_mergesort+0x20>
+f503 4361	00	add.w r3, r3, #57600
+f506 7680	00	add.w r6, r6, #256
+f640 710f	00	movw r1, #3855
+f640 750f	00	movw r5, #3855
+f641 03f2	00	movw r3, #6386
+f644 63af	00	movw r3, #20143
+f647 3305	00	movw r3, #31493
+f647 77ff	00	movw r7, #32767
+f648 2302	00	movw r3, #35330
+f64e 13f5	00	movw r3, #59893
+f64f 73ff	00	movw r3, #65535
+f7fe b99f	00	b.w 8000538 <bench_printf>
+f7fe f9f1	00	bl 80005bc <plat_init>
+f7ff bdea	00	b.w 8000924 <core_list_mergesort>
+f7ff f9c7	00	bl 800055c <ee_printf>
+f7ff f9cd	00	bl 800055c <ee_printf>
+f7ff f9d3	00	bl 800055c <ee_printf>
+f7ff f9d7	00	bl 800055c <ee_printf>
+f7ff f9db	00	bl 800055c <ee_printf>
+f7ff f9e9	00	bl 800055c <ee_printf>
+f7ff f9f7	00	bl 800055c <ee_printf>
+f7ff fa03	00	bl 800055c <ee_printf>
+f7ff fa15	00	bl 800055c <ee_printf>
+f7ff fa2a	00	bl 800055c <ee_printf>
+f7ff fa40	00	bl 800055c <ee_printf>
+f7ff fa51	00	bl 800055c <ee_printf>
+f7ff fa55	00	bl 800055c <ee_printf>
+f7ff fa59	00	bl 800055c <ee_printf>
+f7ff fa5d	00	bl 800055c <ee_printf>
+f7ff fa61	00	bl 800055c <ee_printf>
+f7ff fa73	00	bl 800055c <ee_printf>
+f7ff fa7a	00	bl 800055c <ee_printf>
+f7ff fa7e	00	bl 800055c <ee_printf>
+f7ff fab3	00	bl 800055c <ee_printf>
+f7ff faca	00	bl 800055c <ee_printf>
+f7ff faef	00	bl 800055c <ee_printf>
+f7ff fb09	00	bl 800055c <ee_printf>
+f7ff fb2e	00	bl 800055c <ee_printf>
+f7ff fe44	00	bl 80013f4 <matrix_mul_vect>
+f7ff fe59	00	bl 8001434 <matrix_mul_matrix>
+f7ff fe75	00	bl 8000a74 <core_bench_list>
+f7ff fe7f	00	bl 8000a74 <core_bench_list>
+f7ff fe81	00	bl 8001498 <matrix_mul_matrix_bitextract>
+f7ff fe9d	00	bl 8000924 <core_list_mergesort>
+f7ff fea8	00	bl 8001508 <matrix_test>
+f7ff fec8	00	bl 80002b0 <fmt_uint>
+f7ff fed4	00	bl 8001878 <core_state_transition>
+f7ff fedc	00	bl 8000924 <core_list_mergesort>
+f7ff fedf	00	bl 8001498 <matrix_mul_matrix_bitextract>
+f7ff fee8	00	bl 80002b0 <fmt_uint>
+f7ff feee	00	bl 800034c <vformat.constprop.0>
+f7ff fef4	00	bl 8001878 <core_state_transition>
+f7ff fef8	00	bl 80013f4 <matrix_mul_vect>
+f7ff fefc	00	bl 80002b0 <fmt_uint>
+f7ff ff00	00	bl 800034c <vformat.constprop.0>
+f7ff ff09	00	bl 8000c5c <core_list_init>
+f7ff ff0d	00	bl 80002b0 <fmt_uint>
+f7ff ff5d	00	bl 8000d60 <iterate>
+f7ff ff71	00	bl 8000d60 <iterate>
+f7ff ffaa	00	bl 80007b0 <calc_func>
+f7ff ffaf	00	bl 80007b0 <calc_func>
+f7ff ffd3	00	bl 8000538 <bench_printf>
+f800 3b01	00	strb.w r3, [r0], #1
+f800 ab01	00	strb.w sl, [r0], #1
+f801 6b01	00	strb.w r6, [r1], #1
+f802 1f01	00	strb.w r1, [r2, #1]!
+f80a 7008	00	strb.w r7, [sl, r8]
+f80c eb01	00	strb.w lr, [ip], #1
+f812 3f01	00	ldrb.w r3, [r2, #1]!
+f813 eb01	00	ldrb.w lr, [r3], #1
+f814 3f01	00	ldrb.w r3, [r4, #1]!
+f819 6006	00	ldrb.w r6, [r9, r6]
+f81c 3d01	00	ldrb.w r3, [ip, #-1]!
+f81e 3f01	00	ldrb.w r3, [lr, #1]!
+f823 1b02	00	strh.w r1, [r3], #2
+f823 2b02	00	strh.w r2, [r3], #2
+f824 3c04	00	strh.w r3, [r4, #-4]
+f827 3c04	00	strh.w r3, [r7, #-4]
+f82e 1f02	00	strh.w r1, [lr, #2]!
+f830 2012	00	ldrh.w r2, [r0, r2, lsl #1]
+f831 3f02	00	ldrh.w r3, [r1, #2]!
+f831 ef02	00	ldrh.w lr, [r1, #2]!
+f833 cf02	00	ldrh.w ip, [r3, #2]!
+f834 2c06	00	ldrh.w r2, [r4, #-6]
+f834 3c04	00	ldrh.w r3, [r4, #-4]
+f836 4014	00	ldrh.w r4, [r6, r4, lsl #1]
+f836 6014	00	ldrh.w r6, [r6, r4, lsl #1]
+f837 2c08	00	ldrh.w r2, [r7, #-8]
+f837 2c0a	00	ldrh.w r2, [r7, #-10]
+f837 3c04	00	ldrh.w r3, [r7, #-4]
+f839 301b	00	ldrh.w r3, [r9, fp, lsl #1]
+f840 2f04	00	str.w r2, [r0, #4]!
+f840 3c40	00	str.w r3, [r0, #-64]
+f840 3f04	00	str.w r3, [r0, #4]!
+f841 203e	00	str.w r2, [r1, lr, lsl #3]
+f842 0b04	00	str.w r0, [r2], #4
+f843 0b04	00	str.w r0, [r3], #4
+f843 2f04	00	str.w r2, [r3, #4]!
+f844 2f04	00	str.w r2, [r4, #4]!
+f847 1f04	00	str.w r1, [r7, #4]!
+f84a 1f04	00	str.w r1, [sl, #4]!
+f84c 2f04	00	str.w r2, [ip, #4]!
+f850 3c40	00	ldr.w r3, [r0, #-64]
+f851 2b04	00	ldr.w r2, [r1], #4
+f851 f022	00	ldr.w pc, [r1, r2, lsl #2]
+f852 1b04	00	ldr.w r1, [r2], #4
+f852 2020	00	ldr.w r2, [r2, r0, lsl #2]
+f853 0b04	00	ldr.w r0, [r3], #4
+f853 3020	00	ldr.w r3, [r3, r0, lsl #2]
+f855 2b04	00	ldr.w r2, [r5], #4
+f855 3b04	00	ldr.w r3, [r5], #4
+f856 0f04	00	ldr.w r0, [r6, #4]!
+f856 3021	00	ldr.w r3, [r6, r1, lsl #2]
+f857 0c24	00	ldr.w r0, [r7, #-36]
+f857 0f04	00	ldr.w r0, [r7, #4]!
+f85c 2b04	00	ldr.w r2, [ip], #4
+f85c 3f04	00	ldr.w r3, [ip, #4]!
+f85d eb04	00	ldr.w lr, [sp], #4
+f883 c000	00	strb.w ip, [r3]
+f89d a048	00	ldrb.w sl, [sp, #72]
+f89e 3000	00	ldrb.w r3, [lr]
+f89e 3001	00	ldrb.w r3, [lr, #1]
+f89e 4001	00	ldrb.w r4, [lr, #1]
+f8ab 1006	00	strh.w r1, [fp, #6]
+f8ac 3002	00	strh.w r3, [ip, #2]
+f8ad 0014	00	strh.w r0, [sp, #20]
+f8ad 0016	00	strh.w r0, [sp, #22]
+f8ad 0018	00	strh.w r0, [sp, #24]
+f8ad 3018	00	strh.w r3, [sp, #24]
+f8ad 3054	00	strh.w r3, [sp, #84]
+f8b2 9000	00	ldrh.w r9, [r2]
+f8b3 204c	00	ldrh.w r2, [r3, #76]
+f8b3 204e	00	ldrh.w r2, [r3, #78]
+f8b3 2050	00	ldrh.w r2, [r3, #80]
+f8b3 2052	00	ldrh.w r2, [r3, #82]
+f8b9 a000	00	ldrh.w sl, [r9]
+f8ba 300c	00	ldrh.w r3, [sl, #12]
+f8ba 3018	00	ldrh.w r3, [sl, #24]
+f8bd 5074	00	ldrh.w r5, [sp, #116]
+f8c0 c004	00	str.w ip, [r0, #4]
+f8c0 c00c	00	str.w ip, [r0, #12]
+f8c0 e000	00	str.w lr, [r0]
+f8c1 c008	00	str.w ip, [r1, #8]
+f8c2 014c	00	str.w r0, [r2, #332]
+f8c2 0800	00	str.w r0, [r2, #2048]
+f8c2 4118	00	str.w r4, [r2, #280]
+f8c2 5120	00	str.w r5, [r2, #288]
+f8c2 70e4	00	str.w r7, [r2, #228]
+f8c2 8110	00	str.w r8, [r2, #272]
+f8c2 8114	00	str.w r8, [r2, #276]
+f8c2 a000	00	str.w sl, [r2]
+f8c2 c000	00	str.w ip, [r2]
+f8c2 c00c	00	str.w ip, [r2, #12]
+f8c2 c014	00	str.w ip, [r2, #20]
+f8c2 c80c	00	str.w ip, [r2, #2060]
+f8c2 e000	00	str.w lr, [r2]
+f8c2 e010	00	str.w lr, [r2, #16]
+f8c2 e028	00	str.w lr, [r2, #40]
+f8c2 e11c	00	str.w lr, [r2, #284]
+f8c3 009c	00	str.w r0, [r3, #156]
+f8c3 011c	00	str.w r0, [r3, #284]
+f8c3 10a0	00	str.w r1, [r3, #160]
+f8c3 1118	00	str.w r1, [r3, #280]
+f8c3 2098	00	str.w r2, [r3, #152]
+f8c3 20e4	00	str.w r2, [r3, #228]
+f8c3 2c88	00	str.w r2, [r3, #3208]
+f8c3 2c8c	00	str.w r2, [r3, #3212]
+f8c3 2c9c	00	str.w r2, [r3, #3228]
+f8c3 2ca4	00	str.w r2, [r3, #3236]
+f8c3 c000	00	str.w ip, [r3]
+f8c3 c014	00	str.w ip, [r3, #20]
+f8c3 c094	00	str.w ip, [r3, #148]
+f8c3 c0cc	00	str.w ip, [r3, #204]
+f8c3 e090	00	str.w lr, [r3, #144]
+f8c6 3100	00	str.w r3, [r6, #256]
+f8c8 2004	00	str.w r2, [r8, #4]
+f8c8 9000	00	str.w r9, [r8]
+f8c9 0000	00	str.w r0, [r9]
+f8c9 1004	00	str.w r1, [r9, #4]
+f8c9 2004	00	str.w r2, [r9, #4]
+f8c9 3000	00	str.w r3, [r9]
+f8c9 3004	00	str.w r3, [r9, #4]
+f8cc e100	00	str.w lr, [ip, #256]
+f8cd 9004	00	str.w r9, [sp, #4]
+f8cd 900c	00	str.w r9, [sp, #12]
+f8cd a01c	00	str.w sl, [sp, #28]
+f8cd c000	00	str.w ip, [sp]
+f8cd e000	00	str.w lr, [sp]
+f8cd e004	00	str.w lr, [sp, #4]
+f8cd e00c	00	str.w lr, [sp, #12]
+f8cd e018	00	str.w lr, [sp, #24]
+f8ce 0000	00	str.w r0, [lr]
+f8d0 a000	00	ldr.w sl, [r0]
+f8d0 e000	00	ldr.w lr, [r0]
+f8d3 2c88	00	ldr.w r2, [r3, #3208]
+f8d3 2c8c	00	ldr.w r2, [r3, #3212]
+f8d3 2c9c	00	ldr.w r2, [r3, #3228]
+f8d3 2ca4	00	ldr.w r2, [r3, #3236]
+f8d3 c004	00	ldr.w ip, [r3, #4]
+f8d4 8000	00	ldr.w r8, [r4]
+f8d5 c000	00	ldr.w ip, [r5]
+f8d7 c004	00	ldr.w ip, [r7, #4]
+f8d8 3000	00	ldr.w r3, [r8]
+f8d8 3004	00	ldr.w r3, [r8, #4]
+f8d8 8000	00	ldr.w r8, [r8]
+f8d9 1000	00	ldr.w r1, [r9]
+f8d9 1004	00	ldr.w r1, [r9, #4]
+f8d9 2004	00	ldr.w r2, [r9, #4]
+f8dd 9004	00	ldr.w r9, [sp, #4]
+f8dd a008	00	ldr.w sl, [sp, #8]
+f8dd a01c	00	ldr.w sl, [sp, #28]
+f8dd e004	00	ldr.w lr, [sp, #4]
+f8dd e018	00	ldr.w lr, [sp, #24]
+f8de 2000	00	ldr.w r2, [lr]
+f8df 805c	00	ldr.w r8, [pc, #92]
+f8df 813c	00	ldr.w r8, [pc, #316]
+f8df 9014	00	ldr.w r9, [pc, #20]
+f8df 9080	00	ldr.w r9, [pc, #128]
+f8df 90dc	00	ldr.w r9, [pc, #220]
+f931 2b02	00	ldrsh.w r2, [r1], #2
+f932 3b02	00	ldrsh.w r3, [r2], #2
+f933 bb02	00	ldrsh.w fp, [r3], #2
+f936 2b02	00	ldrsh.w r2, [r6], #2
+f993 3001	00	ldrsb.w r3, [r3, #1]
+f9b0 0002	00	ldrsh.w r0, [r0, #2]
+f9b0 3000	00	ldrsh.w r3, [r0]
+f9b0 4000	00	ldrsh.w r4, [r0]
+f9b0 7004	00	ldrsh.w r7, [r0, #4]
+f9b0 8002	00	ldrsh.w r8, [r0, #2]
+f9b1 2000	00	ldrsh.w r2, [r1]
+f9b1 2002	00	ldrsh.w r2, [r1, #2]
+f9b1 3000	00	ldrsh.w r3, [r1]
+f9b1 3002	00	ldrsh.w r3, [r1, #2]
+f9b3 0000	00	ldrsh.w r0, [r3]
+f9b3 1000	00	ldrsh.w r1, [r3]
+f9b3 2000	00	ldrsh.w r2, [r3]
+f9b3 3002	00	ldrsh.w r3, [r3, #2]
+f9b5 2000	00	ldrsh.w r2, [r5]
+f9b5 3002	00	ldrsh.w r3, [r5, #2]
+f9b6 6000	00	ldrsh.w r6, [r6]
+f9bd 0014	00	ldrsh.w r0, [sp, #20]
+f9bd 0016	00	ldrsh.w r0, [sp, #22]
+f9bd 0018	00	ldrsh.w r0, [sp, #24]
+f9bd 002c	00	ldrsh.w r0, [sp, #44]
+f9bd 1014	00	ldrsh.w r1, [sp, #20]
+f9bd 2014	00	ldrsh.w r2, [sp, #20]
+f9bd 3018	00	ldrsh.w r3, [sp, #24]
+f9bd 3048	00	ldrsh.w r3, [sp, #72]
+f9bd 4016	00	ldrsh.w r4, [sp, #22]
+f9bd 8070	00	ldrsh.w r8, [sp, #112]
+fa05 f203	00	lsl.w r2, r5, r3
+fa06 f90c	00	lsl.w r9, r6, ip
+fa0c f000	00	lsl.w r0, ip, r0
+fa0f f08c	00	sxth.w r0, ip
+fa0f f08e	00	sxth.w r0, lr
+fa0f f688	00	sxth.w r6, r8
+fa5f f18e	00	uxtb.w r1, lr
+fa5f f58c	00	uxtb.w r5, ip
+fa5f f68c	00	uxtb.w r6, ip
+fab0 f080	00	clz r0, r0
+fab3 f383	00	clz r3, r3
+fb02 110a	00	mla r1, r2, sl, r1
+fb02 3303	00	mla r3, r2, r3, r3
+fb03 261e	00	mls r6, r3, lr, r2
+fb03 f101	00	mul.w r1, r3, r1
+fb03 f202	00	mul.w r2, r3, r2
+fb03 f403	00	mul.w r4, r3, r3
+fb03 f801	00	mul.w r8, r3, r1
+fb04 6701	00	mla r7, r4, r1, r6
+fb06 f303	00	mul.w r3, r6, r3
+fb06 f406	00	mul.w r4, r6, r6
+fb0c f202	00	mul.w r2, ip, r2
+fb1a f202	00	smulbb r2, sl, r2
+fb1b 1109	00	smlabb r1, fp, r9, r1
+fb1e 220c	00	smlabb r2, lr, ip, r2
+fba3 3e0e	00	umull r3, lr, r3, lr
+fbb2 f2f0	00	udiv r2, r2, r0
+fbb2 fef3	00	udiv lr, r2, r3
+fbb3 f1f1	00	udiv r1, r3, r1
+fbb4 f4f2	00	udiv r4, r4, r2
+fbb4 fcf3	00	udiv ip, r4, r3
+fbb8 f1f0	00	udiv r1, r8, r0

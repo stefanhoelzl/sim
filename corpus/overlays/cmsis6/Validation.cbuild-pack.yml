@@ -1,0 +1,5 @@
+cbuild-pack:
+  resolved-packs:
+    - resolved-pack: ARM::Cortex_DFP@1.2.0
+      selected-by-pack:
+        - ARM::Cortex_DFP

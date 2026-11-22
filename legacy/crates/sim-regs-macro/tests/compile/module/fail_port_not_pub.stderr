@@ -1,0 +1,5 @@
+error: a port is a `pub` field of `Model`: write `pub` before its name
+  --> tests/compile/module/fail_port_not_pub.rs:13:9
+   |
+13 |         trg: Sampled<Level>,
+   |         ^^^

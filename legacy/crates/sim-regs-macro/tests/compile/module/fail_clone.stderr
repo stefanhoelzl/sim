@@ -1,0 +1,19 @@
+error[E0599]: no method named `clone` found for struct `Demo` in the current scope
+  --> tests/compile/module/fail_clone.rs:35:46
+   |
+35 |       let d = demo::Demo::default(); let _ = d.clone();
+   |                                                ^^^^^ method not found in `Demo`
+   |
+  ::: tests/compile/module/support/mod.rs
+   |
+   | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+   | |             CR @ 0x0 reset 0x0 {
+   | |                 EN @ 0 rw;
+   | |                 MODE @ 1:2 rw values { A = 0, B = 1, C = 2, D = 3 };
+...  |
+   | |         } }
+   | |___________- method `clone` not found for this struct
+   |
+   = help: items from traits can only be used if the trait is implemented and in scope
+   = note: the following trait defines an item `clone`, perhaps you need to implement it:
+           candidate #1: `Clone`

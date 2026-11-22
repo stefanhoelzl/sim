@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0095d0f0b79391476dfd5b7511013ffe3e47a5502aa0d655c06b80572e1b6dc3 # shrinks to cfg = Config { x: 0, sdw: 0, ddw: 0, pam: 0, sinc: false, dinc: false, bytes: 2, prio: 0, htie: false, overlap: false, waiting: None }, ops = [Wait(3)]

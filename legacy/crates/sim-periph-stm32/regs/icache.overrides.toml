@@ -1,0 +1,22 @@
+# ICACHE (STM32U585, option (a): control and status only): corrections of the SVD (Keil STM32U5xx_DFP 3.2.0,
+# STM32U585.svd). Protected spec data: every entry cites its source (crates/sim-periph-stm32/spec/icache/spec.md, decisions.md). Regenerate
+# src/regs/icache.rs with `./x regs`. The SVD agrees with the RM's register tables on every reset value and access
+# mode (D-ICACHE-3): CR, IER and CRRx read-write, CACHEINV and FCR write-only, SR and the monitors read-only. Two
+# changes: SR resets to its value after the post-reset invalidate (D-ICACHE-2), and the four region registers fold
+# into one array.
+
+[block]
+name = "Icache"
+instances = ["ICache"]
+
+[[override]]
+reg = "ICACHE_SR"
+reset = 0x0000_0002
+source = "RM0456 r7 §8.4.2 p.367 (at reset release the invalidate runs with ICACHE_SR = 0x0000 0001; when it finishes, ICACHE_SR = 0x0000 0002); the table value 0x0000 0001 of §8.7.2 p.377 and the SVD is that busy state, and the invalidate completes in the reset instant, so the first read is 0x2; crates/sim-periph-stm32/spec/icache/decisions.md D-ICACHE-2, D-ICACHE-3; spec.md ICACHE-011-reset-invalidate-done"
+
+[[fold]]
+regs = "ICACHE_CRR%s"
+first = 0
+count = 4
+name = "ICACHE_CRRx"
+source = "RM0456 r7 §8.7.7 pp.379-380 (ICACHE_CRRx, x = 0..3, one layout at stride 4 from 0x20); Table 88 p.380; crates/sim-periph-stm32/spec/icache/spec.md ICACHE-002-register-offsets, ICACHE-021-crr-fields-storage"

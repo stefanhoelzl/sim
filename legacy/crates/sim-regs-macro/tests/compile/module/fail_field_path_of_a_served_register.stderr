@@ -1,0 +1,7 @@
+error[E0609]: no field `cr` on type `&__model::Model`
+  --> tests/compile/module/fail_field_path_of_a_served_register.rs:20:19
+   |
+20 |             *self.cr.en
+   |                   ^^ unknown field
+   |
+   = note: available fields are: `__regs`, `__reset`

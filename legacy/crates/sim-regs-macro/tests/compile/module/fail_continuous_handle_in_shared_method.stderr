@@ -1,0 +1,10 @@
+error[E0596]: cannot borrow `*self` as mutable, as it is behind a `&` reference
+  --> tests/compile/module/fail_continuous_handle_in_shared_method.rs:19:13
+   |
+19 |             self.cnt_mut().load(0);
+   |             ^^^^ `self` is a `&` reference, so it cannot be borrowed as mutable
+   |
+help: consider changing this to be a mutable reference
+   |
+18 |         fn view(&mut self) -> bool {
+   |                  +++

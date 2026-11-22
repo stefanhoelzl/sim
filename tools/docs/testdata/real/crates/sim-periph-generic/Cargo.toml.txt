@@ -1,0 +1,18 @@
+[package]
+name = "sim-periph-generic"
+description = "Generic product models that belong to no one SoC: supply, reset controller, fixed clock source, the Default Stub; outside sim-periph because the model derive macros emit sim_periph:: paths."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-periph = { path = "../sim-periph" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+serde.workspace = true
+
+[dev-dependencies]
+sim-types = { path = "../sim-types" }

@@ -1,0 +1,7 @@
+error[E0594]: cannot assign to data in dereference of `sim_periph::Sampled<sim_periph::Level>`
+  --> tests/compile/module/fail_input_deref_mut.rs:25:13
+   |
+25 |             *self.trg = Level::High;
+   |             ^^^^^^^^^^^^^^^^^^^^^^^ cannot assign
+   |
+   = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `sim_periph::Sampled<sim_periph::Level>`

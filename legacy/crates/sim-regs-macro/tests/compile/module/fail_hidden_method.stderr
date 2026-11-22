@@ -1,0 +1,11 @@
+error[E0599]: no method named `full` found for reference `&__model::Model` in the current scope
+  --> tests/compile/module/fail_hidden_method.rs:30:44
+   |
+30 |         pub fn check(&self) -> bool { self.full() }
+   |                                            ^^^^ method not found in `&__model::Model`
+   |
+   = help: items from traits can only be used if the trait is in scope
+help: trait `Hooks` which provides `full` is implemented but not in scope; perhaps you want to import it
+   |
+ 8 +     use crate::demo::__hooks::Hooks;
+   |

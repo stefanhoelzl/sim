@@ -1,0 +1,5 @@
+error: a second `#[read]` method of `SR.FULL`: a register or a field has one read method, a target one write method
+  --> tests/compile/module/fail_read_twice.rs:18:16
+   |
+18 |         #[read(SR.FULL)]
+   |                ^^

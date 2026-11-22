@@ -1,0 +1,5 @@
+error: an alias register has no read or write method: its target's serve it
+  --> tests/compile/module/fail_alias_with_method.rs:10:13
+   |
+10 |     #[alias(SR, offset = 0)]
+   |             ^^

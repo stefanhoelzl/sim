@@ -1,0 +1,5 @@
+error: a polled input causes no reaction: `#[on(x)]` names a sampled input
+  --> tests/compile/module/fail_on_polled_clock.rs:23:14
+   |
+23 |         #[on(clk)]
+   |              ^^^

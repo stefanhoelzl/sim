@@ -1,0 +1,24 @@
+error[E0277]: the trait bound `InputHandle<Demo, u16>: Peer<OutputHandle<Demo, sim_periph::Level>>` is not satisfied
+  --> tests/compile/module/fail_handle_mismatch.rs:32:16
+   |
+32 |     a.irq().to(b.vin());
+   |             -- ^^^^^^^ the trait `Peer<OutputHandle<Demo, sim_periph::Level>>` is not implemented for `InputHandle<Demo, u16>`
+   |             |
+   |             required by a bound introduced by this call
+   |
+help: the following other types implement trait `Peer<From>`
+  --> $WORKSPACE/crates/sim-periph/src/describe.rs
+   |
+   | impl<D: Description, R: Description> Peer<OutputHandle<D, Clock>> for InputHandle<R, Clock> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InputHandle<R, Clock>` implements `Peer<OutputHandle<D, Clock>>`
+...
+   | impl<D: Description, V: WireValue, R: Description> Peer<OutputHandle<D, V>> for InputHandle<R, V> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InputHandle<R, V>` implements `Peer<OutputHandle<D, V>>`
+...
+   | impl<D: Description, K: PinDrive, R: Description> Peer<PinHandle<D, K>> for InputHandle<R, Level> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InputHandle<R, sim_periph::Level>` implements `Peer<PinHandle<D, K>>`
+note: required by a bound in `OutputHandle::<D, V>::to`
+  --> $WORKSPACE/crates/sim-periph/src/describe.rs
+   |
+   |     pub fn to<T: Peer<Self>>(self, peer: T) {
+   |                  ^^^^^^^^^^ required by this bound in `OutputHandle::<D, V>::to`

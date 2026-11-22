@@ -1,0 +1,21 @@
+[package]
+name = "sim-board-armcm33"
+description = "The generic ARMCM33 reference machine (CMSIS CoreValidation target) and its board binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-board = { path = "../sim-board" }
+sim-machine = { path = "../sim-machine" }
+sim-periph = { path = "../sim-periph" }
+sim-periph-generic = { path = "../sim-periph-generic" }
+sim-cortex-m = { path = "../sim-cortex-m" }
+
+[dev-dependencies]
+sim-loader = { path = "../sim-loader", features = ["test-elf"] }
+sim-semihost = { path = "../sim-semihost" }

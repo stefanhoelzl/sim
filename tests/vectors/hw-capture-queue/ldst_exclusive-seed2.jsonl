@@ -1,0 +1,5 @@
+{"class":"ldst_exclusive","encoding":"LDAH_T1","file":"disagreements/ldst_exclusive-s2-LDAH_T1-1.json","id":"ldst_exclusive-s2-LDAH_T1-1","insn":"e8de 6f9f","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"ldst_exclusive","encoding":"STLH_T1","file":"disagreements/ldst_exclusive-s2-STLH_T1-1.json","id":"ldst_exclusive-s2-STLH_T1-1","insn":"e8c4 9f9f","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"ldst_exclusive","encoding":"LDA_T1","file":"disagreements/ldst_exclusive-s2-LDA_T1-1.json","id":"ldst_exclusive-s2-LDA_T1-1","insn":"e8d7 5faf","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"ldst_exclusive","encoding":"STL_T1","file":"disagreements/ldst_exclusive-s2-STL_T1-1.json","id":"ldst_exclusive-s2-STL_T1-1","insn":"e8c0 bfaf","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"ldst_exclusive","encoding":"LDA_T1","file":"disagreements/ldst_exclusive-s2-LDA_T1-2.json","id":"ldst_exclusive-s2-LDA_T1-2","insn":"e8d9 5faf","reason":"oracles disagree: qemu vs unicorn"}

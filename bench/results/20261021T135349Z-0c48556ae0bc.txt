@@ -1,0 +1,34 @@
+primary metric: cycles (median; ratio to qemu; CV)
+scenario      qemu                      qemu-icount               renode                    unicorn                   ours                      
+------------------------------------------------------------------------------------------------------------------------------------------------
+S1-coremark   1.00x 1.90 Gc 0.6%        1.66x 3.16 Gc 0.5%        7.94x 15.09 Gc 5.4%!      3.07x 5.84 Gc 1.0%        1.33x 2.53 Gc 0.2%        
+S2-const      1.00x 5.48 Gc 1.2%        1.00x 5.49 Gc 0.4%        6.99x 38.32 Gc 2.1%       0.17x 0.91 Gc 0.6%        0.59x 3.22 Gc 1.3%        
+S2-ptr        1.00x 5.81 Gc 0.9%        1.00x 5.84 Gc 0.1%        6.81x 39.56 Gc 3.4%!      0.16x 0.92 Gc 0.7%        0.57x 3.31 Gc 0.8%        
+S3-timer      1.00x 2.70 Gc 0.3%        N/A                       7.78x 21.02 Gc 5.5%!      N/A                       N/A                       
+S3-multitimer 1.00x 4.12 Gc 1.0%        N/A                       6.42x 26.48 Gc 3.9%!      N/A                       N/A                       
+S3-dma        1.00x 3.60 Gc 0.5%        N/A                       N/A                       N/A                       N/A                       
+S3-timdma     N/A                       N/A                       N/A                       N/A                       N/A                       
+S4-startup    1.00x 0.19 Gc 1.4%        1.02x 0.20 Gc 1.0%        43.17x 8.28 Gc 3.4%!      0.61x 0.12 Gc 1.3%        13.26x 2.54 Gc 1.2%       
+
+ours / competitor (primary metric; below 1: ours is faster):
+S1-coremark   ours / qemu 1.33x, qemu-icount 0.80x, renode 0.17x, unicorn 0.43x
+S2-const      ours / qemu 0.59x, qemu-icount 0.59x, renode 0.08x, unicorn 3.53x
+S2-ptr        ours / qemu 0.57x, qemu-icount 0.57x, renode 0.08x, unicorn 3.59x
+S4-startup    ours / qemu 13.26x, qemu-icount 12.95x, renode 0.31x, unicorn 21.75x
+
+N/A:
+  S3-timer / qemu-icount: identical to qemu: S3 runs with -icount there already
+  S3-timer / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-timer / ours: our U585 bench machine (u585-bench) has RCC, GPIOA and USART1 models only, no TIM2..TIM4 or GPDMA1 (A-u585-board-bench); the u585 firmware is built
+  S3-multitimer / qemu-icount: identical to qemu: S3 runs with -icount there already
+  S3-multitimer / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-multitimer / ours: our U585 bench machine (u585-bench) has RCC, GPIOA and USART1 models only, no TIM2..TIM4 or GPDMA1 (A-u585-board-bench); the u585 firmware is built
+  S3-dma / qemu-icount: identical to qemu: S3 runs with -icount there already
+  S3-dma / renode: Renode 1.17.0 STM32LDMA has no memory-to-memory mode: CCR.MEM2MEM is reported as 'unhandled bits ... Value is 0x4AC3' and the channel waits for a peripheral request that never comes (renode-l552/S3-dma.elf hangs; checked 2026-10-18)
+  S3-dma / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-dma / ours: our U585 bench machine (u585-bench) has RCC, GPIOA and USART1 models only, no TIM2..TIM4 or GPDMA1 (A-u585-board-bench); the u585 firmware is built
+  S3-timdma / qemu: mps2-an505: CMSDK APB timers have no DMA request output and no PL081 request line is connected (QEMU 11.1.2 hw/arm/mps2-tz.c, hw/dma/pl080.c: peripheral flow control not implemented)
+  S3-timdma / qemu-icount: identical to qemu: S3 runs with -icount there already
+  S3-timdma / renode: Renode 1.17.0 STM32_Timer: DIER.UDE/CCxDE are unimplemented tags; no timer DMA request reaches the DMAMUX
+  S3-timdma / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-timdma / ours: our U585 bench machine (u585-bench) has RCC, GPIOA and USART1 models only, no TIM2..TIM4 or GPDMA1 (A-u585-board-bench); the u585 firmware is built

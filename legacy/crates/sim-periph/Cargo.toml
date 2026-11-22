@@ -1,0 +1,34 @@
+[package]
+name = "sim-periph"
+description = "Peripheral API: the `Peripheral` trait, models as plain structs (inputs, outputs, timers), signal path, register-field runtime, test harness."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# Test-only helpers of the timeline contract (`time::check`: check_timeline, check_seek, the framework's
+# anchoring for tests). Other crates enable it through a dev-dependency; this crate's own tests enable it through
+# the self dev-dependency below.
+check = []
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-time = { path = "../sim-time" }
+sim-ir = { path = "../sim-ir" }
+sim-isa = { path = "../sim-isa" }
+serde.workspace = true
+postcard.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sim-periph = { path = ".", features = ["check"] }
+serde_json.workspace = true
+proptest.workspace = true
+allocation-counter.workspace = true
+sim-regs-macro = { path = "../sim-regs-macro" }
+sim-types = { path = "../sim-types" }
+trybuild.workspace = true

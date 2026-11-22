@@ -1,0 +1,49 @@
+error[E0308]: mismatched types
+  --> tests/compile/module/fail_index_type.rs:6:9
+   |
+ 6 | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+ 7 | |             CH[4] @ 0x0 stride 0x4 index Upper reset 0x0 {
+ 8 | |                 ON @ 0 rw;
+...  |
+13 | |         } }
+   | |           ^
+   | |           |
+   | |___________expected `usize`, found `PortNumber<12, 15>`
+   |             arguments to this function are incorrect
+...
+17 |   #[sim_regs_macro::model(regs = bank_regs)]
+   |   ------------------------------------------ in this attribute macro expansion
+   |
+   = note: expected type `usize`
+            found struct `PortNumber<12, 15>`
+note: method defined here
+  --> tests/compile/module/fail_index_type.rs:30:12
+   |
+30 |         fn on(&mut self, c: usize, req: sim_periph::FieldWrite<BankCh, bool>) {
+   |            ^^            -
+   = note: this error originates in the macro `::sim_regs_macro::__model` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/compile/module/fail_index_type.rs:6:9
+   |
+ 6 | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+ 7 | |             CH[4] @ 0x0 stride 0x4 index Upper reset 0x0 {
+ 8 | |                 ON @ 0 rw;
+...  |
+13 | |         } }
+   | |           ^
+   | |           |
+   | |___________expected `usize`, found `PortNumber<0, 7>`
+   |             arguments to this function are incorrect
+...
+17 |   #[sim_regs_macro::model(regs = bank_regs)]
+   |   ------------------------------------------ in this attribute macro expansion
+   |
+   = note: expected type `usize`
+            found struct `PortNumber<0, 7>`
+note: method defined here
+  --> tests/compile/module/fail_index_type.rs:35:12
+   |
+35 |         fn line(&mut self, n: usize, req: sim_periph::FieldWrite<BankLines, bool>) {
+   |            ^^^^            -
+   = note: this error originates in the macro `::sim_regs_macro::__model` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)

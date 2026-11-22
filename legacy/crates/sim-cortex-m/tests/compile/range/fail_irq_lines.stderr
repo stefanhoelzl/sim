@@ -1,0 +1,25 @@
+error[E0080]: evaluation panicked: an M33 has 1 to 480 interrupt lines
+ --> $RUST/core/src/panic.rs
+  |
+  |         $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_cortex_m::IrqLines::of::<481>::{constant#0}` failed here
+  |
+ ::: src/spec.rs
+  |
+  |             assert!(N >= 1 && N <= 480, "an M33 has 1 to 480 interrupt lines");
+  |             ------------------------------------------------------------------ in this macro invocation
+
+note: erroneous constant encountered
+ --> src/spec.rs
+  |
+  | /         const {
+  | |             // compile-time: the line count is a literal of the machine description, checked where it is written
+  | |             assert!(N >= 1 && N <= 480, "an M33 has 1 to 480 interrupt lines");
+  | |         }
+  | |_________^
+
+note: the above error was encountered while instantiating `fn IrqLines::of::<481>`
+ --> tests/compile/range/fail_irq_lines.rs:5:13
+  |
+5 |     let _ = IrqLines::of::<481>();
+  |             ^^^^^^^^^^^^^^^^^^^^^

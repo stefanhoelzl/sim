@@ -1,0 +1,11 @@
+Fixtures of tools/docs/test_gen.py (spec-A-docs-tooling.md and spec-A-docs-hardware-page.md, commit 922dd838: D80 to D90, D92a and
+HWP-1 to HWP-12), copied from this repository:
+real/        REAL: files at 5ab7fdef, at their repository paths: tools/layers/layers.toml, every crates/*/Cargo.toml,
+             crates/sim-periph-stm32/spec/*/spec.md, crates/sim-board-stm32u585/spec/ref/inventory.toml and
+             inventory.md, bench/results/20261025T181206Z-a66889952490.{json,txt}. The Cargo.toml and Markdown copies
+             carry a `.txt` suffix (so that cargo tools and the docs and stale-reference checks do not take them for
+             live files); the tests give them their names back in a temporary tree.
+help/        HELP: the four `text` blocks of help-text-draft.md of the old workspace records at 922dd838 (signed off by
+             the human 2026-11-01), one file per binary.
+listing.txt  the output of the listing binary u585-hardware (crates/sim-board-stm32u585/src/bin/u585-hardware.rs) of
+             A-docs-hardware-page step 1, on origin/main 6e4b9fd1 (the base after the end-review rebase).

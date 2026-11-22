@@ -1,0 +1,41 @@
+error[E0308]: mismatched types
+  --> tests/compile/module/fail_index_count_view.rs:7:9
+   |
+ 7 | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+ 8 | |             CH[2] @ 0x0 stride 0x4 reset 0x0 {
+ 9 | |                 L[16] @ 0 rw index Eight;
+10 | |             }
+11 | |         } }
+   | |___________^ expected an array with a size of 8, found one with a size of 16
+...
+15 |   #[sim_regs_macro::model(regs = bank_regs)]
+   |   ------------------------------------------ in this attribute macro expansion
+   |
+   = note: expected reference `&[_; 8]`
+              found reference `&[{integer}; 16]`
+   = note: this error originates in the macro `::sim_regs_macro::__model` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/compile/module/fail_index_count_view.rs:7:9
+   |
+ 7 | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+ 8 | |             CH[2] @ 0x0 stride 0x4 reset 0x0 {
+ 9 | |                 L[16] @ 0 rw index Eight;
+10 | |             }
+11 | |         } }
+   | |           ^
+   | |           |
+   | |___________expected an array with a size of 8, found one with a size of 16
+   |             arguments to this function are incorrect
+...
+15 |   #[sim_regs_macro::model(regs = bank_regs)]
+   |   ------------------------------------------ in this attribute macro expansion
+   |
+   = note: expected array `[sim_periph::__private::ElementField<'_, bool, bank::__BankBlock>; 8]`
+              found array `[sim_periph::__private::ElementField<'_, bool, bank::__BankBlock>; 16]`
+note: associated function defined here
+  --> $WORKSPACE/crates/sim-periph/src/model/cells.rs
+   |
+   |     pub const fn new(cells: [T; N]) -> Self {
+   |                  ^^^
+   = note: this error originates in the macro `::sim_regs_macro::__model` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,0 +1,5 @@
+error: the position `Tim2` has its handle: `#[position] pub fn <name>(&self) -> BusGate { BusGate::Tim2 }`
+  --> tests/compile/module/fail_position_without_a_handle.rs:12:9
+   |
+12 |         Tim2,
+   |         ^^^^

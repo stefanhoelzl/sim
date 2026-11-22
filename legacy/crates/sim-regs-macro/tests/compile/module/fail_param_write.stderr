@@ -1,0 +1,7 @@
+error[E0594]: cannot assign to data in dereference of `sim_periph::__private::Param<demo::Feature>`
+  --> tests/compile/module/fail_param_write.rs:30:32
+   |
+30 |         fn change(&mut self) { *self.fast = Feature::Absent; }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ cannot assign
+   |
+   = help: trait `DerefMut` is required to modify through a dereference, but it is not implemented for `sim_periph::__private::Param<demo::Feature>`

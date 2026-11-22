@@ -1,0 +1,19 @@
+error[E0599]: no associated function or constant named `default` found for struct `Demo` in the current scope
+  --> tests/compile/module/fail_default_required.rs:35:25
+   |
+35 |       let _ = demo::Demo::default();
+   |                           ^^^^^^^ associated function or constant not found in `Demo`
+   |
+  ::: tests/compile/module/support/mod.rs
+   |
+   | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+   | |             CR @ 0x0 reset 0x0 {
+   | |                 EN @ 0 rw;
+   | |                 MODE @ 1:2 rw values { A = 0, B = 1, C = 2, D = 3 };
+...  |
+   | |         } }
+   | |___________- associated function or constant `default` not found for this struct
+   |
+   = help: items from traits can only be used if the trait is implemented and in scope
+   = note: the following trait defines an item `default`, perhaps you need to implement it:
+           candidate #1: `Default`

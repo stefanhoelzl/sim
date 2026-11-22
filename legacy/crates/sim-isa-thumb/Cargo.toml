@@ -1,0 +1,20 @@
+[package]
+name = "sim-isa-thumb"
+description = "Thumb/Thumb-2/DSP/FP decoders lowering to the IR."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-ir = { path = "../sim-ir" }
+sim-isa = { path = "../sim-isa" }
+
+[dev-dependencies]
+sim-ir = { path = "../sim-ir", features = ["eval"] }
+sim-l1-format = { path = "../sim-l1-format" }
+proptest.workspace = true

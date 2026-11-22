@@ -1,0 +1,7 @@
+sim profile  out.pb.gz
+firmware sample.bin (741376 B)
+window 2.002 s
+
+sample type           unit                     total
+samples               count                      176
+cpu                   nanoseconds         1760000000  (default)

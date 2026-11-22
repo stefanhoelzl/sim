@@ -1,0 +1,5 @@
+error[E0616]: field `level` of struct `__model::Model` is private
+  --> tests/compile/module/fail_private_fields.rs:35:104
+   |
+35 |     let m = <demo::Demo as sim_periph::model::Description>::create(&demo::Demo::default()); let _ = &m.level;
+   |                                                                                                        ^^^^^ private field

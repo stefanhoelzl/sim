@@ -1,0 +1,384 @@
+# PWR (STM32U585): the register block as the SVD (Keil STM32U5xx_DFP 3.2.0, STM32U585.svd) describes it, without
+# corrections (crates/sim-periph-stm32/spec/pwr/spec.md PWR-002-register-offsets, PWR-006-cr3-power-on..PWR-011-svmsr-power-on, PWR-014-cr3-storage, PWR-017-vosr-storage, PWR-027-ucpdr-storage..PWR-029-svmsr-read-only, PWR-031-other-svd-registers: the SVD
+# masks, access modes and reset values are the spec's). Regenerate src/regs/pwr.rs with `./x regs`. Register names
+# keep the SVD prefix (PWR_CR3, ...). The secure alias (SEC_PWR at 0x5602_0800) is a bus mapping of the same
+# registers, not a second instance. The `survives` entries below mark what each reset kind keeps (spec.md
+# PWR-012-system-reset, PWR-013-cr3-reset-fsten, PWR-035-system-reset-keeps, PWR-036-backup-domain-reset).
+
+[block]
+name = "Pwr"
+instances = ["PWR"]
+
+# --- Reset kinds (model.md "Reset"): `System` (the `reset` input) and `Backup` (the `backup_reset` input) ---------
+# A power-on reset is the model's build, so a field that only a power-on clears survives both kinds. The backup
+# domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 (RM0456 r7 §11.3.3
+# p.485), and PWR_BDSR has a "Backup domain reset value" (§10.10.17 p.463); every other PWR register keeps its value
+# through it.
+
+[[override]]
+reg = "PWR_CR3"
+field = "FSTEN"
+survives = ["System", "Backup"]
+source = "RM0456 r7 §10.10.3 p.449 (\"Power-on reset value: 0x0000 0000\"; \"System reset: not affected, except REGSEL that is cleared to 0\"); §11.3.3 p.485 (CR3 is not in the backup domain reset); crates/sim-periph-stm32/spec/pwr/spec.md PWR-013-cr3-reset-fsten, PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_BDCR1"
+survives = ["System"]
+source = "RM0456 r7 §10.10.9 p.456 (\"Backup domain reset value: 0x0000 0000\"; \"Power-on reset: not affected\"; \"System reset: not affected\"); §11.3.3 p.485 (a backup domain reset affects PWR_BDCR1); spec.md PWR-035-system-reset-keeps, PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_BDCR2"
+survives = ["System", "Backup"]
+source = "RM0456 r7 §10.10.10 p.457 (\"Power-on reset value: 0x0000 0000\"; \"System reset: not affected\"); §11.3.3 p.485 (BDCR2 is not in the backup domain reset); spec.md PWR-035-system-reset-keeps, PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_SR"
+field = "SBF"
+survives = ["System", "Backup"]
+source = "RM0456 r7 §10.10.15 p.462 (SBF \"is cleared by writing one to CSSF bit, or by a power-on reset. It is not cleared by the system reset.\"); §11.3.3 p.485; spec.md PWR-035-system-reset-keeps, PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_BDSR"
+survives = ["System"]
+source = "RM0456 r7 §10.10.17 p.463 (\"Backup domain reset value: 0x0000 0000\"; \"Power-on reset: not affected\"; \"System reset: not affected\"); spec.md PWR-035-system-reset-keeps, PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_CR1"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_CR2"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_CR3"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_VOSR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_SVMCR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_WUCR1"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_WUCR2"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_WUCR3"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_DBPR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_UCPDR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_SECCFGR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PRIVCFGR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_SR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_SVMSR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_WUSR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_WUSCR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_APCR"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRA"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRA"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRB"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRB"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRC"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRC"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRD"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRD"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRE"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRE"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRF"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRF"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRG"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRG"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRH"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRH"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PUCRI"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+[[override]]
+reg = "PWR_PDCRI"
+survives = ["Backup"]
+source = "RM0456 r7 §11.3.3 p.485 (the backup domain reset affects the LSE, the RTC, the TAMP, the backup registers, RCC_BDCR, and PWR_BDCR1 only); spec.md PWR-036-backup-domain-reset"
+
+# --- Registers without behavior (spec.md PWR-031-other-svd-registers, CONFLICT-PWR-07) -----------------------------
+# Storage with the SVD reset value and field modes, one `Unmodeled { offset }` warning at the first read or write.
+# Each keeps the `survives` entries above: BDCR1 and BDSR return to 0 at a backup domain reset (PWR-036), BDCR1, BDCR2,
+# BDSR, and SR.SBF keep their values through a system reset (PWR-035). No other requirement gives these registers
+# behavior: their hardware-set flags (SR.SBF/STOPF, BDSR, WUSR) stay at their reset value 0 in v1 (spec.md "Scope").
+
+[[override]]
+reg = "PWR_CR1"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_CR1 in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_CR2"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_CR2 in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_WUCR1"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_WUCR1 in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_WUCR2"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_WUCR2 in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_WUCR3"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_WUCR3 in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_BDCR1"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_BDCR1 in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_BDCR2"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_BDCR2 in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_SECCFGR"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_SECCFGR in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PRIVCFGR"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PRIVCFGR in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_SR"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_SR in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_BDSR"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_BDSR in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_WUSR"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_WUSR in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_WUSCR"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_WUSCR in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_APCR"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_APCR in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRA"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRA in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRA"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRA in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRB"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRB in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRB"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRB in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRC"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRC in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRC"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRC in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRD"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRD in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRD"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRD in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRE"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRE in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRE"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRE in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRF"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRF in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRF"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRF in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRG"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRG in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRG"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRG in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRH"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRH in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRH"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRH in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PUCRI"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PUCRI in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"
+
+[[override]]
+reg = "PWR_PDCRI"
+unmodeled = true
+source = "RM0456 r7 Table 111 pp.479-482 (PWR_PDCRI in the register map); spec.md PWR-031-other-svd-registers (served as SVD reset-value storage under its field modes, one Unmodeled warning at the first access; CONFLICT-PWR-07)"

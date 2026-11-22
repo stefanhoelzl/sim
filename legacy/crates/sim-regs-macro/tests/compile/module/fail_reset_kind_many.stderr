@@ -1,0 +1,5 @@
+error: #[derive(ResetKind)] lists at most 64 kinds
+ --> tests/compile/module/fail_reset_kind_many.rs:4:6
+  |
+4 | enum Reset {
+  |      ^^^^^

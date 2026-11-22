@@ -1,0 +1,19 @@
+[package]
+name = "sim-iface"
+description = "Value types of the signed-off external interfaces that v1 models use as port kinds (uart.md)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-periph = { path = "../sim-periph" }
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest.workspace = true

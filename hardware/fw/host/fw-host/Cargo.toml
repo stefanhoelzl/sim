@@ -1,0 +1,17 @@
+[package]
+name = "fw-host"
+description = "The host side of the driver-module firmware: the bridge client over a USB transport port, module selection, the SWD driver for probe-rs, and the hardware test's steps."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+fw-protocol.workspace = true
+heapless.workspace = true
+pio = "=0.3.0"
+probe-rs.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true

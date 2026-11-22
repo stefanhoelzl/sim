@@ -1,0 +1,85 @@
+# Fixture for the svd2regs golden test: one override of every kind (citations are made up).
+[block]
+name = "Demo"
+instances = ["DEMO0", "DEMO1", "DEMO2"]
+parameter = { name = "unit", values = ["Zero", "One", "Two"] }   # DEMO1 differs in the reset value of STATUS
+
+[[override]]
+reg = "CTRL_ALT"
+remove = true
+source = "Demo RM §1 p.1 (second view of CTRL)"
+
+[[override]]
+reg = "STATUS"
+field = "COUNT"
+rename = "FILL_LEVEL"
+source = "Demo RM §2 p.2"
+
+[[override]]
+reg = "STATUS"
+field = "BUSY"
+add = { lsb = 2, width = 1, access = "ro" }
+source = "Demo RM §2 p.2"
+
+[[override]]
+reg = "CMD"
+field = "ABORT"
+mode = "wo+w1c"
+source = "Demo RM §3 p.3"
+
+[[override]]
+reg = "DATA"
+rename = "DR"
+source = "Demo RM §4 p.4"
+
+[[override]]
+reg = "EXTRA"
+add = { offset = 0x18, reset = 0x5, access = "rw" }
+source = "Demo RM §6 p.6"
+
+[[override]]
+reg = "EXTRA"
+mode = "wonce"
+source = "Demo RM §6 p.6"
+
+[[override]]
+reg = "FLAGS"
+field = "SPARE"
+remove = true
+source = "Demo RM §7 p.7"
+
+[[override]]
+peripheral = "DEMO1"
+reg = "CTRL"
+field = "PRESC"
+remove = true
+source = "Demo RM §8 p.8 (DEMO1 has no prescaler)"
+
+[[override]]
+peripheral = "DEMO1"
+reg = "CTRL"
+reset = 0x0
+source = "Demo RM §8 p.8"
+
+[[override]]
+peripheral = "DEMO1"
+reg = "STATUS"
+reset = 0x3
+source = "Demo RM §8 p.8"
+
+[[override]]
+reg = "CTRL"
+field = "TAG"
+requires = "tagging = Present"
+source = "Demo RM §9 p.9 (a tag only where the part has tagging)"
+
+[[override]]
+reg = "DR"
+survives = ["System"]
+source = "Demo RM §10 p.10"
+
+[[override]]
+reg = "FLAGS"
+field = "TGL"
+survives = ["System", "Backup"]
+source = "Demo RM §10 p.10"

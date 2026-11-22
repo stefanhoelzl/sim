@@ -1,0 +1,13 @@
+# Writing guide "Core rules" (specs/writing-style.md): point at a heading by its name, never by a section
+# number; headings carry no numbers. A `§` or a section number after one of our own file names fails, and so does a
+# numbered ATX heading (`## 3. Steps`). Citations of source documents keep their numbers: "RM0456 r7 §66.8.11" names
+# no file. Raw scope, so that a file name in a code span (`testing.md` §2) counts; Vale matches line by line (`^` is
+# the start of a line), so a numbered `#` comment inside a fenced block counts as well.
+extends: existence
+message: "'%s': name the heading in words, not a section number"
+level: error
+scope: raw
+nonword: true
+tokens:
+  - '\b[\w./-]+\.[A-Za-z]{1,5}`?[ \t]*(?:§[ \t]*|[Ss]ections?[ \t]+)\d'
+  - '^[ ]{0,3}#{1,6}[ \t]+\d+(?:\.\d+)*\.?(?:[ \t]|$)'

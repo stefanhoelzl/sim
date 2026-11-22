@@ -1,0 +1,13 @@
+error[E0107]: struct takes 2 generic arguments but 3 generic arguments were supplied
+ --> tests/compile/ui/fail_slot_typed_reg_storage.rs:6:37
+  |
+6 |     let _: Option<sim_periph::regs::RegStorage<1, 1, Slots>> = None;
+  |                                     ^^^^^^^^^^     ------- help: remove the unnecessary generic argument
+  |                                     |
+  |                                     expected 2 generic arguments
+  |
+note: struct defined here, with 2 generic parameters: `N`, `P`
+ --> src/regs/storage.rs
+  |
+  | pub struct RegStorage<const N: usize, const P: usize> {
+  |            ^^^^^^^^^^ --------------  --------------

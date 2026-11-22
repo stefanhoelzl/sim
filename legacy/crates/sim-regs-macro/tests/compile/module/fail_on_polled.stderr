@@ -1,0 +1,5 @@
+error: a polled input causes no reaction: `#[on(x)]` names a sampled input
+  --> tests/compile/module/fail_on_polled.rs:23:14
+   |
+23 |         #[on(vin)]
+   |              ^^^

@@ -1,0 +1,5 @@
+error[E0599]: no method named `add_engine_counter` found for struct `Profile` in the current scope
+ --> tests/compile/old_api/fail_engine_counter.rs:4:13
+  |
+4 |     profile.add_engine_counter("translations", 1);
+  |             ^^^^^^^^^^^^^^^^^^ method not found in `Profile`

@@ -1,0 +1,2 @@
+crates/sim-types/src/access.rs:46: rustdoc::broken_intra_doc_links: unresolved link to `Attrs::kind`
+crates/sim-types/src/access.rs:47: rustdoc::broken_intra_doc_links: unresolved link to `Attrs::privilege`

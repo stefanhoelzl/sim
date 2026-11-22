@@ -1,0 +1,84 @@
+# The driver-module firmware (README.md): a Cargo workspace of its own, so that embassy's dependency tree stays out of
+# the simulator's Cargo.lock and layer rules. The `[workspace]` table keeps Cargo from walking up to the root manifest.
+[workspace]
+resolver = "3"
+members = [
+  "protocol/fw-protocol", "probe/fw-core", "probe/fw", "probe/fw-target-test", "host/fw-host", "host/fw-host-cli",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+
+# The lint tables are the root Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root clippy.toml
+# limits apply too, since clippy reads the nearest clippy.toml up from each crate.
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+# Dead code is an error; `pub` only where another crate needs it (coding-guidelines.md, "Design quality").
+dead_code = "deny"
+unreachable_pub = "deny"
+missing_debug_implementations = "deny"
+# An unsafe fn body is not an implicit unsafe block: each unsafe operation sits in its own `unsafe {}` with a SAFETY comment.
+unsafe_op_in_unsafe_fn = "deny"
+redundant_imports = "deny"
+redundant_lifetimes = "deny"
+unused_lifetimes = "deny"
+trivial_numeric_casts = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+# Lint exceptions are `#[expect(.., reason = "..")]`, never `#[allow]` (coding-guidelines.md, "Lints").
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+todo = "deny"
+unimplemented = "deny"
+# Complexity limits (thresholds in clippy.toml; coding-guidelines.md, "Simple over clever").
+cognitive_complexity = "deny"
+too_many_lines = "deny"
+excessive_nesting = "deny"
+too_many_arguments = "deny"
+type_complexity = "deny"
+# Every unsafe block and unsafe impl carries a `// SAFETY:` justification (coding-guidelines.md, "unsafe").
+undocumented_unsafe_blocks = "deny"
+# ... and a SAFETY comment sits only where there is unsafe code to justify.
+unnecessary_safety_comment = "deny"
+clone_on_ref_ptr = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"
+semicolon_outside_block = "deny"
+if_then_some_else_none = "deny"
+too_long_first_doc_paragraph = "deny"
+
+[workspace.dependencies]
+fw-protocol = { path = "protocol/fw-protocol" }
+fw-core = { path = "probe/fw-core" }
+fw-host = { path = "host/fw-host" }
+heapless = "=0.9.3"
+thiserror = { version = "=2.0.21", default-features = false }
+embedded-hal-async = "=1.0.0"
+embassy-futures = "=0.1.2"
+proptest = { version = "1", default-features = false, features = ["std"] }
+trybuild = "1"
+probe-rs = { version = "=0.32.0", default-features = false, features = ["builtin-targets", "builtin-formats"] }
+
+# The firmware image: optimized, with symbols for the debugger.
+[profile.release]
+debug = true
+lto = "fat"
+codegen-units = 1
+
+# Property tests (gate statement 2), as in the root Cargo.toml: optimized, with the invariant checks active. Built with
+# `cargo nextest run --cargo-profile props`.
+[profile.props]
+inherits = "release"
+debug = false
+lto = false
+codegen-units = 16
+debug-assertions = true
+overflow-checks = true

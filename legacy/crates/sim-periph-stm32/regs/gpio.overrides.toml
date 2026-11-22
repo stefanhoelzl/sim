@@ -1,0 +1,779 @@
+# GPIO (STM32U585 GPIOA..GPIOI): corrections of the SVD (Keil STM32U5xx_DFP 3.2.0, STM32U585.svd).
+# Protected spec data: every entry cites its source (crates/sim-periph-stm32/spec/gpio/ spec.md, decisions.md).
+# Regenerate src/regs/gpio.rs with `./x regs`.
+# GPIOJ is not part of the block: it does not exist on the U585 (RM0456 r7 Table 6 p.147; crates/sim-periph-stm32/spec/gpio/spec.md).
+# The register names keep the SVD prefix (GPIO_MODER, ...).
+
+[block]
+name = "Gpio"
+instances = ["GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE", "GPIOF", "GPIOG", "GPIOH", "GPIOI"]
+# The port names the instance; it chooses the reset values that differ between ports: MODER (RM0456 r7 §13.4.1
+# p.633), OSPEEDR (§13.4.3 p.634), and PUPDR (§13.4.4 p.635). The SVD values of ports A
+# and B match the RM (MODER 0xABFF_FFFF and 0xFFFF_FEBF, OSPEEDR 0x0C00_0000 and 0x0000_00C0, PUPDR 0x6400_0000 and
+# 0x0000_0100); port I takes the overrides below.
+parameter = { name = "port", values = ["A", "B", "C", "D", "E", "F", "G", "H", "I"] }
+
+# --- Port I: reset values (RM over SVD) -------------------------------------------------------------------------
+[[override]]
+peripheral = "GPIOI"
+reg = "GPIO_MODER"
+reset = 0x0000_FFFF
+source = "RM0456 r7 §13.4.1 p.633 (\"0x0000 FFFF (for port I on STM32U575/585)\"; the SVD value 0xFFFF_FFFF is the U59x/5Ax/5Fx/5Gx one); crates/sim-periph-stm32/spec/gpio/decisions.md D-GPIO-1"
+
+# --- Pins 8..15: `requires` the parameter of a port with 16 pins (model.md "Parameters") ------------------------
+# Port I of the U585 has pins 0..7 only; the bits of pins 8..15 are reserved there (GPIO-004-reserved-bits). Port I
+# builds with `pins = Eight`, so these fields don't exist there and read 0, those of SECCFGR included: its port I
+# reset value 0x0000_00FF (RM0456 r7 §13.4.13 p.641) is the SVD value 0x0000_FFFF without them (D-GPIO-9).
+
+[[override]]
+reg = "GPIO_MODER"
+field = "MODE8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_MODER"
+field = "MODE9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_MODER"
+field = "MODE10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_MODER"
+field = "MODE11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_MODER"
+field = "MODE12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_MODER"
+field = "MODE13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_MODER"
+field = "MODE14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_MODER"
+field = "MODE15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OTYPER"
+field = "OT8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OTYPER"
+field = "OT9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OTYPER"
+field = "OT10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OTYPER"
+field = "OT11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OTYPER"
+field = "OT12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OTYPER"
+field = "OT13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OTYPER"
+field = "OT14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OTYPER"
+field = "OT15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OSPEEDR"
+field = "OSPEED8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OSPEEDR"
+field = "OSPEED9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OSPEEDR"
+field = "OSPEED10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OSPEEDR"
+field = "OSPEED11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OSPEEDR"
+field = "OSPEED12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OSPEEDR"
+field = "OSPEED13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OSPEEDR"
+field = "OSPEED14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_OSPEEDR"
+field = "OSPEED15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_PUPDR"
+field = "PUPD8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_PUPDR"
+field = "PUPD9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_PUPDR"
+field = "PUPD10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_PUPDR"
+field = "PUPD11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_PUPDR"
+field = "PUPD12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_PUPDR"
+field = "PUPD13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_PUPDR"
+field = "PUPD14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_PUPDR"
+field = "PUPD15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_IDR"
+field = "ID8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_IDR"
+field = "ID9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_IDR"
+field = "ID10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_IDR"
+field = "ID11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_IDR"
+field = "ID12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_IDR"
+field = "ID13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_IDR"
+field = "ID14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_IDR"
+field = "ID15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_ODR"
+field = "OD8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_ODR"
+field = "OD9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_ODR"
+field = "OD10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_ODR"
+field = "OD11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_ODR"
+field = "OD12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_ODR"
+field = "OD13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_ODR"
+field = "OD14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_ODR"
+field = "OD15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_LCKR"
+field = "LCK8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_LCKR"
+field = "LCK9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_LCKR"
+field = "LCK10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_LCKR"
+field = "LCK11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_LCKR"
+field = "LCK12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_LCKR"
+field = "LCK13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_LCKR"
+field = "LCK14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_LCKR"
+field = "LCK15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_AFRH"
+field = "AFSEL8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_AFRH"
+field = "AFSEL9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_AFRH"
+field = "AFSEL10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_AFRH"
+field = "AFSEL11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_AFRH"
+field = "AFSEL12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_AFRH"
+field = "AFSEL13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_AFRH"
+field = "AFSEL14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_AFRH"
+field = "AFSEL15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BRR"
+field = "BR8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BRR"
+field = "BR9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BRR"
+field = "BR10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BRR"
+field = "BR11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BRR"
+field = "BR12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BRR"
+field = "BR13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BRR"
+field = "BR14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BRR"
+field = "BR15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_HSLVR"
+field = "HSLV8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_HSLVR"
+field = "HSLV9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_HSLVR"
+field = "HSLV10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_HSLVR"
+field = "HSLV11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_HSLVR"
+field = "HSLV12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_HSLVR"
+field = "HSLV13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_HSLVR"
+field = "HSLV14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_HSLVR"
+field = "HSLV15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_SECCFGR"
+field = "SEC8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_SECCFGR"
+field = "SEC9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_SECCFGR"
+field = "SEC10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_SECCFGR"
+field = "SEC11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_SECCFGR"
+field = "SEC12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_SECCFGR"
+field = "SEC13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_SECCFGR"
+field = "SEC14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_SECCFGR"
+field = "SEC15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BS8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BS9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BS10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BS11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BS12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BS13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BS14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BS15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BR8"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BR9"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BR10"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BR11"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BR12"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BR13"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BR14"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+[[override]]
+reg = "GPIO_BSRR"
+field = "BR15"
+requires = "pins = Sixteen"
+source = "RM0456 r7 §13.4 p.633 (\"If not present, consider the associated bits as reserved\"); DS13086 r10 Table 27 pp.132-133 (no PI8..PI15 in any package); crates/sim-periph-stm32/spec/gpio/spec.md GPIO-004-reserved-bits; decisions.md D-GPIO-3"
+
+# --- Field arrays of the register list: the numbered per-pin fields (`[[field_fold]]`) ---------------------------
+# The RM names each per-pin field after its pin y (y = 15 to 0), so the array index is the pin number.
+[[field_fold]]
+reg = "GPIO_MODER"
+fields = "MODE%s"
+first = 0
+count = 16
+name = "MODE"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.1 p.633 (MODEy[1:0], y = 15 to 0, bits 2y+1:2y)"
+
+[[field_fold]]
+reg = "GPIO_OTYPER"
+fields = "OT%s"
+first = 0
+count = 16
+name = "OT"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.2 p.634 (OTy, y = 15 to 0, bit y)"
+
+[[field_fold]]
+reg = "GPIO_OSPEEDR"
+fields = "OSPEED%s"
+first = 0
+count = 16
+name = "OSPEED"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.3 p.634 (OSPEEDy[1:0], y = 15 to 0, bits 2y+1:2y)"
+
+[[field_fold]]
+reg = "GPIO_PUPDR"
+fields = "PUPD%s"
+first = 0
+count = 16
+name = "PUPD"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.4 p.635 (PUPDy[1:0], y = 15 to 0, bits 2y+1:2y)"
+
+[[field_fold]]
+reg = "GPIO_IDR"
+fields = "ID%s"
+first = 0
+count = 16
+name = "ID"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.5 p.635 (IDy, y = 15 to 0, bit y)"
+
+[[field_fold]]
+reg = "GPIO_ODR"
+fields = "OD%s"
+first = 0
+count = 16
+name = "OD"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.6 p.636 (ODy, y = 15 to 0, bit y)"
+
+[[field_fold]]
+reg = "GPIO_BSRR"
+fields = "BS%s"
+first = 0
+count = 16
+name = "BS"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.7 p.636 (BSy, y = 15 to 0, bit y)"
+
+[[field_fold]]
+reg = "GPIO_BSRR"
+fields = "BR%s"
+first = 0
+count = 16
+name = "BR"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.7 p.636 (BRy, y = 15 to 0, bit 16 + y)"
+
+[[field_fold]]
+reg = "GPIO_LCKR"
+fields = "LCK%s"
+first = 0
+count = 16
+name = "LCK"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.8 p.637 (LCKy, y = 15 to 0, bit y; LCKK at bit 16 stays a field)"
+
+# AFRL and AFRH: the RM numbers AFSELy by pin across both registers (y = 7 to 0 in AFRL, 15 to 8 in AFRH), which
+# asks for one array by pin; a field fold takes the fields of one register only, so each register gets its own
+# array of 8, indexed by the position in the register (AFRH element k is pin 8 + k).
+[[field_fold]]
+reg = "GPIO_AFRL"
+fields = "AFSEL%s"
+first = 0
+count = 8
+name = "AFSEL"
+source = "RM0456 r7 §13.4.9 p.638 (AFSELy[3:0], y = 7 to 0, bits 4y+3:4y)"
+
+[[field_fold]]
+reg = "GPIO_AFRH"
+fields = "AFSEL%s"
+first = 8
+count = 8
+name = "AFSEL"
+source = "RM0456 r7 §13.4.10 pp.638-639 (AFSELy[3:0], y = 15 to 8, bits 4(y-8)+3:4(y-8))"
+
+[[field_fold]]
+reg = "GPIO_BRR"
+fields = "BR%s"
+first = 0
+count = 16
+name = "BR"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.11 p.639 (BRy, y = 15 to 0, bit y)"
+
+[[field_fold]]
+reg = "GPIO_HSLVR"
+fields = "HSLV%s"
+first = 0
+count = 16
+name = "HSLV"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.12 p.640 (HSLVy, y = 15 to 0, bit y)"
+
+[[field_fold]]
+reg = "GPIO_SECCFGR"
+fields = "SEC%s"
+first = 0
+count = 16
+name = "SEC"
+index = "PinNumber"
+source = "RM0456 r7 §13.4.13 p.641 (SECy, y = 15 to 0, bit y)"

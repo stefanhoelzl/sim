@@ -1,0 +1,32 @@
+# Known symbol misses of specs/architecture/ (tools/gate/docs.py, gate statement 9): code names in backticks
+# that no Rust file of crates/ has. The list only shrinks: an entry added since the base fails, and an entry
+# that resolves or no longer occurs in its file fails until it is removed. Removing entries needs no approval.
+[misses]
+"specs/architecture/coding-guidelines.md" = [
+    "IndexMap",
+    "ValidatedImage",
+    "clippy::undocumented_unsafe_blocks",
+]
+"specs/architecture/core-machine.md" = [
+    "SysTick",
+]
+"specs/architecture/crates.md" = [
+    "CoreValidation",
+]
+"specs/architecture/fp-and-stack-limit.md" = [
+    "ActivateException",
+    "CheckCPEnabled",
+    "CheckDecodeFaults",
+    "ExceptionTaken",
+    "ExecuteFPCheck",
+    "InvalidateFPRegs",
+    "IsReqExcPriNeg",
+    "PreserveFPState",
+    "PushStack",
+    "TakePreserveFPException",
+    "UpdateFPCCR",
+    "ViolatesSPLim",
+]
+"specs/architecture/mmio.md" = [
+    "SysTick",
+]

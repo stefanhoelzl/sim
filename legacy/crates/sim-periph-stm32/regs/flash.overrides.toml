@@ -1,0 +1,327 @@
+# FLASH (STM32U585, option (a)): corrections of the SVD (Keil STM32U5xx_DFP 3.2.0, STM32U585.svd). Protected spec
+# data: every entry cites its source (crates/sim-periph-stm32/spec/flash/spec.md, decisions.md). Regenerate src/regs/flash.rs with `./x regs`.
+# Only FLASH_ACR is modeled; every other register of the SVD is removed, so its offset is unmapped (RazWi with a
+# trace warning, FLASH-011-unmodeled-offsets) until the full FLASH peripheral (v2, A-flash-full).
+
+[block]
+name = "Flash"
+instances = ["FLASH"]
+
+# --- FLASH_ACR: PDREQ1 and PDREQ2 are write-protected requests, out of scope: they read 0 (FLASH-012-pdreq-reserved-zero) ---------------
+[[override]]
+reg = "FLASH_ACR"
+field = "PDREQ1"
+remove = true
+source = "RM0456 r7 §7.9.1 pp.329-330 (PDREQ1 \"rs\", write-protected by FLASH_PDKEY1R); crates/sim-periph-stm32/spec/flash/spec.md FLASH-012-pdreq-reserved-zero, D-FLASH-2"
+
+[[override]]
+reg = "FLASH_ACR"
+field = "PDREQ2"
+remove = true
+source = "RM0456 r7 §7.9.1 pp.329-330 (PDREQ2 \"rs\", write-protected by FLASH_PDKEY2R); crates/sim-periph-stm32/spec/flash/spec.md FLASH-012-pdreq-reserved-zero, D-FLASH-2"
+
+# --- Registers outside option (a): unmapped (FLASH-011-unmodeled-offsets, D-FLASH-1) ----------------------------------------------------
+[[override]]
+reg = "FLASH_NSKEYR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECKEYR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_OPTKEYR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PDKEY1R"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PDKEY2R"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_NSSR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECSR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_NSCR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECCR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_ECCR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_OPSR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_OPTR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_NSBOOTADD0R"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_NSBOOTADD1R"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECBOOTADD0R"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECWM1R1"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECWM1R2"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_WRP1AR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_WRP1BR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECWM2R1"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECWM2R2"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_WRP2AR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_WRP2BR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_OEM1KEYR1"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_OEM1KEYR2"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_OEM2KEYR1"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_OEM2KEYR2"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC1BBR1"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC1BBR2"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC1BBR3"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC1BBR4"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC1BBR5"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC1BBR6"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC1BBR7"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC1BBR8"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC2BBR1"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC2BBR2"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC2BBR3"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC2BBR4"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC2BBR5"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC2BBR6"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC2BBR7"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SEC2BBR8"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_SECHDPCR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIVCFGR"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV1BBR1"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV1BBR2"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV1BBR3"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV1BBR4"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV1BBR5"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV1BBR6"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV1BBR7"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV1BBR8"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV2BBR1"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV2BBR2"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV2BBR3"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV2BBR4"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV2BBR5"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV2BBR6"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV2BBR7"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"
+
+[[override]]
+reg = "FLASH_PRIV2BBR8"
+remove = true
+source = "RM0456 r7 §7.9 Table 79 p.360 (not modeled in option (a)); crates/sim-periph-stm32/spec/flash/spec.md FLASH-011-unmodeled-offsets, D-FLASH-1"

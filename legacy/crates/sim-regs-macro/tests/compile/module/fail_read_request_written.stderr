@@ -1,0 +1,21 @@
+error[E0599]: no method named `written` found for struct `demo::DemoCrRequest` in the current scope
+  --> tests/compile/module/fail_read_request_written.rs:22:17
+   |
+22 |               req.written().bits()
+   |                   ^^^^^^^ method not found in `demo::DemoCrRequest`
+   |
+  ::: tests/compile/module/support/mod.rs
+   |
+   | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+   | |             CR @ 0x0 reset 0x0 {
+   | |                 EN @ 0 rw;
+   | |                 MODE @ 1:2 rw values { A = 0, B = 1, C = 2, D = 3 };
+...  |
+   | |         } }
+   | |___________- method `written` not found for this struct
+
+error[E0599]: no method named `written` found for struct `FieldRead<R>` in the current scope
+  --> tests/compile/module/fail_read_request_written.rs:27:17
+   |
+27 |             req.written().full()
+   |                 ^^^^^^^ method not found in `FieldRead<demo::DemoSr>`

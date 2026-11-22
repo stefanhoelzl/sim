@@ -1,0 +1,31 @@
+error[E0080]: evaluation panicked: a segment front has no Timing or Reconcile element (memory-access.md "Limits")
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_periph::through::<sim_periph::With<lazy::Lazy>, Empty>::{constant#0}` failed here
+  |
+ ::: src/front.rs
+  |
+  | /         assert!(
+  | |             !F::TIMING && !F::RECONCILE,
+  | |             "a segment front has no Timing or Reconcile element (memory-access.md \"Limits\")"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/front.rs
+  |
+  | /     const {
+  | |         // compile-time: the const capability probe (autoref) sets `TIMING` and `RECONCILE`; no trait bound names them
+  | |         assert!(
+  | |             !F::TIMING && !F::RECONCILE,
+  | |             "a segment front has no Timing or Reconcile element (memory-access.md \"Limits\")"
+  | |         );
+  | |     }
+  | |_____^
+
+note: the above error was encountered while instantiating `fn through::<With<Lazy>, Empty>`
+  --> tests/compile/module/fail_reconcile.rs:43:13
+   |
+43 |     let _ = through::<With<Lazy>, Empty> as fn(_, _, _, _) -> _;
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

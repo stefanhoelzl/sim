@@ -1,0 +1,28 @@
+[package]
+name = "oracle-unicorn"
+description = "Unicorn-based instruction oracle for the harness (GPLv2; never a product dependency)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-harness = { path = "../sim-harness" }
+sim-loader = { path = "../sim-loader" }
+sim-semihost = { path = "../sim-semihost" }
+thiserror.workspace = true
+# GPLv2 (deny.toml exception, harness-only). Pinned to 2.1.3: the newest release without a bindgen/libclang
+# build dependency (2.1.5 splits out unicorn-engine-sys, which needs libclang at build time). arch_aarch64 is
+# needed because the 2.1.3 bindings refer to RegisterARM64 whenever arch_arm is enabled.
+unicorn-engine = { version = "=2.1.3", default-features = false, features = ["arch_arm", "arch_aarch64"] }
+
+[dev-dependencies]
+sim-loader = { path = "../sim-loader", features = ["test-elf"] }
+
+[[bin]]
+name = "bench-unicorn"
+path = "src/main.rs"

@@ -1,0 +1,25 @@
+error[E0080]: evaluation panicked: VTOR needs 128-byte alignment
+ --> $RUST/core/src/panic.rs
+  |
+  |         $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_cortex_m::VectorTable::of::<64>::{constant#0}` failed here
+  |
+ ::: src/spec.rs
+  |
+  |             assert!(A.trailing_zeros() >= 7, "VTOR needs 128-byte alignment");
+  |             ----------------------------------------------------------------- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/spec.rs
+  |
+  | /         const {
+  | |             // compile-time: the boot address is a literal of the machine description, checked where it is written
+  | |             assert!(A.trailing_zeros() >= 7, "VTOR needs 128-byte alignment");
+  | |         }
+  | |_________^
+
+note: the above error was encountered while instantiating `fn VectorTable::of::<64>`
+ --> tests/compile/range/fail_vector_table.rs:5:13
+  |
+5 |     let _ = VectorTable::of::<0x40>();
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^

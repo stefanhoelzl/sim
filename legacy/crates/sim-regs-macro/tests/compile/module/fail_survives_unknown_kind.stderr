@@ -1,0 +1,31 @@
+error[E0599]: no variant, associated function, or constant named `Unknown` found for enum `tick::Kind` in the current scope
+  --> tests/compile/module/fail_survives_unknown_kind.rs:19:20
+   |
+11 |       pub enum Kind {
+   |  _____-------------
+   | |     |
+   | |     variant, associated function, or constant `Unknown` not found for this enum
+12 | |         Cold,
+13 | |         Warm,
+...  |
+18 | |     struct Model {
+19 | |         #[survives(Unknown)]
+   | |                   -^^^^^^^ variant, associated function, or constant not found in `tick::Kind`
+   | |___________________|
+   |
+
+error[E0599]: no variant, associated function, or constant named `Unknown` found for enum `tick::Kind` in the current scope
+  --> tests/compile/module/fail_survives_unknown_kind.rs:25:20
+   |
+11 |       pub enum Kind {
+   |  _____-------------
+   | |     |
+   | |     variant, associated function, or constant `Unknown` not found for this enum
+12 | |         Cold,
+13 | |         Warm,
+...  |
+24 | |         #[continuous]
+25 | |         #[survives(Unknown)]
+   | |                   -^^^^^^^ variant, associated function, or constant not found in `tick::Kind`
+   | |___________________|
+   |

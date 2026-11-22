@@ -1,0 +1,18 @@
+# Fixture for the svd2regs register-array golden test: overrides apply to every element of an array
+# (citations are made up).
+[block]
+name = "Dma"
+instances = ["DMA0", "DMA1"]
+parameter = { name = "controller", values = ["Zero", "One"] }   # DMA1 differs in the reset value of PRIO
+
+[[override]]
+reg = "CH_SR"
+field = "TCF"
+mode = "ro+rc"
+source = "Demo DMA RM §1 p.1"
+
+[[override]]
+peripheral = "DMA1"
+reg = "PRIO"
+reset = 0x3
+source = "Demo DMA RM §2 p.2"

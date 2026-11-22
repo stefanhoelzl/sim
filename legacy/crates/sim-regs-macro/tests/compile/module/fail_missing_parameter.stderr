@@ -1,0 +1,17 @@
+error[E0599]: no method named `build` found for struct `DemoBuilder<(demo::Feature, __MissingSlow)>` in the current scope
+  --> tests/compile/module/fail_missing_parameter.rs:35:64
+   |
+35 |       let _ = demo::Demo::builder().fast(demo::Feature::Present).build();
+   |                                                                  ^^^^^ method not found in `DemoBuilder<(demo::Feature, __MissingSlow)>`
+   |
+  ::: tests/compile/module/support/mod.rs
+   |
+   | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+   | |             CR @ 0x0 reset 0x0 {
+   | |                 EN @ 0 rw;
+   | |                 MODE @ 1:2 rw values { A = 0, B = 1, C = 2, D = 3 };
+...  |
+   | |         } }
+   | |___________- method `build` not found for this struct
+   |
+   = note: the method was found for `DemoBuilder<(demo::Feature, demo::Feature)>`

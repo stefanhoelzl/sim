@@ -1,0 +1,5 @@
+error: a second `#[write]` method of `CR`: a register or a field has one read method, a target one write method
+  --> tests/compile/module/fail_write_twice.rs:16:17
+   |
+16 |         #[write(CR)]
+   |                 ^^

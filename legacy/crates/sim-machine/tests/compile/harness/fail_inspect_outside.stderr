@@ -1,0 +1,34 @@
+error[E0603]: struct import `Model` is private
+  --> tests/compile/harness/fail_inspect_outside.rs:24:40
+   |
+24 |     let _ = h.inspect(|m: &chip::dial::Model| *m.turns);
+   |                                        ^^^^^ private struct import
+   |
+note: the struct import `Model` is defined here...
+  --> tests/compile/harness/fail_inspect_outside.rs:5:13
+   |
+ 5 |             ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+11 |     #[sim_regs_macro::model(regs = dial_regs)]
+   |     ------------------------------------------ in this attribute macro expansion
+note: ...and refers to the struct `Model` which is defined here
+  --> tests/compile/harness/fail_inspect_outside.rs:5:13
+   |
+ 5 |             ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ you could import this directly
+...
+11 |     #[sim_regs_macro::model(regs = dial_regs)]
+   |     ------------------------------------------ in this attribute macro expansion
+   = note: this error originates in the macro `::sim_regs_macro::__model` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: import `Model` directly
+   |
+24 -     let _ = h.inspect(|m: &chip::dial::Model| *m.turns);
+24 +     let _ = h.inspect(|m: &__model::Model| *m.turns);
+   |
+
+error[E0616]: field `turns` of struct `__model::Model` is private
+  --> tests/compile/harness/fail_inspect_outside.rs:24:50
+   |
+24 |     let _ = h.inspect(|m: &chip::dial::Model| *m.turns);
+   |                                                  ^^^^^ private field

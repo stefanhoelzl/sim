@@ -1,0 +1,33 @@
+error[E0277]: `Window<u8>` is not a path element
+  --> tests/compile/element/fail_listed_not_implemented.rs:23:20
+   |
+23 |     let _ = caps::<Window<u8>>();
+   |                    ^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `Timing` is not implemented for `Window<u8>`
+  --> tests/compile/element/fail_listed_not_implemented.rs:8:1
+   |
+ 8 | struct Window<T> {
+   | ^^^^^^^^^^^^^^^^
+   = note: an element implements its capability traits and derives `#[derive(Element)]`
+help: the trait `sim_periph::__private::Element` is conditionally implemented for `Window<T>`
+  --> tests/compile/element/fail_listed_not_implemented.rs:6:10
+   |
+ 6 | #[derive(Element)]
+   |          ^^^^^^^ unsatisfied requirement introduced here: `Window<u8>: Timing`
+note: required for `Window<u8>` to implement `sim_periph::__private::Element`
+  --> tests/compile/element/fail_listed_not_implemented.rs:8:8
+   |
+ 6 | #[derive(Element)]
+   |          ------- type parameter would need to implement `sim_periph::__private::Element`
+ 7 | #[element(guard, timing)]
+ 8 | struct Window<T> {
+   |        ^^^^^^^^^
+   = help: consider manually implementing `sim_periph::__private::Element` to avoid undesired bounds caused by "imperfect derives"
+   = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
+note: required by a bound in `caps`
+  --> tests/compile/element/fail_listed_not_implemented.rs:18:12
+   |
+18 | fn caps<E: Element>() -> Caps {
+   |            ^^^^^^^ required by this bound in `caps`
+   = note: this error originates in the derive macro `Element` (in Nightly builds, run with -Z macro-backtrace for more info)

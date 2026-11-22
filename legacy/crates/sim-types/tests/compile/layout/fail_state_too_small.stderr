@@ -1,0 +1,15 @@
+error[E0080]: evaluation panicked: invalid state layout
+ --> tests/compile/layout/fail_state_too_small.rs:5:38
+  |
+5 | static LAYOUT: &LayoutOf<[u32; 1]> = sim_types::state_layout!(&SLOTS, [u32; 1]);
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `LAYOUT::{constant#1}` failed here
+  |
+  = note: this error originates in the macro `$crate::panic::panic_2021` which comes from the expansion of the macro `sim_types::state_layout` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> tests/compile/layout/fail_state_too_small.rs:5:38
+  |
+5 | static LAYOUT: &LayoutOf<[u32; 1]> = sim_types::state_layout!(&SLOTS, [u32; 1]);
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this note originates in the macro `sim_types::state_layout` (in Nightly builds, run with -Z macro-backtrace for more info)

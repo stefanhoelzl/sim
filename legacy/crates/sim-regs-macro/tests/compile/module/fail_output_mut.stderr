@@ -1,0 +1,5 @@
+error: a value output (a `pub fn` of `Model`) is a view: it takes `&self`
+  --> tests/compile/module/fail_output_mut.rs:22:13
+   |
+22 |         pub fn irq(&mut self) -> Level {
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^

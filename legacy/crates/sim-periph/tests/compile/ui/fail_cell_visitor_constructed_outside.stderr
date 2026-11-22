@@ -1,0 +1,15 @@
+error[E0624]: associated function `new` is private
+ --> tests/compile/ui/fail_cell_visitor_constructed_outside.rs:6:26
+  |
+6 |       let _ = CellVisitor::new;
+  |                            ^^^ private associated function
+  |
+ ::: src/track/cell.rs
+  |
+  | /     pub(crate) fn new(
+  | |         (row, place): (Row, RowPlace),
+  | |         changed: &'a mut Words,
+  | |         framework: &'a mut FrameworkCells,
+  | |         images: Images<'a>,
+  | |     ) -> Self {
+  | |_____________- private associated function defined here

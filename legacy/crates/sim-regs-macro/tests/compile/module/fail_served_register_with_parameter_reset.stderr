@@ -1,0 +1,10 @@
+error: a register served by read methods has no word: it has no reset value by parameter
+  --> tests/compile/module/fail_served_register_with_parameter_reset.rs:6:13
+   |
+ 6 |             STATUS @ 0x0 reset 0x1 reset(unit = One) 0x3 { READY @ 0 ro; }
+   |             ^^^^^^
+...
+11 | #[sim_regs_macro::model(regs = unit_regs)]
+   | ------------------------------------------ in this attribute macro expansion
+   |
+   = note: this error originates in the macro `unit_regs` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)

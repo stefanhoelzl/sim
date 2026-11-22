@@ -1,0 +1,5 @@
+error: a view takes `fx` to warn only, as `fx.warn(..)`: a view that depends on time returns a timeline
+  --> tests/compile/module/fail_view_reads_a_value.rs:21:13
+   |
+21 |             fx.value(&Step::now(*self.level)) > 2
+   |             ^^

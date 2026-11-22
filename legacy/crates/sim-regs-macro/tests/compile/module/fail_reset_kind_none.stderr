@@ -1,0 +1,5 @@
+error: #[derive(ResetKind)] lists one or more kinds
+ --> tests/compile/module/fail_reset_kind_none.rs:4:6
+  |
+4 | enum Reset {}
+  |      ^^^^^

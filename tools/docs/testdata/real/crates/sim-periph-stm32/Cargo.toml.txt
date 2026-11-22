@@ -1,0 +1,21 @@
+[package]
+name = "sim-periph-stm32"
+description = "STM32 peripheral IP models, organized by IP version."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-periph = { path = "../sim-periph" }
+sim-iface = { path = "../sim-iface" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+serde.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true

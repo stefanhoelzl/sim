@@ -1,0 +1,9 @@
+session: build ID a1800b0380548251745dabe6019b74cf6913ce17, protocol 1, arena 475136 bytes
+step 1, the I2C loopback at 10 kHz: passed
+step 2, the DMA checks: passed
+step 3, the DPIDR: 0x0be12477 at 1000 kHz and 9000 kHz (1000 kHz and 10000 kHz requested)
+step 4, the flash load: the image flashed and verified at 9000 kHz; 64 KiB at 0x08100000 loaded and verified in 3684 ms, 17.4 KiB/s
+step 5, run and halt: COUNTER 0x13e9, then 0x1ec4
+step 6, a single step: PC 0x080002bc, then 0x080002c0
+step 7, 4 KiB of SRAM: 4096 bytes at 0x20001000 written and read back
+step 8, connect under reset: halted at the reset handler 0x08000258 at 9000 kHz

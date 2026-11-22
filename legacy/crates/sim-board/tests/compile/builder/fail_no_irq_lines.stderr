@@ -1,0 +1,13 @@
+error[E0599]: no method named `build` found for struct `CortexM33Builder<(), sim_cortex_m::PriorityBits, VectorTable>` in the current scope
+ --> tests/compile/builder/fail_no_irq_lines.rs:9:10
+  |
+6 |       let _core = CortexM33::builder()
+  |  _________________-
+7 | |         .priority_bits(PriorityBits::of::<4>())
+8 | |         .boot(VectorTable::of::<0x0800_0000>())
+9 | |         .build();
+  | |         -^^^^^ method not found in `CortexM33Builder<(), sim_cortex_m::PriorityBits, VectorTable>`
+  | |_________|
+  |
+  |
+  = note: the method was found for `CortexM33Builder<IrqLines, sim_cortex_m::PriorityBits, VectorTable>`

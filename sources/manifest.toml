@@ -1,0 +1,499 @@
+# Provenance of every external reference source used by the simulator project.
+# One [[source]] table per downloaded file (or per pinned git repo / blocked document).
+# Files live in the local cache (~/.cache/sim-dev/sources/<id>/), never in this repo.
+# See sources/README.md for how to re-fetch.
+#
+# Fields: id, kind (pdf | archive | file | git), status (ok | blocked | ref), title, publisher,
+# doc_number, revision, url (final download URL), page_url (landing page), retrieved (ISO date),
+# sha256, size_bytes, cache_path, terms, notes.
+# Blocked entries have no sha256/size_bytes/cache_path; `reason` says why.
+
+# ---------------------------------------------------------------------------------------------
+# STMicroelectronics documents: all BLOCKED on 2026-10-15
+# ---------------------------------------------------------------------------------------------
+# The product page loads in Playwright headless Chromium (full "chromium" channel, plain Chrome UA),
+# but every https://www.st.com/resource/... file request (link click, page.goto, in-page fetch()
+# with the session's cookies, context request) is reset by the Akamai bot manager with
+# net::ERR_HTTP2_PROTOCOL_ERROR; the _abck cookie never validates. We did not try to get around it
+# (no headed browser via Xvfb, no stealth plugins, no third-party mirrors).
+# Revisions below come from the document table on the landing page, not from the documents.
+
+[[source]]
+id = "rm0456-r7"
+kind = "pdf"
+status = "ok"
+title = "RM0456 Reference manual: STM32U5 Series Arm-based 32-bit MCUs"
+publisher = "STMicroelectronics"
+doc_number = "RM0456"
+revision = "Rev 7 (verified on page 1)"
+url = "https://www.st.com/resource/en/reference_manual/rm0456-stm32u5-series-armbased-32bit-mcus-stmicroelectronics.pdf"
+page_url = "https://www.st.com/en/microcontrollers-microprocessors/stm32u585ai.html"
+retrieved = "2026-10-15"
+terms = "ST website Terms of Use (https://www.st.com/content/st_com_cx/en/about/terms-of-use.html): 'By accessing this web site and/or ... downloading of materials from this site, you agree to be bound by these Terms of Use'; copyrighted ST document; no redistribution"
+reason = "Akamai bot protection on www.st.com/resource/: HTTP/2 stream reset (ERR_HTTP2_PROTOCOL_ERROR) for headless Chromium; a human needs to download it manually"
+notes = "Downloaded manually by the user in a normal browser (st.com blocks automated downloads); 3651 pages."
+sha256 = "6edaaaae0c5d57c58ffc3a576d44e7b62e8d9cd0e495e8f61bab688226fc327c"
+size_bytes = 73588589
+cache_path = "~/.cache/sim-dev/sources/rm0456-r7/rm0456-stm32u5-series-armbased-32bit-mcus-stmicroelectronics.pdf"
+
+[[source]]
+id = "ds13086-r10"
+kind = "pdf"
+status = "ok"
+title = "DS13086 Datasheet: Ultra-low-power Arm Cortex-M33 32-bit MCU+TrustZone+FPU, 240 DMIPS, up to 2 MB Flash memory, 786 KB SRAM, crypto (STM32U585xx)"
+publisher = "STMicroelectronics"
+doc_number = "DS13086"
+revision = "Rev 10 (verified on page 1)"
+url = "https://www.st.com/resource/en/datasheet/stm32u585ai.pdf"
+page_url = "https://www.st.com/en/microcontrollers-microprocessors/stm32u585ai.html"
+retrieved = "2026-10-15"
+terms = "ST website Terms of Use; copyrighted ST document; no redistribution"
+reason = "Akamai bot protection on www.st.com/resource/ (ERR_HTTP2_PROTOCOL_ERROR); a human needs to download it manually"
+notes = "Downloaded manually by the user in a normal browser (st.com blocks automated downloads); 350 pages."
+sha256 = "6483871075d4889d39356648a9c1f1fb34f48dce2ce3e8c5a8d73a73f7e935e3"
+size_bytes = 4842120
+cache_path = "~/.cache/sim-dev/sources/ds13086-r10/stm32u585ai.pdf"
+
+[[source]]
+id = "es0499-r12"
+kind = "pdf"
+status = "ok"
+title = "ES0499 Errata sheet: STM32U575xx and STM32U585xx device errata"
+publisher = "STMicroelectronics"
+doc_number = "ES0499"
+revision = "Rev 12, June 2026 (verified on page 1)"
+url = "https://www.st.com/resource/en/errata_sheet/es0499-stm32u575xx-and-stm32u585xx-device-errata-stmicroelectronics.pdf"
+page_url = "https://www.st.com/en/microcontrollers-microprocessors/stm32u585ai.html"
+retrieved = "2026-10-15"
+terms = "ST website Terms of Use; copyrighted ST document; no redistribution"
+reason = "Akamai bot protection on www.st.com/resource/ (ERR_HTTP2_PROTOCOL_ERROR); a human needs to download it manually"
+notes = "Downloaded manually by the user in a normal browser (st.com blocks automated downloads); 51 pages."
+sha256 = "52dac38c801ae72c42ebffd39296ddf7c80ae378cd555f1a1d1baf49daf86a56"
+size_bytes = 2246742
+cache_path = "~/.cache/sim-dev/sources/es0499-r12/es0499-stm32u575xx-and-stm32u585xx-device-errata-stmicroelectronics.pdf"
+
+[[source]]
+id = "pm0264-r8"
+kind = "pdf"
+status = "ok"
+title = "PM0264 Programming manual: STM32 Cortex-M33 MCUs and MPUs programming manual"
+publisher = "STMicroelectronics"
+doc_number = "PM0264"
+revision = "Rev 8, March 2026 (verified on page 1)"
+url = "https://www.st.com/resource/en/programming_manual/pm0264-stm32-cortexm33-mcus-and-mpus-programming-manual-stmicroelectronics.pdf"
+page_url = "https://www.st.com/en/microcontrollers-microprocessors/stm32u585ai.html"
+retrieved = "2026-10-15"
+terms = "ST website Terms of Use; copyrighted ST document; no redistribution"
+reason = "Akamai bot protection on www.st.com/resource/ (ERR_HTTP2_PROTOCOL_ERROR); a human needs to download it manually"
+notes = "Downloaded manually by the user in a normal browser (st.com blocks automated downloads); 239 pages."
+sha256 = "6e42f26331c28aab3ef88d4a271c9e596b10090a594ebc2011edd1a265e50903"
+size_bytes = 11499369
+cache_path = "~/.cache/sim-dev/sources/pm0264-r8/pm0264-stm32-cortexm33-mcus-and-mpus-programming-manual-stmicroelectronics.pdf"
+
+[[source]]
+id = "st-stm32u5-svd-1.3"
+kind = "archive"
+status = "blocked"
+title = "STM32U5 System View Description (SVD zip)"
+publisher = "STMicroelectronics"
+doc_number = "stm32u5_svd"
+revision = "1.3 (27 Sep 2023; from landing page)"
+url = "https://www.st.com/resource/en/svd/stm32u5_svd.zip"
+page_url = "https://www.st.com/en/microcontrollers-microprocessors/stm32u585ai.html"
+retrieved = "2026-10-15"
+terms = "ST website Terms of Use"
+reason = "Akamai bot protection on www.st.com/resource/ (ERR_HTTP2_PROTOCOL_ERROR)"
+notes = "Not needed: the STM32U585 SVD comes from the Keil STM32U5xx_DFP pack (keil-stm32u5xx-dfp-3.2.0 below). ST's archive is optional and only useful to cross-check it."
+
+# ---------------------------------------------------------------------------------------------
+# Arm documents
+# ---------------------------------------------------------------------------------------------
+
+[[source]]
+id = "ddi0553-bz"
+kind = "pdf"
+status = "ok"
+title = "Armv8-M Architecture Reference Manual"
+publisher = "Arm Limited"
+doc_number = "DDI0553"
+revision = "B.z (document version ID06022026; release 2026/Feb/06; 'Twenty-sixth release of the v8.0-M manual with integrated v8.1-M material')"
+url = "https://documentation-service.arm.com/static/699eb70d77ad5021756604d8?token="
+page_url = "https://developer.arm.com/documentation/ddi0553/latest/"
+retrieved = "2026-10-15"
+sha256 = "468594b22cf5a4bae1261f2cd39d5aa51040fbb566be18cc358c169918fd7a72"
+size_bytes = 16439994
+cache_path = "~/.cache/sim-dev/sources/ddi0553-bz/DDI0553B_z_armv8m_arm.pdf"
+terms = "Non-Confidential. Arm Proprietary Notice: 'No part of this document may be reproduced in any form by any means without the express prior written permission of Arm'; no redistribution"
+notes = "Checked with pypdf: 2149 pages; the front page reads 'Document number DDI0553B.z'. developer.arm.com redirects to support.arm.com. To download, we closed the optional 'log in' promo dialog and rejected cookies; no login is needed. The page says DDI0624 (faults on instruction fetch) and DDI0625 (faults on exception handling) are separate .xlsx downloads; we did not fetch them."
+
+[[source]]
+id = "trm100230-r1p0-08"
+kind = "pdf"
+status = "ok"
+title = "Arm Cortex-M33 Processor Technical Reference Manual"
+publisher = "Arm Limited"
+doc_number = "100230"
+revision = "Issue 08 (100230_0100_08_en, issued 2024-08-01), product revision r1p0"
+url = "https://documentation-service.arm.com/static/66be1ce8882fec713ef49954?token="
+page_url = "https://developer.arm.com/documentation/100230/latest/"
+retrieved = "2026-10-15"
+sha256 = "9cb723d25f661be2667eacf154ab80119ded45e886b45b0a59232fbbb9fc14c1"
+size_bytes = 1269705
+cache_path = "~/.cache/sim-dev/sources/trm100230-r1p0-08/100230_0100_08_en.pdf"
+terms = "Non-Confidential. Arm Proprietary Notice (p.128): 'No part of this document may be reproduced in any form by any means without the express prior written permission of Arm Limited'; no redistribution"
+notes = """Checked with pypdf: 137 pages; the front page reads 'Revision r1p0 ... Issue 08 100230_0100_08_en'. \
+NO INSTRUCTION CYCLE TIMING TABLES: we searched the full text for cycle/timing. The only hits are DWT counters \
+(CYCCNT, LSUCNT, ...), coprocessor bandwidth ('32 bits per cycle') and the timing-diagram conventions page. \
+Unlike the Cortex-M3/M4 TRMs, Arm publishes no per-instruction cycle table for the Cortex-M33: not in this TRM, \
+not in DDI0553, and (as far as we found) not in any public Software Optimization Guide. \
+An ST community thread says the same ('cortex m33 instruction cycle counts', \
+https://community.st.com/t5/stm32-mcus-products/cortex-m33-instruction-cycle-counts/td-p/123198). \
+Arm's 'Cortex-M33 Cycle Model User Guide' (documentation-service.arm.com) documents a simulation model, \
+not cycle counts. The timing model therefore needs a substitute: measured cycle counts (DWT_CYCCNT on real \
+STM32U585 hardware), or the M4 TRM table as an approximation of a similar 3-stage pipeline (marked as an assumption)."""
+
+# ---------------------------------------------------------------------------------------------
+# SVD: Keil (Arm) CMSIS device family pack for STM32U5
+# ---------------------------------------------------------------------------------------------
+
+[[source]]
+id = "keil-stm32u5xx-dfp-3.2.0"
+kind = "archive"
+status = "ok"
+title = "Keil.STM32U5xx_DFP CMSIS device family pack"
+publisher = "Arm Keil (pack content from STMicroelectronics)"
+doc_number = "Keil.STM32U5xx_DFP"
+revision = "3.2.0 (pdsc <release version=\"3.2.0\" date=\"2025-09-25\">; latest on keil.arm.com on 2026-10-15)"
+url = "https://keilpack.azureedge.net/pack/Keil.STM32U5xx_DFP.3.2.0.pack"
+page_url = "https://www.keil.arm.com/packs/stm32u5xx_dfp-keil/overview/"
+retrieved = "2026-10-15"
+sha256 = "e320687fe534f2fe6902e9bcdee981315abea26c4ca547142af9b9439e958be6"
+size_bytes = 8821594
+cache_path = "~/.cache/sim-dev/sources/keil-stm32u5xx-dfp-3.2.0/Keil.STM32U5xx_DFP.3.2.0.pack"
+terms = "Pack license file LICENSES (SPDX: Apache-2.0 AND BSD-3-Clause): 'CMSIS add-ons are licensed under the Apache-2.0 license; STMicroelectronics STM32 HAL is licensed under the BSD-3-Clause license'. The pdsc marks the licenseSet gating=\"true\" (tools such as cpackget ask the user to accept it); the web download had no click-through."
+notes = "The page links https://www.keil.com/pack/Keil.STM32U5xx_DFP.3.2.0.pack, which redirects to the azureedge URL. Source repo: https://github.com/Open-CMSIS-Pack/STM32U5xx_DFP. The pack is a zip file. We extracted only the SVD, the pdsc and the license files, into a separate directory (keil-stm32u5xx-dfp-3.2.0-extract)."
+
+[[source]]
+id = "stm32u585-svd-dfp-3.2.0"
+kind = "file"
+status = "ok"
+title = "STM32U585 CMSIS-SVD (extracted from Keil.STM32U5xx_DFP 3.2.0)"
+publisher = "STMicroelectronics (distributed by Arm Keil)"
+doc_number = "STM32U585.svd"
+revision = "SVD <version>2.1</version> (header: 'Copyright (c) 2024 STMicroelectronics'); cpu CM33 r0p1, fpuPresent, mpuPresent, nvicPrioBits 4"
+url = "https://keilpack.azureedge.net/pack/Keil.STM32U5xx_DFP.3.2.0.pack"
+page_url = "https://www.keil.arm.com/packs/stm32u5xx_dfp-keil/overview/"
+retrieved = "2026-10-15"
+sha256 = "aab5c847661d2a8978deeda11cdaa23f9503423febd94d82592ffc08fedd64f6"
+size_bytes = 7869968
+cache_path = "~/.cache/sim-dev/sources/keil-stm32u5xx-dfp-3.2.0-extract/CMSIS/SVD/STM32U585.svd"
+terms = "SPDX-License-Identifier: Apache-2.0 (stated in the SVD file header)"
+notes = "Path in the pack: CMSIS/SVD/STM32U585.svd. The pdsc refers to it as <debug svd=\"CMSIS/SVD/STM32U585.svd\"/>. The pack also contains STM32U5xx.svd and SVDs for other family members."
+
+[[source]]
+id = "keil-stm32u5xx-dfp-3.2.0-licenses"
+kind = "file"
+status = "ok"
+title = "LICENSES file of Keil.STM32U5xx_DFP 3.2.0"
+publisher = "Arm Keil"
+doc_number = "LICENSES"
+revision = "pack 3.2.0"
+url = "https://keilpack.azureedge.net/pack/Keil.STM32U5xx_DFP.3.2.0.pack"
+page_url = "https://www.keil.arm.com/packs/stm32u5xx_dfp-keil/overview/"
+retrieved = "2026-10-15"
+sha256 = "d29485c0023ecf984261e5ec56fc3232bfbabf821319d9af878640c8f6f64fd8"
+size_bytes = 13413
+cache_path = "~/.cache/sim-dev/sources/keil-stm32u5xx-dfp-3.2.0-extract/LICENSES"
+terms = "Apache-2.0 AND BSD-3-Clause"
+notes = "Also extracted: LICENSE-Apache-2.0, LICENSE-BSD-3-Clause and Keil.STM32U5xx_DFP.pdsc, in the same directory."
+
+# ---------------------------------------------------------------------------------------------
+# Git references (not downloaded; pinned by commit)
+# ---------------------------------------------------------------------------------------------
+
+[[source]]
+id = "stm32-data-git"
+kind = "git"
+status = "ref"
+title = "embassy-rs/stm32-data (STM32 register/peripheral metadata; generator of stm32-metapac)"
+publisher = "embassy-rs project"
+doc_number = "stm32-data"
+revision = "1b2fd18ddf96c50bc97fff5b384846b6c6239061 (refs/heads/main = HEAD)"
+url = "https://github.com/embassy-rs/stm32-data"
+page_url = "https://github.com/embassy-rs/stm32-data"
+retrieved = "2026-10-15"
+terms = "Open source (license as stated in the repo; check before vendoring)"
+notes = "Commit from `git ls-remote`. stm32-metapac is generated from this repo. The generated output repo https://github.com/embassy-rs/stm32-data-generated had HEAD 42fe969a90ee3367c610cd422f8f9ab470ec8a9f on the same day."
+
+[[source]]
+id = "trm100166-r0p1-04"
+title = "Arm Cortex-M4 Processor Technical Reference Manual"
+publisher = "Arm"
+doc_number = "100166"
+revision = "r0p1, Issue 04 (verified on first pages)"
+url = ""
+page_url = "https://developer.arm.com/documentation/100166/0001"
+retrieved = "2026-10-15"
+sha256 = "7415b77eeff5d0bfa1f8f43eb4fe3e97b22b34fe76baed21d0b791f3a238eb94"
+size_bytes = 821467
+cache_path = "~/.cache/sim-dev/sources/trm100166-r0p1-04/arm_cortexm4_processor_trm_100166_0001_04_en.pdf"
+status = "ok"
+terms = "Arm Non-Confidential document; copyrighted; no redistribution"
+notes = "Downloaded manually by the user. Table 3-1 'Processor instruction set summary' (Cycles column) is the interim approx:m4 source for the M33 cost table."
+
+[[source]]
+id = "coremark-git"
+kind = "git"
+status = "ref"
+title = "EEMBC CoreMark (benchmark sources; S1 of the competitor benchmark, bench/build.py)"
+publisher = "EEMBC"
+doc_number = "coremark"
+revision = "1f483d5b8316753a742cbf5590caf5bd0a4e4777 (refs/heads/main = HEAD; newest tag v1.01 is older)"
+url = "https://github.com/eembc/coremark"
+page_url = "https://github.com/eembc/coremark"
+retrieved = "2026-10-18"
+terms = "LICENSE.md: CoreMark Acceptable Use Agreement (trademark use; no use of the CoreMark mark with modified sources) + Apache-2.0 for the code"
+notes = "Commit from `git ls-remote`. Fetched by bench/build.py into /cache/src-aside/coremark-<commit> at build time, never vendored; upstream files compiled unmodified with our port (bench/firmware/coremark-port). Our runs have no time base and are never reported as CoreMark scores, only as host-cost workload S1."
+
+[[source]]
+id = "embench-iot-git"
+kind = "git"
+status = "ref"
+title = "Embench-IoT 1.0 (19 benchmark kernels; S5 of the competitor benchmark, bench/build.py)"
+publisher = "Embench (Embecosm, University of Bristol and contributors)"
+doc_number = "embench-iot"
+revision = "0466a18e4f6b47e19598d7c6ba72916d54b68f65 (tag embench-1.0)"
+url = "https://github.com/embench/embench-iot"
+page_url = "https://github.com/embench/embench-iot"
+retrieved = "2026-10-27"
+terms = "COPYING: GPL-3.0-or-later (SPDX headers; some kernels carry their own licenses, e.g. picojpeg, nettle, sglib). Benchmark firmware only: compiled into guest images that run inside the simulators, never linked into any crate of ours and never vendored."
+notes = "Commit from `git ls-remote --tags` (embench-1.0 is a lightweight tag; embench-2.0rc1/rc2 exist but 1.0 is the released suite). Fetched by bench/build.py with git init/fetch --depth 1 of the commit into /cache/src-aside/embench-iot-<commit>, a directory of its own; only gcc, ld and size run on it (in the pinned container), none of its Python build scripts. Kernel sources compiled unmodified with our port (bench/firmware/embench-port); the suite's own main.c, board and chip support are replaced by it."
+
+[[source]]
+id = "arm-semihosting-abi-aa-f44acc9"
+kind = "file"
+status = "ok"
+title = "Semihosting for AArch32 and AArch64"
+publisher = "Arm"
+doc_number = "SEMIHOST (ARM-software/abi-aa semihosting/semihosting.rst)"
+revision = "2025Q4, issued 23 January 2026 (abi-aa commit f44acc9198335c8a4fe0d8b0ade3ec3df328c0ad = HEAD)"
+url = "https://raw.githubusercontent.com/ARM-software/abi-aa/f44acc9198335c8a4fe0d8b0ade3ec3df328c0ad/semihosting/semihosting.rst"
+page_url = "https://github.com/ARM-software/abi-aa/blob/f44acc9198335c8a4fe0d8b0ade3ec3df328c0ad/semihosting/semihosting.rst"
+retrieved = "2026-10-18"
+sha256 = "3839faa026b57c84e30449e365527190a40e7fb8389d24e6dd4d7703fe7cf312"
+size_bytes = 50718
+cache_path = "~/.cache/sim-dev/sources/arm-semihosting-abi-aa-f44acc9/semihosting.rst"
+terms = "CC-BY-SA-4.0 plus Arm patent license (stated in the document's Licence section)"
+notes = "reStructuredText source of the spec (no PDF fetched). Cited by section title, e.g. 'SYS_OPEN (0x01)'; sections are auto-numbered at render time. Used by crates/sim-semihost."
+
+[[source]]
+id = "renode-time-framework-20261021"
+kind = "file"
+status = "ok"
+title = "Renode documentation: Time framework (virtual time, CPU performance in MIPS, quantum, AdvanceImmediately)"
+publisher = "Antmicro"
+doc_number = "renode docs, advanced/time_framework"
+revision = "page footer 'Last update: 2026-10-18'"
+url = "https://renode.readthedocs.io/en/latest/advanced/time_framework.html"
+page_url = "https://renode.readthedocs.io/en/latest/advanced/time_framework.html"
+retrieved = "2026-10-21"
+sha256 = "c03cfbde0687e83d88e353a1fdedface1b6b130be5569364124b5d6ad5224c3e"
+size_bytes = 6220
+cache_path = "~/.cache/sim-dev/sources/renode-time-framework-20261021/time_framework.txt"
+terms = "public documentation page (Renode is MIT-licensed); stored as the rendered body text (Playwright innerText), not the HTML"
+notes = "Cited by tools/bench/README.md, section Fidelity sources. Renode itself is pinned at 1.17.0 (env/versions.toml); this page is the 'latest' documentation."
+
+[[source]]
+id = "unicorn-beyond-qemu-20261021"
+kind = "file"
+status = "ok"
+title = "Unicorn documentation: Unicorn & QEMU (what Unicorn keeps of QEMU, CPU-only scope)"
+publisher = "Unicorn Engine project"
+doc_number = "unicorn-engine.org docs/beyond_qemu"
+revision = "undated page"
+url = "https://www.unicorn-engine.org/docs/beyond_qemu.html"
+page_url = "https://www.unicorn-engine.org/docs/beyond_qemu.html"
+retrieved = "2026-10-21"
+sha256 = "b18e34e4715a94610707d846b538a248d1502e47e705acf5dc61e525616f3090"
+size_bytes = 2897
+cache_path = "~/.cache/sim-dev/sources/unicorn-beyond-qemu-20261021/beyond_qemu.txt"
+terms = "public documentation page; stored as the rendered body text (Playwright innerText), not the HTML"
+notes = "Cited by tools/bench/README.md, section Fidelity sources."
+
+[[source]]
+id = "google-pprof-proto-dbd0ed3"
+kind = "file"
+status = "ok"
+title = "pprof profile format: proto/profile.proto and the repository LICENSE"
+publisher = "Google (google/pprof)"
+doc_number = "google/pprof proto/profile.proto"
+revision = "dbd0ed30aa888a30e21ba83b9831ac0e80d41022 (HEAD of github.com/google/pprof per `git ls-remote`, 2026-10-28)"
+url = "https://raw.githubusercontent.com/google/pprof/dbd0ed30aa888a30e21ba83b9831ac0e80d41022/proto/profile.proto"
+page_url = "https://github.com/google/pprof/tree/dbd0ed30aa888a30e21ba83b9831ac0e80d41022/proto"
+retrieved = "2026-10-28"
+sha256 = "f541a10a1e01bd885135cb2eba3a6f4cb073ad34872190e1150f772436859fbf"
+size_bytes = 10017
+cache_path = "~/.cache/sim-dev/sources/google-pprof-proto-dbd0ed30aa888a30e21ba83b9831ac0e80d41022/profile.proto"
+terms = "Apache-2.0 (file header and LICENSE: sha256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30, 11358 bytes, from .../dbd0ed3.../LICENSE); redistribution allowed with the license"
+notes = "Vendored unmodified with its LICENSE into crates/sim-profile/proto/ (profiling.md \"The pprof file\", human 2026-10-28); crates/sim-profile/src/pprof.rs is its prost-build 0.14.4 output (proto/README.md)."
+
+[[source]]
+id = "google-pprof-sample-cpu-dbd0ed3"
+kind = "file"
+status = "ok"
+title = "pprof test data: a CPU profile written by Go runtime/pprof (internal/report/testdata/sample.cpu)"
+publisher = "Google (google/pprof)"
+doc_number = "google/pprof internal/report/testdata/sample.cpu"
+revision = "dbd0ed30aa888a30e21ba83b9831ac0e80d41022"
+url = "https://raw.githubusercontent.com/google/pprof/dbd0ed30aa888a30e21ba83b9831ac0e80d41022/internal/report/testdata/sample.cpu"
+page_url = "https://github.com/google/pprof/tree/dbd0ed30aa888a30e21ba83b9831ac0e80d41022/internal/report/testdata"
+retrieved = "2026-10-28"
+sha256 = "94142b43870fb60d1f2fa6ff6bdecc2730dae3a70e45f8dd38d134b057db8050"
+size_bytes = 1836
+cache_path = "~/.cache/sim-dev/sources/google-pprof-sample-cpu-dbd0ed30aa888a30e21ba83b9831ac0e80d41022/sample.cpu"
+terms = "Apache-2.0 (google/pprof repository license)"
+notes = "The testdata README says it was written by `./sample.bin -cpuprofile sample.cpu` (Go runtime/pprof; program sample/sample.go, sha256 87993f56d5ad3a88d824078af1ce6308f6f1711d69849737bbfd3c97c0d42799, also in the cache directory). Committed as test data crates/sim-profile/testdata/go-sample.cpu.pb.gz: the external-writer fixture of the reader tests (profiling.md \"Concepts\", m12)."
+
+[[source]]
+id = "berkeley-softfloat-3e"
+kind = "archive"
+status = "ok"
+title = "Berkeley SoftFloat, Release 3e (IEEE 754 binary floating-point in software)"
+publisher = "John R. Hauser, University of California, Berkeley"
+doc_number = "SoftFloat-3e"
+revision = "3e (Last-Modified 2018-01-24)"
+url = "https://www.jhauser.us/arithmetic/SoftFloat-3e.zip"
+page_url = "http://www.jhauser.us/arithmetic/SoftFloat.html"
+retrieved = "2026-10-28"
+sha256 = "21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746"
+size_bytes = 729637
+cache_path = "~/.cache/sim-dev/sources/berkeley-softfloat-3e/SoftFloat-3e.zip"
+terms = "BSD 3-clause (COPYING.txt, The Regents of the University of California): redistribution with the notice allowed"
+notes = "Also in env/versions.toml ([[download]] berkeley-softfloat, verified by env/fetch.py). Built only inside the pinned environment image (env/Containerfile) with SPECIALIZE_TYPE=ARM-VFPv2 as the library under testfloat_gen; never vendored, never linked into a crate of ours. The zip is untrusted data: unpacked and compiled in the image build, nothing else runs from it."
+
+[[source]]
+id = "berkeley-testfloat-3e"
+kind = "archive"
+status = "ok"
+title = "Berkeley TestFloat, Release 3e (test vectors for IEEE 754 binary floating-point implementations)"
+publisher = "John R. Hauser, University of California, Berkeley"
+doc_number = "TestFloat-3e"
+revision = "3e (Last-Modified 2018-01-24)"
+url = "https://www.jhauser.us/arithmetic/TestFloat-3e.zip"
+page_url = "http://www.jhauser.us/arithmetic/TestFloat.html"
+retrieved = "2026-10-28"
+sha256 = "6d4bdf0096b48a653aa59fc203a9e5fe18b5a58d7a1b715107c7146776a0aad6"
+size_bytes = 429806
+cache_path = "~/.cache/sim-dev/sources/berkeley-testfloat-3e/TestFloat-3e.zip"
+terms = "BSD 3-clause (COPYING.txt, The Regents of the University of California)"
+notes = "Also in env/versions.toml ([[download]] berkeley-testfloat). Only `testfloat_gen` is built (env/Containerfile) and installed in the image; the f32/f16/i32/ui32 test vectors are generated at test time (sim-isa-thumb tests/thumb/props/testfloat.rs, fp-and-stack-limit.md §9.1), not committed: level 1 is about 46 000 cases per binary operation and 6.1 million for the multiply-add."
+
+[[source]]
+id = "pico-sdk-2.2.0-git"
+kind = "git"
+status = "ref"
+title = "Raspberry Pi Pico SDK 2.2.0 (the reset interface of pico_stdio_usb that picotool uses)"
+publisher = "Raspberry Pi Ltd"
+doc_number = "pico-sdk"
+revision = "a1438dff1d38bd9c65dbd693f0e5db4b9ae91779 (refs/tags/2.2.0)"
+url = "https://github.com/raspberrypi/pico-sdk"
+page_url = "https://github.com/raspberrypi/pico-sdk/releases/tag/2.2.0"
+retrieved = "2026-11-13"
+terms = "BSD-3-Clause (LICENSE.TXT; SPDX headers of the cited files)"
+notes = "Commit from `git ls-remote` of the tag. Cited by hardware/fw/probe/fw-core (usb_identity): src/common/pico_usb_reset_interface_headers/include/pico/usb_reset_interface.h (interface subclass 0x00, protocol 0x01, RESET_REQUEST_BOOTSEL 0x01, RESET_REQUEST_FLASH 0x02) src/rp2_common/pico_stdio_usb/reset_interface.c (resetd_control_xfer_cb, line 117: wIndex = the interface number; wValue bits 0 to 6 go to the boot ROM), src/common/boot_picoboot_headers/include/boot/picoboot_constants.h (lines 27 to 30: BOOTSEL_FLAG_DISABLE_MSD_INTERFACE 0x01, BOOTSEL_FLAG_DISABLE_PICOBOOT_INTERFACE 0x02, BOOTSEL_FLAG_GPIO_PIN_ACTIVE_LOW 0x10, BOOTSEL_FLAG_GPIO_PIN_SPECIFIED 0x20), and src/rp2_common/pico_bootrom/bootrom.c (rom_reset_usb_boot_extra, lines 59 to 66: the activity pin goes to the same boot ROM call as the disable flags); and by hardware/fw/protocol/fw-protocol (usb.rs: the reset interface's subclass and protocol from pico/usb_reset_interface.h). Read in a clone, never vendored."
+
+[[source]]
+id = "picotool-2.3.1-git"
+kind = "git"
+status = "ok"
+title = "picotool 2.3.1 (the Raspberry Pi command-line tool that loads the driver-module firmware)"
+publisher = "Raspberry Pi Ltd"
+doc_number = "picotool"
+revision = "2041936441b48a3cc53ae3da9e805229fe8f4e18 (refs/tags/2.3.1)"
+url = "https://github.com/raspberrypi/picotool"
+page_url = "https://github.com/raspberrypi/picotool/releases/tag/2.3.1"
+retrieved = "2026-11-13"
+cache_path = "~/.cache/sim-dev/sources/picotool-2.3.1-git/"
+terms = "BSD-3-Clause (LICENSE.TXT)"
+notes = "Commit from `git ls-remote` of the tag; shallow clone. Cited by hardware/fw/README.md (USB device) and fw-core (usb_identity): main.cpp lines 10369 to 10379 (before it restarts a device into BOOTSEL, picotool stores the device's USB serial number string) and picoboot_connection/picoboot_connection.c lines 211 to 217 (it then accepts an RP2350 boot ROM device only on an exact strcmp match of that string)."
+
+[[source]]
+id = "rp2350-datasheet-r8"
+kind = "pdf"
+status = "ok"
+title = "RP2350 Datasheet"
+publisher = "Raspberry Pi Ltd"
+doc_number = "RP2350 Datasheet"
+revision = "Release 8, build date 01/10/2026, build version 80d627281ed5 (verified in the colophon)"
+url = "https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf"
+page_url = "https://www.raspberrypi.com/documentation/microcontrollers/silicon.html"
+retrieved = "2026-11-13"
+sha256 = "a638d6780da919162660691bfa02c6dcf7c2a0b6e9f18e2d7519c80b664a2e39"
+size_bytes = 11094994
+cache_path = "~/.cache/sim-dev/sources/rp2350-datasheet-r8/rp2350-datasheet.pdf"
+terms = "CC BY-ND 4.0 (colophon)"
+notes = "The cached copy predates this entry; a fresh download on the retrieved date had the same sha256. Cited by hardware/fw/README.md: §5.7.2, p. 376 (the boot ROM's default SERIAL_NUMBER is the uppercase hex string of the device ID, the first 4 rows of OTP; USB device), §11.5.5 (a PIO state machine's clock divider). By hardware/fw/hardware-test.md: p. 1336 (the pull-up resistance; the hardware test). By hardware/fw/protocol/fw-protocol/README.md: §12.6 (the count's MODE bits) and erratum RP2350-E8 (a zero-length transfer and CHAIN_TO), the bounds of a request's values, and erratum RP2350-E5 (the abort sequence of StopAll and Abort). By fw-core: usb_identity.rs (§5.7.2), clocks.rs (§8.6.3, the dividers of a PLL), bridge/regs.rs and its tests (§2.2 base addresses, §9.11.1 and §9.11.3 the GPIO and pad registers, §11.7 the PIO registers, §12.2.17, §12.6.10 the DMA registers), bridge/dma.rs (§12.6.2.1 and §12.6.2.2, p. 1011 to 1012, the registers a trigger reloads; §12.6.2.1.1 address alignment; §12.6.8.3 the abort sequence), bridge/hardware.rs (§9.11.1, §9.11.3, §12.6.10), bridge/pins.rs (§9.7, p. 544, an isolated pad keeps its latched controls; §11.7 GPIOBASE), and the bridge tests and tests/pins.rs (§9.7). By fw-protocol: pad.rs (§9.11.3), op.rs (erratum RP2350-E5, the abort sequence), and values.rs (§12.6, the DMA channels and the count's MODE bits; erratum RP2350-E8, a zero-length transfer and CHAIN_TO). By fw: bridge/dma.rs (§12.6.10). By fw-host: program.rs (§11.7, the PIO registers of a state machine), swd/program.rs (§11.4, §11.5, and §11.7: the SWD packet program, its instruction encodings, and the input synchronizers of §11.5.6.3, p. 824), and swd/pio.rs (§11.4 and §11.5, the test-only state machine interpreter). By ops/backlog/soc-boot.md (§5.2.4)."
+
+[[source]]
+id = "cmsis-dap-2.1.2"
+kind = "git"
+status = "ok"
+title = "CMSIS-DAP 2.1.2 (Arm's debug unit protocol: documentation source and reference firmware)"
+publisher = "Arm Ltd"
+doc_number = "CMSIS-DAP"
+revision = "1fd47bed772ea40923472c90dfe11516e76033ee (refs/tags/v2.1.2)"
+url = "https://github.com/ARM-software/CMSIS-DAP"
+page_url = "https://github.com/ARM-software/CMSIS-DAP/releases/tag/v2.1.2"
+retrieved = "2026-11-14"
+cache_path = "~/.cache/sim-dev/sources/cmsis-dap-2.1.2/"
+terms = "Apache-2.0 (LICENSE)"
+notes = "Commit from `git ls-remote` of the tag; shallow clone. The reference firmware is Firmware/Source/DAP.c (the commands) and SW_DP.c (the SWD transfers). Cited by hardware/fw/README.md and by fw-host's SWD driver (hardware/fw/host/fw-host/src/swd.rs, swd/program.rs, swd/traits.rs, and the request bytes of swd/packet/tests.rs)."
+
+[[source]]
+id = "probe-rs-0.32.0-git"
+kind = "git"
+status = "ok"
+title = "probe-rs 0.32.0 source"
+publisher = "probe-rs project"
+doc_number = "probe-rs"
+revision = "48f5e4d53c690a1d40c2454033c6f785b4f4f95c (refs/tags/v0.32.0)"
+url = "https://github.com/probe-rs/probe-rs"
+page_url = "https://github.com/probe-rs/probe-rs/releases/tag/v0.32.0"
+retrieved = "2026-11-14"
+cache_path = "~/.cache/sim-dev/sources/probe-rs-0.32.0-git/"
+terms = "MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE)"
+notes = "Shallow clone. The source of the probe-rs library that the host's SWD driver of the driver-module firmware builds on: its `DebugProbe` and `RawDapAccess` traits and `Probe::from_specific_probe`. Cited by hardware/fw/README.md (SWD on the host) and by fw-host's SWD driver (hardware/fw/host/fw-host/src/swd.rs, swd/traits.rs, which implements those traits as its `linuxspidevswd` driver does, and swd/driver.rs, which closes the bridge session as its CMSIS-DAP driver closes its probe)."
+
+[[source]]
+id = "um2861-r10"
+kind = "pdf"
+status = "ok"
+title = "UM2861 User manual: STM32U5 Nucleo-144 board (MB1549)"
+publisher = "STMicroelectronics"
+doc_number = "UM2861"
+revision = "Rev 10, March 2025 (verified on page 1)"
+url = "https://www.st.com/resource/en/user_manual/um2861-stm32u5-nucleo144-board-mb1549-stmicroelectronics.pdf"
+page_url = "https://www.st.com/en/evaluation-tools/nucleo-u575zi-q.html"
+retrieved = "2026-11-13"
+sha256 = "2ad8e32398e92f2a2d803c7c436bbe85bd15d4c187df5d3fc57840159da977e2"
+size_bytes = 3912163
+cache_path = "~/.cache/sim-dev/sources/um2861-r10/um2861.pdf"
+terms = "ST website Terms of Use; copyrighted ST document; no redistribution"
+notes = "Downloaded on the retrieved date in a workspace session; on 2026-11-14 st.com answered neither curl (HTTP/2 stream error, then a timeout) nor headless Chromium within 600 s, so the cache holds that copy. 52 pages. Cited by hardware/fw/hardware-test.md (wiring the driver module to the NUCLEO): §7.3.4 page 15 (an external debug tool needs JP1 set, which holds the STLINK-V3E in reset), Table 5, Table 7 (the pins of the STDC14 connector CN5), and §7.4.1 (only an enumerated STLINK switches the 5 V from its USB connector on)."
+
+[[source]]
+id = "ihi0031-h"
+kind = "pdf"
+status = "ok"
+title = "Arm Debug Interface Architecture Specification ADIv5.0 to ADIv5.2"
+publisher = "Arm Limited"
+doc_number = "IHI0031"
+revision = "H (Document quality EAC, date of issue 30 March 2026; 'Eighth issue, for ADIv5.0 to ADIv5.2')"
+url = "https://documentation-service.arm.com/static/69cd1f783fb3b839f93e3141?token="
+page_url = "https://developer.arm.com/documentation/ihi0031/latest/"
+retrieved = "2026-11-16"
+sha256 = "700541cf17b984a239aeb0354738192027b5f09f8e502822957d7fb89893d032"
+size_bytes = 2777303
+cache_path = "~/.cache/sim-dev/sources/ihi0031-h/IHI0031H_debug_interface_v5_2_architecture_specification.pdf"
+terms = "Non-Confidential. Arm Proprietary Notice: no part of this document may be reproduced in any form by any means without the express prior written permission of Arm; no redistribution"
+notes = "Checked with pypdf: 255 pages; the front page reads 'Document number IHI0031, Document version H'. The file URL is the `resources` link of https://documentation-service.arm.com/documentation/ihi0031/latest, fetched with curl; no login. Cited by fw-host's SWD driver: hardware/fw/host/fw-host/src/swd/packet.rs (§B4.2, p. B4-107, the request byte; Table B4-1, p. B4-108, the ACK encodings), swd/packet/tests.rs (§B4.2, the request bytes), and swd/target.rs (§B4.2 and §B4.3.1, the target samples and drives SWDIO at the rising edge of SWCLK)."

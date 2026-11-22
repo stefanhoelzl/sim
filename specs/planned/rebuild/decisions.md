@@ -1,0 +1,494 @@
+# Design: ground-up rebuild (workspace re-write)
+
+## Current state (read this first after a compaction)
+- All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
+- Running agents: none. The design is five principles (principles.md, R44), committed with the evidence as one
+  commit (R45). Next: the "process and tooling" milestone, then CoreMark. The study branches stay; their worktrees
+  are removed.
+- Open questions for the human: none.
+- Next steps (human yes to the rework along guideline-check.md): after dependencies.md (done, two kinds of source),
+  rework in this order: (1) one lazy advance per model (events, catch-up, effect queue; closes the FIFO pop's run
+  exit per item); (2) one "now" (budget, deadline, latency word as views); (3) one register-behavior trait with read
+  and write sides (gives write forms); (4) shape choices all in access resolution; (5) "Mechanisms" and "Types"
+  sections in every draft. Items (1) to (4) are drafted: advance.md, now.md, model-api.md, pipeline.md P3 (not
+  agreed); next is (5). Then the overall design review (one share per named rule), then the first feature,
+  "process and tooling" (cleanup table agreed), then the CoreMark milestone.
+- Disk at 89 % (108 GB free) on 2026-11-21.
+
+## Decision log
+
+Status: approach phase, no implementation. Facts first, then targets, then design axes.
+
+## Decisions (human, 2026-11-21)
+- R1: Rebuild from first principles: derive the design from how the real SoC and firmware work, using the
+  knowledge gathered so far (reactive-state, hardware facts, specs, failed approaches), not from the current code.
+  Prototype, no users: free to change anything, including the JIT engine and the core.
+- R2: Timing accuracy level B: CPU cost per instruction class (pluggable, calibratable table); everything the
+  firmware can observe (register values at read, interrupt boundary, DMA beats, protocol timing) is exact
+  against that time model; deterministic.
+- R3: Generic framework for arbitrary microcontroller-class SoCs (any core ISA, for example RISC-V);
+  STM32U585 is the first implementation. Chip specifics come from data or generated code, never hard-coded in
+  the framework.
+- R4: Hosts x86-64 and arm64 on Linux, macOS, Windows; speed measured on x86-64 Linux only. Consequences: no host
+  faults or signals for MMIO, W^X-safe code generation, engine page size independent of the host.
+
+- R5: The rebuild becomes the default in this repo: the existing code moves to `legacy/` (reference only, not
+  built by the gate), knowledge and tooling stay at the root. Done in d8aa0c89a: chip specs in specs/hardware/,
+  linked back into the legacy crates; legacy still builds. Step 1 done: facts/{chip,firmware,host,lessons,process}.md.
+  The human stops the reactive-state workspace once there is a way forward.
+- R6: The process is re-derived from first principles too, from where time and attention went so far, not
+  patched. Until then no merge to main.
+- R7: 100 % region coverage and the doc style checks stay, but need not run in full every time: they run on the
+  parts a change touches.
+
+- R8 (T1): wait states and cache timing are part of the time model.
+- R9 (T2): optimizations at the level of single instructions and accesses only; no loop or cross-instruction
+  pattern detection (also the human's earlier position: poll fast-forward is a heuristic).
+- R10 (T3): targets that are guesses get a spike before the concept is agreed (draft-targets.md section 2).
+- R11: the guidelines stay: coding guidelines (Open/Closed, one mechanism per concept, Rust API checklist, ...),
+  testing guidelines, tooling and writing style. Proposal P4 pending: carry them over unchanged, strip only what
+  describes legacy mechanisms.
+- R11 is decided (P4 yes): guidelines carried over unchanged; only passages on legacy mechanisms are rewritten.
+- R14 (P2 yes): speed = absolute targets per pattern + 2 % regression on affected workloads between slices, full
+  set at milestones. Human's remark: no churn chasing numbers; the design and plan must already show, by spike
+  measurement, that the numbers are met. A miss during building is a design finding, not a tuning loop.
+- R15 (human): speed counts only the execution thread: its instructions, plus every time it waits (for compiled
+  code, for a worker). Everything that can run on another core is offloaded (translation, optimization, host I/O,
+  tracing output). Compile speed matters only through how long the execution thread runs slower code or waits.
+- Correction (human question): the machine's structure is constant (targets, which checks lie on which master's
+  path, routes, bus width), its configuration is not (MPU/SAU regions, privilege, security filters, clock gates,
+  cache enable, wait states, PCLK dividers), and each master has its own path (core: SAU, MPU, caches; DMA: target
+  guard only; debugger: no MPU). Some register kinds depend on a mode. Open: how often configuration changes in real
+  firmware (an RTOS with an MPU reprograms it per context switch).
+- R16: benchmark list agreed (draft-benchmarks.md): bench peripherals, six pattern images with phases, four system
+  images, start-up, compute; input from inside the machine (no host stimulus); wall-clock waits in `./x bench` only.
+- R17 (option 3): spikes run on a bench board in the rebuild's own structure. Spikes whose question is only about
+  generated code may run in `legacy/` until the bench board exists.
+- R18 (human, amends R9): optimizations across instructions are allowed for patterns proven common and recurring;
+  rule in draft-execution.md section 9 (evidence, matched by meaning, exact on a miss, own oracle, after the base).
+  Human: design for them, implement none yet. "Design for" means documented, not built (coding guidelines, "Simple
+  over clever"): the design names where such a pass sits and which facts it needs from the IR, and the other axes
+  keep those facts available; no code, hook, or extension point exists until a candidate is decided.
+- R19 (E-Q1..3): code generator chosen by spike numbers; E2 spike in legacy's engine (E2a, E2c, E2b reference, E2d
+  hand-emitted call site); first tier and compile unit open until numbers.
+- E2 case-list review (fresh reviewer): 13 missing cases; 1-2, 5-7, 9-13 and 3b sent to the spike; stalls across
+  the deadline or of unknown length, DMA during a stall, posted writes with DSB go to the access-path axis.
+- R17 refined (human: "isn't the spike throwaway?"): spikes are throwaway, so they need no model API; each spike
+  builds the bench peripherals in the form of the mechanism it measures. Durable from now on: the bench firmware,
+  the runner with phases, and the behavior spec (draft-bench-board.md). The board's models are built in final form
+  in the first slice.
+- R20 (ST-Q2, ST-Q3 yes): served values with an expiry, computed on the first read after a change (S-2b); read
+  views declare the state they read statically, checked by the compiler (S-3b).
+- R23 (ST-Q1, ST-Q4 yes): world clock as in draft-state-time.md T-1; the served-value spike runs after E2, with
+  its case list reviewed first.
+- Served-value case-list review: 15 findings folded into draft-state-time.md S-5 and the case list. Mechanism
+  changes: pure view per readable word plus a separate read-effect action (ST-Q5, public API, open); a state-
+  dependent read effect; dependencies = fields + inputs + clock, expired by their single writer; catch-up before
+  the view past an expiry; a mark per field store at writes; acting writes expire dependents lazily.
+- E2 spike done (spikes/e2-slowpath.md, branch study/rebuild-e2-slowpath, worktree removed, results in
+  spikes/e2-results/). Mechanism per call, const read, 4 live (System V): E2a 39, E2b 22, E2c 81, E2d 15; test
+  handler 60. Compute tax: E2a 0, E2b +2.5..9 %, E2c 0 but +41 per call. Answer cases on the hot path: Cranelift
+  +5..9, hand-emitted +3. Compile per access site: Cranelift 660 k (3/4 cold answer blocks), hand-emitted 3 k.
+  Cranelift 0.136 bug: a `preserve_all` function loses its return value. Windows: the handler itself 88 vs 60.
+  E-Q4 (human): (b), run the backend spike: a minimal hand-written x86-64 backend beside Cranelift, compute and
+  slow paths compared (worktree wt-rebuild-backend, branch study/rebuild-backend from the E2 branch; report
+  spikes/backend.md); its scope reviewed in parallel. Cranelift bug: not reported upstream (human). Scope review: 12 findings sent to the spike (fairness: contract
+  improvements to both columns; translation split and synchronous-compile column; helpers, Resume, hooks, image
+  inline path; coverage by executed cycles incl. corpus; allocator joins and IT; position independence; wall clock;
+  platform parity table; totals and FP estimate; arm64 subset on Unicorn if time; differential fuzz and test burden). Human: x86-64 Linux is enough for the spike;
+  arm64 and Windows parts dropped from it.
+- Backend spike done (spikes/backend.md, branch study/rebuild-backend 088bad253, worktree kept for a follow-up).
+  Native x86-64: 2.5 k lines; all oracles pass (L1, jit tests, 3 fuzzers x 30 k, 44 images byte-identical).
+  Compute, regions off: -2.5 to -6 % Ir; Cranelift regions on beat native singles (crc32 137 k vs 190 k);
+  native singles + Cranelift regions best on CoreMark (202.9 k vs 211.1 k). MMIO: p1 -11.7 %, s2 -19 Ir/access
+  vs E2a, no compute tax. Compile 7.4x cheaper per translation (backend 18x); CoreMark end-to-end wall -34 %.
+  Wall steady: faster except matmult +7 % (unexplained). opt_level=speed: worse, +37 % compile. Fork: the gains
+  are (b) deep (ABI, regalloc2 shrink-wrapping, ISLE folds) or (c) compile speed. Complete x86-64: about 4-4.5 k
+  product + 2-3 k test lines; arm64 +2-2.5 k; Windows +0.2-0.4 k; Arm FP semantics 1.5-2.5 k either way.
+  Pre-existing defect: chain::fuzz_programs fails at 30 k cases under Cranelift too (backlog).
+  Open for the human: E-Q6 (A Cranelift+E2a, B own backend, C both). Human: run the follow-up first (native
+  regions without cross-member allocation; the matmult wall-clock cause), then decide B or C.
+  Follow-up done (backend.md "Follow-up", 82ec68799): native regions about 185 lines; all oracles pass. Regions on,
+  native vs Cranelift: s1 -6.1 %, crc32 -3.3 %, matmult -4.9 %, huffbench -5.9 %, p1 -10.9 %, s2 -2.1 %; region
+  compile 14-21x cheaper. Matmult wall: equal cycles (+0.3 %), the 7 % was host contention; native's memory-form
+  budget compare doesn't macro-fuse on Zen 4 (register form would fix). Open: the fix round's cycle effect on
+  matmult (+5 % cycles in one noisy run), needs a quiet host. Remaining gap item: page-table pointer reloaded per
+  region member (allocation across members).
+- Pipeline (human: re-derive the whole pipeline, not only the backend; MMIO is half of what it compiles):
+  draft-pipeline.md. B stays provisional. Open PL-Q1..4: IR kept and reshaped (address knowledge, access shapes,
+  instants, shared answer exits); access resolution as its own stage with dependencies invalidated by their single
+  writer; configuration baked at boot, MPU by test or context id (measured); measurement order.
+  PL-Q1 (human yes): keep the IR, mainly to decouple guest ISA and host. PL-Q4 (human yes): measurement order as in
+  draft-pipeline.md section 5. PL-Q2, PL-Q3 (human yes, as explained): access resolution
+  with recorded dependencies, invalidated by their single writer; configuration baked at boot, MPU by test or
+  context id, measured. Copy-and-patch of compiled Rust framework code
+  (human idea): not now; after the served-value spike shows the call overhead's share of a model call.
+- Backend form: the spike's backend is classic (selection, allocation, encoding); copy-and-patch was chosen out
+  by me without asking. Human: add a copy-and-patch column to the next spike (read "yes" as that; to confirm).
+- Running (human yes): spike "pinned" (wt-rebuild-pinned, study/rebuild-pinned: guest-state traffic share, then
+  budget register, pinned guest registers, sync points; report spikes/pinned.md) and spike "stencil"
+  (wt-rebuild-cnp, study/rebuild-cnp: copy-and-patch backend against Native; report spikes/stencil.md); one
+  reviewer on both briefs in parallel. wt-rebuild-backend removed (branch kept).
+  Review: 10 + 9 findings sent to the spikes. The pinned spike touches a human decision of 2026-10-29
+  (FAILED_APPROACHES.md:263-270: guest registers and flags across chained blocks closed, for Cranelift-specific
+  reasons). Surfaced to the human; the study continues and reports per closing reason whether it still holds.
+  Pinned spike done (spikes/pinned.md, branch study/rebuild-pinned e8ec936d4/8adac8823, worktree removed).
+  Guest-state traffic 22-29 % of generated code on compute (16 % p1, 7.5 % s2), more than half flag stores;
+  budget 1.5 instructions per entry. Budget in r15: 0 Ir, +31 % fused pairs, +1-2 Ir per slow call, +7 per
+  unchained dispatch; the +10 % lesson doesn't return (s1 +0.1 %, s4 0.0 %, Zephyr +0.2 %, Cube +0.06 %).
+  Guest pins: only when computed into the pin; flag N alone -1.1..-2.9 %; r0-r3 matmult -9.3 %, huffbench
+  -6.7 %, crc32 +1.1 % (+5.6 % with budget). x86-64 pressure caps N at about 1 (5 callee-saved left); arm64
+  estimated room for 7. Cycles not established (busy host). Closing reasons of 2026-10-29: "6 argument
+  registers" and "stores at exits" no longer hold; the limit is register pressure. Not tried: lazy flags, or
+  packing NZCV into one word (4 stores to 1).
+- MMIO as first-class (human, assuming B): ideas in draft-mmio-concept.md (registers as host memory in guest
+  layout with a shadow page; expiry folded into the deadline; "now" from the budget register; write forms; effects
+  as a queue the model drains; every master compiled, DMA and exception entry included; interrupt lines as served
+  values; declared registers plus engines as the model API; cache layout; one invalidation mechanism).
+  MC-Q1, MC-Q2 (human, as recommended): read path (1-3) first, then write path (4-5), then masters and interrupts
+  (6-7); the served-value spike measures read and write paths as one design on the reads, writes, and interrupts
+  images. Spike "mmio" started: worktree wt-rebuild-mmio, branch study/rebuild-mmio from study/rebuild-pinned
+  (native backend + budget register); report spikes/mmio.md; brief reviewed in parallel.
+  Human question "is memoization/tracking worth it?": the mmio spike reports a memoization section: no memo
+  (view called on every read) as baseline, the cost of write marks unwatched and watched, per field and per word,
+  and the catch-up cost of the first read after an expiry.
+  Brief review: 12 findings, design holes H1-H12 in draft-mmio-concept.md (fold against writes, deadline minimum,
+  one "now", post write sets, consequences outside the model, drain order, interrupts from drains, hidden write
+  effects, APB lanes, open forms at run-time addresses, several peripherals per page, other readers). Spike scope
+  narrowed: read path built and measured (with H3, H9-H12 folded in), direct writes as the write baseline, fold
+  measured only as upside data; queue and general write forms not built until the design answers H1-H8.
+  Human: tracking is also there to avoid work nobody observes. Idea 11 in draft-mmio-concept.md (outputs carry an
+  observed bit kept by consumers; producers schedule only observed consequences; interest changes are observation
+  points). Added to the mmio spike as a measured case.
+- Running in parallel (human yes): spikes "flags" (wt-rebuild-flags: packed NZCV, lazy flags, cross-unit dead
+  stores; spikes/flags.md), "startup" (wt-rebuild-startup: executions per block, tier configurations, interpreter
+  roles replaced; spikes/startup.md), "irq" (wt-rebuild-irq: interrupt breakdown, two largest wins; spikes/irq.md);
+  one reviewer on the three briefs. Plus mmio and cnp still running.
+  Review: 8 findings per spike, all sent. Notable: flags must be one state contract for every reader (interpreter,
+  evaluator, helpers, exception entry, snapshots), priced per host (arm64 NZCV = APSR layout); startup waits aren't
+  Ir, and dropping the interpreter removes the L5 reference and the region former's trigger; irq's "line change as
+  deadline" is mmio idea 7 (one owner: mmio, not built in irq); compiled exception entry must cover every
+  pseudocode branch or it's two mechanisms (else reported as a design hole).
+- Budget register cycles (human question: why a quiet host?): Ir is exact under load; only the register's cycle gain
+  (macro-fusion) needs hardware counters. Proposal: take it (Ir-neutral, fusion up, guard fine), verify cycles at
+  the first milestone's wall-clock run. R28 (human yes): the budget lives in a pinned host register; its cycle
+  effect is verified at the first milestone's interleaved wall-clock run, one backend switch if it's worse.
+- Stencil spike done (spikes/stencil.md, branch study/rebuild-cnp 077c3ed57, worktree removed). Feasible on stable
+  Rust (extern "sysv64" stencils, tail call stripped, holes as extern statics; extractor rejects other relocations).
+  64 067 stencils, 2.94 MB blob, about 4 min extra build. Against Native: compute +26..+60 % Ir, p1 +6.6 %, s2
+  +1.4 %; compile per block equal (55.6 k vs 56.8 k; the 48 k around the backend dominates); code +37 %;
+  cycles +25..+69 % (noisy host). Losses: flags can't cross stencils, holes don't fold into immediates, 4 carriers.
+  R29 (E-Q6, human "ok"): B in the classic form: our own backend per host (instruction selection, register
+  allocation, own encoder); Cranelift and copy-and-patch out.
+- Crates (human question): the next backend step measures `dynasm-rs` (x86-64 + aarch64) against our own encoder
+  (human yes). Own selection and allocator stay; `regalloc2` too slow. `object`/`goblin` for ELF and `gdbstub`
+  decided at their slices. gdbstub was rejected in legacy (dependencies.md "Decisions", FAILED_APPROACHES.md:320):
+  its Target owns the system between events and couldn't hold legacy's per-event `&mut dyn DebugAccess`; and its
+  dependency `managed` is 0BSD, not on the license list. The first is legacy's design; the second a human license
+  decision. Both to revisit at the debugger slice.
+- Process (human): an overall design first, then iterative slices: CoreMark (compute only) first, then peripheral
+  by peripheral. Refinements proposed: the design fixes every contract later slices need (IR access ops, access
+  resolution, frame contract, invalidation), built in final form in slice 1; each framework mechanism arrives
+  with its first peripheral. Proposed order: 1 CoreMark, 2 NVIC+SysTick, 3 GPIO, 4 USART, 5 TIM, 6 RCC+PWR,
+  7 GPDMA, 8 FLASH+ICACHE; arm64 backend as its own slice.
+  R30 (PR-Q1, human): RCC/PWR and then TIM right after NVIC/SysTick (crucial for board start-up): 1 CoreMark,
+  2 NVIC+SysTick, 3 RCC+PWR, 4 TIM, 5 GPIO, 6 USART, 7 GPDMA, 8 FLASH+ICACHE. R31 (PR-Q2): public API word for
+  word per slice; each slice keeps future peripherals' needs in mind, or redesigns the API when needed.
+  R32 (PR-Q3): CoreMark is the first milestone (full gate, merge to main).
+  Next (human): the gates and checks, designing and planning, sub-agent use; online research on agent software
+  factories; the rebuild cost of compiling Rust in several workspaces.
+  Build facts: sccache already in the env (RUSTC_WRAPPER, /cache/sccache) but the cache is full (51 G of a 50 GiB
+  max: eviction); no base directory, so worktree paths split cache keys for workspace crates; dev-profile
+  incremental builds aren't cacheable by sccache; each tree builds dev/test, props, gate, release (fat LTO),
+  llvm-cov instrumented, and the fw workspace; legacy worktree targets reached 85-169 GB. Research agent on agent
+  software factories running (facts/agent-factories.md).
+  Env container (human: can we get rid of it?): the session already runs in an Ubuntu toolbox `dev`, so `./x env`
+  nests a second container. Present outside it: Rust 1.99.0, cmake, gcc, perf, valgrind, cargo-deny,
+  arm-none-eabi-gcc; missing: sccache, mold, nextest, llvm-cov, mutants, machete, Vale, QEMU. Proposal: Rust
+  builds, tests, coverage, lints, callgrind natively in the toolbox (cargo tools pinned in a lock file, installed
+  locally); a container only for firmware corpus builds, QEMU/Renode, Playwright, and other downloaded code; the
+  speed baseline records the valgrind version. Goes into the process proposal.
+  Research done (facts/agent-factories.md). Process proposal v2 written (draft-process.md): oracle tests first by
+  another agent, protected by a hook; one review round against the spec with style left to tools; short slice
+  plans without plan reviews; gate tiers (part, slice, milestone); native builds, container only for corpus/
+  QEMU/Renode/Playwright; sccache fixed, fewer profiles and worktrees; AGENTS.md as a short map, guidelines per
+  role, exception-free rules as hooks; design moved to specs/ on the branch. Open PR2-Q1..Q6.
+  Human: names task / feature / milestone (replacing part / slice). PR2-Q1 yes (oracle tests first by another
+  agent, committed, checked unchanged by the fast gate; review rounds by finding size; skip style). PR2-Q3 yes
+  (gate tiers). PR2-Q4 yes (native builds; cache and profile fixes measured first). PR2-Q5 yes (AGENTS.md a short
+  map; guidelines per role; specialized agents get task-specific instructions). PR2-Q2 and PR2-Q6 asked back
+  (explained). New: clean up or move every document and code path of the repository; plan detail vs implementer
+  freedom (answered: detailed where tasks meet, free inside a task).
+  Human: only AGENTS.md, no CLAUDE.md; FAILED_APPROACHES.md cleaned up too. PR2-Q2: a feature plan gets one read by
+  a fresh reviewer; more rounds only when it finds major issues (the size rule). PR2-Q6 yes: the design moves to
+  specs/planned/rebuild/ (done; this file is now the source of truth, the scratchpad copies go when the running
+  spikes finish). The cleanup table is agreed and becomes the first feature, "process and tooling".
+  Human concern: the guidelines aren't followed during design (Open/Closed, one mechanism per concept, reuse before
+  writing, invariants as types). Answer: guideline-check.md.
+- Human yes: rework the drafts along guideline-check.md, starting with one dependency mechanism: dependencies.md
+  (sources with one writer; dependents: served values, compiled units, planned consequences; static registration
+  for views; one load on a write without dependents; replaces write marks, clock/input expiry, access-resolution
+  dependencies, observed bits, code-write invalidation).
+- MMIO spike done (spikes/mmio.md, branch study/rebuild-mmio c6f09d535, worktree removed). Served reads meet target:
+  constant word behind S-6 guard 9 instructions (RAM 6), linear 19; per poll loop 38.6 Ir vs 36 RAM. GCC keeps
+  peripheral bases in registers, so S-6 is the main read path. Handler-call paths miss: E 291 Ir (150), E' 254 (10,
+  needs write forms), D about 6.7 k per pop (a run exit per FIFO item), timer interrupt 10.5-13.4 k (5 k); the call
+  is about 15, entry plus bookkeeping about 200. Memoization wins 6-12x on polls, ties on the weak point, loses
+  where every read follows a watched write (GPIO 762 vs 534). Mark unwatched 13 Ir; watched 221 because it scanned
+  the device's words (direct expire 25: the static table of dependencies.md). Idea 2 saves 4 Ir per read, costs a
+  run exit per acting write; can't hold words with state-dependent read effects. Interest: -22 % Ir with the line
+  off; design holes: an observed producer schedules its next change whatever its level; a lazy one must answer
+  "did the line rise since t" or a pulse is missed. Oracle caught 3 real bugs. Guard: CoreMark +0.94 %, Cube
+  +3.2 % (unattributed).
+- R33 (human, 2026-11-21, input for rework item 3): the model API (public API) is designed to be ergonomic for
+  agents, who write most model code, not only for humans. It has no special syntax for particular peripherals,
+  only generic APIs: building blocks from which a model expresses its peripheral's special behavior.
+- R34 (human): model roles as traits a model implements, named `MemoryMapped` (answers bus accesses at its
+  windows), `Memory`, `BusMaster`, `MemoryAccessStage` (checks, delays or transforms accesses on a route), `Core`.
+  Ports (lines, clocks, pins, requests) are connections, not roles. Open with the human: whether handlers take a
+  narrowed context (declared reads and writes) or `&self`/`&mut self`; dynamic dependencies (`if x { y }`).
+- Flags spike done (spikes/flags.md, branch study/rebuild-flags 8bd8825a4, worktree removed). Flags almost never
+  cross a unit: no integer row loads a flag in generated code; 95-100 % of flag stores sit at unit ends and are all
+  overwritten before a read (CoreMark 17 134 of 17 138). Dropping them (unsound bound): -8.7 % CoreMark, -7.8 %
+  crc32, -8.5 % matmult, -10.4 % huffbench. A sound cross-unit hint reaches 0-40 % of those. Best real gain: lazy
+  conditions in the Thumb front end (a condition after CMP/SUBS is a compare of the operands; IT skip as the
+  inverse compare): -2.1 % CoreMark, -6.1 % huffbench, -3.5 % nbody; with the N pin -4.6 %, -9.2 %, -6.0 %.
+  Sinking in-unit stores into slow paths: -0.2..-1.1 %. Packed NZCV loses on x86-64 (+9 % crc32 on paper), wins
+  4 per full write on arm64. All oracles byte-identical. Proposal for the design: keep the representation (N, Z as
+  result words, C, V as bytes); conditions from operands within a unit; the N pin; a cross-unit hint optional.
+- R35 (human): ST-Q3 (S-3b, static declared read sets) reopened: it was chosen without seeing its cost to the model
+  API (a narrowed context per view). Revisited with its options (record reads while a view runs, static, model-wide
+  expiry); the lessons say "track dynamically what readers read; do not ask writers to declare what they write",
+  which also rules out advance.md's declared write sets of planned entries. `RunClock` gets another name: "clock"
+  already means a clock of the clock tree. Human: `CycleBudget` (now.md renamed).
+  Human ok: option A (S-3d): reads recorded while a view runs (one OR per field read into the model's read mask),
+  measured in the next spike; fields read and written as `*self.x` (`Deref` records, `DerefMut` notifies); views
+  `&self`, handlers `&mut self`, no declarations; served values capped at the model's next pending entry instead
+  of declared write sets (dependencies.md, advance.md, state-time.md S-3 updated).
+- R36 (human): peripherals are lazy by construction: model code never sees a time or a current value; views are
+  timeless and return values or timelines; handlers run on discrete causes (bus write, read effect, pushed input,
+  one-shot timeline crossing) and change timelines relative to now; no recurring triggers; only timeline types
+  evaluate. One term: "timeline" (not "block"). (The rebase was replaced by R37's `Now` and then by the operation record, round 2.)
+  Holes left: bus-master writes to RAM, DMA arbitration (DMA feature spike), the rebase cost (next spike).
+- R37 (human): deferred work is declarative, `#[when(expr)]` on the handler (a `Timeline<bool>` expression; the
+  handler runs when it becomes true; kept current by dependencies, no plan or cancel). Handlers that need the
+  framework take `cx: &mut Ctx`, whose only service is `cx.now()`, an opaque `Now` token for timeline operations
+  (replaces the rebase). Warnings stay, but not through `Ctx` (mechanism open). H-A yes: discrete hardware state a
+  handler decides on is a field set by a `#[when]` handler. DMA is its own mechanism, transfers (legacy planned
+  `transfers.md`); the DMA spike runs before model-api.md is agreed. The walk's findings H-A to H-N are folded into
+  model-api.md, advance.md, now.md, dependencies.md.
+- R38 (human, the review round 1 questions, review/synthesis.md): all as recommended, except:
+  - Q5: the core and its tightly coupled interrupt controller stay one model, as in legacy (FAILED_APPROACHES.md
+    "A-core-scs-split": the exception pseudocode needs the NVIC/SCB state updated several times within one step:
+    exception return, deactivate, tail-chain check, take; fault escalation; late arrival). So the `Core` role owns
+    what its architecture's exception model needs synchronously (Arm: NVIC and SCB; RISC-V: the core-local CLINT or
+    CLIC), interrupt lines are inputs of the core, and an external controller (a RISC-V PLIC) is an ordinary model
+    with ports. Exception entry: Rust pseudocode inside the run (irq spike), compiled only if the 5 k target needs it.
+  - Q9: allow MPL-2.0 for `dynasm-rs` if the license list doesn't have it yet; measure it and `iced-x86`.
+  As recommended: Q1 the framework-core spike runs before the human agrees; Q2 `#[when]` takes one-shot crossings
+  only (by type); Q3 triggers due at t run before the accesses at t (the accepted specs); Q4 a stream port for items
+  with data, each item an argument of the handler; Q6 peripheral-specific timeline types in peripheral crates behind
+  a sealed trait, only inline types (`Constant`, `Linear`) in the framework; Q7 decided: the interpreter as first
+  tier with a threshold (startup spike), the flags proposal (flags spike: representation kept, conditions from
+  operands, the N pin), ST-Q5 (pure views, read effects separate); Q8 reuse legacy's timeline library and `Ratio`, the
+  L1 harness, format and `oracle-unicorn`, the SVD reader, the FP and exception pseudocode, `object`, each reviewed as
+  it moves; Q10 the legacy crate policy and the `sim-iface` interface types carry over unchanged; Q11 restate the
+  start-up target, add targets for F, G, I-M and `config` after the core spike, explain H mem's compile.
+- Design review round 1, fixes (uncommitted; sizes per the review rule):
+  - A, the operation record (large): dependencies.md rewritten: read and write masks per operation, multi-word,
+    notification deferred to the operation's end, inputs read-only, member kinds checked by `#[model]`, `mem` bans,
+    the exception's reason corrected (completeness), `masks-complete`.
+  - B, order within one instant (medium): advance.md: a read sees what is due at its instant, a write comes before
+    it (the accepted specs, R38 Q3), cascades bounded.
+  - C, data between models (large): advance.md and model-api.md: one delivery mechanism (outputs delivered to
+    read-only inputs, timelines with their end, pulls with one compare), streams for items, the agenda as the core's
+    and the host's observations only.
+  - D, expiry granularity (medium): caps per trigger from the handlers' last write masks; per-channel transfer progress.
+  - E, timelines (large): model-api.md: legacy's library and `Ratio` reused, `Timeline<T>` one framework type with a
+    closed set of forms (a view may switch forms), clocks passed so their reads are recorded, `after(&mark, n)`,
+    sealed evaluation, operations return nothing about time.
+  - F, transfers (medium): the runner inside the master's advance, progress as a timeline with `#[when]` handlers,
+    arbitration state the runner's, `until`, pacing isn't interest.
+  - G, the `Core` role (medium): model-api.md "The `Core` role"; the core and its tightly coupled interrupt
+    controller one model (R38 Q5).
+  - H, pipeline pieces (medium): pipeline.md: access attributes with their reason, faults with the core's payload,
+    width and lanes on the route, aliases, P9 traps and helpers, semihosting, executable memory, stops in one row.
+  - I, costs (sequence): targets.md "Where each target stands"; the framework-core spike before agreement.
+  - J, reuse and hygiene (small to medium): reuse.md; invariants-not-enforced sections; hot paths named; stale terms
+    and rows (pipeline.md, now.md, targets.md, benchmarks.md, guideline-check.md, README.md).
+  - R39 (human): `Ctx` and `Now` (R37) are dropped: with the instant in the operation record they have no service
+    left; handlers are plain `&mut self` with typed arguments (model-api.md).
+  - Not fixed in round 1: how a model reports warnings; descriptor rings with an owner bit (named in model-api.md
+    "Transfers"); memory access stages (FLASH and ICACHE features).
+- R40 (human, 2026-11-22, "as recommended" to the 14 questions of review round 2, review/round2/synthesis.md):
+  1. timeline forms are closed in the framework, superseding R22; a behavior the forms can't compose becomes a new
+     framework form with its brute-force oracle;
+  2. order within one instant (R38 Q3 restated): all writes first (every master, in master-port order), then what is
+     due at the instant (triggers, transfer steps), then all reads and their read effects;
+  3. R15 amended: compiling on the execution thread after the interpreter threshold counts as execution-thread
+     work; workers stay for compile-ahead (R25);
+  4. the `sim-iface` interface types are reshaped: no methods that hand model code an instant (`BitTime::at`);
+  5. the protected L3 tests of the 8 accepted specs are ported to the new `Harness` by a reconciler, requirement IDs
+     and assertions unchanged, checked mechanically;
+  6. `map` and `zip` take closures over the value the framework hands them, never over model state; a form with a
+     closure is served as a constant until its next change, never inline;
+  7. a crossing on an input re-arms only after the model's handler ran; repeated edges of a periodic input go through
+     `EdgeCount` or `Latch`;
+  8. the interrupt target is 6 to 7 k with Rust entry and return; compiled entry is a later option;
+  9. agreement rests on bench workloads; real models come with the CoreMark milestone and the NVIC feature;
+  10. wait-state and cache costs are deferred to the FLASH and ICACHE features, each with a spike before its plan
+      (a decision against R10);
+  11. `#[model]` derives each handler's may-write set from its body; a handler calling a `&mut self` method the macro
+      can't see counts as writing every field of its model;
+  12. an acknowledge is a mark the transfer runner sets on the request timeline, not a stream item (changes R38 Q4
+      for acknowledges; streams stay for data items);
+  13. the core is exempt from R36, a named exception;
+  14. next: the framework-core spike with round 2's findings as its case list, instead of a third paper round; the
+      design is fixed from its results and reviewed once more before the human agrees.
+- Framework-core spike done (spikes/core.md, branch study/rebuild-core 57b482a9e, worktree kept for a follow-up).
+  Mechanisms 1 to 10 built in the design's shape; one hash in 18 configurations (eager reference, 1-cycle slices,
+  served off, interpreter, compile-first, no S-6, snapshots mid-transfer), 37 spec self-checks pass, 12 real bugs
+  found and each turned into a design rule. Met: A 38, B 44, C hit 18.5, C first read after W1C 196 per access, E'
+  about 5 over RAM, E unconnected 152, hub 1 field 170, width flat (1 517 at 2 and 16 channels), D catch-up flat,
+  interrupts T 4.4 k, C 5.3 k, T3 4.1 k, G 4.6 k, J 4.4 k (fail 7 k; 3 run ends each), CoreMark +0.006 %, no framework
+  allocation. Missed by the mechanism itself: D 467 (150: the FIFO's arrivals taken in three times per pop), E with 16
+  pins 542 (about 125 per changed pin: a view and a delivery per pin), hub 16 fields 565 (fail 500), view re-run 74
+  (60), end of operation 10 (7). Transfers: a counter-paced beat ends no run, TC one run end per block; H periph 5.9 k
+  per beat (2.3 k the guest's poll); F and TC dominated by the JIT recompiling per iteration (F 206 k, 24 k with
+  compile-first and S-6 off), which also explains H mem's 117 k; H mem 1.6 M per block without a bulk path. Design
+  changes listed by draft in spikes/core.md "What the design must change".
+- Framework-core follow-up done (spikes/core.md "Follow-up", commits 98d80af86 to dc9ea92fb): D 467 to 341 (arrivals
+  taken in once per operation; remains three short operations and the guest loop), E 161 unconnected, 175 with 1
+  pin, 333 with 16 (pins as register fields, about 85 per changed pin, 50 of it the host attachment), hub 170 at 1
+  and 16 fields (interest: a disabled core line runs no view), no steady-state recompile (the earlier F and TC
+  numbers were S-6 learning flushing the whole cache; engine rule: invalidate only the learning site's unit, or
+  learn a unit's sites in one batch): F 21 k, F list 18 k, TC 53 k; H mem 37.5 k per block with a bulk RAM-to-RAM
+  path (exact against per beat). 22 configurations one hash; CoreMark -0.04 %; T 4.5 k, C 5.4 k. Design limit
+  found: with interest off a pulse that rises and falls on a disabled line isn't pended (bench lines are levels); a
+  disabled Arm interrupt still pends on a pulse, so interest off must keep a `Latch` over the line.
+- R41 (human, 2026-11-22): targets restated to the measured floors of the design's mechanisms (core spike and its
+  follow-up): D pop at most 350 (was 150), E acting write at most 175 plus about 85 per changed connected pin (was
+  150). A D closer to 150 would need another mechanism (take-in, view, and effect as one operation) and its own spike.
+- Design fixes after review round 2 and the core spike (uncommitted; sizes per the review rule): dependencies.md
+  (constant ids, parts struct-of-arrays, `StoreReg` with changed-field recording, expired copies, `OpToken` and no
+  stack, dedup by dependent id, interest with a `Latch` for pulses: medium); advance.md (the three phases as `Ord`,
+  take-in once per operation, delivery into a lagging consumer, tournament trees, streams, the agenda by interrupt
+  line, Mechanisms and invariant sections: medium); model-api.md (the timeline representation and `and_then`,
+  `StoreReg` and parts, field outputs, transfers as built, model-owned RAM as `Window`, stages that remap, the bus
+  error mapped by the core, the core's reset, debug and semihosting entries: medium); now.md (the built
+  `CycleBudget` rules: small); pipeline.md (memory type attribute, storage-word shapes, the S-6 rule: small);
+  reuse.md (seven rows corrected or added: medium); targets.md (measured statuses, R41: small); guideline-check.md
+  (R22 superseded, stale rows: small). Not fixed: transfers with stream endpoints and descriptor rings, how a model
+  reports warnings, memory access stages' cost (FLASH and ICACHE features).
+- Design fixes after review round 3 (uncommitted): medium: interest off only while an interrupt is pending and
+  inactive (dependencies.md "Interest", the Arm rule; the hub row to measure again); caps by derived may-write sets
+  and by inputs' delivered ends (dependencies.md, advance.md); the store expiry as a dependent; streams staged to
+  the operation's end with a bound of 8 per operation; agenda keys for `rxev`, reset, and trigger-driven host
+  outputs; delivered inputs in the snapshot; `Window` as a member kind with page flags; stage answers (pass with
+  latency or crossing, refuse with the stage's identity, RAZ/WI with an event, transform address or data); the
+  timeline types' operations for R33; field outputs only where the level is the field (GPIO output mode); `and` and
+  `or` with a closure run inside the view. Small: the budget stop, `stall_until`, `SimDuration`, the core's R36
+  exemption written, `UartRx`, the block handler example, `sim-iface` reshaped, reuse rows, numbers, slice names,
+  the per-access note, the S-6 rule chosen, proposed targets for F, G, I to M (to the human with the design).
+- R42 (human, 2026-11-22, "go ahead" to both recommendations after review round 4): the hub write's fail number
+  is restated to 600 (584 measured with interest on, the closest the spike came to the corrected interest rule; a
+  configuration write, rare); no fifth paper round: the round-4 findings are fixed in one pass, the two that belong
+  to a peripheral (GPIO field outputs by pin mode, TIM input capture of a periodic input) become required tests and
+  design items of those features, every open finding is recorded as a required test of its feature, and the design
+  goes to the human for agreement.
+- R43 (human, 2026-11-22): two sources of change, each with one mechanism: discrete changes of state are plain
+  fields with dependency tracking and `#[when]` triggers (served until the horizon); only a running count, and what
+  derives from it, is a timeline (`Val`, `Lin`, `Per`; `Counter`, `EdgeCount`, `Elapsed`, a FIFO's drain count,
+  `Sampler`). `Step`, `Flag`, `Latch`, `Delayed`, and the register-composition builder are gone: a ready flag or a
+  delayed drive is a field a trigger sets, a flag is a count since a mark, and a view returns the register's
+  generated struct (struct update syntax fills storage fields from the `StoreReg`), or a `Timeline` of it when a
+  field derives from a count (model-api.md "Two sources of change", "Timelines", "Views").
+- R44 (human, 2026-11-22): the design is simplified to five principles (principles.md): correct first, generic,
+  MMIO a first-class concept, measured not assumed, the guidelines hold. No API contracts yet: laziness, dependency
+  tracking, transfers, the interpreter tier, and the other mechanisms of the drafts are derived from measurements
+  when a feature first needs them; the drafts (model-api.md, dependencies.md, advance.md, now.md, pipeline.md,
+  reuse.md) and the spikes are evidence, not a contract. The work proceeds step by step: the core first (the
+  CoreMark milestone), then peripheral by peripheral.
+- R45 (human, 2026-11-22): commit the principles and the evidence, the rebuild commits squashed into one; "process
+  and tooling" is a milestone of its own, in full (the cleanup table, AGENTS.md as a short map, FAILED_APPROACHES.md
+  and the backlog cleaned, native builds with the sccache fixes and fewer profiles, the gate), before the CoreMark
+  milestone.
+- DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
+  folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
+  selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte
+  test) win where the CPU rarely touches the transfer's pages: H periph 2.0 k vs 6.5 k Ir per beat, H ring 3.7 k vs
+  7.1 k, F list 45 k vs 89 k per block, compute free while no transfer runs; the agenda per step wins where it touches
+  them often: L 24 k vs 32 k per frame, a CIRC ring on the stack page 286 k vs 566 k (kernel 71 k). Break-even about
+  14 CPU accesses per step interval. H-D: 2.0 k per beat without a run end (1.3 k runner bookkeeping); 250 needs the
+  target resolved once per block, O(1) arbitration, no full refresh. H-E: per-channel expiry works; the write loops
+  over active channels (3.5/5.8/9.5 k at 2/8/16). Five framework rules found (visibility at s+1, bus position moves
+  with requester catch-ups, writes onto translated code are observed, list loads change the page set, bounded
+  prediction for observed changes). Folded into model-api.md "Transfers". Human (ok to both recommendations):
+  page flags only, the per-transfer switch to the agenda only if real firmware shows the losing cases; the 250 Ir
+  target for H periph stays, its three changes built and measured at the DMA feature.
+- IRQ spike done (spikes/irq.md, branch study/rebuild-irq 10434280d, worktree removed). A timer interrupt on the
+  legacy base is 33.7 k Ir; the guest's code is 228 of it. The rest is machine work around 4 runs, 5 `on_event`
+  calls, 10 instants and 10 plans: ISR store with its commit 7.8 k, `on_event` 7.0 k (entry 2.4, return 1.3, NVIC
+  0.5), run ends 4.6 k, run loop and plans 4.4 k, timer event 3.4 k, core-call bookkeeping 3.2 k, line change
+  2.7 k. Stops taken inside the run (return, entry at CPSIE, WFI) through the same Rust pseudocode: -4.6 %, net
+  -1.1 k after the hook's cost; Zephyr kernel.timer -15 % per guest ms; guest state identical on 44 oracle images,
+  10 Zephyr/Cube images, 13 L4 cases. Compiled entry and return priced at 4.5-5 k more; floor about 2-3 k. So the
+  5 k target is set by the framework's per-event bookkeeping (runs, instants, plans, core calls), not by the
+  exception code: input for advance.md (one agenda, no run per event). Its question "move core state out of tracked
+  cells" is a legacy seam; the rebuild has no tracked cells, so the core's exception state is plain core state
+  that generated code can reach (no human decision needed unless the design review says otherwise).
+- Startup spike done (spikes/startup.md, branch study/rebuild-startup dee7a2131, worktree removed). Start-up code is
+  cold (hello: 63 % of blocks run once, 56 % of instructions in blocks run < 70 times; S4 75 %/100 %); steady rows
+  >= 99.7 % hot. Native compile 57-74 k per block; interpreter build 4-6 k (not 40 k); interpreter 230-450 per
+  instruction; break-even 41-94 executions. Best on every row: (d) interpret until N executions, then native
+  compile on the execution thread (s1 -30 %, crc32 -41 %, gpio -76 %, hello/S4 +1..+5 % vs lockstep); N 8-70
+  within 3 %. Native-only at first execution +58..+64 % at start-up. Keeps compile_first() as the reference.
+  Proposal: keep the interpreter as the first tier with a threshold. Not covered: invalidation-heavy images, the
+  counter-based region former.
+- Handler entries (human): generated by `#[model]` for the backend, a crate interface, never called by authors:
+  one entry per register word and access kind with constants inside, flat arguments in registers (at most 4),
+  the answer as one u64 in a register, `extern "C"` and no unwinding, small entries with the model logic inlined.
+  Stable Rust allows only the platform convention; clobber sets read from the compiled entries is a later option.
+  The served-value spike builds its handlers in this shape.
+- E3 (compile unit) stays open, now with numbers (regions -13..-30 % compute, native compile 14-21x cheaper);
+  options: blocks, loop regions, whole functions. Static whole-image translation dropped (human: an image holds
+  data, code runs from RAM and gets overwritten); compile ahead (R25) only through the normal units, so a wrong
+  guess costs worker time, never a wrong result.
+- Unsafe in the native backend: none (lower/ forbids it; 0 unsafe added by both spikes). With B the naked asm
+  adapters (int_adapters.rs) can go. The trust boundary moves from Cranelift + its verifier to our encoder and
+  allocator, checked by the oracles and fuzzers.
+- E-Q5 (human question): fork Cranelift with sim-specific changes, as a third option. The backend spike classifies
+  each Native win as (a) stock Cranelift, (b) a change inside Cranelift, (c) own backend only; a fork spike follows
+  only for the (b) items that carry the gap.
+- Backend spike: a Cranelift `opt_level=speed` column added (regions off and on), since compile cost now runs off
+  the execution thread (human question).
+- R25 (H-Q1, H-Q2): compile ahead on workers, and several guest cores, are designed for, not built (documented
+  only). R26 (H-Q4): the hot-data rules are design rules that reviews check. R27 (H-Q3): cachegrind L1/LL miss counts are reported on every workload,
+  with address randomization off; after a few slices their variation is reviewed, then only the large workloads
+  (start-up, system images) get a baseline check with a tolerance above that variation.
+- Host resources (human questions): compile ahead on workers; several guest cores designed for, not
+  built; cachegrind L1/LL miss counts per workload (deterministic) reported or checked; hot-data rules (one or two
+  lines per access, fixed served-value record, no pointer chasing, dense code with cold exits out of line, large
+  pages per host, no false sharing with workers). Splitting one single-core machine across threads doesn't pay.
+- R24 (human): per-site specialization with a guard (an inline cache, after V8) is an option on the state and
+  access-path axes; measured in the served-value spike (draft-state-time.md S-6 and its cases).
+- R21 (human): a world clock with a configurable tick (default 1 ps); seconds only as a function of it;
+  every clock, and so every model's time, derived from it. Proposal in draft-state-time.md T-1.
+- R22 (human): served-value forms are not a closed set of kinds (step, ramp); new forms can be added later
+  (Open/Closed). Proposal in draft-state-time.md S-1.
+- R12 (P1): no early merge to main; the rebuild stays on this branch until a milestone.
+- R13 (P3): cheaper model for mechanical work (text fixes, mechanical checks); Opus for design, implementation,
+  logic review.
+
+## Approach (agreed)
+1. Fact base: chip, firmware, host costs, lessons (facts/ in this scratchpad).
+2. What "correct" means: the firmware's observation points.
+3. Measurable targets: cost budget per access pattern, accuracy statement per observation.
+4. Design axes: execution level (added by the human: is Cranelift right, are we using it well, what does a
+   compiled machine allow), time, state and JIT visibility, model execution and ordering, access path,
+   core/IRQ/DMA coupling. Benchmark list first.
+5. Paper walkthroughs, spikes on the riskiest mechanisms, design document for the human.
+
+## Open
+- The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
+  proposal to the human.

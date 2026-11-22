@@ -1,0 +1,5 @@
+error: expected `offset`; expected `#[alias(REG, offset = <expr>)]`: the alias register and the offset of its target
+  --> tests/compile/module/fail_alias_malformed.rs:10:17
+   |
+10 |     #[alias(SR, at = 4)]
+   |                 ^^

@@ -1,0 +1,10 @@
+# Bucket rules for `./x profile machine/fp_helpers --rules <this file> --events-per-iter K` (A-fp-boot, tools/bench/README.md,
+# "Profiling"): the cost of one FP helper call split as crates/sim-isa-thumb/README.md "Floating point" does. Format: bucket<TAB>sub-label<TAB>regex,
+# first match wins; what matches no rule is "other" (the dispatch loop, slice bookkeeping, generated code).
+adapter	int adapter (engine, generated code to host)	sim_engine::runtime::int_adapters::helper
+adapter	helper trampoline	helper_trampoline
+core_call	RunEnv::helper (machine, inlined)	Handler<.*RunEnv.*Callbacks>::helper
+core_call	core_call, with_env	executor::core_call|MachineHost>::with_env
+core_call	booking (touch, after, collect, outputs, timers)	RegisterHost>::after|::collect|::handled|visit_outputs|visit_clock_timers|update_lines|Agenda>::set|TimerQueue|Slot>::effects
+core_dispatch	CortexM::helper, ISA helper	Cpu>::helper|InstructionSet>::helper
+soft_float	soft float (FpOp::eval, unpack, round)	sim_isa_thumb::fp::|FpOp>::eval

@@ -1,0 +1,1 @@
+SIM-STATS sim_ps=20000000000 cpu_cycles=80002 blocks=10353 chained=10172 translations=157 flushes=0 slow_loads=0 slow_stores=0 helper_calls=0 interpreted=10 deliveries=5 mmio=1 timers=11 commits=0

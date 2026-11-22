@@ -1,0 +1,25 @@
+[package]
+name = "sim-docs-tests"
+description = "The Rust examples of specs/ and docs/ as doctests (writing-style.md); no library code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# The crates the examples use (layers.toml).
+proptest.workspace = true
+serde.workspace = true
+sim-board = { path = "../sim-board" }
+sim-board-stm32u585 = { path = "../sim-board-stm32u585" }
+sim-cortex-m = { path = "../sim-cortex-m" }
+sim-iface = { path = "../sim-iface" }
+sim-machine = { path = "../sim-machine" }
+sim-periph = { path = "../sim-periph", features = ["check"] }
+sim-periph-generic = { path = "../sim-periph-generic" }
+sim-periph-stm32 = { path = "../sim-periph-stm32" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+sim-types = { path = "../sim-types" }

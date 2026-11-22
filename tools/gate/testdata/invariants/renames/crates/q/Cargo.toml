@@ -1,0 +1,5 @@
+[package]
+name = "q"
+
+[dependencies]
+r = { path = "../r" }

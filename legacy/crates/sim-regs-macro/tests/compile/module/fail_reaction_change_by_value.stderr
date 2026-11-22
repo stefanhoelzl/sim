@@ -1,0 +1,5 @@
+error: a reaction takes its change by reference: `change: &Change<T>`
+  --> tests/compile/module/fail_reaction_change_by_value.rs:25:31
+   |
+25 |         fn trigger(&mut self, change: Change<Level>) {
+   |                               ^^^^^^^^^^^^^^^^^^^^^

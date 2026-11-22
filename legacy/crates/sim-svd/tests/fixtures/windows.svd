@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hand-written fixture for the svd2regs map golden test: peripherals with their own address block, one
+     inheriting its block through derivedFrom, and a lower-case name. -->
+<device schemaVersion="1.1">
+  <name>WINDOWS</name>
+  <version>1.0</version>
+  <description>Peripheral window demo device</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <size>0x20</size>
+  <access>read-write</access>
+  <resetValue>0x0</resetValue>
+  <resetMask>0xFFFFFFFF</resetMask>
+  <peripherals>
+    <peripheral>
+      <name>UART0</name>
+      <baseAddress>0x40013800</baseAddress>
+      <addressBlock><offset>0x0</offset><size>0x400</size><usage>registers</usage></addressBlock>
+      <registers>
+        <register><name>CR</name><addressOffset>0x0</addressOffset></register>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="UART0">
+      <name>SEC_UART0</name>
+      <baseAddress>0x50013800</baseAddress>
+    </peripheral>
+    <peripheral>
+      <name>dbg</name>
+      <baseAddress>0xE0044000</baseAddress>
+      <addressBlock><offset>0x0</offset><size>0x14</size><usage>registers</usage></addressBlock>
+      <registers>
+        <register><name>IDCODE</name><addressOffset>0x0</addressOffset></register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

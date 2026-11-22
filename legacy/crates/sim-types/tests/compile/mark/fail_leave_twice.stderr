@@ -1,0 +1,9 @@
+error[E0382]: use of moved value: `mark`
+ --> tests/compile/mark/fail_leave_twice.rs:7:18
+  |
+5 |     let mark = track::enter();
+  |         ---- move occurs because `mark` has type `Mark`, which does not implement the `Copy` trait
+6 |     track::leave(mark);
+  |                  ---- value moved here
+7 |     track::leave(mark);
+  |                  ^^^^ value used here after move

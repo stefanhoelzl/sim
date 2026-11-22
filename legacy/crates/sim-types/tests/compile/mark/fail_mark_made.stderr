@@ -1,0 +1,12 @@
+error[E0423]: cannot initialize a tuple struct which contains private fields
+ --> tests/compile/mark/fail_mark_made.rs:5:18
+  |
+5 |     track::leave(Mark(Default::default()));
+  |                  ^^^^
+  |
+  = note: a struct named `Mark` exists in another namespace
+note: constructor is not visible here due to private fields
+ --> src/track.rs
+  |
+  | pub struct Mark(Since);
+  |                 ^^^^^ private field

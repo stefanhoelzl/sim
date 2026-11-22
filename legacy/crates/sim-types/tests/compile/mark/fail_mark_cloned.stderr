@@ -1,0 +1,5 @@
+error[E0599]: no method named `clone` found for struct `Mark` in the current scope
+ --> tests/compile/mark/fail_mark_cloned.rs:6:23
+  |
+6 |     track::leave(mark.clone());
+  |                       ^^^^^ method not found in `Mark`

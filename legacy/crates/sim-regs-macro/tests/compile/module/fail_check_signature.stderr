@@ -1,0 +1,23 @@
+error[E0308]: mismatched types
+ --> tests/compile/module/fail_check_signature.rs:7:51
+  |
+7 |   #[sim_regs_macro::model(regs = demo_regs, check = Model::check)]
+  |                                                     ^^^^^^^^^^^^ incorrect number of function parameters
+  |
+ ::: tests/compile/module/support/mod.rs
+  |
+  | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+  | |             CR @ 0x0 reset 0x0 {
+  | |                 EN @ 0 rw;
+  | |                 MODE @ 1:2 rw values { A = 0, B = 1, C = 2, D = 3 };
+... |
+  | |         } }
+  | |___________- arguments to this function are incorrect
+  |
+  = note: expected fn pointer `for<'a> fn(&'a __model::Model, Option<RegId>, Attrs, AccessDir) -> Result<(), BusError>`
+                found fn item `for<'a> fn(&'a __model::Model, Attrs, bool) -> Result<(), BusError> {demo::<impl __model::Model>::check}`
+note: function defined here
+ --> $WORKSPACE/crates/sim-periph/src/regs/methods.rs
+  |
+  | pub fn access_check<M: RegisterMethods>(
+  |        ^^^^^^^^^^^^

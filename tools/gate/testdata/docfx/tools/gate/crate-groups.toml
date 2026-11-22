@@ -1,0 +1,6 @@
+# DOCFX crate groups, in the shape of tools/gate/crate-groups.toml: fx-api and fx-api2 are the model API.
+[groups.model-api]
+crates = ["fx-api", "fx-api2"]
+
+[groups.other]
+crates = ["fx-other"]

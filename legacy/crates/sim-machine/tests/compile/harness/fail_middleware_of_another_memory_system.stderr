@@ -1,0 +1,21 @@
+error[E0271]: type mismatch resolving `<Other as MemorySystem>::Attrs == NeutralAttrs`
+  --> tests/compile/harness/fail_middleware_of_another_memory_system.rs:43:41
+   |
+43 |         .with(0x2000_0000..0x2000_0004, position)
+   |          ----                           ^^^^^^^^ type mismatch resolving `<Other as MemorySystem>::Attrs == NeutralAttrs`
+   |          |
+   |          required by a bound introduced by this call
+   |
+note: expected this to be `NeutralAttrs`
+  --> tests/compile/harness/fail_middleware_of_another_memory_system.rs:17:18
+   |
+17 |     type Attrs = OtherAttrs;
+   |                  ^^^^^^^^^^
+note: required by a bound in `HarnessBuilder::with`
+  --> src/harness/mod.rs
+   |
+   |     pub fn with<D, M>(mut self, range: Range<u32>, position: MiddlewareHandle<D, M>) -> Self
+   |            ---- required by a bound in this associated function
+...
+   |         M: MemorySystem<Attrs = NeutralAttrs, Error = BusError> + 'static,
+   |                         ^^^^^^^^^^^^^^^^^^^^ required by this bound in `HarnessBuilder::with`

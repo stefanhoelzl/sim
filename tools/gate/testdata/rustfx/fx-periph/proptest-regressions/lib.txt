@@ -1,0 +1,2 @@
+# Seeds for failure cases proptest has generated in the past (RUSTFX: the run must leave this file unchanged).
+cc 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

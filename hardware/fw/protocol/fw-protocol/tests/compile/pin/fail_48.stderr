@@ -1,0 +1,26 @@
+error[E0080]: evaluation panicked: a GPIO of the RP2350B is 0 to 47
+ --> $RUST/core/src/panic.rs
+  |
+  |         $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `fw_protocol::Pin::new::<48>::{constant#0}` failed here
+  |
+ ::: src/values.rs
+  |
+  |             assert!(N <= Self::MAX.0, "a GPIO of the RP2350B is 0 to 47");
+  |             ------------------------------------------------------------- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/values.rs
+  |
+  | /         const {
+  | |             // compile-time: a pin the code names is a literal, which no range type carries; the build checks it
+  | |             // when it evaluates the constructor (human 2026-11-16)
+  | |             assert!(N <= Self::MAX.0, "a GPIO of the RP2350B is 0 to 47");
+  | |         };
+  | |_________^
+
+note: the above error was encountered while instantiating `fn fw_protocol::Pin::new::<48>`
+ --> tests/compile/pin/fail_48.rs:5:13
+  |
+5 |     let _ = Pin::new::<48>();
+  |             ^^^^^^^^^^^^^^^^

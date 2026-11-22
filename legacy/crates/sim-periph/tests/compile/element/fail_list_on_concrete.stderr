@@ -1,0 +1,5 @@
+error: #[element(..)] is for generic elements only: the derive finds the capabilities of a concrete type
+ --> tests/compile/element/fail_list_on_concrete.rs:6:1
+  |
+6 | #[element(guard)]
+  | ^^^^^^^^^^^^^^^^^

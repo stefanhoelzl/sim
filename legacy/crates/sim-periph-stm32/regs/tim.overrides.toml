@@ -1,0 +1,42 @@
+# TIM (STM32U585 TIM2/TIM3/TIM4, 32-bit general-purpose timers): corrections of the SVD (Keil STM32U5xx_DFP 3.2.0,
+# STM32U585.svd; TIM3 and TIM4 are `derivedFrom` TIM2). Protected spec data: every entry cites its source
+# (crates/sim-periph-stm32/spec/tim/ spec.md, conflicts.md). Regenerate src/regs/tim.rs with `./x regs`.
+# TIM5 (same IP, 0x4000_0C00) is not part of the block yet (spec.md OPEN-TIM-H1, decided "later").
+
+[block]
+name = "Tim"
+instances = ["TIM2", "TIM3", "TIM4"]
+
+# --- One register per offset: the SVD has an output view and an input view of CCMR1 and CCMR2 -------------------
+# The union of the two views is one storage (mask 0x0101_FFFF, spec.md TIM-015-storage-registers).
+[[override]]
+reg = "CCMR1_Input"
+remove = true
+source = "RM0456 r7 §55.5.7-§55.5.8 pp.2325-2330 (one register, two field views); crates/sim-periph-stm32/spec/tim/spec.md TIM-004-register-offsets, TIM-015-storage-registers"
+
+[[override]]
+reg = "CCMR1_Output"
+rename = "CCMR1"
+source = "RM0456 r7 §55.5.25 Table 575 p.2346 (register name TIMx_CCMR1)"
+
+[[override]]
+reg = "CCMR2_Input"
+remove = true
+source = "RM0456 r7 §55.5.9-§55.5.10 pp.2330-2334 (one register, two field views); crates/sim-periph-stm32/spec/tim/spec.md TIM-004-register-offsets, TIM-015-storage-registers"
+
+[[override]]
+reg = "CCMR2_Output"
+rename = "CCMR2"
+source = "RM0456 r7 §55.5.25 Table 575 p.2346 (register name TIMx_CCMR2)"
+
+# --- SR: every flag is rc_w0 (SVD: plain read-write, CONFLICT-TIM-03) ---------------------------------------------
+[[override]]
+reg = "SR"
+mode = "w0c"
+source = "RM0456 r7 §55.5.5 pp.2322-2324 (every SR flag is rc_w0); crates/sim-periph-stm32/spec/tim/spec.md TIM-017-sr-fields; conflicts.md CONFLICT-TIM-03"
+
+# --- EGR: write-only request bits, read 0 (policy P7) ---------------------------------------------------------------
+[[override]]
+reg = "EGR"
+mode = "wo"
+source = "RM0456 r7 §55.5.6 pp.2324-2325 (\"w\", self-clearing); crates/sim-periph-stm32/spec/tim/spec.md TIM-019-egr-reads-zero; decisions policy P7 (reads 0)"

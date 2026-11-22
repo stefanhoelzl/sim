@@ -1,0 +1,114 @@
+# Development environment. Built by `./x env` with the download cache mounted read-only at /dl
+# (populated and SHA-256-verified by env/fetch.py). Base image is pinned by digest via --build-arg.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl git file xz-utils bzip2 unzip pkg-config \
+      python3 python3-venv python3-pip python3-dev \
+      cmake ninja-build gperf device-tree-compiler ccache dfu-util \
+      flex bison libglib2.0-dev libpixman-1-dev libfdt-dev zlib1g-dev \
+      valgrind poppler-utils jq \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG RUST_VERSION
+ARG RUST_TARGETS
+ARG RUST_COMPONENTS
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN install -m 755 /dl/rustup-init-1.29.1/rustup-init /tmp/rustup-init \
+    && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain ${RUST_VERSION} \
+         --target ${RUST_TARGETS} --component ${RUST_COMPONENTS} \
+    && rm /tmp/rustup-init && chmod -R a+rwX /opt/rustup /opt/cargo
+
+# Build tools: sccache, mold, cargo-nextest
+RUN tar -xzf /dl/sccache-0.18.0/sccache-v0.18.0-x86_64-unknown-linux-musl.tar.gz -C /tmp \
+    && install -m 755 /tmp/sccache-v0.18.0-x86_64-unknown-linux-musl/sccache /usr/local/bin/ \
+    && tar -xzf /dl/mold-3.0.0/mold-3.0.0-x86_64-linux.tar.gz -C /opt && ln -s /opt/mold-3.0.0-x86_64-linux/bin/mold /usr/local/bin/mold \
+    && ln -s /opt/mold-3.0.0-x86_64-linux/bin/mold /usr/local/bin/ld.mold \
+    && tar -xzf /dl/cargo-nextest-0.9.148/cargo-nextest-0.9.148-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin \
+    && tar -xzf /dl/cargo-llvm-cov-0.9.1/cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz -C /usr/local/bin \
+    && tar -xzf /dl/cargo-deny-0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz -C /tmp \
+    && install -m 755 /tmp/cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny /usr/local/bin/ \
+    && rm -rf /tmp/sccache-* /tmp/cargo-deny-*
+
+# Arm GNU toolchain (Cube examples, assembly tests, CMSIS CoreValidation)
+RUN tar -xJf /dl/arm-gnu-toolchain-15.2.rel1/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz -C /opt \
+    && ln -s /opt/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi /opt/arm-gnu-toolchain
+ENV PATH=/opt/arm-gnu-toolchain/bin:$PATH
+
+# Zephyr SDK (minimal + arm toolchain + host tools) and Python deps for west/twister
+RUN tar -xJf /dl/zephyr-sdk-minimal-1.0.1/zephyr-sdk-1.0.1_linux-x86_64_minimal.tar.xz -C /opt \
+    && mkdir -p /opt/zephyr-sdk-1.0.1/gnu \
+    && tar -xJf /dl/zephyr-toolchain-arm-1.0.1/toolchain_gnu_linux-x86_64_arm-zephyr-eabi.tar.xz -C /opt/zephyr-sdk-1.0.1/gnu \
+    && cd /opt/zephyr-sdk-1.0.1 \
+    && ./hosttools/zephyr-sdk-x86_64-hosttools-standalone-0.10.sh -y -d /opt/zephyr-sdk-1.0.1/hosttools \
+    && cmake -P cmake/zephyr_sdk_export.cmake \
+    && test -x gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc
+ENV ZEPHYR_SDK_INSTALL_DIR=/opt/zephyr-sdk-1.0.1 VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH
+COPY env/python-requirements.lock /tmp/python-requirements.lock
+RUN python3 -m venv /opt/venv && pip install --no-cache-dir -r /tmp/python-requirements.lock
+
+# CMSIS-Toolbox
+RUN tar -xzf /dl/cmsis-toolbox-2.15.0/cmsis-toolbox-linux-amd64.tar.gz -C /opt \
+    && ln -s /opt/cmsis-toolbox-linux-amd64 /opt/cmsis-toolbox
+ENV PATH=/opt/cmsis-toolbox/bin:$PATH CMSIS_PACK_ROOT=/cache/cmsis-packs
+
+# QEMU 11 (Arm system emulation only; oracle for mps2-an505 / Cortex-M33)
+RUN tar -xJf /dl/qemu-src-11.1.2/qemu-11.1.2.tar.xz -C /tmp && cd /tmp/qemu-11.1.2 \
+    && ./configure --prefix=/opt/qemu --target-list=arm-softmmu --enable-plugins --disable-docs --disable-werror \
+    && make -j"$(nproc)" && make install && cd / && rm -rf /tmp/qemu-11.1.2
+ENV PATH=/opt/qemu/bin:$PATH
+
+# Benchmark runner tools (./x bench): perf stat (user-space cycles/instructions), taskset (util-linux)
+RUN apt-get update && apt-get install -y --no-install-recommends linux-perf util-linux \
+    && rm -rf /var/lib/apt/lists/*
+
+# Renode (portable Linux package, self-contained .NET runtime): competitor in ./x bench (STM32L552 platform).
+# Run headless: renode --disable-gui --console --plain (tools/bench/README.md).
+RUN mkdir -p /opt/renode \
+    && tar -xzf /dl/renode-portable-1.17.0/renode-1.17.0.linux-portable.tar.gz -C /opt/renode --strip-components=1 \
+    && ln -s /opt/renode/renode /usr/local/bin/renode \
+    && renode --version
+
+# cargo-machete (unused dependencies, gate statement 11). Own layer so adding it does not rebuild the layers above.
+RUN tar -xzf /dl/cargo-machete-0.9.2/cargo-machete-v0.9.2-x86_64-unknown-linux-musl.tar.gz -C /tmp \
+    && install -m 755 /tmp/cargo-machete-v0.9.2-x86_64-unknown-linux-musl/cargo-machete /usr/local/bin/ \
+    && rm -rf /tmp/cargo-machete-*
+
+# Berkeley TestFloat 3e `testfloat_gen` (IEEE test vectors with results and exception flags) on Berkeley SoftFloat 3e
+# built with the Arm VFP NaN specialization (fp-and-stack-limit.md §9.1). Own layer, like cargo-machete. The sources
+# are unpacked, compiled and deleted here; only the generator binary stays.
+RUN mkdir /tmp/testfloat && cd /tmp/testfloat \
+    && unzip -q /dl/berkeley-softfloat-3e/SoftFloat-3e.zip && unzip -q /dl/berkeley-testfloat-3e/TestFloat-3e.zip \
+    && make -C SoftFloat-3e/build/Linux-x86_64-GCC SPECIALIZE_TYPE=ARM-VFPv2 -j"$(nproc)" \
+    && make -C TestFloat-3e/build/Linux-x86_64-GCC testfloat_gen -j"$(nproc)" \
+    && install -m 755 TestFloat-3e/build/Linux-x86_64-GCC/testfloat_gen /usr/local/bin/ \
+    && cd / && rm -rf /tmp/testfloat
+
+# cargo-mutants (`./x mutants`: mutation testing of an item's changed Rust code). Own layer, like cargo-machete.
+RUN tar -xzf /dl/cargo-mutants-27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin \
+    && cargo-mutants mutants --version
+
+# Vale (gate statement 12, tools/gate/docs.py): the binary, the Google style package and the Hunspell en_US dictionary
+# under /opt/vale (docs.VALE_HOME); the statement copies them with the repository's styles/ into target/vale/styles.
+# Own layer.
+RUN tar -xzf /dl/vale-3.26.0/vale_3.26.0_Linux_64-bit.tar.gz -C /tmp vale \
+    && install -m 755 /tmp/vale /usr/local/bin/vale && rm /tmp/vale \
+    && mkdir -p /opt/vale/styles /opt/vale/dictionaries \
+    && unzip -q /dl/vale-google-0.6.3/Google.zip -d /opt/vale/styles \
+    && install -m 644 /dl/hunspell-en-us-dic-e7f163feb2be/en_US.dic /dl/hunspell-en-us-aff-e7f163feb2be/en_US.aff \
+         /opt/vale/dictionaries/ \
+    && chmod -R a+rX /opt/vale && vale --version
+
+# Driver-module firmware tools (hardware/fw/README.md): picotool (release binary), which flashes the module, and
+# libusb, which picotool and pyusb load. Own layer.
+RUN apt-get update && apt-get install -y --no-install-recommends libusb-1.0-0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && tar -xzf /dl/picotool-2.3.1/picotool-2.3.1-x86_64-lin.tar.gz -C /opt \
+    && ln -s /opt/picotool/picotool /usr/local/bin/picotool \
+    && picotool version
+
+# Shared caches live in the persistent volume mounted at /cache
+ENV SCCACHE_DIR=/cache/sccache RUSTC_WRAPPER=sccache CARGO_HOME_CACHE=/cache/cargo
+WORKDIR /work

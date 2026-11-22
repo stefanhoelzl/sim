@@ -1,0 +1,5 @@
+error: a register with reset values by parameter (`reset(p = V)`) has no reset method
+  --> tests/compile/module/fail_reset_method_with_reset_entry.rs:26:17
+   |
+26 |         #[reset(MODER)]
+   |                 ^^^^^

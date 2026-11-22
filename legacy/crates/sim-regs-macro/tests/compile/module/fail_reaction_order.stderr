@@ -1,0 +1,5 @@
+error: a reaction's parameters come in the order `fx`, the index, `change`, `items`
+  --> tests/compile/module/fail_reaction_order.rs:26:55
+   |
+26 |         fn trigger(&mut self, change: &Change<Level>, fx: &mut Effects) {
+   |                                                       ^^

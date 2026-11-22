@@ -1,0 +1,164 @@
+# USART v4 (STM32U585 USART1-3, UART4/5): corrections of the SVD (Keil STM32U5xx_DFP 3.2.0, STM32U585.svd).
+# Protected spec data: every entry cites its source (crates/sim-periph-stm32/spec/usart/ spec.md, decisions.md, conflicts.md).
+# Regenerate src/regs/usart_v4.rs with `./x regs`.
+
+[block]
+name = "Usart"
+instances = ["USART1", "USART2", "USART3", "UART4", "UART5"]
+
+# --- One register per offset: the SVD has two views of CR1 and ISR (FIFO enabled / disabled) ----------------
+[[override]]
+reg = "CR1_disabled"
+remove = true
+source = "RM0456 r7 §66.8.1 p.2806, §66.8.2 p.2810 (one register, two field views); crates/sim-periph-stm32/spec/usart/spec.md USART-004-register-offsets, USART-010-isr-fifoen-bits"
+
+[[override]]
+reg = "CR1_enabled"
+rename = "CR1"
+source = "RM0456 r7 §66.8.17 Table 684 pp.2843-2844 (register name USART_CR1)"
+
+[[override]]
+reg = "ISR_disabled"
+remove = true
+source = "RM0456 r7 §66.8.10 p.2828, §66.8.11 p.2834 (one register, two field views); crates/sim-periph-stm32/spec/usart/spec.md USART-004-register-offsets, USART-010-isr-fifoen-bits"
+
+[[override]]
+reg = "ISR_enabled"
+rename = "ISR"
+source = "RM0456 r7 §66.8.17 Table 684 pp.2843-2844 (register name USART_ISR)"
+
+# ISR_enabled lacks UDR; the RM shows it at bit 13 in both views.
+[[override]]
+reg = "ISR"
+field = "UDR"
+add = { lsb = 13, width = 1, access = "ro" }
+source = "RM0456 r7 §66.8.10 p.2828 (UDR bit 13, FIFO-enabled layout); archive/extractions/usart/extraction-b/checks.md at 922dd838 (SVD omission)"
+
+# --- Write-only registers ----------------------------------------------------------------------------------
+# ICR: writing 1 clears the paired ISR flag, 0 has no effect; reads 0 (policy P7).
+[[override]]
+reg = "ICR"
+mode = "wo+w1c"
+source = "RM0456 r7 §66.8.12 pp.2839-2840; crates/sim-periph-stm32/spec/usart/spec.md USART-014-icr-clears-flags; decisions.md P7 (reads 0)"
+
+# RQR: write-only request bits; reads 0 (policy P7). The SVD already says write-only; stated for the record.
+[[override]]
+reg = "RQR"
+mode = "wo"
+source = "RM0456 r7 §66.8.9 pp.2827-2828 (\"w\"); crates/sim-periph-stm32/spec/usart/spec.md USART-005-write-only-read-only, USART-016-rqr-requests; decisions.md P7 (reads 0)"
+
+# --- AUTOCR.TECLREN: SVD-only bit 31 (reserved in RM r7, reset 1): plain read/write storage ------------------
+[[override]]
+reg = "AUTOCR"
+field = "TECLREN"
+mode = "rw"
+source = "RM0456 r7 §66.8.16 p.2842 (bit 31 reserved, reset value 0x8000_0000); crates/sim-periph-stm32/spec/usart/spec.md USART-006-reset-values; decisions.md P15"
+
+# --- Fields of an optional feature: `requires` the parameter that enables it (model.md "Parameters") -------------
+# Only the synchronous mode (master/slave, including SPI slave) and the smartcard mode differ between the full and
+# the basic USART (RM0456 r7 Table 674 p.2758); IrDA, LIN, auto baud rate, receiver timeout, Modbus, driver enable,
+# flow control, FIFO and wake-up are in both, so their fields need no parameter. UART4 and UART5 build with neither
+# feature, so these fields don't exist there and read 0 (policy P3), TCBGT included: their ISR reset value
+# 0x0080_00C0 (RM0456 r7 §66.8.10 p.2828, conflict C1) is the SVD value 0x0280_00C0 without TCBGT.
+
+[[override]]
+reg = "CR2"
+field = "CLKEN"
+requires = ["synchronous = Present", "smartcard = Present"]
+source = "RM0456 r7 §66.8.3 p.2816 (CLKEN reserved \"if neither synchronous mode nor smartcard mode is supported\": present where either mode is); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR2"
+field = "CPOL"
+requires = "synchronous = Present"
+source = "RM0456 r7 §66.8.3 p.2816 (CPOL reserved \"if synchronous mode is not supported\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR2"
+field = "CPHA"
+requires = "synchronous = Present"
+source = "RM0456 r7 §66.8.3 p.2816 (CPHA reserved \"if synchronous mode is not supported\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR2"
+field = "LBCL"
+requires = "synchronous = Present"
+source = "RM0456 r7 §66.8.3 p.2816 (LBCL reserved \"if synchronous mode is not supported\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR2"
+field = "DIS_NSS"
+requires = "synchronous = Present"
+source = "RM0456 r7 §66.8.3 p.2817 (DIS_NSS reserved \"when SPI slave mode is not supported\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic) (SPI slave is the slave half of synchronous mode); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR2"
+field = "SLVEN"
+requires = "synchronous = Present"
+source = "RM0456 r7 §66.8.3 p.2817 (SLVEN reserved \"when SPI slave mode is not supported\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic) (SPI slave is the slave half of synchronous mode); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "ISR"
+field = "UDR"
+requires = "synchronous = Present"
+source = "RM0456 r7 §66.8.10 p.2831 (UDR reserved \"if the USART does not support the SPI slave mode\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic)"
+
+[[override]]
+reg = "ICR"
+field = "UDRCF"
+requires = "synchronous = Present"
+source = "RM0456 r7 §66.8.12 p.2839 (UDRCF reserved \"if the USART does not support SPI slave mode\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic)"
+
+[[override]]
+reg = "CR1"
+field = "EOBIE"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.1 p.2807 (EOBIE reserved \"if the USART does not support smartcard mode\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR3"
+field = "TCBGTIE"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.4 p.2818 (TCBGTIE reserved \"if the USART does not support the smartcard mode\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR3"
+field = "SCARCNT"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.4 p.2818 (SCARCNT reserved \"if smartcard mode is not supported\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR3"
+field = "SCEN"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.4 p.2820 (SCEN reserved \"if the USART does not support smartcard mode\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "CR3"
+field = "NACK"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.4 p.2820 (NACK reserved \"if the USART does not support smartcard mode\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "GTPR"
+field = "GT"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.7 p.2825 (GT reserved \"if smartcard mode is not supported\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-009-uart-no-sync-modes"
+
+[[override]]
+reg = "ISR"
+field = "TCBGT"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.10 p.2828 (reset value \"XX = 08 if FIFO supported and smartcard mode not supported\"), p.2829 (TCBGT reserved \"if the USART does not support the smartcard mode\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic); spec.md USART-008-isr-reset-uart (\"TCBGT reserved\")"
+
+[[override]]
+reg = "ISR"
+field = "EOBF"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.10 p.2831 (EOBF reserved \"if smartcard mode is not supported\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic)"
+
+[[override]]
+reg = "ICR"
+field = "EOBCF"
+requires = "smartcard = Present"
+source = "RM0456 r7 §66.8.12 p.2839 (EOBCF reserved \"if the USART does not support smartcard mode\"); Table 674 p.2758 (Basic feature: no synchronous mode (master/slave), no smartcard mode; Table 673 p.2757: UART4/5 basic)"

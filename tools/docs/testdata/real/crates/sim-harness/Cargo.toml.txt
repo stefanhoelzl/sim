@@ -1,0 +1,29 @@
+[package]
+name = "sim-harness"
+description = "Development test harness (layers L0-L5, oracle port, golden compare, corpus runner)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+sim-loader = { path = "../sim-loader" }
+sim-l1-format = { path = "../sim-l1-format" }
+
+[dev-dependencies]
+sim-loader = { path = "../sim-loader", features = ["test-elf"] }
+# tests/l1_jit.rs: the L1 vectors through the engine under the real Thumb front-end and Cortex-M core.
+# (sim-isa-thumb and sim-engine must not depend on this crate, even in tests: tools/layers/check.py.)
+sim-types = { path = "../sim-types" }
+sim-ir = { path = "../sim-ir" }
+sim-isa = { path = "../sim-isa" }
+sim-isa-thumb = { path = "../sim-isa-thumb" }
+sim-periph = { path = "../sim-periph" }
+sim-cortex-m = { path = "../sim-cortex-m" }
+sim-engine = { path = "../sim-engine" }

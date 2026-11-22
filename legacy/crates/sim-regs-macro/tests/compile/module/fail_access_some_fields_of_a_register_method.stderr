@@ -1,0 +1,5 @@
+error: a rule over some fields of a register with a register read or write method: it covers the whole register, or the methods move to the fields
+  --> tests/compile/module/fail_access_some_fields_of_a_register_method.rs:17:18
+   |
+17 |         #[access(CR.EN)]
+   |                  ^^

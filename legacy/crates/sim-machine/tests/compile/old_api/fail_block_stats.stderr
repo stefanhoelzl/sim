@@ -1,0 +1,13 @@
+error[E0432]: unresolved import `sim_machine::BlockStats`
+ --> tests/compile/old_api/fail_block_stats.rs:2:5
+  |
+2 | use sim_machine::BlockStats;
+  |     ^^^^^^^^^^^^^----------
+  |                  |
+  |                  no `BlockStats` in the root
+
+error[E0599]: no method named `with_block_stats` found for struct `EngineConfig` in the current scope
+ --> tests/compile/old_api/fail_block_stats.rs:5:53
+  |
+5 |     let _ = sim_machine::EngineConfig::production().with_block_stats(BlockStats::Exact);
+  |                                                     ^^^^^^^^^^^^^^^^ method not found in `EngineConfig`

@@ -1,0 +1,15 @@
+error[E0599]: no associated function or constant named `fast` found for struct `Demo` in the current scope
+  --> tests/compile/module/fail_parameter_function.rs:35:25
+   |
+35 |       let _ = demo::Demo::fast(demo::Feature::Present);
+   |                           ^^^^ associated function or constant not found in `Demo`
+   |
+  ::: tests/compile/module/support/mod.rs
+   |
+   | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+   | |             CR @ 0x0 reset 0x0 {
+   | |                 EN @ 0 rw;
+   | |                 MODE @ 1:2 rw values { A = 0, B = 1, C = 2, D = 3 };
+...  |
+   | |         } }
+   | |___________- associated function or constant `fast` not found for this struct

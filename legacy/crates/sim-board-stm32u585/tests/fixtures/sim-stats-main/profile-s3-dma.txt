@@ -1,0 +1,323 @@
+weight	0x08000248	104
+weight	0x0800024a	206
+weight	0x0800026e	54
+weight	0x08000276	98
+weight	0x08000286	236929
+weight	0x0800028a	216
+weight	0x0800028e	30
+weight	0x08000292	45
+weight	0x080002b0	972
+weight	0x080002c6	369
+weight	0x080002ce	360
+weight	0x080002ea	204
+weight	0x08000302	174
+weight	0x0800031a	186
+weight	0x0800031c	171
+weight	0x08000320	612
+weight	0x0800032c	846
+weight	0x08000332	138
+weight	0x0800034c	150
+weight	0x08000354	318
+weight	0x08000362	6868
+weight	0x08000368	450
+weight	0x0800036e	4218
+weight	0x08000372	4366
+weight	0x0800037a	462
+weight	0x08000380	414
+weight	0x080003aa	336
+weight	0x080003b8	312
+weight	0x080003bc	354
+weight	0x080003c6	390
+weight	0x080003d0	330
+weight	0x080003d4	594
+weight	0x08000460	442
+weight	0x080004c4	447
+weight	0x080004e0	84
+weight	0x080004e2	294
+weight	0x080004ee	808
+weight	0x080004fc	270
+weight	0x08000538	418
+weight	0x0800054c	50
+weight	0x08000552	222
+weight	0x08000584	97
+weight	0x0800058a	66
+weight	0x08000592	74
+weight	0x080005bc	60
+weight	0x080005ca	171
+weight	0x080005ce	300
+weight	0x080005f0	122
+weight	0x08000608	63
+weight	0x08000612	81
+weight	0x08000622	81
+weight	0x0800062a	63
+weight	0x08000638	79
+weight	0x08000644	81
+weight	0x08000658	304
+weight	0x0800065c	314
+weight	0x08000664	258
+weight	0x08000668	268
+weight	0x08000670	212
+weight	0x08000674	223
+weight	0x0800067c	165
+weight	0x0800067e	67
+weight	0x0800068a	34
+weight	0x0800068e	39
+weight	0x08000692	74
+weight	0x08000710	1052
+weight	0x08000718	43
+weight	0x08000724	113
+weight	0x0800072c	1905
+weight	0x0800073c	31
+weight	0x08000740	32
+weight	0x08000744	66
+weight	0x08000750	42
+weight	0x08000754	96
+weight	0x0800075a	976
+weight	0x08000804	691
+weight	0x0800080e	1016
+weight	0x08000810	424
+weight	0x08000814	592
+weight	0x08000820	176
+weight	0x0800082c	96
+weight	0x08000838	82863
+weight	0x0800083e	102
+weight	0x08000842	68
+weight	0x0800084a	407
+weight	0x0800085a	210
+weight	0x0800085e	360
+weight	0x08000860	616
+weight	0x08000862	220
+weight	0x08000866	128
+weight	0x08000868	360
+weight	0x0800086a	360
+weight	0x0800086c	632
+weight	0x08000872	360
+weight	0x08000874	464
+weight	0x0800087a	93
+weight	0x0800087e	54
+weight	0x08000884	46
+weight	0x08000890	102300
+weight	0x08000898	108
+weight	0x0800089c	110484
+weight	0x080008ae	69
+weight	0x080008b2	134
+weight	0x080008c6	220
+weight	0x080008d4	75
+calls	guest:0x08000248 <- interp	1
+calls	guest:0x08000248 <- jit	1
+calls	guest:0x0800024a <- access <- store fast	2
+calls	guest:0x0800024a <- jit	2
+calls	guest:0x0800026e <- jit	1
+calls	guest:0x08000276 <- access <- store fast	1
+calls	guest:0x08000276 <- jit	1
+calls	guest:0x08000286 <- access <- store fast	3075
+calls	guest:0x08000286 <- interp	2
+calls	guest:0x08000286 <- jit	3077
+calls	guest:0x0800028a <- jit	4
+calls	guest:0x0800028e <- jit	1
+calls	guest:0x08000292 <- jit	1
+calls	guest:0x080002b0 <- access <- load fast	9
+calls	guest:0x080002b0 <- access <- store fast	27
+calls	guest:0x080002b0 <- jit	3
+calls	guest:0x080002c6 <- access <- load fast	3
+calls	guest:0x080002c6 <- access <- store fast	3
+calls	guest:0x080002c6 <- jit	3
+calls	guest:0x080002ce <- access <- load fast	3
+calls	guest:0x080002ce <- access <- store fast	3
+calls	guest:0x080002ce <- jit	3
+calls	guest:0x080002ea <- access <- load fast	3
+calls	guest:0x080002ea <- jit	3
+calls	guest:0x08000302 <- jit	3
+calls	guest:0x0800031a <- jit	3
+calls	guest:0x0800031c <- jit	3
+calls	guest:0x08000320 <- access <- load fast	6
+calls	guest:0x08000320 <- access <- store fast	6
+calls	guest:0x08000320 <- jit	6
+calls	guest:0x0800032c <- access <- load fast	27
+calls	guest:0x0800032c <- jit	3
+calls	guest:0x08000332 <- access <- load fast	3
+calls	guest:0x08000332 <- jit	3
+calls	guest:0x0800034c <- access <- load fast	2
+calls	guest:0x0800034c <- jit	2
+calls	guest:0x08000354 <- access <- store fast	10
+calls	guest:0x08000354 <- jit	2
+calls	guest:0x08000362 <- access <- load fast	68
+calls	guest:0x08000362 <- access <- store fast	68
+calls	guest:0x08000362 <- jit	68
+calls	guest:0x08000368 <- access <- load fast	6
+calls	guest:0x08000368 <- jit	6
+calls	guest:0x0800036e <- jit	74
+calls	guest:0x08000372 <- jit	74
+calls	guest:0x0800037a <- access <- load fast	6
+calls	guest:0x0800037a <- jit	6
+calls	guest:0x08000380 <- jit	6
+calls	guest:0x080003aa <- jit	6
+calls	guest:0x080003b8 <- jit	6
+calls	guest:0x080003bc <- jit	6
+calls	guest:0x080003c6 <- jit	6
+calls	guest:0x080003d0 <- jit	6
+calls	guest:0x080003d4 <- access <- load fast	6
+calls	guest:0x080003d4 <- jit	6
+calls	guest:0x08000460 <- access <- load fast	10
+calls	guest:0x08000460 <- access <- store fast	2
+calls	guest:0x08000460 <- jit	2
+calls	guest:0x080004c4 <- access <- load fast	3
+calls	guest:0x080004c4 <- access <- store fast	12
+calls	guest:0x080004c4 <- jit	3
+calls	guest:0x080004e0 <- jit	3
+calls	guest:0x080004e2 <- access <- load fast	6
+calls	guest:0x080004e2 <- jit	3
+calls	guest:0x080004ee <- access <- load fast	8
+calls	guest:0x080004ee <- access <- store fast	8
+calls	guest:0x080004ee <- jit	8
+calls	guest:0x080004fc <- jit	5
+calls	guest:0x08000538 <- access <- load fast	2
+calls	guest:0x08000538 <- access <- store fast	12
+calls	guest:0x08000538 <- jit	2
+calls	guest:0x0800054c <- jit	2
+calls	guest:0x08000552 <- access <- load fast	2
+calls	guest:0x08000552 <- jit	2
+calls	guest:0x08000584 <- access <- store fast	2
+calls	guest:0x08000584 <- jit	1
+calls	guest:0x0800058a <- access <- load fast	2
+calls	guest:0x0800058a <- jit	1
+calls	guest:0x08000592 <- access <- load fast	2
+calls	guest:0x08000592 <- jit	1
+calls	guest:0x080005bc <- jit	1
+calls	guest:0x080005be <- access <- load mmio	1
+calls	guest:0x080005c6 <- access <- store mmio	1
+calls	guest:0x080005ca <- access <- load mmio	1
+calls	guest:0x080005ca <- interp	1
+calls	guest:0x080005ca <- jit	1
+calls	guest:0x080005ce <- jit	2
+calls	guest:0x080005d2 <- access <- store mmio	1
+calls	guest:0x080005d6 <- access <- load mmio	1
+calls	guest:0x080005de <- access <- store mmio	1
+calls	guest:0x080005e2 <- access <- load mmio	1
+calls	guest:0x080005f0 <- jit	1
+calls	guest:0x080005f2 <- access <- load mmio	1
+calls	guest:0x080005fc <- access <- store mmio	1
+calls	guest:0x080005fe <- access <- load mmio	1
+calls	guest:0x08000608 <- jit	1
+calls	guest:0x0800060e <- access <- store mmio	1
+calls	guest:0x08000612 <- access <- store mmio	1
+calls	guest:0x08000612 <- jit	1
+calls	guest:0x08000616 <- access <- load mmio	1
+calls	guest:0x0800061e <- access <- store mmio	1
+calls	guest:0x08000622 <- access <- load mmio	1
+calls	guest:0x08000622 <- jit	1
+calls	guest:0x0800062a <- access <- load mmio	1
+calls	guest:0x0800062a <- jit	1
+calls	guest:0x08000634 <- access <- store mmio	1
+calls	guest:0x08000638 <- access <- load mmio	1
+calls	guest:0x08000638 <- jit	1
+calls	guest:0x08000644 <- jit	1
+calls	guest:0x0800064a <- access <- load mmio	1
+calls	guest:0x08000654 <- access <- store mmio	1
+calls	guest:0x08000658 <- access <- load mmio	1
+calls	guest:0x08000658 <- interp	1
+calls	guest:0x08000658 <- jit	1
+calls	guest:0x0800065c <- jit	2
+calls	guest:0x08000660 <- access <- store mmio	1
+calls	guest:0x08000664 <- access <- load mmio	1
+calls	guest:0x08000664 <- interp	1
+calls	guest:0x08000664 <- jit	1
+calls	guest:0x08000668 <- jit	2
+calls	guest:0x0800066c <- access <- store mmio	1
+calls	guest:0x08000670 <- access <- load mmio	1
+calls	guest:0x08000670 <- interp	1
+calls	guest:0x08000670 <- jit	1
+calls	guest:0x08000674 <- jit	2
+calls	guest:0x08000678 <- access <- store mmio	1
+calls	guest:0x0800067c <- access <- load mmio	1
+calls	guest:0x0800067c <- interp	1
+calls	guest:0x0800067c <- jit	1
+calls	guest:0x0800067e <- jit	1
+calls	guest:0x08000688 <- access <- store mmio	1
+calls	guest:0x0800068a <- access <- store mmio	1
+calls	guest:0x0800068a <- jit	1
+calls	guest:0x0800068e <- access <- store mmio	1
+calls	guest:0x0800068e <- jit	1
+calls	guest:0x08000692 <- jit	1
+calls	guest:0x08000710 <- access <- load fast	15
+calls	guest:0x08000710 <- access <- store fast	16
+calls	guest:0x08000710 <- jit	8
+calls	guest:0x08000718 <- jit	1
+calls	guest:0x08000720 <- access <- store mmio	1
+calls	guest:0x08000724 <- access <- store fast	1
+calls	guest:0x08000724 <- jit	1
+calls	guest:0x0800072c <- access <- load fast	7
+calls	guest:0x0800072c <- jit	7
+calls	guest:0x08000738 <- access <- store mmio	8
+calls	guest:0x0800073c <- access <- store mmio	8
+calls	guest:0x0800073c <- jit	1
+calls	guest:0x08000740 <- access <- store mmio	8
+calls	guest:0x08000740 <- jit	1
+calls	guest:0x08000744 <- jit	1
+calls	guest:0x0800074c <- access <- store mmio	8
+calls	guest:0x08000750 <- access <- store mmio	8
+calls	guest:0x08000750 <- jit	1
+calls	guest:0x08000754 <- access <- store mmio	8
+calls	guest:0x08000754 <- jit	1
+calls	guest:0x08000758 <- access <- store mmio	8
+calls	guest:0x0800075a <- access <- load crossing	8
+calls	guest:0x0800075a <- access <- load stack	8
+calls	guest:0x0800075a <- jit	8
+calls	guest:0x08000804 <- access <- load fast	16
+calls	guest:0x08000804 <- jit	0
+calls	guest:0x08000804 <- jit	8
+calls	guest:0x0800080c <- access <- store mmio	8
+calls	guest:0x0800080e <- access <- load stack	8
+calls	guest:0x0800080e <- jit	0
+calls	guest:0x0800080e <- jit	8
+calls	guest:0x08000810 <- jit	0
+calls	guest:0x08000810 <- jit	8
+calls	guest:0x08000812 <- access <- store stack	8
+calls	guest:0x08000814 <- jit	0
+calls	guest:0x08000814 <- jit	8
+calls	guest:0x08000820 <- access <- store fast	6
+calls	guest:0x08000820 <- jit	1
+calls	guest:0x0800082c <- access <- store fast	1
+calls	guest:0x0800082c <- jit	1
+calls	guest:0x08000838 <- access <- store fast	1023
+calls	guest:0x08000838 <- interp	1
+calls	guest:0x08000838 <- jit	1023
+calls	guest:0x0800083e <- jit	2
+calls	guest:0x08000842 <- access <- store fast	1
+calls	guest:0x08000842 <- jit	1
+calls	guest:0x0800084a <- access <- load fast	7
+calls	guest:0x0800084a <- jit	7
+calls	guest:0x08000858 <- access <- store stack	7
+calls	guest:0x0800085a <- jit	7
+calls	guest:0x0800085e <- jit	8
+calls	guest:0x08000860 <- access <- load stack	8
+calls	guest:0x08000860 <- jit	8
+calls	guest:0x08000862 <- jit	4
+calls	guest:0x08000866 <- jit	8
+calls	guest:0x08000868 <- jit	8
+calls	guest:0x0800086a <- jit	8
+calls	guest:0x0800086c <- access <- load fast	8
+calls	guest:0x0800086c <- jit	8
+calls	guest:0x08000872 <- jit	8
+calls	guest:0x08000874 <- jit	8
+calls	guest:0x0800087a <- access <- load fast	1
+calls	guest:0x0800087a <- jit	1
+calls	guest:0x0800087c <- access <- load stack	1
+calls	guest:0x0800087e <- jit	1
+calls	guest:0x08000884 <- access <- load fast	1
+calls	guest:0x08000884 <- jit	1
+calls	guest:0x08000890 <- access <- load fast	2044
+calls	guest:0x08000890 <- jit	1023
+calls	guest:0x08000894 <- access <- load stack	2
+calls	guest:0x08000898 <- jit	2
+calls	guest:0x0800089c <- access <- load fast	1023
+calls	guest:0x0800089c <- jit	1023
+calls	guest:0x080008ae <- access <- load fast	1
+calls	guest:0x080008ae <- jit	1
+calls	guest:0x080008b2 <- access <- load fast	3
+calls	guest:0x080008b2 <- access <- store fast	2
+calls	guest:0x080008b2 <- jit	1
+calls	guest:0x080008c6 <- access <- load fast	6
+calls	guest:0x080008c6 <- jit	1
+calls	guest:0x080008d4 <- access <- load fast	1
+calls	guest:0x080008d4 <- jit	1

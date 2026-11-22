@@ -1,0 +1,263 @@
+"""`./x merge` on a real git repository with a bare local remote as origin; the gate is a stand-in."""
+import contextlib, importlib.machinery, importlib.util, io, pathlib, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+loader = importlib.machinery.SourceFileLoader("x_script", str(ROOT / "x"))
+spec = importlib.util.spec_from_loader("x_script", loader)
+x = importlib.util.module_from_spec(spec)
+loader.exec_module(x)
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@x", "-c", "commit.gpgsign=false", *args],
+                          cwd=cwd, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
+
+
+class MergeTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = pathlib.Path(tmp.name)
+        self.origin, self.work, self.other = base / "origin.git", base / "work", base / "other"
+        git(base, "init", "-q", "--bare", "-b", "main", str(self.origin))
+        git(base, "clone", "-q", str(self.origin), str(self.work))
+        git(self.work, "checkout", "-q", "-b", "main")
+        self.commit(self.work, "a.txt", "start")
+        git(self.work, "push", "-q", "origin", "main")
+        git(self.work, "checkout", "-q", "-b", "topic")
+        git(base, "clone", "-q", "-b", "main", str(self.origin), str(self.other))
+        self.start = self.main()
+
+    def commit(self, repo, name, text):
+        (repo / name).write_text(text)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", name)
+        return git(repo, "rev-parse", "HEAD")
+
+    def main(self):
+        return git(self.origin, "rev-parse", "main")
+
+    def merge(self, gate=lambda: 0):
+        return x.merge(self.work, gate)
+
+    def test_success_pushes_the_recorded_commit(self):
+        head = self.commit(self.work, "b.txt", "change")
+        self.assertEqual(self.merge(), (0, f"merged {head}"))
+        self.assertEqual(self.main(), head)
+
+    def test_the_gate_runs_on_the_tree_that_is_pushed(self):
+        head, seen = self.commit(self.work, "b.txt", "change"), []
+
+        def gate():
+            seen.append(git(self.work, "rev-parse", "HEAD"))
+            return 0
+
+        self.merge(gate)
+        self.assertEqual(seen, [head])
+
+    def test_a_dirty_tree_is_refused_before_the_gate(self):
+        self.commit(self.work, "b.txt", "change")
+        for name, text in (("a.txt", "edited"), ("new.txt", "untracked")):
+            (self.work / name).write_text(text)
+            code, line = self.merge(lambda: self.fail("the gate ran"))
+            self.assertEqual((code, line), (1, "merge refused: uncommitted changes or untracked files"))
+            git(self.work, "checkout", "-q", "--", ".")
+            (self.work / "new.txt").unlink(missing_ok=True)
+        self.assertEqual(self.main(), self.start)
+
+    def test_behind_main_is_refused_before_the_gate(self):
+        self.commit(self.work, "b.txt", "change")
+        self.commit(self.other, "c.txt", "other")
+        git(self.other, "push", "-q", "origin", "main")
+        moved = self.main()
+        code, line = self.merge(lambda: self.fail("the gate ran"))
+        self.assertEqual((code, line), (1, "merge refused: HEAD does not contain origin/main; sync first"))
+        self.assertEqual(self.main(), moved)
+
+    def test_a_failed_gate_pushes_nothing(self):
+        self.commit(self.work, "b.txt", "change")
+        self.assertEqual(self.merge(lambda: 1), (1, "merge refused: gate failed (exit 1); nothing pushed"))
+        self.assertEqual(self.main(), self.start)
+
+    def test_a_commit_made_during_the_gate_pushes_nothing(self):
+        self.commit(self.work, "b.txt", "change")
+
+        def gate():
+            self.commit(self.work, "c.txt", "during")
+            return 0
+
+        self.assertEqual(self.merge(gate),
+                         (1, "merge refused: HEAD moved or the tree went dirty during the gate; nothing pushed"))
+        self.assertEqual(self.main(), self.start)
+
+    def test_a_tree_gone_dirty_during_the_gate_pushes_nothing(self):
+        self.commit(self.work, "b.txt", "change")
+
+        def gate():
+            (self.work / "a.txt").write_text("edited during the gate")
+            return 0
+
+        self.assertEqual(self.merge(gate),
+                         (1, "merge refused: HEAD moved or the tree went dirty during the gate; nothing pushed"))
+        self.assertEqual(self.main(), self.start)
+
+    def test_a_refused_push_is_reported(self):
+        self.commit(self.work, "b.txt", "change")
+
+        def gate():  # main moves while the gate runs
+            self.commit(self.other, "c.txt", "other")
+            git(self.other, "push", "-q", "origin", "main")
+            return 0
+
+        code, line = self.merge(gate)
+        self.assertEqual(code, 1)
+        self.assertRegex(line, r"^merge refused: push failed: .*; sync, gate, try again$")
+        self.assertNotEqual(self.main(), git(self.work, "rev-parse", "HEAD"))
+
+    def test_a_failed_fetch_is_refused(self):
+        self.commit(self.work, "b.txt", "change")
+        git(self.work, "remote", "set-url", "origin", str(self.origin.parent / "gone.git"))
+        code, line = self.merge(lambda: self.fail("the gate ran"))
+        self.assertEqual(code, 1)
+        self.assertRegex(line, r"^merge refused: fetch failed: ")
+
+    def failing(self, word, nth=1, result=None):
+        """subprocess.run in which call NTH of `git WORD` by merge gives RESULT: (exit code, stdout, stderr)."""
+        real, seen = subprocess.run, []
+        code, out, err = result or (128, "", "fatal: broken")
+
+        def run(argv, **kw):
+            if argv[:2] == ["git", word]:
+                seen.append(argv)
+                if len(seen) == nth:
+                    return subprocess.CompletedProcess(argv, code, out, err)
+            return real(argv, **kw)
+
+        return mock.patch.object(subprocess, "run", run)
+
+    def refused_before_the_gate(self, word, result, line):
+        with self.failing(word, 1, result):
+            self.assertEqual(self.merge(lambda: self.fail("the gate ran")), (1, line))
+        self.assertEqual(self.main(), self.start, "main is where it was")
+
+    def test_a_failed_rev_parse_is_refused_and_main_stays(self):
+        self.commit(self.work, "b.txt", "change")
+        self.refused_before_the_gate("rev-parse", None, "merge refused: git rev-parse failed: fatal: broken")
+
+    def test_a_head_that_is_not_40_hex_characters_is_refused(self):
+        self.commit(self.work, "b.txt", "change")
+        for head in ("", "abc", "g" * 40, "A" * 40, "a" * 41, "a" * 39, "a" * 40 + " b"):
+            with self.subTest(head=head):
+                self.refused_before_the_gate("rev-parse", (0, head + "\n", ""), f"merge refused: HEAD is not a commit id: {head!r}")
+
+    def test_a_failed_status_is_refused(self):
+        self.commit(self.work, "b.txt", "change")
+        self.refused_before_the_gate("status", None, "merge refused: git status failed: fatal: broken")
+
+    def test_a_failed_merge_base_is_refused(self):
+        self.commit(self.work, "b.txt", "change")
+        self.refused_before_the_gate("merge-base", None, "merge refused: git merge-base failed: fatal: broken")
+
+    def test_a_git_failure_after_the_gate_pushes_nothing(self):
+        for word, line in (("status", "merge refused: git status failed: fatal: broken"),
+                           ("rev-parse", "merge refused: git rev-parse failed: fatal: broken")):
+            with self.subTest(word=word):
+                self.commit(self.work, f"{word}.txt", "change")
+                with self.failing(word, 2):
+                    self.assertEqual(self.merge(), (1, line))
+                self.assertEqual(self.main(), self.start)
+
+    def test_a_git_timeout_is_refused(self):
+        self.commit(self.work, "b.txt", "change")
+        hang = subprocess.TimeoutExpired("git", x.GIT_TIMEOUT)
+        with mock.patch.object(subprocess, "run", side_effect=hang):
+            code, line = self.merge(lambda: self.fail("the gate ran"))
+        self.assertEqual((code, line), (1, f"merge refused: fetch failed: timeout after {x.GIT_TIMEOUT} s"))
+        self.assertEqual(self.main(), self.start)
+
+    def test_no_git_command_can_wait_on_stdin_or_forever(self):
+        real, seen = subprocess.run, []
+
+        def run(argv, **kw):
+            if argv[0] == "git":
+                seen.append(kw)
+            return real(argv, **kw)
+
+        self.commit(self.work, "b.txt", "change")
+        with mock.patch.object(subprocess, "run", run):
+            self.assertEqual(self.merge()[0], 0)
+        self.assertTrue(seen)
+        for kw in seen:
+            self.assertEqual((kw["stdin"], kw["timeout"]), (subprocess.DEVNULL, x.GIT_TIMEOUT))
+
+    def x_merge(self, gate_exit):
+        """`./x merge` through main on the repository of the test: (exit code, line, argvs and envs run in the container)."""
+        calls, out = [], io.StringIO()
+
+        def in_env(args, env=(), opts=(), share=True, low_priority=True):
+            calls.append((args, list(env)))
+            return gate_exit
+
+        with mock.patch.object(x, "ROOT", self.work), mock.patch.object(x, "run_in_env_code", in_env), \
+                mock.patch.object(x, "image", return_value="i"), mock.patch.object(sys, "argv", ["x", "merge"]), \
+                contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as done:
+            x.main()
+        return done.exception.code, out.getvalue().strip(), calls
+
+    def test_x_merge_dispatches_the_real_gate_and_a_red_gate_pushes_nothing(self):
+        self.commit(self.work, "b.txt", "change")
+        code, line, calls = self.x_merge(1)
+        self.assertEqual((code, line), (1, "merge refused: gate failed (exit 1); nothing pushed"))
+        self.assertEqual(calls, [(["python3", "-I", str(self.work / "tools/gate/gate.py")], ["SIM_ENV_IMAGE=i"])])
+        self.assertEqual(self.main(), self.start)
+
+    def test_x_merge_pushes_after_a_green_gate(self):
+        head = self.commit(self.work, "b.txt", "change")
+        self.assertEqual(self.x_merge(0)[:2], (0, f"merged {head}"))
+        self.assertEqual(self.main(), head)
+
+
+class CommandsTest(unittest.TestCase):
+    def test_the_commands_of_the_design(self):
+        words = {line.split()[1] for line in x.__doc__.splitlines() if line.startswith("  ./x ")}
+        self.assertEqual(words, {"env", "hw", "gate", "merge", "mutants", "plan-check", "regs", "docs-gen", "corpus",
+                                 "vectors", "bench", "profile", "perf", "perf-baseline"})
+
+    def dispatch(self, *argv):
+        calls = []
+
+        def in_env(args, env=(), opts=(), share=True, low_priority=True):
+            calls.append(args)
+            return 0
+
+        with mock.patch.object(x, "run_in_env_code", in_env), mock.patch.object(x, "image", return_value="i"), \
+                mock.patch.object(sys, "argv", ["x", *argv]), self.assertRaises(SystemExit) as done:
+            x.main()
+        self.assertEqual(done.exception.code, 0)
+        return calls[0]
+
+    def test_each_command_runs_its_tool_in_the_container(self):
+        self.assertEqual(self.dispatch("gate"), ["python3", "-I", str(x.ROOT / "tools/gate/gate.py")])
+        self.assertEqual(self.dispatch("vectors", "check"), ["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", "check"])
+        self.assertEqual(self.dispatch("perf-baseline"), ["python3", "-I", str(x.ROOT / "tools/gate/cgprofile.py"), "--write-baseline"])
+
+    def test_plan_check_runs_on_the_host(self):
+        with mock.patch.object(x.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as run, \
+                mock.patch.object(x, "run_in_env_code") as in_env, \
+                mock.patch.object(sys, "argv", ["x", "plan-check", "p.md"]), self.assertRaises(SystemExit) as done:
+            x.main()
+        self.assertEqual(done.exception.code, 1)
+        run.assert_called_once_with([sys.executable, "-I", str(x.ROOT / "tools/plan/plancheck.py"), "p.md"])
+        in_env.assert_not_called()
+
+    def test_old_commands_are_gone(self):
+        for old in ("l1", "status", "full", "warm", "step", "gate-wait"):
+            with mock.patch.object(sys, "argv", ["x", old]), self.assertRaisesRegex(SystemExit, "unknown command"):
+                x.main()
+        with mock.patch.object(sys, "argv", ["x", "gate", "fast"]), self.assertRaisesRegex(SystemExit, "unknown command"):
+            x.main()
+
+
+if __name__ == "__main__":
+    unittest.main()

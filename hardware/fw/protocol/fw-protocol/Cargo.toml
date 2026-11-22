@@ -1,0 +1,20 @@
+[package]
+name = "fw-protocol"
+description = "The bridge protocol of the driver-module firmware: the request and response types, their postcard encoding, the protocol version and limits, and the USB identity that the firmware and the host share."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "=1.0.229", default-features = false, features = ["derive"] }
+postcard = { version = "=1.1.3", default-features = false }
+heapless = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+trybuild.workspace = true
+
+[lints]
+workspace = true

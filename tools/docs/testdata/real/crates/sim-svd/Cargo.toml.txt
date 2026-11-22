@@ -1,0 +1,21 @@
+[package]
+name = "sim-svd"
+description = "Build-time SVD to register-definition generator."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+svd-parser.workspace = true
+toml.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sim-periph = { path = "../sim-periph" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+sim-types = { path = "../sim-types" }

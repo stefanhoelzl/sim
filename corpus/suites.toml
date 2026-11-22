@@ -1,0 +1,36 @@
+# Firmware test suites, pinned upstream (never modified locally; adjustments live in corpus/overlays/).
+# Built inside the pinned environment and cached under /cache/corpus/<cache-key>/ (key = suite rev + build
+# config + env image tag). Agents only read the cache; rebuilds happen only via a version-bump work item.
+# A build failure fails the corpus build and gate statement 3 unless its suite lists it:
+#   expected_failures = [{ name = "<test>", reason = "<why it cannot build>" }]
+# No suite lists one today.
+
+[[suite]]
+name = "zephyr"
+repo = "https://github.com/zephyrproject-rtos/zephyr"
+ref = "v4.4.2"
+commit = "dccb09599635bdff17633fa7e9dab014b91dce90"
+board = "b_u585i_iot02a"
+uses = ["samples/hello_world", "tests/arch/arm/*", "tests/kernel/*", "tests/drivers/*"]
+
+[[suite]]
+name = "embassy"
+repo = "https://github.com/embassy-rs/embassy"
+ref = "main"
+commit = "abf0a528ba34f8d4ef38c4c2539e333453395500"
+features = "stm32u585ai"
+uses = ["tests/stm32"]
+
+[[suite]]
+name = "cmsis6"
+repo = "https://github.com/ARM-software/CMSIS_6"
+ref = "v6.4.0"
+commit = "af1b110e46a1720349f6f125e386e126767699bd"
+uses = ["CMSIS/CoreValidation"]
+
+[[suite]]
+name = "stm32cubeu5"
+repo = "https://github.com/STMicroelectronics/STM32CubeU5"
+ref = "v1.9.0"
+commit = "d88042df24f16799957c24f00c2b234c9e306188"
+uses = ["Projects/B-U585I-IOT02A"]

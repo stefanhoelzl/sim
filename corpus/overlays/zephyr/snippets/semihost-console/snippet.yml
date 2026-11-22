@@ -1,0 +1,5 @@
+# Console via Arm semihosting (SYS_WRITEC/SYS_WRITE0), the v1 simulator's console.
+# Applied with -DSNIPPET_ROOT=<this repo>/corpus/overlays/zephyr -DSNIPPET=semihost-console.
+name: semihost-console
+append:
+  EXTRA_CONF_FILE: semihost-console.conf

@@ -1,0 +1,23 @@
+[package]
+name = "fw-target-test"
+description = "The target test image (README \"Target test image\"): a counter the hardware test reads on the STM32U575."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "fw-target-test"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+cortex-m-rt = "0.7"
+panic-reset = "0.1"
+# The STM32U575's interrupt vectors (its device.x and `__INTERRUPTS`): cortex-m-rt needs them once its `device` feature
+# is on, which embassy-rp turns on when the gate builds this image together with `fw`.
+stm32u5 = { version = "=0.16.0", default-features = false, features = ["rt", "stm32u575"] }
+
+[lints]
+workspace = true

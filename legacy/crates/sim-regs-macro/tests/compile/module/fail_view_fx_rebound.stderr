@@ -1,0 +1,5 @@
+error: a view takes `fx` to warn only, as `fx.warn(..)`: a view that depends on time returns a timeline
+  --> tests/compile/module/fail_view_fx_rebound.rs:22:21
+   |
+22 |             let e = fx;
+   |                     ^^

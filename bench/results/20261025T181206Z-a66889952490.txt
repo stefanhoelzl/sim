@@ -1,0 +1,54 @@
+primary metric, SoC threads: cycles (median; ratio to qemu; CV; rt = real-time factor, simulated time / wall time, simulated time from ours' SIM-STATS sim_ps of the scenario)
+scenario      qemu                                qemu-icount                         renode                              unicorn                             ours                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+S1-coremark   1.00x 1.93 Gc 1.4% rt 11.7          1.66x 3.21 Gc 0.7% rt 7.7           2.42x 4.67 Gc 2.3% rt 1.7           3.06x 5.92 Gc 0.6% rt 4.18          0.78x 1.51 Gc 1.7% rt 14.6          
+S2-const      1.00x 5.59 Gc 1.3% rt 0.436         1.02x 5.68 Gc 1.0% rt 0.435         5.66x 31.66 Gc 2.1% rt 0.063        0.17x 0.93 Gc 3.0% rt 2.46          0.37x 2.06 Gc 0.7% rt 1.16          
+S2-ptr        1.00x 6.01 Gc 0.8% rt 0.554         1.02x 6.12 Gc 2.2% rt 0.55          5.22x 31.41 Gc 2.1% rt 0.0866       0.16x 0.94 Gc 1.0% rt 3.27          0.35x 2.12 Gc 2.2% rt 1.54          
+S3-timer      1.00x 2.78 Gc 1.0% rt 0.571         N/A                                 4.20x 11.67 Gc 0.8% rt 0.204        N/A                                 0.32x 0.89 Gc 2.3% rt 4.08          
+S3-multitimer 1.00x 4.28 Gc 0.9% rt 0.368         N/A                                 3.94x 16.87 Gc 1.0% rt 0.16         N/A                                 0.33x 1.40 Gc 3.2%! rt 2.74         
+S3-dma        1.00x 3.65 Gc 0.8% rt 0.202         N/A                                 N/A                                 N/A                                 1.09x 3.98 Gc 1.1% rt 0.191         
+S3-timdma     N/A                                 N/A                                 N/A                                 N/A                                 - 0.64 Gc 1.2% rt 5.35              
+S4-startup    1.00x 0.19 Gc 2.1% rt 0.0258        1.02x 0.20 Gc 0.6% rt 0.0258        1.53x 0.29 Gc 3.8%! rt 0.00107      0.61x 0.12 Gc 1.9% rt 0.0419        0.93x 0.18 Gc 3.6%! rt 0.023        
+
+ours / competitor (primary metric, SoC threads; below 1: ours is faster):
+S1-coremark   ours / qemu 0.78x, qemu-icount 0.47x, renode 0.32x, unicorn 0.26x
+S2-const      ours / qemu 0.37x, qemu-icount 0.36x, renode 0.07x, unicorn 2.23x
+S2-ptr        ours / qemu 0.35x, qemu-icount 0.35x, renode 0.07x, unicorn 2.27x
+S3-timer      ours / qemu 0.32x, renode 0.08x
+S3-multitimer ours / qemu 0.33x, renode 0.08x
+S3-dma        ours / qemu 1.09x
+S4-startup    ours / qemu 0.93x, qemu-icount 0.91x, renode 0.61x, unicorn 1.53x
+
+secondary metric, all threads: cycles (median; ratio to qemu; CV; rt = real-time factor, simulated time / wall time, simulated time from ours' SIM-STATS sim_ps of the scenario)
+scenario      qemu                                qemu-icount                         renode                              unicorn                             ours                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+S1-coremark   1.00x 1.93 Gc 1.4% rt 11.7          1.66x 3.21 Gc 0.8% rt 7.7           8.23x 15.92 Gc 2.1% rt 1.7          3.06x 5.92 Gc 0.6% rt 4.18          0.91x 1.77 Gc 1.4% rt 14.6          
+S2-const      1.00x 5.60 Gc 1.3% rt 0.436         1.02x 5.68 Gc 1.0% rt 0.435         7.54x 42.20 Gc 1.4% rt 0.063        0.17x 0.93 Gc 3.0% rt 2.46          0.37x 2.10 Gc 0.7% rt 1.16          
+S2-ptr        1.00x 6.01 Gc 0.8% rt 0.554         1.02x 6.12 Gc 2.2% rt 0.55          6.92x 41.63 Gc 1.8% rt 0.0866       0.16x 0.94 Gc 1.0% rt 3.27          0.36x 2.16 Gc 2.1% rt 1.54          
+S3-timer      1.00x 2.78 Gc 1.0% rt 0.571         N/A                                 8.12x 22.58 Gc 1.0% rt 0.204        N/A                                 0.33x 0.92 Gc 2.3% rt 4.08          
+S3-multitimer 1.00x 4.28 Gc 1.0% rt 0.368         N/A                                 6.58x 28.17 Gc 0.7% rt 0.16         N/A                                 0.34x 1.44 Gc 3.1%! rt 2.74         
+S3-dma        1.00x 3.65 Gc 0.8% rt 0.202         N/A                                 N/A                                 N/A                                 1.10x 4.02 Gc 1.1% rt 0.191         
+S3-timdma     N/A                                 N/A                                 N/A                                 N/A                                 - 0.69 Gc 1.0% rt 5.35              
+S4-startup    1.00x 0.19 Gc 1.9% rt 0.0258        1.03x 0.20 Gc 0.8% rt 0.0258        46.59x 9.04 Gc 0.8% rt 0.00107      0.60x 0.12 Gc 1.9% rt 0.0419        2.36x 0.46 Gc 2.8% rt 0.023         
+
+ours / competitor (secondary metric, all threads; below 1: ours is faster):
+S1-coremark   ours / qemu 0.91x, qemu-icount 0.55x, renode 0.11x, unicorn 0.30x
+S2-const      ours / qemu 0.37x, qemu-icount 0.37x, renode 0.05x, unicorn 2.27x
+S2-ptr        ours / qemu 0.36x, qemu-icount 0.35x, renode 0.05x, unicorn 2.31x
+S3-timer      ours / qemu 0.33x, renode 0.04x
+S3-multitimer ours / qemu 0.34x, renode 0.05x
+S3-dma        ours / qemu 1.10x
+S4-startup    ours / qemu 2.36x, qemu-icount 2.30x, renode 0.05x, unicorn 3.91x
+
+N/A:
+  S3-timer / qemu-icount: identical to qemu: S3 runs with -icount there already
+  S3-timer / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-multitimer / qemu-icount: identical to qemu: S3 runs with -icount there already
+  S3-multitimer / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-dma / qemu-icount: identical to qemu: S3 runs with -icount there already
+  S3-dma / renode: Renode 1.17.0 STM32LDMA has no memory-to-memory mode: CCR.MEM2MEM is reported as 'unhandled bits ... Value is 0x4AC3' and the channel waits for a peripheral request that never comes (renode-l552/S3-dma.elf hangs; checked 2026-10-18)
+  S3-dma / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-timdma / qemu: mps2-an505: CMSDK APB timers have no DMA request output and no PL081 request line is connected (QEMU 11.1.2 hw/arm/mps2-tz.c, hw/dma/pl080.c: peripheral flow control not implemented)
+  S3-timdma / qemu-icount: identical to qemu: S3 runs with -icount there already
+  S3-timdma / renode: Renode 1.17.0 STM32_Timer: DIER.UDE/CCxDE are unimplemented tags; no timer DMA request reaches the DMAMUX
+  S3-timdma / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery

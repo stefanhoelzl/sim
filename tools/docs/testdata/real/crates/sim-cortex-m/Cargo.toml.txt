@@ -1,0 +1,24 @@
+[package]
+name = "sim-cortex-m"
+description = "Cortex-M core model: CortexMSpec, the register block, the exception model and halting debug, and the processor-internal registers (NVIC, SCB, SysTick, MPU, DWT, DCB, FPB, ...) of the core's window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-periph = { path = "../sim-periph" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+sim-ir = { path = "../sim-ir" }
+sim-isa-thumb = { path = "../sim-isa-thumb" }
+bytemuck.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true

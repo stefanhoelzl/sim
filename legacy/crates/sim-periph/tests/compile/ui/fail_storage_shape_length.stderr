@@ -1,0 +1,17 @@
+error[E0277]: the trait bound `Two: sim_periph::__private::StorageShape<3>` is not satisfied
+  --> tests/compile/ui/fail_storage_shape_length.rs:12:57
+   |
+12 |     let _ = sim_periph::regs::RegStorage::<3, 1>::new::<Two>(&[0; 3]);
+   |                                                         ^^^ unsatisfied trait bound
+   |
+help: the trait `StorageShape<3>` is not implemented for `Two`
+      but trait `StorageShape<2>` is implemented for it
+  --> tests/compile/ui/fail_storage_shape_length.rs:5:1
+   |
+ 5 | impl sim_periph::__private::StorageShape<2> for Two {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `RegStorage::<N, P>::new`
+  --> src/regs/storage.rs
+   |
+   |     pub fn new<B: StorageShape<N>>(words: &[u32; N]) -> Self {
+   |                   ^^^^^^^^^^^^^^^ required by this bound in `RegStorage::<N, P>::new`

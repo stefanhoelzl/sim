@@ -1,0 +1,11 @@
+error[E0594]: cannot assign to `m.turns`, which is behind a `&` reference
+  --> tests/compile/harness/fail_inspect_write.rs:23:31
+   |
+23 |         h.inspect(|m: &Model| m.turns = sim_periph::State::new(1));
+   |                               ^^^^^^^ `m` is a `&` reference, so it cannot be written to
+
+error[E0594]: cannot assign to data in a `&` reference
+  --> tests/compile/harness/fail_inspect_write.rs:28:9
+   |
+28 |         m.model(dial).turns = sim_periph::State::new(1);
+   |         ^^^^^^^^^^^^^^^^^^^ cannot assign

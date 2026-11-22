@@ -1,0 +1,11 @@
+primary metric: cycles (median; ratio to qemu; CV)
+scenario      qemu                      qemu-icount               renode                    unicorn                   ours                      
+------------------------------------------------------------------------------------------------------------------------------------------------
+S2-const      1.00x 5.55 Gc 1.5%        1.01x 5.59 Gc 0.8%        8.20x 45.50 Gc 0.4%       0.17x 0.92 Gc 0.8%        0.75x 4.14 Gc 0.4%        
+S2-ptr        1.00x 5.90 Gc 0.2%        1.00x 5.92 Gc 0.8%        7.56x 44.61 Gc 2.3%       0.16x 0.93 Gc 1.4%        0.72x 4.24 Gc 0.7%        
+
+ours / competitor (primary metric; below 1: ours is faster):
+S2-const      ours / qemu 0.75x, qemu-icount 0.74x, renode 0.09x, unicorn 4.50x
+S2-ptr        ours / qemu 0.72x, qemu-icount 0.72x, renode 0.09x, unicorn 4.57x
+
+N/A:

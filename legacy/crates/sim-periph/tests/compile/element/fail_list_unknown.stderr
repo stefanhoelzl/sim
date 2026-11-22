@@ -1,0 +1,5 @@
+error: unknown capability; expected translate, guard, timing, reconcile, target, shape or observe
+ --> tests/compile/element/fail_list_unknown.rs:5:18
+  |
+5 | #[element(guard, gaurd)]
+  |                  ^^^^^

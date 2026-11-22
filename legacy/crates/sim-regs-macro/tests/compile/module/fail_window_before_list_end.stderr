@@ -1,0 +1,10 @@
+error: the window of 0x4 bytes ends before the register list, at 0x8
+  --> tests/compile/module/fail_window_before_list_end.rs:6:20
+   |
+ 6 |             window 0x4;
+   |                    ^^^
+...
+13 | #[sim_regs_macro::model(regs = short_regs)]
+   | ------------------------------------------- in this attribute macro expansion
+   |
+   = note: this error originates in the macro `short_regs` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)

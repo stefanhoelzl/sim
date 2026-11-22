@@ -1,0 +1,5 @@
+error[E0616]: field `0` of struct `DebugRegisters` is private
+ --> tests/compile/ui/fail_debug_registers_field_reached.rs:7:15
+  |
+7 |     &mut lent.0
+  |               ^ private field

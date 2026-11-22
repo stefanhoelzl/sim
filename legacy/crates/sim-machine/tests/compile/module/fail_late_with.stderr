@@ -1,0 +1,7 @@
+error[E0599]: no method named `with` found for struct `BusOutputTo<'a>` in the current scope
+  --> tests/compile/module/fail_late_with.rs:15:63
+   |
+15 |     let _ = matrix.output(0x2000_0000..0x2000_1000).to(&sram).with(guard.middleware());
+   |                    --------------------------------           ^^^^ method not found in `BusOutputTo<'_>`
+   |                    |
+   |                    method `with` is available on `BusOutput<'_>`

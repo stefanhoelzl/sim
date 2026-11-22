@@ -1,0 +1,5 @@
+error: capability listed twice
+ --> tests/compile/element/fail_list_twice.rs:5:26
+  |
+5 | #[element(guard, timing, guard)]
+  |                          ^^^^^

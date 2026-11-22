@@ -1,0 +1,30 @@
+error[E0277]: the trait bound `CrMode: From<bool>` is not satisfied
+  --> tests/compile/module/fail_enum_bool_wide.rs:20:34
+   |
+20 |             *self.cr.mode = true.into();
+   |                                  ^^^^ unsatisfied trait bound
+   |
+help: the trait `From<bool>` is not implemented for `CrMode`
+  --> tests/compile/module/support/mod.rs
+   |
+   | /         ::sim_regs_macro::__model! { { $($args)* } { $($module)* } {
+   | |             CR @ 0x0 reset 0x0 {
+   | |______________^
+   |
+  ::: tests/compile/module/fail_enum_bool_wide.rs:6:1
+   |
+ 6 |   #[sim_regs_macro::model(regs = demo_regs)]
+   |   ------------------------------------------ in this attribute macro expansion
+   = note: required for `bool` to implement `Into<CrMode>`
+   = note: this error originates in the macro `::sim_regs_macro::__model` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `bool: From<CrMode>` is not satisfied
+  --> tests/compile/module/fail_enum_bool_wide.rs:6:1
+   |
+ 6 | #[sim_regs_macro::model(regs = demo_regs)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `From<CrMode>` is not implemented for `bool`
+...
+21 |             (*self.cr.mode).into()
+   |                             ---- required by a bound introduced by this call
+   |
+   = note: required for `CrMode` to implement `Into<bool>`

@@ -1,0 +1,6 @@
+/target/
+/hardware/fw/target/
+*.pdf
+/.cache/
+/.claude/worktrees/
+__pycache__/

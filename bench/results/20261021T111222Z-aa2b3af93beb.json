@@ -1,0 +1,1204 @@
+{
+ "schema": 1,
+ "created": "2026-10-21T11:12:22+00:00",
+ "commit": "aa2b3af93bebc9f754d181d84aa344450ec4724c",
+ "dirty": false,
+ "firmware": {
+  "cache_key": "c5813d6067586241b6795fd802bceb1d5369c2f05d7b8b962b1088426a2f66e2",
+  "gcc": "15.2.1",
+  "cflags": [
+   "-mcpu=cortex-m33",
+   "-mthumb",
+   "-mfloat-abi=soft",
+   "-O2",
+   "-g",
+   "-std=gnu11",
+   "-Wall",
+   "-Wextra",
+   "-Werror",
+   "-ffreestanding",
+   "-fno-common"
+  ],
+  "coremark": {
+   "repo": "https://github.com/eembc/coremark",
+   "commit": "1f483d5b8316753a742cbf5590caf5bd0a4e4777"
+  }
+ },
+ "reps": 3,
+ "method": {
+  "primary": "cycles",
+  "counters": "perf stat -e cycles:u,instructions:u (user space, all threads of the simulator)",
+  "fallback_reason": null,
+  "cpu_time": "wait4 rusage ru_utime + ru_stime of the run's process tree",
+  "pinning": "taskset -c 12,14 (one thread per physical core, no SMT sibling)",
+  "qemu_args": {
+   "qemu": {
+    "S1/S2/S4": [
+     "-M",
+     "mps2-an505",
+     "-nographic",
+     "-monitor",
+     "none",
+     "-serial",
+     "null",
+     "-semihosting-config",
+     "enable=on,target=native"
+    ],
+    "S3": [
+     "-M",
+     "mps2-an505",
+     "-nographic",
+     "-monitor",
+     "none",
+     "-serial",
+     "null",
+     "-semihosting-config",
+     "enable=on,target=native",
+     "-icount",
+     "shift=0,align=off,sleep=off"
+    ]
+   },
+   "qemu-icount": {
+    "S1/S2/S4": [
+     "-M",
+     "mps2-an505",
+     "-nographic",
+     "-monitor",
+     "none",
+     "-serial",
+     "null",
+     "-semihosting-config",
+     "enable=on,target=native",
+     "-icount",
+     "shift=0,align=off,sleep=off"
+    ],
+    "S3": "not run (identical to qemu: S3 runs with -icount there already)"
+   }
+  },
+  "renode": "--disable-gui -P -1, stm32l552-bench.repl, SetGlobalAdvanceImmediately true",
+  "psi_max_avg10": 10.0,
+  "stall_max": 0.05,
+  "cv_unreliable": 0.03
+ },
+ "host": {
+  "cpu_model": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+  "kernel": "7.2.5-200.fc44.x86_64",
+  "logical_cpus": 16,
+  "pinned_cpus": [
+   12,
+   14
+  ],
+  "governor": "powersave",
+  "boost": "1",
+  "amd_pstate": "active",
+  "perf_event_paranoid": "2",
+  "memory_limit_bytes": 8589934592,
+  "loadavg_start": "3.98 4.72 7.88 7/3135 4119",
+  "psi_cpu_start": "some avg10=0.00 avg60=1.04 avg300=2.00 total=43744817812\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0",
+  "versions": {
+   "qemu": "QEMU emulator version 11.1.2",
+   "renode": "Renode v1.17.0",
+   "unicorn_engine_crate": "2.1.3",
+   "arm_none_eabi_gcc": "15.2.1",
+   "perf": "perf version 6.12.113",
+   "python": "3.13.5"
+  },
+  "env_image": "localhost/sim-env:e02c98fafc824ca9"
+ },
+ "simulators": [
+  "qemu",
+  "qemu-icount",
+  "renode",
+  "unicorn",
+  "ours"
+ ],
+ "scenarios": [
+  "S2-const",
+  "S2-ptr"
+ ],
+ "scenario_descriptions": {
+  "S2-const": "MMIO-heavy, constant addresses: 1000000 x (3 GPIO writes, 2 UART status reads, 2 RMW)",
+  "S2-ptr": "MMIO-heavy, pointer-based (HAL style) variant of S2-const"
+ },
+ "na_reasons": {},
+ "cells": {
+  "S2-const": {
+   "qemu": {
+    "target": "qemu-an505",
+    "na": null,
+    "elf": "qemu-an505/S2-const.elf",
+    "elf_sha256": "4908c27a5e556d259e2dc18aba25dc2fe2331cd6ff71818b497c42d5b93d4c4c",
+    "runs": [
+     {
+      "wall_s": 1.3524610239546746,
+      "cpu_s": 1.337275,
+      "user_s": 1.266775,
+      "sys_s": 0.0705,
+      "maxrss_kb": 58024,
+      "cycles": 5648057513,
+      "instructions": 25275223645,
+      "returncode": 0,
+      "foreign_stall": 0.00035047220703928047,
+      "host_psi_avg10": 2.71,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.2898271849844605,
+      "cpu_s": 1.284175,
+      "user_s": 1.241861,
+      "sys_s": 0.042314,
+      "maxrss_kb": 57636,
+      "cycles": 5485794582,
+      "instructions": 25275212470,
+      "returncode": 0,
+      "foreign_stall": 0.0010125387456581903,
+      "host_psi_avg10": 3.23,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.3081263690255582,
+      "cpu_s": 1.3022170000000002,
+      "user_s": 1.262809,
+      "sys_s": 0.039408,
+      "maxrss_kb": 57768,
+      "cycles": 5552365847,
+      "instructions": 25275226998,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 3.24,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-const",
+      "target": "qemu-an505",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-const target=qemu-an505 iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\n"
+    },
+    "primary": {
+     "median": 5552365847,
+     "mad": 66571265,
+     "cv": 0.014664642845197313,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 1.3081263690255582,
+     "mad": 0.01829918404109776,
+     "cv": 0.024457805904040168,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 1.3022170000000002,
+     "mad": 0.018042000000000114,
+     "cv": 0.020644395319005207,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 25275223645,
+     "mad": 3353,
+     "cv": 3.00961211143067e-07,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 57768,
+     "mad": 132,
+     "cv": 0.0034125071975157194,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": null,
+    "realtime_factor": null
+   },
+   "qemu-icount": {
+    "target": "qemu-an505",
+    "na": null,
+    "elf": "qemu-an505/S2-const.elf",
+    "elf_sha256": "4908c27a5e556d259e2dc18aba25dc2fe2331cd6ff71818b497c42d5b93d4c4c",
+    "runs": [
+     {
+      "wall_s": 1.3101973690791056,
+      "cpu_s": 1.304198,
+      "user_s": 1.263618,
+      "sys_s": 0.04058,
+      "maxrss_kb": 57720,
+      "cycles": 5588659323,
+      "instructions": 25362689396,
+      "returncode": 0,
+      "foreign_stall": 0.0021828772271235745,
+      "host_psi_avg10": 2.71,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.2961081709945574,
+      "cpu_s": 1.290598,
+      "user_s": 1.253069,
+      "sys_s": 0.037529,
+      "maxrss_kb": 58036,
+      "cycles": 5525198566,
+      "instructions": 25362662358,
+      "returncode": 0,
+      "foreign_stall": 0.0008702977307321803,
+      "host_psi_avg10": 2.64,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.318030697060749,
+      "cpu_s": 1.3122770000000001,
+      "user_s": 1.269829,
+      "sys_s": 0.042448,
+      "maxrss_kb": 58304,
+      "cycles": 5613339376,
+      "instructions": 25362684638,
+      "returncode": 0,
+      "foreign_stall": 0.0014544426046183688,
+      "host_psi_avg10": 2.65,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-const",
+      "target": "qemu-an505",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-const target=qemu-an505 iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\n"
+    },
+    "primary": {
+     "median": 5588659323,
+     "mad": 24680053,
+     "cv": 0.00815499877234738,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 1.3101973690791056,
+     "mad": 0.007833327981643379,
+     "cv": 0.008492416767719106,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 1.304198,
+     "mad": 0.00807900000000017,
+     "cv": 0.008412468691942242,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 25362684638,
+     "mad": 4758,
+     "cv": 5.691149111840634e-07,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 58036,
+     "mad": 268,
+     "cv": 0.005038410586857901,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": null,
+    "realtime_factor": null
+   },
+   "renode": {
+    "target": "renode-l552",
+    "na": null,
+    "elf": "renode-l552/S2-const.elf",
+    "elf_sha256": "bbffb2f1e06c492b0dabe36d9640e3b6ca2b3a34b10a436a4d7e6b059919cdd0",
+    "runs": [
+     {
+      "wall_s": 10.21916030999273,
+      "cpu_s": 11.000266,
+      "user_s": 10.396087,
+      "sys_s": 0.604179,
+      "maxrss_kb": 289252,
+      "cycles": 45473702881,
+      "instructions": 92379964300,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 4.19,
+      "guest_instructions": 17001369,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 10.280234029982239,
+      "cpu_s": 11.098605000000001,
+      "user_s": 10.485445,
+      "sys_s": 0.6131599999999999,
+      "maxrss_kb": 290256,
+      "cycles": 45783242220,
+      "instructions": 91997839543,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 3.01,
+      "guest_instructions": 17001369,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 10.283543461933732,
+      "cpu_s": 11.015928,
+      "user_s": 10.407614,
+      "sys_s": 0.608314,
+      "maxrss_kb": 290312,
+      "cycles": 45501692611,
+      "instructions": 92831598303,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 3.8,
+      "guest_instructions": 17001369,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-const",
+      "target": "renode-l552",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-const target=renode-l552 iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\n"
+    },
+    "guest_instructions": 17001369,
+    "primary": {
+     "median": 45501692611,
+     "mad": 27989730,
+     "cv": 0.003755645005857944,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 10.280234029982239,
+     "mad": 0.003309431951493025,
+     "cv": 0.0035331970362070175,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 11.015928,
+     "mad": 0.01566200000000073,
+     "cv": 0.004786833572301702,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 92379964300,
+     "mad": 382124757,
+     "cv": 0.004516751644004081,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 290256,
+     "mad": 56,
+     "cv": 0.0020572636605621806,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": 1.6537920197551546,
+    "realtime_factor": null
+   },
+   "unicorn": {
+    "target": "unicorn",
+    "na": null,
+    "elf": "unicorn/S2-const.elf",
+    "elf_sha256": "e419a63a78e43b1d09d650b2f6b3bdc9e4cc62790e52adf74dda8e30410e03f7",
+    "runs": [
+     {
+      "wall_s": 0.23139410594012588,
+      "cpu_s": 0.22962599999999997,
+      "user_s": 0.21412099999999998,
+      "sys_s": 0.015505,
+      "maxrss_kb": 18816,
+      "cycles": 920425647,
+      "instructions": 3901411536,
+      "returncode": 0,
+      "foreign_stall": 0.002476294707991681,
+      "host_psi_avg10": 3.98,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.23292564903385937,
+      "cpu_s": 0.23074599999999998,
+      "user_s": 0.21740199999999998,
+      "sys_s": 0.013344,
+      "maxrss_kb": 18900,
+      "cycles": 926167099,
+      "instructions": 3901410981,
+      "returncode": 0,
+      "foreign_stall": 0.0015026254148126127,
+      "host_psi_avg10": 3.01,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.22781592898536474,
+      "cpu_s": 0.22601799999999997,
+      "user_s": 0.21007099999999998,
+      "sys_s": 0.015947,
+      "maxrss_kb": 18972,
+      "cycles": 911249719,
+      "instructions": 3901410705,
+      "returncode": 0,
+      "foreign_stall": 0.004200759816322936,
+      "host_psi_avg10": 3.8,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-const",
+      "target": "unicorn",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-const target=unicorn iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\n"
+    },
+    "guest_instructions": 17001332,
+    "primary": {
+     "median": 920425647,
+     "mad": 5741452,
+     "cv": 0.00818498057462462,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 0.23139410594012588,
+     "mad": 0.0015315430937334895,
+     "cv": 0.0113660509565873,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 0.22962599999999997,
+     "mad": 0.0011200000000000099,
+     "cv": 0.010798656134145716,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 3901410981,
+     "mad": 276,
+     "cv": 1.0848228238818093e-07,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 18900,
+     "mad": 72,
+     "cv": 0.004131926607947319,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": 73.47348771450194,
+    "realtime_factor": null
+   },
+   "ours": {
+    "target": "u585",
+    "na": null,
+    "elf": "u585/S2-const.elf",
+    "elf_sha256": "da471b0e19f5a0ac61547a1388ac6f4015bc633b351f2d97b7648b954c1bc888",
+    "runs": [
+     {
+      "wall_s": 0.9684693729504943,
+      "cpu_s": 0.9635839999999999,
+      "user_s": 0.9392729999999999,
+      "sys_s": 0.024311,
+      "maxrss_kb": 22832,
+      "cycles": 4137553690,
+      "instructions": 15158742959,
+      "returncode": 0,
+      "foreign_stall": 0.0021435886957120328,
+      "host_psi_avg10": 3.98,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.9680294850841165,
+      "cpu_s": 0.9631649999999999,
+      "user_s": 0.9378329999999999,
+      "sys_s": 0.025332,
+      "maxrss_kb": 22768,
+      "cycles": 4138339543,
+      "instructions": 15158743071,
+      "returncode": 0,
+      "foreign_stall": 0.0023367056839218537,
+      "host_psi_avg10": 3.01,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.9618757179705426,
+      "cpu_s": 0.957078,
+      "user_s": 0.928873,
+      "sys_s": 0.028204999999999997,
+      "maxrss_kb": 22724,
+      "cycles": 4106745189,
+      "instructions": 15158743600,
+      "returncode": 0,
+      "foreign_stall": 0.0019513955544696296,
+      "host_psi_avg10": 3.8,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-const",
+      "target": "u585",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-const target=u585 iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\nSIM-STATS sim_ps=7000636750000 cpu_cycles=28002547 blocks=1000566 chained=1000310 translations=76 flushes=0 slow_loads=4000005 slow_stores=5000007 helper_calls=0 deliveries=11 mmio=9000046 timers=8 commits=5\n"
+    },
+    "sim_stats": {
+     "sim_ps": 7000636750000,
+     "cpu_cycles": 28002547,
+     "blocks": 1000566,
+     "chained": 1000310,
+     "translations": 76,
+     "flushes": 0,
+     "slow_loads": 4000005,
+     "slow_stores": 5000007,
+     "helper_calls": 0,
+     "deliveries": 11,
+     "mmio": 9000046,
+     "timers": 8,
+     "commits": 5
+    },
+    "primary": {
+     "median": 4137553690,
+     "mad": 785853,
+     "cv": 0.004365411486308304,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 0.9680294850841165,
+     "mad": 0.0004398878663778305,
+     "cv": 0.003815687873564482,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 0.9631649999999999,
+     "mad": 0.0004189999999999472,
+     "cv": 0.0037880056582131113,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 15158743071,
+     "mad": 112,
+     "cv": 2.2585046525573043e-08,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 22768,
+     "mad": 44,
+     "cv": 0.0023845690362878404,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": null,
+    "realtime_factor": 7.231842477806017
+   }
+  },
+  "S2-ptr": {
+   "qemu": {
+    "target": "qemu-an505",
+    "na": null,
+    "elf": "qemu-an505/S2-ptr.elf",
+    "elf_sha256": "c87342f864047a0c64eca8d5b2449633d4cfad303fa62c7e851afc3cd3f231cf",
+    "runs": [
+     {
+      "wall_s": 1.3835863780695945,
+      "cpu_s": 1.377614,
+      "user_s": 1.336436,
+      "sys_s": 0.041178,
+      "maxrss_kb": 57960,
+      "cycles": 5901113580,
+      "instructions": 26367566664,
+      "returncode": 0,
+      "foreign_stall": 0.001994093064033637,
+      "host_psi_avg10": 3.25,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.3874822329962626,
+      "cpu_s": 1.381436,
+      "user_s": 1.336165,
+      "sys_s": 0.045271,
+      "maxrss_kb": 57568,
+      "cycles": 5893747515,
+      "instructions": 26367567345,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 2.64,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.3896191059611738,
+      "cpu_s": 1.383484,
+      "user_s": 1.339821,
+      "sys_s": 0.043663,
+      "maxrss_kb": 57824,
+      "cycles": 5919062688,
+      "instructions": 26367570006,
+      "returncode": 0,
+      "foreign_stall": 0.0008203686860015378,
+      "host_psi_avg10": 3.29,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-ptr",
+      "target": "qemu-an505",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-ptr target=qemu-an505 iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\n"
+    },
+    "primary": {
+     "median": 5901113580,
+     "mad": 7366065,
+     "cv": 0.0022052238727198535,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 1.3874822329962626,
+     "mad": 0.002136872964911163,
+     "cv": 0.002205504174188079,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 1.381436,
+     "mad": 0.0020479999999998277,
+     "cv": 0.0021576231599138365,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 26367567345,
+     "mad": 681,
+     "cv": 6.697820508680692e-08,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 57824,
+     "mad": 136,
+     "cv": 0.003444512059981927,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": null,
+    "realtime_factor": null
+   },
+   "qemu-icount": {
+    "target": "qemu-an505",
+    "na": null,
+    "elf": "qemu-an505/S2-ptr.elf",
+    "elf_sha256": "c87342f864047a0c64eca8d5b2449633d4cfad303fa62c7e851afc3cd3f231cf",
+    "runs": [
+     {
+      "wall_s": 1.4074899950064719,
+      "cpu_s": 1.4007880000000001,
+      "user_s": 1.352926,
+      "sys_s": 0.047861999999999995,
+      "maxrss_kb": 57984,
+      "cycles": 6010553340,
+      "instructions": 26474053632,
+      "returncode": 0,
+      "foreign_stall": 0.001750634113735686,
+      "host_psi_avg10": 3.25,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.3914601829601452,
+      "cpu_s": 1.385009,
+      "user_s": 1.336817,
+      "sys_s": 0.048192,
+      "maxrss_kb": 58000,
+      "cycles": 5921773788,
+      "instructions": 26474046224,
+      "returncode": 0,
+      "foreign_stall": 0.002242967523052288,
+      "host_psi_avg10": 2.16,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.3875364150153473,
+      "cpu_s": 1.381827,
+      "user_s": 1.337534,
+      "sys_s": 0.044293,
+      "maxrss_kb": 58104,
+      "cycles": 5924922539,
+      "instructions": 26474068494,
+      "returncode": 0,
+      "foreign_stall": 0.0007264674203082812,
+      "host_psi_avg10": 2.69,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-ptr",
+      "target": "qemu-an505",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-ptr target=qemu-an505 iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\n"
+    },
+    "primary": {
+     "median": 5924922539,
+     "mad": 3148751,
+     "cv": 0.008462536338767994,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 1.3914601829601452,
+     "mad": 0.0039237679447978735,
+     "cv": 0.007575199587590318,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 1.385009,
+     "mad": 0.003182000000000018,
+     "cv": 0.007309195852868253,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 26474053632,
+     "mad": 7408,
+     "cv": 4.283818563825494e-07,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 58000,
+     "mad": 16,
+     "cv": 0.0011228152863260526,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": null,
+    "realtime_factor": null
+   },
+   "renode": {
+    "target": "renode-l552",
+    "na": null,
+    "elf": "renode-l552/S2-ptr.elf",
+    "elf_sha256": "59b052f72e4b0a2f2cebb02fb1ceb45ea981ae2b7ba01e68f141ff91eed26f55",
+    "runs": [
+     {
+      "wall_s": 10.356286222930066,
+      "cpu_s": 11.245897999999999,
+      "user_s": 10.590715,
+      "sys_s": 0.655183,
+      "maxrss_kb": 290352,
+      "cycles": 46215656396,
+      "instructions": 92563285212,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 3.94,
+      "guest_instructions": 22001369,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 10.01535657106433,
+      "cpu_s": 10.861052,
+      "user_s": 10.240233,
+      "sys_s": 0.620819,
+      "maxrss_kb": 290048,
+      "cycles": 44605381044,
+      "instructions": 91999063493,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 3.74,
+      "guest_instructions": 22001369,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 10.004844989045523,
+      "cpu_s": 10.777132,
+      "user_s": 10.122092,
+      "sys_s": 0.65504,
+      "maxrss_kb": 290448,
+      "cycles": 44297347092,
+      "instructions": 92133155596,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 5.45,
+      "guest_instructions": 22001369,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-ptr",
+      "target": "renode-l552",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-ptr target=renode-l552 iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\n"
+    },
+    "guest_instructions": 22001369,
+    "primary": {
+     "median": 44605381044,
+     "mad": 308033952,
+     "cv": 0.022873113552143304,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 10.01535657106433,
+     "mad": 0.01051158201880753,
+     "cv": 0.019746129107682964,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 10.861052,
+     "mad": 0.08392000000000088,
+     "cv": 0.022804059571678727,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 92133155596,
+     "mad": 134092103,
+     "cv": 0.003195974853652076,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 290352,
+     "mad": 96,
+     "cv": 0.0007193640020008779,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": 2.196763424635806,
+    "realtime_factor": null
+   },
+   "unicorn": {
+    "target": "unicorn",
+    "na": null,
+    "elf": "unicorn/S2-ptr.elf",
+    "elf_sha256": "a2d9b271cc8fcc52a0c011e60408948a963534a94085017eb511fc81cca2a9c1",
+    "runs": [
+     {
+      "wall_s": 0.23137469997163862,
+      "cpu_s": 0.229895,
+      "user_s": 0.216032,
+      "sys_s": 0.013862999999999999,
+      "maxrss_kb": 19080,
+      "cycles": 922365686,
+      "instructions": 3976634079,
+      "returncode": 0,
+      "foreign_stall": 0.0018109153682375819,
+      "host_psi_avg10": 3.94,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.2388674069661647,
+      "cpu_s": 0.23702499999999999,
+      "user_s": 0.220492,
+      "sys_s": 0.016533,
+      "maxrss_kb": 19016,
+      "cycles": 946648948,
+      "instructions": 3976633275,
+      "returncode": 0,
+      "foreign_stall": 0.003738475714798932,
+      "host_psi_avg10": 3.74,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.24176979099866003,
+      "cpu_s": 0.23158399999999998,
+      "user_s": 0.220519,
+      "sys_s": 0.011065,
+      "maxrss_kb": 18776,
+      "cycles": 927309414,
+      "instructions": 3976633709,
+      "returncode": 0,
+      "foreign_stall": 0.004160983040290487,
+      "host_psi_avg10": 5.45,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-ptr",
+      "target": "unicorn",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-ptr target=unicorn iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\n"
+    },
+    "guest_instructions": 22001332,
+    "primary": {
+     "median": 927309414,
+     "mad": 4943728,
+     "cv": 0.013767853525321045,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 0.2388674069661647,
+     "mad": 0.00290238403249532,
+     "cv": 0.02259992327208484,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 0.23158399999999998,
+     "mad": 0.001688999999999996,
+     "cv": 0.01600235340075816,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 3976633709,
+     "mad": 370,
+     "cv": 1.0119723153163281e-07,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 19016,
+     "mad": 64,
+     "cv": 0.008454060599981274,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": 92.10688171918099,
+    "realtime_factor": null
+   },
+   "ours": {
+    "target": "u585",
+    "na": null,
+    "elf": "u585/S2-ptr.elf",
+    "elf_sha256": "4de1b2b66dee8a829d0ff43ffca54d1f10ece5b49b379b73a5e30ef13ff1130b",
+    "runs": [
+     {
+      "wall_s": 0.9929890889907256,
+      "cpu_s": 0.9879389999999999,
+      "user_s": 0.9614079999999999,
+      "sys_s": 0.026531,
+      "maxrss_kb": 23104,
+      "cycles": 4236848253,
+      "instructions": 15339883246,
+      "returncode": 0,
+      "foreign_stall": 0.0015307318246013445,
+      "host_psi_avg10": 3.94,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.0071370881050825,
+      "cpu_s": 1.001367,
+      "user_s": 0.969062,
+      "sys_s": 0.032305,
+      "maxrss_kb": 23044,
+      "cycles": 4289011497,
+      "instructions": 15339887083,
+      "returncode": 0,
+      "foreign_stall": 0.0011974536676720702,
+      "host_psi_avg10": 3.74,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.9904844940174371,
+      "cpu_s": 0.985655,
+      "user_s": 0.963731,
+      "sys_s": 0.021924,
+      "maxrss_kb": 23200,
+      "cycles": 4234492620,
+      "instructions": 15339884533,
+      "returncode": 0,
+      "foreign_stall": 0.0020636365458983306,
+      "host_psi_avg10": 5.45,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S2-ptr",
+      "target": "u585",
+      "iters": "1000000",
+      "mmio": "9000000",
+      "acc": "0x00000000"
+     },
+     "output_tail": "BENCH scenario=S2-ptr target=u585 iters=1000000 mmio=9000000 acc=0x00000000\nBENCH-END ok\nSIM-STATS sim_ps=9500637250000 cpu_cycles=38002549 blocks=1000638 chained=1000306 translations=97 flushes=0 slow_loads=4000005 slow_stores=5000007 helper_calls=0 deliveries=11 mmio=9000046 timers=8 commits=5\n"
+    },
+    "sim_stats": {
+     "sim_ps": 9500637250000,
+     "cpu_cycles": 38002549,
+     "blocks": 1000638,
+     "chained": 1000306,
+     "translations": 97,
+     "flushes": 0,
+     "slow_loads": 4000005,
+     "slow_stores": 5000007,
+     "helper_calls": 0,
+     "deliveries": 11,
+     "mmio": 9000046,
+     "timers": 8,
+     "commits": 5
+    },
+    "primary": {
+     "median": 4236848253,
+     "mad": 2355633,
+     "cv": 0.007245644025822994,
+     "n": 3,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 0.9929890889907256,
+     "mad": 0.0025045949732884765,
+     "cv": 0.009007312626887743,
+     "n": 3,
+     "unreliable": false
+    },
+    "cpu_s": {
+     "median": 0.9879389999999999,
+     "mad": 0.0022839999999999527,
+     "cv": 0.008560607316103653,
+     "n": 3,
+     "unreliable": false
+    },
+    "instructions": {
+     "median": 15339884533,
+     "mad": 1287,
+     "cv": 1.2730455102153195e-07,
+     "n": 3,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 23104,
+     "mad": 60,
+     "cv": 0.003404103750286555,
+     "n": 3,
+     "unreliable": false
+    },
+    "guest_mips": null,
+    "realtime_factor": 9.567715653005262
+   }
+  }
+ },
+ "host_end": {
+  "loadavg": "2.16 3.80 7.18 1/3192 4448",
+  "psi_cpu": "some avg10=5.45 avg60=3.25 avg300=2.43 total=43749020249\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+ }
+}

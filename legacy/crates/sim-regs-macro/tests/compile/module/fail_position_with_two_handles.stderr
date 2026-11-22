@@ -1,0 +1,5 @@
+error: the position `Usart1` has one handle: `usart1_bus` is its first
+  --> tests/compile/module/fail_position_with_two_handles.rs:31:16
+   |
+31 |         pub fn usart1(&self) -> BusGate {
+   |                ^^^^^^

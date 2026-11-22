@@ -1,0 +1,21 @@
+error[E0271]: type mismatch resolving `<Other as MemorySystem>::Attrs == NeutralAttrs`
+  --> tests/compile/module/fail_with_other_memory_system.rs:46:57
+   |
+46 |     let _ = matrix.input(cpu.port(CorePort::SAhb)).with(guard.middleware());
+   |                                                    ---- ^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Other as MemorySystem>::Attrs == NeutralAttrs`
+   |                                                    |
+   |                                                    required by a bound introduced by this call
+   |
+note: expected this to be `NeutralAttrs`
+  --> tests/compile/module/fail_with_other_memory_system.rs:22:18
+   |
+22 |     type Attrs = OtherAttrs;
+   |                  ^^^^^^^^^^
+note: required by a bound in `BusInput::<'_>::with`
+  --> src/interconnect.rs
+   |
+   |     pub fn with<D, M>(self, position: MiddlewareHandle<D, M>) -> Self
+   |            ---- required by a bound in this associated function
+...
+   |         M: MemorySystem<Attrs = NeutralAttrs, Error = BusError> + 'static,
+   |                         ^^^^^^^^^^^^^^^^^^^^ required by this bound in `BusInput::<'_>::with`

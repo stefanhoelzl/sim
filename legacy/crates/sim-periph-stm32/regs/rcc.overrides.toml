@@ -1,0 +1,480 @@
+# RCC (STM32U585): corrections of the SVD (Keil STM32U5xx_DFP 3.2.0, STM32U585.svd), RM over SVD where the RM
+# states the U585 value (crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-1..D-RCC-8, orchestrator guidance 2026-10-20).
+# Protected spec data: every entry cites its source (crates/sim-periph-stm32/spec/rcc/ spec.md, decisions.md).
+# Regenerate src/regs/rcc.rs with `./x regs`. Register names keep the SVD prefix (RCC_CR, ...).
+# The secure alias (SEC_RCC at 0x5602_0C00) is a bus mapping of the same registers, not a second instance.
+
+[block]
+name = "Rcc"
+instances = ["RCC"]
+
+# --- Reset values: the RM gives the per-device value for the U585 ---------------------------------------------
+
+[[override]]
+reg = "RCC_CFGR2"
+reset = 0x0000_0000
+source = "RM0456 r7 §11.8.7 p.522 (\"0x0000 0000 (for STM32U535/545/575/585)\"; SVD 0x0000_6000 is the DSI-PHY prescaler value of the U59x/5Ax/5Fx/5Gx); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-1; spec.md RCC-016-cfgr2-reset"
+
+[[override]]
+reg = "RCC_AHB1ENR"
+reset = 0xD000_0100
+source = "RM0456 r7 §11.8.29 p.553 (\"0xD000 0100 (for STM32U535/545/575/585)\"; SVD 0xD020_0100 adds DCACHE2EN); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-2; spec.md RCC-020-ahb1enr-reset"
+
+[[override]]
+reg = "RCC_AHB2ENR2"
+reset = 0x0000_0000
+source = "RM0456 r7 §11.8.31 pp.559-560 (\"0x0000 0000 (for STM32U535/545/575/585)\"; SVD 0x8000_0000 is SRAM5EN, absent on the U585); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-3; spec.md RCC-022-ahb2enr2-reset"
+
+# --- Set-only bits (RM access \"rs\"): writing 1 sets, writing 0 has no effect; only a system reset clears them ---
+
+[[override]]
+reg = "RCC_ICSCR1"
+field = "MSIRGSEL"
+mode = "w1s"
+source = "RM0456 r7 §11.8.2 p.516 and bit 23 text p.517 (MSIRGSEL \"rs\", write 0 has no effect); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-4; spec.md RCC-006-set-only-bits"
+
+[[override]]
+reg = "RCC_APB1ENR1"
+field = "WWDGEN"
+mode = "w1s"
+source = "RM0456 r7 §11.8.33 p.562 and bit 11 text p.564 (WWDGEN \"rs\", reset by hardware system reset only); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-4; spec.md RCC-006-set-only-bits"
+
+[[override]]
+reg = "RCC_CR"
+field = "CSSON"
+mode = "w1s"
+source = "RM0456 r7 §11.8.1 p.513 (CSSON \"rs\", set only and cleared by reset); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-4; spec.md RCC-006-set-only-bits"
+
+# --- CICR: writing 1 clears the paired CIFR flag, 0 has no effect; reads 0 (policy P7) ------------------------
+
+[[override]]
+reg = "RCC_CICR"
+mode = "wo+w1c"
+source = "RM0456 r7 §11.8.20 p.539 (\"w\"); crates/sim-periph-stm32/spec/rcc/spec.md RCC-004-read-only-fields; crates/sim-periph-stm32/spec/usart/decisions.md P7 (reads 0)"
+
+# --- Bits of peripherals the U585 does not have are reserved: read 0, writes ignored (policy P2) -----------------
+
+[[override]]
+reg = "RCC_CFGR2"
+field = "DPRE"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1RSTR"
+field = "GPU2DRST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1RSTR"
+field = "GFXMMURST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1RSTR"
+field = "JPEGRST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1ENR"
+field = "GPU2DEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1ENR"
+field = "GFXMMUEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1ENR"
+field = "JPEGEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1ENR"
+field = "DCACHE2EN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1SMENR"
+field = "GPU2DSMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1SMENR"
+field = "GFXMMUSMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1SMENR"
+field = "JPEGSMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB1SMENR"
+field = "DCACHE2SMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2RSTR1"
+field = "GPIOJRST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2ENR1"
+field = "GPIOJEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2ENR1"
+field = "OTGHSPHYEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2SMENR1"
+field = "GPIOJSMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2SMENR1"
+field = "OTGHSPHYSMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2RSTR2"
+field = "HSPI1RST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2ENR2"
+field = "HSPI1EN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2ENR2"
+field = "SRAM5EN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2ENR2"
+field = "SRAM6EN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2SMENR2"
+field = "HSPI1SMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2SMENR2"
+field = "SRAM5SMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_AHB2SMENR2"
+field = "SRAM6SMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1RSTR1"
+field = "USART6RST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1ENR1"
+field = "USART6EN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1SMENR1"
+field = "USART6SMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1RSTR2"
+field = "I2C5RST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1RSTR2"
+field = "I2C6RST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1ENR2"
+field = "I2C5EN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1ENR2"
+field = "I2C6EN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1SMENR2"
+field = "I2C5SMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB1SMENR2"
+field = "I2C6SMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2RSTR"
+field = "USBRST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2RSTR"
+field = "GFXTIMRST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2RSTR"
+field = "LTDCRST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2RSTR"
+field = "DSIRST"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2ENR"
+field = "USBEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2ENR"
+field = "GFXTIMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2ENR"
+field = "LTDCEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2ENR"
+field = "DSIEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2SMENR"
+field = "USBSMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2SMENR"
+field = "GFXTIMSMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2SMENR"
+field = "LTDCSMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_APB2SMENR"
+field = "DSISMEN"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_CCIPR2"
+field = "OTGHSSEL"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_CCIPR2"
+field = "I2C6SEL"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_CCIPR2"
+field = "I2C5SEL"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_CCIPR2"
+field = "HSPI1SEL"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_CCIPR2"
+field = "LTDCSEL"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_CCIPR2"
+field = "USART6SEL"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+[[override]]
+reg = "RCC_CCIPR2"
+field = "DSISEL"
+remove = true
+source = "RM0456 r7 §2.3.2 Table 6 pp.145-148 and Table 7 p.149 (device columns), field note \"if not present, consider this bit as reserved\"; DS13086 r10 feature table pp.18-20; crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7; spec.md RCC-003-reserved-writable-bits"
+
+# --- SMENR registers: every implemented bit resets to 1 (reserved bits read 0, P2) --------------------------------
+
+[[override]]
+reg = "RCC_AHB1SMENR"
+reset = 0xF107110F
+source = "RM0456 r7 §11.8.37-§11.8.44 pp.569-585 (reset 0xFFFF FFFF, all defined bits set); reserved bits read 0 (policy P2); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7, D-RCC-8; spec.md RCC-024-smenr-reset"
+
+[[override]]
+reg = "RCC_AHB2SMENR1"
+reset = 0xD9BF55FF
+source = "RM0456 r7 §11.8.37-§11.8.44 pp.569-585 (reset 0xFFFF FFFF, all defined bits set); reserved bits read 0 (policy P2); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7, D-RCC-8; spec.md RCC-024-smenr-reset"
+
+[[override]]
+reg = "RCC_AHB2SMENR2"
+reset = 0x00000111
+source = "RM0456 r7 §11.8.37-§11.8.44 pp.569-585 (reset 0xFFFF FFFF, all defined bits set); reserved bits read 0 (policy P2); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7, D-RCC-8; spec.md RCC-024-smenr-reset"
+
+[[override]]
+reg = "RCC_AHB3SMENR"
+reset = 0x80001665
+source = "RM0456 r7 §11.8.37-§11.8.44 pp.569-585 (reset 0xFFFF FFFF, all defined bits set); reserved bits read 0 (policy P2); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7, D-RCC-8; spec.md RCC-024-smenr-reset"
+
+[[override]]
+reg = "RCC_APB1SMENR1"
+reset = 0x017E483F
+source = "RM0456 r7 §11.8.37-§11.8.44 pp.569-585 (reset 0xFFFF FFFF, all defined bits set); reserved bits read 0 (policy P2); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7, D-RCC-8; spec.md RCC-024-smenr-reset"
+
+[[override]]
+reg = "RCC_APB1SMENR2"
+reset = 0x00800222
+source = "RM0456 r7 §11.8.37-§11.8.44 pp.569-585 (reset 0xFFFF FFFF, all defined bits set); reserved bits read 0 (policy P2); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7, D-RCC-8; spec.md RCC-024-smenr-reset"
+
+[[override]]
+reg = "RCC_APB2SMENR"
+reset = 0x00677800
+source = "RM0456 r7 §11.8.37-§11.8.44 pp.569-585 (reset 0xFFFF FFFF, all defined bits set); reserved bits read 0 (policy P2); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7, D-RCC-8; spec.md RCC-024-smenr-reset"
+
+[[override]]
+reg = "RCC_APB3SMENR"
+reset = 0x0030F8E2
+source = "RM0456 r7 §11.8.37-§11.8.44 pp.569-585 (reset 0xFFFF FFFF, all defined bits set); reserved bits read 0 (policy P2); crates/sim-periph-stm32/spec/rcc/decisions.md D-RCC-7, D-RCC-8; spec.md RCC-024-smenr-reset"
+
+# --- BDCR.LSIRDY: a read-only status flag (HW-CHECK, CONFLICT-RCC-17 decided 2026-10-29) --------------------------
+
+[[override]]
+reg = "RCC_BDCR"
+field = "LSIRDY"
+mode = "ro"
+source = "RM0456 r7 §11.8.49 bit 27 p.598 (text: \"set and cleared by hardware\"; the SVD and the bit table say rw); crates/sim-periph-stm32/spec/rcc/spec-acceptance-boot.md RCC-090-bdcr-dbp-gate (deviation from the SVD, HW-CHECK)"
+
+# --- What a system reset keeps: `survives` the model's reset kind `System` (model.md "Reset") ----------------------
+# A system reset sets every register to its reset value except the reset flags of RCC_CSR, RCC_CR.HSEBYP and HSEEXT,
+# and the backup domain (RCC-010-system-reset). RCC_BDCR's own reset is the backup-domain reset (BDRST, a stub), so it has no second kind.
+
+[[override]]
+reg = "RCC_BDCR"
+survives = ["System"]
+source = "RM0456 r7 §11.3.2 p.484 (\"A system reset sets all registers to their reset values except the reset flags in RCC_CSR, and the registers in the backup domain\"); §11.8.49 p.597 (\"Any internal or external reset does not have any effect on these bits\"); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset"
+
+[[override]]
+reg = "RCC_CSR"
+field = "OBLRSTF"
+survives = ["System"]
+source = "RM0456 r7 §11.3.2 p.484 (a system reset keeps the reset flags in RCC_CSR); §11.8.50 p.600 (\"Reset by system reset, except reset flags by power reset only\"), p.601 (OBLRSTF, cleared by RMVF); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset (CSR bits 31:25)"
+
+[[override]]
+reg = "RCC_CSR"
+field = "PINRSTF"
+survives = ["System"]
+source = "RM0456 r7 §11.3.2 p.484 (a system reset keeps the reset flags in RCC_CSR); §11.8.50 p.600 (\"Reset by system reset, except reset flags by power reset only\"), p.601 (PINRSTF, cleared by RMVF); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset (CSR bits 31:25)"
+
+[[override]]
+reg = "RCC_CSR"
+field = "BORRSTF"
+survives = ["System"]
+source = "RM0456 r7 §11.3.2 p.484 (a system reset keeps the reset flags in RCC_CSR); §11.8.50 p.600 (\"Reset by system reset, except reset flags by power reset only\"), p.600 (BORRSTF, cleared by RMVF); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset (CSR bits 31:25)"
+
+[[override]]
+reg = "RCC_CSR"
+field = "SFTRSTF"
+survives = ["System"]
+source = "RM0456 r7 §11.3.2 p.484 (a system reset keeps the reset flags in RCC_CSR); §11.8.50 p.600 (\"Reset by system reset, except reset flags by power reset only\"), p.600 (SFTRSTF, cleared by RMVF); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset (CSR bits 31:25)"
+
+[[override]]
+reg = "RCC_CSR"
+field = "IWDGRSTF"
+survives = ["System"]
+source = "RM0456 r7 §11.3.2 p.484 (a system reset keeps the reset flags in RCC_CSR); §11.8.50 p.600 (\"Reset by system reset, except reset flags by power reset only\"), p.600 (IWDGRSTF, cleared by RMVF); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset (CSR bits 31:25)"
+
+[[override]]
+reg = "RCC_CSR"
+field = "WWDGRSTF"
+survives = ["System"]
+source = "RM0456 r7 §11.3.2 p.484 (a system reset keeps the reset flags in RCC_CSR); §11.8.50 p.600 (\"Reset by system reset, except reset flags by power reset only\"), p.600 (WWDGRSTF, cleared by RMVF); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset (CSR bits 31:25)"
+
+[[override]]
+reg = "RCC_CSR"
+field = "LPWRRSTF"
+survives = ["System"]
+source = "RM0456 r7 §11.3.2 p.484 (a system reset keeps the reset flags in RCC_CSR); §11.8.50 p.600 (\"Reset by system reset, except reset flags by power reset only\"), p.600 (LPWRRSTF, cleared by RMVF); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset (CSR bits 31:25)"
+
+[[override]]
+reg = "RCC_CR"
+field = "HSEBYP"
+survives = ["System"]
+source = "RM0456 r7 §11.8.1 p.512 (\"HSEBYP and HSEEXT are cleared upon power-on reset. They are not affected upon other types of reset\"); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset; decisions.md \"System reset keeps CR.HSEBYP and CR.HSEEXT\""
+
+[[override]]
+reg = "RCC_CR"
+field = "HSEEXT"
+survives = ["System"]
+source = "RM0456 r7 §11.8.1 p.512 (\"HSEBYP and HSEEXT are cleared upon power-on reset. They are not affected upon other types of reset\"); crates/sim-periph-stm32/spec/rcc/spec.md RCC-010-system-reset; decisions.md \"System reset keeps CR.HSEBYP and CR.HSEEXT\""

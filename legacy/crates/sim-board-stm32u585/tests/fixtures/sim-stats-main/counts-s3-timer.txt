@@ -1,0 +1,15 @@
+blocks=6341
+chained=2244
+translations=95
+flushes=0
+slow_loads=15
+slow_stores=1024
+helper_calls=2002
+interpreted=6
+deliveries=2014
+mmio=1073
+timers=1025
+commits=2000
+flips=3
+page_learns=5
+slowed=0

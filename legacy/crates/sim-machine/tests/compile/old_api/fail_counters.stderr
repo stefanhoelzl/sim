@@ -1,0 +1,17 @@
+error[E0599]: no method named `counters` found for reference `&sim_machine::Machine` in the current scope
+ --> tests/compile/old_api/fail_counters.rs:3:15
+  |
+3 |     let _ = m.counters();
+  |               ^^^^^^^^ method not found in `&sim_machine::Machine`
+
+error[E0599]: no method named `jit_stats` found for reference `&sim_machine::Machine` in the current scope
+ --> tests/compile/old_api/fail_counters.rs:4:15
+  |
+4 |     let _ = m.jit_stats();
+  |               ^^^^^^^^^ method not found in `&sim_machine::Machine`
+
+error[E0599]: no method named `cache_counters` found for reference `&sim_machine::Machine` in the current scope
+ --> tests/compile/old_api/fail_counters.rs:5:15
+  |
+5 |     let _ = m.cache_counters();
+  |               ^^^^^^^^^^^^^^ method not found in `&sim_machine::Machine`

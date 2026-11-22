@@ -1,0 +1,33 @@
+[package]
+name = "fw"
+description = "The driver-module firmware: the embassy-rp glue that applies fw-core's decisions to the RP2350B."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "fw"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+fw-core.workspace = true
+fw-protocol.workspace = true
+embassy-futures.workspace = true
+# unstable-pac: the PAC's PIO, DMA, GPIO, and pad registers, whose reads and writes are safe (README "Decisions").
+embassy-rp = { version = "=0.10.0", features = ["rp235xb", "critical-section-impl", "time-driver", "unstable-pac"] }
+embassy-executor = { version = "=0.9.1", features = ["arch-cortex-m", "executor-thread"] }
+cortex-m-rt = "0.7"
+embassy-usb = { version = "0.6.0", default-features = false }
+embassy-time = "0.5.1"
+embassy-sync = "0.8.0"
+static_cell = "2.1.1"
+
+[lints]
+workspace = true
+
+# embassy-executor's `main` expands to cortex-m-rt's `#[entry]`, a use machete cannot see.
+[package.metadata.cargo-machete]
+ignored = ["cortex-m-rt"]

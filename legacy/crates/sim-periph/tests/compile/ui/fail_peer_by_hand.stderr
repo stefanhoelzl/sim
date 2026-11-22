@@ -1,0 +1,28 @@
+error[E0277]: `Sink` implements `Peer` by hand
+ --> tests/compile/ui/fail_peer_by_hand.rs:6:21
+  |
+6 | impl<F> Peer<F> for Sink {
+  |                     ^^^^ a hand-written `impl Peer`
+  |
+help: the trait `sim_periph::__private::PeerSeal` is not implemented for `Sink`
+ --> tests/compile/ui/fail_peer_by_hand.rs:4:1
+  |
+4 | struct Sink;
+  | ^^^^^^^^^^^
+  = note: a wire ends at a port handle, a pin net, or a host pin
+help: the following other types implement trait `sim_periph::__private::PeerSeal`
+ --> src/describe.rs
+  |
+  | impl<D: Description, V: InputEnd> crate::__private::PeerSeal for InputHandle<D, V> {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InputHandle<D, V>`
+  |
+  | impl<D: Description, C: WiredConnector> crate::__private::PeerSeal for ConnectorHandle<D, C> {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ConnectorHandle<D, C>`
+  |
+  | impl<D: Description, K> crate::__private::PeerSeal for PinHandle<D, K> {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `PinHandle<D, K>`
+note: required by a bound in `Peer`
+ --> src/describe.rs
+  |
+  | pub trait Peer<From>: crate::__private::PeerSeal {
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Peer`

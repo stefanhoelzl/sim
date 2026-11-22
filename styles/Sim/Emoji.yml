@@ -1,0 +1,12 @@
+# Writing guide "Core rules" (specs/writing-style.md): no emoji. The emoji blocks of Unicode (pictographs,
+# emoticons, transport, symbols and pictographs, the enclosed and regional-indicator supplements), the
+# miscellaneous symbols and dingbats blocks, and the emoji variation selector U+FE0F that turns a plain symbol into
+# an emoji. Raw scope: nowhere in the file. The box-drawing characters and the arrows of diagrams are not in these
+# blocks (gate statement 9 checks diagram blocks).
+extends: existence
+message: "'%s': no emoji"
+level: error
+scope: raw
+nonword: true
+tokens:
+  - '[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}]'

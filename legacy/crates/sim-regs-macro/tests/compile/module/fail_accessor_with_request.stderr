@@ -1,0 +1,5 @@
+error[E0599]: no method named `sr` found for reference `&__model::Model` in the current scope
+  --> tests/compile/module/fail_accessor_with_request.rs:23:44
+   |
+23 |         pub fn check(&self) -> bool { self.sr().full() }
+   |                                            ^^ method not found in `&__model::Model`

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hand-written fixture for the svd2regs stubs golden test: a peripheral with a secure alias and a second
+     instance (both derivedFrom it), and a debug block whose slot `stubs.toml` widens. -->
+<device schemaVersion="1.1">
+  <name>STUBS</name>
+  <version>1.0</version>
+  <description>Default Stub demo device</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <size>0x20</size>
+  <access>read-write</access>
+  <resetValue>0x0</resetValue>
+  <resetMask>0xFFFFFFFF</resetMask>
+  <peripherals>
+    <peripheral>
+      <name>UART1</name>
+      <baseAddress>0x40013800</baseAddress>
+      <addressBlock><offset>0x0</offset><size>0x400</size><usage>registers</usage></addressBlock>
+      <registers>
+        <register>
+          <name>CR</name><addressOffset>0x0</addressOffset><resetValue>0x8</resetValue>
+          <fields><field><name>EN</name><bitOffset>0</bitOffset><bitWidth>4</bitWidth></field></fields>
+        </register>
+        <register>
+          <name>SR</name><addressOffset>0x4</addressOffset><resetValue>0x3</resetValue>
+          <fields><field><name>RDY</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth><access>read-only</access></field></fields>
+        </register>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="UART1">
+      <name>SEC_UART1</name>
+      <baseAddress>0x50013800</baseAddress>
+    </peripheral>
+    <peripheral derivedFrom="UART1">
+      <name>UART2</name>
+      <baseAddress>0x40013C00</baseAddress>
+    </peripheral>
+    <peripheral>
+      <name>DBG</name>
+      <baseAddress>0xE0044000</baseAddress>
+      <addressBlock><offset>0x0</offset><size>0x8</size><usage>registers</usage></addressBlock>
+      <registers>
+        <register><name>IDCODE</name><addressOffset>0x0</addressOffset><resetValue>0x1234</resetValue><access>read-only</access></register>
+        <register><name>CR</name><addressOffset>0x4</addressOffset></register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

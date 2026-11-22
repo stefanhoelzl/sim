@@ -1,0 +1,11 @@
+error[E0599]: no method named `start` found for struct `Profiler<'m>` in the current scope
+ --> tests/compile/old_api/fail_window.rs:3:18
+  |
+3 |     m.profiler().start();
+  |                  ^^^^^ method not found in `Profiler<'_>`
+
+error[E0599]: no method named `stop` found for struct `Profiler<'m>` in the current scope
+ --> tests/compile/old_api/fail_window.rs:4:18
+  |
+4 |     m.profiler().stop();
+  |                  ^^^^ method not found in `Profiler<'_>`

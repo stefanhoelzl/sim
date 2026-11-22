@@ -1,0 +1,444 @@
+#!/usr/bin/env python3
+"""Project task runner.
+
+  ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
+  ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
+  ./x gate                             the statements that must hold for a tree to land; target/gate-summary.txt
+  ./x merge                            run the gate on this exact commit and push it to main as a fast-forward
+  ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the last review
+  ./x plan-check PLAN...               the plan's mechanical checks: part fields, users of removed symbols, deviations
+  ./x regs                             regenerate crates/sim-periph-stm32/src/regs/*.rs (SVD + overrides), src/u585*.rs
+  ./x docs-gen [--check]               regenerate the generated docs pages and sections; --check: compare only
+  ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
+  ./x vectors gen --class C --count N --seed S   L1: generate vectors, run Unicorn + QEMU, store agreeing ones
+  ./x vectors check                    L1: re-run all stored vectors on both oracles (oracle regression)
+  ./x vectors probe [--out FILE]       L1: oracle capability probes (FP, NOCP, stack limit)
+  ./x bench [--build] [OPTIONS]        competitor benchmark (tools/bench/README.md); --build: firmware only
+  ./x profile WORKLOAD... [OPTIONS]    callgrind cost per iteration in buckets (tools/bench/README.md)
+  ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
+  ./x perf-baseline                    recapture tools/gate/perf-baseline.json, the speed baseline of the gate
+
+The image tag is a content hash of the environment definition (env/Containerfile, env/versions.toml,
+env/python-requirements.lock, env/fetch.py). Any checkout - including old branches and worktrees - computes
+its own tag and gets the matching image; it is built only if missing.
+"""
+import fcntl, hashlib, json, os, pathlib, re, select, shlex, shutil, signal, subprocess, sys, tempfile, time, tomllib
+import uuid
+
+ROOT = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tools/gate"))
+import regsgen  # noqa: E402
+ENV_FILES = ["env/Containerfile", "env/versions.toml", "env/python-requirements.lock", "env/fetch.py"]
+CACHE = pathlib.Path.home() / ".cache" / "sim-dev"
+IMAGE = "localhost/sim-env"
+BENCH_MEMORY = "8g"  # fixed memory limit of the benchmark container
+GIT_TIMEOUT = 600  # seconds, of each git command of `./x merge` (a fetch or push talks to the remote)
+COMMIT_ID = re.compile(r"[0-9a-f]{40}")
+# The worktree's target/ is mounted here and is every build's CARGO_TARGET_DIR: build state naming the target
+# directory (CMake caches, generated sources, OUT_DIR paths in binaries) and the perf binaries are then the same in
+# every worktree.
+TARGET = "/target"
+
+
+def tag():
+    h = hashlib.sha256()
+    for f in ENV_FILES:
+        h.update(f.encode() + b"\0" + (ROOT / f).read_bytes() + b"\0")
+    return h.hexdigest()[:16]
+
+
+def image():
+    return f"{IMAGE}:{tag()}"
+
+
+def build():
+    subprocess.run([sys.executable, "-I", str(ROOT / "env/fetch.py")], check=True)
+    v = tomllib.loads((ROOT / "env/versions.toml").read_text())
+    r = v["rust"]
+    cmd = ["podman", "build", "-f", "env/Containerfile", "-t", image(),
+           "-v", f"{CACHE / 'dl'}:/dl:ro,Z",
+           "--build-arg", f"BASE_IMAGE={v['base']['image']}",
+           "--build-arg", f"RUST_VERSION={r['version']}",
+           "--build-arg", f"RUST_TARGETS={','.join(r['targets'])}",
+           "--build-arg", f"RUST_COMPONENTS={','.join(r['components'])}",
+           "--label", f"sim-env.tag={tag()}", "."]
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def ensure_image():
+    if subprocess.run(["podman", "image", "exists", image()]).returncode != 0:
+        print(f"building {image()} (once per environment definition)", file=sys.stderr)
+        build()
+
+
+def git_common_dir():
+    out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         cwd=ROOT, capture_output=True, text=True, check=True)
+    return pathlib.Path(out.stdout.strip())
+
+
+POLITE_PREFIX = ["nice", "-n", "19", "ionice", "-c3"]  # inside the container: a nice on the podman client would not reach it
+CPU_SHARES = 1024  # equal CPU weight of every polite container (podman --cpu-shares = cgroup v2 cpu.weight)
+
+
+def host_cores(cores):
+    """Cores the host keeps of `cores`: an eighth, at least 1."""
+    return max(cores // 8, 1)
+
+
+def host_memory(total):
+    """RAM bytes the host keeps of `total`: a quarter, at least 2 GiB."""
+    return max(total // 4, 2 << 30)
+
+
+def polite_cpus():
+    """CARGO_BUILD_JOBS of the polite containers: the cores minus the host's share, at least one."""
+    cores = os.cpu_count() or 1
+    return max(1, cores - host_cores(cores))
+
+
+def polite_memory_bytes(meminfo="/proc/meminfo"):
+    """--memory bytes of every polite container: host RAM minus the host's share, read at run time. cgroup v2 counts
+    the container's page cache against it, so build files cannot push the desktop into swap. A host whose RAM is at
+    most its own share refuses the run."""
+    with open(meminfo) as f:
+        total = next(int(line.split()[1]) * 1024 for line in f if line.startswith("MemTotal:"))
+    host = host_memory(total)
+    if total <= host:
+        sys.exit(f"host has {total / 2**30:g} GiB RAM; a run needs more than the host's share of {host / 2**30:g} GiB")
+    return total - host
+
+
+def run_in_env(argv, env=(), opts=(), share=True, low_priority=True):
+    sys.exit(run_in_env_code(argv, env, opts, share, low_priority))
+
+
+def run_in_env_code(argv, env=(), opts=(), share=True, low_priority=True):
+    """Run argv in the dev container; its exit code. See env_command."""
+    return run_container(*env_command(argv, env, opts, share, low_priority))
+
+
+def env_command(argv, env=(), opts=(), share=True, low_priority=True):
+    """(podman command, container name) of argv in the dev container. share: the container gets its share of the
+    machine (polite_memory_bytes, polite_cpus); low_priority: the processes run at the lowest CPU and I/O priority
+    (POLITE_PREFIX). Only the benchmark container opts out of both (it needs the whole machine), and `./x hw` out of the
+    priority (the tools' timeouts must not starve behind a gate)."""
+    mem = polite_memory_bytes() if share else None  # a small host refuses before anything starts
+    ensure_image()
+    (ROOT / "target").mkdir(exist_ok=True)  # bind mount source of TARGET
+    (CACHE / "cache").mkdir(parents=True, exist_ok=True)
+    # Shared SELinux label (z, not Z): several containers use the cache volume at the same time, and a
+    # private relabel by a new container revokes access for the ones already running.
+    mounts = [f"{ROOT}:{ROOT}:z", f"{ROOT / 'target'}:{TARGET}:z", f"{CACHE / 'cache'}:/cache:z"]
+    if (CACHE / "sources").is_dir():  # downloaded documents: untrusted data, read-only
+        mounts.append(f"{CACHE / 'sources'}:/sources:ro,z")
+    common = git_common_dir()
+    if not common.is_relative_to(ROOT):  # worktree: its git metadata lives in the main repo
+        mounts.append(f"{common}:{common}:z")
+    # --init: a reaper as PID 1, so orphaned children (mold, git) do not stay zombies. --name: the client removes
+    # the container when it is killed (run_container); podman does not stop a container whose client died.
+    name = f"sim-env-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    cmd = ["podman", "run", "--rm", "--init", "--name", name, "--userns=keep-id", "-w", str(ROOT), *opts]
+    if sys.stdin.isatty():
+        cmd.append("-it")
+    for m in mounts:
+        cmd += ["-v", m]
+    cmd += ["-e", f"CARGO_TARGET_DIR={TARGET}", "-e", "CARGO_HOME=/cache/cargo",
+            "-e", "SCCACHE_CACHE_SIZE=50G"]  # default 10 GiB evicts on a full cache
+    for e in env:
+        cmd += ["-e", e]
+    if share:
+        cmd += [f"--cpu-shares={CPU_SHARES}", f"--memory={mem}", f"--memory-swap={mem}"]  # no container swap
+        if not any(e.startswith("CARGO_BUILD_JOBS=") for e in env):
+            cmd += ["-e", f"CARGO_BUILD_JOBS={polite_cpus()}"]
+    cmd.append(image())
+    cmd += (POLITE_PREFIX if low_priority else []) + (argv or ["bash"])
+    return cmd, name
+
+
+CLIENT_END_TIMEOUT = 5  # seconds the client process has after SIGTERM before SIGKILL
+
+
+def run_container(cmd, name, relay=None):
+    """Run the podman command; if this client is terminated (SIGTERM, SIGINT, SIGHUP) or fails, remove the container
+    `name` so that it does not keep running without a client, then end the process: SIGTERM, and SIGKILL after
+    CLIENT_END_TIMEOUT. relay: called with the process, its stderr a pipe, until the pipe's end; without it, the
+    command writes to this stderr. Returns the exit code."""
+    def remove():
+        subprocess.run(["podman", "rm", "-f", "-t", "0", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=60)
+
+    def on_signal(signum, _frame):
+        sys.exit(128 + signum)  # the finally below removes the container
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, on_signal)
+    proc = subprocess.Popen(cmd, stderr=subprocess.PIPE if relay else None)
+    try:
+        if relay:
+            relay(proc)
+        return proc.wait()
+    finally:
+        if proc.poll() is None:  # leaving on a signal or an error: the container goes, then the podman client
+            remove()
+            proc.terminate()
+            try:
+                proc.wait(timeout=CLIENT_END_TIMEOUT)
+            except subprocess.TimeoutExpired:  # it ignores SIGTERM
+                proc.kill()
+                proc.wait()
+
+
+HW_LOCK = "fw-probe"  # the CodeHydra lock of the driver module (hardware/fw/README.md)
+# The checkout's own lock: CodeHydra's lock belongs to the workspace, but `ch lock run` releases it when its process
+# ends, so a second `./x hw` of the same checkout could lose fw-probe while the first still flashes.
+HW_CHECKOUT_LOCK = "target/hw.lock"
+HW_OPTS = ["-v", "/dev/bus/usb:/dev/bus/usb", "--security-opt", "label=disable"]
+# Runs under `ch lock run` on the host: marks the start in the status file, runs the podman command, records its exit
+# status. No status file after `ch` returns means `ch` did not run the command (lock refused or a `ch` error).
+HW_WRAPPER = 's=$1; shift; : > "$s"; "$@"; echo $? > "$s"'
+HW_START_TIMEOUT = 30  # seconds from starting `ch` to the wrapper's start mark; the started command has no limit
+HW_START_POLL = 0.05  # seconds between two looks for the start mark
+
+
+def hw_code(argv):
+    """`./x hw CMD`: CMD in the dev container with the host's USB devices, under the lock fw-probe and the checkout's
+    lock HW_CHECKOUT_LOCK; its exit code."""
+    ch = shutil.which("ch")
+    if ch is None:
+        print(f"x hw: no `ch` on the host; ./x hw runs under the CodeHydra lock {HW_LOCK}", file=sys.stderr)
+        return 1
+    try:
+        (ROOT / "target").mkdir(exist_ok=True)
+        lock = open(ROOT / HW_CHECKOUT_LOCK, "a")
+    except OSError as e:  # for example target/ is a file
+        print(f"x hw: {e.filename}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    with lock:  # the kernel releases the lock when this process ends, however
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"x hw: another ./x hw of this checkout holds {HW_CHECKOUT_LOCK}", file=sys.stderr)
+            return 1
+        return hw_locked_code(ch, argv)
+
+
+def hw_locked_code(ch, argv):
+    """hw_code once the checkout's lock is held. The status file is fresh per call, so one that a killed run left
+    never reads as this run's."""
+    cmd, name = env_command(argv, opts=HW_OPTS, low_priority=False)
+    with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="hw-") as tmp:
+        status = pathlib.Path(tmp) / "status"
+        relay = StartRelay(status)
+        try:
+            run_container([ch, "lock", "run", HW_LOCK, shlex.join(argv or ["bash"]), "--no-wait", "--",
+                           "sh", "-c", HW_WRAPPER, "sh", str(status), *cmd], name, relay)
+        except StartTimeout:
+            print(f"x hw: `ch lock run` did not start the command within {HW_START_TIMEOUT} s", file=sys.stderr)
+            return 1
+        if not status.exists():
+            print(f"x hw: lock {HW_LOCK} not taken: {relay.ch_error()}", file=sys.stderr)
+            return 1
+        relay.flush()  # held output of a start mark that appeared only after ch's stderr ended; usually nothing
+        if not (code := status.read_text().strip()):
+            print("x hw: the command ended without an exit status", file=sys.stderr)
+            return 1
+        return int(code)
+
+
+class StartTimeout(Exception):
+    """`ch` ran HW_START_TIMEOUT without starting the command; run_container's cleanup then ends it."""
+
+
+class StartRelay:
+    """Passes the stderr of `ch lock run` through once the command started (its status file exists) and holds back
+    what came before: `ch`'s own error, which hw_code turns into one line. Raises StartTimeout when the start takes
+    longer than HW_START_TIMEOUT, also when `ch` closes its stderr before the start and then neither exits nor starts
+    the command. The deadline bounds only the start: once the status file exists, the command runs without a limit."""
+    def __init__(self, started):
+        self.started, self.held = started, b""
+
+    def __call__(self, proc):
+        fd = proc.stderr.fileno()
+        deadline = time.monotonic() + HW_START_TIMEOUT
+        while not self.started.exists():
+            if (left := deadline - time.monotonic()) <= 0:
+                raise StartTimeout
+            if select.select([fd], [], [], min(left, HW_START_POLL))[0]:
+                if not (chunk := os.read(fd, 1 << 16)):
+                    return self.wait_exit(proc, deadline)  # ch's stderr ended before the start: a refusal or an error
+                self.held += chunk
+        self.flush()
+        while chunk := os.read(fd, 1 << 16):
+            sys.stderr.buffer.write(chunk)
+            sys.stderr.buffer.flush()
+
+    def wait_exit(self, proc, deadline):
+        """After ch's stderr ended: returns once ch exits or the command starts; run_container waits for the end."""
+        while not self.started.exists():
+            if (left := deadline - time.monotonic()) <= 0:
+                raise StartTimeout
+            try:
+                proc.wait(timeout=min(left, HW_START_POLL))
+                return
+            except subprocess.TimeoutExpired:
+                pass
+
+    def flush(self):
+        sys.stderr.buffer.write(self.held)
+        sys.stderr.buffer.flush()
+        self.held = b""
+
+    def ch_error(self):
+        """The `error` of ch's JSON error line, else its last line of text."""
+        lines = self.held.decode(errors="replace").strip().splitlines()
+        if not lines:
+            return "ch ran nothing and said nothing"
+        try:
+            return str(json.loads(lines[-1])["error"])
+        except (ValueError, KeyError, TypeError):
+            return lines[-1]
+
+
+def gate_code():
+    # SIM_ENV_IMAGE: the firmware statement locates this environment's corpus by its cache key (corpus/build.py --keys)
+    return run_in_env_code(["python3", "-I", str(ROOT / "tools/gate/gate.py")], env=[f"SIM_ENV_IMAGE={image()}"])
+
+
+def merge(root, run_gate):
+    """`./x merge`: (exit code, one line). Pushes as a fast-forward exactly the commit the gate ran on, or nothing. Any git
+    command that fails refuses: an empty HEAD would push `:refs/heads/main`, which deletes main."""
+    def git(*args):
+        try:
+            return subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  errors="replace", timeout=GIT_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(args, 124, "", f"timeout after {GIT_TIMEOUT} s")
+
+    def last_line(r):
+        lines = (r.stderr or r.stdout).strip().splitlines()
+        return lines[-1] if lines else f"exit {r.returncode}"
+
+    def tree():
+        """(HEAD, whether the tree is dirty), or (None, the refusal) when git cannot say."""
+        if (r := git("status", "--porcelain", "--untracked-files=normal")).returncode:
+            return None, f"merge refused: git status failed: {last_line(r)}"
+        dirty = r.stdout.strip() != ""
+        if (r := git("rev-parse", "HEAD")).returncode:
+            return None, f"merge refused: git rev-parse failed: {last_line(r)}"
+        head = r.stdout.strip()
+        if not COMMIT_ID.fullmatch(head):
+            return None, f"merge refused: HEAD is not a commit id: {head!r}"
+        return head, dirty
+
+    if (r := git("fetch", "origin")).returncode:
+        return 1, f"merge refused: fetch failed: {last_line(r)}"
+    commit, dirty = tree()
+    if commit is None:
+        return 1, dirty
+    if dirty:
+        return 1, "merge refused: uncommitted changes or untracked files"
+    r = git("merge-base", "--is-ancestor", "origin/main", "HEAD")
+    if r.returncode == 1:
+        return 1, "merge refused: HEAD does not contain origin/main; sync first"
+    if r.returncode:
+        return 1, f"merge refused: git merge-base failed: {last_line(r)}"
+    if code := run_gate():
+        return 1, f"merge refused: gate failed (exit {code}); nothing pushed"
+    head, dirty = tree()
+    if head is None:
+        return 1, dirty
+    if head != commit or dirty:
+        return 1, "merge refused: HEAD moved or the tree went dirty during the gate; nothing pushed"
+    if (r := git("push", "origin", f"{commit}:refs/heads/main")).returncode:
+        return 1, f"merge refused: push failed: {last_line(r)}; sync, gate, try again"
+    return 0, f"merged {commit}"
+
+
+def regs():
+    """Regenerate the register files (tools/gate/regsgen.py)."""
+    script, outs = regsgen.regen_script(ROOT)
+    run_in_env(["bash", "-c", script + "\necho regenerated: " + " ".join(outs)])
+
+
+PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'tools/bench/seccomp-perf.json'}", "--security-opt", "label=disable"]
+
+
+def bench(rest):
+    """Firmware build in the normal dev container; the benchmark itself in a container with a fixed memory
+    limit, no CPU quota, and a seccomp profile that additionally allows perf_event_open (only here). SELinux
+    labeling is disabled for this container: container_t may not open perf events."""
+    env = [f"SIM_ENV_IMAGE={image()}"]
+    if rest[:1] == ["--build"]:
+        run_in_env(["python3", "-I", str(ROOT / "bench/build.py"), *rest[1:]], env=env)
+    opts = ["--memory", BENCH_MEMORY, "--memory-swap", BENCH_MEMORY, *PERF_OPTS]
+    run_in_env(["python3", "-I", str(ROOT / "tools/bench/bench.py"), *rest], env=env, opts=opts, share=False, low_priority=False)
+
+
+def perf_command(rest):
+    """(argv, podman opts) of `./x perf ARGS`: perf in the perf-enabled container of `./x bench` (seccomp profile that
+    allows perf_event_open, no SELinux label). A polite container; user-space events only (host
+    perf_event_paranoid = 2)."""
+    if not rest:
+        sys.exit("usage: ./x perf stat|record|report|annotate|... ARGS (perf in the container; user-space events, e.g. -e instructions:u)")
+    return ["perf", *rest], PERF_OPTS
+
+
+def mutants_run(rest):
+    """`./x mutants --base REF`: tools/gate/mutants.py in a polite container. The scratch run directory is removed also
+    when the container is killed (SIGINT of this client removes the container at once)."""
+    import mutants  # noqa: E402 (standard library only; loaded when used)
+    try:
+        return run_in_env_code(["python3", "-I", str(ROOT / "tools/gate/mutants.py"), *rest])
+    finally:
+        mutants.sweep(ROOT / mutants.OUT)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return
+    cmd, rest = args[0], args[1:]
+    if cmd == "env":
+        if rest[:1] == ["--tag"]:
+            print(image())
+        elif rest[:1] == ["--build"]:
+            build()
+        else:
+            run_in_env(rest)
+    elif cmd == "hw":
+        sys.exit(hw_code(rest))
+    elif cmd == "gate" and not rest:
+        sys.exit(gate_code())
+    elif cmd == "merge" and not rest:
+        code, line = merge(ROOT, gate_code)
+        print(line, flush=True)
+        sys.exit(code)
+    elif cmd == "mutants":
+        sys.exit(mutants_run(rest))
+    elif cmd == "plan-check":  # on the host: the plan lives in the session scratchpad, which no container mounts
+        sys.exit(subprocess.run([sys.executable, "-I", str(ROOT / "tools/plan/plancheck.py"), *rest]).returncode)
+    elif cmd == "regs":
+        regs()
+    elif cmd == "docs-gen":  # builds the CLI binaries and the hardware listing: in the container
+        sys.exit(run_in_env_code(["python3", "-I", str(ROOT / "tools/docs/gen.py"), *rest]))
+    elif cmd == "corpus":
+        run_in_env(["python3", "-I", str(ROOT / "corpus/build.py"), *rest], env=[f"SIM_ENV_IMAGE={image()}"])
+    elif cmd == "vectors":
+        run_in_env(["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", *rest])
+    elif cmd == "bench":
+        bench(rest)
+    elif cmd == "profile":
+        run_in_env(["python3", "-I", str(ROOT / "tools/gate/cgprofile.py"), *rest])
+    elif cmd == "perf":
+        argv, opts = perf_command(rest)
+        run_in_env(argv, opts=opts)
+    elif cmd == "perf-baseline":
+        run_in_env(["python3", "-I", str(ROOT / "tools/gate/cgprofile.py"), "--write-baseline"])
+    else:
+        sys.exit(f"unknown command {cmd!r}; see ./x --help")
+
+
+if __name__ == "__main__":
+    main()

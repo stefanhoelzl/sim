@@ -1,0 +1,13 @@
+error[E0432]: unresolved import `sim_machine::Flatten`
+ --> tests/compile/build/fail_no_flatten.rs:2:5
+  |
+2 | use sim_machine::Flatten;
+  |     ^^^^^^^^^^^^^-------
+  |                  |
+  |                  no `Flatten` in the root
+  |
+help: consider importing this struct instead
+  |
+2 - use sim_machine::Flatten;
+2 + use std::iter::Flatten;
+  |

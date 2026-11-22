@@ -1,0 +1,10 @@
+# RUSTFX: fixture workspace of the end-to-end mutation run (tools/gate/test_mutants.py, rule G131a). The test copies it
+# into a temporary git repository; it is never built in place and is no member of the simulator workspace.
+[workspace]
+members = ["fx-periph", "fx-board", "fx-engine"]
+resolver = "3"
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false

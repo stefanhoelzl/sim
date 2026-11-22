@@ -1,0 +1,49 @@
+error[E0423]: cannot initialize a tuple struct which contains private fields
+ --> tests/compile/ui/fail_anchored_constructed_outside.rs:6:13
+  |
+6 |     let _ = Anchored(Clock::root());
+  |             ^^^^^^^^
+  |
+  = note: a struct named `Anchored` exists in another namespace
+note: constructor is not visible here due to private fields
+ --> src/time/clock.rs
+  |
+  | pub struct Anchored<T>(pub(super) T);
+  |                        ^^^^^^^^^^^^ private field
+help: you might have meant to use an associated function to build this type
+  |
+6 -     let _ = Anchored(Clock::root());
+6 +     let _ = Anchored::first(_);
+  |
+6 -     let _ = Anchored(Clock::root());
+6 +     let _ = Anchored::continued(_, _, _);
+  |
+6 -     let _ = Anchored(Clock::root());
+6 +     let _ = Anchored::stopped();
+  |
+6 -     let _ = Anchored(Clock::root());
+6 +     let _ = Anchored::fresh(_, _);
+  |
+  = and 1 other candidate
+
+error[E0624]: associated function `first` is private
+ --> tests/compile/ui/fail_anchored_constructed_outside.rs:7:23
+  |
+7 |     let _ = Anchored::first(Clock::root());
+  |                       ^^^^^ private associated function
+  |
+ ::: src/time/clock.rs
+  |
+  |     pub(crate) fn first(form: T) -> Self {
+  |     ------------------------------------ private associated function defined here
+
+error[E0624]: associated function `stopped` is private
+ --> tests/compile/ui/fail_anchored_constructed_outside.rs:8:32
+  |
+8 |     let _ = Anchored::<Clock>::stopped();
+  |                                ^^^^^^^ private associated function
+  |
+ ::: src/time/clock.rs
+  |
+  |     pub(crate) fn stopped() -> Self {
+  |     ------------------------------- private associated function defined here

@@ -1,0 +1,12 @@
+error[E0423]: cannot initialize a tuple struct which contains private fields
+ --> tests/compile/ui/fail_halted_constructed_outside.rs:5:25
+  |
+5 |     let _ = sim_periph::Halted(&mut registers);
+  |                         ^^^^^^
+  |
+  = note: a struct named `sim_periph::Halted` exists in another namespace
+note: constructor is not visible here due to private fields
+ --> src/core_instance.rs
+  |
+  | pub struct Halted<'a, R>(&'a mut R);
+  |                          ^^^^^^^^^ private field

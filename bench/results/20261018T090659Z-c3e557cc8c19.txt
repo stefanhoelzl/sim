@@ -1,0 +1,28 @@
+primary metric: cycles (median; ratio to qemu; CV)
+scenario      qemu                      renode                    unicorn                   ours                      
+----------------------------------------------------------------------------------------------------------------------
+S1-coremark   1.00x 1.75 Gc 4.0%!       9.78x 17.17 Gc 5.5%!      3.49x 6.13 Gc 5.8%!       N/A                       
+S2-const      1.00x 5.76 Gc 2.8%        7.45x 42.89 Gc 9.9%!      0.17x 0.96 Gc 8.2%!       N/A                       
+S2-ptr        1.00x 6.42 Gc 11.3%!      6.54x 42.00 Gc 5.2%!      0.15x 0.96 Gc 3.2%!       N/A                       
+S3-timer      1.00x 2.99 Gc 7.3%!       7.74x 23.13 Gc 16.2%!     N/A                       N/A                       
+S3-multitimer 1.00x 4.60 Gc 11.3%!      6.01x 27.66 Gc 3.4%!      N/A                       N/A                       
+S3-dma        1.00x 3.74 Gc 7.8%!       N/A                       N/A                       N/A                       
+S3-timdma     N/A                       N/A                       N/A                       N/A                       
+S4-startup    1.00x 0.20 Gc 18.3%!      43.92x 8.90 Gc 2.8%       0.61x 0.12 Gc 6.0%!       N/A                       
+
+N/A:
+  S1-coremark / ours: our simulator cannot run firmware yet (Phase A); the u585 firmware is built
+  S2-const / ours: our simulator cannot run firmware yet (Phase A); the u585 firmware is built
+  S2-ptr / ours: our simulator cannot run firmware yet (Phase A); the u585 firmware is built
+  S3-timer / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-timer / ours: our simulator cannot run firmware yet (Phase A); the u585 firmware is built
+  S3-multitimer / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-multitimer / ours: our simulator cannot run firmware yet (Phase A); the u585 firmware is built
+  S3-dma / renode: Renode 1.17.0 STM32LDMA has no memory-to-memory mode: CCR.MEM2MEM is reported as 'unhandled bits ... Value is 0x4AC3' and the channel waits for a peripheral request that never comes (renode-l552/S3-dma.elf hangs; checked 2026-10-18)
+  S3-dma / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-dma / ours: our simulator cannot run firmware yet (Phase A); the u585 firmware is built
+  S3-timdma / qemu: mps2-an505: CMSDK APB timers have no DMA request output and no PL081 request line is connected (QEMU 11.1.2 hw/arm/mps2-tz.c, hw/dma/pl080.c: peripheral flow control not implemented)
+  S3-timdma / renode: Renode 1.17.0 STM32_Timer: DIER.UDE/CCxDE are unimplemented tags; no timer DMA request reaches the DMAMUX
+  S3-timdma / unicorn: Unicorn is CPU-only: no timers, no DMA, no interrupt delivery
+  S3-timdma / ours: our simulator cannot run firmware yet (Phase A); the u585 firmware is built
+  S4-startup / ours: our simulator cannot run firmware yet (Phase A); the u585 firmware is built

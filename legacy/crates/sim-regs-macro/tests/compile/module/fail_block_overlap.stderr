@@ -1,0 +1,22 @@
+error: offset 0x18 is also covered by STATUS
+  --> tests/compile/module/fail_block_overlap.rs:7:13
+   |
+ 7 |             CR[4] @ 0x08 stride 0x10 reset 0x0 { EN @ 0 rw; }
+   |             ^^
+...
+12 | #[sim_regs_macro::model(regs = chan_regs)]
+   | ------------------------------------------ in this attribute macro expansion
+   |
+   = note: this error originates in the macro `chan_regs` which comes from the expansion of the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0433]: cannot find `__ChanBlock` in `super`
+  --> tests/compile/module/fail_block_overlap.rs:14:16
+   |
+14 |     pub struct Chan {}
+   |                ^^^^ could not find `__ChanBlock` in `super`
+
+error[E0425]: cannot find type `__ChanBlock` in this scope
+  --> tests/compile/module/fail_block_overlap.rs:14:16
+   |
+14 |     pub struct Chan {}
+   |                ^^^^ not found in this scope

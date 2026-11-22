@@ -1,0 +1,67 @@
+{
+  "id": "ldst_exclusive-s2-STL_T1-1",
+  "class": "ldst_exclusive",
+  "encoding": "STL_T1",
+  "insn": "e8c0 bfaf",
+  "initial": {
+    "regs": [
+      270560073,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271582916,
+      0,
+      269549310
+    ],
+    "xpsr": 16777216,
+    "mem": [
+      {
+        "addr": 270560072,
+        "data": "fe7fff7f1d000000"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "unaligned"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          270560073,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271582916,
+          0,
+          269549314
+        ],
+        "xpsr": 16777216,
+        "writes": [
+          {
+            "addr": 270560073,
+            "data": "00000000"
+          }
+        ]
+      }
+    }
+  }
+}

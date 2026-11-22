@@ -1,0 +1,23 @@
+# Determinism hygiene (specs/architecture/coding-guidelines.md). Exceptions need an #[expect] with a reason.
+# The model crates have their own clippy.toml (clippy reads the nearest one only): it repeats every entry of this file.
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "iteration order is non-deterministic; use BTreeMap or IndexMap" },
+  { path = "std::collections::HashSet", reason = "iteration order is non-deterministic; use BTreeSet or IndexSet" },
+  { path = "std::time::Instant", reason = "wall clock is forbidden in models; use sim_types::Instant" },
+  { path = "std::time::SystemTime", reason = "wall clock is forbidden in models; use sim_types::Instant" },
+]
+disallowed-methods = [
+  { path = "std::thread::spawn", reason = "no threads inside the machine; one host thread per machine" },
+  { path = "std::mem::ManuallyDrop::new", reason = "skips the drop of a guard (a register's RegMut writes its cell there), so the tracking misses the write; let the value drop" },
+  { path = "std::mem::forget", reason = "skips the drop of a guard (a register's RegMut writes its cell there), so the tracking misses the write; let the value drop" },
+  { path = "std::boxed::Box::leak", reason = "a leak skips the drop too; own or borrow the value (the tracking's thread buffers in sim-types leak with an expectation and its reason)" },
+]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# Complexity limits (specs/architecture/coding-guidelines.md, "Simple over clever"). The lints are errors via
+# [workspace.lints.clippy]; exceptions only via #[expect(clippy::..., reason = "...")].
+cognitive-complexity-threshold = 10
+too-many-lines-threshold = 60
+excessive-nesting-threshold = 4
+too-many-arguments-threshold = 5

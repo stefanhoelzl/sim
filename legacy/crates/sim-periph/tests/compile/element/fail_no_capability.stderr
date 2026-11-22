@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: `Nothing` is an element without a capability: implement at least one of Translate, Guard, Timing, Reconcile, Target, Shape, Observe
+ --> tests/compile/element/fail_no_capability.rs:4:10
+  |
+4 | #[derive(Element)]
+  |          ^^^^^^^ evaluation of `_` failed here

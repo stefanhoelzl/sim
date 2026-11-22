@@ -1,0 +1,8 @@
+error[E0599]: no method named `middleware` found for struct `Gtzc` in the current scope
+  --> tests/compile/module/fail_enum_position_has_no_middleware_handle.rs:37:35
+   |
+ 3 | #[sim_regs_macro::model]
+   | ------------------------ method `middleware` not found for this struct
+...
+37 |     let _ = gtzc::Gtzc::default().middleware();
+   |                                   ^^^^^^^^^^ method not found in `Gtzc`

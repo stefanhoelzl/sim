@@ -1,0 +1,11 @@
+error[E0616]: field `image` of struct `RegStorage` is private
+  --> tests/compile/module/fail_register_words_reached.rs:20:41
+   |
+20 |             let _ = self.__regs.storage.image.get(0);
+   |                                         ^^^^^ private field
+
+error[E0616]: field `image` of struct `RegStorage` is private
+  --> tests/compile/module/fail_register_words_reached.rs:21:33
+   |
+21 |             self.__regs.storage.image.set(0, 1);
+   |                                 ^^^^^ private field

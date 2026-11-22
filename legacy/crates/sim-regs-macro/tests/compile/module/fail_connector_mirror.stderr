@@ -1,0 +1,15 @@
+error[E0271]: type mismatch resolving `<Requester<Level> as Connector>::Mirror == Requester<Level>`
+  --> tests/compile/module/fail_connector_mirror.rs:33:16
+   |
+33 |     a.dma().to(b.dma());
+   |             -- ^^^^^^^ expected `Requester<Level>`, found `Handshake<Level>`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = note: expected struct `sim_periph::model::Requester<sim_periph::Level>`
+              found struct `sim_periph::model::Handshake<sim_periph::Level>`
+note: required by a bound in `ConnectorHandle::<D, C>::to`
+  --> $WORKSPACE/crates/sim-periph/src/describe.rs
+   |
+   |     pub fn to<T: Peer<Self>>(self, peer: T) {
+   |                  ^^^^^^^^^^ required by this bound in `ConnectorHandle::<D, C>::to`

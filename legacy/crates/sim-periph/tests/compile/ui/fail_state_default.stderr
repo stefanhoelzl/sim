@@ -1,0 +1,5 @@
+error[E0277]: the trait bound `State<u8>: Default` is not satisfied
+ --> tests/compile/ui/fail_state_default.rs:3:36
+  |
+3 |     let _: sim_periph::State<u8> = Default::default();
+  |                                    ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `State<u8>`

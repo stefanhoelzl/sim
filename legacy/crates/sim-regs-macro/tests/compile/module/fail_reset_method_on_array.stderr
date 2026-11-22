@@ -1,0 +1,5 @@
+error: a register array has no reset method
+  --> tests/compile/module/fail_reset_method_on_array.rs:15:17
+   |
+15 |         #[reset(CH)]
+   |                 ^^

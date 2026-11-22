@@ -1,0 +1,18 @@
+sim profile  out.pb.gz   sim 0.4.0 (a6a812c)   host AMD Ryzen 7 7840U, 16 cores
+firmware s3_timer.elf (38408 B, build-id 3f9c1e)   models 3   engine production
+emulated 2.000 s in 0.412 s host   real-time factor 4.85x   (4.92x without idle)
+profiling overhead ≈ 3.1 %
+
+host time, main thread                   ms      %
+  guest code  jit (est. split)        196.9   47.8  #######################
+              interp                    9.3    2.3  #
+  helpers                               4.8    1.2
+  translation                          12.0    2.9  #
+  mmio path (framework)                61.2   14.9  #######
+  models                               70.4   17.1  ########
+  timers / agenda                      18.1    4.4  ##
+  nvic (delivery, entry, return)       23.6    5.7  ##
+  reconcile                             9.9    2.4  #
+  idle (halted, host input)             5.8    1.4
+  other                                 0.0    0.0
+engine  blocks 21.4 M (interpreted 310.0 k)   translations 1912   code resets 1

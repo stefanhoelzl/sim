@@ -1,0 +1,15 @@
+[package]
+name = "sim-host"
+description = "Host platform ports (layer 0): the profiler's cycle counter, the CPU's name."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# default-features = false everywhere: only what is used (specs/architecture/dependencies.md "Details and edge cases").
+quanta = { version = "0.13", default-features = false }
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }

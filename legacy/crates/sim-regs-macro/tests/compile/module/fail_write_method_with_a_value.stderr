@@ -1,0 +1,5 @@
+error: a write method takes `fx`, its request, and its target's index, nothing else
+  --> tests/compile/module/fail_write_method_with_a_value.rs:15:26
+   |
+15 |         fn en(&mut self, en: bool) {
+   |                          ^^^^^^^^

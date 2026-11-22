@@ -1,0 +1,22 @@
+[package]
+name = "sim-cli"
+description = "The `sim` command line: `sim profile show`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "sim"
+path = "src/main.rs"
+
+[dependencies]
+sim-profile = { path = "../sim-profile" }
+
+[dev-dependencies]
+# `tests/profile_run.rs`: the profile a board binary writes, shown by `sim profile show`.
+sim-board-stm32u585 = { path = "../sim-board-stm32u585" }
+sim-loader = { path = "../sim-loader", features = ["test-elf"] }

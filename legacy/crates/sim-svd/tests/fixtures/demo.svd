@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hand-written fixture for the svd2regs golden test: every field mode, enumerated values, alternate
+     registers, a register without fields and a derived second instance. -->
+<device schemaVersion="1.1">
+  <name>DEMO</name>
+  <version>1.0</version>
+  <description>Demo device</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <size>0x20</size>
+  <access>read-write</access>
+  <resetValue>0x0</resetValue>
+  <resetMask>0xFFFFFFFF</resetMask>
+  <peripherals>
+    <peripheral>
+      <name>DEMO0</name>
+      <description>Demo peripheral</description>
+      <baseAddress>0x40010000</baseAddress>
+      <addressBlock><offset>0x0</offset><size>0x20</size><usage>registers</usage></addressBlock>
+      <registers>
+        <register>
+          <name>CTRL</name>
+          <description>Control register (see CTRL_ALT, enableMask)</description>
+          <addressOffset>0x0</addressOffset>
+          <resetValue>0x100</resetValue>
+          <fields>
+            <field>
+              <name>EN</name>
+              <description>Enable</description>
+              <bitOffset>0</bitOffset>
+              <bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>MODE</name>
+              <description>Operating mode</description>
+              <bitOffset>1</bitOffset>
+              <bitWidth>2</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>OFF</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>SLOW</name><value>1</value></enumeratedValue>
+                <enumeratedValue><name>FAST</name><value>2</value></enumeratedValue>
+                <enumeratedValue><name>RESERVED</name><isDefault>true</isDefault></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>SPEED</name>
+              <description>Bus speed</description>
+              <bitOffset>4</bitOffset>
+              <bitWidth>2</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>LOW</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>MID</name><value>1</value></enumeratedValue>
+                <enumeratedValue><name>HIGH</name><value>2</value></enumeratedValue>
+                <enumeratedValue><name>4X</name><value>3</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>PRESC</name>
+              <description>Prescaler</description>
+              <bitOffset>8</bitOffset>
+              <bitWidth>4</bitWidth>
+            </field>
+            <field>
+              <name>TAG</name>
+              <description>Tag</description>
+              <bitOffset>24</bitOffset>
+              <bitWidth>8</bitWidth>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>CTRL_ALT</name>
+          <description>Control register (second view)</description>
+          <alternateRegister>CTRL</alternateRegister>
+          <addressOffset>0x0</addressOffset>
+          <fields>
+            <field><name>EN</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>STATUS</name>
+          <description>Status register</description>
+          <addressOffset>0x4</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x1</resetValue>
+          <fields>
+            <field>
+              <name>READY</name>
+              <description>Ready</description>
+              <bitOffset>0</bitOffset>
+              <bitWidth>1</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>BUSY</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>IDLE</name><value>1</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field><name>ERR</name><description>Error (read clears)</description><bitOffset>1</bitOffset><bitWidth>1</bitWidth><readAction>clear</readAction></field>
+            <field><name>COUNT</name><description>Fill level</description><bitOffset>8</bitOffset><bitWidth>8</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>FLAGS</name>
+          <description>Event flags</description>
+          <addressOffset>0x8</addressOffset>
+          <fields>
+            <field><name>OVF</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth><modifiedWriteValues>oneToClear</modifiedWriteValues></field>
+            <field><name>SET</name><bitOffset>1</bitOffset><bitWidth>1</bitWidth><modifiedWriteValues>oneToSet</modifiedWriteValues></field>
+            <field><name>TGL</name><bitOffset>2</bitOffset><bitWidth>2</bitWidth><modifiedWriteValues>oneToToggle</modifiedWriteValues></field>
+            <field><name>ZC</name><bitOffset>4</bitOffset><bitWidth>1</bitWidth><modifiedWriteValues>zeroToClear</modifiedWriteValues></field>
+            <field><name>ARM</name><bitOffset>5</bitOffset><bitWidth>1</bitWidth><readAction>set</readAction></field>
+            <field><name>TYPE</name><bitOffset>8</bitOffset><bitWidth>3</bitWidth></field>
+            <field><name>SPARE</name><bitOffset>12</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>DATA</name>
+          <description>Data register</description>
+          <addressOffset>0xC</addressOffset>
+        </register>
+        <register>
+          <name>KEY</name>
+          <description>Key register</description>
+          <addressOffset>0x10</addressOffset>
+          <fields>
+            <field><name>LOCK</name><bitOffset>0</bitOffset><bitWidth>8</bitWidth><access>writeOnce</access></field>
+            <field><name>CFG</name><bitOffset>8</bitOffset><bitWidth>1</bitWidth><access>read-writeOnce</access></field>
+            <field><name>2ND</name><bitOffset>9</bitOffset><bitWidth>1</bitWidth><access>read-writeOnce</access></field>
+          </fields>
+        </register>
+        <register>
+          <name>CMD</name>
+          <description>Command register</description>
+          <addressOffset>0x14</addressOffset>
+          <access>write-only</access>
+          <fields>
+            <field><name>GO</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+            <field><name>ABORT</name><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="DEMO0">
+      <name>DEMO1</name>
+      <baseAddress>0x40010400</baseAddress>
+    </peripheral>
+    <peripheral derivedFrom="DEMO0">
+      <name>DEMO2</name>
+      <baseAddress>0x40010800</baseAddress>
+    </peripheral>
+  </peripherals>
+</device>

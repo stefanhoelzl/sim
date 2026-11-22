@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hand-written fixture for the svd2regs register-array golden test: a `dim` register array, a `dim`
+     register array named with an inner %s, and a `dim` cluster (per-channel register group) of three
+     registers, plus a derived second instance. -->
+<device schemaVersion="1.1">
+  <name>ARRAYS</name>
+  <version>1.0</version>
+  <description>Register array demo device</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <size>0x20</size>
+  <access>read-write</access>
+  <resetValue>0x0</resetValue>
+  <resetMask>0xFFFFFFFF</resetMask>
+  <peripherals>
+    <peripheral>
+      <name>DMA0</name>
+      <description>Demo DMA controller</description>
+      <baseAddress>0x40020000</baseAddress>
+      <addressBlock><offset>0x0</offset><size>0x400</size><usage>registers</usage></addressBlock>
+      <registers>
+        <register>
+          <name>CTRL</name>
+          <description>Global control</description>
+          <addressOffset>0x0</addressOffset>
+          <fields>
+            <field><name>EN</name><description>Enable</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <dim>4</dim>
+          <dimIncrement>0x4</dimIncrement>
+          <name>PRIO%s</name>
+          <description>Request priority</description>
+          <addressOffset>0x4</addressOffset>
+          <fields>
+            <field><name>LEVEL</name><description>Priority level</description><bitOffset>0</bitOffset><bitWidth>4</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <dim>2</dim>
+          <dimIncrement>0x8</dimIncrement>
+          <name>C%sDAR</name>
+          <description>Destination address</description>
+          <addressOffset>0x18</addressOffset>
+        </register>
+        <cluster>
+          <dim>3</dim>
+          <dimIncrement>0x10</dimIncrement>
+          <name>CH[%s]</name>
+          <description>Channel</description>
+          <addressOffset>0x40</addressOffset>
+          <register>
+            <name>CR</name>
+            <description>Channel control</description>
+            <addressOffset>0x0</addressOffset>
+            <fields>
+              <field><name>EN</name><description>Channel enable</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+              <field>
+                <name>DIR</name>
+                <description>Direction</description>
+                <bitOffset>1</bitOffset>
+                <bitWidth>1</bitWidth>
+                <enumeratedValues>
+                  <enumeratedValue><name>READ</name><value>0</value></enumeratedValue>
+                  <enumeratedValue><name>WRITE</name><value>1</value></enumeratedValue>
+                </enumeratedValues>
+              </field>
+            </fields>
+          </register>
+          <register>
+            <name>SR</name>
+            <description>Channel status</description>
+            <addressOffset>0x4</addressOffset>
+            <access>read-only</access>
+            <resetValue>0x2</resetValue>
+            <fields>
+              <field><name>TCF</name><description>Transfer complete</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>IDLE</name><description>Idle</description><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+            </fields>
+          </register>
+          <register>
+            <name>FCR</name>
+            <description>Channel flag clear</description>
+            <addressOffset>0x8</addressOffset>
+            <fields>
+              <field><name>TCF</name><description>Clear transfer complete</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth><modifiedWriteValues>oneToClear</modifiedWriteValues></field>
+            </fields>
+          </register>
+        </cluster>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="DMA0">
+      <name>DMA1</name>
+      <baseAddress>0x40020400</baseAddress>
+    </peripheral>
+  </peripherals>
+</device>

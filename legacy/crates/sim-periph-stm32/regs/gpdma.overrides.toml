@@ -1,0 +1,319 @@
+# GPDMA1 (STM32U585): corrections of the SVD (Keil STM32U5xx_DFP 3.2.0, STM32U585.svd).
+# Protected spec data: every entry cites its source (crates/sim-periph-stm32/spec/gpdma/spec.md, conflicts.md).
+# Regenerate src/regs/gpdma.rs with `./x regs`.
+# The SVD lists every channel register flat (C0LBAR .. C15LLR, TR3/BR2 for channels 12..15); the register names keep the
+# SVD prefix (GPDMA_C0CR, ...). SECCFGR and RCFGLOCKR (RAZ/WI while TZEN = 0, GPDMA-013-seccfgr-tzen0, GPDMA-015-rcfglockr-tzen0) are model behavior.
+
+[block]
+name = "Gpdma"
+instances = ["GPDMA1"]
+
+[[override]]
+reg = "GPDMA_C0TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C0TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C1TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C1TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C2TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C2TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C3TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C3TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C4TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C4TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C5TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C5TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C6TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C6TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C7TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C7TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C8TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C8TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C9TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C9TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C10TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C10TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C11TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C11TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C12TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C12TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C13TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C13TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C14TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C14TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C15TR1"
+field = "SSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (SSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+[[override]]
+reg = "GPDMA_C15TR1"
+field = "DSEC"
+remove = true
+source = "RM0456 r7 §17.8.10 pp.742-746 (DSEC: secure register bit, a secure write is ignored while SECx = 0); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-025-tr1-fields (CONFLICT-GPDMA-04: reads 0 and ignores writes while TZEN = 0)"
+
+# Register arrays (one hook per channel register, register-dsl.md "Register methods"): the flat channel registers
+# fold into one array per register, element n = channel n (first + n for the arrays of channels 12..15). BR1 and
+# LLR have another layout on channels 12..15, so they fold into two arrays each.
+# Each array names its channel type in the model: `Channel` (0..15), `LinearChannel` (0..11), `TwoDChannel`
+# (12..15); element 0 of a `TwoDChannel` array is channel 12.
+
+[[fold]]
+regs = "GPDMA_C%sLBAR"
+first = 0
+count = 16
+index = "Channel"
+name = "GPDMA_CxLBAR"
+source = "RM0456 r7 §17.8.6 pp.737-738, §17.8.20 Table 144 pp.763-764 (channel x at 0x50 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets"
+
+[[fold]]
+regs = "GPDMA_C%sFCR"
+first = 0
+count = 16
+index = "Channel"
+name = "GPDMA_CxFCR"
+source = "RM0456 r7 §17.8.7 pp.738-739, §17.8.20 Table 144 pp.763-764 (channel x at 0x5C + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets"
+
+[[fold]]
+regs = "GPDMA_C%sSR"
+first = 0
+count = 16
+index = "Channel"
+name = "GPDMA_CxSR"
+source = "RM0456 r7 §17.8.8 pp.739-740, §17.8.20 Table 144 pp.763-764 (channel x at 0x60 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets"
+
+[[fold]]
+regs = "GPDMA_C%sCR"
+first = 0
+count = 16
+index = "Channel"
+name = "GPDMA_CxCR"
+source = "RM0456 r7 §17.8.9 pp.740-742, §17.8.20 Table 144 pp.763-764 (channel x at 0x64 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets"
+
+[[fold]]
+regs = "GPDMA_C%sTR1"
+first = 0
+count = 16
+index = "Channel"
+name = "GPDMA_CxTR1"
+source = "RM0456 r7 §17.8.10 pp.742-746, §17.8.20 Table 144 pp.763-764 (channel x at 0x90 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets"
+
+[[fold]]
+regs = "GPDMA_C%sTR2"
+first = 0
+count = 16
+index = "Channel"
+name = "GPDMA_CxTR2"
+source = "RM0456 r7 §17.8.11 pp.746-749, §17.8.20 Table 144 pp.763-764 (channel x at 0x94 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets"
+
+[[fold]]
+regs = "GPDMA_C%sBR1"
+first = 0
+count = 12
+index = "LinearChannel"
+name = "GPDMA_CxBR1"
+source = "RM0456 r7 §17.8.12 pp.750-751, §17.8.20 Table 144 pp.763-764 (channel x at 0x98 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets, GPDMA-027-br1-fields"
+
+[[fold]]
+regs = "GPDMA_C%sBR1"
+first = 12
+count = 4
+index = "TwoDChannel"
+name = "GPDMA_CxBR1_2D"
+source = "RM0456 r7 §17.8.13 pp.751-753, §17.8.20 Table 144 pp.763-764 (channel x at 0x98 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets, GPDMA-027-br1-fields"
+
+[[fold]]
+regs = "GPDMA_C%sSAR"
+first = 0
+count = 16
+index = "Channel"
+name = "GPDMA_CxSAR"
+source = "RM0456 r7 §17.8.14 pp.754-755, §17.8.20 Table 144 pp.763-764 (channel x at 0x9C + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets"
+
+[[fold]]
+regs = "GPDMA_C%sDAR"
+first = 0
+count = 16
+index = "Channel"
+name = "GPDMA_CxDAR"
+source = "RM0456 r7 §17.8.15 p.756, §17.8.20 Table 144 pp.763-764 (channel x at 0xA0 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets"
+
+[[fold]]
+regs = "GPDMA_C%sTR3"
+first = 12
+count = 4
+index = "TwoDChannel"
+name = "GPDMA_CxTR3"
+source = "RM0456 r7 §17.8.16 p.757, §17.8.20 Table 144 pp.763-764 (channel x at 0xA4 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets, GPDMA-027-br1-fields"
+
+[[fold]]
+regs = "GPDMA_C%sBR2"
+first = 12
+count = 4
+index = "TwoDChannel"
+name = "GPDMA_CxBR2"
+source = "RM0456 r7 §17.8.17 p.758, §17.8.20 Table 144 pp.763-764 (channel x at 0xA8 + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets, GPDMA-027-br1-fields"
+
+[[fold]]
+regs = "GPDMA_C%sLLR"
+first = 0
+count = 12
+index = "LinearChannel"
+name = "GPDMA_CxLLR"
+source = "RM0456 r7 §17.8.18 pp.759-760, §17.8.20 Table 144 pp.763-764 (channel x at 0xCC + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets, GPDMA-028-llr-fields"
+
+[[fold]]
+regs = "GPDMA_C%sLLR"
+first = 12
+count = 4
+index = "TwoDChannel"
+name = "GPDMA_CxLLR_2D"
+source = "RM0456 r7 §17.8.19 pp.761-762, §17.8.20 Table 144 pp.763-764 (channel x at 0xCC + 0x80 * x); crates/sim-periph-stm32/spec/gpdma/spec.md GPDMA-004-channel-offsets, GPDMA-028-llr-fields"

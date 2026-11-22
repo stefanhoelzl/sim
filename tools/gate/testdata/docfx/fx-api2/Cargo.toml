@@ -1,0 +1,8 @@
+[package]
+name = "fx-api2"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

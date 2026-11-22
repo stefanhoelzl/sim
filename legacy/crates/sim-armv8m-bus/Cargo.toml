@@ -1,0 +1,13 @@
+[package]
+name = "sim-armv8m-bus"
+description = "The Armv8-M memory system on AHB5 (`Armv8mAhb5`): the attributes and errors of an Armv8-M access."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-periph = { path = "../sim-periph" }

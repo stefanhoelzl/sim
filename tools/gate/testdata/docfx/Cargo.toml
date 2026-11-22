@@ -1,0 +1,12 @@
+# DOCFX: the fixture workspace of the doc build of gate statement 9 (test_docs_api.py). Its lints mirror the real
+# workspace's: missing_docs is a warning here, the check denies it on the command line.
+[workspace]
+resolver = "3"
+members = ["fx-api", "fx-api2", "fx-other"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+
+[workspace.lints.rust]
+missing_docs = "warn"

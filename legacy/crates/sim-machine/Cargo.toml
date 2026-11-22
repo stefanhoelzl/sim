@@ -1,0 +1,37 @@
+[package]
+name = "sim-machine"
+description = "Machine descriptions, builder, slots, bus/memory map, executors, and run loop."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-periph = { path = "../sim-periph" }
+sim-ir = { path = "../sim-ir" }
+sim-isa = { path = "../sim-isa" }
+sim-engine = { path = "../sim-engine" }
+sim-host = { path = "../sim-host" }
+sim-profile = { path = "../sim-profile" }
+sim-machine-macro = { path = "../sim-machine-macro" }
+thiserror.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+allocation-counter.workspace = true
+proptest.workspace = true
+sim-time = { path = "../sim-time" }
+sim-cortex-m = { path = "../sim-cortex-m" }
+sim-isa-thumb = { path = "../sim-isa-thumb" }
+# The framework's anchoring and continuation (`sim_periph::time::check`) for the clocks the unit tests deliver.
+sim-periph = { path = "../sim-periph", features = ["check"] }
+sim-iface = { path = "../sim-iface" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+sim-periph-generic = { path = "../sim-periph-generic" }
+sim-semihost = { path = "../sim-semihost" }
+serde_json.workspace = true
+trybuild.workspace = true

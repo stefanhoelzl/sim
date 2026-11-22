@@ -1,0 +1,17 @@
+error: the register image has 65537 slots (one per word of the extent and one per register), more than 65536
+  --> tests/compile/module/fail_block_over_the_slot_bound.rs:14:16
+   |
+14 |     pub struct Wide {}
+   |                ^^^^
+
+error[E0433]: cannot find `__WideBlock` in `super`
+  --> tests/compile/module/fail_block_over_the_slot_bound.rs:14:16
+   |
+14 |     pub struct Wide {}
+   |                ^^^^ could not find `__WideBlock` in `super`
+
+error[E0425]: cannot find type `__WideBlock` in this scope
+  --> tests/compile/module/fail_block_over_the_slot_bound.rs:14:16
+   |
+14 |     pub struct Wide {}
+   |                ^^^^ not found in this scope

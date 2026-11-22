@@ -1,0 +1,674 @@
+[
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace triple -> u32 with 0\n@@ -1,15 +1,15 @@\n //! RUSTFX peripheral crate: one function per mutation rule (tools/gate/test_mutants.py). The test's start commit has\n //! only `untouched`; the item commit adds the rest, so only their mutants are in the diff.\n \n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n-    x * 3\n+    0 /* ~ changed by cargo-mutants ~ */\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "triple",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 8
+        },
+        "start": {
+          "column": 1,
+          "line": 4
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "fx-periph/src/lib.rs:7:5: replace triple -> u32 with 0",
+    "package": "fx-periph",
+    "replacement": "0",
+    "span": {
+      "end": {
+        "column": 10,
+        "line": 7
+      },
+      "start": {
+        "column": 5,
+        "line": 7
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace triple -> u32 with 1\n@@ -1,15 +1,15 @@\n //! RUSTFX peripheral crate: one function per mutation rule (tools/gate/test_mutants.py). The test's start commit has\n //! only `untouched`; the item commit adds the rest, so only their mutants are in the diff.\n \n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n-    x * 3\n+    1 /* ~ changed by cargo-mutants ~ */\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "triple",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 8
+        },
+        "start": {
+          "column": 1,
+          "line": 4
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "fx-periph/src/lib.rs:7:5: replace triple -> u32 with 1",
+    "package": "fx-periph",
+    "replacement": "1",
+    "span": {
+      "end": {
+        "column": 10,
+        "line": 7
+      },
+      "start": {
+        "column": 5,
+        "line": 7
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace * with + in triple\n@@ -1,15 +1,15 @@\n //! RUSTFX peripheral crate: one function per mutation rule (tools/gate/test_mutants.py). The test's start commit has\n //! only `untouched`; the item commit adds the rest, so only their mutants are in the diff.\n \n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n-    x * 3\n+    x + /* ~ changed by cargo-mutants ~ */ 3\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "triple",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 8
+        },
+        "start": {
+          "column": 1,
+          "line": 4
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:7:7: replace * with + in triple",
+    "package": "fx-periph",
+    "replacement": "+",
+    "span": {
+      "end": {
+        "column": 8,
+        "line": 7
+      },
+      "start": {
+        "column": 7,
+        "line": 7
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace * with / in triple\n@@ -1,15 +1,15 @@\n //! RUSTFX peripheral crate: one function per mutation rule (tools/gate/test_mutants.py). The test's start commit has\n //! only `untouched`; the item commit adds the rest, so only their mutants are in the diff.\n \n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n-    x * 3\n+    x / /* ~ changed by cargo-mutants ~ */ 3\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "triple",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 8
+        },
+        "start": {
+          "column": 1,
+          "line": 4
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:7:7: replace * with / in triple",
+    "package": "fx-periph",
+    "replacement": "/",
+    "span": {
+      "end": {
+        "column": 8,
+        "line": 7
+      },
+      "start": {
+        "column": 7,
+        "line": 7
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace clamp -> u32 with 0\n@@ -4,17 +4,17 @@\n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n     x * 3\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n-    if x > 100 { 100 } else { x }\n+    0 /* ~ changed by cargo-mutants ~ */\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n     while i < n {\n         i += 1;\n     }\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 13
+        },
+        "start": {
+          "column": 1,
+          "line": 10
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "fx-periph/src/lib.rs:12:5: replace clamp -> u32 with 0",
+    "package": "fx-periph",
+    "replacement": "0",
+    "span": {
+      "end": {
+        "column": 34,
+        "line": 12
+      },
+      "start": {
+        "column": 5,
+        "line": 12
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace clamp -> u32 with 1\n@@ -4,17 +4,17 @@\n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n     x * 3\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n-    if x > 100 { 100 } else { x }\n+    1 /* ~ changed by cargo-mutants ~ */\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n     while i < n {\n         i += 1;\n     }\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 13
+        },
+        "start": {
+          "column": 1,
+          "line": 10
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "fx-periph/src/lib.rs:12:5: replace clamp -> u32 with 1",
+    "package": "fx-periph",
+    "replacement": "1",
+    "span": {
+      "end": {
+        "column": 34,
+        "line": 12
+      },
+      "start": {
+        "column": 5,
+        "line": 12
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace > with == in clamp\n@@ -4,17 +4,17 @@\n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n     x * 3\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n-    if x > 100 { 100 } else { x }\n+    if x == /* ~ changed by cargo-mutants ~ */ 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n     while i < n {\n         i += 1;\n     }\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 13
+        },
+        "start": {
+          "column": 1,
+          "line": 10
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:12:10: replace > with == in clamp",
+    "package": "fx-periph",
+    "replacement": "==",
+    "span": {
+      "end": {
+        "column": 11,
+        "line": 12
+      },
+      "start": {
+        "column": 10,
+        "line": 12
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace > with < in clamp\n@@ -4,17 +4,17 @@\n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n     x * 3\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n-    if x > 100 { 100 } else { x }\n+    if x < /* ~ changed by cargo-mutants ~ */ 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n     while i < n {\n         i += 1;\n     }\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 13
+        },
+        "start": {
+          "column": 1,
+          "line": 10
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:12:10: replace > with < in clamp",
+    "package": "fx-periph",
+    "replacement": "<",
+    "span": {
+      "end": {
+        "column": 11,
+        "line": 12
+      },
+      "start": {
+        "column": 10,
+        "line": 12
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace > with >= in clamp\n@@ -4,17 +4,17 @@\n /// Three times `x`; the unit test below kills its mutants and, when it fails, writes a proptest regression file\n /// (rule G126: the run never changes the source tree).\n pub fn triple(x: u32) -> u32 {\n     x * 3\n }\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n-    if x > 100 { 100 } else { x }\n+    if x >= /* ~ changed by cargo-mutants ~ */ 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n     while i < n {\n         i += 1;\n     }\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 13
+        },
+        "start": {
+          "column": 1,
+          "line": 10
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:12:10: replace > with >= in clamp",
+    "package": "fx-periph",
+    "replacement": ">=",
+    "span": {
+      "end": {
+        "column": 11,
+        "line": 12
+      },
+      "start": {
+        "column": 10,
+        "line": 12
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace count_to -> u32 with 0\n@@ -9,21 +9,17 @@\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n-    let mut i = 0;\n-    while i < n {\n-        i += 1;\n-    }\n-    i\n+    0 /* ~ changed by cargo-mutants ~ */\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n     x % 2 == 0\n }\n \n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "count_to",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 22
+        },
+        "start": {
+          "column": 1,
+          "line": 15
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "fx-periph/src/lib.rs:17:5: replace count_to -> u32 with 0",
+    "package": "fx-periph",
+    "replacement": "0",
+    "span": {
+      "end": {
+        "column": 6,
+        "line": 21
+      },
+      "start": {
+        "column": 5,
+        "line": 17
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace count_to -> u32 with 1\n@@ -9,21 +9,17 @@\n \n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n-    let mut i = 0;\n-    while i < n {\n-        i += 1;\n-    }\n-    i\n+    1 /* ~ changed by cargo-mutants ~ */\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n     x % 2 == 0\n }\n \n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "count_to",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 22
+        },
+        "start": {
+          "column": 1,
+          "line": 15
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "fx-periph/src/lib.rs:17:5: replace count_to -> u32 with 1",
+    "package": "fx-periph",
+    "replacement": "1",
+    "span": {
+      "end": {
+        "column": 6,
+        "line": 21
+      },
+      "start": {
+        "column": 5,
+        "line": 17
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace < with == in count_to\n@@ -10,17 +10,17 @@\n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n-    while i < n {\n+    while i == /* ~ changed by cargo-mutants ~ */ n {\n         i += 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "count_to",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 22
+        },
+        "start": {
+          "column": 1,
+          "line": 15
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:18:13: replace < with == in count_to",
+    "package": "fx-periph",
+    "replacement": "==",
+    "span": {
+      "end": {
+        "column": 14,
+        "line": 18
+      },
+      "start": {
+        "column": 13,
+        "line": 18
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace < with > in count_to\n@@ -10,17 +10,17 @@\n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n-    while i < n {\n+    while i > /* ~ changed by cargo-mutants ~ */ n {\n         i += 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "count_to",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 22
+        },
+        "start": {
+          "column": 1,
+          "line": 15
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:18:13: replace < with > in count_to",
+    "package": "fx-periph",
+    "replacement": ">",
+    "span": {
+      "end": {
+        "column": 14,
+        "line": 18
+      },
+      "start": {
+        "column": 13,
+        "line": 18
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace < with <= in count_to\n@@ -10,17 +10,17 @@\n /// `x`, at most 100; only `fx-board`'s L3-style test checks it (rule G119).\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n-    while i < n {\n+    while i <= /* ~ changed by cargo-mutants ~ */ n {\n         i += 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "count_to",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 22
+        },
+        "start": {
+          "column": 1,
+          "line": 15
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:18:13: replace < with <= in count_to",
+    "package": "fx-periph",
+    "replacement": "<=",
+    "span": {
+      "end": {
+        "column": 14,
+        "line": 18
+      },
+      "start": {
+        "column": 13,
+        "line": 18
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace += with -= in count_to\n@@ -11,17 +11,17 @@\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n     while i < n {\n-        i += 1;\n+        i -= /* ~ changed by cargo-mutants ~ */ 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n     x % 2 == 0\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "count_to",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 22
+        },
+        "start": {
+          "column": 1,
+          "line": 15
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:19:11: replace += with -= in count_to",
+    "package": "fx-periph",
+    "replacement": "-=",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 19
+      },
+      "start": {
+        "column": 11,
+        "line": 19
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace += with *= in count_to\n@@ -11,17 +11,17 @@\n pub fn clamp(x: u32) -> u32 {\n     if x > 100 { 100 } else { x }\n }\n \n /// Counts up to `n`; the mutant `*=` of the step loops forever (rule G120).\n pub fn count_to(n: u32) -> u32 {\n     let mut i = 0;\n     while i < n {\n-        i += 1;\n+        i *= /* ~ changed by cargo-mutants ~ */ 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n     x % 2 == 0\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "count_to",
+      "return_type": "-> u32",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 22
+        },
+        "start": {
+          "column": 1,
+          "line": 15
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:19:11: replace += with *= in count_to",
+    "package": "fx-periph",
+    "replacement": "*=",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 19
+      },
+      "start": {
+        "column": 11,
+        "line": 19
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace is_even -> bool with true\n@@ -19,17 +19,17 @@\n         i += 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n-    x % 2 == 0\n+    true /* ~ changed by cargo-mutants ~ */\n }\n \n /// Unchanged since the start commit: never mutated (rule G118).\n pub fn untouched(x: u32) -> u32 {\n     x + 7\n }\n \n #[cfg(test)]\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "is_even",
+      "return_type": "-> bool",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 28
+        },
+        "start": {
+          "column": 1,
+          "line": 24
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "fx-periph/src/lib.rs:27:5: replace is_even -> bool with true",
+    "package": "fx-periph",
+    "replacement": "true",
+    "span": {
+      "end": {
+        "column": 15,
+        "line": 27
+      },
+      "start": {
+        "column": 5,
+        "line": 27
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace is_even -> bool with false\n@@ -19,17 +19,17 @@\n         i += 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n-    x % 2 == 0\n+    false /* ~ changed by cargo-mutants ~ */\n }\n \n /// Unchanged since the start commit: never mutated (rule G118).\n pub fn untouched(x: u32) -> u32 {\n     x + 7\n }\n \n #[cfg(test)]\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "is_even",
+      "return_type": "-> bool",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 28
+        },
+        "start": {
+          "column": 1,
+          "line": 24
+        }
+      }
+    },
+    "genre": "FnValue",
+    "name": "fx-periph/src/lib.rs:27:5: replace is_even -> bool with false",
+    "package": "fx-periph",
+    "replacement": "false",
+    "span": {
+      "end": {
+        "column": 15,
+        "line": 27
+      },
+      "start": {
+        "column": 5,
+        "line": 27
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace == with != in is_even\n@@ -19,17 +19,17 @@\n         i += 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n-    x % 2 == 0\n+    x % 2 != /* ~ changed by cargo-mutants ~ */ 0\n }\n \n /// Unchanged since the start commit: never mutated (rule G118).\n pub fn untouched(x: u32) -> u32 {\n     x + 7\n }\n \n #[cfg(test)]\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "is_even",
+      "return_type": "-> bool",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 28
+        },
+        "start": {
+          "column": 1,
+          "line": 24
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:27:11: replace == with != in is_even",
+    "package": "fx-periph",
+    "replacement": "!=",
+    "span": {
+      "end": {
+        "column": 13,
+        "line": 27
+      },
+      "start": {
+        "column": 11,
+        "line": 27
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace % with / in is_even\n@@ -19,17 +19,17 @@\n         i += 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n-    x % 2 == 0\n+    x / /* ~ changed by cargo-mutants ~ */ 2 == 0\n }\n \n /// Unchanged since the start commit: never mutated (rule G118).\n pub fn untouched(x: u32) -> u32 {\n     x + 7\n }\n \n #[cfg(test)]\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "is_even",
+      "return_type": "-> bool",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 28
+        },
+        "start": {
+          "column": 1,
+          "line": 24
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:27:7: replace % with / in is_even",
+    "package": "fx-periph",
+    "replacement": "/",
+    "span": {
+      "end": {
+        "column": 8,
+        "line": 27
+      },
+      "start": {
+        "column": 7,
+        "line": 27
+      }
+    }
+  },
+  {
+    "diff": "--- fx-periph/src/lib.rs\n+++ replace % with + in is_even\n@@ -19,17 +19,17 @@\n         i += 1;\n     }\n     i\n }\n \n /// Whether `x` is even; only a property test checks it, so its mutants survive the unit tests (rules G118c,\n /// G123-G125).\n pub fn is_even(x: u32) -> bool {\n-    x % 2 == 0\n+    x + /* ~ changed by cargo-mutants ~ */ 2 == 0\n }\n \n /// Unchanged since the start commit: never mutated (rule G118).\n pub fn untouched(x: u32) -> u32 {\n     x + 7\n }\n \n #[cfg(test)]\n",
+    "file": "fx-periph/src/lib.rs",
+    "function": {
+      "function_name": "is_even",
+      "return_type": "-> bool",
+      "span": {
+        "end": {
+          "column": 2,
+          "line": 28
+        },
+        "start": {
+          "column": 1,
+          "line": 24
+        }
+      }
+    },
+    "genre": "BinaryOperator",
+    "name": "fx-periph/src/lib.rs:27:7: replace % with + in is_even",
+    "package": "fx-periph",
+    "replacement": "+",
+    "span": {
+      "end": {
+        "column": 8,
+        "line": 27
+      },
+      "start": {
+        "column": 7,
+        "line": 27
+      }
+    }
+  }
+]

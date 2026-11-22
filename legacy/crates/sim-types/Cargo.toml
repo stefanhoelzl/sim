@@ -1,0 +1,20 @@
+[package]
+name = "sim-types"
+description = "Foundation newtypes: `Instant` (ps), `Ticks`, `Cycles`, `Addr`, `IrqNum`, `Hz`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc", "alloc_uninit", "zeroable_atomics", "zeroable_maybe_uninit", "min_const_generics"] }
+
+[dev-dependencies]
+allocation-counter.workspace = true
+serde_json.workspace = true
+trybuild.workspace = true

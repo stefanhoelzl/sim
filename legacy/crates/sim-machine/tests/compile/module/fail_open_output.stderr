@@ -1,0 +1,5 @@
+error[E0599]: no method named `clocked_by` found for struct `BusOutput<'a>` in the current scope
+  --> tests/compile/module/fail_open_output.rs:10:53
+   |
+10 |     let _ = matrix.output(0x2000_0000..0x2000_1000).clocked_by(hclk.clock());
+   |                                                     ^^^^^^^^^^ method not found in `BusOutput<'_>`

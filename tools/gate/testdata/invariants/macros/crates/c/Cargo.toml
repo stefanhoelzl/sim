@@ -1,0 +1,10 @@
+[package]
+name = "c"
+
+[features]
+default = ["fast"]
+fast = []
+eval = []
+
+[dev-dependencies]
+c = { path = ".", features = ["eval"] }

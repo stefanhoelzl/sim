@@ -1,0 +1,5 @@
+error: a generic element lists its capabilities, e.g. #[element(guard, timing)] (the trait probe cannot see through type parameters)
+ --> tests/compile/element/fail_generic_unlisted.rs:6:14
+  |
+6 | struct Window<T> {
+  |              ^^^

@@ -1,0 +1,35 @@
+error[E0369]: binary operation `<` cannot be applied to type `sim_periph::describe::PartId`
+ --> tests/compile/ui/fail_part_id_has_no_order.rs:8:15
+  |
+8 |     let _ = a < b;
+  |             - ^ - sim_periph::describe::PartId
+  |             |
+  |             sim_periph::describe::PartId
+  |
+note: `sim_periph::describe::PartId` does not implement `PartialOrd`
+ --> src/describe.rs
+  |
+  | pub struct PartId(u64);
+  | ^^^^^^^^^^^^^^^^^ `sim_periph::describe::PartId` is defined in another crate
+
+error[E0277]: the trait bound `sim_periph::describe::PartId: Hash` is not satisfied
+ --> tests/compile/ui/fail_part_id_has_no_order.rs:9:62
+  |
+9 |     let _: std::collections::HashSet<_> = [a, b].into_iter().collect();
+  |                                                              ^^^^^^^ the trait `Hash` is not implemented for `sim_periph::describe::PartId`
+  |
+help: the trait `FromIterator<T>` is conditionally implemented for `HashSet<T, S>`
+ --> $RUST/std/src/collections/hash/set.rs
+  |
+  | / impl<T, S> FromIterator<T> for HashSet<T, S>
+  | | where
+  | |     T: Eq + Hash,
+  | |             ---- unsatisfied requirement introduced here: `sim_periph::describe::PartId: Hash`
+  | |     S: BuildHasher + Default,
+  | |_____________________________^
+  = note: required for `HashSet<sim_periph::describe::PartId>` to implement `FromIterator<sim_periph::describe::PartId>`
+note: required by a bound in `collect`
+ --> $RUST/core/src/iter/traits/iterator.rs
+  |
+  |     fn collect<B: FromIterator<Self::Item>>(self) -> B
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Iterator::collect`

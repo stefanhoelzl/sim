@@ -1,0 +1,31 @@
+[package]
+name = "sim-periph-stm32"
+description = "STM32 peripheral IP models, organized by IP version."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# Test-only seam to the timelines the models implement themselves (`usart::check`), for the property tests of
+# `tests/props/`. This crate's own tests enable it through the self dev-dependency below.
+check = []
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-periph = { path = "../sim-periph" }
+sim-armv8m-bus = { path = "../sim-armv8m-bus" }
+sim-iface = { path = "../sim-iface" }
+sim-regs-macro = { path = "../sim-regs-macro" }
+serde.workspace = true
+
+[dev-dependencies]
+# The timeline checks (`sim_periph::time::check`) for the property tests of this crate's timelines.
+sim-periph = { path = "../sim-periph", features = ["check"] }
+sim-periph-stm32 = { path = ".", features = ["check"] }
+sim-machine = { path = "../sim-machine" }
+proptest.workspace = true
+serde_json.workspace = true

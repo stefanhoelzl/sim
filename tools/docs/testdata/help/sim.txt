@@ -1,0 +1,9 @@
+Usage: sim profile show <file> [--view <view>]
+
+Show a profile written by --profile (or any pprof file) as text.
+
+Options:
+  --view <view>   The view to show: summary, mmio, irq (default: summary).
+                  --view=<view> is the same.
+
+Exit status: 0, or 2 for a bad command line or an unreadable profile.

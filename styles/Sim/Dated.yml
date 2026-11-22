@@ -1,0 +1,12 @@
+# Writing guide "Core rules" (specs/writing-style.md): describe what is; no dates, no item IDs. History goes
+# to the commit message. Flags ISO dates, item IDs (`A-...`, `B-...`) and decision markers such as
+# "(human 2026-10-30)" (one alert for the whole marker). Prose only (code spans and blocks are not read).
+extends: existence
+message: "'%s': no dates, item IDs or decision markers; history goes to the decision log"
+level: error
+scope: text
+nonword: true
+tokens:
+  - '\(?\bhuman,?[ \t]+\d{4}-\d{2}-\d{2}\)?'
+  - '\b\d{4}-\d{2}-\d{2}\b'
+  - '\b[AB]-[a-z0-9]+(?:-[A-Za-z0-9]+)*\b'

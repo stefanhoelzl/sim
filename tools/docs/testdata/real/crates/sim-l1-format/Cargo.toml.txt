@@ -1,0 +1,14 @@
+[package]
+name = "sim-l1-format"
+description = "The L1 vector format (tests/vectors/README.md): state, vectors, loader and comparison shared by the generator and the simulator's own tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

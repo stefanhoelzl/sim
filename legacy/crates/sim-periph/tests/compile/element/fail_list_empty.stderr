@@ -1,0 +1,5 @@
+error: an element has at least one capability
+ --> tests/compile/element/fail_list_empty.rs:5:1
+  |
+5 | #[element()]
+  | ^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: an element lists its capabilities in one #[element(..)]
+ --> tests/compile/element/fail_list_second_attribute.rs:6:1
+  |
+6 | #[element(timing)]
+  | ^^^^^^^^^^^^^^^^^^

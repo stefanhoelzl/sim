@@ -1,0 +1,14 @@
+[package]
+name = "sim-semihost"
+description = "Arm semihosting host side."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+thiserror.workspace = true

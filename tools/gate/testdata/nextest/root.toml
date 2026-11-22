@@ -1,0 +1,22 @@
+# The root's .config/nextest.toml at 8684a0a46: comments left out, the filter of `props` cut to two of its terms (the
+# first keeps only `diff::` and `fuzz::`), and the override of `edges::` left out.
+[profile.default]
+slow-timeout = { period = "10s", terminate-after = 1 }
+junit.path = "junit.xml"  # gate: what tells a test that hit its limit from a wrong result (gate.py, nextest_with_retry)
+
+[profile.props]
+slow-timeout = { period = "60s", terminate-after = 3 }
+junit.path = "junit.xml"
+default-filter = '''
+  binary_id(sim-engine::jit) & (test(/^diff::/) | test(/^fuzz::/))
+  | binary(props)
+'''
+
+[[profile.props.overrides]]
+filter = 'binary_id(sim-engine::jit) & test(=diff::jit_matches_the_evaluator)'
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+[profile.compile]
+slow-timeout = { period = "60s", terminate-after = 3 }
+junit.path = "junit.xml"
+default-filter = "binary(compile)"

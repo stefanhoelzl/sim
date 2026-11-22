@@ -1,0 +1,5 @@
+error[E0599]: no variant, associated function, or constant named `Ignore` found for enum `sim_periph::regs::Unmapped` in the current scope
+ --> tests/compile/module/fail_unmapped_variant.rs:6:54
+  |
+6 | #[sim_regs_macro::model(regs = demo_regs, unmapped = Ignore)]
+  |                                                      ^^^^^^ variant, associated function, or constant not found in `sim_periph::regs::Unmapped`

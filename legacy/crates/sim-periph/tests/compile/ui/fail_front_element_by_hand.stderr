@@ -1,0 +1,47 @@
+error[E0277]: `Again` implements `FrontElement` by hand
+  --> tests/compile/ui/fail_front_element_by_hand.rs:30:5
+   |
+30 |     fn into_model(self) -> Self::Model {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a hand-written `impl FrontElement`
+   |
+help: the trait `sim_periph::__private::FrontElementSeal` is not implemented for `Again`
+  --> tests/compile/ui/fail_front_element_by_hand.rs:25:1
+   |
+25 | struct Again(gate::Gate);
+   | ^^^^^^^^^^^^
+   = note: a path element is a `#[model]` whose `Model` derives `#[derive(Element)]`
+help: the trait `sim_periph::__private::FrontElementSeal` is implemented for `<__model::Model as sim_periph::model::ModelDef>::Description`
+  --> tests/compile/ui/fail_front_element_by_hand.rs:13:14
+   |
+13 |     #[derive(Element)]
+   |              ^^^^^^^
+note: required by a bound in `FrontElement`
+  --> src/front.rs
+   |
+   | pub trait FrontElement: crate::__private::FrontElementSeal + Sized + 'static {
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FrontElement`
+   = note: this error originates in the derive macro `Element` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Again` implements `FrontElement` by hand
+  --> tests/compile/ui/fail_front_element_by_hand.rs:27:23
+   |
+27 | impl FrontElement for Again {
+   |                       ^^^^^ a hand-written `impl FrontElement`
+   |
+help: the trait `sim_periph::__private::FrontElementSeal` is not implemented for `Again`
+  --> tests/compile/ui/fail_front_element_by_hand.rs:25:1
+   |
+25 | struct Again(gate::Gate);
+   | ^^^^^^^^^^^^
+   = note: a path element is a `#[model]` whose `Model` derives `#[derive(Element)]`
+help: the trait `sim_periph::__private::FrontElementSeal` is implemented for `<__model::Model as sim_periph::model::ModelDef>::Description`
+  --> tests/compile/ui/fail_front_element_by_hand.rs:13:14
+   |
+13 |     #[derive(Element)]
+   |              ^^^^^^^
+note: required by a bound in `FrontElement`
+  --> src/front.rs
+   |
+   | pub trait FrontElement: crate::__private::FrontElementSeal + Sized + 'static {
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FrontElement`
+   = note: this error originates in the derive macro `Element` (in Nightly builds, run with -Z macro-backtrace for more info)

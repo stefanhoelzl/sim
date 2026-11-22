@@ -1,0 +1,9 @@
+primary metric: cycles (median; ratio to qemu; CV)
+scenario      ours                      qemu                      renode                    unicorn                   
+----------------------------------------------------------------------------------------------------------------------
+S1-coremark   4.90x 9.30 Gc 5.5%!       1.00x 1.90 Gc 2.2%        8.58x 16.29 Gc 20.6%!     3.09x 5.87 Gc 2.0%        
+
+ours / competitor (primary metric; below 1: ours is faster):
+S1-coremark   ours / qemu 4.90x, renode 0.57x, unicorn 1.58x
+
+N/A:

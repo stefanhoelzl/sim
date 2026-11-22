@@ -1,0 +1,18 @@
+[package]
+name = "sim-types"
+description = "Foundation newtypes: SimTime (ps), Ticks, Cycles, Addr, IrqNum, Hz."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+bytemuck.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

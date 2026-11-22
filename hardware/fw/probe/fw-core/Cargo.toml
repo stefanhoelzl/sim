@@ -1,0 +1,19 @@
+[package]
+name = "fw-core"
+description = "The decisions of the driver-module firmware, without hardware access: the bridge, the clocks, the USB identity, and the LED."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+fw-protocol.workspace = true
+embedded-hal-async.workspace = true
+embassy-futures.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+trybuild.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,442 @@
+# The Default Stubs of the STM32U585 (peripheral-model.md "Default stub"): every SVD peripheral the boards don't
+# model, as reset-value storage, so firmware that probes one reads its reset values instead of taking a bus fault.
+# `svd2regs --stubs` (`./x regs`) generates one `#[model]` per distinct layout into `src/u585_stubs.rs` and the
+# board's composite into `crates/sim-board-stm32u585/src/stubs_generated.rs`. Format: `crates/sim-svd/src/stubs.rs`.
+#
+# Not here: the peripherals the boards model (FLASH, ICACHE, PWR, RCC, GPDMA1, GPIOA to GPIOI, TIM2 to TIM4, USART1,
+# USART3, UART4, and their secure aliases) and the DCB (part of the core's window). Each entry with a secure alias
+# places the same registers at the IDAU alias, 0x1000_0000 above (memory-access.md "Aliases").
+#
+# A `slot` widens a peripheral whose SVD `addressBlock` is only its register span to the reference manual's
+# boundary-address slot, so an access inside the slot but beyond the registers reads 0 and is ignored (the stub's
+# words without a register are RAZ/WI) instead of taking a bus fault. The ADC1 slot (1 Kbyte at 0x4202_8000) is
+# shared with the common registers (ADC12 at +0x300), so ADC1 ends where ADC12 starts.
+#
+# A `[[stub.override]]` corrects the SVD where the reference manual differs, with its citation, in the format of the
+# block override files.
+#
+# EXTI and DBGMCU are stubs `Full` places itself (`composite = false`); the DBGMCU has no secure alias.
+
+[[stub]]
+name = "i2c1"
+instance = "I2C1"
+secure = "SEC_I2C1"
+
+[[stub]]
+name = "i2c2"
+instance = "I2C2"
+secure = "SEC_I2C2"
+
+[[stub]]
+name = "i2c3"
+instance = "I2C3"
+secure = "SEC_I2C3"
+
+[[stub]]
+name = "i2c4"
+instance = "I2C4"
+secure = "SEC_I2C4"
+
+[[stub]]
+name = "dcache"
+instance = "DCACHE"
+secure = "SEC_DCACHE"
+
+[[stub]]
+name = "iwdg"
+instance = "IWDG"
+secure = "SEC_IWDG"
+
+[[stub]]
+name = "lptim1"
+instance = "LPTIM1"
+secure = "SEC_LPTIM1"
+
+[[stub]]
+name = "lptim2"
+instance = "LPTIM2"
+secure = "SEC_LPTIM2"
+
+[[stub]]
+name = "lptim3"
+instance = "LPTIM3"
+secure = "SEC_LPTIM3"
+
+[[stub]]
+name = "lptim4"
+instance = "LPTIM4"
+secure = "SEC_LPTIM4"
+
+[[stub]]
+name = "gtzc1_mpcbb1"
+instance = "GTZC1_MPCBB1"
+secure = "SEC_GTZC1_MPCBB1"
+
+[[stub]]
+name = "gtzc1_mpcbb2"
+instance = "GTZC1_MPCBB2"
+secure = "SEC_GTZC1_MPCBB2"
+
+[[stub]]
+name = "gtzc1_mpcbb3"
+instance = "GTZC1_MPCBB3"
+secure = "SEC_GTZC1_MPCBB3"
+
+[[stub]]
+name = "gtzc1_tzic"
+instance = "GTZC1_TZIC"
+secure = "SEC_GTZC1_TZIC"
+
+[[stub]]
+name = "gtzc1_tzsc"
+instance = "GTZC1_TZSC"
+secure = "SEC_GTZC1_TZSC"
+
+[[stub]]
+name = "gtzc2_mpcbb4"
+instance = "GTZC2_MPCBB4"
+secure = "SEC_GTZC2_MPCBB4"
+
+[[stub]]
+name = "gtzc2_tzic"
+instance = "GTZC2_TZIC"
+secure = "SEC_GTZC2_TZIC"
+
+[[stub]]
+name = "gtzc2_tzsc"
+instance = "GTZC2_TZSC"
+secure = "SEC_GTZC2_TZSC"
+
+[[stub]]
+name = "rtc"
+instance = "RTC"
+secure = "SEC_RTC"
+
+[[stub]]
+name = "sai1"
+instance = "SAI1"
+secure = "SEC_SAI1"
+
+[[stub]]
+name = "sai2"
+instance = "SAI2"
+secure = "SEC_SAI2"
+
+[[stub]]
+name = "lpdma1"
+instance = "LPDMA1"
+secure = "SEC_LPDMA1"
+
+[[stub]]
+name = "spi1"
+instance = "SPI1"
+secure = "SEC_SPI1"
+
+[[stub]]
+name = "spi2"
+instance = "SPI2"
+secure = "SEC_SPI2"
+
+[[stub]]
+name = "spi3"
+instance = "SPI3"
+secure = "SEC_SPI3"
+
+[[stub]]
+name = "tim1"
+instance = "TIM1"
+secure = "SEC_TIM1"
+
+[[stub]]
+name = "tim8"
+instance = "TIM8"
+secure = "SEC_TIM8"
+
+[[stub]]
+name = "tim5"
+instance = "TIM5"
+secure = "SEC_TIM5"
+
+[[stub]]
+name = "tim15"
+instance = "TIM15"
+secure = "SEC_TIM15"
+
+[[stub]]
+name = "tim16"
+instance = "TIM16"
+secure = "SEC_TIM16"
+
+[[stub]]
+name = "tim17"
+instance = "TIM17"
+secure = "SEC_TIM17"
+
+[[stub]]
+name = "tim6"
+instance = "TIM6"
+secure = "SEC_TIM6"
+
+[[stub]]
+name = "tim7"
+instance = "TIM7"
+secure = "SEC_TIM7"
+
+[[stub]]
+name = "wwdg"
+instance = "WWDG"
+secure = "SEC_WWDG"
+
+[[stub]]
+name = "syscfg"
+instance = "SYSCFG"
+secure = "SEC_SYSCFG"
+
+[[stub]]
+name = "pka"
+instance = "PKA"
+secure = "SEC_PKA"
+slot = { size = 0x2000, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "octospi1"
+instance = "OCTOSPI1"
+secure = "SEC_OCTOSPI1"
+
+[[stub]]
+name = "octospi2"
+instance = "OCTOSPI2"
+secure = "SEC_OCTOSPI2"
+
+[[stub]]
+name = "lpuart1"
+instance = "LPUART1"
+secure = "SEC_LPUART1"
+
+[[stub]]
+name = "comp"
+instance = "COMP"
+secure = "SEC_COMP"
+
+[[stub]]
+name = "vrefbuf"
+instance = "VREFBUF"
+secure = "SEC_VREFBUF"
+
+[[stub]]
+name = "tsc"
+instance = "TSC"
+secure = "SEC_TSC"
+
+[[stub]]
+name = "ucpd1"
+instance = "UCPD1"
+secure = "SEC_UCPD1"
+
+[[stub]]
+name = "fdcan1_ram"
+instance = "FDCAN1_RAM"
+secure = "SEC_FDCAN1_RAM"
+
+[[stub]]
+name = "fdcan1"
+instance = "FDCAN1"
+secure = "SEC_FDCAN1"
+
+[[stub]]
+name = "crc"
+instance = "CRC"
+secure = "SEC_CRC"
+
+[[stub]]
+name = "crs"
+instance = "CRS"
+secure = "SEC_CRS"
+
+[[stub]]
+name = "usart2"
+instance = "USART2"
+secure = "SEC_USART2"
+
+[[stub]]
+name = "uart5"
+instance = "UART5"
+secure = "SEC_UART5"
+
+[[stub]]
+name = "hash"
+instance = "HASH"
+secure = "SEC_HASH"
+slot = { size = 0x400, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "tamp"
+instance = "TAMP"
+secure = "SEC_TAMP"
+
+[[stub]]
+name = "mdf1"
+instance = "MDF1"
+secure = "SEC_MDF1"
+
+[[stub]]
+name = "adf1"
+instance = "ADF1"
+secure = "SEC_ADF1"
+
+[[stub]]
+name = "lpgpio1"
+instance = "LPGPIO1"
+secure = "SEC_LPGPIO1"
+
+[[stub]]
+name = "octospim"
+instance = "OCTOSPIM"
+secure = "SEC_OCTOSPIM"
+slot = { size = 0x400, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "adc1"
+instance = "ADC1"
+secure = "SEC_ADC1"
+slot = { size = 0x300, cite = "RM0456 r7 §2.3.2 Table 6 p.146, §33.8 Table 321 p.1375" }
+
+[[stub]]
+name = "adc4"
+instance = "ADC4"
+secure = "SEC_ADC4"
+
+[[stub]]
+name = "adc12"
+instance = "ADC12"
+secure = "SEC_ADC12"
+slot = { size = 0x100, cite = "RM0456 r7 §2.3.2 Table 6 p.146, §33.8 Table 321 p.1375" }
+
+[[stub]]
+name = "fmc"
+instance = "FMC"
+secure = "SEC_FMC"
+
+[[stub]]
+name = "rng"
+instance = "RNG"
+secure = "SEC_RNG"
+slot = { size = 0x400, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "aes"
+instance = "AES"
+secure = "SEC_AES"
+slot = { size = 0x400, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "fmac"
+instance = "FMAC"
+secure = "SEC_FMAC"
+
+[[stub]]
+name = "cordic"
+instance = "CORDIC"
+secure = "SEC_CORDIC"
+
+[[stub]]
+name = "dac1"
+instance = "DAC1"
+secure = "SEC_DAC1"
+
+[[stub]]
+name = "sdmmc1"
+instance = "SDMMC1"
+secure = "SEC_SDMMC1"
+
+[[stub]]
+name = "sdmmc2"
+instance = "SDMMC2"
+secure = "SEC_SDMMC2"
+
+[[stub]]
+name = "opamp"
+instance = "OPAMP"
+secure = "SEC_OPAMP"
+
+[[stub]]
+name = "dlybos1"
+instance = "DLYBOS1"
+secure = "SEC_DLYBOS1"
+
+[[stub]]
+name = "dlybos2"
+instance = "DLYBOS2"
+secure = "SEC_DLYBOS2"
+
+[[stub]]
+name = "dlybsd1"
+instance = "DLYBSD1"
+secure = "SEC_DLYBSD1"
+
+[[stub]]
+name = "dlybsd2"
+instance = "DLYBSD2"
+secure = "SEC_DLYBSD2"
+
+[[stub]]
+name = "saes"
+instance = "SAES"
+secure = "SEC_SAES"
+slot = { size = 0x400, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "otg_fs"
+instance = "OTG_FS"
+secure = "SEC_OTG_FS"
+slot = { size = 0x8_0000, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "pssi"
+instance = "PSSI"
+secure = "SEC_PSSI"
+
+[[stub]]
+name = "otfdec1"
+instance = "OTFDEC1"
+secure = "SEC_OTFDEC1"
+slot = { size = 0x400, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "otfdec2"
+instance = "OTFDEC2"
+secure = "SEC_OTFDEC2"
+slot = { size = 0x400, cite = "RM0456 r7 §2.3.2 Table 6 p.146" }
+
+[[stub]]
+name = "dma2d"
+instance = "DMA2D"
+secure = "SEC_DMA2D"
+
+[[stub]]
+name = "ramcfg"
+instance = "RAMCFG"
+secure = "SEC_RAMCFG"
+
+[[stub]]
+name = "dcmi"
+instance = "DCMI"
+secure = "SEC_DCMI"
+
+[[stub]]
+name = "exti"
+instance = "EXTI"
+secure = "SEC_EXTI"
+composite = false
+
+[[stub]]
+name = "dbgmcu"
+instance = "DBGMCU"
+composite = false
+
+# The SVD marks AUTH_KEY read-only; the register is written with the authentication key (bits 31:0 `w`).
+[[stub.override]]
+reg = "DBGMCU_DBG_AUTH_HOST"
+field = "AUTH_KEY"
+mode = "wo"
+source = "RM0456 r7 §75.12.4 p.3622"

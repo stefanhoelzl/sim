@@ -1,0 +1,778 @@
+{
+ "schema": 1,
+ "created": "2026-10-20T21:10:56+00:00",
+ "commit": "c18b487e6db0d5e82927c93583e9f8226666e9c9",
+ "dirty": false,
+ "firmware": {
+  "cache_key": "b67c582f2714cf99345f20097c8270cc979394b74c97338338ebc6eba926d90c",
+  "gcc": "15.2.1",
+  "cflags": [
+   "-mcpu=cortex-m33",
+   "-mthumb",
+   "-mfloat-abi=soft",
+   "-O2",
+   "-g",
+   "-std=gnu11",
+   "-Wall",
+   "-Wextra",
+   "-Werror",
+   "-ffreestanding",
+   "-fno-common"
+  ],
+  "coremark": {
+   "repo": "https://github.com/eembc/coremark",
+   "commit": "1f483d5b8316753a742cbf5590caf5bd0a4e4777"
+  }
+ },
+ "reps": 7,
+ "method": {
+  "primary": "cycles",
+  "counters": "perf stat -e cycles:u,instructions:u (user space, all threads of the simulator)",
+  "fallback_reason": null,
+  "cpu_time": "wait4 rusage ru_utime + ru_stime of the run's process tree",
+  "pinning": "taskset -c 12,14 (one thread per physical core, no SMT sibling)",
+  "qemu_args": {
+   "S1/S2/S4": [
+    "-M",
+    "mps2-an505",
+    "-nographic",
+    "-monitor",
+    "none",
+    "-serial",
+    "null",
+    "-semihosting-config",
+    "enable=on,target=native"
+   ],
+   "S3": [
+    "-M",
+    "mps2-an505",
+    "-nographic",
+    "-monitor",
+    "none",
+    "-serial",
+    "null",
+    "-semihosting-config",
+    "enable=on,target=native",
+    "-icount",
+    "shift=0,align=off,sleep=off"
+   ]
+  },
+  "renode": "--disable-gui -P -1, stm32l552-bench.repl, SetGlobalAdvanceImmediately true",
+  "psi_max_avg10": 10.0,
+  "stall_max": 0.05,
+  "cv_unreliable": 0.03
+ },
+ "host": {
+  "cpu_model": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+  "kernel": "7.2.5-200.fc44.x86_64",
+  "logical_cpus": 16,
+  "pinned_cpus": [
+   12,
+   14
+  ],
+  "governor": "powersave",
+  "boost": "1",
+  "amd_pstate": "active",
+  "perf_event_paranoid": "2",
+  "memory_limit_bytes": 8589934592,
+  "loadavg_start": "7.04 7.46 5.67 3/3187 245",
+  "psi_cpu_start": "some avg10=16.02 avg60=5.68 avg300=4.91 total=40891219277\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0",
+  "versions": {
+   "qemu": "QEMU emulator version 11.1.2",
+   "renode": "Renode v1.17.0",
+   "unicorn_engine_crate": "2.1.3",
+   "arm_none_eabi_gcc": "15.2.1",
+   "perf": "perf version 6.12.113",
+   "python": "3.13.5"
+  },
+  "env_image": "localhost/sim-env:e02c98fafc824ca9"
+ },
+ "simulators": [
+  "ours",
+  "qemu",
+  "renode",
+  "unicorn"
+ ],
+ "scenarios": [
+  "S1-coremark"
+ ],
+ "scenario_descriptions": {
+  "S1-coremark": "CoreMark, 2000 iterations (CPU throughput)"
+ },
+ "na_reasons": {},
+ "cells": {
+  "S1-coremark": {
+   "ours": {
+    "target": "u585",
+    "na": null,
+    "elf": "u585/S1-coremark.elf",
+    "elf_sha256": "4e68205e504e3aedf995058022bbec6723e43592c6f10c6b6c611f4a6f7b11be",
+    "runs": [
+     {
+      "wall_s": 3.145184488967061,
+      "cpu_s": 3.1050530000000003,
+      "user_s": 2.989799,
+      "sys_s": 0.115254,
+      "maxrss_kb": 23840,
+      "cycles": 10483310054,
+      "instructions": 31300363499,
+      "returncode": 0,
+      "foreign_stall": 0.012987473435434393,
+      "host_psi_avg10": 6.82,
+      "rep": 0,
+      "waited_s": 34.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 2.4583750859601423,
+      "cpu_s": 2.4449520000000002,
+      "user_s": 2.376227,
+      "sys_s": 0.068725,
+      "maxrss_kb": 23816,
+      "cycles": 9437003955,
+      "instructions": 31300305382,
+      "returncode": 0,
+      "foreign_stall": 0.0011430314340752958,
+      "host_psi_avg10": 4.17,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 2.2008532349718735,
+      "cpu_s": 2.1908730000000003,
+      "user_s": 2.127219,
+      "sys_s": 0.063654,
+      "maxrss_kb": 23840,
+      "cycles": 8884440860,
+      "instructions": 31300293148,
+      "returncode": 0,
+      "foreign_stall": 0.0009369093618940711,
+      "host_psi_avg10": 2.91,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 2.3086276589892805,
+      "cpu_s": 2.2948,
+      "user_s": 2.219831,
+      "sys_s": 0.074969,
+      "maxrss_kb": 23724,
+      "cycles": 9297443456,
+      "instructions": 31300323717,
+      "returncode": 0,
+      "foreign_stall": 0.0013627143327986123,
+      "host_psi_avg10": 3.21,
+      "rep": 3,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 2.2040872600628063,
+      "cpu_s": 2.191779,
+      "user_s": 2.120918,
+      "sys_s": 0.070861,
+      "maxrss_kb": 23844,
+      "cycles": 9159850857,
+      "instructions": 31300304465,
+      "returncode": 0,
+      "foreign_stall": 0.0013529409901471081,
+      "host_psi_avg10": 6.1,
+      "rep": 4,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 2.292756584007293,
+      "cpu_s": 2.27758,
+      "user_s": 2.213079,
+      "sys_s": 0.064501,
+      "maxrss_kb": 23736,
+      "cycles": 9327203410,
+      "instructions": 31300348512,
+      "returncode": 0,
+      "foreign_stall": 0.0017921658272236935,
+      "host_psi_avg10": 3.25,
+      "rep": 5,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 2.2035238499520347,
+      "cpu_s": 2.190782,
+      "user_s": 2.115165,
+      "sys_s": 0.07561699999999999,
+      "maxrss_kb": 24008,
+      "cycles": 9080372670,
+      "instructions": 31300318732,
+      "returncode": 0,
+      "foreign_stall": 0.001746293783061963,
+      "host_psi_avg10": 5.71,
+      "rep": 6,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S1-coremark",
+      "target": "u585",
+      "iterations": "2000"
+     },
+     "output_tail": "2K performance run parameters for coremark.\nCoreMark Size    : 666\nTotal ticks      : 0\nTotal time (secs): 0\nERROR! Must execute for at least 10 secs for a valid result!\nIterations       : 2000\nCompiler version : GCC15.2.1 20251203\nCompiler flags   : -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -O2 -g -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fno-common\nMemory location  : STATIC\nseedcrc          : 0xe9f5\n[0]crclist       : 0xe714\n[0]crcmatrix     : 0x1fd7\n[0]crcstate      : 0x8e3a\n[0]crcfinal      : 0x4983\nErrors detected\nBENCH scenario=S1-coremark target=u585 iterations=2000\nBENCH-END ok\nSIM-STATS sim_ps=236741055750000 cpu_cycles=946964223 blocks=118542898 translations=1384 flushes=0 slow_loads=0 slow_stores=0 helper_calls=0 deliveries=1 mmio=229 timers=0 commits=1\n"
+    },
+    "sim_stats": {
+     "sim_ps": 236741055750000,
+     "cpu_cycles": 946964223,
+     "blocks": 118542898,
+     "translations": 1384,
+     "flushes": 0,
+     "slow_loads": 0,
+     "slow_stores": 0,
+     "helper_calls": 0,
+     "deliveries": 1,
+     "mmio": 229,
+     "timers": 0,
+     "commits": 1
+    },
+    "primary": {
+     "median": 9297443456,
+     "mad": 139560499,
+     "cv": 0.055284498196304266,
+     "n": 7,
+     "unreliable": true
+    },
+    "wall_s": {
+     "median": 2.292756584007293,
+     "mad": 0.08923273405525833,
+     "cv": 0.14171442606871382,
+     "n": 7,
+     "unreliable": true
+    },
+    "cpu_s": {
+     "median": 2.27758,
+     "mad": 0.08670699999999965,
+     "cv": 0.1384729089814609,
+     "n": 7,
+     "unreliable": true
+    },
+    "instructions": {
+     "median": 31300318732,
+     "mad": 14267,
+     "cv": 8.096135391220388e-07,
+     "n": 7,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 23840,
+     "mad": 24,
+     "cv": 0.003919703493839608,
+     "n": 7,
+     "unreliable": false
+    },
+    "guest_mips": null,
+    "realtime_factor": 103.2560793419346
+   },
+   "qemu": {
+    "target": "qemu-an505",
+    "na": null,
+    "elf": "qemu-an505/S1-coremark.elf",
+    "elf_sha256": "bf76cb6b2680ec495b080007c66f2e977ac6eab19992f7a26632acb0aa20500e",
+    "runs": [
+     {
+      "wall_s": 0.582568307989277,
+      "cpu_s": 0.5707589999999999,
+      "user_s": 0.5239659999999999,
+      "sys_s": 0.046793,
+      "maxrss_kb": 55888,
+      "cycles": 1898723614,
+      "instructions": 8285280825,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 6.82,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.577394982916303,
+      "cpu_s": 0.572997,
+      "user_s": 0.532303,
+      "sys_s": 0.040694,
+      "maxrss_kb": 58128,
+      "cycles": 2011660654,
+      "instructions": 8285298107,
+      "returncode": 0,
+      "foreign_stall": 0.0018150486772620853,
+      "host_psi_avg10": 4.17,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.5145600939868018,
+      "cpu_s": 0.511906,
+      "user_s": 0.47764399999999996,
+      "sys_s": 0.034262,
+      "maxrss_kb": 58052,
+      "cycles": 1921450584,
+      "instructions": 8285277230,
+      "returncode": 0,
+      "foreign_stall": 0.000569418428331357,
+      "host_psi_avg10": 2.91,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.5162417979445308,
+      "cpu_s": 0.513179,
+      "user_s": 0.46842,
+      "sys_s": 0.044759,
+      "maxrss_kb": 58040,
+      "cycles": 1909033686,
+      "instructions": 8285300792,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 3.21,
+      "rep": 3,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.493776433984749,
+      "cpu_s": 0.491453,
+      "user_s": 0.444665,
+      "sys_s": 0.046787999999999996,
+      "maxrss_kb": 53504,
+      "cycles": 1896291514,
+      "instructions": 8285275822,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 6.1,
+      "rep": 4,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.5297877480043098,
+      "cpu_s": 0.525543,
+      "user_s": 0.46918899999999997,
+      "sys_s": 0.056353999999999994,
+      "maxrss_kb": 53860,
+      "cycles": 1894046418,
+      "instructions": 8285286581,
+      "returncode": 0,
+      "foreign_stall": 0.001117428634826006,
+      "host_psi_avg10": 3.25,
+      "rep": 5,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 0.49912639101967216,
+      "cpu_s": 0.49634999999999996,
+      "user_s": 0.45598299999999997,
+      "sys_s": 0.040367,
+      "maxrss_kb": 57652,
+      "cycles": 1898326704,
+      "instructions": 8285269762,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 5.71,
+      "rep": 6,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S1-coremark",
+      "target": "qemu-an505",
+      "iterations": "2000"
+     },
+     "output_tail": "2K performance run parameters for coremark.\nCoreMark Size    : 666\nTotal ticks      : 0\nTotal time (secs): 0\nERROR! Must execute for at least 10 secs for a valid result!\nIterations       : 2000\nCompiler version : GCC15.2.1 20251203\nCompiler flags   : -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -O2 -g -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fno-common\nMemory location  : STATIC\nseedcrc          : 0xe9f5\n[0]crclist       : 0xe714\n[0]crcmatrix     : 0x1fd7\n[0]crcstate      : 0x8e3a\n[0]crcfinal      : 0x4983\nErrors detected\nBENCH scenario=S1-coremark target=qemu-an505 iterations=2000\nBENCH-END ok\n"
+    },
+    "primary": {
+     "median": 1898723614,
+     "mad": 4677196,
+     "cv": 0.02197719117268463,
+     "n": 7,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 0.5162417979445308,
+     "mad": 0.01711540692485869,
+     "cv": 0.067533505523855,
+     "n": 7,
+     "unreliable": true
+    },
+    "cpu_s": {
+     "median": 0.513179,
+     "mad": 0.016829000000000094,
+     "cv": 0.0632790105817358,
+     "n": 7,
+     "unreliable": true
+    },
+    "instructions": {
+     "median": 8285280825,
+     "mad": 5756,
+     "cv": 1.4049330468894309e-06,
+     "n": 7,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 57652,
+     "mad": 476,
+     "cv": 0.03620429443210006,
+     "n": 7,
+     "unreliable": true
+    },
+    "guest_mips": null,
+    "realtime_factor": null
+   },
+   "renode": {
+    "target": "renode-l552",
+    "na": null,
+    "elf": "renode-l552/S1-coremark.elf",
+    "elf_sha256": "897949fc69478e3fc76d7e098966587fd9f8db646d2d1be5d40ef458e21d66e6",
+    "runs": [
+     {
+      "wall_s": 4.3236163220135495,
+      "cpu_s": 5.407935999999999,
+      "user_s": 4.631803,
+      "sys_s": 0.776133,
+      "maxrss_kb": 291204,
+      "cycles": 17154223981,
+      "instructions": 30552066584,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 5.11,
+      "guest_instructions": 558946645,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 3.814548684982583,
+      "cpu_s": 4.953805999999999,
+      "user_s": 4.287627,
+      "sys_s": 0.666179,
+      "maxrss_kb": 291172,
+      "cycles": 16261013128,
+      "instructions": 30557247856,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 2.79,
+      "guest_instructions": 558946645,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 3.4793641620781273,
+      "cpu_s": 4.237554,
+      "user_s": 3.6011480000000002,
+      "sys_s": 0.6364059999999999,
+      "maxrss_kb": 290812,
+      "cycles": 14595559001,
+      "instructions": 30335150076,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 2.13,
+      "guest_instructions": 558946645,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 7.525153675000183,
+      "cpu_s": 8.405856,
+      "user_s": 7.549249,
+      "sys_s": 0.856607,
+      "maxrss_kb": 294608,
+      "cycles": 25405275356,
+      "instructions": 31565270095,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 15.46,
+      "guest_instructions": 558946645,
+      "rep": 3,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 3.489800430019386,
+      "cpu_s": 4.581303,
+      "user_s": 3.8110749999999998,
+      "sys_s": 0.7702279999999999,
+      "maxrss_kb": 290796,
+      "cycles": 15955478331,
+      "instructions": 30628667924,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 4.63,
+      "guest_instructions": 558946645,
+      "rep": 4,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 3.8104796790285036,
+      "cpu_s": 4.762195,
+      "user_s": 3.990064,
+      "sys_s": 0.772131,
+      "maxrss_kb": 290820,
+      "cycles": 16366597124,
+      "instructions": 30614395402,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 3.27,
+      "guest_instructions": 558946645,
+      "rep": 5,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 3.5969400689937174,
+      "cpu_s": 4.726905,
+      "user_s": 3.97453,
+      "sys_s": 0.752375,
+      "maxrss_kb": 291464,
+      "cycles": 16285619352,
+      "instructions": 30543870219,
+      "returncode": 0,
+      "foreign_stall": 0.0,
+      "host_psi_avg10": 4.01,
+      "guest_instructions": 558946645,
+      "rep": 6,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 0,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S1-coremark",
+      "target": "renode-l552",
+      "iterations": "2000"
+     },
+     "output_tail": "2K performance run parameters for coremark.\nCoreMark Size    : 666\nTotal ticks      : 0\nTotal time (secs): 0\nERROR! Must execute for at least 10 secs for a valid result!\nIterations       : 2000\nCompiler version : GCC15.2.1 20251203\nCompiler flags   : -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -O2 -g -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fno-common\nMemory location  : STATIC\nseedcrc          : 0xe9f5\n[0]crclist       : 0xe714\n[0]crcmatrix     : 0x1fd7\n[0]crcstate      : 0x8e3a\n[0]crcfinal      : 0x4983\nErrors detected\nBENCH scenario=S1-coremark target=renode-l552 iterations=2000\nBENCH-END ok\n"
+    },
+    "guest_instructions": 558946645,
+    "primary": {
+     "median": 16285619352,
+     "mad": 330141021,
+     "cv": 0.20643250815254047,
+     "n": 7,
+     "unreliable": true
+    },
+    "wall_s": {
+     "median": 3.8104796790285036,
+     "mad": 0.3206792490091175,
+     "cv": 0.33903516266525285,
+     "n": 7,
+     "unreliable": true
+    },
+    "cpu_s": {
+     "median": 4.762195,
+     "mad": 0.1916109999999991,
+     "cv": 0.26746160332999264,
+     "n": 7,
+     "unreliable": true
+    },
+    "instructions": {
+     "median": 30557247856,
+     "mad": 57147546,
+     "cv": 0.013031087544512834,
+     "n": 7,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 291172,
+     "mad": 352,
+     "cv": 0.004700198252881928,
+     "n": 7,
+     "unreliable": false
+    },
+    "guest_mips": 146.68668831282304,
+    "realtime_factor": null
+   },
+   "unicorn": {
+    "target": "unicorn",
+    "na": null,
+    "elf": "unicorn/S1-coremark.elf",
+    "elf_sha256": "77d745a9cec434a4a59d4d4e07d9c2752099e80c6a234935676ed115398997ad",
+    "runs": [
+     {
+      "wall_s": 1.5751132980221882,
+      "cpu_s": 1.56518,
+      "user_s": 1.553277,
+      "sys_s": 0.011902999999999999,
+      "maxrss_kb": 18660,
+      "cycles": 6134245386,
+      "instructions": 22321891152,
+      "returncode": 0,
+      "foreign_stall": 0.01394629835681227,
+      "host_psi_avg10": 5.09,
+      "rep": 0,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.4189694450469688,
+      "cpu_s": 1.413496,
+      "user_s": 1.404303,
+      "sys_s": 0.009193,
+      "maxrss_kb": 18628,
+      "cycles": 5771889849,
+      "instructions": 22321893266,
+      "returncode": 0,
+      "foreign_stall": 0.0006032547092454594,
+      "host_psi_avg10": 3.55,
+      "rep": 1,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.3908633859828115,
+      "cpu_s": 1.385143,
+      "user_s": 1.374836,
+      "sys_s": 0.010307,
+      "maxrss_kb": 18412,
+      "cycles": 5793067092,
+      "instructions": 22321889188,
+      "returncode": 0,
+      "foreign_stall": 0.0007125070729356642,
+      "host_psi_avg10": 3.92,
+      "rep": 2,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.4337836919585243,
+      "cpu_s": 1.408258,
+      "user_s": 1.372604,
+      "sys_s": 0.035654,
+      "maxrss_kb": 18852,
+      "cycles": 5852383647,
+      "instructions": 22321886012,
+      "returncode": 0,
+      "foreign_stall": 0.0012407729352604897,
+      "host_psi_avg10": 7.45,
+      "rep": 3,
+      "waited_s": 8.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.412780779064633,
+      "cpu_s": 1.405522,
+      "user_s": 1.391022,
+      "sys_s": 0.014499999999999999,
+      "maxrss_kb": 18632,
+      "cycles": 5866496891,
+      "instructions": 22321887297,
+      "returncode": 0,
+      "foreign_stall": 0.0016556001006388223,
+      "host_psi_avg10": 3.97,
+      "rep": 4,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.427824427955784,
+      "cpu_s": 1.409931,
+      "user_s": 1.401958,
+      "sys_s": 0.007973,
+      "maxrss_kb": 18580,
+      "cycles": 5894331369,
+      "instructions": 22321886719,
+      "returncode": 0,
+      "foreign_stall": 0.00188818733397065,
+      "host_psi_avg10": 6.97,
+      "rep": 5,
+      "waited_s": 10.0,
+      "pressure_flag": false
+     },
+     {
+      "wall_s": 1.3997171270893887,
+      "cpu_s": 1.3917959999999998,
+      "user_s": 1.37892,
+      "sys_s": 0.012875999999999999,
+      "maxrss_kb": 18532,
+      "cycles": 5873283170,
+      "instructions": 22321888771,
+      "returncode": 0,
+      "foreign_stall": 0.0015345957825540165,
+      "host_psi_avg10": 4.55,
+      "rep": 6,
+      "waited_s": 0.0,
+      "pressure_flag": false
+     }
+    ],
+    "discarded": 2,
+    "validation": {
+     "ok": true,
+     "detail": "",
+     "fields": {
+      "scenario": "S1-coremark",
+      "target": "unicorn",
+      "iterations": "2000"
+     },
+     "output_tail": "2K performance run parameters for coremark.\nCoreMark Size    : 666\nTotal ticks      : 0\nTotal time (secs): 0\nERROR! Must execute for at least 10 secs for a valid result!\nIterations       : 2000\nCompiler version : GCC15.2.1 20251203\nCompiler flags   : -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -O2 -g -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fno-common\nMemory location  : STATIC\nseedcrc          : 0xe9f5\n[0]crclist       : 0xe714\n[0]crcmatrix     : 0x1fd7\n[0]crcstate      : 0x8e3a\n[0]crcfinal      : 0x4983\nErrors detected\nBENCH scenario=S1-coremark target=unicorn iterations=2000\nBENCH-END ok\n"
+    },
+    "guest_instructions": 555756607,
+    "primary": {
+     "median": 5866496891,
+     "mad": 27834478,
+     "cv": 0.020227969039638617,
+     "n": 7,
+     "unreliable": false
+    },
+    "wall_s": {
+     "median": 1.4189694450469688,
+     "mad": 0.014814246911555529,
+     "cv": 0.04364376238841241,
+     "n": 7,
+     "unreliable": true
+    },
+    "cpu_s": {
+     "median": 1.408258,
+     "mad": 0.005238000000000076,
+     "cv": 0.04376617130663997,
+     "n": 7,
+     "unreliable": true
+    },
+    "instructions": {
+     "median": 22321888771,
+     "mad": 2052,
+     "cv": 1.1552369870860055e-07,
+     "n": 7,
+     "unreliable": false
+    },
+    "maxrss_kb": {
+     "median": 18628,
+     "mad": 48,
+     "cv": 0.007206587522319404,
+     "n": 7,
+     "unreliable": false
+    },
+    "guest_mips": 391.6621382792383,
+    "realtime_factor": null
+   }
+  }
+ },
+ "host_end": {
+  "loadavg": "10.28 9.39 6.68 2/3264 541",
+  "psi_cpu": "some avg10=4.55 avg60=7.64 avg300=6.64 total=40905183933\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+ }
+}

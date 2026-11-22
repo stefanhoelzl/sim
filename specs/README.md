@@ -1,0 +1,28 @@
+# specs
+
+The knowledge the simulator is built from, and how the agents work. The simulator is being rebuilt from first
+principles; the previous implementation, its architecture docs, and its user docs are in
+[legacy/](../legacy/README.md) as reference only.
+
+## The simulator
+A Rust simulation framework for microcontroller-class SoCs with a Cranelift JIT, for real-time and
+faster-than-real-time execution. The framework is generic over the core ISA and the SoC; the STM32U585
+(Cortex-M33) is the first implementation. Timing is instruction-accurate with a calibratable cost per instruction
+class, and everything firmware observes is exact against that time model and deterministic.
+
+## Files
+- [hardware/](hardware/): what the chip does, independent of any implementation
+  - [hardware/cortex-m33/](hardware/cortex-m33/README.md): Cortex-M33 reference notes
+  - [hardware/stm32u585/](hardware/stm32u585/README.md): STM32U585 reference notes and the peripheral inventory
+  - [hardware/stm32-periph/](hardware/stm32-periph/README.md): peripheral requirement specs, test plans, and
+    conflict lists
+- [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
+- [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
+- [process/](process/README.md): the process of the previous implementation; it is being re-derived
+- [writing-style.md](writing-style.md): how to write every doc
+- [tooling-guidelines.md](tooling-guidelines.md): rules for the Python tools and `x`
+- [../tools/bench/README.md](../tools/bench/README.md): the speed check, the competitor benchmark, and profiling
+- [../env/README.md](../env/README.md): the pinned environment, the firmware corpus, and builds
+- [../hardware/fw/README.md](../hardware/fw/README.md): the driver-module firmware, the I2C and PIO bridge of the
+  capture boards
+- [../FAILED_APPROACHES.md](../FAILED_APPROACHES.md): dead ends, with their reasons

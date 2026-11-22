@@ -1,0 +1,2 @@
+{"class":"dp_plain_imm","encoding":"ADDW_SP_T4","file":"disagreements/dp_plain_imm-s1-ADDW_SP_T4-1.json","id":"dp_plain_imm-s1-ADDW_SP_T4-1","insn":"f20d 3d72","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"dp_plain_imm","encoding":"ADDW_SP_T4","file":"disagreements/dp_plain_imm-s1-ADDW_SP_T4-2.json","id":"dp_plain_imm-s1-ADDW_SP_T4-2","insn":"f60d 5d81","reason":"oracles disagree: qemu vs unicorn"}

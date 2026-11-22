@@ -1,0 +1,16 @@
+error[E0423]: cannot initialize a tuple struct which contains private fields
+ --> tests/compile/serial/fail_digits.rs:5:13
+  |
+5 |     let _ = SerialNumber([0xFF; 16]);
+  |             ^^^^^^^^^^^^
+  |
+  = note: a struct named `SerialNumber` exists in another namespace
+note: constructor is not visible here due to private fields
+ --> src/usb_identity.rs
+  |
+  | pub struct SerialNumber([u8; SERIAL_DIGITS]);
+  |                         ^^^^^^^^^^^^^^^^^^^ private field
+help: you might have meant to use the `from_chip_id` associated function
+  |
+5 |     let _ = SerialNumber::from_chip_id([0xFF; 16]);
+  |                         ++++++++++++++

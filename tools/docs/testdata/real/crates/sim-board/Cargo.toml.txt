@@ -1,0 +1,23 @@
+[package]
+name = "sim-board"
+description = "Board-independent parts of the board crates: Assembly, Board, the command line and its GDB socket."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-types = { path = "../sim-types" }
+sim-machine = { path = "../sim-machine" }
+sim-periph = { path = "../sim-periph" }
+sim-periph-generic = { path = "../sim-periph-generic" }
+sim-cortex-m = { path = "../sim-cortex-m" }
+sim-loader = { path = "../sim-loader" }
+sim-semihost = { path = "../sim-semihost" }
+sim-gdb = { path = "../sim-gdb" }
+sim-profile = { path = "../sim-profile" }
+ctrlc.workspace = true
+sha2.workspace = true

@@ -1,0 +1,10 @@
+error[E0592]: duplicate definitions with name `irq`
+ --> tests/compile/module/fail_position_handle_named_like_a_port.rs:4:1
+  |
+4 | #[sim_regs_macro::model]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+  | |
+  | duplicate definitions for `irq`
+  | other definition for `irq`
+  |
+  = note: this error originates in the attribute macro `sim_regs_macro::model` (in Nightly builds, run with -Z macro-backtrace for more info)

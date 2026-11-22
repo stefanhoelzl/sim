@@ -1,0 +1,30 @@
+# STM32CubeU5 examples built for the corpus (paths relative to Projects/B-U585I-IOT02A).
+# Each is built from its STM32CubeIDE project (Debug configuration) by corpus/build.py + Makefile.
+# `observable` is what the example does that a test can check; none of them print anything.
+# Board wiring (B-U585I-IOT02A, UM2839): LED6 red = PH6, LED7 green = PH7 (both active low:
+# BSP_LED_On drives the pin low); USER button = PC13 (EXTI13, active high when pressed).
+
+[[example]]
+path = "Examples/GPIO/GPIO_IOToggle"
+observable = "HCLK 160 MHz (PLL from MSI). Forever: toggle PH7 (LED7), HAL_Delay(100), toggle PH6 (LED6), HAL_Delay(100). Pass = both pins toggle with ~100 ms spacing (SysTick 1 ms)."
+pass_fail = "pin trace: PH6/PH7 toggle, 200 ms period each; no self-check"
+
+[[example]]
+path = "Examples/GPIO/GPIO_EXTI"
+observable = "HCLK 160 MHz. PC13 configured as EXTI13 falling-edge interrupt; each falling edge on PC13 (USER button) toggles PH7 (LED7) once in the ISR."
+pass_fail = "stimulus: drive PC13 high then low; expect one PH7 toggle per falling edge; no self-check"
+
+[[example]]
+path = "Examples/RCC/RCC_ClockConfig"
+observable = "SYSCLK 160 MHz via PLL from MSI, SYSCLK/1 output on MCO1 = PA8 (AF0); LED7 (PH7) toggles every 100 ms (HAL_Delay). Each USER button EXTI13 (PC13, BSP_PB_Init EXTI mode) switches the PLL source MSI <-> HSI in the ISR and re-enables MCO."
+pass_fail = "pin/register trace: PH7 toggles every 100 ms; after a PC13 edge RCC_PLL1CFGR.PLL1SRC flips MSI<->HSI and toggling continues at the same rate; Error_Handler = LED6 (PH6) on"
+
+[[example]]
+path = "Templates_LL/TrustZoneDisabled"
+observable = "LL template: clock tree to 160 MHz (PLL from MSI, voltage scaling, flash latency) then empty forever loop."
+pass_fail = "reaches main's infinite loop with RCC/PWR/FLASH configured (SYSCLK = PLL1R = 160 MHz); no pins"
+
+[[example]]
+path = "Examples/CRYP/CRYP_AES_GCM"
+observable = "AES peripheral (HAL CRYP) AES-128-GCM encrypt + decrypt of a fixed vector, compares ciphertext, plaintext and tag against expected buffers."
+pass_fail = "self-checking: PH7 (LED7) on = pass; PH6 (LED6) on via Error_Handler = fail"

@@ -1,0 +1,172 @@
+# Testing
+
+Crates: `sim-harness`, `sim-l1-format`, `oracle-unicorn`
+Read first: [coding guidelines](coding-guidelines.md), [the gate](../process/README.md#the-gate)
+
+The test concept: six layers, from one Rust function to whole firmware images and system properties, each with
+the oracle that decides what's right. Each kind of part has its own way in: an instruction set and a core have
+tests by instruction vectors against two independent oracles, a peripheral model by the requirement tests of
+its spec, a board by firmware runs, and the engine configurations by comparing the guest's behavior with the
+reference configuration. Adding a core, a peripheral, or a board adds tests in its layer; the concept stays the
+same. The tests belong to the development harness, not to the product.
+
+```text
+ layer                what runs                              oracle                     gate statement
+ ─────────────────────────────────────────────────────────────────────────────────────────────
+ L0 unit              Rust tests per module, property and    the test's own assertions  2, 4, 9
+                      compile tests, doctests
+ L1 instructions      one instruction from a given state     two instruction oracles;   4
+                      (stored vectors, replayed)             hardware where they differ
+ L2 core, exceptions  core and machine tests, the core       the architecture           4; 3
+                      vendor's validation suite              pseudocode; the suite
+ L3 peripherals       register stimulus on one model,        the requirement spec       4
+                      no firmware, exact timing
+ L4 firmware          corpus images on a board binary        the image's pass criteria  3
+ L5 system            every test firmware in every engine    the reference              2, 4; 5
+                      configuration, split runs, snapshots;  configuration; the speed
+                      perf runners                           baseline
+
+ L1 generator (sim-harness) ──► oracle 1 ─┐
+                            └─► oracle 2 ─┤
+                                          ├─ agree ────► stored vectors
+                                          │                ──► replayed by the tests
+                                          └─ disagree ─► disagreement records
+                                                         hardware-capture queue
+                                                           ──► hardware capture
+```
+
+## Concepts
+- **Test layers**: layers L0 to L5; see the [glossary](../glossary.md).
+- **Oracle**: another implementation to compare the simulator with; see the [glossary](../glossary.md).
+- **L1 vector**: one instruction run from a given state with the outcome both oracles produced; the format is
+  `sim-l1-format`.
+- **Hardware-capture queue**: the disagreements waiting for a capture on real silicon.
+- **Requirement test**: an L3 test named after its requirement ID that drives one model through its registers on
+  a `Harness`, a machine with a test core, without firmware ([testing a model](../../docs/reference/model/testing.md)).
+- **Corpus**: the pinned upstream firmware suites in `corpus/suites.toml`, built in the pinned environment.
+- **Reference configuration**: the engine configuration for comparing the others, `compile_first()`; see
+  [execution](execution.md#guarantees).
+
+- **Unit test**: small, fast (milliseconds), one rule each; next to the code (`#[cfg(test)]`) or in a crate's
+  `tests/`. Only unit tests count for coverage. L1 vector replays count as unit tests.
+- **Property or differential test**: proptests, evaluator-against-JIT diffs, fuzzing, and edge sweeps. A new one
+  goes into the crate's `tests/props/` binary, built in the optimized `props` profile; existing protected tests
+  stay in place and the gate's `props` filterset classifies them. Not counted for coverage.
+- **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
+  fixture builds in the crate's `tests/compile/` binary. Not counted for coverage.
+- **Mutant**: a small change to the code, such as a flipped condition or a replaced return value, that the tests
+  should catch. A mutant no test catches survives.
+
+## How it works
+### L0, unit
+Rust tests per module. The gate runs the unit tests once, under coverage (statement 4), the property and compile
+tests under statement 2, and the doctests under statement 9. See [the gate](../process/README.md#the-gate).
+- Every rule has a test of its class: a runtime rule a unit test, a compile-time rule a compile test. Property
+  tests are additional, never a substitute; code reached only by a property test counts as uncovered.
+- The JIT backend and generated code are also covered by differential (L1) and property tests.
+- Property tests (`proptest`) cover decoders, ALU and flag semantics, time arithmetic (edge grids without
+  drift), and register field modes.
+- Tests come first: for the core as for a peripheral, whose tests the reconciler writes before the implementation.
+
+### L1, instructions: an instruction set and a core
+- The generator in `sim-harness` (`./x vectors gen`) produces test cases per encoding class, with edge values and
+  random states, and runs each single-step against two oracles, Unicorn (in-process, in `oracle-unicorn`) and
+  QEMU (over its gdbstub). It compares registers, flags, and memory writes, and shrinks a failing case.
+- Agreeing outcomes become vectors in the SingleStepTests style, add-only. The front-end's IR evaluator
+  test and the JIT test of `sim-harness` replay them.
+- The vector generator stores a disagreement on its own and queues it for a hardware capture; a hardware capture decides.
+
+### L2, a core's exceptions
+- A core's exception logic follows the architecture's pseudocode one to one and keeps its function names, so a
+  reviewer reads it line by line against the specification.
+- The core's and the machine's tests exercise exception entry, return, tail chaining, floating point, and faults.
+- The core vendor's validation suite runs in gate statement 3 on a machine with the memory map it's built for; its
+  report is the verdict.
+
+### L3, a peripheral
+- The tests of a peripheral model are the requirement tests of its spec: register stimulus scripts with no firmware
+  and exact timing, on a `Harness`. The extractors and the reconciler write them, and they're
+  protected. Every requirement ID links to at least one test.
+- A pin test that expects a new pin level reads it at least one cycle after the change, or inside
+  `Harness::same_instant`.
+
+### L4, a board
+Gate statement 3 runs the corpus images on a board binary with a simulated-time budget. The verdict is one of two:
+- the semihosting console, compared with the pass criteria of the image's corpus manifest entry;
+- for an image that prints nothing, what it drives on its indication pins, the clock it reached, and the core's
+  end state (not locked up, not in a fault handler).
+
+### L5, the engine configurations and the system
+- Every test firmware runs the same in every engine configuration as in the reference configuration: exits,
+  time, cycles, counters, semihosting output, core registers, all of memory, and the configuration-independent JIT
+  counters.
+- A run split into slices with absolute ends leaves the same state as one long run; a replay of the logged host
+  inputs gives the same run; see [determinism](determinism.md).
+- Gate statement 5 compares callgrind instruction counts per iteration of the perf runners with
+  the committed baseline `tools/gate/perf-baseline.json`; see [the gate](../process/README.md#the-gate).
+
+### Where each change gets its tests
+- Every code change: layer L0.
+- A change to an instruction set's translation or to the JIT: the L1 vector replay, and L5 configuration equivalence.
+- A change to a core or its exception model: layer L2, and the L4 firmware that exercises exceptions.
+- A change to a peripheral model: its L3 requirement tests.
+- A change to a board: its L4 firmware runs.
+- A change on the hot path: the L5 speed check.
+- A design may name mutation checks: deliberate breakages of a rule that its tests must catch. The reviewer
+  checks that each one fails.
+
+### Mutation testing
+- `./x mutants --base <ref>` mutates the Rust code changed since the ref (`cargo-mutants --in-diff`), one run per
+  crate group in scope, and runs the unit tests against each mutant. A mutant counts as caught by any test of its
+  group's test packages in `tools/gate/crate-groups.toml`, which include the downstream requirement tests. A hang
+  counts as caught: each mutant has three times the baseline test time.
+- Scope: the model API, peripheral, test-tool, `fw-protocol`, `fw-core`, and `fw-host` crate groups. The execution,
+  machine, and front-end groups are out, because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles
+  and the speed check cover them.
+- The run builds in a copy under `target/mutants/`, so the source tree and its build stay untouched. The result is
+  `target/mutants/<HEAD tree>.json`, one line per survivor and a summary line, keyed by file and a hash of the
+  mutation, so a key survives a rebase.
+- A run takes at most 30 minutes per change; past that, a fixed sample seeded by the HEAD tree runs, and the result
+  says "sampled."
+- It runs once on a change, before the last review; it's review input, not a gate. The reviewer judges each survivor:
+  a missing test goes back to the implementer, and an equivalent mutant needs a sentence in the verdict. A survivor
+  that isn't equivalent and that only a protected requirement test could catch becomes a backlog item for the spec
+  pipeline.
+
+## Details and edge cases
+- Failure output reports the first divergence and a short context around it. Test output stays terse; the gate
+  writes full logs to `target/gate-logs/`.
+- Areas where other simulators have known bugs have a mark in the core's reference notes.
+- A peripheral with an external line can have tests with a loopback partner on that line.
+
+## Guarantees
+- Unit tests cover 100 % of the code, measured as regions with `cargo llvm-cov` on stable Rust: every `if` and
+  `match` arm is a region, not only every line.
+- The gate fails when a file the coverage report lists is below 100 %, and prints its uncovered lines. There are no
+  exceptions outside the [Limits](#limits): a region no test can reach goes, through a type or a smaller design.
+
+## Limits
+- Branch (condition-level) coverage isn't measured: it needs a nightly toolchain.
+- The driver-module firmware's binaries `fw` and `fw-target-test` and its host binary `fw-host-cli` are outside the
+  coverage guarantee; see [driver-module firmware](../../hardware/fw/README.md#limits).
+- The repository holds no hardware capture yet; the queued disagreements wait for one.
+- Comparing the output of test firmware with QEMU (L2 golden outputs) isn't built; the harness compares single
+  instructions (L1) only.
+- Not built: assembly tests in the style of QEMU, transcribed Renode robot tests, the firmware tests that need an RTT reader
+  and a defmt decoder, and Tarmac and JSONL traces.
+- The Python tools have no mutation testing.
+- The Arm FVP isn't an oracle: its license terms need armlm activation, require an Arm architecture license for
+  building or testing software models of Arm IP, and ban disclosing performance or quality data and
+  redistribution. This is the project's reading of the terms, not legal advice; it's revisited only with
+  written permission from Arm.
+
+## Decisions
+- The authors transcribe exception logic from the architecture's pseudocode, with its function names. Why: it's
+  reviewable line by line against the specification.
+- Two oracles, and hardware decides where they disagree. Why: neither oracle holds ground truth for the exception
+  model.
+- The Arm FVP stays out. Why: its license forbids this use.
+- Coverage counts regions, not branches. Why: branch coverage needs a nightly toolchain.
+- Only unit tests count for coverage; property tests run in an optimized profile, outside the coverage
+  run. Why: under instrumentation, the slowest tests are proptests, evaluator-against-JIT diffs, and edge sweeps.
+- Mutation testing is review input, not a gate. Why: whether a surviving mutant is equivalent needs judgment.

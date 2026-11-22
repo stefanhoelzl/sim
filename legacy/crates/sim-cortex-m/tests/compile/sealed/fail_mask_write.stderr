@@ -1,0 +1,17 @@
+error[E0616]: field `primask` of struct `CortexMRegisters` is private
+ --> tests/compile/sealed/fail_mask_write.rs:6:10
+  |
+6 |     regs.primask = 1;
+  |          ^^^^^^^ private field
+
+error[E0616]: field `faultmask` of struct `CortexMRegisters` is private
+ --> tests/compile/sealed/fail_mask_write.rs:7:10
+  |
+7 |     regs.faultmask = 1;
+  |          ^^^^^^^^^ private field
+
+error[E0616]: field `basepri` of struct `CortexMRegisters` is private
+ --> tests/compile/sealed/fail_mask_write.rs:8:10
+  |
+8 |     regs.basepri = 0x40;
+  |          ^^^^^^^ private field

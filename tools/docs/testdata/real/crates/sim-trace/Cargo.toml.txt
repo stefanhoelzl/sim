@@ -1,0 +1,11 @@
+[package]
+name = "sim-trace"
+description = "Trace sinks and Tarmac writer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+

@@ -1,0 +1,18 @@
+[package]
+name = "fw-host-cli"
+description = "The command-line tool of the driver-module firmware: the nusb adapter of fw-host's transport, the probe-rs Session adapter of its debugger port, and the command `fw-host-cli test`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+fw-host.workspace = true
+clap = { version = "=4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
+clap-num = "=1.2.0"
+fw-protocol.workspace = true
+nusb = "=0.2.9"
+probe-rs.workspace = true
+
+[lints]
+workspace = true

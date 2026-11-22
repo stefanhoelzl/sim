@@ -1,0 +1,3 @@
+# The build context of env/Containerfile: the one file it copies. A whole worktree holds tens of GB of target/.
+*
+!env/python-requirements.lock
