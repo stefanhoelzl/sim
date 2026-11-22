@@ -5,7 +5,8 @@ the fact base, the targets and workloads, the spike reports, and the drafts that
 No API is a contract; each feature designs the part of the framework it first needs.
 
 ## Reading order
-1. [principles.md](principles.md): the design, five principles, and how the work proceeds
+1. [principles.md](principles.md): the design, five principles, and how the work proceeds; then
+   [milestone-process-tooling.md](milestone-process-tooling.md), the first milestone
 2. [decisions.md](decisions.md): every decision, with its number (R1 and on) and who made it
 3. [targets.md](targets.md), [benchmarks.md](benchmarks.md), [bench-board.md](bench-board.md): what firmware
    observes, the cost targets, the workloads, and the bench board
@@ -18,6 +19,7 @@ No API is a contract; each feature designs the part of the framework it first ne
 
 ## Files
 - [principles.md](principles.md): the five principles of the rebuild
+- [milestone-process-tooling.md](milestone-process-tooling.md): the plan of the first milestone, process and tooling
 - [decisions.md](decisions.md): decisions and the state of the work
 - [targets.md](targets.md): observations O1-O9 and the cost targets
 - [benchmarks.md](benchmarks.md): the benchmark list

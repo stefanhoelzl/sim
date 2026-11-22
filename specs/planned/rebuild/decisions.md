@@ -5,7 +5,7 @@
 - Running agents: none. The design is five principles (principles.md, R44), committed with the evidence as one
   commit (R45). Next: the "process and tooling" milestone, then CoreMark. The study branches stay; their worktrees
   are removed.
-- Open questions for the human: none.
+- Open questions for the human: none. Next: feature 1 of milestone-process-tooling.md, the process agreed.
 - Next steps (human yes to the rework along guideline-check.md): after dependencies.md (done, two kinds of source),
   rework in this order: (1) one lazy advance per model (events, catch-up, effect queue; closes the FIFO pop's run
   exit per item); (2) one "now" (budget, deadline, latency word as views); (3) one register-behavior trait with read
@@ -413,6 +413,11 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   and tooling" is a milestone of its own, in full (the cleanup table, AGENTS.md as a short map, FAILED_APPROACHES.md
   and the backlog cleaned, native builds with the sccache fixes and fewer profiles, the gate), before the CoreMark
   milestone.
+- R46 (human, 2026-11-22): the milestone plan milestone-process-tooling.md is agreed: the human decides when
+  `re-write` merges into `main`; the features in order, the process first; `legacy/` is tagged `legacy-final` and
+  shrinks feature by feature, each deleting what it replaced; `ops/` goes: the backlog to `specs/backlog/` (next to
+  `specs/planned/` and `specs/architecture/`), rewritten onto the rebuild's milestones, the capture queue to
+  `specs/hardware/capture-queue.md`.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte
