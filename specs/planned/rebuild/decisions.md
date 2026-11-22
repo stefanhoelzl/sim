@@ -2,17 +2,16 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. The design is five principles (principles.md, R44), committed with the evidence as one
-  commit (R45). Next: the "process and tooling" milestone, then CoreMark. The study branches stay; their worktrees
-  are removed.
-- Open questions for the human: none. Next: feature 1 of milestone-process-tooling.md, the process agreed.
-- Next steps (human yes to the rework along guideline-check.md): after dependencies.md (done, two kinds of source),
-  rework in this order: (1) one lazy advance per model (events, catch-up, effect queue; closes the FIFO pop's run
-  exit per item); (2) one "now" (budget, deadline, latency word as views); (3) one register-behavior trait with read
-  and write sides (gives write forms); (4) shape choices all in access resolution; (5) "Mechanisms" and "Types"
-  sections in every draft. Items (1) to (4) are drafted: advance.md, now.md, model-api.md, pipeline.md P3 (not
-  agreed); next is (5). Then the overall design review (one share per named rule), then the first feature,
-  "process and tooling" (cleanup table agreed), then the CoreMark milestone.
+- Running agents: none. Nothing uncommitted. The design is five principles (principles.md, R44); the drafts,
+  spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
+  R46). The ten study/rebuild-* branches stay; their worktrees are removed.
+- Open questions for the human: none.
+- Next step: feature 1 of milestone-process-tooling.md, "the process, agreed": update process.md (task, feature,
+  milestone; one read of a feature plan, more only on major findings; the rule that ends review rounds, R42;
+  principles over contracts, R44; compaction points), one review by a fresh reviewer, then the human agrees. Then
+  features 2 to 5 (native builds measured first, the gate in tiers, agents and the map, cleanup), then CoreMark.
+- Way of working (R44): no API contracts; a mechanism enters when a feature first needs it and a measurement
+  shows it; design drafts are committed once the human agrees them, not while discussed.
 - Disk at 89 % (108 GB free) on 2026-11-21.
 
 ## Decision log
