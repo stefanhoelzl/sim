@@ -2,13 +2,12 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: the test writer of feature 2 task 3 (Unicorn). Tasks 1, 2, 4 done; then task 3's implementer
-  and task 5. Feature 1 done (R48). The design is five principles (principles.md, R44); the drafts,
+- Running agents: none. Features 1 and 2 done (R48; d6dfec2a6). Feature 1 done (R48). The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
-- Next step: feature 2 tasks per specs/planned/process-tooling/native-builds.md v3 (plain native cargo, R50;
-  builds only, R49).
+- Next step: feature 3 of milestone-process-tooling.md, the gate in tiers (its design and plan first, one read).
+  Native tools: `./x tools`, `./x cargo` (feature 2).
   Then features 3 to 5, then CoreMark. The process is process.md v4 (R48).
 - Disk at 71 % (270 GB free) on 2026-11-22.
 
@@ -509,6 +508,14 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   measurements fc94a38df: unicorn-engine's build script 43.4 s to 0.05 s, off the critical path of a full build.
   R53 (human, 2026-11-23): keep it for builds that center on oracle-unicorn (about 43 s sooner). The pre-legacy
   tool tests (test_bench, test_firmware) go to feature 3.
+- Feature 2 feature review (2 medium: PKG_CONFIG_PATH reran Unicorn's build script on every switch between plain
+  cargo and ./x cargo, fixed by one [env] value and a link into target/native; the lookup-order test; 4 small):
+  oracle tests a610711f7, fixes 9fc42293a, 69ab12d0a, read and accepted, with one new medium in the race handling of
+  replace_dir (1ae0e58a7), whose read found a hole in that fix again: the second round in a row with holes only in
+  the previous fix, so the rounds end (R42); the race goes by a flock on the Unicorn build, with its tests.
+- Feature 2 done (d6dfec2a6): the flock fix and its tests; oracle tests unchanged since a610711f7; the feature gate
+  stand-in (no gate before feature 3): 70 tool tests pass. Measured: native builds equal to the container within the
+  noise; Unicorn's build script 43 s to 0.05 s for oracle-unicorn builds.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte

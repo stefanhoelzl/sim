@@ -67,7 +67,9 @@ specs/planned/process-tooling/native-builds.md, evidence: spike-native-cache.md 
   through `./x` (R51).
 - The tool tests that still name pre-legacy paths (test_bench: crates/sim-board-stm32u585/tests/firmware/gen_perf.py;
   test_firmware: crates/sim-machine/tests/firmware.py; broken since d646a121f moved them under `legacy/`) are
-  rewritten or removed with the tools they test.
+  rewritten or removed with the tools they test. On the host, 37 of the 530 tool tests fail (test_vale, test_mutants, test_invariants,
+  test_docs_api, test_firmware), most likely for tools only the container has; the native gate makes them pass or
+  removes them.
 - Gone: the plan check and the docs checks only legacy used.
 - The gate's own tests first (tooling guidelines: temporary repositories, fixture copies), then the gate.
 
