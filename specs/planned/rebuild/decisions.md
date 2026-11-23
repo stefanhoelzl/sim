@@ -2,8 +2,8 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: feature 2 task 1 (measure before; worktree measure-a next to the workspaces, report
-  specs/planned/process-tooling/measurements.md) and the test writer of tasks 2 and 4. Feature 1 done (R48). The design is five principles (principles.md, R44); the drafts,
+- Running agents: feature 2 task 1 (measure before; worktrees measure-a and measure-b next to the workspaces,
+  report specs/planned/process-tooling/measurements.md). Tasks 2 and 4 done; then task 3 (Unicorn) and 5. Feature 1 done (R48). The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
@@ -497,6 +497,9 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   `./x` runs its own Python through `uv`; where `./x` has no command yet, `uv run --no-project`. Feature 3 gives
   `./x` a `uv` shebang and a command for the tool tests. Relayed to the two running agents; goes into every agent
   file (process-howto.md "All roles").
+- Feature 2 tasks 2 and 4 done: oracle tests 012a7b5e9 (17), implementation a45029b85, task review (2 medium: no
+  swap in the scope, PKG_CONFIG_PATH prepended; 2 small) fixed in 37eb5eb89, fixes read and accepted; oracle tests
+  unchanged; 47 tool tests pass. No task gate exists yet (feature 3), so the tool tests stand in for it.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte
