@@ -10,10 +10,13 @@ In `x`:
   that names `./x cargo fetch`, run in `legacy/`, as the way to get it.
 - `build_unicorn(src, dest, version)`: when `dest/VERSION` holds `version` and `dest/lib/pkgconfig/unicorn.pc`
   exists, it does nothing. Otherwise it runs cmake: the configure step on `src` in a temporary build directory with
-  `-DUNICORN_ARCH=arm;aarch64`, `-DBUILD_SHARED_LIBS=OFF`, `-DCMAKE_BUILD_TYPE=Release`, and
+  `-DUNICORN_ARCH=arm;aarch64`, `-DBUILD_SHARED_LIBS=OFF`, `-DCMAKE_BUILD_TYPE=Release`, `-DCMAKE_INSTALL_LIBDIR=lib`,
+  `-DUNICORN_BUILD_TESTS=OFF`, `-DUNICORN_INSTALL=ON`, `-DUNICORN_LEGACY_STATIC_ARCHIVE=ON`, and
   `-DCMAKE_INSTALL_PREFIX=<a temporary directory next to dest>`, then `cmake --build <build directory>` and
   `cmake --install <build directory>`. It writes `VERSION` and moves the result into `dest` in one step, replacing
-  an old version only after the new one is complete, so a failed build leaves `dest` as it was. A cmake failure ends
+  an old version only after the new one is complete, so a failed build leaves `dest` as it was. The installed
+  `unicorn.pc` names `dest` in its `libdir` and `includedir`, not the temporary prefix. An install that leaves no
+  `unicorn.pc` is a failed build: a one-line `sys.exit` message, `dest` as it was. A cmake failure ends
   the process with a one-line `sys.exit` message (exit code 1) that names the log file, which holds cmake's output.
   No temporary directory is left behind.
 - `./x tools`: after `install_tools`, `build_unicorn(unicorn_source(unicorn_version(ROOT / "legacy/Cargo.lock")),
@@ -33,14 +36,18 @@ spec = importlib.util.spec_from_loader("x_script", loader)
 x = importlib.util.module_from_spec(spec)
 loader.exec_module(x)
 
-CONFIGURE_FLAGS = ["-DUNICORN_ARCH=arm;aarch64", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_BUILD_TYPE=Release"]
+CONFIGURE_FLAGS = ["-DUNICORN_ARCH=arm;aarch64", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_BUILD_TYPE=Release",
+                   "-DCMAKE_INSTALL_LIBDIR=lib", "-DUNICORN_BUILD_TESTS=OFF", "-DUNICORN_INSTALL=ON",
+                   "-DUNICORN_LEGACY_STATIC_ARCHIVE=ON"]
 PREFIX_FLAG = "-DCMAKE_INSTALL_PREFIX="
 
 # A fake cmake. Each call appends its arguments (NUL-separated) and a newline to $FAKE_DIR/cmake.calls. The configure
 # step (any call without --build or --install first) records its install prefix; --install records what
 # $FAKE_DEST/VERSION holds at that moment and creates lib/libunicorn.a and lib/pkgconfig/unicorn.pc, both holding
-# $FAKE_MARK, under the prefix (or under --prefix when given). With FAKE_FAIL set to a step's name, that step prints
-# "fake cmake: <step> failed" on stderr and exits 2; a failing --install creates only libunicorn.a first.
+# $FAKE_MARK, under the prefix (or under --prefix when given); the .pc has the `libdir` and `includedir` lines of the
+# real one (the crate's CMakeLists.txt:1530-1538), naming the prefix. With FAKE_FAIL set to a step's name, that step
+# prints "fake cmake: <step> failed" on stderr and exits 2; a failing --install creates only libunicorn.a first.
+# FAKE_FAIL=nopc makes --install succeed without the .pc.
 FAKE_CMAKE = r"""#!/bin/sh
 printf '%s\0' "$@" >> "$FAKE_DIR/cmake.calls"
 printf '\n' >> "$FAKE_DIR/cmake.calls"
@@ -62,8 +69,9 @@ if [ "$step" = install ]; then
   prefix=$(cat "$FAKE_DIR/prefix")
   mkdir -p "$prefix/lib/pkgconfig"
   echo "libunicorn $FAKE_MARK" > "$prefix/lib/libunicorn.a"
-  if [ "$FAKE_FAIL" != install ]; then
-    printf 'Name: unicorn\nVersion: %s\n' "$FAKE_MARK" > "$prefix/lib/pkgconfig/unicorn.pc"
+  if [ "$FAKE_FAIL" != install ] && [ "$FAKE_FAIL" != nopc ]; then
+    printf 'Name: unicorn\nVersion: %s\nlibdir=%s/lib\nincludedir=%s/include\n' "$FAKE_MARK" "$prefix" "$prefix" \
+      > "$prefix/lib/pkgconfig/unicorn.pc"
   fi
 fi
 if [ "$FAKE_FAIL" = "$step" ]; then echo "fake cmake: $step failed" >&2; exit 2; fi
@@ -171,7 +179,10 @@ class BuildUnicornTest(unittest.TestCase):
     def assert_built(self, version, mark):
         self.assertEqual((self.dest / "VERSION").read_text().strip(), version)
         self.assertEqual((self.dest / "lib/libunicorn.a").read_text(), f"libunicorn {mark}\n")
-        self.assertIn(f"Version: {mark}", (self.dest / "lib/pkgconfig/unicorn.pc").read_text())
+        pc = (self.dest / "lib/pkgconfig/unicorn.pc").read_text().splitlines()
+        self.assertIn(f"Version: {mark}", pc)
+        self.assertIn(f"libdir={self.dest}/lib", pc)
+        self.assertIn(f"includedir={self.dest}/include", pc)
 
     def assert_no_temporary_directory_left(self):
         self.assertEqual([p for p in self.dest.parent.iterdir() if p.is_dir()], [self.dest])
@@ -180,6 +191,8 @@ class BuildUnicornTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             self.build(version, mark="second", fail=step)
         msg = one_line(self, cm.exception)
+        if step == "nopc":
+            return
         logs = [p for p in map(pathlib.Path, re.findall(r"/[^\s:,;()'\"]+", msg)) if p.is_file()]
         self.assertTrue(logs, f"the message names no existing log file: {msg}")
         self.assertTrue(any(f"fake cmake: {step} failed" in p.read_text() for p in logs),
@@ -229,13 +242,13 @@ class BuildUnicornTest(unittest.TestCase):
     def test_a_failed_build_leaves_the_old_version_as_it_was(self):
         self.build("2.1.2")
         before = snapshot(self.dest)
-        for step in ("configure", "build", "install"):
+        for step in ("configure", "build", "install", "nopc"):
             with self.subTest(step=step):
                 self.failing_build("2.1.3", step)
                 self.assertEqual(snapshot(self.dest), before)
 
     def test_a_failed_first_build_leaves_no_dest(self):
-        for step in ("configure", "build", "install"):
+        for step in ("configure", "build", "install", "nopc"):
             with self.subTest(step=step):
                 self.failing_build("2.1.3", step)
                 self.assertIsNone(snapshot(self.dest))
