@@ -1,0 +1,154 @@
+# Pinned development environment. The image tag is a hash of this file, env/Containerfile and env/*.sh/py.
+# Every download carries its SHA-256; fetch.py verifies before the image build uses it.
+
+[base]
+image = "docker.io/library/debian:trixie-slim@sha256:918311b7b6c4c6f68b232ba516584925f6c78ad82b6fd534b98979df6438e483"
+
+[rust]
+version = "1.99.0"
+targets = ["thumbv8m.main-none-eabihf", "thumbv8m.main-none-eabi", "thumbv7em-none-eabihf", "thumbv6m-none-eabi",
+  # gate statement 1: rust-std of the clippy-only host triples (x86_64-unknown-linux-gnu is the host)
+  "x86_64-pc-windows-msvc", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "aarch64-pc-windows-msvc"]
+components = ["rustfmt", "clippy", "rust-src", "llvm-tools"]
+
+[[download]]
+name = "arm-gnu-toolchain"
+version = "15.2.rel1"
+url = "https://armkeil.blob.core.windows.net/developer/files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz"
+sha256 = "597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16"
+
+[[download]]
+name = "zephyr-sdk-minimal"
+version = "1.0.1"
+url = "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/zephyr-sdk-1.0.1_linux-x86_64_minimal.tar.xz"
+sha256 = "ca9bc0ff66fafca1dac9d592a36d953cf16d096a9d09b1c0357f021cf9f6a7eb"
+
+[[download]]
+name = "zephyr-toolchain-arm"
+version = "1.0.1"
+url = "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/toolchain_gnu_linux-x86_64_arm-zephyr-eabi.tar.xz"
+sha256 = "21b85981cb5a1818d9bc53d82af80f208946ec038b982ff1907287572ed3a634"
+
+[[download]]
+name = "zephyr-requirements"
+version = "v4.4.2"
+url = "https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/v4.4.2/scripts/requirements-base.txt"
+sha256 = "ceff4012613375d167ccd085ef19875c79045359f006f678ff9f4df3c4aa7206"
+
+[[download]]
+name = "cmsis-toolbox"
+version = "2.15.0"
+url = "https://github.com/Open-CMSIS-Pack/cmsis-toolbox/releases/download/2.15.0/cmsis-toolbox-linux-amd64.tar.gz"
+sha256 = "d3308c232e0ea0944edf7347cd0655971390d188623384334cc90ae28cc194f6"
+
+[[download]]
+name = "qemu-src"
+version = "11.1.2"
+url = "https://download.qemu.org/qemu-11.1.2.tar.xz"
+sha256 = "731b5681e4bb18be313231579b8efd0296c5b015fa36dc533874b639ba838016"
+
+[[download]]
+name = "sccache"
+version = "0.18.0"
+url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.18.0-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "45f1447fbe231e3037bde351ef70677dd212216c8d62ae7ca409fecc4d6acc89"
+
+[[download]]
+name = "mold"
+version = "3.0.0"
+url = "https://github.com/rui314/mold/releases/download/v3.0.0/mold-3.0.0-x86_64-linux.tar.gz"
+sha256 = "6c90d4a474c7c0409dfb575be03a5345878ac14fdba18de8b40fa58c60121189"
+
+[[download]]
+name = "cargo-nextest"
+version = "0.9.148"
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.148/cargo-nextest-0.9.148-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "223ba936714cc861a9cdedad5a8eb664dfdd69d6fbdf6cea6aa8184f523290dc"
+
+[[download]]
+name = "zephyr-requirements-run-test"
+version = "v4.4.2"
+url = "https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/v4.4.2/scripts/requirements-run-test.txt"
+sha256 = "83144087ecc228063ee80422d609bec5c8609a34ce053f48cb08e68c49a66792"
+
+[[download]]
+name = "rustup-init"
+version = "1.29.1"
+url = "https://static.rust-lang.org/rustup/archive/1.29.1/x86_64-unknown-linux-gnu/rustup-init"
+sha256 = "dda7234360b7f578ca8b0ddcb80145646fa61a67c1720a5abc7051b35c9fcb71"
+
+[[download]]
+name = "cargo-llvm-cov"
+version = "0.9.1"
+url = "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.1/cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "3fca950394a3c49457657c158b1619cec8dfd2647ae5b48746734c0ab969a522"
+
+[[download]]
+name = "cargo-deny"
+version = "0.20.2"
+url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f"
+
+[[download]]
+name = "renode-portable"
+version = "1.17.0"
+url = "https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz"
+sha256 = "4ba7c68b59e2447f188ef4b4b112fcccd2802582c460beedceb63b84e5605a5f"
+
+[[download]]
+name = "cargo-machete"
+version = "0.9.2"
+url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.9.2/cargo-machete-v0.9.2-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "48200087f54c55aabcd4db4af1e25742b49846c02a1b1bfa134711945b35b2e9"
+
+[[download]]
+name = "berkeley-softfloat"
+version = "3e"
+url = "https://www.jhauser.us/arithmetic/SoftFloat-3e.zip"
+sha256 = "21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746"
+
+[[download]]
+name = "berkeley-testfloat"
+version = "3e"
+url = "https://www.jhauser.us/arithmetic/TestFloat-3e.zip"
+sha256 = "6d4bdf0096b48a653aa59fc203a9e5fe18b5a58d7a1b715107c7146776a0aad6"
+
+[[download]]
+name = "cargo-mutants"
+version = "27.1.0"
+url = "https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e"
+
+# Vale (gate statement 12, tools/gate/docs.py): the prose linter, the Google style package and the Hunspell en_US
+# dictionary for Vale.Spelling. The dictionary is LibreOffice's en_US (pinned by commit). Nothing is fetched at run time.
+[[download]]
+name = "vale"
+version = "3.26.0"
+url = "https://github.com/errata-ai/vale/releases/download/v3.26.0/vale_3.26.0_Linux_64-bit.tar.gz"
+sha256 = "22aa69a556558e4a9dfc63c17030777383d8d3c48dcdfad655fa98e839d666ed"
+
+[[download]]
+name = "vale-google"
+version = "0.6.3"
+url = "https://github.com/errata-ai/Google/releases/download/v0.6.3/Google.zip"
+sha256 = "2d61eb8ec4b749d60097c41eb12f81385aa9bfdc04e42875b70c6c3bbc094088"
+
+[[download]]
+name = "hunspell-en-us-dic"
+version = "e7f163feb2be"
+url = "https://raw.githubusercontent.com/LibreOffice/dictionaries/e7f163feb2beaf526135132d8716e68e19d2716e/en/en_US.dic"
+sha256 = "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647"
+
+[[download]]
+name = "hunspell-en-us-aff"
+version = "e7f163feb2be"
+url = "https://raw.githubusercontent.com/LibreOffice/dictionaries/e7f163feb2beaf526135132d8716e68e19d2716e/en/en_US.aff"
+sha256 = "e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e"
+
+# Driver-module firmware (hardware/fw/README.md): picotool flashes the RP2350B module. pico-sdk-tools publishes no
+# checksum file; the SHA-256 is of the download.
+[[download]]
+name = "picotool"
+version = "2.3.1"
+url = "https://github.com/raspberrypi/pico-sdk-tools/releases/download/v2.3.1-0/picotool-2.3.1-x86_64-lin.tar.gz"
+sha256 = "878a1a1e7d8336b8be60300c7218f366d9790c0d3a211b181d6d172e80b1248e"
