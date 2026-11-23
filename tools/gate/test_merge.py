@@ -221,8 +221,8 @@ class MergeTest(unittest.TestCase):
 class CommandsTest(unittest.TestCase):
     def test_the_commands_of_the_design(self):
         words = {line.split()[1] for line in x.__doc__.splitlines() if line.startswith("  ./x ")}
-        self.assertEqual(words, {"env", "hw", "gate", "merge", "mutants", "plan-check", "regs", "docs-gen", "corpus",
-                                 "vectors", "bench", "profile", "perf", "perf-baseline"})
+        self.assertEqual(words, {"env", "hw", "tools", "cargo", "gate", "merge", "mutants", "plan-check", "regs",
+                                 "docs-gen", "corpus", "vectors", "bench", "profile", "perf", "perf-baseline"})
 
     def dispatch(self, *argv):
         calls = []

@@ -1,0 +1,4 @@
+#!/bin/sh
+# The linker of the native Rust builds (.cargo/config.toml): cc, looking first in the directory where ./x tools
+# puts ld.mold, so that -fuse-ld=mold finds it there; where that directory is missing, cc finds mold on PATH.
+exec cc -B"$HOME/.cache/sim-dev/bin" "$@"

@@ -3,6 +3,8 @@
 
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
+  ./x tools                            install the native tools (mold, nextest, llvm-cov, ...) into ~/.cache/sim-dev/bin
+  ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x gate                             the statements that must hold for a tree to land; target/gate-summary.txt
   ./x merge                            run the gate on this exact commit and push it to main as a fast-forward
   ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the last review
@@ -22,7 +24,8 @@ The image tag is a content hash of the environment definition (env/Containerfile
 env/python-requirements.lock, env/fetch.py). Any checkout - including old branches and worktrees - computes
 its own tag and gets the matching image; it is built only if missing.
 """
-import fcntl, hashlib, json, os, pathlib, re, select, shlex, shutil, signal, subprocess, sys, tempfile, time, tomllib
+import fcntl, hashlib, json, math, os, pathlib, re, select, shlex, shutil, signal, subprocess, sys, tarfile, tempfile
+import time, tomllib
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -185,6 +188,130 @@ def run_container(cmd, name, relay=None):
             try:
                 proc.wait(timeout=CLIENT_END_TIMEOUT)
             except subprocess.TimeoutExpired:  # it ignores SIGTERM
+                proc.kill()
+                proc.wait()
+
+
+NATIVE_TOOLS = ["mold", "cargo-nextest", "cargo-llvm-cov", "cargo-mutants", "cargo-machete", "cargo-deny"]
+NATIVE_LINKS = {"mold": ["ld.mold"]}  # names besides the program, each a symbolic link to it
+
+
+def native_tools(versions):
+    """The `[[download]]` entries of NATIVE_TOOLS in the versions.toml at `versions`, in that order."""
+    entries = {d["name"]: d for d in tomllib.loads(pathlib.Path(versions).read_text())["download"]}
+    if missing := [name for name in NATIVE_TOOLS if name not in entries]:
+        sys.exit(f"x tools: {versions} has no download of {', '.join(missing)}")
+    return [entries[name] for name in NATIVE_TOOLS]
+
+
+def install_tools(dl, bin_dir):
+    """`./x tools`: each native tool from its archive in the download cache `dl` (the layout env/fetch.py leaves) into
+    `bin_dir`. Every archive's sha256 is checked, and its program read, before the first change; each file then
+    replaces its old copy in one rename. Returns the names installed."""
+    programs = []
+    for d in native_tools(ROOT / "env/versions.toml"):
+        path = pathlib.Path(dl) / f"{d['name']}-{d['version']}" / d["url"].rsplit("/", 1)[1]
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError as e:
+            sys.exit(f"x tools: {d['name']}: {path}: {e.strerror or e} (env/fetch.py downloads it)")
+        if digest != d["sha256"]:
+            sys.exit(f"x tools: {d['name']}: {path} has sha256 {digest}, pinned {d['sha256']}")
+        programs.append((d["name"], program(d["name"], path)))
+    bin_dir = pathlib.Path(bin_dir)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    installed = []
+    for name, data in programs:
+        replace_file(bin_dir / name, lambda tmp, data=data: (tmp.write_bytes(data), tmp.chmod(0o755)))
+        installed.append(name)
+        for link in NATIVE_LINKS.get(name, []):
+            replace_file(bin_dir / link, lambda tmp, name=name: tmp.symlink_to(name))
+            installed.append(link)
+    return installed
+
+
+def program(name, archive):
+    """The bytes of the one regular file `name` in the tar archive, wherever in the archive it lies."""
+    with tarfile.open(archive) as tar:
+        members = [m for m in tar.getmembers() if m.isfile() and pathlib.PurePosixPath(m.name).name == name]
+        if len(members) != 1:
+            sys.exit(f"x tools: {name}: {archive} holds {len(members)} files named {name}, not one")
+        return tar.extractfile(members[0]).read()
+
+
+def replace_file(path, make):
+    """Puts what `make` creates at a temporary path in place of `path`, in one rename."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.unlink(missing_ok=True)
+    make(tmp)
+    os.replace(tmp, path)
+
+
+def cpu_weight(shares):
+    """The cgroup v2 cpu.weight that crun gives a container with --cpu-shares=`shares` (crun's
+    convert_shares_to_weight, a quadratic in log2: 2 -> 1, 1024 -> 100, 262144 -> 10000)."""
+    l = math.log2(shares)
+    return math.ceil(10 ** ((l * l + 125 * l) / 612 - 7 / 34))
+
+
+def cargo_command(argv, unit):
+    """`cargo argv` in the systemd user scope `unit`, with the share of the machine a polite container gets
+    (env_command): its memory cap, its CPU weight, and the lowest CPU and I/O priority. A small host refuses."""
+    mem = polite_memory_bytes()
+    return ["systemd-run", "--user", "--scope", "--unit", unit, "--quiet", "--collect",
+            "-p", f"MemoryMax={mem}", "-p", f"CPUWeight={cpu_weight(CPU_SHARES)}",
+            *POLITE_PREFIX, "cargo", *argv]
+
+
+def cargo_env(base):
+    """The environment of `./x cargo`: a copy of `base` with the polite containers' jobs unless it sets its own, the
+    native tools first on PATH, and the pkg-config directory of the native Unicorn once that is built."""
+    env = dict(base)
+    env.setdefault("CARGO_BUILD_JOBS", str(polite_cpus()))
+    env["PATH"] = os.pathsep.join([str(CACHE / "bin"), *([base["PATH"]] if base.get("PATH") else [])])
+    if (pc := CACHE / "native/unicorn/lib/pkgconfig").is_dir():
+        env["PKG_CONFIG_PATH"] = str(pc)
+    return env
+
+
+SCOPE_STOP_TIMEOUT = 60  # seconds `systemctl --user stop` has to end a scope
+
+
+def stop_scope(unit):
+    """Stops the scope `unit`. A failed stop is said in one line; its exit status is not checked, because the scope
+    may have ended on its own just before."""
+    try:
+        subprocess.run(["systemctl", "--user", "stop", f"{unit}.scope"], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=SCOPE_STOP_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"x cargo: stopping {unit}.scope failed: {e}", file=sys.stderr)
+
+
+def cargo_code(argv):
+    """`./x cargo ARGS`: native cargo in a scope of its own (cargo_command); its exit code. On SIGINT, SIGTERM, or
+    SIGHUP this stops the scope, so nothing of the build keeps running, and exits with 128 + the signal."""
+    unit = f"sim-cargo-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    cmd = cargo_command(argv, unit)
+
+    def on_signal(signum, _frame):
+        sys.exit(128 + signum)  # the finally below stops the scope
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, on_signal)
+    try:
+        proc = subprocess.Popen(cmd, env=cargo_env(os.environ))
+    except OSError as e:  # no systemd-run
+        print(f"x cargo: {cmd[0]}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    try:
+        code = proc.wait()
+        return 128 - code if code < 0 else code
+    finally:
+        if proc.poll() is None:  # leaving on a signal or an error
+            stop_scope(unit)
+            try:
+                proc.wait(timeout=CLIENT_END_TIMEOUT)
+            except subprocess.TimeoutExpired:  # the scope did not take it along
                 proc.kill()
                 proc.wait()
 
@@ -409,6 +536,11 @@ def main():
             run_in_env(rest)
     elif cmd == "hw":
         sys.exit(hw_code(rest))
+    elif cmd == "tools" and not rest:
+        bin_dir = CACHE / "bin"
+        print(f"installed into {bin_dir}: {' '.join(install_tools(CACHE / 'dl', bin_dir))}")
+    elif cmd == "cargo":
+        sys.exit(cargo_code(rest))
     elif cmd == "gate" and not rest:
         sys.exit(gate_code())
     elif cmd == "merge" and not rest:
