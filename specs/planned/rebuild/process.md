@@ -129,8 +129,8 @@ The guidelines and checks stay (R7, R11); the tiers decide when each runs (PR2-Q
 | comparison with Renode, QEMU, Unicorn (`./x bench`, wall clock) | - | - | the scenarios the milestone can run (CoreMark at the first), on a quiet host; `docs/benchmarks.md` states its date and commit |
 
 Summary per gate: the commit, clean or dirty, pass or fail per check. A test that hits its time limit gets one retry,
-run by itself; a wrong result never does. Builds are native, the container only builds external tools, and the
-build cache is shared across worktrees (milestone-process-tooling.md feature 2, PR2-Q4).
+run by itself; a wrong result never does. Builds are native, plain cargo without a shared
+build cache (R50), and the container only builds external tools (milestone-process-tooling.md feature 2, PR2-Q4).
 
 ## 9. Context, backlog, and the human
 - `AGENTS.md` is a short map and the only instruction file (PR2-Q5); the guidelines load per role through the

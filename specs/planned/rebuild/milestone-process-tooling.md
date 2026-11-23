@@ -6,15 +6,14 @@ human agreed (below), and principles.md.
 
 ## Goal
 At the end, the repository works the way the rebuild will work for every later milestone: the process is written
-and agreed, the agents and skills follow it, builds are native and shared across worktrees, the gate runs in tiers,
+and agreed, the agents and skills follow it, builds are native, the gate runs in tiers,
 and nothing left over from legacy's process or tooling is in the way. No simulator code is written in this milestone.
 
 Done when:
 - `specs/process/` describes the agreed process (task, feature, milestone; oracle tests first; reviews by finding
   size; the gate tiers), and the agent files and skills match it;
 - `AGENTS.md` is a short map and the only instruction file Claude Code and other agents load;
-- a cold gate and a second worktree's gate are measured before and after the build fixes, and the second worktree
-  hits the shared cache;
+- the build is measured in the container and natively, one build and two at once (R50);
 - `./x gate` runs the tiers of process.md section 8 on the rebuilt tree, natively, with the container only for
   external builds;
 - every row of the cleanup table is done or has its named follow-up.
@@ -45,21 +44,22 @@ already run.
 - Output: the agreed process text, ready to become `specs/process/` in feature 4.
 
 ### 2. Native builds, measured first
-- Measure first, on the current tree: a cold gate's time, a second worktree's gate at the same commit, the sccache
-  hit rate, the disk per worktree, and two and four gates at once (their time, and whether a time-limited test
-  fails).
-- Then: Rust builds, tests, coverage, lints, and callgrind natively in the `dev` toolbox; the cargo tools (sccache,
-  mold, nextest, llvm-cov, mutants, machete, Vale) pinned in a lock file and installed locally; Rust pinned by
-  `rust-toolchain.toml`; the container only to build the firmware corpus, QEMU, Renode, and Unicorn's C library once
-  per version into `~/.cache/sim-dev`, and for Playwright fetches of untrusted pages.
-- sccache: a larger cache sized by the disk, `SCCACHE_BASEDIRS` at the workspaces' root, `CARGO_INCREMENTAL=0` for
-  agent and gate builds; fewer profiles (test, one optimized profile for property tests and the speed check, the
-  coverage build, release only for `./x bench`); a worktree's `target/` removed with it.
-- Measure again, the same rows. A change that doesn't improve its row goes.
+Scoped to the Rust build (R49), with plain native cargo and no build cache (R50); plan:
+specs/planned/process-tooling/native-builds.md, evidence: spike-native-cache.md next to it.
+- Measure first: the legacy workspace's build in the container, against the spike's native rows.
+- Then: the cargo tools installed natively from `env/versions.toml`; Unicorn's C library built once in the toolbox
+  if its row shows the gain; `./x cargo` running native cargo in a systemd scope (memory cap, CPU weight, nice).
+- Measure again, natively, one build and two at once. Fewer test binaries per crate, the larger lever, is a design
+  item of the CoreMark milestone, which also decides the profile set of the root `Cargo.toml`.
 
 ### 3. The gate in tiers
 - `./x gate` rewritten for the tiers of process.md section 8 (task, feature, milestone), natively, on the rebuilt
   tree (`legacy/` outside it, R5).
+- The gate's other tools natively (Vale, arm-none-eabi-gcc, valgrind, QEMU, testfloat), without the container paths
+  (`/opt/vale`, `/sources`, `/cache`); the five target triples in `rust-toolchain.toml`; the speed baseline
+  recaptured with the native valgrind; the container's Rust build path, its caps, and the sccache pin removed. The
+  container stays to build the firmware corpus, QEMU, and Renode, and for Playwright; a built tool runs natively only
+  where it links against the toolbox's libraries.
 - New checks: the oracle tests a task may not touch (a `git diff` on the paths of the plan's `Oracle tests:` line
   since its commit, PR2-Q1); the speed baseline records the valgrind version; coverage and Vale on the touched
   files at the task tier (R7); a gate that finds the disk too full says so instead of failing like a code failure.

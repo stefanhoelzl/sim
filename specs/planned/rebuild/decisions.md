@@ -2,12 +2,13 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. Feature 1 done: process.md v4 agreed (R48). The design is five principles (principles.md, R44); the drafts,
+- Running agents: feature 2 task 1 (measure before; worktree measure-a next to the workspaces, report
+  specs/planned/process-tooling/measurements.md) and the test writer of tasks 2 and 4. Feature 1 done (R48). The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
-- Next step: feature 2 of milestone-process-tooling.md, native builds, measured first (the rows: a cold gate,
-  a second worktree at the same commit, the sccache hit rate, the disk per worktree, two and four gates at once).
+- Next step: feature 2 tasks per specs/planned/process-tooling/native-builds.md v3 (plain native cargo, R50;
+  builds only, R49).
   Then features 3 to 5, then CoreMark. The process is process.md v4 (R48).
 - Disk at 71 % (270 GB free) on 2026-11-22.
 
@@ -468,6 +469,30 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   reconciler for a peripheral's requirement tests). The review ends: no large fix open, every medium fix read.
 - R48 (human, 2026-11-23, "ok"): process.md version 4 is agreed, with process-howto.md as the input for feature 4
   and the changes to milestone-process-tooling.md features 1 to 5. Feature 1 is done.
+- R49 (human, 2026-11-23): feature 2 is scoped to the Rust build (build and test builds of the legacy workspace,
+  measured in the container and natively); the gate's other tools, its container paths, the target triples, and
+  the speed baseline move to feature 3. Native runs are capped by a systemd scope, not a container (human: "the new
+  gate does not use the container"). Feature 2 plan v2 after the read of v1 (4 large, 5 medium findings).
+- Feature 2, read of plan v2: 4 large findings, all in the native shared-cache mechanism (base dirs strip only a
+  prefix; one shared server breaks the scope and "nothing left running"; target-path build state; plain cargo gets
+  none of the settings), 3 medium (parallel rows not runnable as written; reuse: the tools are already pinned in
+  env/versions.toml, and `git worktree remove` already deletes the in-tree target/, so task 4 goes; profiles not
+  all measured), small line references. Per process.md 3.2 and 6, the unsettled mechanism gets a spike, not a
+  third read: spike-native-cache.md (running), then plan v3 from its results.
+- Native-cache spike done (spike-native-cache.md; worktrees and caches removed, nothing running): native dev build
+  of the legacy workspace 91-97 s cold, 14 GB target/; a second worktree hits 69 % with one shared cache and saves
+  ~3 %; SCCACHE_BASEDIRS does nothing for Rust in sccache 0.18; a fixed path per build (mount namespace) gives 100 %
+  hits but saves only 10 % (dev) and 15 % (gate profile), because 216 test, bin, bench, and proc-macro units link and
+  are never cached; one sccache server per command inside its systemd scope works and leaves nothing running; anon
+  peak 5-8 GB per build at 8 jobs; two cold builds at once take twice as long as one.
+- R50 (human, 2026-11-23, "plain native", recommended): feature 2 keeps plain native cargo without sccache or a
+  namespace; `x` runs builds in a systemd scope; fewer test binaries per crate goes to the CoreMark milestone's
+  design. Plan v3 written; its one read next.
+- Feature 2, read of plan v3: no large finding (6 medium, 3 small), fixed without a second read (process.md 3.4):
+  where native settings live (target-dir target/native, a repository linker script for mold, CARGO_HOME default,
+  PKG_CONFIG_PATH only via ./x cargo), x's share functions reused, the scope stopped on SIGINT/SIGTERM, comparable
+  rows (no sccache, fresh target, 14 jobs, anon peak, pinned to 95a1fcc85, container pair too), Unicorn's own rows,
+  the "where a Rust build runs" mechanism row. Tasks start: task 1 and the test writer of tasks 2 and 4 at once.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte
