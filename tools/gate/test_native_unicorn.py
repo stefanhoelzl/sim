@@ -20,12 +20,19 @@ In `x`:
   the process with a one-line `sys.exit` message (exit code 1) that names the log file, which holds cmake's output.
   No temporary directory is left behind.
 - `./x tools`: after `install_tools`, `build_unicorn(unicorn_source(unicorn_version(ROOT / "legacy/Cargo.lock")),
-  CACHE / "native/unicorn", <that version>)`.
+  CACHE / "native/unicorn", <that version>)`. The version and the source are looked up before `install_tools`, so a
+  missing source refuses before the first change.
+- `link_unicorn_pc(root, cache)`: when `cache/native/unicorn/lib/pkgconfig/unicorn.pc` exists, it makes
+  `root/target/native/pkgconfig/unicorn.pc` a symbolic link to it, creating the directory and replacing a stale
+  link; when the cached .pc is absent, it changes nothing. `./x cargo` calls it before cargo (test_native.py).
+
+The root `.cargo/config.toml` sets `[env] PKG_CONFIG_PATH = { value = "target/native/pkgconfig", relative = true }`,
+so plain cargo and `./x cargo` give Unicorn's build script the same value; the one test that reads it only reads.
 
 Fixture: testdata/native-unicorn/Cargo.lock is the header and the packages `unicode-ident`, `unicorn-engine`, and
 `walkdir` of legacy/Cargo.lock at d646a121f. The cmake on PATH is a fake (FAKE_CMAKE below).
 """
-import hashlib, importlib.machinery, importlib.util, os, pathlib, re, sys, tempfile, unittest
+import hashlib, importlib.machinery, importlib.util, os, pathlib, re, sys, tempfile, tomllib, unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -254,6 +261,52 @@ class BuildUnicornTest(unittest.TestCase):
                 self.assertIsNone(snapshot(self.dest))
 
 
+class CargoConfigTest(unittest.TestCase):
+    def test_the_config_points_pkg_config_at_the_linked_directory(self):
+        config = tomllib.loads((ROOT / ".cargo/config.toml").read_text())
+        self.assertEqual(config["env"]["PKG_CONFIG_PATH"], {"value": "target/native/pkgconfig", "relative": True})
+
+
+class LinkUnicornPcTest(unittest.TestCase):
+    def setUp(self):
+        base = tempdir(self)
+        self.root, self.cache = base / "root", base / "cache"
+        self.root.mkdir()
+        self.cached = self.cache / "native/unicorn/lib/pkgconfig/unicorn.pc"
+        self.link = self.root / "target/native/pkgconfig/unicorn.pc"
+
+    def cache_pc(self):
+        self.cached.parent.mkdir(parents=True)
+        self.cached.write_text("Name: unicorn\n")
+
+    def assert_linked(self):
+        self.assertTrue(self.link.is_symlink())
+        self.assertEqual(self.link.resolve(), self.cached.resolve())
+
+    def test_a_cached_pc_gets_its_link_and_directory(self):
+        self.cache_pc()
+        x.link_unicorn_pc(self.root, self.cache)
+        self.assert_linked()
+        x.link_unicorn_pc(self.root, self.cache)
+        self.assert_linked()
+
+    def test_a_stale_link_is_replaced(self):
+        self.cache_pc()
+        self.link.parent.mkdir(parents=True)
+        self.link.symlink_to(self.root / "elsewhere/unicorn.pc")
+        x.link_unicorn_pc(self.root, self.cache)
+        self.assert_linked()
+
+    def test_without_a_cached_pc_nothing_changes(self):
+        x.link_unicorn_pc(self.root, self.cache)
+        self.assertEqual(snapshot(self.root), [])
+        self.link.parent.mkdir(parents=True)
+        self.link.symlink_to(self.root / "elsewhere/unicorn.pc")
+        before = snapshot(self.root)
+        x.link_unicorn_pc(self.root, self.cache)
+        self.assertEqual(snapshot(self.root), before)
+
+
 class ToolsCommandTest(unittest.TestCase):
     def test_tools_builds_unicorn_of_the_legacy_lock_after_the_tools(self):
         cache, src = tempdir(self), pathlib.Path("/registry/unicorn-engine-2.1.3")
@@ -270,6 +323,20 @@ class ToolsCommandTest(unittest.TestCase):
         calls.build_unicorn.assert_called_once_with(src, cache / "native/unicorn", "2.1.3")
         names = [c[0] for c in calls.mock_calls]
         self.assertLess(names.index("install_tools"), names.index("build_unicorn"))
+
+    def test_a_missing_source_refuses_before_the_tools_are_installed(self):
+        cache, registry = tempdir(self), tempdir(self)
+        real_version, real_source = x.unicorn_version, x.unicorn_source
+        install = mock.Mock(side_effect=lambda dl, bin_dir: pathlib.Path(bin_dir).mkdir(parents=True) or [])
+        with mock.patch.object(x, "CACHE", cache), mock.patch.object(sys, "argv", ["x", "tools"]), \
+                mock.patch.multiple(x, install_tools=install, build_unicorn=mock.Mock(),
+                                    unicorn_version=lambda _lock: real_version(LOCK),
+                                    unicorn_source=lambda version, *_: real_source(version, registry)):
+            with self.assertRaises(SystemExit) as cm:
+                x.main()
+        one_line(self, cm.exception)
+        install.assert_not_called()
+        self.assertFalse((cache / "bin").exists())
 
 
 if __name__ == "__main__":

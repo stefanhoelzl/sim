@@ -12,16 +12,18 @@ In `x`:
   env/fetch.py leaves. It checks every archive's sha256 first; one missing or mismatching archive ends the process
   with a one-line `sys.exit` message naming the tool, before any change (`bin` isn't even created). Then it unpacks
   each tool so that `bin/<tool>` runs, and for mold also `bin/ld.mold`. A second run leaves the same `bin`.
-- `./x tools`: `install_tools(CACHE / "dl", CACHE / "bin")`, with `CACHE` looked up when the command runs.
+- `./x tools`: `install_tools(CACHE / "dl", CACHE / "bin")`, with `CACHE` looked up when the command runs, then the
+  Unicorn build of test_native_unicorn.py.
 - `cargo_command(argv, unit)`: the list `systemd-run --user --scope --unit <unit> -p MemoryMax=<polite_memory_bytes()>
   -p CPUWeight=100 ... <POLITE_PREFIX> cargo <argv>`. CPUWeight is CPU_SHARES (1024) as the cgroup v2 cpu.weight
   that a podman container with `--cpu-shares=1024` gets: 100 (crun 1.28, measured). A host too small for
   polite_memory_bytes refuses, as there.
 - `cargo_env(base)`: a new mapping, `base` plus `CARGO_BUILD_JOBS=<polite_cpus()>` unless `base` sets it,
-  `CACHE / "bin"` first on PATH, and `PKG_CONFIG_PATH=<CACHE>/native/unicorn/lib/pkgconfig` only when that
-  directory exists. `base` stays unchanged.
-- `./x cargo ARGS`: runs `cargo_command(ARGS, <unit>)` in `cargo_env(os.environ)` and exits with its code. On SIGINT
-  or SIGTERM it runs `systemctl --user stop <unit>.scope` and exits nonzero.
+  and `CACHE / "bin"` first on PATH. It never sets PKG_CONFIG_PATH (the root `.cargo/config.toml` does, for plain
+  cargo and `./x cargo` alike; test_native_unicorn.py). `base` stays unchanged.
+- `./x cargo ARGS`: calls `link_unicorn_pc(ROOT, CACHE)` (test_native_unicorn.py), then runs
+  `cargo_command(ARGS, <unit>)` in `cargo_env(os.environ)` and exits with its code. On SIGINT or SIGTERM it runs
+  `systemctl --user stop <unit>.scope` and exits nonzero.
 
 `tools/linker/cc-mold`: an executable script that execs `cc -B"$HOME/.cache/sim-dev/bin" "$@"`; the arguments pass
 unchanged after the `-B` one, and the exit code is cc's.
@@ -276,11 +278,24 @@ class CargoCommandTest(unittest.TestCase):
         env = x.cargo_env({"PATH": "/bin", "CARGO_BUILD_JOBS": "3"})
         self.assertEqual(env["CARGO_BUILD_JOBS"], "3")
 
-    def test_unicorn_pkgconfig_only_when_built(self):
-        pc = x.CACHE / "native/unicorn/lib/pkgconfig"
-        pc.mkdir(parents=True)
-        env = x.cargo_env({"PATH": "/bin"})
-        self.assertEqual(env["PKG_CONFIG_PATH"], str(pc))
+    def test_pkg_config_path_is_never_set_even_with_unicorn_built(self):
+        (x.CACHE / "native/unicorn/lib/pkgconfig").mkdir(parents=True)
+        self.assertNotIn("PKG_CONFIG_PATH", x.cargo_env({"PATH": "/bin"}))
+        self.assertEqual(x.cargo_env({"PATH": "/bin", "PKG_CONFIG_PATH": "/p"})["PKG_CONFIG_PATH"], "/p")
+
+    def test_cargo_links_the_unicorn_pc_before_running_cargo(self):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        calls = mock.Mock()
+        calls.Popen.return_value.wait.return_value = 0
+        calls.Popen.return_value.poll.return_value = 0
+        with mock.patch.object(x, "link_unicorn_pc", calls.link_unicorn_pc), \
+                mock.patch.object(x.subprocess, "Popen", calls.Popen), \
+                mock.patch.object(x, "cargo_command", lambda argv, unit: ["cargo", *argv]):
+            self.assertEqual(x.cargo_code(["build"]), 0)
+        calls.link_unicorn_pc.assert_called_once_with(x.ROOT, x.CACHE)
+        names = [c[0] for c in calls.mock_calls]
+        self.assertLess(names.index("link_unicorn_pc"), names.index("Popen"))
 
 
 # A fake systemd-run: records its arguments (NUL-separated) and its environment's PATH and CARGO_BUILD_JOBS, then
