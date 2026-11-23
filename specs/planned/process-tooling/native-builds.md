@@ -46,8 +46,12 @@ Where the native settings live, without touching `~/.cargo` or `~/.config`:
   with `-B` at `~/.cache/sim-dev/bin`, where `./x tools` puts `ld.mold`; the existing `-fuse-ld=mold` then finds it
   there, and in the container, where that directory is absent, on `PATH`; plain cargo links the same way.
 - **`CARGO_HOME`:** the default (`~/.cargo`) for plain cargo and `./x cargo` alike.
-- **Unicorn's `.pc`:** `PKG_CONFIG_PATH` set by `./x cargo` only; plain cargo falls back to the build script's
-  cmake build, 10 to 12 s slower per fresh target, never wrong.
+- **Unicorn's `.pc`:** `[env] PKG_CONFIG_PATH = { value = "target/native/pkgconfig", relative = true }` in the root
+  `.cargo/config.toml`, the same for plain cargo and `./x cargo`, so unicorn-engine's build script doesn't rerun when
+  a build switches between them in the shared `target/native`. `./x cargo` links
+  `target/native/pkgconfig/unicorn.pc` to `~/.cache/sim-dev/native/unicorn/lib/pkgconfig/unicorn.pc` before cargo
+  starts, once `./x tools` has built it; without the link the build script falls back to its own cmake build, 10 to
+  12 s slower per fresh target, never wrong.
 
 ## Tasks
 1. **Measure before**, in a temporary worktree pinned to `95a1fcc85`, removed with `git worktree remove` at the end.

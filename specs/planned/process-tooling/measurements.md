@@ -72,11 +72,14 @@ wall times show the load, not the change: the first pair's run with the `.pc` to
 the second pair's half as long. As in task 1, a difference in wall time below about 20 % isn't visible here.
 
 Critical path, from the second pair's `--timings` reports: only oracle-unicorn's units wait for unicorn-engine's
-build-script run. Without the `.pc` they start at 74 s and end by 80 s, with it at about 21 s; the build's last unit,
-the test build of sim-periph-stm32, ends at 765 s and 343 s on a chain (proc-macro2, syn, serde, sim-types, sim-ir,
-sim-periph, sim-iface, sim-periph-stm32) that never passes through unicorn-engine. The `.pc` moves the end of the
-workspace build by 0 s; it saves the cmake build's CPU time only, on cores the other units share under the load.
+build-script run. Without the `.pc` they start at 74 s and end by 80 s, with it they start at about 21 s: 53 s
+apart, of which 43.4 s is the build-script run itself (against 0.05 s) and the rest the run's later start under
+the heavier load (at 28 s against 19 s). The build's last unit, the test build of sim-periph-stm32, ends at 765 s
+and 343 s on a chain (proc-macro2, syn, serde, sim-types, sim-ir, sim-periph, sim-iface, sim-periph-stm32) that
+never passes through unicorn-engine. The `.pc` moves the end of the workspace build by 0 s; it saves the cmake
+build's CPU time only, on cores the other units share under the load.
 
 Verdict: kept for builds that center on oracle-unicorn (the L1 vector replay), which wait for the build-script run
-and finish about 43 s sooner; no gain for a full workspace build, where the run isn't on the critical path (human,
-R53).
+and finish about 43 s sooner: the build-script run's time (43.4 s against 0.05 s), not the 53 s between the units'
+start times (74 s against 21 s), which include the run's later start under load. No gain for a full workspace
+build, where the run isn't on the critical path (human, R53).

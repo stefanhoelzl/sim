@@ -252,7 +252,8 @@ def replace_file(path, make):
     os.replace(tmp, path)
 
 
-CARGO_REGISTRY = pathlib.Path.home() / ".cargo/registry/src"  # the default CARGO_HOME's unpacked crate sources
+# The unpacked crate sources of cargo's home: CARGO_HOME when set, else its default ~/.cargo.
+CARGO_REGISTRY = pathlib.Path(os.environ.get("CARGO_HOME") or pathlib.Path.home() / ".cargo") / "registry/src"
 # The configure flags of Unicorn's C library: the targets oracle-unicorn enables (legacy/crates/oracle-unicorn/
 # Cargo.toml), the all-in-one static archive its build script links, installed with the .pc (both default from
 # PROJECT_IS_TOP_LEVEL, so they are explicit), no tests, and lib/ rather than GNUInstallDirs' lib64.
@@ -321,13 +322,32 @@ def run_cmake(step, args, out, log):
 
 
 def replace_dir(new, path):
-    """Puts the directory `new` in place of `path`: the old one moves aside, the new one in, and the old one goes."""
+    """Puts the directory `new` in place of `path`: the old one moves aside, the new one in, and the old one goes. A
+    rename that fails, for example onto the result of another `./x tools` that won the race, puts the old one back
+    and ends the process with one line."""
     old = path.with_name(f".{path.name}-old-{os.getpid()}")
     shutil.rmtree(old, ignore_errors=True)
-    if path.exists():
-        os.rename(path, old)
-    os.rename(new, path)
+    try:
+        if path.exists():
+            os.rename(path, old)
+        os.rename(new, path)
+    except OSError as e:
+        if old.exists() and not os.path.lexists(path):
+            os.rename(old, path)
+        sys.exit(f"x tools: Unicorn: {e.filename2 or path}: {e.strerror or e} (another ./x tools at the same time?)")
     shutil.rmtree(old, ignore_errors=True)
+
+
+def link_unicorn_pc(root, cache):
+    """Links `root`/target/native/pkgconfig/unicorn.pc, the directory the root .cargo/config.toml puts on
+    PKG_CONFIG_PATH for plain cargo and `./x cargo` alike, to the .pc of the native Unicorn in `cache`, once that is
+    built; a link to anything else is replaced. Without the cached .pc it changes nothing."""
+    pc = pathlib.Path(cache) / "native/unicorn" / UNICORN_PC
+    link = pathlib.Path(root) / "target/native/pkgconfig/unicorn.pc"
+    if not pc.is_file() or (link.is_symlink() and link.readlink() == pc):
+        return
+    link.parent.mkdir(parents=True, exist_ok=True)
+    replace_file(link, lambda tmp: tmp.symlink_to(pc))
 
 
 def cpu_weight(shares):
@@ -348,14 +368,11 @@ def cargo_command(argv, unit):
 
 
 def cargo_env(base):
-    """The environment of `./x cargo`: a copy of `base` with the polite containers' jobs unless it sets its own, the
-    native tools first on PATH, and the pkg-config directory of the native Unicorn first on PKG_CONFIG_PATH once that
-    is built."""
+    """The environment of `./x cargo`: a copy of `base` with the polite containers' jobs unless it sets its own, and
+    the native tools first on PATH."""
     env = dict(base)
     env.setdefault("CARGO_BUILD_JOBS", str(polite_cpus()))
     env["PATH"] = prepend(CACHE / "bin", base.get("PATH"))
-    if (pc := CACHE / "native/unicorn/lib/pkgconfig").is_dir():
-        env["PKG_CONFIG_PATH"] = prepend(pc, base.get("PKG_CONFIG_PATH"))
     return env
 
 
@@ -382,6 +399,7 @@ def cargo_code(argv):
     SIGHUP this stops the scope, so nothing of the build keeps running, and exits with 128 + the signal."""
     unit = f"sim-cargo-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     cmd = cargo_command(argv, unit)
+    link_unicorn_pc(ROOT, CACHE)
 
     def on_signal(signum, _frame):
         sys.exit(128 + signum)  # the finally below stops the scope
