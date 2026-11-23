@@ -52,7 +52,7 @@ Every build ended with exit code 0. The target is 20 GB, not the spike's 14 GB, 
   about 6 GB per worktree. Not measured here.
 
 ## Task 5: after
-Measured on 2026-11-23 at `175542384`, in a detached worktree `measure-c`, removed at the end. Workload as in task 1,
+Measured on 2026-11-23 at `175542384` (first pair) and `3d060a183` (second pair, run because the first pair's timings reports went with its worktree), each in a detached worktree `measure-c`, removed at the end. Workload as in task 1,
 with `--timings`, through `./x cargo` in `legacy/` (its scope, `CARGO_BUILD_JOBS=14`, nice and ionice), with a fresh
 `CARGO_TARGET_DIR` per run. "Without the `.pc`": `~/.cache/sim-dev/native/unicorn` renamed aside for that run, so
 `./x cargo` sets no `PKG_CONFIG_PATH` and the build script runs cmake. Anon peak as in task 1, from the scope's
@@ -62,9 +62,21 @@ with `--timings`, through `./x cargo` in `legacy/` (its scope, `CARGO_BUILD_JOBS
 |---|---|---|---|---|---|---|
 | 5 `./x cargo`, with the `.pc` | 0.1 s | 672 s | 6.3 GiB | 20 GB | 25, 27, 35 | yes |
 | 5 `./x cargo`, without the `.pc` | 32.7 s | 269 s | 6.3 GiB | 21 GB | 36, 51, 45 | yes |
+| 5 `./x cargo`, with the `.pc`, again | 0.05 s | 344 s | 6.4 GiB | 20 GB | 22, 33, 40 | yes |
+| 5 `./x cargo`, without the `.pc`, again | 43.4 s | 767 s | 6.3 GiB | 21 GB | 45, 46, 43 | yes |
 
-Both builds linked oracle-unicorn's test binary; with the `.pc`, the build script linked
+All four builds linked oracle-unicorn's test binary; with the `.pc`, the build script linked
 `~/.cache/sim-dev/native/unicorn/lib`, without it its own cmake build in `OUT_DIR`. The build script's run drops
-from 32.7 s to 0.1 s; under this load the crate's cmake build took about three times the spike's 10 to 12 s. The
-wall times show the load, not the change: the run with the `.pc` came first and ran while the load rose, and is
-2.5 times the one without it. As in task 1, a difference in wall time below about 20 % isn't visible here.
+from 32.7 s and 43.4 s to 0.1 s; under this load the crate's cmake build took three to four times the spike's 10 to 12 s. The
+wall times show the load, not the change: the first pair's run with the `.pc` took 2.5 times the one without it,
+the second pair's half as long. As in task 1, a difference in wall time below about 20 % isn't visible here.
+
+Critical path, from the second pair's `--timings` reports: only oracle-unicorn's units wait for unicorn-engine's
+build-script run. Without the `.pc` they start at 74 s and end by 80 s, with it at about 21 s; the build's last unit,
+the test build of sim-periph-stm32, ends at 765 s and 343 s on a chain (proc-macro2, syn, serde, sim-types, sim-ir,
+sim-periph, sim-iface, sim-periph-stm32) that never passes through unicorn-engine. The `.pc` moves the end of the
+workspace build by 0 s; it saves the cmake build's CPU time only, on cores the other units share under the load.
+
+Verdict: dropped. The plan keeps Unicorn's C library only if it saves its time, and in the measured workload the
+build-script run isn't on the critical path, so the build's end doesn't move. A build of oracle-unicorn alone would
+wait for it, which this workload doesn't measure.
