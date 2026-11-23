@@ -252,8 +252,6 @@ def replace_file(path, make):
     os.replace(tmp, path)
 
 
-# The unpacked crate sources of cargo's home: CARGO_HOME when set, else its default ~/.cargo.
-CARGO_REGISTRY = pathlib.Path(os.environ.get("CARGO_HOME") or pathlib.Path.home() / ".cargo") / "registry/src"
 # The configure flags of Unicorn's C library: the targets oracle-unicorn enables (legacy/crates/oracle-unicorn/
 # Cargo.toml), the all-in-one static archive its build script links, installed with the .pc (both default from
 # PROJECT_IS_TOP_LEVEL, so they are explicit), no tests, and lib/ rather than GNUInstallDirs' lib64.
@@ -272,8 +270,15 @@ def unicorn_version(lock):
     return versions[0]
 
 
-def unicorn_source(version, registry=CARGO_REGISTRY):
-    """The source directory of the crate unicorn-engine `version` in the cargo registry `registry`."""
+def cargo_registry(environ=os.environ):
+    """The unpacked crate sources of cargo's home: CARGO_HOME of `environ` when set, else its default ~/.cargo."""
+    return pathlib.Path(environ.get("CARGO_HOME") or pathlib.Path.home() / ".cargo") / "registry/src"
+
+
+def unicorn_source(version, registry=None):
+    """The source directory of the crate unicorn-engine `version` in the cargo registry `registry` (None: the one
+    of cargo_registry)."""
+    registry = cargo_registry() if registry is None else registry
     if found := sorted(pathlib.Path(registry).glob(f"*/unicorn-engine-{version}")):
         return found[0]
     sys.exit(f"x tools: no source of unicorn-engine {version} in {registry}; `./x cargo fetch` in legacy/ gets it")
