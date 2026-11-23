@@ -41,3 +41,7 @@ nextest/root.toml    REAL: .config/nextest.toml of 8684a0a46, the `props` filter
                      left out, and its comments left out but two: a header line naming the source, and the inline
                      comment of `junit.path`, which the test edits
 nextest/fw.toml      REAL: hardware/fw/.config/nextest.toml of 0dec97f38, unchanged
+
+Fixture of the Unicorn build tests (test_native_unicorn.py; feature 2, task 3):
+native-unicorn/Cargo.lock  REAL: legacy/Cargo.lock of d646a121f, cut to its header and the packages `unicode-ident`,
+                     `unicorn-engine`, and `walkdir`

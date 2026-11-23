@@ -222,10 +222,19 @@ class ToolsCommandTest(unittest.TestCase):
             x.main()
 
     def test_tools_installs_from_the_download_cache_into_its_bin(self):
-        cache = tempdir(self)
-        with mock.patch.object(x, "CACHE", cache), mock.patch.object(x, "install_tools") as install:
+        cache, src = tempdir(self), pathlib.Path("/registry/unicorn-engine-2.1.3")
+        calls = mock.Mock()
+        calls.install_tools.return_value = []
+        calls.unicorn_version.return_value = "2.1.3"
+        calls.unicorn_source.return_value = src
+        with mock.patch.object(x, "CACHE", cache), \
+                mock.patch.multiple(x, install_tools=calls.install_tools, unicorn_version=calls.unicorn_version,
+                                    unicorn_source=calls.unicorn_source, build_unicorn=calls.build_unicorn):
             self.run_main("tools")
-        install.assert_called_once_with(cache / "dl", cache / "bin")
+        calls.install_tools.assert_called_once_with(cache / "dl", cache / "bin")
+        calls.build_unicorn.assert_called_once_with(src, cache / "native/unicorn", "2.1.3")
+        names = [c[0] for c in calls.mock_calls]
+        self.assertLess(names.index("install_tools"), names.index("build_unicorn"))
 
 
 class CargoCommandTest(unittest.TestCase):
