@@ -4,6 +4,7 @@
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
   ./x tools                            install the native tools (mold, nextest, llvm-cov, ...) into ~/.cache/sim-dev/bin
+                                       and build Unicorn's C library into ~/.cache/sim-dev/native/unicorn
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x gate                             the statements that must hold for a tree to land; target/gate-summary.txt
   ./x merge                            run the gate on this exact commit and push it to main as a fast-forward
@@ -249,6 +250,80 @@ def replace_file(path, make):
     tmp.unlink(missing_ok=True)
     make(tmp)
     os.replace(tmp, path)
+
+
+CARGO_REGISTRY = pathlib.Path.home() / ".cargo/registry/src"  # the default CARGO_HOME's unpacked crate sources
+# The configure flags of Unicorn's C library: the targets oracle-unicorn enables (legacy/crates/oracle-unicorn/
+# Cargo.toml), the static archive its build script links, no tests, and lib/ rather than GNUInstallDirs' lib64.
+UNICORN_FLAGS = ["-DUNICORN_ARCH=arm;aarch64", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_BUILD_TYPE=Release",
+                 "-DUNICORN_BUILD_TESTS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib"]
+UNICORN_PC = "lib/pkgconfig/unicorn.pc"
+
+
+def unicorn_version(lock):
+    """The version of the package `unicorn-engine` in the Cargo.lock at `lock`."""
+    versions = [p["version"] for p in tomllib.loads(pathlib.Path(lock).read_text()).get("package", [])
+                if p["name"] == "unicorn-engine"]
+    if len(versions) != 1:
+        sys.exit(f"x tools: {lock} holds {len(versions)} versions of unicorn-engine, not one")
+    return versions[0]
+
+
+def unicorn_source(version, registry=CARGO_REGISTRY):
+    """The source directory of the crate unicorn-engine `version` in the cargo registry `registry`."""
+    if found := sorted(pathlib.Path(registry).glob(f"*/unicorn-engine-{version}")):
+        return found[0]
+    sys.exit(f"x tools: no source of unicorn-engine {version} in {registry}; `./x cargo fetch` in legacy/ gets it")
+
+
+def build_unicorn(src, dest, version):
+    """Unicorn's C library `version` from its source `src`, static, installed into `dest` with its pkg-config file;
+    nothing when `dest` already holds that version. The new build replaces `dest` only once it is complete, and a
+    failed one leaves `dest` as it was; cmake's output goes to a log file next to `dest`."""
+    dest = pathlib.Path(dest)
+    if (dest / UNICORN_PC).is_file() and (dest / "VERSION").is_file() \
+            and (dest / "VERSION").read_text().strip() == version:
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    log = dest.with_name(f"{dest.name}-build.log")
+    stage = pathlib.Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{dest.name}-new-"))
+    work = pathlib.Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{dest.name}-build-"))
+    try:
+        print(f"building Unicorn {version} into {dest}; cmake's output: {log}", flush=True)
+        with open(log, "w") as out:
+            for step, args in (("configure", ["-S", str(src), "-B", str(work), *UNICORN_FLAGS,
+                                              f"-DCMAKE_INSTALL_PREFIX={stage}"]),
+                               ("build", ["--build", str(work), "--parallel", str(polite_cpus())]),
+                               ("install", ["--install", str(work)])):
+                run_cmake(step, args, out, log)
+        pc = stage / UNICORN_PC
+        pc.write_text(pc.read_text().replace(str(stage), str(dest)))  # its libdir and includedir name the stage
+        (stage / "VERSION").write_text(f"{version}\n")
+        replace_dir(stage, dest)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def run_cmake(step, args, out, log):
+    """cmake `args` at the lowest priority, its output into the open file `out`; a failure ends the process."""
+    try:
+        code = subprocess.run([*POLITE_PREFIX, "cmake", *args], stdin=subprocess.DEVNULL, stdout=out,
+                              stderr=subprocess.STDOUT).returncode
+    except OSError as e:
+        sys.exit(f"x tools: Unicorn: cmake {step}: {e.strerror or e}")
+    if code:
+        sys.exit(f"x tools: Unicorn: cmake {step} failed with exit code {code}, see {log}")
+
+
+def replace_dir(new, path):
+    """Puts the directory `new` in place of `path`: the old one moves aside, the new one in, and the old one goes."""
+    old = path.with_name(f".{path.name}-old-{os.getpid()}")
+    shutil.rmtree(old, ignore_errors=True)
+    if path.exists():
+        os.rename(path, old)
+    os.rename(new, path)
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def cpu_weight(shares):
@@ -550,6 +625,8 @@ def main():
     elif cmd == "tools" and not rest:
         bin_dir = CACHE / "bin"
         print(f"installed into {bin_dir}: {' '.join(install_tools(CACHE / 'dl', bin_dir))}")
+        version = unicorn_version(ROOT / "legacy/Cargo.lock")
+        build_unicorn(unicorn_source(version), CACHE / "native/unicorn", version)
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))
     elif cmd == "gate" and not rest:
