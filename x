@@ -80,8 +80,12 @@ def git_common_dir():
     return pathlib.Path(out.stdout.strip())
 
 
-POLITE_PREFIX = ["nice", "-n", "19", "ionice", "-c3"]  # inside the container: a nice on the podman client would not reach it
-CPU_SHARES = 1024  # equal CPU weight of every polite container (podman --cpu-shares = cgroup v2 cpu.weight)
+# The lowest CPU and I/O priority, put before the command itself: inside the container (a nice on the podman client
+# would not reach it) and inside the scope of `./x cargo`.
+POLITE_PREFIX = ["nice", "-n", "19", "ionice", "-c3"]
+# Equal CPU weight of every polite container, as podman --cpu-shares; crun turns it into the cgroup v2 cpu.weight
+# cpu_weight(CPU_SHARES), which the scope of `./x cargo` gets.
+CPU_SHARES = 1024
 
 
 def host_cores(cores):
@@ -214,7 +218,7 @@ def install_tools(dl, bin_dir):
         try:
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
         except OSError as e:
-            sys.exit(f"x tools: {d['name']}: {path}: {e.strerror or e} (env/fetch.py downloads it)")
+            sys.exit(f"x tools: {d['name']}: {path}: {e.strerror or e} (./x env --build downloads it)")
         if digest != d["sha256"]:
             sys.exit(f"x tools: {d['name']}: {path} has sha256 {digest}, pinned {d['sha256']}")
         programs.append((d["name"], program(d["name"], path)))
@@ -256,22 +260,29 @@ def cpu_weight(shares):
 
 def cargo_command(argv, unit):
     """`cargo argv` in the systemd user scope `unit`, with the share of the machine a polite container gets
-    (env_command): its memory cap, its CPU weight, and the lowest CPU and I/O priority. A small host refuses."""
+    (env_command): its memory cap without swap, its CPU weight, and the lowest CPU and I/O priority. A small host
+    refuses."""
     mem = polite_memory_bytes()
     return ["systemd-run", "--user", "--scope", "--unit", unit, "--quiet", "--collect",
-            "-p", f"MemoryMax={mem}", "-p", f"CPUWeight={cpu_weight(CPU_SHARES)}",
+            "-p", f"MemoryMax={mem}", "-p", "MemorySwapMax=0", "-p", f"CPUWeight={cpu_weight(CPU_SHARES)}",
             *POLITE_PREFIX, "cargo", *argv]
 
 
 def cargo_env(base):
     """The environment of `./x cargo`: a copy of `base` with the polite containers' jobs unless it sets its own, the
-    native tools first on PATH, and the pkg-config directory of the native Unicorn once that is built."""
+    native tools first on PATH, and the pkg-config directory of the native Unicorn first on PKG_CONFIG_PATH once that
+    is built."""
     env = dict(base)
     env.setdefault("CARGO_BUILD_JOBS", str(polite_cpus()))
-    env["PATH"] = os.pathsep.join([str(CACHE / "bin"), *([base["PATH"]] if base.get("PATH") else [])])
+    env["PATH"] = prepend(CACHE / "bin", base.get("PATH"))
     if (pc := CACHE / "native/unicorn/lib/pkgconfig").is_dir():
-        env["PKG_CONFIG_PATH"] = str(pc)
+        env["PKG_CONFIG_PATH"] = prepend(pc, base.get("PKG_CONFIG_PATH"))
     return env
+
+
+def prepend(directory, search_path):
+    """The search path `search_path` (None or empty: no path) with `directory` first."""
+    return os.pathsep.join([str(directory), *([search_path] if search_path else [])])
 
 
 SCOPE_STOP_TIMEOUT = 60  # seconds `systemctl --user stop` has to end a scope

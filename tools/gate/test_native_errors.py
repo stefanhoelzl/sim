@@ -15,6 +15,34 @@ class CpuWeightTest(unittest.TestCase):
         self.assertEqual([x.cpu_weight(s) for s in (2, 1024, 262144)], [1, 100, 10000])
 
 
+class ScopeTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = pathlib.Path(tmp.name)
+        meminfo = self.base / "meminfo"
+        meminfo.write_text("MemTotal:       33554432 kB\n")
+        for patch in (mock.patch.object(x.polite_memory_bytes, "__defaults__", (str(meminfo),)),
+                      mock.patch.object(x, "CACHE", self.base / ".cache/sim-dev")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_scope_forbids_swap_as_the_polite_container_does(self):
+        cmd = x.cargo_command(["build"], "u")
+        self.assertIn(("-p", "MemorySwapMax=0"), list(zip(cmd, cmd[1:])))
+
+    def test_the_unicorn_directory_goes_before_the_callers_pkg_config_path(self):
+        pc = x.CACHE / "native/unicorn/lib/pkgconfig"
+        pc.mkdir(parents=True)
+        base = {"PATH": "/bin", "PKG_CONFIG_PATH": "/opt/a/pkgconfig:/opt/b/pkgconfig"}
+        env = x.cargo_env(base)
+        self.assertEqual(env["PKG_CONFIG_PATH"].split(":"), [str(pc), "/opt/a/pkgconfig", "/opt/b/pkgconfig"])
+        self.assertEqual(base["PKG_CONFIG_PATH"], "/opt/a/pkgconfig:/opt/b/pkgconfig")
+
+    def test_no_path_in_the_caller_gives_the_tools_alone(self):
+        self.assertEqual(x.cargo_env({})["PATH"], str(x.CACHE / "bin"))
+
+
 class ProgramTest(unittest.TestCase):
     def archive(self, *names):
         tmp = tempfile.TemporaryDirectory()
