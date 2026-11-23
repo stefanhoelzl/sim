@@ -29,6 +29,7 @@ No API is a contract; each feature designs the part of the framework it first ne
 - [state-time.md](state-time.md): the time axis, served values, forms, per-site specialization
 - [mmio-concept.md](mmio-concept.md): MMIO as a first-class part of the design, and its open holes
 - [process.md](process.md): the process, re-derived
+- [process-howto.md](process-howto.md): the how-to for the agent files, moved out of the process (input to feature 4)
 - [dependencies.md](dependencies.md): one mechanism for "something changed, who depends on it"
 - [advance.md](advance.md): how model state moves through time: triggers, deliveries, the agenda
 - [model-api.md](model-api.md): the model API: models declare, timelines evaluate, the framework owns time

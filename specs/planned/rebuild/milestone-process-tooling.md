@@ -15,7 +15,7 @@ Done when:
 - `AGENTS.md` is a short map and the only instruction file Claude Code and other agents load;
 - a cold gate and a second worktree's gate are measured before and after the build fixes, and the second worktree
   hits the shared cache;
-- `./x gate` runs the tiers of process.md section 4 on the rebuilt tree, natively, with the container only for
+- `./x gate` runs the tiers of process.md section 8 on the rebuilt tree, natively, with the container only for
   external builds;
 - every row of the cleanup table is done or has its named follow-up.
 
@@ -42,11 +42,12 @@ already run.
   rule that ended this design's rounds (open findings become required tests after rounds find holes only in their own
   fixes, R42); principles over contracts (R44); compaction points.
 - One review, then the human agrees it. Everything after this feature follows it.
-- Output: the agreed process text, ready to become `specs/process/` in feature 3.
+- Output: the agreed process text, ready to become `specs/process/` in feature 4.
 
 ### 2. Native builds, measured first
 - Measure first, on the current tree: a cold gate's time, a second worktree's gate at the same commit, the sccache
-  hit rate, and the disk per worktree.
+  hit rate, the disk per worktree, and two and four gates at once (their time, and whether a time-limited test
+  fails).
 - Then: Rust builds, tests, coverage, lints, and callgrind natively in the `dev` toolbox; the cargo tools (sccache,
   mold, nextest, llvm-cov, mutants, machete, Vale) pinned in a lock file and installed locally; Rust pinned by
   `rust-toolchain.toml`; the container only to build the firmware corpus, QEMU, Renode, and Unicorn's C library once
@@ -57,27 +58,30 @@ already run.
 - Measure again, the same rows. A change that doesn't improve its row goes.
 
 ### 3. The gate in tiers
-- `./x gate` rewritten for the tiers of process.md section 4 (task, feature, milestone), natively, on the rebuilt
+- `./x gate` rewritten for the tiers of process.md section 8 (task, feature, milestone), natively, on the rebuilt
   tree (`legacy/` outside it, R5).
-- New checks: the oracle tests a task's diff may not touch (a `git diff` on their paths since the tests' commit,
-  PR2-Q1); the speed baseline records the valgrind version; coverage and Vale on the touched files at the task tier
-  (R7).
+- New checks: the oracle tests a task may not touch (a `git diff` on the paths of the plan's `Oracle tests:` line
+  since its commit, PR2-Q1); the speed baseline records the valgrind version; coverage and Vale on the touched
+  files at the task tier (R7); a gate that finds the disk too full says so instead of failing like a code failure.
 - Gone: the plan check and the docs checks only legacy used.
 - The gate's own tests first (tooling guidelines: temporary repositories, fixture copies), then the gate.
 
 ### 4. Agents, skills, and the map
 - `specs/process/` written from feature 1's text; `.claude/agents/` and `.claude/skills/` rewritten for the roles
-  of process.md section 3 (lead, merger, spike agent, test writer, implementer, reviewer, extractors and reconciler,
-  mechanical helper), each with the guidelines it needs loaded per role, not every guideline in every agent.
+  of process.md section 7 (lead, merger, spike agent, test writer, implementer, reviewer, extractors and
+  reconciler, mechanical helper), with the how-to of process-howto.md, each with the guidelines it needs
+  loaded per role, not every guideline in every agent.
+- Claude Code hooks for the rules a tool can check (process-howto.md "Hooks").
 - `AGENTS.md` as a map of about 100 lines: what the project is, where things are, the rules without exceptions;
   `CLAUDE.md` removed after checking that Claude Code reads `AGENTS.md` (else a symlink).
 - The coding guidelines' passages on legacy mechanisms (the cell-tracking recorder, the register image, the named
   legacy hot paths, the unit list) rewritten to the principles, the rest unchanged (R11).
 
 ### 5. Cleanup
-- `ops/` moved as the table says; `FAILED_APPROACHES.md` cleaned and the spikes' dead ends folded in (for example: a
-  last-write cap, interest keyed on "disabled", whole-cache flushes on S-6 learning, Cranelift's `preserve_all`
-  return value).
+- `ops/` moved as the table says, and the guidelines' pointers into the old process updated with it (exit 3's
+  "`## Topic:`" becomes the milestone's file in `specs/backlog/`); `FAILED_APPROACHES.md` cleaned and the spikes'
+  dead ends folded in (for example: a last-write cap, interest keyed on "disabled", whole-cache flushes on S-6
+  learning, Cranelift's `preserve_all` return value).
 - A root `deny.toml` with the legacy crate policy (R38 Q10), MPL-2.0 allowed for `dynasm-rs` only (R38 Q9).
 - `specs/README.md` and the indexes updated; the study branches listed in `specs/planned/rebuild/spikes/README.md`.
 

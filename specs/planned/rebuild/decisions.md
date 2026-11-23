@@ -2,17 +2,14 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. Nothing uncommitted. The design is five principles (principles.md, R44); the drafts,
+- Running agents: none. Feature 1 done: process.md v4 agreed (R48). The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
-- Next step: feature 1 of milestone-process-tooling.md, "the process, agreed": update process.md (task, feature,
-  milestone; one read of a feature plan, more only on major findings; the rule that ends review rounds, R42;
-  principles over contracts, R44; compaction points), one review by a fresh reviewer, then the human agrees. Then
-  features 2 to 5 (native builds measured first, the gate in tiers, agents and the map, cleanup), then CoreMark.
-- Way of working (R44): no API contracts; a mechanism enters when a feature first needs it and a measurement
-  shows it; design drafts are committed once the human agrees them, not while discussed.
-- Disk at 89 % (108 GB free) on 2026-11-21.
+- Next step: feature 2 of milestone-process-tooling.md, native builds, measured first (the rows: a cold gate,
+  a second worktree at the same commit, the sccache hit rate, the disk per worktree, two and four gates at once).
+  Then features 3 to 5, then CoreMark. The process is process.md v4 (R48).
+- Disk at 71 % (270 GB free) on 2026-11-22.
 
 ## Decision log
 
@@ -417,6 +414,60 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   shrinks feature by feature, each deleting what it replaced; `ops/` goes: the backlog to `specs/backlog/` (next to
   `specs/planned/` and `specs/architecture/`), rewritten onto the rebuild's milestones, the capture queue to
   `specs/hardware/capture-queue.md`.
+- R47 (human, 2026-11-22, with feature 1): the lead runs work in parallel wherever it is independent: tasks on
+  different files in temporary worktrees, test writers next to implementers, review shares, extractors, fetches
+  and spikes ahead of their feature, gates in the background; no locks between agents (process.md section 7,
+  "Parallel work").
+- Feature 1, review 1 of process.md v3 (11 findings), all fixed: large: no review above the task, so a feature
+  review (and the same at the milestone) takes over the last review's duties (cross-task reading, surviving mutants,
+  five sampled requirements, advisories). Medium: legacy deletion named in the plan (R46); the backlog, exit 3,
+  dead ends, the capture queue, the Mechanisms section, the read against the code, and `docs/` word for word kept;
+  the plan read an explicit exception to the medium rule; who runs which gate, rebase before the gate; the speed
+  baseline updated by the merger, not by tasks; limits as numbers (two gates, 100 GB free disk) and the "no step of
+  its own" rule restated. Small: test writer commits first, plan path, hooks named, an evidence row's source, one
+  workspace per milestone; a "Replaced" paragraph. Next: a full second read (the large fix).
+- Feature 1, review 2 (full; 12 findings), all fixed: large (a decision): cheaper-model implementers contradicted
+  R13, so implementers are Opus and the trial is PR3-Q1. Medium: the gate limit enforced by `./x gate` itself and
+  the disk floor by the worktree command (PR3-Q2); the task gate's speed check within the design's stated cost;
+  the oracle-test check's range and where test writers commit, and test questions to the test writer or a
+  reconciler; the implementer writes its unit tests and self-reviews, a missing oracle test goes to the test
+  writer; tasks wait for the human's agreement of public API and docs; the feature gate again after the feature
+  review's fixes; kept or dropped named (Limits list, public API definition, self-review, Cost:, phases). Small:
+  section 10 lists the new rules and PR3-Q1/Q2, sources, R11 with the legacy passages. Four holes lay in review-1
+  fixes, the rest not, so the R42 end rule doesn't apply yet. Next: a fresh reviewer reads the medium fixes.
+- Feature 1, review 3 (the medium fixes of review 2; 6 findings, all in review-2 fixes), fixed: the speed check
+  back to R14 (2 %, a larger slowdown to the human even when the design states it); the oracle check as a `git
+  diff` from the commit of the plan's `Oracle tests:` line, written by the lead; test questions to a fresh
+  reconciler (exit 2); surviving mutants per the testing guidelines; the guidelines' process pointers updated in
+  feature 4; the gate slot and worktree floor added to milestone feature 3 (for the human with PR3-Q2). The
+  first round to find holes only in the previous round's fixes (R42 needs two in a row).
+- Feature 1, review 4 (the review-3 fixes; 6 findings, in review-3 fixes): the second round in a row to find holes
+  only in the previous fixes, so the rounds end (R42) and the findings are applied without another read: only the
+  lead writes `Oracle tests:` lines (the check fails on a change to the plan file) and updates every line a later
+  oracle commit touches; the limits in implementers' briefs until feature 3; the guidelines' process pointers move
+  with `ops/` in feature 5; 2 % at the feature tier; mutants only in the in-scope crate groups. Next: the human
+  agrees process.md v3, PR3-Q1, PR3-Q2, and the change to milestone features 3 and 5.
+- Human (2026-11-23) on process.md v3: (1) the process should be as lean as possible but catch design issues
+  early; PR3-Q1 yes (a cheaper implementer on trial over the first feature, measured); PR3-Q2 asked back: why
+  the limits?
+- Human (2026-11-23): drop the limits (no fixed limit on parallel agents or gates; feature 2 measures two and four
+  gates at once, and a limit returns only if measured) and do the lean pass: process.md v4 (159 lines, from 297)
+  says what happens and who decides, with the early design catches in its own section; the how-to moved to
+  process-howto.md for feature 4; milestone features 2, 3, and 4 updated. A large change: one full read next.
+- Feature 1, review of v4 (full; 10 findings: 5 medium, 5 small), fixed: the read covers the plan, the coding
+  guidelines' "Design quality and dead code" by name, and FAILED_APPROACHES.md, as an exception to the medium
+  rule; spikes run a reviewed case list; requirement tests by the extractors and reconciler for a peripheral; the
+  design in specs/ (PR2-Q6); a change to a principle to the human; the spike before the plan in the diagram; merge
+  conflicts, gates in the background, questions only on changed decisions, captures by the human, leftovers before
+  the feature ends restored; hooks in milestone feature 4; the evidence table moved to facts/process.md; the
+  how-to's duplicates removed. Next: a fresh reviewer reads the medium fixes.
+- Feature 1, read of the v4 fixes (2 findings, both in those fixes), fixed: the reconciler commits a peripheral's
+  requirement tests and its commit counts for the `Oracle tests:` line (medium); the evidence table's header row
+  (small). Next: a fresh reviewer reads that medium fix.
+- Feature 1, read of that fix: accepted; two small text fixes (the diagram and the roles table name the
+  reconciler for a peripheral's requirement tests). The review ends: no large fix open, every medium fix read.
+- R48 (human, 2026-11-23, "ok"): process.md version 4 is agreed, with process-howto.md as the input for feature 4
+  and the changes to milestone-process-tooling.md features 1 to 5. Feature 1 is done.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte

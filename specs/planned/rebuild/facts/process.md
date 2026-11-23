@@ -204,3 +204,21 @@ Mostly rework or text (evidence):
 - Gate numbers come from the logs left in RS scratchpad (30), not all runs. Token and wall-clock per review are not
   recorded since the journal was removed 11-05; the only token numbers are from the orchestrator era (v6, v18).
 - Hole/text counts are from a grep of RS ckrev/; tag formats vary.
+
+## Consequences for the process
+The evidence behind process.md, with its sources (moved out of process.md version 4).
+
+| Evidence | Source | Consequence |
+|---|---|---|
+| Real defects here came from oracles (two blind extractors, real firmware, the speed check, mutation, differential tests) and from logic reviews | facts/process.md section 4 | oracles carry the weight; reviews aim at logic |
+| A "nearly perfect" verifier is the precondition for agent work; a known-good oracle made parallel agents productive | research: Anthropic C compiler | invest in oracles before code |
+| Agents exploit tests they can edit (up to 76 % in one benchmark) | research: ImpossibleBench | the implementer doesn't write or edit the oracle tests that judge it |
+| 46 % of review findings here were text; 149 of 169 verdicts had findings; plan holes stayed flat over 6-10 rounds | facts/process.md | rounds don't converge; reviewers always find something |
+| Review agents have about 50-70 % recall; 56 % of real review comments get rejected, mostly false positives; a reviewer asked for problems always finds some; reviewers of one model family share errors | research | one bounded review, against the design and the spec, style left to tools |
+| Plans reached 14-21 drafts; spec-driven markdown is repetitive and agents don't follow it fully | facts/process.md; facts/lessons.md; research: Böckeler | short plans; review code, not plan prose |
+| This design's paper rounds kept finding holes; a spike in place of a third round found 12 real bugs, each turned into a design rule | decisions.md round 2 item 14, the framework-core spike entry, R42 | rounds end by rule; a mechanism is settled by measurement, not by another round |
+| Reliable agent tasks are far shorter than the ones agents sometimes finish (the 80 % horizon is a fifth of the 50 % one); high-throughput teams merge small changes continuously | research: METR, OpenAI, Cursor | small tasks, merged often |
+| One topic ran 3 weeks unmerged; the process changed 26 times in 20 days, often after single incidents | facts/process.md | features of days; process changes by measurement |
+| Parallel agents were productive while there was much independent work; locks throttled twenty agents to the throughput of two or three, optimistic concurrency worked; vague delegation made parallel agents duplicate work | research: Anthropic C compiler, Cursor, Anthropic multi-agent research | independent tasks run at once, split by files, each with a precise brief; no locks between them |
+| Rules in a prompt are followed "nearly every time"; rules without exceptions belong in hooks or lints; a long instruction file crowds out the task | research: Claude Code docs, OpenAI | a short map always loaded; detail on demand; mechanical rules enforced by tools |
+| Builds repeat across worktrees: the shared sccache is full (51 G of 50 GiB), has no base directory, skips incremental crates; each tree builds up to six profiles; about 40 worktrees once filled the disk | decisions.md "Build facts"; FAILED_APPROACHES.md; research | fix the cache, fewer profiles, a worktree's `target/` goes with it |
