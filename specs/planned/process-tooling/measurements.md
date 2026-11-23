@@ -50,3 +50,21 @@ Every build ended with exit code 0. The target is 20 GB, not the spike's 14 GB, 
   sides back to back.
 - Whether to set `CARGO_INCREMENTAL=0` for `./x cargo`: if the incremental data explains the difference, that saves
   about 6 GB per worktree. Not measured here.
+
+## Task 5: after
+Measured on 2026-11-23 at `175542384`, in a detached worktree `measure-c`, removed at the end. Workload as in task 1,
+with `--timings`, through `./x cargo` in `legacy/` (its scope, `CARGO_BUILD_JOBS=14`, nice and ionice), with a fresh
+`CARGO_TARGET_DIR` per run. "Without the `.pc`": `~/.cache/sim-dev/native/unicorn` renamed aside for that run, so
+`./x cargo` sets no `PKG_CONFIG_PATH` and the build script runs cmake. Anon peak as in task 1, from the scope's
+`memory.stat`; no `high`, `max`, or `oom` event. Logs: the session scratchpad only.
+
+| Row | Unicorn build script (run) | Wall | Anon peak | Target | Load at start (1, 5, 15 min) | Passed |
+|---|---|---|---|---|---|---|
+| 5 `./x cargo`, with the `.pc` | 0.1 s | 672 s | 6.3 GiB | 20 GB | 25, 27, 35 | yes |
+| 5 `./x cargo`, without the `.pc` | 32.7 s | 269 s | 6.3 GiB | 21 GB | 36, 51, 45 | yes |
+
+Both builds linked oracle-unicorn's test binary; with the `.pc`, the build script linked
+`~/.cache/sim-dev/native/unicorn/lib`, without it its own cmake build in `OUT_DIR`. The build script's run drops
+from 32.7 s to 0.1 s; under this load the crate's cmake build took about three times the spike's 10 to 12 s. The
+wall times show the load, not the change: the run with the `.pc` came first and ran while the load rose, and is
+2.5 times the one without it. As in task 1, a difference in wall time below about 20 % isn't visible here.
