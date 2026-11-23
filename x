@@ -254,9 +254,11 @@ def replace_file(path, make):
 
 CARGO_REGISTRY = pathlib.Path.home() / ".cargo/registry/src"  # the default CARGO_HOME's unpacked crate sources
 # The configure flags of Unicorn's C library: the targets oracle-unicorn enables (legacy/crates/oracle-unicorn/
-# Cargo.toml), the static archive its build script links, no tests, and lib/ rather than GNUInstallDirs' lib64.
+# Cargo.toml), the all-in-one static archive its build script links, installed with the .pc (both default from
+# PROJECT_IS_TOP_LEVEL, so they are explicit), no tests, and lib/ rather than GNUInstallDirs' lib64.
 UNICORN_FLAGS = ["-DUNICORN_ARCH=arm;aarch64", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_BUILD_TYPE=Release",
-                 "-DUNICORN_BUILD_TESTS=OFF", "-DCMAKE_INSTALL_LIBDIR=lib"]
+                 "-DUNICORN_INSTALL=ON", "-DUNICORN_LEGACY_STATIC_ARCHIVE=ON", "-DUNICORN_BUILD_TESTS=OFF",
+                 "-DCMAKE_INSTALL_LIBDIR=lib"]
 UNICORN_PC = "lib/pkgconfig/unicorn.pc"
 
 
@@ -297,6 +299,8 @@ def build_unicorn(src, dest, version):
                                ("install", ["--install", str(work)])):
                 run_cmake(step, args, out, log)
         pc = stage / UNICORN_PC
+        if not pc.is_file():
+            sys.exit(f"x tools: Unicorn: cmake --install wrote no {UNICORN_PC}, see {log}")
         pc.write_text(pc.read_text().replace(str(stage), str(dest)))  # its libdir and includedir name the stage
         (stage / "VERSION").write_text(f"{version}\n")
         replace_dir(stage, dest)
@@ -624,9 +628,10 @@ def main():
         sys.exit(hw_code(rest))
     elif cmd == "tools" and not rest:
         bin_dir = CACHE / "bin"
+        version = unicorn_version(ROOT / "legacy/Cargo.lock")  # a missing source refuses before the first change
+        src = unicorn_source(version)
         print(f"installed into {bin_dir}: {' '.join(install_tools(CACHE / 'dl', bin_dir))}")
-        version = unicorn_version(ROOT / "legacy/Cargo.lock")
-        build_unicorn(unicorn_source(version), CACHE / "native/unicorn", version)
+        build_unicorn(src, CACHE / "native/unicorn", version)
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))
     elif cmd == "gate" and not rest:
