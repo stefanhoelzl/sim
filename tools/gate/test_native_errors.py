@@ -78,6 +78,24 @@ class ReplaceDirTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["new", "unicorn"])
 
 
+    def test_a_rename_that_loses_the_race_leaves_the_winner_and_no_old_directory(self):
+        real = os.rename
+
+        def rename(src, dst):
+            if pathlib.Path(src) == self.new:  # the other ./x tools puts its result at path first
+                self.path.mkdir()
+                (self.path / "VERSION").write_text("winner")
+                raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY), str(src), None, str(dst))
+            real(src, dst)
+
+        with mock.patch.object(x.os, "rename", rename), self.assertRaises(SystemExit) as cm:
+            x.replace_dir(self.new, self.path)
+        self.assertIsInstance(cm.exception.code, str)
+        self.assertNotIn("\n", cm.exception.code)
+        self.assertEqual((self.path / "VERSION").read_text(), "winner")
+        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["new", "unicorn"])
+
+
 class ProgramTest(unittest.TestCase):
     def archive(self, *names):
         tmp = tempfile.TemporaryDirectory()

@@ -339,6 +339,7 @@ def replace_dir(new, path):
     except OSError as e:
         if old.exists() and not os.path.lexists(path):
             os.rename(old, path)
+        shutil.rmtree(old, ignore_errors=True)  # the other run's result took path: the old one goes
         sys.exit(f"x tools: Unicorn: {e.filename2 or path}: {e.strerror or e} (another ./x tools at the same time?)")
     shutil.rmtree(old, ignore_errors=True)
 
