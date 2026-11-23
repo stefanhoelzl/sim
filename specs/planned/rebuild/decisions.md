@@ -493,6 +493,10 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   PKG_CONFIG_PATH only via ./x cargo), x's share functions reused, the scope stopped on SIGINT/SIGTERM, comparable
   rows (no sccache, fresh target, 14 jobs, anon peak, pinned to 95a1fcc85, container pair too), Unicorn's own rows,
   the "where a Rust build runs" mechanism row. Tasks start: task 1 and the test writer of tasks 2 and 4 at once.
+- R51 (human, 2026-11-23): agents run tools only through `./x` ("or even better only ./x"), never `python3`;
+  `./x` runs its own Python through `uv`; where `./x` has no command yet, `uv run --no-project`. Feature 3 gives
+  `./x` a `uv` shebang and a command for the tool tests. Relayed to the two running agents; goes into every agent
+  file (process-howto.md "All roles").
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte

@@ -43,8 +43,8 @@ Where the native settings live, without touching `~/.cargo` or `~/.config`:
   config's parent), shared by plain cargo and `./x cargo`; the container's `target/` (Debian, `/cache/cargo`) stays
   apart, since the container's `CARGO_TARGET_DIR` takes precedence.
 - **linker:** `target.x86_64-unknown-linux-gnu.linker = "tools/linker/cc-mold"`, a repository script that runs `cc`
-  with `-B` at the mold of `./x tools` when it is installed, else `cc -fuse-ld=mold` with mold from `PATH` (the
-  container); plain cargo links the same way.
+  with `-B` at `~/.cache/sim-dev/bin`, where `./x tools` puts `ld.mold`; the existing `-fuse-ld=mold` then finds it
+  there, and in the container, where that directory is absent, on `PATH`; plain cargo links the same way.
 - **`CARGO_HOME`:** the default (`~/.cargo`) for plain cargo and `./x cargo` alike.
 - **Unicorn's `.pc`:** `PKG_CONFIG_PATH` set by `./x cargo` only; plain cargo falls back to the build script's
   cmake build, 10 to 12 s slower per fresh target, never wrong.
@@ -57,7 +57,7 @@ Where the native settings live, without touching `~/.cargo` or `~/.config`:
    plain cargo, one build and two at once. Output: `measurements.md`. Waits for nothing.
 2. **Native tools and the linker.** `./x tools` installs mold, nextest, llvm-cov, mutants, machete, and deny from the
    pinned downloads into `~/.cache/sim-dev/bin`; `tools/linker/cc-mold` and the config lines above. Tests first
-   (tooling guidelines). Waits for 1 (it changes the config task 1's native rows build against).
+   (tooling guidelines). Waits for nothing: task 1 builds at a pinned commit in its own worktrees.
 3. **Unicorn's C library once.** Unicorn 2.1.3 (`legacy/Cargo.lock:1752`) with the arm and aarch64 targets
    (`legacy/crates/oracle-unicorn/Cargo.toml:21`), static, built in the toolbox into
    `~/.cache/sim-dev/native/unicorn` with its `.pc`. Its own rows: a native build with and without the `.pc`; kept

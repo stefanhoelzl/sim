@@ -4,6 +4,9 @@ Status: evidence, not process. The how-to that process.md version 3 carried and 
 2026-11-23). Feature 4 of milestone-process-tooling.md writes it into the agent file of the role named in each
 heading; process.md says what happens and who decides, this file says how. Reviewed in process.md v3's four rounds.
 
+## All roles
+- Tools run only through `./x`, never `python3`; where `./x` has no command yet, `uv run --no-project` (R51).
+
 ## Lead: the design and the plan
 - Beyond process.md section 3.3, the design names the side each changed item falls on (public API or crate
   interface), and each "Mechanisms" line names the task that removes the existing mechanism.

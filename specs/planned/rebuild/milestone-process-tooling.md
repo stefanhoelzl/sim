@@ -63,6 +63,8 @@ specs/planned/process-tooling/native-builds.md, evidence: spike-native-cache.md 
 - New checks: the oracle tests a task may not touch (a `git diff` on the paths of the plan's `Oracle tests:` line
   since its commit, PR2-Q1); the speed baseline records the valgrind version; coverage and Vale on the touched
   files at the task tier (R7); a gate that finds the disk too full says so instead of failing like a code failure.
+- `./x` runs its Python through `uv` (a `uv` shebang), with a command for the tool tests, so agents run tools only
+  through `./x` (R51).
 - Gone: the plan check and the docs checks only legacy used.
 - The gate's own tests first (tooling guidelines: temporary repositories, fixture copies), then the gate.
 
