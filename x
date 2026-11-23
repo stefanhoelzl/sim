@@ -287,12 +287,23 @@ def unicorn_source(version, registry=None):
 def build_unicorn(src, dest, version):
     """Unicorn's C library `version` from its source `src`, static, installed into `dest` with its pkg-config file;
     nothing when `dest` already holds that version. The new build replaces `dest` only once it is complete, and a
-    failed one leaves `dest` as it was; cmake's output goes to a log file next to `dest`."""
+    failed one leaves `dest` as it was; cmake's output goes to a log file next to `dest`. A second `./x tools` waits
+    for the lock `<dest>.lock` next to `dest`, then finds the version built and does nothing."""
     dest = pathlib.Path(dest)
-    if (dest / UNICORN_PC).is_file() and (dest / "VERSION").is_file() \
-            and (dest / "VERSION").read_text().strip() == version:
-        return
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(dest.with_name(f"{dest.name}.lock"), "a")
+    except OSError as e:
+        sys.exit(f"x tools: Unicorn: {e.filename}: {e.strerror or e}")
+    with lock:  # the kernel releases the lock when this process ends, however
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not ((dest / UNICORN_PC).is_file() and (dest / "VERSION").is_file()
+                and (dest / "VERSION").read_text().strip() == version):
+            build_unicorn_locked(src, dest, version)
+
+
+def build_unicorn_locked(src, dest, version):
+    """build_unicorn's build, once its lock is held."""
     log = dest.with_name(f"{dest.name}-build.log")
     stage = pathlib.Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{dest.name}-new-"))
     work = pathlib.Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{dest.name}-build-"))
@@ -328,19 +339,21 @@ def run_cmake(step, args, out, log):
 
 def replace_dir(new, path):
     """Puts the directory `new` in place of `path`: the old one moves aside, the new one in, and the old one goes. A
-    rename that fails, for example onto the result of another `./x tools` that won the race, puts the old one back
-    and ends the process with one line."""
-    old = path.with_name(f".{path.name}-old-{os.getpid()}")
+    rename that fails puts the old one back and ends the process with one line. The caller holds build_unicorn's
+    lock, so no other `./x tools` renames there at the same time."""
+    old = path.with_name(f".{path.name}-old")
     shutil.rmtree(old, ignore_errors=True)
     try:
         if path.exists():
             os.rename(path, old)
-        os.rename(new, path)
+        try:
+            os.rename(new, path)
+        except OSError:
+            if old.exists():
+                os.rename(old, path)
+            raise
     except OSError as e:
-        if old.exists() and not os.path.lexists(path):
-            os.rename(old, path)
-        shutil.rmtree(old, ignore_errors=True)  # the other run's result took path: the old one goes
-        sys.exit(f"x tools: Unicorn: {e.filename2 or path}: {e.strerror or e} (another ./x tools at the same time?)")
+        sys.exit(f"x tools: Unicorn: replacing {path}: {e.strerror or e}")
     shutil.rmtree(old, ignore_errors=True)
 
 

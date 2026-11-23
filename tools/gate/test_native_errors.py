@@ -1,6 +1,7 @@
 """The error paths of `./x tools` and `./x cargo` that test_native.py and test_native_unicorn.py leave out, the CPU
-weight's conversion, and the cargo registry's path."""
-import errno, importlib.machinery, importlib.util, io, os, pathlib, subprocess, tarfile, tempfile, unittest
+weight's conversion, the cargo registry's path, and the lock of the Unicorn build."""
+import contextlib, errno, importlib.machinery, importlib.util, io, os, pathlib, subprocess, tarfile, tempfile, threading
+import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -61,15 +62,18 @@ class ReplaceDirTest(unittest.TestCase):
         self.assertEqual((self.path / "VERSION").read_text(), "new")
         self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["unicorn"])
 
-    def test_a_failed_rename_puts_the_old_directory_back_with_one_line(self):
+    def fail_renames(self, failing):
+        """os.rename with the renames whose source `failing` accepts failing as a full target directory would."""
         real = os.rename
 
         def rename(src, dst):
-            if pathlib.Path(src) == self.new:  # another ./x tools put its result there first
+            if failing(pathlib.Path(src)):
                 raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY), str(src), None, str(dst))
             real(src, dst)
+        return mock.patch.object(x.os, "rename", rename)
 
-        with mock.patch.object(x.os, "rename", rename), self.assertRaises(SystemExit) as cm:
+    def assert_refused_with_the_old_in_place(self, failing):
+        with self.fail_renames(failing), self.assertRaises(SystemExit) as cm:
             x.replace_dir(self.new, self.path)
         self.assertIsInstance(cm.exception.code, str)
         self.assertNotIn("\n", cm.exception.code)
@@ -77,23 +81,56 @@ class ReplaceDirTest(unittest.TestCase):
         self.assertEqual((self.path / "VERSION").read_text(), "old")
         self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["new", "unicorn"])
 
+    def test_a_failed_rename_of_the_new_one_puts_the_old_one_back_with_one_line(self):
+        self.assert_refused_with_the_old_in_place(lambda src: src == self.new)
 
-    def test_a_rename_that_loses_the_race_leaves_the_winner_and_no_old_directory(self):
-        real = os.rename
+    def test_a_failed_move_aside_leaves_the_old_one_with_one_line(self):
+        self.assert_refused_with_the_old_in_place(lambda src: src == self.path)
 
-        def rename(src, dst):
-            if pathlib.Path(src) == self.new:  # the other ./x tools puts its result at path first
-                self.path.mkdir()
-                (self.path / "VERSION").write_text("winner")
-                raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY), str(src), None, str(dst))
-            real(src, dst)
-
-        with mock.patch.object(x.os, "rename", rename), self.assertRaises(SystemExit) as cm:
+    def test_a_failed_put_back_is_one_line_too(self):
+        with self.fail_renames(lambda src: True), self.assertRaises(SystemExit) as cm:
             x.replace_dir(self.new, self.path)
         self.assertIsInstance(cm.exception.code, str)
         self.assertNotIn("\n", cm.exception.code)
-        self.assertEqual((self.path / "VERSION").read_text(), "winner")
-        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["new", "unicorn"])
+
+
+# A fake cmake for the lock test: logs each step, takes a while to configure, and installs a .pc into the prefix.
+SLOW_CMAKE = r"""#!/bin/sh
+echo "$1" >> "$FAKE_DIR/calls"
+case "$1" in
+  -S) for a in "$@"; do case "$a" in -DCMAKE_INSTALL_PREFIX=*) echo "${a#*=}" > "$4/prefix" ;; esac; done
+      sleep 0.3 ;;
+  --install) p=$(cat "$2/prefix"); mkdir -p "$p/lib/pkgconfig"; echo "Name: unicorn" > "$p/lib/pkgconfig/unicorn.pc" ;;
+esac
+"""
+
+
+class BuildLockTest(unittest.TestCase):
+    def test_two_builds_at_once_run_one_after_the_other_and_the_second_does_nothing(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = pathlib.Path(tmp.name)
+        (base / "bin").mkdir()
+        (base / "bin/cmake").write_text(SLOW_CMAKE)
+        (base / "bin/cmake").chmod(0o755)
+        dest, errors = base / "native/unicorn", []
+
+        def build():
+            try:
+                x.build_unicorn(base, dest, "2.1.3")
+            except BaseException as e:  # a failure in a thread reaches the assertion below, not stderr
+                errors.append(e)
+
+        env = {"PATH": f"{base / 'bin'}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}", "FAKE_DIR": str(base)}
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+            threads = [threading.Thread(target=build) for _ in range(2)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+        self.assertEqual(errors, [])
+        self.assertEqual((base / "calls").read_text().split(), ["-S", "--build", "--install"])
+        self.assertEqual((dest / "VERSION").read_text(), "2.1.3\n")
 
 
 class ProgramTest(unittest.TestCase):
