@@ -2,8 +2,8 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: feature 2 task 1 (measure before; worktrees measure-a and measure-b next to the workspaces,
-  report specs/planned/process-tooling/measurements.md). Tasks 2 and 4 done; then task 3 (Unicorn) and 5. Feature 1 done (R48). The design is five principles (principles.md, R44); the drafts,
+- Running agents: the test writer of feature 2 task 3 (Unicorn). Tasks 1, 2, 4 done; then task 3's implementer
+  and task 5. Feature 1 done (R48). The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
@@ -500,6 +500,15 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
 - Feature 2 tasks 2 and 4 done: oracle tests 012a7b5e9 (17), implementation a45029b85, task review (2 medium: no
   swap in the scope, PKG_CONFIG_PATH prepended; 2 small) fixed in 37eb5eb89, fixes read and accepted; oracle tests
   unchanged; 47 tool tests pass. No task gate exists yet (feature 3), so the tool tests stand in for it.
+- Feature 2 task 1 done (measurements.md, d75c706c8): container and native equal within the noise (232 vs 251 s one
+  build, 364 vs 351 s two at once, load 15-63 from other workspaces), 6-7 GiB anon peak, 20 GB target with
+  incremental on. R52 (human, 2026-11-23): build Unicorn's C library once anyway (about 5 % of a build); the
+  test writer of task 3 runs.
+- Feature 2 tasks 3 and 5 done: oracle tests aa8a8fa10, 4fa0b80cd, 770a03eb7; implementation 175542384, review
+  fixes 3d060a183 (lookup before the first change, explicit install flags, a missing .pc a one-line error);
+  measurements fc94a38df: unicorn-engine's build script 43.4 s to 0.05 s, off the critical path of a full build.
+  R53 (human, 2026-11-23): keep it for builds that center on oracle-unicorn (about 43 s sooner). The pre-legacy
+  tool tests (test_bench, test_firmware) go to feature 3.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte

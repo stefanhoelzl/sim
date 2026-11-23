@@ -77,6 +77,6 @@ the test build of sim-periph-stm32, ends at 765 s and 343 s on a chain (proc-mac
 sim-periph, sim-iface, sim-periph-stm32) that never passes through unicorn-engine. The `.pc` moves the end of the
 workspace build by 0 s; it saves the cmake build's CPU time only, on cores the other units share under the load.
 
-Verdict: dropped. The plan keeps Unicorn's C library only if it saves its time, and in the measured workload the
-build-script run isn't on the critical path, so the build's end doesn't move. A build of oracle-unicorn alone would
-wait for it, which this workload doesn't measure.
+Verdict: kept for builds that center on oracle-unicorn (the L1 vector replay), which wait for the build-script run
+and finish about 43 s sooner; no gain for a full workspace build, where the run isn't on the critical path (human,
+R53).
