@@ -1155,11 +1155,21 @@ def hook_code(rest):
     sys.path.insert(0, str(ROOT / "tools/hooks"))
     import hooks  # noqa: E402 (loaded when used)
     code, out, err = hooks.run(rest, sys.stdin.buffer.read().decode(errors="replace"))
-    with contextlib.suppress(BrokenPipeError):
-        sys.stderr.write(err)
-        sys.stdout.write(out)
-        sys.stdout.flush()
+    write_quietly(sys.stderr, err)
+    write_quietly(sys.stdout, out)
     return code
+
+
+def write_quietly(stream, text):
+    """Write TEXT to STREAM and flush it. A closed pipe ends the writing quietly: the null device takes the stream's
+    file descriptor, so the flush at the exit succeeds (tooling guidelines)."""
+    try:
+        stream.write(text)
+        stream.flush()
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, stream.fileno())
+        os.close(devnull)
 
 
 def main():
