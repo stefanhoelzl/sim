@@ -6,9 +6,9 @@ lead (R59). Base: `3b0d86548`. No public API (process and tooling). The process 
 v4 (R48) with R58 and R59; its how-to is process-howto.md next to it.
 
 ## State
-- Next step: tasks 1 to 5 and task 6's implementer, each in its worktree f4-t<n>, then a review each.
-- Running agents: the authors of tasks 1 to 5 and task 6's implementer (worktrees f4-t1 to f4-t6, from the commit after 77bd81e36).
-- Tasks done: none.
+- Next step: tasks 2, 4, 6 to their reviews and merges; then task 7, the feature gate, the feature review.
+- Running agents: task 2's author (f4-t2), task 4's author fixing its review (f4-t4), task 6's implementer (f4-t6).
+- Tasks done: 3 (8783b7877), 1 (4f59e19c7), 5 (8cd2d8b6f), each reviewed, its findings fixed.
 
 ## What it changes
 - `specs/process/README.md` is the agreed process: process.md v4 sections 1 to 9 with R58 (merge, tiers) and R59
