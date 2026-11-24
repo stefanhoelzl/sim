@@ -8,7 +8,7 @@ pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: 0a (test writer, on the branch), then task 7's line and task 7.
+- Next step: task 7 (implementer f5-t7) and task 6 (author f5-t6), from 7ff; then the rest in the order below.
 - Running agents: none.
 - Tasks done: none.
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
@@ -320,6 +320,8 @@ task that touches a tool input (tasks 4, 5, 7) from passing its gate. So those t
   tools whose tests live in `legacy/`), then a task review; it also runs `legacy/tools/bench/test_bench.py` through
   `uv run --no-project` and reports it, though it is outside the gate (R5).
 - Task 1's author re-reads `ops/backlog/` at its start and places any item added after Q1 by the table's rule.
+
+Oracle tests: 85d3d812d tools/gate/test_legacy_out.py tools/gate/test_docs_checks.py tools/gate/test_docs.py
 
 The task gate: `./x gate --tier task --base <branch commit the task starts from> --plan
 specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --base <the base above>`.
