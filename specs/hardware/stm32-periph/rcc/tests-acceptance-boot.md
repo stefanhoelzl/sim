@@ -4,7 +4,7 @@ The L3 tests of the [acceptance-boot amendment](spec-acceptance-boot.md), writte
 Requirements: [spec-acceptance-boot.md](spec-acceptance-boot.md) (RCC-090-bdcr-dbp-gate..RCC-118-lseon-clear-sysrdy, plus RCC-027-bdcr-privcfgr-power-on amended and one new test of RCC-010-system-reset). Fixture,
 notation, and rules as [tests.md](tests.md#fixture) (`Fx`, `w`/`r`, `adv(n)` in `hc` = 250 ns at reset, `f(line)@t`,
 `sysreset()`). Expected values from RM0456 r7 and the SVD; instants from the amendment's timing rule.
-Tags: `[code]` = written in [`tests/rcc_boot_clocks.rs`](../../tests/rcc_boot_clocks.rs) (existing ports only). `[skeleton]` =
+Tags: `[code]` = written in [`tests/rcc_boot_clocks.rs`](../../../../legacy/crates/sim-periph-stm32/tests/rcc_boot_clocks.rs) (existing ports only). `[skeleton]` =
 needs a port the model does not have yet (`dbp` input, the new gated outputs; both accepted,
 CONFLICT-RCC-20/-21); written as code by the test writer against the interface skeleton
 ([flow per item](../../../../.claude/agents/reconciler.md)), 1:1 from this plan. Not blocked on any human decision.
@@ -55,7 +55,7 @@ Zephyr PLL1 values: PLL1CFGR = 0x0006_0001 (SRC = MSIS, QEN, REN), PLL1DIVR = 0x
   before(edge(26)), both 0 at edge(26) = 793 457 032 ps; `r(BDCR)` = 0x80 at edge(26). Warnings: exactly
   one `Warning::from(RccWarning::LseonClearedWhileSysReady)`, at t_x (the LSEON write); none before it (the rcc_095 steps do not warn).
 - System reset during the latency (decisions.md "A system reset during the LSE ready latency"), in
-  [`tests/rcc_lse_reset.rs`](../../tests/rcc_lse_reset.rs): `lse(32 768)`, `dbp(High)` at zero; `sysreset(t, len)`
+  [`tests/rcc_lse_reset.rs`](../../../../legacy/crates/sim-periph-stm32/tests/rcc_lse_reset.rs): `lse(32 768)`, `dbp(High)` at zero; `sysreset(t, len)`
   asserts `reset` at t and releases it at t + len; each step fails unless it lies at or after the previous one; each
   flag changes at the instant of its requirement, as without the reset.
   - rcc_092_lserdy_rises_through_a_system_reset: `w(BDCR, 1)` at t_w = hc(4), `sysreset(hc(4) + 50 ns, 100 ns)`:

@@ -4,7 +4,7 @@ The reconciler's conflict list for the [PWR requirements](spec.md) (PWR-001-regi
 written in acceptance-boot step S3 on 2026-10-29. One planner (A) plus this reconciler as omission hunter, so "A" is the
 planner's claim and "B" the alternative (planner option, other source, or reconciler finding). Planner open points
 keep their old IDs in brackets. Sources as in the spec header; RM0456 r7 page = PDF page. Timing follows the
-[global timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md) (rule 1a access effects, 1b
+[global timing convention](../../stm32u585/ref/timing-convention.md) (rule 1a access effects, 1b
 logic effects at t_w + 1 hc).
 
 ## Conflicts
@@ -17,7 +17,7 @@ pp.213-214 gives typ/max bands, not instants. The human-approved convention appl
 open; documented RM delays only take precedence. Same class and same resolution as S2 CONFLICT-RCC-13 (oscillator and
 PLL lock bands, DS13086). Bounded tests are tolerance windows, which the extractor's test rules forbid without a
 human-approved tolerance rule. HAL and Zephyr loops pass with either (50 us budget, Zephyr unbounded).
-Resolution: B. Hardware capture may override (convention item 6; ops/hw-capture-queue.md). Not a human item. Tests
+Resolution: B. Hardware capture may override (convention item 6; specs/hardware/capture-queue.md). Not a human item. Tests
 rewritten to exact instants (old value at t_w + 1 hc - 1 ps, new at t_w + 1 hc). Consequence: VOSRDY and ACTVOSRDY
 never read 0 (PWR-019-vos-increase-rdy, PWR-022-actvosrdy-always-one).
 

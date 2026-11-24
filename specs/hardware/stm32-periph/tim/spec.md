@@ -9,14 +9,14 @@ Instances: TIM2, TIM3, TIM4: one model without parameters (`Tim::default()`); on
 GPDMA request line) tells them apart; all three are 32-bit timers [RM0456 r7 §55.3 Table 556 p.2236; HAL
 `IS_TIM_32B_COUNTER_INSTANCE` lists TIM2..TIM5]. TIM5 (same chapter, 0x4000_0C00, IRQ 48, request 76) is not part of
 this spec (OPEN-TIM-H1).
-Read first: [global timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md),
-[ports](../../../../specs/architecture/ports.md),
-[DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge),
+Read first: [global timing convention](../../stm32u585/ref/timing-convention.md),
+[ports](../../../../legacy/specs/architecture/ports.md),
+[DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge),
 [GPDMA requirements](../gpdma/spec.md), [conflicts](conflicts.md)
 
 The TIM model is the up-counting time base of the general-purpose timers: a prescaler and a counter on the kernel
 clock, update events from overflow and software, the update flag with its interrupt line, and the update DMA request,
-which the GPDMA acknowledges. The v1 consumers are the bench firmware `bench/firmware/scenarios/s3_timer.c`,
+which the GPDMA acknowledges. The v1 consumers are the bench firmware `legacy/bench/firmware/scenarios/s3_timer.c`,
 `s3_multitimer.c`, and `s3_timdma.c` (through `stm32_timer_start` and `PLAT_TIMn_ACK`) and the HAL Base flows
 (Init, Start_IT, Start_DMA, IRQHandler, Stop). Down and center-aligned counting, capture and compare, slave modes, and
 the other channel features are stubs: their registers store values, their behavior is planned only. The GPDMA side of
@@ -43,14 +43,14 @@ the update DMA request is in the [GPDMA requirements](../gpdma/spec.md).
   `one-sided` (checked against the source), `new`, `decided` (the human's or the orchestrator's decision, named).
 - `derived:` marks a detail the sources leave open, decided by the closest source statement
   ([corrections to accepted specs](../../../../.claude/agents/reconciler.md),
-  the gap class); each is listed in [Gap decisions](conflicts.md#gap-decisions-derived-in-specmd-for-opshw-capture-queuemd-human-may-veto)
-  for the [hardware-capture queue](../../../../ops/hw-capture-queue.md).
+  the gap class); each is listed in [Gap decisions](conflicts.md#gap-decisions-derived-in-specmd-for-specshardwarecapture-queuemd-human-may-veto)
+  for the [hardware-capture queue](../../capture-queue.md).
 - Policies (accepted, reused): P2 (reserved bits read 0, writes ignored; SVD masks), P5, P7 (write-only registers read
   0), P8 as revised (the board's APB1 bus sits behind the AHB-to-APB bridge's middleware `ApbBridge`, so the model
   only sees 32-bit accesses; RM0456 r7 §2.1.12 p.133,
-  [access path](../../../../specs/architecture/machine-description.md#access-path);
+  [access path](../../../../legacy/specs/architecture/machine-description.md#access-path);
   the L3 tests make word accesses only), the global timing convention, TZEN = 0
-  ([TZEN = 0](../../../sim-cortex-m/spec/ref/tzen0.md): no access check).
+  ([TZEN = 0](../../cortex-m33/ref/tzen0.md): no access check).
 
 ## Scope
 - `v1: in`: the up-counting time base (prescaler, auto-reload, ARPE), update events (overflow, UG, URS, UDIS), UIF and
@@ -78,20 +78,20 @@ the update DMA request is in the [GPDMA requirements](../gpdma/spec.md).
   (the load applies after it). The overflow's update event at `t_w` and its effects (UIF, the DMA request, the
   PSC_buf and ARR_act loads) come after every access of `t_w`: they see the UDIS, UDE, PSC, and ARR written at
   `t_w`, and an SR clear or an acknowledge at `t_w` does not remove them
-  ([timelines](../../../../specs/architecture/timelines.md#details-and-edge-cases): a set by the hardware stays set
+  ([timelines](../../../../legacy/specs/architecture/timelines.md#details-and-edge-cases): a set by the hardware stays set
   in the clear's instant).
 - A read at the instant of one of the model's own events returns the value at that instant, the event included
   (CNT 0 and UIF 1 at an overflow's instant, TIM-051-uif-set-instant).
 
 ## Ports (model API)
-The port kinds are those of [ports](../../../../specs/architecture/ports.md#concepts).
+The port kinds are those of [ports](../../../../legacy/specs/architecture/ports.md#concepts).
 
 | Port | Kind | v1 | Notes |
 |---|---|---|---|
 | `kernel_clock` | `Polled<Clock>` | in | RCC `tim2_ker_ck`..`tim4_ker_ck` (RCC-050-bus-clock-gating; APB1 timer clock RCC-043-timer-clock-x1). All counting is on its cycles. |
 | `reset` | `Sampled<Reset>` | in | TIM-011-reset-input. v1 wiring: system reset; RCC `tim2_rst` at promotion of RCC-077-rstr-assert. |
 | `irq` | `pub fn event(&self, e: Event) -> impl Timeline<Value = Level>` with `Event::Update` (an output) | in | the interrupt line `tim_it`, in v1 of the update event only (RM0456 r7 §55.4.2 Table 558 p.2239), TIM-054-irq-level; NVIC 45/46/47 (TIM-002-interrupt-lines). |
-| `upd_dma` | `Requester<DmaRequest>` field: the request out, `fn upd_dma(&self) -> impl Timeline<Value = DmaRequest>` (requested while the line is high); the acknowledges of the GPDMA1 handshake `req[60/65/71]` in, noted, `#[on_noted(upd_dma)] fn acknowledged(&mut self, note: Note<()>)` | in | `tim_upd_dma`; held until acknowledged (TIM-060-dma-request-raise..TIM-064-ude-gating); [DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge), decision ESC-1. |
+| `upd_dma` | `Requester<DmaRequest>` field: the request out, `fn upd_dma(&self) -> impl Timeline<Value = DmaRequest>` (requested while the line is high); the acknowledges of the GPDMA1 handshake `req[60/65/71]` in, noted, `#[on_noted(upd_dma)] fn acknowledged(&mut self, note: Note<()>)` | in | `tim_upd_dma`; held until acknowledged (TIM-060-dma-request-raise..TIM-064-ude-gating); [DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge), decision ESC-1. |
 | `cc1_dma`..`cc4_dma`, `trg_dma`, `trgo`, `ti*`, `etr`, `itr`, `ocref_clr`, channel pins | - | stub | not declared in v1. |
 
 Model warnings (TIM-072-stub-control-warning) are not a port: the model reports them through its effects
@@ -105,7 +105,7 @@ Each input takes a change of its source as the [input sampling](../README.md#inp
 |---|---|---|---|
 | `kernel_clock` | polled (clock) | TIM-021-disabled-counter-holds..TIM-033-clock-frequency-change | none |
 | `reset` | framework-sampled, root clock, `k = 1` | model decision ([input sampling](../README.md#input-sampling)); TIM-011-reset-input | later by 1 ps: the reset instant `t_r` (the registers, `irq` and `upd_dma` low) is 1 ps after the line asserts. Moves `tim_011_reset_input` (the falls of `irq` and `upd_dma` at 60 c become 60 c + 1 ps). |
-| the acknowledge half of `upd_dma` | polled and noted (`DV3-ack-noted`, until phase 5): TIM takes each acknowledge with its own instant | TIM-061-dma-ack-lower; [DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge) (decision ESC-1); RM0456 r7 gives no synchronizer for the acknowledge | none: `upd_dma` falls in the acknowledge's instant, as TIM-061-dma-ack-lower states |
+| the acknowledge half of `upd_dma` | polled and noted (`DV3-ack-noted`, until phase 5): TIM takes each acknowledge with its own instant | TIM-061-dma-ack-lower; [DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge) (decision ESC-1); RM0456 r7 gives no synchronizer for the acknowledge | none: `upd_dma` falls in the acknowledge's instant, as TIM-061-dma-ack-lower states |
 
 ## Instances, layout, access
 
@@ -164,7 +164,7 @@ PSC_buf, ARR_act, and all flags to their reset state, lower `irq` and `upd_dma` 
 counting; after the release it stays stopped until CEN is written 1.
 Cite: [RM0456 r7 §55.5 "Reset value" of every register; §11.3.2 p.484]  Src: A-011, B-008 agreed. Timing: whole-state
 replacement in the reset reaction
-([power and reset](../../../../specs/architecture/power-and-reset.md);
+([power and reset](../../../../legacy/specs/architecture/power-and-reset.md);
 GPIO-015-reset-input precedent).
 
 ## TIM-012-power-on-state Power-on outputs and counter
@@ -324,7 +324,7 @@ accessible through the bus clock. When `kernel_clock` runs again, the TIM shall 
 cycles.
 Cite: [RM0456 r7 §55.4.1 Fig. 599 p.2237 (tim_ker_ck feeds the time base); §55.4.28 Table 572 p.2312]  Src: A-029,
 B-033 agreed. Timing: counting on the kernel clock's cycles
-([Clocks](../../../../specs/architecture/ports.md#clock-ports):
+([Clocks](../../../../legacy/specs/architecture/ports.md#clock-ports):
 off freezes the cycle count).
 
 ## TIM-033-clock-frequency-change Kernel clock frequency change
@@ -333,7 +333,7 @@ When the kernel clock changes frequency while counting, the TIM shall keep the o
 and use the new one for the remaining cycles (bus clock and kernel clock are independent: for example, 1 MHz, 2 MHz,
 or 8 MHz kernel clock with a 4 MHz bus clock).
 Cite: [RM0456 r7 §55.4.1 Fig. 599 p.2237 (tim_pclk, tim_ker_ck); §11.4.15 p.500 (timer clock)]  Src: B-034, A-071
-agreed. Timing: [Clocks](../../../../specs/architecture/ports.md#clock-ports).
+agreed. Timing: [Clocks](../../../../legacy/specs/architecture/ports.md#clock-ports).
 
 ## TIM-034-cnt-above-arr CNT passes ARR
 Status: in (v1)  Conflicts: G-TIM-6  Test: `tim_034_wrap_past_arr`
@@ -480,7 +480,7 @@ When a DMA-requesting UEV occurs, the TIM shall raise `upd_dma` in the UEV insta
 its acknowledge (TIM-061-dma-ack-lower), a clear of UDE (TIM-064-ude-gating), or the reset input (TIM-011-reset-input);
 CEN = 0 does not drop it.
 Cite: [RM0456 r7 §55.4.26 Table 571 p.2312 (tim_upd_dma, enable UDE); §55.5.4 UDE p.2321;
-external interfaces, [DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge)]
+external interfaces, [DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge)]
 Src: A-060, B-070 agreed on the rise; the hold is `decided` (ESC-1); replaces A OPEN-D1, B OPEN-A1.
 
 ## TIM-061-dma-ack-lower DMA acknowledge lowers request
@@ -489,7 +489,7 @@ When GPDMA1 acknowledges the request at time t (an `Ack` noted on `upd_dma`), th
 before t and lower `upd_dma` in the acknowledge's instant. If a DMA-requesting UEV also occurs at t, before or after
 the acknowledge, then the TIM shall keep that new request, so that `upd_dma` is high at the end of t and stays high
 until a later acknowledge. If an acknowledge comes while the line is low, then the TIM shall take it as no effect.
-Cite: [[DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge) (event
+Cite: [[DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge) (event
 requesters hold their request until the acknowledge)]  Src: `decided` (ESC-1); the same-time rule is `derived:` (a
 request raised at t is not the one acknowledged at t, GPDMA-072-request-presence, GPDMA-075-ack-pulse; deterministic
 whatever the order of the two events at t). It promises that the new request survives, not an unchanged history at
@@ -500,7 +500,7 @@ at the same t shows a zero-length low at t ([decisions](decisions.md#acknowledge
 Status: in (v1)  Conflicts: CONFLICT-TIM-06, G-TIM-10  Test: `tim_062_one_request`
 When a DMA-requesting UEV occurs while `upd_dma` is already high, the TIM shall keep it high and add no second request.
 Cite: [RM0456 r7 §55.4.26 p.2312 (one request signal per source);
-[DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge)]  Src: `derived:`
+[DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge)]  Src: `derived:`
 (one request line, no counter).
 
 ## TIM-063-dma-independent-uif DMA request independent of UIF
@@ -529,7 +529,7 @@ RCC's gate of its enable bit (`rcc.tim2_bus()`..`rcc.tim4_bus()`, the lines `tim
 45/46/47, and `upd_dma` with the GPDMA1 handshake `req[60/65/71]`: the request to the GPDMA and its acknowledges
 back to `upd_dma`.
 Cite: [RM0456 r7 Table 6 p.149; Table 137 p.689; Table 186 p.915;
-[DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge);
+[DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge);
 [RCC requirements](../rcc/spec.md) RCC-050-bus-clock-gating, RCC-054-board-clock-wiring]  Src: A-053, A-063, A-070,
 B-002, B-003, B ports agreed; ack wiring `decided` (ESC-1).
 
@@ -548,7 +548,7 @@ When a register write sets a control of a stubbed behavior to a non-reset value 
 CR1.UIFREMAP, CR1.DITHEN, CR2.MMS, SMCR.SMS, SMCR.ECE, any CCER.CCxE, any DIER enable other than UIE and UDE) or
 writes 1 to EGR.TG or EGR.CCxG, the TIM shall emit one unimplemented-feature trace warning for that write, store the
 value, and keep counting up edge-aligned without the stubbed behavior.
-Cite: [[peripheral model](../../../../specs/architecture/peripheral-model.md#warnings) "Warnings"
+Cite: [[peripheral model](../../../../legacy/specs/architecture/peripheral-model.md#warnings) "Warnings"
 (unimplemented feature); RM0456 r7 §55.5.1-§55.5.6]  Src: new (A OPEN-W1, B OPEN-A2: both recommend the warning);
 consequence of the decided warning rule.
 
@@ -616,7 +616,7 @@ Cite: [RM0456 r7 §55.4.25 pp.2311-2312; §55.5.23-§55.5.24 pp.2344-2346]  Src:
 Status: stub (v1)  Conflicts: none  Test: `tim_090_debug_freeze` [stub]
 When the DBGMCU freeze bit of the timer is set and the core is halted, the TIM shall stop the counter.
 Cite: [RM0456 r7 §55.4.27 p.2312]  Src: A-110, B-086 agreed (v2 interface,
-[internal interfaces](../../../../specs/planned/internal-interfaces.md)).
+[internal interfaces](../../../../legacy/specs/planned/internal-interfaces.md)).
 
 ## TIM-091-low-power-modes Stop and Standby behavior
 Status: stub (v1)  Conflicts: none  Test: `tim_091_stop_mode` [stub]

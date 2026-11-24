@@ -7,7 +7,7 @@ decisions are in [decisions.md](decisions.md) (D-GPIO-1..5).
 
 CONFLICT-GPIO-01  pin representation (all pin requirements)
 A: `Option<bool>` drive plus a bool input; "not driven" and pulls escalated as E-GPIO-1 [A header, E-GPIO-1]
-B: [docs/reference/interfaces/pin.md](../../../../docs/reference/interfaces/pin.md) `Drive`/`Resolved` [B GPIO-040-idr-read-only..GPIO-047-idr-sampling-delay]
+B: [docs/reference/interfaces/pin.md](../../../../legacy/docs/reference/interfaces/pin.md) `Drive`/`Resolved` [B GPIO-040-idr-read-only..GPIO-047-idr-sampling-delay]
 Evidence: pin.md is signed off. Orchestrator guidance 2026-10-20 says to keep its floating rule.
 Resolution: B (decisions.md D-GPIO-6). The port-kind dependency is escalated in the report.
 
@@ -72,7 +72,7 @@ A: SECCFGR RAZ/WI test without an anchor   B: the same test with an anchor read 
 Resolution: B's test (gpio_014_seccfgr_raz_wi).
 
 ## Timing
-The [timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md) applied.
+The [timing convention](../../stm32u585/ref/timing-convention.md) applied.
 
 - Confirmed: a register write changes the pin drive at t_w + 1 cycle of the port clock (convention item 1; both
   planners). This is consistent with the RM's "fast toggle every two clock cycles" [§13.2 p.622].

@@ -1,8 +1,8 @@
 # Direct memory access spec
 
 The requirement spec of the general-purpose DMA controller GPDMA1 and its L3 test plan, with the conflict list. The
-model is `sim_periph_stm32::gpdma::Gpdma`; its tests are in [tests/gpdma/](../../tests/gpdma/) and
-`gpdma_gaps.rs` of [tests/](../../tests/).
+model is `sim_periph_stm32::gpdma::Gpdma`; its tests are in [tests/gpdma/](../../../../legacy/crates/sim-periph-stm32/tests/gpdma/) and
+`gpdma_gaps.rs` of [tests/](../../../../legacy/crates/sim-periph-stm32/tests/).
 
 ## Reading order
 Read the requirements first, then the test plan, then the decisions and the conflicts and gap decisions behind them.

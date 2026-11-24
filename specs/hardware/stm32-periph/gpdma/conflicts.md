@@ -74,7 +74,7 @@ needs no edge memory; nothing is lost while the channel is disabled or suspended
 Resolution: decided (GPDMA-072-request-presence); A-058's and B-067's lost-request deviation removed.
 
 ## Gap decisions
-The gaps marked `derived:` in [spec.md](spec.md), for the [hardware-capture queue](../../../../ops/hw-capture-queue.md); the human may veto them.
+The gaps marked `derived:` in [spec.md](spec.md), for the [hardware-capture queue](../../capture-queue.md); the human may veto them.
 
 | ID | Requirement | Decision | Analogy / premise |
 |---|---|---|---|
@@ -102,7 +102,7 @@ The gaps marked `derived:` in [spec.md](spec.md), for the [hardware-capture queu
   when the requester's handler ran in the same instant (GPDMA-072-request-presence).
 
 ## Dropped
-- B-085 (deterministic arbitration): framework-wide property ([determinism](../../../../specs/architecture/determinism.md)); every test asserts exact
+- B-085 (deterministic arbitration): framework-wide property ([determinism](../../../../legacy/specs/architecture/determinism.md)); every test asserts exact
   sequences.
 - B-102 (abort flow) and B-101 (HAL_DMA_Init flow) as separate requirements: folded into GPDMA-102-abort-reset's tests.
 

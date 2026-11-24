@@ -5,13 +5,13 @@ Sources: RM0456 Rev 7 ch. 11 (pp.483-609) plus §2.3.2 Table 6 (p.145) and §22.
 `CMSIS/SVD/STM32U585.svd` (Keil STM32U5xx_DFP 3.2.0); ES0499 Rev 12; DS13086 Rev 10 (start-up times, stub only);
 STM32CubeU5 HAL d88042d as second opinion. Printed page = PDF page.
 Instances: RCC, one instance.
-Read first: [timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md),
-[USART decisions](../usart/decisions.md) (policies P2, P5, P7, and P8), [TZEN = 0](../../../sim-cortex-m/spec/ref/tzen0.md),
+Read first: [timing convention](../../stm32u585/ref/timing-convention.md),
+[USART decisions](../usart/decisions.md) (policies P2, P5, P7, and P8), [TZEN = 0](../../cortex-m33/ref/tzen0.md),
 [acceptance-boot amendment](spec-acceptance-boot.md)
 
 The RCC produces the clock lines and the peripheral resets of the machine from its registers. Real behavior is
 modeled only for what the bench firmware needs. The original scope of this spec is a `plat_init`
-(`bench/firmware/targets/u585/plat.c`) of four read-modify-writes (AHB1ENR.GPDMA1EN, AHB2ENR1.GPIOAEN,
+(`legacy/bench/firmware/targets/u585/plat.c`) of four read-modify-writes (AHB1ENR.GPDMA1EN, AHB2ENR1.GPIOAEN,
 APB1ENR1.TIM2EN..TIM4EN, APB2ENR.USART1EN) on the reset clock tree (`plat.h`: MSIS 4 MHz, all prescalers 1, timer
 clock 4 MHz, USART1 kernel clock = PCLK2), with no bench code touching any other RCC register, the clock switch,
 FLASH_ACR, or PWR (both planners grepped; the reconciler re-read `plat.c`, `plat.h`, `stm32.h`, and the scenarios).
@@ -49,8 +49,8 @@ oscillator properties. Decisions that pick the RM over the U5-family SVD, and th
 - Policies reused from the [USART decisions](../usart/decisions.md): P2 reserved bits read 0 and ignore writes
   (writable mask = SVD fields, minus the bits [decisions.md](decisions.md) D-RCC-7 declares reserved on the U585), P5,
   P7 (write-only registers read 0), P8 (sub-word accesses act per byte lane, without a warning), and the global
-  [timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md).
-- TrustZone: v1 runs with TZEN = 0 ([tzen0.md](../../../sim-cortex-m/spec/ref/tzen0.md)), all RCC registers
+  [timing convention](../../stm32u585/ref/timing-convention.md).
+- TrustZone: v1 runs with TZEN = 0 ([tzen0.md](../../cortex-m33/ref/tzen0.md)), all RCC registers
   non-secure [RM0456 r7 §11.5.1 p.506].
 
 ## Ports
@@ -280,7 +280,7 @@ Src: A-026, B-060..B-063 agreed.
 Status: in (v1)
 `derived:` from reset, the bench `plat_init` sequence (AHB1ENR |= 1; AHB2ENR1 |= 1; APB1ENR1 |= 7; APB2ENR |= 1<<14)
 shall leave AHB1ENR = 0xD000_0101, AHB2ENR1 = 0xC000_0001, APB1ENR1 = 0x0000_0007 and APB2ENR = 0x0000_4000.
-Premise: RCC-020-ahb1enr-reset, RCC-021-ahb2enr1-reset, RCC-023-other-enr-reset, RCC-030-enable-bits-storage.  Cite: [bench/firmware/targets/u585/plat.c]  Src: A-028, B-060 agreed.
+Premise: RCC-020-ahb1enr-reset, RCC-021-ahb2enr1-reset, RCC-023-other-enr-reset, RCC-030-enable-bits-storage.  Cite: [legacy/bench/firmware/targets/u585/plat.c]  Src: A-028, B-060 agreed.
 
 ## Clock tree after reset
 

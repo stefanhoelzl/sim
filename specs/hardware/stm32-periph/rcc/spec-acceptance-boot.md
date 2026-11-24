@@ -10,7 +10,7 @@ Zephyr hello_world image of the corpus (84d3e30f…, `stm32_clock_control_init` 
 disassembled). Printed page = PDF page.
 Instances: RCC, one instance.
 Read first: [RCC requirements](spec.md),
-[timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md)
+[timing convention](../../stm32u585/ref/timing-convention.md)
 
 This amendment widens the [RCC requirements](spec.md) to what the acceptance boot needs. The traced boot
 (boot trace (`archive/reviews/2026-10-29-acceptance-boot-s0.md` at `922dd838`)) hangs in five

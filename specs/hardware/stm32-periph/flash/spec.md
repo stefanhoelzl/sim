@@ -5,8 +5,8 @@ Sources: RM0456 r7 §7.3.3 pp.295-297, §7.9.1 pp.329-330, Table 6 p.147, Table 
 3.2.0 `FLASH` (`FLASH_ACR`); ES0499 r12; STM32CubeU5 HAL d88042d and Zephyr dccb095 as the second opinion. Printed
 page = PDF page.
 Instances: one FLASH register block with a secure alias; only `FLASH_ACR` is modeled (option (a), decision D-FLASH-1).
-Read first: [global timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md),
-[TZEN = 0](../../../sim-cortex-m/spec/ref/tzen0.md), [USART policies](../usart/decisions.md#policies),
+Read first: [global timing convention](../../stm32u585/ref/timing-convention.md),
+[TZEN = 0](../../cortex-m33/ref/tzen0.md), [USART policies](../usart/decisions.md#policies),
 [RCC requirements](../rcc/spec.md)
 
 The FLASH model holds the access control register `FLASH_ACR` that the boot path writes: software sets the wait
@@ -19,9 +19,9 @@ The rest of the FLASH peripheral is deferred to v2; [Out of scope](#out-of-scope
   nothing else.
 - P2: reserved bits read 0 and ignore writes. P8: byte and half-word accesses act per byte lane. Both are the USART
   policies, also applied in the [RCC requirements](../rcc/spec.md).
-- Timing: the [global timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md); "rule 1a" is
+- Timing: the [global timing convention](../../stm32u585/ref/timing-convention.md); "rule 1a" is
   its access-effect rule.
-- TrustZone: TZEN = 0 ([TZEN = 0](../../../sim-cortex-m/spec/ref/tzen0.md)); `FLASH_ACR` is nonsecure and
+- TrustZone: TZEN = 0 ([TZEN = 0](../../cortex-m33/ref/tzen0.md)); `FLASH_ACR` is nonsecure and
   accessible by secure and nonsecure software [RM0456 r7 §7.9.1 p.329].
 
 ## Out of scope (option (a))
@@ -126,7 +126,7 @@ Cite: [RM0456 r7 §7.9.1 p.329 "word, half-word, and byte access"]  SVD: FLASH.F
 Status: in (v1.1)  Conflicts: OPEN-C-FLASH-2  Test: `flash_011_unmapped_offsets`
 If software accesses an offset of the block that holds no modeled register (0x04..0x3FC), then the FLASH shall read 0,
 ignore a write, and record one trace warning `Unmapped{offset}` per access (policy `RazWi`).
-Cite: [[register DSL](../../../../specs/architecture/register-dsl.md#access-semantics) "unmapped
+Cite: [[register DSL](../../../../legacy/specs/architecture/register-dsl.md#access-semantics) "unmapped
 offsets: RazWi"; RM0456 r7 Table 79 p.360 (registers exist there; option (a) does not model them)]  Timing: none.
 Decision D-FLASH-3.
 
@@ -142,7 +142,7 @@ Decision D-FLASH-3.
   `MODIFY_REG(ACR, LATENCY, n)` then read `ACR & LATENCY` and compare (FLASH-004-latency-readback,
   FLASH-005-latency-same-instant, FLASH-007-prften-storage, FLASH-008-lpm-sleeppd-storage). Zephyr and `Templates_LL`:
   `LL_FLASH_SetLatency` then up to two reads of `LL_FLASH_GetLatency` (FLASH-005-latency-same-instant). No boot path
-  reads other FLASH registers ([inventory](../../../sim-board-stm32u585/spec/ref/inventory.md): FLASH 1/0/0/0/0 and
+  reads other FLASH registers ([inventory](../../stm32u585/ref/inventory.md): FLASH 1/0/0/0/0 and
   4/0/0/0/0 accesses; all `ACR`).
 - Verified by reading the HAL and Zephyr sources only; the corpus images' ACR accesses were not re-disassembled.
 

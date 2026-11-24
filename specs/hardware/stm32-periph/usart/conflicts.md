@@ -8,7 +8,7 @@ Status of the Phase 0 list below (human checkpoint 2026-10-16, [decisions.md](de
 - CONFLICT-USART-01..04: decided (C1 RM value, C2 reset values, C3 reading (a), C4 reading (a)); applied in USART-008-isr-reset-uart,
   USART-018-ue-clear-isr-reset, USART-091-ddre-0-errors, USART-074-idle-detect. No conflict is UNRESOLVED.
 - P1-P18: decided; applied as listed in the [resolution log](spec.md#resolution-log). P5 as revised on 2026-10-20 (stub tests plan only).
-- T1-T8: decided by the global timing convention ([timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md), "rec." options); applied in
+- T1-T8: decided by the global timing convention ([timing convention](../../stm32u585/ref/timing-convention.md), "rec." options); applied in
   [spec.md](spec.md#timing).
 - E1 / P6 (RX stimulus): the frame-port part is provided by the signed-off uart.md (`start` with `Symbol`: parity and
   stop errors, breaks, other bit times; `end` with `Truncated`); sub-bit glitches are not (uart.md "Not included:
@@ -18,7 +18,7 @@ Status of the Phase 0 list below (human checkpoint 2026-10-16, [decisions.md](de
   rev U), proposed in [errata.md](errata.md): decided by "Errata: faithful (rev U), per-erratum switches" ([decisions.md](decisions.md)).
 
 Resolved (orchestrator, 2026-10-21; consequences of decided documents and sources, applied in spec.md/tests.md):
-- OPEN-D1 resolved (orchestrator, 2026-10-21): v1 uses `Level` DMA request outputs ad hoc ([DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge),
+- OPEN-D1 resolved (orchestrator, 2026-10-21): v1 uses `Level` DMA request outputs ad hoc ([DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge),
   decided 2026-10-18) and GPDMA is in v1; only the v2 internal DMA interface is postponed. DMA requirements stay
   `v1: in` and their tests are runnable (usart_003 stays `[machine]`).
 - OPEN-T9 resolved (orchestrator, 2026-10-21): RTOF at the start of the count + RTO·Tbit + 1 kc (convention item 4,
@@ -54,7 +54,7 @@ Resolved (orchestrator, 2026-10-21; consequences of decided documents and source
 - Reviewer fixup (2026-10-21): USART-118-sub-word-access read warnings follow the human decision of 2026-10-20 "after_read hooks get
   the access size" (A-hook-read-size; precedent rcc_005_byte_read_warns); the warning part is no longer open.
 
-Hardware capture (for ops/hw-capture-queue.md; the orchestrator adds them):
+Hardware capture (for specs/hardware/capture-queue.md; the orchestrator adds them):
 - USART-041-te-toggle-idle-frame, USART-123-line-drive-cut (former OPEN-U8): TE cleared mid-character: does the character complete?
 - USART-091-ddre-0-errors (former OPEN-C3): DMA RX with DDRE=0 and an injected parity error, FIFO off and on.
 - USART-116-dmat-clear-erratum (OPEN-E1): erratum 2.21.2 trigger details.

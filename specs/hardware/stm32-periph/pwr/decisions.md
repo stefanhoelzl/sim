@@ -54,7 +54,7 @@ the first read or write of each register. The old model has no write path for `B
 read-only), so a write to them did not warn. Which is right?
 - Decision: the requirement holds unchanged; a write is an access, so the first write warns even when it changes no
   bit. Source: PWR-031's text ("When software first accesses such a register, the PWR shall record one trace warning
-  `Unmodeled{offset}`") and the Default Stub rule it cites ([peripheral model](../../../../specs/architecture/peripheral-model.md#default-stub):
+  `Unmodeled{offset}`") and the Default Stub rule it cites ([peripheral model](../../../../legacy/specs/architecture/peripheral-model.md#default-stub):
   "The first access to each register raises one `Warning::Unmodeled { offset }`"); RM0456 r7 §10.10.17 p.463 and
   §10.10.18 p.464 (BDSR and WUSR fields `r`) and the SVD (fields `ro`): the write stores nothing. The old model's
   silence was an untested gap, not a requirement.
@@ -112,7 +112,7 @@ leaves it out). What holds the SVD register list the requirement cites?
 ### One behavior per requirement in PWR-036 (2026-11-16)
 Question (RB-SPECTXT): PWR-036-backup-domain-reset states three behaviors (the input, what its reset clears and
 keeps, and the rule for both resets in one instant), and its note calls driving the line from BDRST "a scope question
-to the human", which the human has decided: backlog item `A-rcc-backup-reset` (`ops/backlog/soc-boot.md`).
+to the human", which the human has decided: backlog item `A-rcc-backup-reset` (`specs/backlog/soc-boot.md`).
 - Decision: split, keep every behavior. PWR-036 keeps the input and its reset in one event sentence; the same-instant
   rule becomes PWR-037-two-resets-instant, with the cite of
   [Two reset lines in one instant](#two-reset-lines-in-one-instant-2026-11-14) (§11.3 p.483, §11.3.2 p.484, §11.3.3
@@ -126,7 +126,7 @@ to the human", which the human has decided: backlog item `A-rcc-backup-reset` (`
 - New text of PWR-036: "When the reset input `backup_reset`, the backup domain reset, is asserted, the PWR shall
   restore `BDCR1` and `BDSR` to 0x0000_0000 and keep every other register, its pending transitions, and `dbp`." Its
   cite drops §11.3 p.483 and §11.3.2 p.484, which move to PWR-037. Note: "Driving it from BDRST is the backlog item
-  `A-rcc-backup-reset` (`ops/backlog/soc-boot.md`; decisions.md, "Reset kinds")."
+  `A-rcc-backup-reset` (`specs/backlog/soc-boot.md`; decisions.md, "Reset kinds")."
 - New requirement PWR-037-two-resets-instant: "When `backup_reset` and `reset` assert in the same instant, or one of
   them in the reset instant of the other, the PWR shall take both resets."
 - Tests: `pwr_036_both_resets_in_one_instant`, `pwr_036_system_reset_in_the_backup_reset_instant`, and

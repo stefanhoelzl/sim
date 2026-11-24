@@ -5,8 +5,8 @@ Sources: RM0456 Rev 7 ch. 13 (pp.622-642) plus §2.3.2 Table 6 (p.147); SVD `CMS
 STM32U5xx_DFP 3.2.0; GPIOD..GPIOG derivedFrom GPIOC); ES0499 Rev 12; DS13086 Rev 10 (pinout); STM32CubeU5 HAL
 d88042d (`stm32u5xx_hal_gpio.c`) as second opinion
 Instances: GPIOA..GPIOI. GPIOJ does not exist on the U585 (Table 6 p.147) and is excluded.
-Read first: [pin interface](../../../../docs/reference/interfaces/pin.md),
-[timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md),
+Read first: [pin interface](../../../../legacy/docs/reference/interfaces/pin.md),
+[timing convention](../../stm32u585/ref/timing-convention.md),
 [USART decisions](../usart/decisions.md) (policies P2, P5, and P8), [RCC requirements](../rcc/spec.md) (status words
 and tags)
 
@@ -31,9 +31,9 @@ of the GPIO). Decisions (RM over SVD, port names) are in [decisions.md](decision
 - `t_w`: the write instant.
 - Status words and tags: as in [RCC requirements](../rcc/spec.md).
 - Pin model: each pin has one drive output and one resolved-level input with the vocabulary of
-  [pin.md](../../../../docs/reference/interfaces/pin.md) (`Drive::Strong/Weak/Released`,
+  [pin.md](../../../../legacy/docs/reference/interfaces/pin.md) (`Drive::Strong/Weak/Released`,
   `Resolved.digital: DigitalLevel`); reading a non-clean level returns the last clean level plus a trace warning
-  (pin.md [Resolution](../../../../docs/reference/interfaces/pin.md#resolution)). Port names: [decisions.md](decisions.md).
+  (pin.md [Resolution](../../../../legacy/docs/reference/interfaces/pin.md#resolution)). Port names: [decisions.md](decisions.md).
 - TrustZone: TZEN = 0 in v1.
 
 ## Ports
@@ -285,8 +285,8 @@ read before `t_e`, or in the instant of the change at `t_e` itself, shall show t
 2026-10-20: value changes commit at the end of the instant; the bus read runs in the instant's single pass, and the
 pin net resolves the change in the commit after it).
 Cite: [RM0456 r7 §13.3.9 p.627 ("sampled into the input data register every AHB clock cycle");
-[instants](../../../../specs/architecture/instants.md#concepts) "Single pass", "Commit";
-[pin nets](../../../../specs/architecture/instants.md#pin-nets)]
+[instants](../../../../legacy/specs/architecture/instants.md#concepts) "Single pass", "Commit";
+[pin nets](../../../../legacy/specs/architecture/instants.md#pin-nets)]
 Src: A-037 (bound 2 c), B-047 (bound 1 c) resolved (CONFLICT-GPIO-03); same-instant read decided (OPEN-T-GPIO-1).
 
 ## GPIO-048-idr-idle-value IDR value with nothing connected
@@ -373,7 +373,7 @@ Every step of these flows is checked and covered by a requirement.
 | `HAL_GPIO_DeInit` | MODER = analog, AFR/OSPEEDR/OTYPER/PUPDR cleared | 020..024 |
 The HAL header calls pins "input floating" after reset; RM §13.4.1 and the SVD say analog: the RM wins.
 USART1 TX (PA9) is never set to AF7 by the bench, so once the planned
-[pin multiplexing](../../../../specs/planned/external-interfaces.md#pin-multiplexing) is built, its frames are dropped
+[pin multiplexing](../../../../legacy/specs/planned/external-interfaces.md#pin-multiplexing) is built, its frames are dropped
 with a trace entry; it is not built, and no scenario result depends on them.
 
 ## Open items for promotion

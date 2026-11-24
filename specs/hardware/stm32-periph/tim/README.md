@@ -1,8 +1,8 @@
 # TIM spec
 
 The requirement spec of the general-purpose timers TIM2, TIM3, and TIM4 and its L3 test plan, with the conflict
-list. The model is `sim_periph_stm32::tim::Tim`; its tests are in [tests/tim/](../../tests/tim/) and
-`tim_gaps.rs` of [tests/](../../tests/).
+list. The model is `sim_periph_stm32::tim::Tim`; its tests are in [tests/tim/](../../../../legacy/crates/sim-periph-stm32/tests/tim/) and
+`tim_gaps.rs` of [tests/](../../../../legacy/crates/sim-periph-stm32/tests/).
 
 ## Reading order
 Read the requirements first, then the test plan, then the conflicts behind them.

@@ -6,18 +6,18 @@ Questions only real silicon can settle; collected until a capture session is wor
    TrustZone core? Decides valid EXC_RETURN values, NSACR, AIRCR.BFHFNMINS, 0xE002xxxx alias, reset
    security state, VLLDM/VLSTM. (Also check RM0456/PM0264 once available.)
 2. Instruction cycle costs: DWT_CYCCNT microbenchmarks per instruction class (+ FOLDCNT/LSUCNT/CPICNT
-   split, docs/ref/core/timing-notes.md); replaces the `approx:m4` cost table.
+   split, [cortex-m33/ref/timing-notes.md](cortex-m33/ref/timing-notes.md)); replaces the `approx:m4` cost table.
 3. Implementation-defined exception behavior: late arrival of async IRQs, partial stacking after a
    fault, ICI resume vs restart, HFSR.FORCED on vector-fetch fault, UNKNOWN register values on
    entry/lockup.
 4. Constrained-UNPREDICTABLE outcomes: MRS/MSR invalid SYSm, IT firstcond=1111, should-be bits,
    CP0–7 → NOCP vs UNDEFINSTR.
 5. Any Unicorn ≠ QEMU disagreement from L1 (appended by triage-divergence).
-6. TZEN=0 confirmation (docs/ref/core/tzen0.md, 11 items): most decisive = LR on exception entry
+6. TZEN=0 confirmation ([cortex-m33/ref/tzen0.md](cortex-m33/ref/tzen0.md), 11 items): most decisive = LR on exception entry
    (expect 0xFFFFFFBC); do Secure peripheral aliases 0x5xxx_xxxx respond with TZEN=0?
 7. USART-116 (ES0499 2.21.2 DMAT lock-out) trigger details: DMA transfer needed first? TE influence?
    Does clearing TE re-arm?
-8. Core config reads after power-on reset, no debugger (docs/ref/core/u585-core-config.md §7): SYST_CALIB, SYST_CSR
+8. Core config reads after power-on reset, no debugger ([cortex-m33/ref/u585-core-config.md](cortex-m33/ref/u585-core-config.md) §7): SYST_CALIB, SYST_CSR
    (+ try CLKSOURCE=0), CPUID @0xE000ED00, all ID_* / MVFR / CTR registers, FPCCR, MPU_TYPE.
 9. BKPT without debugger (power-cycled board): expect HardFault, HFSR=0x80000000 (DEBUGEVT), stacked PC = BKPT,
    DFSR.BKPT; repeat inside HardFault to observe lockup.
@@ -29,14 +29,14 @@ Questions only real silicon can settle; collected until a capture session is wor
 14. USART erratum ES0499 2.21.2: exact trigger conditions (OPEN-E1).
 15. UART4 ISR value after reset (C1 decided RM 0x0080_00C0 over SVD).
 16. USART RTOEN re-enabled after the line was idle longer than RTO (cleared mid-count or never enabled): is RTOF set immediately (counter runs independently, as the RM states for RE p.2831; spec assumes this, `derived`), or does the count restart?
-17. TIM2–4 gap decisions (specs/tim/conflicts.md "Gap decisions", `derived:` in specs/tim/spec.md; signed off 2026-10-21):
+17. TIM2–4 gap decisions ([stm32-periph/tim/conflicts.md "Gap decisions"](stm32-periph/tim/conflicts.md#gap-decisions-derived-in-specmd-for-specshardwarecapture-queuemd-human-may-veto), `derived:` in [stm32-periph/tim/spec.md](stm32-periph/tim/spec.md); signed off 2026-10-21):
     G-TIM-1 first increment at E0 + P·k (none at E0); G-TIM-2 CEN = 0: tick at or before t_w + 1 k still happens;
     G-TIM-3 prescaler counter holds while stopped; G-TIM-4 ARR = 0 blocks only the counter, first tick after ARR ≠ 0;
     G-TIM-5 CNT write while running: value at t_w, next tick increments it; G-TIM-6 CNT > ARR counts to 0xFFFF_FFFF and
     wraps without UEV; G-TIM-7 DMAR outside a burst uses index 0; G-TIM-8 an ack at t does not lower a request raised
     by a UEV at t; G-TIM-9 clearing UDE drops a held request, setting it again does not restore it; G-TIM-10 a UEV
     while the request is held adds no second request.
-18. GPDMA1 gap decisions (specs/gpdma/conflicts.md "Gap decisions"; signed off 2026-10-21): G-GPDMA-1 one bus access per
+18. GPDMA1 gap decisions ([stm32-periph/gpdma/conflicts.md "Gap decisions"](stm32-periph/gpdma/conflicts.md#gap-decisions); signed off 2026-10-21): G-GPDMA-1 one bus access per
     hclk slot over the whole GPDMA, beat = read slot + write slot (measure S3-dma cycles per word); G-GPDMA-2 a channel's
     ready write before its read; G-GPDMA-3 first access / request seen at next(t); G-GPDMA-4 round-robin start at the
     lowest index, pointer moves only on grant; G-GPDMA-5 a failed access does not advance address/BNDT; G-GPDMA-6 enable

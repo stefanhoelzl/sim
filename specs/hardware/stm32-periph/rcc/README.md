@@ -2,7 +2,7 @@
 
 The requirement spec of the reset and clock control (RCC) and its L3 test plan, with the acceptance-boot amendment,
 the reconciler's decisions, the errata check, and the conflict lists. The model is `sim_periph_stm32::rcc::Rcc`; its
-tests are in [tests/rcc/](../../tests/rcc/) and the `rcc_*.rs` files of [tests/](../../tests/).
+tests are in [tests/rcc/](../../../../legacy/crates/sim-periph-stm32/tests/rcc/) and the `rcc_*.rs` files of [tests/](../../../../legacy/crates/sim-periph-stm32/tests/).
 
 ## Reading order
 Read the requirements first, then the acceptance-boot amendment, which widens them, then the test plans, then the

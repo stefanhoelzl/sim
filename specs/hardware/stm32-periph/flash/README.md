@@ -2,7 +2,7 @@
 
 The requirement spec of the FLASH controller, `FLASH_ACR` only (acceptance-boot scope), and its L3 test plan, with
 the decisions behind them. The model is `sim_periph_stm32::flash::Flash`; its tests are in
-[tests/flash_acr.rs](../../tests/flash_acr.rs).
+[tests/flash_acr.rs](../../../../legacy/crates/sim-periph-stm32/tests/flash_acr.rs).
 
 ## Reading order
 Read the requirements first, then the test plan, then the decisions behind them.

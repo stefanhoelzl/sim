@@ -2,7 +2,7 @@
 
 The requirement spec of the instruction cache ICACHE (its control and status registers) and its L3 test plan, with the
 decisions behind them. The model is `sim_periph_stm32::icache::Icache`; its tests are in
-[tests/icache/](../../tests/icache/).
+[tests/icache/](../../../../legacy/crates/sim-periph-stm32/tests/icache/).
 
 ## Reading order
 Read the requirements first, then the test plan, then the decisions behind them.

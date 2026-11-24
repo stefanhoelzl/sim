@@ -6,8 +6,8 @@ The L3 tests of the [USART requirements](spec.md): each test maps onto `Harness`
 (`archive/extractions/usart/` at `922dd838`) aligned to the reconciled IDs and
 applies the decisions listed in [spec.md](spec.md) (C1-C4, P1-P18, errata, timing convention, uart.md line
 interface). Expected values come from RM0456 r7, ES0499 r12, the SVD, and the signed-off
-[uart.md](../../../../docs/reference/interfaces/uart.md) only. Origin: [A] / [B] / [A+B] / [R] (reconciler). Target:
-[`tests/usart/`](../../tests/usart/) and the `usart_*.rs` files of [tests/](../../tests/).
+[uart.md](../../../../legacy/docs/reference/interfaces/uart.md) only. Origin: [A] / [B] / [A+B] / [R] (reconciler). Target:
+[`tests/usart/`](../../../../legacy/crates/sim-periph-stm32/tests/usart/) and the `usart_*.rs` files of [tests/](../../../../legacy/crates/sim-periph-stm32/tests/).
 Tags: `[stub]` = the requirement is v1: stub; planned only, written as code on promotion (P5 as revised).
 `[machine]` = needs the machine builder (wiring, several instances, aliases), not the single-model harness.
 `[deferred: <key>]` = waits for a missing piece (section [Deferred](#deferred)). `bounded(T11)` = the RM gives no
@@ -303,7 +303,7 @@ setup(TE|RE) or setup(RE); rx after ready.
 - usart_080_cmf_7bit [R] (P16): M=10 (format data_bits 7): ADD=0x8A, rx `ch(0x0A)` → CMF=0; ADD=0x0A → CMF=1.
 
 ## Line interface
-The [UART interface](../../../../docs/reference/interfaces/uart.md).
+The [UART interface](../../../../legacy/docs/reference/interfaces/uart.md).
 
 - usart_121_symbol_fields [R]: M=01, PCE=1, PS=1, STOP=10: TDR=0x0B and TDR=0x0C after the idle frame (F·Tbit,
   F = 12: t0 + 1 + 12·160, as usart_009_basic_no_smartcard; at ready the second write would replace the held first,
@@ -431,7 +431,7 @@ All tests of this section are `[stub]`.
   RDR read popped the character).
 
 ## Kernel clock change
-Code in [`tests/usart_clock_change.rs`](../../tests/usart_clock_change.rs).
+Code in [`tests/usart_clock_change.rs`](../../../../legacy/crates/sim-periph-stm32/tests/usart_clock_change.rs).
 
 Same fixture. u = one 16 MHz cycle (62.5 ns); new clocks 32 MHz (kc = 31 250 ps, Tbit = 5 us) and 8 MHz (kc = 125 ns,
 Tbit = 20 us); "x + 1 ps" is the instant the USART takes a change of x (its reaction to the root-sampled
@@ -506,8 +506,8 @@ Planned, not written as code until the missing piece exists; by reason key.
 - MACHINE-INST: the machine wires USART1 only until the RCC model adds the clock and reset
   lines of USART2..UART5; the USART2..UART5 parts of usart_001_bases_machine, usart_002_irq_numbers and
   usart_003_dma_mapping wait for them. (The DMA tests are not deferred: v1 uses `Level` request outputs,
-  [DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge); only the v2 internal DMA interface is postponed.)
-- v2 pin view (the v1 deviations of the [UART limits](../../../../docs/reference/interfaces/uart.md#limits)): sub-bit stimulus and noise (P6, U9: `Symbol`
+  [DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge); only the v2 internal DMA interface is postponed.)
+- v2 pin view (the v1 deviations of the [UART limits](../../../../legacy/docs/reference/interfaces/uart.md#limits)): sub-bit stimulus and noise (P6, U9: `Symbol`
   carries no noise, NE unreachable in v1), TX pin release (P4, U7: the line stays idle with TE=0), TXINV/RXINV/SWAP (U4:
   symbols unchanged, trace warning). Tests: usart_024_sample_count, usart_061_glitch_rejected, usart_062_majority,
   usart_063_noise_ne, usart_063_start_noise, usart_064_onebit, usart_064_onebit_start_noise, usart_034_txinv,

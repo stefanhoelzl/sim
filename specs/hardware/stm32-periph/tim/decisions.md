@@ -11,7 +11,7 @@ Sources: RM0456 r7 gives no order inside one kernel cycle (§55.4.4 p.2244: "no 
 bit has been written to 0"; §55.5.5 p.2322: UIF rc_w0). The order is the simulator's convention: the human's
 decision `DP2-ordered-stamps` (reactive-state decisions, with R1 and V3): within one instant the bus accesses come
 first, then the hardware's changes, each seeing the writes before it, and a set by the hardware stays set in a
-clear's instant ([timelines](../../../../specs/architecture/timelines.md#details-and-edge-cases)). The count itself
+clear's instant ([timelines](../../../../legacy/specs/architecture/timelines.md#details-and-edge-cases)). The count itself
 continues before a load of the same instant (R5: the continuations apply first, then the loads), so a CNT write at
 an overflow's instant does not cancel that overflow.
 
@@ -63,7 +63,7 @@ test can place a write before the hardware's changes of its instant.
 Sources: the order within one instant above, and instants.md "The order of actions in one instant": the machine puts
 the CPU's accesses at an instant first. The human decided that the harness gets no new call for this order
 (`DP2-harness-order` in the
-[reactive-state decisions](../../../../specs/planned/reactive-state/decisions.md#reactive-state-decisions)).
+[reactive-state decisions](../../../../legacy/specs/planned/reactive-state/decisions.md#reactive-state-decisions)).
 
 Decision: TIM-049-overflow-udis and TIM-064-ude-gating keep their text, including the write at `t_w`. Their L3 tests
 write one kernel cycle before the wrap, which checks the same rule (the written UDIS decides the next overflow's UEV;
@@ -89,7 +89,7 @@ Two more tests depended on the harness's order, now in the opposite direction fr
   one cycle after the transfer, with the same expected values.
 
 `tim_053_bench_ack` keeps its acknowledge at the rise's own instant: a set by the hardware stays set in a clear's
-instant ([timelines](../../../../specs/architecture/timelines.md#details-and-edge-cases)), whichever comes first, so
+instant ([timelines](../../../../legacy/specs/architecture/timelines.md#details-and-edge-cases)), whichever comes first, so
 that case does not depend on the harness's order.
 
 ## Input sampling of the reactive model
@@ -99,7 +99,7 @@ later (spec.md "Input sampling", [input sampling](../README.md#input-sampling))?
 Sources: RM0456 r7 gives no synchronizer for the reset input of a block or for the DMA acknowledge; the reset path
 has no clock [RM0456 r7 §11.3.2 Fig. 37 p.484]; an asynchronous path is sampled on the root clock with `k = 1`
 (`specs/planned/reactive-state/promises.md`, "Inputs and streams"); the acknowledge is an event that the requester
-takes in the instant of GPDMA1's write ([DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge), ESC-1).
+takes in the instant of GPDMA1's write ([DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge), ESC-1).
 
 Decision: `reset` is sampled on the root clock with `k = 1`; TIM-011-reset-input keeps its text (`t_r` names the
 reset instant, the delivery). The acknowledge (the input `upd_dma_ack` at the time of this decision; the
@@ -125,7 +125,7 @@ and does the hardware define it apart from the order in which the simulator runs
 Sources: RM0456 r7 gives no waveform of the request and acknowledge and no rule for a shared edge (§55.4.26
 Table 571 p.2312: one request signal per source, enabled by UDE; §17.3.3 pp.687-691 and §17.4.11 pp.720-721: the
 hardware request and its arbitration, no acknowledge timing); the acknowledge itself is the project's interface
-([DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge), ESC-1).
+([DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge), ESC-1).
 The GPDMA spec fixes what an acknowledge at t can answer: a line that rises at t is first seen at `next(t)`
 (GPDMA-072-request-presence), and the acknowledge comes in the instant of the write that serves a seen request
 (GPDMA-075-ack-pulse), so an acknowledge at t always answers a request raised before t, never one raised at t. Across
@@ -148,7 +148,7 @@ both call orders of the harness), because `tim_061_ack` covers only an overflow 
 
 ## Acknowledge and update event at one time
 Question (2026-11-14): `tim_061_ack_with_ug` drives `dack@60` and then `w(EGR, 1)` as two harness calls. Each
-harness call is an instant of its own ([instants](../../../../specs/architecture/instants.md#details-and-edge-cases)),
+harness call is an instant of its own ([instants](../../../../legacy/specs/architecture/instants.md#details-and-edge-cases)),
 so the acknowledge's instant commits `upd_dma` low and the UG's instant commits it high again: the history is
 `@51:1, @60:0, @60:1`, and the test expected `@51:1`. The UG-first order shows no change at @60. Does
 TIM-061-dma-ack-lower promise that the new request survives, or that the line's history shows no change at t?
@@ -160,7 +160,7 @@ request raised before t (GPDMA-075-ack-pulse), and GPDMA1 takes a line that chan
 it holds then (GPDMA-072-request-presence), so no sampling of the line sees a change that ends within t; on silicon
 such a dip lies inside one clock cycle and is not observable. What firmware relies on is that the new request
 survives and GPDMA1 serves it. A state output delivers its net change per instant
-([instants](../../../../specs/architecture/instants.md#guarantees)): an instant that holds both shows no change.
+([instants](../../../../legacy/specs/architecture/instants.md#guarantees)): an instant that holds both shows no change.
 
 Decision: TIM-061-dma-ack-lower promises that the new request survives: with a DMA-requesting update event at the
 acknowledge's time t, before or after the acknowledge, `upd_dma` is high at the end of t and stays high until a later
@@ -194,7 +194,7 @@ Sources: `tim_upd_dma` is an output of the timer, the "timer update dma request"
 of the requests GPDMA1 selects, `tim2_upd_dma`..`tim4_upd_dma` at REQSEL 60, 65, and 71 [RM0456 r7 §17.3.3 Table 137
 p.689]. A `DmaRequest` is its line's `Level`, requested while high, and converts both ways without loss
 (`sim_iface::DmaRequest`;
-[the DMA handshake](../../../../specs/planned/reactive-state/docs/reference/model/ports.md#the-dma-handshake)).
+[the DMA handshake](../../../../legacy/specs/planned/reactive-state/docs/reference/model/ports.md#the-dma-handshake)).
 
 Decision: a type move only. TIM-060-dma-request-raise..TIM-064-ude-gating keep their text: raising, holding, and
 lowering `upd_dma` mean the request and its end. Each fixture line keeps its meaning: the GPDMA1 partner takes the

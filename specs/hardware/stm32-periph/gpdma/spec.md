@@ -5,14 +5,14 @@ Sources: RM0456 Rev 7 ch. 17 (pp.685-764) plus §2.3.2 Table 6 (p.147), §3.5.7 
 Table 186 (pp.914, 916); SVD `CMSIS/SVD/STM32U585.svd` (Keil STM32U5xx_DFP 3.2.0); ES0499 Rev 12; STM32CubeU5 HAL
 d88042d (`stm32u5xx_hal_dma.c/.h`, `stm32u585xx.h`) as second opinion. Printed page = PDF page.
 Instances: GPDMA1, 16 channels. LPDMA1 has its own chapter and is excluded.
-Read first: [timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md),
-[ports](../../../../specs/architecture/ports.md),
-[DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge),
+Read first: [timing convention](../../stm32u585/ref/timing-convention.md),
+[ports](../../../../legacy/specs/architecture/ports.md),
+[DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge),
 [TIM2/TIM3/TIM4 requirements](../tim/spec.md) (status words and `derived:`), [conflicts](conflicts.md)
 
 The GPDMA1 model moves data between memory and peripherals as a bus master, on software requests or on the hardware
 request lines of the peripherals, which it acknowledges. It is coupled with the [TIM requirements](../tim/spec.md)
-through the request and acknowledge pair. The v1 consumers are `bench/firmware/scenarios/s3_dma.c`
+through the request and acknowledge pair. The v1 consumers are `legacy/bench/firmware/scenarios/s3_dma.c`
 (`plat_dma_m2m_start`: channel 0, SWREQ, word beats, 1024 words per block, TC interrupt) and `s3_timdma.c`
 (`plat_timdma_start`/`_rearm`: channel 1, DREQ, REQSEL 60, word beats into GPIOA BSRR, TC interrupt, re-arm in the
 ISR); the USART DMA requests (USART-003-dma-request-inputs, USART-087-tx-dma-request..USART-091-ddre-0-errors,
@@ -48,7 +48,7 @@ extractions (with `open-questions.md`) are in
 - Policies reused: P1 (writes to fields that are read-only while enabled: ignored, trace warning), P2, P7, P8
   (GPDMA1 is on AHB1, an AHB range, no element: sub-word accesses reach the model per byte lane, without a warning;
   GPDMA-006-byte-lane-access), the global timing convention, and TZEN = 0
-  ([tzen0.md](../../../sim-cortex-m/spec/ref/tzen0.md): every access non-secure).
+  ([tzen0.md](../../cortex-m33/ref/tzen0.md): every access non-secure).
 
 ## Timing
 The global timing convention, applied; RM0456 ch. 17 gives no cycle counts.
@@ -66,15 +66,15 @@ The global timing convention, applied; RM0456 ch. 17 gives no cycle counts.
 - A read at the instant of one of the model's own events sees the state after the event (harness order).
 
 ## Ports
-The ports, bound to the [model API](../../../../specs/architecture/ports.md).
+The ports, bound to the [model API](../../../../legacy/specs/architecture/ports.md).
 
 | Port | Kind | v1 | Notes |
 |---|---|---|---|
 | `clock` | `Polled<Clock>` | in | RCC `gpdma1_hclk` (RCC-050-bus-clock-gating..RCC-052-clock-disable-latency). Slots are edges of it. The window's gating is not this input but the RCC's gate `rcc.gpdma1_bus()` in front of the window, which follows the same line (RCC-054-board-clock-wiring, GPDMA-012-hclk-gating). |
 | `reset` | `Sampled<Reset>` | in | GPDMA-009-reset-input. v1 wiring: system reset; RCC `gpdma1_rst` at promotion of RCC-077-rstr-assert. |
-| `req` | `Each<Line, Handshake<DmaRequest>>` (126) | in | one DMA handshake per REQSEL value, `Line` 0..125 (Table 137): the request in, noted, unconnected = low (GPDMA-070-request-line-select, GPDMA-072-request-presence); the acknowledges out, one `Ack` per accepted destination write of a hardware-request beat ([external interfaces](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge), GPDMA-075-ack-pulse). |
+| `req` | `Each<Line, Handshake<DmaRequest>>` (126) | in | one DMA handshake per REQSEL value, `Line` 0..125 (Table 137): the request in, noted, unconnected = low (GPDMA-070-request-line-select, GPDMA-072-request-presence); the acknowledges out, one `Ack` per accepted destination write of a hardware-request beat ([external interfaces](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge), GPDMA-075-ack-pulse). |
 | `irq` | `pub fn irq(&self, x: Channel) -> Level` (an output; 16, `Channel` 0..15) | in | GPDMA-091-interrupt-line-level; NVIC 29..36, 80..87 (GPDMA-002-channel-interrupts). |
-| master ports | `GpdmaPort { P0, P1 }`, reached as `bus.on(port)` from the handler parameter `bus` | in | port 0 and port 1 (AHB): a source read on the port SAP names, a destination write on the one DAP names (GPDMA-084-master-ports), each access with its channel's privilege (GPDMA-018-privileged-channels) and nonsecure (GPDMA-019-nonsecure-transfers); accesses at the slot instant ([engine](../../../../specs/architecture/engine.md#details-and-edge-cases), bus masters during a run). |
+| master ports | `GpdmaPort { P0, P1 }`, reached as `bus.on(port)` from the handler parameter `bus` | in | port 0 and port 1 (AHB): a source read on the port SAP names, a destination write on the one DAP names (GPDMA-084-master-ports), each access with its channel's privilege (GPDMA-018-privileged-channels) and nonsecure (GPDMA-019-nonsecure-transfers); accesses at the slot instant ([engine](../../../../legacy/specs/architecture/engine.md#details-and-edge-cases), bus masters during a run). |
 | trigger inputs, `gpdma_chx_tc` outputs, RCC clock request | - | stub | GPDMA-113-trigger-gating, GPDMA-115-autonomous-clock. |
 
 Model warnings (policy warning P1, GPDMA-117-stub-feature-use) are not a port: the model reports them
@@ -223,7 +223,7 @@ and destination data transfers are privileged (respectively unprivileged) transf
 §17.8.2 p.735 (PRIVx: 0 unprivileged, 1 privileged)]  Src: A-018, B-110, B-111 agreed; narrowed to the transfers
 ([decisions](decisions.md#master-ports-and-privilege-built-2026-11-19)): the register protection is
 GPDMA-118-privileged-field-reads and GPDMA-119-privileged-field-writes; TZEN = 1 is outside v1
-([tzen0.md](../../../sim-cortex-m/spec/ref/tzen0.md)), and the security of the transfers is
+([tzen0.md](../../cortex-m33/ref/tzen0.md)), and the security of the transfers is
 GPDMA-019-nonsecure-transfers.
 
 ## GPDMA-019-nonsecure-transfers Nonsecure transfers
@@ -857,7 +857,7 @@ B: 001→001, 002→002, 003→002, 004→003, 005→004, 006→008, 007→005, 
 031→057, 032→062, 033→040+057, 040→052, 041→050+051, 042→052, 043→053, 044→056, 045→056, 046→058, 047→057, 048→059,
 049→054, 050→060, 051→064, 052→121, 060→011+120, 061→070, 062→070, 063→072, 064→072, 065→073, 066→072, 067→076
 (replaced), 068→076, 069→073+074, 070→076, 071→053, 072→122, 080→080, 081→081, 082→082, 083→083, 084→080, 085 dropped
-(determinism is framework-wide, [determinism](../../../../specs/architecture/determinism.md); every test asserts exact sequences), 090→030,
+(determinism is framework-wide, [determinism](../../../../legacy/specs/architecture/determinism.md); every test asserts exact sequences), 090→030,
 091→031, 092→091, 093→091, 094→016, 095→017, 096→095, 097→096, 098→091+062, 099→092, 100→024, 101→102, 102→100+102
 (HAL flow), 103→042, 110→013+014+015+018, 111→018+084, 112→020+110, 113→027+111, 114→061, 115→112, 116→055+114,
 117→113, 118→077, 119→030.

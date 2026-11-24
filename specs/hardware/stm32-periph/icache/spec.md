@@ -7,8 +7,8 @@ pp.376-381), Table 6 p.147; SVD Keil STM32U5xx_DFP 3.2.0 `ICache`; ES0499 r12; S
 opinion. Printed page = PDF page.
 Instances: one ICACHE register block with a secure alias; control and status registers only (option (a), decision
 D-ICACHE-1).
-Read first: [global timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md),
-[TZEN = 0](../../../sim-cortex-m/spec/ref/tzen0.md), [USART policies](../usart/decisions.md#policies),
+Read first: [global timing convention](../../stm32u585/ref/timing-convention.md),
+[TZEN = 0](../../cortex-m33/ref/tzen0.md), [USART policies](../usart/decisions.md#policies),
 [decisions](decisions.md)
 
 The ICACHE model holds the control and status registers that the boot path uses to enable the instruction cache and to
@@ -19,9 +19,9 @@ invalidate completes in the instant that starts it (decision D-ICACHE-2). One pl
 ## Terms
 - P2: reserved bits read 0 and ignore writes. P7: write-only registers read 0. P8: byte and half-word accesses act per
   byte lane. All three are the [USART policies](../usart/decisions.md#policies).
-- Timing: the [global timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md); "rule 1a" is
+- Timing: the [global timing convention](../../stm32u585/ref/timing-convention.md); "rule 1a" is
   its access-effect rule, "rule 2" its flag-to-interrupt rule.
-- TrustZone: TZEN = 0 ([TZEN = 0](../../../sim-cortex-m/spec/ref/tzen0.md)).
+- TrustZone: TZEN = 0 ([TZEN = 0](../../cortex-m33/ref/tzen0.md)).
 - Clock: the ICACHE has no RCC enable bit; the C-AHB bus clock clocks it [RM0456 r7 §8.4.2 p.367]. The RCC
   illegal-access flags ICACHE_REGIF are out of scope.
 
@@ -217,7 +217,7 @@ model-wide policy (decision D-ICACHE-4; untested).
 Status: in (v1.1)  Conflicts: none  Test: `icache_024_unmapped_offsets`
 If software accesses an offset of the block that holds no register (0x18, 0x1C, 0x30..0x3FC), then the ICACHE shall
 read 0, ignore a write, and record one trace warning `Unmapped{offset}` per access (policy `RazWi`).
-Cite: [[register DSL](../../../../specs/architecture/register-dsl.md#access-semantics) "unmapped
+Cite: [[register DSL](../../../../legacy/specs/architecture/register-dsl.md#access-semantics) "unmapped
 offsets: RazWi"; RM0456 r7 Table 88 p.380 (no registers there)]  Timing: none
 
 ## Errata

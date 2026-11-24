@@ -37,7 +37,7 @@ makes an explicit per-device statement for the U585, it wins over the U5-family 
 - D-GPIO-5: the lock freezes HSLVR too (GPIO-064-locked-writes, stub). §13.3.6 p.626 opens with "The frozen registers are
   GPIOx_MODER, ..., and GPIOx_HSLVR". A later sentence in the same section omits HSLVR, and that sentence breaks off
   mid-parenthesis. The explicit list decides.
-- D-GPIO-6: the pin vocabulary is [docs/reference/interfaces/pin.md](../../../../docs/reference/interfaces/pin.md) (`Drive`, `Resolved`, `DigitalLevel::read()` plus a warning
+- D-GPIO-6: the pin vocabulary is [docs/reference/interfaces/pin.md](../../../../legacy/docs/reference/interfaces/pin.md) (`Drive`, `Resolved`, `DigitalLevel::read()` plus a warning
   for non-clean levels). The pin spec is signed off, and the orchestrator guidance says to keep the floating rule.
   - This replaces extraction A's `Option<bool>` pin.
   - Because `Released`/`Weak` exist, the input/analog/open-drain/pull behavior is `in` (CONFLICT-GPIO-02).
@@ -61,7 +61,7 @@ makes an explicit per-device statement for the U585, it wins over the U5-family 
     which GPIO-003-access-widths applies, gives a sub-word access effect only in its lanes, and a warning is a read's
     effect. A word read, as `HAL_GPIO_ReadPin` does, warns for every non-clean pin outside analog mode, as before.
 - D-GPIO-8: GPIO-046-idr-pin-level's lane clause gets its protected L3 test, and GPIO-047-idr-sampling-delay names the
-  machine order of [instants](../../../../specs/architecture/instants.md) (reconciler RB-SPECTXT, a later behavior
+  machine order of [instants](../../../../legacy/specs/architecture/instants.md) (reconciler RB-SPECTXT, a later behavior
   question, 2026-11-16).
   - Lanes: the test plan row "gpio_046 lanes" said "not written yet: the `IDR` view's kept warnings know no access
     lanes, a framework feature". The framework's kept warnings know the lanes of a read now (the unit test
@@ -73,7 +73,7 @@ makes an explicit per-device statement for the U585, it wins over the U5-family 
     [R] (D-GPIO-7; `tests/gpio_pins.rs`)".
   - Order: GPIO-047 and its test row said "the bus read runs in the event rounds, the pin net delivers in the commit
     phase" and cited `builder-and-ports.md` "Instant semantics and nets", a file that no longer exists. An instant runs
-    in one pass, and its commit resolves the pin nets after it ([instants](../../../../specs/architecture/instants.md)
+    in one pass, and its commit resolves the pin nets after it ([instants](../../../../legacy/specs/architecture/instants.md)
     "Single pass", "Commit", "Pin nets"), so the behavior is unchanged: a read in the instant of the change returns
     the old level. Old text: "state values commit at the end of the instant, builder-and-ports.md "Instant semantics
     and nets"; the bus read runs in the event rounds, the pin net delivers in the commit phase"; new: "value changes
@@ -84,7 +84,7 @@ makes an explicit per-device statement for the U585, it wins over the U5-family 
   `regs/gpio.overrides.toml`; the 104 per-instance `peripheral = "GPIOI"` field removals and the GPIOI SECCFGR reset
   override go as inert (reconciler RB-FIX6, a later behavior question, 2026-11-16).
   - The behavior is unchanged: port I builds with `Pins::Eight` (`Gpio::of`), so the fields its parameters rule out
-    don't exist there and read 0 ([register DSL](../../../../specs/architecture/register-dsl.md#overrides)), which is
+    don't exist there and read 0 ([register DSL](../../../../legacy/specs/architecture/register-dsl.md#overrides)), which is
     what the removals stated. `svd2regs` doesn't count the bits of a field with `requires` as a reset difference, so
     the SVD value 0x0000_FFFF [STM32U585.svd, DFP 3.2.0] gives port I the RM value 0x0000_00FF [RM0456 r7 §13.4.13
     p.641] without the override. `./x regs` leaves `src/regs/gpio.rs` byte for byte unchanged without the entries.
@@ -94,7 +94,7 @@ makes an explicit per-device statement for the U585, it wins over the U5-family 
     value and its source.
 
 ## Ports
-The ports, bound to the [model API](../../../../specs/architecture/ports.md).
+The ports, bound to the [model API](../../../../legacy/specs/architecture/ports.md).
 
 | Port | Kind | v1 | Notes |
 |---|---|---|---|

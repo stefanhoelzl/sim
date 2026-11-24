@@ -59,7 +59,7 @@ The spec and the test plan name `request[n]`, `ack[n]`, `irq(x: usize)` and `upd
   to the GPDMA and the acknowledges back to the TIM's `upd_dma` (TIM-061-dma-ack-lower)". The test plan's fixture
   and `gpdma_120_board` follow.
 - Source: `crates/sim-periph-stm32/src/gpdma.rs` (the ports), `crates/sim-periph-stm32/src/tim.rs` (`upd_dma:
-  Requester<DmaRequest>` and its noted acknowledge), [external interfaces](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge)
+  Requester<DmaRequest>` and its noted acknowledge), [external interfaces](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge)
   (ESC-1).
 
 ### TIM's request type (2026-11-15)
@@ -132,7 +132,7 @@ GPDMA-117 say, and does the spec lack a requirement on the port, privilege or se
     `items` (a bulk copy only on one port, `source == destination`).
   - GPDMA-018 as written also requires that the registers of a privileged channel be privileged-only (RM0456 r7
     §17.4.15 p.728, §17.8.4 p.736), which the model does not check, and the TZEN = 1 security behavior, which is
-    outside v1 ([tzen0.md](../../../sim-cortex-m/spec/ref/tzen0.md)). The transfer privilege is built:
+    outside v1 ([tzen0.md](../../cortex-m33/ref/tzen0.md)). The transfer privilege is built:
     `src/gpdma.rs` `attrs`.
   - The security of the transfers had no requirement. RM0456 r7 §3.5.5 p.163 says "DMA secure channels are not
     available when TrustZone is deactivated" (Note), and Table 11 allows a nonsecure channel only nonsecure transfers.

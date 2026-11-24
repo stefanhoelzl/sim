@@ -12,7 +12,7 @@ RM0456 r7, the SVD, and the decisions in [conflicts](conflicts.md) only. Origin:
 `crates/sim-periph-stm32/tests/tim/` and `crates/sim-periph-stm32/tests/tim_gaps.rs` (the `[machine]` tests:
 `crates/sim-board-stm32u585/tests/tim_dma.rs`).
 Tags: `[stub]` (plan only, P5), `[machine]` (needs the machine builder), `[derived]` (asserts a gap decision of
-[conflicts "Gap decisions"](conflicts.md#gap-decisions-derived-in-specmd-for-opshw-capture-queuemd-human-may-veto);
+[conflicts "Gap decisions"](conflicts.md#gap-decisions-derived-in-specmd-for-specshardwarecapture-queuemd-human-may-veto);
 hardware-capture candidate).
 
 ## Fixture

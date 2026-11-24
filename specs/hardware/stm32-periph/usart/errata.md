@@ -43,7 +43,7 @@ LPUART1 has its own RM chapter and is out of scope for the [USART requirements](
 |---|---|---|
 | 2.2.4 Peripheral triggers connected to RTC wakeup timer interrupt instead of rtc_wut_trg [ES0499 r12 §2.2.4 p.8] | A / A / A | **Reflected in USART-112-autocr-trigger (v1: stub)** and should go to the interconnect/RTC spec. U(S)ART1-5 triggers are named. So usart_trg11, listed as rtc_wut_trg in [RM0456 r7 Table 677 p.2761], is really the RTC wakeup-timer interrupt. A new trigger needs WUTF cleared first (workaround text). |
 | 2.2.17 Bootloader interfaces (including USART) unavailable if TZEN set, STM32U585QII only [ES0499 r12 §2.2.17 p.13] | N / - / - | **Excluded.** It concerns the ST system bootloader in RSS (rev X, bootloader 9.2), not the USART block. The ROM bootloader is not part of the USART model, and v1 runs with TZEN=0. |
-| 2.1.1 Access permission faults prioritized over unaligned device faults [ES0499 r12 §2.1.1 p.7] | N / N / N | Not USART-specific (core MPU fault priority). Out of scope here. It belongs to the core notes ([exception model](../../../sim-cortex-m/spec/ref/exception-model.md)). |
+| 2.1.1 Access permission faults prioritized over unaligned device faults [ES0499 r12 §2.1.1 p.7] | N / N / N | Not USART-specific (core MPU fault priority). Out of scope here. It belongs to the core notes ([exception model](../../cortex-m33/ref/exception-model.md)). |
 | GPDMA / LPDMA | n/a | ES0499 r12 lists no GPDMA or LPDMA limitation (Tables 3-4 pp.2-6). The DMA mentions in §2.2.26 p.16 and the FMC/OCTOSPI sections (pp.18-21) cover flash, PSRAM and memory-mapped access. None of them changes USART request behavior. |
 
 Totals for the USART spec: 7 USART errata. **3 reflected** (2.21.2, 2.21.3, 2.21.7) and **4 excluded** (2.21.1,

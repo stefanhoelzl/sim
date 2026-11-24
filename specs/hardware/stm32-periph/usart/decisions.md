@@ -26,7 +26,7 @@ entry names another date. All reconciler recommendations accepted. Applied to [s
   while empty.
 - P15 AUTOCR.TECLREN: plain storage. P16 character match on bits [7:0]. P18 unused RDR bits read 0.
 - P17 v1 scope: receiver timeout + character match in; RTS/CTS/DE stubs.
-- Errata: faithful (rev U), per-erratum switches ([silicon errata](../../../../specs/architecture/peripheral-model.md#silicon-errata)).
+- Errata: faithful (rev U), per-erratum switches ([silicon errata](../../../../legacy/specs/architecture/peripheral-model.md#silicon-errata)).
 
 ## Pin-API dependent (architecture)
 - P6 v1 RX stimulus = frame port (characters with exact start time + optional injected noise/framing/parity
@@ -87,7 +87,7 @@ Decided by a fresh reconciler against the sources; each entry gives the old text
   it on the 3rd, 5th, 7th and the 8th, 9th, 10th sampling clocks, so the reception runs from the start edge); the
   human decision of [Kernel clock change mid-character](#kernel-clock-change-mid-character) (a character in flight
   at a change ends as a corrupted symbol). RM0456 says nothing of a clock change inside the start bit: HW-CHECK,
-  [hardware-capture queue](../../../../ops/hw-capture-queue.md). Decision: the symbol is in flight from its start
+  [hardware-capture queue](../../capture-queue.md). Decision: the symbol is in flight from its start
   edge, and a change at t_r <= t_c before the delivery corrupts it; the receiver learns of it at the delivery, so it
   ends there (FE, RXNE/RXFNE, BUSY never set). This replaces the clause of O4 on such a change.
   Old text (spec.md "Kernel clock change or stop mid-character"): "a received symbol is in flight from its
@@ -105,7 +105,7 @@ Decided by a fresh reconciler against the sources; each entry gives the old text
   with no flag set); §66.5.3 p.2762 (usart_ker_ck is the USART clock source, so nothing is sampled without it); the
   human decision of [Kernel clock change mid-character](#kernel-clock-change-mid-character) (a character in flight
   at a stop stays incomplete and ends as corrupted when the clock resumes). RM0456 says nothing of a stop or a resume
-  inside the start bit: HW-CHECK, item 34 of the [hardware-capture queue](../../../../ops/hw-capture-queue.md).
+  inside the start bit: HW-CHECK, item 34 of the [hardware-capture queue](../../capture-queue.md).
   Decision: the clock's state at the start edge t_r decides (a delivery in t_r takes effect at the end of t_r). Clock
   off at t_r (a first start or a resume at t_u >= t_r): the receiver sampled no falling edge, so the symbol is not
   received and sets no flag, as a symbol delivered while the clock is off. Clock on at t_r and stopped before the
@@ -136,7 +136,7 @@ Decided by a fresh reconciler against the sources; each entry gives the old text
   answer, so a clock off at t_r that resumed, stopped and resumed again (three toggles) was received, and one on at
   t_r that stopped, resumed and stopped again was dropped. Sources: RM0456 r7 §66.5.7 Fig. 813 and note p.2768 and
   §66.5.3 p.2762 say nothing of a clock that stops and resumes inside a start bit (HW-CHECK, item 34 of the
-  [hardware-capture queue](../../../../ops/hw-capture-queue.md)). Options: an unbounded history (needs a guideline
+  [hardware-capture queue](../../capture-queue.md)). Options: an unbounded history (needs a guideline
   exception); a fixed-depth history (moves the limit to a higher count, at the cost of more state); the limit stated
   on the two stamps. Decision: the limit stated on the
   two stamps, with a model warning wherever it can apply. With both the last stop and the last resume in t_r up to
@@ -271,7 +271,7 @@ reset value of C1 and the field removals of P3) still say anything that the `req
   - The 24 removals (CR1.EOBIE, CR2.CLKEN, CPOL, CPHA, LBCL, DIS_NSS, SLVEN, CR3.SCEN, NACK, SCARCNT, TCBGTIE, GTPR.GT,
     each for UART4 and UART5) name fields that each carry `requires = "synchronous = Present"` or
     `"smartcard = Present"` (CLKEN either). `Usart::uart()` builds UART4/5 with neither, so these fields don't exist
-    there and read 0 ([register DSL](../../../../specs/architecture/register-dsl.md#overrides)), as P3 requires
+    there and read 0 ([register DSL](../../../../legacy/specs/architecture/register-dsl.md#overrides)), as P3 requires
     [RM0456 r7 Table 673 p.2757, Table 674 p.2758; §66.8.1 p.2807, §66.8.3 pp.2816-2817, §66.8.4 pp.2818-2820,
     §66.8.7 p.2825].
   - The two ISR resets (0x0080_00C0) differ from the SVD value 0x0280_00C0 [STM32U585.svd, DFP 3.2.0] only in bit 25,

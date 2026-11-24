@@ -9,9 +9,9 @@ has its own chapter and is out of scope. The RCC v1 model produces clock and res
 ([RCC decisions](../rcc/decisions.md#ports)): the model is instance-parametrized and the L3 tests run per instance
 with harness clocks; the machine wires USART1 only until the RCC adds the other lines, so `[machine]` tests of
 USART2..UART5 are deferred.
-Read first: [UART interface](../../../../docs/reference/interfaces/uart.md), [pin interface](../../../../docs/reference/interfaces/pin.md),
-[timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md),
-[ports](../../../../specs/architecture/ports.md), [decisions.md](decisions.md)
+Read first: [UART interface](../../../../legacy/docs/reference/interfaces/uart.md), [pin interface](../../../../legacy/docs/reference/interfaces/pin.md),
+[timing convention](../../stm32u585/ref/timing-convention.md),
+[ports](../../../../legacy/specs/architecture/ports.md), [decisions.md](decisions.md)
 
 The USART model is the serial port of the machine: it sends characters on its line interface from TDR or its
 transmit FIFO, receives characters into RDR or its receive FIFO, and raises flags, its interrupt line, and its DMA
@@ -52,14 +52,14 @@ Standby power-down (PWR spec). The planners' extractions are in
   stub requirements are `[stub]`: planned only, written as code when the requirement is promoted (P5 as revised).
   Tests that the single-model harness cannot express are `[machine]`; tests that wait for a missing piece are
   `[deferred: <reason>]` (listed in [tests.md](tests.md#deferred)).
-- TrustZone: v1 runs with TZEN = 0 ([tzen0.md](../../../sim-cortex-m/spec/ref/tzen0.md)); no access check (`check`)
+- TrustZone: v1 runs with TZEN = 0 ([tzen0.md](../../cortex-m33/ref/tzen0.md)); no access check (`check`)
   is needed. DMA accesses are bus accesses with `Attrs.master` = the DMA
-  ([access check](../../../../specs/architecture/register-dsl.md#access-check)).
+  ([access check](../../../../legacy/specs/architecture/register-dsl.md#access-check)).
 - Receiver tolerance (§66.5.9 p.2776): no separate tolerance table; a received character whose format differs from
-  the receiver's is what uart.md `decode` samples ([UART rules](../../../../docs/reference/interfaces/uart.md#rules), USART-124-line-start-receive).
+  the receiver's is what uart.md `decode` samples ([UART rules](../../../../legacy/docs/reference/interfaces/uart.md#rules), USART-124-line-start-receive).
 
 ## Timing
-The global [timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md) replaces the pilot's timing questions T1-T8 with their recommended
+The global [timing convention](../../stm32u585/ref/timing-convention.md) replaces the pilot's timing questions T1-T8 with their recommended
 options. Applied to the USART:
 - Item 1a, effects of the access itself act in the access instant: ICR clears, the TXE/TC/TCBGT
   clear by a TDR write, the RXNE/RXFNE update by an RDR read, the flag effects of RQR (SBKF set, RXNE/RXFNE cleared,
@@ -82,14 +82,14 @@ options. Applied to the USART:
 In the tests every access is made on a kc boundary, so "next kc" is exactly t_w + 1 kc.
 
 ## Ports
-The ports, bound to the model API ([ports](../../../../specs/architecture/ports.md)).
+The ports, bound to the model API ([ports](../../../../legacy/specs/architecture/ports.md)).
 
 | Port | Kind | v1 | Notes |
 |---|---|---|---|
 | `kernel_clock` | `Sampled<Clock>` | in | RCC `usart1_ker_ck` (pclk2 with USART1SEL = 00, gated by USART1EN; RCC-045-usart1-kernel-clock, RCC-053-usart1-kernel-gate). Bit timing and the latencies of "Timing" count the edges of the sampled anchored clock (USART-126-kc-time-base); a change of its form (a stop, a start, a frequency change) has a reaction ([Input sampling](#input-sampling)). |
 | `reset` | `Sampled<Reset>` | in | USART-117-reset-input. v1 wiring: the reset comes from the RCC output `usart1_rst` (system reset OR the RSTR bit, RCC-077-rstr-assert, RCC-088-system-reset-or, RCC-089-reset-wiring; the GPIO precedent, [GPIO decisions](../gpio/decisions.md)). |
 | `irq` | `pub fn irq(&self) -> impl Timeline<Value = Level>` (an output) | in | USART-086-interrupt-level; NVIC line 61..65 (USART-002-interrupt-lines). |
-| `dma_tx`, `dma_rx` | `Requester<DmaRequest>`, read through `pub fn dma_tx(&self) -> DmaRequest` and `dma_rx` | in | the requests `usart_tx_dma`, `usart_rx_dma` ([DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge); GPDMA is in v1); the acknowledges are noted, not reacted to ([Input sampling](#input-sampling)). Only the v2 internal DMA interface is postponed. |
+| `dma_tx`, `dma_rx` | `Requester<DmaRequest>`, read through `pub fn dma_tx(&self) -> DmaRequest` and `dma_rx` | in | the requests `usart_tx_dma`, `usart_rx_dma` ([DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge); GPDMA is in v1); the acknowledges are noted, not reacted to ([Input sampling](#input-sampling)). Only the v2 internal DMA interface is postponed. |
 | `tx` | `Stream<UartDrive>` | in | uart.md `drive`: `BusDrive::Start(Symbol)` at t_S, `BusDrive::Abort` (USART-121-line-drive-char..USART-123-line-drive-cut). |
 | `rx` | `Sampled<Stream<UartRx>>` | in | uart.md `start` and `end` as items: `UartRx::Symbol` at the start-bit middle (USART-124-line-start-receive), `UartRx::Truncated` for an abort of the sender (USART-125-line-end-truncated); one reaction takes the items of an instant in their order. A symbol while UE=0 or RE=0 is not received (USART-060-start-bit-search). |
 
@@ -100,21 +100,21 @@ Names in the requirements: `line_drive` is `tx`; `line_start` and `line_end` are
 [Input sampling](#input-sampling)); `tx_dma` and `rx_dma` are the requests `dma_tx` and `dma_rx`; the errata switches
 are the description's parameters `erratum_2_21_2` and `erratum_2_21_7` (`Feature::Present` by default).
 Bundle names: uart.md fields `drive`, `start`, `end`, `rts`, `cts` of the bundle `line` (board files: `usart1.line`);
-`tx` carries `drive` and `rx` carries `start` and `end` until the v2 bundle mechanism exists (exact syntax is v2, [planned UART interface](../../../../specs/planned/interfaces/uart.md#nets-and-bundle)). Not declared in v1 (stub features): `rts` and `cts` (USART-092-rts-flow-control..USART-094-cts-flags, declared when they are promoted), CK, DE (a pin signal, [planned UART interface](../../../../specs/planned/interfaces/uart.md#pin-view)), NSS, usart_wkup, the
+`tx` carries `drive` and `rx` carries `start` and `end` until the v2 bundle mechanism exists (exact syntax is v2, [planned UART interface](../../../../legacy/specs/planned/interfaces/uart.md#nets-and-bundle)). Not declared in v1 (stub features): `rts` and `cts` (USART-092-rts-flow-control..USART-094-cts-flags, declared when they are promoted), CK, DE (a pin signal, [planned UART interface](../../../../legacy/specs/planned/interfaces/uart.md#pin-view)), NSS, usart_wkup, the
 usart_trg inputs, the kernel-clock request.
 Dependency: the uart.md types (`Symbol`, `Format`, `BitTime`, `UartDrive`, `Truncated`, `decode`) come from the crate
-`sim-iface` (types only, no nets; [external interfaces](../../../../specs/architecture/external-interfaces.md#decisions)).
+`sim-iface` (types only, no nets; [external interfaces](../../../../legacy/specs/architecture/external-interfaces.md#decisions)).
 Bus access: the USART sits behind the AHB-to-APB bridge; the board's APB bus sits behind the bridge's middleware
-`ApbBridge` ([machine description](../../../../specs/architecture/machine-description.md#access-path)), so the model sees only 32-bit accesses
+`ApbBridge` ([machine description](../../../../legacy/specs/architecture/machine-description.md#access-path)), so the model sees only 32-bit accesses
 (USART-118-sub-word-access); the RCC's gate of `USART1EN` (`rcc.usart1_bus()`, RCC-054-board-clock-wiring) sits in
 front of the USART's window. The model has no bus-clock input. An L3 test of sub-word accesses puts `ApbBridge`'s
 middleware in front of the USART in its harness (`.with(range, bridge.middleware())`); the others make word accesses.
-v1 deviations ([UART limits](../../../../docs/reference/interfaces/uart.md#limits); they need the v2 pin view and routing):
+v1 deviations ([UART limits](../../../../legacy/docs/reference/interfaces/uart.md#limits); they need the v2 pin view and routing):
 TXINV, RXINV and SWAP are not represented: symbols are sent and received unchanged, with a trace warning (USART-034-tx-inversion..USART-036-pin-swap);
 a transmitter with TE=0 or UE=0 leaves the line idle instead of releasing the TX pin (USART-038-tx-pin-released); `Symbol` cannot carry
 noise, so NE is never set in v1 (USART-061-start-bit-reject..USART-064-onebit-sampling).
 With PCE=1 and MSBFIRST=1 the parity bit is sent and received after the data bits instead of first, with a trace
-warning when that combination is configured (USART-029-bit-order; `Symbol` has a fixed bit order until v2, [UART limits](../../../../docs/reference/interfaces/uart.md#limits)).
+warning when that combination is configured (USART-029-bit-order; `Symbol` has a fixed bit order until v2, [UART limits](../../../../legacy/docs/reference/interfaces/uart.md#limits)).
 
 ### Input sampling
 Each input takes a change of its source as the [input sampling](../README.md#input-sampling) rule says:
@@ -124,7 +124,7 @@ Each input takes a change of its source as the [input sampling](../README.md#inp
 | `kernel_clock` | framework-sampled, root clock, `k = 1`; the reaction runs on a change of the clock's form only (a stop, a start, a frequency change, a new anchor), never per cycle, and bit timing reads the sampled anchored clock | model decision ([input sampling](../README.md#input-sampling): a clock input with a reaction); USART-126-kc-time-base, USART-127-clock-change-tx-char..USART-143-partner-truncated | later by 1 ps: the USART takes a change of t_c at t_c + 1 ps ([Kernel clock change or stop mid-character](#kernel-clock-change-or-stop-mid-character)). Moves the `Abort` of a cut character and the reads after it in `usart_clock_change.rs` (USART-127-clock-change-tx-char..USART-143-partner-truncated) by 1 ps; a frame or bit counted in new kc from t_c doesn't move. |
 | `reset` | framework-sampled, root clock, `k = 1` | model decision ([input sampling](../README.md#input-sampling)); USART-117-reset-input, USART-137-reset-while-cut | later by 1 ps: the reset instant (the registers, the dropped transfer state, the `Abort` of a character in flight) is 1 ps after the line asserts. Moves `usart_117_reset_input` and `usart_123_abort_reset` (the `Abort` at `t_s + 480` kc becomes `t_s + 480` kc + 1 ps). |
 | `rx` (the received items, a stream) | framework-sampled, root clock, `k = 1`; the delivery is the receiver's wake, and the receiver takes each item at its emission instant, the delivery - 1 ps: its own start-bit detection is the synchronizer [RM0456 r7 §66.5.7 Fig. 813 p.2768], and the partner hands each symbol at its start-bit middle (`docs/reference/interfaces/uart.md` "Time points", rule 2) | USART-060-start-bit-search, USART-124-line-start-receive, USART-125-line-end-truncated, USART-138-clock-change-rx | none: `t_r` = the emission instant - ½ `bit_time`, as today; the reaction runs 1 ps after it |
-| the acknowledge halves of `dma_tx`, `dma_rx` (`Requester`s) | polled and noted (`DV3-ack-noted`, until phase 5) | [DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge): a level requester leaves `ack` unconnected, and its data access ends its request (USART-087-tx-dma-request, USART-088-rx-dma-request) | none |
+| the acknowledge halves of `dma_tx`, `dma_rx` (`Requester`s) | polled and noted (`DV3-ack-noted`, until phase 5) | [DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge): a level requester leaves `ack` unconnected, and its data access ends its request (USART-087-tx-dma-request, USART-088-rx-dma-request) | none |
 | `cts` | not declared (stub) | USART-093-cts-flow-control, USART-094-cts-flags; decided at their promotion | none |
 
 ## Instances, layout, reset
@@ -757,7 +757,7 @@ Cite: [RM0456 r7 §66.8.3 bits 31:24 p.2814; §66.8.10 bit 17 p.2830]  SVD: CR2.
 agreed; comparison width decided (P16; P17: v1: in).
 
 ## Line interface
-The [UART interface](../../../../docs/reference/interfaces/uart.md) applied.
+The [UART interface](../../../../legacy/docs/reference/interfaces/uart.md) applied.
 
 
 ## USART-121-line-drive-char Character on line_drive
@@ -860,7 +860,7 @@ TCIE to end the TC interrupt.
 
 ## DMA
 All requirements of this section are `v1: in`, with `Level` request outputs
-([DMA request acknowledge](../../../../specs/architecture/external-interfaces.md#dma-request-acknowledge)); only the v2
+([DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge)); only the v2
 internal DMA interface is postponed.
 
 
@@ -1108,7 +1108,7 @@ Cite: [RM0456 r7 §2.1.12 p.133 ("When an 8- or 16-bit access is performed on an
 transformed into a 32-bit access: the bridge duplicates the 8- or 16-bit data to feed the 32-bit vector"); Table 6
 p.148 (USART1 on APB2; USART2, USART3, UART4, UART5 on APB1); §66.8 p.2806 ("The peripheral registers have
 to be accessed by words (32 bits)", no consequence stated);
-[machine description](../../../../specs/architecture/machine-description.md#access-path)]  Src: decided (P8 as
+[machine description](../../../../legacy/specs/architecture/machine-description.md#access-path)]  Src: decided (P8 as
 revised).
 
 ## Kernel clock change or stop mid-character
@@ -1120,7 +1120,7 @@ behavior is unspecified: [decisions.md](decisions.md#kernel-clock-change-mid-cha
 Terms. `change` = `kernel_clock` goes from one frequency to another without an off phase; `stop` = on -> off;
 `resume` = off -> on; a delivery of the state the line already has is none of these (USART-142-clock-unchanged).
 Each takes effect at the end of the instant t_c in which the producer delivers it
-([timelines](../../../../specs/architecture/timelines.md#details-and-edge-cases), "Details and edge cases": an access
+([timelines](../../../../legacy/specs/architecture/timelines.md#details-and-edge-cases), "Details and edge cases": an access
 at exactly t_c still sees the old state, one at t_c + 1 ps the new). The USART takes the change at t_c + 1 ps, in its
 reaction to the root-sampled `kernel_clock` ([Input sampling](#input-sampling)): the `Abort` and each other effect
 that the requirements below place in t_c (the end of a cut frame or reception, TC, RXNE, FE, BUSY) happen in that
@@ -1300,7 +1300,7 @@ SVD: none  Timing: abort time point of rule 6  Src: new. The L3 test checks the 
 ## Errata
 ES0499 r12; details and reasons are in [errata.md](errata.md).
 Silicon revision modeled: rev U (P19a, decided: "Errata: faithful (rev U), per-erratum switches", [decisions.md](decisions.md);
-[silicon errata](../../../../specs/architecture/peripheral-model.md#silicon-errata)). Policy P19 (decided the same way): reflect an erratum when its
+[silicon errata](../../../../legacy/specs/architecture/peripheral-model.md#silicon-errata)). Policy P19 (decided the same way): reflect an erratum when its
 trigger and effect are fully specified and deterministic; exclude "may corrupt / may miss" effects (optional trace
 warning on the trigger).
 | Erratum | Rev. X/W/U | Status |
@@ -1352,9 +1352,9 @@ Both planners agreed; the reconciler re-dumped the SVD and spot-checked stm32-da
   is used for the layout. Firmware built on stm32-data may write those reserved bits (USART-004-register-offsets, P2).
 - Coverage: every register is touched. Fields not covered by a behavior requirement: none. All fields are at least
   stored (USART-004-register-offsets) and the stubs cover the rest.
-- The generated register list ([`src/regs/usart_v4.rs`](../../src/regs/usart_v4.rs): the instance enum, the field
+- The generated register list ([`src/regs/usart_v4.rs`](../../../../legacy/crates/sim-periph-stm32/src/regs/usart_v4.rs): the instance enum, the field
   enums, and `usart_v4_regs!`) carries the layout of the `#[model]` USART. Its tests drive the model through the bus,
-  in [`tests/usart/layout.rs`](../../tests/usart/layout.rs): C1 `usart_008_isr_reset_basic`; P3
+  in [`tests/usart/layout.rs`](../../../../legacy/crates/sim-periph-stm32/tests/usart/layout.rs): C1 `usart_008_isr_reset_basic`; P3
   `usart_009_basic_no_sync`, `usart_009_basic_no_smartcard`, and `usart_009_basic_reserved_masks`; P7
   `usart_005_ro_wo`; P15 `usart_006_reset_values` and `usart_006_teclren`.
 

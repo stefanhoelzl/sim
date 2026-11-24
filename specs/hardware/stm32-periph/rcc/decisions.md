@@ -49,14 +49,14 @@ U585. Items the sources cannot settle are in [conflicts.md](conflicts.md).
   timers). The citation check found no explicit 2-cycle sentence in ports.md itself. A `ClockTimer` on that
   bus clock with `start_after(2)` gives exactly this.
 - D-RCC-11 Access while a bus clock is off (RCC-054-board-clock-wiring) follows decided architecture
-  ([memory access](../../../../specs/architecture/memory-access.md)): the RCC's gate, memory access middleware, sits
+  ([memory access](../../../../legacy/specs/architecture/memory-access.md)): the RCC's gate, memory access middleware, sits
   in front of each gated peripheral and answers while the line is off, reads 0 and writes ignored, with no trace
   warning (RCC-119-gated-access-answer). Revised 2026-11-20
   ([decisions](#the-gate-in-place-of-the-bus-clock-inputs-2026-11-20)); before it, the model's `#[bus_clock]` input
   gated the model and the RCC only produced the lines.
 
 ## Ports
-The ports, bound to the [model API](../../../../specs/architecture/ports.md).
+The ports, bound to the [model API](../../../../legacy/specs/architecture/ports.md).
 
 Clock outputs are `#[continuous] fn name(&self) -> Clock` methods of the `#[model]` module; `Clock::OFF` means off.
 Value outputs are `fn name(&self) -> Level` or `-> Reset` methods. Names follow the builder example

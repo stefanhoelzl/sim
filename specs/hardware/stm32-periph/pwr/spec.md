@@ -8,8 +8,8 @@ STM32U5xx_DFP 3.2.0 `PWR` (`STM32U585.svd`; also the generated register list `pw
 `crates/sim-periph-stm32/src/regs/pwr.rs`, from the SVD and `regs/pwr.overrides.toml`); ES0499 r12; STM32CubeU5 HAL d88042d and Zephyr dccb095 as the second
 opinion. Printed page = PDF page.
 Instances: one PWR register block with a secure alias; acceptance-boot scope.
-Read first: [global timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md),
-[TZEN = 0](../../../sim-cortex-m/spec/ref/tzen0.md), [RCC acceptance-boot requirements](../rcc/spec-acceptance-boot.md),
+Read first: [global timing convention](../../stm32u585/ref/timing-convention.md),
+[TZEN = 0](../../cortex-m33/ref/tzen0.md), [RCC acceptance-boot requirements](../rcc/spec-acceptance-boot.md),
 [conflicts](conflicts.md)
 
 The PWR model holds the power-control registers that the boot path uses: the regulator selection, the voltage scaling
@@ -35,10 +35,10 @@ SVMSR.REGS after CR3.REGSEL). [Scope](#scope) lists what the model leaves out.
 ## Terms
 - `hc`: one cycle of the PWR bus clock (`bus_clock`, the RCC line gated by `AHB3ENR.PWREN`; 250 ns at reset clocks).
 - `t_w`: the write instant.
-- Timing: the [global timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md); "rule 1a" is
+- Timing: the [global timing convention](../../stm32u585/ref/timing-convention.md); "rule 1a" is
   its access-effect rule, "rule 1b" its logic-effect rule (at t_w + 1 hc).
 - P2: reserved bits read 0 and ignore writes ([USART policies](../usart/decisions.md#policies)).
-- TrustZone: TZEN = 0 ([TZEN = 0](../../../sim-cortex-m/spec/ref/tzen0.md)).
+- TrustZone: TZEN = 0 ([TZEN = 0](../../cortex-m33/ref/tzen0.md)).
 - REGSEL: modeled as functional (packages with SMPS; reserved without, §10.10.3 p.449 note); the board's package was
   not checked against a cached source (the HAL images poll REGS after REGSEL, RCC boot-scope review).
 
@@ -52,7 +52,7 @@ keeps of them (PWR-035-system-reset-keeps, PWR-036-backup-domain-reset), not for
 ### Out of scope (reasons)
 Low-power modes (Sleep, Stop 0-3, Standby, Shutdown; `CR1`, `CR2`, `SR` flags, wake-up `WUCRx`/`WUSR`/`WUSCR`, I/O pull
 `APCR`/`PUCRx`/`PDCRx`, SRAM retention): no acceptance image enters a low-power mode
-([v1 scope](../../../../specs/planned/scope.md)). BOOSTEN/USBBOOSTEN clearing on Stop entry (§10.10.4 p.450):
+([v1 scope](../../../../legacy/specs/planned/scope.md)). BOOSTEN/USBBOOSTEN clearing on Stop entry (§10.10.4 p.450):
 no Stop. Backup-domain registers of the PWR (`BDCR1`, `BDCR2`, `BDSR`), VBAT charging and monitoring, BOR, PVD, and PVM
 (no supply model; `SVMSR` monitor bits: PWR-030-svmsr-ready-zero), supply isolation effects of `SVMCR.ASV/IO2SV/USV`
 (no analog, PG[15:2], or USB model in v1), UCPD dead-battery pull-downs (no UCPD, no CC pins), fast start `FSTEN`
@@ -186,7 +186,7 @@ SVD: PWR.PWR_BDCR1, PWR.PWR_BDSR resetValue 0  Timing: reset instant.
 Note: a power-on is the model's build, so a field that only a power-on clears (`CR3.FSTEN`, `BDCR2`, `SR.SBF`) survives
 both reset kinds. The source of the line is `RCC_BDCR.BDRST`, which the RCC spec keeps as a stub (RCC-086-bdcr-controls):
 the RCC drives no backup domain reset output, so the board leaves `backup_reset` unwired and released. Driving it from
-BDRST is the backlog item `A-rcc-backup-reset` (`ops/backlog/soc-boot.md`; decisions.md, "Reset kinds").
+BDRST is the backlog item `A-rcc-backup-reset` (`specs/backlog/soc-boot.md`; decisions.md, "Reset kinds").
 
 ## PWR-037-two-resets-instant Both resets in one instant
 Status: in (v1.1)  Conflicts: none  Test: `pwr_037_both_resets_in_one_instant`, `pwr_037_system_reset_in_the_backup_reset_instant`, `pwr_037_backup_reset_in_the_system_reset_instant`
@@ -356,7 +356,7 @@ The PWR shall serve each other register of the SVD list (offsets 0x00, 0x04, 0x1
 reset-value storage under its SVD field modes. When software first accesses such a register, the PWR shall record one
 trace warning `Unmodeled{offset}`.
 Cite: [Warning::Unmodeled (crates/sim-periph/src/effects.rs, the Default Stub rule,
-[peripheral model](../../../../specs/architecture/peripheral-model.md#default-stub) "Default `Stub`");
+[peripheral model](../../../../legacy/specs/architecture/peripheral-model.md#default-stub) "Default `Stub`");
 crates/sim-periph-stm32/src/regs/pwr.rs `pwr_regs` (the registers marked `unmodeled`); RM0456 r7 Table 111 pp.479-482]  Timing: none. Deviation,
 HW-CHECK: CONFLICT-PWR-07 (these registers have no behavior in v1; the `Unmodeled` warning marks the first access).
 Note: `BDCR1` is then writable whatever DBP, which matches ES0499 §2.2.13; `BDCR2` loses its DBP protection (deviation).
@@ -365,7 +365,7 @@ Note: `BDCR1` is then writable whatever DBP, which matches ES0499 §2.2.13; `BDC
 Status: in (v1.1)  Conflicts: none  Test: `pwr_032_unmapped_offsets`
 If software accesses an offset of the block past the last SVD register (0x98..0x3FC), then the PWR shall read 0, ignore
 a write, and record one trace warning `Unmapped{offset}` per access (policy `RazWi`).
-Cite: [[register DSL](../../../../specs/architecture/register-dsl.md#access-semantics) "unmapped
+Cite: [[register DSL](../../../../legacy/specs/architecture/register-dsl.md#access-semantics) "unmapped
 offsets: RazWi"; SVD PWR (last register PWR_PDCRI at 0x94)]  Timing: none.
 Note: RM Table 111 lists PUCRJ/PDCRJ, CR4, CR5 beyond 0x94 for other U5 devices; the U585 SVD has none.
 

@@ -18,7 +18,7 @@ Settled by sources or convention; not human items unless marked.
   `FLASH_PDKEYxR` [RM0456 r7 §7.9.1 pp.329-330]; power-down is out of scope. Pinned by `flash_008_lpm_sleep_pd_stored`
   and `flash_012_pdreq_and_reserved_read_zero`.
 - D-FLASH-3: offsets without a modeled register follow the default register policy `RazWi` with a trace warning
-  ([register DSL](../../../../specs/architecture/register-dsl.md#access-semantics)). Not a statement
+  ([register DSL](../../../../legacy/specs/architecture/register-dsl.md#access-semantics)). Not a statement
   that real hardware reads 0 there (OPEN-C-FLASH-2).
 - D-FLASH-4: reset value 0x0000_0000 from the RM and the SVD (they agree). U585 has one flash with two banks; no
   per-device reset-value variants for `FLASH_ACR` in the RM register description (§7.9.1 p.329).

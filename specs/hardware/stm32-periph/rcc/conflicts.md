@@ -91,7 +91,7 @@ Evidence: the guidance puts the flags in stub when the bench does not read them 
 Resolution: stub. Detail deferred to promotion (OPEN-RCC-S3).
 
 ## Timing
-The [timing convention](../../../sim-board-stm32u585/spec/ref/timing-convention.md) applied.
+The [timing convention](../../stm32u585/ref/timing-convention.md) applied.
 
 - Confirmed: write → effect at the next `hclk` cycle for clock gating off (RCC-052-clock-disable-latency) and for stub prescaler/range
   writes. The enable latency is exactly 2 bus cycles (RCC-051-clock-enable-latency). Flag → interrupt in the same cycle (RCC-076-ready-interrupts).

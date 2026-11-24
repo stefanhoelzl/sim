@@ -7,7 +7,7 @@ the USART test plan. Warnings are read without instants: a test that pins a warn
 just before that instant with the count at it. The plan merges the two planners' test plans
 (`archive/extractions/rcc/` at `922dd838`), aligned to the reconciled IDs, with
 tests fixed where they contradicted a resolution and gaps filled. Expected values come from RM0456 r7 and the SVD
-only. Origin: [A] / [B] / [A+B] / [R] (new from the reconciler). Target: [`tests/rcc/`](../../tests/rcc/).
+only. Origin: [A] / [B] / [A+B] / [R] (new from the reconciler). Target: [`tests/rcc/`](../../../../legacy/crates/sim-periph-stm32/tests/rcc/).
 Tags: `[stub]` = v1: stub (policy P5: planned only, written as code on promotion). `[machine]` = needs the machine
 builder (the board's placement of RCC-054-board-clock-wiring), not the single-model harness. `bounded(T)` = only for stub
 tests whose instant is an OPEN-T item.

@@ -7,8 +7,8 @@ memory the GPDMA masters (`Memory::new`: byte memory; a hole, `unmap(start, end)
 them to the resolved rules (DREQ = 1 prefetch, suspension at the next slot, level request sampling with `ack`), and
 fills gaps. Expected values come from RM0456 r7, the SVD, and the decisions in [conflicts.md](conflicts.md) only.
 Origin: [A] / [B] / [A+B] / [R].
-Target: [`tests/gpdma/`](../../tests/gpdma/) (the `[machine]` tests:
-[`crates/sim-board-stm32u585/tests/tim_dma.rs`](../../../sim-board-stm32u585/tests/tim_dma.rs)). Tags: `[stub]`
+Target: [`tests/gpdma/`](../../../../legacy/crates/sim-periph-stm32/tests/gpdma/) (the `[machine]` tests:
+[`crates/sim-board-stm32u585/tests/tim_dma.rs`](../../../../legacy/crates/sim-board-stm32u585/tests/tim_dma.rs)). Tags: `[stub]`
 (plan only, P5), `[machine]`, `[derived]` (asserts a gap decision of [conflicts.md](conflicts.md); hardware-capture
 candidate).
 

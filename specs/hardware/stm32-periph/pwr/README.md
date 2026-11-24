@@ -2,7 +2,7 @@
 
 The requirement spec of the power control PWR in the acceptance-boot scope (regulator, voltage scaling, booster,
 backup-domain access) and its L3 test plan, with the conflict list. The model is `sim_periph_stm32::pwr::Pwr`; its
-tests are in [tests/pwr/](../../tests/pwr/).
+tests are in [tests/pwr/](../../../../legacy/crates/sim-periph-stm32/tests/pwr/).
 
 ## Reading order
 Read the requirements first, then the test plan, then the decisions and the conflicts behind them.

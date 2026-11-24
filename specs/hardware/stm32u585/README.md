@@ -10,5 +10,5 @@ Reference notes for the STM32U585 SoC (board crate). All files here are protecte
 | [ref/timing-convention.md](ref/timing-convention.md) | Global timing convention ("no hidden latency") for peripheral specs and tests |
 
 The core as integrated in this SoC is described next to the core model:
-- [u585-core-config.md](../../sim-cortex-m/spec/ref/u585-core-config.md): the M33 configuration in the U585
-- [tzen0.md](../../sim-cortex-m/spec/ref/tzen0.md): behavior with TZEN = 0
+- [u585-core-config.md](../cortex-m33/ref/u585-core-config.md): the M33 configuration in the U585
+- [tzen0.md](../cortex-m33/ref/tzen0.md): behavior with TZEN = 0

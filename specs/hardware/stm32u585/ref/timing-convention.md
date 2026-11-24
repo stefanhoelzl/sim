@@ -22,6 +22,6 @@ the RM fixes plus this convention.
    the length the RM defines (e.g. USART IDLE after one frame of idle line after the last stop bit).
 5. Queued data (FIFOs): status/error flags of a character apply when it reaches the head of the queue.
 6. Hardware captures override the convention: a measured instant becomes a documented deviation with
-   evidence (ops/hw-capture-queue.md).
+   evidence ([specs/hardware/capture-queue.md](../../capture-queue.md)).
 
 USART instance: crates/sim-periph-stm32/spec/usart/conflicts.md T1–T8 follow this convention (all "rec." options).
