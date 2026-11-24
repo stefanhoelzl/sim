@@ -7,7 +7,7 @@ lead (R59). Base: `3b0d86548`. No public API (process and tooling). Built from t
 (R48) with R58 and R59 and its how-to, both deleted by task 7 (D5): the process is `specs/process/README.md`.
 
 ## State
-- Next step: the lead decides on the feature gate at a9bafbf80: every check passes except two tool tests of feature 3 in tools/gate/test_merge.py that fail under load (backlog A-merge-lock-test-flaky, A-merge-sigterm-test-flaky); it passed in full at 16f23f83c.
+- Next step: task 8 (the lead's ruling: no red gate), then the feature gate again in a clean temporary worktree.
 - Running agents: none; no worktree of this feature is left.
 - Tasks done: all seven (3: 8783b7877, 1: 4f59e19c7, 5: 8cd2d8b6f, 4: 42edcf53f, 6: 596d3ce73, 2: 80265b918, 7: 87860d20f).
 
@@ -242,6 +242,7 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 - [x] Task 5: skills
 - [x] Task 6: stop hook
 - [x] Task 7: supersede and measure
+- [ ] Task 8: the flaky merge tests
 
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
@@ -252,6 +253,7 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 | 4 review-side agents | reviewer, extractor, reconciler; the peripheral spec README | `.claude/agents/{reviewer,extractor,reconciler}.md`, `specs/hardware/stm32-periph/README.md` | Q2, Q3; task 6's oracle line |
 | 5 skills | the six skills; `status` per D7 | `.claude/skills/*/SKILL.md` | L2; task 6's oracle line |
 | 7 supersede and measure | per D5; the three plans and the milestone's `Plan:` lines to D7's convention; the measurement after | `specs/planned/rebuild/{process,process-howto,README,milestone-process-tooling}.md`, `specs/planned/process-tooling/{gate-map,gate-tiers,native-builds,agents-and-map,measurements}.md`, `tools/gate/oracle.py` | 1 to 6 |
+| 8 the flaky merge tests | the lead's ruling: LockTest's ch-error test asserts the outcome (refused at once, one line, no retry after the error), not `x.time.sleep`; StepTest's SIGTERM tests synchronize on a condition, not on timing; each passes 20 times in a row under load and fails when its rule is broken; the two backlog items go | `tools/gate/test_merge.py`, `ops/backlog/code-quality.md` | 7 |
 
 Task 6's test writer commits first, and the lead writes its `Oracle tests:` line; tasks 1 to 5 and task 6's
 implementer then start at once, each in a temporary worktree next to the workspaces (`f4-t<n>`, from the branch's
