@@ -6,9 +6,6 @@ from unittest import mock
 import gate
 
 
-GB_BLOCK = 10**9  # a block size of one GB, for os.statvfs stand-ins
-
-
 def git(cwd, *args):
     return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@x", "-c", "commit.gpgsign=false", *args],
                           cwd=cwd, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
@@ -60,13 +57,11 @@ class RepoCase(unittest.TestCase):
             git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
 
     def run_gate(self, checks=None):
-        """(exit code, stdout, summary lines) of gate.main at the milestone tier with CHECKS as the registry, on a disk
-        with room."""
+        """(exit code, stdout, summary lines) of gate.main at the milestone tier with CHECKS as the registry."""
         out = io.StringIO()
-        room = types.SimpleNamespace(f_bavail=10**12 // 4096, f_frsize=4096)
         with mock.patch.object(gate, "checks", return_value=checks or self.passing()), \
-                mock.patch("os.statvfs", return_value=room), contextlib.redirect_stdout(out):
-            code = gate.main(["--tier", "milestone"])
+                contextlib.redirect_stdout(out):
+            code = gate.main(["--tier", "milestone", "--plan", "m.md"])
         return code, out.getvalue(), gate.SUMMARY.read_text().splitlines() if gate.SUMMARY.exists() else None
 
     @staticmethod
@@ -152,7 +147,7 @@ class SummaryTest(RepoCase):
         self.assertTrue(gate.SUMMARY.exists())
         with mock.patch.object(gate.change.Change, "compute", side_effect=KeyboardInterrupt), \
                 self.assertRaises(KeyboardInterrupt):
-            gate.main(["--tier", "milestone"])
+            gate.main(["--tier", "milestone", "--plan", "m.md"])
         self.assertFalse(gate.SUMMARY.exists())
 
 
@@ -190,14 +185,8 @@ class FrameEdgeTest(RepoCase):
         git(self.root, "update-ref", "-d", "refs/remotes/origin/main")
         with self.assertRaisesRegex(SystemExit, r"^gate: no merge base of HEAD with origin/main$"), \
                 mock.patch.object(gate, "checks") as checks:
-            gate.main(["--tier", "milestone"])
+            gate.main(["--tier", "milestone", "--plan", "m.md"])
         checks.assert_not_called()
-
-    def test_the_free_space_is_read_where_the_target_will_be(self):
-        room = types.SimpleNamespace(f_bavail=7, f_frsize=GB_BLOCK)
-        with mock.patch("os.statvfs", return_value=room) as statvfs:
-            self.assertEqual(gate.free_gb(self.root / "target/not/yet"), 7)
-        statvfs.assert_called_once_with(self.root / "target")
 
     def test_a_file_only_touched_is_no_change(self):
         start = git(self.root, "rev-parse", "HEAD")
@@ -209,7 +198,7 @@ class FrameEdgeTest(RepoCase):
         with mock.patch.object(gate.change, "changed_paths", side_effect=gate.change.GitError("git diff-tree failed: exit 128")), \
                 mock.patch.object(gate, "checks") as checks, \
                 self.assertRaisesRegex(SystemExit, r"^gate: git diff-tree failed: exit 128$"):
-            gate.main(["--tier", "milestone"])
+            gate.main(["--tier", "milestone", "--plan", "m.md"])
         checks.assert_not_called()
 
     def test_a_git_timeout_is_a_git_error(self):
@@ -217,36 +206,35 @@ class FrameEdgeTest(RepoCase):
                 self.assertRaisesRegex(gate.change.GitError, r"^git merge-base: timeout after \d+ s$"):
             gate.change.default_base(self.root)
 
-    def main_on_room(self, *argv):
-        """gate.main(ARGV) on a disk with room."""
-        room = types.SimpleNamespace(f_bavail=10**12 // 4096, f_frsize=4096)
-        with mock.patch("os.statvfs", return_value=room), contextlib.redirect_stdout(io.StringIO()):
+    def main_quiet(self, *argv):
+        """gate.main(ARGV), its output discarded."""
+        with contextlib.redirect_stdout(io.StringIO()):
             return gate.main(list(argv))
 
     def test_the_gates_own_git_commands_fail_in_one_line(self):
         real = gate.change.git
         for failing in ("rev-parse", "status"):
-            def fake(root, *args, failing=failing):
-                return (128, "") if args[0] == failing and args[1:2] != ("--verify",) else real(root, *args)
+            def fake(root, *args, failing=failing, **kw):
+                return (128, "") if args[0] == failing and args[1:2] != ("--verify",) else real(root, *args, **kw)
 
             with self.subTest(failing=failing), mock.patch.object(gate.change, "git", side_effect=fake), \
                     mock.patch.object(gate, "checks", return_value=[]), \
                     self.assertRaisesRegex(SystemExit, rf"^gate: git {failing} failed: exit 128$"):
-                self.main_on_room("--tier", "milestone")
+                self.main_quiet("--tier", "milestone", "--plan", "m.md")
             self.assertFalse(gate.SUMMARY.exists())
 
     def test_a_git_command_failing_after_the_checks_fails_in_one_line(self):
         real, calls = gate.change.git, []
 
-        def fake(root, *args):
+        def fake(root, *args, **kw):
             calls.append(args[0])
-            return (128, "") if calls.count("status") == 2 and args[0] == "status" else real(root, *args)
+            return (128, "") if calls.count("status") == 2 and args[0] == "status" else real(root, *args, **kw)
 
         ran = []
         with mock.patch.object(gate.change, "git", side_effect=fake), \
                 mock.patch.object(gate, "checks", return_value=self.passing(ran=ran)), \
                 self.assertRaisesRegex(SystemExit, r"^gate: git status failed: exit 128$"):
-            self.main_on_room("--tier", "milestone")
+            self.main_quiet("--tier", "milestone", "--plan", "m.md")
         self.assertEqual(ran, [1, 6, 9])
         self.assertFalse(gate.SUMMARY.exists())
 
@@ -254,14 +242,14 @@ class FrameEdgeTest(RepoCase):
         with mock.patch.object(gate.change.subprocess, "run", side_effect=FileNotFoundError(2, "No such file or directory")), \
                 mock.patch.object(gate, "checks") as checks, \
                 self.assertRaisesRegex(SystemExit, r"^gate: git merge-base: No such file or directory$"):
-            self.main_on_room("--tier", "milestone")
+            self.main_quiet("--tier", "milestone", "--plan", "m.md")
         checks.assert_not_called()
 
     def test_a_logs_directory_that_cant_be_made_is_a_one_line_error(self):
         logs = self.root / "a.md" / "logs"
         with mock.patch.object(gate, "LOGS", logs), mock.patch.object(gate, "checks") as checks, \
                 self.assertRaisesRegex(SystemExit, rf"^gate: {logs}: Not a directory$"):
-            self.main_on_room("--tier", "milestone")
+            self.main_quiet("--tier", "milestone", "--plan", "m.md")
         checks.assert_not_called()
 
     def test_an_exception_in_covers_fails_that_check_and_the_rest_run(self):
@@ -283,7 +271,7 @@ class FrameEdgeTest(RepoCase):
         (checks_dir / "c_good.py").write_text(
             "import types\nCHECKS = [types.SimpleNamespace(statement=1, name='one', covers=lambda t, c: lambda log: (True, ''))]\n")
         with mock.patch.object(gate, "CHECKS_DIR", checks_dir):
-            self.assertEqual(self.main_on_room("--tier", "milestone"), 1)
+            self.assertEqual(self.main_quiet("--tier", "milestone", "--plan", "m.md"), 1)
         summary = gate.SUMMARY.read_text().splitlines()
         self.assertRegex(summary[2], r"^ 0 a_broken +fail +\d+ s  ZeroDivisionError: division by zero$")
         self.assertRegex(summary[3], r"^ 0 b_empty +fail +\d+ s  AttributeError: .*CHECKS")
@@ -296,7 +284,7 @@ class FrameEdgeTest(RepoCase):
             "import types\nCHECKS = [types.SimpleNamespace(statement=1, name='one', covers=lambda t, c: None), object()]\n")
         with mock.patch.object(gate, "CHECKS_DIR", checks_dir):
             self.assertEqual([(c.statement, c.name) for c in gate.checks()], [(0, "bad")])
-            self.assertEqual(self.main_on_room("--tier", "milestone"), 1)
+            self.assertEqual(self.main_quiet("--tier", "milestone", "--plan", "m.md"), 1)
         self.assertRegex(gate.SUMMARY.read_text().splitlines()[2],
                          r"^ 0 bad +fail +\d+ s  TypeError: CHECKS\[1\] needs an int statement, a str name, and a callable covers$")
         for missing in ("statement", "name", "covers"):
@@ -345,13 +333,11 @@ class FrameEdgeTest(RepoCase):
             sys.path.insert(0, {str(pathlib.Path(gate.__file__).parent)!r})
             import gate
             root = pathlib.Path({str(self.root)!r})
-            room = types.SimpleNamespace(f_bavail=10**12 // 4096, f_frsize=4096)
             with mock.patch.object(gate, "ROOT", root), mock.patch.object(gate, "LOGS", root / "target/gate-logs"), \\
                     mock.patch.object(gate, "SUMMARY", root / "target/gate-summary.txt"), \\
                     mock.patch.object(gate, "TARGET", root / "target"), \\
-                    mock.patch.object(gate, "CHECKS_DIR", pathlib.Path({str(checks_dir)!r})), \\
-                    mock.patch("os.statvfs", return_value=room):
-                code = gate.main(["--tier", "milestone"])
+                    mock.patch.object(gate, "CHECKS_DIR", pathlib.Path({str(checks_dir)!r})):
+                code = gate.main(["--tier", "milestone", "--plan", "m.md"])
             sys.exit(code)
             """)
         read, write = os.pipe()
@@ -488,6 +474,7 @@ class CommandsTest(RepoCase):
     def test_combine(self):
         self.assertEqual(gate.combine((True, ""), (True, "note")), (True, "note"))
         self.assertEqual(gate.combine((False, "a"), (False, "b"), (True, "")), (False, "a"))
+        self.assertEqual(gate.combine((True, "a"), (True, ""), (True, "b")), (True, "a; b"))
 
 
 class FirstFailureTest(RepoCase):
@@ -605,38 +592,41 @@ class AllowListFlagsTest(RepoCase):
                           host_binaries=("fw-cli", "fw-lib"), base=False)
         code, out, summary = self.run_gate()
         at = summary.index("allow-list changes")
-        self.assertEqual(summary[at:-1], ["allow-list changes", "   hardware/fw: added coverage_exempt: fw-lib",
-                                          "   hardware/fw: removed coverage_exempt: fw"])
+        self.assertEqual(summary[at:-1], ["allow-list changes", "   hardware/fw: added coverage-exempt: fw-lib",
+                                          "   hardware/fw: removed coverage-exempt: fw"])
         self.assertRegex(summary[-1], r"^gate pass ", "a flag, not a failure")
         self.assertEqual(code, 0)
-        self.assertIn("   hardware/fw: added coverage_exempt: fw-lib\n", out)
+        self.assertIn("   hardware/fw: added coverage-exempt: fw-lib\n", out)
 
     def test_allow_list_changes_are_measured_from_the_runs_base(self):
         start = git(self.root, "rev-list", "--max-parents=0", "HEAD")
         out = io.StringIO()
-        room = types.SimpleNamespace(f_bavail=10**12 // 4096, f_frsize=4096)
         with mock.patch.object(gate, "checks", return_value=self.passing()), \
-                mock.patch("os.statvfs", return_value=room), contextlib.redirect_stdout(out):
-            self.assertEqual(gate.main(["--tier", "milestone", "--base", start]), 0)
+                contextlib.redirect_stdout(out):
+            self.assertEqual(gate.main(["--tier", "milestone", "--base", start, "--plan", "m.md"]), 0)
         summary = gate.SUMMARY.read_text().splitlines()
         self.assertEqual(summary[summary.index("allow-list changes") + 1:-1], [
-            "   hardware/fw: added coverage_exempt: fw", "   hardware/fw: added coverage_exempt: fw-cli",
-            "   hardware/fw: added coverage_exempt: fw-target-test"], "a base without the data: every entry is added")
+            "   hardware/fw: added coverage-exempt: fw", "   hardware/fw: added coverage-exempt: fw-cli",
+            "   hardware/fw: added coverage-exempt: fw-target-test"], "a base without the data: every entry is added")
 
     def test_a_deleted_workspace_shows_its_entries_as_removed(self):
         shutil.rmtree(self.root / "hardware/fw")
         code, _, summary = self.run_gate()
         self.assertEqual(summary[summary.index("allow-list changes") + 1:-1], [
-            "   hardware/fw: removed coverage_exempt: fw", "   hardware/fw: removed coverage_exempt: fw-cli",
-            "   hardware/fw: removed coverage_exempt: fw-target-test"])
+            "   hardware/fw: removed coverage-exempt: fw", "   hardware/fw: removed coverage-exempt: fw-cli",
+            "   hardware/fw: removed coverage-exempt: fw-target-test"])
         self.assertEqual(code, 0)
+
+    def test_a_flag_names_each_list_by_its_key_in_the_workspace_data(self):
+        self.assertEqual(gate.data_key("added coverage_exempt: fw-lib"), "added coverage-exempt: fw-lib")
+        self.assertEqual(gate.data_key("removed boot: board/blink: a case"), "removed boot: board/blink: a case")
 
     def test_malformed_workspace_data_stops_the_run_before_any_check(self):
         manifest = self.root / "hardware/fw/Cargo.toml"
         manifest.write_text(manifest.read_text() + 'binaries = ["fw"]\n')
         with mock.patch.object(gate, "checks") as checks, contextlib.redirect_stdout(io.StringIO()), \
                 self.assertRaises(SystemExit) as stop:
-            gate.main(["--tier", "milestone"])
+            gate.main(["--tier", "milestone", "--plan", "m.md"])
         self.assertEqual(str(stop.exception), "gate: hardware/fw/Cargo.toml: workspace.metadata.gate: unknown key binaries")
         checks.assert_not_called()
         self.assertFalse(gate.SUMMARY.exists())

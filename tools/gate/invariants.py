@@ -31,9 +31,9 @@ What it finds:
 - (3) a reason (of such an expectation, or at a macro site) that does not start `invariant-not-enforced: <id> ` or
   `compile-time: `, `compile-time: ` outside a const context, or `compile-time: ` that is no comment;
 - (4) an id without a design entry;
-- (5) an entry of a built design (every design file outside `specs/planned/**`: `specs/architecture/**` and the
-  `README.md` of each workspace and crate) without a site
-  (a reason or a `// invariant-not-enforced: <id>` comment in product code); entries in `specs/planned/**` need none;
+- (5) an entry of a design (`specs/architecture/**` and the `README.md` of each workspace and crate) without a site
+  (a reason or a `// invariant-not-enforced: <id>` comment in product code); the drafts in `specs/planned/` are not
+  built, so their entries are not read;
 - (6) an entry (a top-level bullet of the section) that does not start with its id, bold and as code;
 Limits: a pragmatic scanner, no parser; the statement of a site is found by its delimiters (`;`, `{`, `}`, `,`,
 an open bracket), so a reason sits on the lines just above the statement or the macro.
@@ -78,7 +78,6 @@ BODY_START = re.compile(r"\b(fn)\s+[#$]?\w|(?:(?<=[=(,{;])|(?<=\bmove))\s*(?:\|[
 HEADING = re.compile(r"^(#{1,6})\s+(?:\d+\.\s+)?(.*?)\s*$")
 SECTION = "Invariants not enforced by types"
 ENTRY_ID = re.compile(rf"^[-*]\s+\*\*`({ID})`\*\*")
-PLANNED_DOCS = "specs/planned/"  # the designs not built yet: their entries need no site, every other design's do
 OPEN, CLOSE = "([{", ")]}"
 SPACE, ATTR_OPEN, ATTR_CLOSE = re.compile(r"\s*"), re.compile(r"#\s*\["), re.compile(r"\s*\]?")
 
@@ -436,7 +435,7 @@ def scan(units, docs):
     findings += [(p, n, f"invariant id `{i}` has no entry in a design's \"{SECTION}\"")
                  for i, (p, n) in s.ids.items() if i not in entries]
     findings += [(p, n, f"design entry `{i}` has no site in product code")
-                 for i, (p, n) in entries.items() if i not in s.ids and not p.startswith(PLANNED_DOCS)]
+                 for i, (p, n) in entries.items() if i not in s.ids]
     return Result([f"{p}:{n}: {what}" for p, n, what in sorted(findings)], s.counts["compile-time"],
                   s.counts["named"], len(entries))
 
@@ -702,7 +701,7 @@ def test_only_features(manifests):
 
 # ---------------------------------------------------------------- the check over a tree
 
-DESIGN_DOCS = ["specs/architecture/**/*.md", "specs/planned/**/*.md"]  # with the README.md of each workspace and crate
+DESIGN_DOCS = ["specs/architecture/**/*.md"]  # with the README.md of each workspace and crate; never specs/planned/
 
 
 def inputs(root):

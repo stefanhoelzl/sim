@@ -74,6 +74,49 @@ class SpeedFailureTest(tsf.SpeedCase):
                   if line.startswith("worktree ")]
         self.assertEqual(len(listed), 1, listed)
 
+    def worktrees(self):
+        return [line for line in tsf.git(self.root, "worktree", "list", "--porcelain").splitlines()
+                if line.startswith("worktree ")]
+
+    def test_a_base_that_doesnt_check_out_fails_the_wall_clock_in_one_line_and_leaves_nothing(self):
+        made = []
+        real = self.module.tempfile.mkdtemp
+
+        def mkdtemp(**kw):
+            made.append(pathlib.Path(real(**kw)))
+            return str(made[-1])
+
+        self.base = "0" * 40
+        with mock.patch.object(self.module.tempfile, "mkdtemp", mkdtemp):
+            ok, detail = self.run_check("wall-clock", "milestone", ["README.md"], ["specs/milestone.md"])
+        self.assertEqual((ok, detail), (False, "git worktree failed: exit 128"))
+        self.assertEqual(self.calls("cargo"), [])
+        self.assertFalse(made[0].exists())
+        self.assertEqual(len(self.worktrees()), 1)
+
+    def test_a_failing_removal_comes_after_the_runs_own_failure(self):
+        with mock.patch.object(self.module, "workloads", side_effect=RuntimeError("runner app_runner does not build")), \
+                mock.patch.object(self.module.shutil, "rmtree", side_effect=PermissionError(13, "Permission denied")):
+            ok, detail = self.run_check("wall-clock", "milestone", ["README.md"], ["specs/milestone.md"])
+        self.assertFalse(ok)
+        self.assertEqual(detail, "runner app_runner does not build (+1 more)")
+        self.assertIn("is left: Permission denied", self.log.read_text())
+
+    def test_a_failing_prune_fails_the_wall_clock_after_a_good_run(self):
+        base = fake_runner(self.tmp / "base", ["a"])
+        real = self.module.change.checked_git
+
+        def checked_git(root, *args, **kw):
+            if args[:2] == ("worktree", "prune"):
+                raise self.module.change.GitError("git worktree failed: exit 128")
+            return real(root, *args, **kw)
+
+        with mock.patch.object(self.module, "workloads", side_effect=[{"a": base}, {"a": base}]), \
+                mock.patch.object(self.module.change, "checked_git", checked_git):
+            ok, detail = self.run_check("wall-clock", "milestone", ["README.md"], ["specs/milestone.md"])
+        self.assertEqual((ok, detail), (False, "git worktree failed: exit 128"))
+        self.assertIn("a\t", self.log.read_text(), "the A/B lines are still in the log")
+
 
 class FirmwareFailureTest(tsf.FirmwareCase):
     def case_data(self, old, new):
@@ -187,6 +230,19 @@ class GeneratedRestoreTest(tg.GeneratedCase):
         ok, detail = self.run_check("task", ["specs/regs/a.toml"])
         self.assertTrue(ok, detail)
         self.assertEqual(self.tree(), before)
+
+    def test_a_clean_file_is_put_back_with_the_exact_bytes_head_holds(self):
+        """Through the gate's one git runner in its bytes mode: CR and CRLF line ends and bytes that aren't UTF-8
+        stay."""
+        (self.root / "data.bin").write_bytes(b"one\r\ntwo\rthree\xff\xfe\n")
+        tg.git(self.root, "-c", "core.autocrlf=false", "add", "data.bin")
+        tg.git(self.root, "commit", "-q", "-m", "bytes")
+        self.generator("cat specs/regs/*.toml > crates/sp-core/src/regs.rs\necho changed > data.bin\n")
+        before = self.tree()
+        ok, detail = self.run_check("task", ["specs/regs/a.toml"])
+        self.assertTrue(ok, detail)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual((self.root / "data.bin").read_bytes(), b"one\r\ntwo\rthree\xff\xfe\n")
 
     def test_an_edit_outside_the_outputs_that_the_generator_undoes_is_kept(self):
         self.write("README.md", "an edit\n")

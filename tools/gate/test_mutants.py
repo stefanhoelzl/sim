@@ -616,6 +616,17 @@ class SampleTest(unittest.TestCase):
         self.assertEqual(mutants.sample_size(100, 3600.0, 30.0, 2, 0.0), 2)  # at least one mutant per run
 
 
+class GroupsTest(unittest.TestCase):
+    def test_G130_the_groups_are_every_workspaces_mutant_groups(self):
+        """The groups are the `mutant-groups` of every workspace's data (workspace.load checks that each names members
+        only), each with its workspace: on the workspace data fixture (testdata/workspace/, a root and fw/)."""
+        groups, workspaces = mutants.workspace_groups(HERE / "testdata/workspace")
+        self.assertEqual(groups, {
+            "core": {"crates": ["fx-core", "fx-io"], "test_packages": ["fx-core", "fx-io", "fx-app"], "workspace": ""},
+            "proto": {"crates": ["fx-proto"], "test_packages": ["fx-proto", "fx-cli"], "workspace": "fw"}})
+        self.assertEqual(sorted(workspaces), ["", "fw"])
+
+
 class RealDataTest(unittest.TestCase):
     def test_G129_cargo_mutants_pinned(self):
         versions = tomllib.loads((REPO / "env/versions.toml").read_text())
@@ -628,15 +639,6 @@ class RealDataTest(unittest.TestCase):
         version = subprocess.run([str(mutants.native_tool()), "mutants", "--version"], capture_output=True, text=True,
                                  check=True).stdout
         self.assertEqual(version.split(), ["cargo-mutants", entry["version"]])  # ./x tools installed the pinned tool
-
-    def test_G130_map_covers_every_in_scope_crate(self):
-        """The firmware workspace's groups are its data's `mutant-groups` (workspace.load checks that each names members
-        only)."""
-        groups = mutants.workspace_groups(REPO)[0]
-        self.assertEqual(sorted(groups), ["fw-core", "fw-host", "fw-protocol"])
-        self.assertEqual(sorted(c for g in groups.values() for c in g["crates"]), ["fw-core", "fw-host", "fw-protocol"])
-        for g in groups.values():
-            self.assertTrue(set(g["crates"]) <= set(g["test_packages"]))
 
 
 class RealRunTest(unittest.TestCase):

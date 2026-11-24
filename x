@@ -9,12 +9,13 @@
                                        toolchain and build QEMU and TestFloat into ~/.cache/sim-dev/native, their
                                        programs linked from ~/.cache/sim-dev/bin
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
-  ./x gate --tier T [--base REF] [--plan FILE...]
+  ./x gate --tier T [--base REF] --plan FILE...
                                        the checks that must hold for a tree to land, natively in the scope of
                                        ./x cargo; target/gate-summary.txt
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
-  ./x merge                            run the gate's milestone tier on this exact commit and push it to main as a
-                                       fast-forward
+  ./x merge MILESTONE_FILE             under the CodeHydra lock main-merge: bring origin/main in, run the gate's
+                                       milestone tier with --plan MILESTONE_FILE on that exact commit, and push it
+                                       to main as a fast-forward
   ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the last review
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors gen --class C --count N --seed S   L1: generate vectors, run Unicorn + QEMU, store agreeing ones
@@ -175,13 +176,14 @@ CLIENT_END_TIMEOUT = 5  # seconds the client process has after SIGTERM before SI
 
 
 def run_container(cmd, name, relay=None):
-    """Run the podman command; if this client is terminated (SIGTERM, SIGINT, SIGHUP) or fails, remove the container
-    `name` so that it does not keep running without a client, then end the process: SIGTERM, and SIGKILL after
-    CLIENT_END_TIMEOUT. relay: called with the process, its stderr a pipe, until the pipe's end; without it, the
-    command writes to this stderr. Returns the exit code."""
+    """Run the podman command, or with `name` None another command (`./x merge`'s `ch`); if this client is terminated
+    (SIGTERM, SIGINT, SIGHUP) or fails, remove the container `name` so that it does not keep running without a client,
+    then end the process: SIGTERM, and SIGKILL after CLIENT_END_TIMEOUT. relay: called with the process, its stderr a
+    pipe, until the pipe's end; without it, the command writes to this stderr. Returns the exit code."""
     def remove():
-        subprocess.run(["podman", "rm", "-f", "-t", "0", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=60)
+        if name is not None:
+            subprocess.run(["podman", "rm", "-f", "-t", "0", name], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=60)
 
     def on_signal(signum, _frame):
         sys.exit(128 + signum)  # the finally below removes the container
@@ -702,11 +704,12 @@ HW_LOCK = "fw-probe"  # the CodeHydra lock of the driver module (hardware/fw/REA
 # ends, so a second `./x hw` of the same checkout could lose fw-probe while the first still flashes.
 HW_CHECKOUT_LOCK = "target/hw.lock"
 HW_OPTS = ["-v", "/dev/bus/usb:/dev/bus/usb", "--security-opt", "label=disable"]
-# Runs under `ch lock run` on the host: marks the start in the status file, runs the podman command, records its exit
-# status. No status file after `ch` returns means `ch` did not run the command (lock refused or a `ch` error).
-HW_WRAPPER = 's=$1; shift; : > "$s"; "$@"; echo $? > "$s"'
-HW_START_TIMEOUT = 30  # seconds from starting `ch` to the wrapper's start mark; the started command has no limit
-HW_START_POLL = 0.05  # seconds between two looks for the start mark
+# Runs under `ch lock run` on the host (`./x hw`, `./x merge`): marks the start in the status file, runs the command
+# (podman, or the merge step), records its exit status. No status file after `ch` returns means `ch` did not
+# run the command (lock refused or a `ch` error).
+LOCK_WRAPPER = 's=$1; shift; : > "$s"; "$@"; echo $? > "$s"'
+LOCK_START_TIMEOUT = 30  # seconds from starting `ch` to the wrapper's start mark; the started command has no limit
+LOCK_START_POLL = 0.05  # seconds between two looks for the start mark
 
 
 def hw_code(argv):
@@ -740,9 +743,9 @@ def hw_locked_code(ch, argv):
         relay = StartRelay(status)
         try:
             run_container([ch, "lock", "run", HW_LOCK, shlex.join(argv or ["bash"]), "--no-wait", "--",
-                           "sh", "-c", HW_WRAPPER, "sh", str(status), *cmd], name, relay)
+                           "sh", "-c", LOCK_WRAPPER, "sh", str(status), *cmd], name, relay)
         except StartTimeout:
-            print(f"x hw: `ch lock run` did not start the command within {HW_START_TIMEOUT} s", file=sys.stderr)
+            print(f"x hw: `ch lock run` did not start the command within {LOCK_START_TIMEOUT} s", file=sys.stderr)
             return 1
         if not status.exists():
             print(f"x hw: lock {HW_LOCK} not taken: {relay.ch_error()}", file=sys.stderr)
@@ -755,24 +758,24 @@ def hw_locked_code(ch, argv):
 
 
 class StartTimeout(Exception):
-    """`ch` ran HW_START_TIMEOUT without starting the command; run_container's cleanup then ends it."""
+    """`ch` ran LOCK_START_TIMEOUT without starting the command; run_container's cleanup then ends it."""
 
 
 class StartRelay:
     """Passes the stderr of `ch lock run` through once the command started (its status file exists) and holds back
-    what came before: `ch`'s own error, which hw_code turns into one line. Raises StartTimeout when the start takes
-    longer than HW_START_TIMEOUT, also when `ch` closes its stderr before the start and then neither exits nor starts
+    what came before: `ch`'s own error, which hw_code and merge_code turn into one line. Raises StartTimeout when the start takes
+    longer than LOCK_START_TIMEOUT, also when `ch` closes its stderr before the start and then neither exits nor starts
     the command. The deadline bounds only the start: once the status file exists, the command runs without a limit."""
     def __init__(self, started):
         self.started, self.held = started, b""
 
     def __call__(self, proc):
         fd = proc.stderr.fileno()
-        deadline = time.monotonic() + HW_START_TIMEOUT
+        deadline = time.monotonic() + LOCK_START_TIMEOUT
         while not self.started.exists():
             if (left := deadline - time.monotonic()) <= 0:
                 raise StartTimeout
-            if select.select([fd], [], [], min(left, HW_START_POLL))[0]:
+            if select.select([fd], [], [], min(left, LOCK_START_POLL))[0]:
                 if not (chunk := os.read(fd, 1 << 16)):
                     return self.wait_exit(proc, deadline)  # ch's stderr ended before the start: a refusal or an error
                 self.held += chunk
@@ -787,7 +790,7 @@ class StartRelay:
             if (left := deadline - time.monotonic()) <= 0:
                 raise StartTimeout
             try:
-                proc.wait(timeout=min(left, HW_START_POLL))
+                proc.wait(timeout=min(left, LOCK_START_POLL))
                 return
             except subprocess.TimeoutExpired:
                 pass
@@ -884,8 +887,10 @@ def run_tool_tests(argvs, cwd, out=None):
 
 
 def merge(root, run_gate):
-    """`./x merge`: (exit code, one line). Pushes as a fast-forward exactly the commit the gate ran on, or nothing. Any git
-    command that fails refuses: an empty HEAD would push `:refs/heads/main`, which deletes main."""
+    """The merge step of `./x merge`, run while `ch` holds MERGE_LOCK (merge_code): (exit code, one line). Brings
+    `origin/main` into the branch (a conflict refuses and leaves the branch as it was), runs the gate, and pushes as a
+    fast-forward exactly the commit the gate ran on, or nothing. Any git command that fails refuses: an empty HEAD would
+    push `:refs/heads/main`, which deletes main."""
     def git(*args):
         try:
             return subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -909,6 +914,16 @@ def merge(root, run_gate):
             return None, f"merge refused: HEAD is not a commit id: {head!r}"
         return head, dirty
 
+    def bring_in_main():
+        """None once origin/main is in HEAD, else the refusal; a merge that stops on a conflict is aborted."""
+        if not (r := git("merge", "--no-edit", "origin/main")).returncode:
+            return None
+        if git("rev-parse", "--quiet", "--verify", "MERGE_HEAD").returncode:  # no merge in progress: nothing changed
+            return f"merge refused: git merge failed: {last_line(r)}"
+        if (a := git("merge", "--abort")).returncode:
+            return f"merge refused: origin/main does not merge cleanly, and git merge --abort failed: {last_line(a)}"
+        return f"merge refused: origin/main does not merge cleanly ({last_line(r)}); the branch is as it was"
+
     if (r := git("fetch", "origin")).returncode:
         return 1, f"merge refused: fetch failed: {last_line(r)}"
     commit, dirty = tree()
@@ -916,11 +931,11 @@ def merge(root, run_gate):
         return 1, dirty
     if dirty:
         return 1, "merge refused: uncommitted changes or untracked files"
-    r = git("merge-base", "--is-ancestor", "origin/main", "HEAD")
-    if r.returncode == 1:
-        return 1, "merge refused: HEAD does not contain origin/main; sync first"
-    if r.returncode:
-        return 1, f"merge refused: git merge-base failed: {last_line(r)}"
+    if refusal := bring_in_main():
+        return 1, refusal
+    commit, dirty = tree()
+    if commit is None:
+        return 1, dirty
     if code := run_gate():
         return 1, f"merge refused: gate failed (exit {code}); nothing pushed"
     head, dirty = tree()
@@ -929,8 +944,70 @@ def merge(root, run_gate):
     if head != commit or dirty:
         return 1, "merge refused: HEAD moved or the tree went dirty during the gate; nothing pushed"
     if (r := git("push", "origin", f"{commit}:refs/heads/main")).returncode:
-        return 1, f"merge refused: push failed: {last_line(r)}; sync, gate, try again"
+        return 1, f"merge refused: push failed: {last_line(r)}; ./x merge again"
     return 0, f"merged {commit}"
+
+
+MERGE_LOCK = "main-merge"  # the CodeHydra lock of every workspace's merge into main (R58)
+MERGE_STEP = "merge-step"  # x's internal command: the merge itself, which merge_code runs under MERGE_LOCK
+MERGE_LOCK_POLL = 5  # seconds between two tries while another workspace holds MERGE_LOCK (a `ch` call is cheap)
+MERGE_LOCK_TIMEOUT = 3 * 3600  # seconds of waiting for MERGE_LOCK, about one milestone gate of each waiting workspace
+LOCK_HELD = 5  # the exit code of `ch lock run --no-wait` while another workspace holds the lock
+
+
+def merge_code(argv):
+    """`./x merge MILESTONE_FILE`: the merge step (`x merge-step MILESTONE_FILE`, merge) under `ch lock run
+    MERGE_LOCK`, so main can't move from bringing it in to the push. While another workspace holds the lock, a line on
+    stderr names it and the holder, and the lock is tried again every MERGE_LOCK_POLL seconds up to MERGE_LOCK_TIMEOUT.
+    Its exit code; a refusal before the step runs is one line on stdout (`merge refused: ...`), a wrong call one line
+    on stderr."""
+    if len(argv) != 1:
+        print("x merge: usage: ./x merge MILESTONE_FILE", file=sys.stderr)
+        return 1
+    ch = shutil.which("ch")
+    if ch is None:
+        print(f"x merge: no `ch` on the host; ./x merge runs under the CodeHydra lock {MERGE_LOCK}", file=sys.stderr)
+        return 1
+    deadline, said = time.monotonic() + MERGE_LOCK_TIMEOUT, None
+    while True:
+        code, error = merge_locked_code(ch, argv[0])
+        if error is None:
+            return code
+        if code != LOCK_HELD:
+            print(f"merge refused: lock {MERGE_LOCK} not taken: {error}", flush=True)
+            return 1
+        if time.monotonic() + MERGE_LOCK_POLL > deadline:
+            print(f"merge refused: lock {MERGE_LOCK} still held after {MERGE_LOCK_TIMEOUT} s: {error}", flush=True)
+            return 1
+        if error != said:
+            print(f"x merge: waiting for lock {MERGE_LOCK}: {error}", file=sys.stderr, flush=True)
+            said = error
+        time.sleep(MERGE_LOCK_POLL)
+
+
+def merge_locked_code(ch, milestone):
+    """One try of the merge step under MERGE_LOCK: (its exit code, None) once it ran, else (ch's exit code, ch's error)
+    when `ch` did not start it. The status file is fresh per try, as in hw_locked_code."""
+    try:
+        (ROOT / "target").mkdir(exist_ok=True)
+    except OSError as e:  # for example target/ is a file
+        return 1, f"{e.filename}: {e.strerror or e}"
+    with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="merge-") as tmp:
+        status = pathlib.Path(tmp) / "status"
+        relay = StartRelay(status)
+        step = [sys.executable, str(ROOT / "x"), MERGE_STEP, milestone]
+        try:
+            code = run_container([ch, "lock", "run", MERGE_LOCK, f"merge {milestone}", "--no-wait", "--",
+                                  "sh", "-c", LOCK_WRAPPER, "sh", str(status), *step], None, relay)
+        except StartTimeout:
+            return 1, f"`ch lock run` did not start the merge within {LOCK_START_TIMEOUT} s"
+        if not status.exists():
+            return code, relay.ch_error()
+        relay.flush()
+        if not (done := status.read_text().strip()):
+            print("merge refused: the merge step ended without an exit status", flush=True)
+            return 1, None
+        return int(done), None
 
 
 PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'env/seccomp-perf.json'}", "--security-opt", "label=disable"]
@@ -1007,8 +1084,10 @@ def main():
         sys.exit(gate_code(rest))
     elif cmd == "test-tools":
         sys.exit(test_tools_code(rest))
-    elif cmd == "merge" and not rest:
-        code, line = merge(ROOT, lambda: gate_code(["--tier", "milestone"]))
+    elif cmd == "merge":
+        sys.exit(merge_code(rest))
+    elif cmd == MERGE_STEP and len(rest) == 1:
+        code, line = merge(ROOT, lambda: gate_code(["--tier", "milestone", "--plan", rest[0]]))
         print(line, flush=True)
         sys.exit(code)
     elif cmd == "mutants":

@@ -18,6 +18,7 @@ DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 CASE_KINDS = ("load", "verify", "l4")
 NEXTEST_CONFIG = ".config/nextest.toml"  # in the directory of each workspace
 TEST_CLASSES = ("props", "compile")  # the nextest profiles whose filters select a test class; the unit tests are the rest
+TARGET_DIR = "target/native"  # below a tree's root: the gate's target directories (target_dir)
 
 
 class WorkspaceError(Exception):
@@ -47,6 +48,13 @@ class Workspace:
 def rel(*parts):
     """The POSIX path of PARTS relative to the root, without a leading "./"."""
     return posixpath.normpath(posixpath.join(*parts)) if any(parts) else ""
+
+
+def target_dir(root, ws_dir):
+    """The target directory of the gate's builds of the workspace in the directory WS_DIR of the tree ROOT (the checks
+    and the perf runners alike): TARGET_DIR for the root workspace, the one the root `.cargo/config.toml` names, and
+    `TARGET_DIR/workspace/<WS_DIR>` for another."""
+    return pathlib.Path(root, TARGET_DIR, "workspace", ws_dir) if ws_dir else pathlib.Path(root, TARGET_DIR)
 
 
 def parse_toml(text, path):

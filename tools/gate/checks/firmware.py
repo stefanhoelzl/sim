@@ -12,7 +12,7 @@ A case is one of three kinds:
 
 The corpus is keyed by the tree's environment image (x's `image`) and lives in the native cache CORPUS_CACHE; a suite
 the cases need that isn't built is built with `x corpus` first."""
-import importlib.machinery, importlib.util, json, os, pathlib, subprocess, sys
+import json, os, pathlib, subprocess, sys
 
 import cgprofile
 import change
@@ -22,7 +22,6 @@ import workspace
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[3]  # the repository this module lies in
 ROOT = REPOSITORY  # the repository checked; covers and run read it when they're called
-X_SCRIPT = REPOSITORY / "x"  # the task runner whose `image` keys the corpus
 CORPUS_CACHE = ".cache/sim-dev/cache"  # below the home directory: the native cache, `corpus/` in it holds the corpora
 COMMAND_TIMEOUT = 2 * 3600  # seconds, of a corpus build (up to 45 minutes) or a load run
 KEYS_TIMEOUT = 120  # seconds, of `corpus/build.py --keys`
@@ -54,18 +53,9 @@ def covers(tier, the_change):
 
 # ---------------------------------------------------------------- the corpus
 
-def load_x():
-    """The task runner X_SCRIPT as a module."""
-    loader = importlib.machinery.SourceFileLoader("x_script", str(X_SCRIPT))
-    spec = importlib.util.spec_from_loader("x_script", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
-
-
 def corpus_env():
     """The environment of the corpus builder: the tree's image as the key, the native cache as the place."""
-    return {**os.environ, "SIM_ENV_IMAGE": load_x().image(ROOT),
+    return {**os.environ, "SIM_ENV_IMAGE": gate.load_x().image(ROOT),
             "CORPUS_CACHE": str(pathlib.Path.home() / CORPUS_CACHE)}
 
 
@@ -193,7 +183,7 @@ def run(log, selected):
     """Every case of SELECTED, also after one fails; the detail names the first failure."""
     dirs, failure = corpora(log, selected)
     if failure:
-        return report(log, [failure], [])
+        return gate.reported(log, [failure], [])
     built, failures, lines = {}, [], []
     for ws_dir, board, name, case in selected:
         key = (ws_dir, board, case["bin"], case["profile"])
@@ -206,14 +196,7 @@ def run(log, selected):
         more, done = KINDS[case["kind"]](built[key], dirs, name, case)
         failures += more
         lines += done
-    return report(log, failures, lines)
-
-
-def report(log, failures, lines):
-    """(ok, detail) of FAILURES; LINES and the failures go to LOG."""
-    with open(log, "a") as f:
-        f.write("\n".join([*lines, *failures]) + "\n")
-    return not failures, gate.first_failure(failures)
+    return gate.reported(log, failures, lines)
 
 
 CHECKS = [change.Check("firmware", 3, covers)]

@@ -1,4 +1,4 @@
-"""Unit tests for cgprofile.py: python3 -m unittest discover -s tools/gate -p 'test_*.py'."""
+"""Unit tests for cgprofile.py; run with `./x test-tools tools/gate/test_cgprofile.py`."""
 import json, pathlib, subprocess, tempfile, unittest
 from unittest import mock
 
@@ -136,6 +136,7 @@ class PerfBaselineTest(unittest.TestCase):
 
     def test_each_failure_of_the_capture_is_one_line(self):
         failures = [(FileNotFoundError(2, "No such file or directory", "valgrind"), "No such file or directory"),
+                    (OSError(28, "No space left on device"), "No space left on device"),
                     (subprocess.CalledProcessError(1, ["runner", "--list"]), "returned non-zero exit status 1"),
                     (ValueError("workload w is in a and b"), "workload w is in a and b"),
                     (RuntimeError("the two runs disagree, nothing written: a: 1, 2; b: 3, 4"), "a: 1, 2; b: 3, 4")]
@@ -148,6 +149,24 @@ class PerfBaselineTest(unittest.TestCase):
             self.assertTrue(done.exception.code.startswith("cgprofile: "), done.exception.code)
             self.assertIn(words, done.exception.code)
             self.assertNotIn("\n", done.exception.code)
+
+    def test_malformed_workspace_data_is_a_one_line_error(self):
+        error = cgprofile.workspace.WorkspaceError("Cargo.toml: workspace.metadata.gate: unknown key binaries")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cgprofile, "OUT_ROOT", pathlib.Path(d)), \
+                mock.patch.object(cgprofile, "write_baseline", side_effect=error), \
+                self.assertRaisesRegex(SystemExit, r"^cgprofile: Cargo.toml: workspace.metadata.gate: unknown key "
+                                                   r"binaries$"):
+            cgprofile.main(["--write-baseline"])
+
+    def test_an_output_directory_that_cant_be_made_is_a_one_line_error_naming_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            blocker = pathlib.Path(d) / "file"
+            blocker.write_text("")
+            with mock.patch.object(cgprofile, "OUT_ROOT", blocker), \
+                    mock.patch.object(cgprofile, "write_baseline") as write, \
+                    self.assertRaisesRegex(SystemExit, rf"^cgprofile: {blocker / 'baseline'}: Not a directory$"):
+                cgprofile.main(["--write-baseline"])
+            write.assert_not_called()
 
     def test_two_runs_that_disagree_name_every_figure_on_one_line(self):
         text, _ = self.capture({"r": {"a": 1000.0, "b": 10.0}}, {"r": {"a": 1002.0, "b": 20.0}})
@@ -178,15 +197,16 @@ class RunnersTest(unittest.TestCase):
                 {"name": "two", "dir": "fw", "package": "b", "example": "two_runner", "profile": "gate"}])
             self.assertEqual([r["name"] for r in cgprofile.runners(root, ["fw"])], ["two"])
 
-    def test_each_workspace_builds_into_a_target_directory_of_its_own(self):
+    def test_each_workspace_builds_into_the_gates_target_directory_of_that_workspace(self):
+        """The one scheme of the gate's target directories (workspace.target_dir), which the Rust checks use too."""
         root = pathlib.Path("/r")
-        self.assertEqual(cgprofile.target_dir(root, ""), root / cgprofile.GATE_TARGET / "root")
-        self.assertEqual(cgprofile.target_dir(root, "hardware/fw"), root / cgprofile.GATE_TARGET / "hardware-fw")
+        self.assertEqual(cgprofile.workspace.target_dir(root, ""), root / "target/native")
+        self.assertEqual(cgprofile.workspace.target_dir(root, "hardware/fw"), root / "target/native/workspace/hardware/fw")
 
     def test_build_builds_in_the_workspace_and_says_where_the_binary_is(self):
         with tempfile.TemporaryDirectory() as d:
             root, log = pathlib.Path(d), pathlib.Path(d) / "log"
-            target = cgprofile.target_dir(root, "fw")
+            target = cgprofile.workspace.target_dir(root, "fw")
             with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
                 self.assertEqual(cgprofile.build(log, root, self.RUNNER), target / "gate/examples/perf_runner")
             self.assertEqual(run.call_args.kwargs["cwd"], root / "fw")
@@ -200,7 +220,7 @@ class RunnersTest(unittest.TestCase):
             root, log = pathlib.Path(d), pathlib.Path(d) / "log"
             board = {"dir": "", "package": "b", "bin": "board", "profile": "gate"}
             with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
-                self.assertEqual(cgprofile.build(log, root, board), cgprofile.target_dir(root, "") / "gate/board")
+                self.assertEqual(cgprofile.build(log, root, board), cgprofile.workspace.target_dir(root, "") / "gate/board")
             self.assertIn("--bin", run.call_args.args[0])
             self.assertNotIn("--example", run.call_args.args[0])
 

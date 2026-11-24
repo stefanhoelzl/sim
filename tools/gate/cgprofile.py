@@ -1,11 +1,10 @@
-#!/usr/bin/env python3
 """The callgrind measurement of gate statement 5 and `./x perf-baseline`: Ir per iteration of every workload of the perf
 runners the workspace data names (`runners`), compared with the committed baseline (`compare`); `--write-baseline`
 measures every runner twice and writes the baseline when the runs agree. Unit-tested in test_cgprofile.py and
 test_speed_firmware.py. Per-iteration cost = (Ir(N2) - Ir(N1)) / (N2 - N1), so set-up and translation cancel.
 
 A runner is a perf runner of a workspace's data (`perf-runners.<name>`: `crates`, `package`, `example`, `profile`). It
-builds in its workspace's directory into the gate's target directory of that workspace (`target_dir`), answers
+builds in its workspace's directory into the gate's target directory of that workspace (`workspace.target_dir`), answers
 `--list` with `<workload>\\t<elements>[\\tlockstep]` lines, and runs `--workload W --iters N`; workload names are unique
 across all runners. The baseline (BASELINE) is `{"valgrind": <version>, "figures": {<runner>: {<figure>: <Ir per
 iteration>}}}`: its counts hold for the valgrind version that measured them (`valgrind_version`).
@@ -20,7 +19,6 @@ import workspace  # noqa: E402
 
 OUT_ROOT = ROOT / "target/profile"
 BASELINE = "tools/gate/perf-baseline.json"  # gate statement 5: {"valgrind": ..., "figures": ...}, by ./x perf-baseline
-GATE_TARGET = "target/gate"  # below a tree's root: the gate's target directory of each workspace (target_dir)
 PERF_ITERS = (10, 40)  # two iteration counts N1 < N2; their difference gives the cost per iteration
 PERF_MAX_REGRESSION = 0.02  # a figure may cost at most 2 % more instructions per iteration than the baseline
 PERF_MAX_SPREAD = 0.001  # 0.1 %: the two runs of a capture must agree within this
@@ -51,17 +49,12 @@ def runners(root, workspaces=None):
     return out
 
 
-def target_dir(root, ws_dir):
-    """The gate's target directory of the builds of the workspace in the directory WS_DIR of the tree ROOT."""
-    return pathlib.Path(root) / GATE_TARGET / (ws_dir.replace("/", "-") or "root")
-
-
 def build(log, root, artifact):
     """The binary ARTIFACT names, built in the tree ROOT in its workspace's directory into its target_dir, or None when
     it does not build. ARTIFACT: `dir` (its workspace's directory), `package`, `profile`, and either `example` (a perf
     runner, an entry of `runners`) or `bin` (a board binary)."""
     kind = "example" if "example" in artifact else "bin"
-    target = target_dir(root, artifact["dir"])
+    target = workspace.target_dir(root, artifact["dir"])
     argv = ["cargo", "build", "--profile", artifact["profile"], "-p", artifact["package"], f"--{kind}", artifact[kind],
             "--target-dir", str(target)]
     with open(log, "a") as f:
@@ -263,18 +256,26 @@ def remove_outputs(out):
 
 
 def main(argv=None):
-    """`./x perf-baseline`: cgprofile.py --write-baseline. Any other arguments, and a failure of the capture (a runner
-    that does not build, a missing or failing valgrind, a runner's `--list` that fails, a workload in two runners, or
-    two runs that disagree), are one line `cgprofile: ...`, exit 1."""
+    """`./x perf-baseline`: cgprofile.py --write-baseline. Any other arguments, and a failure of the capture (an output
+    directory that can't be made, malformed workspace data, a runner that does not build, a missing or failing
+    valgrind, a runner's `--list` that fails, a workload in two runners, or two runs that disagree), are one line
+    `cgprofile: ...`, exit 1."""
     if (sys.argv[1:] if argv is None else argv) != ["--write-baseline"]:
         sys.exit("cgprofile: usage: cgprofile.py --write-baseline (./x perf-baseline)")
     out_dir = OUT_ROOT / "baseline"
-    out_dir.mkdir(parents=True, exist_ok=True)
     try:
+        out_dir.mkdir(parents=True, exist_ok=True)
         write_baseline(out_dir, out_dir / "build.log", ROOT / BASELINE)
-    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
-        sys.exit(f"cgprofile: {' '.join(str(e).split())}")
+    except OSError as e:
+        sys.exit(f"cgprofile: {e.filename}: {e.strerror}" if e.filename and e.strerror else f"cgprofile: {one_line(e)}")
+    except (RuntimeError, ValueError, subprocess.SubprocessError, workspace.WorkspaceError) as e:
+        sys.exit(f"cgprofile: {one_line(e)}")
     print(f"wrote {BASELINE}")
+
+
+def one_line(error):
+    """The message of ERROR on one line."""
+    return " ".join(str(error).split())
 
 
 if __name__ == "__main__":

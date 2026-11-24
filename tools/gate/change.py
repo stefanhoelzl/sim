@@ -34,13 +34,15 @@ class Check:
         self.name, self.statement, self.covers = name, statement, covers
 
 
-def git(root, *args, env=None):
-    """(exit code, stdout as text) of git ARGS in ROOT, in the environment ENV (this process's by default); paths come
-    back as they are (surrogate escapes for bytes that aren't UTF-8). A GitError after GIT_TIMEOUT or when git can't
-    start."""
+def git(root, *args, env=None, binary=False):
+    """(exit code, stdout) of git ARGS in ROOT, in the environment ENV (this process's by default): as text, paths as
+    they are (surrogate escapes for bytes that aren't UTF-8); as the bytes git wrote when BINARY, for file contents. A
+    GitError after GIT_TIMEOUT or when git can't start. The gate's one git runner: every git command of the gate's
+    tools runs through it."""
+    text = {} if binary else {"text": True, "encoding": "utf-8", "errors": "surrogateescape"}
     try:
-        r = subprocess.run(["git", *args], cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           encoding="utf-8", errors="surrogateescape", timeout=GIT_TIMEOUT)
+        r = subprocess.run(["git", *args], cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=GIT_TIMEOUT, **text)
     except subprocess.TimeoutExpired:
         raise GitError(f"git {args[0]}: timeout after {GIT_TIMEOUT} s") from None
     except OSError as e:
@@ -48,9 +50,9 @@ def git(root, *args, env=None):
     return r.returncode, r.stdout
 
 
-def checked_git(root, *args, codes=(0,)):
-    """Stdout of git ARGS in ROOT; a GitError when its exit code isn't one of CODES."""
-    code, out = git(root, *args)
+def checked_git(root, *args, codes=(0,), env=None, binary=False):
+    """Stdout of git ARGS in ROOT (git, with ENV and BINARY); a GitError when its exit code isn't one of CODES."""
+    code, out = git(root, *args, env=env, binary=binary)
     if code not in codes:
         raise GitError(f"git {args[0]} failed: exit {code}")
     return out

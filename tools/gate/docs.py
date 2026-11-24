@@ -165,18 +165,6 @@ def ini_sections(text):
     return None if parsed is None else parsed[1]
 
 
-def vale_sections(text):
-    """[(globs, on)] of the sections of a .vale.ini text, in file order: on when the section sets a non-empty
-    BasedOnStyles. None for no file."""
-    sections = ini_sections(text)
-    return None if sections is None else [(s.globs, s.on) for s in sections]
-
-
-def section_of(sections, path):
-    """The section of SECTIONS that gives PATH its rules in Vale (the last that matches it: a later section wins)."""
-    return next((s for s in reversed(sections or []) if s.match(path)), None)
-
-
 def section_findings(paths, sections):
     """Every docs file among PATHS matches exactly one of SECTIONS (the local .vale.ini's; nothing to check without
     the file)."""

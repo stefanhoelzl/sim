@@ -1,5 +1,5 @@
 # Determinism hygiene (specs/architecture/coding-guidelines.md). Exceptions need an #[expect] with a reason.
-# The model crates have their own clippy.toml (clippy reads the nearest one only): it repeats every entry of this file.
+# A crate with a clippy.toml of its own repeats every entry of this file: clippy reads the nearest one only.
 # The rand entries have allow-invalid: a crate without rand, or with a rand that lacks the path (rand 0.10 has neither
 # thread_rng nor a reachable ThreadRng by default), would warn about each.
 disallowed-types = [

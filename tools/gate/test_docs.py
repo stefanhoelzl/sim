@@ -165,11 +165,11 @@ class ScopeTest(unittest.TestCase):
 
     def test_D5a_initial_vale_ini(self):
         committed = git(REPO, "show", f"{item_commit()}:.vale.ini")
-        sections = docs.vale_sections(committed)
+        sections = docs.ini_sections(committed)
         self.assertEqual(len(sections), 8)  # the rows of the sections table that are not "off"
-        self.assertEqual([on for _, on in sections], [False] * 8)
+        self.assertEqual([s.on for s in sections], [False] * 8)
         # ALLON has the same rows, all on (step 2 added the rules, step 4 made the globs exclusive: D73a, SettingsTest)
-        self.assertEqual([on for _, on in docs.vale_sections(ALLON)], [True] * 10)
+        self.assertEqual([s.on for s in docs.ini_sections(ALLON)], [True] * 10)
         switch = docs.Switch(committed)
         self.assertFalse(any(switch.on(p) for p in real_tree().texts))
 

@@ -22,12 +22,11 @@ invariants/skipped-drops/ written for the tests: a stand-alone crate that forget
                      (and, in legacy/tools/gate/test_lint_settings_legacy.py, with the clippy lints of
                      legacy/Cargo.toml)
 
-Fixtures of the nextest config check (test_gate.py NextestConfigsTest; gate.nextest_configs):
-nextest/root.toml    REAL: .config/nextest.toml of 8684a0a46, the `props` filter cut to two terms (the first keeps
-                     only its `diff::` and `fuzz::` tests, the second is `binary(props)`), the override of `edges::`
-                     left out, and its comments left out but two: a header line naming the source, and the inline
-                     comment of `junit.path`, which the test edits
-nextest/fw.toml      REAL: hardware/fw/.config/nextest.toml of 0dec97f38, unchanged
+Fixtures of the mutation run tests (test_mutants.py), written for them or recorded:
+rustfx/              written for the tests: a workspace of three crates (fx-engine, fx-periph, fx-board with an L3
+                     test file) with its nextest config and Cargo.lock, the tree `./x mutants` runs on
+mutants/             RECORDED: cargo-mutants 27.1.0 output on rustfx/ and on crates/sim-types/src/mem.rs of 7059c2ec,
+                     each file named with its command in mutants/provenance.txt
 
 Fixture of the native tools tests (test_native.py, test_native_tools.py; feature 2) and of the docs checks' Vale
 selection (test_docs_checks.py; feature 3):

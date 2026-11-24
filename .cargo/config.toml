@@ -1,5 +1,5 @@
 [build]
-target-dir = "target/native"  # relative to this file's parent; the container's CARGO_TARGET_DIR takes precedence
+target-dir = "target/native"  # relative to this file's parent; the gate builds the root workspace here too (workspace.py)
 
 [env]
 # Unicorn's .pc for plain cargo and ./x cargo alike, a link that ./x cargo puts there (link_unicorn_pc in x): one

@@ -4,15 +4,15 @@ since a changed heading breaks links in files the change doesn't touch; `vale` o
 touches (all of them when Vale's settings changed, and at the milestone tier); `tool-tests`, the discovery
 `./x test-tools` uses, when a tool input changed (always at the feature and milestone tiers); and `oracle-tests`,
 the oracle check of tools/gate/oracle.py on the run's plans."""
-import importlib.machinery, importlib.util, pathlib
+import pathlib
 
 import change
 import docs
+import gate
 import oracle
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[3]  # the repository this module lies in
 ROOT = REPOSITORY  # the repository checked; covers and run read it when they're called
-X_SCRIPT = REPOSITORY / "x"  # the task runner whose tool test discovery runs
 # The tool inputs: a change to one of these files, or to a path under one of these directories, runs the tool tests
 # at the task tier, since the tool tests read them.
 TOOL_FILES = frozenset({"x", "corpus/build.py", "bench/build.py", docs.VALE_INI, "clippy.toml", "deny.toml"})
@@ -26,18 +26,10 @@ def shown(log):
     return str(log.relative_to(ROOT)) if log.is_relative_to(ROOT) else str(log)
 
 
-def logged(log, result):
-    """(ok, detail) of a check's (ok, detail, log text); the text goes to the file LOG."""
-    ok, detail, text = result
-    with open(log, "a") as f:
-        f.write(text + "\n")
-    return ok, detail
-
-
 def worktree_check(kind):
     """The `covers` of the docs check KIND of docs.KINDS: it runs at every tier over the whole worktree."""
     def covers(_tier, _change):
-        return lambda log: logged(log, docs.docs_check(str(ROOT), {kind}, shown(log)))
+        return lambda log: gate.checked(log, docs.docs_check(str(ROOT), {kind}, shown(log)))
     return covers
 
 
@@ -50,7 +42,7 @@ def vale_covers(tier, the_change):
         files = [p for p in files if p in touched]
         if not files:
             return change.Skip("no switched-on docs file changed")
-    return lambda log: logged(log, docs.vale_check(str(ROOT), files, *docs.vale_installation()))
+    return lambda log: gate.checked(log, docs.vale_check(str(ROOT), files, *docs.vale_installation()))
 
 
 def is_tool_input(path):
@@ -64,18 +56,9 @@ def tool_tests_covers(tier, the_change):
     return run_tool_tests
 
 
-def load_x():
-    """The task runner X_SCRIPT as a module."""
-    loader = importlib.machinery.SourceFileLoader("x_script", str(X_SCRIPT))
-    spec = importlib.util.spec_from_loader("x_script", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
-
-
 def run_tool_tests(log):
     """Every test directory of `./x test-tools`'s discovery, each to its end, their output to LOG."""
-    x = load_x()
+    x = gate.load_x()
     argvs = x.tool_test_argvs(ROOT, ())
     with open(log, "a") as f:
         failed = x.run_tool_tests(argvs, ROOT, f)
@@ -90,15 +73,14 @@ def oracle_covers(tier, the_change):
 
 
 def run_oracle(log, tier, the_change):
-    """The oracle check of the run's plans (at the milestone tier its milestone files); no file fails."""
-    if not the_change.plans:
-        failures = ["no milestone file" if tier == "milestone" else "no --plan"]
-    else:
-        failures = oracle.check(ROOT, the_change.plans, the_change.base, tier)
+    """The oracle check of the run's plans (at the milestone tier its milestone files), the detail naming how many
+    `Oracle tests:` lines it checked; no file fails (R58)."""
+    failures, count = oracle.checked(ROOT, the_change.plans, the_change.base, tier) if the_change.plans else \
+        (["no --plan"], 0)
     with open(log, "a") as f:
         f.write("\n".join(failures) + "\n" if failures else "the oracle tests are unchanged\n")
     if not failures:
-        return True, f"{len(the_change.plans)} file{'s' if len(the_change.plans) != 1 else ''}"
+        return True, f"{count} line{'s' if count != 1 else ''}"
     return False, failures[0] if len(failures) == 1 else f"{len(failures)} failures: {failures[0]}"
 
 

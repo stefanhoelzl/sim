@@ -29,7 +29,7 @@ codes 1, 4, 5, 6, 70). Standard library only."""
 import contextlib, fcntl, hashlib, json, os, pathlib, posixpath, random, re, shutil, signal, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/gate"))  # `python3 -I` does not put the script directory on the path
+sys.path.insert(0, str(ROOT / "tools/gate"))  # the gate's modules, also when x imports this one
 import change  # noqa: E402
 import workspace  # noqa: E402
 PROG = "mutants"

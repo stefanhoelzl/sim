@@ -86,9 +86,7 @@ def at_head(rel):
     if not listed:
         return None
     mode, _, blob = listed.split("\t")[0].split()
-    data = subprocess.run(["git", "cat-file", "blob", blob], cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True,
-                          check=True, timeout=change.GIT_TIMEOUT).stdout
-    return data, int(mode, 8)
+    return change.checked_git(ROOT, "cat-file", "blob", blob, binary=True), int(mode, 8)
 
 
 def same(a, b):

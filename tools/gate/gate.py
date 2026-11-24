@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --no-project --script
-"""`./x gate --tier task|feature|milestone [--base REF] [--plan FILE...]`: the checks that must hold for a tree to land
+"""`./x gate --tier task|feature|milestone [--base REF] --plan FILE...`: the checks that must hold for a tree to land
 (specs/process/README.md, "The gate"; specs/planned/process-tooling/gate-tiers.md).
 
 The checks are a registry: every module in CHECKS_DIR exports its check objects as `CHECKS` (checks). Each check says
@@ -7,7 +7,7 @@ by `covers(tier, change)` what it runs on the run's Change (change.py), or why i
 runs, whatever failed before it. Output of a check goes to target/gate-logs/<nn>-<name>.log; the summary is printed
 last and written to target/gate-summary.txt: the commit, whether the tree was clean, and pass, fail, or skipped with
 its reason per check. The exit code is 1 when a check failed. Runs natively, through `./x gate` (x's gate_code)."""
-import argparse, importlib.util, json, os, pathlib, shlex, signal, subprocess, sys, time, traceback
+import argparse, importlib.machinery, importlib.util, json, os, pathlib, shlex, signal, subprocess, sys, time, traceback
 from xml.etree import ElementTree
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -15,15 +15,13 @@ sys.path.insert(0, str(ROOT / "tools/gate"))
 import cgprofile, workspace  # noqa: E402
 import change  # noqa: E402
 
-LOGS = ROOT / "target/gate-logs"
-SUMMARY = ROOT / "target/gate-summary.txt"
-TARGET = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+TARGET = ROOT / "target"  # the gate's outputs: its logs and its summary
+LOGS = TARGET / "gate-logs"
+SUMMARY = TARGET / "gate-summary.txt"
 COMMAND_TIMEOUT = 2 * 3600  # seconds; a corpus build takes up to 45 minutes
 CHECKS_DIR = ROOT / "tools/gate/checks"
+X_SCRIPT = ROOT / "x"  # the task runner (load_x)
 TIERS = ("task", "feature", "milestone")
-PLAN_TIERS = ("task", "feature")  # the tiers whose run needs --plan
-GB = 10**9
-DISK_FLOOR = 40  # GB free on TARGET's filesystem a gate needs
 TIMEOUT_FAILURE = "test timeout"  # the `type` of the <failure> of a test nextest terminated for its time limit
 
 
@@ -113,9 +111,9 @@ def checked(log, result):
 
 
 def combine(*results):
-    """(ok, the first failure's detail, or the last detail) of several (ok, detail)."""
+    """(ok, the first failure's detail, or every non-empty detail joined) of several (ok, detail)."""
     failed = [detail for ok, detail in results if not ok]
-    return not failed, failed[0] if failed else results[-1][1]
+    return not failed, failed[0] if failed else "; ".join(detail for _, detail in results if detail)
 
 
 def git(*args):
@@ -123,11 +121,28 @@ def git(*args):
     return change.checked_git(ROOT, *args)
 
 
+def load_x():
+    """The task runner X_SCRIPT as a module, for the checks that share its functions (`image`, the tool test
+    discovery)."""
+    loader = importlib.machinery.SourceFileLoader("x_script", str(X_SCRIPT))
+    spec = importlib.util.spec_from_loader("x_script", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
 # ---------------------------------------------------------------- failures
 
 def first_failure(failures):
     """The detail of a check with FAILURES: the first, and how many more."""
     return failures[0] + (f" (+{len(failures) - 1} more)" if len(failures) > 1 else "") if failures else ""
+
+
+def reported(log, failures, lines):
+    """(ok, detail) of a check with FAILURES; LINES and the failures go to LOG."""
+    with open(log, "a") as f:
+        f.write("\n".join([*lines, *failures]) + "\n")
+    return not failures, first_failure(failures)
 
 
 # ---------------------------------------------------------------- statement 4
@@ -264,10 +279,22 @@ def outcome(check, tier, the_change):
 
 def allow_list_flags(base):
     """Each change to an allow-list of a workspace (workspace.allow_list_changes) since the commit BASE, as
-    `<workspace directory>: <change>`, the root workspace's as `.`: a flag for the review, not a failure. The
-    workspaces are those of the working tree and those of BASE, so one the change deletes or moves shows too."""
+    `<workspace directory>: <added|removed> <list>: <entry>`, the root workspace's as `.`, the list named by its key in
+    the workspace data (ALLOW_LIST_KEYS): a flag for the review, not a failure. The workspaces are those of the working
+    tree and those of BASE, so one the change deletes or moves shows too."""
     dirs = sorted({*workspace.discover(ROOT), *workspace.discover_at(ROOT, base)})
-    return [f"{ws_dir or '.'}: {line}" for ws_dir in dirs for line in workspace.allow_list_changes(ROOT, ws_dir, base)]
+    return [f"{ws_dir or '.'}: {data_key(line)}" for ws_dir in dirs
+            for line in workspace.allow_list_changes(ROOT, ws_dir, base)]
+
+
+ALLOW_LIST_KEYS = {"coverage_exempt": "coverage-exempt", "boot": "boot"}  # an allow-list -> its key in the data
+
+
+def data_key(line):
+    """The line `<added|removed> <field>: <entry>` of workspace.allow_list_changes, its field as its key in the data."""
+    action, rest = line.split(" ", 1)
+    field, entry = rest.split(": ", 1)
+    return f"{action} {ALLOW_LIST_KEYS[field]}: {entry}"
 
 
 def summary_text(commit, clean, results, flags=()):
@@ -296,9 +323,10 @@ def arguments(argv):
     parser = Arguments(prog="gate", description="The checks that must hold for a tree to land.")
     parser.add_argument("--tier", required=True, choices=TIERS)
     parser.add_argument("--base", help="the commit the change is measured from (default: the merge base with origin/main)")
-    parser.add_argument("--plan", nargs="+", default=[], metavar="FILE", help="the plan files (task and feature tiers)")
+    parser.add_argument("--plan", nargs="+", default=[], metavar="FILE",
+                        help="the feature plan (task and feature tiers) or the milestone file (milestone tier); required")
     args = parser.parse_args(argv)
-    if args.tier in PLAN_TIERS and not args.plan:
+    if not args.plan:
         sys.exit("gate: no --plan")
     return args
 
@@ -325,15 +353,6 @@ def write_summary(text):
         sys.exit(f"gate: {e.filename}: {e.strerror}")
 
 
-def free_gb(path):
-    """The whole gigabytes available to the user on the filesystem of PATH (its nearest existing ancestor)."""
-    path = pathlib.Path(path)
-    while not path.exists():
-        path = path.parent
-    st = os.statvfs(path)
-    return st.f_bavail * st.f_frsize // GB
-
-
 def on_sigterm(signum, _frame):
     """SIGTERM ends the run as SystemExit with 128 + SIGNUM, so the finally of the running check still runs (the
     generated-files check puts the tree back in one)."""
@@ -352,7 +371,7 @@ def main(argv):
 
 def run_gate(argv):
     """The exit code of the gate run ARGV. A wrong argument, an unknown base, a failed
-    git command, a logs directory that can't be made, malformed workspace data, and a full disk are one line on stderr,
+    git command, a logs directory that can't be made, and malformed workspace data are one line on stderr,
     exit 1, before any check is asked and before a summary is written; a wrong argument also before the old summary is
     removed. A git command that fails after the checks is the same line, and no summary is written: the run has no
     result; so is a summary that can't be written."""
@@ -366,8 +385,6 @@ def run_gate(argv):
         the_change = change.Change.compute(ROOT, change.default_base(ROOT) if args.base is None else args.base,
                                            plans=args.plan)
         flags = allow_list_flags(the_change.base)
-        if (free := free_gb(TARGET)) < DISK_FLOOR:
-            sys.exit(f"gate: disk too full: {free} GB free, a gate needs about {DISK_FLOOR} GB")
         commit, clean = git("rev-parse", "HEAD").strip(), is_clean()
         results = []
         for check in checks():

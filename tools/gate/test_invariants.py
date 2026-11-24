@@ -182,7 +182,7 @@ class FindingClassTest(unittest.TestCase):
     def test_lint4_11_entry_without_site(self):
         _, _, findings = run("entry-without-site")
         self.assertEqual(findings, ["specs/architecture/design.md:4: design entry `built-entry` has no site in product code"])
-        self.assertEqual(scan("entry-without-site").entries, 2)  # the planned entry counts, the Limits bullet does not
+        self.assertEqual(scan("entry-without-site").entries, 1)  # the planned draft is not read, the Limits bullet no entry
 
     def test_lint4_12_comment_site_and_numbered_heading(self):
         self.assertEqual(invariants.check(DATA / "comment-site-numbered"),
@@ -288,6 +288,22 @@ class InputsTest(unittest.TestCase):
             self.assertEqual(features, {"crates/n": frozenset()})
             self.assertEqual(invariants.check(root), (True, "0 compile-time, 0 named, 0 entries",
                                                       "0 compile-time, 0 named, 0 entries"))
+
+    def test_a_planned_draft_is_no_design_the_scan_reads(self):
+        """specs/planned/ holds drafts that aren't built: their entries need no site, and a site can't rest on one."""
+        planned = "# Draft\n\n## Invariants not enforced by types\n- **`draft-only`**: not built yet.\n"
+        site = "pub fn f() {\n    // invariant-not-enforced: draft-only (rests on a draft)\n    g();\n}\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for path, text in (("Cargo.toml", '[workspace]\nmembers = ["crates/n"]\n'),
+                               ("crates/n/Cargo.toml", '[package]\nname = "n"\n'), ("crates/n/src/lib.rs", site),
+                               ("specs/planned/m/draft.md", planned), ("specs/architecture/a.md", "# a\n")):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text)
+            self.assertEqual(sorted(invariants.inputs(root)[1]), ["specs/architecture/a.md"])
+            ok, _, text = invariants.check(root)
+            self.assertEqual((ok, text), (False, "crates/n/src/lib.rs:2: invariant id `draft-only` has no entry in a "
+                                                 "design's \"Invariants not enforced by types\""))
 
     def test_the_firmware_workspace_is_product_code_and_its_readme_a_built_design(self):
         readme = "# fw\n\n## Invariants not enforced by types\n- **`fw-once`**: called once.\n"

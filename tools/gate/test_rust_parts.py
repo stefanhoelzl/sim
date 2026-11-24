@@ -200,5 +200,51 @@ class SelectionTest(Parts):
         self.assertFalse(self.calls("empty"))
 
 
+class DocExamplesTest(Parts):
+    """The Markdown examples run as the doctests of the workspace data's `doc-examples` crate (gate-tiers.md, "What
+    moves to `legacy/tools/`"): at the task tier when the change holds docs, always at the feature and milestone
+    tiers; without such a crate they skip with `no doc-examples crate`."""
+
+    def name_examples_crate(self, crate):
+        manifest = self.root / "Cargo.toml"
+        text = manifest.read_text()
+        self.assertIn('coverage-exempt = ["fx-tool"]\n', text)
+        manifest.write_text(text.replace('coverage-exempt = ["fx-tool"]\n',
+                                         f'coverage-exempt = ["fx-tool"]\ndoc-examples = "{crate}"\n'))
+
+    def doctested(self, ws_dir, members):
+        return self.union(self.calls(ws_dir, "test"), members)
+
+    def test_a_docs_change_at_the_task_tier_runs_the_examples_crate(self):
+        self.name_examples_crate("fx-tool")
+        ok, detail = self.run_check("doctests", "task", "docs/guide.md")
+        self.assertEqual((ok, detail), (True, ""))
+        self.assertEqual(self.doctested("", ROOT_CRATES), {"fx-tool"})
+        self.assertEqual(self.calls("fw"), [])
+
+    def test_a_task_without_docs_runs_only_the_touched_crates(self):
+        self.name_examples_crate("fx-tool")
+        self.passes("doctests", "task", "crates/fx-io/src/lib.rs")
+        self.assertEqual(self.doctested("", ROOT_CRATES), IO_TOUCHED)
+
+    def test_the_feature_and_milestone_tiers_always_run_the_examples_crate(self):
+        self.name_examples_crate("fx-tool")
+        for tier in ("feature", "milestone"):
+            with self.subTest(tier=tier):
+                self.passes("doctests", tier, "crates/fx-io/src/lib.rs")
+                self.assertEqual(self.doctested("", ROOT_CRATES), ROOT_TESTED | {"fx-tool"})
+                self.assertEqual(self.doctested("fw", FW_CRATES), FW_TESTED)
+
+    def test_without_an_examples_crate_a_docs_only_task_skips_naming_it(self):
+        self.assertEqual(self.skips("doctests", "task", "docs/guide.md"), "no doc-examples crate")
+        self.assertEqual(self.skips("doctests", "task", "tools/gate/gate.py"), "no touched crate with tests")
+
+    def test_without_an_examples_crate_the_other_doctests_run_and_say_so(self):
+        ok, detail = self.run_check("doctests", "feature", "crates/fx-io/src/lib.rs")
+        self.assertEqual((ok, detail), (True, "skipped: no doc-examples crate"))
+        ok, detail = self.run_check("doctests", "task", "crates/fx-io/src/lib.rs")
+        self.assertEqual((ok, detail), (True, ""))
+
+
 if __name__ == "__main__":
     unittest.main()

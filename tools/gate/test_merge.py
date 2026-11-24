@@ -1,4 +1,5 @@
-"""`./x merge` on a real git repository with a bare local remote as origin; the gate is a stand-in."""
+"""`./x merge`'s merge step (x's `merge`) on a real git repository with a bare local remote as origin, the gate a stand-in;
+and the lock around it (x's `merge_code`) beyond the oracle tests of test_native_tools.py, with stand-ins of `ch`."""
 import contextlib, importlib.machinery, importlib.util, io, pathlib, signal, subprocess, sys, tempfile, unittest
 from unittest import mock
 
@@ -67,14 +68,43 @@ class MergeTest(unittest.TestCase):
             (self.work / "new.txt").unlink(missing_ok=True)
         self.assertEqual(self.main(), self.start)
 
-    def test_behind_main_is_refused_before_the_gate(self):
-        self.commit(self.work, "b.txt", "change")
-        self.commit(self.other, "c.txt", "other")
+    def test_main_that_moved_comes_in_before_the_gate(self):
+        topic = self.commit(self.work, "b.txt", "change")
+        moved = self.commit(self.other, "c.txt", "other")
+        git(self.other, "push", "-q", "origin", "main")
+        seen = []
+
+        def gate():
+            seen.append(git(self.work, "rev-parse", "HEAD"))
+            return 0
+
+        code, line = self.merge(gate)
+        self.assertEqual((code, line), (0, f"merged {seen[0]}"))
+        self.assertEqual(self.main(), seen[0])
+        for commit in (topic, moved):
+            git(self.work, "merge-base", "--is-ancestor", commit, seen[0])
+
+    def test_a_conflict_with_main_refuses_before_the_gate_and_leaves_the_branch_as_it_was(self):
+        topic = self.commit(self.work, "a.txt", "mine")
+        self.commit(self.other, "a.txt", "theirs")
         git(self.other, "push", "-q", "origin", "main")
         moved = self.main()
         code, line = self.merge(lambda: self.fail("the gate ran"))
-        self.assertEqual((code, line), (1, "merge refused: HEAD does not contain origin/main; sync first"))
+        self.assertEqual(code, 1)
+        self.assertRegex(line, r"^merge refused: origin/main does not merge cleanly \(.*\); the branch is as it was$")
+        self.assertEqual((git(self.work, "rev-parse", "HEAD"), git(self.work, "status", "--porcelain")), (topic, ""))
+        self.assertFalse((self.work / ".git/MERGE_HEAD").exists())
         self.assertEqual(self.main(), moved)
+
+    def test_a_conflict_whose_abort_fails_says_so(self):
+        self.commit(self.work, "a.txt", "mine")
+        self.commit(self.other, "a.txt", "theirs")
+        git(self.other, "push", "-q", "origin", "main")
+        with self.failing("merge", 2):
+            code, line = self.merge(lambda: self.fail("the gate ran"))
+        self.assertEqual((code, line), (1, "merge refused: origin/main does not merge cleanly, and git merge --abort "
+                                           "failed: fatal: broken"))
+        git(self.work, "merge", "--abort")
 
     def test_a_failed_gate_pushes_nothing(self):
         self.commit(self.work, "b.txt", "change")
@@ -113,7 +143,7 @@ class MergeTest(unittest.TestCase):
 
         code, line = self.merge(gate)
         self.assertEqual(code, 1)
-        self.assertRegex(line, r"^merge refused: push failed: .*; sync, gate, try again$")
+        self.assertRegex(line, r"^merge refused: push failed: .*; ./x merge again$")
         self.assertNotEqual(self.main(), git(self.work, "rev-parse", "HEAD"))
 
     def test_a_failed_fetch_is_refused(self):
@@ -156,16 +186,16 @@ class MergeTest(unittest.TestCase):
         self.commit(self.work, "b.txt", "change")
         self.refused_before_the_gate("status", None, "merge refused: git status failed: fatal: broken")
 
-    def test_a_failed_merge_base_is_refused(self):
+    def test_a_git_merge_that_fails_before_it_starts_is_refused(self):
         self.commit(self.work, "b.txt", "change")
-        self.refused_before_the_gate("merge-base", None, "merge refused: git merge-base failed: fatal: broken")
+        self.refused_before_the_gate("merge", None, "merge refused: git merge failed: fatal: broken")
 
     def test_a_git_failure_after_the_gate_pushes_nothing(self):
         for word, line in (("status", "merge refused: git status failed: fatal: broken"),
                            ("rev-parse", "merge refused: git rev-parse failed: fatal: broken")):
             with self.subTest(word=word):
                 self.commit(self.work, f"{word}.txt", "change")
-                with self.failing(word, 2):
+                with self.failing(word, 3):  # the third look at the tree: after the merge of main and the gate
                     self.assertEqual(self.merge(), (1, line))
                 self.assertEqual(self.main(), self.start)
 
@@ -193,8 +223,9 @@ class MergeTest(unittest.TestCase):
             self.assertEqual((kw["stdin"], kw["timeout"]), (subprocess.DEVNULL, x.GIT_TIMEOUT))
 
     def x_merge(self, gate_exit):
-        """`./x merge` through main on the repository of the test: (exit code, line, the argvs of the gate's processes).
-        The gate's process is a stand-in exiting with GATE_EXIT; merge's own git commands run."""
+        """The merge step `./x merge-step specs/m.md` (what `./x merge` runs under the lock) through main on the
+        repository of the test: (exit code, line, the argvs of the gate's processes). The gate's process is a stand-in
+        exiting with GATE_EXIT; merge's own git commands run."""
         argvs, out, real_popen = [], io.StringIO(), subprocess.Popen
 
         def popen(argv, *a, **kw):
@@ -209,7 +240,7 @@ class MergeTest(unittest.TestCase):
             self.addCleanup(signal.signal, sig, signal.getsignal(sig))
         with mock.patch.object(x, "ROOT", self.work), mock.patch.object(x.subprocess, "Popen", popen), \
                 mock.patch.object(x, "polite_memory_bytes", return_value=1 << 34), \
-                mock.patch.object(sys, "argv", ["x", "merge"]), contextlib.redirect_stdout(out), \
+                mock.patch.object(sys, "argv", ["x", x.MERGE_STEP, "specs/m.md"]), contextlib.redirect_stdout(out), \
                 self.assertRaises(SystemExit) as done:
             x.main()
         return done.exception.code, out.getvalue().strip(), argvs
@@ -219,14 +250,75 @@ class MergeTest(unittest.TestCase):
         code, line, argvs = self.x_merge(1)
         self.assertEqual((code, line), (1, "merge refused: gate failed (exit 1); nothing pushed"))
         self.assertEqual(len(argvs), 1)
-        self.assertEqual(argvs[0][-7:], ["uv", "run", "--no-project", "--script",
-                                         str(self.work / "tools/gate/gate.py"), "--tier", "milestone"])
+        self.assertEqual(argvs[0][-9:], ["uv", "run", "--no-project", "--script",
+                                         str(self.work / "tools/gate/gate.py"), "--tier", "milestone", "--plan",
+                                         "specs/m.md"])
         self.assertEqual(self.main(), self.start)
 
     def test_x_merge_pushes_after_a_green_gate(self):
         head = self.commit(self.work, "b.txt", "change")
         self.assertEqual(self.x_merge(0)[:2], (0, f"merged {head}"))
         self.assertEqual(self.main(), head)
+
+
+class LockTest(unittest.TestCase):
+    """x's `merge_code` in this process, ROOT a temporary directory, with a stand-in `ch` first on PATH that never
+    starts the merge step the way a lock refusal does (the waiting and the merge under the lock are
+    test_native_tools.py's)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):  # run_container sets its handlers
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+
+    def ch(self, body):
+        """The stand-in `ch`: a Python script with BODY, its arguments in `args` and the wrapper's status file (the
+        argument after `sh -c <wrapper> sh`) in `status`."""
+        path = self.bin / "ch"
+        path.write_text(f"#!{sys.executable}\nimport sys, time\nargs = sys.argv[1:]\n"
+                        f"status = args[args.index('--') + 5]\n{body}\n")
+        path.chmod(0o755)
+
+    def merge_code(self, *argv):
+        """(exit code, stdout) of merge_code(ARGV)."""
+        out = io.StringIO()
+        with mock.patch.object(x, "ROOT", self.root), contextlib.redirect_stdout(out), \
+                mock.patch.dict(x.os.environ, {"PATH": f"{self.bin}{x.os.pathsep}{x.os.environ['PATH']}"}):
+            code = x.merge_code(list(argv))
+        return code, out.getvalue()
+
+    def test_a_ch_error_other_than_a_held_lock_refuses_at_once_in_one_line(self):
+        self.ch('print(\'{"error": "usage: ch lock run <name>", "exitCode": 2}\', file=sys.stderr)\nsys.exit(2)')
+        with mock.patch.object(x.time, "sleep") as sleep:
+            self.assertEqual(self.merge_code("m.md"), (1, "merge refused: lock main-merge not taken: usage: ch lock run "
+                                                          "<name>\n"))
+        sleep.assert_not_called()
+
+    def test_a_ch_that_never_starts_the_merge_refuses_in_one_line(self):
+        self.ch("time.sleep(30)")
+        with mock.patch.object(x, "LOCK_START_TIMEOUT", 0.5):
+            self.assertEqual(self.merge_code("m.md"), (1, "merge refused: lock main-merge not taken: `ch lock run` did "
+                                                          "not start the merge within 0.5 s\n"))
+
+    def test_a_merge_step_without_an_exit_status_refuses_in_one_line(self):
+        self.ch("open(status, 'w').close()")
+        self.assertEqual(self.merge_code("m.md"), (1, "merge refused: the merge step ended without an exit status\n"))
+
+    def test_a_target_that_is_a_file_refuses_in_one_line(self):
+        self.ch("sys.exit(0)")
+        (self.root / "target").write_text("")
+        self.assertEqual(self.merge_code("m.md"), (1, f"merge refused: lock main-merge not taken: {self.root / 'target'}"
+                                                      f": File exists\n"))
+
+    def test_a_merge_without_its_milestone_file_or_with_two_is_a_usage_error(self):
+        for argv in ((), ("a.md", "b.md")):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(self.merge_code(*argv), (1, ""))
+            self.assertEqual(err.getvalue(), "x merge: usage: ./x merge MILESTONE_FILE\n")
 
 
 class CommandsTest(unittest.TestCase):

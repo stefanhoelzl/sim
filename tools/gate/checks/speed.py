@@ -21,7 +21,6 @@ TARGETS = "Targets:"  # the label of the line of a milestone's file that names i
 CACHEGRIND_ARGS = ("--tool=cachegrind", "--cache-sim=yes")
 REPEATS = 3  # runs of each workload per binary in the wall clock A/B
 RUN_TIMEOUT = cgprofile.CALLGRIND_TIMEOUT  # seconds, of one cachegrind or wall clock run
-GIT_TIMEOUT = change.GIT_TIMEOUT
 
 
 # ---------------------------------------------------------------- what a tier covers
@@ -58,7 +57,13 @@ def targets_file(plans):
     return None
 
 
+NO_RUNNER = change.Skip("no perf runner")  # no workspace has a perf runner
+NO_RUNNER_TOUCHED = change.Skip("no runner touched")  # runners exist, the tier selects none
+
+
 def speed_covers(tier, the_change):
+    if not cgprofile.runners(ROOT):
+        return NO_RUNNER
     if tier == "milestone":
         path = targets_file(the_change.plans)
         if path is None:
@@ -66,22 +71,26 @@ def speed_covers(tier, the_change):
         return lambda log: run_targets(log, path)
     selected = selected_runners(tier, the_change.paths)
     if not selected:
-        return change.Skip("no perf runner's crates changed" if tier == "task" else "no workspace changed")
+        return NO_RUNNER_TOUCHED
     return lambda log: run_baseline(log, selected)
 
 
 def cache_misses_covers(tier, the_change):
     if tier == "task":
         return change.Skip("cache misses are reported at the feature and milestone tiers")
+    if not cgprofile.runners(ROOT):
+        return NO_RUNNER
     selected = selected_runners(tier, the_change.paths)
     if not selected:
-        return change.Skip("no workspace changed")
+        return NO_RUNNER_TOUCHED
     return lambda log: run_cache_misses(log, selected)
 
 
 def wall_clock_covers(tier, the_change):
     if tier != "milestone":
         return change.Skip("the wall clock A/B runs at the milestone tier")
+    if not cgprofile.runners(ROOT):
+        return NO_RUNNER
     return lambda log: run_wall_clock(log, the_change.base)
 
 
@@ -96,13 +105,6 @@ def measured(log, selected):
     """{runner: {figure: Ir per iteration}} of the runners SELECTED, built in ROOT."""
     binaries = cgprofile.build_runners(log, ROOT, selected)
     return cgprofile.measure_costs(binaries, scratch(log, "callgrind"))
-
-
-def reported(log, failures, lines):
-    """(ok, detail) of FAILURES; LINES and the failures go to LOG."""
-    with open(log, "a") as f:
-        f.write("\n".join([*lines, *failures]) + "\n")
-    return not failures, gate.first_failure(failures)
 
 
 def baseline_figures(selected):
@@ -128,13 +130,13 @@ def run_baseline(log, selected):
     """Each figure of the runners SELECTED against its baseline figure (cgprofile.compare)."""
     expected, failure = baseline_figures(selected)
     if failure:
-        return reported(log, [failure], [])
+        return gate.reported(log, [failure], [])
     try:
         costs = cgprofile.flat(measured(log, selected))
     except RuntimeError as e:
-        return reported(log, [str(e)], [])
+        return gate.reported(log, [str(e)], [])
     failures, table = cgprofile.compare(expected, costs)
-    return reported(log, failures, ["figure\tbaseline\ttree\tchange", *table])
+    return gate.reported(log, failures, ["figure\tbaseline\ttree\tchange", *table])
 
 
 def target_failures(targets, costs):
@@ -158,14 +160,14 @@ def run_targets(log, path):
     """Every runner's figures against the targets file PATH (relative to ROOT): `{"figures": {runner: {figure: highest
     Ir per iteration}}}`."""
     if not (ROOT / path).is_file():
-        return reported(log, [f"the targets file {path} does not exist"], [])
+        return gate.reported(log, [f"the targets file {path} does not exist"], [])
     targets = cgprofile.flat(json.loads((ROOT / path).read_text())["figures"])
     try:
         costs = cgprofile.flat(measured(log, cgprofile.runners(ROOT)))
     except RuntimeError as e:
-        return reported(log, [str(e)], [])
+        return gate.reported(log, [str(e)], [])
     failures, table = target_failures(targets, costs)
-    return reported(log, failures, ["figure\ttarget\ttree", *table])
+    return gate.reported(log, failures, ["figure\ttarget\ttree", *table])
 
 
 # ---------------------------------------------------------------- cache misses
@@ -193,16 +195,11 @@ def run_cache_misses(log, selected):
         owner, _, _ = cgprofile.runner_workloads(binaries.values())
         lines = [cachegrind_summary(binary, w, out_dir / f"{w.replace('/', '_')}.cg") for w, binary in owner.items()]
     except RuntimeError as e:
-        return reported(log, [str(e)], [])
-    return reported(log, [], lines)
+        return gate.reported(log, [str(e)], [])
+    return gate.reported(log, [], lines)
 
 
 # ---------------------------------------------------------------- wall clock A/B
-
-def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                          check=True, timeout=GIT_TIMEOUT)
-
 
 def wall_seconds(binary, workload):
     """The wall clock seconds of one run of WORKLOAD on BINARY; a RuntimeError when it fails."""
@@ -239,20 +236,33 @@ def workloads(log, root):
 
 def run_wall_clock(log, base):
     """Every runner built from HEAD in ROOT and from the commit BASE in a temporary worktree of its own (outside ROOT,
-    its target directory inside it), both removed after; their workloads run interleaved (interleaved)."""
+    its target directory inside it), both removed after; their workloads run interleaved (interleaved). A failure of
+    the run comes first in the detail, a failure of the removal after it, so the removal never hides the cause."""
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="sim-gate-ab-"))
-    tree = tmp / "tree"
+    tree, failures, lines = tmp / "tree", [], []
     try:
-        git("worktree", "add", "--detach", "--quiet", str(tree), base)
+        change.checked_git(ROOT, "worktree", "add", "--detach", "--quiet", str(tree), base)
         lines = interleaved(workloads(log, tree), workloads(log, ROOT))
-    except RuntimeError as e:
-        return reported(log, [str(e)], [])
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, change.GitError) as e:
+        failures.append(str(e))
     finally:
-        subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=ROOT, stdin=subprocess.DEVNULL,
-                       capture_output=True, timeout=GIT_TIMEOUT)
-        shutil.rmtree(tmp, ignore_errors=True)
-        git("worktree", "prune")
-    return reported(log, [], lines)
+        failures += removal_failures(tmp)
+    return gate.reported(log, failures, lines)
+
+
+def removal_failures(tmp):
+    """Remove the temporary directory TMP with the worktree in it, and git's record of that worktree (`worktree
+    prune` drops the record of a worktree whose directory is gone); the failures, each one line."""
+    failures = []
+    try:
+        shutil.rmtree(tmp)
+    except OSError as e:
+        failures.append(f"the base worktree {tmp} is left: {e.strerror or e}")
+    try:
+        change.checked_git(ROOT, "worktree", "prune")
+    except change.GitError as e:
+        failures.append(str(e))
+    return failures
 
 
 CHECKS = [change.Check("speed", 5, speed_covers), change.Check("cache-misses", 5, cache_misses_covers),

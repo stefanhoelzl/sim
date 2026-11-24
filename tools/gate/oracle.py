@@ -57,10 +57,8 @@ def git(root, *args):
 
 
 def checked_git(root, *args):
-    code, out = git(root, *args)
-    if code:
-        raise change.GitError(f"git {args[0]} failed: exit {code}")
-    return out
+    """Stdout of git ARGS in ROOT with literal pathspecs (change.checked_git); a GitError when it fails."""
+    return change.checked_git(root, *args, env=LITERAL)
 
 
 def nul_paths(out):
@@ -102,26 +100,33 @@ def line_failures(root, plan, line):
 
 
 def plan_failures(root, plan, base, tier):
-    """The failures of one plan file: it is missing, at the task tier a commit of BASE..HEAD changes it, and those of
-    each of its lines."""
+    """(the failures of one plan file, the number of its `Oracle tests:` lines): it is missing, at the task tier a
+    commit of BASE..HEAD changes it, it has no line (R58), and those of each of its lines."""
     text = read(root, plan)
     if text is None:
-        return [f"{plan}: no such plan file"]
-    out = []
+        return [f"{plan}: no such plan file"], 0
+    out, lines = [], parse_plan(text)
     if tier == "task" and nul_paths(checked_git(root, "diff-tree", "-r", "-z", "--name-only", "--no-renames", base,
                                                 "HEAD", "--", plan)):
         out.append(f"{plan}: the task's commits {base[:12]}..HEAD change the plan")
-    for line in parse_plan(text):
+    if not lines:
+        out.append(f"no oracle tests in {plan}")
+    for line in lines:
         out += line_failures(root, plan, line)
-    return out
+    return out, len(lines)
 
 
 def check(root, plans, base, tier):
-    """The failures of the oracle check, each one line; empty when it passes. PLANS: the repository-relative plan files
-    (at the milestone tier the milestone's files, whose `Plan:` lines name the plans), read from the worktree ROOT;
-    BASE: the commit of the run's base; TIER: `task`, `feature`, or `milestone`."""
+    """The failures of the oracle check, each one line; empty when it passes (checked)."""
+    return checked(root, plans, base, tier)[0]
+
+
+def checked(root, plans, base, tier):
+    """(the failures of the oracle check, each one line, the number of `Oracle tests:` lines checked). PLANS: the
+    repository-relative plan files (at the milestone tier the milestone's files, whose `Plan:` lines name the plans),
+    read from the worktree ROOT; BASE: the commit of the run's base; TIER: `task`, `feature`, or `milestone`."""
     change.checked_git(root, "update-index", "-q", "--refresh", codes=(0, 1))  # a file only touched isn't a change
-    failures, files = [], list(plans)
+    failures, files, count = [], list(plans), 0
     if tier == "milestone":
         files = []
         for milestone in plans:
@@ -131,5 +136,7 @@ def check(root, plans, base, tier):
             else:
                 files += milestone_plans(text)
     for plan in files:
-        failures += plan_failures(root, plan, base, tier)
-    return failures
+        found, lines = plan_failures(root, plan, base, tier)
+        failures += found
+        count += lines
+    return failures, count

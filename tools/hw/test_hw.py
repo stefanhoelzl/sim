@@ -246,7 +246,7 @@ class XHwTest(unittest.TestCase):
     def start_waiting(self):
         """A running `./x hw` whose command has started, with its pid in <name>.pid of the fake podman, and waits for
         $FAKE_STATE/go without a bound; the cleanup touches go and waits for x. The wait for the start has no deadline
-        either: x ends at HW_START_TIMEOUT when the command does not start, and the poll sees that."""
+        either: x ends at LOCK_START_TIMEOUT when the command does not start, and the poll sees that."""
         go, started = self.state / "go", self.state / "started"
         # One process without children, so that a kill of its group leaves no orphan behind (test_a_terminated_call_...)
         proc = self.start("hw", PY, "-c", f"import os, pathlib, time\npathlib.Path('{started}.part').write_text("
@@ -297,10 +297,10 @@ class XHwTest(unittest.TestCase):
         self.assertEqual((code, err), (0, "ch: lock fw-probe taken\nfrom-the-command\n"))
 
     def assert_ended_at_the_start_deadline(self, ch_body):
-        """`./x hw true` with HW_START_TIMEOUT 0.5 s and a `ch` that runs ch_body (Python) without starting the
+        """`./x hw true` with LOCK_START_TIMEOUT 0.5 s and a `ch` that runs ch_body (Python) without starting the
         command: one line, exit 1, ch reaped, no container, no status directory."""
         adopt_orphans(self)
-        self.set_x_constant("HW_START_TIMEOUT", "30", "0.5")
+        self.set_x_constant("LOCK_START_TIMEOUT", "30", "0.5")
         write_tool(self.bin / "ch", f"#!{PY}\nimport os, time\n{ch_body}\n")
         code, _out, err = self.x("hw", "true")
         self.assertEqual((code, err.splitlines()), (1, ["x hw: `ch lock run` did not start the command within 0.5 s"]))
@@ -331,7 +331,7 @@ class XHwTest(unittest.TestCase):
         self.addCleanup(lambda: pids.exists() and alive(ch := int(pids.read_text())) and os.kill(ch, signal.SIGKILL))
         proc = self.start("hw", "true")
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        while not pids.exists():  # no deadline of its own: x ends at HW_START_TIMEOUT if ch never writes it
+        while not pids.exists():  # no deadline of its own: x ends at LOCK_START_TIMEOUT if ch never writes it
             self.assertIsNone(proc.poll())
             time.sleep(0.02)
         proc.send_signal(signal.SIGTERM)
