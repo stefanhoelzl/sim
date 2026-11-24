@@ -1,0 +1,2 @@
+# The packages the tests of tools/hw import (x test_packages); their versions are those of env/python-requirements.lock.
+pyusb

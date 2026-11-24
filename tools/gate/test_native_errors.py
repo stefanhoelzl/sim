@@ -1,5 +1,6 @@
-"""The error paths of `./x tools` and `./x cargo` that test_native.py and test_native_unicorn.py leave out, the CPU
-weight's conversion, the cargo registry's path, and the lock of the Unicorn build."""
+"""The error paths of `./x tools` and `./x cargo` that test_native.py, test_native_unicorn.py, and
+test_native_tools.py leave out, the CPU weight's conversion, the cargo registry's path, and the lock of the Unicorn
+build."""
 import contextlib, errno, hashlib, importlib.machinery, importlib.util, io, os, pathlib, subprocess, tarfile, tempfile
 import threading, unittest, zipfile
 from unittest import mock
@@ -207,6 +208,85 @@ class ToolsOrderTest(unittest.TestCase):
             install.assert_not_called()
             self.assertEqual((cache / "bin/mold").read_text(), "old\n")
             self.assertFalse((cache / "vale").exists())
+
+
+class ArchiveErrorTest(unittest.TestCase):
+    """The unpacking and build errors of the toolchains (test_native_tools.py has the rest): each ends the process
+    with one line and leaves no directory behind."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = pathlib.Path(tmp.name)
+
+    def refusal(self, call, *args):
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            call(*args)
+        msg = cm.exception.code
+        self.assertIsInstance(msg, str)
+        self.assertNotIn("\n", msg)
+        return msg
+
+    def test_an_archive_that_cant_be_unpacked_is_one_line(self):
+        bad = self.base / "bad.tar.xz"
+        bad.write_bytes(b"not an archive")
+        self.assertIn("qemu-src", self.refusal(x.unpack_tar, "qemu-src", bad, self.base / "into"))
+        bad_zip = self.base / "bad.zip"
+        bad_zip.write_bytes(b"not a zip")
+        self.assertIn("berkeley-softfloat", self.refusal(x.unpack_zip, "berkeley-softfloat", bad_zip, self.base / "z"))
+
+    def test_an_archive_with_another_number_of_top_directories_is_one_line(self):
+        two = self.base / "two.tar"
+        with tarfile.open(two, "w") as tar:
+            for name in ("a/", "b/"):
+                info = tarfile.TarInfo(name.rstrip("/"))
+                info.type = tarfile.DIRTYPE
+                tar.addfile(info)
+        self.assertIn("2 top entries", self.refusal(x.unpack_tar, "arm-gnu-toolchain", two, self.base / "into"))
+        lone = self.base / "lone.zip"
+        with zipfile.ZipFile(lone, "w") as z:
+            z.writestr("README", "a file, no directory\n")
+        self.assertIn("1 top entries", self.refusal(x.unpack_zip, "berkeley-testfloat", lone, self.base / "z"))
+
+    def test_a_link_to_an_absolute_path_is_unpacked_and_no_member_lands_outside(self):
+        """QEMU's source links roms/edk2/.../X11IncludeHack to /usr/include/X11; a member named outside the
+        destination still refuses."""
+        archive = self.base / "src.tar"
+        with tarfile.open(archive, "w") as tar:
+            link = tarfile.TarInfo("qemu-1/X11IncludeHack")
+            link.type, link.linkname = tarfile.SYMTYPE, "/usr/include/X11"
+            tar.addfile(link)
+        top = x.unpack_tar("qemu-src", archive, self.base / "into")
+        self.assertEqual(top, self.base / "into/qemu-1")
+        self.assertEqual(os.readlink(top / "X11IncludeHack"), "/usr/include/X11")
+        escaping = self.base / "escaping.tar"
+        with tarfile.open(escaping, "w") as tar:
+            info = tarfile.TarInfo("../outside")
+            tar.addfile(info, io.BytesIO(b""))
+        self.assertIn("qemu-src", self.refusal(x.unpack_tar, "qemu-src", escaping, self.base / "other"))
+        self.assertFalse((self.base / "outside").exists())
+
+    def test_a_step_that_cant_start_is_one_line(self):
+        log = self.base / "log"
+        with open(log, "w") as out, mock.patch.object(x.subprocess, "run", side_effect=OSError(errno.ENOENT, "gone")):
+            msg = self.refusal(x.run_step, "QEMU", "configure", ["./configure"], out, log)
+        self.assertEqual(msg, "x tools: QEMU: configure: gone")
+
+    def test_a_testfloat_build_without_its_program_is_one_line(self):
+        zips = []
+        for top in ("SoftFloat-3e", "TestFloat-3e"):
+            path = self.base / f"{top}.zip"
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr(f"{top}/build/Linux-x86_64-GCC/Makefile", "# fake\n")
+            zips.append(path)
+        entries = [{"name": "berkeley-softfloat", "version": "3e"}, {"name": "berkeley-testfloat", "version": "3e"}]
+        native = self.base / "native"
+        with mock.patch.object(x, "checked_downloads", return_value=(zips, entries)), \
+                mock.patch.object(x, "run_step"):  # every make succeeds and builds nothing
+            msg = self.refusal(x.build_testfloat, self.base / "dl", native, self.base / "bin")
+        self.assertIn("make wrote no testfloat_gen, see", msg)
+        self.assertEqual(sorted(p.name for p in native.iterdir() if p.is_dir()), [])
+        self.assertFalse((self.base / "bin").exists())
 
 
 if __name__ == "__main__":

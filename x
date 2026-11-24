@@ -4,13 +4,17 @@
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
   ./x tools                            install the native tools (mold, nextest, vale, ...) into ~/.cache/sim-dev/bin,
-                                       Vale's styles and dictionaries into ~/.cache/sim-dev/vale,
-                                       and build Unicorn's C library into ~/.cache/sim-dev/native/unicorn
+                                       Vale's styles and dictionaries into ~/.cache/sim-dev/vale, build Unicorn's
+                                       C library into ~/.cache/sim-dev/native/unicorn, and install the Arm GNU
+                                       toolchain and build QEMU and TestFloat into ~/.cache/sim-dev/native, their
+                                       programs linked from ~/.cache/sim-dev/bin
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x gate --tier T [--base REF] [--plan FILE...]
-                                       the checks that must hold for a tree to land; target/gate-summary.txt
+                                       the checks that must hold for a tree to land, natively in the scope of
+                                       ./x cargo; target/gate-summary.txt
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
-  ./x merge                            run the gate on this exact commit and push it to main as a fast-forward
+  ./x merge                            run the gate's milestone tier on this exact commit and push it to main as a
+                                       fast-forward
   ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the last review
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors gen --class C --count N --seed S   L1: generate vectors, run Unicorn + QEMU, store agreeing ones
@@ -377,37 +381,190 @@ def build_unicorn(src, dest, version):
 
 def build_unicorn_locked(src, dest, version):
     """build_unicorn's build, once its lock is held."""
-    log = dest.with_name(f"{dest.name}-build.log")
-    stage = pathlib.Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{dest.name}-new-"))
-    work = pathlib.Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{dest.name}-build-"))
-    try:
+    log = build_log(dest)
+    with scratch(dest, "new") as stage, scratch(dest, "build") as work, open(log, "w") as out:
         print(f"building Unicorn {version} into {dest}; cmake's output: {log}", flush=True)
-        with open(log, "w") as out:
-            for step, args in (("configure", ["-S", str(src), "-B", str(work), *UNICORN_FLAGS,
-                                              f"-DCMAKE_INSTALL_PREFIX={stage}"]),
-                               ("build", ["--build", str(work), "--parallel", str(polite_cpus())]),
-                               ("install", ["--install", str(work)])):
-                run_cmake(step, args, out, log)
+        for step, args in (("configure", ["-S", str(src), "-B", str(work), *UNICORN_FLAGS,
+                                          f"-DCMAKE_INSTALL_PREFIX={stage}"]),
+                           ("build", ["--build", str(work), "--parallel", str(polite_cpus())]),
+                           ("install", ["--install", str(work)])):
+            run_step("Unicorn", f"cmake {step}", ["cmake", *args], out, log)
         pc = stage / UNICORN_PC
         if not pc.is_file():
             sys.exit(f"x tools: Unicorn: cmake --install wrote no {UNICORN_PC}, see {log}")
         pc.write_text(pc.read_text().replace(str(stage), str(dest)))  # its libdir and includedir name the stage
         (stage / "VERSION").write_text(f"{version}\n")
         replace_dir(stage, dest)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-        shutil.rmtree(stage, ignore_errors=True)
 
 
-def run_cmake(step, args, out, log):
-    """cmake `args` at the lowest priority, its output into the open file `out`; a failure ends the process."""
+def build_log(dest):
+    """The log file of the build of `dest`, next to it."""
+    return dest.with_name(f"{dest.name}-build.log")
+
+
+@contextlib.contextmanager
+def scratch(dest, kind):
+    """A new temporary directory next to `dest` (the same file system, so a rename moves it into place), removed
+    with what is left in it at the end."""
+    path = pathlib.Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{dest.name}-{kind}-"))
     try:
-        code = subprocess.run([*POLITE_PREFIX, "cmake", *args], stdin=subprocess.DEVNULL, stdout=out,
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def run_step(what, step, argv, out, log, cwd=None):
+    """`argv` at the lowest priority in `cwd`, its output into the open file `out` (the file `log`); a failure ends
+    the process with one line naming `what`, the step, and the log."""
+    out.flush()
+    try:
+        code = subprocess.run([*POLITE_PREFIX, *map(str, argv)], cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
                               stderr=subprocess.STDOUT).returncode
     except OSError as e:
-        sys.exit(f"x tools: Unicorn: cmake {step}: {e.strerror or e}")
+        sys.exit(f"x tools: {what}: {step}: {e.strerror or e}")
     if code:
-        sys.exit(f"x tools: Unicorn: cmake {step} failed with exit code {code}, see {log}")
+        sys.exit(f"x tools: {what}: {step} failed with exit code {code}, see {log}")
+
+
+def unpack_tar(what, archive, into):
+    """The one top directory of the tar `archive`, unpacked below `into` with tarfile's `tar` filter: no member
+    lands outside `into`, and hard links become files linked within it. Not the `data` filter: QEMU's source holds a
+    symbolic link to an absolute path (roms/edk2/.../X11IncludeHack), which only links. An archive that can't be
+    unpacked or has another number of top directories ends the process with one line naming `what`."""
+    try:
+        with tarfile.open(archive) as tar:
+            tar.extractall(into, filter="tar")
+    except (OSError, tarfile.TarError) as e:
+        sys.exit(f"x tools: {what}: {archive}: {first_line(e)}")
+    return one_top(what, archive, into)
+
+
+def unpack_zip(what, archive, into):
+    """The one top directory of the zip `archive`, unpacked below `into` (zipfile drops absolute paths and `..`);
+    errors as unpack_tar."""
+    try:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(into)
+    except (OSError, zipfile.BadZipFile) as e:
+        sys.exit(f"x tools: {what}: {archive}: {first_line(e)}")
+    return one_top(what, archive, into)
+
+
+def one_top(what, archive, into):
+    """The one entry of the directory `into`, which must be a directory."""
+    tops = list(pathlib.Path(into).iterdir())
+    if len(tops) != 1 or not tops[0].is_dir() or tops[0].is_symlink():
+        sys.exit(f"x tools: {what}: {archive} holds {len(tops)} top entries, not one directory")
+    return tops[0]
+
+
+def first_line(error):
+    """The first line of the message of `error` (tarfile's open error lists every method it tried, one per line)."""
+    return (str(error).splitlines() or [type(error).__name__])[0]
+
+
+def stamped(dest, stamp, program):
+    """Whether `dest` holds `program` and its VERSION holds `stamp` and a newline."""
+    version = dest / "VERSION"
+    return (dest / program).exists() and version.is_file() and version.read_text() == f"{stamp}\n"
+
+
+def link_programs(bin_dir, programs):
+    """A symbolic link in `bin_dir` (created with its parents) to each of `programs`, named like it; a link or file of
+    that name is replaced."""
+    bin_dir = pathlib.Path(bin_dir)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for target in programs:
+        replace_file(bin_dir / target.name, lambda tmp, target=target: tmp.symlink_to(target))
+
+
+ARM, QEMU, SOFTFLOAT, TESTFLOAT = "arm-gnu-toolchain", "qemu-src", "berkeley-softfloat", "berkeley-testfloat"
+# The Containerfile's configure flags of QEMU: Arm system emulation (the L1 oracle on mps2-an505, ./x bench), TCG
+# plugins, no docs, and no -Werror for a newer host compiler.
+QEMU_FLAGS = ["--target-list=arm-softmmu", "--enable-plugins", "--disable-docs", "--disable-werror"]
+QEMU_PROGRAM = "bin/qemu-system-arm"
+TESTFLOAT_PROGRAM = "bin/testfloat_gen"
+BERKELEY_BUILD = "build/Linux-x86_64-GCC"  # the build directory of SoftFloat and TestFloat for this host
+NATIVE_BUILDS = [ARM, QEMU, SOFTFLOAT, TESTFLOAT]  # the downloads of install_arm_toolchain, build_qemu, build_testfloat
+
+
+def checked_downloads(dl, names):
+    """([the checked archive (checked_download) of each download], [its entry]) of the downloads NAMES of
+    env/versions.toml, in that order."""
+    entries = downloads(ROOT / "env/versions.toml", names)
+    return [checked_download(dl, d) for d in entries], entries
+
+
+def install_arm_toolchain(dl, native, bin_dir):
+    """`./x tools`: the Arm GNU toolchain from its archive in `dl` into `native/arm-gnu-toolchain-<version>/` (the tree
+    below the archive's top directory), each program of its bin/ linked from `bin_dir`. The archive's sha256 is
+    checked first; a matching VERSION unpacks nothing, else the new tree replaces the old whole."""
+    [archive], [d] = checked_downloads(dl, [ARM])
+    dest = pathlib.Path(native).absolute() / f"{ARM}-{d['version']}"
+    with dir_lock(dest, "Arm toolchain"):
+        if not stamped(dest, d["version"], "bin"):
+            print(f"unpacking the Arm GNU toolchain {d['version']} into {dest}", flush=True)
+            with scratch(dest, "new") as work:
+                top = unpack_tar(ARM, archive, work / "unpacked")
+                (top / "VERSION").write_text(f"{d['version']}\n")
+                replace_dir(top, dest)
+        link_programs(bin_dir, sorted((dest / "bin").iterdir()))
+
+
+def build_qemu(dl, native, bin_dir):
+    """`./x tools`: QEMU's `qemu-system-arm` built from its source archive in `dl` into `native/qemu-<version>/`,
+    linked from `bin_dir`. The archive's sha256 is checked first; a matching VERSION builds nothing. configure's
+    prefix is the destination and `make install` writes below a DESTDIR, so the build replaces the destination only
+    once complete; the tools' output goes to a log file next to it."""
+    [archive], [d] = checked_downloads(dl, [QEMU])
+    version, dest = d["version"], pathlib.Path(native).absolute() / f"qemu-{d['version']}"
+    with dir_lock(dest, "QEMU"):
+        if not stamped(dest, version, QEMU_PROGRAM):
+            log = build_log(dest)
+            with scratch(dest, "build") as work, open(log, "w") as out:
+                print(f"building QEMU {version} into {dest} (takes a while); the build's output: {log}", flush=True)
+                src, staged = unpack_tar(QEMU, archive, work / "src"), work / "install"
+                run_step("QEMU", "configure", ["./configure", f"--prefix={dest}", *QEMU_FLAGS], out, log, cwd=src)
+                run_step("QEMU", "make", ["make", f"-j{polite_cpus()}"], out, log, cwd=src)
+                run_step("QEMU", "make install", ["make", "install", f"DESTDIR={staged}"], out, log, cwd=src)
+                tree = staged / dest.relative_to(dest.anchor)
+                if not (tree / QEMU_PROGRAM).is_file():
+                    sys.exit(f"x tools: QEMU: make install wrote no {QEMU_PROGRAM}, see {log}")
+                (tree / "VERSION").write_text(f"{version}\n")
+                replace_dir(tree, dest)
+        link_programs(bin_dir, [dest / QEMU_PROGRAM])
+
+
+def build_testfloat(dl, native, bin_dir):
+    """`./x tools`: Berkeley TestFloat's `testfloat_gen` on SoftFloat with the Arm VFP NaNs, built from their zip
+    archives in `dl` into `native/testfloat-<version>/bin/`, linked from `bin_dir`. Both sha256 are checked first;
+    a VERSION naming both versions builds nothing. Failure and replacement as build_qemu."""
+    archives, entries = checked_downloads(dl, [SOFTFLOAT, TESTFLOAT])
+    stamp = " ".join(f"{d['name']}-{d['version']}" for d in entries)
+    dest = pathlib.Path(native).absolute() / f"testfloat-{entries[1]['version']}"
+    with dir_lock(dest, "TestFloat"):
+        if not stamped(dest, stamp, TESTFLOAT_PROGRAM):
+            log = build_log(dest)
+            with scratch(dest, "build") as work, open(log, "w") as out:
+                print(f"building TestFloat {entries[1]['version']} into {dest}; the build's output: {log}", flush=True)
+                soft, test = (unpack_zip(d["name"], a, work / d["name"]) for a, d in zip(archives, entries))
+                side = work / "side"  # side by side, as TestFloat's Makefile wants SoftFloat (../../../SoftFloat-3e)
+                side.mkdir()
+                soft, test = soft.rename(side / soft.name), test.rename(side / test.name)
+                jobs = f"-j{polite_cpus()}"
+                run_step("TestFloat", "make SoftFloat", ["make", "-C", soft / BERKELEY_BUILD,
+                                                         "SPECIALIZE_TYPE=ARM-VFPv2", jobs], out, log)
+                run_step("TestFloat", "make testfloat_gen", ["make", "-C", test / BERKELEY_BUILD, "testfloat_gen",
+                                                             jobs], out, log)
+                built = test / BERKELEY_BUILD / "testfloat_gen"
+                if not built.is_file():
+                    sys.exit(f"x tools: TestFloat: make wrote no testfloat_gen, see {log}")
+                stage = work / "dest"
+                (stage / "bin").mkdir(parents=True)
+                shutil.copy2(built, stage / TESTFLOAT_PROGRAM)
+                (stage / "VERSION").write_text(f"{stamp}\n")
+                replace_dir(stage, dest)
+        link_programs(bin_dir, [dest / TESTFLOAT_PROGRAM])
 
 
 def replace_dir(new, path):
@@ -449,14 +606,24 @@ def cpu_weight(shares):
     return math.ceil(10 ** ((l * l + 125 * l) / 612 - 7 / 34))
 
 
-def cargo_command(argv, unit):
-    """`cargo argv` in the systemd user scope `unit`, with the share of the machine a polite container gets
+def scope_command(argv, unit):
+    """`argv` in the systemd user scope `unit`, with the share of the machine a polite container gets
     (env_command): its memory cap without swap, its CPU weight, and the lowest CPU and I/O priority. A small host
     refuses."""
     mem = polite_memory_bytes()
     return ["systemd-run", "--user", "--scope", "--unit", unit, "--quiet", "--collect",
             "-p", f"MemoryMax={mem}", "-p", "MemorySwapMax=0", "-p", f"CPUWeight={cpu_weight(CPU_SHARES)}",
-            *POLITE_PREFIX, "cargo", *argv]
+            *POLITE_PREFIX, *argv]
+
+
+def cargo_command(argv, unit):
+    """`cargo argv` in the scope `unit` (scope_command)."""
+    return scope_command(["cargo", *argv], unit)
+
+
+def gate_command(args, unit):
+    """tools/gate/gate.py with `args` under uv in the scope `unit` (scope_command), as `./x cargo` runs cargo."""
+    return scope_command(["uv", "run", "--no-project", "--script", str(ROOT / "tools/gate/gate.py"), *args], unit)
 
 
 def cargo_env(base):
@@ -476,23 +643,33 @@ def prepend(directory, search_path):
 SCOPE_STOP_TIMEOUT = 60  # seconds `systemctl --user stop` has to end a scope
 
 
-def stop_scope(unit):
-    """Stops the scope `unit`. A failed stop is said in one line; its exit status is not checked, because the scope
-    may have ended on its own just before."""
+def stop_scope(unit, what="cargo"):
+    """Stops the scope `unit` of `./x what`. A failed stop is said in one line; its exit status is not checked,
+    because the scope may have ended on its own just before."""
     try:
         subprocess.run(["systemctl", "--user", "stop", f"{unit}.scope"], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=SCOPE_STOP_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"x cargo: stopping {unit}.scope failed: {e}", file=sys.stderr)
+        print(f"x {what}: stopping {unit}.scope failed: {e}", file=sys.stderr)
+
+
+def new_unit(what):
+    """A systemd unit name of its own for one run of `./x what`."""
+    return f"sim-{what}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
 
 
 def cargo_code(argv):
-    """`./x cargo ARGS`: native cargo in a scope of its own (cargo_command); its exit code. On SIGINT, SIGTERM, or
-    SIGHUP this stops the scope, so nothing of the build keeps running, and exits with 128 + the signal."""
-    unit = f"sim-cargo-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    """`./x cargo ARGS`: native cargo in a scope of its own (cargo_command); its exit code (scope_code)."""
+    unit = new_unit("cargo")
     cmd = cargo_command(argv, unit)
     link_unicorn_pc(ROOT, CACHE)
+    return scope_code(cmd, unit, "cargo")
 
+
+def scope_code(cmd, unit, what):
+    """The exit code of the scope command `cmd` of the unit `unit`, run in cargo_env. On SIGINT, SIGTERM, or SIGHUP
+    this stops the scope, so nothing of the run keeps running, and exits with 128 + the signal. `what`: the command
+    its error lines name (`x <what>: ...`)."""
     def on_signal(signum, _frame):
         sys.exit(128 + signum)  # the finally below stops the scope
 
@@ -501,14 +678,14 @@ def cargo_code(argv):
     try:
         proc = subprocess.Popen(cmd, env=cargo_env(os.environ))
     except OSError as e:  # no systemd-run
-        print(f"x cargo: {cmd[0]}: {e.strerror or e}", file=sys.stderr)
+        print(f"x {what}: {cmd[0]}: {e.strerror or e}", file=sys.stderr)
         return 1
     try:
         code = proc.wait()
         return 128 - code if code < 0 else code
     finally:
         if proc.poll() is None:  # leaving on a signal or an error
-            stop_scope(unit)
+            stop_scope(unit, what)
             try:
                 proc.wait(timeout=CLIENT_END_TIMEOUT)
             except subprocess.TimeoutExpired:  # the scope did not take it along
@@ -628,16 +805,17 @@ class StartRelay:
 
 
 def gate_code(args=()):
-    """`./x gate ARGS`: tools/gate/gate.py with ARGS in the container; its exit code."""
-    # SIM_ENV_IMAGE: the firmware statement locates this environment's corpus by its cache key (corpus/build.py --keys)
-    return run_in_env_code(["python3", "-I", str(ROOT / "tools/gate/gate.py"), *args], env=[f"SIM_ENV_IMAGE={image()}"])
+    """`./x gate ARGS`: tools/gate/gate.py with ARGS natively, in a scope of its own (gate_command); its exit code
+    (scope_code). The firmware check computes the corpus key itself (checks/firmware.py)."""
+    unit = new_unit("gate")
+    return scope_code(gate_command(list(args), unit), unit, "gate")
 
 
 def tool_test_argvs(root, paths):
     """One unittest discovery per test location, each under uv: without PATHS every directory under ROOT/tools holding a
     `test_*.py` outside any testdata/ directory (a test module may share its name with another directory's), with
-    PATHS each file as its directory and its name, each directory with `test_*.py`. A path that doesn't exist is a
-    one-line error, exit 1."""
+    PATHS each file as its directory and its name, each directory with `test_*.py`. A location whose directory holds
+    TEST_PACKAGES runs with those packages (test_packages). A path that doesn't exist is a one-line error, exit 1."""
     if paths:
         resolved = [pathlib.Path(p).resolve() for p in paths]
         if missing := [p for p, r in zip(paths, resolved) if not r.exists()]:
@@ -647,8 +825,26 @@ def tool_test_argvs(root, paths):
         tools = pathlib.Path(root) / "tools"
         locations = [(d, "test_*.py") for d in sorted({p.parent for p in tools.rglob("test_*.py")
                                                          if "testdata" not in p.relative_to(tools).parts})]
-    return [["uv", "run", "--no-project", "python", "-B", "-m", "unittest", "discover", "-s", str(d), "-p", pattern]
-            for d, pattern in locations]
+    return [["uv", "run", "--no-project", *test_packages(d), "python", "-B", "-m", "unittest", "discover", "-s", str(d),
+             "-p", pattern] for d, pattern in locations]
+
+
+TEST_PACKAGES = "test-packages.txt"  # in a tool test directory: the packages its tests import, one name per line
+PYTHON_LOCK = "env/python-requirements.lock"  # the pinned `name==version` of every package
+
+
+def test_packages(directory):
+    """The `--with name==version` options of the packages that TEST_PACKAGES in `directory` names (none without the
+    file), each at its version in PYTHON_LOCK; a name the lock lacks is a one-line error, exit 1."""
+    listed = pathlib.Path(directory) / TEST_PACKAGES
+    if not listed.is_file():
+        return []
+    names = [n for line in listed.read_text().splitlines() if (n := line.split("#", 1)[0].strip())]
+    pins = {name.lower(): f"{name}=={version}" for line in (ROOT / PYTHON_LOCK).read_text().splitlines()
+            if "==" in line for name, version in [line.strip().split("==", 1)]}
+    if missing := [n for n in names if n.lower() not in pins]:
+        sys.exit(f"test-tools: {listed}: {missing[0]} is not pinned in {PYTHON_LOCK}")
+    return [option for n in names for option in ("--with", pins[n.lower()])]
 
 
 def test_tools_code(paths):
@@ -784,11 +980,19 @@ def main():
         bin_dir = CACHE / "bin"
         version = unicorn_version(ROOT / "legacy/Cargo.lock")  # a missing source refuses before the first change
         src = unicorn_source(version)
-        # Vale's home first: it checks its downloads before its first change, so one missing leaves bin/ as it was
-        install_vale_home(CACHE / "dl", CACHE / "vale")
+        dl, native = CACHE / "dl", CACHE / "native"
+        # every download is checked before the first change, so a bad one leaves the cache as it was; Vale's home
+        # first, as install_vale_home runs first
+        versions = ROOT / "env/versions.toml"
+        for d in [*vale_home_downloads(versions), *native_tools(versions), *downloads(versions, NATIVE_BUILDS)]:
+            checked_download(dl, d)
+        install_vale_home(dl, CACHE / "vale")
         print(f"installed Vale's styles and dictionaries into {CACHE / 'vale'}")
-        print(f"installed into {bin_dir}: {' '.join(install_tools(CACHE / 'dl', bin_dir))}")
-        build_unicorn(src, CACHE / "native/unicorn", version)
+        print(f"installed into {bin_dir}: {' '.join(install_tools(dl, bin_dir))}")
+        build_unicorn(src, native / "unicorn", version)
+        for install in (install_arm_toolchain, build_qemu, build_testfloat):
+            install(dl, native, bin_dir)
+        print(f"installed into {bin_dir}: arm-none-eabi-*, qemu-system-arm, testfloat_gen")
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))
     elif cmd == "gate":

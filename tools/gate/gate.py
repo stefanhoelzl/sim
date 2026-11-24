@@ -6,7 +6,7 @@ The checks are a registry: every module in CHECKS_DIR exports its check objects 
 by `covers(tier, change)` what it runs on the run's Change (change.py), or why it is skipped; every check that runs
 runs, whatever failed before it. Output of a check goes to target/gate-logs/<nn>-<name>.log; the summary is printed
 last and written to target/gate-summary.txt: the commit, whether the tree was clean, and pass, fail, or skipped with
-its reason per check. The exit code is 1 when a check failed. Runs inside `./x env`."""
+its reason per check. The exit code is 1 when a check failed. Runs natively, through `./x gate` (x's gate_code)."""
 import argparse, importlib.util, json, os, pathlib, shlex, signal, subprocess, sys, time, traceback
 from xml.etree import ElementTree
 

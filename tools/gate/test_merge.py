@@ -1,5 +1,5 @@
 """`./x merge` on a real git repository with a bare local remote as origin; the gate is a stand-in."""
-import contextlib, importlib.machinery, importlib.util, io, pathlib, subprocess, sys, tempfile, unittest
+import contextlib, importlib.machinery, importlib.util, io, pathlib, signal, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -192,25 +192,34 @@ class MergeTest(unittest.TestCase):
             self.assertEqual((kw["stdin"], kw["timeout"]), (subprocess.DEVNULL, x.GIT_TIMEOUT))
 
     def x_merge(self, gate_exit):
-        """`./x merge` through main on the repository of the test: (exit code, line, argvs and envs run in the container)."""
-        calls, out = [], io.StringIO()
+        """`./x merge` through main on the repository of the test: (exit code, line, the argvs of the gate's processes).
+        The gate's process is a stand-in exiting with GATE_EXIT; merge's own git commands run."""
+        argvs, out, real_popen = [], io.StringIO(), subprocess.Popen
 
-        def in_env(args, env=(), opts=(), share=True, low_priority=True):
-            calls.append((args, list(env)))
-            return gate_exit
+        def popen(argv, *a, **kw):
+            if list(argv)[:1] == ["git"]:
+                return real_popen(argv, *a, **kw)
+            argvs.append(list(map(str, argv)))
+            proc = mock.Mock()
+            proc.wait.return_value = proc.poll.return_value = gate_exit
+            return proc
 
-        with mock.patch.object(x, "ROOT", self.work), mock.patch.object(x, "run_in_env_code", in_env), \
-                mock.patch.object(x, "image", return_value="i"), mock.patch.object(sys, "argv", ["x", "merge"]), \
-                contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as done:
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):  # the gate's run sets its handlers
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        with mock.patch.object(x, "ROOT", self.work), mock.patch.object(x.subprocess, "Popen", popen), \
+                mock.patch.object(x, "polite_memory_bytes", return_value=1 << 34), \
+                mock.patch.object(sys, "argv", ["x", "merge"]), contextlib.redirect_stdout(out), \
+                self.assertRaises(SystemExit) as done:
             x.main()
-        return done.exception.code, out.getvalue().strip(), calls
+        return done.exception.code, out.getvalue().strip(), argvs
 
     def test_x_merge_dispatches_the_real_gate_and_a_red_gate_pushes_nothing(self):
         self.commit(self.work, "b.txt", "change")
-        code, line, calls = self.x_merge(1)
+        code, line, argvs = self.x_merge(1)
         self.assertEqual((code, line), (1, "merge refused: gate failed (exit 1); nothing pushed"))
-        self.assertEqual(calls, [(["python3", "-I", str(self.work / "tools/gate/gate.py"), "--tier", "milestone"],
-                                  ["SIM_ENV_IMAGE=i"])])
+        self.assertEqual(len(argvs), 1)
+        self.assertEqual(argvs[0][-7:], ["uv", "run", "--no-project", "--script",
+                                         str(self.work / "tools/gate/gate.py"), "--tier", "milestone"])
         self.assertEqual(self.main(), self.start)
 
     def test_x_merge_pushes_after_a_green_gate(self):
@@ -239,8 +248,8 @@ class CommandsTest(unittest.TestCase):
         return calls[0]
 
     def test_each_command_runs_its_tool_in_the_container(self):
-        """`./x mutants` and `./x perf-baseline` run natively (test_speed_firmware.py, NativeCommandsTest)."""
-        self.assertEqual(self.dispatch("gate"), ["python3", "-I", str(x.ROOT / "tools/gate/gate.py")])
+        """`./x mutants` and `./x perf-baseline` run natively (test_speed_firmware.py, NativeCommandsTest), and so do
+        `./x gate` and `./x merge`'s gate (test_native_tools.py)."""
         self.assertEqual(self.dispatch("vectors", "check"), ["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", "check"])
 
     def test_a_tool_test_directory_that_times_out_is_killed_with_its_group_and_the_rest_run(self):
@@ -271,6 +280,32 @@ class CommandsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, \
                 self.assertRaisesRegex(SystemExit, r"^test-tools: no such path: .*/gone\.py$"):
             x.tool_test_argvs(x.ROOT, [d, f"{d}/gone.py"])
+
+    def packages_tree(self, listed):
+        """A temporary tree: its lock, and tools/a/ with a test module and the test-packages.txt LISTED."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        (root / "env").mkdir()
+        (root / "env/python-requirements.lock").write_text("anytree==2.13.0\npyusb==1.3.1\nPyYAML==6.0.3\n")
+        (root / "tools/a").mkdir(parents=True)
+        (root / "tools/a/test_one.py").write_text("")
+        (root / "tools/a/test-packages.txt").write_text(listed)
+        return root
+
+    def test_a_test_directory_gets_the_packages_it_lists_at_their_pinned_versions(self):
+        root = self.packages_tree("# what the tests import\npyusb\n\npyyaml  # any case\n")
+        with mock.patch.object(x, "ROOT", root):
+            [argv] = x.tool_test_argvs(root, [])
+        self.assertEqual(argv[:8], ["uv", "run", "--no-project", "--with", "pyusb==1.3.1", "--with", "PyYAML==6.0.3",
+                                    "python"])
+
+    def test_a_listed_package_the_lock_lacks_is_a_one_line_error(self):
+        root = self.packages_tree("pyusb\nnot-pinned\n")
+        with mock.patch.object(x, "ROOT", root), \
+                self.assertRaisesRegex(SystemExit, r"^test-tools: .*test-packages\.txt: not-pinned is not pinned in "
+                                                   r"env/python-requirements\.lock$"):
+            x.tool_test_argvs(root, [])
 
     def test_old_commands_are_gone(self):
         for old in ("l1", "status", "full", "warm", "step", "gate-wait"):
