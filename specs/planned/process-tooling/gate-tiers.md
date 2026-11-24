@@ -139,7 +139,7 @@ code. The Markdown examples run as doctests of the crate the workspace data name
 - The root gets the rebuild's `clippy.toml` (the coding guidelines' limits, R11), copied from legacy, which
   `hardware/fw/Cargo.toml:14-15` relies on.
 - The native gate computes the corpus key itself: `SIM_ENV_IMAGE` from `x`'s `image()` (the tag is a hash of
-  `ENV_FILES`, no container needed) and `CORPUS_CACHE` at `~/.cache/sim-dev/cache/corpus` (corpus/build.py:25,
+  `ENV_FILES`, no container needed) and `CORPUS_CACHE` at `~/.cache/sim-dev/cache` (the corpus builder appends `corpus/` itself; corpus/build.py:25,
   628-630). No task of this feature edits a file of `ENV_FILES` (`x:35`): the native tools' entries already exist
   in `env/versions.toml` (14-150), and `./x tools` selects them through `NATIVE_TOOLS` (`x:200`).
 - Licenses and unused dependencies run per workspace from its directory (machete with the workspace's directory as
