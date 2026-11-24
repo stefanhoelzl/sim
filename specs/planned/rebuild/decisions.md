@@ -2,8 +2,8 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: the feature lead of feature 5 (plan specs/planned/process-tooling/cleanup.md, its tasks running).
-  Features 1 to 4 done (feature 4: gate passed at adef7711a, plan done at 231d90954).
+- Running agents: none. Features 1 to 5 done (feature 5: gate passed at 4a93b4776, plan done at 7997d5792). Next:
+  the milestone gate and the milestone review, then the human decides the merge into main.
   The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
@@ -682,6 +682,10 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
 - Feature 4 done: 8 tasks (process, map, agent files, skills, guidelines, stop hook, measurement, and the two flaky
   merge tests fixed), every review and fix read; the feature gate passed in full at adef7711a. Every session now loads
   66 lines at start (872 before). Feature 5 starts its tasks with feature 4's text leftovers.
+- Feature 5 done: 8 tasks (bench to legacy, FAILED_APPROACHES.md, the rebuild's texts, hardware specs' 143 links and
+  the capture queue, the backlog in specs/backlog/ with ops/ gone, pointers and indexes, the link check's scope, the
+  root deny.toml); its feature gate passed at 4a93b4776; the Sonnet implementer on trial (task 4): 0 gate failures, 1
+  small finding.
 ## Open
 - The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
   proposal to the human.
