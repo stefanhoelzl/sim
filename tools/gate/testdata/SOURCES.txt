@@ -17,20 +17,10 @@ invariants/<case>/   written for the tests, one tree per case (crates/*/src, cra
                      comment-site-numbered, entry-without-id, renames; the expected findings are in the tests
 invariants/real-sim-engine/  REAL (LINT4-21): crates/sim-engine/{README.md,Cargo.toml}, src/{cache,hybrid,jit}.rs and
                      src/runtime/{buf,code,exec}.rs at 2b4ff496 (the step's start), the files with the crate's sites
-invariants/model-crate/  a stand-alone crate with a RefCell and a thread_local! (LINT4-17), linted with
-                     lint-settings/crates/sim-periph/clippy.toml
-invariants/cell-moves/   written for the tests: a stand-alone crate with a `mem::swap`, a `sort_by`, and a `reverse`,
-                     linted with lint-settings/crates/sim-periph-stm32/clippy.toml (the ban on moving an element past
-                     its cell)
-invariants/model-trait/  written for the tests: a stand-alone crate that calls `reset_cells` through a bound of the
-                     model trait, and sim-periph/, a stand-in of the model API with only that trait's path, linted with
-                     lint-settings/crates/sim-periph-stm32/clippy.toml
 invariants/skipped-drops/ written for the tests: a stand-alone crate that forgets a guard with a drop and a plain
-                     value, leaks a guard, and wraps one in `ManuallyDrop`, linted with lint-settings/clippy.toml and
-                     the clippy lints of lint-settings/Cargo.toml
-lint-settings/       REAL: the committed lint settings at a6813e816, at their paths in the tree but for the legacy
-                     prefix: clippy.toml (the root's), Cargo.toml and deny.toml (legacy/'s), and
-                     crates/{sim-cortex-m,sim-periph,sim-periph-generic,sim-periph-stm32}/clippy.toml (legacy/'s)
+                     value, leaks a guard, and wraps one in `ManuallyDrop`, linted with the committed root clippy.toml
+                     (and, in legacy/tools/gate/test_lint_settings_legacy.py, with the clippy lints of
+                     legacy/Cargo.toml)
 
 Fixtures of the nextest config check (test_gate.py NextestConfigsTest; gate.nextest_configs):
 nextest/root.toml    REAL: .config/nextest.toml of 8684a0a46, the `props` filter cut to two terms (the first keeps

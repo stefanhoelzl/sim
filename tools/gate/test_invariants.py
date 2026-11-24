@@ -1,8 +1,8 @@
 """Tests of the invariants scanner of gate statement 7 (tools/gate/invariants.py) and the model crates' lint settings
 (one clippy run,
-the scanner is the macro ban). The scanner runs on the fixture trees of testdata/invariants/, the lint settings tests
-on the copies of the committed lint settings in testdata/lint-settings/ (testdata/SOURCES.txt), each clippy run in a
-temporary directory; none reads the live repository state."""
+the scanner is the macro ban). The scanner runs on the fixture trees of testdata/invariants/ (testdata/SOURCES.txt);
+none reads the live repository state, except the committed root clippy.toml, whose clippy run builds in a temporary
+directory. The lint settings of the legacy workspace are legacy/tools/gate/test_lint_settings_legacy.py's."""
 import os, pathlib, shutil, subprocess, sys, tempfile, tomllib, unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -10,24 +10,16 @@ sys.path.insert(0, str(HERE))
 import invariants  # noqa: E402
 
 DATA = HERE / "testdata/invariants"
-LINTS = HERE / "testdata/lint-settings"  # copies of the committed lint settings, at their paths in the tree
-MODEL_CRATES = ["sim-cortex-m", "sim-periph", "sim-periph-generic", "sim-periph-stm32"]
-MODEL_METHODS = ["react", "passes", "output", "trigger", "reset_cells", "restart_anchors", "pin_resolved", "pin_level",
-                 "pin_lazy", "resolve_lone_pins", "reset_request", "visit_cells", "save_cells", "commit_anchors",
-                 "continuous_clock", "visit_clocks", "master_ports", "deferral", "on_catch_up"]
-# The framework-only queries of an anchored clock, banned in the model crates after the model trait's methods.
-ANCHORED_QUERIES = ["sim_periph::time::Anchored::runs", "sim_periph::time::Anchored::edge_grid"]
-# The methods that move an element without the DerefMut or Drop of its cell (State<T>), banned in the model crates
-# after the anchored-clock queries.
-CELL_MOVES = (["std::mem::swap", "std::mem::replace", "std::mem::take"]
-              + [f"slice::{m}" for m in ("swap", "swap_with_slice", "reverse", "rotate_left", "rotate_right", "sort",
-                                         "sort_by", "sort_by_key", "sort_by_cached_key", "sort_unstable",
-                                         "sort_unstable_by", "sort_unstable_by_key", "select_nth_unstable",
-                                         "select_nth_unstable_by", "select_nth_unstable_by_key")]
-              + [f"std::collections::VecDeque::{m}" for m in ("swap", "make_contiguous", "rotate_left",
-                                                               "rotate_right")])
+ROOT = HERE.parents[1]
 NO_REASON = "without a reason (`invariant-not-enforced: <id> ...`)"
 NO_REASON_CONST = "without a reason (`invariant-not-enforced: <id> ...` or `compile-time: ...`)"
+
+
+def cargo_env(target):
+    """The environment of a clippy run of a fixture crate outside the tree: its build in TARGET, with the toolchain of
+    the root rust-toolchain.toml (rustup finds no toolchain file from a temporary directory)."""
+    channel = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+    return {**os.environ, "CARGO_TARGET_DIR": str(target), "RUSTUP_TOOLCHAIN": channel}
 
 
 def run(case):
@@ -327,101 +319,24 @@ class InputsTest(unittest.TestCase):
 
 
 class LintSettingsTest(unittest.TestCase):
-    def test_lint4_17_cell_in_model_crate(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            crate = pathlib.Path(tmp) / "model"
-            shutil.copytree(DATA / "model-crate", crate)
-            shutil.copy(LINTS / "crates/sim-periph/clippy.toml", crate / "clippy.toml")
-            env = {**os.environ, "CARGO_TARGET_DIR": str(pathlib.Path(tmp) / "target")}
-            r = subprocess.run(["cargo", "clippy", "--offline", "--quiet", "--", "-D", "warnings"], cwd=crate, env=env,
-                               capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("use of a disallowed type `std::cell::RefCell`", r.stderr)
-        self.assertIn("use of a disallowed macro `std::thread_local`", r.stderr)
-
-    def test_cell_moves_in_model_crate(self):
-        """The committed clippy.toml of a model crate refuses moving an element past its cell: `mem::swap` of two
-        cells, a sort, and a reverse (model.md "Cells")."""
-        with tempfile.TemporaryDirectory() as tmp:
-            crate = pathlib.Path(tmp) / "model"
-            shutil.copytree(DATA / "cell-moves", crate)
-            shutil.copy(LINTS / "crates/sim-periph-stm32/clippy.toml", crate / "clippy.toml")
-            env = {**os.environ, "CARGO_TARGET_DIR": str(pathlib.Path(tmp) / "target")}
-            r = subprocess.run(["cargo", "clippy", "--offline", "--quiet", "--", "-D", "warnings"], cwd=crate, env=env,
-                               capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0)
-        refused = [m for m in ("std::mem::swap", "slice::sort_by", "slice::reverse")
-                   if f"use of a disallowed method `{m}`" in r.stderr]
-        self.assertEqual(refused, ["std::mem::swap", "slice::sort_by", "slice::reverse"], r.stderr)
-        self.assertEqual(r.stderr.count("use of a disallowed method"), 3, r.stderr)
-
-    def test_skipped_drops_in_every_crate(self):
-        """The committed lint settings of every crate refuse skipping the drop of a guard (a register's `RegMut`
-        writes its cell when it drops): `mem::forget` of it through the root Cargo.toml's clippy lints, and
-        `mem::forget` of any value, `ManuallyDrop::new`, and `Box::leak` through the root clippy.toml
-        (peripheral-model.md "Power-on, reset, and snapshots")."""
-        root = (LINTS / "Cargo.toml").read_text().splitlines()
-        start = root.index("[workspace.lints.clippy]")
-        end = next((i for i in range(start + 1, len(root)) if root[i].startswith("[")), len(root))
-        lints = "\n".join(root[start:end])
+    def test_skipped_drops(self):
+        """The committed root clippy.toml refuses skipping the drop of a guard (a register's `RegMut` writes its cell
+        when it drops): `mem::forget` of any value, `ManuallyDrop::new`, and `Box::leak` (peripheral-model.md
+        "Power-on, reset, and snapshots"). The clippy lint `mem_forget` of the legacy workspace's lints is
+        legacy/tools/gate/test_lint_settings_legacy.py's."""
         with tempfile.TemporaryDirectory() as tmp:
             crate = pathlib.Path(tmp) / "crate"
             shutil.copytree(DATA / "skipped-drops", crate)
-            shutil.copy(LINTS / "clippy.toml", crate / "clippy.toml")
-            manifest = crate / "Cargo.toml"
-            manifest.write_text(f"{manifest.read_text()}\n{lints}\n\n[lints]\nworkspace = true\n")
-            env = {**os.environ, "CARGO_TARGET_DIR": str(pathlib.Path(tmp) / "target")}
-            r = subprocess.run(["cargo", "clippy", "--offline", "--quiet"], cwd=crate, env=env,
-                               capture_output=True, text=True)
+            shutil.copy(ROOT / "clippy.toml", crate / "clippy.toml")
+            env = cargo_env(pathlib.Path(tmp) / "target")
+            r = subprocess.run(["cargo", "clippy", "--offline", "--quiet", "--", "-D", "clippy::disallowed_methods"],
+                               cwd=crate, env=env, capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("usage of `mem::forget` on `Drop` type", r.stderr)
         self.assertEqual(r.stderr.count("use of a disallowed method `std::mem::forget`"), 2, r.stderr)
         self.assertIn("use of a disallowed method `std::mem::ManuallyDrop::new`", r.stderr)
         self.assertIn("use of a disallowed method `std::boxed::Box::leak`", r.stderr)
-        # the forget of the guard by both lints, the forget of a plain value, the ManuallyDrop, the leak, and
-        # "could not compile"
-        self.assertEqual(r.stderr.count("error: "), 6, r.stderr)
-
-    def test_model_trait_method_through_a_bound(self):
-        """A method of the model trait called through a generic bound (`m.reset_cells(kind)` with `M: ModelDef`)
-        fails the committed clippy.toml of a model crate (ports.md "Guarantees"); the model API is a stand-in that
-        has the trait's path."""
-        with tempfile.TemporaryDirectory() as tmp:
-            crate = pathlib.Path(tmp) / "model"
-            shutil.copytree(DATA / "model-trait", crate)
-            shutil.copy(LINTS / "crates/sim-periph-stm32/clippy.toml", crate / "clippy.toml")
-            env = {**os.environ, "CARGO_TARGET_DIR": str(pathlib.Path(tmp) / "target")}
-            r = subprocess.run(["cargo", "clippy", "--offline", "--quiet", "--", "-D", "warnings"], cwd=crate, env=env,
-                               capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("use of a disallowed method `sim_periph::model::ModelDef::reset_cells`", r.stderr)
-
-    def test_lint4_18_model_clippy_copies(self):
-        root = tomllib.loads((LINTS / "clippy.toml").read_text())
-        common = {"disallowed-types": [f"std::cell::{t}" for t in ("Cell", "RefCell", "OnceCell", "LazyCell")]
-                  + [f"std::sync::{t}" for t in ("Mutex", "RwLock", "OnceLock", "LazyLock")]
-                  + [f"std::sync::atomic::Atomic{t}" for t in ("Bool", "U8", "U16", "U32", "U64", "Usize", "I8", "I16",
-                                                               "I32", "I64", "Isize", "Ptr")],
-                  "disallowed-macros": ["std::thread_local"]}
-        banned = {"disallowed-methods": [f"sim_periph::model::ModelDef::{m}" for m in MODEL_METHODS]
-                  + ANCHORED_QUERIES + CELL_MOVES}
-        self.assertEqual(sorted(p.parent.name for p in LINTS.glob("crates/*/clippy.toml")), MODEL_CRATES)
-        for crate in MODEL_CRATES:
-            extras = common if crate == "sim-periph" else {**common, **banned}
-            copy = tomllib.loads((LINTS / f"crates/{crate}/clippy.toml").read_text())
-            self.assertEqual(set(copy), set(root) | set(extras), crate)
-            for key, value in root.items():
-                if isinstance(value, list):
-                    self.assertEqual(copy[key][:len(value)], value, f"{crate} {key}: the root entries first")
-                    self.assertEqual([e["path"] for e in copy[key][len(value):]], extras.get(key, []), f"{crate} {key}")
-                else:
-                    self.assertEqual(copy[key], value, f"{crate} {key}")
-            self.assertEqual([e["path"] for e in copy["disallowed-macros"]], extras["disallowed-macros"], crate)
-            self.assertTrue(all(e["reason"] for k in extras for e in copy[k]), crate)
-
-    def test_deny_advisories_settings(self):
-        advisories = tomllib.loads((LINTS / "deny.toml").read_text())["advisories"]
-        self.assertEqual(advisories, {"yanked": "deny"})  # defaults for unmaintained and unsound, no ignore entries
+        # the forget of the guard, the forget of a plain value, the ManuallyDrop, the leak, and "could not compile"
+        self.assertEqual(r.stderr.count("error: "), 5, r.stderr)
 
 
 if __name__ == "__main__":

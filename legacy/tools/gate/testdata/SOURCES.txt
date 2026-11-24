@@ -13,3 +13,11 @@ docs/external.txt    WORDS: the package names of Cargo.lock that are no workspac
 Fixture of the doctest examples (test_docs_legacy.py DOCTESTS, DOCEX-4; A-docs-checks step 5), from the step's tree:
 docs/doctests/       every Markdown file of specs/ and docs/ that holds a `rust` block (four, and the
                      ten of specs/planned/), and crates/sim-docs-tests/src/lib.rs
+
+Fixtures of the lint settings tests of the legacy workspace (test_lint_settings_legacy.py; A-lint-tightening-4 step 6,
+test plan LINT4), moved from tools/gate/testdata/invariants/:
+lint-settings/model-crate/  a stand-alone crate with a RefCell and a thread_local! (LINT4-17), linted with the
+                     committed legacy/crates/sim-periph/clippy.toml
+lint-settings/cell-moves/   written for the tests: a `#[model]` module with a `mem::swap`, a `sort_by`, and a
+                     `reverse`, linted with the committed legacy/crates/sim-periph-stm32/clippy.toml (the ban on moving
+                     an element past its cell)

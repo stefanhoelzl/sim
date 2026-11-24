@@ -295,16 +295,14 @@ class CommandsTest(unittest.TestCase):
 
     def test_a_test_directory_gets_the_packages_it_lists_at_their_pinned_versions(self):
         root = self.packages_tree("# what the tests import\npyusb\n\npyyaml  # any case\n")
-        with mock.patch.object(x, "ROOT", root):
-            [argv] = x.tool_test_argvs(root, [])
+        [argv] = x.tool_test_argvs(root, [])
         self.assertEqual(argv[:8], ["uv", "run", "--no-project", "--with", "pyusb==1.3.1", "--with", "PyYAML==6.0.3",
                                     "python"])
 
     def test_a_listed_package_the_lock_lacks_is_a_one_line_error(self):
         root = self.packages_tree("pyusb\nnot-pinned\n")
-        with mock.patch.object(x, "ROOT", root), \
-                self.assertRaisesRegex(SystemExit, r"^test-tools: .*test-packages\.txt: not-pinned is not pinned in "
-                                                   r"env/python-requirements\.lock$"):
+        with self.assertRaisesRegex(SystemExit, r"^test-tools: .*test-packages\.txt: not-pinned is not pinned in "
+                                    r"env/python-requirements\.lock$"):
             x.tool_test_argvs(root, [])
 
     def test_old_commands_are_gone(self):

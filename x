@@ -285,19 +285,15 @@ def install_vale_home(dl, home):
     google, dic, aff = (checked_download(dl, d) for d in vale_home_downloads(ROOT / "env/versions.toml"))
     rules = style_files(google)
     home = pathlib.Path(home)
-    with dir_lock(home, "Vale"):
-        stage = pathlib.Path(tempfile.mkdtemp(dir=home.parent, prefix=f".{home.name}-new-"))
-        try:
-            (stage / "styles" / VALE_GOOGLE).mkdir(parents=True)
-            for rel, data in rules:
-                (stage / "styles" / VALE_GOOGLE / rel).parent.mkdir(parents=True, exist_ok=True)
-                (stage / "styles" / VALE_GOOGLE / rel).write_bytes(data)
-            (stage / "dictionaries").mkdir()
-            shutil.copyfile(dic, stage / "dictionaries/en_US.dic")
-            shutil.copyfile(aff, stage / "dictionaries/en_US.aff")
-            replace_dir(stage, home)
-        finally:
-            shutil.rmtree(stage, ignore_errors=True)
+    with dir_lock(home, "Vale"), scratch(home, "new") as stage:
+        (stage / "styles" / VALE_GOOGLE).mkdir(parents=True)
+        for rel, data in rules:
+            (stage / "styles" / VALE_GOOGLE / rel).parent.mkdir(parents=True, exist_ok=True)
+            (stage / "styles" / VALE_GOOGLE / rel).write_bytes(data)
+        (stage / "dictionaries").mkdir()
+        shutil.copyfile(dic, stage / "dictionaries/en_US.dic")
+        shutil.copyfile(aff, stage / "dictionaries/en_US.aff")
+        replace_dir(stage, home)
 
 
 def style_files(archive):
@@ -427,16 +423,24 @@ def run_step(what, step, argv, out, log, cwd=None):
 
 
 def unpack_tar(what, archive, into):
-    """The one top directory of the tar `archive`, unpacked below `into` with tarfile's `tar` filter: no member
-    lands outside `into`, and hard links become files linked within it. Not the `data` filter: QEMU's source holds a
-    symbolic link to an absolute path (roms/edk2/.../X11IncludeHack), which only links. An archive that can't be
-    unpacked or has another number of top directories ends the process with one line naming `what`."""
+    """The one top directory of the tar `archive`, unpacked below `into` through unpack_filter. An archive that can't
+    be unpacked (a member the filter refuses included) or has another number of top directories ends the process
+    with one line naming `what`."""
     try:
         with tarfile.open(archive) as tar:
-            tar.extractall(into, filter="tar")
+            tar.extractall(into, filter=unpack_filter)
     except (OSError, tarfile.TarError) as e:
         sys.exit(f"x tools: {what}: {archive}: {first_line(e)}")
     return one_top(what, archive, into)
+
+
+def unpack_filter(member, dest):
+    """tarfile's `data` filter (it refuses a member, hard link, or symbolic link that leaves `dest`, an absolute
+    name, and device files and FIFOs), except that a symbolic link to an absolute path is skipped: QEMU's source holds
+    one (roms/edk2/EmulatorPkg/Unix/Host/X11IncludeHack, to /opt/X11/include) in a part the build doesn't use."""
+    if member.issym() and member.linkname.startswith("/"):
+        return None
+    return tarfile.data_filter(member, dest)
 
 
 def unpack_zip(what, archive, into):
@@ -825,23 +829,25 @@ def tool_test_argvs(root, paths):
         tools = pathlib.Path(root) / "tools"
         locations = [(d, "test_*.py") for d in sorted({p.parent for p in tools.rglob("test_*.py")
                                                          if "testdata" not in p.relative_to(tools).parts})]
-    return [["uv", "run", "--no-project", *test_packages(d), "python", "-B", "-m", "unittest", "discover", "-s", str(d),
-             "-p", pattern] for d, pattern in locations]
+    return [["uv", "run", "--no-project", *test_packages(root, d), "python", "-B", "-m", "unittest", "discover",
+             "-s", str(d), "-p", pattern] for d, pattern in locations]
 
 
 TEST_PACKAGES = "test-packages.txt"  # in a tool test directory: the packages its tests import, one name per line
 PYTHON_LOCK = "env/python-requirements.lock"  # the pinned `name==version` of every package
 
 
-def test_packages(directory):
+def test_packages(root, directory):
     """The `--with name==version` options of the packages that TEST_PACKAGES in `directory` names (none without the
-    file), each at its version in PYTHON_LOCK; a name the lock lacks is a one-line error, exit 1."""
+    file), each at its version in the PYTHON_LOCK of the tree `root`; a name the lock lacks is a one-line error,
+    exit 1."""
     listed = pathlib.Path(directory) / TEST_PACKAGES
     if not listed.is_file():
         return []
     names = [n for line in listed.read_text().splitlines() if (n := line.split("#", 1)[0].strip())]
-    pins = {name.lower(): f"{name}=={version}" for line in (ROOT / PYTHON_LOCK).read_text().splitlines()
-            if "==" in line for name, version in [line.strip().split("==", 1)]}
+    lock = (pathlib.Path(root) / PYTHON_LOCK).read_text().splitlines()
+    pins = {name.lower(): f"{name}=={version}" for line in lock if "==" in line
+            for name, version in [line.strip().split("==", 1)]}
     if missing := [n for n in names if n.lower() not in pins]:
         sys.exit(f"test-tools: {listed}: {missing[0]} is not pinned in {PYTHON_LOCK}")
     return [option for n in names for option in ("--with", pins[n.lower()])]

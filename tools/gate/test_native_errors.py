@@ -248,23 +248,46 @@ class ArchiveErrorTest(unittest.TestCase):
             z.writestr("README", "a file, no directory\n")
         self.assertIn("1 top entries", self.refusal(x.unpack_zip, "berkeley-testfloat", lone, self.base / "z"))
 
-    def test_a_link_to_an_absolute_path_is_unpacked_and_no_member_lands_outside(self):
-        """QEMU's source links roms/edk2/.../X11IncludeHack to /usr/include/X11; a member named outside the
-        destination still refuses."""
-        archive = self.base / "src.tar"
-        with tarfile.open(archive, "w") as tar:
-            link = tarfile.TarInfo("qemu-1/X11IncludeHack")
-            link.type, link.linkname = tarfile.SYMTYPE, "/usr/include/X11"
-            tar.addfile(link)
+    def write_tar(self, name, *members):
+        """A tar archive NAME with a top directory `top/` and MEMBERS: (name, type, link name)."""
+        path = self.base / name
+        with tarfile.open(path, "w") as tar:
+            top = tarfile.TarInfo("top")
+            top.type = tarfile.DIRTYPE
+            tar.addfile(top)
+            readme = tarfile.TarInfo("top/README")
+            readme.size = 3
+            tar.addfile(readme, io.BytesIO(b"top"))
+            for member, kind, link in members:
+                info = tarfile.TarInfo(member)
+                info.type, info.linkname = kind, link
+                tar.addfile(info)
+        return path
+
+    def test_a_link_to_an_absolute_path_is_skipped_and_the_rest_unpacked(self):
+        """QEMU's source links roms/edk2/EmulatorPkg/Unix/Host/X11IncludeHack to /opt/X11/include."""
+        archive = self.write_tar("src.tar", ("top/X11IncludeHack", tarfile.SYMTYPE, "/opt/X11/include"),
+                                 ("top/inside", tarfile.SYMTYPE, "README"), ("top/again", tarfile.LNKTYPE, "top/README"))
         top = x.unpack_tar("qemu-src", archive, self.base / "into")
-        self.assertEqual(top, self.base / "into/qemu-1")
-        self.assertEqual(os.readlink(top / "X11IncludeHack"), "/usr/include/X11")
-        escaping = self.base / "escaping.tar"
-        with tarfile.open(escaping, "w") as tar:
-            info = tarfile.TarInfo("../outside")
-            tar.addfile(info, io.BytesIO(b""))
-        self.assertIn("qemu-src", self.refusal(x.unpack_tar, "qemu-src", escaping, self.base / "other"))
-        self.assertFalse((self.base / "outside").exists())
+        self.assertEqual(top, self.base / "into/top")
+        self.assertFalse(os.path.lexists(top / "X11IncludeHack"))
+        self.assertEqual(os.readlink(top / "inside"), "README")
+        self.assertEqual((top / "again").read_text(), "top")
+        self.assertEqual((top / "again").stat().st_ino, (top / "README").stat().st_ino)
+
+    def test_a_member_that_leaves_the_destination_or_is_special_refuses(self):
+        cases = {"a name outside": ("../outside", tarfile.REGTYPE, ""),
+                 "a hard link outside": ("top/hard", tarfile.LNKTYPE, "../outside"),
+                 "a symbolic link outside": ("top/sym", tarfile.SYMTYPE, "../../outside"),
+                 "a FIFO": ("top/fifo", tarfile.FIFOTYPE, ""),
+                 "a device file": ("top/dev", tarfile.CHRTYPE, "")}
+        for case, member in cases.items():
+            with self.subTest(case=case):
+                archive = self.write_tar(f"{member[0].replace('/', '_')}.tar", member)
+                into = self.base / f"into-{len(case)}-{member[1]!r}"
+                self.assertIn("qemu-src", self.refusal(x.unpack_tar, "qemu-src", archive, into))
+                self.assertFalse(os.path.lexists(self.base / "outside"))
+                self.assertFalse(any(p.name in ("hard", "sym", "fifo", "dev") for p in into.rglob("*")))
 
     def test_a_step_that_cant_start_is_one_line(self):
         log = self.base / "log"
