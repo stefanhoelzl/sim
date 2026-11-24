@@ -20,6 +20,7 @@ The interface these tests fix:
       its `package`, whether it is declared with `path` or with `workspace = true`;
     - from `[workspace.metadata.gate]`, whose keys are kebab-case in TOML and snake_case here:
       - `platforms`: list of target triples to type-check;
+      - `target`: the triple the target-only binaries build for (a string), or None;
       - `target_only`: list of the binaries that build for the target only;
       - `coverage_exempt`: list of the binaries outside coverage (an allow-list);
       - `layers`: the `layers` table as given (today's layers.toml content: `allowed`, `rules`);
@@ -162,12 +163,12 @@ class LoadTest(FixtureCase):
 
     def test_absent_keys_are_empty(self):
         fw = self.load("fw")
-        self.assertEqual(fw.target_only, ["fx-probe"])
+        self.assertEqual((fw.target, fw.target_only), ("thumbv8m.main-none-eabihf", ["fx-probe"]))
         self.assertEqual(fw.coverage_exempt, ["fx-probe", "fx-cli"])
         self.assertEqual(fw.mutant_groups, {"proto": {"crates": ["fx-proto"], "test_packages": ["fx-proto", "fx-cli"]}})
         self.assertEqual((fw.platforms, fw.layers, fw.perf_runners, fw.boards, fw.generators, fw.doc_examples, fw.inputs),
                          ([], {}, {}, {}, {}, None, {}))
-        self.assertEqual(self.load().target_only, [])
+        self.assertEqual((self.load().target, self.load().target_only), (None, []))
 
 
 class AllowListTest(FixtureCase):
@@ -277,6 +278,14 @@ class ErrorTest(FixtureCase):
                 finally:
                     for p, text in original.items():
                         self.write(p, text)
+
+    def test_a_target_that_is_no_string_is_one_line_naming_the_file(self):
+        self.edit("fw/Cargo.toml", 'target = "thumbv8m.main-none-eabihf"', 'target = ["thumbv8m.main-none-eabihf"]')
+        with self.assertRaises(workspace.WorkspaceError) as caught:
+            self.load("fw")
+        message = str(caught.exception)
+        self.assertTrue(message.startswith("fw/Cargo.toml: "), message)
+        self.assertNotIn("\n", message)
 
     def test_a_broken_manifest_of_another_workspace_names_its_file(self):
         self.edit("fw/Cargo.toml", "[workspace]\n", "[workspace\n")

@@ -12,6 +12,7 @@ edition = "2024"
 fx-proto = { path = "fx-proto" }
 
 [workspace.metadata.gate]
+target = "thumbv8m.main-none-eabihf"
 target-only = ["fx-probe"]
 coverage-exempt = ["fx-probe", "fx-cli"]
 
