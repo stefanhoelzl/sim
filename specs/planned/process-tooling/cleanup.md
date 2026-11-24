@@ -9,8 +9,8 @@ edits a file before feature 4 has ended (the lead's word); until then only this 
 
 ## State
 - Next step: merge task 6 after its review; 0b's line, then task 4; task 3 after 1 and 2; task 5 after 4.
-- Running agents: task 3 author (f5-t3); task 4 implementer (f5-t4).
-- Tasks done: 1 (a3b2f141c), 7 (c00d85a5e), 6 (70b1ad11e), 8 (7f614ba91), 2 (28be792da); each task gate pass, review accepted after small fixes.
+- Running agents: task 4 implementer (f5-t4, rebase and task gate).
+- Tasks done: 3 (8075de681), 1 (a3b2f141c), 7 (c00d85a5e), 6 (70b1ad11e), 8 (7f614ba91), 2 (28be792da); each task gate pass, review accepted after small fixes.
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
 ## What it changes
@@ -268,7 +268,7 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 - [x] Task 0: oracle tests (0a 85d3d812d, 0b a54a731c4)
 - [x] Task 1: backlog
 - [x] Task 2: hardware specs
-- [ ] Task 3: pointers and indexes
+- [x] Task 3: pointers and indexes
 - [ ] Task 4: link scope
 - [ ] Task 5: deny.toml
 - [x] Task 6: failed approaches
