@@ -9,7 +9,7 @@ edits a file before feature 4 has ended (the lead's word); until then only this 
 
 ## State
 - Next step: merge task 6 after its review; 0b's line, then task 4; task 3 after 1 and 2; task 5 after 4.
-- Running agents: task 6 review; test writer 0b (on the branch); task 1, 2, 8 authors (f5-t1, f5-t2, f5-t8).
+- Running agents: task 4 implementer (f5-t4); reviews of tasks 1 and 2.
 - Tasks done: 7 (1ad58df79, merged as c00d85a5e; gate pass; review accepted).
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
@@ -265,7 +265,7 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 | kept rows | nothing to do |
 
 ## Tasks
-- [ ] Task 0: oracle tests (0a done: 85d3d812d)
+- [x] Task 0: oracle tests (0a 85d3d812d, 0b a54a731c4)
 - [ ] Task 1: backlog
 - [ ] Task 2: hardware specs
 - [ ] Task 3: pointers and indexes
@@ -322,7 +322,8 @@ task that touches a tool input (tasks 4, 5, 7) from passing its gate. So those t
   `uv run --no-project` and reports it, though it is outside the gate (R5).
 - Task 1's author re-reads `ops/backlog/` at its start and places any item added after Q1 by the table's rule.
 
-Oracle tests: 85d3d812d tools/gate/test_legacy_out.py tools/gate/test_docs_checks.py tools/gate/test_docs.py
+Oracle tests: 85d3d812d tools/gate/test_legacy_out.py
+Oracle tests: a54a731c4 tools/gate/test_docs.py tools/gate/test_docs_checks.py
 
 The task gate: `./x gate --tier task --base <branch commit the task starts from> --plan
 specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --base <the base above>`.
