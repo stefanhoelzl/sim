@@ -1,2 +1,15 @@
-Fixtures of the docs-api tests (test_docs_api.py; A-ws-docs-check), moved from tools/gate/testdata/:
+The snapshots below hold the words of the American-spelling commit, not the bytes of their commit (the rest is unchanged).
+Moved from tools/gate/testdata/ with the tests that read them.
+
+Fixtures of the docs-api tests (test_docs_api.py; A-ws-docs-check):
 docfx/               DOCFX, written for the tests: fx-api and fx-api2 (model API), fx-other; documented and link-clean
+docs/start-findings.txt  the error findings of the docs-api stage at 06757845 (the item's start): cargo doc --no-deps
+                     --keep-going of the five model API crates with -D missing_docs -D rustdoc::broken_intra_doc_links
+
+Fixtures of the legacy docs checks (test_docs_legacy.py; A-docs-checks step 1), from c33d992d like REAL
+(tools/gate/testdata/SOURCES.txt):
+docs/words.txt       WORDS: the code identifiers of crates/**/*.rs (gate.rust_words: comments and literals removed)
+docs/external.txt    WORDS: the package names of Cargo.lock that are no workspace crate (with a source), `-` as `_`
+Fixture of the doctest examples (test_docs_legacy.py DOCTESTS, DOCEX-4; A-docs-checks step 5), from the step's tree:
+docs/doctests/       every Markdown file of specs/ and docs/ that holds a `rust` block (four, and the
+                     ten of specs/planned/), and crates/sim-docs-tests/src/lib.rs

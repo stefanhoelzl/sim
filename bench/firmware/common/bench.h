@@ -1,5 +1,5 @@
 /* Benchmark firmware: interface between the scenarios (identical on every target) and the thin platform
- * layer (targets/<target>/plat.h + plat.c). tools/bench/README.md. */
+ * layer (targets/<target>/plat.h + plat.c). legacy/tools/bench/README.md. */
 #ifndef BENCH_H
 #define BENCH_H
 

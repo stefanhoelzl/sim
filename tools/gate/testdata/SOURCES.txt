@@ -1,23 +1,14 @@
 The snapshots below hold the words of the American-spelling commit, not the bytes of their commit (the rest is unchanged).
 
-Fixtures of the docs-api tests (legacy/tools/gate/test_docs_api.py; A-ws-docs-check; DOCFX is in
-legacy/tools/gate/testdata/SOURCES.txt):
-docs/start-findings.txt  the error findings of the docs-api stage at 06757845 (the item's start): cargo doc --no-deps
-                     --keep-going of the five model API crates with -D missing_docs -D rustdoc::broken_intra_doc_links
-
-Fixtures of the docs stage tests (test_docs.py; A-docs-checks step 1), from c33d992d (the item's start; the test plan
+Fixtures of the docs stage tests (test_docs.py; A-docs-checks step 1) (WORDS and DOCTESTS, of the legacy checks, are in
+legacy/tools/gate/testdata/SOURCES.txt), from c33d992d (the item's start; the test plan
 names 5ab7fdef, but the list of misses and the docs it covers must come from one commit):
 docs/real/           REAL: docs/**/*.md, specs/architecture/**, specs/planned/**, specs/process/**, specs/README.md,
                      specs/glossary.md, crates/*/spec/**/*.md, crates/*/README.md, tools/layers/layers.toml
 docs/real-paths.txt  every tracked path at that commit (the link check's existence test; texts outside real/ are not
                      there, so a #heading link into them is not checked)
-docs/words.txt       WORDS: the code identifiers of crates/**/*.rs (gate.rust_words: comments and literals removed)
-docs/external.txt    WORDS: the package names of Cargo.lock that are no workspace crate (with a source), `-` as `_`
 docs/allon.vale.ini  ALLON: the committed .vale.ini with every BasedOnStyles set to `Google, Sim` (step 2 added the
                      rule settings; test_vale.py keeps the two equal)
-Fixture of the doctest examples (test_docs.py DOCTESTS, DOCEX-4; A-docs-checks step 5), from the step's tree:
-docs/doctests/       every Markdown file of specs/ and docs/ that holds a `rust` block (four, and the
-                     ten of specs/planned/), and crates/sim-docs-tests/src/lib.rs
 
 Fixtures of the invariants and lint-settings tests (test_invariants.py; A-lint-tightening-4 step 6, test plan LINT4):
 invariants/<case>/   written for the tests, one tree per case (crates/*/src, crates/*/README.md, specs/architecture,

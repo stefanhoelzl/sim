@@ -10,7 +10,7 @@
 
 /* The checksum of the two status reads of an iteration (s1 before, s2 after the control-register RMW). Every read
  * value and the iteration index change the result, for a constant status as well: a plain `acc += s; acc ^= s`
- * is 0 for every constant s. tools/bench/bench.py `s2_acc` is the reference implementation of this recurrence. */
+ * is 0 for every constant s. legacy/tools/bench/bench.py `s2_acc` is the reference implementation of this recurrence. */
 static inline uint32_t s2_mix1(uint32_t acc, uint32_t s1, uint32_t i) {
     uint32_t x = acc + s1 + i;
     return (x << 5) | (x >> 27);

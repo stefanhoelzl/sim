@@ -288,7 +288,7 @@ class RealDocsTest(unittest.TestCase):
         self.assertEqual(DocsStageTest.crates(spy.calls), ITEM_MODEL_API)
 
     def test_DOCS_46_real_findings_fixed(self):
-        recorded = (HERE / "testdata/docs/start-findings.txt").read_text().splitlines()
+        recorded = (pathlib.Path(__file__).resolve().parent / "testdata/docs/start-findings.txt").read_text().splitlines()
         self.assertTrue(recorded)
         changed = set(git(self.clone, "diff", "--name-only", self.base, self.end).split())
         for line in recorded:

@@ -1,4 +1,4 @@
-/* Embench-IoT 1.0 port (S5, tools/bench/README.md "S5 Embench"). Replaces support/main.c and the board
+/* Embench-IoT 1.0 port (S5, legacy/tools/bench/README.md "S5 Embench"). Replaces support/main.c and the board
  * support: the same call sequence as Embench's main (initialise_benchmark, warm_caches, benchmark, verify_benchmark)
  * and the same CPU-only rule as S1: no plat_init, no peripherals, no cycle source (a guest cycle counter would
  * differ per simulator; the measured quantity is host cost, taken around the whole run). Output and exit go through

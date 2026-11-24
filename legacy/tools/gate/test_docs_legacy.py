@@ -1,7 +1,7 @@
 """Tests of the legacy docs checks (docs_legacy.py, moved out of tools/gate/test_docs.py): the symbol check (D32-D49a),
 the `Crates:` line (D50-D57), the rust examples as doctests (DOCEX-1..5), and the rules of the generic checks whose
-expectations hold the legacy findings (D5, D67). The fixtures stay in tools/gate/testdata/docs/ (testdata/SOURCES.txt):
-REAL, WORDS (words.txt, external.txt), and ALLON."""
+expectations hold the legacy findings (D5, D67). REAL and ALLON stay in tools/gate/testdata/docs/;
+WORDS (words.txt, external.txt) and DOCTESTS are in testdata/docs/ here (testdata/SOURCES.txt)."""
 import pathlib, re, sys, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tools/gate"))
@@ -10,17 +10,18 @@ import docs  # noqa: E402 (tools/gate/docs.py, on the path through docs_legacy)
 import test_docs as generic  # noqa: E402 (the fixtures and the temporary repositories of the generic tests)
 from docs_testlib import REPO, git  # noqa: E402
 
-DATA, REAL, ALLON, ON, OFF, FENCE = generic.DATA, generic.REAL, generic.ALLON, generic.ON, generic.OFF, generic.FENCE
+REAL, ALLON, ON, OFF, FENCE = generic.REAL, generic.ALLON, generic.ON, generic.OFF, generic.FENCE
 real_tree = generic.real_tree
+LEGACY_DATA = pathlib.Path(__file__).resolve().parent / "testdata/docs"  # WORDS and DOCTESTS (testdata/SOURCES.txt)
 LAYERS = '[allowed]\n"sim-machine" = []\n"sim-engine" = []\n"sim-time" = []\n'
 
 
 def words():
-    return set((DATA / "words.txt").read_text().split())
+    return set((LEGACY_DATA / "words.txt").read_text().split())
 
 
 def external():
-    return set((DATA / "external.txt").read_text().split())
+    return set((LEGACY_DATA / "external.txt").read_text().split())
 
 
 def run(files, vale=ON, code=(), misses=None, base=None, paths=()):
@@ -291,7 +292,7 @@ class CratesLineTest(unittest.TestCase):
 # The rules DOCEX-1..4 of the old spec-A-docs-checks-5.md "Test plan" (commit 922dd838); DOCEX-4 on DOCTESTS
 # (testdata/SOURCES.txt), its doctests run in gate statement 9.
 
-DOCTESTS = DATA / "doctests"
+DOCTESTS = LEGACY_DATA / "doctests"
 LIB = docs_legacy.DOCTESTS_LIB
 NOT_COMPILED = "rust example not compiled (include the file in crates/sim-docs-tests)"
 IGNORED = "rust example marked ignore (every example outside specs/planned/ compiles)"

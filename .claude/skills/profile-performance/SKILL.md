@@ -12,7 +12,8 @@ Read first: [the manual](../../../legacy/tools/bench/README.md), for the workloa
 2. Read the internal counters first, because they are deterministic: blocks compiled, compile time, exits by reason,
    indirect-cache hit rate, events, MMIO calls, slow-path accesses, invalidations. Compare with main. A counter jump
    usually names the cause.
-3. Take host instruction counts with `./x profile <workload>... [--prof release] [--top N]`. It runs callgrind at two
+3. Take host instruction counts with `legacy/tools/gate/cgprofile_legacy.py <workload>... [--prof release] [--top N]`
+   in `./x env`: `./x profile` moved there with legacy, until CoreMark rewrites profiling. It runs callgrind at two
    iteration counts and reports cost per iteration, in buckets that add up to the total. Run it on main and on the branch
    with `--tag`, and compare the buckets. Options:
    - `--events-per-iter K` gives the cost per event;
