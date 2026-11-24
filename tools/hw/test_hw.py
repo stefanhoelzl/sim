@@ -101,7 +101,6 @@ class XHwTest(unittest.TestCase):
         for d in (self.repo / "tools/gate", self.state, self.bin, base / "home"):
             d.mkdir(parents=True)
         shutil.copy(ROOT / "x", self.repo / "x")
-        shutil.copy(ROOT / "tools/gate/regsgen.py", self.repo / "tools/gate/regsgen.py")
         for f in x.ENV_FILES:  # the image tag hashes them
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / f).write_text(f"{f}\n")

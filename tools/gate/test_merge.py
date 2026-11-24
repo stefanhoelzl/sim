@@ -222,8 +222,8 @@ class MergeTest(unittest.TestCase):
 class CommandsTest(unittest.TestCase):
     def test_the_commands_of_the_design(self):
         words = {line.split()[1] for line in x.__doc__.splitlines() if line.startswith("  ./x ")}
-        self.assertEqual(words, {"env", "hw", "tools", "cargo", "gate", "test-tools", "merge", "mutants", "plan-check", "regs",
-                                 "docs-gen", "corpus", "vectors", "bench", "profile", "perf", "perf-baseline"})
+        self.assertEqual(words, {"env", "hw", "tools", "cargo", "gate", "test-tools", "merge", "mutants", "corpus",
+                                 "vectors", "bench", "perf", "perf-baseline"})
 
     def dispatch(self, *argv):
         calls = []
@@ -271,15 +271,6 @@ class CommandsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, \
                 self.assertRaisesRegex(SystemExit, r"^test-tools: no such path: .*/gone\.py$"):
             x.tool_test_argvs(x.ROOT, [d, f"{d}/gone.py"])
-
-    def test_plan_check_runs_on_the_host(self):
-        with mock.patch.object(x.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as run, \
-                mock.patch.object(x, "run_in_env_code") as in_env, \
-                mock.patch.object(sys, "argv", ["x", "plan-check", "p.md"]), self.assertRaises(SystemExit) as done:
-            x.main()
-        self.assertEqual(done.exception.code, 1)
-        run.assert_called_once_with([sys.executable, "-I", str(x.ROOT / "tools/plan/plancheck.py"), "p.md"])
-        in_env.assert_not_called()
 
     def test_old_commands_are_gone(self):
         for old in ("l1", "status", "full", "warm", "step", "gate-wait"):

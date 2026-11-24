@@ -26,7 +26,7 @@ import json, os, pathlib, re, subprocess, sys, tempfile, tomllib
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True  # no __pycache__ in the repo
 sys.path.insert(0, str(ROOT / "tools/bench"))
-sys.path.insert(0, str(ROOT / "tools/gate"))
+sys.path.insert(0, str(ROOT.parent / "tools/gate"))  # docs.py of the repository's tools/gate/
 import bench, matrix  # noqa: E402 (the bench summary's cell format and reference simulator)
 import docs  # noqa: E402 (the docs-file scope of gate statement 9, tools/gate/docs.py)
 

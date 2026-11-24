@@ -15,7 +15,7 @@ it; the summary adds ours[NAME] / ours per scenario as the median of the per-rou
 result with configuration cells is not publishable.
 
 Runs inside the bench container that `./x bench` starts (fixed memory limit, no CPU quota, seccomp profile
-tools/bench/seccomp-perf.json that additionally allows perf_event_open). Steps:
+env/seccomp-perf.json that additionally allows perf_event_open). Steps:
   1. firmware: bench/build.py (cached by content hash), Unicorn runner: cargo build --release;
   2. host: pick fixed physical cores without their SMT siblings (sysfs topology) for `taskset`; probe whether
      user-space perf counters work (else fall back to CPU time from wait4 rusage and say so);
@@ -34,9 +34,9 @@ tools/bench/seccomp-perf.json that additionally allows perf_event_open). Steps:
 """
 import argparse, datetime, functools, json, math, os, pathlib, platform, re, shlex, shutil, statistics, subprocess, sys, tempfile, threading, time
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[3]  # the repository: bench/, target/
 sys.dont_write_bytecode = True  # no __pycache__ in the repo
-sys.path.insert(0, str(ROOT / "tools/bench"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import matrix  # noqa: E402
 
 RESULTS = ROOT / "bench/results"

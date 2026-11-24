@@ -122,7 +122,7 @@ thread after creating it. The result stores the rule per simulator:
 - `/proc/pressure/cpu` is checked before and during runs. Runs under high pressure are discarded and repeated. A coefficient
   of variation above 3 % flags the cell as `!`.
 - Host info, load, and versions go with every result.
-- Perf counters need `perf_event_open`: `tools/bench/seccomp-perf.json` and `--security-opt label=disable`, used only by these
+- Perf counters need `perf_event_open`: `env/seccomp-perf.json` and `--security-opt label=disable`, used only by these
   containers.
 
 ### Commands

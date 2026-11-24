@@ -1,0 +1,48 @@
+# The legacy crates' groups (moved out of tools/gate/crate-groups.toml), read through tools/gate/crate_groups.py by the
+# legacy doc build of statement 9 (the crates of [groups.model-api], the model API), the legacy `./x docs-gen` (the
+# binaries of [docs]), and the mutation run of the legacy tree. Every member of the legacy workspace is in exactly one
+# group. The driver-module firmware's groups stay in tools/gate/crate-groups.toml.
+#
+# A group with `test-packages` is in scope of the mutation run (model API, peripherals, and test tools): one
+# cargo-mutants run per group mutates its `crates` and counts a mutant killed by any test of `test-packages`, which
+# include the downstream L3 tests. The other groups have no `test-packages`: framework, engine, and JIT crates produce
+# equivalent mutants by design (caches, lazy and fast paths), and the oracles and the speed check cover them.
+
+[groups.model-api]
+crates = ["sim-types", "sim-time", "sim-periph", "sim-regs-macro", "sim-iface", "sim-armv8m-bus"]
+# the L3 peripheral tests and the SVD tests use the model API, and the model API's harness tests in `sim-machine`
+test-packages = ["sim-types", "sim-time", "sim-periph", "sim-regs-macro", "sim-iface", "sim-armv8m-bus",
+                 "sim-periph-stm32", "sim-periph-generic", "sim-svd", "sim-machine"]
+
+[groups.peripherals]
+crates = ["sim-periph-stm32", "sim-periph-generic", "sim-svd"]
+# the board tests (accepted, spec pipeline) drive the peripherals through the machine
+test-packages = ["sim-periph-stm32", "sim-periph-generic", "sim-svd", "sim-board-stm32u585", "sim-board-armcm33"]
+
+[groups.test-tools]
+crates = ["sim-harness", "oracle-unicorn", "sim-l1-format", "sim-docs-tests"]
+# the L1 vector replays of the ISA crate read sim-l1-format; sim-docs-tests has no library code (its doctests run in
+# `doctests`)
+test-packages = ["sim-harness", "oracle-unicorn", "sim-l1-format", "sim-isa-thumb", "sim-docs-tests"]
+
+[groups.execution]
+crates = ["sim-ir", "sim-isa", "sim-engine"]
+
+[groups.machine]
+crates = ["sim-machine", "sim-machine-macro", "sim-profile", "sim-host"]
+
+[groups.front-ends]
+crates = ["sim-board", "sim-cli", "sim-gdb", "sim-loader", "sim-semihost", "sim-trace"]
+
+[groups.isa]
+crates = ["sim-isa-thumb"]
+
+[groups.cores]
+crates = ["sim-cortex-m"]
+
+[groups.boards]
+crates = ["sim-board-stm32u585", "sim-board-armcm33"]
+
+# The product CLI (human-approved): `./x docs-gen` collects the `--help` text of these binaries.
+[docs]
+cli-binaries = ["sim", "u585-full", "u585-cpu-only", "armcm33"]

@@ -21,7 +21,7 @@ class, and everything firmware observes is exact against that time model and det
 - [process/](process/README.md): the process of the previous implementation; it is being re-derived
 - [writing-style.md](writing-style.md): how to write every doc
 - [tooling-guidelines.md](tooling-guidelines.md): rules for the Python tools and `x`
-- [../tools/bench/README.md](../tools/bench/README.md): the speed check, the competitor benchmark, and profiling
+- [../legacy/tools/bench/README.md](../legacy/tools/bench/README.md): the speed check, the competitor benchmark, and profiling
 - [../env/README.md](../env/README.md): the pinned environment, the firmware corpus, and builds
 - [../hardware/fw/README.md](../hardware/fw/README.md): the driver-module firmware, the I2C and PIO bridge of the
   capture boards

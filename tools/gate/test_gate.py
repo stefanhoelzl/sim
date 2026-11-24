@@ -1,9 +1,9 @@
 """`./x gate` (tools/gate/gate.py): the summary and the exit code, the frame's edge cases, what each statement runs. The stages run on
 temporary git repositories with their commands recorded; the checks with a real side (a broken link) run for real."""
-import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, textwrap, types, unittest
+import contextlib, importlib.util, io, json, os, pathlib, subprocess, sys, tempfile, textwrap, types, unittest
 from unittest import mock
 
-import cgprofile, docs, gate
+import cgprofile, gate
 
 GB_BLOCK = 10**9  # a block size of one GB, for os.statvfs stand-ins
 NEXTEST_FIXTURES = pathlib.Path(__file__).resolve().parent / "testdata/nextest"  # copies of the two nextest configs
@@ -598,21 +598,19 @@ class FirmwareTest(RepoCase):
         ok_check = (True, "", "")
         with mock.patch.object(gate, "corpus_missing", side_effect=missing), mock.patch.object(gate, "run", run), \
                 mock.patch.object(gate, "corpus_rejected", return_value=ok_check), \
-                mock.patch.object(gate, "corpus_load", return_value=ok_check) as load, \
-                mock.patch.object(gate, "embench_verify", return_value=ok_check), \
-                mock.patch.object(gate, "l4_run", return_value=(False, "l4 failed", "")):
+                mock.patch.object(gate, "corpus_load", return_value=(False, "load failed", "")) as load:
             result = gate.firmware(self.log, [])
         return result, [c for c in calls if any("corpus/build.py" in a for a in c)], load.called
 
     def test_corpus_present_runs_without_a_build(self):
         result, builds, loaded = self.stage([[]])
-        self.assertEqual((result, builds, loaded), ((False, "l4 failed"), [], True))
+        self.assertEqual((result, builds, loaded), ((False, "load failed"), [], True))
 
     def test_corpus_missing_triggers_a_build(self):
         result, builds, loaded = self.stage([["zephyr"], []])
         self.assertEqual(len(builds), 1)
         self.assertTrue(loaded)
-        self.assertEqual(result, (False, "l4 failed"), "the firmware then runs")
+        self.assertEqual(result, (False, "load failed"), "the corpus is then loaded")
 
     def test_a_failed_build_fails_the_statement(self):
         result, builds, loaded = self.stage([["zephyr"], ["zephyr"]], build_code=1)
@@ -662,9 +660,7 @@ class FirmwareTest(RepoCase):
     def test_the_stage_fails_on_a_rejected_corpus_and_still_runs_the_rest(self):
         with mock.patch.object(gate, "corpus_missing", return_value=[]), \
                 mock.patch.object(gate, "corpus_rejected", return_value=(False, "s: no ELF built", "s: no ELF built")), \
-                mock.patch.object(gate, "corpus_load", return_value=(True, "", "")) as load, \
-                mock.patch.object(gate, "embench_verify", return_value=(True, "", "")), \
-                mock.patch.object(gate, "l4_run", return_value=(True, "", "")):
+                mock.patch.object(gate, "corpus_load", return_value=(True, "", "")) as load:
             self.assertEqual(gate.firmware(self.log, []), (False, "s: no ELF built"))
         self.assertTrue(load.called)
 
@@ -724,30 +720,6 @@ class FirmwareRunsTest(RepoCase):
         with mock.patch.object(gate, "corpus_dirs", return_value={"a": str(d)}), \
                 mock.patch.object(subprocess, "run", side_effect=AssertionError("load-elf ran")):
             self.assertEqual(gate.corpus_load(), (False, "0 ELFs load", "0 ELFs load"))
-
-    def test_embench_passes_and_fails_by_verify_benchmark(self):
-        built = self.completed(out="note\n/cache/bench/k\n")
-        with mock.patch.object(subprocess, "run", return_value=built), mock.patch.object(gate, "run", return_value=0), \
-                mock.patch.dict(gate.matrix.GROUPS, {"S5-embench": ["crc"]}):
-            with mock.patch.object(gate.bench, "verify_ours", return_value={}) as verify:
-                self.assertEqual(gate.embench_verify(self.log), (True, "", "1 Embench kernels pass"))
-            self.assertEqual(verify.call_args.args[0], "/cache/bench/k")
-            with mock.patch.object(gate.bench, "verify_ours", return_value={"crc": "wrong result"}):
-                self.assertEqual(gate.embench_verify(self.log)[:2], (False, "crc: wrong result"))
-
-    def test_embench_fails_when_its_firmware_or_its_board_does_not_build(self):
-        with mock.patch.object(subprocess, "run", return_value=self.completed(1, err="error: fetch failed\n")):
-            self.assertEqual(gate.embench_verify(self.log)[:2], (False, "error: fetch failed"))
-        with mock.patch.object(subprocess, "run", return_value=self.completed(out="/k\n")), mock.patch.object(gate, "run", return_value=1):
-            self.assertFalse(gate.embench_verify(self.log)[0])
-
-    def test_l4_runs_every_case(self):
-        with mock.patch.object(gate, "run", return_value=0), mock.patch.object(gate, "corpus_dirs", return_value={"s": "/s"}), \
-                mock.patch.object(gate.l4, "run_cases", return_value=(["c: no end"], ["d: 5 cycles"])) as cases:
-            self.assertEqual(gate.l4_run(self.log), (False, "c: no end", "c: no end\nd: 5 cycles"))
-        self.assertIs(cases.call_args.args[2], gate.l4.CASES)
-        with mock.patch.object(gate, "run", return_value=1):
-            self.assertFalse(gate.l4_run(self.log)[0])
 
 
 class CoverageTest(RepoCase):
@@ -1041,74 +1013,6 @@ class SpeedTest(RepoCase):
             self.assertEqual(gate.speed(self.log, []), (False, "runner r does not build"))
 
 
-class GeneratedTest(RepoCase):
-    def regs(self, script):
-        (self.root / "gen.rs").write_text("generated\n")
-        git(self.root, "add", "-A")
-        git(self.root, "commit", "-q", "-m", "generated")
-        with mock.patch.object(gate.regsgen, "regen_script", return_value=(script, ["gen.rs"])):
-            return gate.regs_drift(self.log)
-
-    def test_the_generator_writes_what_is_committed(self):
-        self.assertEqual(self.regs("printf 'generated\\n' > gen.rs"), (True, ""))
-
-    def test_a_difference_fails_and_names_the_file(self):
-        ok, detail = self.regs("echo other > gen.rs")
-        self.assertFalse(ok)
-        self.assertEqual(detail, "1 generated files differ (./x regs): M gen.rs")
-
-    def test_a_generator_that_fails_fails(self):
-        self.assertEqual(self.regs("echo 'error: no svd'; exit 2"), (False, "error: no svd"))
-
-    def firmware(self, body):
-        """firmware_drift with the generator gen/firmware.py, whose body is BODY, on the directories a and b. Its
-        arguments are logged to gen/calls."""
-        (self.root / "gen").mkdir()
-        (self.root / "gen/firmware.py").write_text(
-            "import pathlib, sys\nHERE = pathlib.Path(__file__).parent\n"
-            "with open(HERE / 'calls', 'a') as f:\n    print(*sys.argv[1:], file=f)\n"
-            f"{body}\n")
-        with mock.patch.object(gate, "FIRMWARE_GENERATOR", "gen/firmware.py"), \
-                mock.patch.object(gate, "FIRMWARE_DIRS", ["a", "b"]):
-            return gate.firmware_drift(self.log)
-
-    def test_the_firmware_generator_checks_each_directory(self):
-        self.assertEqual(self.firmware("pass"), (True, ""))
-        calls = (self.root / "gen/calls").read_text().splitlines()
-        self.assertEqual(calls, [f"--check {self.root / 'a'}", f"--check {self.root / 'b'}"])
-
-    def test_a_firmware_difference_fails_with_the_generators_line(self):
-        body = ("if sys.argv[2].endswith('b'):\n"
-                "    print('firmware.py: b/firmware.rs differs', file=sys.stderr); sys.exit(1)")
-        self.assertEqual(self.firmware(body), (False, "firmware.py: b/firmware.rs differs"))
-
-    def test_a_firmware_generator_that_fails_fails(self):
-        self.assertEqual(self.firmware("print('error: no assembler'); sys.exit(1)"), (False, "error: no assembler"))
-
-    def test_generated_runs_the_registers_the_firmware_and_the_docs_generators(self):
-        with mock.patch.object(gate, "regs_drift", return_value=(True, "")) as regs, \
-                mock.patch.object(gate, "firmware_drift", return_value=(False, "1 generated files differ")) as fw, \
-                mock.patch.object(gate, "commands", return_value=(True, "")) as docs_gen:
-            self.assertEqual(gate.generated(self.log, []), (False, "1 generated files differ"))
-        regs.assert_called_once_with(self.log)
-        fw.assert_called_once_with(self.log)
-        self.assertIn("tools/docs/gen.py", " ".join(str(a) for a in docs_gen.call_args.args[1]))
-
-    def test_the_stubs_take_their_list_and_write_the_models_and_the_board_file(self):
-        regs = self.root / gate.regsgen.REGS / "regs"
-        regs.mkdir(parents=True)
-        (regs / "tim.overrides.toml").write_text("")
-        script, outs = gate.regsgen.regen_script(self.root)
-        models, board = f"{gate.regsgen.REGS}/src/u585_stubs.rs", "crates/sim-board-stm32u585/src/stubs_generated.rs"
-        self.assertEqual(outs, [f"{gate.regsgen.REGS}/src/regs/tim.rs", f"{gate.regsgen.REGS}/src/u585.rs", models,
-                                board])
-        self.assertIn(f"target/debug/svd2regs --stubs {gate.regsgen.SVD} {gate.regsgen.REGS}/regs/stubs.toml "
-                      f"{models} {board}", script.splitlines())
-        self.assertIn(f"target/debug/svd2regs {gate.regsgen.SVD} {gate.regsgen.REGS}/regs/tim.overrides.toml "
-                      f"{gate.regsgen.REGS}/src/regs/tim.rs", script.splitlines())
-        self.assertEqual(script.splitlines()[-1], "rustfmt --edition 2024 " + " ".join(outs))
-
-
 class StatementsTest(RepoCase):
     """What the short statements run."""
 
@@ -1134,7 +1038,7 @@ class StatementsTest(RepoCase):
         self.assertEqual(calls[1][-2:], ["-D", "warnings"])
 
     def test_product_crates_leave_the_harness_out(self):
-        self.change(docs.LAYERS, '[allowed]\n"a" = []\n"h" = []\n[rules]\nharness_only = ["h"]\n')
+        self.change(gate.LAYERS, '[allowed]\n"a" = []\n"h" = []\n[rules]\nharness_only = ["h"]\n')
         self.assertEqual(gate.product_crates(), ["a"])
 
     def test_lints_run_fmt_clippy_and_the_scanner(self):
@@ -1145,13 +1049,16 @@ class StatementsTest(RepoCase):
         self.assertEqual([c[:2] for c in calls if c[0] != "env"], [["cargo", "fmt"], ["cargo", "clippy"]],
                          "the root workspace's commands; the firmware's (run by env -C): FwTest")
 
-    def test_lints_run_the_seams_check(self):
-        self.fw_workspace("fw-core", "fw")  # its part: FwTest
-        with mock.patch.object(gate.invariants, "check", return_value=(True, "0 findings", "")), \
-                mock.patch.object(gate.seams, "check", return_value=(False, "1 hidden-seam findings: x", "x")) as check:
-            result, _ = self.argvs(gate.lints)
-        self.assertEqual(result, (False, "1 hidden-seam findings: x"))
-        check.assert_called_once_with(self.root)
+    def test_statement_6_has_no_generator_and_says_why(self):
+        path = pathlib.Path(__file__).resolve().parent / "checks/legacy_wrapped.py"
+        spec = importlib.util.spec_from_file_location("legacy_wrapped_statement_6", path)
+        wrapped = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wrapped)
+        [check] = [c for c in wrapped.CHECKS if c.statement == 6]
+        with mock.patch.object(gate, "run", side_effect=AssertionError("a generator ran")):
+            self.assertEqual(check.covers("task", types.SimpleNamespace(paths=["a.rs"]))(self.log),
+                             (True, "no generator to compare: ./x regs, the test firmware generator, and ./x docs-gen "
+                                    "moved to legacy/tools/"))
 
     def test_the_rest_run_their_tool(self):
         for fn, words in ((gate.layers, "tools/layers/check.py"), (gate.licenses, "cargo deny check licenses bans"),
@@ -1160,15 +1067,14 @@ class StatementsTest(RepoCase):
             self.assertEqual(result, (True, ""))
             self.assertIn(words, " ".join(calls[0]))
 
-    def test_doc_examples_build_the_docs_run_doctests_once_and_check_links(self):
+    def test_doc_examples_run_doctests_once_and_check_links(self):
         self.fw_workspace("fw-core", "fw")  # its part: FwTest
-        with mock.patch.object(gate.docs, "doc_build_check", return_value=(True, "", "built")), \
-                mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")) as check:
+        with mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")) as check:
             result, calls = self.argvs(gate.doc_examples)
         self.assertEqual(result, (True, ""))
         self.assertEqual(calls[0], ["cargo", "test", "--workspace", "--doc"])
         self.assertEqual(len(calls), 2, "the root's doctests once, then the firmware workspace's (FwTest)")
-        check.assert_called_once_with(str(self.root), gate.MAIN)
+        check.assert_called_once_with(str(self.root))
 
     def test_a_broken_link_fails_statement_9(self):
         self.change(".vale.ini", "[docs/**/*.md]\nBasedOnStyles =\n[specs/**/*.md]\nBasedOnStyles =\n"
@@ -1178,17 +1084,14 @@ class StatementsTest(RepoCase):
         self.change("specs/a.md", "ok\n")
         self.change("hardware/fw/README.md", "ok\n")
         self.change("hardware/fw/fw-lib/README.md", "ok\n")
-        self.change("Cargo.lock", "")
-        self.change(docs.LAYERS, "[allowed]\n")
         self.fw_workspace("fw-core", "fw")  # its doctests: FwTest
-        with mock.patch.object(gate.docs, "doc_build_check", return_value=(True, "", "")):
-            self.assertEqual(self.argvs(gate.doc_examples)[0], (True, ""))
-            for broken in ("docs/a.md", "specs/a.md", "hardware/fw/README.md", "hardware/fw/fw-lib/README.md"):
-                self.change(broken, "[x](gone.md)\n")
-                ok, detail = self.argvs(gate.doc_examples)[0]
-                self.assertFalse(ok)
-                self.assertIn(f"{broken}:1: link gone.md: no such file", detail)
-                self.change(broken, "ok\n")
+        self.assertEqual(self.argvs(gate.doc_examples)[0], (True, ""))
+        for broken in ("docs/a.md", "specs/a.md", "hardware/fw/README.md", "hardware/fw/fw-lib/README.md"):
+            self.change(broken, "[x](gone.md)\n")
+            ok, detail = self.argvs(gate.doc_examples)[0]
+            self.assertFalse(ok)
+            self.assertIn(f"{broken}:1: link gone.md: no such file", detail)
+            self.change(broken, "ok\n")
 
     def test_style_does_not_pass_while_checking_nothing(self):
         with mock.patch.object(gate.docs, "vale_files", return_value=[]):
@@ -1271,7 +1174,6 @@ class FwTest(RepoCase):
             gate.fw_crates()
         for stage in (gate.build, gate.tests, gate.lints, gate.doc_examples, lambda log, _paths: gate.fw_coverage(log)):
             with mock.patch.object(gate, "run", return_value=0), \
-                    mock.patch.object(gate.docs, "doc_build_check", return_value=(True, "", "")), \
                     mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")), \
                     mock.patch.object(gate.invariants, "check", return_value=(True, "", "")), \
                     mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
@@ -1385,8 +1287,7 @@ class FwTest(RepoCase):
                 self.assertEqual(gate.coverage(self.log, []), expected)
 
     def test_statement_7_runs_fmt_and_clippy_in_the_firmware_workspace_on_the_host_binaries_too(self):
-        with mock.patch.object(gate.invariants, "check", return_value=(True, "", "")), \
-                mock.patch.object(gate.seams, "check", return_value=(True, "", "")):
+        with mock.patch.object(gate.invariants, "check", return_value=(True, "", "")):
             result, calls = self.calls_of(gate.lints)
         self.assertEqual(result, (True, ""))
         self.assertEqual(self.fw_calls(calls), [
@@ -1401,8 +1302,7 @@ class FwTest(RepoCase):
         self.assertEqual(result, (False, "exit 1"))
 
     def test_statement_9_runs_the_doctests_of_the_host_crates(self):
-        with mock.patch.object(gate.docs, "doc_build_check", return_value=(True, "", "")), \
-                mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")):
+        with mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")):
             result, calls = self.calls_of(gate.doc_examples)
             self.assertEqual((result, self.fw_calls(calls)), ((True, ""), [["cargo", "test", *HOST, "--doc"]]))
             result, _ = self.calls_of(gate.doc_examples, lambda argv: 1 if self.is_fw(argv) else 0)

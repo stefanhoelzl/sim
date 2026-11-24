@@ -1,12 +1,15 @@
-"""Tests of the doc build of gate statement 9 (docs.doc_build_check) and the crate groups file: rules DOCS-01..24, 45-47. They
-run on temporary git repositories built from DOCFX (testdata/docfx/), with the real cargo of the dev container; the
+"""Tests of the doc build of the legacy gate statement 9 (docs_legacy.doc_build_check, moved from tools/gate/) and the
+crate groups file: rules DOCS-01..24, 45-47. They run on temporary git repositories built from DOCFX (testdata/docfx/), with the real cargo of the dev container; the
 real-data rules (R) on a temporary clone of this repository (RealDocsTest, a class with a longer time limit)."""
 import pathlib, re, subprocess, tempfile, tomllib, unittest
 from unittest import mock
 
-import crate_groups, docs, mutants
-from docs_testlib import (DOCFX, HERE, REAL_CACHE, REPO, commit_all, edit, env_with_target, git, item_commits,
-                          make_repo, real_clone, tempdir)
+from docs_api_testlib import (DOCFX, REAL_CACHE, REPO, commit_all, edit, env_with_target, git, item_commits, make_repo,
+                              real_clone, tempdir)
+import crate_groups, mutants  # noqa: E402 (tools/gate/, on the path through docs_api_testlib)
+import docs_legacy as docs  # noqa: E402
+
+HERE = REPO / "tools/gate"  # the gate's modules and fixtures
 
 FINDING = re.compile(r"^(\d+) findings?: (\S+):(\d+): (\S+): (.+) \(log: target/gate-logs/09-docs\.log\)$")
 # The model API at the item's last commit, the commit of the real clone (RealDocsTest), and in the repository.

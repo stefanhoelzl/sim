@@ -3,7 +3,7 @@
 
   bench/build.py [--print-dir]
 
-Builds every (target, scenario) cell of tools/bench/matrix.py with the image's arm-none-eabi-gcc into
+Builds every (target, scenario) cell of legacy/tools/bench/matrix.py with the image's arm-none-eabi-gcc into
 /cache/bench/<key>/<target>/<scenario>.elf plus manifest.json. CoreMark is fetched at the commit pinned in
 sources/manifest.toml (id "coremark-git") into /cache/src-aside/coremark-<commit> and compiled unmodified with our port
 (bench/firmware/coremark-port). The key is the sha256 of the firmware tree, this script, the matrix, the
@@ -21,7 +21,7 @@ import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, tomllib, u
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FW = ROOT / "bench/firmware"
 sys.dont_write_bytecode = True  # no __pycache__ in the repo
-sys.path.insert(0, str(ROOT / "tools/bench"))
+sys.path.insert(0, str(ROOT / "legacy/tools/bench"))
 import matrix  # noqa: E402
 
 CACHE = pathlib.Path(os.environ.get("CORPUS_CACHE", "/cache"))
@@ -55,7 +55,7 @@ def hash_tree(d):
 
 def cache_key(env_image, commit, embench_commit):
     blob = json.dumps({"firmware": hash_tree(FW), "build": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
-                       "matrix": hashlib.sha256((ROOT / "tools/bench/matrix.py").read_bytes()).hexdigest(),
+                       "matrix": hashlib.sha256((ROOT / "legacy/tools/bench/matrix.py").read_bytes()).hexdigest(),
                        "coremark": commit, "embench": embench_commit, "env_image": env_image, "cflags": CFLAGS, "ldflags": LDFLAGS},
                       sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()

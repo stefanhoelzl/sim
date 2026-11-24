@@ -12,9 +12,8 @@ from xml.etree import ElementTree
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gate"))
-sys.path.insert(0, str(ROOT / "tools/bench"))
 sys.path.insert(0, str(ROOT / "corpus"))
-import bench, cgprofile, crate_groups, docs, invariants, l4, matrix, regsgen, seams  # noqa: E402
+import cgprofile, crate_groups, docs, invariants  # noqa: E402
 import build as corpus_build  # noqa: E402  (corpus/build.py: the rule of what counts as built)
 import change  # noqa: E402
 
@@ -23,16 +22,15 @@ SUMMARY = ROOT / "target/gate-summary.txt"
 TARGET = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
 COMMAND_TIMEOUT = 2 * 3600  # seconds; a corpus build takes up to 45 minutes
 CHECKS_DIR = ROOT / "tools/gate/checks"
-MAIN = change.MAIN
 TIERS = ("task", "feature", "milestone")
 PLAN_TIERS = ("task", "feature")  # the tiers whose run needs --plan
 GB = 10**9
 DISK_FLOOR = 40  # GB free on TARGET's filesystem a gate needs
 PLATFORM_TRIPLES = ["x86_64-pc-windows-msvc", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu",
                     "aarch64-apple-darwin", "aarch64-pc-windows-msvc"]
-PROFILE = cgprofile.PERF_PROFILE  # the release-like Cargo profile of the firmware and speed statements
 BUILT_TREE_FILE = "gate-built-tree"  # in the instrumented target dir: the worktree tree its artifacts were built from
 GLOBAL_PATHS = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", ".cargo/**", "env/**", "tests/**"]
+LAYERS = "tools/layers/layers.toml"  # the crate layers: statement 1 reads the product crates from it
 TIMEOUT_FAILURE = "test timeout"  # the `type` of the <failure> of a test nextest terminated for its time limit
 # The driver-module firmware's Cargo workspace (hardware/fw/README.md): statements 1, 2, 4, 7, 9, and 10 also run there, in
 # its directory and with its own target directory TARGET/fw; statement 11 reads its manifests from the root. Its binaries,
@@ -216,7 +214,7 @@ def fw_target_args():
 
 def product_crates():
     """The product crates: every workspace crate of layers.toml except the harness-only ones."""
-    rules = tomllib.loads((ROOT / docs.LAYERS).read_text())
+    rules = tomllib.loads((ROOT / LAYERS).read_text())
     harness = set(rules["rules"]["harness_only"])
     return sorted(c for c in rules["allowed"] if c not in harness)
 
@@ -337,41 +335,15 @@ def corpus_load():
     return not failures, first_failure(failures), "\n".join(failures) or f"{len(expected)} corpus ELFs load"
 
 
-def embench_verify(log):
-    """All Embench kernels of benchmark S5 run on the CPU-only machine at the benchmark's workload size and pass their
-    own verify_benchmark. The firmware build is the benchmark's (bench/build.py, cached by content)."""
-    r = subprocess.run([sys.executable, "-I", ROOT / "bench/build.py"], cwd=ROOT, capture_output=True, text=True,
-                       timeout=COMMAND_TIMEOUT)
-    if r.returncode:
-        return False, cgprofile.first_error_line(r.stderr) or f"bench/build.py: exit {r.returncode}", r.stderr
-    ok, detail = commands(log, ["cargo", "build", "-q", "--profile", PROFILE, "-p", "sim-board-stm32u585", "--bin", "u585-cpu-only"])
-    if not ok:
-        return False, detail, ""
-    failures = bench.verify_ours(r.stdout.strip().splitlines()[-1], TARGET / PROFILE / "u585-cpu-only",
-                                 matrix.GROUPS["S5-embench"])
-    lines = [f"{kernel}: {why}" for kernel, why in failures.items()]
-    return not lines, first_failure(lines), "\n".join(lines) or f"{len(matrix.GROUPS['S5-embench'])} Embench kernels pass"
-
-
-def l4_run(log):
-    """The corpus images of l4.CASES run on their boards and meet what their manifests and examples require."""
-    ok, detail = commands(log, ["cargo", "build", "-q", "--profile", PROFILE, "-p", "sim-board-stm32u585", "--bin", "u585-full",
-                                "-p", "sim-board-armcm33", "--bin", "armcm33"])
-    if not ok:
-        return False, detail, ""
-    failures, costs = l4.run_cases(TARGET / PROFILE, corpus_dirs(), l4.CASES)
-    return not failures, first_failure(failures), "\n".join([*failures, *costs])
-
-
 def firmware(log, _paths):
-    """Build the corpus when this environment has none (up to 45 minutes, with network), then run the firmware."""
+    """Build the corpus when this environment has none (up to 45 minutes, with network), then check its manifests and
+    load every ELF. The Embench and L4 runs of the legacy boards are under legacy/tools/gate/gate_legacy.py."""
     if corpus_missing():
         ok, detail = commands(log, [sys.executable, "-I", ROOT / "corpus/build.py"])
         missing = corpus_missing()
         if not ok or missing:
             return False, f"corpus build failed: {detail or ', '.join(missing)}"
-    return combine(checked(log, corpus_rejected()), checked(log, corpus_load()), checked(log, embench_verify(log)),
-                   checked(log, l4_run(log)))
+    return combine(checked(log, corpus_rejected()), checked(log, corpus_load()))
 
 
 # ---------------------------------------------------------------- statement 4
@@ -560,51 +532,16 @@ def speed(log, _paths):
     return not failures, first_failure(failures)
 
 
-# ---------------------------------------------------------------- statement 6
-
-def drift(log, argvs, outs, generator):
-    """Run ARGVS, which regenerate OUTS in place; a change git shows in OUTS is a drift. The files stay in the tree."""
-    ok, detail = commands(log, *argvs)
-    if not ok:
-        return False, detail
-    status = git("status", "--porcelain", "--", *outs).splitlines()
-    return not status, f"{len(status)} generated files differ ({generator}): {status[0].strip()}" if status else ""
-
-
-def regs_drift(log):
-    """Regenerate the register files as `./x regs` does."""
-    script, outs = regsgen.regen_script(ROOT)
-    return drift(log, [["bash", "-c", script]], outs, "./x regs")
-
-
-# The generated test firmware: the generator assembles the `firmware.s` of each of FIRMWARE_DIRS with the pinned
-# toolchain into the image (and its label addresses) of the `firmware.rs` beside it; `--check` compares, writing nothing.
-FIRMWARE_GENERATOR = "crates/sim-machine/tests/firmware.py"
-FIRMWARE_DIRS = ["crates/sim-machine/tests/machine", "crates/sim-machine/tests/model"]
-
-
-def firmware_drift(log):
-    """Check the test firmware of each of FIRMWARE_DIRS against its generator."""
-    return commands(log, *[[sys.executable, "-I", "-B", ROOT / FIRMWARE_GENERATOR, "--check", ROOT / d]
-                           for d in FIRMWARE_DIRS])
-
-
-def generated(log, _paths):
-    return combine(regs_drift(log), firmware_drift(log),
-                   commands(log, [sys.executable, "-I", "-B", ROOT / "tools/docs/gen.py", "--check"]))
-
-
 # ---------------------------------------------------------------- statements 7, 8, 10 and 11
 
 def lints(log, _paths):
-    """fmt and clippy in both workspaces (the firmware's target crates for FW_TRIPLE), the invariant scanner, and the
-    users of the hidden seams."""
+    """fmt and clippy in both workspaces (the firmware's target crates for FW_TRIPLE) and the invariant scanner."""
     return combine(commands(log, ["cargo", "fmt", "--all", "--check"],
                             ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
                             fw_argv("cargo", "fmt", "--all", "--check"),
                             fw_argv("cargo", "clippy", *fw_host_build_args(), "--all-targets", "--", "-D", "warnings"),
                             fw_argv("cargo", "clippy", *fw_target_args(), "--all-targets", "--", "-D", "warnings")),
-                   checked(log, invariants.check(ROOT)), checked(log, seams.check(ROOT)))
+                   checked(log, invariants.check(ROOT)))
 
 
 def layers(log, _paths):
@@ -624,11 +561,9 @@ def unused_deps(log, _paths):
 # ---------------------------------------------------------------- statements 9 and 12
 
 def doc_examples(log, _paths):
-    """The doc build, the doctests of both workspaces (in the firmware workspace those of its host crates), and the docs
-    check."""
-    return combine(checked(log, docs.doc_build_check(ROOT)),
-                   commands(log, ["cargo", "test", "--workspace", "--doc"], fw_argv("cargo", "test", *fw_host_args(), "--doc")),
-                   checked(log, docs.docs_check(str(ROOT), MAIN)))
+    """The doctests of both workspaces (in the firmware workspace those of its host crates) and the docs check."""
+    return combine(commands(log, ["cargo", "test", "--workspace", "--doc"], fw_argv("cargo", "test", *fw_host_args(), "--doc")),
+                   checked(log, docs.docs_check(str(ROOT))))
 
 
 def style(log, _paths):

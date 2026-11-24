@@ -86,11 +86,6 @@ class RunCaseTest(unittest.TestCase):
         got = l4.run_cases(self.corpus, corpora, [l4.Case("s", "hello", "1ms", board="other")])[0]
         self.assertEqual(got, ["hello: exit status 3: no message"])
 
-    def test_the_corevalidation_cases_run_on_the_armcm33_board_and_the_rest_on_the_full_board(self):
-        on_cmsis = [c.name for c in l4.CASES if c.board == l4.CMSIS]
-        self.assertEqual(on_cmsis, [f"CoreValidation-CM33-GCC-{o}" for o in ("none", "balanced", "size", "speed")])
-        self.assertEqual({c.board for c in l4.CASES if c.board != l4.CMSIS}, {l4.FULL})
-
     def test_failures_name_the_case_and_the_reason(self):
         self.assertIn("not in the corpus manifest", l4.run_case("x", self.corpus, "nope", "1ms")[0])
         got, cost = l4.run_case(self.board('echo "board: stopped: Lockup" >&2; exit 2'), self.corpus, "hello", "1ms")
@@ -102,14 +97,6 @@ class RunCaseTest(unittest.TestCase):
         self.assertIn("hello: no console line matches /Hello World! (.*)/; console: 'Booting\\n'", got)
         self.assertEqual(l4.run_case(self.board("exec sleep 5"), self.corpus, "slow", "1ms"),
                          ("slow: no end within 1 s of wall-clock time", None))
-
-    def test_the_cases_name_the_images_of_the_acceptance_scope(self):
-        names = [c.name for c in l4.CASES]
-        for expected in ("sample.basic.helloworld", "sample.basic.helloworld.hw_stack_protection", "arch.arm.interrupt",
-                         "arch.arm.swap.common.fpu_sharing", "arch.arm.user.stack.float",
-                         "CoreValidation-CM33-GCC-none", "CoreValidation-CM33-GCC-speed"):
-            self.assertIn(expected, names)
-
 
 def gpio_line(pin, at_ns, level="high", port="gpioh.pin"):
     """A `SIM-GPIO` line of the `--gpio=` trace of pin `pin` of `port` at `at_ns` nanoseconds."""
@@ -292,31 +279,6 @@ class RunPinsCaseTest(unittest.TestCase):
         failures, costs = l4.run_cases(self.corpus, {"c": self.corpus}, [l4.Case("c", "led", "300ms", min_mhz=150, board="board")])
         self.assertEqual(failures, [])
         self.assertRegex(costs[0], r"^led: 48000000 cycles, \d+\.\d\d s wall$")
-
-
-class SelectionTest(unittest.TestCase):
-    def test_excluded_examples_are_no_cases_and_say_why(self):
-        self.assertFalse({c.name for c in l4.CASES} & set(l4.EXCLUDED))
-        self.assertTrue(all(len(reason) > 20 for reason in l4.EXCLUDED.values()))
-
-    def test_the_cube_cases_are_judged_by_pins_or_clock_not_by_a_console(self):
-        for case in l4.CASES:
-            if case.suite == "stm32cubeu5":
-                self.assertTrue(case.pins or case.min_mhz, case.name)
-
-    def test_the_toggling_cases_trace_the_led_pins_long_enough_for_three_changes(self):
-        # the budget is the instant of the last of the six pin samples the rule replaced: 300 ms + 5 x 70 ms; a toggling
-        # pin's first change comes within one period of the loop's start and each further one a period later, so three
-        # changes take at most three periods, plus the 1 ms the rule allows on each spacing, after the loop starts; the
-        # check bounds only that part: the boot before the loop (reset to the clock setup) must fit in what the budget
-        # leaves over, 41 ms for the 202 ms period, which this check doesn't measure
-        for case in l4.CASES:
-            if case.pins and case.pins.toggling:
-                self.assertEqual(case.pins.port, "gpioh.pin", case.name)
-                self.assertEqual(case.budget, "650ms", case.name)
-                self.assertGreater(case.pins.period_ms, 0, case.name)
-                budget_ms = int(case.budget.removesuffix("ms"))
-                self.assertGreaterEqual(budget_ms, 3 * (case.pins.period_ms + 1), case.name)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import ast, importlib.util, json, os, pathlib, re, subprocess, sys, tempfile, ti
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
+ROOT = HERE.parents[2]  # the repository: bench/, sources/
 sys.path.insert(0, str(HERE))
 import bench  # noqa: E402
 import matrix  # noqa: E402
@@ -547,10 +547,10 @@ class Matrix(unittest.TestCase):
     def test_gate_kernels_are_kernels_with_workloads(self):
         """The speed check's S5 subset (gen_perf.py) are S5 kernels, each with an endless image and a runner workload."""
         # whole paths, so that a search for a file finds this test, which reads it
-        firmware = ROOT / "crates/sim-board-stm32u585/tests/firmware"
+        firmware = ROOT / "legacy/crates/sim-board-stm32u585/tests/firmware"
         kernels = ast.literal_eval(re.search(r"^S5_GATE_KERNELS = (\[.*\])$", (firmware / "gen_perf.py").read_text(),
                                              re.M).group(1))
-        runner = (ROOT / "crates/sim-board-stm32u585/examples/machine_perf_runner.rs").read_text()
+        runner = (ROOT / "legacy/crates/sim-board-stm32u585/examples/machine_perf_runner.rs").read_text()
         self.assertGreaterEqual(len(kernels), 3)
         for k in kernels:
             self.assertIn(k, matrix.EMBENCH_KERNELS)

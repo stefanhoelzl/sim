@@ -11,15 +11,11 @@
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x merge                            run the gate on this exact commit and push it to main as a fast-forward
   ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the last review
-  ./x plan-check PLAN...               the plan's mechanical checks: part fields, users of removed symbols, deviations
-  ./x regs                             regenerate crates/sim-periph-stm32/src/regs/*.rs (SVD + overrides), src/u585*.rs
-  ./x docs-gen [--check]               regenerate the generated docs pages and sections; --check: compare only
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors gen --class C --count N --seed S   L1: generate vectors, run Unicorn + QEMU, store agreeing ones
   ./x vectors check                    L1: re-run all stored vectors on both oracles (oracle regression)
   ./x vectors probe [--out FILE]       L1: oracle capability probes (FP, NOCP, stack limit)
-  ./x bench [--build] [OPTIONS]        competitor benchmark (tools/bench/README.md); --build: firmware only
-  ./x profile WORKLOAD... [OPTIONS]    callgrind cost per iteration in buckets (tools/bench/README.md)
+  ./x bench [--build] [OPTIONS]        competitor benchmark (legacy/tools/bench/README.md); --build: firmware only
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
   ./x perf-baseline                    recapture tools/gate/perf-baseline.json, the speed baseline of the gate
 
@@ -32,8 +28,7 @@ import time, tomllib
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "tools/gate"))
-import regsgen  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools/gate"))  # for mutants_run's import
 ENV_FILES = ["env/Containerfile", "env/versions.toml", "env/python-requirements.lock", "env/fetch.py"]
 CACHE = pathlib.Path.home() / ".cache" / "sim-dev"
 IMAGE = "localhost/sim-env"
@@ -648,13 +643,7 @@ def merge(root, run_gate):
     return 0, f"merged {commit}"
 
 
-def regs():
-    """Regenerate the register files (tools/gate/regsgen.py)."""
-    script, outs = regsgen.regen_script(ROOT)
-    run_in_env(["bash", "-c", script + "\necho regenerated: " + " ".join(outs)])
-
-
-PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'tools/bench/seccomp-perf.json'}", "--security-opt", "label=disable"]
+PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'env/seccomp-perf.json'}", "--security-opt", "label=disable"]
 
 
 def bench(rest):
@@ -665,7 +654,7 @@ def bench(rest):
     if rest[:1] == ["--build"]:
         run_in_env(["python3", "-I", str(ROOT / "bench/build.py"), *rest[1:]], env=env)
     opts = ["--memory", BENCH_MEMORY, "--memory-swap", BENCH_MEMORY, *PERF_OPTS]
-    run_in_env(["python3", "-I", str(ROOT / "tools/bench/bench.py"), *rest], env=env, opts=opts, share=False, low_priority=False)
+    run_in_env(["python3", "-I", str(ROOT / "legacy/tools/bench/bench.py"), *rest], env=env, opts=opts, share=False, low_priority=False)
 
 
 def perf_command(rest):
@@ -720,20 +709,12 @@ def main():
         sys.exit(code)
     elif cmd == "mutants":
         sys.exit(mutants_run(rest))
-    elif cmd == "plan-check":  # on the host: the plan lives in the session scratchpad, which no container mounts
-        sys.exit(subprocess.run([sys.executable, "-I", str(ROOT / "tools/plan/plancheck.py"), *rest]).returncode)
-    elif cmd == "regs":
-        regs()
-    elif cmd == "docs-gen":  # builds the CLI binaries and the hardware listing: in the container
-        sys.exit(run_in_env_code(["python3", "-I", str(ROOT / "tools/docs/gen.py"), *rest]))
     elif cmd == "corpus":
         run_in_env(["python3", "-I", str(ROOT / "corpus/build.py"), *rest], env=[f"SIM_ENV_IMAGE={image()}"])
     elif cmd == "vectors":
         run_in_env(["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", *rest])
     elif cmd == "bench":
         bench(rest)
-    elif cmd == "profile":
-        run_in_env(["python3", "-I", str(ROOT / "tools/gate/cgprofile.py"), *rest])
     elif cmd == "perf":
         argv, opts = perf_command(rest)
         run_in_env(argv, opts=opts)

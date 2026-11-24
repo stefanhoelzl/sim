@@ -1,7 +1,7 @@
 The snapshots below hold the words of the American-spelling commit, not the bytes of their commit (the rest is unchanged).
 
-Fixtures of the docs-api tests (test_docs_api.py; A-ws-docs-check):
-docfx/               DOCFX, written for the tests: fx-api and fx-api2 (model API), fx-other; documented and link-clean
+Fixtures of the docs-api tests (legacy/tools/gate/test_docs_api.py; A-ws-docs-check; DOCFX is in
+legacy/tools/gate/testdata/SOURCES.txt):
 docs/start-findings.txt  the error findings of the docs-api stage at 06757845 (the item's start): cargo doc --no-deps
                      --keep-going of the five model API crates with -D missing_docs -D rustdoc::broken_intra_doc_links
 

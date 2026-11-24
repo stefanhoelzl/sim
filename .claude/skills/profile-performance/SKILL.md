@@ -5,7 +5,7 @@ description: Profile the simulator for an optimization or a failed speed stateme
 
 # profile-performance
 
-Read first: [the manual](../../../tools/bench/README.md), for the workloads and tools.
+Read first: [the manual](../../../legacy/tools/bench/README.md), for the workloads and tools.
 
 ## Steps
 1. Reproduce on the workload that failed, through `./x env <cmd>`. The runners' `--list` names the workloads.

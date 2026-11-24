@@ -16,9 +16,11 @@ passes; `Now::instant` is found only where a `now()` call or `Now::default()` is
 name first passes; an `#[on]` method is the first `fn` after the attribute, and its parameters are the brackets after
 its name.
 """
-import pathlib, re
+import pathlib, re, sys
 
-import invariants
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tools/gate"))  # invariants.py of the repository
+import invariants  # noqa: E402
+import invariants_legacy  # noqa: E402 (finding_key)
 
 SOURCE_DIRS = invariants.SOURCE_DIRS
 INSTANT = re.compile(r"\bfx\s*\.\s*instant\s*\(")
@@ -131,7 +133,7 @@ def findings(texts, seams=None):
                 for path, lines in users.items() if path not in allowed for line in lines]
         out += [f"{path}:1: listed in tools/gate/seams.py as a user of {seam}, but has none"
                 for path in allowed if not users.get(path)]
-    return sorted(out, key=invariants.finding_key)
+    return sorted(out, key=invariants_legacy.finding_key)
 
 
 def inputs(root):

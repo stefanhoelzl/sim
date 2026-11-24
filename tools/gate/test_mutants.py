@@ -653,12 +653,8 @@ class RealDataTest(unittest.TestCase):
         self.assertEqual(sorted(listed), sorted(members))  # every member in exactly one group
         self.assertEqual(len(listed), len(set(listed)))
         scope = mutants.in_scope(groups)
-        self.assertEqual(sorted(scope), ["fw-core", "fw-host", "fw-protocol", "model-api", "peripherals", "test-tools"])
-        self.assertEqual(sorted(c for g in scope.values() for c in g["crates"]), sorted([
-            "sim-types", "sim-time", "sim-periph", "sim-regs-macro", "sim-iface", "sim-armv8m-bus",
-            "sim-periph-stm32", "sim-periph-generic", "sim-svd", "sim-harness", "oracle-unicorn", "sim-l1-format",
-            "sim-docs-tests", "fw-core", "fw-protocol", "fw-host"]))
-        self.assertIn("sim-machine", groups["model-api"]["test_packages"])  # the model API's harness tests
+        self.assertEqual(sorted(scope), ["fw-core", "fw-host", "fw-protocol"])
+        self.assertEqual(sorted(c for g in scope.values() for c in g["crates"]), ["fw-core", "fw-host", "fw-protocol"])
         for name, g in groups.items():  # a group's crates and test packages are members of its own workspace
             own = crate_groups.workspace_members(REPO, g["workspace"])
             self.assertTrue(set(g["crates"]) | set(g["test_packages"] or []) <= set(own), name)

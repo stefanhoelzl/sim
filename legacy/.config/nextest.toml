@@ -1,0 +1,90 @@
+# Unit-test time limit (A-gate-stage-select step 2, human 2026-10-29): a unit test is terminated, so it fails, after 10 s
+# (one period, terminate-after 1); there is no slow-test warning below it. A test that needs longer is a property test:
+# it belongs to the class `props` below (gate statement 2).
+# The classes `props` and `compile` keep the older hang bound, a hanging test fails with
+# its name. Slowest tests of a full coverage run (A-test-timeouts, 2026-10-25): sim-engine jit
+# diff::jit_matches_the_evaluator 153 s, jit edges::accesses_across_page_and_region_edges_match_the_reference 120 s, then
+# 81 s, 70 s, 69 s; the two tests above 90 s get their own bound below.
+[profile.default]
+slow-timeout = { period = "10s", terminate-after = 1 }
+junit.path = "junit.xml"  # gate: what tells a test that hit its limit from a wrong result (gate.py, nextest_with_retry)
+
+# The compile tests run one at a time. trybuild builds every test of a crate in one shared project,
+# `target/tests/trybuild/<crate>/`, whose bins it names by position (`trybuild000`, ...), and guards it across processes
+# only with a lock file it treats as stale after 1.5 s without a refresh. Nextest runs each test in its own process, so
+# when load stalls the lock holder that long, a second test of the crate takes the project over and rewrites its
+# `Cargo.toml`; the first test then checks the other test's files: "expected to fail, but succeeded". With one test at
+# a time, no test waits to take the lock over. Overrides of the default profile apply in every profile.
+[test-groups]
+trybuild = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "binary(compile)"
+test-group = "trybuild"
+
+# Property / differential tests. Profile `props` selects the class:
+# `cargo nextest list -P props`; the unit tests are its complement (`-E 'not (<this expression>)'`).
+# The gate reads this file from the tree.
+[profile.props]
+slow-timeout = { period = "60s", terminate-after = 3 }
+junit.path = "junit.xml"
+# The sim-board-stm32u585 lib's `lazy_tests` are property tests outside `tests/props/`: they wire extra consumers to
+# private parts of `Bench`, so they stay in the lib; each compares whole-machine snapshots per slice (about 10 ms per
+# snapshot in debug).
+default-filter = '''
+  binary_id(sim-engine::jit) & (test(/^diff::/) | test(/^fuzz::/) | test(=chain::fuzz_programs)
+      | test(=chain::runs_split_at_every_cycle_match_one_run) | test(/^edges::/)
+      | test(=budget::split_runs_match_one_run) | test(/^ops::.*_on_run_time_operands$/))
+  | binary_id(sim-ir::ir) & test(/^semantics::native_/)
+  | binary_id(sim-isa-thumb::thumb) & (test(/^props::/) | test(/^coremark::/))
+  | binary_id(sim-machine::machine) & (test(/^invariance::/) | test(/split_at_every_cycle$/)
+      | test(/^masters::splitting_/) | test(=deferred::runs_ending_inside_an_instant_leave_what_exact_beats_leave)
+      | test(=sleep::a_sleeping_core_counts_up_to_the_end_of_the_run_however_it_is_split))
+  | binary_id(sim-board-stm32u585::modes) | binary_id(sim-board-stm32u585::place_index)
+  | binary_id(sim-board-stm32u585::split_run)
+  | (package(sim-board-stm32u585) & test(/^the_estimated_shares_of_/))
+  | (package(sim-board-stm32u585) & test(/^the_model_profile_/))
+  | (package(sim-board-stm32u585) & test(/^(splitting_a_run_on_a_fractional_period_changes_nothing|the_dma_beats_are_two_cycles_of_the_fractional_period_apart)$/))
+  | binary_id(sim-board-stm32u585::usart_traffic) & test(/changes_nothing/)
+  | binary_id(sim-board-stm32u585) & (test(=lazy_tests::consuming_every_rcc_clock_changes_no_instant_of_s4)
+      | test(=lazy_tests::consuming_every_rcc_clock_changes_no_instant_of_a_pll1_switch)
+      | test(=lazy_tests::consuming_the_timer_outputs_twice_changes_no_instant_of_s3_multitimer)
+      | test(=lazy_tests::consuming_the_timer_outputs_twice_changes_no_instant_of_s3_timdma)
+      | test(=lazy_tests::consuming_the_timer_outputs_twice_changes_no_instant_of_s4))
+  | binary_id(sim-cortex-m) & (test(=systick::tests::restarts_do_not_drift)
+      | test(=registers::tests::flags_round_trip_through_xpsr))
+  | binary_id(sim-periph-stm32) & (
+      test(=gpdma_file::gpdma::arbiter::tests::the_bit_set_arbiter_follows_the_plain_loop_arbiter)
+      | test(=gpdma_file::gpdma::tests::the_sets_follow_a_scan_of_the_channels))
+  | binary_id(sim-engine) & test(=runtime::tests::memory::page_table_entries_follow_the_regions)
+  | binary_id(sim-periph) & test(=track::tests::memoized_results_are_the_recomputed_ones)
+  | binary_id(sim-machine) & test(=cpu_clock::tests::run_clocks_are_the_cycle_starts_up_to_their_bound)
+  | binary(props)
+  | binary_id(sim-harness::l1_jit)
+  | binary_id(sim-board-stm32u585::modes_lockstep) | binary_id(sim-board-stm32u585::modes_background)
+  | binary_id(sim-board-stm32u585::modes_regions)
+  | binary_id(sim-board-stm32u585::deferred_writers)
+      & test(/^(code_from_a_dma_destination|the_core_sees_deferred_beats)/)
+  | binary_id(sim-board-stm32u585::tim_dma) & test(/^(tim_070_s3_timdma|tim_070_board|tim_003_dma_mapping|gpdma_122_s3_dma|gpdma_122_s3_timdma|gpdma_120_board)$/)
+  | binary_id(sim-machine::machine) & (test(=regions::regions_change_nothing_at_the_thumb_level)
+      | test(=breakpoints::a_breakpoint_halts_at_every_slice_boundary))
+  | binary_id(sim-periph-stm32::gpdma) & test(=transfer::gpdma_060_max_block)
+'''
+
+# The two slowest tests are property tests, so their bounds belong to the props profile.
+[[profile.props.overrides]]
+filter = 'binary_id(sim-engine::jit) & test(=diff::jit_matches_the_evaluator)'
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+[[profile.props.overrides]]
+filter = 'binary_id(sim-engine::jit) & test(=edges::accesses_across_page_and_region_edges_match_the_reference)'
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+# Compile tests (specs/architecture/testing.md "Concepts"): tests that check a compile-time rule by compiling something
+# (trybuild UI tests, fixture builds). One binary per crate, `crates/<crate>/tests/compile/`. Profile `compile`
+# selects the class like `props`; the unit tests are outside both filters. The gate reads this filter from the tree.
+# They run uninstrumented under gate statement 2, not in the coverage run.
+[profile.compile]
+slow-timeout = { period = "60s", terminate-after = 3 }
+junit.path = "junit.xml"
+default-filter = "binary(compile)"

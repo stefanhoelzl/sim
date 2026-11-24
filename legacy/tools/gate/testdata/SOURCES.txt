@@ -1,0 +1,2 @@
+Fixtures of the docs-api tests (test_docs_api.py; A-ws-docs-check), moved from tools/gate/testdata/:
+docfx/               DOCFX, written for the tests: fx-api and fx-api2 (model API), fx-other; documented and link-clean
