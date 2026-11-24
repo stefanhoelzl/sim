@@ -14,7 +14,7 @@ Done when:
   size; the gate tiers), and the agent files and skills match it;
 - `AGENTS.md` is a short map and the only instruction file Claude Code and other agents load;
 - the build is measured in the container and natively, one build and two at once (R50);
-- `./x gate` runs the tiers of process.md section 8 on the rebuilt tree, natively, with the container only for
+- `./x gate` runs the tiers of specs/process/README.md "Tiers" on the rebuilt tree, natively, with the container only for
   external builds;
 - every row of the cleanup table is done or has its named follow-up.
 
@@ -31,9 +31,6 @@ Done when:
 | `specs/hardware/`, `sources/`, `corpus/`, `tests/vectors`, `hardware/`, `bench/firmware/` | | kept: chip knowledge, oracles, firmware |
 
 ## Features, in order
-The feature plans, for the milestone gate's oracle check (gate-tiers.md):
-Plan: specs/planned/process-tooling/native-builds.md
-Plan: specs/planned/process-tooling/gate-tiers.md
 
 Each feature runs under the process it defines as far as it exists: oracle tests first where a feature has code (the
 gate's own tests), one review by a fresh reviewer with rounds by finding size, and the gate tier the feature can
@@ -48,6 +45,8 @@ already run.
 - Output: the agreed process text, ready to become `specs/process/` in feature 4.
 
 ### 2. Native builds, measured first
+Plan: specs/planned/process-tooling/native-builds.md
+
 Scoped to the Rust build (R49), with plain native cargo and no build cache (R50); plan:
 specs/planned/process-tooling/native-builds.md, evidence: spike-native-cache.md next to it.
 - Measure first: the legacy workspace's build in the container, against the spike's native rows.
@@ -57,7 +56,9 @@ specs/planned/process-tooling/native-builds.md, evidence: spike-native-cache.md 
   item of the CoreMark milestone, which also decides the profile set of the root `Cargo.toml`.
 
 ### 3. The gate in tiers
-- `./x gate` rewritten for the tiers of process.md section 8 (task, feature, milestone), natively, on the rebuilt
+Plan: specs/planned/process-tooling/gate-tiers.md
+
+- `./x gate` rewritten for the tiers of specs/process/README.md "Tiers" (task, feature, milestone), natively, on the rebuilt
   tree (`legacy/` outside it, R5).
 - The gate's other tools natively (Vale, arm-none-eabi-gcc, valgrind, QEMU, testfloat), without the container paths
   (`/opt/vale`, `/sources`, `/cache`); the five target triples in `rust-toolchain.toml`; the speed baseline
@@ -78,11 +79,13 @@ specs/planned/process-tooling/native-builds.md, evidence: spike-native-cache.md 
 - The gate's own tests first (tooling guidelines: temporary repositories, fixture copies), then the gate.
 
 ### 4. Agents, skills, and the map
+Plan: specs/planned/process-tooling/agents-and-map.md
+
 - `specs/process/` written from feature 1's text; `.claude/agents/` and `.claude/skills/` rewritten for the roles
-  of process.md section 7 (lead, merger, spike agent, test writer, implementer, reviewer, extractors and
-  reconciler, mechanical helper), with the how-to of process-howto.md, each with the guidelines it needs
+  of specs/process/README.md "Roles" (lead, merger, spike agent, test writer, implementer, reviewer, extractors and
+  reconciler, mechanical helper), with the how-to the draft process-howto.md held, each with the guidelines it needs
   loaded per role, not every guideline in every agent.
-- Claude Code hooks for the rules a tool can check (process-howto.md "Hooks").
+- Claude Code hooks for the rules a tool can check (the draft process-howto.md, "Hooks").
 - `AGENTS.md` as a map of about 100 lines: what the project is, where things are, the rules without exceptions;
   `CLAUDE.md` removed after checking that Claude Code reads `AGENTS.md` (else a symlink).
 - The coding guidelines' passages on legacy mechanisms (the cell-tracking recorder, the register image, the named

@@ -1,7 +1,7 @@
 # Gate map: today's `./x gate` against the tiers (input to feature 3)
 
 Status: fact map for the feature 3 design, read on `re-write` at 95ff32244. Not a design. Tiers: the table of
-[process.md section 8](../rebuild/process.md#8-gates) (lines 110-130). "G" is `tools/gate/gate.py`.
+process.md section 8 (the draft, deleted in feature 4; its tiers are in specs/process/README.md "Tiers"). "G" is `tools/gate/gate.py`.
 
 ## 1. The statements today
 `./x gate` runs G in the container (`x:557-559`, `python3 -I`, `SIM_ENV_IMAGE` set); every stage runs, logs go to

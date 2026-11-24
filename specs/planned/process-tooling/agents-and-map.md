@@ -1,4 +1,5 @@
 # Feature 4: agents, skills, and the map
+State: in progress
 
 Status: design and plan, version 4: read against the code twice (e4d36e79b: one large finding; aa4a22065: none),
 fixed; the human agreed it with the changes D1 to D4. Milestone: milestone-process-tooling.md (specs/planned/rebuild/), feature 4, run by a feature
@@ -234,6 +235,14 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 | nothing left running | the agent files' prose | rule 7 of `AGENTS.md`, checked by the stop hook | the prose in implementer.md (3) |
 
 ## Tasks
+- [x] Task 1: process
+- [ ] Task 2: guidelines
+- [x] Task 3: map and lead-side agents
+- [x] Task 4: review-side agents
+- [x] Task 5: skills
+- [x] Task 6: stop hook
+- [ ] Task 7: supersede and measure
+
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
 | 6 stop hook | oracle tests (test writer, first), then the stop hook, `./x hook stop`, the wiring | `tools/hooks/test_hooks.py`, `tools/hooks/testdata/` (oracle); `tools/hooks/hooks.py`, `x`, `.claude/settings.json`, `tools/gate/test_merge.py` (its list of `x`'s commands), `tools/gate/test_hook_command.py` | - |

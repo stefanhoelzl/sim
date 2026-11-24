@@ -1,8 +1,9 @@
 # Feature 3: the gate in tiers
+State: done
 
 Status: design and plan, version 3: read twice against the code; the second read found no large finding, so its
 fixes need no further read. Milestone:
-milestone-process-tooling.md (specs/planned/rebuild/), feature 3, in full (R54): every check of process.md section 8,
+milestone-process-tooling.md (specs/planned/rebuild/), feature 3, in full (R54): every check of specs/process/README.md "Tiers",
 natively, on the rebuilt tree, the root-workspace checks tested on fixtures until the CoreMark milestone creates the
 root workspace. Facts: gate-map.md next to this file (cited as "map"). No public API (the gate is process tooling).
 
@@ -61,7 +62,7 @@ leave it.
   runs (FAILED_APPROACHES.md:165). At the task tier the merger passes the branch commit the task is rebased onto
   (after the rebase), so the range holds only the task's commits; at the feature tier the feature's start commit;
   the milestone tier checks everything.
-- **Check:** one object per row of process.md section 8: its name, its gate statement number, and
+- **Check:** one object per row of specs/process/README.md "Tiers": its name, its gate statement number, and
   `covers(tier, change)`, which returns what to run or a skip reason. A new check is one more object (Open/Closed).
 
 ## The checks by tier
@@ -163,6 +164,15 @@ image tag from `ENV_FILES` (`x:35`, `x:47-51`); `NATIVE_TOOLS` (`x:200`); the pi
 l4.py).
 
 ## Tasks
+- [x] Task 1: frame
+- [x] Task 2: legacy out
+- [x] Task 3: workspace data
+- [x] Task 4: Rust checks
+- [x] Task 5: docs and tools
+- [x] Task 6: speed, firmware, mutants, generators
+- [x] Task 7: native tools and only native
+- [x] Task 8: measure
+
 Each task: oracle tests first by the test writer (temporary repositories and fixture workspaces), then the
 implementer, the task review, the merge. Task 1 makes the check list a registry: every module under
 `tools/gate/checks/` exports its checks, and `gate.py` collects them, so tasks 4, 5, and 6 add modules and never

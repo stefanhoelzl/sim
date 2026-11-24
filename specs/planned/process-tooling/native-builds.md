@@ -1,4 +1,5 @@
 # Feature 2: native builds, measured first
+State: done
 
 Status: plan, version 3, read against the code with no large finding (its fixes applied, no second read). Milestone:
 milestone-process-tooling.md (specs/planned/rebuild/), feature 2, scoped to the Rust build (R49) and to plain native
@@ -54,6 +55,12 @@ Where the native settings live, without touching `~/.cargo` or `~/.config`:
   12 s slower per fresh target, never wrong.
 
 ## Tasks
+- [x] Task 1: Measure before
+- [x] Task 2: Native tools and the linker
+- [x] Task 3: Unicorn's C library once
+- [x] Task 4: `./x cargo`
+- [x] Task 5: Measure after
+
 1. **Measure before**, in a temporary worktree pinned to `95a1fcc85`, removed with `git worktree remove` at the end.
    Both sides alike (FAILED_APPROACHES.md: a timing needs no cache and a fresh target): no sccache
    (`RUSTC_WRAPPER=`), a fresh target, `CARGO_BUILD_JOBS` from `polite_cpus` (14 here), the anon peak from the

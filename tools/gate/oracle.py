@@ -1,6 +1,6 @@
 """The oracle check of the gate: the oracle tests a plan names are unchanged in the tree under test
 (specs/planned/process-tooling/gate-tiers.md, "The checks by tier", row "oracle tests unchanged";
-specs/planned/rebuild/process-howto.md, "The gate (feature 3)").
+specs/process/README.md, "The plan's form").
 
 A plan names its oracle tests in lines `Oracle tests: <commit> <path>...`; a milestone's file names its plans in lines
 `Plan: <path>`. Only lines outside fenced code blocks and code spans count, so an example in a how-to isn't a line.
