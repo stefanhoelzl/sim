@@ -23,7 +23,8 @@ The interface these tests fix, built against by the implementer:
   - At the task tier, no commit of `<base>..HEAD` changes a plan file; a failure names the plan. The feature and
     milestone tiers don't check this, since a feature's range holds the lead's plan updates.
   - At the milestone tier, `plans` are the milestone's files (`--plan MILESTONE_FILE`, R58), and the plans checked
-    are those they list in `Plan:` lines.
+    are those they list in `Plan:` lines. A milestone file without a `Plan:` line (code spans and code blocks don't
+    count), such as a feature plan given by mistake, is the failure `no plans in <milestone file>`.
   - A plan file that doesn't exist is a failure naming it.
   - A plan without an `Oracle tests:` line (code spans and code blocks don't count) is the failure
     `no oracle tests in <plan>` (R58), at every tier; at the milestone tier, for each listed plan without one.
@@ -206,6 +207,14 @@ class CheckTest(unittest.TestCase):
         self.commit("a second plan without a line")
         self.assertEqual(self.check("milestone", ["specs/planned/m/milestone.md"]),
                          ["no oracle tests in specs/planned/m/empty.md"])
+
+    def test_a_milestone_file_without_plan_lines_fails(self):
+        """A feature plan given as the milestone file by mistake names no plans, so it can't pass as 0 lines."""
+        self.write("specs/planned/m/milestone.md", f"# Milestone\n\nPer feature, one line `Plan: {self.PLAN}`.\n")
+        self.commit("a milestone file without plans")
+        for milestone in ("specs/planned/m/milestone.md", self.PLAN):
+            with self.subTest(milestone=milestone):
+                self.assertEqual(self.check("milestone", [milestone]), [f"no plans in {milestone}"])
 
     def test_a_line_in_a_code_block_of_the_plan_isnt_checked(self):
         self.write(self.PLAN, self.plan_text + f"\n{FENCE}text\nOracle tests: {self.tests} src.rs\n{FENCE}\n")

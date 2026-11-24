@@ -361,6 +361,10 @@ class OracleTestsTest(Checks):
                 self.assertTrue(ok, detail)
                 self.assertRegex(detail, r"(^|\D)2 lines\b")
 
+    def test_a_milestone_file_without_plan_lines_fails(self):
+        self.assert_fails_with("oracle-tests", "no plans in plan.md", tier="milestone",
+                               change=a_change(["src.rs"], ["plan.md"], self.base))
+
     def test_a_plan_without_an_oracle_tests_line_fails(self):
         self.write("plan.md", "# Plan\n\nNo tests yet.\n")
         for tier, plan in (("task", "plan.md"), ("feature", "plan.md"), ("milestone", "milestone.md")):
