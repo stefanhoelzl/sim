@@ -18,7 +18,7 @@ a failing `detail` is one line naming the first finding.
 | `diagrams` | 9 | every tier, the whole worktree: the characters of every `text` block (`docs.diagram_findings`) |
 | `vale` | 12 | task and feature: the switched-on docs files (`docs.vale_files(ROOT)`) among `change.docs`, or all of them when `change.paths` holds `.vale.ini` or a path under `styles/`; milestone: all of them. No file to check: `Skip` |
 | `tool-tests` | 2 | task: when `change.paths` holds a tool input (`x`, `corpus/build.py`, `bench/build.py`, `.vale.ini`, `clippy.toml`, `deny.toml`, or a path under `tools/`, `.config/`, or `styles/`), else `Skip`; feature and milestone: always |
-| `oracle-tests` | 2 | task and feature: always, `oracle.check(ROOT, change.plans, change.base, tier)`; milestone: the same when `change.plans` names the milestone's files, else `Skip` |
+| `oracle-tests` | 2 | task and feature: always, `oracle.check(ROOT, change.plans, change.base, tier)`; milestone: always, with `change.plans` the milestone's files (`--plan`); without one the run fails with the detail `no milestone file`, so no milestone gate passes without its oracle check |
 
 - `vale` runs `docs.vale_check(ROOT, files, home, binary)` with the native installation: `binary` is
   `~/.cache/sim-dev/bin/vale` and `home` is `~/.cache/sim-dev/vale` (its `styles/Google/` and
@@ -336,8 +336,8 @@ class OracleTestsTest(Checks):
             with self.subTest(tier=tier):
                 self.assert_runs("oracle-tests", tier, a_change(plans=["plan.md"], base=self.base))
 
-    def test_the_milestone_tier_without_a_milestone_file_skips(self):
-        self.assert_skips("oracle-tests", "milestone", a_change(base=self.base))
+    def test_the_milestone_tier_without_a_milestone_file_fails(self):
+        self.assert_fails_with("oracle-tests", "no milestone file", tier="milestone", change=a_change(base=self.base))
 
     def test_unchanged_oracle_tests_pass(self):
         ok, detail, _ = self.run_check("oracle-tests", "task", a_change(["src.rs"], ["plan.md"], self.base))

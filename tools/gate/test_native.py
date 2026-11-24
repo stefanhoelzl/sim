@@ -4,7 +4,7 @@ The interface these tests fix, built against by the implementer:
 
 In `x`:
 - `native_tools(versions)`: reads the versions.toml at the path `versions` and returns the downloads of mold,
-  cargo-nextest, cargo-llvm-cov, cargo-mutants, cargo-machete, and cargo-deny, in that order, each a mapping with the
+  cargo-nextest, cargo-llvm-cov, cargo-mutants, cargo-machete, cargo-deny, and vale, in that order, each a mapping with the
   keys `name`, `version`, `url`, and `sha256` (its `[[download]]` entry). A tool without an entry ends the process
   with a one-line `sys.exit` message that names it.
 - `install_tools(dl, bin)`: takes its downloads from `native_tools(ROOT / "env/versions.toml")`, looked up as the
@@ -12,8 +12,17 @@ In `x`:
   env/fetch.py leaves. It checks every archive's sha256 first; one missing or mismatching archive ends the process
   with a one-line `sys.exit` message naming the tool, before any change (`bin` isn't even created). Then it unpacks
   each tool so that `bin/<tool>` runs, and for mold also `bin/ld.mold`. A second run leaves the same `bin`.
-- `./x tools`: `install_tools(CACHE / "dl", CACHE / "bin")`, with `CACHE` looked up when the command runs, then the
-  Unicorn build of test_native_unicorn.py.
+- `vale_home_downloads(versions)`: like `native_tools`, the downloads of vale-google, hunspell-en-us-dic, and
+  hunspell-en-us-aff, in that order; one without an entry is the same one-line `sys.exit` naming it.
+- `install_vale_home(dl, home)`: Vale's home (the `home` docs.vale_check takes), from
+  `vale_home_downloads(ROOT / "env/versions.toml")`, looked up as the module's global. Each file is
+  `dl/<name>-<version>/<file name of the url>`, as for `install_tools`, and every sha256 is checked first: one missing
+  or mismatching file ends the process with a one-line `sys.exit` message naming its download, before any change
+  (`home` isn't even created). Then `home/styles/Google/` holds the `Google/` directory of the zip archive, and
+  nothing else (a file of an earlier install that the archive lacks is gone), and `home/dictionaries/en_US.dic` and
+  `en_US.aff` are the two dictionary files. A second run leaves the same `home`.
+- `./x tools`: `install_tools(CACHE / "dl", CACHE / "bin")` and `install_vale_home(CACHE / "dl", CACHE / "vale")`,
+  with `CACHE` looked up when the command runs, then the Unicorn build of test_native_unicorn.py.
 - `cargo_command(argv, unit)`: the list `systemd-run --user --scope --unit <unit> -p MemoryMax=<polite_memory_bytes()>
   -p CPUWeight=100 ... <POLITE_PREFIX> cargo <argv>`. CPUWeight is CPU_SHARES (1024) as the cgroup v2 cpu.weight
   that a podman container with `--cpu-shares=1024` gets: 100 (crun 1.28, measured). A host too small for
@@ -32,7 +41,7 @@ Fixture: testdata/native/versions.toml is a copy of env/versions.toml at c78d93f
 with the member names of the real downloads in ~/.cache/sim-dev/dl/ (names only, the contents are small scripts).
 """
 import hashlib, importlib.machinery, importlib.util, io, os, pathlib, signal, subprocess, sys, tarfile, tempfile
-import time, tomllib, unittest
+import time, tomllib, unittest, zipfile
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -43,7 +52,8 @@ spec = importlib.util.spec_from_loader("x_script", loader)
 x = importlib.util.module_from_spec(spec)
 loader.exec_module(x)
 
-TOOLS = ["mold", "cargo-nextest", "cargo-llvm-cov", "cargo-mutants", "cargo-machete", "cargo-deny"]
+TOOLS = ["mold", "cargo-nextest", "cargo-llvm-cov", "cargo-mutants", "cargo-machete", "cargo-deny", "vale"]
+VALE_HOME = ["vale-google", "hunspell-en-us-dic", "hunspell-en-us-aff"]
 WAIT = 30  # seconds a test waits for a process it started
 
 # The members of each real archive, by tool: (path, kind, target) with kind "exe" (the tool's program), "file", or
@@ -72,7 +82,10 @@ LAYOUT = {
         ("cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny", "exe", None),
         ("cargo-deny-0.20.2-x86_64-unknown-linux-musl/LICENSE-MIT", "file", None),
     ],
+    "vale": [("LICENSE", "file", None), ("README.md", "file", None), ("vale", "exe", None)],
 }
+# The members of the real Google.zip (vale-google 0.6.3), a sample of its rule files; each holds its own name.
+GOOGLE_ZIP = ["Google/", "Google/GenderBias.yml", "Google/Latin.yml", "Google/meta.json", "Google/vocab.txt"]
 
 
 def tempdir(test):
@@ -128,7 +141,7 @@ def snapshot(path):
 
 
 class NativeToolsTest(unittest.TestCase):
-    def test_the_six_tools_in_order_with_their_pins(self):
+    def test_the_tools_in_order_with_their_pins(self):
         entries = fixture_entries()
         got = [fields(d) for d in x.native_tools(FIXTURE)]
         self.assertEqual(got, [fields(entries[name]) for name in TOOLS])
@@ -144,6 +157,22 @@ class NativeToolsTest(unittest.TestCase):
             x.native_tools(path)
         self.assertIn("cargo-machete", one_line(self, cm.exception))
 
+
+    def test_the_vale_home_downloads_in_order_with_their_pins(self):
+        entries = fixture_entries()
+        self.assertEqual([fields(d) for d in x.vale_home_downloads(FIXTURE)],
+                         [fields(entries[name]) for name in VALE_HOME])
+
+    def test_a_missing_vale_home_entry_is_a_one_line_error_naming_it(self):
+        text = FIXTURE.read_text()
+        start = text.index('name = "vale-google"')
+        block_start = text.rindex("[[download]]", 0, start)
+        block_end = text.index("[[download]]", start)
+        path = tempdir(self) / "versions.toml"
+        path.write_text(text[:block_start] + text[block_end:])
+        with self.assertRaises(SystemExit) as cm:
+            x.vale_home_downloads(path)
+        self.assertIn("vale-google", one_line(self, cm.exception))
 
 class InstallToolsTest(unittest.TestCase):
     """install_tools on a download cache of fixture archives, its versions.toml with their sha256."""
@@ -218,6 +247,87 @@ class InstallToolsTest(unittest.TestCase):
         self.assertEqual(snapshot(self.bin), before)
 
 
+class ValeHomeTest(unittest.TestCase):
+    """install_vale_home on a download cache of fixture files, its versions.toml with their sha256."""
+
+    def setUp(self):
+        base = tempdir(self)
+        self.dl, self.home = base / "dl", base / "vale"
+        entries = fixture_entries()
+        lines, self.files = [], {}
+        for name in VALE_HOME:
+            e = entries[name]
+            d = self.dl / f"{e['name']}-{e['version']}"
+            d.mkdir(parents=True)
+            path = self.files[name] = d / e["url"].rsplit("/", 1)[1]
+            if name == "vale-google":
+                with zipfile.ZipFile(path, "w") as z:
+                    for member in GOOGLE_ZIP:
+                        z.writestr(member, "" if member.endswith("/") else f"{member}\n")
+            else:
+                path.write_text(f"{name}\n")
+            sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            lines += ["[[download]]", f'name = "{e["name"]}"', f'version = "{e["version"]}"', f'url = "{e["url"]}"',
+                      f'sha256 = "{sha}"', ""]
+        self.versions = base / "versions.toml"
+        self.versions.write_text("\n".join(lines))
+        real = x.vale_home_downloads
+        patch = mock.patch.object(x, "vale_home_downloads", lambda _path: real(self.versions))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def assert_home(self):
+        google = self.home / "styles/Google"
+        self.assertEqual(sorted(p.name for p in google.iterdir()), ["GenderBias.yml", "Latin.yml", "meta.json", "vocab.txt"])
+        self.assertEqual((google / "Latin.yml").read_text(), "Google/Latin.yml\n")
+        self.assertEqual((self.home / "dictionaries/en_US.dic").read_text(), "hunspell-en-us-dic\n")
+        self.assertEqual((self.home / "dictionaries/en_US.aff").read_text(), "hunspell-en-us-aff\n")
+
+    def test_the_style_and_the_dictionaries_land_in_the_home(self):
+        x.install_vale_home(self.dl, self.home)
+        self.assert_home()
+
+    def test_a_second_run_leaves_the_same_home(self):
+        x.install_vale_home(self.dl, self.home)
+        first = snapshot(self.home)
+        x.install_vale_home(self.dl, self.home)
+        self.assertEqual(snapshot(self.home), first)
+
+    def test_a_rule_file_of_an_earlier_install_goes(self):
+        x.install_vale_home(self.dl, self.home)
+        (self.home / "styles/Google/Old.yml").write_text("old\n")
+        x.install_vale_home(self.dl, self.home)
+        self.assert_home()
+
+    def test_a_mismatching_file_refuses_before_the_first_change(self):
+        for name in VALE_HOME:
+            with self.subTest(name=name):
+                data = self.files[name].read_bytes()
+                self.files[name].write_bytes(data + b"\0")
+                with self.assertRaises(SystemExit) as cm:
+                    x.install_vale_home(self.dl, self.home)
+                self.assertIn(name, one_line(self, cm.exception))
+                self.assertIsNone(snapshot(self.home))
+                self.files[name].write_bytes(data)
+
+    def test_a_missing_file_refuses_before_the_first_change(self):
+        self.files["hunspell-en-us-aff"].unlink()
+        with self.assertRaises(SystemExit) as cm:
+            x.install_vale_home(self.dl, self.home)
+        self.assertIn("hunspell-en-us-aff", one_line(self, cm.exception))
+        self.assertIsNone(snapshot(self.home))
+
+    def test_a_refusal_leaves_an_installed_home_as_it_was(self):
+        x.install_vale_home(self.dl, self.home)
+        before = snapshot(self.home)
+        with open(self.files["vale-google"], "ab") as f:
+            f.write(b"\0")
+        with self.assertRaises(SystemExit) as cm:
+            x.install_vale_home(self.dl, self.home)
+        self.assertIn("vale-google", one_line(self, cm.exception))
+        self.assertEqual(snapshot(self.home), before)
+
+
 class ToolsCommandTest(unittest.TestCase):
     def run_main(self, *argv):
         with mock.patch.object(sys, "argv", ["x", *argv]):
@@ -230,10 +340,12 @@ class ToolsCommandTest(unittest.TestCase):
         calls.unicorn_version.return_value = "2.1.3"
         calls.unicorn_source.return_value = src
         with mock.patch.object(x, "CACHE", cache), \
-                mock.patch.multiple(x, install_tools=calls.install_tools, unicorn_version=calls.unicorn_version,
-                                    unicorn_source=calls.unicorn_source, build_unicorn=calls.build_unicorn):
+                mock.patch.multiple(x, install_tools=calls.install_tools, install_vale_home=calls.install_vale_home,
+                                    unicorn_version=calls.unicorn_version, unicorn_source=calls.unicorn_source,
+                                    build_unicorn=calls.build_unicorn):
             self.run_main("tools")
         calls.install_tools.assert_called_once_with(cache / "dl", cache / "bin")
+        calls.install_vale_home.assert_called_once_with(cache / "dl", cache / "vale")
         calls.build_unicorn.assert_called_once_with(src, cache / "native/unicorn", "2.1.3")
         names = [c[0] for c in calls.mock_calls]
         self.assertLess(names.index("install_tools"), names.index("build_unicorn"))
