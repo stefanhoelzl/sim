@@ -319,6 +319,24 @@ class InputsTest(unittest.TestCase):
 
 
 class LintSettingsTest(unittest.TestCase):
+    # The bans of the root clippy.toml that the coding guidelines require ("Determinism hygiene"): no HashMap or
+    # HashSet iteration, no wall clock, no threads, and no skipped drop (mem::forget, ManuallyDrop::new, Box::leak).
+    ROOT_BANS = {"disallowed-types": ["std::collections::HashMap", "std::collections::HashSet", "std::time::Instant",
+                                      "std::time::SystemTime"],
+                 "disallowed-methods": ["std::thread::spawn", "std::mem::ManuallyDrop::new", "std::mem::forget",
+                                        "std::boxed::Box::leak"]}
+    # The complexity limits ("Simple over clever").
+    ROOT_LIMITS = {"cognitive-complexity-threshold": 10, "too-many-lines-threshold": 60,
+                   "excessive-nesting-threshold": 4, "too-many-arguments-threshold": 5}
+
+    def test_the_root_clippy_toml_holds_every_ban_and_limit_of_the_guidelines(self):
+        settings = tomllib.loads((ROOT / "clippy.toml").read_text())
+        for key, paths in self.ROOT_BANS.items():
+            with self.subTest(key=key):
+                self.assertEqual([e["path"] for e in settings[key]], paths)
+                self.assertTrue(all(e["reason"].strip() for e in settings[key]), key)
+        self.assertEqual({k: settings[k] for k in self.ROOT_LIMITS}, self.ROOT_LIMITS)
+
     def test_skipped_drops(self):
         """The committed root clippy.toml refuses skipping the drop of a guard (a register's `RegMut` writes its cell
         when it drops): `mem::forget` of any value, `ManuallyDrop::new`, and `Box::leak` (peripheral-model.md
