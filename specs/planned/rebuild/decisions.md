@@ -676,6 +676,10 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
 - R61 (human, 2026-11-24): bench/ moves to legacy/bench/ in feature 5; each later milestone or feature takes back
   the benchmark it first needs (CoreMark: coremark-port and the ./x bench rewrite; TIM, GPDMA, RCC/PWR, the first
   peripheral milestone: their scenarios); what none takes back is deleted with legacy/. The firmware corpus stays.
+- R62 (human, 2026-11-24, feature 5 plan): the backlog table as proposed (112 items onto coremark, soc-boot,
+  hardware-captures, ideas; 35 legacy-only dropped); deny.toml without legacy's duplicate skips; the 17
+  FAILED_APPROACHES.md drops; CoreMark takes back embench-port with coremark-port; the link check widened to every
+  Markdown file of specs/** and the 143 broken links repointed.
 ## Open
 - The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
   proposal to the human.
