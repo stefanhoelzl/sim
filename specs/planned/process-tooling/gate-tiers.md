@@ -174,6 +174,10 @@ edit the same file. Each task's tests are files of their own.
 | 7 native tools and only native | arm-none-eabi-gcc, QEMU, testfloat in `./x tools` (`NATIVE_TOOLS` and the builds of QEMU and testfloat); `gate_code`'s container path and `checks/legacy_wrapped.py` removed; `./x merge` on the milestone tier; every host tool test passes (test_invariants, test_vale (test_docs_api moved with legacy in task 2)) | `x`, `tools/gate/gate.py`, `tools/gate/test_merge.py`, `tools/gate/test_invariants.py`, `tools/gate/test_vale.py` | 4, 5, 6 |
 | 8 measure | the gate's time per tier on the rebuilt tree | `specs/planned/process-tooling/measurements.md` | 7 |
 
+Until task 7, `./x gate` still runs in the container, which has neither `uv` nor `~/.cache/sim-dev`, so the new
+native checks (tool tests, Vale) fail there: between tasks 5 and 7 a task's gate is the tool tests run natively
+(`./x test-tools`), as in feature 2, and task 7 ends the interim.
+
 Order: 1, then 2; then 3 and 5 at once; then 4 and 6 at once (5 may still run); then 7, then 8. Tasks 2 and 5 meet
 only in `x` at different functions (the commands it drops, `NATIVE_TOOLS`); the second to merge rebases.
 
