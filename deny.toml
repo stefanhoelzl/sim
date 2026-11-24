@@ -1,0 +1,43 @@
+# cargo-deny of the simulator's workspace (gate statement 10): a license allowlist, one version per crate, and the
+# advisories policy.
+[graph]
+# The dependency graph is checked for every supported host, not only the build host: x86-64 Linux builds and tests,
+# the five other platforms type-check.
+targets = [
+  "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "x86_64-apple-darwin",
+  "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "aarch64-pc-windows-msvc",
+]
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0"]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The workspace's own crates are publish = false; their license is deferred (backlog idea A-license).
+ignore = true
+
+[[licenses.exceptions]]
+# GPLv2 only in the harness-only oracle crate, never in product crates.
+crate = "unicorn-engine"
+allow = ["GPL-2.0", "GPL-2.0-only", "GPL-2.0-or-later"]  # 2.1.3 declares the deprecated SPDX id "GPL-2.0" (= GPL-2.0-only)
+
+[[licenses.exceptions]]
+# MPL-2.0 only for the crates of dynasm-rs, the JIT's assembler; MPL-2.0 is file-level copyleft, so using the crates
+# unmodified puts no terms on the simulator's own code. No other crate gets it.
+crate = "dynasm"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+# As for dynasm: the runtime crate of dynasm-rs.
+crate = "dynasmrt"
+allow = ["MPL-2.0"]
+
+[bans]
+# One version of each crate in the dependency tree. There is no skip or skip-tree entry: one comes with the crate
+# that needs it and its reason, approved by the human.
+multiple-versions = "deny"
+
+[advisories]
+# The last reviewer runs `cargo deny check advisories`: the cargo-deny defaults for vulnerabilities, unmaintained and
+# unsound crates, and yanked versions denied. An `ignore` entry { id, reason } needs the human's approval.
+yanked = "deny"
