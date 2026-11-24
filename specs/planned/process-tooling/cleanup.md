@@ -8,7 +8,7 @@ pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: a fresh read of version 3's medium fixes; Q1 to Q5 to the human through the lead.
+- Next step: Q1 to Q5 to the human through the lead; then, after feature 4 ends, 0a and task 7.
 - Running agents: none.
 - Tasks done: none.
 - Base of the feature gate: the branch's HEAD when feature 4 ends (written here then).
@@ -41,7 +41,7 @@ edits a file before feature 4 has ended (the lead's word); until then only this 
 - The backlog files aren't docs files: `tools/gate/docs.py` `DOCS_GLOBS` doesn't match them, so they get no Vale and
   no README check, as `ops/` today. The same holds for `specs/hardware/capture-queue.md` and all of
   `specs/hardware/**`. Their links are not checked today: `docs_check` reads only docs files
-  (tools/gate/docs.py:508), and `LINK_GLOBS` (:19) only selects among them (:475). Q5 decides whether the link check
+  (tools/gate/docs.py:509), and `LINK_GLOBS` (:19) only selects among them (:475). Q5 decides whether the link check
   widens to every Markdown file under `LINK_GLOBS`; task 4's oracle tests pin the answer.
 - An item rewritten from legacy keeps its ID and its source in parentheses, and drops paths that no longer exist
   where the item's behavior doesn't depend on them (legacy's code stays readable at the tag `legacy-final`).
@@ -102,7 +102,7 @@ file, not `specs/architecture/dependencies.md`, which exists only under `legacy/
 ## Questions to the human
 ### Q5: the link check's scope
 Gate statement 9 says links resolve, and `LINK_GLOBS` names `specs/**`, but the check reads only docs files
-(tools/gate/docs.py:508), so no link in `specs/hardware/**` (the peripheral specs, the reference notes) or in a
+(tools/gate/docs.py:509), so no link in `specs/hardware/**` (the peripheral specs, the reference notes) or in a
 backlog file is checked. Measured with a shell scan at 67035d095: 143 relative links in 37 files of `specs/hardware/`
 point nowhere, mostly at legacy's architecture docs and crate paths (`specs/architecture/external-interfaces.md`,
 `docs/reference/interfaces/uart.md`, `crates/sim-board-stm32u585/spec/ref/...`), which moved under `legacy/` or went.
@@ -238,7 +238,7 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 | chip behavior waiting for silicon | `ops/hw-capture-queue.md` | `specs/hardware/capture-queue.md` | the old file (2) |
 | dependency policy of the root workspace | `legacy/deny.toml`, outside the gate | root `deny.toml` | `legacy/deny.toml` goes with `legacy/` (R46, not this feature) |
 | the competitor benchmark's firmware and builder | `bench/` at the root, a tool input of the gate | `legacy/bench/`, outside the gate; taken back per D1 | root `bench/` (7) |
-| which Markdown the link check reads | docs files only (docs.py:508) | under Q5 (a): every file `LINK_GLOBS` matches | nothing removed: the scope widens (4) |
+| which Markdown the link check reads | docs files only (docs.py:509) | under Q5 (a): every file `LINK_GLOBS` matches | nothing removed: the scope widens (4) |
 | finding dead ends by area | `./x failed --tags` in the header, no such command | one tag vocabulary, read with grep | the header's command (6) |
 
 ## Cleanup table
@@ -268,12 +268,12 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
 | 0 oracle tests | two commits by the test writer, each on the branch right before its task. 0a, for task 7: root `bench/` moved, matched as "bench/ to legacy/bench/" says; `./x bench --build` runs `legacy/bench/build.py`; `bench/build.py` no tool input (test_docs_checks.py:20 docstring, :279); the examples `"bench/x.md"` (test_docs.py:103) and `"bench/other.py"` (test_docs_checks.py:281) moved outside root `bench/`. 0b, for task 4: as Q5 decides (below); the examples `ops/a.md`, `ops/e.md` (test_docs.py:102, 180) replaced; test_docs_checks.py:16's scope text to the answer | 0a: `tools/gate/test_legacy_out.py`, `tools/gate/test_docs_checks.py`, `tools/gate/test_docs.py`; 0b: `tools/gate/test_docs.py`, `tools/gate/test_docs_checks.py` | 0a: feature 4's end; 0b: 7 merged, Q5 |
-| 1 backlog | the four files of Q1; the corpus and benchmark sources' pointers | `specs/backlog/*.md`, `ops/backlog/*.md`, `sources/manifest.toml` | 0a's line, Q1, 7 |
-| 2 hardware specs | `git mv` to `specs/hardware/capture-queue.md`, paths inside it that moved pointing to their place now; the capture-queue links and mentions above, the tim heading and both anchors to it; pwr's backlog pointers to `specs/backlog/soc-boot.md`; the bench citations to `legacy/bench/`; under Q5 (a), every other link in `specs/hardware/**` that points nowhere, pointed at its place under `legacy/` or the rebuild's file, or dropped where the target is gone (a mechanical helper may do this part) | `ops/hw-capture-queue.md`, `specs/hardware/**/*.md` | 0a's line, Q1, Q5 |
+| 1 backlog | the four files of Q1; the corpus and benchmark sources' pointers | `specs/backlog/*.md`, `ops/backlog/*.md`, `sources/manifest.toml` | 7 merged, Q1 |
+| 2 hardware specs | `git mv` to `specs/hardware/capture-queue.md`, paths inside it that moved pointing to their place now; the capture-queue links and mentions above, the tim heading and both anchors to it; pwr's backlog pointers to `specs/backlog/soc-boot.md`; the bench citations to `legacy/bench/`; under Q5 (a), every other link in `specs/hardware/**` that points nowhere, pointed at its place under `legacy/` or the rebuild's file, or dropped where the target is gone (a mechanical helper may do this part) | `ops/hw-capture-queue.md`, `specs/hardware/**/*.md` | 7 merged, Q1, Q5 |
 | 3 pointers and indexes | every live `ops/` pointer above; the process's "Backlog" example on the rebuild's milestones; the tool inputs at `specs/process/README.md:169`; exit 3: "a backlog item in the file of the milestone that needs it in `specs/backlog/`, under the topic its work belongs to, or a new topic; the feature that takes the topic owns it"; the indexes; the branch tips | `AGENTS.md`, `specs/process/README.md`, `specs/architecture/coding-guidelines.md`, `.claude/agents/{feature-lead,reconciler}.md`, `.claude/skills/{status,triage-divergence}/SKILL.md`, `specs/README.md`, `specs/planned/rebuild/spikes/README.md` | 1, 2, 7 |
-| 4 link scope | as Q5 decides (below); the texts at tools/gate/docs.py:4-5, 18, 20 to the answer | `tools/gate/docs.py` | 0b; its task gate after 2 merges |
+| 4 link scope | as Q5 decides (below); the texts at tools/gate/docs.py:4-5, 18, 20 to the answer | `tools/gate/docs.py` | 0b; its task gate after 1 and 2 merge |
 | 5 deny.toml | the root `deny.toml` as designed, Q2 applied | `deny.toml` | 0a's line, Q2, 4 merged |
-| 6 failed approaches | Q3's table applied, the new entries, the vocabulary | `FAILED_APPROACHES.md` | 0a's line, Q3 |
+| 6 failed approaches | Q3's table applied, the new entries, the vocabulary | `FAILED_APPROACHES.md` | 7 merged, Q3 |
 | 7 bench to legacy | the move and the code paths of "bench/ to legacy/bench/" | `bench/`, `legacy/bench/`, `x`, `tools/gate/checks/docs.py`, `legacy/tools/bench/*.py`, `legacy/tools/gate/gate_legacy.py`, `legacy/tools/docs/gen.py`, `legacy/crates/sim-board-stm32u585/tests/firmware/*.py` | 0a |
 | 8 rebuild texts | the milestone file's `Plan:` line for feature 5, its cleanup table (D1), and its stale "features 3 and 4" at :29; benchmarks.md, facts/firmware.md to `legacy/bench/` | `specs/planned/rebuild/{milestone-process-tooling,benchmarks}.md`, `specs/planned/rebuild/facts/firmware.md` | 7, Q4 |
 
@@ -286,8 +286,8 @@ Task 4 under Q5:
   directories, `section_findings`, the diagram check, and the length warning keep reading the docs files only. The
   callers outside the gate (legacy/tools/gate/docs_legacy.py:237, 259-260, legacy/tools/docs/test_gen.py:475) keep
   working through the default. 0b tests through `docs_check` on a fixture worktree (`Repo`, test_docs.py:93-95): a
-  broken link in `specs/backlog/x.md` or `specs/hardware/x.md` fails `links`; these files get no README, Vale,
-  section, or diagram finding. They fail on today's code.
+  broken link in `specs/backlog/x.md` or `specs/hardware/x.md` fails `links`; these files get no README,
+  section, or diagram finding, and `docs.vale_files` leaves them out. They fail on today's code.
 - (b): no code change but the texts, which say the check reads docs files only; 0b pins that the backlog and
   `specs/hardware/**` are outside every docs check.
 
@@ -297,7 +297,7 @@ task that touches a tool input (tasks 4, 5, 7) from passing its gate. So those t
 - 0a, then the lead writes task 7's `Oracle tests:` line and moves gate-tiers.md's lines that name the three test
   files to 0a, in one branch commit; task 7 starts from that commit, which is its `--base`.
 - After task 7 merges: tasks 1, 2, 6 (and 8 after Q4) start, each from the branch's HEAD then, which is its `--base`;
-  0b and its line follow the same way, then task 4. Task 4's task gate runs after task 2 merges: it rebases onto the
+  0b and its line follow the same way, then task 4. Task 4's task gate runs after tasks 1 and 2 merge: it rebases onto the
   branch, and the commit it rebased onto is its `--base`, so the lead's plan edits stay outside its range.
 - Task 5 after task 4 merges; task 3 after tasks 1, 2, and 7.
 - Each oracle commit that touches a path of an earlier line moves that line too (0b moves task 7's line for
@@ -334,3 +334,6 @@ specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --b
   texts live, what stays on docs files, the test level, the legacy callers (2). Small: the scope texts named (3),
   test_docs_checks.py:20 (4), removals and "measures nothing" (5), line numbers (6). Both mediums sit in read 1's
   fixes; a fresh reader reads them.
+- Read of the v3 fixes (8f7739dcb): accepted, 3 small, fixed: docs.py:509 restored; the table's waits match the
+  order (tasks 1, 2, 6 after task 7 merges); task 4's gate after tasks 1 and 2 merge, and Vale pinned through
+  `docs.vale_files`. The read ends: no large fix open, every medium fix read.
