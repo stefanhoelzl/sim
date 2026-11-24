@@ -2,8 +2,9 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: the feature lead of feature 4 (plan specs/planned/process-tooling/agents-and-map.md). Features 1,
-  2, 3 done (feature 3 at 403d770ad).
+- Running agents: the feature lead of feature 4 (plan specs/planned/process-tooling/agents-and-map.md; its tasks 1 to
+  6 done, then the measurement, feature gate, feature review) and the feature lead of feature 5 (plan
+  specs/planned/process-tooling/cleanup.md, plan only until feature 4 ends). Features 1, 2, 3 done (403d770ad).
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
