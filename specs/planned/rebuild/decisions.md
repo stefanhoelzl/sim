@@ -3,51 +3,6 @@
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
 - Running agents: none. Features 1, 2, 3 done (feature 3 at 403d770ad).
-- R57 (human, 2026-11-24): the gate reads the allow-lists (coverage exemptions, boot set) from the working tree and
-  flags every change to them in its summary ("allow-list changes"), instead of reading them from the base; this
-  removes the bootstrap problem of a first or moved list. The base bug of the wrapped checks is fixed too.
-- Feature 3 task 6 rulings (lead): the corpus manifest-failure check of statement 3 goes (the corpus builder already
-  refuses a rejected build's manifest; one mechanism); the generated-files check restores every path git sees
-  changed plus the outputs (the gate leaves the tree as it found it).
-  Task 6 also edited gate.py, test_gate.py, test_merge.py, and legacy/tools/ beyond its file list (each needed:
-  the removed statements' code, perf-baseline native, the legacy runner data), and deleted checks/legacy_wrapped.py,
-  which task 7 was to remove.
-- Feature 3 task 6 done: review (2 medium, 3 small) fixed in ed559ae1a; two reads found holes only in the previous
-  fix (the generator stop, SIGTERM), so the rounds ended (R42) and the last two landed as required tests (020af5e12).
-  Merged at 742059bc6. An implementer ran `pkill -f '^sleep 30$'` and `git rerere clear` (reported to the human).
-- Feature 3 task 7: implementation f1081bbe6, fc26cd88d; the real `./x tools` builds QEMU 11.1.2 and testfloat and
-  installs arm-none-eabi-gcc 15.2.1 (118 s, 1.6 GB; a rerun 1 s). Accepted deviations: a tools directory may name
-  extra test packages in test-packages.txt (tools/hw: pyusb, pinned from env/python-requirements.lock), so its
-  command line adds `--with`; tar archives unpack with the `tar` filter, since the `data` filter rejects an absolute
-  symlink in the QEMU source (dead end for FAILED_APPROACHES.md, feature 5). Left over: LINT4-18 checks frozen
-  copies, so nothing keeps the legacy model crates' clippy.toml in step (legacy cleanup); docs that describe the
-  container gate (feature 4).
-- Feature 3 task 7 done: review (4 medium, 1 small) fixed in 02f7243f6, d7affec9c and the test writer's f409ed44c,
-  9ad447fef; the read found the root clippy.toml's bans untested (fixed 0386d5aad, accepted); thread_rng banned as
-  the guidelines require (87f115eed: rand::thread_rng, rand::rngs::ThreadRng with allow-invalid, rand::rng). All
-  tool tests pass natively (677, 94, 20). Next: task 8, the first real gate run, measured per tier.
-- Feature 3 task 8 done (measurements.md): task 63 s cold, 2 s warm; feature 168 s; milestone 93 s; 4.3 GiB peak;
-  6.2 GB disk (hardware/fw only). Findings: docs defects in the guidelines (14 legacy links, no
-  specs/architecture/README.md, 3 Vale alerts; feature 4); the invariants check reads the planned drafts; misleading
-  skip reasons (speed, cache-misses, wall-clock); the plans had no Oracle tests lines (the lead wrote them, 02c786eb2).
-  The lead first kept the 40 GB disk floor; R58 dropped the disk check.
-- R58 (human, 2026-11-24, after the feature review): `./x merge MILESTONE_FILE`, under a CodeHydra lock `main-merge`
-  held from bringing main in through the gate to the push, so main can't move and the push always fast-forwards;
-  `--plan` required at every tier; a plan with no `Oracle tests:` line fails; the disk check dropped; a task merging
-  into the branch is gated again only when its rebase had conflicts (the feature gate is the backstop for a clean
-  rebase); `./x merge` into main always gates. The result cache (proposed) is not needed then.
-- Feature 3 feature review: 3 shares (A: 4 medium, 3 small; B: 5 medium, 4 small; consistency: 1 medium shared with
-  A, 6 text); fixed in ac1a8bbf1 (oracle tests to R58), c54a15ef3 and 9a45ea0c4; all 817 tool tests pass; the
-  Oracle tests lines moved to ac1a8bbf1. The feature gate fails only on links (14) and readme (no
-  specs/architecture/README.md): the guidelines' texts feature 4 rewrites (an interim the feature 4 gate ends).
-  Legacy tool tests that fail in legacy/tools (test_docs_api DOCS_11, 15, 20, 22-24, 45, 46, 49: the old root layout)
-  are outside the gate (R5) and are deleted with the legacy code they serve (R55).
-- Feature 3 review fixes read twice more: the merge lock's step (token, signals, undo) and empty milestone files
-  fixed in ea382c4dd, 236530167; the last read found holes only in that fix again (HEAD moved during a red gate, a
-  second signal during restore), so the rounds end (R42) and they land as required tests. The real ch forwards
-  SIGINT/SIGTERM/SIGHUP to the step and releases the lock only after it exits (read in ch.cjs).
-- Feature 3 done: last fixes 8878e0944, oracle line moved 403d770ad; the feature gate passes on every check except
-  links (14) and readme, the guidelines' texts feature 4 rewrites (the recorded interim). 827 tool tests pass.
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
@@ -55,8 +10,8 @@
 - Next step: feature 4 of milestone-process-tooling.md (agents, skills, and the map; also the guidelines' legacy
   passages, which end feature 3's gate interim: 14 links, specs/architecture/README.md, 3 Vale alerts). The gate:
   `./x gate --tier T --base REF --plan FILE...`; `./x merge MILESTONE_FILE` under the lock (R58).
-  Then features 3 to 5, then CoreMark. The process is process.md v4 (R48).
-- Disk at 71 % (270 GB free) on 2026-11-22.
+  Then feature 5, then CoreMark. The process is process.md v4 (R48).
+- Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
 
@@ -664,3 +619,48 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
 ## Open
 - The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
   proposal to the human.
+- R57 (human, 2026-11-24): the gate reads the allow-lists (coverage exemptions, boot set) from the working tree and
+  flags every change to them in its summary ("allow-list changes"), instead of reading them from the base; this
+  removes the bootstrap problem of a first or moved list. The base bug of the wrapped checks is fixed too.
+- Feature 3 task 6 rulings (lead): the corpus manifest-failure check of statement 3 goes (the corpus builder already
+  refuses a rejected build's manifest; one mechanism); the generated-files check restores every path git sees
+  changed plus the outputs (the gate leaves the tree as it found it).
+  Task 6 also edited gate.py, test_gate.py, test_merge.py, and legacy/tools/ beyond its file list (each needed:
+  the removed statements' code, perf-baseline native, the legacy runner data), and deleted checks/legacy_wrapped.py,
+  which task 7 was to remove.
+- Feature 3 task 6 done: review (2 medium, 3 small) fixed in ed559ae1a; two reads found holes only in the previous
+  fix (the generator stop, SIGTERM), so the rounds ended (R42) and the last two landed as required tests (020af5e12).
+  Merged at 742059bc6. An implementer ran `pkill -f '^sleep 30$'` and `git rerere clear` (reported to the human).
+- Feature 3 task 7: implementation f1081bbe6, fc26cd88d; the real `./x tools` builds QEMU 11.1.2 and testfloat and
+  installs arm-none-eabi-gcc 15.2.1 (118 s, 1.6 GB; a rerun 1 s). Accepted deviations: a tools directory may name
+  extra test packages in test-packages.txt (tools/hw: pyusb, pinned from env/python-requirements.lock), so its
+  command line adds `--with`; tar archives unpack with the `tar` filter, since the `data` filter rejects an absolute
+  symlink in the QEMU source (dead end for FAILED_APPROACHES.md, feature 5). Left over: LINT4-18 checks frozen
+  copies, so nothing keeps the legacy model crates' clippy.toml in step (legacy cleanup); docs that describe the
+  container gate (feature 4).
+- Feature 3 task 7 done: review (4 medium, 1 small) fixed in 02f7243f6, d7affec9c and the test writer's f409ed44c,
+  9ad447fef; the read found the root clippy.toml's bans untested (fixed 0386d5aad, accepted); thread_rng banned as
+  the guidelines require (87f115eed: rand::thread_rng, rand::rngs::ThreadRng with allow-invalid, rand::rng). All
+  tool tests pass natively (677, 94, 20). Next: task 8, the first real gate run, measured per tier.
+- Feature 3 task 8 done (measurements.md): task 63 s cold, 2 s warm; feature 168 s; milestone 93 s; 4.3 GiB peak;
+  6.2 GB disk (hardware/fw only). Findings: docs defects in the guidelines (14 legacy links, no
+  specs/architecture/README.md, 3 Vale alerts; feature 4); the invariants check reads the planned drafts; misleading
+  skip reasons (speed, cache-misses, wall-clock); the plans had no Oracle tests lines (the lead wrote them, 02c786eb2).
+  The lead first kept the 40 GB disk floor; R58 dropped the disk check.
+- R58 (human, 2026-11-24, after the feature review): `./x merge MILESTONE_FILE`, under a CodeHydra lock `main-merge`
+  held from bringing main in through the gate to the push, so main can't move and the push always fast-forwards;
+  `--plan` required at every tier; a plan with no `Oracle tests:` line fails; the disk check dropped; a task merging
+  into the branch is gated again only when its rebase had conflicts (the feature gate is the backstop for a clean
+  rebase); `./x merge` into main always gates. The result cache (proposed) is not needed then.
+- Feature 3 feature review: 3 shares (A: 4 medium, 3 small; B: 5 medium, 4 small; consistency: 1 medium shared with
+  A, 6 text); fixed in ac1a8bbf1 (oracle tests to R58), c54a15ef3 and 9a45ea0c4; all 817 tool tests pass; the
+  Oracle tests lines moved to ac1a8bbf1. The feature gate fails only on links (14) and readme (no
+  specs/architecture/README.md): the guidelines' texts feature 4 rewrites (an interim the feature 4 gate ends).
+  Legacy tool tests that fail in legacy/tools (test_docs_api DOCS_11, 15, 20, 22-24, 45, 46, 49: the old root layout)
+  are outside the gate (R5) and are deleted with the legacy code they serve (R55).
+- Feature 3 review fixes read twice more: the merge lock's step (token, signals, undo) and empty milestone files
+  fixed in ea382c4dd, 236530167; the last read found holes only in that fix again (HEAD moved during a red gate, a
+  second signal during restore), so the rounds end (R42) and they land as required tests. The real ch forwards
+  SIGINT/SIGTERM/SIGHUP to the step and releases the lock only after it exits (read in ch.cjs).
+- Feature 3 done: last fixes 8878e0944, oracle line moved 403d770ad; the feature gate passes on every check except
+  links (14) and readme, the guidelines' texts feature 4 rewrites (the recorded interim). 827 tool tests pass.
