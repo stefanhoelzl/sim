@@ -20,7 +20,7 @@ independent work and precise briefs, and a short map beats a long instruction fi
 
 ## Concepts
 - **Task:** one agent's job: a few hundred lines with its tests, hours of work. Where the work is text, a task is
-  larger, with the implementer as its one author and one reviewer.
+  larger, with the implementer as its one author, and one reviewer.
 - **Feature:** one framework step or one peripheral, several tasks, one to three days, built in final form.
 - **Milestone:** the features that reach a capability the simulator can run: process and tooling, then CoreMark, then
   peripheral by peripheral. Its file in `specs/planned/` lists its features and names their plans. The human decides
@@ -91,7 +91,7 @@ Each catch sits before the work it would otherwise waste:
    peripheral, by the extractors and the reconciler), the differential oracle, the speed workload, and the tool tests
    (by the test writer). The implementer never edits them, and the gate checks that. A test the implementer thinks
    is wrong is a question to the feature lead, and a fresh reconciler decides; a corrected test is a commit of its
-   own. For a peripheral, the feature lead first fetches the sources with the `fetch-source` skill, so the
+   own. Once per peripheral, the feature lead first fetches the sources with the `fetch-source` skill, so the
    extractors don't collide; then two extractors run blind, each writing only its own scratchpad directory and
    committing nothing, and the reconciler writes the spec and its requirement tests.
 2. **Implement** against them, with the unit tests the coverage needs. The implementer reviews its own diff before

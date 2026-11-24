@@ -16,7 +16,8 @@ The plan names what to build, the oracle tests, what to measure, and what to rea
 - The rules of `AGENTS.md` hold for you.
 
 ## How to work
-1. Start from a commit that has the task's oracle tests. They are the task's definition; a test you think is wrong
+1. Start from a commit that has the task's oracle tests (a text task has none: it keeps to `specs/writing-style.md`
+   and its task gate, and steps 2 and 4 don't apply). They are the task's definition; a test you think is wrong
    is a question to the feature lead, with the rule and the source that shows it.
 2. List every behavior the task must have and the test that shows it: an oracle test, or a unit test you write.
    A runtime rule gets a unit test, a compile-time rule a compile test; a property test comes only in addition.

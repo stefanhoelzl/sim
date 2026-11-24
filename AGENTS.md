@@ -34,7 +34,8 @@ user docs are in `legacy/`, as reference only.
 ## Who reads what
 - The main session reads `specs/process/README.md` at session start and after a compaction, then the milestone
   file and the plan it works on.
-- `AGENTS.md` reaches every session and every agent; beyond it, an agent gets its job from its agent file and its
+- `AGENTS.md` reaches every session and every agent through the session's settings (process README, Limits);
+  beyond it, an agent gets its job from its agent file and its
   brief, and reads the files they name.
 - The words follow the process: task, feature, milestone, oracle tests, task gate, task review, feature review,
   lead, and feature lead.

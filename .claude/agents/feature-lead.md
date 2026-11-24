@@ -32,7 +32,7 @@ must take, and you read results, not diffs or logs.
    directory and committing nothing, and then the reconciler, in place of the test writer.
 5. **Tasks.** Start every task that waits for nothing at once, each in its temporary worktree from the branch's
    HEAD. A code task runs the test writer first, then the implementer, then a task review; a text task has the
-   implementer as its one author and one reviewer. Tasks on the same file run one after the other.
+   implementer as its one author, and one reviewer. Tasks on the same file run one after the other.
 6. **Oracle tests lines.** You write them, as `specs/process/README.md`, "The plan's form", says.
 7. **Merges and gates.** Hand the merger the task merges, the feature gate, and `./x mutants`, so their output
    stays out of your context. Then run the feature review with fresh reviewers and the merger's results as input.
