@@ -32,6 +32,7 @@ class Workspace:
     members: dict
     deps: dict
     platforms: list
+    target: str | None
     target_only: list
     coverage_exempt: list
     layers: dict
@@ -145,28 +146,44 @@ def read_members(root, ws_dir, path, table):
 
 
 def dep_tables(manifest):
-    """The dependency Tables of the member's MANIFEST (a Table): plain and under each `target.<cfg>`."""
-    out = [manifest.table(name) for name in DEP_TABLES]
+    """(the table's name in DEP_TABLES, Table) of each dependency table of the member's MANIFEST (a Table): plain and
+    under each `target.<cfg>`."""
+    out = [(name, manifest.table(name)) for name in DEP_TABLES]
     for _, target in manifest.table("target").items():
-        out += [target.table(name) for name in DEP_TABLES]
+        out += [(name, target.table(name)) for name in DEP_TABLES]
     return out
 
 
-def member_deps(name, path, table, members):
-    """The members the member NAME (its manifest TABLE at PATH) depends on, by key or by `package` when renamed."""
-    deps = set()
-    for deps_table in dep_tables(Table(table, path)):
+def member_edges(name, path, table, members):
+    """(member, the table's name in DEP_TABLES) of each dependency of the member NAME (its manifest TABLE at PATH) on
+    another member, by key or by `package` when renamed."""
+    edges = set()
+    for kind, deps_table in dep_tables(Table(table, path)):
         for key, spec in deps_table.value.items():
             package = spec.get("package", key) if isinstance(spec, dict) else key
             if package in members and package != name:
-                deps.add(package)
-    return deps
+                edges.add((package, kind))
+    return edges
+
+
+def member_deps(name, path, table, members):
+    """The members the member NAME (its manifest TABLE at PATH) depends on, of any kind."""
+    return {package for package, _ in member_edges(name, path, table, members)}
+
+
+def edges(root, ws):
+    """{member: the set of its member_edges} of the Workspace WS in the working tree ROOT, from the manifests."""
+    out = {}
+    for name, member_dir in ws.members.items():
+        path = rel(member_dir, MANIFEST)
+        out[name] = member_edges(name, path, read_toml(root, path), ws.members)
+    return out
 
 
 # ---------------------------------------------------------------- the gate data
 
-GATE_KEYS = ("platforms", "target-only", "coverage-exempt", "layers", "mutant-groups", "perf-runners", "boards",
-             "generators", "doc-examples", "inputs")
+GATE_KEYS = ("platforms", "target", "target-only", "coverage-exempt", "layers", "mutant-groups", "perf-runners",
+             "boards", "generators", "doc-examples", "inputs")
 
 
 def gate_table(table, path):
@@ -216,6 +233,13 @@ def generators(gate):
     return out
 
 
+def target(gate):
+    value = gate.value.get("target")
+    if value is not None and not isinstance(value, str):
+        gate.fail("target must be a target triple")
+    return value
+
+
 def doc_examples(gate):
     value = gate.value.get("doc-examples")
     if value is not None and not isinstance(value, str):
@@ -248,7 +272,7 @@ def load(root, ws_dir):
     ws = Workspace(
         dir=ws_dir, members=dirs,
         deps={name: member_deps(name, *manifests[name], dirs) for name in dirs},
-        platforms=gate.strings("platforms"), target_only=gate.strings("target-only"),
+        platforms=gate.strings("platforms"), target=target(gate), target_only=gate.strings("target-only"),
         coverage_exempt=gate.strings("coverage-exempt"),
         layers=gate.table("layers").value, mutant_groups=mutant_groups(gate), perf_runners=perf_runners(gate),
         boards=boards(gate), generators=generators(gate), doc_examples=doc_examples(gate),

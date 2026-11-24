@@ -1,5 +1,6 @@
-"""Tests of tools/layers/check.py: the `__private` text check and the stale-allowlist check (design A-private-lint,
-ports.md "Guarantees"). Every test runs on a temporary crate directory; none reads the live repository or runs cargo."""
+"""Tests of tools/layers/check.py: the `__private` text check, the layer rules, and the stale-allowlist check (design
+A-private-lint, ports.md "Guarantees"). Every test runs on a temporary crate directory; none reads the live repository or
+runs cargo."""
 import pathlib, sys, tempfile, unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -73,69 +74,84 @@ class PrivateFindingsTest(unittest.TestCase):
 
 
 class ViolationsTest(unittest.TestCase):
-    """`violations` over fake `cargo metadata` packages in a temporary tree."""
+    """`violations` over members and their edges in a temporary tree, as workspace.load and workspace.edges give them."""
     FORBID = "#![forbid(unsafe_code)]\n"
+    WHERE = "fw/Cargo.toml"
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
+        self.members, self.edges = {}, {}
 
     def package(self, name, files, deps=()):
+        """A member NAME in crates/NAME with FILES and DEPS: (member, its dependency table)."""
         crate = self.root / "crates" / name
         for rel, text in files.items():
             (crate / rel).parent.mkdir(parents=True, exist_ok=True)
             (crate / rel).write_text(text)
-        return {"name": name, "manifest_path": str(crate / "Cargo.toml"),
-                "dependencies": [{"name": d, "kind": kind} for d, kind in deps]}
+        self.members[name], self.edges[name] = f"crates/{name}", set(deps)
 
     def rules(self, allowed, private_allowed=(), harness_only=(), unsafe_allowed=()):
         return {"allowed": allowed, "rules": {"private_allowed": list(private_allowed), "harness_only": list(harness_only),
                                               "unsafe_allowed": list(unsafe_allowed)}}
 
+    def violations(self, rules):
+        return check.violations(rules, self.members, self.edges, self.root, self.WHERE)
+
     def test_hit_in_tests_of_a_package(self):
-        pkg = self.package("m", {"src/lib.rs": self.FORBID, "tests/t.rs": "use sim_periph::__private;\n"})
-        self.assertEqual(check.violations(self.rules({"m": []}), [pkg], self.root),
-                         ["ERROR m: crates/m/tests/t.rs:1: names __private"])
+        self.package("m", {"src/lib.rs": self.FORBID, "tests/t.rs": "use sim_periph::__private;\n"})
+        self.assertEqual(self.violations(self.rules({"m": []})), ["ERROR m: crates/m/tests/t.rs:1: names __private"])
 
     def test_allowed_package_with_a_hit_passes(self):
-        pkg = self.package("m", {"src/lib.rs": self.FORBID, "tests/t.rs": "use sim_periph::__private;\n"})
-        self.assertEqual(check.violations(self.rules({"m": []}, private_allowed=["m"]), [pkg], self.root), [])
+        self.package("m", {"src/lib.rs": self.FORBID, "tests/t.rs": "use sim_periph::__private;\n"})
+        self.assertEqual(self.violations(self.rules({"m": []}, private_allowed=["m"])), [])
 
     def test_stale_allowlist_entry(self):
-        pkg = self.package("m", {"src/lib.rs": self.FORBID})
-        self.assertEqual(check.violations(self.rules({"m": []}, private_allowed=["gone"]), [pkg], self.root),
-                         ["ERROR gone: in private_allowed of tools/layers/layers.toml but not a workspace crate"])
+        self.package("m", {"src/lib.rs": self.FORBID})
+        self.assertEqual(self.violations(self.rules({"m": []}, private_allowed=["gone"])),
+                         ["ERROR gone: in private_allowed of fw/Cargo.toml but not a workspace crate"])
 
     def test_edges_and_unsafe(self):
-        pkgs = [self.package("a", {"src/lib.rs": self.FORBID}, [("b", "normal"), ("h", "dev"), ("c", "dev")]),
-                self.package("b", {"src/lib.rs": "fn f() {}\n"}),
-                self.package("c", {"src/lib.rs": self.FORBID}),
-                self.package("h", {"src/lib.rs": self.FORBID}),
-                self.package("x", {})]
+        self.package("a", {"src/lib.rs": self.FORBID}, [("b", "dependencies"), ("h", "dev-dependencies"),
+                                                         ("c", "dev-dependencies")])
+        self.package("b", {"src/lib.rs": "fn f() {}\n"})
+        self.package("c", {"src/lib.rs": self.FORBID})
+        self.package("h", {"src/lib.rs": self.FORBID})
+        self.package("x", {})
         rules = self.rules({"a": [], "b": [], "c": [], "h": []}, harness_only=["h"])
-        self.assertEqual(check.violations(rules, pkgs, self.root),
+        self.assertEqual(self.violations(rules),
                          ["ERROR a -> b: edge not allowed",
                           "ERROR a -> h: product crate depends on harness-only crate",
                           "ERROR b: missing #![forbid(unsafe_code)] in src/lib.rs",
-                          "ERROR x: crate not listed in tools/layers/layers.toml"])
+                          "ERROR x: crate not listed in the layers of fw/Cargo.toml"])
         rules["rules"]["unsafe_allowed"] = ["b"]
-        self.assertEqual(len(check.violations(rules, pkgs, self.root)), 3)
+        self.assertEqual(len(self.violations(rules)), 3)
+
+    def test_a_build_dependency_is_an_edge(self):
+        self.package("a", {"src/lib.rs": self.FORBID}, [("b", "build-dependencies")])
+        self.package("b", {"src/lib.rs": self.FORBID})
+        self.assertEqual(self.violations(self.rules({"a": [], "b": []})), ["ERROR a -> b: edge not allowed"])
 
     def test_a_harness_only_crate_may_depend_on_another(self):
-        pkgs = [self.package("h1", {"src/lib.rs": self.FORBID}, [("h2", "normal")]),
-                self.package("h2", {"src/lib.rs": self.FORBID})]
+        self.package("h1", {"src/lib.rs": self.FORBID}, [("h2", "dependencies")])
+        self.package("h2", {"src/lib.rs": self.FORBID})
         rules = self.rules({"h1": ["h2"], "h2": []}, harness_only=["h1", "h2"])
-        self.assertEqual(check.violations(rules, pkgs, self.root), [])
+        self.assertEqual(self.violations(rules), [])
+
+    def test_absent_rule_lists_are_empty(self):
+        self.package("m", {"src/lib.rs": "fn f() {}\n"})
+        self.assertEqual(self.violations({"allowed": {"m": []}}),
+                         ["ERROR m: missing #![forbid(unsafe_code)] in src/lib.rs"])
 
 
 class StaleAllowedTest(unittest.TestCase):
     def test_member_not_in_workspace_fails(self):
-        self.assertEqual(check.stale_allowed(["sim-periph", "sim-gone"], {"sim-periph": {}, "sim-machine": {}}),
-                         ["ERROR sim-gone: in private_allowed of tools/layers/layers.toml but not a workspace crate"])
+        self.assertEqual(check.stale_allowed(["sim-periph", "sim-gone"], {"sim-periph": {}, "sim-machine": {}}, "Cargo.toml"),
+                         ["ERROR sim-gone: in private_allowed of Cargo.toml but not a workspace crate"])
 
     def test_all_members_pass(self):
-        self.assertEqual(check.stale_allowed(ALLOWED, {name: {} for name in ALLOWED + ["sim-types"]}), [])
+        self.assertEqual(check.stale_allowed(ALLOWED, {name: {} for name in ALLOWED + ["sim-types"]}, "Cargo.toml"), [])
 
 
 if __name__ == "__main__":

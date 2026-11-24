@@ -31,13 +31,16 @@ What it finds:
 - (3) a reason (of such an expectation, or at a macro site) that does not start `invariant-not-enforced: <id> ` or
   `compile-time: `, `compile-time: ` outside a const context, or `compile-time: ` that is no comment;
 - (4) an id without a design entry;
-- (5) an entry of a built design (`specs/architecture/**`, `crates/*/README.md`, `hardware/fw/README.md`) without a site
+- (5) an entry of a built design (every design file outside `specs/planned/**`: `specs/architecture/**` and the
+  `README.md` of each workspace and crate) without a site
   (a reason or a `// invariant-not-enforced: <id>` comment in product code); entries in `specs/planned/**` need none;
 - (6) an entry (a top-level bullet of the section) that does not start with its id, bold and as code;
 Limits: a pragmatic scanner, no parser; the statement of a site is found by its delimiters (`;`, `{`, `}`, `,`,
 an open bracket), so a reason sits on the lines just above the statement or the macro.
 """
 import bisect, dataclasses, pathlib, posixpath, re, tomllib
+
+import workspace
 
 MACROS = r"assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne|panic|unreachable"
 MACRO = re.compile(rf"(?<![\w:$])(?:::)?(?:(?:std|core)::(?:prelude::\w+::)?)?({MACROS})\s*!")
@@ -75,7 +78,7 @@ BODY_START = re.compile(r"\b(fn)\s+[#$]?\w|(?:(?<=[=(,{;])|(?<=\bmove))\s*(?:\|[
 HEADING = re.compile(r"^(#{1,6})\s+(?:\d+\.\s+)?(.*?)\s*$")
 SECTION = "Invariants not enforced by types"
 ENTRY_ID = re.compile(rf"^[-*]\s+\*\*`({ID})`\*\*")
-BUILT_DOCS = ("specs/architecture/", "crates/", "hardware/fw/README.md")  # entries need a site; specs/planned/ ones none
+PLANNED_DOCS = "specs/planned/"  # the designs not built yet: their entries need no site, every other design's do
 OPEN, CLOSE = "([{", ")]}"
 SPACE, ATTR_OPEN, ATTR_CLOSE = re.compile(r"\s*"), re.compile(r"#\s*\["), re.compile(r"\s*\]?")
 
@@ -433,7 +436,7 @@ def scan(units, docs):
     findings += [(p, n, f"invariant id `{i}` has no entry in a design's \"{SECTION}\"")
                  for i, (p, n) in s.ids.items() if i not in entries]
     findings += [(p, n, f"design entry `{i}` has no site in product code")
-                 for i, (p, n) in entries.items() if i not in s.ids and p.startswith(BUILT_DOCS)]
+                 for i, (p, n) in entries.items() if i not in s.ids and not p.startswith(PLANNED_DOCS)]
     return Result([f"{p}:{n}: {what}" for p, n, what in sorted(findings)], s.counts["compile-time"],
                   s.counts["named"], len(entries))
 
@@ -699,21 +702,23 @@ def test_only_features(manifests):
 
 # ---------------------------------------------------------------- the check over a tree
 
-INVARIANT_DOCS = ["specs/architecture/**/*.md", "specs/planned/**/*.md", "crates/*/README.md", "hardware/fw/README.md"]
-INVARIANT_MANIFESTS = ["Cargo.toml", "crates/*/Cargo.toml", "hardware/fw/Cargo.toml", "hardware/fw/*/*/Cargo.toml"]
-# The directories of product code: the simulator's crates and the driver-module firmware's workspace.
-SOURCE_DIRS = ["crates", "hardware/fw"]
+DESIGN_DOCS = ["specs/architecture/**/*.md", "specs/planned/**/*.md"]  # with the README.md of each workspace and crate
 
 
 def inputs(root):
-    """(texts, docs, test features) of the tree at ROOT (pathlib): the `.rs` files under SOURCE_DIRS (outside target/),
-    the INVARIANT_DOCS, and test_only_features of the manifests."""
+    """(texts, docs, test features) of the tree at ROOT (pathlib), from the workspace data of every workspace
+    (workspace.discover, workspace.load): the `.rs` files under each member's directory (outside a target/ in it), the
+    DESIGN_DOCS and the `README.md` of each workspace and member directory, and test_only_features of the manifests of
+    the workspaces and their members. A WorkspaceError when a workspace's data is malformed."""
     def read(paths):
         return {p.relative_to(root).as_posix(): p.read_text(errors="replace") for p in paths if p.is_file()}
 
-    texts = read(p for d in SOURCE_DIRS for p in sorted((root / d).rglob("*.rs")) if "target" not in p.relative_to(root).parts)
-    docs = read(p for pattern in INVARIANT_DOCS for p in sorted(root.glob(pattern)))
-    manifests = read(p for pattern in INVARIANT_MANIFESTS for p in root.glob(pattern))
+    workspaces = [workspace.load(root, ws_dir) for ws_dir in workspace.discover(root)]
+    member_dirs = sorted({root / d for ws in workspaces for d in ws.members.values()})
+    dirs = [root / ws.dir for ws in workspaces] + member_dirs
+    texts = read(p for d in member_dirs for p in sorted(d.rglob("*.rs")) if "target" not in p.relative_to(d).parts)
+    docs = read([p for pattern in DESIGN_DOCS for p in sorted(root.glob(pattern))] + [d / "README.md" for d in dirs])
+    manifests = read(d / workspace.MANIFEST for d in dirs)
     return texts, docs, test_only_features({posixpath.dirname(p): tomllib.loads(t) for p, t in manifests.items()})
 
 

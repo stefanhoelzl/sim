@@ -1,6 +1,6 @@
 # The test classes of the firmware workspace, with the profile names of the root's .config/nextest.toml; the gate reads
-# both the same way (tools/gate/workspace.py `unit_filter`, tools/gate/gate.py `fw_tests`) and checks both
-# (gate.py `nextest_configs`). Every member outside `coverage-exempt` of the workspace data (Cargo.toml) is a host crate
+# both the same way (tools/gate/workspace.py `unit_filter`, tools/gate/checks/rust.py `tests_parts`) and checks both
+# (rust.py `nextest_configs`). Every member outside `coverage-exempt` of the workspace data (Cargo.toml) is a host crate
 # with tests, and each class runs over the host crates together: the target binaries run on their chips only, and the
 # host binary `fw-host-cli` has no tests (README "Limits").
 # Unit-test time limit as in the root: a unit test is terminated, so it fails, after 10 s. The unit tests are the

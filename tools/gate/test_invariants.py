@@ -278,12 +278,15 @@ class CompileTimeCommentTest(unittest.TestCase):
 
 
 class InputsTest(unittest.TestCase):
-    def test_a_build_output_under_target_is_no_product_code(self):
+    def test_a_build_output_under_target_and_a_crate_outside_the_members_are_no_product_code(self):
+        """The product code is the members' of the workspace data, not a fixed directory: crates/stray is no member."""
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             for path, text in (("crates/n/target/debug/src/gen.rs", "pub fn g() { assert!(x); }\n"),
                                ("crates/n/src/lib.rs", "pub fn f() {}\n"), ("crates/n/README.md", "# n\n"),
-                               ("crates/n/Cargo.toml", '[package]\nname = "n"\n'), ("Cargo.toml", "[workspace]\n"),
+                               ("crates/n/Cargo.toml", '[package]\nname = "n"\n'),
+                               ("Cargo.toml", '[workspace]\nmembers = ["crates/n"]\n'),
+                               ("crates/stray/src/lib.rs", "pub fn s() { assert!(x); }\n"),
                                ("specs/architecture/a.md", "# a\n"), ("tools/x/src/a.rs", "pub fn t() { assert!(x); }\n")):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(text)

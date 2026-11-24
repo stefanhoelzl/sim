@@ -16,6 +16,7 @@ rust-version = "1.99"
 # README's "Limits"): the firmware binaries run only on hardware, and the host binary holds only the nusb adapter, the
 # probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests.
 [workspace.metadata.gate]
+target = "thumbv8m.main-none-eabihf"
 target-only = ["fw", "fw-target-test"]
 coverage-exempt = ["fw", "fw-target-test", "fw-host-cli"]
 

@@ -1,6 +1,6 @@
-# Allowed workspace-internal dependency edges (crate -> crates it may depend on).
-# Checked by tools/layers/check.py against `cargo metadata`. Changing this file needs human approval.
-# The rebuilt tree has no crate yet; the legacy crates' entries are in legacy/tools/layers/layers.toml.
+# Empty, and read by no check: the layer rules of a workspace are its data's
+# `[workspace.metadata.gate.layers]`, checked by tools/layers/check.py. The legacy crates'
+# entries are in legacy/tools/layers/layers.toml.
 [allowed]
 
 [rules]

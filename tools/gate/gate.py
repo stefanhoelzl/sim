@@ -7,13 +7,13 @@ by `covers(tier, change)` what it runs on the run's Change (change.py), or why i
 runs, whatever failed before it. Output of a check goes to target/gate-logs/<nn>-<name>.log; the summary is printed
 last and written to target/gate-summary.txt: the commit, whether the tree was clean, and pass, fail, or skipped with
 its reason per check. The exit code is 1 when a check failed. Runs inside `./x env`."""
-import argparse, importlib.util, json, os, pathlib, shlex, subprocess, sys, tempfile, time, tomllib, traceback, typing
+import argparse, importlib.util, json, os, pathlib, shlex, subprocess, sys, time, tomllib, traceback
 from xml.etree import ElementTree
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gate"))
 sys.path.insert(0, str(ROOT / "corpus"))
-import cgprofile, docs, invariants, workspace  # noqa: E402
+import cgprofile, workspace  # noqa: E402
 import build as corpus_build  # noqa: E402  (corpus/build.py: the rule of what counts as built)
 import change  # noqa: E402
 
@@ -26,20 +26,7 @@ TIERS = ("task", "feature", "milestone")
 PLAN_TIERS = ("task", "feature")  # the tiers whose run needs --plan
 GB = 10**9
 DISK_FLOOR = 40  # GB free on TARGET's filesystem a gate needs
-PLATFORM_TRIPLES = ["x86_64-pc-windows-msvc", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu",
-                    "aarch64-apple-darwin", "aarch64-pc-windows-msvc"]
-BUILT_TREE_FILE = "gate-built-tree"  # in the instrumented target dir: the worktree tree its artifacts were built from
-GLOBAL_PATHS = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", ".cargo/**", "env/**", "tests/**"]
-LAYERS = "tools/layers/layers.toml"  # the crate layers: statement 1 reads the product crates from it
 TIMEOUT_FAILURE = "test timeout"  # the `type` of the <failure> of a test nextest terminated for its time limit
-# The driver-module firmware's Cargo workspace (hardware/fw/README.md): statements 1, 2, 4, 7, 9, and 10 also run there, in
-# its directory and with its own target directory TARGET/fw; statement 11 reads its manifests from the root. Its data
-# (workspace.py) names its binaries: the `target-only` ones build for FW_TRIPLE only, the other `coverage-exempt` ones
-# build and lint on the host (no tests, no coverage: the README's "Limits"); every other member is a host crate, which
-# builds and tests on the host (fw_crates).
-FW = "hardware/fw"
-FW_TRIPLE = "thumbv8m.main-none-eabihf"
-FW_CLASSES = (("props", ["--cargo-profile", "props"]), ("compile", []))  # statement 2: test class, its extra arguments
 
 
 # ---------------------------------------------------------------- running commands
@@ -48,25 +35,27 @@ def echo(argv):
     return f"$ {shlex.join(map(str, argv))}\n"
 
 
-def run(log, argv, env=None):
-    """Exit code of ARGV, its output appended to the file LOG; 124 after COMMAND_TIMEOUT."""
+def run(log, argv, env=None, cwd=None):
+    """Exit code of ARGV, run in the directory CWD (ROOT by default) with the environment ENV (this process's by
+    default), its output appended to the file LOG; 124 after COMMAND_TIMEOUT."""
     with open(log, "a") as f:
         f.write(echo(argv))
         f.flush()
         try:
-            return subprocess.run(list(map(str, argv)), cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=f,
+            return subprocess.run(list(map(str, argv)), cwd=cwd or ROOT, env=env, stdin=subprocess.DEVNULL, stdout=f,
                                   stderr=subprocess.STDOUT, timeout=COMMAND_TIMEOUT).returncode
         except subprocess.TimeoutExpired:
             f.write(f"timeout after {COMMAND_TIMEOUT} s\n")
             return 124
 
 
-def commands(log, *argvs):
-    """Run every argv; (ok, the error line of the first that failed, from its output, or its exit code)."""
+def commands(log, *argvs, env=None, cwd=None):
+    """Run every argv (run, with ENV and CWD); (ok, the error line of the first that failed, from its output, or its
+    exit code)."""
     detail = ""
     for argv in argvs:
         start = (log.stat().st_size if log.exists() else 0) + len(echo(argv).encode())
-        if code := run(log, argv):
+        if code := run(log, argv, env=env, cwd=cwd):
             if not detail:
                 with open(log, errors="replace") as f:
                     f.seek(start)
@@ -92,38 +81,15 @@ def junit_outcomes(path):
     return seconds, timed_out, other
 
 
-def junit_report(profile, root=None):
-    """The JUnit report of the nextest profile of the workspace at ROOT (the root's by default): under the workspace's
-    target/, also for a run with another target directory, as under cargo llvm-cov or with CARGO_TARGET_DIR
-    (.config/nextest.toml `junit.path`)."""
-    return (root or ROOT) / "target/nextest" / profile / "junit.xml"
-
-
-def nextest_configs():
-    """(ok, the first error line) of the nextest configs of both workspaces, as the gate uses them: every profile it runs
-    writes its JUnit report where junit_report reads it, and each test class names its filter (workspace.unit_filter).
-    """
-    try:
-        for ws_dir in ("", FW):
-            profiles = workspace.nextest_profiles(ROOT, ws_dir)
-            for profile in ("default", *workspace.TEST_CLASSES):
-                junit = profiles.get(profile, {}).get("junit")
-                if not isinstance(junit, dict) or junit.get("path") != "junit.xml":
-                    return False, f'{workspace.nextest_config(ws_dir)}: [profile.{profile}] needs junit.path = "junit.xml"'
-            workspace.unit_filter(ROOT, ws_dir)
-    except workspace.WorkspaceError as e:
-        return False, str(e)
-    return True, ""
-
-
-def nextest_with_retry(log, argv, junit):
-    """(ok, detail) of the nextest command ARGV, whose JUnit report is the file JUNIT. When the run failed only because
+def nextest_with_retry(log, argv, junit, env=None, cwd=None):
+    """(ok, detail) of the nextest command ARGV (run with ENV in CWD, as commands), whose JUnit report is the file
+    JUNIT. When the run failed only because
     tests hit their time limit, those tests run once more, one at a time, by the same command: its filters still hold. A
     pass passes the run, and the detail names each test and both times; a second timeout or a wrong result fails, and a
     wrong result never retries. ARGV has --no-fail-fast, so the other tests have run; under cargo llvm-cov with --no-clean
     their profile data stays and the retry's report adds the retried test to it."""
     junit.unlink(missing_ok=True)  # the report of an earlier run must not name this run's timeouts
-    ok, detail = commands(log, argv)
+    ok, detail = commands(log, argv, env=env, cwd=cwd)
     if ok:
         return True, ""
     first, timed_out, other = junit_outcomes(junit)
@@ -131,7 +97,7 @@ def nextest_with_retry(log, argv, junit):
         return False, detail
     junit.unlink()
     names = sorted(test for _, test in timed_out)
-    ok, detail = commands(log, [*argv, "--test-threads", "1", *names, "--", "--exact"])
+    ok, detail = commands(log, [*argv, "--test-threads", "1", *names, "--", "--exact"], env=env, cwd=cwd)
     if not ok:
         return False, detail
     again = junit_outcomes(junit)[0]
@@ -154,105 +120,9 @@ def combine(*results):
     return not failed, failed[0] if failed else results[-1][1]
 
 
-def joined(*results):
-    """(ok, the first failure's detail, or every non-empty detail joined) of several (ok, detail)."""
-    failed = [detail for ok, detail in results if not ok]
-    return not failed, failed[0] if failed else "; ".join(detail for _, detail in results if detail)
-
-
 def git(*args):
     """Stdout of git ARGS in ROOT, through the gate's one git runner (change.checked_git): a GitError when it fails."""
     return change.checked_git(ROOT, *args)
-
-
-# ---------------------------------------------------------------- the firmware workspace
-
-def fw_argv(*argv):
-    """ARGV run in the firmware workspace's directory, building into TARGET/fw."""
-    return ["env", "-C", ROOT / FW, f"CARGO_TARGET_DIR={TARGET / 'fw'}", *argv]
-
-
-class FwCrates(typing.NamedTuple):
-    """The crates of the firmware workspace by how the gate runs them, each list sorted."""
-    host: list  # host crates: they build, test, and count for coverage on the host
-    host_binaries: list  # they build and lint on the host, without tests
-    target: list  # they build for FW_TRIPLE only
-
-
-def fw_crates():
-    """The FwCrates of the firmware workspace from its data (workspace.load): the target crates are its `target-only`
-    members, the host binaries its other `coverage-exempt` members, and every member outside `coverage-exempt` is a
-    host crate, which runs its tests. A WorkspaceError when the data is malformed."""
-    ws = workspace.load(ROOT, FW)
-    target, exempt = set(ws.target_only), set(ws.coverage_exempt)
-    members = sorted(ws.members)
-    return FwCrates(host=[c for c in members if c not in exempt], host_binaries=[c for c in members if c in exempt - target],
-                    target=[c for c in members if c in target])
-
-
-def packages(crates):
-    """The cargo arguments that select CRATES."""
-    return [a for c in crates for a in ("-p", c)]
-
-
-def fw_host_build_args(fw):
-    """The cargo arguments that select what of the firmware workspace (its FwCrates FW) builds on the host: its host
-    crates and its host binaries."""
-    return packages(sorted(fw.host + fw.host_binaries))
-
-
-def fw_target_args(fw):
-    """The cargo arguments that select the firmware workspace's target crates (of its FwCrates FW), for FW_TRIPLE."""
-    return ["--target", FW_TRIPLE, *packages(fw.target)]
-
-
-# ---------------------------------------------------------------- statement 1
-
-def product_crates():
-    """The product crates: every workspace crate of layers.toml except the harness-only ones."""
-    rules = tomllib.loads((ROOT / LAYERS).read_text())
-    harness = set(rules["rules"]["harness_only"])
-    return sorted(c for c in rules["allowed"] if c not in harness)
-
-
-def platform_clippy_argv(triple):
-    return ["cargo", "clippy", "--target", triple, *[a for c in product_crates() for a in ("-p", c)], "--lib", "--bins",
-            "--", "-D", "warnings"]
-
-
-def build(log, _change):
-    """The root workspace builds on the host and type-checks on the other platforms; in the firmware workspace the host
-    crates and the host binaries build on the host and the target crates for FW_TRIPLE."""
-    fw = fw_crates()
-    return commands(log, ["cargo", "build", "--workspace", "--all-targets"],
-                    *[platform_clippy_argv(t) for t in PLATFORM_TRIPLES],
-                    fw_argv("cargo", "build", *fw_host_build_args(fw), "--all-targets"),
-                    fw_argv("cargo", "build", *fw_target_args(fw)))
-
-
-# ---------------------------------------------------------------- statement 2
-
-def fw_tests(log):
-    """The property and compile tests of the firmware workspace's host crates, each class its test binary (`tests/<class>/`),
-    run like the root's: once per class over every host crate together, so a class only one crate has passes, and a class
-    that selects no test fails."""
-    host = packages(fw_crates().host)
-    return joined(*(nextest_with_retry(log, fw_argv("cargo", "nextest", "run", *host, *extra, "-P", test_class,
-                                                    "--no-tests=fail", "--no-fail-fast"), junit_report(test_class, ROOT / FW))
-                    for test_class, extra in FW_CLASSES))
-
-
-def tests(log, _change):
-    """Property and compile tests, in both workspaces; the unit tests run once, under statement 4, and the tool tests in
-    the check `tool-tests` (checks/docs.py). A property or compile test that hits its time limit gets one retry
-    (nextest_with_retry), so the nextest configs are checked first (nextest_configs). Every part runs, whatever failed
-    before it; the first failure is the detail."""
-    configs = nextest_configs()
-    props = nextest_with_retry(log, ["cargo", "nextest", "run", "--workspace", "--cargo-profile", "props", "-P", "props",
-                                      "--no-tests=fail", "--no-fail-fast"], junit_report("props"))
-    compiled = nextest_with_retry(log, ["cargo", "nextest", "run", "--workspace", "-P", "compile", "--no-tests=fail", "--no-fail-fast"],
-                                  junit_report("compile"))
-    return joined(configs, props, compiled, fw_tests(log))
 
 
 # ---------------------------------------------------------------- statement 3
@@ -340,70 +210,6 @@ def firmware(log, _change):
 
 # ---------------------------------------------------------------- statement 4
 
-def workspace_metadata():
-    return json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=ROOT,
-                                     capture_output=True, text=True, check=True, timeout=120).stdout)
-
-
-def worktree_tree():
-    """The git tree id of the worktree as it is now (tracked and untracked, not ignored files), or None if git cannot
-    say. Built in a temporary index: the real one is not touched."""
-    with tempfile.TemporaryDirectory() as d:
-        env = {**os.environ, "GIT_INDEX_FILE": str(pathlib.Path(d) / "index")}
-        out = ""
-        for args in (["read-tree", "HEAD"], ["add", "-A"], ["write-tree"]):
-            code, out = change.git(ROOT, *args, env=env)
-            if code != 0:
-                return None
-    return out.strip()
-
-
-def tree_diff_paths(old, new):
-    """The paths that differ between the git trees OLD and NEW, or None if git cannot say (an unknown tree)."""
-    code, out = change.git(ROOT, "diff", "--name-only", "--no-renames", "-z", old, new)
-    return None if code != 0 else change.nul_paths(out)
-
-
-def stale_crates(built_tree, tree, crate_dirs, deps, diff=tree_diff_paths):
-    """(full, crates): what of the instrumented artifacts, built from the worktree tree BUILT_TREE (None: unknown, as
-    after an interrupted run), must be removed before measuring TREE: everything (full) when either tree is unknown,
-    else the crates whose sources differ (all on a global file) and, on a changed manifest, its dependents, whose
-    `-C metadata` hash changes. cargo-llvm-cov reports on every instrumented executable it finds, so one built from other
-    sources would be counted (jit.rs 100 % -> 77.73 %, 2026-10-29)."""
-    if built_tree is None or tree is None:
-        return True, []
-    changed = [] if built_tree == tree else diff(built_tree, tree)
-    if changed is None:
-        return True, []
-
-    def owners(paths):
-        if any(docs.matches_any(p, GLOBAL_PATHS) for p in paths):
-            return set(crate_dirs)
-        return {c for c, d in crate_dirs.items() if any(p.startswith(d + "/") for p in paths)}
-
-    stale, grown = owners(changed), owners([p for p in changed if p.endswith("/Cargo.toml")])
-    while more := {c for c, ds in deps.items() if ds & grown} - grown:
-        grown |= more
-    return False, sorted(stale | grown)
-
-
-def proc_macro_users(md):
-    """The workspace crates that depend on a workspace proc-macro crate. A proc macro is covered only while rustc
-    expands it, so these crates are recompiled in every coverage run."""
-    macros = {p["name"] for p in md["packages"] if any("proc-macro" in t["kind"] for t in p["targets"])}
-    return sorted(p["name"] for p in md["packages"] if any(d["name"] in macros for d in p["dependencies"]))
-
-
-def clean_argv(full, crates):
-    """Remove the profile data of earlier runs (it would be merged into this run's counters) and the stale artifacts."""
-    if full:
-        return ["cargo", "llvm-cov", "clean", "--workspace"]
-    clean = "cargo llvm-cov clean --profraw-only"
-    if crates:
-        clean += f" && cargo clean --target-dir {shlex.quote(str(TARGET / 'llvm-cov-target'))} " + " ".join(f"-p {c}" for c in crates)
-    return ["sh", "-c", clean]
-
-
 def below_full_coverage(summary, root):
     """{path relative to ROOT: (covered, count)} of the files of a `cargo llvm-cov --json` export below 100 % regions."""
     return {path: (r["covered"], r["count"]) for path, r in tree_files(summary, root).items() if r["covered"] != r["count"]}
@@ -435,72 +241,23 @@ def uncovered(export, filename, limit=40):
     return out + [f"... {len(missing) - limit} more"] if len(missing) > limit else out
 
 
-def coverage(log, _change):
-    """The unit tests of both workspaces under llvm-cov; every file of each report at 100 % regions, or its uncovered
-    regions printed. A test that hits its time limit gets one retry (nextest_with_retry). Nothing runs on a nextest config
-    that fails its check (nextest_configs)."""
-    configs = nextest_configs()
-    if not configs[0]:
-        return configs
-    return joined(root_coverage(log), fw_coverage(log))
-
-
-def fw_coverage(log):
-    """The unit tests of the firmware workspace's host crates together under llvm-cov: every host crate counts for
-    coverage. Every run cleans the whole instrumented build of the workspace."""
-    host = packages(fw_crates().host)
-    out, full_out = LOGS / "coverage-fw.json", LOGS / "coverage-fw-full.json"
-    out.unlink(missing_ok=True)  # a run that writes no report must not pass on the report of an earlier one
-    ok, note = combine(commands(log, fw_argv("cargo", "llvm-cov", "clean", "--workspace")),
-                       nextest_with_retry(log, fw_argv("cargo", "llvm-cov", "nextest", *host, "--no-tests=fail",
-                                                       "--no-fail-fast", "-E", workspace.unit_filter(ROOT, FW), "--json",
-                                                       "--summary-only", "--output-path", out),
-                                          junit_report("default", ROOT / FW)))
-    if not ok:
-        return False, note
-    return coverage_verdict(log, out, ROOT / FW, fw_argv("cargo", "llvm-cov", "report", "--json", "--output-path", full_out),
-                            note)
-
-
-def root_coverage(log):
-    """The unit tests of the root workspace under llvm-cov, with only the stale instrumented artifacts removed."""
-    built_file, out = TARGET / "llvm-cov-target" / BUILT_TREE_FILE, LOGS / "coverage.json"
-    out.unlink(missing_ok=True)  # a run that writes no report must not pass on the report of an earlier one
-    built = built_file.read_text().strip() if built_file.exists() else None
-    built_file.unlink(missing_ok=True)  # unknown until this run is over: an interrupted run leaves mixed artifacts
-    md, tree = workspace_metadata(), worktree_tree()
-    crate_dirs = {p["name"]: str(pathlib.Path(p["manifest_path"]).parent.relative_to(ROOT)) for p in md["packages"]}
-    deps = {p["name"]: {d["name"] for d in p["dependencies"] if d["name"] in crate_dirs} for p in md["packages"]}
-    full, stale = stale_crates(built, tree, crate_dirs, deps)
-    clean = clean_argv(full, sorted({*proc_macro_users(md), *stale}))
-    ok, note = combine(commands(log, clean),
-                       nextest_with_retry(log, ["cargo", "llvm-cov", "nextest", "--workspace", "--no-clean", "--no-tests=fail",
-                                                "--no-fail-fast", "-E", workspace.unit_filter(ROOT), "--json", "--summary-only", "--output-path", out],
-                                          junit_report("default")))
-    if not ok:
-        return False, note
-    if tree:
-        built_file.write_text(tree + "\n")
-    return coverage_verdict(log, out, ROOT, ["cargo", "llvm-cov", "report", "--json", "--output-path", LOGS / "coverage-full.json"],
-                            note)
-
-
-def coverage_verdict(log, out, root, report_argv, note):
-    """(ok, detail) of the `cargo llvm-cov --json --summary-only` report OUT of the workspace at ROOT: it lists a file
-    under ROOT, and every file at 100 % regions; else the files below and their uncovered regions (from the export that
-    REPORT_ARGV writes to its `--output-path`), printed and logged, paths relative to the repository root."""
+def coverage_verdict(log, out, root, counted, report_argv, note, env=None, cwd=None):
+    """(ok, detail) of the `cargo llvm-cov --json --summary-only` report OUT on the repository at ROOT: of the files it
+    lists under ROOT, those whose path relative to ROOT COUNTED holds count; there is one, and each is at 100 %
+    regions; else the files below and their uncovered regions (from the export that REPORT_ARGV, run with ENV in CWD,
+    writes to its `--output-path`), printed and logged, paths relative to ROOT."""
     if not out.exists():
         return False, "cargo llvm-cov wrote no coverage report"
     report = json.loads(out.read_text())
-    if not tree_files(report, root):
-        return False, f"coverage report has no file under {root}"
-    below = below_full_coverage(report, ROOT)
+    if not any(map(counted, tree_files(report, root))):
+        return False, "coverage report has no file of the crates it measures"
+    below = {path: regions for path, regions in below_full_coverage(report, root).items() if counted(path)}
     if not below:
         return True, note
     lines = []
-    if not run(log, report_argv):
+    if not run(log, report_argv, env=env, cwd=cwd):
         export = json.loads(pathlib.Path(report_argv[report_argv.index("--output-path") + 1]).read_text())
-        lines = [line.replace(f"{ROOT}/", "") for path in sorted(below) for line in uncovered(export, path)]
+        lines = [line.replace(f"{root}/", "") for path in sorted(below) for line in uncovered(export, path)]
     report = [f"{path}: {c} of {n} regions" for path, (c, n) in sorted(below.items())] + lines
     say("\n".join(report) + "\n")
     with open(log, "a") as f:
@@ -523,42 +280,6 @@ def speed(log, _change):
     with open(log, "a") as f:
         f.write("\n".join(["figure\tbaseline\ttree\tchange", *table, *failures]) + "\n")
     return not failures, first_failure(failures)
-
-
-# ---------------------------------------------------------------- statements 7, 8, 10 and 11
-
-def lints(log, _change):
-    """fmt and clippy in both workspaces (the firmware's target crates for FW_TRIPLE) and the invariant scanner."""
-    fw = fw_crates()
-    return combine(commands(log, ["cargo", "fmt", "--all", "--check"],
-                            ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
-                            fw_argv("cargo", "fmt", "--all", "--check"),
-                            fw_argv("cargo", "clippy", *fw_host_build_args(fw), "--all-targets", "--", "-D", "warnings"),
-                            fw_argv("cargo", "clippy", *fw_target_args(fw), "--all-targets", "--", "-D", "warnings")),
-                   checked(log, invariants.check(ROOT)))
-
-
-def layers(log, _change):
-    return commands(log, [sys.executable, "-I", ROOT / "tools/layers/check.py"])
-
-
-def licenses(log, _change):
-    """cargo-deny in both workspaces, each with its deny.toml."""
-    return commands(log, ["cargo", "deny", "check", "licenses", "bans"], fw_argv("cargo", "deny", "check", "licenses", "bans"))
-
-
-def unused_deps(log, _change):
-    """cargo-machete reads every manifest below the root, the firmware workspace's included."""
-    return commands(log, ["cargo", "machete", "--skip-target-dir"])
-
-
-# ---------------------------------------------------------------- statement 9
-
-def doctests(log, _change):
-    """The doctests of both workspaces (in the firmware workspace those of its host crates); the docs checks are those
-    of checks/docs.py."""
-    host = packages(fw_crates().host)
-    return commands(log, ["cargo", "test", "--workspace", "--doc"], fw_argv("cargo", "test", *host, "--doc"))
 
 
 # ---------------------------------------------------------------- the frame

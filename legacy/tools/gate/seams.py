@@ -22,7 +22,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tools/gate
 import invariants  # noqa: E402
 import invariants_legacy  # noqa: E402 (finding_key)
 
-SOURCE_DIRS = invariants.SOURCE_DIRS
+SOURCE_DIRS = ["crates", "hardware/fw"]  # the directories of product code of the legacy tree
 INSTANT = re.compile(r"\bfx\s*\.\s*instant\s*\(")
 NOW_INSTANT = re.compile(r"(?:\bnow|\bNow\s*::\s*default)\s*\(\s*\)\s*\.\s*instant\s*\(")
 ON_ATTR = re.compile(r"#\s*\[\s*on\s*\(")

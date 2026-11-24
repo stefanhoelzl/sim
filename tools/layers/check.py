@@ -1,14 +1,16 @@
-#!/usr/bin/env python3
-"""Layer check (specs/architecture/crates.md "How it works"): workspace-internal dependency edges, product crates
-that depend on harness-only crates, the unsafe rule, and `.rs` files that name `__private` in a crate outside
-`private_allowed` (ports.md "Guarantees"); every crate in `private_allowed` must be a workspace member.
+"""Layer rules of a workspace (specs/architecture/crates.md "How it works"), the gate's check `layers`
+(tools/gate/checks/rust.py): workspace-internal dependency edges, product crates that depend on harness-only crates,
+the unsafe rule, and `.rs` files that name `__private` in a crate outside `private_allowed` (ports.md "Guarantees");
+every crate in `private_allowed` must be a workspace member.
 
-Runs inside the dev container: python3 tools/layers/check.py. Exit code 1 on any violation.
-"""
-import json, pathlib, re, subprocess, sys, tomllib
+The rules are the `layers` table of the workspace data (`[workspace.metadata.gate.layers]`, tools/gate/workspace.py):
+`allowed` maps each member to the members it may depend on, and `rules` holds the lists `harness_only`,
+`unsafe_allowed`, and `private_allowed`; an absent list is empty. Members and their dependencies come from the
+manifests (`workspace.edges`), not from `cargo metadata`."""
+import pathlib, re
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 PRIVATE = re.compile(r"(?<!\w)__private(?!\w)")
+DEV = "dev-dependencies"  # the dependency table whose edges the layers leave out
 
 
 def rust_files(crate_dir):
@@ -18,7 +20,7 @@ def rust_files(crate_dir):
                   if p.is_file() and "target" not in p.relative_to(crate_dir).parts[:-1])
 
 
-def private_findings(name, crate_dir, allowed, root=ROOT):
+def private_findings(name, crate_dir, allowed, root):
     """One finding per line of a `.rs` file of crate `name` that names `__private` (comments and strings count),
     none for a crate in `allowed`. Paths in the findings are relative to `root`."""
     if name in allowed:
@@ -31,46 +33,33 @@ def private_findings(name, crate_dir, allowed, root=ROOT):
     return findings
 
 
-def stale_allowed(allowed, members):
-    """One error per crate in `private_allowed` that is not a workspace member."""
-    return [f"ERROR {name}: in private_allowed of tools/layers/layers.toml but not a workspace crate"
+def stale_allowed(allowed, members, where):
+    """One error per crate in `private_allowed` that is not a workspace member; WHERE names the rules' manifest."""
+    return [f"ERROR {name}: in private_allowed of {where} but not a workspace crate"
             for name in allowed if name not in members]
 
 
-def violations(rules, packages, root=ROOT):
-    """Every violation of RULES (layers.toml, parsed) by PACKAGES (the package dicts of `cargo metadata`), in crate
-    order; paths in the findings are relative to ROOT."""
-    allowed, meta = rules["allowed"], rules["rules"]
-    members = {p["name"]: p for p in packages}
+def violations(rules, members, edges, root, where):
+    """Every violation of RULES (the `layers` table) by the workspace's MEMBERS ({name: manifest directory relative to
+    ROOT}) and their EDGES ({name: {(member, its table of workspace.DEP_TABLES)}}), in crate order; paths in the
+    findings are relative to ROOT, and WHERE names the manifest that holds the rules. A dev-dependency is no edge of
+    the layers, but a product crate's dev-dependency on a harness-only crate is a finding."""
+    allowed, meta = rules.get("allowed", {}), rules.get("rules", {})
+    harness, unsafe, private = (meta.get(key, []) for key in ("harness_only", "unsafe_allowed", "private_allowed"))
     errors = []
-    for name, pkg in sorted(members.items()):
+    for name in sorted(members):
         if name not in allowed:
-            errors.append(f"ERROR {name}: crate not listed in tools/layers/layers.toml")
+            errors.append(f"ERROR {name}: crate not listed in the layers of {where}")
             continue
-        for dep in pkg["dependencies"]:
-            if dep["name"] in members and dep["name"] not in allowed[name] and dep["kind"] != "dev":
-                errors.append(f"ERROR {name} -> {dep['name']}: edge not allowed")
-            if dep["name"] in meta["harness_only"] and name not in meta["harness_only"]:
-                errors.append(f"ERROR {name} -> {dep['name']}: product crate depends on harness-only crate")
-        crate_dir = pathlib.Path(pkg["manifest_path"]).parent
+        for dep, kind in sorted(edges[name]):
+            if dep not in allowed[name] and kind != DEV:
+                errors.append(f"ERROR {name} -> {dep}: edge not allowed")
+            if dep in harness and name not in harness:
+                errors.append(f"ERROR {name} -> {dep}: product crate depends on harness-only crate")
+        crate_dir = pathlib.Path(root) / members[name]
         lib = crate_dir / "src/lib.rs"
         head = lib.read_text() if lib.exists() else ""
-        if name not in meta["unsafe_allowed"] and "#![forbid(unsafe_code)]" not in head:
+        if name not in unsafe and "#![forbid(unsafe_code)]" not in head:
             errors.append(f"ERROR {name}: missing #![forbid(unsafe_code)] in src/lib.rs")
-        errors += private_findings(name, crate_dir, meta["private_allowed"], root)
-    return errors + stale_allowed(meta["private_allowed"], members)
-
-
-def main():
-    rules = tomllib.loads((ROOT / "tools/layers/layers.toml").read_text())
-    md = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps"],
-                                   cwd=ROOT, capture_output=True, text=True, check=True).stdout)
-    errors = violations(rules, md["packages"])
-    for e in errors:
-        print(e)
-    print(f"layers: {len(md['packages'])} crates, {len(errors)} violations")
-    sys.exit(1 if errors else 0)
-
-
-if __name__ == "__main__":
-    main()
+        errors += private_findings(name, crate_dir, private, root)
+    return errors + stale_allowed(private, members, where)

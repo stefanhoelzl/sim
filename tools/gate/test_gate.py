@@ -5,8 +5,8 @@ from unittest import mock
 
 import cgprofile, gate
 
+
 GB_BLOCK = 10**9  # a block size of one GB, for os.statvfs stand-ins
-NEXTEST_FIXTURES = pathlib.Path(__file__).resolve().parent / "testdata/nextest"  # copies of the two nextest configs
 
 
 def git(cwd, *args):
@@ -42,11 +42,6 @@ class RepoCase(unittest.TestCase):
         if commit:
             git(self.root, "add", "-A")
             git(self.root, "commit", "-q", "--allow-empty", "-m", path)
-
-    def nextest_configs(self):
-        """The fixture copies of both workspaces' nextest configs, uncommitted."""
-        for ws_dir, fixture in (("", "root.toml"), (gate.FW, "fw.toml")):
-            self.change(gate.workspace.nextest_config(ws_dir), (NEXTEST_FIXTURES / fixture).read_text(), commit=False)
 
     def fw_workspace(self, *members, target_only=("fw", "fw-target-test"), host_binaries=(), base=True):
         """The firmware workspace hardware/fw/ with MEMBERS (crate names, each in a directory of its name), its data's
@@ -354,50 +349,6 @@ class FrameEdgeTest(RepoCase):
             gate.change.checked_git(self.root, "diff-tree", "no-such-tree")
 
 
-class RootStatement2Case(RepoCase):
-    """Statement 2 in the root workspace only: the firmware workspace's part passes (FwTest checks it)."""
-
-    def setUp(self):
-        super().setUp()
-        self.nextest_configs()
-        patch = mock.patch.object(gate, "fw_tests", return_value=(True, ""))
-        patch.start()
-        self.addCleanup(patch.stop)
-
-
-class Statement2Test(RootStatement2Case):
-    def stage_calls(self, paths):
-        calls = []
-
-        def run(_log, argv, env=None):
-            calls.append([str(a) for a in argv])
-            return 0
-
-        self.change("tools/a/test_one.py", "")
-        with mock.patch.object(gate, "run", run):
-            ok, detail = gate.tests(self.log, paths)
-        self.assertTrue(ok)
-        return calls, detail
-
-    def test_the_tool_tests_are_not_its_part(self):
-        """The tool tests are the check `tool-tests` of checks/docs.py (test_docs_checks.py)."""
-        calls, _ = self.stage_calls(["tools/gate/gate.py"])
-        self.assertEqual([c for c in calls if "discover" in c or "uv" in c], [])
-        self.assertFalse(hasattr(gate, "tool_test_argvs"), "x's tool_test_argvs is the one discovery")
-
-    def test_an_emptied_filter_fails_the_statement(self):
-        calls, _ = self.stage_calls(["crates/x/src/a.rs"])
-        calls = [c for c in calls if "nextest" in c]
-        self.assertEqual(len(calls), 2)
-        for call in calls:
-            self.assertIn("--no-tests=fail", call)
-            self.assertNotIn("--no-tests=pass", call)
-
-    def test_rust_tests_of_the_statement_run_each_profile(self):
-        calls, _ = self.stage_calls(["crates/x/src/a.rs"])
-        self.assertEqual([c[c.index("-P") + 1] for c in calls if "nextest" in c], ["props", "compile"])
-
-
 def write_junit(path, **cases):
     """A nextest JUnit report at PATH: test name -> (seconds, the `type` of its <failure>, or None when it passed)."""
     body = "".join(f'<testcase name="{name}" classname="crate::bin" time="{seconds}">'
@@ -407,17 +358,21 @@ def write_junit(path, **cases):
     path.write_text(f'<testsuites><testsuite name="crate::bin">{body}</testsuite></testsuites>')
 
 
-class RetryTest(RootStatement2Case):
-    """A test nextest terminated for its time limit gets one retry, by itself."""
+class RetryTest(RepoCase):
+    """A test nextest terminated for its time limit gets one retry, by itself, in the directory and environment of the
+    first run."""
 
     ARGV = ["cargo", "nextest", "run", "-P", "p"]
+    ENV = {"CARGO_TARGET_DIR": "/elsewhere"}
 
     def retry(self, *reports):
         """(ok, detail) and the argvs of nextest_with_retry; REPORTS: per run (exit code, junit cases, or None for no report)."""
         junit, calls, left = self.root / "target/junit.xml", [], list(reports)
+        cwd = self.root / "ws"
 
-        def run(_log, argv, env=None):
+        def run(_log, argv, env=None, cwd=None):
             calls.append([str(a) for a in argv])
+            self.assertEqual((env, cwd), (self.ENV, self.root / "ws"), "every run in the workspace's directory")
             self.assertFalse(junit.exists(), "no report of an earlier run is left to read")
             code, cases = left.pop(0)
             if cases is not None:
@@ -425,7 +380,7 @@ class RetryTest(RootStatement2Case):
             return code
 
         with mock.patch.object(gate, "run", run):
-            result = gate.nextest_with_retry(self.log, self.ARGV, junit)
+            result = gate.nextest_with_retry(self.log, self.ARGV, junit, env=self.ENV, cwd=cwd)
         self.assertEqual(left, [])
         return result, calls
 
@@ -466,88 +421,6 @@ class RetryTest(RootStatement2Case):
         result, _ = self.retry((100, self.TIMED_OUT), (0, None))
         self.assertEqual(result, (False, "the retry did not run: slow"))
 
-    def test_the_property_run_retries_and_keeps_the_note(self):
-        junit = self.root / "target/nextest/props/junit.xml"
-        calls = []
-
-        def run(_log, argv, env=None):
-            argv = [str(a) for a in argv]
-            calls.append(argv)
-            if "props" not in argv:
-                return 0
-            if "--exact" in argv:
-                write_junit(junit, slow=(2.0, None))
-                return 0
-            write_junit(junit, slow=(180.0, "test timeout"))
-            return 100
-
-        with mock.patch.object(gate, "run", run):
-            ok, detail = gate.tests(self.log, ["crates/x/src/a.rs"])
-        self.assertTrue(ok)
-        self.assertEqual(detail, "retried after timeout: slow (180.0 s, retry 2.0 s)")
-        self.assertIn("--no-fail-fast", calls[0], "a timeout must not cancel the rest of the class")
-        self.assertIn("--exact", calls[1])
-
-    def test_a_property_failure_fails_the_statement_and_the_rest_still_run(self):
-        calls = []
-
-        def run(_log, argv, env=None):
-            calls.append([str(a) for a in argv])
-            return 1 if "props" in calls[-1] else 0
-
-        with mock.patch.object(gate, "run", run):
-            ok, _ = gate.tests(self.log, ["crates/x/src/a.rs"])
-        self.assertFalse(ok)
-        self.assertEqual([c[c.index("-P") + 1] for c in calls], ["props", "compile"])
-
-    def test_a_compile_failure_fails_the_statement_and_gets_no_retry(self):
-        calls = []
-
-        def run(_log, argv, env=None):
-            calls.append([str(a) for a in argv])
-            return 1 if "compile" in calls[-1] else 0
-
-        with mock.patch.object(gate, "run", run):
-            self.assertEqual(gate.tests(self.log, ["crates/x/src/a.rs"]), (False, "exit 1"))
-        self.assertEqual(len(calls), 2)
-
-    def test_the_compile_run_retries_a_timeout_and_keeps_both_notes(self):
-        reports = {"props": self.root / "target/nextest/props/junit.xml", "compile": self.root / "target/nextest/compile/junit.xml"}
-        calls = []
-
-        def run(_log, argv, env=None):
-            argv = [str(a) for a in argv]
-            calls.append(argv)
-            profile = argv[argv.index("-P") + 1]
-            if "--exact" in argv:
-                write_junit(reports[profile], **{f"slow_{profile}": (2.0, None)})
-                return 0
-            write_junit(reports[profile], **{f"slow_{profile}": (180.0, "test timeout")})
-            return 100
-
-        with mock.patch.object(gate, "run", run):
-            ok, detail = gate.tests(self.log, ["crates/x/src/a.rs"])
-        self.assertTrue(ok)
-        self.assertEqual(detail, "retried after timeout: slow_props (180.0 s, retry 2.0 s); "
-                                 "retried after timeout: slow_compile (180.0 s, retry 2.0 s)")
-        self.assertIn("--no-fail-fast", calls[2], "a timeout must not cancel the rest of the class")
-        self.assertIn("--exact", calls[3])
-
-    def test_a_compile_timeout_that_times_out_again_fails_and_the_firmware_tests_still_run(self):
-        junit, calls = self.root / "target/nextest/compile/junit.xml", []
-
-        def run(_log, argv, env=None):
-            calls.append([str(a) for a in argv])
-            if "compile" not in calls[-1]:
-                return 0
-            write_junit(junit, slow=(180.0, "test timeout"))
-            return 100
-
-        with mock.patch.object(gate, "run", run):
-            ok, _ = gate.tests(self.log, ["crates/x/src/a.rs"])
-        self.assertFalse(ok)
-        gate.fw_tests.assert_called_once_with(self.log)
-
     def test_junit_outcomes(self):
         path = self.root / "target/r.xml"
         self.assertEqual(gate.junit_outcomes(path), ({}, set(), []))
@@ -569,6 +442,14 @@ class CommandsTest(RepoCase):
             self.assertEqual(gate.run(self.log, ["sleep", "5"]), 124)
         self.assertIn("timeout after", self.log.read_text())
 
+    def test_a_command_runs_in_its_directory_with_its_environment_and_by_default_in_the_root(self):
+        (self.root / "ws").mkdir()
+        env = {**os.environ, "WHERE_TO": "into-x"}
+        self.assertEqual(gate.commands(self.log, ["sh", "-c", 'echo "at $PWD $WHERE_TO"'], env=env, cwd=self.root / "ws"),
+                         (True, ""))
+        self.assertEqual(gate.run(self.log, ["sh", "-c", 'echo "at $PWD"']), 0)
+        self.assertEqual(self.log.read_text().splitlines()[1::2], [f"at {self.root / 'ws'} into-x", f"at {self.root}"])
+
     def test_no_output_names_the_exit_code(self):
         self.assertEqual(gate.commands(self.log, ["sh", "-c", "exit 7"]), (False, "exit 7"))
 
@@ -589,7 +470,7 @@ class FirmwareTest(RepoCase):
     def stage(self, missing, build_code=0):
         calls = []
 
-        def run(_log, argv, env=None):
+        def run(_log, argv, env=None, cwd=None):
             calls.append([str(a) for a in argv])
             return build_code
 
@@ -720,131 +601,75 @@ class FirmwareRunsTest(RepoCase):
             self.assertEqual(gate.corpus_load(), (False, "0 ELFs load", "0 ELFs load"))
 
 
-class CoverageTest(RepoCase):
-    """Statement 4 in the root workspace: any listed file below 100 % fails and its uncovered lines are printed. The
-    firmware workspace's part passes here (FwCoverageTest)."""
+class CoverageVerdictTest(RepoCase):
+    """The coverage verdict on a `cargo llvm-cov --json --summary-only` report (gate.coverage_verdict): the files the
+    caller counts, each at 100 % regions, or the files below and their uncovered regions printed. The Rust check that
+    runs it per workspace is checks/rust.py (test_rust_checks.py, test_rust_parts.py)."""
 
-    def setUp(self):
-        super().setUp()
-        self.nextest_configs()
-        patcher = mock.patch.object(gate, "fw_coverage", return_value=(True, ""))
-        patcher.start()
-        self.addCleanup(patcher.stop)
+    REPORT_ARGV = ["cargo", "llvm-cov", "report", "--json", "--output-path"]
 
-    def summary(self, covered):
-        path = str(self.root / "crates/a/src/lib.rs")
-        return {"data": [{"files": [{"filename": path, "summary": {"regions": {"count": 100, "covered": covered}}},
-                                    {"filename": "/elsewhere/x.rs", "summary": {"regions": {"count": 1, "covered": 0}}}]}]}
+    def summary(self, covered, other=(0, 1)):
+        """A report with crates/a/src/lib.rs at COVERED of 100 regions, crates/b/src/lib.rs at OTHER, and a file outside
+        the root at none."""
+        files = [(str(self.root / "crates/a/src/lib.rs"), (covered, 100)), (str(self.root / "crates/b/src/lib.rs"), other),
+                 ("/elsewhere/x.rs", (0, 1))]
+        return {"data": [{"files": [{"filename": name, "summary": {"regions": {"count": n, "covered": c}}}
+                                    for name, (c, n) in files]}]}
 
     def export(self):
         path = str(self.root / "crates/a/src/lib.rs")
         region = lambda line, count: [line, 1, line, 9, count, 0, 0, 0]  # noqa: E731
         return {"data": [{"functions": [{"filenames": [path], "regions": [region(7, 1), region(8, 0)]}]}]}
 
-    @staticmethod
-    def build(argv):
-        """As cargo does: `cargo llvm-cov nextest` creates its target directory (with CACHEDIR.TAG) when it builds."""
-        if "nextest" in argv:
-            (gate.TARGET / "llvm-cov-target").mkdir(parents=True, exist_ok=True)
+    def verdict(self, summary, counted=lambda path: path.startswith("crates/a/"), report=0):
+        """(result, stdout, the report command's calls) of the verdict on SUMMARY (None: no report written); the
+        report command exits with REPORT and writes the export."""
+        out, full, calls = self.logs / "coverage.json", self.logs / "coverage-full.json", []
+        if summary is not None:
+            out.write_text(json.dumps(summary))
 
-    def stage(self, covered, summary=None, writes=True):
-        calls = []
+        def run(_log, argv, env=None, cwd=None):
+            calls.append(([str(a) for a in argv], env, cwd))
+            full.write_text(json.dumps(self.export()))
+            return report
 
-        def run(_log, argv, env=None):
-            argv = [str(a) for a in argv]
-            calls.append(argv)
-            self.build(argv)
-            if "--output-path" in argv and writes:
-                data = self.export() if "report" in argv else summary or self.summary(covered)
-                pathlib.Path(argv[argv.index("--output-path") + 1]).write_text(json.dumps(data))
-            return 0
+        stdout = io.StringIO()
+        with mock.patch.object(gate, "run", run), contextlib.redirect_stdout(stdout):
+            result = gate.coverage_verdict(self.log, out, self.root, counted, [*self.REPORT_ARGV, full], "note",
+                                           env={"E": "1"}, cwd=self.root / "ws")
+        return result, stdout.getvalue(), calls
 
-        out = io.StringIO()
-        metadata = {"packages": []}
-        with mock.patch.object(gate, "run", run), mock.patch.object(gate, "workspace_metadata", return_value=metadata), \
-                mock.patch.object(gate.workspace, "unit_filter", return_value="not (P)"), contextlib.redirect_stdout(out):
-            result = gate.coverage(self.log, [])
-        return result, out.getvalue(), calls
-
-    def test_a_file_at_99_percent_fails_and_prints_its_lines(self):
-        result, out, _ = self.stage(99)
+    def test_a_counted_file_at_99_percent_fails_and_prints_its_lines(self):
+        result, out, calls = self.verdict(self.summary(99))
         self.assertEqual(result, (False, "1 files below 100 % regions: crates/a/src/lib.rs"))
         self.assertEqual(out.splitlines(), ["crates/a/src/lib.rs: 99 of 100 regions", "crates/a/src/lib.rs:8:1-8:9"])
         self.assertIn("crates/a/src/lib.rs:8:1-8:9", self.log.read_text())
+        self.assertEqual([(env, cwd) for _, env, cwd in calls], [({"E": "1"}, self.root / "ws")])
 
-    def test_every_file_at_100_percent_passes(self):
-        result, out, calls = self.stage(100)
-        self.assertEqual((result, out), ((True, ""), ""))
-        self.assertFalse(any("report" in c for c in calls), "the report only runs on a failure")
+    def test_every_counted_file_at_100_percent_passes_with_the_note(self):
+        result, out, calls = self.verdict(self.summary(100))
+        self.assertEqual((result, out, calls), ((True, "note"), "", []), "the report only runs on a failure")
 
-    def test_a_report_with_no_file_under_the_root_fails(self):
-        outside = {"data": [{"files": [{"filename": "/elsewhere/x.rs", "summary": {"regions": {"count": 1, "covered": 1}}}]}]}
-        result, _, _ = self.stage(100, summary=outside)
-        self.assertEqual(result, (False, f"coverage report has no file under {self.root}"))
-        self.assertEqual(self.stage(100, summary={"data": [{"files": []}]})[0], result)
+    def test_a_file_the_caller_doesnt_count_is_outside_the_verdict(self):
+        self.assertEqual(self.verdict(self.summary(100, other=(0, 4)))[0], (True, "note"))
+        result, _, _ = self.verdict(self.summary(100, other=(0, 4)), counted=lambda path: True)
+        self.assertEqual(result, (False, "1 files below 100 % regions: crates/b/src/lib.rs"))
 
-    def test_a_stale_report_cannot_pass(self):
-        (self.logs / "coverage.json").write_text(json.dumps(self.summary(100)))
-        result, _, _ = self.stage(100, writes=False)
-        self.assertEqual(result, (False, "cargo llvm-cov wrote no coverage report"))
-        self.assertFalse((self.logs / "coverage.json").exists())
+    def test_a_report_with_no_counted_file_fails(self):
+        expected = (False, "coverage report has no file of the crates it measures")
+        self.assertEqual(self.verdict(self.summary(100), counted=lambda path: False)[0], expected)
+        self.assertEqual(self.verdict({"data": [{"files": []}]})[0], expected)
 
-    def test_the_unit_tests_run_with_the_class_filter(self):
-        _, _, calls = self.stage(100)
-        run = next(c for c in calls if "nextest" in c)
-        self.assertEqual(run[run.index("-E") + 1], "not (P)")
-        self.assertIn("--workspace", run)
-        self.assertIn("--no-fail-fast", run, "a timeout must not cancel the tests the report counts")
-        self.assertIn("--no-tests=fail", run, "an emptied filter must not pass with no test")
-        self.assertNotIn("--no-tests=pass", run)
+    def test_no_report_fails(self):
+        self.assertEqual(self.verdict(None)[0], (False, "cargo llvm-cov wrote no coverage report"))
 
-    def test_a_timed_out_test_that_passes_alone_keeps_the_report_of_its_retry(self):
-        """The retry is the same command, with --no-clean, so its report adds to the counters of the first run."""
-        junit = self.root / "target/nextest/default/junit.xml"
-        runs, out = [], io.StringIO()
-
-        def run(_log, argv, env=None):
-            argv = [str(a) for a in argv]
-            if "nextest" not in argv:
-                return 0
-            self.build(argv)
-            runs.append(argv)
-            if len(runs) == 1:
-                write_junit(junit, slow_a=(10.0, "test timeout"), other=(1.0, None))
-                return 100
-            write_junit(junit, slow_a=(3.5, None))
-            pathlib.Path(argv[argv.index("--output-path") + 1]).write_text(json.dumps(self.summary(100)))
-            return 0
-
-        with mock.patch.object(gate, "run", run), mock.patch.object(gate, "workspace_metadata", return_value={"packages": []}), \
-                mock.patch.object(gate.workspace, "unit_filter", return_value="not (P)"), contextlib.redirect_stdout(out):
-            result = gate.coverage(self.log, [])
-        self.assertEqual(result, (True, "retried after timeout: slow_a (10.0 s, retry 3.5 s)"))
-        self.assertEqual(runs[1], [*runs[0], "--test-threads", "1", "slow_a", "--", "--exact"])
-        self.assertIn("--no-clean", runs[1], "the retry keeps the profile data of the first run")
-
-    def test_an_unknown_tree_cleans_everything_and_a_known_one_only_profile_data(self):
-        self.assertEqual(self.stage(100)[2][0], ["cargo", "llvm-cov", "clean", "--workspace"])
-        self.assertEqual(self.stage(100)[2][0], ["sh", "-c", "cargo llvm-cov clean --profraw-only"])
-
-    def test_the_built_tree_is_recorded_only_after_a_good_run(self):
-        built = gate.TARGET / "llvm-cov-target" / gate.BUILT_TREE_FILE
-        self.stage(100)
-        self.assertTrue(built.exists())
-        with mock.patch.object(gate, "run", return_value=1), mock.patch.object(gate, "workspace_metadata", return_value={"packages": []}), \
-                mock.patch.object(gate.workspace, "unit_filter", return_value="not (P)"):
-            self.assertFalse(gate.coverage(self.log, [])[0])
-        self.assertFalse(built.exists())
-
-    def test_the_gate_never_creates_the_target_directory_of_cargo(self):
-        """cargo writes CACHEDIR.TAG only into a target directory it creates; the partial clean refuses one without it."""
-        with mock.patch.object(gate, "run", return_value=1), mock.patch.object(gate, "workspace_metadata", return_value={"packages": []}), \
-                mock.patch.object(gate.workspace, "unit_filter", return_value="not (P)"):
-            self.assertFalse(gate.coverage(self.log, [])[0])
-        self.assertFalse((gate.TARGET / "llvm-cov-target").exists())
+    def test_a_failing_report_command_still_fails_and_prints_the_files(self):
+        result, out, _ = self.verdict(self.summary(99), report=1)
+        self.assertEqual(result, (False, "1 files below 100 % regions: crates/a/src/lib.rs"))
+        self.assertEqual(out.splitlines(), ["crates/a/src/lib.rs: 99 of 100 regions"])
 
     def test_files_outside_the_root_do_not_count(self):
-        self.assertEqual(gate.below_full_coverage(self.summary(100), self.root), {})
+        self.assertEqual(gate.below_full_coverage(self.summary(100, other=(1, 1)), self.root), {})
 
     def test_uncovered_counts_the_best_copy_of_a_function_and_limits_its_list(self):
         region = lambda line, count: [line, 1, line, 9, count, 0, 0, 0]  # noqa: E731
@@ -858,120 +683,6 @@ class CoverageTest(RepoCase):
     def test_unit_filter_reads_the_classes(self):
         self.change(".config/nextest.toml", "[profile.props]\ndefault-filter = 'test(a)'\n[profile.compile]\ndefault-filter = '''\n test(b)\n'''\n")
         self.assertEqual(gate.workspace.unit_filter(self.root), "not (test(a)) and not (test(b))")
-
-
-class NextestConfigsTest(RepoCase):
-    """The gate checks the nextest configs it uses (gate.nextest_configs), here on the fixture copies of both: each profile
-    it runs writes its JUnit report where the retry reads it (junit_report), and each test class names its filter."""
-
-    def setUp(self):
-        super().setUp()
-        self.nextest_configs()
-
-    def edit(self, workspace, old, new):
-        path = self.root / gate.workspace.nextest_config(workspace)
-        text = path.read_text()
-        self.assertIn(old, text)
-        path.write_text(text.replace(old, new, 1))
-
-    def test_both_configs_pass_the_check(self):
-        self.assertEqual(gate.nextest_configs(), (True, ""))
-
-    def test_a_profile_without_its_junit_report_fails_in_one_line(self):
-        """No report, a report elsewhere, a `junit` that is no table: each in the profile it names."""
-        cases = (("", 'junit.path = "junit.xml"  #', "#", ".config/nextest.toml: [profile.default]"),
-                 (gate.FW, 'junit.path = "junit.xml"\ndefault-filter = "binary(props)"', 'junit.path = "report.xml"\n'
-                  'default-filter = "binary(props)"', "hardware/fw/.config/nextest.toml: [profile.props]"),
-                 (gate.FW, 'junit.path = "junit.xml"\ndefault-filter = "binary(compile)"', 'junit = "junit.xml"\n'
-                  'default-filter = "binary(compile)"', "hardware/fw/.config/nextest.toml: [profile.compile]"))
-        for workspace, old, new, where in cases:
-            self.nextest_configs()
-            self.edit(workspace, old, new)
-            self.assertEqual(gate.nextest_configs(), (False, f'{where} needs junit.path = "junit.xml"'))
-
-    def test_a_class_without_its_filter_fails_in_one_line(self):
-        self.edit(gate.FW, 'default-filter = "binary(compile)"', "")
-        self.assertEqual(gate.nextest_configs(), (False, "hardware/fw/.config/nextest.toml: [profile.compile] has no default-filter"))
-
-    def test_a_missing_or_unreadable_config_fails_in_one_line(self):
-        (self.root / ".config/nextest.toml").write_text("[profile\n")
-        ok, detail = gate.nextest_configs()
-        self.assertEqual((ok, detail.split(": ")[0], "\n" in detail), (False, ".config/nextest.toml", False))
-        (self.root / ".config/nextest.toml").unlink()
-        self.assertEqual(gate.nextest_configs(), (False, ".config/nextest.toml: No such file or directory"))
-
-    def test_a_profile_that_is_no_table_counts_as_missing(self):
-        for text in ("profile = 1\n", "[profile]\ndefault = 1\n"):
-            (self.root / ".config/nextest.toml").write_text(text)
-            self.assertEqual(gate.nextest_configs(), (False, '.config/nextest.toml: [profile.default] needs junit.path = "junit.xml"'))
-
-    def test_a_config_that_fails_the_check_fails_statements_2_and_4(self):
-        self.fw_workspace("fw-core", "fw")  # statement 2 runs the firmware's classes too
-        self.edit("", 'default-filter = "binary(compile)"', "")
-        expected = (False, ".config/nextest.toml: [profile.compile] has no default-filter")
-        with mock.patch.object(gate, "run", return_value=0) as run:
-            self.assertEqual(gate.coverage(self.log, []), expected)
-            run.assert_not_called()
-            self.assertEqual(gate.tests(self.log, []), expected)
-        self.assertTrue(run.called, "statement 2 still runs every part")
-
-
-class StaleCratesTest(unittest.TestCase):
-    DIRS = {"a": "crates/a", "b": "crates/b", "c": "crates/c"}
-    DEPS = {"a": set(), "b": {"a"}, "c": set()}  # b depends on a
-
-    def stale(self, built, tree, changed):
-        return gate.stale_crates(built, tree, self.DIRS, self.DEPS, diff=lambda old, new: changed)
-
-    def test_an_unchanged_tree_keeps_everything(self):
-        self.assertEqual(self.stale("T", "T", ["crates/a/src/lib.rs"]), (False, []))
-
-    def test_only_the_crates_whose_sources_changed_are_removed(self):
-        self.assertEqual(self.stale("T0", "T1", ["crates/b/src/x.rs", "crates/b/Cargo.toml", "specs/a.md"]), (False, ["b"]))
-        self.assertEqual(self.stale("T0", "T1", ["specs/a.md"]), (False, []))
-
-    def test_a_global_file_removes_every_crate(self):
-        self.assertEqual(self.stale("T0", "T1", ["Cargo.lock"]), (False, ["a", "b", "c"]))
-
-    def test_a_manifest_change_also_removes_the_dependents_but_a_source_change_does_not(self):
-        self.assertEqual(self.stale("T0", "T1", ["crates/a/Cargo.toml"]), (False, ["a", "b"]))
-        self.assertEqual(self.stale("T0", "T1", ["crates/a/src/lib.rs"]), (False, ["a"]))
-
-    def test_an_unknown_state_removes_everything(self):
-        self.assertEqual(self.stale(None, "T1", []), (True, []))  # interrupted run: no record
-        self.assertEqual(self.stale("T0", None, []), (True, []))  # the tree cannot be determined
-        self.assertEqual(self.stale("T0", "T1", None), (True, []))  # the old tree is gone from the repository
-
-    def test_clean_commands(self):
-        self.assertEqual(gate.clean_argv(True, ["a"]), ["cargo", "llvm-cov", "clean", "--workspace"])
-        self.assertEqual(gate.clean_argv(False, []), ["sh", "-c", "cargo llvm-cov clean --profraw-only"])
-        self.assertIn(" -p a -p b", gate.clean_argv(False, ["a", "b"])[2])
-
-    def test_proc_macro_users(self):
-        md = {"packages": [{"name": "m", "targets": [{"kind": ["proc-macro"]}], "dependencies": []},
-                           {"name": "u", "targets": [{"kind": ["lib"]}], "dependencies": [{"name": "m"}]},
-                           {"name": "o", "targets": [{"kind": ["lib"]}], "dependencies": []}]}
-        self.assertEqual(gate.proc_macro_users(md), ["u"])
-
-
-class WorktreeTreeTest(RepoCase):
-    def test_a_clean_tree_is_heads_and_a_change_is_seen(self):
-        self.assertEqual(gate.worktree_tree(), git(self.root, "rev-parse", "HEAD^{tree}"))
-        (self.root / "new.txt").write_text("")
-        changed = gate.worktree_tree()
-        self.assertNotEqual(changed, git(self.root, "rev-parse", "HEAD^{tree}"))
-        self.assertEqual(gate.tree_diff_paths(git(self.root, "rev-parse", "HEAD^{tree}"), changed), ["new.txt"])
-        self.assertIsNone(gate.tree_diff_paths("0" * 40, changed))
-
-    def test_a_git_step_that_fails_leaves_the_worktree_tree_unknown(self):
-        for failing in ("read-tree", "add", "write-tree"):
-            real = gate.change.git
-
-            def fake(root, *args, failing=failing, **kw):
-                return (128, "") if args[0] == failing else real(root, *args, **kw)
-
-            with self.subTest(failing=failing), mock.patch.object(gate.change, "git", side_effect=fake):
-                self.assertIsNone(gate.worktree_tree())
 
 
 class SpeedTest(RepoCase):
@@ -1014,39 +725,6 @@ class SpeedTest(RepoCase):
 class StatementsTest(RepoCase):
     """What the short statements run."""
 
-    def argvs(self, fn, paths=()):
-        calls = []
-
-        def run(_log, argv, env=None):
-            calls.append([str(a) for a in argv])
-            return 0
-
-        with mock.patch.object(gate, "run", run):
-            result = fn(self.log, paths)
-        return result, calls
-
-    def test_build_runs_the_host_build_and_clippy_on_five_other_platforms(self):
-        self.fw_workspace("fw-core", "fw")  # its part: FwTest
-        with mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
-            result, calls = self.argvs(gate.build)
-        self.assertEqual(result, (True, ""))
-        self.assertEqual(calls[0], ["cargo", "build", "--workspace", "--all-targets"])
-        self.assertEqual([c[c.index("--target") + 1] for c in calls[1:1 + len(gate.PLATFORM_TRIPLES)]], gate.PLATFORM_TRIPLES)
-        self.assertEqual(len(gate.PLATFORM_TRIPLES), 5)
-        self.assertEqual(calls[1][-2:], ["-D", "warnings"])
-
-    def test_product_crates_leave_the_harness_out(self):
-        self.change(gate.LAYERS, '[allowed]\n"a" = []\n"h" = []\n[rules]\nharness_only = ["h"]\n')
-        self.assertEqual(gate.product_crates(), ["a"])
-
-    def test_lints_run_fmt_clippy_and_the_scanner(self):
-        self.fw_workspace("fw-core", "fw")  # its part: FwTest
-        with mock.patch.object(gate.invariants, "check", return_value=(False, "1 findings: x", "x")):
-            result, calls = self.argvs(gate.lints)
-        self.assertEqual(result, (False, "1 findings: x"))
-        self.assertEqual([c[:2] for c in calls if c[0] != "env"], [["cargo", "fmt"], ["cargo", "clippy"]],
-                         "the root workspace's commands; the firmware's (run by env -C): FwTest")
-
     def test_statement_6_has_no_generator_and_says_why(self):
         path = pathlib.Path(__file__).resolve().parent / "checks/legacy_wrapped.py"
         spec = importlib.util.spec_from_file_location("legacy_wrapped_statement_6", path)
@@ -1058,88 +736,24 @@ class StatementsTest(RepoCase):
                              (True, "no generator to compare: ./x regs, the test firmware generator, and ./x docs-gen "
                                     "moved to legacy/tools/"))
 
-    def test_the_rest_run_their_tool(self):
-        for fn, words in ((gate.layers, "tools/layers/check.py"), (gate.licenses, "cargo deny check licenses bans"),
-                          (gate.unused_deps, "machete --skip-target-dir")):
-            result, calls = self.argvs(fn)
-            self.assertEqual(result, (True, ""))
-            self.assertIn(words, " ".join(calls[0]))
-
-    def test_doctests_run_once_in_each_workspace(self):
-        """The docs checks of statement 9 are the checks of checks/docs.py (test_docs_checks.py)."""
-        self.fw_workspace("fw-core", "fw")  # its part: FwTest
-        with mock.patch.object(gate.docs, "docs_check", side_effect=AssertionError("a docs check ran")):
-            result, calls = self.argvs(gate.doctests)
-        self.assertEqual(result, (True, ""))
-        self.assertEqual(calls[0], ["cargo", "test", "--workspace", "--doc"])
-        self.assertEqual(len(calls), 2, "the root's doctests once, then the firmware workspace's (FwTest)")
-
     def test_no_statement_runs_vale(self):
         """Vale is the check `vale` of checks/docs.py (test_docs_checks.py)."""
         self.assertFalse(hasattr(gate, "style"))
 
 
-FW_UNIT_FILTER = "not (binary(props)) and not (binary(compile))"  # the unit tests of FwTest's firmware workspace
-HOST = ["-p", "fw-core", "-p", "fw-lib"]  # the cargo arguments of FwTest's host crates
-HOST_BUILT = ["-p", "fw-cli", "-p", "fw-core", "-p", "fw-lib"]  # ... and of its host crates with its host binary
-
-
-class FwTest(RepoCase):
-    """The firmware workspace hardware/fw/ in statements 1, 2, 4, 7, 10, and 11: its commands run in its directory and build
-    into TARGET/fw; by its data, its target crates are its `target-only` members, its host binaries its other
-    `coverage-exempt` members, and every other member is a host crate."""
+class AllowListFlagsTest(RepoCase):
+    """The allow-lists of a workspace's data (here the firmware workspace hardware/fw/) come from the working tree; each
+    entry a change adds or removes since the run's base is flagged in the summary, and malformed data stops the run."""
 
     def setUp(self):
         super().setUp()
         self.fw_workspace("fw-lib", "fw-core", "fw-cli", "fw", "fw-target-test", host_binaries=("fw-cli",))
-        self.nextest_configs()
-        self.prefix = ["env", "-C", str(self.root / "hardware/fw"), f"CARGO_TARGET_DIR={self.root / 'target/fw'}"]
-
-    def calls_of(self, fn, code=lambda argv: 0):
-        """(result of FN, every argv it ran); CODE(argv) is each command's exit code."""
-        calls = []
-
-        def run(_log, argv, env=None):
-            argv = [str(a) for a in argv]
-            calls.append(argv)
-            return code(argv)
-
-        with mock.patch.object(gate, "run", run):
-            result = fn(self.log, [])
-        return result, calls
-
-    def fw_calls(self, calls):
-        """The argvs of CALLS that run in the firmware workspace, without the prefix that puts them there."""
-        return [c[len(self.prefix):] for c in calls if c[:len(self.prefix)] == self.prefix]
-
-    def is_fw(self, argv):
-        return argv[:len(self.prefix)] == self.prefix
-
-    def test_a_firmware_command_runs_in_the_workspace_directory_with_its_target_directory(self):
-        self.assertEqual([str(a) for a in gate.fw_argv("cargo", "build")], [*self.prefix, "cargo", "build"])
-        self.assertEqual(gate.run(self.log, gate.fw_argv("sh", "-c", 'echo "at $PWD into $CARGO_TARGET_DIR"')), 0)
-        self.assertIn(f"at {self.root / 'hardware/fw'} into {self.root / 'target/fw'}", self.log.read_text())
-
-    def test_the_host_crates_are_the_members_outside_coverage_exempt(self):
-        members = ("fw-lib", "fw-core", "fw-new", "fw-cli", "fw", "fw-target-test")
-        self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib"], ["fw-cli"], ["fw", "fw-target-test"]))
-        self.fw_workspace(*members, host_binaries=("fw-cli",), base=False)
-        self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib", "fw-new"], ["fw-cli"], ["fw", "fw-target-test"]),
-                         "a new member is a host crate")
-        self.fw_workspace(*members, target_only=("fw", "fw-new", "fw-target-test"), host_binaries=("fw-cli",))
-        self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib"], ["fw-cli"], ["fw", "fw-new", "fw-target-test"]),
-                         "unless target-only and coverage-exempt name it")
-        self.fw_workspace(*members, host_binaries=("fw-cli", "fw-new"))
-        self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib"], ["fw-cli", "fw-new"], ["fw", "fw-target-test"]),
-                         "or coverage-exempt alone: a host binary")
 
     def test_a_branch_that_exempts_a_crate_gets_it_and_the_summary_flags_it(self):
         code, _, summary = self.run_gate()
         self.assertEqual((code, "allow-list changes" in summary), (0, False), "the base holds the data of setUp")
         self.fw_workspace("fw-lib", "fw-core", "fw-cli", "fw", "fw-target-test", target_only=("fw-target-test",),
                           host_binaries=("fw-cli", "fw-lib"), base=False)
-        self.assertEqual(gate.fw_crates(), (["fw", "fw-core"], ["fw-cli", "fw-lib"], ["fw-target-test"]),
-                         "the allow-list of the working tree counts")
         code, out, summary = self.run_gate()
         at = summary.index("allow-list changes")
         self.assertEqual(summary[at:-1], ["allow-list changes", "   hardware/fw: added coverage_exempt: fw-lib",
@@ -1177,152 +791,6 @@ class FwTest(RepoCase):
         self.assertEqual(str(stop.exception), "gate: hardware/fw/Cargo.toml: workspace.metadata.gate: unknown key binaries")
         checks.assert_not_called()
         self.assertFalse(gate.SUMMARY.exists())
-
-    def test_malformed_firmware_data_fails_each_firmware_statement(self):
-        manifest = self.root / "hardware/fw/Cargo.toml"
-        manifest.write_text(manifest.read_text() + 'binaries = ["fw"]\n')
-        message = "hardware/fw/Cargo.toml: workspace.metadata.gate: unknown key binaries"
-        with self.assertRaisesRegex(gate.workspace.WorkspaceError, f"^{message}$"):
-            gate.fw_crates()
-        for stage in (gate.build, gate.tests, gate.lints, gate.doctests, lambda log, _paths: gate.fw_coverage(log)):
-            with mock.patch.object(gate, "run", return_value=0), \
-                    mock.patch.object(gate.invariants, "check", return_value=(True, "", "")), \
-                    mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
-                _, _, verdict, _, detail = gate.run_check(1, "stage", lambda log, stage=stage: stage(log, []))
-            self.assertEqual((verdict, detail), ("fail", f"WorkspaceError: {message}"))
-
-    def test_statement_1_builds_the_host_crates_and_binaries_on_the_host_and_the_firmware_for_the_target(self):
-        with mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
-            result, calls = self.calls_of(gate.build)
-        self.assertEqual(result, (True, ""))
-        self.assertEqual(self.fw_calls(calls), [
-            ["cargo", "build", *HOST_BUILT, "--all-targets"],
-            ["cargo", "build", "--target", "thumbv8m.main-none-eabihf", "-p", "fw", "-p", "fw-target-test"]])
-        self.assertEqual(len(calls), 1 + len(gate.PLATFORM_TRIPLES) + 2, "no other-platform type-check of the firmware")
-
-    def test_a_firmware_build_failure_fails_statement_1(self):
-        with mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
-            result, _ = self.calls_of(gate.build, lambda argv: 1 if "thumbv8m.main-none-eabihf" in argv else 0)
-        self.assertEqual(result, (False, "exit 1"))
-
-    def test_statement_2_runs_each_class_once_over_every_host_crate_like_the_roots(self):
-        result, calls = self.calls_of(gate.tests)
-        self.assertEqual(result, (True, ""))
-        self.assertEqual(self.fw_calls(calls), [
-            ["cargo", "nextest", "run", *HOST, "--cargo-profile", "props", "-P", "props", "--no-tests=fail",
-             "--no-fail-fast"],
-            ["cargo", "nextest", "run", *HOST, "-P", "compile", "--no-tests=fail", "--no-fail-fast"]],
-            "one run per class over both host crates: a class only one of them has passes, and one that none has fails")
-
-    def test_a_firmware_compile_failure_fails_statement_2(self):
-        result, _ = self.calls_of(gate.tests, lambda argv: 1 if self.is_fw(argv) and "compile" in argv else 0)
-        self.assertEqual(result, (False, "exit 1"))
-
-    def test_a_firmware_property_timeout_retries_against_the_report_of_its_workspace(self):
-        junit = self.root / "hardware/fw/target/nextest/props/junit.xml"
-
-        def code(argv):
-            if not (self.is_fw(argv) and "props" in argv):
-                return 0
-            if "--exact" in argv:
-                write_junit(junit, slow=(2.0, None))
-                return 0
-            write_junit(junit, slow=(180.0, "test timeout"))
-            return 100
-
-        result, _ = self.calls_of(gate.tests, code)
-        self.assertEqual(result, (True, "retried after timeout: slow (180.0 s, retry 2.0 s)"))
-
-    def test_a_firmware_property_failure_fails_statement_2(self):
-        result, _ = self.calls_of(gate.tests, lambda argv: 1 if self.is_fw(argv) else 0)
-        self.assertEqual(result, (False, "exit 1"))
-
-    def test_junit_report_and_unit_filter_of_a_second_workspace(self):
-        fw = self.root / "hardware/fw"
-        self.assertEqual(gate.junit_report("props", fw), fw / "target/nextest/props/junit.xml")
-        self.assertEqual(gate.junit_report("props"), self.root / "target/nextest/props/junit.xml")
-        self.change(".config/nextest.toml", "[profile.props]\ndefault-filter = 'test(p)'\n[profile.compile]\ndefault-filter = 'test(c)'\n",
-                    commit=False)
-        self.assertEqual(gate.workspace.unit_filter(self.root, gate.FW), FW_UNIT_FILTER)
-        self.assertEqual(gate.workspace.unit_filter(self.root), "not (test(p)) and not (test(c))", "the root's config")
-
-    def coverage(self, covered, path="hardware/fw/fw-core/src/lib.rs", failing=None):
-        """(result, firmware argvs, stdout) of the firmware's coverage, its report showing COVERED of 10 regions of PATH;
-        the `cargo llvm-cov` step FAILING exits 1."""
-        file = str(self.root / path)
-        summary = {"data": [{"files": [{"filename": file, "summary": {"regions": {"count": 10, "covered": covered}}}]}]}
-        export = {"data": [{"functions": [{"filenames": [file], "regions": [[3, 1, 3, 9, 0, 0, 0, 0]]}]}]}
-
-        def code(argv):
-            if self.fw_calls([argv])[0][2] == failing:
-                return 1
-            if "--output-path" in argv:
-                pathlib.Path(argv[argv.index("--output-path") + 1]).write_text(json.dumps(export if "report" in argv else summary))
-            return 0
-
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            result, calls = self.calls_of(lambda log, _paths: gate.fw_coverage(log), code)
-        return result, self.fw_calls(calls), out.getvalue()
-
-    def test_a_coverage_gap_in_a_host_crate_fails_statement_4_and_prints_its_lines(self):
-        result, calls, out = self.coverage(9)
-        self.assertEqual(result, (False, "1 files below 100 % regions: hardware/fw/fw-core/src/lib.rs"))
-        self.assertEqual(out.splitlines(), ["hardware/fw/fw-core/src/lib.rs: 9 of 10 regions",
-                                            "hardware/fw/fw-core/src/lib.rs:3:1-3:9"])
-        self.assertEqual(calls[0], ["cargo", "llvm-cov", "clean", "--workspace"])
-        run = calls[1]
-        self.assertEqual(run[:8], ["cargo", "llvm-cov", "nextest", *HOST, "--no-tests=fail"], "both host crates in one run")
-        self.assertEqual(run[run.index("-E") + 1], FW_UNIT_FILTER)
-        self.assertEqual(calls[2][:3], ["cargo", "llvm-cov", "report"])
-
-    def test_host_crates_at_100_percent_pass_statement_4(self):
-        result, calls, out = self.coverage(10)
-        self.assertEqual((result, out), ((True, ""), ""))
-        self.assertFalse(any("report" in c for c in calls), "the report only runs on a failure")
-
-    def test_a_failing_clean_or_test_run_fails_statement_4_without_a_report(self):
-        for failing in ("clean", "nextest"):
-            result, calls, out = self.coverage(10, failing=failing)
-            self.assertEqual((result, out), ((False, "exit 1"), ""), failing)
-            self.assertEqual([c[2] for c in calls], ["clean", "nextest"], failing)
-
-    def test_a_coverage_report_without_a_firmware_file_fails(self):
-        result, _, _ = self.coverage(10, path="crates/a/src/lib.rs")
-        self.assertEqual(result, (False, f"coverage report has no file under {self.root / 'hardware/fw'}"))
-
-    def test_statement_4_holds_for_both_workspaces(self):
-        for root, fw, expected in (((True, "a"), (True, "b"), (True, "a; b")), ((False, "root gap"), (True, ""), (False, "root gap")),
-                                   ((True, "a"), (False, "fw gap"), (False, "fw gap"))):
-            with mock.patch.object(gate, "root_coverage", return_value=root), mock.patch.object(gate, "fw_coverage", return_value=fw):
-                self.assertEqual(gate.coverage(self.log, []), expected)
-
-    def test_statement_7_runs_fmt_and_clippy_in_the_firmware_workspace_on_the_host_binaries_too(self):
-        with mock.patch.object(gate.invariants, "check", return_value=(True, "", "")):
-            result, calls = self.calls_of(gate.lints)
-        self.assertEqual(result, (True, ""))
-        self.assertEqual(self.fw_calls(calls), [
-            ["cargo", "fmt", "--all", "--check"],
-            ["cargo", "clippy", *HOST_BUILT, "--all-targets", "--", "-D", "warnings"],
-            ["cargo", "clippy", "--target", "thumbv8m.main-none-eabihf", "-p", "fw", "-p", "fw-target-test", "--all-targets",
-             "--", "-D", "warnings"]])
-
-    def test_a_firmware_lint_failure_fails_statement_7(self):
-        with mock.patch.object(gate.invariants, "check", return_value=(True, "", "")):
-            result, _ = self.calls_of(gate.lints, lambda argv: 1 if self.is_fw(argv) and "clippy" in argv else 0)
-        self.assertEqual(result, (False, "exit 1"))
-
-    def test_statement_9_runs_the_doctests_of_the_host_crates(self):
-        result, calls = self.calls_of(gate.doctests)
-        self.assertEqual((result, self.fw_calls(calls)), ((True, ""), [["cargo", "test", *HOST, "--doc"]]))
-        result, _ = self.calls_of(gate.doctests, lambda argv: 1 if self.is_fw(argv) else 0)
-        self.assertEqual(result, (False, "exit 1"), "a failing doctest of a host crate fails statement 9")
-
-    def test_statements_10_and_11_reach_the_firmware_workspace(self):
-        result, calls = self.calls_of(gate.licenses, lambda argv: 1 if self.is_fw(argv) else 0)
-        self.assertEqual((result, self.fw_calls(calls)), ((False, "exit 1"), [["cargo", "deny", "check", "licenses", "bans"]]))
-        _, calls = self.calls_of(gate.unused_deps)
-        self.assertEqual(calls, [["cargo", "machete", "--skip-target-dir"]], "machete reads every manifest below the root")
 
 
 if __name__ == "__main__":
