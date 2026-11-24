@@ -20,6 +20,12 @@ These tests read the live tree's files and change nothing. What they fix:
 - `.config/nextest.toml` names no crate of `legacy/`; its legacy content, and that of the crate groups and the
   layer rules, is under `legacy/`.
 - The generic parts stay importable from `tools/gate/`.
+- The competitor benchmark's firmware and builder, root `bench/`, live at `legacy/bench/` (feature 5, task 7;
+  specs/planned/process-tooling/cleanup.md, "bench/ to legacy/bench/"): each file tracked under `bench/` before the
+  move is at `legacy/bench/<path>`, and root `bench/` doesn't exist. No Python module under `tools/` (outside
+  `testdata/`, test modules included) and not `x` names a path that starts with `bench/` where `bench/` begins a
+  path (not after `/`, a word character, or `-`, so `legacy/bench/` and `tools/bench/` don't match); `./x bench
+  --build` runs `legacy/bench/build.py`.
 """
 import ast, hashlib, importlib.machinery, importlib.util, json, pathlib, re, sys, tomllib, unittest
 from unittest import mock
@@ -41,6 +47,22 @@ MOVED_MODULES = {"plancheck", "gen", "bench", "matrix", "regsgen", "seams"}
 # Paths only legacy/ may name: the moved files and the directories that leave tools/ whole.
 MOVED_PATH = re.compile(r"(?<!legacy/)\btools/(?:plan/|bench/|docs/gen\.py|gate/regsgen\.py|gate/seams\.py"
                         r"|gate/docs-symbols\.toml)")
+# Root bench/, moved whole to legacy/bench/ (feature 5, task 7): `bench/` where it begins a path.
+MOVED_BENCH_PATH = re.compile(r"(?<![\w/-])bench/")
+# Each file tracked under root bench/ before its move, by its path under bench/; it lives at legacy/bench/<path> after.
+BENCH_RESULTS = ["20261018T090659Z-c3e557cc8c19", "20261020T210508Z-1471a1100bcc", "20261020T211056Z-c18b487e6db0",
+                 "20261020T234540Z-af8f0db9f82f", "20261021T111222Z-aa2b3af93beb", "20261021T135349Z-0c48556ae0bc",
+                 "20261025T181206Z-a66889952490"]
+BENCH_FILES = ["build.py", "renode/stm32l552-bench.repl",
+               *(f"firmware/common/{n}" for n in ("bench.c", "bench.h", "sections.ld", "startup.c")),
+               "firmware/coremark-port/core_portme.c", "firmware/coremark-port/core_portme.h",
+               "firmware/embench-port/port.c",
+               *(f"firmware/scenarios/{n}.c" for n in ("s2_mmio", "s3_dma", "s3_multitimer", "s3_timdma", "s3_timer",
+                                                       "s4_startup")),
+               *(f"firmware/targets/{t}/{n}" for t in ("qemu-an505", "renode-l552", "u585", "unicorn")
+                 for n in ("memory.ld", "plat.c", "plat.h")),
+               "firmware/targets/stm32/stm32.h",
+               *(f"results/{r}.{e}" for r in BENCH_RESULTS for e in ("json", "txt"))]
 # The legacy symbols of the modules that stay in tools/gate/, by module.
 MOVED_SYMBOLS = {
     "l4": {"CASES", "EXCLUDED"},
@@ -258,6 +280,15 @@ class XCommandsTest(unittest.TestCase):
         argv = in_env.call_args.args[0]
         self.assertIn(str(ROOT / "legacy/tools/bench/bench.py"), argv)
 
+    def test_bench_build_runs_the_builder_from_legacy_bench(self):
+        with mock.patch.object(self.x, "run_in_env") as in_env:
+            self.x.bench(["--build", "--only", "u585"])
+        argvs = [c.args[0] for c in in_env.call_args_list]
+        builds = [a for a in argvs if str(ROOT / "legacy/bench/build.py") in a]
+        self.assertEqual(len(builds), 1, argvs)
+        self.assertEqual(builds[0][builds[0].index(str(ROOT / "legacy/bench/build.py")) + 1:], ["--only", "u585"])
+        self.assertEqual([a for a in argvs if str(ROOT / "bench/build.py") in a], [])
+
     def test_perf_and_bench_use_the_seccomp_profile_in_env(self):
         self.assertIn(f"seccomp={SECCOMP}", self.x.PERF_OPTS)
         self.assertEqual(self.x.perf_command(["stat"])[1], self.x.PERF_OPTS)
@@ -265,6 +296,27 @@ class XCommandsTest(unittest.TestCase):
     def test_the_seccomp_profile_in_env_allows_perf_events(self):
         self.assertTrue(SECCOMP.is_file(), "env/seccomp-perf.json")
         self.assertIn("perf_event_open", json.dumps(json.loads(SECCOMP.read_text())))
+
+
+class BenchMovedTest(unittest.TestCase):
+    def test_each_bench_file_is_under_legacy_bench_at_its_path(self):
+        self.assertEqual(len(BENCH_FILES), 42)  # the 42 tracked files of the plan's assumption
+        missing = [f"legacy/bench/{p}" for p in BENCH_FILES if not (ROOT / "legacy/bench" / p).is_file()]
+        self.assertEqual(missing, [])
+
+    def test_root_bench_is_gone(self):
+        self.assertFalse((ROOT / "bench").exists(), "bench/ leaves the root whole")
+
+    def test_the_pattern_matches_bench_where_it_begins_a_path(self):
+        begins = ['"bench/build.py"', 'ROOT / "bench/x"', "bench/results", "(bench/renode)", "`bench/a`"]
+        inside = ["legacy/bench/build.py", "tools/bench/bench.py", "mybench/a", "s-bench/a", "x_bench/a", "bench.py"]
+        self.assertEqual([t for t in begins + inside if MOVED_BENCH_PATH.search(t)], begins)
+
+    def test_no_tool_module_and_not_x_names_root_bench(self):
+        hits = [f"{label}:{n}: {line.strip()}" for label, source in python_sources()
+                if label != str(SELF.relative_to(ROOT))
+                for n, line in enumerate(source.splitlines(), 1) if MOVED_BENCH_PATH.search(line)]
+        self.assertEqual(hits, [])
 
 
 class CrateListsTest(unittest.TestCase):

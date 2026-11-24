@@ -100,7 +100,7 @@ class Repo:
 class ScopeTest(unittest.TestCase):
     def test_D1_docs_files_are_a_positive_list(self):
         outside = ["specs/other/a.md", "ops/a.md", "sources/a.md", "tools/gate/testdata/a.md", "FAILED_APPROACHES.md",
-                   "bench/x.md", "CLAUDE.md"]
+                   "legacy/bench/x.md", "CLAUDE.md"]
         inside = ["docs/a.md", "specs/glossary.md", ".claude/skills/s/SKILL.md", "AGENTS.md"]
         self.assertEqual([p for p in outside + inside if docs.is_docs_file(p)], inside)
 

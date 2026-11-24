@@ -17,7 +17,7 @@ a failing `detail` is one line naming the first finding.
 | `readme` | 9 | every tier, the whole worktree: the README index of every switched-on docs directory (`docs.readme_findings`) |
 | `diagrams` | 9 | every tier, the whole worktree: the characters of every `text` block (`docs.diagram_findings`) |
 | `vale` | 12 | task and feature: the switched-on docs files (`docs.vale_files(ROOT)`) among `change.docs`, or all of them when `change.paths` holds `.vale.ini` or a path under `styles/`; milestone: all of them. No file to check: `Skip` |
-| `tool-tests` | 2 | task: when `change.paths` holds a tool input (`x`, `corpus/build.py`, `bench/build.py`, `.vale.ini`, `clippy.toml`, `deny.toml`, or a path under `tools/`, `.config/`, or `styles/`), else `Skip`; feature and milestone: always |
+| `tool-tests` | 2 | task: when `change.paths` holds a tool input (`x`, `corpus/build.py`, `.vale.ini`, `clippy.toml`, `deny.toml`, or a path under `tools/`, `.config/`, or `styles/`), else `Skip`; feature and milestone: always |
 | `oracle-tests` | 2 | every tier: always, `oracle.check(ROOT, change.plans, change.base, tier)`, with `change.plans` the feature plan at the task and feature tiers and the milestone's files at the milestone tier (`--plan`, required at every tier, R58); without one the run fails with the detail `no --plan`, so no gate passes without its oracle check |
 
 - `vale` runs `docs.vale_check(ROOT, files, home, binary)` with the native installation: `binary` is
@@ -276,9 +276,10 @@ class NativeValeTest(unittest.TestCase):
         self.assertIn("vale", [d["name"] for d in x.native_tools(VERSIONS)])
 
 
-TOOL_INPUTS = ["x", "corpus/build.py", "bench/build.py", ".vale.ini", "clippy.toml", "deny.toml", "tools/gate/gate.py",
+TOOL_INPUTS = ["x", "corpus/build.py", ".vale.ini", "clippy.toml", "deny.toml", "tools/gate/gate.py",
                "tools/a/b/test_c.py", ".config/nextest.toml", "styles/Sim/Rule.yml"]
-NOT_TOOL_INPUTS = ["src.rs", "docs/a.md", "corpus/suites.toml", "bench/other.py", "crates/a/src/lib.rs", "xtask.rs"]
+NOT_TOOL_INPUTS = ["src.rs", "docs/a.md", "corpus/suites.toml", "corpus/other.py", "legacy/bench/build.py",
+                   "crates/a/src/lib.rs", "xtask.rs"]
 PASSING = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
 FAILING = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_wrong(self):\n        self.fail('wrong')\n"
 
