@@ -235,12 +235,6 @@ def build(log, _paths):
 
 # ---------------------------------------------------------------- statement 2
 
-def tool_test_argvs():
-    """One unittest discovery per directory of tools/ with tests: a test module may share its name with another's."""
-    dirs = sorted({p.parent for p in (ROOT / "tools").rglob("test_*.py") if "testdata" not in p.parts})
-    return [[sys.executable, "-B", "-m", "unittest", "discover", "-s", d, "-p", "test_*.py"] for d in dirs]
-
-
 def fw_tests(log):
     """The property and compile tests of the firmware workspace's host crates, each class its test binary (`tests/<class>/`),
     run like the root's: once per class over every host crate together, so a class only one crate has passes, and a class
@@ -251,16 +245,16 @@ def fw_tests(log):
 
 
 def tests(log, _paths):
-    """Property, compile and tool tests, in both workspaces; the unit tests run once, under statement 4. The tool tests
-    run whenever this statement runs: they read live files outside tools/ too, such as `crates/*/clippy.toml`. A property
-    or compile test that hits its time limit gets one retry (nextest_with_retry), so the nextest configs are checked first
-    (nextest_configs). Every part runs, whatever failed before it; the first failure is the detail."""
+    """Property and compile tests, in both workspaces; the unit tests run once, under statement 4, and the tool tests in
+    the check `tool-tests` (checks/docs.py). A property or compile test that hits its time limit gets one retry
+    (nextest_with_retry), so the nextest configs are checked first (nextest_configs). Every part runs, whatever failed
+    before it; the first failure is the detail."""
     configs = nextest_configs()
     props = nextest_with_retry(log, ["cargo", "nextest", "run", "--workspace", "--cargo-profile", "props", "-P", "props",
                                       "--no-tests=fail", "--no-fail-fast"], junit_report("props"))
     compiled = nextest_with_retry(log, ["cargo", "nextest", "run", "--workspace", "-P", "compile", "--no-tests=fail", "--no-fail-fast"],
                                   junit_report("compile"))
-    return joined(configs, props, compiled, fw_tests(log), commands(log, *tool_test_argvs()))
+    return joined(configs, props, compiled, fw_tests(log))
 
 
 # ---------------------------------------------------------------- statement 3
@@ -558,16 +552,12 @@ def unused_deps(log, _paths):
     return commands(log, ["cargo", "machete", "--skip-target-dir"])
 
 
-# ---------------------------------------------------------------- statements 9 and 12
+# ---------------------------------------------------------------- statement 9
 
-def doc_examples(log, _paths):
-    """The doctests of both workspaces (in the firmware workspace those of its host crates) and the docs check."""
-    return combine(commands(log, ["cargo", "test", "--workspace", "--doc"], fw_argv("cargo", "test", *fw_host_args(), "--doc")),
-                   checked(log, docs.docs_check(str(ROOT))))
-
-
-def style(log, _paths):
-    return checked(log, docs.vale_check(str(ROOT), docs.vale_files(str(ROOT))))
+def doctests(log, _paths):
+    """The doctests of both workspaces (in the firmware workspace those of its host crates); the docs checks are those
+    of checks/docs.py."""
+    return commands(log, ["cargo", "test", "--workspace", "--doc"], fw_argv("cargo", "test", *fw_host_args(), "--doc"))
 
 
 # ---------------------------------------------------------------- the frame

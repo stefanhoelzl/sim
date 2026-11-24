@@ -3,7 +3,8 @@
 
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
-  ./x tools                            install the native tools (mold, nextest, llvm-cov, ...) into ~/.cache/sim-dev/bin
+  ./x tools                            install the native tools (mold, nextest, vale, ...) into ~/.cache/sim-dev/bin,
+                                       Vale's styles and dictionaries into ~/.cache/sim-dev/vale,
                                        and build Unicorn's C library into ~/.cache/sim-dev/native/unicorn
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x gate --tier T [--base REF] [--plan FILE...]
@@ -23,8 +24,8 @@ The image tag is a content hash of the environment definition (env/Containerfile
 env/python-requirements.lock, env/fetch.py). Any checkout - including old branches and worktrees - computes
 its own tag and gets the matching image; it is built only if missing.
 """
-import fcntl, hashlib, json, math, os, pathlib, re, select, shlex, shutil, signal, subprocess, sys, tarfile, tempfile
-import time, tomllib
+import contextlib, fcntl, hashlib, json, math, os, pathlib, re, select, shlex, shutil, signal, subprocess, sys, tarfile
+import tempfile, time, tomllib, zipfile
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -195,32 +196,50 @@ def run_container(cmd, name, relay=None):
                 proc.wait()
 
 
-NATIVE_TOOLS = ["mold", "cargo-nextest", "cargo-llvm-cov", "cargo-mutants", "cargo-machete", "cargo-deny"]
+NATIVE_TOOLS = ["mold", "cargo-nextest", "cargo-llvm-cov", "cargo-mutants", "cargo-machete", "cargo-deny", "vale"]
 NATIVE_LINKS = {"mold": ["ld.mold"]}  # names besides the program, each a symbolic link to it
+# Vale's home (the `home` of tools/gate/docs.py's vale_check): the Google style package and the en_US dictionary
+VALE_HOME_DOWNLOADS = ["vale-google", "hunspell-en-us-dic", "hunspell-en-us-aff"]
+VALE_GOOGLE = "Google"  # the directory of the style package's zip archive that becomes styles/Google/
+
+
+def downloads(versions, names):
+    """The `[[download]]` entries of NAMES in the versions.toml at `versions`, in that order."""
+    entries = {d["name"]: d for d in tomllib.loads(pathlib.Path(versions).read_text())["download"]}
+    if missing := [name for name in names if name not in entries]:
+        sys.exit(f"x tools: {versions} has no download of {', '.join(missing)}")
+    return [entries[name] for name in names]
 
 
 def native_tools(versions):
     """The `[[download]]` entries of NATIVE_TOOLS in the versions.toml at `versions`, in that order."""
-    entries = {d["name"]: d for d in tomllib.loads(pathlib.Path(versions).read_text())["download"]}
-    if missing := [name for name in NATIVE_TOOLS if name not in entries]:
-        sys.exit(f"x tools: {versions} has no download of {', '.join(missing)}")
-    return [entries[name] for name in NATIVE_TOOLS]
+    return downloads(versions, NATIVE_TOOLS)
+
+
+def vale_home_downloads(versions):
+    """The `[[download]]` entries of VALE_HOME_DOWNLOADS in the versions.toml at `versions`, in that order."""
+    return downloads(versions, VALE_HOME_DOWNLOADS)
+
+
+def checked_download(dl, d):
+    """The path of the download `d` in the download cache `dl` (the layout env/fetch.py leaves), once its sha256 matches
+    the pin; a missing or mismatching file ends the process with one line naming the download."""
+    path = pathlib.Path(dl) / f"{d['name']}-{d['version']}" / d["url"].rsplit("/", 1)[1]
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as e:
+        sys.exit(f"x tools: {d['name']}: {path}: {e.strerror or e} (./x env --build downloads it)")
+    if digest != d["sha256"]:
+        sys.exit(f"x tools: {d['name']}: {path} has sha256 {digest}, pinned {d['sha256']}")
+    return path
 
 
 def install_tools(dl, bin_dir):
     """`./x tools`: each native tool from its archive in the download cache `dl` (the layout env/fetch.py leaves) into
     `bin_dir`. Every archive's sha256 is checked, and its program read, before the first change; each file then
     replaces its old copy in one rename. Returns the names installed."""
-    programs = []
-    for d in native_tools(ROOT / "env/versions.toml"):
-        path = pathlib.Path(dl) / f"{d['name']}-{d['version']}" / d["url"].rsplit("/", 1)[1]
-        try:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError as e:
-            sys.exit(f"x tools: {d['name']}: {path}: {e.strerror or e} (./x env --build downloads it)")
-        if digest != d["sha256"]:
-            sys.exit(f"x tools: {d['name']}: {path} has sha256 {digest}, pinned {d['sha256']}")
-        programs.append((d["name"], program(d["name"], path)))
+    programs = [(d["name"], program(d["name"], checked_download(dl, d)))
+                for d in native_tools(ROOT / "env/versions.toml")]
     bin_dir = pathlib.Path(bin_dir)
     bin_dir.mkdir(parents=True, exist_ok=True)
     installed = []
@@ -248,6 +267,64 @@ def replace_file(path, make):
     tmp.unlink(missing_ok=True)
     make(tmp)
     os.replace(tmp, path)
+
+
+def install_vale_home(dl, home):
+    """`./x tools`: Vale's home `home` from the downloads of VALE_HOME_DOWNLOADS in the download cache `dl`:
+    `styles/Google/`, the Google/ directory of the style package's zip archive, and `dictionaries/en_US.dic` and
+    `en_US.aff`. Every sha256 is checked, and the archive read, before the first change; the new home is built next to
+    `home` and then replaces it whole, so a file of an earlier install that the archive lacks goes."""
+    google, dic, aff = (checked_download(dl, d) for d in vale_home_downloads(ROOT / "env/versions.toml"))
+    rules = style_files(google)
+    home = pathlib.Path(home)
+    with dir_lock(home, "Vale"):
+        stage = pathlib.Path(tempfile.mkdtemp(dir=home.parent, prefix=f".{home.name}-new-"))
+        try:
+            (stage / "styles" / VALE_GOOGLE).mkdir(parents=True)
+            for rel, data in rules:
+                (stage / "styles" / VALE_GOOGLE / rel).parent.mkdir(parents=True, exist_ok=True)
+                (stage / "styles" / VALE_GOOGLE / rel).write_bytes(data)
+            (stage / "dictionaries").mkdir()
+            shutil.copyfile(dic, stage / "dictionaries/en_US.dic")
+            shutil.copyfile(aff, stage / "dictionaries/en_US.aff")
+            replace_dir(stage, home)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def style_files(archive):
+    """[(path below Google/, bytes)] of the files of the zip archive's Google/ directory; an archive that can't be
+    read, holds none, or names a path that leaves the directory ends the process with one line."""
+    try:
+        with zipfile.ZipFile(archive) as z:
+            out = []
+            for info in z.infolist():
+                parts = pathlib.PurePosixPath(info.filename).parts
+                if info.is_dir() or parts[:1] != (VALE_GOOGLE,):
+                    continue
+                if ".." in parts or len(parts) < 2:
+                    sys.exit(f"x tools: vale-google: {archive} names {info.filename}, outside {VALE_GOOGLE}/")
+                out.append((pathlib.PurePosixPath(*parts[1:]), z.read(info)))
+    except (OSError, zipfile.BadZipFile) as e:
+        sys.exit(f"x tools: vale-google: {archive}: {e}")
+    if not out:
+        sys.exit(f"x tools: vale-google: {archive} holds no file under {VALE_GOOGLE}/")
+    return out
+
+
+@contextlib.contextmanager
+def dir_lock(dest, what):
+    """Holds the lock `<dest>.lock` next to the directory `dest` (created with its parent), so that a second `./x tools`
+    waits for this one before it replaces `dest`; a lock file that can't be opened ends the process with one line."""
+    dest = pathlib.Path(dest)
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(dest.with_name(f"{dest.name}.lock"), "a")
+    except OSError as e:
+        sys.exit(f"x tools: {what}: {e.filename}: {e.strerror or e}")
+    with lock:  # the kernel releases the lock when this process ends, however
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 # The configure flags of Unicorn's C library: the targets oracle-unicorn enables (legacy/crates/oracle-unicorn/
@@ -288,13 +365,7 @@ def build_unicorn(src, dest, version):
     failed one leaves `dest` as it was; cmake's output goes to a log file next to `dest`. A second `./x tools` waits
     for the lock `<dest>.lock` next to `dest`, then finds the version built and does nothing."""
     dest = pathlib.Path(dest)
-    try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        lock = open(dest.with_name(f"{dest.name}.lock"), "a")
-    except OSError as e:
-        sys.exit(f"x tools: Unicorn: {e.filename}: {e.strerror or e}")
-    with lock:  # the kernel releases the lock when this process ends, however
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with dir_lock(dest, "Unicorn"):
         if not ((dest / UNICORN_PC).is_file() and (dest / "VERSION").is_file()
                 and (dest / "VERSION").read_text().strip() == version):
             build_unicorn_locked(src, dest, version)
@@ -337,8 +408,8 @@ def run_cmake(step, args, out, log):
 
 def replace_dir(new, path):
     """Puts the directory `new` in place of `path`: the old one moves aside, the new one in, and the old one goes. A
-    rename that fails puts the old one back and ends the process with one line. The caller holds build_unicorn's
-    lock, so no other `./x tools` renames there at the same time."""
+    rename that fails puts the old one back and ends the process with one line. The caller holds the
+    dir_lock of `path`, so no other `./x tools` renames there at the same time."""
     old = path.with_name(f".{path.name}-old")
     shutil.rmtree(old, ignore_errors=True)
     try:
@@ -351,7 +422,7 @@ def replace_dir(new, path):
                 os.rename(old, path)
             raise
     except OSError as e:
-        sys.exit(f"x tools: Unicorn: replacing {path}: {e.strerror or e}")
+        sys.exit(f"x tools: replacing {path}: {e.strerror or e}")
     shutil.rmtree(old, ignore_errors=True)
 
 
@@ -577,20 +648,31 @@ def tool_test_argvs(root, paths):
 
 
 def test_tools_code(paths):
-    """`./x test-tools [PATH...]`: every argv of tool_test_argvs, each to its end or to TOOL_TEST_TIMEOUT, in a session
-    of its own, so a timeout kills its whole process group (uv and the Python it starts); 1 when any failed or timed
-    out, else 0."""
-    failed = False
-    for argv in tool_test_argvs(ROOT, paths):
-        proc = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, start_new_session=True)
+    """`./x test-tools [PATH...]`: every argv of tool_test_argvs (run_tool_tests); 1 when any failed or timed out, else
+    0."""
+    return 1 if run_tool_tests(tool_test_argvs(ROOT, paths), ROOT) else 0
+
+
+def run_tool_tests(argvs, cwd, out=None):
+    """The test directories (the `-s` of each argv of tool_test_argvs) whose run failed or timed out. Every argv runs
+    in `cwd` to its end or to TOOL_TEST_TIMEOUT, in a session of its own, so a timeout kills its whole process group
+    (uv and the Python it starts). OUT: the open file that takes the output and the timeout lines (None: this
+    process's stdout and stderr)."""
+    failed = []
+    for argv in argvs:
+        where = argv[argv.index("-s") + 1]
+        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=None if out is None else subprocess.STDOUT, start_new_session=True)
         try:
-            failed |= proc.wait(timeout=TOOL_TEST_TIMEOUT) != 0
+            if proc.wait(timeout=TOOL_TEST_TIMEOUT) != 0:
+                failed.append(where)
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
-            print(f"test-tools: {argv[argv.index('-s') + 1]}: timeout after {TOOL_TEST_TIMEOUT} s", file=sys.stderr)
-            failed = True
-    return 1 if failed else 0
+            print(f"test-tools: {where}: timeout after {TOOL_TEST_TIMEOUT} s", file=sys.stderr if out is None else out,
+                  flush=True)
+            failed.append(where)
+    return failed
 
 
 def merge(root, run_gate):
@@ -696,6 +778,8 @@ def main():
         version = unicorn_version(ROOT / "legacy/Cargo.lock")  # a missing source refuses before the first change
         src = unicorn_source(version)
         print(f"installed into {bin_dir}: {' '.join(install_tools(CACHE / 'dl', bin_dir))}")
+        install_vale_home(CACHE / "dl", CACHE / "vale")
+        print(f"installed Vale's styles and dictionaries into {CACHE / 'vale'}")
         build_unicorn(src, CACHE / "native/unicorn", version)
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))

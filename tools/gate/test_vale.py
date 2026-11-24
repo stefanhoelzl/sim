@@ -1,5 +1,5 @@
 """Tests of gate statement 12 (tools/gate/docs.py, `vale_files`, `vale_check`) and of the committed .vale.ini. They run the
-Vale of the env image (docs.VALE_HOME) on temporary directories, or on the REAL fixtures of testdata/docs/ for the sections."""
+native Vale of `./x tools` (docs.vale_installation) on temporary directories, or on the REAL fixtures of testdata/docs/ for the sections."""
 import collections, json, os, pathlib, shutil, subprocess, tempfile, unittest
 
 import docs
@@ -69,7 +69,7 @@ def vale_reading(case, sections, paths):
     for path in paths:
         (tmp / "tree" / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp / "tree" / path).write_text("x\n")
-    r = subprocess.run([docs.VALE_BIN, "--no-global", f"--config={tmp / 'probe.ini'}", "--output=line", *paths],
+    r = subprocess.run([docs.vale_installation()[1], "--no-global", f"--config={tmp / 'probe.ini'}", "--output=line", *paths],
                        cwd=tmp / "tree", capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
     case.assertEqual(r.stderr, "")
     by_vale = collections.defaultdict(list)
@@ -94,10 +94,10 @@ class SettingsTest(unittest.TestCase):
     def test_effective_rules_are_the_whole_styles_without_the_three_stated(self):
         root = copy_tree(self, {"docs/a.md": CLEAN})
         styles = str(root / docs.VALE_STYLES)
-        docs.assemble_styles(str(root), docs.VALE_HOME, styles)
+        docs.assemble_styles(str(root), docs.vale_installation()[0], styles)
         config = root / "run.ini"
         config.write_text(docs.run_config((root / docs.VALE_INI).read_text(), styles))
-        cfg = json.loads(subprocess.run([docs.VALE_BIN, "--no-global", f"--config={config}", "ls-config"], cwd=root,
+        cfg = json.loads(subprocess.run([docs.vale_installation()[1], "--no-global", f"--config={config}", "ls-config"], cwd=root,
                                         capture_output=True, text=True, check=True, timeout=60).stdout)
         self.assertEqual(cfg["RuleToParams"], {"Vale.Spelling": {"dictionaries": "en_US"}})
         self.assertEqual(cfg.get("Packages") or [], [])
@@ -188,7 +188,7 @@ class ValeTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(log.splitlines(), ["docs/a.md:3:5:Sim.Engine:'engine' found"])
         self.assertIn("docs/a.md:3:5:Sim.Engine:'engine' found", detail)
-        self.assertIn("(log: target/gate-logs/12-style.log)", detail)
+        self.assertIn("(log: target/gate-logs/12-vale.log)", detail)
 
     def test_section_refs_and_emoji(self):
         text = "# Notes\n\nSee `gates.md` §2 for the rule.\n\nThe end 😀.\n"
@@ -243,21 +243,21 @@ class ValeTest(unittest.TestCase):
         self.assertEqual(log.splitlines(), ["vale: .vale.ini [docs/**/*.md]: unknown rule Google.Parenz",
                                             "vale: .vale.ini [docs/**/*.md]: unknown rule Vale.Spellin[dictionaries]"])
         self.assertEqual(detail, "2 unknown rules: vale: .vale.ini [docs/**/*.md]: unknown rule Google.Parenz "
-                                 "(log: target/gate-logs/12-style.log)")
+                                 "(log: target/gate-logs/12-vale.log)")
 
     def test_missing_tool(self):
         root = copy_tree(self, {"docs/a.md": CLEAN})
         self.assertEqual(docs.vale_check(str(root), ["docs/a.md"], binary="no-such-vale-binary"),
-                         (False, "vale: binary missing; rebuild the env image (./x env)",
-                          "vale: binary missing; rebuild the env image (./x env)"))
+                         (False, "vale: binary missing; install it with ./x tools",
+                          "vale: binary missing; install it with ./x tools"))
         home = root / "home"
-        shutil.copytree(docs.VALE_HOME, home)
+        shutil.copytree(docs.vale_installation()[0], home)
         (home / "dictionaries/en_US.aff").unlink()
         ok, detail, _ = docs.vale_check(str(root), ["docs/a.md"], home=str(home))
-        self.assertEqual((ok, detail), (False, "vale: en_US dictionary missing; rebuild the env image (./x env)"))
+        self.assertEqual((ok, detail), (False, "vale: en_US dictionary missing; install it with ./x tools"))
         shutil.rmtree(home / "styles/Google")
         ok, detail, _ = docs.vale_check(str(root), ["docs/a.md"], home=str(home))
-        self.assertEqual((ok, detail), (False, "vale: Google style package missing; rebuild the env image (./x env)"))
+        self.assertEqual((ok, detail), (False, "vale: Google style package missing; install it with ./x tools"))
         self.assertFalse((root / docs.VALE_STYLES).exists(), "refused before the first change")
 
     def test_no_file_to_check_fails_before_vale_runs(self):

@@ -417,6 +417,34 @@ class StageTest(unittest.TestCase):
                                "docs/a.md:1: link gone.md: no such file"])
         self.assertEqual(detail, f"2 findings: {log[0]} (log: target/gate-logs/09-docs.log)")
 
+    def test_each_kind_runs_on_its_own(self):
+        """The gate's checks `links`, `readme`, and `diagrams` (checks/docs.py) each report only their kind; the
+        sections of .vale.ini and the length warning go with the README check."""
+        files = {"docs/README.md": "[a](a.md)\n", "docs/a.md": f"[x](gone.md)\n\n{FENCE}text\n→\n{FENCE}\n",
+                 "docs/c.md": "x\n" * 401}
+        tree = docs.Tree(files, dict(files), files.get)
+        expected = {"links": (["docs/a.md:1: link gone.md: no such file"], []),
+                    "diagrams": (["docs/a.md:4:1: U+2192 '→' not allowed in a diagram"], []),
+                    "readme": (["docs/README.md: c.md not listed"],
+                               ["warning docs/c.md: 401 lines (split above about 400)"])}
+        for kind, (found, warned) in expected.items():
+            with self.subTest(kind=kind):
+                result = docs.check(tree, docs.Switch(ON), {kind})
+                self.assertEqual((result.findings, result.warnings), (found, warned))
+        twice = ON + "[docs/a.md]\nBasedOnStyles = Google\n"
+        self.assertEqual(docs.check(tree, docs.Switch(twice), {"readme"}).findings[:1],
+                         ["docs/a.md: 2 sections of .vale.ini match it: [{docs/**/*.md,specs/**/*.md,crates/*/README.md,"
+                          "crates/*/spec/**/*.md}], [docs/a.md]"])
+        self.assertEqual(docs.check(tree, docs.Switch(twice), {"links", "diagrams"}).findings,
+                         ["docs/a.md:4:1: U+2192 '→' not allowed in a diagram",
+                          "docs/a.md:1: link gone.md: no such file"])
+
+    def test_the_detail_names_the_log_it_is_given(self):
+        repo = Repo(self, {".vale.ini": ON, "docs/README.md": "[a](a.md)\n", "docs/a.md": "[x](gone.md)\n"})
+        self.assertEqual(docs.docs_check(str(repo.root), {"links"}, "target/gate-logs/09-links.log")[:2],
+                         (False, "1 finding: docs/a.md:1: link gone.md: no such file "
+                                 "(log: target/gate-logs/09-links.log)"))
+
     def test_D68_budget(self):
         tree = real_tree()
         t0 = time.monotonic()

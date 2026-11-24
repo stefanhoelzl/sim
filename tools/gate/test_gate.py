@@ -359,7 +359,7 @@ class RootStatement2Case(RepoCase):
         self.addCleanup(patch.stop)
 
 
-class ToolTestsTest(RootStatement2Case):
+class Statement2Test(RootStatement2Case):
     def stage_calls(self, paths):
         calls = []
 
@@ -368,23 +368,16 @@ class ToolTestsTest(RootStatement2Case):
             return 0
 
         self.change("tools/a/test_one.py", "")
-        self.change("tools/b/test_two.py", "")
-        self.change("tools/b/testdata/test_fixture.py", "")
         with mock.patch.object(gate, "run", run):
             ok, detail = gate.tests(self.log, paths)
         self.assertTrue(ok)
         return calls, detail
 
-    def test_every_path_runs_them(self):
-        """A tool test reads live files outside tools/ too (`crates/*/clippy.toml`, sim-periph sources, board files)."""
-        for paths in (["tools/gate/gate.py"], ["x"], ["corpus/build.py"], [".vale.ini"], ["styles/Sim/Rule.yml"],
-                      ["styles/config/vocabularies/a/accept.txt"], ["deny.toml"], ["clippy.toml"], [".config/nextest.toml"],
-                      ["crates/x/src/a.rs"], ["crates/x/src/a.rs", "docs/a.md"], ["crates/sim-periph/clippy.toml"], None):
-            calls, detail = self.stage_calls(paths)
-            self.assertEqual(detail, "", paths)
-            discover = [c for c in calls if "discover" in c]
-            self.assertEqual([c[c.index("-s") + 1] for c in discover], [str(self.root / "tools/a"), str(self.root / "tools/b")],
-                             paths)
+    def test_the_tool_tests_are_not_its_part(self):
+        """The tool tests are the check `tool-tests` of checks/docs.py (test_docs_checks.py)."""
+        calls, _ = self.stage_calls(["tools/gate/gate.py"])
+        self.assertEqual([c for c in calls if "discover" in c or "uv" in c], [])
+        self.assertFalse(hasattr(gate, "tool_test_argvs"), "x's tool_test_argvs is the one discovery")
 
     def test_an_emptied_filter_fails_the_statement(self):
         calls, _ = self.stage_calls(["crates/x/src/a.rs"])
@@ -534,7 +527,7 @@ class RetryTest(RootStatement2Case):
         self.assertIn("--no-fail-fast", calls[2], "a timeout must not cancel the rest of the class")
         self.assertIn("--exact", calls[3])
 
-    def test_a_compile_timeout_that_times_out_again_fails_and_the_tools_still_run(self):
+    def test_a_compile_timeout_that_times_out_again_fails_and_the_firmware_tests_still_run(self):
         junit, calls = self.root / "target/nextest/compile/junit.xml", []
 
         def run(_log, argv, env=None):
@@ -544,11 +537,10 @@ class RetryTest(RootStatement2Case):
             write_junit(junit, slow=(180.0, "test timeout"))
             return 100
 
-        self.change("tools/a/test_one.py", "")
         with mock.patch.object(gate, "run", run):
-            ok, _ = gate.tests(self.log, ["tools/a/test_one.py"])
+            ok, _ = gate.tests(self.log, ["crates/x/src/a.rs"])
         self.assertFalse(ok)
-        self.assertTrue(any("discover" in c for c in calls))
+        gate.fw_tests.assert_called_once_with(self.log)
 
     def test_junit_outcomes(self):
         path = self.root / "target/r.xml"
@@ -1067,43 +1059,18 @@ class StatementsTest(RepoCase):
             self.assertEqual(result, (True, ""))
             self.assertIn(words, " ".join(calls[0]))
 
-    def test_doc_examples_run_doctests_once_and_check_links(self):
+    def test_doctests_run_once_in_each_workspace(self):
+        """The docs checks of statement 9 are the checks of checks/docs.py (test_docs_checks.py)."""
         self.fw_workspace("fw-core", "fw")  # its part: FwTest
-        with mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")) as check:
-            result, calls = self.argvs(gate.doc_examples)
+        with mock.patch.object(gate.docs, "docs_check", side_effect=AssertionError("a docs check ran")):
+            result, calls = self.argvs(gate.doctests)
         self.assertEqual(result, (True, ""))
         self.assertEqual(calls[0], ["cargo", "test", "--workspace", "--doc"])
         self.assertEqual(len(calls), 2, "the root's doctests once, then the firmware workspace's (FwTest)")
-        check.assert_called_once_with(str(self.root))
 
-    def test_a_broken_link_fails_statement_9(self):
-        self.change(".vale.ini", "[docs/**/*.md]\nBasedOnStyles =\n[specs/**/*.md]\nBasedOnStyles =\n"
-                                 "[hardware/fw/**/README.md]\nBasedOnStyles =\n")
-        self.change("docs/README.md", "[a](a.md)\n")
-        self.change("docs/a.md", "ok\n")
-        self.change("specs/a.md", "ok\n")
-        self.change("hardware/fw/README.md", "ok\n")
-        self.change("hardware/fw/fw-lib/README.md", "ok\n")
-        self.fw_workspace("fw-core", "fw")  # its doctests: FwTest
-        self.assertEqual(self.argvs(gate.doc_examples)[0], (True, ""))
-        for broken in ("docs/a.md", "specs/a.md", "hardware/fw/README.md", "hardware/fw/fw-lib/README.md"):
-            self.change(broken, "[x](gone.md)\n")
-            ok, detail = self.argvs(gate.doc_examples)[0]
-            self.assertFalse(ok)
-            self.assertIn(f"{broken}:1: link gone.md: no such file", detail)
-            self.change(broken, "ok\n")
-
-    def test_style_does_not_pass_while_checking_nothing(self):
-        with mock.patch.object(gate.docs, "vale_files", return_value=[]):
-            self.assertEqual(gate.style(self.log, []), (False, "vale: no file to check; .vale.ini switches none on"))
-
-    def test_style_runs_vale_over_the_switched_on_files(self):
-        with mock.patch.object(gate.docs, "vale_files", return_value=["docs/a.md"]) as files, \
-                mock.patch.object(gate.docs, "vale_check", return_value=(False, "1 alert", "a")) as check:
-            self.assertEqual(gate.style(self.log, []), (False, "1 alert"))
-        files.assert_called_once_with(str(self.root))
-        check.assert_called_once_with(str(self.root), ["docs/a.md"])
-        self.assertEqual(self.log.read_text(), "a\n")
+    def test_no_statement_runs_vale(self):
+        """Vale is the check `vale` of checks/docs.py (test_docs_checks.py)."""
+        self.assertFalse(hasattr(gate, "style"))
 
 
 FW_UNIT_FILTER = "not (binary(props)) and not (binary(compile))"  # the unit tests of FwTest's firmware workspace
@@ -1172,9 +1139,8 @@ class FwTest(RepoCase):
         with self.assertRaisesRegex(gate.crate_groups.GroupsError,
                                     r"^tools/gate/crate-groups.toml: no \[groups.fw-binaries\]$"):
             gate.fw_crates()
-        for stage in (gate.build, gate.tests, gate.lints, gate.doc_examples, lambda log, _paths: gate.fw_coverage(log)):
+        for stage in (gate.build, gate.tests, gate.lints, gate.doctests, lambda log, _paths: gate.fw_coverage(log)):
             with mock.patch.object(gate, "run", return_value=0), \
-                    mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")), \
                     mock.patch.object(gate.invariants, "check", return_value=(True, "", "")), \
                     mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
                 _, _, verdict, _, detail = gate.run_check(1, "stage", lambda log, stage=stage: stage(log, []))
@@ -1302,10 +1268,9 @@ class FwTest(RepoCase):
         self.assertEqual(result, (False, "exit 1"))
 
     def test_statement_9_runs_the_doctests_of_the_host_crates(self):
-        with mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")):
-            result, calls = self.calls_of(gate.doc_examples)
-            self.assertEqual((result, self.fw_calls(calls)), ((True, ""), [["cargo", "test", *HOST, "--doc"]]))
-            result, _ = self.calls_of(gate.doc_examples, lambda argv: 1 if self.is_fw(argv) else 0)
+        result, calls = self.calls_of(gate.doctests)
+        self.assertEqual((result, self.fw_calls(calls)), ((True, ""), [["cargo", "test", *HOST, "--doc"]]))
+        result, _ = self.calls_of(gate.doctests, lambda argv: 1 if self.is_fw(argv) else 0)
         self.assertEqual(result, (False, "exit 1"), "a failing doctest of a host crate fails statement 9")
 
     def test_statements_10_and_11_reach_the_firmware_workspace(self):

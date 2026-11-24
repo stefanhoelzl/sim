@@ -1,17 +1,18 @@
-"""The docs checks of gate statements 9 and 12 (the writing guide specs/writing-style.md, the rules marked (G)).
+"""The docs checks of gate statements 9 and 12 (the writing guide specs/writing-style.md, the rules marked (G)); the
+gate's checks `links`, `readme`, `diagrams`, and `vale` (tools/gate/checks/docs.py) run them.
 
-Statement 9: `docs_check` over the worktree (HEAD plus uncommitted and untracked files): links in docs/, specs/, and every
-Markdown file of the driver-module firmware (hardware/fw/**/*.md, which join the links, Vale, the diagram check, and the
-length warning), README indexes, diagram characters, and the length warning. The legacy tree's checks (the symbol
-check, the `Crates:` line, the rust examples as doctests, the model API's doc build) are under
-legacy/tools/gate/docs_legacy.py.
+Statement 9: `docs_check` over the worktree (HEAD plus uncommitted and untracked files), each kind of `KINDS` on its
+own or together: links in docs/, specs/, and every Markdown file of the driver-module firmware (hardware/fw/**/*.md,
+which join the links, Vale, the diagram check, and the length warning), README indexes, diagram characters, and the
+length warning. The legacy tree's checks (the symbol check, the `Crates:` line, the rust examples as doctests, the
+model API's doc build) are under legacy/tools/gate/docs_legacy.py.
 
 Statement 12: `vale_files`, `vale_check` run Vale with the settings of `.vale.ini` over the switched-on docs files: a
 docs file is switched on when a section matches it with a non-empty `BasedOnStyles`. The README and length checks of
-statement 9 follow the switch too. Every docs file matches exactly one section. The statement assembles the styles
-directory from the env image and styles/, and fails on every alert. Sections are read as Vale reads them
-(`Section.match`). Standard library only."""
-import dataclasses, os, re, shutil, subprocess, urllib.parse
+statement 9 follow the switch too. Every docs file matches exactly one section. The check assembles the styles
+directory from the native Vale installation of `./x tools` and styles/, and fails on every alert. Sections are read
+as Vale reads them (`Section.match`). Standard library only."""
+import dataclasses, os, pathlib, re, shutil, subprocess, urllib.parse
 
 VALE_INI = ".vale.ini"
 LOG = "target/gate-logs/09-docs.log"
@@ -467,19 +468,26 @@ class Result:
     warnings: list
 
 
-def check(tree, switch):
-    """All checks over TREE (Tree) with SWITCH."""
+# The kinds of findings of `check`, each one check of the gate (tools/gate/checks/docs.py): "links", the link check;
+# "readme", the README indexes, the sections of .vale.ini (every docs file in exactly one), and the length warning;
+# "diagrams", the characters of the `text` blocks.
+KINDS = frozenset({"links", "readme", "diagrams"})
+
+
+def check(tree, switch, kinds=KINDS):
+    """The checks of KINDS (a subset of KINDS) over TREE (Tree) with SWITCH."""
     docs = {p: parse(t) for p, t in sorted(tree.texts.items())}
-    findings, warnings = section_findings(tree.texts, switch.sections), []
+    findings, warnings = section_findings(tree.texts, switch.sections) if "readme" in kinds else [], []
     readmes = {f"{d}/README.md" for d in docs_dirs(tree.texts) if switch.on(f"{d}/README.md")}
     for directory in docs_dirs(tree.texts):
-        if switch.on(f"{directory}/README.md"):
+        if "readme" in kinds and switch.on(f"{directory}/README.md"):
             findings += readme_findings(directory, tree, docs)
     for path, doc in docs.items():
-        findings += diagram_findings(path, doc)
-        if matches_any(path, LINK_GLOBS) or switch.on(path):
+        if "diagrams" in kinds:
+            findings += diagram_findings(path, doc)
+        if "links" in kinds and (matches_any(path, LINK_GLOBS) or switch.on(path)):
             findings += link_findings(path, doc, tree, readme=path in readmes)
-        if not switch.on(path):
+        if "readme" not in kinds or not switch.on(path):
             continue
         count = len(tree.texts[path].splitlines())
         if count > MAX_LINES:
@@ -508,35 +516,41 @@ def read(root, path):
         return None
 
 
-def docs_check(root):
-    """The docs checks: (ok, detail, log text)."""
+def docs_check(root, kinds=KINDS, log=LOG):
+    """The docs checks of KINDS over the worktree ROOT: (ok, detail, log text); the detail names the log file LOG."""
     paths = worktree_paths(root)
     texts = {p: read(root, p) for p in paths if is_docs_file(p)}
     tree = Tree(paths, texts, lambda p: read(root, p) if p in tree.paths else None)
     switch = Switch(read(root, VALE_INI) if VALE_INI in tree.paths else None)
-    return summary(check(tree, switch))
+    return summary(check(tree, switch, kinds), log)
 
 
-def summary(result):
+def summary(result, log=LOG):
     f, w = result.findings, result.warnings
     text = "\n".join([*f, *w]) or "no finding"
     if f:
-        return False, f"{len(f)} finding{'s' if len(f) != 1 else ''}: {f[0]} (log: {LOG})", text
-    return True, f"{len(w)} warning{'s' if len(w) != 1 else ''} (log: {LOG})" if w else "", text
+        return False, f"{len(f)} finding{'s' if len(f) != 1 else ''}: {f[0]} (log: {log})", text
+    return True, f"{len(w)} warning{'s' if len(w) != 1 else ''} (log: {log})" if w else "", text
 
 
-# Vale with the settings of .vale.ini over the switched-on docs files, every alert a failure. The env image holds the pinned
-# binary, the Google package and the en_US Hunspell dictionary (env/versions.toml, env/Containerfile); the statement
-# assembles StylesPath from them and styles/.
-VALE_BIN = "vale"
-VALE_HOME = "/opt/vale"  # in the env image: styles/Google/ (the package), dictionaries/en_US.{dic,aff}
-VALE_STYLES = "target/vale/styles"  # the StylesPath of .vale.ini, assembled by the statement
+# Vale with the settings of .vale.ini over the switched-on docs files, every alert a failure. `./x tools` installs the
+# pinned binary, the Google package and the en_US Hunspell dictionary (env/versions.toml) below the home directory; the
+# check assembles StylesPath from them and styles/.
+NATIVE = ".cache/sim-dev"  # below the home directory: what `./x tools` installs (x's CACHE)
+VALE_STYLES = "target/vale/styles"  # the StylesPath of .vale.ini, assembled by the check
 VALE_RUN_INI = "target/vale/run.ini"  # the settings Vale runs with
-VALE_LOG = "target/gate-logs/12-style.log"
+VALE_LOG = "target/gate-logs/12-vale.log"  # the log of the gate's check `vale`
 VALE_TIMEOUT = 600  # seconds; about a minute over every switched-on file
-REBUILD = "rebuild the env image (./x env)"
+REBUILD = "install it with ./x tools"
 ALERT = re.compile(r"^(.+?):(\d+):(\d+):([\w.]+):(.*)$")  # Vale's --output=line
 RULE_PARAM = re.compile(r"\[[^\]]*\]\Z")  # the `[dictionaries]` of `Vale.Spelling[dictionaries]`
+
+
+def vale_installation():
+    """(home, binary) of the Vale `./x tools` installs, below the home directory of this moment: the home holds
+    `styles/Google/` (the package) and `dictionaries/en_US.{dic,aff}`."""
+    cache = pathlib.Path.home() / NATIVE
+    return str(cache / "vale"), str(cache / "bin/vale")
 
 
 def vale_files(root):
@@ -597,7 +611,7 @@ def unknown_rules(text, styles):
     return out
 
 
-def vale_run(root, files, config, binary=VALE_BIN):
+def vale_run(root, files, config, binary):
     """(alerts, errors): Vale's alert lines over FILES (paths relative to ROOT) with the settings file CONFIG, and
     the lines of anything else it reported (a setting it ignores, a runtime error)."""
     env = {k: v for k, v in os.environ.items() if k not in ("VALE_CONFIG_PATH", "VALE_STYLES_PATH")}
@@ -612,9 +626,12 @@ def vale_run(root, files, config, binary=VALE_BIN):
     return alerts, errors
 
 
-def vale_check(root, files, home=VALE_HOME, binary=VALE_BIN):
-    """(ok, detail, log text) of Vale over FILES (vale_files) with the settings of ROOT; any
-    alert, anything else Vale reports, a key of .vale.ini that names no rule (unknown_rules) and no file to check fail."""
+def vale_check(root, files, home=None, binary=None):
+    """(ok, detail, log text) of Vale over FILES (vale_files) with the settings of ROOT, Vale's home HOME and its
+    program BINARY (None: those of vale_installation); any alert, anything else Vale reports, a key of .vale.ini that
+    names no rule (unknown_rules) and no file to check fail."""
+    native_home, native_binary = vale_installation()
+    home, binary = native_home if home is None else home, native_binary if binary is None else binary
     if not files:
         line = f"vale: no file to check; {VALE_INI} switches none on"
         return False, line, line
