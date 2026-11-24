@@ -59,8 +59,9 @@ Never drop a requirement because it's hard to test; flag it. Timing follows the
 - The model's skeleton, in the model API of the feature's design: its ports and its register list per the spec,
   with no behavior.
 - The requirement tests, the peripheral's oracle tests: register stimulus with no firmware and exact timing, on the
-  test machine of the feature's design, in test files of their own, never an inline test module in a skeleton
-  file, so no oracle path holds skeleton code. For each test:
+  test machine of the feature's design, in the crate's `tests/` directory, which cargo builds with no declaration
+  in `src/`, never a test module that a skeleton file declares or holds, so no oracle path holds skeleton code and
+  no skeleton edit drops a test. For each test:
   - its name carries the requirement ID, and its failure message names the ID and shows expected against actual;
   - expected values come from the cited source and the SVD, never from running the model;
   - no `#[ignore]`, skips, conditional asserts, `is_ok()` catch-alls, or dependence on test order or the wall clock;
