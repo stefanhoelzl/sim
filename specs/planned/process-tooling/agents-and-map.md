@@ -1,5 +1,5 @@
 # Feature 4: agents, skills, and the map
-State: in progress
+State: done
 
 Status: design and plan, version 4: read against the code twice (e4d36e79b: one large finding; aa4a22065: none),
 fixed; the human agreed it with the changes D1 to D4. Milestone: milestone-process-tooling.md (specs/planned/rebuild/), feature 4, run by a feature
@@ -7,8 +7,8 @@ lead (R59). Base: `3b0d86548`. No public API (process and tooling). Built from t
 (R48) with R58 and R59 and its how-to, both deleted by task 7 (D5): the process is `specs/process/README.md`.
 
 ## State
-- Next step: the read of the feature review's three medium fixes (4603fc6a7), then the feature gate again.
-- Running agents: the reviewer of the three medium fixes.
+- Next step: the lead decides on the feature gate at a9bafbf80: every check passes except two tool tests of feature 3 in tools/gate/test_merge.py that fail under load (backlog A-merge-lock-test-flaky, A-merge-sigterm-test-flaky); it passed in full at 16f23f83c.
+- Running agents: none; no worktree of this feature is left.
 - Tasks done: all seven (3: 8783b7877, 1: 4f59e19c7, 5: 8cd2d8b6f, 4: 42edcf53f, 6: 596d3ce73, 2: 80265b918, 7: 87860d20f).
 
 ## What it changes
@@ -287,3 +287,4 @@ specs/planned/process-tooling/agents-and-map.md`. The feature gate: `--tier feat
   text task. Not changed: `profile-performance` keeps `target/tmp/perf.data`, since `./x perf`'s container doesn't
   mount the scratchpad (x:150), and `target/` is not `/tmp`; the old process words in coding guidelines "Design
   quality and dead code" ("part", "item", "workspace") go with feature 5's backlog move (D6).
+- Read of the three medium fixes (4603fc6a7): accepted, with four small findings fixed in a9bafbf80.
