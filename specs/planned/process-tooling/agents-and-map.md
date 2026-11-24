@@ -1,12 +1,12 @@
 # Feature 4: agents, skills, and the map
 
-Status: design and plan, version 2, after the read against the code of version 1 (e4d36e79b; one large finding,
-so one more read). Milestone: milestone-process-tooling.md (specs/planned/rebuild/), feature 4, run by a feature
+Status: design and plan, version 3: read against the code twice (e4d36e79b: one large finding; aa4a22065: none),
+fixed. Milestone: milestone-process-tooling.md (specs/planned/rebuild/), feature 4, run by a feature
 lead (R59). Base: `3b0d86548`. No public API (process and tooling). The process is specs/planned/rebuild/process.md
 v4 (R48) with R58 and R59; its how-to is process-howto.md next to it.
 
 ## State
-- Next step: the second read of this version; then Q1 to Q3 and L1, L2 to the lead.
+- Next step: Q1 to Q3 and L1, L2 answered by the lead; meanwhile task 6's test writer.
 - Running agents: none.
 - Tasks done: none.
 
@@ -100,8 +100,9 @@ it named (principle 4: a mechanism enters the design with the feature that measu
 - The accepted risks ("Limits") carried over, with these changes: "a lost session loses the design file and plan"
   goes (the design and plan live in `specs/`); added: a clean rebase merges a task without a gate (R58, the feature
   gate is the backstop); the allow-lists come from the working tree and are only flagged (R57); the hook's Bash
-  check sees only redirections and output options to `/tmp`, not a program that writes there by itself outside
-  `x`; the stop hook sees only background tasks Claude Code tracks (not `&`, `nohup`, `setsid`, or a child that
+  check sees only `/tmp` written as a word, not a path built at run time (`$D/x`) or a program that writes there by
+  itself outside `x`, and it also refuses commands that only read `/tmp`; `~/.cache/sim-dev/tmp` keeps a killed
+  run's leftovers up to 7 days; the stop hook sees only background tasks Claude Code tracks (not `&`, `nohup`, `setsid`, or a child that
   outlives its task); the cheaper implementer is on trial (PR3-Q1).
 
 ## Questions for the lead
@@ -173,8 +174,16 @@ file), the rules of Q2, and the commands an agent runs (`./x cargo`, `./x gate -
 
 ### TMPDIR
 `x`'s `main()` sets `TMPDIR` to `~/.cache/sim-dev/tmp` (created, mode 700) in its own environment before
-dispatching, so every command it runs and every child inherits it; a `TMPDIR` already set outside `/tmp` is kept.
-The tool tests check it through `./x`'s environment as their child sees it.
+dispatching, so every native command it runs and every child inherits it (the systemd scope of `./x cargo` and the
+gate passes it on; `podman` and `ch` inherit it too); a `TMPDIR` already set outside `/tmp` is kept. The container
+commands (`./x env`, `hw`, `corpus`, `vectors`, `perf`, `bench`) pass only their `-e` variables (x:157-169), so
+inside the container `/tmp` stays the container's own, which the container's removal discards. At start, `x`
+removes the entries of `~/.cache/sim-dev/tmp` whose modification time is older than 7 days, as `mutants.py`'s
+`sweep` does for its runs, so a killed run's leftovers (the speed check's base worktree, the mutants' copies) don't
+stay forever. `mutants.py`'s own per-run `TMPDIR` (mutants.py:271-283, 348) stays: it is derived from the system
+temp directory, which is now `x`'s, and sccache's socket length limit it guards applies only inside the container
+(env/Containerfile:113); its docstring says so. The tool tests check both through `./x`'s environment as their
+child sees it.
 
 ### Hooks
 - `tools/hooks/hooks.py`, standard library only, run by Claude Code as `"$CLAUDE_PROJECT_DIR"/x hook pre-tool-use ||
@@ -184,17 +193,21 @@ The tool tests check it through `./x`'s environment as their child sees it.
   input, a missing field, an exception) passes the call and writes one line to stderr; `|| true` turns a launch
   failure (uv's or Python's exit 2, which Claude Code reads as a block) into a pass.
 - `pre-tool-use` denies (`hookSpecificOutput.permissionDecision: "deny"`, with a reason naming `scratchpad_dir` when
-  the input has it):
+  the input has it); a path under `scratchpad_dir` always passes, since Claude Code's default scratchpad lies under
+  `/tmp` (here it doesn't only because the user's settings set `CLAUDE_CODE_TMPDIR`):
   - a `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` whose `file_path` or `notebook_path`, normalized, is `/tmp` or
     lies under it;
-  - a `Bash` command, split by `shlex` (unsplittable: pass), with `/tmp` or `/tmp/...` as a write target: after a
-    redirection (`>`, `>>`, `2>`, `&>`, also joined as `>/tmp/x`), as the argument of `tee`, `-o`, or `--output`,
-    in a `--name=/tmp...` or `of=/tmp...` token, as the last argument of `cp`, `mv`, `install`, `ln`, or `rsync`, or
-    `mktemp` without `-p` or `--tmpdir`, or `${TMPDIR:-/tmp}`. A command that only reads or names `/tmp` (`ls /tmp`,
-    `grep /tmp`, a commit message) passes.
+  - a `Bash` command with a `/tmp` path among its shell words: the command split by
+    `shlex.shlex(command, posix=True, punctuation_chars=True)` (unsplittable: pass), so `x>/tmp/a` and `a;b` split
+    at their operators; the words of a `sh -c` or `bash -c` argument split the same way, recursively. A word is a
+    `/tmp` path when it is `/tmp`, starts with `/tmp/`, or holds `=/tmp` (`--out=/tmp/x`, `of=/tmp/x`). Also denied:
+    `mktemp` without `-p` or `--tmpdir` and with no `/` in its template, and `${TMPDIR:-/tmp}`. No command-specific
+    rules: a word naming `/tmp` is refused whether the command writes or reads there (`cd /tmp`, `git worktree add
+    /tmp/w`, `tar -C /tmp`, but also `ls /tmp` and `grep -o '/tmp/x'`); a commit message's word holds spaces and
+    isn't a path, so it passes.
 - `stop`: `background_tasks` is scoped to the parent session, also in `SubagentStop`, so a subagent's stop sees the
-  tasks of agents running beside it. On `SubagentStop`, the tasks with status `running` whose `id` appears in the
-  subagent's own transcript (`agent_transcript_path`) block the stop once (`{"decision": "block", "reason": ...}`,
+  tasks of agents running beside it. On `SubagentStop`, the tasks with status `running` whose `id` the subagent's
+  own transcript (`agent_transcript_path`) names in a tool result's `"backgroundTaskId"` field block the stop once (`{"decision": "block", "reason": ...}`,
   listing id, type, description, command), so the agent stops them; with `stop_hook_active` true it lets the agent
   stop. Tasks of other agents are ignored. On `Stop` (the main session, which waits on background agents and gates
   by design, R47) it never blocks; it lists only running `shell` tasks as a `systemMessage`, and nothing when there
@@ -222,7 +235,13 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 - A plan without an `Oracle tests:` line fails the oracle check (tools/gate/oracle.py:112-113).
 - `x` dispatches commands in `main()` (x:1150-1210); `.claude/settings.json` holds only permissions today; `TMPDIR`
   is unset in agents' Bash, and Python's `tempfile` in the tool tests then writes under `/tmp`
-  (tools/gate/test_gate.py:16, test_docs.py:71).
+  (tools/gate/test_gate.py:16, test_docs.py:71); no tool test asserts a `/tmp` path, and no native tool opens a
+  unix socket. Container commands pass only their `-e` variables (x:157-169); `x` names `dir=ROOT/target`
+  explicitly at x:740 and x:1045 (unaffected); `mutants.py` sets its own `TMPDIR` under the system temp directory
+  (mutants.py:271-283, 348) and has a `sweep` of old runs; sccache runs only in the container
+  (env/Containerfile:113); the speed check's base worktree is a temporary directory (checks/speed.py:241).
+- Claude Code's default scratchpad lies under `/tmp` (hooks.md example `scratchpad_dir`); a subagent's transcript
+  names a background task's id as `"backgroundTaskId"` in its tool result (read in a local transcript).
 - The root `clippy.toml` gives legacy reasons (clippy.toml:1, 8-9, 16-18); tools/gate/test_invariants.py:349-354
   checks the paths and non-empty reasons, not their text, and is on no `Oracle tests:` line; its docstring at
   :357-360 names `RegMut`.
@@ -239,13 +258,13 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 |---|---|---|---|
 | instructions every agent loads | `AGENTS.md` imports the process and four guidelines | the map; guidelines named per role | the imports (3) |
 | the process text | specs/process/README.md (legacy process) and process.md v4 | specs/process/README.md | process.md, process-howto.md (7, per L1) |
-| temporary files | `/tmp`, by each tool's default | `TMPDIR` from `x`; the hook refuses agents' writes | - |
+| temporary files | `/tmp`, by each tool's default; `mutants.py`'s per-run `TMPDIR` below it | `TMPDIR` from `x`, swept after 7 days; `mutants.py`'s per-run directory below it (kept, its docstring updated); the hook refuses agents' `/tmp` words | - |
 | nothing left running | the agent files' prose | rule 7 of `AGENTS.md`, checked by the stop hook | the prose in implementer.md (3) |
 
 ## Tasks
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
-| 6 hooks and TMPDIR | oracle tests (test writer, first), then `TMPDIR` in `x`, the hooks, `./x hook`, the wiring | `tools/hooks/test_hooks.py`, `tools/hooks/testdata/`, `tools/gate/test_tmpdir.py` (oracle); `tools/hooks/hooks.py`, `x`, `.claude/settings.json` | - |
+| 6 hooks and TMPDIR | oracle tests (test writer, first), then `TMPDIR` in `x`, the hooks, `./x hook`, the wiring | `tools/hooks/test_hooks.py`, `tools/hooks/testdata/`, `tools/gate/test_tmpdir.py` (oracle); `tools/hooks/hooks.py`, `x`, `.claude/settings.json`, `tools/gate/mutants.py` (docstring) | - |
 | 1 process | specs/process/README.md as above | `specs/process/README.md` | L2; task 6's oracle line |
 | 2 guidelines | Q1's rewrite; the index; `clippy.toml`'s reasons and test_invariants.py's docstring; the container-gate docs | `specs/architecture/coding-guidelines.md`, `specs/architecture/testing.md`, `specs/architecture/README.md`, `specs/writing-style.md`, `specs/README.md`, `clippy.toml`, `tools/gate/test_invariants.py` (docstring), `env/README.md` | Q1; task 6's oracle line |
 | 3 map and lead-side agents | AGENTS.md, CLAUDE.md per Q3; feature-lead, merger, spike-agent, test-writer, implementer, mechanical-helper | `AGENTS.md`, `CLAUDE.md`, `.claude/agents/{feature-lead,merger,spike-agent,test-writer,implementer,mechanical-helper}.md` | Q2, Q3; task 6's oracle line |
@@ -272,3 +291,8 @@ specs/planned/process-tooling/agents-and-map.md`. The feature gate: `--tier feat
   container-gate docs (5); the peripheral paths (6); the hooks fail open, matcher stated (7); the stop hook's limits
   to Limits, the waiting prose in one place, the transcript fixture (9). Small: rule 8 (10), the milestone's `Plan:`
   line (11), CLAUDE.md to Q3 (12), no decision IDs (13), line numbers (14), `Stop` lists shells only (15).
+- Read of v2 (aa4a22065), 6 findings, no large, so fixed without another read (process.md 3.4): medium: the
+  `TMPDIR` directory swept after 7 days (1); the children `TMPDIR` reaches, `mutants.py`'s own `TMPDIR` as a
+  Mechanisms line (2); paths under `scratchpad_dir` pass (3); the tokenizer stated (4); the Bash check simplified
+  to any `/tmp` word, with `sh -c` recursion and `mktemp` templates, its misses in Limits (5). Small: the
+  `"backgroundTaskId"` field (6).
