@@ -48,7 +48,7 @@ Where the native settings live, without touching `~/.cargo` or `~/.config`:
 - **`CARGO_HOME`:** the default (`~/.cargo`) for plain cargo and `./x cargo` alike.
 - **Unicorn's `.pc`:** `[env] PKG_CONFIG_PATH = { value = "target/native/pkgconfig", relative = true }` in the root
   `.cargo/config.toml`, the same for plain cargo and `./x cargo`, so unicorn-engine's build script doesn't rerun when
-  a build switches between them in the shared `target/native`. `./x cargo` links
+  a build switches between them in the shared `target/native`. `./x cargo` and the native `./x gate` link
   `target/native/pkgconfig/unicorn.pc` to `~/.cache/sim-dev/native/unicorn/lib/pkgconfig/unicorn.pc` before cargo
   starts, once `./x tools` has built it; without the link the build script falls back to its own cmake build, 10 to
   12 s slower per fresh target, never wrong.
