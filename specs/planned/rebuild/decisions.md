@@ -2,21 +2,17 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. Features 1 to 5 done (feature 5: gate passed at 4a93b4776, plan done at 7997d5792). Next:
-  the milestone gate and the milestone review, then the human decides the merge into main.
+- Running agents: none. Features 1 to 5 done (feature 5: gate passed at 4a93b4776, plan done at 7997d5792).
   The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
-- Next step: feature 4 of milestone-process-tooling.md (agents, skills, and the map; also the guidelines' legacy
-  passages, which end feature 3's gate interim: 14 links, specs/architecture/README.md, 3 Vale alerts). The gate:
-  `./x gate --tier T --base REF --plan FILE...`; `./x merge MILESTONE_FILE` under the lock (R58).
-  Then feature 5, then CoreMark. The process is process.md v4 (R48).
+- Next step: the milestone review's fixes, the milestone gate, then the human decides the merge of re-write into
+  main (MT-Q1). The gate: `./x gate --tier T --base REF --plan FILE...`; `./x merge MILESTONE_FILE` under the lock
+  (R58). Then CoreMark. The process is specs/process/README.md.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
-
-Status: approach phase, no implementation. Facts first, then targets, then design axes.
 
 ## Decisions (human, 2026-11-21)
 - R1: Rebuild from first principles: derive the design from how the real SoC and firmware work, using the
@@ -686,6 +682,8 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   the capture queue, the backlog in specs/backlog/ with ops/ gone, pointers and indexes, the link check's scope, the
   root deny.toml); its feature gate passed at 4a93b4776; the Sonnet implementer on trial (task 4): 0 gate failures, 1
   small finding.
+- R63 (human, 2026-11-24): the cheaper implementer is adopted: Opus; small, well-specified tasks go to a cheaper
+  model (Sonnet), and a task that fails its gate twice goes to Opus.
+
 ## Open
-- The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
-  proposal to the human.
+None.

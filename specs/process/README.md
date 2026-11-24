@@ -37,7 +37,7 @@ independent work and precise briefs, and a short map beats a long instruction fi
 | merger | gates and merges, runs the mutation run; returns one line | a script where it can, else a cheaper model |
 | spike agent | measures a mechanism before its plan | Opus |
 | test writer | a task's oracle tests | Opus |
-| implementer | a task's code and unit tests; the text of a text task | Opus; a cheaper model on trial for small, well-specified tasks over the first feature, measured per task |
+| implementer | a task's code and unit tests; the text of a text task | Opus; small, well-specified tasks go to a cheaper model (Sonnet), and a task that fails its gate twice goes to Opus |
 | reviewer | the read against the code, the task review, the feature review | Opus |
 | extractors (two, blind) and reconciler | peripheral specs from vendor documents, and their requirement tests | Opus |
 | mechanical helper | text, renames, Vale and lint fixes | a cheaper model |
@@ -183,7 +183,9 @@ The tier decides what each check covers, from the change since the base:
 
 Two runs belong to no statement. The mutation run (`./x mutants`) is review input at the feature and milestone ends.
 The comparison with Renode, QEMU, and Unicorn (`./x bench`, wall clock) runs at the milestone on a quiet host, on the
-scenarios the milestone can run; `docs/benchmarks.md` states its date and commit.
+scenarios the milestone can run, from CoreMark on, the milestone that rewrites `./x bench` and takes it back from
+`legacy/bench/`. Until then, [legacy/docs/benchmarks.md](../../legacy/docs/benchmarks.md) holds the old results with
+their date and commit.
 
 ### How it runs
 - **Change:** the paths changed from the base to HEAD plus the worktree's changes. Per workspace, a touched crate
@@ -313,5 +315,5 @@ The human accepted these risks:
 - Claude Code loads `AGENTS.md` only where no `CLAUDE.md` applies, so a session's own settings must load it.
 - The stop hook sees only the background tasks Claude Code tracks: not a process started with `&`, `nohup`, or
   `setsid`, nor a child that outlives its task.
-- The cheaper implementer is on trial over the first feature, measured per task.
+- Small, well-specified tasks go to a cheaper implementer (Sonnet); a task that fails its gate twice goes to Opus.
 - Slow, repeated waste goes unnoticed without an audit.

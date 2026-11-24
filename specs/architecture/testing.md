@@ -50,10 +50,9 @@ same. The tests belong to the development harness, not to the product.
 
 - **Unit test**: small, fast (milliseconds), one rule each; next to the code (`#[cfg(test)]`) or in a crate's
   `tests/`. Only unit tests count for coverage. L1 vector replays count as unit tests.
-- **Property or differential test**: proptests, evaluator-against-JIT diffs, fuzzing, and edge sweeps. A new one
-  goes into the crate's `tests/props/` binary, built in the optimized `props` profile; existing oracle tests
-  stay in place and the `props` profile of the nextest configuration of the workspace classifies them. Not
-  counted for coverage.
+- **Property or differential test**: proptests, evaluator-against-JIT diffs, fuzzing, and edge sweeps. Each one
+  goes into the crate's `tests/props/` binary, built in the optimized `props` profile; the `props` profile of
+  `.config/nextest.toml` selects them with the filter `binary(props)`. Not counted for coverage.
 - **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
   fixture builds in the crate's `tests/compile/` binary. Not counted for coverage.
 - **Mutant**: a small change to the code, such as a flipped condition or a replaced return value, that the tests
@@ -71,11 +70,12 @@ tests under statement 2, and the doctests under statement 9. See [the gate](../p
 - Tests come first: for the core as for a peripheral, whose tests the reconciler writes before the implementation.
 
 ### L1, instructions: an instruction set and a core
-- The vector generator (`./x vectors gen`) produces test cases per encoding class, with edge values and random
-  states, and runs each single-step against the two instruction oracles, Unicorn (in-process) and QEMU (over its
-  gdbstub). It compares registers, flags, and memory writes, and shrinks a failing case.
-- Agreeing outcomes become vectors in the SingleStepTests style, add-only. The front-end's IR evaluator
-  test and the JIT's test replay them.
+- The vector generator produces test cases per encoding class, with edge values and random states, and runs each
+  single-step against the two instruction oracles, Unicorn (in-process) and QEMU (over its gdbstub). It compares
+  registers, flags, and memory writes, and shrinks a failing case. Until the rebuild has its own generator, the
+  legacy one is the reference.
+- Agreeing outcomes become vectors in the SingleStepTests style, add-only. The front-end's tests and the code
+  generator's tests replay them.
 - The vector generator stores a disagreement on its own and queues it for a hardware capture; a hardware capture decides.
 
 ### L2, a core's exceptions

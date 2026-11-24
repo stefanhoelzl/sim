@@ -26,8 +26,8 @@ Find `## Topic: <t>` in `specs/backlog/*.md`. Show its backlog milestone, its `D
 any `(hold: <reason>)`. If no file has it, say that it is taken or merged.
 
 ## `milestone`: the backlog milestones of `specs/backlog/`
-One line per file in `specs/backlog/`: the backlog milestone, its goal, its `Depends on:` line, and how many topics and
-items are left.
+One line per milestone file in `specs/backlog/` (every file but `README.md`): the backlog milestone, its goal, its
+`Depends on:` line, and how many topics and items are left.
 
 ## `milestone <m>`: a backlog milestone of `specs/backlog/`
 Read `specs/backlog/<m>.md`. Show its goal and one line per topic, with its dependencies and item count.

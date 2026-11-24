@@ -27,17 +27,11 @@ Peripheral work the boot path still needs. Items that change a requirement's sta
 - `A-usart-subword-test`: the L3 test `usart_118_subword` of USART-118 (the same subword middleware in front of the USART in its harness), planned and deferred in legacy; spec pipeline (reactive-state 4.13b2 reconciler)
 
 ## Topic: firmware-suite
-Open steps of A-firmware-suite; legacy built the earlier ones:
-- S6: Zephyr latency_measure and thread_metric (human 2026-10-28).
-- S7: CMSIS-DSP kernels with reference outputs; Zephyr tests/arch/arm as fidelity regression tests (human 2026-10-28).
-- S8: harness for the Embassy and Zephyr driver tests: RAM loader (ELF entry in SRAM), RTT reader and defmt decoder,
-  loopback PD8-PD9/PE15-PE14, Zephyr tests/drivers/* build, arch.common.semihost --force-platform (human 2026-10-30
-  D-embassy-zephyr-drivers).
-- S9: Twister dependencies into env/python-requirements.lock, so the pinned environment needs no extra Python path
-  of its own (with the next env change; image and corpus rebuild about 25 min); CMSIS CoreValidation U585 memory-map
-  overlay, Target layer (human 2026-10-30).
-
 - `A-firmware-suite`: Zephyr samples for b_u585i_iot02a and STM32CubeU5 examples (FreeRTOS, HAL TIM/UART, CMSIS-DSP, mbedTLS), unmodified, pinned by hash, fetched by git and recorded in sources/manifest.toml; profiled as a set outside the speed baseline, one Zephyr and one CMSIS-DSP workload in gate statement 5 (tools/gate/perf-baseline.json); re-measure the speed items against it; decide S4 vs Zephyr boot (human 2026-10-26, 2026-10-28)
+- `A-firmware-suite-s6`: step S6 of A-firmware-suite (legacy built the earlier ones): Zephyr latency_measure and thread_metric (human 2026-10-28)
+- `A-firmware-suite-s7`: step S7 of A-firmware-suite: CMSIS-DSP kernels with reference outputs; Zephyr tests/arch/arm as fidelity regression tests (human 2026-10-28)
+- `A-firmware-suite-s8`: step S8 of A-firmware-suite: harness for the Embassy and Zephyr driver tests: RAM loader (ELF entry in SRAM), RTT reader and defmt decoder, loopback PD8-PD9/PE15-PE14, Zephyr tests/drivers/* build, arch.common.semihost --force-platform (human 2026-10-30 D-embassy-zephyr-drivers)
+- `A-firmware-suite-s9`: step S9 of A-firmware-suite: Twister dependencies into env/python-requirements.lock, so the pinned environment needs no extra Python path of its own (with the next env change; image and corpus rebuild about 25 min); CMSIS CoreValidation U585 memory-map overlay, Target layer (human 2026-10-30)
 
 ## Topic: memory-access
 - `bus-filter-enforcement` (hold: parked): bus-filter enforcement (GTZC/MPCBB) together with MPU enforcement (A-mpu-enforce, a backlog note only); trigger: the first firmware that enables the MPU (human 2026-10-28)

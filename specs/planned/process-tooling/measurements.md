@@ -1,7 +1,7 @@
 # Measurements: native builds and the gate
 
 Status: measurements of feature 2 (task 1: before; task 5: after), of feature 3 (task 8: the gate per tier), and of
-feature 4 (task 7: the instruction lines each agent loads), for
+feature 4 (task 7: the instruction lines each agent loads), and the milestone gate on the finished tree, for
 [native builds](native-builds.md) and [the gate in tiers](gate-tiers.md). Logs of task 1 are in
 `~/.cache/sim-dev/measure/` (`logs/<row>/`: `cargo.log`, `pre.txt`, `result.txt`, `cg.txt`; `scripts/run.sh`,
 `scripts/pair.sh`).
@@ -190,3 +190,10 @@ the feature lead, implementer, reviewer, and spike agent name).
 
 Every session loads 806 fewer lines at its start (872 to 66); an implementer 805 fewer (944 to 139), and 455 fewer
 counting what it reads first (944 to 489).
+
+## The gate on the finished tree
+| Run | Commit | Result | Wall |
+|---|---|---|---|
+| milestone gate, the finished tree | `913a3ef6f` | pass | 122 s |
+| feature gate, feature 4 | `adef7711a` | pass | 484 s, under a load of 20 |
+| feature gate, feature 5 | `4a93b4776` | pass | 157 s, under load |

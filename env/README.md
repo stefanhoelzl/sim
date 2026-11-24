@@ -7,7 +7,7 @@ image definition is in this directory.
 There is no CI. Everything runs locally, and no service, timer, or daemon stays running. Agents run on the host.
 Builds, tests, and gates run natively: `./x cargo` and `./x gate` each run in a systemd user scope of their own, with
 the tools that `./x tools` installs. The pinned podman container (`./x env`) runs only the firmware corpus build,
-`./x hw`, `./x vectors`, `./x bench`, and `./x perf`.
+`./x hw`, `./x vectors`, `./x bench`, `./x perf`, and `pdftotext`, which the skills run.
 
 ## Native builds
 - The scope gets the share of the machine a polite container gets: its memory cap without swap (`MemoryMax`), the

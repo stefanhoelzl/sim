@@ -85,7 +85,7 @@ Tests and coverage: see [testing](testing.md).
 - **No new debt:** what a change leaves imperfect inside its own files and scope gets its fix in that change, not
   reported as debt. Three exits only, each with its reason:
   - (1) **decision:** it needs a human decision, which goes to the human when caught and into the plan's open
-    decisions; the task waits only if the fix changes its design;
+    questions; the task waits only if the fix changes its design;
   - (2) **accepted spec or test:** it needs a change to an accepted peripheral spec or test, test vectors, golden
     outputs, or a register override; the implementer reports it, and a fresh reconciler decides;
   - (3) **outside scope:** it lies outside the task's files or scope; it leaves the change only with a backlog item

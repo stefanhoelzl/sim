@@ -13,6 +13,7 @@ mechanism, its target, the case list a fresh reviewer has read, and the study br
   shows it meets its target.
 - The design's section on the mechanism.
 - For a speed target, the `profile-performance` skill.
+- `FAILED_APPROACHES.md`: the dead ends, so the spike doesn't build one again.
 - The rules of `AGENTS.md` hold for you.
 
 ## How to work

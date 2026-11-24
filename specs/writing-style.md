@@ -37,7 +37,7 @@ file wins. Each rule names its check: (V) Vale, (G) another gate check, (R) the 
 
 Process docs (`specs/process/`, skills, and agents) follow the design kind, with roles as the actors. Generated
 pages (the CLI reference, the hardware matrix, the layer diagram, and benchmark tables) are never edited by hand;
-the reviewer compares them with their generator's output. (R)
+the gate compares them with their generator's output (statement 6). (G)
 
 ## Structure
 - Order a file from easy to complex: the header lines (`Status:` in planned designs only, `Crates:`,

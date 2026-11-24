@@ -36,8 +36,8 @@ must take, and you read results, not diffs or logs.
 6. **Oracle tests lines.** You write them, as `specs/process/README.md`, "The plan's form", says.
 7. **Merges and gates.** Hand the merger the task merges, the feature gate, and `./x mutants`, so their output
    stays out of your context. Then run the feature review with fresh reviewers and the merger's results as input.
-8. **The cheaper implementer's trial.** Per task, record the model, the gate failures, and the review findings; a
-   task that fails its gate twice goes to Opus.
+8. **The implementer's model.** Opus; small, well-specified tasks go to a cheaper model (Sonnet), and a task that
+   fails its gate twice goes to Opus.
 
 ## Briefs
 A brief states the goal, the worktree, the files, the tests, the boundaries, and the report format. An agent gets

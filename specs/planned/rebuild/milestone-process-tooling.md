@@ -107,7 +107,8 @@ Plan: specs/planned/process-tooling/cleanup.md
 
 ## Measured in this milestone
 The rows of feature 2, before and after; the gate's time per tier on the rebuilt tree; the number of instruction
-lines every agent loads before and after feature 4 (the map and the per-role guidelines).
+lines every agent loads before and after feature 4 (the map and the per-role guidelines). The rows are in
+[measurements.md](../process-tooling/measurements.md).
 
 ## Decisions
 - MT-Q1 (human): the human decides when `re-write` merges into `main`.

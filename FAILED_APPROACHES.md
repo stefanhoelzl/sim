@@ -119,7 +119,7 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   facts/lessons.md:293-295.
 - [process] **Paper review rounds to settle a mechanism.** Plans reached 14 to 21 drafts and plan holes stayed flat
   over 6 to 10 rounds; a spike in place of a third round found 12 real bugs (the process's rule on review ends
-  carries it). Source: facts/process.md:144-151, :212-214; decisions.md:346-347.
+  carries it). Source: facts/process.md:144-151, :212-214; decisions.md:345.
 
 ## Tests
 - [tests] **Loaders tested only against generated ELF fixtures.** Real linker output (Cube, Zephyr) has filesz-0
@@ -304,14 +304,14 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   specs/archive/reviews/2026-10-25-code-expansion.md at 922dd838)
 - [jit] **Cranelift as the JIT backend.** Compile cost 1.07 M Ir per block (regalloc2 alone 482 k) against 59 k for
   a 2.5 k-line own backend, whose code was also 2.5 to 6 % faster on compute rows; Cranelift is out (R29). Source:
-  spikes/backend.md:239, :300-302; decisions.md:100-107, :181-184.
+  spikes/backend.md:239, :300-302; decisions.md:96-103, :177-180.
 - [jit] [legacy] **Cranelift 0.136: a `preserve_all` function loses its return value.** Its epilogue restores the
   saved return register (x86-64 and aarch64), silently, with no verifier error; a `preserve_all` call with a result
-  works. Not reported upstream. Source: spikes/e2-slowpath.md:177-181, :196; decisions.md:92, :95.
+  works. Not reported upstream. Source: spikes/e2-slowpath.md:177-181, :196; decisions.md:88, :91.
 - [jit] [bench] **Copy-and-patch from Rust stencils.** Code 26 to 60 % slower than the own backend on compute rows,
   compile no cheaper (55.6 k against 56.8 k per block), 64 k stencils, 4 min extra build per profile; flags can't
   cross stencils, holes don't fold into immediates. Trap: LLVM assumes a static's address is nonzero, so a hole of 0
-  folds wrongly. Source: spikes/stencil.md:9-12, :39-45, :189-201, :240; decisions.md:176-182.
+  folds wrongly. Source: spikes/stencil.md:9-12, :39-45, :189-201, :240; decisions.md:172-178.
 - [jit-hot-path] **A per-enter store of a constant address** (the unlinked stub) into the frame cost +2.27 % on
   unchained dispatch: keep such addresses in constant slots of the entry table. Storing process-wide adapter
   addresses on every enter cost +3.4 %: set them once at frame creation. [legacy] Cranelift 0.136 emits
@@ -360,21 +360,21 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
 - [jit] **Learning a speculated site flushes the whole code cache.** Each learned site in flash flushed the whole
   cache (13 flushes in two iterations), which looked like a steady-state recompile (F 206 k against 21 k).
   Invalidate only the learning site's unit, or learn a unit's sites in one batch; measure past the learning phase.
-  Source: spikes/core.md:285-289; decisions.md:363-365; spikes/mmio.md:219-220.
+  Source: spikes/core.md:285-289; decisions.md:359-361; spikes/mmio.md:219-220.
 - [jit] **A guard learned only at misses** never learns words that don't expire: carry sites from the interpreter.
   Source: spikes/mmio.md:221-222.
 - [jit-hot-path] **Fewer instructions without fewer cycles: a memory-form budget compare.** `cmp qword [rdi+B], imm;
   jl` doesn't macro-fuse on Zen 4, so native's Ir gain didn't reach the cycles; removing `setcc`/`movzx` pairs cut
   3.5 % of instructions but raised cycles 5 % in one run (unsettled). Check cycles on a quiet host before keeping an
-  Ir-only win. Source: spikes/backend.md:386-402; decisions.md:113-115.
+  Ir-only win. Source: spikes/backend.md:386-402; decisions.md:109-111.
 - [jit] **Dropping the interpreter tier.** Native compile at the first execution costs +58 to +64 % at start-up;
   compiling on a worker while the execution thread waits equals a main-thread compile at the second execution (no
   gain without compile-ahead); without the interpreter the loop-region former is gone (+15 to +41 % steady) or needs
-  counters in compiled code (+4 to +7 %). Source: spikes/startup.md:13-27; decisions.md:569-576.
+  counters in compiled code (+4 to +7 %). Source: spikes/startup.md:13-27; decisions.md:565-572.
 - [jit] **Static whole-image translation.** Dropped (human): an image holds data, and code runs from RAM and gets
-  overwritten; compile-ahead goes through the normal units only. Source: decisions.md:583-585.
+  overwritten; compile-ahead goes through the normal units only. Source: decisions.md:579-581.
 - [jit] **Poll fast-forward and loop-pattern detection.** A heuristic (R9); cross-instruction optimizations only for
-  patterns proven common, exact on a miss, with their own oracle (R18). Source: decisions.md:45-46, :67-71.
+  patterns proven common, exact on a miss, with their own oracle (R18). Source: decisions.md:41-42, :63-67.
 - [jit-hot-path] **A per-access occupancy check for a rare condition** cost 24 Ir per action store (p4 +1.85 %):
   rare conditions go into the route's answer, at zero cost on the hit. Source: facts/lessons.md:162-164.
 
@@ -396,7 +396,7 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
 - [jit-hot-path] **Packed NZCV and a QEMU-style lazy operand record on x86-64.** Packed saves 0 to 1 instructions
   per full write and loses 4 to 5 per NZ or NZC write (crc32 about +9 %); the operand record stores as many words as
   today and can't hold a partial update. Packed is an arm64 question. Source: spikes/flags.md:28-31, :195-211;
-  decisions.md:256-258.
+  decisions.md:252-254.
 
 ## Hot data layout
 - [jit-hot-path] **A third variant next to a `NonZeroU32` payload loses the niche.** In a hot key enum
@@ -510,7 +510,7 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   loop spin (a hang); an access at s runs before the steps of s, so a step is visible from s + 1. Source:
   spikes/dma.md:158-159.
 - [machine] **Splitting one single-core machine across threads** doesn't pay (thin evidence): offload translation
-  and host I/O instead. Source: decisions.md:600-601; R15 at :55-57.
+  and host I/O instead. Source: decisions.md:596-597; R15 at :51-53.
 - [machine] [bench] **Logging every slow access for replay**: 3.7 to 7.3 % on the MMIO rows. Source:
   facts/lessons.md:165.
 - [machine] [bench] **A posted store that copies the state.** 6.5 k Ir in one form, 59 k in a later one (`memcpy`
@@ -543,7 +543,7 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   interrupt; convert once per change of the clock. Source: facts/lessons.md:62-64.
 - [periph] [time] **Timeline forms for discrete state.** `Step`, `Flag`, `Latch`, `Delayed`, and a
   register-composition builder went (R43): discrete changes are fields with triggers; only a running count and what
-  derives from it is a timeline. Source: decisions.md:399-405.
+  derives from it is a timeline. Source: decisions.md:395-401.
 
 ## Core and exceptions
 - [core] [machine] **Splitting the core's exception state into peripherals.** Before splitting a tightly coupled unit
@@ -567,7 +567,7 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
 - [periph] [core] **Interest keyed on "line disabled" loses pulses.** Skipping an output whose only consumer is a
   disabled interrupt line drops a pulse that rises and falls while disabled; a disabled Arm interrupt still pends on
   it. Interest may be off only while the interrupt is pending and inactive, or the producer answers "rose since t".
-  Source: spikes/core.md:279-283; decisions.md:366-368, :383-384; spikes/mmio.md:70-71, :183-187.
+  Source: spikes/core.md:279-283; decisions.md:362-364, :379-380; spikes/mmio.md:70-71, :183-187.
 - [core] [bench] **In-run exception stops: an ungated hook and a partial compiled entry.** The hook's call, not gated
   before building the bus context, cost +0.43 k per interrupt with the switch off; WFI alone loses 0.1 k; a compiled
   entry covering only the no-fault path is a second mechanism. Source: spikes/irq.md:24-28, :36-38, :280-281.
@@ -618,16 +618,16 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
 - [periph] [machine] **A cap at the handlers' last write masks is unsound.** Capping a served value by the last write
   masks of the handlers misses a handler whose writes depend on its data (the core spike's cap case 21 fails under
   it). Cap by static may-write sets derived from each handler's body. Source: spikes/core.md:17-18, :65-66;
-  decisions.md:306, :341-342.
+  decisions.md:302, :337-338.
 - [jit-hot-path] [periph] **Forcing served words into the run deadline ("idea 2").** Saves 4 Ir per read but costs a
   run exit per acting write that marks the word (net 1.4 Ir per poll), and gives wrong results for a word with a
-  state-dependent read effect (COUNTFLAG, WRAP). Source: spikes/mmio.md:130-141; decisions.md:239-240.
+  state-dependent read effect (COUNTFLAG, WRAP). Source: spikes/mmio.md:130-141; decisions.md:235-236.
 - [periph] [bench] **Memoization where each read follows a watched write.** Served values lose at one read per
   change: GPIO follow 762 against 534 Ir per access; break-even about 1.4 reads per change. Source:
   spikes/mmio.md:150-155, :163-166.
 - [periph] [bench] **A watched mark that scans the device's words**: 221 Ir per mark against 25 for a direct per-word
   expiry; precompute the field-to-words list (static dependents). Source: spikes/mmio.md:157-162;
-  decisions.md:237-238.
+  decisions.md:233-234.
 - [periph] [bench] **Unregistering an expired served copy at its first notification** cost +200 on the width row;
   never unregistering costs a notification per FIFO pop; mark at the first, unregister at the second. Source:
   spikes/core.md:270-273.
@@ -644,11 +644,11 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
 - [periph] [bench] **A per-operation loop over a model's width.** GPDMA has 1 526 cells; output arrays visited whole
   made s3_timdma +122 %: loop over what changed. Source: facts/lessons.md:191-193.
 - [periph] **A handler context whose only service is a `now()` token.** `Ctx`/`Now` (R37) had no service left once
-  the instant lived in the operation record; handlers are plain `&mut self` (R39). Source: decisions.md:273-276,
-  :319-320.
+  the instant lived in the operation record; handlers are plain `&mut self` (R39). Source: decisions.md:269-272,
+  :315-316.
 - [periph] **An open set of served-value forms.** R22 (forms addable anywhere) was superseded by R40.1: forms are
   closed in the framework; a behavior they can't compose becomes a new framework form with its brute-force oracle.
-  Source: decisions.md:324-325, :606-607.
+  Source: decisions.md:320-321, :602-603.
 
 ## Peripheral models: DMA
 - [periph] **Model-wide expiry of a DMA's words.** A `CTRL` write expired every channel's served words (+450 to
@@ -730,7 +730,7 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
 - [periph] **Declared write sets, and declared read sets per view.** Writers are hubs (one USART CR1 write changes
   20 of 34 cells), so writer-side declared sets fail; static declared read sets cost a narrowed context per view in
   the model API and were replaced by reads recorded while a view runs (R35). Source: facts/lessons.md:83-85;
-  decisions.md:259-267.
+  decisions.md:255-263.
 - [periph] [bench] **A read cache before the time model.** Memoization without expiry doesn't pay for the hot reads,
   which depend on time: the register image before the time layer was P1 +13.7 %, P4 +8.1 %, no row faster; every
   memo went "direct". Source: facts/lessons.md:86-88, :115-117.
@@ -772,7 +772,7 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
 - [tooling] **Editing by line number** with `sed -i` silently failed: use an exact-text edit. Host profiling with
   `perf` runs through `./x perf`; callgrind gives instruction counts. (A-machine-1a-β)
 - [tooling] **Python's tarfile `data` filter on the QEMU source** rejects an absolute symlink in the archive: unpack
-  with the `tar` filter. Source: decisions.md:636-637.
+  with the `tar` filter. Source: decisions.md:632-633.
 
 ## Builds and the environment
 - [env] **`./x env` doesn't inherit the caller's environment**: set variables inside (`./x env env VAR=x <cmd>`), or a
@@ -785,14 +785,14 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   `src/<file>/<inline>/`, not next to the file. (reactive-state phase 3)
 - [env] **`SCCACHE_BASEDIRS` for Rust (sccache 0.18)** does nothing: the Rust hash key includes the cwd, `CARGO_*`
   variables, and `OUT_DIR` as they are; base dirs apply to C and C++ only. Source:
-  specs/planned/process-tooling/spike-native-cache.md:47-53; decisions.md:487.
+  specs/planned/process-tooling/spike-native-cache.md:47-53; decisions.md:483.
 - [env] [bench] **A shared compiler cache across worktrees.** One shared sccache: 69 % hits, about 3 % saved; a fixed
   path per build: 100 % hits, 10 % (dev) and 15 % (gate) saved, because 216 test, bin, bench, and proc-macro units
   link and are never cached; Unicorn's cmake runs without a launcher. Plain native cargo without sccache (R50).
-  Source: specs/planned/process-tooling/spike-native-cache.md:21-46, :62-65, :100-106; decisions.md:485-492.
+  Source: specs/planned/process-tooling/spike-native-cache.md:21-46, :62-65, :100-106; decisions.md:481-488.
 - [env] [tooling] **An sccache server started by plain cargo** starts in the agent's own cgroup (no cap, no nice) and
   lives until its idle timeout; a socket under `target/` fails on a fresh tree. Source:
-  specs/planned/process-tooling/spike-native-cache.md:74-82; decisions.md:479-481.
+  specs/planned/process-tooling/spike-native-cache.md:74-82; decisions.md:475-477.
 
 ## Driver-module firmware and hardware tests
 - [hw] [tests] [gate] **nextest filters for a binary that doesn't exist yet** (`binary(props)`) fail with "no binary

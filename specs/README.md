@@ -10,6 +10,12 @@ faster-than-real-time execution. The framework is generic over the core ISA and 
 (Cortex-M33) is the first implementation. Timing is instruction-accurate with a calibratable cost per instruction
 class, and everything firmware observes is exact against that time model and deterministic.
 
+## Reading paths
+- Working on the rebuild: [planned/rebuild/](planned/rebuild/README.md) (principles and decisions), then
+  [process/](process/README.md) and [architecture/](architecture/README.md).
+- Modeling the chip: [hardware/](hardware/), then [writing-style.md](writing-style.md) "Requirements in EARS".
+- Picking up work: [backlog/](backlog/README.md), then [../FAILED_APPROACHES.md](../FAILED_APPROACHES.md).
+
 ## Files
 - [hardware/](hardware/): what the chip does, independent of any implementation
   - [hardware/cortex-m33/](hardware/cortex-m33/README.md): Cortex-M33 reference notes
@@ -17,7 +23,11 @@ class, and everything firmware observes is exact against that time model and det
   - [hardware/stm32-periph/](hardware/stm32-periph/README.md): peripheral requirement specs, test plans, and
     conflict lists
   - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
-- [backlog/](backlog/): work no feature has taken, one file per milestone
+- [backlog/](backlog/README.md): work no feature has taken, one file per milestone
+- [planned/](planned/): designs that are agreed but not built
+  - [planned/rebuild/](planned/rebuild/README.md): the rebuild's principles, decisions, and evidence
+  - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and
+    tooling milestone
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
