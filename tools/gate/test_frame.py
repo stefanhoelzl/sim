@@ -29,8 +29,11 @@ The registry, in `tools/gate/gate.py`:
   called with the tier string and the run's `Change`. It returns either `Skip(reason)` or a run spec: a callable
   `run(log)` that takes the `pathlib.Path` of the check's log file, `LOGS / f"{statement:02}-{name}.log"`, and
   returns `(ok, detail)`. An exception in `run` fails that check; the other checks still run.
-- `tools/gate/checks/legacy_wrapped.py` wraps today's twelve statements unchanged, one check each, with today's
-  names; its `covers` runs each of them at every tier (the docs-only skip goes).
+- The registered checks under `tools/gate/checks/` (today's statements wrapped in `legacy_wrapped.py`, and the
+  checks later tasks add) cover every one of the twelve gate statements, each by at least one check. The docs-only
+  skip goes: on a change of a switched-on docs file only, every check of statements 9 and 12 runs at every tier,
+  except where the design's tier table lets one skip (`DOCS_SKIPS`: the doctests cover only the touched crates at
+  the task tier).
 
 The command, `gate.main(argv)`, with `argv` the arguments after the program name:
 - `--tier task|feature|milestone` is required; a missing or unknown tier is one line on stderr starting `gate: `
@@ -66,7 +69,7 @@ import contextlib, importlib, importlib.machinery, importlib.util, io, json, os,
 import textwrap, types, unittest
 from unittest import mock
 
-import gate
+import docs, gate
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 loader = importlib.machinery.SourceFileLoader("x_script", str(ROOT / "x"))
@@ -75,8 +78,9 @@ x = importlib.util.module_from_spec(spec)
 loader.exec_module(x)
 
 GB = 10**9
-TODAY = [(1, "build"), (2, "tests"), (3, "firmware"), (4, "coverage"), (5, "speed"), (6, "generated"), (7, "lints"),
-         (8, "layers"), (9, "docs"), (10, "licenses"), (11, "unused-deps"), (12, "style")]
+STATEMENTS = range(1, 13)  # the gate statements (specs/process/README.md, "The gate")
+DOCS_STATEMENTS = (9, 12)  # the statements whose checks cover docs: doc examples and links, Vale
+DOCS_SKIPS = {"task": {"doctests"}}  # by tier, the docs checks the tier table lets skip on a change of docs only
 WAIT = 300  # seconds a test waits for a process it started
 
 
@@ -335,22 +339,28 @@ class RegistryTest(GateCase):
         self.module("c", '"three", 3')
         self.assertEqual([c.name for c in gate.checks()], ["one", "three"])
 
-    def test_todays_statements_are_wrapped_as_checks(self):
+    @staticmethod
+    def registered():
         with mock.patch.object(gate, "CHECKS_DIR", ROOT / "tools/gate/checks"):
-            checks = gate.checks()
-        self.assertEqual([(c.statement, c.name) for c in checks], TODAY)
+            return gate.checks()
 
-    def test_the_wrapped_checks_run_at_every_tier_also_on_a_docs_only_change(self):
-        self.write("docs/a.md", commit=True)
-        c = self.compute()
-        with mock.patch.object(gate, "CHECKS_DIR", ROOT / "tools/gate/checks"):
-            checks = gate.checks()
-        self.assertEqual(len(checks), len(TODAY))
+    def test_every_statement_is_covered_by_a_registered_check_in_statement_order(self):
+        statements = [c.statement for c in self.registered()]
+        self.assertEqual(sorted(set(statements)), list(STATEMENTS), "each statement has at least one check")
+        self.assertEqual(statements, sorted(statements), "the checks run in statement order")
+
+    def test_the_docs_checks_run_on_a_docs_only_change(self):
+        doc = docs.vale_files(str(ROOT))[0]  # a docs file of the repository that .vale.ini switches on
+        c = types.SimpleNamespace(paths=[doc], docs=[doc], base=self.start, plans=("p.md",))
+        checks = [check for check in self.registered() if check.statement in DOCS_STATEMENTS]
+        self.assertEqual({check.statement for check in checks}, set(DOCS_STATEMENTS))
         for tier in ("task", "feature", "milestone"):
             for check in checks:
+                if check.name in DOCS_SKIPS.get(tier, ()):
+                    continue
                 with self.subTest(tier=tier, check=check.name):
                     spec = check.covers(tier, c)
-                    self.assertNotIsInstance(spec, self.change.Skip)
+                    self.assertNotIsInstance(spec, self.change.Skip, getattr(spec, "reason", ""))
                     self.assertTrue(callable(spec))
 
 
