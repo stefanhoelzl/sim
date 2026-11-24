@@ -810,8 +810,10 @@ class StartRelay:
 
 def gate_code(args=()):
     """`./x gate ARGS`: tools/gate/gate.py with ARGS natively, in a scope of its own (gate_command); its exit code
-    (scope_code). The firmware check computes the corpus key itself (checks/firmware.py)."""
+    (scope_code), with Unicorn's .pc linked as for `./x cargo` (link_unicorn_pc). The firmware check computes the
+    corpus key itself (checks/firmware.py)."""
     unit = new_unit("gate")
+    link_unicorn_pc(ROOT, CACHE)
     return scope_code(gate_command(list(args), unit), unit, "gate")
 
 

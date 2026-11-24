@@ -23,6 +23,7 @@ class MergeTest(unittest.TestCase):
         git(base, "init", "-q", "--bare", "-b", "main", str(self.origin))
         git(base, "clone", "-q", str(self.origin), str(self.work))
         git(self.work, "checkout", "-q", "-b", "main")
+        (self.work / ".gitignore").write_text("target/\n")  # as the real repository: the gate links into target/
         self.commit(self.work, "a.txt", "start")
         git(self.work, "push", "-q", "origin", "main")
         git(self.work, "checkout", "-q", "-b", "topic")
@@ -229,6 +230,21 @@ class MergeTest(unittest.TestCase):
 
 
 class CommandsTest(unittest.TestCase):
+    def test_the_gate_links_the_unicorn_pc_before_it_runs(self):
+        """As `./x cargo` does (test_native.py), so the gate's cargo finds Unicorn's .pc."""
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        calls = mock.Mock()
+        calls.Popen.return_value.wait.return_value = 0
+        calls.Popen.return_value.poll.return_value = 0
+        with mock.patch.object(x, "link_unicorn_pc", calls.link_unicorn_pc), \
+                mock.patch.object(x.subprocess, "Popen", calls.Popen), \
+                mock.patch.object(x, "gate_command", lambda args, unit: ["gate", *args]):
+            self.assertEqual(x.gate_code(["--tier", "milestone"]), 0)
+        calls.link_unicorn_pc.assert_called_once_with(x.ROOT, x.CACHE)
+        names = [c[0] for c in calls.mock_calls]
+        self.assertLess(names.index("link_unicorn_pc"), names.index("Popen"))
+
     def test_the_commands_of_the_design(self):
         words = {line.split()[1] for line in x.__doc__.splitlines() if line.startswith("  ./x ")}
         self.assertEqual(words, {"env", "hw", "tools", "cargo", "gate", "test-tools", "merge", "mutants", "corpus",
