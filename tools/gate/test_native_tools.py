@@ -606,7 +606,8 @@ class ToolsCommandTest(unittest.TestCase):
             x.main()
 
     def outside_dl(self):
-        return [p.name for p in self.base.iterdir() if p.name != "dl"]
+        """What CACHE holds besides the downloads and the test's own fake versions.toml."""
+        return [p.name for p in self.base.iterdir() if p.name not in ("dl", self.cache.versions.name)]
 
     def test_every_native_tool_is_reachable_from_bin(self):
         self.run_tools()
