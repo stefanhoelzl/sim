@@ -43,8 +43,12 @@ Pinned in the image:
 - Unicorn, pinned through `Cargo.lock`;
 - Renode;
 - Playwright and Chromium;
-- valgrind, for callgrind;
+- valgrind, for callgrind in container runs;
 - picotool, for flashing the driver-module firmware through its reset interface.
+
+The speed check (gate statement 5) and `./x perf-baseline` run natively, with the host's valgrind, which no file pins.
+The baseline records the valgrind version that measured it, and the speed check fails with a valgrind of another
+version until `./x perf-baseline` recaptures it.
 
 A version bump is its own piece of work, and a toolchain update recaptures the speed baseline with `./x perf-baseline`.
 

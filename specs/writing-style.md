@@ -71,7 +71,7 @@ the reviewer compares them with their generator's output. (R)
   `./x gate`. (R)
 - Every `CamelCase`, `snake_case()`, and `a::b` name in backticks in `specs/architecture/` exists in the code;
   commands, registers, and paths are exempt. (R)
-- In rustdoc, link a code name instead: [`Block`]. A broken doc link fails the gate. (G)
+- In rustdoc, link a code name instead: [`Block`]. The reviewer checks that every doc link resolves. (R)
 
 ## Design in rustdoc
 - Design that concerns one crate lives in that crate's rustdoc. The crate-level text is `crates/<crate>/README.md`,

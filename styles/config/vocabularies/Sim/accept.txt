@@ -281,6 +281,7 @@ denormals
 dev
 doctest
 doctests
+durations
 dynarmic
 edn
 embedder
