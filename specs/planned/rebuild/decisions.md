@@ -7,6 +7,9 @@
 - R57 (human, 2026-11-24): the gate reads the allow-lists (coverage exemptions, boot set) from the working tree and
   flags every change to them in its summary ("allow-list changes"), instead of reading them from the base; this
   removes the bootstrap problem of a first or moved list. The base bug of the wrapped checks is fixed too.
+- Feature 3 task 6 rulings (lead): the corpus manifest-failure check of statement 3 goes (the corpus builder already
+  refuses a rejected build's manifest; one mechanism); the generated-files check restores every path git sees
+  changed plus the outputs (the gate leaves the tree as it found it).
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
