@@ -6,9 +6,8 @@
   evidence. The process-and-tooling milestone (R45, R46) is done; its process and most of its tooling are replaced by
   R65. Not merged into main (R64). The tag legacy-final exists locally. The ten study/rebuild-* branches stay.
 - Open questions for the human: none; the merge into main waits for the human (MT-Q1).
-- Next step (R65): the lean process is in specs/process/README.md and the tooling change in
-  planned/lean/proposal.md, built as one commit; measure it with facts/session-timing.py from 2026-11-24 18:40 UTC,
-  then the human picks the next milestone.
+- Next step (R66): the milestone cortex-m-core (specs/planned/cortex-m-core/); feature 1's design note
+  (framework-core.md) goes to the design read, then to its author.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
@@ -707,5 +706,30 @@
   per milestone; Unicorn's version is pinned in env/versions.toml and the legacy `l1` tool is built once from the tag
   legacy-final ("why not also use a cached version?"). The design read (one fresh reviewer, 10 findings) was folded
   in without a second read.
+- R66 (human, 2026-11-24, the next milestone): a Cortex-M core that runs the compute benchmarks at 160 MHz
+  (specs/planned/cortex-m-core/). Crates: `sim` (time, memory regions, the IR, the `Isa` and `Executor` traits),
+  `sim-engine-interpreter` (later `sim-engine-jit` beside it), `sim-isa-armv8m` (the architecture, everything
+  DDI0553 defines), `sim-model-cortex-m` (the implementation, everything the M33 TRM adds); the source document of a
+  behavior decides its crate. The IR: `u32` temporaries and slots (the pc a slot), 17 computing ops chosen by "the host
+  does it in one instruction and composing it costs many ops", `Load`, `Store`, `Charge`; units are graphs of guest
+  instructions with `Branch` inside, `Goto` and `Sync` out; system instructions lower to slot writes, halting and
+  sleeping are an execution-state slot. In the discussion: no CLI and no semihosting yet (tests read the state);
+  integer only, Embench with soft float; a clean design first, the author may copy from legacy where it fits; the
+  competitor benchmark against QEMU, Renode, and Unicorn is part of the milestone (`./x bench`, Renode back in
+  `./x tools`).
+  The model layer (ports, connections, several active models) is not built and gets no target picture: it is
+  designed milestone by milestone from the first peripheral on, each step measured; the discussion's sketch (typed
+  ports `Value<T>`, `Stream<T>`, `Request<Req, Resp>`, handlers per port, domains, bounds) is not a decision.
+  Feature 1's design read (14 findings, one large) answered by the human: `sim::Core<I>` holds the ISA (with its
+  costs), its registers (`Isa::State: Registers`), the `AddressSpace`, and the budget; `Executor::run(&mut self, &mut
+  Core<I>)`, the executor owning its cache; `Isa::translation_key` and `translate(&impl Code, key)`, `Code::fetch(addr,
+  width)`; the L1 vectors that count are the integer ones without an exception outcome; code only from read-only
+  regions is this milestone's limit; no op-mix recording; the competitor metrics are host instructions and the
+  real-time factor, counted between the benchmark's own triggers, one run each.
+  Feature 1's diff read (one large finding) answered by the human: the pc is no slot but a field of `CoreState` beside
+  the words, which the IR can't name (reads are constants, only `Goto` and `Sync` set it), changing "the pc a slot"
+  above; the speed check joins the gate with feature 4's benchmarks; the author's "tests" commit held the whole
+  implementation with seeded defects, accepted with expected outcomes per conformance case as the remedy.
+
 ## Open
 None.

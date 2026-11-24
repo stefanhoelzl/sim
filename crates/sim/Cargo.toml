@@ -1,0 +1,24 @@
+[package]
+name = "sim"
+description = "The simulator's framework core: time, the address space, the IR and its unit builder, the ISA and executor traits, the core and its cycle budget, the translation cache, and the executor conformance suite."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+# The executor conformance suite (`sim::conformance`): executor crates enable it as a dev-dependency.
+conformance = []
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+# The unit tests check the conformance suite's reference against each case's expected outcome.
+sim = { workspace = true, features = ["conformance"] }
+num-bigint.workspace = true
+proptest.workspace = true
+trybuild.workspace = true
+
+[lints]
+workspace = true

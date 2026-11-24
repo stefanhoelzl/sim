@@ -1,0 +1,27 @@
+error: lifetime may not live long enough
+  --> tests/compile/fail/label_leaves_unit.rs:20:13
+   |
+18 |       let _ = Unit::<R>::build(header, |_, outer| {
+   |                                         - has type `&mut UnitBuilder<'1, R>`
+19 |           Unit::<R>::build(header, |u, inner| {
+20 | /             u.define(inner, |i| {
+21 | |                 let one = i.constant(1);
+22 | |                 i.branch(one, outer);
+23 | |             });
+   | |______________^ argument requires that `'1` must outlive `'static`
+   |
+help: consider adding 'move' keyword before the nested closure
+   |
+26 |         .map(move |_| ())
+   |              ++++
+
+error[E0521]: borrowed data escapes outside of closure
+  --> tests/compile/fail/label_leaves_unit.rs:22:17
+   |
+18 |     let _ = Unit::<R>::build(header, |_, outer| {
+   |                                          ----- `outer` declared here, outside of the closure body
+19 |         Unit::<R>::build(header, |u, inner| {
+   |                                   - `u` is a reference that is only valid in the closure body
+...
+22 |                 i.branch(one, outer);
+   |                 ^^^^^^^^^^^^^^^^^^^^ `u` escapes the closure body here

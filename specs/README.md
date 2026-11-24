@@ -29,6 +29,8 @@ class, and everything firmware observes is exact against that time model and det
   - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and
     tooling milestone
   - [planned/lean/](planned/lean/proposal.md): the lean process and tooling that replaced it (R65)
+  - [planned/cortex-m-core/](planned/cortex-m-core/README.md): the milestone of a Cortex-M core running the compute
+    benchmarks at 160 MHz (R66)
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines

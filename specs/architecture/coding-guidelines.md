@@ -138,7 +138,9 @@ Tests and coverage: see [testing](testing.md).
 
 ## Runtime hygiene
 - No allocation on a hot path. The change that builds a hot path names it here and adds its counting-allocator
-  test (`allocation-counter`), which fails on the first allocation in steady state.
+  test (`allocation-counter`), which fails on the first allocation in steady state. The hot paths:
+  - the interpreter's run loop (`sim-engine-interpreter`): translated units run from its cache with its temporaries
+    reused; the test is `the_steady_state_allocates_nothing` in `crates/sim-engine-interpreter/tests/conformance/`.
 - Tracing via `tracing`, compiled out when turned off; peripheral models report warnings through the framework, not
   through logging.
 

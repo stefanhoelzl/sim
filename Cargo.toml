@@ -1,0 +1,83 @@
+# The simulator's Cargo workspace (specs/planned/cortex-m-core/framework-core.md). The driver-module firmware in
+# `hardware/fw` is a workspace of its own; `legacy/` is reference only and in no workspace.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+
+# The data `./x gate`, `./x check`, and `./x mutants` read of this workspace (tools/gate/workspace.py). Every member is
+# a host crate with tests. `sim` is the one mutant group: the interpreter's tests run the conformance suite, so they
+# count for its mutants. The interpreter is in no group (specs/architecture/testing.md "Mutation testing").
+[workspace.metadata.gate.mutant-groups.sim]
+crates = ["sim"]
+test-packages = ["sim", "sim-engine-interpreter"]
+
+# The lint tables are hardware/fw/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root
+# clippy.toml's lists and limits apply too.
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+# Dead code is an error; `pub` only where another crate needs it (coding-guidelines.md, "Design quality").
+dead_code = "deny"
+unreachable_pub = "deny"
+missing_debug_implementations = "deny"
+# An unsafe fn body is not an implicit unsafe block: each unsafe operation sits in its own `unsafe {}` with a SAFETY comment.
+unsafe_op_in_unsafe_fn = "deny"
+redundant_imports = "deny"
+redundant_lifetimes = "deny"
+unused_lifetimes = "deny"
+trivial_numeric_casts = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+# A panic in product code (panic!, unreachable!, unwrap, expect) is an `#[expect]` whose reason names its invariant:
+# `invariant-not-enforced: <id> (...)`.
+panic = "deny"
+unreachable = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+# Lint exceptions are `#[expect(.., reason = "..")]`, never `#[allow]` (coding-guidelines.md, "Lints").
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+todo = "deny"
+unimplemented = "deny"
+# Complexity limits (thresholds in clippy.toml; coding-guidelines.md, "Simple over clever").
+cognitive_complexity = "deny"
+too_many_lines = "deny"
+excessive_nesting = "deny"
+too_many_arguments = "deny"
+type_complexity = "deny"
+# Every unsafe block and unsafe impl carries a `// SAFETY:` justification (coding-guidelines.md, "unsafe").
+undocumented_unsafe_blocks = "deny"
+# ... and a SAFETY comment sits only where there is unsafe code to justify.
+unnecessary_safety_comment = "deny"
+clone_on_ref_ptr = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"
+semicolon_outside_block = "deny"
+if_then_some_else_none = "deny"
+too_long_first_doc_paragraph = "deny"
+
+[workspace.dependencies]
+sim = { path = "crates/sim" }
+thiserror = "=2.0.21"
+proptest = { version = "1", default-features = false, features = ["std"] }
+trybuild = "1"
+num-bigint = "0.4"
+allocation-counter = "0.8"
+
+# Property tests: optimized, with the invariant checks active. The gate builds them with
+# `cargo nextest run -P props --cargo-profile props`.
+[profile.props]
+inherits = "release"
+debug = false
+lto = false
+codegen-units = 16
+debug-assertions = true
+overflow-checks = true

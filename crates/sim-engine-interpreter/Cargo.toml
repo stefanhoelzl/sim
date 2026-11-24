@@ -1,0 +1,18 @@
+[package]
+name = "sim-engine-interpreter"
+description = "The interpreter, the first executor of the simulator: it walks the IR of each translated unit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+sim.workspace = true
+
+[dev-dependencies]
+sim = { workspace = true, features = ["conformance"] }
+proptest.workspace = true
+allocation-counter.workspace = true
+
+[lints]
+workspace = true
