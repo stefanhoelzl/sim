@@ -2,7 +2,7 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: feature 3 task 8 (the measurement). Tasks 1 to 7 done (87f115eed).
+- Running agents: feature 3 feature review (shares A, B, consistency). Tasks 1 to 8 done (02c786eb2).
 - R57 (human, 2026-11-24): the gate reads the allow-lists (coverage exemptions, boot set) from the working tree and
   flags every change to them in its summary ("allow-list changes"), instead of reading them from the base; this
   removes the bootstrap problem of a first or moved list. The base bug of the wrapped checks is fixed too.
@@ -26,6 +26,11 @@
   9ad447fef; the read found the root clippy.toml's bans untested (fixed 0386d5aad, accepted); thread_rng banned as
   the guidelines require (87f115eed: rand::thread_rng, rand::rngs::ThreadRng with allow-invalid, rand::rng). All
   tool tests pass natively (677, 94, 20). Next: task 8, the first real gate run, measured per tier.
+- Feature 3 task 8 done (measurements.md): task 63 s cold, 2 s warm; feature 168 s; milestone 93 s; 4.3 GiB peak;
+  6.2 GB disk (hardware/fw only). Findings: docs defects in the guidelines (14 legacy links, no
+  specs/architecture/README.md, 3 Vale alerts; feature 4); the invariants check reads the planned drafts; misleading
+  skip reasons (speed, cache-misses, wall-clock); the plans had no Oracle tests lines (the lead wrote them, 02c786eb2).
+  The disk floor stays 40 GB until CoreMark's root workspace is measured (lead, under R55).
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
