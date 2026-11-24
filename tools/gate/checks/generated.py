@@ -145,10 +145,14 @@ def execute(log, argv):
 
 def stop_group(proc):
     """Stop the process group PROC leads: PROC itself (mutants.terminate), then every member it left behind, also when
-    PROC has already ended; a group with no member left is no error."""
-    mutants.terminate(proc)
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(proc.pid, signal.SIGKILL)
+    PROC has already ended, or when a signal ends the wait of mutants.terminate; a group with no member left is no
+    error."""
+    try:
+        mutants.terminate(proc)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()  # the killed leader, reaped: no zombie stays in its group
 
 
 def run_one(log, name, generator):

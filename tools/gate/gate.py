@@ -341,12 +341,21 @@ def on_sigterm(signum, _frame):
 
 
 def main(argv):
-    """`./x gate ARGV`: the exit code; SIGTERM ends it through on_sigterm. A wrong argument, an unknown base, a failed
+    """`./x gate ARGV`: the exit code of run_gate. While it runs, SIGTERM ends it through on_sigterm; the handler
+    before it is back when it ends, however it ends."""
+    previous = signal.signal(signal.SIGTERM, on_sigterm)
+    try:
+        return run_gate(argv)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def run_gate(argv):
+    """The exit code of the gate run ARGV. A wrong argument, an unknown base, a failed
     git command, a logs directory that can't be made, malformed workspace data, and a full disk are one line on stderr,
     exit 1, before any check is asked and before a summary is written; a wrong argument also before the old summary is
     removed. A git command that fails after the checks is the same line, and no summary is written: the run has no
     result; so is a summary that can't be written."""
-    signal.signal(signal.SIGTERM, on_sigterm)
     args = arguments(argv)
     try:
         LOGS.mkdir(parents=True, exist_ok=True)

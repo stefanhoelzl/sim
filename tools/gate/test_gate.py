@@ -161,9 +161,23 @@ class FrameEdgeTest(RepoCase):
     and a git command that fails."""
 
     def test_sigterm_ends_the_run_through_system_exit_so_finally_blocks_run(self):
-        with mock.patch.object(gate.signal, "signal") as install, self.assertRaises(SystemExit):
+        seen = []
+
+        def run_gate(_argv):
+            seen.append(gate.signal.getsignal(gate.signal.SIGTERM))
+            return 0
+
+        def before(_signum, _frame):
+            """The handler of the test process before main."""
+
+        self.addCleanup(gate.signal.signal, gate.signal.SIGTERM, gate.signal.signal(gate.signal.SIGTERM, before))
+        with mock.patch.object(gate, "run_gate", run_gate):
+            self.assertEqual(gate.main(["--tier", "task"]), 0)
+        self.assertEqual(seen, [gate.on_sigterm])
+        self.assertIs(gate.signal.getsignal(gate.signal.SIGTERM), before, "the handler before main is back")
+        with self.assertRaises(SystemExit):
             gate.main(["--tier", "nonsense"])
-        install.assert_called_once_with(gate.signal.SIGTERM, gate.on_sigterm)
+        self.assertIs(gate.signal.getsignal(gate.signal.SIGTERM), before, "also when main ends by SystemExit")
         restored = []
         with self.assertRaises(SystemExit) as done:
             try:

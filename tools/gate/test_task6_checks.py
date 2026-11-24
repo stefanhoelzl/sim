@@ -162,6 +162,16 @@ class GeneratedRestoreTest(tg.GeneratedCase):
         self.assertEqual(self.tree(), before)
         self.assertGroupGone(group())
 
+    def test_a_signal_during_the_stop_of_the_leader_still_kills_the_group(self):
+        group = self.generator_group('echo half > crates/sp-core/src/regs.rs\nsleep 30 &\nwait\n')
+        before = self.tree()
+        with mock.patch.object(self.module, "GENERATOR_TIMEOUT", 0.5), \
+                mock.patch.object(self.module.mutants, "terminate", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.run_check("task", ["specs/regs/a.toml"])
+        self.assertGroupGone(group())
+        self.assertEqual(self.tree(), before)
+
     def test_a_child_the_generator_leaves_behind_is_stopped(self):
         group = self.generator_group("cat specs/regs/*.toml > crates/sp-core/src/regs.rs\nsleep 30 &\nexit 0\n")
         ok, detail = self.run_check("task", ["specs/regs/a.toml"])
