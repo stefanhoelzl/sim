@@ -2,8 +2,8 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: feature 3: task 3 in worktree ../../f3-t3 (branch
-  wip/f3-t3) and task 5 in ../../f3-t5 (wip/f3-t5), both from fae64b6eb, to merge and remove after their reviews.
+- Running agents: feature 3 test writers of tasks 4 and 6 (main worktree). Tasks 1, 2, 3, 5 done and merged
+  (03858e2e7); worktrees removed.
 - R57 (human, 2026-11-24): the gate reads the allow-lists (coverage exemptions, boot set) from the working tree and
   flags every change to them in its summary ("allow-list changes"), instead of reading them from the base; this
   removes the bootstrap problem of a first or moved list. The base bug of the wrapped checks is fixed too.
