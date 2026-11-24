@@ -4,7 +4,7 @@
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
 - Running agents: the feature lead of feature 5 (plan specs/planned/process-tooling/cleanup.md, its tasks running).
   Features 1 to 4 done (feature 4: gate passed at adef7711a, plan done at 231d90954).
-  Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
+  The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
