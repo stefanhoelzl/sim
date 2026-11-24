@@ -4,9 +4,9 @@ Phase 0 deliverable: every SVD peripheral instance, which corpus firmware
 touches it (static analysis), and whether v1 models it, stubs it (default Stub), or ignores it.
 
 - Data: `inventory.toml` (generated, machine-readable: windows, IRQs, priority, per-ELF evidence).
-- Script: `tools/inventory/analyze.py` (rerun command in its docstring; it regenerates the
-  `inventory.toml` and the GENERATED section of this file; the priority decisions live in its
-  `PRIORITY_TABLE`).
+- Script: `legacy/tools/inventory/analyze.py` (rerun command in its docstring; it regenerates the
+  `inventory.toml` and the GENERATED section of legacy's copy of this file, in
+  `legacy/crates/sim-board-stm32u585/spec/ref/`; the priority decisions live in its `PRIORITY_TABLE`).
 - Sources: `SVD STM32U585 v2.1` (manifest id `stm32u585-svd-dfp-3.2.0`), RM0456 Rev 7 (`rm0456-r7`)
   §2.3.2 Table 6 "Memory map and peripheral register boundary addresses" (pp.144-149) for window
   sizes, §22.3 Table 186 "STM32U5 series vector table" (pp.913-917) for IRQ corrections; corpus
@@ -123,7 +123,7 @@ below. They get the default Stub when mapped, like any unlisted peripheral.
 
 ## Generated tables
 
-<!-- BEGIN GENERATED (tools/inventory/analyze.py) -->
+<!-- BEGIN GENERATED (legacy/tools/inventory/analyze.py) -->
 Acceptance ELFs (6): `zephyr/sample.basic.helloworld`, `stm32cubeu5/GPIO_IOToggle`, `stm32cubeu5/GPIO_EXTI`, `stm32cubeu5/RCC_ClockConfig`, `stm32cubeu5/Templates_LL`, `stm32cubeu5/CRYP_AES_GCM`.
 Test corpus ELFs: 102 (cmsis6 4, embassy 18, zephyr 80).
 

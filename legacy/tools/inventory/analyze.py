@@ -11,7 +11,7 @@ so copy it in first:
     mkdir -p ~/.cache/sim-dev/cache/scratch/inventory
     cp ~/.cache/sim-dev/sources/keil-stm32u5xx-dfp-3.2.0-extract/CMSIS/SVD/STM32U585.svd \\
        ~/.cache/sim-dev/cache/scratch/inventory/
-    ./x env python3 -I tools/inventory/analyze.py \\
+    ./x env python3 -I legacy/tools/inventory/analyze.py \\
         --svd /cache/scratch/inventory/STM32U585.svd \\
         $(./x corpus --keys | awk '{print $2}')
 
