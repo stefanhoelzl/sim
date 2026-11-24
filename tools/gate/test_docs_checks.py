@@ -18,7 +18,7 @@ a failing `detail` is one line naming the first finding.
 | `diagrams` | 9 | every tier, the whole worktree: the characters of every `text` block (`docs.diagram_findings`) |
 | `vale` | 12 | task and feature: the switched-on docs files (`docs.vale_files(ROOT)`) among `change.docs`, or all of them when `change.paths` holds `.vale.ini` or a path under `styles/`; milestone: all of them. No file to check: `Skip` |
 | `tool-tests` | 2 | task: when `change.paths` holds a tool input (`x`, `corpus/build.py`, `bench/build.py`, `.vale.ini`, `clippy.toml`, `deny.toml`, or a path under `tools/`, `.config/`, or `styles/`), else `Skip`; feature and milestone: always |
-| `oracle-tests` | 2 | task and feature: always, `oracle.check(ROOT, change.plans, change.base, tier)`; milestone: always, with `change.plans` the milestone's files (`--plan`); without one the run fails with the detail `no milestone file`, so no milestone gate passes without its oracle check |
+| `oracle-tests` | 2 | every tier: always, `oracle.check(ROOT, change.plans, change.base, tier)`, with `change.plans` the feature plan at the task and feature tiers and the milestone's files at the milestone tier (`--plan`, required at every tier, R58); without one the run fails with the detail `no --plan`, so no gate passes without its oracle check |
 
 - `vale` runs `docs.vale_check(ROOT, files, home, binary)` with the native installation: `binary` is
   `~/.cache/sim-dev/bin/vale` and `home` is `~/.cache/sim-dev/vale` (its `styles/Google/` and
@@ -28,7 +28,11 @@ a failing `detail` is one line naming the first finding.
 - `tool-tests` runs every argv of `x`'s `tool_test_argvs(ROOT, ())`, the discovery `./x test-tools` uses, with the
   working directory ROOT, each to its end; it passes when every one exits 0, and a failing detail names the test
   directory that failed.
-- `oracle-tests` passes when `oracle.check` returns no failure; the detail is the first failure (test_oracle.py).
+- `oracle-tests` passes when `oracle.check` returns no failure, with a detail that names how many `Oracle tests:`
+  lines it checked, as `<N> line` or `<N> lines` (at the milestone tier, the lines of the plans the milestone's files
+  list); a failing detail is the first failure (test_oracle.py), such as `no oracle tests in <plan>`.
+- `x`'s `native_tools(versions)` selects `vale` from the versions.toml at `versions`; the test reads the fixture
+  testdata/native/versions.toml, never the live env/versions.toml.
 
 Tests run on temporary git repositories with fixture Markdown, a fake `vale` (a shell script that records its arguments
 and prints the alerts a test gives it; no real Vale runs) under a temporary `HOME`, and temporary tool test modules.
@@ -40,6 +44,7 @@ import change as change_module
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MODULE = ROOT / "tools/gate/checks/docs.py"
+VERSIONS = pathlib.Path(__file__).resolve().parent / "testdata/native/versions.toml"  # a copy of env/versions.toml
 loader = importlib.machinery.SourceFileLoader("x_script", str(ROOT / "x"))
 spec = importlib.util.spec_from_loader("x_script", loader)
 x = importlib.util.module_from_spec(spec)
@@ -268,7 +273,7 @@ class ValeTest(Checks):
 class NativeValeTest(unittest.TestCase):
     def test_x_tools_installs_vale(self):
         self.assertIn("vale", x.NATIVE_TOOLS)
-        self.assertIn("vale", [d["name"] for d in x.native_tools(ROOT / "env/versions.toml")])
+        self.assertIn("vale", [d["name"] for d in x.native_tools(VERSIONS)])
 
 
 TOOL_INPUTS = ["x", "corpus/build.py", "bench/build.py", ".vale.ini", "clippy.toml", "deny.toml", "tools/gate/gate.py",
@@ -331,17 +336,37 @@ class OracleTestsTest(Checks):
         git(self.root, "commit", "-q", "-m", "plan")
         self.base = git(self.root, "rev-parse", "HEAD")
 
-    def test_task_and_feature_always_run(self):
-        for tier in ("task", "feature"):
+    def test_every_tier_always_runs(self):
+        for tier, plan in (("task", "plan.md"), ("feature", "plan.md"), ("milestone", "milestone.md")):
             with self.subTest(tier=tier):
-                self.assert_runs("oracle-tests", tier, a_change(plans=["plan.md"], base=self.base))
+                self.assert_runs("oracle-tests", tier, a_change(plans=[plan], base=self.base))
 
-    def test_the_milestone_tier_without_a_milestone_file_fails(self):
-        self.assert_fails_with("oracle-tests", "no milestone file", tier="milestone", change=a_change(base=self.base))
+    def test_every_tier_without_a_plan_fails(self):
+        for tier in TIERS:
+            with self.subTest(tier=tier):
+                self.assert_fails_with("oracle-tests", "no --plan", tier=tier, change=a_change(base=self.base))
 
-    def test_unchanged_oracle_tests_pass(self):
+    def test_unchanged_oracle_tests_pass_naming_how_many_lines_were_checked(self):
         ok, detail, _ = self.run_check("oracle-tests", "task", a_change(["src.rs"], ["plan.md"], self.base))
         self.assertTrue(ok, detail)
+        self.assertRegex(detail, r"(^|\D)1 line\b")
+
+    def test_the_detail_counts_every_line_checked(self):
+        self.write("plan.md", f"# Plan\n\nOracle tests: {self.tests} tools/t/test_a.py\n"
+                              f"Oracle tests: {self.tests} src.rs\n")
+        git(self.root, "commit", "-q", "-am", "a second line")
+        for tier, plan in (("feature", "plan.md"), ("milestone", "milestone.md")):
+            with self.subTest(tier=tier):
+                ok, detail, _ = self.run_check("oracle-tests", tier, a_change(["plan.md"], [plan], self.base))
+                self.assertTrue(ok, detail)
+                self.assertRegex(detail, r"(^|\D)2 lines\b")
+
+    def test_a_plan_without_an_oracle_tests_line_fails(self):
+        self.write("plan.md", "# Plan\n\nNo tests yet.\n")
+        for tier, plan in (("task", "plan.md"), ("feature", "plan.md"), ("milestone", "milestone.md")):
+            with self.subTest(tier=tier):
+                self.assert_fails_with("oracle-tests", "no oracle tests in plan.md", tier=tier,
+                                       change=a_change(["plan.md"], [plan], self.base))
 
     def test_a_changed_oracle_test_fails(self):
         self.write("tools/t/test_a.py", "weakened\n")

@@ -55,15 +55,34 @@ In `x`:
   `cargo_env(os.environ)` (the native tools first on PATH) and returns its exit code; never the container (no
   `podman`, no `run_in_env_code`, no image). On SIGINT, SIGTERM, or SIGHUP it stops the scope
   (`systemctl --user stop <unit>.scope`) and exits nonzero, as `./x cargo` does.
-- `./x gate ARGS` exits with `gate_code(ARGS)`; `./x merge` runs `gate_code(["--tier", "milestone"])` as its gate.
+- `./x gate ARGS` exits with `gate_code(ARGS)`.
+- `./x merge MILESTONE_FILE` (R58; gate-tiers.md, "The checks by tier" and "Commands"): without its argument, one
+  line naming `MILESTONE_FILE` and exit 1, before anything runs. Without `ch` on PATH, one line naming `ch` and
+  exit 1, as `./x hw`. Otherwise it takes the CodeHydra lock `main-merge` by the mechanism of `./x hw`'s `fw-probe`:
+  `ch lock run main-merge <reason> --no-wait -- <cmd...>`, where `ch` holds the lock while `<cmd...>` runs and
+  releases it when that ends, so the lock is released however the merge ends. Everything of the merge happens while
+  `ch` holds the lock: `git fetch origin`, the refusal of a dirty tree, bringing `origin/main` into the branch, the
+  gate `gate_code(["--tier", "milestone", "--plan", MILESTONE_FILE])` (the path as given, or resolved), the check
+  that HEAD and the tree didn't change during the gate, and the push of exactly the commit the gate ran on to
+  `main` as a fast-forward. The result is one line on stdout, exit 0 on `merged <commit>`, else exit 1 and a line
+  starting `merge refused: `: a red gate gives `merge refused: gate failed (exit N); nothing pushed`; a conflict
+  with `origin/main` refuses before the gate and leaves HEAD, the index, and the files as they were (no merge or
+  rebase left in progress).
+  A refusal of `ch` (it exits without starting the command; while another workspace holds the lock, exit 5 and a
+  JSON line `{"error": ...}` on stderr naming the holder) makes it wait: a line on stderr names `main-merge` and the
+  holder (ch's `error`), and it tries again every `MERGE_LOCK_POLL` seconds (a module global); once
+  `MERGE_LOCK_TIMEOUT` seconds (a module global) pass without the lock, it ends with exit 1 and one line on stdout
+  starting `merge refused: ` that names `main-merge` and the holder. Nothing pushed and no gate run then.
 
 Fakes: the archives are built here with member names of the real downloads in ~/.cache/sim-dev/dl/ (names only; the
 programs are small scripts); the toolchain's bin/ list and hard links are those of
 arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz, cut down. QEMU's `configure` is a script in the fake source
-archive; `make`, `systemd-run`, `systemctl`, and `podman` are fakes first on PATH. The download names, versions, and
+archive; `make`, `systemd-run`, `systemctl`, and `podman` are fakes first on PATH, and for `./x merge` also `ch`,
+which records its calls, on a repository with a bare local origin and a copy of x. The download names, versions, and
 urls come from testdata/native/versions.toml (test_native.py's fixture).
 """
-import contextlib, hashlib, importlib.machinery, importlib.util, inspect, io, os, pathlib, re, signal, subprocess, sys
+import contextlib, hashlib, importlib.machinery, importlib.util, inspect, io, json, os, pathlib, re, shlex, signal
+import subprocess, sys
 import tarfile, tempfile, time, tomllib, unittest, zipfile
 from unittest import mock
 
@@ -782,69 +801,248 @@ def git(cwd, *args):
                           cwd=cwd, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
 
 
+# The fake `ch` mirrors `ch guide` "Locks" as tools/hw/test_hw.py's does: `lock run <name> <reason> --no-wait -- <cmd>`
+# holds the lock while cmd runs and exits with cmd's code; when another workspace holds it, it prints the JSON error
+# naming the holder on stderr, exits 5, and runs nothing. Each call appends its arguments (JSON) to $FAKE_STATE/ch.jsonl.
+# State: $FAKE_STATE/holder, the holding workspace (`me` while this fake holds it for the caller);
+# $FAKE_STATE/refusals, how many calls more find the lock held by `other-ws` (then it's free); $FAKE_ON_TAKE, a shell
+# command run once the lock is taken, before cmd (another workspace's merge that landed while this one waited).
+FAKE_CH = f"""#!{sys.executable}
+import json, os, pathlib, subprocess, sys
+state = pathlib.Path(os.environ["FAKE_STATE"])
+args = sys.argv[1:]
+with open(state / "ch.jsonl", "a") as f:
+    f.write(json.dumps(args) + "\\n")
+if args[:2] != ["lock", "run"] or "--" not in args or "--no-wait" not in args[:args.index("--")]:
+    print(json.dumps({{"error": "usage: ch lock run <name> [<reason>] [--no-wait] [-- <cmd...>]", "exitCode": 2}}),
+          file=sys.stderr)
+    sys.exit(2)
+name, cmd = args[2], args[args.index("--") + 1:]
+holder, refusals = state / "holder", state / "refusals"
+if refusals.exists() and int(refusals.read_text()) > 0:
+    refusals.write_text(str(int(refusals.read_text()) - 1))
+    holder.write_text("other-ws")
+elif refusals.exists():
+    holder.unlink(missing_ok=True)
+if holder.exists() and holder.read_text() != "me":
+    print(json.dumps({{"error": f"lock {{name}} is held by workspace {{holder.read_text()}}", "exitCode": 5}}),
+          file=sys.stderr)
+    sys.exit(5)
+holder.write_text("me")
+try:
+    if on_take := os.environ.get("FAKE_ON_TAKE"):
+        subprocess.run(["sh", "-c", on_take], check=True)
+    code = subprocess.call(cmd)
+finally:
+    holder.unlink(missing_ok=True)
+sys.exit(code)
+"""
+# A fake systemd-run, the gate's scope: records its arguments and, at the moment the gate runs, the lock's holder and
+# the HEAD and status of the repository $FAKE_REPO; exits with $FAKE_GATE_EXIT.
+FAKE_GATE_SCOPE = f"""#!{sys.executable}
+import json, os, pathlib, subprocess, sys
+state = pathlib.Path(os.environ["FAKE_STATE"])
+holder = state / "holder"
+def git(*a):
+    return subprocess.run(["git", "-C", os.environ["FAKE_REPO"], *a], capture_output=True, text=True).stdout.strip()
+with open(state / "gate.jsonl", "a") as f:
+    f.write(json.dumps({{"argv": sys.argv[1:], "holder": holder.read_text() if holder.exists() else None,
+                        "head": git("rev-parse", "HEAD"), "status": git("status", "--porcelain")}}) + "\\n")
+sys.exit(int(os.environ.get("FAKE_GATE_EXIT", "0")))
+"""
+FAKE_RECORDING_PODMAN = f"""#!{sys.executable}
+import json, os, pathlib, sys
+with open(pathlib.Path(os.environ["FAKE_STATE"]) / "podman.jsonl", "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+sys.exit(125)
+"""
+# origin's pre-receive hook: records the lock's holder at the moment of the push.
+PRE_RECEIVE = """#!/bin/sh
+if [ -f "$FAKE_STATE/holder" ]; then cat "$FAKE_STATE/holder" > "$FAKE_STATE/push.holder"
+else echo none > "$FAKE_STATE/push.holder"; fi
+cat > /dev/null
+exit 0
+"""
+MILESTONE = "specs/milestone.md"
+
+
 class MergeTest(unittest.TestCase):
-    """`./x merge` through main on a repository with a bare local remote; the gate's process is a stand-in."""
+    """`./x merge MILESTONE_FILE` as a process: a copy of x committed in a temporary repository whose origin is a bare
+    local repository, with a second clone `other` for another workspace's merges, and the fakes `ch`, `systemd-run`
+    (the gate), and `podman` first on PATH; HOME is a temporary directory."""
 
     def setUp(self):
         base = tempdir(self)
-        self.origin, self.work = base / "origin.git", base / "work"
+        self.origin, self.work, self.other = base / "origin.git", base / "work", base / "other"
+        self.state, self.bin, home = base / "state", base / "bin", base / "home"
+        for d in (self.state, self.bin, home):
+            d.mkdir()
         git(base, "init", "-q", "--bare", "-b", "main", str(self.origin))
+        hook = self.origin / "hooks/pre-receive"
+        hook.write_text(PRE_RECEIVE)
+        hook.chmod(0o755)
         git(base, "clone", "-q", str(self.origin), str(self.work))
         git(self.work, "checkout", "-q", "-b", "main")
-        (self.work / "a.txt").write_text("start")
+        (self.work / "x").write_bytes((ROOT / "x").read_bytes())
+        (self.work / "a.txt").write_text("start\n")
+        (self.work / MILESTONE).parent.mkdir(parents=True)
+        (self.work / MILESTONE).write_text("# Milestone\n\nPlan: specs/plan.md\n")
         (self.work / ".gitignore").write_text("target/\n")  # as the real repository: the gate's builds and links
         git(self.work, "add", "-A")
         git(self.work, "commit", "-q", "-m", "start")
         git(self.work, "push", "-q", "origin", "main")
         git(self.work, "checkout", "-q", "-b", "topic")
-        (self.work / "b.txt").write_text("change")
-        git(self.work, "add", "-A")
-        git(self.work, "commit", "-q", "-m", "change")
-        self.head = git(self.work, "rev-parse", "HEAD")
-        self.start = git(self.origin, "rev-parse", "main")
-        meminfo = base / "meminfo"
-        meminfo.write_text("MemTotal:       33554432 kB\n")
-        for patch in (mock.patch.object(x.polite_memory_bytes, "__defaults__", (str(meminfo),)),
-                      mock.patch.object(x, "ROOT", self.work)):
-            patch.start()
-            self.addCleanup(patch.stop)
-        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        git(base, "clone", "-q", "-b", "main", str(self.origin), str(self.other))
+        self.start = self.main()
+        for name, text in (("ch", FAKE_CH), ("systemd-run", FAKE_GATE_SCOPE), ("podman", FAKE_RECORDING_PODMAN)):
+            (self.bin / name).write_text(text)
+            (self.bin / name).chmod(0o755)
+        ident = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t",
+                 "GIT_COMMITTER_EMAIL": "t@x"}
+        self.env = {"PATH": f"{self.bin}{os.pathsep}/usr/bin:/bin", "HOME": str(home), "FAKE_STATE": str(self.state),
+                    "FAKE_REPO": str(self.work), **ident}
+
+    def main(self):
+        return git(self.origin, "rev-parse", "main")
+
+    def commit(self, repo, name, text):
+        (repo / name).write_text(text)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", name)
+        return git(repo, "rev-parse", "HEAD")
+
+    def landed_elsewhere(self, name, text):
+        """FAKE_ON_TAKE: another workspace's merge of NAME with TEXT reaches origin/main once the lock is taken."""
+        return (f"cd {shlex.quote(str(self.other))} && printf %s {shlex.quote(text)} > {shlex.quote(name)} && "
+                f"git add -A && git commit -q -m other && git push -q origin main")
+
+    def x(self, *argv, **env):
+        """(exit code, stdout, stderr) of `./x ARGV` in the work repository."""
+        proc = subprocess.run([sys.executable, str(self.work / "x"), *argv], cwd=self.work,
+                              env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=WAIT)
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def records(self, name):
+        path = self.state / f"{name}.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def assert_released(self):
+        self.assertFalse((self.state / "holder").exists() and (self.state / "holder").read_text() == "me",
+                         "the lock main-merge is still held")
+
+    def assert_lock_calls(self):
+        calls = self.records("ch")
+        self.assertTrue(calls, "x merge took no lock")
+        for call in calls:
+            self.assertEqual(call[:3], ["lock", "run", "main-merge"])
+            self.assertIn("--no-wait", call[:call.index("--")])
+        return calls
+
+    def assert_gate_argv(self, argv):
+        """The gate ran natively at the milestone tier with the milestone file as its plan."""
+        tier = argv.index("--tier")
+        self.assertEqual(argv[tier - 5:tier], ["uv", "run", "--no-project", "--script",
+                                               str(self.work / "tools/gate/gate.py")])
+        tail = argv[tier:]
+        self.assertEqual(tail[:3], ["--tier", "milestone", "--plan"])
+        self.assertIn(tail[3:], ([MILESTONE], [str(self.work / MILESTONE)]))
+
+    def test_without_the_milestone_file_it_refuses_with_one_line(self):
+        code, out, err = self.x("merge")
+        self.assertEqual(code, 1)
+        lines = (out + err).splitlines()
+        self.assertEqual(len(lines), 1, out + err)
+        self.assertIn("MILESTONE_FILE", lines[0])
+        self.assertEqual((self.records("ch"), self.records("gate")), ([], []))
+        self.assertEqual(self.main(), self.start)
+
+    def test_without_ch_it_refuses_with_one_line(self):
+        (self.bin / "ch").unlink()
+        self.commit(self.work, "b.txt", "change\n")
+        code, out, err = self.x("merge", MILESTONE)
+        self.assertEqual(code, 1)
+        lines = (out + err).splitlines()
+        self.assertEqual(len(lines), 1, out + err)
+        self.assertIn("ch", lines[0])
+        self.assertEqual(self.records("gate"), [])
+        self.assertEqual(self.main(), self.start)
+
+    def test_main_comes_in_under_the_lock_and_the_gate_and_the_push_hold_it(self):
+        topic = self.commit(self.work, "b.txt", "change\n")
+        code, out, err = self.x("merge", MILESTONE, FAKE_ON_TAKE=self.landed_elsewhere("c.txt", "other\n"))
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(out.splitlines(), [f"merged {self.main()}"])
+        self.assert_lock_calls()
+        [gate] = self.records("gate")
+        self.assert_gate_argv(gate["argv"])
+        self.assertEqual((gate["holder"], gate["status"]), ("me", ""), "the gate runs under the lock on a clean tree")
+        self.assertEqual(gate["head"], self.main(), "the gate ran on exactly the tree that was pushed")
+        other = git(self.other, "rev-parse", "HEAD")
+        git(self.work, "fetch", "-q", "origin")
+        for commit in (other, topic):  # main as it was when the lock was taken, and the branch's work
+            git(self.work, "merge-base", "--is-ancestor", commit, "origin/main")
+        self.assertEqual((self.state / "push.holder").read_text().strip(), "me", "the push holds the lock")
+        self.assertEqual(self.records("podman"), [], "the merge's gate went to the container")
+        self.assert_released()
+
+    def test_a_red_gate_pushes_nothing_and_releases_the_lock(self):
+        self.commit(self.work, "b.txt", "change\n")
+        code, out, _err = self.x("merge", MILESTONE, FAKE_GATE_EXIT="1")
+        self.assertEqual((code, out.splitlines()), (1, ["merge refused: gate failed (exit 1); nothing pushed"]))
+        self.assertEqual(len(self.records("gate")), 1)
+        self.assertEqual(self.main(), self.start)
+        self.assertFalse((self.state / "push.holder").exists())
+        self.assert_released()
+
+    def test_a_conflict_with_main_refuses_and_leaves_the_branch_as_it_was(self):
+        topic = self.commit(self.work, "a.txt", "mine\n")
+        code, out, _err = self.x("merge", MILESTONE, FAKE_ON_TAKE=self.landed_elsewhere("a.txt", "theirs\n"))
+        self.assertEqual(code, 1)
+        self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertTrue(out.startswith("merge refused: "), out)
+        self.assertEqual(self.records("gate"), [], "the gate ran on a conflicted tree")
+        self.assertEqual(self.main(), git(self.other, "rev-parse", "HEAD"))
+        self.assertEqual(git(self.work, "rev-parse", "HEAD"), topic)
+        self.assertEqual(git(self.work, "status", "--porcelain"), "")
+        self.assertFalse((self.work / ".git/MERGE_HEAD").exists() or (self.work / ".git/rebase-merge").exists())
+        self.assert_released()
+
+    def test_a_held_lock_waits_reporting_the_holder_then_merges(self):
+        self.commit(self.work, "b.txt", "change\n")
+        (self.state / "refusals").write_text("2")
+        code, out, err = self.x("merge", MILESTONE)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(out.splitlines(), [f"merged {self.main()}"])
+        self.assertGreaterEqual(len(self.assert_lock_calls()), 3)
+        self.assertIn("other-ws", err, "the wait names the holder")
+        self.assertIn("main-merge", err)
+        self.assert_released()
+
+    def test_a_lock_held_past_the_timeout_ends_in_one_line(self):
+        """In this process, with MERGE_LOCK_TIMEOUT and MERGE_LOCK_POLL (seconds) shortened."""
+        self.commit(self.work, "b.txt", "change\n")
+        (self.state / "holder").write_text("other-ws")
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):  # a gate's run sets its handlers
             self.addCleanup(signal.signal, sig, signal.getsignal(sig))
-
-    def x_merge(self, gate_exit):
-        """(exit code, line, the argvs the gate's Popen got)."""
-        argvs, out, real_popen = [], io.StringIO(), subprocess.Popen
-
-        def popen(argv, *a, **kw):
-            if list(argv)[:1] == ["git"]:  # merge's own git commands, through subprocess.run
-                return real_popen(argv, *a, **kw)
-            argvs.append(list(map(str, argv)))
-            proc = mock.Mock()
-            proc.wait.return_value = proc.poll.return_value = gate_exit
-            return proc
-
-        def no_container(*_a, **_kw):
-            raise AssertionError("the merge's gate went to the container")
-
-        with mock.patch.object(x.subprocess, "Popen", popen), \
-                mock.patch.multiple(x, ensure_image=no_container, run_in_env_code=no_container, image=no_container), \
-                mock.patch.object(sys, "argv", ["x", "merge"]), contextlib.redirect_stdout(out), \
+        out, err = io.StringIO(), io.StringIO()
+        began = time.monotonic()
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(x, "ROOT", self.work), \
+                mock.patch.multiple(x, MERGE_LOCK_TIMEOUT=1, MERGE_LOCK_POLL=0.1), \
+                mock.patch.object(sys, "argv", ["x", "merge", str(self.work / MILESTONE)]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 self.assertRaises(SystemExit) as done:
             x.main()
-        return done.exception.code, out.getvalue().strip(), argvs
-
-    def test_the_merge_runs_the_milestone_tier_natively_and_a_red_gate_pushes_nothing(self):
-        code, line, argvs = self.x_merge(1)
-        self.assertEqual((code, line), (1, "merge refused: gate failed (exit 1); nothing pushed"))
-        self.assertEqual(len(argvs), 1)
-        self.assertEqual(argvs[0][-7:], ["uv", "run", "--no-project", "--script",
-                                         str(self.work / "tools/gate/gate.py"), "--tier", "milestone"])
-        self.assertNotIn("podman", argvs[0])
-        self.assertEqual(git(self.origin, "rev-parse", "main"), self.start)
-
-    def test_a_green_native_gate_pushes(self):
-        self.assertEqual(self.x_merge(0)[:2], (0, f"merged {self.head}"))
-        self.assertEqual(git(self.origin, "rev-parse", "main"), self.head)
+        self.assertLess(time.monotonic() - began, WAIT)
+        self.assertEqual(done.exception.code, 1)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, out.getvalue())
+        self.assertTrue(lines[0].startswith("merge refused: "), lines[0])
+        for word in ("main-merge", "other-ws"):
+            self.assertIn(word, lines[0])
+        self.assertGreaterEqual(len(self.assert_lock_calls()), 2, "x merge tried again while it waited")
+        self.assertEqual(self.records("gate"), [])
+        self.assertEqual(self.main(), self.start)
 
 
 if __name__ == "__main__":

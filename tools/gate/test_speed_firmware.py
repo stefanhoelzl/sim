@@ -43,6 +43,10 @@ by the runner's name in the workspace data, then by figure (`cgprofile`'s figure
   backticks) names a JSON file relative to ROOT, `{"figures": {<runner>: {<figure>: <highest Ir per iteration>}}}`.
   A figure over its target fails, naming the figure; a target figure that wasn't measured fails, naming it; a
   measured figure without a target is listed only. A named file that doesn't exist fails, naming the path.
+- The skip reasons where the table says `Skip` for want of a runner: when no workspace has a perf runner, `speed`,
+  `cache-misses`, and `wall-clock` give `Skip("no perf runner")` at every tier where they would otherwise run (also at
+  the milestone tier, before the targets file is read); when runners exist but the tier selects none, `speed` and
+  `cache-misses` give `Skip("no runner touched")`.
 - A runner that doesn't build fails `speed`, naming the runner's example.
 
 `./x perf-baseline` runs natively: `x`'s command calls `cgprofile.main(["--write-baseline"])` in its own process,
@@ -324,10 +328,13 @@ class FixtureRepo(unittest.TestCase):
         self.assertTrue(callable(run), f"{name} at {tier} on {paths}: {run}")
         return run(self.log)
 
-    def assertSkipped(self, result):
+    def assertSkipped(self, result, reason=None):
+        """RESULT is a Skip with a non-empty reason, REASON when given."""
         self.assertFalse(callable(result), result)
         self.assertIsInstance(result.reason, str)
         self.assertTrue(result.reason)
+        if reason is not None:
+            self.assertEqual(result.reason, reason)
 
 
 class SpeedCase(FixtureRepo):
@@ -371,7 +378,7 @@ class SpeedTest(SpeedCase):
     def test_task_without_a_touched_runner_is_skipped(self):
         for paths in (["README.md"], ["crates/sp-lone/src/lib.rs"], ["crates/sp-board/src/lib.rs"]):
             with self.subTest(paths=paths):
-                self.assertSkipped(self.covers("speed", "task", paths))
+                self.assertSkipped(self.covers("speed", "task", paths), "no runner touched")
         self.assertEqual(self.calls(), [])
 
     def test_feature_measures_every_runner_of_the_touched_workspaces(self):
@@ -385,7 +392,7 @@ class SpeedTest(SpeedCase):
         self.assertEqual(self.measured(), ["app_runner", "core_runner"])
 
     def test_feature_without_a_touched_workspace_is_skipped(self):
-        self.assertSkipped(self.covers("speed", "feature", ["README.md", "specs/x.md"]))
+        self.assertSkipped(self.covers("speed", "feature", ["README.md", "specs/x.md"]), "no runner touched")
 
     def test_a_figure_more_than_2_percent_over_its_baseline_fails_naming_it(self):
         self.write_baseline()
@@ -503,7 +510,7 @@ class CacheMissesTest(SpeedCase):
         self.assertEqual(self.measured("cachegrind"), ["app_runner", "core_runner", "fw_runner"])
 
     def test_feature_without_a_touched_workspace_is_skipped(self):
-        self.assertSkipped(self.covers("cache-misses", "feature", ["README.md"]))
+        self.assertSkipped(self.covers("cache-misses", "feature", ["README.md"]), "no runner touched")
 
 
 class WallClockTest(SpeedCase):
@@ -565,6 +572,31 @@ class WallClockTest(SpeedCase):
         text = self.log.read_text()
         for workload in IR:
             self.assertIn(workload, text)
+
+
+class NoRunnerTest(SpeedCase):
+    """The fixture with every perf runner table taken out of both workspaces, committed; a milestone file with a
+    targets line, so the milestone tier's skip doesn't come from a missing targets file."""
+
+    def setUp(self):
+        super().setUp()
+        for manifest in (self.root / "Cargo.toml", self.root / "fw/Cargo.toml"):
+            chunks = manifest.read_text().split("\n\n")
+            manifest.write_text("\n\n".join(c for c in chunks
+                                            if not c.startswith("[workspace.metadata.gate.perf-runners.")))
+        (self.root / "specs/milestone.md").write_text("# M\n\nPlan: specs/plan.md\n\nTargets: `specs/targets.json`\n")
+        (self.root / "specs/targets.json").write_text(json.dumps({"figures": {}}))
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "no perf runner")
+        self.write_baseline({})
+
+    def test_every_speed_check_skips_with_no_perf_runner_at_every_tier_it_runs(self):
+        for name, tier in (("speed", "task"), ("speed", "feature"), ("speed", "milestone"),
+                           ("cache-misses", "feature"), ("cache-misses", "milestone"), ("wall-clock", "milestone")):
+            for paths in (["crates/sp-app/src/lib.rs", "fw/fw-a/src/lib.rs"], ["README.md"]):
+                with self.subTest(check=name, tier=tier, paths=paths):
+                    self.assertSkipped(self.covers(name, tier, paths, ["specs/milestone.md"]), "no perf runner")
+        self.assertEqual(self.calls(), [])
 
 
 class PerfBaselineTest(FixtureRepo):

@@ -1,6 +1,7 @@
 """The legacy-only tools out of `tools/` and `x` (feature 3, task 2; specs/planned/process-tooling/gate-tiers.md,
 "Commands" and "What moves to `legacy/tools/`"; gate-map.md section 4).
 
+They read the live tree by design, since they check the move itself; their exit: deleted with `legacy/`.
 These tests read the live tree's files and change nothing. What they fix:
 - The moved modules and data live under `legacy/tools/` at their relative paths (`tools/plan/plancheck.py` at
   `legacy/tools/plan/plancheck.py`, ...), with their tests; nothing under `tools/` (outside `testdata/`) keeps them,

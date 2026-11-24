@@ -1,5 +1,5 @@
 """The gate's frame (feature 3, task 1; specs/planned/process-tooling/gate-tiers.md): the change against a base, the
-check registry, the tiers, the disk check, the summary, and `./x test-tools`.
+check registry, the tiers, the summary, and `./x test-tools`.
 
 The interface these tests fix, built against by the implementer:
 
@@ -38,11 +38,11 @@ The command, `gate.main(argv)`, with `argv` the arguments after the program name
 - `--tier task|feature|milestone` is required; a missing or unknown tier is one line on stderr starting `gate: `
   that names `--tier`, exit 1.
 - `--base REF` (default: `default_base(ROOT)`); an unknown ref is the line `gate: unknown base: <REF>`, exit 1.
-- `--plan FILE...` (one flag, one or more files) is required at the task and feature tiers: without it the line
-  `gate: no --plan`, exit 1; the milestone tier needs none. The files reach the checks as `change.plans`.
-- The disk check: when the filesystem of `TARGET` has less than 40 GB free (`f_bavail * f_frsize` of
-  `os.statvfs`, or `shutil.disk_usage`, which reads the same; GB is 10**9 bytes, N rounded down), the line
-  `gate: disk too full: N GB free, a gate needs about 40 GB`, exit 1.
+- `--plan FILE...` (one flag, one or more files) is required at every tier (R58): the task and feature tiers take
+  the feature plan, the milestone tier the milestone file. Without it the line `gate: no --plan`, exit 1. The files
+  reach the checks as `change.plans`.
+- No disk check (R58): the gate refuses no run for the free space of a filesystem; a full disk shows as the failing
+  build's own error.
 - Each of these errors comes before any check's `covers` or `run` and before a summary is written; `main` returns 1
   or ends with `sys.exit("gate: ...")`, whose message Python prints as the one line.
 - Otherwise every check of `checks()` gets `covers(tier, change)` once, in registry order, and a run spec runs. The
@@ -261,7 +261,7 @@ CHECKS = [{checks}]
 
 
 class GateCase(Repo):
-    """Repo, with gate's globals pointed at it, an empty temporary check directory, and a disk with room."""
+    """Repo, with gate's globals pointed at it and an empty temporary check directory."""
 
     def setUp(self):
         super().setUp()
@@ -276,7 +276,6 @@ class GateCase(Repo):
             patcher = mock.patch.object(gate, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.disk(500 * GB)
 
     def disk(self, free):
         patcher = mock.patch("os.statvfs", side_effect=statvfs(free))
@@ -385,7 +384,8 @@ class TierTest(GateCase):
         self.standard()
         self.write("crates/a.rs", commit=True)
         self.write("docs/b.md")
-        for tier, plan in (("task", ["--plan", "p.md"]), ("feature", ["--plan", "p.md", "q.md"]), ("milestone", [])):
+        for tier, plan in (("task", ["--plan", "p.md"]), ("feature", ["--plan", "p.md", "q.md"]),
+                           ("milestone", ["--plan", "m.md"])):
             with self.subTest(tier=tier):
                 self.record.unlink(missing_ok=True)
                 self.main("--tier", tier, "--base", self.start, *plan)
@@ -401,15 +401,15 @@ class TierTest(GateCase):
             with self.subTest(argv=argv):
                 self.assert_refused(self.main(*argv), r"^gate: .*--tier")
 
-    def test_the_task_and_feature_tiers_need_a_plan(self):
+    def test_every_tier_needs_a_plan(self):
         self.standard()
-        for tier in ("task", "feature"):
+        for tier in ("task", "feature", "milestone"):
             with self.subTest(tier=tier):
                 self.assert_refused(self.main("--tier", tier), r"^gate: no --plan$")
 
-    def test_the_milestone_tier_needs_no_plan(self):
+    def test_the_milestone_tier_runs_with_its_milestone_file(self):
         self.standard()
-        code, _, err = self.main("--tier", "milestone")
+        code, _, err = self.main("--tier", "milestone", "--plan", "m.md")
         self.assertEqual(err, "")
         self.assertEqual(self.ran(), ["one", "six"])
         self.assertEqual(code, 1, "six fails")
@@ -431,37 +431,19 @@ class TierTest(GateCase):
 
 
 class DiskTest(GateCase):
-    def test_too_little_room_fails_before_anything_runs(self):
+    def test_little_free_disk_is_not_refused_by_the_gate(self):
+        """R58: no disk floor; a full disk shows as the failing build's own error."""
         self.standard()
-        self.disk(40 * GB - 4096)
-        self.assert_refused(self.main("--tier", "milestone"),
-                            r"^gate: disk too full: 39 GB free, a gate needs about 40 GB$")
-
-    def test_the_free_space_is_in_whole_gigabytes_rounded_down(self):
-        self.standard()
-        self.disk(12 * GB + GB // 2)
-        self.assert_refused(self.main("--tier", "milestone"),
-                            r"^gate: disk too full: 12 GB free, a gate needs about 40 GB$")
-
-    def test_forty_gigabytes_are_enough(self):
-        self.standard()
-        self.disk(40 * GB)
-        code, _, err = self.main("--tier", "milestone")
+        self.disk(1 * GB)
+        code, _, err = self.main("--tier", "milestone", "--plan", "m.md")
         self.assertEqual((code, err), (1, ""), "only six fails")
         self.assertEqual(self.ran(), ["one", "six"])
-
-    def test_the_check_reads_the_targets_filesystem(self):
-        self.standard()
-        self.main("--tier", "milestone")
-        paths = [pathlib.Path(call.args[0]) for call in self.statvfs.call_args_list]
-        self.assertTrue(paths, "os.statvfs is read")
-        self.assertTrue(any(self.target == p or self.target.is_relative_to(p) for p in paths), paths)
 
 
 class SummaryTest(GateCase):
     def test_each_check_shows_pass_fail_or_its_skip_reason(self):
         self.standard()
-        code, out, _ = self.main("--tier", "milestone")
+        code, out, _ = self.main("--tier", "milestone", "--plan", "m.md")
         summary = self.summary()
         self.assertEqual(code, 1)
         self.assertEqual(summary[0], f"commit {self.head()}")
@@ -475,23 +457,23 @@ class SummaryTest(GateCase):
 
     def test_pass_and_skip_only_exit_zero(self):
         self.module("a", '"one", 1', '"nine", 9, skip="not at this tier"')
-        code, _, _ = self.main("--tier", "milestone")
+        code, _, _ = self.main("--tier", "milestone", "--plan", "m.md")
         self.assertEqual(code, 0)
         self.assertRegex(self.summary()[-1], r"^gate pass\b")
 
     def test_a_skipped_check_doesnt_run(self):
         self.standard()
-        self.main("--tier", "milestone")
+        self.main("--tier", "milestone", "--plan", "m.md")
         self.assertNotIn("nine", self.ran())
 
     def test_a_check_logs_to_its_numbered_file(self):
         self.module("a", '"one", 1')
-        self.main("--tier", "milestone")
+        self.main("--tier", "milestone", "--plan", "m.md")
         self.assertEqual([r["log"] for r in self.records() if "ran" in r], [str(self.logs / "01-one.log")])
 
     def test_an_exception_in_a_check_fails_it_and_the_rest_run(self):
         self.module("a", '"one", 1, raises=True', '"two", 2')
-        code, _, _ = self.main("--tier", "milestone")
+        code, _, _ = self.main("--tier", "milestone", "--plan", "m.md")
         self.assertEqual((code, self.ran()), (1, ["one", "two"]))
         self.assertRegex(self.summary()[2], r"^ 1 one\b.*\bfail\b.*ValueError: no such thing\b")
         self.assertRegex(self.summary()[3], r"^ 2 two\b.*\bpass\b")
@@ -499,7 +481,7 @@ class SummaryTest(GateCase):
     def test_a_dirty_tree_is_named(self):
         self.module("a", '"one", 1')
         self.write("untracked.rs")
-        self.main("--tier", "milestone")
+        self.main("--tier", "milestone", "--plan", "m.md")
         self.assertEqual(self.summary()[:2], [f"commit {self.head()}", "tree dirty"])
 
 

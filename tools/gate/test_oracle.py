@@ -22,9 +22,11 @@ The interface these tests fix, built against by the implementer:
     name the line and the commit or path.
   - At the task tier, no commit of `<base>..HEAD` changes a plan file; a failure names the plan. The feature and
     milestone tiers don't check this, since a feature's range holds the lead's plan updates.
-  - At the milestone tier, `plans` are the milestone's files, and the plans checked are those they list in `Plan:`
-    lines.
+  - At the milestone tier, `plans` are the milestone's files (`--plan MILESTONE_FILE`, R58), and the plans checked
+    are those they list in `Plan:` lines.
   - A plan file that doesn't exist is a failure naming it.
+  - A plan without an `Oracle tests:` line (code spans and code blocks don't count) is the failure
+    `no oracle tests in <plan>` (R58), at every tier; at the milestone tier, for each listed plan without one.
 
 Tests run on temporary git repositories; the plans and tests are fixture text written there.
 """
@@ -188,6 +190,22 @@ class CheckTest(unittest.TestCase):
 
     def test_a_missing_plan_fails_naming_it(self):
         self.assert_one_failure(self.check(plans=["specs/planned/m/gone.md"]), "specs/planned/m/gone.md")
+
+    def test_a_plan_without_an_oracle_tests_line_fails_at_every_tier(self):
+        self.write(self.PLAN, f"# Feature\n\nPer task, one line `Oracle tests: {self.tests} src.rs`.\n\n"
+                              f"{FENCE}text\nOracle tests: {self.tests} src.rs\n{FENCE}\n")
+        self.base = self.commit("a plan with examples only")
+        for tier, plans in (("task", None), ("feature", None), ("milestone", ["specs/planned/m/milestone.md"])):
+            with self.subTest(tier=tier):
+                failures = self.check(tier, plans)
+                self.assertEqual(failures, [f"no oracle tests in {self.PLAN}"])
+
+    def test_the_milestone_tier_fails_each_listed_plan_without_a_line(self):
+        self.write("specs/planned/m/empty.md", "# Feature\n\nNo tests yet.\n")
+        self.write("specs/planned/m/milestone.md", f"# Milestone\n\nPlan: {self.PLAN}\nPlan: specs/planned/m/empty.md\n")
+        self.commit("a second plan without a line")
+        self.assertEqual(self.check("milestone", ["specs/planned/m/milestone.md"]),
+                         ["no oracle tests in specs/planned/m/empty.md"])
 
     def test_a_line_in_a_code_block_of_the_plan_isnt_checked(self):
         self.write(self.PLAN, self.plan_text + f"\n{FENCE}text\nOracle tests: {self.tests} src.rs\n{FENCE}\n")
