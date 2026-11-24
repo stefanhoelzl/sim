@@ -8,9 +8,9 @@ pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: merge task 6 after its review; 0b's line, then task 4; task 3 after 1 and 2; task 5 after 4.
-- Running agents: task 5 author (f5-t5).
-- Tasks done: 4 (51970ff24), 3 (8075de681), 1 (a3b2f141c), 7 (c00d85a5e), 6 (70b1ad11e), 8 (7f614ba91), 2 (28be792da); each task gate pass, review accepted after small fixes.
+- Next step: the feature review; its fixes; the feature gate again. Feature gate at 2b3715cad: gate pass 165 s; mutants: no Rust change in scope.
+- Running agents: the feature review (shares A, B, consistency).
+- Tasks done: 5 (2b3715cad), 4 (51970ff24), 3 (8075de681), 1 (a3b2f141c), 7 (c00d85a5e), 6 (70b1ad11e), 8 (7f614ba91), 2 (28be792da); each task gate pass, review accepted after small fixes.
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
 ## What it changes
@@ -270,7 +270,7 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 - [x] Task 2: hardware specs
 - [x] Task 3: pointers and indexes
 - [x] Task 4: link scope
-- [ ] Task 5: deny.toml
+- [x] Task 5: deny.toml
 - [x] Task 6: failed approaches
 - [x] Task 7: bench to legacy
 - [x] Task 8: rebuild texts
