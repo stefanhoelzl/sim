@@ -83,3 +83,83 @@ Verdict: kept for builds that center on oracle-unicorn (the L1 vector replay), w
 and finish about 43 s sooner: the build-script run's time (43.4 s against 0.05 s), not the 53 s between the units'
 start times (74 s against 21 s), which include the run's later start under load. No gain for a full workspace
 build, where the run isn't on the critical path (human, R53).
+
+## Feature 3, task 8: the gate per tier
+Measured on 2026-11-24 at `76d117558`, in the workspace's own checkout, clean before and after each run, one run
+after the other. The `target/` of earlier work (2.2 GB) was moved aside first, so run 1 starts from an empty
+`target/` as a new workspace does. Peak memory: the gate scope's `memory.peak` (page cache included) and the highest
+`anon` of its `memory.stat`, sampled every 2 s; no `high`, `max`, or `oom` event. Free disk: on the filesystem of
+`target/`. The summaries are `~/.cache/sim-dev/measure/gate-<tier>.txt`, the logs `gate-logs-<tier>/` next to them,
+and the raw rows with the script in `task8/` and `scripts/gate-run.sh`.
+
+| Run | Wall | Load at start (1, 5, 15 min) | Peak memory (scope, anon) | Target before, after | Free disk before, after |
+|---|---|---|---|---|---|
+| 1 task, `--base HEAD~1`, empty `target/` | 63 s | 1.3, 2.0, 3.3 | 4.3 GiB, 1.4 GiB | 0, 3.0 GB | 278.4, 276.7 GB |
+| 2 feature, `--base 95ff32244` | 168 s | 3.8, 2.8, 3.5 | 3.5 GiB, 1.6 GiB | 3.0, 6.1 GB | 276.7, 272.3 GB |
+| 3 milestone | 93 s | 4.7, 3.6, 3.7 | 0.4 GiB, 0.1 GiB | 6.1, 6.1 GB | 272.3, 272.3 GB |
+| 4 task again, warm | 2 s | 1.8, 2.9, 3.4 | not sampled (shorter than one sample) | 6.1, 6.1 GB | 272.3, 272.3 GB |
+
+The machine was quiet (load 1 to 6 on 16 cores). The rebuilt tree has one workspace, `hardware/fw/`, so every
+number is that workspace's: the root workspace doesn't exist until CoreMark. Peak disk use: 6.15 GB of `target/`,
+6.2 GB of free disk from start to end. No run built the firmware corpus (no workspace has a firmware case) and no
+run used the network.
+
+### Per check
+| Check | Task (1, 4) | Feature (2) | Milestone (3) |
+|---|---|---|---|
+| 1 build | pass, 39 s cold, 0 s warm | pass, 0 s | pass, 0 s |
+| 2 tool-tests | skipped: no tool input changed | pass, 83 s, 3 directories | pass, 82 s |
+| 2 oracle-tests | pass, 1 file | pass, 1 file | pass, 1 file |
+| 2 tests | skipped: no touched crate with tests | pass, 56 s | pass, 3 s |
+| 3 firmware | skipped: feature and milestone tiers | skipped: no firmware case | skipped: no firmware case |
+| 4 coverage | skipped: no touched crate with tests | pass, 23 s | pass, 1 s |
+| 5 speed | skipped: no perf runner's crates changed | skipped: no workspace changed | skipped: no `Targets:` line in the milestone's files |
+| 5 cache-misses | skipped: feature and milestone tiers | skipped: no workspace changed | skipped: no workspace changed |
+| 5 wall-clock | skipped: milestone tier | skipped: milestone tier | pass, 0 s, empty table |
+| 6 generated | skipped: no generator's input or output changed | same | same |
+| 7 lints | fail, 22 s cold, 1 s warm, 12 findings | fail, 12 findings | fail, 12 findings |
+| 8 layers | pass (`hardware/fw`: no layers) | pass | pass |
+| 9 links | fail, 14 findings | fail, 14 findings | fail, 14 findings |
+| 9 readme | fail, 1 finding | fail, 1 finding | fail, 1 finding |
+| 9 diagrams | pass | pass | pass |
+| 9 doctests | skipped: no touched crate with tests | pass, 1 s | pass, 1 s |
+| 10 licenses | skipped: no manifest or lock changed | pass, 2 s | pass |
+| 11 unused-deps | skipped: no manifest or lock changed | pass | pass |
+| 12 vale | skipped: no switched-on docs file changed | same | fail, 3 alerts |
+
+"Allow-list changes": none at the task tier (the range `HEAD~1..HEAD` touches no workspace data); at the feature and
+milestone tiers the three `coverage_exempt` entries of `hardware/fw` (`fw`, `fw-host-cli`, `fw-target-test`), added
+by task 3's workspace data, as intended.
+
+### Failures
+- 7 lints: `specs/planned/rebuild/advance.md:181: entry without a bold id (**`<id>`**)`; 12 entries in `advance.md`,
+  `dependencies.md`, `model-api.md`, and `now.md`. The rebuild's planned designs write `` **`id`:** `` (the colon
+  inside the bold), the check wants `` **`id`** ``. Judgment: a real defect of the checked docs (a form slip), unless
+  the colon form is meant, then a gate bug in `ENTRY_ID` (tools/gate/invariants.py:80).
+- 9 links: `specs/architecture/coding-guidelines.md:153: link peripheral-model.md#invariants-not-enforced-by-types:
+  no such file`; 14 links in `coding-guidelines.md`, `testing.md`, and `specs/writing-style.md` point to legacy
+  files (`peripheral-model.md`, `ports.md`, `timelines.md`, `glossary.md`, and others) that the rebuilt `specs/`
+  doesn't have. Judgment: a real defect of the checked docs, the guidelines carried over from legacy, which
+  `AGENTS.md` says get replaced as the rebuild defines them.
+- 9 readme: `specs/architecture: no README.md`. Judgment: a real defect of the checked docs, same cause.
+- 12 vale (milestone only): `specs/architecture/coding-guidelines.md:168:44:Vale.Spelling:Did you really mean
+  'unmemoizable'?`, plus `unlisting` and a passive (`are held`) at line 203. Judgment: a real defect of the checked
+  doc (two terms missing from the allowlist, one passive), seen only at the milestone tier because no range changed
+  the file.
+
+Not failures, but worth a look:
+- The skip reason "no workspace changed" of speed and cache-misses at the feature and milestone tiers is wrong:
+  `hardware/fw` changed in the range; it has no perf runner (tools/gate/checks/speed.py:69, 78). A gate text bug.
+- oracle-tests passes on "1 file", but neither feature plan has an `Oracle tests:` line outside a code span, so it
+  checked no path. Wrong expectation of the design or the plans: the plans don't state their oracle tests in the
+  form the check reads.
+- wall-clock passes with an empty table at the milestone tier: no runner exists, so it built no base worktree.
+  A pass that checks nothing; a skip with its reason would say so.
+
+### Disk floor
+The gate's peak need on this tree is 6.2 GB of free disk (a `target/` of 6.15 GB after the feature tier, which
+builds host tests, coverage instrumentation, and the target binaries of `hardware/fw`). The milestone and the warm
+task run add nothing. Proposed: a floor of 10 GB for the tree as it is (the measured 6.2 GB and room for the
+firmware corpus's first case and the tool tests' caches). The 40 GB of GQ2 is about 6 times today's need; it fits
+the root workspace that CoreMark brings, whose dev build alone was 20 GB in legacy (task 1 above), with coverage
+and the props profile on top. So the floor comes back with a measurement when the root workspace's first gate runs.

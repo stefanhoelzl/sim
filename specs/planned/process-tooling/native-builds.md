@@ -71,6 +71,11 @@ Where the native settings live, without touching `~/.cargo` or `~/.config`:
    first. Waits for 2.
 5. **Measure after**, task 1's native rows through `./x cargo`. Waits for 3 and 4.
 
+The oracle tests of tasks 2, 3, and 4, for the gate's oracle check (feature 3's test writers corrected them since):
+
+Oracle tests: a6813e816 tools/gate/test_native.py tools/gate/testdata/native
+Oracle tests: a6813e816 tools/gate/test_native_unicorn.py tools/gate/testdata/native-unicorn
+
 ## Profiles
 Unchanged here: `props` keeps its debug assertions, `gate` stays the speed check's profile
 (`legacy/Cargo.toml:139-153`). The profile set of the new root `Cargo.toml` is decided in the CoreMark milestone.
