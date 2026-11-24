@@ -111,8 +111,8 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   committing, check that the diff touches only the task's files. (A-machine-small-debt)
 - [machine] [tests] **Oracle-test fixtures that build a struct literal** block adding a field: fixtures use
   `..Default` or const base values. (GPDMA implementation)
-- [process] [bench] **A speed budget per task below the layout noise.** +0.1 % and +0.3 % per part sat below the
-  ~1 % inlining noise and produced speed rounds on rows the part didn't target; the rule is 2 % (R14). Source:
+- [process] [bench] **A speed budget per task below the layout noise.** +0.1 % and +0.3 % per task sat below the
+  ~1 % inlining noise and produced speed rounds on rows the task didn't target; the rule is 2 % (R14). Source:
   facts/lessons.md:290-291, :170-172; facts/process.md:192.
 - [process] **Public API fixed word for word before its mechanism was measured.** The time spike found 7 human
   questions in an API fixed before any measurement (the process's spike rule carries it). Source:
@@ -355,8 +355,8 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   `rep stosb` per byte; s4_startup +3.6 %, invisible on compile-first rows): size such buffers to what installed code
   needs. (A-tailless-stop)
 - [jit] [legacy] **A dispatch-counted lockstep clock.** A change that removed dispatches (-90 %) slowed the lockstep
-  worker in guest time (S1 +5.5 % while free-running S1 was -4.9 %): a lockstep figure depends on install timing.
-  (A-lockstep-clock)
+  worker in guest time (S1 +5.5 % while free-running S1 was -4.9 %): a lockstep figure depends on install timing,
+  so pin the install timing (a fixed lockstep interval, regions off) before blaming the code. (A-lockstep-clock)
 - [jit] **Learning a speculated site flushes the whole code cache.** Each learned site in flash flushed the whole
   cache (13 flushes in two iterations), which looked like a steady-state recompile (F 206 k against 21 k).
   Invalidate only the learning site's unit, or learn a unit's sites in one batch; measure past the learning phase.
