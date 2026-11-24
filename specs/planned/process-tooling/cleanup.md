@@ -8,9 +8,9 @@ pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: task 7 (implementer f5-t7) and task 6 (author f5-t6), from 7ff; then the rest in the order below.
-- Running agents: task 7 implementer (Opus, worktree f5-t7), task 6 author (worktree f5-t6), both from d9d9d8980.
-- Tasks done: none.
+- Next step: merge task 6 after its review; 0b's line, then task 4; task 3 after 1 and 2; task 5 after 4.
+- Running agents: task 6 review; test writer 0b (on the branch); task 1, 2, 8 authors (f5-t1, f5-t2, f5-t8).
+- Tasks done: 7 (1ad58df79, merged as c00d85a5e; gate pass; review accepted).
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
 ## What it changes
@@ -75,7 +75,8 @@ file, not `specs/architecture/dependencies.md`, which exists only under `legacy/
 - Paths that code reads follow, so `./x bench --build` keeps working: `x`'s `bench` (`x:1125`),
   `legacy/bench/build.py`'s `ROOT` and `FW` (`bench/build.py:21-22`), `legacy/tools/bench/bench.py` (`:37`, `:42-43`,
   `:981`), `legacy/tools/bench/test_bench.py` (`:6`, `:11`, `:570`, `:582`), the legacy firmware generators that load
-  `bench/build.py` (`legacy/crates/sim-board-stm32u585/tests/firmware/gen.py:25`, `:32`),
+  `bench/build.py` (`legacy/crates/sim-board-stm32u585/tests/firmware/gen.py:25`, `:32`, whose `ROOT` is `legacy/`,
+  so they resolve after the move unchanged),
   `legacy/tools/gate/gate_legacy.py:9, 34, 37`, and `legacy/tools/docs/gen.py:45`. Comments and docs in `legacy/`
   that name a `bench/` path stay as they are (legacy is reference only and goes feature by feature).
 - The full `./x bench` run is broken already and stays so: `legacy/tools/bench/bench.py:982-984` runs cargo in the
@@ -264,14 +265,14 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 | kept rows | nothing to do |
 
 ## Tasks
-- [ ] Task 0: oracle tests
+- [ ] Task 0: oracle tests (0a done: 85d3d812d)
 - [ ] Task 1: backlog
 - [ ] Task 2: hardware specs
 - [ ] Task 3: pointers and indexes
 - [ ] Task 4: link scope
 - [ ] Task 5: deny.toml
 - [ ] Task 6: failed approaches
-- [ ] Task 7: bench to legacy
+- [x] Task 7: bench to legacy
 - [ ] Task 8: rebuild texts
 
 | Task | Builds | Files | Waits for |
@@ -329,7 +330,7 @@ specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --b
 ## Trial of the cheaper implementer
 | Task | Model | Gate failures | Review findings |
 |---|---|---|---|
-| 7 | Opus (plan) | | |
+| 7 | Opus | 0 | 0 |
 
 ## Fixes and their sizes
 - Read 1 (67035d095), 9 findings: large: the link check reads only docs files, so the backlog's and
