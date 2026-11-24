@@ -1,9 +1,0 @@
-# Empty, and read by no check: the layer rules of a workspace are its data's
-# `[workspace.metadata.gate.layers]`, checked by tools/layers/check.py. The legacy crates'
-# entries are in legacy/tools/layers/layers.toml.
-[allowed]
-
-[rules]
-unsafe_allowed = []
-harness_only = []   # no product crate may depend on these
-private_allowed = []   # the crates whose .rs files may name a `__private` module
