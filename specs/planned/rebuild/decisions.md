@@ -668,8 +668,9 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   the first run under a feature lead, in this workspace.
 - R60 (human, 2026-11-24, feature 4 plan): the guideline rewrite (keep principles and gate checks, drop legacy
   mechanism names, no-interior-mutability a reviewer rule) and AGENTS.md's rules agreed; "no /tmp" is only an
-  instruction in AGENTS.md (no TMPDIR set by x, no /tmp hook; the stop hook for background tasks stays); CLAUDE.md to
-  be removed (held: AGENTS.md may not load while a parent has .claude/CLAUDE.md; asked the human). Lead: process.md and
+  instruction in AGENTS.md (no TMPDIR set by x, no /tmp hook; the stop hook for background tasks stays); CLAUDE.md
+  removed (human confirmed, knowing AGENTS.md loads only when no CLAUDE.md applies, so the session settings must load
+  it). Lead: process.md and
   process-howto.md are deleted once specs/process/ holds them; ops/ paths stay until feature 5 moves them.
 ## Open
 - The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
