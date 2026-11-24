@@ -15,6 +15,13 @@
 - Feature 3 task 6 done: review (2 medium, 3 small) fixed in ed559ae1a; two reads found holes only in the previous
   fix (the generator stop, SIGTERM), so the rounds ended (R42) and the last two landed as required tests (020af5e12).
   Merged at 742059bc6. An implementer ran `pkill -f '^sleep 30$'` and `git rerere clear` (reported to the human).
+- Feature 3 task 7: implementation f1081bbe6, fc26cd88d; the real `./x tools` builds QEMU 11.1.2 and testfloat and
+  installs arm-none-eabi-gcc 15.2.1 (118 s, 1.6 GB; a rerun 1 s). Accepted deviations: a tools directory may name
+  extra test packages in test-packages.txt (tools/hw: pyusb, pinned from env/python-requirements.lock), so its
+  command line adds `--with`; tar archives unpack with the `tar` filter, since the `data` filter rejects an absolute
+  symlink in the QEMU source (dead end for FAILED_APPROACHES.md, feature 5). Left over: LINT4-18 checks frozen
+  copies, so nothing keeps the legacy model crates' clippy.toml in step (legacy cleanup); docs that describe the
+  container gate (feature 4).
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
