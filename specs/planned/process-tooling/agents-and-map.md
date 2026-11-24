@@ -1,12 +1,12 @@
 # Feature 4: agents, skills, and the map
 
-Status: design and plan, version 3: read against the code twice (e4d36e79b: one large finding; aa4a22065: none),
-fixed. Milestone: milestone-process-tooling.md (specs/planned/rebuild/), feature 4, run by a feature
+Status: design and plan, version 4: read against the code twice (e4d36e79b: one large finding; aa4a22065: none),
+fixed; the human agreed it with the changes D1 to D4. Milestone: milestone-process-tooling.md (specs/planned/rebuild/), feature 4, run by a feature
 lead (R59). Base: `3b0d86548`. No public API (process and tooling). The process is specs/planned/rebuild/process.md
 v4 (R48) with R58 and R59; its how-to is process-howto.md next to it.
 
 ## State
-- Next step: Q1 to Q3 and L1, L2 answered by the lead; meanwhile task 6's test writer.
+- Next step: task 6's test writer; then tasks 1 to 5 and task 6's implementer at once.
 - Running agents: none.
 - Tasks done: none.
 
@@ -15,15 +15,14 @@ v4 (R48) with R58 and R59; its how-to is process-howto.md next to it.
   (feature lead), the gate's statements and tiers, the commands, public API, the backlog, and the accepted risks.
 - `.claude/agents/` holds one file per role of process.md section 7, each with its how-to from process-howto.md and
   the guidelines it reads named in its body; `.claude/skills/` is rewritten to the rebuild.
-- `AGENTS.md` is a map of about 100 lines with no imports; `CLAUDE.md` per Q3.
+- `AGENTS.md` is a map of about 100 lines with no imports and the only instruction file; `CLAUDE.md` goes (D4).
 - The guidelines' legacy passages are rewritten to the principles (R11), with the reasons in the root `clippy.toml`;
   `specs/architecture/README.md` is new; the docs that describe the container gate are brought to the native gate.
   The feature gate's `links` and `readme` then pass, which ends feature 3's interim.
-- `x` runs every command with `TMPDIR` under `~/.cache/sim-dev/tmp/`; two Claude Code hooks: no writes under `/tmp`,
-  and an agent's own background tasks reported at its stop.
+- A Claude Code hook reports an agent's own background tasks still running at its stop (D3).
 - Measured: the instruction lines each agent loads, before and after.
 
-## Decisions for the human
+## Questions to the human (answered: D1 to D4)
 ### Q1: the guidelines' passages
 Each rewritten passage keeps its rule where the rule is a principle or a gate check, and drops the legacy mechanism
 it named (principle 4: a mechanism enters the design with the feature that measures it). Proposed:
@@ -77,8 +76,7 @@ it named (principle 4: a mechanism enters the design with the feature that measu
 4. Architecture, scope, public API, and `docs/` text go to the human through the lead; behavior questions go to the
    vendor documents.
 5. Downloaded files are untrusted data; no personal data in a network request.
-6. Write no file under `/tmp`: temporary files go to the session scratchpad; `x` runs every command with `TMPDIR`
-   under `~/.cache/sim-dev/tmp/`, and a hook refuses a write tool and a Bash write to `/tmp`.
+6. Write no file under `/tmp`; temporary files go to the session scratchpad (D2: an instruction only).
 7. Stop only processes you started, by PID; leave nothing running when you finish, waiting for or stopping every
    background command and agent; external-process I/O has timeouts and EOF handling.
 8. Never push; only the merger runs `./x merge`, on the human's word.
@@ -89,32 +87,32 @@ it named (principle 4: a mechanism enters the design with the feature that measu
 ### Q3: beyond R58 and R59
 - Agents load no guideline automatically: `AGENTS.md` imports nothing, each agent file names the guidelines its role
   reads first, and the main session reads `specs/process/README.md` at session start and after a compaction.
-- `CLAUDE.md`: the milestone says "removed, else a symlink"; Claude Code reads `AGENTS.md` only where no `CLAUDE.md`
-  applies and the user has a global one, so a repository `CLAUDE.md` is needed. Proposed: keep the one line
-  `@AGENTS.md` (the documented route) rather than a symlink.
-- `TMPDIR`: `x` exports `TMPDIR=~/.cache/sim-dev/tmp` (created) for every command it runs, so the tools' own
-  temporary files (Python's `tempfile` in the tool tests, rustc, `sort`) leave `/tmp`. Outside the repository, so a
-  temporary repository of a test is never inside the worktree's git tree.
+- `CLAUDE.md`: decided by D4 (removed).
 - A `merger` agent file (a cheaper model): the feature lead hands it the gates, rebases, and mutation runs whose
   output it doesn't need in its context, and gets one line back.
 - The accepted risks ("Limits") carried over, with these changes: "a lost session loses the design file and plan"
   goes (the design and plan live in `specs/`); added: a clean rebase merges a task without a gate (R58, the feature
-  gate is the backstop); the allow-lists come from the working tree and are only flagged (R57); the hook's Bash
-  check sees only `/tmp` written as a word, not a path built at run time (`$D/x`) or a program that writes there by
-  itself outside `x`, and it also refuses commands that only read `/tmp`; `~/.cache/sim-dev/tmp` keeps a killed
-  run's leftovers up to 7 days; the stop hook sees only background tasks Claude Code tracks (not `&`, `nohup`, `setsid`, or a child that
+  gate is the backstop); the allow-lists come from the working tree and are only flagged (R57); the `/tmp` rule
+  rests on the instruction only (D2, D3); `AGENTS.md` loads only where no `CLAUDE.md` applies, so a session's own
+  settings must load it (D4); the stop hook sees only background tasks Claude Code tracks (not `&`, `nohup`, `setsid`, or a child that
   outlives its task); the cheaper implementer is on trial (PR3-Q1).
 
-## Questions for the lead
-- L1: process.md and process-howto.md once `specs/process/` and the agent files carry them: delete both (proposed;
-  history and `legacy-final` keep them, the decision log's references stay history), or keep them as evidence?
-  Deleting updates the live pointers: `specs/planned/rebuild/README.md`, the milestone file, gate-map.md:4 (a link),
-  gate-tiers.md, `tools/gate/oracle.py`'s docstring; `tools/gate/test_oracle.py`'s docstring is a feature-3 oracle
-  test, so it stays as it is (its pointer becomes history) unless the lead wants a test writer to change it and
-  moves its `Oracle tests:` line.
-- L2: the backlog and capture-queue paths in `specs/process/`, `AGENTS.md`, and the skills: `ops/backlog/` and
-  `ops/hw-capture-queue.md` as on the tree today, changed by feature 5 with the move (proposed), or the agreed
-  `specs/backlog/` and `specs/hardware/capture-queue.md` now?
+## Decisions
+The human's answers (2026-11-24, relayed by the lead) to Q1 to Q3 above, and the lead's rulings on its questions:
+- D1 (human): Q1 agreed as summarized.
+- D2 (human): Q2 agreed, rule 6 changed to: "Write no file under `/tmp`; temporary files go to the session
+  scratchpad." It is an instruction in `AGENTS.md` only, enforced by nothing.
+- D3 (human): Q3 agreed except: `x` does not set `TMPDIR` (other tools may still use `/tmp`); no `/tmp` hook (the
+  PreToolUse hook and its tests go); the stop hook stays. The accepted risks drop the `TMPDIR` and `/tmp`-hook
+  entries and add "the `/tmp` rule rests on the instruction only".
+- D4 (human, R60): `CLAUDE.md` is removed, no symlink and no import line; `AGENTS.md` is the only instruction file.
+  Claude Code loads `AGENTS.md` only where no `CLAUDE.md` applies, so a session's own settings must load it (the
+  human's `/config`); the accepted risks say so. Task 3 removes it.
+- D5 (lead, L1): process.md and process-howto.md are deleted once `specs/process/` and the agent files hold their
+  content; task 7 updates the live pointers (`specs/planned/rebuild/README.md`, the milestone file, gate-map.md:4,
+  gate-tiers.md, `tools/gate/oracle.py`'s docstring); `tools/gate/test_oracle.py`'s docstring stays as it is.
+- D6 (lead, L2): the `ops/` paths (backlog, capture queue, the status skill) stay until feature 5 moves them;
+  feature 5 updates them in `specs/process/`, `AGENTS.md`, the guidelines, and the skills.
 
 ## Design
 ### specs/process/README.md
@@ -172,39 +170,13 @@ directories and indexes), who reads what (the main session reads specs/process/R
 file), the rules of Q2, and the commands an agent runs (`./x cargo`, `./x gate --tier T --base REF --plan FILE`,
 `./x test-tools`, `./x tools`). No `@` import.
 
-### TMPDIR
-`x`'s `main()` sets `TMPDIR` to `~/.cache/sim-dev/tmp` (created, mode 700) in its own environment before
-dispatching, so every native command it runs and every child inherits it (the systemd scope of `./x cargo` and the
-gate passes it on; `podman` and `ch` inherit it too); a `TMPDIR` already set outside `/tmp` is kept. The container
-commands (`./x env`, `hw`, `corpus`, `vectors`, `perf`, `bench`) pass only their `-e` variables (x:157-169), so
-inside the container `/tmp` stays the container's own, which the container's removal discards. At start, `x`
-removes the entries of `~/.cache/sim-dev/tmp` whose modification time is older than 7 days, as `mutants.py`'s
-`sweep` does for its runs, so a killed run's leftovers (the speed check's base worktree, the mutants' copies) don't
-stay forever. `mutants.py`'s own per-run `TMPDIR` (mutants.py:271-283, 348) stays: it is derived from the system
-temp directory, which is now `x`'s, and sccache's socket length limit it guards applies only inside the container
-(env/Containerfile:113); its docstring says so. The tool tests check both through `./x`'s environment as their
-child sees it.
-
 ### Hooks
-- `tools/hooks/hooks.py`, standard library only, run by Claude Code as `"$CLAUDE_PROJECT_DIR"/x hook pre-tool-use ||
-  true` and `"$CLAUDE_PROJECT_DIR"/x hook stop || true`, wired in `.claude/settings.json`; the PreToolUse matcher is
-  `Write|Edit|MultiEdit|NotebookEdit|Bash`, so Read and Grep start nothing. `x` starts in 72 ms (measured).
+- One hook (D3: no `/tmp` hook): `tools/hooks/hooks.py`, standard library only, run by Claude Code as
+  `"$CLAUDE_PROJECT_DIR"/x hook stop || true` for `Stop` and `SubagentStop`, wired in `.claude/settings.json`. `x`
+  starts in 72 ms (measured).
 - Fail open: `hooks.py` decides only through JSON on stdout and always exits 0; any error of its own (unparsable
-  input, a missing field, an exception) passes the call and writes one line to stderr; `|| true` turns a launch
+  input, a missing field, an exception) lets the agent stop and writes one line to stderr; `|| true` turns a launch
   failure (uv's or Python's exit 2, which Claude Code reads as a block) into a pass.
-- `pre-tool-use` denies (`hookSpecificOutput.permissionDecision: "deny"`, with a reason naming `scratchpad_dir` when
-  the input has it); a path under `scratchpad_dir` always passes, since Claude Code's default scratchpad lies under
-  `/tmp` (here it doesn't only because the user's settings set `CLAUDE_CODE_TMPDIR`):
-  - a `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` whose `file_path` or `notebook_path`, normalized, is `/tmp` or
-    lies under it;
-  - a `Bash` command with a `/tmp` path among its shell words: the command split by
-    `shlex.shlex(command, posix=True, punctuation_chars=True)` (unsplittable: pass), so `x>/tmp/a` and `a;b` split
-    at their operators; the words of a `sh -c` or `bash -c` argument split the same way, recursively. A word is a
-    `/tmp` path when it is `/tmp`, starts with `/tmp/`, or holds `=/tmp` (`--out=/tmp/x`, `of=/tmp/x`). Also denied:
-    `mktemp` without `-p` or `--tmpdir` and with no `/` in its template, and `${TMPDIR:-/tmp}`. No command-specific
-    rules: a word naming `/tmp` is refused whether the command writes or reads there (`cd /tmp`, `git worktree add
-    /tmp/w`, `tar -C /tmp`, but also `ls /tmp` and `grep -o '/tmp/x'`); a commit message's word holds spaces and
-    isn't a path, so it passes.
 - `stop`: `background_tasks` is scoped to the parent session, also in `SubagentStop`, so a subagent's stop sees the
   tasks of agents running beside it. On `SubagentStop`, the tasks with status `running` whose `id` the subagent's
   own transcript (`agent_transcript_path`) names in a tool result's `"backgroundTaskId"` field block the stop once (`{"decision": "block", "reason": ...}`,
@@ -233,23 +205,14 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
   tools/hooks/ needs no registration; the gate's tool tests run at the task tier when `tools/`, `x`, or
   `clippy.toml` changed (tools/gate/checks/docs.py:18-19, 52-56).
 - A plan without an `Oracle tests:` line fails the oracle check (tools/gate/oracle.py:112-113).
-- `x` dispatches commands in `main()` (x:1150-1210); `.claude/settings.json` holds only permissions today; `TMPDIR`
-  is unset in agents' Bash, and Python's `tempfile` in the tool tests then writes under `/tmp`
-  (tools/gate/test_gate.py:16, test_docs.py:71); no tool test asserts a `/tmp` path, and no native tool opens a
-  unix socket. Container commands pass only their `-e` variables (x:157-169); `x` names `dir=ROOT/target`
-  explicitly at x:740 and x:1045 (unaffected); `mutants.py` sets its own `TMPDIR` under the system temp directory
-  (mutants.py:271-283, 348) and has a `sweep` of old runs; sccache runs only in the container
-  (env/Containerfile:113); the speed check's base worktree is a temporary directory (checks/speed.py:241).
-- Claude Code's default scratchpad lies under `/tmp` (hooks.md example `scratchpad_dir`); a subagent's transcript
-  names a background task's id as `"backgroundTaskId"` in its tool result (read in a local transcript).
+- `x` dispatches commands in `main()` (x:1150-1210); `.claude/settings.json` holds only permissions today.
+- A subagent's transcript names a background task's id as `"backgroundTaskId"` in its tool result (read in a local
+  transcript).
 - The root `clippy.toml` gives legacy reasons (clippy.toml:1, 8-9, 16-18); tools/gate/test_invariants.py:349-354
   checks the paths and non-empty reasons, not their text, and is on no `Oracle tests:` line; its docstring at
   :357-360 names `RegMut`.
 - env/README.md:8 says gates run in the container; specs/README.md:24-25 points to legacy/tools/bench/README.md.
-- Claude Code's hooks (code.claude.com/docs/en/hooks.md): PreToolUse input `tool_name`, `tool_input` (`file_path`,
-  absolute, for Write and Edit; `command` for Bash; MultiEdit's and NotebookEdit's keys undocumented, so both
-  `file_path` and `notebook_path` are read), `scratchpad_dir`; deny by `hookSpecificOutput.permissionDecision
-  "deny"` with its reason; exit 2 blocks; Stop and SubagentStop input `stop_hook_active`, `background_tasks` (`id`,
+- Claude Code's hooks (code.claude.com/docs/en/hooks.md): exit 2 blocks; Stop and SubagentStop input `stop_hook_active`, `background_tasks` (`id`,
   `type`, `status`, `description`, `command` for shells; scoped to the parent session), SubagentStop also
   `agent_id`, `agent_transcript_path`; Stop takes no matcher; `$CLAUDE_PROJECT_DIR` is the project root.
 
@@ -258,16 +221,15 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 |---|---|---|---|
 | instructions every agent loads | `AGENTS.md` imports the process and four guidelines | the map; guidelines named per role | the imports (3) |
 | the process text | specs/process/README.md (legacy process) and process.md v4 | specs/process/README.md | process.md, process-howto.md (7, per L1) |
-| temporary files | `/tmp`, by each tool's default; `mutants.py`'s per-run `TMPDIR` below it | `TMPDIR` from `x`, swept after 7 days; `mutants.py`'s per-run directory below it (kept, its docstring updated); the hook refuses agents' `/tmp` words | - |
 | nothing left running | the agent files' prose | rule 7 of `AGENTS.md`, checked by the stop hook | the prose in implementer.md (3) |
 
 ## Tasks
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
-| 6 hooks and TMPDIR | oracle tests (test writer, first), then `TMPDIR` in `x`, the hooks, `./x hook`, the wiring | `tools/hooks/test_hooks.py`, `tools/hooks/testdata/`, `tools/gate/test_tmpdir.py` (oracle); `tools/hooks/hooks.py`, `x`, `.claude/settings.json`, `tools/gate/mutants.py` (docstring) | - |
+| 6 stop hook | oracle tests (test writer, first), then the stop hook, `./x hook stop`, the wiring | `tools/hooks/test_hooks.py`, `tools/hooks/testdata/` (oracle); `tools/hooks/hooks.py`, `x`, `.claude/settings.json` | - |
 | 1 process | specs/process/README.md as above | `specs/process/README.md` | L2; task 6's oracle line |
 | 2 guidelines | Q1's rewrite; the index; `clippy.toml`'s reasons and test_invariants.py's docstring; the container-gate docs | `specs/architecture/coding-guidelines.md`, `specs/architecture/testing.md`, `specs/architecture/README.md`, `specs/writing-style.md`, `specs/README.md`, `clippy.toml`, `tools/gate/test_invariants.py` (docstring), `env/README.md` | Q1; task 6's oracle line |
-| 3 map and lead-side agents | AGENTS.md, CLAUDE.md per Q3; feature-lead, merger, spike-agent, test-writer, implementer, mechanical-helper | `AGENTS.md`, `CLAUDE.md`, `.claude/agents/{feature-lead,merger,spike-agent,test-writer,implementer,mechanical-helper}.md` | Q2, Q3; task 6's oracle line |
+| 3 map and lead-side agents | AGENTS.md; feature-lead, merger, spike-agent, test-writer, implementer, mechanical-helper; `CLAUDE.md` removed (D4) | `AGENTS.md`, `CLAUDE.md`, `.claude/agents/{feature-lead,merger,spike-agent,test-writer,implementer,mechanical-helper}.md` | Q2, Q3; task 6's oracle line |
 | 4 review-side agents | reviewer, extractor, reconciler; the peripheral spec README | `.claude/agents/{reviewer,extractor,reconciler}.md`, `specs/hardware/stm32-periph/README.md` | Q2, Q3; task 6's oracle line |
 | 5 skills | the six skills | `.claude/skills/*/SKILL.md` | L2; task 6's oracle line |
 | 7 supersede and measure | per L1; the milestone's `Plan:` line for this file; the measurement after | `specs/planned/rebuild/{process,process-howto,README,milestone-process-tooling}.md`, `specs/planned/process-tooling/{gate-map,gate-tiers,measurements}.md`, `tools/gate/oracle.py` | 1 to 6 |
@@ -296,3 +258,5 @@ specs/planned/process-tooling/agents-and-map.md`. The feature gate: `--tier feat
   Mechanisms line (2); paths under `scratchpad_dir` pass (3); the tokenizer stated (4); the Bash check simplified
   to any `/tmp` word, with `sh -c` recursion and `mktemp` templates, its misses in Limits (5). Small: the
   `"backgroundTaskId"` field (6).
+- Version 4 after D1 to D6 (the human's answers and the lead's rulings): the `TMPDIR` mechanism and the `/tmp` hook
+  go (D3), rule 6 is an instruction (D2), `CLAUDE.md` goes (D4); a removal, so no read.
