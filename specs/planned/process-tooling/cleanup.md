@@ -142,7 +142,25 @@ name duplicates of legacy's dependency tree (Cranelift, prost, svd-parser), whic
 - (b) Carry them over unchanged, as R38 Q10 reads literally.
 
 ### Q3: FAILED_APPROACHES.md entries dropped
-Filled in from the classification (scratchpad file, agent running): every entry proposed for dropping, with its reason.
+The classification of every entry and the new dead ends are in
+[cleanup-failed-approaches.md](cleanup-failed-approaches.md) (task 6's input): of 215 rows (sections and bullets),
+KEEP 74, REWORD 56, MARK-LEGACY 43, FOLD 25 (into ten canonical entries, for example one llvm-cov entry for eleven
+coverage traps), DROP 17; Task B adds 55 dead ends (spikes, decisions.md, facts/, this milestone). The 17 drops, each
+superseded by a rule now written down or by a mechanism that is gone:
+- agent hygiene (Phase A) and the sandbox note: `AGENTS.md` rule 7 and the stop hook; the harness's absolute paths;
+- the argument-count note: the `too_many_arguments` lint;
+- the full-disk merge block, the old merge gate's missing perf stage, its leftover `target/perf/base-src`, its missed
+  MMIO path: worktrees removed at merge, the disk check dropped (R58), statement 5 as it is now;
+- the protected-files exemptions keyed on commits, the `spec` branch not based on main, a revert that doesn't clear a
+  protected-path violation, the net-diff filter on the protected history, one config read from different refs: the
+  oracle check is a net `git diff`, and the gate reads its data from the working tree (R57);
+- `target/` before the first `./x` disabling seeding, `/usr/bin/time` measuring podman: no seed, native builds;
+- coverage that only proptests reach: testing.md, only unit tests count;
+- orchestrator commits mixing `ops/` and specs: the journal is gone, a corrected test is a commit of its own;
+- a deviation recorded, not escalated (machdesc-5): process "Catching design issues early" 7;
+- a worktree removed while queued for `./x merge`: no merge queue; the merger removes worktrees.
+The halves of six mixed bullets that name the `spec` branch, the protected stage, or the add-only rule drop with them.
+- (a, recommended) drop the 17 as listed; (b) keep them under a `[legacy]` marker.
 
 ## Assumptions about the code
 - bench/: 42 tracked files; `x:1125` runs `ROOT / "bench/build.py"` for `./x bench --build`, `x:1127` runs
