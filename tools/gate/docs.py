@@ -376,9 +376,9 @@ def diagram_findings(path, doc):
 
 
 class Tree:
-    """The files a check sees: PATHS (every file of the tree), TEXTS ({path: text} of the docs files), LINKED ({path: text} of the other Markdown files of `LINK_GLOBS`,
-    whose links only are checked) and READ, which returns the text of any other Markdown file of the tree (or None
-    when it is not available)."""
+    """The files a check sees: PATHS (every file of the tree), TEXTS ({path: text} of the docs files), LINKED
+    ({path: text} of the other Markdown files of `LINK_GLOBS`, whose links only are checked) and READ, which returns
+    the text of any other Markdown file of the tree (or None when it is not available)."""
 
     def __init__(self, paths, texts, read=lambda path: None, linked=None):
         self.paths, self.texts, self._read, self.linked = set(paths), texts, read, linked or {}
