@@ -9,8 +9,8 @@ edits a file before feature 4 has ended (the lead's word); until then only this 
 
 ## State
 - Next step: merge task 6 after its review; 0b's line, then task 4; task 3 after 1 and 2; task 5 after 4.
-- Running agents: task 4 implementer (f5-t4, rebase and task gate).
-- Tasks done: 3 (8075de681), 1 (a3b2f141c), 7 (c00d85a5e), 6 (70b1ad11e), 8 (7f614ba91), 2 (28be792da); each task gate pass, review accepted after small fixes.
+- Running agents: task 5 author (f5-t5).
+- Tasks done: 4 (51970ff24), 3 (8075de681), 1 (a3b2f141c), 7 (c00d85a5e), 6 (70b1ad11e), 8 (7f614ba91), 2 (28be792da); each task gate pass, review accepted after small fixes.
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
 ## What it changes
@@ -269,7 +269,7 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 - [x] Task 1: backlog
 - [x] Task 2: hardware specs
 - [x] Task 3: pointers and indexes
-- [ ] Task 4: link scope
+- [x] Task 4: link scope
 - [ ] Task 5: deny.toml
 - [x] Task 6: failed approaches
 - [x] Task 7: bench to legacy
@@ -332,6 +332,7 @@ specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --b
 | Task | Model | Gate failures | Review findings |
 |---|---|---|---|
 | 7 | Opus | 0 | 0 |
+| 4 | Sonnet (cheaper, on trial) | 0 | 1 small (a docstring line over 120 columns) |
 
 ## Fixes and their sizes
 - Read 1 (67035d095), 9 findings: large: the link check reads only docs files, so the backlog's and
