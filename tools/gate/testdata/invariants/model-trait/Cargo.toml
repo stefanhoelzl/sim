@@ -1,0 +1,13 @@
+[package]
+name = "model-trait-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+sim-periph = { path = "sim-periph" }
+
+[workspace]
