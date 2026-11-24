@@ -3,8 +3,7 @@
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
 - Running agents: none. The milestone is done: five features, the milestone review (rounds ended under R42), and
-  the milestone gate (pass at f2111adc1, 187 s). Next: the human decides the merge of re-write into main (`./x merge
-  specs/planned/rebuild/milestone-process-tooling.md` by the merger, under the lock), and the tag legacy-final (local).
+  the milestone gate (pass at f2111adc1, 187 s); not merged into main (R64). The tag legacy-final exists locally.
   The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
@@ -700,6 +699,7 @@
   (implementers and test writers) about 2.6 h. Wall clock: feature 2 2 h 40 min, feature 3 about 17 h, features 4 and
   5 about 2 h each, milestone review 30 min. Output: about 3 300 lines of product code, 8 800 of tests and fixtures,
   4 400 of docs; 205 commits. The merge into main is not done (MT-Q1 stays open); the milestone's work stays on
-  re-write as evidence.
+  re-write as evidence. The timing script: facts/session-timing.py (run with the session's transcript directory and the
+  milestone's start time).
 ## Open
 None.
