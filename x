@@ -1127,6 +1127,13 @@ def bench(rest):
     run_in_env(["python3", "-I", str(ROOT / "legacy/tools/bench/bench.py"), *rest], env=env, opts=opts, share=False, low_priority=False)
 
 
+def vectors_command(rest):
+    """The argv of `./x vectors ARGS`: the L1 tool `l1` of `oracle-unicorn`, a crate of the legacy workspace, through
+    its manifest, since the root has no Cargo.toml (the container mounts the repository at its own path)."""
+    return ["cargo", "run", "-q", "--manifest-path", str(ROOT / "legacy/Cargo.toml"), "-p", "oracle-unicorn",
+            "--bin", "l1", "--", *rest]
+
+
 def perf_command(rest):
     """(argv, podman opts) of `./x perf ARGS`: perf in the perf-enabled container of `./x bench` (seccomp profile that
     allows perf_event_open, no SELinux label). A polite container; user-space events only (host
@@ -1221,7 +1228,7 @@ def main():
     elif cmd == "corpus":
         run_in_env(["python3", "-I", str(ROOT / "corpus/build.py"), *rest], env=[f"SIM_ENV_IMAGE={image()}"])
     elif cmd == "vectors":
-        run_in_env(["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", *rest])
+        run_in_env(vectors_command(rest))
     elif cmd == "bench":
         bench(rest)
     elif cmd == "perf":

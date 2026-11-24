@@ -556,7 +556,10 @@ class CommandsTest(unittest.TestCase):
     def test_each_command_runs_its_tool_in_the_container(self):
         """`./x mutants` and `./x perf-baseline` run natively (test_speed_firmware.py, NativeCommandsTest), and so do
         `./x gate` and `./x merge`'s gate (test_native_tools.py)."""
-        self.assertEqual(self.dispatch("vectors", "check"), ["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", "check"])
+        # The root has no Cargo.toml: `oracle-unicorn` is a crate of the legacy workspace.
+        self.assertEqual(self.dispatch("vectors", "check"),
+                         ["cargo", "run", "-q", "--manifest-path", str(x.ROOT / "legacy/Cargo.toml"), "-p",
+                          "oracle-unicorn", "--bin", "l1", "--", "check"])
 
     def test_a_tool_test_directory_that_times_out_is_killed_with_its_group_and_the_rest_run(self):
         argvs = [["uv", "-s", "/a"], ["uv", "-s", "/b"]]
