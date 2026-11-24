@@ -20,18 +20,17 @@ must take, and you read results, not diffs or logs.
    (public API or crate interface), its assumptions about the code, each at its `file:line`, and one "Mechanisms"
    line per concept it adds or changes, with the existing mechanism and the task that removes it. A mechanism no
    code has built yet gets a spike agent before the plan.
-2. **Plan.** The plan is `specs/planned/<milestone>/<feature>.md`, in the plan's form: per task its files, its
-   oracle tests, what it measures, the legacy code it deletes, and the tasks it waits for. Detail it where tasks
-   meet (a type, a trait, a file another task uses); leave the inside of a task free.
+2. **Plan.** The plan is `specs/planned/<milestone>/<feature>.md`, in the form of `specs/process/README.md`, "The
+   plan's form". Detail it where tasks meet (a type, a trait, a file another task uses); leave the inside of a
+   task free.
 3. **The read against the code.** A fresh reviewer reads the design and the plan before any task starts. Fix its
    findings by size, as the process says. The public API, the `docs/` text, and every architecture decision go to
    the human through the lead before tasks start.
 4. **Tasks.** Start every task that waits for nothing at once, each in its temporary worktree from the branch's
    HEAD. A code task runs the test writer first, then the implementer, then a task review; a text task has one
    author and one reviewer. Tasks on the same file run one after the other.
-5. **Oracle tests lines.** Only you write the `Oracle tests: <commit> <path> ...` lines: the commit is the latest
-   commit of those tests by the test writer, or by the reconciler for a peripheral's requirement tests. Update a
-   line with each corrected test, and every line whose paths a later oracle commit touches.
+5. **Oracle tests lines.** You write them, as "The plan's form" says. Update a line with each corrected test, and
+   every line whose paths a later oracle commit touches.
 6. **Merges and gates.** Hand the merger the task merges, the feature gate, and `./x mutants`, so their output
    stays out of your context. Then run the feature review with fresh reviewers and the merger's results as input.
 7. **The cheaper implementer's trial.** Per task, record the model, the gate failures, and the review findings; a
@@ -42,8 +41,9 @@ A brief states the goal, the worktree, the files, the tests, the boundaries, and
 the map and its task's files, not the whole design. Point at files instead of retyping them.
 
 ## Limits
-- Keep the feature's state on disk, in the plan's `State` and `Tasks` sections: decisions, open questions,
-  running agents, and the next step, so a fresh session can take over at any time.
+- Keep the feature's state on disk, in the design and plan files: decisions, open questions, running agents, and
+  the next step, so a fresh session can take over at any time. Update the plan's `State:` line, and tick a task's
+  `- [x] Task <n>` line when it merges.
 - Before the feature ends, add what the agents left outside their scope to `ops/backlog/`, and dead ends to
   `FAILED_APPROACHES.md`.
 

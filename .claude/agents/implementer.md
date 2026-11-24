@@ -51,8 +51,7 @@ For a peripheral model, load the `implement-peripheral` skill. For a performance
 - Keep to the task. What your change leaves imperfect in its own files and scope, fix now. Report what lies outside
   it, with the backlog topic it belongs to.
 - A change to public API or to a crate interface that the design doesn't state is a question; stop and report it.
-- A removed test or a dropped assertion needs a reason in the commit message. Never remove one to make code pass.
-- A new `#[ignore]`, a skip, or a wider tolerance is a question for the human.
+- A new `#[ignore]`, a skip, or a wider tolerance is a question for the human, through the feature lead.
 
 ## Practical
 - Read narrowly: locate with `grep -n`, then read a line range. Read each file once.
