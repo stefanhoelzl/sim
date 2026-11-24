@@ -2,10 +2,10 @@
 gate's checks `links`, `readme`, `diagrams`, and `vale` (tools/gate/checks/docs.py) run them.
 
 Statement 9: `docs_check` over the worktree (HEAD plus uncommitted and untracked files), each kind of `KINDS` on its
-own or together: links in docs/, specs/, and every Markdown file of the driver-module firmware (hardware/fw/**/*.md,
-which join the links, Vale, the diagram check, and the length warning), README indexes, diagram characters, and the
-length warning. The legacy tree's checks (the symbol check, the `Crates:` line, the rust examples as doctests, the
-model API's doc build) are under legacy/tools/gate/docs_legacy.py.
+own or together: links in every Markdown file under `LINK_GLOBS` (docs/, specs/, hardware/fw/; the docs files and
+the others such as specs/backlog/ and specs/hardware/), README indexes, diagram characters, and the length warning
+(these three read the docs files only). The legacy tree's checks (the symbol check, the `Crates:` line, the rust
+examples as doctests, the model API's doc build) are under legacy/tools/gate/docs_legacy.py.
 
 Statement 12: `vale_files`, `vale_check` run Vale with the settings of `.vale.ini` over the switched-on docs files: a
 docs file is switched on when a section matches it with a non-empty `BasedOnStyles`. The README and length checks of
@@ -15,9 +15,9 @@ as Vale reads them (`Section.match`). Standard library only."""
 import dataclasses, os, pathlib, re, shutil, subprocess, urllib.parse
 
 VALE_INI = ".vale.ini"
-# the links of every docs file here resolve, switched on or not
+# the links of every Markdown file here resolve, a docs file or not, switched on or not
 LINK_GLOBS = ["docs/**/*.md", "specs/**/*.md", "hardware/fw/**/*.md"]
-# The docs files: tracked files matching one of these (nothing else, so ops/, sources/, fixtures and
+# The docs files: tracked files matching one of these (nothing else, so sources/, fixtures and
 # FAILED_APPROACHES.md are out by construction).
 DOCS_GLOBS = ["docs/**/*.md", "specs/*.md", "specs/architecture/**/*.md", "specs/planned/**/*.md",
               "specs/process/**/*.md", "crates/*/README.md", "crates/*/src/**/*.md", "crates/*/spec/**/*.md",
@@ -376,11 +376,12 @@ def diagram_findings(path, doc):
 
 
 class Tree:
-    """The files a check sees: PATHS (every file of the tree), TEXTS ({path: text} of the docs files) and READ, which
-    returns the text of any other Markdown file of the tree (or None when it is not available)."""
+    """The files a check sees: PATHS (every file of the tree), TEXTS ({path: text} of the docs files), LINKED ({path: text} of the other Markdown files of `LINK_GLOBS`,
+    whose links only are checked) and READ, which returns the text of any other Markdown file of the tree (or None
+    when it is not available)."""
 
-    def __init__(self, paths, texts, read=lambda path: None):
-        self.paths, self.texts, self._read = set(paths), texts, read
+    def __init__(self, paths, texts, read=lambda path: None, linked=None):
+        self.paths, self.texts, self._read, self.linked = set(paths), texts, read, linked or {}
         self.dirs = {d for p in self.paths for d in parents(p)}
         self._anchors = {}
 
@@ -479,6 +480,9 @@ def check(tree, switch, kinds=KINDS):
         count = len(tree.texts[path].splitlines())
         if count > MAX_LINES:
             warnings.append(f"warning {path}: {count} lines (split above about {MAX_LINES})")
+    if "links" in kinds:
+        for path, text in sorted(tree.linked.items()):
+            findings += link_findings(path, parse(text), tree, readme=False)
     return Result(findings, warnings)
 
 
@@ -507,7 +511,8 @@ def docs_check(root, kinds, log):
     """The docs checks of KINDS over the worktree ROOT: (ok, detail, log text); the detail names the log file LOG."""
     paths = worktree_paths(root)
     texts = {p: read(root, p) for p in paths if is_docs_file(p)}
-    tree = Tree(paths, texts, lambda p: read(root, p) if p in tree.paths else None)
+    linked = {p: read(root, p) for p in paths if matches_any(p, LINK_GLOBS) and not is_docs_file(p)}
+    tree = Tree(paths, texts, lambda p: read(root, p) if p in tree.paths else None, linked)
     switch = Switch(read(root, VALE_INI) if VALE_INI in tree.paths else None)
     return summary(check(tree, switch, kinds), log)
 
