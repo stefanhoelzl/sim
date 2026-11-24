@@ -412,32 +412,23 @@ class LockTest(unittest.TestCase):
             self.assertEqual(err.getvalue(), "x merge: usage: ./x merge MILESTONE_FILE\n")
 
 
-# A stand-in `ch lock run`: holds the lock in $FAKE_STATE/holder while it runs the command, ends the command's wait
-# on the first SIGTERM as a SystemExit and ignores the ones after it (a SIGTERM to the whole process group and then
-# run_container's own one reach it), so its finally waits for the command, keeps a copy of the step's status file in
+# A stand-in `ch lock run`: holds the lock in $FAKE_STATE/holder while it runs the command. Like the real `ch`, it ends
+# only after the command does: it ignores SIGTERM (a SIGTERM to the whole process group and run_container's own one
+# reach it; `./x merge` signals the step itself), waits for the command, keeps a copy of the step's status file in
 # $FAKE_STATE/status-seen in one step (a rename), and releases the lock, all before it exits, which `./x merge` awaits.
 SIGNAL_CH = f"""#!{sys.executable}
 import os, pathlib, signal, subprocess, sys
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
 holder = pathlib.Path(os.environ["FAKE_STATE"]) / "holder"
 args = sys.argv[1:]
-
-def on_sigterm(signum, frame):
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    sys.exit(128 + signum)
-
-signal.signal(signal.SIGTERM, on_sigterm)
 holder.write_text("me")
-proc = subprocess.Popen(args[args.index("--") + 1:])
-try:
-    proc.wait()
-finally:
-    proc.wait()
-    status = pathlib.Path(os.environ["SIM_MERGE_STATUS"])
-    if status.exists():
-        seen = holder.parent / "status-seen.tmp"
-        seen.write_text(status.read_text())
-        os.replace(seen, holder.parent / "status-seen")
-    holder.unlink()
+subprocess.run(args[args.index("--") + 1:])
+status = pathlib.Path(os.environ["SIM_MERGE_STATUS"])
+if status.exists():
+    seen = holder.parent / "status-seen.tmp"
+    seen.write_text(status.read_text())
+    os.replace(seen, holder.parent / "status-seen")
+holder.unlink()
 """
 # A stand-in gate scope (systemd-run) that marks its start and then runs until it is killed.
 SLOW_GATE = f"""#!{sys.executable}
