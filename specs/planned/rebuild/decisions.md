@@ -685,5 +685,9 @@
 - R63 (human, 2026-11-24): the cheaper implementer is adopted: Opus; small, well-specified tasks go to a cheaper
   model (Sonnet), and a task that fails its gate twice goes to Opus.
 
+- Milestone review: three shares (code: 2 medium; text: 10 small; consistency: 2 medium, 3 small) fixed in
+  82fc621b3, 194de63da, 0083f574d, fc0695b81; two reads found holes only in those fixes (env/ and legacy/ as tool
+  inputs, the inventory markers), so the rounds ended under R42 (2f5f0187a, 56837a414, 74aa27bfc, de10ac267). The tag
+  legacy-final exists locally on d646a121f.
 ## Open
 None.

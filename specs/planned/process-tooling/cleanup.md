@@ -323,7 +323,7 @@ task that touches a tool input (tasks 4, 5, 7) from passing its gate. So those t
 - Task 1's author re-reads `ops/backlog/` at its start and places any item added after Q1 by the table's rule.
 
 Oracle tests: 85d3d812d tools/gate/test_legacy_out.py
-Oracle tests: 56837a414 tools/gate/test_docs.py tools/gate/test_docs_checks.py
+Oracle tests: 74aa27bfc tools/gate/test_docs.py tools/gate/test_docs_checks.py
 
 The task gate: `./x gate --tier task --base <branch commit the task starts from> --plan
 specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --base <the base above>`.
