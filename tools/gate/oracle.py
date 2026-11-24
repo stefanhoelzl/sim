@@ -133,8 +133,10 @@ def checked(root, plans, base, tier):
             text = read(root, milestone)
             if text is None:
                 failures.append(f"{milestone}: no such milestone file")
-            else:
-                files += milestone_plans(text)
+            elif listed := milestone_plans(text):
+                files += listed
+            else:  # a feature plan given by mistake: it must not pass as 0 lines
+                failures.append(f"no plans in {milestone}")
     for plan in files:
         found, lines = plan_failures(root, plan, base, tier)
         failures += found

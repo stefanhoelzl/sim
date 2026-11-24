@@ -175,29 +175,29 @@ def env_command(argv, env=(), opts=(), share=True, low_priority=True):
 CLIENT_END_TIMEOUT = 5  # seconds the client process has after SIGTERM before SIGKILL
 
 
-def run_container(cmd, name, relay=None):
+def run_container(cmd, name, relay=None, stop=None, env=None):
     """Run the podman command, or with `name` None another command (`./x merge`'s `ch`); if this client is terminated
-    (SIGTERM, SIGINT, SIGHUP) or fails, remove the container `name` so that it does not keep running without a client,
-    then end the process: SIGTERM, and SIGKILL after CLIENT_END_TIMEOUT. relay: called with the process, its stderr a
-    pipe, until the pipe's end; without it, the command writes to this stderr. Returns the exit code."""
+    (SIGTERM, SIGINT, SIGHUP) or fails, call STOP, by default the removal of the container `name`, so that nothing
+    keeps running without a client, then end the process: SIGTERM, and SIGKILL after CLIENT_END_TIMEOUT. relay: called
+    with the process, its stderr a pipe, until the pipe's end; without it, the command writes to this stderr. env: the
+    command's environment (this process's by default). Returns the exit code."""
     def remove():
-        if name is not None:
-            subprocess.run(["podman", "rm", "-f", "-t", "0", name], stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=60)
+        subprocess.run(["podman", "rm", "-f", "-t", "0", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=60)
 
     def on_signal(signum, _frame):
         sys.exit(128 + signum)  # the finally below removes the container
 
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, on_signal)
-    proc = subprocess.Popen(cmd, stderr=subprocess.PIPE if relay else None)
+    proc = subprocess.Popen(cmd, stderr=subprocess.PIPE if relay else None, env=env)
     try:
         if relay:
             relay(proc)
         return proc.wait()
     finally:
         if proc.poll() is None:  # leaving on a signal or an error: the container goes, then the podman client
-            remove()
+            (stop or remove)()
             proc.terminate()
             try:
                 proc.wait(timeout=CLIENT_END_TIMEOUT)
@@ -704,10 +704,9 @@ HW_LOCK = "fw-probe"  # the CodeHydra lock of the driver module (hardware/fw/REA
 # ends, so a second `./x hw` of the same checkout could lose fw-probe while the first still flashes.
 HW_CHECKOUT_LOCK = "target/hw.lock"
 HW_OPTS = ["-v", "/dev/bus/usb:/dev/bus/usb", "--security-opt", "label=disable"]
-# Runs under `ch lock run` on the host (`./x hw`, `./x merge`): marks the start in the status file, runs the command
-# (podman, or the merge step), records its exit status. No status file after `ch` returns means `ch` did not
-# run the command (lock refused or a `ch` error).
-LOCK_WRAPPER = 's=$1; shift; : > "$s"; "$@"; echo $? > "$s"'
+# Runs under `ch lock run` on the host: marks the start in the status file, runs the podman command, records its exit
+# status. No status file after `ch` returns means `ch` did not run the command (lock refused or a `ch` error).
+HW_WRAPPER = 's=$1; shift; : > "$s"; "$@"; echo $? > "$s"'
 LOCK_START_TIMEOUT = 30  # seconds from starting `ch` to the wrapper's start mark; the started command has no limit
 LOCK_START_POLL = 0.05  # seconds between two looks for the start mark
 
@@ -743,7 +742,7 @@ def hw_locked_code(ch, argv):
         relay = StartRelay(status)
         try:
             run_container([ch, "lock", "run", HW_LOCK, shlex.join(argv or ["bash"]), "--no-wait", "--",
-                           "sh", "-c", LOCK_WRAPPER, "sh", str(status), *cmd], name, relay)
+                           "sh", "-c", HW_WRAPPER, "sh", str(status), *cmd], name, relay)
         except StartTimeout:
             print(f"x hw: `ch lock run` did not start the command within {LOCK_START_TIMEOUT} s", file=sys.stderr)
             return 1
@@ -889,8 +888,10 @@ def run_tool_tests(argvs, cwd, out=None):
 def merge(root, run_gate):
     """The merge step of `./x merge`, run while `ch` holds MERGE_LOCK (merge_code): (exit code, one line). Brings
     `origin/main` into the branch (a conflict refuses and leaves the branch as it was), runs the gate, and pushes as a
-    fast-forward exactly the commit the gate ran on, or nothing. Any git command that fails refuses: an empty HEAD would
-    push `:refs/heads/main`, which deletes main."""
+    fast-forward exactly the commit the gate ran on, or nothing. Whatever ends it otherwise (a red gate, a refused push,
+    an exception such as the SystemExit of a signal) puts the branch back at the HEAD it had before (restore), so no
+    merge commit stays; only a HEAD someone else moved during the gate stays. Any git command that fails refuses: an
+    empty HEAD would push `:refs/heads/main`, which deletes main."""
     def git(*args):
         try:
             return subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -924,28 +925,45 @@ def merge(root, run_gate):
             return f"merge refused: origin/main does not merge cleanly, and git merge --abort failed: {last_line(a)}"
         return f"merge refused: origin/main does not merge cleanly ({last_line(r)}); the branch is as it was"
 
+    def restore(start):
+        """Back to START, the HEAD before origin/main came in: a merge in progress is aborted and the merge commit goes
+        (`reset --keep`, which keeps an edit and refuses one it would lose); None, else the failure."""
+        if not git("rev-parse", "--quiet", "--verify", "MERGE_HEAD").returncode:
+            if (r := git("merge", "--abort")).returncode:
+                return f"git merge --abort failed: {last_line(r)}"
+        if (r := git("reset", "--quiet", "--keep", start)).returncode:
+            return f"git reset --keep failed: {last_line(r)}"
+        return None
+
     if (r := git("fetch", "origin")).returncode:
         return 1, f"merge refused: fetch failed: {last_line(r)}"
-    commit, dirty = tree()
-    if commit is None:
+    start, dirty = tree()
+    if start is None:
         return 1, dirty
     if dirty:
         return 1, "merge refused: uncommitted changes or untracked files"
-    if refusal := bring_in_main():
-        return 1, refusal
-    commit, dirty = tree()
-    if commit is None:
-        return 1, dirty
-    if code := run_gate():
-        return 1, f"merge refused: gate failed (exit {code}); nothing pushed"
-    head, dirty = tree()
-    if head is None:
-        return 1, dirty
-    if head != commit or dirty:
-        return 1, "merge refused: HEAD moved or the tree went dirty during the gate; nothing pushed"
-    if (r := git("push", "origin", f"{commit}:refs/heads/main")).returncode:
-        return 1, f"merge refused: push failed: {last_line(r)}; ./x merge again"
-    return 0, f"merged {commit}"
+    kept = False  # the branch keeps what the step did: pushed, or moved by someone else during the gate
+    try:
+        if refusal := bring_in_main():
+            return 1, refusal
+        commit, dirty = tree()
+        if commit is None:
+            return 1, dirty
+        if code := run_gate():
+            return 1, f"merge refused: gate failed (exit {code}); nothing pushed"
+        head, dirty = tree()
+        if head is None:
+            return 1, dirty
+        if head != commit or dirty:
+            kept = True
+            return 1, "merge refused: HEAD moved or the tree went dirty during the gate; nothing pushed"
+        if (r := git("push", "origin", f"{commit}:refs/heads/main")).returncode:
+            return 1, f"merge refused: push failed: {last_line(r)}; ./x merge again"
+        kept = True
+        return 0, f"merged {commit}"
+    finally:
+        if not kept and (failure := restore(start)):
+            print(f"x merge: the branch is not back at {start}: {failure}", file=sys.stderr, flush=True)
 
 
 MERGE_LOCK = "main-merge"  # the CodeHydra lock of every workspace's merge into main (R58)
@@ -953,6 +971,8 @@ MERGE_STEP = "merge-step"  # x's internal command: the merge itself, which merge
 MERGE_LOCK_POLL = 5  # seconds between two tries while another workspace holds MERGE_LOCK (a `ch` call is cheap)
 MERGE_LOCK_TIMEOUT = 3 * 3600  # seconds of waiting for MERGE_LOCK, about one milestone gate of each waiting workspace
 LOCK_HELD = 5  # the exit code of `ch lock run --no-wait` while another workspace holds the lock
+MERGE_STATUS = "SIM_MERGE_STATUS"  # the environment variable of the merge step's status file: its token of the lock
+MERGE_STEP_STOP = 120  # seconds an interrupted merge step has to put the branch back
 
 
 def merge_code(argv):
@@ -987,7 +1007,10 @@ def merge_code(argv):
 
 def merge_locked_code(ch, milestone):
     """One try of the merge step under MERGE_LOCK: (its exit code, None) once it ran, else (ch's exit code, ch's error)
-    when `ch` did not start it. The status file is fresh per try, as in hw_locked_code."""
+    when `ch` did not start it. `ch` runs the step itself, with the path of a fresh status file in MERGE_STATUS (the
+    token without which the step refuses); the step writes its pid there when it starts and its exit code when it
+    ends. When this process is interrupted, the step gets SIGTERM and its end is awaited (stop_merge_step) before `ch`
+    is ended, so the lock is held until the branch is back."""
     try:
         (ROOT / "target").mkdir(exist_ok=True)
     except OSError as e:  # for example target/ is a file
@@ -996,18 +1019,66 @@ def merge_locked_code(ch, milestone):
         status = pathlib.Path(tmp) / "status"
         relay = StartRelay(status)
         step = [sys.executable, str(ROOT / "x"), MERGE_STEP, milestone]
+        env = {**os.environ, MERGE_STATUS: str(status)}
         try:
-            code = run_container([ch, "lock", "run", MERGE_LOCK, f"merge {milestone}", "--no-wait", "--",
-                                  "sh", "-c", LOCK_WRAPPER, "sh", str(status), *step], None, relay)
+            code = run_container([ch, "lock", "run", MERGE_LOCK, f"merge {milestone}", "--no-wait", "--", *step], None,
+                                 relay, stop=lambda: stop_merge_step(status), env=env)
         except StartTimeout:
             return 1, f"`ch lock run` did not start the merge within {LOCK_START_TIMEOUT} s"
         if not status.exists():
             return code, relay.ch_error()
         relay.flush()
-        if not (done := status.read_text().strip()):
+        if len(words := status.read_text().split()) != 2:
             print("merge refused: the merge step ended without an exit status", flush=True)
             return 1, None
-        return int(done), None
+        return int(words[1]), None
+
+
+def stop_merge_step(status):
+    """SIGTERM to the merge step whose pid the file STATUS holds, then wait up to MERGE_STEP_STOP for its exit code
+    there: the step puts the branch back before it ends (merge)."""
+    words = status.read_text().split() if status.exists() else []
+    if not words:
+        return
+    with contextlib.suppress(ProcessLookupError):  # gone already: nothing to stop
+        os.kill(int(words[0]), signal.SIGTERM)
+    deadline = time.monotonic() + MERGE_STEP_STOP
+    while len(status.read_text().split()) < 2 and time.monotonic() < deadline:
+        time.sleep(LOCK_START_POLL)
+
+
+def merge_step_code(milestone):
+    """`x merge-step MILESTONE_FILE`, the step merge_code runs under the lock: merge with the milestone gate, its line on
+    stdout, its exit code. Without MERGE_STATUS (a direct call, which holds no lock) one line and exit 1. A signal ends
+    it through SystemExit, so merge puts the branch back; the status file gets the exit code however it ends."""
+    if not (status := os.environ.get(MERGE_STATUS)):
+        print(f"merge refused: ./x {MERGE_STEP} runs only under ./x merge, which holds the lock {MERGE_LOCK}")
+        return 1
+    status = pathlib.Path(status)
+    write_status(status, f"{os.getpid()}\n")
+
+    def on_signal(signum, _frame):
+        sys.exit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, on_signal)
+    code = 1
+    try:
+        code, line = merge(ROOT, lambda: gate_code(["--tier", "milestone", "--plan", milestone]))
+        print(line, flush=True)
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 1
+        raise
+    finally:
+        write_status(status, f"{os.getpid()}\n{code}\n")
+    return code
+
+
+def write_status(status, text):
+    """TEXT into the status file STATUS in one step (a rename), so its reader never sees half of it."""
+    temporary = status.with_name(status.name + ".tmp")
+    temporary.write_text(text)
+    os.replace(temporary, status)
 
 
 PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'env/seccomp-perf.json'}", "--security-opt", "label=disable"]
@@ -1087,9 +1158,7 @@ def main():
     elif cmd == "merge":
         sys.exit(merge_code(rest))
     elif cmd == MERGE_STEP and len(rest) == 1:
-        code, line = merge(ROOT, lambda: gate_code(["--tier", "milestone", "--plan", rest[0]]))
-        print(line, flush=True)
-        sys.exit(code)
+        sys.exit(merge_step_code(rest[0]))
     elif cmd == "mutants":
         sys.exit(mutants_run(rest))
     elif cmd == "corpus":
