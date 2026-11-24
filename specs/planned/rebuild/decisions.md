@@ -673,6 +673,9 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   removed (human confirmed, knowing AGENTS.md loads only when no CLAUDE.md applies, so the session settings must load
   it). Lead: process.md and
   process-howto.md are deleted once specs/process/ holds them; ops/ paths stay until feature 5 moves them.
+- R61 (human, 2026-11-24): bench/ moves to legacy/bench/ in feature 5; each later milestone or feature takes back
+  the benchmark it first needs (CoreMark: coremark-port and the ./x bench rewrite; TIM, GPDMA, RCC/PWR, the first
+  peripheral milestone: their scenarios); what none takes back is deleted with legacy/. The firmware corpus stays.
 ## Open
 - The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
   proposal to the human.
