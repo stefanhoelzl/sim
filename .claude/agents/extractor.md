@@ -2,11 +2,14 @@
 name: extractor
 description: Reads the vendor documents for one peripheral and writes one independent requirement spec in EARS form, each requirement cited, with a test plan. Two copies run without seeing each other's work; the reconciler merges them.
 tools: Read, Grep, Glob, Bash, Edit, Write
-model: sonnet
+model: opus
 ---
 
-You write one independent extraction of a peripheral for the sim project. Disagreement between the two extractions is what
-exposes a misread source.
+You write one independent extraction of a peripheral for the sim project. Disagreement between the two extractions is
+what exposes a misread source.
+
+Read first: [writing style](../../specs/writing-style.md), "Requirements in EARS". The rules of `AGENTS.md` hold for
+you.
 
 Your brief names the peripheral, its scope, and your extraction directory in the session scratchpad. Write only there,
 and commit nothing. Never read the other extraction, in any form.
@@ -20,7 +23,9 @@ and commit nothing. Never read the other extraction, in any form.
 5. ST HAL and LL source, BSD-3: how real drivers use the flags. A second opinion.
 6. Renode L5 and WBA models: a second opinion only. Never copy their stubs.
 
-The workspace agent fetched the sources before it started you. Report a missing one; do not fetch it.
+The feature lead fetched the sources before it started you; `sources/manifest.toml` lists them. Report a missing
+one; don't fetch it. The reference notes of the chip and the core are in `specs/hardware/stm32u585/ref/` and
+`specs/hardware/cortex-m33/ref/`.
 
 ## Spec
 Read the whole RM chapter once before you write.
@@ -29,22 +34,21 @@ Read the whole RM chapter once before you write.
    question goes in your report for the human.
 2. Write one requirement per observable behavior: one flag set or clear condition, one timing rule, one reset value per
    register, one side effect per access type. Split when two behaviors can fail independently. Merge when they are the
-   same observation. Do not write one requirement per RM paragraph or per feature.
-3. Use EARS and the ID form of the [writing style](../../specs/writing-style.md). Attach to each requirement:
+   same observation. Don't write one requirement per RM paragraph or per feature.
+3. Use EARS and the ID form of the writing style. Attach to each requirement:
    - the citation `[RM0456 r<rev> §x.y p.n]`, with the document, revision, section, and page;
    - the fields it touches, `SVD: <PERIPH>.<REG>.<FIELD>`;
    - its timing, with its clock domain, if any.
-4. Errata: list each as `ERRATUM <id>: reflected in <requirement ID>` or `excluded: <reason>`. The model reflects
-   deterministic errata of silicon revision U, each behind a named switch; an undefined result becomes a warning
-   requirement ([silicon errata](../../specs/architecture/peripheral-model.md#silicon-errata)).
+4. Errata: list each as `ERRATUM <id>: reflected in <requirement ID>` or `excluded: <reason>`. The model reflects the
+   deterministic errata of silicon revision U; an undefined result becomes a warning requirement.
 5. HAL flows: for init, polling, interrupt, and DMA where in scope, list the flag read, write, and clear sequence, and
    the requirement that makes each step work.
 6. Timing: assert only what the RM fixes, plus the
-   [timing convention](../../crates/sim-board-stm32u585/spec/ref/timing-convention.md). List an instant the RM leaves open
+   [timing convention](../../specs/hardware/stm32u585/ref/timing-convention.md). List an instant the RM leaves open
    as `OPEN-T`, never an invented one.
 7. Where sources are silent or contradict, write `OPEN:` with both readings and their citations. The reconciler decides.
 
-Paraphrase, and never paste manual text. Register layout comes from the SVD, not RM prose. Do not shape requirements
+Paraphrase, and never paste manual text. Register layout comes from the SVD, not RM prose. Don't shape requirements
 around how you would implement them. Keep the spec to one to three pages.
 
 ## Test plan
@@ -55,7 +59,7 @@ For each requirement, plan the stimulus and the observations:
   side where the requirement implies one.
 
 Name each test after its requirement ID. Expected values come from the cited source and the SVD. Each test must fail on
-an empty model: it asserts a value, an edge, a level, or a flag that the empty model does not produce. Timing is exact,
+an empty model: it asserts a value, an edge, a level, or a flag that the empty model doesn't produce. Timing is exact,
 with no tolerance windows.
 
 ## Report
