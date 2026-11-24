@@ -2,11 +2,12 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. Features 1 and 2 done (R48; d6dfec2a6). Feature 1 done (R48). The design is five principles (principles.md, R44); the drafts,
+- Running agents: feature 3 test writers of tasks 1 and 3 (plan specs/planned/process-tooling/gate-tiers.md v3).
+  Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
-- Next step: feature 3 of milestone-process-tooling.md, the gate in tiers (its design and plan first, one read).
+- Next step: feature 3 tasks per gate-tiers.md v3 (order: 1; 2; 3 and 5; 4 and 6; 7; 8).
   Native tools: `./x tools`, `./x cargo` (feature 2).
   Then features 3 to 5, then CoreMark. The process is process.md v4 (R48).
 - Disk at 71 % (270 GB free) on 2026-11-22.
@@ -516,6 +517,20 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
 - Feature 2 done (d6dfec2a6): the flock fix and its tests; oracle tests unchanged since a610711f7; the feature gate
   stand-in (no gate before feature 3): 70 tool tests pass. Measured: native builds equal to the container within the
   noise; Unicorn's build script 43 s to 0.05 s for oracle-unicorn builds.
+- R54 (human, 2026-11-23): feature 3 rewrites the full gate now, every statement in the three tiers, natively,
+  including the checks of the root Rust workspace, tested on fixtures until the CoreMark milestone creates it
+  (recommended: the frame and the checks with users today). First: a map of today's gate (gate-map.md).
+- R55 (human, 2026-11-23): GQ1 yes (the legacy-only tools move to legacy/tools/, deleted with the code they serve);
+  GQ2 yes (the gate's disk floor 40 GB, revised from feature 3 task 8's measurement).
+- R56 (human, 2026-11-24, "native now", against the recommendation to wait for a first user): arm-none-eabi-gcc
+  15.2, QEMU, and testfloat run natively from feature 3 on, through ./x tools; the container image stays unchanged
+  (its tag is the corpus key). Feature 3 design v2 after the read of v1 (1 large: the image's Rust layers have
+  other users; 10 medium; 4 small); one more full read.
+- Feature 3 design v3 after the second read (no large; 10 medium, 10 small, 7 in v2's fixes), fixed without a
+  further read: allow-lists only from the base, the rest from HEAD; no task edits ENV_FILES (the image tag); a check
+  registry (tools/gate/checks/) so tasks 4, 5, 6 touch different files; full file lists; crates_of as the one
+  path-to-crate function; the task base after the rebase; links and Vale wider at the task tier; the wall-clock
+  base in its own worktree; three firmware case kinds; an assumptions section. Tasks start.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte
