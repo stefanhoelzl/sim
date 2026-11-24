@@ -2,7 +2,7 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: feature 3 test writers of tasks 1 and 3 (plan specs/planned/process-tooling/gate-tiers.md v3).
+- Running agents: feature 3 task 2 implementer (plan specs/planned/process-tooling/gate-tiers.md v3; task 1 done).
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
@@ -531,6 +531,11 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   registry (tools/gate/checks/) so tasks 4, 5, 6 touch different files; full file lists; crates_of as the one
   path-to-crate function; the task base after the rebase; links and Vale wider at the task tier; the wall-clock
   base in its own worktree; three firmware case kinds; an assumptions section. Tasks start.
+- Feature 3 task 1: oracle tests d8a7645d0 (39); implementation b60469b40; task review (1 medium, 5 small) fixed in
+  753d8106f; its read found the error handling incomplete (fixed e2bf423f0); that read found five more holes in the
+  same handling: the second read in a row with holes only in the previous fix, so the rounds end (R42) and the five
+  land as required tests without a further read. Oracle tests of tasks 2 (41d18e447), 3 (520ac7e04), 5 (f07c5d4f0,
+  c92687533) are written; the milestone file names its feature plans (Plan: lines). Task 1 done: cd1a2ea8d.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte
