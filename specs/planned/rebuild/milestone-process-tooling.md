@@ -66,7 +66,7 @@ specs/planned/process-tooling/native-builds.md, evidence: spike-native-cache.md 
   last of these leaves it (a follow-up of the CoreMark milestone, which rewrites `./x vectors` and `./x bench`).
 - New checks: the oracle tests a task may not touch (a `git diff` on the paths of the plan's `Oracle tests:` line
   since its commit, PR2-Q1); the speed baseline records the valgrind version; coverage and Vale on the touched
-  files at the task tier (R7); a gate that finds the disk too full says so instead of failing like a code failure.
+  files at the task tier (R7); no disk check (R58).
 - `./x` runs its Python through `uv` (a `uv` shebang), with a command for the tool tests, so agents run tools only
   through `./x` (R51).
 - The tool tests that still name pre-legacy paths (test_bench: crates/sim-board-stm32u585/tests/firmware/gen_perf.py;

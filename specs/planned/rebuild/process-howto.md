@@ -58,7 +58,7 @@ heading; process.md says what happens and who decides, this file says how. Revie
 - The oracle check: a `git diff` on the paths of each `Oracle tests:` line from its commit to the tree under test
   must be empty, and the task must not change the plan file; the feature and milestone gates run it for every task
   of the plan.
-- A gate that finds the disk too full says so instead of failing like a code failure.
+- No disk check (R58).
 
 ## Hooks (feature 4)
 - A write under `/tmp` refused; a background process still running when an agent stops reported.

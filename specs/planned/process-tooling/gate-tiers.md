@@ -186,13 +186,13 @@ native checks (tool tests, Vale) fail there: between tasks 5 and 7 a task's gate
 The oracle tests of each task, for the gate's oracle check (written by the lead; updated with each test
 writer's correction):
 
-Oracle tests: f409ed44c tools/gate/test_frame.py tools/gate/testdata/frame
-Oracle tests: 961e73c85 tools/gate/test_legacy_out.py
+Oracle tests: ac1a8bbf1 tools/gate/test_frame.py tools/gate/testdata/frame
+Oracle tests: ac1a8bbf1 tools/gate/test_legacy_out.py
 Oracle tests: bb43c3636 tools/gate/test_workspace.py tools/gate/testdata/workspace
 Oracle tests: 44dee0ef2 tools/gate/test_rust_checks.py tools/gate/testdata/rust-checks
-Oracle tests: c92687533 tools/gate/test_docs_checks.py tools/gate/test_oracle.py
-Oracle tests: 44dee0ef2 tools/gate/test_speed_firmware.py tools/gate/test_generated.py tools/gate/testdata/speed-firmware
-Oracle tests: 9ad447fef tools/gate/test_native_tools.py
+Oracle tests: ac1a8bbf1 tools/gate/test_docs_checks.py tools/gate/test_oracle.py
+Oracle tests: ac1a8bbf1 tools/gate/test_speed_firmware.py tools/gate/test_generated.py tools/gate/testdata/speed-firmware
+Oracle tests: ac1a8bbf1 tools/gate/test_native_tools.py
 
 Order: 1, then 2; then 3 and 5 at once; then 4 and 6 at once (5 may still run); then 7, then 8. Tasks 2 and 5 meet
 only in `x` at different functions (the commands it drops, `NATIVE_TOOLS`); the second to merge rebases.

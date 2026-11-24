@@ -30,12 +30,18 @@
   6.2 GB disk (hardware/fw only). Findings: docs defects in the guidelines (14 legacy links, no
   specs/architecture/README.md, 3 Vale alerts; feature 4); the invariants check reads the planned drafts; misleading
   skip reasons (speed, cache-misses, wall-clock); the plans had no Oracle tests lines (the lead wrote them, 02c786eb2).
-  The disk floor stays 40 GB until CoreMark's root workspace is measured (lead, under R55).
+  The lead first kept the 40 GB disk floor; R58 dropped the disk check.
 - R58 (human, 2026-11-24, after the feature review): `./x merge MILESTONE_FILE`, under a CodeHydra lock `main-merge`
   held from bringing main in through the gate to the push, so main can't move and the push always fast-forwards;
   `--plan` required at every tier; a plan with no `Oracle tests:` line fails; the disk check dropped; a task merging
   into the branch is gated again only when its rebase had conflicts (the feature gate is the backstop for a clean
   rebase); `./x merge` into main always gates. The result cache (proposed) is not needed then.
+- Feature 3 feature review: 3 shares (A: 4 medium, 3 small; B: 5 medium, 4 small; consistency: 1 medium shared with
+  A, 6 text); fixed in ac1a8bbf1 (oracle tests to R58), c54a15ef3 and 9a45ea0c4; all 817 tool tests pass; the
+  Oracle tests lines moved to ac1a8bbf1. The feature gate fails only on links (14) and readme (no
+  specs/architecture/README.md): the guidelines' texts feature 4 rewrites (an interim the feature 4 gate ends).
+  Legacy tool tests that fail in legacy/tools (test_docs_api DOCS_11, 15, 20, 22-24, 45, 46, 49: the old root layout)
+  are outside the gate (R5) and are deleted with the legacy code they serve (R55).
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
