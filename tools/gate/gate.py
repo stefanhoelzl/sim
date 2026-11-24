@@ -717,15 +717,16 @@ def free_gb(path):
 
 
 def main(argv):
-    """`./x gate ARGV`: the exit code. A wrong argument, an unknown base, and a full disk are one line on stderr, exit 1,
-    before any check is asked and before a summary is written."""
+    """`./x gate ARGV`: the exit code. A wrong argument, an unknown base, a failed git command, and a full disk are one
+    line on stderr, exit 1, before any check is asked and before a summary is written; a wrong argument also before the
+    old summary is removed."""
+    args = arguments(argv)
     LOGS.mkdir(parents=True, exist_ok=True)
     SUMMARY.unlink(missing_ok=True)  # a run that dies leaves no result of an earlier one
-    args = arguments(argv)
     try:
         the_change = change.Change.compute(ROOT, change.default_base(ROOT) if args.base is None else args.base,
                                            plans=args.plan)
-    except change.BaseError as e:
+    except (change.BaseError, change.GitError) as e:
         sys.exit(f"gate: {e}")
     if (free := free_gb(TARGET)) < DISK_FLOOR:
         sys.exit(f"gate: disk too full: {free} GB free, a gate needs about {DISK_FLOOR} GB")

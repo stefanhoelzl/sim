@@ -209,7 +209,8 @@ class MergeTest(unittest.TestCase):
         self.commit(self.work, "b.txt", "change")
         code, line, calls = self.x_merge(1)
         self.assertEqual((code, line), (1, "merge refused: gate failed (exit 1); nothing pushed"))
-        self.assertEqual(calls, [(["python3", "-I", str(self.work / "tools/gate/gate.py")], ["SIM_ENV_IMAGE=i"])])
+        self.assertEqual(calls, [(["python3", "-I", str(self.work / "tools/gate/gate.py"), "--tier", "milestone"],
+                                  ["SIM_ENV_IMAGE=i"])])
         self.assertEqual(self.main(), self.start)
 
     def test_x_merge_pushes_after_a_green_gate(self):
@@ -242,21 +243,34 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(self.dispatch("vectors", "check"), ["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", "check"])
         self.assertEqual(self.dispatch("perf-baseline"), ["python3", "-I", str(x.ROOT / "tools/gate/cgprofile.py"), "--write-baseline"])
 
-    def test_a_tool_test_directory_that_times_out_fails_and_the_rest_run(self):
+    def test_a_tool_test_directory_that_times_out_is_killed_with_its_group_and_the_rest_run(self):
         argvs = [["uv", "-s", "/a"], ["uv", "-s", "/b"]]
+        procs = {}
 
-        def run(argv, **kw):
-            self.assertEqual(kw["timeout"], x.TOOL_TEST_TIMEOUT)
+        def popen(argv, **kw):
+            self.assertTrue(kw["start_new_session"])
+            proc = mock.Mock(pid=len(procs) + 100)
             if argv[-1] == "/a":
-                raise subprocess.TimeoutExpired(argv, kw["timeout"])
-            return subprocess.CompletedProcess(argv, 0)
+                proc.wait.side_effect = [subprocess.TimeoutExpired(argv, x.TOOL_TEST_TIMEOUT), -9]
+            else:
+                proc.wait.return_value = 0
+            procs[argv[-1]] = proc
+            return proc
 
         err = io.StringIO()
         with mock.patch.object(x, "tool_test_argvs", return_value=argvs), \
-                mock.patch.object(x.subprocess, "run", side_effect=run) as ran, contextlib.redirect_stderr(err):
+                mock.patch.object(x.subprocess, "Popen", side_effect=popen), \
+                mock.patch.object(x.os, "killpg") as killpg, contextlib.redirect_stderr(err):
             self.assertEqual(x.test_tools_code([]), 1)
-        self.assertEqual([c.args[0] for c in ran.call_args_list], argvs)
+        self.assertEqual(list(procs), ["/a", "/b"])
+        procs["/a"].wait.assert_any_call(timeout=x.TOOL_TEST_TIMEOUT)
+        killpg.assert_called_once_with(100, x.signal.SIGKILL)
         self.assertEqual(err.getvalue(), f"test-tools: /a: timeout after {x.TOOL_TEST_TIMEOUT} s\n")
+
+    def test_a_tool_test_path_that_doesnt_exist_is_a_one_line_error(self):
+        with tempfile.TemporaryDirectory() as d, \
+                self.assertRaisesRegex(SystemExit, r"^test-tools: no such path: .*/gone\.py$"):
+            x.tool_test_argvs(x.ROOT, [d, f"{d}/gone.py"])
 
     def test_plan_check_runs_on_the_host(self):
         with mock.patch.object(x.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as run, \

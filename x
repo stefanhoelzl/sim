@@ -566,9 +566,13 @@ def gate_code(args=()):
 def tool_test_argvs(root, paths):
     """One unittest discovery per test location, each under uv: without PATHS every directory under ROOT/tools holding a
     `test_*.py` outside any testdata/ directory (a test module may share its name with another directory's), with
-    PATHS each file as its directory and its name, each directory with `test_*.py`."""
+    PATHS each file as its directory and its name, each directory with `test_*.py`. A path that doesn't exist is a
+    one-line error, exit 1."""
     if paths:
-        locations = [(p.parent, p.name) if p.is_file() else (p, "test_*.py") for p in (pathlib.Path(p).resolve() for p in paths)]
+        resolved = [pathlib.Path(p).resolve() for p in paths]
+        if missing := [p for p, r in zip(paths, resolved) if not r.exists()]:
+            sys.exit(f"test-tools: no such path: {missing[0]}")
+        locations = [(p.parent, p.name) if p.is_file() else (p, "test_*.py") for p in resolved]
     else:
         tools = pathlib.Path(root) / "tools"
         locations = [(d, "test_*.py") for d in sorted({p.parent for p in tools.rglob("test_*.py")
@@ -578,13 +582,17 @@ def tool_test_argvs(root, paths):
 
 
 def test_tools_code(paths):
-    """`./x test-tools [PATH...]`: every argv of tool_test_argvs, each to its end or to TOOL_TEST_TIMEOUT; 1 when any
-    failed or timed out, else 0."""
+    """`./x test-tools [PATH...]`: every argv of tool_test_argvs, each to its end or to TOOL_TEST_TIMEOUT, in a session
+    of its own, so a timeout kills its whole process group (uv and the Python it starts); 1 when any failed or timed
+    out, else 0."""
     failed = False
     for argv in tool_test_argvs(ROOT, paths):
+        proc = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, start_new_session=True)
         try:
-            failed |= subprocess.run(argv, cwd=ROOT, stdin=subprocess.DEVNULL, timeout=TOOL_TEST_TIMEOUT).returncode != 0
+            failed |= proc.wait(timeout=TOOL_TEST_TIMEOUT) != 0
         except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
             print(f"test-tools: {argv[argv.index('-s') + 1]}: timeout after {TOOL_TEST_TIMEOUT} s", file=sys.stderr)
             failed = True
     return 1 if failed else 0
@@ -707,7 +715,7 @@ def main():
     elif cmd == "test-tools":
         sys.exit(test_tools_code(rest))
     elif cmd == "merge" and not rest:
-        code, line = merge(ROOT, gate_code)
+        code, line = merge(ROOT, lambda: gate_code(["--tier", "milestone"]))
         print(line, flush=True)
         sys.exit(code)
     elif cmd == "mutants":

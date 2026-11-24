@@ -178,6 +178,24 @@ class FrameEdgeTest(RepoCase):
         os.utime(self.root / "a.md", ns=(stat.st_atime_ns + 10**10, stat.st_mtime_ns + 10**10))
         self.assertEqual(gate.change.Change.compute(self.root, start).paths, ())
 
+    def test_a_failing_git_command_fails_the_gate_in_one_line_before_any_check(self):
+        with mock.patch.object(gate.change, "changed_paths", side_effect=gate.change.GitError("git diff-tree failed: exit 128")), \
+                mock.patch.object(gate, "checks") as checks, \
+                self.assertRaisesRegex(SystemExit, r"^gate: git diff-tree failed: exit 128$"):
+            gate.main(["--tier", "milestone"])
+        checks.assert_not_called()
+
+    def test_a_git_timeout_is_a_git_error(self):
+        with mock.patch.object(gate.change.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 1)), \
+                self.assertRaisesRegex(gate.change.GitError, r"^git merge-base: timeout after \d+ s$"):
+            gate.change.default_base(self.root)
+
+    def test_a_wrong_argument_leaves_the_old_summary(self):
+        gate.SUMMARY.write_text("old\n")
+        with self.assertRaisesRegex(SystemExit, r"^gate: .*--tier"):
+            gate.main([])
+        self.assertEqual(gate.SUMMARY.read_text(), "old\n")
+
     def test_a_failing_git_command_is_a_one_line_error(self):
         with self.assertRaisesRegex(gate.change.GitError, r"^git diff-tree failed: exit \d+$"):
             gate.change.checked_git(self.root, "diff-tree", "no-such-tree")
