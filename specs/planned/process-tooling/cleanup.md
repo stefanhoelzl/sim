@@ -1,5 +1,5 @@
 # Feature 5: cleanup
-State: in progress
+State: done
 
 Status: design and plan, version 3, after two reads against the code (67035d095, 05f9d1237). Milestone: milestone-process-tooling.md
 (specs/planned/rebuild/), feature 5, run by a feature lead (R59). No public API and no crate interface: the feature
@@ -8,8 +8,8 @@ pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: the feature gate after the review's fixes; then the end report to the lead. Feature gate at 2b3715cad: gate pass 165 s; mutants: no Rust change in scope.
-- Running agents: the merger, the feature gate after the review's fixes.
+- Next step: none; feature 5 is done. Feature gate at 4a93b4776: gate pass 157 s (after the review's fixes); mutants: no Rust change in scope.
+- Running agents: none.
 - Tasks done: 5 (2b3715cad), 4 (51970ff24), 3 (8075de681), 1 (a3b2f141c), 7 (c00d85a5e), 6 (70b1ad11e), 8 (7f614ba91), 2 (28be792da); each task gate pass, review accepted after small fixes.
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
