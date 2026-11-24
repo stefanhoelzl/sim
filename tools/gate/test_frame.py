@@ -29,9 +29,8 @@ The registry, in `tools/gate/gate.py`:
   called with the tier string and the run's `Change`. It returns either `Skip(reason)` or a run spec: a callable
   `run(log)` that takes the `pathlib.Path` of the check's log file, `LOGS / f"{statement:02}-{name}.log"`, and
   returns `(ok, detail)`. An exception in `run` fails that check; the other checks still run.
-- The registered checks under `tools/gate/checks/` (today's statements wrapped in `legacy_wrapped.py`, and the
-  checks later tasks add) cover every one of the twelve gate statements, each by at least one check. The docs-only
-  skip goes: on a change of a switched-on docs file only, every check of statements 9 and 12 runs at every tier,
+- The registered checks, the registry of check modules under `tools/gate/checks/`, cover every one of the twelve
+  gate statements, each by at least one check. The docs-only skip goes: on a change of a switched-on docs file only, every check of statements 9 and 12 runs at every tier,
   except where the design's tier table lets one skip (`DOCS_SKIPS`: the doctests cover only the touched crates at
   the task tier).
 

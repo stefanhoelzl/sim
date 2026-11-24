@@ -15,8 +15,8 @@ The interface these tests fix, built against by the implementer:
 - `CHECKS`: one `change.Check` per row, with today's names and statements: `build` 1 (build and type-check),
   `tests` 2 (property and compile tests), `coverage` 4 (unit tests and coverage), `lints` 7 (fmt, clippy, the
   guideline lints), `layers` 8 (crate dependency rules), `doctests` 9, `licenses` 10 (licenses and duplicates),
-  `unused-deps` 11. Task 4 removes the statements these replace from checks/legacy_wrapped.py, so each name is
-  registered exactly once in `gate.checks()`.
+  `unused-deps` 11. Each name is registered exactly once in `gate.checks()`, the registry of check modules under
+  `tools/gate/checks/`.
 - Each check covers every workspace of `workspace.discover(ROOT)` that has members (`workspace.load(ROOT, ws_dir)`);
   its touched crates are `change.crates_of(ws, change.paths)`. With no such workspace every check returns
   `Skip("no workspace")` at every tier. A check that has nothing to run in any workspace returns a `Skip` with its

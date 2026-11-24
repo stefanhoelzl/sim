@@ -18,10 +18,10 @@ repository it lies in); `covers` and `run` read it and the workspace data under 
   match, and their bytes): a file changed, added, or removed. A drift fails, the detail naming the first such file; a
   command that exits other than 0 fails, the detail naming the generator. Every selected generator runs, also after
   one fails; the log names each generator and each drifting file.
-- A gate never changes the tree it checks: after its comparison, `run` restores every file each generator's
-  `outputs` matched before it (its bytes) and removes every file they match that wasn't there before, also when the
-  command fails or runs past `GENERATOR_TIMEOUT` (a module global, seconds; tests patch it), which fails naming the
-  generator and leaves no process of it running. Files outside the outputs are not touched by the check.
+- A gate never changes the tree it checks: after its comparison, `run` restores every path git sees changed
+  against HEAD and every path the generators' `outputs` match (its bytes as before, or its absence), so the tree is
+  as the check found it; also when the command fails or runs past `GENERATOR_TIMEOUT` (a module global, seconds;
+  tests patch it), which fails naming the generator and leaves no process of it running.
 
 Tests run on temporary git repositories holding a copy of testdata/speed-firmware/, whose root workspace has two
 generators: `regs` (`tools/gen-regs`: specs/regs/*.toml into crates/sp-core/src/regs.rs) and `pages`
