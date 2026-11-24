@@ -65,11 +65,12 @@ In `x`:
 Tests run on temporary git repositories and temporary check directories with fake check modules; the fake checks
 record their calls in a file outside the repository, so the tree stays clean.
 """
-import contextlib, importlib, importlib.machinery, importlib.util, io, json, os, pathlib, subprocess, sys, tempfile
+import contextlib, importlib, importlib.machinery, importlib.util, io, json, os, pathlib, shutil, subprocess, sys
+import tempfile
 import textwrap, types, unittest
 from unittest import mock
 
-import docs, gate
+import gate
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 loader = importlib.machinery.SourceFileLoader("x_script", str(ROOT / "x"))
@@ -80,6 +81,8 @@ loader.exec_module(x)
 GB = 10**9
 STATEMENTS = range(1, 13)  # the gate statements (specs/process/README.md, "The gate")
 DOCS_STATEMENTS = (9, 12)  # the statements whose checks cover docs: doc examples and links, Vale
+# A fixture tree whose .vale.ini switches on its one docs file DOCS_TREE_DOC.
+DOCS_TREE, DOCS_TREE_DOC = pathlib.Path(__file__).resolve().parent / "testdata/frame/docs-tree", "docs/guide.md"
 DOCS_SKIPS = {"task": {"doctests"}}  # by tier, the docs checks the tier table lets skip on a change of docs only
 WAIT = 300  # seconds a test waits for a process it started
 
@@ -350,10 +353,20 @@ class RegistryTest(GateCase):
         self.assertEqual(statements, sorted(statements), "the checks run in statement order")
 
     def test_the_docs_checks_run_on_a_docs_only_change(self):
-        doc = docs.vale_files(str(ROOT))[0]  # a docs file of the repository that .vale.ini switches on
-        c = types.SimpleNamespace(paths=[doc], docs=[doc], base=self.start, plans=("p.md",))
+        tree = self.tmp / "docs-tree"
+        shutil.copytree(DOCS_TREE, tree)
+        git(tree, "init", "-q", "-b", "main")
+        git(tree, "add", "-A")
+        git(tree, "commit", "-q", "-m", "start")
+        c = types.SimpleNamespace(paths=[DOCS_TREE_DOC], docs=[DOCS_TREE_DOC], base=self.start, plans=("p.md",))
         checks = [check for check in self.registered() if check.statement in DOCS_STATEMENTS]
         self.assertEqual({check.statement for check in checks}, set(DOCS_STATEMENTS))
+        modules = [g for g in {id(g): g for g in (getattr(check.covers, "__globals__", {}) for check in checks)}.values()
+                   if "ROOT" in g and pathlib.Path(g.get("__file__", "")).name == "docs.py"]
+        self.assertEqual(len(modules), 1, "checks/docs.py's ROOT is pointed at the fixture tree")
+        patcher = mock.patch.dict(modules[0], {"ROOT": tree})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         for tier in ("task", "feature", "milestone"):
             for check in checks:
                 if check.name in DOCS_SKIPS.get(tier, ()):

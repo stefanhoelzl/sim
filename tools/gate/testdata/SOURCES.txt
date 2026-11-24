@@ -41,3 +41,7 @@ Fixture of the workspace data tests (test_workspace.py; feature 3, task 3):
 workspace/           written for the tests: a root workspace of six dependency-free crates (one nested in another's
                      directory; a dependency of each kind, by path, by `workspace = true`, and renamed under a target)
                      with gate data in every table, and a second workspace fw/ with three crates and few keys
+
+Fixture of the frame tests (test_frame.py, feature 3 task 1), written for them:
+frame/docs-tree/     a tree whose .vale.ini switches on its one docs file, docs/guide.md; the test copies it into a
+                     temporary git repository and points checks/docs.py's ROOT at it
