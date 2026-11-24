@@ -22,7 +22,7 @@ independent work and precise briefs, and a short map beats a long instruction fi
 - **Task:** one agent's job: a few hundred lines with its tests, hours of work. Where the work is text, a task is
   larger, with one author and one reviewer.
 - **Feature:** one framework step or one peripheral, several tasks, one to three days, built in final form.
-- **Milestone:** the features that reach a capability you can run: process and tooling, then CoreMark, then
+- **Milestone:** the features that reach a capability the simulator can run: process and tooling, then CoreMark, then
   peripheral by peripheral. Its file in `specs/planned/` lists its features and names their plans. The human decides
   when the branch merges into `main`.
 - **Oracle tests:** the tests a task's code must pass, written before the code by someone other than its
@@ -37,7 +37,7 @@ independent work and precise briefs, and a short map beats a long instruction fi
 | merger | gates and merges, runs the mutation run; returns one line | a script where it can, else a cheaper model |
 | spike agent | measures a mechanism before its plan | Opus |
 | test writer | a task's oracle tests | Opus |
-| implementer | a task's code and unit tests | Opus; a cheaper model on trial for small, well-specified tasks, measured per task |
+| implementer | a task's code and unit tests | Opus; a cheaper model on trial for small, well-specified tasks over the first feature, measured per task |
 | reviewer | the read against the code, the task review, the feature review | Opus |
 | extractors (two, blind) and reconciler | peripheral specs from vendor documents, and their requirement tests | Opus |
 | mechanical helper | text, renames, Vale and lint fixes | a cheaper model |
@@ -73,8 +73,8 @@ Each catch sits before the work it would otherwise waste:
    case list a fresh reviewer has read, measured against its target.
 3. **The design names its risks:** the assumptions about the code it relies on, each at its `file:line`; the
    mechanisms it adds, each with the existing mechanism for that concept and the task that removes it (one mechanism
-   per concept); the legacy code each task deletes; and the side each changed item falls on, public API or crate
-   interface.
+   per concept); the legacy code each task deletes; and the side each changed item falls on
+   ([public API](#public-api)).
 4. **One read against the code** of the design and the plan by a fresh reviewer, before any task starts: it checks
    each assumption at its line, walks the code the feature touches most through the design, and checks the design
    against each rule of the coding guidelines' "Design quality and dead code" by name and against
@@ -166,7 +166,7 @@ The tier decides what each check covers, from the change since the base:
 | 1: build; type-check | all crates; - | all; each workspace's platforms | all |
 | 2: unit tests; 4: coverage | the touched crates; their files | all | all |
 | 2: property and compile tests | the touched crates | all | all |
-| 2: tool tests | when a tool input changed (`tools/`, `x`, `.config/`, `.vale.ini`, `styles/`, `clippy.toml`, `deny.toml`) | all | all |
+| 2: tool tests | when a tool input changed (`tools/`, `x`, `.config/`, `corpus/build.py`, `bench/build.py`, `.vale.ini`, `styles/`, `clippy.toml`, `deny.toml`) | all | all |
 | 2: oracle tests unchanged | each `Oracle tests:` line of the plan, and the task doesn't change the plan file | each line of the plan | each line of the plans the milestone file names |
 | 3: firmware runs | - | the cases whose crates are touched, plus the boot set | all |
 | 5: speed (callgrind) | the runners whose crates are touched, 2 % | all runners of the touched workspaces, 2 % | all, against the targets |
@@ -184,8 +184,9 @@ scenarios the milestone can run; `docs/benchmarks.md` states its date and commit
 
 ### How it runs
 - **Change:** the paths changed from the base to HEAD plus the worktree's changes. Per workspace, a touched crate
-  owns a changed path or depends on one that does; a change to a workspace-wide path (its `Cargo.toml`,
-  `Cargo.lock`, `.cargo/`, `rust-toolchain.toml`, `clippy.toml`, `deny.toml`, `tests/`, `env/`) touches all crates.
+  owns a changed path or depends on one that does. A change to a workspace-wide path touches all crates: its
+  `Cargo.toml`, `Cargo.lock`, and `deny.toml`; `.cargo/`, `rust-toolchain.toml`, and `clippy.toml` in the workspace's
+  directory or any above it; and `tests/` and `env/`.
 - **Base:** `--base REF`, by default the merge base of HEAD with `origin/main`; an unknown ref fails before anything
   runs. The task gate takes the branch commit the task starts from, or after a rebase the commit it was rebased
   onto, so the range holds only the task's commits; the feature gate takes the feature's start commit.
@@ -261,6 +262,7 @@ Lazy timer reconciliation for all timer peripherals.
 - What a task leaves outside its scope goes under the topic it belongs to, or a topic of its own, and dead ends go to
   `FAILED_APPROACHES.md`, both before the feature ends. This covers debt outside the change's scope, divergences
   outside the feature, flaky tests, and advisories.
+- A milestone is done when no topic is left in its file and no feature works on one of its topics.
 - Chip behavior that documents and reference simulators can't settle goes to `ops/hw-capture-queue.md`; the human
   decides when to run captures.
 
@@ -274,7 +276,7 @@ the human through the lead; behavior questions go to the vendor documents.
 - Every day: `./x cargo`, `./x gate`, `./x test-tools`, and `./x merge` (the merger, on the human's word).
 - Native tools: `./x tools` installs them into `~/.cache/sim-dev`.
 - The container: `./x env` for external builds; `./x hw`, the container with USB access, under the CodeHydra lock
-  `fw-probe`, which refuses while another workspace holds the lock.
+  `fw-probe`, which refuses while another workspace holds the lock or another `./x hw` runs in this checkout.
 - Reviewer's input: `./x mutants --base REF`, in the mutant groups of the workspace data.
 - Firmware: `./x corpus` builds the pinned corpus.
 - Measuring: `./x perf` (perf in the perf-enabled container) and `./x perf-baseline` (the speed baseline).
@@ -306,4 +308,5 @@ The human accepted these risks:
 - Claude Code loads `AGENTS.md` only where no `CLAUDE.md` applies, so a session's own settings must load it.
 - The stop hook sees only the background tasks Claude Code tracks: not a process started with `&`, `nohup`, or
   `setsid`, nor a child that outlives its task.
-- The cheaper implementer is on trial, measured per task.
+- The cheaper implementer is on trial over the first feature, measured per task.
+- Slow, repeated waste goes unnoticed without an audit.
