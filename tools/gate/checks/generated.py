@@ -7,7 +7,7 @@ A gate never changes the tree it checks: after its comparison, the tree is put b
 also when the command fails or runs past GENERATOR_TIMEOUT. The restore writes only what the command changed: each
 output file and each file git sees changed against HEAD gets the bytes and mode it had before the command, and a file
 that wasn't there goes; every other file stays as it is."""
-import os, pathlib, subprocess
+import contextlib, os, pathlib, signal, subprocess
 
 import change
 import docs
@@ -130,8 +130,8 @@ def command(generator):
 
 def execute(log, argv):
     """The failure of ARGV, run with cwd ROOT and its output to the open file LOG: its exit code other than 0, or its
-    timeout; None when it exits with 0. However the wait ends, its whole process group is stopped first
-    (mutants.terminate), so no generator still writes while the tree is restored."""
+    timeout; None when it exits with 0. However the wait ends, its whole process group is stopped first (stop_group),
+    so no generator still writes while the tree is restored."""
     proc = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                             start_new_session=True)
     try:
@@ -139,8 +139,16 @@ def execute(log, argv):
     except subprocess.TimeoutExpired:
         return f"timeout after {GENERATOR_TIMEOUT} s"
     finally:
-        mutants.terminate(proc)
+        stop_group(proc)
     return f"exit {code}" if code else None
+
+
+def stop_group(proc):
+    """Stop the process group PROC leads: PROC itself (mutants.terminate), then every member it left behind, also when
+    PROC has already ended; a group with no member left is no error."""
+    mutants.terminate(proc)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
 
 
 def run_one(log, name, generator):

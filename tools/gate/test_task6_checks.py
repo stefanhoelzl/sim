@@ -1,6 +1,6 @@
 """Unit tests of the speed, firmware, and generated-files checks beyond their oracle tests (test_speed_firmware.py,
 test_generated.py): the failures the oracle tests leave out, on the same fixture repositories and stand-ins."""
-import pathlib, subprocess, time
+import contextlib, os, pathlib, signal, subprocess, time
 from unittest import mock
 
 import test_generated as tg
@@ -13,6 +13,13 @@ def fake_runner(path, workloads, code=0):
     path.write_text(f'#!/bin/sh\n[ "$1" = --list ] && printf "{lines}" && exit 0\nexit {code}\n')
     path.chmod(0o755)
     return path
+
+
+
+def kill_group(pgid):
+    """Kill the process group PGID, a generator's that a test started; gone already is no error."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(pgid, signal.SIGKILL)
 
 
 class SpeedFailureTest(tsf.SpeedCase):
@@ -114,8 +121,31 @@ class FirmwareFailureTest(tsf.FirmwareCase):
 
 
 class GeneratedRestoreTest(tg.GeneratedCase):
-    def test_a_wait_that_ends_otherwise_stops_the_generator_before_the_restore(self):
-        self.generator('echo half > crates/sp-core/src/regs.rs\nexec sleep 30\n')
+    def generator_group(self, body):
+        """A generator that writes its process group's id (its shell is the group leader) to a file outside the tree,
+        then runs BODY; a function giving that id once written. The test's cleanup kills that group only."""
+        pid_file = self.tmp / "generator.pid"
+        self.generator(f'echo $$ > "{pid_file}"\n{body}')
+
+        def group():
+            pgid = int(pid_file.read_text())
+            self.addCleanup(kill_group, pgid)
+            return pgid
+        return group
+
+    def assertGroupGone(self, pgid):
+        """No member of the process group PGID is left (within 5 s, for the reaping of killed orphans)."""
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.01)
+        self.fail(f"a member of the generator's process group {pgid} is still running")
+
+    def test_a_wait_that_ends_otherwise_stops_the_generator_and_its_children_before_the_restore(self):
+        group = self.generator_group('echo half > crates/sp-core/src/regs.rs\nsleep 30 &\nwait\n')
         before = self.tree()
         real = subprocess.Popen.wait
 
@@ -130,9 +160,13 @@ class GeneratedRestoreTest(tg.GeneratedCase):
         with mock.patch.object(subprocess.Popen, "wait", wait), self.assertRaises(KeyboardInterrupt):
             self.run_check("task", ["specs/regs/a.toml"])
         self.assertEqual(self.tree(), before)
-        alive = subprocess.run(["pgrep", "-f", "sleep 30"], capture_output=True, text=True).stdout.split()
-        self.assertEqual([pid for pid in alive if pathlib.Path(f"/proc/{pid}/cwd").exists()
-                          and pathlib.Path(f"/proc/{pid}/cwd").resolve() == self.root.resolve()], [])
+        self.assertGroupGone(group())
+
+    def test_a_child_the_generator_leaves_behind_is_stopped(self):
+        group = self.generator_group("cat specs/regs/*.toml > crates/sp-core/src/regs.rs\nsleep 30 &\nexit 0\n")
+        ok, detail = self.run_check("task", ["specs/regs/a.toml"])
+        self.assertTrue(ok, detail)
+        self.assertGroupGone(group())
 
     def generator(self, body):
         (self.root / "tools/gen-regs").write_text(f"#!/bin/sh\nset -e\n{body}")

@@ -160,6 +160,18 @@ class FrameEdgeTest(RepoCase):
     """What the frame does where test_frame.py's repository has no case: no origin/main, a target directory not made yet,
     and a git command that fails."""
 
+    def test_sigterm_ends_the_run_through_system_exit_so_finally_blocks_run(self):
+        with mock.patch.object(gate.signal, "signal") as install, self.assertRaises(SystemExit):
+            gate.main(["--tier", "nonsense"])
+        install.assert_called_once_with(gate.signal.SIGTERM, gate.on_sigterm)
+        restored = []
+        with self.assertRaises(SystemExit) as done:
+            try:
+                gate.on_sigterm(gate.signal.SIGTERM, None)
+            finally:
+                restored.append(True)
+        self.assertEqual((done.exception.code, restored), (128 + gate.signal.SIGTERM, [True]))
+
     def test_no_origin_main_is_a_one_line_error(self):
         git(self.root, "update-ref", "-d", "refs/remotes/origin/main")
         with self.assertRaisesRegex(SystemExit, r"^gate: no merge base of HEAD with origin/main$"), \

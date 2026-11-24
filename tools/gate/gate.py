@@ -7,7 +7,7 @@ by `covers(tier, change)` what it runs on the run's Change (change.py), or why i
 runs, whatever failed before it. Output of a check goes to target/gate-logs/<nn>-<name>.log; the summary is printed
 last and written to target/gate-summary.txt: the commit, whether the tree was clean, and pass, fail, or skipped with
 its reason per check. The exit code is 1 when a check failed. Runs inside `./x env`."""
-import argparse, importlib.util, json, os, pathlib, shlex, subprocess, sys, time, traceback
+import argparse, importlib.util, json, os, pathlib, shlex, signal, subprocess, sys, time, traceback
 from xml.etree import ElementTree
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -334,11 +334,19 @@ def free_gb(path):
     return st.f_bavail * st.f_frsize // GB
 
 
+def on_sigterm(signum, _frame):
+    """SIGTERM ends the run as SystemExit with 128 + SIGNUM, so the finally of the running check still runs (the
+    generated-files check puts the tree back in one)."""
+    sys.exit(128 + signum)
+
+
 def main(argv):
-    """`./x gate ARGV`: the exit code. A wrong argument, an unknown base, a failed git command, a logs directory that
-    can't be made, malformed workspace data, and a full disk are one line on stderr, exit 1, before any check is asked
-    and before a summary is written; a wrong argument also before the old summary is removed. A git command that fails after the checks is
-    the same line, and no summary is written: the run has no result; so is a summary that can't be written."""
+    """`./x gate ARGV`: the exit code; SIGTERM ends it through on_sigterm. A wrong argument, an unknown base, a failed
+    git command, a logs directory that can't be made, malformed workspace data, and a full disk are one line on stderr,
+    exit 1, before any check is asked and before a summary is written; a wrong argument also before the old summary is
+    removed. A git command that fails after the checks is the same line, and no summary is written: the run has no
+    result; so is a summary that can't be written."""
+    signal.signal(signal.SIGTERM, on_sigterm)
     args = arguments(argv)
     try:
         LOGS.mkdir(parents=True, exist_ok=True)
