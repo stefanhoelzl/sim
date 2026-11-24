@@ -236,7 +236,7 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 
 ## Tasks
 - [x] Task 1: process
-- [ ] Task 2: guidelines
+- [x] Task 2: guidelines
 - [x] Task 3: map and lead-side agents
 - [x] Task 4: review-side agents
 - [x] Task 5: skills
