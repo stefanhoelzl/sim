@@ -51,3 +51,11 @@ rust-checks/         a root workspace of six crates (the shape of workspace/, pl
                      second workspace fw/ outside crates/ and hardware/fw/ (a target, a target-only binary, a host
                      binary, a host crate, a deny.toml); each with its nextest config, Cargo.lock, and one src/lib.rs per crate that
                      the invariants scan and the layer rules pass
+
+Fixture of the speed, firmware, and generated-file tests (test_speed_firmware.py, test_generated.py; feature 3, task 6),
+written for them:
+speed-firmware/      a root workspace of four crates (sp-app depends on sp-core, sp-board on sp-app, sp-lone alone)
+                     with two perf runners, four firmware cases (one each of kind l4 with and without pins, load, and
+                     verify; one boot case), and two generators with their inputs and outputs, and a second workspace
+                     fw/ with one crate and one perf runner; small env/ files for the image tag. The tests write the
+                     stand-ins (cargo, valgrind, corpus/build.py, x, the generators) into their temporary copies

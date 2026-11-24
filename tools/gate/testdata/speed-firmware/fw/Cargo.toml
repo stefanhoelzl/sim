@@ -1,0 +1,14 @@
+# The second workspace of the speed tests: one crate with its own perf runner.
+[workspace]
+resolver = "3"
+members = ["fw-a"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+
+[workspace.metadata.gate.perf-runners.fw-bench]
+crates = ["fw-a"]
+package = "fw-a"
+example = "fw_runner"
+profile = "gate"

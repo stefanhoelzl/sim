@@ -1,0 +1,68 @@
+# The root workspace of the speed, firmware, and generated-file tests (test_speed_firmware.py, test_generated.py):
+# sp-app depends on sp-core, sp-board on sp-app; sp-lone stands alone. Two perf runners, four firmware cases (one of
+# each kind, and a boot case), and two generators.
+[workspace]
+resolver = "3"
+members = ["crates/sp-core", "crates/sp-app", "crates/sp-board", "crates/sp-lone"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+
+[workspace.metadata.gate.perf-runners.core-bench]
+crates = ["sp-core"]
+package = "sp-core"
+example = "core_runner"
+profile = "gate"
+
+[workspace.metadata.gate.perf-runners.app-bench]
+crates = ["sp-app"]
+package = "sp-app"
+example = "app_runner"
+profile = "gate"
+
+[workspace.metadata.gate.boards.sp-board.cases.hello]
+kind = "l4"
+crates = ["sp-board"]
+boot = true
+bin = "board"
+profile = "gate"
+suite = "alpha"
+test = "hello"
+budget = "5ms"
+
+[workspace.metadata.gate.boards.sp-board.cases.blink]
+kind = "l4"
+crates = ["sp-app"]
+bin = "board"
+profile = "gate"
+suite = "beta"
+test = "blink"
+budget = "10ms"
+min-mhz = 100
+pins = { port = "gpioh.pin", outputs = 1 }
+
+[workspace.metadata.gate.boards.sp-board.cases.load-all]
+kind = "load"
+crates = ["sp-core"]
+bin = "load-elf"
+profile = "gate"
+
+[workspace.metadata.gate.boards.sp-board.cases.selftest]
+kind = "verify"
+crates = ["sp-lone"]
+bin = "board"
+profile = "gate"
+suite = "alpha"
+tests = ["sum"]
+budget = "20ms"
+
+[workspace.metadata.gate.generators.regs]
+command = ["tools/gen-regs"]
+inputs = ["specs/regs/**"]
+outputs = ["crates/sp-core/src/regs.rs"]
+
+[workspace.metadata.gate.generators.pages]
+command = ["tools/gen-pages"]
+inputs = ["specs/pages/**"]
+outputs = ["docs/pages/*.md"]

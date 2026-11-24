@@ -1,0 +1,4 @@
+[package]
+name = "fw-a"
+version.workspace = true
+edition.workspace = true
