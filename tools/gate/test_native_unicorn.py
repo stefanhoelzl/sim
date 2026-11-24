@@ -19,7 +19,7 @@ In `x`:
   `unicorn.pc` is a failed build: a one-line `sys.exit` message, `dest` as it was. A cmake failure ends
   the process with a one-line `sys.exit` message (exit code 1) that names the log file, which holds cmake's output.
   No temporary directory is left behind.
-- `./x tools`: after `install_tools`, `build_unicorn(unicorn_source(unicorn_version(ROOT / "legacy/Cargo.lock")),
+- `./x tools`: after `install_tools` and `install_vale_home` (test_native.py), `build_unicorn(unicorn_source(unicorn_version(ROOT / "legacy/Cargo.lock")),
   CACHE / "native/unicorn", <that version>)`. The version and the source are looked up before `install_tools`, so a
   missing source refuses before the first change.
 - `link_unicorn_pc(root, cache)`: when `cache/native/unicorn/lib/pkgconfig/unicorn.pc` exists, it makes
@@ -312,30 +312,35 @@ class ToolsCommandTest(unittest.TestCase):
         cache, src = tempdir(self), pathlib.Path("/registry/unicorn-engine-2.1.3")
         calls = mock.Mock()
         calls.install_tools.return_value = []
+        calls.install_vale_home.return_value = None
         calls.unicorn_version.return_value = "2.1.3"
         calls.unicorn_source.return_value = src
         with mock.patch.object(x, "CACHE", cache), mock.patch.object(sys, "argv", ["x", "tools"]), \
-                mock.patch.multiple(x, install_tools=calls.install_tools, unicorn_version=calls.unicorn_version,
-                                    unicorn_source=calls.unicorn_source, build_unicorn=calls.build_unicorn):
+                mock.patch.multiple(x, install_tools=calls.install_tools, install_vale_home=calls.install_vale_home,
+                                    unicorn_version=calls.unicorn_version, unicorn_source=calls.unicorn_source,
+                                    build_unicorn=calls.build_unicorn):
             x.main()
         calls.unicorn_version.assert_called_once_with(ROOT / "legacy/Cargo.lock")
         self.assertEqual(calls.unicorn_source.call_args.args[0], "2.1.3")
         calls.build_unicorn.assert_called_once_with(src, cache / "native/unicorn", "2.1.3")
         names = [c[0] for c in calls.mock_calls]
         self.assertLess(names.index("install_tools"), names.index("build_unicorn"))
+        self.assertLess(names.index("install_vale_home"), names.index("build_unicorn"))
 
     def test_a_missing_source_refuses_before_the_tools_are_installed(self):
         cache, registry = tempdir(self), tempdir(self)
         real_version, real_source = x.unicorn_version, x.unicorn_source
         install = mock.Mock(side_effect=lambda dl, bin_dir: pathlib.Path(bin_dir).mkdir(parents=True) or [])
+        vale = mock.Mock()
         with mock.patch.object(x, "CACHE", cache), mock.patch.object(sys, "argv", ["x", "tools"]), \
-                mock.patch.multiple(x, install_tools=install, build_unicorn=mock.Mock(),
+                mock.patch.multiple(x, install_tools=install, install_vale_home=vale, build_unicorn=mock.Mock(),
                                     unicorn_version=lambda _lock: real_version(LOCK),
                                     unicorn_source=lambda version, *_: real_source(version, registry)):
             with self.assertRaises(SystemExit) as cm:
                 x.main()
         one_line(self, cm.exception)
         install.assert_not_called()
+        vale.assert_not_called()
         self.assertFalse((cache / "bin").exists())
 
 
