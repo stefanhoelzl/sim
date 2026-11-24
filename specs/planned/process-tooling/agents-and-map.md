@@ -241,7 +241,7 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 - [x] Task 4: review-side agents
 - [x] Task 5: skills
 - [x] Task 6: stop hook
-- [ ] Task 7: supersede and measure
+- [x] Task 7: supersede and measure
 
 | Task | Builds | Files | Waits for |
 |---|---|---|---|

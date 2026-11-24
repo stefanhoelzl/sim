@@ -2,6 +2,7 @@
 Goal: keep the code, docs and tooling sound: old debt paid, docs in step with the code, a CI that runs the checks on every host.
 
 ## Topic: code-health
+- `A-merge-lock-test-flaky`: tools/gate/test_merge.py `LockTest.test_a_ch_error_other_than_a_held_lock_refuses_at_once_in_one_line` failed once in a task gate under load and passed alone and in the next gate; it mocks the shared `time.sleep`, which most likely makes it depend on timing (feature 4, task 6).
 - `A-gate-one-git-runner`: tools/gate/docs.py:487 and tools/gate/mutants.py:232 still run git through their own subprocess calls, beside the gate's one runner `change.checked_git` (one mechanism per concept): route them through it (rebuild feature 3 review, pre-existing)
 - `A-bfhfnmign-resume`: an ignored precise BusFault with CCR.BFHFNMIGN resumes after the instruction but skips the base write-back and the later beats of LDM/POP/STM, which DDI0553 §E2.1.294 still performs: mid-instruction resume for bus faults in the core event/JIT seam (human 2026-10-30)
 - `A-regs-ro-write-warn`: sim-regs: a warn-only write hook on registers with no writable bits, so a first write to a read-only register (PWR BDSR/WUSR) emits the Unmodeled warning; plus a register-group form for repeated stub #[read]/#[write] attributes once a second peripheral needs it (acceptance-boot S4 review, low priority)
