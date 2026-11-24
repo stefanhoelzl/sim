@@ -1,0 +1,7 @@
+[package]
+name = "fx-app-bench"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+fx-app = { path = ".." }

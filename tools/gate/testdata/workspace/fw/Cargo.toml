@@ -1,0 +1,20 @@
+# The second workspace of the workspace-data tests (test_workspace.py), in a directory of its own, as hardware/fw/: no
+# platforms, boards, generators, inputs, or doc examples, so the reader's defaults show.
+[workspace]
+resolver = "3"
+members = ["fx-proto", "fx-probe", "fx-cli"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+
+[workspace.dependencies]
+fx-proto = { path = "fx-proto" }
+
+[workspace.metadata.gate]
+target-only = ["fx-probe"]
+coverage-exempt = ["fx-probe", "fx-cli"]
+
+[workspace.metadata.gate.mutant-groups.proto]
+crates = ["fx-proto"]
+test-packages = ["fx-proto", "fx-cli"]
