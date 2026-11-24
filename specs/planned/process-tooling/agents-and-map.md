@@ -113,6 +113,16 @@ The human's answers (2026-11-24, relayed by the lead) to Q1 to Q3 above, and the
   gate-tiers.md, `tools/gate/oracle.py`'s docstring); `tools/gate/test_oracle.py`'s docstring stays as it is.
 - D6 (lead, L2): the `ops/` paths (backlog, capture queue, the status skill) stay until feature 5 moves them;
   feature 5 updates them in `specs/process/`, `AGENTS.md`, the guidelines, and the skills.
+- D7 (human's request, relayed by the lead): `/status` prints every milestone file (today
+  milestone-process-tooling.md) with all its features; per feature the number of tasks of its plan (the milestone
+  file's `Plan:` lines name the plans; a feature with none: "no plan yet"); for a feature in progress its tasks,
+  the done ones marked. The backlog part stays on `ops/backlog/` (D6). The convention, written into
+  `specs/process/README.md` by task 1 ("The plan's form"):
+  - a feature plan's second line is `State: not started`, `State: in progress`, or `State: done`;
+  - its section `## Tasks` starts with one line per task, `- [ ] Task <n>: <title>` or `- [x] Task <n>: <title>`
+    when done, before any table or text of the tasks;
+  - the milestone file names each feature's plan in a `Plan:` line under the feature's heading.
+  Task 7 brings native-builds.md, gate-tiers.md, this plan, and the milestone file's `Plan:` lines to it.
 
 ## Design
 ### specs/process/README.md
@@ -154,8 +164,8 @@ crate, its requirement tests, and any register override where the peripheral fea
 crate exists before the NVIC feature); `./x regs` goes until a feature brings a register generator back.
 
 ### .claude/skills/
-- `status`: the feature plan's `State` section and task list, the milestone file's features, and the backlog files
-  (path per L2); no checkpoints.
+- `status`: as D7: the milestone files with their features, task counts, and the tasks of a feature in progress;
+  a topic or a milestone of `ops/backlog/` as today (D6); no checkpoints.
 - `implement-peripheral`: the workflow (the reconciler's spec and requirement tests, build against them, the model
   API of the feature's design); the legacy `docs/reference/model/` links go.
 - `profile-performance`: callgrind through the gate's speed check and `./x perf`; the legacy profiler's paths go
@@ -227,12 +237,12 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
 | 6 stop hook | oracle tests (test writer, first), then the stop hook, `./x hook stop`, the wiring | `tools/hooks/test_hooks.py`, `tools/hooks/testdata/` (oracle); `tools/hooks/hooks.py`, `x`, `.claude/settings.json` | - |
-| 1 process | specs/process/README.md as above | `specs/process/README.md` | L2; task 6's oracle line |
+| 1 process | specs/process/README.md as above, with D7's plan convention | `specs/process/README.md` | L2; task 6's oracle line |
 | 2 guidelines | Q1's rewrite; the index; `clippy.toml`'s reasons and test_invariants.py's docstring; the container-gate docs | `specs/architecture/coding-guidelines.md`, `specs/architecture/testing.md`, `specs/architecture/README.md`, `specs/writing-style.md`, `specs/README.md`, `clippy.toml`, `tools/gate/test_invariants.py` (docstring), `env/README.md` | Q1; task 6's oracle line |
 | 3 map and lead-side agents | AGENTS.md; feature-lead, merger, spike-agent, test-writer, implementer, mechanical-helper; `CLAUDE.md` removed (D4) | `AGENTS.md`, `CLAUDE.md`, `.claude/agents/{feature-lead,merger,spike-agent,test-writer,implementer,mechanical-helper}.md` | Q2, Q3; task 6's oracle line |
 | 4 review-side agents | reviewer, extractor, reconciler; the peripheral spec README | `.claude/agents/{reviewer,extractor,reconciler}.md`, `specs/hardware/stm32-periph/README.md` | Q2, Q3; task 6's oracle line |
-| 5 skills | the six skills | `.claude/skills/*/SKILL.md` | L2; task 6's oracle line |
-| 7 supersede and measure | per L1; the milestone's `Plan:` line for this file; the measurement after | `specs/planned/rebuild/{process,process-howto,README,milestone-process-tooling}.md`, `specs/planned/process-tooling/{gate-map,gate-tiers,measurements}.md`, `tools/gate/oracle.py` | 1 to 6 |
+| 5 skills | the six skills; `status` per D7 | `.claude/skills/*/SKILL.md` | L2; task 6's oracle line |
+| 7 supersede and measure | per D5; the three plans and the milestone's `Plan:` lines to D7's convention; the measurement after | `specs/planned/rebuild/{process,process-howto,README,milestone-process-tooling}.md`, `specs/planned/process-tooling/{gate-map,gate-tiers,native-builds,agents-and-map,measurements}.md`, `tools/gate/oracle.py` | 1 to 6 |
 
 Task 6's test writer commits first, and the lead writes its `Oracle tests:` line; tasks 1 to 5 and task 6's
 implementer then start at once, each in a temporary worktree next to the workspaces (`f4-t<n>`, from the branch's
