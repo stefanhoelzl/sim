@@ -8,9 +8,10 @@
   The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
-- Open questions for the human: the merge of re-write into main (MT-Q1).
-- Next step: on the human's word, the merger runs `./x merge` and pushes the tag legacy-final; then the CoreMark
-  milestone (its plan, with specs/backlog/coremark.md). The gate: `./x gate --tier T --base REF --plan FILE...`;
+- Open questions for the human: what "start from scratch" covers (the process only, or the milestone's tooling too),
+  and what a lean process must achieve, measured how (R64). The merge into main waits.
+- Next step (R64): after the compaction, start from scratch with the human: re-derive the way of working from the
+  goal (a lean process) and the measurements in R64, before any further milestone. Nothing is running. The gate: `./x gate --tier T --base REF --plan FILE...`;
   `./x merge MILESTONE_FILE` under the lock (R58). The process is specs/process/README.md.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
@@ -691,5 +692,14 @@
   82fc621b3, 194de63da, 0083f574d, fc0695b81; two reads found holes only in those fixes (env/ and legacy/ as tool
   inputs, the inventory markers), so the rounds ended under R42 (2f5f0187a, 56837a414, 74aa27bfc, de10ac267). The tag
   legacy-final exists locally on d646a121f.
+- R64 (human, 2026-11-24, after the milestone's numbers): "our goal was missed, this is not a lean process at all";
+  the process needs more than tweaking, it follows the wrong path; compact and start from scratch. Measured over the
+  milestone (034bceca4..f311ee2ef, transcripts of this session): 134 agents; active agent-hours: reviews 3.1 h (82
+  reviewer agents, the most of any kind), implementers 3.3 h, test writers 1.1 h, feature leads 0.8 h, measurements
+  1.2 h, other 1.3 h, lead 1.4 h; Bash about 5.4 h of the about 12 h active (nearly half); model time generating code
+  (implementers and test writers) about 2.6 h. Wall clock: feature 2 2 h 40 min, feature 3 about 17 h, features 4 and
+  5 about 2 h each, milestone review 30 min. Output: about 3 300 lines of product code, 8 800 of tests and fixtures,
+  4 400 of docs; 205 commits. The merge into main is not done (MT-Q1 stays open); the milestone's work stays on
+  re-write as evidence.
 ## Open
 None.
