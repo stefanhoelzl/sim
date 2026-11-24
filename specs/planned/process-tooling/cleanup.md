@@ -1,15 +1,15 @@
 # Feature 5: cleanup
 State: not started
 
-Status: design and plan, version 1, before its read against the code. Milestone: milestone-process-tooling.md
+Status: design and plan, version 2, after its first read against the code (67035d095: 1 large, 5 medium, 3 small). Milestone: milestone-process-tooling.md
 (specs/planned/rebuild/), feature 5, run by a feature lead (R59). No public API and no crate interface: the feature
 moves work lists and the competitor benchmark, rewrites `FAILED_APPROACHES.md`, adds a root `deny.toml`, and updates
 pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: the read against the code of this file; then Q1 to Q3 to the human through the lead.
-- Running agents: none.
+- Next step: the second, full read of version 2 (the large fix); then Q1 to Q5 to the human through the lead.
+- Running agents: the second read (reviewer).
 - Tasks done: none.
 - Base of the feature gate: the branch's HEAD when feature 4 ends (written here then).
 
@@ -20,13 +20,13 @@ edits a file before feature 4 has ended (the lead's word); until then only this 
 - Everything that names `ops/` follows: `AGENTS.md`, `specs/process/README.md` "Backlog", the coding guidelines' exit
   3, the agent files and skills (`feature-lead`, `reconciler`, `status`, `triage-divergence`), the peripheral specs'
   links, `sources/manifest.toml`, and the comment and test examples of `tools/gate/docs.py`. The gate's docs-only
-  rule is already gone (feature 3, `tools/gate/test_frame.py:33`), and no tool reads `ops/`, so the move changes no
-  gate code (the bench move changes one tool-input list).
+  rule is already gone (feature 3, `tools/gate/test_frame.py:33`), and no tool reads `ops/`. Gate code changes in two
+  places: the bench move's tool-input list, and, if Q5 says so, the link check's scope.
 - `FAILED_APPROACHES.md` is cleaned as Q3 says, the dead ends of the spikes and of this milestone are folded in, the
   tags are brought to one vocabulary, and the header no longer names `./x failed --tags`, which `x` doesn't have.
 - A root `deny.toml` holds legacy's crate policy with MPL-2.0 allowed for `dynasm-rs` only, as Q2 says. The gate's
   `licenses` check covers the root workspace once CoreMark creates it; nothing in the gate changes for that.
-- `bench/` moves to `legacy/bench/` (D1), as the legacy tools went to `legacy/tools/` (R55, GQ1); `./x bench`
+- `bench/` moves to `legacy/bench/` (D1), as the legacy tools went to `legacy/tools/` (R55, GQ1); `./x bench --build`
   keeps working from there, and everything that names `bench/` follows.
 - `specs/README.md` lists `backlog/` and the capture queue; `specs/planned/rebuild/spikes/README.md` names each study
   branch with its tip commit.
@@ -39,8 +39,10 @@ edits a file before feature 4 has ended (the lead's word); until then only this 
   The file format is the one `specs/process/README.md` "Backlog" states (topics, items, `Depends on:`, `hold:`); only
   the path changes, and its example uses the rebuild's milestones.
 - The backlog files aren't docs files: `tools/gate/docs.py` `DOCS_GLOBS` doesn't match them, so they get no Vale and
-  no README check, as `ops/` today; their links are checked, since `LINK_GLOBS` covers `specs/**`. The same holds for
-  `specs/hardware/capture-queue.md`. Task 4's oracle tests pin both.
+  no README check, as `ops/` today. The same holds for `specs/hardware/capture-queue.md` and all of
+  `specs/hardware/**`. Their links are not checked today: `docs_check` reads only docs files
+  (tools/gate/docs.py:509), and `LINK_GLOBS` (:19) only selects among them (:474). Q5 decides whether the link check
+  widens to every Markdown file under `LINK_GLOBS`; task 4's oracle tests pin the answer.
 - An item rewritten from legacy keeps its ID and its source in parentheses, and drops paths that no longer exist
   where the item's behavior doesn't depend on them (legacy's code stays readable at the tag `legacy-final`).
 - An item a feature lead adds after Q1's table follows the table's rule for its topic (a tool or gate item goes to
@@ -70,25 +72,47 @@ file, not `specs/architecture/dependencies.md`, which exists only under `legacy/
   `./x bench` rewrite; TIM the timer scenarios; GPDMA the DMA scenarios; RCC and PWR `s4_startup`; the first
   peripheral milestone `s2_mmio`. What nothing takes back is deleted with `legacy/`. The cleanup table's
   `bench/firmware/` leaves the kept row for a row of its own with this exit.
-- Paths that code reads follow, so `./x bench` and `./x bench --build` keep working: `x`'s `bench`
-  (`x:1125`), `legacy/bench/build.py`'s `ROOT` and `FW` (`bench/build.py:21-22`), `legacy/tools/bench/bench.py`
-  (`:37`, `:42-43`, `:981`), `legacy/tools/bench/test_bench.py` (`:6`, `:11`, `:570`, `:582`), and the legacy
-  firmware generators that load `bench/build.py` (`legacy/crates/sim-board-stm32u585/tests/firmware/gen.py:25`,
-  `:32`); comments in legacy code follow where they name a path.
+- Paths that code reads follow, so `./x bench --build` keeps working: `x`'s `bench` (`x:1125`),
+  `legacy/bench/build.py`'s `ROOT` and `FW` (`bench/build.py:21-22`), `legacy/tools/bench/bench.py` (`:37`, `:42-43`,
+  `:981`), `legacy/tools/bench/test_bench.py` (`:6`, `:11`, `:570`, `:582`), the legacy firmware generators that load
+  `bench/build.py` (`legacy/crates/sim-board-stm32u585/tests/firmware/gen.py:25`, `:32`),
+  `legacy/tools/gate/gate_legacy.py:9, 34, 37`, and `legacy/tools/docs/gen.py:45`. Comments and docs in `legacy/`
+  that name a `bench/` path stay as they are (legacy is reference only and goes feature by feature).
+- The full `./x bench` run is broken already and stays so: `legacy/tools/bench/bench.py:982-984` runs cargo in the
+  repository root, which has no `Cargo.toml`. CoreMark's `./x bench` rewrite (D1) replaces it.
 - `bench/build.py` stops being a tool input of the gate: `tools/gate/checks/docs.py:18` drops it, since `legacy/` is
-  outside the gate (R5); `tools/gate/test_legacy_out.py` gains root `bench/` as a moved path no live tool or `x`
-  names, and `./x bench --build` running `legacy/bench/build.py`.
+  outside the gate (R5). `tools/gate/test_legacy_out.py` gains root `bench/` as a moved path that no live tool or `x`
+  names, matched where `bench/` starts a path (not after `/`, a word character, or `-`, so `legacy/bench/` and
+  `tools/bench/` don't match), and checks that `./x bench --build` runs `legacy/bench/build.py`. That scan reads the
+  test modules too (`test_legacy_out.py:69-71`, `:206-209`), so the example strings `"bench/x.md"`
+  (test_docs.py:103) and `"bench/other.py"` (test_docs_checks.py:281) become paths outside root `bench/`; one test
+  writer writes tasks 4's and 7's oracle tests in one commit, so the pattern and the examples meet in one place.
 - Text follows: `specs/process/README.md:169` (the tool inputs), the peripheral specs that cite bench firmware
   (gpdma/spec.md:15, rcc/spec.md:14, 283, tim/spec.md:19), `sources/manifest.toml:248-270`,
-  specs/planned/rebuild/benchmarks.md:4 (also the stale `tools/bench/README.md`), facts/firmware.md:64, 103, 146,
-  and the milestone file's cleanup table. `env/Containerfile:68` stays as it is: it is an `ENV_FILES` input, and its
-  tag is the corpus key (R56). The plans of done features (gate-map.md, gate-tiers.md) stay as their record.
+  specs/planned/rebuild/benchmarks.md:4 and :76 (also the stale `tools/bench/README.md`), facts/firmware.md:64, 103,
+  146, and the milestone file's cleanup table. `env/Containerfile:68` stays as it is: it is an `ENV_FILES` input, and
+  its tag is the corpus key (R56). The plans of done features (gate-map.md, gate-tiers.md) and the historical record
+  in facts/process.md (its `ops/` mentions at :12, 67-68, 91, 93, 113) stay as written; the one exception is
+  gate-tiers.md's `Oracle tests:` lines, which the lead moves to the new oracle commit.
 
 ## Decisions
 - D1 (human, 2026-11-24, relayed by the lead): `bench/` moves to `legacy/bench/` in this feature, as above; each
   later milestone or feature takes back the benchmark it first needs; the rest goes with `legacy/`.
 
 ## Questions to the human
+### Q5: the link check's scope
+Gate statement 9 says links resolve, and `LINK_GLOBS` names `specs/**`, but the check reads only docs files
+(tools/gate/docs.py:509), so no link in `specs/hardware/**` (the peripheral specs, the reference notes) or in a
+backlog file is checked. Measured with a shell scan at 67035d095: 143 relative links in 37 files of `specs/hardware/`
+point nowhere, mostly at legacy's architecture docs and crate paths (`specs/architecture/external-interfaces.md`,
+`docs/reference/interfaces/uart.md`, `crates/sim-board-stm32u585/spec/ref/...`), which moved under `legacy/` or went.
+- (a, recommended) Widen the link check to every Markdown file `LINK_GLOBS` matches: task 4 becomes a gate change
+  (oracle tests that fail on today's code), and a mechanical task points the 143 links at their place under `legacy/`
+  or at the rebuild's file, or drops a link whose target is gone. The peripheral specs are the knowledge the
+  rebuild keeps; their links then stay correct.
+- (b) Keep the check on docs files: the backlog, the capture queue, and `specs/hardware/**` stay unchecked, task 4
+  pins that, and the broken links become a backlog item for the peripheral features.
+
 ### Q4: who takes back embench-port
 D1 names no taker for `bench/firmware/embench-port/`, but benchmarks.md:76's compute row measures Embench `crc32`,
 `matmult-int`, `huffbench`, and `nbody`. (a, recommended) CoreMark takes it back with `coremark-port`; (b) it goes
@@ -112,8 +136,8 @@ tool still exists in the rebuild; legacy keeps it readable at `legacy-final`.
 | firmware-suite (soc-boot) | 1 + steps S6 to S9 | `soc-boot.md`, topic `firmware-suite` | the corpus stays; `./x profile` and `/cache/pyextra` reworded |
 | memory-access: `bus-filter-enforcement` | 1 | `soc-boot.md`, topic `memory-access`, still parked | trigger unchanged: the first firmware that enables the MPU |
 | pins-and-interfaces (machine-interfaces): `pin-trace-observation`, `v2-uart-mechanism`, `A-chip-muxes`; benchmarks: `A-bench-s2-bitbang` | 4 | `soc-boot.md`, topic `pins-and-interfaces` | GPIO and USART features; `benchmarks.md` has no bit-bang row |
-| fw-bridge, hardware-captures (soc-boot) | 7 + 1 | `hardware-captures.md` | the driver-module firmware and the capture design are kept and don't belong to the boot path |
-| ideas (all 5 topics) | 18 | `ideas.md`, unchanged but for legacy paths | concepts; `A-license` points at the root `deny.toml` |
+| fw-bridge, hardware-captures (soc-boot) | 8 + 1 | `hardware-captures.md` | the driver-module firmware and the capture design are kept and don't belong to the boot path |
+| ideas (all 5 topics) | 20 | `ideas.md`, unchanged but for legacy paths | concepts; `A-license` points at the root `deny.toml` |
 | memory-access: `A-ppb-ns-alias` | 1 | `ideas.md`, into `B-trustzone` | comes with TrustZone |
 | machine-control: `A-board-files`, `A-parameter-kinds`, `A-gdb-watchpoints` | 3 | `ideas.md`, topic `machine-control` | concepts no milestone has planned |
 | CI, benchmarks: `CI-requirements`, `A-bench-portable` | 2 | `ideas.md`, topic `ci` | no CI planned |
@@ -126,6 +150,11 @@ tool still exists in the rebuild; legacy keeps it readable at `legacy-final`.
 | dropped: ci-native `A-platform-fixes-native`; exceptions-by-design `A-exceptions-by-design`; machine-control `A-typed-hand-back`; pins `A-outside-pin-net` | 4 | dropped | legacy's adapters, named exceptions, and machine API |
 | dropped (jit-perf): `A-deferred-flags-design`, `A-hybrid-false-sharing`, `A-interp-after-exception`, `A-generic-slow-path-outlier`, `A-other-host-time` | 5 | dropped | the flags spike settled flags (R38 Q7); the rest measures legacy's engine |
 | dropped: reactive-state (10 items besides `A-poll-fast-forward`), hybrid-n2 `A-hybrid-n2` | 11 | dropped | legacy's tracking and hybrid tier; their dead ends are in `FAILED_APPROACHES.md`, and the startup spike settled the tiers (R38 Q7) |
+
+Dead ends of the dropped items (the milestone's rule): the dropped code-health, docs-sync, ci-native, machine, and pins
+items are debts or open fixes of legacy code, not approaches that failed, so they add none. The jit-perf, reactive-
+state, and hybrid drops have theirs already: "A-region-flags" (FAILED_APPROACHES.md:437), the reactive-state sections
+(:458 to the end of that series), and the hybrid tests (:207); task 6 keeps them as Q3's table classifies them.
 
 Proposed file heads:
 - `coremark.md`: "Goal: the rebuilt core runs CoreMark, measured where the core gains performance."
@@ -170,9 +199,12 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
   by tools/gate/test_docs_checks.py:279 (on gate-tiers.md:203's oracle line, ea382c4dd);
   tools/gate/test_legacy_out.py:42-43 `MOVED_PATH` (on gate-tiers.md:200's line, ac1a8bbf1); no gate check reads
   bench firmware (the speed check uses each workspace's perf runners).
-- Links are checked over `specs/**` (tools/gate/docs.py:19); `DOCS_GLOBS` (tools/gate/docs.py:22-24) matches neither
-  `specs/backlog/*.md` nor `specs/hardware/*.md`, so README and Vale don't apply; test_docs.py:101-105 lists outside
-  paths, `ops/a.md` among them, and :180 uses `ops/e.md` as a non-docs file.
+- `DOCS_GLOBS` (tools/gate/docs.py:22-24) matches neither `specs/backlog/*.md` nor `specs/hardware/**`, so README and
+  Vale don't apply; `docs_check` reads only docs files (:509), and the link check runs over those that `LINK_GLOBS`
+  (:19) matches (:474), so these files' links aren't checked today; 143 relative links in 37 files of
+  `specs/hardware/` point nowhere (shell scan at 67035d095). test_docs.py:101-105 lists outside paths, `ops/a.md` and
+  `bench/x.md` among them, and :180 uses `ops/e.md` as a non-docs file.
+- `test_legacy_out.py` scans every Python file under `tools/`, test modules included, and `x` (:69-71, :206-209).
 - No tool reads `ops/`: outside `legacy/` and fixtures, `ops/` appears only in tools/gate/docs.py:20 (a comment) and
   tools/gate/test_docs.py:102, 180 (examples). The docs-only skip is gone (tools/gate/test_frame.py:33).
 - `x` has no `failed` command (grep of `x`); FAILED_APPROACHES.md:2 names `./x failed --tags`.
@@ -206,6 +238,7 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 | chip behavior waiting for silicon | `ops/hw-capture-queue.md` | `specs/hardware/capture-queue.md` | the old file (2) |
 | dependency policy of the root workspace | `legacy/deny.toml`, outside the gate | root `deny.toml` | `legacy/deny.toml` goes with `legacy/` (R46, not this feature) |
 | the competitor benchmark's firmware and builder | `bench/` at the root, a tool input of the gate | `legacy/bench/`, outside the gate; taken back per D1 | root `bench/` (7) |
+| which Markdown the link check reads | docs files only (docs.py:509) | under Q5 (a): every file `LINK_GLOBS` matches | nothing removed: the scope widens (4) |
 | finding dead ends by area | `./x failed --tags` in the header, no such command | one tag vocabulary, read with grep | the header's command (6) |
 
 ## Cleanup table
@@ -222,10 +255,11 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 | kept rows | nothing to do |
 
 ## Tasks
+- [ ] Task 0: oracle tests
 - [ ] Task 1: backlog
-- [ ] Task 2: capture queue
+- [ ] Task 2: hardware specs
 - [ ] Task 3: pointers and indexes
-- [ ] Task 4: docs scope tests
+- [ ] Task 4: link scope
 - [ ] Task 5: deny.toml
 - [ ] Task 6: failed approaches
 - [ ] Task 7: bench to legacy
@@ -233,31 +267,32 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
-| 1 backlog | the four files of Q1; `ops/backlog/` removed | `specs/backlog/*.md`, `ops/backlog/*.md`, `sources/manifest.toml` | feature 4's end, Q1 |
-| 2 capture queue | `git mv` to `specs/hardware/capture-queue.md`; paths inside it that moved point to their place now; the links and mentions above, the tim heading and both anchors to it; pwr's backlog pointers to `specs/backlog/soc-boot.md` | `ops/hw-capture-queue.md`, `specs/hardware/capture-queue.md`, `specs/hardware/stm32-periph/{gpdma,pwr,rcc,tim,usart}/*.md`, `specs/hardware/stm32u585/ref/timing-convention.md` | feature 4's end |
-| 3 pointers and indexes | every live `ops/` pointer above; the process's "Backlog" example on the rebuild's milestones; exit 3: "a backlog item in the file of the milestone that needs it in `specs/backlog/`, under the topic its work belongs to, or a new topic; the feature that takes the topic owns it"; the indexes; the branch tips | `AGENTS.md`, `specs/process/README.md`, `specs/architecture/coding-guidelines.md`, `.claude/agents/{feature-lead,reconciler}.md`, `.claude/skills/{status,triage-divergence}/SKILL.md`, `specs/README.md`, `specs/planned/rebuild/spikes/README.md` | feature 4's end, Q1 (the names) |
-| 4 docs scope tests | oracle tests (test writer): `specs/backlog/*.md` and `specs/hardware/capture-queue.md` are no docs files, a broken link in either fails `links`; the `ops/` examples replaced. Implementer: the comment at tools/gate/docs.py:20 | `tools/gate/test_docs.py` (oracle), `tools/gate/docs.py` | feature 4's end |
-| 5 deny.toml | the root `deny.toml` as designed, Q2 applied | `deny.toml` | Q2 |
-| 6 failed approaches | Q3's table applied, the new entries, the vocabulary | `FAILED_APPROACHES.md` | Q3 |
-| 7 bench to legacy | oracle tests (test writer): `test_legacy_out.py` (root `bench/` moved; `./x bench --build` runs `legacy/bench/build.py`), `test_docs_checks.py` (`bench/build.py` no tool input). Implementer: the move and the code paths of "bench/ to legacy/bench/" | `tools/gate/test_legacy_out.py`, `tools/gate/test_docs_checks.py` (oracle); `bench/`, `legacy/bench/`, `x`, `tools/gate/checks/docs.py`, `legacy/tools/bench/*.py`, `legacy/crates/sim-board-stm32u585/tests/firmware/*.py` | feature 4's end |
-| 8 rebuild texts | the milestone file's `Plan:` line for feature 5 and its cleanup table (D1); benchmarks.md, facts/firmware.md to `legacy/bench/` | `specs/planned/rebuild/{milestone-process-tooling,benchmarks}.md`, `specs/planned/rebuild/facts/firmware.md` | task 7, Q4 |
+| 0 oracle tests | the test writer, on the branch, one commit: task 4's tests (under Q5 (a): a link check over every Markdown file `LINK_GLOBS` matches, so a broken link in `specs/backlog/x.md` or `specs/hardware/x.md` fails `links`, and these files stay out of README, Vale, and the diagram check; under (b): they stay unchecked) and task 7's (root `bench/` moved, matched as "bench/ to legacy/bench/" says; `./x bench --build` runs `legacy/bench/build.py`; `bench/build.py` no tool input); the example strings `ops/a.md`, `ops/e.md`, `bench/x.md`, `bench/other.py` replaced | `tools/gate/test_docs.py`, `tools/gate/test_docs_checks.py`, `tools/gate/test_legacy_out.py` | feature 4's end, Q5 |
+| 1 backlog | the four files of Q1; `ops/backlog/` removed; the corpus and benchmark sources' pointers | `specs/backlog/*.md`, `ops/backlog/*.md`, `sources/manifest.toml` | 0's lines, Q1, 7 |
+| 2 hardware specs | `git mv` to `specs/hardware/capture-queue.md`, paths inside it that moved pointing to their place now; the capture-queue links and mentions above, the tim heading and both anchors to it; pwr's backlog pointers to `specs/backlog/soc-boot.md`; the bench citations to `legacy/bench/`; under Q5 (a), every other link in `specs/hardware/**` that points nowhere, pointed at its place under `legacy/` or the rebuild's file, or dropped where the target is gone (a mechanical helper may do this part) | `ops/hw-capture-queue.md`, `specs/hardware/**/*.md` | 0's lines, Q1, Q5, 7 |
+| 3 pointers and indexes | every live `ops/` pointer above; the process's "Backlog" example on the rebuild's milestones; the tool inputs at `specs/process/README.md:169`; exit 3: "a backlog item in the file of the milestone that needs it in `specs/backlog/`, under the topic its work belongs to, or a new topic; the feature that takes the topic owns it"; the indexes; the branch tips | `AGENTS.md`, `specs/process/README.md`, `specs/architecture/coding-guidelines.md`, `.claude/agents/{feature-lead,reconciler}.md`, `.claude/skills/{status,triage-divergence}/SKILL.md`, `specs/README.md`, `specs/planned/rebuild/spikes/README.md` | 1, 2, 7 |
+| 4 link scope | under Q5 (a): `docs_check` reads every Markdown file `LINK_GLOBS` matches for the link check only; the comment at tools/gate/docs.py:20. Under (b): only that comment | `tools/gate/docs.py` | 0's lines; its task gate after 2 merges |
+| 5 deny.toml | the root `deny.toml` as designed, Q2 applied | `deny.toml` | 0's lines, Q2 |
+| 6 failed approaches | Q3's table applied, the new entries, the vocabulary | `FAILED_APPROACHES.md` | 0's lines, Q3 |
+| 7 bench to legacy | the move and the code paths of "bench/ to legacy/bench/" | `bench/`, `legacy/bench/`, `x`, `tools/gate/checks/docs.py`, `legacy/tools/bench/*.py`, `legacy/tools/gate/gate_legacy.py`, `legacy/tools/docs/gen.py`, `legacy/crates/sim-board-stm32u585/tests/firmware/*.py` | 0's lines |
+| 8 rebuild texts | the milestone file's `Plan:` line for feature 5, its cleanup table (D1), and its stale "features 3 and 4" at :29; benchmarks.md, facts/firmware.md to `legacy/bench/` | `specs/planned/rebuild/{milestone-process-tooling,benchmarks}.md`, `specs/planned/rebuild/facts/firmware.md` | 7, Q4 |
 
-Text that tasks 1 to 3 own also takes task 7's paths: task 1 `sources/manifest.toml:248-270`, task 2 the peripheral
-specs' bench citations, task 3 `specs/process/README.md:169`; each of them then waits for task 7's merge too.
-
-- Tasks 4 to 7 start at once when their waits clear, each in a temporary worktree next to the workspaces
-  (`f5-t<n>`, from the branch's HEAD), removed at merge; tasks 1 and 2 after task 7 merges, task 3 after tasks 1 and
-  7. No two tasks share a file. After task 7's and task 4's test writers commit, the lead moves the `Oracle tests:`
-  lines of gate-tiers.md that name `test_legacy_out.py` and `test_docs_checks.py` to the new commit, and writes
-  this plan's lines.
+- Order: task 0's test writer commits on the branch; the lead then writes this plan's `Oracle tests:` lines (one for
+  task 4's paths, one for task 7's) and moves gate-tiers.md's lines that name `test_legacy_out.py` and
+  `test_docs_checks.py` to that commit, in one branch commit. Every task starts from that commit or a later branch
+  commit, which is its `--base`, so no task's range changes a plan file.
+- Then tasks 4 to 7 start at once, each in a temporary worktree next to the workspaces (`f5-t<n>`, from the branch's
+  HEAD), removed at merge; tasks 1 and 2 after task 7 merges; task 3 after tasks 1, 2, and 7; task 8 after task 7.
+  No two tasks share a file. Under Q5 (a), task 4's task gate runs after task 2 merges, since the widened check
+  fails on the links task 2 fixes; its implementer may start earlier.
 - Text tasks (1, 2, 3, 5, 6, 8): one author, one reviewer; the author runs the task gate. Task 5's author also runs
   `cargo deny check licenses bans` with the new file on a scratch workspace outside the repository (one crate
   depending on `dynasmrt`, one on another MPL-2.0 crate) and reports both results; nothing of it is committed.
-- Task 4: the test writer commits first, the lead writes its `Oracle tests:` line, then the implementer (a cheaper
-  model, on trial) and a task review. Its tests pass before the implementer starts; they pin the design's scope rule.
-- Task 7: the same order, with an Opus implementer (the move touches `x` and legacy tools whose tests live in
-  `legacy/`); the implementer also runs `legacy/tools/bench/test_bench.py` through `./x test-tools` or `uv run
-  --no-project` and reports it, though it is outside the gate (R5).
+- Task 4: the implementer is a cheaper model, on trial, then a task review. Under Q5 (a), its oracle tests fail on
+  today's code.
+- Task 7: an Opus implementer (the move touches `x` and legacy tools whose tests live in `legacy/`), then a task
+  review; the implementer also runs `legacy/tools/bench/test_bench.py` through `uv run --no-project` and reports it,
+  though it is outside the gate (R5).
 - Task 1's author re-reads `ops/backlog/` at its start and places any item added after Q1 by the table's rule.
 
 The task gate: `./x gate --tier task --base <branch commit the task starts from> --plan
@@ -268,4 +303,11 @@ specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --b
 |---|---|---|---|
 
 ## Fixes and their sizes
-None yet.
+- Read 1 (67035d095), 9 findings: large: the link check reads only docs files, so the backlog's and
+  `specs/hardware/**`'s links were never checked; the design now says so and Q5 decides the scope (1). Medium: one
+  test writer commits tasks 4's and 7's oracle tests on the branch before any task, and the lead writes the lines in
+  one branch commit that every task starts from (2); task 7's pattern and the example strings in one place (3); the
+  legacy code that reads `bench/` (`gate_legacy.py`, `docs/gen.py`) in task 7, legacy comments and docs stay (4);
+  only `./x bench --build` keeps working, the full run is broken already (5); the dropped items' dead ends routed
+  (6). Small: waits (7), Q1's counts (8), text drift: the record exception, milestone:29, benchmarks.md:76,
+  facts/process.md (9).
