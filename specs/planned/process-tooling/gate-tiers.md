@@ -142,8 +142,8 @@ code. The Markdown examples run as doctests of the crate the workspace data name
   `ENV_FILES`, no container needed) and `CORPUS_CACHE` at `~/.cache/sim-dev/cache` (the corpus builder appends `corpus/` itself; corpus/build.py:25,
   628-630). No task of this feature edits a file of `ENV_FILES` (`x:35`): the native tools' entries already exist
   in `env/versions.toml` (14-150), and `./x tools` selects them through `NATIVE_TOOLS` (`x:200`).
-- Licenses and unused dependencies run per workspace from its directory (machete with the workspace's directory as
-  its root, so it never scans `legacy/`); a workspace without `deny.toml` is
+- Licenses and unused dependencies run per workspace from its directory (machete on the workspace's member
+  directories, so it never scans `legacy/`, which lies under the root workspace's directory); a workspace without `deny.toml` is
   "skipped: no deny.toml" until feature 5 adds the root one (R38).
 - The disk check: less than 40 GB free on the target's filesystem fails "disk too full: N GB free, a gate needs
   about 40 GB" (R55).
