@@ -17,7 +17,7 @@ ROOT = REPOSITORY  # the repository checked; covers and run read it when they're
 # at the task tier, since the tool tests read them.
 TOOL_FILES = frozenset({"x", "corpus/build.py", docs.VALE_INI, "clippy.toml", "deny.toml", ".cargo/config.toml",
                         "rust-toolchain.toml"})
-TOOL_DIRS = ("tools/", ".config/", "styles/", "env/")
+TOOL_DIRS = ("tools/", ".config/", "styles/", "env/", "legacy/")
 VALE_SETTINGS = (docs.VALE_INI, "styles/")  # a change to either makes every switched-on docs file Vale's
 
 
