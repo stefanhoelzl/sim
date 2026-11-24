@@ -123,17 +123,10 @@ def git(*args):
     return change.checked_git(ROOT, *args)
 
 
-# ---------------------------------------------------------------- the legacy firmware runs (gate_legacy.py)
-
-def corpus_dirs():
-    """suite -> corpus cache dir of this tree (`corpus/build.py --keys`; needs SIM_ENV_IMAGE, set by ./x). Statement 3
-    is checks/firmware.py; this and first_failure serve legacy/tools/gate/gate_legacy.py."""
-    out = subprocess.run([sys.executable, "-I", ROOT / "corpus/build.py", "--keys"], cwd=ROOT, capture_output=True,
-                         text=True, check=True, timeout=120).stdout
-    return dict(line.split("\t") for line in out.splitlines())
-
+# ---------------------------------------------------------------- failures
 
 def first_failure(failures):
+    """The detail of a check with FAILURES: the first, and how many more."""
     return failures[0] + (f" (+{len(failures) - 1} more)" if len(failures) > 1 else "") if failures else ""
 
 

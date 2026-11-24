@@ -24,6 +24,12 @@ class LegacyCase(generic.RepoCase):
 
 
 class FirmwareRunsTest(LegacyCase):
+    def test_corpus_dirs_reads_the_keys(self):
+        keys = subprocess.CompletedProcess([], 0, "a\t/x\nb\t/y\n", "")
+        with mock.patch.object(subprocess, "run", return_value=keys) as run:
+            self.assertEqual(gate_legacy.corpus_dirs(), {"a": "/x", "b": "/y"})
+        self.assertEqual(run.call_args.args[0][-2:], [gate_legacy.REPO / "corpus/build.py", "--keys"])
+
     def test_embench_passes_and_fails_by_verify_benchmark(self):
         built = self.completed(out="note\n/cache/bench/k\n")
         with mock.patch.object(subprocess, "run", return_value=built), mock.patch.object(gate, "run", return_value=0), \

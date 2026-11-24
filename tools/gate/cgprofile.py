@@ -56,22 +56,26 @@ def target_dir(root, ws_dir):
     return pathlib.Path(root) / GATE_TARGET / (ws_dir.replace("/", "-") or "root")
 
 
-def build_runner(log, root, runner):
-    """Build of RUNNER (an entry of `runners`) in the tree ROOT, in its workspace's directory into its target_dir;
-    returns the binary, or None if it does not build."""
-    target = target_dir(root, runner["dir"])
-    argv = ["cargo", "build", "--profile", runner["profile"], "-p", runner["package"], "--example", runner["example"],
+def build(log, root, artifact):
+    """The binary ARTIFACT names, built in the tree ROOT in its workspace's directory into its target_dir, or None when
+    it does not build. ARTIFACT: `dir` (its workspace's directory), `package`, `profile`, and either `example` (a perf
+    runner, an entry of `runners`) or `bin` (a board binary)."""
+    kind = "example" if "example" in artifact else "bin"
+    target = target_dir(root, artifact["dir"])
+    argv = ["cargo", "build", "--profile", artifact["profile"], "-p", artifact["package"], f"--{kind}", artifact[kind],
             "--target-dir", str(target)]
     with open(log, "a") as f:
         f.write(f"$ {' '.join(argv)}\n")
         f.flush()
         try:
-            rc = subprocess.run(argv, cwd=pathlib.Path(root) / runner["dir"], stdin=subprocess.DEVNULL, stdout=f,
+            rc = subprocess.run(argv, cwd=pathlib.Path(root) / artifact["dir"], stdin=subprocess.DEVNULL, stdout=f,
                                 stderr=subprocess.STDOUT, timeout=BUILD_TIMEOUT).returncode
         except subprocess.TimeoutExpired:
             f.write(f"timeout after {BUILD_TIMEOUT} s\n")
             return None
-    return target / runner["profile"] / "examples" / runner["example"] if rc == 0 else None
+    if rc:
+        return None
+    return target / artifact["profile"] / ("examples" if kind == "example" else "") / artifact[kind]
 
 
 def build_runners(log, root, selected):
@@ -79,7 +83,7 @@ def build_runners(log, root, selected):
     first that does not build."""
     binaries = {}
     for runner in selected:
-        binary = build_runner(log, root, runner)
+        binary = build(log, root, runner)
         if binary is None:
             raise RuntimeError(f"runner {runner['example']} does not build (log: {log})")
         binaries[runner["name"]] = binary
@@ -235,8 +239,8 @@ def write_baseline(out_dir, log, path):
     binaries = build_runners(log, ROOT, runners(ROOT))
     first, second = measure_costs(binaries, out_dir / "1"), measure_costs(binaries, out_dir / "2")
     if differ := disagreeing(flat(first), flat(second)):
-        lines = [f"{f}: {flat(first)[f]:.0f}, {flat(second)[f]:.0f}" for f in differ]
-        raise SystemExit("perf-baseline: the two runs disagree, nothing written:\n" + "\n".join(lines))
+        pairs = "; ".join(f"{f}: {flat(first)[f]:.0f}, {flat(second)[f]:.0f}" for f in differ)
+        raise RuntimeError(f"the two runs disagree, nothing written: {pairs}")
     figures = {name: {f: round(c, 1) for f, c in sorted(by_figure.items())} for name, by_figure in second.items()}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"valgrind": valgrind_version(), "figures": figures}, indent=1) + "\n")
@@ -259,16 +263,17 @@ def remove_outputs(out):
 
 
 def main(argv=None):
-    """`./x perf-baseline`: cgprofile.py --write-baseline. Any other arguments, and a runner that does not build, are a
-    one-line error, exit 1."""
+    """`./x perf-baseline`: cgprofile.py --write-baseline. Any other arguments, and a failure of the capture (a runner
+    that does not build, a missing or failing valgrind, a runner's `--list` that fails, a workload in two runners, or
+    two runs that disagree), are one line `cgprofile: ...`, exit 1."""
     if (sys.argv[1:] if argv is None else argv) != ["--write-baseline"]:
         sys.exit("cgprofile: usage: cgprofile.py --write-baseline (./x perf-baseline)")
     out_dir = OUT_ROOT / "baseline"
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
         write_baseline(out_dir, out_dir / "build.log", ROOT / BASELINE)
-    except RuntimeError as e:
-        sys.exit(f"cgprofile: {e}")
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
+        sys.exit(f"cgprofile: {' '.join(str(e).split())}")
     print(f"wrote {BASELINE}")
 
 

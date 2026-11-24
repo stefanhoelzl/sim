@@ -16,6 +16,7 @@ import importlib.machinery, importlib.util, json, os, pathlib, subprocess, sys
 
 import cgprofile
 import change
+import gate
 import l4
 import workspace
 
@@ -23,7 +24,7 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[3]  # the repository this 
 ROOT = REPOSITORY  # the repository checked; covers and run read it when they're called
 X_SCRIPT = REPOSITORY / "x"  # the task runner whose `image` keys the corpus
 CORPUS_CACHE = ".cache/sim-dev/cache"  # below the home directory: the native cache, `corpus/` in it holds the corpora
-COMMAND_TIMEOUT = 2 * 3600  # seconds, of a build or a corpus build (up to 45 minutes) or a load run
+COMMAND_TIMEOUT = 2 * 3600  # seconds, of a corpus build (up to 45 minutes) or a load run
 KEYS_TIMEOUT = 120  # seconds, of `corpus/build.py --keys`
 
 
@@ -112,25 +113,6 @@ def manifest_tests(corpus):
     return json.loads((pathlib.Path(corpus) / "manifest.json").read_text())["tests"]
 
 
-# ---------------------------------------------------------------- the board binaries
-
-def build_board(log, ws_dir, board, case):
-    """The board binary of CASE, built in its workspace's directory; None when it does not build."""
-    target = cgprofile.target_dir(ROOT, ws_dir)
-    argv = ["cargo", "build", "--profile", case["profile"], "-p", board, "--bin", case["bin"], "--target-dir",
-            str(target)]
-    with open(log, "a") as f:
-        f.write(f"$ {' '.join(argv)}\n")
-        f.flush()
-        try:
-            code = subprocess.run(argv, cwd=ROOT / ws_dir, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
-                                  timeout=COMMAND_TIMEOUT).returncode
-        except subprocess.TimeoutExpired:
-            f.write(f"timeout after {COMMAND_TIMEOUT} s\n")
-            return None
-    return target / case["profile"] / case["bin"] if code == 0 else None
-
-
 # ---------------------------------------------------------------- the three kinds
 
 def l4_case(binary, dirs, _name, case):
@@ -216,7 +198,8 @@ def run(log, selected):
     for ws_dir, board, name, case in selected:
         key = (ws_dir, board, case["bin"], case["profile"])
         if key not in built:
-            built[key] = build_board(log, ws_dir, board, case)
+            built[key] = cgprofile.build(log, ROOT, {"dir": ws_dir, "package": board, "bin": case["bin"],
+                                                     "profile": case["profile"]})
         if built[key] is None:
             failures.append(f"{name}: the board binary {case['bin']} of {board} does not build (log: {log})")
             continue
@@ -230,9 +213,7 @@ def report(log, failures, lines):
     """(ok, detail) of FAILURES; LINES and the failures go to LOG."""
     with open(log, "a") as f:
         f.write("\n".join([*lines, *failures]) + "\n")
-    if not failures:
-        return True, ""
-    return False, failures[0] + (f" (+{len(failures) - 1} more)" if len(failures) > 1 else "")
+    return not failures, gate.first_failure(failures)
 
 
 CHECKS = [change.Check("firmware", 3, covers)]

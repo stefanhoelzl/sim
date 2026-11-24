@@ -12,6 +12,7 @@ import json, pathlib, shutil, statistics, subprocess, tempfile, time
 
 import cgprofile
 import change
+import gate
 import oracle
 import workspace
 
@@ -101,14 +102,13 @@ def reported(log, failures, lines):
     """(ok, detail) of FAILURES; LINES and the failures go to LOG."""
     with open(log, "a") as f:
         f.write("\n".join([*lines, *failures]) + "\n")
-    if not failures:
-        return True, ""
-    return False, failures[0] + (f" (+{len(failures) - 1} more)" if len(failures) > 1 else "")
+    return not failures, gate.first_failure(failures)
 
 
 def baseline_figures(selected):
     """(the baseline's figures of the runners SELECTED as {figure: Ir}, None) or (None, the failure): a missing
-    baseline, or one of another valgrind version than the installed one."""
+    baseline, one of another valgrind version than the installed one, or one with a runner no workspace's data names
+    (a stale runner, which ./x perf-baseline drops)."""
     path = ROOT / cgprofile.BASELINE
     if not path.exists():
         return None, f"{cgprofile.BASELINE} missing (./x perf-baseline)"
@@ -119,6 +119,8 @@ def baseline_figures(selected):
     if baseline["valgrind"] != installed:
         return None, (f"{cgprofile.BASELINE} is of valgrind {baseline['valgrind']}, installed is {installed}: "
                       f"recapture it with ./x perf-baseline")
+    if stale := sorted(set(baseline["figures"]) - {r["name"] for r in cgprofile.runners(ROOT)}):
+        return None, f"stale baseline runner: {stale[0]} (./x perf-baseline drops it)"
     return cgprofile.flat({r["name"]: baseline["figures"].get(r["name"], {}) for r in selected}), None
 
 

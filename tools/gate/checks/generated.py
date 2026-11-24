@@ -7,10 +7,12 @@ A gate never changes the tree it checks: after its comparison, the tree is put b
 also when the command fails or runs past GENERATOR_TIMEOUT. The restore writes only what the command changed: each
 output file and each file git sees changed against HEAD gets the bytes and mode it had before the command, and a file
 that wasn't there goes; every other file stays as it is."""
-import os, pathlib, signal, subprocess
+import os, pathlib, subprocess
 
 import change
 import docs
+import gate
+import mutants
 import workspace
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]  # the repository checked; covers and run read it when they're called
@@ -128,15 +130,16 @@ def command(generator):
 
 def execute(log, argv):
     """The failure of ARGV, run with cwd ROOT and its output to the open file LOG: its exit code other than 0, or its
-    timeout, after which its whole process group is stopped; None when it exits with 0."""
+    timeout; None when it exits with 0. However the wait ends, its whole process group is stopped first
+    (mutants.terminate), so no generator still writes while the tree is restored."""
     proc = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                             start_new_session=True)
     try:
         code = proc.wait(timeout=GENERATOR_TIMEOUT)
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
         return f"timeout after {GENERATOR_TIMEOUT} s"
+    finally:
+        mutants.terminate(proc)
     return f"exit {code}" if code else None
 
 
@@ -166,7 +169,7 @@ def run(log, selected):
             failures += run_one(f, name, generator)
     if not failures:
         return True, f"{len(selected)} generator{'s' if len(selected) != 1 else ''}"
-    return False, failures[0] + (f" (+{len(failures) - 1} more)" if len(failures) > 1 else "")
+    return False, gate.first_failure(failures)
 
 
 CHECKS = [change.Check("generated", 6, covers)]

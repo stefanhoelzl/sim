@@ -11,8 +11,7 @@ sys.path.insert(0, str(HERE.parents[2] / "tools/gate"))  # the gate
 sys.path.insert(0, str(HERE.parents[1] / "tools/bench"))
 import bench, docs_legacy, invariants_legacy, l4_legacy, matrix, regsgen, seams  # noqa: E402
 import cgprofile, change  # noqa: E402
-from gate import (COMMAND_TIMEOUT, TARGET, checked, combine, commands, corpus_dirs, first_failure,  # noqa: E402
-                  git)
+from gate import COMMAND_TIMEOUT, TARGET, checked, combine, commands, first_failure, git  # noqa: E402
 import l4  # noqa: E402
 
 MAIN = change.MAIN
@@ -20,6 +19,14 @@ PROFILE = "gate"  # the release-like Cargo profile of the Embench and L4 boards
 
 
 # ---------------------------------------------------------------- statement 3
+
+def corpus_dirs():
+    """suite -> corpus cache dir of the repository (`corpus/build.py --keys`; needs SIM_ENV_IMAGE, set by ./x). The
+    rebuilt tree's firmware check keys its corpus itself (tools/gate/checks/firmware.py)."""
+    out = subprocess.run([sys.executable, "-I", REPO / "corpus/build.py", "--keys"], cwd=REPO, capture_output=True,
+                         text=True, check=True, timeout=120).stdout
+    return dict(line.split("\t") for line in out.splitlines())
+
 
 def embench_verify(log):
     """All Embench kernels of benchmark S5 run on the CPU-only machine at the benchmark's workload size and pass their

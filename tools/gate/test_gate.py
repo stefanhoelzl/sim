@@ -464,13 +464,8 @@ class CommandsTest(RepoCase):
         self.assertEqual(gate.combine((False, "a"), (False, "b"), (True, "")), (False, "a"))
 
 
-class LegacyFirmwareHelpersTest(RepoCase):
-    """The corpus keys and the first failure, which legacy/tools/gate/gate_legacy.py reads from the gate; statement 3 is
-    checks/firmware.py (test_speed_firmware.py)."""
-
-    def test_corpus_dirs_reads_the_keys(self):
-        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "a\t/x\nb\t/y\n", "")):
-            self.assertEqual(gate.corpus_dirs(), {"a": "/x", "b": "/y"})
+class FirstFailureTest(RepoCase):
+    """The detail of a check that collected several failures: the first, and how many more."""
 
     def test_first_failure(self):
         self.assertEqual(gate.first_failure(["x", "y"]), "x (+1 more)")

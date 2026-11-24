@@ -110,7 +110,7 @@ class PerfBaselineTest(unittest.TestCase):
             path = pathlib.Path(d) / "perf-baseline.json"
             try:
                 cgprofile.write_baseline(pathlib.Path(d), pathlib.Path(d) / "log", path)
-            except SystemExit as e:
+            except RuntimeError as e:
                 return str(e), path.exists()
             return json.loads(path.read_text()), True
 
@@ -133,6 +133,25 @@ class PerfBaselineTest(unittest.TestCase):
                 mock.patch.object(cgprofile, "write_baseline", side_effect=RuntimeError("runner r does not build")), \
                 self.assertRaisesRegex(SystemExit, r"^cgprofile: runner r does not build$"):
             cgprofile.main(["--write-baseline"])
+
+    def test_each_failure_of_the_capture_is_one_line(self):
+        failures = [(FileNotFoundError(2, "No such file or directory", "valgrind"), "No such file or directory"),
+                    (subprocess.CalledProcessError(1, ["runner", "--list"]), "returned non-zero exit status 1"),
+                    (ValueError("workload w is in a and b"), "workload w is in a and b"),
+                    (RuntimeError("the two runs disagree, nothing written: a: 1, 2; b: 3, 4"), "a: 1, 2; b: 3, 4")]
+        for error, words in failures:
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(cgprofile, "OUT_ROOT", pathlib.Path(d)), \
+                    mock.patch.object(cgprofile, "write_baseline", side_effect=error), \
+                    self.assertRaises(SystemExit) as done:
+                cgprofile.main(["--write-baseline"])
+            self.assertTrue(done.exception.code.startswith("cgprofile: "), done.exception.code)
+            self.assertIn(words, done.exception.code)
+            self.assertNotIn("\n", done.exception.code)
+
+    def test_two_runs_that_disagree_name_every_figure_on_one_line(self):
+        text, _ = self.capture({"r": {"a": 1000.0, "b": 10.0}}, {"r": {"a": 1002.0, "b": 20.0}})
+        self.assertEqual(text, "the two runs disagree, nothing written: a: 1000, 1002; b: 10, 20")
 
     def test_the_valgrind_version_is_what_it_prints_without_its_prefix(self):
         printed = subprocess.CompletedProcess([], 0, "valgrind-3.22.0\n", "")
@@ -164,33 +183,42 @@ class RunnersTest(unittest.TestCase):
         self.assertEqual(cgprofile.target_dir(root, ""), root / cgprofile.GATE_TARGET / "root")
         self.assertEqual(cgprofile.target_dir(root, "hardware/fw"), root / cgprofile.GATE_TARGET / "hardware-fw")
 
-    def test_build_runner_builds_in_the_workspace_and_says_where_the_binary_is(self):
+    def test_build_builds_in_the_workspace_and_says_where_the_binary_is(self):
         with tempfile.TemporaryDirectory() as d:
             root, log = pathlib.Path(d), pathlib.Path(d) / "log"
             target = cgprofile.target_dir(root, "fw")
             with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
-                self.assertEqual(cgprofile.build_runner(log, root, self.RUNNER), target / "gate/examples/perf_runner")
+                self.assertEqual(cgprofile.build(log, root, self.RUNNER), target / "gate/examples/perf_runner")
             self.assertEqual(run.call_args.kwargs["cwd"], root / "fw")
             self.assertEqual(run.call_args.args[0][-2:], ["--target-dir", str(target)])
             with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
-                self.assertIsNone(cgprofile.build_runner(log, root, self.RUNNER))
+                self.assertIsNone(cgprofile.build(log, root, self.RUNNER))
             self.assertIn("--profile gate -p p --example perf_runner", log.read_text())
+
+    def test_build_of_a_board_binary_says_where_it_is(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, log = pathlib.Path(d), pathlib.Path(d) / "log"
+            board = {"dir": "", "package": "b", "bin": "board", "profile": "gate"}
+            with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+                self.assertEqual(cgprofile.build(log, root, board), cgprofile.target_dir(root, "") / "gate/board")
+            self.assertIn("--bin", run.call_args.args[0])
+            self.assertNotIn("--example", run.call_args.args[0])
 
     def test_a_build_that_hangs_does_not_build(self):
         with tempfile.TemporaryDirectory() as d:
             log = pathlib.Path(d) / "log"
             hang = subprocess.TimeoutExpired("cargo", cgprofile.BUILD_TIMEOUT)
             with mock.patch.object(subprocess, "run", side_effect=hang) as run:
-                self.assertIsNone(cgprofile.build_runner(log, pathlib.Path(d), self.RUNNER))
+                self.assertIsNone(cgprofile.build(log, pathlib.Path(d), self.RUNNER))
             self.assertEqual((run.call_args.kwargs["timeout"], run.call_args.kwargs["stdin"]),
                              (cgprofile.BUILD_TIMEOUT, subprocess.DEVNULL))
             self.assertIn(f"timeout after {cgprofile.BUILD_TIMEOUT} s", log.read_text())
 
     def test_a_runner_that_does_not_build_raises_naming_its_example(self):
-        with mock.patch.object(cgprofile, "build_runner", side_effect=[pathlib.Path("/b/x"), None]), \
+        with mock.patch.object(cgprofile, "build", side_effect=[pathlib.Path("/b/x"), None]), \
                 self.assertRaisesRegex(RuntimeError, "^runner perf_runner does not build"):
             cgprofile.build_runners("log", "/r", [{**self.RUNNER, "name": "x"}, self.RUNNER])
-        with mock.patch.object(cgprofile, "build_runner", return_value=pathlib.Path("/b/x")):
+        with mock.patch.object(cgprofile, "build", return_value=pathlib.Path("/b/x")):
             self.assertEqual(cgprofile.build_runners("log", "/r", [self.RUNNER]), {"bench": pathlib.Path("/b/x")})
 
 

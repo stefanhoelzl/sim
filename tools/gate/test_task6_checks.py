@@ -1,6 +1,6 @@
 """Unit tests of the speed, firmware, and generated-files checks beyond their oracle tests (test_speed_firmware.py,
 test_generated.py): the failures the oracle tests leave out, on the same fixture repositories and stand-ins."""
-import pathlib, subprocess
+import pathlib, subprocess, time
 from unittest import mock
 
 import test_generated as tg
@@ -16,6 +16,13 @@ def fake_runner(path, workloads, code=0):
 
 
 class SpeedFailureTest(tsf.SpeedCase):
+    def test_a_baseline_runner_no_workspace_names_fails_as_stale(self):
+        self.write_baseline({**tsf.FIGURES, "gone-bench": {"gone/w": 1.0}})
+        ok, detail = self.run_check("speed", "task", ["crates/sp-app/src/lib.rs"])
+        self.assertFalse(ok)
+        self.assertEqual(detail, "stale baseline runner: gone-bench (./x perf-baseline drops it)")
+        self.assertEqual(self.calls("cargo"), [])
+
     def test_no_baseline_file_fails_naming_the_command_that_writes_it(self):
         ok, detail = self.run_check("speed", "task", ["crates/sp-app/src/lib.rs"])
         self.assertFalse(ok)
@@ -107,6 +114,26 @@ class FirmwareFailureTest(tsf.FirmwareCase):
 
 
 class GeneratedRestoreTest(tg.GeneratedCase):
+    def test_a_wait_that_ends_otherwise_stops_the_generator_before_the_restore(self):
+        self.generator('echo half > crates/sp-core/src/regs.rs\nexec sleep 30\n')
+        before = self.tree()
+        real = subprocess.Popen.wait
+
+        def wait(proc, timeout=None):
+            if timeout == self.module.GENERATOR_TIMEOUT:  # the generator's wait: interrupted once it has written
+                deadline = time.monotonic() + 10
+                while (self.root / "crates/sp-core/src/regs.rs").read_text() != "half\n" and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                raise KeyboardInterrupt
+            return real(proc, timeout=timeout)
+
+        with mock.patch.object(subprocess.Popen, "wait", wait), self.assertRaises(KeyboardInterrupt):
+            self.run_check("task", ["specs/regs/a.toml"])
+        self.assertEqual(self.tree(), before)
+        alive = subprocess.run(["pgrep", "-f", "sleep 30"], capture_output=True, text=True).stdout.split()
+        self.assertEqual([pid for pid in alive if pathlib.Path(f"/proc/{pid}/cwd").exists()
+                          and pathlib.Path(f"/proc/{pid}/cwd").resolve() == self.root.resolve()], [])
+
     def generator(self, body):
         (self.root / "tools/gen-regs").write_text(f"#!/bin/sh\nset -e\n{body}")
 
