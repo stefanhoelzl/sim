@@ -244,7 +244,7 @@ addressed lane, or does the RM leave it open?
     events are the TrustZone ones of §11.5.1 p.506, which TZEN = 0 does not raise here.
   - RM0456 r7 §2.1.12 p.133 turns an 8- or 16-bit access into a 32-bit one only on an APB register; the RCC is on
     AHB3 (Table 6 p.145), so that rule does not apply. ES0499 r12 lists no RCC register-access erratum.
-  - The answer of the silicon is a hardware check: hw-capture-queue entry 36.
+  - The answer of the silicon is a hardware check: hardware-capture queue entry 36.
 - Old text: "The RCC shall accept word, half-word and byte accesses to every register; a sub-word write shall change
   only the addressed byte lanes. PLL1FRACR, PLL2FRACR and PLL3FRACR allow only word and half-word access in the RM; a
   byte access to them acts per byte lane with a trace warning (policy P8)."
@@ -281,7 +281,7 @@ answers an access while that peripheral's bus clock is off. What does it answer:
 error (an AHB or APB error response), or a stall until the clock runs?
 - Decision: a read returns 0 and a write is ignored, without a bus error, without a trace warning, and without
   waiting for the line to turn on; the access does not reach the peripheral. New requirement
-  RCC-119-gated-access-answer, HW-CHECK (hw-capture-queue 38). No requirement's text changes.
+  RCC-119-gated-access-answer, HW-CHECK (hardware-capture queue entry 38). No requirement's text changes.
   - RM0456 r7 §11.4.24 p.503 says only that such accesses "are not supported", and the caution after it tells
     software to wait the two enable cycles; the note under each enable register repeats it (§11.8.29 p.553,
     §11.8.30 p.556, §11.8.31 p.560, §11.8.32 p.561, §11.8.33 p.562, §11.8.34 p.564, §11.8.35 p.566). No page of

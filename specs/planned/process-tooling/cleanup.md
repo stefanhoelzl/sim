@@ -8,8 +8,8 @@ pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: the feature review; its fixes; the feature gate again. Feature gate at 2b3715cad: gate pass 165 s; mutants: no Rust change in scope.
-- Running agents: the feature review (shares A, B, consistency).
+- Next step: the feature gate after the review's fixes; then the end report to the lead. Feature gate at 2b3715cad: gate pass 165 s; mutants: no Rust change in scope.
+- Running agents: the merger, the feature gate after the review's fixes.
 - Tasks done: 5 (2b3715cad), 4 (51970ff24), 3 (8075de681), 1 (a3b2f141c), 7 (c00d85a5e), 6 (70b1ad11e), 8 (7f614ba91), 2 (28be792da); each task gate pass, review accepted after small fixes.
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
@@ -352,3 +352,15 @@ specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --b
 - Read of the v3 fixes (8f7739dcb): accepted, 3 small, fixed: docs.py:509 restored; the table's waits match the
   order (tasks 1, 2, 6 after task 7 merges); task 4's gate after tasks 1 and 2 merge, and Vale pinned through
   `docs.vale_files`. The read ends: no large fix open, every medium fix read.
+- Feature review (one share and consistency, at 1e50699d4): 3 small, fixed by the lead: `A-gate-one-git-runner`
+  names the functions instead of drifted lines; "hw-capture-queue" in the decisions files becomes "hardware-capture
+  queue entry N" (the requirement notes in gpdma/spec.md and rcc/spec.md go to `A-docs-sync-peripheral-specs`, an
+  accepted spec's text); legacy/README.md lists `bench/` and `tools/`. Backlog: `A-capture-queue-name` (coremark).
+
+## Left over
+- `A-capture-queue-name` (coremark.md, exit 3): two files carry the name hardware-capture queue; pre-existing.
+- The old queue name in three requirement notes (soc-boot.md `A-docs-sync-peripheral-specs`, exit 2: an accepted
+  spec's text, the peripheral feature's reconciler).
+- The legacy hybrid tier's flaky test (old FAILED_APPROACHES.md:231): legacy code, outside the gate (R5), no item.
+- The full `./x bench` run is broken since feature 3 (cargo in a root without `Cargo.toml`): CoreMark's `./x bench`
+  rewrite (D1, coremark.md has the benchmark take-back through the milestone file).

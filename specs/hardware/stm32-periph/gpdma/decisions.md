@@ -98,7 +98,7 @@ on the addressed lanes, or does the RM leave it open?
   - RM0456 r7 §2.1.12 p.133 turns an 8- or 16-bit access into a 32-bit one only on an APB register; GPDMA1 is on
     AHB1 (Table 6 p.147), so that rule does not apply. ES0499 r12 lists no GPDMA register-access erratum (its
     GPDMA notes concern the GPDMA's master accesses to PSRAM and flash).
-  - The answer of the silicon is a hardware check: hw-capture-queue entry 35.
+  - The answer of the silicon is a hardware check: hardware-capture queue entry 35.
 - Old text: "A half-word or byte access shall act only on the addressed byte lanes (a read returns those lanes, the
   register's side effects as for a word access) and shall emit a trace warning."
 - New text: "A half-word or byte access shall act only on the addressed byte lanes (a read returns those lanes, the

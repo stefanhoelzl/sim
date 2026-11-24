@@ -146,7 +146,7 @@ harness and fails: the PWR no longer gates itself. What do PWR-003 and its test 
   instead of RCC-051 and RCC-052, which are RCC-050's. The PWR keeps `bus_clock` as a plain clock input, the clock
   of `hc`. Source: RM0456 r7 §11.4.24 p.503 ("When the peripheral clock is not active, read or write accesses to the
   peripheral registers are not supported"), §11.8.32 pp.561-562 (PWREN bit 2), §10.4.7 p.409 (step 1); the answer
-  is RCC-119-gated-access-answer (HW-CHECK, hw-capture-queue 38); the board places both PWR windows behind
+  is RCC-119-gated-access-answer (HW-CHECK, hardware-capture queue entry 38); the board places both PWR windows behind
   `Rcc::pwr_bus` (`crates/sim-board-stm32u585/src/lib.rs` `flash_and_pwr`).
 - Old text: "The PWR shall have a bus-clock input `bus_clock` that gates its register window by the STM32 off-rule
   (reads 0, writes ignored, no bus error, `GateOff::ReadZeroIgnoreWrite`). The SoC wires it to the RCC output
