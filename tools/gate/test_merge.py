@@ -379,11 +379,15 @@ class LockTest(unittest.TestCase):
         return code, out.getvalue()
 
     def test_a_ch_error_other_than_a_held_lock_refuses_at_once_in_one_line(self):
-        self.ch('print(\'{"error": "usage: ch lock run <name>", "exitCode": 2}\', file=sys.stderr)\nsys.exit(2)')
-        with mock.patch.object(x.time, "sleep") as sleep:
-            self.assertEqual(self.merge_code("m.md"), (1, "merge refused: lock main-merge not taken: usage: ch lock run "
-                                                          "<name>\n"))
-        sleep.assert_not_called()
+        """Refused by ch's error, not by the start timeout and without a second try: the stand-in runs exactly once."""
+        runs = self.root / "ch-runs"
+        self.ch(f"open({str(runs)!r}, 'a').write('run\\n')\n"
+                'print(\'{"error": "usage: ch lock run <name>", "exitCode": 2}\', file=sys.stderr)\nsys.exit(2)')
+        start = x.time.monotonic()
+        self.assertEqual(self.merge_code("m.md"), (1, "merge refused: lock main-merge not taken: usage: ch lock run "
+                                                      "<name>\n"))
+        self.assertLess(x.time.monotonic() - start, x.LOCK_START_TIMEOUT / 2)
+        self.assertEqual(runs.read_text(), "run\n")
 
     def test_a_ch_that_never_starts_the_merge_refuses_in_one_line(self):
         self.ch("time.sleep(30)")
@@ -409,13 +413,19 @@ class LockTest(unittest.TestCase):
 
 
 # A stand-in `ch lock run`: holds the lock in $FAKE_STATE/holder while it runs the command, ends the command's wait
-# on SIGTERM as a SystemExit, so its finally waits for the command, keeps a copy of the step's status file in
-# $FAKE_STATE/status-seen, and releases the lock.
+# on the first SIGTERM as a SystemExit and ignores the ones after it (a SIGTERM to the whole process group and then
+# run_container's own one reach it), so its finally waits for the command, keeps a copy of the step's status file in
+# $FAKE_STATE/status-seen in one step (a rename), and releases the lock, all before it exits, which `./x merge` awaits.
 SIGNAL_CH = f"""#!{sys.executable}
 import os, pathlib, signal, subprocess, sys
 holder = pathlib.Path(os.environ["FAKE_STATE"]) / "holder"
 args = sys.argv[1:]
-signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+
+def on_sigterm(signum, frame):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sys.exit(128 + signum)
+
+signal.signal(signal.SIGTERM, on_sigterm)
 holder.write_text("me")
 proc = subprocess.Popen(args[args.index("--") + 1:])
 try:
@@ -424,7 +434,9 @@ finally:
     proc.wait()
     status = pathlib.Path(os.environ["SIM_MERGE_STATUS"])
     if status.exists():
-        (holder.parent / "status-seen").write_text(status.read_text())
+        seen = holder.parent / "status-seen.tmp"
+        seen.write_text(status.read_text())
+        os.replace(seen, holder.parent / "status-seen")
     holder.unlink()
 """
 # A stand-in gate scope (systemd-run) that marks its start and then runs until it is killed.
