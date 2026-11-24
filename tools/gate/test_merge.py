@@ -126,6 +126,20 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(self.main(), moved)
         self.assert_back_at(topic)
 
+    def test_a_commit_made_during_a_red_gate_stays(self):
+        self.moved_main()
+        made = []
+
+        def gate():
+            made.append(self.commit(self.work, "d.txt", "during"))
+            return 1
+
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.merge(gate), (1, "merge refused: gate failed (exit 1); nothing pushed"))
+        self.assertEqual(git(self.work, "rev-parse", "HEAD"), made[0])
+        self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+        self.assertIn(f"HEAD moved to {made[0]} during the merge, and the branch keeps it", err.getvalue())
+
     def test_an_interrupt_during_the_gate_pushes_nothing_and_puts_the_branch_back(self):
         topic, moved = self.moved_main(), self.main()
 
@@ -136,6 +150,26 @@ class MergeTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.merge(gate)
         self.assertEqual(self.main(), moved)
+        self.assert_back_at(topic)
+
+    def test_a_second_signal_during_the_restore_doesnt_cut_it_short(self):
+        topic = self.moved_main()
+        for sig in x.STOP_SIGNALS:
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+            signal.signal(sig, lambda signum, frame: sys.exit(128 + signum))  # as the step's and the gate's handlers
+        real = subprocess.run
+
+        def run(argv, **kw):
+            if argv[:2] == ["git", "reset"]:
+                x.os.kill(x.os.getpid(), signal.SIGTERM)  # the second signal, as the restore begins its reset
+            return real(argv, **kw)
+
+        def gate():
+            raise SystemExit(143)
+
+        with mock.patch.object(subprocess, "run", run), self.assertRaises(SystemExit) as done:
+            self.merge(gate)
+        self.assertEqual(done.exception.code, 143)
         self.assert_back_at(topic)
 
     def test_an_interrupt_during_the_merge_of_main_aborts_it(self):
@@ -375,7 +409,8 @@ class LockTest(unittest.TestCase):
 
 
 # A stand-in `ch lock run`: holds the lock in $FAKE_STATE/holder while it runs the command, ends the command's wait
-# on SIGTERM as a SystemExit, so its finally waits for the command and releases the lock.
+# on SIGTERM as a SystemExit, so its finally waits for the command, keeps a copy of the step's status file in
+# $FAKE_STATE/status-seen, and releases the lock.
 SIGNAL_CH = f"""#!{sys.executable}
 import os, pathlib, signal, subprocess, sys
 holder = pathlib.Path(os.environ["FAKE_STATE"]) / "holder"
@@ -387,6 +422,9 @@ try:
     proc.wait()
 finally:
     proc.wait()
+    status = pathlib.Path(os.environ["SIM_MERGE_STATUS"])
+    if status.exists():
+        (holder.parent / "status-seen").write_text(status.read_text())
     holder.unlink()
 """
 # A stand-in gate scope (systemd-run) that marks its start and then runs until it is killed.
@@ -445,10 +483,13 @@ class StepTest(unittest.TestCase):
         self.assertFalse((self.state / "gate-started").exists())
         self.assertEqual(git(self.work, "rev-parse", "HEAD"), self.topic)
 
-    def test_sigterm_during_the_gate_pushes_nothing_puts_the_branch_back_and_releases_the_lock(self):
+    def interrupt_during_the_gate(self, signal_it):
+        """`./x merge` in a session of its own, SIGNAL_IT(proc) once its gate runs; asserts the end every interrupt
+        must reach: nothing pushed, the branch back, no merge in progress, the step's exit code in its status file,
+        and the lock released."""
         proc = subprocess.Popen([sys.executable, str(self.work / "x"), "merge", "specs/m.md"], cwd=self.work,
                                 env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
+                                stderr=subprocess.PIPE, text=True, start_new_session=True)
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         deadline = x.time.monotonic() + 30
         while not (self.state / "gate-started").exists():
@@ -456,14 +497,23 @@ class StepTest(unittest.TestCase):
             self.assertIsNone(proc.poll(), proc.stderr.read() if proc.poll() is not None else "")
             x.time.sleep(0.05)
         self.assertNotEqual(git(self.work, "rev-parse", "HEAD"), self.topic, "main came in before the gate")
-        proc.send_signal(signal.SIGTERM)
+        signal_it(proc)
         _, err = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 128 + signal.SIGTERM, err)
+        self.assertNotIn("not back", err)
+        self.assertEqual((self.state / "status-seen").read_text().split()[1], str(128 + signal.SIGTERM))
         self.assertEqual(git(self.origin, "rev-parse", "main"), self.moved, "nothing pushed")
         self.assertEqual(git(self.work, "rev-parse", "HEAD"), self.topic, "the merge commit is gone")
         self.assertFalse((self.work / ".git/MERGE_HEAD").exists())
         self.assertEqual(git(self.work, "status", "--porcelain"), "")
         self.assertFalse((self.state / "holder").exists(), "the lock main-merge is still held")
+
+    def test_sigterm_during_the_gate_pushes_nothing_puts_the_branch_back_and_releases_the_lock(self):
+        self.interrupt_during_the_gate(lambda proc: proc.send_signal(signal.SIGTERM))
+
+    def test_sigterm_to_the_whole_process_group_still_puts_the_branch_back(self):
+        """Every process of the merge gets the signal at once, and stop_merge_step sends the step a second one."""
+        self.interrupt_during_the_gate(lambda proc: x.os.killpg(proc.pid, signal.SIGTERM))
 
 
 class CommandsTest(unittest.TestCase):

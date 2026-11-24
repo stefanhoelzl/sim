@@ -885,6 +885,20 @@ def run_tool_tests(argvs, cwd, out=None):
     return failed
 
 
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+def ignoring_signals(work):
+    """The result of WORK, run with STOP_SIGNALS ignored, so a second signal (the terminal's, `ch`'s forward, and
+    stop_merge_step's can all come) can't cut a clean-up short; the handlers before are back after it."""
+    previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in STOP_SIGNALS}
+    try:
+        return work()
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
 def merge(root, run_gate):
     """The merge step of `./x merge`, run while `ch` holds MERGE_LOCK (merge_code): (exit code, one line). Brings
     `origin/main` into the branch (a conflict refuses and leaves the branch as it was), runs the gate, and pushes as a
@@ -925,12 +939,25 @@ def merge(root, run_gate):
             return f"merge refused: origin/main does not merge cleanly, and git merge --abort failed: {last_line(a)}"
         return f"merge refused: origin/main does not merge cleanly ({last_line(r)}); the branch is as it was"
 
-    def restore(start):
+    def rev(name):
+        r = git("rev-parse", "--quiet", "--verify", f"{name}^{{commit}}")
+        return r.stdout.strip() if not r.returncode else None
+
+    def made_here(head, start, merged):
+        """Whether HEAD is START or what bringing origin/main in made of it: MERGED, or, when an interrupt came before
+        the step knew it, a merge commit on START or a fast-forward to origin/main."""
+        if head in (start, merged):
+            return True
+        return merged is None and (rev(f"{head}^1") == start or head == rev("origin/main"))
+
+    def restore(start, merged):
         """Back to START, the HEAD before origin/main came in: a merge in progress is aborted and the merge commit goes
-        (`reset --keep`, which keeps an edit and refuses one it would lose); None, else the failure."""
-        if not git("rev-parse", "--quiet", "--verify", "MERGE_HEAD").returncode:
-            if (r := git("merge", "--abort")).returncode:
-                return f"git merge --abort failed: {last_line(r)}"
+        (`reset --keep`, which keeps an edit and refuses one it would lose). A HEAD the step didn't make (a commit
+        someone made meanwhile) stays. None, else the failure."""
+        if (head := rev("HEAD")) is None or not made_here(head, start, merged):
+            return f"HEAD moved to {head} during the merge, and the branch keeps it"
+        if rev("MERGE_HEAD") is not None and (r := git("merge", "--abort")).returncode:
+            return f"git merge --abort failed: {last_line(r)}"
         if (r := git("reset", "--quiet", "--keep", start)).returncode:
             return f"git reset --keep failed: {last_line(r)}"
         return None
@@ -942,7 +969,7 @@ def merge(root, run_gate):
         return 1, dirty
     if dirty:
         return 1, "merge refused: uncommitted changes or untracked files"
-    kept = False  # the branch keeps what the step did: pushed, or moved by someone else during the gate
+    kept, commit = False, None  # kept: pushed, or moved by someone else during the gate; commit: the merged HEAD
     try:
         if refusal := bring_in_main():
             return 1, refusal
@@ -962,7 +989,7 @@ def merge(root, run_gate):
         kept = True
         return 0, f"merged {commit}"
     finally:
-        if not kept and (failure := restore(start)):
+        if not kept and (failure := ignoring_signals(lambda: restore(start, commit))):
             print(f"x merge: the branch is not back at {start}: {failure}", file=sys.stderr, flush=True)
 
 
@@ -1049,8 +1076,9 @@ def stop_merge_step(status):
 
 def merge_step_code(milestone):
     """`x merge-step MILESTONE_FILE`, the step merge_code runs under the lock: merge with the milestone gate, its line on
-    stdout, its exit code. Without MERGE_STATUS (a direct call, which holds no lock) one line and exit 1. A signal ends
-    it through SystemExit, so merge puts the branch back; the status file gets the exit code however it ends."""
+    stdout, its exit code. Without MERGE_STATUS (a direct call, which holds no lock) one line and exit 1; the variable
+    only guards against calling the step by mistake, since anyone can set it. A signal ends it through SystemExit and
+    ignores the signals after it, so merge puts the branch back; the status file gets the exit code however it ends."""
     if not (status := os.environ.get(MERGE_STATUS)):
         print(f"merge refused: ./x {MERGE_STEP} runs only under ./x merge, which holds the lock {MERGE_LOCK}")
         return 1
@@ -1058,9 +1086,11 @@ def merge_step_code(milestone):
     write_status(status, f"{os.getpid()}\n")
 
     def on_signal(signum, _frame):
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
         sys.exit(128 + signum)
 
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    for sig in STOP_SIGNALS:
         signal.signal(sig, on_signal)
     code = 1
     try:
@@ -1070,7 +1100,7 @@ def merge_step_code(milestone):
         code = e.code if isinstance(e.code, int) else 1
         raise
     finally:
-        write_status(status, f"{os.getpid()}\n{code}\n")
+        ignoring_signals(lambda: write_status(status, f"{os.getpid()}\n{code}\n"))
     return code
 
 
