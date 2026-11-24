@@ -2,14 +2,14 @@
 
     python3 -I mutants.py --base REF      (in the dev container; `./x mutants` starts it there)
 
-`git diff REF...HEAD` goes to a file for `cargo-mutants --in-diff`. One cargo-mutants run per crate group in scope
-(tools/gate/crate-groups.toml, read through crate_groups.py: a group with `test-packages`) mutates the group's crates and runs the unit tests of
+`git diff REF...HEAD` goes to a file for `cargo-mutants --in-diff`. One cargo-mutants run per crate group (the
+`mutant-groups` of each workspace's data, read through workspace.py) mutates the group's crates and runs the unit tests of
 its test packages with nextest (no property or compile tests), each mutant with a
 timeout of three times the baseline test time (the tool's minimum is 20 s). Copy mode: the tool builds copies of the
 tree, so the worktree and its target/ stay untouched; the tool's output lives in a scratch directory
 under target/mutants/, the copies in a temporary directory, both removed when the run ends, also on SIGINT or SIGTERM.
 Builds share the cache target/mutants/cargo-target/ (CARGO_TARGET_DIR), kept between runs like target/.
-A group of another Cargo workspace (its `workspace` in the groups file, such as `hardware/fw`) runs in that
+A group of a Cargo workspace outside the root (such as `hardware/fw`) runs in that
 workspace's directory, with the diff relative to it (`--relative`), its own nextest config, and the cache
 target/mutants/cargo-target-<workspace with dashes>/.
 
@@ -27,10 +27,9 @@ import contextlib, fcntl, hashlib, json, os, pathlib, posixpath, random, re, shu
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gate"))  # `python3 -I` does not put the script directory on the path
-import crate_groups, workspace  # noqa: E402
+import workspace  # noqa: E402
 PROG = "mutants"
 TOOL = "cargo-mutants"
-GROUPS_FILE = crate_groups.GROUPS_FILE
 OUT = "target/mutants"  # result files and logs; the scratch run directories and the build cache below it
 CARGO_TARGET = "cargo-target"  # build cache of the copies, kept between runs (like target/)
 RUN_PREFIX = "run-"  # scratch directory of one run: the diff, the lists, the tool's output
@@ -56,16 +55,28 @@ class Refusal(Exception):
 
 # --- pure parts -----------------------------------------------------------------------------------------------------
 
-def in_scope(groups):
-    """The groups (crate_groups.parse) with a test-package map, in file order."""
-    return {name: g for name, g in groups.items() if g["test_packages"] is not None}
+def workspace_groups(root):
+    """(groups, members) of every workspace under ROOT (workspace.discover, workspace.load):
+    {group: {"crates": [...], "test_packages": [...], "workspace": its directory}} of every workspace's
+    `mutant-groups`, in workspace and file order, and {member: its directory} of every workspace. A WorkspaceError
+    when a workspace does not read or two workspaces name the same group."""
+    groups, members = {}, {}
+    for ws_dir in workspace.discover(root):
+        ws = workspace.load(root, ws_dir)
+        members |= ws.members
+        for name, group in ws.mutant_groups.items():
+            if name in groups:
+                raise workspace.WorkspaceError(f"{workspace.rel(ws_dir, workspace.MANIFEST)}: the mutant group {name} "
+                                               f"is also in {workspace.rel(groups[name]['workspace'], workspace.MANIFEST)}")
+            groups[name] = {**group, "workspace": ws_dir}
+    return groups, members
 
 
 def classify(paths, members, groups):
     """(paths by in-scope group, out-of-scope paths). A `.rs` file belongs to the crate whose directory holds it; it is in
-    scope when that crate is in a group with a test-package map. Every other `.rs` file and every Python file is out of
-    scope; other files (docs, data) are no code and are not listed."""
-    scope = {c: name for name, g in in_scope(groups).items() for c in g["crates"]}
+    scope when that crate is in a group. Every other `.rs` file and every Python file is out of scope; other files
+    (docs, data) are no code and are not listed."""
+    scope = {c: name for name, g in groups.items() for c in g["crates"]}
     by_group, out = {}, []
     for path in paths:
         if path.endswith(".py"):
@@ -357,15 +368,9 @@ class Run:
         paths = [p for p in git(self.root, "diff-tree", "-r", "--name-only", "-z", "--no-renames", merge_base, "HEAD")
                  .stdout.split("\0") if p]
         try:
-            groups = crate_groups.read(self.root)
-        except crate_groups.GroupsError as e:
-            raise Refusal(str(e)) from None
-        try:
-            members = {}
-            for ws_dir in dict.fromkeys(["", *(g["workspace"] for g in groups.values())]):
-                members |= workspace.members(self.root, ws_dir)
+            groups, members = workspace_groups(self.root)
         except workspace.WorkspaceError as e:
-            raise Refusal(f"a workspace of {GROUPS_FILE} does not read: {e}") from None
+            raise Refusal(str(e)) from None
         by_group, out_of_scope = classify(paths, members, groups)
         try:
             workspaces = sorted({groups[n]["workspace"] for n in by_group})

@@ -8,3 +8,9 @@ resolver = "3"
 version = "0.0.0"
 edition = "2024"
 publish = false
+
+# The crate groups of `./x mutants`: fx-periph is in scope (its tests and the board's L3-style tests kill its mutants);
+# fx-board and fx-engine are in no group, so out of scope.
+[workspace.metadata.gate.mutant-groups.peripherals]
+crates = ["fx-periph"]
+test-packages = ["fx-periph", "fx-board"]

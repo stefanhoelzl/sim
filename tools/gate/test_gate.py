@@ -51,7 +51,7 @@ class RepoCase(unittest.TestCase):
     def fw_workspace(self, *members, target_only=("fw", "fw-target-test"), host_binaries=(), base=True):
         """The firmware workspace hardware/fw/ with MEMBERS (crate names, each in a directory of its name), its data's
         `target-only` the members of TARGET_ONLY and its `coverage-exempt` those and HOST_BINARIES. With BASE it is
-        committed and becomes origin/main, the base of its allow-list (gate.fw_crates); else it stays uncommitted."""
+        committed and becomes origin/main, the default base of a run; else it stays uncommitted."""
         target = [c for c in target_only if c in members]
         exempt = target + [c for c in host_binaries if c in members]
         data = f"[workspace.metadata.gate]\ntarget-only = {target!r}\ncoverage-exempt = {exempt!r}\n"
@@ -1133,14 +1133,42 @@ class FwTest(RepoCase):
         self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib"], ["fw-cli", "fw-new"], ["fw", "fw-target-test"]),
                          "or coverage-exempt alone: a host binary")
 
-    def test_coverage_exempt_counts_only_where_the_base_has_it_too(self):
-        members = ("fw-lib", "fw-core", "fw-new", "fw-cli", "fw", "fw-target-test")
-        self.fw_workspace(*members, target_only=("fw", "fw-new", "fw-target-test"), host_binaries=("fw-cli",), base=False)
-        self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib", "fw-new"], ["fw-cli"], ["fw", "fw-new", "fw-target-test"]),
-                         "a branch that exempts a crate still runs its host tests")
-        self.fw_workspace(*members, target_only=(), host_binaries=("fw-cli",), base=False)
-        self.assertEqual(gate.fw_crates(), (["fw", "fw-core", "fw-lib", "fw-new", "fw-target-test"], ["fw-cli"], []),
-                         "a branch narrows the list")
+    def test_a_branch_that_exempts_a_crate_gets_it_and_the_summary_flags_it(self):
+        code, _, summary = self.run_gate()
+        self.assertEqual((code, "allow-list changes" in summary), (0, False), "the base holds the data of setUp")
+        self.fw_workspace("fw-lib", "fw-core", "fw-cli", "fw", "fw-target-test", target_only=("fw-target-test",),
+                          host_binaries=("fw-cli", "fw-lib"), base=False)
+        self.assertEqual(gate.fw_crates(), (["fw", "fw-core"], ["fw-cli", "fw-lib"], ["fw-target-test"]),
+                         "the allow-list of the working tree counts")
+        code, out, summary = self.run_gate()
+        at = summary.index("allow-list changes")
+        self.assertEqual(summary[at:-1], ["allow-list changes", "   hardware/fw: added coverage_exempt: fw-lib",
+                                          "   hardware/fw: removed coverage_exempt: fw"])
+        self.assertRegex(summary[-1], r"^gate pass ", "a flag, not a failure")
+        self.assertEqual(code, 0)
+        self.assertIn("   hardware/fw: added coverage_exempt: fw-lib\n", out)
+
+    def test_allow_list_changes_are_measured_from_the_runs_base(self):
+        start = git(self.root, "rev-list", "--max-parents=0", "HEAD")
+        out = io.StringIO()
+        room = types.SimpleNamespace(f_bavail=10**12 // 4096, f_frsize=4096)
+        with mock.patch.object(gate, "checks", return_value=self.passing()), \
+                mock.patch("os.statvfs", return_value=room), contextlib.redirect_stdout(out):
+            self.assertEqual(gate.main(["--tier", "milestone", "--base", start]), 0)
+        summary = gate.SUMMARY.read_text().splitlines()
+        self.assertEqual(summary[summary.index("allow-list changes") + 1:-1], [
+            "   hardware/fw: added coverage_exempt: fw", "   hardware/fw: added coverage_exempt: fw-cli",
+            "   hardware/fw: added coverage_exempt: fw-target-test"], "a base without the data: every entry is added")
+
+    def test_malformed_workspace_data_stops_the_run_before_any_check(self):
+        manifest = self.root / "hardware/fw/Cargo.toml"
+        manifest.write_text(manifest.read_text() + 'binaries = ["fw"]\n')
+        with mock.patch.object(gate, "checks") as checks, contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as stop:
+            gate.main(["--tier", "milestone"])
+        self.assertEqual(str(stop.exception), "gate: hardware/fw/Cargo.toml: workspace.metadata.gate: unknown key binaries")
+        checks.assert_not_called()
+        self.assertFalse(gate.SUMMARY.exists())
 
     def test_malformed_firmware_data_fails_each_firmware_statement(self):
         manifest = self.root / "hardware/fw/Cargo.toml"

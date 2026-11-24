@@ -12,12 +12,12 @@ import gate
 NO_GENERATORS = "no generator to compare: ./x regs, the test firmware generator, and ./x docs-gen moved to legacy/tools/"
 
 
-def generated(_log, _paths):
+def generated(_log, _change):
     """Statement 6 without a generator: nothing can drift; the detail says why."""
     return True, NO_GENERATORS
 
 
-# (statement, name, stage): a stage takes its log file and the changed paths and returns (ok, detail).
+# (statement, name, stage): a stage takes its log file and the run's Change and returns (ok, detail).
 STAGES = [(1, "build", gate.build), (2, "tests", gate.tests), (3, "firmware", gate.firmware),
           (4, "coverage", gate.coverage), (5, "speed", gate.speed), (6, "generated", generated),
           (7, "lints", gate.lints), (8, "layers", gate.layers), (9, "doctests", gate.doctests),
@@ -31,7 +31,7 @@ class Wrapped:
         self.statement, self.name, self.stage = statement, name, stage
 
     def covers(self, _tier, change):
-        return lambda log: self.stage(log, list(change.paths))
+        return lambda log: self.stage(log, change)
 
 
 CHECKS = [Wrapped(*stage) for stage in STAGES]

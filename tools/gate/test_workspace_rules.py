@@ -1,5 +1,6 @@
 """The rules of the workspace data reader (tools/gate/workspace.py) that the oracle tests (test_workspace.py) leave out:
-the shape errors of the other tables, the base's own errors, and dependencies by version. On the same fixture."""
+the shape errors of the other tables, the errors of the base in allow_list_changes, and dependencies by version. On
+the same fixture."""
 import unittest
 
 import change, workspace
@@ -77,18 +78,18 @@ class BaseTest(FixtureCase):
     def test_a_base_manifest_that_does_not_parse_names_the_base(self):
         self.at_base("[workspace.metadata.gate]\n", "[workspace.metadata.gate\n")
         with self.assertRaisesRegex(workspace.WorkspaceError, r"^Cargo.toml: at the base: "):
-            self.load()
+            workspace.allow_list_changes(self.root, "", self.base)
 
     def test_a_base_allow_list_of_the_wrong_type_names_the_base(self):
         self.at_base('coverage-exempt = ["fx-tool"]', 'coverage-exempt = "fx-tool"')
         with self.assertRaisesRegex(workspace.WorkspaceError,
                                     r"^Cargo.toml: at the base: workspace.metadata.gate: coverage-exempt must be a list"):
-            self.load()
+            workspace.allow_list_changes(self.root, "", self.base)
 
     def test_an_unknown_base_is_a_git_error(self):
         self.base = "0" * 40
         with self.assertRaises(change.GitError):
-            self.load()
+            workspace.allow_list_changes(self.root, "", self.base)
 
 
 class WorkspaceWideTest(unittest.TestCase):

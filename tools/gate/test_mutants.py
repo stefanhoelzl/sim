@@ -7,7 +7,7 @@ import contextlib, io, json, os, pathlib, re, shutil, signal, subprocess, sys
 import tempfile, time, tomllib, unittest
 from unittest import mock
 
-import crate_groups, mutants, workspace
+import mutants
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -159,20 +159,6 @@ class FakeToolTest(unittest.TestCase):
     def listed(self):
         return mutants.keyed(self.cfg["list"], lambda p: (self.repo / p).read_text())
 
-    def test_DOCS_21_mutants_reads_new_name(self):
-        code, _, err = run_main(self.repo, "--base", "start")
-        self.assertEqual(code, 0, err)
-        runs = self.runs()
-        self.assertEqual([c["argv"][c["argv"].index("--package") + 1] for c in runs], ["fx-periph"])
-        self.calls.unlink()
-        old = self.repo / ("tools/gate/" + "mutants" + "-groups.toml")  # the name before A-ws-docs-check
-        (self.repo / mutants.GROUPS_FILE).rename(old)
-        commit_all(self.repo, "only the old groups file")
-        code, out, err = run_main(self.repo, "--base", "start")
-        self.assertEqual((code, out), (1, []))
-        self.assertEqual(err, ["mutants: tools/gate/crate-groups.toml: missing"])
-        self.assertEqual(self.tool_calls(), [])
-
     # G118 (the diff part; the real run checks what is covered)
     def test_G118_the_item_diff_goes_to_in_diff(self):
         code, out, err = run_main(self.repo, "--base", "start")
@@ -183,9 +169,9 @@ class FakeToolTest(unittest.TestCase):
             self.assertEqual(call["diff"], expected)
 
     def test_G118a_one_run_per_group_in_scope(self):
-        groups = self.repo / mutants.GROUPS_FILE
-        groups.write_text(groups.read_text().replace(
-            '[groups.boards]\ncrates = ["fx-board"]', '[groups.boards]\ncrates = ["fx-board"]\ntest-packages = ["fx-board"]'))
+        manifest = self.repo / "Cargo.toml"
+        manifest.write_text(manifest.read_text() + '\n[workspace.metadata.gate.mutant-groups.boards]\ncrates = ["fx-board"]\n'
+                                                   'test-packages = ["fx-board"]\n')
         (self.repo / "fx-board/src/lib.rs").write_text("//! changed\n\n/// One.\npub fn one() -> u32 {\n    1\n}\n")
         commit_all(self.repo, "a change in a second group")
         board = {"package": "fx-board", "file": "fx-board/src/lib.rs", "name": "fx-board/src/lib.rs:5:5: replace one -> u32 with 0",
@@ -247,14 +233,12 @@ class FakeToolTest(unittest.TestCase):
         hw = self.repo / "hw"
         (hw / "hx-core/src").mkdir(parents=True)
         (hw / ".config").mkdir()
-        (hw / "Cargo.toml").write_text('[workspace]\nmembers = ["hx-core"]\n')
+        (hw / "Cargo.toml").write_text('[workspace]\nmembers = ["hx-core"]\n[workspace.metadata.gate.mutant-groups.hx]\n'
+                                       'crates = ["hx-core"]\ntest-packages = ["hx-core"]\n')
         (hw / "hx-core/Cargo.toml").write_text('[package]\nname = "hx-core"\n')
         (hw / "hx-core/src/lib.rs").write_text("//! hx.\n\n/// One.\npub fn one() -> u32 {\n    1\n}\n")
         (hw / ".config/nextest.toml").write_text('[profile.props]\ndefault-filter = "binary(props)"\n'
                                                  '[profile.compile]\ndefault-filter = "binary(compile)"\n')
-        groups = self.repo / mutants.GROUPS_FILE
-        groups.write_text(groups.read_text() + '\n[groups.hx]\nworkspace = "hw"\ncrates = ["hx-core"]\n'
-                                               'test-packages = ["hx-core"]\n')
         commit_all(self.repo, "a second workspace")
         hx = {"package": "hx-core", "file": "hx-core/src/lib.rs", "name": "hx-core/src/lib.rs:5:5: replace one -> u32 with 0",
               "function": {"function_name": "one", "return_type": "-> u32",
@@ -395,28 +379,26 @@ class FakeToolTest(unittest.TestCase):
         self.assertFalse((self.repo / "target").exists())
         self.assertEqual(self.tool_calls(), [])
 
-    def test_a_group_whose_workspace_does_not_read_refuses_in_one_line(self):
-        """A missing workspace directory, a workspace manifest that is no TOML, then a member manifest without its
-        package name, then one whose package is no table: exit 1 with the manifest and the cause, nothing run, nothing
-        written."""
-        groups = self.repo / mutants.GROUPS_FILE
-        groups.write_text(groups.read_text() + '\n[groups.hx]\nworkspace = "hw"\ncrates = ["hx-core"]\n'
-                                               'test-packages = ["hx-core"]\n')
-        commit_all(self.repo, "a group of a missing workspace")
-        for files, cause in (({}, r"hw/Cargo\.toml: No such file or directory"),
-                             ({"hw/Cargo.toml": "[workspace\n"}, r"hw/Cargo\.toml: .*line 1"),
-                             ({"hw/Cargo.toml": '[workspace]\nmembers = ["hx-core"]\n', "hw/hx-core/Cargo.toml": "[lib]\n"},
-                              r"hw/hx-core/Cargo\.toml: no \[package\] name"),
+    def test_a_workspace_that_does_not_read_refuses_in_one_line(self):
+        """A workspace manifest that is no TOML, a member without its manifest, then a member manifest without its
+        package name, then one whose package is no table, then a group two workspaces name: exit 1 with the manifest and
+        the cause, nothing run, nothing written."""
+        for files, cause in (({"hw/Cargo.toml": "[workspace\n"}, r"hw/Cargo\.toml: .*line 1"),
+                             ({"hw/Cargo.toml": '[workspace]\nmembers = ["hx-core"]\n'},
+                              r"hw/hx-core/Cargo\.toml: No such file or directory"),
+                             ({"hw/hx-core/Cargo.toml": "[lib]\n"}, r"hw/hx-core/Cargo\.toml: no \[package\] name"),
                              ({"hw/hx-core/Cargo.toml": 'package = "x"\n'},
-                              r"hw/hx-core/Cargo\.toml: no \[package\] name")):
+                              r"hw/hx-core/Cargo\.toml: no \[package\] name"),
+                             ({"hw/Cargo.toml": '[workspace]\nmembers = []\n[workspace.metadata.gate.mutant-groups.peripherals]\n'
+                                                'crates = []\ntest-packages = []\n'},
+                              r"hw/Cargo\.toml: the mutant group peripherals is also in Cargo\.toml$")):
             for path, text in files.items():
                 (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
                 (self.repo / path).write_text(text)
-            if files:
-                commit_all(self.repo, f"the manifests {', '.join(files)}")
+            commit_all(self.repo, f"the manifests {', '.join(files)}")
             code, out, err = run_main(self.repo, "--base", "start")
             self.assertEqual((code, out, len(err)), (1, [], 1), err)
-            self.assertRegex(err[0], rf"^mutants: a workspace of {re.escape(mutants.GROUPS_FILE)} does not read: {cause}")
+            self.assertRegex(err[0], rf"^mutants: {cause}")
             self.assertFalse((self.repo / "target").exists())
         self.assertEqual(self.tool_calls(), [])
 
@@ -435,17 +417,16 @@ class FakeToolTest(unittest.TestCase):
     def test_with_two_configs_without_a_class_the_refusal_names_the_first_workspace_in_order(self):
         """The workspaces are read in sorted order, so the refusal does not depend on the string hash of the run (two
         workspaces besides the root, whose name "" hashes to 0 in every run)."""
-        groups = self.repo / mutants.GROUPS_FILE
         for workspace in ("hw", "hv"):
             ws = self.repo / workspace
             (ws / f"{workspace}-core/src").mkdir(parents=True)
             (ws / ".config").mkdir()
-            (ws / "Cargo.toml").write_text(f'[workspace]\nmembers = ["{workspace}-core"]\n')
+            (ws / "Cargo.toml").write_text(f'[workspace]\nmembers = ["{workspace}-core"]\n'
+                                           f'[workspace.metadata.gate.mutant-groups.{workspace}]\n'
+                                           f'crates = ["{workspace}-core"]\ntest-packages = ["{workspace}-core"]\n')
             (ws / f"{workspace}-core/Cargo.toml").write_text(f'[package]\nname = "{workspace}-core"\n')
             (ws / f"{workspace}-core/src/lib.rs").write_text("//! A crate.\n")
             (ws / ".config/nextest.toml").write_text('[profile.props]\ndefault-filter = "binary(props)"\n')
-            groups.write_text(groups.read_text() + f'\n[groups.{workspace}]\nworkspace = "{workspace}"\n'
-                                                   f'crates = ["{workspace}-core"]\ntest-packages = ["{workspace}-core"]\n')
         commit_all(self.repo, "two workspaces whose nextest configs lack the class compile")
         code, out, err = run_main(self.repo, "--base", "start")
         self.assertEqual((code, out), (1, []))
@@ -646,9 +627,8 @@ class RealDataTest(unittest.TestCase):
 
     def test_G130_map_covers_every_in_scope_crate(self):
         """The firmware workspace's groups are its data's `mutant-groups` (workspace.load checks that each names members
-        only); the groups file holds none."""
-        self.assertEqual(crate_groups.read(REPO), {})
-        groups = workspace.load(REPO, "hardware/fw", "HEAD").mutant_groups
+        only)."""
+        groups = mutants.workspace_groups(REPO)[0]
         self.assertEqual(sorted(groups), ["fw-core", "fw-host", "fw-protocol"])
         self.assertEqual(sorted(c for g in groups.values() for c in g["crates"]), ["fw-core", "fw-host", "fw-protocol"])
         for g in groups.values():
@@ -687,7 +667,7 @@ class RealRunTest(unittest.TestCase):
     def list_real(repo):
         diff = repo.parent / "item.diff"
         diff.write_text(git(repo, "diff", "start...HEAD"))
-        group = crate_groups.read(repo)["peripherals"]
+        group = mutants.workspace_groups(repo)[0]["peripherals"]
         argv = mutants.tool_argv(group, diff, None, None, list_only=True)
         return json.loads(subprocess.run(argv, cwd=repo, capture_output=True, text=True, check=True).stdout)
 

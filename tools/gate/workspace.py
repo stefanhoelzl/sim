@@ -1,10 +1,10 @@
 """The Cargo workspaces the gate covers and their data (specs/planned/process-tooling/gate-tiers.md, "Concepts":
 Workspace, Workspace data).
 
-`discover(root)` finds every workspace under ROOT; `load(root, ws_dir, base)` reads one: its members and their
-dependencies from the manifests (no `cargo metadata`), and its `[workspace.metadata.gate]`. The allow-lists of that
-data (`coverage-exempt` and each board case's `boot`) hold only what both the commit BASE and the working tree hold,
-so a branch can narrow them but never widen them; the rest comes from the working tree, uncommitted edits included.
+`discover(root)` finds every workspace under ROOT; `load(root, ws_dir)` reads one from the working tree, uncommitted
+edits included: its members and their dependencies from the manifests (no `cargo metadata`), and its
+`[workspace.metadata.gate]`. `allow_list_changes(root, ws_dir, base)` lists what a change adds to or removes from the
+allow-lists of that data (`coverage-exempt` and the cases with `boot`) since the commit BASE, for the gate's summary.
 The nextest config of a workspace, `.config/nextest.toml` in its directory, names its test classes; `unit_filter`
 selects the unit tests from it. Every error is a WorkspaceError of one line, `<path relative to ROOT>: <reason>`.
 Standard library only."""
@@ -144,11 +144,6 @@ def read_members(root, ws_dir, path, table):
     return dirs, manifests
 
 
-def members(root, ws_dir):
-    """{package name: manifest directory relative to ROOT} of the members of the workspace in the directory WS_DIR."""
-    return read_members(root, ws_dir, *workspace_manifest(root, ws_dir))[0]
-
-
 def dep_tables(manifest):
     """The dependency Tables of the member's MANIFEST (a Table): plain and under each `target.<cfg>`."""
     out = [manifest.table(name) for name in DEP_TABLES]
@@ -195,8 +190,8 @@ def perf_runners(gate):
             for name, runner in gate.table("perf-runners").items()}
 
 
-def boards(gate, base_boots):
-    """{board: {"cases": {case: its table}}}; a case boots only when BASE_BOOTS holds (board, case) too."""
+def boards(gate):
+    """{board: {"cases": {case: its table}}}, a case's `boot` False when absent."""
     out = {}
     for board, table in gate.table("boards").items():
         table.keys_in(("cases",))
@@ -208,7 +203,7 @@ def boards(gate, base_boots):
             if not isinstance(boot, bool):
                 spec.fail("boot must be true or false")
             cases[case] = {**spec.value, "crates": spec.strings("crates", required=True),
-                           "boot": boot and (board, case) in base_boots}
+                           "boot": boot}
         out[board] = {"cases": cases}
     return out
 
@@ -228,10 +223,9 @@ def doc_examples(gate):
     return value
 
 
-def named_crates(ws, exempt):
-    """(where, crate) of every crate the gate data of the Workspace WS names, with the working tree's coverage-exempt
-    list EXEMPT in place of the allowed one."""
-    named = [("target-only", c) for c in ws.target_only] + [("coverage-exempt", c) for c in exempt]
+def named_crates(ws):
+    """(where, crate) of every crate the gate data of the Workspace WS names."""
+    named = [("target-only", c) for c in ws.target_only] + [("coverage-exempt", c) for c in ws.coverage_exempt]
     named += [(f"mutant-groups.{g}", c) for g, group in ws.mutant_groups.items()
               for c in group["crates"] + group["test_packages"]]
     named += [(f"perf-runners.{r}", c) for r, runner in ws.perf_runners.items() for c in runner["crates"]]
@@ -243,7 +237,29 @@ def named_crates(ws, exempt):
     return named + [("inputs", c) for c in ws.inputs]
 
 
-# ---------------------------------------------------------------- the base
+# ---------------------------------------------------------------- loading
+
+def load(root, ws_dir):
+    """The Workspace in the directory WS_DIR ("" for the root) of the working tree ROOT. A WorkspaceError when its
+    data or a manifest is malformed."""
+    path, table = workspace_manifest(root, ws_dir)
+    dirs, manifests = read_members(root, ws_dir, path, table)
+    gate = gate_table(table, path)
+    ws = Workspace(
+        dir=ws_dir, members=dirs,
+        deps={name: member_deps(name, *manifests[name], dirs) for name in dirs},
+        platforms=gate.strings("platforms"), target_only=gate.strings("target-only"),
+        coverage_exempt=gate.strings("coverage-exempt"),
+        layers=gate.table("layers").value, mutant_groups=mutant_groups(gate), perf_runners=perf_runners(gate),
+        boards=boards(gate), generators=generators(gate), doc_examples=doc_examples(gate),
+        inputs={crate: gate.table("inputs").strings(crate) for crate in gate.table("inputs").value})
+    for where, crate in named_crates(ws):
+        if crate not in dirs:
+            gate.fail(f"{where} names {crate}, no member")
+    return ws
+
+
+# ---------------------------------------------------------------- the allow-lists since the base
 
 def base_manifest(root, path, base):
     """The table of the manifest PATH at the commit BASE, or None when BASE has no such file."""
@@ -255,38 +271,28 @@ def base_manifest(root, path, base):
 
 
 def base_allowed(root, path, base):
-    """(the binaries of `coverage-exempt`, the (board, case) pairs that boot) at the commit BASE; empty when absent."""
+    """(the binaries of `coverage-exempt`, the "<board>/<case>" that boot) at the commit BASE; empty when absent."""
     table = base_manifest(root, path, base)
     if table is None:
         return set(), set()
     gate = Table(table, f"{path}: at the base").table("workspace").table("metadata").table("gate")
-    boots = {(board, case) for board, spec in gate.table("boards").items()
+    boots = {f"{board}/{case}" for board, spec in gate.table("boards").items()
              for case, case_spec in spec.table("cases").items() if case_spec.value.get("boot") is True}
     return set(gate.strings("coverage-exempt")), boots
 
 
-# ---------------------------------------------------------------- loading
-
-def load(root, ws_dir, base):
-    """The Workspace in the directory WS_DIR ("" for the root) of the git repository ROOT, its allow-lists also held
-    at the commit BASE. A WorkspaceError when its data or a manifest is malformed."""
-    path, table = workspace_manifest(root, ws_dir)
-    dirs, manifests = read_members(root, ws_dir, path, table)
-    gate = gate_table(table, path)
-    exempt = gate.strings("coverage-exempt")
-    base_exempt, base_boots = base_allowed(root, path, base)
-    ws = Workspace(
-        dir=ws_dir, members=dirs,
-        deps={name: member_deps(name, *manifests[name], dirs) for name in dirs},
-        platforms=gate.strings("platforms"), target_only=gate.strings("target-only"),
-        coverage_exempt=[c for c in exempt if c in base_exempt],
-        layers=gate.table("layers").value, mutant_groups=mutant_groups(gate), perf_runners=perf_runners(gate),
-        boards=boards(gate, base_boots), generators=generators(gate), doc_examples=doc_examples(gate),
-        inputs={crate: gate.table("inputs").strings(crate) for crate in gate.table("inputs").value})
-    for where, crate in named_crates(ws, exempt):
-        if crate not in dirs:
-            gate.fail(f"{where} names {crate}, no member")
-    return ws
+def allow_list_changes(root, ws_dir, base):
+    """The entries added to or removed from the allow-lists of the workspace in WS_DIR between its manifest at the
+    commit BASE and the working tree's (load), sorted, one line each: `added coverage_exempt: <binary>`, `removed
+    boot: <board>/<case>`, and so on. A list or manifest absent at BASE counts as empty."""
+    ws = load(root, ws_dir)
+    base_exempt, base_boots = base_allowed(root, rel(ws_dir, MANIFEST), base)
+    boots = {f"{board}/{case}" for board, spec in ws.boards.items() for case, c in spec["cases"].items() if c["boot"]}
+    lines = []
+    for name, now, then in (("coverage_exempt", set(ws.coverage_exempt), base_exempt), ("boot", boots, base_boots)):
+        lines += [f"added {name}: {entry}" for entry in now - then]
+        lines += [f"removed {name}: {entry}" for entry in then - now]
+    return sorted(lines)
 
 
 # ---------------------------------------------------------------- the nextest config

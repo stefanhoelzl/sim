@@ -7,7 +7,7 @@ by `covers(tier, change)` what it runs on the run's Change (change.py), or why i
 runs, whatever failed before it. Output of a check goes to target/gate-logs/<nn>-<name>.log; the summary is printed
 last and written to target/gate-summary.txt: the commit, whether the tree was clean, and pass, fail, or skipped with
 its reason per check. The exit code is 1 when a check failed. Runs inside `./x env`."""
-import argparse, importlib.util, json, os, pathlib, shlex, subprocess, sys, tempfile, time, tomllib, traceback
+import argparse, importlib.util, json, os, pathlib, shlex, subprocess, sys, tempfile, time, tomllib, traceback, typing
 from xml.etree import ElementTree
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -172,17 +172,22 @@ def fw_argv(*argv):
     return ["env", "-C", ROOT / FW, f"CARGO_TARGET_DIR={TARGET / 'fw'}", *argv]
 
 
+class FwCrates(typing.NamedTuple):
+    """The crates of the firmware workspace by how the gate runs them, each list sorted."""
+    host: list  # host crates: they build, test, and count for coverage on the host
+    host_binaries: list  # they build and lint on the host, without tests
+    target: list  # they build for FW_TRIPLE only
+
+
 def fw_crates():
-    """(host crates, host binaries, target crates) of the firmware workspace, each sorted, from its data (workspace.load):
-    the target crates are its `target-only` members, the host binaries its other `coverage-exempt` members, and every
-    member outside `coverage-exempt` is a host crate, which runs its tests. `coverage-exempt` is an allow-list read also
-    at the merge base with origin/main, the default base of a gate run, since the statements don't get the run's base.
-    A WorkspaceError when the data is malformed."""
-    ws = workspace.load(ROOT, FW, change.default_base(ROOT))
+    """The FwCrates of the firmware workspace from its data (workspace.load): the target crates are its `target-only`
+    members, the host binaries its other `coverage-exempt` members, and every member outside `coverage-exempt` is a
+    host crate, which runs its tests. A WorkspaceError when the data is malformed."""
+    ws = workspace.load(ROOT, FW)
     target, exempt = set(ws.target_only), set(ws.coverage_exempt)
     members = sorted(ws.members)
-    return ([c for c in members if c not in exempt], [c for c in members if c in exempt - target],
-            [c for c in members if c in target])
+    return FwCrates(host=[c for c in members if c not in exempt], host_binaries=[c for c in members if c in exempt - target],
+                    target=[c for c in members if c in target])
 
 
 def packages(crates):
@@ -190,21 +195,15 @@ def packages(crates):
     return [a for c in crates for a in ("-p", c)]
 
 
-def fw_host_args():
-    """The cargo arguments that select the firmware workspace's host crates, which have tests and coverage."""
-    return packages(fw_crates()[0])
+def fw_host_build_args(fw):
+    """The cargo arguments that select what of the firmware workspace (its FwCrates FW) builds on the host: its host
+    crates and its host binaries."""
+    return packages(sorted(fw.host + fw.host_binaries))
 
 
-def fw_host_build_args():
-    """The cargo arguments that select what of the firmware workspace builds on the host: its host crates and its host
-    binaries."""
-    host, host_binaries, _ = fw_crates()
-    return packages(sorted(host + host_binaries))
-
-
-def fw_target_args():
-    """The cargo arguments that select the firmware workspace's target crates, for FW_TRIPLE."""
-    return ["--target", FW_TRIPLE, *packages(fw_crates()[2])]
+def fw_target_args(fw):
+    """The cargo arguments that select the firmware workspace's target crates (of its FwCrates FW), for FW_TRIPLE."""
+    return ["--target", FW_TRIPLE, *packages(fw.target)]
 
 
 # ---------------------------------------------------------------- statement 1
@@ -221,13 +220,14 @@ def platform_clippy_argv(triple):
             "--", "-D", "warnings"]
 
 
-def build(log, _paths):
+def build(log, _change):
     """The root workspace builds on the host and type-checks on the other platforms; in the firmware workspace the host
     crates and the host binaries build on the host and the target crates for FW_TRIPLE."""
+    fw = fw_crates()
     return commands(log, ["cargo", "build", "--workspace", "--all-targets"],
                     *[platform_clippy_argv(t) for t in PLATFORM_TRIPLES],
-                    fw_argv("cargo", "build", *fw_host_build_args(), "--all-targets"),
-                    fw_argv("cargo", "build", *fw_target_args()))
+                    fw_argv("cargo", "build", *fw_host_build_args(fw), "--all-targets"),
+                    fw_argv("cargo", "build", *fw_target_args(fw)))
 
 
 # ---------------------------------------------------------------- statement 2
@@ -236,12 +236,13 @@ def fw_tests(log):
     """The property and compile tests of the firmware workspace's host crates, each class its test binary (`tests/<class>/`),
     run like the root's: once per class over every host crate together, so a class only one crate has passes, and a class
     that selects no test fails."""
-    return joined(*(nextest_with_retry(log, fw_argv("cargo", "nextest", "run", *fw_host_args(), *extra, "-P", test_class,
+    host = packages(fw_crates().host)
+    return joined(*(nextest_with_retry(log, fw_argv("cargo", "nextest", "run", *host, *extra, "-P", test_class,
                                                     "--no-tests=fail", "--no-fail-fast"), junit_report(test_class, ROOT / FW))
                     for test_class, extra in FW_CLASSES))
 
 
-def tests(log, _paths):
+def tests(log, _change):
     """Property and compile tests, in both workspaces; the unit tests run once, under statement 4, and the tool tests in
     the check `tool-tests` (checks/docs.py). A property or compile test that hits its time limit gets one retry
     (nextest_with_retry), so the nextest configs are checked first (nextest_configs). Every part runs, whatever failed
@@ -326,7 +327,7 @@ def corpus_load():
     return not failures, first_failure(failures), "\n".join(failures) or f"{len(expected)} corpus ELFs load"
 
 
-def firmware(log, _paths):
+def firmware(log, _change):
     """Build the corpus when this environment has none (up to 45 minutes, with network), then check its manifests and
     load every ELF. The Embench and L4 runs of the legacy boards are under legacy/tools/gate/gate_legacy.py."""
     if corpus_missing():
@@ -434,7 +435,7 @@ def uncovered(export, filename, limit=40):
     return out + [f"... {len(missing) - limit} more"] if len(missing) > limit else out
 
 
-def coverage(log, _paths):
+def coverage(log, _change):
     """The unit tests of both workspaces under llvm-cov; every file of each report at 100 % regions, or its uncovered
     regions printed. A test that hits its time limit gets one retry (nextest_with_retry). Nothing runs on a nextest config
     that fails its check (nextest_configs)."""
@@ -447,10 +448,11 @@ def coverage(log, _paths):
 def fw_coverage(log):
     """The unit tests of the firmware workspace's host crates together under llvm-cov: every host crate counts for
     coverage. Every run cleans the whole instrumented build of the workspace."""
+    host = packages(fw_crates().host)
     out, full_out = LOGS / "coverage-fw.json", LOGS / "coverage-fw-full.json"
     out.unlink(missing_ok=True)  # a run that writes no report must not pass on the report of an earlier one
     ok, note = combine(commands(log, fw_argv("cargo", "llvm-cov", "clean", "--workspace")),
-                       nextest_with_retry(log, fw_argv("cargo", "llvm-cov", "nextest", *fw_host_args(), "--no-tests=fail",
+                       nextest_with_retry(log, fw_argv("cargo", "llvm-cov", "nextest", *host, "--no-tests=fail",
                                                        "--no-fail-fast", "-E", workspace.unit_filter(ROOT, FW), "--json",
                                                        "--summary-only", "--output-path", out),
                                           junit_report("default", ROOT / FW)))
@@ -508,7 +510,7 @@ def coverage_verdict(log, out, root, report_argv, note):
 
 # ---------------------------------------------------------------- statement 5
 
-def speed(log, _paths):
+def speed(log, _change):
     """Callgrind on this tree against the committed baseline; an agreed slowdown updates the file on the branch."""
     path = ROOT / cgprofile.BASELINE
     if not path.exists():
@@ -525,36 +527,38 @@ def speed(log, _paths):
 
 # ---------------------------------------------------------------- statements 7, 8, 10 and 11
 
-def lints(log, _paths):
+def lints(log, _change):
     """fmt and clippy in both workspaces (the firmware's target crates for FW_TRIPLE) and the invariant scanner."""
+    fw = fw_crates()
     return combine(commands(log, ["cargo", "fmt", "--all", "--check"],
                             ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
                             fw_argv("cargo", "fmt", "--all", "--check"),
-                            fw_argv("cargo", "clippy", *fw_host_build_args(), "--all-targets", "--", "-D", "warnings"),
-                            fw_argv("cargo", "clippy", *fw_target_args(), "--all-targets", "--", "-D", "warnings")),
+                            fw_argv("cargo", "clippy", *fw_host_build_args(fw), "--all-targets", "--", "-D", "warnings"),
+                            fw_argv("cargo", "clippy", *fw_target_args(fw), "--all-targets", "--", "-D", "warnings")),
                    checked(log, invariants.check(ROOT)))
 
 
-def layers(log, _paths):
+def layers(log, _change):
     return commands(log, [sys.executable, "-I", ROOT / "tools/layers/check.py"])
 
 
-def licenses(log, _paths):
+def licenses(log, _change):
     """cargo-deny in both workspaces, each with its deny.toml."""
     return commands(log, ["cargo", "deny", "check", "licenses", "bans"], fw_argv("cargo", "deny", "check", "licenses", "bans"))
 
 
-def unused_deps(log, _paths):
+def unused_deps(log, _change):
     """cargo-machete reads every manifest below the root, the firmware workspace's included."""
     return commands(log, ["cargo", "machete", "--skip-target-dir"])
 
 
 # ---------------------------------------------------------------- statement 9
 
-def doctests(log, _paths):
+def doctests(log, _change):
     """The doctests of both workspaces (in the firmware workspace those of its host crates); the docs checks are those
     of checks/docs.py."""
-    return commands(log, ["cargo", "test", "--workspace", "--doc"], fw_argv("cargo", "test", *fw_host_args(), "--doc"))
+    host = packages(fw_crates().host)
+    return commands(log, ["cargo", "test", "--workspace", "--doc"], fw_argv("cargo", "test", *host, "--doc"))
 
 
 # ---------------------------------------------------------------- the frame
@@ -632,13 +636,24 @@ def outcome(check, tier, the_change):
     return run_check(check.statement, check.name, spec)
 
 
-def summary_text(commit, clean, results):
+def allow_list_flags(base):
+    """Each change to an allow-list of a workspace (workspace.allow_list_changes) since the commit BASE, as
+    `<workspace directory>: <change>`, the root workspace's as `.`: a flag for the review, not a failure."""
+    return [f"{ws_dir or '.'}: {line}" for ws_dir in workspace.discover(ROOT)
+            for line in workspace.allow_list_changes(ROOT, ws_dir, base)]
+
+
+def summary_text(commit, clean, results, flags=()):
+    """The summary: the commit, the tree, a line per check, the allow-list changes FLAGS under their heading when
+    there are any, and the verdict last."""
     lines = [f"commit {commit}", f"tree {'clean' if clean else 'dirty'}"]
     for n, name, state, seconds, detail in results:
         if state.startswith("skipped"):
             lines.append(f"{n:>2} {name:<12} {state}")
         else:
             lines.append(f"{n:>2} {name:<12} {state:<7} {seconds:>6.0f} s  {' '.join(detail.split())}".rstrip())
+    if flags:
+        lines += ["allow-list changes", *(f"   {flag}" for flag in flags)]
     verdict = "fail" if any(r[2] == "fail" for r in results) else "pass"
     return "\n".join([*lines, f"gate {verdict} {sum(r[3] for r in results):.0f} s"]) + "\n"
 
@@ -694,8 +709,8 @@ def free_gb(path):
 
 def main(argv):
     """`./x gate ARGV`: the exit code. A wrong argument, an unknown base, a failed git command, a logs directory that
-    can't be made, and a full disk are one line on stderr, exit 1, before any check is asked and before a summary is
-    written; a wrong argument also before the old summary is removed. A git command that fails after the checks is
+    can't be made, malformed workspace data, and a full disk are one line on stderr, exit 1, before any check is asked
+    and before a summary is written; a wrong argument also before the old summary is removed. A git command that fails after the checks is
     the same line, and no summary is written: the run has no result; so is a summary that can't be written."""
     args = arguments(argv)
     try:
@@ -706,6 +721,7 @@ def main(argv):
     try:
         the_change = change.Change.compute(ROOT, change.default_base(ROOT) if args.base is None else args.base,
                                            plans=args.plan)
+        flags = allow_list_flags(the_change.base)
         if (free := free_gb(TARGET)) < DISK_FLOOR:
             sys.exit(f"gate: disk too full: {free} GB free, a gate needs about {DISK_FLOOR} GB")
         commit, clean = git("rev-parse", "HEAD").strip(), is_clean()
@@ -714,9 +730,9 @@ def main(argv):
             results.append(outcome(check, args.tier, the_change))
             say(f"{results[-1][0]:>2} {results[-1][1]}: {results[-1][2]}\n")
         clean = clean and is_clean() and git("rev-parse", "HEAD").strip() == commit
-    except (change.BaseError, change.GitError) as e:
+    except (change.BaseError, change.GitError, workspace.WorkspaceError) as e:
         sys.exit(f"gate: {e}")
-    text = summary_text(commit, clean, results)
+    text = summary_text(commit, clean, results, flags)
     write_summary(text)
     say(text)
     return 1 if any(r[2] == "fail" for r in results) else 0

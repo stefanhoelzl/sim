@@ -1,7 +1,7 @@
-# The legacy crates' groups (moved out of tools/gate/crate-groups.toml), read through tools/gate/crate_groups.py by the
-# legacy doc build of statement 9 (the crates of [groups.model-api], the model API), the legacy `./x docs-gen` (the
+# The legacy crates' groups (moved out of tools/gate/crate-groups.toml), read through legacy/tools/gate/crate_groups_legacy.py
+# by the legacy doc build of statement 9 (the crates of [groups.model-api], the model API), the legacy `./x docs-gen` (the
 # binaries of [docs]), and the mutation run of the legacy tree. Every member of the legacy workspace is in exactly one
-# group. The driver-module firmware's groups stay in tools/gate/crate-groups.toml.
+# group. The driver-module firmware's groups are in its workspace data (`mutant-groups` in hardware/fw/Cargo.toml).
 #
 # A group with `test-packages` is in scope of the mutation run (model API, peripherals, and test tools): one
 # cargo-mutants run per group mutates its `crates` and counts a mutant killed by any test of `test-packages`, which

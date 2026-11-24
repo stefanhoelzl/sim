@@ -1,9 +1,3 @@
-# Crate groups, read through tools/gate/crate_groups.py by `./x mutants` (tools/gate/mutants.py). A group with
-# `test-packages` is in scope of the mutation run: one cargo-mutants run per group mutates its `crates` and counts a
-# mutant killed by any test of `test-packages`; its `workspace` is the directory of its Cargo workspace (the root
-# without it).
-#
-# The rebuilt tree has no group here: each workspace names its groups in its own data (`mutant-groups` of
-# `[workspace.metadata.gate]`, tools/gate/workspace.py), the driver-module firmware's in hardware/fw/Cargo.toml, and
-# `./x mutants` takes them from there once it reads the workspace data. The legacy crates' groups are in
-# legacy/tools/gate/crate-groups.toml.
+# No tool reads this file, and it holds no group. Each Cargo workspace names its crate groups of `./x mutants` in its
+# own data (`mutant-groups` of `[workspace.metadata.gate]`, tools/gate/workspace.py), the driver-module firmware's in
+# hardware/fw/Cargo.toml. The legacy crates' groups are in legacy/tools/gate/crate-groups.toml.
