@@ -1,5 +1,5 @@
 # Feature 5: cleanup
-State: not started
+State: in progress
 
 Status: design and plan, version 3, after two reads against the code (67035d095, 05f9d1237). Milestone: milestone-process-tooling.md
 (specs/planned/rebuild/), feature 5, run by a feature lead (R59). No public API and no crate interface: the feature
@@ -8,10 +8,10 @@ pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: wait for the lead's word that feature 4 has ended; then 0a and task 7 (D2 settles Q1 to Q5).
+- Next step: 0a (test writer, on the branch), then task 7's line and task 7.
 - Running agents: none.
 - Tasks done: none.
-- Base of the feature gate: the branch's HEAD when feature 4 ends (written here then).
+- Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
 ## What it changes
 - `ops/` goes. The backlog moves to `specs/backlog/`, one file per milestone of the rebuild, rewritten as Q1 says:
@@ -102,6 +102,11 @@ file, not `specs/architecture/dependencies.md`, which exists only under `legacy/
   dropped; Q3 (a) the 17 entries dropped; Q4 (a) CoreMark takes back embench-port with coremark-port; Q5 (a) the
   link check widens to every Markdown file `LINK_GLOBS` matches, and task 2 repoints the 143 links. Where this file
   offers a branch of Q2 to Q5, the (a) branch holds.
+- D3 (lead, 2026-11-24): feature 4's leftovers join this feature: the old process words in coding-guidelines.md
+  "Design quality and dead code" ("the part waits", "the item's files", "the workspace that takes up the topic",
+  "the next item builds on it"; "search the workspace" means the Cargo workspace and stays) go to task 3 with the
+  backlog move; the `./x failed` line (FAILED_APPROACHES.md:2) is task 6's; the mentions of process.md in
+  specs/planned/rebuild/guideline-check.md:5, 59 and reuse.md:26 point at specs/process/README.md in task 8.
 
 ## Questions to the human
 ### Q5: the link check's scope
@@ -277,9 +282,9 @@ The halves of six mixed bullets that name the `spec` branch, the protected stage
 | 3 pointers and indexes | every live `ops/` pointer above; the process's "Backlog" example on the rebuild's milestones; the tool inputs at `specs/process/README.md:169`; exit 3: "a backlog item in the file of the milestone that needs it in `specs/backlog/`, under the topic its work belongs to, or a new topic; the feature that takes the topic owns it"; the indexes; the branch tips | `AGENTS.md`, `specs/process/README.md`, `specs/architecture/coding-guidelines.md`, `.claude/agents/{feature-lead,reconciler}.md`, `.claude/skills/{status,triage-divergence}/SKILL.md`, `specs/README.md`, `specs/planned/rebuild/spikes/README.md` | 1, 2, 7 |
 | 4 link scope | as Q5 decides (below); the texts at tools/gate/docs.py:4-5, 18, 20 to the answer | `tools/gate/docs.py` | 0b; its task gate after 1 and 2 merge |
 | 5 deny.toml | the root `deny.toml` as designed, Q2 applied | `deny.toml` | 0a's line, Q2, 4 merged |
-| 6 failed approaches | Q3's table applied, the new entries, the vocabulary | `FAILED_APPROACHES.md` | 7 merged, Q3 |
+| 6 failed approaches | Q3's table applied, the new entries, the vocabulary | `FAILED_APPROACHES.md` | 0a's line, Q3 |
 | 7 bench to legacy | the move and the code paths of "bench/ to legacy/bench/" | `bench/`, `legacy/bench/`, `x`, `tools/gate/checks/docs.py`, `legacy/tools/bench/*.py`, `legacy/tools/gate/gate_legacy.py`, `legacy/tools/docs/gen.py`, `legacy/crates/sim-board-stm32u585/tests/firmware/*.py` | 0a |
-| 8 rebuild texts | the milestone file's `Plan:` line for feature 5, its cleanup table (D1), and its stale "features 3 and 4" at :29; benchmarks.md, facts/firmware.md to `legacy/bench/` | `specs/planned/rebuild/{milestone-process-tooling,benchmarks}.md`, `specs/planned/rebuild/facts/firmware.md` | 7, Q4 |
+| 8 rebuild texts | the milestone file's `Plan:` line for feature 5, its cleanup table (D1), and its stale "features 3 and 4" at :29; benchmarks.md, facts/firmware.md to `legacy/bench/` | `specs/planned/rebuild/{milestone-process-tooling,benchmarks,guideline-check,reuse}.md`, `specs/planned/rebuild/facts/firmware.md` | 7, Q4 |
 
 Removes: task 1 `ops/backlog/`; task 2 `ops/hw-capture-queue.md`; task 7 root `bench/` and the `TOOL_FILES` entry
 `bench/build.py`. No task changes a hot path, so none measures anything.
@@ -300,7 +305,7 @@ Order, from the gate's rule that a change to a tool input runs every tool test a
 task that touches a tool input (tasks 4, 5, 7) from passing its gate. So those three run one after the other:
 - 0a, then the lead writes task 7's `Oracle tests:` line and moves gate-tiers.md's lines that name the three test
   files to 0a, in one branch commit; task 7 starts from that commit, which is its `--base`.
-- After task 7 merges: tasks 1, 2, 6 (and 8 after Q4) start, each from the branch's HEAD then, which is its `--base`;
+- Task 6 starts after 0a's line (it touches no tool input). After task 7 merges: tasks 1, 2, and 8 start, each from the branch's HEAD then, which is its `--base`;
   0b and its line follow the same way, then task 4. Task 4's task gate runs after tasks 1 and 2 merge: it rebases onto the
   branch, and the commit it rebased onto is its `--base`, so the lead's plan edits stay outside its range.
 - Task 5 after task 4 merges; task 3 after tasks 1, 2, and 7.
