@@ -200,7 +200,7 @@ Oracle tests: ac1a8bbf1 tools/gate/test_frame.py tools/gate/testdata/frame
 Oracle tests: 85d3d812d tools/gate/test_legacy_out.py
 Oracle tests: bb43c3636 tools/gate/test_workspace.py tools/gate/testdata/workspace
 Oracle tests: 44dee0ef2 tools/gate/test_rust_checks.py tools/gate/testdata/rust-checks
-Oracle tests: fc0695b81 tools/gate/test_docs_checks.py tools/gate/test_oracle.py
+Oracle tests: 56837a414 tools/gate/test_docs_checks.py tools/gate/test_oracle.py
 Oracle tests: ac1a8bbf1 tools/gate/test_speed_firmware.py tools/gate/test_generated.py tools/gate/testdata/speed-firmware
 Oracle tests: ac1a8bbf1 tools/gate/test_native_tools.py
 
