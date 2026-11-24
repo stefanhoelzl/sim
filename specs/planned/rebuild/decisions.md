@@ -2,7 +2,7 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. Feature 3 tasks 1 to 6 done and merged (742059bc6); next task 7, then 8.
+- Running agents: feature 3 task 8 (the measurement). Tasks 1 to 7 done (87f115eed).
 - R57 (human, 2026-11-24): the gate reads the allow-lists (coverage exemptions, boot set) from the working tree and
   flags every change to them in its summary ("allow-list changes"), instead of reading them from the base; this
   removes the bootstrap problem of a first or moved list. The base bug of the wrapped checks is fixed too.
@@ -22,6 +22,10 @@
   symlink in the QEMU source (dead end for FAILED_APPROACHES.md, feature 5). Left over: LINT4-18 checks frozen
   copies, so nothing keeps the legacy model crates' clippy.toml in step (legacy cleanup); docs that describe the
   container gate (feature 4).
+- Feature 3 task 7 done: review (4 medium, 1 small) fixed in 02f7243f6, d7affec9c and the test writer's f409ed44c,
+  9ad447fef; the read found the root clippy.toml's bans untested (fixed 0386d5aad, accepted); thread_rng banned as
+  the guidelines require (87f115eed: rand::thread_rng, rand::rngs::ThreadRng with allow-invalid, rand::rng). All
+  tool tests pass natively (677, 94, 20). Next: task 8, the first real gate run, measured per tier.
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
