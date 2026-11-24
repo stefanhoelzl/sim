@@ -1,6 +1,6 @@
-# specs/architecture
+# Architecture guidelines
 
-The guidelines that every crate of the workspace follows: how code is designed and written, and how it's tested.
+The guidelines that every crate of the workspace follows: how to design, write, and test code.
 They hold the rules that apply to every part of the simulator, whatever its design.
 
 Read them in this order: the coding guidelines first, since the testing guidelines build on them.

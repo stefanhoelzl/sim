@@ -36,7 +36,7 @@ same. The tests belong to the development harness, not to the product.
 ```
 
 ## Concepts
-- **Test layers**: the six layers L0 to L5 of the table above, each a kind of test with its own oracle.
+- **Test layers**: the six layers L0 to L5 of the table, each a kind of test with its own oracle.
 - **Oracle**: another implementation, or the hardware, whose result decides whether the simulator's result is right.
 - **L1 vector**: one instruction run from a given state with the outcome both instruction oracles produced.
 - **Hardware-capture queue**: the disagreements waiting for a capture on real silicon.
@@ -45,15 +45,15 @@ same. The tests belong to the development harness, not to the product.
 - **Requirement test**: an L3 test named after its requirement ID that drives one model through its registers on
   a test machine.
 - **Corpus**: the pinned upstream firmware suites in `corpus/suites.toml`, built in the pinned environment.
-- **Reference configuration**: the engine configuration that every other engine configuration is compared with.
+- **Reference configuration**: the engine configuration the tests compare every other engine configuration with.
 - **Determinism**: the same firmware and the same host inputs give the same run, observation for observation.
 
 - **Unit test**: small, fast (milliseconds), one rule each; next to the code (`#[cfg(test)]`) or in a crate's
   `tests/`. Only unit tests count for coverage. L1 vector replays count as unit tests.
 - **Property or differential test**: proptests, evaluator-against-JIT diffs, fuzzing, and edge sweeps. A new one
   goes into the crate's `tests/props/` binary, built in the optimized `props` profile; existing protected tests
-  stay in place and the `props` profile of the workspace's nextest configuration classifies them. Not counted for
-  coverage.
+  stay in place and the `props` profile of the nextest configuration of the workspace classifies them. Not
+  counted for coverage.
 - **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
   fixture builds in the crate's `tests/compile/` binary. Not counted for coverage.
 - **Mutant**: a small change to the code, such as a flipped condition or a replaced return value, that the tests
@@ -120,9 +120,9 @@ Gate statement 3 runs the corpus images on a board binary with a simulated-time 
 ### Mutation testing
 - `./x mutants --base <ref>` mutates the Rust code changed since the ref (`cargo-mutants --in-diff`), one run per
   crate group in scope, and runs the unit tests against each mutant. A mutant counts as caught by any test of its
-  group's test packages in the workspace data's `mutant-groups` (`[workspace.metadata.gate]` in the workspace's
-  `Cargo.toml`), which include the downstream requirement tests. A hang counts as caught: each mutant has three
-  times the baseline test time.
+  group's test packages in the `mutant-groups` of the workspace data (`[workspace.metadata.gate]` in the
+  `Cargo.toml` of the workspace), which include the downstream requirement tests. A hang counts as caught: each
+  mutant has three times the baseline test time.
 - Scope: the crate groups the workspace data names. The execution, machine, and front-end crates are in no group,
   because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
   check cover them.

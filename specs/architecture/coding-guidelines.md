@@ -28,7 +28,7 @@ Tests and coverage: see [testing](testing.md).
   - capabilities as types: only the scheduler creates an event handle, only the bus creates a bus access
 - Guest-controlled state ⇒ enums with per-state data, exhaustive `match` (CPU mode, priority state,
   peripheral FSMs like `Idle | Addr { n, addr } | Read { addr }`).
-- Units as newtypes: ticks, instants (ps), durations, cycles, addresses, IRQ numbers.
+- Units as newtypes: ticks, instants (ps), time spans, cycles, addresses, IRQ numbers.
 - A type that carries one main value converts into it where possible: `impl From<Wrapper<V>> for
   V` (so `x.into()` works), plus a named accessor; never `Deref` unless the type is a smart pointer or a typed view
   (`C-DEREF` in the Public API checklist).
