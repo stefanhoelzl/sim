@@ -236,7 +236,7 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 ## Tasks
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
-| 6 stop hook | oracle tests (test writer, first), then the stop hook, `./x hook stop`, the wiring | `tools/hooks/test_hooks.py`, `tools/hooks/testdata/` (oracle); `tools/hooks/hooks.py`, `x`, `.claude/settings.json`, `tools/gate/test_merge.py` (its list of `x`'s commands) | - |
+| 6 stop hook | oracle tests (test writer, first), then the stop hook, `./x hook stop`, the wiring | `tools/hooks/test_hooks.py`, `tools/hooks/testdata/` (oracle); `tools/hooks/hooks.py`, `x`, `.claude/settings.json`, `tools/gate/test_merge.py` (its list of `x`'s commands), `tools/gate/test_hook_command.py` | - |
 | 1 process | specs/process/README.md as above, with D7's plan convention | `specs/process/README.md` | L2; task 6's oracle line |
 | 2 guidelines | Q1's rewrite; the index; `clippy.toml`'s reasons and test_invariants.py's docstring; the container-gate docs | `specs/architecture/coding-guidelines.md`, `specs/architecture/testing.md`, `specs/architecture/README.md`, `specs/writing-style.md`, `specs/README.md`, `clippy.toml`, `tools/gate/test_invariants.py` (docstring), `env/README.md` | Q1; task 6's oracle line |
 | 3 map and lead-side agents | AGENTS.md; feature-lead, merger, spike-agent, test-writer, implementer, mechanical-helper; `CLAUDE.md` removed (D4) | `AGENTS.md`, `CLAUDE.md`, `.claude/agents/{feature-lead,merger,spike-agent,test-writer,implementer,mechanical-helper}.md` | Q2, Q3; task 6's oracle line |
