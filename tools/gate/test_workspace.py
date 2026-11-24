@@ -9,8 +9,8 @@ The interface these tests fix:
     directory named `testdata` or `target` at any depth, and `.git`. A manifest it reads that isn't TOML is a
     WorkspaceError.
 
-`workspace.load(root, ws_dir, base)` -> Workspace
-    The workspace in the directory WS_DIR of the git repository ROOT ("" for the root workspace). Members and their
+`workspace.load(root, ws_dir)` -> Workspace
+    The workspace in the directory WS_DIR of the working tree ROOT ("" for the root workspace). Members and their
     dependencies come from the manifests, not from `cargo metadata`: the explicit paths of `[workspace] members`, each
     with the `[package] name` of its `Cargo.toml`. The fields:
     - `dir`: WS_DIR;
@@ -21,27 +21,36 @@ The interface these tests fix:
     - from `[workspace.metadata.gate]`, whose keys are kebab-case in TOML and snake_case here:
       - `platforms`: list of target triples to type-check;
       - `target_only`: list of the binaries that build for the target only;
-      - `coverage_exempt`: list of the binaries outside coverage (an allow-list, see below);
+      - `coverage_exempt`: list of the binaries outside coverage (an allow-list);
       - `layers`: the `layers` table as given (today's layers.toml content: `allowed`, `rules`);
       - `mutant_groups`: {group: {"crates": [...], "test_packages": [...]}}, `test-packages` required;
       - `perf_runners`: {runner: its table}, `crates` required; the runner's other keys kept as given;
       - `boards`: {board crate: {"cases": {case: its table}}}; a case has `kind` (one of "load", "verify", "l4"),
-        `crates`, and `boot` (a bool, False when absent, an allow-list), and its other keys kept as given;
+        `crates`, and `boot` (a bool, False when absent; the cases with it are an allow-list), and its other keys kept
+        as given;
       - `generators`: {name: {"command": [...], "inputs": [...], "outputs": [...]}}, all three required; inputs and
         outputs are globs relative to ROOT;
       - `doc_examples`: the crate whose doctests run the Markdown examples, or None;
       - `inputs`: {crate: list of globs relative to ROOT}, the files outside its directory that the crate reads.
       An absent key is empty ([], {}, or None).
-    The allow-lists come from the workspace manifest at the commit BASE (`git show BASE:<ws_dir>/Cargo.toml`), so a
-    branch can't widen them, and from the working tree, so it can narrow them: `coverage_exempt` holds the binaries
-    in both lists, and a case's `boot` is true only when it is true in both. A list (or manifest) absent at BASE is
-    empty. Everything else comes from the working tree at ROOT, uncommitted changes included, as the gate builds it.
+    All of it, the allow-lists included, comes from the working tree at ROOT, uncommitted changes included, as the
+    gate builds it.
     Every crate the data names (the lists, groups, runners, board keys and cases, `doc-examples`, the keys of
     `inputs`) is a member of the working tree.
     Malformed data is a WorkspaceError whose text is one line, `<path relative to ROOT>: <reason>`, naming the
     manifest at fault: TOML that doesn't parse, a member without its manifest or its package name, a value of the
     wrong type, an unknown key of `[workspace.metadata.gate]`, a missing required key, an unknown case kind, or a
     crate that is no member.
+
+`workspace.allow_list_changes(root, ws_dir, base)` -> sorted list of str
+    The entries added to or removed from the workspace's allow-lists between its manifest at the commit BASE
+    (`git show BASE:<ws_dir>/Cargo.toml`) and the working tree's, one line each: `added coverage_exempt: <binary>`,
+    `removed coverage_exempt: <binary>`, `added boot: <board>/<case>`, `removed boot: <board>/<case>`. A list (or
+    the manifest) absent at BASE counts as empty, so its first introduction shows every entry as added. A case that
+    keeps `boot = true` under its board and name is unchanged; a case the branch adds with `boot = true` is added,
+    and one it deletes while it had `boot = true` is removed. The gate prints these lines in its summary under
+    "allow-list changes", a flag for the reviewer and the human, not a failure. The working tree's data is read and
+    checked as `load` does; the base's is parsed only for these two lists.
 
 `change.crates_of(ws, paths)` -> sorted list of str
     The members of the Workspace WS that PATHS (relative to the repository root) touch: each path's owner, the member
@@ -53,7 +62,7 @@ The interface these tests fix:
 
 The fixture testdata/workspace/ holds two workspaces, the root one (six crates, one nested in another's directory) and
 fw/; each test copies it into a temporary git repository, whose first commit is the base. Run with
-`uv run --no-project python -m unittest test_workspace` in tools/gate."""
+`./x test-tools tools/gate/test_workspace.py`."""
 import pathlib, shutil, subprocess, tempfile, unittest
 
 import change, workspace
@@ -95,7 +104,7 @@ class FixtureCase(unittest.TestCase):
         self.write(path, text.replace(old, new, 1))
 
     def load(self, ws_dir=""):
-        return workspace.load(self.root, ws_dir, self.base)
+        return workspace.load(self.root, ws_dir)
 
 
 class DiscoverTest(FixtureCase):
@@ -162,42 +171,59 @@ class LoadTest(FixtureCase):
 
 
 class AllowListTest(FixtureCase):
-    def test_a_branch_that_adds_itself_to_coverage_exempt_does_not_get_it(self):
+    NEW_CASE = '\n[workspace.metadata.gate.boards.fx-app.cases.new]\nkind = "l4"\ncrates = ["fx-app"]\nboot = true\n'
+
+    def changes(self, ws_dir=""):
+        return workspace.allow_list_changes(self.root, ws_dir, self.base)
+
+    def test_the_allow_lists_come_from_the_working_tree(self):
         self.edit("Cargo.toml", 'coverage-exempt = ["fx-tool"]', 'coverage-exempt = ["fx-tool", "fx-lone"]')
         self.commit("exempt fx-lone")
-        self.assertEqual(self.load().coverage_exempt, ["fx-tool"])
-
-    def test_a_branch_that_adds_a_boot_flag_does_not_get_it(self):
-        self.edit("Cargo.toml", 'kind = "load"\n', 'kind = "load"\nboot = true\n')
-        self.write("Cargo.toml", (self.root / "Cargo.toml").read_text()
-                   + '\n[workspace.metadata.gate.boards.fx-app.cases.new]\nkind = "l4"\ncrates = ["fx-app"]\nboot = true\n')
-        self.commit("boot load-image and a new case")
-        cases = self.load().boards["fx-app"]["cases"]
-        self.assertEqual((cases["load-image"]["boot"], cases["new"]["boot"], cases["blink"]["boot"]), (False, False, True))
-
-    def test_a_branch_narrows_an_allow_list(self):
-        self.edit("Cargo.toml", 'coverage-exempt = ["fx-tool"]', "coverage-exempt = []")
-        self.edit("Cargo.toml", "boot = true\n", "")
-        self.commit("narrow")
+        self.edit("Cargo.toml", 'kind = "load"\n', 'kind = "load"\nboot = true\n')  # uncommitted
+        self.write("Cargo.toml", (self.root / "Cargo.toml").read_text() + self.NEW_CASE)
         ws = self.load()
-        self.assertEqual(ws.coverage_exempt, [])
-        self.assertFalse(ws.boards["fx-app"]["cases"]["blink"]["boot"])
+        self.assertEqual(ws.coverage_exempt, ["fx-tool", "fx-lone"])
+        cases = ws.boards["fx-app"]["cases"]
+        self.assertEqual((cases["load-image"]["boot"], cases["new"]["boot"], cases["blink"]["boot"]), (True, True, True))
 
-    def test_a_list_absent_at_the_base_is_empty(self):
+    def test_an_unchanged_tree_has_no_allow_list_changes(self):
+        self.edit("Cargo.toml", 'platforms = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]', "platforms = []")
+        self.commit("other data")
+        self.assertEqual((self.changes(), self.changes("fw")), ([], []))
+
+    def test_added_and_removed_entries_sorted_uncommitted_ones_included(self):
+        self.edit("Cargo.toml", 'coverage-exempt = ["fx-tool"]', 'coverage-exempt = ["fx-lone"]')
+        self.edit("Cargo.toml", 'kind = "load"\n', 'kind = "load"\nboot = true\n')
+        self.commit("swap the exempt binary, boot load-image")
+        self.edit("Cargo.toml", "boot = true\n", "")  # blink's, uncommitted
+        self.write("Cargo.toml", (self.root / "Cargo.toml").read_text() + self.NEW_CASE)
+        self.assertEqual(self.changes(), [
+            "added boot: fx-app/load-image", "added boot: fx-app/new", "added coverage_exempt: fx-lone",
+            "removed boot: fx-app/blink", "removed coverage_exempt: fx-tool"])
+
+    def test_a_deleted_case_with_boot_is_removed(self):
+        block = ('[workspace.metadata.gate.boards.fx-app.cases.blink]\nkind = "l4"\ncrates = ["fx-app", "fx-io"]\n'
+                 'boot = true\nbudget = "50ms"\n')
+        self.edit("Cargo.toml", block, "")
+        self.edit("Cargo.toml", 'crates = ["fx-core"]\nboot = false', 'crates = ["fx-core"]')  # unchanged: false, absent
+        self.commit("no blink")
+        self.assertEqual(self.changes(), ["removed boot: fx-app/blink"])
+
+    def test_a_list_absent_at_the_base_shows_every_entry_added(self):
         self.edit("Cargo.toml", 'coverage-exempt = ["fx-tool"]\n', "")
         self.commit("no exempt list")
         self.base = git(self.root, "rev-parse", "HEAD")
         self.edit("Cargo.toml", 'doc-examples = "fx-app"\n', 'doc-examples = "fx-app"\ncoverage-exempt = ["fx-tool"]\n')
         self.commit("exempt list back")
-        self.assertEqual(self.load().coverage_exempt, [])
+        self.assertEqual(self.changes(), ["added coverage_exempt: fx-tool"])
 
-    def test_a_workspace_absent_at_the_base_has_empty_allow_lists_and_its_other_data(self):
+    def test_a_workspace_absent_at_the_base_shows_every_entry_added(self):
         git(self.root, "rm", "-q", "-r", "--cached", "fw")
         git(self.root, "commit", "-q", "-m", "no fw")  # fw/ stays in the working tree, untracked
         self.base = git(self.root, "rev-parse", "HEAD")
         self.commit("fw back")
-        fw = self.load("fw")
-        self.assertEqual((fw.coverage_exempt, fw.target_only), ([], ["fx-probe"]))
+        self.assertEqual(self.changes("fw"), ["added coverage_exempt: fx-cli", "added coverage_exempt: fx-probe"])
+        self.assertEqual(self.load("fw").coverage_exempt, ["fx-probe", "fx-cli"])
 
     def test_everything_else_comes_from_the_working_tree(self):
         self.edit("Cargo.toml", 'platforms = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]',
@@ -236,19 +262,21 @@ class ErrorTest(FixtureCase):
         original = {p: (self.root / p).read_text() for p in ("Cargo.toml", "crates/fx-lone/Cargo.toml")}
         for what, path, old, new in self.BROKEN:
             with self.subTest(what=what, new=new):
-                if new is None:
-                    (self.root / path).unlink()
-                else:
-                    self.edit(path, old, new)
-                with self.assertRaises(workspace.WorkspaceError) as caught:
-                    self.load()
-                message = str(caught.exception)
-                self.assertTrue(message.startswith(f"{path}: "), message)
-                self.assertNotIn("\n", message)
-                if what == "no member":
-                    self.assertIn("fx-gone", message)
-                for p, text in original.items():
-                    self.write(p, text)
+                try:
+                    if new is None:
+                        (self.root / path).unlink()
+                    else:
+                        self.edit(path, old, new)
+                    with self.assertRaises(workspace.WorkspaceError) as caught:
+                        self.load()
+                    message = str(caught.exception)
+                    self.assertTrue(message.startswith(f"{path}: "), message)
+                    self.assertNotIn("\n", message)
+                    if what == "no member":
+                        self.assertIn("fx-gone", message)
+                finally:
+                    for p, text in original.items():
+                        self.write(p, text)
 
     def test_a_broken_manifest_of_another_workspace_names_its_file(self):
         self.edit("fw/Cargo.toml", "[workspace]\n", "[workspace\n")
