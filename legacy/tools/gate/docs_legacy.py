@@ -268,7 +268,7 @@ def docs_check(root, base):
         return False, str(e), str(e)
     result = check(tree, switch, words, external_packages(read(root, CARGO_LOCK)), known_crates(read(root, LAYERS)),
                    local, base_misses)
-    return summary(result)
+    return summary(result, DOCS_LOG)
 
 
 # ---------------------------------------------------------------- statement 9: the API docs build

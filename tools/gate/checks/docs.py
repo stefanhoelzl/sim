@@ -20,13 +20,6 @@ TOOL_DIRS = ("tools/", ".config/", "styles/")
 VALE_SETTINGS = (docs.VALE_INI, "styles/")  # a change to either makes every switched-on docs file Vale's
 
 
-class Check:
-    """One check of the registry: its name, its gate statement, and `covers(tier, change)`."""
-
-    def __init__(self, name, statement, covers):
-        self.name, self.statement, self.covers = name, statement, covers
-
-
 def shown(log):
     """LOG as a detail names it: relative to ROOT when it lies below it."""
     log = pathlib.Path(log)
@@ -109,6 +102,6 @@ def run_oracle(log, tier, the_change):
     return False, failures[0] if len(failures) == 1 else f"{len(failures)} failures: {failures[0]}"
 
 
-CHECKS = [Check("links", 9, worktree_check("links")), Check("readme", 9, worktree_check("readme")),
-          Check("diagrams", 9, worktree_check("diagrams")), Check("vale", 12, vale_covers),
-          Check("tool-tests", 2, tool_tests_covers), Check("oracle-tests", 2, oracle_covers)]
+CHECKS = [change.Check("links", 9, worktree_check("links")), change.Check("readme", 9, worktree_check("readme")),
+          change.Check("diagrams", 9, worktree_check("diagrams")), change.Check("vale", 12, vale_covers),
+          change.Check("tool-tests", 2, tool_tests_covers), change.Check("oracle-tests", 2, oracle_covers)]

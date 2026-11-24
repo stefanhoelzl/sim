@@ -777,9 +777,10 @@ def main():
         bin_dir = CACHE / "bin"
         version = unicorn_version(ROOT / "legacy/Cargo.lock")  # a missing source refuses before the first change
         src = unicorn_source(version)
-        print(f"installed into {bin_dir}: {' '.join(install_tools(CACHE / 'dl', bin_dir))}")
+        # Vale's home first: it checks its downloads before its first change, so one missing leaves bin/ as it was
         install_vale_home(CACHE / "dl", CACHE / "vale")
         print(f"installed Vale's styles and dictionaries into {CACHE / 'vale'}")
+        print(f"installed into {bin_dir}: {' '.join(install_tools(CACHE / 'dl', bin_dir))}")
         build_unicorn(src, CACHE / "native/unicorn", version)
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))

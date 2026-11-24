@@ -16,6 +16,7 @@ ITEM_SUBJECT = re.compile(r"^A-docs-checks step 1[ :]")
 ON = "[{docs/**/*.md,specs/**/*.md,crates/*/README.md,crates/*/spec/**/*.md}]\nBasedOnStyles = Google, Sim\n"
 OFF = "[{docs/**/*.md,specs/**/*.md,crates/*/README.md,crates/*/spec/**/*.md}]\nBasedOnStyles =\n"
 FENCE = "`" * 3
+LOG = "target/gate-logs/09-docs.log"  # the log the details of these tests name
 
 
 def run(files, vale=ON, paths=()):
@@ -91,7 +92,7 @@ class Repo:
         git(self.root, "commit", "-q", "--allow-empty", "-m", message)
 
     def check(self):
-        return docs.docs_check(str(self.root))
+        return docs.docs_check(str(self.root), docs.KINDS, LOG)
 
 
 # ---------------------------------------------------------------- scope and switch
@@ -152,7 +153,7 @@ class ScopeTest(unittest.TestCase):
         self.assertFalse(repo.check()[0], "the worktree's .vale.ini counts")
         clean = repo.root.parent / "clean"
         git(repo.root.parent, "clone", "-q", str(repo.root), str(clean))
-        self.assertTrue(docs.docs_check(str(clean))[0], "a clean checkout has HEAD's")
+        self.assertTrue(docs.docs_check(str(clean), docs.KINDS, LOG)[0], "a clean checkout has HEAD's")
 
     def test_D5_no_vale_ini_locally_or_on_main(self):
         files = {"docs/guides/a.md": f"[x](gone.md)\n\n{FENCE}text\n→\n{FENCE}\n"}
@@ -382,7 +383,7 @@ class LengthTest(unittest.TestCase):
         result = run({"docs/README.md": "[a](a.md)\n", "docs/a.md": "x\n" * 401})
         self.assertEqual(result.findings, [])
         self.assertEqual(result.warnings, ["warning docs/a.md: 401 lines (split above about 400)"])
-        self.assertTrue(docs.summary(result)[0])
+        self.assertTrue(docs.summary(result, LOG)[0])
 
     def test_D63_400_lines(self):
         self.assertEqual(run({"docs/README.md": "[a](a.md)\n", "docs/a.md": "x\n" * 400}).warnings, [])
@@ -398,7 +399,7 @@ class LengthTest(unittest.TestCase):
                     "crates/sim-periph-stm32/spec/usart/spec.md": 1311, "crates/sim-periph-stm32/spec/usart/tests.md": 479}
         self.assertEqual(result.warnings, [f"warning {p}: {n} lines (split above about 400)"
                                            for p, n in sorted(expected.items())])
-        self.assertTrue(docs.summary(docs.Result([], result.warnings))[0])
+        self.assertTrue(docs.summary(docs.Result([], result.warnings), LOG)[0])
 
 
 # ---------------------------------------------------------------- the stage

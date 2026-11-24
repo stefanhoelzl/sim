@@ -1,7 +1,7 @@
 """The error paths of `./x tools` and `./x cargo` that test_native.py and test_native_unicorn.py leave out, the CPU
 weight's conversion, the cargo registry's path, and the lock of the Unicorn build."""
-import contextlib, errno, importlib.machinery, importlib.util, io, os, pathlib, subprocess, tarfile, tempfile, threading
-import unittest
+import contextlib, errno, hashlib, importlib.machinery, importlib.util, io, os, pathlib, subprocess, tarfile, tempfile
+import threading, unittest, zipfile
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -175,6 +175,38 @@ class CargoFailureTest(unittest.TestCase):
                 x.stop_scope("u")
             self.assertEqual(err.getvalue().strip().count("\n"), 0)
             self.assertIn("x cargo: stopping u.scope failed", err.getvalue())
+
+
+class ToolsOrderTest(unittest.TestCase):
+    def test_a_missing_vale_download_leaves_bin_as_it_was(self):
+        """`./x tools` checks Vale's downloads before install_tools writes bin/, as it checks Unicorn's source."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = pathlib.Path(tmp)
+            zipped = io.BytesIO()
+            with zipfile.ZipFile(zipped, "w") as z:
+                z.writestr("Google/Latin.yml", "rule\n")
+            entries = []
+            for name, file, data in (("vale-google", "Google.zip", zipped.getvalue()),
+                                     ("hunspell-en-us-dic", "en_US.dic", b"dic\n"), ("hunspell-en-us-aff", "en_US.aff", None)):
+                (cache / f"dl/{name}-1").mkdir(parents=True)
+                if data is not None:
+                    (cache / f"dl/{name}-1/{file}").write_bytes(data)
+                entries.append({"name": name, "version": "1", "url": f"https://example.org/{file}",
+                                "sha256": hashlib.sha256(data or b"").hexdigest()})
+            (cache / "bin").mkdir()
+            (cache / "bin/mold").write_text("old\n")
+            install = mock.Mock(side_effect=lambda dl, bin_dir: (pathlib.Path(bin_dir) / "mold").write_text("new\n"))
+            with mock.patch.object(x, "CACHE", cache), mock.patch.object(x.sys, "argv", ["x", "tools"]), \
+                    mock.patch.multiple(x, vale_home_downloads=lambda _versions: entries, install_tools=install,
+                                        unicorn_version=lambda _lock: "2.1.3",
+                                        unicorn_source=lambda _version: pathlib.Path("/src"),
+                                        build_unicorn=mock.Mock()), \
+                    self.assertRaises(SystemExit) as cm:
+                x.main()
+            self.assertIn("hunspell-en-us-aff", cm.exception.code)
+            install.assert_not_called()
+            self.assertEqual((cache / "bin/mold").read_text(), "old\n")
+            self.assertFalse((cache / "vale").exists())
 
 
 if __name__ == "__main__":

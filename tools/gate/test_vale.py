@@ -24,7 +24,7 @@ def vale_repo(case, files):
 
 
 def run_vale(root, files):
-    return docs.vale_check(str(root), files)
+    return docs.vale_check(str(root), files, *docs.vale_installation())
 
 
 def rules_by_file(log):
@@ -247,23 +247,23 @@ class ValeTest(unittest.TestCase):
 
     def test_missing_tool(self):
         root = copy_tree(self, {"docs/a.md": CLEAN})
-        self.assertEqual(docs.vale_check(str(root), ["docs/a.md"], binary="no-such-vale-binary"),
+        self.assertEqual(docs.vale_check(str(root), ["docs/a.md"], docs.vale_installation()[0], "no-such-vale-binary"),
                          (False, "vale: binary missing; install it with ./x tools",
                           "vale: binary missing; install it with ./x tools"))
         home = root / "home"
         shutil.copytree(docs.vale_installation()[0], home)
         (home / "dictionaries/en_US.aff").unlink()
-        ok, detail, _ = docs.vale_check(str(root), ["docs/a.md"], home=str(home))
+        ok, detail, _ = docs.vale_check(str(root), ["docs/a.md"], str(home), docs.vale_installation()[1])
         self.assertEqual((ok, detail), (False, "vale: en_US dictionary missing; install it with ./x tools"))
         shutil.rmtree(home / "styles/Google")
-        ok, detail, _ = docs.vale_check(str(root), ["docs/a.md"], home=str(home))
+        ok, detail, _ = docs.vale_check(str(root), ["docs/a.md"], str(home), docs.vale_installation()[1])
         self.assertEqual((ok, detail), (False, "vale: Google style package missing; install it with ./x tools"))
         self.assertFalse((root / docs.VALE_STYLES).exists(), "refused before the first change")
 
     def test_no_file_to_check_fails_before_vale_runs(self):
         root = copy_tree(self, {"docs/a.md": CLEAN})
         line = "vale: no file to check; .vale.ini switches none on"
-        self.assertEqual(docs.vale_check(str(root), []), (False, line, line))
+        self.assertEqual(docs.vale_check(str(root), [], *docs.vale_installation()), (False, line, line))
 
     def test_no_runtime_fetch(self):
         top, _ = docs.ini_parse((REPO / docs.VALE_INI).read_text())

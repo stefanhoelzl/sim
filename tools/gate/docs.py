@@ -15,7 +15,6 @@ as Vale reads them (`Section.match`). Standard library only."""
 import dataclasses, os, pathlib, re, shutil, subprocess, urllib.parse
 
 VALE_INI = ".vale.ini"
-LOG = "target/gate-logs/09-docs.log"
 # the links of every docs file here resolve, switched on or not
 LINK_GLOBS = ["docs/**/*.md", "specs/**/*.md", "hardware/fw/**/*.md"]
 # The docs files: tracked files matching one of these (nothing else, so ops/, sources/, fixtures and
@@ -516,7 +515,7 @@ def read(root, path):
         return None
 
 
-def docs_check(root, kinds=KINDS, log=LOG):
+def docs_check(root, kinds, log):
     """The docs checks of KINDS over the worktree ROOT: (ok, detail, log text); the detail names the log file LOG."""
     paths = worktree_paths(root)
     texts = {p: read(root, p) for p in paths if is_docs_file(p)}
@@ -525,7 +524,8 @@ def docs_check(root, kinds=KINDS, log=LOG):
     return summary(check(tree, switch, kinds), log)
 
 
-def summary(result, log=LOG):
+def summary(result, log):
+    """(ok, detail, log text) of RESULT; the detail names the log file LOG."""
     f, w = result.findings, result.warnings
     text = "\n".join([*f, *w]) or "no finding"
     if f:
@@ -626,12 +626,10 @@ def vale_run(root, files, config, binary):
     return alerts, errors
 
 
-def vale_check(root, files, home=None, binary=None):
+def vale_check(root, files, home, binary):
     """(ok, detail, log text) of Vale over FILES (vale_files) with the settings of ROOT, Vale's home HOME and its
-    program BINARY (None: those of vale_installation); any alert, anything else Vale reports, a key of .vale.ini that
+    program BINARY (vale_installation); any alert, anything else Vale reports, a key of .vale.ini that
     names no rule (unknown_rules) and no file to check fail."""
-    native_home, native_binary = vale_installation()
-    home, binary = native_home if home is None else home, native_binary if binary is None else binary
     if not files:
         line = f"vale: no file to check; {VALE_INI} switches none on"
         return False, line, line

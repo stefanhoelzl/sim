@@ -23,6 +23,14 @@ class Skip:
     reason: str
 
 
+class Check:
+    """One check of the registry (gate.checks): its name, its gate statement, and `covers(tier, change)`, which returns
+    a Skip or a run spec."""
+
+    def __init__(self, name, statement, covers):
+        self.name, self.statement, self.covers = name, statement, covers
+
+
 def git(root, *args, env=None):
     """(exit code, stdout as text) of git ARGS in ROOT, in the environment ENV (this process's by default); paths come
     back as they are (surrogate escapes for bytes that aren't UTF-8). A GitError after GIT_TIMEOUT or when git can't
