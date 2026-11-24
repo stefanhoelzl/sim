@@ -18,6 +18,10 @@ repository it lies in); `covers` and `run` read it and the workspace data under 
   match, and their bytes): a file changed, added, or removed. A drift fails, the detail naming the first such file; a
   command that exits other than 0 fails, the detail naming the generator. Every selected generator runs, also after
   one fails; the log names each generator and each drifting file.
+- A gate never changes the tree it checks: after its comparison, `run` restores every file each generator's
+  `outputs` matched before it (its bytes) and removes every file they match that wasn't there before, also when the
+  command fails or runs past `GENERATOR_TIMEOUT` (a module global, seconds; tests patch it), which fails naming the
+  generator and leaves no process of it running. Files outside the outputs are not touched by the check.
 
 Tests run on temporary git repositories holding a copy of testdata/speed-firmware/, whose root workspace has two
 generators: `regs` (`tools/gen-regs`: specs/regs/*.toml into crates/sp-core/src/regs.rs) and `pages`
@@ -54,7 +58,9 @@ def a_change(paths=(), base="0" * 40):
     return types.SimpleNamespace(paths=paths, docs=tuple(p for p in paths if p.endswith(".md")), plans=(), base=base)
 
 
-class GeneratedTest(unittest.TestCase):
+class GeneratedCase(unittest.TestCase):
+    """A temporary repository with the fixture and its two generators, committed once; ROOT patched to it."""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -87,9 +93,17 @@ class GeneratedTest(unittest.TestCase):
         self.assertTrue(callable(run), f"{tier} on {paths}: {run}")
         return run(self.log)
 
+    def tree(self):
+        """Every file of the worktree outside .git with its bytes, and git's view of it."""
+        files = {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*")
+                 if p.is_file() and ".git" not in p.relative_to(self.root).parts}
+        return files, git(self.root, "status", "--porcelain", "--untracked-files=all")
+
     def ran(self):
         return self.calls.read_text().split() if self.calls.exists() else []
 
+
+class GeneratedTest(GeneratedCase):
     def test_the_module_exports_generated_of_statement_6(self):
         self.check()
 
@@ -157,6 +171,71 @@ class GeneratedTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("regs", detail)
         self.assertEqual(sorted(self.ran()), ["pages", "regs"])
+
+
+
+class RestoreTest(GeneratedCase):
+    """The check leaves the tree as it found it."""
+
+    def test_a_drifting_output_is_restored(self):
+        self.write("specs/regs/a.toml", "width = 64\n")
+        before = self.tree()
+        ok, _ = self.run_check("task", ["specs/regs/a.toml"])
+        self.assertFalse(ok)
+        self.assertEqual(self.tree(), before)
+
+    def test_an_output_edited_by_hand_keeps_its_edit(self):
+        self.write("crates/sp-core/src/regs.rs", "width = 16\n")
+        before = self.tree()
+        self.assertFalse(self.run_check("task", ["crates/sp-core/src/regs.rs"])[0])
+        self.assertEqual(self.tree(), before)
+
+    def test_an_output_the_generator_adds_is_removed(self):
+        self.write("specs/pages/two.txt", "Two\n")
+        before = self.tree()
+        self.assertFalse(self.run_check("task", ["specs/pages/two.txt"])[0])
+        self.assertFalse((self.root / "docs/pages/two.md").exists())
+        self.assertEqual(self.tree(), before)
+
+    def test_an_output_the_generator_removes_is_put_back(self):
+        self.write("docs/pages/stale.md", "Stale\n")
+        (self.root / "tools/gen-pages").write_text(
+            "#!/bin/sh\nset -e\n" + GENERATORS["tools/gen-pages"].format(calls=self.calls)
+            .replace("for f", "rm -f docs/pages/*.md\nfor f"))
+        before = self.tree()
+        self.assertFalse(self.run_check("task", ["docs/pages/stale.md"])[0])
+        self.assertEqual(self.tree(), before)
+
+    def test_a_passing_run_leaves_the_tree_as_it_was(self):
+        before = self.tree()
+        ok, detail = self.run_check("feature", ["README.md"])
+        self.assertTrue(ok, detail)
+        self.assertEqual(self.tree(), before)
+
+    def test_outputs_are_restored_when_the_command_fails(self):
+        (self.root / "tools/gen-regs").write_text(
+            f'#!/bin/sh\necho regs >> "{self.calls}"\necho broken > crates/sp-core/src/regs.rs\n'
+            "echo new > crates/sp-core/src/extra.rs\nexit 3\n")
+        before = self.tree()
+        ok, detail = self.run_check("task", ["specs/regs/a.toml"])
+        self.assertFalse(ok)
+        self.assertIn("regs", detail)
+        self.assertEqual(self.tree(), before)
+
+    def test_outputs_are_restored_when_the_command_times_out(self):
+        self.write("docs/pages/old.md", "Old\n")
+        (self.root / "tools/gen-pages").write_text(
+            f'#!/bin/sh\necho pages >> "{self.calls}"\necho half > docs/pages/one.md\nrm docs/pages/old.md\n'
+            "echo new > docs/pages/new.md\nexec sleep 30\n")
+        before = self.tree()
+        with mock.patch.object(self.module, "GENERATOR_TIMEOUT", 0.5):
+            ok, detail = self.run_check("task", ["specs/pages/one.txt"])
+        self.assertFalse(ok)
+        self.assertIn("pages", detail)
+        self.assertEqual(self.tree(), before)
+        alive = subprocess.run(["pgrep", "-f", "sleep 30"], capture_output=True, text=True).stdout.split()
+        self.assertEqual([pid for pid in alive if pathlib.Path(f"/proc/{pid}/cwd").exists()
+                          and pathlib.Path(f"/proc/{pid}/cwd").resolve() == self.root.resolve()], [])
 
 
 if __name__ == "__main__":
