@@ -30,9 +30,10 @@ leave it.
   of `./x mutants`, the perf runners with the crates each can be affected by, the boards with their firmware cases
   and the crates each case exercises (a `boot` flag for the boot set), the generators with their inputs and outputs,
   and the crate whose doctests run the Markdown examples. A workspace describes itself; the gate names none
-  (Open/Closed). The allow-lists come from the base commit, so a branch can't widen them (FAILED_APPROACHES.md:146):
-  the binaries outside coverage and the `boot` cases, taken as the entries present both at the base and in the
-  working tree (a branch can narrow them, never widen them); a list absent at the base is empty. Everything else
+  (Open/Closed). All of it, the allow-lists included (the binaries outside coverage and the `boot` cases), comes
+  from the working tree; every entry added to or removed from an allow-list between the base and the working tree is
+  flagged in the summary under "allow-list changes", for the reviewer and the human (R57: this replaces reading the
+  allow-lists from the base, FAILED_APPROACHES.md:146, which made a first or moved list count as empty). The data
   comes from the working tree, uncommitted edits included; members and dependencies are read from the manifests
   (no `cargo metadata`), and an unknown key of the data is an error. Workspace-wide paths include `.cargo/`,
   `rust-toolchain.toml`, and `clippy.toml` in any directory above the workspace, since cargo, rustup, and clippy
