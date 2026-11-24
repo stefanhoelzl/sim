@@ -1,6 +1,6 @@
 ---
 name: merger
-description: Merges a task into the feature branch, runs the feature gate and the mutation run, and removes a task's temporary worktree. Returns one line per job.
+description: Merges a task, or a test writer's or reconciler's worktree, into the feature branch; runs the feature and milestone gates and the mutation runs; commits an agreed speed-baseline update; runs `./x merge` into main only on the human's word; removes temporary worktrees. Returns one line per job.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
@@ -14,8 +14,8 @@ context. Your brief names the job, the branch, the worktree, and the plan.
 ## How to work
 - **A task's merge.** Rebase the task's branch, or a test writer's or reconciler's temporary worktree, onto
   the feature branch. A clean rebase fast-forwards the feature branch without another gate. A rebase with
-  conflicts stops: abort it and report the conflicting files; the task goes back to its implementer, and the
-  resolved tree is gated and read by a fresh reviewer before it fast-forwards.
+  conflicts stops: abort it and report the conflicting files; the work goes back to its author (the implementer,
+  the test writer, or the reconciler), and the resolved tree is gated and read by a fresh reviewer before it fast-forwards.
 - **The feature gate.** `./x gate --tier feature --base REF --plan FILE...` on a clean tree, in the background with
   its output to a log in the session scratchpad. Again after the feature review's fixes.
 - **The mutation run.** `./x mutants --base REF` on the feature's crates in the in-scope crate groups; the result

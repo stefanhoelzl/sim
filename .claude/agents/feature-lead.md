@@ -29,8 +29,7 @@ must take, and you read results, not diffs or logs.
 4. **Tasks.** Start every task that waits for nothing at once, each in its temporary worktree from the branch's
    HEAD. A code task runs the test writer first, then the implementer, then a task review; a text task has one
    author and one reviewer. Tasks on the same file run one after the other.
-5. **Oracle tests lines.** You write them, as "The plan's form" says. Update a line with each corrected test, and
-   every line whose paths a later oracle commit touches.
+5. **Oracle tests lines.** You write them, as `specs/process/README.md`, "The plan's form", says.
 6. **Merges and gates.** Hand the merger the task merges, the feature gate, and `./x mutants`, so their output
    stays out of your context. Then run the feature review with fresh reviewers and the merger's results as input.
 7. **The cheaper implementer's trial.** Per task, record the model, the gate failures, and the review findings; a
