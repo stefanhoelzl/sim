@@ -9,7 +9,7 @@ edits a file before feature 4 has ended (the lead's word); until then only this 
 
 ## State
 - Next step: task 7 (implementer f5-t7) and task 6 (author f5-t6), from 7ff; then the rest in the order below.
-- Running agents: none.
+- Running agents: task 7 implementer (Opus, worktree f5-t7), task 6 author (worktree f5-t6), both from d9d9d8980.
 - Tasks done: none.
 - Base of the feature gate: c14e88266 (the branch when feature 4 ended).
 
@@ -329,6 +329,7 @@ specs/planned/process-tooling/cleanup.md`. The feature gate: `--tier feature --b
 ## Trial of the cheaper implementer
 | Task | Model | Gate failures | Review findings |
 |---|---|---|---|
+| 7 | Opus (plan) | | |
 
 ## Fixes and their sizes
 - Read 1 (67035d095), 9 findings: large: the link check reads only docs files, so the backlog's and
