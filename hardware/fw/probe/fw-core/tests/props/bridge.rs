@@ -95,6 +95,10 @@ pub(crate) fn run<'t>(
 }
 
 /// The output of `fut`, which ends at its first poll.
+#[expect(
+    clippy::panic,
+    reason = "a test helper: an op that waits fails the property"
+)]
 fn at_once<F: Future>(fut: F) -> F::Output {
     let mut fut = pin!(fut);
     let Poll::Ready(output) = fut.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {

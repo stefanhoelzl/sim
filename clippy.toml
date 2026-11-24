@@ -19,6 +19,7 @@ disallowed-methods = [
 ]
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+allow-panic-in-tests = true
 
 # Complexity limits (specs/architecture/coding-guidelines.md, "Simple over clever"). The lints are errors via
 # [workspace.lints.clippy]; exceptions only via #[expect(clippy::..., reason = "...")].

@@ -29,8 +29,11 @@ impl Link {
             match self.endpoints.out.read(&mut self.packet).await {
                 Ok(len) => return len,
                 Err(EndpointError::Disabled) => self.endpoints.out.wait_enabled().await,
+                #[expect(
+                    clippy::unreachable,
+                    reason = "invariant-not-enforced: fw-packet-fits (`packet` has the bridge endpoint's packet size)"
+                )]
                 Err(EndpointError::BufferOverflow) => {
-                    // invariant-not-enforced: fw-packet-fits (`packet` has the bridge endpoint's packet size)
                     unreachable!("a bulk OUT packet fits `packet`")
                 }
             }

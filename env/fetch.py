@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Download every [[download]] in env/versions.toml into the download cache and verify SHA-256.
+"""Download every [[download]] in env/versions.toml, or those the arguments name, into the download cache and verify
+SHA-256.
 
 Each artifact lands in its own directory: <cache>/dl/<name>-<version>/<file>. Nothing is executed here.
 """
@@ -39,8 +40,12 @@ def fetch(item):
 
 def main():
     versions = tomllib.loads((ROOT / "versions.toml").read_text())
+    names = sys.argv[1:]
+    if unknown := sorted(set(names) - {item["name"] for item in versions["download"]}):
+        sys.exit(f"fetch: no download {unknown[0]} in versions.toml")
     for item in versions["download"]:
-        fetch(item)
+        if not names or item["name"] in names:
+            fetch(item)
     print(CACHE)
 
 

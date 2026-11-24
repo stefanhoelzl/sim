@@ -11,19 +11,19 @@ reference configuration. Adding a core, a peripheral, or a board adds tests in i
 same. The tests belong to the development harness, not to the product.
 
 ```text
- layer                what runs                              oracle                     gate statement
+ layer                what runs                              oracle                     in ./x gate
  ─────────────────────────────────────────────────────────────────────────────────────────────
- L0 unit              Rust tests per module, property and    the test's own assertions  2, 4, 9
+ L0 unit              Rust tests per module, property and    the test's own assertions  yes
                       compile tests, doctests
- L1 instructions      one instruction from a given state     two instruction oracles;   4
+ L1 instructions      one instruction from a given state     two instruction oracles;   yes
                       (stored vectors, replayed)             hardware where they differ
- L2 core, exceptions  core and machine tests, the core       the architecture           4; 3
-                      vendor's validation suite              pseudocode; the suite
- L3 peripherals       register stimulus on one model,        the requirement spec       4
+ L2 core, exceptions  core and machine tests, the core       the architecture           yes
+                      vendor's validation suite              pseudocode; the suite      later
+ L3 peripherals       register stimulus on one model,        the requirement spec       yes
                       no firmware, exact timing
- L4 firmware          corpus images on a board binary        the image's pass criteria  3
- L5 system            every test firmware in every engine    the reference              2, 4; 5
-                      configuration, split runs, snapshots;  configuration; the speed
+ L4 firmware          corpus images on a board binary        the image's pass criteria  first board
+ L5 system            every test firmware in every engine    the reference              yes
+                      configuration, split runs, snapshots;  configuration; the speed   speed later
                       perf runners                           baseline
 
  L1 vector generator ──► oracle 1 ─┐
@@ -34,6 +34,8 @@ same. The tests belong to the development harness, not to the product.
                                                   hardware-capture queue
                                                     ──► hardware capture
 ```
+
+A check marked "later" in the table joins the gate with the first code it checks.
 
 ## Concepts
 - **Test layers**: the six layers L0 to L5 of the table, each a kind of test with its own oracle.
@@ -60,8 +62,8 @@ same. The tests belong to the development harness, not to the product.
 
 ## How it works
 ### L0, unit
-Rust tests per module. The gate runs the unit tests once, under coverage (statement 4), the property and compile
-tests under statement 2, and the doctests under statement 9. See [the gate](../process/README.md#the-gate).
+Rust tests per module. The gate runs the unit tests once, under coverage, then the property and compile tests and the
+doctests. See [the gate](../process/README.md#the-gate).
 - Every rule has a test of its class: a runtime rule a unit test, a compile-time rule a compile test. Property
   tests are additional, never a substitute; code reached only by a property test counts as uncovered.
 - The JIT backend and generated code are also covered by differential (L1) and property tests.
@@ -82,8 +84,8 @@ tests under statement 2, and the doctests under statement 9. See [the gate](../p
 - A core's exception logic follows the architecture's pseudocode one to one and keeps its function names, so a
   reviewer reads it line by line against the specification.
 - The core's and the machine's tests exercise exception entry, return, tail chaining, floating point, and faults.
-- The core vendor's validation suite runs in gate statement 3 on a machine with the memory map it's built for; its
-  report is the verdict.
+- The core vendor's validation suite joins the gate with the first core and runs on a machine with the memory
+  map it's built for; its report is the verdict.
 
 ### L3, a peripheral
 - The tests of a peripheral model are the requirement tests of its spec: register stimulus scripts with no firmware
@@ -93,7 +95,7 @@ tests under statement 2, and the doctests under statement 9. See [the gate](../p
   through the test machine.
 
 ### L4, a board
-Gate statement 3 runs the corpus images on a board binary with a simulated-time budget. The verdict is one of two:
+With the first board, the gate runs the corpus images on a board binary with a simulated-time budget. The verdict is one of two:
 - the semihosting console, compared with the pass criteria of the image's corpus manifest entry;
 - for an image that prints nothing, what it drives on its indication pins, the clock it reached, and the core's
   end state (not locked up, not in a fault handler).
@@ -104,8 +106,8 @@ Gate statement 3 runs the corpus images on a board binary with a simulated-time 
   counters.
 - A run split into slices with absolute ends leaves the same state as one long run; a replay of the logged host
   inputs gives the same run (determinism).
-- Gate statement 5 compares callgrind instruction counts per iteration of the perf runners with
-  the committed baseline `tools/gate/perf-baseline.json`; see [the gate](../process/README.md#the-gate).
+- With the first hot path, the gate compares callgrind instruction counts per iteration of the perf runners with a
+  committed baseline.
 
 ### Where each change gets its tests
 - Every code change: layer L0.
@@ -118,21 +120,17 @@ Gate statement 3 runs the corpus images on a board binary with a simulated-time 
   checks that each one fails.
 
 ### Mutation testing
-- `./x mutants --base <ref>` mutates the Rust code changed since the ref (`cargo-mutants --in-diff`), one run per
-  mutant group in scope, and runs the unit tests against each mutant. A mutant counts as caught by any test of its
-  group's test packages in the `mutant-groups` of the workspace data (`[workspace.metadata.gate]` in the
-  `Cargo.toml` of the workspace), which include the downstream requirement tests. A hang counts as caught: each
-  mutant has three times the baseline test time.
+- `./x mutants --base <ref>` runs `cargo-mutants --in-diff` on the Rust code changed since the ref, once per mutant
+  group of the workspace data (`mutant-groups` in `[workspace.metadata.gate]` of the `Cargo.toml` of the workspace). A
+  mutant counts as caught by any test of its group's test packages, which include the downstream requirement tests;
+  cargo-mutants' own timeout decides a hang.
 - Scope: the mutant groups the workspace data names. The execution, machine, and front-end crates are in no group,
   because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
   check cover them.
-- The run builds in a copy under `target/mutants/`, so the source tree and its build stay untouched. The result is
-  `target/mutants/<HEAD tree>.json`, one line per survivor and a summary line, keyed by file and a hash of the
-  mutation, so a key survives a rebase.
-- A run takes at most 30 minutes per change; past that, a fixed sample seeded by the HEAD tree runs, and the result
-  says "sampled."
-- It runs at the feature's end and at the milestone's end, before their review; it's review input, not a
-  gate. The reviewer judges each survivor: a missing test goes back to the implementer, and an equivalent mutant
+- The run builds in a copy under `target/mutants/`, so the source tree and its build stay untouched; the output
+  per group is cargo-mutants' own, and the command prints one line per group with the path of its missed list.
+- It runs once per milestone, at its last feature, before the diff read; it's review input, not a gate. The
+  reviewer judges each survivor: a missing test goes back to the author, and an equivalent mutant
   needs a sentence in the verdict. A survivor that isn't equivalent and that only an oracle test could catch
   becomes a backlog item for the spec pipeline.
 

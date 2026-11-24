@@ -79,7 +79,7 @@ depending on the wiring's capacitance. So the step covers I2C1, `PinAssign`, pro
 
 `fw-host-cli` runs with a timeout in its own process group. When its output ends, `hw.py` waits for its exit code up
 to a timeout; when it hangs or `hw.py` exits, `hw.py` kills the group. The first divergence and a short context go
-to the terminal; the full logs go to `target/fw/hw-test/`. The implementer runs it during implementation, on a NUCLEO
+to the terminal; the full logs go to `target/fw/hw-test/`. The author runs it while working, on a NUCLEO
 until the capture board exists; it's a development tool, not a step of the gate or of the reviews.
 
 ## Wiring a NUCLEO-U575ZI-Q

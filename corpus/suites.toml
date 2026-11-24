@@ -1,7 +1,7 @@
 # Firmware test suites, pinned upstream (never modified locally; adjustments live in corpus/overlays/).
 # Built inside the pinned environment and cached under /cache/corpus/<cache-key>/ (key = suite rev + build
 # config + env image tag). Agents only read the cache; rebuilds happen only via a version-bump work item.
-# A build failure fails the corpus build and gate statement 3 unless its suite lists it:
+# A build failure fails the corpus build unless its suite lists it:
 #   expected_failures = [{ name = "<test>", reason = "<why it cannot build>" }]
 # No suite lists one today.
 

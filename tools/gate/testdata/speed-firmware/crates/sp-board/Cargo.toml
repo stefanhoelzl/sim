@@ -1,7 +1,0 @@
-[package]
-name = "sp-board"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-sp-app = { path = "../sp-app" }

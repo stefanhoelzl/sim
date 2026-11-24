@@ -1,7 +1,0 @@
-[package]
-name = "fx-cli"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-fx-proto = { workspace = true }

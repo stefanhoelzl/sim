@@ -37,18 +37,18 @@ file wins. Each rule names its check: (V) Vale, (G) another gate check, (R) the 
 
 Process docs (`specs/process/`, skills, and agents) follow the design kind, with roles as the actors. Generated
 pages (the CLI reference, the hardware matrix, the layer diagram, and benchmark tables) are never edited by hand;
-the gate compares them with their generator's output (statement 6). (G)
+a check compares them with their generator's output once the first generator exists. (R)
 
 ## Structure
 - Order a file from easy to complex: the header lines (`Status:` in planned designs only, `Crates:`,
   `Read first:`), one paragraph that says what it is and why, the picture, then concepts, how it works, details
   and edge cases, guarantees, performance, limits, and decisions. Leave out a section with nothing in it. (R)
 - A design in `specs/architecture/` names every crate it describes in its `Crates:` line. (R)
-- Write one topic per file, about ten minutes of reading. Split a file over about 400 lines; the check warns. (G, R)
+- Write one topic per file, about ten minutes of reading. Split a file over about 400 lines. (R)
 - Name a file after its topic, without numbers. (R)
 - Every docs directory has a `README.md`: an overview, the reading order, and one line per file.
-  `specs/README.md` also has the system overview and the reading paths. The README check confirms that it
-  lists every file and that every entry exists. (G)
+  `specs/README.md` also has the system overview and the reading paths. The reviewer confirms that it
+  lists every file and that every entry exists. (R)
 - List decisions last, each with its reason in one line: "One thread per machine. Why: determinism by
   construction." (R)
 - A renamed heading breaks the links to it; the link check finds them. (G)
@@ -59,7 +59,7 @@ the gate compares them with their generator's output (statement 6). (G)
 - Draw in a `text` code block, at most 100 columns wide, so that Markdown and rustdoc show it unchanged and
   rustdoc does not run it. (R)
 - Use printable ASCII, the box-drawing characters `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼`, and the arrows `► ◄ ▲ ▼`; no
-  other character, so that no symbol renders as an emoji. (G)
+  other character, so that no symbol renders as an emoji. (R)
 - Label each box with its term or code name, and explain every box in the text. (R)
 
 ```text
@@ -77,9 +77,7 @@ the gate compares them with their generator's output (statement 6). (G)
 - Design that concerns one crate lives in that crate's rustdoc. The crate-level text is `crates/<crate>/README.md`,
   included with `#![doc = include_str!("../README.md")]`. A module's design is its `//!` comment, or a Markdown
   file next to the module, included the same way. (R)
-- Examples in rustdoc are doctests, and the gate runs them. Rust examples in `specs/` and `docs/` outside
-  `specs/planned/` run as doctests of the crate that the workspace data names (`doc-examples` in
-  `[workspace.metadata.gate]` of the workspace's `Cargo.toml`). (G)
+- Examples in rustdoc are doctests, and the gate runs them. (G)
 
 ## Requirements in EARS
 - A requirement states one behavior. Each sentence has one "shall" and one of these forms: (R)
@@ -94,7 +92,7 @@ the gate compares them with their generator's output (statement 6). (G)
   the text, then `Cite:` with the document, revision, section, and page. Dates go to the decision log. (R)
 
 ## Who checks what
-- Vale runs as gate statement 12, with its settings per directory in `.vale.ini`; every rule it runs
-  is an error. A directory joins once it is rewritten.
-- The gate also runs the README check, the diagram check, the link check, and the doctests.
+- Vale runs in `./x gate`, with its settings per directory in `.vale.ini`; every rule it runs is an error. A
+  directory joins once it is rewritten.
+- The gate also runs the link check and the doctests.
 - The reviewer checks every rule marked (R), and reads each diagram against its text.

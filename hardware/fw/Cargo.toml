@@ -1,5 +1,5 @@
 # The driver-module firmware (README.md): a Cargo workspace of its own, so that embassy's dependency tree stays out of
-# the simulator's Cargo.lock and layer rules. The `[workspace]` table keeps Cargo from walking up to the root manifest.
+# the simulator's Cargo.lock. The `[workspace]` table keeps Cargo from walking up to the root manifest.
 [workspace]
 resolver = "3"
 members = [
@@ -11,7 +11,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
 
-# The gate's data of this workspace (specs/planned/process-tooling/gate-tiers.md, "Workspace data"; tools/gate/workspace.py).
+# The data `./x gate`, `./x check`, and `./x mutants` read of this workspace (tools/gate/workspace.py).
 # The firmware binaries build for thumbv8m.main-none-eabihf only. They and the host binary are outside coverage (the
 # README's "Limits"): the firmware binaries run only on hardware, and the host binary holds only the nusb adapter, the
 # probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests.
@@ -19,11 +19,6 @@ rust-version = "1.99"
 target = "thumbv8m.main-none-eabihf"
 target-only = ["fw", "fw-target-test"]
 coverage-exempt = ["fw", "fw-target-test", "fw-host-cli"]
-
-# The docs these crates include from outside their directories.
-[workspace.metadata.gate.inputs]
-fw-core = ["hardware/fw/README.md"]
-fw-host = ["hardware/fw/host/README.md"]
 
 # The crate groups of `./x mutants`: one run per group mutates its crates and counts a mutant killed by any test of its
 # test packages. fw-protocol, fw-core, and fw-host hold every decision of the firmware and its host side, and the tests
@@ -60,6 +55,10 @@ trivial_numeric_casts = "deny"
 all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "deny"
+# A panic in product code (panic!, unreachable!, unwrap, expect) is an `#[expect]` whose reason names its invariant:
+# `invariant-not-enforced: <id> (...)`.
+panic = "deny"
+unreachable = "deny"
 expect_used = "deny"
 dbg_macro = "deny"
 # Lint exceptions are `#[expect(.., reason = "..")]`, never `#[allow]` (coding-guidelines.md, "Lints").
@@ -102,8 +101,8 @@ debug = true
 lto = "fat"
 codegen-units = 1
 
-# Property tests (gate statement 2), as in the root Cargo.toml: optimized, with the invariant checks active. Built with
-# `cargo nextest run --cargo-profile props`.
+# Property tests: optimized, with the invariant checks active. The gate builds them with
+# `cargo nextest run -P props --cargo-profile props`.
 [profile.props]
 inherits = "release"
 debug = false

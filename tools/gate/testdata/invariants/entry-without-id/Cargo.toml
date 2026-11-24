@@ -1,3 +1,0 @@
-# The workspace of this case: the invariants scan reads its product code by the workspace data (invariants.inputs).
-[workspace]
-members = ["crates/w"]

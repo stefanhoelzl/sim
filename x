@@ -3,66 +3,51 @@
 
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
-  ./x tools                            install the native tools (mold, nextest, vale, ...) into ~/.cache/sim-dev/bin,
-                                       Vale's styles and dictionaries into ~/.cache/sim-dev/vale, build Unicorn's
-                                       C library into ~/.cache/sim-dev/native/unicorn, and install the Arm GNU
-                                       toolchain and build QEMU and TestFloat into ~/.cache/sim-dev/native, their
-                                       programs linked from ~/.cache/sim-dev/bin
+  ./x tools                            install the native tools into ~/.cache/sim-dev: the pinned programs, Vale's
+                                       styles, Unicorn, the Arm GNU toolchain, QEMU, TestFloat, and the L1 tool l1
+                                       built from the tag legacy-final; programs linked from ~/.cache/sim-dev/bin
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
-  ./x gate --tier T [--base REF] --plan FILE...
-                                       the checks that must hold for a tree to land, natively in the scope of
-                                       ./x cargo; target/gate-summary.txt
+  ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
+  ./x gate                             every check a tree must pass to land; target/gate-summary.txt
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
-  ./x hook stop                        the Claude Code stop hook (tools/hooks/hooks.py): its input on stdin, its
-                                       decision on stdout; .claude/settings.json runs it
-  ./x merge MILESTONE_FILE             under the CodeHydra lock main-merge: bring origin/main in, run the gate's
-                                       milestone tier with --plan MILESTONE_FILE on that exact commit, and push it
-                                       to main as a fast-forward
-  ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the feature review
+  ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
+                                       missed mutant; target/mutants/
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
-  ./x vectors gen --class C --count N --seed S   L1: generate vectors, run Unicorn + QEMU, store agreeing ones
-  ./x vectors check                    L1: re-run all stored vectors on both oracles (oracle regression)
-  ./x vectors probe [--out FILE]       L1: oracle capability probes (FP, NOCP, stack limit)
-  ./x bench [--build] [OPTIONS]        competitor benchmark (legacy/tools/bench/README.md); --build: firmware only
+  ./x vectors ARGS                     the L1 tool l1 (gen, check, list, probe) on tests/vectors
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
-  ./x perf-baseline                    recapture tools/gate/perf-baseline.json, the speed baseline of the gate
 
 The image tag is a content hash of the environment definition (env/Containerfile, env/versions.toml,
-env/python-requirements.lock, env/fetch.py). Any checkout - including old branches and worktrees - computes
-its own tag and gets the matching image; it is built only if missing.
+env/python-requirements.lock, env/fetch.py). Any checkout computes its own tag and gets the matching image; it is
+built only if missing.
 """
-import contextlib, fcntl, hashlib, json, math, os, pathlib, re, select, shlex, shutil, signal, subprocess, sys, tarfile
+import contextlib, fcntl, hashlib, json, math, os, pathlib, select, shlex, shutil, signal, subprocess, sys, tarfile
 import tempfile, time, tomllib, zipfile
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "tools/gate"))  # for the imports of mutants_run and perf_baseline_run
+sys.dont_write_bytecode = True  # no __pycache__ in the tree from the imports of tools/gate
+sys.path.insert(0, str(ROOT / "tools/gate"))  # for the import of mutants_run
 ENV_FILES = ["env/Containerfile", "env/versions.toml", "env/python-requirements.lock", "env/fetch.py"]
 CACHE = pathlib.Path.home() / ".cache" / "sim-dev"
 IMAGE = "localhost/sim-env"
-BENCH_MEMORY = "8g"  # fixed memory limit of the benchmark container
-TOOL_TEST_TIMEOUT = 3600  # seconds, of the tool tests of one directory
-GIT_TIMEOUT = 600  # seconds, of each git command of `./x merge` (a fetch or push talks to the remote)
-COMMIT_ID = re.compile(r"[0-9a-f]{40}")
+TOOL_TEST_TIMEOUT = 300  # seconds, of the tool tests of one directory
 # The worktree's target/ is mounted here and is every build's CARGO_TARGET_DIR: build state naming the target
 # directory (CMake caches, generated sources, OUT_DIR paths in binaries) and the perf binaries are then the same in
 # every worktree.
 TARGET = "/target"
 
 
-def tag(root=None):
-    """The image tag of the environment definition of the tree `root` (this checkout when None): a content hash of
-    ENV_FILES."""
-    root = ROOT if root is None else pathlib.Path(root)
+def tag():
+    """The image tag of this checkout's environment definition: a content hash of ENV_FILES."""
     h = hashlib.sha256()
     for f in ENV_FILES:
-        h.update(f.encode() + b"\0" + (root / f).read_bytes() + b"\0")
+        h.update(f.encode() + b"\0" + (ROOT / f).read_bytes() + b"\0")
     return h.hexdigest()[:16]
 
 
-def image(root=None):
-    """The image name of the tree `root` (this checkout when None); also the key of its firmware corpus."""
-    return f"{IMAGE}:{tag(root)}"
+def image():
+    """The image name of this checkout; also the key of its firmware corpus."""
+    return f"{IMAGE}:{tag()}"
 
 
 def build():
@@ -127,21 +112,16 @@ def polite_memory_bytes(meminfo="/proc/meminfo"):
     return total - host
 
 
-def run_in_env(argv, env=(), opts=(), share=True, low_priority=True):
-    sys.exit(run_in_env_code(argv, env, opts, share, low_priority))
+def run_in_env(argv, env=(), opts=()):
+    """Run argv in the dev container and exit with its exit code. See env_command."""
+    sys.exit(run_container(*env_command(argv, env, opts)))
 
 
-def run_in_env_code(argv, env=(), opts=(), share=True, low_priority=True):
-    """Run argv in the dev container; its exit code. See env_command."""
-    return run_container(*env_command(argv, env, opts, share, low_priority))
-
-
-def env_command(argv, env=(), opts=(), share=True, low_priority=True):
-    """(podman command, container name) of argv in the dev container. share: the container gets its share of the
-    machine (polite_memory_bytes, polite_cpus); low_priority: the processes run at the lowest CPU and I/O priority
-    (POLITE_PREFIX). Only the benchmark container opts out of both (it needs the whole machine), and `./x hw` out of the
-    priority (the tools' timeouts must not starve behind a gate)."""
-    mem = polite_memory_bytes() if share else None  # a small host refuses before anything starts
+def env_command(argv, env=(), opts=(), low_priority=True):
+    """(podman command, container name) of argv in the dev container, with its share of the machine
+    (polite_memory_bytes, polite_cpus). low_priority: the processes run at the lowest CPU and I/O priority
+    (POLITE_PREFIX); `./x hw` opts out (the tools' timeouts must not starve behind a gate)."""
+    mem = polite_memory_bytes()  # a small host refuses before anything starts
     ensure_image()
     (ROOT / "target").mkdir(exist_ok=True)  # bind mount source of TARGET
     (CACHE / "cache").mkdir(parents=True, exist_ok=True)
@@ -165,10 +145,9 @@ def env_command(argv, env=(), opts=(), share=True, low_priority=True):
             "-e", "SCCACHE_CACHE_SIZE=50G"]  # default 10 GiB evicts on a full cache
     for e in env:
         cmd += ["-e", e]
-    if share:
-        cmd += [f"--cpu-shares={CPU_SHARES}", f"--memory={mem}", f"--memory-swap={mem}"]  # no container swap
-        if not any(e.startswith("CARGO_BUILD_JOBS=") for e in env):
-            cmd += ["-e", f"CARGO_BUILD_JOBS={polite_cpus()}"]
+    cmd += [f"--cpu-shares={CPU_SHARES}", f"--memory={mem}", f"--memory-swap={mem}"]  # no container swap
+    if not any(e.startswith("CARGO_BUILD_JOBS=") for e in env):
+        cmd += ["-e", f"CARGO_BUILD_JOBS={polite_cpus()}"]
     cmd.append(image())
     cmd += (POLITE_PREFIX if low_priority else []) + (argv or ["bash"])
     return cmd, name
@@ -177,12 +156,11 @@ def env_command(argv, env=(), opts=(), share=True, low_priority=True):
 CLIENT_END_TIMEOUT = 5  # seconds the client process has after SIGTERM before SIGKILL
 
 
-def run_container(cmd, name, relay=None, stop=None, env=None):
-    """Run the podman command, or with `name` None another command (`./x merge`'s `ch`); if this client is terminated
-    (SIGTERM, SIGINT, SIGHUP) or fails, call STOP, by default the removal of the container `name`, so that nothing
-    keeps running without a client, then end the process: SIGTERM, and SIGKILL after CLIENT_END_TIMEOUT. relay: called
-    with the process, its stderr a pipe, until the pipe's end; without it, the command writes to this stderr. env: the
-    command's environment (this process's by default). Returns the exit code."""
+def run_container(cmd, name, relay=None):
+    """Run the podman command; if this client is terminated (SIGTERM, SIGINT, SIGHUP) or fails, remove the container
+    `name`, so that nothing keeps running without a client, then end the process: SIGTERM, and SIGKILL after
+    CLIENT_END_TIMEOUT. relay: called with the process, its stderr a pipe, until the pipe's end; without it, the command
+    writes to this stderr. Returns the exit code."""
     def remove():
         subprocess.run(["podman", "rm", "-f", "-t", "0", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=60)
@@ -192,14 +170,14 @@ def run_container(cmd, name, relay=None, stop=None, env=None):
 
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, on_signal)
-    proc = subprocess.Popen(cmd, stderr=subprocess.PIPE if relay else None, env=env)
+    proc = subprocess.Popen(cmd, stderr=subprocess.PIPE if relay else None)
     try:
         if relay:
             relay(proc)
         return proc.wait()
     finally:
         if proc.poll() is None:  # leaving on a signal or an error: the container goes, then the podman client
-            (stop or remove)()
+            remove()
             proc.terminate()
             try:
                 proc.wait(timeout=CLIENT_END_TIMEOUT)
@@ -335,66 +313,79 @@ def dir_lock(dest, what):
         yield
 
 
-# The configure flags of Unicorn's C library: the targets oracle-unicorn enables (legacy/crates/oracle-unicorn/
-# Cargo.toml), the all-in-one static archive its build script links, installed with the .pc (both default from
+# The configure flags of Unicorn's C library: the targets the legacy oracle-unicorn enables, the all-in-one static
+# archive the unicorn-engine crate's build script links, installed with the .pc (both default from
 # PROJECT_IS_TOP_LEVEL, so they are explicit), no tests, and lib/ rather than GNUInstallDirs' lib64.
+UNICORN = "unicorn-engine"  # the download: the crate's source, which holds the C library's
 UNICORN_FLAGS = ["-DUNICORN_ARCH=arm;aarch64", "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_BUILD_TYPE=Release",
                  "-DUNICORN_INSTALL=ON", "-DUNICORN_LEGACY_STATIC_ARCHIVE=ON", "-DUNICORN_BUILD_TESTS=OFF",
                  "-DCMAKE_INSTALL_LIBDIR=lib"]
 UNICORN_PC = "lib/pkgconfig/unicorn.pc"
 
 
-def unicorn_version(lock):
-    """The version of the package `unicorn-engine` in the Cargo.lock at `lock`."""
-    versions = [p["version"] for p in tomllib.loads(pathlib.Path(lock).read_text()).get("package", [])
-                if p["name"] == "unicorn-engine"]
-    if len(versions) != 1:
-        sys.exit(f"x tools: {lock} holds {len(versions)} versions of unicorn-engine, not one")
-    return versions[0]
-
-
-def cargo_registry(environ=os.environ):
-    """The unpacked crate sources of cargo's home: CARGO_HOME of `environ` when set, else its default ~/.cargo."""
-    return pathlib.Path(environ.get("CARGO_HOME") or pathlib.Path.home() / ".cargo") / "registry/src"
-
-
-def unicorn_source(version, registry=None):
-    """The source directory of the crate unicorn-engine `version` in the cargo registry `registry` (None: the one
-    of cargo_registry)."""
-    registry = cargo_registry() if registry is None else registry
-    if found := sorted(pathlib.Path(registry).glob(f"*/unicorn-engine-{version}")):
-        return found[0]
-    sys.exit(f"x tools: no source of unicorn-engine {version} in {registry}; `./x cargo fetch` in legacy/ gets it")
-
-
-def build_unicorn(src, dest, version):
-    """Unicorn's C library `version` from its source `src`, static, installed into `dest` with its pkg-config file;
-    nothing when `dest` already holds that version. The new build replaces `dest` only once it is complete, and a
-    failed one leaves `dest` as it was; cmake's output goes to a log file next to `dest`. A second `./x tools` waits
-    for the lock `<dest>.lock` next to `dest`, then finds the version built and does nothing."""
-    dest = pathlib.Path(dest)
+def build_unicorn(dl, native):
+    """`./x tools`: Unicorn's C library, static, from the pinned source archive in `dl` into `native/unicorn/` with its
+    pkg-config file; nothing when it holds that version. The new build replaces the old only once complete; cmake's
+    output goes to a log file next to it."""
+    [archive], [d] = checked_downloads(dl, [UNICORN])
+    version, dest = d["version"], pathlib.Path(native).absolute() / "unicorn"
     with dir_lock(dest, "Unicorn"):
-        if not ((dest / UNICORN_PC).is_file() and (dest / "VERSION").is_file()
-                and (dest / "VERSION").read_text().strip() == version):
-            build_unicorn_locked(src, dest, version)
+        if stamped(dest, version, UNICORN_PC):
+            return
+        log = build_log(dest)
+        with scratch(dest, "new") as stage, scratch(dest, "build") as work, open(log, "w") as out:
+            print(f"building Unicorn {version} into {dest}; cmake's output: {log}", flush=True)
+            src = unpack_tar(UNICORN, archive, work / "src")
+            for step, args in (("configure", ["-S", src, "-B", work / "build", *UNICORN_FLAGS,
+                                              f"-DCMAKE_INSTALL_PREFIX={stage}"]),
+                               ("build", ["--build", work / "build", "--parallel", str(polite_cpus())]),
+                               ("install", ["--install", work / "build"])):
+                run_step("Unicorn", f"cmake {step}", ["cmake", *args], out, log)
+            pc = stage / UNICORN_PC
+            if not pc.is_file():
+                sys.exit(f"x tools: Unicorn: cmake --install wrote no {UNICORN_PC}, see {log}")
+            pc.write_text(pc.read_text().replace(str(stage), str(dest)))  # its libdir and includedir name the stage
+            (stage / "VERSION").write_text(f"{version}\n")
+            replace_dir(stage, dest)
 
 
-def build_unicorn_locked(src, dest, version):
-    """build_unicorn's build, once its lock is held."""
-    log = build_log(dest)
-    with scratch(dest, "new") as stage, scratch(dest, "build") as work, open(log, "w") as out:
-        print(f"building Unicorn {version} into {dest}; cmake's output: {log}", flush=True)
-        for step, args in (("configure", ["-S", str(src), "-B", str(work), *UNICORN_FLAGS,
-                                          f"-DCMAKE_INSTALL_PREFIX={stage}"]),
-                           ("build", ["--build", str(work), "--parallel", str(polite_cpus())]),
-                           ("install", ["--install", str(work)])):
-            run_step("Unicorn", f"cmake {step}", ["cmake", *args], out, log)
-        pc = stage / UNICORN_PC
-        if not pc.is_file():
-            sys.exit(f"x tools: Unicorn: cmake --install wrote no {UNICORN_PC}, see {log}")
-        pc.write_text(pc.read_text().replace(str(stage), str(dest)))  # its libdir and includedir name the stage
-        (stage / "VERSION").write_text(f"{version}\n")
-        replace_dir(stage, dest)
+L1_TAG = "legacy-final"  # the tag whose legacy workspace builds the L1 tool
+# What of the tag the build needs: the legacy workspace, and the toolchain and cargo settings at its root
+L1_PATHS = ["legacy", "rust-toolchain.toml", ".cargo"]
+
+
+def build_l1(native, bin_dir):
+    """`./x tools`: the L1 tool `l1` (crate oracle-unicorn of the legacy workspace) built once from the tag L1_TAG
+    against the Unicorn of build_unicorn, into `native/l1-<commit>/`, linked from `bin_dir`; nothing when that
+    commit's build is there. It builds in place (a crate's path is compiled into it), and VERSION is written last, so a
+    build that didn't finish is started over."""
+    r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{L1_TAG}^{{commit}}"], cwd=ROOT,
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        sys.exit(f"x tools: l1: no tag {L1_TAG} in this repository")
+    commit = r.stdout.strip()
+    dest = pathlib.Path(native).absolute() / f"l1-{commit[:12]}"
+    program = dest / "target/release/l1"
+    with dir_lock(dest, "l1"):
+        if not stamped(dest, commit, "target/release/l1"):
+            shutil.rmtree(dest, ignore_errors=True)
+            (dest / "src").mkdir(parents=True)
+            log = build_log(dest)
+            with open(log, "w") as out:
+                print(f"building l1 of {L1_TAG} into {dest}; the build's output: {log}", flush=True)
+                run_step("l1", "git archive", ["git", "archive", "--format=tar", "-o", dest / "src.tar", commit,
+                                               *L1_PATHS], out, log, cwd=ROOT)
+                with tarfile.open(dest / "src.tar") as tar:
+                    tar.extractall(dest / "src", filter="data")
+                (dest / "src.tar").unlink()
+                env = {**cargo_env(os.environ), "CARGO_TARGET_DIR": str(dest / "target"),
+                       "PKG_CONFIG_PATH": str(pathlib.Path(native).absolute() / "unicorn/lib/pkgconfig")}
+                run_step("l1", "cargo build", ["cargo", "build", "--release", "--locked", "-p", "oracle-unicorn",
+                                               "--bin", "l1"], out, log, cwd=dest / "src/legacy", env=env)
+            if not program.is_file():
+                sys.exit(f"x tools: l1: cargo build wrote no {program}, see {log}")
+            (dest / "VERSION").write_text(f"{commit}\n")
+        link_programs(bin_dir, [program])
 
 
 def build_log(dest):
@@ -413,12 +404,12 @@ def scratch(dest, kind):
         shutil.rmtree(path, ignore_errors=True)
 
 
-def run_step(what, step, argv, out, log, cwd=None):
-    """`argv` at the lowest priority in `cwd`, its output into the open file `out` (the file `log`); a failure ends
-    the process with one line naming `what`, the step, and the log."""
+def run_step(what, step, argv, out, log, cwd=None, env=None):
+    """`argv` at the lowest priority in `cwd` with the environment `env` (this one's by default), its output into the
+    open file `out` (the file `log`); a failure ends the process with one line naming `what`, the step, and the log."""
     out.flush()
     try:
-        code = subprocess.run([*POLITE_PREFIX, *map(str, argv)], cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
+        code = subprocess.run([*POLITE_PREFIX, *map(str, argv)], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
                               stderr=subprocess.STDOUT).returncode
     except OSError as e:
         sys.exit(f"x tools: {what}: {step}: {e.strerror or e}")
@@ -487,13 +478,13 @@ def link_programs(bin_dir, programs):
 
 
 ARM, QEMU, SOFTFLOAT, TESTFLOAT = "arm-gnu-toolchain", "qemu-src", "berkeley-softfloat", "berkeley-testfloat"
-# The Containerfile's configure flags of QEMU: Arm system emulation (the L1 oracle on mps2-an505, ./x bench), TCG
+# The Containerfile's configure flags of QEMU: Arm system emulation (the L1 oracle on mps2-an505), TCG
 # plugins, no docs, and no -Werror for a newer host compiler.
 QEMU_FLAGS = ["--target-list=arm-softmmu", "--enable-plugins", "--disable-docs", "--disable-werror"]
 QEMU_PROGRAM = "bin/qemu-system-arm"
 TESTFLOAT_PROGRAM = "bin/testfloat_gen"
 BERKELEY_BUILD = "build/Linux-x86_64-GCC"  # the build directory of SoftFloat and TestFloat for this host
-NATIVE_BUILDS = [ARM, QEMU, SOFTFLOAT, TESTFLOAT]  # the downloads of install_arm_toolchain, build_qemu, build_testfloat
+NATIVE_BUILDS = [ARM, QEMU, SOFTFLOAT, TESTFLOAT, UNICORN]  # the downloads of the native builds
 
 
 def checked_downloads(dl, names):
@@ -595,18 +586,6 @@ def replace_dir(new, path):
     shutil.rmtree(old, ignore_errors=True)
 
 
-def link_unicorn_pc(root, cache):
-    """Links `root`/target/native/pkgconfig/unicorn.pc, the directory the root .cargo/config.toml puts on
-    PKG_CONFIG_PATH for plain cargo and `./x cargo` alike, to the .pc of the native Unicorn in `cache`, once that is
-    built; a link to anything else is replaced. Without the cached .pc it changes nothing."""
-    pc = pathlib.Path(cache) / "native/unicorn" / UNICORN_PC
-    link = pathlib.Path(root) / "target/native/pkgconfig/unicorn.pc"
-    if not pc.is_file() or (link.is_symlink() and link.readlink() == pc):
-        return
-    link.parent.mkdir(parents=True, exist_ok=True)
-    replace_file(link, lambda tmp: tmp.symlink_to(pc))
-
-
 def cpu_weight(shares):
     """The cgroup v2 cpu.weight that crun gives a container with --cpu-shares=`shares` (crun's
     convert_shares_to_weight, a quadratic in log2: 2 -> 1, 1024 -> 100, 262144 -> 10000)."""
@@ -630,7 +609,8 @@ def cargo_command(argv, unit):
 
 
 def gate_command(args, unit):
-    """tools/gate/gate.py with `args` under uv in the scope `unit` (scope_command), as `./x cargo` runs cargo."""
+    """tools/gate/gate.py with `args` (none: the gate; `check`: the check) under uv in the scope `unit`
+    (scope_command), as `./x cargo` runs cargo."""
     return scope_command(["uv", "run", "--no-project", "--script", str(ROOT / "tools/gate/gate.py"), *args], unit)
 
 
@@ -670,7 +650,6 @@ def cargo_code(argv):
     """`./x cargo ARGS`: native cargo in a scope of its own (cargo_command); its exit code (scope_code)."""
     unit = new_unit("cargo")
     cmd = cargo_command(argv, unit)
-    link_unicorn_pc(ROOT, CACHE)
     return scope_code(cmd, unit, "cargo")
 
 
@@ -764,7 +743,7 @@ class StartTimeout(Exception):
 
 class StartRelay:
     """Passes the stderr of `ch lock run` through once the command started (its status file exists) and holds back
-    what came before: `ch`'s own error, which hw_code and merge_code turn into one line. Raises StartTimeout when the start takes
+    what came before: `ch`'s own error, which hw_code turns into one line. Raises StartTimeout when the start takes
     longer than LOCK_START_TIMEOUT, also when `ch` closes its stderr before the start and then neither exits nor starts
     the command. The deadline bounds only the start: once the status file exists, the command runs without a limit."""
     def __init__(self, started):
@@ -812,20 +791,20 @@ class StartRelay:
             return lines[-1]
 
 
-def gate_code(args=()):
-    """`./x gate ARGS`: tools/gate/gate.py with ARGS natively, in a scope of its own (gate_command); its exit code
-    (scope_code), with Unicorn's .pc linked as for `./x cargo` (link_unicorn_pc). The firmware check computes the
-    corpus key itself (checks/firmware.py)."""
+def gate_code(args, check=False):
+    """`./x gate` (`check` False) or `./x check` (True): tools/gate/gate.py natively, in a scope of its own
+    (gate_command); its exit code (scope_code). Neither takes an argument."""
+    if args:
+        print(f"x {'check' if check else 'gate'}: takes no argument", file=sys.stderr)
+        return 1
     unit = new_unit("gate")
-    link_unicorn_pc(ROOT, CACHE)
-    return scope_code(gate_command(list(args), unit), unit, "gate")
+    return scope_code(gate_command(["check"] if check else [], unit), unit, "check" if check else "gate")
 
 
 def tool_test_argvs(root, paths):
     """One unittest discovery per test location, each under uv: without PATHS every directory under ROOT/tools holding a
-    `test_*.py` outside any testdata/ directory (a test module may share its name with another directory's), with
-    PATHS each file as its directory and its name, each directory with `test_*.py`. A location whose directory holds
-    TEST_PACKAGES runs with those packages (test_packages). A path that doesn't exist is a one-line error, exit 1."""
+    `test_*.py` outside any testdata/ directory, with PATHS each file as its directory and its name, each directory with
+    `test_*.py`. A path that doesn't exist is a one-line error, exit 1."""
     if paths:
         resolved = [pathlib.Path(p).resolve() for p in paths]
         if missing := [p for p, r in zip(paths, resolved) if not r.exists()]:
@@ -835,28 +814,8 @@ def tool_test_argvs(root, paths):
         tools = pathlib.Path(root) / "tools"
         locations = [(d, "test_*.py") for d in sorted({p.parent for p in tools.rglob("test_*.py")
                                                          if "testdata" not in p.relative_to(tools).parts})]
-    return [["uv", "run", "--no-project", *test_packages(root, d), "python", "-B", "-m", "unittest", "discover",
-             "-s", str(d), "-p", pattern] for d, pattern in locations]
-
-
-TEST_PACKAGES = "test-packages.txt"  # in a tool test directory: the packages its tests import, one name per line
-PYTHON_LOCK = "env/python-requirements.lock"  # the pinned `name==version` of every package
-
-
-def test_packages(root, directory):
-    """The `--with name==version` options of the packages that TEST_PACKAGES in `directory` names (none without the
-    file), each at its version in the PYTHON_LOCK of the tree `root`; a name the lock lacks is a one-line error,
-    exit 1."""
-    listed = pathlib.Path(directory) / TEST_PACKAGES
-    if not listed.is_file():
-        return []
-    names = [n for line in listed.read_text().splitlines() if (n := line.split("#", 1)[0].strip())]
-    lock = (pathlib.Path(root) / PYTHON_LOCK).read_text().splitlines()
-    pins = {name.lower(): f"{name}=={version}" for line in lock if "==" in line
-            for name, version in [line.strip().split("==", 1)]}
-    if missing := [n for n in names if n.lower() not in pins]:
-        sys.exit(f"test-tools: {listed}: {missing[0]} is not pinned in {PYTHON_LOCK}")
-    return [option for n in names for option in ("--with", pins[n.lower()])]
+    return [["uv", "run", "--no-project", "python", "-B", "-m", "unittest", "discover", "-s", str(d), "-p", pattern]
+            for d, pattern in locations]
 
 
 def test_tools_code(paths):
@@ -865,278 +824,41 @@ def test_tools_code(paths):
     return 1 if run_tool_tests(tool_test_argvs(ROOT, paths), ROOT) else 0
 
 
-def run_tool_tests(argvs, cwd, out=None):
+def run_tool_tests(argvs, cwd):
     """The test directories (the `-s` of each argv of tool_test_argvs) whose run failed or timed out. Every argv runs
     in `cwd` to its end or to TOOL_TEST_TIMEOUT, in a session of its own, so a timeout kills its whole process group
-    (uv and the Python it starts). OUT: the open file that takes the output and the timeout lines (None: this
-    process's stdout and stderr)."""
+    (uv and the Python it starts)."""
     failed = []
     for argv in argvs:
         where = argv[argv.index("-s") + 1]
-        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
-                                stderr=None if out is None else subprocess.STDOUT, start_new_session=True)
+        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, start_new_session=True)
         try:
             if proc.wait(timeout=TOOL_TEST_TIMEOUT) != 0:
                 failed.append(where)
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
-            print(f"test-tools: {where}: timeout after {TOOL_TEST_TIMEOUT} s", file=sys.stderr if out is None else out,
-                  flush=True)
+            print(f"test-tools: {where}: timeout after {TOOL_TEST_TIMEOUT} s", file=sys.stderr, flush=True)
             failed.append(where)
     return failed
-
-
-STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
-
-
-def ignoring_signals(work):
-    """The result of WORK, run with STOP_SIGNALS ignored, so a second signal (the terminal's, `ch`'s forward, and
-    stop_merge_step's can all come) can't cut a clean-up short; the handlers before are back after it."""
-    previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in STOP_SIGNALS}
-    try:
-        return work()
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
-
-
-def merge(root, run_gate):
-    """The merge step of `./x merge`, run while `ch` holds MERGE_LOCK (merge_code): (exit code, one line). Brings
-    `origin/main` into the branch (a conflict refuses and leaves the branch as it was), runs the gate, and pushes as a
-    fast-forward exactly the commit the gate ran on, or nothing. Whatever ends it otherwise (a red gate, a refused push,
-    an exception such as the SystemExit of a signal) puts the branch back at the HEAD it had before (restore), so no
-    merge commit stays; only a HEAD someone else moved during the gate stays. Any git command that fails refuses: an
-    empty HEAD would push `:refs/heads/main`, which deletes main."""
-    def git(*args):
-        try:
-            return subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                  errors="replace", timeout=GIT_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            return subprocess.CompletedProcess(args, 124, "", f"timeout after {GIT_TIMEOUT} s")
-
-    def last_line(r):
-        lines = (r.stderr or r.stdout).strip().splitlines()
-        return lines[-1] if lines else f"exit {r.returncode}"
-
-    def tree():
-        """(HEAD, whether the tree is dirty), or (None, the refusal) when git cannot say."""
-        if (r := git("status", "--porcelain", "--untracked-files=normal")).returncode:
-            return None, f"merge refused: git status failed: {last_line(r)}"
-        dirty = r.stdout.strip() != ""
-        if (r := git("rev-parse", "HEAD")).returncode:
-            return None, f"merge refused: git rev-parse failed: {last_line(r)}"
-        head = r.stdout.strip()
-        if not COMMIT_ID.fullmatch(head):
-            return None, f"merge refused: HEAD is not a commit id: {head!r}"
-        return head, dirty
-
-    def bring_in_main():
-        """None once origin/main is in HEAD, else the refusal; a merge that stops on a conflict is aborted."""
-        if not (r := git("merge", "--no-edit", "origin/main")).returncode:
-            return None
-        if git("rev-parse", "--quiet", "--verify", "MERGE_HEAD").returncode:  # no merge in progress: nothing changed
-            return f"merge refused: git merge failed: {last_line(r)}"
-        if (a := git("merge", "--abort")).returncode:
-            return f"merge refused: origin/main does not merge cleanly, and git merge --abort failed: {last_line(a)}"
-        return f"merge refused: origin/main does not merge cleanly ({last_line(r)}); the branch is as it was"
-
-    def rev(name):
-        r = git("rev-parse", "--quiet", "--verify", f"{name}^{{commit}}")
-        return r.stdout.strip() if not r.returncode else None
-
-    def made_here(head, start, merged):
-        """Whether HEAD is START or what bringing origin/main in made of it: MERGED, or, when an interrupt came before
-        the step knew it, a merge commit on START or a fast-forward to origin/main."""
-        if head in (start, merged):
-            return True
-        return merged is None and (rev(f"{head}^1") == start or head == rev("origin/main"))
-
-    def restore(start, merged):
-        """Back to START, the HEAD before origin/main came in: a merge in progress is aborted and the merge commit goes
-        (`reset --keep`, which keeps an edit and refuses one it would lose). A HEAD the step didn't make (a commit
-        someone made meanwhile) stays. None, else the failure."""
-        if (head := rev("HEAD")) is None or not made_here(head, start, merged):
-            return f"HEAD moved to {head} during the merge, and the branch keeps it"
-        if rev("MERGE_HEAD") is not None and (r := git("merge", "--abort")).returncode:
-            return f"git merge --abort failed: {last_line(r)}"
-        if (r := git("reset", "--quiet", "--keep", start)).returncode:
-            return f"git reset --keep failed: {last_line(r)}"
-        return None
-
-    if (r := git("fetch", "origin")).returncode:
-        return 1, f"merge refused: fetch failed: {last_line(r)}"
-    start, dirty = tree()
-    if start is None:
-        return 1, dirty
-    if dirty:
-        return 1, "merge refused: uncommitted changes or untracked files"
-    kept, commit = False, None  # kept: pushed, or moved by someone else during the gate; commit: the merged HEAD
-    try:
-        if refusal := bring_in_main():
-            return 1, refusal
-        commit, dirty = tree()
-        if commit is None:
-            return 1, dirty
-        if code := run_gate():
-            return 1, f"merge refused: gate failed (exit {code}); nothing pushed"
-        head, dirty = tree()
-        if head is None:
-            return 1, dirty
-        if head != commit or dirty:
-            kept = True
-            return 1, "merge refused: HEAD moved or the tree went dirty during the gate; nothing pushed"
-        if (r := git("push", "origin", f"{commit}:refs/heads/main")).returncode:
-            return 1, f"merge refused: push failed: {last_line(r)}; ./x merge again"
-        kept = True
-        return 0, f"merged {commit}"
-    finally:
-        if not kept and (failure := ignoring_signals(lambda: restore(start, commit))):
-            print(f"x merge: the branch is not back at {start}: {failure}", file=sys.stderr, flush=True)
-
-
-MERGE_LOCK = "main-merge"  # the CodeHydra lock of every workspace's merge into main (R58)
-MERGE_STEP = "merge-step"  # x's internal command: the merge itself, which merge_code runs under MERGE_LOCK
-MERGE_LOCK_POLL = 5  # seconds between two tries while another workspace holds MERGE_LOCK (a `ch` call is cheap)
-MERGE_LOCK_TIMEOUT = 3 * 3600  # seconds of waiting for MERGE_LOCK, about one milestone gate of each waiting workspace
-LOCK_HELD = 5  # the exit code of `ch lock run --no-wait` while another workspace holds the lock
-MERGE_STATUS = "SIM_MERGE_STATUS"  # the environment variable of the merge step's status file: its token of the lock
-MERGE_STEP_STOP = 120  # seconds an interrupted merge step has to put the branch back
-
-
-def merge_code(argv):
-    """`./x merge MILESTONE_FILE`: the merge step (`x merge-step MILESTONE_FILE`, merge) under `ch lock run
-    MERGE_LOCK`, so main can't move from bringing it in to the push. While another workspace holds the lock, a line on
-    stderr names it and the holder, and the lock is tried again every MERGE_LOCK_POLL seconds up to MERGE_LOCK_TIMEOUT.
-    Its exit code; a refusal before the step runs is one line on stdout (`merge refused: ...`), a wrong call one line
-    on stderr."""
-    if len(argv) != 1:
-        print("x merge: usage: ./x merge MILESTONE_FILE", file=sys.stderr)
-        return 1
-    ch = shutil.which("ch")
-    if ch is None:
-        print(f"x merge: no `ch` on the host; ./x merge runs under the CodeHydra lock {MERGE_LOCK}", file=sys.stderr)
-        return 1
-    deadline, said = time.monotonic() + MERGE_LOCK_TIMEOUT, None
-    while True:
-        code, error = merge_locked_code(ch, argv[0])
-        if error is None:
-            return code
-        if code != LOCK_HELD:
-            print(f"merge refused: lock {MERGE_LOCK} not taken: {error}", flush=True)
-            return 1
-        if time.monotonic() + MERGE_LOCK_POLL > deadline:
-            print(f"merge refused: lock {MERGE_LOCK} still held after {MERGE_LOCK_TIMEOUT} s: {error}", flush=True)
-            return 1
-        if error != said:
-            print(f"x merge: waiting for lock {MERGE_LOCK}: {error}", file=sys.stderr, flush=True)
-            said = error
-        time.sleep(MERGE_LOCK_POLL)
-
-
-def merge_locked_code(ch, milestone):
-    """One try of the merge step under MERGE_LOCK: (its exit code, None) once it ran, else (ch's exit code, ch's error)
-    when `ch` did not start it. `ch` runs the step itself, with the path of a fresh status file in MERGE_STATUS (the
-    token without which the step refuses); the step writes its pid there when it starts and its exit code when it
-    ends. When this process is interrupted, the step gets SIGTERM and its end is awaited (stop_merge_step) before `ch`
-    is ended, so the lock is held until the branch is back."""
-    try:
-        (ROOT / "target").mkdir(exist_ok=True)
-    except OSError as e:  # for example target/ is a file
-        return 1, f"{e.filename}: {e.strerror or e}"
-    with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="merge-") as tmp:
-        status = pathlib.Path(tmp) / "status"
-        relay = StartRelay(status)
-        step = [sys.executable, str(ROOT / "x"), MERGE_STEP, milestone]
-        env = {**os.environ, MERGE_STATUS: str(status)}
-        try:
-            code = run_container([ch, "lock", "run", MERGE_LOCK, f"merge {milestone}", "--no-wait", "--", *step], None,
-                                 relay, stop=lambda: stop_merge_step(status), env=env)
-        except StartTimeout:
-            return 1, f"`ch lock run` did not start the merge within {LOCK_START_TIMEOUT} s"
-        if not status.exists():
-            return code, relay.ch_error()
-        relay.flush()
-        if len(words := status.read_text().split()) != 2:
-            print("merge refused: the merge step ended without an exit status", flush=True)
-            return 1, None
-        return int(words[1]), None
-
-
-def stop_merge_step(status):
-    """SIGTERM to the merge step whose pid the file STATUS holds, then wait up to MERGE_STEP_STOP for its exit code
-    there: the step puts the branch back before it ends (merge)."""
-    words = status.read_text().split() if status.exists() else []
-    if not words:
-        return
-    with contextlib.suppress(ProcessLookupError):  # gone already: nothing to stop
-        os.kill(int(words[0]), signal.SIGTERM)
-    deadline = time.monotonic() + MERGE_STEP_STOP
-    while len(status.read_text().split()) < 2 and time.monotonic() < deadline:
-        time.sleep(LOCK_START_POLL)
-
-
-def merge_step_code(milestone):
-    """`x merge-step MILESTONE_FILE`, the step merge_code runs under the lock: merge with the milestone gate, its line on
-    stdout, its exit code. Without MERGE_STATUS (a direct call, which holds no lock) one line and exit 1; the variable
-    only guards against calling the step by mistake, since anyone can set it. A signal ends it through SystemExit and
-    ignores the signals after it, so merge puts the branch back; the status file gets the exit code however it ends."""
-    if not (status := os.environ.get(MERGE_STATUS)):
-        print(f"merge refused: ./x {MERGE_STEP} runs only under ./x merge, which holds the lock {MERGE_LOCK}")
-        return 1
-    status = pathlib.Path(status)
-    write_status(status, f"{os.getpid()}\n")
-
-    def on_signal(signum, _frame):
-        for sig in STOP_SIGNALS:
-            signal.signal(sig, signal.SIG_IGN)
-        sys.exit(128 + signum)
-
-    for sig in STOP_SIGNALS:
-        signal.signal(sig, on_signal)
-    code = 1
-    try:
-        code, line = merge(ROOT, lambda: gate_code(["--tier", "milestone", "--plan", milestone]))
-        print(line, flush=True)
-    except SystemExit as e:
-        code = e.code if isinstance(e.code, int) else 1
-        raise
-    finally:
-        ignoring_signals(lambda: write_status(status, f"{os.getpid()}\n{code}\n"))
-    return code
-
-
-def write_status(status, text):
-    """TEXT into the status file STATUS in one step (a rename), so its reader never sees half of it."""
-    temporary = status.with_name(status.name + ".tmp")
-    temporary.write_text(text)
-    os.replace(temporary, status)
 
 
 PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'env/seccomp-perf.json'}", "--security-opt", "label=disable"]
 
 
-def bench(rest):
-    """Firmware build in the normal dev container; the benchmark itself in a container with a fixed memory
-    limit, no CPU quota, and a seccomp profile that additionally allows perf_event_open (only here). SELinux
-    labeling is disabled for this container: container_t may not open perf events."""
-    env = [f"SIM_ENV_IMAGE={image()}"]
-    if rest[:1] == ["--build"]:
-        run_in_env(["python3", "-I", str(ROOT / "legacy/bench/build.py"), *rest[1:]], env=env)
-    opts = ["--memory", BENCH_MEMORY, "--memory-swap", BENCH_MEMORY, *PERF_OPTS]
-    run_in_env(["python3", "-I", str(ROOT / "legacy/tools/bench/bench.py"), *rest], env=env, opts=opts, share=False, low_priority=False)
-
-
-def vectors_command(rest):
-    """The argv of `./x vectors ARGS`: the L1 tool `l1` of `oracle-unicorn`, a crate of the legacy workspace, through
-    its manifest, since the root has no Cargo.toml (the container mounts the repository at its own path)."""
-    return ["cargo", "run", "-q", "--manifest-path", str(ROOT / "legacy/Cargo.toml"), "-p", "oracle-unicorn",
-            "--bin", "l1", "--", *rest]
+def vectors_code(rest):
+    """`./x vectors ARGS`: the l1 that `./x tools` builds, natively in the repository's root (it reads and writes
+    tests/vectors there), with the native tools (QEMU) first on PATH; its exit code."""
+    l1 = CACHE / "bin/l1"
+    if not l1.exists():
+        print(f"x vectors: no {l1}; ./x tools builds it", file=sys.stderr)
+        return 1
+    return subprocess.run([str(l1), *rest], cwd=ROOT, env=cargo_env(os.environ)).returncode
 
 
 def perf_command(rest):
-    """(argv, podman opts) of `./x perf ARGS`: perf in the perf-enabled container of `./x bench` (seccomp profile that
-    allows perf_event_open, no SELinux label). A polite container; user-space events only (host
+    """(argv, podman opts) of `./x perf ARGS`: perf in the perf-enabled container (a seccomp profile that allows
+    perf_event_open, no SELinux label). A polite container; user-space events only (host
     perf_event_paranoid = 2)."""
     if not rest:
         sys.exit("usage: ./x perf stat|record|report|annotate|... ARGS (perf in the container; user-space events, e.g. -e instructions:u)")
@@ -1148,35 +870,6 @@ def mutants_run(rest):
     its exit code."""
     import mutants  # noqa: E402 (loaded when used)
     return mutants.main(rest)
-
-
-def perf_baseline_run():
-    """`./x perf-baseline`: tools/gate/cgprofile.py's capture of the speed baseline, in this process."""
-    import cgprofile  # noqa: E402 (loaded when used)
-    cgprofile.main(["--write-baseline"])
-
-
-def hook_code(rest):
-    """`./x hook NAME`: tools/hooks/hooks.py in this process, the hook input on stdin (undecodable bytes replaced, so
-    the hook fails open on them); its outputs, and its exit code."""
-    sys.path.insert(0, str(ROOT / "tools/hooks"))
-    import hooks  # noqa: E402 (loaded when used)
-    code, out, err = hooks.run(rest, sys.stdin.buffer.read().decode(errors="replace"))
-    write_quietly(sys.stderr, err)
-    write_quietly(sys.stdout, out)
-    return code
-
-
-def write_quietly(stream, text):
-    """Write TEXT to STREAM and flush it. A closed pipe ends the writing quietly: the null device takes the stream's
-    file descriptor, so the flush at the exit succeeds (tooling guidelines)."""
-    try:
-        stream.write(text)
-        stream.flush()
-    except BrokenPipeError:
-        devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull, stream.fileno())
-        os.close(devnull)
 
 
 def main():
@@ -1195,47 +888,38 @@ def main():
     elif cmd == "hw":
         sys.exit(hw_code(rest))
     elif cmd == "tools" and not rest:
-        bin_dir = CACHE / "bin"
-        version = unicorn_version(ROOT / "legacy/Cargo.lock")  # a missing source refuses before the first change
-        src = unicorn_source(version)
-        dl, native = CACHE / "dl", CACHE / "native"
-        # every download is checked before the first change, so a bad one leaves the cache as it was; Vale's home
-        # first, as install_vale_home runs first
+        bin_dir, dl, native = CACHE / "bin", CACHE / "dl", CACHE / "native"
         versions = ROOT / "env/versions.toml"
-        for d in [*vale_home_downloads(versions), *native_tools(versions), *downloads(versions, NATIVE_BUILDS)]:
+        names = [*VALE_HOME_DOWNLOADS, *NATIVE_TOOLS, *NATIVE_BUILDS]
+        subprocess.run([sys.executable, "-I", str(ROOT / "env/fetch.py"), *names], check=True)
+        # every download is checked before the first change, so a bad one leaves the cache as it was
+        for d in downloads(versions, names):
             checked_download(dl, d)
         install_vale_home(dl, CACHE / "vale")
         print(f"installed Vale's styles and dictionaries into {CACHE / 'vale'}")
         print(f"installed into {bin_dir}: {' '.join(install_tools(dl, bin_dir))}")
-        build_unicorn(src, native / "unicorn", version)
+        build_unicorn(dl, native)
         for install in (install_arm_toolchain, build_qemu, build_testfloat):
             install(dl, native, bin_dir)
-        print(f"installed into {bin_dir}: arm-none-eabi-*, qemu-system-arm, testfloat_gen")
+        build_l1(native, bin_dir)
+        print(f"installed into {bin_dir}: arm-none-eabi-*, qemu-system-arm, testfloat_gen, l1")
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))
     elif cmd == "gate":
         sys.exit(gate_code(rest))
+    elif cmd == "check":
+        sys.exit(gate_code(rest, check=True))
     elif cmd == "test-tools":
         sys.exit(test_tools_code(rest))
-    elif cmd == "hook":
-        sys.exit(hook_code(rest))
-    elif cmd == "merge":
-        sys.exit(merge_code(rest))
-    elif cmd == MERGE_STEP and len(rest) == 1:
-        sys.exit(merge_step_code(rest[0]))
     elif cmd == "mutants":
         sys.exit(mutants_run(rest))
     elif cmd == "corpus":
         run_in_env(["python3", "-I", str(ROOT / "corpus/build.py"), *rest], env=[f"SIM_ENV_IMAGE={image()}"])
     elif cmd == "vectors":
-        run_in_env(vectors_command(rest))
-    elif cmd == "bench":
-        bench(rest)
+        sys.exit(vectors_code(rest))
     elif cmd == "perf":
         argv, opts = perf_command(rest)
         run_in_env(argv, opts=opts)
-    elif cmd == "perf-baseline":
-        perf_baseline_run()
     else:
         sys.exit(f"unknown command {cmd!r}; see ./x --help")
 

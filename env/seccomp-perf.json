@@ -1051,7 +1051,7 @@
 			],
 			"action": "SCMP_ACT_ALLOW",
 			"args": [],
-			"comment": "sim ./x bench only: user-space cycle/instruction counting of the simulator process (the host's perf_event_paranoid still applies)",
+			"comment": "sim ./x perf only: user-space cycle/instruction counting of the simulator process (the host's perf_event_paranoid still applies)",
 			"includes": {},
 			"excludes": {}
 		}

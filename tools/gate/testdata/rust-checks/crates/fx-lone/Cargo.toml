@@ -1,4 +1,0 @@
-[package]
-name = "fx-lone"
-version.workspace = true
-edition.workspace = true

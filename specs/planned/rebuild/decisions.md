@@ -2,16 +2,13 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. The milestone is done: five features, the milestone review (rounds ended under R42), and
-  the milestone gate (pass at f2111adc1, 187 s); not merged into main (R64). The tag legacy-final exists locally.
-  The design is five principles (principles.md, R44); the drafts,
-  spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
-  R46). The ten study/rebuild-* branches stay; their worktrees are removed.
-- Open questions for the human: what "start from scratch" covers (the process only, or the milestone's tooling too),
-  and what a lean process must achieve, measured how (R64). The merge into main waits.
-- Next step (R64): after the compaction, start from scratch with the human: re-derive the way of working from the
-  goal (a lean process) and the measurements in R64, before any further milestone. Nothing is running. The gate: `./x gate --tier T --base REF --plan FILE...`;
-  `./x merge MILESTONE_FILE` under the lock (R58). The process is specs/process/README.md.
+- Running agents: none. The design is five principles (principles.md, R44); the drafts, spikes, and facts are
+  evidence. The process-and-tooling milestone (R45, R46) is done; its process and most of its tooling are replaced by
+  R65. Not merged into main (R64). The tag legacy-final exists locally. The ten study/rebuild-* branches stay.
+- Open questions for the human: none; the merge into main waits for the human (MT-Q1).
+- Next step (R65): the lean process is in specs/process/README.md and the tooling change in
+  planned/lean/proposal.md, built as one commit; measure it with facts/session-timing.py from 2026-11-24 18:40 UTC,
+  then the human picks the next milestone.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
@@ -701,5 +698,14 @@
   4 400 of docs; 205 commits. The merge into main is not done (MT-Q1 stays open); the milestone's work stays on
   re-write as evidence. The timing script: facts/session-timing.py (run with the session's transcript directory and the
   milestone's start time).
+- R65 (human, 2026-11-24, starting over): start over covers the process and the tooling; the first trial is this
+  rewrite itself. Agreed: the lean process of specs/process/README.md (one author per feature, a design read and a
+  diff read of one round each, `./x check` while working and `./x gate` once, one commit per feature, the human
+  merges milestones with git) and the tooling of planned/lean/proposal.md. In the discussion: the gate checks the
+  product, not the tools (the tool tests took 151 s of the last 187 s gate); tools carry tests only for silent false
+  passes; Vale, `cargo deny`, `cargo machete`, and the doctests stay (each at most 3 s); mutation testing runs once
+  per milestone; Unicorn's version is pinned in env/versions.toml and the legacy `l1` tool is built once from the tag
+  legacy-final ("why not also use a cached version?"). The design read (one fresh reviewer, 10 findings) was folded
+  in without a second read.
 ## Open
 None.

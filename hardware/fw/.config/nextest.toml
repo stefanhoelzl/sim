@@ -1,24 +1,19 @@
-# The test classes of the firmware workspace, with the profile names of the root's .config/nextest.toml; the gate reads
-# both the same way (tools/gate/workspace.py `unit_filter`, tools/gate/checks/rust.py `tests_parts`) and checks both
-# (rust.py `nextest_configs`). Every member outside `coverage-exempt` of the workspace data (Cargo.toml) is a host crate
-# with tests, and each class runs over the host crates together: the target binaries run on their chips only, and the
-# host binary `fw-host-cli` has no tests (README "Limits").
-# Unit-test time limit as in the root: a unit test is terminated, so it fails, after 10 s. The unit tests are the
-# complement of the classes `props` and `compile` (workspace.py `unit_filter`).
+# The test classes of the firmware workspace. `./x gate` runs the unit tests (everything outside the classes `props`
+# and `compile`, tools/gate/workspace.py `unit_filter`) in the default profile and under llvm-cov, and each class in its
+# own profile; `./x check` and `./x mutants` run the unit tests. The classes run over the host crates: the target
+# binaries run on their chips only, and the host binary `fw-host-cli` has no tests (README "Limits").
+# Unit-test time limit: a unit test is terminated, so it fails, after 10 s.
 [profile.default]
 slow-timeout = { period = "10s", terminate-after = 1 }
-junit.path = "junit.xml"  # gate: what tells a test that hit its limit from a wrong result (gate.py, nextest_with_retry)
 
-# Property tests: the host crates' test binaries `tests/props/`, built in the props profile and not counted for coverage.
+# Property tests: the host crates' test binaries `tests/props/`, built in the props cargo profile and not counted for
+# coverage.
 [profile.props]
 slow-timeout = { period = "60s", terminate-after = 3 }
-junit.path = "junit.xml"
 default-filter = "binary(props)"
 
 # Compile tests (specs/architecture/testing.md "Concepts"): the host crates' test binaries `tests/compile/`, trybuild UI
-# tests.
-# They run uninstrumented under gate statement 2, not in the coverage run.
+# tests, uninstrumented, not in the coverage run.
 [profile.compile]
 slow-timeout = { period = "60s", terminate-after = 3 }
-junit.path = "junit.xml"
 default-filter = "binary(compile)"

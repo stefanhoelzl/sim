@@ -1,3 +1,0 @@
-# cargo-deny of the fixture's firmware workspace; the root workspace has none.
-[licenses]
-allow = ["MIT", "Apache-2.0"]

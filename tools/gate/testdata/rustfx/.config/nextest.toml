@@ -1,8 +1,0 @@
-# RUSTFX: the two test classes the mutation run leaves out (the unit tests are their complement), as in the
-# repository's .config/nextest.toml. The props class is fx-periph's `props_is_even`, the only test of `is_even`: its
-# mutants survive only because the run leaves the class out (rule G118c).
-[profile.props]
-default-filter = "test(/::props_/)"
-
-[profile.compile]
-default-filter = "test(/::compile_/)"

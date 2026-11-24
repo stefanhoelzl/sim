@@ -28,13 +28,14 @@ class, and everything firmware observes is exact against that time model and det
   - [planned/rebuild/](planned/rebuild/README.md): the rebuild's principles, decisions, and evidence
   - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and
     tooling milestone
+  - [planned/lean/](planned/lean/proposal.md): the lean process and tooling that replaced it (R65)
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
 - [process/](process/README.md): the process: how a change reaches main
 - [writing-style.md](writing-style.md): how to write every doc
 - [tooling-guidelines.md](tooling-guidelines.md): rules for the Python tools and `x`
-- [process/README.md#the-gate](process/README.md#the-gate): the gate, whose statement 5 is the speed check
+- [process/README.md#the-gate](process/README.md#the-gate): the gate and the fast check
 - [../env/README.md](../env/README.md): the pinned environment, the firmware corpus, and builds
 - [../hardware/fw/README.md](../hardware/fw/README.md): the driver-module firmware, the I2C and PIO bridge of the
   capture boards

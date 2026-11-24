@@ -71,10 +71,9 @@ Never drop a requirement because it's hard to test; flag it. Timing follows the
   A requirement test is a unit test. A sweep over many values is a property test, in addition.
 - Run the tests with `./x cargo`. Each must compile and fail on the skeleton; strengthen one that
   passes, or report why it can't fail. Every requirement has a test, and every test has a requirement.
-- Commit the spec, the skeleton, and the tests together on the branch before the implementer starts: in the
-  feature lead's worktree when it's free, else in the temporary worktree your brief names. The oracle paths are
-  the spec directory and the test files; the skeleton isn't one, since the implementer builds on it and may edit
-  it. The feature lead writes the task's `Oracle tests:` line from your commit and the oracle paths only.
+- Commit the spec, the skeleton, and the tests together in the feature's worktree before the author starts. The
+  oracle paths are the spec directory and the test files; the skeleton isn't one, since the author builds on it and
+  may edit it. The lead writes the design note's `Oracle tests:` line from your commit and the oracle paths only.
   Extraction directories stay out of the repository.
 
 ## A later behavior question
@@ -82,7 +81,7 @@ Your brief gives the question, the requirement or test, and the evidence, withou
 Decide against the sources. If the spec holds, say so and change nothing. If not, change only that requirement, its
 test, and any override, keep the requirement's intent, and record the old text, the new text, and the source in the
 peripheral's `decisions.md`. The corrected test is a commit of its own (coding guidelines, "No new debt", exit 2), so
-the feature lead updates the `Oracle tests:` line to it.
+the lead updates the `Oracle tests:` line to it.
 
 ## Report
 Under 25 lines: requirement counts (agreed, one-sided kept and dropped, decided, `HW-CHECK`), citations checked and

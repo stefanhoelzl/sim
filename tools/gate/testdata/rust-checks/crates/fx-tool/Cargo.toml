@@ -1,7 +1,0 @@
-[package]
-name = "fx-tool"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-fx-core = { workspace = true }

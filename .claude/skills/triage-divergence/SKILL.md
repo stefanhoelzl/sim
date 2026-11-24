@@ -28,11 +28,11 @@ Read first: [testing](../../../specs/architecture/testing.md), for the test laye
 | Class | Meaning | What happens |
 |---|---|---|
 | Model bug | The model contradicts the spec or source | Fix the model |
-| Test or spec defect | The expected value contradicts the cited source | A question to the feature lead, with the requirement ID and citation; a fresh reconciler decides; an oracle test stays unchanged until then |
+| Test or spec defect | The expected value contradicts the cited source | A question to the lead, with the requirement ID and citation; a fresh reconciler decides; an oracle test stays unchanged until then |
 | Oracle disagreement | Unicorn and QEMU disagree | A hardware capture decides: an entry in `specs/hardware/capture-queue.md` |
-| Harness defect | The harness or an oracle wrapper is wrong | Fix it if it is in the task's files; otherwise a backlog entry |
+| Harness defect | The harness or an oracle wrapper is wrong | Fix it if it is in the feature's files; otherwise a backlog entry |
 | Flaky | Results differ between runs | A backlog entry; a quarantine counts as a skip and needs the human |
-| Architecture gap | The interfaces cannot express it | Goes to the human, through the feature lead |
+| Architecture gap | The interfaces cannot express it | Goes to the human, through the lead |
 
 ## Avoid
 - Chasing the last divergence: later ones are usually consequences of the first.

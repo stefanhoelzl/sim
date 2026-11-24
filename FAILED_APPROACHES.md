@@ -1,7 +1,7 @@
 # Failed approaches
 
 An index of dead ends with their reasons: approaches tried and dropped, traps that cost a round, and rules learned
-from them. The feature lead and the spike agent read it before a design or a spike, and the reviewer of a design
+from them. The lead and the author read it before a design note or a spike, and the reviewer of a design
 checks that the design repeats no dead end listed here.
 
 Each entry is a bullet that starts with its tags; find the entries of an area with a grep for its tag, for example
@@ -72,6 +72,11 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   records against every clause, not only against the tool's conditions. (A-ws-accept-checks)
 
 ## Process, reviews, and agents
+- [process] [gate] [tooling] **A process and gate built ahead of the product.** The process-and-tooling milestone built
+  17,700 lines of Python tooling (12,400 of them tool tests), nine agent roles, gate tiers, and review rounds before
+  the rebuild had a crate. Reviews took the most agent time (82 reviewer agents), tools nearly half of it, and the
+  tool tests 151 s of a 187 s gate. Build a check with the first code it checks; one author per feature; one round
+  per read; test a tool only where its bug would pass something wrong silently. (R64, R65)
 - [process] **A branch claimed rebased but wasn't** (9 commits behind; the review hit a conflict). Before handing
   back, check `git merge-base --is-ancestor <base> HEAD` against the feature branch and say which head was used.
   (A-signal-path)

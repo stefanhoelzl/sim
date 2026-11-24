@@ -1,10 +1,5 @@
 [build]
-target-dir = "target/native"  # relative to this file's parent; the gate builds the root workspace here too (workspace.py)
-
-[env]
-# Unicorn's .pc for plain cargo and ./x cargo alike, a link that ./x cargo puts there (link_unicorn_pc in x): one
-# value for both, so unicorn-engine's build script doesn't rerun when a build switches between them.
-PKG_CONFIG_PATH = { value = "target/native/pkgconfig", relative = true }
+target-dir = "target/native"  # relative to this file's parent; the gate builds each workspace below it (workspace.py)
 
 [target.x86_64-unknown-linux-gnu]
 linker = "tools/linker/cc-mold"

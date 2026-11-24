@@ -1,7 +1,0 @@
-[package]
-name = "fx-tool"
-version.workspace = true
-edition.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-core2 = { package = "fx-core", path = "../fx-core" }

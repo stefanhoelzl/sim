@@ -1,6 +1,5 @@
 [toolchain]
 channel = "1.99.0"
 components = ["rustfmt", "clippy", "rust-src", "llvm-tools"]
-# The firmware target, and the five triples gate statement 1 type-checks on (env/versions.toml [rust] targets).
-targets = ["thumbv8m.main-none-eabihf", "x86_64-pc-windows-msvc", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu",
-           "aarch64-apple-darwin", "aarch64-pc-windows-msvc"]
+# The firmware target of hardware/fw.
+targets = ["thumbv8m.main-none-eabihf"]

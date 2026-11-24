@@ -51,10 +51,12 @@ Tests and coverage: see [testing](testing.md).
     enforced by types" (the invariant, why no type carries it, its exit, the tests that check it from outside),
     and at its site the reason `invariant-not-enforced: <id> …` on the check's own statement: as
     `#[expect(clippy::expect_used, reason = "…")]` (or `clippy::unwrap_used`) for an `expect` or `unwrap`, else as a
-    comment `// invariant-not-enforced: <id> …`. The same holds for `panic!` and `unreachable!`. A
+    `#[expect(clippy::panic, reason = "…")]` and likewise for `unreachable!`, `todo!`, and `unimplemented!`; for an
+    assertion macro, as a comment `// invariant-not-enforced: <id> …`. A
     compile-time check (a `const` assertion) is used only where no design without run-time cost rules the state
     out; it carries a comment `// compile-time: …` on its statement, and each new one needs the human's approval.
-    Gate statement 7 checks the reasons and both directions.
+    Clippy denies those lints and `allow_attributes_without_reason` in the gate; the reviewer checks the assertion
+    macros and that every reason names an entry and every entry a site.
   - Product code has no `cfg(debug_assertions)`.
   - No comparison logic for the product's own invariants in product code, under any switch (`cfg(debug_assertions)`,
     a debug or audit mode): a run-time switch is a debug check by another name. Oracles are tests: they compare
@@ -85,14 +87,14 @@ Tests and coverage: see [testing](testing.md).
 - **No new debt:** what a change leaves imperfect inside its own files and scope gets its fix in that change, not
   reported as debt. Three exits only, each with its reason:
   - (1) **decision:** it needs a human decision, which goes to the human when caught and into the plan's open
-    questions; the task waits only if the fix changes its design;
+    questions; the feature waits only if the fix changes its design;
   - (2) **accepted spec or test:** it needs a change to an accepted peripheral spec or test, test vectors, golden
-    outputs, or a register override; the implementer reports it, and a fresh reconciler decides;
-  - (3) **outside scope:** it lies outside the task's files or scope; it leaves the change only with a backlog item
+    outputs, or a register override; the author reports it, and a fresh reconciler decides;
+  - (3) **outside scope:** it lies outside the feature's files or scope; it leaves the change only with a backlog item
     in the file of the milestone that needs it in `specs/backlog/`, under the `## Topic:` its work belongs to, or a
     new topic; the feature that takes the topic owns it ([backlog](../process/README.md#backlog)).
 
-  Every implementer report lists what it leaves over (explicitly "none" if nothing); each line names
+  Every author report lists what it leaves over (explicitly "none" if nothing); each line names
   its exit. The reviewer turns every in-scope shortcut into a finding, rejects unreported design debt even when the
   gate is green, and rejects exit-3 debt without its backlog item or under a topic its work doesn't belong to.
 - **Simple over clever (complexity limits):** the simplest design that meets the requirement; no speculative
@@ -106,7 +108,7 @@ Tests and coverage: see [testing](testing.md).
   flag inner `#![allow]`: use `#![expect]` there too.
   The reviewer also rejects needlessly complex code the lints miss (deep trait stacks, macro magic, indirection
   without a second user).
-- Debt on a seam gets its fix before the next task builds on it.
+- Debt on a seam gets its fix before the next feature builds on it.
 
 ## Errors
 - Guest errors are simulation events (for example, bus fault ⇒ fault exception), never Rust errors.

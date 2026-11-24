@@ -1,4 +1,4 @@
-# cargo-deny of the driver-module firmware's workspace (gate statement 10). The license policy is the root deny.toml's,
+# cargo-deny of the driver-module firmware's workspace (./x gate). The license policy is the root deny.toml's,
 # plus one crate-scoped exception, MPL-2.0 for serialport, which probe-rs needs in fw-host (human 2026-11-15); the graph
 # and the duplicate list are this workspace's: the host crates build for the host, the binaries for
 # `thumbv8m.main-none-eabihf`.

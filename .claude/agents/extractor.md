@@ -23,7 +23,7 @@ and commit nothing. Never read the other extraction, in any form.
 5. ST HAL and LL source, BSD-3: how real drivers use the flags. A second opinion.
 6. Renode L5 and WBA models: a second opinion only. Never copy their stubs.
 
-The feature lead fetched the sources before it started you; `sources/manifest.toml` lists them. Report a missing
+The lead fetched the sources before it started you; `sources/manifest.toml` lists them. Report a missing
 one; don't fetch it. The reference notes of the chip and the core are in `specs/hardware/stm32u585/ref/` and
 `specs/hardware/cortex-m33/ref/`.
 

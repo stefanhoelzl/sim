@@ -1,4 +1,0 @@
-[package]
-name = "sp-lone"
-version.workspace = true
-edition.workspace = true

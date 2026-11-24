@@ -306,7 +306,7 @@ access, the hardware test, and the wiring of a NUCLEO-U575ZI-Q.
   accident, and two workspaces can't use the module at once.
 - One module with `unsafe` code, `fw::bridge::dma`, under `#![expect(unsafe_code)]` with its reason; the crate root
   of `fw` denies `unsafe_code`, and every other module of `fw` and every other crate forbids it. Every block carries a
-  `// SAFETY:` note, which gate statement 7 checks. PIO, GPIO, and pad registers go through embassy-rp's peripheral access crate, whose
+  `// SAFETY:` note, which clippy's `undocumented_unsafe_blocks` checks in the gate. PIO, GPIO, and pad registers go through embassy-rp's peripheral access crate, whose
   register writes are safe. Why: the compiler can't check DMA writing memory that the program owns, and one small
   audited module is honest about where that risk is.
 - A panic resets the module. Why: nothing can read a panic message without a probe on the RP2350B.

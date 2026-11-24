@@ -1,9 +1,0 @@
-Recorded cargo-mutants 27.1.0 output (the pinned version of env/versions.toml), read by test_mutants.py.
-
-rustfx-list.json      `cargo-mutants mutants --in-diff <item diff> --gitignore=true --no-shuffle --package fx-periph --list --json`
-                      on the RUSTFX item of test_mutants.make_item (testdata/rustfx at commit 7059c2ec plus this item).
-rustfx-outcomes.json  mutants.out/outcomes.json of the full run of that item with the command line of mutants.tool_argv
-                      (test packages fx-periph and fx-board, nextest, unit filter, timeout multiplier 3); tool exit 3:
-                      21 mutants, 14 caught, 1 timeout, 6 missed.
-sim-list.json         `cargo-mutants mutants --list --json -p sim-types -f crates/sim-types/src/mem.rs` on commit 7059c2ec.
-sim-source/           crates/sim-types/src/mem.rs at commit 7059c2ec, the source the spans of sim-list.json point into.

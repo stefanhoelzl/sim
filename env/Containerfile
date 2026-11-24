@@ -60,18 +60,11 @@ RUN tar -xJf /dl/qemu-src-11.1.2/qemu-11.1.2.tar.xz -C /tmp && cd /tmp/qemu-11.1
     && make -j"$(nproc)" && make install && cd / && rm -rf /tmp/qemu-11.1.2
 ENV PATH=/opt/qemu/bin:$PATH
 
-# Benchmark runner tools (./x bench): perf stat (user-space cycles/instructions), taskset (util-linux)
+# Profiling tools (./x perf): perf (user-space cycles/instructions), taskset (util-linux)
 RUN apt-get update && apt-get install -y --no-install-recommends linux-perf util-linux \
     && rm -rf /var/lib/apt/lists/*
 
-# Renode (portable Linux package, self-contained .NET runtime): competitor in ./x bench (STM32L552 platform).
-# Run headless: renode --disable-gui --console --plain (tools/bench/README.md).
-RUN mkdir -p /opt/renode \
-    && tar -xzf /dl/renode-portable-1.17.0/renode-1.17.0.linux-portable.tar.gz -C /opt/renode --strip-components=1 \
-    && ln -s /opt/renode/renode /usr/local/bin/renode \
-    && renode --version
-
-# cargo-machete (unused dependencies, gate statement 11). Own layer so adding it does not rebuild the layers above.
+# cargo-machete (unused dependencies, ./x gate). Own layer so adding it does not rebuild the layers above.
 RUN tar -xzf /dl/cargo-machete-0.9.2/cargo-machete-v0.9.2-x86_64-unknown-linux-musl.tar.gz -C /tmp \
     && install -m 755 /tmp/cargo-machete-v0.9.2-x86_64-unknown-linux-musl/cargo-machete /usr/local/bin/ \
     && rm -rf /tmp/cargo-machete-*
@@ -90,8 +83,8 @@ RUN mkdir /tmp/testfloat && cd /tmp/testfloat \
 RUN tar -xzf /dl/cargo-mutants-27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin \
     && cargo-mutants mutants --version
 
-# Vale (gate statement 12, tools/gate/docs.py): the binary, the Google style package and the Hunspell en_US dictionary
-# under /opt/vale (docs.VALE_HOME); the statement copies them with the repository's styles/ into target/vale/styles.
+# Vale (./x gate, tools/gate/docs.py): the binary, the Google style package and the Hunspell en_US dictionary
+# under /opt/vale; the native gate uses the copies ./x tools installs in ~/.cache/sim-dev/vale.
 # Own layer.
 RUN tar -xzf /dl/vale-3.26.0/vale_3.26.0_Linux_64-bit.tar.gz -C /tmp vale \
     && install -m 755 /tmp/vale /usr/local/bin/vale && rm /tmp/vale \
