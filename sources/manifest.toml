@@ -301,7 +301,7 @@ sha256 = "c03cfbde0687e83d88e353a1fdedface1b6b130be5569364124b5d6ad5224c3e"
 size_bytes = 6220
 cache_path = "~/.cache/sim-dev/sources/renode-time-framework-20261021/time_framework.txt"
 terms = "public documentation page (Renode is MIT-licensed); stored as the rendered body text (Playwright innerText), not the HTML"
-notes = "Cited by tools/bench/README.md, section Fidelity sources. Renode itself is pinned at 1.17.0 (env/versions.toml); this page is the 'latest' documentation."
+notes = "Cited by legacy/tools/bench/README.md, section Fidelity sources. Renode itself is pinned at 1.17.0 (env/versions.toml); this page is the 'latest' documentation."
 
 [[source]]
 id = "unicorn-beyond-qemu-20261021"
@@ -318,7 +318,7 @@ sha256 = "b18e34e4715a94610707d846b538a248d1502e47e705acf5dc61e525616f3090"
 size_bytes = 2897
 cache_path = "~/.cache/sim-dev/sources/unicorn-beyond-qemu-20261021/beyond_qemu.txt"
 terms = "public documentation page; stored as the rendered body text (Playwright innerText), not the HTML"
-notes = "Cited by tools/bench/README.md, section Fidelity sources."
+notes = "Cited by legacy/tools/bench/README.md, section Fidelity sources."
 
 [[source]]
 id = "google-pprof-proto-dbd0ed3"
