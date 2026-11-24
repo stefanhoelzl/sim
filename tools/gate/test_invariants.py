@@ -320,11 +320,12 @@ class InputsTest(unittest.TestCase):
 
 class LintSettingsTest(unittest.TestCase):
     # The bans of the root clippy.toml that the coding guidelines require ("Determinism hygiene"): no HashMap or
-    # HashSet iteration, no wall clock, no threads, and no skipped drop (mem::forget, ManuallyDrop::new, Box::leak).
+    # HashSet iteration, no wall clock, no thread_rng, no threads, and no skipped drop (mem::forget,
+    # ManuallyDrop::new, Box::leak).
     ROOT_BANS = {"disallowed-types": ["std::collections::HashMap", "std::collections::HashSet", "std::time::Instant",
-                                      "std::time::SystemTime"],
-                 "disallowed-methods": ["std::thread::spawn", "std::mem::ManuallyDrop::new", "std::mem::forget",
-                                        "std::boxed::Box::leak"]}
+                                      "std::time::SystemTime", "rand::rngs::ThreadRng"],
+                 "disallowed-methods": ["std::thread::spawn", "rand::thread_rng", "rand::rng",
+                                        "std::mem::ManuallyDrop::new", "std::mem::forget", "std::boxed::Box::leak"]}
     # The complexity limits ("Simple over clever").
     ROOT_LIMITS = {"cognitive-complexity-threshold": 10, "too-many-lines-threshold": 60,
                    "excessive-nesting-threshold": 4, "too-many-arguments-threshold": 5}

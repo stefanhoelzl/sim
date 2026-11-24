@@ -1,13 +1,18 @@
 # Determinism hygiene (specs/architecture/coding-guidelines.md). Exceptions need an #[expect] with a reason.
 # The model crates have their own clippy.toml (clippy reads the nearest one only): it repeats every entry of this file.
+# The rand entries have allow-invalid: a crate without rand, or with a rand that lacks the path (rand 0.10 has neither
+# thread_rng nor a reachable ThreadRng by default), would warn about each.
 disallowed-types = [
   { path = "std::collections::HashMap", reason = "iteration order is non-deterministic; use BTreeMap or IndexMap" },
   { path = "std::collections::HashSet", reason = "iteration order is non-deterministic; use BTreeSet or IndexSet" },
   { path = "std::time::Instant", reason = "wall clock is forbidden in models; use sim_types::Instant" },
   { path = "std::time::SystemTime", reason = "wall clock is forbidden in models; use sim_types::Instant" },
+  { path = "rand::rngs::ThreadRng", reason = "no thread_rng (coding guidelines, Determinism hygiene): its seed is not reproducible", allow-invalid = true },
 ]
 disallowed-methods = [
   { path = "std::thread::spawn", reason = "no threads inside the machine; one host thread per machine" },
+  { path = "rand::thread_rng", reason = "no thread_rng (coding guidelines, Determinism hygiene): its seed is not reproducible", allow-invalid = true },
+  { path = "rand::rng", reason = "thread_rng under its rand 0.9 name (coding guidelines, Determinism hygiene): its seed is not reproducible", allow-invalid = true },
   { path = "std::mem::ManuallyDrop::new", reason = "skips the drop of a guard (a register's RegMut writes its cell there), so the tracking misses the write; let the value drop" },
   { path = "std::mem::forget", reason = "skips the drop of a guard (a register's RegMut writes its cell there), so the tracking misses the write; let the value drop" },
   { path = "std::boxed::Box::leak", reason = "a leak skips the drop too; own or borrow the value (the tracking's thread buffers in sim-types leak with an expectation and its reason)" },
