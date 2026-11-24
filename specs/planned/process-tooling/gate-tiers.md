@@ -16,7 +16,7 @@ leave it.
 
 ```text
  ./x gate --tier T [--base REF] --plan FILE...
-   ──► disk check ──► Change (paths since base; per workspace: touched crates and files)
+   ──► Change (paths since base; per workspace: touched crates and files)
    ──► each check: covers(T, Change) ──► run ──► pass | fail | skipped (with the reason)
    ──► summary and logs
 ```
@@ -48,7 +48,7 @@ leave it.
   a verify run (today Embench's), or an L4 case.
 - **Change:** computed once per run from `git diff --name-only <base>..HEAD` plus the worktree's changes (plumbing:
   `diff-index`, `ls-files --others --exclude-standard`). Per workspace: the touched crates (the owner of each changed
-  path by `cargo metadata` manifest directories, plus reverse dependents, generalized from `stale_crates`, map 5),
+  path by the manifests' directories, plus reverse dependents, generalized from `stale_crates`, map 5),
   and all crates when a workspace-wide path changed: its `Cargo.toml`, `Cargo.lock`, `.cargo/`,
   `rust-toolchain.toml`, `clippy.toml`, `deny.toml`, and the repository-wide `tests/**` and `env/**` (today's
   `GLOBAL_PATHS`, gate.py:26, plus `deny.toml`). A crate that reads a file outside its directory declares it in the workspace data
@@ -90,8 +90,12 @@ isn't a line. "Against the targets" at the milestone tier reads the milestone's 
 base in a temporary worktree of its own (`git worktree add`, its own `target/`, removed after), never in the tree
 under test (FAILED_APPROACHES.md:156, 179-180), and interleaves the two binaries' runs.
 
-`--plan` is required at the task and feature tiers (a missing flag fails "no --plan"), so no task gate runs without
-its oracle check. A workspace with no crates (the root until CoreMark) gives "skipped: no workspace". When the
+`--plan` is required at every tier (R58): the task and feature tiers take the feature plan, the milestone tier the
+milestone file, whose `Plan:` lines name the feature plans; a missing flag fails "no --plan", and a plan with no
+`Oracle tests:` line fails "no oracle tests in PLAN". `./x merge MILESTONE_FILE` (R58) takes the CodeHydra lock
+`main-merge` (shared by every workspace on the machine), brings `origin/main` into the branch, runs the milestone
+tier on that exact tree, pushes it as a fast-forward, and releases the lock, so `main` cannot move between the gate
+and the push; another `./x merge` waits, reporting the holder. A workspace with no crates (the root until CoreMark) gives "skipped: no workspace". When the
 corpus is missing, the gate builds it with `./x corpus` (the container, up to 45 minutes, network), as today
 (gate.py:377-385).
 
@@ -116,7 +120,7 @@ corpus/build.py:321-351), `./x hw` (tools/hw/hw.py:161), and the legacy commands
 leaves the container when a rebuilt feature first needs it natively; the image changes then.
 
 ## Commands
-- Stay: `./x gate` (tiers), `./x merge` (the milestone tier), `./x tools`, `./x cargo`, `./x mutants` (native),
+- Stay: `./x gate` (tiers), `./x merge MILESTONE_FILE` (the milestone tier under the merge lock, R58), `./x tools`, `./x cargo`, `./x mutants` (native),
   `./x perf-baseline` (native, new format), `./x corpus`, `./x hw`, `./x env`, `./x perf`.
 - New: `./x test-tools [PATH...]`.
 - Move with legacy (R55), out of `x`: `./x plan-check`, `./x regs`, `./x docs-gen`, `./x profile` (its `RULES` are
@@ -146,8 +150,7 @@ code. The Markdown examples run as doctests of the crate the workspace data name
 - Licenses and unused dependencies run per workspace from its directory (machete on the workspace's member
   directories, so it never scans `legacy/`, which lies under the root workspace's directory); a workspace without `deny.toml` is
   "skipped: no deny.toml" until feature 5 adds the root one (R38).
-- The disk check: less than 40 GB free on the target's filesystem fails "disk too full: N GB free, a gate needs
-  about 40 GB" (R55).
+- No disk check: the human dropped the disk floor (R58); a full disk shows as the failing build's own error.
 - The five target triples go into `rust-toolchain.toml`.
 
 ## Assumptions about the code
@@ -196,6 +199,6 @@ only in `x` at different functions (the commands it drops, `NATIVE_TOOLS`); the 
 
 ## Decisions
 - GQ1 (human yes, R55): the legacy-only tools move to `legacy/tools/`, deleted with the code they serve.
-- GQ2 (human yes, R55): the disk floor is 40 GB, revised from task 8's measurement.
+- GQ2 (human yes, R55): the disk floor is 40 GB, revised from task 8's measurement; dropped by R58.
 - R56 (human): arm-none-eabi-gcc 15.2, QEMU, and testfloat run natively from this feature on, installed and built by
   `./x tools`; the container image stays unchanged.

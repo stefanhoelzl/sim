@@ -31,6 +31,11 @@
   specs/architecture/README.md, 3 Vale alerts; feature 4); the invariants check reads the planned drafts; misleading
   skip reasons (speed, cache-misses, wall-clock); the plans had no Oracle tests lines (the lead wrote them, 02c786eb2).
   The disk floor stays 40 GB until CoreMark's root workspace is measured (lead, under R55).
+- R58 (human, 2026-11-24, after the feature review): `./x merge MILESTONE_FILE`, under a CodeHydra lock `main-merge`
+  held from bringing main in through the gate to the push, so main can't move and the push always fast-forwards;
+  `--plan` required at every tier; a plan with no `Oracle tests:` line fails; the disk check dropped; a task merging
+  into the branch is gated again only when its rebase had conflicts (the feature gate is the backstop for a clean
+  rebase); `./x merge` into main always gates. The result cache (proposed) is not needed then.
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.

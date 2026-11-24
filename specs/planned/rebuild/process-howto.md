@@ -35,8 +35,10 @@ heading; process.md says what happens and who decides, this file says how. Revie
 - Runs the task gate on its own tree.
 
 ## Merger
-- Per task: rebases it onto the branch, runs the task gate on that exact tree, fast-forwards; a diff that changed in
-  the rebase goes to a fresh reviewer.
+- Per task: rebases it onto the branch; a clean rebase fast-forwards without another gate; a rebase with conflicts
+  goes back to the implementer, and the resolved tree is gated and read by a fresh reviewer before it fast-forwards
+  (R58).
+- At the milestone: `./x merge MILESTONE_FILE` (under the lock `main-merge`), only when the human decides.
 - At feature end: the feature gate, `./x mutants` on the feature's crates in the in-scope crate groups (testing
   guidelines), the feature gate again after the feature review's fixes; the same at the milestone.
 - Updates the speed baseline only for a slowdown the human agreed, in its own commit; a toolchain update

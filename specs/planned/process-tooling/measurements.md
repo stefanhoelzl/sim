@@ -1,6 +1,7 @@
-# Measurements: Rust builds before native builds
+# Measurements: native builds and the gate
 
-Status: task 1 of [native builds](native-builds.md), measured on 2026-11-23 at `95a1fcc85`. Logs and the scripts are in
+Status: measurements of feature 2 (task 1: before; task 5: after) and of feature 3 (task 8: the gate per tier), for
+[native builds](native-builds.md) and [the gate in tiers](gate-tiers.md). Logs of task 1 are in
 `~/.cache/sim-dev/measure/` (`logs/<row>/`: `cargo.log`, `pre.txt`, `result.txt`, `cg.txt`; `scripts/run.sh`,
 `scripts/pair.sh`).
 

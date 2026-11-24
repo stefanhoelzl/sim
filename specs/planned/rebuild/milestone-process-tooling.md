@@ -61,9 +61,9 @@ specs/planned/process-tooling/native-builds.md, evidence: spike-native-cache.md 
   tree (`legacy/` outside it, R5).
 - The gate's other tools natively (Vale, arm-none-eabi-gcc, valgrind, QEMU, testfloat), without the container paths
   (`/opt/vale`, `/sources`, `/cache`); the five target triples in `rust-toolchain.toml`; the speed baseline
-  recaptured with the native valgrind; the container's Rust build path, its caps, and the sccache pin removed. The
-  container stays to build the firmware corpus, QEMU, and Renode, and for Playwright; a built tool runs natively only
-  where it links against the toolbox's libraries.
+  recaptured with the native valgrind. The container image stays unchanged (R56: its tag is the corpus key): it keeps
+  its Rust and cargo tools for the corpus build, `./x hw`, `./x vectors`, and `./x bench`, and is cut down when the
+  last of these leaves it (a follow-up of the CoreMark milestone, which rewrites `./x vectors` and `./x bench`).
 - New checks: the oracle tests a task may not touch (a `git diff` on the paths of the plan's `Oracle tests:` line
   since its commit, PR2-Q1); the speed baseline records the valgrind version; coverage and Vale on the touched
   files at the task tier (R7); a gate that finds the disk too full says so instead of failing like a code failure.

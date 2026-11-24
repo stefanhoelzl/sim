@@ -60,8 +60,10 @@ Each catch sits before the work it would otherwise waste:
 3. **The task gate** (section 8).
 4. **A review** by a fresh agent: logic and design rules (one mechanism per concept, Open/Closed, no new debt),
    tests that can't fail. Style is the linters' and Vale's.
-5. **Merge** to the branch by the merger, on the exact tree it gated; a conflict goes back to the implementer whose
-   task merged second.
+5. **Merge** to the branch by the merger: a clean rebase merges without another gate (the feature gate is the
+   backstop for a break no conflict shows); a rebase with conflicts goes back to the implementer whose task merged
+   second, and the resolved tree is gated again (R58). `./x merge` into `main` always gates the exact tree, under a
+   lock, so `main` can't move before the push.
 
 ## 5. The feature review
 At the feature's end, fresh reviewers read the feature's whole diff for what one task's review can't see: tasks
