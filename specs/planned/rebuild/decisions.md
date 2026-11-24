@@ -10,6 +10,9 @@
 - Feature 3 task 6 rulings (lead): the corpus manifest-failure check of statement 3 goes (the corpus builder already
   refuses a rejected build's manifest; one mechanism); the generated-files check restores every path git sees
   changed plus the outputs (the gate leaves the tree as it found it).
+  Task 6 also edited gate.py, test_gate.py, test_merge.py, and legacy/tools/ beyond its file list (each needed:
+  the removed statements' code, perf-baseline native, the legacy runner data), and deleted checks/legacy_wrapped.py,
+  which task 7 was to remove.
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
