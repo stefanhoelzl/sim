@@ -1,6 +1,6 @@
 ---
 name: status
-description: Show the human where work stands - every milestone of the rebuild with its features, their plans' task counts, and the tasks of a feature in progress; or a topic or a milestone of ops/backlog/. Use when the human types /status, or asks "status", "what is open", "where are we", or "what is left" in any workspace.
+description: Show the human where work stands - every milestone of the rebuild with its features, their plans' task counts, and the tasks of a feature in progress; or a topic or a backlog milestone of ops/backlog/. Use when the human types /status, or asks "status", "what is open", "where are we", or "what is left" in any workspace.
 ---
 
 # status
@@ -25,9 +25,9 @@ nothing.
 Find `## Topic: <t>` in `ops/backlog/*.md`. Show its backlog milestone, its `Depends on:` line, and its items with
 any `(hold: <reason>)`. If no file has it, say that it is taken or merged.
 
-## `milestone`
+## `milestone`: the backlog milestones of `ops/backlog/`
 One line per file in `ops/backlog/`: the backlog milestone, its goal, its `Depends on:` line, and how many topics and
 items are left.
 
-## `milestone <m>`
+## `milestone <m>`: a backlog milestone of `ops/backlog/`
 Read `ops/backlog/<m>.md`. Show its goal and one line per topic, with its dependencies and item count.

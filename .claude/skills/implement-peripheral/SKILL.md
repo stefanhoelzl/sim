@@ -43,5 +43,5 @@ Read first:
 - Changes to the model API beyond the task. If it can't express a behavior, stop and report it: the feature lead
   takes it to the design.
 
-A test or spec you think is wrong goes in your report as a question, with the requirement ID and a citation; a fresh
+A test or spec the implementer thinks is wrong goes in its report as a question, with the requirement ID and a citation; a fresh
 reconciler decides it.

@@ -20,9 +20,9 @@ Read first: [testing](../../../specs/architecture/testing.md), for the test laye
    - L5: the first differing result between the configuration under test and the reference configuration, or
      between a split run and one long run.
 3. Take a short context: a few events before and after, nothing more.
-4. Shrink if you can. L1 shrinks by itself; elsewhere, drop stimulus steps.
+4. Shrink where possible: L1 shrinks by itself; elsewhere, drop stimulus steps.
 5. Run it twice more. Different results mean it is flaky.
-6. Check `FAILED_APPROACHES.md` for the same signature before you try a fix.
+6. Check `FAILED_APPROACHES.md` for the same signature before trying a fix.
 7. Classify:
 
 | Class | Meaning | What happens |

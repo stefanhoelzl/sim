@@ -10,7 +10,8 @@ Fetching runs on the host. Only `pdftotext` runs in the container, which `./x en
 ## Locations
 - Each download: its own new, empty directory `~/.cache/sim-dev/sources/<id>/`. The container sees that cache
   directory read-only at `/sources`.
-- Playwright and Chromium: `~/.cache/sim-dev/tools/playwright`, with `PLAYWRIGHT_BROWSERS_PATH` set to it.
+- Playwright and Chromium: `~/.cache/sim-dev/tools/playwright`, with `PLAYWRIGHT_BROWSERS_PATH` set to it and
+  `NODE_PATH` to its `node_modules`.
 - Fetch scripts: `~/.cache/sim-dev/tools/scripts/`, never in a download directory.
 - Manifest: `sources/manifest.toml`, committed ([sources](../../../sources/README.md)). PDFs never enter the
   repository.
@@ -23,13 +24,16 @@ Fetching runs on the host. Only `pdftotext` runs in the container, which `./x en
 4. Fetch directly first: `curl -fL`, or `git clone --depth 1` of a pinned tag. Only if the site blocks that (a login
    wall, a JavaScript-only link, a bot check), run Playwright headless Chromium with a script from the scripts
    directory: open `page_url`, find the document link, capture the download with `waitForEvent('download')`, and save
-   it in the new directory. Pass paths as arguments.
+   it in the new directory. Pass paths as arguments, and set `NODE_PATH=~/.cache/sim-dev/tools/playwright/node_modules`
+   and `PLAYWRIGHT_BROWSERS_PATH` ([sources](../../../sources/README.md), "Re-fetching").
 5. Compute `sha256` and `size_bytes`. Read the revision and title from the landing page or from the document's front
    page: `./x env pdftotext -l 2 /sources/<id>/<file> -`.
 6. Append the manifest entry:
    ```toml
    [[source]]
    id = "rm0456-r6"
+   kind = "pdf"
+   status = "ok"
    title = "..."
    publisher = "STMicroelectronics"
    doc_number = "RM0456"
