@@ -245,7 +245,7 @@ notes = "Downloaded manually by the user. Table 3-1 'Processor instruction set s
 id = "coremark-git"
 kind = "git"
 status = "ref"
-title = "EEMBC CoreMark (benchmark sources; S1 of the competitor benchmark, bench/build.py)"
+title = "EEMBC CoreMark (benchmark sources; S1 of the competitor benchmark, legacy/bench/build.py)"
 publisher = "EEMBC"
 doc_number = "coremark"
 revision = "1f483d5b8316753a742cbf5590caf5bd0a4e4777 (refs/heads/main = HEAD; newest tag v1.01 is older)"
@@ -253,13 +253,13 @@ url = "https://github.com/eembc/coremark"
 page_url = "https://github.com/eembc/coremark"
 retrieved = "2026-10-18"
 terms = "LICENSE.md: CoreMark Acceptable Use Agreement (trademark use; no use of the CoreMark mark with modified sources) + Apache-2.0 for the code"
-notes = "Commit from `git ls-remote`. Fetched by bench/build.py into /cache/src-aside/coremark-<commit> at build time, never vendored; upstream files compiled unmodified with our port (bench/firmware/coremark-port). Our runs have no time base and are never reported as CoreMark scores, only as host-cost workload S1."
+notes = "Commit from `git ls-remote`. Fetched by legacy/bench/build.py into /cache/src-aside/coremark-<commit> at build time, never vendored; upstream files compiled unmodified with our port (legacy/bench/firmware/coremark-port). Our runs have no time base and are never reported as CoreMark scores, only as host-cost workload S1."
 
 [[source]]
 id = "embench-iot-git"
 kind = "git"
 status = "ref"
-title = "Embench-IoT 1.0 (19 benchmark kernels; S5 of the competitor benchmark, bench/build.py)"
+title = "Embench-IoT 1.0 (19 benchmark kernels; S5 of the competitor benchmark, legacy/bench/build.py)"
 publisher = "Embench (Embecosm, University of Bristol and contributors)"
 doc_number = "embench-iot"
 revision = "0466a18e4f6b47e19598d7c6ba72916d54b68f65 (tag embench-1.0)"
@@ -267,7 +267,7 @@ url = "https://github.com/embench/embench-iot"
 page_url = "https://github.com/embench/embench-iot"
 retrieved = "2026-10-27"
 terms = "COPYING: GPL-3.0-or-later (SPDX headers; some kernels carry their own licenses, e.g. picojpeg, nettle, sglib). Benchmark firmware only: compiled into guest images that run inside the simulators, never linked into any crate of ours and never vendored."
-notes = "Commit from `git ls-remote --tags` (embench-1.0 is a lightweight tag; embench-2.0rc1/rc2 exist but 1.0 is the released suite). Fetched by bench/build.py with git init/fetch --depth 1 of the commit into /cache/src-aside/embench-iot-<commit>, a directory of its own; only gcc, ld and size run on it (in the pinned container), none of its Python build scripts. Kernel sources compiled unmodified with our port (bench/firmware/embench-port); the suite's own main.c, board and chip support are replaced by it."
+notes = "Commit from `git ls-remote --tags` (embench-1.0 is a lightweight tag; embench-2.0rc1/rc2 exist but 1.0 is the released suite). Fetched by legacy/bench/build.py with git init/fetch --depth 1 of the commit into /cache/src-aside/embench-iot-<commit>, a directory of its own; only gcc, ld and size run on it (in the pinned container), none of its Python build scripts. Kernel sources compiled unmodified with our port (legacy/bench/firmware/embench-port); the suite's own main.c, board and chip support are replaced by it."
 
 [[source]]
 id = "arm-semihosting-abi-aa-f44acc9"
@@ -432,7 +432,7 @@ sha256 = "a638d6780da919162660691bfa02c6dcf7c2a0b6e9f18e2d7519c80b664a2e39"
 size_bytes = 11094994
 cache_path = "~/.cache/sim-dev/sources/rp2350-datasheet-r8/rp2350-datasheet.pdf"
 terms = "CC BY-ND 4.0 (colophon)"
-notes = "The cached copy predates this entry; a fresh download on the retrieved date had the same sha256. Cited by hardware/fw/README.md: §5.7.2, p. 376 (the boot ROM's default SERIAL_NUMBER is the uppercase hex string of the device ID, the first 4 rows of OTP; USB device), §11.5.5 (a PIO state machine's clock divider). By hardware/fw/hardware-test.md: p. 1336 (the pull-up resistance; the hardware test). By hardware/fw/protocol/fw-protocol/README.md: §12.6 (the count's MODE bits) and erratum RP2350-E8 (a zero-length transfer and CHAIN_TO), the bounds of a request's values, and erratum RP2350-E5 (the abort sequence of StopAll and Abort). By fw-core: usb_identity.rs (§5.7.2), clocks.rs (§8.6.3, the dividers of a PLL), bridge/regs.rs and its tests (§2.2 base addresses, §9.11.1 and §9.11.3 the GPIO and pad registers, §11.7 the PIO registers, §12.2.17, §12.6.10 the DMA registers), bridge/dma.rs (§12.6.2.1 and §12.6.2.2, p. 1011 to 1012, the registers a trigger reloads; §12.6.2.1.1 address alignment; §12.6.8.3 the abort sequence), bridge/hardware.rs (§9.11.1, §9.11.3, §12.6.10), bridge/pins.rs (§9.7, p. 544, an isolated pad keeps its latched controls; §11.7 GPIOBASE), and the bridge tests and tests/pins.rs (§9.7). By fw-protocol: pad.rs (§9.11.3), op.rs (erratum RP2350-E5, the abort sequence), and values.rs (§12.6, the DMA channels and the count's MODE bits; erratum RP2350-E8, a zero-length transfer and CHAIN_TO). By fw: bridge/dma.rs (§12.6.10). By fw-host: program.rs (§11.7, the PIO registers of a state machine), swd/program.rs (§11.4, §11.5, and §11.7: the SWD packet program, its instruction encodings, and the input synchronizers of §11.5.6.3, p. 824), and swd/pio.rs (§11.4 and §11.5, the test-only state machine interpreter). By ops/backlog/soc-boot.md (§5.2.4)."
+notes = "The cached copy predates this entry; a fresh download on the retrieved date had the same sha256. Cited by hardware/fw/README.md: §5.7.2, p. 376 (the boot ROM's default SERIAL_NUMBER is the uppercase hex string of the device ID, the first 4 rows of OTP; USB device), §11.5.5 (a PIO state machine's clock divider). By hardware/fw/hardware-test.md: p. 1336 (the pull-up resistance; the hardware test). By hardware/fw/protocol/fw-protocol/README.md: §12.6 (the count's MODE bits) and erratum RP2350-E8 (a zero-length transfer and CHAIN_TO), the bounds of a request's values, and erratum RP2350-E5 (the abort sequence of StopAll and Abort). By fw-core: usb_identity.rs (§5.7.2), clocks.rs (§8.6.3, the dividers of a PLL), bridge/regs.rs and its tests (§2.2 base addresses, §9.11.1 and §9.11.3 the GPIO and pad registers, §11.7 the PIO registers, §12.2.17, §12.6.10 the DMA registers), bridge/dma.rs (§12.6.2.1 and §12.6.2.2, p. 1011 to 1012, the registers a trigger reloads; §12.6.2.1.1 address alignment; §12.6.8.3 the abort sequence), bridge/hardware.rs (§9.11.1, §9.11.3, §12.6.10), bridge/pins.rs (§9.7, p. 544, an isolated pad keeps its latched controls; §11.7 GPIOBASE), and the bridge tests and tests/pins.rs (§9.7). By fw-protocol: pad.rs (§9.11.3), op.rs (erratum RP2350-E5, the abort sequence), and values.rs (§12.6, the DMA channels and the count's MODE bits; erratum RP2350-E8, a zero-length transfer and CHAIN_TO). By fw: bridge/dma.rs (§12.6.10). By fw-host: program.rs (§11.7, the PIO registers of a state machine), swd/program.rs (§11.4, §11.5, and §11.7: the SWD packet program, its instruction encodings, and the input synchronizers of §11.5.6.3, p. 824), and swd/pio.rs (§11.4 and §11.5, the test-only state machine interpreter). By specs/backlog/hardware-captures.md (§5.2.4)."
 
 [[source]]
 id = "cmsis-dap-2.1.2"
