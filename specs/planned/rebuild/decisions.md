@@ -42,6 +42,10 @@
   specs/architecture/README.md): the guidelines' texts feature 4 rewrites (an interim the feature 4 gate ends).
   Legacy tool tests that fail in legacy/tools (test_docs_api DOCS_11, 15, 20, 22-24, 45, 46, 49: the old root layout)
   are outside the gate (R5) and are deleted with the legacy code they serve (R55).
+- Feature 3 review fixes read twice more: the merge lock's step (token, signals, undo) and empty milestone files
+  fixed in ea382c4dd, 236530167; the last read found holes only in that fix again (HEAD moved during a red gate, a
+  second signal during restore), so the rounds end (R42) and they land as required tests. The real ch forwards
+  SIGINT/SIGTERM/SIGHUP to the step and releases the lock only after it exits (read in ch.cjs).
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
