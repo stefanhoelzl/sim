@@ -1,0 +1,7 @@
+[package]
+name = "fx-probe"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+fx-proto = { workspace = true }

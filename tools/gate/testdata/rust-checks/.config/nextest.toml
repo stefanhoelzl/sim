@@ -1,0 +1,11 @@
+# The test classes of the fixture's root workspace, as the gate reads them (workspace.unit_filter).
+[profile.default]
+junit.path = "junit.xml"
+
+[profile.props]
+junit.path = "junit.xml"
+default-filter = "binary(props)"
+
+[profile.compile]
+junit.path = "junit.xml"
+default-filter = "binary(compile)"

@@ -45,3 +45,9 @@ workspace/           written for the tests: a root workspace of six dependency-f
 Fixture of the frame tests (test_frame.py, feature 3 task 1), written for them:
 frame/docs-tree/     a tree whose .vale.ini switches on its one docs file, docs/guide.md; the test copies it into a
                      temporary git repository and points checks/docs.py's ROOT at it
+
+Fixture of the Rust checks tests (test_rust_checks.py, feature 3 task 4), written for them:
+rust-checks/         a root workspace of six crates (the shape of workspace/, plus layer rules every crate keeps) and a
+                     second workspace fw/ outside crates/ and hardware/fw/ (a target-only binary, a host binary, a host
+                     crate, a deny.toml); each with its nextest config, Cargo.lock, and one src/lib.rs per crate that
+                     the invariants scan and the layer rules pass
