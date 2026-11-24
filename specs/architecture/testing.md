@@ -1,6 +1,6 @@
 # Testing
 
-Crates: `sim-harness`, `sim-l1-format`, `oracle-unicorn`
+Crates: every crate of the workspace
 Read first: [coding guidelines](coding-guidelines.md), [the gate](../process/README.md#the-gate)
 
 The test concept: six layers, from one Rust function to whole firmware images and system properties, each with
@@ -26,32 +26,34 @@ same. The tests belong to the development harness, not to the product.
                       configuration, split runs, snapshots;  configuration; the speed
                       perf runners                           baseline
 
- L1 generator (sim-harness) ──► oracle 1 ─┐
-                            └─► oracle 2 ─┤
-                                          ├─ agree ────► stored vectors
-                                          │                ──► replayed by the tests
-                                          └─ disagree ─► disagreement records
-                                                         hardware-capture queue
-                                                           ──► hardware capture
+ L1 vector generator ──► oracle 1 ─┐
+                     └─► oracle 2 ─┤
+                                   ├─ agree ────► stored vectors
+                                   │                ──► replayed by the tests
+                                   └─ disagree ─► disagreement records
+                                                  hardware-capture queue
+                                                    ──► hardware capture
 ```
 
 ## Concepts
-- **Test layers**: layers L0 to L5; see the [glossary](../glossary.md).
-- **Oracle**: another implementation to compare the simulator with; see the [glossary](../glossary.md).
-- **L1 vector**: one instruction run from a given state with the outcome both oracles produced; the format is
-  `sim-l1-format`.
+- **Test layers**: the six layers L0 to L5 of the table above, each a kind of test with its own oracle.
+- **Oracle**: another implementation, or the hardware, whose result decides whether the simulator's result is right.
+- **L1 vector**: one instruction run from a given state with the outcome both instruction oracles produced.
 - **Hardware-capture queue**: the disagreements waiting for a capture on real silicon.
+- **Test machine**: a machine with a test core in place of a CPU, fake time, and recorded outputs, which runs a
+  model without firmware.
 - **Requirement test**: an L3 test named after its requirement ID that drives one model through its registers on
-  a `Harness`, a machine with a test core, without firmware ([testing a model](../../docs/reference/model/testing.md)).
+  a test machine.
 - **Corpus**: the pinned upstream firmware suites in `corpus/suites.toml`, built in the pinned environment.
-- **Reference configuration**: the engine configuration for comparing the others, `compile_first()`; see
-  [execution](execution.md#guarantees).
+- **Reference configuration**: the engine configuration that every other engine configuration is compared with.
+- **Determinism**: the same firmware and the same host inputs give the same run, observation for observation.
 
 - **Unit test**: small, fast (milliseconds), one rule each; next to the code (`#[cfg(test)]`) or in a crate's
   `tests/`. Only unit tests count for coverage. L1 vector replays count as unit tests.
 - **Property or differential test**: proptests, evaluator-against-JIT diffs, fuzzing, and edge sweeps. A new one
   goes into the crate's `tests/props/` binary, built in the optimized `props` profile; existing protected tests
-  stay in place and the gate's `props` filterset classifies them. Not counted for coverage.
+  stay in place and the `props` profile of the workspace's nextest configuration classifies them. Not counted for
+  coverage.
 - **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
   fixture builds in the crate's `tests/compile/` binary. Not counted for coverage.
 - **Mutant**: a small change to the code, such as a flipped condition or a replaced return value, that the tests
@@ -69,11 +71,11 @@ tests under statement 2, and the doctests under statement 9. See [the gate](../p
 - Tests come first: for the core as for a peripheral, whose tests the reconciler writes before the implementation.
 
 ### L1, instructions: an instruction set and a core
-- The generator in `sim-harness` (`./x vectors gen`) produces test cases per encoding class, with edge values and
-  random states, and runs each single-step against two oracles, Unicorn (in-process, in `oracle-unicorn`) and
-  QEMU (over its gdbstub). It compares registers, flags, and memory writes, and shrinks a failing case.
+- The vector generator (`./x vectors gen`) produces test cases per encoding class, with edge values and random
+  states, and runs each single-step against the two instruction oracles, Unicorn (in-process) and QEMU (over its
+  gdbstub). It compares registers, flags, and memory writes, and shrinks a failing case.
 - Agreeing outcomes become vectors in the SingleStepTests style, add-only. The front-end's IR evaluator
-  test and the JIT test of `sim-harness` replay them.
+  test and the JIT's test replay them.
 - The vector generator stores a disagreement on its own and queues it for a hardware capture; a hardware capture decides.
 
 ### L2, a core's exceptions
@@ -85,10 +87,10 @@ tests under statement 2, and the doctests under statement 9. See [the gate](../p
 
 ### L3, a peripheral
 - The tests of a peripheral model are the requirement tests of its spec: register stimulus scripts with no firmware
-  and exact timing, on a `Harness`. The extractors and the reconciler write them, and they're
+  and exact timing, on a test machine. The extractors and the reconciler write them, and they're
   protected. Every requirement ID links to at least one test.
-- A pin test that expects a new pin level reads it at least one cycle after the change, or inside
-  `Harness::same_instant`.
+- A pin test that expects a new pin level reads it at least one cycle after the change, or in the same instant
+  through the test machine.
 
 ### L4, a board
 Gate statement 3 runs the corpus images on a board binary with a simulated-time budget. The verdict is one of two:
@@ -101,7 +103,7 @@ Gate statement 3 runs the corpus images on a board binary with a simulated-time 
   time, cycles, counters, semihosting output, core registers, all of memory, and the configuration-independent JIT
   counters.
 - A run split into slices with absolute ends leaves the same state as one long run; a replay of the logged host
-  inputs gives the same run; see [determinism](determinism.md).
+  inputs gives the same run (determinism).
 - Gate statement 5 compares callgrind instruction counts per iteration of the perf runners with
   the committed baseline `tools/gate/perf-baseline.json`; see [the gate](../process/README.md#the-gate).
 
@@ -118,11 +120,12 @@ Gate statement 3 runs the corpus images on a board binary with a simulated-time 
 ### Mutation testing
 - `./x mutants --base <ref>` mutates the Rust code changed since the ref (`cargo-mutants --in-diff`), one run per
   crate group in scope, and runs the unit tests against each mutant. A mutant counts as caught by any test of its
-  group's test packages in `tools/gate/crate-groups.toml`, which include the downstream requirement tests. A hang
-  counts as caught: each mutant has three times the baseline test time.
-- Scope: the model API, peripheral, test-tool, `fw-protocol`, `fw-core`, and `fw-host` crate groups. The execution,
-  machine, and front-end groups are out, because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles
-  and the speed check cover them.
+  group's test packages in the workspace data's `mutant-groups` (`[workspace.metadata.gate]` in the workspace's
+  `Cargo.toml`), which include the downstream requirement tests. A hang counts as caught: each mutant has three
+  times the baseline test time.
+- Scope: the crate groups the workspace data names. The execution, machine, and front-end crates are in no group,
+  because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
+  check cover them.
 - The run builds in a copy under `target/mutants/`, so the source tree and its build stay untouched. The result is
   `target/mutants/<HEAD tree>.json`, one line per survivor and a summary line, keyed by file and a hash of the
   mutation, so a key survives a rebase.
@@ -150,8 +153,8 @@ Gate statement 3 runs the corpus images on a board binary with a simulated-time 
 - The driver-module firmware's binaries `fw` and `fw-target-test` and its host binary `fw-host-cli` are outside the
   coverage guarantee; see [driver-module firmware](../../hardware/fw/README.md#limits).
 - The repository holds no hardware capture yet; the queued disagreements wait for one.
-- Comparing the output of test firmware with QEMU (L2 golden outputs) isn't built; the harness compares single
-  instructions (L1) only.
+- Comparing the output of test firmware with QEMU (L2 golden outputs) isn't built; the vector generator
+  compares single instructions (L1) only.
 - Not built: assembly tests in the style of QEMU, transcribed Renode robot tests, the firmware tests that need an RTT reader
   and a defmt decoder, and Tarmac and JSONL traces.
 - The Python tools have no mutation testing.

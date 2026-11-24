@@ -16,12 +16,13 @@ class, and everything firmware observes is exact against that time model and det
   - [hardware/stm32u585/](hardware/stm32u585/README.md): STM32U585 reference notes and the peripheral inventory
   - [hardware/stm32-periph/](hardware/stm32-periph/README.md): peripheral requirement specs, test plans, and
     conflict lists
-- [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
-- [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
-- [process/](process/README.md): the process of the previous implementation; it is being re-derived
+- [architecture/](architecture/README.md): the guidelines every crate follows
+  - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
+  - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
+- [process/](process/README.md): the process: how a change reaches main
 - [writing-style.md](writing-style.md): how to write every doc
 - [tooling-guidelines.md](tooling-guidelines.md): rules for the Python tools and `x`
-- [../legacy/tools/bench/README.md](../legacy/tools/bench/README.md): the speed check, the competitor benchmark, and profiling
+- [process/README.md#the-gate](process/README.md#the-gate): the gate, whose statement 5 is the speed check
 - [../env/README.md](../env/README.md): the pinned environment, the firmware corpus, and builds
 - [../hardware/fw/README.md](../hardware/fw/README.md): the driver-module firmware, the I2C and PIO bridge of the
   capture boards

@@ -355,9 +355,9 @@ class LintSettingsTest(unittest.TestCase):
         self.assertEqual({k: settings[k] for k in self.ROOT_LIMITS}, self.ROOT_LIMITS)
 
     def test_skipped_drops(self):
-        """The committed root clippy.toml refuses skipping the drop of a guard (a register's `RegMut` writes its cell
-        when it drops): `mem::forget` of any value, `ManuallyDrop::new`, and `Box::leak` (peripheral-model.md
-        "Power-on, reset, and snapshots"). The clippy lint `mem_forget` of the legacy workspace's lints is
+        """The committed root clippy.toml refuses skipping a drop, since code that relies on a drop breaks silently:
+        `mem::forget` of any value, `ManuallyDrop::new`, and `Box::leak` (coding guidelines, "Determinism
+        hygiene"). The clippy lint `mem_forget` of the legacy workspace's lints is
         legacy/tools/gate/test_lint_settings_legacy.py's."""
         with tempfile.TemporaryDirectory() as tmp:
             crate = pathlib.Path(tmp) / "crate"

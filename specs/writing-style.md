@@ -2,17 +2,17 @@
 
 How to write every doc in this repository: user docs in `docs/`, design in `specs/architecture/`,
 `specs/planned/`, and crate rustdoc, process docs in `specs/process/` and the skills, and requirement specs in
-`crates/*/spec/`. The base is the [Google developer documentation style guide](https://developers.google.com/style);
-where this file differs, this file wins. Each rule names its check: (V) Vale, (G) another gate check, (R) the
-reviewer.
+`specs/hardware/stm32-periph/<peripheral>/`. The base is the
+[Google developer documentation style guide](https://developers.google.com/style); where this file differs, this
+file wins. Each rule names its check: (V) Vale, (G) another gate check, (R) the reviewer.
 
 ## Core rules
 - Describe what is, in the present tense: "The engine compiles the block", not "will compile". (V)
 - Name the actor and use the active voice: "The gate rejects the merge", not "The merge is rejected". (R)
 - Do not write "we", "I", or "our"; name the code, the tool, or the role. Write "you" only in user docs. (V, R)
 - One idea per sentence, one topic per paragraph. (R)
-- Use the [glossary](glossary.md) term for each concept, every time; no synonyms for variety. (R)
-- Define a term at its first use or link it to the glossary. In `docs/`, spell out each abbreviation at its first
+- Use one term per concept, the one its design defines, every time; no synonyms for variety. (R)
+- Define a term at its first use or link it to its definition. In `docs/`, spell out each abbreviation at its first
   use. (V in `docs/`, R)
 - Write "for example" and "that is", not "e.g." and "i.e.". (V)
 - Use the serial comma: "cores, models, and memories". (V)
@@ -33,23 +33,22 @@ reviewer.
 |---|---|---|
 | User doc | `docs/getting-started/`, `docs/guides/`, `docs/reference/`, `docs/concepts/` | one task, reference subject, or concept per page; steps with executable examples and their output; concepts at user level, linking to the design |
 | Design | `specs/architecture/` when it spans crates, the crate's rustdoc when it concerns one crate, `specs/planned/` when it is signed off but not built | the sections of the design template, from easy to complex; a planned design adds a status line, the item ID, the steps, and the user doc text |
-| Requirements | `crates/<crate>/spec/<model>/spec.md` | one behavior per requirement in EARS, with its ID, metadata line, and citation |
+| Requirements | `specs/hardware/stm32-periph/<peripheral>/spec.md` | one behavior per requirement in EARS, with its ID, metadata line, and citation |
 
 Process docs (`specs/process/`, skills, and agents) follow the design kind, with roles as the actors. Generated
 pages (the CLI reference, the hardware matrix, the layer diagram, and benchmark tables) are never edited by hand;
-the gate compares them with their generator's output. (G)
+the reviewer compares them with their generator's output. (R)
 
 ## Structure
 - Order a file from easy to complex: the header lines (`Status:` in planned designs only, `Crates:`,
   `Read first:`), one paragraph that says what it is and why, the picture, then concepts, how it works, details
   and edge cases, guarantees, performance, limits, and decisions. Leave out a section with nothing in it. (R)
-- A design in `specs/architecture/` names every crate it describes in its `Crates:` line; the "docs unchanged"
-  check reads it. (G for the line, R for its content)
+- A design in `specs/architecture/` names every crate it describes in its `Crates:` line. (R)
 - Write one topic per file, about ten minutes of reading. Split a file over about 400 lines; the check warns. (G, R)
 - Name a file after its topic, without numbers. (R)
 - Every docs directory has a `README.md`: an overview, the reading order, and one line per file.
-  `specs/README.md` also has the system overview, the glossary link, and the reading paths. The README check
-  confirms that it lists every file and that every entry exists. (G)
+  `specs/README.md` also has the system overview and the reading paths. The README check confirms that it
+  lists every file and that every entry exists. (G)
 - List decisions last, each with its reason in one line: "One thread per machine. Why: determinism by
   construction." (R)
 - A renamed heading breaks the links to it; the link check finds them. (G)
@@ -61,7 +60,7 @@ the gate compares them with their generator's output. (G)
   rustdoc does not run it. (R)
 - Use printable ASCII, the box-drawing characters `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼`, and the arrows `► ◄ ▲ ▼`; no
   other character, so that no symbol renders as an emoji. (G)
-- Label each box with its glossary term or code name, and explain every box in the text. (R)
+- Label each box with its term or code name, and explain every box in the text. (R)
 
 ```text
  front-end ──► Builder ──► Block ──► JIT
@@ -70,9 +69,8 @@ the gate compares them with their generator's output. (G)
 ## Code names
 - Put code names, commands, and paths in backticks: `EngineConfig`, `optimize()`, `sim_ir::passes`, `sim-engine`,
   `./x gate`. (R)
-- The symbol check confirms that every `CamelCase`, `snake_case()`, and `a::b` name in backticks in
-  `specs/architecture/` exists in the code; commands, registers, and paths are exempt. Its list of known misses
-  only shrinks. (G)
+- Every `CamelCase`, `snake_case()`, and `a::b` name in backticks in `specs/architecture/` exists in the code;
+  commands, registers, and paths are exempt. (R)
 - In rustdoc, link a code name instead: [`Block`]. A broken doc link fails the gate. (G)
 
 ## Design in rustdoc
@@ -80,7 +78,8 @@ the gate compares them with their generator's output. (G)
   included with `#![doc = include_str!("../README.md")]`. A module's design is its `//!` comment, or a Markdown
   file next to the module, included the same way. (R)
 - Examples in rustdoc are doctests, and the gate runs them. Rust examples in `specs/` and `docs/` outside
-  `specs/planned/` run as doctests of the crate `sim-docs-tests`. (G)
+  `specs/planned/` run as doctests of the crate that the workspace data names (`doc-examples` in
+  `[workspace.metadata.gate]` of the workspace's `Cargo.toml`). (G)
 
 ## Requirements in EARS
 - A requirement states one behavior. Each sentence has one "shall" and one of these forms: (R)
@@ -97,6 +96,5 @@ the gate compares them with their generator's output. (G)
 ## Who checks what
 - Vale runs as gate statement 12, with its settings per directory in `.vale.ini`; every rule it runs
   is an error. A directory joins once it is rewritten.
-- The gate also runs the README check, the diagram check, the symbol check, the link check, the doctests, and the
-  comparison of generated pages.
+- The gate also runs the README check, the diagram check, the link check, and the doctests.
 - The reviewer checks every rule marked (R), and reads each diagram against its text.

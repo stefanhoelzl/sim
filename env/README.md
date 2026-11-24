@@ -1,16 +1,27 @@
 # Local environment
 
-How builds and tests run: the machine, the pinned container, its toolchains, and the caches. The image definition is in
-this directory.
+How builds and tests run: the machine, the native builds, the pinned container, its toolchains, and the caches. The
+image definition is in this directory.
 
 ## Machine
-There is no CI. Everything runs locally, and no service, timer, or daemon stays running. Agents run on the host, and
-builds, tests, and gates run in the pinned podman container through `./x env`.
+There is no CI. Everything runs locally, and no service, timer, or daemon stays running. Agents run on the host.
+Builds, tests, and gates run natively: `./x cargo` and `./x gate` each run in a systemd user scope of their own, with
+the tools that `./x tools` installs. The pinned podman container (`./x env`) runs only the firmware corpus build,
+`./x hw`, `./x vectors`, `./x bench`, and `./x perf`.
+
+## Native builds
+- The scope gets the share of the machine a polite container gets: its memory cap without swap (`MemoryMax`), the
+  same CPU weight (`CPUWeight`), `CARGO_BUILD_JOBS`, and the lowest CPU and I/O priority (`nice -n 19`, `ionice -c3`).
+- On SIGINT, SIGTERM, or SIGHUP, `x` stops the scope, so nothing of the run keeps running. A SIGKILL of `x` can't be
+  caught; the scope then ends with its last process.
+- `./x tools` installs the native tools pinned in `env/versions.toml` (mold, nextest, Vale, and the others) into
+  `~/.cache/sim-dev/bin`, and builds Unicorn's C library, the Arm GNU toolchain, QEMU, and TestFloat into
+  `~/.cache/sim-dev/native`. Rust comes from `rust-toolchain.toml`.
 
 ## Container
 - Mounts: only the repository, the caches, and the toolchains. No home directory, SSH, credentials, or other projects.
 - USB: only `./x hw <cmd>` bind-mounts `/dev/bus/usb`, with the SELinux label off, under the CodeHydra lock `fw-probe`;
-  `./x env` and the gate see no USB device. The host grants the user access through a udev rule
+  `./x env` and the other containers see no USB device. The host grants the user access through a udev rule
   ([driver-module firmware](../hardware/fw/hardware-test.md#the-containers-usb-access)).
 - Network: open. `x` sets no network limit, so a container reaches what the host reaches.
 - Permissions inside the container are broad.
@@ -50,21 +61,21 @@ hash. Adjustments for boards and runners live as overlays in the repository, and
 [the corpus manual](../corpus/README.md).
 
 ## Builds
-- A shared sccache in the persistent cache volume serves all worktrees and branches.
-- Each worktree has its own `target/`, and a new workspace starts with it empty. A cold gate takes a few minutes more than
-  a warm one.
-- `./x` mounts the worktree's `target/` at `/target` and sets `CARGO_TARGET_DIR=/target` for every build. Paths compiled
-  into binaries are then the same in every worktree, so perf runners are byte-identical across worktrees and instruction
-  counts do not shift with the path length.
-- Inside the container, `<worktree>/target` is the same directory, so paths shown to the host keep the worktree form.
-- A build run on the host without `./x` writes its own paths into `target/`. If a `target/` holds stale paths, delete it.
-- unicorn-engine is built from C by its build script with CMake, about 50 s of CPU per Cargo profile that needs it. The
-  crate's own build keeps this keyed by version and features. A system library would need its own pin and a guard against
-  `Cargo.lock`, and would run different machine code in the L1 oracle.
+- Native builds use no sccache. Each worktree has its own `target/`, and a new workspace starts with it empty. A cold
+  gate takes a few minutes more than a warm one.
+- Plain cargo, `./x cargo`, and the gate build the root workspace into `target/native`, which the root
+  `.cargo/config.toml` names, so they share one build.
+- In the container, a shared sccache in the persistent cache volume serves all worktrees and branches. `./x` mounts the
+  worktree's `target/` at `/target` and sets `CARGO_TARGET_DIR=/target` for every container build, so paths compiled
+  into those binaries are the same in every worktree. Inside the container, `<worktree>/target` is the same directory,
+  so paths shown to the host keep the worktree form.
+- Natively, unicorn-engine links the C library that `./x tools` builds, found through `target/native/pkgconfig`. In the
+  container, its build script builds it from C with CMake, about 50 s of CPU per Cargo profile that needs it.
 
 ## Persistence and cleanup
-Only data persists: container images and the cache volume, which holds sccache, downloads, the corpus, and PDFs. To remove
-all of it: `podman rmi -f $(podman images -q localhost/sim-env)` and `podman unshare rm -rf ~/.cache/sim-dev`.
+Only data persists: container images and `~/.cache/sim-dev`, which holds the native tools, the cache volume (sccache,
+downloads, the corpus, and PDFs), and Vale's styles. To remove all of it:
+`podman rmi -f $(podman images -q localhost/sim-env)` and `podman unshare rm -rf ~/.cache/sim-dev`.
 
 ## Text for the human to read
 Text the human reads word for word opens as diffs in pinned tabs, one call per file. `ch ws diff` opens a preview tab, so
@@ -76,6 +87,7 @@ ch ws vscode-command --command vscode.diff --args \
 ```
 
 ## Tooling language
-`./x` and the development tooling are Python. The host part uses the standard library only, and the container part runs
-inside `./x env`. Rust-native checks, such as benchmarks, live as Rust tests and binaries in the workspace. Rules for the
-tools are in the [tooling guidelines](../specs/tooling-guidelines.md).
+`./x` and the development tooling are Python. `x` uses the standard library only; the gate runs under uv
+(`uv run --no-project`), and the corpus build inside the container. Rust-native checks, such as benchmarks, live as
+Rust tests and binaries in the workspace. Rules for the tools are in
+the [tooling guidelines](../specs/tooling-guidelines.md).

@@ -10,38 +10,28 @@ Tests and coverage: see [testing](testing.md).
 ## Architecture: ports & adapters at the edges
 - Ports + swappable adapters for: host I/O, firmware loader (ELF), GDB server, trace sinks,
   executable memory / JIT allocator (mmap, MAP_JIT, VirtualAlloc), clock/pacing, oracles (harness).
-- A peripheral's port to the machine is the `pub` items of its `Model`: its inputs (`Sampled<T>`, `Polled<T>`),
-  stream outputs, connectors, and pin pairs as fields, its value outputs as `pub fn`, its state in cells, and its
-  `#[on(..)]` methods with the explicit parameters `fx` (warnings and timeline values) and `bus` (the models that
-  master the bus only); a model is one `#[model]` module, and `Harness` (a machine with a test core: fake time,
-  recorded outputs, a test bus) runs one without firmware (functional core, imperative shell).
+- A peripheral's port to the machine is the public items of its model, and a model runs without firmware on a test
+  machine (functional core, imperative shell).
 - Hot path (memory, MMIO, time): no `dyn` per access: generics, or resolved at JIT translation time.
-  `dyn` only where call rates are low (setup, I/O, debugger). The one exception, decided for the routed path
-  (mmio.md "The routed path"): exactly one `dyn Instance` call per routed CPU MMIO access (the slot table holds
-  instances of different model types); everything on either side of it's monomorphized and inlined.
+  `dyn` only where call rates are low (setup, I/O, debugger). An exception is a measured decision of the design
+  that needs it.
 - Layer rules enforced by an architecture check in the gate (crate dependency graph): for example, peripheral crates
   depend only on the peripheral API, never on the JIT or on other peripherals.
 
 ## Type-driven design
 - Host-controlled state ⇒ typestate, checked at compile time:
-  - machine lifecycle (`MachineBuilder` → `Machine<Built>` → running); incomplete wiring doesn't compile
-  - port handles typed by description and value type (`OutputHandle<D, Level>`, `InputHandle<D, Level>`,
-    `ConnectorHandle<D, C>`); mismatches don't compile;
-    Cortex-M without NVIC doesn't compile
-  - levels → value outputs, occurrences → stream items: a value output delivers only its net change per instant
-    (instants.md), so a pulse is a stream item or a real duration
+  - machine lifecycle (a builder, then a built machine, then a running one); incomplete wiring doesn't compile
+  - port handles typed by description and value type; mismatches don't compile
   - register fields from SVD: the access type rules the bus (a bus write leaves `RO` bits and only clears `W1C`
-    bits), model code writes every field cell, a field with a read method or in a register with one has no cell,
-    enumerated values as enums
-  - parse, don't validate: `ValidatedImage` (ELF), `CortexMSpec` only after validation
-  - capabilities as types: only the scheduler creates `EventHandle`, only the bus creates `BusAccess`
+    bits), and enumerated values are enums
+  - parse, don't validate: a firmware image or a core description has its type only after validation
+  - capabilities as types: only the scheduler creates an event handle, only the bus creates a bus access
 - Guest-controlled state ⇒ enums with per-state data, exhaustive `match` (CPU mode, priority state,
   peripheral FSMs like `Idle | Addr { n, addr } | Read { addr }`).
-- Units as newtypes: `Ticks`, `Instant` (ps), `SimDuration`, `Cycles`, `Addr`, `IrqNum`.
+- Units as newtypes: ticks, instants (ps), durations, cycles, addresses, IRQ numbers.
 - A type that carries one main value converts into it where possible: `impl From<Wrapper<V>> for
   V` (so `x.into()` works), plus a named accessor; never `Deref` unless the type is a smart pointer or a typed view
-  (`C-DEREF` in the Public API checklist). Example: an anchored clock converts into its form
-  (`From<Anchored<Clock>> for Clock`).
+  (`C-DEREF` in the Public API checklist).
 - No type gymnastics for their own sake (compile time and readability count).
 - Zero-cost abstractions: on a hot path (memory, MMIO, time, dispatch) an abstraction compiles to what
   hand-written code would; newtypes, generics, typestate and `const fn` cost nothing at run time. One that adds
@@ -112,10 +102,7 @@ Tests and coverage: see [testing](testing.md).
   `type_complexity` (default). Exceptions only via `#[expect(clippy::…, reason = "…")]` with a benchmark or
   table-shaped reason (decoder tables, generated code, measured hot paths); the reviewer judges each one.
   A lint denies `#[allow]` (`allow_attributes`, `allow_attributes_without_reason`). The one
-  exception is a proc macro emitting attributes into user code it can't inspect (the `#[model]` expansion code of
-  sim-regs-macro, `src/module/`: `react.rs`, `outputs.rs`, `continuous.rs`, `check.rs`, `fields.rs`, `hooks.rs`,
-  `words.rs`), with a
-  comment. The lint doesn't flag inner `#![allow]`: use `#![expect]` there too.
+  exception is a proc macro emitting attributes into user code it can't inspect, with a comment. The lint doesn't flag inner `#![allow]`: use `#![expect]` there too.
   The reviewer also rejects needlessly complex code the lints miss (deep trait stacks, macro magic, indirection
   without a second user).
 - Debt on a seam gets its fix before the next item builds on it.
@@ -128,87 +115,29 @@ Tests and coverage: see [testing](testing.md).
   `unwrap`/`expect` outside tests, except a named exception as stated.
 
 ## unsafe
-- Only in the private `runtime` module of `sim-engine` (every other module and crate forbids it): entering
-  generated code, `extern "C"` trampolines, guest memory arena / baked host pointers, executable memory. Every block and `unsafe impl` has a `// SAFETY:` justification
-  (`clippy::undocumented_unsafe_blocks`, deny) and targeted tests.
+- Only in one private module of the engine crate (every other module and crate forbids it): entering generated
+  code, `extern "C"` trampolines, guest memory arena / baked host pointers, executable memory. Every block and
+  `unsafe impl` has a `// SAFETY:` justification (`clippy::undocumented_unsafe_blocks`, deny) and targeted tests.
 - Everything else: `#![forbid(unsafe_code)]` (peripherals, models, builder, time model, decoders, IR).
-- Debug JIT mode goes away: tests check generated-code invariants
-  through read-only inspection seams (lowering corpus and fuzz tests, GuestMemory proptests), not by a checking mode.
-- AddressSanitizer for `sim-engine` in the full run. Miri for pure crates where useful.
+- No checking mode: tests check generated code through read-only inspection seams.
+- A design that adds `unsafe` names its sanitizer or Miri run.
 
-## Determinism hygiene (enforced via clippy `disallowed-types` / `disallowed-methods`)
+## Determinism hygiene (enforced via the root `clippy.toml`'s `disallowed-types` and `disallowed-methods`)
 - In models: no `HashMap`/`HashSet` iteration (use `BTreeMap` / `IndexMap`), no wall clock, no `thread_rng`,
   no threads.
-- Model crates (`sim-periph`, `sim-periph-stm32`, `sim-periph-generic`, `sim-cortex-m`) have no interior
-  mutability (`Cell`, `RefCell`, `OnceCell`, `std::cell::LazyCell`, atomics, `Mutex`, `std::sync::RwLock`,
-  `OnceLock`, `std::sync::LazyLock`, `thread_local!`): a model changes only through `&mut self` in a handler, so the
-  framework sees every change.
-- One module of `sim-periph` is exempt: `describe`, the build-time state a description shares with its port
-  handles, may use `Cell` and `RefCell` and carries the expectation with its reason. Model code never reaches it, and
-  nothing in it runs after `Machine::build` returns.
-- The model crates other than `sim-periph` (`sim-periph-stm32`, `sim-periph-generic`, `sim-cortex-m`) also ban
-  the methods that move a value past a cell's `DerefMut` and `Drop` (`mem::swap`, `mem::replace`, `mem::take`, the
-  reordering methods of slices and `VecDeque`), so every write of a cell reaches the tracking. Outside the model
-  crates no code moves a cell: the restore writes each cell in place and marks every cell written (`cells-in-place`,
-  [peripheral model](peripheral-model.md#invariants-not-enforced-by-types)). A model's own code reaches its cells as
-  fields, and cargo has no per-target `clippy.toml`, so the test models of `sim-periph` and `sim-machine` stay
-  outside the ban.
-- No crate skips a drop: a register's `RegMut` writes its cell when it drops, so the workspace lints deny
-  clippy's `mem_forget` and the root `clippy.toml` (and its copies in the model crates) disallows
-  `std::mem::forget`, `std::mem::ManuallyDrop::new`, and `Box::leak`. The two leaks that remain carry an
-  expectation with its reason: the thread buffers of the cell tracking in `sim-types` and the `RawBuf` of
-  `sim-engine`, which `Box::from_raw` releases.
-- The recorder of the cell tracking (`sim-types` `track`) is the first of two places with interior mutability that
-  model code reaches: five `const`-initialized thread-locals of `Cell`s and two process-wide atomics.
-  - `DIRTY`, the write side: the dirty buffer, its row-watch mirror, the owner and watch tags, the row tags, the
-    list of dirty words, the write flag, the drop count, the count of register stores (`lane_writes`, the tests'
-    inspection seam), the depth of the open operations, the instant of the running entry and its place in the
-    order of that instant, and the set of memos served from their stored results (`Served`);
-  - `FRAME`, the read side: the frames, their scratch words and touched list, the flag of a read outside the row,
-    the flag of the framework's mark of an unmemoizable result, the expiry of the innermost level, and the reads of
-    the open walks, among them the attempt of a register access, which also takes the words of each frame that
-    closes right inside it;
-  - `SPILL`: the words an inner frame moved aside;
-  - `PEEKED`: the values a tool's peek reads by key in place of cells, the walked resolutions of lazy lone pins
-    ([ports](ports.md#guarantees));
-  - `TIMED`: the timed answer of the running register access, its answer and its completion, which the master that
-    issued the access takes right after it, for the marker `BusError::Timed` that only the slot makes;
-  - `FRAMES` (the frames and walks open on all threads) and `TAGS` (the source of owner and row-watch tags, and of
-    the ids of the parts of a description, which a built machine finds a description handle's part by).
-
-  The thread-locals hold one thread's machine work only, because a machine runs on one thread and its operations
-  take their own row before they end. `FRAMES` only chooses a path (a read outside every frame records nothing), a
-  tag is only compared for equality, no machine code reads the count of register stores, an expiry only shortens
-  the life of a result, and the served set only lets an accessor hand out an unchanged clock or counter value
-  instead of rebuilding it, while the reader records the words the value depends on
-  ([timelines](timelines.md#anchors-and-continuation)), so none of these changes a result. The instant of the
-  running entry and its place in the order of the instant change results: each entry that runs model code (an
-  operation, a pure read, a peek) sets both and restores them, so a result depends only on that entry's instant
-  and order, which the entry already carries. The values of a peek change only what that peek reads: a peek
-  changes nothing, and it sets them and restores the ones before. The timed answer changes only the answer of its
-  own access: the access puts it as it ends, and its master takes it right after the access.
-- The register image (`sim-types` `image`) is the second: it keeps its words in relaxed atomics (`AtomicU32`), which the
-  model writes only through `RegMut` and `RegStorage` (whose field stores of a register write in progress wait in
-  the storage and reach the word at the end of the write), and the engine only through its image mapping. A machine
-  runs on one thread, so no two writers meet; every write of a word by model code goes through a register cell,
-  which the tracking sees, and the engine's inline stores reach only a word no one reads
-  ([MMIO path](mmio.md#register-image)).
+- No crate skips a drop: the root `clippy.toml` disallows `std::mem::forget`, `std::mem::ManuallyDrop::new`, and
+  `Box::leak`, because code that relies on a drop breaks silently. A leak that remains carries an expectation with
+  its reason.
+- Model code has no interior mutability (`Cell`, `RefCell`, `OnceCell`, `std::cell::LazyCell`, atomics, `Mutex`,
+  `std::sync::RwLock`, `OnceLock`, `std::sync::LazyLock`, `thread_local!`): a model changes only through
+  `&mut self`, so the framework sees every change. The reviewer checks this rule. A design that needs interior
+  mutability reachable from model code names it here when it's built.
 
 ## Runtime hygiene
-- No allocation on the named hot paths: the machine's run loop, the JIT's slow paths and shortened variants,
-  block invalidation, signal and clock delivery, the register image (the slow path's image serve, a kind flip, a
-  view's and a formula's creation and clear, the store-kind hand-over), the cell tracking (the recording of a memo
-  evaluation, of a route walk, and of a register access's attempt, the take of a dirty row and its drain, and a
-  flip, the flip of a hold included), a held access (the hand-over of its attempt's reads, and, while 63 or fewer
-  are held, the listing and the unlisting of its hold), a paused access (the pause of its walk at a step's latency
-  and its resume, and the CPU's stop of the instruction, its log, and its replay), and the time of the models (the
-  scheduling of triggers and timeline outputs, the continuation of anchors at the commit, and the expiry check of a
-  memo), and a model's reset (the generated `self.reset()`, which writes each cell in place). Each has a
-  counting-allocator test (`allocation-counter`) that fails on the first allocation in steady state; a new hot path
-  gets its name here and gets its test in the same change.
-- Tracing via `tracing`, compiled out when turned off; peripheral models report warnings only through the
-  `fx: &mut Effects` that their actions and views take (`fx.warn(w)`,
-  [effects](../../docs/reference/model/model.md#effects)).
+- No allocation on a hot path. The change that builds a hot path names it here and adds its counting-allocator
+  test (`allocation-counter`), which fails on the first allocation in steady state.
+- Tracing via `tracing`, compiled out when turned off; peripheral models report warnings through the framework, not
+  through logging.
 
 ## Public API checklist
 The reviewer checks each new or changed `pub` item that another crate uses against the Rust API Guidelines
@@ -222,16 +151,7 @@ checklist (rust-lang.github.io/api-guidelines/checklist.html); a finding cites t
 - Predictability: `C-SMART-PTR`, `C-CONV-SPECIFIC`, `C-METHOD`, `C-NO-OUT`, `C-OVERLOAD`, `C-DEREF` (smart pointers and typed
   views), `C-CTOR`.
 - `C-DEREF`: `Deref` only for smart pointers and typed views: a wrapper that adds only compile-time type information to
-  one value, no state and no behavior, so every method of the target is valid on it. A named case: an anchored
-  value (`Anchored<T>` of `sim-periph`) has a `Deref` to its form; it adds only the framework's anchor, and every
-  method of the form is valid on it ([timelines](timelines.md#concepts)). Another named case: a `Stamp` of
-  `sim-periph` has a `Deref` to its recorded `Option<Instant>`, because `*stamp` is a read of a tracked cell, like
-  the read of a `State<T>`: it records the cell for the reader, and the stamp's order and its `record` methods
-  stay out of the read ([timelines](timelines.md#concepts)). A third named case: an input of a model (`Sampled<T>`,
-  `Polled<T>`) and a connector by its input half (`Handshake<R>`, `Requester<R>`, `Pin<I>`) have a `Deref` to
-  what that input holds or reads, because `*self.x` is a read of the input, like the read of a `State<T>`: it
-  records what the value depends on for the reader, and the connector's output half stays out of the read
-  ([ports](ports.md#declarations)).
+  one value, no state and no behavior, so every method of the target is valid on it.
 - Flexibility: `C-INTERMEDIATE`, `C-CALLER-CONTROL`, `C-GENERIC`, `C-OBJECT`.
 - Type safety: `C-NEWTYPE` (units as newtypes), `C-CUSTOM-TYPE` (no `bool` arguments), `C-BITFLAG`, `C-BUILDER`.
 - Dependability: `C-VALIDATE` (parse, don't validate), `C-DTOR-FAIL`, `C-DTOR-BLOCK`.
