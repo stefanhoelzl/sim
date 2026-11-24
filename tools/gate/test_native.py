@@ -334,21 +334,33 @@ class ToolsCommandTest(unittest.TestCase):
             x.main()
 
     def test_tools_installs_from_the_download_cache_into_its_bin(self):
+        """The installs and builds are stand-ins, and `checked_download` (the sha256 check) passes; the toolchains'
+        own tests are in test_native_tools.py."""
         cache, src = tempdir(self), pathlib.Path("/registry/unicorn-engine-2.1.3")
         calls = mock.Mock()
         calls.install_tools.return_value = []
         calls.unicorn_version.return_value = "2.1.3"
         calls.unicorn_source.return_value = src
+        calls.checked_download.side_effect = lambda dl, d: pathlib.Path(dl) / d["name"]
+        installs = ["install_tools", "install_vale_home", "install_arm_toolchain", "build_qemu", "build_testfloat",
+                    "build_unicorn"]
         with mock.patch.object(x, "CACHE", cache), \
-                mock.patch.multiple(x, install_tools=calls.install_tools, install_vale_home=calls.install_vale_home,
-                                    unicorn_version=calls.unicorn_version, unicorn_source=calls.unicorn_source,
-                                    build_unicorn=calls.build_unicorn):
+                mock.patch.multiple(x, **{name: getattr(calls, name) for name in [
+                    *installs, "unicorn_version", "unicorn_source", "checked_download"]}):
             self.run_main("tools")
         calls.install_tools.assert_called_once_with(cache / "dl", cache / "bin")
         calls.install_vale_home.assert_called_once_with(cache / "dl", cache / "vale")
+        for name in ("install_arm_toolchain", "build_qemu", "build_testfloat"):
+            getattr(calls, name).assert_called_once_with(cache / "dl", cache / "native", cache / "bin")
         calls.build_unicorn.assert_called_once_with(src, cache / "native/unicorn", "2.1.3")
         names = [c[0] for c in calls.mock_calls]
         self.assertLess(names.index("install_tools"), names.index("build_unicorn"))
+        checked = {c.args[1]["name"] for c in calls.checked_download.call_args_list}
+        self.assertLessEqual({*TOOLS, *VALE_HOME, "arm-gnu-toolchain", "qemu-src", "berkeley-softfloat",
+                              "berkeley-testfloat"}, checked)
+        last_check = max(i for i, n in enumerate(names) if n == "checked_download")
+        self.assertLess(last_check, min(names.index(name) for name in installs),
+                        "a download was checked after the first change")
 
 
 class CargoCommandTest(unittest.TestCase):

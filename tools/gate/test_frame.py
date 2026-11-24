@@ -556,20 +556,32 @@ class GateCommandTest(unittest.TestCase):
         self.assertEqual(pathlib.Path(gate.CHECKS_DIR), ROOT / "tools/gate/checks")
 
     def test_the_arguments_reach_the_gate(self):
+        """The native gate command (test_native_tools.py): gate.py under uv, never the container."""
         seen = []
 
         def record(argv, **_kw):
             seen.append(list(map(str, argv)))
-            return 0
+            proc = mock.Mock()
+            proc.wait.return_value = proc.poll.return_value = 0
+            return proc
 
+        def no_container(*_a, **_kw):
+            raise AssertionError("the gate went to the container")
+
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
         args = ["--tier", "task", "--base", "HEAD~1", "--plan", "p.md", "q.md"]
-        with mock.patch.object(x, "run_in_env_code", side_effect=record), \
+        with mock.patch.object(x.subprocess, "Popen", side_effect=record), \
+                mock.patch.multiple(x, run_in_env_code=no_container, ensure_image=no_container), \
                 mock.patch.object(sys, "argv", ["x", "gate", *args]), self.assertRaises(SystemExit) as e:
             x.main()
         self.assertEqual(e.exception.code, 0)
         self.assertEqual(len(seen), 1)
         script = seen[0].index(str(ROOT / "tools/gate/gate.py"))
+        self.assertEqual(seen[0][script - 4:script], ["uv", "run", "--no-project", "--script"])
         self.assertEqual(seen[0][script + 1:], args)
+        self.assertNotIn("podman", seen[0])
 
 
 if __name__ == "__main__":

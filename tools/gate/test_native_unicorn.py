@@ -315,8 +315,11 @@ class ToolsCommandTest(unittest.TestCase):
         calls.install_vale_home.return_value = None
         calls.unicorn_version.return_value = "2.1.3"
         calls.unicorn_source.return_value = src
+        calls.checked_download.side_effect = lambda dl, d: pathlib.Path(dl) / d["name"]
         with mock.patch.object(x, "CACHE", cache), mock.patch.object(sys, "argv", ["x", "tools"]), \
                 mock.patch.multiple(x, install_tools=calls.install_tools, install_vale_home=calls.install_vale_home,
+                                    install_arm_toolchain=calls.install_arm_toolchain, build_qemu=calls.build_qemu,
+                                    build_testfloat=calls.build_testfloat, checked_download=calls.checked_download,
                                     unicorn_version=calls.unicorn_version, unicorn_source=calls.unicorn_source,
                                     build_unicorn=calls.build_unicorn):
             x.main()
@@ -331,9 +334,12 @@ class ToolsCommandTest(unittest.TestCase):
         cache, registry = tempdir(self), tempdir(self)
         real_version, real_source = x.unicorn_version, x.unicorn_source
         install = mock.Mock(side_effect=lambda dl, bin_dir: pathlib.Path(bin_dir).mkdir(parents=True) or [])
-        vale = mock.Mock()
+        vale, others = mock.Mock(), mock.Mock()
         with mock.patch.object(x, "CACHE", cache), mock.patch.object(sys, "argv", ["x", "tools"]), \
                 mock.patch.multiple(x, install_tools=install, install_vale_home=vale, build_unicorn=mock.Mock(),
+                                    install_arm_toolchain=others.install_arm_toolchain, build_qemu=others.build_qemu,
+                                    build_testfloat=others.build_testfloat,
+                                    checked_download=lambda dl, d: pathlib.Path(dl) / d["name"],
                                     unicorn_version=lambda _lock: real_version(LOCK),
                                     unicorn_source=lambda version, *_: real_source(version, registry)):
             with self.assertRaises(SystemExit) as cm:
@@ -341,6 +347,7 @@ class ToolsCommandTest(unittest.TestCase):
         one_line(self, cm.exception)
         install.assert_not_called()
         vale.assert_not_called()
+        self.assertEqual(others.mock_calls, [])
         self.assertFalse((cache / "bin").exists())
 
 
