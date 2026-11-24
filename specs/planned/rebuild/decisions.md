@@ -2,7 +2,8 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: feature 3 task 2 implementer (plan specs/planned/process-tooling/gate-tiers.md v3; task 1 done).
+- Running agents: feature 3: task 3 in worktree ../../f3-t3 (branch
+  wip/f3-t3) and task 5 in ../../f3-t5 (wip/f3-t5), both from fae64b6eb, to merge and remove after their reviews.
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
@@ -536,6 +537,9 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   same handling: the second read in a row with holes only in the previous fix, so the rounds end (R42) and the five
   land as required tests without a further read. Oracle tests of tasks 2 (41d18e447), 3 (520ac7e04), 5 (f07c5d4f0,
   c92687533) are written; the milestone file names its feature plans (Plan: lines). Task 1 done: cd1a2ea8d.
+- Feature 3 task 2 done: oracle tests 41d18e447 (19); implementation 36eb53eac; task review (1 medium: legacy
+  fixtures left in tools/; 3 small) fixed in fa31c6781 and fae64b6eb (design text), read and accepted. Noted for the
+  feature review: tools/gate/testdata/SOURCES.txt has no entries for native/ and rustfx/.
 - DMA spike done (spikes/dma.md, branch study/rebuild-dma 9c8b48276, worktree removed; brief reviewed, 14 findings
   folded in). Every candidate exact against per-beat steps with all SRAM pages slow (19 configurations x 10 phase
   selections, debugger, snapshot, 1-cycle slices). H-C: page flags (store-only on read pages, the code-page byte
