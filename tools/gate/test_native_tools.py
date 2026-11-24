@@ -792,6 +792,7 @@ class MergeTest(unittest.TestCase):
         git(base, "clone", "-q", str(self.origin), str(self.work))
         git(self.work, "checkout", "-q", "-b", "main")
         (self.work / "a.txt").write_text("start")
+        (self.work / ".gitignore").write_text("target/\n")  # as the real repository: the gate's builds and links
         git(self.work, "add", "-A")
         git(self.work, "commit", "-q", "-m", "start")
         git(self.work, "push", "-q", "origin", "main")
