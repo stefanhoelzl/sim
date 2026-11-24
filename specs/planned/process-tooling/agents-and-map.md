@@ -1,5 +1,5 @@
 # Feature 4: agents, skills, and the map
-State: done
+State: in progress
 
 Status: design and plan, version 4: read against the code twice (e4d36e79b: one large finding; aa4a22065: none),
 fixed; the human agreed it with the changes D1 to D4. Milestone: milestone-process-tooling.md (specs/planned/rebuild/), feature 4, run by a feature
