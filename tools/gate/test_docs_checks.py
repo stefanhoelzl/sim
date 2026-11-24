@@ -17,7 +17,7 @@ a failing `detail` is one line naming the first finding.
 | `readme` | 9 | every tier, the whole worktree: the README index of every switched-on docs directory (`docs.readme_findings`) |
 | `diagrams` | 9 | every tier, the whole worktree: the characters of every `text` block (`docs.diagram_findings`) |
 | `vale` | 12 | task and feature: the switched-on docs files (`docs.vale_files(ROOT)`) among `change.docs`, or all of them when `change.paths` holds `.vale.ini` or a path under `styles/`; milestone: all of them. No file to check: `Skip` |
-| `tool-tests` | 2 | task: when `change.paths` holds a tool input (`x`, `corpus/build.py`, `.vale.ini`, `clippy.toml`, `deny.toml`, `.cargo/config.toml`, `rust-toolchain.toml`, or a path under `tools/`, `.config/`, `styles/`, or `env/`), else `Skip`; feature and milestone: always |
+| `tool-tests` | 2 | task: when `change.paths` holds a tool input (`x`, `corpus/build.py`, `.vale.ini`, `clippy.toml`, `deny.toml`, `.cargo/config.toml`, `rust-toolchain.toml`, or a path under `tools/`, `.config/`, `styles/`, `env/`, or `legacy/`), else `Skip`; feature and milestone: always |
 | `oracle-tests` | 2 | every tier: always, `oracle.check(ROOT, change.plans, change.base, tier)`, with `change.plans` the feature plan at the task and feature tiers and the milestone's files at the milestone tier (`--plan`, required at every tier, R58); without one the run fails with the detail `no --plan`, so no gate passes without its oracle check |
 
 - `vale` runs `docs.vale_check(ROOT, files, home, binary)` with the native installation: `binary` is
@@ -278,12 +278,14 @@ class NativeValeTest(unittest.TestCase):
 
 TOOL_INPUTS = ["x", "corpus/build.py", ".vale.ini", "clippy.toml", "deny.toml", "tools/gate/gate.py",
                "tools/a/b/test_c.py", ".config/nextest.toml", "styles/Sim/Rule.yml", ".cargo/config.toml",
-               "rust-toolchain.toml", "env/python-requirements.lock", "env/versions.toml"]
+               "rust-toolchain.toml", "env/python-requirements.lock", "env/versions.toml",
+               "legacy/bench/build.py", "legacy/crates/a/Cargo.toml"]
 # read by the tool tests outside tools/: test_native_unicorn.py, test_invariants.py, x's test_packages, and the tests
-# of env/versions.toml, env/Containerfile, and env/seccomp-perf.json
+# of env/versions.toml, env/Containerfile, and env/seccomp-perf.json; test_legacy_out.py reads legacy/
 READ_BY_TOOL_TESTS = [".cargo/config.toml", "rust-toolchain.toml", "env/python-requirements.lock", "env/versions.toml",
-                      "env/Containerfile", "env/seccomp-perf.json"]
-NOT_TOOL_INPUTS = ["src.rs", "docs/a.md", "corpus/suites.toml", "corpus/other.py", "legacy/bench/build.py",
+                      "env/Containerfile", "env/seccomp-perf.json", "legacy/crates/a/Cargo.toml", "legacy/tools/a.py",
+                      "legacy/bench/build.py", "legacy/.config/nextest.toml"]
+NOT_TOOL_INPUTS = ["src.rs", "docs/a.md", "corpus/suites.toml", "corpus/other.py",
                    "crates/a/src/lib.rs", "xtask.rs"]
 PASSING = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
 FAILING = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_wrong(self):\n        self.fail('wrong')\n"
