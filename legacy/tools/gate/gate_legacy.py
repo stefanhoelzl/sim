@@ -16,7 +16,7 @@ from gate import (COMMAND_TIMEOUT, TARGET, checked, combine, commands, corpus_di
 import l4  # noqa: E402
 
 MAIN = change.MAIN
-PROFILE = cgprofile.PERF_PROFILE  # the release-like Cargo profile of the Embench and L4 boards
+PROFILE = "gate"  # the release-like Cargo profile of the Embench and L4 boards
 
 
 # ---------------------------------------------------------------- statement 3

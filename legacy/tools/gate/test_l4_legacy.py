@@ -2,14 +2,13 @@
 import unittest
 
 import l4_legacy
-import l4  # tools/gate/l4.py, on the path through l4_legacy
 
 
 class CasesTest(unittest.TestCase):
     def test_the_corevalidation_cases_run_on_the_armcm33_board_and_the_rest_on_the_full_board(self):
         on_cmsis = [c.name for c in l4_legacy.CASES if c.board == l4_legacy.CMSIS]
         self.assertEqual(on_cmsis, [f"CoreValidation-CM33-GCC-{o}" for o in ("none", "balanced", "size", "speed")])
-        self.assertEqual({c.board for c in l4_legacy.CASES if c.board != l4_legacy.CMSIS}, {l4.FULL})
+        self.assertEqual({c.board for c in l4_legacy.CASES if c.board != l4_legacy.CMSIS}, {l4_legacy.FULL})
 
     def test_the_cases_name_the_images_of_the_acceptance_scope(self):
         names = [c.name for c in l4_legacy.CASES]

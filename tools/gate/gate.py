@@ -7,14 +7,12 @@ by `covers(tier, change)` what it runs on the run's Change (change.py), or why i
 runs, whatever failed before it. Output of a check goes to target/gate-logs/<nn>-<name>.log; the summary is printed
 last and written to target/gate-summary.txt: the commit, whether the tree was clean, and pass, fail, or skipped with
 its reason per check. The exit code is 1 when a check failed. Runs inside `./x env`."""
-import argparse, importlib.util, json, os, pathlib, shlex, subprocess, sys, time, tomllib, traceback
+import argparse, importlib.util, json, os, pathlib, shlex, subprocess, sys, time, traceback
 from xml.etree import ElementTree
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gate"))
-sys.path.insert(0, str(ROOT / "corpus"))
 import cgprofile, workspace  # noqa: E402
-import build as corpus_build  # noqa: E402  (corpus/build.py: the rule of what counts as built)
 import change  # noqa: E402
 
 LOGS = ROOT / "target/gate-logs"
@@ -125,87 +123,18 @@ def git(*args):
     return change.checked_git(ROOT, *args)
 
 
-# ---------------------------------------------------------------- statement 3
+# ---------------------------------------------------------------- the legacy firmware runs (gate_legacy.py)
 
 def corpus_dirs():
-    """suite -> corpus cache dir of this tree (`corpus/build.py --keys`; needs SIM_ENV_IMAGE, set by ./x)."""
+    """suite -> corpus cache dir of this tree (`corpus/build.py --keys`; needs SIM_ENV_IMAGE, set by ./x). Statement 3
+    is checks/firmware.py; this and first_failure serve legacy/tools/gate/gate_legacy.py."""
     out = subprocess.run([sys.executable, "-I", ROOT / "corpus/build.py", "--keys"], cwd=ROOT, capture_output=True,
                          text=True, check=True, timeout=120).stdout
     return dict(line.split("\t") for line in out.splitlines())
 
 
-def corpus_missing():
-    return sorted(s for s, d in corpus_dirs().items() if not (pathlib.Path(d) / "manifest.json").exists())
-
-
-def corpus_rejected():
-    """(ok, detail, log text): the manifests in the cache, by the rule of corpus/build.py (`rejected`). A manifest written
-    before that rule can hold a failed build; it stays failed until its directory is removed and built again."""
-    suites = {s["name"]: s for s in tomllib.loads((ROOT / "corpus/suites.toml").read_text())["suite"]}
-    lines = []
-    for name, d in corpus_dirs().items():
-        manifest = json.loads((pathlib.Path(d) / "manifest.json").read_text())
-        lines += [f"{line} (cached in {d}: remove it to build again)"
-                  for line in corpus_build.rejected(suites[name], manifest["tests"], manifest["build_failures"])]
-    return not lines, first_failure(lines), "\n".join(lines) or "no unexpected build failure"
-
-
-def expected_image(test):
-    """The load image a corpus manifest entry describes (`entry`, `load_segments` from corpus/build.py's own ELF
-    reader), by the loader's rule (crates/sim-loader/src/elf.rs, `segment`): a segment loaded where it runs
-    (paddr = vaddr) occupies memsz bytes, any other only its file bytes; empty ones are not loaded."""
-    segments = []
-    for seg in test["load_segments"]:
-        paddr = int(seg["paddr"], 16)
-        size = seg["memsz"] if paddr == int(seg["vaddr"], 16) else seg["filesz"]
-        if size:
-            segments.append({"paddr": paddr, "filesz": seg["filesz"], "size": size})
-    return {"entry": int(test["entry"], 16), "segments": sorted(segments, key=lambda seg: seg["paddr"])}
-
-
-def corpus_mismatches(expected, lines):
-    """expected: {elf path: image}; lines: parsed `load-elf` output. One message per ELF that failed to load or loaded
-    differently from its manifest."""
-    got = {line["path"]: line for line in lines}
-    failures = []
-    for path, want in sorted(expected.items()):
-        line = got.get(path, {"error": "no result from load-elf"})
-        if "error" in line:
-            failures.append(f"{path}: {line['error']}")
-        elif line["image"] != want:
-            failures.append(f"{path}: loaded {line['image']}, manifest describes {want}")
-    return failures
-
-
 def first_failure(failures):
     return failures[0] + (f" (+{len(failures) - 1} more)" if len(failures) > 1 else "") if failures else ""
-
-
-def corpus_load():
-    """Every corpus ELF loads with sim-loader, giving the entry and load image its manifest describes."""
-    expected = {}
-    for d in corpus_dirs().values():
-        for test in json.loads((pathlib.Path(d) / "manifest.json").read_text())["tests"]:
-            expected[str(pathlib.Path(d) / test["elf"])] = expected_image(test)
-    if not expected:
-        return False, "0 ELFs load", "0 ELFs load"
-    r = subprocess.run(["cargo", "run", "-q", "-p", "sim-harness", "--bin", "load-elf", "--", *sorted(expected)],
-                       cwd=ROOT, capture_output=True, text=True, timeout=COMMAND_TIMEOUT)
-    if r.returncode not in (0, 1):
-        return False, cgprofile.first_error_line(r.stderr) or f"load-elf: exit {r.returncode}", r.stderr
-    failures = corpus_mismatches(expected, [json.loads(line) for line in r.stdout.splitlines()])
-    return not failures, first_failure(failures), "\n".join(failures) or f"{len(expected)} corpus ELFs load"
-
-
-def firmware(log, _change):
-    """Build the corpus when this environment has none (up to 45 minutes, with network), then check its manifests and
-    load every ELF. The Embench and L4 runs of the legacy boards are under legacy/tools/gate/gate_legacy.py."""
-    if corpus_missing():
-        ok, detail = commands(log, [sys.executable, "-I", ROOT / "corpus/build.py"])
-        missing = corpus_missing()
-        if not ok or missing:
-            return False, f"corpus build failed: {detail or ', '.join(missing)}"
-    return combine(checked(log, corpus_rejected()), checked(log, corpus_load()))
 
 
 # ---------------------------------------------------------------- statement 4
@@ -263,23 +192,6 @@ def coverage_verdict(log, out, root, counted, report_argv, note, env=None, cwd=N
     with open(log, "a") as f:
         f.write("\n".join(report) + "\n")
     return False, f"{len(below)} files below 100 % regions: {min(below)}"
-
-
-# ---------------------------------------------------------------- statement 5
-
-def speed(log, _change):
-    """Callgrind on this tree against the committed baseline; an agreed slowdown updates the file on the branch."""
-    path = ROOT / cgprofile.BASELINE
-    if not path.exists():
-        return False, f"{cgprofile.BASELINE} missing (./x perf-baseline)"
-    try:
-        costs = cgprofile.measure_costs(LOGS / "perf", log)
-    except RuntimeError as e:
-        return False, str(e)
-    failures, table = cgprofile.compare(json.loads(path.read_text()), costs)
-    with open(log, "a") as f:
-        f.write("\n".join(["figure\tbaseline\ttree\tchange", *table, *failures]) + "\n")
-    return not failures, first_failure(failures)
 
 
 # ---------------------------------------------------------------- the frame

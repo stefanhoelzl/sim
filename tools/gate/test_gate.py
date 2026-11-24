@@ -1,9 +1,9 @@
 """`./x gate` (tools/gate/gate.py): the summary and the exit code, the frame's edge cases, what each statement runs. The stages run on
 temporary git repositories with their commands recorded; the checks with a real side (a broken link) run for real."""
-import contextlib, importlib.util, io, json, os, pathlib, shutil, subprocess, sys, tempfile, textwrap, types, unittest
+import contextlib, io, json, os, pathlib, shutil, subprocess, sys, tempfile, textwrap, types, unittest
 from unittest import mock
 
-import cgprofile, gate
+import gate
 
 
 GB_BLOCK = 10**9  # a block size of one GB, for os.statvfs stand-ins
@@ -464,141 +464,17 @@ class CommandsTest(RepoCase):
         self.assertEqual(gate.combine((False, "a"), (False, "b"), (True, "")), (False, "a"))
 
 
-class FirmwareTest(RepoCase):
-    """Statement 3: the corpus is built when missing, and a failed build fails the gate."""
-
-    def stage(self, missing, build_code=0):
-        calls = []
-
-        def run(_log, argv, env=None, cwd=None):
-            calls.append([str(a) for a in argv])
-            return build_code
-
-        ok_check = (True, "", "")
-        with mock.patch.object(gate, "corpus_missing", side_effect=missing), mock.patch.object(gate, "run", run), \
-                mock.patch.object(gate, "corpus_rejected", return_value=ok_check), \
-                mock.patch.object(gate, "corpus_load", return_value=(False, "load failed", "")) as load:
-            result = gate.firmware(self.log, [])
-        return result, [c for c in calls if any("corpus/build.py" in a for a in c)], load.called
-
-    def test_corpus_present_runs_without_a_build(self):
-        result, builds, loaded = self.stage([[]])
-        self.assertEqual((result, builds, loaded), ((False, "load failed"), [], True))
-
-    def test_corpus_missing_triggers_a_build(self):
-        result, builds, loaded = self.stage([["zephyr"], []])
-        self.assertEqual(len(builds), 1)
-        self.assertTrue(loaded)
-        self.assertEqual(result, (False, "load failed"), "the corpus is then loaded")
-
-    def test_a_failed_build_fails_the_statement(self):
-        result, builds, loaded = self.stage([["zephyr"], ["zephyr"]], build_code=1)
-        self.assertFalse(result[0])
-        self.assertRegex(result[1], r"^corpus build failed: ")
-        self.assertEqual((len(builds), loaded), (1, False))
-
-    def test_a_build_that_leaves_a_suite_out_fails_the_statement(self):
-        result, _, _ = self.stage([["zephyr"], ["zephyr"]])
-        self.assertEqual(result, (False, "corpus build failed: zephyr"))
-
-    def suite_toml(self, expected=""):
-        self.change("corpus/suites.toml", f'[[suite]]\nname = "s"\n{expected}')
-
-    def manifest(self, tests, failures):
-        d = self.root / "corpus-s"
-        d.mkdir(exist_ok=True)
-        (d / "manifest.json").write_text(json.dumps({"tests": tests, "build_failures": failures}))
-        return mock.patch.object(gate, "corpus_dirs", return_value={"s": str(d)})
-
-    FAILED = {"name": "t", "reason": "crate download failed"}
-
-    def test_a_listed_build_failure_fails_the_statement(self):
-        self.suite_toml()
-        with self.manifest([{"elf": "a.elf"}], [self.FAILED]):
-            ok, detail, text = gate.corpus_rejected()
-        line = f"s: t: crate download failed (cached in {self.root / 'corpus-s'}: remove it to build again)"
-        self.assertEqual((ok, detail), (False, line))
-        self.assertIn(line, text)
-
-    def test_a_suite_with_no_elf_fails_the_statement(self):
-        self.suite_toml()
-        with self.manifest([], []):
-            self.assertEqual(gate.corpus_rejected()[:2],
-                             (False, f"s: no ELF built (cached in {self.root / 'corpus-s'}: remove it to build again)"))
-
-    def test_an_expected_failure_with_a_reason_passes(self):
-        self.suite_toml('expected_failures = [{ name = "t", reason = "needs a board we do not model" }]\n')
-        with self.manifest([{"elf": "a.elf"}], [self.FAILED]):
-            self.assertEqual(gate.corpus_rejected(), (True, "", "no unexpected build failure"))
-
-    def test_an_expected_failure_without_a_reason_does_not_count(self):
-        self.suite_toml('expected_failures = [{ name = "t" }]\n')
-        with self.manifest([{"elf": "a.elf"}], [self.FAILED]):
-            self.assertFalse(gate.corpus_rejected()[0])
-
-    def test_the_stage_fails_on_a_rejected_corpus_and_still_runs_the_rest(self):
-        with mock.patch.object(gate, "corpus_missing", return_value=[]), \
-                mock.patch.object(gate, "corpus_rejected", return_value=(False, "s: no ELF built", "s: no ELF built")), \
-                mock.patch.object(gate, "corpus_load", return_value=(True, "", "")) as load:
-            self.assertEqual(gate.firmware(self.log, []), (False, "s: no ELF built"))
-        self.assertTrue(load.called)
-
-    def test_corpus_missing_reads_the_manifests(self):
-        built = self.root / "built"
-        built.mkdir()
-        (built / "manifest.json").write_text("{}")
-        with mock.patch.object(gate, "corpus_dirs", return_value={"a": str(built), "b": str(self.root / "none")}):
-            self.assertEqual(gate.corpus_missing(), ["b"])
-
-    def test_expected_image_and_mismatches(self):
-        test = {"entry": "0x10", "load_segments": [
-            {"paddr": "0x20", "vaddr": "0x20", "filesz": 4, "memsz": 8}, {"paddr": "0x08", "vaddr": "0x30", "filesz": 2, "memsz": 9},
-            {"paddr": "0x40", "vaddr": "0x50", "filesz": 0, "memsz": 9}]}
-        image = gate.expected_image(test)
-        self.assertEqual(image, {"entry": 16, "segments": [{"paddr": 8, "filesz": 2, "size": 2}, {"paddr": 32, "filesz": 4, "size": 8}]})
-        lines = [{"path": "a", "image": image}, {"path": "b", "error": "bad"}, {"path": "c", "image": {}}]
-        self.assertEqual(gate.corpus_mismatches({"a": image, "b": image, "c": image, "d": image}, lines),
-                         ["b: bad", f"c: loaded {{}}, manifest describes {image}", "d: no result from load-elf"])
-        self.assertEqual(gate.first_failure(["x", "y"]), "x (+1 more)")
-        self.assertEqual(gate.first_failure([]), "")
-
-
-class FirmwareRunsTest(RepoCase):
-    """The three firmware runs of statement 3, with their commands stood in."""
-
-    def completed(self, code=0, out="", err=""):
-        return subprocess.CompletedProcess([], code, out, err)
+class LegacyFirmwareHelpersTest(RepoCase):
+    """The corpus keys and the first failure, which legacy/tools/gate/gate_legacy.py reads from the gate; statement 3 is
+    checks/firmware.py (test_speed_firmware.py)."""
 
     def test_corpus_dirs_reads_the_keys(self):
-        with mock.patch.object(subprocess, "run", return_value=self.completed(out="a\t/x\nb\t/y\n")):
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "a\t/x\nb\t/y\n", "")):
             self.assertEqual(gate.corpus_dirs(), {"a": "/x", "b": "/y"})
 
-    def corpus(self):
-        d = self.root / "corpus-a"
-        d.mkdir()
-        test = {"elf": "a.elf", "entry": "0x10", "load_segments": []}
-        (d / "manifest.json").write_text(json.dumps({"tests": [test]}))
-        return str(d / "a.elf"), {"a": str(d)}, gate.expected_image(test)
-
-    def test_corpus_load_compares_with_the_manifest(self):
-        elf, dirs, image = self.corpus()
-        good = self.completed(out=json.dumps({"path": elf, "image": image}) + "\n")
-        bad = self.completed(1, out=json.dumps({"path": elf, "error": "bad elf"}) + "\n")
-        with mock.patch.object(gate, "corpus_dirs", return_value=dirs):
-            with mock.patch.object(subprocess, "run", return_value=good):
-                self.assertEqual(gate.corpus_load(), (True, "", "1 corpus ELFs load"))
-            with mock.patch.object(subprocess, "run", return_value=bad):
-                self.assertEqual(gate.corpus_load()[:2], (False, f"{elf}: bad elf"))
-            with mock.patch.object(subprocess, "run", return_value=self.completed(101, err="error: no such binary\n")):
-                self.assertEqual(gate.corpus_load()[:2], (False, "error: no such binary"))
-
-    def test_no_elf_to_load_fails_and_runs_nothing(self):
-        d = self.root / "corpus-a"
-        d.mkdir()
-        (d / "manifest.json").write_text(json.dumps({"tests": []}))
-        with mock.patch.object(gate, "corpus_dirs", return_value={"a": str(d)}), \
-                mock.patch.object(subprocess, "run", side_effect=AssertionError("load-elf ran")):
-            self.assertEqual(gate.corpus_load(), (False, "0 ELFs load", "0 ELFs load"))
+    def test_first_failure(self):
+        self.assertEqual(gate.first_failure(["x", "y"]), "x (+1 more)")
+        self.assertEqual(gate.first_failure([]), "")
 
 
 class CoverageVerdictTest(RepoCase):
@@ -685,56 +561,8 @@ class CoverageVerdictTest(RepoCase):
         self.assertEqual(gate.workspace.unit_filter(self.root), "not (test(a)) and not (test(b))")
 
 
-class SpeedTest(RepoCase):
-    """Statement 5: over the limit fails, and an updated baseline passes."""
-
-    def stage(self, costs):
-        with mock.patch.object(cgprofile, "measure_costs", return_value=costs):
-            return gate.speed(self.log, [])
-
-    def baseline(self, values):
-        self.change(cgprofile.BASELINE, json.dumps(values))
-
-    def test_over_the_limit_fails_and_an_updated_baseline_passes(self):
-        self.baseline({"w": 1000.0})
-        self.assertEqual(self.stage({"w": 1020.0}), (True, ""))
-        ok, detail = self.stage({"w": 1021.0})
-        self.assertFalse(ok)
-        self.assertEqual(detail, "w: 1021 Ir/iteration, baseline 1000: +2.10 % (limit 2 %)")
-        self.assertIn("w\t1000\t1021\t+2.10 %", self.log.read_text())
-        self.baseline({"w": 1021.0})
-        self.assertEqual(self.stage({"w": 1021.0}), (True, ""))
-
-    def test_no_baseline_file_fails(self):
-        self.assertEqual(self.stage({"w": 1.0}), (False, f"{cgprofile.BASELINE} missing (./x perf-baseline)"))
-
-    def test_no_figures_at_all_fails(self):
-        self.baseline({})
-        self.assertEqual(self.stage({}), (False, "no figures: nothing measured, nothing in the baseline"))
-
-    def test_a_baseline_workload_with_no_measurement_fails(self):
-        self.baseline({"w": 1000.0})
-        self.assertEqual(self.stage({}), (False, "w: in the baseline, not measured (./x perf-baseline updates the file)"))
-
-    def test_a_runner_that_does_not_build_fails(self):
-        self.baseline({"w": 1000.0})
-        with mock.patch.object(cgprofile, "measure_costs", side_effect=RuntimeError("runner r does not build")):
-            self.assertEqual(gate.speed(self.log, []), (False, "runner r does not build"))
-
-
 class StatementsTest(RepoCase):
     """What the short statements run."""
-
-    def test_statement_6_has_no_generator_and_says_why(self):
-        path = pathlib.Path(__file__).resolve().parent / "checks/legacy_wrapped.py"
-        spec = importlib.util.spec_from_file_location("legacy_wrapped_statement_6", path)
-        wrapped = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(wrapped)
-        [check] = [c for c in wrapped.CHECKS if c.statement == 6]
-        with mock.patch.object(gate, "run", side_effect=AssertionError("a generator ran")):
-            self.assertEqual(check.covers("task", types.SimpleNamespace(paths=["a.rs"]))(self.log),
-                             (True, "no generator to compare: ./x regs, the test firmware generator, and ./x docs-gen "
-                                    "moved to legacy/tools/"))
 
     def test_no_statement_runs_vale(self):
         """Vale is the check `vale` of checks/docs.py (test_docs_checks.py)."""

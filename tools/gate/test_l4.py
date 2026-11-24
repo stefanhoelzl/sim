@@ -229,7 +229,7 @@ class RunPinsCaseTest(unittest.TestCase):
 
     def test_a_case_with_a_pin_rule_runs_once_to_its_budget_and_judges_the_trace(self):
         board = self.stderr_board(self.RUNNING + self.TOGGLING)
-        case = l4.Case("c", "led", "650ms", pins=l4.Pins("gpioh.pin", 0xC0, 0xC0, period_ms=202, alternate_ms=101),
+        case = l4.Case("c", "led", "650ms", board="board", pins=l4.Pins("gpioh.pin", 0xC0, 0xC0, period_ms=202, alternate_ms=101),
                        min_mhz=150)
         failure, cost = l4.run_pins_case(board, self.corpus, case)
         self.assertIsNone(failure)
@@ -242,21 +242,21 @@ class RunPinsCaseTest(unittest.TestCase):
 
     def test_failures_name_the_case_and_the_rule(self):
         stuck = self.stderr_board(self.RUNNING + gpio_line(6, MS) + gpio_line(7, 2 * MS))
-        case = l4.Case("c", "led", "650ms", pins=l4.Pins("gpioh.pin", 0xC0, 0x80, period_ms=101))
+        case = l4.Case("c", "led", "650ms", board="board", pins=l4.Pins("gpioh.pin", 0xC0, 0x80, period_ms=101))
         self.assertEqual(l4.run_pins_case(stuck, self.corpus, case)[0],
                          "led: gpioh.pin[7] shows 1 change(s), fewer than 3")
         slow_clock = self.board('printf "SIM-STATS cpu_cycles=1200000\\nSIM-CORE exception=0 lockup=0\\n" >&2')
-        got = l4.run_pins_case(slow_clock, self.corpus, l4.Case("c", "led", "300ms", min_mhz=150))[0]
+        got = l4.run_pins_case(slow_clock, self.corpus, l4.Case("c", "led", "300ms", board="board", min_mhz=150))[0]
         self.assertIn("led: the core averaged 4.0 MHz", got)
         nostats = self.board('echo "SIM-CORE exception=0 lockup=0" >&2')
-        self.assertIn("no cpu_cycles", l4.run_pins_case(nostats, self.corpus, l4.Case("c", "led", "1ms", min_mhz=1))[0])
+        self.assertIn("no cpu_cycles", l4.run_pins_case(nostats, self.corpus, l4.Case("c", "led", "1ms", board="board", min_mhz=1))[0])
         self.assertEqual(l4.run_pins_case(nostats, self.corpus, case)[0], "led: gpioh.pin[6] shows no change")
         self.assertIn("exit status 2: stopped",
                       l4.run_pins_case(self.board("echo stopped >&2; exit 2"), self.corpus, case)[0])
         self.assertIn("not in the corpus manifest", l4.run_pins_case(stuck, self.corpus, case._replace(name="nope"))[0])
 
     def test_a_core_that_faulted_or_locked_up_fails_whatever_the_pins_and_clock_reached(self):
-        case = l4.Case("c", "led", "650ms", pins=l4.Pins("gpioh.pin", 0xC0, 0xC0, period_ms=202, alternate_ms=101),
+        case = l4.Case("c", "led", "650ms", board="board", pins=l4.Pins("gpioh.pin", 0xC0, 0xC0, period_ms=202, alternate_ms=101),
                        min_mhz=150)
         for line, want in [("exception=3 lockup=0", "ended in a fault handler (exception 3)"),
                            ("exception=7 lockup=0", "ended in a fault handler (exception 7)"),
@@ -271,7 +271,7 @@ class RunPinsCaseTest(unittest.TestCase):
 
     def test_a_run_past_the_wall_clock_bound_fails(self):
         with unittest.mock.patch.object(l4, "PINS_TIMEOUT_S", 1):
-            got = l4.run_pins_case(self.board("exec sleep 5"), self.corpus, l4.Case("c", "led", "1ms", min_mhz=1))
+            got = l4.run_pins_case(self.board("exec sleep 5"), self.corpus, l4.Case("c", "led", "1ms", board="board", min_mhz=1))
         self.assertEqual(got, ("led: no end within 1 s of wall-clock time", None))
 
     def test_run_cases_dispatches_on_the_kind_of_case(self):

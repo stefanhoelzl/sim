@@ -118,22 +118,24 @@ def run_main(repo, *argv):
 
 
 class FakeToolTest(unittest.TestCase):
-    """Runs on the fixture item with the stand-in tool replaying the recorded real run."""
+    """Runs on the fixture item with the stand-in tool replaying the recorded real run, installed where `./x tools` puts
+    the native tool, below a temporary home directory."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
         self.repo = make_item(self.tmp)
-        bin_dir = self.tmp / "bin"
-        bin_dir.mkdir()
+        self.home = self.tmp / "home"
+        bin_dir = self.home / mutants.NATIVE_BIN
+        bin_dir.mkdir(parents=True)
         (bin_dir / mutants.TOOL).write_text(FAKE)
         (bin_dir / mutants.TOOL).chmod(0o755)
         self.calls = self.tmp / "calls.jsonl"
         self.cfg = {"calls": str(self.calls), "list": json.loads((RECORDED / "rustfx-list.json").read_text()),
                     "outcomes": json.loads((RECORDED / "rustfx-outcomes.json").read_text())}
         self.configure()
-        env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_MUTANTS": str(self.tmp / "fake.json")}
+        env = {"HOME": str(self.home), "FAKE_MUTANTS": str(self.tmp / "fake.json")}
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -371,10 +373,11 @@ class FakeToolTest(unittest.TestCase):
         self.assertEqual(run_main(self.repo, "--base", "start")[0], 1)
         (self.repo / "untracked.rs").unlink()
         before = tree_state(self.repo)
-        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}):
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "no-home")}):
             code, out, err = run_main(self.repo, "--base", "start")
         self.assertEqual((code, out), (1, []))
-        self.assertEqual(err, ["mutants: cargo-mutants not found (run it in the dev container: ./x mutants)"])
+        native = self.tmp / "no-home" / mutants.NATIVE_BIN
+        self.assertEqual(err, [f"mutants: cargo-mutants not found in {native} (./x tools installs it)"])
         self.assertEqual(tree_state(self.repo), before)
         self.assertFalse((self.repo / "target").exists())
         self.assertEqual(self.tool_calls(), [])
@@ -622,8 +625,9 @@ class RealDataTest(unittest.TestCase):
         self.assertIn(f"/v{entry['version']}/", entry["url"])
         containerfile = (REPO / "env/Containerfile").read_text()
         self.assertIn(f"/dl/cargo-mutants-{entry['version']}/", containerfile)
-        version = subprocess.run([mutants.TOOL, "mutants", "--version"], capture_output=True, text=True, check=True).stdout
-        self.assertEqual(version.split(), ["cargo-mutants", entry["version"]])  # the image has the pinned tool
+        version = subprocess.run([str(mutants.native_tool()), "mutants", "--version"], capture_output=True, text=True,
+                                 check=True).stdout
+        self.assertEqual(version.split(), ["cargo-mutants", entry["version"]])  # ./x tools installed the pinned tool
 
     def test_G130_map_covers_every_in_scope_crate(self):
         """The firmware workspace's groups are its data's `mutant-groups` (workspace.load checks that each names members
@@ -669,7 +673,8 @@ class RealRunTest(unittest.TestCase):
         diff.write_text(git(repo, "diff", "start...HEAD"))
         group = mutants.workspace_groups(repo)[0]["peripherals"]
         argv = mutants.tool_argv(group, diff, None, None, list_only=True)
-        return json.loads(subprocess.run(argv, cwd=repo, capture_output=True, text=True, check=True).stdout)
+        env = {**os.environ, "PATH": f"{mutants.native_tool().parent}{os.pathsep}{os.environ['PATH']}"}
+        return json.loads(subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, check=True).stdout)
 
     def outcome(self, function, original=None, replacement=None):
         s = self.run_once()

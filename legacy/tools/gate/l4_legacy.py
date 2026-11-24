@@ -4,9 +4,17 @@ that ran on `u585-full` and on `armcm33` (the CMSIS CoreValidation images) in ga
 import pathlib, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tools/gate"))  # the generic part
-from l4 import Case, Pins  # noqa: E402
+import l4  # noqa: E402
+from l4 import Pins  # noqa: E402
 
+FULL = "u585-full"  # the full STM32U585 machine: the board of every case but the CoreValidation ones
 CMSIS = "armcm33"  # the generic ARMCM33 machine (ROM0 at 0, RAM0 at 0x20000000): CoreValidation is built for the Arm device
+
+
+def Case(suite, name, budget, board=FULL, **rule):  # noqa: N802 (the cases read as l4.Case values)
+    """An l4.Case on the board FULL unless it names its BOARD."""
+    return l4.Case(suite, name, budget, board, **rule)
+
 
 LEDS = 0xC0  # LED6 = PH6 (red), LED7 = PH7 (green): B-U585I-IOT02A, active low
 LED_PINS = "gpioh.pin"  # the pin array of the LEDs' port

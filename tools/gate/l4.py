@@ -1,13 +1,14 @@
-"""L4 firmware runner (testing.md "L4, firmware"; acceptance-boot S8, S10, S15): corpus images run on a board
-binary (`u585-full`, or `armcm33` for the CMSIS CoreValidation images) with a simulated-time budget. Two kinds of verdict:
+"""L4 firmware runner (testing.md "L4, firmware"): corpus images run on a board binary with a simulated-time budget, by
+the board protocol (`--for`, `--stats`, `--gpio`, and the `SIM-GPIO`, `SIM-CORE`, and stats lines). Two kinds of
+verdict:
 - console: the semihosting console the image prints is compared with the pass criteria of the image's corpus manifest
   entry (`pass_fail`, from the Zephyr twister `harness_config`; the ztest protocol; the CoreValidation XML report);
 - pins: an image that prints nothing (the STM32CubeU5 HAL examples) is judged by what it drives on its LED pins, the
-  level changes `u585-full --gpio=gpioh.pin` traces (the example's documented indication), and by the clock it reached;
+  level changes `<board> --gpio=gpioh.pin` traces (the example's documented indication), and by the clock it reached;
   both also by the end state of the core (`SIM-CORE`: not locked up, not in a fault handler).
 
-The verdict code of gate statement 3: the caller gives the cases (`run_cases`); the legacy boards' cases are under
-legacy/tools/gate/l4_legacy.py."""
+The verdict code of gate statement 3: the caller gives the cases (`run_cases`), the firmware check (checks/firmware.py)
+those of the workspace data; the legacy boards' cases are under legacy/tools/gate/l4_legacy.py."""
 import json, pathlib, re, subprocess, time
 from typing import NamedTuple, Optional
 
@@ -31,21 +32,17 @@ class Pins(NamedTuple):
     alternate_ms: int = 0
 
 
-FULL = "u585-full"
-
-
 class Case(NamedTuple):
-    """An image that runs on a board: the corpus suite, the manifest test name and the --for= budget
-    (simulated time; the image idles after its output, the manifest's `timeout_s` bounds the wall-clock time of the
-    run). `pins`: judged by the pin rule, not the
-    console. `min_mhz`: the clock the run must have reached (`--stats` cpu_cycles over the budget: the PLL runs the
-    core at the board's 160 MHz after a boot of a few ms)."""
+    """An image that runs on a board: the corpus suite, the manifest test name, the --for= budget (simulated time; the
+    image idles after its output, the manifest's `timeout_s` bounds the wall-clock time of the run), and the board
+    binary (in the directory `run_cases` gets) the image runs on. `pins`: judged by the pin rule, not the console.
+    `min_mhz`: the clock the run must have reached (`--stats` cpu_cycles over the budget, in MHz)."""
     suite: str
     name: str
     budget: str
+    board: str
     pins: Optional[Pins] = None
     min_mhz: int = 0
-    board: str = FULL  # the board binary (in the target directory) the image runs on
 
 
 ZTEST_HARNESSES = ("ztest (twister default)", "ztest", "test")  # the manifest's names of the ztest console protocol

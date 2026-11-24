@@ -239,9 +239,9 @@ class CommandsTest(unittest.TestCase):
         return calls[0]
 
     def test_each_command_runs_its_tool_in_the_container(self):
+        """`./x mutants` and `./x perf-baseline` run natively (test_speed_firmware.py, NativeCommandsTest)."""
         self.assertEqual(self.dispatch("gate"), ["python3", "-I", str(x.ROOT / "tools/gate/gate.py")])
         self.assertEqual(self.dispatch("vectors", "check"), ["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", "check"])
-        self.assertEqual(self.dispatch("perf-baseline"), ["python3", "-I", str(x.ROOT / "tools/gate/cgprofile.py"), "--write-baseline"])
 
     def test_a_tool_test_directory_that_times_out_is_killed_with_its_group_and_the_rest_run(self):
         argvs = [["uv", "-s", "/a"], ["uv", "-s", "/b"]]

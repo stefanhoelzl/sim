@@ -18,8 +18,14 @@ import argparse, concurrent.futures, json, pathlib, re, subprocess, sys
 from collections import defaultdict
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tools/gate"))  # the generic part
-from cgprofile import (OUT_ROOT, PERF_ITERS, PERF_PROFILE, PERF_RUNNERS, ROOT, build_runner,  # noqa: E402
+from cgprofile import (OUT_ROOT, PERF_ITERS, ROOT, build_runner,  # noqa: E402
                        first_error_line, remove_outputs, runner_workloads, thread_files, valgrind_argv)
+
+# The legacy perf runners (the rebuilt tree's come from its workspace data) and their Cargo profile, in the legacy
+# workspace.
+PERF_PROFILE = "gate"
+PERF_RUNNERS = [{"name": "perf", "dir": "legacy", "example": "perf_runner", "package": "sim-engine"},
+                {"name": "machine", "dir": "legacy", "example": "machine_perf_runner", "package": "sim-board-stm32u585"}]
 
 CONFIGS = ("production", "compile-first", "interpret-only")  # the runner's --config values
 # (bucket, sub-label, regex on the demangled function name); the first matching rule takes a function's self cost,
@@ -298,7 +304,7 @@ def main(argv=None):
         else:
             runner = runner_for(target, args.runner)
             if runner["example"] not in built:
-                built[runner["example"]] = build_runner(outdir / "build.log", args.prof, runner)
+                built[runner["example"]] = build_runner(outdir / "build.log", ROOT, {**runner, "profile": args.prof})
             if built[runner["example"]] is None:
                 raise SystemExit(f"build of {runner['example']} failed: {outdir / 'build.log'}")
             binary = built[runner["example"]]

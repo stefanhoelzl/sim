@@ -100,8 +100,13 @@ class PerfCompareTest(unittest.TestCase):
 
 
 class PerfBaselineTest(unittest.TestCase):
+    """The capture of `./x perf-baseline`: the figures by runner, with the valgrind version that measured them."""
+
     def capture(self, *runs):
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(cgprofile, "measure_costs", side_effect=list(runs)):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cgprofile, "measure_costs", side_effect=list(runs)), \
+                mock.patch.object(cgprofile, "runners", return_value=[]), \
+                mock.patch.object(cgprofile, "build_runners", return_value={}), \
+                mock.patch.object(cgprofile, "valgrind_version", return_value="3.22.0"):
             path = pathlib.Path(d) / "perf-baseline.json"
             try:
                 cgprofile.write_baseline(pathlib.Path(d), pathlib.Path(d) / "log", path)
@@ -110,16 +115,83 @@ class PerfBaselineTest(unittest.TestCase):
             return json.loads(path.read_text()), True
 
     def test_two_runs_that_agree_are_written(self):
-        self.assertEqual(self.capture({"b": 2000.0, "a": 1000.04}, {"b": 2000.0, "a": 1000.04}), ({"a": 1000.0, "b": 2000.0}, True))
+        run = {"r": {"b": 2000.0, "a": 1000.04}, "q": {"c": 5.0}}
+        self.assertEqual(self.capture(run, run),
+                         ({"valgrind": "3.22.0", "figures": {"r": {"a": 1000.0, "b": 2000.0}, "q": {"c": 5.0}}}, True))
 
     def test_two_runs_that_disagree_write_nothing(self):
-        text, written = self.capture({"a": 1000.0}, {"a": 1002.0})
+        text, written = self.capture({"r": {"a": 1000.0}}, {"r": {"a": 1002.0}})
         self.assertFalse(written)
         self.assertIn("a: 1000, 1002", text)
 
     def test_a_worker_below_its_floor_need_not_agree(self):
-        low = {"w:main": 10_000_000.0, "w:worker": 100.0}
-        self.assertEqual(self.capture(low, {"w:main": 10_000_000.0, "w:worker": 5000.0})[1], True)
+        low = {"r": {"w:main": 10_000_000.0, "w:worker": 100.0}}
+        self.assertEqual(self.capture(low, {"r": {"w:main": 10_000_000.0, "w:worker": 5000.0}})[1], True)
+
+    def test_a_runner_that_does_not_build_is_a_one_line_error(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cgprofile, "OUT_ROOT", pathlib.Path(d)), \
+                mock.patch.object(cgprofile, "write_baseline", side_effect=RuntimeError("runner r does not build")), \
+                self.assertRaisesRegex(SystemExit, r"^cgprofile: runner r does not build$"):
+            cgprofile.main(["--write-baseline"])
+
+    def test_the_valgrind_version_is_what_it_prints_without_its_prefix(self):
+        printed = subprocess.CompletedProcess([], 0, "valgrind-3.22.0\n", "")
+        with mock.patch.object(subprocess, "run", return_value=printed) as run:
+            self.assertEqual(cgprofile.valgrind_version(), "3.22.0")
+        self.assertEqual(run.call_args.args[0], ["valgrind", "--version"])
+
+
+class RunnersTest(unittest.TestCase):
+    """The perf runners come from the workspace data, each built in its workspace's directory."""
+    RUNNER = {"name": "bench", "dir": "fw", "package": "p", "example": "perf_runner", "profile": "gate"}
+
+    def test_every_runner_of_every_workspace_in_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            for ws, member, runner in (("", "a", "one"), ("fw", "b", "two")):
+                (root / ws / member).mkdir(parents=True)
+                (root / ws / member / "Cargo.toml").write_text(f'[package]\nname = "{member}"\n')
+                (root / ws / "Cargo.toml").write_text(
+                    f'[workspace]\nmembers = ["{member}"]\n\n[workspace.metadata.gate.perf-runners.{runner}]\n'
+                    f'crates = ["{member}"]\npackage = "{member}"\nexample = "{runner}_runner"\nprofile = "gate"\n')
+            self.assertEqual(cgprofile.runners(root), [
+                {"name": "one", "dir": "", "package": "a", "example": "one_runner", "profile": "gate"},
+                {"name": "two", "dir": "fw", "package": "b", "example": "two_runner", "profile": "gate"}])
+            self.assertEqual([r["name"] for r in cgprofile.runners(root, ["fw"])], ["two"])
+
+    def test_each_workspace_builds_into_a_target_directory_of_its_own(self):
+        root = pathlib.Path("/r")
+        self.assertEqual(cgprofile.target_dir(root, ""), root / cgprofile.GATE_TARGET / "root")
+        self.assertEqual(cgprofile.target_dir(root, "hardware/fw"), root / cgprofile.GATE_TARGET / "hardware-fw")
+
+    def test_build_runner_builds_in_the_workspace_and_says_where_the_binary_is(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, log = pathlib.Path(d), pathlib.Path(d) / "log"
+            target = cgprofile.target_dir(root, "fw")
+            with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+                self.assertEqual(cgprofile.build_runner(log, root, self.RUNNER), target / "gate/examples/perf_runner")
+            self.assertEqual(run.call_args.kwargs["cwd"], root / "fw")
+            self.assertEqual(run.call_args.args[0][-2:], ["--target-dir", str(target)])
+            with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+                self.assertIsNone(cgprofile.build_runner(log, root, self.RUNNER))
+            self.assertIn("--profile gate -p p --example perf_runner", log.read_text())
+
+    def test_a_build_that_hangs_does_not_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "log"
+            hang = subprocess.TimeoutExpired("cargo", cgprofile.BUILD_TIMEOUT)
+            with mock.patch.object(subprocess, "run", side_effect=hang) as run:
+                self.assertIsNone(cgprofile.build_runner(log, pathlib.Path(d), self.RUNNER))
+            self.assertEqual((run.call_args.kwargs["timeout"], run.call_args.kwargs["stdin"]),
+                             (cgprofile.BUILD_TIMEOUT, subprocess.DEVNULL))
+            self.assertIn(f"timeout after {cgprofile.BUILD_TIMEOUT} s", log.read_text())
+
+    def test_a_runner_that_does_not_build_raises_naming_its_example(self):
+        with mock.patch.object(cgprofile, "build_runner", side_effect=[pathlib.Path("/b/x"), None]), \
+                self.assertRaisesRegex(RuntimeError, "^runner perf_runner does not build"):
+            cgprofile.build_runners("log", "/r", [{**self.RUNNER, "name": "x"}, self.RUNNER])
+        with mock.patch.object(cgprofile, "build_runner", return_value=pathlib.Path("/b/x")):
+            self.assertEqual(cgprofile.build_runners("log", "/r", [self.RUNNER]), {"bench": pathlib.Path("/b/x")})
 
 
 class MeasureTest(unittest.TestCase):
@@ -144,21 +216,17 @@ class MeasureTest(unittest.TestCase):
             out.write_text(f"totals: {iters * 50 + 9}\n")
         return subprocess.CompletedProcess(argv, 0 if workload else 1, "", "")
 
-    def test_costs_are_per_iteration_with_threads_told_apart(self):
+    def test_costs_are_per_iteration_by_runner_with_threads_told_apart(self):
         real = subprocess.run
 
         def run(argv, **kwargs):
             return self.fake_valgrind(argv) if argv[0] == "valgrind" else real(argv, **kwargs)
 
-        with mock.patch.object(cgprofile, "build_runner", return_value=self.runner), \
-                mock.patch.object(cgprofile, "PERF_RUNNERS", [{"example": "r", "package": "p"}]), \
-                mock.patch.object(subprocess, "run", run):
-            costs = cgprofile.measure_costs(self.dir / "out", self.dir / "log")
-        self.assertEqual(costs, {"plain": 50.0, "step:main": 100.0, "step:worker": 10.0})
+        with mock.patch.object(subprocess, "run", run):
+            costs = cgprofile.measure_costs({"r": self.runner}, self.dir / "out")
+        self.assertEqual(costs, {"r": {"plain": 50.0, "step:main": 100.0, "step:worker": 10.0}})
+        self.assertEqual(cgprofile.flat(costs), {"plain": 50.0, "step:main": 100.0, "step:worker": 10.0})
 
-    def test_a_runner_that_does_not_build_raises(self):
-        with mock.patch.object(cgprofile, "build_runner", return_value=None), self.assertRaisesRegex(RuntimeError, "does not build"):
-            cgprofile.measure_costs(self.dir / "out", self.dir / "log")
 
     def test_a_workload_in_two_runners_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "workload plain is in"):
@@ -174,29 +242,12 @@ class MeasureTest(unittest.TestCase):
         with mock.patch.object(subprocess, "run", return_value=ok), self.assertRaisesRegex(RuntimeError, "no output of the main"):
             cgprofile.callgrind_ir(self.runner, "w", 10, self.dir / "o", True)
 
-    def test_build_runner_says_where_the_binary_is(self):
-        log = self.dir / "log"
-        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), \
-                mock.patch.object(cgprofile, "TARGET", self.dir):
-            self.assertEqual(cgprofile.build_runner(log, "gate", cgprofile.PERF_RUNNERS[0]), self.dir / "gate/examples/perf_runner")
-        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
-            self.assertIsNone(cgprofile.build_runner(log, "gate", cgprofile.PERF_RUNNERS[0]))
-        self.assertIn("--profile gate", log.read_text())
-
     def test_a_workload_that_hangs_fails(self):
         with mock.patch.object(cgprofile, "valgrind_argv", return_value=["sh", "-c", "exec sleep 30", "sh"]), \
                 mock.patch.object(cgprofile, "CALLGRIND_TIMEOUT", 0.2), \
                 self.assertRaisesRegex(RuntimeError, r"callgrind w --iters 10: timeout after 0\.2 s"):
             cgprofile.callgrind_ir(self.runner, "w", 10, self.dir / "o", False)
 
-    def test_a_build_that_hangs_does_not_build(self):
-        log = self.dir / "log"
-        hang = subprocess.TimeoutExpired("cargo", cgprofile.BUILD_TIMEOUT)
-        with mock.patch.object(subprocess, "run", side_effect=hang) as run:
-            self.assertIsNone(cgprofile.build_runner(log, "gate", cgprofile.PERF_RUNNERS[0]))
-        self.assertEqual((run.call_args.kwargs["timeout"], run.call_args.kwargs["stdin"]),
-                         (cgprofile.BUILD_TIMEOUT, subprocess.DEVNULL))
-        self.assertIn(f"timeout after {cgprofile.BUILD_TIMEOUT} s", log.read_text())
 
     def test_a_runner_list_that_hangs_fails(self):
         self.runner.write_text("#!/bin/sh\nexec sleep 30\n")

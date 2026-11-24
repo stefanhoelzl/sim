@@ -21,7 +21,8 @@ Wall clock is secondary: interleaved A/B runs against main, taking the median an
 ## The gate's speed check
 The gate compares callgrind instruction counts per iteration with the committed file `tools/gate/perf-baseline.json` and
 fails a workload more than 2 % over it. `./x perf-baseline` captures the file. An agreed slowdown updates it on the branch,
-so it shows in the diff, and a toolchain update recaptures it. Wall clock is not in the gate.
+so it shows in the diff, and a toolchain update recaptures it. Wall clock is not in the gate. The legacy runners' last
+figures are in `legacy/tools/gate/perf-baseline.json`.
 
 Every scenario has a workload in `machine_perf_runner` with the benchmark's board, clock, and firmware work, but with an
 endless loop. The firmware is in `crates/sim-board-stm32u585/tests/firmware`, built by `gen_perf.py` and `gen_s2_ptr.py`.

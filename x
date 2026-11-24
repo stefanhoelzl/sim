@@ -29,7 +29,7 @@ import tempfile, time, tomllib, zipfile
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "tools/gate"))  # for mutants_run's import
+sys.path.insert(0, str(ROOT / "tools/gate"))  # for the imports of mutants_run and perf_baseline_run
 ENV_FILES = ["env/Containerfile", "env/versions.toml", "env/python-requirements.lock", "env/fetch.py"]
 CACHE = pathlib.Path.home() / ".cache" / "sim-dev"
 IMAGE = "localhost/sim-env"
@@ -43,15 +43,19 @@ COMMIT_ID = re.compile(r"[0-9a-f]{40}")
 TARGET = "/target"
 
 
-def tag():
+def tag(root=None):
+    """The image tag of the environment definition of the tree `root` (this checkout when None): a content hash of
+    ENV_FILES."""
+    root = ROOT if root is None else pathlib.Path(root)
     h = hashlib.sha256()
     for f in ENV_FILES:
-        h.update(f.encode() + b"\0" + (ROOT / f).read_bytes() + b"\0")
+        h.update(f.encode() + b"\0" + (root / f).read_bytes() + b"\0")
     return h.hexdigest()[:16]
 
 
-def image():
-    return f"{IMAGE}:{tag()}"
+def image(root=None):
+    """The image name of the tree `root` (this checkout when None); also the key of its firmware corpus."""
+    return f"{IMAGE}:{tag(root)}"
 
 
 def build():
@@ -749,13 +753,16 @@ def perf_command(rest):
 
 
 def mutants_run(rest):
-    """`./x mutants --base REF`: tools/gate/mutants.py in a polite container. The scratch run directory is removed also
-    when the container is killed (SIGINT of this client removes the container at once)."""
-    import mutants  # noqa: E402 (standard library only; loaded when used)
-    try:
-        return run_in_env_code(["python3", "-I", str(ROOT / "tools/gate/mutants.py"), *rest])
-    finally:
-        mutants.sweep(ROOT / mutants.OUT)
+    """`./x mutants --base REF`: tools/gate/mutants.py in this process, with the native cargo-mutants of `./x tools`;
+    its exit code."""
+    import mutants  # noqa: E402 (loaded when used)
+    return mutants.main(rest)
+
+
+def perf_baseline_run():
+    """`./x perf-baseline`: tools/gate/cgprofile.py's capture of the speed baseline, in this process."""
+    import cgprofile  # noqa: E402 (loaded when used)
+    cgprofile.main(["--write-baseline"])
 
 
 def main():
@@ -804,7 +811,7 @@ def main():
         argv, opts = perf_command(rest)
         run_in_env(argv, opts=opts)
     elif cmd == "perf-baseline":
-        run_in_env(["python3", "-I", str(ROOT / "tools/gate/cgprofile.py"), "--write-baseline"])
+        perf_baseline_run()
     else:
         sys.exit(f"unknown command {cmd!r}; see ./x --help")
 

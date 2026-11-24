@@ -1,10 +1,13 @@
 """`./x mutants --base REF`: mutation testing of the Rust code a change holds, the input of the last review.
 
-    python3 -I mutants.py --base REF      (in the dev container; `./x mutants` starts it there)
+    ./x mutants --base REF      (natively: x calls `main`)
 
-`git diff REF...HEAD` goes to a file for `cargo-mutants --in-diff`. One cargo-mutants run per crate group (the
-`mutant-groups` of each workspace's data, read through workspace.py) mutates the group's crates and runs the unit tests of
-its test packages with nextest (no property or compile tests), each mutant with a
+The tool is the cargo-mutants of `./x tools`, in NATIVE_BIN below the home directory, which leads PATH for its runs.
+`git diff REF...HEAD` goes to a file for `cargo-mutants --in-diff`. A crate group (the `mutant-groups` of each
+workspace's data, read through workspace.py) is in scope when one of its crates is among the crates the item's paths
+touch (change.crates_of: each path's owner and the crates that depend on it). One cargo-mutants run per group in scope
+mutates the group's crates and runs the unit tests of its test packages with nextest (no property or compile tests),
+each mutant with a
 timeout of three times the baseline test time (the tool's minimum is 20 s). Copy mode: the tool builds copies of the
 tree, so the worktree and its target/ stay untouched; the tool's output lives in a scratch directory
 under target/mutants/, the copies in a temporary directory, both removed when the run ends, also on SIGINT or SIGTERM.
@@ -27,9 +30,11 @@ import contextlib, fcntl, hashlib, json, os, pathlib, posixpath, random, re, shu
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gate"))  # `python3 -I` does not put the script directory on the path
+import change  # noqa: E402
 import workspace  # noqa: E402
 PROG = "mutants"
 TOOL = "cargo-mutants"
+NATIVE_BIN = ".cache/sim-dev/bin"  # below the home directory: where `./x tools` installs TOOL
 OUT = "target/mutants"  # result files and logs; the scratch run directories and the build cache below it
 CARGO_TARGET = "cargo-target"  # build cache of the copies, kept between runs (like target/)
 RUN_PREFIX = "run-"  # scratch directory of one run: the diff, the lists, the tool's output
@@ -56,38 +61,36 @@ class Refusal(Exception):
 # --- pure parts -----------------------------------------------------------------------------------------------------
 
 def workspace_groups(root):
-    """(groups, members) of every workspace under ROOT (workspace.discover, workspace.load):
+    """(groups, workspaces) of every workspace under ROOT (workspace.discover, workspace.load):
     {group: {"crates": [...], "test_packages": [...], "workspace": its directory}} of every workspace's
-    `mutant-groups`, in workspace and file order, and {member: its directory} of every workspace. A WorkspaceError
-    when a workspace does not read or two workspaces name the same group."""
-    groups, members = {}, {}
+    `mutant-groups`, in workspace and file order, and {directory: Workspace}. A WorkspaceError when a workspace does
+    not read or two workspaces name the same group."""
+    groups, workspaces = {}, {}
     for ws_dir in workspace.discover(root):
-        ws = workspace.load(root, ws_dir)
-        members |= ws.members
+        ws = workspaces[ws_dir] = workspace.load(root, ws_dir)
         for name, group in ws.mutant_groups.items():
             if name in groups:
                 raise workspace.WorkspaceError(f"{workspace.rel(ws_dir, workspace.MANIFEST)}: the mutant group {name} "
                                                f"is also in {workspace.rel(groups[name]['workspace'], workspace.MANIFEST)}")
             groups[name] = {**group, "workspace": ws_dir}
-    return groups, members
+    return groups, workspaces
 
 
-def classify(paths, members, groups):
-    """(paths by in-scope group, out-of-scope paths). A `.rs` file belongs to the crate whose directory holds it; it is in
-    scope when that crate is in a group. Every other `.rs` file and every Python file is out of scope; other files
-    (docs, data) are no code and are not listed."""
-    scope = {c: name for name, g in groups.items() for c in g["crates"]}
-    by_group, out = {}, []
-    for path in paths:
-        if path.endswith(".py"):
-            out.append(path)
-        elif path.endswith(".rs"):
-            crate = next((c for c, d in members.items() if path.startswith(d + "/")), None)
-            if crate in scope:
-                by_group.setdefault(scope[crate], []).append(path)
-            else:
-                out.append(path)
-    return by_group, out
+def scope(paths, workspaces, groups):
+    """(the names of the groups in scope, in GROUPS' order; the out-of-scope paths). A group is in scope when one of its
+    crates is among the crates PATHS touch in its workspace (change.crates_of). A `.rs` file whose owner (change.owner)
+    is in no group, and every Python file, is out of scope; other files (docs, data) are no code and are not listed."""
+    touched = {ws_dir: set(change.crates_of(ws, paths)) for ws_dir, ws in workspaces.items()}
+    names = [name for name, g in groups.items() if touched[g["workspace"]] & set(g["crates"])]
+    grouped = {(g["workspace"], c) for g in groups.values() for c in g["crates"]}
+    out = [p for p in paths if p.endswith(".py") or p.endswith(".rs") and
+           not any((ws_dir, change.owner(ws, p)) in grouped for ws_dir, ws in workspaces.items())]
+    return names, out
+
+
+def native_tool():
+    """The cargo-mutants of `./x tools`, below the home directory of this run."""
+    return pathlib.Path.home() / NATIVE_BIN / TOOL
 
 
 def original_text(source, span):
@@ -337,8 +340,10 @@ class Run:
         self.unit_filters = {}  # {workspace: its unit-test filter}, read before the run writes anything
 
     def env(self, workspace):
-        """The tool's environment for a group of WORKSPACE: each workspace builds into a cache of its own."""
+        """The tool's environment for a group of WORKSPACE: the native tools first on PATH, and each workspace builds
+        into a cache of its own."""
         env = dict(os.environ)
+        env["PATH"] = os.pathsep.join([str(native_tool().parent), *([env["PATH"]] if env.get("PATH") else [])])
         env["CARGO_TARGET_DIR"] = str(self.out_dir / target_cache(workspace))
         env["TMPDIR"] = str(self.tmp)
         return env
@@ -355,8 +360,8 @@ class Run:
         return json.loads(out.read_text() or "[]")
 
     def main(self):
-        if shutil.which(TOOL) is None:
-            raise Refusal(f"{TOOL} not found (run it in the dev container: ./x mutants)")
+        if not os.access(native_tool(), os.X_OK):
+            raise Refusal(f"{TOOL} not found in {native_tool().parent} (./x tools installs it)")
         if dirty(self.root):
             raise Refusal("uncommitted changes or untracked files; commit or remove them first")
         r = git(self.root, "rev-parse", "--verify", "-q", f"{self.base}^{{commit}}", check=False)
@@ -368,18 +373,18 @@ class Run:
         paths = [p for p in git(self.root, "diff-tree", "-r", "--name-only", "-z", "--no-renames", merge_base, "HEAD")
                  .stdout.split("\0") if p]
         try:
-            groups, members = workspace_groups(self.root)
+            groups, workspaces = workspace_groups(self.root)
         except workspace.WorkspaceError as e:
             raise Refusal(str(e)) from None
-        by_group, out_of_scope = classify(paths, members, groups)
+        names, out_of_scope = scope(paths, workspaces, groups)
         try:
-            workspaces = sorted({groups[n]["workspace"] for n in by_group})
-            self.unit_filters = {w: workspace.unit_filter(self.root, w) for w in workspaces}
+            in_scope = sorted({groups[n]["workspace"] for n in names})
+            self.unit_filters = {w: workspace.unit_filter(self.root, w) for w in in_scope}
         except workspace.WorkspaceError as e:
             raise Refusal(str(e)) from None
         self.out_dir.mkdir(parents=True, exist_ok=True)
         result_path = self.out_dir / f"{tree}.json"
-        if not by_group:
+        if not names:
             result, _ = summarize([], {}, tree, False, self.clock() - self.start, out_of_scope)
             result["base"] = {"ref": self.base, "sha": base}
             result_path.write_text(json.dumps(result, indent=1) + "\n")
@@ -387,7 +392,6 @@ class Run:
             return 0, [f"no Rust change in scope{note}"]
         lines = [f"out of scope: {p}" for p in out_of_scope]
         with run_dir(self.out_dir) as (scratch, self.tmp):
-            names = [n for n in groups if n in by_group]
             diffs = self.item_diffs(scratch, merge_base, {groups[n]["workspace"] for n in names})
             listed = {}
             for name in names:

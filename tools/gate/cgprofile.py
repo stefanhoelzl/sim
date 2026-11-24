@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
-"""The callgrind measurement of gate statement 5: Ir per iteration of every workload of the perf runners, compared with
-the committed baseline (`compare`), and `./x perf-baseline` (`--write-baseline`), which measures twice and writes the
-baseline when the runs agree. Runs inside `./x env`; unit-tested in test_cgprofile.py. Per-iteration cost =
-(Ir(N2) - Ir(N1)) / (N2 - N1), so set-up and translation cancel.
+"""The callgrind measurement of gate statement 5 and `./x perf-baseline`: Ir per iteration of every workload of the perf
+runners the workspace data names (`runners`), compared with the committed baseline (`compare`); `--write-baseline`
+measures every runner twice and writes the baseline when the runs agree. Unit-tested in test_cgprofile.py and
+test_speed_firmware.py. Per-iteration cost = (Ir(N2) - Ir(N1)) / (N2 - N1), so set-up and translation cancel.
+
+A runner is a perf runner of a workspace's data (`perf-runners.<name>`: `crates`, `package`, `example`, `profile`). It
+builds in its workspace's directory into the gate's target directory of that workspace (`target_dir`), answers
+`--list` with `<workload>\\t<elements>[\\tlockstep]` lines, and runs `--workload W --iters N`; workload names are unique
+across all runners. The baseline (BASELINE) is `{"valgrind": <version>, "figures": {<runner>: {<figure>: <Ir per
+iteration>}}}`: its counts hold for the valgrind version that measured them (`valgrind_version`).
 
     cgprofile.py --write-baseline       measure every workload twice; when the runs agree, write the baseline
 """
 import concurrent.futures, json, os, pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-TARGET = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+sys.path.insert(0, str(ROOT / "tools/gate"))
+import workspace  # noqa: E402
+
 OUT_ROOT = ROOT / "target/profile"
-BASELINE = "tools/gate/perf-baseline.json"  # gate statement 5: {figure: Ir per iteration}, written by ./x perf-baseline
+BASELINE = "tools/gate/perf-baseline.json"  # gate statement 5: {"valgrind": ..., "figures": ...}, by ./x perf-baseline
+GATE_TARGET = "target/gate"  # below a tree's root: the gate's target directory of each workspace (target_dir)
 PERF_ITERS = (10, 40)  # two iteration counts N1 < N2; their difference gives the cost per iteration
 PERF_MAX_REGRESSION = 0.02  # a figure may cost at most 2 % more instructions per iteration than the baseline
 PERF_MAX_SPREAD = 0.001  # 0.1 %: the two runs of a capture must agree within this
@@ -26,14 +35,65 @@ LOCKSTEP_MARK = "lockstep"
 MAIN_FIGURE, WORKER_FIGURE = ":main", ":worker"
 WORKER_FLOOR_IR, WORKER_FLOOR_SHARE = 50_000, 0.05
 BUILD_TIMEOUT, CALLGRIND_TIMEOUT = 2 * 3600, 3600  # seconds: a hung build or workload fails the statement
-# The fixed-iteration runners (workload names are unique across them): the JIT microbenchmarks and the machine workloads.
-PERF_RUNNERS = [{"example": "perf_runner", "package": "sim-engine"},
-                {"example": "machine_perf_runner", "package": "sim-board-stm32u585"}]
-PERF_PROFILE = "gate"  # Cargo profile of both runners (Cargo.toml: release without LTO)
+VALGRIND_PREFIX = "valgrind-"  # `valgrind --version` prints the version after it
 ERROR_LINE = re.compile(r"^\s*(error|ERROR|FAIL|TIMEOUT|TOO SLOW|Diff in|thread '.*' panicked|.*: error:|\S+ -- \S*Cargo\.toml:)")
 
 
-# ---------------------------------------------------------------- the gate's measurement (statement 5)
+# ---------------------------------------------------------------- the runners
+
+def runners(root, workspaces=None):
+    """Every perf runner of the workspaces under ROOT (all of them, or those in the directories WORKSPACES), in
+    workspace and data order: {"name", "dir" (its workspace's directory), "package", "example", "profile"}."""
+    out = []
+    for ws_dir in workspace.discover(root) if workspaces is None else workspaces:
+        for name, runner in workspace.load(root, ws_dir).perf_runners.items():
+            out.append({"name": name, "dir": ws_dir, **{k: runner[k] for k in ("package", "example", "profile")}})
+    return out
+
+
+def target_dir(root, ws_dir):
+    """The gate's target directory of the builds of the workspace in the directory WS_DIR of the tree ROOT."""
+    return pathlib.Path(root) / GATE_TARGET / (ws_dir.replace("/", "-") or "root")
+
+
+def build_runner(log, root, runner):
+    """Build of RUNNER (an entry of `runners`) in the tree ROOT, in its workspace's directory into its target_dir;
+    returns the binary, or None if it does not build."""
+    target = target_dir(root, runner["dir"])
+    argv = ["cargo", "build", "--profile", runner["profile"], "-p", runner["package"], "--example", runner["example"],
+            "--target-dir", str(target)]
+    with open(log, "a") as f:
+        f.write(f"$ {' '.join(argv)}\n")
+        f.flush()
+        try:
+            rc = subprocess.run(argv, cwd=pathlib.Path(root) / runner["dir"], stdin=subprocess.DEVNULL, stdout=f,
+                                stderr=subprocess.STDOUT, timeout=BUILD_TIMEOUT).returncode
+        except subprocess.TimeoutExpired:
+            f.write(f"timeout after {BUILD_TIMEOUT} s\n")
+            return None
+    return target / runner["profile"] / "examples" / runner["example"] if rc == 0 else None
+
+
+def build_runners(log, root, selected):
+    """{runner name: binary} of the runners SELECTED, built in the tree ROOT; a RuntimeError naming the example of the
+    first that does not build."""
+    binaries = {}
+    for runner in selected:
+        binary = build_runner(log, root, runner)
+        if binary is None:
+            raise RuntimeError(f"runner {runner['example']} does not build (log: {log})")
+        binaries[runner["name"]] = binary
+    return binaries
+
+
+def valgrind_version():
+    """The version of the valgrind on PATH: what `valgrind --version` prints, without VALGRIND_PREFIX."""
+    out = subprocess.run(["valgrind", "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                         check=True, timeout=60).stdout.strip()
+    return out.removeprefix(VALGRIND_PREFIX)
+
+
+# ---------------------------------------------------------------- the measurement
 
 def first_error_line(text):
     """The first line of TEXT that reads as an error of cargo, rustc, rustfmt, nextest or cargo-machete, else the last."""
@@ -61,21 +121,6 @@ def thread_files(out):
         if m:
             found[int(m.group(1))] = p
     return found or ({1: out} if out.is_file() else {})
-
-
-def build_runner(log, profile, runner):
-    """Build of the perf runner (an entry of PERF_RUNNERS) in this tree; returns the binary, or None if it does not build."""
-    argv = ["cargo", "build", "--profile", profile, "-p", runner["package"], "--example", runner["example"]]
-    with log.open("a") as f:
-        f.write(f"$ {' '.join(argv)}\n")
-        f.flush()
-        try:
-            rc = subprocess.run(argv, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
-                                timeout=BUILD_TIMEOUT).returncode
-        except subprocess.TimeoutExpired:
-            f.write(f"timeout after {BUILD_TIMEOUT} s\n")
-            return None
-    return TARGET / profile / "examples" / runner["example"] if rc == 0 else None
 
 
 def runner_workloads(binaries):
@@ -113,15 +158,13 @@ def callgrind_ir(binary, workload, iters, out, threaded):
     return {workload + MAIN_FIGURE: totals[1], workload + WORKER_FIGURE: sum(ir for t, ir in totals.items() if t >= 2)}
 
 
-def measure_costs(out_dir, log):
-    """{figure: Ir per iteration} of every workload of the runners of this tree, one run per iteration count. Instruction
-    counts do not depend on load, so the runs go in parallel. RuntimeError when a runner does not build."""
+def measure_costs(binaries, out_dir):
+    """{runner name: {figure: Ir per iteration}} of every workload of the built runners BINARIES ({runner name:
+    binary}), one run per iteration count; callgrind's files go to OUT_DIR. Instruction counts do not depend on load,
+    so the runs go in parallel."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    binaries = [build_runner(log, PERF_PROFILE, r) for r in PERF_RUNNERS]
-    for runner, binary in zip(PERF_RUNNERS, binaries):
-        if binary is None:
-            raise RuntimeError(f"runner {runner['example']} does not build (log: {log})")
-    owner, _, lockstep = runner_workloads(binaries)
+    owner, _, lockstep = runner_workloads(binaries.values())
+    name_of = {binary: name for name, binary in binaries.items()}
     (n1, n2) = PERF_ITERS
 
     def run(job):
@@ -132,9 +175,17 @@ def measure_costs(out_dir, log):
     with concurrent.futures.ThreadPoolExecutor(len(os.sched_getaffinity(0))) as pool:
         irs = list(pool.map(run, jobs))
     by_n = {n: {} for n in PERF_ITERS}
-    for (_, n), figures in zip(jobs, irs):
-        by_n[n].update(figures)
-    return {f: (by_n[n2][f] - by_n[n1][f]) / (n2 - n1) for f in by_n[n1]}
+    for (w, n), figures in zip(jobs, irs):
+        by_n[n].update({f: (w, ir) for f, ir in figures.items()})
+    costs = {name: {} for name in binaries}
+    for f, (w, low) in by_n[n1].items():
+        costs[name_of[owner[w]]][f] = (by_n[n2][f][1] - low) / (n2 - n1)
+    return costs
+
+
+def flat(figures):
+    """{figure: Ir} of FIGURES by runner ({runner: {figure: Ir}}); figure names are unique across runners."""
+    return {f: ir for by_figure in figures.values() for f, ir in by_figure.items()}
 
 
 def counted(figure, baseline, cost):
@@ -147,9 +198,9 @@ def counted(figure, baseline, cost):
 
 
 def compare(baseline, costs):
-    """(failures, table lines) of the measured COSTS against BASELINE. A figure fails when it is over the limit, not
-    positive, or on one side only: a new or removed workload updates the file on the branch, so it shows in the diff. No
-    figure on either side fails too: the comparison measured nothing."""
+    """(failures, table lines) of the measured COSTS against BASELINE (both {figure: Ir}). A figure fails when it is
+    over the limit, not positive, or on one side only: a new or removed workload updates the file on the branch, so it
+    shows in the diff. No figure on either side fails too: the comparison measured nothing."""
     if not baseline and not costs:
         return ["no figures: nothing measured, nothing in the baseline"], []
     failures, table = [], []
@@ -172,20 +223,23 @@ def compare(baseline, costs):
 
 
 def disagreeing(first, second):
-    """The figures of two capture runs that differ by more than PERF_MAX_SPREAD (a worker figure only above its floor)."""
+    """The figures of two capture runs ({figure: Ir}) that differ by more than PERF_MAX_SPREAD (a worker figure only
+    above its floor)."""
     return [f for f in sorted(first) if counted(f, first, second[f])
             and abs(first[f] - second[f]) > PERF_MAX_SPREAD * max(abs(first[f]), abs(second[f]))]
 
 
 def write_baseline(out_dir, log, path):
-    """`./x perf-baseline`: measure the tree twice and write {figure: Ir per iteration} to PATH when the runs agree."""
-    first = measure_costs(out_dir / "1", log)
-    second = measure_costs(out_dir / "2", log)
-    if differ := disagreeing(first, second):
-        lines = [f"{f}: {first[f]:.0f}, {second[f]:.0f}" for f in differ]
+    """`./x perf-baseline`: build every runner of the tree ROOT, measure each twice, and write the baseline to PATH when
+    the runs agree."""
+    binaries = build_runners(log, ROOT, runners(ROOT))
+    first, second = measure_costs(binaries, out_dir / "1"), measure_costs(binaries, out_dir / "2")
+    if differ := disagreeing(flat(first), flat(second)):
+        lines = [f"{f}: {flat(first)[f]:.0f}, {flat(second)[f]:.0f}" for f in differ]
         raise SystemExit("perf-baseline: the two runs disagree, nothing written:\n" + "\n".join(lines))
-    path.write_text(json.dumps({f: round(c, 1) for f, c in sorted(second.items())}, indent=1) + "\n")
-    return first, second
+    figures = {name: {f: round(c, 1) for f, c in sorted(by_figure.items())} for name, by_figure in second.items()}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"valgrind": valgrind_version(), "figures": figures}, indent=1) + "\n")
 
 
 # ---------------------------------------------------------------- running
@@ -205,12 +259,16 @@ def remove_outputs(out):
 
 
 def main(argv=None):
-    """`./x perf-baseline`: cgprofile.py --write-baseline. Any other arguments are a one-line error, exit 1."""
+    """`./x perf-baseline`: cgprofile.py --write-baseline. Any other arguments, and a runner that does not build, are a
+    one-line error, exit 1."""
     if (sys.argv[1:] if argv is None else argv) != ["--write-baseline"]:
         sys.exit("cgprofile: usage: cgprofile.py --write-baseline (./x perf-baseline)")
     out_dir = OUT_ROOT / "baseline"
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_baseline(out_dir, out_dir / "build.log", ROOT / BASELINE)
+    try:
+        write_baseline(out_dir, out_dir / "build.log", ROOT / BASELINE)
+    except RuntimeError as e:
+        sys.exit(f"cgprofile: {e}")
     print(f"wrote {BASELINE}")
 
 
