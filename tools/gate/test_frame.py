@@ -53,8 +53,12 @@ The command, `gate.main(argv)`, with `argv` the arguments after the program name
 
 In `x`:
 - the first line is `#!/usr/bin/env -S uv run --no-project --script`;
-- `tool_test_argvs(root, paths)`: one argv per test location, each starting `uv run --no-project python` and running
-  `-m unittest discover -s <dir> -p <pattern>`. Without `paths`: every directory under `root / "tools"` holding a
+- `tool_test_argvs(root, paths)`: one argv per test location, each starting `uv run --no-project`, then zero or more
+  `--with name==version` pairs, then `python`, and running `-m unittest discover -s <dir> -p <pattern>`. The pairs
+  are the packages the location's directory names in its `test-packages.txt` (one name per line; `#` comment lines
+  and blank lines don't count), in that order, each pinned to its version in `root / "env/python-requirements.lock"`
+  (`name==version` lines); a directory without the file gets none. A named package the lock lacks ends the process
+  with a one-line `sys.exit` message that names it. Without `paths`: every directory under `root / "tools"` holding a
   `test_*.py`, outside any `testdata/` directory, with the pattern `test_*.py`. With `paths`: a file runs as its own
   directory with its own name as the pattern, a directory as that directory with `test_*.py`;
 - `./x test-tools [PATH...]`: runs every argv of `tool_test_argvs(ROOT, PATHS)`, each to its end, and exits 1 when
@@ -506,12 +510,22 @@ class ToolTestsTest(unittest.TestCase):
         self.tmp = pathlib.Path(tmp.name)
 
     @staticmethod
-    def locations(argvs):
+    def extras(argv):
+        """The `--with` values between `uv run --no-project` and `python` of a discovery argv, checked for that shape."""
+        argv = list(map(str, argv))
+        assert argv[:3] == ["uv", "run", "--no-project"], argv
+        end = argv.index("python")
+        pairs = argv[3:end]
+        assert len(pairs) % 2 == 0 and all(flag == "--with" for flag in pairs[::2]), argv
+        return pairs[1::2]
+
+    @classmethod
+    def locations(cls, argvs):
         """{(directory, pattern)} of discovery argvs, each checked for the uv prefix."""
         found = set()
         for argv in argvs:
             argv = list(map(str, argv))
-            assert argv[:4] == ["uv", "run", "--no-project", "python"], argv
+            cls.extras(argv)
             assert argv[argv.index("-m") + 1:argv.index("-m") + 3] == ["unittest", "discover"], argv
             found.add((pathlib.Path(argv[argv.index("-s") + 1]).resolve(), argv[argv.index("-p") + 1]))
         return found
@@ -526,6 +540,37 @@ class ToolTestsTest(unittest.TestCase):
             (self.tmp / path).write_text("")
         self.assertEqual(self.locations(x.tool_test_argvs(self.tmp, [])),
                          {(self.tmp.resolve() / "tools/a", "test_*.py"), (self.tmp.resolve() / "tools/b/c", "test_*.py")})
+
+    def with_packages(self):
+        """A tree whose tools/hw names two packages of its lock (and comments), and tools/plain names none."""
+        for path in ("tools/hw/test_hw.py", "tools/plain/test_plain.py"):
+            (self.tmp / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.tmp / path).write_text("")
+        (self.tmp / "env").mkdir()
+        (self.tmp / "env/python-requirements.lock").write_text("anytree==2.13.0\npyusb==1.3.1\nzipp==3.23.0\n")
+        (self.tmp / "tools/hw/test-packages.txt").write_text("# the packages the tests import\npyusb\n\nzipp\n")
+
+    def argv_of(self, argvs, directory):
+        [argv] = [list(map(str, a)) for a in argvs
+                  if pathlib.Path(str(a[list(map(str, a)).index("-s") + 1])).resolve() == directory.resolve()]
+        return argv
+
+    def test_a_directory_names_its_extra_packages_pinned_from_the_lock(self):
+        self.with_packages()
+        argvs = x.tool_test_argvs(self.tmp, [])
+        self.assertEqual(self.extras(self.argv_of(argvs, self.tmp / "tools/hw")), ["pyusb==1.3.1", "zipp==3.23.0"])
+        self.assertEqual(self.extras(self.argv_of(argvs, self.tmp / "tools/plain")), [])
+        given = x.tool_test_argvs(self.tmp, [str(self.tmp / "tools/hw/test_hw.py")])
+        self.assertEqual(self.extras(self.argv_of(given, self.tmp / "tools/hw")), ["pyusb==1.3.1", "zipp==3.23.0"])
+
+    def test_a_package_the_lock_lacks_is_a_one_line_error_naming_it(self):
+        self.with_packages()
+        (self.tmp / "tools/hw/test-packages.txt").write_text("pyusb\nnot-locked\n")
+        with self.assertRaises(SystemExit) as cm:
+            x.tool_test_argvs(self.tmp, [])
+        self.assertIsInstance(cm.exception.code, str)
+        self.assertNotIn("\n", cm.exception.code.strip())
+        self.assertIn("not-locked", cm.exception.code)
 
     def test_given_paths(self):
         (self.tmp / "d").mkdir()
