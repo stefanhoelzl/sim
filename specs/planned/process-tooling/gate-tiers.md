@@ -120,6 +120,8 @@ leaves the container when a rebuilt feature first needs it natively; the image c
 - Move with legacy (R55), out of `x`: `./x plan-check`, `./x regs`, `./x docs-gen`, `./x profile` (its `RULES` are
   legacy symbols). `./x vectors` and `./x bench` stay in `x` on the container for legacy until CoreMark.
   `./x perf`'s seccomp profile (`tools/bench/seccomp-perf.json`, x:618) moves to `env/`, since `./x perf` stays.
+  `bench/build.py` reads the benchmark matrix from `legacy/tools/bench/matrix.py` until the CoreMark milestone's
+  benchmark takes the matrix back into the rebuilt tools (its exit; until then `./x bench` serves legacy only).
 - The docs that name moved commands or paths (specs/process/README.md "Commands", the agent files) are rewritten in
   feature 4; the summary and log paths don't change, so `reviewer.md` and `implementer.md` stay valid.
 
@@ -169,7 +171,7 @@ edit the same file. Each task's tests are files of their own.
 | 4 Rust checks | build, type-check, unit tests and coverage, property and compile tests, fmt, clippy, the guideline lints (invariants over the whole tree, its paths from workspace data), dependency rules, licenses, duplicates, unused dependencies, doctests; the stale-build cleanup through `crates_of` | `tools/gate/checks/rust.py`, `tools/layers/check.py`, `tools/gate/invariants.py`, `tools/gate/testdata/`, `tools/gate/test_rust_checks.py` | 3 |
 | 5 docs and tools | links, README, diagrams, Vale natively (`NATIVE_TOOLS` gets Vale), the tool tests, the oracle check | `tools/gate/checks/docs.py`, `tools/gate/docs.py` (generic part), `tools/gate/oracle.py`, `x` (`NATIVE_TOOLS`), `tools/gate/test_docs_checks.py`, `tools/gate/test_oracle.py` | 2 |
 | 6 speed, firmware, mutants, generators | perf runners, the baseline with its valgrind version, cachegrind, wall clock A/B, the three firmware case kinds, the corpus key, generators, `./x mutants` natively through `crates_of` | `tools/gate/checks/speed.py`, `tools/gate/checks/firmware.py`, `tools/gate/checks/generated.py`, `tools/gate/cgprofile.py`, `tools/gate/l4.py`, `tools/gate/mutants.py`, `x` (`./x mutants`, `./x perf-baseline`), `tools/gate/test_speed_firmware.py` | 3 |
-| 7 native tools and only native | arm-none-eabi-gcc, QEMU, testfloat in `./x tools` (`NATIVE_TOOLS` and the builds of QEMU and testfloat); `gate_code`'s container path and `checks/legacy_wrapped.py` removed; `./x merge` on the milestone tier; every host tool test passes (test_invariants, test_vale, test_docs_api rewritten to fixtures) | `x`, `tools/gate/gate.py`, `tools/gate/test_merge.py`, `tools/gate/test_invariants.py`, `tools/gate/test_vale.py`, `tools/gate/test_docs_api.py` | 4, 5, 6 |
+| 7 native tools and only native | arm-none-eabi-gcc, QEMU, testfloat in `./x tools` (`NATIVE_TOOLS` and the builds of QEMU and testfloat); `gate_code`'s container path and `checks/legacy_wrapped.py` removed; `./x merge` on the milestone tier; every host tool test passes (test_invariants, test_vale (test_docs_api moved with legacy in task 2)) | `x`, `tools/gate/gate.py`, `tools/gate/test_merge.py`, `tools/gate/test_invariants.py`, `tools/gate/test_vale.py` | 4, 5, 6 |
 | 8 measure | the gate's time per tier on the rebuilt tree | `specs/planned/process-tooling/measurements.md` | 7 |
 
 Order: 1, then 2; then 3 and 5 at once; then 4 and 6 at once (5 may still run); then 7, then 8. Tasks 2 and 5 meet
