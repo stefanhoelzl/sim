@@ -1,9 +1,12 @@
 """The change a gate run checks: the paths that differ from a base commit, read once per run
-(specs/planned/process-tooling/gate-tiers.md, "Change" and "Base").
+(specs/planned/process-tooling/gate-tiers.md, "Change" and "Base"), and `crates_of`, the members of a workspace that
+some paths touch.
 
 Git is read through plumbing with NUL-separated output and without rename detection, so user configuration
 (`diff.renames`, `core.quotePath`) doesn't change the result: a rename is its old and its new path."""
-import dataclasses, pathlib, subprocess
+import dataclasses, pathlib, posixpath, subprocess
+
+import docs
 
 MAIN = "origin/main"
 GIT_TIMEOUT = 600  # seconds, of each git command
@@ -99,3 +102,41 @@ class Change:
         commit = resolve(root, base)
         paths = tuple(changed_paths(root, commit))
         return cls(base=commit, paths=paths, docs=tuple(p for p in paths if p.endswith(".md")), plans=tuple(plans))
+
+
+# Paths that touch every crate of a workspace (crates_of): in the workspace's directory; in it or in any directory above
+# it up to the root, since cargo, rustup, and clippy search up the tree; and in the repository.
+WORKSPACE_FILES = ("Cargo.toml", "Cargo.lock", "deny.toml")
+UP_THE_TREE = (".cargo/**", "rust-toolchain.toml", "clippy.toml")
+REPOSITORY_WIDE = ("tests/**", "env/**")
+
+
+def workspace_wide(ws_dir):
+    """The globs, relative to the root, of the paths that touch every crate of the workspace in the directory WS_DIR."""
+    parts = pathlib.PurePosixPath(ws_dir).parts
+    above = [pathlib.PurePosixPath(*parts[:n]).as_posix() if n else "" for n in range(len(parts) + 1)]
+    return [*(posixpath.join(ws_dir, f) for f in WORKSPACE_FILES),
+            *(posixpath.join(d, f) for d in above for f in UP_THE_TREE), *REPOSITORY_WIDE]
+
+
+def owner(ws, path):
+    """The member of the Workspace WS whose manifest directory is the longest one holding PATH, or None."""
+    holders = [c for c, d in ws.members.items() if path.startswith(d + "/")]
+    return max(holders, key=lambda c: len(ws.members[c]), default=None)
+
+
+def crates_of(ws, paths):
+    """The members of the Workspace WS that PATHS (relative to the root) touch, sorted: each path's owner and each
+    member whose `inputs` match it, and every member that depends on one of them, transitively; every member when a
+    path is workspace-wide (workspace_wide)."""
+    if any(docs.matches_any(p, workspace_wide(ws.dir)) for p in paths):
+        return sorted(ws.members)
+    touched = {owner(ws, p) for p in paths} - {None}
+    touched |= {c for c, globs in ws.inputs.items() if any(docs.matches_any(p, globs) for p in paths)}
+    dependents = {c: {d for d, deps in ws.deps.items() if c in deps} for c in ws.members}
+    todo = list(touched)
+    while todo:
+        new = dependents[todo.pop()] - touched
+        touched |= new
+        todo += new
+    return sorted(touched)

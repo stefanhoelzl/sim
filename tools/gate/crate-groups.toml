@@ -1,39 +1,9 @@
-# Crate groups, read through tools/gate/crate_groups.py by `./x mutants` (tools/gate/mutants.py) and the gate's
-# statements in the firmware workspace (the binaries of [groups.fw-binaries] and [groups.fw-host-binaries]). Every
-# member of the root workspace and of the workspaces the groups name (`workspace`, a directory; the root without it) is
-# in exactly one group. The legacy crates' groups are in legacy/tools/gate/crate-groups.toml.
+# Crate groups, read through tools/gate/crate_groups.py by `./x mutants` (tools/gate/mutants.py). A group with
+# `test-packages` is in scope of the mutation run: one cargo-mutants run per group mutates its `crates` and counts a
+# mutant killed by any test of `test-packages`; its `workspace` is the directory of its Cargo workspace (the root
+# without it).
 #
-# A group with `test-packages` is in scope of the mutation run (fw-protocol, fw-core, and fw-host): one cargo-mutants run
-# per group mutates its `crates` and counts a mutant killed by any test of `test-packages`. The other groups have no
-# `test-packages`: the firmware binaries run only on hardware, and the host binary holds only the nusb adapter, the
-# probe-rs Session adapter, and the command-line main.
-
-# The driver-module firmware (hardware/fw/README.md), a Cargo workspace of its own: cargo-mutants runs in its directory.
-# fw-protocol, fw-core, and fw-host hold every decision of the firmware and its host side, and their unit tests run on
-# the host; the tests of fw-core and fw-host use fw-protocol, so they count for its mutants. The firmware binaries run
-# only on hardware, and the host binary holds only the nusb adapter, the probe-rs Session adapter, and the
-# command-line main (the coverage exception of the README's "Limits"), so they have no test packages; the gate builds
-# the firmware binaries for the target, the host binary and every other member of the workspace for the host
-# (tools/gate/gate.py `fw_crates`).
-[groups.fw-protocol]
-workspace = "hardware/fw"
-crates = ["fw-protocol"]
-test-packages = ["fw-protocol", "fw-core", "fw-host"]
-
-[groups.fw-core]
-workspace = "hardware/fw"
-crates = ["fw-core"]
-test-packages = ["fw-core"]
-
-[groups.fw-host]
-workspace = "hardware/fw"
-crates = ["fw-host"]
-test-packages = ["fw-host"]
-
-[groups.fw-binaries]
-workspace = "hardware/fw"
-crates = ["fw", "fw-target-test"]
-
-[groups.fw-host-binaries]
-workspace = "hardware/fw"
-crates = ["fw-host-cli"]
+# The rebuilt tree has no group here: each workspace names its groups in its own data (`mutant-groups` of
+# `[workspace.metadata.gate]`, tools/gate/workspace.py), the driver-module firmware's in hardware/fw/Cargo.toml, and
+# `./x mutants` takes them from there once it reads the workspace data. The legacy crates' groups are in
+# legacy/tools/gate/crate-groups.toml.

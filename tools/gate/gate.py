@@ -13,7 +13,7 @@ from xml.etree import ElementTree
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gate"))
 sys.path.insert(0, str(ROOT / "corpus"))
-import cgprofile, crate_groups, docs, invariants  # noqa: E402
+import cgprofile, docs, invariants, workspace  # noqa: E402
 import build as corpus_build  # noqa: E402  (corpus/build.py: the rule of what counts as built)
 import change  # noqa: E402
 
@@ -33,13 +33,11 @@ GLOBAL_PATHS = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml"
 LAYERS = "tools/layers/layers.toml"  # the crate layers: statement 1 reads the product crates from it
 TIMEOUT_FAILURE = "test timeout"  # the `type` of the <failure> of a test nextest terminated for its time limit
 # The driver-module firmware's Cargo workspace (hardware/fw/README.md): statements 1, 2, 4, 7, 9, and 10 also run there, in
-# its directory and with its own target directory TARGET/fw; statement 11 reads its manifests from the root. Its binaries,
-# the crates of the group FW_BINARIES in crate-groups.toml, build for FW_TRIPLE only, and its host binaries, the crates of
-# FW_HOST_BINARIES, build and lint on the host (no tests, no coverage: the README's "Limits"); every other member is a
-# host crate, which builds and tests on the host (fw_crates).
+# its directory and with its own target directory TARGET/fw; statement 11 reads its manifests from the root. Its data
+# (workspace.py) names its binaries: the `target-only` ones build for FW_TRIPLE only, the other `coverage-exempt` ones
+# build and lint on the host (no tests, no coverage: the README's "Limits"); every other member is a host crate, which
+# builds and tests on the host (fw_crates).
 FW = "hardware/fw"
-FW_BINARIES = "fw-binaries"
-FW_HOST_BINARIES = "fw-host-binaries"
 FW_TRIPLE = "thumbv8m.main-none-eabihf"
 FW_CLASSES = (("props", ["--cargo-profile", "props"]), ("compile", []))  # statement 2: test class, its extra arguments
 
@@ -103,17 +101,17 @@ def junit_report(profile, root=None):
 
 def nextest_configs():
     """(ok, the first error line) of the nextest configs of both workspaces, as the gate uses them: every profile it runs
-    writes its JUnit report where junit_report reads it, and each test class names its filter (crate_groups.unit_filter).
+    writes its JUnit report where junit_report reads it, and each test class names its filter (workspace.unit_filter).
     """
     try:
-        for workspace in ("", FW):
-            profiles = crate_groups.nextest_profiles(ROOT, workspace)
-            for profile in ("default", *crate_groups.TEST_CLASSES):
+        for ws_dir in ("", FW):
+            profiles = workspace.nextest_profiles(ROOT, ws_dir)
+            for profile in ("default", *workspace.TEST_CLASSES):
                 junit = profiles.get(profile, {}).get("junit")
                 if not isinstance(junit, dict) or junit.get("path") != "junit.xml":
-                    return False, f'{crate_groups.nextest_config(workspace)}: [profile.{profile}] needs junit.path = "junit.xml"'
-            crate_groups.unit_filter(ROOT, workspace)
-    except crate_groups.GroupsError as e:
+                    return False, f'{workspace.nextest_config(ws_dir)}: [profile.{profile}] needs junit.path = "junit.xml"'
+            workspace.unit_filter(ROOT, ws_dir)
+    except workspace.WorkspaceError as e:
         return False, str(e)
     return True, ""
 
@@ -175,17 +173,16 @@ def fw_argv(*argv):
 
 
 def fw_crates():
-    """(host crates, host binaries, target crates) of the firmware workspace, each sorted: the target crates are its
-    members that the group FW_BINARIES of crate-groups.toml names, the host binaries those that FW_HOST_BINARIES names,
-    and every other member is a host crate. A GroupsError without either group."""
-    groups = crate_groups.read(ROOT)
-    for group in (FW_BINARIES, FW_HOST_BINARIES):
-        if group not in groups:
-            raise crate_groups.GroupsError(f"{crate_groups.GROUPS_FILE}: no [groups.{group}]")
-    binaries, host_binaries = set(groups[FW_BINARIES]["crates"]), set(groups[FW_HOST_BINARIES]["crates"])
-    members = sorted(crate_groups.workspace_members(ROOT, FW))
-    return ([c for c in members if c not in binaries | host_binaries], [c for c in members if c in host_binaries],
-            [c for c in members if c in binaries])
+    """(host crates, host binaries, target crates) of the firmware workspace, each sorted, from its data (workspace.load):
+    the target crates are its `target-only` members, the host binaries its other `coverage-exempt` members, and every
+    member outside `coverage-exempt` is a host crate, which runs its tests. `coverage-exempt` is an allow-list read also
+    at the merge base with origin/main, the default base of a gate run, since the statements don't get the run's base.
+    A WorkspaceError when the data is malformed."""
+    ws = workspace.load(ROOT, FW, change.default_base(ROOT))
+    target, exempt = set(ws.target_only), set(ws.coverage_exempt)
+    members = sorted(ws.members)
+    return ([c for c in members if c not in exempt], [c for c in members if c in exempt - target],
+            [c for c in members if c in target])
 
 
 def packages(crates):
@@ -454,7 +451,7 @@ def fw_coverage(log):
     out.unlink(missing_ok=True)  # a run that writes no report must not pass on the report of an earlier one
     ok, note = combine(commands(log, fw_argv("cargo", "llvm-cov", "clean", "--workspace")),
                        nextest_with_retry(log, fw_argv("cargo", "llvm-cov", "nextest", *fw_host_args(), "--no-tests=fail",
-                                                       "--no-fail-fast", "-E", crate_groups.unit_filter(ROOT, FW), "--json",
+                                                       "--no-fail-fast", "-E", workspace.unit_filter(ROOT, FW), "--json",
                                                        "--summary-only", "--output-path", out),
                                           junit_report("default", ROOT / FW)))
     if not ok:
@@ -476,7 +473,7 @@ def root_coverage(log):
     clean = clean_argv(full, sorted({*proc_macro_users(md), *stale}))
     ok, note = combine(commands(log, clean),
                        nextest_with_retry(log, ["cargo", "llvm-cov", "nextest", "--workspace", "--no-clean", "--no-tests=fail",
-                                                "--no-fail-fast", "-E", crate_groups.unit_filter(ROOT), "--json", "--summary-only", "--output-path", out],
+                                                "--no-fail-fast", "-E", workspace.unit_filter(ROOT), "--json", "--summary-only", "--output-path", out],
                                           junit_report("default")))
     if not ok:
         return False, note

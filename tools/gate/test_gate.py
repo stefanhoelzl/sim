@@ -45,18 +45,24 @@ class RepoCase(unittest.TestCase):
 
     def nextest_configs(self):
         """The fixture copies of both workspaces' nextest configs, uncommitted."""
-        for workspace, fixture in (("", "root.toml"), (gate.FW, "fw.toml")):
-            self.change(gate.crate_groups.nextest_config(workspace), (NEXTEST_FIXTURES / fixture).read_text(), commit=False)
+        for ws_dir, fixture in (("", "root.toml"), (gate.FW, "fw.toml")):
+            self.change(gate.workspace.nextest_config(ws_dir), (NEXTEST_FIXTURES / fixture).read_text(), commit=False)
 
-    def fw_workspace(self, *members, binaries=("fw", "fw-target-test"), host_binaries=()):
-        """The firmware workspace hardware/fw/ with MEMBERS (crate names, each in a directory of its name), and a
-        crate-groups.toml whose group fw-binaries names BINARIES and fw-host-binaries HOST_BINARIES, uncommitted."""
-        self.change("hardware/fw/Cargo.toml", f"[workspace]\nmembers = {list(members)!r}\n".replace("'", '"'), commit=False)
+    def fw_workspace(self, *members, target_only=("fw", "fw-target-test"), host_binaries=(), base=True):
+        """The firmware workspace hardware/fw/ with MEMBERS (crate names, each in a directory of its name), its data's
+        `target-only` the members of TARGET_ONLY and its `coverage-exempt` those and HOST_BINARIES. With BASE it is
+        committed and becomes origin/main, the base of its allow-list (gate.fw_crates); else it stays uncommitted."""
+        target = [c for c in target_only if c in members]
+        exempt = target + [c for c in host_binaries if c in members]
+        data = f"[workspace.metadata.gate]\ntarget-only = {target!r}\ncoverage-exempt = {exempt!r}\n"
+        self.change("hardware/fw/Cargo.toml", f"[workspace]\nmembers = {list(members)!r}\n{data}".replace("'", '"'),
+                    commit=False)
         for member in members:
             self.change(f"hardware/fw/{member}/Cargo.toml", f'[package]\nname = "{member}"\n', commit=False)
-        groups = "".join(f'[groups.{name}]\nworkspace = "hardware/fw"\ncrates = {list(crates)!r}\n'.replace("'", '"')
-                         for name, crates in (("fw-binaries", binaries), ("fw-host-binaries", host_binaries)))
-        self.change(gate.crate_groups.GROUPS_FILE, groups, commit=False)
+        if base:
+            git(self.root, "add", "-A", "hardware/fw")
+            git(self.root, "commit", "-q", "-m", "the firmware workspace")
+            git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
 
     def run_gate(self, checks=None):
         """(exit code, stdout, summary lines) of gate.main at the milestone tier with CHECKS as the registry, on a disk
@@ -756,7 +762,7 @@ class CoverageTest(RepoCase):
         out = io.StringIO()
         metadata = {"packages": []}
         with mock.patch.object(gate, "run", run), mock.patch.object(gate, "workspace_metadata", return_value=metadata), \
-                mock.patch.object(gate.crate_groups, "unit_filter", return_value="not (P)"), contextlib.redirect_stdout(out):
+                mock.patch.object(gate.workspace, "unit_filter", return_value="not (P)"), contextlib.redirect_stdout(out):
             result = gate.coverage(self.log, [])
         return result, out.getvalue(), calls
 
@@ -811,7 +817,7 @@ class CoverageTest(RepoCase):
             return 0
 
         with mock.patch.object(gate, "run", run), mock.patch.object(gate, "workspace_metadata", return_value={"packages": []}), \
-                mock.patch.object(gate.crate_groups, "unit_filter", return_value="not (P)"), contextlib.redirect_stdout(out):
+                mock.patch.object(gate.workspace, "unit_filter", return_value="not (P)"), contextlib.redirect_stdout(out):
             result = gate.coverage(self.log, [])
         self.assertEqual(result, (True, "retried after timeout: slow_a (10.0 s, retry 3.5 s)"))
         self.assertEqual(runs[1], [*runs[0], "--test-threads", "1", "slow_a", "--", "--exact"])
@@ -826,14 +832,14 @@ class CoverageTest(RepoCase):
         self.stage(100)
         self.assertTrue(built.exists())
         with mock.patch.object(gate, "run", return_value=1), mock.patch.object(gate, "workspace_metadata", return_value={"packages": []}), \
-                mock.patch.object(gate.crate_groups, "unit_filter", return_value="not (P)"):
+                mock.patch.object(gate.workspace, "unit_filter", return_value="not (P)"):
             self.assertFalse(gate.coverage(self.log, [])[0])
         self.assertFalse(built.exists())
 
     def test_the_gate_never_creates_the_target_directory_of_cargo(self):
         """cargo writes CACHEDIR.TAG only into a target directory it creates; the partial clean refuses one without it."""
         with mock.patch.object(gate, "run", return_value=1), mock.patch.object(gate, "workspace_metadata", return_value={"packages": []}), \
-                mock.patch.object(gate.crate_groups, "unit_filter", return_value="not (P)"):
+                mock.patch.object(gate.workspace, "unit_filter", return_value="not (P)"):
             self.assertFalse(gate.coverage(self.log, [])[0])
         self.assertFalse((gate.TARGET / "llvm-cov-target").exists())
 
@@ -851,7 +857,7 @@ class CoverageTest(RepoCase):
 
     def test_unit_filter_reads_the_classes(self):
         self.change(".config/nextest.toml", "[profile.props]\ndefault-filter = 'test(a)'\n[profile.compile]\ndefault-filter = '''\n test(b)\n'''\n")
-        self.assertEqual(gate.crate_groups.unit_filter(self.root), "not (test(a)) and not (test(b))")
+        self.assertEqual(gate.workspace.unit_filter(self.root), "not (test(a)) and not (test(b))")
 
 
 class NextestConfigsTest(RepoCase):
@@ -863,7 +869,7 @@ class NextestConfigsTest(RepoCase):
         self.nextest_configs()
 
     def edit(self, workspace, old, new):
-        path = self.root / gate.crate_groups.nextest_config(workspace)
+        path = self.root / gate.workspace.nextest_config(workspace)
         text = path.read_text()
         self.assertIn(old, text)
         path.write_text(text.replace(old, new, 1))
@@ -1080,8 +1086,8 @@ HOST_BUILT = ["-p", "fw-cli", "-p", "fw-core", "-p", "fw-lib"]  # ... and of its
 
 class FwTest(RepoCase):
     """The firmware workspace hardware/fw/ in statements 1, 2, 4, 7, 10, and 11: its commands run in its directory and build
-    into TARGET/fw; its target crates are the group fw-binaries, its host binaries the group fw-host-binaries, and every
-    other member is a host crate."""
+    into TARGET/fw; by its data, its target crates are its `target-only` members, its host binaries its other
+    `coverage-exempt` members, and every other member is a host crate."""
 
     def setUp(self):
         super().setUp()
@@ -1114,37 +1120,40 @@ class FwTest(RepoCase):
         self.assertEqual(gate.run(self.log, gate.fw_argv("sh", "-c", 'echo "at $PWD into $CARGO_TARGET_DIR"')), 0)
         self.assertIn(f"at {self.root / 'hardware/fw'} into {self.root / 'target/fw'}", self.log.read_text())
 
-    def test_the_host_crates_are_the_members_but_the_groups_of_binaries(self):
+    def test_the_host_crates_are_the_members_outside_coverage_exempt(self):
+        members = ("fw-lib", "fw-core", "fw-new", "fw-cli", "fw", "fw-target-test")
         self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib"], ["fw-cli"], ["fw", "fw-target-test"]))
-        self.fw_workspace("fw-lib", "fw-core", "fw-new", "fw-cli", "fw", "fw-target-test", host_binaries=("fw-cli",))
+        self.fw_workspace(*members, host_binaries=("fw-cli",), base=False)
         self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib", "fw-new"], ["fw-cli"], ["fw", "fw-target-test"]),
                          "a new member is a host crate")
-        self.fw_workspace("fw-lib", "fw-core", "fw-new", "fw-cli", "fw", "fw-target-test",
-                          binaries=("fw", "fw-new", "fw-target-test"), host_binaries=("fw-cli",))
+        self.fw_workspace(*members, target_only=("fw", "fw-new", "fw-target-test"), host_binaries=("fw-cli",))
         self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib"], ["fw-cli"], ["fw", "fw-new", "fw-target-test"]),
-                         "unless the group fw-binaries names it")
-        self.fw_workspace("fw-lib", "fw-core", "fw-new", "fw-cli", "fw", "fw-target-test",
-                          host_binaries=("fw-cli", "fw-new"))
+                         "unless target-only and coverage-exempt name it")
+        self.fw_workspace(*members, host_binaries=("fw-cli", "fw-new"))
         self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib"], ["fw-cli", "fw-new"], ["fw", "fw-target-test"]),
-                         "or the group fw-host-binaries")
+                         "or coverage-exempt alone: a host binary")
 
-    def test_a_crate_groups_file_without_a_group_of_binaries_fails_each_firmware_statement(self):
-        groups = '[groups.fw-core]\nworkspace = "hardware/fw"\ncrates = ["fw-core"]\n'
-        self.change(gate.crate_groups.GROUPS_FILE,
-                    groups + '[groups.fw-binaries]\nworkspace = "hardware/fw"\ncrates = ["fw"]\n', commit=False)
-        with self.assertRaisesRegex(gate.crate_groups.GroupsError,
-                                    r"^tools/gate/crate-groups.toml: no \[groups.fw-host-binaries\]$"):
-            gate.fw_crates()
-        self.change(gate.crate_groups.GROUPS_FILE, groups, commit=False)
-        with self.assertRaisesRegex(gate.crate_groups.GroupsError,
-                                    r"^tools/gate/crate-groups.toml: no \[groups.fw-binaries\]$"):
+    def test_coverage_exempt_counts_only_where_the_base_has_it_too(self):
+        members = ("fw-lib", "fw-core", "fw-new", "fw-cli", "fw", "fw-target-test")
+        self.fw_workspace(*members, target_only=("fw", "fw-new", "fw-target-test"), host_binaries=("fw-cli",), base=False)
+        self.assertEqual(gate.fw_crates(), (["fw-core", "fw-lib", "fw-new"], ["fw-cli"], ["fw", "fw-new", "fw-target-test"]),
+                         "a branch that exempts a crate still runs its host tests")
+        self.fw_workspace(*members, target_only=(), host_binaries=("fw-cli",), base=False)
+        self.assertEqual(gate.fw_crates(), (["fw", "fw-core", "fw-lib", "fw-new", "fw-target-test"], ["fw-cli"], []),
+                         "a branch narrows the list")
+
+    def test_malformed_firmware_data_fails_each_firmware_statement(self):
+        manifest = self.root / "hardware/fw/Cargo.toml"
+        manifest.write_text(manifest.read_text() + 'binaries = ["fw"]\n')
+        message = "hardware/fw/Cargo.toml: workspace.metadata.gate: unknown key binaries"
+        with self.assertRaisesRegex(gate.workspace.WorkspaceError, f"^{message}$"):
             gate.fw_crates()
         for stage in (gate.build, gate.tests, gate.lints, gate.doctests, lambda log, _paths: gate.fw_coverage(log)):
             with mock.patch.object(gate, "run", return_value=0), \
                     mock.patch.object(gate.invariants, "check", return_value=(True, "", "")), \
                     mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
                 _, _, verdict, _, detail = gate.run_check(1, "stage", lambda log, stage=stage: stage(log, []))
-            self.assertEqual((verdict, detail), ("fail", "GroupsError: tools/gate/crate-groups.toml: no [groups.fw-binaries]"))
+            self.assertEqual((verdict, detail), ("fail", f"WorkspaceError: {message}"))
 
     def test_statement_1_builds_the_host_crates_and_binaries_on_the_host_and_the_firmware_for_the_target(self):
         with mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
@@ -1198,8 +1207,8 @@ class FwTest(RepoCase):
         self.assertEqual(gate.junit_report("props"), self.root / "target/nextest/props/junit.xml")
         self.change(".config/nextest.toml", "[profile.props]\ndefault-filter = 'test(p)'\n[profile.compile]\ndefault-filter = 'test(c)'\n",
                     commit=False)
-        self.assertEqual(gate.crate_groups.unit_filter(self.root, gate.FW), FW_UNIT_FILTER)
-        self.assertEqual(gate.crate_groups.unit_filter(self.root), "not (test(p)) and not (test(c))", "the root's config")
+        self.assertEqual(gate.workspace.unit_filter(self.root, gate.FW), FW_UNIT_FILTER)
+        self.assertEqual(gate.workspace.unit_filter(self.root), "not (test(p)) and not (test(c))", "the root's config")
 
     def coverage(self, covered, path="hardware/fw/fw-core/src/lib.rs", failing=None):
         """(result, firmware argvs, stdout) of the firmware's coverage, its report showing COVERED of 10 regions of PATH;

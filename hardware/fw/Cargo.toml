@@ -11,8 +11,36 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
 
-# The lint tables are the root Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root clippy.toml
-# limits apply too, since clippy reads the nearest clippy.toml up from each crate.
+# The gate's data of this workspace (specs/planned/process-tooling/gate-tiers.md, "Workspace data"; tools/gate/workspace.py).
+# The firmware binaries build for thumbv8m.main-none-eabihf only. They and the host binary are outside coverage (the
+# README's "Limits"): the firmware binaries run only on hardware, and the host binary holds only the nusb adapter, the
+# probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests.
+[workspace.metadata.gate]
+target-only = ["fw", "fw-target-test"]
+coverage-exempt = ["fw", "fw-target-test", "fw-host-cli"]
+
+# The docs these crates include from outside their directories.
+[workspace.metadata.gate.inputs]
+fw-core = ["hardware/fw/README.md"]
+fw-host = ["hardware/fw/host/README.md"]
+
+# The crate groups of `./x mutants`: one run per group mutates its crates and counts a mutant killed by any test of its
+# test packages. fw-protocol, fw-core, and fw-host hold every decision of the firmware and its host side, and the tests
+# of fw-core and fw-host use fw-protocol, so they count for its mutants. The binaries have no tests, so no group.
+[workspace.metadata.gate.mutant-groups.fw-protocol]
+crates = ["fw-protocol"]
+test-packages = ["fw-protocol", "fw-core", "fw-host"]
+
+[workspace.metadata.gate.mutant-groups.fw-core]
+crates = ["fw-core"]
+test-packages = ["fw-core"]
+
+[workspace.metadata.gate.mutant-groups.fw-host]
+crates = ["fw-host"]
+test-packages = ["fw-host"]
+
+# The lint tables are legacy/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root clippy.toml's
+# lists and limits apply too, since clippy reads the nearest clippy.toml up from each crate.
 [workspace.lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"

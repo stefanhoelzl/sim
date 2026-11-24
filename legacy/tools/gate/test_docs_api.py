@@ -6,7 +6,8 @@ from unittest import mock
 
 from docs_api_testlib import (DOCFX, REAL_CACHE, REPO, commit_all, edit, env_with_target, git, item_commits, make_repo,
                               real_clone, tempdir)
-import crate_groups, mutants  # noqa: E402 (tools/gate/, on the path through docs_api_testlib)
+import crate_groups_legacy as crate_groups  # noqa: E402 (this directory)
+import mutants  # noqa: E402 (tools/gate/, on the path through docs_api_testlib)
 import docs_legacy as docs  # noqa: E402
 
 HERE = REPO / "tools/gate"  # the gate's modules and fixtures

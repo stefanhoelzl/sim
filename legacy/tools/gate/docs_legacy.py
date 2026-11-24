@@ -7,7 +7,7 @@ The paths are relative to the tree checked (the legacy tree's root)."""
 import json, os, pathlib, re, shlex, subprocess, sys, tomllib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tools/gate"))  # the generic part
-import crate_groups  # noqa: E402
+import crate_groups_legacy as crate_groups  # noqa: E402 (this directory)
 import docs  # noqa: E402
 from docs import info_words, matches_any, parse, read, summary  # noqa: E402
 from invariants import rust_split  # noqa: E402

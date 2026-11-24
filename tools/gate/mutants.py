@@ -27,7 +27,7 @@ import contextlib, fcntl, hashlib, json, os, pathlib, posixpath, random, re, shu
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gate"))  # `python3 -I` does not put the script directory on the path
-import crate_groups  # noqa: E402
+import crate_groups, workspace  # noqa: E402
 PROG = "mutants"
 TOOL = "cargo-mutants"
 GROUPS_FILE = crate_groups.GROUPS_FILE
@@ -361,14 +361,16 @@ class Run:
         except crate_groups.GroupsError as e:
             raise Refusal(str(e)) from None
         try:
-            members = crate_groups.all_members(self.root, groups)
-        except crate_groups.GroupsError as e:
+            members = {}
+            for ws_dir in dict.fromkeys(["", *(g["workspace"] for g in groups.values())]):
+                members |= workspace.members(self.root, ws_dir)
+        except workspace.WorkspaceError as e:
             raise Refusal(f"a workspace of {GROUPS_FILE} does not read: {e}") from None
         by_group, out_of_scope = classify(paths, members, groups)
         try:
             workspaces = sorted({groups[n]["workspace"] for n in by_group})
-            self.unit_filters = {w: crate_groups.unit_filter(self.root, w) for w in workspaces}
-        except crate_groups.GroupsError as e:
+            self.unit_filters = {w: workspace.unit_filter(self.root, w) for w in workspaces}
+        except workspace.WorkspaceError as e:
             raise Refusal(str(e)) from None
         self.out_dir.mkdir(parents=True, exist_ok=True)
         result_path = self.out_dir / f"{tree}.json"

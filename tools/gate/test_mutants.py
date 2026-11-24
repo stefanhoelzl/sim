@@ -7,7 +7,7 @@ import contextlib, io, json, os, pathlib, re, shutil, signal, subprocess, sys
 import tempfile, time, tomllib, unittest
 from unittest import mock
 
-import crate_groups, mutants
+import crate_groups, mutants, workspace
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -645,25 +645,14 @@ class RealDataTest(unittest.TestCase):
         self.assertEqual(version.split(), ["cargo-mutants", entry["version"]])  # the image has the pinned tool
 
     def test_G130_map_covers_every_in_scope_crate(self):
-        groups = crate_groups.read(REPO)
-        members = crate_groups.all_members(REPO, groups)
-        # the firmware workspace's members count too
-        self.assertLessEqual({"fw-protocol", "fw-core", "fw", "fw-host", "fw-host-cli"}, set(members))
-        listed = [c for g in groups.values() for c in g["crates"]]
-        self.assertEqual(sorted(listed), sorted(members))  # every member in exactly one group
-        self.assertEqual(len(listed), len(set(listed)))
-        scope = mutants.in_scope(groups)
-        self.assertEqual(sorted(scope), ["fw-core", "fw-host", "fw-protocol"])
-        self.assertEqual(sorted(c for g in scope.values() for c in g["crates"]), ["fw-core", "fw-host", "fw-protocol"])
-        for name, g in groups.items():  # a group's crates and test packages are members of its own workspace
-            own = crate_groups.workspace_members(REPO, g["workspace"])
-            self.assertTrue(set(g["crates"]) | set(g["test_packages"] or []) <= set(own), name)
-        for name, g in groups.items():
-            if name not in scope:
-                self.assertIsNone(g["test_packages"], name)
-        for g in scope.values():
+        """The firmware workspace's groups are its data's `mutant-groups` (workspace.load checks that each names members
+        only); the groups file holds none."""
+        self.assertEqual(crate_groups.read(REPO), {})
+        groups = workspace.load(REPO, "hardware/fw", "HEAD").mutant_groups
+        self.assertEqual(sorted(groups), ["fw-core", "fw-host", "fw-protocol"])
+        self.assertEqual(sorted(c for g in groups.values() for c in g["crates"]), ["fw-core", "fw-host", "fw-protocol"])
+        for g in groups.values():
             self.assertTrue(set(g["crates"]) <= set(g["test_packages"]))
-            self.assertTrue(set(g["test_packages"]) <= set(members))
 
 
 class RealRunTest(unittest.TestCase):
