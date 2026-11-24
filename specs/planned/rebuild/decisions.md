@@ -2,14 +2,16 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. Features 1 to 5 done (feature 5: gate passed at 4a93b4776, plan done at 7997d5792).
+- Running agents: none. The milestone is done: five features, the milestone review (rounds ended under R42), and
+  the milestone gate (pass at f2111adc1, 187 s). Next: the human decides the merge of re-write into main (`./x merge
+  specs/planned/rebuild/milestone-process-tooling.md` by the merger, under the lock), and the tag legacy-final (local).
   The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
-- Open questions for the human: none.
-- Next step: the milestone review's fixes, the milestone gate, then the human decides the merge of re-write into
-  main (MT-Q1). The gate: `./x gate --tier T --base REF --plan FILE...`; `./x merge MILESTONE_FILE` under the lock
-  (R58). Then CoreMark. The process is specs/process/README.md.
+- Open questions for the human: the merge of re-write into main (MT-Q1).
+- Next step: on the human's word, the merger runs `./x merge` and pushes the tag legacy-final; then the CoreMark
+  milestone (its plan, with specs/backlog/coremark.md). The gate: `./x gate --tier T --base REF --plan FILE...`;
+  `./x merge MILESTONE_FILE` under the lock (R58). The process is specs/process/README.md.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
