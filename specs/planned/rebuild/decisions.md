@@ -2,7 +2,8 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: none. Features 1, 2, 3 done (feature 3 at 403d770ad).
+- Running agents: the feature lead of feature 4 (plan specs/planned/process-tooling/agents-and-map.md). Features 1,
+  2, 3 done (feature 3 at 403d770ad).
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
@@ -661,6 +662,10 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   SIGINT/SIGTERM/SIGHUP to the step and releases the lock only after it exits (read in ch.cjs).
 - Feature 3 done: last fixes 8878e0944, oracle line moved 403d770ad; the feature gate passes on every check except
   links (14) and readme, the guidelines' texts feature 4 rewrites (the recorded interim). 827 tool tests pass.
+- R59 (human, 2026-11-24): a feature lead runs a feature for the lead (its design and plan, tasks, reviews, merges,
+  feature gate), so the lead's context holds one line per task and the decisions; features use larger tasks where
+  the work is text (one author and one reviewer per task; code keeps test writer, implementer, review). Feature 4 is
+  the first run under a feature lead, in this workspace.
 ## Open
 - The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
   proposal to the human.

@@ -84,6 +84,7 @@ spike, not another round.
 | Role | Does | Model |
 |---|---|---|
 | lead | talks to the human, writes the design and plan, dispatches, keeps its state on disk; reads one-line results, never diffs or logs | Opus |
+| feature lead | runs one feature for the lead: its design and plan, its tasks, reviews, merges, and the feature gate; brings the lead one line per finished task and every decision for the human; keeps the feature's state on disk (R59) | Opus |
 | merger | gates and merges, runs the mutation run; returns one line | a script where it can, else a cheaper model |
 | spike agent | measures a mechanism before its plan | Opus |
 | test writer | a task's oracle tests | Opus |
