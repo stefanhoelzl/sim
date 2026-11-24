@@ -8,7 +8,7 @@ pointers and indexes. No task
 edits a file before feature 4 has ended (the lead's word); until then only this file is committed.
 
 ## State
-- Next step: Q1 to Q5 to the human through the lead; then, after feature 4 ends, 0a and task 7.
+- Next step: wait for the lead's word that feature 4 has ended; then 0a and task 7 (D2 settles Q1 to Q5).
 - Running agents: none.
 - Tasks done: none.
 - Base of the feature gate: the branch's HEAD when feature 4 ends (written here then).
@@ -98,6 +98,10 @@ file, not `specs/architecture/dependencies.md`, which exists only under `legacy/
 ## Decisions
 - D1 (human, 2026-11-24, relayed by the lead): `bench/` moves to `legacy/bench/` in this feature, as above; each
   later milestone or feature takes back the benchmark it first needs; the rest goes with `legacy/`.
+- D2 (human, 2026-11-24, R62, relayed by the lead): Q1 the backlog table as proposed; Q2 (a) the legacy skips
+  dropped; Q3 (a) the 17 entries dropped; Q4 (a) CoreMark takes back embench-port with coremark-port; Q5 (a) the
+  link check widens to every Markdown file `LINK_GLOBS` matches, and task 2 repoints the 143 links. Where this file
+  offers a branch of Q2 to Q5, the (a) branch holds.
 
 ## Questions to the human
 ### Q5: the link check's scope
