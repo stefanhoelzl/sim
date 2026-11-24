@@ -1,3 +1,0 @@
-# No tool reads this file, and it holds no group. Each Cargo workspace names its crate groups of `./x mutants` in its
-# own data (`mutant-groups` of `[workspace.metadata.gate]`, tools/gate/workspace.py), the driver-module firmware's in
-# hardware/fw/Cargo.toml. The legacy crates' groups are in legacy/tools/gate/crate-groups.toml.
