@@ -2,7 +2,7 @@
 
 ## Current state (read this first after a compaction)
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
-- Running agents: feature 3 feature review (shares A, B, consistency). Tasks 1 to 8 done (02c786eb2).
+- Running agents: none. Features 1, 2, 3 done (feature 3 at 403d770ad).
 - R57 (human, 2026-11-24): the gate reads the allow-lists (coverage exemptions, boot set) from the working tree and
   flags every change to them in its summary ("allow-list changes"), instead of reading them from the base; this
   removes the bootstrap problem of a first or moved list. The base bug of the wrapped checks is fixed too.
@@ -46,12 +46,15 @@
   fixed in ea382c4dd, 236530167; the last read found holes only in that fix again (HEAD moved during a red gate, a
   second signal during restore), so the rounds end (R42) and they land as required tests. The real ch forwards
   SIGINT/SIGTERM/SIGHUP to the step and releases the lock only after it exits (read in ch.cjs).
+- Feature 3 done: last fixes 8878e0944, oracle line moved 403d770ad; the feature gate passes on every check except
+  links (14) and readme, the guidelines' texts feature 4 rewrites (the recorded interim). 827 tool tests pass.
   Features 1 and 2 done. The design is five principles (principles.md, R44); the drafts,
   spikes, and facts are evidence. The first milestone is planned and agreed: milestone-process-tooling.md (R45,
   R46). The ten study/rebuild-* branches stay; their worktrees are removed.
 - Open questions for the human: none.
-- Next step: feature 3 tasks per gate-tiers.md v3 (order: 1; 2; 3 and 5; 4 and 6; 7; 8).
-  Native tools: `./x tools`, `./x cargo` (feature 2).
+- Next step: feature 4 of milestone-process-tooling.md (agents, skills, and the map; also the guidelines' legacy
+  passages, which end feature 3's gate interim: 14 links, specs/architecture/README.md, 3 Vale alerts). The gate:
+  `./x gate --tier T --base REF --plan FILE...`; `./x merge MILESTONE_FILE` under the lock (R58).
   Then features 3 to 5, then CoreMark. The process is process.md v4 (R48).
 - Disk at 71 % (270 GB free) on 2026-11-22.
 
