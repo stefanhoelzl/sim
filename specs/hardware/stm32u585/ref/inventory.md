@@ -5,8 +5,8 @@ touches it (static analysis), and whether v1 models it, stubs it (default Stub),
 
 - Data: `inventory.toml` (generated, machine-readable: windows, IRQs, priority, per-ELF evidence).
 - Script: `legacy/tools/inventory/analyze.py` (rerun command in its docstring; it regenerates the
-  `inventory.toml` and the GENERATED section of legacy's copy of this file, in
-  `legacy/crates/sim-board-stm32u585/spec/ref/`; the priority decisions live in its `PRIORITY_TABLE`).
+  `inventory.toml` and the GENERATED section of this file, through `legacy/crates/sim-board-stm32u585/spec/`, a
+  symlink to this directory; the priority decisions live in its `PRIORITY_TABLE`).
 - Sources: `SVD STM32U585 v2.1` (manifest id `stm32u585-svd-dfp-3.2.0`), RM0456 Rev 7 (`rm0456-r7`)
   §2.3.2 Table 6 "Memory map and peripheral register boundary addresses" (pp.144-149) for window
   sizes, §22.3 Table 186 "STM32U5 series vector table" (pp.913-917) for IRQ corrections; corpus
