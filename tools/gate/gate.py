@@ -388,18 +388,16 @@ def worktree_tree():
         env = {**os.environ, "GIT_INDEX_FILE": str(pathlib.Path(d) / "index")}
         out = ""
         for args in (["read-tree", "HEAD"], ["add", "-A"], ["write-tree"]):
-            r = subprocess.run(["git", *args], cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
-            if r.returncode != 0:
+            code, out = change.git(ROOT, *args, env=env)
+            if code != 0:
                 return None
-            out = r.stdout.strip()
-    return out
+    return out.strip()
 
 
 def tree_diff_paths(old, new):
     """The paths that differ between the git trees OLD and NEW, or None if git cannot say (an unknown tree)."""
-    r = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z", old, new], cwd=ROOT, capture_output=True,
-                       text=True, errors="surrogateescape", timeout=120)
-    return None if r.returncode != 0 else [p for p in r.stdout.split("\0") if p]
+    code, out = change.git(ROOT, "diff", "--name-only", "--no-renames", "-z", old, new)
+    return None if code != 0 else change.nul_paths(out)
 
 
 def stale_crates(built_tree, tree, crate_dirs, deps, diff=tree_diff_paths):
@@ -539,7 +537,7 @@ def coverage_verdict(log, out, root, report_argv, note):
         export = json.loads(pathlib.Path(report_argv[report_argv.index("--output-path") + 1]).read_text())
         lines = [line.replace(f"{ROOT}/", "") for path in sorted(below) for line in uncovered(export, path)]
     report = [f"{path}: {c} of {n} regions" for path, (c, n) in sorted(below.items())] + lines
-    print("\n".join(report), flush=True)
+    say("\n".join(report) + "\n")
     with open(log, "a") as f:
         f.write("\n".join(report) + "\n")
     return False, f"{len(below)} files below 100 % regions: {min(below)}"
@@ -642,18 +640,27 @@ def style(log, _paths):
 def checks():
     """Every check of the modules in CHECKS_DIR, read on every call, sorted by statement; checks of one statement keep the
     order of their module's file name, then of its `CHECKS`. A module is imported from its path, so a new one needs no
-    edit here. A module that fails to import or has no `CHECKS` is one failing check of statement 0 named after it
-    (Broken), so the run still writes its summary."""
+    edit here. A module that fails to import, has no `CHECKS`, or has an item there without an int `statement`, a str
+    `name`, and a callable `covers`, is one failing check of statement 0 named after it (Broken), so the run still
+    writes its summary."""
     found = []
     for path in sorted(pathlib.Path(CHECKS_DIR).glob("*.py")):
         spec = importlib.util.spec_from_file_location(f"gate_checks_{path.stem}", path)
         module = importlib.util.module_from_spec(spec)
         try:
             spec.loader.exec_module(module)
-            found += module.CHECKS
+            found += [valid(i, check) for i, check in enumerate(module.CHECKS)]
         except Exception as e:  # noqa: BLE001  (a broken check module fails as a check; the other checks still run)
             found.append(Broken(path.stem, e))
     return sorted(found, key=lambda check: check.statement)
+
+
+def valid(index, check):
+    """CHECK, item INDEX of a module's CHECKS, when it has what the frame reads; else a TypeError naming the item."""
+    if not (isinstance(getattr(check, "statement", None), int) and isinstance(getattr(check, "name", None), str)
+            and callable(getattr(check, "covers", None))):
+        raise TypeError(f"CHECKS[{index}] needs an int statement, a str name, and a callable covers")
+    return check
 
 
 class Broken:
@@ -673,15 +680,18 @@ def is_clean():
 
 def run_check(statement, name, run_spec):
     """(statement, name, pass|fail, seconds, detail) of the run spec RUN_SPEC, given its log file. An exception in it is a
-    failure, with its traceback in the log."""
+    failure, with its traceback in the log; a log that can't be written is named in the detail."""
     log, start = LOGS / f"{statement:02}-{name}.log", time.monotonic()
-    log.write_text("")
     try:
+        log.write_text("")
         ok, detail = run_spec(log)
     except Exception as e:  # noqa: BLE001  (a check that cannot finish fails; the other checks still run)
-        with open(log, "a") as f:
-            f.write(traceback.format_exc())
         ok, detail = False, f"{type(e).__name__}: {e}"
+        try:
+            with open(log, "a") as f:
+                f.write(traceback.format_exc())
+        except OSError as log_error:
+            detail += f" (log not written: {log_error.strerror})"
     return statement, name, "pass" if ok else "fail", time.monotonic() - start, detail
 
 
@@ -729,6 +739,28 @@ def arguments(argv):
     return args
 
 
+def say(text):
+    """Print TEXT. A closed stdout pipe ends the printing quietly: stdout goes to the null device and the run goes on
+    (tooling guidelines)."""
+    try:
+        print(text, end="", flush=True)
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+
+
+def write_summary(text):
+    """Write TEXT to SUMMARY through a temporary file and a rename, so a reader never sees half a summary; an OSError is
+    one line, exit 1."""
+    temporary = SUMMARY.with_name(SUMMARY.name + ".tmp")
+    try:
+        temporary.write_text(text)
+        os.replace(temporary, SUMMARY)
+    except OSError as e:
+        sys.exit(f"gate: {e.filename}: {e.strerror}")
+
+
 def free_gb(path):
     """The whole gigabytes available to the user on the filesystem of PATH (its nearest existing ancestor)."""
     path = pathlib.Path(path)
@@ -742,7 +774,7 @@ def main(argv):
     """`./x gate ARGV`: the exit code. A wrong argument, an unknown base, a failed git command, a logs directory that
     can't be made, and a full disk are one line on stderr, exit 1, before any check is asked and before a summary is
     written; a wrong argument also before the old summary is removed. A git command that fails after the checks is
-    the same line, and no summary is written: the run has no result."""
+    the same line, and no summary is written: the run has no result; so is a summary that can't be written."""
     args = arguments(argv)
     try:
         LOGS.mkdir(parents=True, exist_ok=True)
@@ -758,13 +790,13 @@ def main(argv):
         results = []
         for check in checks():
             results.append(outcome(check, args.tier, the_change))
-            print(f"{results[-1][0]:>2} {results[-1][1]}: {results[-1][2]}", flush=True)
+            say(f"{results[-1][0]:>2} {results[-1][1]}: {results[-1][2]}\n")
         clean = clean and is_clean() and git("rev-parse", "HEAD").strip() == commit
     except (change.BaseError, change.GitError) as e:
         sys.exit(f"gate: {e}")
     text = summary_text(commit, clean, results)
-    SUMMARY.write_text(text)
-    print(text, end="", flush=True)
+    write_summary(text)
+    say(text)
     return 1 if any(r[2] == "fail" for r in results) else 0
 
 

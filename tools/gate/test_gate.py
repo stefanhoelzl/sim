@@ -1,6 +1,6 @@
 """`./x gate` (tools/gate/gate.py): the summary and the exit code, the frame's edge cases, what each statement runs. The stages run on
 temporary git repositories with their commands recorded; the checks with a real side (a broken link) run for real."""
-import contextlib, io, json, os, pathlib, subprocess, tempfile, types, unittest
+import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, textwrap, types, unittest
 from unittest import mock
 
 import cgprofile, docs, gate
@@ -261,6 +261,81 @@ class FrameEdgeTest(RepoCase):
         self.assertRegex(summary[2], r"^ 0 a_broken +fail +\d+ s  ZeroDivisionError: division by zero$")
         self.assertRegex(summary[3], r"^ 0 b_empty +fail +\d+ s  AttributeError: .*CHECKS")
         self.assertRegex(summary[4], r"^ 1 one +pass\b")
+
+    def test_a_check_item_without_what_the_frame_reads_fails_its_module(self):
+        checks_dir = self.root.parent / "checks"
+        checks_dir.mkdir()
+        (checks_dir / "bad.py").write_text(
+            "import types\nCHECKS = [types.SimpleNamespace(statement=1, name='one', covers=lambda t, c: None), object()]\n")
+        with mock.patch.object(gate, "CHECKS_DIR", checks_dir):
+            self.assertEqual([(c.statement, c.name) for c in gate.checks()], [(0, "bad")])
+            self.assertEqual(self.main_on_room("--tier", "milestone"), 1)
+        self.assertRegex(gate.SUMMARY.read_text().splitlines()[2],
+                         r"^ 0 bad +fail +\d+ s  TypeError: CHECKS\[1\] needs an int statement, a str name, and a callable covers$")
+        for missing in ("statement", "name", "covers"):
+            item = types.SimpleNamespace(statement=1, name="one", covers=lambda t, c: None)
+            delattr(item, missing)
+            with self.subTest(missing=missing), self.assertRaises(TypeError):
+                gate.valid(0, item)
+
+    def test_a_log_that_cant_be_written_fails_its_check_and_the_rest_run(self):
+        (self.logs / "01-one.log").mkdir()
+        ran = []
+        code, _, summary = self.run_gate(self.passing(ran=ran))
+        self.assertEqual((code, ran), (1, [6, 9]))
+        self.assertRegex(summary[2], r"^ 1 one +fail +\d+ s  IsADirectoryError: .*\(log not written: Is a directory\)$")
+        self.assertRegex(summary[3], r"^ 6 six +pass\b")
+
+    def test_the_summary_is_written_through_a_rename(self):
+        replaced = []
+        real = os.replace
+
+        def replace(src, dst):
+            replaced.append((pathlib.Path(src), pathlib.Path(dst), pathlib.Path(src).read_text()))
+            real(src, dst)
+
+        with mock.patch.object(gate.os, "replace", side_effect=replace):
+            self.run_gate()
+        self.assertEqual([(s.name, d) for s, d, _ in replaced], [("gate-summary.txt.tmp", gate.SUMMARY)])
+        self.assertEqual(replaced[0][2], gate.SUMMARY.read_text())
+        self.assertFalse((self.logs.parent / "gate-summary.txt.tmp").exists())
+
+    def test_a_summary_that_cant_be_written_is_a_one_line_error(self):
+        full = OSError(28, "No space left on device", str(gate.SUMMARY))
+        with mock.patch.object(gate.os, "replace", side_effect=full), \
+                self.assertRaisesRegex(SystemExit, rf"^gate: {gate.SUMMARY}: No space left on device$"):
+            self.run_gate()
+        self.assertFalse(gate.SUMMARY.exists())
+
+    def test_a_closed_stdout_pipe_ends_the_output_quietly_and_the_run_goes_on(self):
+        checks_dir = self.root.parent / "checks"
+        checks_dir.mkdir()
+        (checks_dir / "one.py").write_text(
+            "import types\nCHECKS = [types.SimpleNamespace(statement=1, name='one', covers=lambda t, c: lambda log: (True, ''))]\n")
+        script = textwrap.dedent(f"""
+            import pathlib, sys, types
+            from unittest import mock
+            sys.path.insert(0, {str(pathlib.Path(gate.__file__).parent)!r})
+            import gate
+            root = pathlib.Path({str(self.root)!r})
+            room = types.SimpleNamespace(f_bavail=10**12 // 4096, f_frsize=4096)
+            with mock.patch.object(gate, "ROOT", root), mock.patch.object(gate, "LOGS", root / "target/gate-logs"), \\
+                    mock.patch.object(gate, "SUMMARY", root / "target/gate-summary.txt"), \\
+                    mock.patch.object(gate, "TARGET", root / "target"), \\
+                    mock.patch.object(gate, "CHECKS_DIR", pathlib.Path({str(checks_dir)!r})), \\
+                    mock.patch("os.statvfs", return_value=room):
+                code = gate.main(["--tier", "milestone"])
+            sys.exit(code)
+            """)
+        read, write = os.pipe()
+        os.close(read)  # no reader: every write to stdout is a broken pipe
+        try:
+            r = subprocess.run([sys.executable, "-I", "-c", script], stdin=subprocess.DEVNULL, stdout=write,
+                               stderr=subprocess.PIPE, text=True, timeout=120)
+        finally:
+            os.close(write)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertRegex(gate.SUMMARY.read_text().splitlines()[2], r"^ 1 one +pass\b")
 
     def test_a_wrong_argument_leaves_the_old_summary(self):
         gate.SUMMARY.write_text("old\n")
@@ -917,6 +992,16 @@ class WorktreeTreeTest(RepoCase):
         self.assertNotEqual(changed, git(self.root, "rev-parse", "HEAD^{tree}"))
         self.assertEqual(gate.tree_diff_paths(git(self.root, "rev-parse", "HEAD^{tree}"), changed), ["new.txt"])
         self.assertIsNone(gate.tree_diff_paths("0" * 40, changed))
+
+    def test_a_git_step_that_fails_leaves_the_worktree_tree_unknown(self):
+        for failing in ("read-tree", "add", "write-tree"):
+            real = gate.change.git
+
+            def fake(root, *args, failing=failing, **kw):
+                return (128, "") if args[0] == failing else real(root, *args, **kw)
+
+            with self.subTest(failing=failing), mock.patch.object(gate.change, "git", side_effect=fake):
+                self.assertIsNone(gate.worktree_tree())
 
 
 class SpeedTest(RepoCase):
