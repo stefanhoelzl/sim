@@ -31,8 +31,12 @@ leave it.
   and the crates each case exercises (a `boot` flag for the boot set), the generators with their inputs and outputs,
   and the crate whose doctests run the Markdown examples. A workspace describes itself; the gate names none
   (Open/Closed). The allow-lists come from the base commit, so a branch can't widen them (FAILED_APPROACHES.md:146):
-  the binaries outside coverage and the `boot` cases; a list absent at the base is empty. Everything else comes from
-  HEAD, so a change can add a crate, a runner, a case, or an `inputs` entry. The reader replaces
+  the binaries outside coverage and the `boot` cases, taken as the entries present both at the base and in the
+  working tree (a branch can narrow them, never widen them); a list absent at the base is empty. Everything else
+  comes from the working tree, uncommitted edits included; members and dependencies are read from the manifests
+  (no `cargo metadata`), and an unknown key of the data is an error. Workspace-wide paths include `.cargo/`,
+  `rust-toolchain.toml`, and `clippy.toml` in any directory above the workspace, since cargo, rustup, and clippy
+  search up the tree (test_workspace.py, 520ac7e04). So a change can add a crate, a runner, a case, or an `inputs` entry. The reader replaces
   `crate_groups.py`'s manifest and member functions and `tools/layers/check.py`'s rule loading; the data replaces
   `crate-groups.toml` (its fw groups included), `layers.toml`, `PERF_RUNNERS`, and `l4.CASES` (map 3, 5).
 - **The runner and board protocol:** unchanged from today, now stated as what a workspace's runner or board
