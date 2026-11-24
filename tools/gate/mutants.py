@@ -1,4 +1,4 @@
-"""`./x mutants --base REF`: mutation testing of the Rust code a change holds, the input of the last review.
+"""`./x mutants --base REF`: mutation testing of the Rust code a change holds, the input of the feature review.
 
     ./x mutants --base REF      (natively: x calls `main`)
 

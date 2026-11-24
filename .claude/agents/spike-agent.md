@@ -1,7 +1,7 @@
 ---
 name: spike-agent
 description: Builds the core of a mechanism no code has built yet on a study branch, runs the design's cases against it, and measures it against its target, before the feature's plan.
-tools: Read, Grep, Glob, Bash, Edit, Write
+tools: Read, Grep, Glob, Bash, Edit, Write, Skill
 model: opus
 ---
 
@@ -13,6 +13,7 @@ mechanism, its target, the case list a fresh reviewer has read, and the study br
   shows it meets its target.
 - The design's section on the mechanism.
 - For a speed target, the `profile-performance` skill.
+- The rules of `AGENTS.md` hold for you.
 
 ## How to work
 1. Build only the mechanism's core, on the study branch, with no more around it than the cases need.

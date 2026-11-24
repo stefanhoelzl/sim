@@ -1,8 +1,8 @@
 # Milestone: process and tooling
 
-Status: agreed by the human (R45, R46). The first milestone of the rebuild, before CoreMark. Built on process.md
-(the process draft, version 2, and the human's answers PR2-Q1 to PR2-Q6 in decisions.md), the cleanup table the
-human agreed (below), and principles.md.
+Status: agreed by the human (R45, R46). The first milestone of the rebuild, before CoreMark. Built on
+specs/process/README.md (written from the process draft, version 2, and the human's answers PR2-Q1 to PR2-Q6 in
+decisions.md), the cleanup table the human agreed (below), and principles.md.
 
 ## Goal
 At the end, the repository works the way the rebuild will work for every later milestone: the process is written
@@ -82,12 +82,14 @@ Plan: specs/planned/process-tooling/gate-tiers.md
 Plan: specs/planned/process-tooling/agents-and-map.md
 
 - `specs/process/` written from feature 1's text; `.claude/agents/` and `.claude/skills/` rewritten for the roles
-  of specs/process/README.md "Roles" (lead, merger, spike agent, test writer, implementer, reviewer, extractors and
-  reconciler, mechanical helper), with the how-to the draft process-howto.md held, each with the guidelines it needs
-  loaded per role, not every guideline in every agent.
-- Claude Code hooks for the rules a tool can check (the draft process-howto.md, "Hooks").
+  of specs/process/README.md "Roles" (lead, feature lead, merger, spike agent, test writer, implementer, reviewer,
+  extractors and reconciler, mechanical helper), with the how-to of specs/planned/process-tooling/agents-and-map.md,
+  each with the guidelines it needs loaded per role, not every guideline in every agent.
+- A Claude Code stop hook that reports an agent's own background tasks still running when it stops (D3 of
+  specs/planned/process-tooling/agents-and-map.md).
 - `AGENTS.md` as a map of about 100 lines: what the project is, where things are, the rules without exceptions;
-  `CLAUDE.md` removed after checking that Claude Code reads `AGENTS.md` (else a symlink).
+  `CLAUDE.md` removed, with no symlink, and `AGENTS.md` loaded by the session's own settings (D4 of that
+  plan).
 - The coding guidelines' passages on legacy mechanisms (the cell-tracking recorder, the register image, the named
   legacy hot paths, the unit list) rewritten to the principles, the rest unchanged (R11).
 

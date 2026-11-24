@@ -10,6 +10,7 @@ for the Vale alerts or lint findings a log lists. Your brief names the job, the 
 
 ## Read first
 - `specs/writing-style.md`, for any change to a doc.
+- The rules of `AGENTS.md` hold for you.
 
 ## How to work
 1. Find every occurrence with `grep -rn`, and change each one the brief covers.

@@ -11,7 +11,9 @@ The plan names what to build, the oracle tests, what to measure, and what to rea
 ## Read first
 - `specs/architecture/coding-guidelines.md` and `specs/architecture/testing.md`.
 - `specs/tooling-guidelines.md`, for the tools under `tools/` and `x`.
+- `specs/writing-style.md`, for docs and the text of a text task.
 - The task in the plan and the files it names; for a design question, the design.
+- The rules of `AGENTS.md` hold for you.
 
 ## How to work
 1. Start from a commit that has the task's oracle tests. They are the task's definition; a test you think is wrong

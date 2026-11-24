@@ -51,7 +51,7 @@ same. The tests belong to the development harness, not to the product.
 - **Unit test**: small, fast (milliseconds), one rule each; next to the code (`#[cfg(test)]`) or in a crate's
   `tests/`. Only unit tests count for coverage. L1 vector replays count as unit tests.
 - **Property or differential test**: proptests, evaluator-against-JIT diffs, fuzzing, and edge sweeps. A new one
-  goes into the crate's `tests/props/` binary, built in the optimized `props` profile; existing protected tests
+  goes into the crate's `tests/props/` binary, built in the optimized `props` profile; existing oracle tests
   stay in place and the `props` profile of the nextest configuration of the workspace classifies them. Not
   counted for coverage.
 - **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
@@ -88,7 +88,7 @@ tests under statement 2, and the doctests under statement 9. See [the gate](../p
 ### L3, a peripheral
 - The tests of a peripheral model are the requirement tests of its spec: register stimulus scripts with no firmware
   and exact timing, on a test machine. The extractors and the reconciler write them, and they're
-  protected. Every requirement ID links to at least one test.
+  oracle tests. Every requirement ID links to at least one test.
 - A pin test that expects a new pin level reads it at least one cycle after the change, or in the same instant
   through the test machine.
 
@@ -119,11 +119,11 @@ Gate statement 3 runs the corpus images on a board binary with a simulated-time 
 
 ### Mutation testing
 - `./x mutants --base <ref>` mutates the Rust code changed since the ref (`cargo-mutants --in-diff`), one run per
-  crate group in scope, and runs the unit tests against each mutant. A mutant counts as caught by any test of its
+  mutant group in scope, and runs the unit tests against each mutant. A mutant counts as caught by any test of its
   group's test packages in the `mutant-groups` of the workspace data (`[workspace.metadata.gate]` in the
   `Cargo.toml` of the workspace), which include the downstream requirement tests. A hang counts as caught: each
   mutant has three times the baseline test time.
-- Scope: the crate groups the workspace data names. The execution, machine, and front-end crates are in no group,
+- Scope: the mutant groups the workspace data names. The execution, machine, and front-end crates are in no group,
   because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
   check cover them.
 - The run builds in a copy under `target/mutants/`, so the source tree and its build stay untouched. The result is
@@ -131,10 +131,10 @@ Gate statement 3 runs the corpus images on a board binary with a simulated-time 
   mutation, so a key survives a rebase.
 - A run takes at most 30 minutes per change; past that, a fixed sample seeded by the HEAD tree runs, and the result
   says "sampled."
-- It runs once on a change, before the last review; it's review input, not a gate. The reviewer judges each survivor:
-  a missing test goes back to the implementer, and an equivalent mutant needs a sentence in the verdict. A survivor
-  that isn't equivalent and that only a protected requirement test could catch becomes a backlog item for the spec
-  pipeline.
+- It runs at the feature's end and at the milestone's end, before their review; it's review input, not a
+  gate. The reviewer judges each survivor: a missing test goes back to the implementer, and an equivalent mutant
+  needs a sentence in the verdict. A survivor that isn't equivalent and that only an oracle test could catch
+  becomes a backlog item for the spec pipeline.
 
 ## Details and edge cases
 - Failure output reports the first divergence and a short context around it. Test output stays terse; the gate

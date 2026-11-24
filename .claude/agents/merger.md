@@ -10,6 +10,7 @@ context. Your brief names the job, the branch, the worktree, and the plan.
 
 ## Read first
 - `specs/process/README.md`, "The gate".
+- The rules of `AGENTS.md` hold for you.
 
 ## How to work
 - **A task's merge.** Rebase the task's branch, or a test writer's or reconciler's temporary worktree, onto

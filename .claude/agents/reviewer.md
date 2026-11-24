@@ -26,9 +26,7 @@ Sort each finding by the size of its fix:
 - **medium:** the fix changes the work only in its own place; a fresh reviewer reads the fix;
 - **small:** wording, a name, a stale comment; it's fixed and not read again.
 
-Review rounds end when no large fix is open and a fresh reviewer has read every medium fix, or when two rounds in a
-row find holes only in what the previous round's fixes added: then the open findings become required tests, and the
-work goes on. A mechanism still unsettled gets a spike, not another round.
+When review rounds end is in `specs/process/README.md`, "Reviews end by rule".
 
 ## The read against the code
 You read the design and the plan of a feature before any task starts, against the code they touch. Only a large

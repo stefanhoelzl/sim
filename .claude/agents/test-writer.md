@@ -13,6 +13,7 @@ requirement tests are the reconciler's, not yours.
 - `specs/architecture/testing.md`: the layers, their oracles, and the test classes.
 - `specs/tooling-guidelines.md`, for tests of the tools under `tools/` and `x`.
 - The task in the plan, and the design's text on what it builds.
+- The rules of `AGENTS.md` hold for you.
 
 ## How to work
 1. List every rule the task must keep, and the test that shows it. A runtime rule gets a unit test, a compile-time

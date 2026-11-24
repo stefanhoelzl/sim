@@ -20,13 +20,13 @@ independent work and precise briefs, and a short map beats a long instruction fi
 
 ## Concepts
 - **Task:** one agent's job: a few hundred lines with its tests, hours of work. Where the work is text, a task is
-  larger, with one author and one reviewer.
+  larger, with the implementer as its one author and one reviewer.
 - **Feature:** one framework step or one peripheral, several tasks, one to three days, built in final form.
 - **Milestone:** the features that reach a capability the simulator can run: process and tooling, then CoreMark, then
   peripheral by peripheral. Its file in `specs/planned/` lists its features and names their plans. The human decides
   when the branch merges into `main`.
 - **Oracle tests:** the tests a task's code must pass, written before the code by someone other than its
-  implementer: the requirement tests of a peripheral, a differential oracle, a speed workload.
+  implementer: the requirement tests of a peripheral, a differential oracle, a speed workload, the tool tests.
 - **Task gate, feature gate, milestone gate:** the tiers of `./x gate` ([the gate](#the-gate)).
 
 ## Roles
@@ -37,7 +37,7 @@ independent work and precise briefs, and a short map beats a long instruction fi
 | merger | gates and merges, runs the mutation run; returns one line | a script where it can, else a cheaper model |
 | spike agent | measures a mechanism before its plan | Opus |
 | test writer | a task's oracle tests | Opus |
-| implementer | a task's code and unit tests | Opus; a cheaper model on trial for small, well-specified tasks over the first feature, measured per task |
+| implementer | a task's code and unit tests; the text of a text task | Opus; a cheaper model on trial for small, well-specified tasks over the first feature, measured per task |
 | reviewer | the read against the code, the task review, the feature review | Opus |
 | extractors (two, blind) and reconciler | peripheral specs from vendor documents, and their requirement tests | Opus |
 | mechanical helper | text, renames, Vale and lint fixes | a cheaper model |
@@ -88,9 +88,12 @@ Each catch sits before the work it would otherwise waste:
 
 ## A task
 1. **Oracle tests first**, committed on the branch before the implementer starts: the requirement tests (for a
-   peripheral, by the extractors and the reconciler), the differential oracle and the speed workload (by the test
-   writer). The implementer never edits them, and the gate checks that. A test the implementer thinks is wrong is a
-   question to the feature lead, and a fresh reconciler decides; a corrected test is a commit of its own.
+   peripheral, by the extractors and the reconciler), the differential oracle, the speed workload, and the tool tests
+   (by the test writer). The implementer never edits them, and the gate checks that. A test the implementer thinks
+   is wrong is a question to the feature lead, and a fresh reconciler decides; a corrected test is a commit of its
+   own. For a peripheral, the feature lead first fetches the sources with the `fetch-source` skill, so the
+   extractors don't collide; then two extractors run blind, each writing only its own scratchpad directory and
+   committing nothing, and the reconciler writes the spec and its requirement tests.
 2. **Implement** against them, with the unit tests the coverage needs. The implementer reviews its own diff before
    each commit.
 3. **The task gate** ([the gate](#the-gate)), run by the implementer on its own tree.
@@ -110,7 +113,7 @@ reviewer for consistency. Their input:
   sentence in the verdict;
 - for a peripheral spec, about five requirements checked against their cited pages, each with a test; a wrong
   sample goes back to the reconciler;
-- `cargo deny check advisories`: a finding on a dependency the feature adds or updates is a finding, any other a
+- `./x cargo deny check advisories`: a finding on a dependency the feature adds or updates is a finding, any other a
   backlog item.
 
 The feature gate runs again after the review's fixes. The milestone ends with the same review over its whole change.
@@ -167,7 +170,7 @@ The tier decides what each check covers, from the change since the base:
 | 2: unit tests; 4: coverage | the touched crates; their files | all | all |
 | 2: property and compile tests | the touched crates | all | all |
 | 2: tool tests | when a tool input changed (`tools/`, `x`, `.config/`, `corpus/build.py`, `bench/build.py`, `.vale.ini`, `styles/`, `clippy.toml`, `deny.toml`) | all | all |
-| 2: oracle tests unchanged | each `Oracle tests:` line of the plan, and the task doesn't change the plan file | each line of the plan | each line of the plans the milestone file names |
+| 2: oracle tests unchanged | each `Oracle tests:` line of the plan, and the task doesn't change the plan file (the feature lead's own edits of its plan aren't a task's) | each line of the plan | each line of the plans the milestone file names |
 | 3: firmware runs | - | the cases whose crates are touched, plus the boot set | all |
 | 5: speed (callgrind) | the runners whose crates are touched, 2 % | all runners of the touched workspaces, 2 % | all, against the targets |
 | 5: cache misses (cachegrind); wall clock A/B | -; - | reported; - | reported; base and HEAD interleaved |
@@ -275,13 +278,14 @@ the human through the lead; behavior questions go to the vendor documents.
 ## Commands
 - Every day: `./x cargo`, `./x gate`, `./x test-tools`, and `./x merge` (the merger, on the human's word).
 - Native tools: `./x tools` installs them into `~/.cache/sim-dev`.
-- The container: `./x env` for external builds; `./x hw`, the container with USB access, under the CodeHydra lock
-  `fw-probe`, which refuses while another workspace holds the lock or another `./x hw` runs in this checkout.
+- The container: `./x env` for external builds and for `pdftotext`, which the skills run; `./x hw`, the container
+  with USB access, under the CodeHydra lock `fw-probe`, which refuses while another workspace holds the lock or
+  another `./x hw` runs in this checkout.
 - Reviewer's input: `./x mutants --base REF`, in the mutant groups of the workspace data.
 - Firmware: `./x corpus` builds the pinned corpus.
 - Measuring: `./x perf` (perf in the perf-enabled container) and `./x perf-baseline` (the speed baseline).
 - Legacy only, until CoreMark replaces them: `./x vectors` (instruction vectors) and `./x bench` (the competitor
-  benchmark, on request only).
+  benchmark, [Tiers](#tiers)).
 - The stop hook: Claude Code runs `./x hook stop`.
 
 Manuals: [the environment](../../env/README.md), [the corpus](../../corpus/README.md).

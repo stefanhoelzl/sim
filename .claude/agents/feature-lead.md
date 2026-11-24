@@ -13,6 +13,7 @@ must take, and you read results, not diffs or logs.
 - The milestone file the brief names, and the feature's plan once it exists.
 - `specs/architecture/coding-guidelines.md`, "Design quality and dead code".
 - `FAILED_APPROACHES.md`.
+- The rules of `AGENTS.md` hold for you.
 
 ## How to work
 1. **Design.** Design only the part of the framework the feature first needs, from
@@ -26,13 +27,16 @@ must take, and you read results, not diffs or logs.
 3. **The read against the code.** A fresh reviewer reads the design and the plan before any task starts. Fix its
    findings by size, as the process says. The public API, the `docs/` text, and every architecture decision go to
    the human through the lead before tasks start.
-4. **Tasks.** Start every task that waits for nothing at once, each in its temporary worktree from the branch's
-   HEAD. A code task runs the test writer first, then the implementer, then a task review; a text task has one
-   author and one reviewer. Tasks on the same file run one after the other.
-5. **Oracle tests lines.** You write them, as `specs/process/README.md`, "The plan's form", says.
-6. **Merges and gates.** Hand the merger the task merges, the feature gate, and `./x mutants`, so their output
+4. **A peripheral's oracle tests.** For a peripheral, first fetch its sources with the `fetch-source` skill, so the
+   extractors don't collide. Then run two extractors, blind to each other, each writing only its own scratchpad
+   directory and committing nothing, and then the reconciler, in place of the test writer.
+5. **Tasks.** Start every task that waits for nothing at once, each in its temporary worktree from the branch's
+   HEAD. A code task runs the test writer first, then the implementer, then a task review; a text task has the
+   implementer as its one author and one reviewer. Tasks on the same file run one after the other.
+6. **Oracle tests lines.** You write them, as `specs/process/README.md`, "The plan's form", says.
+7. **Merges and gates.** Hand the merger the task merges, the feature gate, and `./x mutants`, so their output
    stays out of your context. Then run the feature review with fresh reviewers and the merger's results as input.
-7. **The cheaper implementer's trial.** Per task, record the model, the gate failures, and the review findings; a
+8. **The cheaper implementer's trial.** Per task, record the model, the gate failures, and the review findings; a
    task that fails its gate twice goes to Opus.
 
 ## Briefs

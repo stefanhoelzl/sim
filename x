@@ -18,7 +18,7 @@
   ./x merge MILESTONE_FILE             under the CodeHydra lock main-merge: bring origin/main in, run the gate's
                                        milestone tier with --plan MILESTONE_FILE on that exact commit, and push it
                                        to main as a fast-forward
-  ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the last review
+  ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the feature review
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors gen --class C --count N --seed S   L1: generate vectors, run Unicorn + QEMU, store agreeing ones
   ./x vectors check                    L1: re-run all stored vectors on both oracles (oracle regression)
