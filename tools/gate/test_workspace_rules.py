@@ -92,6 +92,23 @@ class BaseTest(FixtureCase):
             workspace.allow_list_changes(self.root, "", self.base)
 
 
+class DiscoverAtTest(FixtureCase):
+    def test_the_workspaces_of_the_base_by_the_rules_of_discover(self):
+        for path in ("legacy/Cargo.toml", "tools/testdata/ws/Cargo.toml", "x/target/y/Cargo.toml"):
+            self.write(path, "[workspace]\nmembers = []\n")
+        self.write("hw/Cargo.toml", "[workspace]\nmembers = []\n")
+        self.commit("more manifests")
+        base = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "rm", "-q", "-r", "fw", "hw")  # gone from the working tree, still at the base
+        self.assertEqual(workspace.discover_at(self.root, base), ["", "fw", "hw"])
+        self.assertEqual(workspace.discover_at(self.root, self.base), ["", "fw"])
+
+    def test_a_workspace_gone_from_the_working_tree_shows_its_entries_removed(self):
+        git(self.root, "rm", "-q", "-r", "fw")
+        self.assertEqual(workspace.allow_list_changes(self.root, "fw", self.base),
+                         ["removed coverage_exempt: fx-cli", "removed coverage_exempt: fx-probe"])
+
+
 class WorkspaceWideTest(unittest.TestCase):
     def test_the_globs_of_a_nested_workspace_climb_to_the_root(self):
         self.assertEqual(change.workspace_wide("a/b"), [

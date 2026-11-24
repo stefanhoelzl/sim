@@ -1,6 +1,6 @@
 """`./x gate` (tools/gate/gate.py): the summary and the exit code, the frame's edge cases, what each statement runs. The stages run on
 temporary git repositories with their commands recorded; the checks with a real side (a broken link) run for real."""
-import contextlib, importlib.util, io, json, os, pathlib, subprocess, sys, tempfile, textwrap, types, unittest
+import contextlib, importlib.util, io, json, os, pathlib, shutil, subprocess, sys, tempfile, textwrap, types, unittest
 from unittest import mock
 
 import cgprofile, gate
@@ -1159,6 +1159,14 @@ class FwTest(RepoCase):
         self.assertEqual(summary[summary.index("allow-list changes") + 1:-1], [
             "   hardware/fw: added coverage_exempt: fw", "   hardware/fw: added coverage_exempt: fw-cli",
             "   hardware/fw: added coverage_exempt: fw-target-test"], "a base without the data: every entry is added")
+
+    def test_a_deleted_workspace_shows_its_entries_as_removed(self):
+        shutil.rmtree(self.root / "hardware/fw")
+        code, _, summary = self.run_gate()
+        self.assertEqual(summary[summary.index("allow-list changes") + 1:-1], [
+            "   hardware/fw: removed coverage_exempt: fw", "   hardware/fw: removed coverage_exempt: fw-cli",
+            "   hardware/fw: removed coverage_exempt: fw-target-test"])
+        self.assertEqual(code, 0)
 
     def test_malformed_workspace_data_stops_the_run_before_any_check(self):
         manifest = self.root / "hardware/fw/Cargo.toml"

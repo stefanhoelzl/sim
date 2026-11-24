@@ -281,15 +281,35 @@ def base_allowed(root, path, base):
     return set(gate.strings("coverage-exempt")), boots
 
 
+def discover_at(root, base):
+    """The directory of every workspace at the commit BASE of the repository ROOT, sorted, by discover's rules: each
+    `Cargo.toml` of BASE's tree with a `workspace` table, outside ROOT's `legacy/` and the directories LEFT_OUT."""
+    found = []
+    for path in change.nul_paths(change.checked_git(root, "ls-tree", "-r", "-z", "--name-only", base)):
+        parts = pathlib.PurePosixPath(path).parts
+        if parts[-1] != MANIFEST or parts[0] == "legacy" or LEFT_OUT & set(parts[:-1]):
+            continue
+        table = base_manifest(root, path, base)
+        if table is not None and "workspace" in table:
+            found.append(posixpath.dirname(path))
+    return sorted(found)
+
+
 def allow_list_changes(root, ws_dir, base):
     """The entries added to or removed from the allow-lists of the workspace in WS_DIR between its manifest at the
     commit BASE and the working tree's (load), sorted, one line each: `added coverage_exempt: <binary>`, `removed
-    boot: <board>/<case>`, and so on. A list or manifest absent at BASE counts as empty."""
-    ws = load(root, ws_dir)
+    boot: <board>/<case>`, and so on. A list or manifest absent at BASE counts as empty, and so does the working tree's
+    when the working tree has no manifest in WS_DIR: a workspace the change deletes or moves shows its entries as
+    removed."""
     base_exempt, base_boots = base_allowed(root, rel(ws_dir, MANIFEST), base)
-    boots = {f"{board}/{case}" for board, spec in ws.boards.items() for case, c in spec["cases"].items() if c["boot"]}
+    if not (pathlib.Path(root) / rel(ws_dir, MANIFEST)).is_file():
+        exempt, boots = set(), set()
+    else:
+        ws = load(root, ws_dir)
+        exempt = set(ws.coverage_exempt)
+        boots = {f"{board}/{case}" for board, spec in ws.boards.items() for case, c in spec["cases"].items() if c["boot"]}
     lines = []
-    for name, now, then in (("coverage_exempt", set(ws.coverage_exempt), base_exempt), ("boot", boots, base_boots)):
+    for name, now, then in (("coverage_exempt", exempt, base_exempt), ("boot", boots, base_boots)):
         lines += [f"added {name}: {entry}" for entry in now - then]
         lines += [f"removed {name}: {entry}" for entry in then - now]
     return sorted(lines)

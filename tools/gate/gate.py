@@ -638,9 +638,10 @@ def outcome(check, tier, the_change):
 
 def allow_list_flags(base):
     """Each change to an allow-list of a workspace (workspace.allow_list_changes) since the commit BASE, as
-    `<workspace directory>: <change>`, the root workspace's as `.`: a flag for the review, not a failure."""
-    return [f"{ws_dir or '.'}: {line}" for ws_dir in workspace.discover(ROOT)
-            for line in workspace.allow_list_changes(ROOT, ws_dir, base)]
+    `<workspace directory>: <change>`, the root workspace's as `.`: a flag for the review, not a failure. The
+    workspaces are those of the working tree and those of BASE, so one the change deletes or moves shows too."""
+    dirs = sorted({*workspace.discover(ROOT), *workspace.discover_at(ROOT, base)})
+    return [f"{ws_dir or '.'}: {line}" for ws_dir in dirs for line in workspace.allow_list_changes(ROOT, ws_dir, base)]
 
 
 def summary_text(commit, clean, results, flags=()):
