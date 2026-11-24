@@ -1,44 +1,40 @@
 ---
 name: profile-performance
-description: Profile the simulator for an optimization or a failed speed statement of the gate - deterministic internal counters and callgrind instruction counts first, then perf and interleaved A/B wall clock. Use when a performance target is missed, the gate says the simulator got slower, or an unused peripheral costs something.
+description: Profile the simulator for an optimization or a failed speed check of the gate - callgrind instruction counts through the gate's speed check first, then perf and interleaved A/B wall clock. Use when a performance target is missed, the gate says the simulator got slower, or an unused peripheral costs something.
 ---
 
 # profile-performance
 
-Read first: [the manual](../../../legacy/tools/bench/README.md), for the workloads and tools.
+Instruction counts are deterministic, so they decide; cycles and wall clock are noisy and come last. The CoreMark
+milestone rewrites profiling; until then the tools are the gate's speed check, `callgrind_annotate`, and `./x perf`.
 
 ## Steps
-1. Reproduce on the workload that failed, through `./x env <cmd>`. The runners' `--list` names the workloads.
-2. Read the internal counters first, because they are deterministic: blocks compiled, compile time, exits by reason,
-   indirect-cache hit rate, events, MMIO calls, slow-path accesses, invalidations. Compare with main. A counter jump
-   usually names the cause.
-3. Take host instruction counts with `legacy/tools/gate/cgprofile_legacy.py <workload>... [--prof release] [--top N]`
-   in `./x env`: `./x profile` moved there with legacy, until CoreMark rewrites profiling. It runs callgrind at two
-   iteration counts and reports cost per iteration, in buckets that add up to the total. Run it on main and on the branch
-   with `--tag`, and compare the buckets. Options:
-   - `--events-per-iter K` gives the cost per event;
-   - `--rules FILE` splits out your own pieces;
-   - `--config production|compile-first|interpret-only [--lockstep L]` picks the configuration;
-   - `--test <name>[:<filter>]` profiles a test binary.
-
-   If the tool lacks something, add it to the tool, not to a throwaway script.
-4. For the call tree and inclusive costs, open `target/profile/<tag>/*.cg` with `callgrind_annotate`.
-5. Where cycles matter more than instructions, use `./x perf`, with user-space events only (the `:u` suffix):
+1. Reproduce with the gate's speed check: `./x gate --tier task --base <ref> --plan <plan>` measures callgrind
+   instructions per iteration of each workload of the perf runners whose crates the change touches, against the
+   committed baseline `tools/gate/perf-baseline.json` (2 % at most); `--tier feature` measures every runner of a
+   touched workspace. The workspace data names the perf runners (`perf-runners`), and a runner's `--list` names its
+   workloads. The summary is `target/gate-summary.txt`; the speed check's log and the directory of
+   its callgrind files are in `target/gate-logs/`.
+2. Read the deterministic counters the workload reports, where it has any, and compare them with the base. A
+   counter jump usually names the cause.
+3. For the call tree and inclusive costs, open the callgrind files with `callgrind_annotate --inclusive=yes <file>`.
+   Run the same check in a worktree of the base and compare the two annotations function by function.
+4. Where cycles matter more than instructions, use `./x perf`, with user-space events only (the `:u` suffix):
    - `./x perf stat -e instructions:u,cycles:u <bin> ARGS`;
    - `./x perf record -e cycles:u -o target/tmp/perf.data <bin> ARGS`;
    - `./x perf report -i target/tmp/perf.data --stdio`, or `./x perf annotate -i target/tmp/perf.data --stdio SYMBOL`.
 
-   Use release or profile binaries with debug info. Perf counts are noisy, so decide by instruction counts or interleaved
-   A/B.
-6. Form a hypothesis, make the smallest change, and measure counters and instruction counts again. Change one thing at a
-   time.
-7. Measure wall clock last: interleaved A/B runs against main, take the median, and repeat runs made under high load.
-8. Check that unused peripherals add no events and no MMIO cost.
-9. Check that correctness is untouched: the tests pass, and two runs give the same hashes.
+   Use release or profile binaries with debug info.
+5. Form a hypothesis, make the smallest change, and measure the counters and instruction counts again. Change one
+   thing at a time.
+6. Measure wall clock last: interleaved A/B runs against the base, the median, and runs made under high load
+   repeated. The milestone tier of the gate runs this A/B on every runner and reports it.
+7. Check that unused peripherals add no events and no MMIO cost.
+8. Check that correctness is untouched: the tests pass, and two runs give the same results.
 
 ## Avoid
-- Changing metric definitions, benchmarks, or limits to improve a number. An agreed slowdown updates the baseline file on
-  the branch, after the human agrees.
+- Changing metric definitions, workloads, or limits to improve a number. An agreed slowdown updates the baseline with
+  `./x perf-baseline` on the branch, after the human agrees, so it shows in the diff.
 - Trading correctness for speed: skipping checks, dropping events.
 - Optimizing without a measured hotspot.
 - Optimizing for the benchmark firmware: a fix removes the cost for any firmware that has it.

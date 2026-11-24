@@ -1,18 +1,24 @@
 ---
 name: triage-divergence
-description: Analyze a failing test or oracle divergence (L1 to L5) down to its first divergence and classify the cause - model bug, test or spec defect, oracle disagreement, harness defect, flakiness, architecture gap. Use on any red test, gate failure, or Unicorn or QEMU mismatch.
+description: Analyze a failing test or oracle divergence (layers L0 to L5) down to its first divergence and classify the cause - model bug, test or spec defect, oracle disagreement, harness defect, flakiness, architecture gap. Use on any red test, gate failure, or Unicorn or QEMU mismatch.
 ---
 
 # triage-divergence
 
-Read first: [testing](../../../specs/architecture/testing.md).
+Read first: [testing](../../../specs/architecture/testing.md), for the test layers L0 to L5 and the oracle of each.
 
 ## Steps
 1. Reproduce with the single failing test. Keep terse output on screen and full logs on disk.
-2. Find the first divergence, the earliest point where actual differs from expected:
-   - L1: the register, flag, or memory difference at that step against the oracle (Unicorn, QEMU).
-   - L3 and L4: the first differing MMIO, IRQ, DMA, or time event.
-   - L5: the first differing hash or event between the two runs or configurations.
+2. Find the first divergence, the earliest point where actual differs from expected, against the layer's oracle:
+   - L0: the first assertion that fails, with its inputs.
+   - L1: the register, flag, or memory difference after the instruction against the stored vector, which the two
+     instruction oracles (Unicorn, QEMU) agreed on.
+   - L2: the first step of exception entry, return, or fault handling that differs from the architecture
+     pseudocode, or the first failing case of the core vendor's validation suite.
+   - L3: the first register value, output, or time that differs from the requirement test.
+   - L4: the first differing console line, indication pin, or end state against the image's pass criteria.
+   - L5: the first differing result between the configuration under test and the reference configuration, or
+     between a split run and one long run.
 3. Take a short context: a few events before and after, nothing more.
 4. Shrink if you can. L1 shrinks by itself; elsewhere, drop stimulus steps.
 5. Run it twice more. Different results mean it is flaky.
@@ -22,11 +28,11 @@ Read first: [testing](../../../specs/architecture/testing.md).
 | Class | Meaning | What happens |
 |---|---|---|
 | Model bug | The model contradicts the spec or source | Fix the model |
-| Test or spec defect | The expected value contradicts the cited source | Report the requirement ID and citation; a fresh reconciler decides |
+| Test or spec defect | The expected value contradicts the cited source | A question to the feature lead, with the requirement ID and citation; a fresh reconciler decides; an oracle test stays unchanged until then |
 | Oracle disagreement | Unicorn and QEMU disagree | A hardware capture decides: an entry in `ops/hw-capture-queue.md` |
-| Harness defect | The harness or an oracle wrapper is wrong | Fix it if in scope; otherwise a backlog entry |
+| Harness defect | The harness or an oracle wrapper is wrong | Fix it if it is in the task's files; otherwise a backlog entry |
 | Flaky | Results differ between runs | A backlog entry; a quarantine counts as a skip and needs the human |
-| Architecture gap | The interfaces cannot express it | Goes to the human |
+| Architecture gap | The interfaces cannot express it | Goes to the human, through the feature lead |
 
 ## Avoid
 - Chasing the last divergence: later ones are usually consequences of the first.
