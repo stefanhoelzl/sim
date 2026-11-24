@@ -165,8 +165,8 @@ def joined(*results):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, errors="surrogateescape",
-                          check=True, timeout=120).stdout
+    """Stdout of git ARGS in ROOT, through the gate's one git runner (change.checked_git): a GitError when it fails."""
+    return change.checked_git(ROOT, *args)
 
 
 # ---------------------------------------------------------------- the firmware workspace
@@ -642,14 +642,29 @@ def style(log, _paths):
 def checks():
     """Every check of the modules in CHECKS_DIR, read on every call, sorted by statement; checks of one statement keep the
     order of their module's file name, then of its `CHECKS`. A module is imported from its path, so a new one needs no
-    edit here."""
+    edit here. A module that fails to import or has no `CHECKS` is one failing check of statement 0 named after it
+    (Broken), so the run still writes its summary."""
     found = []
     for path in sorted(pathlib.Path(CHECKS_DIR).glob("*.py")):
         spec = importlib.util.spec_from_file_location(f"gate_checks_{path.stem}", path)
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        found += module.CHECKS
+        try:
+            spec.loader.exec_module(module)
+            found += module.CHECKS
+        except Exception as e:  # noqa: BLE001  (a broken check module fails as a check; the other checks still run)
+            found.append(Broken(path.stem, e))
     return sorted(found, key=lambda check: check.statement)
+
+
+class Broken:
+    """The check of a check module that failed to load: statement 0, the module's name, and covers raising its error."""
+    statement = 0
+
+    def __init__(self, name, error):
+        self.name, self.error = name, error
+
+    def covers(self, _tier, _change):
+        raise self.error
 
 
 def is_clean():
@@ -671,8 +686,15 @@ def run_check(statement, name, run_spec):
 
 
 def outcome(check, tier, the_change):
-    """The summary entry of CHECK on THE_CHANGE at TIER: its skip with the reason, or the result of its run."""
-    spec = check.covers(tier, the_change)
+    """The summary entry of CHECK on THE_CHANGE at TIER: its skip with the reason, or the result of its run. An
+    exception in `covers` fails the check as one in its run does."""
+    try:
+        spec = check.covers(tier, the_change)
+    except Exception as e:  # noqa: BLE001  (a check that cannot say what it covers fails; the other checks still run)
+        error = e
+
+        def spec(_log):
+            raise error
     if isinstance(spec, change.Skip):
         return check.statement, check.name, f"skipped: {spec.reason}", 0.0, ""
     return run_check(check.statement, check.name, spec)
@@ -717,25 +739,29 @@ def free_gb(path):
 
 
 def main(argv):
-    """`./x gate ARGV`: the exit code. A wrong argument, an unknown base, a failed git command, and a full disk are one
-    line on stderr, exit 1, before any check is asked and before a summary is written; a wrong argument also before the
-    old summary is removed."""
+    """`./x gate ARGV`: the exit code. A wrong argument, an unknown base, a failed git command, a logs directory that
+    can't be made, and a full disk are one line on stderr, exit 1, before any check is asked and before a summary is
+    written; a wrong argument also before the old summary is removed. A git command that fails after the checks is
+    the same line, and no summary is written: the run has no result."""
     args = arguments(argv)
-    LOGS.mkdir(parents=True, exist_ok=True)
-    SUMMARY.unlink(missing_ok=True)  # a run that dies leaves no result of an earlier one
+    try:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        SUMMARY.unlink(missing_ok=True)  # a run that dies leaves no result of an earlier one
+    except OSError as e:
+        sys.exit(f"gate: {e.filename}: {e.strerror}")
     try:
         the_change = change.Change.compute(ROOT, change.default_base(ROOT) if args.base is None else args.base,
                                            plans=args.plan)
+        if (free := free_gb(TARGET)) < DISK_FLOOR:
+            sys.exit(f"gate: disk too full: {free} GB free, a gate needs about {DISK_FLOOR} GB")
+        commit, clean = git("rev-parse", "HEAD").strip(), is_clean()
+        results = []
+        for check in checks():
+            results.append(outcome(check, args.tier, the_change))
+            print(f"{results[-1][0]:>2} {results[-1][1]}: {results[-1][2]}", flush=True)
+        clean = clean and is_clean() and git("rev-parse", "HEAD").strip() == commit
     except (change.BaseError, change.GitError) as e:
         sys.exit(f"gate: {e}")
-    if (free := free_gb(TARGET)) < DISK_FLOOR:
-        sys.exit(f"gate: disk too full: {free} GB free, a gate needs about {DISK_FLOOR} GB")
-    commit, clean = git("rev-parse", "HEAD").strip(), is_clean()
-    results = []
-    for check in checks():
-        results.append(outcome(check, args.tier, the_change))
-        print(f"{results[-1][0]:>2} {results[-1][1]}: {results[-1][2]}", flush=True)
-    clean = clean and is_clean() and git("rev-parse", "HEAD").strip() == commit
     text = summary_text(commit, clean, results)
     SUMMARY.write_text(text)
     print(text, end="", flush=True)

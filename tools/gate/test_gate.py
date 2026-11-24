@@ -190,6 +190,78 @@ class FrameEdgeTest(RepoCase):
                 self.assertRaisesRegex(gate.change.GitError, r"^git merge-base: timeout after \d+ s$"):
             gate.change.default_base(self.root)
 
+    def main_on_room(self, *argv):
+        """gate.main(ARGV) on a disk with room."""
+        room = types.SimpleNamespace(f_bavail=10**12 // 4096, f_frsize=4096)
+        with mock.patch("os.statvfs", return_value=room), contextlib.redirect_stdout(io.StringIO()):
+            return gate.main(list(argv))
+
+    def test_the_gates_own_git_commands_fail_in_one_line(self):
+        real = gate.change.git
+        for failing in ("rev-parse", "status"):
+            def fake(root, *args, failing=failing):
+                return (128, "") if args[0] == failing and args[1:2] != ("--verify",) else real(root, *args)
+
+            with self.subTest(failing=failing), mock.patch.object(gate.change, "git", side_effect=fake), \
+                    mock.patch.object(gate, "checks", return_value=[]), \
+                    self.assertRaisesRegex(SystemExit, rf"^gate: git {failing} failed: exit 128$"):
+                self.main_on_room("--tier", "milestone")
+            self.assertFalse(gate.SUMMARY.exists())
+
+    def test_a_git_command_failing_after_the_checks_fails_in_one_line(self):
+        real, calls = gate.change.git, []
+
+        def fake(root, *args):
+            calls.append(args[0])
+            return (128, "") if calls.count("status") == 2 and args[0] == "status" else real(root, *args)
+
+        ran = []
+        with mock.patch.object(gate.change, "git", side_effect=fake), \
+                mock.patch.object(gate, "checks", return_value=self.passing(ran=ran)), \
+                self.assertRaisesRegex(SystemExit, r"^gate: git status failed: exit 128$"):
+            self.main_on_room("--tier", "milestone")
+        self.assertEqual(ran, [1, 6, 9])
+        self.assertFalse(gate.SUMMARY.exists())
+
+    def test_a_missing_git_binary_is_a_one_line_error(self):
+        with mock.patch.object(gate.change.subprocess, "run", side_effect=FileNotFoundError(2, "No such file or directory")), \
+                mock.patch.object(gate, "checks") as checks, \
+                self.assertRaisesRegex(SystemExit, r"^gate: git merge-base: No such file or directory$"):
+            self.main_on_room("--tier", "milestone")
+        checks.assert_not_called()
+
+    def test_a_logs_directory_that_cant_be_made_is_a_one_line_error(self):
+        logs = self.root / "a.md" / "logs"
+        with mock.patch.object(gate, "LOGS", logs), mock.patch.object(gate, "checks") as checks, \
+                self.assertRaisesRegex(SystemExit, rf"^gate: {logs}: Not a directory$"):
+            self.main_on_room("--tier", "milestone")
+        checks.assert_not_called()
+
+    def test_an_exception_in_covers_fails_that_check_and_the_rest_run(self):
+        def covers(_tier, _change):
+            raise KeyError("no such crate")
+
+        ran = []
+        broken = types.SimpleNamespace(statement=2, name="two", covers=covers)
+        code, _, summary = self.run_gate([broken, *self.passing(ran=ran)])
+        self.assertEqual((code, ran), (1, [1, 6, 9]))
+        self.assertRegex(summary[2], r"^ 2 two +fail +\d+ s  KeyError: 'no such crate'$")
+        self.assertIn("Traceback", (self.logs / "02-two.log").read_text())
+
+    def test_a_check_module_that_fails_to_load_is_a_failing_check(self):
+        checks_dir = self.root.parent / "checks"
+        checks_dir.mkdir()
+        (checks_dir / "a_broken.py").write_text("1 / 0\n")
+        (checks_dir / "b_empty.py").write_text("")
+        (checks_dir / "c_good.py").write_text(
+            "import types\nCHECKS = [types.SimpleNamespace(statement=1, name='one', covers=lambda t, c: lambda log: (True, ''))]\n")
+        with mock.patch.object(gate, "CHECKS_DIR", checks_dir):
+            self.assertEqual(self.main_on_room("--tier", "milestone"), 1)
+        summary = gate.SUMMARY.read_text().splitlines()
+        self.assertRegex(summary[2], r"^ 0 a_broken +fail +\d+ s  ZeroDivisionError: division by zero$")
+        self.assertRegex(summary[3], r"^ 0 b_empty +fail +\d+ s  AttributeError: .*CHECKS")
+        self.assertRegex(summary[4], r"^ 1 one +pass\b")
+
     def test_a_wrong_argument_leaves_the_old_summary(self):
         gate.SUMMARY.write_text("old\n")
         with self.assertRaisesRegex(SystemExit, r"^gate: .*--tier"):

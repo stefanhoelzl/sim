@@ -25,12 +25,14 @@ class Skip:
 
 def git(root, *args):
     """(exit code, stdout as text) of git ARGS in ROOT; paths come back as they are (surrogate escapes for bytes that
-    aren't UTF-8). A GitError after GIT_TIMEOUT."""
+    aren't UTF-8). A GitError after GIT_TIMEOUT or when git can't start."""
     try:
         r = subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            encoding="utf-8", errors="surrogateescape", timeout=GIT_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise GitError(f"git {args[0]}: timeout after {GIT_TIMEOUT} s") from None
+    except OSError as e:
+        raise GitError(f"git {args[0]}: {e.strerror or e}") from None
     return r.returncode, r.stdout
 
 
