@@ -31,6 +31,10 @@ Done when:
 | `specs/hardware/`, `sources/`, `corpus/`, `tests/vectors`, `hardware/`, `bench/firmware/` | | kept: chip knowledge, oracles, firmware |
 
 ## Features, in order
+The feature plans, for the milestone gate's oracle check (gate-tiers.md):
+Plan: specs/planned/process-tooling/native-builds.md
+Plan: specs/planned/process-tooling/gate-tiers.md
+
 Each feature runs under the process it defines as far as it exists: oracle tests first where a feature has code (the
 gate's own tests), one review by a fresh reviewer with rounds by finding size, and the gate tier the feature can
 already run.
