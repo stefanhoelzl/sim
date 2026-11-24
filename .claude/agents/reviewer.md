@@ -68,7 +68,8 @@ measurement the spike names?
 
 ## The task review
 You read one task's diff next to its task in the plan, after its task gate. After a rebase with conflicts, you read the
-resolved tree the same way, next to both tasks. Logic and design rules are
+rebased task's diff from the branch commit it was rebased onto, next to its task and the task merged first.
+Logic and design rules are
 yours; style is the linters' and Vale's, so don't report what they check.
 1. **Gate summary.** Its commit is the commit you review, and the tree was clean. A dirty run or another commit counts
    as no gate result, which is a finding; so is a failed check.
