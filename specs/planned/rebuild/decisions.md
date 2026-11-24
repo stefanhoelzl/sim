@@ -616,9 +616,6 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
    core/IRQ/DMA coupling. Benchmark list first.
 5. Paper walkthroughs, spikes on the riskiest mechanisms, design document for the human.
 
-## Open
-- The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
-  proposal to the human.
 - R57 (human, 2026-11-24): the gate reads the allow-lists (coverage exemptions, boot set) from the working tree and
   flags every change to them in its summary ("allow-list changes"), instead of reading them from the base; this
   removes the bootstrap problem of a first or moved list. The base bug of the wrapped checks is fixed too.
@@ -664,3 +661,6 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   SIGINT/SIGTERM/SIGHUP to the step and releases the lock only after it exits (read in ch.cjs).
 - Feature 3 done: last fixes 8878e0944, oracle line moved 403d770ad; the feature gate passes on every check except
   links (14) and readme, the guidelines' texts feature 4 rewrites (the recorded interim). 827 tool tests pass.
+## Open
+- The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
+  proposal to the human.
