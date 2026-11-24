@@ -242,7 +242,7 @@ file the implementer 944, the reviewer 1 010, the extractor 935, the reconciler 
 - [x] Task 5: skills
 - [x] Task 6: stop hook
 - [x] Task 7: supersede and measure
-- [ ] Task 8: the flaky merge tests
+- [x] Task 8: the flaky merge tests
 
 | Task | Builds | Files | Waits for |
 |---|---|---|---|
@@ -290,3 +290,5 @@ specs/planned/process-tooling/agents-and-map.md`. The feature gate: `--tier feat
   mount the scratchpad (x:150), and `target/` is not `/tmp`; the old process words in coding guidelines "Design
   quality and dead code" ("part", "item", "workspace") go with feature 5's backlog move (D6).
 - Read of the three medium fixes (4603fc6a7): accepted, with four small findings fixed in a9bafbf80.
+- Task 8 (bca0daa7f and the review's fix): review 1 medium (one SIGTERM still cut the fake `ch`'s finally short),
+  fixed by the fake ignoring SIGTERM like the real `ch`; 20 of 20 runs at load 14; the break check fails.
