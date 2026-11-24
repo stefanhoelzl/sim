@@ -98,6 +98,7 @@ corpus is missing, the gate builds it with `./x corpus` (the container, up to 45
 | Concept | Today | After | Removed (task) |
 |---|---|---|---|
 | what a check covers | every statement runs whole; a docs-only skip flag (map 5) | `covers(tier, change)` per check | the skip flag (1) |
+| finding the tool tests | gate.py's statement 2 (gate.py:238-243) | `x`'s `tool_test_argvs`, which `./x test-tools` and the gate's tool-test check share | gate.py's discovery (5) |
 | a path's crate | `stale_crates`, `mutants.classify` | `crates_of` | both (4, 6) |
 | workspace members and manifests | `crate_groups.py`, `tools/layers/check.py`'s loading | the workspace data reader | both (3) |
 | where the gate runs | the container (`gate_code`, `x:557-559`) | natively, cargo through feature 2's settings, `target/native` | `gate_code`'s container path (7) |
