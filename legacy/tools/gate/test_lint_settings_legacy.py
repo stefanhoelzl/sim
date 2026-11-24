@@ -122,7 +122,7 @@ class LintSettingsTest(unittest.TestCase):
         self.assertIn("use of a disallowed method `sim_periph::model::ModelDef::reset_cells`", r.stderr)
 
     def test_lint4_18_model_clippy_copies(self):
-        root = tomllib.loads((ROOT / "clippy.toml").read_text())
+        root = tomllib.loads((LEGACY / "clippy.toml").read_text())  # the legacy workspace's, which the copies repeat
         common = {"disallowed-types": [f"std::cell::{t}" for t in ("Cell", "RefCell", "OnceCell", "LazyCell")]
                   + [f"std::sync::{t}" for t in ("Mutex", "RwLock", "OnceLock", "LazyLock")]
                   + [f"std::sync::atomic::Atomic{t}" for t in ("Bool", "U8", "U16", "U32", "U64", "Usize", "I8", "I16",
