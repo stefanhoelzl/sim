@@ -666,6 +666,11 @@ Status: approach phase, no implementation. Facts first, then targets, then desig
   feature gate), so the lead's context holds one line per task and the decisions; features use larger tasks where
   the work is text (one author and one reviewer per task; code keeps test writer, implementer, review). Feature 4 is
   the first run under a feature lead, in this workspace.
+- R60 (human, 2026-11-24, feature 4 plan): the guideline rewrite (keep principles and gate checks, drop legacy
+  mechanism names, no-interior-mutability a reviewer rule) and AGENTS.md's rules agreed; "no /tmp" is only an
+  instruction in AGENTS.md (no TMPDIR set by x, no /tmp hook; the stop hook for background tasks stays); CLAUDE.md to
+  be removed (held: AGENTS.md may not load while a parent has .claude/CLAUDE.md; asked the human). Lead: process.md and
+  process-howto.md are deleted once specs/process/ holds them; ops/ paths stay until feature 5 moves them.
 ## Open
 - The re-derived process: facts first (lessons.md section "where time went", plus the process history), then a
   proposal to the human.
