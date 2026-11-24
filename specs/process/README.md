@@ -169,7 +169,7 @@ The tier decides what each check covers, from the change since the base:
 | 1: build; type-check | all crates; - | all; each workspace's platforms | all |
 | 2: unit tests; 4: coverage | the touched crates; their files | all | all |
 | 2: property and compile tests | the touched crates | all | all |
-| 2: tool tests | when a tool input changed (`tools/`, `x`, `.config/`, `corpus/build.py`, `bench/build.py`, `.vale.ini`, `styles/`, `clippy.toml`, `deny.toml`) | all | all |
+| 2: tool tests | when a tool input changed (`tools/`, `x`, `.config/`, `corpus/build.py`, `.vale.ini`, `styles/`, `clippy.toml`, `deny.toml`) | all | all |
 | 2: oracle tests unchanged | each `Oracle tests:` line of the plan, and the task doesn't change the plan file (the feature lead's own edits of its plan aren't a task's) | each line of the plan | each line of the plans the milestone file names |
 | 3: firmware runs | - | the cases whose crates are touched, plus the boot set | all |
 | 5: speed (callgrind) | the runners whose crates are touched, 2 % | all runners of the touched workspaces, 2 % | all, against the targets |
@@ -241,13 +241,14 @@ public API. The design says which side a changed item falls on. The human agrees
 word, and the feature review finds changes to it in the diff.
 
 ## Backlog
-The backlog holds work no feature has taken: one Markdown file per milestone, `ops/backlog/<milestone>.md`. The
-human edits these files directly.
+The backlog holds work no feature has taken: one Markdown file per milestone, `specs/backlog/<milestone>.md`, named
+like the milestone's plan file `specs/planned/rebuild/milestone-<milestone>.md`; `specs/backlog/ideas.md` holds the
+concepts no milestone has taken. The human edits these files directly.
 
 ```markdown
-# Milestone: boot-u585
+# Milestone: soc-boot
 Goal: boot the full STM32U585 SoC with Zephyr and Cube examples.
-Depends on: machine-control
+Depends on: coremark
 
 ## Topic: lazy-timers
 Depends on: memory-access
@@ -266,7 +267,7 @@ Lazy timer reconciliation for all timer peripherals.
   `FAILED_APPROACHES.md`, both before the feature ends. This covers debt outside the change's scope, divergences
   outside the feature, flaky tests, and advisories.
 - A milestone is done when no topic is left in its file and no feature works on one of its topics.
-- Chip behavior that documents and reference simulators can't settle goes to `ops/hw-capture-queue.md`; the human
+- Chip behavior that documents and reference simulators can't settle goes to `specs/hardware/capture-queue.md`; the human
   decides when to run captures.
 
 ## The human

@@ -85,12 +85,12 @@ Tests and coverage: see [testing](testing.md).
 - **No new debt:** what a change leaves imperfect inside its own files and scope gets its fix in that change, not
   reported as debt. Three exits only, each with its reason:
   - (1) **decision:** it needs a human decision, which goes to the human when caught and into the plan's open
-    decisions; the part waits only if the fix changes its design;
+    decisions; the task waits only if the fix changes its design;
   - (2) **accepted spec or test:** it needs a change to an accepted peripheral spec or test, test vectors, golden
     outputs, or a register override; the implementer reports it, and a fresh reconciler decides;
-  - (3) **outside scope:** it lies outside the item's files or scope; it leaves the change only with a backlog item
-    under the `## Topic:` its work belongs to, or under a new topic; the workspace that takes up the topic owns it
-    ([backlog](../process/README.md#backlog)).
+  - (3) **outside scope:** it lies outside the task's files or scope; it leaves the change only with a backlog item
+    in the file of the milestone that needs it in `specs/backlog/`, under the `## Topic:` its work belongs to, or a
+    new topic; the feature that takes the topic owns it ([backlog](../process/README.md#backlog)).
 
   Every implementer report lists what it leaves over (explicitly "none" if nothing); each line names
   its exit. The reviewer turns every in-scope shortcut into a finding, rejects unreported design debt even when the
@@ -106,7 +106,7 @@ Tests and coverage: see [testing](testing.md).
   flag inner `#![allow]`: use `#![expect]` there too.
   The reviewer also rejects needlessly complex code the lints miss (deep trait stacks, macro magic, indirection
   without a second user).
-- Debt on a seam gets its fix before the next item builds on it.
+- Debt on a seam gets its fix before the next task builds on it.
 
 ## Errors
 - Guest errors are simulation events (for example, bus fault ⇒ fault exception), never Rust errors.

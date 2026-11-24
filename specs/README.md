@@ -16,6 +16,8 @@ class, and everything firmware observes is exact against that time model and det
   - [hardware/stm32u585/](hardware/stm32u585/README.md): STM32U585 reference notes and the peripheral inventory
   - [hardware/stm32-periph/](hardware/stm32-periph/README.md): peripheral requirement specs, test plans, and
     conflict lists
+  - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
+- [backlog/](backlog/): work no feature has taken, one file per milestone
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines

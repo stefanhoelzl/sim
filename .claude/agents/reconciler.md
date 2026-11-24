@@ -33,7 +33,7 @@ Your brief names both extraction directories, the peripheral's scope, and the pa
    requirement that passes both. Never resolve by majority, or because Renode does it that way.
 5. **Silent or contradicting sources:** take the most conservative reading firmware relies on, write it down as a
    deviation with its evidence, add a model warning where firmware could hit it, and tag it `HW-CHECK`. Add an entry to
-   `ops/hw-capture-queue.md`.
+   `specs/hardware/capture-queue.md`.
 6. **`OPEN-T`:** assume the timing convention's default, and record it in `spec.md` under `## Open questions`:
    `OPEN-T-<P>-<n>: instant of <what> (<requirement ID>): convention default "<default>" assumed.`
 7. **Citations:** for every requirement, open the cited page and check that it supports the paraphrase. Fix a wrong

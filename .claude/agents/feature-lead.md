@@ -47,7 +47,7 @@ the map and its task's files, not the whole design. Point at files instead of re
 - Keep the feature's state on disk, in the design and plan files: decisions, open questions, running agents, and
   the next step, so a fresh session can take over at any time. Update the plan's `State:` line, and tick a task's
   `- [x] Task <n>` line when it merges.
-- Before the feature ends, add what the agents left outside their scope to `ops/backlog/`, and dead ends to
+- Before the feature ends, add what the agents left outside their scope to `specs/backlog/`, and dead ends to
   `FAILED_APPROACHES.md`.
 
 ## Report

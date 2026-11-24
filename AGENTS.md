@@ -22,8 +22,8 @@ user docs are in `legacy/`, as reference only.
 | `specs/planned/` | the milestone files, and each feature's design and plan |
 | `specs/hardware/` | what the chip does: reference notes, peripheral requirement specs and their test plans |
 | `legacy/README.md` | the index of the previous implementation |
-| `ops/backlog/` | work no feature has taken, one file per milestone |
-| `ops/hw-capture-queue.md` | chip behavior that waits for a capture on real hardware |
+| `specs/backlog/` | work no feature has taken, one file per milestone |
+| `specs/hardware/capture-queue.md` | chip behavior that waits for a capture on real hardware |
 | `FAILED_APPROACHES.md` | dead ends, with their reasons |
 | `sources/manifest.toml` | the source documents (manuals, datasheets, errata), never PDFs in the repository |
 | `tools/` | the gate, the hooks, and the other tools that `x` runs |
