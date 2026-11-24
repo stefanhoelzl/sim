@@ -6,8 +6,8 @@ lead (R59). Base: `3b0d86548`. No public API (process and tooling). The process 
 v4 (R48) with R58 and R59; its how-to is process-howto.md next to it.
 
 ## State
-- Next step: task 6's test writer; then tasks 1 to 5 and task 6's implementer at once.
-- Running agents: none.
+- Next step: tasks 1 to 5 and task 6's implementer, each in its worktree f4-t<n>, then a review each.
+- Running agents: the authors of tasks 1 to 5 and task 6's implementer (worktrees f4-t1 to f4-t6, from the commit after 77bd81e36).
 - Tasks done: none.
 
 ## What it changes
@@ -252,6 +252,8 @@ task gate. Task 6: test writer, implementer, review. Task 4's agents state the r
 `Oracle tests:` lines don't change).
 - Tasks 1 to 5 and 7: no oracle tests (text; the gate's links, readme, Vale, and tool tests check them).
 - Task 6: the line below, written by the lead when the test writer commits.
+
+Oracle tests: 77bd81e36 tools/hooks/test_hooks.py tools/hooks/testdata
 
 The task gate: `./x gate --tier task --base <branch commit the task starts from> --plan
 specs/planned/process-tooling/agents-and-map.md`. The feature gate: `--tier feature --base 3b0d86548`.
