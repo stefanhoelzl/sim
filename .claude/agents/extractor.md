@@ -59,7 +59,7 @@ For each requirement, plan the stimulus and the observations:
   side where the requirement implies one.
 
 Name each test after its requirement ID. Expected values come from the cited source and the SVD. Each test must fail on
-an empty model: it asserts a value, an edge, a level, or a flag that the empty model doesn't produce. Timing is exact,
+the skeleton: it asserts a value, an edge, a level, or a flag that the skeleton doesn't produce. Timing is exact,
 with no tolerance windows.
 
 ## Report
