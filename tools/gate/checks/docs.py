@@ -15,7 +15,7 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[3]  # the repository this 
 ROOT = REPOSITORY  # the repository checked; covers and run read it when they're called
 # The tool inputs: a change to one of these files, or to a path under one of these directories, runs the tool tests
 # at the task tier, since the tool tests read them.
-TOOL_FILES = frozenset({"x", "corpus/build.py", "bench/build.py", docs.VALE_INI, "clippy.toml", "deny.toml"})
+TOOL_FILES = frozenset({"x", "corpus/build.py", docs.VALE_INI, "clippy.toml", "deny.toml"})
 TOOL_DIRS = ("tools/", ".config/", "styles/")
 VALE_SETTINGS = (docs.VALE_INI, "styles/")  # a change to either makes every switched-on docs file Vale's
 

@@ -34,13 +34,13 @@ env/seccomp-perf.json that additionally allows perf_event_open). Steps:
 """
 import argparse, datetime, functools, json, math, os, pathlib, platform, re, shlex, shutil, statistics, subprocess, sys, tempfile, threading, time
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]  # the repository: bench/, target/
+ROOT = pathlib.Path(__file__).resolve().parents[3]  # the repository: legacy/bench/, target/
 sys.dont_write_bytecode = True  # no __pycache__ in the repo
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import matrix  # noqa: E402
 
-RESULTS = ROOT / "bench/results"
-RENODE_REPL = ROOT / "bench/renode/stm32l552-bench.repl"
+RESULTS = ROOT / "legacy/bench/results"
+RENODE_REPL = ROOT / "legacy/bench/renode/stm32l552-bench.repl"
 UNICORN_BIN = ROOT / "target/release/bench-unicorn"
 # Our runners (release build): S1 on the CPU-only machine (S1 measures the CPU only, decided 2026-10-20), every other
 # scenario on the machine with the peripheral models the benchmark firmware touches.
@@ -978,7 +978,7 @@ def git_commit():
 
 
 def build():
-    fw = pathlib.Path(subprocess.run([sys.executable, "-I", str(ROOT / "bench/build.py")], check=True,
+    fw = pathlib.Path(subprocess.run([sys.executable, "-I", str(ROOT / "legacy/bench/build.py")], check=True,
                                      stdout=subprocess.PIPE, text=True).stdout.strip().splitlines()[-1])
     subprocess.run(["cargo", "build", "-q", "--release", "-p", "oracle-unicorn", "--bin", "bench-unicorn",
                     "-p", "sim-board-stm32u585", "--bin", "u585-cpu-only", "--bin", "u585-bench"], cwd=ROOT, check=True)

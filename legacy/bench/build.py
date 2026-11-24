@@ -18,8 +18,8 @@ with our port (bench/firmware/embench-port).
 """
 import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, tomllib, uuid
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-FW = ROOT / "bench/firmware"
+ROOT = pathlib.Path(__file__).resolve().parents[2]  # the repository: legacy/bench/, sources/
+FW = ROOT / "legacy/bench/firmware"
 sys.dont_write_bytecode = True  # no __pycache__ in the repo
 sys.path.insert(0, str(ROOT / "legacy/tools/bench"))
 import matrix  # noqa: E402

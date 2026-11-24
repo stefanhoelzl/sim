@@ -3,12 +3,12 @@ import ast, importlib.util, json, os, pathlib, re, subprocess, sys, tempfile, ti
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[2]  # the repository: bench/, sources/
+ROOT = HERE.parents[2]  # the repository: legacy/bench/, sources/
 sys.path.insert(0, str(HERE))
 import bench  # noqa: E402
 import matrix  # noqa: E402
 
-spec = importlib.util.spec_from_file_location("bench_build", ROOT / "bench/build.py")
+spec = importlib.util.spec_from_file_location("bench_build", ROOT / "legacy/bench/build.py")
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
 
@@ -567,7 +567,7 @@ class Matrix(unittest.TestCase):
         pin = next(s for s in src if s["id"] == "embench-iot-git")
         self.assertEqual(pin["revision"].split()[0], "0466a18e4f6b47e19598d7c6ba72916d54b68f65")
         self.assertIn("GPL-3.0", pin["terms"])
-        self.assertTrue((ROOT / "bench/firmware/embench-port/port.c").is_file())
+        self.assertTrue((ROOT / "legacy/bench/firmware/embench-port/port.c").is_file())
 
     def test_every_runnable_cell_has_firmware(self):
         cells = set(matrix.firmware_cells())
@@ -579,7 +579,7 @@ class Matrix(unittest.TestCase):
 
     def test_caps_match_platform_headers(self):
         for target, caps in matrix.TARGET_CAPS.items():
-            text = (ROOT / "bench/firmware/targets" / target / "plat.h").read_text()
+            text = (ROOT / "legacy/bench/firmware/targets" / target / "plat.h").read_text()
             flags = dict(re.findall(r"#define PLAT_HAS_(\w+) (\d)", text))
             have = {k.lower() for k, v in flags.items() if v == "1"}
             self.assertEqual(have, caps, target)

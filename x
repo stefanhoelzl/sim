@@ -1122,7 +1122,7 @@ def bench(rest):
     labeling is disabled for this container: container_t may not open perf events."""
     env = [f"SIM_ENV_IMAGE={image()}"]
     if rest[:1] == ["--build"]:
-        run_in_env(["python3", "-I", str(ROOT / "bench/build.py"), *rest[1:]], env=env)
+        run_in_env(["python3", "-I", str(ROOT / "legacy/bench/build.py"), *rest[1:]], env=env)
     opts = ["--memory", BENCH_MEMORY, "--memory-swap", BENCH_MEMORY, *PERF_OPTS]
     run_in_env(["python3", "-I", str(ROOT / "legacy/tools/bench/bench.py"), *rest], env=env, opts=opts, share=False, low_priority=False)
 

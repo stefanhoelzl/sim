@@ -6,7 +6,7 @@ import pathlib, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]  # the legacy tree
-REPO = HERE.parents[2]  # the repository: bench/
+REPO = HERE.parents[2]  # the repository: legacy/bench/
 sys.path.insert(0, str(HERE.parents[2] / "tools/gate"))  # the gate
 sys.path.insert(0, str(HERE.parents[1] / "tools/bench"))
 import bench, docs_legacy, invariants_legacy, l4_legacy, matrix, regsgen, seams  # noqa: E402
@@ -31,10 +31,10 @@ def corpus_dirs():
 def embench_verify(log):
     """All Embench kernels of benchmark S5 run on the CPU-only machine at the benchmark's workload size and pass their
     own verify_benchmark. The firmware build is the benchmark's (bench/build.py, cached by content)."""
-    r = subprocess.run([sys.executable, "-I", REPO / "bench/build.py"], cwd=REPO, capture_output=True, text=True,
+    r = subprocess.run([sys.executable, "-I", REPO / "legacy/bench/build.py"], cwd=REPO, capture_output=True, text=True,
                        timeout=COMMAND_TIMEOUT)
     if r.returncode:
-        return False, cgprofile.first_error_line(r.stderr) or f"bench/build.py: exit {r.returncode}", r.stderr
+        return False, cgprofile.first_error_line(r.stderr) or f"legacy/bench/build.py: exit {r.returncode}", r.stderr
     ok, detail = commands(log, ["cargo", "build", "-q", "--profile", PROFILE, "-p", "sim-board-stm32u585", "--bin", "u585-cpu-only"])
     if not ok:
         return False, detail, ""
