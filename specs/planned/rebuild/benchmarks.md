@@ -1,8 +1,8 @@
 # Draft: the benchmark list (step 4, first item)
 
 Status: draft for discussion with the human. Built on `facts/firmware.md` (the pattern catalog A-K, the 100 ms
-corpus runs), `facts/chip.md`, `tools/bench/README.md`, and `corpus/README.md`. The spikes measure against this
-list, so it comes before the design axes.
+corpus runs), `facts/chip.md`, `legacy/tools/bench/README.md`, and `corpus/README.md`. The spikes measure
+against this list, so it comes before the design axes.
 
 ## 1. What a workload measures (R15)
 - **Execution-thread instructions** per unit of guest work (per access, per interrupt, per guest millisecond),
@@ -73,7 +73,7 @@ real models (the system images reach the same models with real driver code).
 | Workload | Why |
 |---|---|
 | start-up: a large image whose code runs once (300 KB of distinct functions), and Zephyr hello_world from reset to its output | execution-thread cost and waits while code is still being translated; a real boot |
-| compute: CoreMark on a CPU-only board, and Embench `crc32`, `matmult-int`, `huffbench`, `nbody` | the generated code's quality; CoreMark also compares with Renode, QEMU, and Unicorn (`tools/bench/README.md`) |
+| compute: CoreMark on a CPU-only board, and Embench `crc32`, `matmult-int`, `huffbench`, `nbody` | the generated code's quality; CoreMark also compares with Renode, QEMU, and Unicorn (`legacy/tools/bench/README.md`) |
 
 In total: 6 pattern images, 4 system images, 2 start-up images, 5 compute kernels, about 17 runs.
 

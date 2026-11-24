@@ -26,9 +26,10 @@ Done when:
 | `specs/process/`, `.claude/agents/`, `.claude/skills/` | 11 + 10 | rewritten for the agreed process: the roles, the task loop, the agent files |
 | `AGENTS.md`, `CLAUDE.md` | 2 | `AGENTS.md` becomes the short map; no `CLAUDE.md` (a symlink only if Claude Code doesn't read `AGENTS.md`) |
 | `env/`, `x` | 6 | the container only for building external tools; `x` without `./x env` for Rust |
-| `ops/` | 6 | the backlog moves to `specs/backlog/`, next to `specs/planned/` and `specs/architecture/` (not taken, designed, built), rewritten onto the rebuild's milestones: each topic moves to the milestone that needs it, to `ideas`, or is dropped as legacy-specific (a dead end goes to `FAILED_APPROACHES.md`); the hardware capture queue moves to `specs/hardware/capture-queue.md`; `ops/` is removed, and what refers to it (the gate's docs-only rule, `/status`, `specs/process/`, `AGENTS.md`) changes in features 3 and 4 |
+| `ops/` | 6 | the backlog moves to `specs/backlog/`, next to `specs/planned/` and `specs/architecture/` (not taken, designed, built), rewritten onto the rebuild's milestones: each topic moves to the milestone that needs it, to `ideas`, or is dropped as legacy-specific (a dead end goes to `FAILED_APPROACHES.md`); the hardware capture queue moves to `specs/hardware/capture-queue.md`; `ops/` is removed, and what refers to it (the gate's docs-only rule, `/status`, `specs/process/`, `AGENTS.md`) changes in feature 5 |
 | `FAILED_APPROACHES.md` | 1 | kept; cleaned, and the spikes' dead ends folded in |
-| `specs/hardware/`, `sources/`, `corpus/`, `tests/vectors`, `hardware/`, `bench/firmware/` | | kept: chip knowledge, oracles, firmware |
+| `specs/hardware/`, `sources/`, `corpus/`, `tests/vectors`, `hardware/` | | kept: chip knowledge, oracles, firmware |
+| `bench/` | 42 | moves to `legacy/bench/`; each later milestone or feature takes back the benchmark it first needs (CoreMark `coremark-port`, `embench-port`, and the `./x bench` rewrite; TIM the timer scenarios; GPDMA the DMA scenarios; RCC and PWR `s4_startup`; the first peripheral milestone `s2_mmio`), and the rest goes with `legacy/` (D1 of specs/planned/process-tooling/cleanup.md) |
 
 ## Features, in order
 
@@ -94,10 +95,13 @@ Plan: specs/planned/process-tooling/agents-and-map.md
   legacy hot paths, the unit list) rewritten to the principles, the rest unchanged (R11).
 
 ### 5. Cleanup
-- `ops/` moved as the table says, and the guidelines' pointers into the old process updated with it (exit 3's
-  "`## Topic:`" becomes the milestone's file in `specs/backlog/`); `FAILED_APPROACHES.md` cleaned and the spikes'
-  dead ends folded in (for example: a last-write cap, interest keyed on "disabled", whole-cache flushes on S-6
-  learning, Cranelift's `preserve_all` return value).
+Plan: specs/planned/process-tooling/cleanup.md
+
+- `ops/` moved as the table says (the backlog to `specs/backlog/`, one file per milestone), and the guidelines'
+  pointers into the old process updated with it (exit 3's "`## Topic:`" becomes the milestone's file in
+  `specs/backlog/`); `FAILED_APPROACHES.md` cleaned and the spikes' dead ends folded in (for example: a last-write
+  cap, interest keyed on "disabled", whole-cache flushes on S-6 learning, Cranelift's `preserve_all` return value).
+- `bench/` moved to `legacy/bench/` as the table says, with `./x bench --build` running from there.
 - A root `deny.toml` with the legacy crate policy (R38 Q10), MPL-2.0 allowed for `dynasm-rs` only (R38 Q9).
 - `specs/README.md` and the indexes updated; the study branches listed in `specs/planned/rebuild/spikes/README.md`.
 

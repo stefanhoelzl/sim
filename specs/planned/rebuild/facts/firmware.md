@@ -61,7 +61,7 @@ The catalog (HF:225-240, PAT:26-61; "how often" is from the analyzed sources **[
 
 Constant vs run-time address:
 - All workload patterns use constant addresses; S2 has both a constant-address and a pointer (HAL-style register-set
-  struct through a volatile pointer) variant (`bench/firmware/scenarios/s2_mmio.c:1-51`). The HAL reaches registers
+  struct through a volatile pointer) variant (`legacy/bench/firmware/scenarios/s2_mmio.c:1-51`). The HAL reaches registers
   through `huart->Instance->...` (`CU/stm32u5xx_hal_uart.c:3463-3476`): a run-time base register plus a constant
   offset, the same base across a driver call **[S]**.
 - Run-time-address MMIO in the strict sense (index computed per access) appears in K (memory windows) and in DMA
@@ -100,7 +100,7 @@ What the sources do **[S]**:
   1 kHz SysTick ISR increments (`HAL_IncTick`, `:330-332`). No WFI. Every HAL timeout (`UART_WaitOnFlagUntilTimeout`
   `CU/stm32u5xx_hal_uart.c:3459-3476`, `HAL_DMA_PollForTransfer` `CU/stm32u5xx_hal_dma.c:~730-775`) polls the flag and
   `HAL_GetTick()` per iteration, so it needs the SysTick interrupt to arrive during the poll.
-- Benchmarks: S3 idles with a `cpsid; check; wfi; cpsie` loop (`bench/firmware/common/bench.h:27-35`; BR:7).
+- Benchmarks: S3 idles with a `cpsid; check; wfi; cpsie` loop (`legacy/bench/firmware/common/bench.h:27-35`; BR:7).
 - Low-power: LPBAM runs DMA chains with the CPU in Stop 2, 0 MMIO per unit; OCTOSPI auto-polling with the CPU asleep
   (PAT:52-55). LPDMA1 works in Stop 0-2, GPDMA1 only in Stop 0/1 (PAT:127).
 
@@ -143,7 +143,7 @@ Timing-sensitive observations **[S]**:
 - **Tick-based timeouts and delays:** the Cube HAL depends on the SysTick ISR firing at 1 ms while foreground code
   polls (section 2). GPIO_IOToggle's pass criterion is about 100 ms between pin toggles (`corpus/README.md`, Cube table).
 - **Rates and ratios:** S3-multitimer self-checks that 40 kHz and 16 kHz timers count 39-41 % and 15-17 % of the
-  100 kHz count (`bench/firmware/scenarios/s3_multitimer.c:37-38`); Zephyr timer tests measure jitter and drift
+  100 kHz count (`legacy/bench/firmware/scenarios/s3_multitimer.c:37-38`); Zephyr timer tests measure jitter and drift
   against `k_cycle_get_64()` (`ZE/tests/kernel/timer/timer_behavior/src/jitter_drift.c:43`).
 - **Flag vs interrupt order:** ISR handlers read status then clear W1C flags (`CU/stm32u5xx_hal_tim.c:3846-3858`:
   DIER and SR once, then `__HAL_TIM_CLEAR_FLAG`); the S3 idle loop checks a condition with interrupts masked and then

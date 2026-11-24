@@ -2,7 +2,7 @@
 
 Status: a self-check of the drafts against the coding guidelines' design rules, by name, after the human noted that
 the design phase doesn't follow them. It names where the drafts break a rule and what fixes it. The overall design
-review checks these rules by name again (process.md, "Overall design").
+review checks these rules by name again (specs/process/README.md).
 
 ## One mechanism per concept
 | Concept | Mechanisms the drafts propose | Verdict |
@@ -56,7 +56,7 @@ The drafts state almost no types yet. The design must name, per mechanism, the t
 All five items are drafted, not agreed: (1) advance.md, (2) now.md, (3) model-api.md (with the walk and the DMA
 spike folded in), (4) pipeline.md P3, (5) "Mechanisms" and "Types" sections in dependencies.md, advance.md, now.md,
 model-api.md, and pipeline.md; state-time.md, mmio-concept.md, and execution.md are marked as history whose
-mechanisms moved to those files. process.md gets its sections with the "process and tooling" feature, which
+mechanisms moved to those files. specs/process/README.md gets its sections with the "process and tooling" feature, which
 rewrites it. Exception entry is decided (R38 Q5, R40 item 8: Rust pseudocode inside the run). Still at risk: the
 bench peripherals using exactly the framework the real models use (the core spike built them in the design's shape;
 the first features check it on real models).
