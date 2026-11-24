@@ -15,8 +15,9 @@ These tests read the live tree's files and change nothing. What they fix:
   commands that stay; `./x bench` runs `legacy/tools/bench/bench.py`; `./x perf` and `./x bench` use
   `env/seccomp-perf.json`.
 - `tools/gate/crate-groups.toml` doesn't exist: the groups live in each workspace's `[workspace.metadata.gate]`.
-- `tools/layers/layers.toml` and `.config/nextest.toml` name no crate of `legacy/`; their legacy content, and that of
-  the crate groups, is under `legacy/`.
+- `tools/layers/layers.toml` doesn't exist: the layer rules live in each workspace's data.
+- `.config/nextest.toml` names no crate of `legacy/`; its legacy content, and that of the crate groups and the
+  layer rules, is under `legacy/`.
 - The generic parts stay importable from `tools/gate/`.
 """
 import ast, hashlib, importlib.machinery, importlib.util, json, pathlib, re, sys, tomllib, unittest
@@ -56,7 +57,7 @@ GONE_COMMANDS = ("plan-check", "regs", "docs-gen", "profile")
 KEPT_COMMANDS = ("gate", "merge", "tools", "cargo", "test-tools", "mutants", "perf-baseline", "corpus", "hw", "env",
                  "perf", "vectors", "bench")
 SECCOMP = ROOT / "env/seccomp-perf.json"
-CRATE_FILES = ["tools/layers/layers.toml", ".config/nextest.toml"]
+CRATE_FILES = [".config/nextest.toml"]
 
 
 def tool_files(pattern):
@@ -274,6 +275,9 @@ class CrateListsTest(unittest.TestCase):
 
     def test_the_root_crate_groups_file_is_gone(self):
         self.assertFalse((ROOT / "tools/gate/crate-groups.toml").exists(), "tools/gate/crate-groups.toml")
+
+    def test_the_root_layers_file_is_gone(self):
+        self.assertFalse((ROOT / "tools/layers/layers.toml").exists(), "tools/layers/layers.toml")
 
     def test_the_legacy_crate_lists_are_under_legacy(self):
         crates = legacy_crates()
