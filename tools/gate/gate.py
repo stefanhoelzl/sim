@@ -1,10 +1,13 @@
-#!/usr/bin/env python3
-"""`./x gate`: the statements that must hold for a tree to land (specs/process/README.md, "The gate"), one stage each.
+#!/usr/bin/env -S uv run --no-project --script
+"""`./x gate --tier task|feature|milestone [--base REF] [--plan FILE...]`: the checks that must hold for a tree to land
+(specs/process/README.md, "The gate"; specs/planned/process-tooling/gate-tiers.md).
 
-Every stage runs, whatever failed before it. Output of stage n goes to target/gate-logs/<n>-<name>.log; the summary is
-printed last and written to target/gate-summary.txt: the commit, whether the tree was clean, and pass, fail or skipped
-per statement. The exit code is 1 when a statement failed. Runs inside `./x env`."""
-import json, os, pathlib, shlex, subprocess, sys, tempfile, time, tomllib, traceback
+The checks are a registry: every module in CHECKS_DIR exports its check objects as `CHECKS` (checks). Each check says
+by `covers(tier, change)` what it runs on the run's Change (change.py), or why it is skipped; every check that runs
+runs, whatever failed before it. Output of a check goes to target/gate-logs/<nn>-<name>.log; the summary is printed
+last and written to target/gate-summary.txt: the commit, whether the tree was clean, and pass, fail, or skipped with
+its reason per check. The exit code is 1 when a check failed. Runs inside `./x env`."""
+import argparse, importlib.util, json, os, pathlib, shlex, subprocess, sys, tempfile, time, tomllib, traceback
 from xml.etree import ElementTree
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -13,21 +16,23 @@ sys.path.insert(0, str(ROOT / "tools/bench"))
 sys.path.insert(0, str(ROOT / "corpus"))
 import bench, cgprofile, crate_groups, docs, invariants, l4, matrix, regsgen, seams  # noqa: E402
 import build as corpus_build  # noqa: E402  (corpus/build.py: the rule of what counts as built)
+import change  # noqa: E402
 
 LOGS = ROOT / "target/gate-logs"
 SUMMARY = ROOT / "target/gate-summary.txt"
 TARGET = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
 COMMAND_TIMEOUT = 2 * 3600  # seconds; a corpus build takes up to 45 minutes
-MAIN = "origin/main"
+CHECKS_DIR = ROOT / "tools/gate/checks"
+MAIN = change.MAIN
+TIERS = ("task", "feature", "milestone")
+PLAN_TIERS = ("task", "feature")  # the tiers whose run needs --plan
+GB = 10**9
+DISK_FLOOR = 40  # GB free on TARGET's filesystem a gate needs
 PLATFORM_TRIPLES = ["x86_64-pc-windows-msvc", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu",
                     "aarch64-apple-darwin", "aarch64-pc-windows-msvc"]
 PROFILE = cgprofile.PERF_PROFILE  # the release-like Cargo profile of the firmware and speed statements
 BUILT_TREE_FILE = "gate-built-tree"  # in the instrumented target dir: the worktree tree its artifacts were built from
 GLOBAL_PATHS = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", ".cargo/**", "env/**", "tests/**"]
-# What the tool tests read outside the crates: never docs-only (docs_only), whatever its suffix, so statement 2 and with it
-# the tool tests run on a change there.
-TOOL_PATHS = ["tools/**", "x", "corpus/build.py", "bench/build.py", ".vale.ini", "styles/**", "deny.toml", "clippy.toml",
-              ".config/**"]
 TIMEOUT_FAILURE = "test timeout"  # the `type` of the <failure> of a test nextest terminated for its time limit
 # The driver-module firmware's Cargo workspace (hardware/fw/README.md): statements 1, 2, 4, 7, 9, and 10 also run there, in
 # its directory and with its own target directory TARGET/fw; statement 11 reads its manifests from the root. Its binaries,
@@ -205,22 +210,6 @@ def fw_host_build_args():
 def fw_target_args():
     """The cargo arguments that select the firmware workspace's target crates, for FW_TRIPLE."""
     return ["--target", FW_TRIPLE, *packages(fw_crates()[2])]
-
-
-# ---------------------------------------------------------------- which statements run
-
-def changed_paths():
-    """The paths that differ from origin/main, uncommitted and untracked ones too; None when git cannot say."""
-    try:
-        return [*git("diff", "--name-only", "--no-renames", MAIN).splitlines(), *git("ls-files", "--others", "--exclude-standard").splitlines()]
-    except subprocess.CalledProcessError:
-        return None
-
-
-def docs_only(paths):
-    """The tree differs from main in `*.md` and ops/ only, and in something: the statements STATEMENTS marks are skipped. A
-    path of TOOL_PATHS is never docs-only, whatever its suffix: the tool tests read it, so statement 2 must run."""
-    return bool(paths) and all((p.endswith(".md") or p.startswith("ops/")) and not docs.matches_any(p, TOOL_PATHS) for p in paths)
 
 
 # ---------------------------------------------------------------- statement 1
@@ -648,52 +637,102 @@ def style(log, _paths):
     return checked(log, docs.vale_check(str(ROOT), docs.vale_files(str(ROOT))))
 
 
-# ---------------------------------------------------------------- the list
+# ---------------------------------------------------------------- the frame
 
-# (number, name, stage, whether a tree that differs from main in `*.md` and ops/ only skips it). Statement 7 never skips:
-# `crates/*/README.md`, `specs/` and `docs/` reach rustc through `include_str!`, so a Markdown change can fail fmt or clippy.
-STATEMENTS = [(1, "build", build, True), (2, "tests", tests, True), (3, "firmware", firmware, True),
-              (4, "coverage", coverage, True), (5, "speed", speed, True), (6, "generated", generated, False),
-              (7, "lints", lints, False), (8, "layers", layers, True), (9, "docs", doc_examples, False),
-              (10, "licenses", licenses, True), (11, "unused-deps", unused_deps, True), (12, "style", style, False)]
+def checks():
+    """Every check of the modules in CHECKS_DIR, read on every call, sorted by statement; checks of one statement keep the
+    order of their module's file name, then of its `CHECKS`. A module is imported from its path, so a new one needs no
+    edit here."""
+    found = []
+    for path in sorted(pathlib.Path(CHECKS_DIR).glob("*.py")):
+        spec = importlib.util.spec_from_file_location(f"gate_checks_{path.stem}", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        found += module.CHECKS
+    return sorted(found, key=lambda check: check.statement)
 
 
 def is_clean():
     return not git("status", "--porcelain", "--untracked-files=normal").strip()
 
 
-def run_statement(statement, paths, skip):
-    """(number, name, pass|fail|skipped, seconds, detail) of one STATEMENTS entry. An exception in a stage is a failure."""
-    number, name, stage, _ = statement
-    if skip:
-        return number, name, "skipped", 0.0, "only *.md and ops/ changed"
-    log, start = LOGS / f"{number:02}-{name}.log", time.monotonic()
+def run_check(statement, name, run_spec):
+    """(statement, name, pass|fail, seconds, detail) of the run spec RUN_SPEC, given its log file. An exception in it is a
+    failure, with its traceback in the log."""
+    log, start = LOGS / f"{statement:02}-{name}.log", time.monotonic()
     log.write_text("")
     try:
-        ok, detail = stage(log, paths)
-    except Exception as e:  # noqa: BLE001  (a stage that cannot finish fails its statement; the other stages still run)
+        ok, detail = run_spec(log)
+    except Exception as e:  # noqa: BLE001  (a check that cannot finish fails; the other checks still run)
         with open(log, "a") as f:
             f.write(traceback.format_exc())
         ok, detail = False, f"{type(e).__name__}: {e}"
-    return number, name, "pass" if ok else "fail", time.monotonic() - start, detail
+    return statement, name, "pass" if ok else "fail", time.monotonic() - start, detail
+
+
+def outcome(check, tier, the_change):
+    """The summary entry of CHECK on THE_CHANGE at TIER: its skip with the reason, or the result of its run."""
+    spec = check.covers(tier, the_change)
+    if isinstance(spec, change.Skip):
+        return check.statement, check.name, f"skipped: {spec.reason}", 0.0, ""
+    return run_check(check.statement, check.name, spec)
 
 
 def summary_text(commit, clean, results):
     lines = [f"commit {commit}", f"tree {'clean' if clean else 'dirty'}"]
-    lines += [f"{n:>2} {name:<12} {state:<7} {seconds:>6.0f} s  {' '.join(detail.split())}".rstrip()
-              for n, name, state, seconds, detail in results]
+    for n, name, state, seconds, detail in results:
+        if state.startswith("skipped"):
+            lines.append(f"{n:>2} {name:<12} {state}")
+        else:
+            lines.append(f"{n:>2} {name:<12} {state:<7} {seconds:>6.0f} s  {' '.join(detail.split())}".rstrip())
     verdict = "fail" if any(r[2] == "fail" for r in results) else "pass"
     return "\n".join([*lines, f"gate {verdict} {sum(r[3] for r in results):.0f} s"]) + "\n"
 
 
-def main():
+class Arguments(argparse.ArgumentParser):
+    """An argument parser whose error is one line on stderr, `gate: <message>`, and exit 1."""
+
+    def error(self, message):
+        sys.exit(f"gate: {message}")
+
+
+def arguments(argv):
+    parser = Arguments(prog="gate", description="The checks that must hold for a tree to land.")
+    parser.add_argument("--tier", required=True, choices=TIERS)
+    parser.add_argument("--base", help="the commit the change is measured from (default: the merge base with origin/main)")
+    parser.add_argument("--plan", nargs="+", default=[], metavar="FILE", help="the plan files (task and feature tiers)")
+    args = parser.parse_args(argv)
+    if args.tier in PLAN_TIERS and not args.plan:
+        sys.exit("gate: no --plan")
+    return args
+
+
+def free_gb(path):
+    """The whole gigabytes available to the user on the filesystem of PATH (its nearest existing ancestor)."""
+    path = pathlib.Path(path)
+    while not path.exists():
+        path = path.parent
+    st = os.statvfs(path)
+    return st.f_bavail * st.f_frsize // GB
+
+
+def main(argv):
+    """`./x gate ARGV`: the exit code. A wrong argument, an unknown base, and a full disk are one line on stderr, exit 1,
+    before any check is asked and before a summary is written."""
     LOGS.mkdir(parents=True, exist_ok=True)
     SUMMARY.unlink(missing_ok=True)  # a run that dies leaves no result of an earlier one
+    args = arguments(argv)
+    try:
+        the_change = change.Change.compute(ROOT, change.default_base(ROOT) if args.base is None else args.base,
+                                           plans=args.plan)
+    except change.BaseError as e:
+        sys.exit(f"gate: {e}")
+    if (free := free_gb(TARGET)) < DISK_FLOOR:
+        sys.exit(f"gate: disk too full: {free} GB free, a gate needs about {DISK_FLOOR} GB")
     commit, clean = git("rev-parse", "HEAD").strip(), is_clean()
-    paths = changed_paths()
     results = []
-    for statement in STATEMENTS:
-        results.append(run_statement(statement, paths, statement[3] and docs_only(paths)))
+    for check in checks():
+        results.append(outcome(check, args.tier, the_change))
         print(f"{results[-1][0]:>2} {results[-1][1]}: {results[-1][2]}", flush=True)
     clean = clean and is_clean() and git("rev-parse", "HEAD").strip() == commit
     text = summary_text(commit, clean, results)
@@ -703,4 +742,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.modules["gate"] = sys.modules[__name__]  # the check modules import gate: one module, not a second copy
+    sys.exit(main(sys.argv[1:]))

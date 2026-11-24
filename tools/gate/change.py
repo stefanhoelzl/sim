@@ -1,0 +1,87 @@
+"""The change a gate run checks: the paths that differ from a base commit, read once per run
+(specs/planned/process-tooling/gate-tiers.md, "Change" and "Base").
+
+Git is read through plumbing with NUL-separated output and without rename detection, so user configuration
+(`diff.renames`, `core.quotePath`) doesn't change the result: a rename is its old and its new path."""
+import dataclasses, pathlib, subprocess
+
+MAIN = "origin/main"
+GIT_TIMEOUT = 600  # seconds, of each git command
+
+
+class BaseError(Exception):
+    """A base git can't resolve to a commit; the message is one line."""
+
+
+class GitError(Exception):
+    """A git command that failed; the message is one line."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Skip:
+    """What a check's `covers` returns when the check doesn't run, with the reason the summary shows."""
+    reason: str
+
+
+def git(root, *args):
+    """(exit code, stdout as text) of git ARGS in ROOT; paths come back as they are (surrogate escapes for bytes that
+    aren't UTF-8)."""
+    r = subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                       encoding="utf-8", errors="surrogateescape", timeout=GIT_TIMEOUT)
+    return r.returncode, r.stdout
+
+
+def checked_git(root, *args, codes=(0,)):
+    """Stdout of git ARGS in ROOT; a GitError when its exit code isn't one of CODES."""
+    code, out = git(root, *args)
+    if code not in codes:
+        raise GitError(f"git {args[0]} failed: exit {code}")
+    return out
+
+
+def resolve(root, ref):
+    """The full commit id REF names in the repository at ROOT; a BaseError when it names none."""
+    code, out = git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
+    if code:
+        raise BaseError(f"unknown base: {' '.join(str(ref).split())}")
+    return out.strip()
+
+
+def default_base(root):
+    """The full commit id of the merge base of HEAD with origin/main; a BaseError when there is none."""
+    code, out = git(root, "merge-base", "HEAD", MAIN)
+    if code:
+        raise BaseError(f"no merge base of HEAD with {MAIN}")
+    return out.strip()
+
+
+def nul_paths(out):
+    return [p for p in out.split("\0") if p]
+
+
+def changed_paths(root, base):
+    """The paths that differ between the commit BASE and HEAD, plus the worktree's changes against HEAD (staged and
+    unstaged edits, deletions, and untracked files that aren't ignored); sorted, each once. The index's stat data is
+    refreshed first, so a file only touched isn't a change (exit 1 of the refresh names files that differ)."""
+    checked_git(root, "update-index", "-q", "--refresh", codes=(0, 1))
+    return sorted({*nul_paths(checked_git(root, "diff-tree", "-r", "-z", "--name-only", "--no-renames", base, "HEAD")),
+                   *nul_paths(checked_git(root, "diff-index", "-z", "--name-only", "--no-renames", "HEAD")),
+                   *nul_paths(checked_git(root, "ls-files", "--others", "--exclude-standard", "-z"))})
+
+
+@dataclasses.dataclass(frozen=True)
+class Change:
+    """The change of one gate run: `paths` since `base` (the full commit id), its Markdown paths `docs`, and the
+    `--plan` files `plans` as given."""
+    base: str
+    paths: tuple
+    docs: tuple
+    plans: tuple
+
+    @classmethod
+    def compute(cls, root, base, plans=()):
+        """The Change of the repository at ROOT against the commit BASE names; a BaseError when it names none."""
+        root = pathlib.Path(root)
+        commit = resolve(root, base)
+        paths = tuple(changed_paths(root, commit))
+        return cls(base=commit, paths=paths, docs=tuple(p for p in paths if p.endswith(".md")), plans=tuple(plans))

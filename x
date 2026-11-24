@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --no-project --script
 """Project task runner.
 
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
@@ -6,7 +6,9 @@
   ./x tools                            install the native tools (mold, nextest, llvm-cov, ...) into ~/.cache/sim-dev/bin
                                        and build Unicorn's C library into ~/.cache/sim-dev/native/unicorn
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
-  ./x gate                             the statements that must hold for a tree to land; target/gate-summary.txt
+  ./x gate --tier T [--base REF] [--plan FILE...]
+                                       the checks that must hold for a tree to land; target/gate-summary.txt
+  ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x merge                            run the gate on this exact commit and push it to main as a fast-forward
   ./x mutants --base REF               mutation run on the Rust changed since REF, the input of the last review
   ./x plan-check PLAN...               the plan's mechanical checks: part fields, users of removed symbols, deviations
@@ -36,6 +38,7 @@ ENV_FILES = ["env/Containerfile", "env/versions.toml", "env/python-requirements.
 CACHE = pathlib.Path.home() / ".cache" / "sim-dev"
 IMAGE = "localhost/sim-env"
 BENCH_MEMORY = "8g"  # fixed memory limit of the benchmark container
+TOOL_TEST_TIMEOUT = 3600  # seconds, of the tool tests of one directory
 GIT_TIMEOUT = 600  # seconds, of each git command of `./x merge` (a fetch or push talks to the remote)
 COMMIT_ID = re.compile(r"[0-9a-f]{40}")
 # The worktree's target/ is mounted here and is every build's CARGO_TARGET_DIR: build state naming the target
@@ -554,9 +557,37 @@ class StartRelay:
             return lines[-1]
 
 
-def gate_code():
+def gate_code(args=()):
+    """`./x gate ARGS`: tools/gate/gate.py with ARGS in the container; its exit code."""
     # SIM_ENV_IMAGE: the firmware statement locates this environment's corpus by its cache key (corpus/build.py --keys)
-    return run_in_env_code(["python3", "-I", str(ROOT / "tools/gate/gate.py")], env=[f"SIM_ENV_IMAGE={image()}"])
+    return run_in_env_code(["python3", "-I", str(ROOT / "tools/gate/gate.py"), *args], env=[f"SIM_ENV_IMAGE={image()}"])
+
+
+def tool_test_argvs(root, paths):
+    """One unittest discovery per test location, each under uv: without PATHS every directory under ROOT/tools holding a
+    `test_*.py` outside any testdata/ directory (a test module may share its name with another directory's), with
+    PATHS each file as its directory and its name, each directory with `test_*.py`."""
+    if paths:
+        locations = [(p.parent, p.name) if p.is_file() else (p, "test_*.py") for p in (pathlib.Path(p).resolve() for p in paths)]
+    else:
+        tools = pathlib.Path(root) / "tools"
+        locations = [(d, "test_*.py") for d in sorted({p.parent for p in tools.rglob("test_*.py")
+                                                         if "testdata" not in p.relative_to(tools).parts})]
+    return [["uv", "run", "--no-project", "python", "-B", "-m", "unittest", "discover", "-s", str(d), "-p", pattern]
+            for d, pattern in locations]
+
+
+def test_tools_code(paths):
+    """`./x test-tools [PATH...]`: every argv of tool_test_argvs, each to its end or to TOOL_TEST_TIMEOUT; 1 when any
+    failed or timed out, else 0."""
+    failed = False
+    for argv in tool_test_argvs(ROOT, paths):
+        try:
+            failed |= subprocess.run(argv, cwd=ROOT, stdin=subprocess.DEVNULL, timeout=TOOL_TEST_TIMEOUT).returncode != 0
+        except subprocess.TimeoutExpired:
+            print(f"test-tools: {argv[argv.index('-s') + 1]}: timeout after {TOOL_TEST_TIMEOUT} s", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
 
 
 def merge(root, run_gate):
@@ -671,8 +702,10 @@ def main():
         build_unicorn(src, CACHE / "native/unicorn", version)
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))
-    elif cmd == "gate" and not rest:
-        sys.exit(gate_code())
+    elif cmd == "gate":
+        sys.exit(gate_code(rest))
+    elif cmd == "test-tools":
+        sys.exit(test_tools_code(rest))
     elif cmd == "merge" and not rest:
         code, line = merge(ROOT, gate_code)
         print(line, flush=True)

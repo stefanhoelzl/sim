@@ -1,10 +1,11 @@
-"""`./x gate` (tools/gate/gate.py): the summary and the exit code, the skip rule, what each statement runs. The stages run on
+"""`./x gate` (tools/gate/gate.py): the summary and the exit code, the frame's edge cases, what each statement runs. The stages run on
 temporary git repositories with their commands recorded; the checks with a real side (a broken link) run for real."""
-import contextlib, io, json, pathlib, subprocess, tempfile, unittest
+import contextlib, io, json, os, pathlib, subprocess, tempfile, types, unittest
 from unittest import mock
 
 import cgprofile, docs, gate
 
+GB_BLOCK = 10**9  # a block size of one GB, for os.statvfs stand-ins
 NEXTEST_FIXTURES = pathlib.Path(__file__).resolve().parent / "testdata/nextest"  # copies of the two nextest configs
 
 
@@ -57,25 +58,32 @@ class RepoCase(unittest.TestCase):
                          for name, crates in (("fw-binaries", binaries), ("fw-host-binaries", host_binaries)))
         self.change(gate.crate_groups.GROUPS_FILE, groups, commit=False)
 
-    def run_gate(self, statements=None):
-        """(exit code, stdout, summary lines) of gate.main with STATEMENTS."""
+    def run_gate(self, checks=None):
+        """(exit code, stdout, summary lines) of gate.main at the milestone tier with CHECKS as the registry, on a disk
+        with room."""
         out = io.StringIO()
-        with mock.patch.object(gate, "STATEMENTS", statements or self.passing()), contextlib.redirect_stdout(out):
-            code = gate.main()
+        room = types.SimpleNamespace(f_bavail=10**12 // 4096, f_frsize=4096)
+        with mock.patch.object(gate, "checks", return_value=checks or self.passing()), \
+                mock.patch("os.statvfs", return_value=room), contextlib.redirect_stdout(out):
+            code = gate.main(["--tier", "milestone"])
         return code, out.getvalue(), gate.SUMMARY.read_text().splitlines() if gate.SUMMARY.exists() else None
 
     @staticmethod
-    def passing(fail=(), raises=(), ran=None):
-        def stage(number):
-            def fn(_log, _paths):
+    def check(statement, name, run):
+        """A check of statement STATEMENT named NAME that covers every change with RUN, called with its log file."""
+        return types.SimpleNamespace(statement=statement, name=name, covers=lambda _tier, _change: run)
+
+    @classmethod
+    def passing(cls, fail=(), raises=(), ran=None):
+        def run(number):
+            def fn(_log):
                 if ran is not None:
                     ran.append(number)
                 if number in raises:
                     raise ValueError("no such thing")
                 return number not in fail, f"detail of {number}" if number in fail else ""
             return fn
-        return [(number, name, stage(number), rust) for number, name, rust in
-                ((1, "one", True), (6, "six", False), (9, "nine", False))]
+        return [cls.check(number, name, run(number)) for number, name in ((1, "one"), (6, "six"), (9, "nine"))]
 
 
 class SummaryTest(RepoCase):
@@ -89,16 +97,21 @@ class SummaryTest(RepoCase):
         self.assertRegex(summary[-1], r"^gate pass \d+ s$")
         self.assertTrue(out.endswith(gate.SUMMARY.read_text()), "the summary is printed last")
 
-    def test_a_failing_stage_shows_in_the_summary_and_the_exit_code(self):
+    def test_a_failing_check_shows_in_the_summary_and_the_exit_code(self):
         self.change("tools/x.py")
         ran = []
         code, _, summary = self.run_gate(self.passing(fail=[6], ran=ran))
         self.assertEqual(code, 1)
         self.assertRegex(summary[3], r"^ 6 six +fail +\d+ s  detail of 6$")
         self.assertRegex(summary[-1], r"^gate fail ")
-        self.assertEqual(ran, [1, 6, 9], "every stage runs, whatever failed before it")
+        self.assertEqual(ran, [1, 6, 9], "every check runs, whatever failed before it")
 
-    def test_an_exception_in_a_stage_fails_its_statement_and_the_rest_run(self):
+    def test_a_skipped_check_shows_its_reason(self):
+        skipped = types.SimpleNamespace(statement=3, name="three", covers=lambda _t, _c: gate.change.Skip("no workspace"))
+        _, _, summary = self.run_gate([skipped])
+        self.assertEqual(summary[2], " 3 three        skipped: no workspace")
+
+    def test_an_exception_in_a_check_fails_it_and_the_rest_run(self):
         self.change("tools/x.py")
         ran = []
         code, _, summary = self.run_gate(self.passing(raises=[1], ran=ran))
@@ -117,93 +130,57 @@ class SummaryTest(RepoCase):
         self.assertEqual(self.run_gate()[2][1], "tree dirty")
 
     def test_a_tree_gone_dirty_during_the_run_is_dirty(self):
-        def dirties(_log, _paths):
-            (self.root / "made-by-a-stage.txt").write_text("")
+        def dirties(_log):
+            (self.root / "made-by-a-check.txt").write_text("")
             return True, ""
 
         self.change("tools/x.py")
-        self.assertEqual(self.run_gate([(1, "one", dirties, True)])[2][1], "tree dirty")
+        self.assertEqual(self.run_gate([self.check(1, "one", dirties)])[2][1], "tree dirty")
 
     def test_a_commit_during_the_run_is_dirty(self):
-        def commits(_log, _paths):
+        def commits(_log):
             self.change("tools/y.py")
             return True, ""
 
         self.change("tools/x.py")
         head = git(self.root, "rev-parse", "HEAD")
-        self.assertEqual(self.run_gate([(1, "one", commits, True)])[2][:2], [f"commit {head}", "tree dirty"])
+        self.assertEqual(self.run_gate([self.check(1, "one", commits)])[2][:2], [f"commit {head}", "tree dirty"])
 
     def test_a_run_that_dies_leaves_no_old_summary(self):
         self.run_gate()
         self.assertTrue(gate.SUMMARY.exists())
-        with mock.patch.object(gate, "changed_paths", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
-            gate.main()
+        with mock.patch.object(gate.change.Change, "compute", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            gate.main(["--tier", "milestone"])
         self.assertFalse(gate.SUMMARY.exists())
 
 
-class SkipRuleTest(RepoCase):
-    def test_docs_only_is_md_and_ops(self):
-        self.assertTrue(gate.docs_only(["docs/a.md", "crates/x/spec/y.md", "ops/backlog/a.md", "ops/hw.txt",
-                                        "hardware/fw/README.md"]))
-        for paths in (["docs/a.md", "tools/x.py"], ["x"], ["bench/fw.c"], ["tools/gate/l4.py"], ["crates/x/src/a.rs"],
-                      ["hardware/fw/fw-core/src/lib.rs"], ["hardware/fw/Cargo.toml"], ["Cargo.lock"], [], None):
-            self.assertFalse(gate.docs_only(paths), paths)
+class FrameEdgeTest(RepoCase):
+    """What the frame does where test_frame.py's repository has no case: no origin/main, a target directory not made yet,
+    and a git command that fails."""
 
-    def test_a_markdown_file_the_tool_tests_read_is_not_docs_only(self):
-        for path in ("tools/gate/testdata/docs/real/docs/README.md", "styles/a.md", ".config/a.md"):
-            self.assertFalse(gate.docs_only([path]), path)
-            self.assertFalse(gate.docs_only(["docs/a.md", path]), path)
-
-    def test_a_markdown_file_the_tool_tests_read_runs_everything(self):
-        ran = []
-        self.change("tools/gate/testdata/docs/real/docs/README.md")
-        self.run_gate(self.passing(ran=ran))
-        self.assertEqual(ran, [1, 6, 9])
-
-    def test_md_only_skips_the_rust_statements(self):
-        ran = []
-        self.change("docs/a.md")
-        code, _, summary = self.run_gate(self.passing(ran=ran))
-        self.assertEqual((code, ran), (0, [6, 9]))
-        self.assertRegex(summary[2], r"^ 1 one +skipped +0 s  only \*\.md and ops/ changed$")
-
-    def test_a_tools_path_runs_everything(self):
-        ran = []
-        self.change("docs/a.md")
-        self.change("tools/gate/x.py")
-        self.run_gate(self.passing(ran=ran))
-        self.assertEqual(ran, [1, 6, 9])
-
-    def test_an_untracked_path_counts(self):
-        self.assertEqual(gate.changed_paths(), [])
-        (self.root / "new.rs").write_text("")
-        self.assertEqual(gate.changed_paths(), ["new.rs"])
-
-    def test_a_move_out_of_the_crates_counts_both_sides(self):
-        self.change("crates/a.rs", "fn a() {}\n" * 20)
-        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
-        (self.root / "docs").mkdir()
-        git(self.root, "mv", "crates/a.rs", "docs/a.md")
-        git(self.root, "commit", "-q", "-m", "move")
-        self.assertEqual(sorted(gate.changed_paths()), ["crates/a.rs", "docs/a.md"])
-        self.assertFalse(gate.docs_only(gate.changed_paths()))
-
-    def test_no_main_runs_everything(self):
+    def test_no_origin_main_is_a_one_line_error(self):
         git(self.root, "update-ref", "-d", "refs/remotes/origin/main")
-        self.assertIsNone(gate.changed_paths())
+        with self.assertRaisesRegex(SystemExit, r"^gate: no merge base of HEAD with origin/main$"), \
+                mock.patch.object(gate, "checks") as checks:
+            gate.main(["--tier", "milestone"])
+        checks.assert_not_called()
 
-    def test_no_difference_runs_everything(self):
-        ran = []
-        self.run_gate(self.passing(ran=ran))
-        self.assertEqual(ran, [1, 6, 9])
+    def test_the_free_space_is_read_where_the_target_will_be(self):
+        room = types.SimpleNamespace(f_bavail=7, f_frsize=GB_BLOCK)
+        with mock.patch("os.statvfs", return_value=room) as statvfs:
+            self.assertEqual(gate.free_gb(self.root / "target/not/yet"), 7)
+        statvfs.assert_called_once_with(self.root / "target")
 
-    def test_rule_marks_the_list_of_the_design(self):
-        self.assertEqual([n for n, _, _, rust in gate.STATEMENTS if not rust], [6, 7, 9, 12])
-        self.assertEqual([n for n, *_ in gate.STATEMENTS], list(range(1, 13)))
+    def test_a_file_only_touched_is_no_change(self):
+        start = git(self.root, "rev-parse", "HEAD")
+        stat = (self.root / "a.md").stat()
+        os.utime(self.root / "a.md", ns=(stat.st_atime_ns + 10**10, stat.st_mtime_ns + 10**10))
+        self.assertEqual(gate.change.Change.compute(self.root, start).paths, ())
 
-    def test_lints_run_on_a_docs_only_tree(self):
-        """`crates/*/README.md`, `specs/` and `docs/` reach rustc through `include_str!`: a Markdown change can fail clippy."""
-        self.assertFalse(next(skips for _, name, _, skips in gate.STATEMENTS if name == "lints"))
+    def test_a_failing_git_command_is_a_one_line_error(self):
+        with self.assertRaisesRegex(gate.change.GitError, r"^git diff-tree failed: exit \d+$"):
+            gate.change.checked_git(self.root, "diff-tree", "no-such-tree")
 
 
 class RootStatement2Case(RepoCase):
@@ -1123,7 +1100,7 @@ class FwTest(RepoCase):
                     mock.patch.object(gate.docs, "docs_check", return_value=(True, "", "")), \
                     mock.patch.object(gate.invariants, "check", return_value=(True, "", "")), \
                     mock.patch.object(gate, "product_crates", return_value=["sim-a"]):
-                _, _, verdict, _, detail = gate.run_statement((1, "stage", stage, True), [], False)
+                _, _, verdict, _, detail = gate.run_check(1, "stage", lambda log, stage=stage: stage(log, []))
             self.assertEqual((verdict, detail), ("fail", "GroupsError: tools/gate/crate-groups.toml: no [groups.fw-binaries]"))
 
     def test_statement_1_builds_the_host_crates_and_binaries_on_the_host_and_the_firmware_for_the_target(self):

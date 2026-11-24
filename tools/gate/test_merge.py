@@ -221,7 +221,7 @@ class MergeTest(unittest.TestCase):
 class CommandsTest(unittest.TestCase):
     def test_the_commands_of_the_design(self):
         words = {line.split()[1] for line in x.__doc__.splitlines() if line.startswith("  ./x ")}
-        self.assertEqual(words, {"env", "hw", "tools", "cargo", "gate", "merge", "mutants", "plan-check", "regs",
+        self.assertEqual(words, {"env", "hw", "tools", "cargo", "gate", "test-tools", "merge", "mutants", "plan-check", "regs",
                                  "docs-gen", "corpus", "vectors", "bench", "profile", "perf", "perf-baseline"})
 
     def dispatch(self, *argv):
@@ -242,6 +242,22 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(self.dispatch("vectors", "check"), ["cargo", "run", "-q", "-p", "oracle-unicorn", "--bin", "l1", "--", "check"])
         self.assertEqual(self.dispatch("perf-baseline"), ["python3", "-I", str(x.ROOT / "tools/gate/cgprofile.py"), "--write-baseline"])
 
+    def test_a_tool_test_directory_that_times_out_fails_and_the_rest_run(self):
+        argvs = [["uv", "-s", "/a"], ["uv", "-s", "/b"]]
+
+        def run(argv, **kw):
+            self.assertEqual(kw["timeout"], x.TOOL_TEST_TIMEOUT)
+            if argv[-1] == "/a":
+                raise subprocess.TimeoutExpired(argv, kw["timeout"])
+            return subprocess.CompletedProcess(argv, 0)
+
+        err = io.StringIO()
+        with mock.patch.object(x, "tool_test_argvs", return_value=argvs), \
+                mock.patch.object(x.subprocess, "run", side_effect=run) as ran, contextlib.redirect_stderr(err):
+            self.assertEqual(x.test_tools_code([]), 1)
+        self.assertEqual([c.args[0] for c in ran.call_args_list], argvs)
+        self.assertEqual(err.getvalue(), f"test-tools: /a: timeout after {x.TOOL_TEST_TIMEOUT} s\n")
+
     def test_plan_check_runs_on_the_host(self):
         with mock.patch.object(x.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as run, \
                 mock.patch.object(x, "run_in_env_code") as in_env, \
@@ -255,8 +271,6 @@ class CommandsTest(unittest.TestCase):
         for old in ("l1", "status", "full", "warm", "step", "gate-wait"):
             with mock.patch.object(sys, "argv", ["x", old]), self.assertRaisesRegex(SystemExit, "unknown command"):
                 x.main()
-        with mock.patch.object(sys, "argv", ["x", "gate", "fast"]), self.assertRaisesRegex(SystemExit, "unknown command"):
-            x.main()
 
 
 if __name__ == "__main__":
