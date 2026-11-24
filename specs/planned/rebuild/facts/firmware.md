@@ -6,7 +6,7 @@ this file's author (derivation given).
 
 Short names for sources:
 - `HF` = `specs/planned/reactive-state/hardware-facts.md` (repo)
-- `BR` = `tools/bench/README.md`, `PB` = `tools/gate/perf-baseline.json`, `BM` = `docs/benchmarks.md` (repo)
+- `BR` = `legacy/tools/bench/README.md`, `PB` = `tools/gate/perf-baseline.json`, `BM` = `docs/benchmarks.md` (repo)
 - `PS` = `specs/planned/reactive-state/promises.md`, `RS` = `specs/planned/reactive-state/README.md` (repo)
 - `PAT` = the analysis behind HF's catalog, not in the repo, from the reactive-state session's scratchpad:
   `<reactive-state session scratchpad>/periph-tree/patterns.md`
