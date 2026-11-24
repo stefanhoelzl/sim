@@ -1,5 +1,5 @@
 # Feature 4: agents, skills, and the map
-State: in progress
+State: done
 
 Status: design and plan, version 4: read against the code twice (e4d36e79b: one large finding; aa4a22065: none),
 fixed; the human agreed it with the changes D1 to D4. Milestone: milestone-process-tooling.md (specs/planned/rebuild/), feature 4, run by a feature
@@ -7,7 +7,7 @@ lead (R59). Base: `3b0d86548`. No public API (process and tooling). Built from t
 (R48) with R58 and R59 and its how-to, both deleted by task 7 (D5): the process is `specs/process/README.md`.
 
 ## State
-- Next step: task 8 (the lead's ruling: no red gate), then the feature gate again in a clean temporary worktree.
+- Next step: none; feature 4 is done. The feature gate passes at adef7711a (clean, load 20, 484 s).
 - Running agents: none; no worktree of this feature is left.
 - Tasks done: all seven (3: 8783b7877, 1: 4f59e19c7, 5: 8cd2d8b6f, 4: 42edcf53f, 6: 596d3ce73, 2: 80265b918, 7: 87860d20f).
 
@@ -292,3 +292,4 @@ specs/planned/process-tooling/agents-and-map.md`. The feature gate: `--tier feat
 - Read of the three medium fixes (4603fc6a7): accepted, with four small findings fixed in a9bafbf80.
 - Task 8 (bca0daa7f and the review's fix): review 1 medium (one SIGTERM still cut the fake `ch`'s finally short),
   fixed by the fake ignoring SIGTERM like the real `ch`; 20 of 20 runs at load 14; the break check fails.
+- Task 8's fix read: accepted. The feature gate at adef7711a passes, every check.
