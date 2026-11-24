@@ -242,8 +242,8 @@ word, and the feature review finds changes to it in the diff.
 
 ## Backlog
 The backlog holds work no feature has taken: one Markdown file per milestone, `specs/backlog/<milestone>.md`, named
-like the milestone's plan file `specs/planned/rebuild/milestone-<milestone>.md`; `specs/backlog/ideas.md` holds the
-concepts no milestone has taken. The human edits these files directly.
+like the milestone's plan file `specs/planned/rebuild/milestone-<milestone>.md` once that exists;
+`specs/backlog/ideas.md` holds the concepts no milestone has taken. The human edits these files directly.
 
 ```markdown
 # Milestone: soc-boot
@@ -267,8 +267,8 @@ Lazy timer reconciliation for all timer peripherals.
   `FAILED_APPROACHES.md`, both before the feature ends. This covers debt outside the change's scope, divergences
   outside the feature, flaky tests, and advisories.
 - A milestone is done when no topic is left in its file and no feature works on one of its topics.
-- Chip behavior that documents and reference simulators can't settle goes to `specs/hardware/capture-queue.md`; the human
-  decides when to run captures.
+- Chip behavior that documents and reference simulators can't settle goes to `specs/hardware/capture-queue.md`;
+  the human decides when to run captures.
 
 ## The human
 The human agrees the principles once, each feature's public API and `docs/` text, and architecture decisions. The
