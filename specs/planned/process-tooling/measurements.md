@@ -1,6 +1,7 @@
 # Measurements: native builds and the gate
 
-Status: measurements of feature 2 (task 1: before; task 5: after) and of feature 3 (task 8: the gate per tier), for
+Status: measurements of feature 2 (task 1: before; task 5: after), of feature 3 (task 8: the gate per tier), and of
+feature 4 (task 7: the instruction lines each agent loads), for
 [native builds](native-builds.md) and [the gate in tiers](gate-tiers.md). Logs of task 1 are in
 `~/.cache/sim-dev/measure/` (`logs/<row>/`: `cargo.log`, `pre.txt`, `result.txt`, `cg.txt`; `scripts/run.sh`,
 `scripts/pair.sh`).
@@ -164,3 +165,28 @@ task run add nothing. Proposed: a floor of 10 GB for the tree as it is (the meas
 firmware corpus's first case and the tool tests' caches). The 40 GB of GQ2 is about 6 times today's need; it fits
 the root workspace that CoreMark brings, whose dev build alone was 20 GB in legacy (task 1 above), with coverage
 and the props profile on top. So the floor comes back with a measurement when the root workspace's first gate runs.
+
+## Instruction lines per agent (feature 4)
+What each session or agent loads at its start, counted in lines at the feature's base `3b0d86548` and after task 2
+(`80265b918`): before, `CLAUDE.md` (1) imports `AGENTS.md` (32), which imports the process README (311), the coding
+guidelines (241), testing (172), tooling (13), and writing style (102); after, `AGENTS.md` (66) alone, no imports, no
+`CLAUDE.md`. Each agent adds its own file. The user's global `~/.claude/CLAUDE.md` is outside both counts, and the
+skills load on demand. "Read first" is what the agent file names for the agent to read; it is read, not loaded, and
+only the guideline and process files count (not the plan, the design, or `FAILED_APPROACHES.md`, 668 lines, which
+the feature lead, implementer, reviewer, and spike agent name).
+
+| Agent | Loaded before | Loaded after | Read first after |
+|---|---:|---:|---|
+| main session (lead) | 872 | 66 | 312 (the process README, at session start and after a compaction) |
+| feature lead | - (no file) | 118 | 474 (process README 312, coding guidelines 162) |
+| merger | - | 103 | 312 (process README, "The gate") |
+| spike agent | - | 97 | 37 (principles) |
+| test writer | - | 105 | 188 (testing 175, tooling 13) |
+| implementer | 944 | 139 | 350 (coding 162, testing 175, tooling 13) |
+| reviewer | 1 010 | 193 | code 350, tools 13, docs 100, plus the process README 312 where the review needs it |
+| extractor | 935 | 134 | 100 (writing style, "Requirements in EARS") |
+| reconciler | 950 | 156 | 275 (writing style 100, testing 175) |
+| mechanical helper | - | 93 | 100 (writing style) |
+
+Every session loads 806 fewer lines at its start (872 to 66); an implementer 805 fewer (944 to 139), and 455 fewer
+counting what it reads first (944 to 489).
