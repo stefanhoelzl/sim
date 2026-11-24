@@ -48,6 +48,6 @@ frame/docs-tree/     a tree whose .vale.ini switches on its one docs file, docs/
 
 Fixture of the Rust checks tests (test_rust_checks.py, feature 3 task 4), written for them:
 rust-checks/         a root workspace of six crates (the shape of workspace/, plus layer rules every crate keeps) and a
-                     second workspace fw/ outside crates/ and hardware/fw/ (a target-only binary, a host binary, a host
-                     crate, a deny.toml); each with its nextest config, Cargo.lock, and one src/lib.rs per crate that
+                     second workspace fw/ outside crates/ and hardware/fw/ (a target, a target-only binary, a host
+                     binary, a host crate, a deny.toml); each with its nextest config, Cargo.lock, and one src/lib.rs per crate that
                      the invariants scan and the layer rules pass

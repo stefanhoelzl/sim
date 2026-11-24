@@ -1,5 +1,5 @@
-# The second workspace of the Rust checks' tests (test_rust_checks.py), outside `crates/` and `hardware/fw/`: a binary
-# that builds for the target only, a host binary outside coverage, a host crate, a deny.toml, and no platforms or layer
+# The second workspace of the Rust checks' tests (test_rust_checks.py), outside `crates/` and `hardware/fw/`: a target, a
+# binary that builds for it only, a host binary outside coverage, a host crate, a deny.toml, and no platforms or layer
 # rules.
 [workspace]
 resolver = "3"
@@ -13,5 +13,6 @@ edition = "2024"
 fx-proto = { path = "fx-proto" }
 
 [workspace.metadata.gate]
+target = "thumbv8m.main-none-eabihf"
 target-only = ["fx-probe"]
 coverage-exempt = ["fx-probe", "fx-cli"]

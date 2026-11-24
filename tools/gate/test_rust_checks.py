@@ -8,12 +8,15 @@ The interface these tests fix, built against by the implementer:
 `tools/gate/checks/rust.py`, a module of the registry (gate.checks):
 - `ROOT`: a module global, the repository checked (a pathlib.Path); `covers` and `run` read it when they're called,
   and tests patch it.
-- `TARGET_TRIPLE`: the triple the `target-only` binaries of every workspace build and lint for
-  (`thumbv8m.main-none-eabihf`); the workspace data names no triple.
+- The triple the `target-only` binaries of a workspace build and lint for is the workspace data's `target` key
+  (`[workspace.metadata.gate] target`, a string; task 3's schema); the module names no triple. A workspace with
+  `target-only` binaries and no `target` is a one-line error naming its manifest (`fw/Cargo.toml: ...`): the check
+  fails with it, by its detail or an exception (the frame fails a check whose `covers` or `run` raises).
 - `CHECKS`: one `change.Check` per row, with today's names and statements: `build` 1 (build and type-check),
   `tests` 2 (property and compile tests), `coverage` 4 (unit tests and coverage), `lints` 7 (fmt, clippy, the
   guideline lints), `layers` 8 (crate dependency rules), `doctests` 9, `licenses` 10 (licenses and duplicates),
-  `unused-deps` 11.
+  `unused-deps` 11. Task 4 removes the statements these replace from checks/legacy_wrapped.py, so each name is
+  registered exactly once in `gate.checks()`.
 - Each check covers every workspace of `workspace.discover(ROOT)` that has members (`workspace.load(ROOT, ws_dir)`);
   its touched crates are `change.crates_of(ws, change.paths)`. With no such workspace every check returns
   `Skip("no workspace")` at every tier. A check that has nothing to run in any workspace returns a `Skip` with its
@@ -21,7 +24,7 @@ The interface these tests fix, built against by the implementer:
   each to its end, and fails with a nonempty detail when one failed. `covers` runs no command.
 - The crates each check selects, per workspace ("host crates" are the members outside `target_only`, "tested
   crates" the members outside `coverage_exempt`, which have no tests and no doctests):
-  - `build`: at every tier, the host crates on the host and the `target_only` crates with `--target TARGET_TRIPLE`;
+  - `build`: at every tier, the host crates on the host and the `target_only` crates with `--target <target>`;
     at the feature and milestone tiers also one type-check (`cargo check` or `cargo clippy`) per triple of the
     workspace's `platforms`, with `--target <triple>`; at the task tier no type-check;
   - `tests`: the tested crates among the touched ones at the task tier, all tested crates at the other tiers; one
@@ -32,12 +35,12 @@ The interface these tests fix, built against by the implementer:
     failure's detail names the first file below 100 % by its path relative to ROOT. The report is the JSON that
     `cargo llvm-cov` writes to its `--output-path` (`--json --summary-only`, as today);
   - `lints`: at every tier `cargo fmt` with `--check` per workspace, `cargo clippy` over the host crates and over the
-    `target_only` crates with `--target TARGET_TRIPLE`, and the invariants scan (invariants.py) over the whole tree,
+    `target_only` crates with `--target <target>`, and the invariants scan (invariants.py) over the whole tree,
     its source directories, manifests, and docs taken from the workspace data (each workspace's member directories
     and manifests), not from fixed paths;
   - `layers`: at every tier, each workspace's `layers` data checked against its members and their dependencies from
     the manifests (tools/layers/check.py's rules: allowed edges, harness-only, `forbid(unsafe_code)`, `__private`);
-    a workspace without `layers` data is left out;
+    a workspace without `layers` data is not checked, and the detail holds `skipped: no layers` for it;
   - `doctests`: `cargo test --doc` of the tested crates among the touched ones at the task tier, all at the other
     tiers;
   - `licenses`: `cargo deny check licenses bans` in each workspace that has a `deny.toml`; at the task tier only in a
@@ -57,8 +60,8 @@ The interface these tests fix, built against by the implementer:
 - Every file a check writes lies below `ROOT/target` or next to the log file `run` is given.
 
 The fixture testdata/rust-checks/ holds two workspaces, the root one (six crates; platforms, a binary outside coverage,
-layer rules) and fw/ (a target-only binary, a host binary, a host crate, a deny.toml). Each test copies it into a
-temporary git repository and puts a fake `cargo` first on PATH, which records each call (its arguments, working
+layer rules) and fw/ (a target, a target-only binary, a host binary, a host crate, a deny.toml). Each test copies it
+into a temporary git repository and puts a fake `cargo` first on PATH, which records each call (its arguments, working
 directory, and CARGO_TARGET_DIR), writes the coverage report the test chose to every `--output-path`, and exits 1
 when its arguments hold the test's chosen word, else 0; nothing builds. Run with
 `./x test-tools tools/gate/test_rust_checks.py`."""
@@ -80,6 +83,7 @@ ROOT_TESTED = set(ROOT_CRATES) - {"fx-tool"}  # outside coverage-exempt
 FW_TESTED = {"fx-proto"}
 PLATFORMS = ("x86_64-pc-windows-msvc", "aarch64-apple-darwin")  # the root workspace's
 IO_TOUCHED = {"fx-io", "fx-app", "fx-app-bench"}  # crates_of a change to fx-io: it and its dependents
+FW_TARGET = "thumbv8m.main-none-eabihf"  # fw's `target` in the fixture's data
 BUILDING = {"build", "check", "clippy", "nextest", "llvm-cov", "test", "clean"}
 
 FAKE_CARGO = """\
@@ -263,6 +267,14 @@ class RegistryTest(RustChecks):
             shutil.rmtree(self.root)
             shutil.copytree(FIXTURE, self.root)
 
+    def test_each_rust_check_is_registered_once(self):
+        import gate
+        names = [c.name for c in gate.checks()]
+        for name, statement in NAMES.items():
+            with self.subTest(check=name):
+                self.assertEqual(names.count(name), 1)
+                self.assertEqual([c.statement for c in gate.checks() if c.name == name], [statement])
+
     def test_native_settings_workspace_directory_manifest_path_and_target_native(self):
         for name in NAMES:
             self.passes(name, "milestone", "Cargo.toml", "fw/Cargo.toml")
@@ -300,7 +312,7 @@ class BuildTest(RustChecks):
         self.assertEqual(self.union(host, ROOT_CRATES), set(ROOT_CRATES))
         fw_host = [c for c in self.calls("fw", "build") if not self.targets(c)]
         self.assertEqual(self.union(fw_host, FW_CRATES), {"fx-proto", "fx-cli"})
-        fw_target = [c for c in self.calls("fw", "build") if self.targets(c) == [self.rust.TARGET_TRIPLE]]
+        fw_target = [c for c in self.calls("fw", "build") if self.targets(c) == [FW_TARGET]]
         self.assertEqual(self.union(fw_target, FW_CRATES), {"fx-probe"})
         self.assertFalse([c for c in self.calls() if set(self.targets(c)) & set(PLATFORMS)])
 
@@ -313,6 +325,23 @@ class BuildTest(RustChecks):
                     self.assertTrue(checks, f"no type-check for {triple}")
                     self.assertTrue(all(subcommand(c["argv"]) in ("check", "clippy") for c in checks))
                 self.assertFalse([c for c in self.calls("fw") if set(self.targets(c)) & set(PLATFORMS)])
+
+
+    def test_target_only_binaries_without_a_target_are_an_error_naming_the_manifest(self):
+        manifest = self.root / "fw/Cargo.toml"
+        text = manifest.read_text()
+        self.assertIn(f'target = "{FW_TARGET}"\n', text)
+        manifest.write_text(text.replace(f'target = "{FW_TARGET}"\n', ""))
+        try:
+            spec = self.covers("build", "task", "fw/fx-proto/src/lib.rs")
+            self.assertNotIsInstance(spec, change.Skip)
+            self.record.unlink(missing_ok=True)
+            ok, detail = spec(self.logs / "01-build.log")
+        except Exception as e:  # noqa: BLE001  (the frame fails a check whose covers or run raises)
+            ok, detail = False, str(e)
+        self.assertFalse(ok)
+        self.assertEqual(len(detail.splitlines()), 1, detail)
+        self.assertIn("fw/Cargo.toml", detail)
 
 
 class TestsTest(RustChecks):
@@ -394,7 +423,7 @@ class LintsTest(RustChecks):
         self.assertEqual(self.union(root_clippy, ROOT_CRATES), set(ROOT_CRATES))
         fw_host = [c for c in self.calls("fw", "clippy") if not self.targets(c)]
         self.assertEqual(self.union(fw_host, FW_CRATES), {"fx-proto", "fx-cli"})
-        fw_target = [c for c in self.calls("fw", "clippy") if self.targets(c) == [self.rust.TARGET_TRIPLE]]
+        fw_target = [c for c in self.calls("fw", "clippy") if self.targets(c) == [FW_TARGET]]
         self.assertEqual(self.union(fw_target, FW_CRATES), {"fx-probe"})
 
     def test_the_invariants_scan_reads_the_whole_tree_by_the_workspace_data(self):
@@ -418,7 +447,9 @@ class LayersTest(RustChecks):
     def test_each_workspace_with_layer_rules_is_checked_at_every_tier(self):
         for tier in TIERS:
             with self.subTest(tier=tier):
-                self.passes("layers", tier, "fw/fx-proto/src/lib.rs")
+                ok, detail = self.run_check("layers", tier, "fw/fx-proto/src/lib.rs")
+                self.assertTrue(ok, detail)
+                self.assertIn("skipped: no layers", detail, "fw has no layer rules")
 
     def test_an_edge_the_workspace_data_doesnt_allow_fails(self):
         self.write("crates/fx-lone/Cargo.toml", textwrap.dedent("""\
