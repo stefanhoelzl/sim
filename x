@@ -13,6 +13,8 @@
                                        the checks that must hold for a tree to land, natively in the scope of
                                        ./x cargo; target/gate-summary.txt
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
+  ./x hook stop                        the Claude Code stop hook (tools/hooks/hooks.py): its input on stdin, its
+                                       decision on stdout; .claude/settings.json runs it
   ./x merge MILESTONE_FILE             under the CodeHydra lock main-merge: bring origin/main in, run the gate's
                                        milestone tier with --plan MILESTONE_FILE on that exact commit, and push it
                                        to main as a fast-forward
@@ -1147,6 +1149,19 @@ def perf_baseline_run():
     cgprofile.main(["--write-baseline"])
 
 
+def hook_code(rest):
+    """`./x hook NAME`: tools/hooks/hooks.py in this process, the hook input on stdin (undecodable bytes replaced, so
+    the hook fails open on them); its outputs, and its exit code."""
+    sys.path.insert(0, str(ROOT / "tools/hooks"))
+    import hooks  # noqa: E402 (loaded when used)
+    code, out, err = hooks.run(rest, sys.stdin.buffer.read().decode(errors="replace"))
+    with contextlib.suppress(BrokenPipeError):
+        sys.stderr.write(err)
+        sys.stdout.write(out)
+        sys.stdout.flush()
+    return code
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
@@ -1185,6 +1200,8 @@ def main():
         sys.exit(gate_code(rest))
     elif cmd == "test-tools":
         sys.exit(test_tools_code(rest))
+    elif cmd == "hook":
+        sys.exit(hook_code(rest))
     elif cmd == "merge":
         sys.exit(merge_code(rest))
     elif cmd == MERGE_STEP and len(rest) == 1:

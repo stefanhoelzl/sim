@@ -4,5 +4,27 @@
       "Bash(./x *)",
       "Bash(./x)"
     ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/x hook stop || true"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/x hook stop || true"
+          }
+        ]
+      }
+    ]
   }
 }
