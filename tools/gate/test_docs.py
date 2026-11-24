@@ -99,8 +99,8 @@ class Repo:
 
 class ScopeTest(unittest.TestCase):
     def test_D1_docs_files_are_a_positive_list(self):
-        outside = ["specs/other/a.md", "ops/a.md", "sources/a.md", "tools/gate/testdata/a.md", "FAILED_APPROACHES.md",
-                   "legacy/bench/x.md", "CLAUDE.md"]
+        outside = ["specs/other/a.md", "specs/backlog/a.md", "specs/hardware/a.md", "specs/hardware/a/b.md", "sources/a.md",
+                   "tools/gate/testdata/a.md", "FAILED_APPROACHES.md", "legacy/bench/x.md", "CLAUDE.md"]
         inside = ["docs/a.md", "specs/glossary.md", ".claude/skills/s/SKILL.md", "AGENTS.md"]
         self.assertEqual([p for p in outside + inside if docs.is_docs_file(p)], inside)
 
@@ -177,7 +177,7 @@ class ScopeTest(unittest.TestCase):
     def test_D73b_every_docs_file_needs_exactly_one_section(self):
         vale = "[docs/**/*.md]\nBasedOnStyles =\n[{docs/a.md,specs/*.md}]\nBasedOnStyles =\n[formats]\nmdx = md\n"
         files = {".vale.ini": vale, "docs/a.md": "a\n", "docs/b.md": "b\n", "specs/c.md": "c\n",
-                 "crates/x/src/d.md": "d\n", "ops/e.md": "not a docs file\n"}
+                 "crates/x/src/d.md": "d\n", "specs/backlog/e.md": "not a docs file\n"}
         repo = Repo(self, files)
         ok, detail, log = repo.check()
         self.assertFalse(ok)
@@ -374,6 +374,64 @@ class LinkTest(unittest.TestCase):
         out = [f for f in real_check(vale=vale).findings if " link " in f]
         self.assertEqual(out, [])
         self.assertIn("(execution.md#", (REAL / "specs/architecture/threading.md").read_text())  # was #hybrid at 5ab7fdef
+
+
+class LinkScopeTest(unittest.TestCase):
+    """The link check's scope (specs/planned/process-tooling/cleanup.md, Q5 (a), D2): every Markdown file `LINK_GLOBS`
+    matches has its links checked, docs file or not, such as the backlog (specs/backlog/) and specs/hardware/**; those
+    that aren't docs files stay out of the README, section, diagram, length, and Vale checks."""
+
+    VALE = "[{docs/**/*.md,specs/**/*.md}]\nBasedOnStyles = Google, Sim\n"  # its glob switches on the non-docs files too
+    DOCS = {"specs/README.md": "# Specs\n\n- [glossary](glossary.md)\n", "specs/glossary.md": "# Glossary\n\n## Hybrid\n"}
+    LONG = "line\n" * 401
+    DIAGRAM = f"{FENCE}text\n→\n{FENCE}\n"
+
+    def repo(self, files):
+        return Repo(self, {".vale.ini": self.VALE, **self.DOCS, **files})
+
+    def test_broken_links_outside_the_docs_files_fail_the_link_check(self):
+        repo = self.repo({
+            "specs/backlog/x.md": "# X\n\n[ok](../glossary.md#hybrid), [bad](gone.md)\n",
+            "specs/hardware/x.md": "# Hardware\n\n[bad](../gone.md) [bad heading](../glossary.md#nope)\n",
+            "specs/hardware/a/b.md": "[ok](../x.md#hardware) [bad](c.md) [bad heading](../x.md#nope)\n",
+            "sources/x.md": "[outside LINK_GLOBS](gone.md)\n", "FAILED_APPROACHES.md": "[outside LINK_GLOBS](gone.md)\n",
+            "hardware/README.md": "[outside LINK_GLOBS](gone.md)\n"})
+        expected = ["specs/backlog/x.md:3: link gone.md: no such file",
+                    "specs/hardware/a/b.md:1: link c.md: no such file",
+                    "specs/hardware/a/b.md:1: link ../x.md#nope: no heading '#nope' in x.md",
+                    "specs/hardware/x.md:3: link ../gone.md: no such file",
+                    "specs/hardware/x.md:3: link ../glossary.md#nope: no heading '#nope' in glossary.md"]
+        for kinds in (docs.KINDS, frozenset({"links"})):
+            ok, detail, log = docs.docs_check(str(repo.root), kinds, LOG)
+            self.assertFalse(ok, kinds)
+            self.assertEqual(sorted(log.splitlines()), sorted(expected), kinds)
+            self.assertIn("5 findings: specs/", detail)
+
+    def test_valid_links_outside_the_docs_files_pass(self):
+        repo = self.repo({"specs/backlog/x.md": "# X\n\n[ok](../glossary.md#hybrid) [up](../README.md)\n",
+                          "specs/hardware/x.md": "# Hardware\n\n[ok](a/b.md) [ok](../backlog/x.md#x)\n",
+                          "specs/hardware/a/b.md": "[ok](../x.md#hardware) [dir](../)\n"})
+        self.assertEqual(docs.docs_check(str(repo.root), docs.KINDS, LOG), (True, "", "no finding"))
+
+    def test_files_outside_the_docs_files_get_no_other_docs_check(self):
+        """No README in their directories, no section of .vale.ini, no diagram check, no length warning, no Vale, though
+        the .vale.ini glob switches them on; a broken link in them is the only finding."""
+        body = f"# X\n\n{self.DIAGRAM}\n{self.LONG}"
+        repo = self.repo({"specs/backlog/x.md": body, "specs/hardware/x.md": body, "specs/hardware/a/b.md": body})
+        self.assertEqual(docs.docs_check(str(repo.root), docs.KINDS, LOG), (True, "", "no finding"))
+        for kinds in (frozenset({"readme"}), frozenset({"diagrams"})):
+            self.assertEqual(docs.docs_check(str(repo.root), kinds, LOG), (True, "", "no finding"), kinds)
+        self.assertEqual(docs.vale_files(str(repo.root)), ["specs/README.md", "specs/glossary.md"])
+        for path in ("specs/backlog/x.md", "specs/hardware/x.md", "specs/hardware/a/b.md"):
+            self.assertFalse(docs.is_docs_file(path), path)
+            self.assertTrue(docs.Switch(self.VALE).on(path), path)
+        # the same checks still see a docs file beside them (the fixture can fail)
+        repo.write({"specs/glossary.md": f"# Glossary\n\n{self.DIAGRAM}\n{self.LONG}", "specs/z.md": "z\n"})
+        ok, _, log = docs.docs_check(str(repo.root), docs.KINDS, LOG)
+        self.assertFalse(ok)
+        self.assertEqual(sorted(log.splitlines()),
+                         ["specs/README.md: z.md not listed", "specs/glossary.md:4:1: U+2192 '→' not allowed in a diagram",
+                          "warning specs/glossary.md: 407 lines (split above about 400)"])
 
 
 # ---------------------------------------------------------------- length

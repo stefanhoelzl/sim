@@ -13,7 +13,7 @@ a failing `detail` is one line naming the first finding.
 
 | name | statement | covers |
 |---|---|---|
-| `links` | 9 | every tier, the whole worktree (HEAD, uncommitted and untracked files): every link of every Markdown file in the link check's scope (`docs.LINK_GLOBS` or switched on), since a changed heading breaks links in files the change doesn't touch |
+| `links` | 9 | every tier, the whole worktree (HEAD, uncommitted and untracked files): every link of every Markdown file in the link check's scope (every Markdown file `docs.LINK_GLOBS` matches, docs file or not, and every switched-on docs file), since a changed heading breaks links in files the change doesn't touch |
 | `readme` | 9 | every tier, the whole worktree: the README index of every switched-on docs directory (`docs.readme_findings`) |
 | `diagrams` | 9 | every tier, the whole worktree: the characters of every `text` block (`docs.diagram_findings`) |
 | `vale` | 12 | task and feature: the switched-on docs files (`docs.vale_files(ROOT)`) among `change.docs`, or all of them when `change.paths` holds `.vale.ini` or a path under `styles/`; milestone: all of them. No file to check: `Skip` |
