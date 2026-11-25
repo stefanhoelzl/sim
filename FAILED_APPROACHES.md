@@ -307,6 +307,11 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   not the cap); `unwind_info` false (no effect); `preserve_frame_pointers` false (impossible with tail-call
   chaining). Compile cost came from the CLIF volume emitted, not the settings. (A-code-expansion,
   specs/archive/reviews/2026-10-25-code-expansion.md at 922dd838)
+- [jit] **A block tier without register allocation across instructions.** The same backend as the handler tier,
+  parameters folded, guest registers and flags in memory: 8.9 to 19.8 host instructions per guest cycle against
+  the handlers' 10.5 to 24.8 (15 to 36 % better) at 113 k Ir per block, a break-even of 1 200 to 2 000
+  executions. A block tier comes only with allocation across instructions and regions (R74). Source:
+  spikes/handlers.md.
 - [jit] **Wasm as the IR on Wasmtime.** Guest units as wasm functions, compiled by Winch, Cranelift, or Pulley: Cranelift's code
   runs at 5.1 to 6.5 host instructions per guest cycle on compute kernels, but a unit costs 1.65 to 2.56 M Ir to
   compile on Winch and 6.9 to 7.6 M on Cranelift (own backend 57 k), mostly a fixed cost per wasm function (an

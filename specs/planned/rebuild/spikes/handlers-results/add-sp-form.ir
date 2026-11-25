@@ -1,0 +1,126 @@
+[
+    Param {
+        dst: Temp(
+            0,
+        ),
+        index: 0,
+        value: 28,
+    },
+    Param {
+        dst: Temp(
+            1,
+        ),
+        index: 1,
+        value: 13,
+    },
+    GetAt {
+        dst: Temp(
+            2,
+        ),
+        index: Temp(
+            1,
+        ),
+    },
+    Binary {
+        op: Add,
+        dst: Temp(
+            3,
+        ),
+        a: Temp(
+            2,
+        ),
+        b: Temp(
+            0,
+        ),
+    },
+    Binary {
+        op: LtU,
+        dst: Temp(
+            4,
+        ),
+        a: Temp(
+            3,
+        ),
+        b: Temp(
+            2,
+        ),
+    },
+    Binary {
+        op: Xor,
+        dst: Temp(
+            5,
+        ),
+        a: Temp(
+            2,
+        ),
+        b: Temp(
+            3,
+        ),
+    },
+    Binary {
+        op: Xor,
+        dst: Temp(
+            6,
+        ),
+        a: Temp(
+            0,
+        ),
+        b: Temp(
+            3,
+        ),
+    },
+    Binary {
+        op: And,
+        dst: Temp(
+            7,
+        ),
+        a: Temp(
+            5,
+        ),
+        b: Temp(
+            6,
+        ),
+    },
+    Const {
+        dst: Temp(
+            8,
+        ),
+        value: 31,
+    },
+    Binary {
+        op: Lshr,
+        dst: Temp(
+            9,
+        ),
+        a: Temp(
+            7,
+        ),
+        b: Temp(
+            8,
+        ),
+    },
+    Const {
+        dst: Temp(
+            10,
+        ),
+        value: 4294967292,
+    },
+    Binary {
+        op: And,
+        dst: Temp(
+            11,
+        ),
+        a: Temp(
+            3,
+        ),
+        b: Temp(
+            10,
+        ),
+    },
+    Set {
+        slot: Sp,
+        src: Temp(
+            11,
+        ),
+    },
+]

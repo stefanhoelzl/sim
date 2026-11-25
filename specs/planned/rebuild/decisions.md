@@ -9,9 +9,9 @@
 - Open questions for the human: none; the merge into main waits for the human (MT-Q1).
 - Next step (R66, R70): the milestone cortex-m-core is done, eight features on re-write
   (specs/planned/cortex-m-core/README.md); the human merges it into main and picks the next milestone. Open for the
-  human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container. Feature 9 (the
-  interpreter's speed, interpreter-speed.md) is paused (R72): its author's uncommitted tests wait in its worktree;
-  the human decides whether it resumes, narrows to the folding, or yields to the JIT milestone.
+  human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container. The next milestone (R74):
+  the handler tier on our own x86-64 backend replaces the interpreter, designed with the human from
+  spikes/handlers.md.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
@@ -863,6 +863,25 @@
   call (the handler's state baked in, the budget and pinned registers callee-saved, a typed entry per handler, its
   fields read and written declared rather than tracked, plain register semantics emitted as IR) is estimated at 30
   to 50. The first peripheral milestone designs it.
+
+- R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an
+  interpreter and a JIT). The handlers spike (spikes/handlers.md, study/rebuild-handlers 6eed38243): the ISA's one
+  lowering emits parameter holes for the fields it doesn't branch on (register numbers, immediates) and register
+  access by a run-time index; the form key is the holed IR; our own backend compiles a handler per form at its first
+  use (about 19 k Ir, 3 k per instance), and the handlers run as threaded code. 393 forms cover the 20 benchmarks
+  (1 019 the whole T32 space outside IT blocks); 10.5 to 24.8 host instructions per guest cycle against the
+  interpreter's 144 to 336, exact on all 20 benchmarks and the conformance suite with slicing. Decided:
+  1. The handler tier replaces the interpreter, which is deleted; the backend is the only evaluator of the IR, and
+     the conformance suite's reference evaluator stays the test oracle.
+  2. For now only the handler tier; a block tier may come later, and only with register and flag allocation across
+     instructions and regions (the spike's block tier without them gained 15 to 36 % at 113 k Ir per block, a
+     break-even of 1 200 to 2 000 executions against the handlers; FAILED_APPROACHES.md).
+  3. The parameter contract between ISA and backend (holes, register access by index, one instruction's form and
+     its values, the key's slots) is the direction; its API is agreed in the milestone's design note.
+  4. The encoder stays dynasm-rs (x86-64 and aarch64); our own encoder is measured only if a block tier makes
+     compile cost matter.
+  5. Feature 9 of cortex-m-core (the interpreter's speed) is dropped: its note, its row, and its author's worktree
+     are deleted; the interpreter it would have sped up goes.
 
 ## Open
 None.

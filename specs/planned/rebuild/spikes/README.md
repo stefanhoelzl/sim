@@ -15,3 +15,4 @@ the branch and its tip commit.
 - [dma.md](dma.md): DMA as declared transfers against the RAM fast path, beats to peripherals, arbitration (`study/rebuild-dma`, tip `9c8b48276`)
 - [core.md](core.md): the framework core on the bench board: operation record, timelines, triggers, delivery, agenda, transfers (`study/rebuild-core`, tip `dc9ea92fb`)
 - [wasm.md](wasm.md): guest units as wasm on Wasmtime (Winch, Cranelift, Pulley), a Rust model inlined into guest code (`study/rebuild-wasm`, tip `c62a43ef6`)
+- [handlers.md](handlers.md): one evaluator of the IR: handlers per instruction form (threaded) and blocks on one x86-64 backend (`study/rebuild-handlers`, tip `6eed38243`)
