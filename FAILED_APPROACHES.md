@@ -307,6 +307,12 @@ Evidence: an `A-...` name or a phase name is the legacy item the lesson comes fr
   not the cap); `unwind_info` false (no effect); `preserve_frame_pointers` false (impossible with tail-call
   chaining). Compile cost came from the CLIF volume emitted, not the settings. (A-code-expansion,
   specs/archive/reviews/2026-10-25-code-expansion.md at 922dd838)
+- [jit] **Wasm as the IR on Wasmtime.** Guest units as wasm functions, compiled by Winch, Cranelift, or Pulley: Cranelift's code
+  runs at 5.1 to 6.5 host instructions per guest cycle on compute kernels, but a unit costs 1.65 to 2.56 M Ir to
+  compile on Winch and 6.9 to 7.6 M on Cranelift (own backend 57 k), mostly a fixed cost per wasm function (an
+  entry trampoline per table entry, compiled by Cranelift even under Winch); break-even 800 to 3 100 executions per
+  unit against 41 to 94. Winch's code is 3.5 to 5 times slower than Cranelift's. Out (R72). Source:
+  spikes/wasm.md; decisions.md R72.
 - [jit] **Cranelift as the JIT backend.** Compile cost 1.07 M Ir per block (regalloc2 alone 482 k) against 59 k for
   a 2.5 k-line own backend, whose code was also 2.5 to 6 % faster on compute rows; Cranelift is out (R29). Source:
   spikes/backend.md:239, :300-302; decisions.md:96-103, :177-180.

@@ -1,0 +1,48 @@
+== winch
+bucket 2: 64 units, 95 guest instructions
+bucket 5: 81 units, 303 guest instructions
+bucket 10: 64 units, 490 guest instructions
+bucket 20: 49 units, 735 guest instructions
+bucket 64: 35 units, 1240 guest instructions
+all: 293 units, 2863 guest instructions
+2,345,963,659 (94.71%)  compile_cost::compile::<20>
+  746,577,917 (30.14%)  compile_cost::batch::<1>
+  507,145,465 (20.47%)  compile_cost::batch::<8>
+  477,533,758 (19.28%)  compile_cost::batch::<64>
+  173,137,410 ( 6.99%)  compile_cost::bucket::<5>
+  156,031,176 ( 6.30%)  compile_cost::bucket::<10>
+  146,741,929 ( 5.92%)  compile_cost::bucket::<64>
+  144,591,304 ( 5.84%)  compile_cost::bucket::<20>
+  125,284,931 ( 5.06%)  compile_cost::bucket::<2>
+   41,987,109 ( 1.70%)  compile_cost::xlate::<64>
+   31,374,684 ( 1.27%)  compile_cost::xlate::<1>
+   30,969,882 ( 1.25%)  compile_cost::xlate::<8>
+    7,872,609 ( 0.32%)  compile_cost::xlate::<20>
+    6,244,898 ( 0.25%)  compile_cost::inst::<20>
+    6,059,884 ( 0.24%)  compile_cost::xlate::<10>
+    4,399,714 ( 0.18%)  compile_cost::xlate::<5>
+    1,882,860 ( 0.08%)  compile_cost::xlate::<2>
+== cranelift
+bucket 2: 64 units, 95 guest instructions
+bucket 5: 81 units, 303 guest instructions
+bucket 10: 64 units, 490 guest instructions
+bucket 20: 49 units, 735 guest instructions
+bucket 64: 35 units, 1240 guest instructions
+all: 293 units, 2863 guest instructions
+8,334,433,599 (98.44%)  compile_cost::compile::<20>
+2,213,730,021 (26.15%)  compile_cost::batch::<1>
+2,032,501,678 (24.01%)  compile_cost::batch::<8>
+2,007,512,835 (23.71%)  compile_cost::batch::<64>
+  757,798,463 ( 8.95%)  compile_cost::bucket::<64>
+  521,755,244 ( 6.16%)  compile_cost::bucket::<20>
+  403,043,405 ( 4.76%)  compile_cost::bucket::<10>
+  344,304,268 ( 4.07%)  compile_cost::bucket::<5>
+  186,037,190 ( 2.20%)  compile_cost::bucket::<2>
+   42,069,976 ( 0.50%)  compile_cost::xlate::<64>
+   32,150,190 ( 0.38%)  compile_cost::xlate::<1>
+   30,998,951 ( 0.37%)  compile_cost::xlate::<8>
+    7,934,662 ( 0.09%)  compile_cost::xlate::<20>
+    6,285,838 ( 0.07%)  compile_cost::inst::<20>
+    6,133,047 ( 0.07%)  compile_cost::xlate::<10>
+    4,491,378 ( 0.05%)  compile_cost::xlate::<5>
+    1,903,081 ( 0.02%)  compile_cost::xlate::<2>

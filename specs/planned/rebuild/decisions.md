@@ -9,7 +9,9 @@
 - Open questions for the human: none; the merge into main waits for the human (MT-Q1).
 - Next step (R66, R70): the milestone cortex-m-core is done, eight features on re-write
   (specs/planned/cortex-m-core/README.md); the human merges it into main and picks the next milestone. Open for the
-  human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container.
+  human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container. Feature 9 (the
+  interpreter's speed, interpreter-speed.md) is paused (R72): its author's uncommitted tests wait in its worktree;
+  the human decides whether it resumes, narrows to the folding, or yields to the JIT milestone.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
@@ -844,6 +846,23 @@
   characters; the feature and decision ids in a `Refs:` trailer), in the process README "Commit messages"; the
   milestone's nine commits on re-write were re-titled before the merge (contents unchanged; the citation
   e943be7ce became 13e771fc7, the same feature 5 commit re-titled).
+
+- R72 (human, 2026-11-25): wasm as the IR with Wasmtime (Pulley, Winch, Cranelift) is out; R29 stays (our own
+  backend per host). The human paused feature 9 to look for an approach the rebuild hadn't seen: one IR for the
+  interpreter and the JIT, model code compiled into it. The lead's web research first proposed copy-and-patch and
+  Cranelift without checking this log (both out by R29); then the wasm spike (spikes/wasm.md, study/rebuild-wasm
+  c62a43ef6): Cranelift's code runs at 5.1 to 6.5 host instructions per guest cycle on the compute kernels (legacy
+  5.3), Winch 3.5 to 5 times slower, Pulley 10 to 16; but a unit costs 1.65 to 2.56 M host instructions to compile
+  on Winch and 6.9 to 7.6 M on Cranelift against 57 k for our own backend, mostly a fixed cost per wasm function
+  inside Wasmtime, so compiling pays off after 800 to 3 100 executions instead of 41 to 94. FAILED_APPROACHES.md
+  records it.
+
+- R73 (human, 2026-11-25): calls into model code are made as cheap as possible and rarely needed; inlining model code
+  into guest code is no goal. The wasm spike inlined a Rust timer compiled to wasm (33 host instructions per acting
+  write, 65 called) against 291 measured by the mmio spike, most of which is framework bookkeeping; a direct native
+  call (the handler's state baked in, the budget and pinned registers callee-saved, a typed entry per handler, its
+  fields read and written declared rather than tracked, plain register semantics emitted as IR) is estimated at 30
+  to 50. The first peripheral milestone designs it.
 
 ## Open
 None.

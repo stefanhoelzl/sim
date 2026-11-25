@@ -1,0 +1,1502 @@
+Unit {
+    instructions: [
+        Instruction {
+            header: Header {
+                addr: 134218628,
+                len: 2,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: R4,
+                },
+                Get {
+                    dst: Temp(
+                        1,
+                    ),
+                    slot: R0,
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        2,
+                    ),
+                    a: Temp(
+                        1,
+                    ),
+                    b: Temp(
+                        0,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        3,
+                    ),
+                    value: 31,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        2,
+                    ),
+                    b: Temp(
+                        3,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        5,
+                    ),
+                    value: 0,
+                },
+                Binary {
+                    op: Eq,
+                    dst: Temp(
+                        6,
+                    ),
+                    a: Temp(
+                        2,
+                    ),
+                    b: Temp(
+                        5,
+                    ),
+                },
+                Set {
+                    slot: N,
+                    src: Temp(
+                        4,
+                    ),
+                },
+                Set {
+                    slot: Z,
+                    src: Temp(
+                        6,
+                    ),
+                },
+                Set {
+                    slot: R0,
+                    src: Temp(
+                        2,
+                    ),
+                },
+            ],
+            temps: 7,
+            falls_into: Some(
+                1,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218630,
+                len: 2,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: R0,
+                },
+                Const {
+                    dst: Temp(
+                        1,
+                    ),
+                    value: 0,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        2,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        3,
+                    ),
+                    value: 0,
+                },
+                Binary {
+                    op: Sub,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        3,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Binary {
+                    op: Shl,
+                    dst: Temp(
+                        5,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        4,
+                    ),
+                },
+                Binary {
+                    op: Or,
+                    dst: Temp(
+                        6,
+                    ),
+                    a: Temp(
+                        2,
+                    ),
+                    b: Temp(
+                        5,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        7,
+                    ),
+                    value: 24,
+                },
+                Binary {
+                    op: Shl,
+                    dst: Temp(
+                        8,
+                    ),
+                    a: Temp(
+                        6,
+                    ),
+                    b: Temp(
+                        7,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        9,
+                    ),
+                    value: 24,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        10,
+                    ),
+                    a: Temp(
+                        8,
+                    ),
+                    b: Temp(
+                        9,
+                    ),
+                },
+                Set {
+                    slot: R0,
+                    src: Temp(
+                        10,
+                    ),
+                },
+            ],
+            temps: 11,
+            falls_into: Some(
+                2,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218632,
+                len: 4,
+                cost: Cycles1(
+                    2,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: R6,
+                },
+                Get {
+                    dst: Temp(
+                        1,
+                    ),
+                    slot: R0,
+                },
+                Const {
+                    dst: Temp(
+                        2,
+                    ),
+                    value: 2,
+                },
+                Binary {
+                    op: Shl,
+                    dst: Temp(
+                        3,
+                    ),
+                    a: Temp(
+                        1,
+                    ),
+                    b: Temp(
+                        2,
+                    ),
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        3,
+                    ),
+                },
+                Load {
+                    dst: Temp(
+                        5,
+                    ),
+                    addr: Temp(
+                        4,
+                    ),
+                    width: W32,
+                    extend: Zero,
+                    align: Any,
+                },
+                Set {
+                    slot: R3,
+                    src: Temp(
+                        5,
+                    ),
+                },
+            ],
+            temps: 6,
+            falls_into: Some(
+                3,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218636,
+                len: 2,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Const {
+                    dst: Temp(
+                        0,
+                    ),
+                    value: 1,
+                },
+                Get {
+                    dst: Temp(
+                        1,
+                    ),
+                    slot: R5,
+                },
+                Const {
+                    dst: Temp(
+                        2,
+                    ),
+                    value: 4294967295,
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        3,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        2,
+                    ),
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        1,
+                    ),
+                    b: Temp(
+                        3,
+                    ),
+                },
+                Binary {
+                    op: LtU,
+                    dst: Temp(
+                        5,
+                    ),
+                    a: Temp(
+                        4,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        6,
+                    ),
+                    value: 1,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        7,
+                    ),
+                    a: Temp(
+                        4,
+                    ),
+                    b: Temp(
+                        6,
+                    ),
+                },
+                Binary {
+                    op: LtU,
+                    dst: Temp(
+                        8,
+                    ),
+                    a: Temp(
+                        7,
+                    ),
+                    b: Temp(
+                        4,
+                    ),
+                },
+                Binary {
+                    op: Or,
+                    dst: Temp(
+                        9,
+                    ),
+                    a: Temp(
+                        5,
+                    ),
+                    b: Temp(
+                        8,
+                    ),
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        10,
+                    ),
+                    a: Temp(
+                        1,
+                    ),
+                    b: Temp(
+                        7,
+                    ),
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        11,
+                    ),
+                    a: Temp(
+                        3,
+                    ),
+                    b: Temp(
+                        7,
+                    ),
+                },
+                Binary {
+                    op: And,
+                    dst: Temp(
+                        12,
+                    ),
+                    a: Temp(
+                        10,
+                    ),
+                    b: Temp(
+                        11,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        13,
+                    ),
+                    value: 31,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        14,
+                    ),
+                    a: Temp(
+                        12,
+                    ),
+                    b: Temp(
+                        13,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        15,
+                    ),
+                    value: 31,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        16,
+                    ),
+                    a: Temp(
+                        7,
+                    ),
+                    b: Temp(
+                        15,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        17,
+                    ),
+                    value: 0,
+                },
+                Binary {
+                    op: Eq,
+                    dst: Temp(
+                        18,
+                    ),
+                    a: Temp(
+                        7,
+                    ),
+                    b: Temp(
+                        17,
+                    ),
+                },
+                Set {
+                    slot: N,
+                    src: Temp(
+                        16,
+                    ),
+                },
+                Set {
+                    slot: Z,
+                    src: Temp(
+                        18,
+                    ),
+                },
+                Set {
+                    slot: C,
+                    src: Temp(
+                        9,
+                    ),
+                },
+                Set {
+                    slot: V,
+                    src: Temp(
+                        14,
+                    ),
+                },
+                Set {
+                    slot: R5,
+                    src: Temp(
+                        7,
+                    ),
+                },
+            ],
+            temps: 19,
+            falls_into: Some(
+                4,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218638,
+                len: 4,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: R4,
+                },
+                Const {
+                    dst: Temp(
+                        1,
+                    ),
+                    value: 8,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        2,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Get {
+                    dst: Temp(
+                        3,
+                    ),
+                    slot: R3,
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        3,
+                    ),
+                    b: Temp(
+                        2,
+                    ),
+                },
+                Set {
+                    slot: R4,
+                    src: Temp(
+                        4,
+                    ),
+                },
+            ],
+            temps: 5,
+            falls_into: Some(
+                5,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218642,
+                len: 2,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: Z,
+                },
+                Branch {
+                    cond: Temp(
+                        0,
+                    ),
+                    target: Next,
+                },
+                Const {
+                    dst: Temp(
+                        1,
+                    ),
+                    value: 2,
+                },
+                Charge {
+                    amount: Temp(
+                        1,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        2,
+                    ),
+                    value: 134218624,
+                },
+                Goto {
+                    pc: Temp(
+                        2,
+                    ),
+                },
+            ],
+            temps: 3,
+            falls_into: Some(
+                6,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218644,
+                len: 4,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Const {
+                    dst: Temp(
+                        0,
+                    ),
+                    value: 1,
+                },
+                Get {
+                    dst: Temp(
+                        1,
+                    ),
+                    slot: R8,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        2,
+                    ),
+                    a: Temp(
+                        1,
+                    ),
+                    b: Temp(
+                        0,
+                    ),
+                },
+                Binary {
+                    op: LtU,
+                    dst: Temp(
+                        3,
+                    ),
+                    a: Temp(
+                        2,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        1,
+                    ),
+                    b: Temp(
+                        2,
+                    ),
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        5,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        2,
+                    ),
+                },
+                Binary {
+                    op: And,
+                    dst: Temp(
+                        6,
+                    ),
+                    a: Temp(
+                        4,
+                    ),
+                    b: Temp(
+                        5,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        7,
+                    ),
+                    value: 31,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        8,
+                    ),
+                    a: Temp(
+                        6,
+                    ),
+                    b: Temp(
+                        7,
+                    ),
+                },
+                Set {
+                    slot: R8,
+                    src: Temp(
+                        2,
+                    ),
+                },
+            ],
+            temps: 9,
+            falls_into: Some(
+                7,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218648,
+                len: 2,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: R8,
+                },
+                Get {
+                    dst: Temp(
+                        1,
+                    ),
+                    slot: R7,
+                },
+                Const {
+                    dst: Temp(
+                        2,
+                    ),
+                    value: 4294967295,
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        3,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        2,
+                    ),
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        1,
+                    ),
+                    b: Temp(
+                        3,
+                    ),
+                },
+                Binary {
+                    op: LtU,
+                    dst: Temp(
+                        5,
+                    ),
+                    a: Temp(
+                        4,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        6,
+                    ),
+                    value: 1,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        7,
+                    ),
+                    a: Temp(
+                        4,
+                    ),
+                    b: Temp(
+                        6,
+                    ),
+                },
+                Binary {
+                    op: LtU,
+                    dst: Temp(
+                        8,
+                    ),
+                    a: Temp(
+                        7,
+                    ),
+                    b: Temp(
+                        4,
+                    ),
+                },
+                Binary {
+                    op: Or,
+                    dst: Temp(
+                        9,
+                    ),
+                    a: Temp(
+                        5,
+                    ),
+                    b: Temp(
+                        8,
+                    ),
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        10,
+                    ),
+                    a: Temp(
+                        1,
+                    ),
+                    b: Temp(
+                        7,
+                    ),
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        11,
+                    ),
+                    a: Temp(
+                        3,
+                    ),
+                    b: Temp(
+                        7,
+                    ),
+                },
+                Binary {
+                    op: And,
+                    dst: Temp(
+                        12,
+                    ),
+                    a: Temp(
+                        10,
+                    ),
+                    b: Temp(
+                        11,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        13,
+                    ),
+                    value: 31,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        14,
+                    ),
+                    a: Temp(
+                        12,
+                    ),
+                    b: Temp(
+                        13,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        15,
+                    ),
+                    value: 31,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        16,
+                    ),
+                    a: Temp(
+                        7,
+                    ),
+                    b: Temp(
+                        15,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        17,
+                    ),
+                    value: 0,
+                },
+                Binary {
+                    op: Eq,
+                    dst: Temp(
+                        18,
+                    ),
+                    a: Temp(
+                        7,
+                    ),
+                    b: Temp(
+                        17,
+                    ),
+                },
+                Set {
+                    slot: N,
+                    src: Temp(
+                        16,
+                    ),
+                },
+                Set {
+                    slot: Z,
+                    src: Temp(
+                        18,
+                    ),
+                },
+                Set {
+                    slot: C,
+                    src: Temp(
+                        9,
+                    ),
+                },
+                Set {
+                    slot: V,
+                    src: Temp(
+                        14,
+                    ),
+                },
+            ],
+            temps: 19,
+            falls_into: Some(
+                8,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218650,
+                len: 2,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: Z,
+                },
+                Branch {
+                    cond: Temp(
+                        0,
+                    ),
+                    target: Next,
+                },
+                Const {
+                    dst: Temp(
+                        1,
+                    ),
+                    value: 2,
+                },
+                Charge {
+                    amount: Temp(
+                        1,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        2,
+                    ),
+                    value: 134218610,
+                },
+                Goto {
+                    pc: Temp(
+                        2,
+                    ),
+                },
+            ],
+            temps: 3,
+            falls_into: Some(
+                9,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218652,
+                len: 2,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: R4,
+                },
+                Const {
+                    dst: Temp(
+                        1,
+                    ),
+                    value: 4294967295,
+                },
+                Binary {
+                    op: Xor,
+                    dst: Temp(
+                        2,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        3,
+                    ),
+                    value: 31,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        2,
+                    ),
+                    b: Temp(
+                        3,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        5,
+                    ),
+                    value: 0,
+                },
+                Binary {
+                    op: Eq,
+                    dst: Temp(
+                        6,
+                    ),
+                    a: Temp(
+                        2,
+                    ),
+                    b: Temp(
+                        5,
+                    ),
+                },
+                Set {
+                    slot: N,
+                    src: Temp(
+                        4,
+                    ),
+                },
+                Set {
+                    slot: Z,
+                    src: Temp(
+                        6,
+                    ),
+                },
+                Set {
+                    slot: R4,
+                    src: Temp(
+                        2,
+                    ),
+                },
+            ],
+            temps: 7,
+            falls_into: Some(
+                10,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218654,
+                len: 4,
+                cost: Cycles1(
+                    1,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: R4,
+                },
+                Const {
+                    dst: Temp(
+                        1,
+                    ),
+                    value: 17,
+                },
+                Binary {
+                    op: Shl,
+                    dst: Temp(
+                        2,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        3,
+                    ),
+                    value: 17,
+                },
+                Binary {
+                    op: Lshr,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        2,
+                    ),
+                    b: Temp(
+                        3,
+                    ),
+                },
+                Set {
+                    slot: R0,
+                    src: Temp(
+                        4,
+                    ),
+                },
+            ],
+            temps: 5,
+            falls_into: Some(
+                11,
+            ),
+        },
+        Instruction {
+            header: Header {
+                addr: 134218658,
+                len: 4,
+                cost: Cycles1(
+                    7,
+                ),
+            },
+            ops: [
+                Get {
+                    dst: Temp(
+                        0,
+                    ),
+                    slot: Sp,
+                },
+                Const {
+                    dst: Temp(
+                        1,
+                    ),
+                    value: 24,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        2,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        1,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        3,
+                    ),
+                    value: 0,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        4,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        3,
+                    ),
+                },
+                Load {
+                    dst: Temp(
+                        5,
+                    ),
+                    addr: Temp(
+                        4,
+                    ),
+                    width: W32,
+                    extend: Zero,
+                    align: Natural,
+                },
+                Const {
+                    dst: Temp(
+                        6,
+                    ),
+                    value: 4,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        7,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        6,
+                    ),
+                },
+                Load {
+                    dst: Temp(
+                        8,
+                    ),
+                    addr: Temp(
+                        7,
+                    ),
+                    width: W32,
+                    extend: Zero,
+                    align: Natural,
+                },
+                Const {
+                    dst: Temp(
+                        9,
+                    ),
+                    value: 8,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        10,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        9,
+                    ),
+                },
+                Load {
+                    dst: Temp(
+                        11,
+                    ),
+                    addr: Temp(
+                        10,
+                    ),
+                    width: W32,
+                    extend: Zero,
+                    align: Natural,
+                },
+                Const {
+                    dst: Temp(
+                        12,
+                    ),
+                    value: 12,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        13,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        12,
+                    ),
+                },
+                Load {
+                    dst: Temp(
+                        14,
+                    ),
+                    addr: Temp(
+                        13,
+                    ),
+                    width: W32,
+                    extend: Zero,
+                    align: Natural,
+                },
+                Const {
+                    dst: Temp(
+                        15,
+                    ),
+                    value: 16,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        16,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        15,
+                    ),
+                },
+                Load {
+                    dst: Temp(
+                        17,
+                    ),
+                    addr: Temp(
+                        16,
+                    ),
+                    width: W32,
+                    extend: Zero,
+                    align: Natural,
+                },
+                Const {
+                    dst: Temp(
+                        18,
+                    ),
+                    value: 20,
+                },
+                Binary {
+                    op: Add,
+                    dst: Temp(
+                        19,
+                    ),
+                    a: Temp(
+                        0,
+                    ),
+                    b: Temp(
+                        18,
+                    ),
+                },
+                Load {
+                    dst: Temp(
+                        20,
+                    ),
+                    addr: Temp(
+                        19,
+                    ),
+                    width: W32,
+                    extend: Zero,
+                    align: Natural,
+                },
+                Const {
+                    dst: Temp(
+                        21,
+                    ),
+                    value: 4294967292,
+                },
+                Binary {
+                    op: And,
+                    dst: Temp(
+                        22,
+                    ),
+                    a: Temp(
+                        2,
+                    ),
+                    b: Temp(
+                        21,
+                    ),
+                },
+                Set {
+                    slot: Sp,
+                    src: Temp(
+                        22,
+                    ),
+                },
+                Set {
+                    slot: R4,
+                    src: Temp(
+                        5,
+                    ),
+                },
+                Set {
+                    slot: R5,
+                    src: Temp(
+                        8,
+                    ),
+                },
+                Set {
+                    slot: R6,
+                    src: Temp(
+                        11,
+                    ),
+                },
+                Set {
+                    slot: R7,
+                    src: Temp(
+                        14,
+                    ),
+                },
+                Set {
+                    slot: R8,
+                    src: Temp(
+                        17,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        23,
+                    ),
+                    value: 1,
+                },
+                Binary {
+                    op: And,
+                    dst: Temp(
+                        24,
+                    ),
+                    a: Temp(
+                        20,
+                    ),
+                    b: Temp(
+                        23,
+                    ),
+                },
+                Set {
+                    slot: T,
+                    src: Temp(
+                        24,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        25,
+                    ),
+                    value: 4294967294,
+                },
+                Binary {
+                    op: And,
+                    dst: Temp(
+                        26,
+                    ),
+                    a: Temp(
+                        20,
+                    ),
+                    b: Temp(
+                        25,
+                    ),
+                },
+                Const {
+                    dst: Temp(
+                        27,
+                    ),
+                    value: 2,
+                },
+                Charge {
+                    amount: Temp(
+                        27,
+                    ),
+                },
+                Goto {
+                    pc: Temp(
+                        26,
+                    ),
+                },
+            ],
+            temps: 28,
+            falls_into: None,
+        },
+    ],
+    temps: 28,
+}

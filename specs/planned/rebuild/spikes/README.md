@@ -14,3 +14,4 @@ the branch and its tip commit.
 - [flags.md](flags.md): flag representation, dead flag stores across units, conditions from operands (`study/rebuild-flags`, tip `8bd8825a4`)
 - [dma.md](dma.md): DMA as declared transfers against the RAM fast path, beats to peripherals, arbitration (`study/rebuild-dma`, tip `9c8b48276`)
 - [core.md](core.md): the framework core on the bench board: operation record, timelines, triggers, delivery, agenda, transfers (`study/rebuild-core`, tip `dc9ea92fb`)
+- [wasm.md](wasm.md): guest units as wasm on Wasmtime (Winch, Cranelift, Pulley), a Rust model inlined into guest code (`study/rebuild-wasm`, tip `c62a43ef6`)
