@@ -5,7 +5,9 @@ use sim::RunEnd;
 use sim::memory::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{Armv8mSlot as S, CostClass, Exception};
 
-use crate::{CODE, RAM, RAM_SIZE, core, cycles, now, program, raised, run, set_word, step, word};
+use crate::{
+    CODE, RAM, RAM_SIZE, core, cycles, halt, now, program, raised, run, set_word, step, word,
+};
 
 /// Runs `code`, one instruction, and checks it raised UNDEFINSTR at its own address.
 fn undefined(insn: &[u16]) {
@@ -101,6 +103,38 @@ fn branches_in_an_it_block_follow_the_m33() {
         let itstate = u32::from(block[0] & 0xFF);
         assert_eq!(core.state[S::ItState], itstate, "{block:x?}");
     }
+}
+
+/// TEQ.W, CMP.W, TST.W, and CMN.W hold 1111 in their Rd field but discard their result [DDI0553 rB.z §C2.4.251 p.959]
+/// [DDI0553 rB.z §C2.4.41 p.602] [DDI0553 rB.z §C2.4.253 p.962] [DDI0553 rB.z §C2.4.39 p.598]: no write of the pc, so
+/// they may sit anywhere in an IT block (only a write of the pc must be its last instruction,
+/// [100230 r1p0-08 §C.7 p.123-124]). Each runs on its condition and the block goes on [DDI0553 rB.z §C2.4.66 p.644].
+/// Found by feature 4: libgcc's soft-float code (`ittte ne; ands.w; teq ...`).
+#[test]
+fn test_instructions_inside_an_it_block_execute_on_their_condition() {
+    // itete ne                  Z = 0: NE holds
+    // teqne.w r0, r1            runs: 1 EOR 1 = 0, Z = 1
+    // cmpeq.w r0, r2            runs (EQ): 1 - 0, Z = 0, C = 1
+    // movne r3, #7              runs (NE): r3 = 7, no flags in an IT block
+    // moveq r4, #9              skipped (EQ fails): r4 = 0
+    let teq_cmp = [0xBF15, 0xEA90, 0x0F01, 0xEBB0, 0x0F02, 0x2307, 0x2409];
+    // itete ne                  Z = 0: NE holds
+    // tstne.w r0, r2            runs: 1 AND 0 = 0, Z = 1, C kept (no shift)
+    // cmneq.w r0, r1            runs (EQ): 1 + 1 = 2, Z = 0, C = 0
+    // movne r5, #5              runs (NE): r5 = 5
+    // moveq r6, #6              skipped (EQ fails): r6 = 0
+    // bkpt
+    let tst_cmn = [0xBF15, 0xEA10, 0x0F02, 0xEB10, 0x0F01, 0x2505, 0x2606];
+    let mut core = core(&program(&[&teq_cmp, &tst_cmn]));
+    core.state[S::R0] = 1;
+    core.state[S::R1] = 1;
+    halt(&mut core);
+    assert_eq!(core.state.pc(), CODE + 28);
+    assert!(!raised(&core, Exception::UndefInstr));
+    assert_eq!((core.state[S::R3], core.state[S::R4]), (7, 0));
+    assert_eq!((core.state[S::R5], core.state[S::R6]), (5, 0));
+    assert_eq!((core.state[S::Z], core.state[S::C]), (0, 0));
+    assert_eq!(core.state[S::ItState], 0);
 }
 
 /// A load whose writeback base is its destination leaves the loaded value in the base [100230 r1p0-08 §C.11 p.126].

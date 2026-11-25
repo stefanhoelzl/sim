@@ -3,8 +3,9 @@
 
 The gate, for every Cargo workspace (workspace.discover; legacy/ left out) with its `[workspace.metadata.gate]`:
 `cargo fmt --check`; clippy on the host crates and on the target-only crates for the target; nextest on the host
-crates, the unit tests and each test class of its nextest config (`props` in the props cargo profile); `cargo test
---doc`; llvm-cov over the unit tests of the crates outside `coverage-exempt`, each of their files at 100 % regions;
+crates, the unit tests and the test classes `props` (in the props cargo profile) and `compile`; where the gate data
+sets `bench`, the class `bench` in the release profile on the benchmark ELFs (tools/bench/build.py, SIM_BENCH); where
+it has `speed`, the speed check (speed.py); `cargo test --doc`; llvm-cov over the unit tests of the crates outside `coverage-exempt`, each of their files at 100 % regions;
 `cargo deny check licenses bans`; `cargo machete`. Then over the repository's Markdown (docs.py): the link check and
 Vale. Every check runs; a line per check with its time goes to target/gate-summary.txt, its output to
 target/gate-logs/<check>.log; exit 1 when one failed.
@@ -16,12 +17,16 @@ import json, os, pathlib, re, shutil, subprocess, sys, time
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True  # no __pycache__ in the tree
 sys.path.insert(0, str(ROOT / "tools/gate"))
-import docs, workspace  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools/bench"))
+import build as bench_build, docs, speed, workspace  # noqa: E402
 
 TARGET = ROOT / "target"
 COMMAND_TIMEOUT = 3600  # seconds, of each command
 DENY_WARNINGS = ["--", "-D", "warnings"]
 ERROR_LINE = re.compile(r"^(error(\[\w+\])?:|\s*FAIL |Diff in |\s*TIMEOUT )")
+# The cargo profile of each test class built in one of its own: props optimized with its checks, the benchmarks in the
+# release profile.
+CARGO_PROFILES = {"props": "props", "bench": "release"}
 
 
 def run(log, argv, env=None, cwd=ROOT):
@@ -104,7 +109,7 @@ def coverage(ws, cargo, env, cwd):
         out, full = (log.with_name(f"{log.stem}{s}.json") for s in ("", "-full"))
         out.unlink(missing_ok=True)
         code, detail = run(log, cargo("llvm-cov nextest", *packages(ws.tested_crates), "--no-fail-fast",
-                                      "-E", workspace.unit_filter(ROOT, ws.dir), "--json", "--summary-only",
+                                      "-E", workspace.unit_filter(ROOT, ws), "--json", "--summary-only",
                                       "--output-path", out), env, cwd)
         if code:
             return False, detail
@@ -128,6 +133,18 @@ def packages(crates):
     return [a for c in crates for a in ("-p", c)]
 
 
+def bench_check(nextest, env, cwd):
+    """The check of the test class `bench`: the benchmark ELFs (tools/bench/build.py), then NEXTEST with their
+    directory in SIM_BENCH."""
+    def check(log):
+        try:
+            elfs = bench_build.elf_dir()
+        except (bench_build.BuildError, OSError) as e:
+            return False, f"bench build: {e}"
+        return commands(nextest, env={**env, "SIM_BENCH": str(elfs)}, cwd=cwd)(log)
+    return check
+
+
 def workspace_checks(ws, full):
     """[(name, check)] of the workspace WS: the gate's when FULL, else the check's."""
     manifest = ROOT / ws.dir / workspace.MANIFEST
@@ -137,18 +154,24 @@ def workspace_checks(ws, full):
     def cargo(command, *args):
         return ["cargo", *command.split(), "--manifest-path", manifest, *args]
 
-    host, unit = ws.host_crates, ["-E", workspace.unit_filter(ROOT, ws.dir)]
+    host, unit = ws.host_crates, ["-E", workspace.unit_filter(ROOT, ws)]
     clippy = [cargo("clippy", *packages(host), "--all-targets", *DENY_WARNINGS)] if host else []
     if full and ws.target_only:
         clippy.append(cargo("clippy", "--target", ws.target, *packages(ws.target_only), "--all-targets", *DENY_WARNINGS))
     nextest = [cargo("nextest run", *packages(host), "--no-fail-fast", *unit)]
+
+    def test_class(name):
+        return cargo("nextest run", *packages(host), "--no-fail-fast", "-P", name,
+                     *(["--cargo-profile", CARGO_PROFILES[name]] if name in CARGO_PROFILES else []))
     if full:
-        nextest += [cargo("nextest run", *packages(host), "--no-fail-fast", "-P", test_class,
-                          *(["--cargo-profile", test_class] if test_class == "props" else []))
-                    for test_class in workspace.TEST_CLASSES]
+        nextest += [test_class(name) for name in workspace.TEST_CLASSES]
     checks = [("fmt", commands(cargo("fmt", "--all", "--check"), env=env, cwd=cwd)),
               ("clippy", commands(*clippy, env=env, cwd=cwd)),
               ("nextest", commands(*nextest, env=env, cwd=cwd))]
+    if full and ws.bench:
+        checks.append(("bench", bench_check(test_class(workspace.BENCH_CLASS), env, cwd)))
+    if full and ws.speed:
+        checks.append(("speed", speed.check(ws, env)))
     if full:
         checks += [("doctests", commands(cargo("test", *packages(ws.tested_crates), "--doc"), env=env, cwd=cwd)),
                    ("coverage", coverage(ws, cargo, env, cwd)),

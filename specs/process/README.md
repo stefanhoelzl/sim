@@ -74,9 +74,11 @@ After each feature, the lead runs `uv run --no-project python -I specs/planned/r
 reviews under 15 % of agent time, tools under 25 %, at most three agents per feature outside a peripheral spec.
 
 ## The gate
-`./x gate` takes no arguments. For each Cargo workspace (today `hardware/fw/`, by its `[workspace.metadata.gate]`)
-it runs `cargo fmt --check`, clippy, nextest, the doctests, `llvm-cov` at 100 % regions outside `coverage-exempt`,
-`cargo deny`, and `cargo machete`; for the Markdown outside `legacy/`, the link check and Vale. The summary is
+`./x gate` takes no arguments. For each Cargo workspace (the root one and `hardware/fw/`, by its
+`[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, nextest, the doctests, `llvm-cov` at 100 % regions
+outside `coverage-exempt`, `cargo deny`, and `cargo machete`; where the workspace sets them, the benchmark tests
+(`bench`, in the release profile) and the speed check (callgrind against `speed-baseline.toml`, failing above 2 %);
+for the Markdown outside `legacy/`, the link check and Vale. The summary is
 `target/gate-summary.txt`, the logs are in `target/gate-logs/`. A check joins the gate in the change that adds the
 first code it checks. `./x check` is the fast subset: formatting, clippy, and nextest.
 

@@ -23,5 +23,10 @@ sim-engine-interpreter.workspace = true
 # The end-to-end test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
 
+# The speed check's runner (tools/gate/speed.py) runs on the CPU-only machine.
+[[example]]
+name = "speed"
+required-features = ["testing"]
+
 [lints]
 workspace = true

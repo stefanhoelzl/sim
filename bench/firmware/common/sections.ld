@@ -1,0 +1,39 @@
+/* The section layout of every target (taken from legacy/bench/firmware/common/sections.ld); targets/<target>/memory.ld
+ * defines MEMORY { FLASH, RAM } and includes this file. */
+ENTRY(Reset_Handler)
+
+SECTIONS
+{
+    .text : ALIGN(1024)
+    {
+        KEEP(*(.vectors))
+        *(.text .text.*)
+        *(.rodata .rodata.*)
+        . = ALIGN(4);
+    } > FLASH
+
+    .ARM.exidx : { *(.ARM.exidx*) } > FLASH
+
+    .data : ALIGN(4)
+    {
+        __data_start = .;
+        *(.data .data.*)
+        . = ALIGN(4);
+        __data_end = .;
+    } > RAM AT > FLASH
+    __data_load = LOADADDR(.data);
+
+    .bss (NOLOAD) : ALIGN(4)
+    {
+        __bss_start = .;
+        *(.bss .bss.* COMMON)
+        . = ALIGN(4);
+        __bss_end = .;
+    } > RAM
+
+    __stack_top = ORIGIN(RAM) + LENGTH(RAM);
+    /* at least 8 KB of stack between .bss and the top of RAM */
+    ASSERT(__bss_end + 8192 <= __stack_top, "RAM overflow: no room for the stack")
+
+    /DISCARD/ : { *(.ARM.attributes) *(.comment) }
+}

@@ -13,6 +13,7 @@ conformance = []
 [dependencies]
 thiserror.workspace = true
 object.workspace = true
+foldhash.workspace = true
 
 [dev-dependencies]
 # The unit tests check the conformance suite's reference against each case's expected outcome.

@@ -9,6 +9,7 @@
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
+  ./x speed-baseline                   write speed-baseline.toml, the speed check's callgrind counts (tools/gate/speed.py)
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
@@ -801,6 +802,17 @@ def gate_code(args, check=False):
     return scope_code(gate_command(["check"] if check else [], unit), unit, "check" if check else "gate")
 
 
+def speed_baseline_code(args):
+    """`./x speed-baseline`: tools/gate/speed.py baseline natively, in a scope of its own like the gate; its exit code.
+    Takes no argument."""
+    if args:
+        print("x speed-baseline: takes no argument", file=sys.stderr)
+        return 1
+    unit = new_unit("speed")
+    cmd = scope_command(["uv", "run", "--no-project", "--script", str(ROOT / "tools/gate/speed.py"), "baseline"], unit)
+    return scope_code(cmd, unit, "speed-baseline")
+
+
 def tool_test_argvs(root, paths):
     """One unittest discovery per test location, each under uv: without PATHS every directory under ROOT/tools holding a
     `test_*.py` outside any testdata/ directory, with PATHS each file as its directory and its name, each directory with
@@ -909,6 +921,8 @@ def main():
         sys.exit(gate_code(rest))
     elif cmd == "check":
         sys.exit(gate_code(rest, check=True))
+    elif cmd == "speed-baseline":
+        sys.exit(speed_baseline_code(rest))
     elif cmd == "test-tools":
         sys.exit(test_tools_code(rest))
     elif cmd == "mutants":

@@ -3,14 +3,19 @@
 #![expect(
     clippy::disallowed_types,
     reason = "the map is looked up by key only, never iterated (Debug shows its length), so its order can't reach a \
-              run; the key is only Hash"
+              run; the key is only Hash. Its hasher has a fixed seed, so a run's host work repeats (the speed check's \
+              callgrind counts)"
 )]
 
 use core::fmt;
 use core::hash::Hash;
 use std::collections::hash_map::{Entry, HashMap};
 
+use foldhash::fast::FixedState;
+
 /// An executor's translations by translation key, never invalidated: code runs only from read-only regions.
+///
+/// The map's hasher is foldhash with a fixed seed: the same run probes the same way in every process.
 ///
 /// ```
 /// use sim::TranslationCache;
@@ -20,7 +25,7 @@ use std::collections::hash_map::{Entry, HashMap};
 /// assert_eq!(cache.get_or_translate(7, || Err(())), Ok(&"seven"));
 /// ```
 pub struct TranslationCache<K, T> {
-    map: HashMap<K, T>,
+    map: HashMap<K, T, FixedState>,
 }
 
 /// The number of translations: the map's order is no part of a run.
@@ -37,7 +42,7 @@ impl<K: Copy + Eq + Hash, T> TranslationCache<K, T> {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            map: HashMap::new(),
+            map: HashMap::with_hasher(FixedState::default()),
         }
     }
 

@@ -295,6 +295,7 @@ dependencies = [
 name = "sim"
 version = "0.0.0"
 dependencies = [
+ "foldhash",
  "num-bigint",
  "object",
  "proptest",

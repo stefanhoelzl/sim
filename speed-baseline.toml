@@ -1,0 +1,12 @@
+# The speed check's baseline (tools/gate/speed.py), written by `./x speed-baseline`: callgrind's instructions
+# in the window of the speed example on each benchmark, with the tools that counted them. A count more
+# than 2 % above fails the gate; an agreed change rewrites this file in its commit.
+valgrind = "valgrind-3.22.0"
+rustc = "rustc 1.99.0 (b940084d7 2026-09-28)"
+
+[ir]
+"coremark" = 390780315
+"crc32" = 310583878
+"matmult-int" = 358173601
+"huffbench" = 405224352
+"nbody" = 516585379

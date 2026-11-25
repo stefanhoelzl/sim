@@ -754,6 +754,10 @@
   the `BKPT` addresses, since both escalate a `BKPT` to HardFault (measured); a spike first, the round trip under 1 %
   of a window; the host's perf (`linux-tools`), its version recorded with each result, since no perf is pinned and
   `./x perf` runs in the container; a larger `CPU_MHZ` for the bench build than for the gate's tests.
+  Feature 4's diff read, decided by the lead: the speed check uses the host's valgrind, a documented prerequisite whose
+  version the baseline records (a different version fails loudly), no pin; the startup gets fault vectors that end a
+  run as failed, for feature 5's simulators. For the human on return: the crcfinal oracle was a host build of the
+  downloaded CoreMark run in the dev container (repository mounted, network open).
 
 ## Open
 None.

@@ -1,0 +1,29 @@
+/* The Cortex-M33 start-up of every target: the vector table up to SysTick, the .data copy, the .bss clear, then
+ * main(), whose result ends the run (bench_exit). Every exception vector points at one handler that ends the run as a
+ * failure, so that a fault on another simulator (feature 5) stops cleanly; on the CPU-only machine an exception stops
+ * the core before its vector is read (specs/planned/cortex-m-core/cortex-m-model.md). */
+#include <stdint.h>
+
+#include "bench.h"
+
+extern uint32_t __stack_top, __data_load, __data_start, __data_end, __bss_start, __bss_end;
+extern int main(void);
+
+void Reset_Handler(void) {
+    uint32_t *src = &__data_load, *dst = &__data_start;
+    while (dst < &__data_end) *dst++ = *src++;
+    for (dst = &__bss_start; dst < &__bss_end;) *dst++ = 0;
+    bench_exit(main() == 0);
+}
+
+/* Any exception: the run failed. */
+void Exception_Handler(void) { bench_exit(0); }
+
+typedef void (*vector_t)(void);
+/* The system vectors [DDI0553 rB.z §B3.9 p.80] [DDI0553 rB.z §B3.30 p.141]: SP, Reset, NMI, HardFault, MemManage,
+ * BusFault, UsageFault, SecureFault, three reserved, SVCall, DebugMonitor, one reserved, PendSV, SysTick. */
+__attribute__((section(".vectors"), used)) const vector_t vectors[16] = {
+    (vector_t)&__stack_top, Reset_Handler, Exception_Handler, Exception_Handler, Exception_Handler, Exception_Handler,
+    Exception_Handler, Exception_Handler, 0, 0, 0, Exception_Handler, Exception_Handler, 0, Exception_Handler,
+    Exception_Handler,
+};

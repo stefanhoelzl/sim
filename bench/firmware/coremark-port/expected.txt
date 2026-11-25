@@ -1,0 +1,27 @@
+# The lines CoreMark's run prints that decide it, in the order it prints them: the 2K validation run
+# (TOTAL_DATA_SIZE 2000, seeds 0x3415, 0x3415, 0x66), 10 iterations, no time base. A line starting with `#` is a
+# comment; every other line is one whole output line. The run passes when its output holds these lines in this order
+# and no other line that contains "ERROR". Read by crates/sim-model-cortex-m/tests/benchmarks/ and by feature 5's
+# harness (specs/planned/cortex-m-core/benchmarks.md).
+#
+# From CoreMark 1f483d5b8316753a742cbf5590caf5bd0a4e4777 (sources/manifest.toml coremark-git), core_main.c:
+# - the run type: seedcrc 0x18f2 is the 2K validation run, known_id 4 (core_main.c:312-316);
+# - its known CRCs, index 4 of list_known_crc, matrix_known_crc, state_known_crc (core_main.c:36-50);
+# - the 10-second error: the port has no time base, so time_in_secs is 0 (core_main.c:373-377), and with it
+#   total_errors is 1 and "Errors detected" follows (core_main.c:427-428).
+# crcfinal depends on the iteration count and upstream publishes none for 10 iterations. 0xc64e is a host build of the
+# same commit, outside our core: in the dev container (gcc 14.2.0, Debian), the posix port,
+#   gcc -O2 -Iposix -I. '-DFLAGS_STR="-O2"' core_list_join.c core_main.c core_matrix.c core_state.c core_util.c \
+#       posix/core_portme.c -o coremark -lrt
+#   ./coremark 0x3415 0x3415 0x66 10
+# printed "[0]crcfinal      : 0xc64e", and the same with -O0, with seedcrc, crclist, crcmatrix, and crcstate as
+# below (2026-11-25). CoreMark's CRCs are computed over 16-bit and 32-bit values only, so the host's word size does
+# not change them.
+2K validation run parameters for coremark.
+ERROR! Must execute for at least 10 secs for a valid result!
+seedcrc          : 0x18f2
+[0]crclist       : 0xe3c1
+[0]crcmatrix     : 0x0747
+[0]crcstate      : 0x8d84
+[0]crcfinal      : 0xc64e
+Errors detected

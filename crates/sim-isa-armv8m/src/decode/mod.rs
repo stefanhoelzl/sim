@@ -13,7 +13,7 @@ mod t32_dp;
 mod t32_mem;
 mod t32_mul;
 
-use crate::instr::{DataProc, Instr, Multiple, Reg, Shift};
+use crate::instr::{DataProc, DpOp, Instr, Multiple, Reg, Shift};
 use crate::it::ItState;
 
 /// Whether `hw1` starts a 32-bit instruction [DDI0553 rB.z §C2.1 p.478].
@@ -50,7 +50,8 @@ fn in_it_block(instr: Instr, last: bool) -> Instr {
     }
 }
 
-/// Whether the instruction writes the pc.
+/// Whether the instruction writes the pc. TST, TEQ, CMP, and CMN discard their result: the 1111 in the Rd field of
+/// their 32-bit encodings names no register [DDI0553 rB.z §C2.4.41 p.602] [DDI0553 rB.z §C2.4.251 p.959].
 fn writes_pc(instr: Instr) -> bool {
     match instr {
         Instr::B { .. }
@@ -58,6 +59,10 @@ fn writes_pc(instr: Instr) -> bool {
         | Instr::Bx { .. }
         | Instr::Blx { .. }
         | Instr::TableBranch { .. } => true,
+        Instr::Dp(DataProc {
+            op: DpOp::Tst | DpOp::Teq | DpOp::Cmp | DpOp::Cmn,
+            ..
+        }) => false,
         Instr::Dp(DataProc { rd, .. }) | Instr::Load { rt: rd, .. } => rd == Reg::PC,
         Instr::LoadMultiple(Multiple { regs, .. }) => regs & Reg::PC.bit() != 0,
         _ => false,

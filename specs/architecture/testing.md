@@ -23,7 +23,7 @@ same. The tests belong to the development harness, not to the product.
                       no firmware, exact timing
  L4 firmware          corpus images on a board binary        the image's pass criteria  first board
  L5 system            every test firmware in every engine    the reference              yes
-                      configuration, split runs, snapshots;  configuration; the speed   speed later
+                      configuration, split runs, snapshots;  configuration; the speed   speed too
                       perf runners                           baseline
 
  L1 vector generator ──► oracle 1 ─┐
@@ -57,6 +57,11 @@ A check marked "later" in the table joins the gate with the first code it checks
   `.config/nextest.toml` selects them with the filter `binary(props)`. Not counted for coverage.
 - **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
   fixture builds in the crate's `tests/compile/` binary. Not counted for coverage.
+- **Benchmark test**: a compute benchmark (CoreMark, an Embench kernel) run to its end on a model, checked by its own
+  verdict, in the crate's `tests/benchmarks/` binary: the class `bench`, which the `bench` profile of
+  `.config/nextest.toml` selects with the filter `binary(benchmarks)`. A class only of the workspaces whose gate data
+  sets `bench`; the gate runs it in the `release` profile on the ELF files of `tools/bench/build.py`. Not counted for
+  coverage and not in `./x check`.
 - **Mutant**: a small change to the code, such as a flipped condition or a replaced return value, that the tests
   should catch. A mutant no test catches survives.
 
@@ -106,8 +111,9 @@ With the first board, the gate runs the corpus images on a board binary with a s
   counters.
 - A run split into slices with absolute ends leaves the same state as one long run; a replay of the logged host
   inputs gives the same run (determinism).
-- With the first hot path, the gate compares callgrind instruction counts per iteration of the perf runners with a
-  committed baseline.
+- The gate's speed check compares callgrind's instruction counts of a fixed window of guest cycles on each of its
+  benchmarks with the committed `speed-baseline.toml`: a count more than 2 % over it fails, and the check reports one
+  under it (`tools/gate/speed.py`, `./x speed-baseline`; the interpreter is the first hot path).
 
 ### Where each change gets its tests
 - Every code change: layer L0.

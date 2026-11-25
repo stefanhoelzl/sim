@@ -66,7 +66,7 @@ def main(argv):
                          *(a for c in spec["crates"] for a in ("--package", c)),
                          *(a for c in spec["test_packages"] for a in ("--test-package", c)),
                          "--test-tool", "nextest", "--cargo-test-arg=-E",
-                         f"--cargo-test-arg={workspace.unit_filter(ROOT, ws.dir)}"]
+                         f"--cargo-test-arg={workspace.unit_filter(ROOT, ws)}"]
             with open(out / "console.log", "w") as log:
                 code = subprocess.run(argv_tool, cwd=cwd, env={**env, "CARGO_TARGET_DIR": str(OUT / "cargo-target")},
                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode

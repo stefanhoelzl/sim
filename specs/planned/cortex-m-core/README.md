@@ -45,7 +45,7 @@ Each behavior cites its source, and the source decides the crate: DDI0553 for `s
 | 1 | [The framework core](framework-core.md): the root Cargo workspace with few test binaries per crate and only the profiles the gate uses (A-test-binaries-profiles); `sim`; `sim-engine-interpreter`; the conformance suite | time against a big-integer reference; the conformance suite with expected outcomes; slicing | done |
 | 2 | [`sim-isa-armv8m`](armv8m-isa.md): decoding, lifting, the L1 vector runner | `tests/vectors/thumb/` (Unicorn and QEMU agree; 4 overridden by DDI0553) | done |
 | 3 | [`sim-model-cortex-m`](cortex-m-model.md): options, reset, costs, `run_until`, which ends at once for a halted or sleeping core with nothing due (A-idle-run-granules); the ELF loader | the cost table against its cited rows | done |
-| 4 | The benchmarks: the speed check joins the gate, callgrind instructions of the benchmarks against a committed baseline (testing.md L5, the interpreter being the first hot path); the CoreMark and Embench ports ending in `BKPT`, built as a corpus suite (A-coremark-embench-port); the tests run to a generous instant and read halted, `r0`, and the instant of the halt | the benchmarks' self-checks | |
+| 4 | [The benchmarks](benchmarks.md): the speed check joins the gate, callgrind instructions of the benchmarks against a committed baseline (testing.md L5, the interpreter being the first hot path); the CoreMark and Embench ports ending in `BKPT`, built as a corpus suite (A-coremark-embench-port); the tests run to a generous instant and read halted, `r0`, and the instant of the halt | the benchmarks' self-checks | done |
 | 5 | The competitor benchmark: `./x bench`, natively, with each simulator's platform layer for the ports (legacy/bench/firmware/targets/); QEMU and Unicorn as `./x tools` builds them, Renode pinned in `env/versions.toml` and installed by `./x tools` again (R65 removed it); the results table in this milestone's file (A-vectors-bench-rewrite) | each run's self-check, on every simulator | |
 | 6 | Delete the legacy crates the milestone replaces (the engine, the IR, the Thumb ISA, the loader) and `specs/backlog/coremark.md`, whose items the features above take | | |
 
@@ -74,3 +74,14 @@ The tests-first phase was checked before the code (433243d23: tests and stubs on
 Feature 3, from 00:45 to 01:27 UTC: the author 0.7 h (two phases, two fix rounds, `resume` added for feature 4);
 three reviews in that window 0.3 h (its diff read, and the design reads of features 4 and 5); the lead 0.7 h; Bash
 0.2 h; `./x gate` 23 s; one commit. 496 lines of product code at the diff read, then the fixes and `resume`.
+
+Feature 4, the interpreter's first numbers (release profile, a 2 M-cycle window after `BKPT #1` and 500 k cycles of
+warm-up): host instructions per guest cycle 195 on CoreMark, 155 crc32, 179 matmult-int, 203 huffbench, 258 nbody
+(legacy's Cranelift JIT: 5.3); callgrind's spread over 5 runs 0 with the fixed-seed hasher (27 k of 449 M with
+std's random one). The benchmarks' cycles between their triggers: 2.6 M (wikisort) to 5.7 M (matmult-int),
+CoreMark 4 352 816. In the gate: the bench class 2 s (target 60 s), the speed check 16 s (target 30 s). The benchmarks
+found a defect of feature 2: TST, TEQ, CMP, and CMN counted as pc writes inside an IT block (fixed in feature 4's
+commit; the vectors' gap is tooling.md A-vectors-it-positions).
+
+Feature 4, from 01:27 to 02:03 UTC: the author 0.6 h (two phases, the feature 2 defect, one fix round), one review
+0.1 h (the diff read; its design read ran in feature 3's window), the lead 0.6 h; `./x gate` 35 s; one commit.

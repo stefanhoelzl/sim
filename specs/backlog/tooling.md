@@ -11,4 +11,5 @@ the items it touches.
 - `A-cargo-incremental`: decide whether `./x cargo` sets `CARGO_INCREMENTAL=0`: the native dev build's target was 20 GB against the spike's 14 GB, most likely from the incremental data; measure it, about 6 GB per worktree (specs/planned/process-tooling/measurements.md "What stayed open")
 
 ## Topic: vectors
+- `A-vectors-it-positions`: the `it` class places an instruction only after its IT (any position for most, the last for branches) but never generated TST, TEQ, CMP, or CMN in a non-last position, so 8 500 vectors missed sim-isa-armv8m's `writes_pc` defect that 5 Embench kernels hit (cortex-m-core feature 4, c032c6ed7): the rebuild's generator covers every class in every IT position
 - `A-vector-generator`: `./x vectors` runs the legacy `l1` tool, built once by `./x tools` from the tag legacy-final (R65): give the rebuild its own vector generator, natively (the vector half of A-vectors-bench-rewrite; the benchmark half is cortex-m-core feature 5)

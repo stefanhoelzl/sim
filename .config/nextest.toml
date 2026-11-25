@@ -36,3 +36,10 @@ default-filter = "binary(props)"
 slow-timeout = { period = "60s", terminate-after = 3 }
 junit.path = "junit.xml"
 default-filter = "binary(compile)"
+
+# The compute benchmarks (specs/planned/cortex-m-core/benchmarks.md): the crate's `tests/benchmarks/` binary, run by the
+# gate's `bench` check in the release profile on the ELFs it builds (SIM_BENCH); outside coverage and `./x check`.
+[profile.bench]
+slow-timeout = { period = "60s", terminate-after = 3 }
+junit.path = "junit.xml"
+default-filter = "binary(benchmarks)"
