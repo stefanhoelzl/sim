@@ -7,6 +7,7 @@
 
 mod conformance;
 mod core;
+mod elf;
 mod ir;
 mod memory;
 mod time;

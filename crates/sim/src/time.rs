@@ -41,6 +41,9 @@ pub struct CycleCount(u64);
 pub struct Cycles1(NonZeroU64);
 
 impl Instant {
+    /// The last instant, where the operators saturate: it never comes.
+    pub const MAX: Self = Self(u64::MAX);
+
     /// The instant `ps` ticks after the machine started.
     #[must_use]
     pub const fn from_ps(ps: u64) -> Self {

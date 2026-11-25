@@ -147,3 +147,49 @@ fn a_refill_a_charge_cannot_hold_is_an_error() {
     assert!(error.to_string().contains("4294967296"));
     assert!(Armv8m::new(config, refill(u64::from(u32::MAX))).is_ok());
 }
+
+/// A fetch from an execute-never address of the default memory map, address bits 31:29 0b010, 0b101, 0b110, or
+/// 0b111, faults in the permission check as `MemManage` IACCVIOL [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29]
+/// [§E2.1.48 p.1942 lines 8, 26] [§B8.1 p.265 RFQSD], whatever plain memory says; a data access there doesn't
+/// (XN restricts only fetches), and a fetch elsewhere is IBUSERR.
+#[test]
+fn a_fetch_from_an_execute_never_address_raises_iaccviol() {
+    let fetch = |kind, addr| Fault {
+        kind,
+        addr,
+        access: AccessKind::Fetch,
+    };
+    let xn = [
+        0x4000_0000,
+        0x5FFF_FFFE,
+        0xA000_0000,
+        0xC000_0000,
+        0xE000_0000,
+        0xFFFF_FFF8,
+    ];
+    for addr in xn {
+        for kind in [FaultKind::Unmapped, FaultKind::NotExecutable] {
+            assert_eq!(
+                Armv8m::exception_for(fetch(kind, addr)),
+                Some(Exception::InstructionAccessViolation),
+                "{kind:?} {addr:#x}"
+            );
+        }
+        let read = Fault {
+            kind: FaultKind::Unmapped,
+            addr,
+            access: AccessKind::Read,
+        };
+        assert_eq!(
+            Armv8m::exception_for(read),
+            Some(Exception::PreciseBusError)
+        );
+    }
+    for addr in [0x0, 0x3FFF_FFFE, 0x6000_0000, 0x9FFF_FFFE] {
+        assert_eq!(
+            Armv8m::exception_for(fetch(FaultKind::Unmapped, addr)),
+            Some(Exception::InstructionBusError),
+            "{addr:#x}"
+        );
+    }
+}

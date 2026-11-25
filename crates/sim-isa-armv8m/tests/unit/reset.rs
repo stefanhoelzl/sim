@@ -13,11 +13,12 @@ fn space(start: u32, code: &[u16]) -> AddressSpace {
         .flat_map(|w: &u32| w.to_le_bytes())
         .collect();
     bytes.extend(code.iter().flat_map(|h| h.to_le_bytes()));
-    AddressSpaceBuilder::new()
+    let mut builder = AddressSpaceBuilder::new();
+    builder
         .region(CODE, Access::ReadOnly, bytes)
         .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; RAM_SIZE as usize]))
-        .unwrap()
-        .build()
+        .unwrap();
+    builder.build()
 }
 
 /// A state with every slot 0x5A, as a run leaves it, and halting debug enabled.

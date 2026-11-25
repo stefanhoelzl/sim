@@ -30,7 +30,8 @@ the document, and capture-queue.md item 10 asks the silicon.
   records an active exception yet, so "HardFault active" waits for the exception model; the vectors are read through
   `Code::fetch`, so a vector table in read-write memory locks up until then.
 - `Armv8m::exception_for(fault) -> Option<Exception>`: the architecture's kind for a feature 1 fault, by its
-  `AccessKind` (fetch, read, write; a field feature 2 adds to `sim::Fault`; STREX's alignment check reads): unaligned, BusFault IBUSERR or PRECISERR; `ReadOnly` and
+  `AccessKind` (fetch, read, write; a field feature 2 adds to `sim::Fault`; STREX's alignment check reads): unaligned; a fetch from an Execute-Never address of the default memory map (bits 31:29 = 010, 101, 110, 111;
+  §E2.1.102, §B8.1) MemManage IACCVIOL, other fetches BusFault IBUSERR, data accesses PRECISERR; `ReadOnly` and
   `NotExecutable` are the milestone's limits, not exceptions, and give none.
 - `CostClass`: legacy's classes (`legacy/crates/sim-isa-thumb/src/costs.rs:19`) without the FP ones and without
   `AluPc` and `LoadPc`; a taken branch and every write of the pc add one `Charge(cost(Refill))`, the only refill.

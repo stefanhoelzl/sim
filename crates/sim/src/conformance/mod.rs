@@ -50,10 +50,11 @@ impl Case {
     /// The [`RegionError`] of code or data that doesn't fit the address space.
     pub fn core(&self) -> Result<Core<TestIsa>, RegionError> {
         let code = self.code.iter().flat_map(|w| w.to_le_bytes()).collect();
-        let address_space = AddressSpaceBuilder::new()
+        let mut builder = AddressSpaceBuilder::new();
+        builder
             .region(CODE_BASE, Access::ReadOnly, code)
-            .and_then(|b| b.region(DATA_BASE, Access::ReadWrite, self.data.clone()))?
-            .build();
+            .and_then(|b| b.region(DATA_BASE, Access::ReadWrite, self.data.clone()))?;
+        let address_space = builder.build();
         let mut state = CoreState::new();
         for &(slot, value) in &self.registers {
             state[slot] = value;

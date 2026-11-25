@@ -116,3 +116,10 @@ fn an_instant_goes_to_the_first_cycle_at_or_after_it() {
         CycleAt::new(u64::MAX)
     );
 }
+
+#[test]
+fn the_last_instant_is_the_end_of_the_range_where_a_sum_saturates() {
+    assert_eq!(Instant::MAX.as_ps(), u64::MAX);
+    assert_eq!(Instant::MAX + SimDuration::from_ps(1), Instant::MAX);
+    assert!(Instant::from_ps(u64::MAX - 1) < Instant::MAX);
+}

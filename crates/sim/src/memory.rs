@@ -3,10 +3,11 @@
 //! ```
 //! use sim::memory::{Access, AccessKind, AddressSpaceBuilder, Align, Fault, FaultKind, Width};
 //!
-//! let mut space = AddressSpaceBuilder::new()
+//! let mut builder = AddressSpaceBuilder::new();
+//! builder
 //!     .region(0x0, Access::ReadOnly, vec![0x78, 0x56, 0x34, 0x12])?
-//!     .region(0x2000_0000, Access::ReadWrite, vec![0; 4])?
-//!     .build();
+//!     .region(0x2000_0000, Access::ReadWrite, vec![0; 4])?;
+//! let mut space = builder.build();
 //! assert_eq!(space.read(0x0, Width::W32, Align::Natural), Ok(0x1234_5678));
 //! assert_eq!(space.write(0x2000_0002, Width::W16, 0xBEEF, Align::Natural), Ok(()));
 //! assert_eq!(space.read(0x2000_0000, Width::W32, Align::Natural), Ok(0xBEEF_0000));
@@ -151,11 +152,11 @@ impl AddressSpaceBuilder {
     /// # Errors
     /// [`RegionError::Overlap`] if it overlaps a region added before, [`RegionError::PastEnd`] if it ends past 4 GiB.
     pub fn region(
-        mut self,
+        &mut self,
         base: u32,
         access: Access,
         bytes: Vec<u8>,
-    ) -> Result<Self, RegionError> {
+    ) -> Result<&mut Self, RegionError> {
         let region = Region {
             base,
             access,
@@ -177,6 +178,37 @@ impl AddressSpaceBuilder {
         Ok(self)
     }
 
+    /// Writes `bytes` at `addr` into the region that holds all of them, read-only or read-write: the initial bytes a
+    /// firmware image puts there.
+    ///
+    /// # Errors
+    /// [`NotInOneRegion`] if no region holds all of the bytes: some lie outside every region, or across two.
+    pub fn write(&mut self, addr: u32, bytes: &[u8]) -> Result<(), NotInOneRegion> {
+        let place = self.place(addr, bytes.len())?;
+        self.put(place, bytes);
+        Ok(())
+    }
+
+    /// Where `len` bytes at `addr` go: the region that holds all of them, and their offset in it.
+    pub(crate) fn place(&self, addr: u32, len: usize) -> Result<Place, NotInOneRegion> {
+        let end = u64::from(addr) + len as u64;
+        let region = self
+            .regions
+            .iter()
+            .position(|r| r.base <= addr && end <= r.end())
+            .ok_or(NotInOneRegion { addr })?;
+        Ok(Place {
+            region,
+            offset: (addr - self.regions[region].base) as usize,
+        })
+    }
+
+    /// Writes `bytes` at `place`, which this builder gave with no region added since.
+    pub(crate) fn put(&mut self, place: Place, bytes: &[u8]) {
+        let offset = place.offset;
+        self.regions[place.region].bytes[offset..offset + bytes.len()].copy_from_slice(bytes);
+    }
+
     /// The address space of the regions.
     #[must_use]
     pub fn build(self) -> AddressSpace {
@@ -184,6 +216,21 @@ impl AddressSpaceBuilder {
             regions: self.regions,
         }
     }
+}
+
+/// Where bytes go in a builder: the index of the region that holds them all, and their offset in it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Place {
+    region: usize,
+    offset: usize,
+}
+
+/// Bytes the builder can't write: no region holds all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the bytes at {addr:#010x} lie outside every region or across two")]
+pub struct NotInOneRegion {
+    /// The address of the first byte.
+    pub addr: u32,
 }
 
 /// Plain memory: non-overlapping regions, sorted by base. Nothing writes a read-only region.

@@ -26,11 +26,12 @@ const ITSTATES: [u32; 8] = [0x00, 0x08, 0x04, 0x0C, 0x18, 0x14, 0xA2, 0xE1];
 /// The core with `hw1`, `hw2` at `CODE` under `itstate`, its registers pointing into the RAM.
 fn core(hw1: u16, hw2: u16, itstate: u32) -> Core<Armv8m> {
     let bytes = [hw1, hw2].iter().flat_map(|h| h.to_le_bytes()).collect();
-    let address_space = AddressSpaceBuilder::new()
+    let mut builder = AddressSpaceBuilder::new();
+    builder
         .region(CODE, Access::ReadOnly, bytes)
         .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; 0x1000]))
-        .unwrap()
-        .build();
+        .unwrap();
+    let address_space = builder.build();
     let mut state = CoreState::new();
     for slot in [
         S::R0,

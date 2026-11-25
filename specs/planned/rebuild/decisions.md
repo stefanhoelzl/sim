@@ -741,6 +741,19 @@
   access kind added to `sim::Fault`; a fault the guest can't cause on silicon (a write to read-only memory, code in
   RAM) stops the core as "unsupported"; the ELF loader is an adapter in `sim` with the machine named by its caller;
   the start and stop triggers on our core are feature 5's design.
+  Feature 4's design read, decided by the lead: the speed check fails only on a regression over 2 % (R14), an
+  improvement is reported; the benchmark ELFs build natively (R56), keyed by the port, the commits, and the compiler,
+  not in the corpus, whose key holds the container's tag; `CPU_MHZ` 1, a workload, never a score; CoreMark checked by
+  its exact output lines with crcfinal from a host build; the translation cache gets a fixed-seed hasher (foldhash) so
+  callgrind counts repeat; targets recorded: the benchmark tests under 60 s, the speed check under 30 s.
+  Feature 3's diff read, decided by the lead: `CLOCK`'s compile-time check stays under the coding guidelines' own rule
+  (no zero-cost type rules out a frequency above 10^12 Hz; Rust has no nonzero literal); `PriorityBits` becomes a type
+  of 3..=8 instead of a compile-time check; a fetch from an Execute-Never address is MemManage IACCVIOL.
+  Feature 5's design read (2 large), decided by the lead: the trigger `BKPT`s move into feature 4's ports (feature 5
+  can't edit feature 4's tests), with `CortexM::resume` added to feature 3; QEMU and Renode stop at GDB breakpoints on
+  the `BKPT` addresses, since both escalate a `BKPT` to HardFault (measured); a spike first, the round trip under 1 %
+  of a window; the host's perf (`linux-tools`), its version recorded with each result, since no perf is pinned and
+  `./x perf` runs in the container; a larger `CPU_MHZ` for the bench build than for the gate's tests.
 
 ## Open
 None.

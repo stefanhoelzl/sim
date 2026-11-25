@@ -75,11 +75,12 @@ fn isa() -> Armv8m {
 /// p.334].
 fn core(code: &[u16]) -> Core<Armv8m> {
     let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let address_space = AddressSpaceBuilder::new()
+    let mut builder = AddressSpaceBuilder::new();
+    builder
         .region(CODE, Access::ReadOnly, bytes)
         .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; RAM_SIZE as usize]))
-        .unwrap()
-        .build();
+        .unwrap();
+    let address_space = builder.build();
     let mut state = CoreState::new();
     state[S::T] = 1;
     state[S::HaltingDebug] = 1;

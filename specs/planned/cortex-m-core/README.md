@@ -44,7 +44,7 @@ Each behavior cites its source, and the source decides the crate: DDI0553 for `s
 |---|---|---|---|
 | 1 | [The framework core](framework-core.md): the root Cargo workspace with few test binaries per crate and only the profiles the gate uses (A-test-binaries-profiles); `sim`; `sim-engine-interpreter`; the conformance suite | time against a big-integer reference; the conformance suite with expected outcomes; slicing | done |
 | 2 | [`sim-isa-armv8m`](armv8m-isa.md): decoding, lifting, the L1 vector runner | `tests/vectors/thumb/` (Unicorn and QEMU agree; 4 overridden by DDI0553) | done |
-| 3 | `sim-model-cortex-m`: options, reset, costs, `run_until`, which ends at once for a halted or sleeping core with nothing due (A-idle-run-granules); the ELF loader | the cost table against its cited rows | |
+| 3 | [`sim-model-cortex-m`](cortex-m-model.md): options, reset, costs, `run_until`, which ends at once for a halted or sleeping core with nothing due (A-idle-run-granules); the ELF loader | the cost table against its cited rows | done |
 | 4 | The benchmarks: the speed check joins the gate, callgrind instructions of the benchmarks against a committed baseline (testing.md L5, the interpreter being the first hot path); the CoreMark and Embench ports ending in `BKPT`, built as a corpus suite (A-coremark-embench-port); the tests run to a generous instant and read halted, `r0`, and the instant of the halt | the benchmarks' self-checks | |
 | 5 | The competitor benchmark: `./x bench`, natively, with each simulator's platform layer for the ports (legacy/bench/firmware/targets/); QEMU and Unicorn as `./x tools` builds them, Renode pinned in `env/versions.toml` and installed by `./x tools` again (R65 removed it); the results table in this milestone's file (A-vectors-bench-rewrite) | each run's self-check, on every simulator | |
 | 6 | Delete the legacy crates the milestone replaces (the engine, the IR, the Thumb ISA, the loader) and `specs/backlog/coremark.md`, whose items the features above take | | |
@@ -70,3 +70,7 @@ Feature 2, from 2026-11-24 23:20 to 2026-11-25 00:45 UTC: lead 1.4 h wall clock;
 of which the author 1.2 h (two phases, one fix round) and three reviews 0.4 h (27 %; one of them feature 3's design
 read); Bash 0.2 h; `./x gate` 21 s; one commit. 4 754 lines of product code, 2 733 of tests; 8 500 L1 vectors run.
 The tests-first phase was checked before the code (433243d23: tests and stubs only).
+
+Feature 3, from 00:45 to 01:27 UTC: the author 0.7 h (two phases, two fix rounds, `resume` added for feature 4);
+three reviews in that window 0.3 h (its diff read, and the design reads of features 4 and 5); the lead 0.7 h; Bash
+0.2 h; `./x gate` 23 s; one commit. 496 lines of product code at the diff read, then the fixes and `resume`.

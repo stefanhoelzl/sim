@@ -173,12 +173,13 @@ fn address_space(bytes: impl Iterator<Item = (u32, u8)>) -> AddressSpace {
             a => above[(a - CODE_END) as usize] = byte,
         }
     }
-    AddressSpaceBuilder::new()
+    let mut builder = AddressSpaceBuilder::new();
+    builder
         .region(RAM, Access::ReadWrite, below)
         .and_then(|b| b.region(CODE, Access::ReadOnly, code))
         .and_then(|b| b.region(CODE_END, Access::ReadWrite, above))
-        .unwrap()
-        .build()
+        .unwrap();
+    builder.build()
 }
 
 fn bytes_of(blocks: &[Block]) -> impl Iterator<Item = (u32, u8)> + '_ {

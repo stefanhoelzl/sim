@@ -10,10 +10,9 @@ use crate::{BKPT, CODE, core, cycles, halt, isa, now};
 
 fn code(halfwords: &[u16]) -> AddressSpace {
     let bytes = halfwords.iter().flat_map(|h| h.to_le_bytes()).collect();
-    AddressSpaceBuilder::new()
-        .region(CODE, Access::ReadOnly, bytes)
-        .unwrap()
-        .build()
+    let mut builder = AddressSpaceBuilder::new();
+    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
+    builder.build()
 }
 
 /// The key of the state at `pc` with ITSTATE `itstate` and EPSR.T 1.

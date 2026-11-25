@@ -1,5 +1,5 @@
 //! The simulator's framework core: time, the address space, the IR and its unit builder, the ISA and executor
-//! traits, the core and its cycle budget, and the translation cache. It knows no ISA and no core.
+//! traits, the core and its cycle budget, the translation cache, and the ELF loader. It knows no ISA and no core.
 //!
 //! With the cargo feature `conformance`, [`conformance`] holds the suite every executor passes: a test ISA, its
 //! reference step function, and the cases.
@@ -10,6 +10,7 @@ mod budget;
 mod cache;
 #[cfg(feature = "conformance")]
 pub mod conformance;
+pub mod elf;
 mod exec;
 pub mod ir;
 pub mod memory;

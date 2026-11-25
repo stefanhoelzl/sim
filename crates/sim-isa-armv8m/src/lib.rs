@@ -9,11 +9,13 @@
 //! use sim_engine_interpreter::Interpreter;
 //! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot, PriorityBits};
 //!
-//! let priority_bits = PriorityBits::new(4).ok_or("4 priority bits")?;
+//! let priority_bits = PriorityBits::Four;
 //! let isa = Armv8m::new(Armv8mConfig { priority_bits }, |_| Cycles1::ONE)?;
 //! // MOVS r0, #42; ADDS r0, #1
 //! let code = [0x202A_u16, 0x3001].iter().flat_map(|h| h.to_le_bytes()).collect();
-//! let address_space = AddressSpaceBuilder::new().region(0, Access::ReadOnly, code)?.build();
+//! let mut builder = AddressSpaceBuilder::new();
+//! builder.region(0, Access::ReadOnly, code)?;
+//! let address_space = builder.build();
 //! let mut state = CoreState::new();
 //! state[Armv8mSlot::T] = 1;
 //! let mut core = Core { isa, state, address_space, budget: CycleBudget::new(CycleAt::new(2)) };
@@ -53,23 +55,41 @@ use lower::{Ctx, Flow};
 ///
 /// With the Main Extension, 8 to 256 priority numbers [DDI0553 rB.z §B3.9 p.82 RGGCP]; the low bits of BASEPRI beyond them are RAZ/WI [DDI0553 rB.z §B3.13 p.94].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PriorityBits(u8);
+#[repr(u8)]
+pub enum PriorityBits {
+    /// 3 bits, 8 priority numbers.
+    Three = 3,
+    /// 4 bits, 16 priority numbers.
+    Four = 4,
+    /// 5 bits, 32 priority numbers.
+    Five = 5,
+    /// 6 bits, 64 priority numbers.
+    Six = 6,
+    /// 7 bits, 128 priority numbers.
+    Seven = 7,
+    /// 8 bits, 256 priority numbers.
+    Eight = 8,
+}
 
 impl PriorityBits {
     /// `bits` implemented priority bits, if `bits` is 3 to 8.
     #[must_use]
     pub const fn new(bits: u8) -> Option<Self> {
-        if bits >= 3 && bits <= 8 {
-            Some(Self(bits))
-        } else {
-            None
-        }
+        Some(match bits {
+            3 => Self::Three,
+            4 => Self::Four,
+            5 => Self::Five,
+            6 => Self::Six,
+            7 => Self::Seven,
+            8 => Self::Eight,
+            _ => return None,
+        })
     }
 
     /// The number of bits.
     #[must_use]
     pub const fn get(self) -> u8 {
-        self.0
+        self as u8
     }
 }
 

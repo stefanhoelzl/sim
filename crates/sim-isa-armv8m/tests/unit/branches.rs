@@ -11,10 +11,9 @@ use crate::{BKPT, CODE, isa};
 /// The unit at `CODE` of `code`, outside an IT block.
 fn unit(code: &[u16]) -> Unit<S> {
     let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let space = AddressSpaceBuilder::new()
-        .region(CODE, Access::ReadOnly, bytes)
-        .unwrap()
-        .build();
+    let mut builder = AddressSpaceBuilder::new();
+    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
+    let space = builder.build();
     let mut state = CoreState::new();
     state[S::T] = 1;
     state.set_pc(CODE);

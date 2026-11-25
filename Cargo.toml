@@ -67,6 +67,9 @@ too_long_first_doc_paragraph = "deny"
 [workspace.dependencies]
 sim = { path = "crates/sim" }
 sim-engine-interpreter = { path = "crates/sim-engine-interpreter" }
+sim-isa-armv8m = { path = "crates/sim-isa-armv8m" }
+# The ELF loader, `sim::elf` (specs/planned/rebuild/reuse.md "Crates"); its tests write their files with the writer.
+object = { version = "0.39", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 thiserror = "=2.0.21"
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
