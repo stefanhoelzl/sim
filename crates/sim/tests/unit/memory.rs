@@ -2,11 +2,12 @@
 //! endianness, and fetches.
 
 use sim::memory::{
-    Access, AddressSpace, AddressSpaceBuilder, Align, Code, Fault, FaultKind, RegionError, Width,
+    Access, AccessKind, AddressSpace, AddressSpaceBuilder, Align, Code, Fault, FaultKind,
+    RegionError, Width,
 };
 
-fn fault(kind: FaultKind, addr: u32) -> Fault {
-    Fault { kind, addr }
+fn fault(kind: FaultKind, addr: u32, access: AccessKind) -> Fault {
+    Fault { kind, addr, access }
 }
 
 /// Code at 0x100..0x108, RAM right after it at 0x108..0x110, and RAM at 0x200..0x204.
@@ -62,7 +63,7 @@ fn a_region_ends_at_4_gib_at_most() {
     assert_eq!(top.read(0xFFFF_FFFC, Width::W32, Align::Natural), Ok(0));
     assert_eq!(
         top.read(0xFFFF_FFFE, Width::W32, Align::Any),
-        Err(fault(FaultKind::Unmapped, 0xFFFF_FFFE))
+        Err(fault(FaultKind::Unmapped, 0xFFFF_FFFE, AccessKind::Read))
     );
     let err = AddressSpaceBuilder::new()
         .region(0xFFFF_FFFC, Access::ReadWrite, vec![0; 5])
@@ -121,11 +122,11 @@ fn natural_alignment_faults_unaligned_accesses() {
     ] {
         assert_eq!(
             space.read(addr, width, Align::Natural),
-            Err(fault(FaultKind::Unaligned, addr))
+            Err(fault(FaultKind::Unaligned, addr, AccessKind::Read))
         );
         assert_eq!(
             space.write(addr, width, 0, Align::Natural),
-            Err(fault(FaultKind::Unaligned, addr))
+            Err(fault(FaultKind::Unaligned, addr, AccessKind::Write))
         );
     }
     assert_eq!(space.read(0x109, Width::W8, Align::Natural), Ok(0));
@@ -143,12 +144,12 @@ fn accesses_outside_every_region_fault() {
     ] {
         assert_eq!(
             space.read(addr, width, Align::Any),
-            Err(fault(FaultKind::Unmapped, addr)),
+            Err(fault(FaultKind::Unmapped, addr, AccessKind::Read)),
             "{addr:#x}"
         );
         assert_eq!(
             space.write(addr, width, 0, Align::Any),
-            Err(fault(FaultKind::Unmapped, addr)),
+            Err(fault(FaultKind::Unmapped, addr, AccessKind::Write)),
             "{addr:#x}"
         );
     }
@@ -161,15 +162,15 @@ fn an_access_across_two_adjacent_regions_faults() {
     let mut space = space();
     assert_eq!(
         space.read(0x106, Width::W32, Align::Any),
-        Err(fault(FaultKind::Unmapped, 0x106))
+        Err(fault(FaultKind::Unmapped, 0x106, AccessKind::Read))
     );
     assert_eq!(
         space.read(0x107, Width::W16, Align::Any),
-        Err(fault(FaultKind::Unmapped, 0x107))
+        Err(fault(FaultKind::Unmapped, 0x107, AccessKind::Read))
     );
     assert_eq!(
         space.write(0x107, Width::W16, 0, Align::Any),
-        Err(fault(FaultKind::Unmapped, 0x107))
+        Err(fault(FaultKind::Unmapped, 0x107, AccessKind::Write))
     );
 }
 
@@ -179,11 +180,11 @@ fn writes_to_read_only_regions_fault_and_change_nothing() {
     let before = space.clone();
     assert_eq!(
         space.write(0x104, Width::W32, 0, Align::Natural),
-        Err(fault(FaultKind::ReadOnly, 0x104))
+        Err(fault(FaultKind::ReadOnly, 0x104, AccessKind::Write))
     );
     assert_eq!(
         space.write(0x107, Width::W8, 0, Align::Any),
-        Err(fault(FaultKind::ReadOnly, 0x107))
+        Err(fault(FaultKind::ReadOnly, 0x107, AccessKind::Write))
     );
     assert_eq!(space, before);
 }
@@ -195,19 +196,19 @@ fn fetches_read_only_read_only_regions() {
     assert_eq!(space.fetch(0x103, Width::W16), Ok(0x5544));
     assert_eq!(
         space.fetch(0x108, Width::W16),
-        Err(fault(FaultKind::NotExecutable, 0x108))
+        Err(fault(FaultKind::NotExecutable, 0x108, AccessKind::Fetch))
     );
     assert_eq!(
         space.fetch(0x200, Width::W8),
-        Err(fault(FaultKind::NotExecutable, 0x200))
+        Err(fault(FaultKind::NotExecutable, 0x200, AccessKind::Fetch))
     );
     assert_eq!(
         space.fetch(0x50, Width::W32),
-        Err(fault(FaultKind::Unmapped, 0x50))
+        Err(fault(FaultKind::Unmapped, 0x50, AccessKind::Fetch))
     );
     assert_eq!(
         space.fetch(0x106, Width::W32),
-        Err(fault(FaultKind::Unmapped, 0x106))
+        Err(fault(FaultKind::Unmapped, 0x106, AccessKind::Fetch))
     );
 }
 

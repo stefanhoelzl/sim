@@ -1,7 +1,7 @@
 //! The address space: plain memory regions, each read-only or read-write, accessed little-endian by width.
 //!
 //! ```
-//! use sim::memory::{Access, AddressSpaceBuilder, Align, Fault, FaultKind, Width};
+//! use sim::memory::{Access, AccessKind, AddressSpaceBuilder, Align, Fault, FaultKind, Width};
 //!
 //! let mut space = AddressSpaceBuilder::new()
 //!     .region(0x0, Access::ReadOnly, vec![0x78, 0x56, 0x34, 0x12])?
@@ -12,7 +12,7 @@
 //! assert_eq!(space.read(0x2000_0000, Width::W32, Align::Natural), Ok(0xBEEF_0000));
 //! assert_eq!(
 //!     space.write(0x0, Width::W8, 1, Align::Any),
-//!     Err(Fault { kind: FaultKind::ReadOnly, addr: 0x0 })
+//!     Err(Fault { kind: FaultKind::ReadOnly, addr: 0x0, access: AccessKind::Write })
 //! );
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -71,13 +71,26 @@ pub enum FaultKind {
     NotExecutable,
 }
 
-/// A failed access: its kind and the address of the access.
+/// What an access does: an ISA tells an instruction fault from a data fault by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AccessKind {
+    /// An instruction fetch, [`Code::fetch`].
+    Fetch,
+    /// A data read, [`AddressSpace::read`].
+    Read,
+    /// A data write, [`AddressSpace::write`].
+    Write,
+}
+
+/// A failed access: its kind, its address, and what the access did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Fault {
     /// Why the access failed.
     pub kind: FaultKind,
     /// The address of the access.
     pub addr: u32,
+    /// Whether the access was a fetch, a read, or a write.
+    pub access: AccessKind,
 }
 
 /// A region the builder can't take.
@@ -186,7 +199,7 @@ impl AddressSpace {
     /// [`FaultKind::Unaligned`] for an unaligned address under [`Align::Natural`], [`FaultKind::Unmapped`] outside
     /// every region or across two.
     pub fn read(&self, addr: u32, width: Width, align: Align) -> Result<u32, Fault> {
-        let (index, offset) = self.locate(addr, width, align)?;
+        let (index, offset) = self.locate(addr, width, align, AccessKind::Read)?;
         Ok(load(&self.regions[index].bytes[offset..], width))
     }
 
@@ -201,12 +214,13 @@ impl AddressSpace {
         value: u32,
         align: Align,
     ) -> Result<(), Fault> {
-        let (index, offset) = self.locate(addr, width, align)?;
+        let (index, offset) = self.locate(addr, width, align, AccessKind::Write)?;
         let region = &mut self.regions[index];
         if region.access == Access::ReadOnly {
             return Err(Fault {
                 kind: FaultKind::ReadOnly,
                 addr,
+                access: AccessKind::Write,
             });
         }
         let n = width.bytes() as usize;
@@ -215,16 +229,24 @@ impl AddressSpace {
     }
 
     /// The index of the region that holds the whole access, and the access's offset in it.
-    fn locate(&self, addr: u32, width: Width, align: Align) -> Result<(usize, usize), Fault> {
+    fn locate(
+        &self,
+        addr: u32,
+        width: Width,
+        align: Align,
+        access: AccessKind,
+    ) -> Result<(usize, usize), Fault> {
         if align == Align::Natural && !addr.is_multiple_of(width.bytes()) {
             return Err(Fault {
                 kind: FaultKind::Unaligned,
                 addr,
+                access,
             });
         }
         let unmapped = Fault {
             kind: FaultKind::Unmapped,
             addr,
+            access,
         };
         let index = self
             .regions
@@ -241,12 +263,13 @@ impl AddressSpace {
 
 impl Code for AddressSpace {
     fn fetch(&self, addr: u32, width: Width) -> Result<u32, Fault> {
-        let (index, offset) = self.locate(addr, width, Align::Any)?;
+        let (index, offset) = self.locate(addr, width, Align::Any, AccessKind::Fetch)?;
         let region = &self.regions[index];
         if region.access == Access::ReadWrite {
             return Err(Fault {
                 kind: FaultKind::NotExecutable,
                 addr,
+                access: AccessKind::Fetch,
             });
         }
         Ok(load(&region.bytes[offset..], width))

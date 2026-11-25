@@ -730,6 +730,17 @@
   the words, which the IR can't name (reads are constants, only `Goto` and `Sync` set it), changing "the pc a slot"
   above; the speed check joins the gate with feature 4's benchmarks; the author's "tests" commit held the whole
   implementation with seeded defects, accepted with expected outcomes per conformance case as the remedy.
+  Feature 2's design read (2 large, 13 medium and small, 4 questions), decided by the lead while the human was away,
+  each within the agreed decisions: IT blocks end their units, keeping feature 1's contract (the faster way is ideas.md
+  B-jit-it-blocks-in-unit); EPSR.T a slot and part of the key; instruction exceptions through the `Exception` slot and
+  memory faults through `RunEnd::Fault`, both mapped by the core; CLZ cost measured in feature 4; one feature, `dsp`
+  dropped, `priority_bits` the config's one option.
+  Feature 2's diff read and feature 3's design read, decided by the lead the same way: the STREX override kept
+  (DDI0553 §E2.1.125 lines 11-19; capture-queue item 10; the reviewer's view too); by the source rule, TakeReset, the
+  BKPT rule (halting debug or HardFault, §B13.4.1), and the exception kinds of faults move into sim-isa-armv8m, with an
+  access kind added to `sim::Fault`; a fault the guest can't cause on silicon (a write to read-only memory, code in
+  RAM) stops the core as "unsupported"; the ELF loader is an adapter in `sim` with the machine named by its caller;
+  the start and stop triggers on our core are feature 5's design.
 
 ## Open
 None.

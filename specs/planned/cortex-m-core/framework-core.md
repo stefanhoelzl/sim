@@ -88,8 +88,8 @@ deadlines, all equal to the reference.
   in its tests): it is a hot path (coding guidelines, "Runtime hygiene").
 
 ## Risks
-- A fault leaves its instruction's earlier slot writes; the core treats a fault as lockup until the exception model
-  makes faults precise (O7).
+- A fault leaves its instruction's earlier slot writes; feature 2 orders writes after the last access, and the
+  core stops on a fault until the exception model makes faults precise (O7).
 - The interpreter walks IR ops; feature 4 measures it. A faster form (the IR translated once into closures) changes
   only the interpreter.
 

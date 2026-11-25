@@ -1,0 +1,136 @@
+//! The cost classes of the instructions. The core that builds the ISA gives each class its cycles
+//! (`Armv8m::new`); the classes follow the rows of the Cortex-M4 instruction timing table.
+//!
+//! A conditional instruction that fails its condition costs its class: the M4 table states only that a
+//! conditional branch not taken completes in one cycle [100166 r0p1-04 §3.3.1 Table 3-1 p.3-33], the class of a
+//! branch without the refill. For the other instructions the class is an assumption (`approx:m4`).
+
+use sim::time::Cycles1;
+
+/// The cost class of an instruction: its static cost. A taken branch and every write of the pc add the cycles of
+/// [`CostClass::Refill`] on top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CostClass {
+    /// Data processing, moves, shifts, compares, extends, bit fields, saturation, SIMD, and packing.
+    Alu,
+    /// `MUL`, `SMULxy`, `SMUAD`, and the other single 32-bit products.
+    Multiply,
+    /// Multiply-accumulate with a 32-bit result (`MLA`, `MLS`, `SMLAxy`, `SMMLA`, `USADA8`, ...).
+    MultiplyAccumulate,
+    /// Products with a 64-bit result (`SMULL`, `UMLAL`, `SMLALD`, `UMAAL`, ...).
+    MultiplyLong,
+    /// `SDIV`, `UDIV`.
+    Divide,
+    /// A single load (`LDR`, `LDRB`, `LDRSH`, `LDRT`, `LDA`, ...).
+    Load,
+    /// `LDRD`.
+    LoadDual,
+    /// A single store.
+    Store,
+    /// `STRD`.
+    StoreDual,
+    /// `LDM`, `LDMDB`, `POP` of `n` registers, `n` in 0..=16.
+    LoadMultiple(u8),
+    /// `STM`, `STMDB`, `PUSH` of `n` registers, `n` in 0..=16.
+    StoreMultiple(u8),
+    /// `LDREX`, `LDAEX` (all sizes).
+    LoadExclusive,
+    /// `STREX`, `STLEX` (all sizes).
+    StoreExclusive,
+    /// `B`, `BL`, `BX`, `BLX`, `CBZ`, `CBNZ`.
+    Branch,
+    /// `TBB`, `TBH`.
+    TableBranch,
+    /// `IT`.
+    It,
+    /// `MRS`, `MSR`, `CPS`.
+    System,
+    /// `DMB`, `DSB`, `ISB`, `CLREX`.
+    Barrier,
+    /// `NOP`, `YIELD`, `SEV`, the memory hints (`PLD`, `PLI`).
+    Hint,
+    /// `WFI`, `WFE`.
+    Wait,
+    /// `SVC`, `BKPT`, `UDF`, and every instruction that raises UNDEFINSTR, NOCP, or INVSTATE.
+    Exception,
+    /// The pipeline refill after a taken branch or a write of the pc, charged on top of the instruction's class.
+    Refill,
+}
+
+/// The classes without a register count, in table order: the table's one statement of their order.
+const FIXED: [CostClass; 20] = [
+    CostClass::Alu,
+    CostClass::Multiply,
+    CostClass::MultiplyAccumulate,
+    CostClass::MultiplyLong,
+    CostClass::Divide,
+    CostClass::Load,
+    CostClass::LoadDual,
+    CostClass::Store,
+    CostClass::StoreDual,
+    CostClass::LoadExclusive,
+    CostClass::StoreExclusive,
+    CostClass::Branch,
+    CostClass::TableBranch,
+    CostClass::It,
+    CostClass::System,
+    CostClass::Barrier,
+    CostClass::Hint,
+    CostClass::Wait,
+    CostClass::Exception,
+    CostClass::Refill,
+];
+/// The most registers of a load or store multiple: the bits of a register list.
+const MAX_REGISTERS: u8 = 16;
+/// The number of register counts, 0 to 16.
+const COUNTS: usize = MAX_REGISTERS as usize + 1;
+
+/// The refill's cycles don't fit the IR's charge, a `u32`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("a refill of {0} cycles is more than one charge of the IR holds (u32)")]
+pub struct RefillTooLarge(pub u64);
+
+/// The cycles of every class, tabulated once from the core's cost function.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Costs {
+    table: Vec<Cycles1>,
+    /// The refill as the amount of a charge.
+    refill: u32,
+}
+
+impl Costs {
+    pub(crate) fn new(cost: impl Fn(CostClass) -> Cycles1) -> Result<Self, RefillTooLarge> {
+        let loads = (0..=MAX_REGISTERS).map(CostClass::LoadMultiple);
+        let stores = (0..=MAX_REGISTERS).map(CostClass::StoreMultiple);
+        let table: Vec<Cycles1> = FIXED
+            .into_iter()
+            .chain(loads)
+            .chain(stores)
+            .map(cost)
+            .collect();
+        let refill = table[index(CostClass::Refill)].get();
+        Ok(Self {
+            refill: u32::try_from(refill).or(Err(RefillTooLarge(refill)))?,
+            table,
+        })
+    }
+
+    /// The cycles of `class`.
+    pub(crate) fn of(&self, class: CostClass) -> Cycles1 {
+        self.table[index(class)]
+    }
+
+    /// The refill as the amount of a charge.
+    pub(crate) const fn refill(&self) -> u32 {
+        self.refill
+    }
+}
+
+/// The index of `class` in the table: its position in `FIXED`, then the register counts of loads, then of stores.
+fn index(class: CostClass) -> usize {
+    match class {
+        CostClass::LoadMultiple(n) => FIXED.len() + usize::from(n),
+        CostClass::StoreMultiple(n) => FIXED.len() + COUNTS + usize::from(n),
+        fixed => FIXED.iter().take_while(|&&c| c != fixed).count(),
+    }
+}

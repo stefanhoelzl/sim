@@ -66,7 +66,10 @@ too_long_first_doc_paragraph = "deny"
 
 [workspace.dependencies]
 sim = { path = "crates/sim" }
+sim-engine-interpreter = { path = "crates/sim-engine-interpreter" }
 thiserror = "=2.0.21"
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 trybuild = "1"
 num-bigint = "0.4"

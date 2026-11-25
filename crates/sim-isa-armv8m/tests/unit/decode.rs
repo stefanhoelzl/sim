@@ -1,0 +1,239 @@
+//! What the vectors leave out: the M33's choices for UNPREDICTABLE encodings (100230 r1p0-08 Appendix C), the order
+//! of the state writes against a memory fault, and the exclusive monitor's alignment check and granule.
+
+use sim::RunEnd;
+use sim::memory::{AccessKind, Fault, FaultKind};
+use sim_isa_armv8m::{Armv8mSlot as S, CostClass, Exception};
+
+use crate::{CODE, RAM, RAM_SIZE, core, cycles, now, program, raised, run, set_word, step, word};
+
+/// Runs `code`, one instruction, and checks it raised UNDEFINSTR at its own address.
+fn undefined(insn: &[u16]) {
+    let mut core = core(insn);
+    assert_eq!(step(&mut core), RunEnd::Sync, "{insn:x?}");
+    assert_eq!(core.state.pc(), CODE, "{insn:x?}");
+    assert!(raised(&core, Exception::UndefInstr), "{insn:x?}");
+}
+
+/// An LDM of no register is a NOP on the M33, also with writeback [100230 r1p0-08 §C.4 p.122].
+#[test]
+fn ldm_with_an_empty_list_is_a_nop() {
+    for ldm in [[0xE891, 0x0000], [0xE8B1, 0x0000]] {
+        let mut core = core(&ldm);
+        core.state[S::R1] = RAM;
+        assert_eq!(step(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(
+            (core.state.pc(), core.state[S::R1]),
+            (CODE + 4, RAM),
+            "{ldm:x?}"
+        );
+        assert_eq!(now(&core), cycles(CostClass::LoadMultiple(0)));
+    }
+}
+
+/// An LDM of one register loads it [100230 r1p0-08 §C.4 p.122].
+#[test]
+fn ldm_with_one_register_loads_it() {
+    let mut core = core(&[0xE891, 0x0004]); // ldm r1, {r2}
+    core.state[S::R1] = RAM;
+    set_word(&mut core, RAM, 0x1234_5678);
+    step(&mut core);
+    assert_eq!(core.state[S::R2], 0x1234_5678);
+    assert_eq!(now(&core), cycles(CostClass::LoadMultiple(1)));
+}
+
+/// An LDM with writeback of a base it loads leaves the loaded value in the base [100230 r1p0-08 §C.4 p.122].
+#[test]
+fn ldm_with_writeback_of_a_loaded_base_leaves_the_loaded_value() {
+    let mut core = core(&[0xE8B1, 0x0006]); // ldm r1!, {r1, r2}
+    core.state[S::R1] = RAM;
+    set_word(&mut core, RAM, 0x11);
+    set_word(&mut core, RAM + 4, 0x22);
+    step(&mut core);
+    assert_eq!((core.state[S::R1], core.state[S::R2]), (0x11, 0x22));
+}
+
+/// An STM with writeback of a base it stores stores the initial base, then writes back the updated base
+/// [100230 r1p0-08 §C.4 p.122].
+#[test]
+fn stm_with_writeback_of_a_stored_base_stores_the_initial_base() {
+    let mut core = core(&[0xE8A1, 0x0006]); // stm r1!, {r1, r2}
+    core.state[S::R1] = RAM + 0x10;
+    core.state[S::R2] = 0x22;
+    step(&mut core);
+    assert_eq!(
+        (word(&core, RAM + 0x10), word(&core, RAM + 0x14)),
+        (RAM + 0x10, 0x22)
+    );
+    assert_eq!(core.state[S::R1], RAM + 0x18);
+}
+
+/// SP in the list of an LDM or STM, and PC in the list of an STM, raise UNDEFINSTR [100230 r1p0-08 §C.4 p.122].
+#[test]
+fn sp_in_a_list_and_pc_in_a_store_list_are_undefined() {
+    undefined(&[0xE891, 0x2004]); // ldm r1, {r2, sp}
+    undefined(&[0xE881, 0x2004]); // stm r1, {r2, sp}
+    undefined(&[0xE881, 0x8004]); // stm r1, {r2, pc}
+}
+
+/// Inside an IT block, a branch, IT, CBZ, CBNZ, and a write of the pc other than as the last instruction raise
+/// UNDEFINSTR whatever the condition; B<cond>, CBZ, CBNZ, and IT always [100230 r1p0-08 §C.4 p.122]
+/// [100230 r1p0-08 §C.7 p.123-124]. The condition fails (Z is 0), so only the decoder can raise it.
+#[test]
+fn branches_in_an_it_block_follow_the_m33() {
+    let blocks: [&[u16]; 10] = [
+        &[0xBF08, 0xD0FE],         // it eq; beq .
+        &[0xBF08, 0xB100],         // it eq; cbz r0, .+4
+        &[0xBF08, 0xB900],         // it eq; cbnz r0, .+4
+        &[0xBF04, 0xBF08],         // itt eq; it eq
+        &[0xBF04, 0xE7FE],         // itt eq; b .
+        &[0xBF04, 0xF7FF, 0xFFFE], // itt eq; bl .
+        &[0xBF04, 0x4700],         // itt eq; bx r0
+        &[0xBF04, 0x4687],         // itt eq; mov pc, r0
+        &[0xBF04, 0xE8D1, 0xF002], // itt eq; tbb [r1, r2]
+        &[0xBF04, 0xE891, 0x8004], // itt eq; ldm r1, {r2, pc}
+    ];
+    for block in blocks {
+        let mut core = core(block);
+        assert_eq!(run(&mut core, 100_000), RunEnd::Sync, "{block:x?}");
+        assert_eq!(core.state.pc(), CODE + 2, "{block:x?}");
+        assert!(raised(&core, Exception::UndefInstr), "{block:x?}");
+        let itstate = u32::from(block[0] & 0xFF);
+        assert_eq!(core.state[S::ItState], itstate, "{block:x?}");
+    }
+}
+
+/// A load whose writeback base is its destination leaves the loaded value in the base [100230 r1p0-08 §C.11 p.126].
+#[test]
+fn a_load_with_writeback_into_its_destination_leaves_the_loaded_value() {
+    let mut core = core(&[0xF851, 0x1B04]); // ldr r1, [r1], #4
+    core.state[S::R1] = RAM;
+    set_word(&mut core, RAM, 0x55);
+    step(&mut core);
+    assert_eq!(core.state[S::R1], 0x55);
+}
+
+/// A store with writeback of the register it stores stores the initial base, then writes back the updated base
+/// [100230 r1p0-08 §C.11 p.127].
+#[test]
+fn a_store_with_writeback_of_its_source_stores_the_initial_base() {
+    let mut core = core(&[0xF841, 0x1F04]); // str r1, [r1, #4]!
+    core.state[S::R1] = RAM;
+    step(&mut core);
+    assert_eq!((word(&core, RAM + 4), core.state[S::R1]), (RAM, RAM + 4));
+}
+
+/// A long multiply with `RdHi == RdLo` raises UNDEFINSTR [100230 r1p0-08 §C.11 p.127]; so do R13 and R15 where they are
+/// UNPREDICTABLE [100230 r1p0-08 §C.2 p.121] [100230 r1p0-08 §C.3 p.121].
+#[test]
+fn unpredictable_registers_are_undefined() {
+    undefined(&[0xFBA2, 0x0003]); // umull r0, r0, r2, r3
+    undefined(&[0xEB01, 0x000D]); // add.w r0, r1, sp
+    undefined(&[0xFB01, 0xF00F]); // mul r0, r1, pc
+}
+
+/// SP bits 1:0 are RAZ/WI on the M33 [100230 r1p0-08 §C.3 p.121]; a write of SP stores the value with bits 1:0
+/// zero [DDI0553 rB.z §B3.8 p.79].
+#[test]
+fn a_write_of_the_sp_clears_bits_1_0() {
+    let mut core = core(&[0x4685]); // mov sp, r0
+    core.state[S::R0] = 0x2000_1003;
+    step(&mut core);
+    assert_eq!(core.state[S::Sp], 0x2000_1000);
+}
+
+/// A fault inside an LDM leaves the base and the loaded registers as they were: the instruction restarts
+/// [DDI0553 rB.z §B3.27.5 p.132].
+#[test]
+fn a_faulting_load_multiple_leaves_its_registers() {
+    let end = RAM + RAM_SIZE;
+    let mut core = core(&[0xC90C]); // ldm r1!, {r2, r3}
+    core.state[S::R1] = end - 4;
+    core.state[S::R2] = 0xAA;
+    core.state[S::R3] = 0xBB;
+    set_word(&mut core, end - 4, 0x11);
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: end,
+        access: AccessKind::Read,
+    };
+    assert_eq!(step(&mut core), RunEnd::Fault { pc: CODE, fault });
+    let registers = [S::R1, S::R2, S::R3].map(|r| core.state[r]);
+    assert_eq!(registers, [end - 4, 0xAA, 0xBB]);
+}
+
+/// A POP whose second load faults leaves the stack pointer and the loaded register.
+#[test]
+fn a_faulting_pop_leaves_the_stack_pointer() {
+    let end = RAM + RAM_SIZE;
+    let mut core = core(&[0xBD01]); // pop {r0, pc}
+    core.state[S::Sp] = end - 4;
+    core.state[S::R0] = 0xAA;
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: end,
+        access: AccessKind::Read,
+    };
+    assert_eq!(step(&mut core), RunEnd::Fault { pc: CODE, fault });
+    assert_eq!((core.state[S::Sp], core.state[S::R0]), (end - 4, 0xAA));
+}
+
+/// ITSTATE advances only when an instruction completes normally [DDI0553 rB.z §C1.3.5 p.464]: a faulting load in an
+/// IT block leaves it.
+#[test]
+fn a_faulting_instruction_in_an_it_block_leaves_itstate() {
+    let mut core = core(&[0xBF08, 0x6808]); // it eq; ldreq r0, [r1]
+    core.state[S::Z] = 1;
+    core.state[S::R1] = 0x4000_0000;
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: 0x4000_0000,
+        access: AccessKind::Read,
+    };
+    let end = run(&mut core, 100_000);
+    assert_eq!(
+        end,
+        RunEnd::Fault {
+            pc: CODE + 2,
+            fault
+        }
+    );
+    assert_eq!((core.state[S::ItState], core.state[S::R0]), (0x08, 0));
+}
+
+/// STREX checks the alignment before the monitor, whatever the monitor's state, and an unaligned address raises
+/// UNALIGNED [DDI0553 rB.z §E2.1.125 p.1976]: the status register and the memory stay, and so does the monitor,
+/// which the check leaves before it clears it.
+#[test]
+fn strex_checks_the_alignment_before_the_monitor() {
+    for exclusive in [0, 1] {
+        let mut core = core(&[0xE842, 0x0100]); // strex r1, r0, [r2]
+        core.state[S::R0] = 0x77;
+        core.state[S::R1] = 7;
+        core.state[S::R2] = RAM + 2;
+        core.state[S::Exclusive] = exclusive;
+        let fault = Fault {
+            kind: FaultKind::Unaligned,
+            addr: RAM + 2,
+            access: AccessKind::Read,
+        };
+        assert_eq!(step(&mut core), RunEnd::Fault { pc: CODE, fault });
+        assert_eq!((core.state[S::R1], word(&core, RAM)), (7, 0), "{exclusive}");
+        assert_eq!(core.state[S::Exclusive], exclusive);
+    }
+}
+
+/// The M33's monitor tags no address: its granule is the whole memory [100230 r1p0-08 §C.9 p.125], so a STREX to
+/// another address than the LDREX's passes, and leaves the monitor open [DDI0553 rB.z §E2.1.125 p.1976].
+#[test]
+fn the_monitor_tags_no_address() {
+    let text = program(&[&[0xE852, 0x0F00, 0xE843, 0x0100]]); // ldrex r0, [r2]; strex r1, r0, [r3]
+    let mut core = core(&text);
+    core.state[S::R1] = 7;
+    core.state[S::R2] = RAM;
+    core.state[S::R3] = RAM + 0x100;
+    set_word(&mut core, RAM, 0x77);
+    crate::halt(&mut core);
+    assert_eq!((core.state[S::R1], word(&core, RAM + 0x100)), (0, 0x77));
+    assert_eq!(core.state[S::Exclusive], 0);
+}

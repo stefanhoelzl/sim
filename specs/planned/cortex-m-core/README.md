@@ -34,7 +34,7 @@ the JIT; GDB.
 | `sim` | time, the address space of plain memory regions, the IR, the `Isa` and `Executor` traits, `Core` (the ISA, its registers, the address space, the cycle budget), the translation cache, the executor conformance suite |
 | `sim-engine-interpreter` | the interpreter, the first executor; `sim-engine-jit` comes beside it later |
 | `sim-isa-armv8m` | the architecture, everything DDI0553 defines: decoding, lifting to the IR, the architectural registers (R0 to R15, the flags, PRIMASK, CONTROL, MSP, PSP) and the execution state (running, sleeping, halted, lockup), as state slots; its options as an `Armv8mConfig`; the translation key (the pc and ITSTATE) |
-| `sim-model-cortex-m` | the implementation, everything the Cortex-M33 TRM adds: the chosen options, reset, the cost of each of the ISA's cost classes (M4 TRM Table 3-1, tagged `approx:m4`, timing-notes.md section 4); `CortexM` holds a `Core` and its executor and runs until an instant |
+| `sim-model-cortex-m` | the implementation, everything the Cortex-M33 TRM adds: the chosen options, the vector table's address, the cost of each of the ISA's cost classes (M4 TRM Table 3-1, tagged `approx:m4`, timing-notes.md section 4); `CortexM` holds a `Core` and its executor and runs until an instant |
 
 Each behavior cites its source, and the source decides the crate: DDI0553 for `sim-isa-armv8m`, the M33 TRM for
 `sim-model-cortex-m`. The IR is [feature 1's note](framework-core.md).
@@ -43,7 +43,7 @@ Each behavior cites its source, and the source decides the crate: DDI0553 for `s
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
 | 1 | [The framework core](framework-core.md): the root Cargo workspace with few test binaries per crate and only the profiles the gate uses (A-test-binaries-profiles); `sim`; `sim-engine-interpreter`; the conformance suite | time against a big-integer reference; the conformance suite with expected outcomes; slicing | done |
-| 2 | `sim-isa-armv8m`: decoding, lifting, the L1 vector runner | `tests/vectors/thumb/` (Unicorn and QEMU agree) | |
+| 2 | [`sim-isa-armv8m`](armv8m-isa.md): decoding, lifting, the L1 vector runner | `tests/vectors/thumb/` (Unicorn and QEMU agree; 4 overridden by DDI0553) | done |
 | 3 | `sim-model-cortex-m`: options, reset, costs, `run_until`, which ends at once for a halted or sleeping core with nothing due (A-idle-run-granules); the ELF loader | the cost table against its cited rows | |
 | 4 | The benchmarks: the speed check joins the gate, callgrind instructions of the benchmarks against a committed baseline (testing.md L5, the interpreter being the first hot path); the CoreMark and Embench ports ending in `BKPT`, built as a corpus suite (A-coremark-embench-port); the tests run to a generous instant and read halted, `r0`, and the instant of the halt | the benchmarks' self-checks | |
 | 5 | The competitor benchmark: `./x bench`, natively, with each simulator's platform layer for the ports (legacy/bench/firmware/targets/); QEMU and Unicorn as `./x tools` builds them, Renode pinned in `env/versions.toml` and installed by `./x tools` again (R65 removed it); the results table in this milestone's file (A-vectors-bench-rewrite) | each run's self-check, on every simulator | |
@@ -65,3 +65,8 @@ Feature 1, from 2026-11-24 19:40 to 23:20 UTC (facts/session-timing.py), the des
 included: lead 3.6 h wall clock; 3 agents (one author, two reviewers), 1.1 h, of which the author 0.8 h and the
 reviews 0.3 h (27 % of the agents' time, 6 % of all); Bash 0.1 h; `./x gate` 122 s, 103 s of them `hardware/fw`; one
 commit. The author's "tests" commit held the whole implementation (accepted by the human, R66).
+
+Feature 2, from 2026-11-24 23:20 to 2026-11-25 00:45 UTC: lead 1.4 h wall clock; 4 agents in that window, 1.5 h,
+of which the author 1.2 h (two phases, one fix round) and three reviews 0.4 h (27 %; one of them feature 3's design
+read); Bash 0.2 h; `./x gate` 21 s; one commit. 4 754 lines of product code, 2 733 of tests; 8 500 L1 vectors run.
+The tests-first phase was checked before the code (433243d23: tests and stubs only).

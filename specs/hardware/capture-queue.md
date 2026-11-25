@@ -21,7 +21,8 @@ Questions only real silicon can settle; collected until a capture session is wor
    (+ try CLKSOURCE=0), CPUID @0xE000ED00, all ID_* / MVFR / CTR registers, FPCCR, MPU_TYPE.
 9. BKPT without debugger (power-cycled board): expect HardFault, HFSR=0x80000000 (DEBUGEVT), stacked PC = BKPT,
    DFSR.BKPT; repeat inside HardFault to observe lockup.
-10. STREX misaligned with an open monitor (L1 vector ldst_exclusive/0073): QEMU-derived expectation is status 1, no
+10. STREX misaligned with an open monitor (L1 vectors ldst_exclusive/0073, ldst_exclusive-seed2 0083, 0191, 0245;
+    the rebuild's L1 runner overrides them, cortex-m-core feature 2): QEMU-derived expectation is status 1, no
     fault; DDI0553 §E2.1.125 checks alignment first (UNALIGNED UsageFault). Capture which happens on the M33.
 11. BKPT in Thread mode without debugger vs Unicorn/QEMU disagreement (excluded from the L1 exceptions class).
 12. USART TE cleared mid-character (RM p.2765 vs p.2809): does the current character complete (spec: UNCLEAR, assumes yes, no Abort)?

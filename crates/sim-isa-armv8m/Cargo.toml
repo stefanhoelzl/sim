@@ -1,0 +1,22 @@
+[package]
+name = "sim-isa-armv8m"
+description = "The Armv8-M instruction set (T32, Mainline with the DSP extension, integer only): decoding, lowering to the IR of sim, the architectural registers as state slots."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+sim.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sim-engine-interpreter.workspace = true
+# The L1 vector runner reads tests/vectors/thumb/*.json.
+serde.workspace = true
+serde_json.workspace = true
+# The property tests of the decoder, tests/props.
+proptest.workspace = true
+
+[lints]
+workspace = true

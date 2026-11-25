@@ -49,3 +49,4 @@ Speed ideas no milestone has planned; each is measured when a milestone needs it
 
 ## Topic: jit
 - `B-jit-segment-charge` (hold: concept): a JIT keeps the budget rule (an instruction starts only before the deadline) by charging per straight-line segment: an entry test that every instruction of the segment starts before the deadline, a check after each `Charge`, and an instruction-by-instruction fallback when the deadline falls inside (now.md "rest"; feature 1 design read of cortex-m-core)
+- `B-jit-it-blocks-in-unit` (hold: concept): units that span IT blocks: the key holds at a unit's entry, the lifter tracks ITSTATE through the unit, and an in-unit branch only targets an instruction lifted under the state the branch leaves; a change to feature 1's contract on `Isa::translate`, worth it only if IT blocks show up hot (cortex-m-core feature 2 design read, finding 1)

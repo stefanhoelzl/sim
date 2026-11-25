@@ -13,7 +13,7 @@ use super::isa::{Step as S, TestInstruction, TestIsa, TestSlot};
 use super::{Case, DATA_BASE, Expected};
 use crate::exec::RunEnd;
 use crate::ir::{BinOp, Extend};
-use crate::memory::{Align, Fault, FaultKind, Width};
+use crate::memory::{AccessKind, Align, Fault, FaultKind, Width};
 use crate::time::{CycleAt, Cycles1};
 
 /// Where the cases store their results: in the zeroed half of the data.
@@ -256,12 +256,17 @@ fn expect(
     }
 }
 
-/// A fault of `kind` at `addr` in the instruction, or the translation, at `pc`, after `cycles`.
-fn fault(pc: u32, kind: FaultKind, addr: u32, cycles: u64) -> (RunEnd, u64) {
+/// A fault of `kind` of an `access` at `addr` in the instruction, or the translation, at `pc`, after `cycles`.
+fn fault(
+    pc: u32,
+    (kind, access): (FaultKind, AccessKind),
+    addr: u32,
+    cycles: u64,
+) -> (RunEnd, u64) {
     (
         RunEnd::Fault {
             pc,
-            fault: Fault { kind, addr },
+            fault: Fault { kind, addr, access },
         },
         cycles,
     )
@@ -269,7 +274,7 @@ fn fault(pc: u32, kind: FaultKind, addr: u32, cycles: u64) -> (RunEnd, u64) {
 
 /// The translation fault of running off the code at `pc`, after `cycles`.
 fn off_the_code(pc: u32, cycles: u64) -> (RunEnd, u64) {
-    fault(pc, FaultKind::Unmapped, pc, cycles)
+    fault(pc, (FaultKind::Unmapped, AccessKind::Fetch), pc, cycles)
 }
 
 /// Stores value `v` at the `k`-th result word; every step so far makes a value.
@@ -480,7 +485,12 @@ fn unaligned_load() -> (Case, Expected) {
         (TestSlot::R2, 0),
         (TestSlot::R3, 0),
     ];
-    let runs = vec![fault(4, FaultKind::Unaligned, DATA_BASE + 2, 1)];
+    let runs = vec![fault(
+        4,
+        (FaultKind::Unaligned, AccessKind::Read),
+        DATA_BASE + 2,
+        1,
+    )];
     (
         program("unaligned load", table, 100),
         expect(runs, 4, registers, vec![]),
@@ -501,7 +511,12 @@ fn unaligned_store() -> (Case, Expected) {
             S::Store(0, 1, Width::W16, Align::Natural),
         ]),
     ];
-    let runs = vec![fault(4, FaultKind::Unaligned, DATA_BASE + 1, 1)];
+    let runs = vec![fault(
+        4,
+        (FaultKind::Unaligned, AccessKind::Write),
+        DATA_BASE + 1,
+        1,
+    )];
     (
         program("unaligned store", table, 100),
         expect(runs, 4, vec![], vec![(DATA_BASE, 0x0001_A681)]),
@@ -517,7 +532,7 @@ fn store_to_code() -> (Case, Expected) {
     (
         program("store to code", table, 100),
         expect(
-            vec![fault(0, FaultKind::ReadOnly, 0, 0)],
+            vec![fault(0, (FaultKind::ReadOnly, AccessKind::Write), 0, 0)],
             0,
             vec![],
             vec![(0, 0)],
@@ -533,7 +548,12 @@ fn unmapped_load() -> (Case, Expected) {
     ])];
     (
         program("unmapped load", table, 100),
-        expect(vec![fault(0, FaultKind::Unmapped, 2, 0)], 0, vec![], vec![]),
+        expect(
+            vec![fault(0, (FaultKind::Unmapped, AccessKind::Read), 2, 0)],
+            0,
+            vec![],
+            vec![],
+        ),
     )
 }
 
@@ -551,7 +571,12 @@ fn charge_before_fault() -> (Case, Expected) {
             ],
         ),
     ];
-    let runs = vec![fault(4, FaultKind::Unmapped, 0x8000_0000, 5)];
+    let runs = vec![fault(
+        4,
+        (FaultKind::Unmapped, AccessKind::Read),
+        0x8000_0000,
+        5,
+    )];
     (
         program("charge before a fault", table, 100),
         expect(runs, 4, vec![], vec![]),
@@ -797,7 +822,12 @@ fn pc_reads() -> (Case, Expected) {
         (TestSlot::R2, 1),
         (TestSlot::R3, 0),
     ];
-    let runs = vec![fault(16, FaultKind::Unmapped, 0x8000_0000, 3)];
+    let runs = vec![fault(
+        16,
+        (FaultKind::Unmapped, AccessKind::Read),
+        0x8000_0000,
+        3,
+    )];
     (
         program("reads of the pc", table, 100),
         expect(runs, 16, registers, vec![(DATA_BASE, 16)]),
@@ -901,7 +931,12 @@ fn goto_unmapped() -> (Case, Expected) {
 
 fn goto_data() -> (Case, Expected) {
     let table = vec![one(vec![S::Const(DATA_BASE), S::Goto(0)])];
-    let runs = vec![fault(DATA_BASE, FaultKind::NotExecutable, DATA_BASE, 1)];
+    let runs = vec![fault(
+        DATA_BASE,
+        (FaultKind::NotExecutable, AccessKind::Fetch),
+        DATA_BASE,
+        1,
+    )];
     (
         program("goto a read-write region", table, 100),
         expect(runs, DATA_BASE, vec![], vec![]),

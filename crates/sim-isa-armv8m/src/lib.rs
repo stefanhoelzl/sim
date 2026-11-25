@@ -1,0 +1,260 @@
+//! The Armv8-M instruction set: the T32 instructions of Armv8-M Mainline with the DSP extension, integer only,
+//! without the Security Extension (DDI0553 rB.z), decoded and lowered to the IR of `sim`, with the architecture's
+//! registers as the slots of a `CoreState` (specs/planned/cortex-m-core/armv8m-isa.md).
+//!
+//! ```
+//! use sim::memory::{Access, AddressSpaceBuilder};
+//! use sim::time::{CycleAt, Cycles1};
+//! use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
+//! use sim_engine_interpreter::Interpreter;
+//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot, PriorityBits};
+//!
+//! let priority_bits = PriorityBits::new(4).ok_or("4 priority bits")?;
+//! let isa = Armv8m::new(Armv8mConfig { priority_bits }, |_| Cycles1::ONE)?;
+//! // MOVS r0, #42; ADDS r0, #1
+//! let code = [0x202A_u16, 0x3001].iter().flat_map(|h| h.to_le_bytes()).collect();
+//! let address_space = AddressSpaceBuilder::new().region(0, Access::ReadOnly, code)?.build();
+//! let mut state = CoreState::new();
+//! state[Armv8mSlot::T] = 1;
+//! let mut core = Core { isa, state, address_space, budget: CycleBudget::new(CycleAt::new(2)) };
+//! assert_eq!(Interpreter::new().run(&mut core), RunEnd::BudgetSpent);
+//! assert_eq!((core.state.pc(), core.state[Armv8mSlot::R0]), (4, 43));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod costs;
+mod decode;
+mod instr;
+mod it;
+mod lower;
+mod reset;
+mod slots;
+
+pub use costs::{CostClass, RefillTooLarge};
+pub use slots::{
+    Armv8mSlot, Exception, ExecutionState, InvalidSlotValue, StatusRegister, Syndrome,
+};
+
+use core::convert::Infallible;
+
+use sim::ir::{Header, Label, Unit, UnitBuilder};
+use sim::memory::{Code, Fault, Width};
+use sim::time::Cycles1;
+use sim::{CoreState, Isa};
+
+use costs::Costs;
+use instr::Instr;
+use it::ItState;
+use lower::{Ctx, Flow};
+
+/// The number of implemented priority bits, 3 to 8.
+///
+/// With the Main Extension, 8 to 256 priority numbers [DDI0553 rB.z §B3.9 p.82 RGGCP]; the low bits of BASEPRI beyond them are RAZ/WI [DDI0553 rB.z §B3.13 p.94].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PriorityBits(u8);
+
+impl PriorityBits {
+    /// `bits` implemented priority bits, if `bits` is 3 to 8.
+    #[must_use]
+    pub const fn new(bits: u8) -> Option<Self> {
+        if bits >= 3 && bits <= 8 {
+            Some(Self(bits))
+        } else {
+            None
+        }
+    }
+
+    /// The number of bits.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl From<PriorityBits> for u8 {
+    fn from(bits: PriorityBits) -> Self {
+        bits.get()
+    }
+}
+
+/// The options of the architecture this ISA implements. The DSP extension is always present; the FPU, the Security
+/// Extension, and the MPU come with their features.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Armv8mConfig {
+    /// The implemented priority bits, which BASEPRI keeps.
+    pub priority_bits: PriorityBits,
+}
+
+/// The Armv8-M instruction set with its options and the cycles of its cost classes.
+#[derive(Clone, Debug)]
+pub struct Armv8m {
+    costs: Costs,
+    /// The implemented bits of BASEPRI: its top `priority_bits` bits.
+    basepri_mask: u32,
+}
+
+impl Armv8m {
+    /// The ISA of `config`; `cost` gives the cycles of each class, tabulated once here.
+    ///
+    /// # Errors
+    /// [`RefillTooLarge`] if the refill's cycles don't fit one charge of the IR, a `u32`.
+    pub fn new(
+        config: Armv8mConfig,
+        cost: impl Fn(CostClass) -> Cycles1,
+    ) -> Result<Self, RefillTooLarge> {
+        let unimplemented = 8 - u32::from(config.priority_bits.get());
+        Ok(Self {
+            costs: Costs::new(cost)?,
+            basepri_mask: (0xFF >> unimplemented) << unimplemented,
+        })
+    }
+
+    fn header(&self, addr: u32, decoded: Decoded) -> Header {
+        Header {
+            addr,
+            len: decoded.len,
+            cost: self.costs.of(lower::class(decoded.instr)),
+        }
+    }
+
+    fn ctx<'c, 'u>(
+        &'c self,
+        addr: u32,
+        len: u32,
+        itstate: ItState,
+        labels: &'c [(u32, Label<'u>)],
+    ) -> Ctx<'c, 'u> {
+        Ctx {
+            addr,
+            len,
+            itstate,
+            costs: &self.costs,
+            basepri_mask: self.basepri_mask,
+            labels,
+        }
+    }
+
+    /// Lowers the unit's first instruction, `first` at `start` (its address and ITSTATE), then the ones that follow
+    /// while the unit goes on.
+    fn fill<'u>(
+        &self,
+        u: &mut UnitBuilder<'u, Armv8mSlot>,
+        code: &impl Code,
+        (start, itstate): (u32, ItState),
+        (label, first): (Label<'u>, Decoded),
+    ) {
+        let mut labels = vec![(start, label)];
+        let (mut label, mut addr, mut decoded) = (label, start, first);
+        loop {
+            let ctx = self.ctx(addr, decoded.len, itstate, &labels);
+            let flow = u.define(label, |i| lower::lower(i, &ctx, decoded.instr));
+            let it = matches!(decoded.instr, Instr::It { .. });
+            if flow == Flow::Leaves || it || itstate.in_block() {
+                return;
+            }
+            addr = addr.wrapping_add(decoded.len);
+            let Some(next) = self.declare(u, code, addr, itstate) else {
+                return;
+            };
+            (label, decoded) = next;
+            labels.push((addr, label));
+        }
+    }
+
+    /// Fetches, decodes, and declares the instruction at `addr`; `None` if its fetch faults or the unit is full.
+    fn declare<'u>(
+        &self,
+        u: &mut UnitBuilder<'u, Armv8mSlot>,
+        code: &impl Code,
+        addr: u32,
+        itstate: ItState,
+    ) -> Option<(Label<'u>, Decoded)> {
+        let decoded = fetch(code, addr, itstate).ok()?;
+        let label = u.declare(self.header(addr, decoded)).ok()?;
+        Some((label, decoded))
+    }
+
+    /// The unit of one instruction that raises INVSTATE: what any instruction does under EPSR.T 0.
+    fn invalid_state(&self, key: TranslationKey) -> Unit<Armv8mSlot> {
+        let header = Header {
+            addr: key.pc,
+            len: 2,
+            cost: self.costs.of(CostClass::Exception),
+        };
+        let Ok(unit) = Unit::build(header, |u, label| {
+            let ctx = self.ctx(key.pc, 2, ItState::new(key.itstate), &[]);
+            u.define(label, |i| lower::invalid_state(i, &ctx));
+            Ok::<(), Infallible>(())
+        });
+        unit
+    }
+}
+
+/// An instruction and its length in bytes.
+#[derive(Clone, Copy, Debug)]
+struct Decoded {
+    instr: Instr,
+    len: u32,
+}
+
+/// Fetches and decodes the instruction at `pc`.
+fn fetch(code: &impl Code, pc: u32, itstate: ItState) -> Result<Decoded, Fault> {
+    let halfword = |addr| {
+        code.fetch(addr, Width::W16).map(|h| {
+            let [low, high, ..] = h.to_le_bytes();
+            u16::from_le_bytes([low, high])
+        })
+    };
+    let hw1 = halfword(pc)?;
+    if decode::is_wide(hw1) {
+        let hw2 = halfword(pc.wrapping_add(2))?;
+        Ok(Decoded {
+            instr: decode::decode(hw1, Some(hw2), itstate),
+            len: 4,
+        })
+    } else {
+        Ok(Decoded {
+            instr: decode::decode(hw1, None, itstate),
+            len: 2,
+        })
+    }
+}
+
+/// What decoding depends on: the pc, ITSTATE, and EPSR.T.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TranslationKey {
+    pc: u32,
+    itstate: u8,
+    thumb: bool,
+}
+
+impl Isa for Armv8m {
+    type Slot = Armv8mSlot;
+    type TranslationKey = TranslationKey;
+
+    fn translation_key(state: &CoreState<Armv8mSlot>) -> TranslationKey {
+        TranslationKey {
+            pc: state.pc(),
+            itstate: state[Armv8mSlot::ItState].to_le_bytes()[0],
+            thumb: state[Armv8mSlot::T] & 1 == 1,
+        }
+    }
+
+    /// The instructions from the key's pc on, until one that leaves the unit, one that changes ITSTATE (IT and every
+    /// instruction of an IT block: ITSTATE is part of the key), one whose fetch faults, or a full unit. A direct
+    /// branch to an instruction of the unit stays inside it.
+    fn translate(&self, code: &impl Code, key: TranslationKey) -> Result<Unit<Armv8mSlot>, Fault> {
+        if !key.thumb {
+            return Ok(self.invalid_state(key));
+        }
+        let itstate = ItState::new(key.itstate);
+        let first = fetch(code, key.pc, itstate)?;
+        let Ok(unit) = Unit::build(self.header(key.pc, first), |u, label| {
+            self.fill(u, code, (key.pc, itstate), (label, first));
+            Ok::<(), Infallible>(())
+        });
+        Ok(unit)
+    }
+}

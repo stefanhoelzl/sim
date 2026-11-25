@@ -4,6 +4,9 @@ Depends on: coremark
 
 ## Topic: core-exceptions
 - `A-bfhfnmign-resume`: an ignored precise BusFault with CCR.BFHFNMIGN resumes after the instruction, and DDI0553 §E2.1.294 still performs the base write-back and the later beats of LDM/POP/STM, which legacy skipped: the core resumes such a bus fault mid-instruction (human 2026-10-30)
+- `A-exc-return`: exception return through EXC_RETURN in Handler mode, from BX, POP, LDM, and LDR into the pc (DDI0553 §B3.22, BXWritePC, LoadWritePC); sim-isa-armv8m treats every EXC_RETURN value as an address until the exception model (cortex-m-core feature 2 diff read)
+- `A-stack-limit-check`: the MSPLIM and PSPLIM check, which raises STKOF, with the 400 `stkof.json` L1 vectors; sim-isa-armv8m stores the limits only (cortex-m-core feature 2)
+- `A-ppb-exclusives`: the M33 TRM §C.9 rule for exclusive accesses to the PPB, with the PPB (cortex-m-core feature 2 diff read)
 
 ## Topic: peripheral-specs
 Spec work every peripheral feature meets. Spec-pipeline files change only through a fresh reconciler
