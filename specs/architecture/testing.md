@@ -111,9 +111,10 @@ With the first board, the gate runs the corpus images on a board binary with a s
   counters.
 - A run split into slices with absolute ends leaves the same state as one long run; a replay of the logged host
   inputs gives the same run (determinism).
-- The gate's speed check compares callgrind's instruction counts of a fixed window of guest cycles on each of its
-  benchmarks with the committed `speed-baseline.toml`: a count more than 2 % over it fails, and the check reports one
-  under it (`tools/gate/speed.py`, `./x speed-baseline`; the interpreter is the first hot path).
+- The gate's speed check counts the host instructions of the benchmark runner's emulation thread between each
+  benchmark's triggers with perf (`instructions:u`, the counter of `./x bench`) and compares them with the committed
+  `speed-baseline.toml`: a count more than 2 % over it fails, and the check reports one under it
+  (`tools/gate/speed.py`, `./x speed-baseline`; the interpreter is the first hot path).
 
 ### Where each change gets its tests
 - Every code change: layer L0.

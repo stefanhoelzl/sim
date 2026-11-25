@@ -1,5 +1,6 @@
-//! The competitor benchmark's runner of our core (specs/planned/cortex-m-core/competitor-benchmark.md): `bench <ELF>`
-//! runs one benchmark on the CPU-only machine and speaks the stop protocol of `tools/bench/bench.py` in its working
+//! The runner of our simulator, sim, in the competitor benchmark and the gate's speed check
+//! (specs/planned/cortex-m-core/competitor-benchmark.md, bench-routine.md): `bench <ELF>`
+//! runs one benchmark on the CPU-only machine and speaks the stop protocol of `tools/bench/reference.py` in its working
 //! directory. At each halt it writes one byte to the FIFO `stop` (`0`, `1`, or `2` for `BKPT #0` to `#2`, `f` for any
 //! other stop) and waits for one byte on the FIFO `go`; it resumes past `BKPT #1` and `#2` with [`CortexM::resume`].
 //! At the end (`0` or `f`) it has written the output buffer `bench_out` to `out.bin` and `r0` to `r0.bin` (4 bytes,

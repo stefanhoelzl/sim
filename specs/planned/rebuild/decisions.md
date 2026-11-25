@@ -7,9 +7,9 @@
   R65. The tag legacy-final is deleted (R67); commit d646a121f holds the whole legacy tree. The ten study/rebuild-*
   branches stay.
 - Open questions for the human: none; the merge into main waits for the human (MT-Q1).
-- Next step (R66): the milestone cortex-m-core is done (specs/planned/cortex-m-core/README.md, six commits on
-  re-write); the human merges it into main and picks the next milestone.
-  Open for the human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container.
+- Next step (R66, R70): the milestone cortex-m-core is done, eight features on re-write
+  (specs/planned/cortex-m-core/README.md); the human merges it into main and picks the next milestone. Open for the
+  human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
@@ -811,6 +811,34 @@
 
 - R69 (human, 2026-11-25): the progress overview comes back as the skill `/progress` (`status` is now a Claude Code
   command): the milestone files of specs/planned/*/README.md with their features' status, and the backlog.
+
+- R70 (human, 2026-11-25): the routine `./x bench` counts our simulator's host instructions only, with no quiet
+  check, cool-down, calibration, or canary (instructions didn't move under any load, R68); `./x bench --timing` adds
+  the real-time factor with feature 7's checks; the QEMU canary is replaced by the reference's idle clock (within
+  3 %); the method key covers only the code that produces the reference's numbers; "sim" in place of "ours"
+  everywhere, since the reference is recorded again anyway (feature 8, bench-routine.md).
+  Feature 8's design read answered by the human: the routine run matches only the key parts that affect instructions;
+  one counter for the gate and `./x bench` ("can't bench also be used as the gate?"): the gate's speed check counts
+  our simulator's instructions with perf on the gate build, all 20 benchmarks, replacing callgrind (R66's speed check);
+  `./x bench` is the comparison with the competitors on the bench build; the idle-clock limit of `--timing` is measured
+  over several calibration sessions, above 3 % back to the human.
+  GitHub's hosted runners expose no hardware counters (runner-images issue 4974; Azure VMs); the human: stay with
+  perf, a CI would need a self-hosted runner, stated in the process README's Limits.
+  Then (human, "yes"): the tool tests had grown past R65's rule (test_measurement.py 603 lines, 51 tests; bench.py
+  1086 lines), mostly from diff-read findings the lead passed on; feature 8 prunes them to the silent-false-pass rule
+  (under 20, each naming the silent wrong result it guards) and halves bench.py; the lead holds later reads to the
+  rule: a finding asking for a tool test names the silent wrong result it prevents, or is dropped.
+  Then (human, "yes"): no `--timing` flag; every `./x bench` counts instructions, cycles, and wall time and shows the
+  real-time factor only for runs that passed the quiet and clock checks ("-" with the reason otherwise), never
+  refusing a run, using the reference's idle clock (no calibration); only `./x bench-reference` calibrates.
+  Feature 8's diff read, answered by the human: delete reference.py's dead code and record the reference again; cut
+  bench.py and reference.py further toward 540 lines (797 after the first cut).
+  Then (human): adding a simulator or a scenario must not re-record existing ones: one key per reference entry
+  (simulator, benchmark), a shared core plus one adapter module per simulator; `./x bench-reference` measures only
+  missing or stale entries.
+  Lead: a competitor's real-time factor shows only when the whole machine key matches (a battery run would otherwise
+  sit beside AC-power competitors); its instructions show when the instruction-affecting parts match. The tool code
+  ended at 819 lines (target 540): the author found no further cut without removing an agreed mechanism.
 
 ## Open
 None.

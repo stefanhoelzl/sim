@@ -4,7 +4,7 @@
     clippy::disallowed_types,
     reason = "the map is looked up by key only, never iterated (Debug shows its length), so its order can't reach a \
               run; the key is only Hash. Its hasher has a fixed seed, so a run's host work repeats (the speed check's \
-              callgrind counts)"
+              instruction counts)"
 )]
 
 use core::fmt;

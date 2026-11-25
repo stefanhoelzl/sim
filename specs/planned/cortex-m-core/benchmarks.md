@@ -41,15 +41,13 @@ tests of `sim-model-cortex-m`; and `./x gate` checks the interpreter's speed on 
 - A test class of its own, `bench` (gate.py's `TEST_CLASSES`), in the `release` profile, outside coverage and
   outside `./x check`. `./x gate` builds the ELFs first (seconds once cached) and passes their directory in
   `SIM_BENCH`; without it the test fails naming `./x gate`.
-- The speed check: `examples/speed.rs` runs one benchmark on `cpu_only` to a warm-up, then a window of guest
-  cycles inside one `#[inline(never)] fn window`, which callgrind alone counts (`--toggle-collect`); the warm-up runs
-  to `BKPT #1` and resumes, and the window lies between the triggers; a stop inside the window fails. `./x gate` runs it for coremark, crc32, matmult-int, huffbench, and nbody
-  (rebuild benchmarks.md section 5) in the `release` profile and compares with `speed-baseline.toml` (the counts,
-  valgrind's and rustc's versions): more than 2 % above fails (R14); below is reported. `./x speed-baseline` writes
-  the file. The translation cache gets a fixed-seed hasher (foldhash, the recorded choice, reuse.md "Policy") so
+- The speed check (replaced by feature 8, [bench-routine.md](bench-routine.md): the callgrind run of
+  `examples/speed.rs` is gone): `./x gate` runs `examples/bench.rs`, `./x bench`'s runner, in the `release` profile
+  on all 20 benchmarks of the gate build, counts its emulation thread's host instructions between the triggers with
+  perf (`instructions:u`), and compares with `speed-baseline.toml` (the counts, rustc's version, the CPU model, the C
+  library): more than 2 % above fails (R14); below is reported. `./x speed-baseline` writes the file. The translation cache gets a fixed-seed hasher (foldhash, the recorded choice, reuse.md "Policy") so
   counts repeat; the spread over 5 runs is measured before the band is set, and recorded.
-- Its tool test: the comparison at 1.9 % and 2.1 % above, and below (tooling-guidelines.md: a silent false pass
-  otherwise).
+- Its tool test: the comparison at 1.9 % and 2.1 % above (tooling-guidelines.md: a silent false pass otherwise).
 
 ## Tests that decide "done"
 Each benchmark test passes; the speed check passes on its baseline; the tool test; measured and recorded in the

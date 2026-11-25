@@ -1,12 +1,29 @@
-# The speed check's baseline (tools/gate/speed.py), written by `./x speed-baseline`: callgrind's instructions
-# in the window of the speed example on each benchmark, with the tools that counted them. A count more
-# than 2 % above fails the gate; an agreed change rewrites this file in its commit.
-valgrind = "valgrind-3.22.0"
+# The speed check's baseline (tools/gate/speed.py), written by `./x speed-baseline`: the host instructions
+# (perf, instructions:u) of the bench runner's emulation thread between the triggers of each benchmark of
+# the gate build, with what they depend on beyond the code. A count more than 2 % above fails
+# the gate; an agreed change rewrites this file in its commit.
 rustc = "rustc 1.99.0 (b940084d7 2026-09-28)"
+cpu = "AMD Ryzen 7 7840U w/ Radeon  780M Graphics"
+libc = "glibc 2.39"
 
-[ir]
-"coremark" = 390780315
-"crc32" = 310583878
-"matmult-int" = 358173601
-"huffbench" = 405224352
-"nbody" = 516585379
+[instructions]
+"coremark" = 840949885
+"aha-mont64" = 1189977842
+"crc32" = 730859032
+"cubic" = 1215695115
+"edn" = 915952949
+"huffbench" = 860498695
+"matmult-int" = 1029104070
+"minver" = 1105519459
+"nbody" = 815920008
+"nettle-aes" = 792769694
+"nettle-sha256" = 721356190
+"nsichneu" = 946526687
+"picojpeg" = 1038813448
+"qrduino" = 946219195
+"sglib-combined" = 777547630
+"slre" = 781738363
+"st" = 1145252876
+"statemate" = 426633317
+"ud" = 885687540
+"wikisort" = 611218943

@@ -9,12 +9,14 @@
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
-  ./x speed-baseline                   write speed-baseline.toml, the speed check's callgrind counts (tools/gate/speed.py)
-  ./x bench [ARGS]                     the competitor benchmark: our core, natively, not niced, on a quiet machine,
-                                       against the competitors' reference of this machine (tools/bench/bench.py;
-                                       --benchmarks B,..., --others-max PERCENT, --clock-drop PERCENT); target/bench/
-  ./x bench-reference [ARGS]           measure QEMU, Renode, and Unicorn the same way, 3 rounds, into
-                                       bench/reference/<key digest>.json (commit it; --others-max, --clock-drop)
+  ./x speed-baseline                   write speed-baseline.toml, the speed check's perf counts (tools/gate/speed.py)
+  ./x bench [ARGS]                     sim's host instructions against the competitors' reference of this machine,
+                                       and its real-time factor where a run passed the quiet and clock checks
+                                       (tools/bench/bench.py; --benchmarks B,..., --others-max PERCENT, --clock-drop
+                                       PERCENT); natively, not niced; target/bench/
+  ./x bench-reference [ARGS]           measure QEMU, Renode, and Unicorn on a quiet machine, 3 rounds, the entries
+                                       of bench/reference/reference.json that are missing or changed (--all: every
+                                       one; tools/bench/reference.py; commit it; --others-max, --clock-drop)
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
@@ -922,17 +924,18 @@ def vectors_code(rest):
 BENCH_END_TIMEOUT = 60  # seconds bench.py has, after a SIGTERM, to kill its runs and end
 
 
-def bench_code(rest):
-    """`./x bench ARGS` (and `./x bench-reference`, ARGS --reference): tools/bench/bench.py natively and at normal
-    priority (wall time is one of its metrics), with the native tools first on PATH, in a session of its own; its exit
-    code. On SIGINT, SIGTERM, or SIGHUP this sends SIGTERM to that session's process group (bench.py then kills its
-    runs' process groups), waits BENCH_END_TIMEOUT, then SIGKILLs the group, and exits with 128 + the signal."""
+def bench_code(script, rest):
+    """`./x bench ARGS` (`script` bench.py) and `./x bench-reference ARGS` (reference.py): tools/bench/<script> natively
+    and at normal priority (wall time is one of its metrics), with the native tools first on PATH, in a session of its
+    own; its exit code. On SIGINT, SIGTERM, or SIGHUP this sends SIGTERM to that session's process group (the script
+    then kills its runs' process groups), waits BENCH_END_TIMEOUT, then SIGKILLs the group, and exits with 128 + the
+    signal. The reference's key holds this function's text (tools/bench/reference.py X_FUNCTIONS)."""
     def on_signal(signum, _frame):
         sys.exit(128 + signum)  # the finally below ends bench.py
 
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, on_signal)
-    argv = ["uv", "run", "--no-project", "python", "-B", str(ROOT / "tools/bench/bench.py"), *rest]
+    argv = ["uv", "run", "--no-project", "python", "-B", str(ROOT / "tools/bench" / script), *rest]
     proc = subprocess.Popen(argv, cwd=ROOT, env=cargo_env(os.environ), start_new_session=True)
     try:
         code = proc.wait()
@@ -1008,9 +1011,9 @@ def main():
     elif cmd == "check":
         sys.exit(gate_code(rest, check=True))
     elif cmd == "bench":
-        sys.exit(bench_code(rest))
+        sys.exit(bench_code("bench.py", rest))
     elif cmd == "bench-reference":
-        sys.exit(bench_code(["--reference", *rest]))
+        sys.exit(bench_code("reference.py", rest))
     elif cmd == "speed-baseline":
         sys.exit(speed_baseline_code(rest))
     elif cmd == "test-tools":

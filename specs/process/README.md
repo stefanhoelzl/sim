@@ -77,7 +77,8 @@ reviews under 15 % of agent time, tools under 25 %, at most three agents per fea
 `./x gate` takes no arguments. For each Cargo workspace (the root one and `hardware/fw/`, by its
 `[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, nextest, the doctests, `llvm-cov` at 100 % regions
 outside `coverage-exempt`, `cargo deny`, and `cargo machete`; where the workspace sets them, the benchmark tests
-(`bench`, in the release profile) and the speed check (callgrind against `speed-baseline.toml`, failing above 2 %);
+(`bench`, in the release profile) and the speed check (perf's host instructions against `speed-baseline.toml`,
+failing above 2 %; the host must let perf read the CPU counters);
 for the Markdown outside `legacy/`, the link check and Vale. The summary is
 `target/gate-summary.txt`, the logs are in `target/gate-logs/`. A check joins the gate in the change that adds the
 first code it checks. `./x check` is the fast subset: formatting, clippy, and nextest.
@@ -99,7 +100,8 @@ An agent adds no step, check, or limit of its own; it raises the change with its
 The human accepted these risks:
 - A skipped read, a weakened test outside the oracle tests, or an edited oracle test the diff read misses is not
   detected by a machine.
-- There is no CI, and nothing stops a `git push` to `main`.
+- There is no CI, and nothing stops a `git push` to `main`. A CI would need a self-hosted runner on real hardware:
+  the gate's speed check reads CPU counters, which GitHub's hosted runners don't expose (runner-images issue 4974).
 - One read per design and per diff can miss what a second round would find; the gate and the oracles are the
   backstop.
 - The tools have almost no tests; a tool bug that fails loudly shows the next time the tool runs.

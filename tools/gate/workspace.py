@@ -13,7 +13,7 @@ MANIFEST = "Cargo.toml"
 LEFT_OUT = {"testdata", "target", ".git", "legacy"}  # directories discover skips at any depth
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 GATE_KEYS = {"target", "target-only", "coverage-exempt", "mutant-groups", "bench", "speed"}
-SPEED_KEYS = {"package", "example", "features", "benchmarks"}
+SPEED_KEYS = {"package", "example", "features"}
 NEXTEST_CONFIG = ".config/nextest.toml"  # in the directory of each workspace
 # The nextest profiles whose filters select a test class in every workspace; the unit tests are the rest.
 TEST_CLASSES = ("props", "compile")
@@ -37,7 +37,7 @@ class Workspace:
     coverage_exempt: list
     mutant_groups: dict  # {group: {"crates": [...], "test_packages": [...]}}
     bench: bool = False  # the test class `bench` runs, on the benchmark ELFs of tools/bench/build.py
-    speed: dict | None = None  # the speed check: {"package", "example", "features": [...], "benchmarks": [...]}
+    speed: dict | None = None  # the speed check: {"package", "example", "features": [...]}
 
     @property
     def test_classes(self):
@@ -140,9 +140,7 @@ def speed_data(gate, where):
     if not all(isinstance(table[k], str) and table[k] for k in ("package", "example")):
         raise WorkspaceError(f"{where}: package and example must be names")
     speed = {k: table[k] for k in ("package", "example")}
-    speed.update(features=strings(table, "features", where), benchmarks=strings(table, "benchmarks", where))
-    if not speed["benchmarks"]:
-        raise WorkspaceError(f"{where}: benchmarks must name at least one")
+    speed.update(features=strings(table, "features", where))
     return speed
 
 

@@ -15,7 +15,7 @@ per enable and disable, each other thread with 400 and 100 ms. Both count cycles
 times the task-clock. FAKE_PERF_IGNORE_ENABLE makes the first form, and
 FAKE_PERF_ATTACHED_IGNORE_ENABLE the second, acknowledge `enable` without enabling, like a perf that never applied it.
 """
-import os, pathlib, subprocess, sys, threading, time
+import os, pathlib, signal, subprocess, sys, threading, time
 
 ENABLE_DELAY = 0.2  # seconds before the ack of `enable`; a swapped enable and disable keeps the window under 0.5 s
 DISABLE_DELAY = 0.05  # seconds before the ack of `disable`
@@ -25,7 +25,9 @@ out = args[args.index("-o") + 1]
 ctl, ack = args[args.index("--control") + 1].removeprefix("fifo:").split(",")
 attached = "-p" in args
 ignore = os.environ.get("FAKE_PERF_ATTACHED_IGNORE_ENABLE" if attached else "FAKE_PERF_IGNORE_ENABLE")
-state = {"enabled": False, "ever": False, "pairs": 0, "threads": {}}
+state = {"enabled": False, "ever": False, "pairs": 0, "threads": {}, "interrupted": False}
+# As real perf's: SIGINT only ends the wait, whenever it comes; the counts are then written.
+signal.signal(signal.SIGINT, lambda *_: state.update(interrupted=True))
 
 
 def threads(pid):
@@ -68,7 +70,7 @@ if attached:
     pid = int(args[args.index("-p") + 1])
     state["threads"] = threads(pid)
     threading.Thread(target=serve, daemon=True).start()
-    while not ended(pid):
+    while not ended(pid) and not state["interrupted"]:
         time.sleep(0.02)
     rows = {"instructions:u": [], "cycles:u": [], "task-clock:u": []}
     for tid, comm in sorted(state["threads"].items()):

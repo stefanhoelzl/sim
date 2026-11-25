@@ -14,16 +14,16 @@ rust-version = "1.99"
 # count for its mutants. The interpreter is in no group (specs/architecture/testing.md "Mutation testing").
 #
 # `bench`: the test class `bench` (the crates' `tests/benchmarks/`) runs in the gate on the ELFs of tools/bench/build.py,
-# whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) runs the example on each
-# benchmark under callgrind and compares with speed-baseline.toml (specs/planned/cortex-m-core/benchmarks.md).
+# whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) counts the example's host
+# instructions with perf on every benchmark of tools/bench/build.py and compares with speed-baseline.toml
+# (specs/planned/cortex-m-core/bench-routine.md).
 [workspace.metadata.gate]
 bench = true
 
 [workspace.metadata.gate.speed]
 package = "sim-model-cortex-m"
-example = "speed"
+example = "bench"
 features = ["testing"]
-benchmarks = ["coremark", "crc32", "matmult-int", "huffbench", "nbody"]
 
 [workspace.metadata.gate.mutant-groups.sim]
 crates = ["sim"]
@@ -84,7 +84,7 @@ sim-isa-armv8m = { path = "crates/sim-isa-armv8m" }
 # The ELF loader, `sim::elf` (specs/planned/rebuild/reuse.md "Crates"); its tests write their files with the writer.
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 thiserror = "=2.0.21"
-# The translation cache's fixed-seed hasher (reuse.md "Policy": the recorded choice), so callgrind counts repeat.
+# The translation cache's fixed-seed hasher (reuse.md "Policy": the recorded choice), so the speed check's counts repeat.
 foldhash = { version = "0.2", default-features = false }
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
