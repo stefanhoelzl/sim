@@ -48,7 +48,10 @@ def main(argv):
     tmp = OUT / "tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    env = {**os.environ, "TMPDIR": str(tmp), "PATH": os.pathsep.join([str(TOOL.parent), os.environ.get("PATH", "")])}
+    # cargo-mutants builds in a copy of the tree, where the relative linker of .cargo/config.toml can't be executed;
+    # the linker is a host tool, not code under mutation, so the copy uses the source tree's by its absolute path.
+    env = {**os.environ, "TMPDIR": str(tmp), "PATH": os.pathsep.join([str(TOOL.parent), os.environ.get("PATH", "")]),
+           "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": str(ROOT / "tools/linker/cc-mold")}
     ok = True
     for ws in wss:
         cwd = ROOT / ws.dir

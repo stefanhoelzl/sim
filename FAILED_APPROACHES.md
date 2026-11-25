@@ -12,7 +12,7 @@ Tags: `[jit]` `[jit-hot-path]` `[core]` `[isa]` `[machine]` `[periph]` `[time]` 
 to a legacy mechanism the rebuild has not rebuilt, so that a feature that rebuilds the mechanism finds it.
 
 Evidence: an `A-...` name or a phase name is the legacy item the lesson comes from. Paths `spikes/`, `facts/`, and
-`decisions.md` are under `specs/planned/rebuild/`. Legacy code stays readable at the tag `legacy-final`.
+`decisions.md` are under `specs/planned/rebuild/`. Legacy code stays readable in the history: commit `d646a121f` holds the whole legacy tree.
 
 ## Specs and vendor documents
 - [spec] **Citation checks alone miss wrong claims.** Two wrong claims ("TXE stays 1", the STOP decode) passed the

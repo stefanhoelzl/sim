@@ -46,5 +46,5 @@ this note, and the commit citations above, and the run's output is in the report
 tag `./x tools` builds `l1` from is intact).
 
 ## Risks
-- The tag `legacy-final` exists only in this repository's local clone; until the human pushes it, the branch history
-  and the tag are the copies of the deleted code.
+- The tag `legacy-final` existed only in the local clone; the human deleted it after this feature (R67), and
+  `./x tools` builds `l1` from its commit, `d646a121f`, which the branch's history holds.

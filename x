@@ -5,7 +5,7 @@
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
   ./x tools                            install the native tools into ~/.cache/sim-dev: the pinned programs, Vale's
                                        styles, Unicorn, the Arm GNU toolchain, QEMU, TestFloat, and the L1 tool l1
-                                       built from the tag legacy-final; programs linked from ~/.cache/sim-dev/bin
+                                       built from commit d646a121f; programs linked from ~/.cache/sim-dev/bin
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
@@ -352,20 +352,20 @@ def build_unicorn(dl, native):
             replace_dir(stage, dest)
 
 
-L1_TAG = "legacy-final"  # the tag whose legacy workspace builds the L1 tool
-# What of the tag the build needs: the legacy workspace, and the toolchain and cargo settings at its root
+L1_COMMIT = "d646a121f02f69eec612ce94279f60c32bb50a10"  # the last commit with the whole legacy tree; it builds the L1 tool
+# What of that commit the build needs: the legacy workspace, and the toolchain and cargo settings at its root
 L1_PATHS = ["legacy", "rust-toolchain.toml", ".cargo"]
 
 
 def build_l1(native, bin_dir):
-    """`./x tools`: the L1 tool `l1` (crate oracle-unicorn of the legacy workspace) built once from the tag L1_TAG
+    """`./x tools`: the L1 tool `l1` (crate oracle-unicorn of the legacy workspace) built once from the commit L1_COMMIT
     against the Unicorn of build_unicorn, into `native/l1-<commit>/`, linked from `bin_dir`; nothing when that
     commit's build is there. It builds in place (a crate's path is compiled into it), and VERSION is written last, so a
     build that didn't finish is started over."""
-    r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{L1_TAG}^{{commit}}"], cwd=ROOT,
+    r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{L1_COMMIT}^{{commit}}"], cwd=ROOT,
                        capture_output=True, text=True, timeout=60)
     if r.returncode:
-        sys.exit(f"x tools: l1: no tag {L1_TAG} in this repository")
+        sys.exit(f"x tools: l1: no commit {L1_COMMIT} in this repository")
     commit = r.stdout.strip()
     dest = pathlib.Path(native).absolute() / f"l1-{commit[:12]}"
     program = dest / "target/release/l1"
@@ -375,7 +375,7 @@ def build_l1(native, bin_dir):
             (dest / "src").mkdir(parents=True)
             log = build_log(dest)
             with open(log, "w") as out:
-                print(f"building l1 of {L1_TAG} into {dest}; the build's output: {log}", flush=True)
+                print(f"building l1 of {commit[:12]} into {dest}; the build's output: {log}", flush=True)
                 run_step("l1", "git archive", ["git", "archive", "--format=tar", "-o", dest / "src.tar", commit,
                                                *L1_PATHS], out, log, cwd=ROOT)
                 with tarfile.open(dest / "src.tar") as tar:

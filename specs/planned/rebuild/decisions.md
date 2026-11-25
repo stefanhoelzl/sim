@@ -4,10 +4,11 @@
 - All design files are in specs/planned/rebuild/ (README.md is the index); this file holds every decision.
 - Running agents: none. The design is five principles (principles.md, R44); the drafts, spikes, and facts are
   evidence. The process-and-tooling milestone (R45, R46) is done; its process and most of its tooling are replaced by
-  R65. Not merged into main (R64). The tag legacy-final exists locally. The ten study/rebuild-* branches stay.
+  R65. The tag legacy-final is deleted (R67); commit d646a121f holds the whole legacy tree. The ten study/rebuild-*
+  branches stay.
 - Open questions for the human: none; the merge into main waits for the human (MT-Q1).
 - Next step (R66): the milestone cortex-m-core is done (specs/planned/cortex-m-core/README.md, six commits on
-  re-write); the human merges it into main, pushes the tag legacy-final (only local), and picks the next milestone.
+  re-write); the human merges it into main and picks the next milestone.
   Open for the human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
@@ -767,6 +768,11 @@
   (sim-ir, sim-engine, sim-isa, sim-loader, the bench parts features 4 and 5 took back); sim-isa-thumb (its FP
   pseudocode), the S2 to S4 and P1 to P4 scenarios, and legacy/tools/bench stay. For the human: the tag legacy-final
   exists only locally (not on origin); pushing it is the human's (rule 8).
+
+- R67 (human, 2026-11-25, after the milestone cortex-m-core): delete the tag legacy-final; `./x tools` builds `l1`
+  from its commit d646a121f (an ancestor of re-write), and the current docs name the commit. `./x mutants` points
+  cargo at the source tree's linker by its absolute path (tooling.md A-mutants-linker-exec, done). The agent
+  worktrees of the milestone are deleted (their commits are squashed into its six).
 
 ## Open
 None.

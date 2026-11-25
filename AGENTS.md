@@ -55,7 +55,8 @@ Each rule holds without exceptions beyond the one rule 11 names.
 9. Add no step, check, or limit to the process; raise it with its evidence.
 10. Keep reports short: the first divergence and a small context; full logs go to files.
 11. `legacy/` is reference only: read it for what was learned, never build on it. The one exception is `./x tools`
-    building the `l1` vector tool from the tag `legacy-final` (process README, Limits).
+    building the `l1` vector tool from commit `d646a121f`, the last with the whole legacy tree (process README,
+    Limits).
 
 ## Commands
 | Command | Does |

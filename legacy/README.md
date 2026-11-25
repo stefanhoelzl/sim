@@ -14,7 +14,7 @@ principles. Nothing new is built on it, and no gate checks it. It goes once the 
   the results. Each later milestone or feature takes back the benchmark it first needs; the rest goes with `legacy/`.
 
 ## What went
-The milestone cortex-m-core replaced these, and its last feature deleted them; the tag `legacy-final` (crates) and
+The milestone cortex-m-core replaced these, and its last feature deleted them; commit `d646a121f` (crates) and
 the commit `13e771fc7` (all of them, at these paths) still hold them.
 - `crates/sim-ir/`, `crates/sim-engine/`, `crates/sim-isa/`: now `sim::ir`, the interpreter
   (`sim-engine-interpreter`), and `sim::Isa`; the Cranelift backend is out (R29).

@@ -16,8 +16,8 @@ container (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`,
   caught; the scope then ends with its last process.
 - `./x tools` installs the native tools pinned in `env/versions.toml` (mold, nextest, Vale, and the others) into
   `~/.cache/sim-dev/bin`, and builds Unicorn's C library, the Arm GNU toolchain, QEMU, and TestFloat into
-  `~/.cache/sim-dev/native`, each from its pinned download. It also builds the L1 tool `l1` once from the tag
-  `legacy-final` (the legacy workspace's crate `oracle-unicorn`, against that Unicorn), linked as
+  `~/.cache/sim-dev/native`, each from its pinned download. It also builds the L1 tool `l1` once from
+  commit `d646a121f` (the legacy workspace's crate `oracle-unicorn`, against that Unicorn), linked as
   `~/.cache/sim-dev/bin/l1`. Rust comes from `rust-toolchain.toml`.
 - For `./x bench`, `./x tools` also unpacks Renode's portable release, pinned in `env/versions.toml` with its .NET
   runtime bundled, into `~/.cache/sim-dev/native/renode-<version>`, and compiles the Unicorn runner
