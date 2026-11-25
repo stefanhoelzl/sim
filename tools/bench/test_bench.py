@@ -43,7 +43,7 @@ class RunTest(unittest.TestCase):
         run = self.run_fake("120")
         self.assertEqual(run["instructions"], 1000)  # one enable, then its disable
         # From the enable's ack to the disable's: the window (0.2 s) and the disable's ack delay (0.05 s); from
-        # stop to stop it would be 0.5 s (the enable's ack delay 0.3 s and the window).
+        # stop to stop it would be 0.45 s (the enable's ack delay 0.2 s, the window, and the disable's).
         self.assertGreater(run["wall_s"], 0.24)
         self.assertLess(run["wall_s"], 0.4)
         self.assertEqual(run["stdout"].split(), ["cycles", "1600000"])

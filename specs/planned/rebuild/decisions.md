@@ -774,5 +774,43 @@
   cargo at the source tree's linker by its absolute path (tooling.md A-mutants-linker-exec, done). The agent
   worktrees of the milestone are deleted (their commits are squashed into its six).
 
+- R68 (human, 2026-11-25, "yes"): `./x bench` measures on a quiet machine (feature 7, bench-measurement.md):
+  host instructions of all threads and of the emulation thread; the real-time factor from wall time minus the
+  emulation thread's run delay; an idle check of every other CPU in place of PSI; one round for our core. Measured
+  first (CoreMark, one round, slowdown against idle): other cores busy ours 1.51x, QEMU 1.59x, Renode 1.50x, Unicorn
+  1.44x; SMT siblings busy 1.46x, 1.85x, 1.58x, 1.79x; the run's own CPUs busy 2.10x, 2.02x, 148x, 4.8x; CPU time grew
+  with wall time under the first two, PSI stayed near 0; host instructions unchanged in all. Idle, CPU time over all
+  threads equals wall time but for Renode (1.7 to 1.8 times: its .NET threads).
+  Then (human): the competitors are measured once and reused, keyed by the machine, the tools, the ELFs, and the
+  method, with a QEMU canary against drift; a normal `./x bench` measures our core alone.
+  Feature 7's design read answered by the human: the real-time factor is plain wall time, no run-delay correction
+  (Renode's emulation thread hands off to its own timing thread about 12 000 times a second, so the correction
+  would subtract waits R15 counts); quiet-machine checks refuse a disturbed run instead, their limits set from a
+  measured idle background; the competitors' reference numbers live in the repository (`bench/reference/`, written
+  by `./x bench-reference`, committed and reviewed like speed-baseline.toml); a table mixing measurement dates is
+  fine, each date shown.
+  Then measured by the lead (our core's speed runner, CoreMark, CPU 12): other cores busy with a cache-heavy load cost
+  0 % at 1 core, 7 % at 2, 16 % at 4, 38 % at 6; heat dominates (idle right after load 22 % slower, recovering in about
+  2 minutes; 3.3 GHz at 100 C under another workspace's load). Agreed by the human: a clock check (the window's cycles
+  over its time, against a calibrated idle clock), a cool-down before each benchmark, the other-CPUs limit loosened;
+  the numbers from a curve the lead measures with cool-downs once the author is done.
+  Then (human, "yes"): beside the measured real-time factor, an estimate at nominal clock: guest time over the
+  emulation thread's host cycles divided by the calibrated idle clock (robust against heat and turbo, counting stalls).
+  Feature 7's diff read answered by the human: the canary's instructions match within 1 in 10^5 (QEMU and Unicorn
+  vary by up to about 6 in 10^8); the per-window clock check and the estimate at nominal clock apply to our core only
+  (this host lets perf count user-mode cycles only, which reads low for Renode's kernel time), competitors get the
+  cool-down's calibration before each benchmark and the quiet checks.
+  The lead's curve with cool-downs (our core's CoreMark speed run, CPU 12): busy other cores change host cycles by at
+  most about 4 % (cache-heavy or compute-only alike) and lower the turbo clock by 5 to 6 % at 1 core, 7 % at 2, 13 % at
+  4, 22 % at 6 (idle 4.41 to 4.47 GHz). The human chose OTHERS_MAX 250 % of one CPU and CLOCK_DROP 12 %; the
+  competitors' wall time carries up to about 10 % uncertainty, stated in the table.
+  Then: four reference attempts refused (another workspace's job; a borg backup; idle sibling spikes up to 38 %, the
+  limit 20 %), so one refused run discarded about 180; the human: a refused run is repeated after a cool-down, up to
+  3 times, the limits stay. The calibration settles when the medians of its 2-minute span's thirds agree within 1 %
+  (single runs scatter 4.5 % idle).
+
+- R69 (human, 2026-11-25): the progress overview comes back as the skill `/progress` (`status` is now a Claude Code
+  command): the milestone files of specs/planned/*/README.md with their features' status, and the backlog.
+
 ## Open
 None.

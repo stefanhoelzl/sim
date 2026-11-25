@@ -1,6 +1,6 @@
 # Milestone: a Cortex-M core that runs the compute benchmarks at 160 MHz
 
-Status: done (R66); the human merges it into `main`. Takes the CoreMark milestone of the rebuild's plan (R30, R32)
+Status: done (R66, R68); the human merges it into `main`. Takes the CoreMark milestone of the rebuild's plan (R30, R32)
 and every item of the coremark backlog (`13e771fc7:specs/backlog/coremark.md`), each named at its feature below.
 
 ## Goal
@@ -48,6 +48,7 @@ Each behavior cites its source, and the source decides the crate: DDI0553 for `s
 | 4 | [The benchmarks](benchmarks.md): the speed check joins the gate, callgrind instructions of the benchmarks against a committed baseline (testing.md L5, the interpreter being the first hot path); the CoreMark and Embench ports ending in `BKPT`, built as a corpus suite (A-coremark-embench-port); the tests run to a generous instant and read halted, `r0`, and the instant of the halt | the benchmarks' self-checks | done |
 | 5 | [The competitor benchmark](competitor-benchmark.md): `./x bench`, natively, with each simulator's platform layer for the ports (`13e771fc7:legacy/bench/firmware/targets/`); QEMU and Unicorn as `./x tools` builds them, Renode pinned in `env/versions.toml` and installed by `./x tools` again (R65 removed it); the results table in this milestone's file (A-vectors-bench-rewrite) | each run's self-check, on every simulator | done |
 | 6 | [Delete what the milestone replaced](legacy-cleanup.md): the legacy IR, engine, `sim-isa`, loader, and the bench parts taken back; `13e771fc7:specs/backlog/coremark.md`, whose items the features above took | the done check's grep; `git archive d646a121f` | done |
+| 7 | [What `./x bench` measures, on a quiet machine](bench-measurement.md): the emulation thread's instructions beside all threads', quiet-machine checks in place of PSI, the competitors' reference numbers in the repository, one round for our core | the tool tests; busy runs rejected; the reference committed | done |
 
 Feature 2 is the largest; its note may split it by encoding class.
 
@@ -90,53 +91,46 @@ Feature 5, from 02:03 to 05:25 UTC: the author 3.3 h wall clock (a spike, two ph
 `./x bench` runs of about 67 min each), two reviews 0.2 h, the lead's share mostly waiting; `./x gate` 35 s; one
 commit.
 
+Feature 7, from 2026-11-25 09:00 to 15:27 UTC, with the human's questions in between: the author 5.4 h wall clock,
+most of it waiting for a quiet machine (other workspaces' jobs, a backup) and the reference's measurement; two reviews
+0.3 h; the lead's measurements of disturbance (the load scenarios and the curve with cool-downs); `./x gate` 34 s; one
+commit.
+
 ## The competitor benchmark
-`./x bench`, 2026-11-25, `target/bench/results-20261125T052329Z.txt` of eb1043086: host instructions in the window
-(user space, all threads) / real-time factor (our guest time at 160 MHz over the wall time), the median of 3 rounds;
-the bench build at `CPU_MHZ` 600, CoreMark at 3 000 iterations; AMD Ryzen 7 7840U, `taskset` 12,14, perf 6.8.12,
-QEMU 11.1.2 (`mps2-an505`), Renode 1.17.0 (STM32L552), Unicorn 2.1.3. Every self-check passed.
+`./x bench`, 2026-11-25 (feature 7): the competitors from the committed reference `bench/reference/abb8865a1be735da.json`
+(measured 2026-11-25T15:06Z, 3 rounds, idle clock 4.797 GHz), our core measured against it, the canary passed (QEMU
+aha-mont64, its instructions exact, its wall time within the reference's spread). Host instructions in the window
+(user space; where the emulation thread's count differs from all threads', both), and the real-time factor (our
+guest time at 160 MHz over the wall time; for ours also at nominal clock, from its host cycles); the bench build at
+`CPU_MHZ` 600, CoreMark at 3 000 iterations; AMD Ryzen 7 7840U, CPUs 12 and 14, perf 6.8.12, QEMU 11.1.2, Renode
+1.17.0, Unicorn 2.1.3. Every self-check and quiet check passed; one QEMU run was repeated once (SMT siblings 22.1 %).
 
-| Benchmark | ours (interpreter) | QEMU | Renode | Unicorn |
-|---|---:|---:|---:|---:|
-| coremark | 251.6 G / 0.36 | 11.82 G / 13.58 | 25.24 G / 4.95 | 37.27 G / 3.80 |
-| aha-mont64 | 713.9 G / 0.21 | 12.48 G / 29.18 | 41.94 G / 5.10 | 24.84 G / 11.98 |
-| crc32 | 438.5 G / 0.55 | 37.84 G / 10.45 | 94.53 G / 3.65 | 98.79 G / 3.23 |
-| cubic | 729.4 G / 0.22 | 37.85 G / 8.41 | 56.92 G / 3.75 | 84.10 G / 3.37 |
-| edn | 549.6 G / 0.41 | 19.46 G / 20.52 | 41.56 G / 7.51 | 65.58 G / 5.04 |
-| huffbench | 516.3 G / 0.37 | 30.62 G / 11.11 | 42.67 G / 5.82 | 85.02 G / 3.36 |
-| matmult-int | 617.4 G / 0.48 | 20.35 G / 25.72 | 51.89 G / 7.10 | 167.88 G / 2.29 |
-| minver | 663.3 G / 0.24 | 41.97 G / 8.07 | 63.56 G / 3.61 | 97.55 G / 2.93 |
-| nbody | 489.5 G / 0.21 | 20.83 G / 11.19 | 42.57 G / 3.71 | 49.90 G / 4.00 |
-| nettle-aes | 475.6 G / 0.34 | 26.08 G / 12.36 | 48.44 G / 5.89 | 57.67 G / 4.75 |
-| nettle-sha256 | 432.8 G / 0.31 | 12.76 G / 21.57 | 26.93 G / 6.97 | 77.74 G / 2.97 |
-| nsichneu | 567.8 G / 0.30 | 68.59 G / 4.38 | 88.58 G / 1.47 | 53.28 G / 5.39 |
-| picojpeg | 623.3 G / 0.30 | 24.43 G / 14.80 | 50.46 G / 5.64 | 158.62 G / 1.93 |
-| qrduino | 567.8 G / 0.29 | 37.28 G / 8.31 | 69.02 G / 3.67 | 69.42 G / 3.95 |
-| sglib-combined | 466.5 G / 0.35 | 30.10 G / 9.71 | 51.85 G / 4.27 | 107.76 G / 2.35 |
-| slre | 468.9 G / 0.29 | 27.07 G / 10.90 | 50.23 G / 3.08 | 100.92 G / 2.36 |
-| st | 687.1 G / 0.21 | 23.44 G / 13.74 | 45.24 G / 4.16 | 52.79 G / 4.98 |
-| statemate | 256.0 G / 0.63 | 17.72 G / 13.33 | 33.65 G / 5.19 | 175.47 G / 1.09 |
-| ud | 531.4 G / 0.34 | 23.03 G / 16.46 | 47.63 G / 5.27 | 95.36 G / 3.18 |
-| wikisort | 366.7 G / 0.29 | 18.70 G / 10.81 | 37.13 G / 4.06 | 86.39 G / 1.95 |
+| Benchmark | ours: G instr, rt / rt nom | QEMU: G instr, rt | Renode: G instr all / emulation thread, rt | Unicorn: G instr, rt |
+|---|---|---|---|---|
+| coremark | 251.6, 0.38 / 0.39 | 11.82, 14.50 | 25.10 / 21.07, 5.02 | 37.27, 4.00 |
+| aha-mont64 | 713.9, 0.21 / 0.22 | 12.48, 31.39 | 41.96 / 36.22, 5.42 | 24.84, 12.66 |
+| crc32 | 438.5, 0.54 / 0.58 | 37.84, 10.90 | 94.57 / 87.95, 3.65 | 98.79, 3.34 |
+| cubic | 729.4, 0.20 / 0.21 | 37.85, 8.64 | 56.85 / 49.65, 3.75 | 84.10, 3.48 |
+| edn | 549.6, 0.40 / 0.42 | 19.46, 21.33 | 41.48 / 36.32, 7.13 | 65.58, 5.27 |
+| huffbench | 516.3, 0.36 / 0.38 | 30.62, 11.36 | 42.37 / 37.15, 5.70 | 85.02, 3.49 |
+| matmult-int | 617.4, 0.49 / 0.52 | 20.35, 26.73 | 51.52 / 46.04, 6.78 | 167.88, 2.44 |
+| minver | 663.3, 0.23 / 0.24 | 41.97, 8.45 | 63.51 / 56.54, 3.61 | 97.55, 3.04 |
+| nbody | 489.5, 0.21 / 0.22 | 20.83, 11.47 | 42.51 / 37.07, 3.54 | 49.90, 4.17 |
+| nettle-aes | 475.6, 0.33 / 0.35 | 26.08, 12.61 | 48.26 / 42.77, 5.83 | 57.67, 4.94 |
+| nettle-sha256 | 432.8, 0.30 / 0.31 | 12.76, 22.80 | 26.94 / 22.04, 6.83 | 77.74, 3.11 |
+| nsichneu | 567.8, 0.30 / 0.32 | 68.59, 4.60 | 88.14 / 78.50, 1.46 | 53.28, 5.60 |
+| picojpeg | 623.3, 0.30 / 0.32 | 24.43, 15.53 | 50.47 / 44.33, 5.61 | 158.62, 2.00 |
+| qrduino | 567.8, 0.28 / 0.29 | 37.28, 8.61 | 69.10 / 62.80, 3.62 | 69.42, 4.11 |
+| sglib-combined | 466.5, 0.35 / 0.37 | 30.10, 10.53 | 51.91 / 46.32, 4.35 | 107.76, 2.44 |
+| slre | 468.9, 0.28 / 0.30 | 27.07, 11.25 | 50.13 / 44.04, 3.10 | 100.92, 2.45 |
+| st | 687.1, 0.20 / 0.21 | 23.44, 14.16 | 45.34 / 38.92, 4.23 | 52.79, 5.18 |
+| statemate | 256.0, 0.62 / 0.66 | 17.72, 13.59 | 33.54 / 29.24, 5.38 | 175.47, 1.11 |
+| ud | 531.4, 0.34 / 0.36 | 23.03, 17.25 | 47.44 / 41.76, 5.17 | 95.36, 3.31 |
+| wikisort | 366.7, 0.28 / 0.29 | 18.70, 10.94 | 37.20 / 32.66, 3.96 | 86.39, 2.03 |
 
-- Spread over the rounds: host instructions 0 % on ours, QEMU, and Unicorn, at most 3 % on Renode; the real-time
-  factor mostly under 9 % (Unicorn nsichneu 23 %, QEMU nettle-sha256 13 %, ours CoreMark 13 %, Renode nettle-sha256
-  11 %).
-- An empty window (the trigger handlers' cost) is at most 0.26 % of a window's instructions and 0.55 % of its wall
-  time (Renode); under 0.02 % elsewhere.
-- QEMU's counts depend strongly on code placement: moving its trigger handler into `.text` changed crc32 from 81.7 G
-  to 37.8 G (2.2 times), huffbench from 16.3 G to 30.6 G, for the same guest work. Compare QEMU's cells with that in
-  mind.
-- Our interpreter runs at 0.2 to 0.6 times real time at 160 MHz and needs 20 to 60 times QEMU's host instructions;
-  this is the baseline the JIT milestone sets its target against.
-
-Feature 6, from 05:25 to 06:07 UTC: the author 0.6 h (the deletions, the milestone's mutation run twice, the
-survivors' tests), two reviews 0.1 h in that window; `./x gate` 39 s; one commit. The mutation run over the milestone
-(`./x mutants --base a37579427`, group `sim`): 326 caught, 5 missed, each judged equivalent (conformance/cases.rs:243,
-reference.rs:139, mod.rs:191, mod.rs:213, memory.rs:178); it needs the linker workaround of tooling.md
-A-mutants-linker-exec.
-
-The milestone, from 2026-11-24 19:40 to 2026-11-25 06:07 UTC, the design discussion with the human included: 18
-agents (6 authors, 12 reviewers; 3 per feature), 8.6 h of agent time, of which the reviews 1.4 h (16 %) and Bash
-1.0 h (12 %); the lead 10.4 h wall clock, mostly waiting on agents and the two 67-minute `./x bench` runs. Six commits,
-one per feature.
+- The competitors' wall time carries up to about 10 % uncertainty at the other-CPUs limit of 250 %; their real-time
+  factor spread over the 3 rounds mostly under 9 % (QEMU nettle-aes 45 %, Renode matmult-int 18 %).
+- QEMU's counts depend on code placement (crc32 81.7 G against 37.8 G after a handler moved); Renode's emulation
+  thread runs 83 to 89 % of its instructions, its timing and runtime threads the rest.
+- Our interpreter: 0.2 to 0.66 times real time at 160 MHz, 20 to 60 times QEMU's host instructions: the baseline of
+  the JIT milestone.

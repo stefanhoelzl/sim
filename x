@@ -10,8 +10,11 @@
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
   ./x speed-baseline                   write speed-baseline.toml, the speed check's callgrind counts (tools/gate/speed.py)
-  ./x bench [ARGS]                     the competitor benchmark on QEMU, Renode, Unicorn, and our core, natively, not
-                                       niced (tools/bench/bench.py; --rounds N, --sims, --benchmarks); target/bench/
+  ./x bench [ARGS]                     the competitor benchmark: our core, natively, not niced, on a quiet machine,
+                                       against the competitors' reference of this machine (tools/bench/bench.py;
+                                       --benchmarks B,..., --others-max PERCENT, --clock-drop PERCENT); target/bench/
+  ./x bench-reference [ARGS]           measure QEMU, Renode, and Unicorn the same way, 3 rounds, into
+                                       bench/reference/<key digest>.json (commit it; --others-max, --clock-drop)
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
@@ -920,10 +923,10 @@ BENCH_END_TIMEOUT = 60  # seconds bench.py has, after a SIGTERM, to kill its run
 
 
 def bench_code(rest):
-    """`./x bench ARGS`: tools/bench/bench.py natively and at normal priority (wall time is one of its metrics), with
-    the native tools first on PATH, in a session of its own; its exit code. On SIGINT, SIGTERM, or SIGHUP this sends
-    SIGTERM to that session's process group (bench.py then kills its runs' process groups), waits BENCH_END_TIMEOUT,
-    then SIGKILLs the group, and exits with 128 + the signal."""
+    """`./x bench ARGS` (and `./x bench-reference`, ARGS --reference): tools/bench/bench.py natively and at normal
+    priority (wall time is one of its metrics), with the native tools first on PATH, in a session of its own; its exit
+    code. On SIGINT, SIGTERM, or SIGHUP this sends SIGTERM to that session's process group (bench.py then kills its
+    runs' process groups), waits BENCH_END_TIMEOUT, then SIGKILLs the group, and exits with 128 + the signal."""
     def on_signal(signum, _frame):
         sys.exit(128 + signum)  # the finally below ends bench.py
 
@@ -1006,6 +1009,8 @@ def main():
         sys.exit(gate_code(rest, check=True))
     elif cmd == "bench":
         sys.exit(bench_code(rest))
+    elif cmd == "bench-reference":
+        sys.exit(bench_code(["--reference", *rest]))
     elif cmd == "speed-baseline":
         sys.exit(speed_baseline_code(rest))
     elif cmd == "test-tools":

@@ -2,14 +2,34 @@
 
   fake_sim.py STOPS R0 OUTPUT
 
-For each character of STOPS it writes that character to the FIFO `stop` and waits for one byte on the FIFO `go`;
-after the go of a '1' or '2' the fake perf's file `acks` must hold a line for each of them so far (the go came after
-perf's ack), and after the go of a '1' it runs for WINDOW seconds. Then it writes OUTPUT to `out.bin` and R0 to `r0.bin`
-(4 bytes, little-endian), or "go before the ack" and r0 = 2 when a go came early; prints `cycles 1600000`; exits 0.
+Its main thread is named `sim-main`; a second thread, `sim-emu`, starts first and sleeps (the two threads the attached
+perf counts apart). For each character of STOPS it writes that character to the FIFO `stop` and waits for one byte on
+the FIFO `go`; after the go of a '1' or '2' the fake perf's file `acks` must hold a line for each of them so far (the go
+came after perf's ack), and after the go of a '1' it runs for WINDOW seconds. Then it writes OUTPUT to `out.bin` and
+R0 to `r0.bin` (4 bytes, little-endian), or "go before the ack" and r0 = 2 when a go came early; prints
+`cycles 1600000`; exits 0.
 """
-import pathlib, sys, time
+import ctypes, pathlib, sys, threading, time
 
 WINDOW = 0.2  # seconds between the go of '1' and the stop '2'
+PR_SET_NAME = 15
+libc = ctypes.CDLL(None)
+
+
+def name(text):
+    libc.prctl(PR_SET_NAME, text.encode(), 0, 0, 0)
+
+
+def emu(named):
+    name("sim-emu")
+    named.set()
+    time.sleep(3600)
+
+
+named = threading.Event()
+threading.Thread(target=emu, args=(named,), daemon=True).start()
+named.wait()
+name("sim-main")
 stops, r0, output = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 triggers, early = 0, False
 with open("stop", "wb", buffering=0) as stop, open("go", "rb", buffering=0) as go:

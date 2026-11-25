@@ -26,7 +26,16 @@ container (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`,
   `perf`, which nothing pins: the first that counts `instructions:u`, either `perf` on the PATH or one of
   `/usr/lib/linux-tools*/perf`. Its version goes with every result; without one it names the package to install. Renode's GDB server listens on
   every address, so Renode runs in a user and network namespace of its own with only the loopback (`unshare`), and
-  GDB joins it (`nsenter`): the host must allow unprivileged user namespaces.
+  GDB joins it (`nsenter`): the host must allow unprivileged user namespaces. A second perf attaches to each
+  simulator (`perf stat --per-thread -p`) to count its emulation thread apart, so the host must let a user's perf
+  attach to that user's processes (`kernel.perf_event_paranoid` at most 2, as for `instructions:u`); `ldd` hashes
+  the libraries the competitors link. `./x bench` needs a quiet machine: a run whose window sees other CPUs or the
+  run's SMT siblings busy, or foreign time on the run's own CPUs, fails, so nothing else should run meanwhile; so does
+  a window whose clock (cycles over task-clock) lies too far below the idle clock, and before each benchmark it waits
+  for a hot CPU to cool down. It
+  compares our core with the competitors' numbers of `bench/reference/`, keyed by this machine, its tools, the
+  workload, and the method; with no reference for this key, `./x bench-reference` measures one (about an hour), and
+  its file is committed.
 - The gate's speed check runs the host's valgrind, which nothing pins: it is a prerequisite of the host. Its version
   is recorded in `speed-baseline.toml` with rustc's, and a different version fails the check with "make a new
   baseline" (`./x speed-baseline`).

@@ -2,7 +2,7 @@
 
 Work no feature has taken, one file per backlog milestone. Each file names its goal, an optional `Depends on:` line,
 and its topics, each a `## Topic:` section with one line per item. The human edits these files directly; the form
-is in [the process](../process/README.md#backlog), and `/status milestone` shows them.
+is in [the process](../process/README.md#backlog), and `/progress milestone` shows them.
 
 ## Files
 - [tooling.md](tooling.md): the tools' own debt
