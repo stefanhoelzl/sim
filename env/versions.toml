@@ -152,3 +152,11 @@ name = "picotool"
 version = "2.3.1"
 url = "https://github.com/raspberrypi/pico-sdk-tools/releases/download/v2.3.1-0/picotool-2.3.1-x86_64-lin.tar.gz"
 sha256 = "878a1a1e7d8336b8be60300c7218f366d9790c0d3a211b181d6d172e80b1248e"
+
+# Renode, the competitor benchmark's STM32L552 (./x bench, tools/bench/bench.py): the portable Linux release, MIT, its
+# .NET runtime bundled; ./x tools unpacks it into ~/.cache/sim-dev/native/renode-<version>/.
+[[download]]
+name = "renode-portable"
+version = "1.17.0"
+url = "https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz"
+sha256 = "4ba7c68b59e2447f188ef4b4b112fcccd2802582c460beedceb63b84e5605a5f"

@@ -7,6 +7,7 @@ Depends on: coremark
 - `A-exc-return`: exception return through EXC_RETURN in Handler mode, from BX, POP, LDM, and LDR into the pc (DDI0553 §B3.22, BXWritePC, LoadWritePC); sim-isa-armv8m treats every EXC_RETURN value as an address until the exception model (cortex-m-core feature 2 diff read)
 - `A-stack-limit-check`: the MSPLIM and PSPLIM check, which raises STKOF, with the 400 `stkof.json` L1 vectors; sim-isa-armv8m stores the limits only (cortex-m-core feature 2)
 - `A-vector-table-data-read`: TakeReset and exception entry read the vector table as a data access (`Vector[]`, AccType_VECTABLE, DDI0553 §E2.1.426 line 9); sim-isa-armv8m reads it through `Code::fetch`, so a vector table moved into SRAM by VTOR would lock up (cortex-m-core feature 3 diff read)
+- `A-thumb-fp-move`: the FPU feature takes the FP pseudocode and the TestFloat oracle from `legacy/crates/sim-isa-thumb/` into sim-isa-armv8m and deletes that legacy crate (cortex-m-core feature 6 kept it for this)
 - `A-ppb-exclusives`: the M33 TRM §C.9 rule for exclusive accesses to the PPB, with the PPB (cortex-m-core feature 2 diff read)
 
 ## Topic: peripheral-specs

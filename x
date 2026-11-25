@@ -10,6 +10,8 @@
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
   ./x speed-baseline                   write speed-baseline.toml, the speed check's callgrind counts (tools/gate/speed.py)
+  ./x bench [ARGS]                     the competitor benchmark on QEMU, Renode, Unicorn, and our core, natively, not
+                                       niced (tools/bench/bench.py; --rounds N, --sims, --benchmarks); target/bench/
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
@@ -485,7 +487,10 @@ QEMU_FLAGS = ["--target-list=arm-softmmu", "--enable-plugins", "--disable-docs",
 QEMU_PROGRAM = "bin/qemu-system-arm"
 TESTFLOAT_PROGRAM = "bin/testfloat_gen"
 BERKELEY_BUILD = "build/Linux-x86_64-GCC"  # the build directory of SoftFloat and TestFloat for this host
-NATIVE_BUILDS = [ARM, QEMU, SOFTFLOAT, TESTFLOAT, UNICORN]  # the downloads of the native builds
+RENODE = "renode-portable"  # ./x bench's Renode
+RENODE_PROGRAM = "renode"
+BENCH_UNICORN_SOURCE = "tools/bench/unicorn/run.c"  # ./x bench's Unicorn runner
+NATIVE_BUILDS = [ARM, QEMU, SOFTFLOAT, TESTFLOAT, UNICORN, RENODE]  # the downloads of the native builds
 
 
 def checked_downloads(dl, names):
@@ -565,6 +570,49 @@ def build_testfloat(dl, native, bin_dir):
                 (stage / "VERSION").write_text(f"{stamp}\n")
                 replace_dir(stage, dest)
         link_programs(bin_dir, [dest / TESTFLOAT_PROGRAM])
+
+
+def install_renode(dl, native):
+    """`./x tools`: Renode's portable release from its archive in `dl` into `native/renode-<version>/` (the tree below
+    the archive's top directory), for `./x bench`. The archive's sha256 is checked first; a matching VERSION unpacks
+    nothing, else the new tree replaces the old whole."""
+    [archive], [d] = checked_downloads(dl, [RENODE])
+    dest = pathlib.Path(native).absolute() / f"renode-{d['version']}"
+    with dir_lock(dest, "Renode"):
+        if not stamped(dest, d["version"], RENODE_PROGRAM):
+            print(f"unpacking Renode {d['version']} into {dest}", flush=True)
+            with scratch(dest, "new") as work:
+                top = unpack_tar(RENODE, archive, work / "unpacked")
+                if not (top / RENODE_PROGRAM).is_file():
+                    sys.exit(f"x tools: Renode: {archive} holds no {RENODE_PROGRAM}")
+                (top / "VERSION").write_text(f"{d['version']}\n")
+                replace_dir(top, dest)
+
+
+def build_bench_unicorn(native):
+    """`./x tools`: the competitor benchmark's Unicorn runner, tools/bench/unicorn/run.c, compiled with the host's cc
+    against the Unicorn of build_unicorn into `native/bench-unicorn/run`; nothing when its VERSION holds the hash of the
+    source and Unicorn's version. Outside the Cargo workspace, so the gate doesn't depend on it."""
+    native = pathlib.Path(native).absolute()
+    unicorn, dest = native / "unicorn", native / "bench-unicorn"
+    stamp = bench_unicorn_stamp(ROOT / BENCH_UNICORN_SOURCE, unicorn / "VERSION")
+    with dir_lock(dest, "bench-unicorn"):
+        if stamped(dest, stamp, "run"):
+            return
+        log = build_log(dest)
+        with scratch(dest, "new") as stage, open(log, "w") as out:
+            run_step("bench-unicorn", "cc", ["cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                                             f"-I{unicorn / 'include'}", ROOT / BENCH_UNICORN_SOURCE,
+                                             unicorn / "lib/libunicorn.a", "-lpthread", "-lm", "-o", stage / "run"],
+                     out, log)
+            (stage / "VERSION").write_text(f"{stamp}\n")
+            replace_dir(stage, dest)
+
+
+def bench_unicorn_stamp(source, unicorn_version):
+    """The VERSION of the Unicorn runner: the sha256 of its source and the version of the Unicorn it links."""
+    digest = hashlib.sha256(pathlib.Path(source).read_bytes()).hexdigest()
+    return f"{digest} unicorn {pathlib.Path(unicorn_version).read_text().strip()}"
 
 
 def replace_dir(new, path):
@@ -868,6 +916,38 @@ def vectors_code(rest):
     return subprocess.run([str(l1), *rest], cwd=ROOT, env=cargo_env(os.environ)).returncode
 
 
+BENCH_END_TIMEOUT = 60  # seconds bench.py has, after a SIGTERM, to kill its runs and end
+
+
+def bench_code(rest):
+    """`./x bench ARGS`: tools/bench/bench.py natively and at normal priority (wall time is one of its metrics), with
+    the native tools first on PATH, in a session of its own; its exit code. On SIGINT, SIGTERM, or SIGHUP this sends
+    SIGTERM to that session's process group (bench.py then kills its runs' process groups), waits BENCH_END_TIMEOUT,
+    then SIGKILLs the group, and exits with 128 + the signal."""
+    def on_signal(signum, _frame):
+        sys.exit(128 + signum)  # the finally below ends bench.py
+
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, on_signal)
+    argv = ["uv", "run", "--no-project", "python", "-B", str(ROOT / "tools/bench/bench.py"), *rest]
+    proc = subprocess.Popen(argv, cwd=ROOT, env=cargo_env(os.environ), start_new_session=True)
+    try:
+        code = proc.wait()
+        return 128 - code if code < 0 else code
+    finally:
+        if proc.poll() is None:  # leaving on a signal
+            for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                signal.signal(sig, signal.SIG_IGN)
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(timeout=BENCH_END_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+
+
 def perf_command(rest):
     """(argv, podman opts) of `./x perf ARGS`: perf in the perf-enabled container (a seccomp profile that allows
     perf_event_open, no SELinux label). A polite container; user-space events only (host
@@ -911,16 +991,21 @@ def main():
         print(f"installed Vale's styles and dictionaries into {CACHE / 'vale'}")
         print(f"installed into {bin_dir}: {' '.join(install_tools(dl, bin_dir))}")
         build_unicorn(dl, native)
+        build_bench_unicorn(native)
+        install_renode(dl, native)
         for install in (install_arm_toolchain, build_qemu, build_testfloat):
             install(dl, native, bin_dir)
         build_l1(native, bin_dir)
         print(f"installed into {bin_dir}: arm-none-eabi-*, qemu-system-arm, testfloat_gen, l1")
+        print(f"installed into {native}: renode-*, bench-unicorn (./x bench)")
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))
     elif cmd == "gate":
         sys.exit(gate_code(rest))
     elif cmd == "check":
         sys.exit(gate_code(rest, check=True))
+    elif cmd == "bench":
+        sys.exit(bench_code(rest))
     elif cmd == "speed-baseline":
         sys.exit(speed_baseline_code(rest))
     elif cmd == "test-tools":

@@ -28,5 +28,10 @@ object = { workspace = true, features = ["write_std"] }
 name = "speed"
 required-features = ["testing"]
 
+# The competitor benchmark's runner (tools/bench/bench.py) runs on the CPU-only machine.
+[[example]]
+name = "bench"
+required-features = ["testing"]
+
 [lints]
 workspace = true

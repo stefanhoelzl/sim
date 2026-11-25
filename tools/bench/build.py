@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""The benchmark ELFs of the CPU-only machine (specs/planned/cortex-m-core/benchmarks.md), taken from
-legacy/bench/build.py: CoreMark and the 19 kernels of Embench-IoT 1.0, built natively with the pinned
-arm-none-eabi-gcc that `./x tools` installs.
+"""The benchmark ELFs (specs/planned/cortex-m-core/benchmarks.md), taken from legacy/bench/build.py: CoreMark and the
+19 kernels of Embench-IoT 1.0, built natively with the pinned arm-none-eabi-gcc that `./x tools` installs.
 
-  tools/bench/build.py
+  tools/bench/build.py [--bench TARGET]
+
+Without arguments: the gate's build on the CPU-only machine's platform layer, Embench's CPU_MHZ 1, CoreMark at 10
+iterations. With --bench: the competitor benchmark's build (competitor-benchmark.md) on the platform layer
+bench/firmware/targets/TARGET, CPU_MHZ 600 and 3000 iterations, and the empty window empty.elf (empty-port/). A
+platform layer's trigger.c, where it has one, links into every ELF of its target.
 
 CoreMark and Embench are fetched at the commits of sources/manifest.toml (coremark-git, embench-iot-git) into the
 source cache ~/.cache/sim-dev/cache/src-aside/<name>-<commit> (the container's /cache/src-aside); only the compiler
 and the linker run on them. The ELFs go to ~/.cache/sim-dev/bench/<key>/<benchmark>.elf with a manifest.json; the key
-is the sha256 of bench/firmware/, this script, both commits, and the compiler's version, so a cached key is never
-rebuilt. It prints the directory; the gate and its speed check import this file and call `elf_dir()`. A failure is one
-line on stderr (BuildError for an importer), the failed command's output in
-target/bench-build.log, and exit 1.
+is the sha256 of bench/firmware/, this script, both commits, the compiler's version, and the build's target and sizes,
+so a cached key is never rebuilt. It prints the directory; the gate and its speed check import this file and call
+`elf_dir()`, bench.py `elf_dir(TARGET)`. A failure is one line on stderr (BuildError for an importer), the failed
+command's output in target/bench-build.log, and exit 1.
 """
 import hashlib, json, pathlib, shutil, subprocess, sys, tomllib, uuid
 
@@ -22,7 +26,7 @@ SOURCES = CACHE / "cache" / "src-aside"
 OUT = CACHE / "bench"
 GCC = CACHE / "bin" / "arm-none-eabi-gcc"
 LOG = ROOT / "target" / "bench-build.log"
-TARGET = "cpu-only"  # the platform layer, bench/firmware/targets/<TARGET>/
+TARGET = "cpu-only"  # the gate's platform layer, bench/firmware/targets/<TARGET>/
 CFLAGS = ["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft", "-O2", "-g", "-std=gnu11", "-Wall", "-Wextra",
           "-Werror", "-ffreestanding", "-fno-common"]
 LDFLAGS = ["-nostartfiles", "--specs=nano.specs", "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments"]
@@ -30,6 +34,10 @@ COREMARK_FILES = ["core_list_join.c", "core_main.c", "core_matrix.c", "core_stat
 COREMARK_ITERATIONS = 10
 # Embench's CPU_MHZ: 1, a workload, never a score (the note); WARMUP_HEAT is Embench's default.
 EMBENCH_DEFINES = {"CPU_MHZ": 1, "WARMUP_HEAT": 1}
+# The competitor benchmark's build (competitor-benchmark.md "First: a spike"): QEMU's shortest window about 0.54 s.
+BENCH_COREMARK_ITERATIONS = 3000
+BENCH_EMBENCH_DEFINES = {"CPU_MHZ": 600, "WARMUP_HEAT": 1}
+BENCH_TARGETS = ["cpu-only", "qemu-an505", "renode-l552", "unicorn"]
 EMBENCH_KERNELS = ["aha-mont64", "crc32", "cubic", "edn", "huffbench", "matmult-int", "minver", "nbody",
                    "nettle-aes", "nettle-sha256", "nsichneu", "picojpeg", "qrduino", "sglib-combined", "slre", "st",
                    "statemate", "ud", "wikisort"]
@@ -69,9 +77,9 @@ def hash_tree(d):
     return h.hexdigest()
 
 
-def cache_key(coremark, embench, gcc):
+def cache_key(coremark, embench, gcc, build_sizes):
     blob = json.dumps({"firmware": hash_tree(FW), "build": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
-                       "coremark": coremark, "embench": embench, "gcc": gcc}, sort_keys=True)
+                       "coremark": coremark, "embench": embench, "gcc": gcc, "sizes": build_sizes}, sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
@@ -98,10 +106,10 @@ def fetch_git(name, url, commit):
     return dest
 
 
-def link(elf, srcs, objs, incs, defs, libs=()):
+def link(elf, target, srcs, objs, incs, defs, libs=()):
     """ELF from our sources SRCS (with our warnings) and the objects OBJS, on the platform layer TARGET."""
     run([GCC, *CFLAGS, *defs, *(f"-I{i}" for i in incs), *srcs, *objs, *LDFLAGS, f"-L{FW / 'common'}",
-         "-T", FW / "targets" / TARGET / "memory.ld", f"-Wl,-Map={elf.with_suffix('.map')}", "-o", elf, *libs])
+         "-T", FW / "targets" / target / "memory.ld", f"-Wl,-Map={elf.with_suffix('.map')}", "-o", elf, *libs])
 
 
 def compile_upstream(srcs, defs, incs, objdir):
@@ -116,29 +124,45 @@ def compile_upstream(srcs, defs, incs, objdir):
     return objs
 
 
-def build(stage, coremark, embench):
-    """Every ELF into STAGE: coremark.elf and <kernel>.elf."""
-    common = [FW / "common/startup.c", FW / "common/bench.c"]
-    defs = [f"-DITERATIONS={COREMARK_ITERATIONS}", f'-DCOMPILER_FLAGS="{" ".join(CFLAGS)}"']
-    link(stage / "coremark.elf", [*common, FW / "coremark-port/core_portme.c", *(coremark / f for f in COREMARK_FILES)],
+def sizes(target=None):
+    """The build: the gate's (TARGET None) or the competitor benchmark's on the platform layer TARGET."""
+    if target is None:
+        return {"target": TARGET, "iterations": COREMARK_ITERATIONS, "embench": EMBENCH_DEFINES, "empty": False}
+    if target not in BENCH_TARGETS:
+        raise BuildError(f"no platform layer {target!r}; one of {', '.join(BENCH_TARGETS)}")
+    return {"target": target, "iterations": BENCH_COREMARK_ITERATIONS, "embench": BENCH_EMBENCH_DEFINES, "empty": True}
+
+
+def build(stage, coremark, embench, build_sizes):
+    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, <kernel>.elf, and for the bench build empty.elf."""
+    target = build_sizes["target"]
+    trigger = FW / "targets" / target / "trigger.c"
+    common = [FW / "common/startup.c", FW / "common/bench.c", *([trigger] if trigger.exists() else [])]
+    if build_sizes["empty"]:
+        link(stage / "empty.elf", target, [*common, FW / "empty-port/empty.c"], [], [FW / "common"], [])
+    defs = [f"-DITERATIONS={build_sizes['iterations']}", f'-DCOMPILER_FLAGS="{" ".join(CFLAGS)}"']
+    link(stage / "coremark.elf", target,
+         [*common, FW / "coremark-port/core_portme.c", *(coremark / f for f in COREMARK_FILES)],
          [], [FW / "coremark-port", coremark, FW / "common"], defs)
-    defs = [f"-D{k}={v}" for k, v in EMBENCH_DEFINES.items()]
+    defs = [f"-D{k}={v}" for k, v in build_sizes["embench"].items()]
     for kernel in EMBENCH_KERNELS:
         kdir = embench / "src" / kernel
         incs = [kdir, embench / "support", FW / "common"]
         objs = compile_upstream([*sorted(kdir.glob("*.c")), embench / "support/beebsc.c"], defs, incs,
                                 stage / "obj" / kernel)
-        link(stage / f"{kernel}.elf", [*common, FW / "embench-port/port.c"], objs, incs, defs, ["-lm"])
+        link(stage / f"{kernel}.elf", target, [*common, FW / "embench-port/port.c"], objs, incs, defs, ["-lm"])
     shutil.rmtree(stage / "obj")
 
 
-def elf_dir():
-    """The directory of the ELFs, built unless their key is cached. Raises BuildError or OSError."""
+def elf_dir(target=None):
+    """The directory of the ELFs of the build sizes(TARGET), built unless their key is cached. Raises BuildError or
+    OSError."""
+    build_sizes = sizes(target)
     if not GCC.exists():
         raise BuildError(f"no {GCC}; ./x tools installs it")
     gcc = run([GCC, "--version"]).splitlines()[0]
     (url, commit), (embench_url, embench_commit) = pin("coremark-git"), pin("embench-iot-git")
-    key = cache_key(commit, embench_commit, gcc)
+    key = cache_key(commit, embench_commit, gcc, build_sizes)
     dest = OUT / key
     if not (dest / "manifest.json").exists():
         coremark = fetch_git("coremark", url, commit)
@@ -146,10 +170,10 @@ def elf_dir():
         stage = OUT / f".tmp-{key}-{uuid.uuid4().hex[:8]}"
         stage.mkdir(parents=True)
         try:
-            build(stage, coremark, embench)
-            manifest = {"key": key, "gcc": gcc, "cflags": CFLAGS, "ldflags": LDFLAGS,
-                        "coremark": {"repo": url, "commit": commit, "iterations": COREMARK_ITERATIONS},
-                        "embench": {"repo": embench_url, "commit": embench_commit, "defines": EMBENCH_DEFINES},
+            build(stage, coremark, embench, build_sizes)
+            manifest = {"key": key, "gcc": gcc, "cflags": CFLAGS, "ldflags": LDFLAGS, "target": build_sizes["target"],
+                        "coremark": {"repo": url, "commit": commit, "iterations": build_sizes["iterations"]},
+                        "embench": {"repo": embench_url, "commit": embench_commit, "defines": build_sizes["embench"]},
                         "elfs": {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(stage.glob("*.elf"))}}
             (stage / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
             try:
@@ -165,6 +189,9 @@ def elf_dir():
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
     try:
-        print(elf_dir(), flush=True)
+        args = sys.argv[1:]
+        if args and (len(args) != 2 or args[0] != "--bench"):
+            raise BuildError("usage: tools/bench/build.py [--bench TARGET]")
+        print(elf_dir(args[1] if args else None), flush=True)
     except (BuildError, OSError) as e:
         sys.exit(f"bench build: {e}")

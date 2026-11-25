@@ -1,0 +1,10 @@
+# CoreMark's crcfinal of the competitor benchmark's build (tools/bench/build.py --bench), per iteration count: the
+# 2K validation run (seeds 0x3415, 0x3415, 0x66) of CoreMark 1f483d5b8316753a742cbf5590caf5bd0a4e4777. Upstream
+# publishes none for these counts, and crcfinal depends on the count (bench/firmware/coremark-port/expected.txt holds
+# feature 4's, for 10 iterations); bench.py reads every other expected line from that file.
+#
+# The value is the one three implementations independent of ours agree on (competitor-benchmark.md): the bench build
+# run on QEMU 11.1.2 (mps2-an505), Renode 1.17.0 (STM32L552), and Unicorn 2.1.3, each printing the same seedcrc,
+# crclist, crcmatrix, and crcstate as expected.txt and this crcfinal (2026-11-25, ./x bench's runs).
+[iterations.3000]
+crcfinal = "0x2717"

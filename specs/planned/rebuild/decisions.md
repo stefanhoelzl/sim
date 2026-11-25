@@ -758,6 +758,14 @@
   version the baseline records (a different version fails loudly), no pin; the startup gets fault vectors that end a
   run as failed, for feature 5's simulators. For the human on return: the crcfinal oracle was a host build of the
   downloaded CoreMark run in the dev container (repository mounted, network open).
+  Feature 5's spike missed its target with GDB breakpoints on QEMU (its windows 3.7 to 22 times longer); decided by
+  the lead: QEMU signals the triggers from a handler through semihosting, Renode breaks on its DebugMonitor handler's
+  own page, the handlers' few dozen cycles reported as their share of a window; `CPU_MHZ` 600 and CoreMark at 3 000
+  iterations for the bench build, its crcfinal from QEMU, Renode, and Unicorn agreeing; 3 rounds (about 1.3 h).
+  Feature 6's design read, decided by the lead by the cleanup table's rule: delete only what this milestone replaced
+  (sim-ir, sim-engine, sim-isa, sim-loader, the bench parts features 4 and 5 took back); sim-isa-thumb (its FP
+  pseudocode), the S2 to S4 and P1 to P4 scenarios, and legacy/tools/bench stay. For the human: the tag legacy-final
+  exists only locally (not on origin); pushing it is the human's (rule 8).
 
 ## Open
 None.

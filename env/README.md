@@ -19,6 +19,14 @@ container (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`,
   `~/.cache/sim-dev/native`, each from its pinned download. It also builds the L1 tool `l1` once from the tag
   `legacy-final` (the legacy workspace's crate `oracle-unicorn`, against that Unicorn), linked as
   `~/.cache/sim-dev/bin/l1`. Rust comes from `rust-toolchain.toml`.
+- For `./x bench`, `./x tools` also unpacks Renode's portable release, pinned in `env/versions.toml` with its .NET
+  runtime bundled, into `~/.cache/sim-dev/native/renode-<version>`, and compiles the Unicorn runner
+  `tools/bench/unicorn/run.c` with the host's `cc` against that Unicorn into `~/.cache/sim-dev/native/bench-unicorn`.
+  `./x bench` runs natively at normal priority, because wall time is one of its metrics. It counts with the host's
+  `perf`, which nothing pins: the first that counts `instructions:u`, either `perf` on the PATH or one of
+  `/usr/lib/linux-tools*/perf`. Its version goes with every result; without one it names the package to install. Renode's GDB server listens on
+  every address, so Renode runs in a user and network namespace of its own with only the loopback (`unshare`), and
+  GDB joins it (`nsenter`): the host must allow unprivileged user namespaces.
 - The gate's speed check runs the host's valgrind, which nothing pins: it is a prerequisite of the host. Its version
   is recorded in `speed-baseline.toml` with rustc's, and a different version fails the check with "make a new
   baseline" (`./x speed-baseline`).
