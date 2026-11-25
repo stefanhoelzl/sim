@@ -62,6 +62,15 @@ agents, never a second author. Independent features run in separate CodeHydra wo
 6. **One commit:** the lead squashes the feature onto the milestone branch. A conflict means a rebase and
    `./x gate` again.
 
+## Commit messages
+Every commit on a milestone branch follows [Conventional Commits](https://www.conventionalcommits.org/):
+- the title is `type(scope): summary`, with a type of `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`,
+  or `chore`, and a scope naming the part it changes (`sim`, `isa`, `cortex-m`, `bench`, `gate`, `process`, ...);
+  the summary is imperative and lower case, without a final period, at most 72 characters;
+- a blank line, then a body wrapped at 72 that says what changed and why;
+- trailers last: `Refs:` with the milestone's feature and the decision ids (`Refs: cortex-m-core feature 8, R70`),
+  then `Co-Authored-By:`.
+
 A hole found later goes back to the design note, and to the human when it changes the public API or an architecture
 choice.
 

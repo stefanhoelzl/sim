@@ -840,5 +840,10 @@
   sit beside AC-power competitors); its instructions show when the instruction-affecting parts match. The tool code
   ended at 819 lines (target 540): the author found no further cut without removing an agreed mechanism.
 
+- R71 (human, 2026-11-25): commit titles follow Conventional Commits (`type(scope): summary`, imperative, at most 72
+  characters; the feature and decision ids in a `Refs:` trailer), in the process README "Commit messages"; the
+  milestone's nine commits on re-write were re-titled before the merge (contents unchanged; the citation
+  e943be7ce became 13e771fc7, the same feature 5 commit re-titled).
+
 ## Open
 None.
