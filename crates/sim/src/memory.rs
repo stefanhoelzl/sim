@@ -109,6 +109,12 @@ pub enum RegionError {
         /// The base of the rejected region.
         base: u32,
     },
+    /// The region at `base` holds no bytes.
+    #[error("the region at {base:#010x} is empty")]
+    Empty {
+        /// The base of the rejected region.
+        base: u32,
+    },
 }
 
 /// The source of a unit's instruction words: what an ISA's translation reads.
@@ -150,13 +156,17 @@ impl AddressSpaceBuilder {
     /// Adds the region at `base` with its initial `bytes`.
     ///
     /// # Errors
-    /// [`RegionError::Overlap`] if it overlaps a region added before, [`RegionError::PastEnd`] if it ends past 4 GiB.
+    /// [`RegionError::Empty`] if `bytes` is empty, [`RegionError::Overlap`] if it overlaps a region added before,
+    /// [`RegionError::PastEnd`] if it ends past 4 GiB.
     pub fn region(
         &mut self,
         base: u32,
         access: Access,
         bytes: Vec<u8>,
     ) -> Result<&mut Self, RegionError> {
+        if bytes.is_empty() {
+            return Err(RegionError::Empty { base });
+        }
         let region = Region {
             base,
             access,

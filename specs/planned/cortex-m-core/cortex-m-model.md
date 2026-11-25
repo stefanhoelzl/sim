@@ -81,4 +81,4 @@ Never (feature 2's `exception_for` gives IACCVIOL for a fetch from an XN region,
 - Feature 5's start and stop triggers need a way to stop at an address on our core; feature 5's note designs it.
 
 ## Mechanisms
-New. The author may copy from legacy's loader (`legacy/crates/sim-loader`) and cost table where they fit.
+New. The author may copy from legacy's loader (`13e771fc7:legacy/crates/sim-loader`) and cost table where they fit.

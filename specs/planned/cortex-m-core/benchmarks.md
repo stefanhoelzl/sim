@@ -28,7 +28,7 @@ tests of `sim-model-cortex-m`; and `./x gate` checks the interpreter's speed on 
 - Embench: `CPU_MHZ` 1 (a workload, never a score; the real-time factor of feature 5 uses our guest time), each
   kernel's sources unmodified; `verify_benchmark` decides `r0`.
 - Built natively with the pinned `arm-none-eabi-gcc` (R56), by `tools/bench/build.py`, taken from
-  `legacy/bench/build.py`: CoreMark and Embench fetched at the commits of `sources/manifest.toml` (`coremark-git`,
+  `13e771fc7:legacy/bench/build.py`: CoreMark and Embench fetched at the commits of `sources/manifest.toml` (`coremark-git`,
   `embench-iot-git`) into the source cache, the ELFs into `~/.cache/sim-dev/bench/<key>/`, the key the hash of
   `bench/firmware/`, the build script, both commits, and the compiler's version. Not the corpus: its key holds the
   container's tag, so any pin bump would break the gate until a container rebuild.

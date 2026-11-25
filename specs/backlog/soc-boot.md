@@ -1,6 +1,6 @@
 # Milestone: soc-boot
 Goal: boot the full STM32U585 peripheral by peripheral (NVIC and SysTick, RCC and PWR, TIM, GPIO, USART, GPDMA, FLASH and ICACHE): unmodified Zephyr samples and STM32CubeU5 examples run.
-Depends on: coremark
+Depends on: cortex-m-core
 
 ## Topic: core-exceptions
 - `A-bfhfnmign-resume`: an ignored precise BusFault with CCR.BFHFNMIGN resumes after the instruction, and DDI0553 §E2.1.294 still performs the base write-back and the later beats of LDM/POP/STM, which legacy skipped: the core resumes such a bus fault mid-instruction (human 2026-10-30)

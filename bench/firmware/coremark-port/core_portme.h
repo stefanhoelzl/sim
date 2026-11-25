@@ -1,5 +1,5 @@
-/* The CoreMark port of the benchmark firmware, from legacy/bench/firmware/coremark-port. Based on
- * barebones/core_portme.h of eembc/coremark 1f483d5b8316753a742cbf5590caf5bd0a4e4777 (Apache-2.0,
+/* The CoreMark port of the benchmark firmware, from 13e771fc7:legacy/bench/firmware/coremark-port. Based
+ * on barebones/core_portme.h of eembc/coremark 1f483d5b8316753a742cbf5590caf5bd0a4e4777 (Apache-2.0,
  * sources/manifest.toml coremark-git); the upstream files are compiled unmodified. TOTAL_DATA_SIZE 2000 with the
  * validation seeds (core_portme.c) is the 2K validation run; tools/bench/build.py sets ITERATIONS. No time base: the
  * run is never reported as a CoreMark score; its CRCs decide it (expected.txt). */

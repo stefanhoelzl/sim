@@ -33,7 +33,7 @@ stops there by its own means:
   stretched the windows 3.7 to 22 times in the spike; so its platform layer routes HardFault and DebugMonitor to a
   trigger handler that moves the stacked pc past the `BKPT`, returns, and signals the harness through semihosting
   (no GDB);
-- **Renode** (the STM32L552 platform of `legacy/bench/renode/stm32l552-bench.repl`, `SetGlobalAdvanceImmediately
+- **Renode** (the STM32L552 platform of `13e771fc7:legacy/bench/renode/stm32l552-bench.repl`, `SetGlobalAdvanceImmediately
   true` so it never waits for real time) takes `BKPT` as DebugMonitor; its handler sits alone on its own page, and
   the pinned `arm-none-eabi-gdb` breaks only there;
 - **Unicorn:** a thin C runner, `tools/bench/unicorn/run.c`, built by `./x tools` against the library it already
@@ -45,7 +45,7 @@ simulator. The guest time of a benchmark is the cycles between our core's two tr
 
 ## The pieces
 - The platform layers: each target's `memory.ld` and startup (`qemu-an505`, `renode-l552`, `unicorn`), taken back
-  from `legacy/bench/firmware/targets/`, and the trigger handler of QEMU and Renode: a few dozen guest cycles at each
+  from `13e771fc7:legacy/bench/firmware/targets/`, and the trigger handler of QEMU and Renode: a few dozen guest cycles at each
   trigger, their share of a window measured and reported; no other platform code runs inside the window.
 - `tools/bench/bench.py` (thin, from legacy's `bench.py`): the rounds, the stops, the self-checks (the output buffer
   read through GDB, Unicorn's runner, or our runner, against feature 4's expected CoreMark lines, kept in one file

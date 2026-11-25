@@ -1,7 +1,7 @@
 //! The cases of the suite: every op on constant and run-time operands with its edge cases, each transfer, `Next` on
 //! a unit's last instruction and before a non-adjacent one, reads of the pc, a charge across the deadline, a sync with
-//! budget left, the stop at the first boundary at or after the deadline, one pc under two translation keys, faults
-//! mid-unit, and translation faults.
+//! budget left, the stop at the first boundary at or after the deadline, one pc under two translation keys, a mode set
+//! that falls through, faults mid-unit, and translation faults.
 //!
 //! Each program's instruction word `i` names table entry `i` in both modes, unless a case says otherwise; a program
 //! ends when it runs off its code, with a translation fault. Each case's expected outcome is worked out by hand from
@@ -51,7 +51,11 @@ const BINARY: [(BinOp, &[Triple]); 16] = [
     ),
     (
         BinOp::Or,
-        &[(0xF0F0_F0F0, 0x0F0F_0000, 0xFFFF_F0F0), (0, 0, 0)],
+        &[
+            (0xF0F0_F0F0, 0x0F0F_0000, 0xFFFF_F0F0),
+            (0, 0, 0),
+            (0xFF00_FF00, 0x0FF0_0FF0, 0xFFF0_FFF0),
+        ],
     ),
     (
         BinOp::Xor,
@@ -203,6 +207,7 @@ pub fn cases() -> Vec<(Case, Expected)> {
         two_keys(),
         goto_unmapped(),
         goto_data(),
+        mode_set_falls_through(),
     ]);
     all
 }
@@ -913,6 +918,21 @@ fn two_keys() -> (Case, Expected) {
         case,
         expect(vec![off_the_code(12, 4)], 12, registers, vec![]),
     )
+}
+
+/// The word at 0 names entry 0 in mode 0, which sets mode 1 and falls through; the word at 4 names entry 1 in mode 0
+/// and entry 2 in mode 1. The unit ends after the mode is set, so 4 decodes in mode 1: entry 2 sets r0 to 0x22, then
+/// the run goes off the code at 8.
+fn mode_set_falls_through() -> (Case, Expected) {
+    let table = vec![
+        one(vec![S::Const(1), S::Set(TestSlot::Mode, 0)]),
+        one(vec![S::Const(0x11), S::Set(TestSlot::R0, 0)]),
+        one(vec![S::Const(0x22), S::Set(TestSlot::R0, 0)]),
+    ];
+    let mut case = program("a mode set that falls through", table, 100);
+    case.code = vec![0x0000_0000, 0x0002_0001];
+    let registers = vec![(TestSlot::Mode, 1), (TestSlot::R0, 0x22)];
+    (case, expect(vec![off_the_code(8, 2)], 8, registers, vec![]))
 }
 
 fn goto_unmapped() -> (Case, Expected) {

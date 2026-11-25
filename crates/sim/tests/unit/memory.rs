@@ -1,5 +1,5 @@
-//! The address space: overlaps rejected, each fault kind, region edges, an access across two regions, widths,
-//! endianness, fetches, and the builder's writes of initial bytes.
+//! The address space: overlaps and empty regions rejected, each fault kind, region edges, an access across two
+//! regions, widths, endianness, fetches, and the builder's writes of initial bytes.
 
 use sim::memory::{
     Access, AccessKind, AddressSpace, AddressSpaceBuilder, Align, Code, Fault, FaultKind,
@@ -74,6 +74,29 @@ fn a_region_ends_at_4_gib_at_most() {
 }
 
 #[test]
+fn an_empty_region_is_rejected_in_either_order() {
+    let mut empty_first = AddressSpaceBuilder::new();
+    let err = empty_first
+        .region(0x100, Access::ReadWrite, Vec::new())
+        .unwrap_err();
+    assert_eq!(err, RegionError::Empty { base: 0x100 });
+    assert!(
+        empty_first
+            .region(0x100, Access::ReadWrite, vec![0; 4])
+            .is_ok()
+    );
+    let mut empty_last = AddressSpaceBuilder::new();
+    empty_last
+        .region(0x100, Access::ReadWrite, vec![0; 4])
+        .unwrap();
+    let err = empty_last
+        .region(0x100, Access::ReadWrite, Vec::new())
+        .unwrap_err();
+    assert_eq!(err, RegionError::Empty { base: 0x100 });
+    assert_eq!(empty_first.build(), empty_last.build());
+}
+
+#[test]
 fn region_errors_say_where() {
     assert_eq!(
         RegionError::Overlap { base: 0x10 }.to_string(),
@@ -82,6 +105,10 @@ fn region_errors_say_where() {
     assert_eq!(
         RegionError::PastEnd { base: 0x10 }.to_string(),
         "the region at 0x00000010 ends past the address space"
+    );
+    assert_eq!(
+        RegionError::Empty { base: 0x10 }.to_string(),
+        "the region at 0x00000010 is empty"
     );
 }
 

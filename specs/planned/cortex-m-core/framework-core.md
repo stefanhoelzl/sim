@@ -94,6 +94,6 @@ deadlines, all equal to the reference.
   only the interpreter.
 
 ## Mechanisms
-New in the rebuilt tree, replacing nothing there. The author may copy from `legacy/crates/sim-ir`,
-`legacy/crates/sim-engine`, and `legacy/crates/sim-types` where a part fits this note; the diff read reads a copy
+New in the rebuilt tree, replacing nothing there. The author may copy from `13e771fc7:legacy/crates/sim-ir`,
+`13e771fc7:legacy/crates/sim-engine`, and `legacy/crates/sim-types` where a part fits this note; the diff read reads a copy
 as new code.

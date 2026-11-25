@@ -8,7 +8,7 @@
 
 use sim::conformance::{
     Case, DATA_BASE, Step as S, TestInstruction, TestIsa, TestSlot, cases, check, check_case,
-    check_expected,
+    check_expected, every_cycle,
 };
 use sim::ir::{BinOp, Extend};
 use sim::memory::{Align, Width};
@@ -178,5 +178,91 @@ fn the_suite_reports_a_divergence_from_the_expected_outcome() {
     assert_eq!(
         m,
         "Add on constants, expected: pc 0: reference Some(14), executor Some(10)"
+    );
+}
+
+#[test]
+fn check_case_reports_a_broken_executor() {
+    let (case, expected) = &cases()[0];
+    let m = check_case(case, expected, || {
+        Broken(Interpreter::new(), |core, end| {
+            core.state[TestSlot::R3] = 1;
+            end
+        })
+    })
+    .unwrap_err()
+    .to_string();
+    assert_eq!(
+        m,
+        "Add on constants (1 slices): state word (0: the pc) 5: reference Some(0), executor Some(1)"
+    );
+}
+
+#[test]
+fn every_cycle_splits_the_run_at_each_cycle() {
+    let mut case = cases()[0].0.clone();
+    case.deadline = CycleAt::new(3);
+    assert_eq!(every_cycle(&case), [1, 2, 3].map(CycleAt::new));
+}
+
+/// "Add on constants" ends with a fault in one run; split at every cycle, its first runs spend their budget.
+#[test]
+fn check_case_reports_an_executor_that_diverges_only_in_a_split_run() {
+    let (case, expected) = &cases()[0];
+    let new_executor = || {
+        Broken(Interpreter::new(), |core, end| {
+            if end == RunEnd::BudgetSpent {
+                core.state[TestSlot::R3] = 1;
+            }
+            end
+        })
+    };
+    assert_eq!(check(case, new_executor(), &[case.deadline]), Ok(()));
+    let m = check_case(case, expected, new_executor)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        m,
+        "Add on constants (1000 slices): state word (0: the pc) 5: reference Some(0), executor Some(1)"
+    );
+}
+
+#[test]
+fn the_expected_outcome_reports_a_run_it_lacks() {
+    let (case, expected) = cases()
+        .into_iter()
+        .find(|(case, _)| case.name == "sync with budget left")
+        .unwrap();
+    let mut short = expected.clone();
+    short.runs.pop();
+    let m = check_expected(&case, &short, Interpreter::new())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        m.starts_with(
+            "sync with budget left, expected: run 12: reference None, executor Some((BudgetSpent"
+        ),
+        "{m}"
+    );
+}
+
+/// The first result word of "Add on constants", at the start of the zeroed half of the data.
+const OUT: u32 = DATA_BASE + 0x400;
+
+#[test]
+fn the_expected_outcome_reports_a_wrong_result_word() {
+    let (case, expected) = &cases()[0];
+    let broken = Broken(Interpreter::new(), |core, end| {
+        core.address_space
+            .write(OUT, Width::W32, 4, Align::Natural)
+            .unwrap();
+        end
+    });
+    let m = check_expected(case, expected, broken)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        m,
+        "Add on constants, expected: memory word 0: reference Some((ffff0400, Some(3))), executor Some((ffff0400, Some(4)))"
     );
 }

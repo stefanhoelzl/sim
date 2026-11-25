@@ -1,5 +1,5 @@
-/* The Embench-IoT 1.0 port, from legacy/bench/firmware/embench-port: it replaces support/main.c and the board
- * support with the same call sequence as Embench's main (initialise_benchmark, warm_caches, benchmark,
+/* The Embench-IoT 1.0 port, from 13e771fc7:legacy/bench/firmware/embench-port: it replaces support/main.c and the
+ * board support with the same call sequence as Embench's main (initialise_benchmark, warm_caches, benchmark,
  * verify_benchmark), and the triggers around benchmark(). Embench's own sources are compiled unmodified. */
 #include "bench.h"
 #include "support.h"

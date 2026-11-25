@@ -1,6 +1,6 @@
-// The benchmark platform on Renode 1.17.0 (legacy/bench/renode/stm32l552-bench.repl, without its semihosting: the
-// harness reads the output through GDB). It replaces the .repl's sysbus init section, which fetches an SVD from
-// dl.antmicro.com at start-up (network access, unpinned) only to tag unmodeled registers.
+// The benchmark platform on Renode 1.17.0 (13e771fc7:legacy/bench/renode/stm32l552-bench.repl, without its
+// semihosting: the harness reads the output through GDB). It replaces the .repl's sysbus init section, which fetches
+// an SVD from dl.antmicro.com at start-up (network access, unpinned) only to tag unmodeled registers.
 using "platforms/cpus/stm32l552.repl"
 
 sysbus:

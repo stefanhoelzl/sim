@@ -6,8 +6,9 @@
   evidence. The process-and-tooling milestone (R45, R46) is done; its process and most of its tooling are replaced by
   R65. Not merged into main (R64). The tag legacy-final exists locally. The ten study/rebuild-* branches stay.
 - Open questions for the human: none; the merge into main waits for the human (MT-Q1).
-- Next step (R66): the milestone cortex-m-core (specs/planned/cortex-m-core/); feature 1's design note
-  (framework-core.md) goes to the design read, then to its author.
+- Next step (R66): the milestone cortex-m-core is done (specs/planned/cortex-m-core/README.md, six commits on
+  re-write); the human merges it into main, pushes the tag legacy-final (only local), and picks the next milestone.
+  Open for the human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log

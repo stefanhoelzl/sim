@@ -1,4 +1,4 @@
-/* The CoreMark port (core_portme.h), from legacy/bench/firmware/coremark-port. */
+/* The CoreMark port (core_portme.h), from 13e771fc7:legacy/bench/firmware/coremark-port. */
 #include "bench.h"
 #include "coremark.h"
 

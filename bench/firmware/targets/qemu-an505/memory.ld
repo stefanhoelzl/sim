@@ -1,5 +1,6 @@
-/* mps2-an505 (legacy/bench/firmware/targets/qemu-an505): code in SSRAM1 through its Secure alias (QEMU sets
- * init-svtor = 0x10000000), data in SSRAM2 through its Secure alias (QEMU 11.1.2 hw/arm/mps2-tz.c an505_raminfo). */
+/* mps2-an505 (13e771fc7:legacy/bench/firmware/targets/qemu-an505): code in SSRAM1 through its Secure alias
+ * (QEMU sets init-svtor = 0x10000000), data in SSRAM2 through its Secure alias (QEMU 11.1.2 hw/arm/mps2-tz.c
+ * an505_raminfo). */
 MEMORY
 {
     FLASH (rx)  : ORIGIN = 0x10000000, LENGTH = 4M

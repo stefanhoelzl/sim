@@ -1,7 +1,7 @@
 # Milestone: a Cortex-M core that runs the compute benchmarks at 160 MHz
 
-Status: agreed by the human (R66). Takes the CoreMark milestone of the rebuild's plan (R30, R32) and every item of
-[the coremark backlog](../../backlog/coremark.md), each named at its feature below.
+Status: done (R66); the human merges it into `main`. Takes the CoreMark milestone of the rebuild's plan (R30, R32)
+and every item of the coremark backlog (`13e771fc7:specs/backlog/coremark.md`), each named at its feature below.
 
 ## Goal
 A test runs CoreMark's ELF on a Cortex-M33 clocked at 160 MHz in the time model, with flash and SRAM, to its end;
@@ -46,8 +46,8 @@ Each behavior cites its source, and the source decides the crate: DDI0553 for `s
 | 2 | [`sim-isa-armv8m`](armv8m-isa.md): decoding, lifting, the L1 vector runner | `tests/vectors/thumb/` (Unicorn and QEMU agree; 4 overridden by DDI0553) | done |
 | 3 | [`sim-model-cortex-m`](cortex-m-model.md): options, reset, costs, `run_until`, which ends at once for a halted or sleeping core with nothing due (A-idle-run-granules); the ELF loader | the cost table against its cited rows | done |
 | 4 | [The benchmarks](benchmarks.md): the speed check joins the gate, callgrind instructions of the benchmarks against a committed baseline (testing.md L5, the interpreter being the first hot path); the CoreMark and Embench ports ending in `BKPT`, built as a corpus suite (A-coremark-embench-port); the tests run to a generous instant and read halted, `r0`, and the instant of the halt | the benchmarks' self-checks | done |
-| 5 | [The competitor benchmark](competitor-benchmark.md): `./x bench`, natively, with each simulator's platform layer for the ports (legacy/bench/firmware/targets/); QEMU and Unicorn as `./x tools` builds them, Renode pinned in `env/versions.toml` and installed by `./x tools` again (R65 removed it); the results table in this milestone's file (A-vectors-bench-rewrite) | each run's self-check, on every simulator | done |
-| 6 | Delete the legacy crates the milestone replaces (the engine, the IR, the Thumb ISA, the loader) and `specs/backlog/coremark.md`, whose items the features above take | | |
+| 5 | [The competitor benchmark](competitor-benchmark.md): `./x bench`, natively, with each simulator's platform layer for the ports (`13e771fc7:legacy/bench/firmware/targets/`); QEMU and Unicorn as `./x tools` builds them, Renode pinned in `env/versions.toml` and installed by `./x tools` again (R65 removed it); the results table in this milestone's file (A-vectors-bench-rewrite) | each run's self-check, on every simulator | done |
+| 6 | [Delete what the milestone replaced](legacy-cleanup.md): the legacy IR, engine, `sim-isa`, loader, and the bench parts taken back; `13e771fc7:specs/backlog/coremark.md`, whose items the features above took | the done check's grep; `git archive legacy-final` | done |
 
 Feature 2 is the largest; its note may split it by encoding class.
 
@@ -129,3 +129,14 @@ QEMU 11.1.2 (`mps2-an505`), Renode 1.17.0 (STM32L552), Unicorn 2.1.3. Every self
   mind.
 - Our interpreter runs at 0.2 to 0.6 times real time at 160 MHz and needs 20 to 60 times QEMU's host instructions;
   this is the baseline the JIT milestone sets its target against.
+
+Feature 6, from 05:25 to 06:07 UTC: the author 0.6 h (the deletions, the milestone's mutation run twice, the
+survivors' tests), two reviews 0.1 h in that window; `./x gate` 39 s; one commit. The mutation run over the milestone
+(`./x mutants --base a37579427`, group `sim`): 326 caught, 5 missed, each judged equivalent (conformance/cases.rs:243,
+reference.rs:139, mod.rs:191, mod.rs:213, memory.rs:178); it needs the linker workaround of tooling.md
+A-mutants-linker-exec.
+
+The milestone, from 2026-11-24 19:40 to 2026-11-25 06:07 UTC, the design discussion with the human included: 18
+agents (6 authors, 12 reviewers; 3 per feature), 8.6 h of agent time, of which the reviews 1.4 h (16 %) and Bash
+1.0 h (12 %); the lead 10.4 h wall clock, mostly waiting on agents and the two 67-minute `./x bench` runs. Six commits,
+one per feature.

@@ -135,7 +135,7 @@ fn reset_uses_only_the_tbloff_bits_of_vtor() {
 /// [DDI0553 rB.z §B3.5.2 p.75].
 #[test]
 fn a_reset_vector_with_bit_0_clear_gives_t_0_and_inv_state() {
-    let mut core = crate::core(&[]);
+    let mut core = crate::core(&[0]);
     core.address_space = space(CODE + 8, &[0x2001]);
     Armv8m::reset(&mut core.state, &core.address_space, CODE);
     assert_eq!((core.state.pc(), core.state[S::T]), (CODE + 8, 0));

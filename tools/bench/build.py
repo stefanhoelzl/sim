@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The benchmark ELFs (specs/planned/cortex-m-core/benchmarks.md), taken from legacy/bench/build.py: CoreMark and the
-19 kernels of Embench-IoT 1.0, built natively with the pinned arm-none-eabi-gcc that `./x tools` installs.
+"""The benchmark ELFs (specs/planned/cortex-m-core/benchmarks.md), taken from 13e771fc7:legacy/bench/build.py: CoreMark
+and the 19 kernels of Embench-IoT 1.0, built natively with the pinned arm-none-eabi-gcc that `./x tools` installs.
 
   tools/bench/build.py [--bench TARGET]
 
@@ -85,7 +85,7 @@ def cache_key(coremark, embench, gcc, build_sizes):
 
 def fetch_git(name, url, commit):
     """The source at COMMIT, fetched aside and moved into the source cache in one rename, so an entry that is there
-    is whole (legacy/bench/build.py, corpus/build.py)."""
+    is whole (13e771fc7:legacy/bench/build.py, corpus/build.py)."""
     dest = SOURCES / f"{name}-{commit}"
     if dest.exists():
         return dest
