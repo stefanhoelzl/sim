@@ -1,0 +1,5 @@
+error: the parameters are the pattern's fields in order: `d, n, v`
+  --> tests/compile/fail/desc_parameters_differ.rs:20:11
+   |
+20 |     fn t1(n: u32, d: u32, v: u32) -> Decoded<Self> {
+   |           ^

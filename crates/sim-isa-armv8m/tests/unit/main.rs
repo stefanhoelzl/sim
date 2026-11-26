@@ -11,6 +11,7 @@
 mod branches;
 mod costs;
 mod decode;
+mod descriptions;
 mod encodings;
 mod kinds;
 mod power;

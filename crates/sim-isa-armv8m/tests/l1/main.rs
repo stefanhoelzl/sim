@@ -1,7 +1,9 @@
 //! The L1 vector runner (specs/architecture/testing.md "L1, instructions"): every stored vector of
-//! `tests/vectors/thumb/` (format: tests/vectors/README.md) runs one instruction on the interpreter and gives its
-//! stored outcome. One test per file; the files this feature doesn't run are listed with their reasons, and a test
-//! checks that every file of the directory is run or skipped. Unit tests, counted for coverage.
+//! `tests/vectors/thumb/` (format: tests/vectors/README.md) runs one instruction and gives its stored outcome. One test
+//! per file on today's interpreter; the files this feature doesn't run are listed with their reasons, and a test
+//! checks that every file of the directory is run or skipped. The runner has an executor seam: the descriptions run
+//! the vectors of their instructions, chosen by today's decoder, on the reference evaluator of the description IR.
+//! Unit tests, counted for coverage.
 //!
 //! The memory is the oracles' (legacy/crates/sim-harness/src/l1/oracle.rs:6-31): RAM `0x1000_0000..0x1040_0000`, all
 //! zero but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs
@@ -14,15 +16,21 @@
     reason = "test helpers: a vector file that fails to read or parse fails its test"
 )]
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use serde::Deserialize;
+use sim::conformance::{Stop, evaluate};
+use sim::desc::{CoreState as _, Isa as _, Reg, Slot, Word};
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder, Align, FaultKind, Width};
 use sim::time::{CycleAt, Cycles1};
 use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
 use sim_engine_interpreter::Interpreter;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot as S, Exception, PriorityBits};
+use sim_isa_armv8m::descriptions::{Armv8mState, TABLES};
+use sim_isa_armv8m::{
+    Armv8m, Armv8mConfig, Armv8mSlot as S, Exception, PriorityBits, described_by_todays_decoder,
+};
 
 const RAM: u32 = 0x1000_0000;
 const RAM_END: u32 = 0x1040_0000;
@@ -254,42 +262,154 @@ fn exception(end: RunEnd, state: &CoreState<S>) -> Option<&'static str> {
     }
 }
 
-/// The first difference of the run of `vector` from `outcome`.
-fn check(vector: &Vector, outcome: &Outcome) -> Result<(), String> {
+/// What one vector's run gives: the exception it raised, or the registers, the xPSR, and the memory it left.
+enum Ran {
+    Exception(&'static str),
+    Final {
+        regs: [u32; 16],
+        xpsr: u32,
+        memory: AddressSpace,
+    },
+}
+
+/// An executor of the runner: it runs one vector.
+type Run = fn(&Vector) -> Ran;
+
+/// The vector on today's ISA and interpreter.
+fn interpreter(vector: &Vector) -> Ran {
     let mut core = core(vector);
     let end = Interpreter::new().run(&mut core);
-    let raised = exception(end, &core.state);
-    match outcome {
-        Outcome::Exception(kind) => match raised {
-            Some(name) if kind.as_str() == Some(name) => Ok(()),
-            _ => Err(format!(
-                "expected the exception {kind}, got {raised:?} ({end:?})"
-            )),
-        },
-        Outcome::Final(expected) => match raised {
-            Some(name) => Err(format!(
-                "expected completion, got the exception {name} ({end:?})"
-            )),
-            None => compare(vector, expected, &core),
-        },
+    if let Some(name) = exception(end, &core.state) {
+        return Ran::Exception(name);
+    }
+    let state = &core.state;
+    let mut regs = [0; 16];
+    for (r, slot) in regs.iter_mut().zip(REGISTERS) {
+        *r = state[slot];
+    }
+    regs[15] = state.pc();
+    Ran::Final {
+        regs,
+        xpsr: xpsr(state),
+        memory: core.address_space,
     }
 }
 
-fn compare(vector: &Vector, expected: &Final, core: &Core<Armv8m>) -> Result<(), String> {
-    let state = &core.state;
-    let mut regs: Vec<u32> = REGISTERS.iter().map(|&slot| state[slot]).collect();
-    regs.push(state.pc());
+/// The flags of the xPSR, as the descriptions' state slots, with their bits.
+fn described_flags() -> [(usize, u32); 6] {
+    [
+        (Armv8mState::APSR_N.index(), 31),
+        (Armv8mState::APSR_Z.index(), 30),
+        (Armv8mState::APSR_C.index(), 29),
+        (Armv8mState::APSR_V.index(), 28),
+        (Armv8mState::APSR_Q.index(), 27),
+        (Armv8mState::EPSR_T.index(), 24),
+    ]
+}
+
+/// The slot of register `n` of the descriptions; R15 is the pc.
+fn register(n: u32) -> Slot<Word> {
+    Armv8mState::R.slot(Reg::new(n))
+}
+
+/// The vector on the descriptions: decoded through their tables and run through the ISA's step on the reference
+/// evaluator. The runner resolves an UNPREDICTABLE instance as the M33 does: UNDEFINSTR.
+fn reference(vector: &Vector) -> Ran {
+    let initial = &vector.initial;
+    let halfwords = halfwords(&vector.insn);
+    let decoded = match Armv8m::length(halfwords[0]) {
+        Width::W16 => (TABLES.decode16(halfwords[0]), 2),
+        _ => (TABLES.decode32(halfwords[0], halfwords[1]), 4),
+    };
+    let mut state = vec![0; Armv8mState::SLOTS];
+    for (n, &value) in (0..16).zip(&initial.regs) {
+        state[register(n).index()] = value;
+    }
+    for (slot, bit) in described_flags() {
+        state[slot] = (initial.xpsr >> bit) & 1;
+    }
+    state[Armv8mState::APSR_GE.index()] = (initial.xpsr >> 16) & 0xF;
+    state[Armv8mState::ITSTATE.index()] = itstate(initial.xpsr);
+    let pc = initial.regs[15];
+    let insn = (pc..).zip(instruction(&vector.insn));
+    let mut memory = address_space(bytes_of(&initial.mem).chain(insn));
+    match evaluate(&decoded.0, decoded.1, &mut state, &mut memory) {
+        Err(Stop::Fault(fault)) if fault.kind == FaultKind::Unaligned => {
+            Ran::Exception("unaligned")
+        }
+        Err(Stop::Fault(_)) => Ran::Exception("a memory fault"),
+        Err(Stop::Raise(kind)) => Ran::Exception(raised(kind)),
+        Err(Stop::Unpredictable) => Ran::Exception("undef_instr"),
+        Ok(()) => {
+            let mut regs = [0; 16];
+            for (n, r) in (0..16).zip(regs.iter_mut()) {
+                *r = state[register(n).index()];
+            }
+            let it = state[Armv8mState::ITSTATE.index()];
+            let flags = described_flags()
+                .iter()
+                .fold(0, |x, &(slot, bit)| x | state[slot] << bit);
+            let xpsr = flags
+                | state[Armv8mState::APSR_GE.index()] << 16
+                | (it & 0b11) << 25
+                | (it >> 2) << 10;
+            Ran::Final { regs, xpsr, memory }
+        }
+    }
+}
+
+/// The name a vector gives the exception the descriptions raised.
+fn raised(kind: u32) -> &'static str {
+    [
+        (Exception::UndefInstr, "undef_instr"),
+        (Exception::InvState, "inv_state"),
+    ]
+    .iter()
+    .find(|(e, _)| *e as u32 == kind)
+    .map_or("another exception", |(_, name)| name)
+}
+
+/// The instruction's halfwords, the first at the lower address.
+fn halfwords(insn: &str) -> Vec<u16> {
+    insn.split(' ')
+        .map(|h| u16::from_str_radix(h, 16).unwrap())
+        .collect()
+}
+
+/// The first difference of the run of `vector` on `run` from `outcome`.
+fn check(vector: &Vector, outcome: &Outcome, run: Run) -> Result<(), String> {
+    match (outcome, run(vector)) {
+        (Outcome::Exception(kind), Ran::Exception(name)) if kind.as_str() == Some(name) => Ok(()),
+        (Outcome::Exception(kind), Ran::Exception(name)) => {
+            Err(format!("expected the exception {kind}, got {name}"))
+        }
+        (Outcome::Exception(kind), Ran::Final { .. }) => {
+            Err(format!("expected the exception {kind}, got completion"))
+        }
+        (Outcome::Final(_), Ran::Exception(name)) => {
+            Err(format!("expected completion, got the exception {name}"))
+        }
+        (Outcome::Final(expected), Ran::Final { regs, xpsr, memory }) => {
+            compare(vector, expected, (&regs, xpsr, &memory))
+        }
+    }
+}
+
+fn compare(
+    vector: &Vector,
+    expected: &Final,
+    (regs, xpsr, memory): (&[u32; 16], u32, &AddressSpace),
+) -> Result<(), String> {
     if let Some(r) = (0..16).find(|&r| regs[r] != expected.regs[r]) {
         return Err(format!(
             "r{r}: expected {:#010x}, got {:#010x}",
             expected.regs[r], regs[r]
         ));
     }
-    if xpsr(state) != expected.xpsr {
+    if xpsr != expected.xpsr {
         return Err(format!(
-            "xpsr: expected {:#010x}, got {:#010x}",
-            expected.xpsr,
-            xpsr(state)
+            "xpsr: expected {:#010x}, got {xpsr:#010x}",
+            expected.xpsr
         ));
     }
     let mut bytes: Vec<(u32, u8)> = bytes_of(&vector.initial.mem).collect();
@@ -299,7 +419,7 @@ fn compare(vector: &Vector, expected: &Final, core: &Core<Armv8m>) -> Result<(),
         }
     }
     bytes.iter().try_for_each(|&(addr, byte)| {
-        let actual = core.address_space.read(addr, Width::W8, Align::Any);
+        let actual = memory.read(addr, Width::W8, Align::Any);
         if actual == Ok(u32::from(byte)) {
             Ok(())
         } else {
@@ -393,7 +513,9 @@ fn run(file: &str) {
         .filter_map(|v| {
             let overridden = overridden(file, v);
             let outcome = overridden.as_ref().unwrap_or(&v.outcome);
-            check(v, outcome).err().map(|e| format!("{}: {e}", v.name))
+            check(v, outcome, interpreter)
+                .err()
+                .map(|e| format!("{}: {e}", v.name))
         })
         .collect();
     let mut report = String::new();
@@ -406,6 +528,54 @@ fn run(file: &str) {
         failures.len(),
         vectors.len()
     );
+}
+
+/// The described instruction today's decoder decodes `vector` to, if any.
+fn described(vector: &Vector) -> Option<&'static str> {
+    let halfwords = halfwords(&vector.insn);
+    let name = described_by_todays_decoder(halfwords[0], halfwords.get(1).copied())?;
+    TABLES
+        .instructions()
+        .iter()
+        .any(|entry| entry.name() == name)
+        .then_some(name)
+}
+
+/// Every vector of the files this feature runs whose instruction today's decoder decodes to one the descriptions
+/// describe, and that passes on today's interpreter, passes on the descriptions; each described instruction has
+/// vectors.
+#[test]
+fn the_described_instructions_pass_their_vectors_on_the_reference_evaluator() {
+    let mut vectors: BTreeMap<&str, usize> = TABLES
+        .instructions()
+        .iter()
+        .map(|entry| (entry.name(), 0))
+        .collect();
+    let mut failures = Vec::new();
+    for file in RUN {
+        for v in load(file) {
+            let Some(name) = described(&v) else { continue };
+            let overridden = overridden(file, &v);
+            let outcome = overridden.as_ref().unwrap_or(&v.outcome);
+            if check(&v, outcome, interpreter).is_err() {
+                continue;
+            }
+            *vectors.entry(name).or_default() += 1;
+            if let Err(e) = check(&v, outcome, reference) {
+                failures.push(format!("{file} {} ({name}): {e}", v.name));
+            }
+        }
+    }
+    let mut report = String::new();
+    for failure in failures.iter().take(10) {
+        writeln!(report, "{failure}").unwrap();
+    }
+    assert!(
+        failures.is_empty(),
+        "{} vectors diverge; the first ones:\n{report}",
+        failures.len()
+    );
+    assert!(vectors.values().all(|&n| n > 0), "{vectors:?}");
 }
 
 #[test]

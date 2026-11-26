@@ -499,3 +499,55 @@ pub(crate) enum Instr {
     /// A coprocessor instruction: no coprocessor is present.
     NoCp,
 }
+
+impl Instr {
+    /// The DDI0553 name of the instruction, if `crate::descriptions` describes it: the L1 runner's choice of the
+    /// vectors the descriptions run. It goes with the decoder.
+    pub(crate) fn described(self) -> Option<&'static str> {
+        let word = Access {
+            width: Width::W32,
+            signed: false,
+        };
+        Some(match self {
+            Self::Dp(dp) => return dp.described(),
+            Self::Mul { .. } => "MUL",
+            Self::Load { access, addr, .. }
+                if access == word
+                    && addr.rn != Reg::PC
+                    && matches!(addr.offset, Offset::Imm(_)) =>
+            {
+                "LDR (immediate)"
+            }
+            Self::Store { access, addr, .. }
+                if access == word && matches!(addr.offset, Offset::Imm(_)) =>
+            {
+                "STR (immediate)"
+            }
+            Self::LoadMultiple(Multiple { before: false, .. }) => "LDM, LDMIA, LDMFD",
+            Self::StoreMultiple(Multiple { before: true, .. }) => "STMDB, STMFD",
+            Self::B { .. } => "B",
+            Self::Bl { .. } => "BL",
+            Self::Bx { .. } => "BX, BXNS",
+            Self::It { .. } => "IT",
+            _ => return None,
+        })
+    }
+}
+
+impl DataProc {
+    /// The DDI0553 name of the data processing instruction, if described.
+    fn described(self) -> Option<&'static str> {
+        Some(match (self.op, self.op2) {
+            (DpOp::Add, Operand::Imm { .. }) if self.rn == Reg::SP => "ADD (SP plus immediate)",
+            (DpOp::Add, Operand::Imm { .. }) => "ADD (immediate)",
+            (DpOp::Add, Operand::Reg(rm, _)) if self.rn != Reg::SP && rm != Reg::SP => {
+                "ADD (register)"
+            }
+            (DpOp::Cmn, Operand::Imm { .. }) => "CMN (immediate)",
+            (DpOp::Cmp, Operand::Imm { .. }) => "CMP (immediate)",
+            (DpOp::Mov, Operand::Imm { .. }) => "MOV (immediate)",
+            (DpOp::Mov, Operand::Reg(..)) => "MOV (register)",
+            _ => return None,
+        })
+    }
+}

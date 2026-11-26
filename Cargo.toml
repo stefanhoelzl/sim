@@ -79,6 +79,7 @@ too_long_first_doc_paragraph = "deny"
 
 [workspace.dependencies]
 sim = { path = "crates/sim" }
+sim-macros = { path = "crates/sim-macros" }
 sim-engine-interpreter = { path = "crates/sim-engine-interpreter" }
 sim-isa-armv8m = { path = "crates/sim-isa-armv8m" }
 # The ELF loader, `sim::elf` (specs/planned/rebuild/reuse.md "Crates"); its tests write their files with the writer.

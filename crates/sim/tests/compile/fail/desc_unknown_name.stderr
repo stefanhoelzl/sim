@@ -1,0 +1,5 @@
+error: unknown name `reslt` in IR
+  --> tests/compile/fail/desc_unknown_name.rs:16:31
+   |
+16 |         isa.state.r[self.d] = reslt;
+   |                               ^^^^^

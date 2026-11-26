@@ -300,6 +300,7 @@ dependencies = [
  "object",
  "proptest",
  "sim",
+ "sim-macros",
  "thiserror",
  "trybuild",
 ]
@@ -323,6 +324,15 @@ dependencies = [
  "sim",
  "sim-engine-interpreter",
  "thiserror",
+]
+
+[[package]]
+name = "sim-macros"
+version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

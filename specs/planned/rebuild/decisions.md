@@ -10,8 +10,8 @@
 - Next step (R66, R70): the milestone cortex-m-core is done, eight features on re-write
   (specs/planned/cortex-m-core/README.md); the human merges it into main and picks the next milestone. Open for the
   human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container. The next milestone
-  (R74, R75): specs/planned/handler-tier/, instruction descriptions and the handler tier; its feature 1 note is in
-  its design read.
+  (R74, R75): specs/planned/handler-tier/, instruction descriptions and the handler tier; feature 1 (the
+  description language) is done; feature 2 (the instructions the benchmarks need) is next.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log

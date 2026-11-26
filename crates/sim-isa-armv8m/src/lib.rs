@@ -28,6 +28,7 @@
 
 mod costs;
 mod decode;
+pub mod descriptions;
 mod instr;
 mod it;
 mod lower;
@@ -240,6 +241,15 @@ fn fetch(code: &impl Code, pc: u32, itstate: ItState) -> Result<Decoded, Fault> 
             len: 2,
         })
     }
+}
+
+/// The DDI0553 name of the instruction today's decoder decodes `hw1` (and `hw2`, for a 32-bit instruction) to, if
+/// [`descriptions`] describes it: the L1 runner's choice of the vectors the descriptions run, so that a vector of an
+/// undescribed instruction that the new tables decode as a described one stays out. It goes with the decoder.
+#[doc(hidden)]
+#[must_use]
+pub fn described_by_todays_decoder(hw1: u16, hw2: Option<u16>) -> Option<&'static str> {
+    decode::decode(hw1, hw2, ItState::new(0)).described()
 }
 
 /// What decoding depends on: the pc, ITSTATE, and EPSR.T.

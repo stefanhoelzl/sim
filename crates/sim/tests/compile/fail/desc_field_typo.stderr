@@ -1,0 +1,11 @@
+error[E0609]: no field `valeu` on type `&Probe`
+  --> tests/compile/fail/desc_field_typo.rs:16:58
+   |
+16 |         isa.state.r[self.d] = isa.state.r[self.n] + self.valeu;
+   |                                                          ^^^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+16 -         isa.state.r[self.d] = isa.state.r[self.n] + self.valeu;
+16 +         isa.state.r[self.d] = isa.state.r[self.n] + self.value;
+   |

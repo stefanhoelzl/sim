@@ -6,12 +6,18 @@
 //! An executor crate enables the cargo feature `conformance` as a dev-dependency and runs [`check_case`] on every
 //! case of [`cases`]; its property generators build their own [`Case`]s and run [`check`] with their slicings. The
 //! expected outcomes anchor the reference: `sim`'s own tests run it through [`check_expected`].
+//!
+//! For instruction descriptions (`sim::desc`), [`evaluate`] is the reference evaluator of the description IR, and
+//! [`described`] holds the suite's cases on a described test ISA.
 
 mod cases;
+pub mod described;
+mod evaluate;
 mod isa;
 mod reference;
 
 pub use cases::cases;
+pub use evaluate::{Inputs, Stop, evaluate, evaluate_nodes};
 pub use isa::{Step, TestInstruction, TestIsa, TestKey, TestSlot};
 pub use reference::Reference;
 
