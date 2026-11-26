@@ -1,0 +1,5 @@
+encodings	42 (22 16-bit, 20 32-bit)
+16-bit table	65536 entries x 2 B; ties 0
+32-bit first level	6144 entries x 2 B; groups 20
+32-bit pool	707 entries x 2 B; ties 0
+widest second-level index	8 bits

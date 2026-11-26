@@ -16,3 +16,4 @@ the branch and its tip commit.
 - [core.md](core.md): the framework core on the bench board: operation record, timelines, triggers, delivery, agenda, transfers (`study/rebuild-core`, tip `dc9ea92fb`)
 - [wasm.md](wasm.md): guest units as wasm on Wasmtime (Winch, Cranelift, Pulley), a Rust model inlined into guest code (`study/rebuild-wasm`, tip `c62a43ef6`)
 - [handlers.md](handlers.md): one evaluator of the IR: handlers per instruction form (threaded) and blocks on one x86-64 backend (`study/rebuild-handlers`, tip `6eed38243`)
+- [descriptions.md](descriptions.md): instruction descriptions on sixteen Armv8-M instructions: `instruction!`, `#[derive(CoreState)]`, a const IR with if/else, compile-time decode tables (`study/rebuild-descriptions`, tip `ad6d845f7`)

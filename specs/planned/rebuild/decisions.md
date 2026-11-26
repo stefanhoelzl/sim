@@ -9,9 +9,9 @@
 - Open questions for the human: none; the merge into main waits for the human (MT-Q1).
 - Next step (R66, R70): the milestone cortex-m-core is done, eight features on re-write
   (specs/planned/cortex-m-core/README.md); the human merges it into main and picks the next milestone. Open for the
-  human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container. The next milestone (R74):
-  the handler tier on our own x86-64 backend replaces the interpreter, designed with the human from
-  spikes/handlers.md.
+  human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container. The next milestone
+  (R74, R75): specs/planned/handler-tier/, instruction descriptions and the handler tier; its feature 1 note is in
+  its design read.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
@@ -882,6 +882,30 @@
      compile cost matter.
   5. Feature 9 of cortex-m-core (the interpreter's speed) is dropped: its note, its row, and its author's worktree
      are deleted; the interpreter it would have sped up goes.
+
+- R75 (human, 2026-11-26): instructions are described once, following DDI0553, and the backend compiles one handler
+  per instruction. Arm publishes no machine-readable M-profile specification (the research of 2026-11-26: only the
+  DDI0553 PDF, whose notice forbids reproduction; the A-profile packages are proprietary or carry no pseudocode), so
+  the descriptions are our hand translation of the pseudocode, exported locally and never committed, citing section
+  and page. The descriptions spike (spikes/descriptions.md, study/rebuild-descriptions ad6d845f7): sixteen
+  instructions, 42 encodings, all 1 109 L1 vectors of them pass; IR 5 to 20 times today's lowering without
+  specialization. Decided in the discussion that followed:
+  1. Core state and options are declaration structs with `#[derive(CoreState)]` and `#[derive(Options)]`; the pc is
+     slot R15 holding the current instruction's address, and a read of R15 gives it plus 4 (`R[]`).
+  2. An instruction is a struct of its arguments with an `#[instruction(isa, cost)]` impl: an `#[ir] fn operation(&self,
+     isa)` and `#[encoding(pattern)]` decode functions in plain Rust on numbers returning `Ok(Self { .. })`,
+     `Err(Decode::Undefined)`, or `Err(Decode::Unpredictable)`; decoding never reads core state.
+  3. `#[ir]` is the one way to write IR: Rust syntax (if/else and if expressions, let with tuples, operators, calls,
+     constant-bound for) translated into a const IR; state as `isa.state.x`, options as constants of the core, memory
+     ops. Roots (operations, step, reset) are typed `Ir<Context, In, Out>`; helpers are inlined const fns.
+  4. Helpers exist exactly where DDI0553 defines a shared function with logic beyond one op, as `#[ir]` methods of the
+     ISA; a single op is written as the op; context-free IR waits for memory views.
+  5. The ISA's `step` (T bit, condition test, the operation, ITAdvance) and `reset` (TakeReset) are `#[ir]` methods
+     of the `Isa` trait; the condition test is in the step, with the out-of-IT-block case first.
+  6. Unpredictable: the ISA reports it, the core model resolves it, after the step's condition test (§E2.1.229).
+  7. Shared functions are inlined; no specialization; no translation key; decode tables are computed at compile time
+     in the ISA crate (16-bit one table, 32-bit tables of tables, the most specific pattern wins), decode results
+     cached by instruction bytes.
 
 ## Open
 None.

@@ -1,0 +1,45 @@
+encoding	vectors	descriptions pass	today pass	nodes executed per vector
+ADD (SP plus immediate) T1	10	10	10	104.0
+ADD (SP plus immediate) T2	7	7	7	104.0
+ADD (SP plus immediate) T3	7	7	7	105.6
+ADD (SP plus immediate) T4	27	27	27	104.0
+ADD (immediate) T1	10	10	10	115.0
+ADD (immediate) T2	13	13	13	115.0
+ADD (immediate) T3	30	30	30	101.7
+ADD (immediate) T4	23	23	23	104.0
+ADD (register) T1	16	16	16	135.8
+ADD (register) T2	11	11	11	151.4
+ADD (register) T3	149	149	149	178.8
+B T1	16	16	16	73.1
+B T2	43	43	43	92.2
+B T3	24	24	24	75.0
+B T4	24	24	24	101.0
+BL T1	16	16	16	100.0
+BX, BXNS T1	47	47	47	86.8
+CMN (immediate) T1	11	11	11	98.0
+CMP (immediate) T1	32	32	32	96.7
+CMP (immediate) T2	8	8	8	99.0
+IT T1	19	19	19	14.0
+LDM, LDMIA, LDMFD T1	15	15	15	258.4
+LDM, LDMIA, LDMFD T2	21	21	21	303.2
+LDM, LDMIA, LDMFD T3	28	28	28	256.5
+LDR (immediate) T1	30	30	30	99.1
+LDR (immediate) T2	8	8	8	107.0
+LDR (immediate) T3	6	6	6	107.0
+LDR (immediate) T4	7	7	7	108.7
+MOV (immediate) T1	27	27	27	98.1
+MOV (immediate) T2	8	8	8	105.0
+MOV (immediate) T3	20	20	20	98.0
+MOV (register) T1	11	11	11	142.0
+MOV (register) T2	57	57	57	155.6
+MOV (register) T3	138	138	138	169.6
+MUL T1	56	56	56	100.4
+MUL T2	45	45	45	93.0
+STMDB, STMFD T1	29	29	29	231.9
+STMDB, STMFD T2	30	30	30	213.7
+STR (immediate) T1	8	8	8	87.0
+STR (immediate) T2	8	8	8	87.0
+STR (immediate) T3	5	5	5	87.0
+STR (immediate) T4	9	9	9	88.3
+all	1109	1109	1109	
+not described (no encoding, or a SEE of an undescribed instruction)	11891

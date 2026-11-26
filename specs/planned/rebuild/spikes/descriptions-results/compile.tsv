@@ -1,0 +1,11 @@
+what	wall s (two runs)	peak RSS	method
+sim-desc-armv8m, 16 instructions, tables v1 (every halfword x every pattern)	31.1, 32.7	285 MB	touch src/lib.rs; CARGO_INCREMENTAL=0 ./x cargo build -p sim-desc-armv8m (dev), deps built
+sim-desc-armv8m, 16 instructions, no tables	0.96, 1.07	131 MB	same, tables.rs without TABLE16/PLAN/POOL
+sim-desc-armv8m, 16 instructions, tables v2 (each pattern enumerates its free bits)	3.08, 2.92	146 MB	same
+sim-desc-armv8m, 176 instructions (16 + 10 renamed copies, 462 encodings), tables v2 of the 42	3.80, 3.53	285 MB	same, copies in a temporary module referenced by a static
+synthetic tables, 42 encodings (21 16-bit)	1.33, 1.27	100 MB	crates/sim-desc/examples/synth.rs 22 20 3; touch; build (own workspace)
+synthetic tables, 497 encodings (74 16-bit)	2.72, 2.64	113 MB	synth 75 425 5
+synthetic tables, 975 encodings (139 16-bit), 440 groups, pool 46 807	5.64, 5.65	113 MB	synth 150 850 7
+synthetic tables, 993 encodings (138 16-bit), 433 groups, pool 93 494	8.42, 8.40	115 MB	synth 150 850 13
+synthetic tables, 980 encodings (143 16-bit), 400 groups, pool 52 611	5.73, 5.68	114 MB	synth 150 850 17
+clean build of sim-desc-armv8m with its dependencies (proc-macro2, quote, syn 2 full, the three crates)	3.89	-	CARGO_TARGET_DIR=<empty> ./x cargo build -p sim-desc-armv8m

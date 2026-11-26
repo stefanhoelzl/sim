@@ -1,0 +1,44 @@
+operation	nodes	ops (no constants, branch markers, variables)	ifs
+ADD (immediate)	129	82	10
+ADD (SP plus immediate)	129	81	10
+ADD (register)	280	173	19
+CMN (immediate)	112	70	9
+CMP (immediate)	113	71	9
+MOV (immediate)	126	77	11
+MOV (register)	266	162	19
+MUL	116	72	10
+LDR (immediate)	145	90	14
+STR (immediate)	103	65	10
+LDM, LDMIA, LDMFD	526	311	45
+STMDB, STMFD	328	198	25
+B	119	73	11
+BL	116	71	10
+BX, BXNS	111	67	10
+IT	16	11	1
+ITAdvance (after every instruction but IT)	24	13	2
+ConditionPassed() (inlined into every operation but IT)	84	-	-
+ConditionPassed() executed, outside an IT block (AL)	58	-	-
+ConditionPassed() executed, IT EQ, Z=0	36	-	-
+ConditionPassed() executed, IT NE, Z=0	36	-	-
+AddWithCarry (inlined)	12	-	-
+Shift_C (inlined)	97	-	-
+
+instance	encoding	nodes of its operation	nodes executed (zero flags, ITSTATE 0; without ITAdvance)	today's ops
+adds r0, r1, #1 (1c48)	ADD (immediate) T1	129	103	18
+add.w r0, r1, #256 (f501 7080)	ADD (immediate) T3	129	92	11
+adds r0, r1, r2 (1888)	ADD (register) T1	280	151	18
+mov r0, r1 (4608)	MOV (register) T1	266	130	2
+lsls r0, r1, #2 (0088)	MOV (register) T2	266	156	15
+movs r0, #5 (2005)	MOV (immediate) T1	126	96	8
+cmp r0, #5 (2805)	CMP (immediate) T1	113	87	23
+muls r0, r1, r0 (4348)	MUL T1	116	90	10
+ldr r0, [r1, #4] (6848)	LDR (immediate) T1	145	95	5
+str r0, [sp, #4] (9001)	STR (immediate) T2	103	75	5
+ldr.w r0, [r1], #4 (f851 0b04)	LDR (immediate) T4	145	97	6
+push {r4-r7, lr} (b5f0)	STMDB, STMFD T2	328	202	26
+pop {r4-r7, pc} (bdf0)	LDM, LDMIA, LDMFD T3	526	260	33
+beq .+8 (d002)	B T1	119	45	8
+b .+8 (e002)	B T2	119	89	4
+bl .+4 (f000 f800)	BL T1	116	88	6
+bx lr (4770)	BX, BXNS T1	111	83	9
+it eq (bf08)	IT T1	16	14	2
