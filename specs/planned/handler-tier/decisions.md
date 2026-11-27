@@ -151,6 +151,11 @@ R80, which apply beyond this milestone).
 - L14 (feature 3, R77.3): the lead committed feature 1's 32-bit tables test running its linear match per first
   halfword over the patterns that can match it (996d85e10): with 105 instructions it ran past nextest's 10 s under
   coverage; the comparison is unchanged.
+- L15 (feature 3, R77.2, diff read 4): LDRD (literal) from a pc not a multiple of 4 is the named case
+  `UnalignedLdrdLiteral`, which the M33 table resolves as Execute: 100230 names no outcome, and the L1 vectors
+  (Unicorn, QEMU) and today's interpreter execute it; capture-queue item 15 asks the real M33.
+- L16 (feature 3, diff read 6): the unprivileged loads and stores (LDRT and the others) stay undescribed, UNDEFINSTR,
+  until feature 4, rather than running as LDR.
 
 ## Open
 None.
