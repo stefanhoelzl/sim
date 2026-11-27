@@ -144,6 +144,13 @@ R80, which apply beyond this milestone).
   (`InstructionEntry::operation() -> Option<Ir>`; the reference evaluator raises UNDEFINED without one), so the new
   instructions get no description-IR operation that feature 5 deletes; `Unpredictable::CompareBranchInItBlock` and
   `ExitReason::Breakpoint` named.
+- L13 (feature 3, R77.1, design read 7 follow-up): the translator run of `examples/bench.rs` behind a cargo feature
+  off by default, so the gate's speed check measures the interpreter's binary as before. Linking the translator
+  into the runner raised the interpreter's count 9 % (coremark 847.3M to 923.6M, a build effect, not a slowdown);
+  a new baseline would have recorded that as the interpreter's speed. Feature 5 writes the baseline anew anyway.
+- L14 (feature 3, R77.3): the lead committed feature 1's 32-bit tables test running its linear match per first
+  halfword over the patterns that can match it (996d85e10): with 105 instructions it ran past nextest's 10 s under
+  coverage; the comparison is unchanged.
 
 ## Open
 None.
