@@ -1,0 +1,545 @@
+//! Unit tests of the translator (specs/architecture/testing.md "Concepts"): one binary, counted for coverage. Each
+//! runs a short Armv8-M program on the translator and checks the state, the cycles, and what the translator did
+//! through its inspection seam. Every expected value is worked out by hand from the program and the test's cost of
+//! each class; the encodings follow DDI0553 rB.z, each at its instruction.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers: a fixture that fails to build fails its test"
+)]
+
+mod conditions;
+mod edges;
+
+use core::num::NonZeroUsize;
+
+use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
+use sim::time::{CycleAt, Cycles1};
+use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
+use sim_engine::__private::{Stats, code_range, require_bmi2, stats, with_arena};
+use sim_engine::Translator;
+use sim_isa_armv8m::{
+    Armv8m, Armv8mConfig, Armv8mSlot as S, CostClass, Exception, PriorityBits, Resolution,
+    Resolutions, Unpredictable,
+};
+use sim_model_cortex_m::unpredictable::m33;
+
+/// The base of the read-only region that holds a test's code.
+const CODE: u32 = 0x0800_0000;
+const CODE_SIZE: u32 = 0x1_0000;
+/// The base of the read-write region.
+const RAM: u32 = 0x2000_0000;
+const RAM_SIZE: u32 = 0x1_0000;
+
+/// The cycles of each class: a different number each, so that a sum tells which classes it holds.
+fn cost(class: CostClass) -> Cycles1 {
+    let cycles = match class {
+        CostClass::Alu => 1,
+        CostClass::Multiply => 2,
+        CostClass::Load => 3,
+        CostClass::Store => 4,
+        CostClass::LoadMultiple(n) => 5 + u64::from(n),
+        CostClass::StoreMultiple(n) => 10 + u64::from(n),
+        CostClass::Branch => 20,
+        CostClass::It => 30,
+        CostClass::Exception => 40,
+        CostClass::Refill => 100,
+        _ => 50,
+    };
+    Cycles1::new(cycles).unwrap()
+}
+
+/// The ISA with the test's costs, blocks of at most `cap` instructions, the UNPREDICTABLE cases resolved as the
+/// Cortex-M33 does.
+fn isa(cap: usize) -> Armv8m {
+    isa_resolving(cap, m33)
+}
+
+/// The ISA with the test's costs, blocks of at most `cap` instructions, the UNPREDICTABLE cases resolved by
+/// `resolutions`.
+fn isa_resolving(cap: usize, resolutions: Resolutions) -> Armv8m {
+    let priority_bits = PriorityBits::Four;
+    let isa = Armv8m::new(Armv8mConfig { priority_bits }, cost)
+        .unwrap()
+        .with_unpredictable(resolutions);
+    sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::new(cap).unwrap())
+}
+
+/// The code region with `code` at its start, and the RAM of `ram_size` bytes with `data` at its start.
+fn memory(code: &[u16], ram_size: u32, data: &[(u32, u32)]) -> AddressSpace {
+    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+    bytes.resize(CODE_SIZE as usize, 0);
+    let mut ram = vec![0; ram_size as usize];
+    for &(addr, word) in data {
+        let at = (addr - RAM) as usize;
+        ram[at..at + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    let mut builder = AddressSpaceBuilder::new();
+    builder
+        .region(CODE, Access::ReadOnly, bytes)
+        .and_then(|b| b.region(RAM, Access::ReadWrite, ram))
+        .unwrap();
+    builder.build()
+}
+
+/// A core at the start of `code`, in Thumb state, with the registers `regs` set.
+fn core(code: &[u16], regs: &[(S, u32)]) -> Core<Armv8m> {
+    let mut state = CoreState::new();
+    state[S::T] = 1;
+    state[S::Sp] = RAM + RAM_SIZE / 2;
+    for &(slot, value) in regs {
+        state[slot] = value;
+    }
+    state.set_pc(CODE);
+    Core {
+        isa: isa(48),
+        state,
+        address_space: memory(code, RAM_SIZE, &[]),
+        budget: CycleBudget::new(CycleAt::ZERO),
+    }
+}
+
+/// Runs `core` on `translator` until the cycle `deadline`.
+fn run(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>, deadline: u64) -> RunEnd {
+    core.budget.set_deadline(CycleAt::new(deadline));
+    translator.run(core)
+}
+
+/// `ADDS r0, #1` (T2, §C2.4.5) and `B` back to it (T2, §C2.4.19: -6 from the pc of 4 past it).
+const ADDS_LOOP: [u16; 2] = [0x3001, 0xE7FD];
+
+/// `BL f`, `B` back to it, and `f`: `ADDS r0, #1; BX LR` (§C2.4.26, §C2.4.19, §C2.4.5, §C2.4.29).
+const CALL_LOOP: [u16; 5] = [0xF000, 0xF801, 0xE7FC, 0x3001, 0x4770];
+
+/// `B .` (T2, §C2.4.19).
+const B_SELF: u16 = 0xE7FE;
+
+#[test]
+fn a_direct_exit_is_patched_at_its_first_use_and_then_chained() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&ADDS_LOOP, &[]);
+    // An iteration: ADDS 1, B 20 and its refill 100: 121 cycles; the first boundary at or after 1000 is 9 * 121.
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
+    assert_eq!(core.budget.now(), CycleAt::new(1089));
+    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE, 9));
+    let stats = stats(&translator);
+    // One block; its back edge leaves to Rust once, is patched, and the second entry runs to the stop.
+    assert_eq!((stats.blocks, stats.patches, stats.entries), (1, 1, 2));
+}
+
+#[test]
+fn an_indirect_exit_misses_the_table_once_then_hits() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&CALL_LOOP, &[]);
+    // BL 120, ADDS and BX 121, B 120: 361 a loop. Boundaries at 361k + 120, 361k + 241, 361(k + 1); the first at or
+    // after 1000 is 963 + 120 = 1083, after the third loop's B.
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
+    assert_eq!(core.budget.now(), CycleAt::new(1083));
+    assert_eq!(core.state.pc(), CODE);
+    assert_eq!((core.state[S::R0], core.state[S::Lr]), (3, CODE + 5));
+    // Entries: the first, after BL's and B's unchained exits, after the BX's miss.
+    assert_eq!(
+        stats(&translator),
+        Stats {
+            blocks: 3,
+            entries: 4,
+            patches: 2,
+            misses: 1,
+            flushes: 0
+        }
+    );
+}
+
+#[test]
+fn a_run_stops_at_the_first_block_boundary_at_or_after_its_deadline() {
+    // MOVS r0, #1; MOVS r1, #2; MOVS r2, #3 (T1, §C2.4.119); B .
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&[0x2001, 0x2102, 0x2203, B_SELF], &[]);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    // The whole block: 1 + 1 + 1 + 20 + 100.
+    assert_eq!(core.budget.now(), CycleAt::new(123));
+    assert_eq!(core.state.pc(), CODE + 6);
+    let regs = (core.state[S::R0], core.state[S::R1], core.state[S::R2]);
+    assert_eq!(regs, (1, 2, 3));
+    assert_eq!(run(&mut translator, &mut core, 124), RunEnd::BudgetSpent);
+    assert_eq!(core.budget.now(), CycleAt::new(243));
+    assert_eq!(core.state.pc(), CODE + 6);
+}
+
+#[test]
+fn a_fault_mid_block_leaves_the_state_before_the_instruction() {
+    // MOVS r0, #5; LDR r1, [r2] (T1, §C2.4.78) at an unmapped address; MOVS r3, #1.
+    let mut translator = Translator::new().unwrap();
+    let regs = [(S::R1, 0x1111), (S::R2, 0x4000_0000), (S::Z, 1), (S::C, 1)];
+    let mut core = core(&[0x2005, 0x6811, 0x2301], &regs);
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: 0x4000_0000,
+        access: AccessKind::Read,
+    };
+    assert_eq!(
+        run(&mut translator, &mut core, 1000),
+        RunEnd::Fault {
+            pc: CODE + 2,
+            fault
+        }
+    );
+    // MOVS #5 ran: N and Z clear, C kept; the LDR charged nothing.
+    assert_eq!(core.budget.now(), CycleAt::new(1));
+    assert_eq!(core.state.pc(), CODE + 2);
+    let regs = (core.state[S::R0], core.state[S::R1], core.state[S::R3]);
+    assert_eq!(regs, (5, 0x1111, 0));
+    let flags = (core.state[S::N], core.state[S::Z], core.state[S::C]);
+    assert_eq!(flags, (0, 0, 1));
+}
+
+#[test]
+fn a_fault_mid_ldm_leaves_every_register_and_the_base() {
+    // MOVS r4, #7; LDM r0!, {r1-r3} (T1, §C2.4.76) from the last two words of the RAM: the third load faults.
+    let base = RAM + RAM_SIZE - 8;
+    let regs = [(S::R0, base), (S::R1, 0x11), (S::R2, 0x22), (S::R3, 0x33)];
+    let mut core = core(&[0x2407, 0xC80E], &regs);
+    core.address_space = memory(
+        &[0x2407, 0xC80E],
+        RAM_SIZE,
+        &[(base, 0xAAAA_AAAA), (base + 4, 0xBBBB_BBBB)],
+    );
+    let mut translator = Translator::new().unwrap();
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: RAM + RAM_SIZE,
+        access: AccessKind::Read,
+    };
+    assert_eq!(
+        run(&mut translator, &mut core, 1000),
+        RunEnd::Fault {
+            pc: CODE + 2,
+            fault
+        }
+    );
+    assert_eq!(core.budget.now(), CycleAt::new(1));
+    let regs = [S::R0, S::R1, S::R2, S::R3, S::R4].map(|r| core.state[r]);
+    assert_eq!(regs, [base, 0x11, 0x22, 0x33, 7]);
+}
+
+#[test]
+fn a_block_entered_with_epsr_t_clear_raises_invstate() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&[0x2001], &[(S::T, 0)]);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::InvState));
+    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE, 0));
+    assert_eq!(core.budget.now(), CycleAt::new(40));
+}
+
+#[test]
+fn an_interworking_branch_to_epsr_t_clear_raises_invstate_at_its_target() {
+    // BX r0 (§C2.4.29) to an even address: EPSR.T 0, then INVSTATE there.
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&[0x4700, 0x2001, 0x2002], &[(S::R0, CODE + 4)]);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::InvState));
+    assert_eq!((core.state.pc(), core.state[S::T]), (CODE + 4, 0));
+    // BX 20 and its refill 100, then INVSTATE 40.
+    assert_eq!(core.budget.now(), CycleAt::new(160));
+}
+
+#[test]
+fn an_undescribed_instruction_raises_undefined_at_its_address() {
+    // MOVS r0, #1; REV r0, r0 (T1, §C2.4.151), which no description describes yet.
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&[0x2001, 0xBA00], &[]);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
+    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE + 2, 1));
+    assert_eq!(core.budget.now(), CycleAt::new(41));
+}
+
+/// `MOVS r0, #1; ADD.W sp, r0, #1` (T3, §C2.4.5: Rd 13 UNPREDICTABLE, no instance); `MOVS r1, #2; B .`.
+const UNPREDICTABLE_ADD: [u16; 5] = [0x2001, 0xF100, 0x0D01, 0x2102, B_SELF];
+
+#[test]
+fn an_unpredictable_encoding_raises_undefined_after_its_condition_test_on_the_m33() {
+    // The M33 raises UNDEFINSTR [100230 r1p0-08 §C.3 p.121]: at the ADD, its cycles the exception's, 40.
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&UNPREDICTABLE_ADD, &[]);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
+    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE + 2, 1));
+    assert_eq!(core.budget.now(), CycleAt::new(41));
+    // In an IT block whose condition fails (EQ, Z clear), it is a NOP, and its block ends after it: IT EQ (§C2.4.66),
+    // the ADD; IT 30, the ADD 40; ITSTATE advanced past the last instruction.
+    let mut translator = Translator::new().unwrap();
+    let mut core = self::core(&[0xBF08, 0xF100, 0x0D01, 0x2101, B_SELF], &[(S::Z, 0)]);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::None));
+    assert_eq!((core.state.pc(), core.state[S::ItState]), (CODE + 6, 0));
+    assert_eq!(core.budget.now(), CycleAt::new(70));
+}
+
+/// Every case a NOP.
+const fn nop(_: Unpredictable) -> Resolution {
+    Resolution::Nop
+}
+
+/// Every case executed as the ISA describes it.
+const fn execute(_: Unpredictable) -> Resolution {
+    Resolution::Execute
+}
+
+/// Every case UNDEFINSTR whatever the condition.
+const fn undefined_first(_: Unpredictable) -> Resolution {
+    Resolution::UndefinedFirst
+}
+
+#[test]
+fn an_unpredictable_encoding_a_core_executes_raises_undefined() {
+    // No instance to execute: UNDEFINSTR after the condition test, at the ADD.
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&UNPREDICTABLE_ADD, &[]);
+    core.isa = isa_resolving(48, execute);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
+    assert_eq!(core.state.pc(), CODE + 2);
+}
+
+#[test]
+fn an_unpredictable_encoding_a_core_skips_is_a_nop() {
+    // The ADD a NOP of the exception's cycles, it having no class of its own: MOVS 1, ADD 40, MOVS 1, B 20 and 100.
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&UNPREDICTABLE_ADD, &[]);
+    core.isa = isa_resolving(48, nop);
+    let sp = core.state[S::Sp];
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::None));
+    assert_eq!((core.state.pc(), core.state[S::Sp]), (CODE + 8, sp));
+    assert_eq!((core.state[S::R0], core.state[S::R1]), (1, 2));
+    assert_eq!(core.budget.now(), CycleAt::new(162));
+}
+
+#[test]
+fn a_push_of_no_register_is_a_nop_on_the_m33() {
+    // PUSH {} (T1, §C2.4.223 p.908: UNPREDICTABLE), a NOP [100230 r1p0-08 §C.4 p.122] of its class's cycles, 10;
+    // MOVS r0, #1; B .: then the flags MOVS wrote, live past the NOP, are stored.
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&[0xB400, 0x2001, B_SELF], &[(S::Z, 1)]);
+    let sp = core.state[S::Sp];
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!((core.state.pc(), core.state[S::Sp]), (CODE + 4, sp));
+    assert_eq!((core.state[S::R0], core.state[S::Z]), (1, 0));
+    assert_eq!(core.budget.now(), CycleAt::new(131));
+}
+
+#[test]
+fn a_32_bit_load_or_store_multiple_of_one_register_transfers_it_on_the_m33() {
+    // LDM.W r0, {r1} (T2, §C2.4.76 p.660) and STMDB r0, {r2} (T1, §C2.4.223 p.908), each of one register,
+    // UNPREDICTABLE: the M33 transfers the one register [100230 r1p0-08 §C.4 p.122]. LDM 5 + 1, STMDB 10 + 1, then
+    // B . 20 and 100.
+    let program = [0xE890, 0x0002, 0xE900, 0x0004, B_SELF];
+    let base = RAM + 0x100;
+    let mut core = core(&program, &[(S::R0, base), (S::R2, 0x2222)]);
+    core.address_space = memory(&program, RAM_SIZE, &[(base, 0x1111)]);
+    let mut translator = Translator::new().unwrap();
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!((core.state.pc(), core.state[S::R1]), (CODE + 8, 0x1111));
+    let stored = core.address_space.read(
+        base - 4,
+        sim::memory::Width::W32,
+        sim::memory::Align::Natural,
+    );
+    assert_eq!(stored, Ok(0x2222));
+    assert_eq!(core.budget.now(), CycleAt::new(137));
+}
+
+#[test]
+fn an_instruction_misplaced_in_an_it_block_raises_whatever_the_condition_where_a_core_says_so() {
+    // ITT EQ (mask 0100); MOV r0, #1 and MOV r1, #2, in their place, skipped (Z clear); B .
+    let program = [0xBF04, 0x2001, 0x2102, B_SELF];
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&program, &[(S::Z, 0)]);
+    core.isa = isa_resolving(48, undefined_first);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE + 6, 0));
+    // IT EQ (§C2.4.66) misplaced in the IT block of ITT EQ raises at once, though its condition fails.
+    let program = [0xBF04, 0xBF08, 0x2001, B_SELF];
+    let mut translator = Translator::new().unwrap();
+    let mut core = self::core(&program, &[(S::Z, 0)]);
+    core.isa = isa_resolving(48, undefined_first);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
+    assert_eq!((core.state.pc(), core.state[S::ItState]), (CODE + 2, 0x04));
+    assert_eq!(core.budget.now(), CycleAt::new(70));
+}
+
+/// `LDR.W pc, [r0]` (T3, §C2.4.78), r0 2 past a word of the RAM that holds `CODE + 9`: the address of `MOVS r1, #7`
+/// with bit 0 set; `MOVS r1, #7; B .` there.
+fn unaligned_pc_load(resolutions: Resolutions) -> Core<Armv8m> {
+    let program = [0xF8D0, 0xF000, B_SELF, B_SELF, 0x2107, B_SELF];
+    let mut core = core(&program, &[(S::R0, RAM + 2)]);
+    core.address_space = memory(&program, RAM_SIZE, &[(RAM + 2, CODE + 9)]);
+    core.isa = isa_resolving(48, resolutions);
+    core
+}
+
+#[test]
+fn a_load_of_the_pc_from_an_unaligned_address_branches_on_the_m33() {
+    // The M33 loads it (100230 names no other behavior): LDR 3, its refill 100; then the MOVS, at the stop.
+    let mut translator = Translator::new().unwrap();
+    let mut core = unaligned_pc_load(m33);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!((core.state.pc(), core.state[S::T]), (CODE + 8, 1));
+    assert_eq!(core.budget.now(), CycleAt::new(103));
+    assert_eq!(run(&mut translator, &mut core, 104), RunEnd::BudgetSpent);
+    assert_eq!((core.state.pc(), core.state[S::R1]), (CODE + 10, 7));
+}
+
+#[test]
+fn a_load_of_the_pc_from_an_unaligned_address_raises_or_skips_where_a_core_says_so() {
+    // UNDEFINSTR at the LDR, the state before it, the exception's cycles.
+    let mut translator = Translator::new().unwrap();
+    let mut core = unaligned_pc_load(undefined_first);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
+    assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
+    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE, RAM + 2));
+    assert_eq!(core.budget.now(), CycleAt::new(40));
+    // A NOP: the next instruction, the LDR's cycles, no refill.
+    let mut translator = Translator::new().unwrap();
+    let mut core = unaligned_pc_load(nop);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!((core.state.pc(), core.state[S::Exception]), (CODE + 4, 0));
+    assert_eq!(core.budget.now(), CycleAt::new(3));
+}
+
+#[test]
+fn a_host_without_bmi2_has_no_translator() {
+    let error = require_bmi2(false).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
+    assert!(require_bmi2(true).is_ok());
+}
+
+/// `CMP r0, #0` (T1, §C2.4.40); `BEQ` 2 past the pc (T1, §C2.4.19) to `MOVS r2, #2`; else `MOVS r1, #1`.
+const BEQ: [u16; 6] = [0x2800, 0xD001, 0x2101, B_SELF, 0x2202, B_SELF];
+
+#[test]
+fn a_taken_branch_charges_the_refill() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&BEQ, &[(S::R0, 0)]);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(core.budget.now(), CycleAt::new(121));
+    assert_eq!(core.state.pc(), CODE + 8);
+}
+
+#[test]
+fn a_branch_not_taken_charges_no_refill() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&BEQ, &[(S::R0, 1)]);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(core.budget.now(), CycleAt::new(21));
+    assert_eq!(core.state.pc(), CODE + 4);
+}
+
+#[test]
+fn a_cap_cut_inside_an_it_block_carries_itstate_into_the_next_block() {
+    // ITT EQ (§C2.4.66: firstcond 0000, mask 0100); MOVEQ r0, #1; MOVEQ r1, #2; B .
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&[0xBF04, 0x2001, 0x2102, B_SELF], &[(S::Z, 1)]);
+    core.isa = isa(2);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    // IT 30 and the first MOV 1; ITSTATE 0x04 advanced once (§E2.1.268): 0x08, the last instruction's.
+    assert_eq!(core.budget.now(), CycleAt::new(31));
+    assert_eq!((core.state.pc(), core.state[S::ItState]), (CODE + 4, 0x08));
+    assert_eq!((core.state[S::R0], core.state[S::R1]), (1, 0));
+    assert_eq!(run(&mut translator, &mut core, 32), RunEnd::BudgetSpent);
+    assert_eq!(core.budget.now(), CycleAt::new(152));
+    assert_eq!((core.state.pc(), core.state[S::ItState]), (CODE + 6, 0));
+    assert_eq!(core.state[S::R1], 2);
+}
+
+#[test]
+fn another_region_layout_flushes_the_cache() {
+    let program = [0x2001, 0x2102, 0x2203, B_SELF];
+    let mut translator = Translator::new().unwrap();
+    let mut first = core(&program, &[]);
+    assert_eq!(run(&mut translator, &mut first, 1), RunEnd::BudgetSpent);
+    let mut second = core(&program, &[]);
+    second.address_space = memory(&program, 2 * RAM_SIZE, &[]);
+    assert_eq!(run(&mut translator, &mut second, 1), RunEnd::BudgetSpent);
+    assert_eq!((second.state.pc(), second.state[S::R2]), (CODE + 6, 3));
+    let stats = stats(&translator);
+    assert_eq!((stats.blocks, stats.flushes), (2, 1));
+}
+
+#[test]
+fn a_full_arena_flushes_the_cache() {
+    // The blocks `MOVS r0, #k; B` to the next one (T2, -2: the next halfword pair) that fill the code region, then
+    // B .: more code than the smallest arena, 1 MiB, holds.
+    let blocks = (CODE_SIZE - 2) / 4;
+    let movs = |k: u32| 0x2000 | u16::try_from(k % 256).unwrap();
+    let mut program: Vec<u16> = (0..blocks).flat_map(|k| [movs(k), 0xE7FF]).collect();
+    program.push(B_SELF);
+    let mut translator = with_arena(1 << 20).unwrap();
+    let mut core = core(&program, &[]);
+    // A block: MOVS 1, B 20, refill 100.
+    let end = 121 * u64::from(blocks);
+    assert_eq!(run(&mut translator, &mut core, end), RunEnd::BudgetSpent);
+    assert_eq!(core.budget.now(), CycleAt::new(end));
+    let last = (blocks - 1) % 256;
+    assert_eq!(
+        (core.state.pc(), core.state[S::R0]),
+        (CODE + 4 * blocks, last)
+    );
+    assert!(stats(&translator).flushes > 0, "{:?}", stats(&translator));
+}
+
+/// The permissions of the mapping of `/proc/self/maps` that holds `addr`.
+fn permissions(addr: usize) -> String {
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    maps.lines()
+        .find_map(|line| {
+            let (range, rest) = line.split_once(' ')?;
+            let (start, end) = range.split_once('-')?;
+            let (start, end) = (
+                usize::from_str_radix(start, 16).ok()?,
+                usize::from_str_radix(end, 16).ok()?,
+            );
+            (start..end)
+                .contains(&addr)
+                .then(|| rest.split(' ').next().unwrap_or_default().to_owned())
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_block_of_the_cap_of_the_longest_emitter_fits_an_eighth_of_the_smallest_arena() {
+    // 48 `STMDB r0, {r0-r12, lr}` (T1, §C2.4.223), the emitter that writes the most code: 14 stores, each with its
+    // fast path and its cold path; then B .
+    let mut program = [0xE900, 0x5FFF].repeat(48);
+    program.push(B_SELF);
+    let mut translator = with_arena(1 << 20).unwrap();
+    let mut core = core(&program, &[(S::R0, RAM + 0x100)]);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(core.state.pc(), CODE + 4 * 48);
+    let range = code_range(&translator);
+    assert!(range.end - range.start < (1 << 20) / 8, "{range:x?}");
+}
+
+#[test]
+fn the_code_is_executable_and_never_writable_while_it_runs() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&CALL_LOOP, &[]);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
+    assert_eq!(permissions(code_range(&translator).start), "r-xp");
+}
+
+#[test]
+fn the_steady_state_allocates_nothing() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&CALL_LOOP, &[]);
+    assert_eq!(run(&mut translator, &mut core, 10_000), RunEnd::BudgetSpent);
+    core.budget.set_deadline(CycleAt::new(1_000_000));
+    let mut end = None;
+    let info = allocation_counter::measure(|| end = Some(translator.run(&mut core)));
+    assert_eq!(end, Some(RunEnd::BudgetSpent));
+    assert!(core.state[S::R0] > 2_000, "{}", core.state[S::R0]);
+    assert_eq!(info.count_total, 0);
+}

@@ -1,5 +1,16 @@
-//! The ISA and executor traits and the core they meet in.
+//! The ISA and executor traits and the core they meet in; the translator's side of an ISA, [`Translate`], and the
+//! block it writes, [`BlockOut`].
 
+mod block;
+
+#[doc(hidden)]
+pub use block::__private;
+pub use block::{
+    Assembler, BlockKey, BlockOut, ExitReason, FaultExit, Finished, HostReg, InvalidExitReason,
+    Layout, MapReg, Raise, RegionLayout, SLOW_FAULT, Translate,
+};
+
+use core::fmt::Debug;
 use core::hash::Hash;
 
 use crate::budget::CycleBudget;
@@ -14,6 +25,8 @@ pub trait Isa {
     type Slot: Slot;
     /// The pc and whatever else changes decoding.
     type TranslationKey: Copy + Eq + Hash;
+    /// The cost class of an instruction: the core model's table gives each its cycles when it builds the ISA.
+    type CostClass: Copy + Debug + Eq + Hash;
 
     /// The key of the unit that starts at the state's pc.
     fn translation_key(state: &CoreState<Self::Slot>) -> Self::TranslationKey;

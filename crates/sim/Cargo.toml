@@ -15,6 +15,8 @@ sim-macros.workspace = true
 thiserror.workspace = true
 object.workspace = true
 foldhash.workspace = true
+# A block's assembler (`BlockOut`).
+dynasmrt.workspace = true
 
 [dev-dependencies]
 # The unit tests check the conformance suite's reference against each case's expected outcome.

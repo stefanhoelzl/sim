@@ -13,7 +13,8 @@ use std::collections::hash_map::{Entry, HashMap};
 
 use foldhash::fast::FixedState;
 
-/// An executor's translations by translation key, never invalidated: code runs only from read-only regions.
+/// An executor's translations by key. Code runs only from read-only regions, so a translation stays valid; an executor
+/// whose translations live in a resource it can run out of clears the cache.
 ///
 /// The map's hasher is foldhash with a fixed seed: the same run probes the same way in every process.
 ///
@@ -59,6 +60,28 @@ impl<K: Copy + Eq + Hash, T> TranslationCache<K, T> {
             Entry::Occupied(entry) => Ok(entry.into_mut()),
             Entry::Vacant(entry) => Ok(entry.insert(translate()?)),
         }
+    }
+
+    /// The translation of `key`, if the cache holds one.
+    #[must_use]
+    pub fn get(&self, key: K) -> Option<&T> {
+        self.map.get(&key)
+    }
+
+    /// Forgets every translation.
+    ///
+    /// ```
+    /// use sim::TranslationCache;
+    ///
+    /// let mut cache = TranslationCache::new();
+    /// assert_eq!(cache.get_or_translate(7, || Ok::<_, ()>("seven")), Ok(&"seven"));
+    /// assert_eq!(cache.get(7), Some(&"seven"));
+    /// cache.clear();
+    /// assert_eq!(cache.get(7), None);
+    /// assert_eq!(cache.get_or_translate(7, || Ok::<_, ()>("again")), Ok(&"again"));
+    /// ```
+    pub fn clear(&mut self) {
+        self.map.clear();
     }
 }
 

@@ -1,0 +1,105 @@
+//! What an instance does besides its registers, from its decoded arguments: the flags it reads and writes, and whether
+//! it accesses memory, writes the pc, or sets ITSTATE. The block code's liveness pass reads them before any code is
+//! written.
+
+use core::ops::{BitAnd, BitOr, Not};
+
+use crate::Unpredictable;
+
+/// A set of the flags N, Z, C, and V.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Flags(u8);
+
+impl Flags {
+    /// No flag.
+    pub(crate) const NONE: Self = Self(0);
+    /// N.
+    pub(crate) const N: Self = Self(1);
+    /// Z.
+    pub(crate) const Z: Self = Self(2);
+    /// C.
+    pub(crate) const C: Self = Self(4);
+    /// V.
+    pub(crate) const V: Self = Self(8);
+    /// N, Z, C, and V.
+    pub(crate) const ALL: Self = Self(15);
+
+    /// Each flag, in the order N, Z, C, V.
+    pub(crate) const EACH: [Self; 4] = [Self::N, Self::Z, Self::C, Self::V];
+
+    /// The flags of both sets.
+    pub(crate) const fn or(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Whether the set holds every flag of `other`.
+    pub(crate) const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl BitOr for Flags {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl BitAnd for Flags {
+    type Output = Self;
+
+    fn bitand(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+
+impl Not for Flags {
+    type Output = Self;
+
+    fn not(self) -> Self {
+        Self(!self.0 & Self::ALL.0)
+    }
+}
+
+/// When an instance writes the flags it names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Writes {
+    /// Never.
+    #[default]
+    Never,
+    /// Always, a write that kills the flags' earlier values.
+    Always,
+    /// Only outside an IT block.
+    OutsideItBlock,
+}
+
+/// What an instance does besides its registers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Effects {
+    /// The flags it reads.
+    pub(crate) reads: Flags,
+    /// The flags it writes, and when.
+    pub(crate) writes: (Flags, Writes),
+    /// Whether it accesses memory.
+    pub(crate) memory: bool,
+    /// Whether it writes the pc.
+    pub(crate) writes_pc: bool,
+    /// The ITSTATE it sets, if it sets one.
+    pub(crate) sets_itstate: Option<u8>,
+    /// The UNPREDICTABLE case it is wherever it stands.
+    pub(crate) case: Option<Unpredictable>,
+    /// The UNPREDICTABLE case it is anywhere in an IT block. A write of the pc in one but as its last instruction is
+    /// [`Unpredictable::PcWriteInItBlock`], which the block code finds from `writes_pc`.
+    pub(crate) in_it_block: Option<Unpredictable>,
+}
+
+impl Effects {
+    /// The flags it writes whatever their earlier values, outside an IT block: the liveness pass's kills.
+    pub(crate) fn kills(self) -> Flags {
+        match self.writes.1 {
+            Writes::Never => Flags::NONE,
+            Writes::Always | Writes::OutsideItBlock => self.writes.0,
+        }
+    }
+}

@@ -8,6 +8,7 @@
 pub mod costs;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod unpredictable;
 
 use sim::memory::{AddressSpace, Fault};
 use sim::time::{Clock, CycleAt, Freq, Instant};
@@ -105,7 +106,9 @@ impl<E: Executor<Armv8m>> CortexM<E> {
             clippy::expect_used,
             reason = "invariant-not-enforced: m4-refill-fits (the table's refill, P = 2, fits the IR's u32 charge)"
         )]
-        let isa = Armv8m::new(isa_config, costs::m4).expect("the m4 refill fits a u32");
+        let isa = Armv8m::new(isa_config, costs::m4)
+            .expect("the m4 refill fits a u32")
+            .with_unpredictable(unpredictable::m33);
         let mut state = CoreState::new();
         Armv8m::reset(&mut state, &address_space, config.vtor);
         state[S::HaltingDebug] = u32::from(config.halting_debug);
@@ -120,7 +123,7 @@ impl<E: Executor<Armv8m>> CortexM<E> {
             clock: Clock::new(config.clock),
             stop: None,
         };
-        cortex.stop_if(cortex.reason());
+        cortex.stop_if(reason(&cortex.core.state));
         cortex
     }
 
@@ -134,15 +137,11 @@ impl<E: Executor<Armv8m>> CortexM<E> {
             .budget
             .set_deadline(self.clock.cycle_at_or_after(t));
         loop {
-            let reason = match self.executor.run(&mut self.core) {
-                RunEnd::BudgetSpent => return self.now(),
-                RunEnd::Sync => self.reason(),
-                RunEnd::Fault { fault, .. } => Some(
-                    Armv8m::exception_for(fault)
-                        .map_or(StopReason::Unsupported(fault), StopReason::Exception),
-                ),
-            };
-            if self.stop_if(reason) {
+            let end = self.executor.run(&mut self.core);
+            if end == RunEnd::BudgetSpent {
+                return self.now();
+            }
+            if self.stop_if(stopped(end, &self.core.state)) {
                 return t;
             }
         }
@@ -206,31 +205,105 @@ impl<E: Executor<Armv8m>> CortexM<E> {
         self.stop = reason.map(|reason| Stop { reason, at });
         self.stop.is_some()
     }
+}
 
-    /// Why the state the ISA left stops the core: halted, sleeping, locked up, or an exception raised; `None` while it
-    /// runs with no exception.
-    fn reason(&self) -> Option<StopReason> {
-        let state = &self.core.state;
-        #[expect(
-            clippy::expect_used,
-            reason = "invariant-not-enforced: slot-words (only the ISA writes the slot, with an ExecutionState)"
-        )]
-        let execution =
-            ExecutionState::try_from(state[S::ExecutionState]).expect("an ExecutionState");
-        #[expect(
-            clippy::expect_used,
-            reason = "invariant-not-enforced: slot-words (only the ISA writes the slot, with an Exception)"
-        )]
-        let exception = Exception::try_from(state[S::Exception]).expect("an Exception");
-        match (execution, exception) {
-            (ExecutionState::Running, Exception::None) => None,
-            (ExecutionState::Running, exception) => Some(StopReason::Exception(exception)),
-            (ExecutionState::Sleeping, _) => Some(StopReason::Sleeping),
-            (ExecutionState::Halted, _) => Some(StopReason::Halted),
-            (ExecutionState::Lockup, _) => Some(StopReason::Lockup),
-        }
+/// Why a run that ended with `end`, not by the budget, stops the core; `None` while it runs on.
+fn stopped(end: RunEnd, state: &CoreState<Armv8mSlot>) -> Option<StopReason> {
+    match end {
+        RunEnd::BudgetSpent | RunEnd::Sync => reason(state),
+        RunEnd::Fault { fault, .. } => Some(
+            Armv8m::exception_for(fault)
+                .map_or(StopReason::Unsupported(fault), StopReason::Exception),
+        ),
+    }
+}
+
+/// Why the state the ISA left stops the core: halted, sleeping, locked up, or an exception raised; `None` while it
+/// runs with no exception.
+fn reason(state: &CoreState<Armv8mSlot>) -> Option<StopReason> {
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant-not-enforced: slot-words (only the ISA writes the slot, with an ExecutionState)"
+    )]
+    let execution = ExecutionState::try_from(state[S::ExecutionState]).expect("an ExecutionState");
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant-not-enforced: slot-words (only the ISA writes the slot, with an Exception)"
+    )]
+    let exception = Exception::try_from(state[S::Exception]).expect("an Exception");
+    match (execution, exception) {
+        (ExecutionState::Running, Exception::None) => None,
+        (ExecutionState::Running, exception) => Some(StopReason::Exception(exception)),
+        (ExecutionState::Sleeping, _) => Some(StopReason::Sleeping),
+        (ExecutionState::Halted, _) => Some(StopReason::Halted),
+        (ExecutionState::Lockup, _) => Some(StopReason::Lockup),
     }
 }
 
 /// The U585's M33 implements 4 priority bits (specs/hardware/cortex-m33/ref/u585-core-config.md).
 const PRIORITY_BITS: PriorityBits = PriorityBits::Four;
+
+#[cfg(test)]
+mod tests {
+    use sim::memory::{AccessKind, FaultKind};
+    use sim_isa_armv8m::{Resolution as R, Unpredictable as U};
+
+    use super::*;
+
+    /// The M33's resolutions as 100230 r1p0-08 Appendix C states them, where it states them.
+    #[test]
+    fn the_m33_resolves_each_unpredictable_case_as_its_trm_says() {
+        for (case, resolution) in [
+            (U::Encoding, R::UndefinedAfterCondition), // §C.2, §C.3 p.121
+            (U::EmptyList, R::Nop),                    // §C.4 p.122
+            (U::OneRegister, R::Execute),              // §C.4 p.122
+            (U::BaseInList, R::Execute),               // §C.4 p.122
+            (U::BaseIsTransfer, R::Execute),           // §C.11 p.126-127
+            (U::PcWriteInItBlock, R::UndefinedFirst),  // §C.7 p.123-124
+            (U::ConditionalBranchInItBlock, R::UndefinedFirst), // §C.7 p.123
+            (U::NestedIt, R::UndefinedFirst),          // §C.7 p.123
+            (U::UnshiftedMovInItBlock, R::UndefinedAfterCondition),
+            (U::UnalignedPcLoad, R::Execute),
+        ] {
+            assert_eq!(unpredictable::m33(case), resolution, "{case:?}");
+        }
+    }
+
+    fn fault(kind: FaultKind, access: AccessKind) -> RunEnd {
+        let fault = Fault {
+            kind,
+            addr: 2,
+            access,
+        };
+        RunEnd::Fault { pc: 0, fault }
+    }
+
+    /// Each end of a run that isn't the budget's, and what it stops the core with: the state's reason after a sync;
+    /// a fault's exception (an unaligned access: UNALIGNED [DDI0553 rB.z §B3.27 p.130]), or the fault itself where
+    /// the ISA maps none (a write of read-only memory); and UNDEFINSTR for an UNPREDICTABLE instruction, the M33's
+    /// choice [100230 r1p0-08 §C.2 p.121].
+    #[test]
+    fn each_end_of_a_run_stops_the_core_as_the_m33_does() {
+        let mut state = CoreState::new();
+        assert_eq!(stopped(RunEnd::Sync, &state), None);
+        state[S::Exception] = Exception::Svc.into();
+        let svc = Some(StopReason::Exception(Exception::Svc));
+        assert_eq!(stopped(RunEnd::Sync, &state), svc);
+        let unaligned = fault(FaultKind::Unaligned, AccessKind::Read);
+        let exception = Some(StopReason::Exception(Exception::Unaligned));
+        assert_eq!(stopped(unaligned, &state), exception);
+        let read_only = Fault {
+            kind: FaultKind::ReadOnly,
+            addr: 2,
+            access: AccessKind::Write,
+        };
+        let end = RunEnd::Fault {
+            pc: 0,
+            fault: read_only,
+        };
+        assert_eq!(
+            stopped(end, &state),
+            Some(StopReason::Unsupported(read_only))
+        );
+    }
+}

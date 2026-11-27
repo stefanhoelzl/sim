@@ -3,13 +3,17 @@
 //! DDI0553 rB.z's text; the condition test is the step's. `HaveMainExt()` holds; a SEE whose target is described
 //! is its more specific pattern. `RSPCheck` writes the register: the stack limits are stored, not checked.
 
-use sim::desc::{Bits, Bool, Decode, Decoded, Reg, RegNotPc, Word, encoding, instruction};
+use sim::desc::{Bits, Bool, Decode, Decoded, Reg, RegNotPc, Word, encoding, instruction, x86};
 
+use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, shifted_flags, writes};
 use super::helpers::{
     SP, decode_imm_shift, destination, low, not_pc, t32_expand_imm, t32_expand_imm_c,
 };
 use super::{Carry, SRType, SetFlags};
-use crate::Armv8m;
+use crate::translate::{
+    Carry as FlagCarry, Effects, Emitter, FlagKind, Flags, Interworking, Writes,
+};
+use crate::{Armv8m, CostClass, Unpredictable};
 
 /// Whether an encoding with an S bit sets the flags: always if S is 1, else never.
 const fn setflags(s: u32) -> SetFlags {
@@ -32,6 +36,23 @@ pub(crate) struct AddImm {
 /// ADD (immediate) [DDI0553 rB.z §C2.4.5 p.537]
 #[instruction(isa = Armv8m)]
 impl AddImm {
+    fn emit(&self, x: &mut Emitter) {
+        let n = x.reg(self.n);
+        let flags = sets_flags(x, self.setflags);
+        add(x, self.d, n, Operand::Imm(self.imm32.get()), flags);
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            writes: writes(Flags::ALL, self.setflags),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Alu
+    }
+
     #[ir]
     fn operation(&self, isa: &Armv8m) {
         let (result, carry, overflow) = isa.add_with_carry(isa.r(self.n), self.imm32, false);
@@ -103,6 +124,23 @@ pub(crate) struct AddSpImm {
 /// ADD (SP plus immediate) [DDI0553 rB.z §C2.4.3 p.532]
 #[instruction(isa = Armv8m)]
 impl AddSpImm {
+    fn emit(&self, x: &mut Emitter) {
+        let n = x.reg(Reg::new(13));
+        let flags = sets_flags(x, self.setflags);
+        add(x, self.d, n, Operand::Imm(self.imm32.get()), flags);
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            writes: writes(Flags::ALL, self.setflags),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Alu
+    }
+
     #[ir]
     fn operation(&self, isa: &Armv8m) {
         let (result, carry, overflow) = isa.add_with_carry(isa.state.r[13], self.imm32, false);
@@ -163,6 +201,28 @@ pub(crate) struct CmnImm {
 /// CMN (immediate) [DDI0553 rB.z §C2.4.38 p.597]
 #[instruction(isa = Armv8m)]
 impl CmnImm {
+    fn emit(&self, x: &mut Emitter) {
+        if x.flags_read() == Flags::NONE {
+            return;
+        }
+        let n = x.reg(self.n.into());
+        let s = x.scratch();
+        let imm = self.imm32.get().cast_signed();
+        x86!(x; mov Rd(s.id()), Rd(n.id()));
+        x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(s.id()), imm));
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            writes: (Flags::ALL, Writes::Always),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Alu
+    }
+
     #[ir]
     fn operation(&self, isa: &Armv8m) {
         let (result, carry, overflow) = isa.add_with_carry(isa.state.r[self.n], self.imm32, false);
@@ -192,6 +252,26 @@ pub(crate) struct CmpImm {
 /// CMP (immediate) [DDI0553 rB.z §C2.4.40 p.600]
 #[instruction(isa = Armv8m)]
 impl CmpImm {
+    fn emit(&self, x: &mut Emitter) {
+        if x.flags_read() == Flags::NONE {
+            return;
+        }
+        let n = x.reg(self.n.into());
+        let imm = self.imm32.get().cast_signed();
+        x.set_flags(FlagKind::Sub, |f| x86!(f; cmp Rd(n.id()), imm));
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            writes: (Flags::ALL, Writes::Always),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Alu
+    }
+
     #[ir]
     fn operation(&self, isa: &Armv8m) {
         let (result, carry, overflow) = isa.add_with_carry(isa.state.r[self.n], !self.imm32, true);
@@ -234,6 +314,37 @@ pub(crate) struct AddReg {
 /// ADD (register) [DDI0553 rB.z §C2.4.7 p.542]
 #[instruction(isa = Armv8m)]
 impl AddReg {
+    fn emit(&self, x: &mut Emitter) {
+        let m = shifted(x, self.m, self.shift_t, self.shift_n.get());
+        let n = x.reg(self.n);
+        if self.to_pc.get() {
+            let s = x.scratch();
+            x86!(x; lea Rd(s.id()), [Rq(n.id()) + Rq(m.id())]);
+            return x.branch_indirect(s, Interworking::No);
+        }
+        let flags = sets_flags(x, self.setflags);
+        add(x, self.d, n, Operand::Reg(m), flags);
+    }
+
+    fn effects(&self) -> Effects {
+        let to_pc = self.to_pc.get();
+        let setflags = if to_pc {
+            SetFlags::Never
+        } else {
+            self.setflags
+        };
+        Effects {
+            reads: rrx_reads(self.shift_t),
+            writes: writes(Flags::ALL, setflags),
+            writes_pc: to_pc,
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Alu
+    }
+
     /// T2's decode-time check, UNPREDICTABLE for a destination of the pc in an IT block but as its last
     /// instruction, reads ITSTATE: it is here.
     #[ir]
@@ -327,6 +438,37 @@ pub(crate) struct MovImm {
 /// MOV (immediate) [DDI0553 rB.z §C2.4.119 p.741]
 #[instruction(isa = Armv8m)]
 impl MovImm {
+    fn emit(&self, x: &mut Emitter) {
+        let imm = self.imm32.get();
+        let t = x.target(self.d);
+        x86!(x; mov Rd(t.id()), imm.cast_signed());
+        x.write(self.d, t);
+        if sets_flags(x, self.setflags) {
+            let c = match self.carry {
+                Carry::Unchanged => None,
+                Carry::Clear => Some(false),
+                Carry::Set => Some(true),
+            };
+            x.set_constant_flags(imm >> 31 == 1, imm == 0, c);
+        }
+    }
+
+    fn effects(&self) -> Effects {
+        let c = if self.carry == Carry::Unchanged {
+            Flags::NONE
+        } else {
+            Flags::C
+        };
+        Effects {
+            writes: writes(Flags::N.or(Flags::Z).or(c), self.setflags),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Alu
+    }
+
     /// `T32ExpandImm_C(.., APSR.C)` in decoding reads APSR.C: the decoded [`Carry`] names it.
     #[ir]
     fn operation(&self, isa: &Armv8m) {
@@ -395,6 +537,49 @@ pub(crate) struct MovReg {
 /// MOV (register) [DDI0553 rB.z §C2.4.120 p.743]
 #[instruction(isa = Armv8m)]
 impl MovReg {
+    fn emit(&self, x: &mut Emitter) {
+        let to_pc = self.to_pc.get();
+        let (t, n) = (self.shift_t, self.shift_n.get());
+        if to_pc {
+            let v = shifted(x, self.m, t, n);
+            return x.branch_indirect(v, Interworking::No);
+        }
+        let v = if sets_flags(x, self.setflags) {
+            shifted_flags(x, self.m, t, n)
+        } else {
+            shifted(x, self.m, t, n)
+        };
+        x.write(self.d, v);
+    }
+
+    fn effects(&self) -> Effects {
+        let to_pc = self.to_pc.get();
+        let setflags = if to_pc {
+            SetFlags::Never
+        } else {
+            self.setflags
+        };
+        let c = if self.shift_t == SRType::Lsl && self.shift_n.get() == 0 {
+            Flags::NONE
+        } else {
+            Flags::C
+        };
+        Effects {
+            reads: rrx_reads(self.shift_t),
+            writes: writes(Flags::N.or(Flags::Z).or(c), setflags),
+            writes_pc: to_pc,
+            in_it_block: self
+                .unshifted_t2
+                .get()
+                .then_some(Unpredictable::UnshiftedMovInItBlock),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Alu
+    }
+
     /// T1's and T2's decode-time IT-block checks read ITSTATE: they are here. T2 without a shift, `unshifted_t2`,
     /// is UNPREDICTABLE in an IT block.
     #[ir]
@@ -433,9 +618,13 @@ impl MovReg {
         })
     }
 
-    /// The aliases LSL, LSR, ASR (immediate); an `op` of 3 is another instruction's pattern.
+    /// The aliases LSL, LSR, ASR (immediate); an `op` of 3 is another instruction's pattern [DDI0553 rB.z §C2.4.120
+    /// p.743, SEE "Related encodings"]: UNDEFINED until those are described.
     #[encoding(0b000, op[2], imm5[5], Rm[3], Rd[3])]
     fn t2(op: u32, imm5: u32, Rm: u32, Rd: u32) -> Decoded<Self> {
+        if op == 0b11 {
+            return Err(Decode::Undefined);
+        }
         let (shift_t, shift_n) = decode_imm_shift(op, imm5);
         Ok(Self {
             d: low(Bits::new(Rd)),
@@ -484,6 +673,33 @@ pub(crate) struct Mul {
 /// MUL [DDI0553 rB.z §C2.4.127 p.765]
 #[instruction(isa = Armv8m)]
 impl Mul {
+    /// `mulx` takes R[n] in edx and leaves the flags alone; `test` sets N and Z of the product.
+    fn emit(&self, x: &mut Emitter) {
+        let dx = x.rdx();
+        x.read_into(self.n.into(), dx);
+        let m = x.reg(self.m.into());
+        let t = x.target(self.d);
+        x86!(x; mulx edx, Rd(t.id()), Rd(m.id()));
+        if sets_flags(x, self.setflags) {
+            let flags = FlagKind::Logic {
+                carry: FlagCarry::Unchanged,
+            };
+            x.set_flags(flags, |f| x86!(f; test Rd(t.id()), Rd(t.id())));
+        }
+        x.write(self.d, t);
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            writes: writes(Flags::N.or(Flags::Z), self.setflags),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Multiply
+    }
+
     /// `SInt(R[n]) * SInt(R[m])`, `[31:0]`: the pseudocode's comment says `UInt` gives the same, a word product.
     #[ir]
     fn operation(&self, isa: &Armv8m) {

@@ -8,11 +8,12 @@
   branches stay.
 - Open questions for the human: none; the merge into main waits for the human (MT-Q1).
 - Next step (R66, R70): the milestone cortex-m-core is done, eight features on re-write
-  (specs/planned/cortex-m-core/README.md); the human merges it into main and picks the next milestone. Open for the
-  human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container. The next milestone
+  (specs/planned/cortex-m-core/README.md); the human merges it into main and picks the next milestone. The next milestone
   (R74, R75): specs/planned/handler-tier/, instruction descriptions and the handler tier; feature 1 (the
   description language) is done; R76 re-opened the design: the milestone is the direct x86-64 translator
-  (specs/planned/handler-tier/README.md, rewritten); its feature 2 (the translator core) is next.
+  (specs/planned/handler-tier/README.md, rewritten); its features 1 and 2 are done; feature 3 (the
+  instructions the benchmarks need, the `dsp` option and BKPT of R78) is next. The lead runs features 3 to 5
+  unsupervised (R77, R78); its decisions go under "Lead decisions under R77".
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
@@ -937,6 +938,51 @@
      isn't mapped at fixed host addresses.
   9. Every instruction is translated, with no interpreter fallback; the interpreter stays only as the benchmarks'
      comparison until the switch deletes it; the oracle for instructions is the L1 vectors.
+
+- R77 (human, 2026-11-27): the lead runs features 2 to 5 of the translator milestone without the human's
+  supervision, with standing permission to decide, each recorded here with its reason for the human's later review:
+  1. public API additions that follow R76 and the design reads; a change to a design decision waits for the human;
+  2. findings that change a mechanism, when the fix follows DDI0553, the M33 TRM, or the measured spikes; reversing a
+     decision of the human's waits;
+  3. edits, made by the lead in the author's worktree, of a test another author wrote, only where a decision of the
+     human's or a later feature makes its expected outcome wrong; never the L1 vectors or other oracle data;
+  4. new compile-time checks and cargo-deny skip entries a feature needs, each with its reason.
+  Anything else is parked: recorded under "Open", the work depending on it skipped, independent work continued.
+  Feature 4's classes run one after another (parallel workspaces are the human's call). Merging into main stays the
+  human's.
+
+- R78 (human, 2026-11-27, decided ahead for features 3 to 5):
+  1. Options now: Armv8-M gets a `dsp` option, read at translation; the DSP instructions (SMULBB, SMLABB, UXTAB,
+     UXTAH in the benchmarks, the rest with feature 4) raise UNDEFINSTR when it is false; the Cortex-M33 sets it.
+  2. BKPT: its effects declare it unconditional, so the block code emits no condition test for it; it ends the run
+     with a breakpoint raise kind that the core model resolves (halt, as today).
+  3. Feature 5 deletes the lockstep property test with the interpreter; afterwards the oracles are the L1 vectors, the
+     benchmarks' self-checks and cycles, and slicing.
+  4. Feature 4's classes run as parallel subagents (one author per class, each its own feature and worktree) where
+     they don't depend on each other.
+
+- R79 (human, 2026-11-27): the crcfinal oracle of cortex-m-core feature 4 (a host build of the downloaded, pinned
+  CoreMark commit, run in the dev container with the repository mounted and the network open) is acceptable: pinned,
+  well-known sources may be compiled and run to obtain an oracle value; the value in
+  bench/firmware/coremark-port/expected.txt stays.
+
+## Lead decisions under R77
+(Each with its reason, for the human's review.)
+- L1 (feature 2, decision A): the five feature 1 CASES rows of encodings the core model now resolves (LDR T4 and
+  STR T4 writing back the transfer register; LDM T1, POP, PUSH of no register) removed by the lead, the human
+  approving; the author's test checks they decode with their named case.
+- L2 (feature 2, R77.3): CASES rows LDM T2 and STMDB T1 of one register removed by the lead, the human approving
+  (the classifier blocked the edit); the M33 transfers the single register [100230 r1p0-08 §C.4 p.122], a
+  OneRegister case resolved as execute.
+- L3 (feature 2, R77.1): the API extras the diff read found (`with_block_cap`, the engine's `Stats`, `with_arena`,
+  `code_range`, `require_bmi2`) under `#[doc(hidden)] __private`; `AddressSpace::host_regions` in place of
+  `regions_mut`; `Armv8m::with_unpredictable` and the table types public, since the core model builds them.
+- L4 (feature 2, R77.2): `x86!` checks flag-writing mnemonics by an allow-list of flag-keeping ones, prefixes
+  included; a deny-list missed `lock xadd` and `ucomiss`.
+- L5 (feature 2, R77.4): the arena between 1 MiB and 2 GiB, else `InvalidInput` (rel32 jumps; the largest block
+  takes under 1/8 of 1 MiB); `Translator::new` fails without BMI2.
+- L6 (feature 2): valgrind on the engine's property tests with 8 cases, not 256 (256 ran past 34 min on the first
+  test under `--smc-check=all`); the lib and unit binaries in full; 0 errors in each.
 
 ## Open
 None.

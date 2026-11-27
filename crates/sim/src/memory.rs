@@ -243,6 +243,19 @@ pub struct NotInOneRegion {
     pub addr: u32,
 }
 
+/// A region of an [`AddressSpace`] as generated code reaches it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostRegion {
+    /// The guest address of the first byte.
+    pub base: u32,
+    /// What the region allows.
+    pub access: Access,
+    /// The number of bytes.
+    pub len: usize,
+    /// The host address of the first byte, its provenance exposed.
+    pub addr: usize,
+}
+
 /// Plain memory: non-overlapping regions, sorted by base. Nothing writes a read-only region.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddressSpace {
@@ -283,6 +296,17 @@ impl AddressSpace {
         let n = width.bytes() as usize;
         region.bytes[offset..offset + n].copy_from_slice(&value.to_le_bytes()[..n]);
         Ok(())
+    }
+
+    /// Each region in address order, as the translator's code reads and writes its bytes in place: their host
+    /// address, its provenance exposed, valid until the address space is next changed through a reference.
+    pub fn host_regions(&mut self) -> impl Iterator<Item = HostRegion> {
+        self.regions.iter_mut().map(|r| HostRegion {
+            base: r.base,
+            access: r.access,
+            len: r.bytes.len(),
+            addr: r.bytes.as_mut_ptr().expose_provenance(),
+        })
     }
 
     /// The index of the region that holds the whole access, and the access's offset in it.

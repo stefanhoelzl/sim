@@ -1,0 +1,23 @@
+[package]
+name = "sim-engine"
+description = "The translator: an ISA's blocks compiled into x86-64 at their first execution, in executable memory, chained, and run against a core's state and memory; the only crate with unsafe code, in one private module."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+sim.workspace = true
+dynasmrt.workspace = true
+
+[dev-dependencies]
+# The tests run the Armv8-M ISA on the translator, the lockstep test beside today's interpreter.
+sim-isa-armv8m.workspace = true
+# The Cortex-M33 resolutions of the UNPREDICTABLE cases, which the tests run with.
+sim-model-cortex-m.workspace = true
+sim-engine-interpreter.workspace = true
+proptest.workspace = true
+allocation-counter.workspace = true
+
+[lints]
+workspace = true

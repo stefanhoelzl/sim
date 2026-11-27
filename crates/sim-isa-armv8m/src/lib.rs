@@ -1,6 +1,8 @@
 //! The Armv8-M instruction set: the T32 instructions of Armv8-M Mainline with the DSP extension, integer only,
 //! without the Security Extension (DDI0553 rB.z), decoded and lowered to the IR of `sim`, with the architecture's
-//! registers as the slots of a `CoreState` (specs/planned/cortex-m-core/armv8m-isa.md).
+//! registers as the slots of a `CoreState` (specs/planned/cortex-m-core/armv8m-isa.md). Its described instructions
+//! also translate straight into x86-64: [`Armv8m`] implements `sim::Translate` for the translator of `sim-engine`
+//! (specs/planned/handler-tier/translator.md).
 //!
 //! ```
 //! use sim::memory::{Access, AddressSpaceBuilder};
@@ -24,7 +26,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod costs;
 mod decode;
@@ -34,11 +36,14 @@ mod it;
 mod lower;
 mod reset;
 mod slots;
+mod translate;
+mod unpredictable;
 
 pub use costs::{CostClass, RefillTooLarge};
 pub use slots::{
     Armv8mSlot, Exception, ExecutionState, InvalidSlotValue, StatusRegister, Syndrome,
 };
+pub use unpredictable::{Resolution, Resolutions, Unpredictable};
 
 use core::convert::Infallible;
 
@@ -114,10 +119,15 @@ pub struct Armv8m {
     costs: Costs,
     /// The implemented bits of BASEPRI: its top `priority_bits` bits.
     basepri_mask: u32,
+    /// The most instructions of a translated block.
+    cap: usize,
+    /// What the core does in each UNPREDICTABLE case, which the translator writes.
+    resolutions: Resolutions,
 }
 
 impl Armv8m {
-    /// The ISA of `config`; `cost` gives the cycles of each class, tabulated once here.
+    /// The ISA of `config`; `cost` gives the cycles of each class, tabulated once here. Until
+    /// [`Armv8m::with_unpredictable`], every UNPREDICTABLE case raises UNDEFINSTR after its condition test.
     ///
     /// # Errors
     /// [`RefillTooLarge`] if the refill's cycles don't fit one charge of the IR, a `u32`.
@@ -129,7 +139,17 @@ impl Armv8m {
         Ok(Self {
             costs: Costs::new(cost)?,
             basepri_mask: (0xFF >> unimplemented) << unimplemented,
+            cap: translate::BLOCK_CAP,
+            resolutions: unpredictable::undefined,
         })
+    }
+
+    /// The ISA whose translated instructions resolve their UNPREDICTABLE cases by `resolutions`: the core model's
+    /// table.
+    #[must_use]
+    pub const fn with_unpredictable(mut self, resolutions: Resolutions) -> Self {
+        self.resolutions = resolutions;
+        self
     }
 
     fn header(&self, addr: u32, decoded: Decoded) -> Header {
@@ -263,6 +283,7 @@ pub struct TranslationKey {
 impl Isa for Armv8m {
     type Slot = Armv8mSlot;
     type TranslationKey = TranslationKey;
+    type CostClass = CostClass;
 
     fn translation_key(state: &CoreState<Armv8mSlot>) -> TranslationKey {
         TranslationKey {
@@ -286,5 +307,21 @@ impl Isa for Armv8m {
             Ok::<(), Infallible>(())
         });
         Ok(unit)
+    }
+}
+
+/// What only the tests use. Not for a core model.
+#[doc(hidden)]
+pub mod __private {
+    use core::num::NonZeroUsize;
+
+    use crate::Armv8m;
+
+    /// `isa` with translated blocks of at most `cap` instructions: the test seam that runs an instruction as a block
+    /// of its own (the L1 vectors) and cuts blocks inside IT blocks.
+    #[must_use]
+    pub const fn with_block_cap(mut isa: Armv8m, cap: NonZeroUsize) -> Armv8m {
+        isa.cap = cap.get();
+        isa
     }
 }

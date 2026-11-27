@@ -483,6 +483,14 @@ pub struct Tables<I: 'static> {
 /// An instruction and one of its encodings.
 type Found<I> = (&'static InstructionEntry<I>, &'static Encoding<I>);
 
+/// The indices of the instruction and its encoding of a packed entry, `None` for 0.
+fn indices(entry: u16) -> Option<(usize, usize)> {
+    Some((
+        usize::from(entry >> 5).checked_sub(1)?,
+        usize::from(entry & 31),
+    ))
+}
+
 impl<I> Tables<I> {
     /// The decoder of `instructions` with their tables: [`table16`] and the [`Wide`] tables of a [`Plan`].
     #[must_use]
@@ -504,13 +512,24 @@ impl<I> Tables<I> {
         self.instructions
     }
 
+    /// The indices of the instruction in [`Tables::instructions`] and of the encoding in its entry, for the 16-bit
+    /// instruction `hw`: what a translator finds an encoding's lowering by.
+    #[must_use]
+    pub fn find16(&self, hw: u16) -> Option<(usize, usize)> {
+        indices(self.table16[usize::from(hw)])
+    }
+
+    /// As [`Tables::find16`], for the 32-bit instruction `hw1:hw2`.
+    #[must_use]
+    pub fn find32(&self, hw1: u16, hw2: u16) -> Option<(usize, usize)> {
+        indices(self.wide.entry(hw1, hw2))
+    }
+
     /// The instruction and the encoding of a packed entry.
     fn unpack(&self, entry: u16) -> Option<Found<I>> {
-        let instruction = self.instructions[usize::from(entry >> 5).checked_sub(1)?];
-        Some((
-            instruction,
-            &instruction.encodings()[usize::from(entry & 31)],
-        ))
+        let (i, e) = indices(entry)?;
+        let instruction = self.instructions[i];
+        Some((instruction, &instruction.encodings()[e]))
     }
 
     /// The instruction and the encoding of the 16-bit instruction `hw`.

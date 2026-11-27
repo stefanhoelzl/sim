@@ -9,6 +9,8 @@
 //! - `#[encoding(parts...)]` on a decode function: the pattern of fixed bits and fields.
 //! - `#[ir]` on a function or method: its body becomes IR, a helper's a `const fn` that adds its ops to its caller's
 //!   builder, a root's (the ISA's `step` and `reset`) an `Ir` constant.
+//! - `x86!(x; ...)`: x86-64 assembly into a block (specs/planned/handler-tier/translator.md), a thin wrapper over
+//!   `dynasm!`; an instruction that writes the host flags only inside the ISA's flag setter.
 
 #![forbid(unsafe_code)]
 
@@ -20,6 +22,9 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod translate;
+#[cfg(test)]
+mod translation_tests;
+mod x86;
 
 use proc_macro::TokenStream;
 
@@ -45,6 +50,13 @@ pub fn encoding(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn ir(attr: TokenStream, item: TokenStream) -> TokenStream {
     emit(ir::expand(&attr.into(), item.into()))
+}
+
+/// x86-64 assembly written into a block: `x86!(x; mov eax, Rd(r))`, `dynasm!`'s syntax; a flag-writing instruction
+/// only in the scope of the ISA's flag setter.
+#[proc_macro]
+pub fn x86(input: TokenStream) -> TokenStream {
+    emit(x86::expand(&input.into()))
 }
 
 /// The expansion, or the error at its span.

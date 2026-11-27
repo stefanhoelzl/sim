@@ -80,8 +80,10 @@ too_long_first_doc_paragraph = "deny"
 [workspace.dependencies]
 sim = { path = "crates/sim" }
 sim-macros = { path = "crates/sim-macros" }
+sim-engine = { path = "crates/sim-engine" }
 sim-engine-interpreter = { path = "crates/sim-engine-interpreter" }
 sim-isa-armv8m = { path = "crates/sim-isa-armv8m" }
+sim-model-cortex-m = { path = "crates/sim-model-cortex-m" }
 # The ELF loader, `sim::elf` (specs/planned/rebuild/reuse.md "Crates"); its tests write their files with the writer.
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 thiserror = "=2.0.21"
@@ -93,6 +95,9 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 trybuild = "1"
 num-bigint = "0.4"
 allocation-counter = "0.8"
+# The x86-64 assembler of the translator (specs/planned/handler-tier/translator.md): `x86!` wraps its `dynasm!`, and
+# the engine's executable memory is its `ExecutableBuffer`.
+dynasmrt = "=3.2.1"
 
 # Property tests: optimized, with the invariant checks active. The gate builds them with
 # `cargo nextest run -P props --cargo-profile props`.

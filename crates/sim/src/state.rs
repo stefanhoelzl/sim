@@ -47,6 +47,11 @@ impl<S: Slot> CoreState<S> {
     pub fn words(&self) -> &[u32] {
         &self.words
     }
+
+    /// Every word, in slot order, to write: the translator's view, whose code writes them in place.
+    pub fn words_mut(&mut self) -> &mut [u32] {
+        &mut self.words
+    }
 }
 
 impl<S: Slot> Default for CoreState<S> {

@@ -1,6 +1,6 @@
 [package]
 name = "sim-isa-armv8m"
-description = "The Armv8-M instruction set (T32, Mainline with the DSP extension, integer only): decoding, lowering to the IR of sim, the architectural registers as state slots; and its instructions described once each (sim::desc), with their decode tables."
+description = "The Armv8-M instruction set (T32, Mainline with the DSP extension, integer only): decoding, lowering to the IR of sim, the architectural registers as state slots; and its instructions described once each (sim::desc), with their decode tables and their x86-64 emitters, which the translator runs (sim::Translate)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,16 +9,24 @@ publish = false
 [dependencies]
 sim.workspace = true
 thiserror.workspace = true
+# The emitters' assembler: `x86!` writes through its `dynasm!`.
+dynasmrt.workspace = true
 
 [dev-dependencies]
 # The reference evaluator of the descriptions (sim::conformance) runs the helpers' tests and the L1 vectors.
 sim = { workspace = true, features = ["conformance"] }
 sim-engine-interpreter.workspace = true
+# The L1 vectors run on the translator too.
+sim-engine.workspace = true
+# It runs them as the Cortex-M33 resolves the UNPREDICTABLE cases.
+sim-model-cortex-m.workspace = true
 # The L1 vector runner reads tests/vectors/thumb/*.json.
 serde.workspace = true
 serde_json.workspace = true
 # The property tests of the decoder, tests/props.
 proptest.workspace = true
+# The compile test of `x86!`, tests/compile.
+trybuild.workspace = true
 
 [lints]
 workspace = true

@@ -36,6 +36,9 @@ allow = ["MPL-2.0"]
 # One version of each crate in the dependency tree. There is no skip or skip-tree entry: one comes with the crate
 # that needs it and its reason, approved by the human.
 multiple-versions = "deny"
+# dynasm 3.2.1, the assembler of the translator (R76), is a proc macro on syn 2; sim-macros is on syn 3. Both run at
+# compile time only.
+skip = [{ crate = "syn@2", reason = "dynasm 3.2.1's proc macro needs syn 2; sim-macros uses syn 3" }]
 
 [advisories]
 # The last reviewer runs `cargo deny check advisories`: the cargo-deny defaults for vulnerabilities, unmaintained and

@@ -1,0 +1,123 @@
+//! The flags within a block against today's interpreter: each flag setter, followed by each condition, with the flags
+//! where the tracker keeps them (in EFLAGS, normal or inverted C; in the state words after an access; constants)
+//! and with a flag setter before it whose flags it keeps or not, in a block and in an IT block. The interpreter is
+//! the oracle; each program runs to its end on both, the state and cycles compared.
+
+use sim::{Executor, RunEnd};
+use sim_engine::__private::with_arena;
+use sim_engine::Translator;
+use sim_engine_interpreter::Interpreter;
+use sim_isa_armv8m::Armv8mSlot as S;
+
+use crate::{B_SELF, core, run};
+
+/// The flag setters, each one instruction: CMP, CMN, ADDS (immediate and register, both operand orders), MOVS
+/// (immediate, with and without a carry), MOVS (register) with each shift, and MULS (DDI0553 rB.z §C2.4).
+const SETTERS: [&[u16]; 16] = [
+    &[0x2805],         // CMP r0, #5
+    &[0xF110, 0x0F05], // CMN.W r0, #5
+    &[0x3005],         // ADDS r0, #5
+    &[0x1840],         // ADDS r0, r0, r1
+    &[0x1848],         // ADDS r0, r1, r0
+    &[0x2000],         // MOVS r0, #0
+    &[0x2005],         // MOVS r0, #5
+    &[0xF05F, 0x4000], // MOVS.W r0, #0x8000_0000: C set
+    &[0x0008],         // MOVS r0, r1
+    &[0x0048],         // LSLS r0, r1, #1
+    &[0x08C8],         // LSRS r0, r1, #3
+    &[0x0808],         // LSRS r0, r1, #32
+    &[0x10C8],         // ASRS r0, r1, #3
+    &[0x1008],         // ASRS r0, r1, #32
+    &[0xEA5F, 0x1031], // MOVS.W r0, r1, ROR #4
+    &[0xEA5F, 0x0031], // MOVS.W r0, r1, RRX
+];
+
+/// MULS r0, r1, r0 (T1): N and Z, C and V kept.
+const MULS: [u16; 1] = [0x4348];
+
+/// What stands between the setter and the conditional branch: nothing; an access, which stores the flags; a reader
+/// of C (MOV.W r2, r1, RRX); a setter that keeps C and V; or the branch's condition as an IT block around an access.
+const BETWEEN: [&[u16]; 4] = [&[], &[0x9300], &[0xEA4F, 0x0231], &MULS];
+
+/// The registers' starts: r0 and r1.
+const VALUES: [(u32, u32); 3] = [(0, 0), (1, 0x8000_0000), (0xFFFF_FFFF, 1)];
+
+/// `B<cond>` 2 past the pc (T1, §C2.4.19), over `MOVS r1, #1; B .` to `MOVS r2, #2; B .`.
+fn tail(cond: u16) -> [u16; 5] {
+    [0xD001 | cond << 8, 0x2101, B_SELF, 0x2202, B_SELF]
+}
+
+/// `IT<cond>` around `STR r3, [sp]` (§C2.4.66, §C2.4.224), then the branch.
+fn it_block(cond: u16) -> [u16; 2] {
+    [0xBF08 | cond << 4, 0x9300]
+}
+
+/// The programs: a setter after the ADDS r5, #1 or not, what stands between, and each condition.
+fn programs() -> Vec<Vec<u16>> {
+    let mut all = Vec::new();
+    for (setter, before) in SETTERS
+        .iter()
+        .flat_map(|s| [(s, &[][..]), (s, &[0x3501][..])])
+    {
+        for cond in 0..14 {
+            for between in BETWEEN {
+                all.push([before, setter, between, &tail(cond)].concat());
+            }
+            all.push([before, setter, &it_block(cond), &tail(cond)].concat());
+        }
+    }
+    all
+}
+
+/// The first difference of `code` with `values` and flags `flags` (N, Z, C, V) on `translator` from the
+/// interpreter's run.
+fn difference(
+    translator: &mut Translator<sim_isa_armv8m::Armv8m>,
+    code: &[u16],
+    values: (u32, u32),
+    flags: u32,
+) -> Option<String> {
+    let regs = [
+        (S::R0, values.0),
+        (S::R1, values.1),
+        (S::N, flags >> 3 & 1),
+        (S::Z, flags >> 2 & 1),
+        (S::C, flags >> 1 & 1),
+        (S::V, flags & 1),
+    ];
+    let mut ours = core(code, &regs);
+    let mut theirs = ours.clone();
+    let end = run(translator, &mut ours, 1000);
+    theirs.budget.set_deadline(ours.budget.now());
+    let reference = Interpreter::new().run(&mut theirs);
+    let same =
+        (end, &ours.state, ours.budget.now()) == (reference, &theirs.state, theirs.budget.now());
+    (!same || end != RunEnd::BudgetSpent).then(|| {
+        format!(
+            "{code:04x?} {values:x?} {flags:04b}: {end:?} {:?} {:x?}, the interpreter's {reference:?} {:?} {:x?}",
+            ours.budget.now(),
+            ours.state,
+            theirs.budget.now(),
+            theirs.state
+        )
+    })
+}
+
+#[test]
+fn each_condition_after_each_flag_setter_matches_todays_interpreter() {
+    let mut failures = Vec::new();
+    for code in programs() {
+        let mut translator = with_arena(1 << 20).unwrap();
+        for values in VALUES {
+            for flags in [0b0010, 0b1101] {
+                failures.extend(difference(&mut translator, &code, values, flags));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} differ; the first: {:#?}",
+        failures.len(),
+        &failures[..failures.len().min(3)]
+    );
+}

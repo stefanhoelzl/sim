@@ -1,0 +1,394 @@
+//! Tests of the block code and the emitters that need the crate's own items: the flag liveness, read in the code a
+//! block gets, and each emitter against its effects, read through the emitter's seam.
+
+use dynasmrt::{DynasmApi as _, dynasm};
+use sim::memory::{Access, AddressSpaceBuilder};
+use sim::time::Cycles1;
+use sim::{BlockKey, BlockOut, HostReg, Layout, MapReg, RegionLayout, Translate};
+
+use super::effects::Writes;
+use super::{Effects, Emitter, Flags, Instance, Site};
+use crate::descriptions::DESCRIBED;
+use crate::it::ItState;
+use crate::unpredictable::undefined;
+use crate::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
+
+const CODE: u32 = 0x0800_0000;
+/// Where the test's block is written.
+const BASE: usize = 0x10_0000;
+
+/// A layout of a context the test never runs: offsets and addresses that only have to be distinct.
+fn layout() -> Layout {
+    Layout {
+        budget: 0,
+        pc: 8,
+        reason: 16,
+        patch: 24,
+        table: 64,
+        table_mask: 0xFF,
+        exit: BASE + 0x8000,
+        slow_load: BASE + 0x9000,
+        slow_store: BASE + 0xA000,
+        saved: vec![
+            MapReg::RSI,
+            MapReg::RDI,
+            MapReg::R8,
+            MapReg::R9,
+            MapReg::R10,
+            MapReg::R11,
+        ],
+        regions: vec![RegionLayout {
+            base: CODE,
+            len: 0x1000,
+            access: Access::ReadOnly,
+            host: 32,
+        }],
+    }
+}
+
+fn isa() -> Armv8m {
+    let priority_bits = PriorityBits::Four;
+    Armv8m::new(Armv8mConfig { priority_bits }, |_| Cycles1::ONE).unwrap()
+}
+
+/// The code of the block at the start of `code`, in Thumb state outside an IT block.
+fn block(code: &[u16]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+    bytes.resize(0x1000, 0);
+    let mut builder = AddressSpaceBuilder::new();
+    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
+    let space = builder.build();
+    let mut out = BlockOut::new(BASE, layout());
+    let key = BlockKey {
+        pc: CODE,
+        word: 1 << 8,
+    };
+    isa().translate(&space, key, &mut out).unwrap();
+    out.finish().unwrap().code
+}
+
+/// Whether `needle` occurs in `code`.
+fn holds(code: &[u8], needle: &[u8]) -> bool {
+    code.windows(needle.len()).any(|w| w == needle)
+}
+
+/// `lea esi, [rsi + 1]` and `add esi, 1`: R0 plus 1 into R0, which the map keeps in esi; with the operands dynamic,
+/// as an emitter writes them, so with a 32-bit displacement and immediate.
+fn lea_and_add() -> (Vec<u8>, Vec<u8>) {
+    let (r0, one) = (HostReg::Rsi.id(), 1_i32);
+    let mut lea = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
+    dynasm!(lea ; .arch x64 ; lea Rd(r0), [Rq(r0) + one]);
+    let mut add = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
+    dynasm!(add ; .arch x64 ; add Rd(r0), one);
+    (lea.finalize().unwrap(), add.finalize().unwrap())
+}
+
+#[test]
+fn adds_whose_flags_die_unread_becomes_lea() {
+    // ADDS r0, r0, #1 (T1, §C2.4.5); CMP r1, #0 (T1, §C2.4.40) writes every flag before any read; B . (T2).
+    let code = block(&[0x1C40, 0x2900, 0xE7FE]);
+    let (lea, add) = lea_and_add();
+    assert!(holds(&code, &lea), "{code:02x?}");
+    assert!(!holds(&code, &add), "{code:02x?}");
+}
+
+#[test]
+fn adds_whose_flags_live_out_of_the_block_writes_them() {
+    // ADDS r0, r0, #1; B .: the flags are stored at the block's end.
+    let code = block(&[0x1C40, 0xE7FE]);
+    let (lea, add) = lea_and_add();
+    assert!(holds(&code, &add), "{code:02x?}");
+    assert!(!holds(&code, &lea), "{code:02x?}");
+}
+
+/// The `k`th sample of the words of a pattern: its fixed bits, the rest from a multiplicative hash of `k`.
+fn sample(mask: u32, value: u32, bits: u8, k: u32) -> u32 {
+    let random = k.wrapping_mul(0x9E37_79B9).rotate_left(k % 32) ^ k;
+    let word = random & !mask | value;
+    if bits == 16 { word & 0xFFFF } else { word }
+}
+
+/// Every instance of every encoding, from 256 samples of each pattern, with its name.
+fn instances() -> Vec<(String, Instance)> {
+    let mut all = Vec::new();
+    for (entry, lowerings) in DESCRIBED {
+        for (encoding, lower) in entry.encodings().iter().zip(lowerings) {
+            let p = encoding.pattern();
+            let words = (0..256).map(|k| sample(p.mask(), p.value(), p.bits(), k));
+            let decoded = words.filter_map(|w| lower(w).ok().map(|i| (w, i)));
+            all.extend(
+                decoded
+                    .map(|(w, i)| (format!("{} {} {w:#010x}", entry.name(), encoding.name()), i)),
+            );
+        }
+    }
+    all
+}
+
+/// A layout whose one region is the RAM: loads find no flash, accesses the fast path.
+fn ram_only() -> Layout {
+    let ram = RegionLayout {
+        base: 0x2000_0000,
+        len: 0x1000,
+        access: Access::ReadWrite,
+        host: 32,
+    };
+    Layout {
+        regions: vec![ram],
+        ..layout()
+    }
+}
+
+/// What `instance`'s emitter did and the block's code, written at the block's start with ITSTATE `itstate`, in
+/// `layout`, with `live` flags read after it.
+fn emit_at(instance: &Instance, live: Flags, itstate: u8, layout: Layout) -> (Effects, Vec<u8>) {
+    let key = BlockKey {
+        pc: CODE,
+        word: u32::from(itstate) | 1 << 8,
+    };
+    let mut x = Emitter::new(BlockOut::new(BASE, layout), key, undefined);
+    let site = Site {
+        pc: CODE,
+        next: CODE + 4,
+        live,
+        cycles: 0,
+        cost: 1,
+        refill: 2,
+        exception: 3,
+    };
+    x.instruction(instance, &site);
+    x.end(CODE + 4, 1);
+    let did = x.observed();
+    (did, x.into_out().finish().unwrap().code)
+}
+
+/// What `instance`'s emitter did, written outside an IT block at the block's start with `live` flags read after it.
+fn emitted(instance: &Instance, live: Flags) -> Effects {
+    emit_at(instance, live, 0, layout()).0
+}
+
+/// The flags `effects` writes outside an IT block.
+fn written(effects: Effects) -> Flags {
+    if effects.writes.1 == Writes::Never {
+        Flags::NONE
+    } else {
+        effects.writes.0
+    }
+}
+
+/// Every instance's emitter, written outside an IT block with every flag live after it, does what its effects
+/// say: the flags it reads and writes, a memory access, a write of the pc, a write of ITSTATE. Across all instances
+/// each of those happens.
+#[test]
+fn each_emitter_does_what_its_effects_say() {
+    let mut seen = [false; 5];
+    for (name, instance) in instances() {
+        let (said, did) = (instance.effects(), emitted(&instance, Flags::ALL));
+        assert_eq!(did.reads, said.reads, "{name}: the flags read");
+        assert_eq!(did.writes.0, written(said), "{name}: the flags written");
+        assert_eq!(did.memory, said.memory, "{name}: a memory access");
+        assert_eq!(did.writes_pc, said.writes_pc, "{name}: a write of the pc");
+        assert_eq!(did.sets_itstate, said.sets_itstate, "{name}: ITSTATE");
+        let happened = [
+            said.reads != Flags::NONE,
+            written(said) != Flags::NONE,
+            said.memory,
+            said.writes_pc,
+            said.sets_itstate.is_some(),
+        ];
+        for (s, h) in seen.iter_mut().zip(happened) {
+            *s |= h;
+        }
+    }
+    assert_eq!(seen, [true; 5]);
+}
+
+/// With the RAM the only region, each emitter does what its effects say too: the accesses take the fast path, and a
+/// load outside the RAM goes to the slow path, there being no flash.
+#[test]
+fn each_emitter_does_what_its_effects_say_with_only_a_ram() {
+    for (name, instance) in instances() {
+        let (said, (did, _)) = (
+            instance.effects(),
+            emit_at(&instance, Flags::ALL, 0, ram_only()),
+        );
+        assert_eq!(
+            (did.memory, did.writes_pc),
+            (said.memory, said.writes_pc),
+            "{name}"
+        );
+    }
+}
+
+/// The case of the instance at `name` in an IT block whatever else it does: IT, MOV without a shift (MOV T2 with
+/// op and imm5 0), B T1 and T3; and inside but the last, every write of the pc (DDI0553 rB.z §C2.4).
+fn misplaced(name: &str, effects: Effects, last: bool) -> Option<Unpredictable> {
+    let word =
+        u32::from_str_radix(name.rsplit("0x").next().unwrap_or_default(), 16).unwrap_or_default();
+    if name.starts_with("IT ") {
+        Some(Unpredictable::NestedIt)
+    } else if name.starts_with("MOV (register) T2") && word & 0x1FC0 == 0 {
+        Some(Unpredictable::UnshiftedMovInItBlock)
+    } else if name.starts_with("B T1") || name.starts_with("B T3") {
+        Some(Unpredictable::ConditionalBranchInItBlock)
+    } else {
+        (!last && effects.writes_pc).then_some(Unpredictable::PcWriteInItBlock)
+    }
+}
+
+/// The encodings whose UNPREDICTABLE case the core model resolves decode to an instance that names it: writeback
+/// of the transfer register [DDI0553 rB.z §C2.4.78 p.668, §C2.4.224 p.912], a 16-bit list of no register
+/// [DDI0553 rB.z §C2.4.76 p.660, §C2.4.223 p.908], a 32-bit list of one register, and writeback of a listed base
+/// [DDI0553 rB.z §C2.4.76 p.660, §C2.4.223 p.908].
+#[test]
+fn an_encoding_the_core_model_resolves_decodes_with_its_case() {
+    for (halfwords, case) in [
+        ([0xF851, 0x1F04], Unpredictable::BaseIsTransfer), // LDR (immediate) T4 of r1 with writeback of r1
+        ([0xF841, 0x1F04], Unpredictable::BaseIsTransfer), // STR (immediate) T4 of r1 with writeback of r1
+        ([0xC900, 0], Unpredictable::EmptyList),           // LDM T1 of no register
+        ([0xBC00, 0], Unpredictable::EmptyList),           // POP of no register
+        ([0xB400, 0], Unpredictable::EmptyList),           // PUSH of no register
+        ([0xE8B1, 0x0006], Unpredictable::BaseInList), // LDM T2 of r1, r2 from r1 with writeback
+        ([0xE921, 0x0006], Unpredictable::BaseInList), // STMDB T1 of r1, r2 to r1 with writeback
+        ([0xE891, 0x0002], Unpredictable::OneRegister), // LDM T2 of r1
+        ([0xE901, 0x0002], Unpredictable::OneRegister), // STMDB T1 of r1
+    ] {
+        let Ok(instance) = super::decode(halfwords[0], halfwords[1]) else {
+            panic!("{halfwords:x?} decodes");
+        };
+        assert_eq!(instance.effects().case, Some(case), "{halfwords:x?}");
+    }
+}
+
+/// `LDR.W pc, [r0]` (T3, §C2.4.78) tests its address in rcx, `test ecx, 3`, unless the core executes a load of
+/// the pc from an unaligned address; a NOP leaves to the next instruction, a raise writes UNDEFINSTR.
+#[test]
+fn a_load_of_the_pc_tests_its_alignment_unless_the_core_executes_it() {
+    let Ok(load) = super::decode(0xF8D0, 0xF000) else {
+        panic!("LDR.W pc, [r0] decodes");
+    };
+    let mut test = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
+    let address = HostReg::Rcx.id();
+    dynasm!(test ; .arch x64 ; test Rd(address), 3);
+    let test = test.finalize().unwrap();
+    let written = |resolutions: crate::Resolutions| {
+        let key = BlockKey {
+            pc: CODE,
+            word: 1 << 8,
+        };
+        let mut x = Emitter::new(BlockOut::new(BASE, layout()), key, resolutions);
+        x.instruction(&load, &Site::default());
+        x.into_out().finish().unwrap().code
+    };
+    let (nop, raise) = (written(|_| crate::Resolution::Nop), written(undefined));
+    let executed = written(|_| crate::Resolution::Execute);
+    assert!(holds(&nop, &test) && holds(&raise, &test), "{nop:02x?}");
+    assert!(!holds(&executed, &test), "{executed:02x?}");
+    assert_ne!(nop, raise);
+}
+
+/// Outside an IT block an instance has only its encoding's UNPREDICTABLE case; inside one, at ITT EQ's first
+/// instruction (ITSTATE 0x04) and its last (0x08), the case of its place exactly where it is misplaced.
+#[test]
+fn a_misplaced_instruction_in_an_it_block_has_the_case_of_its_place() {
+    let mut seen = Vec::new();
+    for (name, instance) in instances() {
+        let effects = instance.effects();
+        assert_eq!(
+            super::case(&effects, ItState::new(0)),
+            effects.case,
+            "{name}"
+        );
+        for (itstate, last) in [(0x04, false), (0x08, true)] {
+            let expected = misplaced(&name, effects, last).or(effects.case);
+            let case = super::case(&effects, ItState::new(itstate));
+            assert_eq!(case, expected, "{name} at ITSTATE {itstate:#04x}");
+            seen.extend(case.filter(|c| !seen.contains(c)));
+        }
+    }
+    // Every case an instance can have; `Encoding` has none, and `UnalignedPcLoad` is known only at run time.
+    assert_eq!(seen.len(), 8, "{seen:?}");
+}
+
+/// With no flag read after it, no emitter writes a flag.
+#[test]
+fn no_emitter_writes_a_flag_nothing_reads() {
+    for (name, instance) in instances() {
+        assert_eq!(
+            emitted(&instance, Flags::NONE).writes.0,
+            Flags::NONE,
+            "{name}"
+        );
+    }
+}
+
+/// An emitter at the start of a block outside an IT block, every flag live.
+fn emitter() -> Emitter {
+    emitter_in(layout())
+}
+
+/// An emitter at the start of a block outside an IT block, every flag live, in `layout`.
+fn emitter_in(layout: Layout) -> Emitter {
+    let key = BlockKey {
+        pc: CODE,
+        word: 1 << 8,
+    };
+    let mut x = Emitter::new(BlockOut::new(BASE, layout), key, undefined);
+    let site = Site {
+        pc: CODE,
+        live: Flags::ALL,
+        ..Site::default()
+    };
+    x.begin(&site);
+    x
+}
+
+/// AL has no test: its body runs unconditionally, with no jump around it.
+#[test]
+fn a_condition_of_al_runs_its_body() {
+    let mut x = emitter();
+    let mut ran = false;
+    x.if_condition(crate::it::Cond::AL, |_| ran = true);
+    assert!(ran);
+}
+
+/// A store whose address is in rdx and whose value is in rax swaps them into the registers of the fast path and the
+/// slow path, then takes the fast path: the offset in the RAM checked, the word stored at it.
+#[test]
+fn a_store_of_rax_at_rdx_swaps_them() {
+    let mut x = emitter_in(ram_only());
+    let (rax, _, rdx) = (x.scratch(), x.scratch(), x.scratch());
+    x.store(sim::memory::Align::Any, rdx, rax);
+    let code = x.into_out().finish().unwrap().code;
+    let ram = ram_only().regions[0];
+    let (base, last, host) = (ram.base.wrapping_neg().cast_signed(), 0xFFC, ram.host);
+    let mut head = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
+    dynasm!(head ; .arch x64 ; xchg eax, edx ; lea ecx, [rax + base] ; cmp ecx, last);
+    let mut tail = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
+    dynasm!(tail ; .arch x64 ; mov rax, QWORD [r15 + host] ; mov DWORD [rax + rcx], edx);
+    let (head, tail) = (head.finalize().unwrap(), tail.finalize().unwrap());
+    // The code starts with the sequence, `ja` to the cold path (0F 87 and its rel32) between the check and the store.
+    let ja = head.len();
+    assert_eq!(code[..ja], head[..], "{code:02x?}");
+    assert_eq!(code[ja..ja + 2], [0x0F, 0x87], "{code:02x?}");
+    assert_eq!(code[ja + 6..ja + 6 + tail.len()], tail[..], "{code:02x?}");
+}
+
+/// `ConditionHolds` by its table [DDI0553 rB.z §E2.1.56 p.1945], each test where it holds and where it fails.
+#[test]
+fn each_test_holds_as_the_pseudocode_says() {
+    use super::flags::holds;
+    use crate::it::Test;
+    let (t, f) = (true, false);
+    for (test, yes, no) in [
+        (Test::Eq, [f, t, f, f], [t, f, t, t]),
+        (Test::Cs, [f, f, t, f], [t, t, f, t]),
+        (Test::Mi, [t, f, f, f], [f, t, t, t]),
+        (Test::Vs, [f, f, f, t], [t, t, t, f]),
+        (Test::Hi, [f, f, t, f], [f, t, t, f]),
+        (Test::Ge, [t, f, f, t], [t, f, f, f]),
+        (Test::Gt, [f, f, f, f], [f, t, f, f]),
+    ] {
+        assert!(holds(test, yes) && !holds(test, no), "{test:?}");
+    }
+}

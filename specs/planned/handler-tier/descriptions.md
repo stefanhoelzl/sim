@@ -116,5 +116,5 @@ feature 2, for the DSP instructions the benchmarks use).
 ## Added and deleted
 Added: `sim::desc`, `sim-macros`, the descriptions, the reference evaluator, the ported cases, the tests. Deleted in
 feature 5: `sim::ir`, today's `Isa`, `Executor`, `TranslationCache`, `CoreState<S>`, and `Slot`; the old conformance
-reference, `TestIsa`, and cases; `sim-isa-armv8m`'s `decode/`, `instr.rs`, `slots.rs`, `lower/`, `it.rs`, and
-`reset.rs`; the interpreter. `sim::desc`'s items take the freed names then.
+reference, `TestIsa`, and cases; `sim-isa-armv8m`'s `decode/`, `instr.rs`, `slots.rs`, and `lower/`
+(`reset.rs` and `it.rs` stay, R76); the interpreter. `sim::desc`'s items take the freed names then.

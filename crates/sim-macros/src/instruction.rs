@@ -24,26 +24,8 @@ const ISA: &str = "`#[instruction]` takes the ISA: `#[instruction(isa = I)]`";
 /// The instruction `item` of the ISA `attr` (`isa = I`).
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let isa = isa(attr)?;
-    let item: Item = syn::parse2(item)?;
-    let Item::Impl(mut item) = item else {
-        return err(
-            item.span(),
-            "`#[instruction]` is on the `impl` of an instruction's struct",
-        );
-    };
-    if item.trait_.is_some() {
-        return err(
-            item.span(),
-            "`#[instruction]` is on the `impl` of an instruction's struct",
-        );
-    }
-    if !item.generics.params.is_empty() {
-        return err(
-            item.generics.span(),
-            "an instruction has no generic parameters",
-        );
-    }
-    let (operation, encodings) = split(&mut item)?;
+    let mut item = inherent_impl(syn::parse2(item)?)?;
+    let (operation, encodings, translation) = split(&mut item)?;
     let owner = (*item.self_ty).clone();
     let mut tx = Tx::new(Context::Operation {
         owner: Box::new(owner.clone()),
@@ -62,13 +44,21 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     }
     let fields = tx.fields.clone();
     let literal = crate::ir::literal(&tx.finish());
-    let entries: Vec<TokenStream> = encodings
+    let patterns: Vec<(&ImplItemFn, Pattern)> = encodings
         .iter()
-        .filter_map(|f| pattern_of(f).map(|pattern| entry(&owner, f, &pattern, &fields)))
+        .filter_map(|f| pattern_of(f).map(|pattern| (f, pattern)))
         .collect();
+    let entries: Vec<TokenStream> = patterns
+        .iter()
+        .map(|(f, pattern)| entry(&owner, f, pattern, &fields))
+        .collect();
+    let translated = translation
+        .map(|t| translated(&owner, &t, &patterns))
+        .transpose()?;
     let title = title(&item.attrs).unwrap_or_else(|| quote!(#owner).to_string());
     Ok(quote! {
         #item
+        #translated
         impl ::sim::desc::Instruction for #owner {
             type Isa = #isa;
             const OPERATION: ::sim::desc::Ir<#isa, #owner, ()> = #literal;
@@ -79,6 +69,29 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
             );
         }
     })
+}
+
+/// The `impl` of `item`: an inherent one without generic parameters.
+fn inherent_impl(item: Item) -> syn::Result<ItemImpl> {
+    let Item::Impl(item) = item else {
+        return err(
+            item.span(),
+            "`#[instruction]` is on the `impl` of an instruction's struct",
+        );
+    };
+    if item.trait_.is_some() {
+        return err(
+            item.span(),
+            "`#[instruction]` is on the `impl` of an instruction's struct",
+        );
+    }
+    if !item.generics.params.is_empty() {
+        return err(
+            item.generics.span(),
+            "an instruction has no generic parameters",
+        );
+    }
+    Ok(item)
 }
 
 /// The ISA of `isa = I`.
@@ -106,10 +119,21 @@ fn has(attrs: &[Attribute], name: &str) -> bool {
         .any(|a| a.path().segments.last().is_some_and(|s| s.ident == name))
 }
 
-/// The operation, taken out of the impl, and the encodings, which stay.
-fn split(item: &mut ItemImpl) -> syn::Result<(ImplItemFn, Vec<ImplItemFn>)> {
+/// The names of a translated instruction's functions, which go into its `Translation` implementation.
+const TRANSLATION: [&str; 3] = ["emit", "effects", "cost"];
+
+/// A translated instruction's `emit`, `effects`, and `cost`.
+struct Translated {
+    emit: ImplItemFn,
+    effects: ImplItemFn,
+    cost: ImplItemFn,
+}
+
+/// The operation, taken out of the impl; the encodings, which stay; and the translation's functions, taken out.
+fn split(item: &mut ItemImpl) -> syn::Result<(ImplItemFn, Vec<ImplItemFn>, Option<Translated>)> {
     let mut operation = None;
     let mut encodings = Vec::new();
+    let mut translation: Vec<ImplItemFn> = Vec::new();
     for i in &item.items {
         match i {
             ImplItem::Fn(f) if f.sig.ident == "operation" => {
@@ -122,6 +146,9 @@ fn split(item: &mut ItemImpl) -> syn::Result<(ImplItemFn, Vec<ImplItemFn>)> {
                 returns_self(f)?;
                 encodings.push(f.clone());
             }
+            ImplItem::Fn(f) if TRANSLATION.iter().any(|name| f.sig.ident == name) => {
+                translation.push(f.clone());
+            }
             other => {
                 return err(
                     other.span(),
@@ -130,8 +157,10 @@ fn split(item: &mut ItemImpl) -> syn::Result<(ImplItemFn, Vec<ImplItemFn>)> {
             }
         }
     }
-    item.items
-        .retain(|i| !matches!(i, ImplItem::Fn(f) if f.sig.ident == "operation"));
+    item.items.retain(|i| {
+        !matches!(i, ImplItem::Fn(f) if f.sig.ident == "operation" || TRANSLATION.iter().any(|name| f.sig.ident == name))
+    });
+    let translation = translated_fns(item, &translation)?;
     let Some(operation) = operation else {
         return err(
             item.self_ty.span(),
@@ -144,7 +173,101 @@ fn split(item: &mut ItemImpl) -> syn::Result<(ImplItemFn, Vec<ImplItemFn>)> {
             "an instruction has at least one `#[encoding]` function",
         );
     }
-    Ok((operation, encodings))
+    Ok((operation, encodings, translation))
+}
+
+/// The three functions of a translated instruction, or none of them.
+fn translated_fns(item: &ItemImpl, fns: &[ImplItemFn]) -> syn::Result<Option<Translated>> {
+    if fns.is_empty() {
+        return Ok(None);
+    }
+    let take = |name: &str| fns.iter().find(|f| f.sig.ident == name).cloned();
+    match (take("emit"), take("effects"), take("cost")) {
+        (Some(emit), Some(effects), Some(cost)) if fns.len() == 3 => Ok(Some(Translated {
+            emit,
+            effects,
+            cost,
+        })),
+        _ => err(
+            item.self_ty.span(),
+            "a translated instruction has one `emit`, one `effects`, and one `cost`",
+        ),
+    }
+}
+
+/// The type behind the `&mut` of `emit`'s parameter: the ISA's emitter.
+fn emitter(f: &ImplItemFn) -> syn::Result<Type> {
+    let message = "the emitter is `fn emit(&self, x: &mut Emitter)`";
+    match f.sig.inputs.iter().collect::<Vec<_>>().as_slice() {
+        [FnArg::Receiver(_), FnArg::Typed(t)] => match &*t.ty {
+            Type::Reference(r) if r.mutability.is_some() => Ok((*r.elem).clone()),
+            _ => err(f.sig.span(), message),
+        },
+        _ => err(f.sig.span(), message),
+    }
+}
+
+/// The return type of `f`, `effects` or `cost`.
+fn returned(f: &ImplItemFn) -> syn::Result<Type> {
+    match &f.sig.output {
+        ReturnType::Type(_, ty) => Ok((**ty).clone()),
+        ReturnType::Default => err(
+            f.sig.span(),
+            "`effects` and `cost` return the ISA's effects and cost class",
+        ),
+    }
+}
+
+/// The `Translation` and `Lowered` implementations of `owner`: its three functions and a lowering per encoding.
+fn translated(
+    owner: &Type,
+    t: &Translated,
+    patterns: &[(&ImplItemFn, Pattern)],
+) -> syn::Result<TokenStream> {
+    let (x, e, c) = (emitter(&t.emit)?, returned(&t.effects)?, returned(&t.cost)?);
+    let (emit, effects, cost) = (&t.emit, &t.effects, &t.cost);
+    let traits = quote!(#x, #e, #c);
+    let lowerings = patterns.iter().map(|(f, pattern)| {
+        let name = &f.sig.ident;
+        let extracts = extracts(pattern);
+        let insn = if pattern.fields.is_empty() {
+            quote!(_)
+        } else {
+            quote!(insn)
+        };
+        quote! {
+            |#insn| #owner::#name(#(#extracts),*).map(|x| {
+                ::std::boxed::Box::new(x) as ::std::boxed::Box<dyn ::sim::desc::__private::Translation<#traits>>
+            })
+        }
+    });
+    Ok(quote! {
+        impl ::sim::desc::__private::Translation<#traits> for #owner {
+            #emit
+            #effects
+            #cost
+        }
+        impl ::sim::desc::__private::Lowered<#traits> for #owner {
+            const LOWERINGS: &'static [::sim::desc::__private::Lowering<#traits>] = &[#(#lowerings),*];
+        }
+    })
+}
+
+/// The expressions that extract `pattern`'s fields from `insn`, in order.
+fn extracts(pattern: &Pattern) -> Vec<TokenStream> {
+    pattern
+        .fields
+        .iter()
+        .map(|field| {
+            let mask = u32::MAX >> (32 - field.width);
+            let shift = field.shift;
+            if shift == 0 {
+                quote!(insn & #mask)
+            } else {
+                quote!((insn >> #shift) & #mask)
+            }
+        })
+        .collect()
 }
 
 /// Checks that the encoding `f` returns `Decoded<Self>`.
@@ -238,15 +361,7 @@ fn entry(owner: &Type, f: &ImplItemFn, pattern: &Pattern, fields: &[syn::Ident])
         pattern.value,
         u8::try_from(pattern.bits).unwrap_or(32),
     );
-    let extracts = pattern.fields.iter().map(|field| {
-        let mask = u32::MAX >> (32 - field.width);
-        let shift = field.shift;
-        if shift == 0 {
-            quote!(insn & #mask)
-        } else {
-            quote!((insn >> #shift) & #mask)
-        }
-    });
+    let extracts = extracts(pattern);
     let mut words: Vec<TokenStream> = fields
         .iter()
         .map(|name| quote_spanned!(name.span()=> ::sim::desc::IrType::to_word(*((|s: &#owner| &s.#name) as fn(&#owner) -> &_)(&x))))

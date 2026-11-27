@@ -1,6 +1,6 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
-Status: in progress (R74, R75, R76): feature 1 done; redesigned by R76. Builds on
+Status: in progress (R74, R75, R76): features 1 and 2 done; redesigned by R76. Builds on
 [cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](../rebuild/spikes/direct.md),
 [spikes/descriptions.md](../rebuild/spikes/descriptions.md).
 
@@ -63,7 +63,7 @@ code; a per-block register map.
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
 | 1 | [The description language](descriptions.md): `#[instruction]`, `#[encoding]`, the decode tables, sixteen instructions; also the description IR, which R76 drops | the conformance cases and the sixteen instructions' L1 vectors on the reference evaluator | done |
-| 2 | The translator core: `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | |
+| 2 | [The translator core](translator.md): `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | done |
 | 3 | The instructions the benchmarks need, described and translated; the benchmarks on the translator, the first numbers | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors | |
 | 4 | The rest of the instructions, by class: data processing, multiply and divide, the DSP extension, loads and stores, branches, system, and hints | each class's L1 vectors | |
 | 5 | The switch: `CortexM` runs the translator; the interpreter, the old decoders and lowering, `sim::ir`, and the description IR deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
@@ -82,3 +82,9 @@ discussion with the human included; one author, 3.1 h (two phases, two fix round
 of the agents' time); the design read ran before the window. `./x gate` 97 s. 5 448 lines of product code, 6 253 of
 tests; 1 166 L1 vectors of the sixteen instructions and the 55 ported conformance cases pass on the reference
 evaluator; the ISA crate compiles in 1.8 to 2.5 s.
+
+Feature 2, from 2026-11-27 00:09 to 11:30 UTC (facts/session-timing.py): lead 11.4 h wall clock, the design
+discussion and the unsupervised run (R77) included; one author, 11.1 h wall clock and 2.1 h of tools and model (two
+phases, two fix rounds), and two reads, 0.4 h. `./x gate` 60 s. 4 489 lines of product code, 2 026 of tests; the
+sixteen instructions' L1 vectors pass on the translator as one-instruction blocks, the lockstep and slicing properties
+pass, and valgrind's memcheck (`--smc-check=all`) finds no error in the engine's tests (the properties with 8 cases).

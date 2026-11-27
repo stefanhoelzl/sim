@@ -1,0 +1,455 @@
+//! The `Emitter`: what an instruction's `emit` writes its code with. It owns the block being written and tracks the
+//! register map, the scratch registers, the flags (flags.rs), ITSTATE, and the exits.
+//!
+//! The guest registers R0 to R7, SP, and LR live in host registers across blocks (the map of `super::MAP`); R8 to R12
+//! in their state words; a read of R15 is the constant of the instruction's address plus 4. rax, rcx, and rdx are
+//! the scratch registers, at most three at a time, none kept across a memory access.
+
+use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
+use sim::__private::{Assemble, AssembleFlags, Assembler};
+use sim::desc::{Reg, RegNotPc};
+use sim::{BlockKey, BlockOut, HostReg, Raise};
+
+use super::effects::{Effects, Flags, Writes};
+use super::flags::Tracker;
+use super::memory::Cold;
+use super::{Instance, MAP, Site};
+use crate::it::{Cond, ItState};
+use crate::{Armv8mSlot, Exception, Resolution, Resolutions};
+
+/// `dynasm!` for x86-64 into the emitter's block.
+macro_rules! asm {
+    ($x:expr; $($t:tt)*) => {
+        ::dynasmrt::dynasm!($x.out.asm() ; .arch x64 ; $($t)*)
+    };
+}
+pub(super) use asm;
+
+/// A host register an emitter computes in: `Rd(r.id())` and `Rq(r.id())` in `x86!`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Rd(pub(super) HostReg);
+
+impl Rd {
+    /// The register's number, what `dynasm!`'s dynamic registers take.
+    pub(crate) const fn id(self) -> u8 {
+        self.0.id()
+    }
+}
+
+/// The scratch registers, in the order they are handed out.
+const SCRATCH: [HostReg; 3] = [HostReg::Rax, HostReg::Rcx, HostReg::Rdx];
+
+/// How a branch to a register sets the pc: `BranchCall`, `BranchReturn`, and `LoadWritePC`, whose bit 0 is EPSR.T
+/// [DDI0553 rB.z §E2.1.33 p.1937, §E2.1.34 p.1937, §E2.1.272 p.2034], or `BranchTo`, which clears it [DDI0553 rB.z
+/// §E2.1.35 p.1938].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Interworking {
+    /// Bit 0 sets EPSR.T; 0 raises INVSTATE at the target.
+    Bx,
+    /// Bit 0 is cleared.
+    No,
+}
+
+/// The jump past a conditional body, and the tracked state of the path that takes it.
+#[derive(Clone, Copy, Debug)]
+struct Skip {
+    label: DynamicLabel,
+    flags: Tracker,
+    it_word: Option<u8>,
+}
+
+/// The emitter of one block.
+#[derive(Debug)]
+pub(crate) struct Emitter {
+    pub(super) out: BlockOut,
+    pub(super) flags: Tracker,
+    /// The value of the ITSTATE state word, if the code before knows it.
+    pub(super) it_word: Option<u8>,
+    /// The ITSTATE of the instruction being written.
+    pub(super) itstate: ItState,
+    pub(super) site: Site,
+    /// The scratch registers in use, a bit each.
+    scratch: u8,
+    /// Whether every path of the code so far has left the block.
+    pub(super) ended: bool,
+    pub(super) observed: Effects,
+    pub(super) cold: Vec<Cold>,
+    /// What the core does in each UNPREDICTABLE case.
+    pub(super) resolutions: Resolutions,
+}
+
+impl Emitter {
+    /// The emitter of the block that starts at `entry`, writing into `out`, the core's UNPREDICTABLE cases resolved
+    /// by `resolutions`.
+    pub(crate) fn new(out: BlockOut, entry: BlockKey, resolutions: Resolutions) -> Self {
+        let itstate = entry.word.to_le_bytes()[0];
+        Self {
+            out,
+            flags: Tracker::default(),
+            it_word: Some(itstate),
+            itstate: ItState::new(itstate),
+            site: Site::default(),
+            scratch: 0,
+            ended: false,
+            observed: Effects::default(),
+            cold: Vec::new(),
+            resolutions,
+        }
+    }
+
+    /// Writes `instance` at `site`: the condition test of an IT block, its code, and ITSTATE after it.
+    pub(crate) fn instruction(&mut self, instance: &Instance, site: &Site) {
+        self.begin(site);
+        self.conditional(|x| instance.emit(x));
+        self.advance();
+    }
+
+    /// Writes the instruction at `site` as `resolution` says, other than to execute it: UNDEFINSTR whatever the
+    /// condition, UNDEFINSTR after the condition test [DDI0553 rB.z §E2.1.229 p.2020] (also an UNDEFINED encoding),
+    /// or a NOP.
+    pub(crate) fn resolved(&mut self, resolution: Resolution, site: &Site) {
+        self.begin(site);
+        match resolution {
+            Resolution::UndefinedFirst => self.raise(Exception::UndefInstr),
+            Resolution::UndefinedAfterCondition => {
+                self.conditional(|x| x.raise(Exception::UndefInstr));
+            }
+            Resolution::Nop | Resolution::Execute => {}
+        }
+        self.advance();
+    }
+
+    /// The INVSTATE of a block entered with EPSR.T 0 at `site` [DDI0553 rB.z §B3.5.2 p.75].
+    pub(crate) fn invalid_state(&mut self, site: &Site) {
+        self.begin(site);
+        self.raise(Exception::InvState);
+    }
+
+    /// The exit after the block's last instruction to `next`, unless every path has left.
+    pub(crate) fn end(&mut self, next: u32, cycles: u32) {
+        if self.ended {
+            return;
+        }
+        let itstate = self.itstate.bits();
+        self.leave(itstate);
+        self.out.exit_direct(next, cycles);
+    }
+
+    /// The block, written: the emitter's cold paths after its code.
+    pub(crate) fn into_out(mut self) -> BlockOut {
+        for cold in core::mem::take(&mut self.cold) {
+            self.write_cold(cold);
+        }
+        self.out
+    }
+
+    /// What the instance written last did, as the emitter saw it: the ITSTATE it set is the next instruction's, and
+    /// the rest is the read-only seam of the test of the effects against the emitters.
+    pub(crate) const fn observed(&self) -> Effects {
+        self.observed
+    }
+
+    pub(super) fn begin(&mut self, site: &Site) {
+        self.site = *site;
+        self.scratch = 0;
+        self.observed = Effects::default();
+    }
+
+    /// Runs `body` under the condition of the IT block, if the instruction is in one.
+    fn conditional(&mut self, body: impl FnOnce(&mut Self)) {
+        self.if_condition(self.itstate.cond(), body);
+    }
+
+    /// ITSTATE after the instruction: the one it set, else the advanced one [DDI0553 rB.z §E2.1.268 p.2034].
+    fn advance(&mut self) {
+        self.itstate = match self.observed().sets_itstate {
+            Some(set) => ItState::new(set),
+            None if self.itstate.in_block() => self.itstate.advance(),
+            None => ItState::new(0),
+        };
+    }
+
+    // ---- registers ----
+
+    /// A free scratch register.
+    pub(crate) fn scratch(&mut self) -> Rd {
+        let free = (0..SCRATCH.len()).find(|&i| self.scratch & 1 << i == 0);
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant-not-enforced: three-scratch (an emitter holds at most three scratch registers at once)"
+        )]
+        let i = free.expect("an emitter holds at most three scratch registers");
+        self.scratch |= 1 << i;
+        Rd(SCRATCH[i])
+    }
+
+    /// rdx, the implicit operand of `mulx`, which must be free.
+    pub(crate) fn rdx(&mut self) -> Rd {
+        let free = (self.scratch & 1 << 2 == 0).then_some(());
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant-not-enforced: three-scratch (an emitter that takes rdx holds no scratch register in it)"
+        )]
+        free.expect("rdx is free");
+        self.scratch |= 1 << 2;
+        Rd(HostReg::Rdx)
+    }
+
+    /// Frees `r` if it is a scratch register.
+    pub(crate) fn free(&mut self, r: Rd) {
+        if let Some(i) = SCRATCH.iter().position(|&s| s == r.0) {
+            self.scratch &= !(1 << i);
+        }
+    }
+
+    /// Marks every scratch register free, but rax where a load left its value there (`loaded`): what a memory access
+    /// leaves.
+    pub(super) fn after_access(&mut self, loaded: bool) {
+        self.scratch = u8::from(loaded);
+    }
+
+    /// The host register of guest register `n`, 0 to 14, if the map holds it.
+    pub(super) fn mapped(n: u32) -> Option<HostReg> {
+        match n {
+            0..=7 => Some(MAP[n as usize].host()),
+            13 => Some(MAP[8].host()),
+            14 => Some(MAP[9].host()),
+            _ => None,
+        }
+    }
+
+    /// The state word of guest register `n`, one the map doesn't hold: R8 to R12, whose slots are their numbers.
+    pub(super) fn word_of(&self, n: u32) -> i32 {
+        self.out.word(Armv8mSlot::ALL[n as usize] as usize)
+    }
+
+    /// The value of `r`: its host register, or a scratch it is loaded into; R15 is the instruction's address plus 4
+    /// [DDI0553 rB.z §B3.3 p.72].
+    pub(crate) fn reg(&mut self, r: Reg) -> Rd {
+        if let Some(host) = Self::mapped(r.number()) {
+            return Rd(host);
+        }
+        let s = self.scratch();
+        self.read_into(r, s);
+        s
+    }
+
+    /// Writes the value of `r` into `into`.
+    pub(crate) fn read_into(&mut self, r: Reg, into: Rd) {
+        let n = r.number();
+        match Self::mapped(n) {
+            Some(host) => asm!(self; mov Rd(into.id()), Rd(host.id())),
+            None if n == 15 => {
+                let pc = self.site.pc.wrapping_add(4).cast_signed();
+                asm!(self; mov Rd(into.id()), pc);
+            }
+            None => {
+                let at = self.word_of(n);
+                asm!(self; mov Rd(into.id()), DWORD [r14 + at]);
+            }
+        }
+    }
+
+    /// Where an instruction computes the value it writes into `d`: d's host register, unless d is SP, whose write
+    /// is aligned, or lives in its state word; else a scratch.
+    pub(crate) fn target(&mut self, d: RegNotPc) -> Rd {
+        match Self::mapped(d.number()) {
+            Some(host) if d.number() != 13 => Rd(host),
+            _ => self.scratch(),
+        }
+    }
+
+    /// Writes `value` into `d`; SP keeps bits 1:0 zero [DDI0553 rB.z §B3.8 p.79] [100230 r1p0-08 §C.3 p.121].
+    pub(crate) fn write(&mut self, d: RegNotPc, value: Rd) {
+        let n = d.number();
+        match Self::mapped(n) {
+            Some(host) if n == 13 => {
+                asm!(self; mov Rd(host.id()), Rd(value.id()));
+                self.clobber();
+                asm!(self; and Rd(host.id()), -4);
+            }
+            Some(host) if Rd(host) == value => {}
+            Some(host) => asm!(self; mov Rd(host.id()), Rd(value.id())),
+            None => {
+                let at = self.word_of(n);
+                asm!(self; mov DWORD [r14 + at], Rd(value.id()));
+            }
+        }
+    }
+
+    // ---- the instruction's context ----
+
+    /// The instruction's address.
+    pub(crate) const fn pc(&self) -> u32 {
+        self.site.pc
+    }
+
+    /// The flags written here that the block reads before it writes them again: the liveness pass's.
+    pub(crate) const fn flags_read(&self) -> Flags {
+        self.site.live
+    }
+
+    /// `InITBlock()` [DDI0553 rB.z §E2.1.224 p.2017].
+    pub(crate) const fn in_it_block(&self) -> bool {
+        self.itstate.in_block()
+    }
+
+    /// Sets ITSTATE for the next instruction: IT's write [DDI0553 rB.z §C2.4.66 p.645].
+    pub(crate) const fn set_itstate(&mut self, itstate: u8) {
+        self.observed.sets_itstate = Some(itstate);
+    }
+
+    // ---- exits ----
+
+    /// Before an exit or an access: every flag and ITSTATE `itstate` in the state words.
+    pub(super) fn leave(&mut self, itstate: u8) {
+        self.store_all();
+        self.sync_itstate(itstate);
+    }
+
+    /// The ITSTATE state word set to `itstate`, unless it holds it.
+    pub(super) fn sync_itstate(&mut self, itstate: u8) {
+        if self.it_word != Some(itstate) {
+            let at = self.out.word(Armv8mSlot::ItState as usize);
+            asm!(self; mov DWORD [r14 + at], i32::from(itstate));
+            self.it_word = Some(itstate);
+        }
+    }
+
+    /// The block's cycles before the instruction, the instruction's, and the refill if `refill`.
+    const fn cycles(&self, refill: bool) -> u32 {
+        let own = self.site.cycles.saturating_add(self.site.cost);
+        if refill {
+            own.saturating_add(self.site.refill)
+        } else {
+            own
+        }
+    }
+
+    /// A taken branch to `target` (`BranchTo` [DDI0553 rB.z §E2.1.35 p.1938]): a pc write ends any IT block.
+    pub(crate) fn branch(&mut self, target: u32) {
+        self.observed.writes_pc = true;
+        self.leave(0);
+        let cycles = self.cycles(true);
+        self.out.exit_direct(target, cycles);
+        self.ended = true;
+    }
+
+    /// A branch to the address in `value`.
+    pub(crate) fn branch_indirect(&mut self, value: Rd, interworking: Interworking) {
+        self.observed.writes_pc = true;
+        self.leave(0);
+        if value.0 != HostReg::Rax {
+            asm!(self; mov eax, Rd(value.id()));
+        }
+        let cycles = self.cycles(true);
+        self.flags.forget_host();
+        if interworking == Interworking::Bx {
+            let thumb = self.out.asm().new_dynamic_label();
+            asm!(self; test al, 1 ; jnz =>thumb);
+            let t = self.out.word(Armv8mSlot::T as usize);
+            asm!(self; mov DWORD [r14 + t], 0);
+            self.out.exit_raise(Raise::Target(HostReg::Rax), cycles);
+            asm!(self; =>thumb);
+        }
+        asm!(self; and eax, -2);
+        self.out.exit_indirect(HostReg::Rax, cycles);
+        self.ended = true;
+    }
+
+    /// Raises `exception` at the instruction: the state as before it, the instruction's cycles charged.
+    pub(crate) fn raise(&mut self, exception: Exception) {
+        let itstate = self.itstate.bits();
+        self.leave(itstate);
+        let at = self.out.word(Armv8mSlot::Exception as usize);
+        asm!(self; mov DWORD [r14 + at], u32::from(exception).cast_signed());
+        let (pc, cycles) = (self.site.pc, self.cycles(false));
+        self.out.exit_raise(Raise::Exception(pc), cycles);
+        self.ended = true;
+    }
+
+    // ---- conditions ----
+
+    /// Runs `body` where `cond` holds [DDI0553 rB.z §E2.1.56 p.1945]. The two paths join with the flags tracked
+    /// alike: where they differ, both store them first.
+    pub(crate) fn if_condition(&mut self, cond: Cond, body: impl FnOnce(&mut Self)) {
+        let skip = self.test(cond);
+        body(self);
+        self.join(skip);
+    }
+
+    /// The test of `cond` before a conditional body: the jump past it and the state the skip path has; none for AL.
+    fn test(&mut self, cond: Cond) -> Option<Skip> {
+        let test = cond.test()?;
+        let label = self.out.asm().new_dynamic_label();
+        self.jump_unless(test, cond.inverted(), label);
+        Some(Skip {
+            label,
+            flags: self.flags,
+            it_word: self.it_word,
+        })
+    }
+
+    /// The join of a conditional body with the path that skipped it.
+    fn join(&mut self, skip: Option<Skip>) {
+        let Some(Skip {
+            label: skip,
+            flags,
+            it_word,
+        }) = skip
+        else {
+            return;
+        };
+        let before = (flags, it_word);
+        if self.ended {
+            asm!(self; =>skip);
+            (self.flags, self.it_word) = before;
+            self.ended = false;
+        } else if (self.flags, self.it_word) == before {
+            asm!(self; =>skip);
+        } else {
+            let join = self.out.asm().new_dynamic_label();
+            let it_word = if self.it_word == before.1 {
+                before.1
+            } else {
+                None
+            };
+            self.store_all();
+            asm!(self; jmp =>join ; =>skip);
+            self.flags = before.0;
+            self.store_all();
+            asm!(self; =>join);
+            // Both paths stored every flag; EFLAGS hold the skip path's only.
+            self.flags.forget_host();
+            self.it_word = it_word;
+        }
+    }
+
+    /// The register of the condition's test, read as `observed`.
+    pub(super) fn note_reads(&mut self, flags: Flags) {
+        self.observed.reads = self.observed.reads | flags;
+    }
+
+    /// Records the flags a flag setter wrote.
+    pub(super) fn note_writes(&mut self, flags: Flags) {
+        self.observed.writes = (self.observed.writes.0 | flags, Writes::Always);
+    }
+}
+
+impl Assemble for Emitter {
+    fn assembler(&mut self) -> &mut Assembler {
+        self.out.asm()
+    }
+}
+
+/// The scope of a flag setter: the only receiver of `x86!` that may write the host flags.
+#[derive(Debug)]
+pub(crate) struct FlagScope<'x>(pub(super) &'x mut Emitter);
+
+impl Assemble for FlagScope<'_> {
+    fn assembler(&mut self) -> &mut Assembler {
+        self.0.out.asm()
+    }
+}
+
+impl AssembleFlags for FlagScope<'_> {}

@@ -161,6 +161,8 @@ impl TestIsa {
 impl Isa for TestIsa {
     type Slot = TestSlot;
     type TranslationKey = TestKey;
+    /// A test instruction's class is its cycles.
+    type CostClass = Cycles1;
 
     fn translation_key(state: &CoreState<TestSlot>) -> TestKey {
         TestKey {

@@ -75,6 +75,12 @@ pub(crate) const SP: RegNotPc = match RegNotPc::new(13) {
     None => panic!("13 isn't the pc"),
 };
 
+/// The link register, R14.
+pub(crate) const LR: RegNotPc = match RegNotPc::new(14) {
+    Some(lr) => lr,
+    None => panic!("14 isn't the pc"),
+};
+
 /// A destination register that may be the pc: the register, 0 for the pc, and whether it is the pc. An operation
 /// writes the register only where it isn't the pc.
 pub(crate) fn destination(n: u32) -> (RegNotPc, Bool) {

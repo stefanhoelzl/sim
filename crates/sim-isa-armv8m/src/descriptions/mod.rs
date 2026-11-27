@@ -6,18 +6,65 @@
 
 mod branch;
 mod data;
+mod emit;
 mod helpers;
 mod memory;
 #[cfg(test)]
 mod tests;
 
-use sim::desc::__private::{Group, HALFWORDS, Plan, Tables, Wide, table16};
+use sim::desc::__private::{Group, HALFWORDS, Lowered, Plan, Tables, Wide, table16};
 use sim::desc::{
     Bits, Bool, CoreState, Instruction, InstructionEntry, Ir, IrType, Isa, Reg, Slot, Word, ir,
 };
 use sim::memory::{Align, Width};
 
-use crate::{Armv8m, Exception};
+use crate::translate::{Effects, Emitter, Lowering};
+use crate::{Armv8m, CostClass, Exception};
+
+/// An instruction's entry and the lowerings of its encodings, in the entry's order.
+macro_rules! described {
+    ($($instruction:ty),* $(,)?) => {
+        [$((
+            &<$instruction as Instruction>::ENTRY,
+            <$instruction as Lowered<Emitter, Effects, CostClass>>::LOWERINGS,
+        )),*]
+    };
+}
+
+/// The number of described instructions.
+const COUNT: usize = 16;
+
+/// Every described instruction: its entry, which [`Isa::INSTRUCTIONS`] lists, and its encodings' lowerings, which the
+/// translator decodes through; one list, so the two stay in one order.
+pub(crate) const DESCRIBED: [(&InstructionEntry<Armv8m>, &[Lowering]); COUNT] = described![
+    data::AddImm,
+    data::AddSpImm,
+    data::AddReg,
+    data::CmnImm,
+    data::CmpImm,
+    data::MovImm,
+    data::MovReg,
+    data::Mul,
+    memory::LdrImm,
+    memory::StrImm,
+    memory::Ldm,
+    memory::Stmdb,
+    branch::B,
+    branch::Bl,
+    branch::Bx,
+    branch::It,
+];
+
+/// The entries of [`DESCRIBED`].
+const ENTRIES: [&InstructionEntry<Armv8m>; COUNT] = {
+    let mut entries = [DESCRIBED[0].0; COUNT];
+    let mut i = 0;
+    while i < COUNT {
+        entries[i] = DESCRIBED[i].0;
+        i += 1;
+    }
+    entries
+};
 
 /// The state of an Armv8-M PE without the Security Extension and the FPU, as far as the descriptions use it.
 ///
@@ -138,24 +185,7 @@ impl Isa for Armv8m {
     type State = Armv8mState;
     type Exception = Exception;
 
-    const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>] = &[
-        &<data::AddImm as Instruction>::ENTRY,
-        &<data::AddSpImm as Instruction>::ENTRY,
-        &<data::AddReg as Instruction>::ENTRY,
-        &<data::CmnImm as Instruction>::ENTRY,
-        &<data::CmpImm as Instruction>::ENTRY,
-        &<data::MovImm as Instruction>::ENTRY,
-        &<data::MovReg as Instruction>::ENTRY,
-        &<data::Mul as Instruction>::ENTRY,
-        &<memory::LdrImm as Instruction>::ENTRY,
-        &<memory::StrImm as Instruction>::ENTRY,
-        &<memory::Ldm as Instruction>::ENTRY,
-        &<memory::Stmdb as Instruction>::ENTRY,
-        &<branch::B as Instruction>::ENTRY,
-        &<branch::Bl as Instruction>::ENTRY,
-        &<branch::Bx as Instruction>::ENTRY,
-        &<branch::It as Instruction>::ENTRY,
-    ];
+    const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>] = &ENTRIES;
 
     const PC: Slot<Word> = Armv8mState::R.slot(Reg::new(15));
 

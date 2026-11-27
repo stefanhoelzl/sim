@@ -16,6 +16,7 @@
     reason = "test helpers: a vector file that fails to read or parse fails its test"
 )]
 
+use core::num::NonZeroUsize;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -26,6 +27,7 @@ use sim::desc::{CoreState as _, Isa as _, Reg, Slot, Word};
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder, Align, FaultKind, Width};
 use sim::time::{CycleAt, Cycles1};
 use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
+use sim_engine::Translator;
 use sim_engine_interpreter::Interpreter;
 use sim_isa_armv8m::descriptions::{Armv8mState, TABLES};
 use sim_isa_armv8m::{
@@ -279,6 +281,31 @@ type Run = fn(&Vector) -> Ran;
 fn interpreter(vector: &Vector) -> Ran {
     let mut core = core(vector);
     let end = Interpreter::new().run(&mut core);
+    if let Some(name) = exception(end, &core.state) {
+        return Ran::Exception(name);
+    }
+    let state = &core.state;
+    let mut regs = [0; 16];
+    for (r, slot) in regs.iter_mut().zip(REGISTERS) {
+        *r = state[slot];
+    }
+    regs[15] = state.pc();
+    Ran::Final {
+        regs,
+        xpsr: xpsr(state),
+        memory: core.address_space,
+    }
+}
+
+/// The vector on the translator, its instruction a block of its own: the state and memory of today's ISA, so the
+/// outcome reads as the interpreter's does. The UNPREDICTABLE cases resolve as the Cortex-M33's.
+fn translator(vector: &Vector) -> Ran {
+    let mut core = core(vector);
+    let isa = core
+        .isa
+        .with_unpredictable(sim_model_cortex_m::unpredictable::m33);
+    core.isa = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN);
+    let end = Translator::new().unwrap().run(&mut core);
     if let Some(name) = exception(end, &core.state) {
         return Ran::Exception(name);
     }
@@ -562,6 +589,43 @@ fn the_described_instructions_pass_their_vectors_on_the_reference_evaluator() {
             }
             *vectors.entry(name).or_default() += 1;
             if let Err(e) = check(&v, outcome, reference) {
+                failures.push(format!("{file} {} ({name}): {e}", v.name));
+            }
+        }
+    }
+    let mut report = String::new();
+    for failure in failures.iter().take(10) {
+        writeln!(report, "{failure}").unwrap();
+    }
+    assert!(
+        failures.is_empty(),
+        "{} vectors diverge; the first ones:\n{report}",
+        failures.len()
+    );
+    assert!(vectors.values().all(|&n| n > 0), "{vectors:?}");
+}
+
+/// The vectors of the described instructions that pass on today's interpreter, as the reference evaluator's test
+/// chooses them, pass on the translator, each instruction a block of its own; each described instruction has
+/// vectors.
+#[test]
+fn the_described_instructions_pass_their_vectors_on_the_translator() {
+    let mut vectors: BTreeMap<&str, usize> = TABLES
+        .instructions()
+        .iter()
+        .map(|entry| (entry.name(), 0))
+        .collect();
+    let mut failures = Vec::new();
+    for file in RUN {
+        for v in load(file) {
+            let Some(name) = described(&v) else { continue };
+            let overridden = overridden(file, &v);
+            let outcome = overridden.as_ref().unwrap_or(&v.outcome);
+            if check(&v, outcome, interpreter).is_err() {
+                continue;
+            }
+            *vectors.entry(name).or_default() += 1;
+            if let Err(e) = check(&v, outcome, translator) {
                 failures.push(format!("{file} {} ({name}): {e}", v.name));
             }
         }

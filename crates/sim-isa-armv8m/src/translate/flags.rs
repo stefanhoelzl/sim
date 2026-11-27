@@ -1,0 +1,331 @@
+//! The flags within a block: N, Z, C, and V each in EFLAGS (SF, ZF, CF, OF), in its state word, in both, or a
+//! constant; C normal or inverted in CF (after `sub` and `cmp`, CF is NOT C). A flag setter is the only code that
+//! changes EFLAGS through `x86!`; the emitter's own checks (memory, conditions from the state words) store the flags
+//! first. Every exit stores them all.
+
+use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
+
+use super::effects::Flags;
+use super::emitter::{Emitter, FlagScope, Rd, asm};
+use crate::Armv8mSlot;
+use crate::it::{Cond, Test};
+
+/// Where a flag's value is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Loc {
+    /// In its state word.
+    #[default]
+    Mem,
+    /// In EFLAGS only.
+    Host,
+    /// In both.
+    Both,
+    /// A constant, in neither.
+    Const(bool),
+}
+
+/// The flags' places, in the order N, Z, C, V, and whether CF holds NOT C.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tracker {
+    loc: [Loc; 4],
+    inverted: bool,
+}
+
+impl Tracker {
+    /// After an instruction that changes EFLAGS: what was there is gone, the state words hold it.
+    pub(super) fn forget_host(&mut self) {
+        for loc in &mut self.loc {
+            if matches!(loc, Loc::Host | Loc::Both) {
+                *loc = Loc::Mem;
+            }
+        }
+    }
+}
+
+/// Where a logic instruction's carry comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Carry {
+    /// C keeps its value.
+    Unchanged,
+    /// CF of the flag setter's code.
+    FromHost,
+}
+
+/// What a flag setter writes, and from where.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FlagKind {
+    /// N, Z, C, V of an `add`.
+    Add,
+    /// N, Z, C, V of a `sub` or `cmp`: CF is NOT C.
+    Sub,
+    /// N and Z from SF and ZF, C by `carry`; V keeps its value.
+    Logic {
+        /// Where C comes from.
+        carry: Carry,
+    },
+}
+
+impl FlagKind {
+    /// The flags it writes.
+    const fn written(self) -> Flags {
+        match self {
+            Self::Add | Self::Sub => Flags::ALL,
+            Self::Logic {
+                carry: Carry::FromHost,
+            } => Flags::N.or(Flags::Z).or(Flags::C),
+            Self::Logic {
+                carry: Carry::Unchanged,
+            } => Flags::N.or(Flags::Z),
+        }
+    }
+}
+
+/// The x86 condition code where a test holds; a jump takes it or its negation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cc {
+    E,
+    Ne,
+    B,
+    Ae,
+    S,
+    O,
+    A,
+    Ge,
+    G,
+}
+
+/// `ConditionHolds` of `test` for the flags N, Z, C, V [DDI0553 rB.z §E2.1.56 p.1945], before its inversion.
+pub(crate) const fn holds(test: Test, [n, z, c, v]: [bool; 4]) -> bool {
+    match test {
+        Test::Eq => z,
+        Test::Cs => c,
+        Test::Mi => n,
+        Test::Vs => v,
+        Test::Hi => c && !z,
+        Test::Ge => n == v,
+        Test::Gt => !z && n == v,
+    }
+}
+
+/// The flags a test reads.
+const fn reads(test: Test) -> Flags {
+    match test {
+        Test::Eq => Flags::Z,
+        Test::Cs => Flags::C,
+        Test::Mi => Flags::N,
+        Test::Vs => Flags::V,
+        Test::Hi => Flags::C.or(Flags::Z),
+        Test::Ge => Flags::N.or(Flags::V),
+        Test::Gt => Flags::N.or(Flags::Z).or(Flags::V),
+    }
+}
+
+impl Emitter {
+    /// The state word of flag `i`, N, Z, C, V.
+    fn flag_word(&self, i: usize) -> i32 {
+        let slot = [Armv8mSlot::N, Armv8mSlot::Z, Armv8mSlot::C, Armv8mSlot::V][i];
+        self.out.word(slot as usize)
+    }
+
+    /// Flag `i` into its state word, if it isn't there.
+    fn store_flag(&mut self, i: usize) {
+        let at = self.flag_word(i);
+        match (self.flags.loc[i], i, self.flags.inverted) {
+            (Loc::Host, 0, _) => asm!(self; sets BYTE [r14 + at]),
+            (Loc::Host, 1, _) => asm!(self; setz BYTE [r14 + at]),
+            (Loc::Host, 2, true) => asm!(self; setnc BYTE [r14 + at]),
+            (Loc::Host, 2, false) => asm!(self; setc BYTE [r14 + at]),
+            (Loc::Host, _, _) => asm!(self; seto BYTE [r14 + at]),
+            (Loc::Const(b), _, _) => asm!(self; mov DWORD [r14 + at], i32::from(b)),
+            (Loc::Mem | Loc::Both, _, _) => return,
+        }
+        self.flags.loc[i] = match self.flags.loc[i] {
+            Loc::Host => Loc::Both,
+            _ => Loc::Mem,
+        };
+    }
+
+    /// Every flag in its state word.
+    pub(super) fn store_all(&mut self) {
+        for i in 0..4 {
+            self.store_flag(i);
+        }
+    }
+
+    /// Before the emitter's own code that changes EFLAGS: the flags only there go to their words.
+    pub(super) fn clobber(&mut self) {
+        for i in 0..4 {
+            if self.flags.loc[i] == Loc::Host {
+                self.store_flag(i);
+            }
+        }
+        self.flags.forget_host();
+    }
+
+    /// Writes the flags of `kind` with the code `f` writes: the only place where `x86!` may change EFLAGS. Before
+    /// it, the flags the kind keeps go to their words.
+    pub(crate) fn set_flags(&mut self, kind: FlagKind, f: impl FnOnce(&mut FlagScope<'_>)) {
+        self.before_flags(kind);
+        f(&mut FlagScope(self));
+        self.after_flags(kind);
+    }
+
+    /// The constant flags of a move of a constant: N and Z, and C unless `c` is `None`; V kept. No code.
+    pub(crate) fn set_constant_flags(&mut self, n: bool, z: bool, c: Option<bool>) {
+        let written = Flags::N
+            .or(Flags::Z)
+            .or(if c.is_some() { Flags::C } else { Flags::NONE });
+        self.note_writes(written);
+        self.flags.loc[0] = Loc::Const(n);
+        self.flags.loc[1] = Loc::Const(z);
+        if let Some(c) = c {
+            self.flags.loc[2] = Loc::Const(c);
+        }
+    }
+
+    /// Before a flag setter of `kind`: the flags it keeps that are only in EFLAGS go to their words.
+    fn before_flags(&mut self, kind: FlagKind) {
+        let written = kind.written();
+        self.note_writes(written);
+        for (i, flag) in Flags::EACH.into_iter().enumerate() {
+            if !written.contains(flag) && self.flags.loc[i] == Loc::Host {
+                self.store_flag(i);
+            }
+        }
+    }
+
+    /// After a flag setter of `kind`: the flags it wrote in EFLAGS, the others in their words.
+    fn after_flags(&mut self, kind: FlagKind) {
+        let written = kind.written();
+        for (i, flag) in Flags::EACH.into_iter().enumerate() {
+            if written.contains(flag) {
+                self.flags.loc[i] = Loc::Host;
+            } else if matches!(self.flags.loc[i], Loc::Host | Loc::Both) {
+                self.flags.loc[i] = Loc::Mem;
+            }
+        }
+        if written.contains(Flags::C) {
+            self.flags.inverted = kind == FlagKind::Sub;
+        }
+    }
+
+    /// APSR.C, 0 or 1, in a scratch register.
+    pub(crate) fn carry(&mut self) -> Rd {
+        let s = self.scratch();
+        self.carry_into(s);
+        s
+    }
+
+    /// APSR.C, 0 or 1, into the scratch register `s`.
+    pub(crate) fn carry_into(&mut self, s: Rd) {
+        self.note_reads(Flags::C);
+        match (self.flags.loc[2], self.flags.inverted) {
+            (Loc::Host, true) => asm!(self; setnc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
+            (Loc::Host, false) => asm!(self; setc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
+            (Loc::Const(b), _) => asm!(self; mov Rd(s.id()), i32::from(b)),
+            (Loc::Mem | Loc::Both, _) => {
+                let at = self.flag_word(2);
+                asm!(self; mov Rd(s.id()), DWORD [r14 + at]);
+            }
+        }
+    }
+
+    /// Jumps to `label` unless `test`, inverted if `inverted`, holds.
+    pub(super) fn jump_unless(&mut self, test: Test, inverted: bool, label: DynamicLabel) {
+        let need = reads(test);
+        self.note_reads(need);
+        let each = Flags::EACH
+            .into_iter()
+            .enumerate()
+            .filter(|&(_, f)| need.contains(f));
+        let locs: Vec<Loc> = each.map(|(i, _)| self.flags.loc[i]).collect();
+        if locs.iter().all(|l| matches!(l, Loc::Const(_))) {
+            let k = self.flags.loc.map(|l| l == Loc::Const(true));
+            if holds(test, k) == inverted {
+                asm!(self; jmp =>label);
+            }
+        } else if locs.iter().all(|l| matches!(l, Loc::Host | Loc::Both)) {
+            let cc = self.host_cc(test);
+            self.jump_if(cc, inverted, label);
+        } else {
+            self.store_all();
+            self.test_words(test, inverted, label);
+            self.flags.forget_host();
+        }
+    }
+
+    /// The condition code where `test` holds of EFLAGS; HI needs C inverted, which a `cmc` makes.
+    fn host_cc(&mut self, test: Test) -> Cc {
+        match test {
+            Test::Eq => Cc::E,
+            Test::Cs if self.flags.inverted => Cc::Ae,
+            Test::Cs => Cc::B,
+            Test::Mi => Cc::S,
+            Test::Vs => Cc::O,
+            Test::Hi => {
+                if !self.flags.inverted {
+                    asm!(self; cmc);
+                    self.flags.inverted = true;
+                }
+                Cc::A
+            }
+            Test::Ge => Cc::Ge,
+            Test::Gt => Cc::G,
+        }
+    }
+
+    /// Jumps to `label` unless `test`, inverted if `inverted`, holds of the state words. Clobbers rax, rcx.
+    fn test_words(&mut self, test: Test, inverted: bool, label: DynamicLabel) {
+        let [n, z, c, v] = [0, 1, 2, 3].map(|i| self.flag_word(i));
+        // Each sets ZF where the test fails (one flag, HI) or holds (GE, GT).
+        let cc = match test {
+            Test::Eq | Test::Cs | Test::Mi | Test::Vs => {
+                let at = [z, c, n, v][test as usize];
+                asm!(self; cmp DWORD [r14 + at], 0);
+                Cc::Ne
+            }
+            Test::Hi => {
+                asm!(self
+                    ; mov eax, DWORD [r14 + c]
+                    ; mov ecx, DWORD [r14 + z]
+                    ; xor ecx, 1
+                    ; and eax, ecx
+                );
+                Cc::Ne
+            }
+            Test::Ge | Test::Gt => {
+                asm!(self ; mov eax, DWORD [r14 + n] ; xor eax, DWORD [r14 + v]);
+                if test == Test::Gt {
+                    asm!(self; or eax, DWORD [r14 + z]);
+                }
+                Cc::E
+            }
+        };
+        self.jump_if(cc, inverted, label);
+    }
+
+    /// Jumps to `label` where the test whose code is `cc` holds (`holds`) or fails (`!holds`).
+    fn jump_if(&mut self, cc: Cc, holds: bool, label: DynamicLabel) {
+        match (cc, holds) {
+            (Cc::E, true) | (Cc::Ne, false) => asm!(self; je =>label),
+            (Cc::E, false) | (Cc::Ne, true) => asm!(self; jne =>label),
+            (Cc::B, true) | (Cc::Ae, false) => asm!(self; jb =>label),
+            (Cc::B, false) | (Cc::Ae, true) => asm!(self; jae =>label),
+            (Cc::S, true) => asm!(self; js =>label),
+            (Cc::S, false) => asm!(self; jns =>label),
+            (Cc::O, true) => asm!(self; jo =>label),
+            (Cc::O, false) => asm!(self; jno =>label),
+            (Cc::A, true) => asm!(self; ja =>label),
+            (Cc::A, false) => asm!(self; jbe =>label),
+            (Cc::Ge, true) => asm!(self; jge =>label),
+            (Cc::Ge, false) => asm!(self; jl =>label),
+            (Cc::G, true) => asm!(self; jg =>label),
+            (Cc::G, false) => asm!(self; jle =>label),
+        }
+    }
+}
+
+/// The flags the test of `cond` reads; none for AL.
+pub(crate) fn cond_reads(cond: Cond) -> Flags {
+    cond.test().map_or(Flags::NONE, reads)
+}

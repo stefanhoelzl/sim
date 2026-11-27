@@ -124,14 +124,9 @@ const CASES: &[(&[u16], Decode)] = &[
     (&[0xEA4F, 0x1D01], Unpredictable), // MOV (register) T3 LSL #4 to r13
     (&[0xFB01, 0xFD02], Unpredictable), // MUL T2 to r13
     (&[0xF851, 0x2A04], Undefined),     // LDR (immediate) T4, P and W 0
-    (&[0xF851, 0x1F04], Unpredictable), // LDR (immediate) T4, writeback to the loaded register
     (&[0xF841, 0x2A04], Undefined),     // STR (immediate) T4, P and W 0
-    (&[0xF841, 0x1F04], Unpredictable), // STR (immediate) T4, writeback of the stored register
-    (&[0xC900], Unpredictable),         // LDM T1 of no register
     (&[0xE89F, 0x0006], Unpredictable), // LDM T2 from the pc
-    (&[0xBC00], Unpredictable),         // POP of no register
     (&[0xE90F, 0x0006], Unpredictable), // STMDB T1 to the pc
-    (&[0xB400], Unpredictable),         // PUSH of no register
     (&[0xF8DF, 0x2004], Undefined),     // LDR (immediate) T3 from the pc: a SEE of LDR (literal)
     (&[0xF101, 0x1200], Unpredictable), // ADD (immediate) T3 of an UNPREDICTABLE constant
     (&[0xF101, 0x0F01], Unpredictable), // ADD (immediate) T3 to the pc without S
@@ -159,8 +154,6 @@ const CASES: &[(&[u16], Decode)] = &[
     (&[0xF84F, 0x2C04], Undefined),     // STR (immediate) T4 to the pc
     (&[0xF841, 0xFC04], Unpredictable), // STR (immediate) T4 of the pc
     (&[0x4778], Unpredictable),         // BX of the pc
-    (&[0xE891, 0x0002], Unpredictable), // LDM T2 of one register
-    (&[0xE901, 0x0002], Unpredictable), // STMDB T1 of one register
     (&[0xBFE3], Unpredictable),         // IT AL of two instructions
 ];
 

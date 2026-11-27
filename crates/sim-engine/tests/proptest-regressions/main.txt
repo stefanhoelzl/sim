@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f8d818a5e9fd0feebec26b3192a4b7fd4a18c62e3726c34b2b29dc786e1ab2d7 # shrinks to case = Case { code: [7168], registers: [(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], flags: [false, false, false, false], cap: 1 }, cuts = []
+cc 2f1496b88d74766059c24ae0d6a96c50e145d5d790f2bd970618b3dfe6739415 # shrinks to case = Case { code: [7168], registers: [(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], flags: [false, false, false, false], cap: 1 }
+cc 7de5163825670e51b8820e29b1fcc061d6435dd9781bc74423e419cc7f8aa7b5 # shrinks to case = Case { code: [48897, 59579, 34816, 17920, 17920, 17920], registers: [(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], flags: [false, false, false, false], cap: 1 }

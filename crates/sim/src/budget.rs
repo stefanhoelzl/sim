@@ -37,6 +37,12 @@ impl CycleBudget {
         self.now
     }
 
+    /// The deadline of the run.
+    #[must_use]
+    pub const fn deadline(&self) -> CycleAt {
+        self.deadline
+    }
+
     /// Whether an instruction may start: `now()` is before the deadline.
     #[must_use]
     pub fn has_time(&self) -> bool {

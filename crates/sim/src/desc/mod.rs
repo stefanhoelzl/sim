@@ -102,12 +102,13 @@ mod isa;
 mod ops;
 mod state;
 mod tables;
+mod translation;
 mod value;
 
 pub use decode::{Decode, Decoded, InstructionEntry};
 pub use ir::Ir;
 pub use isa::{Instruction, Isa};
-pub use sim_macros::{CoreState, encoding, instruction, ir};
+pub use sim_macros::{CoreState, encoding, instruction, ir, x86};
 pub use state::{CoreState, RegisterFile, RegisterIndex, Slot};
 pub use value::{Arithmetic, Bits, Bool, IrType, Logic, Reg, RegNotPc, Word};
 
@@ -124,4 +125,5 @@ pub mod __private {
     pub use super::tables::{
         Group, HALFWORDS, MAX_ENCODINGS, MAX_GROUPS, Plan, SPAN, Tables, Wide, table16,
     };
+    pub use super::translation::{Lowered, Lowering, Translation};
 }
