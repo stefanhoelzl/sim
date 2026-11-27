@@ -172,6 +172,11 @@ R80, which apply beyond this milestone).
   [DDI0553 §E2.1.125 p.1976], where today's lowering loads first (lower/mem.rs:198-215); the lockstep test
   compares the state before an exclusive store where the two executors differ there, as today's interpreter's
   known difference, which feature 5's deletion of the lockstep test removes.
+- L22 (feature 4, diff read 1 and 3): the L21 lockstep exception narrowed to the two known differences (a read
+  fault, not unaligned, against the translator's write fault or failed store), since the lead's ec9792a26 excused
+  every difference at an exclusive store; MSR writing GE without the DSP extension [DDI0553 §C2.4.126 p.762] a
+  named UNPREDICTABLE case, resolved as Execute (GE untouched) in the M33 table, which 100230 doesn't name and the
+  M33, having the extension, never reaches.
 
 ## Open
 None.
