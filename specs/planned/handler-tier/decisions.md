@@ -163,6 +163,11 @@ R80, which apply beyond this milestone).
   p.762]; today's interpreter ignores `dsp`, so the lockstep test compares with GE masked out where `dsp` is false.
 - L19 (feature 4, R77.1, design read 1): no `exit_sync`; a stop at the next instruction is `exit_raise` with the
   next pc, which already ends a run with `RunEnd::Sync`.
+- L20 (feature 4, phase 1): accepted deviations: "Reserved hint" a description of its own [DDI0553 §C2.2.9.4
+  p.486, §C2.3.4.1 p.511, §C2.3.7.13 p.521], without L1 vectors; L18 through the generator (GE 0 and no
+  GE-writing MSR without `dsp`), since masking can't cover an MRS reading GE; MRS and MSR read the `dsp` option
+  through a crate-internal accessor, the only emitter-side reader, since GE is the one part of a Main Extension
+  instruction the DSP extension changes. The lead committed the edits of other authors' tests (4e13ded6d).
 
 ## Open
 None.
