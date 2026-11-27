@@ -11,11 +11,18 @@ mod branch;
 mod control;
 mod data;
 mod dsp;
+mod dsp_multiply;
 mod emit;
 mod helpers;
+mod hints;
 mod logic;
 mod memory;
 mod multiply;
+mod packing;
+mod saturate;
+mod simd;
+mod sync;
+mod system;
 #[cfg(test)]
 mod tests;
 
@@ -37,7 +44,7 @@ macro_rules! described {
 }
 
 /// The number of described instructions.
-const COUNT: usize = 105;
+const COUNT: usize = 218;
 
 /// Every described instruction: its entry, which [`Isa::INSTRUCTIONS`] lists, and its encodings' lowerings, which the
 /// translator decodes through; one list, so the two stay in one order.
@@ -109,6 +116,119 @@ pub(crate) const DESCRIBED: [(&InstructionEntry<Armv8m>, &[Lowering]); COUNT] = 
     dsp::Uxtah,
     dsp::Sxtab,
     dsp::Sxtah,
+    dsp_multiply::Smulwy,
+    dsp_multiply::Smlawy,
+    dsp_multiply::Smuad,
+    dsp_multiply::Smusd,
+    dsp_multiply::Smlad,
+    dsp_multiply::Smlsd,
+    dsp_multiply::Smmul,
+    dsp_multiply::Smmla,
+    dsp_multiply::Smmls,
+    dsp_multiply::Smlalxy,
+    dsp_multiply::Smlald,
+    dsp_multiply::Smlsld,
+    dsp_multiply::Umaal,
+    simd::Usad8,
+    simd::Usada8,
+    saturate::Ssat16,
+    saturate::Usat16,
+    saturate::Qadd,
+    saturate::Qsub,
+    saturate::Qdadd,
+    saturate::Qdsub,
+    simd::Sadd8,
+    simd::Sadd16,
+    simd::Ssub8,
+    simd::Ssub16,
+    simd::Sasx,
+    simd::Ssax,
+    simd::Qadd8,
+    simd::Qadd16,
+    simd::Qsub8,
+    simd::Qsub16,
+    simd::Qasx,
+    simd::Qsax,
+    simd::Shadd8,
+    simd::Shadd16,
+    simd::Shsub8,
+    simd::Shsub16,
+    simd::Shasx,
+    simd::Shsax,
+    simd::Uadd8,
+    simd::Uadd16,
+    simd::Usub8,
+    simd::Usub16,
+    simd::Uasx,
+    simd::Usax,
+    simd::Uqadd8,
+    simd::Uqadd16,
+    simd::Uqsub8,
+    simd::Uqsub16,
+    simd::Uqasx,
+    simd::Uqsax,
+    simd::Uhadd8,
+    simd::Uhadd16,
+    simd::Uhsub8,
+    simd::Uhsub16,
+    simd::Uhasx,
+    simd::Uhsax,
+    simd::Sel,
+    packing::Pkh,
+    packing::Sxtb16,
+    packing::Uxtb16,
+    packing::Sxtab16,
+    packing::Uxtab16,
+    saturate::Ssat,
+    saturate::Usat,
+    sync::Ldrex,
+    sync::Ldrexb,
+    sync::Ldrexh,
+    sync::Strex,
+    sync::Strexb,
+    sync::Strexh,
+    sync::Clrex,
+    sync::Lda,
+    sync::Ldab,
+    sync::Ldah,
+    sync::Stl,
+    sync::Stlb,
+    sync::Stlh,
+    sync::Ldaex,
+    sync::Ldaexb,
+    sync::Ldaexh,
+    sync::Stlex,
+    sync::Stlexb,
+    sync::Stlexh,
+    memory::Ldrt,
+    memory::Strt,
+    memory::Ldrbt,
+    memory::Strbt,
+    memory::Ldrht,
+    memory::Strht,
+    memory::Ldrsbt,
+    memory::Ldrsht,
+    memory::PldLit,
+    memory::PldImm,
+    memory::PldReg,
+    memory::PliImm,
+    memory::PliReg,
+    memory::ReservedHint,
+    system::Mrs,
+    system::Msr,
+    system::Cps,
+    hints::Dmb,
+    hints::Dsb,
+    hints::Isb,
+    hints::Csdb,
+    hints::Ssbb,
+    hints::Pssbb,
+    system::Svc,
+    hints::Yield,
+    system::Sev,
+    system::Wfe,
+    system::Wfi,
+    system::Nocp,
     memory::LdrImm,
     memory::LdrLit,
     memory::LdrReg,
@@ -209,6 +329,11 @@ static TABLE16: [u16; HALFWORDS] = table16(Armv8m::INSTRUCTIONS);
 const PLAN: Plan = Plan::new(Armv8m::INSTRUCTIONS);
 static FIRST: [u16; PLAN.span()] = PLAN.first();
 static GROUPS: [Group; PLAN.group_count()] = PLAN.groups();
+#[expect(
+    long_running_const_eval,
+    reason = "the pool of the 32-bit tables is computed at compile time: with the rest of the instructions its \
+              evaluation passes the lint's step count, a second or two, not a loop"
+)]
 static POOL: [u16; PLAN.pool_len()] = PLAN.pool(Armv8m::INSTRUCTIONS);
 
 /// The decoder of the described instructions.

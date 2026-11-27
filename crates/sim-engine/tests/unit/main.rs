@@ -252,9 +252,10 @@ fn an_interworking_branch_to_epsr_t_clear_raises_invstate_at_its_target() {
 
 #[test]
 fn an_undescribed_instruction_raises_undefined_at_its_address() {
-    // MOVS r0, #1; CPSIE i (T1, §C2.4.43), which no description describes yet.
+    // MOVS r0, #1; 0xB650, an unallocated encoding of the miscellaneous 16-bit space (op0 0110 but op2 0, not CPS,
+    // §C2.2.9 p.485), which no description describes.
     let mut translator = Translator::new().unwrap();
-    let mut core = core(&[0x2001, 0xB662], &[]);
+    let mut core = core(&[0x2001, 0xB650], &[]);
     assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
     assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
     assert_eq!((core.state.pc(), core.state[S::R0]), (CODE + 2, 1));

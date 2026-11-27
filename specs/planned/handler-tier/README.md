@@ -1,6 +1,6 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
-Status: in progress (R74, R75, R76, R80): features 1 to 3 done; redesigned by R76. Builds on
+Status: in progress (R74, R75, R76, R80): features 1 to 4 done; redesigned by R76. Builds on
 [cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](spikes/direct.md),
 [spikes/descriptions.md](spikes/descriptions.md).
 
@@ -65,7 +65,7 @@ code; a per-block register map.
 | 1 | [The description language](descriptions.md): `#[instruction]`, `#[encoding]`, the decode tables, sixteen instructions; also the description IR, which R76 drops | the conformance cases and the sixteen instructions' L1 vectors on the reference evaluator | done |
 | 2 | [The translator core](translator.md): `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | done |
 | 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers; the description IR deleted (R80) | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors || done |
-| 4 | [The rest of the instructions](rest-instructions.md), by class: A, DSP and SIMD; B, synchronization and unprivileged accesses; C, system instructions and hints | each class's L1 vectors | |
+| 4 | [The rest of the instructions](rest-instructions.md), by class: A, DSP and SIMD; B, synchronization and unprivileged accesses; C, system instructions and hints | each class's L1 vectors || done |
 | 5 | The switch: `CortexM` runs the translator; the interpreter, the old decoders and lowering, and `sim::ir` deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
 
 Feature 4's classes share edited places, so one author writes them in order (L17).
@@ -97,3 +97,9 @@ Feature 3, from 2026-11-27 11:49 to 14:36 UTC (tools/session-timing.py): lead 2.
 wall clock and 1.9 h of tools and model (two phases, the R80 deletion, one fix round), and the diff read, 0.2 h;
 the design read ran before the window. `./x gate` 46 s. 105 instructions (183 encodings) described and translated;
 product code +5 894 / -5 830 lines and tests +1 625 / -3 162, the description IR's deletion included.
+
+Feature 4, from 2026-11-27 14:52 to 16:20 UTC (tools/session-timing.py): lead 1.5 h wall clock; one author, 1.5 h
+wall clock and 1.0 h of tools and model (two phases, three classes in order, one fix round), and the diff read,
+0.2 h; the design read ran before the window. `./x gate` 111 s. 218 instructions (309 encodings) described and translated, every word today's
+decoder decodes named; product code +3 513 / -65 lines, tests +1 582 / -46; the lockstep and slicing properties pass at
+20 000 cases.

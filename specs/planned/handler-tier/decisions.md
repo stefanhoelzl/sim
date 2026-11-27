@@ -4,11 +4,11 @@ R74 and on, numbered in the project's sequence ([the decision log](../../decisio
 R80, which apply beyond this milestone).
 
 ## Current state (read this first after a compaction)
-- Features 1 to 3 are done (feature 3: 7ddd3af0e). Feature 4 (the rest of the instructions,
-  [rest-instructions.md](rest-instructions.md), uncommitted draft) is agreed; one author writes classes A, B, C in
-  order (L17), in a worktree on branch `feature4` (squash from it). Lesson from feature 3: an author's work is on the branch its brief names (`git checkout -B
-  <name>`), not on its worktree's own branch; squash from that branch. The lead runs features 4 and 5 unsupervised
-  (R77, R78); its decisions go under "Lead decisions under R77".
+- Features 1 to 4 are done. Feature 5 (the switch: `CortexM` runs the translator; the interpreter, the old decoders
+  and lowering, `sim::ir`, and the lockstep test deleted; the speed baseline written anew) is next: its note, its
+  design read, one author. Lessons: an author works on the branch its brief names (`git checkout -B <name>`); copy
+  every commit hash from git's output. The lead runs feature 5 unsupervised (R77, R78); its decisions go under
+  "Lead decisions under R77".
 
 ## Decisions
 - R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an

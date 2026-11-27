@@ -12,7 +12,8 @@
 //! runs, the states before the raise are compared. A BKPT's `RunEnd::Breakpoint` is resolved as the core model
 //! resolves it, `DebugEvent` without halting debug, which is what today's lowering writes. The memory has a
 //! read-only code region, the RAM, a small region the fast paths don't cover, and unmapped addresses; the registers
-//! point into them or hold random values.
+//! point into them or hold random values. The start state also draws Q, GE, the local monitor, the event register,
+//! CONTROL, IPSR (Thread and Handler mode), PRIMASK, BASEPRI, and FAULTMASK.
 
 #![expect(
     clippy::unwrap_used,
@@ -23,7 +24,7 @@ use core::num::NonZeroUsize;
 
 use proptest::prelude::*;
 use sim::desc::Isa as _;
-use sim::memory::{Access, AddressSpace, AddressSpaceBuilder, Width};
+use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind, Width};
 use sim::time::{CycleAt, Cycles1};
 use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
 use sim_engine::Translator;
@@ -85,14 +86,84 @@ fn isa_with(dsp: bool) -> Armv8m {
 }
 
 /// The DSP instructions the translator describes, which raise UNDEFINSTR without the extension.
-const DSP: [&str; 6] = [
+const DSP: [&str; 69] = [
     "SMULBB, SMULBT, SMULTB, SMULTT",
     "SMLABB, SMLABT, SMLATB, SMLATT",
     "UXTAB",
     "UXTAH",
     "SXTAB",
     "SXTAH",
+    "SMULWB, SMULWT",
+    "SMLAWB, SMLAWT",
+    "SMUAD, SMUADX",
+    "SMUSD, SMUSDX",
+    "SMLAD, SMLADX",
+    "SMLSD, SMLSDX",
+    "SMMUL, SMMULR",
+    "SMMLA, SMMLAR",
+    "SMMLS, SMMLSR",
+    "SMLALBB, SMLALBT, SMLALTB, SMLALTT",
+    "SMLALD, SMLALDX",
+    "SMLSLD, SMLSLDX",
+    "UMAAL",
+    "USAD8",
+    "USADA8",
+    "SSAT16",
+    "USAT16",
+    "QADD",
+    "QSUB",
+    "QDADD",
+    "QDSUB",
+    "SADD8",
+    "SADD16",
+    "SSUB8",
+    "SSUB16",
+    "SASX",
+    "SSAX",
+    "QADD8",
+    "QADD16",
+    "QSUB8",
+    "QSUB16",
+    "QASX",
+    "QSAX",
+    "SHADD8",
+    "SHADD16",
+    "SHSUB8",
+    "SHSUB16",
+    "SHASX",
+    "SHSAX",
+    "UADD8",
+    "UADD16",
+    "USUB8",
+    "USUB16",
+    "UASX",
+    "USAX",
+    "UQADD8",
+    "UQADD16",
+    "UQSUB8",
+    "UQSUB16",
+    "UQASX",
+    "UQSAX",
+    "UHADD8",
+    "UHADD16",
+    "UHSUB8",
+    "UHSUB16",
+    "UHASX",
+    "UHSAX",
+    "SEL",
+    "PKHBT, PKHTB",
+    "SXTB16",
+    "UXTB16",
+    "SXTAB16",
+    "UXTAB16",
 ];
+
+/// Whether `halfwords` are an MSR that writes GE (mask\[0\], hw2 bit 10), which the translator does only with the DSP
+/// extension [DDI0553 rB.z §C2.4.126 p.762] and today's interpreter does always: without the extension the generator
+/// keeps none, and GE stays 0, so that no MRS reads a GE the two differ in (L18).
+fn writes_ge(halfwords: &[u16]) -> bool {
+    described(halfwords) == Some("MSR (register)") && halfwords[1] & 1 << 10 != 0
+}
 
 /// An encoding of the tables: its instruction's name, its name, its pattern's mask, value, and width.
 #[derive(Clone, Copy, Debug)]
@@ -168,7 +239,7 @@ fn word(form: &Form, bits: u32) -> u32 {
 /// instruction among them, those UNPREDICTABLE there too, which the Cortex-M33's resolutions and today's decoder
 /// treat alike. Without the DSP extension (`dsp` false) an IT block holds no DSP instruction: whose condition fails,
 /// the translator takes the exception's cycles for it (benchmark-instructions.md, "The block code"), which the
-/// interpreter doesn't.
+/// interpreter doesn't; nor does a program hold an MSR that writes GE ([`writes_ge`]).
 fn program(forms: &[Form], draws: &[(usize, u32)], dsp: bool) -> Vec<u16> {
     let mut code = Vec::new();
     let mut it_left = 0_u32;
@@ -176,7 +247,9 @@ fn program(forms: &[Form], draws: &[(usize, u32)], dsp: bool) -> Vec<u16> {
         let form = &forms[pick % forms.len()];
         let w = word(form, bits);
         let hw = halfwords(w, form.wide);
-        let keep = agreed(&hw) && (dsp || it_left == 0 || !DSP.contains(&form.instruction));
+        let keep = agreed(&hw)
+            && (dsp || it_left == 0 || !DSP.contains(&form.instruction))
+            && (dsp || !writes_ge(&hw));
         let hw = if keep { hw } else { vec![FILLER] };
         it_left = it_left.saturating_sub(1);
         // The word decodes as the drawn form's instruction or as a more specific one (IT of mask 0 is NOP).
@@ -225,6 +298,53 @@ struct Case {
     flags: [bool; 4],
     cap: usize,
     dsp: bool,
+    system: System,
+}
+
+/// The start of the state beyond the registers and the flags, as slot words: Q, GE, the local monitor, the event register,
+/// CONTROL (nPRIV and SPSEL), IPSR (Thread mode, or Handler mode at a priority of -2, -1, or above), the masks, and
+/// the inactive stack pointer.
+#[derive(Clone, Copy, Debug)]
+struct System {
+    q: u32,
+    ge: u32,
+    exclusive: u32,
+    event: u32,
+    control: u32,
+    ipsr: u32,
+    primask: u32,
+    basepri: u8,
+    faultmask: u32,
+}
+
+/// IPSR's starts: Thread mode, NMI (2), `HardFault` (3), `SVCall` (11), and an interrupt (16).
+const IPSR: [u32; 6] = [0, 0, 2, 3, 11, 16];
+
+fn system() -> impl Strategy<Value = System> {
+    (
+        0..2_u32,
+        0..16_u32,
+        0..2_u32,
+        0..2_u32,
+        0..4_u32,
+        prop::sample::select(&IPSR[..]),
+        0..2_u32,
+        any::<u8>(),
+        0..2_u32,
+    )
+        .prop_map(
+            |(q, ge, exclusive, event, control, ipsr, primask, basepri, faultmask)| System {
+                q,
+                ge,
+                exclusive,
+                event,
+                control,
+                ipsr,
+                primask,
+                basepri,
+                faultmask,
+            },
+        )
 }
 
 fn case() -> impl Strategy<Value = Case> {
@@ -234,13 +354,15 @@ fn case() -> impl Strategy<Value = Case> {
         any::<[bool; 4]>(),
         1..=48_usize,
         any::<bool>(),
+        system(),
     )
-        .prop_map(|(draws, registers, flags, cap, dsp)| Case {
+        .prop_map(|(draws, registers, flags, cap, dsp, system)| Case {
             code: program(&forms(), &draws, dsp),
             registers,
             flags,
             cap,
             dsp,
+            system,
         })
 }
 
@@ -274,12 +396,28 @@ fn core(case: &Case) -> Core<Armv8m> {
     }
     state[S::T] = 1;
     state.set_pc(CODE);
+    set_system(&mut state, case.system, case.dsp);
     Core {
         isa: isa(),
         state,
         address_space: memory(&case.code),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
+}
+
+/// The system registers of `system` in `state`: GE only with the DSP extension (`dsp`), else 0 ([`writes_ge`]);
+/// BASEPRI's implemented bits, four; the inactive stack pointer in the RAM's last quarter.
+fn set_system(state: &mut CoreState<S>, system: System, dsp: bool) {
+    state[S::Q] = system.q;
+    state[S::Ge] = if dsp { system.ge } else { 0 };
+    state[S::Exclusive] = system.exclusive;
+    state[S::Event] = system.event;
+    state[S::Control] = system.control;
+    state[S::Ipsr] = system.ipsr;
+    state[S::Primask] = system.primask;
+    state[S::Basepri] = u32::from(system.basepri & 0xF0);
+    state[S::Faultmask] = system.faultmask;
+    state[S::OtherSp] = RAM + 3 * RAM_SIZE / 4;
 }
 
 /// The first difference between the translator's core and the interpreter's after block `block`.
@@ -346,16 +484,22 @@ fn resolved(end: RunEnd, ours: &mut Core<Armv8m>) -> RunEnd {
 
 /// After the translator raised UNDEFINSTR at an undescribed instruction in block `block`, which today's interpreter
 /// runs, the comparison ends with the states before the raise: the interpreter's from `reference`, the core at the
-/// block's start, run to the raise's start, and the translator's without the raise.
+/// block's start, run to the raise's start, and the translator's without the raise. Where the interpreter faults at
+/// an exclusive store on the way, the comparison is [`before_exclusive_store`]'s, from the translator's block start
+/// `restart`.
 fn before_undescribed(
     block: usize,
     ours: &Core<Armv8m>,
     mut reference: Core<Armv8m>,
     interpreter: &mut Interpreter<Armv8m>,
+    restart: (Core<Armv8m>, bool),
 ) -> Result<(), String> {
     let start = ours.budget.now().get() - EXCEPTION;
     reference.budget.set_deadline(CycleAt::new(start));
-    interpreter.run(&mut reference);
+    let reference_end = interpreter.run(&mut reference);
+    if let Some(at) = excused(&reference, reference_end) {
+        return before_exclusive_store(block, restart, &reference, at);
+    }
     if reference.budget.now() != CycleAt::new(start) {
         return Err(format!(
             "block {block}: the raise at {:#x} starts at cycle {start}, the interpreter's boundary {:?}",
@@ -369,6 +513,103 @@ fn before_undescribed(
     difference(block, &raised, &reference).map_or(Ok(()), Err)
 }
 
+/// The exclusive stores, where today's interpreter differs from DDI0553 (L21): it loads from the address before it
+/// tests the monitor (lower/mem.rs, `store_exclusive`), so it faults, as a read, at an unmapped address with the
+/// monitor open, where `ExclusiveMonitorsPass` accesses nothing and fails the store [DDI0553 rB.z §E2.1.125
+/// p.1976], and reads where the store faults as a write. Feature 5 deletes this with the lockstep test.
+const EXCLUSIVE_STORES: [&str; 6] = ["STREX", "STREXB", "STREXH", "STLEX", "STLEXB", "STLEXH"];
+
+/// The status register of the exclusive store at `pc` of `core`'s memory, if one is there: Rd is `hw2[11:8]` of
+/// STREX [DDI0553 rB.z §C2.4.230 p.924], `hw2[3:0]` of the others [DDI0553 rB.z §C2.4.231 p.926].
+fn exclusive_store(core: &Core<Armv8m>, pc: u32) -> Option<S> {
+    let halfword = |addr: u32| {
+        core.address_space
+            .read(addr, Width::W16, sim::memory::Align::Any)
+            .ok()
+            .and_then(|h| u16::try_from(h).ok())
+    };
+    let words: Vec<u16> = [halfword(pc), halfword(pc.wrapping_add(2))]
+        .into_iter()
+        .flatten()
+        .collect();
+    let name = (words.len() == 2)
+        .then(|| described(&words))
+        .flatten()
+        .filter(|name| EXCLUSIVE_STORES.contains(name))?;
+    let d = if name == "STREX" {
+        words[1] >> 8 & 0xF
+    } else {
+        words[1] & 0xF
+    };
+    // Rd is never 13 or 15, which the decoding rejects: R0 to R12 and LR are the registers in a case's order.
+    REGISTERS.get(usize::from(d.min(13))).copied()
+}
+
+/// The fault of the interpreter's run that L21 excuses: a read at an exclusive store that isn't UNALIGNED, the load
+/// today's interpreter does before the monitor; its pc, the store's status register, and the fault. Any other run
+/// is compared as it ends, an unaligned exclusive store's too.
+fn excused(reference: &Core<Armv8m>, end: RunEnd) -> Option<(u32, S, Fault)> {
+    let RunEnd::Fault { pc, fault } = end else {
+        return None;
+    };
+    let read = fault.access == AccessKind::Read && fault.kind != FaultKind::Unaligned;
+    let status = exclusive_store(reference, pc).filter(|_| read)?;
+    Some((pc, status, fault))
+}
+
+/// Whether the two runs end at the same UNALIGNED fault of an exclusive store, the same pc and address, but for
+/// the access: the translator's the store's write, the interpreter's its read before the monitor (L21). The states
+/// are compared as for any other end.
+fn unaligned_alike(reference: &Core<Armv8m>, ours: RunEnd, theirs: RunEnd) -> bool {
+    match (ours, theirs) {
+        (RunEnd::Fault { pc, fault: a }, RunEnd::Fault { pc: p, fault: b }) => {
+            pc == p
+                && a.kind == FaultKind::Unaligned
+                && b.kind == FaultKind::Unaligned
+                && a.addr == b.addr
+                && (a.access, b.access) == (AccessKind::Write, AccessKind::Read)
+                && exclusive_store(reference, pc).is_some()
+        }
+        _ => false,
+    }
+}
+
+/// Where the interpreter's run ends at a fault L21 excuses (`at`) and the translator's block differs at it, the
+/// translator runs from the block's start (`ours`, with its `dsp`) one instruction a block to the interpreter's
+/// cycle, which the fault left as before the store, and the states are compared; then its run of the store must be
+/// what DDI0553 gives there: a fault at the same pc and address, a write, or no fault and the status 1 (the monitor
+/// open, nothing accessed) [DDI0553 rB.z §E2.1.125 p.1976].
+fn before_exclusive_store(
+    block: usize,
+    (mut ours, dsp): (Core<Armv8m>, bool),
+    reference: &Core<Armv8m>,
+    (pc, status, fault): (u32, S, Fault),
+) -> Result<(), String> {
+    ours.isa = with_block_cap(isa_with(dsp), NonZeroUsize::MIN);
+    ours.budget.set_deadline(reference.budget.now());
+    let mut translator = Translator::new().unwrap();
+    translator.run(&mut ours);
+    if let Some(d) = difference(block, &ours, reference) {
+        return Err(d);
+    }
+    ours.budget
+        .set_deadline(CycleAt::new(ours.budget.now().get() + 1));
+    let end = translator.run(&mut ours);
+    let ok = match end {
+        RunEnd::Fault { pc: at, fault: f } => {
+            at == pc && f.addr == fault.addr && f.access == AccessKind::Write
+        }
+        _ => ours.state[status] == 1,
+    };
+    ok.then_some(()).ok_or_else(|| {
+        format!(
+            "block {block} at {pc:#x}: the exclusive store ends {end:?} with the status {:#x}, the interpreter's \
+             {fault:?}",
+            ours.state[status]
+        )
+    })
+}
+
 /// Runs `case` block by block on the translator and the same instructions on the interpreter; the first difference.
 fn lockstep(case: &Case) -> Result<(), String> {
     let mut ours = core(case);
@@ -380,6 +621,7 @@ fn lockstep(case: &Case) -> Result<(), String> {
         let deadline = CycleAt::new(ours.budget.now().get() + 1);
         ours.budget.set_deadline(deadline);
         let start = reference.clone();
+        let ours_start = ours.clone();
         let end = translator.run(&mut ours);
         let end = resolved(end, &mut ours);
         if end == RunEnd::BudgetSpent && ours.budget.now() < deadline {
@@ -389,7 +631,13 @@ fn lockstep(case: &Case) -> Result<(), String> {
             ));
         }
         if end == RunEnd::Sync && undescribed(&ours, case.dsp) {
-            return before_undescribed(block, &ours, start, &mut interpreter);
+            return before_undescribed(
+                block,
+                &ours,
+                start,
+                &mut interpreter,
+                (ours_start, case.dsp),
+            );
         }
         reference.budget.set_deadline(ours.budget.now());
         let mut reference_end = interpreter.run(&mut reference);
@@ -400,7 +648,12 @@ fn lockstep(case: &Case) -> Result<(), String> {
                 .set_deadline(CycleAt::new(reference.budget.now().get() + 1));
             reference_end = interpreter.run(&mut reference);
         }
-        if end != reference_end {
+        if let Some(at) = excused(&reference, reference_end)
+            && (end != reference_end || difference(block, &ours, &reference).is_some())
+        {
+            return before_exclusive_store(block, (ours_start, case.dsp), &reference, at);
+        }
+        if end != reference_end && !unaligned_alike(&reference, end, reference_end) {
             return Err(format!(
                 "block {block} at {:#x}: {end:?}, the interpreter's {reference_end:?}",
                 ours.state.pc()
@@ -457,4 +710,32 @@ proptest! {
         prop_assert_eq!(split_end, one_end);
         prop_assert_eq!(difference(0, &split, &one), None);
     }
+}
+
+/// The draws of the coverage test per encoding.
+const COVERAGE_DRAWS: usize = 4096;
+
+/// Each described instruction has a word the generator keeps: drawn from one of its encodings' patterns (or a less
+/// specific one), today's decoder decodes it to the same instruction as the tables, and the descriptions to an
+/// instance. So the lockstep and slicing properties can draw every instruction.
+#[test]
+fn each_described_instruction_has_a_word_the_generator_keeps() {
+    let mut kept = std::collections::BTreeSet::new();
+    let mut seed = 0x2545_F491_u32;
+    for form in &forms() {
+        for _ in 0..COVERAGE_DRAWS {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let hw = halfwords(word(form, seed), form.wide);
+            if agreed(&hw) {
+                kept.extend(described(&hw));
+            }
+        }
+    }
+    let missing: Vec<&str> = TABLES
+        .instructions()
+        .iter()
+        .map(|entry| entry.name())
+        .filter(|name| !kept.contains(name))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new());
 }

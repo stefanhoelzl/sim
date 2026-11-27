@@ -107,6 +107,9 @@ pub(crate) enum Mark {
     Unconditional,
     /// It ends its block though it writes no pc (UDF): nothing after it is compiled.
     EndsBlock,
+    /// It writes GE (MSR of the APSR with `mask` bit 0), which without the DSP extension is the case
+    /// [`Unpredictable::GeWithoutDsp`] [DDI0553 rB.z §C2.4.126 p.762].
+    Ge,
 }
 
 impl Effects {

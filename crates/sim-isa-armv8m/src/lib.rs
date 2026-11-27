@@ -276,28 +276,57 @@ fn fetch(code: &impl Code, pc: u32, itstate: ItState) -> Result<Decoded, Fault> 
 #[must_use]
 pub fn described_by_todays_decoder(hw1: u16, hw2: Option<u16>) -> Option<&'static str> {
     match (decode::decode(hw1, hw2, ItState::new(0)), hw2) {
-        // NOP T1 and T2 [DDI0553 rB.z §C2.4.130 p.770]; the other hints and PLD, PLI are NOPs too today.
-        (Instr::Hint(instr::Hint::Nop), None) if hw1 == 0xBF00 => Some("NOP"),
-        (Instr::Hint(instr::Hint::Nop), Some(hw2))
-            if hw1 & 0xFFF0 == 0xF3A0 && hw2 & 0xD7FF == 0x8000 =>
-        {
-            Some("NOP")
+        // The hints today's decoder runs as NOPs, told apart by their words: NOP, YIELD, CSDB, and the reserved
+        // ones [DDI0553 rB.z §C2.2.9.4 p.486, §C2.3.4.1 p.511].
+        (Instr::Hint(instr::Hint::Nop), None) => Some(match (hw1 >> 4) & 0xF {
+            0 => "NOP",
+            1 => "YIELD",
+            _ => "Reserved hint",
+        }),
+        (Instr::Hint(instr::Hint::Nop), Some(hw2)) if hw1 & 0xFFF0 == 0xF3A0 => {
+            Some(match hw2 & 0xFF {
+                0 => "NOP",
+                1 => "YIELD",
+                0x14 => "CSDB",
+                _ => "Reserved hint",
+            })
         }
+        // The barriers, by `opc` and `option` [DDI0553 rB.z §C2.3.4.2 p.512].
+        (Instr::Barrier, Some(hw2)) => Some(match ((hw2 >> 4) & 0xF, hw2 & 0xF) {
+            (0b0100, 0b0000) => "SSBB",
+            (0b0100, 0b0100) => "PSSBB",
+            (0b0100, _) => "DSB",
+            (0b0101, _) => "DMB",
+            _ => "ISB",
+        }),
         // UDF T1 and T2 [DDI0553 rB.z §C2.4.259 p.971]; an UNDEFINED or UNPREDICTABLE encoding is `Undefined` too.
         (Instr::Undefined, None) if hw1 & 0xFF00 == 0xDE00 => Some("UDF"),
         (Instr::Undefined, Some(hw2)) if hw1 & 0xFFF0 == 0xF7F0 && hw2 & 0xF000 == 0xA000 => {
             Some("UDF")
         }
-        // LDRT and the other unprivileged loads and stores (P, U 1 and W 0 of a T4 or T3 form, SEE LDRT
-        // [DDI0553 rB.z §C2.4.78 p.667]): not described, the tables decode them as UNDEFINED.
-        (Instr::Load { .. } | Instr::Store { .. }, Some(hw2))
-            if hw1 & 0xFE80 == 0xF800 && hw1 & 0xF != 0xF && hw2 & 0x0F00 == 0x0E00 =>
-        {
-            None
+        // The memory hints: byte and halfword loads into the pc [DDI0553 rB.z §C2.3.7 p.516-522].
+        (Instr::Hint(instr::Hint::Nop), Some(hw2)) if hw1 >> 9 == 0b111_1100 => {
+            Some(memory_hint(hw1, hw2))
         }
         // BKPT [DDI0553 rB.z §C2.4.25 p.579], which has no L1 vector either.
         (Instr::Bkpt, _) => Some("BKPT"),
         (instr, _) => instr.described(),
+    }
+}
+
+/// The name of the memory hint `hw1:hw2` [DDI0553 rB.z §C2.3.7 p.516-522]: an unsigned load's shape is PLD, a
+/// signed byte's PLI, a signed halfword's a reserved hint; `Rn` 15 the literal form, `hw1[7]` 0 with `hw2[11:6]` 0
+/// the register one.
+const fn memory_hint(hw1: u16, hw2: u16) -> &'static str {
+    let literal = hw1 & 0xF == 0xF;
+    let register = !literal && hw1 & 0x80 == 0 && hw2 & 0x0FC0 == 0;
+    match (hw1 & 0x100 != 0, hw1 & 0x20 != 0) {
+        (true, true) => "Reserved hint",
+        (true, false) if register => "PLI (register)",
+        (true, false) => "PLI (immediate, literal)",
+        (false, _) if literal => "PLD (literal)",
+        (false, _) if register => "PLD, PLDW (register)",
+        (false, _) => "PLD, PLDW (immediate)",
     }
 }
 

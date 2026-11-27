@@ -201,6 +201,8 @@ impl Address {
 pub(crate) struct Access {
     pub(crate) width: Width,
     pub(crate) signed: bool,
+    /// An unprivileged form (LDRT and the others), which only its name tells apart.
+    pub(crate) unprivileged: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -326,6 +328,8 @@ pub(crate) struct Exclusive {
     pub(crate) rt: Reg,
     pub(crate) rn: Reg,
     pub(crate) imm: u32,
+    /// An acquire-release form (`LDAEX*`, `STLEX*`), which only its name tells apart.
+    pub(crate) ordered: bool,
 }
 
 /// QADD, QSUB, QDADD, QDSUB `rd, rm, rn`: `double` doubles Rn first.
@@ -514,22 +518,22 @@ impl Instr {
             Self::Mul { .. } => "MUL",
             Self::MulAcc(MulAcc { sub: false, .. }) => "MLA",
             Self::MulAcc(MulAcc { sub: true, .. }) => "MLS",
-            Self::MulLong(MulLong { op, .. }) => return long_name(op),
-            Self::DspMul(DspMul {
-                op: DspMulOp::Halves { .. },
-                ra,
-                ..
-            }) => {
-                if ra.is_some() {
-                    "SMLABB, SMLABT, SMLATB, SMLATT"
-                } else {
-                    "SMULBB, SMULBT, SMULTB, SMULTT"
-                }
-            }
+            Self::MulLong(MulLong { op, .. }) => long_name(op),
+            Self::DspMul(m) => m.described(),
+            Self::Usad8 { ra: None, .. } => "USAD8",
+            Self::Usad8 { ra: Some(_), .. } => "USADA8",
+            Self::Sat(Sat { signed: true, .. }) => "SSAT",
+            Self::Sat(Sat { signed: false, .. }) => "USAT",
+            Self::Sat16 { signed: true, .. } => "SSAT16",
+            Self::Sat16 { signed: false, .. } => "USAT16",
+            Self::QArith(q) => q_name(q),
+            Self::Parallel(p) => p.described(),
+            Self::Sel { .. } => "SEL",
+            Self::Pkh(_) => "PKHBT, PKHTB",
             Self::Div { signed: true, .. } => "SDIV",
             Self::Div { signed: false, .. } => "UDIV",
             Self::Bits { op, .. } => bits_name(op),
-            Self::Extend(e) if e.from != ExtendFrom::DualByte => e.described(),
+            Self::Extend(e) => e.described(),
             Self::BitInsert { rn: Some(_), .. } => "BFI",
             Self::BitInsert { rn: None, .. } => "BFC",
             Self::BitExtract(BitExtract { signed: true, .. }) => "SBFX",
@@ -548,6 +552,34 @@ impl Instr {
             Self::Blx { .. } => "BLX, BLXNS",
             Self::Cbz { .. } => "CBNZ, CBZ",
             Self::It { .. } => "IT",
+            _ => return self.synchronization_or_system(),
+        })
+    }
+
+    /// The name of a synchronization or system instruction; NOP, the other hints, and the barriers by their words.
+    fn synchronization_or_system(self) -> Option<&'static str> {
+        Some(match self {
+            Self::LoadExclusive(x) => exclusive_name(
+                x,
+                ["LDREXB", "LDREXH", "LDREX"],
+                ["LDAEXB", "LDAEXH", "LDAEX"],
+            ),
+            Self::StoreExclusive(x) => exclusive_name(
+                x,
+                ["STREXB", "STREXH", "STREX"],
+                ["STLEXB", "STLEXH", "STLEX"],
+            ),
+            Self::LoadAcquire { width, .. } => ["LDAB", "LDAH", "LDA"][width_index(width)],
+            Self::StoreRelease { width, .. } => ["STLB", "STLH", "STL"][width_index(width)],
+            Self::Clrex => "CLREX",
+            Self::Mrs { .. } => "MRS",
+            Self::Msr { .. } => "MSR (register)",
+            Self::Cps { .. } => "CPS",
+            Self::Hint(Hint::Sev) => "SEV",
+            Self::Hint(Hint::Wfe) => "WFE",
+            Self::Hint(Hint::Wfi) => "WFI",
+            Self::Svc => "SVC",
+            Self::NoCp => "NOCP",
             _ => return None,
         })
     }
@@ -555,6 +587,14 @@ impl Instr {
 
 /// The name of a single load of `access` at `addr`.
 fn load_name(access: Access, addr: Address) -> &'static str {
+    if access.unprivileged {
+        let i = width_index(access.width);
+        return if access.signed {
+            ["LDRSBT", "LDRSHT", "LDRT"][i]
+        } else {
+            ["LDRBT", "LDRHT", "LDRT"][i]
+        };
+    }
     let names = match (access.width, access.signed) {
         (Width::W32, _) => ["LDR (literal)", "LDR (register)", "LDR (immediate)"],
         (Width::W8, false) => ["LDRB (literal)", "LDRB (register)", "LDRB (immediate)"],
@@ -571,6 +611,9 @@ fn load_name(access: Access, addr: Address) -> &'static str {
 
 /// The name of a single store of `access` at `addr`.
 fn store_name(access: Access, addr: Address) -> &'static str {
+    if access.unprivileged {
+        return ["STRBT", "STRHT", "STRT"][width_index(access.width)];
+    }
     let names = match access.width {
         Width::W32 => ["STR (register)", "STR (immediate)"],
         Width::W8 => ["STRB (register)", "STRB (immediate)"],
@@ -582,15 +625,98 @@ fn store_name(access: Access, addr: Address) -> &'static str {
     }
 }
 
+/// The index of `width` among a byte, a halfword, and a word.
+const fn width_index(width: Width) -> usize {
+    match width {
+        Width::W8 => 0,
+        Width::W16 => 1,
+        Width::W32 => 2,
+    }
+}
+
+/// The name of an exclusive access: one of `plain` by its width, or of `ordered` for the acquire-release forms.
+const fn exclusive_name(
+    x: Exclusive,
+    plain: [&'static str; 3],
+    ordered: [&'static str; 3],
+) -> &'static str {
+    let names = if x.ordered { ordered } else { plain };
+    names[width_index(x.width)]
+}
+
 /// The name of a long multiply.
-const fn long_name(op: LongMulOp) -> Option<&'static str> {
-    Some(match op {
+const fn long_name(op: LongMulOp) -> &'static str {
+    match op {
         LongMulOp::Smull => "SMULL",
         LongMulOp::Umull => "UMULL",
         LongMulOp::Smlal => "SMLAL",
         LongMulOp::Umlal => "UMLAL",
-        _ => return None,
-    })
+        LongMulOp::Umaal => "UMAAL",
+        LongMulOp::SmlalHalves { .. } => "SMLALBB, SMLALBT, SMLALTB, SMLALTT",
+        LongMulOp::SmlalDual { sub: false, .. } => "SMLALD, SMLALDX",
+        LongMulOp::SmlalDual { sub: true, .. } => "SMLSLD, SMLSLDX",
+    }
+}
+
+/// The name of QADD, QSUB, QDADD, or QDSUB.
+const fn q_name(q: QArith) -> &'static str {
+    match (q.sub, q.double) {
+        (false, false) => "QADD",
+        (true, false) => "QSUB",
+        (false, true) => "QDADD",
+        (true, true) => "QDSUB",
+    }
+}
+
+impl DspMul {
+    /// The name of a DSP multiply with a 32-bit result.
+    const fn described(self) -> &'static str {
+        let acc = self.ra.is_some();
+        match self.op {
+            DspMulOp::Halves { .. } if acc => "SMLABB, SMLABT, SMLATB, SMLATT",
+            DspMulOp::Halves { .. } => "SMULBB, SMULBT, SMULTB, SMULTT",
+            DspMulOp::Word { .. } if acc => "SMLAWB, SMLAWT",
+            DspMulOp::Word { .. } => "SMULWB, SMULWT",
+            DspMulOp::Dual { sub: false, .. } if acc => "SMLAD, SMLADX",
+            DspMulOp::Dual { sub: false, .. } => "SMUAD, SMUADX",
+            DspMulOp::Dual { sub: true, .. } if acc => "SMLSD, SMLSDX",
+            DspMulOp::Dual { sub: true, .. } => "SMUSD, SMUSDX",
+            DspMulOp::MostSignificant { sub: true, .. } => "SMMLS, SMMLSR",
+            DspMulOp::MostSignificant { .. } if acc => "SMMLA, SMMLAR",
+            DspMulOp::MostSignificant { .. } => "SMMUL, SMMULR",
+        }
+    }
+}
+
+impl Parallel {
+    /// The name of a parallel add or subtract: its prefix and its lanes.
+    const fn described(self) -> &'static str {
+        const NAMES: [[&str; 6]; 6] = [
+            ["SADD8", "SADD16", "SSUB8", "SSUB16", "SASX", "SSAX"],
+            ["QADD8", "QADD16", "QSUB8", "QSUB16", "QASX", "QSAX"],
+            ["SHADD8", "SHADD16", "SHSUB8", "SHSUB16", "SHASX", "SHSAX"],
+            ["UADD8", "UADD16", "USUB8", "USUB16", "UASX", "USAX"],
+            ["UQADD8", "UQADD16", "UQSUB8", "UQSUB16", "UQASX", "UQSAX"],
+            ["UHADD8", "UHADD16", "UHSUB8", "UHSUB16", "UHASX", "UHSAX"],
+        ];
+        let prefix = match (self.signed, self.kind) {
+            (true, ParallelKind::Modular) => 0,
+            (true, ParallelKind::Saturating) => 1,
+            (true, ParallelKind::Halving) => 2,
+            (false, ParallelKind::Modular) => 3,
+            (false, ParallelKind::Saturating) => 4,
+            (false, ParallelKind::Halving) => 5,
+        };
+        let lanes = match self.op {
+            ParallelOp::Add8 => 0,
+            ParallelOp::Add16 => 1,
+            ParallelOp::Sub8 => 2,
+            ParallelOp::Sub16 => 3,
+            ParallelOp::Asx => 4,
+            ParallelOp::Sax => 5,
+        };
+        NAMES[prefix][lanes]
+    }
 }
 
 /// The name of a bit or byte operation.
@@ -605,8 +731,16 @@ const fn bits_name(op: BitsOp) -> &'static str {
 }
 
 impl Extend {
-    /// The name of an extend of a byte or a halfword (not `*XTB16`).
+    /// The name of an extend.
     fn described(self) -> &'static str {
+        if self.from == ExtendFrom::DualByte {
+            return match (self.signed, self.rn.is_some()) {
+                (false, false) => "UXTB16",
+                (true, false) => "SXTB16",
+                (false, true) => "UXTAB16",
+                (true, true) => "SXTAB16",
+            };
+        }
         match (
             self.signed,
             self.from == ExtendFrom::Half,

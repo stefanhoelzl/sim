@@ -2,8 +2,9 @@
 //! register), with the aliases POP and PUSH of one register; LDRD (immediate, literal), STRD (immediate); LDM,
 //! LDMDB, STM, STMDB, with POP and PUSH of several. `MemU[]` is an access of any alignment, `MemA[]` one of natural
 //! alignment. The stack limit checks (`RSPCheck`, `ViolatesSPLim`) aren't described: the limits are stored, not
-//! checked. An unprivileged form (LDRT and the others) and a memory hint (PLD, PLI) decode as UNDEFINED until they
-//! are described.
+//! checked. The unprivileged forms (LDRT and the others) access as the privileged ones: with no MPU modeled,
+//! privilege changes no access, which the backlog item `A-mpu-enforce` takes; they are unprivileged in every mode
+//! [DDI0553 rB.z §E2.1.301 p.2045]. The memory hints (PLD, PLI, and the reserved ones) are NOPs.
 
 #![expect(
     clippy::many_single_char_names,
@@ -180,14 +181,11 @@ impl Load {
         }
     }
 
-    /// The load of a byte or a halfword into `rt`: 13 UNPREDICTABLE, 15 a memory hint (UNDEFINED until described)
-    /// or UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.675].
+    /// The load of a byte or a halfword into `rt`: 13 UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.675]; 15 is a memory
+    /// hint, whose pattern fixes more bits and decodes it first.
     fn narrow(rt: u32, address: Address) -> Decoded<Self> {
-        match rt {
-            13 => Err(Decode::Unpredictable),
-            15 => Err(Decode::Undefined),
-            _ => Ok(Self::new(rt, address)),
-        }
+        let [t] = not_sp_or_pc([rt])?;
+        Ok(Self::new(t.number(), address))
     }
 
     /// The register forms: `m IN {13,15}` UNPREDICTABLE. `n` 15 is the literal form, whose pattern fixes fewer bits
@@ -288,11 +286,11 @@ impl Store {
 }
 
 /// The 32-bit immediate forms with `P`, `U`, `W` of LDR, LDRB, LDRH, LDRSB, LDRSH, STR, STRB, STRH: P and W 0
-/// UNDEFINED; P, U 1 and W 0 the unprivileged form (SEE LDRT and the others [DDI0553 rB.z §C2.4.78 p.667]), UNDEFINED
-/// until it is described.
+/// UNDEFINED; P, U 1 and W 0 the unprivileged form (SEE LDRT and the others [DDI0553 rB.z §C2.4.78 p.667]), whose
+/// pattern fixes more bits and decodes it first.
 fn indexed(rn: u32, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<Address> {
     let n = base(rn)?;
-    if w == 0 && (p == 0 || u == 1) {
+    if w == 0 && p == 0 {
         return Err(Decode::Undefined);
     }
     Ok(Address::imm(n, imm8, (p, u, w)))
@@ -1457,4 +1455,244 @@ impl Stmdb {
             case: (count == 0).then_some(Unpredictable::EmptyList),
         }))
     }
+}
+
+/// The unprivileged load of `rt` from `[Rn, #imm8]`: `t IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.102 p.712].
+/// `n` 15 is the literal form of the same width (SEE), which this pattern fixes more bits of: its `imm12`,
+/// subtracted, is `0b1110:imm8`, decoded as the literal form does, of a word (`narrow` false) or narrower.
+fn unprivileged_load(rt: u32, rn: u32, imm8: u32, narrow: bool) -> Decoded<Load> {
+    let Some(n) = RegNotPc::new(rn) else {
+        let literal = Address::literal(0, 0xE00 | imm8);
+        return if narrow {
+            Load::narrow(rt, literal)
+        } else {
+            Ok(Load::new(rt, literal))
+        };
+    };
+    let [t] = not_sp_or_pc([rt])?;
+    Ok(Load::new(t.number(), Address::offset(n, imm8)))
+}
+
+/// The unprivileged store of `rt` at `[Rn, #imm8]`: `n` 15 UNDEFINED, `t IN {13,15}` UNPREDICTABLE [DDI0553 rB.z
+/// §C2.4.236 p.936].
+fn unprivileged_store(rt: u32, rn: u32, imm8: u32) -> Decoded<Store> {
+    Store::narrow(rt, Address::offset(base(rn)?, imm8))
+}
+
+/// The unprivileged loads: each struct, its title, its encoding's first halfword, its width, its extension, and whether it is narrower than a word.
+macro_rules! unprivileged_loads {
+    ($($ty:ident, $doc:tt, $hw1:tt, $width:ident, $extend:ident, $narrow:tt;)*) => {
+        $(
+            #[derive(Clone, Copy, Debug)]
+            pub(crate) struct $ty(Load);
+
+            #[doc = $doc]
+            #[instruction(isa = Armv8m)]
+            impl $ty {
+                fn emit(&self, x: &mut Emitter) {
+                    self.0.emit(x, Width::$width, Extend::$extend);
+                }
+
+                fn effects(&self) -> Effects {
+                    self.0.effects()
+                }
+
+                fn cost(&self) -> CostClass {
+                    CostClass::Load
+                }
+
+                #[encoding($hw1, Rn[4], Rt[4], 0b1110, imm8[8])]
+                fn t1(Rn: u32, Rt: u32, imm8: u32) -> Decoded<Self> {
+                    unprivileged_load(Rt, Rn, imm8, $narrow).map(Self)
+                }
+            }
+        )*
+    };
+}
+
+unprivileged_loads! {
+    Ldrt, "LDRT [DDI0553 rB.z §C2.4.102 p.712]", 0b111110000101, W32, Zero, false;
+    Ldrbt, "LDRBT [DDI0553 rB.z §C2.4.84 p.682]", 0b111110000001, W8, Zero, true;
+    Ldrht, "LDRHT [DDI0553 rB.z §C2.4.93 p.697]", 0b111110000011, W16, Zero, true;
+    Ldrsbt, "LDRSBT [DDI0553 rB.z §C2.4.97 p.704]", 0b111110010001, W8, Sign, true;
+    Ldrsht, "LDRSHT [DDI0553 rB.z §C2.4.101 p.711]", 0b111110010011, W16, Sign, true;
+}
+
+/// The unprivileged stores: each struct, its title, its encoding's first halfword, and its width.
+macro_rules! unprivileged_stores {
+    ($($ty:ident, $doc:tt, $hw1:tt, $width:ident;)*) => {
+        $(
+            #[derive(Clone, Copy, Debug)]
+            pub(crate) struct $ty(Store);
+
+            #[doc = $doc]
+            #[instruction(isa = Armv8m)]
+            impl $ty {
+                fn emit(&self, x: &mut Emitter) {
+                    self.0.emit(x, Width::$width);
+                }
+
+                fn effects(&self) -> Effects {
+                    self.0.effects()
+                }
+
+                fn cost(&self) -> CostClass {
+                    CostClass::Store
+                }
+
+                #[encoding($hw1, Rn[4], Rt[4], 0b1110, imm8[8])]
+                fn t1(Rn: u32, Rt: u32, imm8: u32) -> Decoded<Self> {
+                    unprivileged_store(Rt, Rn, imm8).map(Self)
+                }
+            }
+        )*
+    };
+}
+
+unprivileged_stores! {
+    Strt, "STRT [DDI0553 rB.z §C2.4.236 p.936]", 0b111110000100, W32;
+    Strbt, "STRBT [DDI0553 rB.z §C2.4.228 p.921]", 0b111110000000, W8;
+    Strht, "STRHT [DDI0553 rB.z §C2.4.235 p.935]", 0b111110000010, W16;
+}
+
+/// A memory hint's registers: none is accessed. With `Rn` 15 a register or negative immediate form's pattern
+/// fixes more bits than the literal form's, which `Rn` 15 is [DDI0553 rB.z §C2.4.141 p.790]: a NOP as well. Else an
+/// index `m IN {13,15}` is UNPREDICTABLE.
+fn hint(rn: u32, rm: Option<u32>) -> Decoded<()> {
+    match rm {
+        Some(m) if rn != 15 => not_sp_or_pc([m]).map(|_| ()),
+        _ => Ok(()),
+    }
+}
+
+/// The memory hints, NOPs with no cache to preload: each struct, its title, and its encodings.
+macro_rules! memory_hints {
+    ($($ty:ident, $doc:tt, { $($encoding:tt)* };)*) => {
+        $(
+            #[derive(Clone, Copy, Debug)]
+            pub(crate) struct $ty;
+
+            #[doc = $doc]
+            #[instruction(isa = Armv8m)]
+            impl $ty {
+                /// Nothing but its cycles.
+                fn emit(&self, x: &mut Emitter) {
+                    let _ = x;
+                }
+
+                fn effects(&self) -> Effects {
+                    Effects::default()
+                }
+
+                fn cost(&self) -> CostClass {
+                    CostClass::Hint
+                }
+
+                $($encoding)*
+            }
+        )*
+    };
+}
+
+memory_hints! {
+    PldLit, "PLD (literal) [DDI0553 rB.z §C2.4.139 p.787]", {
+        #[encoding(0b11111000, U[1], 0b0, z[1], 0b11111, 0b1111, imm12[12])]
+        fn t1(U: u32, z: u32, imm12: u32) -> Decoded<Self> {
+            let _ = (U, z, imm12);
+            Ok(Self)
+        }
+    };
+    PldImm, "PLD, PLDW (immediate) [DDI0553 rB.z §C2.4.140 p.788]", {
+        /// Rn 15 is the literal form, the more specific pattern.
+        #[encoding(0b1111100010, W[1], 0b1, Rn[4], 0b1111, imm12[12])]
+        fn t1(W: u32, Rn: u32, imm12: u32) -> Decoded<Self> {
+            let _ = (W, Rn, imm12);
+            Ok(Self)
+        }
+
+        #[encoding(0b1111100000, W[1], 0b1, Rn[4], 0b1111, 0b1100, imm8[8])]
+        fn t2(W: u32, Rn: u32, imm8: u32) -> Decoded<Self> {
+            let _ = (W, imm8);
+            hint(Rn, None).map(|()| Self)
+        }
+    };
+    PldReg, "PLD, PLDW (register) [DDI0553 rB.z §C2.4.141 p.790]", {
+        #[encoding(0b1111100000, W[1], 0b1, Rn[4], 0b1111, 0b000000, shift[2], Rm[4])]
+        fn t1(W: u32, Rn: u32, shift: u32, Rm: u32) -> Decoded<Self> {
+            let _ = (W, shift);
+            hint(Rn, Some(Rm)).map(|()| Self)
+        }
+    };
+    PliImm, "PLI (immediate, literal) [DDI0553 rB.z §C2.4.142 p.791]", {
+        /// Rn 15 is the literal form T3, the more specific pattern.
+        #[encoding(0b111110011001, Rn[4], 0b1111, imm12[12])]
+        fn t1(Rn: u32, imm12: u32) -> Decoded<Self> {
+            let _ = (Rn, imm12);
+            Ok(Self)
+        }
+
+        #[encoding(0b111110010001, Rn[4], 0b1111, 0b1100, imm8[8])]
+        fn t2(Rn: u32, imm8: u32) -> Decoded<Self> {
+            let _ = imm8;
+            hint(Rn, None).map(|()| Self)
+        }
+
+        #[encoding(0b11111001, U[1], 0b0011111, 0b1111, imm12[12])]
+        fn t3(U: u32, imm12: u32) -> Decoded<Self> {
+            let _ = (U, imm12);
+            Ok(Self)
+        }
+    };
+    PliReg, "PLI (register) [DDI0553 rB.z §C2.4.143 p.793]", {
+        #[encoding(0b111110010001, Rn[4], 0b1111, 0b000000, imm2[2], Rm[4])]
+        fn t1(Rn: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+            let _ = imm2;
+            hint(Rn, Some(Rm)).map(|()| Self)
+        }
+    };
+    ReservedHint, "Reserved hint [DDI0553 rB.z §C2.2.9.4 p.486, §C2.3.4.1 p.511, §C2.3.7.8 p.520]", {
+        /// A 16-bit hint other than NOP, YIELD, WFE, WFI, SEV, whose patterns are more specific, and IT's of mask 0
+        /// [DDI0553 rB.z §C2.2.9.4 p.486].
+        #[encoding(0b10111111, hint[4], 0b0000)]
+        fn t1(hint: u32) -> Decoded<Self> {
+            let _ = hint;
+            Ok(Self)
+        }
+
+        /// A 32-bit hint other than NOP, YIELD, WFE, WFI, SEV, CSDB; also those of the absent PACBTI and RAS
+        /// extensions and DBG, which behave as NOP here [DDI0553 rB.z §C2.3.4.1 p.511].
+        #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, hint[8])]
+        fn t2(z1: u32, z2: u32, z3: u32, hint: u32) -> Decoded<Self> {
+            let _ = (z1, z2, z3, hint);
+            Ok(Self)
+        }
+
+        /// LDRSH (register)'s shape with Rt 15 [DDI0553 rB.z §C2.3.7.8 p.520].
+        #[encoding(0b111110010011, Rn[4], 0b1111, 0b000000, imm2[2], Rm[4])]
+        fn register(Rn: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+            let _ = (Rn, imm2, Rm);
+            Ok(Self)
+        }
+
+        /// LDRSH (immediate) T2's negative offset with Rt 15 [DDI0553 rB.z §C2.3.7.10 p.520].
+        #[encoding(0b111110010011, Rn[4], 0b1111, 0b1100, imm8[8])]
+        fn negative(Rn: u32, imm8: u32) -> Decoded<Self> {
+            let _ = (Rn, imm8);
+            Ok(Self)
+        }
+
+        /// LDRSH (immediate) T1 with Rt 15 [DDI0553 rB.z §C2.3.7.13 p.521].
+        #[encoding(0b111110011011, Rn[4], 0b1111, imm12[12])]
+        fn positive(Rn: u32, imm12: u32) -> Decoded<Self> {
+            let _ = (Rn, imm12);
+            Ok(Self)
+        }
+
+        /// LDRSH (literal) with Rt 15 [DDI0553 rB.z §C2.3.7.14 p.522].
+        #[encoding(0b11111001, U[1], 0b0111111, 0b1111, imm12[12])]
+        fn literal(U: u32, imm12: u32) -> Decoded<Self> {
+            let _ = (U, imm12);
+            Ok(Self)
+        }
+    };
 }

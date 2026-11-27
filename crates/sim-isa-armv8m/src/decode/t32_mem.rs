@@ -42,8 +42,8 @@ pub(super) fn multiple(w: u32) -> Instr {
 pub(super) fn dual_exclusive(w: u32) -> Instr {
     let (op1, op2) = (field(w, 24, 23), field(w, 21, 20));
     match (op1, op2) {
-        (0b00, 0b00) => store_excl(w, Width::W32, field(w, 7, 0) * 4, reg(w, 8)),
-        (0b00, 0b01) => load_excl(w, Width::W32, field(w, 7, 0) * 4),
+        (0b00, 0b00) => store_excl(w, (Width::W32, false), field(w, 7, 0) * 4, reg(w, 8)),
+        (0b00, 0b01) => load_excl(w, (Width::W32, false), field(w, 7, 0) * 4),
         (0b01, 0b00) => store_excl_ar(w),
         (0b01, 0b01) => load_excl_ar_tb(w),
         _ => dual(w),
@@ -72,7 +72,7 @@ fn dual(w: u32) -> Instr {
     }
 }
 
-fn load_excl(w: u32, width: Width, imm: u32) -> Instr {
+fn load_excl(w: u32, (width, ordered): (Width, bool), imm: u32) -> Instr {
     let (rn, rt) = (reg(w, 16), reg(w, 12));
     unless(
         bad(rt) || is_pc(rn),
@@ -82,11 +82,12 @@ fn load_excl(w: u32, width: Width, imm: u32) -> Instr {
             rt,
             rn,
             imm,
+            ordered,
         }),
     )
 }
 
-fn store_excl(w: u32, width: Width, imm: u32, rd: Reg) -> Instr {
+fn store_excl(w: u32, (width, ordered): (Width, bool), imm: u32, rd: Reg) -> Instr {
     let (rn, rt) = (reg(w, 16), reg(w, 12));
     unless(
         bad(rd) || bad(rt) || is_pc(rn) || rd == rn || rd == rt,
@@ -96,6 +97,7 @@ fn store_excl(w: u32, width: Width, imm: u32, rd: Reg) -> Instr {
             rt,
             rn,
             imm,
+            ordered,
         }),
     )
 }
@@ -124,9 +126,8 @@ fn acquire_release(w: u32, store: bool, width: Width) -> Instr {
 fn store_excl_ar(w: u32) -> Instr {
     let rd = reg(w, 0);
     match (field(w, 7, 6), width54(w)) {
-        (0b01, Some(width @ (Width::W8 | Width::W16))) | (0b11, Some(width)) => {
-            store_excl(w, width, 0, rd)
-        }
+        (0b01, Some(width @ (Width::W8 | Width::W16))) => store_excl(w, (width, false), 0, rd),
+        (0b11, Some(width)) => store_excl(w, (width, true), 0, rd),
         (0b10, Some(width)) => acquire_release(w, true, width),
         _ => Instr::Undefined,
     }
@@ -144,9 +145,8 @@ fn load_excl_ar_tb(w: u32) -> Instr {
                 rm,
             },
         ),
-        (0b01, Some(width @ (Width::W8 | Width::W16))) | (0b11, Some(width)) => {
-            load_excl(w, width, 0)
-        }
+        (0b01, Some(width @ (Width::W8 | Width::W16))) => load_excl(w, (width, false), 0),
+        (0b11, Some(width)) => load_excl(w, (width, true), 0),
         (0b10, Some(width)) => acquire_release(w, false, width),
         _ => Instr::Undefined,
     }
@@ -219,6 +219,7 @@ pub(super) fn store_single(w: u32) -> Instr {
     let access = Access {
         width,
         signed: false,
+        unprivileged: unpriv,
     };
     unless(unpredictable, Instr::Store { access, rt, addr })
 }
@@ -244,7 +245,11 @@ pub(super) fn load_single(w: u32) -> Instr {
     unless(
         rt_bad || offset_bad(addr) || (unpriv && bad(rt)),
         Instr::Load {
-            access: Access { width, signed },
+            access: Access {
+                width,
+                signed,
+                unprivileged: unpriv,
+            },
             rt,
             addr,
         },

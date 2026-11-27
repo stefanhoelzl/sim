@@ -160,6 +160,19 @@ impl Emitter {
         }
     }
 
+    /// Every flag into its state word, for code that reads them all from there: MRS of the APSR.
+    pub(crate) fn flags_into_words(&mut self) {
+        self.note_reads(Flags::ALL);
+        self.store_all();
+    }
+
+    /// After code that wrote every flag into its state word (MSR of the APSR): each flag is there only, and the
+    /// host flags hold none.
+    pub(crate) fn flags_from_words(&mut self) {
+        self.note_writes(Flags::ALL);
+        self.flags = Tracker::default();
+    }
+
     /// Before the emitter's own code that changes EFLAGS: the flags only there go to their words.
     pub(super) fn clobber(&mut self) {
         for i in 0..4 {

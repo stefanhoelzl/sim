@@ -22,17 +22,22 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         // p.126-127], LDRD and STRD included. The TRM names no load of the pc from an unaligned address, which loads
         // it. Nor does it name an LDRD (literal) at an address that isn't a multiple of 4 [DDI0553 rB.z §C2.4.86
         // p.686], which loads as described: today's interpreter does, and so do the L1 vectors of Unicorn and QEMU;
-        // the real M33's behavior is on specs/hardware/capture-queue.md.
+        // the real M33's behavior is on specs/hardware/capture-queue.md. Nor does it name MSR writing GE without the
+        // DSP extension, which the M33 of the U585 has, so the case can't arise on it: executed, GE untouched and the
+        // rest of the mask written (the mask treated as UNKNOWN, a CONSTRAINED UNPREDICTABLE behavior [DDI0553 rB.z
+        // §C2.4.126 p.760]).
         Unpredictable::OneRegister
         | Unpredictable::BaseInList
         | Unpredictable::BaseIsTransfer
         | Unpredictable::UnalignedPcLoad
-        | Unpredictable::UnalignedLdrdLiteral => Resolution::Execute,
-        // A pc write but as the last instruction of an IT block, a conditional branch, a compare and branch, and an
-        // IT in an IT block raise UNDEFINSTR unconditionally [100230 r1p0-08 §C.7 p.123-124].
+        | Unpredictable::UnalignedLdrdLiteral
+        | Unpredictable::GeWithoutDsp => Resolution::Execute,
+        // A pc write but as the last instruction of an IT block, a conditional branch, a compare and branch, an IT,
+        // and a CPS in an IT block raise UNDEFINSTR unconditionally [100230 r1p0-08 §C.7 p.123-124].
         Unpredictable::PcWriteInItBlock
         | Unpredictable::ConditionalBranchInItBlock
         | Unpredictable::CompareBranchInItBlock
+        | Unpredictable::CpsInItBlock
         | Unpredictable::NestedIt => Resolution::UndefinedFirst,
     }
 }
@@ -61,5 +66,19 @@ mod tests {
             m33(Unpredictable::UnalignedLdrdLiteral),
             Resolution::Execute
         );
+    }
+
+    /// CPS in an IT block, which the feature of the rest of the instructions adds: UNDEFINSTR unconditionally
+    /// [100230 r1p0-08 §C.7 p.124].
+    #[test]
+    fn the_m33_raises_cps_in_an_it_block_whatever_its_condition() {
+        assert_eq!(m33(Unpredictable::CpsInItBlock), Resolution::UndefinedFirst);
+    }
+
+    /// MSR writing GE without the DSP extension, which the TRM doesn't name and the M33 of the U585 can't meet:
+    /// executed, GE left [DDI0553 rB.z §C2.4.126 p.760, p.762].
+    #[test]
+    fn the_m33_executes_msr_writing_ge_without_the_dsp_extension() {
+        assert_eq!(m33(Unpredictable::GeWithoutDsp), Resolution::Execute);
     }
 }

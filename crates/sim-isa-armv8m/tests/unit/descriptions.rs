@@ -62,8 +62,8 @@ fn linear(
     (best.map(|(_, found)| found), tie)
 }
 
-/// Feature 1's sixteen instructions, among the 105 the benchmarks need (benchmark-instructions.md, "Scope"), and
-/// their 183 encodings.
+/// Feature 1's sixteen instructions, among the 218 described (the 105 the benchmarks need, benchmark-instructions.md,
+/// "Scope", and the rest, rest-instructions.md), and their 309 encodings.
 #[test]
 fn the_described_instructions_have_their_encodings() {
     let names: Vec<_> = Armv8m::INSTRUCTIONS.iter().map(|i| i.name()).collect();
@@ -88,9 +88,9 @@ fn the_described_instructions_have_their_encodings() {
         assert!(names.contains(&name), "{name}");
     }
     let all = encodings();
-    assert_eq!(all.len(), 183);
-    assert_eq!(all.iter().filter(|(_, _, p)| p.bits() == 16).count(), 68);
-    assert_eq!(TABLES.instructions().len(), 105);
+    assert_eq!(all.len(), 309);
+    assert_eq!(all.iter().filter(|(_, _, p)| p.bits() == 16).count(), 75);
+    assert_eq!(TABLES.instructions().len(), 218);
 }
 
 #[test]

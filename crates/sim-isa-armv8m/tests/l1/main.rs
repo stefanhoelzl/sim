@@ -543,9 +543,30 @@ fn the_described_instructions_pass_their_vectors_on_the_translator() {
     );
 }
 
-/// The described instructions no stored vector holds: the vector generator has no class of the hints (`./x vectors
-/// list`). Their unit tests are the translator's runs of NOP and the core model's of BKPT.
-const WITHOUT_VECTORS: [&str; 2] = ["BKPT", "NOP"];
+/// The described instructions no stored vector holds: the vector generator has no class of the hints, the barriers,
+/// CPS, or the memory hints (`./x vectors list`). Their unit tests are the translator's runs of NOP, of the hints and
+/// barriers, of CPS, and of the memory hints (translate/runs), and the core model's of BKPT.
+const WITHOUT_VECTORS: [&str; 19] = [
+    "BKPT",
+    "NOP",
+    "CPS",
+    "YIELD",
+    "SEV",
+    "WFE",
+    "WFI",
+    "DMB",
+    "DSB",
+    "ISB",
+    "CSDB",
+    "SSBB",
+    "PSSBB",
+    "PLD (literal)",
+    "PLD, PLDW (immediate)",
+    "PLD, PLDW (register)",
+    "PLI (immediate, literal)",
+    "PLI (register)",
+    "Reserved hint",
+];
 
 #[test]
 fn every_vector_file_is_run_or_skipped_with_its_reason() {

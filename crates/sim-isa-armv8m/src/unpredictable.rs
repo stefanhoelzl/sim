@@ -37,6 +37,8 @@ pub enum Unpredictable {
     NestedIt,
     /// CBZ or CBNZ in an IT block [DDI0553 rB.z §C2.4.31 p.588].
     CompareBranchInItBlock,
+    /// CPS in an IT block [DDI0553 rB.z §C2.4.43 p.606].
+    CpsInItBlock,
     /// A long multiply whose `RdHi` is its `RdLo` [DDI0553 rB.z §C2.4.269 p.983] [DDI0553 rB.z §C2.4.268 p.981]
     /// [DDI0553 rB.z §C2.4.200 p.877] [DDI0553 rB.z §C2.4.189 p.856].
     SameRdLoRdHi,
@@ -47,6 +49,9 @@ pub enum Unpredictable {
     /// LDRD (literal) at an address that isn't a multiple of 4, `PC[1:0]` not 0 [DDI0553 rB.z §C2.4.86 p.686]:
     /// known when the instruction is translated.
     UnalignedLdrdLiteral,
+    /// MSR of the APSR writing GE (`mask` bit 0) without the DSP extension [DDI0553 rB.z §C2.4.126 p.762]: known when
+    /// the instruction is translated.
+    GeWithoutDsp,
 }
 
 /// What an implementation does in an UNPREDICTABLE case.

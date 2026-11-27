@@ -76,12 +76,23 @@ pub(crate) struct Emitter {
     pub(super) cold: Vec<Cold>,
     /// What the core does in each UNPREDICTABLE case.
     pub(super) resolutions: Resolutions,
+    /// Whether the DSP extension is present: MRS and MSR read it for GE.
+    dsp: bool,
+    /// The implemented bits of BASEPRI, which MSR keeps.
+    basepri_mask: u32,
 }
 
 impl Emitter {
     /// The emitter of the block that starts at `entry`, writing into `out`, the core's UNPREDICTABLE cases resolved
-    /// by `resolutions`.
-    pub(crate) fn new(out: BlockOut, entry: BlockKey, resolutions: Resolutions) -> Self {
+    /// by `resolutions`, with the ISA's options MRS and MSR read: whether the DSP extension is present (`dsp`), and
+    /// the implemented bits of BASEPRI.
+    pub(crate) fn new(
+        out: BlockOut,
+        entry: BlockKey,
+        resolutions: Resolutions,
+        dsp: bool,
+        basepri_mask: u32,
+    ) -> Self {
         let itstate = entry.word.to_le_bytes()[0];
         Self {
             out,
@@ -94,6 +105,8 @@ impl Emitter {
             observed: Effects::default(),
             cold: Vec::new(),
             resolutions,
+            dsp,
+            basepri_mask,
         }
     }
 
@@ -332,8 +345,21 @@ impl Emitter {
         self.site.pc
     }
 
+    /// Whether the DSP extension is present [DDI0553 rB.z §C1.3.3 p.463]: the only reader of the option on the
+    /// emitters' side, for MRS and MSR, which access GE only with it [DDI0553 rB.z §C2.4.125 p.756, §C2.4.126
+    /// p.762]. Every other instruction of the extension is resolved by its effects' `dsp` mark before it is
+    /// written.
+    pub(crate) const fn dsp(&self) -> bool {
+        self.dsp
+    }
+
+    /// The implemented bits of BASEPRI, its top priority bits [DDI0553 rB.z §B3.13 p.94], for MSR.
+    pub(crate) const fn basepri_mask(&self) -> u32 {
+        self.basepri_mask
+    }
+
     /// The offset from the state register (r14) of the state word `slot`, which an emitter reads or writes beyond
-    /// the registers and the flags: Q.
+    /// the registers and the flags: Q, GE, the monitor, the special registers.
     pub(crate) const fn state(&self, slot: Armv8mSlot) -> i32 {
         self.out.word(slot as usize)
     }
@@ -418,6 +444,18 @@ impl Emitter {
         self.leave(itstate);
         let (pc, cycles) = (self.site.pc, self.cycles(false));
         self.out.exit_raise(Raise::Breakpoint(pc), cycles);
+        self.ended = true;
+    }
+
+    /// Stops the run at the next instruction (today's `End::Sync`): the flags and the advanced ITSTATE in their
+    /// words, the instruction's cycles charged, and `RunEnd::Sync` at the next pc, through the raise exit, which
+    /// writes no exception: the instructions that can unmask an interrupt or change what the core runs, and SVC,
+    /// which writes its own.
+    pub(crate) fn stop(&mut self) {
+        let itstate = self.itstate.advance().bits();
+        self.leave(itstate);
+        let (next, cycles) = (self.site.next, self.cycles(false));
+        self.out.exit_raise(Raise::Exception(next), cycles);
         self.ended = true;
     }
 

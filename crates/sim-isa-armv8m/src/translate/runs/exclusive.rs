@@ -1,0 +1,207 @@
+//! Class B, synchronization and unprivileged accesses (rest-instructions.md, "Tests that decide done"): STREX after
+//! an open, a cleared, a matching, and a mismatched monitor; an unaligned STREX; LDRT and STRT on a fault; the
+//! memory hints as NOPs. The RAM's byte at offset i is `i + 0x80`, so its word at 0x10 is `0x9392_9190`.
+
+use sim::RunEnd;
+use sim::memory::{AccessKind, Align, Fault, FaultKind, Width};
+
+use crate::Armv8mSlot as S;
+
+use super::{B_SELF, CODE, RAM, core, first_block};
+
+/// `LDREX r1, [r2]` [DDI0553 rB.z §C2.4.87 p.687], `STREX r0, r3, [r2]` and `STREX r0, r3, [r4]` [DDI0553 rB.z
+/// §C2.4.230 p.924], `CLREX` [DDI0553 rB.z §C2.4.35 p.593].
+const LDREX: [u16; 2] = [0xE852, 0x1F00];
+const STREX: [u16; 2] = [0xE842, 0x3000];
+const STREX_R4: [u16; 2] = [0xE844, 0x3000];
+const CLREX: [u16; 2] = [0xF3BF, 0x8F2F];
+
+/// r2's word and r4's.
+const AT: u32 = RAM + 0x10;
+const OTHER: u32 = RAM + 0x20;
+const WORD_AT: u32 = 0x9392_9190;
+const WORD_OTHER: u32 = 0xA3A2_A1A0;
+const STORED: u32 = 0x1234_5678;
+
+/// The run of `program` and `B .` from the monitor `monitor`: r0 the status, r1 the loaded word, the words at
+/// `AT` and `OTHER`, the monitor, and the cycles.
+fn exclusive(program: &[[u16; 2]], monitor: u32) -> [u64; 6] {
+    let mut words: Vec<u16> = program.iter().flatten().copied().collect();
+    words.push(B_SELF);
+    let regs = [
+        (S::R0, 0xDEAD_BEEF),
+        (S::R1, 0xDEAD_BEEF),
+        (S::R2, AT),
+        (S::R3, STORED),
+        (S::R4, OTHER),
+        (S::Exclusive, monitor),
+    ];
+    let mut core = core(&words, &regs);
+    assert_eq!(
+        first_block(&mut core),
+        RunEnd::BudgetSpent,
+        "{program:04x?}"
+    );
+    let word = |addr| {
+        core.address_space
+            .read(addr, Width::W32, Align::Any)
+            .unwrap()
+    };
+    [
+        core.state[S::R0].into(),
+        core.state[S::R1].into(),
+        word(AT).into(),
+        word(OTHER).into(),
+        core.state[S::Exclusive].into(),
+        core.budget.now().get(),
+    ]
+}
+
+/// The M33's local monitor tags no address: its granule is the whole memory, so an STREX after an LDREX at another
+/// address or of another size passes [100230 r1p0-08 §C.9 p.125]. A store passes (status 0) only with the monitor
+/// exclusive, and every STREX opens it again; LDREX makes it exclusive, CLREX opens it [DDI0553 rB.z §E2.1.125
+/// p.1976, §E2.1.126 p.1977]. The exclusive accesses' classes are this test's 50, CLREX's a barrier's 50; B 20 and
+/// its refill 100.
+#[test]
+fn strex_stores_only_while_the_monitor_is_exclusive() {
+    let d = u64::from(0xDEAD_BEEF_u32);
+    let (at, other, stored) = (WORD_AT.into(), WORD_OTHER.into(), STORED.into());
+    for (code, start, expected) in [
+        // Open: status 1, nothing stored.
+        (&[STREX][..], 0, [1, d, at, other, 0, 170]),
+        // Exclusive from before the block: status 0, stored.
+        (&[STREX], 1, [0, d, stored, other, 0, 170]),
+        // LDREX alone: the word loaded, the monitor exclusive.
+        (&[LDREX], 0, [d, at, at, other, 1, 170]),
+        // Matching.
+        (&[LDREX, STREX], 0, [0, at, stored, other, 0, 220]),
+        // Cleared by CLREX.
+        (&[LDREX, CLREX, STREX], 0, [1, at, at, other, 0, 270]),
+        // A mismatched address.
+        (&[LDREX, STREX_R4], 0, [0, at, at, stored, 0, 220]),
+        // A second STREX after a passing one finds the monitor open.
+        (&[LDREX, STREX, STREX_R4], 0, [1, at, stored, other, 0, 270]),
+    ] {
+        assert_eq!(exclusive(code, start), expected, "{code:04x?} from {start}");
+    }
+}
+
+/// An STREX to an address that isn't a multiple of 4 faults UNALIGNED before the monitor is read, whatever it
+/// holds [DDI0553 rB.z §E2.1.125 p.1976, lines 11-19]: the state as before it, nothing stored, nothing charged.
+#[test]
+fn an_unaligned_strex_faults_whatever_the_monitor_holds() {
+    for monitor in [0, 1] {
+        let at = RAM + 0x12;
+        let regs = [
+            (S::R0, 0xDEAD_BEEF),
+            (S::R2, at),
+            (S::R3, STORED),
+            (S::Exclusive, monitor),
+        ];
+        let mut core = core(&[STREX[0], STREX[1], B_SELF], &regs);
+        let fault = Fault {
+            kind: FaultKind::Unaligned,
+            addr: at,
+            access: AccessKind::Write,
+        };
+        assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
+        assert_eq!(core.state[S::R0], 0xDEAD_BEEF);
+        assert_eq!(core.state[S::Exclusive], monitor);
+        let word = core.address_space.read(RAM + 0x10, Width::W32, Align::Any);
+        assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
+    }
+}
+
+/// An STREX at an unmapped, aligned address checks the monitor before any access (`ExclusiveMonitorsPass`
+/// [DDI0553 rB.z §E2.1.125 p.1976], no MPU to validate the address; L21): with the monitor open it accesses nothing,
+/// writes the status 1, and goes on (the exclusive store 50, B 20 and its refill 100); with it exclusive the store
+/// faults, a write at the address, the state as before it (the monitor exclusive, r0 kept), nothing charged.
+#[test]
+fn an_strex_at_an_unmapped_address_tests_the_monitor_before_it_accesses() {
+    let unmapped = RAM - 0x100;
+    let regs = |monitor| {
+        [
+            (S::R0, 0xDEAD_BEEF),
+            (S::R2, unmapped),
+            (S::R3, STORED),
+            (S::Exclusive, monitor),
+        ]
+    };
+    let mut core = core(&[STREX[0], STREX[1], B_SELF], &regs(0));
+    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!((core.state[S::R0], core.state[S::Exclusive]), (1, 0));
+    assert_eq!((core.state.pc(), core.budget.now().get()), (CODE + 4, 170));
+    let mut core = self::core(&[STREX[0], STREX[1], B_SELF], &regs(1));
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: unmapped,
+        access: AccessKind::Write,
+    };
+    assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
+    assert_eq!(
+        (core.state[S::R0], core.state[S::Exclusive]),
+        (0xDEAD_BEEF, 1)
+    );
+    assert_eq!(core.budget.now().get(), 0);
+}
+
+/// `LDRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.102 p.712] and `STRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.236 p.936]
+/// access as their privileged forms do: with no MPU, privilege changes no access. Unprivileged Thread mode, they
+/// load and store the word at r1 + 4 (load 6, store 8); at an unmapped address they fault, r0 and the memory as
+/// before, nothing charged.
+#[test]
+fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
+    const LDRT: [u16; 2] = [0xF851, 0x0E04];
+    const STRT: [u16; 2] = [0xF841, 0x0E04];
+    let unprivileged = (S::Control, 1);
+    let mut core = core(
+        &[LDRT[0], LDRT[1], B_SELF],
+        &[(S::R1, RAM + 0xC), unprivileged],
+    );
+    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!((core.state[S::R0], core.budget.now().get()), (WORD_AT, 126));
+    let mut core = self::core(
+        &[STRT[0], STRT[1], B_SELF],
+        &[(S::R0, STORED), (S::R1, RAM + 0xC), unprivileged],
+    );
+    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    let word = core.address_space.read(AT, Width::W32, Align::Any);
+    assert_eq!((word, core.budget.now().get()), (Ok(STORED), 128));
+    for (insn, access) in [(LDRT, AccessKind::Read), (STRT, AccessKind::Write)] {
+        let below = RAM - 0x100;
+        let regs = [(S::R0, 0xDEAD_BEEF), (S::R1, below), unprivileged];
+        let mut core = self::core(&[insn[0], insn[1], B_SELF], &regs);
+        let fault = Fault {
+            kind: FaultKind::Unmapped,
+            addr: below + 4,
+            access,
+        };
+        assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
+        assert_eq!(
+            (core.state[S::R0], core.budget.now().get()),
+            (0xDEAD_BEEF, 0)
+        );
+    }
+}
+
+/// The memory hints are NOPs of the hint class, 31, which access nothing, so an unmapped address doesn't fault:
+/// `PLD [r1, #4]` [DDI0553 rB.z §C2.4.140 p.788], `PLD [r1, r2]` [DDI0553 rB.z §C2.4.141 p.790], `PLD [pc, #8]`
+/// [DDI0553 rB.z §C2.4.139 p.787], `PLI [r1, #4]` [DDI0553 rB.z §C2.4.142 p.791], `PLI [r1, r2]` [DDI0553 rB.z
+/// §C2.4.143 p.793], and the reserved hint of LDRSH's shape with Rt 15 [DDI0553 rB.z §C2.3.7.13 p.521].
+#[test]
+fn the_memory_hints_are_nops() {
+    for insn in [
+        [0xF891, 0xF004],
+        [0xF811, 0xF002],
+        [0xF89F, 0xF008],
+        [0xF991, 0xF004],
+        [0xF911, 0xF002],
+        [0xF9B1, 0xF004],
+    ] {
+        let regs = [(S::R0, 7), (S::R1, RAM - 0x100), (S::R2, 4)];
+        let mut core = core(&[insn[0], insn[1], B_SELF], &regs);
+        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{insn:04x?}");
+        assert_eq!(core.state[S::R0], 7, "{insn:04x?}");
+        assert_eq!((core.state.pc(), core.budget.now().get()), (CODE + 4, 151));
+    }
+}

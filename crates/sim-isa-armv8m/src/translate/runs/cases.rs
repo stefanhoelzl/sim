@@ -106,9 +106,10 @@ fn an_unpredictable_encoding_without_an_instance_decodes_as_such() {
     }
 }
 
-/// A block of an encoding without an instance: one no description holds (`CDP p0, #0, c0, c0, c0` T1, out of scope
-/// [DDI0553 rB.z §C2.4.32 p.589]) raises UNDEFINSTR after its condition test, as an UNDEFINED one; an UNPREDICTABLE
-/// one (`BLX pc` [DDI0553 rB.z §C2.4.27 p.581]) as the core's table resolves
+/// A block of an encoding without an instance: one no description holds (`0xEF00 0x0000`, op1 11xxxx of the
+/// coprocessor space, no space without MVE [DDI0553 rB.z §C2.3.1 p.489]) raises UNDEFINSTR after its condition
+/// test, as an UNDEFINED one; an UNPREDICTABLE one (`BLX pc` [DDI0553 rB.z §C2.4.27 p.581]) as the core's table
+/// resolves
 /// `Encoding`, a raise where it says to execute it, which nothing can; a NOP of the exception's cycles where it says
 /// NOP, then B 20 and its refill 100.
 #[test]
@@ -117,7 +118,7 @@ fn an_encoding_without_an_instance_raises_or_is_a_nop_as_resolved() {
     let undefined: crate::Resolutions = crate::unpredictable::undefined;
     for (code, resolutions, end, exception, cycles) in [
         (
-            &[0xEE00, 0x0000, B_SELF][..],
+            &[0xEF00, 0x0000, B_SELF][..],
             undefined,
             RunEnd::Sync,
             raised,
@@ -146,19 +147,24 @@ fn an_encoding_without_an_instance_raises_or_is_a_nop_as_resolved() {
     }
 }
 
-/// The unprivileged loads and stores (P, U 1 and W 0, SEE LDRT [DDI0553 rB.z §C2.4.78 p.667]) are not described:
-/// UNDEFINED, not run as their offset forms. `LDRT r0, [r1, #4]`, `STRBT r0, [r1, #4]`, `LDRSHT r2, [r3]`; the
-/// offset form `LDR.W r0, [r1, #-4]` beside them decodes.
+/// The unprivileged loads and stores (P, U 1 and W 0, SEE LDRT [DDI0553 rB.z §C2.4.78 p.667]) are their own
+/// instructions, not their offset forms: `LDRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.102 p.712], `STRBT r0, [r1, #4]`
+/// [DDI0553 rB.z §C2.4.228 p.921], `LDRSHT r0, [r1, #4]` [DDI0553 rB.z §C2.4.101 p.711], named so by the tables
+/// and by today's decoder; the offset form `LDR.W r0, [r1, #-4]` beside them is LDR (immediate).
 #[test]
-fn an_unprivileged_load_or_store_is_undefined() {
-    for halfwords in [[0xF851, 0x0E04], [0xF801, 0x0E04], [0xF933, 0x2E00]] {
-        let decoded = decode(halfwords[0], halfwords[1]).err();
-        assert_eq!(decoded, Some(Decode::Undefined), "{halfwords:04x?}");
-    }
-    assert!(decode(0xF851, 0x0C04).is_ok());
+fn an_unprivileged_load_or_store_is_its_own_instruction() {
+    let tables = |hw1, hw2| {
+        assert!(decode(hw1, hw2).is_ok(), "{hw1:04x} {hw2:04x}");
+        crate::descriptions::TABLES
+            .lookup32(hw1, hw2)
+            .map(|(entry, _)| entry.name())
+    };
+    let names = [0xF851, 0xF801, 0xF931].map(|hw1| tables(hw1, 0x0E04));
+    assert_eq!(names, [Some("LDRT"), Some("STRBT"), Some("LDRSHT")]);
+    assert_eq!(tables(0xF851, 0x0C04), Some("LDR (immediate)"));
     let names =
-        [0xF851, 0xF801, 0xF933].map(|hw1| crate::described_by_todays_decoder(hw1, Some(0x0E04)));
-    assert_eq!(names, [None; 3]);
+        [0xF851, 0xF801, 0xF931].map(|hw1| crate::described_by_todays_decoder(hw1, Some(0x0E04)));
+    assert_eq!(names, [Some("LDRT"), Some("STRBT"), Some("LDRSHT")]);
 }
 
 /// `LDRD r0, r1, [pc, #0]` [DDI0553 rB.z §C2.4.86 p.685]: at an address that is a multiple of 4 it loads the two

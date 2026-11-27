@@ -141,7 +141,11 @@ fn special(h: u32) -> Instr {
 }
 
 const fn access(width: Width, signed: bool) -> Access {
-    Access { width, signed }
+    Access {
+        width,
+        signed,
+        unprivileged: false,
+    }
 }
 
 /// Load and store with a register offset [DDI0553 rB.z §C2.2.4 p.483].

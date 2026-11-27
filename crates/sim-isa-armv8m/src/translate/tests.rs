@@ -153,7 +153,7 @@ fn emit_at(instance: &Instance, live: Flags, itstate: u8, layout: Layout) -> (Ef
         pc: CODE,
         word: u32::from(itstate) | 1 << 8,
     };
-    let mut x = Emitter::new(BlockOut::new(BASE, layout), key, undefined);
+    let mut x = Emitter::new(BlockOut::new(BASE, layout), key, undefined, true, 0xF0);
     let site = Site {
         pc: CODE,
         next: CODE + 4,
@@ -228,7 +228,7 @@ fn each_emitter_does_what_its_effects_say_with_only_a_ram() {
 }
 
 /// The case of the instance at `name` in an IT block whatever else it does: IT, MOV without a shift (MOV T2 with
-/// op and imm5 0), B T1 and T3, CBZ and CBNZ; and inside but the last, every write of the pc (DDI0553 rB.z §C2.4).
+/// op and imm5 0), B T1 and T3, CBZ and CBNZ, CPS; and inside but the last, every write of the pc (DDI0553 rB.z §C2.4).
 fn misplaced(name: &str, effects: Effects, last: bool) -> Option<Unpredictable> {
     let word =
         u32::from_str_radix(name.rsplit("0x").next().unwrap_or_default(), 16).unwrap_or_default();
@@ -240,6 +240,8 @@ fn misplaced(name: &str, effects: Effects, last: bool) -> Option<Unpredictable> 
         Some(Unpredictable::ConditionalBranchInItBlock)
     } else if name.starts_with("CBNZ, CBZ ") {
         Some(Unpredictable::CompareBranchInItBlock)
+    } else if name.starts_with("CPS ") {
+        Some(Unpredictable::CpsInItBlock)
     } else {
         (!last && effects.writes_pc).then_some(Unpredictable::PcWriteInItBlock)
     }
@@ -285,7 +287,7 @@ fn a_load_of_the_pc_tests_its_alignment_unless_the_core_executes_it() {
             pc: CODE,
             word: 1 << 8,
         };
-        let mut x = Emitter::new(BlockOut::new(BASE, layout()), key, resolutions);
+        let mut x = Emitter::new(BlockOut::new(BASE, layout()), key, resolutions, true, 0xF0);
         x.instruction(&load, &Site::default());
         x.into_out().finish().unwrap().code
     };
@@ -316,7 +318,7 @@ fn a_misplaced_instruction_in_an_it_block_has_the_case_of_its_place() {
         }
     }
     // Every case an instance can have; `Encoding` has none, and `UnalignedPcLoad` is known only at run time.
-    assert_eq!(seen.len(), 10, "{seen:?}");
+    assert_eq!(seen.len(), 11, "{seen:?}");
 }
 
 /// With no flag read after it, no emitter writes a flag.
@@ -342,7 +344,7 @@ fn emitter_in(layout: Layout) -> Emitter {
         pc: CODE,
         word: 1 << 8,
     };
-    let mut x = Emitter::new(BlockOut::new(BASE, layout), key, undefined);
+    let mut x = Emitter::new(BlockOut::new(BASE, layout), key, undefined, true, 0xF0);
     let site = Site {
         pc: CODE,
         live: Flags::ALL,

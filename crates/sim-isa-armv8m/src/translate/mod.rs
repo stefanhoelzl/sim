@@ -163,7 +163,8 @@ impl Armv8m {
     /// encoding
     /// raises after the condition test, as does an instruction of the DSP extension without it [DDI0553 rB.z §C1.3.3
     /// p.463]; an UNPREDICTABLE one (no instance) as the core's table says, unless that is to execute it, which it
-    /// can't; an instance in an UNPREDICTABLE case, also one of its address, as the table says.
+    /// can't; an instance in an UNPREDICTABLE case, also one of its address or of the absent DSP
+    /// extension (MSR writing GE), as the table says.
     fn plan(&self, decoded: Decoded<Instance>, pc: u32, itstate: ItState) -> (Plan, Effects, u32) {
         let (plan, effects, cost) = match decoded {
             Err(Decode::Undefined) => (
@@ -188,7 +189,13 @@ impl Armv8m {
                     );
                 }
                 let unaligned = effects.unaligned.filter(|_| pc & 3 != 0);
-                match case(&effects, itstate).or(unaligned).map(self.resolutions) {
+                let ge = (effects.mark == Some(Mark::Ge) && !self.dsp)
+                    .then_some(Unpredictable::GeWithoutDsp);
+                match case(&effects, itstate)
+                    .or(unaligned)
+                    .or(ge)
+                    .map(self.resolutions)
+                {
                     Some(resolution) if resolution != Resolution::Execute => {
                         (Plan::Resolved(resolution), effects, cost)
                     }
@@ -303,7 +310,8 @@ fn placeholder() -> BlockOut {
     reason = "the one implementation of the translator's unsafe trait (coding-guidelines.md, \"unsafe\")"
 )]
 // SAFETY: the code the emitter writes keeps `Translate`'s ABI: it computes in the scratch registers (rax, rcx, rdx),
-// the map's registers, and the stack frame of a load multiple, which it releases before every exit (and which the
+// the map's registers, the xmm registers (caller-saved in System V, none holding a value across an access or an
+// exit), and the stack frame of a load multiple, which it releases before every exit (and which the
 // exit stub's restore of rsp drops on a fault); it reads and writes the state words at the offsets `BlockOut::word`
 // gives for `Armv8mSlot`s, the RAM and the flash only within their layout's bounds (the fast paths check them), and
 // everything else through `slow_load` and `slow_store`; it leaves only through `BlockOut`'s exits; and every label it
@@ -321,6 +329,8 @@ unsafe impl Translate for Armv8m {
             core::mem::replace(out, placeholder()),
             entry,
             self.resolutions,
+            self.dsp,
+            self.basepri_mask,
         );
         let mut site = Site {
             pc: entry.pc,

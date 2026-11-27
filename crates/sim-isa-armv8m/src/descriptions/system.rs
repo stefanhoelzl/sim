@@ -1,0 +1,666 @@
+//! The system instructions: MRS, MSR (register), CPS, SVC, and the hints that wait or signal (WFE, WFI, SEV). The
+//! privilege and register rules are today's (lower/system.rs): privileged in Handler mode or with CONTROL.nPRIV 0
+//! (`CurrentModeIsPrivileged` [DDI0553 rB.z §E2.1.67 p.1949]); the active stack pointer the process one in Thread
+//! mode with CONTROL.SPSEL 1, else the main one, `Sp` the active and `OtherSp` the other [DDI0553 rB.z §B3.8 p.78];
+//! the execution priority -1 or below in NMI and `HardFault` (IPSR 2 and 3) [DDI0553 rB.z §B3.9 p.80], until the
+//! exception model gives the real one. The tests run in the flag-clobbering scope.
+//!
+//! An instruction that can unmask an interrupt or change what the core runs stops the run at the next instruction
+//! (today's `End::Sync`): MSR of PRIMASK, BASEPRI, `BASEPRI_MAX`, or FAULTMASK; CPSIE; SEV, WFE, WFI; and SVC. Its
+//! effects end its block, so the flags are live before it.
+
+#![expect(
+    clippy::many_single_char_names,
+    reason = "the registers are the pseudocode's d, n; the emitter is x"
+)]
+
+use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
+
+use super::helpers::not_sp_or_pc;
+use crate::translate::{Effects, Emitter, FlagScope, Flags, Mark, Rd, Writes};
+use crate::{Armv8m, Armv8mSlot as S, CostClass, Exception, ExecutionState, Unpredictable};
+
+/// The state word offsets the system instructions use.
+#[derive(Clone, Copy, Debug)]
+struct Words {
+    ipsr: i32,
+    control: i32,
+    other_sp: i32,
+}
+
+impl Words {
+    const fn of(x: &Emitter) -> Self {
+        Self {
+            ipsr: x.state(S::Ipsr),
+            control: x.state(S::Control),
+            other_sp: x.state(S::OtherSp),
+        }
+    }
+}
+
+/// Jumps to `>unprivileged` in Thread mode with CONTROL.nPRIV 1.
+macro_rules! unless_privileged {
+    ($f:expr, $w:expr) => {
+        x86!($f
+            ; cmp DWORD [r14 + $w.ipsr], 0 ; jne >privileged
+            ; test DWORD [r14 + $w.control], 1 ; jnz >unprivileged
+            ; privileged:
+        )
+    };
+}
+
+/// Jumps to `>main` unless the process stack is the active one: Thread mode with CONTROL.SPSEL 1.
+macro_rules! unless_process {
+    ($f:expr, $w:expr) => {
+        x86!($f
+            ; cmp DWORD [r14 + $w.ipsr], 0 ; jne >main
+            ; test DWORD [r14 + $w.control], 2 ; jz >main
+        )
+    };
+}
+
+/// A special register of MRS and MSR, by `SYSm` [DDI0553 rB.z §C2.4.125 p.755]: the Security Extension's `_NS`
+/// registers and the PACBTI extension's keys are absent, UNPREDICTABLE as the other reserved values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Special {
+    /// A view of the xPSR, `SYSm` 0 to 3 and 5 to 7: bit 0 adds IPSR, bit 1 EPSR (0 to MRS), bit 2 leaves out APSR.
+    Xpsr(u32),
+    Msp,
+    Psp,
+    Msplim,
+    Psplim,
+    Primask,
+    Basepri,
+    BasepriMax,
+    Faultmask,
+    Control,
+}
+
+impl Special {
+    fn new(sysm: u32) -> Decoded<Self> {
+        Ok(match sysm {
+            0..=3 | 5..=7 => Self::Xpsr(sysm),
+            8 => Self::Msp,
+            9 => Self::Psp,
+            10 => Self::Msplim,
+            11 => Self::Psplim,
+            16 => Self::Primask,
+            17 => Self::Basepri,
+            18 => Self::BasepriMax,
+            19 => Self::Faultmask,
+            20 => Self::Control,
+            _ => return Err(Decode::Unpredictable),
+        })
+    }
+
+    /// Whether the view holds the APSR.
+    const fn apsr(self) -> bool {
+        matches!(self, Self::Xpsr(sysm) if sysm & 4 == 0)
+    }
+}
+
+/// MRS.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mrs {
+    d: RegNotPc,
+    reg: Special,
+}
+
+/// MRS [DDI0553 rB.z §C2.4.125 p.755]
+#[instruction(isa = Armv8m)]
+impl Mrs {
+    /// The register's value, 0 where privilege hides it [DDI0553 rB.z §C2.4.125 p.756-758].
+    fn emit(&self, x: &mut Emitter) {
+        let (s, t) = (x.scratch(), x.scratch());
+        match self.reg {
+            Special::Xpsr(sysm) => read_xpsr(x, sysm, (s, t)),
+            Special::Msp | Special::Psp => read_stack_pointer(x, self.reg == Special::Msp, s),
+            Special::Control => {
+                let control = x.state(S::Control);
+                x.clobbers_flags(
+                    |f| x86!(f ; mov Rd(s.id()), DWORD [r14 + control] ; and Rd(s.id()), 3),
+                );
+            }
+            reg => read_privileged(x, reg, s),
+        }
+        x.free(t);
+        x.write(self.d, s);
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            reads: if self.reg.apsr() {
+                Flags::ALL
+            } else {
+                Flags::NONE
+            },
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::System
+    }
+
+    /// `d IN {13,15}` UNPREDICTABLE.
+    #[encoding(0b11110011111, z1[1], z2[4], 0b10, z3[1], 0b0, Rd[4], SYSm[8])]
+    fn t1(z1: u32, z2: u32, z3: u32, Rd: u32, SYSm: u32) -> Decoded<Self> {
+        let _ = (z1, z2, z3);
+        let [d] = not_sp_or_pc([Rd])?;
+        Ok(Self {
+            d,
+            reg: Special::new(SYSm)?,
+        })
+    }
+}
+
+/// MRS of a view of the xPSR into `s`: the APSR's N, Z, C, V, Q, and GE with the DSP extension (bit 2 clear), IPSR
+/// privileged (bit 0), EPSR as 0.
+fn read_xpsr(x: &mut Emitter, sysm: u32, (s, t): (Rd, Rd)) {
+    let (i, k) = (s.id(), t.id());
+    x86!(x; mov Rd(i), 0);
+    if sysm & 4 == 0 {
+        x.flags_into_words();
+        let ge = x.dsp().then(|| x.state(S::Ge));
+        let flags = [(S::N, 31), (S::Z, 30), (S::C, 29), (S::V, 28), (S::Q, 27)]
+            .map(|(slot, bit)| (x.state(slot), bit));
+        x.clobbers_flags(|f| {
+            for (at, bit) in flags.into_iter().chain(ge.map(|at| (at, 16))) {
+                x86!(f ; mov Rd(k), DWORD [r14 + at] ; shl Rd(k), bit ; or Rd(i), Rd(k));
+            }
+        });
+    }
+    if sysm & 1 == 1 {
+        let w = Words::of(x);
+        x.clobbers_flags(|f| {
+            unless_privileged!(f, w);
+            x86!(f ; or Rd(i), DWORD [r14 + w.ipsr] ; unprivileged:);
+        });
+    }
+}
+
+/// MRS of MSP (`main`) or PSP into `s`, privileged only.
+fn read_stack_pointer(x: &mut Emitter, main: bool, s: Rd) {
+    let sp = x.reg(super::helpers::SP.into());
+    let (i, p, w) = (s.id(), sp.id(), Words::of(x));
+    x.clobbers_flags(|f| {
+        if main {
+            x86!(f ; mov Rd(i), Rd(p));
+            unless_process!(f, w);
+            x86!(f ; mov Rd(i), DWORD [r14 + w.other_sp] ; main:);
+        } else {
+            x86!(f ; mov Rd(i), DWORD [r14 + w.other_sp]);
+            unless_process!(f, w);
+            x86!(f ; mov Rd(i), Rd(p) ; main:);
+        }
+        unless_privileged!(f, w);
+        x86!(f ; jmp >done ; unprivileged: ; mov Rd(i), 0 ; done:);
+    });
+}
+
+/// MRS of a limit or a mask into `s`, privileged only; `BASEPRI_MAX` reads BASEPRI.
+fn read_privileged(x: &mut Emitter, reg: Special, s: Rd) {
+    let slot = match reg {
+        Special::Msplim => S::Msplim,
+        Special::Psplim => S::Psplim,
+        Special::Primask => S::Primask,
+        Special::Faultmask => S::Faultmask,
+        _ => S::Basepri,
+    };
+    let (i, at, w) = (s.id(), x.state(slot), Words::of(x));
+    x.clobbers_flags(|f| {
+        x86!(f; mov Rd(i), 0);
+        unless_privileged!(f, w);
+        x86!(f ; mov Rd(i), DWORD [r14 + at] ; unprivileged:);
+    });
+}
+
+/// MSR (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Msr {
+    n: RegNotPc,
+    reg: Special,
+    mask: u32,
+}
+
+/// MSR (register) [DDI0553 rB.z §C2.4.126 p.760]
+#[instruction(isa = Armv8m)]
+impl Msr {
+    /// The register written from `R[n]` [DDI0553 rB.z §C2.4.126 p.762-763], then the stop where it can unmask an
+    /// interrupt, whatever the privilege.
+    fn emit(&self, x: &mut Emitter) {
+        let v = x.scratch();
+        x.read_into(self.n.into(), v);
+        let t = x.scratch();
+        match self.reg {
+            Special::Xpsr(sysm) if sysm & 4 == 0 => write_apsr(x, self.mask, (v, t)),
+            Special::Xpsr(_) => {}
+            Special::Msp | Special::Psp => write_stack_pointer(x, self.reg == Special::Msp, v),
+            Special::Control => write_control(x, (v, t)),
+            Special::BasepriMax => write_basepri_max(x, (v, t)),
+            Special::Faultmask => write_faultmask(x, v),
+            reg => write_privileged(x, reg, v),
+        }
+        x.free(t);
+        x.free(v);
+        if self.stops() {
+            x.stop();
+        }
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            writes: if self.reg.apsr() && self.mask & 2 != 0 {
+                (Flags::ALL, Writes::Always)
+            } else {
+                (Flags::NONE, Writes::Never)
+            },
+            mark: if self.stops() {
+                Some(Mark::EndsBlock)
+            } else {
+                (self.reg.apsr() && self.mask & 1 == 1).then_some(Mark::Ge)
+            },
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::System
+    }
+
+    /// `mask` 00, or other than 10 with `SYSm` above 3, UNPREDICTABLE, and `n IN {13,15}`.
+    #[encoding(0b11110011100, z1[1], Rn[4], 0b10, z2[1], 0b0, mask[2], z3[2], SYSm[8])]
+    fn t1(z1: u32, Rn: u32, z2: u32, mask: u32, z3: u32, SYSm: u32) -> Decoded<Self> {
+        let _ = (z1, z2, z3);
+        if mask == 0 || (mask != 0b10 && SYSm > 3) {
+            return Err(Decode::Unpredictable);
+        }
+        let [n] = not_sp_or_pc([Rn])?;
+        Ok(Self {
+            n,
+            reg: Special::new(SYSm)?,
+            mask,
+        })
+    }
+}
+
+impl Msr {
+    /// Whether the write can unmask an interrupt: PRIMASK, BASEPRI, `BASEPRI_MAX`, FAULTMASK.
+    const fn stops(self) -> bool {
+        matches!(
+            self.reg,
+            Special::Primask | Special::Basepri | Special::BasepriMax | Special::Faultmask
+        )
+    }
+}
+
+/// MSR of the APSR from `v`: `mask` bit 1 N, Z, C, V, Q from bits 31:27, bit 0 GE from bits 19:16 with the DSP
+/// extension; without it the case [`Unpredictable::GeWithoutDsp`], which the effects' mark reports and which the
+/// core executes here with GE left [DDI0553 rB.z §C2.4.126 p.762].
+fn write_apsr(x: &mut Emitter, mask: u32, (v, t): (Rd, Rd)) {
+    let (i, k) = (v.id(), t.id());
+    if mask & 1 == 1 && x.dsp() {
+        let ge = x.state(S::Ge);
+        x86!(x ; rorx Rd(k), Rd(i), 16);
+        x.clobbers_flags(|f| x86!(f ; and Rd(k), 0xF ; mov DWORD [r14 + ge], Rd(k)));
+    }
+    if mask & 2 == 2 {
+        // N, Z, C, V only where a later instruction reads them: else the block writes them again before it ends.
+        let live = x.flags_read() != Flags::NONE;
+        let words = [(S::N, 31), (S::Z, 30), (S::C, 29), (S::V, 28), (S::Q, 27)]
+            .map(|(slot, bit)| (x.state(slot), bit));
+        let written = if live { &words[..] } else { &words[4..] };
+        x.clobbers_flags(|f| {
+            for &(at, bit) in written {
+                x86!(f ; mov Rd(k), Rd(i) ; shr Rd(k), bit ; and Rd(k), 1 ; mov DWORD [r14 + at], Rd(k));
+            }
+        });
+        if live {
+            x.flags_from_words();
+        }
+    }
+}
+
+/// MSR of MSP (`main`) or PSP from `v`, privileged only: `R[n][31:2]:'00'` into the active stack pointer or the
+/// other.
+fn write_stack_pointer(x: &mut Emitter, main: bool, v: Rd) {
+    let sp = x.reg(super::helpers::SP.into());
+    let (i, p, w) = (v.id(), sp.id(), Words::of(x));
+    x.clobbers_flags(|f| {
+        unless_privileged!(f, w);
+        x86!(f; and Rd(i), -4);
+        unless_process!(f, w);
+        if main {
+            x86!(f ; mov DWORD [r14 + w.other_sp], Rd(i) ; jmp >unprivileged ; main: ; mov Rd(p), Rd(i));
+        } else {
+            x86!(f ; mov Rd(p), Rd(i) ; jmp >unprivileged ; main: ; mov DWORD [r14 + w.other_sp], Rd(i));
+        }
+        x86!(f; unprivileged:);
+    });
+}
+
+/// MSR of CONTROL from `v`, privileged only: nPRIV and SPSEL; a change of SPSEL in Thread mode swaps the stack
+/// pointers, at once (a permitted outcome before the ISB the architecture asks for [DDI0553 rB.z §B3.4 p.73]).
+fn write_control(x: &mut Emitter, (v, t): (Rd, Rd)) {
+    let sp = x.reg(super::helpers::SP.into());
+    let (i, k, p, w) = (v.id(), t.id(), sp.id(), Words::of(x));
+    x.clobbers_flags(|f| {
+        unless_privileged!(f, w);
+        x86!(f
+            ; and Rd(i), 3
+            ; mov Rd(k), DWORD [r14 + w.control]
+            ; mov DWORD [r14 + w.control], Rd(i)
+            ; xor Rd(k), Rd(i)
+            ; test Rd(k), 2 ; jz >unprivileged
+            ; cmp DWORD [r14 + w.ipsr], 0 ; jne >unprivileged
+            ; mov Rd(k), DWORD [r14 + w.other_sp]
+            ; mov DWORD [r14 + w.other_sp], Rd(p)
+            ; mov Rd(p), Rd(k)
+            ; unprivileged:
+        );
+    });
+}
+
+/// MSR of `BASEPRI_MAX` from `v`, privileged only: a nonzero byte below BASEPRI, or any nonzero one while BASEPRI is
+/// 0, its implemented bits kept [DDI0553 rB.z §C2.4.126 p.763, lines 91-97].
+fn write_basepri_max(x: &mut Emitter, (v, t): (Rd, Rd)) {
+    let (i, k, w) = (v.id(), t.id(), Words::of(x));
+    let (basepri, mask) = (x.state(S::Basepri), x.basepri_mask().cast_signed());
+    x.clobbers_flags(|f| {
+        unless_privileged!(f, w);
+        x86!(f
+            ; movzx Rd(i), Rb(i) ; test Rd(i), Rd(i) ; jz >unprivileged
+            ; mov Rd(k), DWORD [r14 + basepri]
+            ; test Rd(k), Rd(k) ; jz >write
+            ; cmp Rd(i), Rd(k) ; jae >unprivileged
+            ; write: ; and Rd(i), mask ; mov DWORD [r14 + basepri], Rd(i)
+            ; unprivileged:
+        );
+    });
+}
+
+/// MSR of FAULTMASK from `v`, privileged only: set only above priority -1, cleared at any [DDI0553 rB.z §C2.4.126
+/// p.763, lines 100-104].
+fn write_faultmask(x: &mut Emitter, v: Rd) {
+    let (i, w, faultmask) = (v.id(), Words::of(x), x.state(S::Faultmask));
+    x.clobbers_flags(|f| {
+        unless_privileged!(f, w);
+        x86!(f ; and Rd(i), 1 ; jz >write);
+        negative_priority(f, w.ipsr);
+        x86!(f ; write: ; mov DWORD [r14 + faultmask], Rd(i) ; unprivileged:);
+    });
+}
+
+/// Jumps to `>unprivileged` at an execution priority of -1 or below: IPSR 2 (NMI) or 3 (`HardFault`).
+fn negative_priority(f: &mut FlagScope<'_>, ipsr: i32) {
+    x86!(f
+        ; cmp DWORD [r14 + ipsr], 2 ; je >negative
+        ; cmp DWORD [r14 + ipsr], 3 ; jne >above
+        ; negative: ; jmp >unprivileged
+        ; above:
+    );
+}
+
+/// MSR of a limit, PRIMASK, or BASEPRI from `v`, privileged only: the limits `R[n][31:3]:'000'`, PRIMASK bit 0,
+/// BASEPRI its implemented bits.
+fn write_privileged(x: &mut Emitter, reg: Special, v: Rd) {
+    let (slot, mask) = match reg {
+        Special::Msplim => (S::Msplim, -8),
+        Special::Psplim => (S::Psplim, -8),
+        Special::Primask => (S::Primask, 1),
+        _ => (S::Basepri, x.basepri_mask().cast_signed()),
+    };
+    let (i, at, w) = (v.id(), x.state(slot), Words::of(x));
+    x.clobbers_flags(|f| {
+        unless_privileged!(f, w);
+        x86!(f ; and Rd(i), mask ; mov DWORD [r14 + at], Rd(i) ; unprivileged:);
+    });
+}
+
+/// CPS.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Cps {
+    disable: bool,
+    i: bool,
+    f: bool,
+}
+
+/// CPS [DDI0553 rB.z §C2.4.43 p.606]
+#[instruction(isa = Armv8m)]
+impl Cps {
+    /// Privileged only: PRIMASK if `I`, FAULTMASK if `F`, set (CPSID; FAULTMASK only above priority -1) or cleared
+    /// (CPSIE) [DDI0553 rB.z §C2.4.43 p.607]; CPSIE can unmask an interrupt: a stop, whatever the privilege.
+    fn emit(&self, x: &mut Emitter) {
+        let (w, primask, faultmask) = (Words::of(x), x.state(S::Primask), x.state(S::Faultmask));
+        let (disable, i, fm) = (self.disable, self.i, self.f);
+        let value = i32::from(disable);
+        x.clobbers_flags(|f| {
+            unless_privileged!(f, w);
+            if i {
+                x86!(f; mov DWORD [r14 + primask], value);
+            }
+            if fm && disable {
+                negative_priority(f, w.ipsr);
+            }
+            if fm {
+                x86!(f; mov DWORD [r14 + faultmask], value);
+            }
+            x86!(f; unprivileged:);
+        });
+        if !disable {
+            x.stop();
+        }
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            in_it_block: Some(Unpredictable::CpsInItBlock),
+            mark: (!self.disable).then_some(Mark::EndsBlock),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::System
+    }
+
+    /// Neither I nor F is CONSTRAINED UNPREDICTABLE [DDI0553 rB.z §C2.4.43 p.606].
+    #[encoding(0b10110110011, im[1], z[2], I[1], F[1])]
+    fn t1(im: u32, z: u32, I: u32, F: u32) -> Decoded<Self> {
+        let _ = z;
+        if I == 0 && F == 0 {
+            return Err(Decode::Unpredictable);
+        }
+        Ok(Self {
+            disable: im == 1,
+            i: I == 1,
+            f: F == 1,
+        })
+    }
+}
+
+/// The effects of a stop at the next instruction.
+fn stop() -> Effects {
+    Effects {
+        mark: Some(Mark::EndsBlock),
+        ..Effects::default()
+    }
+}
+
+/// SVC.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Svc;
+
+/// SVC [DDI0553 rB.z §C2.4.242 p.947]
+#[instruction(isa = Armv8m)]
+impl Svc {
+    /// `SVCall` at the next instruction, ITSTATE advanced, as today [DDI0553 rB.z §C1.3.7 p.465].
+    fn emit(&self, x: &mut Emitter) {
+        let at = x.state(S::Exception);
+        let svc = u32::from(Exception::Svc).cast_signed();
+        x86!(x; mov DWORD [r14 + at], svc);
+        x.stop();
+    }
+
+    fn effects(&self) -> Effects {
+        stop()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Exception
+    }
+
+    #[encoding(0b11011111, imm8[8])]
+    fn t1(imm8: u32) -> Decoded<Self> {
+        let _ = imm8;
+        Ok(Self)
+    }
+}
+
+/// SEV.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Sev;
+
+/// SEV [DDI0553 rB.z §C2.4.179 p.843]
+#[instruction(isa = Armv8m)]
+impl Sev {
+    /// The event register set [DDI0553 rB.z §B2.1 p.63], a single core's own.
+    fn emit(&self, x: &mut Emitter) {
+        let event = x.state(S::Event);
+        x86!(x; mov DWORD [r14 + event], 1);
+        x.stop();
+    }
+
+    fn effects(&self) -> Effects {
+        stop()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Hint
+    }
+
+    #[encoding(0b1011111101000000)]
+    fn t1() -> Decoded<Self> {
+        Ok(Self)
+    }
+
+    #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, 0b00000100)]
+    fn t2(z1: u32, z2: u32, z3: u32) -> Decoded<Self> {
+        let _ = (z1, z2, z3);
+        Ok(Self)
+    }
+}
+
+/// WFE.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Wfe;
+
+/// WFE [DDI0553 rB.z §C2.4.490 p.1435]
+#[instruction(isa = Armv8m)]
+impl Wfe {
+    /// With the event register set, it is cleared and the PE runs on; else it sleeps [DDI0553 rB.z §B2.1 p.63-64].
+    fn emit(&self, x: &mut Emitter) {
+        let (event, state) = (x.state(S::Event), x.state(S::ExecutionState));
+        let sleeping = u32::from(ExecutionState::Sleeping).cast_signed();
+        let running = u32::from(ExecutionState::Running).cast_signed();
+        x.clobbers_flags(|f| {
+            x86!(f
+                ; cmp DWORD [r14 + event], 0 ; je >sleep
+                ; mov DWORD [r14 + event], 0 ; mov DWORD [r14 + state], running ; jmp >done
+                ; sleep: ; mov DWORD [r14 + state], sleeping
+                ; done:
+            );
+        });
+        x.stop();
+    }
+
+    fn effects(&self) -> Effects {
+        stop()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Wait
+    }
+
+    #[encoding(0b1011111100100000)]
+    fn t1() -> Decoded<Self> {
+        Ok(Self)
+    }
+
+    #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, 0b00000010)]
+    fn t2(z1: u32, z2: u32, z3: u32) -> Decoded<Self> {
+        let _ = (z1, z2, z3);
+        Ok(Self)
+    }
+}
+
+/// WFI.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Wfi;
+
+/// WFI [DDI0553 rB.z §C2.4.491 p.1436]
+#[instruction(isa = Armv8m)]
+impl Wfi {
+    /// The PE sleeps until an interrupt [DDI0553 rB.z §B2.1 p.63].
+    fn emit(&self, x: &mut Emitter) {
+        let state = x.state(S::ExecutionState);
+        let sleeping = u32::from(ExecutionState::Sleeping).cast_signed();
+        x86!(x; mov DWORD [r14 + state], sleeping);
+        x.stop();
+    }
+
+    fn effects(&self) -> Effects {
+        stop()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Wait
+    }
+
+    #[encoding(0b1011111100110000)]
+    fn t1() -> Decoded<Self> {
+        Ok(Self)
+    }
+
+    #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, 0b00000011)]
+    fn t2(z1: u32, z2: u32, z3: u32) -> Decoded<Self> {
+        let _ = (z1, z2, z3);
+        Ok(Self)
+    }
+}
+
+/// NOCP: the coprocessor space, `hw1[12:8]` of `x11xx` but `x1111` [DDI0553 rB.z §C2.3.1 p.489].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Nocp;
+
+/// NOCP [DDI0553 rB.z §C2.3.1 p.489]
+#[instruction(isa = Armv8m)]
+impl Nocp {
+    /// No coprocessor is present, CP10 and CP11 too until the FPU's feature: `UsageFault` NOCP after the
+    /// condition test, as today.
+    fn emit(&self, x: &mut Emitter) {
+        x.raise(Exception::NoCp);
+    }
+
+    fn effects(&self) -> Effects {
+        stop()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Exception
+    }
+
+    /// `hw1[9:8]` 00 or 01.
+    #[encoding(0b111, o[1], 0b110, b[1], rest[8], hw2[16])]
+    fn t1(o: u32, b: u32, rest: u32, hw2: u32) -> Decoded<Self> {
+        let _ = (o, b, rest, hw2);
+        Ok(Self)
+    }
+
+    /// `hw1[9:8]` 10.
+    #[encoding(0b111, o[1], 0b1110, rest[8], hw2[16])]
+    fn t2(o: u32, rest: u32, hw2: u32) -> Decoded<Self> {
+        let _ = (o, rest, hw2);
+        Ok(Self)
+    }
+}
