@@ -1,7 +1,7 @@
 # Feature 1: the description language
 
 Status: built (the design read's findings, the human's answers, and the diff read's fixes folded in, 2026-11-26). Milestone:
-[handler-tier](README.md). The design is R75; the evidence is [spikes/descriptions.md](../rebuild/spikes/descriptions.md)
+[handler-tier](README.md). The design is R75; the evidence is [spikes/descriptions.md](spikes/descriptions.md)
 (`study/rebuild-descriptions` ad6d845f7).
 
 ## Goal

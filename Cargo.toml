@@ -84,7 +84,7 @@ sim-engine = { path = "crates/sim-engine" }
 sim-engine-interpreter = { path = "crates/sim-engine-interpreter" }
 sim-isa-armv8m = { path = "crates/sim-isa-armv8m" }
 sim-model-cortex-m = { path = "crates/sim-model-cortex-m" }
-# The ELF loader, `sim::elf` (specs/planned/rebuild/reuse.md "Crates"); its tests write their files with the writer.
+# The ELF loader, `sim::elf`, reused from legacy; its tests write their files with the writer.
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 thiserror = "=2.0.21"
 # The translation cache's fixed-seed hasher (reuse.md "Policy": the recorded choice), so the speed check's counts repeat.

@@ -3,7 +3,7 @@
 Status: agreed (the design read's findings folded in; the human placed the Arm part in the ISA crate, chose
 declared effects, and agreed the public API, 2026-11-27; the diff read's decisions A to D, the human's, folded into
 the public API, 2026-11-27). Milestone: [handler-tier](README.md). The design is R76;
-the evidence is [spikes/direct.md](../rebuild/spikes/direct.md) (`study/rebuild-direct` 8e76f13d7).
+the evidence is [spikes/direct.md](spikes/direct.md) (`study/rebuild-direct` 8e76f13d7).
 
 ## Goal
 The translator compiling a block of guest instructions into x86-64 at its first execution, and the emitters of

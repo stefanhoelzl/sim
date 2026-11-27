@@ -1,8 +1,8 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
 Status: in progress (R74, R75, R76, R80): features 1 and 2 done; redesigned by R76. Builds on
-[cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](../rebuild/spikes/direct.md),
-[spikes/descriptions.md](../rebuild/spikes/descriptions.md).
+[cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](spikes/direct.md),
+[spikes/descriptions.md](spikes/descriptions.md).
 
 ## Goal
 Each Armv8-M instruction is described once in the ISA crate: its decoded arguments, its encodings with their decode
@@ -77,13 +77,13 @@ workspaces the human creates, or one after another.
   the benchmarks against the interpreter are their oracles; no tool compares them with the PDF.
 
 ## Measured
-Feature 1, from 2026-11-26 12:58 to 16:40 UTC (facts/session-timing.py): lead 4.7 h wall clock, the design
+Feature 1, from 2026-11-26 12:58 to 16:40 UTC (tools/session-timing.py): lead 4.7 h wall clock, the design
 discussion with the human included; one author, 3.1 h (two phases, two fix rounds), and the diff read, 0.2 h (6 %
 of the agents' time); the design read ran before the window. `./x gate` 97 s. 5 448 lines of product code, 6 253 of
 tests; 1 166 L1 vectors of the sixteen instructions and the 55 ported conformance cases pass on the reference
 evaluator; the ISA crate compiles in 1.8 to 2.5 s.
 
-Feature 2, from 2026-11-27 00:09 to 11:30 UTC (facts/session-timing.py): lead 11.4 h wall clock, the design
+Feature 2, from 2026-11-27 00:09 to 11:30 UTC (tools/session-timing.py): lead 11.4 h wall clock, the design
 discussion and the unsupervised run (R77) included; one author, 11.1 h wall clock and 2.1 h of tools and model (two
 phases, two fix rounds), and two reads, 0.4 h. `./x gate` 60 s. 4 489 lines of product code, 2 026 of tests; the
 sixteen instructions' L1 vectors pass on the translator as one-instruction blocks, the lockstep and slicing properties

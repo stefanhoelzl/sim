@@ -3,8 +3,8 @@
 How a change reaches `main`, with the least work that still catches design issues early. The human decides the
 direction, one author agent per feature writes its tests and code, two fresh reads catch what the author can't see,
 and `./x gate` is what a machine guarantees. The evidence behind it is in
-[the facts about the process](../planned/rebuild/facts/process.md) and in decision R65 of
-[the rebuild decisions](../planned/rebuild/decisions.md).
+[the facts about the process](facts.md) and in decision R65 of
+[the rebuild decisions](../decisions.md).
 
 ```text
  human agrees ──► design note ──► design read ──► author: tests, code, ./x check ──► ./x gate
@@ -54,7 +54,7 @@ agents, never a second author. Independent features run in separate CodeHydra wo
    `file:line`; the mechanisms it adds, with the one each replaces; what it deletes. For a peripheral, the note names
    the reconciler's commit in a line `Oracle tests: <commit> <path>...`. The human agrees the public API and any
    architecture choice.
-2. **Design read** by one fresh reviewer, against the code, the [principles](../planned/rebuild/principles.md),
+2. **Design read** by one fresh reviewer, against the code, the [principles](../architecture/principles.md),
    and `FAILED_APPROACHES.md`. A finding that changes a mechanism goes back to the note and to the human; there is
    no second read. A mechanism that stays unclear gets a spike by the author, measured against its target.
 3. **Author:** the tests first, as the first commit, then the code, with `./x check` while working. For a peripheral,
@@ -83,7 +83,7 @@ choice.
 It ends when its last feature lands and `./x gate` passes on the tip. The human merges it into `main` with git.
 
 ## Measuring
-After each feature, the lead runs `uv run --no-project python -I specs/planned/rebuild/facts/session-timing.py
+After each feature, the lead runs `uv run --no-project python -I tools/session-timing.py
 <transcript dir> <start>` and adds the line to the milestone file: wall clock, agent-hours, and the shares. Targets:
 reviews under 15 % of agent time, tools under 25 %, at most three agents per feature outside a peripheral spec.
 

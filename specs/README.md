@@ -11,8 +11,9 @@ faster-than-real-time execution. The framework is generic over the core ISA and 
 class, and everything firmware observes is exact against that time model and deterministic.
 
 ## Reading paths
-- Working on the rebuild: [planned/rebuild/](planned/rebuild/README.md) (principles and decisions), then
-  [process/](process/README.md) and [architecture/](architecture/README.md).
+- Working on the simulator: [decisions.md](decisions.md) and
+  [architecture/principles.md](architecture/principles.md), then [process/](process/README.md) and
+  [architecture/](architecture/README.md).
 - Modeling the chip: [hardware/](hardware/), then [writing-style.md](writing-style.md) "Requirements in EARS".
 - Picking up work: [backlog/](backlog/README.md), then [../FAILED_APPROACHES.md](../FAILED_APPROACHES.md).
 
@@ -25,13 +26,19 @@ class, and everything firmware observes is exact against that time model and det
   - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
 - [backlog/](backlog/README.md): work no feature has taken, one file per milestone
 - [planned/](planned/): designs that are agreed but not built
-  - [planned/rebuild/](planned/rebuild/README.md): the rebuild's principles, decisions, and evidence
+  - [planned/handler-tier/](planned/handler-tier/README.md): the milestone in progress, the direct x86-64
+    translator, with its decisions and spikes
   - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and
     tooling milestone
   - [planned/lean/](planned/lean/proposal.md): the lean process and tooling that replaced it (R65)
   - [planned/cortex-m-core/](planned/cortex-m-core/README.md): the milestone of a Cortex-M core running the compute
     benchmarks at 160 MHz (R66)
+- [decisions.md](decisions.md): every decision, R1 and on, and the current state
+- [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)
+- [drafts/](drafts/): designs explored and measured, not agreed: the model API, time, MMIO, the targets, the
+  workloads, and the bench board
 - [architecture/](architecture/README.md): the guidelines every crate follows
+  - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild (R44)
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
 - [process/](process/README.md): the process: how a change reaches main

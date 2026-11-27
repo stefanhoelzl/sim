@@ -1,4 +1,0 @@
-itstate 0x08: encodings 59392 + 402653184, forms 783 (16-bit 118, 32-bit 774), singleton forms 9, median instances per form 6392
-itstate 0x04: encodings 59392 + 402653184, forms 680 (16-bit 102, 32-bit 677), singleton forms 5, median instances per form 8192
-itstate 0x0c: encodings 59392 + 402653184, forms 680 (16-bit 102, 32-bit 677), singleton forms 5, median instances per form 8192
-all itstates: forms 783

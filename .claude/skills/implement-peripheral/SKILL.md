@@ -8,7 +8,7 @@ description: Implement one STM32U585 peripheral model against the reconciler's r
 The spec pipeline comes first: two extractors and the reconciler turn the vendor documents into the peripheral's
 requirement spec and its requirement tests, and the author builds the model against them. The model API is the
 one the peripheral feature's design states; no API is fixed before the feature that first needs it
-([principles](../../../specs/planned/rebuild/principles.md)).
+([principles](../../../specs/architecture/principles.md)).
 
 Read first:
 - the peripheral's directory `specs/hardware/stm32-periph/<peripheral>/`: `spec.md` (the requirements), `tests.md`
