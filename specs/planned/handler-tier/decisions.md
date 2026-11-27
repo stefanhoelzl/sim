@@ -6,7 +6,7 @@ R80, which apply beyond this milestone).
 ## Current state (read this first after a compaction)
 - Features 1 to 3 are done (feature 3: 7ddd3af0e). Feature 4 (the rest of the instructions,
   [rest-instructions.md](rest-instructions.md), uncommitted draft) is agreed; one author writes classes A, B, C in
-  order (L17). Lesson from feature 3: an author's work is on the branch its brief names (`git checkout -B
+  order (L17), in a worktree on branch `feature4` (squash from it). Lesson from feature 3: an author's work is on the branch its brief names (`git checkout -B
   <name>`), not on its worktree's own branch; squash from that branch. The lead runs features 4 and 5 unsupervised
   (R77, R78); its decisions go under "Lead decisions under R77".
 
