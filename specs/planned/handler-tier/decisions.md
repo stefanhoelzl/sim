@@ -4,9 +4,11 @@ R74 and on, numbered in the project's sequence ([the decision log](../../decisio
 R80, which apply beyond this milestone).
 
 ## Current state (read this first after a compaction)
-- Features 1 to 3 are done; feature 4 (the rest of the instructions, by class) is next: its note, then its classes
-  as parallel authors where they're independent (R78.4). The lead runs features 4 and 5 unsupervised (R77, R78); its
-  decisions go under "Lead decisions under R77".
+- Features 1 to 3 are done (feature 3: 7ddd3af0e). Feature 4 (the rest of the instructions,
+  [rest-instructions.md](rest-instructions.md), uncommitted draft) is agreed; one author writes classes A, B, C in
+  order (L17). Lesson from feature 3: an author's work is on the branch its brief names (`git checkout -B
+  <name>`), not on its worktree's own branch; squash from that branch. The lead runs features 4 and 5 unsupervised
+  (R77, R78); its decisions go under "Lead decisions under R77".
 
 ## Decisions
 - R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an
@@ -154,6 +156,13 @@ R80, which apply beyond this milestone).
   (Unicorn, QEMU) and today's interpreter execute it; capture-queue item 15 asks the real M33.
 - L16 (feature 3, diff read 6): the unprivileged loads and stores (LDRT and the others) stay undescribed, UNDEFINSTR,
   until feature 4, rather than running as LDR.
+- L17 (feature 4, R78.4): one author writes the three classes in order, not three in parallel: the design read
+  found them sharing places that are edits, not appends (`COUNT`, the `described` and `Hint::Nop` arms,
+  `WITHOUT_VECTORS`, the lockstep `DSP` list, the flag helpers), so parallel authors would conflict in each.
+- L18 (feature 4, R77.2): MRS and MSR treat GE only with the DSP extension [DDI0553 §C2.4.125 p.756, §C2.4.126
+  p.762]; today's interpreter ignores `dsp`, so the lockstep test compares with GE masked out where `dsp` is false.
+- L19 (feature 4, R77.1, design read 1): no `exit_sync`; a stop at the next instruction is `exit_raise` with the
+  next pc, which already ends a run with `RunEnd::Sync`.
 
 ## Open
 None.
