@@ -11,7 +11,8 @@
   (specs/planned/cortex-m-core/README.md); the human merges it into main and picks the next milestone. Open for the
   human: the crcfinal oracle of feature 4 ran downloaded CoreMark in the dev container. The next milestone
   (R74, R75): specs/planned/handler-tier/, instruction descriptions and the handler tier; feature 1 (the
-  description language) is done; feature 2 (the instructions the benchmarks need) is next.
+  description language) is done; R76 re-opened the design: the milestone is the direct x86-64 translator
+  (specs/planned/handler-tier/README.md, rewritten); its feature 2 (the translator core) is next.
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
 ## Decision log
@@ -906,6 +907,36 @@
   7. Shared functions are inlined; no specialization; no translation key; decode tables are computed at compile time
      in the ISA crate (16-bit one table, 32-bit tables of tables, the most specific pattern wins), decode results
      cached by instruction bytes.
+
+- R76 (human, 2026-11-27): the execution design re-opened from a clean sheet, during feature 2's design read: no
+  generic IR; Armv8-M translated directly to x86-64 with as few host instructions per guest instruction as possible,
+  the guest's registers mapped statically to host registers, and x86's flags reused for Arm's. Decided:
+  1. Of handler-tier feature 1 (ac3ca998a), the decode half stays: the instruction struct, `#[encoding]` with its
+     patterns and plain-Rust decode functions, and the decode tables computed at compile time. The IR half goes:
+     `#[ir]`, the description IR, `step` and the helpers as IR, and the reference evaluator. Each instruction gets an
+     emitter in x86 assembly (`x86!`, a thin wrapper over dynasm-rs) in its `#[instruction]` impl, a Rust function
+     given the block's context (the register map, whether its flags are read, whether C is inverted, IT); what
+     `step` did becomes the translator's block code; helpers are Rust functions emitting x86 sequences.
+  2. The translator is the only executor; a block is compiled at its first execution, with no interpreter tier.
+  3. Only x86-64 hosts for now; aarch64 is deferred.
+  4. Firmware-observable behavior is identical to hardware; the core state needs to be exact only at block
+     boundaries (a run stops at the first block boundary at or after its deadline).
+  The budget's width (32 or 16 bits is enough) frees no register on x86-64; in memory it costs the same two
+  instructions as in a register (pinned.md) and frees one for guest state.
+  The direct spike (spikes/direct.md, study/rebuild-direct 8e76f13d7): today's decoded `Instr` to x86-64 with
+  dynasm-rs, compiled at first execution; CoreMark and the 19 Embench kernels at 2.5 to 3.9 host instructions per
+  guest cycle, compile included (interpreter 133 to 301, handler tier 10.5 to 24.8, legacy JIT 5.3), exact against
+  the interpreter on all 20 and on 60 runs split at random deadlines; 14 to 28 k host instructions to compile a
+  block. Decided on its results (human, "go ahead"):
+  5. Flags are stored at every block end (variant a; EFLAGS across blocks lost on 19 of 20 rows by 6 to 55 %, partly
+     because the spike's slow paths needed them in memory: re-measured once slow paths are calls).
+  6. A static register map: R0-R7, SP, LR in host registers across blocks; a per-block map only if a profile points
+     there.
+  7. The cycle budget in memory (a register gained 0 to 3 %).
+  8. Slow memory paths are calls from generated code into the address space, not interpreter steps; guest memory
+     isn't mapped at fixed host addresses.
+  9. Every instruction is translated, with no interpreter fallback; the interpreter stays only as the benchmarks'
+     comparison until the switch deletes it; the oracle for instructions is the L1 vectors.
 
 ## Open
 None.

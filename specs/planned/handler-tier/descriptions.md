@@ -93,7 +93,7 @@ the operation an IR argument; R15 a slot and the pseudocode's next-pc state, in 
 and the name test for IT; `RegNotPc`; typed `Ir` in place of `Operation`; `Result` in place of the four-variant
 `Decoded`; the tables type-erased in the ISA crate (R75 point 7), not a crate of their own; `Width` and `Align` from
 `sim::memory`; `Tables::linear` only in the tests. Cost, `charge`, and `#[derive(Options)]` come later (feature 3,
-feature 4's DSP class).
+feature 2, for the DSP instructions the benchmarks use).
 
 ## Tests that decide "done"
 - The conformance cases ported to a described test ISA, one run and every-cycle slicing, on the reference evaluator;

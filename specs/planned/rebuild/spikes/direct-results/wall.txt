@@ -1,0 +1,5 @@
+coremark interp wall 0.079s direct wall 0.003s
+crc32 interp wall 0.055s direct wall 0.003s
+matmult-int interp wall 0.081s direct wall 0.003s
+nettle-aes interp wall 0.080s direct wall 0.003s
+cubic interp wall 0.166s direct wall 0.005s

@@ -1,0 +1,11 @@
+crc32 base 12407116 ok true entries 54 slow 0 
+crc32 slice 13931922 ok true entries 2420 slow 0 
+crc32 nosram 3076880332 ok true entries 351541 slow 351493 
+coremark base 16836922 ok true entries 461 slow 0 
+coremark slice 18266086 ok true entries 2658 slow 0 
+coremark nosram 6816465084 ok true entries 718946 slow 718535 
+matmult-int base 16641832 ok true entries 79 slow 0 
+matmult-int slice 18511568 ok true entries 3037 slow 0 
+matmult-int nosram 13572721049 ok true entries 1456667 slow 1456604 
+crc32 nosram-fixed 306090736 ok true entries 351541 slow 351493 
+coremark nosram-fixed 648775694 ok true entries 718946 slow 718535 

@@ -17,3 +17,4 @@ the branch and its tip commit.
 - [wasm.md](wasm.md): guest units as wasm on Wasmtime (Winch, Cranelift, Pulley), a Rust model inlined into guest code (`study/rebuild-wasm`, tip `c62a43ef6`)
 - [handlers.md](handlers.md): one evaluator of the IR: handlers per instruction form (threaded) and blocks on one x86-64 backend (`study/rebuild-handlers`, tip `6eed38243`)
 - [descriptions.md](descriptions.md): instruction descriptions on sixteen Armv8-M instructions: `instruction!`, `#[derive(CoreState)]`, a const IR with if/else, compile-time decode tables (`study/rebuild-descriptions`, tip `ad6d845f7`)
+- [direct.md](direct.md): Armv8-M translated directly to x86-64 with a static register map and flags in EFLAGS, compiled at first execution (`study/rebuild-direct`, tip `8e76f13d7`)

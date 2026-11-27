@@ -1,0 +1,40 @@
+ok   coremark
+  stats blocks 452 block_insns 2477 code_bytes 192688 fallback_stubs 3 entries 461 unchained 379 indirect_misses 82 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   aha-mont64
+  stats blocks 81 block_insns 621 code_bytes 39456 fallback_stubs 3 entries 81 unchained 69 indirect_misses 12 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   crc32
+  stats blocks 54 block_insns 207 code_bytes 18688 fallback_stubs 3 entries 54 unchained 43 indirect_misses 11 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   cubic
+  stats blocks 611 block_insns 2837 code_bytes 195408 fallback_stubs 3 entries 620 unchained 262 indirect_misses 358 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   edn
+  stats blocks 100 block_insns 689 code_bytes 56560 fallback_stubs 3 entries 100 unchained 82 indirect_misses 18 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   huffbench
+  stats blocks 153 block_insns 746 code_bytes 64896 fallback_stubs 3 entries 155 unchained 129 indirect_misses 26 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   matmult-int
+  stats blocks 79 block_insns 369 code_bytes 31520 fallback_stubs 3 entries 79 unchained 64 indirect_misses 15 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   minver
+  stats blocks 218 block_insns 1051 code_bytes 87120 fallback_stubs 3 entries 223 unchained 171 indirect_misses 52 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   nbody
+  stats blocks 217 block_insns 1129 code_bytes 82096 fallback_stubs 3 entries 219 unchained 157 indirect_misses 62 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   nettle-aes
+  stats blocks 101 block_insns 1020 code_bytes 77328 fallback_stubs 3 entries 101 unchained 86 indirect_misses 15 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   nettle-sha256
+  stats blocks 121 block_insns 1985 code_bytes 93392 fallback_stubs 3 entries 121 unchained 101 indirect_misses 20 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   nsichneu
+  stats blocks 687 block_insns 2505 code_bytes 352720 fallback_stubs 3 entries 687 unchained 677 indirect_misses 10 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   picojpeg
+  stats blocks 298 block_insns 1725 code_bytes 134864 fallback_stubs 3 entries 304 unchained 237 indirect_misses 67 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   qrduino
+  stats blocks 412 block_insns 3323 code_bytes 250912 fallback_stubs 3 entries 439 unchained 388 indirect_misses 49 slow 2 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   sglib-combined
+  stats blocks 263 block_insns 1072 code_bytes 112496 fallback_stubs 3 entries 276 unchained 254 indirect_misses 22 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   slre
+  stats blocks 197 block_insns 756 code_bytes 77552 fallback_stubs 3 entries 200 unchained 180 indirect_misses 20 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   st
+  stats blocks 205 block_insns 1134 code_bytes 76816 fallback_stubs 3 entries 208 unchained 144 indirect_misses 64 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   statemate
+  stats blocks 113 block_insns 609 code_bytes 65776 fallback_stubs 3 entries 113 unchained 93 indirect_misses 16 slow 4 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   ud
+  stats blocks 112 block_insns 589 code_bytes 50496 fallback_stubs 3 entries 115 unchained 100 indirect_misses 15 slow 0 fallbacks [("Bkpt", 3)] slow_kinds {}
+ok   wikisort
+  stats blocks 265 block_insns 1362 code_bytes 110848 fallback_stubs 3 entries 270 unchained 197 indirect_misses 69 slow 4 fallbacks [("Bkpt", 3)] slow_kinds {}

@@ -1,0 +1,4 @@
+coremark blocks 452 block_insns 2477 code_bytes 192688 compile_incl 8128784 emit 5015749 form 1019151
+crc32 blocks 54 block_insns 207 code_bytes 18688 compile_incl 779855 emit 459553 form 
+cubic blocks 611 block_insns 2837 code_bytes 195408 compile_incl 9261551 emit 5518350 form 1183356
+nettle-aes blocks 101 block_insns 1020 code_bytes 77328 compile_incl 2811651 emit 1842968 form 441235

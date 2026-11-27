@@ -1,81 +1,80 @@
-# Milestone: instruction descriptions and the handler tier
+# Milestone: instruction descriptions and the direct x86-64 translator
 
-Status: in progress (R74, R75): feature 1 done. Builds on [cortex-m-core](../cortex-m-core/README.md). Evidence:
-[spikes/handlers.md](../rebuild/spikes/handlers.md), [spikes/descriptions.md](../rebuild/spikes/descriptions.md).
+Status: in progress (R74, R75, R76): feature 1 done; redesigned by R76. Builds on
+[cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](../rebuild/spikes/direct.md),
+[spikes/descriptions.md](../rebuild/spikes/descriptions.md).
 
 ## Goal
-Each Armv8-M instruction is described once, following its DDI0553 section: its encodings with their decode steps,
-and one operation. One mechanism evaluates the IR: our own backend (R29) on x86-64, as one handler per instruction,
-run as threaded code. The hand-written decoders, the lowering, and the interpreter are deleted.
+Each Armv8-M instruction is described once in the ISA crate: its decoded arguments, its encodings with their decode
+steps (following DDI0553), and an emitter that translates it straight into x86-64. A block of guest instructions is
+compiled at its first execution; the translator is the only executor. The hand-written decoders, the lowering, the
+interpreter, and the description IR are deleted.
 
 Done when:
-- every Armv8-M Mainline integer instruction the current ISA crate covers has a description, citing its section;
-- the executor conformance suite, including slicing at every cycle, passes on the handler tier;
+- every Armv8-M Mainline integer instruction the current ISA crate covers is described and translated, citing its
+  section;
 - every stored integer L1 vector of `tests/vectors/thumb/` that passes on the interpreter today passes on the
-  handler tier;
-- CoreMark and the 19 Embench kernels pass their self-checks with the same guest cycles as today;
-- the gate's speed check counts the handler tier, its baseline written anew, the change per benchmark in this file
-  (no target, the human);
-- the handler tier's run loop allocates nothing, and the property generators every executor has run on it;
-- the decoders, the `Instr` enum, the lowering, the slot enum, units, the translation key, and
-  `sim-engine-interpreter` are deleted; the coding guidelines and testing.md name the handler tier where they named
-  the interpreter; `./x gate` passes on the tip.
+  translator;
+- CoreMark and the 19 Embench kernels pass their self-checks with the same guest cycles as today, and runs split at
+  any deadline give the same final state;
+- the gate's speed check counts the translator, its baseline written anew, the change per benchmark in this file (the
+  spike measured 2.5 to 3.9 host instructions per guest cycle, compile included);
+- the translated code's run loop allocates nothing;
+- the decoders, the `Instr` enum, the lowering, the slot enum, units, the translation key, `sim::ir`,
+  `sim-engine-interpreter`, and the description IR (`#[ir]`, the reference evaluator, the described test ISA) are
+  deleted; the coding guidelines and testing.md name the translator where they named the interpreter; `./x gate`
+  passes on the tip.
 
-Out of scope: specialization (until a profile shows a bottleneck); a block tier; context-free IR (with memory views);
-overwritten code; exception entry and return; aarch64 hosts; the FPU; MMIO and peripherals.
+Out of scope: aarch64 hosts (deferred, R76.3); MMIO and peripherals; exception entry and return; the FPU; overwritten
+code; a per-block register map.
 
-## The design (R75)
-- **Core state and options:** declaration structs with `#[derive(CoreState)]` and (from feature 4, the DSP class) `#[derive(Options)]`;
-  one typed 32-bit slot per state field, R0 to R15 as one register file, the pc as R15 holding the current
-  instruction's address, and the pseudocode's next-pc and IT-state slots; options are constants of a core.
-- **Instructions:** a struct of the instruction's arguments with an `#[instruction(isa)]` impl (its cost from
-  feature 3): one `#[ir] fn
-  operation(&self, isa)` and `#[encoding(pattern)]` decode functions in plain Rust on numbers, returning
-  `Ok(Self { .. })`, `Err(Decode::Undefined)`, or `Err(Decode::Unpredictable)`. Decoding never reads core state.
-- **`#[ir]`:** Rust syntax translated into a `const` IR, the one way to write IR; roots (operations, the step, reset)
-  are typed `Ir<Context, In, Out>`, helpers are inlined. Helpers exist where DDI0553 defines a shared function with
-  logic beyond one op.
-- **The `Isa` trait:** `step` (the T bit, the condition test, the operation as an IR argument, the end of the
-  instruction) and `reset` (TakeReset).
-- **The pseudocode is followed, not copied:** our translation of the PDF's text, exported locally and never
-  committed; each description cites section and page.
-- **Generated:** the decode tables at compile time in the ISA crate; each instruction's record layout; the handlers
-  (the step with the operation inlined), compiled at an instruction's first execution.
-- **At run time:** decode results cached by instruction bytes; one record per executed address (the handler, the
-  arguments, length, cost, the link to the next record); no specialization and no translation key; an undefined
-  instruction raises UsageFault UNDEFINSTR, an unpredictable one is resolved by the core model after the condition
-  test (§E2.1.229).
+## The design (R76)
+- **Exactness:** firmware-observable behavior identical to hardware; the core state exact at block boundaries. A run
+  stops at the first block boundary at or after its deadline; slicing gives identical results.
+- **Per instruction, in the ISA crate:** a struct of its decoded arguments with an `#[instruction]` impl holding its
+  `#[encoding]` decode functions (feature 1, kept) and an emitter in x86 assembly (`x86!`, a thin wrapper over
+  dynasm-rs): a Rust function given the block's context (the register map, whether its flags are read, whether C is
+  inverted, IT). Helpers are Rust functions emitting x86 sequences.
+- **Decoding:** the decode tables computed at compile time (feature 1); a lookup gives the instruction and its
+  arguments; nothing decodes at run time.
+- **The translator:** a block is a straight run up to a branch or a cap; blocks chain directly; an indirect branch
+  goes through a table lookup. What feature 1's `step` did (the condition test, IT, the next pc) is the translator's
+  block code.
+- **Registers:** a static map, guest R0-R7, SP, LR in host registers across blocks; the rest of the state in memory.
+- **Flags:** in EFLAGS within a block, Arm-flag-free instructions mapped to x86 forms that don't touch them (`lea`,
+  BMI2 `shlx`/`shrx`, `mov`), C tracked as normal or inverted; conditions and IT blocks as jumps; stored to the state
+  at every block end.
+- **The cycle budget:** in memory, checked once per block entry; costs from the core model's cost classes, charged
+  per block.
+- **Memory:** inline fast paths for RAM and flash; slow paths are calls into the address space; a fault ends the run
+  with the state exact at the faulting instruction.
 
 ## Crates
 | Crate | Changes |
 |---|---|
-| `sim` | the description IR, `Ir<Context, In, Out>`, the core-state slots, the decode tables' types, the test-only reference evaluator |
-| `sim-macros` (new) | `#[derive(CoreState)]`, `#[derive(Options)]`, `#[instruction]`, `#[encoding]`, `#[ir]` |
-| `sim-isa-armv8m` | the descriptions, replacing `decode/`, `instr.rs`, `slots.rs`, and `lower/` |
-| `sim-engine` (new) | the backend (dynasm-rs, R74), executable memory, and the handler tier; the only crate with `unsafe`, in one private module |
-| `sim-engine-interpreter` | deleted |
-| `sim-model-cortex-m` | the cycles per cost class, the options' values, the unpredictable choices; `CortexM` runs the handler tier |
+| `sim` | the decode half of `sim::desc` (feature 1); the translator's crate interface; later the deletion of `sim::ir` and the description IR |
+| `sim-macros` | `#[instruction]` and `#[encoding]` kept; `x86!`; `#[ir]` and `#[derive(CoreState)]` deleted or reshaped at the switch |
+| `sim-isa-armv8m` | the descriptions with their emitters, replacing `decode/`, `instr.rs`, `slots.rs`, and `lower/` |
+| `sim-engine` (new) | the translator, executable memory, chaining, exits; the only crate with `unsafe`, in one private module |
+| `sim-engine-interpreter` | deleted at the switch |
+| `sim-model-cortex-m` | the cycles per cost class; `CortexM` runs the translator |
 
 ## Features
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
-| 1 | [The description language](descriptions.md): the macros, the description IR and its reference evaluator, the decode tables, the spike's sixteen instructions, the conformance cases ported | the conformance cases and those instructions' L1 vectors on the reference evaluator | done |
-| 2 | The instructions the benchmarks need: every instruction the 20 benchmarks execute (gate and bench builds), measured on today's interpreter and checked against a static disassembly of the ELFs | their L1 vectors on the reference evaluator | |
-| 3 | The backend and the handler tier: `sim-engine`, x86-64 code per instruction, records, W^X executable memory; cost per instance and `charge`; the benchmarks on the handler tier, the first numbers | the conformance suite with slicing, with the four cost, charge, and sync cases feature 1 left out; the benchmarks against the interpreter's state, memory, and cycles | |
-| 4 | The rest of the instructions, by class: data processing, multiply and divide, the DSP extension (with `#[derive(Options)]`, HaveDSPExt), loads and stores, branches, system, and hints | each class's L1 vectors | |
-| 5 | The switch: `CortexM` runs the handler tier; deleted: `sim::ir`, today's `Isa`, `Executor`, `TranslationCache`, `CoreState<S>`, `Slot`, the old conformance reference and cases, the decoders, `Instr`, the slot enum, the lowering, `it.rs`, `reset.rs`, and the interpreter; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
+| 1 | [The description language](descriptions.md): `#[instruction]`, `#[encoding]`, the decode tables, sixteen instructions; also the description IR, which R76 drops | the conformance cases and the sixteen instructions' L1 vectors on the reference evaluator | done |
+| 2 | The translator core: `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | |
+| 3 | The instructions the benchmarks need, described and translated; the benchmarks on the translator, the first numbers | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors | |
+| 4 | The rest of the instructions, by class: data processing, multiply and divide, the DSP extension, loads and stores, branches, system, and hints | each class's L1 vectors | |
+| 5 | The switch: `CortexM` runs the translator; the interpreter, the old decoders and lowering, `sim::ir`, and the description IR deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
 
-Each feature brings the helpers its instructions need. Feature 4's classes are independent once its note settles
-which helpers come first: each adds its class's descriptions and tests its class's vectors (chosen by today's
-decoder), since a SEE into an undescribed class decodes wrongly until that class lands; the full vector run is feature
-5's. They can run in parallel in workspaces the human creates, or one after another.
+Feature 4's classes are independent once its note settles which helpers come first; they can run in parallel in
+workspaces the human creates, or one after another.
 
 ## Limits
-- Only x86-64 hosts run the simulator until an aarch64 backend exists.
-- The descriptions are checked against Arm's pseudocode by review against the locally exported text, and by the L1
-  vectors and the benchmarks; no tool compares them with the PDF.
-- The reference evaluator is a second evaluator of the description IR, test-only, as the conformance reference is
-  today; it can't catch an error in a description, only in the backend.
+- Only x86-64 hosts with BMI2 run the simulator until an aarch64 backend exists.
+- The emitters state each instruction's semantics in x86; the L1 vectors (Unicorn and QEMU) and, until the switch,
+  the benchmarks against the interpreter are their oracles; no tool compares them with the PDF.
 
 ## Measured
 Feature 1, from 2026-11-26 12:58 to 16:40 UTC (facts/session-timing.py): lead 4.7 h wall clock, the design

@@ -1,0 +1,140 @@
+=== dump-crc32/08000384-00
+08000384 Dp(DataProc { op: Eor, flags: true, rd: Reg(0), rn: Reg(0), op2: Reg(Reg(4), Lsl(0)) })
+08000386 Extend(Extend { signed: false, from: Byte, rd: Reg(0), rn: None, rm: Reg(0), rot: 0 })
+08000388 Load { access: Access { width: W32, signed: false }, rt: Reg(3), addr: Address { rn: Reg(6), offset: Reg { rm: Reg(0), shift: 2 }, index: true, wback: false } }
+0800038e Dp(DataProc { op: Eor, flags: false, rd: Reg(4), rn: Reg(3), op2: Reg(Reg(4), Lsr(8)) })
+0800038c Dp(DataProc { op: Sub, flags: true, rd: Reg(5), rn: Reg(5), op2: Imm { value: 1, carry: None } })
+08000392 B { cond: Cond(1), offset: -22 }
+0: xor    esi,r10d
+3: movzx  eax,sil
+7: rex mov esi,eax
+a: sets   BYTE PTR [r15+riz*1+0x40]
+  11:	00 00 
+13: sete   BYTE PTR [r15+riz*1+0x44]
+  1a:	00 00 
+1c: rex lea eax,[rbx+rsi*4+0x0]
+21: lea    ecx,[rax-0x20000000]
+27: cmp    ecx,0xbfffc
+2d: ja     0x18d
+33: mov    edx,DWORD PTR [r14+rcx*1+0x0]
+  3a:	00 
+3b: mov    r9d,edx
+3e: mov    edx,0x8
+43: shrx   ecx,r10d,edx
+48: mov    r10d,r9d
+4b: xor    r10d,ecx
+4e: sub    r11d,0x1
+55: sets   BYTE PTR [r15+riz*1+0x40]
+  5c:	00 00 
+5e: sete   BYTE PTR [r15+riz*1+0x44]
+  65:	00 00 
+67: setae  BYTE PTR [r15+riz*1+0x48]
+  6e:	00 00 
+70: seto   BYTE PTR [r15+riz*1+0x4c]
+  77:	00 00 
+79: jne    0x96
+7f: sub    QWORD PTR [r15+riz*1+0xa0],0x7
+  86:	00 07 00 00 00 
+8b: js     0x11d
+91: jmp    0x146
+96: sub    QWORD PTR [r15+riz*1+0xa0],0x9
+  9d:	00 09 00 00 00 
+a2: js     0xad
+a8: jmp    0xd6
+ad: mov    DWORD PTR [r15+riz*1+0x58],0x0
+  b4:	00 00 00 00 00 
+b9: mov    DWORD PTR [r15+riz*1+0xa8],0x8000380
+  c0:	00 80 03 00 08 
+c5: mov    DWORD PTR [r15+riz*1+0xac],0x0
+  cc:	00 00 00 00 00 
+d1: jmp    0xffffffffffffeee3
+d6: mov    DWORD PTR [r15+riz*1+0xb8],0x0
+  dd:	00 00 00 00 00 
+e2: mov    DWORD PTR [r15+riz*1+0x58],0x0
+  e9:	00 00 00 00 00 
+ee: mov    DWORD PTR [r15+riz*1+0xa8],0x8000380
+  f5:	00 80 03 00 08 
+fa: movabs rax,0x7fd57ae01229
+ 101:	7f 00 00 
+104: mov    QWORD PTR [r15+riz*1+0xb0],rax
+ 10b:	00 
+10c: mov    DWORD PTR [r15+riz*1+0xac],0x1
+ 113:	00 01 00 00 00 
+118: jmp    0xffffffffffffeee3
+11d: mov    DWORD PTR [r15+riz*1+0x58],0x0
+ 124:	00 00 00 00 00 
+129: mov    DWORD PTR [r15+riz*1+0xa8],0x8000394
+ 130:	00 94 03 00 08 
+135: mov    DWORD PTR [r15+riz*1+0xac],0x0
+ 13c:	00 00 00 00 00 
+141: jmp    0xffffffffffffeee3
+=== dump-coremark/08001052-00
+08001052 Load { access: Access { width: W16, signed: true }, rt: Reg(11), addr: Address { rn: Reg(3), offset: Imm(2), index: false, wback: true } }
+08001056 Load { access: Access { width: W16, signed: false }, rt: Reg(9), addr: Address { rn: Reg(2), offset: Imm(0), index: true, wback: false } }
+0800105a Dp(DataProc { op: Cmp, flags: true, rd: Reg(4), rn: Reg(4), op2: Reg(Reg(3), Lsl(0)) })
+0800105c DspMul(DspMul { op: Halves { n: false, m: false }, rd: Reg(1), rn: Reg(11), rm: Reg(9), ra: Some(Reg(1)) })
+08001060 Dp(DataProc { op: Add, flags: false, rd: Reg(2), rn: Reg(2), op2: Reg(Reg(0), Lsl(1)) })
+08001064 B { cond: Cond(1), offset: -22 }
+0: mov    eax,r9d
+3: lea    ecx,[rax-0x20000000]
+9: cmp    ecx,0xbfffe
+f: ja     0x23f
+15: movsx  edx,WORD PTR [r14+rcx*1+0x0]
+  1c:	00 00 
+1e: lea    ecx,[r9+riz*1+0x2]
+  25:	00 
+26: mov    r9d,ecx
+29: mov    DWORD PTR [r15+riz*1+0x2c],edx
+  30:	00 
+31: lea    eax,[r8+riz*1+0x0]
+  38:	00 
+39: lea    ecx,[rax-0x20000000]
+3f: cmp    ecx,0xbfffe
+45: ja     0x1e2
+4b: movzx  edx,WORD PTR [r14+rcx*1+0x0]
+  52:	00 00 
+54: mov    DWORD PTR [r15+riz*1+0x24],edx
+  5b:	00 
+5c: cmp    r10d,r9d
+5f: sets   BYTE PTR [r15+riz*1+0x40]
+  66:	00 00 
+68: sete   BYTE PTR [r15+riz*1+0x44]
+  6f:	00 00 
+71: setae  BYTE PTR [r15+riz*1+0x48]
+  78:	00 00 
+7a: seto   BYTE PTR [r15+riz*1+0x4c]
+  81:	00 00 
+83: mov    eax,DWORD PTR [r15+riz*1+0x2c]
+  8a:	00 
+8b: rex movsx eax,ax
+8f: mov    ecx,DWORD PTR [r15+riz*1+0x24]
+  96:	00 
+97: rex movsx ecx,cx
+9b: imul   eax,ecx
+9e: rex add eax,edi
+a1: jo     0x1d1
+a7: rex mov edi,eax
+aa: rex lea ecx,[rsi+rsi*1+0x0]
+af: lea    r8d,[r8+rcx*1+0x0]
+b4: cmp    BYTE PTR [r15+riz*1+0x44],0x0
+  bb:	00 00 
+bd: je     0xda
+c3: sub    QWORD PTR [r15+riz*1+0xa0],0x8
+  ca:	00 08 00 00 00 
+cf: js     0x161
+d5: jmp    0x18a
+da: sub    QWORD PTR [r15+riz*1+0xa0],0xa
+  e1:	00 0a 00 00 00 
+e6: js     0xf1
+ec: jmp    0x11a
+f1: mov    DWORD PTR [r15+riz*1+0x58],0x0
+  f8:	00 00 00 00 00 
+fd: mov    DWORD PTR [r15+riz*1+0xa8],0x8001052
+ 104:	00 52 10 00 08 
+109: mov    DWORD PTR [r15+riz*1+0xac],0x0
+ 110:	00 00 00 00 00 
+115: jmp    0xfffffffffffe2933
+11a: mov    DWORD PTR [r15+riz*1+0xb8],0x0
+ 121:	00 00 00 00 00 
+126: mov    DWORD PTR [r15+riz*1+0x58],0x0
+ 12d:	00 00 00 00 00 
