@@ -23,9 +23,14 @@ and `./x gate` is what a machine guarantees. The evidence behind it is in
 5. **One commit per feature** on the milestone branch.
 6. **Thin tools.** A tool is a short list of external commands. A tool test exists only where a tool bug would pass
    something wrong silently, and runs in seconds.
+7. **Clean cuts.** A feature takes the simplest path to its own "done" and deletes what it makes obsolete in the
+   same commit: no compatibility layer, no second mechanism kept beside the new one, nothing carried for a later
+   feature to delete. Only the milestone's end has to match the milestone's design; the features between may take
+   shortcuts toward it.
 
 ## Concepts
-- **Feature:** one framework step or one peripheral, built in final form by one author, one commit.
+- **Feature:** one framework step or one peripheral, built by one author, one commit; the simplest form that reaches
+  its "done" (principle 7).
 - **Milestone:** the features that reach a capability the simulator can run. Its file in `specs/planned/` lists its
   features, one status line each.
 - **Design note:** a feature's design, at most one page, in `specs/planned/<milestone>/<feature>.md`.

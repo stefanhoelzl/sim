@@ -1,6 +1,6 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
-Status: in progress (R74, R75, R76): features 1 and 2 done; redesigned by R76. Builds on
+Status: in progress (R74, R75, R76, R80): features 1 and 2 done; redesigned by R76. Builds on
 [cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](../rebuild/spikes/direct.md),
 [spikes/descriptions.md](../rebuild/spikes/descriptions.md).
 
@@ -53,7 +53,7 @@ code; a per-block register map.
 | Crate | Changes |
 |---|---|
 | `sim` | the decode half of `sim::desc` (feature 1); the translator's crate interface; later the deletion of `sim::ir` and the description IR |
-| `sim-macros` | `#[instruction]` and `#[encoding]` kept; `x86!`; `#[ir]` and `#[derive(CoreState)]` deleted or reshaped at the switch |
+| `sim-macros` | `#[instruction]` and `#[encoding]` kept; `x86!`; `#[ir]` deleted in feature 3 (R80); `#[derive(CoreState)]` deleted or reshaped at the switch |
 | `sim-isa-armv8m` | the descriptions with their emitters, replacing `decode/`, `instr.rs`, `slots.rs`, and `lower/` |
 | `sim-engine` (new) | the translator, executable memory, chaining, exits; the only crate with `unsafe`, in one private module |
 | `sim-engine-interpreter` | deleted at the switch |
@@ -64,9 +64,9 @@ code; a per-block register map.
 |---|---|---|---|
 | 1 | [The description language](descriptions.md): `#[instruction]`, `#[encoding]`, the decode tables, sixteen instructions; also the description IR, which R76 drops | the conformance cases and the sixteen instructions' L1 vectors on the reference evaluator | done |
 | 2 | [The translator core](translator.md): `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | done |
-| 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors | |
+| 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers; the description IR deleted (R80) | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors | |
 | 4 | The rest of the instructions, by class: data processing, multiply and divide, the DSP extension, loads and stores, branches, system, and hints | each class's L1 vectors | |
-| 5 | The switch: `CortexM` runs the translator; the interpreter, the old decoders and lowering, `sim::ir`, and the description IR deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
+| 5 | The switch: `CortexM` runs the translator; the interpreter, the old decoders and lowering, and `sim::ir` deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
 
 Feature 4's classes are independent once its note settles which helpers come first; they can run in parallel in
 workspaces the human creates, or one after another.

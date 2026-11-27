@@ -12,7 +12,7 @@
   (R74, R75): specs/planned/handler-tier/, instruction descriptions and the handler tier; feature 1 (the
   description language) is done; R76 re-opened the design: the milestone is the direct x86-64 translator
   (specs/planned/handler-tier/README.md, rewritten); its features 1 and 2 are done; feature 3 (the
-  instructions the benchmarks need, the `dsp` option and BKPT of R78) is next. The lead runs features 3 to 5
+  instructions the benchmarks need, benchmark-instructions.md, agreed in b1a61cc35) is with its author, phase 2. The lead runs features 3 to 5
   unsupervised (R77, R78); its decisions go under "Lead decisions under R77".
 - Disk at 73 % (256 GB free) on 2026-11-24.
 
@@ -965,6 +965,12 @@
   CoreMark commit, run in the dev container with the repository mounted and the network open) is acceptable: pinned,
   well-known sources may be compiled and run to obtain an oracle value; the value in
   bench/firmware/coremark-port/expected.txt stays.
+- R80 (human, 2026-11-27): clean cuts. A feature takes the simplest path to its own "done" and deletes what it makes
+  obsolete in the same commit; nothing is carried for a later feature to delete; only a milestone's end has to
+  match its design (process principle 7). In handler-tier, feature 3 deletes the description IR (`#[ir]`,
+  `operation`, `sim::desc`'s IR half, the reference evaluator, the described test ISA, feature 1's ported
+  conformance cases); the interpreter, the old decoders, and the lowering stay as the oracle until the switch.
+  L12's optional `operation` is replaced by the deletion.
 
 ## Lead decisions under R77
 (Each with its reason, for the human's review.)
@@ -995,6 +1001,15 @@
 - L10 (feature 3, R77.1, design read 7): `testing::cpu_only_on<E: Executor<Armv8m>>(elf, executor)` beside
   `cpu_only`, a dev-dependency of the model crate on `sim-engine`, and `examples/bench.rs --executor translator`,
   for the benchmark comparison and the first numbers.
+- L11 (feature 3, R77.3): the lead committed edits of feature 1's and 2's tests (5f064ac3e in the author's
+  worktree): the `dsp` field, `RunEnd::Breakpoint` in their matches, CPSIE for REV as the undescribed instruction,
+  CBZ and CBNZ among the misplaced ones. Also the lockstep property drawing `dsp`, and the benchmarks run on both
+  executors: these two extend the tests the note requires rather than fix a wrong outcome, a reading of R77.3 for
+  the human's review.
+- L12 (feature 3, R77.1; its first half replaced by R80): `operation` optional in `#[instruction]`, as feature 2's agreed API states
+  (`InstructionEntry::operation() -> Option<Ir>`; the reference evaluator raises UNDEFINED without one), so the new
+  instructions get no description-IR operation that feature 5 deletes; `Unpredictable::CompareBranchInItBlock` and
+  `ExitReason::Breakpoint` named.
 
 ## Open
 None.

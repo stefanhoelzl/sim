@@ -1,7 +1,7 @@
 # Feature 3: the instructions the benchmarks need
 
 Status: agreed (the lead, under R77 and R78; the design read's 14 findings folded in, its two questions for the
-human decided under R77.1 as L9 and L10). Milestone: [handler-tier](README.md). The design is R76; feature 2's
+human decided under R77.1 as L9 and L10; R80 adds the deletion of the description IR). Milestone: [handler-tier](README.md). The design is R76; feature 2's
 [translator core](translator.md) is the base.
 
 ## Goal
@@ -131,12 +131,17 @@ benchmarks' cycles are the check.
 - **`unsafe`:** if the engine's unsafe module changes, valgrind's memcheck with `--smc-check=all` on the engine's
   tests, the properties with 8 cases (L6), reported.
 
-## Not brought back
-Feature 1's note promised its four conformance cases that need cost, `charge`, or `Sync` for feature 3. They run
-on the description IR's reference evaluator, which R76 drops and feature 5 deletes (L8). The translator's budget,
-charges, and stops at a deadline are tested by feature 2's engine tests and the slicing property; the stale promise
-in crates/sim/src/conformance/described/mod.rs:7-8 is updated. A stop at the next instruction (`RunEnd::Sync`) has
-no translator test until feature 4 brings the instructions that make one.
+## The description IR, deleted (R80)
+Nothing but tests uses it, so this feature deletes it rather than carrying it to feature 5: `#[ir]` and `operation`
+in `#[instruction]`, `sim::desc`'s IR half (`Ir`, the builder, the nodes, `step` and `reset` as IR), the reference
+evaluator (`sim::conformance`'s described part), the described test ISA, feature 1's ported conformance cases, the
+sixteen instructions' operations, and the L1 run on the reference evaluator, with the tests whose subject they are.
+The decode half stays: `#[instruction]`, `#[encoding]`, the decode tables, `Decoded`, `Reg`, `RegNotPc`, and the
+tables test; `Armv8m::reset` stays plain Rust. The interpreter, the old decoders, and the lowering stay as the
+oracle of the benchmarks and the lockstep test until the switch. Feature 1's four conformance cases that needed
+cost, `charge`, or `Sync` go with the rest (L8). The translator's budget, charges, and stops at a deadline are
+tested by feature 2's engine tests and the slicing property; a stop at the next instruction (`RunEnd::Sync`) has no
+translator test until feature 4 brings the instructions that make one.
 
 ## Risks
 - The shifter and the divides are where x86 and Arm differ most (shift counts, carries, #DE); feature 2's shifter
@@ -152,5 +157,5 @@ Added: the descriptions, emitters, effects, and costs of the instructions above;
 `RunEnd::Breakpoint`, `Raise::Breakpoint`, and their resolution in `CortexM`; `testing::cpu_only_on`; the
 `--executor` option of `examples/bench.rs`; the new `Unpredictable` cases; the flag-clobbering scope; the divide
 guards; the benchmarks on the translator; the tests. Replaced: the word-only `x.load` and `x.store` by the
-width-taking ones; `shifted` and `shifted_flags` by the shifter; `load_multiple`'s signature. Deleted: nothing
-(feature 5).
+width-taking ones; `shifted` and `shifted_flags` by the shifter; `load_multiple`'s signature. Deleted: the
+description IR, as above (R80).
