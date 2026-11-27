@@ -168,6 +168,10 @@ R80, which apply beyond this milestone).
   GE-writing MSR without `dsp`), since masking can't cover an MRS reading GE; MRS and MSR read the `dsp` option
   through a crate-internal accessor, the only emitter-side reader, since GE is the one part of a Main Extension
   instruction the DSP extension changes. The lead committed the edits of other authors' tests (4e13ded6d).
+- L21 (feature 4, R77.2): STREX and STLEX check alignment, then the monitor, then store, a fault being a write
+  [DDI0553 §E2.1.125 p.1976], where today's lowering loads first (lower/mem.rs:198-215); the lockstep test
+  compares the state before an exclusive store where the two executors differ there, as today's interpreter's
+  known difference, which feature 5's deletion of the lockstep test removes.
 
 ## Open
 None.

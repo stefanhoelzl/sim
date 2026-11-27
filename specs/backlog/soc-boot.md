@@ -41,7 +41,7 @@ Peripheral work the boot path still needs. Items that change a requirement's sta
 
 ## Topic: memory-access
 - `bus-filter-enforcement` (hold: parked): bus-filter enforcement (GTZC/MPCBB) together with MPU enforcement (A-mpu-enforce, a backlog note only); trigger: the first firmware that enables the MPU (human 2026-10-28)
-- `A-mpu-enforce`: MPU enforcement, with the unprivileged accesses: LDRT and the other T forms are unprivileged in every mode [DDI0553 §E2.1.301 p.2045], which handler-tier feature 4 runs as the privileged forms while privilege changes no access; also an STREX checks its alignment as a store, not as a load (today's lower/mem.rs:198-201 checks it with a load), and ExclusiveMonitorsPass's ValidateAddress (feature 4's design read)
+- `A-mpu-enforce`: MPU enforcement, with the unprivileged accesses: LDRT and the other T forms are unprivileged in every mode [DDI0553 §E2.1.301 p.2045], which handler-tier feature 4 runs as the privileged forms while privilege changes no access, and ExclusiveMonitorsPass's ValidateAddress [DDI0553 §E2.1.125 p.1976] (the translator's STREX checks alignment, the monitor, then stores, L21)
 
 ## Topic: pins-and-interfaces
 - `pin-trace-observation`: architecture question for the human: how board tests observe pins and traces (legacy couldn't observe the GPIO BSRR writes of its S3-timdma scenario), likely through the pin interfaces
