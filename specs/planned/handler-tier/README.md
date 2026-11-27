@@ -64,7 +64,7 @@ code; a per-block register map.
 |---|---|---|---|
 | 1 | [The description language](descriptions.md): `#[instruction]`, `#[encoding]`, the decode tables, sixteen instructions; also the description IR, which R76 drops | the conformance cases and the sixteen instructions' L1 vectors on the reference evaluator | done |
 | 2 | [The translator core](translator.md): `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | done |
-| 3 | The instructions the benchmarks need, described and translated; the benchmarks on the translator, the first numbers | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors | |
+| 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors | |
 | 4 | The rest of the instructions, by class: data processing, multiply and divide, the DSP extension, loads and stores, branches, system, and hints | each class's L1 vectors | |
 | 5 | The switch: `CortexM` runs the translator; the interpreter, the old decoders and lowering, `sim::ir`, and the description IR deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
 

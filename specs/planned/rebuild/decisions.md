@@ -983,6 +983,18 @@
   takes under 1/8 of 1 MiB); `Translator::new` fails without BMI2.
 - L6 (feature 2): valgrind on the engine's property tests with 8 cases, not 256 (256 ran past 34 min on the first
   test under `--smc-check=all`); the lib and unit binaries in full; 0 errors in each.
+- L7 (feature 3, R77.1): `Armv8mConfig::dsp` (R78.1), resolved by an effects mark in `plan()` as UNDEFINSTR after
+  the condition test, one mechanism with the UNPREDICTABLE cases (design read 5); the scope taken from the
+  benchmarks' `.text` mnemonics, every encoding of each.
+- L8 (feature 3, under R76): feature 1's four conformance cases that needed cost, `charge`, or `Sync` stay out;
+  they run on the reference evaluator R76 drops; the engine's tests and the slicing property cover the budget and
+  the stops.
+- L9 (feature 3, R77.1, design read 4b): BKPT ends a run as `RunEnd::Breakpoint { pc }` (`Raise::Breakpoint` in
+  `BlockOut`), not as an `Exception` variant, since it has no exception number or syndrome; `CortexM` writes the
+  halt or `DebugEvent` into the state, as today's lowering does.
+- L10 (feature 3, R77.1, design read 7): `testing::cpu_only_on<E: Executor<Armv8m>>(elf, executor)` beside
+  `cpu_only`, a dev-dependency of the model crate on `sim-engine`, and `examples/bench.rs --executor translator`,
+  for the benchmark comparison and the first numbers.
 
 ## Open
 None.

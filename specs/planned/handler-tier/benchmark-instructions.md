@@ -1,0 +1,156 @@
+# Feature 3: the instructions the benchmarks need
+
+Status: agreed (the lead, under R77 and R78; the design read's 14 findings folded in, its two questions for the
+human decided under R77.1 as L9 and L10). Milestone: [handler-tier](README.md). The design is R76; feature 2's
+[translator core](translator.md) is the base.
+
+## Goal
+Every instruction that CoreMark and the 19 Embench kernels contain, described and translated. Then the benchmarks
+run on the translator with the same results as on today's interpreter, and they give the translator's first
+numbers. `CortexM` keeps the interpreter as its default executor until feature 5.
+
+Done when:
+- the new instructions' L1 vectors pass on the translator as one-instruction blocks: all that pass on today's
+  interpreter;
+- each benchmark gives the same result on the translator as on the interpreter, under a `CortexM` with the same
+  machine: the output, `r0`, the cycles at each trigger and at the end, and the core state and RAM at the end;
+- the lockstep and slicing properties of feature 2 cover the new instructions;
+- this note and the milestone file state the host instructions per guest cycle of each benchmark on the
+  translator, compile included (no target, R76).
+
+## Scope
+The mnemonics of the benchmarks' `.text` sections (arm-none-eabi-objdump of the gate's ELFs, 2026-11-27; the
+design read checked the operand forms): a superset of what they run, and the rows below. "Described" means every
+T32 encoding of the instruction's DDI0553 section, each cited by section and page. The sixteen of feature 1 stay.
+- **Data processing:** ADD, ADC, SUB, SBC, RSB, AND, ORR, ORN, EOR, BIC, MVN, MOV, CMP, CMN, TST, TEQ, in their
+  immediate, register, and shifted-register forms, with the shifts ASR, LSL, LSR, ROR, RRX (by an immediate and by
+  a register); ADD (SP plus register) [§C2.4.4 p.534], SUB (SP minus immediate) [§C2.4.237], SUB (SP minus register)
+  [§C2.4.238], which ADD and SUB send there by SEE; ADDW and SUBW, ADR, MOVW, MOVT.
+- **Multiply and divide:** MUL, MLA, MLS, UMULL, UMLAL, SMULL, SMLAL, UDIV, SDIV. A division by 0 gives 0, as today
+  (lower/mul.rs:25): `CCR.DIV_0_TRP` is in the SCS, out of scope (README, out of scope).
+- **Bits and extends:** CLZ, UBFX, SBFX, BFI, BFC, REV, REV16, REVSH, RBIT, UXTB, UXTH, SXTB, SXTH.
+- **DSP extension** (behind the `dsp` option): SMULxy, SMLAxy (which sets Q [§C2.4.187 p.852]), UXTAB, UXTAH,
+  SXTAB, SXTAH.
+- **Loads and stores:** LDR, LDRB, LDRH, LDRSB, LDRSH, STR, STRB, STRH, in their immediate (offset, pre-, and
+  post-indexed), register, and literal forms, `ldr.w pc, [Rn, Rm, lsl #n]` included; LDRD and STRD (offset, pre-
+  and post-indexed, literal); LDM, LDMDB, STM (IA), STMDB, PUSH, POP.
+- **Branches:** BLX (register), CBZ, CBNZ, TBB, TBH (their pc-based forms included); with B, BL, BX, and IT from
+  feature 1.
+- **Hints and others:** NOP, BKPT, UDF.
+
+Feature 4 takes the rest: the saturating, parallel, and packing instructions, SEL, USAD8, the other DSP and long
+multiplies, the exclusive and acquire-release accesses, the unprivileged loads and stores, PLD, the system
+instructions, SVC, and the other hints.
+
+## Public API (the lead, R77.1)
+- **The `dsp` option (R78.1):** `Armv8mConfig { priority_bits, dsp: bool }`. The DSP extension is optional, and its
+  encodings are UNDEFINED where it is absent [DDI0553 rB.z §C1.3.3 p.463 RPCJZ]; the M33 has it in the U585
+  [100230 r1p0-08 §C.1 p.121; specs/hardware/cortex-m33/ref/u585-core-config.md:161-179]. `CortexM::new` sets it
+  true. The interpreter keeps the DSP extension always present until feature 5.
+- **BKPT (R78.2, L9):** a run end of its own, not an `Exception` (it has no exception number or syndrome,
+  slots.rs:174-279): `RunEnd::Breakpoint { pc }` in `sim::exec`, and `Raise::Breakpoint(u32)` for `BlockOut`'s
+  `exit_raise`. `CortexM` resolves it at the BKPT's address and writes the state as today's lowering does
+  (lower/system.rs:299-311): with halting debug enabled `ExecutionState::Halted` with `Exception::None` [DDI0553
+  rB.z §B13.4.4 p.334], else `Exception::DebugEvent` [§B13.4.1 p.322 RDVCR]. So `resume` and the stops behave as
+  today (lib.rs:156-169, 223-241). The interpreter never ends a run with `Breakpoint`: its lowering decides until
+  feature 5.
+- **The machine on either executor (L10):** `sim_model_cortex_m::testing::cpu_only_on<E: Executor<Armv8m>>(elf,
+  executor: E)`, with `cpu_only(elf)` kept as the interpreter's (testing.rs:38). The model crate gets a
+  dev-dependency on `sim-engine` for the benchmark tests, and `examples/bench.rs` an `--executor translator`
+  option for the speed numbers.
+
+## The Emitter (crate interface)
+Feature 2's interface, with the items its note moved here, and the changes the new instructions need:
+- `x.reg_mut(r: RegNotPc)`, for the read-modify-write forms (BFI, the accumulating multiplies).
+- **Accesses of any width:** `x.load(Width, Extend, Align, addr)` and `x.store(Width, Align, addr, value)` replace
+  the word-only `x.load(Align, addr)` and `x.store(Align, addr, value)`. The bounds check becomes `len - width`
+  (memory.rs:75-81). RAM accesses stay inline; flash loads stay on the cold path (memory.rs:94-100).
+- **Multiple and dual accesses:** `x.load_multiple` gains a start offset (LDMDB) and a pc base (the literal
+  forms). LDRD and STRD are two accesses, the first word staged (`x.staged`) until the last access, keeping commit
+  after the last access (memory.rs:5).
+- **Flags:** the kinds `AddCarryIn` and `SubCarryIn` (ADC, SBC; RRX exists, emit.rs:125-200) and
+  `Carry::Constant(bool)`. A new scope `x.clobbers_flags(|x| ..)` is where `x86!` may emit an instruction that
+  writes the host flags but no Arm flag (`lzcnt`, `div`, `idiv`, `test` and `jz` for CBZ, `ror` by `cl`). Before
+  the closure it stores the live Arm flags, as before a memory access; the compile test gains a case.
+- `x.state(slot)` for Q (SMLAxy) and the other slots an emitter reads or writes beyond the registers and flags.
+- **The divides:** guards before `div` and `idiv`, which trap (#DE) where Arm gives a result: a divisor of 0 gives 0,
+  and `0x8000_0000 / -1` gives `0x8000_0000` [§C2.4.177 p.841].
+- **The shifter**, replacing feature 2's `shifted` and `shifted_flags` (emit.rs:92-200): an Arm shift by an
+  immediate or by a register, with its carry. The amount by a register is Rs[7:0]. Where the flags aren't read it
+  uses BMI2's `shlx`, `shrx`, `sarx`, and `rorx` for an immediate ROR; ROR by a register goes through the
+  flag-clobbering scope. Amounts of 32 or more follow the pseudocode, which x86's masked counts don't. At a masked
+  count of 0, x86 leaves its flags alone, so N and Z come from a `test`.
+
+## The block code
+- **TBB and TBH:** each is a load and an indirect branch, through feature 2's indirect exit.
+- **CBZ and CBNZ:** a direct exit on each side. Inside an IT block the M33 raises UNDEFINSTR, unconditionally
+  [100230 r1p0-08 §C.7 p.123], as today (decode/mod.rs:37-47): a new `Unpredictable` case resolved `UndefinedFirst`.
+- **BLX (register) and the loads to the pc** (LDR, POP, LDM with the pc): an interworking branch, as BX in feature 2.
+- **The post- and pre-indexed accesses** write their base after the access, keeping commit after the last access.
+- **UDF:** raises UNDEFINSTR after its condition test [§C2.4.259 p.971], as today (lower/mod.rs:81).
+- **The DSP instructions:** their effects carry a `dsp` mark, which `plan()` resolves (translate/mod.rs:162-191):
+  with `dsp` false, UNDEFINSTR after the condition test, the same mechanism as an UNPREDICTABLE case resolved
+  `UndefinedAfterCondition`, charging and ending the block the same way. No emitter reads the option.
+- **BKPT:** its effects declare it unconditional and a block end (translate/mod.rs:206), so nothing after it is
+  compiled; its emitter exits with `Raise::Breakpoint`.
+- Every new UNPREDICTABLE encoding gets its named case in `Unpredictable`, and the M33 table its resolution from
+  100230 r1p0-08 Appendix C. A case that appendix doesn't name raises UNDEFINSTR after the condition test, as in
+  feature 2.
+
+## Costs
+Each new instruction's `cost` gives today's cost class (costs.rs, `lower::class`) for the same instance. The
+benchmarks' cycles are the check.
+
+## Tests that decide "done"
+- The new instructions' L1 vectors on the translator, as one-instruction blocks: all that pass on today's
+  interpreter pass. The test asserts at least one vector per described instruction.
+- **The benchmarks** (the `bench` class, `tests/benchmarks/`): each benchmark runs twice, under `cpu_only_on` with
+  the interpreter and with the translator. The two runs compare the output, `r0`, the cycles of each trigger and of
+  the end, the core state, and the RAM. The self-checks stay as they are. The interpreter's run keeps printing the
+  cycles between the triggers.
+- **Lockstep and slicing:** feature 2's generator draws the new instructions too: every emitter's branches, the IT
+  forms, the faults, the DSP instructions, BKPT. Where the two executors differ by design, the test compares the
+  state before the raise, as `before_undescribed` does (props/main.rs:326-334): the DSP instructions with `dsp`
+  false, which the interpreter runs; and BKPT, whose `RunEnd::Breakpoint` matches the interpreter's halt or
+  `DebugEvent` at the same pc.
+- **Unit tests:**
+  - the shifter: each kind at the amounts 0, 1, 31, 32, 33, and 255, by a register with Rs 0x100 and 0x120, ROR by
+    64, with the carry and with N and Z at a count of 0;
+  - the flag-clobbering scope, storing live flags;
+  - the divide guards: by 0, and `0x8000_0000 / -1`;
+  - the DSP instructions raising with `dsp` false;
+  - BKPT resolving as a halt and as `DebugEvent`, running when its condition fails, and resuming;
+  - the byte and halfword fast paths at the region edges;
+  - LDRD and STRD faulting on their second word;
+  - TBB and TBH with their tables in flash and in RAM;
+  - the new UNPREDICTABLE cases.
+- The effects test of feature 2 covers every new emitter.
+- **Speed:** the host instructions per guest cycle per benchmark, counted with perf on the translator (`./x perf
+  stat -e instructions:u` on `examples/bench.rs --executor translator`), compile included, and written in this note
+  and the milestone file. The gate's speed check stays on the interpreter until feature 5.
+- **`unsafe`:** if the engine's unsafe module changes, valgrind's memcheck with `--smc-check=all` on the engine's
+  tests, the properties with 8 cases (L6), reported.
+
+## Not brought back
+Feature 1's note promised its four conformance cases that need cost, `charge`, or `Sync` for feature 3. They run
+on the description IR's reference evaluator, which R76 drops and feature 5 deletes (L8). The translator's budget,
+charges, and stops at a deadline are tested by feature 2's engine tests and the slicing property; the stale promise
+in crates/sim/src/conformance/described/mod.rs:7-8 is updated. A stop at the next instruction (`RunEnd::Sync`) has
+no translator test until feature 4 brings the instructions that make one.
+
+## Risks
+- The shifter and the divides are where x86 and Arm differ most (shift counts, carries, #DE); feature 2's shifter
+  (emit.rs:92-200) covers only the immediate forms. The L1 vectors and the benchmarks' cycles and state are their
+  oracles.
+- The flags' store before every memory access and every flag-clobbering scope (flags.rs:156); a flag-preserving
+  form is a later measurement.
+- The scope is about 60 instructions; the author writes them in classes, and the lockstep test runs each class as
+  it lands.
+
+## Added and deleted
+Added: the descriptions, emitters, effects, and costs of the instructions above; `Armv8mConfig::dsp`;
+`RunEnd::Breakpoint`, `Raise::Breakpoint`, and their resolution in `CortexM`; `testing::cpu_only_on`; the
+`--executor` option of `examples/bench.rs`; the new `Unpredictable` cases; the flag-clobbering scope; the divide
+guards; the benchmarks on the translator; the tests. Replaced: the word-only `x.load` and `x.store` by the
+width-taking ones; `shifted` and `shifted_flags` by the shifter; `load_multiple`'s signature. Deleted: nothing
+(feature 5).
