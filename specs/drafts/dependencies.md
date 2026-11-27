@@ -116,10 +116,10 @@ never by a `Drop` inside the registry's own notification loop.
 ## What it replaces
 | Earlier mechanism | Where | Now |
 |---|---|---|
-| write marks that expire served values | state-time.md S-5, mmio-concept.md idea 4 | the write mask, notified after the operation |
+| write marks that expire served values | state-time.md S-5, ../mmio/concept.md (earlier ideas) idea 4 | the write mask, notified after the operation |
 | clock and input writers that expire served values | state-time.md S-5 | clock and input sources |
 | access resolution's dependencies and their invalidation | pipeline.md P3 | compiled-unit dependents |
-| "observed" bits on outputs | mmio-concept.md idea 11 | interest inputs and the agenda of advance.md |
+| "observed" bits on outputs | ../mmio/concept.md (earlier ideas) idea 11 | interest inputs and the agenda of advance.md |
 | the engine's code-write invalidation | legacy engine | code-page sources with compiled-unit dependents |
 | legacy's cell-tracking recorder (`DIRTY`, `FRAME`, `SPILL`, frames per cell) | legacy `sim-types` `track` | the operation record: two masks per operation, at field granularity, no frames inside model code |
 | incremental-computation libraries | salsa, measured 10 to 25 times the hand-written mechanism (facts/lessons.md) | not used |
