@@ -1,12 +1,13 @@
 //! `x86!(x; instructions...)`: x86-64 assembly in `dynasm!`'s syntax, written into `x`. An instruction that changes
-//! the host flags (`add`, `cmp`, `test`, and the rest) is written only where `x` is the scope of an ISA's flag setter
-//! (`sim::__private::AssembleFlags`); anywhere else it is a compile error.
+//! the host flags (`add`, `cmp`, `test`, and the rest) is written only where `x` is a scope of an ISA that may write
+//! them, its flag setter's or its flag-clobbering one (`sim::__private::AssembleFlags`); anywhere else it is a compile
+//! error.
 
 use proc_macro2::{TokenStream, TokenTree};
 use quote::quote;
 use syn::spanned::Spanned;
 
-use crate::translate::err;
+use crate::err;
 
 /// The mnemonics that leave every status flag alone (Intel SDM vol. 2, each instruction's "Flags Affected": none);
 /// every other mnemonic counts as one that changes them. Jumps (`j...`), `set...`, and `cmov...` read the flags

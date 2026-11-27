@@ -3,11 +3,12 @@
 //! DDI0553 rB.z's text; the condition test is the step's. `HaveMainExt()` holds; a SEE whose target is described
 //! is its more specific pattern. `RSPCheck` writes the register: the stack limits are stored, not checked.
 
-use sim::desc::{Bits, Bool, Decode, Decoded, Reg, RegNotPc, Word, encoding, instruction, x86};
+use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
-use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, shifted_flags, writes};
+use super::alu::{LogicOp, Second, logic};
+use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, writes};
 use super::helpers::{
-    SP, decode_imm_shift, destination, low, not_pc, t32_expand_imm, t32_expand_imm_c,
+    SP, decode_imm_shift, destination, low, not_pc, setflags, t32_expand_imm, t32_expand_imm_c,
 };
 use super::{Carry, SRType, SetFlags};
 use crate::translate::{
@@ -15,22 +16,13 @@ use crate::translate::{
 };
 use crate::{Armv8m, CostClass, Unpredictable};
 
-/// Whether an encoding with an S bit sets the flags: always if S is 1, else never.
-const fn setflags(s: u32) -> SetFlags {
-    if s == 1 {
-        SetFlags::Always
-    } else {
-        SetFlags::Never
-    }
-}
-
 /// ADD (immediate).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AddImm {
     d: RegNotPc,
     n: Reg,
     setflags: SetFlags,
-    imm32: Word,
+    imm32: u32,
 }
 
 /// ADD (immediate) [DDI0553 rB.z §C2.4.5 p.537]
@@ -39,7 +31,7 @@ impl AddImm {
     fn emit(&self, x: &mut Emitter) {
         let n = x.reg(self.n);
         let flags = sets_flags(x, self.setflags);
-        add(x, self.d, n, Operand::Imm(self.imm32.get()), flags);
+        add(x, self.d, n, Operand::Imm(self.imm32), flags);
     }
 
     fn effects(&self) -> Effects {
@@ -53,35 +45,23 @@ impl AddImm {
         CostClass::Alu
     }
 
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let (result, carry, overflow) = isa.add_with_carry(isa.r(self.n), self.imm32, false);
-        isa.state.r[self.d] = result;
-        if isa.applies(self.setflags) {
-            isa.state.apsr_n = (result >> 31) == 1;
-            isa.state.apsr_z = result == 0;
-            isa.state.apsr_c = carry;
-            isa.state.apsr_v = overflow;
-        }
-    }
-
     #[encoding(0b0001110, imm3[3], Rn[3], Rd[3])]
     fn t1(imm3: u32, Rn: u32, Rd: u32) -> Decoded<Self> {
         Ok(Self {
-            d: low(Bits::new(Rd)),
+            d: low(Rd),
             n: Reg::new(Rn),
             setflags: SetFlags::OutsideItBlock,
-            imm32: Word::new(imm3),
+            imm32: imm3,
         })
     }
 
     #[encoding(0b00110, Rdn[3], imm8[8])]
     fn t2(Rdn: u32, imm8: u32) -> Decoded<Self> {
         Ok(Self {
-            d: low(Bits::new(Rdn)),
+            d: low(Rdn),
             n: Reg::new(Rdn),
             setflags: SetFlags::OutsideItBlock,
-            imm32: Word::new(imm8),
+            imm32: imm8,
         })
     }
 
@@ -95,7 +75,7 @@ impl AddImm {
             d: not_pc(Rd)?,
             n: Reg::new(Rn),
             setflags: setflags(S),
-            imm32: Word::new(imm32),
+            imm32,
         })
     }
 
@@ -108,7 +88,7 @@ impl AddImm {
             d: not_pc(Rd)?,
             n: Reg::new(Rn),
             setflags: SetFlags::Never,
-            imm32: Word::new(i << 11 | imm3 << 8 | imm8),
+            imm32: i << 11 | imm3 << 8 | imm8,
         })
     }
 }
@@ -118,7 +98,7 @@ impl AddImm {
 pub(crate) struct AddSpImm {
     d: RegNotPc,
     setflags: SetFlags,
-    imm32: Word,
+    imm32: u32,
 }
 
 /// ADD (SP plus immediate) [DDI0553 rB.z §C2.4.3 p.532]
@@ -127,7 +107,7 @@ impl AddSpImm {
     fn emit(&self, x: &mut Emitter) {
         let n = x.reg(Reg::new(13));
         let flags = sets_flags(x, self.setflags);
-        add(x, self.d, n, Operand::Imm(self.imm32.get()), flags);
+        add(x, self.d, n, Operand::Imm(self.imm32), flags);
     }
 
     fn effects(&self) -> Effects {
@@ -141,24 +121,12 @@ impl AddSpImm {
         CostClass::Alu
     }
 
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let (result, carry, overflow) = isa.add_with_carry(isa.state.r[13], self.imm32, false);
-        isa.state.r[self.d] = result;
-        if isa.applies(self.setflags) {
-            isa.state.apsr_n = (result >> 31) == 1;
-            isa.state.apsr_z = result == 0;
-            isa.state.apsr_c = carry;
-            isa.state.apsr_v = overflow;
-        }
-    }
-
     #[encoding(0b10101, Rd[3], imm8[8])]
     fn t1(Rd: u32, imm8: u32) -> Decoded<Self> {
         Ok(Self {
-            d: low(Bits::new(Rd)),
+            d: low(Rd),
             setflags: SetFlags::Never,
-            imm32: Word::new(imm8 << 2),
+            imm32: imm8 << 2,
         })
     }
 
@@ -167,7 +135,7 @@ impl AddSpImm {
         Ok(Self {
             d: SP,
             setflags: SetFlags::Never,
-            imm32: Word::new(imm7 << 2),
+            imm32: imm7 << 2,
         })
     }
 
@@ -177,7 +145,7 @@ impl AddSpImm {
         Ok(Self {
             d: not_pc(Rd)?,
             setflags: setflags(S),
-            imm32: Word::new(imm32),
+            imm32,
         })
     }
 
@@ -186,7 +154,7 @@ impl AddSpImm {
         Ok(Self {
             d: not_pc(Rd)?,
             setflags: SetFlags::Never,
-            imm32: Word::new(i << 11 | imm3 << 8 | imm8),
+            imm32: i << 11 | imm3 << 8 | imm8,
         })
     }
 }
@@ -195,7 +163,7 @@ impl AddSpImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CmnImm {
     n: RegNotPc,
-    imm32: Word,
+    imm32: u32,
 }
 
 /// CMN (immediate) [DDI0553 rB.z §C2.4.38 p.597]
@@ -207,7 +175,7 @@ impl CmnImm {
         }
         let n = x.reg(self.n.into());
         let s = x.scratch();
-        let imm = self.imm32.get().cast_signed();
+        let imm = self.imm32.cast_signed();
         x86!(x; mov Rd(s.id()), Rd(n.id()));
         x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(s.id()), imm));
     }
@@ -223,21 +191,12 @@ impl CmnImm {
         CostClass::Alu
     }
 
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let (result, carry, overflow) = isa.add_with_carry(isa.state.r[self.n], self.imm32, false);
-        isa.state.apsr_n = (result >> 31) == 1;
-        isa.state.apsr_z = result == 0;
-        isa.state.apsr_c = carry;
-        isa.state.apsr_v = overflow;
-    }
-
     #[encoding(0b11110, i[1], 0b0, 0b1000, 0b1, Rn[4], 0b0, imm3[3], 0b1111, imm8[8])]
     fn t1(i: u32, Rn: u32, imm3: u32, imm8: u32) -> Decoded<Self> {
         let imm32 = t32_expand_imm(i << 11 | imm3 << 8 | imm8).ok_or(Decode::Unpredictable)?;
         Ok(Self {
             n: not_pc(Rn)?,
-            imm32: Word::new(imm32),
+            imm32,
         })
     }
 }
@@ -246,7 +205,7 @@ impl CmnImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CmpImm {
     n: RegNotPc,
-    imm32: Word,
+    imm32: u32,
 }
 
 /// CMP (immediate) [DDI0553 rB.z §C2.4.40 p.600]
@@ -257,7 +216,7 @@ impl CmpImm {
             return;
         }
         let n = x.reg(self.n.into());
-        let imm = self.imm32.get().cast_signed();
+        let imm = self.imm32.cast_signed();
         x.set_flags(FlagKind::Sub, |f| x86!(f; cmp Rd(n.id()), imm));
     }
 
@@ -272,20 +231,11 @@ impl CmpImm {
         CostClass::Alu
     }
 
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let (result, carry, overflow) = isa.add_with_carry(isa.state.r[self.n], !self.imm32, true);
-        isa.state.apsr_n = (result >> 31) == 1;
-        isa.state.apsr_z = result == 0;
-        isa.state.apsr_c = carry;
-        isa.state.apsr_v = overflow;
-    }
-
     #[encoding(0b00101, Rn[3], imm8[8])]
     fn t1(Rn: u32, imm8: u32) -> Decoded<Self> {
         Ok(Self {
-            n: low(Bits::new(Rn)),
-            imm32: Word::new(imm8),
+            n: low(Rn),
+            imm32: imm8,
         })
     }
 
@@ -294,7 +244,7 @@ impl CmpImm {
         let imm32 = t32_expand_imm(i << 11 | imm3 << 8 | imm8).ok_or(Decode::Unpredictable)?;
         Ok(Self {
             n: not_pc(Rn)?,
-            imm32: Word::new(imm32),
+            imm32,
         })
     }
 }
@@ -303,21 +253,21 @@ impl CmpImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AddReg {
     d: RegNotPc,
-    to_pc: Bool,
+    to_pc: bool,
     n: Reg,
     m: Reg,
     setflags: SetFlags,
     shift_t: SRType,
-    shift_n: Word,
+    shift_n: u32,
 }
 
 /// ADD (register) [DDI0553 rB.z §C2.4.7 p.542]
 #[instruction(isa = Armv8m)]
 impl AddReg {
     fn emit(&self, x: &mut Emitter) {
-        let m = shifted(x, self.m, self.shift_t, self.shift_n.get());
+        let m = shifted(x, self.m, self.shift_t, self.shift_n);
         let n = x.reg(self.n);
-        if self.to_pc.get() {
+        if self.to_pc {
             let s = x.scratch();
             x86!(x; lea Rd(s.id()), [Rq(n.id()) + Rq(m.id())]);
             return x.branch_indirect(s, Interworking::No);
@@ -327,7 +277,7 @@ impl AddReg {
     }
 
     fn effects(&self) -> Effects {
-        let to_pc = self.to_pc.get();
+        let to_pc = self.to_pc;
         let setflags = if to_pc {
             SetFlags::Never
         } else {
@@ -345,38 +295,16 @@ impl AddReg {
         CostClass::Alu
     }
 
-    /// T2's decode-time check, UNPREDICTABLE for a destination of the pc in an IT block but as its last
-    /// instruction, reads ITSTATE: it is here.
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        if self.to_pc && isa.in_it_block() && !isa.last_in_it_block() {
-            unpredictable();
-        }
-        let shifted = isa.shift(isa.r(self.m), self.shift_t, self.shift_n, isa.state.apsr_c);
-        let (result, carry, overflow) = isa.add_with_carry(isa.r(self.n), shifted, false);
-        if self.to_pc {
-            isa.branch_to(result);
-        } else {
-            isa.state.r[self.d] = result;
-            if isa.applies(self.setflags) {
-                isa.state.apsr_n = (result >> 31) == 1;
-                isa.state.apsr_z = result == 0;
-                isa.state.apsr_c = carry;
-                isa.state.apsr_v = overflow;
-            }
-        }
-    }
-
     #[encoding(0b0001100, Rm[3], Rn[3], Rd[3])]
     fn t1(Rm: u32, Rn: u32, Rd: u32) -> Decoded<Self> {
         Ok(Self {
-            d: low(Bits::new(Rd)),
-            to_pc: Bool::new(false),
+            d: low(Rd),
+            to_pc: false,
             n: Reg::new(Rn),
             m: Reg::new(Rm),
             setflags: SetFlags::OutsideItBlock,
             shift_t: SRType::Lsl,
-            shift_n: Word::new(0),
+            shift_n: 0,
         })
     }
 
@@ -394,7 +322,7 @@ impl AddReg {
             m: Reg::new(Rm),
             setflags: SetFlags::Never,
             shift_t: SRType::Lsl,
-            shift_n: Word::new(0),
+            shift_n: 0,
         })
     }
 
@@ -416,12 +344,12 @@ impl AddReg {
         }
         Ok(Self {
             d: not_pc(Rd)?,
-            to_pc: Bool::new(false),
+            to_pc: false,
             n: Reg::new(Rn),
             m: Reg::new(Rm),
             setflags: setflags(S),
             shift_t,
-            shift_n: Word::new(shift_n),
+            shift_n,
         })
     }
 }
@@ -431,7 +359,7 @@ impl AddReg {
 pub(crate) struct MovImm {
     d: RegNotPc,
     setflags: SetFlags,
-    imm32: Word,
+    imm32: u32,
     carry: Carry,
 }
 
@@ -439,7 +367,7 @@ pub(crate) struct MovImm {
 #[instruction(isa = Armv8m)]
 impl MovImm {
     fn emit(&self, x: &mut Emitter) {
-        let imm = self.imm32.get();
+        let imm = self.imm32;
         let t = x.target(self.d);
         x86!(x; mov Rd(t.id()), imm.cast_signed());
         x.write(self.d, t);
@@ -469,25 +397,12 @@ impl MovImm {
         CostClass::Alu
     }
 
-    /// `T32ExpandImm_C(.., APSR.C)` in decoding reads APSR.C: the decoded [`Carry`] names it.
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let carry = isa.carry_of(self.carry);
-        let result = self.imm32;
-        isa.state.r[self.d] = result;
-        if isa.applies(self.setflags) {
-            isa.state.apsr_n = (result >> 31) == 1;
-            isa.state.apsr_z = result == 0;
-            isa.state.apsr_c = carry;
-        }
-    }
-
     #[encoding(0b00100, Rd[3], imm8[8])]
     fn t1(Rd: u32, imm8: u32) -> Decoded<Self> {
         Ok(Self {
-            d: low(Bits::new(Rd)),
+            d: low(Rd),
             setflags: SetFlags::OutsideItBlock,
-            imm32: Word::new(imm8),
+            imm32: imm8,
             carry: Carry::Unchanged,
         })
     }
@@ -502,7 +417,7 @@ impl MovImm {
         Ok(Self {
             d: not_pc(Rd)?,
             setflags: setflags(S),
-            imm32: Word::new(imm32),
+            imm32,
             carry,
         })
     }
@@ -516,7 +431,7 @@ impl MovImm {
         Ok(Self {
             d: not_pc(Rd)?,
             setflags: SetFlags::Never,
-            imm32: Word::new(imm4 << 12 | i << 11 | imm3 << 8 | imm8),
+            imm32: imm4 << 12 | i << 11 | imm3 << 8 | imm8,
             carry: Carry::Unchanged,
         })
     }
@@ -526,40 +441,37 @@ impl MovImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MovReg {
     d: RegNotPc,
-    to_pc: Bool,
+    to_pc: bool,
     m: Reg,
     setflags: SetFlags,
     shift_t: SRType,
-    shift_n: Word,
-    unshifted_t2: Bool,
+    shift_n: u32,
+    unshifted_t2: bool,
 }
 
 /// MOV (register) [DDI0553 rB.z §C2.4.120 p.743]
 #[instruction(isa = Armv8m)]
 impl MovReg {
     fn emit(&self, x: &mut Emitter) {
-        let to_pc = self.to_pc.get();
-        let (t, n) = (self.shift_t, self.shift_n.get());
+        let to_pc = self.to_pc;
+        let (t, n) = (self.shift_t, self.shift_n);
         if to_pc {
             let v = shifted(x, self.m, t, n);
             return x.branch_indirect(v, Interworking::No);
         }
-        let v = if sets_flags(x, self.setflags) {
-            shifted_flags(x, self.m, t, n)
-        } else {
-            shifted(x, self.m, t, n)
-        };
-        x.write(self.d, v);
+        // The shifter's carry through `Carry::Stored`, as a logic instruction's.
+        let second = Second::Reg { m: self.m, t, n };
+        logic(x, LogicOp::Mov, (Some(self.d), None), second, self.setflags);
     }
 
     fn effects(&self) -> Effects {
-        let to_pc = self.to_pc.get();
+        let to_pc = self.to_pc;
         let setflags = if to_pc {
             SetFlags::Never
         } else {
             self.setflags
         };
-        let c = if self.shift_t == SRType::Lsl && self.shift_n.get() == 0 {
+        let c = if self.shift_t == SRType::Lsl && self.shift_n == 0 {
             Flags::NONE
         } else {
             Flags::C
@@ -570,7 +482,6 @@ impl MovReg {
             writes_pc: to_pc,
             in_it_block: self
                 .unshifted_t2
-                .get()
                 .then_some(Unpredictable::UnshiftedMovInItBlock),
             ..Effects::default()
         }
@@ -578,30 +489,6 @@ impl MovReg {
 
     fn cost(&self) -> CostClass {
         CostClass::Alu
-    }
-
-    /// T1's and T2's decode-time IT-block checks read ITSTATE: they are here. T2 without a shift, `unshifted_t2`,
-    /// is UNPREDICTABLE in an IT block.
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        if self.to_pc && isa.in_it_block() && !isa.last_in_it_block() {
-            unpredictable();
-        }
-        if self.unshifted_t2 && isa.in_it_block() {
-            unpredictable();
-        }
-        let (result, carry) =
-            isa.shift_c(isa.r(self.m), self.shift_t, self.shift_n, isa.state.apsr_c);
-        if self.to_pc {
-            isa.branch_to(result);
-        } else {
-            isa.state.r[self.d] = result;
-            if isa.applies(self.setflags) {
-                isa.state.apsr_n = (result >> 31) == 1;
-                isa.state.apsr_z = result == 0;
-                isa.state.apsr_c = carry;
-            }
-        }
     }
 
     #[encoding(0b01000110, D[1], Rm[4], Rd[3])]
@@ -613,8 +500,8 @@ impl MovReg {
             m: Reg::new(Rm),
             setflags: SetFlags::Never,
             shift_t: SRType::Lsl,
-            shift_n: Word::new(0),
-            unshifted_t2: Bool::new(false),
+            shift_n: 0,
+            unshifted_t2: false,
         })
     }
 
@@ -627,13 +514,13 @@ impl MovReg {
         }
         let (shift_t, shift_n) = decode_imm_shift(op, imm5);
         Ok(Self {
-            d: low(Bits::new(Rd)),
-            to_pc: Bool::new(false),
+            d: low(Rd),
+            to_pc: false,
             m: Reg::new(Rm),
             setflags: SetFlags::OutsideItBlock,
             shift_t,
-            shift_n: Word::new(shift_n),
-            unshifted_t2: Bool::new(op == 0 && imm5 == 0),
+            shift_n,
+            unshifted_t2: op == 0 && imm5 == 0,
         })
     }
 
@@ -651,12 +538,12 @@ impl MovReg {
         }
         Ok(Self {
             d: not_pc(Rd)?,
-            to_pc: Bool::new(false),
+            to_pc: false,
             m: Reg::new(Rm),
             setflags: setflags(S),
             shift_t,
-            shift_n: Word::new(shift_n),
-            unshifted_t2: Bool::new(false),
+            shift_n,
+            unshifted_t2: false,
         })
     }
 }
@@ -700,23 +587,12 @@ impl Mul {
         CostClass::Multiply
     }
 
-    /// `SInt(R[n]) * SInt(R[m])`, `[31:0]`: the pseudocode's comment says `UInt` gives the same, a word product.
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let result = isa.state.r[self.n] * isa.state.r[self.m];
-        isa.state.r[self.d] = result;
-        if isa.applies(self.setflags) {
-            isa.state.apsr_n = (result >> 31) == 1;
-            isa.state.apsr_z = result == 0;
-        }
-    }
-
     #[encoding(0b0100001101, Rn[3], Rdm[3])]
     fn t1(Rn: u32, Rdm: u32) -> Decoded<Self> {
         Ok(Self {
-            d: low(Bits::new(Rdm)),
-            n: low(Bits::new(Rn)),
-            m: low(Bits::new(Rdm)),
+            d: low(Rdm),
+            n: low(Rn),
+            m: low(Rdm),
             setflags: SetFlags::OutsideItBlock,
         })
     }

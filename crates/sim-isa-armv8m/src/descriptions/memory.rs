@@ -1,261 +1,26 @@
-//! Loads and stores: LDR (immediate) with the alias POP (one register), STR (immediate) with PUSH (one register),
-//! LDM with POP (registers), and STMDB with PUSH (registers). `MemU[]` is a load or store of any alignment,
-//! `MemA[]` one of natural alignment. The stack limit checks (`RSPCheck`, `ViolatesSPLim`) aren't described: the
-//! limits are stored, not checked. A SEE of LDR (literal) decodes as UNDEFINED until that class is described.
+//! Loads and stores: LDR, LDRB, LDRH, LDRSB, LDRSH (immediate, literal, register); STR, STRB, STRH (immediate,
+//! register), with the aliases POP and PUSH of one register; LDRD (immediate, literal), STRD (immediate); LDM,
+//! LDMDB, STM, STMDB, with POP and PUSH of several. `MemU[]` is an access of any alignment, `MemA[]` one of natural
+//! alignment. The stack limit checks (`RSPCheck`, `ViolatesSPLim`) aren't described: the limits are stored, not
+//! checked. An unprivileged form (LDRT and the others) and a memory hint (PLD, PLI) decode as UNDEFINED until they
+//! are described.
 
-use sim::desc::{Bits, Bool, Decode, Decoded, Reg, RegNotPc, Word, encoding, instruction, x86};
+#![expect(
+    clippy::many_single_char_names,
+    reason = "the registers are the pseudocode's d, n, m, a, t; the emitter is x"
+)]
+
+use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
-use super::helpers::{SP, destination, low, not_pc};
-use crate::translate::{Effects, Emitter, Interworking, Rd};
+use super::helpers::{SP, destination, low, not_pc, not_sp_or_pc};
+use crate::translate::{Base, Effects, Emitter, Extend, Interworking, Rd};
 use crate::{Armv8m, CostClass, Unpredictable};
 
-/// A base register where 15 is UNDEFINED: in LDR (immediate) T3 and T4 a SEE of LDR (literal), in STR (immediate)
-/// T3 and T4 UNDEFINED.
+/// A base register where 15 is another instruction or UNDEFINED: a SEE of the literal form, a memory hint, or the
+/// UNDEFINED base of a store.
 fn base(n: u32) -> Decoded<RegNotPc> {
     RegNotPc::new(n).ok_or(Decode::Undefined)
-}
-
-/// LDR (immediate).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct LdrImm {
-    t: RegNotPc,
-    to_pc: Bool,
-    n: RegNotPc,
-    imm32: Word,
-    index: Bool,
-    add: Bool,
-    wback: Bool,
-    /// The UNPREDICTABLE case of the encoding, which the core model resolves.
-    case: Option<Unpredictable>,
-}
-
-/// LDR (immediate) [DDI0553 rB.z §C2.4.78 p.667]
-#[instruction(isa = Armv8m)]
-impl LdrImm {
-    /// The load, then the offset address again from the base, which no register write has changed: the scratch
-    /// registers don't outlive an access.
-    fn emit(&self, x: &mut Emitter) {
-        let to_pc = self.to_pc.get();
-        let address = address(x, self.n, self.offset(), self.index.get());
-        let data = x.load(Align::Any, address);
-        let base = x.reg(self.n.into());
-        let offset_addr = x.scratch();
-        x86!(x; lea Rd(offset_addr.id()), [Rq(base.id()) + self.offset()]);
-        if to_pc {
-            x.unless_aligned_pc_load(if self.index.get() { offset_addr } else { base });
-        }
-        if self.wback.get() {
-            x.write(self.n, offset_addr);
-        }
-        if to_pc {
-            x.branch_indirect(data, Interworking::Bx);
-        } else {
-            x.write(self.t, data);
-        }
-    }
-
-    fn effects(&self) -> Effects {
-        Effects {
-            memory: true,
-            case: self.case,
-            writes_pc: self.to_pc.get(),
-            ..Effects::default()
-        }
-    }
-
-    fn cost(&self) -> CostClass {
-        CostClass::Load
-    }
-
-    /// T3's and T4's decode-time IT-block check of a load of the pc reads ITSTATE: it is here.
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        if self.to_pc && isa.in_it_block() && !isa.last_in_it_block() {
-            unpredictable();
-        }
-        let offset_addr = if self.add {
-            isa.state.r[self.n] + self.imm32
-        } else {
-            isa.state.r[self.n] - self.imm32
-        };
-        let address = if self.index {
-            offset_addr
-        } else {
-            isa.state.r[self.n]
-        };
-        let data = load(address, Width::W32, Align::Any);
-        if self.to_pc {
-            if (address & 0b11) == 0 {
-                isa.load_write_pc(data, self.n, offset_addr, self.wback);
-            } else {
-                unpredictable();
-            }
-        } else {
-            if self.wback {
-                isa.state.r[self.n] = offset_addr;
-            }
-            isa.state.r[self.t] = data;
-        }
-    }
-
-    #[encoding(0b01101, imm5[5], Rn[3], Rt[3])]
-    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self::new(Rt, low(Bits::new(Rn)), imm5 << 2, (1, 1, 0)))
-    }
-
-    #[encoding(0b10011, Rt[3], imm8[8])]
-    fn t2(Rt: u32, imm8: u32) -> Decoded<Self> {
-        Ok(Self::new(Rt, SP, imm8 << 2, (1, 1, 0)))
-    }
-
-    #[encoding(0b111110001101, Rn[4], Rt[4], imm12[12])]
-    fn t3(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Ok(Self::new(Rt, base(Rn)?, imm12, (1, 1, 0)))
-    }
-
-    /// The pre-indexed, upward form without writeback is a SEE of LDRT, which decodes as this offset form until it is described.
-    #[encoding(0b111110000101, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t4(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
-        let n = base(Rn)?;
-        if P == 0 && W == 0 {
-            return Err(Decode::Undefined);
-        }
-        Ok(Self {
-            case: (W == 1 && Rn == Rt).then_some(Unpredictable::BaseIsTransfer),
-            ..Self::new(Rt, n, imm8, (P, U, W))
-        })
-    }
-}
-
-impl LdrImm {
-    /// The offset from the base, `imm32` added or subtracted, as a displacement.
-    const fn offset(&self) -> i32 {
-        signed(self.imm32.get(), self.add.get())
-    }
-
-    /// The instance of `t`, base `n`, `imm32`, and the bits of `index`, `add`, and `wback`.
-    fn new(rt: u32, base: RegNotPc, imm32: u32, (index, add, wback): (u32, u32, u32)) -> Self {
-        let (t, to_pc) = destination(rt);
-        Self {
-            t,
-            to_pc,
-            n: base,
-            imm32: Word::new(imm32),
-            index: Bool::new(index == 1),
-            add: Bool::new(add == 1),
-            wback: Bool::new(wback == 1),
-            case: None,
-        }
-    }
-}
-
-/// STR (immediate).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct StrImm {
-    t: RegNotPc,
-    n: RegNotPc,
-    imm32: Word,
-    index: Bool,
-    add: Bool,
-    wback: Bool,
-    /// The UNPREDICTABLE case of the encoding, which the core model resolves.
-    case: Option<Unpredictable>,
-}
-
-/// STR (immediate) [DDI0553 rB.z §C2.4.224 p.911]
-#[instruction(isa = Armv8m)]
-impl StrImm {
-    fn emit(&self, x: &mut Emitter) {
-        let offset = signed(self.imm32.get(), self.add.get());
-        let address = address(x, self.n, offset, self.index.get());
-        let value = x.reg(self.t.into());
-        x.store(Align::Any, address, value);
-        if self.wback.get() {
-            let base = x.reg(self.n.into());
-            let offset_addr = x.scratch();
-            x86!(x; lea Rd(offset_addr.id()), [Rq(base.id()) + offset]);
-            x.write(self.n, offset_addr);
-        }
-    }
-
-    fn effects(&self) -> Effects {
-        Effects {
-            memory: true,
-            case: self.case,
-            ..Effects::default()
-        }
-    }
-
-    fn cost(&self) -> CostClass {
-        CostClass::Store
-    }
-
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let offset_addr = if self.add {
-            isa.state.r[self.n] + self.imm32
-        } else {
-            isa.state.r[self.n] - self.imm32
-        };
-        let address = if self.index {
-            offset_addr
-        } else {
-            isa.state.r[self.n]
-        };
-        store(address, isa.state.r[self.t], Width::W32, Align::Any);
-        if self.wback {
-            isa.state.r[self.n] = offset_addr;
-        }
-    }
-
-    #[encoding(0b01100, imm5[5], Rn[3], Rt[3])]
-    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self::new(
-            (low(Bits::new(Rt)), low(Bits::new(Rn))),
-            imm5 << 2,
-            (1, 1, 0),
-        ))
-    }
-
-    #[encoding(0b10010, Rt[3], imm8[8])]
-    fn t2(Rt: u32, imm8: u32) -> Decoded<Self> {
-        Ok(Self::new((low(Bits::new(Rt)), SP), imm8 << 2, (1, 1, 0)))
-    }
-
-    #[encoding(0b111110001100, Rn[4], Rt[4], imm12[12])]
-    fn t3(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        let n = base(Rn)?;
-        Ok(Self::new((not_pc(Rt)?, n), imm12, (1, 1, 0)))
-    }
-
-    /// The pre-indexed, upward form without writeback is a SEE of STRT, which decodes as this offset form until it is described.
-    #[encoding(0b111110000100, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t4(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
-        let n = base(Rn)?;
-        if P == 0 && W == 0 {
-            return Err(Decode::Undefined);
-        }
-        Ok(Self {
-            case: (W == 1 && Rn == Rt).then_some(Unpredictable::BaseIsTransfer),
-            ..Self::new((not_pc(Rt)?, n), imm8, (P, U, W))
-        })
-    }
-}
-
-impl StrImm {
-    /// The instance of `t` and base `n`, `imm32`, and the bits of `index`, `add`, and `wback`.
-    fn new((t, n): (RegNotPc, RegNotPc), imm32: u32, (index, add, wback): (u32, u32, u32)) -> Self {
-        Self {
-            t,
-            n,
-            imm32: Word::new(imm32),
-            index: Bool::new(index == 1),
-            add: Bool::new(add == 1),
-            wback: Bool::new(wback == 1),
-            case: None,
-        }
-    }
 }
 
 /// `imm32` added (`add`) or subtracted, as a displacement.
@@ -267,44 +32,1182 @@ const fn signed(imm32: u32, add: bool) -> i32 {
     }
 }
 
-/// The address of an access: base `n` plus `offset` if `index`, else the base.
-fn address(x: &mut Emitter, n: RegNotPc, offset: i32, index: bool) -> Rd {
-    let base = x.reg(n.into());
-    let a = x.scratch();
-    if index {
-        x86!(x; lea Rd(a.id()), [Rq(base.id()) + offset]);
-    } else {
-        x86!(x; mov Rd(a.id()), Rd(base.id()));
-    }
-    x.free(base);
-    a
-}
-
-/// The registers of a list and their count.
-fn list(registers: u32) -> (Word, Word) {
-    (Word::new(registers), Word::new(registers.count_ones()))
-}
-
-/// LDM, LDMIA, LDMFD.
+/// Where a single access goes.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Ldm {
-    n: RegNotPc,
-    registers: Word,
-    count: Word,
-    wback: Bool,
+pub(crate) enum Address {
+    /// `[Rn, #offset]`, pre-indexed `[Rn, #offset]!`, or post-indexed `[Rn], #offset`.
+    Imm {
+        /// The base.
+        n: RegNotPc,
+        /// `imm32`, added or subtracted.
+        offset: i32,
+        /// Whether the address is the offset one.
+        index: bool,
+        /// Whether the base takes the offset address.
+        wback: bool,
+    },
+    /// `[Rn, Rm, LSL #shift]`.
+    Reg {
+        /// The base.
+        n: RegNotPc,
+        /// The index.
+        m: RegNotPc,
+        /// The shift, 0 to 3.
+        shift: u8,
+    },
+    /// `[PC, #offset]`: `Align(PC, 4)` plus or minus `imm32`.
+    Literal {
+        /// `imm32`, added or subtracted.
+        offset: i32,
+    },
+}
+
+impl Address {
+    /// The immediate forms of the bits `P`, `U`, `W` (`index`, `add`, `wback`) and `imm32` on `n`.
+    const fn imm(n: RegNotPc, imm32: u32, (index, add, wback): (u32, u32, u32)) -> Self {
+        Self::Imm {
+            n,
+            offset: signed(imm32, add == 1),
+            index: index == 1,
+            wback: wback == 1,
+        }
+    }
+
+    /// The offset form `[Rn, #imm32]`.
+    const fn offset(n: RegNotPc, imm32: u32) -> Self {
+        Self::imm(n, imm32, (1, 1, 0))
+    }
+
+    /// The register form `[Rn, Rm, LSL #shift]`.
+    const fn reg(n: RegNotPc, m: RegNotPc, shift: u32) -> Self {
+        Self::Reg {
+            n,
+            m,
+            shift: (shift & 0b11) as u8,
+        }
+    }
+
+    /// The literal form of `U` and `imm32`.
+    const fn literal(add: u32, imm32: u32) -> Self {
+        Self::Literal {
+            offset: signed(imm32, add == 1),
+        }
+    }
+
+    /// The case of a writeback into the transfer register `t`, which the M33 resolves [100230 r1p0-08 §C.11
+    /// p.126-127].
+    fn case(self, t: u32) -> Option<Unpredictable> {
+        match self {
+            Self::Imm { n, wback: true, .. } if n.number() == t => {
+                Some(Unpredictable::BaseIsTransfer)
+            }
+            _ => None,
+        }
+    }
+
+    /// The address of the access into a scratch register: `index` the offset address, else the base.
+    fn emit(self, x: &mut Emitter) -> Rd {
+        match self {
+            Self::Imm {
+                n, offset, index, ..
+            } => {
+                let base = x.reg(n.into());
+                let a = x.owned(base);
+                if index {
+                    x86!(x; lea Rd(a.id()), [Rq(base.id()) + offset]);
+                }
+                a
+            }
+            Self::Reg { n, m, shift } => {
+                let (base, index) = (x.reg(n.into()), x.reg(m.into()));
+                let a = x.owned(base);
+                let (b, i, r) = (base.id(), index.id(), a.id());
+                match shift {
+                    0 => x86!(x; lea Rd(r), [Rq(b) + Rq(i)]),
+                    1 => x86!(x; lea Rd(r), [Rq(b) + Rq(i) * 2]),
+                    2 => x86!(x; lea Rd(r), [Rq(b) + Rq(i) * 4]),
+                    _ => x86!(x; lea Rd(r), [Rq(b) + Rq(i) * 8]),
+                }
+                x.free(index);
+                a
+            }
+            Self::Literal { offset } => {
+                let a = x.scratch();
+                let address = (x.pc().wrapping_add(4) & !3).wrapping_add_signed(offset);
+                x86!(x; mov Rd(a.id()), address.cast_signed());
+                a
+            }
+        }
+    }
+
+    /// The base's new value of a writeback form, in a scratch register: the offset address.
+    fn offset_address(self, x: &mut Emitter) -> Option<(RegNotPc, Rd)> {
+        let Self::Imm {
+            n,
+            offset,
+            wback: true,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let base = x.reg(n.into());
+        let s = x.owned(base);
+        x86!(x; lea Rd(s.id()), [Rq(base.id()) + offset]);
+        Some((n, s))
+    }
+}
+
+/// The arguments of a single load: its transfer register, which may be the pc, and its address.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Load {
+    t: RegNotPc,
+    to_pc: bool,
+    address: Address,
     /// The UNPREDICTABLE case of the encoding, which the core model resolves.
     case: Option<Unpredictable>,
 }
 
-/// LDM, LDMIA, LDMFD [DDI0553 rB.z §C2.4.76 p.659]
+impl Load {
+    /// The load into `rt` from `address`, its writeback into `rt` a case.
+    fn new(rt: u32, address: Address) -> Self {
+        let (t, to_pc) = destination(rt);
+        Self {
+            t,
+            to_pc,
+            address,
+            case: address.case(rt),
+        }
+    }
+
+    /// The load of a byte or a halfword into `rt`: 13 UNPREDICTABLE, 15 a memory hint (UNDEFINED until described)
+    /// or UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.675].
+    fn narrow(rt: u32, address: Address) -> Decoded<Self> {
+        match rt {
+            13 => Err(Decode::Unpredictable),
+            15 => Err(Decode::Undefined),
+            _ => Ok(Self::new(rt, address)),
+        }
+    }
+
+    /// The register forms: `m IN {13,15}` UNPREDICTABLE. `n` 15 is the literal form, whose pattern fixes fewer bits
+    /// than this one, so this decoding gives it: the literal's `imm12`, subtracted, is the second halfword's low
+    /// twelve bits, `0b000000:imm2:Rm`.
+    fn register(rn: u32, (imm2, rm): (u32, u32)) -> Decoded<Address> {
+        let Some(n) = RegNotPc::new(rn) else {
+            return Ok(Address::literal(0, imm2 << 4 | rm));
+        };
+        let [m] = not_sp_or_pc([rm])?;
+        Ok(Address::reg(n, m, imm2))
+    }
+
+    /// The access, then the base's writeback, then the transfer register: with writeback into it, the loaded value
+    /// stays [100230 r1p0-08 §C.11 p.126]. A load of the pc is `LoadWritePC`, its address tested where the core
+    /// doesn't execute an unaligned one.
+    fn emit(self, x: &mut Emitter, width: Width, extend: Extend) {
+        let a = self.address.emit(x);
+        let data = x.load(width, extend, Align::Any, a);
+        let written = self.address.offset_address(x);
+        if self.to_pc {
+            let at = match (self.address, written) {
+                (Address::Imm { index: true, .. }, Some((_, offset))) => offset,
+                _ => self.address.emit(x),
+            };
+            x.unless_aligned_pc_load(at);
+        }
+        if let Some((n, value)) = written {
+            x.write(n, value);
+        }
+        if self.to_pc {
+            x.branch_indirect(data, Interworking::Bx);
+        } else {
+            x.write(self.t, data);
+        }
+    }
+
+    fn effects(self) -> Effects {
+        Effects {
+            memory: true,
+            case: self.case,
+            writes_pc: self.to_pc,
+            ..Effects::default()
+        }
+    }
+}
+
+/// The arguments of a single store: its source register and its address.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Store {
+    t: RegNotPc,
+    address: Address,
+    /// The UNPREDICTABLE case of the encoding, which the core model resolves.
+    case: Option<Unpredictable>,
+}
+
+impl Store {
+    /// The store of `t` at `address`, its writeback of `t` a case.
+    fn new(t: RegNotPc, address: Address) -> Self {
+        Self {
+            t,
+            address,
+            case: address.case(t.number()),
+        }
+    }
+
+    /// The store of a byte or a halfword of `rt`: 13 or 15 UNPREDICTABLE [DDI0553 rB.z §C2.4.226 p.916].
+    fn narrow(rt: u32, address: Address) -> Decoded<Self> {
+        let [t] = not_sp_or_pc([rt])?;
+        Ok(Self::new(t, address))
+    }
+
+    /// The register forms: `n` 15 UNDEFINED, `m IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.225 p.914].
+    fn register(rn: u32, (imm2, rm): (u32, u32)) -> Decoded<Address> {
+        let n = base(rn)?;
+        let [m] = not_sp_or_pc([rm])?;
+        Ok(Address::reg(n, m, imm2))
+    }
+
+    /// The access, then the base's writeback: with writeback of the stored register, its initial value is stored
+    /// [100230 r1p0-08 §C.11 p.127].
+    fn emit(self, x: &mut Emitter, width: Width) {
+        let a = self.address.emit(x);
+        let value = x.reg(self.t.into());
+        x.store(width, Align::Any, a, value);
+        if let Some((n, value)) = self.address.offset_address(x) {
+            x.write(n, value);
+        }
+    }
+
+    fn effects(self) -> Effects {
+        Effects {
+            memory: true,
+            case: self.case,
+            ..Effects::default()
+        }
+    }
+}
+
+/// The 32-bit immediate forms with `P`, `U`, `W` of LDR, LDRB, LDRH, LDRSB, LDRSH, STR, STRB, STRH: P and W 0
+/// UNDEFINED; P, U 1 and W 0 the unprivileged form (SEE LDRT and the others [DDI0553 rB.z §C2.4.78 p.667]), UNDEFINED
+/// until it is described.
+fn indexed(rn: u32, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<Address> {
+    let n = base(rn)?;
+    if w == 0 && (p == 0 || u == 1) {
+        return Err(Decode::Undefined);
+    }
+    Ok(Address::imm(n, imm8, (p, u, w)))
+}
+
+/// The `T3` form of a narrow load (`P`, `U`, `W`): `Rt` 15 with P 1 and U, W 0 is a memory hint; `Rt` 15 with W 1
+/// UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.676].
+fn narrow_indexed(rt: u32, rn: u32, imm8: u32, puw: (u32, u32, u32)) -> Decoded<Load> {
+    let address = indexed(rn, imm8, puw)?;
+    if rt == 15 && puw.2 == 1 {
+        return Err(Decode::Unpredictable);
+    }
+    Load::narrow(rt, address)
+}
+
+/// LDR (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrImm(Load);
+
+/// LDR (immediate) [DDI0553 rB.z §C2.4.78 p.667]
 #[instruction(isa = Armv8m)]
-impl Ldm {
-    /// Every word staged before the first register write; the base's own word, if listed, is its new value.
+impl LdrImm {
     fn emit(&self, x: &mut Emitter) {
-        let registers = self.registers.get();
+        self.0.emit(x, Width::W32, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b01101, imm5[5], Rn[3], Rt[3])]
+    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5 << 2))))
+    }
+
+    #[encoding(0b10011, Rt[3], imm8[8])]
+    fn t2(Rt: u32, imm8: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::offset(SP, imm8 << 2))))
+    }
+
+    #[encoding(0b111110001101, Rn[4], Rt[4], imm12[12])]
+    fn t3(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::offset(base(Rn)?, imm12))))
+    }
+
+    /// POP of one register is its form of SP plus 4, post-indexed.
+    #[encoding(0b111110000101, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
+    fn t4(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, indexed(Rn, imm8, (P, U, W))?)))
+    }
+}
+
+/// LDR (literal).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrLit(Load);
+
+/// LDR (literal) [DDI0553 rB.z §C2.4.79 p.671]
+#[instruction(isa = Armv8m)]
+impl LdrLit {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W32, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b01001, Rt[3], imm8[8])]
+    fn t1(Rt: u32, imm8: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::literal(1, imm8 << 2))))
+    }
+
+    #[encoding(0b11111000, U[1], 0b1011111, Rt[4], imm12[12])]
+    fn t2(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::literal(U, imm12))))
+    }
+}
+
+/// LDR (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrReg(Load);
+
+/// LDR (register) [DDI0553 rB.z §C2.4.80 p.673]
+#[instruction(isa = Armv8m)]
+impl LdrReg {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W32, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b0101100, Rm[3], Rn[3], Rt[3])]
+    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    }
+
+    #[encoding(0b111110000101, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Load::register(Rn, (imm2, Rm))?)))
+    }
+}
+
+/// LDRB (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrbImm(Load);
+
+/// LDRB (immediate) [DDI0553 rB.z §C2.4.81 p.675]
+#[instruction(isa = Armv8m)]
+impl LdrbImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W8, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b01111, imm5[5], Rn[3], Rt[3])]
+    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5))))
+    }
+
+    #[encoding(0b111110001001, Rn[4], Rt[4], imm12[12])]
+    fn t2(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    }
+
+    #[encoding(0b111110000001, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
+    fn t3(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+        narrow_indexed(Rt, Rn, imm8, (P, U, W)).map(Self)
+    }
+}
+
+/// LDRB (literal).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrbLit(Load);
+
+/// LDRB (literal) [DDI0553 rB.z §C2.4.82 p.678]
+#[instruction(isa = Armv8m)]
+impl LdrbLit {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W8, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b11111000, U[1], 0b0011111, Rt[4], imm12[12])]
+    fn t1(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Address::literal(U, imm12)).map(Self)
+    }
+}
+
+/// LDRB (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrbReg(Load);
+
+/// LDRB (register) [DDI0553 rB.z §C2.4.83 p.680]
+#[instruction(isa = Armv8m)]
+impl LdrbReg {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W8, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b0101110, Rm[3], Rn[3], Rt[3])]
+    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    }
+
+    #[encoding(0b111110000001, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
+    }
+}
+
+/// LDRH (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrhImm(Load);
+
+/// LDRH (immediate) [DDI0553 rB.z §C2.4.90 p.690]
+#[instruction(isa = Armv8m)]
+impl LdrhImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W16, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b10001, imm5[5], Rn[3], Rt[3])]
+    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5 << 1))))
+    }
+
+    #[encoding(0b111110001011, Rn[4], Rt[4], imm12[12])]
+    fn t2(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    }
+
+    #[encoding(0b111110000011, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
+    fn t3(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+        narrow_indexed(Rt, Rn, imm8, (P, U, W)).map(Self)
+    }
+}
+
+/// LDRH (literal).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrhLit(Load);
+
+/// LDRH (literal) [DDI0553 rB.z §C2.4.91 p.693]
+#[instruction(isa = Armv8m)]
+impl LdrhLit {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W16, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b11111000, U[1], 0b0111111, Rt[4], imm12[12])]
+    fn t1(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Address::literal(U, imm12)).map(Self)
+    }
+}
+
+/// LDRH (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrhReg(Load);
+
+/// LDRH (register) [DDI0553 rB.z §C2.4.92 p.695]
+#[instruction(isa = Armv8m)]
+impl LdrhReg {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W16, Extend::Zero);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b0101101, Rm[3], Rn[3], Rt[3])]
+    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    }
+
+    #[encoding(0b111110000011, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
+    }
+}
+
+/// LDRSB (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrsbImm(Load);
+
+/// LDRSB (immediate) [DDI0553 rB.z §C2.4.94 p.698]
+#[instruction(isa = Armv8m)]
+impl LdrsbImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W8, Extend::Sign);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b111110011001, Rn[4], Rt[4], imm12[12])]
+    fn t1(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    }
+
+    #[encoding(0b111110010001, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
+    fn t2(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+        narrow_indexed(Rt, Rn, imm8, (P, U, W)).map(Self)
+    }
+}
+
+/// LDRSB (literal).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrsbLit(Load);
+
+/// LDRSB (literal) [DDI0553 rB.z §C2.4.95 p.700]
+#[instruction(isa = Armv8m)]
+impl LdrsbLit {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W8, Extend::Sign);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b11111001, U[1], 0b0011111, Rt[4], imm12[12])]
+    fn t1(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Address::literal(U, imm12)).map(Self)
+    }
+}
+
+/// LDRSB (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrsbReg(Load);
+
+/// LDRSB (register) [DDI0553 rB.z §C2.4.96 p.702]
+#[instruction(isa = Armv8m)]
+impl LdrsbReg {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W8, Extend::Sign);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b0101011, Rm[3], Rn[3], Rt[3])]
+    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    }
+
+    #[encoding(0b111110010001, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
+    }
+}
+
+/// LDRSH (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrshImm(Load);
+
+/// LDRSH (immediate) [DDI0553 rB.z §C2.4.98 p.705]
+#[instruction(isa = Armv8m)]
+impl LdrshImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W16, Extend::Sign);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b111110011011, Rn[4], Rt[4], imm12[12])]
+    fn t1(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    }
+
+    #[encoding(0b111110010011, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
+    fn t2(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+        narrow_indexed(Rt, Rn, imm8, (P, U, W)).map(Self)
+    }
+}
+
+/// LDRSH (literal).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrshLit(Load);
+
+/// LDRSH (literal) [DDI0553 rB.z §C2.4.99 p.707]
+#[instruction(isa = Armv8m)]
+impl LdrshLit {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W16, Extend::Sign);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b11111001, U[1], 0b0111111, Rt[4], imm12[12])]
+    fn t1(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Address::literal(U, imm12)).map(Self)
+    }
+}
+
+/// LDRSH (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrshReg(Load);
+
+/// LDRSH (register) [DDI0553 rB.z §C2.4.100 p.709]
+#[instruction(isa = Armv8m)]
+impl LdrshReg {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W16, Extend::Sign);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Load
+    }
+
+    #[encoding(0b0101111, Rm[3], Rn[3], Rt[3])]
+    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    }
+
+    #[encoding(0b111110010011, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
+    }
+}
+
+/// STR (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrImm(Store);
+
+/// STR (immediate) [DDI0553 rB.z §C2.4.224 p.911]
+#[instruction(isa = Armv8m)]
+impl StrImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W32);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Store
+    }
+
+    #[encoding(0b01100, imm5[5], Rn[3], Rt[3])]
+    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Store::new(
+            low(Rt),
+            Address::offset(low(Rn), imm5 << 2),
+        )))
+    }
+
+    #[encoding(0b10010, Rt[3], imm8[8])]
+    fn t2(Rt: u32, imm8: u32) -> Decoded<Self> {
+        Ok(Self(Store::new(low(Rt), Address::offset(SP, imm8 << 2))))
+    }
+
+    #[encoding(0b111110001100, Rn[4], Rt[4], imm12[12])]
+    fn t3(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        let n = base(Rn)?;
+        Ok(Self(Store::new(not_pc(Rt)?, Address::offset(n, imm12))))
+    }
+
+    /// PUSH of one register is its form of SP minus 4, pre-indexed with writeback.
+    #[encoding(0b111110000100, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
+    fn t4(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+        let address = indexed(Rn, imm8, (P, U, W))?;
+        Ok(Self(Store::new(not_pc(Rt)?, address)))
+    }
+}
+
+/// STR (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrReg(Store);
+
+/// STR (register) [DDI0553 rB.z §C2.4.225 p.914]
+#[instruction(isa = Armv8m)]
+impl StrReg {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W32);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Store
+    }
+
+    #[encoding(0b0101000, Rm[3], Rn[3], Rt[3])]
+    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Store::new(low(Rt), Address::reg(low(Rn), low(Rm), 0))))
+    }
+
+    #[encoding(0b111110000100, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        let address = Store::register(Rn, (imm2, Rm))?;
+        Ok(Self(Store::new(not_pc(Rt)?, address)))
+    }
+}
+
+/// STRB (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrbImm(Store);
+
+/// STRB (immediate) [DDI0553 rB.z §C2.4.226 p.916]
+#[instruction(isa = Armv8m)]
+impl StrbImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W8);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Store
+    }
+
+    #[encoding(0b01110, imm5[5], Rn[3], Rt[3])]
+    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Store::new(low(Rt), Address::offset(low(Rn), imm5))))
+    }
+
+    #[encoding(0b111110001000, Rn[4], Rt[4], imm12[12])]
+    fn t2(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Store::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    }
+
+    #[encoding(0b111110000000, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
+    fn t3(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+        Store::narrow(Rt, indexed(Rn, imm8, (P, U, W))?).map(Self)
+    }
+}
+
+/// STRB (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrbReg(Store);
+
+/// STRB (register) [DDI0553 rB.z §C2.4.227 p.919]
+#[instruction(isa = Armv8m)]
+impl StrbReg {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W8);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Store
+    }
+
+    #[encoding(0b0101010, Rm[3], Rn[3], Rt[3])]
+    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Store::new(low(Rt), Address::reg(low(Rn), low(Rm), 0))))
+    }
+
+    #[encoding(0b111110000000, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Store::narrow(Rt, Store::register(Rn, (imm2, Rm))?).map(Self)
+    }
+}
+
+/// STRH (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrhImm(Store);
+
+/// STRH (immediate) [DDI0553 rB.z §C2.4.233 p.930]
+#[instruction(isa = Armv8m)]
+impl StrhImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W16);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Store
+    }
+
+    #[encoding(0b10000, imm5[5], Rn[3], Rt[3])]
+    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Store::new(
+            low(Rt),
+            Address::offset(low(Rn), imm5 << 1),
+        )))
+    }
+
+    #[encoding(0b111110001010, Rn[4], Rt[4], imm12[12])]
+    fn t2(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+        Store::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    }
+
+    #[encoding(0b111110000010, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
+    fn t3(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+        Store::narrow(Rt, indexed(Rn, imm8, (P, U, W))?).map(Self)
+    }
+}
+
+/// STRH (register).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrhReg(Store);
+
+/// STRH (register) [DDI0553 rB.z §C2.4.234 p.933]
+#[instruction(isa = Armv8m)]
+impl StrhReg {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.emit(x, Width::W16);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Store
+    }
+
+    #[encoding(0b0101001, Rm[3], Rn[3], Rt[3])]
+    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+        Ok(Self(Store::new(low(Rt), Address::reg(low(Rn), low(Rm), 0))))
+    }
+
+    #[encoding(0b111110000010, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Store::narrow(Rt, Store::register(Rn, (imm2, Rm))?).map(Self)
+    }
+}
+
+/// The arguments of LDRD and STRD: the two transfer registers and the address of the first word.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Dual {
+    t: RegNotPc,
+    t2: RegNotPc,
+    address: Address,
+    /// The UNPREDICTABLE case of the encoding, which the core model resolves.
+    case: Option<Unpredictable>,
+}
+
+impl Dual {
+    /// The transfer registers `rt` and `rt2` of `address`: 13 or 15 UNPREDICTABLE, equal UNPREDICTABLE for a load;
+    /// writeback into either a case [DDI0553 rB.z §C2.4.85 p.683] [100230 r1p0-08 §C.11 p.126-127].
+    fn new(rt: u32, rt2: u32, address: Address, load: bool) -> Decoded<Self> {
+        if load && rt == rt2 {
+            return Err(Decode::Unpredictable);
+        }
+        let [t, t2] = not_sp_or_pc([rt, rt2])?;
+        Ok(Self {
+            t,
+            t2,
+            address,
+            case: address.case(rt).or(address.case(rt2)),
+        })
+    }
+
+    /// The immediate forms of `P`, `U`, `W` and `imm8` times 4 on `n`: P and W 0 are other instructions'
+    /// patterns [DDI0553 rB.z §C2.4.85 p.683, SEE "Related encodings"]: UNDEFINED until they are described.
+    fn indexed(n: RegNotPc, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<Address> {
+        if p == 0 && w == 0 {
+            return Err(Decode::Undefined);
+        }
+        Ok(Address::imm(n, imm8 << 2, (p, u, w)))
+    }
+
+    /// LDRD from `first`, the address of the first word: both words staged, then the writeback, then the two
+    /// registers: a loaded base takes the loaded value [100230 r1p0-08 §C.11 p.126].
+    fn load(self, x: &mut Emitter, first: Base) {
+        x.load_multiple(first, 2);
+        if let Some((n, value)) = self.address.offset_address(x) {
+            x.write(n, value);
+            x.free(value);
+        }
+        for (k, t) in [(0, self.t), (1, self.t2)] {
+            let v = x.staged(k);
+            x.write(t, v);
+            x.free(v);
+        }
+        x.unstage();
+    }
+
+    /// STRD: the first word, then the second, each addressed from the base, then the writeback; a stored base is
+    /// stored with its initial value [100230 r1p0-08 §C.11 p.127].
+    fn store(self, x: &mut Emitter) {
+        for (k, t) in [(0, self.t), (4, self.t2)] {
+            let a = self.address.emit(x);
+            if k != 0 {
+                x86!(x; lea Rd(a.id()), [Rq(a.id()) + k]);
+            }
+            let value = x.reg(t.into());
+            x.store(Width::W32, Align::Natural, a, value);
+        }
+        if let Some((n, value)) = self.address.offset_address(x) {
+            x.write(n, value);
+        }
+    }
+
+    fn effects(self) -> Effects {
+        Effects {
+            memory: true,
+            case: self.case,
+            ..Effects::default()
+        }
+    }
+}
+
+/// LDRD (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrdImm(Dual, Base);
+
+/// LDRD (immediate) [DDI0553 rB.z §C2.4.85 p.683]
+#[instruction(isa = Armv8m)]
+impl LdrdImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.load(x, self.1);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::LoadDual
+    }
+
+    /// Rn 15 is LDRD (literal), the more specific pattern.
+    #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b1, Rn[4], Rt[4], Rt2[4], imm8[8])]
+    fn t1(P: u32, U: u32, W: u32, Rn: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
+        let n = base(Rn)?;
+        let address = Dual::indexed(n, imm8, (P, U, W))?;
+        let first = if P == 1 { signed(imm8 << 2, U == 1) } else { 0 };
+        Dual::new(Rt, Rt2, address, true).map(|dual| Self(dual, Base::Reg(n, first)))
+    }
+}
+
+/// LDRD (literal).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LdrdLit(Dual, i32);
+
+/// LDRD (literal) [DDI0553 rB.z §C2.4.86 p.685]
+#[instruction(isa = Armv8m)]
+impl LdrdLit {
+    /// From `Align(PC, 4)` plus or minus `imm32`.
+    fn emit(&self, x: &mut Emitter) {
+        let first = (x.pc().wrapping_add(4) & !3).wrapping_add_signed(self.1);
+        self.0.load(x, Base::Address(first));
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            unaligned: Some(Unpredictable::UnalignedLdrdLiteral),
+            ..self.0.effects()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::LoadDual
+    }
+
+    /// W 1 is UNPREDICTABLE.
+    #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b1, 0b1111, Rt[4], Rt2[4], imm8[8])]
+    fn t1(P: u32, U: u32, W: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
+        if P == 0 && W == 0 {
+            return Err(Decode::Undefined);
+        }
+        if W == 1 {
+            return Err(Decode::Unpredictable);
+        }
+        let offset = signed(imm8 << 2, U == 1);
+        Dual::new(Rt, Rt2, Address::literal(U, imm8 << 2), true).map(|dual| Self(dual, offset))
+    }
+}
+
+/// STRD (immediate).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrdImm(Dual);
+
+/// STRD (immediate) [DDI0553 rB.z §C2.4.229 p.922]
+#[instruction(isa = Armv8m)]
+impl StrdImm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.store(x);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::StoreDual
+    }
+
+    /// Rn 15 is UNPREDICTABLE.
+    #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b0, Rn[4], Rt[4], Rt2[4], imm8[8])]
+    fn t1(P: u32, U: u32, W: u32, Rn: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
+        let address = Dual::indexed(not_pc(Rn)?, imm8, (P, U, W))?;
+        Dual::new(Rt, Rt2, address, false).map(Self)
+    }
+}
+
+/// The registers of a list and their count.
+const fn list(registers: u32) -> (u32, u32) {
+    (registers, registers.count_ones())
+}
+
+/// The case of a 32-bit list of `count` registers, one or more: UNPREDICTABLE of one.
+const fn one_register(count: u32) -> Option<Unpredictable> {
+    if count == 1 {
+        Some(Unpredictable::OneRegister)
+    } else {
+        None
+    }
+}
+
+/// The arguments of a load or store multiple.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Multiple {
+    n: RegNotPc,
+    registers: u32,
+    count: u32,
+    wback: bool,
+    /// The UNPREDICTABLE case of the encoding, which the core model resolves.
+    case: Option<Unpredictable>,
+}
+
+impl Multiple {
+    /// A 32-bit list of `registers` (the pc and the LR included) on `rn`: no register is an encoding the decoding
+    /// rejects (UNPREDICTABLE, no instance), one register a case, a listed base with writeback a case
+    /// [DDI0553 rB.z §C2.4.77 p.664].
+    fn wide(rn: u32, registers: u32, wback: bool) -> Decoded<Self> {
+        if registers == 0 {
+            return Err(Decode::Unpredictable);
+        }
+        let base_in_list = wback && registers >> rn & 1 == 1;
+        let (registers, count) = list(registers);
+        Ok(Self {
+            n: not_pc(rn)?,
+            registers,
+            count,
+            wback,
+            case: one_register(count).or(base_in_list.then_some(Unpredictable::BaseInList)),
+        })
+    }
+
+    /// The offset of the first word from the base: below it for the decrement-before forms.
+    fn start(self, before: bool) -> i32 {
+        if before {
+            (4 * self.count).wrapping_neg().cast_signed()
+        } else {
+            0
+        }
+    }
+
+    /// The base after the access: the count of words added or, `before`, subtracted.
+    fn end(self, before: bool) -> i32 {
+        if before {
+            self.start(true)
+        } else {
+            (4 * self.count).cast_signed()
+        }
+    }
+
+    /// LDM and LDMDB: every word staged before the first register write; the base's own word, if listed, is its
+    /// new value [100230 r1p0-08 §C.4 p.122]; the pc's word, if listed, `LoadWritePC`.
+    fn load(self, x: &mut Emitter, before: bool) {
+        let registers = self.registers;
         let set_pc = registers >> 15 & 1 == 1;
         let n = self.n.number();
-        x.load_multiple(self.n, self.count.get());
+        x.load_multiple(Base::Reg(self.n, self.start(before)), self.count);
         let mut k = 0;
         for r in (0..15)
             .filter_map(RegNotPc::new)
@@ -320,9 +1223,9 @@ impl Ldm {
         let new_base = if registers >> n & 1 == 1 {
             let slot = (registers & ((1 << n) - 1)).count_ones();
             Some(x.staged(slot))
-        } else if self.wback.get() {
+        } else if self.wback {
             let (base, s) = (x.reg(self.n.into()), x.scratch());
-            x86!(x; lea Rd(s.id()), [Rq(base.id()) + (4 * self.count.get()).cast_signed()]);
+            x86!(x; lea Rd(s.id()), [Rq(base.id()) + self.end(before)]);
             Some(s)
         } else {
             None
@@ -337,132 +1240,11 @@ impl Ldm {
         }
     }
 
-    fn effects(&self) -> Effects {
-        Effects {
-            memory: true,
-            case: self.case,
-            writes_pc: self.registers.get() >> 15 & 1 == 1,
-            ..Effects::default()
-        }
-    }
-
-    fn cost(&self) -> CostClass {
-        CostClass::LoadMultiple(u8::try_from(self.count.get()).unwrap_or(u8::MAX))
-    }
-
-    /// `BitCount(registers)` is decoded: `count`. T2's and T3's decode-time IT-block check of a load of the pc reads
-    /// ITSTATE: it is here.
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let set_pc = ((self.registers >> 15) & 1) == 1;
-        if set_pc && isa.in_it_block() && !isa.last_in_it_block() {
-            unpredictable();
-        }
-        let mut address = isa.state.r[self.n];
-        let mut new_base = 0;
-        for i in 0..15 {
-            if ((self.registers >> i) & 1) == 1 {
-                if word(self.n) != i {
-                    isa.state.r[i] = load(address, Width::W32, Align::Natural);
-                } else {
-                    new_base = load(address, Width::W32, Align::Natural);
-                }
-                address = address + 4;
-            }
-        }
-        let mut new_pc = 0;
-        if set_pc {
-            new_pc = load(address, Width::W32, Align::Natural);
-        }
-        let mut wback = self.wback;
-        if ((self.registers >> word(self.n)) & 1) == 1 {
-            wback = true;
-        } else {
-            new_base = isa.state.r[self.n] + 4 * self.count;
-        }
-        if set_pc {
-            isa.load_write_pc(new_pc, self.n, new_base, wback);
-        } else if wback {
-            isa.state.r[self.n] = new_base;
-        }
-    }
-
-    #[encoding(0b11001, Rn[3], register_list[8])]
-    fn t1(Rn: u32, register_list: u32) -> Decoded<Self> {
-        let (registers, count) = list(register_list);
-        let wback = Bool::new(register_list >> Rn & 1 == 0);
-        Ok(Self {
-            n: low(Bits::new(Rn)),
-            registers,
-            count,
-            wback,
-            case: (register_list == 0).then_some(Unpredictable::EmptyList),
-        })
-    }
-
-    /// A list that names both the pc and the LR, or no register, is UNPREDICTABLE with no instance: an
-    /// encoding the decoding rejects.
-    #[encoding(0b1110100010, W[1], 0b1, Rn[4], P[1], M[1], z[1], register_list[13])]
-    fn t2(W: u32, Rn: u32, P: u32, M: u32, z: u32, register_list: u32) -> Decoded<Self> {
-        let _ = z;
-        let registers = P << 15 | M << 14 | register_list;
-        if (P == 1 && M == 1) || registers == 0 {
-            return Err(Decode::Unpredictable);
-        }
-        let base_in_list = W == 1 && registers >> Rn & 1 == 1;
-        let (registers, count) = list(registers);
-        Ok(Self {
-            n: not_pc(Rn)?,
-            registers,
-            count,
-            wback: Bool::new(W == 1),
-            case: one_register(count.get()).or(base_in_list.then_some(Unpredictable::BaseInList)),
-        })
-    }
-
-    /// POP (registers).
-    #[encoding(0b1011110, P[1], register_list[8])]
-    fn t3(P: u32, register_list: u32) -> Decoded<Self> {
-        let registers = P << 15 | register_list;
-        let (registers, count) = list(registers);
-        Ok(Self {
-            n: SP,
-            registers,
-            count,
-            wback: Bool::new(true),
-            case: (count.get() == 0).then_some(Unpredictable::EmptyList),
-        })
-    }
-}
-
-/// The case of a 32-bit list of `count` registers, one or more: UNPREDICTABLE of one.
-const fn one_register(count: u32) -> Option<Unpredictable> {
-    if count == 1 {
-        Some(Unpredictable::OneRegister)
-    } else {
-        None
-    }
-}
-
-/// STMDB, STMFD.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Stmdb {
-    n: RegNotPc,
-    registers: Word,
-    count: Word,
-    wback: Bool,
-    /// The UNPREDICTABLE case of the encoding, which the core model resolves.
-    case: Option<Unpredictable>,
-}
-
-/// STMDB, STMFD [DDI0553 rB.z §C2.4.223 p.908]
-#[instruction(isa = Armv8m)]
-impl Stmdb {
-    /// Each store addressed from the base again, which no store changes; a fault keeps the stores before it.
-    fn emit(&self, x: &mut Emitter) {
-        let registers = self.registers.get();
-        let below = (4 * self.count.get()).wrapping_neg().cast_signed();
-        let mut offset = below;
+    /// STM and STMDB: each store addressed from the base again, which no store changes; a fault keeps the stores
+    /// before it; a listed base is stored with its initial value [100230 r1p0-08 §C.4 p.122].
+    fn store(self, x: &mut Emitter, before: bool) {
+        let registers = self.registers;
+        let mut offset = self.start(before);
         for r in (0..15)
             .map(Reg::new)
             .filter(|r| registers >> r.number() & 1 == 1)
@@ -471,72 +1253,208 @@ impl Stmdb {
             x86!(x; lea Rd(a.id()), [Rq(base.id()) + offset]);
             x.free(base);
             let value = x.reg(r);
-            x.store(Align::Natural, a, value);
+            x.store(Width::W32, Align::Natural, a, value);
             offset += 4;
         }
-        if self.wback.get() {
+        if self.wback {
             let (base, s) = (x.reg(self.n.into()), x.scratch());
-            x86!(x; lea Rd(s.id()), [Rq(base.id()) + below]);
+            x86!(x; lea Rd(s.id()), [Rq(base.id()) + self.end(before)]);
             x.write(self.n, s);
         }
     }
 
-    fn effects(&self) -> Effects {
+    fn load_effects(self) -> Effects {
         Effects {
-            memory: self.count.get() > 0,
+            memory: true,
+            case: self.case,
+            writes_pc: self.registers >> 15 & 1 == 1,
+            ..Effects::default()
+        }
+    }
+
+    fn store_effects(self) -> Effects {
+        Effects {
+            memory: self.count > 0,
             case: self.case,
             ..Effects::default()
         }
     }
 
-    fn cost(&self) -> CostClass {
-        CostClass::StoreMultiple(u8::try_from(self.count.get()).unwrap_or(u8::MAX))
+    fn count(self) -> u8 {
+        u8::try_from(self.count).unwrap_or(u8::MAX)
+    }
+}
+
+/// LDM, LDMIA, LDMFD.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ldm(Multiple);
+
+/// LDM, LDMIA, LDMFD [DDI0553 rB.z §C2.4.76 p.659]
+#[instruction(isa = Armv8m)]
+impl Ldm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.load(x, false);
     }
 
-    #[ir]
-    fn operation(&self, isa: &Armv8m) {
-        let mut address = isa.state.r[self.n] - 4 * self.count;
-        for i in 0..15 {
-            if ((self.registers >> i) & 1) == 1 {
-                store(address, isa.state.r[i], Width::W32, Align::Natural);
-                address = address + 4;
-            }
+    fn effects(&self) -> Effects {
+        self.0.load_effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::LoadMultiple(self.0.count())
+    }
+
+    #[encoding(0b11001, Rn[3], register_list[8])]
+    fn t1(Rn: u32, register_list: u32) -> Decoded<Self> {
+        let (registers, count) = list(register_list);
+        Ok(Self(Multiple {
+            n: low(Rn),
+            registers,
+            count,
+            wback: register_list >> Rn & 1 == 0,
+            case: (register_list == 0).then_some(Unpredictable::EmptyList),
+        }))
+    }
+
+    /// A list that names both the pc and the LR, or no register, is UNPREDICTABLE with no instance: an
+    /// encoding the decoding rejects.
+    #[encoding(0b1110100010, W[1], 0b1, Rn[4], P[1], M[1], z[1], register_list[13])]
+    fn t2(W: u32, Rn: u32, P: u32, M: u32, z: u32, register_list: u32) -> Decoded<Self> {
+        let _ = z;
+        if P == 1 && M == 1 {
+            return Err(Decode::Unpredictable);
         }
-        if self.wback {
-            isa.state.r[self.n] = isa.state.r[self.n] - 4 * self.count;
+        Multiple::wide(Rn, P << 15 | M << 14 | register_list, W == 1).map(Self)
+    }
+
+    /// POP (registers).
+    #[encoding(0b1011110, P[1], register_list[8])]
+    fn t3(P: u32, register_list: u32) -> Decoded<Self> {
+        let (registers, count) = list(P << 15 | register_list);
+        Ok(Self(Multiple {
+            n: SP,
+            registers,
+            count,
+            wback: true,
+            case: (count == 0).then_some(Unpredictable::EmptyList),
+        }))
+    }
+}
+
+/// LDMDB, LDMEA.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ldmdb(Multiple);
+
+/// LDMDB, LDMEA [DDI0553 rB.z §C2.4.77 p.664]
+#[instruction(isa = Armv8m)]
+impl Ldmdb {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.load(x, true);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.load_effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::LoadMultiple(self.0.count())
+    }
+
+    /// A list that names both the pc and the LR, or no register, is UNPREDICTABLE with no instance: an
+    /// encoding the decoding rejects.
+    #[encoding(0b1110100100, W[1], 0b1, Rn[4], P[1], M[1], z[1], register_list[13])]
+    fn t1(W: u32, Rn: u32, P: u32, M: u32, z: u32, register_list: u32) -> Decoded<Self> {
+        let _ = z;
+        if P == 1 && M == 1 {
+            return Err(Decode::Unpredictable);
         }
+        Multiple::wide(Rn, P << 15 | M << 14 | register_list, W == 1).map(Self)
+    }
+}
+
+/// STM, STMIA, STMEA.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stm(Multiple);
+
+/// STM, STMIA, STMEA [DDI0553 rB.z §C2.4.222 p.905]
+#[instruction(isa = Armv8m)]
+impl Stm {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.store(x, false);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.store_effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::StoreMultiple(self.0.count())
+    }
+
+    /// A listed base other than the lowest stores an UNKNOWN value: the M33 stores the initial one
+    /// [100230 r1p0-08 §C.4 p.122], the case of a listed base.
+    #[encoding(0b11000, Rn[3], register_list[8])]
+    fn t1(Rn: u32, register_list: u32) -> Decoded<Self> {
+        let (registers, count) = list(register_list);
+        let lowest = register_list.trailing_zeros() == Rn;
+        let base_in_list = register_list >> Rn & 1 == 1 && !lowest;
+        let case = if register_list == 0 {
+            Some(Unpredictable::EmptyList)
+        } else {
+            base_in_list.then_some(Unpredictable::BaseInList)
+        };
+        Ok(Self(Multiple {
+            n: low(Rn),
+            registers,
+            count,
+            wback: true,
+            case,
+        }))
+    }
+
+    #[encoding(0b1110100010, W[1], 0b0, Rn[4], z1[1], M[1], z2[1], register_list[13])]
+    fn t2(W: u32, Rn: u32, z1: u32, M: u32, z2: u32, register_list: u32) -> Decoded<Self> {
+        let _ = (z1, z2);
+        Multiple::wide(Rn, M << 14 | register_list, W == 1).map(Self)
+    }
+}
+
+/// STMDB, STMFD.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stmdb(Multiple);
+
+/// STMDB, STMFD [DDI0553 rB.z §C2.4.223 p.908]
+#[instruction(isa = Armv8m)]
+impl Stmdb {
+    fn emit(&self, x: &mut Emitter) {
+        self.0.store(x, true);
+    }
+
+    fn effects(&self) -> Effects {
+        self.0.store_effects()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::StoreMultiple(self.0.count())
     }
 
     /// A list of no register is UNPREDICTABLE with no instance: an encoding the decoding rejects.
     #[encoding(0b1110100100, W[1], 0b0, Rn[4], z1[1], M[1], z2[1], register_list[13])]
     fn t1(W: u32, Rn: u32, z1: u32, M: u32, z2: u32, register_list: u32) -> Decoded<Self> {
         let _ = (z1, z2);
-        let registers = M << 14 | register_list;
-        if registers == 0 {
-            return Err(Decode::Unpredictable);
-        }
-        let base_in_list = W == 1 && registers >> Rn & 1 == 1;
-        let (registers, count) = list(registers);
-        Ok(Self {
-            n: not_pc(Rn)?,
-            registers,
-            count,
-            wback: Bool::new(W == 1),
-            case: one_register(count.get()).or(base_in_list.then_some(Unpredictable::BaseInList)),
-        })
+        Multiple::wide(Rn, M << 14 | register_list, W == 1).map(Self)
     }
 
     /// PUSH (registers).
     #[encoding(0b1011010, M[1], register_list[8])]
     fn t2(M: u32, register_list: u32) -> Decoded<Self> {
-        let registers = M << 14 | register_list;
-        let (registers, count) = list(registers);
-        Ok(Self {
+        let (registers, count) = list(M << 14 | register_list);
+        Ok(Self(Multiple {
             n: SP,
             registers,
             count,
-            wback: Bool::new(true),
-            case: (count.get() == 0).then_some(Unpredictable::EmptyList),
-        })
+            wback: true,
+            case: (count == 0).then_some(Unpredictable::EmptyList),
+        }))
     }
 }

@@ -23,7 +23,7 @@
 //! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot, PriorityBits};
 //!
 //! let priority_bits = PriorityBits::Four;
-//! let isa = Armv8m::new(Armv8mConfig { priority_bits }, |_| Cycles1::ONE)?;
+//! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
 //! // MOVS r0, #42; ADDS r0, #1; B .
 //! let code = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
 //! let mut builder = AddressSpaceBuilder::new();
@@ -348,15 +348,9 @@ impl<I: Translate> Translator<I> {
     fn exited(&mut self, core: &Core<I>, layout: &Layout, reason: ExitReason) -> Option<RunEnd> {
         let pc = self.context.pc;
         match reason {
-            ExitReason::Stop => Some(RunEnd::BudgetSpent),
-            ExitReason::Raise => Some(RunEnd::Sync),
-            ExitReason::Fault => Some(RunEnd::Fault {
-                pc,
-                fault: self.context.fault,
-            }),
-            ExitReason::Lookup => None,
             ExitReason::Unchained => self.chain(core, layout, pc),
             ExitReason::Miss => self.fill(core, layout, pc),
+            reason => ended(reason, pc, self.context.fault),
         }
     }
 
@@ -386,6 +380,18 @@ impl<I: Translate> Translator<I> {
             }
             Err(fault) => Some(RunEnd::Fault { pc, fault }),
         }
+    }
+}
+
+/// How the run ends after an exit for `reason` at `pc` that needs no block, `fault` the context's; `None` for a
+/// lookup, after which the run goes on. One function for every ISA, not one per `Translator<I>`.
+fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
+    match reason {
+        ExitReason::Stop => Some(RunEnd::BudgetSpent),
+        ExitReason::Raise => Some(RunEnd::Sync),
+        ExitReason::Breakpoint => Some(RunEnd::Breakpoint { pc }),
+        ExitReason::Fault => Some(RunEnd::Fault { pc, fault }),
+        ExitReason::Lookup | ExitReason::Unchained | ExitReason::Miss => None,
     }
 }
 

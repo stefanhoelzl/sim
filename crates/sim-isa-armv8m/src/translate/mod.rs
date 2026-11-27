@@ -17,11 +17,14 @@ mod emitter;
 mod flags;
 mod memory;
 #[cfg(test)]
+mod runs;
+#[cfg(test)]
 mod tests;
 
-pub(crate) use effects::{Effects, Flags, Writes};
-pub(crate) use emitter::{Emitter, Interworking, Rd};
+pub(crate) use effects::{Effects, Flags, Mark, Writes};
+pub(crate) use emitter::{Emitter, FlagScope, Interworking, Rd};
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
+pub(crate) use memory::{Base, Extend};
 
 use sim::desc::__private::Translation;
 use sim::desc::{Decode, Decoded, Isa as _};
@@ -156,10 +159,12 @@ impl Armv8m {
         u32::try_from(self.costs.of(class).get()).unwrap_or(u32::MAX)
     }
 
-    /// What the block code writes for `decoded` at `itstate`, its effects, and its cycles: an UNDEFINED encoding
-    /// raises after the condition test; an UNPREDICTABLE one (no instance) as the core's table says, unless that is
-    /// to execute it, which it can't; an instance in an UNPREDICTABLE case as the table says.
-    fn plan(&self, decoded: Decoded<Instance>, itstate: ItState) -> (Plan, Effects, u32) {
+    /// What the block code writes for `decoded` at `pc` and `itstate`, its effects, and its cycles: an UNDEFINED
+    /// encoding
+    /// raises after the condition test, as does an instruction of the DSP extension without it [DDI0553 rB.z §C1.3.3
+    /// p.463]; an UNPREDICTABLE one (no instance) as the core's table says, unless that is to execute it, which it
+    /// can't; an instance in an UNPREDICTABLE case, also one of its address, as the table says.
+    fn plan(&self, decoded: Decoded<Instance>, pc: u32, itstate: ItState) -> (Plan, Effects, u32) {
         let (plan, effects, cost) = match decoded {
             Err(Decode::Undefined) => (
                 Plan::Resolved(Resolution::UndefinedAfterCondition),
@@ -175,7 +180,15 @@ impl Armv8m {
             }
             Ok(instance) => {
                 let (effects, cost) = (instance.effects(), self.cycles(instance.cost()));
-                match case(&effects, itstate).map(self.resolutions) {
+                if effects.dsp() && !self.dsp {
+                    return (
+                        Plan::Resolved(Resolution::UndefinedAfterCondition),
+                        effects,
+                        self.cycles(CostClass::Exception),
+                    );
+                }
+                let unaligned = effects.unaligned.filter(|_| pc & 3 != 0);
+                match case(&effects, itstate).or(unaligned).map(self.resolutions) {
                     Some(resolution) if resolution != Resolution::Execute => {
                         (Plan::Resolved(resolution), effects, cost)
                     }
@@ -202,8 +215,10 @@ impl Armv8m {
                 Err(fault) if items.is_empty() => return Err(fault),
                 Err(_) => break,
             };
-            let (plan, effects, cost) = self.plan(decode(hw1, hw2), itstate);
-            let ends = effects.writes_pc || matches!(plan, Plan::Resolved(r) if raises(r));
+            let (plan, effects, cost) = self.plan(decode(hw1, hw2), pc, itstate);
+            let ends = effects.writes_pc
+                || effects.ends_block()
+                || matches!(plan, Plan::Resolved(r) if raises(r));
             let next = pc.wrapping_add(len);
             items.push(Item {
                 pc,
@@ -252,7 +267,11 @@ fn liveness(items: &[Item]) -> Vec<Flags> {
         live = match item.plan {
             Plan::Resolved(Resolution::Nop) => live,
             Plan::Resolved(_) => Flags::ALL,
-            Plan::Emit(_) if item.itstate.in_block() || e.memory || e.writes_pc => Flags::ALL,
+            Plan::Emit(_)
+                if item.itstate.in_block() || e.memory || e.writes_pc || e.ends_block() =>
+            {
+                Flags::ALL
+            }
             Plan::Emit(_) => (live & !e.kills()) | e.reads,
         };
     }

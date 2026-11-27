@@ -4,11 +4,9 @@ R74 and on, numbered in the project's sequence ([the decision log](../../decisio
 R80, which apply beyond this milestone).
 
 ## Current state (read this first after a compaction)
-- Features 1 and 2 are done; feature 3 (the instructions the benchmarks need,
-  [benchmark-instructions.md](benchmark-instructions.md), agreed in b1a61cc35) is with its author in phase 2, in its
-  worktree `.claude/worktrees/agent-ab37cbc749a23ddec` of the main checkout (branch `feature3`); the lead commits
-  the edits of other authors' tests there. The lead runs features 3 to 5 unsupervised (R77, R78); its decisions go
-  under "Lead decisions under R77".
+- Features 1 to 3 are done; feature 4 (the rest of the instructions, by class) is next: its note, then its classes
+  as parallel authors where they're independent (R78.4). The lead runs features 4 and 5 unsupervised (R77, R78); its
+  decisions go under "Lead decisions under R77".
 
 ## Decisions
 - R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an

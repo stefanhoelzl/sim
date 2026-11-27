@@ -1,11 +1,11 @@
-//! `#[instruction(isa = I)]` on the `impl` of an instruction's struct: its `#[ir] fn operation(&self, isa: &I)` and
-//! its `#[encoding]` functions become the `Instruction` implementation. The record holds the fields the operation
-//! reads, in order of first use; each encoding's wrapper extracts the pattern's fields, calls the decode function,
-//! and gives the record. An encoding whose pattern or parameters are wrong stays out of the entry: its own
-//! `#[encoding]` reports it.
+//! `#[instruction(isa = I)]` on the `impl` of an instruction's struct: its `#[encoding]` decode functions become the
+//! `Instruction` implementation, its entry of the ISA's decode tables; its `emit`, `effects`, and `cost` the
+//! translator's `Translation` of an instance, with a lowering per encoding. Each encoding's wrapper extracts the
+//! pattern's fields and calls the decode function. An encoding whose pattern or parameters are wrong stays out of
+//! the entry: its own `#[encoding]` reports it.
 
 use proc_macro2::{Span, TokenStream};
-use quote::{quote, quote_spanned};
+use quote::quote;
 use syn::parse::Parser;
 use syn::spanned::Spanned;
 use syn::{
@@ -13,11 +13,8 @@ use syn::{
     ReturnType, Type,
 };
 
+use crate::err;
 use crate::pattern::{self, Pattern};
-use crate::translate::{Context, Tx, err};
-
-/// The most words of a record (`sim::desc::__private::MAX_ARGS`).
-const MAX_ARGS: usize = 8;
 
 const ISA: &str = "`#[instruction]` takes the ISA: `#[instruction(isa = I)]`";
 
@@ -25,48 +22,25 @@ const ISA: &str = "`#[instruction]` takes the ISA: `#[instruction(isa = I)]`";
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let isa = isa(attr)?;
     let mut item = inherent_impl(syn::parse2(item)?)?;
-    let (operation, encodings, translation) = split(&mut item)?;
+    let (encodings, translation) = split(&mut item)?;
     let owner = (*item.self_ty).clone();
-    let mut tx = Tx::new(Context::Operation {
-        owner: Box::new(owner.clone()),
-        isa: Box::new(isa.clone()),
-        param: param(&operation, &isa)?,
-    });
-    tx.unit_block(
-        &operation.block,
-        "an operation has no value; end it with `;`",
-    )?;
-    if tx.fields.len() > MAX_ARGS {
-        return err(
-            operation.sig.ident.span(),
-            "an operation reads at most 8 fields: a record holds 8 words",
-        );
-    }
-    let fields = tx.fields.clone();
-    let literal = crate::ir::literal(&tx.finish());
     let patterns: Vec<(&ImplItemFn, Pattern)> = encodings
         .iter()
         .filter_map(|f| pattern_of(f).map(|pattern| (f, pattern)))
         .collect();
     let entries: Vec<TokenStream> = patterns
         .iter()
-        .map(|(f, pattern)| entry(&owner, f, pattern, &fields))
+        .map(|(f, pattern)| entry(&owner, f, pattern))
         .collect();
-    let translated = translation
-        .map(|t| translated(&owner, &t, &patterns))
-        .transpose()?;
+    let translated = translated(&owner, &translation, &patterns)?;
     let title = title(&item.attrs).unwrap_or_else(|| quote!(#owner).to_string());
     Ok(quote! {
         #item
         #translated
         impl ::sim::desc::Instruction for #owner {
             type Isa = #isa;
-            const OPERATION: ::sim::desc::Ir<#isa, #owner, ()> = #literal;
-            const ENTRY: ::sim::desc::InstructionEntry<#isa> = ::sim::desc::InstructionEntry::new(
-                #title,
-                <#owner as ::sim::desc::Instruction>::OPERATION.erase_input(),
-                &[#(#entries),*],
-            );
+            const ENTRY: ::sim::desc::InstructionEntry<#isa> =
+                ::sim::desc::InstructionEntry::new(#title, &[#(#entries),*]);
         }
     })
 }
@@ -119,29 +93,22 @@ fn has(attrs: &[Attribute], name: &str) -> bool {
         .any(|a| a.path().segments.last().is_some_and(|s| s.ident == name))
 }
 
-/// The names of a translated instruction's functions, which go into its `Translation` implementation.
+/// The names of an instruction's functions, which go into its `Translation` implementation.
 const TRANSLATION: [&str; 3] = ["emit", "effects", "cost"];
 
-/// A translated instruction's `emit`, `effects`, and `cost`.
+/// An instruction's `emit`, `effects`, and `cost`.
 struct Translated {
     emit: ImplItemFn,
     effects: ImplItemFn,
     cost: ImplItemFn,
 }
 
-/// The operation, taken out of the impl; the encodings, which stay; and the translation's functions, taken out.
-fn split(item: &mut ItemImpl) -> syn::Result<(ImplItemFn, Vec<ImplItemFn>, Option<Translated>)> {
-    let mut operation = None;
+/// The encodings, which stay in the impl, and the translation's functions, taken out.
+fn split(item: &mut ItemImpl) -> syn::Result<(Vec<ImplItemFn>, Translated)> {
     let mut encodings = Vec::new();
     let mut translation: Vec<ImplItemFn> = Vec::new();
     for i in &item.items {
         match i {
-            ImplItem::Fn(f) if f.sig.ident == "operation" => {
-                if !has(&f.attrs, "ir") {
-                    return err(f.sig.ident.span(), "the operation is an `#[ir]` function");
-                }
-                operation = Some(f.clone());
-            }
             ImplItem::Fn(f) if has(&f.attrs, "encoding") => {
                 returns_self(f)?;
                 encodings.push(f.clone());
@@ -152,45 +119,36 @@ fn split(item: &mut ItemImpl) -> syn::Result<(ImplItemFn, Vec<ImplItemFn>, Optio
             other => {
                 return err(
                     other.span(),
-                    "an instruction's `impl` holds its operation and its `#[encoding]` functions",
+                    "an instruction's `impl` holds its `emit`, `effects`, `cost`, and `#[encoding]` functions",
                 );
             }
         }
     }
-    item.items.retain(|i| {
-        !matches!(i, ImplItem::Fn(f) if f.sig.ident == "operation" || TRANSLATION.iter().any(|name| f.sig.ident == name))
-    });
+    item.items.retain(
+        |i| !matches!(i, ImplItem::Fn(f) if TRANSLATION.iter().any(|name| f.sig.ident == name)),
+    );
     let translation = translated_fns(item, &translation)?;
-    let Some(operation) = operation else {
-        return err(
-            item.self_ty.span(),
-            "an instruction has an `#[ir] fn operation(&self, isa: &I)`",
-        );
-    };
     if encodings.is_empty() {
         return err(
             item.self_ty.span(),
             "an instruction has at least one `#[encoding]` function",
         );
     }
-    Ok((operation, encodings, translation))
+    Ok((encodings, translation))
 }
 
-/// The three functions of a translated instruction, or none of them.
-fn translated_fns(item: &ItemImpl, fns: &[ImplItemFn]) -> syn::Result<Option<Translated>> {
-    if fns.is_empty() {
-        return Ok(None);
-    }
+/// The three functions of an instruction.
+fn translated_fns(item: &ItemImpl, fns: &[ImplItemFn]) -> syn::Result<Translated> {
     let take = |name: &str| fns.iter().find(|f| f.sig.ident == name).cloned();
     match (take("emit"), take("effects"), take("cost")) {
-        (Some(emit), Some(effects), Some(cost)) if fns.len() == 3 => Ok(Some(Translated {
+        (Some(emit), Some(effects), Some(cost)) if fns.len() == 3 => Ok(Translated {
             emit,
             effects,
             cost,
-        })),
+        }),
         _ => err(
             item.self_ty.span(),
-            "a translated instruction has one `emit`, one `effects`, and one `cost`",
+            "an instruction has one `emit`, one `effects`, and one `cost`",
         ),
     }
 }
@@ -291,29 +249,6 @@ fn returns_self(f: &ImplItemFn) -> syn::Result<()> {
     }
 }
 
-/// The name of the operation's ISA parameter, checking its signature `fn operation(&self, isa: &I)`.
-fn param(f: &ImplItemFn, isa: &Type) -> syn::Result<syn::Ident> {
-    let message = "the operation is `fn operation(&self, isa: &I)`";
-    let inputs: Vec<&FnArg> = f.sig.inputs.iter().collect();
-    let ok_receiver = matches!(inputs.first(), Some(FnArg::Receiver(r)) if matches!(r.kind, syn::ReceiverKind::Reference(_, _, None)) && r.mutability.is_none());
-    let typed = match inputs.as_slice() {
-        [_, FnArg::Typed(t)] => Some(t),
-        _ => None,
-    };
-    let name = typed.and_then(|t| match (&*t.pat, &*t.ty) {
-        (syn::Pat::Ident(n), Type::Reference(r))
-            if r.mutability.is_none() && same(&r.elem, isa) =>
-        {
-            Some(n.ident.clone())
-        }
-        _ => None,
-    });
-    match (ok_receiver, name, &f.sig.output) {
-        (true, Some(name), ReturnType::Default) => Ok(name),
-        _ => err(f.sig.span(), message),
-    }
-}
-
 /// The instruction's name: its doc's first line up to its citation.
 fn title(attrs: &[Attribute]) -> Option<String> {
     attrs.iter().find_map(|a| match &a.meta {
@@ -355,26 +290,16 @@ fn pattern_of(f: &ImplItemFn) -> Option<Pattern> {
 }
 
 /// The `Encoding` of `f`: its name, its pattern, and its wrapper.
-fn entry(owner: &Type, f: &ImplItemFn, pattern: &Pattern, fields: &[syn::Ident]) -> TokenStream {
+fn entry(owner: &Type, f: &ImplItemFn, pattern: &Pattern) -> TokenStream {
     let (mask, value, bits) = (
         pattern.mask,
         pattern.value,
         u8::try_from(pattern.bits).unwrap_or(32),
     );
     let extracts = extracts(pattern);
-    let mut words: Vec<TokenStream> = fields
-        .iter()
-        .map(|name| quote_spanned!(name.span()=> ::sim::desc::IrType::to_word(*((|s: &#owner| &s.#name) as fn(&#owner) -> &_)(&x))))
-        .collect();
-    words.resize(MAX_ARGS, quote!(0));
     let length = pattern.bits / 8;
     let name = &f.sig.ident;
     let label = name.to_string().to_uppercase();
-    let x = if fields.is_empty() {
-        quote!(_)
-    } else {
-        quote!(x)
-    };
     let insn = if pattern.fields.is_empty() {
         quote!(_)
     } else {
@@ -384,16 +309,10 @@ fn entry(owner: &Type, f: &ImplItemFn, pattern: &Pattern, fields: &[syn::Ident])
         ::sim::desc::__private::Encoding::new(
             #label,
             ::sim::desc::__private::Pattern::new(#mask, #value, #bits),
-            |#insn| #owner::#name(#(#extracts),*).map(|#x| ::sim::desc::__private::Record::new(
+            |#insn| #owner::#name(#(#extracts),*).map(|_| ::sim::desc::__private::Record::new(
                 &<#owner as ::sim::desc::Instruction>::ENTRY,
-                [#(#words),*],
                 #length,
             )),
         )
     }
-}
-
-/// Whether two types are written alike.
-fn same(a: &Type, b: &Type) -> bool {
-    quote!(#a).to_string() == quote!(#b).to_string()
 }

@@ -92,9 +92,39 @@ pub(crate) struct Effects {
     /// The UNPREDICTABLE case it is anywhere in an IT block. A write of the pc in one but as its last instruction is
     /// [`Unpredictable::PcWriteInItBlock`], which the block code finds from `writes_pc`.
     pub(crate) in_it_block: Option<Unpredictable>,
+    /// What the block code does for it beyond the rest, if anything.
+    pub(crate) mark: Option<Mark>,
+    /// The UNPREDICTABLE case it is at an address that isn't a multiple of 4.
+    pub(crate) unaligned: Option<Unpredictable>,
+}
+
+/// What the block code does for an instruction beyond its other effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Mark {
+    /// An instruction of the DSP extension, UNDEFINED without it [DDI0553 rB.z §C1.3.3 p.463].
+    Dsp,
+    /// It runs whatever its condition (BKPT [DDI0553 rB.z §C2.4.25 p.579]), no condition test, and ends its block.
+    Unconditional,
+    /// It ends its block though it writes no pc (UDF): nothing after it is compiled.
+    EndsBlock,
 }
 
 impl Effects {
+    /// Whether it is an instruction of the DSP extension.
+    pub(crate) fn dsp(self) -> bool {
+        self.mark == Some(Mark::Dsp)
+    }
+
+    /// Whether it runs whatever its condition.
+    pub(crate) fn unconditional(self) -> bool {
+        self.mark == Some(Mark::Unconditional)
+    }
+
+    /// Whether it ends its block though it writes no pc.
+    pub(crate) fn ends_block(self) -> bool {
+        matches!(self.mark, Some(Mark::Unconditional | Mark::EndsBlock))
+    }
+
     /// The flags it writes whatever their earlier values, outside an IT block: the liveness pass's kills.
     pub(crate) fn kills(self) -> Flags {
         match self.writes.1 {

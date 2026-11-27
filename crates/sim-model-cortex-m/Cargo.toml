@@ -9,6 +9,8 @@ publish = false
 [features]
 # The CPU-only test machine (`testing::cpu_only`): flash and SRAM, the interpreter. Feature 4's tests enable it.
 testing = ["dep:sim-engine-interpreter"]
+# `examples/bench.rs --executor translator`; off, so that the speed check's binary holds no translator.
+translator = ["testing"]
 
 [dependencies]
 sim.workspace = true
@@ -20,6 +22,9 @@ sim-engine-interpreter = { workspace = true, optional = true }
 # The unit tests use the CPU-only machine.
 sim-model-cortex-m = { path = ".", features = ["testing"] }
 sim-engine-interpreter.workspace = true
+# The benchmark tests and `examples/bench.rs --executor translator` (feature `translator`) run the machine on the
+# translator too.
+sim-engine.workspace = true
 # The end-to-end test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
 

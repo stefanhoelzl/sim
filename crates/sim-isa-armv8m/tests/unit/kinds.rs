@@ -130,7 +130,10 @@ fn bkpt_without_halting_debug_raises_a_debug_event() {
 #[test]
 fn a_refill_a_charge_cannot_hold_is_an_error() {
     let priority_bits = PriorityBits::new(4).unwrap();
-    let config = Armv8mConfig { priority_bits };
+    let config = Armv8mConfig {
+        priority_bits,
+        dsp: true,
+    };
     let refill = |cycles: u64| {
         move |class| {
             let n = if class == CostClass::Refill {

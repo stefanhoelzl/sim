@@ -8,7 +8,9 @@
 //! values; it keeps the words that today's decoder decodes to the same described instruction (the L1 runner's
 //! choice). Its IT blocks hold any of them, those UNPREDICTABLE there too: the translator runs with the Cortex-M33's
 //! resolutions, which today's decoder shares. Where the translator raises UNDEFINSTR at an undescribed halfword (a
-//! branch's target), which the interpreter runs, the states before the raise are compared. The memory has a
+//! branch's target), or at a DSP instruction without the extension (a case's `dsp` false), which the interpreter
+//! runs, the states before the raise are compared. A BKPT's `RunEnd::Breakpoint` is resolved as the core model
+//! resolves it, `DebugEvent` without halting debug, which is what today's lowering writes. The memory has a
 //! read-only code region, the RAM, a small region the fast paths don't cover, and unmapped addresses; the registers
 //! point into them or hold random values.
 
@@ -71,11 +73,26 @@ fn cost(class: CostClass) -> Cycles1 {
 
 /// The ISA with the test's costs, the UNPREDICTABLE cases resolved as the Cortex-M33 does.
 fn isa() -> Armv8m {
+    isa_with(true)
+}
+
+/// The ISA of [`isa`], the DSP extension present if `dsp`: today's interpreter runs it whatever the option says.
+fn isa_with(dsp: bool) -> Armv8m {
     let priority_bits = PriorityBits::Four;
-    Armv8m::new(Armv8mConfig { priority_bits }, cost)
+    Armv8m::new(Armv8mConfig { priority_bits, dsp }, cost)
         .unwrap()
         .with_unpredictable(m33)
 }
+
+/// The DSP instructions the translator describes, which raise UNDEFINSTR without the extension.
+const DSP: [&str; 6] = [
+    "SMULBB, SMULBT, SMULTB, SMULTT",
+    "SMLABB, SMLABT, SMLATB, SMLATT",
+    "UXTAB",
+    "UXTAH",
+    "SXTAB",
+    "SXTAH",
+];
 
 /// An encoding of the tables: its instruction's name, its name, its pattern's mask, value, and width.
 #[derive(Clone, Copy, Debug)]
@@ -149,18 +166,21 @@ fn word(form: &Form, bits: u32) -> u32 {
 
 /// The program of the raw draws: each an encoding and its bits; an IT block's instructions follow its IT, any
 /// instruction among them, those UNPREDICTABLE there too, which the Cortex-M33's resolutions and today's decoder
-/// treat alike.
-fn program(forms: &[Form], draws: &[(usize, u32)]) -> Vec<u16> {
+/// treat alike. Without the DSP extension (`dsp` false) an IT block holds no DSP instruction: whose condition fails,
+/// the translator takes the exception's cycles for it (benchmark-instructions.md, "The block code"), which the
+/// interpreter doesn't.
+fn program(forms: &[Form], draws: &[(usize, u32)], dsp: bool) -> Vec<u16> {
     let mut code = Vec::new();
     let mut it_left = 0_u32;
     for &(pick, bits) in draws {
         let form = &forms[pick % forms.len()];
         let w = word(form, bits);
         let hw = halfwords(w, form.wide);
-        let keep = agreed(&hw);
+        let keep = agreed(&hw) && (dsp || it_left == 0 || !DSP.contains(&form.instruction));
         let hw = if keep { hw } else { vec![FILLER] };
         it_left = it_left.saturating_sub(1);
-        if keep && form.instruction == "IT" {
+        // The word decodes as the drawn form's instruction or as a more specific one (IT of mask 0 is NOP).
+        if keep && described(&hw) == Some("IT") {
             it_left = 4 - (w & 0xF).trailing_zeros();
         }
         code.extend(hw);
@@ -204,6 +224,7 @@ struct Case {
     registers: Vec<(u8, u32)>,
     flags: [bool; 4],
     cap: usize,
+    dsp: bool,
 }
 
 fn case() -> impl Strategy<Value = Case> {
@@ -212,12 +233,14 @@ fn case() -> impl Strategy<Value = Case> {
         prop::collection::vec((any::<u8>(), any::<u32>()), 14),
         any::<[bool; 4]>(),
         1..=48_usize,
+        any::<bool>(),
     )
-        .prop_map(|(draws, registers, flags, cap)| Case {
-            code: program(&forms(), &draws),
+        .prop_map(|(draws, registers, flags, cap, dsp)| Case {
+            code: program(&forms(), &draws, dsp),
             registers,
             flags,
             cap,
+            dsp,
         })
 }
 
@@ -290,8 +313,9 @@ fn difference(block: usize, ours: &Core<Armv8m>, reference: &Core<Armv8m>) -> Op
 }
 
 /// Whether the translator raised UNDEFINSTR at an instruction no description describes, which today's interpreter
-/// runs: a branch can land on any halfword, the second of a 32-bit instruction too.
-fn undescribed(ours: &Core<Armv8m>) -> bool {
+/// runs: a branch can land on any halfword, the second of a 32-bit instruction too. Without the DSP extension (`dsp`
+/// false), a DSP instruction is one too.
+fn undescribed(ours: &Core<Armv8m>, dsp: bool) -> bool {
     let pc = ours.state.pc();
     let halfword = |addr: u32| {
         ours.address_space
@@ -305,7 +329,19 @@ fn undescribed(ours: &Core<Armv8m>) -> bool {
         .collect();
     ours.state[S::Exception] == u32::from(Exception::UndefInstr)
         && !words.is_empty()
-        && !agreed(&words)
+        && (!agreed(&words) || (!dsp && described(&words).is_some_and(|name| DSP.contains(&name))))
+}
+
+/// The end of a run that ended at a BKPT at the pc as the core model resolves it, and today's lowering does: without
+/// halting debug, `DebugEvent` at the BKPT; any other end as it is.
+fn resolved(end: RunEnd, ours: &mut Core<Armv8m>) -> RunEnd {
+    match end {
+        RunEnd::Breakpoint { pc } if pc == ours.state.pc() => {
+            ours.state[S::Exception] = u32::from(Exception::DebugEvent);
+            RunEnd::Sync
+        }
+        end => end,
+    }
 }
 
 /// After the translator raised UNDEFINSTR at an undescribed instruction in block `block`, which today's interpreter
@@ -336,7 +372,7 @@ fn before_undescribed(
 /// Runs `case` block by block on the translator and the same instructions on the interpreter; the first difference.
 fn lockstep(case: &Case) -> Result<(), String> {
     let mut ours = core(case);
-    ours.isa = with_block_cap(isa(), NonZeroUsize::new(case.cap).unwrap());
+    ours.isa = with_block_cap(isa_with(case.dsp), NonZeroUsize::new(case.cap).unwrap());
     let mut reference = core(case);
     let mut translator = Translator::new().unwrap();
     let mut interpreter = Interpreter::new();
@@ -345,13 +381,14 @@ fn lockstep(case: &Case) -> Result<(), String> {
         ours.budget.set_deadline(deadline);
         let start = reference.clone();
         let end = translator.run(&mut ours);
+        let end = resolved(end, &mut ours);
         if end == RunEnd::BudgetSpent && ours.budget.now() < deadline {
             return Err(format!(
                 "block {block}: the budget isn't spent at {:?}",
                 ours.budget.now()
             ));
         }
-        if end == RunEnd::Sync && undescribed(&ours) {
+        if end == RunEnd::Sync && undescribed(&ours, case.dsp) {
             return before_undescribed(block, &ours, start, &mut interpreter);
         }
         reference.budget.set_deadline(ours.budget.now());
@@ -411,7 +448,7 @@ proptest! {
         cuts in prop::collection::vec(1..DEADLINE, 0..16),
     ) {
         let mut ours = core(&case);
-        ours.isa = with_block_cap(isa(), NonZeroUsize::new(case.cap).unwrap());
+        ours.isa = with_block_cap(isa_with(case.dsp), NonZeroUsize::new(case.cap).unwrap());
         let (one, one_end) = sliced(ours.clone(), &[DEADLINE]).map_err(TestCaseError::fail)?;
         let mut deadlines = cuts;
         deadlines.sort_unstable();

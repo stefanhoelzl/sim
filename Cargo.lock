@@ -435,6 +435,7 @@ version = "0.0.0"
 dependencies = [
  "object",
  "sim",
+ "sim-engine",
  "sim-engine-interpreter",
  "sim-isa-armv8m",
  "sim-model-cortex-m",

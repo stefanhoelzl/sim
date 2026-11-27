@@ -68,7 +68,14 @@ fn cost(class: CostClass) -> Cycles1 {
 /// The ISA of the U585's M33: 4 priority bits.
 fn isa() -> Armv8m {
     let priority_bits = PriorityBits::new(4).unwrap();
-    Armv8m::new(Armv8mConfig { priority_bits }, cost).unwrap()
+    Armv8m::new(
+        Armv8mConfig {
+            priority_bits,
+            dsp: true,
+        },
+        cost,
+    )
+    .unwrap()
 }
 
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the
@@ -183,7 +190,7 @@ fn run_to_halt(
                 RunEnd::Sync if state_is(core, ExecutionState::Halted) => return Ok(()),
                 RunEnd::Sync => {}
                 RunEnd::BudgetSpent => break,
-                fault @ RunEnd::Fault { .. } => {
+                fault @ (RunEnd::Fault { .. } | RunEnd::Breakpoint { .. }) => {
                     return Err(format!("{fault:x?} at cycle {}", now(core)));
                 }
             }

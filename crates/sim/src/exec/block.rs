@@ -185,6 +185,8 @@ pub enum ExitReason {
     Raise,
     /// A memory access faulted: the run ends at the pc with the fault in the context.
     Fault,
+    /// A breakpoint instruction: the run ends at the pc with [`RunEnd::Breakpoint`](crate::RunEnd).
+    Breakpoint,
 }
 
 /// A word that names no [`ExitReason`].
@@ -203,6 +205,7 @@ impl TryFrom<u32> for ExitReason {
             Self::Lookup,
             Self::Raise,
             Self::Fault,
+            Self::Breakpoint,
         ]
         .into_iter()
         .find(|&reason| reason as u32 == word)
@@ -218,6 +221,8 @@ pub enum Raise {
     /// A branch to the address in the register that the indirect table can't take: the engine goes on with the
     /// block of the state there, which raises (Armv8-M: INVSTATE).
     Target(HostReg),
+    /// The breakpoint instruction at the address: the run ends with [`RunEnd::Breakpoint`](crate::RunEnd).
+    Breakpoint(u32),
 }
 
 /// Where a faulting access stops the run: the instruction's address and the block's cycles before it.
@@ -427,6 +432,11 @@ impl BlockOut {
                 x64!(self.asm ; mov DWORD [r15 + pc], eax);
                 ExitReason::Lookup
             }
+            Raise::Breakpoint(at) => {
+                self.charge(cycles);
+                x64!(self.asm ; mov DWORD [r15 + pc], at.cast_signed());
+                ExitReason::Breakpoint
+            }
         };
         self.leave(reason);
     }
@@ -541,10 +551,11 @@ pub mod __private {
         fn assembler(&mut self) -> &mut Assembler;
     }
 
-    /// Where `x86!` may write an instruction that changes the host flags: only the scope of an ISA's flag setter.
+    /// Where `x86!` may write an instruction that changes the host flags: only a scope of the ISA that may write them,
+    /// its flag setter's or its flag-clobbering one.
     #[diagnostic::on_unimplemented(
-        message = "`x86!` writes an instruction that changes the host flags only inside `set_flags`",
-        label = "not the scope of a flag setter"
+        message = "`x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`",
+        label = "not the scope of a flag setter or of the flag-clobbering scope"
     )]
     pub trait AssembleFlags: Assemble {
         /// The assembler.
@@ -604,10 +615,11 @@ mod tests {
             ExitReason::Lookup,
             ExitReason::Raise,
             ExitReason::Fault,
+            ExitReason::Breakpoint,
         ] {
             assert_eq!(ExitReason::try_from(reason as u32), Ok(reason));
         }
-        assert_eq!(ExitReason::try_from(6), Err(InvalidExitReason(6)));
+        assert_eq!(ExitReason::try_from(7), Err(InvalidExitReason(7)));
     }
 
     /// The map holds no scratch register, neither rsp nor the context's and the state's registers.

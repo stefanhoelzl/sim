@@ -5,7 +5,7 @@
 use sim::desc::{Reg, RegNotPc, x86};
 
 use super::{SRType, SetFlags};
-use crate::translate::{Carry, Emitter, FlagKind, Flags, Rd, Writes};
+use crate::translate::{Carry, Emitter, FlagKind, FlagScope, Flags, Rd, Writes};
 
 /// Whether an instance of `setflags` sets the flags at the emitter's instruction.
 pub(crate) const fn applies(x: &Emitter, setflags: SetFlags) -> bool {
@@ -136,75 +136,82 @@ fn rrx(x: &mut Emitter, value: Rd) -> Rd {
     out
 }
 
-/// `Shift_C(R[source], kind, amount, APSR.C)` into a scratch register, N, Z, and the carry written as a logic
-/// instruction's.
-pub(crate) fn shifted_flags(x: &mut Emitter, source: Reg, kind: SRType, amount: u32) -> Rd {
-    if kind == SRType::Rrx {
-        return rrx_flags(x, source);
-    }
-    let value = x.reg(source);
-    let out = x.scratch();
-    let to = out.id();
-    if kind == SRType::Ror {
-        x86!(x; rorx Rd(to), Rd(value.id()), imm8(amount));
-        // C is bit 31 of the result, which `test` leaves in SF.
+/// `Shift_C(R[m], kind, UInt(R[s]<7:0>), APSR.C)` in rax [DDI0553 rB.z §E2.1.379 p.2073, §C2.4.121 p.747], N, Z,
+/// and C written as a logic instruction's if `flags`; the first thing an emitter writes, every scratch register
+/// free (the value in rax, the amount in cl, the carry in in edx). An amount of 0 keeps the value and the carry; LSL
+/// and LSR by 32 take the last bit out, by more give 0 and a carry of 0; ASR by 32 or more gives the sign; ROR
+/// rotates by the amount mod 32, its carry bit 31 of the result. x86 masks a count to five bits and leaves its flags
+/// alone at a count of 0: the code tests the amount itself, in the flag-clobbering scope where no flag is read.
+pub(crate) fn shifted_by_register(
+    x: &mut Emitter,
+    m: Reg,
+    kind: SRType,
+    s: Reg,
+    flags: bool,
+) -> Rd {
+    let (value, amount) = (x.scratch(), x.scratch());
+    x.read_into(m, value);
+    x.read_into(s, amount);
+    x86!(x; movzx ecx, cl);
+    if flags {
+        let carry = x.scratch();
+        x.carry_into(carry);
         let logic = FlagKind::Logic {
             carry: Carry::FromHost,
         };
-        x.set_flags(
-            logic,
-            |f| x86!(f ; test Rd(to), Rd(to) ; jns >done ; stc ; done:),
-        );
+        x.set_flags(logic, |f| shift_with_flags(f, kind));
+        x.free(carry);
     } else {
-        x86!(x; mov Rd(to), Rd(value.id()));
-        shift_flags(x, out, kind, amount);
+        x.clobbers_flags(|f| shift_without_flags(f, kind));
     }
-    x.free(value);
-    out
+    x.free(amount);
+    value
 }
 
-/// The flag setter of an LSL, LSR, or ASR of `value` by `amount`; LSL 0 keeps C.
-fn shift_flags(x: &mut Emitter, value: Rd, kind: SRType, amount: u32) {
-    let (r, by) = (value.id(), imm8(amount));
-    let logic = |carry| FlagKind::Logic { carry };
-    match (kind, amount) {
-        (SRType::Lsl, 0) => x.set_flags(logic(Carry::Unchanged), |f| x86!(f; test Rd(r), Rd(r))),
-        (SRType::Lsl, _) => x.set_flags(logic(Carry::FromHost), |f| x86!(f; shl Rd(r), by)),
-        // By 32: two shifts by 16, the last bit out bit 31.
-        (SRType::Lsr, 32) => x.set_flags(logic(Carry::FromHost), |f| {
-            x86!(f; shr Rd(r), 16 ; shr Rd(r), 16);
-        }),
-        (SRType::Lsr, _) => x.set_flags(logic(Carry::FromHost), |f| x86!(f; shr Rd(r), by)),
-        (_, 32) => x.set_flags(logic(Carry::FromHost), |f| {
-            x86!(f; sar Rd(r), 16 ; sar Rd(r), 16);
-        }),
-        (_, _) => x.set_flags(logic(Carry::FromHost), |f| x86!(f; sar Rd(r), by)),
+/// The flag-setting shift of eax by cl, the carry in in edx (0 or 1).
+fn shift_with_flags(f: &mut FlagScope<'_>, kind: SRType) {
+    // Amount 0: N and Z of the value, C the carry in (`jrcxz` tests it in rcx, `test` cleared CF).
+    x86!(f
+        ; test ecx, ecx
+        ; jnz >shift
+        ; mov ecx, edx
+        ; test eax, eax
+        ; jrcxz >done
+        ; stc
+        ; jmp >done
+        ; shift:
+    );
+    match kind {
+        SRType::Lsl => x86!(f
+            ; cmp ecx, 32 ; jae >big ; shl eax, cl ; jmp >done
+            ; big: ; jne >over ; shl eax, 31 ; shl eax, 1 ; jmp >done
+            ; over: ; xor eax, eax
+        ),
+        SRType::Lsr => x86!(f
+            ; cmp ecx, 32 ; jae >big ; shr eax, cl ; jmp >done
+            ; big: ; jne >over ; shr eax, 16 ; shr eax, 16 ; jmp >done
+            ; over: ; xor eax, eax
+        ),
+        SRType::Asr => x86!(f
+            ; cmp ecx, 32 ; jae >big ; sar eax, cl ; jmp >done
+            ; big: ; sar eax, 16 ; sar eax, 16
+        ),
+        // The carry is bit 31 of the result, which `test` leaves in SF.
+        _ => x86!(f ; and ecx, 31 ; ror eax, cl ; test eax, eax ; jns >done ; stc),
     }
+    x86!(f; done:);
 }
 
-/// `RRX_C(R[source], APSR.C)` in rax, N, Z, and C written: the carry out is bit 0 of R[source], which `jrcxz` tests
-/// in rcx without touching the flags `test` set.
-fn rrx_flags(x: &mut Emitter, source: Reg) -> Rd {
-    let (result, out, value) = (x.scratch(), x.scratch(), x.scratch());
-    x.read_into(source, value);
-    x.carry_into(result);
-    let (res, cout, val) = (result.id(), out.id(), value.id());
-    x86!(x
-        ; rorx Rd(res), Rd(res), 1
-        ; mov Rd(cout), 1
-        ; shrx Rd(cout), Rd(val), Rd(cout)
-        ; lea Rd(res), [Rq(res) + Rq(cout)]
-        ; mov Rd(cout), 1
-        ; pext Rd(cout), Rd(val), Rd(cout)
-    );
-    let logic = FlagKind::Logic {
-        carry: Carry::FromHost,
-    };
-    x.set_flags(
-        logic,
-        |f| x86!(f ; test Rd(res), Rd(res) ; jrcxz >done ; stc ; done:),
-    );
-    x.free(out);
-    x.free(value);
-    result
+/// The shift of eax by cl, the flags not read: 0 for LSL and LSR by 32 or more, the sign for ASR.
+fn shift_without_flags(f: &mut FlagScope<'_>, kind: SRType) {
+    match kind {
+        SRType::Lsl => {
+            x86!(f ; cmp ecx, 32 ; jb >shift ; xor eax, eax ; jmp >done ; shift: ; shl eax, cl ; done:);
+        }
+        SRType::Lsr => {
+            x86!(f ; cmp ecx, 32 ; jb >shift ; xor eax, eax ; jmp >done ; shift: ; shr eax, cl ; done:);
+        }
+        SRType::Asr => x86!(f ; cmp ecx, 31 ; jbe >shift ; mov ecx, 31 ; shift: ; sar eax, cl),
+        _ => x86!(f; ror eax, cl),
+    }
 }

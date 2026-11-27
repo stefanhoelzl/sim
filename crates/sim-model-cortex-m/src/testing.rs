@@ -1,6 +1,7 @@
 //! The CPU-only test machine: the U585's flash and SRAM as plain memory, a Cortex-M33 at 160 MHz with halting debug
-//! enabled, run by the interpreter.
+//! enabled, run by an executor: the interpreter (`cpu_only`) or any other (`cpu_only_on`).
 
+use sim::Executor;
 use sim::elf::{ElfError, Image, load};
 use sim::memory::{Access, AddressSpaceBuilder};
 use sim::time::Freq;
@@ -28,14 +29,26 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Err(_) => panic!("160 MHz is a frequency"),
 };
 
-/// The CPU-only machine with the ELF executable `elf` loaded, after a reset, and the loaded image.
+/// The CPU-only machine with the ELF executable `elf` loaded, after a reset, run by the interpreter, and the loaded
+/// image: [`cpu_only_on`] with the interpreter.
+///
+/// # Errors
+/// The [`ElfError`] of an ELF file that doesn't load into the flash and the SRAM.
+pub fn cpu_only(elf: &[u8]) -> Result<(CortexM<Interpreter<Armv8m>>, Image), ElfError> {
+    cpu_only_on(elf, Interpreter::new())
+}
+
+/// The CPU-only machine with the ELF executable `elf` loaded, after a reset, run by `executor`, and the loaded image.
 ///
 /// # Errors
 /// The [`ElfError`] of an ELF file that doesn't load into the flash and the SRAM.
 ///
 /// # Panics
 /// Never: the flash and the SRAM don't overlap and end below 4 GiB (invariant-not-enforced: cpu-only-map).
-pub fn cpu_only(elf: &[u8]) -> Result<(CortexM<Interpreter<Armv8m>>, Image), ElfError> {
+pub fn cpu_only_on<E: Executor<Armv8m>>(
+    elf: &[u8],
+    executor: E,
+) -> Result<(CortexM<E>, Image), ElfError> {
     let mut builder = AddressSpaceBuilder::new();
     #[expect(
         clippy::expect_used,
@@ -51,8 +64,5 @@ pub fn cpu_only(elf: &[u8]) -> Result<(CortexM<Interpreter<Armv8m>>, Image), Elf
         vtor: FLASH,
         halting_debug: true,
     };
-    Ok((
-        CortexM::new(config, builder.build(), Interpreter::new()),
-        image,
-    ))
+    Ok((CortexM::new(config, builder.build(), executor), image))
 }

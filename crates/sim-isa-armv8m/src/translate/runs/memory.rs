@@ -1,0 +1,219 @@
+//! Byte and halfword accesses at the edges of the RAM and the flash, LDRD and STRD faulting on their second word, and
+//! TBB and TBH with their tables in the flash and in the RAM. The RAM's bytes are their offsets' low bytes plus 0x80;
+//! the flash's last bytes 0xF1 to 0xFF (`super::memory`).
+
+use sim::RunEnd;
+use sim::memory::{AccessKind, Align, Fault, FaultKind, Width};
+
+use crate::Armv8mSlot as S;
+
+use super::{B_SELF, CODE, CODE_SIZE, RAM, RAM_SIZE, core, first_block};
+
+/// `LDRB r0, [r1]`, `LDRH r0, [r1]` [DDI0553 rB.z §C2.4.81 p.675, §C2.4.90 p.690], `LDRSB r0, [r1, r2]`,
+/// `LDRSH r0, [r1, r2]` [DDI0553 rB.z §C2.4.96 p.702, §C2.4.100 p.709], with r2 0.
+const LDRB: u16 = 0x7808;
+const LDRH: u16 = 0x8808;
+const LDRSB: u16 = 0x5688;
+const LDRSH: u16 = 0x5E88;
+/// `STRB r0, [r1]`, `STRH r0, [r1]` [DDI0553 rB.z §C2.4.226 p.916, §C2.4.233 p.930].
+const STRB: u16 = 0x7008;
+const STRH: u16 = 0x8008;
+
+/// The end of a run of `load` at the address `at`, and r0 after it, which starts 0x1234.
+fn loaded(load: u16, at: u32) -> (RunEnd, u32) {
+    let regs = [(S::R0, 0x1234), (S::R1, at), (S::R2, 0)];
+    let mut core = core(&[load, B_SELF], &regs);
+    let end = first_block(&mut core);
+    (end, core.state[S::R0])
+}
+
+/// A fault of a read at `addr` at the program's first instruction.
+const fn read_fault(addr: u32) -> RunEnd {
+    RunEnd::Fault {
+        pc: CODE,
+        fault: Fault {
+            kind: FaultKind::Unmapped,
+            addr,
+            access: AccessKind::Read,
+        },
+    }
+}
+
+/// The last byte and halfword of the RAM and the flash load; one byte further, the access leaves the region and
+/// faults, r0 unchanged. Below the RAM nothing is mapped. A halfword at a region's last byte faults too.
+#[test]
+fn a_byte_or_halfword_at_the_edge_of_a_region_loads_and_one_past_faults() {
+    let (ram_end, code_end) = (RAM + RAM_SIZE, CODE + CODE_SIZE);
+    let done = RunEnd::BudgetSpent;
+    for (load, at, expected) in [
+        (LDRB, RAM, (done, 0x80)),
+        (LDRB, ram_end - 1, (done, 0x7F)),
+        (LDRB, ram_end, (read_fault(ram_end), 0x1234)),
+        (LDRB, RAM - 1, (read_fault(RAM - 1), 0x1234)),
+        (LDRH, ram_end - 2, (done, 0x7F7E)),
+        (LDRH, ram_end - 1, (read_fault(ram_end - 1), 0x1234)),
+        (LDRSB, ram_end - 1, (done, 0x7F)),
+        (LDRSB, RAM + 0x7F, (done, 0xFFFF_FFFF)),
+        (LDRSH, ram_end - 2, (done, 0x7F7E)),
+        (LDRSH, RAM + 0x7E, (done, 0xFFFF_FFFE)),
+        (LDRSH, ram_end - 1, (read_fault(ram_end - 1), 0x1234)),
+        (LDRB, code_end - 1, (done, 0xFF)),
+        (LDRB, code_end, (read_fault(code_end), 0x1234)),
+        (LDRH, code_end - 2, (done, 0xFFFE)),
+        (LDRH, code_end - 1, (read_fault(code_end - 1), 0x1234)),
+        (LDRSH, code_end - 2, (done, 0xFFFF_FFFE)),
+        (LDRSB, code_end - 1, (done, 0xFFFF_FFFF)),
+    ] {
+        assert_eq!(loaded(load, at), expected, "{load:#06x} at {at:#010x}");
+    }
+}
+
+/// The last byte and halfword of the RAM store the low bytes of r0, `0x1234_5678`, and nothing else; one byte
+/// further, the store faults and writes nothing.
+#[test]
+fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() {
+    let ram_end = RAM + RAM_SIZE;
+    for (store, at, width, stored) in [
+        (STRB, ram_end - 1, Width::W8, 0x78),
+        (STRH, ram_end - 2, Width::W16, 0x5678),
+    ] {
+        let mut core = core(&[store, B_SELF], &[(S::R0, 0x1234_5678), (S::R1, at)]);
+        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+        let memory = &core.address_space;
+        assert_eq!(memory.read(at, width, Align::Any), Ok(stored));
+        assert_eq!(
+            memory.read(at - 1, Width::W8, Align::Any),
+            Ok((at - 1 - RAM + 0x80) & 0xFF)
+        );
+    }
+    let at = ram_end - 1;
+    let mut core = core(&[STRH, B_SELF], &[(S::R0, 0x1234_5678), (S::R1, at)]);
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: at,
+        access: AccessKind::Write,
+    };
+    assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
+    assert_eq!(core.address_space.read(at, Width::W8, Align::Any), Ok(0x7F));
+}
+
+/// `LDRD r0, r1, [r2]` and `STRD r0, r1, [r2]` [DDI0553 rB.z §C2.4.85 p.683, §C2.4.229 p.922].
+const LDRD: [u16; 2] = [0xE9D2, 0x0100];
+const STRD: [u16; 2] = [0xE9C2, 0x0100];
+
+/// LDRD of the RAM's last two words loads both; one word further, its second word faults and it writes no
+/// register, charging nothing.
+#[test]
+fn ldrd_loads_two_words_and_its_second_faulting_writes_no_register() {
+    let regs = [(S::R0, 1), (S::R1, 2), (S::R2, RAM + RAM_SIZE - 8)];
+    let mut core = core(&[LDRD[0], LDRD[1], B_SELF], &regs);
+    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!(
+        (core.state[S::R0], core.state[S::R1]),
+        (0x7B7A_7978, 0x7F7E_7D7C)
+    );
+    // LDRD 7, B 20 and its refill 100.
+    assert_eq!(core.budget.now().get(), 127);
+    let at = RAM + RAM_SIZE - 4;
+    let mut core = self::core(
+        &[LDRD[0], LDRD[1], B_SELF],
+        &[(S::R0, 1), (S::R1, 2), (S::R2, at)],
+    );
+    assert_eq!(first_block(&mut core), read_fault(at + 4));
+    assert_eq!((core.state[S::R0], core.state[S::R1]), (1, 2));
+    assert_eq!((core.state.pc(), core.budget.now().get()), (CODE, 0));
+}
+
+/// STRD whose second word faults has stored its first, as a store multiple does: the stores before the fault stay.
+#[test]
+fn strd_whose_second_word_faults_keeps_its_first() {
+    let at = RAM + RAM_SIZE - 4;
+    let regs = [(S::R0, 0x1111_1111), (S::R1, 0x2222_2222), (S::R2, at)];
+    let mut core = core(&[STRD[0], STRD[1], B_SELF], &regs);
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: at + 4,
+        access: AccessKind::Write,
+    };
+    assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
+    let memory = &core.address_space;
+    assert_eq!(memory.read(at, Width::W32, Align::Any), Ok(0x1111_1111));
+    assert_eq!((core.state.pc(), core.budget.now().get()), (CODE, 0));
+}
+
+/// The core of `program` with the registers `regs`, each UNPREDICTABLE case executed: the Cortex-M33's resolution of
+/// a writeback into a transfer register [100230 r1p0-08 §C.11 p.126-127].
+fn executing(program: &[u16], regs: &[(S, u32)]) -> sim::Core<crate::Armv8m> {
+    let mut core = core(program, regs);
+    core.isa = super::isa_with(true, |_| crate::Resolution::Execute);
+    core
+}
+
+/// LDRD with writeback into a transfer register, executed: the base takes the loaded value, not the offset address
+/// [100230 r1p0-08 §C.11 p.126]. `LDRD r2, r3, [r2, #8]!` and `LDRD r2, r3, [r3, #8]!` [DDI0553 rB.z §C2.4.85
+/// p.683] of the base `RAM + 0x100`: the words at `+0x108` and `+0x10C`, `0x8B8A_8988` and `0x8F8E_8D8C`.
+#[test]
+fn ldrd_with_writeback_into_a_transfer_register_loads_it() {
+    let (first, second) = (0x8B8A_8988, 0x8F8E_8D8C);
+    for (code, base) in [([0xE9F2, 0x2302], S::R2), ([0xE9F3, 0x2302], S::R3)] {
+        let mut core = executing(&[code[0], code[1], B_SELF], &[(base, RAM + 0x100)]);
+        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{code:04x?}");
+        assert_eq!((core.state[S::R2], core.state[S::R3]), (first, second));
+        // LDRD 7, B 20 and its refill 100.
+        assert_eq!(core.budget.now().get(), 127, "{code:04x?}");
+    }
+}
+
+/// STRD with writeback into a transfer register, executed: the base stored with its initial value, then the
+/// writeback [100230 r1p0-08 §C.11 p.127]. `STRD r2, r3, [r2, #8]!` [DDI0553 rB.z §C2.4.229 p.922] of the base
+/// `RAM + 0x100`.
+#[test]
+fn strd_with_writeback_into_a_transfer_register_stores_its_initial_value() {
+    let regs = [(S::R2, RAM + 0x100), (S::R3, 0x3333_3333)];
+    let mut core = executing(&[0xE9E2, 0x2302, B_SELF], &regs);
+    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    let memory = &core.address_space;
+    assert_eq!(
+        memory.read(RAM + 0x108, Width::W32, Align::Any),
+        Ok(RAM + 0x100)
+    );
+    assert_eq!(
+        memory.read(RAM + 0x10C, Width::W32, Align::Any),
+        Ok(0x3333_3333)
+    );
+    assert_eq!(core.state[S::R2], RAM + 0x108);
+    // STRD 9, B 20 and its refill 100.
+    assert_eq!(core.budget.now().get(), 129);
+}
+
+/// `TBB [pc, r0]`, `TBB [r1, r0]`, `TBH [pc, r0, LSL #1]`, `TBH [r1, r0, LSL #1]` [DDI0553 rB.z §C2.4.249 p.957]:
+/// the pc is the instruction's address plus 4, the branch to it plus twice the table's entry.
+const TBB_PC: [u16; 2] = [0xE8DF, 0xF000];
+const TBB_R1: [u16; 2] = [0xE8D1, 0xF000];
+const TBH_PC: [u16; 2] = [0xE8DF, 0xF010];
+const TBH_R1: [u16; 2] = [0xE8D1, 0xF010];
+
+/// The pc after the table branch `branch`, followed by the halfwords `table`, with r0 `index` and r1 `RAM + 0x20`.
+fn branched(branch: [u16; 2], table: &[u16], index: u32) -> u32 {
+    let mut program = vec![branch[0], branch[1]];
+    program.extend(table);
+    let mut core = core(&program, &[(S::R0, index), (S::R1, RAM + 0x20)]);
+    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    // The table branch 21 and the refill 100.
+    assert_eq!(core.budget.now().get(), 121, "{branch:04x?}");
+    core.state.pc()
+}
+
+/// A table in the flash, after the instruction, and one in the RAM: TBB's entries are bytes, TBH's halfwords.
+#[test]
+fn a_table_branch_adds_twice_its_entry_to_the_pc() {
+    // The bytes 2 and 3, little-endian; the halfwords 4 and 5.
+    let (bytes, halfwords) = ([0x0302], [4, 5]);
+    assert_eq!(branched(TBB_PC, &bytes, 0), CODE + 4 + 4);
+    assert_eq!(branched(TBB_PC, &bytes, 1), CODE + 4 + 6);
+    assert_eq!(branched(TBH_PC, &halfwords, 0), CODE + 4 + 8);
+    assert_eq!(branched(TBH_PC, &halfwords, 1), CODE + 4 + 10);
+    // The RAM's byte at 0x21 is 0xA1; its halfword at 0x22 is 0xA3A2.
+    assert_eq!(branched(TBB_R1, &[], 1), CODE + 4 + 2 * 0xA1);
+    assert_eq!(branched(TBH_R1, &[], 1), CODE + 4 + 2 * 0xA3A2);
+}

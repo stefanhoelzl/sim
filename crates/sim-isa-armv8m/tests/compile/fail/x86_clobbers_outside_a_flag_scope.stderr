@@ -1,0 +1,74 @@
+error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:17:10
+   |
+17 |     x86!(&mut plain; lzcnt eax, ecx);
+   |     -----^^^^^^^^^^-----------------
+   |     |    |
+   |     |    not the scope of a flag setter or of the flag-clobbering scope
+   |     required by a bound introduced by this call
+   |
+help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:7:1
+   |
+ 7 | struct Plain(Assembler);
+   | ^^^^^^^^^^^^
+
+error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:18:10
+   |
+18 |     x86!(&mut plain; div ecx);
+   |     -----^^^^^^^^^^----------
+   |     |    |
+   |     |    not the scope of a flag setter or of the flag-clobbering scope
+   |     required by a bound introduced by this call
+   |
+help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:7:1
+   |
+ 7 | struct Plain(Assembler);
+   | ^^^^^^^^^^^^
+
+error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:19:10
+   |
+19 |     x86!(&mut plain; idiv ecx);
+   |     -----^^^^^^^^^^-----------
+   |     |    |
+   |     |    not the scope of a flag setter or of the flag-clobbering scope
+   |     required by a bound introduced by this call
+   |
+help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:7:1
+   |
+ 7 | struct Plain(Assembler);
+   | ^^^^^^^^^^^^
+
+error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:20:10
+   |
+20 |     x86!(&mut plain; test eax, eax; jz >done; done:);
+   |     -----^^^^^^^^^^---------------------------------
+   |     |    |
+   |     |    not the scope of a flag setter or of the flag-clobbering scope
+   |     required by a bound introduced by this call
+   |
+help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:7:1
+   |
+ 7 | struct Plain(Assembler);
+   | ^^^^^^^^^^^^
+
+error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:21:10
+   |
+21 |     x86!(&mut plain; ror eax, cl);
+   |     -----^^^^^^^^^^--------------
+   |     |    |
+   |     |    not the scope of a flag setter or of the flag-clobbering scope
+   |     required by a bound introduced by this call
+   |
+help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
+  --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:7:1
+   |
+ 7 | struct Plain(Assembler);
+   | ^^^^^^^^^^^^

@@ -100,7 +100,11 @@ impl Emitter {
     /// Writes `instance` at `site`: the condition test of an IT block, its code, and ITSTATE after it.
     pub(crate) fn instruction(&mut self, instance: &Instance, site: &Site) {
         self.begin(site);
-        self.conditional(|x| instance.emit(x));
+        if instance.effects().unconditional() {
+            instance.emit(self);
+        } else {
+            self.conditional(|x| instance.emit(x));
+        }
         self.advance();
     }
 
@@ -218,6 +222,16 @@ impl Emitter {
         }
     }
 
+    /// The host register of `r` if the map holds it.
+    pub(crate) fn mapped_reg(r: Reg) -> Option<Rd> {
+        Self::mapped(r.number()).map(Rd)
+    }
+
+    /// The state word of `r`, one the map doesn't hold: R8 to R12.
+    pub(crate) fn word_of_reg(&self, r: Reg) -> i32 {
+        self.word_of(r.number())
+    }
+
     /// The state word of guest register `n`, one the map doesn't hold: R8 to R12, whose slots are their numbers.
     pub(super) fn word_of(&self, n: u32) -> i32 {
         self.out.word(Armv8mSlot::ALL[n as usize] as usize)
@@ -232,6 +246,40 @@ impl Emitter {
         let s = self.scratch();
         self.read_into(r, s);
         s
+    }
+
+    /// The value of `d` where an instruction modifies it in place and writes it back with [`Emitter::write`]: its host
+    /// register, unless it is SP or lives in its state word; else a scratch it is loaded into.
+    pub(crate) fn reg_mut(&mut self, d: RegNotPc) -> Rd {
+        let t = self.target(d);
+        if Self::is_scratch(t) {
+            self.read_into(d.into(), t);
+        }
+        t
+    }
+
+    /// Whether `r` is a scratch register.
+    pub(crate) fn is_scratch(r: Rd) -> bool {
+        SCRATCH.contains(&r.0)
+    }
+
+    /// `r` where the instruction may change it: itself if it is a scratch register, else a scratch copy.
+    pub(crate) fn owned(&mut self, r: Rd) -> Rd {
+        if Self::is_scratch(r) {
+            return r;
+        }
+        let s = self.scratch();
+        asm!(self; mov Rd(s.id()), Rd(r.id()));
+        s
+    }
+
+    /// Where an instruction computes the value it writes into `d` while it still reads `avoid`: as
+    /// [`Emitter::target`], but a scratch where that is `avoid`'s register.
+    pub(crate) fn target_avoiding(&mut self, d: RegNotPc, avoid: Option<Rd>) -> Rd {
+        match self.target(d) {
+            t if Some(t) == avoid && !Self::is_scratch(t) => self.scratch(),
+            t => t,
+        }
     }
 
     /// Writes the value of `r` into `into`.
@@ -282,6 +330,12 @@ impl Emitter {
     /// The instruction's address.
     pub(crate) const fn pc(&self) -> u32 {
         self.site.pc
+    }
+
+    /// The offset from the state register (r14) of the state word `slot`, which an emitter reads or writes beyond
+    /// the registers and the flags: Q.
+    pub(crate) const fn state(&self, slot: Armv8mSlot) -> i32 {
+        self.out.word(slot as usize)
     }
 
     /// The flags written here that the block reads before it writes them again: the liveness pass's.
@@ -357,6 +411,16 @@ impl Emitter {
         self.ended = true;
     }
 
+    /// The breakpoint at the instruction, which ends the run for the core model to resolve: the state as before it,
+    /// the instruction's cycles charged [DDI0553 rB.z §C2.4.25 p.579].
+    pub(crate) fn breakpoint(&mut self) {
+        let itstate = self.itstate.bits();
+        self.leave(itstate);
+        let (pc, cycles) = (self.site.pc, self.cycles(false));
+        self.out.exit_raise(Raise::Breakpoint(pc), cycles);
+        self.ended = true;
+    }
+
     /// Raises `exception` at the instruction: the state as before it, the instruction's cycles charged.
     pub(crate) fn raise(&mut self, exception: Exception) {
         let itstate = self.itstate.bits();
@@ -376,6 +440,27 @@ impl Emitter {
         let skip = self.test(cond);
         body(self);
         self.join(skip);
+    }
+
+    /// Runs `body` where `value` is 0 (`zero`) or isn't: CBZ's and CBNZ's test [DDI0553 rB.z §C2.4.31 p.588]. The
+    /// `test` changes the host flags: the flags only there go to their words first.
+    pub(crate) fn if_zero(&mut self, value: Rd, zero: bool, body: impl FnOnce(&mut Self)) {
+        self.clobber();
+        let label = self.out.asm().new_dynamic_label();
+        let r = value.id();
+        if zero {
+            asm!(self ; test Rd(r), Rd(r) ; jnz =>label);
+        } else {
+            asm!(self ; test Rd(r), Rd(r) ; jz =>label);
+        }
+        self.free(value);
+        let skip = Skip {
+            label,
+            flags: self.flags,
+            it_word: self.it_word,
+        };
+        body(self);
+        self.join(Some(skip));
     }
 
     /// The test of `cond` before a conditional body: the jump past it and the state the skip path has; none for AL.
@@ -442,7 +527,8 @@ impl Assemble for Emitter {
     }
 }
 
-/// The scope of a flag setter: the only receiver of `x86!` that may write the host flags.
+/// The scope of a flag setter or of the flag-clobbering scope: the only receiver of `x86!` that may write the host
+/// flags.
 #[derive(Debug)]
 pub(crate) struct FlagScope<'x>(pub(super) &'x mut Emitter);
 

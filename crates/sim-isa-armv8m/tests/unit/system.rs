@@ -199,7 +199,14 @@ fn basepri_keeps_the_implemented_priority_bits() {
     for (bits, written, kept) in [(4, 0x1234_56FF, 0xF0), (3, 0xFF, 0xE0), (8, 0x1F, 0x1F)] {
         let mut core = core(&text);
         let priority_bits = PriorityBits::new(bits).unwrap();
-        core.isa = Armv8m::new(Armv8mConfig { priority_bits }, cost).unwrap();
+        core.isa = Armv8m::new(
+            Armv8mConfig {
+                priority_bits,
+                dsp: true,
+            },
+            cost,
+        )
+        .unwrap();
         core.state[S::R0] = written;
         halt(&mut core);
         let values = [S::Basepri, S::R1, S::R2].map(|s| core.state[s]);

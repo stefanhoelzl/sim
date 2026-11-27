@@ -1,9 +1,9 @@
 //! The L1 vector runner (specs/architecture/testing.md "L1, instructions"): every stored vector of
 //! `tests/vectors/thumb/` (format: tests/vectors/README.md) runs one instruction and gives its stored outcome. One test
 //! per file on today's interpreter; the files this feature doesn't run are listed with their reasons, and a test
-//! checks that every file of the directory is run or skipped. The runner has an executor seam: the descriptions run
-//! the vectors of their instructions, chosen by today's decoder, on the reference evaluator of the description IR.
-//! Unit tests, counted for coverage.
+//! checks that every file of the directory is run or skipped. The runner has an executor seam: the translator runs
+//! the vectors of the described instructions, chosen by today's decoder, each instruction a block of its own. Unit
+//! tests, counted for coverage.
 //!
 //! The memory is the oracles' (legacy/crates/sim-harness/src/l1/oracle.rs:6-31): RAM `0x1000_0000..0x1040_0000`, all
 //! zero but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs
@@ -22,14 +22,12 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sim::conformance::{Stop, evaluate};
-use sim::desc::{CoreState as _, Isa as _, Reg, Slot, Word};
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder, Align, FaultKind, Width};
 use sim::time::{CycleAt, Cycles1};
 use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
 use sim_engine::Translator;
 use sim_engine_interpreter::Interpreter;
-use sim_isa_armv8m::descriptions::{Armv8mState, TABLES};
+use sim_isa_armv8m::descriptions::TABLES;
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mSlot as S, Exception, PriorityBits, described_by_todays_decoder,
 };
@@ -227,7 +225,14 @@ fn core(vector: &Vector) -> Core<Armv8m> {
     state.set_pc(pc);
     let priority_bits = PriorityBits::new(4).unwrap();
     Core {
-        isa: Armv8m::new(Armv8mConfig { priority_bits }, |_| Cycles1::ONE).unwrap(),
+        isa: Armv8m::new(
+            Armv8mConfig {
+                priority_bits,
+                dsp: true,
+            },
+            |_| Cycles1::ONE,
+        )
+        .unwrap(),
         state,
         address_space,
         budget: CycleBudget::new(CycleAt::new(1)),
@@ -320,80 +325,6 @@ fn translator(vector: &Vector) -> Ran {
         xpsr: xpsr(state),
         memory: core.address_space,
     }
-}
-
-/// The flags of the xPSR, as the descriptions' state slots, with their bits.
-fn described_flags() -> [(usize, u32); 6] {
-    [
-        (Armv8mState::APSR_N.index(), 31),
-        (Armv8mState::APSR_Z.index(), 30),
-        (Armv8mState::APSR_C.index(), 29),
-        (Armv8mState::APSR_V.index(), 28),
-        (Armv8mState::APSR_Q.index(), 27),
-        (Armv8mState::EPSR_T.index(), 24),
-    ]
-}
-
-/// The slot of register `n` of the descriptions; R15 is the pc.
-fn register(n: u32) -> Slot<Word> {
-    Armv8mState::R.slot(Reg::new(n))
-}
-
-/// The vector on the descriptions: decoded through their tables and run through the ISA's step on the reference
-/// evaluator. The runner resolves an UNPREDICTABLE instance as the M33 does: UNDEFINSTR.
-fn reference(vector: &Vector) -> Ran {
-    let initial = &vector.initial;
-    let halfwords = halfwords(&vector.insn);
-    let decoded = match Armv8m::length(halfwords[0]) {
-        Width::W16 => (TABLES.decode16(halfwords[0]), 2),
-        _ => (TABLES.decode32(halfwords[0], halfwords[1]), 4),
-    };
-    let mut state = vec![0; Armv8mState::SLOTS];
-    for (n, &value) in (0..16).zip(&initial.regs) {
-        state[register(n).index()] = value;
-    }
-    for (slot, bit) in described_flags() {
-        state[slot] = (initial.xpsr >> bit) & 1;
-    }
-    state[Armv8mState::APSR_GE.index()] = (initial.xpsr >> 16) & 0xF;
-    state[Armv8mState::ITSTATE.index()] = itstate(initial.xpsr);
-    let pc = initial.regs[15];
-    let insn = (pc..).zip(instruction(&vector.insn));
-    let mut memory = address_space(bytes_of(&initial.mem).chain(insn));
-    match evaluate(&decoded.0, decoded.1, &mut state, &mut memory) {
-        Err(Stop::Fault(fault)) if fault.kind == FaultKind::Unaligned => {
-            Ran::Exception("unaligned")
-        }
-        Err(Stop::Fault(_)) => Ran::Exception("a memory fault"),
-        Err(Stop::Raise(kind)) => Ran::Exception(raised(kind)),
-        Err(Stop::Unpredictable) => Ran::Exception("undef_instr"),
-        Ok(()) => {
-            let mut regs = [0; 16];
-            for (n, r) in (0..16).zip(regs.iter_mut()) {
-                *r = state[register(n).index()];
-            }
-            let it = state[Armv8mState::ITSTATE.index()];
-            let flags = described_flags()
-                .iter()
-                .fold(0, |x, &(slot, bit)| x | state[slot] << bit);
-            let xpsr = flags
-                | state[Armv8mState::APSR_GE.index()] << 16
-                | (it & 0b11) << 25
-                | (it >> 2) << 10;
-            Ran::Final { regs, xpsr, memory }
-        }
-    }
-}
-
-/// The name a vector gives the exception the descriptions raised.
-fn raised(kind: u32) -> &'static str {
-    [
-        (Exception::UndefInstr, "undef_instr"),
-        (Exception::InvState, "inv_state"),
-    ]
-    .iter()
-    .find(|(e, _)| *e as u32 == kind)
-    .map_or("another exception", |(_, name)| name)
 }
 
 /// The instruction's halfwords, the first at the lower address.
@@ -568,46 +499,8 @@ fn described(vector: &Vector) -> Option<&'static str> {
         .then_some(name)
 }
 
-/// Every vector of the files this feature runs whose instruction today's decoder decodes to one the descriptions
-/// describe, and that passes on today's interpreter, passes on the descriptions; each described instruction has
-/// vectors.
-#[test]
-fn the_described_instructions_pass_their_vectors_on_the_reference_evaluator() {
-    let mut vectors: BTreeMap<&str, usize> = TABLES
-        .instructions()
-        .iter()
-        .map(|entry| (entry.name(), 0))
-        .collect();
-    let mut failures = Vec::new();
-    for file in RUN {
-        for v in load(file) {
-            let Some(name) = described(&v) else { continue };
-            let overridden = overridden(file, &v);
-            let outcome = overridden.as_ref().unwrap_or(&v.outcome);
-            if check(&v, outcome, interpreter).is_err() {
-                continue;
-            }
-            *vectors.entry(name).or_default() += 1;
-            if let Err(e) = check(&v, outcome, reference) {
-                failures.push(format!("{file} {} ({name}): {e}", v.name));
-            }
-        }
-    }
-    let mut report = String::new();
-    for failure in failures.iter().take(10) {
-        writeln!(report, "{failure}").unwrap();
-    }
-    assert!(
-        failures.is_empty(),
-        "{} vectors diverge; the first ones:\n{report}",
-        failures.len()
-    );
-    assert!(vectors.values().all(|&n| n > 0), "{vectors:?}");
-}
-
-/// The vectors of the described instructions that pass on today's interpreter, as the reference evaluator's test
-/// chooses them, pass on the translator, each instruction a block of its own; each described instruction has
-/// vectors.
+/// The vectors of the described instructions that pass on today's interpreter, chosen by today's decoder, pass on the
+/// translator, each instruction a block of its own; each described instruction has vectors.
 #[test]
 fn the_described_instructions_pass_their_vectors_on_the_translator() {
     let mut vectors: BTreeMap<&str, usize> = TABLES
@@ -639,8 +532,20 @@ fn the_described_instructions_pass_their_vectors_on_the_translator() {
         "{} vectors diverge; the first ones:\n{report}",
         failures.len()
     );
-    assert!(vectors.values().all(|&n| n > 0), "{vectors:?}");
+    let without: Vec<&str> = vectors
+        .iter()
+        .filter(|&(name, &n)| n == 0 && !WITHOUT_VECTORS.contains(name))
+        .map(|(name, _)| *name)
+        .collect();
+    assert!(
+        without.is_empty(),
+        "{without:?} without vectors: {vectors:?}"
+    );
 }
+
+/// The described instructions no stored vector holds: the vector generator has no class of the hints (`./x vectors
+/// list`). Their unit tests are the translator's runs of NOP and the core model's of BKPT.
+const WITHOUT_VECTORS: [&str; 2] = ["BKPT", "NOP"];
 
 #[test]
 fn every_vector_file_is_run_or_skipped_with_its_reason() {

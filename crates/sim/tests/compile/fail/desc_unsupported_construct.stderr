@@ -1,5 +1,0 @@
-error: `match` isn't supported in IR; write an `if`/`else` chain
-  --> tests/compile/fail/desc_unsupported_construct.rs:15:9
-   |
-15 |         match self.value {
-   |         ^^^^^

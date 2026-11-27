@@ -1,0 +1,428 @@
+//! The data-processing operations the instructions share: the logic operations (AND, BIC, ORR, ORN, EOR, MVN, TST,
+//! TEQ) and the arithmetic ones (ADD, ADC, SUB, SBC, RSB, CMP, CMN) of a register and a second operand, a modified
+//! immediate or a register shifted by an immediate [DDI0553 rB.z §C1.5 p.473, §E2.1.379 p.2073]. x86 has no logic
+//! or subtraction that keeps its flags: an instance that sets no flag computes in the flag-clobbering scope.
+
+#![expect(
+    clippy::many_single_char_names,
+    reason = "the registers are the pseudocode's d, n, m, a, t; the emitter is x"
+)]
+
+use sim::__private::Assemble;
+use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
+
+use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, writes};
+use super::helpers::{decode_imm_shift, t32_expand_imm_c};
+use super::{Carry, SRType, SetFlags};
+use crate::Armv8mSlot;
+use crate::translate::{Carry as FlagCarry, Effects, Emitter, FlagKind, FlagScope, Flags, Rd};
+
+/// The second operand of a data-processing instruction.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Second {
+    /// A modified immediate and the carry `T32ExpandImm_C` gives it [DDI0553 rB.z §E2.1.399 p.2078].
+    Imm {
+        /// The value.
+        value: u32,
+        /// Its carry.
+        carry: Carry,
+    },
+    /// A register shifted by an immediate (`DecodeImmShift` [DDI0553 rB.z §E2.1.97 p.1959]).
+    Reg {
+        /// The register.
+        m: Reg,
+        /// The shift.
+        t: SRType,
+        /// Its amount.
+        n: u32,
+    },
+}
+
+impl Second {
+    /// The modified immediate of `i:imm3:imm8` with its carry (`T32ExpandImm_C`); UNPREDICTABLE for the constants
+    /// it rejects.
+    pub(crate) const fn modified(i: u32, imm3: u32, imm8: u32) -> Decoded<Self> {
+        match t32_expand_imm_c(i << 11 | imm3 << 8 | imm8) {
+            Some((value, carry)) => Ok(Self::Imm { value, carry }),
+            None => Err(Decode::Unpredictable),
+        }
+    }
+
+    /// The modified immediate of `i:imm3:imm8` of an arithmetic instruction, which has no carry (`T32ExpandImm`).
+    pub(crate) const fn arithmetic(i: u32, imm3: u32, imm8: u32) -> Decoded<Self> {
+        match Self::modified(i, imm3, imm8) {
+            Ok(Self::Imm { value, .. }) => Ok(Self::constant(value)),
+            other => other,
+        }
+    }
+
+    /// The constant `value`, without a carry.
+    pub(crate) const fn constant(value: u32) -> Self {
+        Self::Imm {
+            value,
+            carry: Carry::Unchanged,
+        }
+    }
+
+    /// Register `m` shifted by `DecodeImmShift(sr_type, imm3:imm2)`.
+    pub(crate) const fn shifted(imm3: u32, imm2: u32, sr_type: u32, m: u32) -> Self {
+        let (t, n) = decode_imm_shift(sr_type, imm3 << 2 | imm2);
+        Self::Reg {
+            m: Reg::new(m),
+            t,
+            n,
+        }
+    }
+
+    /// The flags it reads: C for RRX.
+    pub(crate) fn reads(self) -> Flags {
+        match self {
+            Self::Reg { t, .. } => rrx_reads(t),
+            Self::Imm { .. } => Flags::NONE,
+        }
+    }
+
+    /// The register `m` unshifted.
+    pub(crate) const fn reg(m: Reg) -> Self {
+        Self::Reg {
+            m,
+            t: SRType::Lsl,
+            n: 0,
+        }
+    }
+
+    /// The register `m` of the 16-bit encodings, never the pc.
+    pub(crate) fn low(m: RegNotPc) -> Self {
+        Self::reg(m.into())
+    }
+
+    /// Whether its carry is the carry before the instruction: an immediate whose expansion gives none, or a register
+    /// shifted by LSL 0.
+    pub(crate) const fn keeps_carry(self) -> bool {
+        matches!(
+            self,
+            Self::Imm {
+                carry: Carry::Unchanged,
+                ..
+            } | Self::Reg {
+                t: SRType::Lsl,
+                n: 0,
+                ..
+            }
+        )
+    }
+}
+
+/// A logic operation of `R[n]` (none for MVN) and the second operand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LogicOp {
+    /// AND, and TST without a destination.
+    And,
+    /// AND NOT.
+    Bic,
+    /// OR.
+    Orr,
+    /// OR NOT.
+    Orn,
+    /// Exclusive OR, and TEQ without a destination.
+    Eor,
+    /// NOT of the second operand.
+    Mvn,
+    /// The second operand itself: MOV, MOVS (register) and its aliases ASR, LSL, LSR, ROR, RRX (immediate).
+    Mov,
+}
+
+/// The bit of the shifted register that is the shifter's carry out: `Shift_C`'s for an immediate shift other than
+/// LSL 0 [DDI0553 rB.z §E2.1.282 p.2037, §E2.1.284 p.2038, §E2.1.26 p.1935, §E2.1.349 p.2066, §E2.1.355 p.2067].
+const fn carry_bit(t: SRType, n: u32) -> u32 {
+    match t {
+        SRType::Lsl => 32 - n,
+        SRType::Rrx => 0,
+        _ => n - 1,
+    }
+}
+
+/// Where the carry bit is read: the register `m`, or its state word.
+#[derive(Clone, Copy, Debug)]
+enum BitAt {
+    Reg(Rd),
+    Word(i32),
+}
+
+/// The value of the second operand, inverted where `invert`: a constant, or a register.
+fn value(x: &mut Emitter, second: Second, invert: bool) -> Operand {
+    match second {
+        Second::Imm { value, .. } => Operand::Imm(if invert { !value } else { value }),
+        Second::Reg { m, t, n } => {
+            let v = shifted(x, m, t, n);
+            if !invert {
+                return Operand::Reg(v);
+            }
+            let v = x.owned(v);
+            x86!(x; not Rd(v.id()));
+            Operand::Reg(v)
+        }
+    }
+}
+
+/// The flag kind of a logic instruction with `second`, and where its code reads the carry bit when it stores it.
+fn logic_kind(x: &mut Emitter, second: Second) -> (FlagKind, Option<(BitAt, i8)>) {
+    let (carry, bit) = match second {
+        _ if second.keeps_carry() => (FlagCarry::Unchanged, None),
+        Second::Imm { carry, .. } => (FlagCarry::Constant(carry == Carry::Set), None),
+        Second::Reg { m, t, n } => {
+            let at = match Emitter::mapped_reg(m) {
+                Some(r) => BitAt::Reg(r),
+                None => BitAt::Word(x.word_of_reg(m)),
+            };
+            let k = i8::try_from(carry_bit(t, n)).unwrap_or_default();
+            (FlagCarry::Stored, Some((at, k)))
+        }
+    };
+    (FlagKind::Logic { carry }, bit)
+}
+
+/// The shifter's carry bit stored in C's state word: `bt` then `setc`, before the logic operation sets N and Z.
+fn store_carry(f: &mut FlagScope<'_>, bit: Option<(BitAt, i8)>, c: i32) {
+    match bit {
+        Some((BitAt::Reg(r), k)) => x86!(f ; bt Rd(r.id()), k ; setc BYTE [r14 + c]),
+        Some((BitAt::Word(at), k)) => x86!(f ; bt DWORD [r14 + at], k ; setc BYTE [r14 + c]),
+        None => {}
+    }
+}
+
+/// `t = t op v`.
+fn logic_op(f: &mut FlagScope<'_>, op: LogicOp, t: Rd, v: Operand) {
+    let t = t.id();
+    match (op, v) {
+        (LogicOp::And | LogicOp::Bic, Operand::Imm(i)) => x86!(f; and Rd(t), i.cast_signed()),
+        (LogicOp::And | LogicOp::Bic, Operand::Reg(r)) => x86!(f; and Rd(t), Rd(r.id())),
+        (LogicOp::Orr | LogicOp::Orn, Operand::Imm(i)) => x86!(f; or Rd(t), i.cast_signed()),
+        (LogicOp::Orr | LogicOp::Orn, Operand::Reg(r)) => x86!(f; or Rd(t), Rd(r.id())),
+        (LogicOp::Eor, Operand::Imm(i)) => x86!(f; xor Rd(t), i.cast_signed()),
+        (LogicOp::Eor, Operand::Reg(r)) => x86!(f; xor Rd(t), Rd(r.id())),
+        (LogicOp::Mvn | LogicOp::Mov, _) => x86!(f; test Rd(t), Rd(t)),
+    }
+}
+
+/// `mov t, v`, unless `v` is `t`.
+fn copy<A: Assemble>(f: &mut A, t: Rd, v: Operand) {
+    match v {
+        Operand::Imm(i) => x86!(f; mov Rd(t.id()), i.cast_signed()),
+        Operand::Reg(r) if r == t => {}
+        Operand::Reg(r) => x86!(f; mov Rd(t.id()), Rd(r.id())),
+    }
+}
+
+/// The register of `v`, if it is one.
+const fn reg_of(v: Operand) -> Option<Rd> {
+    match v {
+        Operand::Reg(r) => Some(r),
+        Operand::Imm(_) => None,
+    }
+}
+
+/// `R[d] = R[n] op second`, the flags of a logic instruction written if `setflags` applies: N and Z of the result,
+/// C the second operand's carry, V kept. Without `d`, TST or TEQ: only the flags. MVN and MOV have no `n`.
+pub(crate) fn logic(
+    x: &mut Emitter,
+    op: LogicOp,
+    (d, n): (Option<RegNotPc>, Option<Reg>),
+    second: Second,
+    setflags: SetFlags,
+) {
+    let flags = sets_flags(x, setflags);
+    if d.is_none() && !flags {
+        return;
+    }
+    let v = value(
+        x,
+        second,
+        matches!(op, LogicOp::Bic | LogicOp::Orn | LogicOp::Mvn),
+    );
+    let first = n.map(|n| Operand::Reg(x.reg(n)));
+    let c = x.state(Armv8mSlot::C);
+    let (kind, bit) = if flags {
+        logic_kind(x, second)
+    } else {
+        (
+            FlagKind::Logic {
+                carry: FlagCarry::Unchanged,
+            },
+            None,
+        )
+    };
+    if let (None, Some(Operand::Reg(r)), LogicOp::And) = (d, first, op) {
+        // TST: `test` is the AND that writes nothing.
+        return x.set_flags(kind, |f| {
+            store_carry(f, bit, c);
+            match v {
+                Operand::Imm(i) => x86!(f; test Rd(r.id()), i.cast_signed()),
+                Operand::Reg(m) => x86!(f; test Rd(r.id()), Rd(m.id())),
+            }
+        });
+    }
+    let t = match d {
+        Some(d) => x.target_avoiding(d, reg_of(v)),
+        None => x.scratch(),
+    };
+    let (start, second_value) = match first {
+        Some(first) => (first, v),
+        None => (v, v),
+    };
+    let body = |f: &mut FlagScope<'_>| {
+        store_carry(f, bit, c);
+        copy(f, t, start);
+        logic_op(f, op, t, second_value);
+    };
+    if flags {
+        x.set_flags(kind, body);
+    } else if matches!(op, LogicOp::Mvn | LogicOp::Mov) {
+        copy(x, t, start);
+    } else {
+        x.clobbers_flags(body);
+    }
+    if let Some(d) = d {
+        x.write(d, t);
+    }
+}
+
+/// An arithmetic operation of `R[n]` and the second operand, beside ADD (`add_second`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArithOp {
+    /// ADD with carry.
+    Adc,
+    /// SUB.
+    Sub,
+    /// SUB with carry: NOT C subtracted.
+    Sbc,
+    /// The second operand minus `R[n]`.
+    Rsb,
+}
+
+impl ArithOp {
+    /// Whether it reads C: ADC and SBC.
+    const fn reads_carry(self) -> bool {
+        matches!(self, Self::Adc | Self::Sbc)
+    }
+}
+
+/// `t = t op v`, x86's own: CF is the carry of `adc`, the borrow of `sub` and `sbb`.
+fn arith_op(f: &mut FlagScope<'_>, op: ArithOp, t: Rd, v: Operand) {
+    let t = t.id();
+    match (op, v) {
+        (ArithOp::Adc, Operand::Imm(i)) => x86!(f; adc Rd(t), i.cast_signed()),
+        (ArithOp::Adc, Operand::Reg(r)) => x86!(f; adc Rd(t), Rd(r.id())),
+        (ArithOp::Sub | ArithOp::Rsb, Operand::Imm(i)) => x86!(f; sub Rd(t), i.cast_signed()),
+        (ArithOp::Sub | ArithOp::Rsb, Operand::Reg(r)) => x86!(f; sub Rd(t), Rd(r.id())),
+        (ArithOp::Sbc, Operand::Imm(i)) => x86!(f; sbb Rd(t), i.cast_signed()),
+        (ArithOp::Sbc, Operand::Reg(r)) => x86!(f; sbb Rd(t), Rd(r.id())),
+    }
+}
+
+/// `R[d] = R[n] + second`, `AddWithCarry(.., '0')` [DDI0553 rB.z §E2.1.20 p.1933], the flags N, Z, C, V written if
+/// `setflags` applies.
+pub(crate) fn add_second(x: &mut Emitter, d: RegNotPc, n: Reg, second: Second, setflags: SetFlags) {
+    let flags = sets_flags(x, setflags);
+    let v = value(x, second, false);
+    let first = x.reg(n);
+    add(x, d, first, v, flags);
+}
+
+/// `R[d] = AddWithCarry(..)` of `R[n]` and the second operand as `op` says [DDI0553 rB.z §E2.1.20 p.1933], the
+/// flags N, Z, C, V written if `setflags` applies.
+pub(crate) fn arith(
+    x: &mut Emitter,
+    op: ArithOp,
+    (d, n): (RegNotPc, Reg),
+    second: Second,
+    setflags: SetFlags,
+) {
+    let flags = sets_flags(x, setflags);
+    let v = value(x, second, false);
+    let first = x.reg(n);
+    let kind = match op {
+        ArithOp::Adc => FlagKind::AddCarryIn,
+        ArithOp::Sub | ArithOp::Rsb => FlagKind::Sub,
+        ArithOp::Sbc => FlagKind::SubCarryIn,
+    };
+    if let (ArithOp::Sub, Operand::Imm(i), false) = (op, v, flags) {
+        let t = x.target(d);
+        let below = i.wrapping_neg().cast_signed();
+        x86!(x; lea Rd(t.id()), [Rq(first.id()) + below]);
+        return x.write(d, t);
+    }
+    let (start, subtrahend) = if op == ArithOp::Rsb {
+        (v, Operand::Reg(first))
+    } else {
+        (Operand::Reg(first), v)
+    };
+    let t = x.target_avoiding(d, reg_of(subtrahend));
+    let body = |f: &mut FlagScope<'_>| {
+        copy(f, t, start);
+        arith_op(f, op, t, subtrahend);
+    };
+    match (flags, op) {
+        (true, _) => x.set_flags(kind, body),
+        (false, ArithOp::Adc) => x.clobbers_flags_with_carry(false, body),
+        (false, ArithOp::Sbc) => x.clobbers_flags_with_carry(true, body),
+        (false, _) => x.clobbers_flags(body),
+    }
+    x.write(d, t);
+}
+
+/// A comparison of a register and a register shifted by an immediate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CompareOp {
+    /// CMP: the flags of `R[n] - shifted`.
+    Cmp,
+    /// CMN: the flags of `R[n] + shifted`.
+    Cmn,
+}
+
+/// CMP or CMN of `R[n]` and `R[m]` shifted by `amount` [DDI0553 rB.z §E2.1.20 p.1933]: only the flags, no code
+/// where nothing reads them.
+pub(crate) fn compare(x: &mut Emitter, op: CompareOp, n: Reg, (m, t, amount): (Reg, SRType, u32)) {
+    if !sets_flags(x, SetFlags::Always) {
+        return;
+    }
+    let v = shifted(x, m, t, amount);
+    let first = x.reg(n);
+    let (r, m) = (first.id(), v.id());
+    match op {
+        CompareOp::Cmp => x.set_flags(FlagKind::Sub, |f| x86!(f; cmp Rd(r), Rd(m))),
+        CompareOp::Cmn => {
+            let s = x.owned(first).id();
+            x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(s), Rd(m)));
+        }
+    }
+}
+
+/// The effects of a logic instruction with `second`: N and Z written, and C unless the second operand keeps it.
+pub(crate) fn logic_effects(second: Second, setflags: SetFlags) -> Effects {
+    let c = if second.keeps_carry() {
+        Flags::NONE
+    } else {
+        Flags::C
+    };
+    Effects {
+        reads: second.reads(),
+        writes: writes(Flags::N.or(Flags::Z).or(c), setflags),
+        ..Effects::default()
+    }
+}
+
+/// The effects of an arithmetic instruction with `second`, `op` none for ADD, CMP, and CMN: every flag written; C
+/// read by ADC and SBC.
+pub(crate) fn arith_effects(op: Option<ArithOp>, second: Second, setflags: SetFlags) -> Effects {
+    let carry_in = if op.is_some_and(ArithOp::reads_carry) {
+        Flags::C
+    } else {
+        Flags::NONE
+    };
+    Effects {
+        reads: second.reads().or(carry_in),
+        writes: writes(Flags::ALL, setflags),
+        ..Effects::default()
+    }
+}

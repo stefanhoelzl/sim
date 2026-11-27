@@ -67,6 +67,12 @@ pub enum RunEnd {
     BudgetSpent,
     /// An instruction left the unit to the core; the pc is the next instruction.
     Sync,
+    /// A breakpoint instruction at `pc` ended the run: the core model resolves it. The pc is `pc`; the
+    /// instruction's cost is charged.
+    Breakpoint {
+        /// The address of the breakpoint instruction.
+        pc: u32,
+    },
     /// An instruction, or the translation at `pc`, faulted. The pc is `pc`; the instruction's cost isn't
     /// charged, and its slot writes before the fault stay.
     Fault {

@@ -2,17 +2,13 @@
 //! traits, the translator's side of an ISA ([`Translate`], [`BlockOut`]), the core and its cycle budget, the
 //! translation cache, and the ELF loader. It knows no ISA and no core.
 //!
-//! [`desc`] is the language an ISA describes its instructions in, once each: the description IR, its builder, the
-//! value types, and the decode tables computed at compile time.
+//! [`desc`] is the language an ISA describes its instructions in, once each: their encodings, the decode tables
+//! computed at compile time, and the translation each instance gives the translator.
 //!
 //! With the cargo feature `conformance`, [`conformance`] holds the suite every executor passes: a test ISA, its
-//! reference step function, and the cases; and the descriptions' reference evaluator with the cases on a described
-//! test ISA.
+//! reference step function, and the cases.
 
 #![deny(unsafe_code)]
-
-// The output of sim's macros names `::sim`, also in sim's own described test ISA (`conformance`).
-extern crate self as sim;
 
 mod budget;
 mod cache;

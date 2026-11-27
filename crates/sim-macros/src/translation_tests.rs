@@ -1,4 +1,4 @@
-//! The translation half of `#[instruction]`: an instruction's `emit`, `effects`, and `cost`, all three or none, become
+//! The translation half of `#[instruction]`: an instruction's `emit`, `effects`, and `cost`, all three, become
 //! its `Translation` implementation and a lowering per encoding; each error path at its span.
 
 use proc_macro2::TokenStream;
@@ -6,14 +6,12 @@ use quote::quote;
 
 use crate::instruction;
 
-/// An instruction with the operation and the encoding `encoding`, and `translation` in its impl.
+/// An instruction with the encoding `encoding` and `translation` in its impl.
 fn expand(translation: &TokenStream, encoding: &TokenStream) -> syn::Result<TokenStream> {
     instruction::expand(
         quote!(isa = Probe),
         quote! {
             impl Nop {
-                #[ir]
-                fn operation(&self, isa: &Probe) {}
                 #translation
                 #encoding
             }
@@ -51,7 +49,7 @@ fn the_three_functions_become_the_translation_and_each_encoding_a_lowering() {
 
 #[test]
 fn a_translated_instruction_has_all_three_functions() {
-    let message = "a translated instruction has one `emit`, one `effects`, and one `cost`";
+    let message = "an instruction has one `emit`, one `effects`, and one `cost`";
     assert_eq!(
         error(&quote!(
             fn emit(&self, x: &mut Emitter) {}

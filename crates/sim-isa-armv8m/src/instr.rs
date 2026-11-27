@@ -502,52 +502,185 @@ pub(crate) enum Instr {
 
 impl Instr {
     /// The DDI0553 name of the instruction, if `crate::descriptions` describes it: the L1 runner's choice of the
-    /// vectors the descriptions run. It goes with the decoder.
+    /// vectors the descriptions run. It goes with the decoder. NOP and UDF share their `Instr` with other
+    /// instructions: the caller tells them by their words.
     pub(crate) fn described(self) -> Option<&'static str> {
-        let word = Access {
-            width: Width::W32,
-            signed: false,
-        };
         Some(match self {
-            Self::Dp(dp) => return dp.described(),
+            Self::Dp(dp) => dp.described(),
+            Self::Load { access, addr, .. } => load_name(access, addr),
+            Self::Store { access, addr, .. } => store_name(access, addr),
+            Self::Adr { .. } => "ADR",
+            Self::Movt { .. } => "MOVT",
             Self::Mul { .. } => "MUL",
-            Self::Load { access, addr, .. }
-                if access == word
-                    && addr.rn != Reg::PC
-                    && matches!(addr.offset, Offset::Imm(_)) =>
-            {
-                "LDR (immediate)"
+            Self::MulAcc(MulAcc { sub: false, .. }) => "MLA",
+            Self::MulAcc(MulAcc { sub: true, .. }) => "MLS",
+            Self::MulLong(MulLong { op, .. }) => return long_name(op),
+            Self::DspMul(DspMul {
+                op: DspMulOp::Halves { .. },
+                ra,
+                ..
+            }) => {
+                if ra.is_some() {
+                    "SMLABB, SMLABT, SMLATB, SMLATT"
+                } else {
+                    "SMULBB, SMULBT, SMULTB, SMULTT"
+                }
             }
-            Self::Store { access, addr, .. }
-                if access == word && matches!(addr.offset, Offset::Imm(_)) =>
-            {
-                "STR (immediate)"
-            }
+            Self::Div { signed: true, .. } => "SDIV",
+            Self::Div { signed: false, .. } => "UDIV",
+            Self::Bits { op, .. } => bits_name(op),
+            Self::Extend(e) if e.from != ExtendFrom::DualByte => e.described(),
+            Self::BitInsert { rn: Some(_), .. } => "BFI",
+            Self::BitInsert { rn: None, .. } => "BFC",
+            Self::BitExtract(BitExtract { signed: true, .. }) => "SBFX",
+            Self::BitExtract(BitExtract { signed: false, .. }) => "UBFX",
+            Self::LoadDual { addr, .. } if addr.rn == Reg::PC => "LDRD (literal)",
+            Self::LoadDual { .. } => "LDRD (immediate)",
+            Self::StoreDual { .. } => "STRD (immediate)",
             Self::LoadMultiple(Multiple { before: false, .. }) => "LDM, LDMIA, LDMFD",
+            Self::LoadMultiple(Multiple { before: true, .. }) => "LDMDB, LDMEA",
             Self::StoreMultiple(Multiple { before: true, .. }) => "STMDB, STMFD",
+            Self::StoreMultiple(Multiple { before: false, .. }) => "STM, STMIA, STMEA",
+            Self::TableBranch { .. } => "TBB, TBH",
             Self::B { .. } => "B",
             Self::Bl { .. } => "BL",
             Self::Bx { .. } => "BX, BXNS",
+            Self::Blx { .. } => "BLX, BLXNS",
+            Self::Cbz { .. } => "CBNZ, CBZ",
             Self::It { .. } => "IT",
             _ => return None,
         })
     }
 }
 
+/// The name of a single load of `access` at `addr`.
+fn load_name(access: Access, addr: Address) -> &'static str {
+    let names = match (access.width, access.signed) {
+        (Width::W32, _) => ["LDR (literal)", "LDR (register)", "LDR (immediate)"],
+        (Width::W8, false) => ["LDRB (literal)", "LDRB (register)", "LDRB (immediate)"],
+        (Width::W16, false) => ["LDRH (literal)", "LDRH (register)", "LDRH (immediate)"],
+        (Width::W8, true) => ["LDRSB (literal)", "LDRSB (register)", "LDRSB (immediate)"],
+        (Width::W16, true) => ["LDRSH (literal)", "LDRSH (register)", "LDRSH (immediate)"],
+    };
+    match addr.offset {
+        _ if addr.rn == Reg::PC => names[0],
+        Offset::Reg { .. } => names[1],
+        Offset::Imm(_) => names[2],
+    }
+}
+
+/// The name of a single store of `access` at `addr`.
+fn store_name(access: Access, addr: Address) -> &'static str {
+    let names = match access.width {
+        Width::W32 => ["STR (register)", "STR (immediate)"],
+        Width::W8 => ["STRB (register)", "STRB (immediate)"],
+        Width::W16 => ["STRH (register)", "STRH (immediate)"],
+    };
+    match addr.offset {
+        Offset::Reg { .. } => names[0],
+        Offset::Imm(_) => names[1],
+    }
+}
+
+/// The name of a long multiply.
+const fn long_name(op: LongMulOp) -> Option<&'static str> {
+    Some(match op {
+        LongMulOp::Smull => "SMULL",
+        LongMulOp::Umull => "UMULL",
+        LongMulOp::Smlal => "SMLAL",
+        LongMulOp::Umlal => "UMLAL",
+        _ => return None,
+    })
+}
+
+/// The name of a bit or byte operation.
+const fn bits_name(op: BitsOp) -> &'static str {
+    match op {
+        BitsOp::Clz => "CLZ",
+        BitsOp::Rbit => "RBIT",
+        BitsOp::Rev => "REV",
+        BitsOp::Rev16 => "REV16",
+        BitsOp::Revsh => "REVSH",
+    }
+}
+
+impl Extend {
+    /// The name of an extend of a byte or a halfword (not `*XTB16`).
+    fn described(self) -> &'static str {
+        match (
+            self.signed,
+            self.from == ExtendFrom::Half,
+            self.rn.is_some(),
+        ) {
+            (false, false, false) => "UXTB",
+            (false, true, false) => "UXTH",
+            (true, false, false) => "SXTB",
+            (true, true, false) => "SXTH",
+            (false, false, true) => "UXTAB",
+            (false, true, true) => "UXTAH",
+            (true, false, true) => "SXTAB",
+            (true, true, true) => "SXTAH",
+        }
+    }
+}
+
 impl DataProc {
-    /// The DDI0553 name of the data processing instruction, if described.
-    fn described(self) -> Option<&'static str> {
-        Some(match (self.op, self.op2) {
-            (DpOp::Add, Operand::Imm { .. }) if self.rn == Reg::SP => "ADD (SP plus immediate)",
-            (DpOp::Add, Operand::Imm { .. }) => "ADD (immediate)",
-            (DpOp::Add, Operand::Reg(rm, _)) if self.rn != Reg::SP && rm != Reg::SP => {
-                "ADD (register)"
-            }
-            (DpOp::Cmn, Operand::Imm { .. }) => "CMN (immediate)",
-            (DpOp::Cmp, Operand::Imm { .. }) => "CMP (immediate)",
-            (DpOp::Mov, Operand::Imm { .. }) => "MOV (immediate)",
-            (DpOp::Mov, Operand::Reg(..)) => "MOV (register)",
-            _ => return None,
-        })
+    /// The DDI0553 name of the data processing instruction.
+    fn described(self) -> &'static str {
+        let sp = self.rn == Reg::SP;
+        match (self.op, self.op2) {
+            (DpOp::Add, Operand::Imm { .. }) if sp => "ADD (SP plus immediate)",
+            (DpOp::Add, Operand::Reg(rm, _)) if sp || rm == Reg::SP => "ADD (SP plus register)",
+            (DpOp::Sub, Operand::Imm { .. }) if sp => "SUB (SP minus immediate)",
+            (DpOp::Sub, Operand::Reg(..)) if sp => "SUB (SP minus register)",
+            // The decoder gives the form to MOV alone, as Thumb has it [DDI0553 rB.z §C2.4.121 p.747].
+            (_, Operand::RegShifted { .. }) => "MOV, MOVS (register-shifted register)",
+            (op, Operand::Imm { .. }) => immediate_name(op),
+            (op, Operand::Reg(..)) => register_name(op),
+        }
+    }
+}
+
+/// The name of a data processing instruction of an immediate.
+const fn immediate_name(op: DpOp) -> &'static str {
+    match op {
+        DpOp::Add => "ADD (immediate)",
+        DpOp::And => "AND (immediate)",
+        DpOp::Bic => "BIC (immediate)",
+        DpOp::Orr => "ORR (immediate)",
+        DpOp::Orn => "ORN (immediate)",
+        DpOp::Eor => "EOR (immediate)",
+        DpOp::Mov => "MOV (immediate)",
+        DpOp::Mvn => "MVN (immediate)",
+        DpOp::Tst => "TST (immediate)",
+        DpOp::Teq => "TEQ (immediate)",
+        DpOp::Adc => "ADC (immediate)",
+        DpOp::Sub => "SUB (immediate)",
+        DpOp::Sbc => "SBC (immediate)",
+        DpOp::Rsb => "RSB (immediate)",
+        DpOp::Cmp => "CMP (immediate)",
+        DpOp::Cmn => "CMN (immediate)",
+    }
+}
+
+/// The name of a data processing instruction of a register shifted by an immediate.
+const fn register_name(op: DpOp) -> &'static str {
+    match op {
+        DpOp::Add => "ADD (register)",
+        DpOp::And => "AND (register)",
+        DpOp::Bic => "BIC (register)",
+        DpOp::Orr => "ORR (register)",
+        DpOp::Orn => "ORN (register)",
+        DpOp::Eor => "EOR (register)",
+        DpOp::Mov => "MOV (register)",
+        DpOp::Mvn => "MVN (register)",
+        DpOp::Tst => "TST (register)",
+        DpOp::Teq => "TEQ (register)",
+        DpOp::Adc => "ADC (register)",
+        DpOp::Sub => "SUB (register)",
+        DpOp::Sbc => "SBC (register)",
+        DpOp::Rsb => "RSB (register)",
+        DpOp::Cmp => "CMP (register)",
+        DpOp::Cmn => "CMN (register)",
     }
 }

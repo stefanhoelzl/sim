@@ -8,7 +8,6 @@
 mod conformance;
 mod core;
 mod desc;
-mod described;
 mod elf;
 mod ir;
 mod memory;

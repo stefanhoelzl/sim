@@ -57,7 +57,8 @@ instructions, SVC, and the other hints.
 - **The machine on either executor (L10):** `sim_model_cortex_m::testing::cpu_only_on<E: Executor<Armv8m>>(elf,
   executor: E)`, with `cpu_only(elf)` kept as the interpreter's (testing.rs:38). The model crate gets a
   dev-dependency on `sim-engine` for the benchmark tests, and `examples/bench.rs` an `--executor translator`
-  option for the speed numbers.
+  option for the speed numbers, behind the feature `translator` (off). The interpreter's run keeps the library's
+  `cpu_only`, so the speed check measures the binary of before.
 
 ## The Emitter (crate interface)
 Feature 2's interface, with the items its note moved here, and the changes the new instructions need:
@@ -75,11 +76,13 @@ Feature 2's interface, with the items its note moved here, and the changes the n
 - `x.state(slot)` for Q (SMLAxy) and the other slots an emitter reads or writes beyond the registers and flags.
 - **The divides:** guards before `div` and `idiv`, which trap (#DE) where Arm gives a result: a divisor of 0 gives 0,
   and `0x8000_0000 / -1` gives `0x8000_0000` [§C2.4.177 p.841].
-- **The shifter**, replacing feature 2's `shifted` and `shifted_flags` (emit.rs:92-200): an Arm shift by an
-  immediate or by a register, with its carry. The amount by a register is Rs[7:0]. Where the flags aren't read it
-  uses BMI2's `shlx`, `shrx`, `sarx`, and `rorx` for an immediate ROR; ROR by a register goes through the
-  flag-clobbering scope. Amounts of 32 or more follow the pseudocode, which x86's masked counts don't. At a masked
-  count of 0, x86 leaves its flags alone, so N and Z come from a `test`.
+- **The shifters:** feature 2's `shifted` stays for a shift by an immediate without flags (BMI2's `shlx`,
+  `shrx`, `sarx`, `rorx`). A shift by an immediate whose flags are read goes through the logic instructions' path:
+  N and Z from the result, the shifter's carry bit stored into C with `bt` and `setc` (`Carry::Stored`), the one
+  mechanism for an immediate shift's carry; feature 2's `shifted_flags` is deleted. A new `shifted_by_register`
+  shifts by Rs[7:0] in the flag-clobbering scope: x86 masks its count to five bits and has no flag-free test of
+  amounts of 32 or more, so the code tests the amount itself and follows the pseudocode there. At a masked count of
+  0, x86 leaves its flags alone, so N and Z come from a `test`.
 
 ## The block code
 - **TBB and TBH:** each is a load and an indirect branch, through feature 2's indirect exit.
@@ -103,7 +106,8 @@ benchmarks' cycles are the check.
 
 ## Tests that decide "done"
 - The new instructions' L1 vectors on the translator, as one-instruction blocks: all that pass on today's
-  interpreter pass. The test asserts at least one vector per described instruction.
+  interpreter pass. The test asserts at least one vector per described instruction, but BKPT and NOP, which the
+  vector files have none of (exempted by name).
 - **The benchmarks** (the `bench` class, `tests/benchmarks/`): each benchmark runs twice, under `cpu_only_on` with
   the interpreter and with the translator. The two runs compare the output, `r0`, the cycles of each trigger and of
   the end, the core state, and the RAM. The self-checks stay as they are. The interpreter's run keeps printing the
@@ -157,5 +161,95 @@ Added: the descriptions, emitters, effects, and costs of the instructions above;
 `RunEnd::Breakpoint`, `Raise::Breakpoint`, and their resolution in `CortexM`; `testing::cpu_only_on`; the
 `--executor` option of `examples/bench.rs`; the new `Unpredictable` cases; the flag-clobbering scope; the divide
 guards; the benchmarks on the translator; the tests. Replaced: the word-only `x.load` and `x.store` by the
-width-taking ones; `shifted` and `shifted_flags` by the shifter; `load_multiple`'s signature. Deleted: the
+width-taking ones; `shifted_flags` by the logic instructions' path with `Carry::Stored`; `load_multiple`'s
+signature (a `Base`). Beside `shifted`: `shifted_by_register`. Deleted: the
 description IR, as above (R80).
+
+## Deviations
+What the code does beyond this note, decided while it was written or by the diff read:
+- **Immediate and register shifters side by side** (above): the immediate one keeps the flag-free BMI2 forms; the
+  register one runs in the flag-clobbering scope, since x86 has no flag-free test of amounts of 32 or more.
+- **A logic instruction or a register shift without S** computes in the flag-clobbering scope (`cmp`, `test`, the
+  logic operation itself), not with flag-free forms; the live flags are stored first.
+- **`Carry::Stored`**, a flag kind beside `Constant(bool)`: the shifter's carry of a logic instruction or MOVS,
+  stored with `bt` and `setc` before the operation sets N and Z.
+- **UDF ends its block** (`Mark::EndsBlock`), so the flags are stored before its raise and nothing after it is
+  compiled. Effects carry one `Mark` (`Dsp`, `Unconditional`, `EndsBlock`) rather than three booleans.
+- **BKPT and NOP have no L1 vectors**: the L1 test exempts them from "at least one vector per described
+  instruction"; their unit tests and the benchmarks cover them.
+- **LDRD and STRD with writeback into a transfer register** are the case `BaseIsTransfer`, which the M33 executes
+  [100230 r1p0-08 §C.11 p.126-127], so a loaded base takes the loaded value, a stored base is stored with its initial
+  value and then written back. Today's decoder raises UNDEFINSTR there.
+- **LDRD (literal) at an address that isn't a multiple of 4** [DDI0553 rB.z §C2.4.86 p.686] is the case
+  `UnalignedLdrdLiteral`, known when the block is translated. 100230 doesn't name it; the M33 table executes it
+  as described, as today's interpreter and the L1 vectors of Unicorn and QEMU do (one of its CONSTRAINED
+  UNPREDICTABLE behaviors), the real M33's behavior queued in specs/hardware/capture-queue.md. A unit test resolves
+  it as UNDEFINSTR through a table of its own, so both resolutions are tested.
+- **The unprivileged loads and stores** (LDRT and the others, SEE LDRT [DDI0553 rB.z §C2.4.78 p.667]) decode as
+  UNDEFINED until feature 4 describes them, as the memory hints do, rather than as their offset forms.
+- **A register the decoding rejects as SP or the pc** is checked and converted in one step, `not_sp_or_pc` (or
+  `not_pc` where SP is allowed), so no decoding converts a register it has checked before.
+- **RdHi = RdLo of a long multiply** is the named case `SameRdLoRdHi`, UNDEFINSTR after the condition test
+  [100230 r1p0-08 §C.11 p.127]; the register forms of the loads with Rn 15 decode as the literal forms, the more
+  specific instruction.
+- **CMP and CMN of a register and ADD (SP plus register)** have their own code (`alu::compare`, `add_second`).
+
+## Measured
+Host instructions per guest cycle of each benchmark on the translator, two ways (AMD Ryzen 7 7840U, rustc 1.99.0).
+
+In the bench window, the lead's `./x bench` with the adapter pointed at the translator: the emulation thread's
+instructions between the benchmark's two triggers, so compiles before the first trigger and process start are out; QEMU
+and Unicorn from bench/reference/reference.json (2026-11-25, this machine), each divided by our guest cycles; the
+interpreter measured the same way. 3.22 to 4.26 on the translator, against QEMU's 5.26 to 24.73, Unicorn's 10.47 to
+92.31, and the interpreter's 134.7 to 300.9: 38 to 89 times fewer than the interpreter.
+
+| Benchmark | Translator | QEMU | Unicorn | Interpreter |
+|---|---|---|---|---|
+| coremark | 3.61 | 9.05 | 28.54 | 192.7 |
+| aha-mont64 | 3.39 | 5.26 | 10.47 | 300.9 |
+| crc32 | 3.81 | 13.41 | 35.01 | 155.4 |
+| cubic | 3.84 | 13.19 | 29.32 | 254.1 |
+| edn | 4.26 | 6.82 | 22.98 | 192.7 |
+| huffbench | 3.22 | 12.00 | 33.31 | 202.3 |
+| matmult-int | 3.76 | 5.90 | 48.67 | 179.1 |
+| minver | 3.65 | 15.25 | 35.44 | 240.7 |
+| nbody | 3.70 | 11.01 | 26.38 | 258.6 |
+| nettle-aes | 4.03 | 10.72 | 23.71 | 195.5 |
+| nettle-sha256 | 3.31 | 5.76 | 35.07 | 195.3 |
+| nsichneu | 3.79 | 24.73 | 19.21 | 204.7 |
+| picojpeg | 3.72 | 8.44 | 54.82 | 215.3 |
+| qrduino | 3.56 | 15.29 | 28.47 | 232.8 |
+| sglib-combined | 3.92 | 12.61 | 45.14 | 195.4 |
+| slre | 4.12 | 12.39 | 46.17 | 214.5 |
+| st | 3.72 | 9.54 | 21.50 | 279.5 |
+| statemate | 3.51 | 9.32 | 92.31 | 134.7 |
+| ud | 3.55 | 8.41 | 34.81 | 194.0 |
+| wikisort | 4.25 | 11.85 | 54.76 | 232.3 |
+
+The whole process, process start, ELF load, and every compile included: `./x perf stat -e instructions:u` of
+`examples/bench.rs --executor translator`, built with `--features translator`, over the run's guest cycles in all,
+the interpreter the same way for comparison (2026-11-27). 4.00 to 6.66 on the translator, 135 to 301 on the
+interpreter.
+
+| Benchmark | Translator | Interpreter |
+|---|---|---|
+| coremark | 5.83 | 194 |
+| aha-mont64 | 4.06 | 301 |
+| crc32 | 4.14 | 155 |
+| cubic | 6.03 | 255 |
+| edn | 4.93 | 193 |
+| huffbench | 4.00 | 202 |
+| matmult-int | 4.12 | 179 |
+| minver | 4.67 | 241 |
+| nbody | 4.48 | 259 |
+| nettle-aes | 5.03 | 196 |
+| nettle-sha256 | 4.84 | 196 |
+| nsichneu | 6.66 | 209 |
+| picojpeg | 4.94 | 216 |
+| qrduino | 5.93 | 234 |
+| sglib-combined | 5.23 | 196 |
+| slre | 5.20 | 215 |
+| st | 4.79 | 280 |
+| statemate | 4.54 | 135 |
+| ud | 4.21 | 194 |
+| wikisort | 5.37 | 232 |

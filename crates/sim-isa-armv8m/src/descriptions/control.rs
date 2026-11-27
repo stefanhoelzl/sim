@@ -1,0 +1,256 @@
+//! Branches beside feature 1's B, BL, BX, and IT: BLX (register), CBZ and CBNZ, TBB and TBH; and the hints and
+//! others: NOP, BKPT, UDF. Without the Security Extension the PE is never Secure, so BLXNS is UNDEFINED.
+
+#![expect(
+    clippy::many_single_char_names,
+    reason = "the registers are the pseudocode's d, n, m, a, t; the emitter is x"
+)]
+
+use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
+use sim::memory::{Align, Width};
+
+use super::helpers::{LR, low, not_sp_or_pc};
+use crate::translate::{Effects, Emitter, Extend, Interworking, Mark};
+use crate::{Armv8m, CostClass, Exception, Unpredictable};
+
+/// BLX, BLXNS.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Blx {
+    m: RegNotPc,
+}
+
+/// BLX, BLXNS [DDI0553 rB.z §C2.4.27 p.581]
+#[instruction(isa = Armv8m)]
+impl Blx {
+    /// The target copied before LR takes the next instruction's address with bit 0 set; then `BLXWritePC`, whose
+    /// bit 0 is EPSR.T [DDI0553 rB.z §E2.1.31 p.1937].
+    fn emit(&self, x: &mut Emitter) {
+        let m = x.reg(self.m.into());
+        let target = x.owned(m);
+        let next = x.pc().wrapping_add(2) | 1;
+        let lr = x.target(LR);
+        x86!(x; mov Rd(lr.id()), next.cast_signed());
+        x.write(LR, lr);
+        x.branch_indirect(target, Interworking::Bx);
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            writes_pc: true,
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Branch
+    }
+
+    #[encoding(0b010001111, Rm[4], NS[1], z[2])]
+    fn t1(Rm: u32, NS: u32, z: u32) -> Decoded<Self> {
+        let _ = z;
+        if NS == 1 {
+            return Err(Decode::Undefined);
+        }
+        let [m] = not_sp_or_pc([Rm])?;
+        Ok(Self { m })
+    }
+}
+
+/// CBNZ, CBZ.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Cbz {
+    n: RegNotPc,
+    imm32: u32,
+    nonzero: bool,
+}
+
+/// CBNZ, CBZ [DDI0553 rB.z §C2.4.31 p.588]
+#[instruction(isa = Armv8m)]
+impl Cbz {
+    /// A branch where the register is zero (CBZ) or isn't (CBNZ), else the next instruction: a direct exit each.
+    fn emit(&self, x: &mut Emitter) {
+        let target = x.pc().wrapping_add(4).wrapping_add(self.imm32);
+        let n = x.reg(self.n.into());
+        x.if_zero(n, !self.nonzero, |x| x.branch(target));
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            writes_pc: true,
+            in_it_block: Some(Unpredictable::CompareBranchInItBlock),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Branch
+    }
+
+    #[encoding(0b1011, op[1], 0b0, i[1], 0b1, imm5[5], Rn[3])]
+    fn t1(op: u32, i: u32, imm5: u32, Rn: u32) -> Decoded<Self> {
+        Ok(Self {
+            n: low(Rn),
+            imm32: i << 6 | imm5 << 1,
+            nonzero: op == 1,
+        })
+    }
+}
+
+/// TBB, TBH.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Tbb {
+    n: Reg,
+    m: RegNotPc,
+    halfwords: bool,
+}
+
+/// TBB, TBH [DDI0553 rB.z §C2.4.249 p.957]
+#[instruction(isa = Armv8m)]
+impl Tbb {
+    /// The table's entry at `R[n] + R[m]` (a byte) or `R[n] + 2 * R[m]` (a halfword), zero-extended, then
+    /// `BranchWritePC(PC + 2 * entry)`, PC the instruction's address plus 4.
+    fn emit(&self, x: &mut Emitter) {
+        let (base, index) = (x.reg(self.n), x.reg(self.m.into()));
+        let a = x.owned(base);
+        let (b, i, r) = (base.id(), index.id(), a.id());
+        let width = if self.halfwords {
+            x86!(x; lea Rd(r), [Rq(b) + Rq(i) * 2]);
+            Width::W16
+        } else {
+            x86!(x; lea Rd(r), [Rq(b) + Rq(i)]);
+            Width::W8
+        };
+        x.free(index);
+        let entry = x.load(width, Extend::Zero, Align::Any, a);
+        let pc = x.pc().wrapping_add(4).cast_signed();
+        x86!(x; lea Rd(entry.id()), [Rq(entry.id()) * 2 + pc]);
+        x.branch_indirect(entry, Interworking::No);
+    }
+
+    fn effects(&self) -> Effects {
+        Effects {
+            memory: true,
+            writes_pc: true,
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::TableBranch
+    }
+
+    /// `n` 13 and `m IN {13,15}` are UNPREDICTABLE.
+    #[encoding(0b111010001101, Rn[4], z[8], 0b000, H[1], Rm[4])]
+    fn t1(Rn: u32, z: u32, H: u32, Rm: u32) -> Decoded<Self> {
+        let _ = z;
+        if Rn == 13 {
+            return Err(Decode::Unpredictable);
+        }
+        let [m] = not_sp_or_pc([Rm])?;
+        Ok(Self {
+            n: Reg::new(Rn),
+            m,
+            halfwords: H == 1,
+        })
+    }
+}
+
+/// NOP.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Nop;
+
+/// NOP [DDI0553 rB.z §C2.4.130 p.770]
+#[instruction(isa = Armv8m)]
+impl Nop {
+    /// Nothing but its cycles.
+    fn emit(&self, x: &mut Emitter) {
+        let _ = x;
+    }
+
+    fn effects(&self) -> Effects {
+        Effects::default()
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Hint
+    }
+
+    #[encoding(0b1011111100000000)]
+    fn t1() -> Decoded<Self> {
+        Ok(Self)
+    }
+
+    #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, 0b00000000)]
+    fn t2(z1: u32, z2: u32, z3: u32) -> Decoded<Self> {
+        let _ = (z1, z2, z3);
+        Ok(Self)
+    }
+}
+
+/// BKPT.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bkpt;
+
+/// BKPT [DDI0553 rB.z §C2.4.25 p.579]
+#[instruction(isa = Armv8m)]
+impl Bkpt {
+    /// The run ends at the BKPT, for the core model to halt or raise `DebugMonitor` or `HardFault`.
+    fn emit(&self, x: &mut Emitter) {
+        x.breakpoint();
+    }
+
+    /// Unconditional, inside an IT block too, and the block's end.
+    fn effects(&self) -> Effects {
+        Effects {
+            mark: Some(Mark::Unconditional),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Exception
+    }
+
+    #[encoding(0b10111110, imm8[8])]
+    fn t1(imm8: u32) -> Decoded<Self> {
+        let _ = imm8;
+        Ok(Self)
+    }
+}
+
+/// UDF.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Udf;
+
+/// UDF [DDI0553 rB.z §C2.4.259 p.971]
+#[instruction(isa = Armv8m)]
+impl Udf {
+    /// UNDEFINSTR where its condition passes.
+    fn emit(&self, x: &mut Emitter) {
+        x.raise(Exception::UndefInstr);
+    }
+
+    /// The block's end: where it raises, it leaves the block, the flags before it in their words.
+    fn effects(&self) -> Effects {
+        Effects {
+            mark: Some(Mark::EndsBlock),
+            ..Effects::default()
+        }
+    }
+
+    fn cost(&self) -> CostClass {
+        CostClass::Exception
+    }
+
+    #[encoding(0b11011110, imm8[8])]
+    fn t1(imm8: u32) -> Decoded<Self> {
+        let _ = imm8;
+        Ok(Self)
+    }
+
+    #[encoding(0b111101111111, imm4[4], 0b1010, imm12[12])]
+    fn t2(imm4: u32, imm12: u32) -> Decoded<Self> {
+        let _ = (imm4, imm12);
+        Ok(Self)
+    }
+}

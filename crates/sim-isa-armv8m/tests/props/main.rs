@@ -52,7 +52,14 @@ fn core(hw1: u16, hw2: u16, itstate: u32) -> Core<Armv8m> {
     state.set_pc(CODE);
     let priority_bits = PriorityBits::new(4).unwrap();
     Core {
-        isa: Armv8m::new(Armv8mConfig { priority_bits }, |_| Cycles1::ONE).unwrap(),
+        isa: Armv8m::new(
+            Armv8mConfig {
+                priority_bits,
+                dsp: true,
+            },
+            |_| Cycles1::ONE,
+        )
+        .unwrap(),
         state,
         address_space,
         budget: CycleBudget::new(CycleAt::new(1)),

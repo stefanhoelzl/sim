@@ -3,9 +3,12 @@
 //! sets. The test class `bench`, in the release profile, outside coverage and outside `./x check`.
 //!
 //! Each test runs its ELF to the benchmark's start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end
-//! (`BKPT #0`), resuming past each trigger as a debugger does, within twice the benchmark's measured cycles; it prints
-//! the cycles between the triggers. The verdict is the benchmark's own: `r0` = 1, which the port sets from Embench's
-//! `verify_benchmark`, and for `CoreMark` the lines of `bench/firmware/coremark-port/expected.txt` in its output.
+//! (`BKPT #0`), resuming past each trigger as a debugger does, within twice the benchmark's measured cycles, on the
+//! interpreter, which prints the cycles between the triggers, and on the translator, which gives the same output,
+//! `r0`, cycles at each trigger and at the end, core state, and memory
+//! (specs/planned/handler-tier/benchmark-instructions.md). The verdict is the benchmark's own: `r0` = 1, which the port
+//! sets from Embench's `verify_benchmark`, and for `CoreMark` the lines of `bench/firmware/coremark-port/expected.txt`
+//! in its output.
 
 #![expect(
     clippy::unwrap_used,
@@ -16,11 +19,13 @@
 
 use std::path::PathBuf;
 
+use sim::Executor;
 use sim::memory::{Align, Width};
 use sim::time::Instant;
+use sim_engine::Translator;
 use sim_engine_interpreter::Interpreter;
 use sim_isa_armv8m::{Armv8m, Armv8mSlot as S};
-use sim_model_cortex_m::testing::cpu_only;
+use sim_model_cortex_m::testing::cpu_only_on;
 use sim_model_cortex_m::{CortexM, StopReason};
 
 /// The picoseconds of a cycle at 160 MHz, the CPU-only machine's clock: 10^12 / (160 * 10^6) = 6 250, exact.
@@ -46,8 +51,15 @@ struct Run {
     between_triggers: u64,
 }
 
+/// What a run on one executor leaves: its output, the cycles at each trigger and at the end, and the core.
+struct Ended<E: Executor<Armv8m>> {
+    out: String,
+    cycles: [u64; 3],
+    core: CortexM<E>,
+}
+
 /// Runs to the next stop within `end`, which must be a halt at `BKPT #imm`; returns its cycle count.
-fn halt_at(core: &mut CortexM<Interpreter<Armv8m>>, end: Instant, imm: u32, name: &str) -> u64 {
+fn halt_at<E: Executor<Armv8m>>(core: &mut CortexM<E>, end: Instant, imm: u32, name: &str) -> u64 {
     core.run_until(end);
     let stop = core
         .stop()
@@ -70,16 +82,16 @@ fn halt_at(core: &mut CortexM<Interpreter<Armv8m>>, end: Instant, imm: u32, name
     core.cycles().get()
 }
 
-/// Runs the benchmark `name` to its end within twice `measured` cycles, through its two triggers; checks `r0` = 1.
-fn run(name: &str, measured: u64) -> Run {
+/// Runs the benchmark `name` on `executor` to its end within twice `measured` cycles, through its two triggers.
+fn run_on<E: Executor<Armv8m>>(name: &str, measured: u64, executor: E) -> Ended<E> {
     let elf = std::fs::read(elf_dir().join(format!("{name}.elf"))).unwrap();
-    let (mut core, image) = cpu_only(&elf).unwrap();
+    let (mut core, image) = cpu_only_on(&elf, executor).unwrap();
     let end = Instant::from_ps(2 * measured * PS_PER_CYCLE);
     let start = halt_at(&mut core, end, 1, name);
     core.resume(core.state().pc() + 2).unwrap();
     let stop = halt_at(&mut core, end, 2, name);
     core.resume(core.state().pc() + 2).unwrap();
-    halt_at(&mut core, end, 0, name);
+    let last = halt_at(&mut core, end, 0, name);
     let base = image.symbol("bench_out").unwrap();
     let space = core.address_space();
     let len = space
@@ -95,19 +107,46 @@ fn run(name: &str, measured: u64) -> Run {
             u8::try_from(byte).unwrap()
         })
         .collect();
-    let out = String::from_utf8(bytes).unwrap();
+    Ended {
+        out: String::from_utf8(bytes).unwrap(),
+        cycles: [start, stop, last],
+        core,
+    }
+}
+
+/// Runs the benchmark `name` to its end within twice `measured` cycles, through its two triggers, on the
+/// interpreter, and checks `r0` = 1; then on the translator, which gives the same output, the same cycles at each
+/// trigger and at the end, and the same core state and memory.
+fn run(name: &str, measured: u64) -> Run {
+    let interpreted = run_on(name, measured, Interpreter::new());
+    let [start, stop, last] = interpreted.cycles;
     let between_triggers = stop - start;
-    println!(
-        "{name}: {between_triggers} cycles between the triggers, {} in all",
-        core.cycles().get()
-    );
+    println!("{name}: {between_triggers} cycles between the triggers, {last} in all");
+    let (out, core) = (&interpreted.out, &interpreted.core);
     assert_eq!(
         core.state()[S::R0],
         1,
         "{name}: r0, its verdict; its output:\n{out}"
     );
+    let translated = run_on(name, measured, Translator::new().unwrap());
+    assert_eq!(&translated.out, out, "{name}: the translator's output");
+    assert_eq!(
+        translated.cycles, interpreted.cycles,
+        "{name}: the translator's cycles at the triggers and the end"
+    );
+    let (ours, theirs) = (translated.core.state().words(), core.state().words());
+    let first = (0..ours.len()).find(|&i| ours[i] != theirs[i]);
+    assert_eq!(
+        first.map(|i| (i, ours[i], theirs[i])),
+        None,
+        "{name}: the translator's first state word that differs, its value, and the interpreter's"
+    );
+    assert!(
+        translated.core.address_space() == core.address_space(),
+        "{name}: the translator's memory differs from the interpreter's"
+    );
     Run {
-        out,
+        out: interpreted.out,
         between_triggers,
     }
 }

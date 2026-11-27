@@ -1,6 +1,6 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
-Status: in progress (R74, R75, R76, R80): features 1 and 2 done; redesigned by R76. Builds on
+Status: in progress (R74, R75, R76, R80): features 1 to 3 done; redesigned by R76. Builds on
 [cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](spikes/direct.md),
 [spikes/descriptions.md](spikes/descriptions.md).
 
@@ -64,7 +64,7 @@ code; a per-block register map.
 |---|---|---|---|
 | 1 | [The description language](descriptions.md): `#[instruction]`, `#[encoding]`, the decode tables, sixteen instructions; also the description IR, which R76 drops | the conformance cases and the sixteen instructions' L1 vectors on the reference evaluator | done |
 | 2 | [The translator core](translator.md): `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | done |
-| 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers; the description IR deleted (R80) | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors | |
+| 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers; the description IR deleted (R80) | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors || done |
 | 4 | The rest of the instructions, by class: data processing, multiply and divide, the DSP extension, loads and stores, branches, system, and hints | each class's L1 vectors | |
 | 5 | The switch: `CortexM` runs the translator; the interpreter, the old decoders and lowering, and `sim::ir` deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
 
@@ -88,3 +88,13 @@ discussion and the unsupervised run (R77) included; one author, 11.1 h wall cloc
 phases, two fix rounds), and two reads, 0.4 h. `./x gate` 60 s. 4 489 lines of product code, 2 026 of tests; the
 sixteen instructions' L1 vectors pass on the translator as one-instruction blocks, the lockstep and slicing properties
 pass, and valgrind's memcheck (`--smc-check=all`) finds no error in the engine's tests (the properties with 8 cases).
+
+Feature 3, the translator's first numbers (benchmark-instructions.md, "Measured"): 3.22 to 4.26 host instructions per
+guest cycle on CoreMark and the 19 Embench kernels in the bench window (QEMU 5.26 to 24.73, Unicorn 10.47 to 92.31),
+4.00 to 6.66 with compile and process start included (the interpreter 135 to 301), each benchmark's output, `r0`,
+cycles, core state, and memory the same on both.
+
+Feature 3, from 2026-11-27 11:49 to 14:36 UTC (tools/session-timing.py): lead 2.8 h wall clock; one author, 2.8 h
+wall clock and 1.9 h of tools and model (two phases, the R80 deletion, one fix round), and the diff read, 0.2 h;
+the design read ran before the window. `./x gate` 46 s. 105 instructions (183 encodings) described and translated;
+product code +5 894 / -5 830 lines and tests +1 625 / -3 162, the description IR's deletion included.

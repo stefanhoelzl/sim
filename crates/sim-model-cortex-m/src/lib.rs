@@ -5,6 +5,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod breakpoints;
 pub mod costs;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -101,6 +103,9 @@ impl<E: Executor<Armv8m>> CortexM<E> {
     pub fn new(config: CortexMConfig, address_space: AddressSpace, executor: E) -> Self {
         let isa_config = Armv8mConfig {
             priority_bits: PRIORITY_BITS,
+            // The U585's M33 has the DSP extension [100230 r1p0-08 §C.1 p.121]
+            // (specs/hardware/cortex-m33/ref/u585-core-config.md).
+            dsp: true,
         };
         #[expect(
             clippy::expect_used,
@@ -141,7 +146,8 @@ impl<E: Executor<Armv8m>> CortexM<E> {
             if end == RunEnd::BudgetSpent {
                 return self.now();
             }
-            if self.stop_if(stopped(end, &self.core.state)) {
+            let reason = resolved(end, &mut self.core.state);
+            if self.stop_if(reason) {
                 return t;
             }
         }
@@ -207,14 +213,34 @@ impl<E: Executor<Armv8m>> CortexM<E> {
     }
 }
 
+/// Why a run that ended with `end`, not by the budget, stops the core, a breakpoint resolved first; `None` while it
+/// runs on. One function for every executor, not one per `CortexM<E>`.
+fn resolved(end: RunEnd, state: &mut CoreState<Armv8mSlot>) -> Option<StopReason> {
+    if matches!(end, RunEnd::Breakpoint { .. }) {
+        breakpoint(state);
+    }
+    stopped(end, state)
+}
+
 /// Why a run that ended with `end`, not by the budget, stops the core; `None` while it runs on.
 fn stopped(end: RunEnd, state: &CoreState<Armv8mSlot>) -> Option<StopReason> {
     match end {
-        RunEnd::BudgetSpent | RunEnd::Sync => reason(state),
+        RunEnd::BudgetSpent | RunEnd::Sync | RunEnd::Breakpoint { .. } => reason(state),
         RunEnd::Fault { fault, .. } => Some(
             Armv8m::exception_for(fault)
                 .map_or(StopReason::Unsupported(fault), StopReason::Exception),
         ),
+    }
+}
+
+/// The state after a breakpoint instruction, at its address, as the core resolves it: with halting debug enabled the
+/// core halts at it [DDI0553 rB.z §B13.4.4 p.334]; without, it can neither halt nor raise `DebugMonitor` (no SCS,
+/// `DEMCR.MON_EN` 0 from reset) and escalates to `HardFault`, DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
+fn breakpoint(state: &mut CoreState<Armv8mSlot>) {
+    if state[S::HaltingDebug] & 1 == 1 {
+        state[S::ExecutionState] = ExecutionState::Halted.into();
+    } else {
+        state[S::Exception] = Exception::DebugEvent.into();
     }
 }
 

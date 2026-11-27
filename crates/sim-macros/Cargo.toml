@@ -1,6 +1,6 @@
 [package]
 name = "sim-macros"
-description = "The macros of instruction descriptions: #[derive(CoreState)], #[instruction], #[encoding], and #[ir], which translate a description into the const IR of sim::desc."
+description = "The macros of instruction descriptions: #[instruction] and #[encoding], which give an instruction its decode tables' entry and its translator lowerings, and x86!, the emitters' assembly."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

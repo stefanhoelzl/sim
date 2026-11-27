@@ -12,7 +12,7 @@
 //! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot, PriorityBits};
 //!
 //! let priority_bits = PriorityBits::Four;
-//! let isa = Armv8m::new(Armv8mConfig { priority_bits }, |_| Cycles1::ONE)?;
+//! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
 //! // MOVS r0, #42; ADDS r0, #1
 //! let code = [0x202A_u16, 0x3001].iter().flat_map(|h| h.to_le_bytes()).collect();
 //! let mut builder = AddressSpaceBuilder::new();
@@ -105,12 +105,15 @@ impl From<PriorityBits> for u8 {
     }
 }
 
-/// The options of the architecture this ISA implements. The DSP extension is always present; the FPU, the Security
-/// Extension, and the MPU come with their features.
+/// The options of the architecture this ISA implements. The FPU, the Security Extension, and the MPU come with their
+/// features.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Armv8mConfig {
     /// The implemented priority bits, which BASEPRI keeps.
     pub priority_bits: PriorityBits,
+    /// Whether the DSP extension is present: without it, its encodings are UNDEFINED [DDI0553 rB.z §C1.3.3 p.463
+    /// RPCJZ]. The translator reads it; the interpreter runs the extension whatever it says.
+    pub dsp: bool,
 }
 
 /// The Armv8-M instruction set with its options and the cycles of its cost classes.
@@ -123,6 +126,8 @@ pub struct Armv8m {
     cap: usize,
     /// What the core does in each UNPREDICTABLE case, which the translator writes.
     resolutions: Resolutions,
+    /// Whether the DSP extension is present, which the translator reads.
+    dsp: bool,
 }
 
 impl Armv8m {
@@ -141,6 +146,7 @@ impl Armv8m {
             basepri_mask: (0xFF >> unimplemented) << unimplemented,
             cap: translate::BLOCK_CAP,
             resolutions: unpredictable::undefined,
+            dsp: config.dsp,
         })
     }
 
@@ -269,7 +275,30 @@ fn fetch(code: &impl Code, pc: u32, itstate: ItState) -> Result<Decoded, Fault> 
 #[doc(hidden)]
 #[must_use]
 pub fn described_by_todays_decoder(hw1: u16, hw2: Option<u16>) -> Option<&'static str> {
-    decode::decode(hw1, hw2, ItState::new(0)).described()
+    match (decode::decode(hw1, hw2, ItState::new(0)), hw2) {
+        // NOP T1 and T2 [DDI0553 rB.z §C2.4.130 p.770]; the other hints and PLD, PLI are NOPs too today.
+        (Instr::Hint(instr::Hint::Nop), None) if hw1 == 0xBF00 => Some("NOP"),
+        (Instr::Hint(instr::Hint::Nop), Some(hw2))
+            if hw1 & 0xFFF0 == 0xF3A0 && hw2 & 0xD7FF == 0x8000 =>
+        {
+            Some("NOP")
+        }
+        // UDF T1 and T2 [DDI0553 rB.z §C2.4.259 p.971]; an UNDEFINED or UNPREDICTABLE encoding is `Undefined` too.
+        (Instr::Undefined, None) if hw1 & 0xFF00 == 0xDE00 => Some("UDF"),
+        (Instr::Undefined, Some(hw2)) if hw1 & 0xFFF0 == 0xF7F0 && hw2 & 0xF000 == 0xA000 => {
+            Some("UDF")
+        }
+        // LDRT and the other unprivileged loads and stores (P, U 1 and W 0 of a T4 or T3 form, SEE LDRT
+        // [DDI0553 rB.z §C2.4.78 p.667]): not described, the tables decode them as UNDEFINED.
+        (Instr::Load { .. } | Instr::Store { .. }, Some(hw2))
+            if hw1 & 0xFE80 == 0xF800 && hw1 & 0xF != 0xF && hw2 & 0x0F00 == 0x0E00 =>
+        {
+            None
+        }
+        // BKPT [DDI0553 rB.z §C2.4.25 p.579], which has no L1 vector either.
+        (Instr::Bkpt, _) => Some("BKPT"),
+        (instr, _) => instr.described(),
+    }
 }
 
 /// What decoding depends on: the pc, ITSTATE, and EPSR.T.

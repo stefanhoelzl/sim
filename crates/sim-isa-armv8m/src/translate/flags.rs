@@ -49,6 +49,11 @@ pub(crate) enum Carry {
     Unchanged,
     /// CF of the flag setter's code.
     FromHost,
+    /// A constant: the carry of a modified immediate [DDI0553 rB.z §E2.1.399 p.2078].
+    Constant(bool),
+    /// The flag setter's code stores it in its state word (`setc`): the carry of a shifted operand, which the
+    /// logic operation after it would overwrite in CF.
+    Stored,
 }
 
 /// What a flag setter writes, and from where.
@@ -58,6 +63,11 @@ pub(crate) enum FlagKind {
     Add,
     /// N, Z, C, V of a `sub` or `cmp`: CF is NOT C.
     Sub,
+    /// N, Z, C, V of an `adc`: the setter puts C into CF first (ADC [DDI0553 rB.z §C2.4.1 p.528]).
+    AddCarryIn,
+    /// N, Z, C, V of an `sbb`: the setter puts NOT C into CF first, and CF is NOT C after it (SBC, x - y - NOT C
+    /// [DDI0553 rB.z §C2.4.174 p.835]).
+    SubCarryIn,
     /// N and Z from SF and ZF, C by `carry`; V keeps its value.
     Logic {
         /// Where C comes from.
@@ -69,13 +79,11 @@ impl FlagKind {
     /// The flags it writes.
     const fn written(self) -> Flags {
         match self {
-            Self::Add | Self::Sub => Flags::ALL,
-            Self::Logic {
-                carry: Carry::FromHost,
-            } => Flags::N.or(Flags::Z).or(Flags::C),
+            Self::Add | Self::Sub | Self::AddCarryIn | Self::SubCarryIn => Flags::ALL,
             Self::Logic {
                 carry: Carry::Unchanged,
             } => Flags::N.or(Flags::Z),
+            Self::Logic { .. } => Flags::N.or(Flags::Z).or(Flags::C),
         }
     }
 }
@@ -166,8 +174,46 @@ impl Emitter {
     /// it, the flags the kind keeps go to their words.
     pub(crate) fn set_flags(&mut self, kind: FlagKind, f: impl FnOnce(&mut FlagScope<'_>)) {
         self.before_flags(kind);
+        match kind {
+            FlagKind::AddCarryIn => self.carry_in(false),
+            FlagKind::SubCarryIn => self.carry_in(true),
+            _ => {}
+        }
         f(&mut FlagScope(self));
         self.after_flags(kind);
+    }
+
+    /// The scope where `x86!` may write an instruction that changes the host flags but no Arm flag (`lzcnt`, `div`,
+    /// `idiv`, `test` and `jz`, `ror` by `cl`, the logic and the subtraction of an instruction that sets no flag).
+    /// Before it, the flags only in EFLAGS go to their words, as before a memory access.
+    pub(crate) fn clobbers_flags(&mut self, f: impl FnOnce(&mut FlagScope<'_>)) {
+        self.clobber();
+        f(&mut FlagScope(self));
+    }
+
+    /// [`Emitter::clobbers_flags`] with C in CF first, or NOT C if `inverted`: an ADC or SBC that sets no flag.
+    pub(crate) fn clobbers_flags_with_carry(
+        &mut self,
+        inverted: bool,
+        f: impl FnOnce(&mut FlagScope<'_>),
+    ) {
+        self.clobber();
+        self.carry_in(inverted);
+        f(&mut FlagScope(self));
+    }
+
+    /// C into CF, or NOT C if `inverted`, from wherever C is: no code if CF holds it already.
+    fn carry_in(&mut self, inverted: bool) {
+        self.note_reads(Flags::C);
+        let at = self.flag_word(2);
+        match self.flags.loc[2] {
+            Loc::Host | Loc::Both if self.flags.inverted == inverted => {}
+            Loc::Host | Loc::Both => asm!(self; cmc),
+            Loc::Mem if inverted => asm!(self ; bt DWORD [r14 + at], 0 ; cmc),
+            Loc::Mem => asm!(self; bt DWORD [r14 + at], 0),
+            Loc::Const(c) if c == inverted => asm!(self; clc),
+            Loc::Const(_) => asm!(self; stc),
+        }
     }
 
     /// The constant flags of a move of a constant: N and Z, and C unless `c` is `None`; V kept. No code.
@@ -204,8 +250,17 @@ impl Emitter {
                 self.flags.loc[i] = Loc::Mem;
             }
         }
-        if written.contains(Flags::C) {
-            self.flags.inverted = kind == FlagKind::Sub;
+        match kind {
+            FlagKind::Logic {
+                carry: Carry::Constant(c),
+            } => self.flags.loc[2] = Loc::Const(c),
+            FlagKind::Logic {
+                carry: Carry::Stored,
+            } => self.flags.loc[2] = Loc::Mem,
+            _ if written.contains(Flags::C) => {
+                self.flags.inverted = matches!(kind, FlagKind::Sub | FlagKind::SubCarryIn);
+            }
+            _ => {}
         }
     }
 

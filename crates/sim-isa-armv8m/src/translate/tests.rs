@@ -48,7 +48,14 @@ fn layout() -> Layout {
 
 fn isa() -> Armv8m {
     let priority_bits = PriorityBits::Four;
-    Armv8m::new(Armv8mConfig { priority_bits }, |_| Cycles1::ONE).unwrap()
+    Armv8m::new(
+        Armv8mConfig {
+            priority_bits,
+            dsp: true,
+        },
+        |_| Cycles1::ONE,
+    )
+    .unwrap()
 }
 
 /// The code of the block at the start of `code`, in Thumb state outside an IT block.
@@ -221,7 +228,7 @@ fn each_emitter_does_what_its_effects_say_with_only_a_ram() {
 }
 
 /// The case of the instance at `name` in an IT block whatever else it does: IT, MOV without a shift (MOV T2 with
-/// op and imm5 0), B T1 and T3; and inside but the last, every write of the pc (DDI0553 rB.z §C2.4).
+/// op and imm5 0), B T1 and T3, CBZ and CBNZ; and inside but the last, every write of the pc (DDI0553 rB.z §C2.4).
 fn misplaced(name: &str, effects: Effects, last: bool) -> Option<Unpredictable> {
     let word =
         u32::from_str_radix(name.rsplit("0x").next().unwrap_or_default(), 16).unwrap_or_default();
@@ -231,6 +238,8 @@ fn misplaced(name: &str, effects: Effects, last: bool) -> Option<Unpredictable> 
         Some(Unpredictable::UnshiftedMovInItBlock)
     } else if name.starts_with("B T1") || name.starts_with("B T3") {
         Some(Unpredictable::ConditionalBranchInItBlock)
+    } else if name.starts_with("CBNZ, CBZ ") {
+        Some(Unpredictable::CompareBranchInItBlock)
     } else {
         (!last && effects.writes_pc).then_some(Unpredictable::PcWriteInItBlock)
     }
@@ -307,7 +316,7 @@ fn a_misplaced_instruction_in_an_it_block_has_the_case_of_its_place() {
         }
     }
     // Every case an instance can have; `Encoding` has none, and `UnalignedPcLoad` is known only at run time.
-    assert_eq!(seen.len(), 8, "{seen:?}");
+    assert_eq!(seen.len(), 10, "{seen:?}");
 }
 
 /// With no flag read after it, no emitter writes a flag.
@@ -358,7 +367,7 @@ fn a_condition_of_al_runs_its_body() {
 fn a_store_of_rax_at_rdx_swaps_them() {
     let mut x = emitter_in(ram_only());
     let (rax, _, rdx) = (x.scratch(), x.scratch(), x.scratch());
-    x.store(sim::memory::Align::Any, rdx, rax);
+    x.store(sim::memory::Width::W32, sim::memory::Align::Any, rdx, rax);
     let code = x.into_out().finish().unwrap().code;
     let ram = ram_only().regions[0];
     let (base, last, host) = (ram.base.wrapping_neg().cast_signed(), 0xFFC, ram.host);

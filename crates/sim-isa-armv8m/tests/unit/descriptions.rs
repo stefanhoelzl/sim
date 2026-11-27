@@ -1,6 +1,6 @@
 //! The descriptions' decode tables against a linear match over all their patterns, the most specific pattern
-//! winning, with no ties: every 16-bit halfword, and every first halfword of the 32-bit space with a sample of second
-//! halfwords. And the sixteen instructions with their 42 encodings.
+//! winning, with no ties between instructions: every 16-bit halfword, and every first halfword of the 32-bit space
+//! with a sample of second halfwords. And the described instructions with their encodings.
 
 use sim::desc::__private::Pattern;
 use sim::desc::Decode::{Undefined, Unpredictable};
@@ -24,8 +24,10 @@ fn encodings() -> Vec<(&'static str, &'static str, Pattern)> {
         .collect()
 }
 
-/// The linear match of `insn` of `bits` bits: the instruction and encoding of the most specific matching pattern,
-/// and whether another matching pattern fixes as many bits.
+/// The linear match of `insn` of `bits` bits: the instruction and encoding of the most specific matching pattern, the
+/// first in the order of the entries, and whether another instruction's matching pattern fixes as many bits. Two
+/// encodings of one instruction may tie where one decodes the other's words as it does: ADD (SP plus register) T2's
+/// Rm 13 is a SEE of T1, the same instance [DDI0553 rB.z §C2.4.4 p.534].
 fn linear(
     all: &[(&'static str, &'static str, Pattern)],
     insn: u32,
@@ -40,7 +42,17 @@ fn linear(
         let fixed = pattern.mask().count_ones();
         match best {
             Some((f, _)) if f > fixed => {}
-            Some((f, _)) if f == fixed => tie = true,
+            Some((f, (first, _))) if f == fixed && first != instruction => tie = true,
+            Some((f, (_, first))) if f == fixed => {
+                // The one tie within an instruction: T2 of Rm 13, `0b010001001:1101:101`, and T1.
+                let pair = [first, encoding];
+                assert!(
+                    instruction == "ADD (SP plus register)"
+                        && (pair == ["T1", "T2"] || pair == ["T2", "T1"])
+                        && insn == 0x44ED,
+                    "{instruction} {pair:?} tie at {insn:#x}"
+                );
+            }
             _ => {
                 best = Some((fixed, (instruction, encoding)));
                 tie = false;
@@ -50,34 +62,35 @@ fn linear(
     (best.map(|(_, found)| found), tie)
 }
 
+/// Feature 1's sixteen instructions, among the 105 the benchmarks need (benchmark-instructions.md, "Scope"), and
+/// their 183 encodings.
 #[test]
-fn the_sixteen_instructions_have_their_42_encodings() {
+fn the_described_instructions_have_their_encodings() {
     let names: Vec<_> = Armv8m::INSTRUCTIONS.iter().map(|i| i.name()).collect();
-    assert_eq!(
-        names,
-        [
-            "ADD (immediate)",
-            "ADD (SP plus immediate)",
-            "ADD (register)",
-            "CMN (immediate)",
-            "CMP (immediate)",
-            "MOV (immediate)",
-            "MOV (register)",
-            "MUL",
-            "LDR (immediate)",
-            "STR (immediate)",
-            "LDM, LDMIA, LDMFD",
-            "STMDB, STMFD",
-            "B",
-            "BL",
-            "BX, BXNS",
-            "IT",
-        ]
-    );
+    for name in [
+        "ADD (immediate)",
+        "ADD (SP plus immediate)",
+        "ADD (register)",
+        "CMN (immediate)",
+        "CMP (immediate)",
+        "MOV (immediate)",
+        "MOV (register)",
+        "MUL",
+        "LDR (immediate)",
+        "STR (immediate)",
+        "LDM, LDMIA, LDMFD",
+        "STMDB, STMFD",
+        "B",
+        "BL",
+        "BX, BXNS",
+        "IT",
+    ] {
+        assert!(names.contains(&name), "{name}");
+    }
     let all = encodings();
-    assert_eq!(all.len(), 42);
-    assert_eq!(all.iter().filter(|(_, _, p)| p.bits() == 16).count(), 22);
-    assert_eq!(TABLES.instructions().len(), 16);
+    assert_eq!(all.len(), 183);
+    assert_eq!(all.iter().filter(|(_, _, p)| p.bits() == 16).count(), 68);
+    assert_eq!(TABLES.instructions().len(), 105);
 }
 
 #[test]
@@ -92,11 +105,20 @@ fn the_16_bit_table_is_the_linear_match_on_every_halfword() {
 }
 
 /// Every first halfword of the 32-bit space with every 61st second halfword, and all of them for every 769th first
-/// halfword, so that the test stays within nextest's limit.
+/// halfword, so that the test stays within nextest's limit: the linear match of each first halfword runs over the
+/// 32-bit patterns that halfword matches.
 #[test]
 fn the_32_bit_tables_are_the_linear_match_on_a_sample() {
     let all = encodings();
     for hw1 in WIDE_FIRST..=u16::MAX {
+        let high = u32::from(hw1) << 16;
+        let all: Vec<_> = all
+            .iter()
+            .copied()
+            .filter(|(_, _, p)| {
+                p.bits() == 32 && high & p.mask() & 0xFFFF_0000 == p.value() & 0xFFFF_0000
+            })
+            .collect();
         let step = if hw1.is_multiple_of(769) { 1 } else { 61 };
         for hw2 in (0..=u16::MAX).step_by(step) {
             let insn = u32::from(hw1) << 16 | u32::from(hw2);
@@ -127,7 +149,6 @@ const CASES: &[(&[u16], Decode)] = &[
     (&[0xF841, 0x2A04], Undefined),     // STR (immediate) T4, P and W 0
     (&[0xE89F, 0x0006], Unpredictable), // LDM T2 from the pc
     (&[0xE90F, 0x0006], Unpredictable), // STMDB T1 to the pc
-    (&[0xF8DF, 0x2004], Undefined),     // LDR (immediate) T3 from the pc: a SEE of LDR (literal)
     (&[0xF101, 0x1200], Unpredictable), // ADD (immediate) T3 of an UNPREDICTABLE constant
     (&[0xF101, 0x0F01], Unpredictable), // ADD (immediate) T3 to the pc without S
     (&[0xF201, 0x0F01], Unpredictable), // ADD (immediate) T4 to the pc
@@ -148,7 +169,6 @@ const CASES: &[(&[u16], Decode)] = &[
     (&[0xFB01, 0xFF02], Unpredictable), // MUL T2 to the pc
     (&[0xFB0F, 0xF102], Unpredictable), // MUL T2 of the pc
     (&[0xFB01, 0xF10F], Unpredictable), // MUL T2 by the pc
-    (&[0xF85F, 0x2C04], Undefined),     // LDR (immediate) T4 from the pc: a SEE of LDR (literal)
     (&[0xF8CF, 0x2004], Undefined),     // STR (immediate) T3 to the pc
     (&[0xF8C1, 0xF004], Unpredictable), // STR (immediate) T3 of the pc
     (&[0xF84F, 0x2C04], Undefined),     // STR (immediate) T4 to the pc

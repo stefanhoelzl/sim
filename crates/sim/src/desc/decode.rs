@@ -7,10 +7,7 @@
 //! the second halfword its encodings fix. In every entry the most specific pattern wins: the one with the most fixed
 //! bits.
 
-use super::ir::{Builder, Ir, Node};
-use super::isa::Isa;
-use super::ops;
-use super::value::IrType;
+use core::marker::PhantomData;
 
 /// Why an encoding doesn't decode to an instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,23 +16,6 @@ pub enum Decode {
     Undefined,
     /// UNPREDICTABLE.
     Unpredictable,
-}
-
-impl Decode {
-    /// The built-in operation that runs through the ISA's `step` in place of an instruction this result rejects:
-    /// for `Undefined` a raise of [`Isa::UNDEFINED`], for `Unpredictable` an unpredictable report.
-    #[must_use]
-    pub fn operation<I: Isa>(self) -> Vec<Node> {
-        let mut b = Builder::new();
-        match self {
-            Self::Undefined => {
-                let kind = ops::lit::<I::Exception>(&mut b, I::UNDEFINED.to_word());
-                ops::raise(&mut b, kind);
-            }
-            Self::Unpredictable => ops::unpredictable(&mut b),
-        }
-        b.nodes().to_vec()
-    }
 }
 
 /// What a decode function gives: the instruction, or why there is none.
@@ -81,9 +61,6 @@ impl Pattern {
     }
 }
 
-/// The most argument words of a record.
-pub const MAX_ARGS: usize = 8;
-
 /// One encoding of an instruction: its name, its pattern, and its decode wrapper.
 #[derive(Debug)]
 pub struct Encoding<I: 'static> {
@@ -128,26 +105,22 @@ impl<I> Encoding<I> {
     }
 }
 
-/// An instruction of an ISA, type-erased: its name, its operation, and its encodings.
+/// An instruction of the ISA `I`, type-erased: its name and its encodings.
 #[derive(Debug)]
 pub struct InstructionEntry<I: 'static> {
     name: &'static str,
-    operation: Ir<I, (), ()>,
     encodings: &'static [Encoding<I>],
+    isa: PhantomData<fn() -> I>,
 }
 
 impl<I> InstructionEntry<I> {
-    /// The instruction `name` with its `operation` and its `encodings`.
+    /// The instruction `name` with its `encodings`.
     #[must_use]
-    pub const fn new(
-        name: &'static str,
-        operation: Ir<I, (), ()>,
-        encodings: &'static [Encoding<I>],
-    ) -> Self {
+    pub const fn new(name: &'static str, encodings: &'static [Encoding<I>]) -> Self {
         Self {
             name,
-            operation,
             encodings,
+            isa: PhantomData,
         }
     }
 
@@ -157,12 +130,6 @@ impl<I> InstructionEntry<I> {
         self.name
     }
 
-    /// The operation, as the IR argument of the ISA's `step`.
-    #[must_use]
-    pub const fn operation(&self) -> Ir<I, (), ()> {
-        self.operation
-    }
-
     /// The encodings.
     #[must_use]
     pub const fn encodings(&self) -> &'static [Encoding<I>] {
@@ -170,11 +137,10 @@ impl<I> InstructionEntry<I> {
     }
 }
 
-/// One instance: its instruction, its argument words (the fields its operation reads), and its length in bytes.
+/// One instance: its instruction and its length in bytes.
 #[derive(Debug)]
 pub struct Record<I: 'static> {
     entry: &'static InstructionEntry<I>,
-    args: [u32; MAX_ARGS],
     length: u32,
 }
 
@@ -187,30 +153,16 @@ impl<I> Clone for Record<I> {
 impl<I> Copy for Record<I> {}
 
 impl<I> Record<I> {
-    /// The instance of `entry` with `args`, `length` bytes long.
+    /// The instance of `entry`, `length` bytes long.
     #[must_use]
-    pub const fn new(
-        entry: &'static InstructionEntry<I>,
-        args: [u32; MAX_ARGS],
-        length: u32,
-    ) -> Self {
-        Self {
-            entry,
-            args,
-            length,
-        }
+    pub const fn new(entry: &'static InstructionEntry<I>, length: u32) -> Self {
+        Self { entry, length }
     }
 
     /// The instruction.
     #[must_use]
     pub const fn entry(&self) -> &'static InstructionEntry<I> {
         self.entry
-    }
-
-    /// The argument words.
-    #[must_use]
-    pub const fn args(&self) -> &[u32; MAX_ARGS] {
-        &self.args
     }
 
     /// The length in bytes, 2 or 4.

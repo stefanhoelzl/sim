@@ -1,8 +1,8 @@
-//! Memory accesses: the inline fast path into the largest read-write region (the RAM), the cold path into the largest
-//! read-only one (the flash) for loads, and the slow-path call into the address space for the rest and for every
-//! fault. Before an access, the flags and ITSTATE go to their state words, so a fault leaves the state as before the
-//! instruction; the access clobbers every scratch register. A load of several words stages them on the stack until
-//! the last access, so no register is written before it.
+//! Memory accesses of a byte, a halfword, or a word: the inline fast path into the largest read-write region (the
+//! RAM), the cold path into the largest read-only one (the flash) for loads, and the slow-path call into the address
+//! space for the rest and for every fault. Before an access, the flags and ITSTATE go to their state words, so a
+//! fault leaves the state as before the instruction; the access clobbers every scratch register. A load of several
+//! words stages them on the stack until the last access, so no register is written before it.
 
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::desc::RegNotPc;
@@ -16,6 +16,26 @@ use crate::{Armv8mSlot, Exception, Resolution, Unpredictable};
 /// The bytes of the stack frame a load of several words stages them in: 16 words keep the stack aligned.
 const STAGE: i32 = 64;
 
+/// How a load of a byte or a halfword fills the word: `ZeroExtend` or `SignExtend` [DDI0553 rB.z §E2.1.417 p.2085,
+/// §E2.1.382 p.2074].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Extend {
+    /// With zeros.
+    Zero,
+    /// With the top bit.
+    Sign,
+}
+
+/// The address of a load of several words: a register plus an offset, or a constant (a literal's,
+/// `Align(PC, 4)` plus or minus its offset).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Base {
+    /// The register's value plus the offset.
+    Reg(RegNotPc, i32),
+    /// The address.
+    Address(u32),
+}
+
 /// The cold path of an access, written after the block's code.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Cold {
@@ -24,6 +44,8 @@ pub(crate) enum Cold {
         cold: DynamicLabel,
         slow: DynamicLabel,
         back: DynamicLabel,
+        width: Width,
+        extend: Extend,
         align: Align,
         fault: FaultExit,
     },
@@ -31,6 +53,7 @@ pub(crate) enum Cold {
     Store {
         cold: DynamicLabel,
         back: DynamicLabel,
+        width: Width,
         align: Align,
         fault: FaultExit,
     },
@@ -42,6 +65,11 @@ pub(crate) enum Cold {
         site: Site,
         next_it: u8,
     },
+}
+
+/// The bytes of `width`, as an `i32`.
+fn bytes(width: Width) -> i32 {
+    width.bytes().cast_signed()
 }
 
 impl Emitter {
@@ -71,30 +99,49 @@ impl Emitter {
         self.flags.forget_host();
     }
 
-    /// `lea ecx, [rax - base]; cmp ecx, len - 4; ja label`: ecx the word's offset in `region`, else to `label`.
-    fn check(&mut self, region: RegionLayout, label: DynamicLabel) {
+    /// `lea ecx, [rax - base]; cmp ecx, len - bytes; ja label`: ecx the access's offset in `region`, its last byte
+    /// inside it, else to `label`.
+    fn check(&mut self, region: RegionLayout, width: Width, label: DynamicLabel) {
         let (base, last) = (
             region.base.wrapping_neg().cast_signed(),
-            (region.len - 4).cast_signed(),
+            (region.len - width.bytes()).cast_signed(),
         );
         asm!(self ; lea ecx, [rax + base] ; cmp ecx, last ; ja =>label);
     }
 
-    /// The word at the address in eax into eax; `align` checked first.
-    fn load_word(&mut self, align: Align) {
+    /// `eax` from the region's bytes at `[rdx + rcx]`, `width` wide, filled as `extend` says.
+    fn read_host(&mut self, width: Width, extend: Extend) {
+        match (width, extend) {
+            (Width::W8, Extend::Zero) => asm!(self; movzx eax, BYTE [rdx + rcx]),
+            (Width::W8, Extend::Sign) => asm!(self; movsx eax, BYTE [rdx + rcx]),
+            (Width::W16, Extend::Zero) => asm!(self; movzx eax, WORD [rdx + rcx]),
+            (Width::W16, Extend::Sign) => asm!(self; movsx eax, WORD [rdx + rcx]),
+            (Width::W32, _) => asm!(self; mov eax, DWORD [rdx + rcx]),
+        }
+    }
+
+    /// Jumps to `label` unless the address in eax is aligned to `width`, if `align` asks for it.
+    fn check_alignment(&mut self, width: Width, align: Align, label: DynamicLabel) {
+        if align == Align::Natural && width != Width::W8 {
+            let low = bytes(width) - 1;
+            asm!(self ; test eax, low ; jnz =>label);
+        }
+    }
+
+    /// The value of `width` at the address in eax into eax, filled as `extend` says; `align` checked first.
+    fn load_value(&mut self, width: Width, extend: Extend, align: Align) {
         let asm = self.out.asm();
         let (cold, slow, back) = (
             asm.new_dynamic_label(),
             asm.new_dynamic_label(),
             asm.new_dynamic_label(),
         );
-        if align == Align::Natural {
-            asm!(self ; test eax, 3 ; jnz =>slow);
-        }
+        self.check_alignment(width, align, slow);
         if let Some(ram) = self.region(Access::ReadWrite) {
-            self.check(ram, cold);
+            self.check(ram, width, cold);
             let host = ram.host;
-            asm!(self ; mov rdx, QWORD [r15 + host] ; mov eax, DWORD [rdx + rcx]);
+            asm!(self; mov rdx, QWORD [r15 + host]);
+            self.read_host(width, extend);
         } else {
             asm!(self; jmp =>cold);
         }
@@ -104,25 +151,28 @@ impl Emitter {
             cold,
             slow,
             back,
+            width,
+            extend,
             align,
             fault,
         });
     }
 
-    /// The word at the address in `addr`, in rax, the only scratch register in use after it.
-    pub(crate) fn load(&mut self, align: Align, addr: Rd) -> Rd {
+    /// The value of `width` at the address in `addr`, filled as `extend` says, in rax, the only scratch register in
+    /// use after it.
+    pub(crate) fn load(&mut self, width: Width, extend: Extend, align: Align, addr: Rd) -> Rd {
         self.before_access();
         if addr.0 != HostReg::Rax {
             asm!(self; mov eax, Rd(addr.id()));
         }
-        self.load_word(align);
+        self.load_value(width, extend, align);
         let data = Rd(HostReg::Rax);
         self.after_access(true);
         data
     }
 
-    /// Stores the word in `value` at the address in `addr`; no scratch register is in use after it.
-    pub(crate) fn store(&mut self, align: Align, addr: Rd, value: Rd) {
+    /// Stores the low `width` bytes of `value` at the address in `addr`; no scratch register is in use after it.
+    pub(crate) fn store(&mut self, width: Width, align: Align, addr: Rd, value: Rd) {
         self.before_access();
         let (a, d) = (addr.0, value.0);
         if a == HostReg::Rdx && d == HostReg::Rax {
@@ -137,13 +187,16 @@ impl Emitter {
         }
         let asm = self.out.asm();
         let (cold, back) = (asm.new_dynamic_label(), asm.new_dynamic_label());
-        if align == Align::Natural {
-            asm!(self ; test eax, 3 ; jnz =>cold);
-        }
+        self.check_alignment(width, align, cold);
         if let Some(ram) = self.region(Access::ReadWrite) {
-            self.check(ram, cold);
+            self.check(ram, width, cold);
             let host = ram.host;
-            asm!(self ; mov rax, QWORD [r15 + host] ; mov DWORD [rax + rcx], edx);
+            asm!(self; mov rax, QWORD [r15 + host]);
+            match width {
+                Width::W8 => asm!(self; mov BYTE [rax + rcx], dl),
+                Width::W16 => asm!(self; mov WORD [rax + rcx], dx),
+                Width::W32 => asm!(self; mov DWORD [rax + rcx], edx),
+            }
         } else {
             asm!(self; jmp =>cold);
         }
@@ -152,23 +205,33 @@ impl Emitter {
         self.cold.push(Cold::Store {
             cold,
             back,
+            width,
             align,
             fault,
         });
         self.after_access(false);
     }
 
-    /// Loads the `count` words from the address in `base` on into the stage, every access before any register
-    /// write; [`Emitter::staged`] reads them, [`Emitter::unstage`] ends the stage.
-    pub(crate) fn load_multiple(&mut self, base: RegNotPc, count: u32) {
+    /// Loads the `count` words from `base` on into the stage, each aligned, every access before any register write;
+    /// [`Emitter::staged`] reads them, [`Emitter::unstage`] ends the stage.
+    pub(crate) fn load_multiple(&mut self, base: Base, count: u32) {
         self.before_access();
         asm!(self; lea rsp, [rsp - STAGE]);
         for k in 0..count {
-            let offset = (4 * k).cast_signed();
-            let b = self.reg(base.into());
-            asm!(self; lea eax, [Rq(b.id()) + offset]);
-            self.load_word(Align::Natural);
-            asm!(self; mov DWORD [rsp + offset], eax);
+            let at = (4 * k).cast_signed();
+            match base {
+                Base::Reg(n, offset) => {
+                    let b = self.reg(n.into());
+                    let offset = offset.wrapping_add(at);
+                    asm!(self; lea eax, [Rq(b.id()) + offset]);
+                }
+                Base::Address(address) => {
+                    let address = address.wrapping_add(4 * k).cast_signed();
+                    asm!(self; mov eax, address);
+                }
+            }
+            self.load_value(Width::W32, Extend::Zero, Align::Natural);
+            asm!(self; mov DWORD [rsp + at], eax);
             self.after_access(false);
         }
     }
@@ -214,31 +277,37 @@ impl Emitter {
                 cold,
                 slow,
                 back,
+                width,
+                extend,
                 align,
                 fault,
             } => {
                 asm!(self; =>cold);
                 if let Some(flash) = self.region(Access::ReadOnly) {
-                    self.check(flash, slow);
+                    self.check(flash, width, slow);
                     let host = flash.host;
-                    asm!(self
-                        ; mov rdx, QWORD [r15 + host]
-                        ; mov eax, DWORD [rdx + rcx]
-                        ; jmp =>back
-                    );
+                    asm!(self; mov rdx, QWORD [r15 + host]);
+                    self.read_host(width, extend);
+                    asm!(self; jmp =>back);
                 }
                 asm!(self; =>slow);
-                self.out.slow_load(Width::W32, align, fault);
+                self.out.slow_load(width, align, fault);
+                match (width, extend) {
+                    (Width::W8, Extend::Sign) => asm!(self; movsx eax, al),
+                    (Width::W16, Extend::Sign) => asm!(self; movsx eax, ax),
+                    _ => {}
+                }
                 asm!(self; jmp =>back);
             }
             Cold::Store {
                 cold,
                 back,
+                width,
                 align,
                 fault,
             } => {
                 asm!(self; =>cold);
-                self.out.slow_store(Width::W32, align, fault);
+                self.out.slow_store(width, align, fault);
                 asm!(self; jmp =>back);
             }
             Cold::UnalignedPcLoad {
