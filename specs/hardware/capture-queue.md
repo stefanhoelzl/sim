@@ -97,3 +97,7 @@ Questions only real silicon can settle; collected until a capture session is wor
     for a BusFault (CFSR, BFAR), a stall (DWT_CYCCNT around the access), the value read, and whether the write landed.
     Repeat for an AHB peripheral (GPIOA with GPIOAEN = 0) and with the access in the first PCLK cycle after the
     enable write. Model: reads 0, writes ignored, no bus error, no wait.
+15. LDRD (literal) from a pc whose bits 1:0 aren't 00 (DDI0553 §C2.4.86 p.686, CONSTRAINED UNPREDICTABLE; 100230
+    Appendix C names no outcome): the translator executes it, as Unicorn, QEMU (17 L1 vectors of ldst_lit and
+    LDRD_lit_T1) and today's interpreter do (handler-tier feature 3). Capture whether the M33 executes it or raises
+    UNDEFINSTR.
