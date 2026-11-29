@@ -1,8 +1,9 @@
 # Milestone: memory access, one path for load, store, and fetch
 
-Status: proposed (R83), not started; its features get their design notes one by one. Builds on
-[handler-tier](../handler-tier/README.md). Concept: [concept.md](concept.md). Evidence: the spikes in
-[spikes/](spikes/).
+Status: planning (R83); its features get their design notes one by one. Builds on
+[handler-tier](../handler-tier/README.md). Concept: [concept.md](concept.md), on the designs beside it:
+[pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
+[model-api.md](model-api.md), and [bench-board.md](bench-board.md). Evidence: the spikes in [spikes/](spikes/).
 
 ## Goal
 Every load, store, and fetch of the core takes one path: a master, a route of stages, a target. Translation
@@ -20,7 +21,7 @@ Done when:
 - a peripheral model's registers are a host page with an expiry shadow: inline reads, inline storage-only writes,
   guarded sites, the helper for the rest; a model's event lowers the deadline and the run stops at it;
 - code runs from RAM, and a write into translated code invalidates it through 16-byte code granules;
-- the bench board's synthetic peripherals ([bench-board.md](../../drafts/bench-board.md)), without `BenchCache` and `BenchDma`,
+- the bench board's synthetic peripherals ([bench-board.md](bench-board.md)), without `BenchCache` and `BenchDma`,
   and their firmware run, and the gate's speed check counts their slow paths against a recorded baseline;
 - every configuration that forces a shape off gives the same observations as the reference;
 - CoreMark and the 19 Embench kernels keep their guest cycles, and the L1 vectors and slicing still pass;
@@ -41,7 +42,7 @@ Proposed; each design note may split or merge them.
 |---|---|---|---|
 | 1 | Accesses and routes: the access, the attribute type, routes and stages without history, the page table; the RAM and flash shapes moved onto them | the L1 vectors, the benchmarks' self-checks and cycles, slicing | not started |
 | 2 | The helper convention and its answers; the one access helper; the flag-free region check | as 1; the answer kinds by unit tests | not started |
-| 3 | The model entry point: register pages, expiry shadows, handlers, the deadline from a model's events; inline reads, storage-only writes, guarded sites | the bench peripherals' behavior ([bench-board.md](../../drafts/bench-board.md)); every shape forced off | not started |
+| 3 | The model entry point: register pages, expiry shadows, handlers, the deadline from a model's events; inline reads, storage-only writes, guarded sites | the bench peripherals' behavior ([bench-board.md](bench-board.md)); every shape forced off | not started |
 | 4 | Code that changes: code granules, RAM code, invalidation at the next instruction boundary | self-modifying and RAM-loaded test firmware | not started |
 | 5 | The slow-path benchmark: the bench board's firmware in the speed check | the firmware's self-checks | not started |
 

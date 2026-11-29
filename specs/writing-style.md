@@ -26,13 +26,13 @@ file wins. Each rule names its check: (V) Vale, (G) another gate check, (R) the 
 - Architecture docs, crate rustdoc, process docs, user docs, and requirement texts describe the state on main:
   no dates, no item IDs, no "now", "new", or "no longer". Git history keeps the rest.
   (V for dates and item IDs, R)
-- No plans in `specs/architecture/` or `docs/`; what is signed off but not built is in `specs/planned/`. (R)
+- No plans in `specs/architecture/` or `docs/`; every design not built is in `specs/planned/`. (R)
 
 ## Kinds of doc
 | Kind | Where | Must contain |
 |---|---|---|
 | User doc | `docs/getting-started/`, `docs/guides/`, `docs/reference/`, `docs/concepts/` | one task, reference subject, or concept per page; steps with executable examples and their output; concepts at user level, linking to the design |
-| Design | `specs/architecture/` when it spans crates, the crate's rustdoc when it concerns one crate, `specs/planned/` when it is signed off but not built | the sections of the design template, from easy to complex; a planned design adds a status line, the item ID, the steps, and the user doc text |
+| Design | `specs/architecture/` when it spans crates, the crate's rustdoc when it concerns one crate, `specs/planned/` when it is not built | the sections of the design template, from easy to complex; a planned design adds a status line, the item ID, the steps, and the user doc text |
 | Requirements | `specs/hardware/stm32-periph/<peripheral>/spec.md` | one behavior per requirement in EARS, with its ID, metadata line, and citation |
 
 Process docs (`specs/process/`, skills, and agents) follow the design kind, with roles as the actors. Generated

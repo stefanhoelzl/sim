@@ -1,6 +1,6 @@
-# Draft: what "correct" means, and the targets (steps 2 and 3)
+# What "correct" means, and the targets (steps 2 and 3)
 
-Status: draft for discussion with the human. Built on `facts/` (chip, firmware, host, lessons). Numbers are Ir
+Status: planning. Built on `facts/` (chip, firmware, host, lessons). Numbers are Ir
 (callgrind instructions) on x86-64 Linux. Each target says whether it rests on a measurement, a derivation, or a
 guess.
 

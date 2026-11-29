@@ -1,9 +1,9 @@
-# Draft: the bench board, its bench peripherals, and the bench firmware
+# The bench board, its bench peripherals, and the bench firmware
 
-Status: draft for discussion with the human. The behavior here is independent of any model API. Spikes are
+Status: planning. The behavior here is independent of any model API. Spikes are
 throwaway, so each spike builds these peripherals in the form of the mechanism it measures; the firmware, the
 runner, and this behavior are what stays. The final models are built in the first feature. The patterns come from
-benchmarks.md.
+../benchmarks.md.
 
 ## 1. The board
 A Cortex-M33 core (the same core model as the STM32U585, with its NVIC, SysTick, MPU, and DWT), memories, and the

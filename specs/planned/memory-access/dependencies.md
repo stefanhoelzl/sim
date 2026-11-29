@@ -1,7 +1,7 @@
 # Dependencies: one mechanism for "something changed, who depends on it"
 
-Status: draft, round 2 of the overall design review (review/synthesis.md root causes A and D; types holes 1 to 4,
-12, 16; build-on-paper hole 1), not agreed, not measured as a whole. Replaces five mechanisms of the earlier drafts
+Status: planning, round 2 of the overall design review (review/synthesis.md root causes A and D; types holes 1 to 4,
+12, 16; build-on-paper hole 1), not measured as a whole. Replaces five mechanisms of the earlier drafts
 (guideline-check.md, "One mechanism per concept"). Built on facts/lessons.md ("Tracking and memoization", "Clocks"),
 advance.md, model-api.md, pipeline.md P3.
 
@@ -116,10 +116,10 @@ never by a `Drop` inside the registry's own notification loop.
 ## What it replaces
 | Earlier mechanism | Where | Now |
 |---|---|---|
-| write marks that expire served values | state-time.md S-5, ../planned/memory-access/concept.md (earlier ideas) idea 4 | the write mask, notified after the operation |
+| write marks that expire served values | state-time.md S-5, concept.md (earlier ideas) idea 4 | the write mask, notified after the operation |
 | clock and input writers that expire served values | state-time.md S-5 | clock and input sources |
 | access resolution's dependencies and their invalidation | pipeline.md P3 | compiled-unit dependents |
-| "observed" bits on outputs | ../planned/memory-access/concept.md (earlier ideas) idea 11 | interest inputs and the agenda of advance.md |
+| "observed" bits on outputs | concept.md (earlier ideas) idea 11 | interest inputs and the agenda of advance.md |
 | the engine's code-write invalidation | legacy engine | code-page sources with compiled-unit dependents |
 | legacy's cell-tracking recorder (`DIRTY`, `FRAME`, `SPILL`, frames per cell) | legacy `sim-types` `track` | the operation record: two masks per operation, at field granularity, no frames inside model code |
 | incremental-computation libraries | salsa, measured 10 to 25 times the hand-written mechanism (facts/lessons.md) | not used |

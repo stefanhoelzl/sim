@@ -25,11 +25,13 @@ class, and everything firmware observes is exact against that time model and det
     conflict lists
   - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
 - [backlog/](backlog/README.md): work no feature has taken, one file per milestone
-- [planned/](planned/): designs that are agreed but not built
+- [planned/](planned/README.md): every design not built, in planning until a feature builds it
   - [planned/handler-tier/](planned/handler-tier/README.md): the milestone in progress, the direct x86-64
     translator, with its decisions and spikes
-  - [planned/memory-access/](planned/memory-access/README.md): the proposed milestone of one access path for load,
-    store, and fetch, with its concept and the MMIO spikes
+  - [planned/memory-access/](planned/memory-access/README.md): the milestone of one access path for load, store,
+    and fetch: its concept, the pipeline, time, dependencies, the model API, the bench board, and the MMIO spikes
+  - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
+    means with the targets, and the benchmark list
   - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and
     tooling milestone
   - [planned/lean/](planned/lean/proposal.md): the lean process and tooling that replaced it (R65)
@@ -37,8 +39,6 @@ class, and everything firmware observes is exact against that time model and det
     benchmarks at 160 MHz (R66)
 - [decisions.md](decisions.md): every decision, R1 and on, and the current state
 - [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)
-- [drafts/](drafts/): designs explored and measured, not agreed: the model API, time, MMIO, the targets, the
-  workloads, and the bench board
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild (R44)
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines

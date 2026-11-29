@@ -1,7 +1,7 @@
 # Now: one source of truth for the current instant
 
-Status: draft, not agreed, not measured as a whole. Replaces three counters of the earlier drafts: the budget, the
-run's deadline, and the latency word (pipeline.md P7, state-time.md S-5 finding 14, ../planned/memory-access/concept.md (earlier ideas) idea 3 and hole
+Status: planning, not measured as a whole. Replaces three counters of the earlier drafts: the budget, the
+run's deadline, and the latency word (pipeline.md P7, state-time.md S-5 finding 14, concept.md (earlier ideas) idea 3 and hole
 H3) (guideline-check.md, "time"). Built on state-time.md T-1 (the world clock, R21, R23), R28 (the budget in a
 pinned register), advance.md (the agenda), and the mmio spike's decision to charge latency to the budget.
 
@@ -87,7 +87,7 @@ the same "now", read by the framework's timeline operations, never by model code
 | Earlier | Where | Now |
 |---|---|---|
 | the latency word in the frame, added by slow paths and read by the instant op | pipeline.md P7, state-time.md S-5 finding 14 | the budget charge |
-| "now" as `deadline - budget + offset` plus the latency word | ../planned/memory-access/concept.md (earlier ideas) idea 3 | `deadline - budget - rest` |
+| "now" as `deadline - budget + offset` plus the latency word | concept.md (earlier ideas) idea 3 | `deadline - budget - rest` |
 | the deadline as a field the run loop computes from a scan of models | legacy run loop, mmio and irq spikes | a view of the agenda's minimum |
 | the legacy `RunClock` with a run total and an inside-the-run position | legacy engine | one `CycleBudget` per run, the only writer of deadline and budget |
 

@@ -19,7 +19,7 @@ user docs are in `legacy/`, as reference only.
 | `specs/process/README.md` | the process: feature, milestone, the roles, the two reads, the gate |
 | `specs/architecture/` | the coding guidelines and the testing guidelines |
 | `specs/writing-style.md`, `specs/tooling-guidelines.md` | how to write every doc; the rules for the tools and `x` |
-| `specs/planned/` | the milestone files and the design notes |
+| `specs/planned/` | every design not built: the milestone files, their designs, and the design notes |
 | `specs/hardware/` | what the chip does: reference notes, peripheral requirement specs and their test plans |
 | `legacy/README.md` | the index of the previous implementation |
 | `specs/backlog/` | work no feature has taken, one file per milestone |

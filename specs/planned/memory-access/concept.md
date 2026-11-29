@@ -1,8 +1,8 @@
 # Memory access in the translated code
 
-Status: concept of the [memory-access milestone](README.md) (R83), not agreed as a design, not measured as a whole.
+Status: planning, the concept of the [memory-access milestone](README.md) (R83), not measured as a whole.
 Built on the direct x86-64 translator (R76, [handler-tier](../handler-tier/README.md)) and on the access model of
-[pipeline.md](../../drafts/pipeline.md), whose access resolution it makes concrete for x86-64. The concept before
+[pipeline.md](pipeline.md), whose access resolution it makes concrete for x86-64. The concept before
 R76 had ideas 1 to 11 and the review's holes H1 to H12; [where they went](#where-the-earlier-ideas-went) maps each to
 this file. The numbers come from the spikes in [spikes/](spikes/): [mmio.md](spikes/mmio.md),
 [irq.md](spikes/irq.md), and [e2-slowpath.md](spikes/e2-slowpath.md).
@@ -41,12 +41,12 @@ the core takes, at the deadline, or at a write to the code it runs.
   it (a remap, or the APB bridge copying a byte to every lane).
 - A stage tells translation what it contributes to an access: nothing, a static latency, a fault, or a call on every
   access. A stage's contribution can depend on its configuration fields; translation bakes them, and a write to one
-  re-resolves the units that baked it ([dependencies.md](../../drafts/dependencies.md)).
+  re-resolves the units that baked it ([dependencies.md](dependencies.md)).
 - The stages of this milestone keep no history: fixed wait states and the lane rule. Stages with history (caches, a
   read buffer, prefetch) plug into the same interface later; see [Deferred](#deferred).
 
 ## Targets and shapes
-Each access gets one of the five shapes of [pipeline.md](../../drafts/pipeline.md) (direct, inline, guarded, call,
+Each access gets one of the five shapes of [pipeline.md](pipeline.md) (direct, inline, guarded, call,
 generic). Every shape is exact; the shape changes cost, never an observation.
 
 | Target | Read | Write |
@@ -98,7 +98,7 @@ instruction either way.
 ## Code that changes
 - Code may run from any readable memory, RAM included. A fetch from a region the route doesn't allow to execute
   faults as the ISA says.
-- Translated code registers the code granules it came from as a dependency ([dependencies.md](../../drafts/dependencies.md)).
+- Translated code registers the code granules it came from as a dependency ([dependencies.md](dependencies.md)).
   A granule is 16 bytes, a framework constant: it changes host cost, never an observation, so it is no machine
   option. Why 16: the store test costs the same at any granule; a false invalidation needs data within 16 bytes of
   code; one granule is one U585 flash quad-word.
@@ -152,7 +152,7 @@ everything.
 
 ## Interrupts, the deadline, and the budget
 - The models are deterministic, so the instant of the next interrupt is known. The run's deadline is the agenda's
-  minimum ([advance.md](../../drafts/advance.md#what-ends-a-run-the-agenda)).
+  minimum ([advance.md](advance.md#what-ends-a-run-the-agenda)).
 - Only these move it earlier, and each tests for "interrupt due":
   - an access to a model, through the helper's answer;
   - the core's own instructions CPSIE, `MSR` to PRIMASK, BASEPRI, or FAULTMASK, and the exception return, through
@@ -166,7 +166,7 @@ everything.
 - **Exact stops:** a block's entry tests whether the deadline falls inside the block; only then a precise copy of the
   block runs, which stops at the exact instruction (backlog `A-exact-event-stops`, ideas `B-jit-segment-charge`).
 - **No spill:** the budget is in memory (R76 point 7), so a helper reads and lowers it in place; the spill and reload
-  around every call and the invariant `budget-spilled-around-calls` of [now.md](../../drafts/now.md) don't apply.
+  around every call and the invariant `budget-spilled-around-calls` of [now.md](now.md) don't apply.
   Lowering the deadline rebases the budget, so now stays the same (now.md, "The deadline is a view of the agenda").
 
 ## Exception entry and return
@@ -192,7 +192,7 @@ The call is cheap; the framework's bookkeeping behind it costs more: advancing t
 expiring the served values a write changed, delivering changed outputs, and updating the agenda.
 - On the legacy framework, the mmio spike's call site is about 15 host instructions and the bookkeeping about 200
   (`read_entry` 82, `Board::after` 97); a timer interrupt is 33.7 k, of it the guest's own code 230 (irq spike).
-- On the design of [advance.md](../../drafts/advance.md), the framework-core spike
+- On the design of [advance.md](advance.md), the framework-core spike
   ([core.md](spikes/core.md)) measured `advance` with nothing due at 7 host instructions, the end of an
   operation at 10, a view rerun at 74, an agenda key move at 77, an acting write without a consumer at 152, and a
   timer interrupt at 4.1 to 5.3 k with 3 run ends (WFI, exception return, CPSIE).

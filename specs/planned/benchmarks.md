@@ -1,6 +1,6 @@
-# Draft: the benchmark list (step 4, first item)
+# The benchmark list (step 4, first item)
 
-Status: draft for discussion with the human. Built on `facts/firmware.md` (the pattern catalog A-K, the 100 ms
+Status: planning. Built on `facts/firmware.md` (the pattern catalog A-K, the 100 ms
 corpus runs), `facts/chip.md`, `legacy/tools/bench/README.md`, and `corpus/README.md`. The spikes measure
 against this list, so it comes before the design axes.
 

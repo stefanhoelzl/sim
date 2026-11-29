@@ -1,7 +1,7 @@
 # Advance: how model state moves through time
 
-Status: draft, round 2 of the overall design review (review/synthesis.md root causes B, C, D, F, and build-on-paper
-holes 2 to 7, 11 to 14), not agreed, not measured as a whole. One mechanism for deferred work, for the delivery of a
+Status: planning, round 2 of the overall design review (review/synthesis.md root causes B, C, D, F, and build-on-paper
+holes 2 to 7, 11 to 14), not measured as a whole. One mechanism for deferred work, for the delivery of a
 model's outputs to its consumers, and for what ends a run. Built on dependencies.md (the operation record, sources,
 dependents), model-api.md (triggers, inputs, streams, transfers), now.md, facts/lessons.md ("Time", "Clocks", "DMA
 and transfers"), and the mmio, irq, and DMA spikes.

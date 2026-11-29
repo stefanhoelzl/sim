@@ -3,8 +3,8 @@
 ## Current state (read this first after a compaction)
 - Every decision of the project is here, R1 and on, with who made it; a milestone's own decisions (from R74, the
   handler-tier milestone) are in its directory's `decisions.md`, numbered in the same sequence. The rebuild's
-  principles are [architecture/principles.md](architecture/principles.md); the fact base is [facts/](facts/), the
-  drafts not yet agreed are [drafts/](drafts/). Commit d646a121f holds the whole legacy tree; the ten
+  principles are [architecture/principles.md](architecture/principles.md); the fact base is [facts/](facts/), every
+  design not built is in [planned/](planned/README.md) (R84). Commit d646a121f holds the whole legacy tree; the ten
   study/rebuild-* branches stay.
 - The milestone cortex-m-core is done (specs/planned/cortex-m-core/README.md); the human merges it into main. The
   milestone in progress is handler-tier: its state is in
@@ -884,3 +884,6 @@
      implementations may follow.
   5. Translated code depends on 16-byte code granules, a framework constant, chosen without a measurement: the store
      test costs the same at any granule, and 16 bytes keeps false invalidations rare.
+- R84 (human, 2026-11-29): specs/drafts/ goes; specs/planned/ holds every design not built. A design is in planning
+  until a feature builds it: building it is its sign-off. The drafts the memory-access milestone builds on moved into
+  planned/memory-access/; targets.md and benchmarks.md, which span milestones, into planned/.

@@ -1,7 +1,7 @@
-# Draft: the execution pipeline, from first principles (step 4)
+# The execution pipeline, from first principles (step 4)
 
-Status: draft, round 2 of the overall design review (review/synthesis.md root cause H, open-closed holes 4 to 6 and
-10, reuse holes 3 to 5 and 9), not agreed. Built on `facts/`, targets.md, model-api.md, now.md, dependencies.md, and
+Status: planning, round 2 of the overall design review (review/synthesis.md root cause H, open-closed holes 4 to 6 and
+10, reuse holes 3 to 5 and 9). Built on `facts/`, ../targets.md, model-api.md, now.md, dependencies.md, and
 the spikes (`spikes/e2-slowpath.md`, `backend.md`, `pinned.md`, `startup.md`, `flags.md`, `mmio.md`, `dma.md`). The
 pipeline compiles two things together: the guest's instructions and the machine's answer to each of their memory
 accesses. An access to a peripheral is part of the compiled code, as much as an add is; leaving the code is the
@@ -123,7 +123,7 @@ How each earlier choice becomes an input of this one mechanism:
   a direct or inline shape only when the baked configuration proves it can't fault; otherwise a guard or a call, whose
   fault answer carries the core's payload (model-api.md "The `Core` role").
 - **Width and lanes:** the route owns the bus width conversion and its lane rule (an APB byte write copied to every
-  lane, an AHB byte write as it is; ../planned/memory-access/concept.md (earlier ideas) H9), fixed when the machine is built; every shape applies the
+  lane, an AHB byte write as it is; concept.md (earlier ideas) H9), fixed when the machine is built; every shape applies the
   route's rule, the inline storage write included.
 - **Aliases:** a memory reached through several windows (secure and non-secure aliases, an IRAM and DRAM view) has
   its page flags per memory page, so every alias sees them.

@@ -1,7 +1,7 @@
 # Model API: models declare, the framework's timelines evaluate, the framework owns time
 
-Status: draft after review rounds 1 to 3 and the framework-core spike with its follow-up (spikes/core.md), not
-agreed; its mechanisms are built and measured on the bench board.
+Status: planning, after review rounds 1 to 3 and the framework-core spike with its follow-up (spikes/core.md);
+its mechanisms are built and measured on the bench board.
 Rework item 3 of guideline-check.md, after the human's review (R33 to R41) and the walk of every peripheral
 (session scratchpad spikes/walk-model-api.md). Public API: the human reads it word for word before agreeing.
 Built on dependencies.md, advance.md, now.md, and legacy's `sim_periph::time` and

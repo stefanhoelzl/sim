@@ -34,6 +34,8 @@ and `./x gate` is what a machine guarantees. The evidence behind it is in
 - **Milestone:** the features that reach a capability the simulator can run. Its file in `specs/planned/` lists its
   features, one status line each.
 - **Design note:** a feature's design, at most one page, in `specs/planned/<milestone>/<feature>.md`.
+- **Planning:** every design not built is in `specs/planned/`, in planning until a feature builds it; the start of
+  building is its sign-off. A design several features or milestones share is a file of its own beside them.
 - **Oracle tests:** tests whose verdict comes from outside the author: Unicorn, QEMU, the vendor documents, the
   reconciler's requirement tests. The author never edits a test it didn't write.
 
