@@ -1,7 +1,7 @@
 # Decisions of the handler-tier milestone
 
-R74 and on, numbered in the project's sequence ([the decision log](../../decisions.md) holds R1 to R73, R79, and
-R80, which apply beyond this milestone).
+R74 to R82, numbered in the project's former sequence. R1 to R73, R79, and R80 are in `specs/decisions.md` at commit
+`e827e9bc2`; the ones that still hold live in the docs they govern ([process](../../process/README.md#decisions)).
 
 ## Current state (read this first after a compaction)
 - Features 1 to 6 are done and on re-write. Left: the milestone's mutation run (`./x mutants --base b9ac2b3f5`, the
