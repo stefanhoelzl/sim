@@ -6,7 +6,7 @@ and the gate's count (tools/gate/speed.py). The measurement is core.py's.
 
 sim runs once per benchmark: its host instructions (instructions:u) of all its threads and of its emulation thread
 between the triggers stand whatever the checks say (sim's runner is single-threaded, reads no time, and blocks in the
-kernel at the triggers: R68, R70). Its real-time factor (its guest cycles at CLOCK_HZ over the wall time, and at the
+kernel at the triggers). Its real-time factor (its guest cycles at CLOCK_HZ over the wall time, and at the
 nominal clock, rt_nominal) shows only for a run that passed the quiet checks and the clock check against the
 reference's idle clock, else "-" and the failed check; nothing is refused or repeated. A competitor's numbers are the
 medians of its reference entry's rounds, for an entry whose key matches this machine's in the parts that affect

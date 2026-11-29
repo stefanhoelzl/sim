@@ -1,9 +1,14 @@
 # planned
 
 Every design not built: the milestone files, the designs a milestone builds on, and the feature design notes. A
-design is in planning until a feature builds it; the start of building is its sign-off (R84). A milestone's
-directory holds its file (`README.md`), its designs, its design notes, its decisions, and its spikes; a design that
-spans milestones is a file in this directory.
+design is in planning until a feature builds it; the start of building is its sign-off. A milestone's directory holds
+its file (`README.md`), its designs, its design notes, and its spikes; a design that spans milestones is a file in
+this directory. Decisions live in the doc they govern ([process](../process/README.md#decisions)).
+
+The files of finished milestones, the spike reports, the [fact base](../facts/README.md), and
+[FAILED_APPROACHES.md](../../FAILED_APPROACHES.md) cite decisions as R1 to R84. R74 to R82 are in
+[handler-tier/decisions.md](handler-tier/decisions.md); the others are in `specs/decisions.md` at commit `e827e9bc2`
+(`git show e827e9bc2:specs/decisions.md`).
 
 ## Files
 - [targets.md](targets.md): what "correct" means, and the targets
@@ -12,4 +17,4 @@ spans milestones is a file in this directory.
 - [handler-tier/](handler-tier/README.md): the direct x86-64 translator, the milestone in progress
 - [cortex-m-core/](cortex-m-core/README.md): a Cortex-M core running the compute benchmarks at 160 MHz, done
 - [process-tooling/](process-tooling/): the feature plans and measurements of the process and tooling milestone
-- [lean/](lean/proposal.md): the lean process and tooling that replaced it (R65)
+- [lean/](lean/proposal.md): the lean process and tooling that replaced it

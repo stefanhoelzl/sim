@@ -6,7 +6,7 @@ guess.
 
 ## 1. What firmware can observe
 
-Accuracy level B (R2): the CPU spends cycles per a cost table; everything below is exact against that time model,
+Accuracy level B: the CPU spends cycles per a cost table; everything below is exact against that time model,
 deterministic, and independent of how a run is sliced.
 
 | ID | Observation | Exact means |
@@ -45,12 +45,12 @@ code; the per-access figures include the guest loop around the access.
 | A flag poll, run-time address (HAL pointer) | about 227 | at most 30 | measured: a load served from a shadow through a stub in generated code, 30 (toy bench, without the time compare) |
 | B time-base read | about 541 | at most 25 at a constant address, 45 at a run-time address | derived: A plus a load of the cycle count, a subtraction, and a scaled shift; not measured per read |
 | C status re-read in an ISR | about 790-870 | as A | as A |
-| D data register with a side effect | about 600 | at most 350 (R41) | measured floor: a helper call returning a constant, 92 (trampoline 42, adapter 22, call 19); the model's own work on top is a guess |
-| E write that acts (BSRR, CCR) | about 940 | at most 175, plus about 85 per changed connected pin (R41) | as D; measured today: the register write itself 160, the rest output evaluation and bookkeeping |
+| D data register with a side effect | about 600 | at most 350 (was 150, restated to the mechanism's measured floor) | measured floor: a helper call returning a constant, 92 (trampoline 42, adapter 22, call 19); the model's own work on top is a guess |
+| E write that acts (BSRR, CCR) | about 940 | at most 175, plus about 85 per changed connected pin (was 150, restated to the measured floor) | as D; measured today: the register write itself 160, the rest output evaluation and bookkeeping |
 | E' write that only stores | about 220 | at most 10 | as A, a store |
 | H DMA memory to memory | 7 677 per 4 KB | near `memcpy` | guess |
 | H DMA beat to a peripheral | about 1 075 per write | at most 250 | guess: a D or E access per beat plus arbitration |
-| timer interrupt, whole (S3) | 33.7 k | at most 7 k (R40 item 8); 5 k with in-run stops | guess: today 6.4 k NVIC and exception, 9.2 k MMIO, 2.2 k dispatch, 11.4 k unattributed |
+| timer interrupt, whole (S3) | 33.7 k | at most 7 k with Rust exception entry and return; 5 k with in-run stops | guess: today 6.4 k NVIC and exception, 9.2 k MMIO, 2.2 k dispatch, 11.4 k unattributed |
 | block exit back to the machine | about 2 k | avoided on the common paths | guess |
 | WFI until the next event | | a constant per wake | follows from event-driven time |
 | compute code (S1 CoreMark, S5) | 5.3 Ir per guest cycle | no worse, with wait states and cache timing on | measured today; the added cost of T1 is a guess |
@@ -65,15 +65,15 @@ iteration with the guest's own loop around the access (RAM loop 36), so they mee
 | A const, A ptr (behind the S-6 guard) | met by measurement on the proposed mechanism: 9 (mmio spike) | - |
 | B time base | met: 19 linear, 9 constant (mmio spike) | - |
 | C hit | met: 9 (mmio spike) | the first read after a change: framework-core spike |
-| D, E, E' | measured (core spike): D 341 (restated target 350, R41); E 161 unconnected, 175 with one pin, 333 with 16 (restated 175 + about 85 per changed pin, R41); E' about 5 over a RAM store; hub 584 with interest on (fail 600, R42) | - |
-| timer interrupt | measured (core spike): T 4.5 k, C 5.4 k, T3 4.1 k, G 4.6 k, J 4.4 k, 3 run ends each, under the 7 k fail number (R40 item 8) | the irq spike's in-run stops would remove two of three run ends |
+| D, E, E' | measured (core spike): D 341 (restated target 350); E 161 unconnected, 175 with one pin, 333 with 16 (restated 175 + about 85 per changed pin); E' about 5 over a RAM store; hub 584 with interest on (fail 600) | - |
+| timer interrupt | measured (core spike): T 4.5 k, C 5.4 k, T3 4.1 k, G 4.6 k, J 4.4 k, 3 run ends each, under the 7 k fail number | the irq spike's in-run stops would remove two of three run ends |
 | H periph | 5.9 k per beat (core spike, 2.3 k of it the guest's poll), 0.03 run ends per beat | the DMA feature, against 250 |
 | H mem | 37.5 k per 1 024-word block with the bulk path (core spike follow-up; memcpy about 6 k); the earlier 117 k compile was S-6 learning flushing the cache | the DMA feature (the S-6 rule: invalidate only the learning site's unit) |
 | block exit, WFI | follow from the agenda; 3 run ends per interrupt measured | - |
 | compute without wait states | met (backend, pinned, flags spikes) | - |
 | compute with wait states and the cache | unmeasured; the lesson gives 3 to 5 Ir per block for a cache check | the FLASH and ICACHE features, each before its plan |
-| start-up (S4) | restated (R38 Q11): at most +6.1 % against legacy on S4 and +2.9 % on `hello` at the interpreter threshold of 8, +1 % at 70 (startup spike), instead of "no worse" | - |
-| F, G, I to M, `config` | proposed for the human with the design (R38 Q11): G, I, J within the interrupt target (G 4.6 k, J 4.4 k measured); F at most 25 k per 16-byte transfer and F list at most 20 k per block (21 k and 18 k measured); K, L, M, and `config` with their features (the memory and DMA features, the MPU question) | the human, with the design |
+| start-up (S4) | restated: at most +6.1 % against legacy on S4 and +2.9 % on `hello` at the interpreter threshold of 8, +1 % at 70 (startup spike), instead of "no worse" | - |
+| F, G, I to M, `config` | proposed for the human with the design: G, I, J within the interrupt target (G 4.6 k, J 4.4 k measured); F at most 25 k per 16-byte transfer and F list at most 20 k per block (21 k and 18 k measured); K, L, M, and `config` with their features (the memory and DMA features, the MPU question) | the human, with the design |
 
 How the targets are derived:
 - 88 % of firmware read sites read a value that only an event or a CPU write changes (facts/firmware.md section 1),
@@ -95,8 +95,8 @@ How the targets are derived:
 - T1 (human): wait states and cache timing are part of the time model, as part of the memory path's answer,
   costing nothing where the latency is 0.
 - T2 (human): no poll-loop skipping; the framework itself is made fast, at the level of single instructions and
-  accesses. Refined by R18: optimizations across instructions on proven, recurring patterns are designed for, not
-  built (execution.md section 9).
+  accesses. Refined by the human ([principles](../architecture/principles.md#decisions)): optimizations across
+  instructions on proven, recurring patterns are designed for, not built (execution.md section 9).
 - T3: each target marked "guess" gets a spike in the concept phase, before the human agrees to the concept.
 
 ## 5. What the facts already suggest for step 4 (hypotheses, not decisions)

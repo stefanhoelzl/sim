@@ -1,8 +1,9 @@
 # Feature 3: the instructions the benchmarks need
 
 Status: agreed (the lead, under R77 and R78; the design read's 14 findings folded in, its two questions for the
-human decided under R77.1 as L9 and L10; R80 adds the deletion of the description IR). Milestone: [handler-tier](README.md). The design is R76; feature 2's
-[translator core](translator.md) is the base.
+human decided under R77.1 as L9 and L10; the [clean cuts](../../process/README.md#principles) add the deletion of the
+description IR). Milestone: [handler-tier](README.md). The design is R76; feature 2's [translator core](translator.md)
+is the base.
 
 ## Goal
 Every instruction that CoreMark and the 19 Embench kernels contain, described and translated. Then the benchmarks
@@ -135,7 +136,7 @@ benchmarks' cycles are the check.
 - **`unsafe`:** if the engine's unsafe module changes, valgrind's memcheck with `--smc-check=all` on the engine's
   tests, the properties with 8 cases (L6), reported.
 
-## The description IR, deleted (R80)
+## The description IR, deleted
 Nothing but tests uses it, so this feature deletes it rather than carrying it to feature 5: `#[ir]` and `operation`
 in `#[instruction]`, `sim::desc`'s IR half (`Ir`, the builder, the nodes, `step` and `reset` as IR), the reference
 evaluator (`sim::conformance`'s described part), the described test ISA, feature 1's ported conformance cases, the
@@ -163,7 +164,7 @@ Added: the descriptions, emitters, effects, and costs of the instructions above;
 guards; the benchmarks on the translator; the tests. Replaced: the word-only `x.load` and `x.store` by the
 width-taking ones; `shifted_flags` by the logic instructions' path with `Carry::Stored`; `load_multiple`'s
 signature (a `Base`). Beside `shifted`: `shifted_by_register`. Deleted: the
-description IR, as above (R80).
+description IR, as above.
 
 ## Deviations
 What the code does beyond this note, decided while it was written or by the diff read:

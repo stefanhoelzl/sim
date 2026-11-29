@@ -28,7 +28,7 @@ likes. This is the lessons' rule written as structure: a lazy advance runs every
 where blocks end, every observable position depends on the instant.
 
 ## Order within one instant
-The accepted TIM and GPDMA specs fix it (R40 item 2, restating R38 Q3): every instant has three phases, and a
+The accepted TIM and GPDMA specs fix it: every instant has three phases, and a
 position is `Ord = instant << 2 | phase` (core spike, spikes/core.md):
 - **phase 0, writes:** every master's writes at the instant, in master-port order (a transfer beat is a write of its
   master, after the CPU's write of the same instant); a write at an instant keeps the event of that instant (a clear
@@ -64,7 +64,7 @@ A trigger is a `#[when]` of the model (model-api.md): a one-shot crossing, given
 
 ## Served values end where a trigger can change them
 A served value read fields that a pending trigger's handler may write before the value's own end. Writers declare
-nothing (lesson): `#[model]` derives each handler's may-write set from its body (R40 item 11, dependencies.md), and a
+nothing (lesson): `#[model]` derives each handler's may-write set from its body (dependencies.md), and a
 served value is capped at the next pending trigger whose may-write set meets the fields it read, and at the
 delivered end of every input it read. A trigger moving earlier notifies only the values that recorded it. This
 replaces the model-wide cap that the DMA spike measured and rejected (+450 to +810 Ir per write) and the cap by the
@@ -102,7 +102,7 @@ input of a consumer holds what its producer's output last delivered: the timelin
   between operations, so operations never nest; consumers pull their stream
   producers; a consumer's served words are capped at the producer's next send; items in flight are model state (in
   the snapshot). A consumer's `#[when(self.rx.item())]` handler gets each item as an argument (model-api.md "Ports").
-  Acknowledges are marks, not items (R40 item 12).
+  Acknowledges are marks, not items.
 
 ## What ends a run: the agenda
 The core runs ahead of every other model. Only what the core observes without accessing a model can end a run early,
@@ -111,7 +111,7 @@ attached pin, a console). So the agenda is a tournament tree keyed by interrupt 
 key among 128 leaves) holding:
 - per line in which the core has interest (dependencies.md "Interest": every line not pending-and-inactive), its
   delivered rise, else the end of its delivery (the tightly coupled interrupt controller is
-  part of the core, R38; CPSIE and `MSR BASEPRI` end the run, and the run loop processes the due keys);
+  part of the core; CPSIE and `MSR BASEPRI` end the run, and the run loop processes the due keys);
 - the core's event input (`rxev`) and reset lines, the same way;
 - host attachments: a pin written by an operation is delivered when it changes and needs no key; an output a trigger
   drives (the last USART byte before WFI) gives its producer's pending work as a key (the minimum of its tree: its next trigger, or its master's next
@@ -139,16 +139,16 @@ are rare, so the key is rare.
   producer's own order rule: the producer is advanced only to before the instant, and the same-instant part runs in
   the producer's operation, once. The recursion is bounded by the number of models.
 
-## The interrupt path through it (core spike: T 4.5 k, C 5.4 k, 3 run ends; fail 7 k, R40)
+## The interrupt path through it (core spike: T 4.5 k, C 5.4 k, 3 run ends; fail 7 k)
 A timer interrupt with its line enabled: the update flag derives from the counter's wraps since a mark, and the line view returns "rises at
 the next wrap"; delivered once to the core's line input, the core's interrupt trigger has its rise at that wrap, which
 is an agenda key. The run ends there (one run end); the core takes the exception inside the run in Rust pseudocode
-(irq spike, R38). The ISR's store to `SR` is an access: the timer advances (one compare), the write, the notification
+(irq spike). The ISR's store to `SR` is an access: the timer advances (one compare), the write, the notification
 of the served `SR` word and the line view; the line view runs again and delivers "low, rises at the next wrap". One
 run end, one advance per touched model, two view runs and two heap updates per interrupt; paper estimate 5 to 7 k
-before a compiled entry and return, to measure in the framework-core spike (R38 Q1).
+before a compiled entry and return, to measure in the framework-core spike.
 
-## The FIFO pop through it (core spike: 341 Ir; target 350, R41)
+## The FIFO pop through it (core spike: 341 Ir; target 350)
 Firmware polls `RXNE` with the RX interrupt off: the receive line's items arrive as a stream at the USART, which is
 advanced only at the poll's access; `RXNE` is served until the next item's instant (its cap); nothing is on the
 agenda, because the core doesn't observe the USART's line. The pop: call site 15, the advance delivering the items due
@@ -173,7 +173,7 @@ to measure in the framework-core spike.
 | operations don't nest | an operation borrows the machine's one `OpToken` (dependencies.md) |
 | deferred work is declared | the only causes of a handler are `#[write]`, `#[read_effect]`, and `#[when]` (model-api.md) |
 | a trigger fires once per rise | the armed bit, model state, written only by the framework |
-| a recurring trigger can't be written | `#[when]` takes a `Crossing`; an input's crossing re-arms only after the handler ran (R40 item 7) |
+| a recurring trigger can't be written | `#[when]` takes a `Crossing`; an input's crossing re-arms only after the handler ran |
 | a position has a phase | `Ord` packs instant and phase; nothing compares bare instants for order |
 | derived data isn't stored | the trees and the agenda are rebuilt on restore; items in flight, armed bits, and delivered inputs (a lagging consumer's folded input can't be re-derived) are stored |
 

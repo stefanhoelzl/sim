@@ -18,8 +18,8 @@ REFERENCE_ROUNDS = 3
 CORES = 2  # physical cores per run: QEMU's vCPU and main-loop threads, Renode's CPU and time threads
 QUIET_WINDOW = 0.25  # seconds: the shortest window the quiet checks judge (25 of /proc/stat's 10 ms ticks)
 # Measured idle background (600 windows of 0.5 s, 2026-11-25, % of one CPU): means other 30.6, siblings 1.2, foreign
-# 8.1; largest 261.7, 38.0, 42.0. The limits: the lead's (QUIET_LIMITS) and the human's after the lead's curve (R68:
-# busy other cores lower the turbo clock 5 to 22 %, host cycles at most 4 %).
+# 8.1; largest 261.7, 38.0, 42.0. The limits: the lead's (QUIET_LIMITS) and the human's after the lead's curve
+# (busy other cores lower the turbo clock 5 to 22 %, host cycles at most 4 %).
 QUIET_LIMITS = {"siblings": 20.0, "foreign": 25.0}
 OTHERS_MAX, CLOCK_DROP = 250.0, 12.0  # --others-max (% of one CPU), --clock-drop (%)
 CALIBRATION_AGREE, CALIBRATION_SPAN, CALIBRATION_PAUSE = 0.01, 120, 5  # a hot CPU recovers over about 2 minutes
@@ -372,7 +372,7 @@ def core_key(source=None, x=None):
 # The rounds
 
 def checks_for(simulator, others_max, clock_drop, idle_clock_hz):
-    """measure()'s checks: the quiet checks on every run, the clock check on sim's (R68)."""
+    """measure()'s checks: the quiet checks on every run, the clock check on sim's."""
     return {"others_max": others_max, "idle_clock_hz": idle_clock_hz if simulator == "sim" else None,
             "clock_drop": clock_drop}
 

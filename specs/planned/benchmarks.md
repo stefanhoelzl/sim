@@ -4,13 +4,13 @@ Status: planning. Built on `facts/firmware.md` (the pattern catalog A-K, the 100
 corpus runs), `facts/chip.md`, `legacy/tools/bench/README.md`, and `corpus/README.md`. The spikes measure
 against this list, so it comes before the design axes.
 
-## 1. What a workload measures (R15)
+## 1. What a workload measures
 - **Execution-thread instructions** per unit of guest work (per access, per interrupt, per guest millisecond),
   under callgrind. Worker threads don't count.
 - **Waits** of the execution thread, as their own figures: how often it waits for a worker, and how many guest
   cycles it runs in a slower tier because compiled code isn't ready yet, counted as events in guest time, which
   lockstep makes deterministic. Wall-clock waits come from `./x bench` on request, not from the gate.
-- **Cache misses** (R27): cachegrind's L1 and last-level miss counts per workload and phase, with address
+- **Cache misses**: cachegrind's L1 and last-level miss counts per workload and phase, with address
   randomization off, reported beside the instruction counts. After a few slices their variation is reviewed; then
   the large workloads (start-up, system images) get a baseline check with a tolerance above it.
 - **Phases:** a workload runs several patterns one after another. The firmware marks each phase boundary with a
@@ -89,12 +89,13 @@ A spike runs three sets, which its case list names:
 The full set runs at each milestone and before the human agrees to the concept.
 
 ## 7. Which workloads run when
-- **Per feature:** the workloads the change can affect, against the previous feature's numbers (R14, 2 %).
+- **Per feature:** the workloads the change can affect, against the previous feature's numbers, failing on a regression
+  over 2 % ([principles](../architecture/principles.md#decisions)).
 - **Per milestone:** all of them, against the targets of targets.md.
 
 ## 8. Decisions so far
-- B-Q1 (human, R16): no host stimulus; input from bench peripherals and loopback wires inside the machine.
-- B-Q2 (human, R16): wall-clock waits in `./x bench` on request, not in the gate.
+- B-Q1 (human): no host stimulus; input from bench peripherals and loopback wires inside the machine.
+- B-Q2 (human): wall-clock waits in `./x bench` on request, not in the gate.
 - B-Q3 (human): patterns of peripherals not modeled yet get bench peripherals now, so the concept is measured on
   them before it is agreed.
-- B-Q4 (human, R16): patterns combined into six images with measured phases.
+- B-Q4 (human): patterns combined into six images with measured phases.

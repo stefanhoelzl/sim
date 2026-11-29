@@ -7,6 +7,10 @@ checks that the design repeats no dead end listed here.
 Each entry is a bullet that starts with its tags; find the entries of an area with a grep for its tag, for example
 `grep -n '\[coverage\]' FAILED_APPROACHES.md`. The topic headings only group the entries.
 
+Entries cite decisions as R1 to R84 and sources as `decisions.md:LINE`: that log is `specs/decisions.md` at commit
+`e827e9bc2` (`git show e827e9bc2:specs/decisions.md`); R74 to R82 are in
+[handler-tier/decisions.md](specs/planned/handler-tier/decisions.md).
+
 Tags: `[jit]` `[jit-hot-path]` `[core]` `[isa]` `[machine]` `[periph]` `[time]` `[tests]` `[coverage]` `[gate]`
 `[bench]` `[env]` `[tooling]` `[process]` `[spec]` `[docs]` `[hw]`, and `[legacy]` for an entry whose lesson belongs
 to a legacy mechanism the rebuild has not rebuilt, so that a feature that rebuilds the mechanism finds it.

@@ -2,14 +2,14 @@
 
 Status: planning, not measured as a whole. Replaces three counters of the earlier drafts: the budget, the
 run's deadline, and the latency word (pipeline.md P7, state-time.md S-5 finding 14, concept.md (earlier ideas) idea 3 and hole
-H3) (guideline-check.md, "time"). Built on state-time.md T-1 (the world clock, R21, R23), R28 (the budget in a
-pinned register), advance.md (the agenda), and the mmio spike's decision to charge latency to the budget.
+H3) (guideline-check.md, "time"). Built on state-time.md T-1 (the world clock), the budget in a
+pinned register, advance.md (the agenda), and the mmio spike's decision to charge latency to the budget.
 
 ## The concept
 At any moment exactly one value says what time it is. Everything else that looks like a clock is a view of it,
 computed, never stored a second time.
 - **While the core runs** (a run of compiled code or the interpreter), the source is the core's cycle count, held as
-  a deadline and a budget: `cycles = deadline - budget`. The budget lives in the pinned register (R28) in native
+  a deadline and a budget: `cycles = deadline - budget`. The budget lives in the pinned register in native
   code and in a field of the same type in the interpreter.
 - **While no run is active** (WFI and the sleep modes, Stop mode with the core clock gated, a debugger stop, between
   runs), the source is the machine's instant in world ticks.
@@ -65,10 +65,10 @@ after (2 instructions per call site); the engine
 counts the budget spent, so the instant a slow path sees subtracts any lowering.
 
 ## Every other clock is a view
-A model sees time in its own clock's cycles (R21, ST-Q1), through timelines only: model code never holds a cycle
+A model sees time in its own clock's cycles (ST-Q1), through timelines only: model code never holds a cycle
 count (model-api.md). A clock's cycle count is a linear view of the one source, anchored at its clock's last change
 of rate: `anchor_cycles + (now_cycles - anchor_core) * ratio`, in the exact rational form on legacy's `Ratio` grid,
-which is the source of truth (R38 Q8). A fixed-point shortcut is valid only over a bounded span and ends there
+which is the source of truth. A fixed-point shortcut is valid only over a bounded span and ends there
 (state-time.md S-5 finding 3). A clock's rate change re-anchors it and notifies its dependents (a clock is an input,
 dependencies.md). The world instant itself is such a view of the core's cycles while running.
 
@@ -115,12 +115,12 @@ the same "now", read by the framework's timeline operations, never by model code
 ## Costs
 Built and measured in the framework-core spike (spikes/core.md): the slow-path `lower_deadline`, the spill and reload
 (2 instructions per call site), the budget charge inline (mmio spike). Still to measure, with the FLASH and ICACHE
-features (R40 item 10): the wait-state charges in the slow path and the interpreter, and the re-derivation of every
+features: the wait-state charges in the slow path and the interpreter, and the re-derivation of every
 served word at a core clock change.
 
 ## Open
 - The order of the charge and the access for a latency known only after the access (a cache miss on a read): the
   value is read at the access's start instant or its end instant. The timing convention decides; this draft assumes
   the value at the end.
-- Several guest cores (R25, designed for): each core has its own `CycleBudget`; the machine's agenda and the idle
+- Several guest cores (designed for): each core has its own `CycleBudget`; the machine's agenda and the idle
   `now` stay one. Not built.

@@ -89,7 +89,8 @@ a check compares them with their generator's output once the first generator exi
 - The ID is `<P>-<nnn>-<slug>`, for example `USART-001-register-windows`. The slug is two to four lowercase words,
   fixed when the requirement is created. (R)
 - The heading is the ID and a title. Below it, one metadata line: `Status:`, `Conflicts:`, and `Test:`. Then
-  the text, then `Cite:` with the document, revision, section, and page. Dates go to the decision log. (R)
+  the text, then `Cite:` with the document, revision, section, and page. Dates go to the peripheral's
+  `decisions.md`. (R)
 
 ## Who checks what
 - Vale runs in `./x gate`, with its settings per directory in `.vale.ini`; every rule it runs is an error. A

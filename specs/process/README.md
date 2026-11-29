@@ -2,9 +2,7 @@
 
 How a change reaches `main`, with the least work that still catches design issues early. The human decides the
 direction, one author agent per feature writes its tests and code, two fresh reads catch what the author can't see,
-and `./x gate` is what a machine guarantees. The evidence behind it is in
-[the facts about the process](facts.md) and in decision R65 of
-[the rebuild decisions](../decisions.md).
+and `./x gate` is what a machine guarantees. The evidence behind it is in [the facts about the process](facts.md).
 
 ```text
  human agrees ──► design note ──► design read ──► author: tests, code, ./x check ──► ./x gate
@@ -75,7 +73,7 @@ Every commit on a milestone branch follows [Conventional Commits](https://www.co
   or `chore`, and a scope naming the part it changes (`sim`, `isa`, `cortex-m`, `bench`, `gate`, `process`, ...);
   the summary is imperative and lower case, without a final period, at most 72 characters;
 - a blank line, then a body wrapped at 72 that says what changed and why;
-- trailers last: `Refs:` with the milestone's feature and the decision ids (`Refs: cortex-m-core feature 8, R70`),
+- trailers last: `Refs:` with the milestone's feature (`Refs: cortex-m-core feature 8`),
   then `Co-Authored-By:`.
 
 A hole found later goes back to the design note, and to the human when it changes the public API or an architecture
@@ -126,3 +124,11 @@ The human accepted these risks:
 - `cargo deny` checks licenses and bans only; security advisories, which need a download, aren't checked.
 - `./x vectors` and `./x tools` build the legacy `l1` tool from commit `d646a121f` (the last with the whole legacy tree), until the rebuild has its
   own vector generator.
+
+## Decisions
+A decision lives in the doc it governs, in that doc's last section, `## Decisions`: one line each, with its reason
+where one was given, and a milestone's in its milestone file. There is no separate log and no numbering; a reference
+to a decision is a link to its doc's heading, and git history keeps how a decision came about. The process's own:
+- Authors and reviewers run on Opus; small, well-specified tasks go to a cheaper model (Sonnet), and a task that fails
+  its gate twice goes to Opus. Why: the trial of a cheaper implementer passed with no gate failure and one small
+  finding.

@@ -1,6 +1,6 @@
 # Memory access in the translated code
 
-Status: planning, the concept of the [memory-access milestone](README.md) (R83), not measured as a whole.
+Status: planning, the concept of the [memory-access milestone](README.md), not measured as a whole.
 Built on the direct x86-64 translator (R76, [handler-tier](../handler-tier/README.md)) and on the access model of
 [pipeline.md](pipeline.md), whose access resolution it makes concrete for x86-64. The concept before
 R76 had ideas 1 to 11 and the review's holes H1 to H12; [where they went](#where-the-earlier-ideas-went) maps each to

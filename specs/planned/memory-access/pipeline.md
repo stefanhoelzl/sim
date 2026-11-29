@@ -45,7 +45,7 @@ The cost per translated block today (legacy pipeline, native backend, spike): de
 ## 3. The stages
 ### P1: decoder
 Turns guest bytes into IR, one per guest ISA (Thumb now, RISC-V later), supplied by the core (model-api.md "The
-`Core` role"); legacy's Thumb decoder and IR carry over, reviewed as they move (R38 Q8). It knows nothing of the
+`Core` role"); legacy's Thumb decoder and IR carry over, reviewed as they move. It knows nothing of the
 machine: an access is an address expression, a width, and the access's attributes. The attributes are a closed set,
 with its reason: they are what bus protocols carry on any SoC (AHB and AXI `PROT` and lock, TileLink atomics):
 read, write, or fetch; privileged or not; secure or not; the memory type (bufferable, cacheable, allocate: what a
@@ -54,7 +54,7 @@ D-cache stage needs from an MPU or PMA region); exclusive or an atomic operation
 ### P2: the IR (kept, reshaped)
 Why an IR at all, instead of the decoder driving the backend: it is the meeting point of N guest ISAs and M hosts
 (Thumb and RISC-V; x86-64, arm64, and maybe WebAssembly); its evaluator is the test oracle of every backend; it is
-where passes run, and where the cross-instruction passes that are designed for would run (R18). These reasons hold
+where passes run, and where the cross-instruction passes that are designed for would run. These reasons hold
 from first principles, not only from legacy.
 
 What changes is its shape. The IR carries the facts MMIO needs:
@@ -139,12 +139,12 @@ shape off (no guards, no inline, every access generic) gives the same observatio
 ### P5: passes
 Dead flag elimination (Arm instructions set flags that the next one overwrites), conditions computed from the
 operands of a CMP or SUBS within a unit (flags spike: -2.1 % CoreMark, -6.1 % huffbench), constant folding, copy
-propagation. Within one unit, at the level of single instructions and their data flow (R9); the cross-instruction
+propagation. Within one unit, at the level of single instructions and their data flow; the cross-instruction
 optimizations stay designed for (execution.md section 9).
 
-### P6: backend (our own per host, R29)
-Takes resolved IR and emits bytes. The encoder is measured against crates first: `dynasm-rs` (MPL-2.0, allowed for it,
-R38 Q9) and `iced-x86` (MIT); an independent decoder as a dev-dependency checks every emitted form (review reuse 7).
+### P6: backend (our own per host)
+Takes resolved IR and emits bytes. The encoder is measured against crates first: `dynasm-rs` (MPL-2.0, allowed for
+it) and `iced-x86` (MIT); an independent decoder as a dev-dependency checks every emitted form (review reuse 7).
 MMIO shapes are code it emits, not calls it makes: the inline forms, the guards with fused compares, call sites that
 save only the live registers.
 
@@ -152,13 +152,13 @@ save only the live registers.
 | Item | Legacy | Now (measured in the pinned and flags spikes) |
 |---|---|---|
 | guest registers | in the frame, loaded and stored per block | in the frame; the core's N flag pinned on x86-64 (pressure caps pins at about 1); more pins on arm64 |
-| budget | in the frame, read-modify-write per block | in a pinned host register (R28; the backend's choice of register is per host) |
+| budget | in the frame, read-modify-write per block | in a pinned host register (the backend's choice of register is per host) |
 | latency met so far | not modeled | charged to the budget at the access (now.md) |
 | exits | per site | shared per unit and answer kind |
 | chaining | tail jump through entry cells | kept |
 
 ### P8: unit (E3) and tiers (E4)
-The unit is blocks plus loop regions; whole functions stay the open option (E3). Tiers (R38 Q7): the interpreter
+The unit is blocks plus loop regions; whole functions stay the open option (E3). Tiers: the interpreter
 runs a block until it ran a threshold number of times (8 to 70 within 3 %, startup spike), then native code is
 compiled on the execution thread; `compile_first()` is the reference configuration. Per-site specialization
 (S-6) learning invalidates only the learning site's unit, never the whole code
@@ -175,7 +175,7 @@ resume point never counts toward compilation.
 - **Semihosting:** a host port (coding guidelines "Ports and adapters"), reached through the BKPT helper; legacy's
   `sim-semihost` carries over, reviewed as it moves. CoreMark needs it at the first milestone.
 - **Executable memory:** a port with an adapter per host: W^X by a dual mapping or `MAP_JIT` toggling, and the
-  instruction-cache flush arm64 needs (R4). Legacy's `CodeMemory` carries over without its Cranelift trait.
+  instruction-cache flush arm64 needs. Legacy's `CodeMemory` carries over without its Cranelift trait.
 
 ## 4. The patterns through the pipeline (paper)
 | Pattern | Path | Estimate |
@@ -193,7 +193,7 @@ resume point never counts toward compilation.
 
 ## 5. What needs measuring
 - Done: the E2, backend, pinned, startup, flags, mmio, irq, and DMA spikes.
-- The framework-core spike (R38 Q1): D, E, E', and the interrupt path through model-api.md's mechanisms.
+- The framework-core spike: D, E, E', and the interrupt path through model-api.md's mechanisms.
 - The MPU question of P3: a guard on the region configuration, or units keyed by a context id (`config`).
 - The encoder crates of P6.
 
@@ -206,7 +206,7 @@ resume point never counts toward compilation.
 | invalidating compiled code | compiled-unit dependents of dependencies.md, one path for invalidation and profile-driven re-resolution | legacy's code-write invalidation, per-kind recompiles |
 | time in generated code | the `CycleBudget` (now.md) | the frame budget and a latency word |
 | leaving compiled code | shared exits per unit and answer kind; chaining through entry cells | per-site cold exits |
-| flags across units | as today (N and Z as result words, C and V as bytes); conditions computed from operands within a unit; the N pin (flags spike, R38 Q7) | none changed in representation |
+| flags across units | as today (N and Z as result words, C and V as bytes); conditions computed from operands within a unit; the N pin (flags spike) | none changed in representation |
 | stopping a run | the stop answer of an access or a helper, and a negative budget after the current instruction (now.md); an invalidation of a running unit makes its next answer a stop | legacy's `helper_may_make_work_due`, per-site stops |
 | traps and helpers | helper calls with the access answer set (P9) | legacy's helper paths |
 | executable memory | a port with an adapter per host (P9) | legacy `CodeMemory` behind Cranelift's trait |

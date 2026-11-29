@@ -1,6 +1,6 @@
 # Milestone: memory access, one path for load, store, and fetch
 
-Status: planning (R83); its features get their design notes one by one. Builds on
+Status: planning; its features get their design notes one by one. Builds on
 [handler-tier](../handler-tier/README.md). Concept: [concept.md](concept.md), on the designs beside it:
 [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
 [model-api.md](model-api.md), and [bench-board.md](bench-board.md). Evidence: the spikes in [spikes/](spikes/).
@@ -47,7 +47,7 @@ Proposed; each design note may split or merge them.
 | 5 | The slow-path benchmark: the bench board's firmware in the speed check | the firmware's self-checks | not started |
 
 ## Decisions
-The human's (R83 in [decisions.md](../../decisions.md)), each with its reason where one was given.
+The human's, each with its reason where one was given.
 - Load, store, and fetch take one path: a master, a route of stages, a target. The access's attributes are a type the
   ISA or the SoC defines; the framework fixes only the kind, the width, and the master.
 - The milestone ends with the entry point for peripheral models and the slow path measured on the bench board's
@@ -57,3 +57,9 @@ The human's (R83 in [decisions.md](../../decisions.md)), each with its reason wh
 - Caches are exact by default, behind a generic stage interface for any SoC; simplified implementations may follow.
 - Translated code depends on 16-byte code granules, a framework constant, chosen without a measurement. Why: the store
   test costs the same at any granule, and 16 bytes keeps false invalidations rare.
+- The model API is ergonomic for agents, who write most model code: generic building blocks, no syntax for a
+  particular peripheral.
+- Calls into model code are as cheap as possible and rarely needed; inlining model code into guest code is no goal.
+  Why: most of a model call's cost is framework bookkeeping, not the call.
+- The core and its tightly coupled interrupt controller are one model (Arm: the NVIC and the SCB). Why: the exception
+  pseudocode updates their state several times within one step.

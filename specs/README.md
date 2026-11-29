@@ -11,8 +11,8 @@ faster-than-real-time execution. The framework is generic over the core ISA and 
 class, and everything firmware observes is exact against that time model and deterministic.
 
 ## Reading paths
-- Working on the simulator: [decisions.md](decisions.md) and
-  [architecture/principles.md](architecture/principles.md), then [process/](process/README.md) and
+- Working on the simulator: [architecture/principles.md](architecture/principles.md), then
+  [process/](process/README.md) and
   [architecture/](architecture/README.md).
 - Modeling the chip: [hardware/](hardware/), then [writing-style.md](writing-style.md) "Requirements in EARS".
 - Picking up work: [backlog/](backlog/README.md), then [../FAILED_APPROACHES.md](../FAILED_APPROACHES.md).
@@ -34,13 +34,12 @@ class, and everything firmware observes is exact against that time model and det
     means with the targets, and the benchmark list
   - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and
     tooling milestone
-  - [planned/lean/](planned/lean/proposal.md): the lean process and tooling that replaced it (R65)
+  - [planned/lean/](planned/lean/proposal.md): the lean process and tooling that replaced it
   - [planned/cortex-m-core/](planned/cortex-m-core/README.md): the milestone of a Cortex-M core running the compute
-    benchmarks at 160 MHz (R66)
-- [decisions.md](decisions.md): every decision, R1 and on, and the current state
+    benchmarks at 160 MHz
 - [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)
 - [architecture/](architecture/README.md): the guidelines every crate follows
-  - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild (R44)
+  - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild and its product decisions
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
 - [process/](process/README.md): the process: how a change reaches main

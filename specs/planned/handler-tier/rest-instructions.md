@@ -91,5 +91,5 @@ Nothing else: no new exit.
 
 ## Added and deleted
 Added: the descriptions, emitters, effects, and costs above; the stop-at-the-next-instruction helper; the tests.
-Deleted (R80): the LDRT arm of `described_by_todays_decoder` (lib.rs:290-296), which only kept LDRT out. Feature 5
+Deleted: the LDRT arm of `described_by_todays_decoder` (lib.rs:290-296), which only kept LDRT out. Feature 5
 deletes the interpreter, the old decoders, and the lowering.

@@ -1,7 +1,7 @@
 # Feature 5: the switch
 
-Status: agreed (the lead, under R77, R78, and R80; the design read's 12 findings folded in; the slots stay until
-feature 6, R81). Milestone: [handler-tier](README.md).
+Status: agreed (the lead, under R77, R78, and the [clean cuts](../../process/README.md#principles); the design
+read's 12 findings folded in; the slots stay until feature 6, R81). Milestone: [handler-tier](README.md).
 
 ## Goal
 `CortexM` runs the translator, the only executor (R76), and everything only the interpreter needed is deleted.

@@ -30,7 +30,7 @@ is as many 64-bit words as the model needs (GPDMA: about 200 fields, 4 words). M
   does: it holds no pointer, notifies nothing, and needs no instant.
 - A storage register (`StoreReg`) keeps the packed guest word with one id per register field; its typed `set` and the
   generated store record only the fields whose bits changed (byte tables: four loads and one OR), so a hub write that
-  changes one field notifies one field (core spike: 584 Ir at 16 changed fields with interest on, against a fail number of 600, R42; 170 with the earlier
+  changes one field notifies one field (core spike: 584 Ir at 16 changed fields with interest on, against a fail number of 600; 170 with the earlier
   interest rule, which lost pulses).
 - After a view, the framework replaces the view's registrations with its read set: a diff over the mask's words,
   touching only bits that changed. A served copy keeps its registration while served; the first notification after
@@ -66,11 +66,11 @@ core, the architecture fixes when that is allowed: a line that is high while its
 whether the interrupt is enabled or not, and the pend sticks (DDI0553 B12.2; exception-model.md section 14). So the
 core's interest in a line is off only while that interrupt is pending and not active; WFE with SEVONPEND then also
 sees a disabled line going pending. A RISC-V core states its own rule the same way. This replaces the earlier rule
-"off while the line is disabled", which loses a pulse (review round 3); the hub row is 584 with it (fail 600, R42).
+"off while the line is disabled", which loses a pulse (review round 3); the hub row is 584 with it (fail 600).
 
 ## The horizon of a derived value
 Caps use may-write sets: `#[model]` derives each handler's set from its body, and a handler that calls a `&mut self`
-method the macro can't see may write every field of its model (R40 item 11; the core spike showed that a cap by the
+method the macro can't see may write every field of its model (the core spike showed that a cap by the
 handler's last write fails). A may-read set is derived the same way.
 
 Every rule that ends a derived value uses one definition. The **horizon** of a set of fields S of a model M is the

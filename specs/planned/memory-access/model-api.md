@@ -2,18 +2,18 @@
 
 Status: planning, after review rounds 1 to 3 and the framework-core spike with its follow-up (spikes/core.md);
 its mechanisms are built and measured on the bench board.
-Rework item 3 of guideline-check.md, after the human's review (R33 to R41) and the walk of every peripheral
+Rework item 3 of guideline-check.md, after the human's review and the walk of every peripheral
 (session scratchpad spikes/walk-model-api.md). Public API: the human reads it word for word before agreeing.
 Built on dependencies.md, advance.md, now.md, and legacy's `sim_periph::time` and
-planned `transfers.md` (reused, R38 Q8).
+planned `transfers.md` (reused).
 
 ## Why
-Peripherals are fast and lazy by default, so that an author can't write a model that isn't (R36). Model code never
+Peripherals are fast and lazy by default, so that an author can't write a model that isn't. Model code never
 sees a time or the current value of anything that changes with time: time behavior lives only in timelines, whose
 changes the framework knows, so the framework works only when someone observes a result. Data a model receives
 (a register write, a stream item, a word a transfer read) is data, not time, and model code may branch on it.
 
-Most model code is written by agents (R33): one way to do each thing, plain Rust, no syntax for particular
+Most model code is written by agents: one way to do each thing, plain Rust, no syntax for particular
 peripherals, and mistakes that don't compile.
 
 ## The picture
@@ -29,7 +29,7 @@ peripherals, and mistakes that don't compile.
 ```
 
 ## Roles
-A model implements the role traits its hardware has (R34); a model with ports only (an off-chip sensor, a UART
+A model implements the role traits its hardware has; a model with ports only (an off-chip sensor, a UART
 partner) implements none. The set is closed, with its reason: these are the ways a component meets the bus and the
 instruction stream on any SoC; what a model does inside a role is open.
 
@@ -42,7 +42,7 @@ instruction stream on any SoC; what a model does inside a role is open.
 | `Core` | executes instructions | below | the pipeline, the `CycleBudget` (now.md), the agenda |
 
 ### The `Core` role
-A core supplies (R38 Q5): its front end (guest bytes to IR, one per ISA); its guest-state layout (the frame layout
+A core supplies: its front end (guest bytes to IR, one per ISA); its guest-state layout (the frame layout
 the backend and the runtime share, with which registers may be pinned); the key its translation depends on (mode,
 ITSTATE, privilege, security state); its cost table; its fault payload as an associated type (an Arm `FaultStatus`,
 a RISC-V cause and `mtval`), with the mapping from the framework's bus error (which any target or stage, such as
@@ -53,7 +53,7 @@ on Arm the NVIC and SCB (legacy's reason: the exception pseudocode reads and wri
 one step, FAILED_APPROACHES.md "A-core-scs-split"), on RISC-V the core-local CLINT or CLIC. Interrupt lines are
 inputs of the core. An external controller that only presents a level (a RISC-V PLIC) is an ordinary model. The
 instant of any instruction (not only of an access, for RISC-V `rdcycle`) is the IR's time op (pipeline.md).
-The core is exempt from R36 as a named exception (R40 item 13): it isn't lazy by nature, its masks are its own state,
+The core is a named exception to the laziness of [Why](#why): it isn't lazy by nature, its masks are its own state,
 and it reads its line levels at instruction boundaries. Exception entry and return are Rust pseudocode run inside the run (irq spike), compiled only if the interrupt target
 needs it.
 
@@ -80,7 +80,7 @@ A model's state is its `Model` struct, and `#[model]` accepts exactly these kind
 - **a port** of the model's own: an output view's slot, a stream.
 
 Which piece of state is which:
-- **Discrete hardware state a handler decides on is a field** (R37 H-A): a channel's `EN` cleared at the block end,
+- **Discrete hardware state a handler decides on is a field**: a channel's `EN` cleared at the block end,
   `PLL1RDY`, `BSY`, `CEN` in one-pulse mode. A `#[when]` handler sets it at its crossing; a read at that instant sees
   it (advance.md "Order within one instant").
 - **A decision against a running count is an operation of the count's timeline**, with reached-or-past semantics: a
@@ -97,7 +97,7 @@ A part (a DMA channel, a timer's capture channel) is a struct of fields that `#[
 indexes by the part's index type (`self.ch[c].en`).
 
 ## Two sources of change
-A register value changes for one of two reasons, and each has one mechanism (human, R43):
+A register value changes for one of two reasons, and each has one mechanism (the human's decision):
 
 | Source | Examples | Mechanism |
 |---|---|---|
@@ -110,7 +110,7 @@ horizon, never through a timeline.
 
 ## Timelines: running counts, evaluated only by the framework
 `Timeline<T>` is a running count, or a value derived from one. Its forms are a closed set with one reason: all
-evaluation of time is in one reviewed place, which is where laziness is enforced (R36, R40 item 1). The arithmetic
+evaluation of time is in one reviewed place, which is where laziness is enforced. The arithmetic
 reuses legacy's `sim_periph::time` and `Ratio` (reuse.md):
 
 | Form | For | Served |
@@ -149,7 +149,7 @@ end, its next value), `Lin`, and `Per`, private behind an opaque struct (`C-STRU
 Combinators on `Timeline<bool>` short-circuit: `a.and(|| b)` and `a.or(|| b)` run the right side inside the view, so
 its reads are recorded and it runs only while `a` doesn't decide the value (a line whose enable is off doesn't
 depend on the FIFO; this halved D in the core spike). `map` and `zip` take the handed value, and values the view
-copied into the closure, never model state (R40 item 6); a timeline with such a closure is served as a constant until
+copied into the closure, never model state; a timeline with such a closure is served as a constant until
 its next change.
 
 Every operation that changes a count returns nothing about time (a `Mark`, a `Captured`, or `()`), so no operation
@@ -188,7 +188,7 @@ fn cnt(&self) -> Timeline<u32> { self.counter.count() }  // Lin: served inline
   until its end, its next change, or a notified field, and a `Lin` is computed inline between changes (pipeline.md
   P3). Past that, the view runs again (S-2b). No model writes an expiry.
 - `Timeline<T>` is one type, so a view may return different forms in different modes.
-- A view is pure: a debugger peek runs it with no effect (O9; ST-Q5, R38 Q7).
+- A view is pure: a debugger peek runs it with no effect (O9; ST-Q5).
 
 ## Handlers
 A handler is a `&mut self` method with one of three causes, each with an explicit signature:
@@ -213,7 +213,7 @@ fn block_done(&mut self, c: Channel, link: Link) { *self.ch[c].en = !link.is_las
   is data.
 - `#[read_effect]`'s `active` is a `Timeline<bool>`, so the served value ends where the effect turns on (SysTick
   `CSR` is served inline while COUNTFLAG is 0). A firmware or DMA read runs the effect after the view; a peek never.
-- `#[when]` takes a `Crossing`, a one-shot type (R38 Q2): it rises at most once until state the model writes moves it.
+- `#[when]` takes a `Crossing`, a one-shot type: it rises at most once until state the model writes moves it.
   A periodic timeline gives no crossing directly; recurring time behavior is a timeline (a PWM pin is
   `compare_level`, CC1IF is `wraps_since` a mark or a compare level since a mark), never a handler per period. A handler that re-arms its own
   crossing one period later is visible (it writes its own mark), and review rejects it unless each occurrence is
@@ -226,20 +226,20 @@ fn block_done(&mut self, c: Channel, link: Link) { *self.ch[c].en = !link.is_las
   An output that is a register field is declared on the field and delivered from the write mask, with no view (core
   spike follow-up), but only where the output's level is the field's value. A U585 GPIO pin follows `ODR` only in
   output mode; in alternate-function, input, or open-drain mode its level is a view (about 125 Ir per changed pin,
-  measured), so R41's E target holds for pins in output mode. The declaration names the mode field that selects
+  measured), so the E target holds for pins in output mode. The declaration names the mode field that selects
   it (`#[output(field = odr.pin(n), while = moder.pin(n).is_output())]`): writing the mode field notifies the output,
   and the framework switches between the field form and the view; the drive lands one cycle after the write
-  (a field a trigger sets one cycle after the write, GPIO-042). A required test and design item of the GPIO feature (R42), with E measured on a port with
+  (a field a trigger sets one cycle after the write, GPIO-042). A required test and design item of the GPIO feature, with E measured on a port with
   modes.
 - **An input** (`In<T>`) holds what the producer delivered, with its visible delay declared on the input (the same
   instant for a wire, one receiver cycle for a synchronized pin). A consumer reads it in views and handlers and
   triggers on it (`#[when(self.line.rises())]`).
 - **A stream** carries items with data (a USART symbol): an output stream `self.tx.send(item)` in a handler, an
-  input stream `#[when(self.rx.item())]`, items of one instant in order (R38 Q4), at most 8 per operation
+  input stream `#[when(self.rx.item())]`, items of one instant in order, at most 8 per operation
   (advance.md). A DMA acknowledge is not an item: it is a mark the transfer runner sets on the request timeline, also
-  when the requester isn't the transfer's target (GPDMA writing GPIO for a TIM request; R40 item 12).
+  when the requester isn't the transfer's target (GPDMA writing GPIO for a TIM request).
 - **A clock** is an input that offers timelines in its cycles (`self.kclk.after(&mark, n)`), never a number.
-- The interface types of legacy `sim-iface` (pin, UART) are reshaped (R40 item 4, reuse.md).
+- The interface types of legacy `sim-iface` (pin, UART) are reshaped (reuse.md).
 - The `Deref` of `Field` and `In` are named cases of `C-DEREF` (a read of a recorded value), as legacy's `State<T>` was.
 
 ## Transfers: a bus master's data movement
@@ -257,7 +257,7 @@ stepped per grant from the master's declared policy (priority classes, weights),
 Built and measured in the framework-core spike (spikes/core.md; one hash against the eager reference and per-beat
 runs):
 - **Requests:** an edge request (a counter) is read by the runner; its acknowledge is the runner's count mark, moved
-  to the requests at the channel's start (R40 item 12). A level request (a FIFO not empty) runs a beat while the level
+  to the requests at the channel's start. A level request (a FIFO not empty) runs a beat while the level
   is up, and the beat's pop is the handshake. A counter-paced beat ends no run (0.03 run ends per beat).
 - **Prediction:** one channel on the bus with free or periodic pacing gives its last beat in closed form, so a block
   end with its interrupt on costs one run end per block, not per beat. A level-paced channel with its interrupt on
@@ -283,7 +283,7 @@ data. A refusal is the framework's bus error, opaque except for the identity of 
 core maps to its fault payload (a core's own stages, its MPU, SAU, or PMP, answer in the core's payload directly);
 a refused transfer beat goes to its master's progress as an error (a channel's transfer-error flag). A cache is an
 inline stage with IR, and its tag state is framework-owned snapshot data. Costs settle with the FLASH and ICACHE
-features (R40 item 10).
+features.
 
 ## Storage words
 A register word whose write only stores is a `StoreReg`. Generated code reads it from the packed word with a read
@@ -292,7 +292,7 @@ a view depends on one of its fields or a transfer is aimed at it, else the earli
 may-write set holds one of its fields, and the end of an input such a trigger reads; otherwise the write is a call. The macro and the backend share one model layout type, with a contract test, and model storage never moves
 (a slot arena; a restore writes in place). No Rust reference to a model is alive while native code runs.
 
-## Required tests and design items of the features (R42)
+## Required tests and design items of the features
 The review rounds' open findings, each a required test or design item of the feature that first needs it; the
 feature's plan cites it, and its review checks it.
 
@@ -307,10 +307,10 @@ feature's plan cites it, and its review checks it.
 | a refused transfer beat | GPDMA | the channel's transfer-error crossing raised by the runner; `DTEF` and the stop at the failing beat |
 | transfers with stream endpoints and descriptor rings | GPDMA (and any later DMA) | the transfer view's endpoints and the owner-bit ring |
 | a model's own RAM (`Window`) | the first model with one | page flags for triggers, views, and crossings that read the window |
-| memory access stages' cost | FLASH, ICACHE | R40 item 10's spikes |
+| memory access stages' cost | FLASH, ICACHE | a spike each, before its plan |
 
 ## Warnings
-A model reports warnings (R37), not through a context; how is open: a return value of the handler, or an output
+A model reports warnings, not through a context; how is open: a return value of the handler, or an output
 stream of the model.
 
 ## Mechanisms
@@ -328,7 +328,7 @@ stream of the model.
 ## Types
 | Invariant | Type |
 |---|---|
-| model code never sees a time | no type in model code holds an instant or a cycle count (the core is the named exception, R40 item 13: it runs every instruction and reads its line levels and masks at boundaries in its Rust pseudocode); timelines are opaque; clocks offer timelines |
+| model code never sees a time | no type in model code holds an instant or a cycle count (the core is the named exception: it runs every instruction and reads its line levels and masks at boundaries in its Rust pseudocode); timelines are opaque; clocks offer timelines |
 | only the framework evaluates | a sealed trait; its methods are reachable only through `sim_periph::__private`, which only framework crates name (gate statement 8) |
 | no operation returns a current value | count operations return a `Mark`, a `Captured`, or `()` |
 | views are timeless and pure | `&self`, no access to the operation record's instant |
@@ -354,8 +354,8 @@ A field's OR, the end of an operation, a view run and its registration diff, a d
 the agenda update, `lower_deadline`, a transfer step (coding guidelines "Runtime hygiene").
 
 ## Costs (measured in the framework-core spike and its follow-up, spikes/core.md)
-A 38, B 44, C hit 18.5 and the first read after a W1C about 208 per access, D 341 (target 350, R41), E 161 unconnected and
-about 85 per changed connected pin (target 175 plus 85 per pin, R41), E' about 5 Ir over a RAM store, a hub write 584 with interest on (fail 600, R42)
+A 38, B 44, C hit 18.5 and the first read after a W1C about 208 per access, D 341 (target 350), E 161 unconnected and
+about 85 per changed connected pin (target 175 plus 85 per pin), E' about 5 Ir over a RAM store, a hub write 584 with interest on (fail 600)
 at 16 changed fields, width flat (1 552 Ir at 2 and at 16 channels), interrupts T 4.5 k and C 5.4 k (fail
 7 k), CoreMark -0.04 %, no framework allocation in steady state; one hash in 22 configurations, the eager reference
 among them, and 37 spec self-checks.
