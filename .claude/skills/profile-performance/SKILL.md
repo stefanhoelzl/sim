@@ -6,7 +6,7 @@ description: Profile the simulator for an optimization - callgrind instruction c
 # profile-performance
 
 Instruction counts are deterministic, so they decide; cycles and wall clock are noisy and come last. The gate's
-speed check counts the interpreter's host instructions with perf on the gate build (`./x speed-baseline`); to find
+speed check counts the translator's host instructions with perf on the gate build (`./x speed-baseline`); to find
 where they go, the tools are `valgrind --tool=callgrind`, `callgrind_annotate`, and `./x perf`.
 
 ## Steps

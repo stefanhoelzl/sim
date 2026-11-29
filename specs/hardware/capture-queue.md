@@ -99,5 +99,8 @@ Questions only real silicon can settle; collected until a capture session is wor
     enable write. Model: reads 0, writes ignored, no bus error, no wait.
 15. LDRD (literal) from a pc whose bits 1:0 aren't 00 (DDI0553 §C2.4.86 p.686, CONSTRAINED UNPREDICTABLE; 100230
     Appendix C names no outcome): the translator executes it, as Unicorn, QEMU (17 L1 vectors of ldst_lit and
-    LDRD_lit_T1) and today's interpreter do (handler-tier feature 3). Capture whether the M33 executes it or raises
+    LDRD_lit_T1) and the interpreter did (handler-tier feature 3). Capture whether the M33 executes it or raises
     UNDEFINSTR.
+16. A 32-bit STM or STMDB with an empty register list: 100230 r1p0-08 §C.4 p.122 makes a load of zero registers a
+    NOP; the translator reads it for stores too (handler-tier L24). Capture whether the M33 runs it as a NOP or
+    raises UNDEFINSTR.
