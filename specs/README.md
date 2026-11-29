@@ -28,7 +28,8 @@ class, and everything firmware observes is exact against that time model and det
 - [planned/](planned/): designs that are agreed but not built
   - [planned/handler-tier/](planned/handler-tier/README.md): the milestone in progress, the direct x86-64
     translator, with its decisions and spikes
-  - [planned/mmio/](planned/mmio/concept.md): the concept of MMIO in the translated code
+  - [planned/memory-access/](planned/memory-access/README.md): the proposed milestone of one access path for load,
+    store, and fetch, with its concept and the MMIO spikes
   - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and
     tooling milestone
   - [planned/lean/](planned/lean/proposal.md): the lean process and tooling that replaced it (R65)

@@ -872,3 +872,15 @@
   `operation`, `sim::desc`'s IR half, the reference evaluator, the described test ISA, feature 1's ported
   conformance cases); the interpreter, the old decoders, and the lowering stay as the oracle until the switch.
   L12's optional `operation` is replaced by the deletion.
+- R83 (human, 2026-11-29): the MMIO concept widens to every memory access, and becomes the concept of its own
+  milestone, memory-access (planned/memory-access/):
+  1. Load, store, and fetch take one path: a master, a route of stages, a target. The access's attributes are a type
+     the ISA or the SoC defines; the framework fixes only the kind, the width, and the master.
+  2. memory-access ends with the entry point for peripheral models and the slow path measured on the bench board's
+     synthetic peripherals. Its stages keep no history; fetches cost no wait states until caches and fetch timing.
+  3. DMA, then caches and fetch timing, are backlog items, not milestones (soc-boot, topic memory-access); the MPU is
+     deferred to `A-mpu-enforce`.
+  4. Caches are simulated exactly by default, behind a generic stage interface for any SoC; simplified
+     implementations may follow.
+  5. Translated code depends on 16-byte code granules, a framework constant, chosen without a measurement: the store
+     test costs the same at any granule, and 16 bytes keeps false invalidations rare.

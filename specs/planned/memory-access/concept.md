@@ -1,23 +1,62 @@
-# MMIO in the translated code
+# Memory access in the translated code
 
-Status: concept, not agreed as a design, not measured as a whole. Built on the direct x86-64 translator (R76,
-[handler-tier](../handler-tier/README.md)). The concept before R76 had ideas 1 to 11 and the review's holes H1 to
-H12; [where they went](#where-the-earlier-ideas-went) maps each to this file. The numbers come from the spikes in
-[spikes/](spikes/): [mmio.md](spikes/mmio.md),
+Status: concept of the [memory-access milestone](README.md) (R83), not agreed as a design, not measured as a whole.
+Built on the direct x86-64 translator (R76, [handler-tier](../handler-tier/README.md)) and on the access model of
+[pipeline.md](../../drafts/pipeline.md), whose access resolution it makes concrete for x86-64. The concept before
+R76 had ideas 1 to 11 and the review's holes H1 to H12; [where they went](#where-the-earlier-ideas-went) maps each to
+this file. The numbers come from the spikes in [spikes/](spikes/): [mmio.md](spikes/mmio.md),
 [irq.md](spikes/irq.md), and [e2-slowpath.md](spikes/e2-slowpath.md).
 
 ## The concept
+Every memory access takes one path: a master issues it, a route of stages carries it, and a target answers it. The
+core's loads, stores, and fetches take that path, and so do the accesses the core model makes in Rust. Translation
+resolves each part of an access as early as the part is known, and checks at run time only what can change there.
+
 A register is flip-flops: a read is wiring from state, with no logic running, and logic runs only at events (a clock
 edge, a write, a request). So in the simulator, a peripheral's registers are memory with time attached, and model
-code runs only at events. MMIO runs inside the translated code: an access to a peripheral never ends a block. A
-block ends only at a fault, at an exception the core takes, or at the deadline.
+code runs only at events. An access to a peripheral never ends a block. A block ends only at a fault, at an exception
+the core takes, at the deadline, or at a write to the code it runs.
 
 ```text
- read   ──► inline: load the word from the peripheral's host page, compare its expiry with now
- write  ──► inline when it only stores into the register page; else the helper call
+ master ──► route: stage ──► stage ──► ... ──► target
+ read   ──► inline: load the word from the target's host page, compare its expiry with now
+ write  ──► inline when it only stores into the page; else the helper call
+ fetch  ──► at translation, through the fetch route; the code's granules become dependencies
  helper ──► one call convention into Rust; the answer says: value, stall, posted, fault, or interrupt due
  time   ──► the deadline is the agenda's minimum; the budget only notices elapsed time
 ```
+
+## The access
+- An access is an address, a width, a kind (read, write, or fetch), the master, and the attributes.
+- **The address** comes with what translation knows of it: a constant, a base the site saw last, or nothing.
+- **The attributes** are a type the ISA or the SoC defines, for example Arm's privilege, security state, memory type,
+  and exclusive access, or RISC-V's privilege mode. The framework only compares and hashes them, so that translation
+  can bake them or key on them; only the stages the same machine supplies read them.
+
+## Routes and stages
+- A route is machine data, fixed when the machine is built: the stages from one master to one target, in order. On
+  the U585 the core's code bus passes SAU, MPU, ICACHE, then FLASH or SRAM; the system bus passes SAU, MPU, the bus
+  matrix, the clock gate, the firewall, and the APB bridge ([chip.md](../../facts/chip.md)).
+- A stage can check an access (a fault), delay it (a latency), answer it in place of the target (a cache), or change
+  it (a remap, or the APB bridge copying a byte to every lane).
+- A stage tells translation what it contributes to an access: nothing, a static latency, a fault, or a call on every
+  access. A stage's contribution can depend on its configuration fields; translation bakes them, and a write to one
+  re-resolves the units that baked it ([dependencies.md](../../drafts/dependencies.md)).
+- The stages of this milestone keep no history: fixed wait states and the lane rule. Stages with history (caches, a
+  read buffer, prefetch) plug into the same interface later; see [Deferred](#deferred).
+
+## Targets and shapes
+Each access gets one of the five shapes of [pipeline.md](../../drafts/pipeline.md) (direct, inline, guarded, call,
+generic). Every shape is exact; the shape changes cost, never an observation.
+
+| Target | Read | Write |
+|---|---|---|
+| a peripheral word | inline: the load and the expiry compare | inline when it only stores; else the helper |
+| RAM | direct | direct; a granule test where translated code lies |
+| flash | direct | the helper (the flash controller's model decides) |
+
+An access is direct only while no stage on its route keeps history; a stage's static latency is charged to the
+instruction either way.
 
 ## Inline reads
 - Each peripheral's register block is a host page laid out like the guest's, holding the current value of every
@@ -45,6 +84,30 @@ block ends only at a fault, at an exception the core takes, or at the deadline.
   last, then the inline access.
 - The translator's regions (8 in the context) don't hold every peripheral: MMIO pages go through a page table.
 - Several peripherals share a 4 KiB page on the U585, in 1 KiB slots (H11): the page table's granule is the slot.
+
+## Latency
+- An instruction's cycles are its cost class's cycles from the core model's table plus the stalls of its own
+  accesses. The table holds the cost at zero wait states.
+- A static latency (a fixed wait state, for example SRAM `WSC`) is a constant translation adds to the instruction's
+  charge; its configuration field is baked.
+- A latency known only at run time is the helper's stall answer: the helper lowers the budget, so every later now in
+  the block is later by it, and the earlier instructions keep theirs.
+- Fetches cost no wait states in this milestone: their latency comes from the flash read buffer, prefetch, and the
+  ICACHE, which keep history ([Deferred](#deferred)).
+
+## Code that changes
+- Code may run from any readable memory, RAM included. A fetch from a region the route doesn't allow to execute
+  faults as the ISA says.
+- Translated code registers the code granules it came from as a dependency ([dependencies.md](../../drafts/dependencies.md)).
+  A granule is 16 bytes, a framework constant: it changes host cost, never an observation, so it is no machine
+  option. Why 16: the store test costs the same at any granule; a false invalidation needs data within 16 bytes of
+  code; one granule is one U585 flash quad-word.
+- A store's direct shape tests the granule's byte only on pages that hold translated code; translating code on a page
+  re-resolves the stores that baked "no code here".
+- A write into a granule invalidates the units on it. A unit that is running ends at its next instruction boundary;
+  the architecture guarantees the new code only after DSB and ISB, so the earliest boundary is a deterministic choice.
+- Flash programming invalidates through the flash controller's model; a bank swap or a remap is a configuration field
+  the units baked.
 
 ## The helper call
 One call convention for every call from translated code into Rust: the access helper, the model's handlers, and the
@@ -95,7 +158,8 @@ everything.
   - the core's own instructions CPSIE, `MSR` to PRIMASK, BASEPRI, or FAULTMASK, and the exception return, through
     a core helper;
   - an input from the host, which arrives only between runs.
-- RAM and flash accesses can't move it, so their inline paths test nothing.
+- An access whose shape access resolution proved silent can't move it, so its inline path tests nothing; that holds
+  for RAM and flash reads, not for a flash write or an access a firewall answers with an event.
 - **The budget** only notices elapsed time: loops without an access (`while (!flag) {}` on a flag only an ISR sets, a
   delay loop, `b .`) let time reach the deadline with nothing else to see it. The check stays at each block exit,
   about 3 host instructions (`mov`, `sub` from the budget, `js`).
@@ -106,7 +170,11 @@ everything.
   Lowering the deadline rebases the budget, so now stays the same (now.md, "The deadline is a view of the agenda").
 
 ## Exception entry and return
-- Entry and return are the Rust pseudocode of the core model, called inside the run (R38 Q5, R40 item 8): one
+The milestone that adds exceptions builds this section; memory-access leaves "interrupt due" out of the answers until
+then.
+- Entry and return take the access path of this concept with the core as master, so the vector read is a data read
+  (backlog `A-vector-table-data-read`).
+- Entry and return are the Rust pseudocode of the core model, called inside the run: one
   mechanism, with every fault path (irq spike, "The pseudocode rule and one mechanism").
 - On "interrupt due", the cold path stores the map, the flags, and ITSTATE to the state words, and calls the entry
   helper. The helper stacks the frame, activates the exception, and returns the vector's pc. The cold path reloads
@@ -131,9 +199,24 @@ expiring the served values a write changed, delivering changed outputs, and upda
 - A run end costs about 1 to 2.6 k (irq spike), the largest share of that interrupt. The helper calls and the
   exception entry inside the run remove those run ends; the inline reads and writes avoid the call.
 
-## Later
-- **Compiled DMA transfers:** when firmware enables a channel, the framework compiles a transfer loop for it, with
-  the inline read and write of source and destination, bounded by the same deadline.
+## Deferred
+Backlog items of soc-boot, topic memory-access; each uses the routes and stages of this concept.
+- **DMA** (`A-dma-transfers`): other masters on their own routes, transfers driven by models, and compiled transfer
+  loops: when firmware enables a channel, the framework compiles a transfer loop for it, with the inline read and
+  write of source and destination, bounded by the same deadline. A transfer into translated code invalidates through
+  the code granules.
+- **Caches and fetch timing** (`A-caches-fetch-timing`), after DMA: stages with history, exact by default.
+  - A stage declares its hit check as data from a small set of lookup forms (the tag array's place, the line size,
+    the sets, the ways, the update on a hit, whether the stage holds the data); the framework emits each form once
+    per host. Misses, fills, replacement, invalidation, and counters are the stage's Rust.
+  - A stage no form fits takes the call shape: exact, slower. A simplified stage (always a hit) is another
+    implementation of the same interface.
+  - Fetch latency goes to the instruction whose bytes start a new line and to the first one after a taken branch; with
+    a cache, an inline tag check at each line crossing, a miss answering stall.
+  - A stage can hold data, so a write-back cache that DMA bypasses, and stale code after flash programming, are
+    exact.
+- **The MPU** (`A-mpu-enforce`): a stage whose configuration changes at every RTOS context switch; a guard on the
+  region configuration, or units keyed by a configuration context id.
 
 ## Dropped
 - **Inline exception stacking** (the frame pushed by generated code, the rest in Rust): two mechanisms for one
@@ -150,7 +233,7 @@ expiring the served values a write changed, delivering changed outputs, and upda
 | 3, now from the budget | [Inline reads](#inline-reads) (now), [Interrupts, the deadline, and the budget](#interrupts-the-deadline-and-the-budget) (no spill) |
 | 4, write forms | [Inline writes](#inline-writes) |
 | 5, the effect queue | [Dropped](#dropped) |
-| 6, every master through the same pipeline | [Exception entry and return](#exception-entry-and-return), [Later](#later) |
+| 6, every master through the same pipeline | [The concept](#the-concept), [Exception entry and return](#exception-entry-and-return), [Deferred](#deferred) |
 | 7, interrupt lines as served values; 11, work only for observers | advance.md, "Outputs, inputs, and delivery" and the agenda |
 | 8, the model API | model-api.md |
 | 10, one invalidation mechanism | dependencies.md |
@@ -178,6 +261,9 @@ expiring the served values a write changed, delivering changed outputs, and upda
   the run loop; not measured.
 - The inline formula's expressions.
 - The site guard's invalidation: flash code can't be invalidated per site (mmio spike).
+- The stage interface and the attribute type as Rust traits; both are public API, agreed by the human.
+- The 16-byte granule against a synthetic curve (writes at a variable rate and distance from a hot RAM function),
+  once a workload runs code from RAM.
 - The flag-free check against today's, measured on the benchmarks; and whether the flags then stay in EFLAGS across
   blocks (R76 point 5 measured that with slow paths that needed the flags in memory).
 - Lanes (H9): an APB byte write acts as the byte copied to every lane; AHB peripherals take real byte writes.
