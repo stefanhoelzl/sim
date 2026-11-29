@@ -66,7 +66,8 @@ code; a per-block register map.
 | 2 | [The translator core](translator.md): `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | done |
 | 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers; the description IR deleted (R80) | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors || done |
 | 4 | [The rest of the instructions](rest-instructions.md), by class: A, DSP and SIMD; B, synchronization and unprivileged accesses; C, system instructions and hints | each class's L1 vectors || done |
-| 5 | The switch: `CortexM` runs the translator; the interpreter, the old decoders and lowering, and `sim::ir` deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
+| 5 | [The switch](switch.md): `CortexM` runs the translator; the interpreter, the old decoders and lowering, and `sim::ir` deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
+| 6 | The typed core state (R81): a `#[repr(C)]` struct with a named field per register in place of `CoreState<S>`, `Slot`, and `Armv8mSlot`; the translator's offsets from it | the unit tests, the L1 vectors, the benchmarks' stored cycles, slicing | |
 
 Feature 4's classes share edited places, so one author writes them in order (L17).
 

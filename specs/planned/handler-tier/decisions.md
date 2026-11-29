@@ -4,11 +4,10 @@ R74 and on, numbered in the project's sequence ([the decision log](../../decisio
 R80, which apply beyond this milestone).
 
 ## Current state (read this first after a compaction)
-- Features 1 to 4 are done. Feature 5 (the switch: `CortexM` runs the translator; the interpreter, the old decoders
-  and lowering, `sim::ir`, and the lockstep test deleted; the speed baseline written anew) is next: its note, its
-  design read, one author. Lessons: an author works on the branch its brief names (`git checkout -B <name>`); copy
-  every commit hash from git's output. The lead runs feature 5 unsupervised (R77, R78); its decisions go under
-  "Lead decisions under R77".
+- Features 1 to 4 are done. Feature 5 (the switch, [switch.md](switch.md), agreed) is with its author on branch
+  `feature5`; feature 6 (the typed core state, R81) follows. Lessons: an author works on the branch its brief names
+  (`git checkout -B <name>`); copy every commit hash from git's output. The lead runs features 5 and 6
+  unsupervised (R77, R78); its decisions go under "Lead decisions under R77".
 
 ## Decisions
 - R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an
@@ -106,6 +105,10 @@ R80, which apply beyond this milestone).
   4. Feature 4's classes run as parallel subagents (one author per class, each its own feature and worktree) where
      they don't depend on each other.
 
+- R81 (human, 2026-11-29): the core state becomes a typed `#[repr(C)]` struct with a named field per register
+  (the translator's offsets from `offset_of!`), replacing `CoreState<S>`, the `Slot` trait, and `Armv8mSlot`, as
+  the milestone's goal states. Its own feature 6, after the switch; feature 5 keeps the slots.
+
 ## Lead decisions under R77
 (Each with its reason, for the human's review.)
 - L1 (feature 2, decision A): the five feature 1 CASES rows of encodings the core model now resolves (LDR T4 and
@@ -178,6 +181,10 @@ R80, which apply beyond this milestone).
   and state, the access kinds being the translator's store's and the interpreter's load's; MSR writing GE without the DSP extension [DDI0553 §C2.4.126 p.762] a
   named UNPREDICTABLE case, resolved as Execute (GE untouched) in the M33 table, which 100230 doesn't name and the
   M33, having the extension, never reaches.
+- L23 (feature 5, R77.1, R80): the `Executor` trait goes with the interpreter: one executor needs no trait.
+  `CortexM` holds a `Translator<Armv8m>`, which `CortexM::new` takes (its creation can fail: no BMI2, or the
+  arena's mapping), and `testing::cpu_only` returns a `CpuOnlyError` of an ELF or a host error. `sim::Isa`, left
+  with only `Slot`, folds into `Translate`.
 
 ## Open
 None.
