@@ -4,8 +4,8 @@ last feature.
 For each mutant group of each workspace's data (workspace.py), one run of the cargo-mutants of `./x tools` in the
 workspace's directory: `--in-diff` the workspace's `git diff REF` (the working tree against REF), `--package` the
 group's crates, `--test-package` its test packages, the unit tests through nextest, with cargo-mutants' own timeouts,
-`JOBS` mutants at a time, each in its own copy of the tree, a build that runs past `BUILD_TIMEOUT_MULTIPLIER` times the
-base build a timeout.
+`JOBS` mutants at a time, each in its own copy of the tree with its own target directory, a build that runs past
+`BUILD_TIMEOUT` seconds a timeout.
 Its output goes to target/mutants/<group>/mutants.out/, its copies of the tree below target/mutants/tmp/. One line per
 group: caught, missed, timeout, and unviable counts, and the path of the missed list. Exit 1 when a mutant was missed
 or cargo-mutants failed. Standard library only."""
@@ -19,8 +19,9 @@ TOOL = pathlib.Path.home() / ".cache/sim-dev/bin/cargo-mutants"
 OUT = ROOT / "target/mutants"
 JOBS = 4  # mutants tested at once: a mutant's build and tests leave most of the machine idle (handler-tier feature 6)
 # A mutant of a loop that a crate's compile-time tables run (sim::desc::tables) never ends its build: the timeout
-# makes it a timeout, as a test that never ends is (handler-tier feature 6)
-BUILD_TIMEOUT_MULTIPLIER = 2
+# makes it a timeout, as a test that never ends is (handler-tier feature 6). Seconds, not a multiple of the base
+# build, which a warm target directory makes a few seconds; far above a mutant's real build.
+BUILD_TIMEOUT = 900
 COMPLETED = (0, 2, 3)  # cargo-mutants' exit codes of a completed run: all caught, missed mutants, timeouts
 OUTCOMES = {"CaughtMutant": "caught", "MissedMutant": "missed", "Timeout": "timeout", "Unviable": "unviable"}
 
@@ -73,13 +74,13 @@ def main(argv):
             (out / "diff").write_text(diff.stdout)
             argv_tool = [str(TOOL), "mutants", "--in-diff", str(out / "diff"), "--output", str(out), "--gitignore=true",
                          "--jobs", str(JOBS),
-                         "--build-timeout-multiplier", str(BUILD_TIMEOUT_MULTIPLIER),
+                         "--build-timeout", str(BUILD_TIMEOUT),
                          *(a for c in spec["crates"] for a in ("--package", c)),
                          *(a for c in spec["test_packages"] for a in ("--test-package", c)),
                          "--test-tool", "nextest", "--cargo-test-arg=-E",
                          f"--cargo-test-arg={workspace.unit_filter(ROOT, ws)}"]
             with open(out / "console.log", "w") as log:
-                code = subprocess.run(argv_tool, cwd=cwd, env={**env, "CARGO_TARGET_DIR": str(OUT / "cargo-target")},
+                code = subprocess.run(argv_tool, cwd=cwd, env=env,
                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
             outcomes_file = out / "mutants.out/outcomes.json"
             outcomes = json.loads(outcomes_file.read_text()) if outcomes_file.is_file() else {}
