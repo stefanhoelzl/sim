@@ -53,7 +53,7 @@ code; a per-block register map.
 | Crate | Changes |
 |---|---|
 | `sim` | the decode half of `sim::desc` (feature 1); the translator's crate interface; later the deletion of `sim::ir` and the description IR |
-| `sim-macros` | `#[instruction]` and `#[encoding]` kept; `x86!`; `#[ir]` deleted in feature 3 (R80); `#[derive(CoreState)]` deleted or reshaped at the switch |
+| `sim-macros` | `#[instruction]` and `#[encoding]` kept; `x86!`; `#[ir]` deleted in feature 3 (R80); `#[derive(CoreState)]` deleted with the IR in feature 3 (R80); `CoreState` itself deleted in feature 6 (R81) |
 | `sim-isa-armv8m` | the descriptions with their emitters, replacing `decode/`, `instr.rs`, `slots.rs`, and `lower/` |
 | `sim-engine` (new) | the translator, executable memory, chaining, exits; the only crate with `unsafe`, in one private module |
 | `sim-engine-interpreter` | deleted at the switch |
