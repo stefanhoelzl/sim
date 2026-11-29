@@ -17,9 +17,8 @@
 use dynasmrt::x64::X64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssembler, dynasm};
 
-use super::Isa;
 use crate::memory::{Access, Align, Code, Fault, Width};
-use crate::state::CoreState;
+use crate::state::{CoreState, Slot};
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -150,7 +149,10 @@ impl MapReg {
     unsafe_code,
     reason = "the engine runs the code an ISA writes: the trait states what that code upholds (coding-guidelines.md, \"unsafe\")"
 )]
-pub unsafe trait Translate: Isa {
+pub unsafe trait Translate {
+    /// The names of the state words.
+    type Slot: Slot;
+
     /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from `code`.
     ///
     /// # Errors

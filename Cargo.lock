@@ -372,11 +372,9 @@ name = "sim"
 version = "0.0.0"
 dependencies = [
  "dynasmrt",
- "foldhash",
  "num-bigint",
  "object",
  "proptest",
- "sim",
  "sim-macros",
  "thiserror",
  "trybuild",
@@ -388,20 +386,11 @@ version = "0.0.0"
 dependencies = [
  "allocation-counter",
  "dynasmrt",
+ "foldhash",
  "proptest",
  "sim",
- "sim-engine-interpreter",
  "sim-isa-armv8m",
  "sim-model-cortex-m",
-]
-
-[[package]]
-name = "sim-engine-interpreter"
-version = "0.0.0"
-dependencies = [
- "allocation-counter",
- "proptest",
- "sim",
 ]
 
 [[package]]
@@ -409,12 +398,10 @@ name = "sim-isa-armv8m"
 version = "0.0.0"
 dependencies = [
  "dynasmrt",
- "proptest",
  "serde",
  "serde_json",
  "sim",
  "sim-engine",
- "sim-engine-interpreter",
  "sim-model-cortex-m",
  "thiserror",
  "trybuild",
@@ -436,7 +423,6 @@ dependencies = [
  "object",
  "sim",
  "sim-engine",
- "sim-engine-interpreter",
  "sim-isa-armv8m",
  "sim-model-cortex-m",
  "thiserror",

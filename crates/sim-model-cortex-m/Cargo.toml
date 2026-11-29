@@ -1,30 +1,25 @@
 [package]
 name = "sim-model-cortex-m"
-description = "The Cortex-M33 implementation: its options, reset, the cost of each instruction class, and a core that runs until an instant and stops as the architecture says; with `testing`, the CPU-only test machine."
+description = "The Cortex-M33 implementation: its options, reset, the cost of each instruction class, and a core that runs on the translator until an instant and stops as the architecture says; with `testing`, the CPU-only test machine."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
 
 [features]
-# The CPU-only test machine (`testing::cpu_only`): flash and SRAM, the interpreter. Feature 4's tests enable it.
-testing = ["dep:sim-engine-interpreter"]
-# `examples/bench.rs --executor translator`; off, so that the speed check's binary holds no translator.
-translator = ["testing"]
+# The CPU-only test machine (`testing::cpu_only`): flash and SRAM. Feature 4's tests enable it.
+testing = []
 
 [dependencies]
 sim.workspace = true
 sim-isa-armv8m.workspace = true
+# The core runs on the translator.
+sim-engine.workspace = true
 thiserror.workspace = true
-sim-engine-interpreter = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The unit tests use the CPU-only machine.
 sim-model-cortex-m = { path = ".", features = ["testing"] }
-sim-engine-interpreter.workspace = true
-# The benchmark tests and `examples/bench.rs --executor translator` (feature `translator`) run the machine on the
-# translator too.
-sim-engine.workspace = true
 # The end-to-end test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
 

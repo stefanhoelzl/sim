@@ -2,7 +2,7 @@
 //!
 //! The module holds the decoded field types, the shared helpers, the instructions with their encodings and
 //! emitters, and the decode tables computed at compile time (specs/planned/handler-tier/descriptions.md,
-//! translator.md). Today's decoders and lowering stay beside them as the interpreter's until the switch (feature 5).
+//! translator.md).
 
 mod alu;
 mod arith;

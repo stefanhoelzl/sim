@@ -10,8 +10,8 @@ edition = "2024"
 rust-version = "1.99"
 
 # The data `./x gate`, `./x check`, and `./x mutants` read of this workspace (tools/gate/workspace.py). Every member is
-# a host crate with tests. `sim` is the one mutant group: the interpreter's tests run the conformance suite, so they
-# count for its mutants. The interpreter is in no group (specs/architecture/testing.md "Mutation testing").
+# a host crate with tests. `sim` is the one mutant group, its own tests its test package (specs/architecture/testing.md
+# "Mutation testing").
 #
 # `bench`: the test class `bench` (the crates' `tests/benchmarks/`) runs in the gate on the ELFs of tools/bench/build.py,
 # whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) counts the example's host
@@ -27,7 +27,7 @@ features = ["testing"]
 
 [workspace.metadata.gate.mutant-groups.sim]
 crates = ["sim"]
-test-packages = ["sim", "sim-engine-interpreter"]
+test-packages = ["sim"]
 
 # The lint tables are hardware/fw/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root
 # clippy.toml's lists and limits apply too.
@@ -81,7 +81,6 @@ too_long_first_doc_paragraph = "deny"
 sim = { path = "crates/sim" }
 sim-macros = { path = "crates/sim-macros" }
 sim-engine = { path = "crates/sim-engine" }
-sim-engine-interpreter = { path = "crates/sim-engine-interpreter" }
 sim-isa-armv8m = { path = "crates/sim-isa-armv8m" }
 sim-model-cortex-m = { path = "crates/sim-model-cortex-m" }
 # The ELF loader, `sim::elf`, reused from legacy; its tests write their files with the writer.

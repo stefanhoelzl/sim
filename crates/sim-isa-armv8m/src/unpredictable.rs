@@ -8,10 +8,11 @@ pub enum Unpredictable {
     /// An encoding the decoding rejects: R13 or R15 where they are UNPREDICTABLE [DDI0553 rB.z §C1.4.3 p.468]
     /// [DDI0553 rB.z §C1.4.4 p.469], a modified immediate that is UNPREDICTABLE [DDI0553 rB.z §C1.5 p.473], an IT of
     /// firstcond 1111 or AL with more than one mask bit [DDI0553 rB.z §C2.4.66 p.644], an LDM of the pc and the LR
-    /// [DDI0553 rB.z §C2.4.76 p.660], a 32-bit load or store multiple of no register [DDI0553 rB.z §C2.4.76 p.660]
-    /// [DDI0553 rB.z §C2.4.223 p.908]. It has no instance to execute.
+    /// [DDI0553 rB.z §C2.4.76 p.660], a 32-bit load or store multiple that lists the SP, or a store multiple that
+    /// lists the pc, in their (0) bits [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.222 p.905]. It has no
+    /// instance to execute.
     Encoding,
-    /// A 16-bit load or store multiple of no register [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.223 p.908]
+    /// A load or store multiple of no register [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.223 p.908]
     /// [DDI0553 rB.z §C2.4.222 p.905].
     EmptyList,
     /// A 32-bit load or store multiple of one register [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.223

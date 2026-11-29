@@ -9,13 +9,14 @@ publish = false
 [dependencies]
 sim.workspace = true
 dynasmrt.workspace = true
+# The translation cache's hasher, with a fixed seed.
+foldhash.workspace = true
 
 [dev-dependencies]
-# The tests run the Armv8-M ISA on the translator, the lockstep test beside today's interpreter.
+# The tests run the Armv8-M ISA on the translator.
 sim-isa-armv8m.workspace = true
 # The Cortex-M33 resolutions of the UNPREDICTABLE cases, which the tests run with.
 sim-model-cortex-m.workspace = true
-sim-engine-interpreter.workspace = true
 proptest.workspace = true
 allocation-counter.workspace = true
 

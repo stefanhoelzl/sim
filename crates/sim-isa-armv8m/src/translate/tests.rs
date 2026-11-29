@@ -247,23 +247,28 @@ fn misplaced(name: &str, effects: Effects, last: bool) -> Option<Unpredictable> 
     }
 }
 
-/// The encodings whose UNPREDICTABLE case the core model resolves decode to an instance that names it: writeback
-/// of the transfer register [DDI0553 rB.z §C2.4.78 p.668, §C2.4.224 p.912], a 16-bit list of no register
-/// [DDI0553 rB.z §C2.4.76 p.660, §C2.4.223 p.908], a 32-bit list of one register, and writeback of a listed base
-/// [DDI0553 rB.z §C2.4.76 p.660, §C2.4.223 p.908].
+/// Encodings whose UNPREDICTABLE case the core model resolves, with the case: writeback of the transfer register
+/// [DDI0553 rB.z §C2.4.78 p.668, §C2.4.224 p.912], a list of no register [DDI0553 rB.z §C2.4.76 p.660, §C2.4.223
+/// p.908], a 32-bit list of one register, and writeback of a listed base [DDI0553 rB.z §C2.4.76 p.660, §C2.4.223
+/// p.908].
+const RESOLVED: [([u16; 2], Unpredictable); 11] = [
+    ([0xF851, 0x1F04], Unpredictable::BaseIsTransfer), // LDR (immediate) T4 of r1 with writeback of r1
+    ([0xF841, 0x1F04], Unpredictable::BaseIsTransfer), // STR (immediate) T4 of r1 with writeback of r1
+    ([0xC900, 0], Unpredictable::EmptyList),           // LDM T1 of no register
+    ([0xBC00, 0], Unpredictable::EmptyList),           // POP of no register
+    ([0xB400, 0], Unpredictable::EmptyList),           // PUSH of no register
+    ([0xE8B1, 0x0006], Unpredictable::BaseInList),     // LDM T2 of r1, r2 from r1 with writeback
+    ([0xE921, 0x0006], Unpredictable::BaseInList),     // STMDB T1 of r1, r2 to r1 with writeback
+    ([0xE891, 0x0002], Unpredictable::OneRegister),    // LDM T2 of r1
+    ([0xE901, 0x0002], Unpredictable::OneRegister),    // STMDB T1 of r1
+    ([0xE891, 0x0000], Unpredictable::EmptyList),      // LDM T2 of no register
+    ([0xE8A1, 0x0000], Unpredictable::EmptyList),      // STM T2 of no register
+];
+
+/// The encodings of `RESOLVED` decode to an instance that names their case.
 #[test]
 fn an_encoding_the_core_model_resolves_decodes_with_its_case() {
-    for (halfwords, case) in [
-        ([0xF851, 0x1F04], Unpredictable::BaseIsTransfer), // LDR (immediate) T4 of r1 with writeback of r1
-        ([0xF841, 0x1F04], Unpredictable::BaseIsTransfer), // STR (immediate) T4 of r1 with writeback of r1
-        ([0xC900, 0], Unpredictable::EmptyList),           // LDM T1 of no register
-        ([0xBC00, 0], Unpredictable::EmptyList),           // POP of no register
-        ([0xB400, 0], Unpredictable::EmptyList),           // PUSH of no register
-        ([0xE8B1, 0x0006], Unpredictable::BaseInList), // LDM T2 of r1, r2 from r1 with writeback
-        ([0xE921, 0x0006], Unpredictable::BaseInList), // STMDB T1 of r1, r2 to r1 with writeback
-        ([0xE891, 0x0002], Unpredictable::OneRegister), // LDM T2 of r1
-        ([0xE901, 0x0002], Unpredictable::OneRegister), // STMDB T1 of r1
-    ] {
+    for (halfwords, case) in RESOLVED {
         let Ok(instance) = super::decode(halfwords[0], halfwords[1]) else {
             panic!("{halfwords:x?} decodes");
         };
@@ -299,11 +304,18 @@ fn a_load_of_the_pc_tests_its_alignment_unless_the_core_executes_it() {
 }
 
 /// Outside an IT block an instance has only its encoding's UNPREDICTABLE case; inside one, at ITT EQ's first
-/// instruction (ITSTATE 0x04) and its last (0x08), the case of its place exactly where it is misplaced.
+/// instruction (ITSTATE 0x04) and its last (0x08), the case of its place exactly where it is misplaced; the samples
+/// and the encodings of `RESOLVED`.
 #[test]
 fn a_misplaced_instruction_in_an_it_block_has_the_case_of_its_place() {
+    let resolved = RESOLVED.iter().filter_map(|&([hw1, hw2], _)| {
+        let name = format!("resolved {:#010x}", u32::from(hw1) << 16 | u32::from(hw2));
+        super::decode(hw1, hw2)
+            .ok()
+            .map(|instance| (name, instance))
+    });
     let mut seen = Vec::new();
-    for (name, instance) in instances() {
+    for (name, instance) in instances().into_iter().chain(resolved) {
         let effects = instance.effects();
         assert_eq!(
             super::case(&effects, ItState::new(0)),

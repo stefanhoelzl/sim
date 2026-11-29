@@ -1142,12 +1142,12 @@ const fn list(registers: u32) -> (u32, u32) {
     (registers, registers.count_ones())
 }
 
-/// The case of a 32-bit list of `count` registers, one or more: UNPREDICTABLE of one.
-const fn one_register(count: u32) -> Option<Unpredictable> {
-    if count == 1 {
-        Some(Unpredictable::OneRegister)
-    } else {
-        None
+/// The case of a 32-bit list of `count` registers: UNPREDICTABLE of none and of one.
+const fn list_case(count: u32) -> Option<Unpredictable> {
+    match count {
+        0 => Some(Unpredictable::EmptyList),
+        1 => Some(Unpredictable::OneRegister),
+        _ => None,
     }
 }
 
@@ -1163,13 +1163,9 @@ pub(crate) struct Multiple {
 }
 
 impl Multiple {
-    /// A 32-bit list of `registers` (the pc and the LR included) on `rn`: no register is an encoding the decoding
-    /// rejects (UNPREDICTABLE, no instance), one register a case, a listed base with writeback a case
-    /// [DDI0553 rB.z §C2.4.77 p.664].
+    /// A 32-bit list of `registers` (the pc and the LR included) on `rn`: no register, one register, and a listed
+    /// base with writeback are cases [DDI0553 rB.z §C2.4.77 p.664].
     fn wide(rn: u32, registers: u32, wback: bool) -> Decoded<Self> {
-        if registers == 0 {
-            return Err(Decode::Unpredictable);
-        }
         let base_in_list = wback && registers >> rn & 1 == 1;
         let (registers, count) = list(registers);
         Ok(Self {
@@ -1177,7 +1173,7 @@ impl Multiple {
             registers,
             count,
             wback,
-            case: one_register(count).or(base_in_list.then_some(Unpredictable::BaseInList)),
+            case: list_case(count).or(base_in_list.then_some(Unpredictable::BaseInList)),
         })
     }
 
@@ -1314,12 +1310,11 @@ impl Ldm {
         }))
     }
 
-    /// A list that names both the pc and the LR, or no register, is UNPREDICTABLE with no instance: an
-    /// encoding the decoding rejects.
+    /// A list that names both the pc and the LR, or the SP (bit 13, a (0) bit), is UNPREDICTABLE with no instance:
+    /// an encoding the decoding rejects; the M33 raises UNDEFINSTR for the SP in a list [100230 r1p0-08 §C.4 p.122].
     #[encoding(0b1110100010, W[1], 0b1, Rn[4], P[1], M[1], z[1], register_list[13])]
     fn t2(W: u32, Rn: u32, P: u32, M: u32, z: u32, register_list: u32) -> Decoded<Self> {
-        let _ = z;
-        if P == 1 && M == 1 {
+        if z == 1 || (P == 1 && M == 1) {
             return Err(Decode::Unpredictable);
         }
         Multiple::wide(Rn, P << 15 | M << 14 | register_list, W == 1).map(Self)
@@ -1358,12 +1353,11 @@ impl Ldmdb {
         CostClass::LoadMultiple(self.0.count())
     }
 
-    /// A list that names both the pc and the LR, or no register, is UNPREDICTABLE with no instance: an
-    /// encoding the decoding rejects.
+    /// A list that names both the pc and the LR, or the SP (bit 13, a (0) bit), is UNPREDICTABLE with no instance:
+    /// an encoding the decoding rejects; the M33 raises UNDEFINSTR for the SP in a list [100230 r1p0-08 §C.4 p.122].
     #[encoding(0b1110100100, W[1], 0b1, Rn[4], P[1], M[1], z[1], register_list[13])]
     fn t1(W: u32, Rn: u32, P: u32, M: u32, z: u32, register_list: u32) -> Decoded<Self> {
-        let _ = z;
-        if P == 1 && M == 1 {
+        if z == 1 || (P == 1 && M == 1) {
             return Err(Decode::Unpredictable);
         }
         Multiple::wide(Rn, P << 15 | M << 14 | register_list, W == 1).map(Self)
@@ -1410,9 +1404,13 @@ impl Stm {
         }))
     }
 
+    /// A list that names the pc or the SP (bits 15 and 13, (0) bits) is UNPREDICTABLE with no instance: an encoding
+    /// the decoding rejects; the M33 raises UNDEFINSTR for either [100230 r1p0-08 §C.4 p.122].
     #[encoding(0b1110100010, W[1], 0b0, Rn[4], z1[1], M[1], z2[1], register_list[13])]
     fn t2(W: u32, Rn: u32, z1: u32, M: u32, z2: u32, register_list: u32) -> Decoded<Self> {
-        let _ = (z1, z2);
+        if z1 == 1 || z2 == 1 {
+            return Err(Decode::Unpredictable);
+        }
         Multiple::wide(Rn, M << 14 | register_list, W == 1).map(Self)
     }
 }
@@ -1436,10 +1434,13 @@ impl Stmdb {
         CostClass::StoreMultiple(self.0.count())
     }
 
-    /// A list of no register is UNPREDICTABLE with no instance: an encoding the decoding rejects.
+    /// A list that names the pc or the SP (bits 15 and 13, (0) bits) is UNPREDICTABLE with no instance: an encoding
+    /// the decoding rejects; the M33 raises UNDEFINSTR for either [100230 r1p0-08 §C.4 p.122].
     #[encoding(0b1110100100, W[1], 0b0, Rn[4], z1[1], M[1], z2[1], register_list[13])]
     fn t1(W: u32, Rn: u32, z1: u32, M: u32, z2: u32, register_list: u32) -> Decoded<Self> {
-        let _ = (z1, z2);
+        if z1 == 1 || z2 == 1 {
+            return Err(Decode::Unpredictable);
+        }
         Multiple::wide(Rn, M << 14 | register_list, W == 1).map(Self)
     }
 

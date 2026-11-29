@@ -15,7 +15,7 @@ use core::num::NonZeroUsize;
 
 use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
+use sim::{Core, CoreState, CycleBudget, RunEnd};
 use sim_engine::__private::{Stats, code_range, require_bmi2, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{

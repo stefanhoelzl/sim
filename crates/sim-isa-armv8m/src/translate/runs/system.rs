@@ -2,7 +2,7 @@
 //! with and without privilege, in Thread and Handler mode; FAULTMASK at priority -1; the `BASEPRI_MAX` comparison;
 //! CPS; each stop at the next instruction with its pc and ITSTATE; SVC; the hints and barriers as NOPs; NOCP.
 //!
-//! The privilege and register rules are today's (lower/system.rs): privileged in Handler mode or with CONTROL.nPRIV
+//! The privilege and register rules: privileged in Handler mode or with CONTROL.nPRIV
 //! 0 (`CurrentModeIsPrivileged` [DDI0553 rB.z §E2.1.67 p.1949]); SP is the process stack in Thread mode with
 //! CONTROL.SPSEL 1, else the main one [DDI0553 rB.z §B3.8 p.78]; the execution priority is -1 or below in NMI and
 //! `HardFault` (IPSR 2 and 3) [DDI0553 rB.z §B3.9 p.80]. This test's costs: a system instruction and a barrier 50,

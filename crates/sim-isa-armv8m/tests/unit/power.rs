@@ -64,13 +64,14 @@ fn sev_sets_the_event() {
     }
 }
 
-/// BKPT halts at its own address: a BKPT exception's return address is the BKPT [DDI0553 rB.z §B3.18 p.105].
+/// BKPT ends the run at its own address: a BKPT exception's return address is the BKPT [DDI0553 rB.z §B3.18
+/// p.105]; the core model halts or escalates (sim-model-cortex-m breakpoints.rs, L9).
 #[test]
-fn bkpt_halts_at_its_own_address() {
+fn bkpt_ends_the_run_with_a_breakpoint_at_its_own_address() {
     let mut core = core(&[0xBE07]);
-    assert_eq!(step(&mut core), RunEnd::Sync);
+    assert_eq!(step(&mut core), RunEnd::Breakpoint { pc: CODE });
     assert_eq!(core.state.pc(), CODE);
-    assert!(state_is(&core, ExecutionState::Halted));
+    assert!(state_is(&core, ExecutionState::Running));
     assert_eq!(now(&core), cycles(CostClass::Exception));
 }
 
@@ -80,9 +81,8 @@ fn bkpt_halts_at_its_own_address() {
 fn bkpt_is_unconditional_in_an_it_block() {
     let mut core = core(&[0xBF18, BKPT]); // it ne; bkpt
     core.state[S::Z] = 1;
-    assert_eq!(run(&mut core, 100_000), RunEnd::Sync);
+    assert_eq!(run(&mut core, 100_000), RunEnd::Breakpoint { pc: CODE + 2 });
     assert_eq!(core.state.pc(), CODE + 2);
-    assert!(state_is(&core, ExecutionState::Halted));
     assert_eq!(core.state[S::ItState], 0x18);
 }
 
@@ -104,9 +104,9 @@ fn a_wait_in_an_it_block_advances_itstate() {
 fn a_wait_that_fails_its_condition_runs_on() {
     let mut core = core(&[0xBF18, 0xBF30, BKPT]); // it ne; wfine; bkpt
     core.state[S::Z] = 1;
-    assert_eq!(run(&mut core, 100_000), RunEnd::Sync);
+    assert_eq!(run(&mut core, 100_000), RunEnd::Breakpoint { pc: CODE + 4 });
     assert_eq!(core.state.pc(), CODE + 4);
-    assert!(state_is(&core, ExecutionState::Halted));
+    assert!(state_is(&core, ExecutionState::Running));
     assert_eq!(core.state[S::ItState], 0);
     let expected = [CostClass::It, CostClass::Wait, CostClass::Exception].map(cycles);
     assert_eq!(now(&core), expected.iter().sum::<u64>());
@@ -139,9 +139,8 @@ fn udf_raises_undef_instr_at_its_own_address_and_keeps_itstate() {
 fn an_undefined_instruction_that_fails_its_condition_is_a_nop() {
     let mut core = core(&[0xBF18, 0xDE00, BKPT]); // it ne; udfne #0; bkpt
     core.state[S::Z] = 1;
-    assert_eq!(run(&mut core, 100_000), RunEnd::Sync);
+    assert_eq!(run(&mut core, 100_000), RunEnd::Breakpoint { pc: CODE + 4 });
     assert_eq!(core.state.pc(), CODE + 4);
-    assert!(state_is(&core, ExecutionState::Halted));
     assert!(raised(&core, Exception::None));
 }
 

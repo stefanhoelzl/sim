@@ -8,25 +8,28 @@
     reason = "test helpers: a fixture that fails to build fails its test"
 )]
 
-mod branches;
 mod costs;
 mod decode;
 mod descriptions;
 mod encodings;
 mod kinds;
+mod lists;
 mod power;
 mod reset;
 mod sequences;
 mod system;
-mod units;
+
+use core::num::NonZeroUsize;
 
 use sim::memory::{Access, AddressSpaceBuilder, Align, Width};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
-use sim_engine_interpreter::Interpreter;
+use sim::{Core, CoreState, CycleBudget, RunEnd};
+use sim_engine::Translator;
+use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mSlot as S, CostClass, Exception, ExecutionState, PriorityBits,
 };
+use sim_model_cortex_m::unpredictable::m33;
 
 /// The base of the read-only region that holds a test's code.
 const CODE: u32 = 0x0800_0000;
@@ -65,10 +68,12 @@ fn cost(class: CostClass) -> Cycles1 {
     Cycles1::new(cycles).unwrap()
 }
 
-/// The ISA of the U585's M33: 4 priority bits.
+/// The ISA of the U585's M33: 4 priority bits, the UNPREDICTABLE cases resolved as the Cortex-M33 does; translated
+/// blocks of one instruction, so that a run stops at every instruction boundary at or after its deadline, and a step
+/// is a run to one cycle after now.
 fn isa() -> Armv8m {
     let priority_bits = PriorityBits::new(4).unwrap();
-    Armv8m::new(
+    let isa = Armv8m::new(
         Armv8mConfig {
             priority_bits,
             dsp: true,
@@ -76,6 +81,8 @@ fn isa() -> Armv8m {
         cost,
     )
     .unwrap()
+    .with_unpredictable(m33);
+    with_block_cap(isa, NonZeroUsize::MIN)
 }
 
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the
@@ -102,10 +109,10 @@ fn core(code: &[u16]) -> Core<Armv8m> {
     }
 }
 
-/// Runs `core` once, to `deadline`.
+/// Runs `core` once, to `deadline`, on a translator of its own.
 fn run(core: &mut Core<Armv8m>, deadline: u64) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
-    Interpreter::new().run(core)
+    Translator::new().unwrap().run(core)
 }
 
 /// Runs one instruction: the deadline one cycle after now.
@@ -173,24 +180,24 @@ mod sysm {
 /// `BKPT #0`: halts the core at its own address; the tests end their code with it.
 const BKPT: u16 = 0xBE00;
 
-/// Runs `core` until BKPT halts it, one run per deadline of `slices`; a run that ends with a sync while the core
-/// runs is run again to the same deadline.
+/// Runs `core` until it ends at a BKPT, one run per deadline of `slices`; a run that ends with a sync is run again
+/// to the same deadline.
 ///
 /// # Errors
-/// A fault, or the slices end before the halt.
+/// A fault, or the slices end before the BKPT.
 fn run_to_halt(
     core: &mut Core<Armv8m>,
     slices: impl IntoIterator<Item = u64>,
 ) -> Result<(), String> {
-    let mut executor = Interpreter::new();
+    let mut translator = Translator::new().unwrap();
     for deadline in slices {
         core.budget.set_deadline(CycleAt::new(deadline));
         loop {
-            match executor.run(core) {
-                RunEnd::Sync if state_is(core, ExecutionState::Halted) => return Ok(()),
+            match translator.run(core) {
+                RunEnd::Breakpoint { .. } => return Ok(()),
                 RunEnd::Sync => {}
                 RunEnd::BudgetSpent => break,
-                fault @ (RunEnd::Fault { .. } | RunEnd::Breakpoint { .. }) => {
+                fault @ RunEnd::Fault { .. } => {
                     return Err(format!("{fault:x?} at cycle {}", now(core)));
                 }
             }

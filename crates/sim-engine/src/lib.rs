@@ -18,7 +18,7 @@
 //!
 //! use sim::memory::{Access, AddressSpaceBuilder};
 //! use sim::time::{CycleAt, Cycles1};
-//! use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
+//! use sim::{Core, CoreState, CycleBudget, RunEnd};
 //! use sim_engine::Translator;
 //! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot, PriorityBits};
 //!
@@ -39,22 +39,20 @@
 //! ```
 
 mod arena;
+mod cache;
 mod native;
 mod stubs;
 
-use core::convert::Infallible;
 use core::marker::PhantomData;
 use std::io;
 
 use sim::memory::{AddressSpace, Fault};
 use sim::time::CycleCount;
-use sim::{
-    BlockKey, BlockOut, Core, Executor, ExitReason, Layout, RegionLayout, RunEnd, Translate,
-    TranslationCache,
-};
+use sim::{BlockKey, BlockOut, Core, ExitReason, Layout, RegionLayout, RunEnd, Translate};
 
 use __private::Stats;
 use arena::Arena;
+use cache::TranslationCache;
 use native::{Context, Entry};
 use stubs::Stubs;
 
@@ -125,9 +123,9 @@ pub mod __private {
 
 /// The translator of the ISA `I`: its arena, its blocks, and its context.
 ///
-/// One translator runs the cores of one ISA value: its blocks are compiled for the `Isa` of the core it first runs
-/// (its costs, its block cap, its resolutions of the UNPREDICTABLE cases), and it runs another core's code with them.
-/// A core of another ISA value needs a translator of its own; nothing checks it.
+/// One translator runs the cores of one ISA value: its blocks are compiled for the `Translate` value of the core it
+/// first runs (its costs, its block cap, its resolutions of the UNPREDICTABLE cases), and it runs another core's code
+/// with them. A core of another ISA value needs a translator of its own; nothing checks it.
 #[derive(Debug)]
 pub struct Translator<I: Translate> {
     arena: Arena,
@@ -273,8 +271,8 @@ impl<I: Translate> Translator<I> {
             .expect("the block fits the emptied arena");
         let at = self.arena.base() + self.arena.place(&bytes);
         self.stats.blocks += 1;
-        let Ok(placed) = self.cache.get_or_translate(key, || Ok::<_, Infallible>(at));
-        Ok(*placed)
+        self.cache.insert(key, at);
+        Ok(at)
     }
 
     /// The code of the block at `key` for `layout`, which runs at any address.
@@ -395,8 +393,9 @@ fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
     }
 }
 
-impl<I: Translate> Executor<I> for Translator<I> {
-    fn run(&mut self, core: &mut Core<I>) -> RunEnd {
+impl<I: Translate> Translator<I> {
+    /// Runs `core` from its pc until its budget is spent at a block boundary, a raise, a breakpoint, or a fault.
+    pub fn run(&mut self, core: &mut Core<I>) -> RunEnd {
         let stubs = self.stubs(&core.isa);
         let layout = self.layout(core, stubs);
         let entry = self.arena.at(stubs.entry);

@@ -2,8 +2,7 @@
 //! `compile`. Expected compiler output lives in `tests/compile/fail/*.stderr`; regenerate after an intended change
 //! with `TRYBUILD=overwrite`.
 
-/// A point plus a point and an instant plus a cycle count don't compile; a unit takes only its own ISA's slots; a
-/// value of the IR can't leave its instruction, and a label can't leave its unit. A description (`desc_*`): a missing
+/// A point plus a point and an instant plus a cycle count don't compile. A description (`desc_*`): a missing
 /// struct field, a 31-bit pattern, and parameters that differ from the fields don't compile.
 #[test]
 fn compile_rules() {

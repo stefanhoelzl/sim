@@ -1,15 +1,15 @@
-//! The flags within a block against today's interpreter: each flag setter, followed by each condition, with the flags
-//! where the tracker keeps them (in EFLAGS, normal or inverted C; in the state words after an access; constants)
-//! and with a flag setter before it whose flags it keeps or not, in a block and in an IT block. The interpreter is
-//! the oracle; each program runs to its end on both, the state and cycles compared.
+//! The flags within a block against the translator at block cap 1: each flag setter, followed by each condition,
+//! with the flags where the tracker keeps them (in EFLAGS, normal or inverted C; in the state words after an access;
+//! constants) and with a flag setter before it whose flags it keeps or not, in a block and in an IT block. The runs
+//! at cap 1, whose flags the L1 vectors check at every instruction, are the oracle of the flags kept across a block;
+//! each program runs to its end at both caps, the state and cycles compared.
 
-use sim::{Executor, RunEnd};
+use sim::RunEnd;
 use sim_engine::__private::with_arena;
 use sim_engine::Translator;
-use sim_engine_interpreter::Interpreter;
 use sim_isa_armv8m::Armv8mSlot as S;
 
-use crate::{B_SELF, core, run};
+use crate::{B_SELF, core, isa, run};
 
 /// The flag setters, each one instruction: CMP, CMN, ADDS (immediate and register, both operand orders), MOVS
 /// (immediate, with and without a carry), MOVS (register) with each shift, and MULS (DDI0553 rB.z §C2.4).
@@ -52,10 +52,10 @@ fn it_block(cond: u16) -> [u16; 2] {
     [0xBF08 | cond << 4, 0x9300]
 }
 
-/// The programs: a setter after the ADDS r5, #1 or not, what stands between, and each condition.
-fn programs() -> Vec<Vec<u16>> {
+/// The programs of `setters`: a setter after the ADDS r5, #1 or not, what stands between, and each condition.
+fn programs(setters: &[&[u16]]) -> Vec<Vec<u16>> {
     let mut all = Vec::new();
-    for (setter, before) in SETTERS
+    for (setter, before) in setters
         .iter()
         .flat_map(|s| [(s, &[][..]), (s, &[0x3501][..])])
     {
@@ -69,10 +69,13 @@ fn programs() -> Vec<Vec<u16>> {
     all
 }
 
-/// The first difference of `code` with `values` and flags `flags` (N, Z, C, V) on `translator` from the
-/// interpreter's run.
+/// The first difference of `code` with `values` and flags `flags` (N, Z, C, V) on `translator` from the run at block
+/// cap 1 on `reference`.
 fn difference(
-    translator: &mut Translator<sim_isa_armv8m::Armv8m>,
+    (translator, reference): (
+        &mut Translator<sim_isa_armv8m::Armv8m>,
+        &mut Translator<sim_isa_armv8m::Armv8m>,
+    ),
     code: &[u16],
     values: (u32, u32),
     flags: u32,
@@ -87,14 +90,15 @@ fn difference(
     ];
     let mut ours = core(code, &regs);
     let mut theirs = ours.clone();
+    theirs.isa = isa(1);
     let end = run(translator, &mut ours, 1000);
     theirs.budget.set_deadline(ours.budget.now());
-    let reference = Interpreter::new().run(&mut theirs);
+    let expected = reference.run(&mut theirs);
     let same =
-        (end, &ours.state, ours.budget.now()) == (reference, &theirs.state, theirs.budget.now());
+        (end, &ours.state, ours.budget.now()) == (expected, &theirs.state, theirs.budget.now());
     (!same || end != RunEnd::BudgetSpent).then(|| {
         format!(
-            "{code:04x?} {values:x?} {flags:04b}: {end:?} {:?} {:x?}, the interpreter's {reference:?} {:?} {:x?}",
+            "{code:04x?} {values:x?} {flags:04b}: {end:?} {:?} {:x?}, at cap 1 {expected:?} {:?} {:x?}",
             ours.budget.now(),
             ours.state,
             theirs.budget.now(),
@@ -103,14 +107,17 @@ fn difference(
     })
 }
 
-#[test]
-fn each_condition_after_each_flag_setter_matches_todays_interpreter() {
+/// The programs of `setters` give the same state and cycles at the full cap as at cap 1. Each test checks a quarter
+/// of `SETTERS`, so that it stays within the unit tests' time limit under coverage.
+fn check(setters: &[&[u16]]) {
     let mut failures = Vec::new();
-    for code in programs() {
+    for code in programs(setters) {
         let mut translator = with_arena(1 << 20).unwrap();
+        let mut reference = with_arena(1 << 20).unwrap();
         for values in VALUES {
             for flags in [0b0010, 0b1101] {
-                failures.extend(difference(&mut translator, &code, values, flags));
+                let translators = (&mut translator, &mut reference);
+                failures.extend(difference(translators, &code, values, flags));
             }
         }
     }
@@ -120,4 +127,24 @@ fn each_condition_after_each_flag_setter_matches_todays_interpreter() {
         failures.len(),
         &failures[..failures.len().min(3)]
     );
+}
+
+#[test]
+fn each_condition_after_the_compares_and_adds_matches_the_run_at_block_cap_1() {
+    check(&SETTERS[..5]);
+}
+
+#[test]
+fn each_condition_after_the_moves_matches_the_run_at_block_cap_1() {
+    check(&SETTERS[5..9]);
+}
+
+#[test]
+fn each_condition_after_the_logical_shifts_matches_the_run_at_block_cap_1() {
+    check(&SETTERS[9..12]);
+}
+
+#[test]
+fn each_condition_after_the_arithmetic_shifts_and_rotates_matches_the_run_at_block_cap_1() {
+    check(&SETTERS[12..]);
 }

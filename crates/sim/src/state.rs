@@ -4,8 +4,8 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::ops::{Index, IndexMut};
 
-/// The names of an ISA's state words: `COUNT` words, each name an index below it. The pc is no slot: the IR can't
-/// name it, so only the transfers that end an instruction set it.
+/// The names of an ISA's state words: `COUNT` words, each name an index below it. The pc is no slot: it is kept
+/// apart, as the block code and the engine set it.
 pub trait Slot: Copy {
     /// The number of state words.
     const COUNT: usize;

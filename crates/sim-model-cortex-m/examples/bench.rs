@@ -1,8 +1,6 @@
 //! The runner of our simulator, sim, in the competitor benchmark and the gate's speed check
 //! (specs/planned/cortex-m-core/competitor-benchmark.md, bench-routine.md): `bench <ELF>`
-//! runs one benchmark on the CPU-only machine, on the interpreter or, built with the feature `translator`, with
-//! `--executor translator` (`bench [--executor interpreter|translator] <ELF>`) on the translator; without the
-//! feature the binary the speed check measures holds no translator. It speaks the stop protocol of
+//! runs one benchmark on the CPU-only machine. It speaks the stop protocol of
 //! `tools/bench/reference.py` in its working directory. At each halt it writes one byte to the FIFO `stop` (`0`, `1`,
 //! or `2` for `BKPT #0` to `#2`, `f` for any other stop) and waits for one byte on the FIFO `go`; it resumes past
 //! `BKPT #1` and `#2` with [`CortexM::resume`].
@@ -14,16 +12,11 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use sim::Executor;
-use sim::elf::{ElfError, Image};
+use sim::elf::Image;
 use sim::memory::{Align, Width};
 use sim::time::Instant;
-#[cfg(feature = "translator")]
-use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mSlot as S};
+use sim_isa_armv8m::Armv8mSlot as S;
 use sim_model_cortex_m::testing::cpu_only;
-#[cfg(feature = "translator")]
-use sim_model_cortex_m::testing::cpu_only_on;
 use sim_model_cortex_m::{CortexM, StopReason};
 
 /// `BKPT #imm8` [DDI0553 rB.z §C2.4.25 p.579]: 0xBE00 | imm8.
@@ -49,7 +42,7 @@ impl Harness {
 }
 
 /// The stop byte of the core's stop: `0`, `1`, `2` at a halt on `BKPT #0` to `#2`, else `f`.
-fn stop_byte<E: Executor<Armv8m>>(core: &CortexM<E>) -> u8 {
+fn stop_byte(core: &CortexM) -> u8 {
     let halted = core
         .stop()
         .is_some_and(|stop| stop.reason == StopReason::Halted);
@@ -65,7 +58,7 @@ fn stop_byte<E: Executor<Armv8m>>(core: &CortexM<E>) -> u8 {
 }
 
 /// Writes the output buffer to `out.bin` and `r0` to `r0.bin`.
-fn write_results<E: Executor<Armv8m>>(core: &CortexM<E>, image: &Image) -> Result<(), String> {
+fn write_results(core: &CortexM, image: &Image) -> Result<(), String> {
     let (Some(base), Some(len_at)) = (image.symbol("bench_out"), image.symbol("bench_out_len"))
     else {
         return Err("no symbol bench_out or bench_out_len".to_owned());
@@ -84,18 +77,10 @@ fn write_results<E: Executor<Armv8m>>(core: &CortexM<E>, image: &Image) -> Resul
     std::fs::write("r0.bin", core.state()[S::R0].to_le_bytes()).map_err(|e| format!("r0.bin: {e}"))
 }
 
-/// The machine of an ELF file and its image, on one executor.
-type Load<E> = Result<(CortexM<E>, Image), ElfError>;
-
-/// The run of the ELF file `path` on the machine `load` makes of it: Ok(true) after `BKPT #0`, Ok(false) after
-/// another stop. The interpreter's machine is the library's `cpu_only`, so that the speed check measures the code of
-/// before.
-fn bench<E: Executor<Armv8m>>(
-    path: &str,
-    load: impl FnOnce(&[u8]) -> Load<E>,
-) -> Result<bool, String> {
+/// The run of the ELF file `path` on the CPU-only machine: Ok(true) after `BKPT #0`, Ok(false) after another stop.
+fn bench(path: &str) -> Result<bool, String> {
     let elf = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let (mut core, image) = load(&elf).map_err(|e| format!("{path}: {e}"))?;
+    let (mut core, image) = cpu_only(&elf).map_err(|e| format!("{path}: {e}"))?;
     let mut harness = Harness {
         stop: File::options()
             .write(true)
@@ -124,7 +109,7 @@ fn bench<E: Executor<Armv8m>>(
 }
 
 /// The command line.
-const USAGE: &str = "usage: bench [--executor interpreter|translator] <ELF>";
+const USAGE: &str = "usage: bench <ELF>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -134,11 +119,7 @@ fn main() -> ExitCode {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [_, path] | [_, "--executor", "interpreter", path] => bench(path, cpu_only),
-        #[cfg(feature = "translator")]
-        [_, "--executor", "translator", path] => Translator::new()
-            .map_err(|e| format!("translator: {e}"))
-            .and_then(|translator| bench(path, |elf| cpu_only_on(elf, translator))),
+        [_, path] => bench(path),
         _ => Err(USAGE.to_owned()),
     };
     match result {

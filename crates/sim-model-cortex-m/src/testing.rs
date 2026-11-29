@@ -1,12 +1,12 @@
 //! The CPU-only test machine: the U585's flash and SRAM as plain memory, a Cortex-M33 at 160 MHz with halting debug
-//! enabled, run by an executor: the interpreter (`cpu_only`) or any other (`cpu_only_on`).
+//! enabled, run by the translator.
 
-use sim::Executor;
+use std::io;
+
 use sim::elf::{ElfError, Image, load};
 use sim::memory::{Access, AddressSpaceBuilder};
 use sim::time::Freq;
-use sim_engine_interpreter::Interpreter;
-use sim_isa_armv8m::Armv8m;
+use sim_engine::Translator;
 
 use crate::{CortexM, CortexMConfig};
 
@@ -29,26 +29,27 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Err(_) => panic!("160 MHz is a frequency"),
 };
 
-/// The CPU-only machine with the ELF executable `elf` loaded, after a reset, run by the interpreter, and the loaded
-/// image: [`cpu_only_on`] with the interpreter.
-///
-/// # Errors
-/// The [`ElfError`] of an ELF file that doesn't load into the flash and the SRAM.
-pub fn cpu_only(elf: &[u8]) -> Result<(CortexM<Interpreter<Armv8m>>, Image), ElfError> {
-    cpu_only_on(elf, Interpreter::new())
+/// Why the CPU-only machine can't be made.
+#[derive(Debug, thiserror::Error)]
+pub enum CpuOnlyError {
+    /// The ELF file doesn't load into the flash and the SRAM.
+    #[error("the ELF file: {0}")]
+    Elf(#[from] ElfError),
+    /// The host can't run the translator: no BMI2, or the mapping of its arena failed.
+    #[error("the translator: {0}")]
+    Host(#[from] io::Error),
 }
 
-/// The CPU-only machine with the ELF executable `elf` loaded, after a reset, run by `executor`, and the loaded image.
+/// The CPU-only machine with the ELF executable `elf` loaded, after a reset, run by the translator, and the loaded
+/// image.
 ///
 /// # Errors
-/// The [`ElfError`] of an ELF file that doesn't load into the flash and the SRAM.
+/// [`CpuOnlyError::Elf`] for an ELF file that doesn't load into the flash and the SRAM; [`CpuOnlyError::Host`] for a
+/// host the translator can't run on.
 ///
 /// # Panics
 /// Never: the flash and the SRAM don't overlap and end below 4 GiB (invariant-not-enforced: cpu-only-map).
-pub fn cpu_only_on<E: Executor<Armv8m>>(
-    elf: &[u8],
-    executor: E,
-) -> Result<(CortexM<E>, Image), ElfError> {
+pub fn cpu_only(elf: &[u8]) -> Result<(CortexM, Image), CpuOnlyError> {
     let mut builder = AddressSpaceBuilder::new();
     #[expect(
         clippy::expect_used,
@@ -58,11 +59,16 @@ pub fn cpu_only_on<E: Executor<Armv8m>>(
         .region(FLASH, Access::ReadOnly, vec![0; FLASH_SIZE as usize])
         .and_then(|b| b.region(SRAM, Access::ReadWrite, vec![0; SRAM_SIZE as usize]))
         .expect("the flash and the SRAM fit the address space");
-    let image = load(elf, EM_ARM, &mut builder)?;
     let config = CortexMConfig {
         clock: CLOCK,
         vtor: FLASH,
         halting_debug: true,
     };
-    Ok((CortexM::new(config, builder.build(), executor), image))
+    load(elf, EM_ARM, &mut builder)
+        .map_err(CpuOnlyError::Elf)
+        .and_then(|image| {
+            Translator::new()
+                .map_err(CpuOnlyError::Host)
+                .map(|translator| (CortexM::new(config, builder.build(), translator), image))
+        })
 }

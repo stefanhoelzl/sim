@@ -1,6 +1,6 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
-Status: in progress (R74, R75, R76, R80): features 1 to 4 done; redesigned by R76. Builds on
+Status: in progress (R74, R75, R76, R80): features 1 to 5 done; redesigned by R76. Builds on
 [cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](spikes/direct.md),
 [spikes/descriptions.md](spikes/descriptions.md).
 
@@ -66,7 +66,7 @@ code; a per-block register map.
 | 2 | [The translator core](translator.md): `sim-engine`, `x86!` emitters in `#[instruction]`, the block code, the register map, flags, the budget, chaining, memory fast paths and slow-path calls, exits; feature 1's sixteen instructions translated | those instructions' L1 vectors on the translator; slicing | done |
 | 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers; the description IR deleted (R80) | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors || done |
 | 4 | [The rest of the instructions](rest-instructions.md), by class: A, DSP and SIMD; B, synchronization and unprivileged accesses; C, system instructions and hints | each class's L1 vectors || done |
-| 5 | [The switch](switch.md): `CortexM` runs the translator; the interpreter, the old decoders and lowering, and `sim::ir` deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector | |
+| 5 | [The switch](switch.md): `CortexM` runs the translator; the interpreter, the old decoders and lowering, and `sim::ir` deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector || done |
 | 6 | The typed core state (R81): a `#[repr(C)]` struct with a named field per register in place of `CoreState<S>`, `Slot`, and `Armv8mSlot`; the translator's offsets from it | the unit tests, the L1 vectors, the benchmarks' stored cycles, slicing | |
 
 Feature 4's classes share edited places, so one author writes them in order (L17).
@@ -104,3 +104,35 @@ wall clock and 1.0 h of tools and model (two phases, three classes in order, one
 0.2 h; the design read ran before the window. `./x gate` 111 s. 218 instructions (309 encodings) described and translated, every word today's
 decoder decodes named; product code +3 513 / -65 lines, tests +1 582 / -46; the lockstep and slicing properties pass at
 20 000 cases.
+
+Feature 5, the speed baseline written anew (`./x speed-baseline`): the speed check's host instructions of the bench
+runner's emulation thread between the triggers, the interpreter's in `speed-baseline.toml` at 342053935 and the
+translator's now, and the translator's per guest cycle between the triggers (compile included).
+
+| Benchmark | Before | After | Change | Per guest cycle |
+|---|---|---|---|---|
+| aha-mont64 | 1189977842 | 13663249 | -98.9 % | 3.45 |
+| coremark | 840949885 | 21059951 | -97.5 % | 4.84 |
+| crc32 | 730859032 | 18319943 | -97.5 % | 3.90 |
+| cubic | 1215695115 | 18712055 | -98.5 % | 3.91 |
+| edn | 915952949 | 20315253 | -97.8 % | 4.27 |
+| huffbench | 860498695 | 13814548 | -98.4 % | 3.25 |
+| matmult-int | 1029104070 | 21665846 | -97.9 % | 3.77 |
+| minver | 1105519459 | 17074094 | -98.5 % | 3.72 |
+| nbody | 815920008 | 11905655 | -98.5 % | 3.78 |
+| nettle-aes | 792769694 | 16555844 | -97.9 % | 4.08 |
+| nettle-sha256 | 721356190 | 12329578 | -98.3 % | 3.34 |
+| nsichneu | 946526687 | 17611466 | -98.1 % | 3.81 |
+| picojpeg | 1038813448 | 18113735 | -98.3 % | 3.76 |
+| qrduino | 946219195 | 14702411 | -98.4 % | 3.62 |
+| sglib-combined | 777547630 | 15705287 | -98.0 % | 3.95 |
+| slre | 781738363 | 15121225 | -98.1 % | 4.15 |
+| st | 1145252876 | 15672075 | -98.6 % | 3.83 |
+| statemate | 426633317 | 11201881 | -97.4 % | 3.54 |
+| ud | 885687540 | 16356367 | -98.2 % | 3.58 |
+| wikisort | 611218943 | 11395452 | -98.1 % | 4.33 |
+
+Feature 5, from 2026-11-29 18:25 to 19:24 UTC (tools/session-timing.py): lead 1.0 h wall clock; one author, 1.0 h
+wall clock and 0.6 h of tools and model (two phases, one fix round), and the diff read, 0.1 h; the design read ran
+before the window. `./x gate` 100 s. Product code +253 / -7 226 lines, tests +331 / -1 984: the interpreter, the old
+decoder and lowering, `sim::ir`, the executor conformance suite, and the lockstep property deleted.

@@ -60,8 +60,9 @@ Tests and coverage: see [testing](testing.md).
   - Product code has no `cfg(debug_assertions)`.
   - No comparison logic for the product's own invariants in product code, under any switch (`cfg(debug_assertions)`,
     a debug or audit mode): a run-time switch is a debug check by another name. Oracles are tests: they compare
-    independent results from outside (JIT vs interpreter, cache on vs off, the core of sim vs Unicorn/QEMU); where a test
-    must see an internal value, the product offers a read-only inspection seam (a port), not a checking mode.
+    independent results from outside (the translator at block cap 1 vs the full cap, cache on vs off, the core of sim vs
+    Unicorn/QEMU); where a test must see an internal value, the product offers a read-only inspection seam (a port),
+    not a checking mode.
 
 ## Clean code
 - `rustfmt`; `clippy -D warnings` plus a selected pedantic set.
@@ -124,7 +125,7 @@ Tests and coverage: see [testing](testing.md).
 - Named exception: the translator's `unsafe trait Translate` (`sim::exec`), whose `# Safety` states the rules the
   code an ISA writes keeps (registers, stack, memory, exits), and its one `unsafe impl` in `sim-isa-armv8m`, whose
   `// SAFETY:` says how its emitter keeps them. Neither crate has other `unsafe`: each denies `unsafe_code` and expects it at the trait or the impl.
-- Everything else: `#![forbid(unsafe_code)]` (peripherals, models, builder, time model, decoders, IR).
+- Everything else: `#![forbid(unsafe_code)]` (peripherals, models, builder, time model, decoders).
 - No checking mode: tests check generated code through read-only inspection seams.
 - A design that adds `unsafe` names its sanitizer or Miri run.
 
@@ -142,8 +143,6 @@ Tests and coverage: see [testing](testing.md).
 ## Runtime hygiene
 - No allocation on a hot path. The change that builds a hot path names it here and adds its counting-allocator
   test (`allocation-counter`), which fails on the first allocation in steady state. The hot paths:
-  - the interpreter's run loop (`sim-engine-interpreter`): translated units run from its cache with its temporaries
-    reused; the test is `the_steady_state_allocates_nothing` in `crates/sim-engine-interpreter/tests/conformance/`.
   - the translated code and the translator's run loop (`sim-engine`): chained blocks and the indirect table, the
     context reused; the test is `the_steady_state_allocates_nothing` in `crates/sim-engine/tests/unit/`.
 - Tracing via `tracing`, compiled out when turned off; peripheral models report warnings through the framework, not

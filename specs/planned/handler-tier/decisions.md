@@ -4,10 +4,10 @@ R74 and on, numbered in the project's sequence ([the decision log](../../decisio
 R80, which apply beyond this milestone).
 
 ## Current state (read this first after a compaction)
-- Features 1 to 4 are done. Feature 5 (the switch, [switch.md](switch.md), agreed) is with its author on branch
-  `feature5`; feature 6 (the typed core state, R81) follows. Lessons: an author works on the branch its brief names
-  (`git checkout -B <name>`); copy every commit hash from git's output. The lead runs features 5 and 6
-  unsupervised (R77, R78); its decisions go under "Lead decisions under R77".
+- Features 1 to 5 are done: `CortexM` runs the translator, the interpreter is deleted. Feature 6 (the typed core
+  state, R81) is next and last: its note, its design read, one author on branch `feature6`. Lessons: an author works
+  on the branch its brief names (`git checkout -B <name>`); copy every commit hash from git's output. The lead runs
+  feature 6 unsupervised (R77, R78); its decisions go under "Lead decisions under R77".
 
 ## Decisions
 - R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an

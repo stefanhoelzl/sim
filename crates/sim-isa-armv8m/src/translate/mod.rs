@@ -317,6 +317,8 @@ fn placeholder() -> BlockOut {
 // everything else through `slow_load` and `slow_store`; it leaves only through `BlockOut`'s exits; and every label it
 // jumps to it defines, the emitter's cold paths written before `BlockOut::finish`.
 unsafe impl Translate for Armv8m {
+    type Slot = Armv8mSlot;
+
     /// The instructions from the key's pc on, up to and including a branch or a write of the pc, at most the cap; an
     /// IT block stays inside it. With EPSR.T 0 the block is the INVSTATE of its first instruction.
     fn translate(

@@ -16,7 +16,7 @@ mod system;
 
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
+use sim::{Core, CoreState, CycleBudget, RunEnd};
 use sim_engine::Translator;
 
 use crate::{Armv8m, Armv8mConfig, Armv8mSlot as S, CostClass, PriorityBits, Resolutions};
@@ -233,25 +233,4 @@ fn every_instruction_the_benchmarks_need_is_described() {
     assert_eq!(missing, Vec::<&str>::new());
     let rest = rest::CLASS_A.len() + rest::CLASS_B.len() + rest::CLASS_C.len();
     assert_eq!(described.len(), SCOPE.len() + 16 + rest);
-}
-
-/// The L1 runner's names of the instructions without L1 vectors, as today's decoder decodes them: NOP T1 and T2
-/// [DDI0553 rB.z §C2.4.130 p.770], the other hints by their own names (YIELD T1 and T2 [DDI0553 rB.z §C2.4.493
-/// p.1440]), UDF T1 and T2 [DDI0553 rB.z §C2.4.259 p.971], and BKPT [DDI0553 rB.z §C2.4.25 p.579]; the others' by
-/// the instruction (`ADDS r0, r0, r0`).
-#[test]
-fn todays_decoder_names_the_instructions_without_vectors() {
-    for (hw1, hw2, name) in [
-        (0xBF00, None, Some("NOP")),
-        (0xBF10, None, Some("YIELD")),
-        (0xF3AF, Some(0x8000), Some("NOP")),
-        (0xF3AF, Some(0x8001), Some("YIELD")),
-        (0xDE00, None, Some("UDF")),
-        (0xF7F0, Some(0xA000), Some("UDF")),
-        (0xBE00, None, Some("BKPT")),
-        (0x1800, None, Some("ADD (register)")),
-    ] {
-        let got = crate::described_by_todays_decoder(hw1, hw2);
-        assert_eq!(got, name, "{hw1:04x} {hw2:04x?}");
-    }
 }

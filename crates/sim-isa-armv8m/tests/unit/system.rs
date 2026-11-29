@@ -356,10 +356,10 @@ fn a_write_that_cannot_unmask_runs_on() {
         let mut core = core(&program(&[write]));
         core.state[S::R0] = 0x40;
         core.state[S::R1] = 0;
-        assert_eq!(run(&mut core, 100_000), RunEnd::Sync, "{write:x?}");
         let len = 2 * u32::try_from(write.len()).unwrap();
+        let end = run(&mut core, 100_000);
+        assert_eq!(end, RunEnd::Breakpoint { pc: CODE + len }, "{write:x?}");
         assert_eq!(core.state.pc(), CODE + len, "{write:x?}");
-        assert!(state_is(&core, ExecutionState::Halted), "{write:x?}");
     }
 }
 

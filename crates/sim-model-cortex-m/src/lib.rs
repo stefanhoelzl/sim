@@ -14,7 +14,8 @@ pub mod unpredictable;
 
 use sim::memory::{AddressSpace, Fault};
 use sim::time::{Clock, CycleAt, Freq, Instant};
-use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
+use sim::{Core, CoreState, CycleBudget, RunEnd};
+use sim_engine::Translator;
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mSlot, Armv8mSlot as S, Exception, ExecutionState, PriorityBits,
 };
@@ -60,12 +61,12 @@ pub struct Stop {
     pub at: Instant,
 }
 
-/// A Cortex-M33 core: the `Core` of the Armv8-M ISA, its executor, its clock, and its stop.
+/// A Cortex-M33 core: the `Core` of the Armv8-M ISA, the translator that runs it, its clock, and its stop.
 ///
 /// ```
 /// use sim::memory::{Access, AddressSpaceBuilder};
 /// use sim::time::{Freq, Instant};
-/// use sim_engine_interpreter::Interpreter;
+/// use sim_engine::Translator;
 /// use sim_isa_armv8m::Armv8mSlot;
 /// use sim_model_cortex_m::{CortexM, CortexMConfig, StopReason};
 ///
@@ -78,7 +79,7 @@ pub struct Stop {
 ///     .region(0x2000_0000, Access::ReadWrite, vec![0; 0x400])?;
 /// let address_space = builder.build();
 /// let config = CortexMConfig { clock: Freq::from_hz(160_000_000)?, vtor: 0, halting_debug: true };
-/// let mut core = CortexM::new(config, address_space, Interpreter::new());
+/// let mut core = CortexM::new(config, address_space, Translator::new()?);
 /// core.run_until(Instant::from_ps(1_000_000));
 /// let stop = core.stop().ok_or("stopped")?;
 /// assert_eq!((stop.reason, stop.at), (StopReason::Halted, Instant::from_ps(12_500)));
@@ -86,21 +87,26 @@ pub struct Stop {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug)]
-pub struct CortexM<E: Executor<Armv8m>> {
+pub struct CortexM {
     core: Core<Armv8m>,
-    executor: E,
+    translator: Translator<Armv8m>,
     clock: Clock,
     stop: Option<Stop>,
 }
 
-impl<E: Executor<Armv8m>> CortexM<E> {
-    /// The core of `config` on `address_space`, run by `executor`, after a reset (`Armv8m::reset`, `TakeReset`) that
-    /// then sets halting debug. A faulting vector read leaves the core locked up, stopped at instant 0.
+impl CortexM {
+    /// The core of `config` on `address_space`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) that
+    /// then sets halting debug. A faulting vector read leaves the core locked up, stopped at instant 0. The translator
+    /// runs the core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
     ///
     /// # Panics
-    /// Never: the cost table's refill fits the IR's charge (invariant-not-enforced: m4-refill-fits).
+    /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits).
     #[must_use]
-    pub fn new(config: CortexMConfig, address_space: AddressSpace, executor: E) -> Self {
+    pub fn new(
+        config: CortexMConfig,
+        address_space: AddressSpace,
+        translator: Translator<Armv8m>,
+    ) -> Self {
         let isa_config = Armv8mConfig {
             priority_bits: PRIORITY_BITS,
             // The U585's M33 has the DSP extension [100230 r1p0-08 §C.1 p.121]
@@ -109,7 +115,7 @@ impl<E: Executor<Armv8m>> CortexM<E> {
         };
         #[expect(
             clippy::expect_used,
-            reason = "invariant-not-enforced: m4-refill-fits (the table's refill, P = 2, fits the IR's u32 charge)"
+            reason = "invariant-not-enforced: m4-refill-fits (the table's refill, P = 2, fits the u32 charge of a block's exit)"
         )]
         let isa = Armv8m::new(isa_config, costs::m4)
             .expect("the m4 refill fits a u32")
@@ -124,7 +130,7 @@ impl<E: Executor<Armv8m>> CortexM<E> {
                 address_space,
                 budget: CycleBudget::new(CycleAt::ZERO),
             },
-            executor,
+            translator,
             clock: Clock::new(config.clock),
             stop: None,
         };
@@ -142,7 +148,7 @@ impl<E: Executor<Armv8m>> CortexM<E> {
             .budget
             .set_deadline(self.clock.cycle_at_or_after(t));
         loop {
-            let end = self.executor.run(&mut self.core);
+            let end = self.translator.run(&mut self.core);
             if end == RunEnd::BudgetSpent {
                 return self.now();
             }
@@ -200,9 +206,7 @@ impl<E: Executor<Armv8m>> CortexM<E> {
 
     /// The edge of the core's cycle count; past the instants' range, the last instant.
     fn now(&self) -> Instant {
-        self.clock
-            .edge(self.core.budget.now())
-            .unwrap_or(Instant::MAX)
+        edge_or_last(self.clock, self.core.budget.now())
     }
 
     /// Stops the core now with `reason`, if there is one; whether it stopped.
@@ -213,8 +217,13 @@ impl<E: Executor<Armv8m>> CortexM<E> {
     }
 }
 
+/// The edge of cycle `cycles` of `clock`; past the instants' range, the last instant.
+fn edge_or_last(clock: Clock, cycles: CycleAt) -> Instant {
+    clock.edge(cycles).unwrap_or(Instant::MAX)
+}
+
 /// Why a run that ended with `end`, not by the budget, stops the core, a breakpoint resolved first; `None` while it
-/// runs on. One function for every executor, not one per `CortexM<E>`.
+/// runs on.
 fn resolved(end: RunEnd, state: &mut CoreState<Armv8mSlot>) -> Option<StopReason> {
     if matches!(end, RunEnd::Breakpoint { .. }) {
         breakpoint(state);
@@ -293,6 +302,18 @@ mod tests {
         ] {
             assert_eq!(unpredictable::m33(case), resolution, "{case:?}");
         }
+    }
+
+    /// A cycle count whose edge is past the last instant, `u64::MAX` cycles at 6 250 ps each at 160 MHz, gives the
+    /// last instant (the note's "past its range, `Instant::MAX`"); cycle 2's edge is at 12 500 ps.
+    #[test]
+    fn a_cycle_count_past_the_range_of_instants_gives_the_last_instant() {
+        let clock = Clock::new(Freq::from_hz(160_000_000).unwrap());
+        assert_eq!(edge_or_last(clock, CycleAt::new(u64::MAX)), Instant::MAX);
+        assert_eq!(
+            edge_or_last(clock, CycleAt::new(2)),
+            Instant::from_ps(12_500)
+        );
     }
 
     fn fault(kind: FaultKind, access: AccessKind) -> RunEnd {

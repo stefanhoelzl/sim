@@ -1,5 +1,5 @@
 //! The system instructions: MRS, MSR (register), CPS, SVC, and the hints that wait or signal (WFE, WFI, SEV). The
-//! privilege and register rules are today's (lower/system.rs): privileged in Handler mode or with CONTROL.nPRIV 0
+//! privilege and register rules: privileged in Handler mode or with CONTROL.nPRIV 0
 //! (`CurrentModeIsPrivileged` [DDI0553 rB.z §E2.1.67 p.1949]); the active stack pointer the process one in Thread
 //! mode with CONTROL.SPSEL 1, else the main one, `Sp` the active and `OtherSp` the other [DDI0553 rB.z §B3.8 p.78];
 //! the execution priority -1 or below in NMI and `HardFault` (IPSR 2 and 3) [DDI0553 rB.z §B3.9 p.80], until the

@@ -114,7 +114,7 @@ With the first board, the gate runs the corpus images on a board binary with a s
 - The gate's speed check counts the host instructions of the benchmark runner's emulation thread between each
   benchmark's triggers with perf (`instructions:u`, the counter of `./x bench`) and compares them with the committed
   `speed-baseline.toml`: a count more than 2 % over it fails, and the check reports one under it
-  (`tools/gate/speed.py`, `./x speed-baseline`; the interpreter is the first hot path).
+  (`tools/gate/speed.py`, `./x speed-baseline`; the hot path it counts is the translator's).
 
 ### Where each change gets its tests
 - Every code change: layer L0.

@@ -1,9 +1,8 @@
 //! The L1 vector runner (specs/architecture/testing.md "L1, instructions"): every stored vector of
 //! `tests/vectors/thumb/` (format: tests/vectors/README.md) runs one instruction and gives its stored outcome. One test
-//! per file on today's interpreter; the files this feature doesn't run are listed with their reasons, and a test
-//! checks that every file of the directory is run or skipped. The runner has an executor seam: the translator runs
-//! the vectors of the described instructions, chosen by today's decoder, each instruction a block of its own. Unit
-//! tests, counted for coverage.
+//! per file on the translator, each instruction a block of its own; the files this feature doesn't run are listed
+//! with their reasons, and a test checks that every file of the directory is run or skipped. Each described
+//! instruction has vectors, but those listed without. Unit tests, counted for coverage.
 //!
 //! The memory is the oracles' (legacy/crates/sim-harness/src/l1/oracle.rs:6-31): RAM `0x1000_0000..0x1040_0000`, all
 //! zero but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs
@@ -22,15 +21,13 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use serde::Deserialize;
+use sim::desc::Isa as _;
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder, Align, FaultKind, Width};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CoreState, CycleBudget, Executor, RunEnd};
+use sim::{Core, CoreState, CycleBudget, RunEnd};
 use sim_engine::Translator;
-use sim_engine_interpreter::Interpreter;
 use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{
-    Armv8m, Armv8mConfig, Armv8mSlot as S, Exception, PriorityBits, described_by_todays_decoder,
-};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot as S, Exception, PriorityBits};
 
 const RAM: u32 = 0x1000_0000;
 const RAM_END: u32 = 0x1040_0000;
@@ -279,31 +276,8 @@ enum Ran {
     },
 }
 
-/// An executor of the runner: it runs one vector.
-type Run = fn(&Vector) -> Ran;
-
-/// The vector on today's ISA and interpreter.
-fn interpreter(vector: &Vector) -> Ran {
-    let mut core = core(vector);
-    let end = Interpreter::new().run(&mut core);
-    if let Some(name) = exception(end, &core.state) {
-        return Ran::Exception(name);
-    }
-    let state = &core.state;
-    let mut regs = [0; 16];
-    for (r, slot) in regs.iter_mut().zip(REGISTERS) {
-        *r = state[slot];
-    }
-    regs[15] = state.pc();
-    Ran::Final {
-        regs,
-        xpsr: xpsr(state),
-        memory: core.address_space,
-    }
-}
-
-/// The vector on the translator, its instruction a block of its own: the state and memory of today's ISA, so the
-/// outcome reads as the interpreter's does. The UNPREDICTABLE cases resolve as the Cortex-M33's.
+/// The vector on the translator, its instruction a block of its own; the UNPREDICTABLE cases resolve as the
+/// Cortex-M33's.
 fn translator(vector: &Vector) -> Ran {
     let mut core = core(vector);
     let isa = core
@@ -334,9 +308,9 @@ fn halfwords(insn: &str) -> Vec<u16> {
         .collect()
 }
 
-/// The first difference of the run of `vector` on `run` from `outcome`.
-fn check(vector: &Vector, outcome: &Outcome, run: Run) -> Result<(), String> {
-    match (outcome, run(vector)) {
+/// The first difference of the run of `vector` from `outcome`.
+fn check(vector: &Vector, outcome: &Outcome) -> Result<(), String> {
+    match (outcome, translator(vector)) {
         (Outcome::Exception(kind), Ran::Exception(name)) if kind.as_str() == Some(name) => Ok(()),
         (Outcome::Exception(kind), Ran::Exception(name)) => {
             Err(format!("expected the exception {kind}, got {name}"))
@@ -463,7 +437,7 @@ fn directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/thumb")
 }
 
-/// Runs every vector of `file`; fails with the first few divergences.
+/// Runs every vector of `file` on the translator; fails with the first few divergences.
 fn run(file: &str) {
     let vectors = load(file);
     let failures: Vec<String> = vectors
@@ -471,9 +445,7 @@ fn run(file: &str) {
         .filter_map(|v| {
             let overridden = overridden(file, v);
             let outcome = overridden.as_ref().unwrap_or(&v.outcome);
-            check(v, outcome, interpreter)
-                .err()
-                .map(|e| format!("{}: {e}", v.name))
+            check(v, outcome).err().map(|e| format!("{}: {e}", v.name))
         })
         .collect();
     let mut report = String::new();
@@ -488,50 +460,30 @@ fn run(file: &str) {
     );
 }
 
-/// The described instruction today's decoder decodes `vector` to, if any.
+/// The described instruction the tables decode `vector` to, if any.
 fn described(vector: &Vector) -> Option<&'static str> {
     let halfwords = halfwords(&vector.insn);
-    let name = described_by_todays_decoder(halfwords[0], halfwords.get(1).copied())?;
-    TABLES
-        .instructions()
-        .iter()
-        .any(|entry| entry.name() == name)
-        .then_some(name)
+    let found = match Armv8m::length(halfwords[0]) {
+        Width::W16 => TABLES.lookup16(halfwords[0]),
+        _ => TABLES.lookup32(halfwords[0], *halfwords.get(1)?),
+    };
+    found.map(|(entry, _)| entry.name())
 }
 
-/// The vectors of the described instructions that pass on today's interpreter, chosen by today's decoder, pass on the
-/// translator, each instruction a block of its own; each described instruction has vectors.
+/// Each described instruction but those of [`WITHOUT_VECTORS`] has vectors in the RUN files, counted by the
+/// instruction the tables decode each to; the tests of the files run them.
 #[test]
-fn the_described_instructions_pass_their_vectors_on_the_translator() {
+fn each_described_instruction_has_vectors() {
     let mut vectors: BTreeMap<&str, usize> = TABLES
         .instructions()
         .iter()
         .map(|entry| (entry.name(), 0))
         .collect();
-    let mut failures = Vec::new();
-    for file in RUN {
-        for v in load(file) {
-            let Some(name) = described(&v) else { continue };
-            let overridden = overridden(file, &v);
-            let outcome = overridden.as_ref().unwrap_or(&v.outcome);
-            if check(&v, outcome, interpreter).is_err() {
-                continue;
-            }
+    for v in RUN.iter().flat_map(|file| load(file)) {
+        if let Some(name) = described(&v) {
             *vectors.entry(name).or_default() += 1;
-            if let Err(e) = check(&v, outcome, translator) {
-                failures.push(format!("{file} {} ({name}): {e}", v.name));
-            }
         }
     }
-    let mut report = String::new();
-    for failure in failures.iter().take(10) {
-        writeln!(report, "{failure}").unwrap();
-    }
-    assert!(
-        failures.is_empty(),
-        "{} vectors diverge; the first ones:\n{report}",
-        failures.len()
-    );
     let without: Vec<&str> = vectors
         .iter()
         .filter(|&(name, &n)| n == 0 && !WITHOUT_VECTORS.contains(name))

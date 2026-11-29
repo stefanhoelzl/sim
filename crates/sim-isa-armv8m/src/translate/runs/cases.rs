@@ -149,8 +149,8 @@ fn an_encoding_without_an_instance_raises_or_is_a_nop_as_resolved() {
 
 /// The unprivileged loads and stores (P, U 1 and W 0, SEE LDRT [DDI0553 rB.z §C2.4.78 p.667]) are their own
 /// instructions, not their offset forms: `LDRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.102 p.712], `STRBT r0, [r1, #4]`
-/// [DDI0553 rB.z §C2.4.228 p.921], `LDRSHT r0, [r1, #4]` [DDI0553 rB.z §C2.4.101 p.711], named so by the tables
-/// and by today's decoder; the offset form `LDR.W r0, [r1, #-4]` beside them is LDR (immediate).
+/// [DDI0553 rB.z §C2.4.228 p.921], `LDRSHT r0, [r1, #4]` [DDI0553 rB.z §C2.4.101 p.711], named so by the tables;
+/// the offset form `LDR.W r0, [r1, #-4]` beside them is LDR (immediate).
 #[test]
 fn an_unprivileged_load_or_store_is_its_own_instruction() {
     let tables = |hw1, hw2| {
@@ -162,9 +162,6 @@ fn an_unprivileged_load_or_store_is_its_own_instruction() {
     let names = [0xF851, 0xF801, 0xF931].map(|hw1| tables(hw1, 0x0E04));
     assert_eq!(names, [Some("LDRT"), Some("STRBT"), Some("LDRSHT")]);
     assert_eq!(tables(0xF851, 0x0C04), Some("LDR (immediate)"));
-    let names =
-        [0xF851, 0xF801, 0xF931].map(|hw1| crate::described_by_todays_decoder(hw1, Some(0x0E04)));
-    assert_eq!(names, [Some("LDRT"), Some("STRBT"), Some("LDRSHT")]);
 }
 
 /// `LDRD r0, r1, [pc, #0]` [DDI0553 rB.z §C2.4.86 p.685]: at an address that is a multiple of 4 it loads the two

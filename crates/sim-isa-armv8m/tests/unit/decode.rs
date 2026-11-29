@@ -237,7 +237,7 @@ fn a_faulting_instruction_in_an_it_block_leaves_itstate() {
 
 /// STREX checks the alignment before the monitor, whatever the monitor's state, and an unaligned address raises
 /// UNALIGNED [DDI0553 rB.z §E2.1.125 p.1976]: the status register and the memory stay, and so does the monitor,
-/// which the check leaves before it clears it.
+/// which the check leaves before it clears it. The fault is the store's, a write (L21).
 #[test]
 fn strex_checks_the_alignment_before_the_monitor() {
     for exclusive in [0, 1] {
@@ -249,7 +249,7 @@ fn strex_checks_the_alignment_before_the_monitor() {
         let fault = Fault {
             kind: FaultKind::Unaligned,
             addr: RAM + 2,
-            access: AccessKind::Read,
+            access: AccessKind::Write,
         };
         assert_eq!(step(&mut core), RunEnd::Fault { pc: CODE, fault });
         assert_eq!((core.state[S::R1], word(&core, RAM)), (7, 0), "{exclusive}");

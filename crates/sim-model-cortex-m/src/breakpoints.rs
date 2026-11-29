@@ -1,5 +1,5 @@
 //! BKPT on the translator (specs/planned/handler-tier/benchmark-instructions.md, "Public API"): the run ends with
-//! `RunEnd::Breakpoint` at its address, and the core resolves it as the interpreter's lowering does: a halt with
+//! `RunEnd::Breakpoint` at its address, and the core resolves it: a halt with
 //! halting debug enabled [DDI0553 rB.z §B13.4.4 p.334], else `DebugEvent` [DDI0553 rB.z §B13.4.1 p.322 RDVCR]. BKPT
 //! is unconditional [DDI0553 rB.z §C2.4.25 p.579]. Cycles from the M4 table (costs.rs): MOV, ADD, IT, and BKPT 1
 //! each.
@@ -7,7 +7,7 @@
 use sim::memory::{Access, AddressSpaceBuilder};
 use sim::time::{CycleAt, Freq, Instant};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mSlot as S, Exception, ExecutionState};
+use sim_isa_armv8m::{Armv8mSlot as S, Exception, ExecutionState};
 
 use crate::{CortexM, CortexMConfig, Stop, StopReason};
 
@@ -24,7 +24,7 @@ const fn at(n: u64) -> Instant {
 }
 
 /// A core on the translator with `code` at `ENTRY`, halting debug as given.
-fn core(code: &[u16], halting_debug: bool) -> CortexM<Translator<Armv8m>> {
+fn core(code: &[u16], halting_debug: bool) -> CortexM {
     let mut flash: Vec<u8> = [RAM + 0x400, ENTRY | 1]
         .iter()
         .flat_map(|w| w.to_le_bytes())

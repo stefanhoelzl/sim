@@ -115,18 +115,19 @@ fn a_fault_raises_its_exception() {
 }
 
 /// Without halting debug a BKPT can neither halt nor raise `DebugMonitor`, and escalates to `HardFault`, DEBUGEVT,
-/// at its own address [DDI0553 rB.z §B13.4.1 p.322 RDVCR] [DDI0553 rB.z §B3.18 p.105].
+/// at its own address [DDI0553 rB.z §B13.4.1 p.322 RDVCR] [DDI0553 rB.z §B3.18 p.105]: the ISA ends the run at it
+/// and raises nothing; the core model escalates (sim-model-cortex-m breakpoints.rs, L9).
 #[test]
-fn bkpt_without_halting_debug_raises_a_debug_event() {
+fn bkpt_without_halting_debug_ends_the_run_with_a_breakpoint() {
     let mut core = core(&[0xBE00]);
     core.state[S::HaltingDebug] = 0;
-    assert_eq!(step(&mut core), RunEnd::Sync);
+    assert_eq!(step(&mut core), RunEnd::Breakpoint { pc: CODE });
     assert_eq!(core.state.pc(), CODE);
-    assert!(raised(&core, Exception::DebugEvent));
+    assert!(raised(&core, Exception::None));
     assert!(state_is(&core, ExecutionState::Running));
 }
 
-/// The refill is charged by the IR's `Charge` of a `u32`: a larger refill is the constructor's error.
+/// The refill is charged by a block exit's charge of a `u32`: a larger refill is the constructor's error.
 #[test]
 fn a_refill_a_charge_cannot_hold_is_an_error() {
     let priority_bits = PriorityBits::new(4).unwrap();

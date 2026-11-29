@@ -16,8 +16,7 @@ mod run;
 
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
 use sim::time::{Freq, Instant};
-use sim_engine_interpreter::Interpreter;
-use sim_isa_armv8m::Armv8m;
+use sim_engine::Translator;
 use sim_model_cortex_m::{CortexM, CortexMConfig};
 
 /// The read-only region of the vector table and the code, 4 KiB.
@@ -89,12 +88,12 @@ impl Flash {
 }
 
 /// A core whose flash holds `flash`, after a reset.
-fn core_on(flash: Flash, config: CortexMConfig) -> CortexM<Interpreter<Armv8m>> {
-    CortexM::new(config, flash.space(), Interpreter::new())
+fn core_on(flash: Flash, config: CortexMConfig) -> CortexM {
+    CortexM::new(config, flash.space(), Translator::new().unwrap())
 }
 
 /// A core with `code` at `ENTRY`, the vector table at `FLASH`, halting debug as given.
-fn core_with(code: &[u16], halting_debug: bool) -> CortexM<Interpreter<Armv8m>> {
+fn core_with(code: &[u16], halting_debug: bool) -> CortexM {
     core_on(
         Flash::table().code(ENTRY, code),
         config(FLASH, halting_debug),
@@ -102,6 +101,6 @@ fn core_with(code: &[u16], halting_debug: bool) -> CortexM<Interpreter<Armv8m>> 
 }
 
 /// A core with `code` at `ENTRY`, halting debug enabled.
-fn core(code: &[u16]) -> CortexM<Interpreter<Armv8m>> {
+fn core(code: &[u16]) -> CortexM {
     core_with(code, true)
 }

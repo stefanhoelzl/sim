@@ -1,7 +1,7 @@
-//! The cycle budget, the translation cache, and the core state.
+//! The cycle budget and the core state.
 
 use sim::time::{CycleAt, CycleCount};
-use sim::{CoreState, CycleBudget, Slot, TranslationCache};
+use sim::{CoreState, CycleBudget, Slot};
 
 #[test]
 fn a_budget_starts_at_cycle_0_and_charges_add_up() {
@@ -30,20 +30,6 @@ fn a_new_deadline_leaves_now() {
     budget.set_deadline(CycleAt::new(3));
     assert_eq!(budget.now(), CycleAt::new(9));
     assert!(!budget.has_time());
-}
-
-#[test]
-fn the_cache_keeps_a_translation_and_not_a_failure() {
-    let mut cache = TranslationCache::default();
-    assert_eq!(
-        cache.get_or_translate(1, || Err::<u32, _>("fault")),
-        Err("fault")
-    );
-    assert_eq!(cache.get_or_translate(1, || Ok::<_, &str>(10)), Ok(&10));
-    assert_eq!(cache.get_or_translate(1, || Ok::<_, &str>(11)), Ok(&10));
-    assert_eq!(cache.get_or_translate(2, || Ok::<_, &str>(20)), Ok(&20));
-    assert_eq!(cache.get_or_translate(2, || Err("fault")), Ok(&20));
-    assert_eq!(format!("{cache:?}"), "TranslationCache { translations: 2 }");
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

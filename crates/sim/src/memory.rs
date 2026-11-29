@@ -117,7 +117,7 @@ pub enum RegionError {
     },
 }
 
-/// The source of a unit's instruction words: what an ISA's translation reads.
+/// The source of a block's instruction words: what an ISA's translation reads.
 pub trait Code {
     /// The little-endian word of `width` at `addr`, zero-extended; only read-only regions hold code.
     ///
