@@ -193,6 +193,9 @@ R80, which apply beyond this milestone).
   states: SP in a list, or the pc in a store's, raises UNDEFINSTR, and a list of no register is a NOP at either
   width (the earlier reading, that the TRM leaves 32-bit empty lists out, was wrong); found by the hand-worked tests
   ported to the translator (370661aa1).
+- L25 (feature 6, R77.1 as R82 extends it): `Armv8mState` keeps today's slot order with `pc` as its last field, so
+  every other field keeps its offset and the generated code its 1-byte displacements; the speed check then measures
+  the struct change alone.
 
 ## Open
 None.
