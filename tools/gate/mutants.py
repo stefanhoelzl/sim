@@ -3,7 +3,8 @@ last feature.
 
 For each mutant group of each workspace's data (workspace.py), one run of the cargo-mutants of `./x tools` in the
 workspace's directory: `--in-diff` the workspace's `git diff REF` (the working tree against REF), `--package` the
-group's crates, `--test-package` its test packages, the unit tests through nextest, with cargo-mutants' own timeouts.
+group's crates, `--test-package` its test packages, the unit tests through nextest, with cargo-mutants' own timeouts,
+`JOBS` mutants at a time, each in its own copy of the tree.
 Its output goes to target/mutants/<group>/mutants.out/, its copies of the tree below target/mutants/tmp/. One line per
 group: caught, missed, timeout, and unviable counts, and the path of the missed list. Exit 1 when a mutant was missed
 or cargo-mutants failed. Standard library only."""
@@ -15,6 +16,7 @@ import workspace  # noqa: E402
 
 TOOL = pathlib.Path.home() / ".cache/sim-dev/bin/cargo-mutants"
 OUT = ROOT / "target/mutants"
+JOBS = 4  # mutants tested at once: a mutant's build and tests leave most of the machine idle (handler-tier feature 6)
 COMPLETED = (0, 2, 3)  # cargo-mutants' exit codes of a completed run: all caught, missed mutants, timeouts
 OUTCOMES = {"CaughtMutant": "caught", "MissedMutant": "missed", "Timeout": "timeout", "Unviable": "unviable"}
 
@@ -66,6 +68,7 @@ def main(argv):
             out.mkdir(parents=True)
             (out / "diff").write_text(diff.stdout)
             argv_tool = [str(TOOL), "mutants", "--in-diff", str(out / "diff"), "--output", str(out), "--gitignore=true",
+                         "--jobs", str(JOBS),
                          *(a for c in spec["crates"] for a in ("--package", c)),
                          *(a for c in spec["test_packages"] for a in ("--test-package", c)),
                          "--test-tool", "nextest", "--cargo-test-arg=-E",
