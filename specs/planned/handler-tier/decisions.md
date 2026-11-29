@@ -5,7 +5,7 @@ R80, which apply beyond this milestone).
 
 ## Current state (read this first after a compaction)
 - Features 1 to 5 are done: `CortexM` runs the translator, the interpreter is deleted. Feature 6 (the typed core
-  state, R81) is next and last: its note, its design read, one author on branch `feature6`. Lessons: an author works
+  state, R81, [typed-state.md](typed-state.md), agreed) is with one author on branch `feature6`. Lessons: an author works
   on the branch its brief names (`git checkout -B <name>`); copy every commit hash from git's output. The lead runs
   feature 6 unsupervised (R77, R78); its decisions go under "Lead decisions under R77".
 
@@ -108,6 +108,10 @@ R80, which apply beyond this milestone).
 - R81 (human, 2026-11-29): the core state becomes a typed `#[repr(C)]` struct with a named field per register
   (the translator's offsets from `offset_of!`), replacing `CoreState<S>`, the `Slot` trait, and `Armv8mSlot`, as
   the milestone's goal states. Its own feature 6, after the switch; feature 5 keeps the slots.
+
+- R82 (human, 2026-11-29): R77's standing permissions cover feature 6 too. Its mechanical edits of other
+  authors' tests (a register's name, no assertion changed) are drafted by the author uncommitted and committed by
+  the lead, the diff read checking that no assertion changed or weakened.
 
 ## Lead decisions under R77
 (Each with its reason, for the human's review.)
