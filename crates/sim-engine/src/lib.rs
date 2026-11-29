@@ -1,5 +1,5 @@
 //! The translator (specs/planned/handler-tier/translator.md): an ISA's blocks compiled into x86-64 at their first
-//! execution, kept in a fixed arena of executable memory, chained, and run against a core's state words and memory
+//! execution, kept in a fixed arena of executable memory, chained, and run against a core's state and memory
 //! in place. It knows no instruction: the ISA writes each block's code through [`sim::Translate`].
 //!
 //! ```text
@@ -18,9 +18,9 @@
 //!
 //! use sim::memory::{Access, AddressSpaceBuilder};
 //! use sim::time::{CycleAt, Cycles1};
-//! use sim::{Core, CoreState, CycleBudget, RunEnd};
+//! use sim::{Core, CycleBudget, RunEnd};
 //! use sim_engine::Translator;
-//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot, PriorityBits};
+//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 //!
 //! let priority_bits = PriorityBits::Four;
 //! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
@@ -28,13 +28,12 @@
 //! let code = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
 //! let mut builder = AddressSpaceBuilder::new();
 //! builder.region(0, Access::ReadOnly, code)?;
-//! let mut state = CoreState::new();
-//! state[Armv8mSlot::T] = 1;
+//! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let budget = CycleBudget::new(CycleAt::new(1));
 //! let mut core = Core { isa, state, address_space: builder.build(), budget };
 //! let mut translator = Translator::new()?;
 //! assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-//! assert_eq!((core.state.pc(), core.state[Armv8mSlot::R0]), (4, 43));
+//! assert_eq!((core.state.pc, core.state.r[0]), (4, 43));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -326,13 +325,13 @@ impl<I: Translate> Translator<I> {
         {
             *host = region.addr as u64;
         }
-        context.words = core.state.words_mut().as_mut_ptr();
+        context.state = (&raw mut core.state).cast();
         context.space = &raw mut core.address_space;
         native::enter(entry, context, block);
         self.stats.entries += 1;
         core.budget
             .charge(CycleCount::new(start.abs_diff(self.context.budget)));
-        core.state.set_pc(self.context.pc);
+        I::set_pc(&mut core.state, self.context.pc);
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: exit-reason-word (the exits and the stubs write only ExitReason words)"

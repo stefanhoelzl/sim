@@ -8,6 +8,16 @@
     reason = "test helpers: a fixture that fails to build fails its test"
 )]
 
+/// The [`Field`] of the state's field `$field`, as `access!(r[0])` or `access!(sp)`.
+macro_rules! access {
+    ($($field:tt)+) => {{
+        fn field(state: &mut sim_isa_armv8m::Armv8mState) -> &mut u32 {
+            &mut state.$($field)+
+        }
+        field as $crate::Field
+    }};
+}
+
 mod costs;
 mod decode;
 mod descriptions;
@@ -23,13 +33,16 @@ use core::num::NonZeroUsize;
 
 use sim::memory::{Access, AddressSpaceBuilder, Align, Width};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CoreState, CycleBudget, RunEnd};
+use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{
-    Armv8m, Armv8mConfig, Armv8mSlot as S, CostClass, Exception, ExecutionState, PriorityBits,
+    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits,
 };
 use sim_model_cortex_m::unpredictable::m33;
+
+/// A field of the state, by its accessor.
+type Field = fn(&mut Armv8mState) -> &mut u32;
 
 /// The base of the read-only region that holds a test's code.
 const CODE: u32 = 0x0800_0000;
@@ -96,11 +109,13 @@ fn core(code: &[u16]) -> Core<Armv8m> {
         .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; RAM_SIZE as usize]))
         .unwrap();
     let address_space = builder.build();
-    let mut state = CoreState::new();
-    state[S::T] = 1;
-    state[S::HaltingDebug] = 1;
-    state[S::Sp] = STACK;
-    state.set_pc(CODE);
+    let state = Armv8mState {
+        t: 1,
+        halting_debug: 1,
+        sp: STACK,
+        pc: CODE,
+        ..Armv8mState::default()
+    };
     Core {
         isa: isa(),
         state,
@@ -145,11 +160,11 @@ fn cycles(class: CostClass) -> u64 {
 
 /// Whether the last instruction raised `exception`.
 fn raised(core: &Core<Armv8m>, exception: Exception) -> bool {
-    core.state[S::Exception] == u32::from(exception)
+    core.state.exception == u32::from(exception)
 }
 
 fn state_is(core: &Core<Armv8m>, state: ExecutionState) -> bool {
-    core.state[S::ExecutionState] == u32::from(state)
+    core.state.execution_state == u32::from(state)
 }
 
 /// The two halfwords of `MRS Rd, <SYSm>` [DDI0553 rB.z §C2.4.125 p.755].

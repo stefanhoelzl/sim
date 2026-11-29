@@ -22,7 +22,7 @@ use std::path::PathBuf;
 
 use sim::memory::{Align, Width};
 use sim::time::Instant;
-use sim_isa_armv8m::Armv8mSlot as S;
+
 use sim_model_cortex_m::testing::cpu_only;
 use sim_model_cortex_m::{CortexM, StopReason};
 
@@ -55,7 +55,7 @@ fn halt_at(core: &mut CortexM, end: Instant, imm: u32, name: &str) -> u64 {
     let stop = core
         .stop()
         .unwrap_or_else(|| panic!("{name}: no stop within {end:?}, waiting for BKPT #{imm}"));
-    let pc = core.state().pc();
+    let pc = core.state().pc;
     assert_eq!(
         stop.reason,
         StopReason::Halted,
@@ -93,16 +93,16 @@ fn run(name: &str, measured: u64) -> Run {
     let (mut core, image) = cpu_only(&elf).unwrap();
     let end = Instant::from_ps(2 * measured * PS_PER_CYCLE);
     let start = halt_at(&mut core, end, 1, name);
-    core.resume(core.state().pc() + 2).unwrap();
+    core.resume(core.state().pc + 2).unwrap();
     let stop = halt_at(&mut core, end, 2, name);
-    core.resume(core.state().pc() + 2).unwrap();
+    core.resume(core.state().pc + 2).unwrap();
     let last = halt_at(&mut core, end, 0, name);
     let base = image.symbol("bench_out").unwrap();
     let out = output(&core, base, image.symbol("bench_out_len").unwrap());
     let between_triggers = stop - start;
     println!("{name}: {between_triggers} cycles between the triggers, {last} in all");
     assert_eq!(
-        core.state()[S::R0],
+        core.state().r[0],
         1,
         "{name}: r0, its verdict; its output:\n{out}"
     );

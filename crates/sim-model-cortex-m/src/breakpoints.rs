@@ -7,7 +7,7 @@
 use sim::memory::{Access, AddressSpaceBuilder};
 use sim::time::{CycleAt, Freq, Instant};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8mSlot as S, Exception, ExecutionState};
+use sim_isa_armv8m::{Exception, ExecutionState};
 
 use crate::{CortexM, CortexMConfig, Stop, StopReason};
 
@@ -60,22 +60,16 @@ const fn halted(cycles: u64) -> Stop {
 fn a_bkpt_halts_the_core_and_a_resume_runs_on() {
     let mut core = core(&TWO_HALTS, true);
     assert_eq!(core.run_until(at(100)), at(100));
-    assert_eq!(
-        (core.stop(), core.state().pc()),
-        (Some(halted(2)), ENTRY + 2)
-    );
+    assert_eq!((core.stop(), core.state().pc), (Some(halted(2)), ENTRY + 2));
     let state = core.state();
     assert_eq!(
-        (state[S::ExecutionState], state[S::Exception]),
+        (state.execution_state, state.exception),
         (ExecutionState::Halted.into(), Exception::None.into())
     );
     assert_eq!(core.resume(ENTRY + 4), Ok(()));
     core.run_until(at(100));
-    assert_eq!(
-        (core.stop(), core.state().pc()),
-        (Some(halted(5)), ENTRY + 8)
-    );
-    assert_eq!(core.state()[S::R0], 3);
+    assert_eq!((core.stop(), core.state().pc), (Some(halted(5)), ENTRY + 8));
+    assert_eq!(core.state().r[0], 3);
     assert_eq!(core.cycles(), CycleAt::new(5));
 }
 
@@ -88,8 +82,8 @@ fn a_bkpt_without_halting_debug_raises_a_debug_event() {
         reason: StopReason::Exception(Exception::DebugEvent),
         at: at(2),
     });
-    assert_eq!((core.stop(), core.state().pc()), (stop, ENTRY + 2));
-    let execution = core.state()[S::ExecutionState];
+    assert_eq!((core.stop(), core.state().pc), (stop, ENTRY + 2));
+    let execution = core.state().execution_state;
     assert_eq!(execution, u32::from(ExecutionState::Running));
 }
 
@@ -98,10 +92,7 @@ fn a_bkpt_without_halting_debug_raises_a_debug_event() {
 fn a_bkpt_whose_condition_fails_halts() {
     let mut core = core(&[0xBF08, BKPT, BKPT], true);
     core.run_until(at(100));
-    assert_eq!(
-        (core.stop(), core.state().pc()),
-        (Some(halted(2)), ENTRY + 2)
-    );
+    assert_eq!((core.stop(), core.state().pc), (Some(halted(2)), ENTRY + 2));
 }
 
 /// A run that ends otherwise stops the core with no breakpoint resolved: `UDF #0` [DDI0553 rB.z §C2.4.259 p.971]
@@ -112,7 +103,7 @@ fn a_raise_is_no_breakpoint() {
     core.run_until(at(100));
     let reason = core.stop().map(|stop| stop.reason);
     assert_eq!(reason, Some(StopReason::Exception(Exception::UndefInstr)));
-    assert_eq!(core.state().pc(), ENTRY + 2);
-    let execution = core.state()[S::ExecutionState];
+    assert_eq!(core.state().pc, ENTRY + 2);
+    let execution = core.state().execution_state;
     assert_eq!(execution, u32::from(ExecutionState::Running));
 }

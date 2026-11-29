@@ -11,15 +11,14 @@ pub use block::{
 
 use crate::budget::CycleBudget;
 use crate::memory::{AddressSpace, Fault};
-use crate::state::CoreState;
 
 /// A core: its ISA, state, address space, and cycle budget.
 #[derive(Clone, Debug)]
 pub struct Core<I: Translate> {
     /// The instruction set and the cost of its classes.
     pub isa: I,
-    /// The pc and the state words.
-    pub state: CoreState<I::Slot>,
+    /// The state: the pc and the registers.
+    pub state: I::State,
     /// The memory.
     pub address_space: AddressSpace,
     /// The core's now and the deadline of its run.

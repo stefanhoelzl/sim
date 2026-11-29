@@ -24,10 +24,10 @@ use serde::Deserialize;
 use sim::desc::Isa as _;
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder, Align, FaultKind, Width};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CoreState, CycleBudget, RunEnd};
+use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot as S, Exception, PriorityBits};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, PriorityBits};
 
 const RAM: u32 = 0x1000_0000;
 const RAM_END: u32 = 0x1040_0000;
@@ -133,25 +133,6 @@ struct Final {
     writes: Vec<Block>,
 }
 
-/// The general registers r0 to r14 as slots: with MSP selected in Thread mode, r13 is `Sp`.
-const REGISTERS: [S; 15] = [
-    S::R0,
-    S::R1,
-    S::R2,
-    S::R3,
-    S::R4,
-    S::R5,
-    S::R6,
-    S::R7,
-    S::R8,
-    S::R9,
-    S::R10,
-    S::R11,
-    S::R12,
-    S::Sp,
-    S::Lr,
-];
-
 fn hex(data: &str) -> Vec<u8> {
     (0..data.len())
         .step_by(2)
@@ -201,25 +182,25 @@ fn core(vector: &Vector) -> Core<Armv8m> {
     let pc = initial.regs[15];
     let insn = (pc..).zip(instruction(&vector.insn));
     let address_space = address_space(bytes_of(&initial.mem).chain(insn));
-    let mut state = CoreState::new();
-    for (slot, &value) in REGISTERS.iter().zip(&initial.regs) {
-        state[*slot] = value;
-    }
-    let xpsr = initial.xpsr;
-    for (slot, bit) in [
-        (S::N, 31),
-        (S::Z, 30),
-        (S::C, 29),
-        (S::V, 28),
-        (S::Q, 27),
-        (S::T, 24),
-    ] {
-        state[slot] = (xpsr >> bit) & 1;
-    }
-    state[S::Ge] = (xpsr >> 16) & 0xF;
-    state[S::ItState] = itstate(xpsr);
-    state[S::Exclusive] = u32::from(initial.exclusive.is_some());
-    state.set_pc(pc);
+    let (regs, xpsr) = (&initial.regs, initial.xpsr);
+    let bit = |n: u32| (xpsr >> n) & 1;
+    // With MSP selected in Thread mode, r13 is `sp`.
+    let mut state = Armv8mState {
+        sp: regs[13],
+        lr: regs[14],
+        n: bit(31),
+        z: bit(30),
+        c: bit(29),
+        v: bit(28),
+        q: bit(27),
+        t: bit(24),
+        ..Armv8mState::default()
+    };
+    state.r.copy_from_slice(&regs[..13]);
+    state.ge = (xpsr >> 16) & 0xF;
+    state.itstate = itstate(xpsr);
+    state.exclusive = u32::from(initial.exclusive.is_some());
+    state.pc = pc;
     let priority_bits = PriorityBits::new(4).unwrap();
     Core {
         isa: Armv8m::new(
@@ -237,24 +218,20 @@ fn core(vector: &Vector) -> Core<Armv8m> {
 }
 
 /// The xPSR of the state: APSR, EPSR (T and ITSTATE), and IPSR.
-fn xpsr(state: &CoreState<S>) -> u32 {
-    let it = state[S::ItState];
-    let flags = [
-        (S::N, 31),
-        (S::Z, 30),
-        (S::C, 29),
-        (S::V, 28),
-        (S::Q, 27),
-        (S::T, 24),
-    ]
-    .iter()
-    .fold(0, |x, &(slot, bit)| x | state[slot] << bit);
-    flags | state[S::Ge] << 16 | (it & 0b11) << 25 | (it >> 2) << 10 | state[S::Ipsr]
+fn xpsr(state: &Armv8mState) -> u32 {
+    let it = state.itstate;
+    let flags = state.n << 31
+        | state.z << 30
+        | state.c << 29
+        | state.v << 28
+        | state.q << 27
+        | state.t << 24;
+    flags | state.ge << 16 | (it & 0b11) << 25 | (it >> 2) << 10 | state.ipsr
 }
 
 /// The name a vector gives the exception of the run, if it raised one.
-fn exception(end: RunEnd, state: &CoreState<S>) -> Option<&'static str> {
-    let raised = state[S::Exception];
+fn exception(end: RunEnd, state: &Armv8mState) -> Option<&'static str> {
+    let raised = state.exception;
     match end {
         RunEnd::Fault { fault, .. } if fault.kind == FaultKind::Unaligned => Some("unaligned"),
         RunEnd::Fault { .. } => Some("a memory fault"),
@@ -290,10 +267,8 @@ fn translator(vector: &Vector) -> Ran {
     }
     let state = &core.state;
     let mut regs = [0; 16];
-    for (r, slot) in regs.iter_mut().zip(REGISTERS) {
-        *r = state[slot];
-    }
-    regs[15] = state.pc();
+    regs[..13].copy_from_slice(&state.r);
+    regs[13..].copy_from_slice(&[state.sp, state.lr, state.pc]);
     Ran::Final {
         regs,
         xpsr: xpsr(state),

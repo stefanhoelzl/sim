@@ -7,9 +7,9 @@ use sim::time::CycleAt;
 use sim::{Core, RunEnd};
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mSlot as S, Exception};
+use sim_isa_armv8m::{Armv8m, Exception};
 
-use crate::{B_SELF, CODE, CODE_SIZE, RAM, RAM_SIZE, core, run};
+use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, run};
 
 /// A region beside the code and the RAM, whose accesses take the slow path.
 const EXTRA: u32 = 0x3000_0000;
@@ -36,7 +36,7 @@ fn a_run_without_budget_runs_nothing() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&[0x2001], &[]);
     assert_eq!(run(&mut translator, &mut core, 0), RunEnd::BudgetSpent);
-    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE, 0));
+    assert_eq!((core.state.pc, core.state.r[0]), (CODE, 0));
     assert_eq!(stats(&translator).entries, 0);
 }
 
@@ -48,7 +48,7 @@ fn a_32_bit_instruction_whose_second_halfword_is_unmapped_faults_its_fetch() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&program, &[]);
     let at = CODE + CODE_SIZE - 2;
-    core.state.set_pc(at);
+    core.state.pc = at;
     let end = run(&mut translator, &mut core, 1000);
     let fault = fetch(CODE + CODE_SIZE);
     assert_eq!(end, RunEnd::Fault { pc: at, fault });
@@ -58,7 +58,7 @@ fn a_32_bit_instruction_whose_second_halfword_is_unmapped_faults_its_fetch() {
 fn a_run_that_starts_at_an_unmapped_pc_faults_its_fetch() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&[0x2001], &[]);
-    core.state.set_pc(0x4000_0000);
+    core.state.pc = 0x4000_0000;
     let fault = fetch(0x4000_0000);
     let end = run(&mut translator, &mut core, 1000);
     assert_eq!(
@@ -87,7 +87,7 @@ fn a_direct_branch_to_an_unmapped_address_faults_there() {
     );
     // B 20 and its refill 100.
     assert_eq!(
-        (core.state.pc(), core.budget.now()),
+        (core.state.pc, core.budget.now()),
         (target, CycleAt::new(120))
     );
 }
@@ -95,7 +95,7 @@ fn a_direct_branch_to_an_unmapped_address_faults_there() {
 #[test]
 fn an_indirect_branch_to_an_unmapped_address_faults_there() {
     let mut translator = Translator::new().unwrap();
-    let mut core = core(&[0x4700], &[(S::R0, 0x4000_0001)]);
+    let mut core = core(&[0x4700], &[(access!(r[0]), 0x4000_0001)]);
     let end = run(&mut translator, &mut core, 1000);
     assert_eq!(
         end,
@@ -114,9 +114,9 @@ fn a_block_ends_before_an_instruction_whose_fetch_faults() {
     *program.last_mut().unwrap() = 0x2001;
     let mut translator = Translator::new().unwrap();
     let mut core = core(&program, &[]);
-    core.state.set_pc(CODE + CODE_SIZE - 2);
+    core.state.pc = CODE + CODE_SIZE - 2;
     assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
-    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE + CODE_SIZE, 1));
+    assert_eq!((core.state.pc, core.state.r[0]), (CODE + CODE_SIZE, 1));
     let end = run(&mut translator, &mut core, 2);
     let at = CODE + CODE_SIZE;
     assert_eq!(
@@ -129,7 +129,7 @@ fn a_block_ends_before_an_instruction_whose_fetch_faults() {
 }
 
 /// The core of `program` with a third region, read-write, at [`EXTRA`].
-fn with_extra(program: &[u16], regs: &[(S, u32)]) -> Core<Armv8m> {
+fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
     let mut core = core(program, regs);
     let mut bytes: Vec<u8> = program.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
@@ -151,10 +151,10 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
     // LDR r1, [r2]; STR r1, [r3]; LDR r6, [r5] (T1, §C2.4.78, §C2.4.224) from the flash; STR r1, [r4] into it.
     let program = [0x6811, 0x6019, 0x682E, 0x6021];
     let regs = [
-        (S::R2, EXTRA),
-        (S::R3, EXTRA + 4),
-        (S::R4, CODE),
-        (S::R5, CODE),
+        (access!(r[2]), EXTRA),
+        (access!(r[3]), EXTRA + 4),
+        (access!(r[4]), CODE),
+        (access!(r[5]), CODE),
     ];
     let mut translator = Translator::new().unwrap();
     let mut core = with_extra(&program, &regs);
@@ -170,7 +170,7 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
             fault
         }
     );
-    assert_eq!((core.state[S::R1], core.state[S::R6]), (0x100, 0x6019_6811));
+    assert_eq!((core.state.r[1], core.state.r[6]), (0x100, 0x6019_6811));
     let written =
         core.address_space
             .read(EXTRA + 4, sim::memory::Width::W32, sim::memory::Align::Any);
@@ -183,7 +183,7 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
 fn an_unaligned_word_of_a_load_multiple_faults() {
     // LDM r0!, {r1} (T1, §C2.4.76) at a halfword address: MemA[] faults.
     let mut translator = Translator::new().unwrap();
-    let mut core = core(&[0xC802], &[(S::R0, RAM + 2)]);
+    let mut core = core(&[0xC802], &[(access!(r[0]), RAM + 2)]);
     let fault = Fault {
         kind: FaultKind::Unaligned,
         addr: RAM + 2,
@@ -193,7 +193,7 @@ fn an_unaligned_word_of_a_load_multiple_faults() {
         run(&mut translator, &mut core, 1000),
         RunEnd::Fault { pc: CODE, fault }
     );
-    assert_eq!(core.state[S::R0], RAM + 2);
+    assert_eq!(core.state.r[0], RAM + 2);
 }
 
 /// The instructions UNPREDICTABLE in an IT block but as its last one, and IT and a conditional branch in one at all:
@@ -220,14 +220,14 @@ fn an_instruction_misplaced_in_an_it_block_raises_undefined_whatever_its_conditi
             // the raise 40.
             let program = [&[0xBF04], misplaced, &[0x2001, B_SELF]].concat();
             let mut translator = Translator::new().unwrap();
-            let mut core = core(&program, &[(S::Z, z)]);
+            let mut core = core(&program, &[(access!(z), z)]);
             let end = run(&mut translator, &mut core, 1000);
             assert_eq!(end, RunEnd::Sync, "{misplaced:04x?} Z {z}");
-            let raised = (core.state[S::Exception], core.budget.now());
+            let raised = (core.state.exception, core.budget.now());
             let undefined = u32::from(Exception::UndefInstr);
             assert_eq!(raised, (undefined, CycleAt::new(70)), "{misplaced:04x?}");
             assert_eq!(
-                (core.state.pc(), core.state[S::ItState]),
+                (core.state.pc, core.state.itstate),
                 (CODE + 2, 0x04),
                 "{misplaced:04x?} Z {z}"
             );
@@ -241,12 +241,12 @@ fn an_unshifted_mov_in_an_it_block_raises_undefined_where_its_condition_passes_o
     // descriptions decide where 100230 is silent; with Z clear, the MOV is skipped.
     let program = [0xBF08, 0x0008, B_SELF];
     let mut translator = Translator::new().unwrap();
-    let mut core = core(&program, &[(S::Z, 1), (S::R1, 5)]);
+    let mut core = core(&program, &[(access!(z), 1), (access!(r[1]), 5)]);
     assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
-    assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE + 2, 0));
+    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
+    assert_eq!((core.state.pc, core.state.r[0]), (CODE + 2, 0));
     let mut translator = Translator::new().unwrap();
-    let mut core = self::core(&program, &[(S::Z, 0), (S::R1, 5)]);
+    let mut core = self::core(&program, &[(access!(z), 0), (access!(r[1]), 5)]);
     assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
-    assert_eq!((core.state.pc(), core.state[S::R0]), (CODE + 4, 0));
+    assert_eq!((core.state.pc, core.state.r[0]), (CODE + 4, 0));
 }

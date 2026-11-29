@@ -5,8 +5,6 @@
 use sim::RunEnd;
 use sim::memory::{AccessKind, Align, Fault, FaultKind, Width};
 
-use crate::Armv8mSlot as S;
-
 use super::{B_SELF, CODE, RAM, core, first_block};
 
 /// `LDREX r1, [r2]` [DDI0553 rB.z §C2.4.87 p.687], `STREX r0, r3, [r2]` and `STREX r0, r3, [r4]` [DDI0553 rB.z
@@ -29,12 +27,12 @@ fn exclusive(program: &[[u16; 2]], monitor: u32) -> [u64; 6] {
     let mut words: Vec<u16> = program.iter().flatten().copied().collect();
     words.push(B_SELF);
     let regs = [
-        (S::R0, 0xDEAD_BEEF),
-        (S::R1, 0xDEAD_BEEF),
-        (S::R2, AT),
-        (S::R3, STORED),
-        (S::R4, OTHER),
-        (S::Exclusive, monitor),
+        (access!(r[0]), 0xDEAD_BEEF),
+        (access!(r[1]), 0xDEAD_BEEF),
+        (access!(r[2]), AT),
+        (access!(r[3]), STORED),
+        (access!(r[4]), OTHER),
+        (access!(exclusive), monitor),
     ];
     let mut core = core(&words, &regs);
     assert_eq!(
@@ -48,11 +46,11 @@ fn exclusive(program: &[[u16; 2]], monitor: u32) -> [u64; 6] {
             .unwrap()
     };
     [
-        core.state[S::R0].into(),
-        core.state[S::R1].into(),
+        core.state.r[0].into(),
+        core.state.r[1].into(),
         word(AT).into(),
         word(OTHER).into(),
-        core.state[S::Exclusive].into(),
+        core.state.exclusive.into(),
         core.budget.now().get(),
     ]
 }
@@ -93,10 +91,10 @@ fn an_unaligned_strex_faults_whatever_the_monitor_holds() {
     for monitor in [0, 1] {
         let at = RAM + 0x12;
         let regs = [
-            (S::R0, 0xDEAD_BEEF),
-            (S::R2, at),
-            (S::R3, STORED),
-            (S::Exclusive, monitor),
+            (access!(r[0]), 0xDEAD_BEEF),
+            (access!(r[2]), at),
+            (access!(r[3]), STORED),
+            (access!(exclusive), monitor),
         ];
         let mut core = core(&[STREX[0], STREX[1], B_SELF], &regs);
         let fault = Fault {
@@ -105,8 +103,8 @@ fn an_unaligned_strex_faults_whatever_the_monitor_holds() {
             access: AccessKind::Write,
         };
         assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-        assert_eq!(core.state[S::R0], 0xDEAD_BEEF);
-        assert_eq!(core.state[S::Exclusive], monitor);
+        assert_eq!(core.state.r[0], 0xDEAD_BEEF);
+        assert_eq!(core.state.exclusive, monitor);
         let word = core.address_space.read(RAM + 0x10, Width::W32, Align::Any);
         assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
     }
@@ -121,16 +119,16 @@ fn an_strex_at_an_unmapped_address_tests_the_monitor_before_it_accesses() {
     let unmapped = RAM - 0x100;
     let regs = |monitor| {
         [
-            (S::R0, 0xDEAD_BEEF),
-            (S::R2, unmapped),
-            (S::R3, STORED),
-            (S::Exclusive, monitor),
+            (access!(r[0]), 0xDEAD_BEEF),
+            (access!(r[2]), unmapped),
+            (access!(r[3]), STORED),
+            (access!(exclusive), monitor),
         ]
     };
     let mut core = core(&[STREX[0], STREX[1], B_SELF], &regs(0));
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!((core.state[S::R0], core.state[S::Exclusive]), (1, 0));
-    assert_eq!((core.state.pc(), core.budget.now().get()), (CODE + 4, 170));
+    assert_eq!((core.state.r[0], core.state.exclusive), (1, 0));
+    assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 4, 170));
     let mut core = self::core(&[STREX[0], STREX[1], B_SELF], &regs(1));
     let fault = Fault {
         kind: FaultKind::Unmapped,
@@ -138,10 +136,7 @@ fn an_strex_at_an_unmapped_address_tests_the_monitor_before_it_accesses() {
         access: AccessKind::Write,
     };
     assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-    assert_eq!(
-        (core.state[S::R0], core.state[S::Exclusive]),
-        (0xDEAD_BEEF, 1)
-    );
+    assert_eq!((core.state.r[0], core.state.exclusive), (0xDEAD_BEEF, 1));
     assert_eq!(core.budget.now().get(), 0);
 }
 
@@ -153,23 +148,31 @@ fn an_strex_at_an_unmapped_address_tests_the_monitor_before_it_accesses() {
 fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
     const LDRT: [u16; 2] = [0xF851, 0x0E04];
     const STRT: [u16; 2] = [0xF841, 0x0E04];
-    let unprivileged = (S::Control, 1);
+    let unprivileged = (access!(control), 1);
     let mut core = core(
         &[LDRT[0], LDRT[1], B_SELF],
-        &[(S::R1, RAM + 0xC), unprivileged],
+        &[(access!(r[1]), RAM + 0xC), unprivileged],
     );
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!((core.state[S::R0], core.budget.now().get()), (WORD_AT, 126));
+    assert_eq!((core.state.r[0], core.budget.now().get()), (WORD_AT, 126));
     let mut core = self::core(
         &[STRT[0], STRT[1], B_SELF],
-        &[(S::R0, STORED), (S::R1, RAM + 0xC), unprivileged],
+        &[
+            (access!(r[0]), STORED),
+            (access!(r[1]), RAM + 0xC),
+            unprivileged,
+        ],
     );
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
     let word = core.address_space.read(AT, Width::W32, Align::Any);
     assert_eq!((word, core.budget.now().get()), (Ok(STORED), 128));
     for (insn, access) in [(LDRT, AccessKind::Read), (STRT, AccessKind::Write)] {
         let below = RAM - 0x100;
-        let regs = [(S::R0, 0xDEAD_BEEF), (S::R1, below), unprivileged];
+        let regs = [
+            (access!(r[0]), 0xDEAD_BEEF),
+            (access!(r[1]), below),
+            unprivileged,
+        ];
         let mut core = self::core(&[insn[0], insn[1], B_SELF], &regs);
         let fault = Fault {
             kind: FaultKind::Unmapped,
@@ -177,10 +180,7 @@ fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
             access,
         };
         assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-        assert_eq!(
-            (core.state[S::R0], core.budget.now().get()),
-            (0xDEAD_BEEF, 0)
-        );
+        assert_eq!((core.state.r[0], core.budget.now().get()), (0xDEAD_BEEF, 0));
     }
 }
 
@@ -198,10 +198,14 @@ fn the_memory_hints_are_nops() {
         [0xF911, 0xF002],
         [0xF9B1, 0xF004],
     ] {
-        let regs = [(S::R0, 7), (S::R1, RAM - 0x100), (S::R2, 4)];
+        let regs = [
+            (access!(r[0]), 7),
+            (access!(r[1]), RAM - 0x100),
+            (access!(r[2]), 4),
+        ];
         let mut core = core(&[insn[0], insn[1], B_SELF], &regs);
         assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{insn:04x?}");
-        assert_eq!(core.state[S::R0], 7, "{insn:04x?}");
-        assert_eq!((core.state.pc(), core.budget.now().get()), (CODE + 4, 151));
+        assert_eq!(core.state.r[0], 7, "{insn:04x?}");
+        assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 4, 151));
     }
 }

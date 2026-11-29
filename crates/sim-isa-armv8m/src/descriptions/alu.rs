@@ -14,7 +14,7 @@ use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
 use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, writes};
 use super::helpers::{decode_imm_shift, t32_expand_imm_c};
 use super::{Carry, SRType, SetFlags};
-use crate::Armv8mSlot;
+use crate::translate::field;
 use crate::translate::{Carry as FlagCarry, Effects, Emitter, FlagKind, FlagScope, Flags, Rd};
 
 /// The second operand of a data-processing instruction.
@@ -166,14 +166,14 @@ fn value(x: &mut Emitter, second: Second, invert: bool) -> Operand {
 }
 
 /// The flag kind of a logic instruction with `second`, and where its code reads the carry bit when it stores it.
-fn logic_kind(x: &mut Emitter, second: Second) -> (FlagKind, Option<(BitAt, i8)>) {
+fn logic_kind(second: Second) -> (FlagKind, Option<(BitAt, i8)>) {
     let (carry, bit) = match second {
         _ if second.keeps_carry() => (FlagCarry::Unchanged, None),
         Second::Imm { carry, .. } => (FlagCarry::Constant(carry == Carry::Set), None),
         Second::Reg { m, t, n } => {
             let at = match Emitter::mapped_reg(m) {
                 Some(r) => BitAt::Reg(r),
-                None => BitAt::Word(x.word_of_reg(m)),
+                None => BitAt::Word(Emitter::field_of_reg(m)),
             };
             let k = i8::try_from(carry_bit(t, n)).unwrap_or_default();
             (FlagCarry::Stored, Some((at, k)))
@@ -241,9 +241,9 @@ pub(crate) fn logic(
         matches!(op, LogicOp::Bic | LogicOp::Orn | LogicOp::Mvn),
     );
     let first = n.map(|n| Operand::Reg(x.reg(n)));
-    let c = x.state(Armv8mSlot::C);
+    let c = field!(c);
     let (kind, bit) = if flags {
-        logic_kind(x, second)
+        logic_kind(second)
     } else {
         (
             FlagKind::Logic {

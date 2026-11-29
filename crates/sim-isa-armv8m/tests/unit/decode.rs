@@ -3,7 +3,7 @@
 
 use sim::RunEnd;
 use sim::memory::{AccessKind, Fault, FaultKind};
-use sim_isa_armv8m::{Armv8mSlot as S, CostClass, Exception};
+use sim_isa_armv8m::{CostClass, Exception};
 
 use crate::{
     CODE, RAM, RAM_SIZE, core, cycles, halt, now, program, raised, run, set_word, step, word,
@@ -13,7 +13,7 @@ use crate::{
 fn undefined(insn: &[u16]) {
     let mut core = core(insn);
     assert_eq!(step(&mut core), RunEnd::Sync, "{insn:x?}");
-    assert_eq!(core.state.pc(), CODE, "{insn:x?}");
+    assert_eq!(core.state.pc, CODE, "{insn:x?}");
     assert!(raised(&core, Exception::UndefInstr), "{insn:x?}");
 }
 
@@ -22,10 +22,10 @@ fn undefined(insn: &[u16]) {
 fn ldm_with_an_empty_list_is_a_nop() {
     for ldm in [[0xE891, 0x0000], [0xE8B1, 0x0000]] {
         let mut core = core(&ldm);
-        core.state[S::R1] = RAM;
+        core.state.r[1] = RAM;
         assert_eq!(step(&mut core), RunEnd::BudgetSpent);
         assert_eq!(
-            (core.state.pc(), core.state[S::R1]),
+            (core.state.pc, core.state.r[1]),
             (CODE + 4, RAM),
             "{ldm:x?}"
         );
@@ -37,10 +37,10 @@ fn ldm_with_an_empty_list_is_a_nop() {
 #[test]
 fn ldm_with_one_register_loads_it() {
     let mut core = core(&[0xE891, 0x0004]); // ldm r1, {r2}
-    core.state[S::R1] = RAM;
+    core.state.r[1] = RAM;
     set_word(&mut core, RAM, 0x1234_5678);
     step(&mut core);
-    assert_eq!(core.state[S::R2], 0x1234_5678);
+    assert_eq!(core.state.r[2], 0x1234_5678);
     assert_eq!(now(&core), cycles(CostClass::LoadMultiple(1)));
 }
 
@@ -48,11 +48,11 @@ fn ldm_with_one_register_loads_it() {
 #[test]
 fn ldm_with_writeback_of_a_loaded_base_leaves_the_loaded_value() {
     let mut core = core(&[0xE8B1, 0x0006]); // ldm r1!, {r1, r2}
-    core.state[S::R1] = RAM;
+    core.state.r[1] = RAM;
     set_word(&mut core, RAM, 0x11);
     set_word(&mut core, RAM + 4, 0x22);
     step(&mut core);
-    assert_eq!((core.state[S::R1], core.state[S::R2]), (0x11, 0x22));
+    assert_eq!((core.state.r[1], core.state.r[2]), (0x11, 0x22));
 }
 
 /// An STM with writeback of a base it stores stores the initial base, then writes back the updated base
@@ -60,14 +60,14 @@ fn ldm_with_writeback_of_a_loaded_base_leaves_the_loaded_value() {
 #[test]
 fn stm_with_writeback_of_a_stored_base_stores_the_initial_base() {
     let mut core = core(&[0xE8A1, 0x0006]); // stm r1!, {r1, r2}
-    core.state[S::R1] = RAM + 0x10;
-    core.state[S::R2] = 0x22;
+    core.state.r[1] = RAM + 0x10;
+    core.state.r[2] = 0x22;
     step(&mut core);
     assert_eq!(
         (word(&core, RAM + 0x10), word(&core, RAM + 0x14)),
         (RAM + 0x10, 0x22)
     );
-    assert_eq!(core.state[S::R1], RAM + 0x18);
+    assert_eq!(core.state.r[1], RAM + 0x18);
 }
 
 /// SP in the list of an LDM or STM, and PC in the list of an STM, raise UNDEFINSTR [100230 r1p0-08 §C.4 p.122].
@@ -98,10 +98,10 @@ fn branches_in_an_it_block_follow_the_m33() {
     for block in blocks {
         let mut core = core(block);
         assert_eq!(run(&mut core, 100_000), RunEnd::Sync, "{block:x?}");
-        assert_eq!(core.state.pc(), CODE + 2, "{block:x?}");
+        assert_eq!(core.state.pc, CODE + 2, "{block:x?}");
         assert!(raised(&core, Exception::UndefInstr), "{block:x?}");
         let itstate = u32::from(block[0] & 0xFF);
-        assert_eq!(core.state[S::ItState], itstate, "{block:x?}");
+        assert_eq!(core.state.itstate, itstate, "{block:x?}");
     }
 }
 
@@ -126,25 +126,25 @@ fn test_instructions_inside_an_it_block_execute_on_their_condition() {
     // bkpt
     let tst_cmn = [0xBF15, 0xEA10, 0x0F02, 0xEB10, 0x0F01, 0x2505, 0x2606];
     let mut core = core(&program(&[&teq_cmp, &tst_cmn]));
-    core.state[S::R0] = 1;
-    core.state[S::R1] = 1;
+    core.state.r[0] = 1;
+    core.state.r[1] = 1;
     halt(&mut core);
-    assert_eq!(core.state.pc(), CODE + 28);
+    assert_eq!(core.state.pc, CODE + 28);
     assert!(!raised(&core, Exception::UndefInstr));
-    assert_eq!((core.state[S::R3], core.state[S::R4]), (7, 0));
-    assert_eq!((core.state[S::R5], core.state[S::R6]), (5, 0));
-    assert_eq!((core.state[S::Z], core.state[S::C]), (0, 0));
-    assert_eq!(core.state[S::ItState], 0);
+    assert_eq!((core.state.r[3], core.state.r[4]), (7, 0));
+    assert_eq!((core.state.r[5], core.state.r[6]), (5, 0));
+    assert_eq!((core.state.z, core.state.c), (0, 0));
+    assert_eq!(core.state.itstate, 0);
 }
 
 /// A load whose writeback base is its destination leaves the loaded value in the base [100230 r1p0-08 §C.11 p.126].
 #[test]
 fn a_load_with_writeback_into_its_destination_leaves_the_loaded_value() {
     let mut core = core(&[0xF851, 0x1B04]); // ldr r1, [r1], #4
-    core.state[S::R1] = RAM;
+    core.state.r[1] = RAM;
     set_word(&mut core, RAM, 0x55);
     step(&mut core);
-    assert_eq!(core.state[S::R1], 0x55);
+    assert_eq!(core.state.r[1], 0x55);
 }
 
 /// A store with writeback of the register it stores stores the initial base, then writes back the updated base
@@ -152,9 +152,9 @@ fn a_load_with_writeback_into_its_destination_leaves_the_loaded_value() {
 #[test]
 fn a_store_with_writeback_of_its_source_stores_the_initial_base() {
     let mut core = core(&[0xF841, 0x1F04]); // str r1, [r1, #4]!
-    core.state[S::R1] = RAM;
+    core.state.r[1] = RAM;
     step(&mut core);
-    assert_eq!((word(&core, RAM + 4), core.state[S::R1]), (RAM, RAM + 4));
+    assert_eq!((word(&core, RAM + 4), core.state.r[1]), (RAM, RAM + 4));
 }
 
 /// A long multiply with `RdHi == RdLo` raises UNDEFINSTR [100230 r1p0-08 §C.11 p.127]; so do R13 and R15 where they are
@@ -171,9 +171,9 @@ fn unpredictable_registers_are_undefined() {
 #[test]
 fn a_write_of_the_sp_clears_bits_1_0() {
     let mut core = core(&[0x4685]); // mov sp, r0
-    core.state[S::R0] = 0x2000_1003;
+    core.state.r[0] = 0x2000_1003;
     step(&mut core);
-    assert_eq!(core.state[S::Sp], 0x2000_1000);
+    assert_eq!(core.state.sp, 0x2000_1000);
 }
 
 /// A fault inside an LDM leaves the base and the loaded registers as they were: the instruction restarts
@@ -182,9 +182,9 @@ fn a_write_of_the_sp_clears_bits_1_0() {
 fn a_faulting_load_multiple_leaves_its_registers() {
     let end = RAM + RAM_SIZE;
     let mut core = core(&[0xC90C]); // ldm r1!, {r2, r3}
-    core.state[S::R1] = end - 4;
-    core.state[S::R2] = 0xAA;
-    core.state[S::R3] = 0xBB;
+    core.state.r[1] = end - 4;
+    core.state.r[2] = 0xAA;
+    core.state.r[3] = 0xBB;
     set_word(&mut core, end - 4, 0x11);
     let fault = Fault {
         kind: FaultKind::Unmapped,
@@ -192,7 +192,7 @@ fn a_faulting_load_multiple_leaves_its_registers() {
         access: AccessKind::Read,
     };
     assert_eq!(step(&mut core), RunEnd::Fault { pc: CODE, fault });
-    let registers = [S::R1, S::R2, S::R3].map(|r| core.state[r]);
+    let registers = [core.state.r[1], core.state.r[2], core.state.r[3]];
     assert_eq!(registers, [end - 4, 0xAA, 0xBB]);
 }
 
@@ -201,15 +201,15 @@ fn a_faulting_load_multiple_leaves_its_registers() {
 fn a_faulting_pop_leaves_the_stack_pointer() {
     let end = RAM + RAM_SIZE;
     let mut core = core(&[0xBD01]); // pop {r0, pc}
-    core.state[S::Sp] = end - 4;
-    core.state[S::R0] = 0xAA;
+    core.state.sp = end - 4;
+    core.state.r[0] = 0xAA;
     let fault = Fault {
         kind: FaultKind::Unmapped,
         addr: end,
         access: AccessKind::Read,
     };
     assert_eq!(step(&mut core), RunEnd::Fault { pc: CODE, fault });
-    assert_eq!((core.state[S::Sp], core.state[S::R0]), (end - 4, 0xAA));
+    assert_eq!((core.state.sp, core.state.r[0]), (end - 4, 0xAA));
 }
 
 /// ITSTATE advances only when an instruction completes normally [DDI0553 rB.z §C1.3.5 p.464]: a faulting load in an
@@ -217,8 +217,8 @@ fn a_faulting_pop_leaves_the_stack_pointer() {
 #[test]
 fn a_faulting_instruction_in_an_it_block_leaves_itstate() {
     let mut core = core(&[0xBF08, 0x6808]); // it eq; ldreq r0, [r1]
-    core.state[S::Z] = 1;
-    core.state[S::R1] = 0x4000_0000;
+    core.state.z = 1;
+    core.state.r[1] = 0x4000_0000;
     let fault = Fault {
         kind: FaultKind::Unmapped,
         addr: 0x4000_0000,
@@ -232,7 +232,7 @@ fn a_faulting_instruction_in_an_it_block_leaves_itstate() {
             fault
         }
     );
-    assert_eq!((core.state[S::ItState], core.state[S::R0]), (0x08, 0));
+    assert_eq!((core.state.itstate, core.state.r[0]), (0x08, 0));
 }
 
 /// STREX checks the alignment before the monitor, whatever the monitor's state, and an unaligned address raises
@@ -242,18 +242,18 @@ fn a_faulting_instruction_in_an_it_block_leaves_itstate() {
 fn strex_checks_the_alignment_before_the_monitor() {
     for exclusive in [0, 1] {
         let mut core = core(&[0xE842, 0x0100]); // strex r1, r0, [r2]
-        core.state[S::R0] = 0x77;
-        core.state[S::R1] = 7;
-        core.state[S::R2] = RAM + 2;
-        core.state[S::Exclusive] = exclusive;
+        core.state.r[0] = 0x77;
+        core.state.r[1] = 7;
+        core.state.r[2] = RAM + 2;
+        core.state.exclusive = exclusive;
         let fault = Fault {
             kind: FaultKind::Unaligned,
             addr: RAM + 2,
             access: AccessKind::Write,
         };
         assert_eq!(step(&mut core), RunEnd::Fault { pc: CODE, fault });
-        assert_eq!((core.state[S::R1], word(&core, RAM)), (7, 0), "{exclusive}");
-        assert_eq!(core.state[S::Exclusive], exclusive);
+        assert_eq!((core.state.r[1], word(&core, RAM)), (7, 0), "{exclusive}");
+        assert_eq!(core.state.exclusive, exclusive);
     }
 }
 
@@ -263,11 +263,11 @@ fn strex_checks_the_alignment_before_the_monitor() {
 fn the_monitor_tags_no_address() {
     let text = program(&[&[0xE852, 0x0F00, 0xE843, 0x0100]]); // ldrex r0, [r2]; strex r1, r0, [r3]
     let mut core = core(&text);
-    core.state[S::R1] = 7;
-    core.state[S::R2] = RAM;
-    core.state[S::R3] = RAM + 0x100;
+    core.state.r[1] = 7;
+    core.state.r[2] = RAM;
+    core.state.r[3] = RAM + 0x100;
     set_word(&mut core, RAM, 0x77);
     crate::halt(&mut core);
-    assert_eq!((core.state[S::R1], word(&core, RAM + 0x100)), (0, 0x77));
-    assert_eq!(core.state[S::Exclusive], 0);
+    assert_eq!((core.state.r[1], word(&core, RAM + 0x100)), (0, 0x77));
+    assert_eq!(core.state.exclusive, 0);
 }

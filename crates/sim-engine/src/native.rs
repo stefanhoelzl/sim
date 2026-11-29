@@ -53,8 +53,8 @@ pub(crate) struct Context {
     pub(crate) patch: usize,
     /// The stack pointer of the entry stub, which the exit stub restores.
     rsp: u64,
-    /// The state words of the core being run.
-    pub(crate) words: *mut u32,
+    /// The state of the core being run.
+    pub(crate) state: *mut u8,
     /// The address space of the core being run.
     pub(crate) space: *mut AddressSpace,
     /// The fault of the last slow-path access that faulted.
@@ -78,7 +78,7 @@ impl Context {
             reason: 0,
             patch: 0,
             rsp: 0,
-            words: core::ptr::null_mut(),
+            state: core::ptr::null_mut(),
             space: core::ptr::null_mut(),
             fault: Fault {
                 kind: FaultKind::Unmapped,
@@ -106,7 +106,7 @@ pub(crate) const PC: i32 = offset(offset_of!(Context, pc));
 pub(crate) const REASON: i32 = offset(offset_of!(Context, reason));
 pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));
 pub(crate) const RSP: i32 = offset(offset_of!(Context, rsp));
-pub(crate) const WORDS: i32 = offset(offset_of!(Context, words));
+pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
 
 /// The offset of the host address of region `index` of the layout.
@@ -119,7 +119,7 @@ pub(crate) fn enter(entry: *const u8, context: &mut Context, code: usize) {
     // SAFETY: `entry` is the entry stub the engine assembled at the start of its arena, which follows the System V
     // ABI of this signature: it saves the callee-saved registers, and returns through the exit stub after the code it
     // jumps to, a block of the same arena compiled for this context's layout. The arena isn't written while the code
-    // runs, and the context's pointers are the core's state words and address space, which the run borrows mutably.
+    // runs, and the context's pointers are the core's state and address space, which the run borrows mutably.
     let stub = unsafe {
         core::mem::transmute::<*const u8, extern "sysv64" fn(*mut Context, usize)>(entry)
     };

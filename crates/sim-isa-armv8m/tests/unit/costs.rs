@@ -1,7 +1,7 @@
 //! The static cost of each class, and the refill a taken branch and every write of the pc charge on top
 //! (armv8m-isa.md, "Crate interfaces"). Each case runs one instruction from the same state.
 
-use sim_isa_armv8m::{Armv8mSlot as S, CostClass as C};
+use sim_isa_armv8m::CostClass as C;
 
 use crate::{CODE, RAM, core, cycles, now, step};
 
@@ -79,11 +79,11 @@ const MEMBERS: [Case; 35] = [
 /// in the RAM; r1 the RAM; r2 and r3 small; LR odd, in the code; SP in the RAM.
 fn charged(insn: &[u16]) -> u64 {
     let mut core = core(insn);
-    core.state[S::R0] = RAM + 1;
-    core.state[S::R1] = RAM;
-    core.state[S::R2] = 3;
-    core.state[S::R3] = 5;
-    core.state[S::Lr] = CODE + 1;
+    core.state.r[0] = RAM + 1;
+    core.state.r[1] = RAM;
+    core.state.r[2] = 3;
+    core.state.r[3] = 5;
+    core.state.lr = CODE + 1;
     step(&mut core);
     now(&core)
 }
@@ -109,7 +109,7 @@ fn each_member_of_a_class_charges_its_cycles() {
 #[test]
 fn inv_state_charges_the_exception_class() {
     let mut core = core(ALU.0);
-    core.state[S::T] = 0;
+    core.state.t = 0;
     step(&mut core);
     assert_eq!(now(&core), cycles(C::Exception));
 }

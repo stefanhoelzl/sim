@@ -4,18 +4,18 @@
 //! costs its class, a taken branch adds a refill.
 
 use sim::RunEnd;
-use sim_isa_armv8m::{Armv8mSlot as S, CostClass as C};
+use sim_isa_armv8m::CostClass as C;
 
-use crate::{CODE, RAM, core, cycles, now, run, run_to_halt, set_word, word};
+use crate::{CODE, Field, RAM, core, cycles, now, run, run_to_halt, set_word, word};
 
 struct Sequence {
     code: &'static [u16],
     /// The state words other than 0 at the start; the pc is `CODE`, T 1, SP `STACK`.
-    initial: &'static [(S, u32)],
+    initial: &'static [(Field, u32)],
     /// Memory words at the start.
     memory: &'static [(u32, u32)],
     /// State words at the end; the pc is the BKPT's.
-    last: &'static [(S, u32)],
+    last: &'static [(Field, u32)],
     bkpt: u32,
     /// Memory words at the end.
     written: &'static [(u32, u32)],
@@ -26,8 +26,8 @@ struct Sequence {
 impl Sequence {
     fn start(&self) -> sim::Core<sim_isa_armv8m::Armv8m> {
         let mut core = core(self.code);
-        for &(slot, value) in self.initial {
-            core.state[slot] = value;
+        for &(field, value) in self.initial {
+            *field(&mut core.state) = value;
         }
         for &(addr, value) in self.memory {
             set_word(&mut core, addr, value);
@@ -46,13 +46,13 @@ impl Sequence {
     fn check(&self) {
         let mut one = self.start();
         run_to_halt(&mut one, [1_000_000]).unwrap();
-        for &(slot, value) in self.last {
-            assert_eq!(one.state[slot], value, "{slot:?}");
+        for (i, &(field, value)) in self.last.iter().enumerate() {
+            assert_eq!(*field(&mut one.state), value, "entry {i} of `last`");
         }
         for &(addr, value) in self.written {
             assert_eq!(word(&one, addr), value, "{addr:#x}");
         }
-        assert_eq!(one.state.pc(), CODE + self.bkpt);
+        assert_eq!(one.state.pc, CODE + self.bkpt);
         assert_eq!(now(&one), self.cycles());
         let mut split = self.start();
         run_to_halt(&mut split, 1..=self.cycles()).unwrap();
@@ -78,19 +78,24 @@ const IT_BLOCK: Sequence = Sequence {
     code: &[
         0x2003, 0x2803, 0xBF0A, 0x3101, 0x2207, 0xE000, 0x2309, 0x2401, 0xBE00,
     ],
-    initial: &[(S::R1, 10), (S::R2, 20), (S::R3, 30), (S::R4, 40)],
+    initial: &[
+        (access!(r[1]), 10),
+        (access!(r[2]), 20),
+        (access!(r[3]), 30),
+        (access!(r[4]), 40),
+    ],
     memory: &[],
     last: &[
-        (S::R0, 3),
-        (S::R1, 11),
-        (S::R2, 20),
-        (S::R3, 30),
-        (S::R4, 1),
-        (S::N, 0),
-        (S::Z, 0),
-        (S::C, 1),
-        (S::V, 0),
-        (S::ItState, 0),
+        (access!(r[0]), 3),
+        (access!(r[1]), 11),
+        (access!(r[2]), 20),
+        (access!(r[3]), 30),
+        (access!(r[4]), 1),
+        (access!(n), 0),
+        (access!(z), 0),
+        (access!(c), 1),
+        (access!(v), 0),
+        (access!(itstate), 0),
     ],
     bkpt: 0x10,
     written: &[],
@@ -115,7 +120,7 @@ fn a_split_between_it_and_its_first_instruction() {
     let mut core = IT_BLOCK.start();
     let to_it = 2 * cycles(C::Alu) + cycles(C::It);
     assert_eq!(run(&mut core, to_it), RunEnd::BudgetSpent);
-    assert_eq!((core.state.pc(), core.state[S::ItState]), (CODE + 6, 0x0A));
+    assert_eq!((core.state.pc, core.state.itstate), (CODE + 6, 0x0A));
     run_to_halt(&mut core, [1_000_000]).unwrap();
     let mut one = IT_BLOCK.start();
     run_to_halt(&mut one, [1_000_000]).unwrap();
@@ -139,12 +144,12 @@ fn a_counted_loop() {
         initial: &[],
         memory: &[],
         last: &[
-            (S::R0, 15),
-            (S::R1, 0),
-            (S::N, 0),
-            (S::Z, 1),
-            (S::C, 1),
-            (S::V, 0),
+            (access!(r[0]), 15),
+            (access!(r[1]), 0),
+            (access!(n), 0),
+            (access!(z), 1),
+            (access!(c), 1),
+            (access!(v), 0),
         ],
         bkpt: 0x0A,
         written: &[],
@@ -184,15 +189,15 @@ fn ldrex_and_strex_in_a_retry_loop() {
         initial: &[],
         memory: &[(RAM, 41)],
         last: &[
-            (S::R0, 42),
-            (S::R1, 0),
-            (S::R2, RAM),
-            (S::R3, 0),
-            (S::Exclusive, 0),
-            (S::N, 0),
-            (S::Z, 1),
-            (S::C, 1),
-            (S::V, 0),
+            (access!(r[0]), 42),
+            (access!(r[1]), 0),
+            (access!(r[2]), RAM),
+            (access!(r[3]), 0),
+            (access!(exclusive), 0),
+            (access!(n), 0),
+            (access!(z), 1),
+            (access!(c), 1),
+            (access!(v), 0),
         ],
         bkpt: 0x20,
         written: &[(RAM, 42)],

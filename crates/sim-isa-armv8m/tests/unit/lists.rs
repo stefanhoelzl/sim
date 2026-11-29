@@ -4,7 +4,7 @@
 //! store, bit 15 (the pc) are (0) bits.
 
 use sim::RunEnd;
-use sim_isa_armv8m::{Armv8mSlot as S, CostClass, Exception};
+use sim_isa_armv8m::{CostClass, Exception};
 
 use crate::{CODE, RAM, core, cycles, now, raised, step};
 
@@ -12,12 +12,12 @@ use crate::{CODE, RAM, core, cycles, now, raised, step};
 /// and leaves r1.
 fn undefined(insn: [u16; 2]) {
     let mut core = core(&insn);
-    core.state[S::R1] = RAM + 0x100;
+    core.state.r[1] = RAM + 0x100;
     assert_eq!(step(&mut core), RunEnd::Sync, "{insn:x?}");
-    assert_eq!(core.state.pc(), CODE, "{insn:x?}");
+    assert_eq!(core.state.pc, CODE, "{insn:x?}");
     assert!(raised(&core, Exception::UndefInstr), "{insn:x?}");
     assert_eq!(now(&core), cycles(CostClass::Exception), "{insn:x?}");
-    assert_eq!(core.state[S::R1], RAM + 0x100, "{insn:x?}");
+    assert_eq!(core.state.r[1], RAM + 0x100, "{insn:x?}");
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! debugger set, bit 0 ignored; a later BKPT halts it again; the halt and the resume take no time.
 
 use sim::time::{CycleAt, Instant};
-use sim_isa_armv8m::{Armv8mSlot as S, Exception, ExecutionState};
+use sim_isa_armv8m::{Exception, ExecutionState};
 use sim_model_cortex_m::{NotHalted, Stop, StopReason};
 
 use crate::{BKPT, ENTRY, FLASH, Flash, at, config, core, core_on};
@@ -24,24 +24,18 @@ fn halted(cycles: u64) -> Stop {
 fn a_resume_past_a_bkpt_runs_on_to_the_next_halt() {
     let mut core = core(&TWO_HALTS);
     core.run_until(at(100));
-    assert_eq!(
-        (core.stop(), core.state().pc()),
-        (Some(halted(2)), ENTRY + 2)
-    );
+    assert_eq!((core.stop(), core.state().pc), (Some(halted(2)), ENTRY + 2));
     assert_eq!(core.resume(ENTRY + 4), Ok(()));
     assert_eq!(core.stop(), None);
-    assert_eq!(core.state().pc(), ENTRY + 4);
+    assert_eq!(core.state().pc, ENTRY + 4);
     assert_eq!(
-        core.state()[S::ExecutionState],
+        core.state().execution_state,
         u32::from(ExecutionState::Running)
     );
     assert_eq!(core.cycles(), CycleAt::new(2));
     assert_eq!(core.run_until(at(100)), at(100));
-    assert_eq!(
-        (core.stop(), core.state().pc()),
-        (Some(halted(5)), ENTRY + 8)
-    );
-    assert_eq!(core.state()[S::R0], 3);
+    assert_eq!((core.stop(), core.state().pc), (Some(halted(5)), ENTRY + 8));
+    assert_eq!(core.state().r[0], 3);
 }
 
 /// Bit 0 of a return address is RAZ/SBZ and doesn't change EPSR.T [DDI0553 rB.z §B13.6 p.341 RXCCB].
@@ -50,7 +44,7 @@ fn bit_0_of_the_return_address_is_ignored() {
     let mut core = core(&TWO_HALTS);
     core.run_until(at(100));
     assert_eq!(core.resume((ENTRY + 4) | 1), Ok(()));
-    assert_eq!((core.state().pc(), core.state()[S::T]), (ENTRY + 4, 1));
+    assert_eq!((core.state().pc, core.state().t), (ENTRY + 4, 1));
     core.run_until(at(100));
     assert_eq!(core.stop(), Some(halted(5)));
 }
@@ -62,10 +56,7 @@ fn a_resume_at_the_bkpt_halts_again() {
     core.run_until(at(100));
     assert_eq!(core.resume(ENTRY + 2), Ok(()));
     core.run_until(at(100));
-    assert_eq!(
-        (core.stop(), core.state().pc()),
-        (Some(halted(3)), ENTRY + 2)
-    );
+    assert_eq!((core.stop(), core.state().pc), (Some(halted(3)), ENTRY + 2));
 }
 
 /// Only a halted core leaves Debug state: a running core, one stopped by an exception, and a locked-up one say so
@@ -74,7 +65,7 @@ fn a_resume_at_the_bkpt_halts_again() {
 fn a_core_that_is_not_halted_does_not_resume() {
     let mut running = core(&TWO_HALTS);
     assert_eq!(running.resume(ENTRY + 4), Err(NotHalted(None)));
-    assert_eq!(running.state().pc(), ENTRY);
+    assert_eq!(running.state().pc, ENTRY);
 
     let mut svc = core(&[0xDF00, BKPT]); // svc #0; bkpt
     svc.run_until(at(100));
@@ -83,7 +74,7 @@ fn a_core_that_is_not_halted_does_not_resume() {
         at: at(1),
     });
     assert_eq!(svc.resume(ENTRY + 2), Err(NotHalted(stop)));
-    assert_eq!((svc.stop(), svc.state().pc()), (stop, ENTRY + 2));
+    assert_eq!((svc.stop(), svc.state().pc), (stop, ENTRY + 2));
 
     let mut locked = core_on(Flash::table(), config(0x1000_0000, true));
     let lockup = Some(Stop {

@@ -11,8 +11,9 @@
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::helpers::{not_pc, not_sp_or_pc};
+use crate::translate::field;
 use crate::translate::{Effects, Emitter, FlagScope, Mark, Rd};
-use crate::{Armv8m, Armv8mSlot, CostClass, Unpredictable};
+use crate::{Armv8m, CostClass, Unpredictable};
 
 /// The effects of a multiply of the DSP extension, and its UNPREDICTABLE case.
 fn dsp(case: Option<Unpredictable>) -> Effects {
@@ -74,7 +75,7 @@ impl Word {
         let (p, h, t) = (x.scratch(), x.scratch(), x.scratch());
         x.read_into(n.into(), p);
         x.read_into(m.into(), h);
-        let (i, j, q) = (p.id(), h.id(), x.state(Armv8mSlot::Q));
+        let (i, j, q) = (p.id(), h.id(), field!(q));
         let high = self.m_high;
         x.clobbers_flags(|f| {
             if high {
@@ -217,7 +218,7 @@ impl Dual {
             x.clobbers_flags(|f| x86!(f ; movsxd Rq(j), Rd(j) ; add Rq(i), Rq(j)));
         }
         if a.is_some() || !sub {
-            let q = x.state(Armv8mSlot::Q);
+            let q = field!(q);
             x.clobbers_flags(|f| q_unless_fits(f, p, t, q));
         }
         x.free(h);

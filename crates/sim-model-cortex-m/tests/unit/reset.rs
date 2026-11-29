@@ -2,7 +2,7 @@
 //! that leaves the core in lockup, stopped at instant 0.
 
 use sim::time::{CycleAt, Instant};
-use sim_isa_armv8m::{Armv8mSlot as S, Exception, ExecutionState};
+use sim_isa_armv8m::{Exception, ExecutionState};
 use sim_model_cortex_m::{Stop, StopReason};
 
 use crate::{BKPT, ENTRY, FLASH, Flash, STACK, at, config, core, core_on, core_with};
@@ -20,12 +20,12 @@ fn reset_reads_the_vector_table_at_vtor() {
         .word(table + 4, (ENTRY + 0x20) | 1);
     let core = core_on(flash, config(table + 0x40, true));
     let state = core.state();
-    assert_eq!(state.pc(), ENTRY + 0x20);
-    assert_eq!(state[S::Sp], STACK);
-    assert_eq!(state[S::T], 1);
-    assert_eq!(state[S::Lr], u32::MAX);
-    assert_eq!(state[S::ExecutionState], u32::from(ExecutionState::Running));
-    assert_eq!(state[S::Exception], u32::from(Exception::None));
+    assert_eq!(state.pc, ENTRY + 0x20);
+    assert_eq!(state.sp, STACK);
+    assert_eq!(state.t, 1);
+    assert_eq!(state.lr, u32::MAX);
+    assert_eq!(state.execution_state, u32::from(ExecutionState::Running));
+    assert_eq!(state.exception, u32::from(Exception::None));
     assert_eq!(core.stop(), None);
     assert_eq!(core.cycles(), CycleAt::ZERO);
 }
@@ -33,8 +33,8 @@ fn reset_reads_the_vector_table_at_vtor() {
 /// The core sets `DHCSR.C_DEBUGEN` from its config after reset (the note's `CortexM::new`).
 #[test]
 fn halting_debug_follows_the_config() {
-    assert_eq!(core_with(&[BKPT], true).state()[S::HaltingDebug], 1);
-    assert_eq!(core_with(&[BKPT], false).state()[S::HaltingDebug], 0);
+    assert_eq!(core_with(&[BKPT], true).state().halting_debug, 1);
+    assert_eq!(core_with(&[BKPT], false).state().halting_debug, 0);
 }
 
 /// A vector read that faults locks the PE up, its pc 0xEFFFFFFE [DDI0553 rB.z §E2.1.402 p.2081 lines 51-53]
@@ -47,9 +47,9 @@ fn a_faulting_vector_read_locks_up_at_instant_0() {
         at: Instant::from_ps(0),
     });
     assert_eq!(core.stop(), lockup);
-    assert_eq!(core.state().pc(), 0xEFFF_FFFE);
+    assert_eq!(core.state().pc, 0xEFFF_FFFE);
     assert_eq!(
-        core.state()[S::ExecutionState],
+        core.state().execution_state,
         u32::from(ExecutionState::Lockup)
     );
     assert_eq!(core.run_until(at(100)), at(100));
@@ -67,7 +67,7 @@ fn a_reset_vector_with_bit_0_clear_stops_at_the_first_instruction_with_invstate(
         .word(FLASH + 4, ENTRY)
         .code(ENTRY, &[BKPT]);
     let mut core = core_on(flash, config(FLASH, true));
-    assert_eq!(core.state()[S::T], 0);
+    assert_eq!(core.state().t, 0);
     assert_eq!(core.run_until(at(100)), at(100));
     assert_eq!(
         core.stop(),
@@ -76,7 +76,7 @@ fn a_reset_vector_with_bit_0_clear_stops_at_the_first_instruction_with_invstate(
             at: at(1),
         })
     );
-    assert_eq!(core.state().pc(), ENTRY);
+    assert_eq!(core.state().pc, ENTRY);
 }
 
 /// The core's first run starts at the reset handler.
@@ -84,5 +84,5 @@ fn a_reset_vector_with_bit_0_clear_stops_at_the_first_instruction_with_invstate(
 fn the_first_instruction_is_the_reset_handler_s() {
     let mut core = core(&[0x2007, BKPT]); // movs r0, #7; bkpt
     core.run_until(at(100));
-    assert_eq!(core.state()[S::R0], 7);
+    assert_eq!(core.state().r[0], 7);
 }

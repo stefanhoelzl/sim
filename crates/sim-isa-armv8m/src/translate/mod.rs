@@ -12,6 +12,15 @@
 //! that a later one reads: all of them before a memory access, an exit, or inside an IT block, where an instruction
 //! may leave the block.
 
+/// The displacement from the state register (r14) of the field `$name` of [`Armv8mState`]: how the translator's code
+/// names a field.
+macro_rules! field {
+    ($name:ident) => {
+        ::sim::BlockOut::field(::core::mem::offset_of!($crate::Armv8mState, $name))
+    };
+}
+pub(crate) use field;
+
 mod effects;
 mod emitter;
 mod flags;
@@ -26,14 +35,16 @@ pub(crate) use emitter::{Emitter, FlagScope, Interworking, Rd};
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
 pub(crate) use memory::{Base, Extend};
 
+use core::mem::offset_of;
+
 use sim::desc::__private::Translation;
 use sim::desc::{Decode, Decoded, Isa as _};
 use sim::memory::{Code, Fault, Width};
-use sim::{BlockKey, BlockOut, CoreState, Layout, MapReg, Translate};
+use sim::{BlockKey, BlockOut, Layout, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
 use crate::it::ItState;
-use crate::{Armv8m, Armv8mSlot, CostClass, Resolution, Unpredictable};
+use crate::{Armv8m, Armv8mState, CostClass, Resolution, Unpredictable};
 
 /// A decoded instance as the block code sees it.
 pub(crate) type Instance = Box<dyn Translation<Emitter, Effects, CostClass>>;
@@ -80,18 +91,28 @@ pub(super) const MAP: [MapReg; 10] = [
     MapReg::R13,
 ];
 
-/// The state word of each register of [`MAP`].
-const MAP_WORDS: [usize; 10] = [
-    Armv8mSlot::R0 as usize,
-    Armv8mSlot::R1 as usize,
-    Armv8mSlot::R2 as usize,
-    Armv8mSlot::R3 as usize,
-    Armv8mSlot::R4 as usize,
-    Armv8mSlot::R5 as usize,
-    Armv8mSlot::R6 as usize,
-    Armv8mSlot::R7 as usize,
-    Armv8mSlot::Sp as usize,
-    Armv8mSlot::Lr as usize,
+/// The byte offset in the state of R`n`, `n` below 13.
+const fn r_offset(n: usize) -> usize {
+    offset_of!(Armv8mState, r) + n * size_of::<u32>()
+}
+
+/// The displacement from the state register (r14) of R`n`, one the map doesn't hold: R8 to R12.
+pub(crate) const fn reg_field(n: u32) -> i32 {
+    BlockOut::field(r_offset(n as usize))
+}
+
+/// The byte offset in the state of each register of [`MAP`].
+const MAP_FIELDS: [usize; 10] = [
+    r_offset(0),
+    r_offset(1),
+    r_offset(2),
+    r_offset(3),
+    r_offset(4),
+    r_offset(5),
+    r_offset(6),
+    r_offset(7),
+    offset_of!(Armv8mState, sp),
+    offset_of!(Armv8mState, lr),
 ];
 
 /// The instance of the 16-bit instruction `hw1` or of the 32-bit `hw1:hw2`, by the first halfword's length, decoded
@@ -311,13 +332,18 @@ fn placeholder() -> BlockOut {
 )]
 // SAFETY: the code the emitter writes keeps `Translate`'s ABI: it computes in the scratch registers (rax, rcx, rdx),
 // the map's registers, the xmm registers (caller-saved in System V, none holding a value across an access or an
-// exit), and the stack frame of a load multiple, which it releases before every exit (and which the
-// exit stub's restore of rsp drops on a fault); it reads and writes the state words at the offsets `BlockOut::word`
-// gives for `Armv8mSlot`s, the RAM and the flash only within their layout's bounds (the fast paths check them), and
-// everything else through `slow_load` and `slow_store`; it leaves only through `BlockOut`'s exits; and every label it
-// jumps to it defines, the emitter's cold paths written before `BlockOut::finish`.
+// exit), and the stack frame of a load multiple, which it releases before every exit (and which the exit stub's
+// restore of rsp drops on a fault); it reads and writes the state only at the offsets of its fields (`field!`,
+// `reg_field`, `MAP_FIELDS`, all from `offset_of!`), within `size_of::<Armv8mState>()`, the RAM and the flash only
+// within their layout's bounds (the fast paths check them), and everything else through `slow_load` and
+// `slow_store`; it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
+// paths written before `BlockOut::finish`.
 unsafe impl Translate for Armv8m {
-    type Slot = Armv8mSlot;
+    type State = Armv8mState;
+
+    fn set_pc(state: &mut Armv8mState, pc: u32) {
+        state.pc = pc;
+    }
 
     /// The instructions from the key's pc on, up to and including a branch or a write of the pc, at most the cap; an
     /// IT block stays inside it. With EPSR.T 0 the block is the INVSTATE of its first instruction.
@@ -366,10 +392,10 @@ unsafe impl Translate for Armv8m {
         Ok(())
     }
 
-    fn key(&self, state: &CoreState<Armv8mSlot>) -> BlockKey {
+    fn key(&self, state: &Armv8mState) -> BlockKey {
         BlockKey {
-            pc: state.pc(),
-            word: state[Armv8mSlot::ItState] & 0xFF | (state[Armv8mSlot::T] & 1) << 8,
+            pc: state.pc,
+            word: state.itstate & 0xFF | (state.t & 1) << 8,
         }
     }
 
@@ -378,6 +404,6 @@ unsafe impl Translate for Armv8m {
     }
 
     fn load_map(&self) -> &'static [usize] {
-        &MAP_WORDS
+        &MAP_FIELDS
     }
 }

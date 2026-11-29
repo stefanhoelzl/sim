@@ -1,145 +1,74 @@
-//! The architectural state as the slots of a `CoreState`, and the values of the slots that hold a kind.
+//! The architectural state, a field per register, and the values of the fields that hold a kind.
 
-use sim::Slot;
-
-/// The state words of an Armv8-M PE without the Security Extension and the FPU [DDI0553 rB.z §B3.3 p.71]. The pc
-/// is beside the words (`CoreState::pc`). A flag slot holds 0 or 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Armv8mSlot {
-    /// R0.
-    R0,
-    /// R1.
-    R1,
-    /// R2.
-    R2,
-    /// R3.
-    R3,
-    /// R4.
-    R4,
-    /// R5.
-    R5,
-    /// R6.
-    R6,
-    /// R7.
-    R7,
-    /// R8.
-    R8,
-    /// R9.
-    R9,
-    /// R10.
-    R10,
-    /// R11.
-    R11,
-    /// R12.
-    R12,
+/// The architectural state of an Armv8-M PE without the Security Extension and the FPU [DDI0553 rB.z §B3.3 p.71].
+///
+/// One word per register, which the translated code reads and writes in place. A flag holds 0 or 1.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Armv8mState {
+    /// R0 to R12.
+    pub r: [u32; 13],
     /// The active stack pointer, R13: the main stack in Handler mode or with CONTROL.SPSEL 0, else the process
     /// stack [DDI0553 rB.z §B3.8 p.78].
-    Sp,
+    pub sp: u32,
     /// The inactive stack pointer.
-    OtherSp,
+    pub other_sp: u32,
     /// The link register, R14.
-    Lr,
+    pub lr: u32,
     /// APSR.N.
-    N,
+    pub n: u32,
     /// APSR.Z.
-    Z,
+    pub z: u32,
     /// APSR.C.
-    C,
+    pub c: u32,
     /// APSR.V.
-    V,
+    pub v: u32,
     /// APSR.Q, sticky.
-    Q,
+    pub q: u32,
     /// APSR.GE, bits 3:0.
-    Ge,
+    pub ge: u32,
     /// ITSTATE, bits 7:0: IT\[7:5\] the base condition, IT\[4:0\] the block's length and the conditions' low bits
     /// [DDI0553 rB.z §C1.3.5 p.463].
-    ItState,
+    pub itstate: u32,
     /// EPSR.T: 0 makes every instruction raise INVSTATE [DDI0553 rB.z §B3.5.2 p.75].
-    T,
+    pub t: u32,
     /// IPSR: the number of the active exception, 0 in Thread mode.
-    Ipsr,
+    pub ipsr: u32,
     /// PRIMASK.PM.
-    Primask,
+    pub primask: u32,
     /// BASEPRI, bits 7:0, its implemented bits only.
-    Basepri,
+    pub basepri: u32,
     /// FAULTMASK.FM.
-    Faultmask,
+    pub faultmask: u32,
     /// CONTROL: nPRIV (bit 0) and SPSEL (bit 1).
-    Control,
+    pub control: u32,
     /// MSPLIM, bits 2:0 zero. Stored, not checked.
-    Msplim,
+    pub msplim: u32,
     /// PSPLIM, bits 2:0 zero. Stored, not checked.
-    Psplim,
+    pub psplim: u32,
     /// The local exclusive monitor: 0 open, 1 exclusive. The M33's granule is the whole memory, so the monitor
     /// tags no address [100230 r1p0-08 §C.9 p.125].
-    Exclusive,
+    pub exclusive: u32,
     /// The event register of WFE and SEV [DDI0553 rB.z §B2.1.1 p.63].
-    Event,
+    pub event: u32,
     /// An [`ExecutionState`].
-    ExecutionState,
+    pub execution_state: u32,
     /// The [`Exception`] the last instruction raised, 0 for none.
-    Exception,
+    pub exception: u32,
     /// `DHCSR.C_DEBUGEN`, 1 if halting debug is enabled: BKPT halts only then [DDI0553 rB.z §B13.4.4 p.334]. The core
     /// sets it after reset; a warm reset leaves it [DDI0553 rB.z §D1.2.39 p.1537].
-    HaltingDebug,
+    pub halting_debug: u32,
+    /// The pc: between runs, the next instruction, or the faulting one. Not R15, whose read gives the
+    /// instruction's address plus 4 [DDI0553 rB.z §B3.3 p.72].
+    pub pc: u32,
 }
 
-impl Armv8mSlot {
-    /// Every slot, in index order.
-    pub(crate) const ALL: [Self; Self::COUNT] = [
-        Self::R0,
-        Self::R1,
-        Self::R2,
-        Self::R3,
-        Self::R4,
-        Self::R5,
-        Self::R6,
-        Self::R7,
-        Self::R8,
-        Self::R9,
-        Self::R10,
-        Self::R11,
-        Self::R12,
-        Self::Sp,
-        Self::OtherSp,
-        Self::Lr,
-        Self::N,
-        Self::Z,
-        Self::C,
-        Self::V,
-        Self::Q,
-        Self::Ge,
-        Self::ItState,
-        Self::T,
-        Self::Ipsr,
-        Self::Primask,
-        Self::Basepri,
-        Self::Faultmask,
-        Self::Control,
-        Self::Msplim,
-        Self::Psplim,
-        Self::Exclusive,
-        Self::Event,
-        Self::ExecutionState,
-        Self::Exception,
-        Self::HaltingDebug,
-    ];
-}
-
-impl Slot for Armv8mSlot {
-    const COUNT: usize = Self::HaltingDebug as usize + 1;
-
-    fn index(self) -> usize {
-        self as usize
-    }
-}
-
-/// A slot word that names no value of the slot's type.
+/// A state word that names no value of its field's type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:#x} is no value of the slot")]
-pub struct InvalidSlotValue(pub u32);
+#[error("{0:#x} is no value of the field")]
+pub struct InvalidStateValue(pub u32);
 
-/// What the PE does, the value of [`Armv8mSlot::ExecutionState`].
+/// What the PE does, the value of [`Armv8mState::execution_state`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ExecutionState {
     /// Executing instructions.
@@ -159,17 +88,17 @@ impl From<ExecutionState> for u32 {
 }
 
 impl TryFrom<u32> for ExecutionState {
-    type Error = InvalidSlotValue;
+    type Error = InvalidStateValue;
 
-    fn try_from(word: u32) -> Result<Self, InvalidSlotValue> {
+    fn try_from(word: u32) -> Result<Self, InvalidStateValue> {
         [Self::Running, Self::Sleeping, Self::Halted, Self::Lockup]
             .into_iter()
             .find(|&state| u32::from(state) == word)
-            .ok_or(InvalidSlotValue(word))
+            .ok_or(InvalidStateValue(word))
     }
 }
 
-/// The exception an instruction or a fault raises, the value of [`Armv8mSlot::Exception`].
+/// The exception an instruction or a fault raises, the value of [`Armv8mState::exception`].
 ///
 /// Its kind, with the exception number [DDI0553 rB.z §B3.9 p.80] and the syndrome bit that records it. Kept as raised, before any
 /// escalation, which is the exception model's.
@@ -287,12 +216,12 @@ impl From<Exception> for u32 {
 }
 
 impl TryFrom<u32> for Exception {
-    type Error = InvalidSlotValue;
+    type Error = InvalidStateValue;
 
-    fn try_from(word: u32) -> Result<Self, InvalidSlotValue> {
+    fn try_from(word: u32) -> Result<Self, InvalidStateValue> {
         Self::ALL
             .into_iter()
             .find(|&exception| u32::from(exception) == word)
-            .ok_or(InvalidSlotValue(word))
+            .ok_or(InvalidStateValue(word))
     }
 }

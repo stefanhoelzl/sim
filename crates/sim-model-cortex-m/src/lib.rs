@@ -14,11 +14,9 @@ pub mod unpredictable;
 
 use sim::memory::{AddressSpace, Fault};
 use sim::time::{Clock, CycleAt, Freq, Instant};
-use sim::{Core, CoreState, CycleBudget, RunEnd};
+use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
-use sim_isa_armv8m::{
-    Armv8m, Armv8mConfig, Armv8mSlot, Armv8mSlot as S, Exception, ExecutionState, PriorityBits,
-};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits};
 
 /// The options of a Cortex-M33.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -67,7 +65,6 @@ pub struct Stop {
 /// use sim::memory::{Access, AddressSpaceBuilder};
 /// use sim::time::{Freq, Instant};
 /// use sim_engine::Translator;
-/// use sim_isa_armv8m::Armv8mSlot;
 /// use sim_model_cortex_m::{CortexM, CortexMConfig, StopReason};
 ///
 /// // The vector table: the stack, then the reset handler at 8, Thumb; movs r0, #42; bkpt.
@@ -83,7 +80,7 @@ pub struct Stop {
 /// core.run_until(Instant::from_ps(1_000_000));
 /// let stop = core.stop().ok_or("stopped")?;
 /// assert_eq!((stop.reason, stop.at), (StopReason::Halted, Instant::from_ps(12_500)));
-/// assert_eq!(core.state()[Armv8mSlot::R0], 42);
+/// assert_eq!(core.state().r[0], 42);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug)]
@@ -120,9 +117,9 @@ impl CortexM {
         let isa = Armv8m::new(isa_config, costs::m4)
             .expect("the m4 refill fits a u32")
             .with_unpredictable(unpredictable::m33);
-        let mut state = CoreState::new();
+        let mut state = Armv8mState::default();
         Armv8m::reset(&mut state, &address_space, config.vtor);
-        state[S::HaltingDebug] = u32::from(config.halting_debug);
+        state.halting_debug = u32::from(config.halting_debug);
         let mut cortex = Self {
             core: Core {
                 isa,
@@ -171,8 +168,8 @@ impl CortexM {
                 reason: StopReason::Halted,
                 ..
             }) => {
-                self.core.state.set_pc(return_address & !1);
-                self.core.state[S::ExecutionState] = ExecutionState::Running.into();
+                self.core.state.pc = return_address & !1;
+                self.core.state.execution_state = ExecutionState::Running.into();
                 self.stop = None;
                 Ok(())
             }
@@ -194,7 +191,7 @@ impl CortexM {
 
     /// The core's registers and state.
     #[must_use]
-    pub const fn state(&self) -> &CoreState<Armv8mSlot> {
+    pub const fn state(&self) -> &Armv8mState {
         &self.core.state
     }
 
@@ -224,7 +221,7 @@ fn edge_or_last(clock: Clock, cycles: CycleAt) -> Instant {
 
 /// Why a run that ended with `end`, not by the budget, stops the core, a breakpoint resolved first; `None` while it
 /// runs on.
-fn resolved(end: RunEnd, state: &mut CoreState<Armv8mSlot>) -> Option<StopReason> {
+fn resolved(end: RunEnd, state: &mut Armv8mState) -> Option<StopReason> {
     if matches!(end, RunEnd::Breakpoint { .. }) {
         breakpoint(state);
     }
@@ -232,7 +229,7 @@ fn resolved(end: RunEnd, state: &mut CoreState<Armv8mSlot>) -> Option<StopReason
 }
 
 /// Why a run that ended with `end`, not by the budget, stops the core; `None` while it runs on.
-fn stopped(end: RunEnd, state: &CoreState<Armv8mSlot>) -> Option<StopReason> {
+fn stopped(end: RunEnd, state: &Armv8mState) -> Option<StopReason> {
     match end {
         RunEnd::BudgetSpent | RunEnd::Sync | RunEnd::Breakpoint { .. } => reason(state),
         RunEnd::Fault { fault, .. } => Some(
@@ -245,27 +242,27 @@ fn stopped(end: RunEnd, state: &CoreState<Armv8mSlot>) -> Option<StopReason> {
 /// The state after a breakpoint instruction, at its address, as the core resolves it: with halting debug enabled the
 /// core halts at it [DDI0553 rB.z §B13.4.4 p.334]; without, it can neither halt nor raise `DebugMonitor` (no SCS,
 /// `DEMCR.MON_EN` 0 from reset) and escalates to `HardFault`, DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
-fn breakpoint(state: &mut CoreState<Armv8mSlot>) {
-    if state[S::HaltingDebug] & 1 == 1 {
-        state[S::ExecutionState] = ExecutionState::Halted.into();
+fn breakpoint(state: &mut Armv8mState) {
+    if state.halting_debug & 1 == 1 {
+        state.execution_state = ExecutionState::Halted.into();
     } else {
-        state[S::Exception] = Exception::DebugEvent.into();
+        state.exception = Exception::DebugEvent.into();
     }
 }
 
 /// Why the state the ISA left stops the core: halted, sleeping, locked up, or an exception raised; `None` while it
 /// runs with no exception.
-fn reason(state: &CoreState<Armv8mSlot>) -> Option<StopReason> {
+fn reason(state: &Armv8mState) -> Option<StopReason> {
     #[expect(
         clippy::expect_used,
-        reason = "invariant-not-enforced: slot-words (only the ISA writes the slot, with an ExecutionState)"
+        reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an ExecutionState)"
     )]
-    let execution = ExecutionState::try_from(state[S::ExecutionState]).expect("an ExecutionState");
+    let execution = ExecutionState::try_from(state.execution_state).expect("an ExecutionState");
     #[expect(
         clippy::expect_used,
-        reason = "invariant-not-enforced: slot-words (only the ISA writes the slot, with an Exception)"
+        reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an Exception)"
     )]
-    let exception = Exception::try_from(state[S::Exception]).expect("an Exception");
+    let exception = Exception::try_from(state.exception).expect("an Exception");
     match (execution, exception) {
         (ExecutionState::Running, Exception::None) => None,
         (ExecutionState::Running, exception) => Some(StopReason::Exception(exception)),
@@ -331,9 +328,9 @@ mod tests {
     /// choice [100230 r1p0-08 §C.2 p.121].
     #[test]
     fn each_end_of_a_run_stops_the_core_as_the_m33_does() {
-        let mut state = CoreState::new();
+        let mut state = Armv8mState::default();
         assert_eq!(stopped(RunEnd::Sync, &state), None);
-        state[S::Exception] = Exception::Svc.into();
+        state.exception = Exception::Svc.into();
         let svc = Some(StopReason::Exception(Exception::Svc));
         assert_eq!(stopped(RunEnd::Sync, &state), svc);
         let unaligned = fault(FaultKind::Unaligned, AccessKind::Read);

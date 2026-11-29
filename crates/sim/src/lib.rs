@@ -11,7 +11,6 @@ pub mod desc;
 pub mod elf;
 mod exec;
 pub mod memory;
-mod state;
 pub mod time;
 
 pub use budget::CycleBudget;
@@ -21,4 +20,3 @@ pub use exec::{
     Assembler, BlockKey, BlockOut, Core, ExitReason, FaultExit, Finished, HostReg,
     InvalidExitReason, Layout, MapReg, Raise, RegionLayout, RunEnd, SLOW_FAULT, Translate,
 };
-pub use state::{CoreState, Slot};

@@ -17,10 +17,11 @@
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::helpers::not_sp_or_pc;
+use crate::translate::field;
 use crate::translate::{Effects, Emitter, FlagScope, Flags, Mark, Rd, Writes};
-use crate::{Armv8m, Armv8mSlot as S, CostClass, Exception, ExecutionState, Unpredictable};
+use crate::{Armv8m, CostClass, Exception, ExecutionState, Unpredictable};
 
-/// The state word offsets the system instructions use.
+/// The state field offsets the system instructions use.
 #[derive(Clone, Copy, Debug)]
 struct Words {
     ipsr: i32,
@@ -28,15 +29,12 @@ struct Words {
     other_sp: i32,
 }
 
-impl Words {
-    const fn of(x: &Emitter) -> Self {
-        Self {
-            ipsr: x.state(S::Ipsr),
-            control: x.state(S::Control),
-            other_sp: x.state(S::OtherSp),
-        }
-    }
-}
+/// The offsets of [`Words`].
+const WORDS: Words = Words {
+    ipsr: field!(ipsr),
+    control: field!(control),
+    other_sp: field!(other_sp),
+};
 
 /// Jumps to `>unprivileged` in Thread mode with CONTROL.nPRIV 1.
 macro_rules! unless_privileged {
@@ -116,7 +114,7 @@ impl Mrs {
             Special::Xpsr(sysm) => read_xpsr(x, sysm, (s, t)),
             Special::Msp | Special::Psp => read_stack_pointer(x, self.reg == Special::Msp, s),
             Special::Control => {
-                let control = x.state(S::Control);
+                let control = field!(control);
                 x.clobbers_flags(
                     |f| x86!(f ; mov Rd(s.id()), DWORD [r14 + control] ; and Rd(s.id()), 3),
                 );
@@ -161,9 +159,14 @@ fn read_xpsr(x: &mut Emitter, sysm: u32, (s, t): (Rd, Rd)) {
     x86!(x; mov Rd(i), 0);
     if sysm & 4 == 0 {
         x.flags_into_words();
-        let ge = x.dsp().then(|| x.state(S::Ge));
-        let flags = [(S::N, 31), (S::Z, 30), (S::C, 29), (S::V, 28), (S::Q, 27)]
-            .map(|(slot, bit)| (x.state(slot), bit));
+        let ge = x.dsp().then(|| field!(ge));
+        let flags = [
+            (field!(n), 31),
+            (field!(z), 30),
+            (field!(c), 29),
+            (field!(v), 28),
+            (field!(q), 27),
+        ];
         x.clobbers_flags(|f| {
             for (at, bit) in flags.into_iter().chain(ge.map(|at| (at, 16))) {
                 x86!(f ; mov Rd(k), DWORD [r14 + at] ; shl Rd(k), bit ; or Rd(i), Rd(k));
@@ -171,7 +174,7 @@ fn read_xpsr(x: &mut Emitter, sysm: u32, (s, t): (Rd, Rd)) {
         });
     }
     if sysm & 1 == 1 {
-        let w = Words::of(x);
+        let w = WORDS;
         x.clobbers_flags(|f| {
             unless_privileged!(f, w);
             x86!(f ; or Rd(i), DWORD [r14 + w.ipsr] ; unprivileged:);
@@ -182,7 +185,7 @@ fn read_xpsr(x: &mut Emitter, sysm: u32, (s, t): (Rd, Rd)) {
 /// MRS of MSP (`main`) or PSP into `s`, privileged only.
 fn read_stack_pointer(x: &mut Emitter, main: bool, s: Rd) {
     let sp = x.reg(super::helpers::SP.into());
-    let (i, p, w) = (s.id(), sp.id(), Words::of(x));
+    let (i, p, w) = (s.id(), sp.id(), WORDS);
     x.clobbers_flags(|f| {
         if main {
             x86!(f ; mov Rd(i), Rd(p));
@@ -200,14 +203,14 @@ fn read_stack_pointer(x: &mut Emitter, main: bool, s: Rd) {
 
 /// MRS of a limit or a mask into `s`, privileged only; `BASEPRI_MAX` reads BASEPRI.
 fn read_privileged(x: &mut Emitter, reg: Special, s: Rd) {
-    let slot = match reg {
-        Special::Msplim => S::Msplim,
-        Special::Psplim => S::Psplim,
-        Special::Primask => S::Primask,
-        Special::Faultmask => S::Faultmask,
-        _ => S::Basepri,
+    let at = match reg {
+        Special::Msplim => field!(msplim),
+        Special::Psplim => field!(psplim),
+        Special::Primask => field!(primask),
+        Special::Faultmask => field!(faultmask),
+        _ => field!(basepri),
     };
-    let (i, at, w) = (s.id(), x.state(slot), Words::of(x));
+    let (i, w) = (s.id(), WORDS);
     x.clobbers_flags(|f| {
         x86!(f; mov Rd(i), 0);
         unless_privileged!(f, w);
@@ -300,15 +303,20 @@ impl Msr {
 fn write_apsr(x: &mut Emitter, mask: u32, (v, t): (Rd, Rd)) {
     let (i, k) = (v.id(), t.id());
     if mask & 1 == 1 && x.dsp() {
-        let ge = x.state(S::Ge);
+        let ge = field!(ge);
         x86!(x ; rorx Rd(k), Rd(i), 16);
         x.clobbers_flags(|f| x86!(f ; and Rd(k), 0xF ; mov DWORD [r14 + ge], Rd(k)));
     }
     if mask & 2 == 2 {
         // N, Z, C, V only where a later instruction reads them: else the block writes them again before it ends.
         let live = x.flags_read() != Flags::NONE;
-        let words = [(S::N, 31), (S::Z, 30), (S::C, 29), (S::V, 28), (S::Q, 27)]
-            .map(|(slot, bit)| (x.state(slot), bit));
+        let words = [
+            (field!(n), 31),
+            (field!(z), 30),
+            (field!(c), 29),
+            (field!(v), 28),
+            (field!(q), 27),
+        ];
         let written = if live { &words[..] } else { &words[4..] };
         x.clobbers_flags(|f| {
             for &(at, bit) in written {
@@ -325,7 +333,7 @@ fn write_apsr(x: &mut Emitter, mask: u32, (v, t): (Rd, Rd)) {
 /// other.
 fn write_stack_pointer(x: &mut Emitter, main: bool, v: Rd) {
     let sp = x.reg(super::helpers::SP.into());
-    let (i, p, w) = (v.id(), sp.id(), Words::of(x));
+    let (i, p, w) = (v.id(), sp.id(), WORDS);
     x.clobbers_flags(|f| {
         unless_privileged!(f, w);
         x86!(f; and Rd(i), -4);
@@ -343,7 +351,7 @@ fn write_stack_pointer(x: &mut Emitter, main: bool, v: Rd) {
 /// pointers, at once (a permitted outcome before the ISB the architecture asks for [DDI0553 rB.z §B3.4 p.73]).
 fn write_control(x: &mut Emitter, (v, t): (Rd, Rd)) {
     let sp = x.reg(super::helpers::SP.into());
-    let (i, k, p, w) = (v.id(), t.id(), sp.id(), Words::of(x));
+    let (i, k, p, w) = (v.id(), t.id(), sp.id(), WORDS);
     x.clobbers_flags(|f| {
         unless_privileged!(f, w);
         x86!(f
@@ -364,8 +372,8 @@ fn write_control(x: &mut Emitter, (v, t): (Rd, Rd)) {
 /// MSR of `BASEPRI_MAX` from `v`, privileged only: a nonzero byte below BASEPRI, or any nonzero one while BASEPRI is
 /// 0, its implemented bits kept [DDI0553 rB.z §C2.4.126 p.763, lines 91-97].
 fn write_basepri_max(x: &mut Emitter, (v, t): (Rd, Rd)) {
-    let (i, k, w) = (v.id(), t.id(), Words::of(x));
-    let (basepri, mask) = (x.state(S::Basepri), x.basepri_mask().cast_signed());
+    let (i, k, w) = (v.id(), t.id(), WORDS);
+    let (basepri, mask) = (field!(basepri), x.basepri_mask().cast_signed());
     x.clobbers_flags(|f| {
         unless_privileged!(f, w);
         x86!(f
@@ -382,7 +390,7 @@ fn write_basepri_max(x: &mut Emitter, (v, t): (Rd, Rd)) {
 /// MSR of FAULTMASK from `v`, privileged only: set only above priority -1, cleared at any [DDI0553 rB.z §C2.4.126
 /// p.763, lines 100-104].
 fn write_faultmask(x: &mut Emitter, v: Rd) {
-    let (i, w, faultmask) = (v.id(), Words::of(x), x.state(S::Faultmask));
+    let (i, w, faultmask) = (v.id(), WORDS, field!(faultmask));
     x.clobbers_flags(|f| {
         unless_privileged!(f, w);
         x86!(f ; and Rd(i), 1 ; jz >write);
@@ -404,13 +412,13 @@ fn negative_priority(f: &mut FlagScope<'_>, ipsr: i32) {
 /// MSR of a limit, PRIMASK, or BASEPRI from `v`, privileged only: the limits `R[n][31:3]:'000'`, PRIMASK bit 0,
 /// BASEPRI its implemented bits.
 fn write_privileged(x: &mut Emitter, reg: Special, v: Rd) {
-    let (slot, mask) = match reg {
-        Special::Msplim => (S::Msplim, -8),
-        Special::Psplim => (S::Psplim, -8),
-        Special::Primask => (S::Primask, 1),
-        _ => (S::Basepri, x.basepri_mask().cast_signed()),
+    let (at, mask) = match reg {
+        Special::Msplim => (field!(msplim), -8),
+        Special::Psplim => (field!(psplim), -8),
+        Special::Primask => (field!(primask), 1),
+        _ => (field!(basepri), x.basepri_mask().cast_signed()),
     };
-    let (i, at, w) = (v.id(), x.state(slot), Words::of(x));
+    let (i, w) = (v.id(), WORDS);
     x.clobbers_flags(|f| {
         unless_privileged!(f, w);
         x86!(f ; and Rd(i), mask ; mov DWORD [r14 + at], Rd(i) ; unprivileged:);
@@ -431,7 +439,7 @@ impl Cps {
     /// Privileged only: PRIMASK if `I`, FAULTMASK if `F`, set (CPSID; FAULTMASK only above priority -1) or cleared
     /// (CPSIE) [DDI0553 rB.z §C2.4.43 p.607]; CPSIE can unmask an interrupt: a stop, whatever the privilege.
     fn emit(&self, x: &mut Emitter) {
-        let (w, primask, faultmask) = (Words::of(x), x.state(S::Primask), x.state(S::Faultmask));
+        let (w, primask, faultmask) = (WORDS, field!(primask), field!(faultmask));
         let (disable, i, fm) = (self.disable, self.i, self.f);
         let value = i32::from(disable);
         x.clobbers_flags(|f| {
@@ -496,7 +504,7 @@ pub(crate) struct Svc;
 impl Svc {
     /// `SVCall` at the next instruction, ITSTATE advanced, as today [DDI0553 rB.z §C1.3.7 p.465].
     fn emit(&self, x: &mut Emitter) {
-        let at = x.state(S::Exception);
+        let at = field!(exception);
         let svc = u32::from(Exception::Svc).cast_signed();
         x86!(x; mov DWORD [r14 + at], svc);
         x.stop();
@@ -526,7 +534,7 @@ pub(crate) struct Sev;
 impl Sev {
     /// The event register set [DDI0553 rB.z §B2.1 p.63], a single core's own.
     fn emit(&self, x: &mut Emitter) {
-        let event = x.state(S::Event);
+        let event = field!(event);
         x86!(x; mov DWORD [r14 + event], 1);
         x.stop();
     }
@@ -560,7 +568,7 @@ pub(crate) struct Wfe;
 impl Wfe {
     /// With the event register set, it is cleared and the PE runs on; else it sleeps [DDI0553 rB.z §B2.1 p.63-64].
     fn emit(&self, x: &mut Emitter) {
-        let (event, state) = (x.state(S::Event), x.state(S::ExecutionState));
+        let (event, state) = (field!(event), field!(execution_state));
         let sleeping = u32::from(ExecutionState::Sleeping).cast_signed();
         let running = u32::from(ExecutionState::Running).cast_signed();
         x.clobbers_flags(|f| {
@@ -603,7 +611,7 @@ pub(crate) struct Wfi;
 impl Wfi {
     /// The PE sleeps until an interrupt [DDI0553 rB.z §B2.1 p.63].
     fn emit(&self, x: &mut Emitter) {
-        let state = x.state(S::ExecutionState);
+        let state = field!(execution_state);
         let sleeping = u32::from(ExecutionState::Sleeping).cast_signed();
         x86!(x; mov DWORD [r14 + state], sleeping);
         x.stop();

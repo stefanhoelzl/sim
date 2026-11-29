@@ -12,8 +12,9 @@ use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::bits::{Ext, Source};
 use super::helpers::{not_pc, not_sp_or_pc};
+use crate::translate::field;
 use crate::translate::{Effects, Emitter, Mark, Rd};
-use crate::{Armv8m, Armv8mSlot, CostClass};
+use crate::{Armv8m, CostClass};
 
 /// The arguments of a multiply of halfwords: `R[d] = R[n]<half> * R[m]<half>`, plus `R[a]` for `SMLAxy`.
 #[derive(Clone, Copy, Debug)]
@@ -71,7 +72,7 @@ impl Halves {
         x.free(dx);
         if let Some(a) = self.a {
             let a = x.reg(a.into());
-            let q = x.state(Armv8mSlot::Q);
+            let q = field!(q);
             x.clobbers_flags(|f| {
                 x86!(f
                     ; add Rd(r), Rd(a.id())

@@ -2,7 +2,7 @@
 //! sync, the pc, and the ITSTATE of the note's table (armv8m-isa.md, "Halting, waiting, exceptions").
 
 use sim::RunEnd;
-use sim_isa_armv8m::{Armv8mSlot as S, CostClass, Exception, ExecutionState};
+use sim_isa_armv8m::{CostClass, Exception, ExecutionState};
 
 use crate::{BKPT, CODE, core, cycles, now, raised, run, state_is, step};
 
@@ -20,7 +20,7 @@ fn wfi_sleeps_and_syncs_at_the_next_instruction() {
     for wfi in WFI {
         let mut core = core(wfi);
         assert_eq!(step(&mut core), RunEnd::Sync);
-        assert_eq!(core.state.pc(), CODE + len(wfi));
+        assert_eq!(core.state.pc, CODE + len(wfi));
         assert!(state_is(&core, ExecutionState::Sleeping));
         assert_eq!(now(&core), cycles(CostClass::Wait));
     }
@@ -32,9 +32,9 @@ fn wfe_with_the_event_clear_sleeps() {
     for wfe in WFE {
         let mut core = core(wfe);
         assert_eq!(step(&mut core), RunEnd::Sync);
-        assert_eq!(core.state.pc(), CODE + len(wfe));
+        assert_eq!(core.state.pc, CODE + len(wfe));
         assert!(state_is(&core, ExecutionState::Sleeping));
-        assert_eq!(core.state[S::Event], 0);
+        assert_eq!(core.state.event, 0);
     }
 }
 
@@ -43,11 +43,11 @@ fn wfe_with_the_event_clear_sleeps() {
 fn wfe_with_the_event_set_clears_it_and_runs() {
     for wfe in WFE {
         let mut core = core(wfe);
-        core.state[S::Event] = 1;
+        core.state.event = 1;
         assert_eq!(step(&mut core), RunEnd::Sync);
-        assert_eq!(core.state.pc(), CODE + len(wfe));
+        assert_eq!(core.state.pc, CODE + len(wfe));
         assert!(state_is(&core, ExecutionState::Running));
-        assert_eq!(core.state[S::Event], 0);
+        assert_eq!(core.state.event, 0);
     }
 }
 
@@ -57,9 +57,9 @@ fn sev_sets_the_event() {
     for sev in SEV {
         let mut core = core(sev);
         assert_eq!(step(&mut core), RunEnd::Sync);
-        assert_eq!(core.state.pc(), CODE + len(sev));
+        assert_eq!(core.state.pc, CODE + len(sev));
         assert!(state_is(&core, ExecutionState::Running));
-        assert_eq!(core.state[S::Event], 1);
+        assert_eq!(core.state.event, 1);
         assert_eq!(now(&core), cycles(CostClass::Hint));
     }
 }
@@ -70,7 +70,7 @@ fn sev_sets_the_event() {
 fn bkpt_ends_the_run_with_a_breakpoint_at_its_own_address() {
     let mut core = core(&[0xBE07]);
     assert_eq!(step(&mut core), RunEnd::Breakpoint { pc: CODE });
-    assert_eq!(core.state.pc(), CODE);
+    assert_eq!(core.state.pc, CODE);
     assert!(state_is(&core, ExecutionState::Running));
     assert_eq!(now(&core), cycles(CostClass::Exception));
 }
@@ -80,10 +80,10 @@ fn bkpt_ends_the_run_with_a_breakpoint_at_its_own_address() {
 #[test]
 fn bkpt_is_unconditional_in_an_it_block() {
     let mut core = core(&[0xBF18, BKPT]); // it ne; bkpt
-    core.state[S::Z] = 1;
+    core.state.z = 1;
     assert_eq!(run(&mut core, 100_000), RunEnd::Breakpoint { pc: CODE + 2 });
-    assert_eq!(core.state.pc(), CODE + 2);
-    assert_eq!(core.state[S::ItState], 0x18);
+    assert_eq!(core.state.pc, CODE + 2);
+    assert_eq!(core.state.itstate, 0x18);
 }
 
 /// A wait in an IT block that passes its condition completes normally, so ITSTATE advances
@@ -92,22 +92,22 @@ fn bkpt_is_unconditional_in_an_it_block() {
 #[test]
 fn a_wait_in_an_it_block_advances_itstate() {
     let mut core = core(&[0xBF04, 0xBF30, 0xBF00]); // itt eq; wfieq; nopeq
-    core.state[S::Z] = 1;
+    core.state.z = 1;
     assert_eq!(run(&mut core, 100_000), RunEnd::Sync);
-    assert_eq!(core.state.pc(), CODE + 4);
+    assert_eq!(core.state.pc, CODE + 4);
     assert!(state_is(&core, ExecutionState::Sleeping));
-    assert_eq!(core.state[S::ItState], 0x08);
+    assert_eq!(core.state.itstate, 0x08);
 }
 
 /// A wait that fails its condition is a NOP: the run goes on to the BKPT.
 #[test]
 fn a_wait_that_fails_its_condition_runs_on() {
     let mut core = core(&[0xBF18, 0xBF30, BKPT]); // it ne; wfine; bkpt
-    core.state[S::Z] = 1;
+    core.state.z = 1;
     assert_eq!(run(&mut core, 100_000), RunEnd::Breakpoint { pc: CODE + 4 });
-    assert_eq!(core.state.pc(), CODE + 4);
+    assert_eq!(core.state.pc, CODE + 4);
     assert!(state_is(&core, ExecutionState::Running));
-    assert_eq!(core.state[S::ItState], 0);
+    assert_eq!(core.state.itstate, 0);
     let expected = [CostClass::It, CostClass::Wait, CostClass::Exception].map(cycles);
     assert_eq!(now(&core), expected.iter().sum::<u64>());
 }
@@ -116,31 +116,31 @@ fn a_wait_that_fails_its_condition_runs_on() {
 #[test]
 fn svc_raises_svc_at_the_next_instruction_and_advances_itstate() {
     let mut core = core(&[0xBF04, 0xDF00, 0xBF00]); // itt eq; svceq #0; nopeq
-    core.state[S::Z] = 1;
+    core.state.z = 1;
     assert_eq!(run(&mut core, 100_000), RunEnd::Sync);
-    assert_eq!(core.state.pc(), CODE + 4);
+    assert_eq!(core.state.pc, CODE + 4);
     assert!(raised(&core, Exception::Svc));
-    assert_eq!(core.state[S::ItState], 0x08);
+    assert_eq!(core.state.itstate, 0x08);
 }
 
 /// UDF raises UNDEFINSTR at its own address and leaves ITSTATE (the note's table).
 #[test]
 fn udf_raises_undef_instr_at_its_own_address_and_keeps_itstate() {
     let mut core = core(&[0xBF04, 0xDE00, 0xBF00]); // itt eq; udfeq #0; nopeq
-    core.state[S::Z] = 1;
+    core.state.z = 1;
     assert_eq!(run(&mut core, 100_000), RunEnd::Sync);
-    assert_eq!(core.state.pc(), CODE + 2);
+    assert_eq!(core.state.pc, CODE + 2);
     assert!(raised(&core, Exception::UndefInstr));
-    assert_eq!(core.state[S::ItState], 0x04);
+    assert_eq!(core.state.itstate, 0x04);
 }
 
 /// An undefined instruction that fails its condition behaves as a NOP [DDI0553 rB.z §C1.3.3 p.463].
 #[test]
 fn an_undefined_instruction_that_fails_its_condition_is_a_nop() {
     let mut core = core(&[0xBF18, 0xDE00, BKPT]); // it ne; udfne #0; bkpt
-    core.state[S::Z] = 1;
+    core.state.z = 1;
     assert_eq!(run(&mut core, 100_000), RunEnd::Breakpoint { pc: CODE + 4 });
-    assert_eq!(core.state.pc(), CODE + 4);
+    assert_eq!(core.state.pc, CODE + 4);
     assert!(raised(&core, Exception::None));
 }
 
@@ -149,11 +149,11 @@ fn an_undefined_instruction_that_fails_its_condition_is_a_nop() {
 #[test]
 fn an_instruction_under_t_0_raises_inv_state() {
     let mut core = core(&[0x2001]); // movs r0, #1
-    core.state[S::T] = 0;
+    core.state.t = 0;
     assert_eq!(step(&mut core), RunEnd::Sync);
-    assert_eq!(core.state.pc(), CODE);
+    assert_eq!(core.state.pc, CODE);
     assert!(raised(&core, Exception::InvState));
-    assert_eq!(core.state[S::R0], 0);
+    assert_eq!(core.state.r[0], 0);
     assert_eq!(now(&core), cycles(CostClass::Exception));
 }
 
@@ -162,12 +162,12 @@ fn an_instruction_under_t_0_raises_inv_state() {
 #[test]
 fn a_branch_to_an_even_address_clears_t_and_the_target_raises_inv_state() {
     let mut core = core(&[0x4700, 0xBF00, 0x2001]); // bx r0; nop; movs r0, #1
-    core.state[S::R0] = CODE + 4;
+    core.state.r[0] = CODE + 4;
     assert_eq!(run(&mut core, 100_000), RunEnd::Sync);
-    assert_eq!(core.state.pc(), CODE + 4);
-    assert_eq!(core.state[S::T], 0);
+    assert_eq!(core.state.pc, CODE + 4);
+    assert_eq!(core.state.t, 0);
     assert!(raised(&core, Exception::InvState));
-    assert_eq!(core.state[S::R0], CODE + 4);
+    assert_eq!(core.state.r[0], CODE + 4);
     let expected = [CostClass::Branch, CostClass::Refill, CostClass::Exception].map(cycles);
     assert_eq!(now(&core), expected.iter().sum::<u64>());
 }
@@ -183,7 +183,7 @@ fn a_coprocessor_instruction_raises_no_cp() {
     for encoding in encodings {
         let mut core = core(&encoding);
         assert_eq!(step(&mut core), RunEnd::Sync, "{encoding:x?}");
-        assert_eq!(core.state.pc(), CODE, "{encoding:x?}");
+        assert_eq!(core.state.pc, CODE, "{encoding:x?}");
         assert!(raised(&core, Exception::NoCp), "{encoding:x?}");
     }
 }

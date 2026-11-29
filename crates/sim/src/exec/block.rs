@@ -9,16 +9,15 @@
 //!                                           the block's code                      the engine places it
 //! ```
 //!
-//! The ABI of the code: [`BlockOut::CONTEXT`] holds the engine's context, [`BlockOut::STATE`] the state words; rax,
+//! The ABI of the code: [`BlockOut::CONTEXT`] holds the engine's context, [`BlockOut::STATE`] the core's state; rax,
 //! rcx, and rdx are scratch; the ISA keeps guest state in the host registers of [`Translate::save_map`] across
-//! blocks. Every exit leaves the state words exact but for the registers of the map, which the engine's exit stub
+//! blocks. Every exit leaves the state exact but for the registers of the map, which the engine's exit stub
 //! stores.
 
 use dynasmrt::x64::X64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssembler, dynasm};
 
 use crate::memory::{Access, Align, Code, Fault, Width};
-use crate::state::{CoreState, Slot};
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -142,7 +141,7 @@ impl MapReg {
 /// The engine runs the code an implementation writes as it is. The code keeps the ABI of [`BlockOut`]: it leaves
 /// [`BlockOut::CONTEXT`], [`BlockOut::STATE`], and the callee-saved registers outside [`Translate::save_map`] as it
 /// found them, and the stack pointer as it found it at every exit, call, and access; it reads and writes memory only
-/// at the state words below the ISA's slot count, within the regions of the layout through their host addresses in
+/// within `size_of::<State>()` of [`BlockOut::STATE`], within the regions of the layout through their host addresses in
 /// the context, and through [`BlockOut::slow_load`] and [`BlockOut::slow_store`]; and it leaves the block only
 /// through the exits of [`BlockOut`]. Every label it jumps to is defined in the block.
 #[expect(
@@ -150,8 +149,11 @@ impl MapReg {
     reason = "the engine runs the code an ISA writes: the trait states what that code upholds (coding-guidelines.md, \"unsafe\")"
 )]
 pub unsafe trait Translate {
-    /// The names of the state words.
-    type Slot: Slot;
+    /// The core's state, which the code reads and writes in place.
+    type State: Copy + core::fmt::Debug;
+
+    /// Sets the pc of `state`: the engine's, after each exit.
+    fn set_pc(state: &mut Self::State, pc: u32);
 
     /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from `code`.
     ///
@@ -161,13 +163,13 @@ pub unsafe trait Translate {
     -> Result<(), Fault>;
 
     /// The key of the block that starts at `state`: a run's start, an indirect miss.
-    fn key(&self, state: &CoreState<Self::Slot>) -> BlockKey;
+    fn key(&self, state: &Self::State) -> BlockKey;
 
     /// The host registers that hold guest state across blocks: the engine's entry stub fills them from the state
-    /// words of [`Translate::load_map`], its exit stub stores them, and a slow-path call keeps them.
+    /// fields of [`Translate::load_map`], its exit stub stores them, and a slow-path call keeps them.
     fn save_map(&self) -> &'static [MapReg];
 
-    /// The state word of each register of [`Translate::save_map`], in its order.
+    /// The byte offset in the state of each register of [`Translate::save_map`], in its order.
     fn load_map(&self) -> &'static [usize];
 }
 
@@ -329,7 +331,7 @@ impl BlockOut {
     /// The register that holds the engine's context.
     pub const CONTEXT: HostReg = HostReg::R15;
 
-    /// The register that holds the address of the state words.
+    /// The register that holds the address of the state.
     pub const STATE: HostReg = HostReg::R14;
 
     /// A block written for the address `base`, with the engine's `layout`.
@@ -347,15 +349,15 @@ impl BlockOut {
         &mut self.asm
     }
 
-    /// The offset of state word `index` from [`BlockOut::STATE`].
+    /// The displacement from [`BlockOut::STATE`] of the state's field at byte `offset`.
     #[must_use]
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
-        reason = "a core has a few dozen state words: the offset fits an i32"
+        reason = "a core's state is a few hundred bytes: its offsets fit an i32"
     )]
-    pub const fn word(&self, index: usize) -> i32 {
-        4 * index as i32
+    pub const fn field(offset: usize) -> i32 {
+        offset as i32
     }
 
     /// The regions the code is compiled for.
@@ -383,7 +385,7 @@ impl BlockOut {
         );
     }
 
-    /// The exit to the pc `target` after `cycles` of the block, the state words holding the rest of its key: a stop
+    /// The exit to the pc `target` after `cycles` of the block, the state holding the rest of its key: a stop
     /// if the budget is spent, else a jump, chained to the target at its first use. Clobbers rcx.
     pub fn exit_direct(&mut self, target: u32, cycles: u32) {
         let asm = &mut self.asm;

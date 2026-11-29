@@ -1,10 +1,9 @@
 //! `TakeReset` [DDI0553 rB.z §E2.1.402 p.2080-2081], and the exception a fault of the address space raises.
 
-use sim::CoreState;
 use sim::memory::{AccessKind, Code, Fault, FaultKind, Width};
 
 use crate::Armv8m;
-use crate::slots::{Armv8mSlot as S, Exception, ExecutionState};
+use crate::state::{Armv8mState, Exception, ExecutionState};
 
 /// The exception number of Reset, the vector table's entry of the reset vector [DDI0553 rB.z §B3.9 p.80].
 const RESET: u32 = 1;
@@ -26,26 +25,25 @@ impl Armv8m {
     /// leaves it [DDI0553 rB.z §D1.2.39 p.1537].
     ///
     /// A vector read that faults leaves the PE locked up, its pc 0xEFFFFFFE (lines 51-53) [DDI0553 rB.z §B3.33 p.146];
-    /// `HardFault` becomes active, which no slot records until the exception model.
-    pub fn reset(state: &mut CoreState<S>, code: &impl Code, vtor: u32) {
-        for slot in S::ALL {
-            if slot != S::HaltingDebug {
-                state[slot] = 0;
-            }
-        }
-        state[S::Lr] = u32::MAX;
-        state[S::ExecutionState] = ExecutionState::Running.into();
-        state[S::Exception] = Exception::None.into();
+    /// `HardFault` becomes active, which no field records until the exception model.
+    pub fn reset(state: &mut Armv8mState, code: &impl Code, vtor: u32) {
+        *state = Armv8mState {
+            lr: u32::MAX,
+            execution_state: ExecutionState::Running.into(),
+            exception: Exception::None.into(),
+            halting_debug: state.halting_debug,
+            ..Armv8mState::default()
+        };
         let table = vtor & TBLOFF;
         let sp = code.fetch(table, Width::W32);
         let start = code.fetch(table.wrapping_add(4 * RESET), Width::W32);
         if let (Ok(sp), Ok(start)) = (sp, start) {
-            state[S::Sp] = sp & !3;
-            state[S::T] = start & 1;
-            state.set_pc(start & !1);
+            state.sp = sp & !3;
+            state.t = start & 1;
+            state.pc = start & !1;
         } else {
-            state[S::ExecutionState] = ExecutionState::Lockup.into();
-            state.set_pc(LOCKUP_PC);
+            state.execution_state = ExecutionState::Lockup.into();
+            state.pc = LOCKUP_PC;
         }
     }
 

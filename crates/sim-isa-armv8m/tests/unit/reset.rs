@@ -1,8 +1,8 @@
 //! `Armv8m::reset`: `TakeReset()` [DDI0553 rB.z §E2.1.402 p.2080-2081], each value cited.
 
+use sim::RunEnd;
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
-use sim::{CoreState, RunEnd};
-use sim_isa_armv8m::{Armv8m, Armv8mSlot as S, Exception, ExecutionState};
+use sim_isa_armv8m::{Armv8m, Armv8mState, Exception, ExecutionState};
 
 use crate::{CODE, RAM, RAM_SIZE, raised, step};
 
@@ -21,56 +21,37 @@ fn space(start: u32, code: &[u16]) -> AddressSpace {
     builder.build()
 }
 
-/// A state with every slot 0x5A, as a run leaves it, and halting debug enabled.
-fn used() -> CoreState<S> {
-    let mut state = CoreState::new();
-    for slot in SLOTS {
-        state[slot] = 0x5A;
+/// A state with every field 0x5A, as a run leaves it, and halting debug enabled.
+fn used() -> Armv8mState {
+    let w = 0x5A;
+    Armv8mState {
+        r: [w; 13],
+        sp: w,
+        other_sp: w,
+        lr: w,
+        n: w,
+        z: w,
+        c: w,
+        v: w,
+        q: w,
+        ge: w,
+        itstate: w,
+        t: w,
+        ipsr: w,
+        primask: w,
+        basepri: w,
+        faultmask: w,
+        control: w,
+        msplim: w,
+        psplim: w,
+        exclusive: w,
+        event: w,
+        execution_state: w,
+        exception: w,
+        halting_debug: 1,
+        pc: 0x1234,
     }
-    state[S::HaltingDebug] = 1;
-    state.set_pc(0x1234);
-    state
 }
-
-/// Every slot.
-const SLOTS: [S; 36] = [
-    S::R0,
-    S::R1,
-    S::R2,
-    S::R3,
-    S::R4,
-    S::R5,
-    S::R6,
-    S::R7,
-    S::R8,
-    S::R9,
-    S::R10,
-    S::R11,
-    S::R12,
-    S::Sp,
-    S::OtherSp,
-    S::Lr,
-    S::N,
-    S::Z,
-    S::C,
-    S::V,
-    S::Q,
-    S::Ge,
-    S::ItState,
-    S::T,
-    S::Ipsr,
-    S::Primask,
-    S::Basepri,
-    S::Faultmask,
-    S::Control,
-    S::Msplim,
-    S::Psplim,
-    S::Exclusive,
-    S::Event,
-    S::ExecutionState,
-    S::Exception,
-    S::HaltingDebug,
-];
 
 /// `SP_main` from vector word 0 with bits 1:0 clear [DDI0553 rB.z §E2.1.12 p.1931]; the pc from word 1 with bit 0
 /// clear, EPSR.T its bit 0 (lines 49-64); LR all ones and ITSTATE 0 (lines 13-15); the monitor open and the event
@@ -81,46 +62,22 @@ const SLOTS: [S; 36] = [
 fn reset_takes_the_stack_and_the_entry_from_the_vector_table() {
     let mut state = used();
     Armv8m::reset(&mut state, &space(CODE + 9, &[]), CODE);
-    assert_eq!((state.pc(), state[S::T]), (CODE + 8, 1));
-    assert_eq!((state[S::Sp], state[S::Lr]), (0x2000_8000, u32::MAX));
-    let zeros = [
-        S::R0,
-        S::R1,
-        S::R2,
-        S::R3,
-        S::R4,
-        S::R5,
-        S::R6,
-        S::R7,
-        S::R8,
-        S::R9,
-        S::R10,
-        S::R11,
-        S::R12,
-        S::OtherSp,
-        S::N,
-        S::Z,
-        S::C,
-        S::V,
-        S::Q,
-        S::Ge,
-        S::ItState,
-        S::Ipsr,
-        S::Primask,
-        S::Basepri,
-        S::Faultmask,
-        S::Control,
-        S::Msplim,
-        S::Psplim,
-        S::Exclusive,
-        S::Event,
-    ];
-    for slot in zeros {
-        assert_eq!(state[slot], 0, "{slot:?}");
-    }
-    assert_eq!(state[S::ExecutionState], u32::from(ExecutionState::Running));
-    assert_eq!(state[S::Exception], u32::from(Exception::None));
-    assert_eq!(state[S::HaltingDebug], 1);
+    assert_eq!((state.pc, state.t), (CODE + 8, 1));
+    assert_eq!((state.sp, state.lr), (0x2000_8000, u32::MAX));
+    let zeros = Armv8mState {
+        pc: state.pc,
+        t: state.t,
+        sp: state.sp,
+        lr: state.lr,
+        execution_state: state.execution_state,
+        exception: state.exception,
+        halting_debug: state.halting_debug,
+        ..Armv8mState::default()
+    };
+    assert_eq!(state, zeros);
+    assert_eq!(state.execution_state, u32::from(ExecutionState::Running));
+    assert_eq!(state.exception, u32::from(Exception::None));
+    assert_eq!(state.halting_debug, 1);
 }
 
 /// `Vector[]` uses only VTOR.TBLOFF, bits 31:7 [DDI0553 rB.z §E2.1.426 p.2091 line 7].
@@ -128,7 +85,7 @@ fn reset_takes_the_stack_and_the_entry_from_the_vector_table() {
 fn reset_uses_only_the_tbloff_bits_of_vtor() {
     let mut state = used();
     Armv8m::reset(&mut state, &space(CODE + 9, &[]), CODE + 0x7F);
-    assert_eq!(state.pc(), CODE + 8);
+    assert_eq!(state.pc, CODE + 8);
 }
 
 /// A reset vector with bit 0 clear sets EPSR.T 0, and the first instruction raises INVSTATE
@@ -138,10 +95,10 @@ fn a_reset_vector_with_bit_0_clear_gives_t_0_and_inv_state() {
     let mut core = crate::core(&[0]);
     core.address_space = space(CODE + 8, &[0x2001]);
     Armv8m::reset(&mut core.state, &core.address_space, CODE);
-    assert_eq!((core.state.pc(), core.state[S::T]), (CODE + 8, 0));
+    assert_eq!((core.state.pc, core.state.t), (CODE + 8, 0));
     assert_eq!(step(&mut core), RunEnd::Sync);
     assert!(raised(&core, Exception::InvState));
-    assert_eq!(core.state.pc(), CODE + 8);
+    assert_eq!(core.state.pc, CODE + 8);
 }
 
 /// A vector read that faults locks the PE up (lines 51-53), its pc 0xEFFFFFFE [DDI0553 rB.z §B3.33 p.146 RMBTM].
@@ -149,6 +106,6 @@ fn a_reset_vector_with_bit_0_clear_gives_t_0_and_inv_state() {
 fn a_faulting_vector_read_locks_up() {
     let mut state = used();
     Armv8m::reset(&mut state, &space(CODE + 9, &[]), RAM + RAM_SIZE);
-    assert_eq!(state[S::ExecutionState], u32::from(ExecutionState::Lockup));
-    assert_eq!(state.pc(), 0xEFFF_FFFE);
+    assert_eq!(state.execution_state, u32::from(ExecutionState::Lockup));
+    assert_eq!(state.pc, 0xEFFF_FFFE);
 }

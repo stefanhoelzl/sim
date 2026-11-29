@@ -1,5 +1,5 @@
 //! Synchronization: the exclusive loads and stores LDREX(B/H), STREX(B/H), the acquire-release forms LDA(B/H),
-//! STL(B/H), LDAEX(B/H), STLEX(B/H), and CLREX. The local monitor is the `Exclusive` slot, 1 exclusive and 0 open;
+//! STL(B/H), LDAEX(B/H), STLEX(B/H), and CLREX. The local monitor is the `exclusive` field, 1 exclusive and 0 open;
 //! the Cortex-M33's tags no address, its granule the whole memory, so a store passes after a load of any address or
 //! size [100230 r1p0-08 §C.9 p.125]. In a single-core model acquire and release order nothing more than the
 //! accesses do; each access is aligned (`MemA`, `MemO`).
@@ -13,8 +13,9 @@ use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
 use super::helpers::{not_pc, not_sp_or_pc};
+use crate::translate::field;
 use crate::translate::{Effects, Emitter, Extend, Rd};
-use crate::{Armv8m, Armv8mSlot, CostClass};
+use crate::{Armv8m, CostClass};
 
 /// The address `R[n] + imm32` in a scratch register.
 fn address(x: &mut Emitter, n: RegNotPc, imm32: u32) -> Rd {
@@ -61,7 +62,7 @@ impl Load {
         let data = x.load(width, Extend::Zero, Align::Natural, a);
         x.write(self.t, data);
         if exclusive {
-            let monitor = x.state(Armv8mSlot::Exclusive);
+            let monitor = field!(exclusive);
             x86!(x; mov DWORD [r14 + monitor], 1);
         }
     }
@@ -123,7 +124,7 @@ impl Exclusive {
         let Store { t, n, imm32 } = self.store;
         let a = address(x, n, imm32);
         let low = width.bytes().cast_signed() - 1;
-        let monitor = x.state(Armv8mSlot::Exclusive);
+        let monitor = field!(exclusive);
         let passes = |x: &mut Emitter| {
             let s = x.scratch();
             let (i, r) = (s.id(), a.id());
@@ -344,7 +345,7 @@ pub(crate) struct Clrex;
 impl Clrex {
     /// The monitor open (`ClearExclusiveLocal` [DDI0553 rB.z §E2.1.51 p.1943]).
     fn emit(&self, x: &mut Emitter) {
-        let monitor = x.state(Armv8mSlot::Exclusive);
+        let monitor = field!(exclusive);
         x86!(x; mov DWORD [r14 + monitor], 0);
     }
 

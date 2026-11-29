@@ -6,7 +6,7 @@
 use sim::memory::{AccessKind, Fault, FaultKind};
 use sim::time::{CycleAt, Instant};
 
-use sim_isa_armv8m::{Armv8mSlot as S, Exception};
+use sim_isa_armv8m::Exception;
 use sim_model_cortex_m::{CortexM, Stop, StopReason};
 
 use crate::{BKPT, ENTRY, PS_PER_CYCLE, STACK, at, core, core_with};
@@ -29,7 +29,7 @@ fn stop(reason: StopReason, cycles: u64) -> Stop {
 /// Runs `core` until `t` and checks the instant it returns, its cycles, and its pc.
 fn reaches(core: &mut CortexM, t: Instant, (edge, pc): (u64, u32)) {
     assert_eq!(core.run_until(t), at(edge), "{t:?}");
-    assert_eq!((core.cycles(), core.state().pc()), (CycleAt::new(edge), pc));
+    assert_eq!((core.cycles(), core.state().pc), (CycleAt::new(edge), pc));
 }
 
 /// Three blocks, each ended by a branch to the next instruction or by BKPT (R76.4: a run stops at a block boundary):
@@ -49,7 +49,7 @@ fn a_run_ends_at_the_first_boundary_at_or_after_t_and_returns_its_edge() {
     reaches(&mut core, at(3), (4, ENTRY + 4));
     reaches(&mut core, at(4), (4, ENTRY + 4));
     reaches(&mut core, at(5), (11, ENTRY + 8));
-    assert_eq!((core.state()[S::R0], core.stop()), (1, None));
+    assert_eq!((core.state().r[0], core.stop()), (1, None));
 }
 
 /// The rest of `OVERSHOOT` from cycle 4: the second block to 11, `adds` 11 to 12, `bkpt` 12 to 13, the stop at
@@ -60,7 +60,7 @@ fn a_run_after_an_overshoot_goes_on_from_the_boundary_it_reached() {
     reaches(&mut core, at(2), (4, ENTRY + 4));
     assert_eq!(core.run_until(at(13)), at(13));
     assert_eq!(core.stop(), Some(stop(StopReason::Halted, 13)));
-    assert_eq!(core.state()[S::R0], 2);
+    assert_eq!(core.state().r[0], 2);
 }
 
 /// A sync with the core running and no exception goes on, here the sync after CPSIE [DDI0553 rB.z §C2.4.43 p.606]
@@ -71,7 +71,7 @@ fn a_sync_while_running_goes_on() {
     let mut core = core(&[0xB662, 0x2001, BKPT]);
     run(&mut core);
     assert_eq!(core.stop(), Some(stop(StopReason::Halted, 4)));
-    assert_eq!(core.state()[S::R0], 1);
+    assert_eq!(core.state().r[0], 1);
 }
 
 /// BKPT halts with halting debug enabled [DDI0553 rB.z §B13.4.4 p.334], at its own address; `movs` 1 and `bkpt` 1.
@@ -80,7 +80,7 @@ fn bkpt_with_halting_debug_halts() {
     let mut core = core(&[0x2001, BKPT]);
     run(&mut core);
     assert_eq!(core.stop(), Some(stop(StopReason::Halted, 2)));
-    assert_eq!(core.state().pc(), ENTRY + 2);
+    assert_eq!(core.state().pc, ENTRY + 2);
     assert_eq!(core.cycles(), CycleAt::new(2));
 }
 
@@ -93,7 +93,7 @@ fn bkpt_without_halting_debug_stops_with_debug_event() {
         core.stop(),
         Some(stop(StopReason::Exception(Exception::DebugEvent), 2))
     );
-    assert_eq!(core.state().pc(), ENTRY + 2);
+    assert_eq!(core.state().pc, ENTRY + 2);
 }
 
 /// WFI sleeps [DDI0553 rB.z §B2.1.2 p.64]: the core stops, the pc at the next instruction; WFI 1+W, the waiting
@@ -103,7 +103,7 @@ fn wfi_stops_the_core_sleeping() {
     let mut core = core(&[0x2001, 0xBF30, 0x2002]); // movs r0, #1; wfi; movs r0, #2
     run(&mut core);
     assert_eq!(core.stop(), Some(stop(StopReason::Sleeping, 2)));
-    assert_eq!((core.state().pc(), core.state()[S::R0]), (ENTRY + 4, 1));
+    assert_eq!((core.state().pc, core.state().r[0]), (ENTRY + 4, 1));
 }
 
 /// SVC raises `SVCall` with the pc at the next instruction [DDI0553 rB.z §C1.3.7 p.465]; SVC "-", the stated 1.
@@ -115,7 +115,7 @@ fn svc_stops_with_svcall() {
         core.stop(),
         Some(stop(StopReason::Exception(Exception::Svc), 2))
     );
-    assert_eq!((core.state().pc(), core.state()[S::R0]), (ENTRY + 4, 1));
+    assert_eq!((core.state().pc, core.state().r[0]), (ENTRY + 4, 1));
 }
 
 /// UDF raises UNDEFINSTR at its own address [DDI0553 rB.z §C2.4.259 p.971]; the stated 1.
@@ -127,7 +127,7 @@ fn udf_stops_with_undefinstr() {
         core.stop(),
         Some(stop(StopReason::Exception(Exception::UndefInstr), 2))
     );
-    assert_eq!(core.state().pc(), ENTRY + 2);
+    assert_eq!(core.state().pc, ENTRY + 2);
 }
 
 /// A coprocessor instruction of an absent coprocessor raises NOCP at its own address (armv8m-isa.md); the stated 1.
@@ -139,7 +139,7 @@ fn a_coprocessor_instruction_stops_with_nocp() {
         core.stop(),
         Some(stop(StopReason::Exception(Exception::NoCp), 2))
     );
-    assert_eq!(core.state().pc(), ENTRY + 2);
+    assert_eq!(core.state().pc, ENTRY + 2);
 }
 
 /// BX to an even address clears EPSR.T [DDI0553 rB.z §C2.4.29 p.584]; the next instruction raises INVSTATE at its
@@ -153,7 +153,7 @@ fn a_bx_to_an_even_address_stops_with_invstate() {
         core.stop(),
         Some(stop(StopReason::Exception(Exception::InvState), 5))
     );
-    assert_eq!((core.state().pc(), core.state()[S::T]), (ENTRY + 4, 0));
+    assert_eq!((core.state().pc, core.state().t), (ENTRY + 4, 0));
 }
 
 /// LDM at an address that isn't word-aligned raises UNALIGNED [DDI0553 rB.z §B7.6 p.228 RCWNS, RRNDS]; the faulting
@@ -166,10 +166,7 @@ fn an_unaligned_ldm_stops_with_unaligned() {
         core.stop(),
         Some(stop(StopReason::Exception(Exception::Unaligned), 2))
     );
-    assert_eq!(
-        (core.state().pc(), core.state()[S::R1]),
-        (ENTRY + 4, STACK + 2)
-    );
+    assert_eq!((core.state().pc, core.state().r[1]), (ENTRY + 4, STACK + 2));
 }
 
 /// A fetch outside every region is a bus error on the instruction fetch, IBUSERR [DDI0553 rB.z §D1.2.7 p.1469]:
@@ -185,7 +182,7 @@ fn a_fetch_from_unmapped_memory_stops_with_ibuserr() {
             4
         ))
     );
-    assert_eq!(core.state().pc(), 0);
+    assert_eq!(core.state().pc, 0);
 }
 
 /// A data access outside every region is a precise bus error, PRECISERR [DDI0553 rB.z §D1.2.7 p.1469]; `movs` 1, the
@@ -198,7 +195,7 @@ fn a_data_access_to_unmapped_memory_stops_with_preciserr() {
         core.stop(),
         Some(stop(StopReason::Exception(Exception::PreciseBusError), 1))
     );
-    assert_eq!(core.state().pc(), ENTRY + 2);
+    assert_eq!(core.state().pc, ENTRY + 2);
 }
 
 /// A write to flash is the milestone's limit of plain memory, not a guest exception (armv8m-isa.md,
@@ -213,7 +210,7 @@ fn a_write_to_flash_stops_unsupported() {
         access: AccessKind::Write,
     };
     assert_eq!(core.stop(), Some(stop(StopReason::Unsupported(fault), 1)));
-    assert_eq!(core.state().pc(), ENTRY + 2);
+    assert_eq!(core.state().pc, ENTRY + 2);
 }
 
 /// Code in SRAM is the milestone's limit (README "Limits"): the fetch faults, and the core stops with the fault.
@@ -228,7 +225,7 @@ fn code_in_sram_stops_unsupported() {
         access: AccessKind::Fetch,
     };
     assert_eq!(core.stop(), Some(stop(StopReason::Unsupported(fault), 5)));
-    assert_eq!(core.state().pc(), STACK);
+    assert_eq!(core.state().pc, STACK);
 }
 
 /// In Thread mode an `EXC_RETURN` value loaded into the pc is an address [DDI0553 rB.z §B3.22 p.118 RKPSS]: BX goes
@@ -246,8 +243,8 @@ fn a_bx_to_exc_return_in_thread_mode_branches_and_the_fetch_faults() {
             5
         ))
     );
-    assert_eq!(core.state().pc(), 0xFFFF_FFF8);
-    assert_eq!((core.state()[S::R0], core.state()[S::T]), (0xFFFF_FFF9, 1));
+    assert_eq!(core.state().pc, 0xFFFF_FFF8);
+    assert_eq!((core.state().r[0], core.state().t), (0xFFFF_FFF9, 1));
 }
 
 /// A stopped core's `run_until` returns `t` at once, for any `t` up to `Instant::MAX`, and its stop, cycles, and
@@ -256,7 +253,7 @@ fn a_bx_to_exc_return_in_thread_mode_branches_and_the_fetch_faults() {
 fn a_stopped_core_returns_t_and_keeps_its_stop() {
     let mut core = core(&[0x2001, BKPT]);
     run(&mut core);
-    let (stopped, cycles, state) = (core.stop(), core.cycles(), core.state().clone());
+    let (stopped, cycles, state) = (core.stop(), core.cycles(), *core.state());
     for t in [at(1), at(2), at(LATE + 1), at(1 << 40), Instant::MAX] {
         assert_eq!(core.run_until(t), t);
         assert_eq!(core.stop(), stopped);

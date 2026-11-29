@@ -10,8 +10,9 @@
 use sim::desc::{Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::helpers::not_sp_or_pc;
+use crate::translate::field;
 use crate::translate::{Effects, Emitter, FlagScope, Mark, Rd};
-use crate::{Armv8m, Armv8mSlot, CostClass};
+use crate::{Armv8m, CostClass};
 
 /// The bounds a value saturates to: `-2^(N-1)` to `2^(N-1) - 1` for `SignedSat` of N bits, 0 to `2^N - 1` for
 /// `UnsignedSat` [DDI0553 rB.z §E2.1.384 p.2075, §E2.1.419 p.2086].
@@ -87,7 +88,7 @@ impl Sat {
     fn emit(self, x: &mut Emitter) {
         let s = x.scratch();
         x.read_into(self.n.into(), s);
-        let (i, q) = (s.id(), x.state(Armv8mSlot::Q));
+        let (i, q) = (s.id(), field!(q));
         x.clobbers_flags(|f| {
             match self.shift {
                 Shift::Lsl(0) => {}
@@ -208,7 +209,7 @@ impl Sat16 {
     fn emit(self, x: &mut Emitter) {
         let (high, low) = (x.scratch(), x.scratch());
         x.read_into(self.n.into(), high);
-        let (h, l, q) = (high.id(), low.id(), x.state(Armv8mSlot::Q));
+        let (h, l, q) = (high.id(), low.id(), field!(q));
         x86!(x; movsx Rd(l), Rw(h));
         x.clobbers_flags(|f| {
             saturate(f, low, self.bounds, q);
@@ -299,7 +300,7 @@ impl QArith {
         let (a, b) = (x.scratch(), x.scratch());
         x.read_into(self.n.into(), a);
         x.read_into(self.m.into(), b);
-        let (i, j, q) = (a.id(), b.id(), x.state(Armv8mSlot::Q));
+        let (i, j, q) = (a.id(), b.id(), field!(q));
         x.clobbers_flags(|f| {
             if double {
                 x86!(f

@@ -15,7 +15,6 @@ use std::process::ExitCode;
 use sim::elf::Image;
 use sim::memory::{Align, Width};
 use sim::time::Instant;
-use sim_isa_armv8m::Armv8mSlot as S;
 use sim_model_cortex_m::testing::cpu_only;
 use sim_model_cortex_m::{CortexM, StopReason};
 
@@ -48,7 +47,7 @@ fn stop_byte(core: &CortexM) -> u8 {
         .is_some_and(|stop| stop.reason == StopReason::Halted);
     let insn = core
         .address_space()
-        .read(core.state().pc(), Width::W16, Align::Natural);
+        .read(core.state().pc, Width::W16, Align::Natural);
     match insn {
         Ok(insn) if halted && insn & 0xFF00 == BKPT && insn & 0xFF <= 2 => {
             b"012"[(insn & 0xFF) as usize]
@@ -74,7 +73,7 @@ fn write_results(core: &CortexM, image: &Image) -> Result<(), String> {
         .map(|i| read(base + i, Width::W8).map(|b| b.to_le_bytes()[0]))
         .collect::<Result<Vec<u8>, String>>()?;
     std::fs::write("out.bin", out).map_err(|e| format!("out.bin: {e}"))?;
-    std::fs::write("r0.bin", core.state()[S::R0].to_le_bytes()).map_err(|e| format!("r0.bin: {e}"))
+    std::fs::write("r0.bin", core.state().r[0].to_le_bytes()).map_err(|e| format!("r0.bin: {e}"))
 }
 
 /// The run of the ELF file `path` on the CPU-only machine: Ok(true) after `BKPT #0`, Ok(false) after another stop.
@@ -103,7 +102,7 @@ fn bench(path: &str) -> Result<bool, String> {
             }
         }
         harness.stopped(byte)?;
-        core.resume(core.state().pc() + 2)
+        core.resume(core.state().pc + 2)
             .map_err(|e| e.to_string())?;
     }
 }

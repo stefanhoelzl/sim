@@ -1,6 +1,6 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
-Status: in progress (R74, R75, R76, R80): features 1 to 5 done; redesigned by R76. Builds on
+Status: in progress (R74, R75, R76, R80): features 1 to 6 done; the mutation run's verdict is the last step; redesigned by R76. Builds on
 [cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](spikes/direct.md),
 [spikes/descriptions.md](spikes/descriptions.md).
 
@@ -67,7 +67,7 @@ code; a per-block register map.
 | 3 | [The instructions the benchmarks need](benchmark-instructions.md), described and translated; the benchmarks on the translator, the first numbers; the description IR deleted (R80) | the benchmarks against the interpreter's state, memory, and cycles; the new instructions' L1 vectors || done |
 | 4 | [The rest of the instructions](rest-instructions.md), by class: A, DSP and SIMD; B, synchronization and unprivileged accesses; C, system instructions and hints | each class's L1 vectors || done |
 | 5 | [The switch](switch.md): `CortexM` runs the translator; the interpreter, the old decoders and lowering, and `sim::ir` deleted; the speed baseline written anew | the benchmarks' self-checks and cycles; every L1 vector || done |
-| 6 | [The typed core state](typed-state.md) (R81): a `#[repr(C)]` struct with a named field per register in place of `CoreState<S>`, `Slot`, and `Armv8mSlot`; the translator's offsets from it | the unit tests, the L1 vectors, the benchmarks' stored cycles, slicing | |
+| 6 | [The typed core state](typed-state.md) (R81): a `#[repr(C)]` struct with a named field per register in place of `CoreState<S>`, `Slot`, and `Armv8mSlot`; the translator's offsets from it | the unit tests, the L1 vectors, the benchmarks' stored cycles, slicing || done |
 
 Feature 4's classes share edited places, so one author writes them in order (L17).
 
@@ -136,3 +136,9 @@ Feature 5, from 2026-11-29 18:25 to 19:24 UTC (tools/session-timing.py): lead 1.
 wall clock and 0.6 h of tools and model (two phases, one fix round), and the diff read, 0.1 h; the design read ran
 before the window. `./x gate` 100 s. Product code +253 / -7 226 lines, tests +331 / -1 984: the interpreter, the old
 decoder and lowering, `sim::ir`, the executor conformance suite, and the lockstep property deleted.
+
+Feature 6, from 2026-11-29 19:34 to 21:23 UTC (tools/session-timing.py): lead 1.8 h wall clock, the first mutation
+run included; one author, 1.0 h wall clock and 0.3 h of tools and model (two phases, one fix round), and the diff
+read, 0.1 h; the design read ran before the window. `./x gate` 124 s. Product code +291 / -468 lines, tests +990 /
+-971: `Armv8mState` in place of `CoreState`, `Slot`, and `Armv8mSlot`; the speed 0.08 % below the baseline; valgrind
+0 errors.

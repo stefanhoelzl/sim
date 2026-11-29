@@ -3,8 +3,6 @@
 //! 32 or more give 0, ASR the sign; ROR by a multiple of 32 keeps the value, its carry bit 31. And by an immediate,
 //! through the second operand of a logic instruction (`ANDS`, `TST`), whose carry is the shifter's.
 
-use crate::Armv8mSlot as S;
-
 use super::{B_SELF, core, first_block, flags, with_flags};
 
 /// The value shifted: bits 31, 1, and 0 set, so that each shift's carry and result differ.
@@ -98,7 +96,11 @@ fn after(r: u32, c: u32) -> [u32; 4] {
 
 /// `program` run with r1 the value, r2 the amount (also r0 for the 16-bit forms, which shift r0): r0 and the flags.
 fn shifted(program: &[u16], amount: u32) -> (u32, [u32; 4]) {
-    let mut regs = vec![(S::R0, X), (S::R1, X), (S::R2, amount)];
+    let mut regs = vec![
+        (access!(r[0]), X),
+        (access!(r[1]), X),
+        (access!(r[2]), amount),
+    ];
     regs.extend(with_flags(BEFORE));
     let mut core = core(program, &regs);
     first_block(&mut core);
@@ -108,7 +110,7 @@ fn shifted(program: &[u16], amount: u32) -> (u32, [u32; 4]) {
         121,
         "{program:04x?} by {amount:#x}"
     );
-    (core.state[S::R0], flags(&core.state))
+    (core.state.r[0], flags(&core.state))
 }
 
 #[test]
@@ -152,11 +154,11 @@ fn a_shift_by_a_register_without_flags_keeps_them() {
 #[test]
 fn a_rotation_by_64_keeps_the_value_and_takes_its_bit_31_as_the_carry() {
     let [hw1, hw2] = KINDS[3].flags;
-    let mut regs = vec![(S::R1, 0x0000_0003), (S::R2, 64)];
+    let mut regs = vec![(access!(r[1]), 0x0000_0003), (access!(r[2]), 64)];
     regs.extend(with_flags([0, 0, 1, 0]));
     let mut core = core(&[hw1, hw2, B_SELF], &regs);
     first_block(&mut core);
-    assert_eq!(core.state[S::R0], 3);
+    assert_eq!(core.state.r[0], 3);
     assert_eq!(flags(&core.state), [0, 0, 0, 0]);
 }
 
@@ -167,7 +169,7 @@ fn a_shift_by_0_sets_n_and_z_of_the_value_and_keeps_the_carry() {
     for kind in &KINDS {
         let [hw1, hw2] = kind.flags;
         for (value, carry, expected) in [(0, 0, [0, 1, 0, 0]), (X, 0, [1, 0, 0, 0])] {
-            let mut regs = vec![(S::R1, value), (S::R2, 0)];
+            let mut regs = vec![(access!(r[1]), value), (access!(r[2]), 0)];
             regs.extend(with_flags([
                 1 - (value >> 31),
                 1 - u32::from(value == 0),
@@ -176,7 +178,7 @@ fn a_shift_by_0_sets_n_and_z_of_the_value_and_keeps_the_carry() {
             ]));
             let mut core = core(&[hw1, hw2, B_SELF], &regs);
             first_block(&mut core);
-            assert_eq!(core.state[S::R0], value, "{}", kind.name);
+            assert_eq!(core.state.r[0], value, "{}", kind.name);
             assert_eq!(flags(&core.state), expected, "{} of {value:#x}", kind.name);
         }
     }
@@ -191,11 +193,15 @@ fn a_shift_by_an_immediate_gives_the_carry_of_a_logic_instruction() {
         ([0xEA11, 0x0012], 0, [0, 1, 1, 1]),
         ([0xEA11, 0x7FC2], 0x1234, [1, 0, 1, 1]),
     ] {
-        let mut regs = vec![(S::R0, 0x1234), (S::R1, 0xFFFF_FFFF), (S::R2, X)];
+        let mut regs = vec![
+            (access!(r[0]), 0x1234),
+            (access!(r[1]), 0xFFFF_FFFF),
+            (access!(r[2]), X),
+        ];
         regs.extend(with_flags([0, 0, 0, 1]));
         let mut core = core(&[code[0], code[1], B_SELF], &regs);
         first_block(&mut core);
-        assert_eq!(core.state[S::R0], r0, "{code:04x?}");
+        assert_eq!(core.state.r[0], r0, "{code:04x?}");
         assert_eq!(flags(&core.state), expected, "{code:04x?}");
     }
 }

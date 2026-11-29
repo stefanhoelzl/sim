@@ -5,6 +5,16 @@
 //! out by hand from the DDI0553 rB.z pseudocode of the instruction, cited at its test, and the test's cost of each
 //! class; the encodings were checked with the pinned `arm-none-eabi-as` (`./x env`).
 
+/// The [`Field`] of the state's field `$field`, as `access!(r[0])` or `access!(sp)`.
+macro_rules! access {
+    ($($field:tt)+) => {{
+        fn field(state: &mut $crate::Armv8mState) -> &mut u32 {
+            &mut state.$($field)+
+        }
+        field as $crate::translate::runs::Field
+    }};
+}
+
 mod cases;
 mod dsp;
 mod exclusive;
@@ -16,10 +26,13 @@ mod system;
 
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CoreState, CycleBudget, RunEnd};
+use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 
-use crate::{Armv8m, Armv8mConfig, Armv8mSlot as S, CostClass, PriorityBits, Resolutions};
+use crate::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits, Resolutions};
+
+/// A field of the state, by its accessor.
+type Field = fn(&mut Armv8mState) -> &mut u32;
 
 /// The read-only region of the code, 4 KiB.
 const CODE: u32 = 0x0800_0000;
@@ -84,14 +97,16 @@ fn memory(code: &[u16]) -> AddressSpace {
 
 /// A core at the start of `code`, in Thumb state, the stack in the middle of the RAM, the registers `regs` set; the
 /// DSP extension present, every UNPREDICTABLE case UNDEFINSTR after its condition test.
-fn core(code: &[u16], regs: &[(S, u32)]) -> Core<Armv8m> {
-    let mut state = CoreState::new();
-    state[S::T] = 1;
-    state[S::Sp] = RAM + RAM_SIZE / 2;
-    for &(slot, value) in regs {
-        state[slot] = value;
+fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
+    let mut state = Armv8mState {
+        t: 1,
+        sp: RAM + RAM_SIZE / 2,
+        ..Armv8mState::default()
+    };
+    for &(field, value) in regs {
+        *field(&mut state) = value;
     }
-    state.set_pc(CODE);
+    state.pc = CODE;
     Core {
         isa: isa_with(true, crate::unpredictable::undefined),
         state,
@@ -112,13 +127,18 @@ fn first_block(core: &mut Core<Armv8m>) -> RunEnd {
 }
 
 /// The flags N, Z, C, V of the state, each 0 or 1.
-fn flags(state: &CoreState<S>) -> [u32; 4] {
-    [S::N, S::Z, S::C, S::V].map(|f| state[f])
+const fn flags(state: &Armv8mState) -> [u32; 4] {
+    [state.n, state.z, state.c, state.v]
 }
 
-/// The flags N, Z, C, V as the slots to set.
-fn with_flags([n, z, c, v]: [u32; 4]) -> [(S, u32); 4] {
-    [(S::N, n), (S::Z, z), (S::C, c), (S::V, v)]
+/// The flags N, Z, C, V as the fields to set.
+fn with_flags([n, z, c, v]: [u32; 4]) -> [(Field, u32); 4] {
+    [
+        (access!(n), n),
+        (access!(z), z),
+        (access!(c), c),
+        (access!(v), v),
+    ]
 }
 
 /// The instructions of the benchmarks' `.text` sections (benchmark-instructions.md, "Scope") beside feature 1's

@@ -20,11 +20,11 @@ use proptest::prelude::*;
 use sim::desc::Isa as _;
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder, Width};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CoreState, CycleBudget, RunEnd};
+use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot as S, CostClass, PriorityBits};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_model_cortex_m::unpredictable::m33;
 
 const CODE: u32 = 0x0800_0000;
@@ -174,9 +174,9 @@ struct Case {
     system: System,
 }
 
-/// The start of the state beyond the registers and the flags, as slot words: Q, GE, the local monitor, the event register,
-/// CONTROL (nPRIV and SPSEL), IPSR (Thread mode, or Handler mode at a priority of -2, -1, or above), the masks, and
-/// the inactive stack pointer.
+/// The start of the state beyond the registers and the flags, as its fields: Q, GE, the local monitor, the event
+/// register, CONTROL (nPRIV and SPSEL), IPSR (Thread mode, or Handler mode at a priority of -2, -1, or above), the
+/// masks, and the inactive stack pointer.
 #[derive(Clone, Copy, Debug)]
 struct System {
     q: u32,
@@ -239,37 +239,22 @@ fn case() -> impl Strategy<Value = Case> {
         })
 }
 
-/// The general registers other than SP, in the order of a case's registers.
-const REGISTERS: [S; 14] = [
-    S::R0,
-    S::R1,
-    S::R2,
-    S::R3,
-    S::R4,
-    S::R5,
-    S::R6,
-    S::R7,
-    S::R8,
-    S::R9,
-    S::R10,
-    S::R11,
-    S::R12,
-    S::Lr,
-];
-
 /// The core of `case` at its code's start, in Thumb state, the SP in the middle of the RAM, its ISA with the case's
 /// DSP option and block cap.
 fn core(case: &Case) -> Core<Armv8m> {
-    let mut state = CoreState::new();
-    for (slot, &(selector, value)) in REGISTERS.iter().zip(&case.registers) {
-        state[*slot] = register(selector, value);
+    let mut state = Armv8mState::default();
+    // The general registers other than SP, in the order of a case's registers.
+    let registers = state.r.iter_mut().chain([&mut state.lr]);
+    for (r, &(selector, value)) in registers.zip(&case.registers) {
+        *r = register(selector, value);
     }
-    state[S::Sp] = RAM + RAM_SIZE / 2;
-    for (slot, &flag) in [S::N, S::Z, S::C, S::V].iter().zip(&case.flags) {
-        state[*slot] = u32::from(flag);
+    state.sp = RAM + RAM_SIZE / 2;
+    let flags = [&mut state.n, &mut state.z, &mut state.c, &mut state.v];
+    for (f, &flag) in flags.into_iter().zip(&case.flags) {
+        *f = u32::from(flag);
     }
-    state[S::T] = 1;
-    state.set_pc(CODE);
+    state.t = 1;
+    state.pc = CODE;
     set_system(&mut state, case.system);
     Core {
         isa: with_block_cap(isa_with(case.dsp), NonZeroUsize::new(case.cap).unwrap()),
@@ -281,43 +266,58 @@ fn core(case: &Case) -> Core<Armv8m> {
 
 /// The system registers of `system` in `state`: BASEPRI's implemented bits, four; the inactive stack pointer in the
 /// RAM's last quarter.
-fn set_system(state: &mut CoreState<S>, system: System) {
-    state[S::Q] = system.q;
-    state[S::Ge] = system.ge;
-    state[S::Exclusive] = system.exclusive;
-    state[S::Event] = system.event;
-    state[S::Control] = system.control;
-    state[S::Ipsr] = system.ipsr;
-    state[S::Primask] = system.primask;
-    state[S::Basepri] = u32::from(system.basepri & 0xF0);
-    state[S::Faultmask] = system.faultmask;
-    state[S::OtherSp] = RAM + 3 * RAM_SIZE / 4;
+fn set_system(state: &mut Armv8mState, system: System) {
+    state.q = system.q;
+    state.ge = system.ge;
+    state.exclusive = system.exclusive;
+    state.event = system.event;
+    state.control = system.control;
+    state.ipsr = system.ipsr;
+    state.primask = system.primask;
+    state.basepri = u32::from(system.basepri & 0xF0);
+    state.faultmask = system.faultmask;
+    state.other_sp = RAM + 3 * RAM_SIZE / 4;
+}
+
+/// The first field, by name, in which the split run's state `a` differs from the one run's `b`, with both values: an
+/// element of R0 to R12 by its number, any other field by its line of the states' pretty `Debug` form, one field a
+/// line once the registers are equal.
+fn differing_field(a: &Armv8mState, b: &Armv8mState) -> Option<String> {
+    if let Some(i) = (0..a.r.len()).find(|&i| a.r[i] != b.r[i]) {
+        return Some(format!("r{i} {:#x}, the one run's {:#x}", a.r[i], b.r[i]));
+    }
+    let (ours, reference) = (format!("{a:#x?}"), format!("{b:#x?}"));
+    ours.lines()
+        .zip(reference.lines())
+        .find(|(x, y)| x != y)
+        .map(|(x, y)| {
+            let (x, y) = (
+                x.trim().trim_end_matches(','),
+                y.trim().trim_end_matches(','),
+            );
+            format!("{x}, the one run's {y}")
+        })
 }
 
 /// The first difference between the split run's core and the one run's.
 fn difference(ours: &Core<Armv8m>, reference: &Core<Armv8m>) -> Option<String> {
     let (a, b) = (&ours.state, &reference.state);
-    if a.pc() != b.pc() {
-        return Some(format!("pc {:#x}, the one run's {:#x}", a.pc(), b.pc()));
+    if a.pc != b.pc {
+        return Some(format!("pc {:#x}, the one run's {:#x}", a.pc, b.pc));
     }
-    if let Some(i) = (0..a.words().len()).find(|&i| a.words()[i] != b.words()[i]) {
-        return Some(format!(
-            "at {:#x}: word {i} {:#x}, the one run's {:#x}",
-            a.pc(),
-            a.words()[i],
-            b.words()[i]
-        ));
+    if let Some(field) = differing_field(a, b) {
+        return Some(format!("at {:#x}: {field}", a.pc));
     }
     if ours.budget.now() != reference.budget.now() {
         return Some(format!(
             "at {:#x}: cycle {:?}, the one run's {:?}",
-            a.pc(),
+            a.pc,
             ours.budget.now(),
             reference.budget.now()
         ));
     }
     (ours.address_space != reference.address_space)
-        .then(|| format!("at {:#x}: the memory differs", a.pc()))
+        .then(|| format!("at {:#x}: the memory differs", a.pc))
 }
 
 /// Runs `core` on a fresh translator to each deadline in turn, until one run ends otherwise than by the budget; a

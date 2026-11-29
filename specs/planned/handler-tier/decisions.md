@@ -4,10 +4,10 @@ R74 and on, numbered in the project's sequence ([the decision log](../../decisio
 R80, which apply beyond this milestone).
 
 ## Current state (read this first after a compaction)
-- Features 1 to 5 are done: `CortexM` runs the translator, the interpreter is deleted. Feature 6 (the typed core
-  state, R81, [typed-state.md](typed-state.md), agreed) is with one author on branch `feature6`. Lessons: an author works
-  on the branch its brief names (`git checkout -B <name>`); copy every commit hash from git's output. The lead runs
-  feature 6 unsupervised (R77, R78); its decisions go under "Lead decisions under R77".
+- Features 1 to 6 are done and on re-write. Left: the milestone's mutation run (`./x mutants --base b9ac2b3f5`, the
+  sim group with its downstream test packages, `--jobs 4`), started detached with its log in
+  target/mutants-run.log; its survivors are checked against the 19 equivalent mutants of feature 6's diff read
+  (each with its sentence), any other one is a missing test. Then the human merges the milestone into main.
 
 ## Decisions
 - R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an

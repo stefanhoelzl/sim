@@ -9,7 +9,7 @@ use object::write::elf::{FileHeader, ProgramHeader, Sym, Writer};
 use sim::elf::ElfError;
 use sim::memory::{Align, Code, FaultKind, Width};
 use sim::time::{CycleAt, Instant};
-use sim_isa_armv8m::Armv8mSlot as S;
+
 use sim_model_cortex_m::testing::{CpuOnlyError, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, cpu_only};
 use sim_model_cortex_m::{Stop, StopReason};
 
@@ -153,13 +153,10 @@ fn the_sum_of_an_array_in_sram_runs_to_its_bkpt_in_the_cycles_of_the_cost_table(
     );
     assert_eq!(core.cycles(), CycleAt::new(CYCLES));
     let state = core.state();
-    assert_eq!(state[S::R0], 39);
-    assert_eq!(
-        (state[S::R1], state[S::R2], state[S::R3]),
-        (SRAM + 20, 0, 13)
-    );
-    assert_eq!(state.pc(), END);
-    assert_eq!(state[S::Sp], SRAM + SRAM_SIZE);
+    assert_eq!(state.r[0], 39);
+    assert_eq!((state.r[1], state.r[2], state.r[3]), (SRAM + 20, 0, 13));
+    assert_eq!(state.pc, END);
+    assert_eq!(state.sp, SRAM + SRAM_SIZE);
 }
 
 /// A run split at every cycle's edge reaches the same stop, cycles, state, and memory as one run; each call returns

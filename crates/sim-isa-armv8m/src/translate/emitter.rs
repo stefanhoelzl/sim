@@ -15,7 +15,7 @@ use super::flags::Tracker;
 use super::memory::Cold;
 use super::{Instance, MAP, Site};
 use crate::it::{Cond, ItState};
-use crate::{Armv8mSlot, Exception, Resolution, Resolutions};
+use crate::{Exception, Resolution, Resolutions};
 
 /// `dynasm!` for x86-64 into the emitter's block.
 macro_rules! asm {
@@ -240,14 +240,9 @@ impl Emitter {
         Self::mapped(r.number()).map(Rd)
     }
 
-    /// The state word of `r`, one the map doesn't hold: R8 to R12.
-    pub(crate) fn word_of_reg(&self, r: Reg) -> i32 {
-        self.word_of(r.number())
-    }
-
-    /// The state word of guest register `n`, one the map doesn't hold: R8 to R12, whose slots are their numbers.
-    pub(super) fn word_of(&self, n: u32) -> i32 {
-        self.out.word(Armv8mSlot::ALL[n as usize] as usize)
+    /// The state field of `r`, one the map doesn't hold: R8 to R12.
+    pub(crate) const fn field_of_reg(r: Reg) -> i32 {
+        super::reg_field(r.number())
     }
 
     /// The value of `r`: its host register, or a scratch it is loaded into; R15 is the instruction's address plus 4
@@ -305,7 +300,7 @@ impl Emitter {
                 asm!(self; mov Rd(into.id()), pc);
             }
             None => {
-                let at = self.word_of(n);
+                let at = super::reg_field(n);
                 asm!(self; mov Rd(into.id()), DWORD [r14 + at]);
             }
         }
@@ -332,7 +327,7 @@ impl Emitter {
             Some(host) if Rd(host) == value => {}
             Some(host) => asm!(self; mov Rd(host.id()), Rd(value.id())),
             None => {
-                let at = self.word_of(n);
+                let at = super::reg_field(n);
                 asm!(self; mov DWORD [r14 + at], Rd(value.id()));
             }
         }
@@ -356,12 +351,6 @@ impl Emitter {
     /// The implemented bits of BASEPRI, its top priority bits [DDI0553 rB.z §B3.13 p.94], for MSR.
     pub(crate) const fn basepri_mask(&self) -> u32 {
         self.basepri_mask
-    }
-
-    /// The offset from the state register (r14) of the state word `slot`, which an emitter reads or writes beyond
-    /// the registers and the flags: Q, GE, the monitor, the special registers.
-    pub(crate) const fn state(&self, slot: Armv8mSlot) -> i32 {
-        self.out.word(slot as usize)
     }
 
     /// The flags written here that the block reads before it writes them again: the liveness pass's.
@@ -390,7 +379,7 @@ impl Emitter {
     /// The ITSTATE state word set to `itstate`, unless it holds it.
     pub(super) fn sync_itstate(&mut self, itstate: u8) {
         if self.it_word != Some(itstate) {
-            let at = self.out.word(Armv8mSlot::ItState as usize);
+            let at = field!(itstate);
             asm!(self; mov DWORD [r14 + at], i32::from(itstate));
             self.it_word = Some(itstate);
         }
@@ -427,7 +416,7 @@ impl Emitter {
         if interworking == Interworking::Bx {
             let thumb = self.out.asm().new_dynamic_label();
             asm!(self; test al, 1 ; jnz =>thumb);
-            let t = self.out.word(Armv8mSlot::T as usize);
+            let t = field!(t);
             asm!(self; mov DWORD [r14 + t], 0);
             self.out.exit_raise(Raise::Target(HostReg::Rax), cycles);
             asm!(self; =>thumb);
@@ -463,7 +452,7 @@ impl Emitter {
     pub(crate) fn raise(&mut self, exception: Exception) {
         let itstate = self.itstate.bits();
         self.leave(itstate);
-        let at = self.out.word(Armv8mSlot::Exception as usize);
+        let at = field!(exception);
         asm!(self; mov DWORD [r14 + at], u32::from(exception).cast_signed());
         let (pc, cycles) = (self.site.pc, self.cycles(false));
         self.out.exit_raise(Raise::Exception(pc), cycles);

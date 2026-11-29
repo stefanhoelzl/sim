@@ -5,7 +5,7 @@
     reason = "test helpers: a fixture that fails to build fails its test"
 )]
 
-mod core;
+mod budget;
 mod desc;
 mod elf;
 mod memory;

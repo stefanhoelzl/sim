@@ -11,7 +11,7 @@ use sim::{FaultExit, HostReg, Raise, RegionLayout};
 
 use super::Site;
 use super::emitter::{Emitter, Rd, asm};
-use crate::{Armv8mSlot, Exception, Resolution, Unpredictable};
+use crate::{Exception, Resolution, Unpredictable};
 
 /// The bytes of the stack frame a load of several words stages them in: 16 words keep the stack aligned.
 const STAGE: i32 = 64;
@@ -319,12 +319,12 @@ impl Emitter {
                 // The access left every flag and ITSTATE in the state words, the state as before the instruction.
                 asm!(self; =>label);
                 if nop {
-                    let at = self.out.word(Armv8mSlot::ItState as usize);
+                    let at = field!(itstate);
                     asm!(self; mov DWORD [r14 + at], i32::from(next_it));
                     let cycles = site.cycles.saturating_add(site.cost);
                     self.out.exit_direct(site.next, cycles);
                 } else {
-                    let at = self.out.word(Armv8mSlot::Exception as usize);
+                    let at = field!(exception);
                     let undefined = u32::from(Exception::UndefInstr).cast_signed();
                     asm!(self; mov DWORD [r14 + at], undefined);
                     let cycles = site.cycles.saturating_add(site.exception);

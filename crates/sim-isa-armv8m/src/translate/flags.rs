@@ -7,7 +7,6 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 
 use super::effects::Flags;
 use super::emitter::{Emitter, FlagScope, Rd, asm};
-use crate::Armv8mSlot;
 use crate::it::{Cond, Test};
 
 /// Where a flag's value is.
@@ -128,16 +127,13 @@ const fn reads(test: Test) -> Flags {
     }
 }
 
-impl Emitter {
-    /// The state word of flag `i`, N, Z, C, V.
-    fn flag_word(&self, i: usize) -> i32 {
-        let slot = [Armv8mSlot::N, Armv8mSlot::Z, Armv8mSlot::C, Armv8mSlot::V][i];
-        self.out.word(slot as usize)
-    }
+/// The state fields of the flags N, Z, C, V.
+const FLAGS: [i32; 4] = [field!(n), field!(z), field!(c), field!(v)];
 
+impl Emitter {
     /// Flag `i` into its state word, if it isn't there.
     fn store_flag(&mut self, i: usize) {
-        let at = self.flag_word(i);
+        let at = FLAGS[i];
         match (self.flags.loc[i], i, self.flags.inverted) {
             (Loc::Host, 0, _) => asm!(self; sets BYTE [r14 + at]),
             (Loc::Host, 1, _) => asm!(self; setz BYTE [r14 + at]),
@@ -218,7 +214,7 @@ impl Emitter {
     /// C into CF, or NOT C if `inverted`, from wherever C is: no code if CF holds it already.
     fn carry_in(&mut self, inverted: bool) {
         self.note_reads(Flags::C);
-        let at = self.flag_word(2);
+        let at = FLAGS[2];
         match self.flags.loc[2] {
             Loc::Host | Loc::Both if self.flags.inverted == inverted => {}
             Loc::Host | Loc::Both => asm!(self; cmc),
@@ -292,7 +288,7 @@ impl Emitter {
             (Loc::Host, false) => asm!(self; setc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
             (Loc::Const(b), _) => asm!(self; mov Rd(s.id()), i32::from(b)),
             (Loc::Mem | Loc::Both, _) => {
-                let at = self.flag_word(2);
+                let at = FLAGS[2];
                 asm!(self; mov Rd(s.id()), DWORD [r14 + at]);
             }
         }
@@ -344,7 +340,7 @@ impl Emitter {
 
     /// Jumps to `label` unless `test`, inverted if `inverted`, holds of the state words. Clobbers rax, rcx.
     fn test_words(&mut self, test: Test, inverted: bool, label: DynamicLabel) {
-        let [n, z, c, v] = [0, 1, 2, 3].map(|i| self.flag_word(i));
+        let [n, z, c, v] = FLAGS;
         // Each sets ZF where the test fails (one flag, HI) or holds (GE, GT).
         let cc = match test {
             Test::Eq | Test::Cs | Test::Mi | Test::Vs => {

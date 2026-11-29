@@ -1,5 +1,5 @@
 //! The Armv8-M instruction set: the T32 instructions of Armv8-M Mainline with the DSP extension, integer only,
-//! without the Security Extension (DDI0553 rB.z), with the architecture's registers as the slots of a `CoreState`
+//! without the Security Extension (DDI0553 rB.z), with the architecture's registers as the fields of [`Armv8mState`]
 //! (specs/planned/cortex-m-core/armv8m-isa.md). Its instructions are described once each (`sim::desc`) and
 //! translate straight into x86-64: [`Armv8m`] implements `sim::Translate` for the translator of `sim-engine`
 //! (specs/planned/handler-tier/translator.md).
@@ -7,9 +7,9 @@
 //! ```
 //! use sim::memory::{Access, AddressSpaceBuilder};
 //! use sim::time::{CycleAt, Cycles1};
-//! use sim::{Core, CoreState, CycleBudget, RunEnd};
+//! use sim::{Core, CycleBudget, RunEnd};
 //! use sim_engine::Translator;
-//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mSlot, PriorityBits};
+//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 //!
 //! let priority_bits = PriorityBits::Four;
 //! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
@@ -18,11 +18,10 @@
 //! let mut builder = AddressSpaceBuilder::new();
 //! builder.region(0, Access::ReadOnly, code)?;
 //! let address_space = builder.build();
-//! let mut state = CoreState::new();
-//! state[Armv8mSlot::T] = 1;
+//! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let mut core = Core { isa, state, address_space, budget: CycleBudget::new(CycleAt::new(1)) };
 //! assert_eq!(Translator::new()?.run(&mut core), RunEnd::BudgetSpent);
-//! assert_eq!((core.state.pc(), core.state[Armv8mSlot::R0]), (4, 43));
+//! assert_eq!((core.state.pc, core.state.r[0]), (4, 43));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -32,13 +31,13 @@ mod costs;
 pub mod descriptions;
 mod it;
 mod reset;
-mod slots;
+mod state;
 mod translate;
 mod unpredictable;
 
 pub use costs::{CostClass, RefillTooLarge};
-pub use slots::{
-    Armv8mSlot, Exception, ExecutionState, InvalidSlotValue, StatusRegister, Syndrome,
+pub use state::{
+    Armv8mState, Exception, ExecutionState, InvalidStateValue, StatusRegister, Syndrome,
 };
 pub use unpredictable::{Resolution, Resolutions, Unpredictable};
 

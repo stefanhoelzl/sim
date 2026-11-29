@@ -2,7 +2,7 @@
 //! (armv8m-isa.md, "UNPREDICTABLE encodings"), and a few allocated ones the generator didn't draw.
 
 use sim::RunEnd;
-use sim_isa_armv8m::{Armv8mSlot as S, Exception};
+use sim_isa_armv8m::Exception;
 
 use crate::{CODE, RAM, core, halt, program, raised, set_word, step, word};
 
@@ -125,7 +125,7 @@ fn unallocated_and_unpredictable_encodings_are_undefined() {
     for (encoding, what) in UNDEFINED {
         let mut core = core(encoding);
         assert_eq!(step(&mut core), RunEnd::Sync, "{what}");
-        assert_eq!(core.state.pc(), CODE, "{what}");
+        assert_eq!(core.state.pc, CODE, "{what}");
         assert!(raised(&core, Exception::UndefInstr), "{what}");
     }
 }
@@ -134,40 +134,40 @@ fn unallocated_and_unpredictable_encodings_are_undefined() {
 #[test]
 fn cmp_and_orrs_on_low_registers() {
     let mut cmp = core(&program(&[&[0x4288]])); // cmp r0, r1
-    cmp.state[S::R0] = 5;
-    cmp.state[S::R1] = 3;
+    cmp.state.r[0] = 5;
+    cmp.state.r[1] = 3;
     halt(&mut cmp);
-    let flags = [S::N, S::Z, S::C, S::V].map(|f| cmp.state[f]);
+    let flags = [cmp.state.n, cmp.state.z, cmp.state.c, cmp.state.v];
     assert_eq!(flags, [0, 0, 1, 0]);
     let mut orrs = core(&program(&[&[0x4308]])); // orrs r0, r1
-    orrs.state[S::R0] = 0xF0;
-    orrs.state[S::R1] = 0x0F;
-    orrs.state[S::Z] = 1;
+    orrs.state.r[0] = 0xF0;
+    orrs.state.r[1] = 0x0F;
+    orrs.state.z = 1;
     halt(&mut orrs);
-    assert_eq!((orrs.state[S::R0], orrs.state[S::Z]), (0xFF, 0));
+    assert_eq!((orrs.state.r[0], orrs.state.z), (0xFF, 0));
 }
 
 /// STRH and LDRB with a register offset [DDI0553 rB.z §C2.2.4 p.483]: little-endian memory.
 #[test]
 fn strh_and_ldrb_with_a_register_offset() {
     let mut core = core(&program(&[&[0x5288, 0x5C8B]])); // strh r0, [r1, r2]; ldrb r3, [r1, r2]
-    core.state[S::R0] = 0x1234_ABCD;
-    core.state[S::R1] = RAM;
-    core.state[S::R2] = 2;
+    core.state.r[0] = 0x1234_ABCD;
+    core.state.r[1] = RAM;
+    core.state.r[2] = 2;
     halt(&mut core);
     assert_eq!(word(&core, RAM), 0xABCD_0000);
-    assert_eq!(core.state[S::R3], 0xCD);
+    assert_eq!(core.state.r[3], 0xCD);
 }
 
 /// MOV.W of a register and SXTH.W [DDI0553 rB.z §C2.3.3 p.508] [DDI0553 rB.z §C2.3.8.1 p.523].
 #[test]
 fn mov_w_and_sxth_w() {
     let mut core = core(&program(&[&[0xEA4F, 0x0001, 0xFA0F, 0xF283]])); // mov.w r0, r1; sxth.w r2, r3
-    core.state[S::R1] = 0xDEAD_BEEF;
-    core.state[S::R3] = 0x0001_8000;
+    core.state.r[1] = 0xDEAD_BEEF;
+    core.state.r[3] = 0x0001_8000;
     halt(&mut core);
     assert_eq!(
-        (core.state[S::R0], core.state[S::R2]),
+        (core.state.r[0], core.state.r[2]),
         (0xDEAD_BEEF, 0xFFFF_8000)
     );
 }
@@ -179,9 +179,10 @@ fn msr_of_the_ipsr_and_epsr_views_writes_nothing() {
     let mut core = core(&program(&[&[
         0xF380, 0x8805, 0xF380, 0x8806, 0xF380, 0x8807,
     ]]));
-    core.state[S::R0] = u32::MAX;
+    core.state.r[0] = u32::MAX;
     halt(&mut core);
-    let flags = [S::N, S::Z, S::C, S::V, S::Q, S::Ge, S::Ipsr].map(|f| core.state[f]);
+    let s = core.state;
+    let flags = [s.n, s.z, s.c, s.v, s.q, s.ge, s.ipsr];
     assert_eq!(flags, [0; 7]);
 }
 
@@ -189,8 +190,8 @@ fn msr_of_the_ipsr_and_epsr_views_writes_nothing() {
 #[test]
 fn stm_with_an_empty_list_is_a_nop() {
     let mut core = core(&program(&[&[0xE8A1, 0x0000]])); // stm r1!, {}
-    core.state[S::R1] = RAM + 4;
+    core.state.r[1] = RAM + 4;
     set_word(&mut core, RAM + 4, 7);
     halt(&mut core);
-    assert_eq!((core.state[S::R1], word(&core, RAM + 4)), (RAM + 4, 7));
+    assert_eq!((core.state.r[1], word(&core, RAM + 4)), (RAM + 4, 7));
 }

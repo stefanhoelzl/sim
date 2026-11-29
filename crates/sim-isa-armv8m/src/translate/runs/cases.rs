@@ -4,7 +4,7 @@
 use sim::RunEnd;
 use sim::desc::Decode;
 
-use crate::{Armv8mSlot as S, Exception, Resolution, Unpredictable};
+use crate::{Exception, Resolution, Unpredictable};
 
 use super::super::decode;
 use super::{B_SELF, CODE, core, first_block, isa_with};
@@ -43,17 +43,17 @@ const fn cbz_first(case: Unpredictable) -> Resolution {
 /// place, is a NOP of the raise's cycles there that ends the block, ITSTATE advanced past it.
 #[test]
 fn cbz_in_an_it_block_raises_whatever_its_condition_where_the_core_says() {
-    let mut core = core(&[0xBF08, 0xB104, B_SELF, B_SELF], &[(S::Z, 0)]);
+    let mut core = core(&[0xBF08, 0xB104, B_SELF, B_SELF], &[(access!(z), 0)]);
     core.isa = isa_with(true, cbz_first);
     assert_eq!(first_block(&mut core), RunEnd::Sync);
-    assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc(), core.state[S::ItState]), (CODE + 2, 0x08));
+    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
+    assert_eq!((core.state.pc, core.state.itstate), (CODE + 2, 0x08));
     assert_eq!(core.budget.now().get(), 70);
-    let mut core = self::core(&[0xBF08, 0x47F8, B_SELF, B_SELF], &[(S::Z, 0)]);
+    let mut core = self::core(&[0xBF08, 0x47F8, B_SELF, B_SELF], &[(access!(z), 0)]);
     core.isa = isa_with(true, cbz_first);
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!(core.state[S::Exception], u32::from(Exception::None));
-    assert_eq!((core.state.pc(), core.state[S::ItState]), (CODE + 4, 0));
+    assert_eq!(core.state.exception, u32::from(Exception::None));
+    assert_eq!((core.state.pc, core.state.itstate), (CODE + 4, 0));
     assert_eq!(core.budget.now().get(), 70);
 }
 
@@ -142,7 +142,7 @@ fn an_encoding_without_an_instance_raises_or_is_a_nop_as_resolved() {
         let mut core = core(code, &[]);
         core.isa = isa_with(true, resolutions);
         assert_eq!(first_block(&mut core), end, "{code:04x?}");
-        assert_eq!(core.state[S::Exception], exception, "{code:04x?}");
+        assert_eq!(core.state.exception, exception, "{code:04x?}");
         assert_eq!(core.budget.now().get(), cycles, "{code:04x?}");
     }
 }
@@ -176,19 +176,19 @@ fn ldrd_literal_at_an_unaligned_address_is_its_case() {
     let program = [ldrd[0], ldrd[1], B_SELF, B_SELF, 0x1234, 0x5678];
     let mut core = core(&program, &[]);
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    let loaded = (core.state[S::R0], core.state[S::R1]);
+    let loaded = (core.state.r[0], core.state.r[1]);
     assert_eq!(loaded, (0xE7FE_E7FE, 0x5678_1234));
     let unaligned = [0xBF00, ldrd[0], ldrd[1], B_SELF, 0x1234, 0x5678];
     let mut core = self::core(&unaligned, &[]);
     core.isa = isa_with(true, |_| Resolution::Execute);
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    let loaded = (core.state[S::R0], core.state[S::R1]);
+    let loaded = (core.state.r[0], core.state.r[1]);
     assert_eq!(loaded, (0xE7FE_0100, 0x5678_1234));
     assert_eq!(core.budget.now().get(), 158);
     let mut core = self::core(&unaligned, &[]);
     assert_eq!(first_block(&mut core), RunEnd::Sync);
-    assert_eq!(core.state[S::Exception], u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc(), core.budget.now().get()), (CODE + 2, 71));
+    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
+    assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 2, 71));
     let case = instance(ldrd).effects().unaligned;
     assert_eq!(case, Some(Unpredictable::UnalignedLdrdLiteral));
 }

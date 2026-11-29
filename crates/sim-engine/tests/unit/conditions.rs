@@ -7,7 +7,6 @@
 use sim::RunEnd;
 use sim_engine::__private::with_arena;
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8mSlot as S;
 
 use crate::{B_SELF, core, isa, run};
 
@@ -81,12 +80,12 @@ fn difference(
     flags: u32,
 ) -> Option<String> {
     let regs = [
-        (S::R0, values.0),
-        (S::R1, values.1),
-        (S::N, flags >> 3 & 1),
-        (S::Z, flags >> 2 & 1),
-        (S::C, flags >> 1 & 1),
-        (S::V, flags & 1),
+        (access!(r[0]), values.0),
+        (access!(r[1]), values.1),
+        (access!(n), flags >> 3 & 1),
+        (access!(z), flags >> 2 & 1),
+        (access!(c), flags >> 1 & 1),
+        (access!(v), flags & 1),
     ];
     let mut ours = core(code, &regs);
     let mut theirs = ours.clone();

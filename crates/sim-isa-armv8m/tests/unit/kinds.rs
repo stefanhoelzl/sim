@@ -1,12 +1,12 @@
-//! The kinds the slots hold, read back typed; the exception of a fault; BKPT without halting debug; the refill a
+//! The kinds the fields hold, read back typed; the exception of a fault; BKPT without halting debug; the refill a
 //! charge must hold.
 
 use sim::RunEnd;
 use sim::memory::{AccessKind, Fault, FaultKind};
 use sim::time::Cycles1;
 use sim_isa_armv8m::{
-    Armv8m, Armv8mConfig, Armv8mSlot as S, CostClass, Exception, ExecutionState, InvalidSlotValue,
-    PriorityBits, RefillTooLarge, StatusRegister as R, Syndrome,
+    Armv8m, Armv8mConfig, CostClass, Exception, ExecutionState, InvalidStateValue, PriorityBits,
+    RefillTooLarge, StatusRegister as R, Syndrome,
 };
 
 use crate::{CODE, core, raised, state_is, step};
@@ -49,7 +49,7 @@ fn the_kinds_read_back_from_their_words() {
     for (kind, ..) in KINDS {
         assert_eq!(Exception::try_from(u32::from(kind)), Ok(kind));
     }
-    assert_eq!(Exception::try_from(11), Err(InvalidSlotValue(11)));
+    assert_eq!(Exception::try_from(11), Err(InvalidStateValue(11)));
     let states = [
         ExecutionState::Running,
         ExecutionState::Sleeping,
@@ -60,10 +60,10 @@ fn the_kinds_read_back_from_their_words() {
         assert_eq!(ExecutionState::try_from(u32::from(state)), Ok(state));
     }
     let invalid = ExecutionState::try_from(4);
-    assert_eq!(invalid, Err(InvalidSlotValue(4)));
+    assert_eq!(invalid, Err(InvalidStateValue(4)));
     assert_eq!(
-        InvalidSlotValue(4).to_string(),
-        "0x4 is no value of the slot"
+        InvalidStateValue(4).to_string(),
+        "0x4 is no value of the field"
     );
 }
 
@@ -120,9 +120,9 @@ fn a_fault_raises_its_exception() {
 #[test]
 fn bkpt_without_halting_debug_ends_the_run_with_a_breakpoint() {
     let mut core = core(&[0xBE00]);
-    core.state[S::HaltingDebug] = 0;
+    core.state.halting_debug = 0;
     assert_eq!(step(&mut core), RunEnd::Breakpoint { pc: CODE });
-    assert_eq!(core.state.pc(), CODE);
+    assert_eq!(core.state.pc, CODE);
     assert!(raised(&core, Exception::None));
     assert!(state_is(&core, ExecutionState::Running));
 }
