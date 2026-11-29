@@ -8,7 +8,7 @@ and `./x gate` is what a machine guarantees. The evidence behind it is in [the f
  human agrees ──► design note ──► design read ──► author: tests, code, ./x check ──► ./x gate
                    (one page)      (fresh)                                              │
                                                                                          ▼
-     human merges the milestone ◄── one commit ◄── lead checks the fixes ◄── diff read (fresh)
+  lead merges on human approval ◄── one commit ◄── lead checks the fixes ◄── diff read (fresh)
 ```
 
 ## Principles
@@ -40,8 +40,8 @@ and `./x gate` is what a machine guarantees. The evidence behind it is in [the f
 ## Roles
 | Role | Does |
 |---|---|
-| human | agrees each design note's public API and architecture choices; decides second workspaces and the merge into `main` |
-| lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes |
+| human | agrees each design note's public API and architecture choices; decides second workspaces; approves each merge into `main` |
+| lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes, merges into `main` on the human's approval |
 | author | one agent per feature, fresh context, in its own worktree: a spike where needed, the tests, the code |
 | reviewer | read-only and fresh: the design read and the diff read (`.claude/agents/reviewer.md`) |
 | extractors (two, blind) and reconciler | a peripheral's requirement spec and its requirement tests (`.claude/agents/`) |
@@ -80,7 +80,8 @@ A hole found later goes back to the design note, and to the human when it change
 choice.
 
 ## A milestone
-It ends when its last feature lands and `./x gate` passes on the tip. The human merges it into `main` with git.
+It ends when its last feature lands and `./x gate` passes on the tip. The lead merges it into `main` with git once the
+human approves that merge.
 
 ## Measuring
 After each feature, the lead runs `uv run --no-project python -I tools/session-timing.py
@@ -132,3 +133,4 @@ to a decision is a link to its doc's heading, and git history keeps how a decisi
 - Authors and reviewers run on Opus; small, well-specified tasks go to a cheaper model (Sonnet), and a task that fails
   its gate twice goes to Opus. Why: the trial of a cheaper implementer passed with no gate failure and one small
   finding.
+- The lead merges into `main`, and only on the human's approval of that merge; agents never push.

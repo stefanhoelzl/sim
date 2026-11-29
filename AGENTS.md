@@ -51,7 +51,7 @@ Each rule holds without exceptions beyond the one rule 11 names.
 6. Write no file under `/tmp`; temporary files go to the session scratchpad.
 7. Stop only processes you started, by PID; leave nothing running when you finish, waiting for or stopping every
    background command and agent; external-process I/O has timeouts and EOF handling.
-8. Never push, and never merge into `main`; the human does.
+8. Never push; merge into `main` only when the human approves that merge (process README, "A milestone").
 9. Add no step, check, or limit to the process; raise it with its evidence.
 10. Keep reports short: the first divergence and a small context; full logs go to files.
 11. `legacy/` is reference only: read it for what was learned, never build on it. The one exception is `./x tools`
