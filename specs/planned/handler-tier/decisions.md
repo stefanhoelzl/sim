@@ -185,6 +185,10 @@ R80, which apply beyond this milestone).
   `CortexM` holds a `Translator<Armv8m>`, which `CortexM::new` takes (its creation can fail: no BMI2, or the
   arena's mapping), and `testing::cpu_only` returns a `CpuOnlyError` of an ELF or a host error. `sim::Isa`, left
   with only `Slot`, folds into `Translate`.
+- L24 (feature 5, R77.2): the 32-bit LDM, LDMDB, STM, and STMDB check their list as 100230 r1p0-08 §C.4 p.122
+  states: SP in a list, or the pc in a store's, raises UNDEFINSTR, and a list of no register is a NOP at either
+  width (the earlier reading, that the TRM leaves 32-bit empty lists out, was wrong); found by the hand-worked tests
+  ported to the translator (370661aa1).
 
 ## Open
 None.
