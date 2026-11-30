@@ -216,6 +216,10 @@ instructions per benchmark, measured on `re-write` with features 11, 3, and 12, 
 - Feature 4: BKPT's vectors store DDI0553's HardFault by a rule of the generator, Unicorn's breakpoint recorded as a
   disagreement and queued for capture; WFE and WFI get vectors where both oracles can make them complete (the human,
   2026-11-30).
+- Feature 4, after its design read, which found the lead's BKPT premise reversed: BKPT's rule stores `bkpt`, DDI0553's
+  escalated HardFault with HFSR.DEBUGEVT (Unicorn's answer), QEMU's FORCED HardFault the recorded disagreement; `check`
+  compares a rule-set outcome against the agreeing oracle and expects the recorded disagreement from the other, the
+  README stating the exception; WFI stays exempt, since no case completes on both oracles (the human, 2026-11-30).
 - Feature 6 is a spike first: today, narrow `u8` fields, the packed flags, and both, measured in instructions and
   cycles; the human decides from its report what becomes product code (the human, 2026-11-30).
 - Feature 6, after its design read (the packed store saves at most one instruction of four, none after a compare,
