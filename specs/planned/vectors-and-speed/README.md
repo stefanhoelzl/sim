@@ -353,3 +353,7 @@ conditionals too -6.01 % (loop rule (a), cap 48); in one window with its compili
 - Feature 9 keeps the cache's hash of neighbouring pcs: +0.03 % host instructions over all whole runs, +1.4 % where a
   run stops every cycle, against 15 to 40 % less time of the whole runs measured and a quarter of CoreMark's page
   faults (the human, 2026-11-30).
+- Feature 10, from its bound: loop rule (b) and the cap of 96 go; the bound is extended with a rule against compiling
+  the same code twice (a block goes on into a target only where no block starts yet, else chains to it) before the human
+  decides on the spike (the human, 2026-11-30).
+- The mutation run stays at the milestone's end (the human, 2026-11-30).

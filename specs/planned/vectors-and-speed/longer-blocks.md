@@ -29,8 +29,8 @@ conditional branches and CBZ/CBNZ:** the block goes on in the guessed direction;
 from a tracker snapshot, storing the flags and giving back the budget.
 
 **The loop rule,** where the next instruction, by pc and ITSTATE, is already in the block: (a) end there with a chained
-exit; (b) jump back inside the block, only if the bound shows that loops whose head is inside a block carry the gain
-(the human); (c) copy the body until the cap. (a) is the base; it leaves CoreMark's three
+exit; (c) copy the body until the cap ((b), jumping back inside the block, went with the bound, as did the cap of 96);
+(d), in the bound's extension, go on only into a target where no block starts yet. (a) is the base; it leaves CoreMark's three
 hottest blocks (25.3 %), loops to themselves, as they are.
 
 **Mechanism:** `Effects` gets a direct branch's kind and target; the refill is charged where the branch is inlined;
