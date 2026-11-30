@@ -195,6 +195,12 @@ feature 13's share is in it):
 | ud | 15 648 968 | 15 350 388 | -1.91 % |
 | wikisort | 11 097 923 | 10 919 747 | -1.61 % |
 
+Feature 10's bound: [spikes/longer-blocks-bound.md](spikes/longer-blocks-bound.md) (branch
+`study/longer-blocks-bound`, 1b5eb7174). Of the generated code over all 20 windows, B and BL inlined -1.36 %, the
+conditionals too -6.01 % (loop rule (a), cap 48); in one window with its compiling, realistic, -0.63 % and -4.73 %
+(CoreMark +10.0 % and +10.6 %); over the gate's whole runs, +2.0 % and +11.7 %, since the blocks compile 31.7 % and
+154.5 % more guest instructions, paid back after 3.1 and 3.7 windows.
+
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
   human, 2026-11-30).

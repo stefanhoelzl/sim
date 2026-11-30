@@ -1,0 +1,110 @@
+diff --git a/crates/sim-isa-armv8m/src/lib.rs b/crates/sim-isa-armv8m/src/lib.rs
+index 7bad0a34f..eb11b8e7a 100644
+--- a/crates/sim-isa-armv8m/src/lib.rs
++++ b/crates/sim-isa-armv8m/src/lib.rs
+@@ -132,7 +132,7 @@ impl Armv8m {
+         Ok(Self {
+             costs: Costs::new(cost)?,
+             basepri_mask: (0xFF >> unimplemented) << unimplemented,
+-            cap: translate::BLOCK_CAP,
++            cap: std::env::var("SIM_CAP").map_or(translate::BLOCK_CAP, |c| c.parse().unwrap_or(1)),
+             resolutions: unpredictable::undefined,
+             dsp: config.dsp,
+         })
+diff --git a/crates/sim-isa-armv8m/src/translate/mod.rs b/crates/sim-isa-armv8m/src/translate/mod.rs
+index 1109db11d..be641976f 100644
+--- a/crates/sim-isa-armv8m/src/translate/mod.rs
++++ b/crates/sim-isa-armv8m/src/translate/mod.rs
+@@ -62,6 +62,9 @@ pub(crate) type Instance = sim::desc::__private::Instance<Emit, Effects, CostCla
+ /// The lowering of one encoding.
+ pub(crate) type Lowering = sim::desc::__private::Lowering<Emit, Effects, CostClass>;
+ 
++/// Whether the blocks' instructions are written to stderr: fixed when the crate is built, so that it costs little off.
++const TRACE: bool = option_env!("SIM_ITEMS").is_some();
++
+ /// The most instructions of a block.
+ pub(crate) const BLOCK_CAP: usize = 48;
+ 
+@@ -293,12 +296,26 @@ impl Armv8m {
+         items.truncate(count);
+         liveness(&mut items);
+         x.begin_block(entry.pc, max(&items, &site));
++        if TRACE {
++            eprintln!("B {:x} {:x} {} {} {}", entry.pc, entry.word, max(&items, &site), items.len(), site.refill);
++        }
+         let (mut cycles, mut stale) = (0_u32, Stale::default());
+         for (k, item) in items.iter().enumerate() {
+             if k > 0 {
+                 x.boundary(item.pc, cycles, stale.span);
+             }
++            let (from, places) = (x.out.offset(), x.flags.word());
+             write(&mut x, item, &item.site(cycles, &site));
++            if TRACE {
++                let e = item.effects;
++                let bits = |f: Flags| Flags::EACH.iter().fold(String::new(), |s, &b| s + if f.contains(b) { "1" } else { "0" });
++                eprintln!(
++                    "I {:x} {:x} {} {} {} {} {} {} {} {} {} {} {} {}",
++                    item.pc, item.next, item.cost, bits(e.reads), bits(item.written()), bits(item.live),
++                    u8::from(e.memory), u8::from(e.writes_pc), u8::from(e.ends_block()),
++                    item.itstate.bits(), from, x.out.offset(), places, x.flags.word()
++                );
++            }
+             cycles = cycles.saturating_add(item.cost);
+             stale = stale.after(item);
+         }
+diff --git a/crates/sim-model-cortex-m/examples/profile.rs b/crates/sim-model-cortex-m/examples/profile.rs
+index 7eadd2300..e9160037a 100644
+--- a/crates/sim-model-cortex-m/examples/profile.rs
++++ b/crates/sim-model-cortex-m/examples/profile.rs
+@@ -68,13 +68,30 @@ fn window(core: &mut CortexM) {
+     core.run_until(BOUND);
+ }
+ 
++/// Runs to the next halt, one instruction at a time, and writes the pc of each so far.
++fn traced(core: &mut CortexM, (path, pcs): &mut (String, Vec<u8>)) -> Result<(), String> {
++    loop {
++        pcs.extend(core.state().pc.to_le_bytes());
++        core.run_until(Instant::from_ps((core.cycles().get() + 1) * 6250));
++        if halted_at(core).is_some() {
++            return std::fs::write(&*path, pcs).map_err(|e| format!("{path}: {e}"));
++        }
++    }
++}
++
+ /// Runs `core` to a stop other than `BKPT #1` and `#2`, through `window` after `BKPT #1`: its cycles and the
+ /// window's, and whether it ended at `BKPT #0`.
+ #[inline(never)]
+ fn run(core: &mut CortexM) -> Result<(u64, u64, bool), String> {
+     let mut start = 0;
+     let mut end = 0;
+-    core.run_until(BOUND);
++    let mut pcs = std::env::args().nth(3).map(|path| (path, Vec::new()));
++    match &mut pcs {
++        Some(pcs) => traced(core, pcs)?,
++        None => {
++            core.run_until(BOUND);
++        }
++    }
+     loop {
+         let at = halted_at(core);
+         match at {
+@@ -90,7 +107,9 @@ fn run(core: &mut CortexM) -> Result<(u64, u64, bool), String> {
+         }
+         core.resume(core.state().pc + 2)
+             .map_err(|e| e.to_string())?;
+-        if at == Some(1) {
++        if let Some(pcs) = &mut pcs {
++            traced(core, pcs)?;
++        } else if at == Some(1) {
+             window(core);
+         } else {
+             core.run_until(BOUND);
+@@ -157,7 +176,7 @@ fn main() -> ExitCode {
+         .collect::<Vec<_>>()
+         .as_slice()
+     {
+-        [_, elf, map] => profile(elf, map),
++        [_, elf, map] | [_, elf, map, _] => profile(elf, map),
+         _ => Err(USAGE.to_owned()),
+     };
+     match result {
