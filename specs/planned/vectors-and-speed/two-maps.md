@@ -27,10 +27,10 @@ and system time before and after, and `./x gate` passes.
   - AMD flushes the lines a store hits and checks the instructions in flight by the physical address, "no special
     action" by software needed (24593 rev. 3.46, October 2026, §7.6.1, p. 208); `CPUID` serializes (§7.6.4).
 - **Threads:** `Translator` is neither `Send` nor `Sync` (`Context` holds raw pointers, no `unsafe impl`); a later
-  `Send` re-arms the flag. A migration in a system call between runs returns by `SYSRET`, which doesn't serialize, so
-  each run's start arms the flag and its first entry runs the `CPUID` (the human). Within a run, strace on
-  the profile example shows no system call after the first entry, only the `mmap`s of `BlockOut::new` (3 or 4)
-  before the first run's; a buffer that grew in a compile would be followed by that compile's write, which arms the flag. A
+  `Send` re-arms the flag. A migration in a system call between runs returns by `SYSRET`, which doesn't serialize,
+  so each run's start arms the flag and its first entry runs the `CPUID` (the human). Within a run, strace on the
+  profile example shows no system call after the first entry, only the `mmap`s of `BlockOut::new` (3 or 4) before
+  the first run's; a buffer that grew in a compile would be followed by that compile's write, which arms the flag. A
   migration by an interrupt or a fault returns by `IRET`, which serializes (SDM 325462-093, vol. 3A §11.3), except
   where FRED returns by `ERETU` ("Risks").
 
