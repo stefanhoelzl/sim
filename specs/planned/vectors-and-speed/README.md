@@ -213,3 +213,8 @@ instructions per benchmark, measured on `re-write` with features 11, 3, and 12, 
   disagree on every case) now, and feature 4 decides those three (the human, 2026-11-30).
 - Feature 12, after its diff read: the block's cold paths are an `arrayvec::ArrayVec`, a new dependency, in place of
   a hand-written bounded list over an array set to None at every block (the human, 2026-11-30).
+- Feature 4: BKPT's vectors store DDI0553's HardFault by a rule of the generator, Unicorn's breakpoint recorded as a
+  disagreement and queued for capture; WFE and WFI get vectors where both oracles can make them complete (the human,
+  2026-11-30).
+- Feature 6 is a spike first: today, narrow `u8` fields, the packed flags, and both, measured in instructions and
+  cycles; the human decides from its report what becomes product code (the human, 2026-11-30).

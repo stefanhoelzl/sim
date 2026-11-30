@@ -1,6 +1,6 @@
 # Feature 4: vectors for the last three instructions
 
-Status: draft, for the human. Milestone: [vectors-and-speed](README.md). Backlog: `A-vectors-hints`.
+Status: agreed by the human (2026-11-30), BKPT by rule (a). Milestone: [vectors-and-speed](README.md). Backlog: `A-vectors-hints`.
 
 ## Goal
 Feature 3's generator gave every described instruction vectors but three, which `WITHOUT_VECTORS`
@@ -33,8 +33,7 @@ each oracle does before writing the generator's change.
 1. **BKPT:** (a) store QEMU's outcome, a HardFault, which DDI0553 gives with halting debug and DebugMonitor off
    [DDI0553 §B13.4.1] and which the core model takes (sim-model-cortex-m/src/lib.rs:258-259), as a rule of the
    generator naming BKPT, Unicorn's breakpoint recorded as a disagreement and queued for capture; or (b) keep BKPT
-   exempt, with its reason and the core model's unit tests of BKPT. The lead recommends (a): it is one rule with a
-   citation, and the vectors then check that BKPT ends the block where the core model resolves it.
+   exempt, with its reason and the core model's unit tests of BKPT. The human chose (a) (2026-11-30).
 2. **WFI and WFE** stay exempt, each with its reason, where the try shows an oracle can't make them run on.
 
 ## Public API

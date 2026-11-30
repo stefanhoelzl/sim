@@ -1,6 +1,6 @@
 # Feature 6: the state's field types and the packed flags, measured
 
-Status: draft, for the human. Milestone: [vectors-and-speed](README.md). Backlog: `A-state-field-types`. A spike
+Status: agreed by the human (2026-11-30), a spike first. Milestone: [vectors-and-speed](README.md). Backlog: `A-state-field-types`. A spike
 first: throwaway code on a study branch and a report; the human decides from it what becomes product code.
 
 ## Goal
