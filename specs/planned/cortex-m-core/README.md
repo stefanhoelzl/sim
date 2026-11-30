@@ -1,7 +1,8 @@
 # Milestone: a Cortex-M core that runs the compute benchmarks at 160 MHz
 
-Status: done (R66, R68, R70); the human merges it into `main`. Takes the CoreMark milestone of the rebuild's plan (R30, R32)
-and every item of the coremark backlog (`13e771fc7:specs/backlog/coremark.md`), each named at its feature below.
+Status: done (R66, R68, R70); merged into `main` with the handler-tier milestone (92377640c). Takes the CoreMark
+milestone of the rebuild's plan (R30, R32) and every item of the coremark backlog
+(`13e771fc7:specs/backlog/coremark.md`), each named at its feature below.
 
 ## Goal
 A test runs CoreMark's ELF on a Cortex-M33 clocked at 160 MHz in the time model, with flash and SRAM, to its end;
