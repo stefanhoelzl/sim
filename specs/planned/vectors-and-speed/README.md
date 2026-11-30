@@ -171,6 +171,7 @@ the whole drop is 4.1 %. The speed baseline's host instructions per benchmark, b
   arena's most blocks, in place of the reserved `HashMap`, whose 0xFF empty markers cost a 2 MiB memset (about 2.1 M
   host instructions) at every translator's start (the human, 2026-11-30).
 - Feature 3, after its diff read: the two STREX/STLEX alignment overrides whose vectors start with FAULTMASK 1 (a
-  lockup) get replacement cases with FAULTMASK 0; WITHOUT_VECTORS shrinks to WFI and WFE now (the human, 2026-11-30).
+  lockup) get replacement cases with FAULTMASK 0; WITHOUT_VECTORS shrinks to WFI, WFE, and BKPT (whose oracles
+  disagree on every case) now, and feature 4 decides those three (the human, 2026-11-30).
 - Feature 12, after its diff read: the block's cold paths are an `arrayvec::ArrayVec`, a new dependency, in place of
   a hand-written bounded list over an array set to None at every block (the human, 2026-11-30).
