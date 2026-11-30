@@ -4,12 +4,12 @@ Status: agreed by the human (2026-11-30); the design read's seven findings folde
 the human. Milestone: [vectors-and-speed](README.md).
 
 ## Goal
-Compiling a block costs about 20 000 host instructions, 20.5 % of a whole run over all 20 benchmarks, and 2 533 684
-host instructions of CoreMark's bench window (47 % of its compiling and dispatch) are the allocator, `memcpy`, and
-`Vec` growth (feature 5's report). Done when compiling a block allocates nothing once the translator is warm, those
-instructions in CoreMark's window are gone but for the copy into the arena, compiling joins the hot paths of the
-coding guidelines' "Runtime hygiene" (coding-guidelines.md:144-147) with its test, and `./x gate` passes with the
-speed check's counts lower (a new baseline, the change per benchmark in the milestone file).
+Compiling a block costs about 20 000 host instructions, 20.5 % of a whole run over all 20 benchmarks, and 2 533 684 host
+instructions of CoreMark's bench window (47 % of its compiling and dispatch) are the allocator, `memcpy`, and `Vec`
+growth (feature 5's report). Done when compiling a block allocates nothing once the translator is warm, nor does the
+rest of a run (below), those instructions in CoreMark's window are gone but for the copy into the arena, compiling joins
+the hot paths of the coding guidelines' "Runtime hygiene" (coding-guidelines.md:144-147) with its test, and `./x gate`
+passes with the speed check's counts lower (a new baseline, the change per benchmark in the milestone file).
 
 ## Every allocation on the compile path, and its end
 - **The box per instruction** (sim-macros/src/instruction.rs:198, sim/src/desc/translation.rs:19,
@@ -41,6 +41,10 @@ speed check's counts lower (a new baseline, the change per benchmark in the mile
   tests/unit/main.rs:627) does: after a small warm-up block, blocks with a slow call, an IT or conditional block, a
   cold load and store, and a block of the cap, all below the cache's reserve.
 - A block compiled into a `BlockOut` that has just compiled another gives the same bytes as in a fresh one.
+- The rest of a run allocates nothing either, each by the same measure after a warm-up: `CortexM::run_until` with
+  its stops, resumes, and breakpoints; a slow-path load and store (`slow_load`, `slow_store`, and the address
+  space's lookup behind them); a run that ends in a fault and one that raises. Where one allocates, this feature
+  removes it (the human, 2026-11-30).
 - The ISA vectors, the stored benchmark cycles, and slicing unchanged; the speed check's counts lower; overhead.py's
   compiling phase measured again, the allocator's share named.
 
