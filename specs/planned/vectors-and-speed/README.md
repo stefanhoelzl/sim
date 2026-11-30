@@ -31,10 +31,10 @@ Done when:
 | # | Feature | Backlog item | Status |
 |---|---|---|---|
 | 1 | [The test layers' names](layer-names.md) | (the human, 2026-11-30) | |
-| 2 | The mutation run's job count from the machine | `A-mutants-jobs` | |
+| 2 | [The mutation run's job count from the machine](mutants-jobs.md) | `A-mutants-jobs` | |
 | 3 | The rebuild's vector generator, every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
-| 5 | The translator's overhead, profiled (no change) | `A-translator-overhead` | |
+| 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | |
 | 6 | Typed fields of the core state | `A-state-field-types` | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
@@ -57,3 +57,8 @@ human decides any change the profile suggests.
 - Other authors' tests whose names or comments the rename changes: the author drafts the edits uncommitted, the lead
   commits them, and the diff read checks that only names and comments changed (the human, 2026-11-30).
 - Feature 5 only profiles; the human decides what changes from its report (2026-11-30).
+- Feature 2: `jobs = max(1, min(cores / 2, available memory / 6 GiB))`, read at the run's start (the human,
+  2026-11-30).
+- Feature 5: a `#[doc(hidden)]` engine function lists each block's code range and guest pc for the profile's block
+  map (the human, 2026-11-30).
+- Features 2 and 5 run beside feature 1; feature 3 starts after feature 1 lands (the human, 2026-11-30).

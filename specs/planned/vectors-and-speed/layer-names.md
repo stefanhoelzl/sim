@@ -48,7 +48,8 @@ module doc names the new section. No gate class, filter, coverage rule, or tool 
 - The git grep over the live files finds only these named uses, which aren't test layers: cachegrind's L1 cache
   (specs/planned/benchmarks.md:13), the table columns L0, L4, L12 of specs/planned/memory-access/spikes/
   e2-slowpath.md:45, 96-97, `L1_COMMIT`, `L1_PATHS` in `x`, extractor B's question ID `OPEN-L1` (gpdma/conflicts.md:44,
-  gpdma/spec.md:288), and this note, the rename's record. "Renode L5" (extractor.md:24) becomes "Renode's STM32L5
+  gpdma/spec.md:288), this note, the rename's record, and the
+  milestone's Decisions section, a decision record. "Renode L5" (extractor.md:24) becomes "Renode's STM32L5
   models".
 - No file quotes an old section title of testing.md.
 - `./x gate` passes: the link check and vale over the edited docs, and the tests under the renamed target.
