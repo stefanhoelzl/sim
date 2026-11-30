@@ -15,11 +15,14 @@ use std::process::ExitCode;
 use sim::elf::Image;
 use sim::memory::{Align, Width};
 use sim::time::Instant;
+use sim_model_cortex_m::CortexM;
 use sim_model_cortex_m::testing::cpu_only;
-use sim_model_cortex_m::{CortexM, StopReason};
 
-/// `BKPT #imm8` [DDI0553 rB.z §C2.4.25 p.579]: 0xBE00 | imm8.
-const BKPT: u32 = 0xBE00;
+#[path = "shared/halt.rs"]
+mod halt;
+
+use halt::halted_at;
+
 /// The bound of the whole run: far beyond any benchmark; the harness's timeout ends a run that hangs.
 const BOUND: Instant = Instant::from_ps(u64::MAX / 2);
 
@@ -42,16 +45,8 @@ impl Harness {
 
 /// The stop byte of the core's stop: `0`, `1`, `2` at a halt on `BKPT #0` to `#2`, else `f`.
 fn stop_byte(core: &CortexM) -> u8 {
-    let halted = core
-        .stop()
-        .is_some_and(|stop| stop.reason == StopReason::Halted);
-    let insn = core
-        .address_space()
-        .read(core.state().pc, Width::W16, Align::Natural);
-    match insn {
-        Ok(insn) if halted && insn & 0xFF00 == BKPT && insn & 0xFF <= 2 => {
-            b"012"[(insn & 0xFF) as usize]
-        }
+    match halted_at(core) {
+        Some(imm) if imm <= 2 => b"012"[imm as usize],
         _ => b'f',
     }
 }

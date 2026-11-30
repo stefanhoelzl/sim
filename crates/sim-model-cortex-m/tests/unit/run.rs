@@ -6,7 +6,9 @@
 use sim::memory::{AccessKind, Fault, FaultKind};
 use sim::time::{CycleAt, Instant};
 
+use sim_engine::__private::blocks;
 use sim_isa_armv8m::Exception;
+use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, Stop, StopReason};
 
 use crate::{BKPT, ENTRY, PS_PER_CYCLE, STACK, at, core, core_with};
@@ -61,6 +63,16 @@ fn a_run_after_an_overshoot_goes_on_from_the_boundary_it_reached() {
     assert_eq!(core.run_until(at(13)), at(13));
     assert_eq!(core.stop(), Some(stop(StopReason::Halted, 13)));
     assert_eq!(core.state().r[0], 2);
+}
+
+/// The translator the profile reads is the one that ran the core: it holds `OVERSHOOT`'s three blocks, compiled in
+/// the order they ran.
+#[test]
+fn the_core_s_translator_holds_the_blocks_it_ran() {
+    let mut core = core(&OVERSHOOT);
+    run(&mut core);
+    let pcs: Vec<u32> = blocks(translator(&core)).iter().map(|b| b.pc).collect();
+    assert_eq!(pcs, [ENTRY, ENTRY + 4, ENTRY + 8]);
 }
 
 /// A sync with the core running and no exception goes on, here the sync after CPSIE [DDI0553 rB.z §C2.4.43 p.606]

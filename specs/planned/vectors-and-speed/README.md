@@ -1,8 +1,8 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1 and 2 done, feature 5 in progress. Builds on
-[handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
-there are no standing permissions.
+Status: agreed by the human (2026-11-30); features 1, 2, and 5 done, feature 3 in progress; the human decides what
+changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides each design
+note's public API and architecture choices; there are no standing permissions.
 
 ## Goal
 The rebuild generates its own ISA vectors, the legacy `l1` tool goes, and the hints get vectors. The translator's
@@ -36,7 +36,7 @@ Done when:
 | 2 | [The mutation run's job count from the machine](mutants-jobs.md) | `A-mutants-jobs` | done |
 | 3 | [The rebuild's vector generator](vector-generator.md), every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
-| 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | |
+| 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | done |
 | 6 | Typed fields of the core state | `A-state-field-types` | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
@@ -49,6 +49,10 @@ the agents' time includes theirs): lead 0.3 h wall clock; one author and its des
 Feature 2, in the same window and after it to 2026-11-30 12:10 UTC: one author and its two reads. `./x gate` 44 s. The
 job count `max(1, min(cores / 2, (available memory - the host's share) / 3 GiB))`, each job's test threads capped,
 a 150 s build timeout; the host's share in tools/gate/host.py.
+Feature 5, beside features 1 and 2 to 2026-11-30 13:40 UTC: one author, its two reads, one fix round. `./x gate` 43 s,
+the speed unchanged. The report is [overhead/README.md](overhead/README.md): 3.84 host instructions per guest cycle
+in the bench window over all 20 benchmarks, 61 % of the generated code overhead (region checks 21.1 %, flag stores
+13.5 %, budget checks 8.8 %), compiling 20.5 % of a whole run at about 20 000 host instructions a block.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the

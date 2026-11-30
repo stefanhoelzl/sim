@@ -56,6 +56,11 @@ impl Arena {
         self.buffer.as_ptr().wrapping_add(offset)
     }
 
+    /// The bytes from the arena's start to the end of the code last placed.
+    pub(crate) fn code(&self) -> &[u8] {
+        &self.buffer
+    }
+
     /// The host address the next code goes to.
     pub(crate) fn next(&self) -> usize {
         self.base() + self.used

@@ -29,5 +29,10 @@ object = { workspace = true, features = ["write_std"] }
 name = "bench"
 required-features = ["testing"]
 
+# The run of the translator's profile (specs/planned/vectors-and-speed/overhead-profile.md) on the CPU-only machine.
+[[example]]
+name = "profile"
+required-features = ["testing"]
+
 [lints]
 workspace = true

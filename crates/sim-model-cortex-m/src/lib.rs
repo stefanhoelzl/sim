@@ -12,6 +12,21 @@ pub mod costs;
 pub mod testing;
 pub mod unpredictable;
 
+/// What only the profile uses (specs/planned/vectors-and-speed/overhead-profile.md, "Public API").
+#[doc(hidden)]
+pub mod __private {
+    use sim_engine::Translator;
+    use sim_isa_armv8m::Armv8m;
+
+    use crate::CortexM;
+
+    /// The translator that runs `core`: the profile's seam to its block map.
+    #[must_use]
+    pub const fn translator(core: &CortexM) -> &Translator<Armv8m> {
+        &core.translator
+    }
+}
+
 use sim::memory::{AddressSpace, Fault};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd};

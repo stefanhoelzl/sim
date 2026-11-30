@@ -22,11 +22,13 @@ mod conditions;
 mod edges;
 
 use core::num::NonZeroUsize;
+use core::ops::Range;
+use std::os::unix::fs::FileExt;
 
 use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
 use sim::time::{CycleAt, Cycles1};
 use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::__private::{Stats, code_range, require_bmi2, stats, with_arena};
+use sim_engine::__private::{Stats, blocks, code_range, require_bmi2, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Resolution, Resolutions,
@@ -561,6 +563,64 @@ fn the_code_is_executable_and_never_writable_while_it_runs() {
     let mut core = core(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
     assert_eq!(permissions(code_range(&translator).start), "r-xp");
+}
+
+/// The bytes of this process at the host addresses `range`, read through `/proc/self/mem`, not through the
+/// translator.
+fn host_bytes(range: Range<usize>) -> Vec<u8> {
+    let mem = std::fs::File::open("/proc/self/mem").unwrap();
+    let mut bytes = vec![0; range.len()];
+    mem.read_exact_at(&mut bytes, range.start as u64).unwrap();
+    bytes
+}
+
+/// `CALL_LOOP`'s first loop compiles BL's block at `CODE`, then `f` at `CODE + 6` (BL's unchained exit), then B's
+/// at `CODE + 4` (the BX's miss); with no flush the arena holds them in that order, after the stubs. The map lists
+/// each with the range from its start to the next one's, the last to the end of the code, and the bytes there.
+#[test]
+fn the_block_map_lists_each_cached_block_in_the_arena_s_order_with_its_bytes() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&CALL_LOOP, &[]);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
+    let map = blocks(&translator);
+    let pcs: Vec<u32> = map.iter().map(|b| b.pc).collect();
+    assert_eq!(pcs, [CODE, CODE + 6, CODE + 4]);
+    assert_eq!(stats(&translator).blocks, 3);
+    let arena = code_range(&translator);
+    for pair in map.windows(2) {
+        assert_eq!(pair[0].range.end, pair[1].range.start, "{map:x?}");
+    }
+    for block in &map {
+        let range = block.range.clone();
+        assert!(
+            arena.start < range.start && range.start < range.end && range.end <= arena.end,
+            "{range:x?}"
+        );
+        assert_eq!(block.code, host_bytes(range), "{:#x}", block.pc);
+    }
+}
+
+/// Each core runs the program's first block, at `CODE`, to its `B .`. After the flush of the second core's region
+/// layout, the cache holds only the block compiled since: the map lists that one, at the arena's first byte after
+/// the stubs, where the flushed block was.
+#[test]
+fn the_block_map_after_a_flush_lists_only_the_blocks_compiled_since() {
+    let program = [0x2001, 0x2102, 0x2203, B_SELF];
+    let mut translator = Translator::new().unwrap();
+    let mut first = core(&program, &[]);
+    assert_eq!(run(&mut translator, &mut first, 1), RunEnd::BudgetSpent);
+    let before = blocks(&translator);
+    let mut second = core(&program, &[]);
+    second.address_space = memory(&program, 2 * RAM_SIZE, &[]);
+    assert_eq!(run(&mut translator, &mut second, 1), RunEnd::BudgetSpent);
+    let after = blocks(&translator);
+    assert_eq!(stats(&translator).flushes, 1);
+    assert_eq!((before.len(), after.len()), (1, 1));
+    assert_eq!(
+        (after[0].pc, after[0].range.start),
+        (CODE, before[0].range.start)
+    );
+    assert_eq!(after[0].code, host_bytes(after[0].range.clone()));
 }
 
 #[test]

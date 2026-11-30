@@ -1,0 +1,435 @@
+# nsichneu: the ten hottest blocks of the bench window
+
+## 1. pc 0x800037a: 51,666 host instructions (0.3 % of the generated code), 1,230 entries, 42.0 per entry, 6 guest instructions
+
+Shares: region checks 38.1 %, guest work 23.8 %, access moves 19.0 %, flag stores 9.5 %, budget checks 7.1 %, exits 2.4 %
+
+```text
+800037a: str r5, [r2, #0]
+800037c: str r4, [r2, #4]
+800037e: str.w lr, [r3]
+8000382: ldr r0, [r2, #0]
+8000384: cmp r0, #2
+8000386: ble.n 8000398 <benchmark_body.isra.0+0x34>
+```
+
+```text
+     1,230  4db2640  mov    eax,r8d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,230  4db2643  lea    eax,[r8+riz*1+0x0]                        guest work/lea
+     1,230  4db264b  mov    edx,r11d                                  access moves/mov eax|edx,r32 before an access
+     1,230  4db264e  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,230  4db2654  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,230  4db265a  ja     0x4db2763                                 region checks/ja
+     1,230  4db2660  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,230  4db2667  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,230  4db266a  mov    eax,r8d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,230  4db266d  lea    eax,[r8+riz*1+0x4]                        guest work/lea
+     1,230  4db2675  mov    edx,r10d                                  access moves/mov eax|edx,r32 before an access
+     1,230  4db2678  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,230  4db267e  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,230  4db2684  ja     0x4db27a3                                 region checks/ja
+     1,230  4db268a  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,230  4db2691  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,230  4db2694  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,230  4db2697  lea    eax,[r9+riz*1+0x0]                        guest work/lea
+     1,230  4db269f  mov    edx,r13d                                  access moves/mov eax|edx,r32 before an access
+     1,230  4db26a2  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,230  4db26a8  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,230  4db26ae  ja     0x4db27e3                                 region checks/ja
+     1,230  4db26b4  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,230  4db26bb  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,230  4db26be  mov    eax,r8d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,230  4db26c1  lea    eax,[r8+riz*1+0x0]                        guest work/lea
+     1,230  4db26c9  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,230  4db26cf  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,230  4db26d5  ja     0x4db2823                                 region checks/ja
+     1,230  4db26db  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,230  4db26e2  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,230  4db26e5  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,230  4db26e8  rex cmp esi,0x2                                  guest work/cmp
+     1,230  4db26ef  jg     0x4db272c                                 guest work/jg
+     1,230  4db272c  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,230  4db2734  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,230  4db273c  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,230  4db2744  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,230  4db274c  mov    ecx,0xa                                   budget checks/mov ecx, cycles
+     1,230  4db2751  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,230  4db2758  js     0x4db28d4                                 budget checks/js stop
+     1,230  4db275e  jmp    0x4d58de0                                 exits/jmp to the next block (chained)
+         1  4db28f6  mov    DWORD PTR [r15+0x8],0x8000388             exits/mov [r15+pc|reason|patch]
+         1  4db2901  lea    rax,[rip+0xfffffffffffffe5b]              exits/lea rax,[after the jump]
+         1  4db2908  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4db290f  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4db291a  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4db2924  jmp    rcx                                       exits/jmp rcx
+(135 instructions not executed: cold paths and padding)
+```
+
+## 2. pc 0x8000ea8: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000ea8: ldr r6, [r3, #56]
+8000eaa: ldr r0, [r3, #52]
+8000eac: cmp r6, r0
+8000eae: bge.n 8000e5a <benchmark_body.isra.0+0xaf6>
+```
+
+```text
+     1,231  4db1b30  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db1b33  lea    eax,[r9+riz*1+0x38]                       guest work/lea
+     1,231  4db1b3b  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db1b41  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db1b47  ja     0x4db1bfb                                 region checks/ja
+     1,231  4db1b4d  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db1b54  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db1b57  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4db1b5a  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db1b5d  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4db1b65  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db1b6b  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db1b71  ja     0x4db1c5a                                 region checks/ja
+     1,231  4db1b77  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db1b7e  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db1b81  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4db1b84  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4db1b87  jl     0x4db1bc4                                 guest work/jl
+     1,231  4db1b8d  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1b95  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1b9d  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1ba5  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1bad  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     1,231  4db1bb2  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4db1bb9  js     0x4db1cb9                                 budget checks/js stop
+     1,231  4db1bbf  jmp    0x4db1dc0                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```
+
+## 3. pc 0x8000ea0: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000ea0: ldr r6, [r3, #52]
+8000ea2: ldr r0, [r3, #44]
+8000ea4: cmp r6, r0
+8000ea6: bne.n 8000e5a <benchmark_body.isra.0+0xaf6>
+```
+
+```text
+     1,231  4db18a0  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db18a3  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4db18ab  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db18b1  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db18b7  ja     0x4db196b                                 region checks/ja
+     1,231  4db18bd  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db18c4  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db18c7  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4db18ca  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db18cd  lea    eax,[r9+riz*1+0x2c]                       guest work/lea
+     1,231  4db18d5  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db18db  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db18e1  ja     0x4db19ca                                 region checks/ja
+     1,231  4db18e7  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db18ee  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db18f1  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4db18f4  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4db18f7  je     0x4db1934                                 guest work/je
+     1,231  4db1934  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db193c  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1944  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db194c  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1954  mov    ecx,0x6                                   budget checks/mov ecx, cycles
+     1,231  4db1959  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4db1960  js     0x4db1a7b                                 budget checks/js stop
+     1,231  4db1966  jmp    0x4db1b30                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```
+
+## 4. pc 0x8000e52: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000e52: ldr r6, [r3, #52]
+8000e54: ldr r0, [r3, #48]
+8000e56: cmp r6, r0
+8000e58: beq.n 8000ea0 <benchmark_body.isra.0+0xb3c>
+```
+
+```text
+     1,231  4db1610  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db1613  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4db161b  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db1621  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db1627  ja     0x4db16db                                 region checks/ja
+     1,231  4db162d  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db1634  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db1637  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4db163a  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db163d  lea    eax,[r9+riz*1+0x30]                       guest work/lea
+     1,231  4db1645  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db164b  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db1651  ja     0x4db173a                                 region checks/ja
+     1,231  4db1657  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db165e  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db1661  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4db1664  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4db1667  jne    0x4db16a4                                 guest work/jne
+     1,231  4db166d  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1675  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db167d  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1685  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db168d  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     1,231  4db1692  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4db1699  js     0x4db1799                                 budget checks/js stop
+     1,231  4db169f  jmp    0x4db18a0                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```
+
+## 5. pc 0x8000e6c: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000e6c: ldr r6, [r3, #56]
+8000e6e: ldr r0, [r3, #52]
+8000e70: cmp r6, r0
+8000e72: bge.n 8000e46 <benchmark_body.isra.0+0xae2>
+```
+
+```text
+     1,231  4db0fc0  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db0fc3  lea    eax,[r9+riz*1+0x38]                       guest work/lea
+     1,231  4db0fcb  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db0fd1  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db0fd7  ja     0x4db108b                                 region checks/ja
+     1,231  4db0fdd  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db0fe4  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db0fe7  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4db0fea  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db0fed  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4db0ff5  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db0ffb  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db1001  ja     0x4db10ea                                 region checks/ja
+     1,231  4db1007  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db100e  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db1011  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4db1014  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4db1017  jl     0x4db1054                                 guest work/jl
+     1,231  4db101d  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1025  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db102d  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db1035  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db103d  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     1,231  4db1042  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4db1049  js     0x4db1149                                 budget checks/js stop
+     1,231  4db104f  jmp    0x4db1250                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```
+
+## 6. pc 0x8000e64: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000e64: ldr r6, [r3, #52]
+8000e66: ldr r0, [r3, #40]
+8000e68: cmp r6, r0
+8000e6a: bne.n 8000e46 <benchmark_body.isra.0+0xae2>
+```
+
+```text
+     1,231  4db0d30  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db0d33  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4db0d3b  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db0d41  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db0d47  ja     0x4db0dfb                                 region checks/ja
+     1,231  4db0d4d  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db0d54  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db0d57  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4db0d5a  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db0d5d  lea    eax,[r9+riz*1+0x28]                       guest work/lea
+     1,231  4db0d65  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db0d6b  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db0d71  ja     0x4db0e5a                                 region checks/ja
+     1,231  4db0d77  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db0d7e  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db0d81  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4db0d84  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4db0d87  je     0x4db0dc4                                 guest work/je
+     1,231  4db0dc4  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0dcc  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0dd4  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0ddc  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0de4  mov    ecx,0x6                                   budget checks/mov ecx, cycles
+     1,231  4db0de9  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4db0df0  js     0x4db0f0b                                 budget checks/js stop
+     1,231  4db0df6  jmp    0x4db0fc0                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```
+
+## 7. pc 0x8000e3e: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000e3e: ldr r6, [r3, #52]
+8000e40: ldr r0, [r3, #48]
+8000e42: cmp r6, r0
+8000e44: beq.n 8000e64 <benchmark_body.isra.0+0xb00>
+```
+
+```text
+     1,231  4db0aa0  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db0aa3  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4db0aab  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db0ab1  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db0ab7  ja     0x4db0b6b                                 region checks/ja
+     1,231  4db0abd  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db0ac4  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db0ac7  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4db0aca  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db0acd  lea    eax,[r9+riz*1+0x30]                       guest work/lea
+     1,231  4db0ad5  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db0adb  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db0ae1  ja     0x4db0bca                                 region checks/ja
+     1,231  4db0ae7  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db0aee  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db0af1  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4db0af4  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4db0af7  jne    0x4db0b34                                 guest work/jne
+     1,231  4db0afd  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0b05  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0b0d  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0b15  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0b1d  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     1,231  4db0b22  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4db0b29  js     0x4db0c29                                 budget checks/js stop
+     1,231  4db0b2f  jmp    0x4db0d30                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```
+
+## 8. pc 0x8000f9e: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000f9e: ldr r6, [r3, #56]
+8000fa0: ldr r0, [r3, #52]
+8000fa2: cmp r6, r0
+8000fa4: bge.w 8000e32 <benchmark_body.isra.0+0xace>
+```
+
+```text
+     1,231  4db0450  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db0453  lea    eax,[r9+riz*1+0x38]                       guest work/lea
+     1,231  4db045b  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db0461  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db0467  ja     0x4db051b                                 region checks/ja
+     1,231  4db046d  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db0474  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db0477  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4db047a  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db047d  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4db0485  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db048b  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db0491  ja     0x4db057a                                 region checks/ja
+     1,231  4db0497  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db049e  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db04a1  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4db04a4  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4db04a7  jl     0x4db04e4                                 guest work/jl
+     1,231  4db04ad  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db04b5  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db04bd  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db04c5  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db04cd  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     1,231  4db04d2  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4db04d9  js     0x4db05d9                                 budget checks/js stop
+     1,231  4db04df  jmp    0x4db06e0                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```
+
+## 9. pc 0x8000f94: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000f94: ldr r6, [r3, #52]
+8000f96: ldr r0, [r3, #48]
+8000f98: cmp r6, r0
+8000f9a: bne.w 8000e32 <benchmark_body.isra.0+0xace>
+```
+
+```text
+     1,231  4db01c0  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db01c3  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4db01cb  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db01d1  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db01d7  ja     0x4db028b                                 region checks/ja
+     1,231  4db01dd  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db01e4  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db01e7  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4db01ea  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4db01ed  lea    eax,[r9+riz*1+0x30]                       guest work/lea
+     1,231  4db01f5  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4db01fb  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4db0201  ja     0x4db02ea                                 region checks/ja
+     1,231  4db0207  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4db020e  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4db0211  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4db0214  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4db0217  je     0x4db0254                                 guest work/je
+     1,231  4db0254  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db025c  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0264  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db026c  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4db0274  mov    ecx,0x6                                   budget checks/mov ecx, cycles
+     1,231  4db0279  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4db0280  js     0x4db039b                                 budget checks/js stop
+     1,231  4db0286  jmp    0x4db0450                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```
+
+## 10. pc 0x8000e28: 32,006 host instructions (0.2 % of the generated code), 1,231 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000e28: ldr r6, [r3, #52]
+8000e2a: ldr r0, [r3, #44]
+8000e2c: cmp r6, r0
+8000e2e: beq.w 8000f94 <benchmark_body.isra.0+0xc30>
+```
+
+```text
+     1,231  4daff30  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4daff33  lea    eax,[r9+riz*1+0x34]                       guest work/lea
+     1,231  4daff3b  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4daff41  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4daff47  ja     0x4dafffb                                 region checks/ja
+     1,231  4daff4d  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4daff54  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4daff57  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,231  4daff5a  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+     1,231  4daff5d  lea    eax,[r9+riz*1+0x2c]                       guest work/lea
+     1,231  4daff65  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,231  4daff6b  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,231  4daff71  ja     0x4db005a                                 region checks/ja
+     1,231  4daff77  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,231  4daff7e  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,231  4daff81  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,231  4daff84  rex cmp ebx,esi                                  guest work/cmp
+     1,231  4daff87  jne    0x4daffc4                                 guest work/jne
+     1,231  4daff8d  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4daff95  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4daff9d  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4daffa5  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     1,231  4daffad  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     1,231  4daffb2  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,231  4daffb9  js     0x4db00b9                                 budget checks/js stop
+     1,231  4daffbf  jmp    0x4db01c0                                 exits/jmp to the next block (chained)
+(95 instructions not executed: cold paths and padding)
+```

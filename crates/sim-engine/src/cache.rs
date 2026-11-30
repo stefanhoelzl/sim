@@ -2,8 +2,9 @@
 
 #![expect(
     clippy::disallowed_types,
-    reason = "the map is looked up by key only, never iterated (Debug shows its length), so its order can't reach a \
-              run; the key is only Hash. Its hasher has a fixed seed, so a run's host work repeats (the speed check's \
+    reason = "a run looks the map up by key only; it is iterated only by the profile's block map \
+              (sim_engine::__private::blocks), sorted, and Debug shows its length, so its order can't reach a run; \
+              the key is only Hash. Its hasher has a fixed seed, so a run's host work repeats (the speed check's \
               instruction counts)"
 )]
 
@@ -51,6 +52,11 @@ impl<K: Copy + Eq + Hash, T> TranslationCache<K, T> {
     /// Forgets every translation.
     pub(crate) fn clear(&mut self) {
         self.map.clear();
+    }
+
+    /// Each key and its translation, in the map's order, which its one caller sorts away.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&K, &T)> {
+        self.map.iter()
     }
 }
 

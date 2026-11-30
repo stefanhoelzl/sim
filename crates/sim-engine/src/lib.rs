@@ -58,7 +58,8 @@ use stubs::Stubs;
 /// The bytes of the default arena.
 const ARENA: usize = 64 << 20;
 
-/// What only the engine's tests use (translator.md, "Public API").
+/// What only the engine's tests and the translator's profile use (translator.md, "Public API";
+/// specs/planned/vectors-and-speed/overhead-profile.md).
 #[doc(hidden)]
 pub mod __private {
     use core::ops::Range;
@@ -101,6 +102,43 @@ pub mod __private {
     #[must_use]
     pub fn code_range<I: Translate>(translator: &Translator<I>) -> Range<usize> {
         translator.arena.base()..translator.arena.next()
+    }
+
+    /// A cached block: its code's host addresses, its guest pc, and a copy of its code bytes.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct BlockInfo {
+        /// The host addresses from the block's start to the next block's, the last block's to the end of the code.
+        pub range: Range<usize>,
+        /// The guest address of the block's first instruction.
+        pub pc: u32,
+        /// The bytes at `range`.
+        pub code: Vec<u8>,
+    }
+
+    /// Each block `translator` holds, sorted by address: the profile's block map.
+    #[must_use]
+    pub fn blocks<I: Translate>(translator: &Translator<I>) -> Vec<BlockInfo> {
+        let (base, code) = (translator.arena.base(), translator.arena.code());
+        let mut starts: Vec<(usize, u32)> = translator
+            .cache
+            .iter()
+            .map(|(key, &at)| (at, key.pc))
+            .collect();
+        starts.sort_unstable();
+        let ends = starts
+            .iter()
+            .skip(1)
+            .map(|&(at, _)| at)
+            .chain([base + code.len()]);
+        starts
+            .iter()
+            .zip(ends)
+            .map(|(&(start, pc), end)| BlockInfo {
+                range: start..end,
+                pc,
+                code: code[start - base..end - base].to_vec(),
+            })
+            .collect()
     }
 
     /// The check [`Translator::new`] makes of the host, which has BMI2 if `bmi2`: the generated code uses its

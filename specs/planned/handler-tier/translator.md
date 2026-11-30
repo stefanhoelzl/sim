@@ -58,7 +58,8 @@ Between the engine and an ISA (in `sim::exec`):
   `AssembleFlags`, `Assembler`: where `x86!` writes), `sim::desc::__private` (the lowering an `#[instruction]`
   generates), `sim_isa_armv8m::__private::with_block_cap(Armv8m, NonZeroUsize) -> Armv8m` (the cap seam), and
   `sim_engine::__private` (`Stats`, `with_arena(bytes)` for an arena of 1 MiB to below 2 GiB, `stats`,
-  `code_range`, `require_bmi2`).
+  `code_range`, `require_bmi2`). `sim_engine::__private` serves the translator's profile too: `blocks` and
+  `BlockInfo`, the block map ([overhead-profile.md](../vectors-and-speed/overhead-profile.md)).
 
 ## The Emitter (crate interface of `sim-isa-armv8m`)
 What feature 2 built, for the sixteen instructions:

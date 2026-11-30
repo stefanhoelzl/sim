@@ -1,0 +1,900 @@
+# coremark: the ten hottest blocks of the bench window
+
+## 1. pc 0x80006ac: 1,656,492 host instructions (10.5 % of the generated code), 59,160 entries, 28.0 per entry, 6 guest instructions
+
+Shares: guest work 28.6 %, region checks 28.6 %, access moves 14.3 %, flag stores 14.3 %, budget checks 10.7 %, exits 3.6 %
+
+```text
+80006ac: mov r4, r6
+80006ae: ldr r6, [r4, #0]
+80006b0: str r0, [r4, #0]
+80006b2: mov r0, r4
+80006b4: cmp r6, #0
+80006b6: bne.n 80006ac <core_bench_list+0x44>
+```
+
+```text
+    59,160  4d69790  mov    r10d,ebx                                  guest work/mov
+    59,160  4d69793  mov    eax,r10d                                  access moves/mov eax,r32 the next lea overwrites (dead)
+    59,160  4d69796  lea    eax,[r10+riz*1+0x0]                       guest work/lea
+    59,160  4d6979e  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    59,160  4d697a4  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    59,160  4d697aa  ja     0x4d69865                                 region checks/ja
+    59,160  4d697b0  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    59,160  4d697b7  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+    59,160  4d697ba  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+    59,160  4d697bd  mov    eax,r10d                                  access moves/mov eax,r32 the next lea overwrites (dead)
+    59,160  4d697c0  lea    eax,[r10+riz*1+0x0]                       guest work/lea
+    59,160  4d697c8  rex mov edx,esi                                  access moves/mov eax|edx,r32 before an access
+    59,160  4d697cb  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    59,160  4d697d1  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    59,160  4d697d7  ja     0x4d698c4                                 region checks/ja
+    59,160  4d697dd  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    59,160  4d697e4  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+    59,160  4d697e7  mov    esi,r10d                                  guest work/mov
+    59,160  4d697ea  rex cmp ebx,0x0                                  guest work/cmp
+    59,160  4d697f1  je     0x4d6982e                                 guest work/je
+    57,120  4d697f7  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+    57,120  4d697ff  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+    57,120  4d69807  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+    57,120  4d6980f  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+    57,120  4d69817  mov    ecx,0xa                                   budget checks/mov ecx, cycles
+    57,120  4d6981c  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+    57,120  4d69823  js     0x4d69904                                 budget checks/js stop
+    57,120  4d69829  jmp    0x4d69790                                 exits/jmp to the next block (chained)
+     2,040  4d6982e  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     2,040  4d69836  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     2,040  4d6983e  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     2,040  4d69846  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     2,040  4d6984e  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     2,040  4d69853  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     2,040  4d6985a  js     0x4d69956                                 budget checks/js stop
+     2,040  4d69860  jmp    0x4d69a10                                 exits/jmp to the next block (chained)
+         1  4d69926  mov    DWORD PTR [r15+0x8],0x80006ac             exits/mov [r15+pc|reason|patch]
+         1  4d69931  lea    rax,[rip+0xfffffffffffffef6]              exits/lea rax,[after the jump]
+         1  4d69938  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d6993f  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d6994a  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d69954  jmp    rcx                                       exits/jmp rcx
+         1  4d69978  mov    DWORD PTR [r15+0x8],0x80006b8             exits/mov [r15+pc|reason|patch]
+         1  4d69983  lea    rax,[rip+0xfffffffffffffedb]              exits/lea rax,[after the jump]
+         1  4d6998a  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d69991  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d6999c  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d699a6  jmp    rcx                                       exits/jmp rcx
+(67 instructions not executed: cold paths and padding)
+```
+
+## 2. pc 0x80010b6: 1,296,012 host instructions (8.2 % of the generated code), 25,920 entries, 50.0 per entry, 9 guest instructions
+
+Shares: guest work 52.0 %, region checks 16.0 %, R8-R12 loads 8.0 %, flag stores 8.0 %, R8-R12 stores 6.0 %, budget checks 6.0 %, exits 2.0 %, access moves 2.0 %
+
+```text
+80010b6: ldrh.w sl, [r9]
+80010ba: ldrsh.w r2, [r6], #2
+80010be: add.w r9, r9, r0, lsl #1
+80010c2: smulbb r2, sl, r2
+80010c6: cmp r4, r6
+80010c8: ubfx sl, r2, #2, #4
+80010cc: ubfx r2, r2, #5, #7
+80010d0: mla r1, r2, sl, r1
+80010d4: bne.n 80010b6 <matrix_mul_matrix_bitextract+0x2a>
+```
+
+```text
+    25,920  4d834d0  mov    eax,DWORD PTR [r14+0x24]                  R8-R12 loads/mov
+    25,920  4d834d7  rex lea eax,[rax+riz*1+0x0]                      guest work/lea
+    25,920  4d834df  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    25,920  4d834e5  cmp    ecx,0xbfffe                               region checks/cmp ecx,last
+    25,920  4d834eb  ja     0x4d8361a                                 region checks/ja
+    25,920  4d834f1  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    25,920  4d834f8  movzx  eax,WORD PTR [rdx+rcx*1]                  guest work/movzx
+    25,920  4d834fc  mov    DWORD PTR [r14+0x28],eax                  R8-R12 stores/mov [r14+r],r32
+    25,920  4d83503  rex mov eax,ebx                                  access moves/mov eax|edx,r32 before an access
+    25,920  4d83506  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    25,920  4d8350c  cmp    ecx,0xbfffe                               region checks/cmp ecx,last
+    25,920  4d83512  ja     0x4d8367a                                 region checks/ja
+    25,920  4d83518  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    25,920  4d8351f  movsx  eax,WORD PTR [rdx+rcx*1]                  guest work/movsx
+    25,920  4d83523  rex mov ecx,ebx                                  guest work/mov
+    25,920  4d83526  rex lea ecx,[rbx+riz*1+0x2]                      guest work/lea
+    25,920  4d8352e  rex mov ebx,ecx                                  guest work/mov
+    25,920  4d83531  mov    r8d,eax                                   guest work/mov
+    25,920  4d83534  rex mov eax,0x1                                  guest work/mov
+    25,920  4d8353a  shlx   eax,esi,eax                               guest work/shlx
+    25,920  4d8353f  mov    ecx,DWORD PTR [r14+0x24]                  R8-R12 loads/mov
+    25,920  4d83546  rex lea edx,[rcx+rax*1+0x0]                      guest work/lea
+    25,920  4d8354b  mov    DWORD PTR [r14+0x24],edx                  R8-R12 stores/mov [r14+r],r32
+    25,920  4d83552  mov    edx,DWORD PTR [r14+0x28]                  R8-R12 loads/mov
+    25,920  4d83559  rex movsx edx,dx                                 guest work/movsx
+    25,920  4d8355d  mov    eax,r8d                                   guest work/mov
+    25,920  4d83560  rex movsx eax,ax                                 guest work/movsx
+    25,920  4d83564  mulx   edx,eax,eax                               guest work/mulx
+    25,920  4d83569  mov    r8d,eax                                   guest work/mov
+    25,920  4d8356c  cmp    r10d,ebx                                  guest work/cmp
+    25,920  4d8356f  rex mov eax,0x3c                                 guest work/mov
+    25,920  4d83575  pext   eax,r8d,eax                               guest work/pext
+    25,920  4d8357a  mov    DWORD PTR [r14+0x28],eax                  R8-R12 stores/mov [r14+r],r32
+    25,920  4d83581  rex mov eax,0xfe0                                guest work/mov
+    25,920  4d83587  pext   eax,r8d,eax                               guest work/pext
+    25,920  4d8358c  mov    r8d,eax                                   guest work/mov
+    25,920  4d8358f  mov    edx,r8d                                   guest work/mov
+    25,920  4d83592  mov    eax,DWORD PTR [r14+0x28]                  R8-R12 loads/mov
+    25,920  4d83599  mulx   edx,eax,eax                               guest work/mulx
+    25,920  4d8359e  rex lea eax,[rax+rdi*1+0x0]                      guest work/lea
+    25,920  4d835a3  rex mov edi,eax                                  guest work/mov
+    25,920  4d835a6  je     0x4d835e3                                 guest work/je
+    22,680  4d835ac  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+    22,680  4d835b4  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+    22,680  4d835bc  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+    22,680  4d835c4  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+    22,680  4d835cc  mov    ecx,0xd                                   budget checks/mov ecx, cycles
+    22,680  4d835d1  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+    22,680  4d835d8  js     0x4d836dd                                 budget checks/js stop
+    22,680  4d835de  jmp    0x4d834d0                                 exits/jmp to the next block (chained)
+     3,240  4d835e3  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     3,240  4d835eb  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     3,240  4d835f3  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+     3,240  4d835fb  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+     3,240  4d83603  mov    ecx,0xb                                   budget checks/mov ecx, cycles
+     3,240  4d83608  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     3,240  4d8360f  js     0x4d8372f                                 budget checks/js stop
+     3,240  4d83615  jmp    0x4d837e0                                 exits/jmp to the next block (chained)
+         1  4d836ff  mov    DWORD PTR [r15+0x8],0x80010b6             exits/mov [r15+pc|reason|patch]
+         1  4d8370a  lea    rax,[rip+0xfffffffffffffed2]              exits/lea rax,[after the jump]
+         1  4d83711  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d83718  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d83723  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d8372d  jmp    rcx                                       exits/jmp rcx
+         1  4d83751  mov    DWORD PTR [r15+0x8],0x80010d6             exits/mov [r15+pc|reason|patch]
+         1  4d8375c  lea    rax,[rip+0xfffffffffffffeb7]              exits/lea rax,[after the jump]
+         1  4d83763  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d8376a  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d83775  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d8377f  jmp    rcx                                       exits/jmp rcx
+(74 instructions not executed: cold paths and padding)
+```
+
+## 3. pc 0x8001052: 1,036,812 host instructions (6.6 % of the generated code), 25,920 entries, 40.0 per entry, 6 guest instructions
+
+Shares: guest work 42.5 %, region checks 20.0 %, flag stores 12.5 %, budget checks 7.5 %, access moves 5.0 %, R8-R12 stores 5.0 %, R8-R12 loads 5.0 %, exits 2.5 %
+
+```text
+8001052: ldrsh.w fp, [r3], #2
+8001056: ldrh.w r9, [r2]
+800105a: cmp r4, r3
+800105c: smlabb r1, fp, r9, r1
+8001060: add.w r2, r2, r0, lsl #1
+8001064: bne.n 8001052 <matrix_mul_matrix+0x2a>
+```
+
+```text
+    25,920  4d808b0  mov    eax,r9d                                   access moves/mov eax|edx,r32 before an access
+    25,920  4d808b3  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    25,920  4d808b9  cmp    ecx,0xbfffe                               region checks/cmp ecx,last
+    25,920  4d808bf  ja     0x4d809b8                                 region checks/ja
+    25,920  4d808c5  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    25,920  4d808cc  movsx  eax,WORD PTR [rdx+rcx*1]                  guest work/movsx
+    25,920  4d808d0  mov    ecx,r9d                                   guest work/mov
+    25,920  4d808d3  lea    ecx,[r9+riz*1+0x2]                        guest work/lea
+    25,920  4d808db  mov    r9d,ecx                                   guest work/mov
+    25,920  4d808de  mov    DWORD PTR [r14+0x2c],eax                  R8-R12 stores/mov [r14+r],r32
+    25,920  4d808e5  mov    eax,r8d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+    25,920  4d808e8  lea    eax,[r8+riz*1+0x0]                        guest work/lea
+    25,920  4d808f0  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    25,920  4d808f6  cmp    ecx,0xbfffe                               region checks/cmp ecx,last
+    25,920  4d808fc  ja     0x4d80a1b                                 region checks/ja
+    25,920  4d80902  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    25,920  4d80909  movzx  eax,WORD PTR [rdx+rcx*1]                  guest work/movzx
+    25,920  4d8090d  mov    DWORD PTR [r14+0x24],eax                  R8-R12 stores/mov [r14+r],r32
+    25,920  4d80914  cmp    r10d,r9d                                  guest work/cmp
+    25,920  4d80917  mov    edx,DWORD PTR [r14+0x2c]                  R8-R12 loads/mov
+    25,920  4d8091e  rex movsx edx,dx                                 guest work/movsx
+    25,920  4d80922  mov    eax,DWORD PTR [r14+0x24]                  R8-R12 loads/mov
+    25,920  4d80929  rex movsx eax,ax                                 guest work/movsx
+    25,920  4d8092d  mulx   edx,eax,eax                               guest work/mulx
+    25,920  4d80932  sets   BYTE PTR [r14+0x40]                       flag stores/around a clobbering scope: setcc [r14+flag]
+    25,920  4d8093a  sete   BYTE PTR [r14+0x44]                       flag stores/around a clobbering scope: setcc [r14+flag]
+    25,920  4d80942  setae  BYTE PTR [r14+0x48]                       flag stores/around a clobbering scope: setcc [r14+flag]
+    25,920  4d8094a  seto   BYTE PTR [r14+0x4c]                       flag stores/around a clobbering scope: setcc [r14+flag]
+    25,920  4d80952  rex add eax,edi                                  guest work/add
+    25,920  4d80955  jno    0x4d80966                                 guest work/jno
+    25,920  4d80966  rex mov edi,eax                                  guest work/mov
+    25,920  4d80969  rex mov eax,0x1                                  guest work/mov
+    25,920  4d8096f  shlx   eax,esi,eax                               guest work/shlx
+    25,920  4d80974  lea    r8d,[r8+rax*1+0x0]                        guest work/lea
+    25,920  4d80979  cmp    DWORD PTR [r14+0x44],0x0                  flag stores/around a clobbering scope: mov [r14+flag],imm
+    25,920  4d80984  jne    0x4d809a1                                 guest work/jne
+    22,680  4d8098a  mov    ecx,0xa                                   budget checks/mov ecx, cycles
+    22,680  4d8098f  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+    22,680  4d80996  js     0x4d80a7b                                 budget checks/js stop
+    22,680  4d8099c  jmp    0x4d808b0                                 exits/jmp to the next block (chained)
+     3,240  4d809a1  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     3,240  4d809a6  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     3,240  4d809ad  js     0x4d80acd                                 budget checks/js stop
+     3,240  4d809b3  jmp    0x4d80b80                                 exits/jmp to the next block (chained)
+         1  4d80a9d  mov    DWORD PTR [r15+0x8],0x8001052             exits/mov [r15+pc|reason|patch]
+         1  4d80aa8  lea    rax,[rip+0xfffffffffffffef2]              exits/lea rax,[after the jump]
+         1  4d80aaf  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d80ab6  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d80ac1  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d80acb  jmp    rcx                                       exits/jmp rcx
+         1  4d80aef  mov    DWORD PTR [r15+0x8],0x8001066             exits/mov [r15+pc|reason|patch]
+         1  4d80afa  lea    rax,[rip+0xfffffffffffffeb7]              exits/lea rax,[after the jump]
+         1  4d80b01  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d80b08  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d80b13  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d80b1d  jmp    rcx                                       exits/jmp rcx
+(76 instructions not executed: cold paths and padding)
+```
+
+## 4. pc 0x800069e: 802,722 host instructions (5.1 % of the generated code), 29,730 entries, 27.0 per entry, 4 guest instructions
+
+Shares: region checks 29.6 %, guest work 22.2 %, flag stores 14.8 %, access moves 11.1 %, budget checks 11.1 %, exits 3.7 %, R8-R12 stores 3.7 %, R8-R12 loads 3.7 %
+
+```text
+800069e: ldr r0, [r3, #4]
+80006a0: ldrsh.w r8, [r0, #2]
+80006a4: cmp r8, r6
+80006a6: bne.n 8000698 <core_bench_list+0x30>
+```
+
+```text
+    29,730  4d69000  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+    29,730  4d69003  lea    eax,[r9+riz*1+0x4]                        guest work/lea
+    29,730  4d6900b  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    29,730  4d69011  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    29,730  4d69017  ja     0x4d690d7                                 region checks/ja
+    29,730  4d6901d  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    29,730  4d69024  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+    29,730  4d69027  rex mov esi,eax                                  access moves/mov r32,eax after a load
+    29,730  4d6902a  rex mov eax,esi                                  access moves/mov eax,r32 the next lea overwrites (dead)
+    29,730  4d6902d  rex lea eax,[rsi+riz*1+0x2]                      guest work/lea
+    29,730  4d69035  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    29,730  4d6903b  cmp    ecx,0xbfffe                               region checks/cmp ecx,last
+    29,730  4d69041  ja     0x4d69136                                 region checks/ja
+    29,730  4d69047  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    29,730  4d6904e  movsx  eax,WORD PTR [rdx+rcx*1]                  guest work/movsx
+    29,730  4d69052  mov    DWORD PTR [r14+0x20],eax                  R8-R12 stores/mov [r14+r],r32
+    29,730  4d69059  mov    eax,DWORD PTR [r14+0x20]                  R8-R12 loads/mov
+    29,730  4d69060  rex cmp eax,ebx                                  guest work/cmp
+    29,730  4d69063  je     0x4d690a0                                 guest work/je
+    29,680  4d69069  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+    29,680  4d69071  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+    29,680  4d69079  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+    29,680  4d69081  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+    29,680  4d69089  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+    29,680  4d6908e  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+    29,680  4d69095  js     0x4d69199                                 budget checks/js stop
+    29,680  4d6909b  jmp    0x4d692a0                                 exits/jmp to the next block (chained)
+        50  4d690a0  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+        50  4d690a8  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+        50  4d690b0  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+        50  4d690b8  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+        50  4d690c0  mov    ecx,0x6                                   budget checks/mov ecx, cycles
+        50  4d690c5  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+        50  4d690cc  js     0x4d691eb                                 budget checks/js stop
+        50  4d690d2  jmp    0x4d69480                                 exits/jmp to the next block (chained)
+         1  4d691bb  mov    DWORD PTR [r15+0x8],0x8000698             exits/mov [r15+pc|reason|patch]
+         1  4d691c6  lea    rax,[rip+0xfffffffffffffed3]              exits/lea rax,[after the jump]
+         1  4d691cd  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d691d4  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d691df  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d691e9  jmp    rcx                                       exits/jmp rcx
+         1  4d6920d  mov    DWORD PTR [r15+0x8],0x80006a8             exits/mov [r15+pc|reason|patch]
+         1  4d69218  lea    rax,[rip+0xfffffffffffffeb8]              exits/lea rax,[after the jump]
+         1  4d6921f  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d69226  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d69231  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d6923b  jmp    rcx                                       exits/jmp rcx
+(76 instructions not executed: cold paths and padding)
+```
+
+## 5. pc 0x8000720: 754,012 host instructions (4.8 % of the generated code), 29,000 entries, 26.0 per entry, 4 guest instructions
+
+Shares: region checks 30.8 %, guest work 23.1 %, access moves 15.4 %, flag stores 15.4 %, budget checks 11.5 %, exits 3.8 %
+
+```text
+8000720: ldr r5, [r3, #4]
+8000722: ldrb r5, [r5, #0]
+8000724: cmp r5, r6
+8000726: bne.n 800071c <core_bench_list+0xb4>
+```
+
+```text
+    29,000  4d89ff0  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+    29,000  4d89ff3  lea    eax,[r9+riz*1+0x4]                        guest work/lea
+    29,000  4d89ffb  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    29,000  4d8a001  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    29,000  4d8a007  ja     0x4d8a0bc                                 region checks/ja
+    29,000  4d8a00d  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    29,000  4d8a014  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+    29,000  4d8a017  mov    r11d,eax                                  access moves/mov r32,eax after a load
+    29,000  4d8a01a  mov    eax,r11d                                  access moves/mov eax,r32 the next lea overwrites (dead)
+    29,000  4d8a01d  lea    eax,[r11+riz*1+0x0]                       guest work/lea
+    29,000  4d8a025  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    29,000  4d8a02b  cmp    ecx,0xbffff                               region checks/cmp ecx,last
+    29,000  4d8a031  ja     0x4d8a11b                                 region checks/ja
+    29,000  4d8a037  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    29,000  4d8a03e  movzx  eax,BYTE PTR [rdx+rcx*1]                  guest work/movzx
+    29,000  4d8a042  mov    r11d,eax                                  access moves/mov r32,eax after a load
+    29,000  4d8a045  cmp    r11d,ebx                                  guest work/cmp
+    29,000  4d8a048  je     0x4d8a085                                 guest work/je
+    28,870  4d8a04e  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+    28,870  4d8a056  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+    28,870  4d8a05e  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+    28,870  4d8a066  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+    28,870  4d8a06e  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+    28,870  4d8a073  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+    28,870  4d8a07a  js     0x4d8a17b                                 budget checks/js stop
+    28,870  4d8a080  jmp    0x4d8a280                                 exits/jmp to the next block (chained)
+       130  4d8a085  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+       130  4d8a08d  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+       130  4d8a095  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+       130  4d8a09d  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+       130  4d8a0a5  mov    ecx,0x6                                   budget checks/mov ecx, cycles
+       130  4d8a0aa  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+       130  4d8a0b1  js     0x4d8a1cd                                 budget checks/js stop
+       130  4d8a0b7  jmp    0x4d8a650                                 exits/jmp to the next block (chained)
+         1  4d8a19d  mov    DWORD PTR [r15+0x8],0x800071c             exits/mov [r15+pc|reason|patch]
+         1  4d8a1a8  lea    rax,[rip+0xfffffffffffffed6]              exits/lea rax,[after the jump]
+         1  4d8a1af  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d8a1b6  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d8a1c1  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d8a1cb  jmp    rcx                                       exits/jmp rcx
+         1  4d8a1ef  mov    DWORD PTR [r15+0x8],0x8000728             exits/mov [r15+pc|reason|patch]
+         1  4d8a1fa  lea    rax,[rip+0xfffffffffffffebb]              exits/lea rax,[after the jump]
+         1  4d8a201  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d8a208  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d8a213  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d8a21d  jmp    rcx                                       exits/jmp rcx
+(74 instructions not executed: cold paths and padding)
+```
+
+## 6. pc 0x8000698: 534,252 host instructions (3.4 % of the generated code), 29,680 entries, 18.0 per entry, 3 guest instructions
+
+Shares: guest work 22.2 %, region checks 22.2 %, flag stores 22.2 %, budget checks 16.7 %, access moves 11.1 %, exits 5.6 %
+
+```text
+8000698: ldr r3, [r3, #0]
+800069a: cmp r3, #0
+800069c: beq.n 800072a <core_bench_list+0xc2>
+```
+
+```text
+    29,680  4d692a0  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+    29,680  4d692a3  lea    eax,[r9+riz*1+0x0]                        guest work/lea
+    29,680  4d692ab  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    29,680  4d692b1  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    29,680  4d692b7  ja     0x4d69345                                 region checks/ja
+    29,680  4d692bd  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    29,680  4d692c4  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+    29,680  4d692c7  mov    r9d,eax                                   access moves/mov r32,eax after a load
+    29,680  4d692ca  cmp    r9d,0x0                                   guest work/cmp
+    29,680  4d692d1  jne    0x4d6930e                                 guest work/jne
+       970  4d692d7  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+       970  4d692df  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+       970  4d692e7  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+       970  4d692ef  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+       970  4d692f7  mov    ecx,0x6                                   budget checks/mov ecx, cycles
+       970  4d692fc  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+       970  4d69303  js     0x4d693a4                                 budget checks/js stop
+       970  4d69309  jmp    0x4d6a5e0                                 exits/jmp to the next block (chained)
+    28,710  4d6930e  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+    28,710  4d69316  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+    28,710  4d6931e  setae  BYTE PTR [r14+0x48]                       flag stores/before an exit: setcc [r14+flag]
+    28,710  4d69326  seto   BYTE PTR [r14+0x4c]                       flag stores/before an exit: setcc [r14+flag]
+    28,710  4d6932e  mov    ecx,0x4                                   budget checks/mov ecx, cycles
+    28,710  4d69333  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+    28,710  4d6933a  js     0x4d693f6                                 budget checks/js stop
+    28,710  4d69340  jmp    0x4d69000                                 exits/jmp to the next block (chained)
+         1  4d693c6  mov    DWORD PTR [r15+0x8],0x800072a             exits/mov [r15+pc|reason|patch]
+         1  4d693d1  lea    rax,[rip+0xffffffffffffff36]              exits/lea rax,[after the jump]
+         1  4d693d8  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d693df  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d693ea  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d693f4  jmp    rcx                                       exits/jmp rcx
+         1  4d69418  mov    DWORD PTR [r15+0x8],0x800069e             exits/mov [r15+pc|reason|patch]
+         1  4d69423  lea    rax,[rip+0xffffffffffffff1b]              exits/lea rax,[after the jump]
+         1  4d6942a  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d69431  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d6943c  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d69446  jmp    rcx                                       exits/jmp rcx
+(40 instructions not executed: cold paths and padding)
+```
+
+## 7. pc 0x800146c: 431,726 host instructions (2.7 % of the generated code), 10,040 entries, 43.0 per entry, 4 guest instructions
+
+Shares: region checks 37.2 %, guest work 30.2 %, access moves 14.0 %, alignment checks 9.3 %, budget checks 7.0 %, exits 2.3 %
+
+```text
+800146c: push {r4, lr}
+800146e: ldr.w lr, [r0]
+8001472: ldrb.w r3, [lr]
+8001476: cbz r3, 80014c8 <core_state_transition+0x5c>
+```
+
+```text
+    10,040  4d6edd0  lea    eax,[r12-0x8]                             guest work/lea
+    10,040  4d6edd8  mov    edx,r10d                                  access moves/mov eax|edx,r32 before an access
+    10,040  4d6eddb  test   eax,0x3                                   alignment checks/test r32,1|3
+    10,040  4d6ede0  jne    0x4d6eecf                                 alignment checks/jne
+    10,040  4d6ede6  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    10,040  4d6edec  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    10,040  4d6edf2  ja     0x4d6eecf                                 region checks/ja
+    10,040  4d6edf8  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    10,040  4d6edff  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+    10,040  4d6ee02  lea    eax,[r12-0x4]                             guest work/lea
+    10,040  4d6ee0a  mov    edx,r13d                                  access moves/mov eax|edx,r32 before an access
+    10,040  4d6ee0d  test   eax,0x3                                   alignment checks/test r32,1|3
+    10,040  4d6ee12  jne    0x4d6ef0f                                 alignment checks/jne
+    10,040  4d6ee18  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    10,040  4d6ee1e  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    10,040  4d6ee24  ja     0x4d6ef0f                                 region checks/ja
+    10,040  4d6ee2a  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    10,040  4d6ee31  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+    10,040  4d6ee34  lea    eax,[r12-0x8]                             guest work/lea
+    10,040  4d6ee3c  mov    r12d,eax                                  guest work/mov
+    10,040  4d6ee3f  and    r12d,0xfffffffc                           guest work/and
+    10,040  4d6ee43  rex mov eax,esi                                  access moves/mov eax,r32 the next lea overwrites (dead)
+    10,040  4d6ee46  rex lea eax,[rsi+riz*1+0x0]                      guest work/lea
+    10,040  4d6ee4e  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    10,040  4d6ee54  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    10,040  4d6ee5a  ja     0x4d6ef4f                                 region checks/ja
+    10,040  4d6ee60  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    10,040  4d6ee67  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+    10,040  4d6ee6a  mov    r13d,eax                                  access moves/mov r32,eax after a load
+    10,040  4d6ee6d  mov    eax,r13d                                  access moves/mov eax,r32 the next lea overwrites (dead)
+    10,040  4d6ee70  lea    eax,[r13+riz*1+0x0]                       guest work/lea
+    10,040  4d6ee78  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    10,040  4d6ee7e  cmp    ecx,0xbffff                               region checks/cmp ecx,last
+    10,040  4d6ee84  ja     0x4d6efae                                 region checks/ja
+    10,040  4d6ee8a  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    10,040  4d6ee91  movzx  eax,BYTE PTR [rdx+rcx*1]                  guest work/movzx
+    10,040  4d6ee95  mov    r9d,eax                                   access moves/mov r32,eax after a load
+    10,040  4d6ee98  test   r9d,r9d                                   guest work/test
+    10,040  4d6ee9b  jne    0x4d6eeb8                                 guest work/jne
+    10,040  4d6eeb8  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+    10,040  4d6eebd  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+    10,040  4d6eec4  js     0x4d6f060                                 budget checks/js stop
+    10,040  4d6eeca  jmp    0x4d6f170                                 exits/jmp to the next block (chained)
+         1  4d6f082  mov    DWORD PTR [r15+0x8],0x8001478             exits/mov [r15+pc|reason|patch]
+         1  4d6f08d  lea    rax,[rip+0xfffffffffffffe3b]              exits/lea rax,[after the jump]
+         1  4d6f094  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d6f09b  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d6f0a6  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d6f0b0  jmp    rcx                                       exits/jmp rcx
+(138 instructions not executed: cold paths and padding)
+```
+
+## 8. pc 0x800071c: 404,192 host instructions (2.6 % of the generated code), 28,870 entries, 14.0 per entry, 2 guest instructions
+
+Shares: guest work 28.6 %, region checks 28.6 %, budget checks 21.4 %, access moves 14.3 %, exits 7.1 %
+
+```text
+800071c: ldr r3, [r3, #0]
+800071e: cbz r3, 8000742 <core_bench_list+0xda>
+```
+
+```text
+    28,870  4d8a280  mov    eax,r9d                                   access moves/mov eax,r32 the next lea overwrites (dead)
+    28,870  4d8a283  lea    eax,[r9+riz*1+0x0]                        guest work/lea
+    28,870  4d8a28b  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+    28,870  4d8a291  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+    28,870  4d8a297  ja     0x4d8a2e1                                 region checks/ja
+    28,870  4d8a29d  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+    28,870  4d8a2a4  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+    28,870  4d8a2a7  mov    r9d,eax                                   access moves/mov r32,eax after a load
+    28,870  4d8a2aa  test   r9d,r9d                                   guest work/test
+    28,870  4d8a2ad  jne    0x4d8a2ca                                 guest work/jne
+       890  4d8a2b3  mov    ecx,0x5                                   budget checks/mov ecx, cycles
+       890  4d8a2b8  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+       890  4d8a2bf  js     0x4d8a340                                 budget checks/js stop
+       890  4d8a2c5  jmp    0x4d8a420                                 exits/jmp to the next block (chained)
+    27,980  4d8a2ca  mov    ecx,0x3                                   budget checks/mov ecx, cycles
+    27,980  4d8a2cf  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+    27,980  4d8a2d6  js     0x4d8a392                                 budget checks/js stop
+    27,980  4d8a2dc  jmp    0x4d89ff0                                 exits/jmp to the next block (chained)
+         1  4d8a362  mov    DWORD PTR [r15+0x8],0x8000742             exits/mov [r15+pc|reason|patch]
+         1  4d8a36d  lea    rax,[rip+0xffffffffffffff56]              exits/lea rax,[after the jump]
+         1  4d8a374  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d8a37b  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d8a386  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d8a390  jmp    rcx                                       exits/jmp rcx
+         1  4d8a3b4  mov    DWORD PTR [r15+0x8],0x8000720             exits/mov [r15+pc|reason|patch]
+         1  4d8a3bf  lea    rax,[rip+0xffffffffffffff1b]              exits/lea rax,[after the jump]
+         1  4d8a3c6  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d8a3cd  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d8a3d8  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d8a3e2  jmp    rcx                                       exits/jmp rcx
+(40 instructions not executed: cold paths and padding)
+```
+
+## 9. pc 0x80014c8: 372,400 host instructions (2.4 % of the generated code), 7,600 entries, 49.0 per entry, 3 guest instructions
+
+Shares: guest work 30.6 %, region checks 24.5 %, indirect table 14.3 %, LDM staging 12.2 %, alignment checks 8.2 %, budget checks 6.1 %, access moves 4.1 %
+
+```text
+80014c8: str.w lr, [r0]
+80014cc: mov r0, r3
+80014ce: pop {r4, pc}
+```
+
+```text
+     7,600  4d70d60  rex mov eax,esi                                  access moves/mov eax,r32 the next lea overwrites (dead)
+     7,600  4d70d63  rex lea eax,[rsi+riz*1+0x0]                      guest work/lea
+     7,600  4d70d6b  mov    edx,r13d                                  access moves/mov eax|edx,r32 before an access
+     7,600  4d70d6e  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     7,600  4d70d74  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     7,600  4d70d7a  ja     0x4d70ea4                                 region checks/ja
+     7,600  4d70d80  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     7,600  4d70d87  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     7,600  4d70d8a  mov    esi,r9d                                   guest work/mov
+     7,600  4d70d8d  lea    rsp,[rsp-0x40]                            LDM staging/the stage's frame and words
+     7,600  4d70d95  lea    eax,[r12+0x0]                             guest work/lea
+     7,600  4d70d9d  test   eax,0x3                                   alignment checks/test r32,1|3
+     7,600  4d70da2  jne    0x4d70f05                                 alignment checks/jne
+     7,600  4d70da8  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     7,600  4d70dae  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     7,600  4d70db4  ja     0x4d70ee4                                 region checks/ja
+     7,600  4d70dba  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     7,600  4d70dc1  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     7,600  4d70dc4  mov    DWORD PTR [rsp+0x0],eax                   LDM staging/the stage's frame and words
+     7,600  4d70dcb  lea    eax,[r12+0x4]                             guest work/lea
+     7,600  4d70dd3  test   eax,0x3                                   alignment checks/test r32,1|3
+     7,600  4d70dd8  jne    0x4d70f64                                 alignment checks/jne
+     7,600  4d70dde  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     7,600  4d70de4  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     7,600  4d70dea  ja     0x4d70f43                                 region checks/ja
+     7,600  4d70df0  mov    rdx,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     7,600  4d70df7  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     7,600  4d70dfa  mov    DWORD PTR [rsp+0x4],eax                   LDM staging/the stage's frame and words
+     7,600  4d70e01  rex mov eax,DWORD PTR [rsp+0x0]                  LDM staging/the stage's frame and words
+     7,600  4d70e09  mov    r10d,eax                                  guest work/mov
+     7,600  4d70e0c  lea    eax,[r12+0x8]                             guest work/lea
+     7,600  4d70e14  rex mov ecx,DWORD PTR [rsp+0x4]                  LDM staging/the stage's frame and words
+     7,600  4d70e1c  lea    rsp,[rsp+0x40]                            LDM staging/the stage's frame and words
+     7,600  4d70e24  mov    r12d,eax                                  guest work/mov
+     7,600  4d70e27  and    r12d,0xfffffffc                           guest work/and
+     7,600  4d70e2b  rex mov eax,ecx                                  guest work/mov
+     7,600  4d70e2e  test   al,0x1                                    guest work/test
+     7,600  4d70e30  jne    0x4d70e6b                                 guest work/jne
+     7,600  4d70e6b  and    eax,0xfffffffe                            guest work/and
+     7,600  4d70e6e  mov    ecx,0x8                                   budget checks/mov ecx, cycles
+     7,600  4d70e73  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     7,600  4d70e7a  js     0x4d70fa2                                 budget checks/js stop
+     7,600  4d70e80  mov    ecx,eax                                   indirect table/lookup
+     7,600  4d70e82  shr    ecx,0x1                                   indirect table/lookup
+     7,600  4d70e85  and    ecx,0xfff                                 indirect table/lookup
+     7,600  4d70e8b  shl    ecx,0x4                                   indirect table/lookup
+     7,600  4d70e8e  cmp    DWORD PTR [r15+rcx*1+0x78],eax            indirect table/lookup
+     7,600  4d70e96  jne    0x4d70fc0                                 indirect table/lookup
+     7,600  4d70e9c  jmp    QWORD PTR [r15+rcx*1+0x80]                indirect table/lookup
+(106 instructions not executed: cold paths and padding)
+```
+
+## 10. pc 0x8001c48: 349,746 host instructions (2.2 % of the generated code), 1,340 entries, 261.0 per entry, 48 guest instructions
+
+Shares: guest work 52.5 %, region checks 24.5 %, flag stores 6.9 %, access moves 4.6 %, alignment checks 4.6 %, R8-R12 loads 3.1 %, R8-R12 stores 2.3 %, budget checks 1.1 %, exits 0.4 %
+
+```text
+8001c48: stmdb sp!, {r4, r5, r6, r7, r8, lr}
+8001c4c: mov r7, r1
+8001c4e: movw r5, #3855
+8001c52: movw r1, #13107
+8001c56: mov lr, r0
+8001c58: movw ip, #21845
+8001c5c: ldr r2, [pc, #320]
+8001c5e: lsrs r4, r7, #8
+8001c60: orr.w r4, r4, r7, lsl #8
+8001c64: and.w r7, r4, r2
+8001c68: uxth r7, r7
+8001c6a: ldr r3, [pc, #312]
+8001c6c: ands r4, r5
+8001c6e: lsrs r7, r7, #4
+8001c70: orr.w r7, r7, r4, lsl #4
+8001c74: and.w r4, r7, r3
+8001c78: uxth r4, r4
+8001c7a: ands r7, r1
+8001c7c: lsrs r4, r4, #2
+8001c7e: orr.w r4, r4, r7, lsl #2
+8001c82: and.w r8, lr, #15
+8001c86: ubfx r7, lr, #4, #4
+8001c8a: orr.w r7, r7, r8, lsl #4
+8001c8e: ldr r0, [pc, #280]
+8001c90: and.w r8, r7, #204
+8001c94: mov.w r8, r8, lsr #2
+8001c98: and.w r7, r7, #51
+8001c9c: orr.w r8, r8, r7, lsl #2
+8001ca0: and.w r7, r4, r0
+8001ca4: uxth r7, r7
+8001ca6: and.w r4, r4, ip
+8001caa: lsrs r7, r7, #1
+8001cac: orr.w r7, r7, r4, lsl #1
+8001cb0: and.w r4, r8, #170
+8001cb4: lsrs r4, r4, #1
+8001cb6: and.w r8, r8, #85
+8001cba: orr.w r4, r4, r8, lsl #1
+8001cbe: ldr r6, [pc, #236]
+8001cc0: eor.w r4, r4, r7, lsr #8
+8001cc4: uxtb r4, r4
+8001cc6: ldrh.w r4, [r6, r4, lsl #1]
+8001cca: eor.w r7, r4, r7, lsl #8
+8001cce: ubfx r4, r7, #8, #8
+8001cd2: orr.w r4, r4, r7, lsl #8
+8001cd6: and.w r7, r4, r2
+8001cda: uxth r7, r7
+8001cdc: ands r4, r5
+8001cde: lsrs r7, r7, #4
+```
+
+```text
+     1,340  4d7c2d0  lea    eax,[r12-0x18]                            guest work/lea
+     1,340  4d7c2d8  mov    edx,r10d                                  access moves/mov eax|edx,r32 before an access
+     1,340  4d7c2db  test   eax,0x3                                   alignment checks/test r32,1|3
+     1,340  4d7c2e0  jne    0x4d7c7ad                                 alignment checks/jne
+     1,340  4d7c2e6  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c2ec  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c2f2  ja     0x4d7c7ad                                 region checks/ja
+     1,340  4d7c2f8  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7c2ff  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,340  4d7c302  lea    eax,[r12-0x14]                            guest work/lea
+     1,340  4d7c30a  mov    edx,r11d                                  access moves/mov eax|edx,r32 before an access
+     1,340  4d7c30d  test   eax,0x3                                   alignment checks/test r32,1|3
+     1,340  4d7c312  jne    0x4d7c7ed                                 alignment checks/jne
+     1,340  4d7c318  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c31e  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c324  ja     0x4d7c7ed                                 region checks/ja
+     1,340  4d7c32a  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7c331  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,340  4d7c334  lea    eax,[r12-0x10]                            guest work/lea
+     1,340  4d7c33c  rex mov edx,ebx                                  access moves/mov eax|edx,r32 before an access
+     1,340  4d7c33f  test   eax,0x3                                   alignment checks/test r32,1|3
+     1,340  4d7c344  jne    0x4d7c82d                                 alignment checks/jne
+     1,340  4d7c34a  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c350  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c356  ja     0x4d7c82d                                 region checks/ja
+     1,340  4d7c35c  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7c363  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,340  4d7c366  lea    eax,[r12-0xc]                             guest work/lea
+     1,340  4d7c36e  rex mov edx,ebp                                  access moves/mov eax|edx,r32 before an access
+     1,340  4d7c371  test   eax,0x3                                   alignment checks/test r32,1|3
+     1,340  4d7c376  jne    0x4d7c86d                                 alignment checks/jne
+     1,340  4d7c37c  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c382  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c388  ja     0x4d7c86d                                 region checks/ja
+     1,340  4d7c38e  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7c395  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,340  4d7c398  lea    eax,[r12-0x8]                             guest work/lea
+     1,340  4d7c3a0  mov    ecx,DWORD PTR [r14+0x20]                  R8-R12 loads/mov
+     1,340  4d7c3a7  rex mov edx,ecx                                  access moves/mov eax|edx,r32 before an access
+     1,340  4d7c3aa  test   eax,0x3                                   alignment checks/test r32,1|3
+     1,340  4d7c3af  jne    0x4d7c8ad                                 alignment checks/jne
+     1,340  4d7c3b5  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c3bb  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c3c1  ja     0x4d7c8ad                                 region checks/ja
+     1,340  4d7c3c7  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7c3ce  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,340  4d7c3d1  lea    eax,[r12-0x4]                             guest work/lea
+     1,340  4d7c3d9  mov    edx,r13d                                  access moves/mov eax|edx,r32 before an access
+     1,340  4d7c3dc  test   eax,0x3                                   alignment checks/test r32,1|3
+     1,340  4d7c3e1  jne    0x4d7c8ed                                 alignment checks/jne
+     1,340  4d7c3e7  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c3ed  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c3f3  ja     0x4d7c8ed                                 region checks/ja
+     1,340  4d7c3f9  mov    rax,QWORD PTR [r15+0x40]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7c400  mov    DWORD PTR [rax+rcx*1],edx                 guest work/mov
+     1,340  4d7c403  lea    eax,[r12-0x18]                            guest work/lea
+     1,340  4d7c40b  mov    r12d,eax                                  guest work/mov
+     1,340  4d7c40e  and    r12d,0xfffffffc                           guest work/and
+     1,340  4d7c412  rex mov ebp,edi                                  guest work/mov
+     1,340  4d7c415  mov    r11d,0xf0f                                guest work/mov
+     1,340  4d7c41b  rex mov edi,0x3333                               guest work/mov
+     1,340  4d7c421  mov    r13d,esi                                  guest work/mov
+     1,340  4d7c424  rex mov eax,0x5555                               guest work/mov
+     1,340  4d7c42a  mov    DWORD PTR [r14+0x30],eax                  R8-R12 stores/mov [r14+r],r32
+     1,340  4d7c431  rex mov eax,0x8001da0                            guest work/mov
+     1,340  4d7c437  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c43d  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c443  ja     0x4d7c92d                                 region checks/ja
+     1,340  4d7c453  mov    r8d,eax                                   access moves/mov r32,eax after a load
+     1,340  4d7c456  rex mov eax,0x8                                  guest work/mov
+     1,340  4d7c45c  shrx   eax,ebp,eax                               guest work/shrx
+     1,340  4d7c461  rex bt ebp,0x7                                   guest work/bt
+     1,340  4d7c466  setb   BYTE PTR [r14+0x48]                       flag stores/before other flag-changing code (a setter that keeps C or V): setcc [r14+flag]
+     1,340  4d7c46e  mov    r10d,eax                                  guest work/mov
+     1,340  4d7c471  test   r10d,r10d                                 guest work/test
+     1,340  4d7c474  rex mov eax,0x8                                  guest work/mov
+     1,340  4d7c47a  shlx   eax,ebp,eax                               guest work/shlx
+     1,340  4d7c47f  sets   BYTE PTR [r14+0x40]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c487  sete   BYTE PTR [r14+0x44]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c48f  or     r10d,eax                                  guest work/or
+     1,340  4d7c492  mov    ebp,r10d                                  guest work/mov
+     1,340  4d7c495  and    ebp,r8d                                   guest work/and
+     1,340  4d7c498  rex mov eax,ebp                                  guest work/mov
+     1,340  4d7c49b  rex movzx eax,ax                                 guest work/movzx
+     1,340  4d7c49f  rex mov ebp,eax                                  guest work/mov
+     1,340  4d7c4a2  rex mov eax,0x8001da4                            guest work/mov
+     1,340  4d7c4a8  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c4ae  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c4b4  ja     0x4d7c98c                                 region checks/ja
+     1,340  4d7c4c4  mov    r9d,eax                                   access moves/mov r32,eax after a load
+     1,340  4d7c4c7  and    r10d,r11d                                 guest work/and
+     1,340  4d7c4ca  rex mov eax,0x4                                  guest work/mov
+     1,340  4d7c4d0  shrx   eax,ebp,eax                               guest work/shrx
+     1,340  4d7c4d5  rex bt ebp,0x3                                   guest work/bt
+     1,340  4d7c4da  setb   BYTE PTR [r14+0x48]                       flag stores/before other flag-changing code (a setter that keeps C or V): setcc [r14+flag]
+     1,340  4d7c4e2  rex mov ebp,eax                                  guest work/mov
+     1,340  4d7c4e5  rex test ebp,ebp                                 guest work/test
+     1,340  4d7c4e8  rex mov eax,0x4                                  guest work/mov
+     1,340  4d7c4ee  shlx   eax,r10d,eax                              guest work/shlx
+     1,340  4d7c4f3  sets   BYTE PTR [r14+0x40]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c4fb  sete   BYTE PTR [r14+0x44]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c503  rex or ebp,eax                                   guest work/or
+     1,340  4d7c506  mov    r10d,ebp                                  guest work/mov
+     1,340  4d7c509  and    r10d,r9d                                  guest work/and
+     1,340  4d7c50c  mov    eax,r10d                                  guest work/mov
+     1,340  4d7c50f  rex movzx eax,ax                                 guest work/movzx
+     1,340  4d7c513  mov    r10d,eax                                  guest work/mov
+     1,340  4d7c516  rex and ebp,edi                                  guest work/and
+     1,340  4d7c519  rex mov eax,0x2                                  guest work/mov
+     1,340  4d7c51f  shrx   eax,r10d,eax                              guest work/shrx
+     1,340  4d7c524  bt     r10d,0x1                                  guest work/bt
+     1,340  4d7c529  setb   BYTE PTR [r14+0x48]                       flag stores/before other flag-changing code (a setter that keeps C or V): setcc [r14+flag]
+     1,340  4d7c531  mov    r10d,eax                                  guest work/mov
+     1,340  4d7c534  test   r10d,r10d                                 guest work/test
+     1,340  4d7c537  rex mov eax,0x2                                  guest work/mov
+     1,340  4d7c53d  shlx   eax,ebp,eax                               guest work/shlx
+     1,340  4d7c542  sets   BYTE PTR [r14+0x40]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c54a  sete   BYTE PTR [r14+0x44]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c552  or     r10d,eax                                  guest work/or
+     1,340  4d7c555  mov    eax,r13d                                  guest work/mov
+     1,340  4d7c558  rex and eax,0xf                                  guest work/and
+     1,340  4d7c55f  mov    DWORD PTR [r14+0x20],eax                  R8-R12 stores/mov [r14+r],r32
+     1,340  4d7c566  rex mov eax,0xf0                                 guest work/mov
+     1,340  4d7c56c  pext   eax,r13d,eax                              guest work/pext
+     1,340  4d7c571  rex mov ebp,eax                                  guest work/mov
+     1,340  4d7c574  mov    eax,DWORD PTR [r14+0x20]                  R8-R12 loads/mov
+     1,340  4d7c57b  rex mov ecx,0x4                                  guest work/mov
+     1,340  4d7c581  shlx   ecx,eax,ecx                               guest work/shlx
+     1,340  4d7c586  rex or ebp,ecx                                   guest work/or
+     1,340  4d7c589  rex mov eax,0x8001da8                            guest work/mov
+     1,340  4d7c58f  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c595  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c59b  ja     0x4d7c9eb                                 region checks/ja
+     1,340  4d7c5ab  rex mov esi,eax                                  access moves/mov r32,eax after a load
+     1,340  4d7c5ae  rex mov eax,ebp                                  guest work/mov
+     1,340  4d7c5b1  rex and eax,0xcc                                 guest work/and
+     1,340  4d7c5b8  mov    DWORD PTR [r14+0x20],eax                  R8-R12 stores/mov [r14+r],r32
+     1,340  4d7c5bf  mov    eax,DWORD PTR [r14+0x20]                  R8-R12 loads/mov
+     1,340  4d7c5c6  rex mov ecx,0x2                                  guest work/mov
+     1,340  4d7c5cc  shrx   ecx,eax,ecx                               guest work/shrx
+     1,340  4d7c5d1  rex mov eax,ecx                                  guest work/mov
+     1,340  4d7c5d4  mov    DWORD PTR [r14+0x20],eax                  R8-R12 stores/mov [r14+r],r32
+     1,340  4d7c5db  rex and ebp,0x33                                 guest work/and
+     1,340  4d7c5e2  rex mov eax,0x2                                  guest work/mov
+     1,340  4d7c5e8  shlx   eax,ebp,eax                               guest work/shlx
+     1,340  4d7c5ed  mov    ecx,DWORD PTR [r14+0x20]                  R8-R12 loads/mov
+     1,340  4d7c5f4  rex mov edx,ecx                                  guest work/mov
+     1,340  4d7c5f7  rex or edx,eax                                   guest work/or
+     1,340  4d7c5fa  mov    DWORD PTR [r14+0x20],edx                  R8-R12 stores/mov [r14+r],r32
+     1,340  4d7c601  mov    ebp,r10d                                  guest work/mov
+     1,340  4d7c604  rex and ebp,esi                                  guest work/and
+     1,340  4d7c607  rex mov eax,ebp                                  guest work/mov
+     1,340  4d7c60a  rex movzx eax,ax                                 guest work/movzx
+     1,340  4d7c60e  rex mov ebp,eax                                  guest work/mov
+     1,340  4d7c611  mov    eax,DWORD PTR [r14+0x30]                  R8-R12 loads/mov
+     1,340  4d7c618  and    r10d,eax                                  guest work/and
+     1,340  4d7c61b  rex mov eax,0x1                                  guest work/mov
+     1,340  4d7c621  shrx   eax,ebp,eax                               guest work/shrx
+     1,340  4d7c626  rex bt ebp,0x0                                   guest work/bt
+     1,340  4d7c62b  setb   BYTE PTR [r14+0x48]                       flag stores/before other flag-changing code (a setter that keeps C or V): setcc [r14+flag]
+     1,340  4d7c633  rex mov ebp,eax                                  guest work/mov
+     1,340  4d7c636  rex test ebp,ebp                                 guest work/test
+     1,340  4d7c639  rex mov eax,0x1                                  guest work/mov
+     1,340  4d7c63f  shlx   eax,r10d,eax                              guest work/shlx
+     1,340  4d7c644  sets   BYTE PTR [r14+0x40]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c64c  sete   BYTE PTR [r14+0x44]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c654  rex or ebp,eax                                   guest work/or
+     1,340  4d7c657  mov    eax,DWORD PTR [r14+0x20]                  R8-R12 loads/mov
+     1,340  4d7c65e  mov    r10d,eax                                  guest work/mov
+     1,340  4d7c661  and    r10d,0xaa                                 guest work/and
+     1,340  4d7c668  rex mov eax,0x1                                  guest work/mov
+     1,340  4d7c66e  shrx   eax,r10d,eax                              guest work/shrx
+     1,340  4d7c673  bt     r10d,0x0                                  guest work/bt
+     1,340  4d7c678  setb   BYTE PTR [r14+0x48]                       flag stores/before other flag-changing code (a setter that keeps C or V): setcc [r14+flag]
+     1,340  4d7c680  mov    r10d,eax                                  guest work/mov
+     1,340  4d7c683  test   r10d,r10d                                 guest work/test
+     1,340  4d7c686  mov    eax,DWORD PTR [r14+0x20]                  R8-R12 loads/mov
+     1,340  4d7c68d  sets   BYTE PTR [r14+0x40]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c695  sete   BYTE PTR [r14+0x44]                       flag stores/around a clobbering scope: setcc [r14+flag]
+     1,340  4d7c69d  rex mov ecx,eax                                  guest work/mov
+     1,340  4d7c6a0  rex and ecx,0x55                                 guest work/and
+     1,340  4d7c6a7  mov    DWORD PTR [r14+0x20],ecx                  R8-R12 stores/mov [r14+r],r32
+     1,340  4d7c6ae  mov    eax,DWORD PTR [r14+0x20]                  R8-R12 loads/mov
+     1,340  4d7c6b5  rex mov ecx,0x1                                  guest work/mov
+     1,340  4d7c6bb  shlx   ecx,eax,ecx                               guest work/shlx
+     1,340  4d7c6c0  or     r10d,ecx                                  guest work/or
+     1,340  4d7c6c3  rex mov eax,0x8001dac                            guest work/mov
+     1,340  4d7c6c9  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c6cf  cmp    ecx,0xbfffc                               region checks/cmp ecx,last
+     1,340  4d7c6d5  ja     0x4d7ca4a                                 region checks/ja
+     1,340  4d7c6e5  rex mov ebx,eax                                  access moves/mov r32,eax after a load
+     1,340  4d7c6e8  rex mov eax,0x8                                  guest work/mov
+     1,340  4d7c6ee  shrx   eax,ebp,eax                               guest work/shrx
+     1,340  4d7c6f3  xor    r10d,eax                                  guest work/xor
+     1,340  4d7c6f6  mov    eax,r10d                                  guest work/mov
+     1,340  4d7c6f9  rex movzx eax,al                                 guest work/movzx
+     1,340  4d7c6fd  mov    r10d,eax                                  guest work/mov
+     1,340  4d7c700  rex mov eax,ebx                                  access moves/mov eax,r32 the next lea overwrites (dead)
+     1,340  4d7c703  lea    eax,[rbx+r10*2+0x0]                       guest work/lea
+     1,340  4d7c708  lea    ecx,[rax-0x20000000]                      region checks/lea ecx,[rax-base]
+     1,340  4d7c70e  cmp    ecx,0xbfffe                               region checks/cmp ecx,last
+     1,340  4d7c714  ja     0x4d7caa9                                 region checks/ja
+     1,340  4d7c725  mov    r10d,eax                                  access moves/mov r32,eax after a load
+     1,340  4d7c728  rex mov eax,0x8                                  guest work/mov
+     1,340  4d7c72e  shlx   eax,ebp,eax                               guest work/shlx
+     1,340  4d7c733  mov    ebp,r10d                                  guest work/mov
+     1,340  4d7c736  rex xor ebp,eax                                  guest work/xor
+     1,340  4d7c739  rex mov eax,0xff00                               guest work/mov
+     1,340  4d7c73f  pext   eax,ebp,eax                               guest work/pext
+     1,340  4d7c744  mov    r10d,eax                                  guest work/mov
+     1,340  4d7c747  rex mov eax,0x8                                  guest work/mov
+     1,340  4d7c74d  shlx   eax,ebp,eax                               guest work/shlx
+     1,340  4d7c752  or     r10d,eax                                  guest work/or
+     1,340  4d7c755  mov    ebp,r10d                                  guest work/mov
+     1,340  4d7c758  and    ebp,r8d                                   guest work/and
+     1,340  4d7c75b  rex mov eax,ebp                                  guest work/mov
+     1,340  4d7c75e  rex movzx eax,ax                                 guest work/movzx
+     1,340  4d7c762  rex mov ebp,eax                                  guest work/mov
+     1,340  4d7c765  and    r10d,r11d                                 guest work/and
+     1,340  4d7c768  rex mov eax,0x4                                  guest work/mov
+     1,340  4d7c76e  shrx   eax,ebp,eax                               guest work/shrx
+     1,340  4d7c773  rex bt ebp,0x3                                   guest work/bt
+     1,340  4d7c778  setb   BYTE PTR [r14+0x48]                       flag stores/before other flag-changing code (a setter that keeps C or V): setcc [r14+flag]
+     1,340  4d7c780  rex mov ebp,eax                                  guest work/mov
+     1,340  4d7c783  rex test ebp,ebp                                 guest work/test
+     1,340  4d7c786  sets   BYTE PTR [r14+0x40]                       flag stores/before an exit: setcc [r14+flag]
+     1,340  4d7c78e  sete   BYTE PTR [r14+0x44]                       flag stores/before an exit: setcc [r14+flag]
+     1,340  4d7c796  mov    ecx,0x3b                                  budget checks/mov ecx, cycles
+     1,340  4d7c79b  sub    QWORD PTR [r15+0x0],rcx                   budget checks/sub [r15+budget], rcx
+     1,340  4d7c7a2  js     0x4d7cb09                                 budget checks/js stop
+     1,340  4d7c7a8  jmp    0x4d7cd60                                 exits/jmp to the next block (chained)
+     1,340  4d7c92d  lea    ecx,[rax-0x8000000]                       region checks/lea ecx,[rax-base]
+     1,340  4d7c933  cmp    ecx,0x1ffffc                              region checks/cmp ecx,last
+     1,340  4d7c939  ja     0x4d7c94e                                 region checks/ja
+     1,340  4d7c93f  mov    rdx,QWORD PTR [r15+0x38]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7c946  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,340  4d7c949  jmp    0x4d7c453                                 region checks/jmp back from the flash path
+     1,340  4d7c98c  lea    ecx,[rax-0x8000000]                       region checks/lea ecx,[rax-base]
+     1,340  4d7c992  cmp    ecx,0x1ffffc                              region checks/cmp ecx,last
+     1,340  4d7c998  ja     0x4d7c9ad                                 region checks/ja
+     1,340  4d7c99e  mov    rdx,QWORD PTR [r15+0x38]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7c9a5  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,340  4d7c9a8  jmp    0x4d7c4c4                                 region checks/jmp back from the flash path
+     1,340  4d7c9eb  lea    ecx,[rax-0x8000000]                       region checks/lea ecx,[rax-base]
+     1,340  4d7c9f1  cmp    ecx,0x1ffffc                              region checks/cmp ecx,last
+     1,340  4d7c9f7  ja     0x4d7ca0c                                 region checks/ja
+     1,340  4d7c9fd  mov    rdx,QWORD PTR [r15+0x38]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7ca04  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,340  4d7ca07  jmp    0x4d7c5ab                                 region checks/jmp back from the flash path
+     1,340  4d7ca4a  lea    ecx,[rax-0x8000000]                       region checks/lea ecx,[rax-base]
+     1,340  4d7ca50  cmp    ecx,0x1ffffc                              region checks/cmp ecx,last
+     1,340  4d7ca56  ja     0x4d7ca6b                                 region checks/ja
+     1,340  4d7ca5c  mov    rdx,QWORD PTR [r15+0x38]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7ca63  mov    eax,DWORD PTR [rdx+rcx*1]                 guest work/mov
+     1,340  4d7ca66  jmp    0x4d7c6e5                                 region checks/jmp back from the flash path
+     1,340  4d7caa9  lea    ecx,[rax-0x8000000]                       region checks/lea ecx,[rax-base]
+     1,340  4d7caaf  cmp    ecx,0x1ffffe                              region checks/cmp ecx,last
+     1,340  4d7cab5  ja     0x4d7cacb                                 region checks/ja
+     1,340  4d7cabb  mov    rdx,QWORD PTR [r15+0x38]                  region checks/mov r64,[r15+region host address]
+     1,340  4d7cac2  movzx  eax,WORD PTR [rdx+rcx*1]                  guest work/movzx
+     1,340  4d7cac6  jmp    0x4d7c725                                 region checks/jmp back from the flash path
+         1  4d7cb2b  mov    DWORD PTR [r15+0x8],0x8001ce0             exits/mov [r15+pc|reason|patch]
+         1  4d7cb36  lea    rax,[rip+0xfffffffffffffc70]              exits/lea rax,[after the jump]
+         1  4d7cb3d  mov    QWORD PTR [r15+0x10],rax                  exits/mov [r15+pc|reason|patch]
+         1  4d7cb44  mov    DWORD PTR [r15+0xc],0x1                   exits/mov [r15+pc|reason|patch]
+         1  4d7cb4f  movabs rcx,0x4d5706d                             exits/mov rcx,exit stub
+         1  4d7cb59  jmp    rcx                                       exits/jmp rcx
+(306 instructions not executed: cold paths and padding)
+```
