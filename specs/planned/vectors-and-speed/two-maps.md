@@ -1,12 +1,14 @@
 # Feature 13: the arena mapped twice, no `mprotect`
 
-Status: draft, for the human, who chose two maps over memory writable and executable at once (2026-11-30). Built
-before feature 9. Milestone: [vectors-and-speed](README.md).
+Status: agreed by the human (2026-11-30), who chose two maps over memory writable and executable at once. Built before
+feature 9. Milestone: [vectors-and-speed](README.md).
 
 ## Goal
 Every write to the arena (a placed block, a chained jump) is two `mprotect` calls over the whole arena, 64 MiB by
 default (`Arena::alter`, sim-engine arena.rs; lib.rs:59); a stop of feature 9 would be four. Feature 5's profile
-counts user instructions only, so their cost isn't known. Done when the engine makes no system call to write code, no
+counts user instructions only, so their cost isn't known; strace on the profile example (study/byte-reads, 2026-11-30)
+counts 1 955 calls on the arena for CoreMark's whole run, 2 753 for nsichneu, 219 for crc32, and no other system call
+but those of start and end. Done when the engine makes no system call to write code, no
 address is both writable and executable (principles.md:46-47), the report gives the calls and the CPU time (user and
 system) before and after, and `./x gate` passes.
 
@@ -51,7 +53,8 @@ Replaces `Arena::alter` and its two `expect`s; deletes the invariant `mprotect-s
 
 ## Risks
 - **The profile:** valgrind's default `--smc-check=all-non-file` ignores code changed in a file-backed map, which a
-  memfd is, and overhead.py finds the generated code as anonymous addresses. Both need a look (`--smc-check=all`),
-  or callgrind runs old code silently.
+  memfd is, and overhead.py finds the generated code as anonymous addresses. overhead.py and the
+  profile-performance skill pass `--smc-check=all` (the engine's memcheck runs already do), or callgrind runs old
+  code silently; the report gives what it costs in time.
 - A host may refuse an executable memfd (`vm.memfd_noexec`, SELinux policies); the error names the mapping.
 - A stray write into the writable map changes code; today it would fault. The map is private to the module.
