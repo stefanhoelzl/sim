@@ -170,3 +170,5 @@ the whole drop is 4.1 %. The speed baseline's host instructions per benchmark, b
 - Feature 12: the translation cache becomes a table of our own where 0 means empty, allocated zeroed for the
   arena's most blocks, in place of the reserved `HashMap`, whose 0xFF empty markers cost a 2 MiB memset (about 2.1 M
   host instructions) at every translator's start (the human, 2026-11-30).
+- Feature 3, after its diff read: the two STREX/STLEX alignment overrides whose vectors start with FAULTMASK 1 (a
+  lockup) get replacement cases with FAULTMASK 0; WITHOUT_VECTORS shrinks to WFI and WFE now (the human, 2026-11-30).
