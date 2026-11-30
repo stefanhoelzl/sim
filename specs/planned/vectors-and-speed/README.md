@@ -102,3 +102,5 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
 - From feature 5's report: feature 7 stores the flags once before a conditional branch instead of on both paths;
   feature 6 also measures a packed layout of the flags (one word, stored by `lahf` and `seto`) against today's four
   words (the human, 2026-11-30).
+- The flag stores around a clobbering scope (3.3 %) wait for feature 6's measurement of the packed layout, which
+  would make saving and restoring them cheap (the human, 2026-11-30).
