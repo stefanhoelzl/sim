@@ -2,11 +2,13 @@
 
 Single-instruction regression vectors of the Armv8-M instruction set (the ISA tests, specs/architecture/testing.md).
 Each vector is one T32 instruction (Armv8-M Mainline with the DSP extension) run from a given state; every stored
-outcome was produced identically by **both** oracles, Unicorn and QEMU 11.
+outcome was produced identically by **both** oracles, Unicorn and QEMU 11, except where a rule of the generator sets
+it from DDI0553 (`ruled`, BKPT's): one oracle gives it, the other's outcome is in the vector and recorded as a
+disagreement.
 
 Protected path: add-only, except a regeneration the human decides (the integer vectors, vectors-and-speed feature
-3). New vectors go into new files (`./x vectors gen ... --out <new file>`, or another seed); `gen` never overwrites a
-file.
+3; BKPT's, in place, vectors-and-speed feature 4). New vectors go into new files (`./x vectors gen ... --out <new
+file>`, or another seed); `gen` never overwrites a file.
 
 ## Layout
 
@@ -55,8 +57,11 @@ SingleStepTests style: a header, then one vector per line.
   runs; or `{"exception": kind}`, the exception the instruction raised, before any escalation; the state after the
   exception entry isn't compared. Kinds: `undef_instr`, `inv_state`, `inv_pc`, `no_cp`, `unaligned`, `div_by_zero`,
   `stack_overflow`, `bus_fault`, `mem_manage`, `secure_fault`, `svc`, `bkpt`, `{"other": "..."}`.
+- `ruled` (optional): `{"rule", "others": {oracle: outcome}}`, where a rule of the generator set `outcome` from
+  DDI0553 because the oracles disagree: `rule` names it (`<instruction> <encoding>: <reason>`), `others` holds what
+  each oracle that doesn't give `outcome` gave.
 
-Fixed context (not stored): Thread mode, MSPLIM and PSPLIM 0, no FP context, CCR at reset (`UNALIGN_TRP` and
+Fixed context (not stored): Thread mode, the event register set, MSPLIM and PSPLIM 0, no FP context, CCR at reset (`UNALIGN_TRP` and
 `DIV_0_TRP` 0), no MPU or SAU regions. Memory map (both oracles, in the Secure alias of the AN505 SSRAM): code window
 `0x1010_0000 + 128K`, data window `0x1020_0000 + 64K`, stack window `0x1030_0000 + 4K`, prelude at `0x1000_8000`
 (`sim_vectors::oracle::layout`).
@@ -82,13 +87,19 @@ disagree (the registers that hold addresses are kept). The queue line is `{"id",
 (the Unicorn oracle and the binary, the GPL side apart); `./x vectors list` lists the classes.
 
 - The classes are the decode tables' instructions (`Isa::INSTRUCTIONS`), and `undefined`, the words no encoding
-  matches; `--class all` leaves out WFI and WFE, whose single step QEMU doesn't end (the PE sleeps until an interrupt
-  or an event that never comes); feature 4 of vectors-and-speed decides them.
+  matches; `--class all` leaves out WFI (the human, 2026-11-30): no case completes on both oracles, since Unicorn
+  completes WFI on its own and QEMU's PE sleeps unless an interrupt is pending, which needs an NVIC write Unicorn
+  doesn't map.
 - The generator's own rules (`sim_vectors::rules`), one per encoding and written from DDI0553 rB.z for a PE without
   the Security Extension and the FPU, give each encoding's fields and their value classes (a register: r0-r7,
   r8-r12, SP, LR, PC; a condition; a shift type with its amount; a modified immediate's forms; an immediate's 0, all
   ones, and another; a register list; a set of values such as SYSm), when a word is UNPREDICTABLE (anywhere, or in an
-  IT block), when it writes the pc, and the roles of its registers. A test compares them with the translator's.
+  IT block), when it writes the pc, the roles of its registers, and an outcome DDI0553 gives where the oracles
+  disagree on every case. A test compares them with the translator's.
+- A rule's outcome: BKPT's is `bkpt`, the HardFault with HFSR.DEBUGEVT it escalates to with halting debug and
+  DebugMonitor off [DDI0553 rB.z §B13.4.1 RDVCR], which Unicorn gives and QEMU doesn't (a FORCED HardFault). Where
+  the oracles disagree and one gives it, the case is a vector with that outcome and `ruled`, and a disagreement,
+  counted and recorded as any other.
 - Per encoding and position (outside an IT block, and 1 to 4 instructions of a block left), the cases are rows of
   field classes that cover every pair of two fields' classes, and `--random` (default 2) more in random classes; an
   undefined word's space gets 16 random words per position. A word is redrawn within its classes until the tables
@@ -117,7 +128,8 @@ disagree (the registers that hold addresses are kept). The queue line is `{"id",
   disagreements per encoding and run are shrunk and recorded; all are counted.
 
 `./x vectors check` runs every stored vector of format 3 on both oracles and reports each oracle's first mismatch per
-file (an oracle regression, after a version bump); it skips the files of formats 1 and 2 with a line each.
+file (an oracle regression, after a version bump); it skips the files of formats 1 and 2 with a line each. An oracle
+in a vector's `ruled.others` must give the outcome stored there, the others `outcome`.
 
 ## Oracles
 
@@ -135,9 +147,12 @@ file (an oracle regression, after a version bump); it skips the files of formats
   debugger reads them back (the `m-system` feature). A fault shows as an exception entry (IPSR not 0), classified
   from CFSR, HFSR, and SFSR; `monitor system_reset` (RAM kept) then returns to Thread mode, as it does before a step
   that follows one that dropped the privilege. The memory a step wrote is zeroed before the next.
-- The prelude, at `0x1000_8000`: MSR MSPLIM and PSPLIM 0 (no limit of an earlier case holds), MSP, PSP, PRIMASK, BASEPRI, FAULTMASK, and CONTROL last (once it drops the
-  privilege an MSR does nothing), then CLREX or a load-exclusive of the monitor's size from its address; R13 is
-  written after it.
+- The prelude, at `0x1000_8000`: SEV, so the event register is set (QEMU's would otherwise carry over from the last
+  step: an exception entry sets it, only a reset clears it), MSR MSPLIM and PSPLIM 0 (no limit of an earlier case
+  holds), MSP, PSP, PRIMASK, BASEPRI, FAULTMASK, and CONTROL last (once it drops the privilege an MSR does nothing),
+  then CLREX or a load-exclusive of the monitor's size from its address; R13 is written after it.
+- WFE: QEMU models the event register (without the SEV its WFE sleeps); on Unicorn WFE is a YIELD and SEV a no-op
+  (unicorn op_helper.c:311-333), so its agreement on WFE says nothing about the event register.
 - Both oracles derive from QEMU, so agreement is evidence, not proof; disagreements and the M33-specific behavior
   of specs/hardware/cortex-m33/ref/instruction-set.md are settled by hardware captures.
 

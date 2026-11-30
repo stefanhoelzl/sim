@@ -274,6 +274,25 @@ fn never_and_always() {
 }
 
 #[test]
+fn bkpts_rule_alone_sets_an_outcome_the_escalated_breakpoint() {
+    let set: Vec<String> = RULES
+        .iter()
+        .filter(|r| r.outcome.is_some())
+        .map(|r| format!("{} {}", r.instruction, r.encoding))
+        .collect();
+    assert_eq!(set, ["BKPT T1"]);
+    let ruling = rule("BKPT", "T1").and_then(|r| r.outcome).unwrap();
+    assert_eq!(*ruling.exception, crate::format::Exception::Bkpt);
+    assert!(
+        ruling.reason.contains("§B13.4.1 RDVCR"),
+        "{}",
+        ruling.reason
+    );
+    let built = r("BKPT", "T1", "10111110 iiiiiiii").outcome(ruling);
+    assert_eq!(built.outcome.map(|o| o.reason), Some(ruling.reason));
+}
+
+#[test]
 fn width_of_the_tables_lengths() {
     // A 32-bit pattern starts with a first halfword the ISA reads as 32 bits long, a 16-bit one with one it doesn't.
     for r in &RULES {

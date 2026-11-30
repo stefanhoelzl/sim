@@ -28,7 +28,7 @@ use sim::time::{CycleAt, Cycles1};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, PriorityBits};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits};
 
 const RAM: u32 = 0x1000_0000;
 const RAM_END: u32 = 0x1040_0000;
@@ -294,6 +294,7 @@ run_files! {
     uxtb => "uxtb.json",
     uxtb16 => "uxtb16.json",
     uxth => "uxth.json",
+    wfe => "wfe.json",
     r#yield => "yield.json",
 }
 
@@ -436,6 +437,8 @@ fn core(vector: &Vector) -> Core<Armv8m> {
     state.ge = (xpsr >> 16) & 0xF;
     state.itstate = itstate(xpsr);
     state.exclusive = u32::from(initial.exclusive.is_some());
+    // The oracles' prelude starts with a SEV.
+    state.event = 1;
     state.pc = pc;
     let priority_bits = PriorityBits::new(4).unwrap();
     Core {
@@ -465,25 +468,27 @@ fn xpsr(state: &Armv8mState) -> u32 {
     flags | state.ge << 16 | (it & 0b11) << 25 | (it >> 2) << 10 | state.ipsr
 }
 
-/// The name a vector gives the exception of the run, if it raised one.
+/// The name a vector gives the exception of the run, if it raised one. A breakpoint is `bkpt`: with halting debug
+/// off, the core model escalates it to a `HardFault` with HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
 fn exception(end: RunEnd, state: &Armv8mState) -> Option<&'static str> {
     let raised = state.exception;
     match end {
         RunEnd::Fault { fault, .. } if fault.kind == FaultKind::Unaligned => Some("unaligned"),
         RunEnd::Fault { .. } => Some("a memory fault"),
+        RunEnd::Breakpoint { .. } => Some("bkpt"),
         _ if raised == u32::from(Exception::Svc) => Some("svc"),
         _ if raised == u32::from(Exception::UndefInstr) => Some("undef_instr"),
         _ if raised == u32::from(Exception::NoCp) => Some("no_cp"),
         _ if raised == u32::from(Exception::InvState) => Some("inv_state"),
-        _ if raised == u32::from(Exception::DebugEvent) => Some("bkpt"),
         _ => None,
     }
 }
 
-/// What one vector's run gives: the exception it raised, or the registers, the xPSR, the special registers, and the
-/// memory it left.
+/// What one vector's run gives: the exception it raised, a sleeping PE (WFE with the event register clear, or WFI),
+/// which hasn't completed, or the registers, the xPSR, the special registers, and the memory it left.
 enum Ran {
     Exception(&'static str),
+    Sleeping,
     Final {
         regs: [u32; 16],
         xpsr: u32,
@@ -512,7 +517,11 @@ const fn special(state: &Armv8mState) -> Special {
 /// The vector on the translator, its instruction a block of its own; the UNPREDICTABLE cases resolve as the
 /// Cortex-M33's.
 fn translator(vector: &Vector) -> Ran {
-    let mut core = core(vector);
+    ran(core(vector))
+}
+
+/// The run of `core` on the translator, as [`translator`].
+fn ran(mut core: Core<Armv8m>) -> Ran {
     let isa = core
         .isa
         .with_unpredictable(sim_model_cortex_m::unpredictable::m33);
@@ -520,6 +529,9 @@ fn translator(vector: &Vector) -> Ran {
     let end = Translator::new().unwrap().run(&mut core);
     if let Some(name) = exception(end, &core.state) {
         return Ran::Exception(name);
+    }
+    if core.state.execution_state == u32::from(ExecutionState::Sleeping) {
+        return Ran::Sleeping;
     }
     let state = &core.state;
     let mut regs = [0; 16];
@@ -542,7 +554,18 @@ fn halfwords(insn: &str) -> Vec<u16> {
 
 /// The first difference of the run of `vector` from `outcome`.
 fn check(vector: &Vector, outcome: &Outcome) -> Result<(), String> {
-    match (outcome, translator(vector)) {
+    verdict(vector, outcome, translator(vector))
+}
+
+/// The first difference of `ran`, a run of `vector`, from `outcome`.
+fn verdict(vector: &Vector, outcome: &Outcome, ran: Ran) -> Result<(), String> {
+    match (outcome, ran) {
+        (Outcome::Exception(kind), Ran::Sleeping) => {
+            Err(format!("expected the exception {kind}, got a sleeping PE"))
+        }
+        (Outcome::Final(_), Ran::Sleeping) => {
+            Err("expected completion, got a sleeping PE".to_owned())
+        }
         (Outcome::Exception(kind), Ran::Exception(name)) if kind.as_str() == Some(name) => Ok(()),
         (Outcome::Exception(kind), Ran::Exception(name)) => {
             Err(format!("expected the exception {kind}, got {name}"))
@@ -776,23 +799,49 @@ fn each_described_instruction_has_vectors() {
     );
 }
 
-/// The described instructions the test doesn't require vectors of, each with its reason, until feature 4 of
-/// vectors-and-speed decides them with the human. Their unit tests are the translator's runs of the hints
-/// (translate/runs) and the core model's of BKPT.
-const WITHOUT_VECTORS: [(&str, &str); 3] = [
-    (
-        "BKPT",
-        "the oracles disagree on every case: QEMU a forced HardFault, Unicorn a breakpoint",
-    ),
-    (
-        "WFI",
-        "QEMU's single step of WFI doesn't return: the PE sleeps until an interrupt, which never comes",
-    ),
-    (
-        "WFE",
-        "QEMU's single step of WFE doesn't return: the PE sleeps until an event, which never comes",
-    ),
-];
+/// The described instructions the test doesn't require vectors of, each with its reason, agreed by the human. Their
+/// unit tests are the translator's runs (translate/runs).
+const WITHOUT_VECTORS: [(&str, &str); 1] = [(
+    "WFI",
+    "no case completes on both oracles: Unicorn completes WFI on its own, QEMU's PE sleeps unless an interrupt is \
+     pending, which needs an NVIC write Unicorn doesn't map; format 3 and this runner have no pending interrupt",
+)];
+
+/// A run that ends with the PE sleeping hasn't completed: a WFE vector, which starts with the event register set as
+/// the oracles' prelude leaves it, fails where the run ignores the register.
+#[test]
+fn a_run_that_ends_sleeping_has_not_completed() {
+    let v = load("wfe.json")
+        .into_iter()
+        .find(|v| itstate(v.initial.xpsr) == 0)
+        .unwrap();
+    assert_eq!(verdict(&v, &v.outcome, translator(&v)), Ok(()));
+    let mut asleep = core(&v);
+    asleep.state.event = 0;
+    assert_eq!(
+        verdict(&v, &v.outcome, ran(asleep)),
+        Err("expected completion, got a sleeping PE".to_owned())
+    );
+    let undefined = Outcome::Exception("undef_instr".into());
+    let mut asleep = core(&v);
+    asleep.state.event = 0;
+    assert_eq!(
+        verdict(&v, &undefined, ran(asleep)),
+        Err("expected the exception \"undef_instr\", got a sleeping PE".to_owned())
+    );
+}
+
+/// A run that ends at a breakpoint reports `bkpt`.
+#[test]
+fn a_breakpoint_end_reports_bkpt() {
+    let state = Armv8mState::default();
+    assert_eq!(
+        exception(RunEnd::Breakpoint { pc: CODE }, &state),
+        Some("bkpt")
+    );
+    let v = load("bkpt.json").into_iter().next().unwrap();
+    assert!(matches!(translator(&v), Ran::Exception("bkpt")));
+}
 
 #[test]
 fn every_vector_file_is_run_or_skipped_with_its_reason() {

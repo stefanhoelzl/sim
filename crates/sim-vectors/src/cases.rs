@@ -349,7 +349,9 @@ fn foreign(insn: Insn) -> bool {
 }
 
 /// The outcome the undefined word `insn` must have: NOCP in the coprocessor space (`hw1` 111x 11xx, but `hw1[9:8]`
-/// 11, the MVE's vector instructions [DDI0553 rB.z §C2.3.1]), else UNDEFINSTR.
+/// 11, the MVE's vector instructions [DDI0553 rB.z §C2.3.1]), else UNDEFINSTR. A word the oracles agree on another
+/// outcome isn't stored, as a case whose agreed outcome isn't the one its rule sets (`rules::Ruling`); the undefined
+/// class has no rule, so the two checks stay apart.
 pub(crate) fn undefined_outcome(insn: Insn) -> Exception {
     match insn {
         Insn::Wide(hw1, _) if hw1 & 0xEC00 == 0xEC00 && hw1 & 0x0300 != 0x0300 => Exception::NoCp,

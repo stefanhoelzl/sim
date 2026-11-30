@@ -5,7 +5,17 @@
 //! modified immediate where the section calls `T32ExpandImm`; `r` a register list.
 
 use super::{
-    Fields, Kind, LIST, MOD, Monitor, PLAIN, Roles, Rule, SHIFT, always, bad, count, is, pc, r, sp,
+    Fields, Kind, LIST, MOD, Monitor, PLAIN, Roles, Rule, Ruling, SHIFT, always, bad, count, is,
+    pc, r, sp,
+};
+use crate::format::Exception;
+
+/// BKPT with halting debug and `DebugMonitor` off escalates to a `HardFault` with HFSR.DEBUGEVT, which format 3
+/// records as raised: `bkpt`. Unicorn gives it; QEMU raises a FORCED `HardFault`.
+const BKPT: Ruling = Ruling {
+    exception: &Exception::Bkpt,
+    reason: "DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault \
+             with HFSR.DEBUGEVT",
 };
 
 /// A load or store: the base `n` in the data window.
@@ -628,7 +638,7 @@ pub(crate) static RULES: [Rule; 309] = [
     r("NOP", "T1", "1011111100000000"),
     r("NOP", "T2", "111100111010 1111 10 0 0 0 000 00000000"),
     // BKPT [§C2.4.25]
-    r("BKPT", "T1", "10111110 iiiiiiii"),
+    r("BKPT", "T1", "10111110 iiiiiiii").outcome(BKPT),
     // UDF [§C2.4.259]
     r("UDF", "T1", "11011110 iiiiiiii"),
     r("UDF", "T2", "111101111111 jjjj 1010 iiiiiiiiiiii"),

@@ -2,7 +2,8 @@
 //! Mainline PE with the DSP extension and without the Security Extension and the FPU: the encoding's fields and the
 //! value classes of each, when an instance is UNPREDICTABLE (anywhere, or anywhere in an IT block), when it writes the
 //! pc (in an IT block only as its last instruction), when it is an instruction of another extension the oracles
-//! implement, and the roles of its registers, which the drawn state gives them. They don't come from the translator's
+//! implement, the roles of its registers, which the drawn state gives them, and, where the oracles disagree on every
+//! case, the outcome DDI0553 gives (BKPT's). They don't come from the translator's
 //! `effects()` and `case()`: a test compares the two. One case depends on the data, which the generator finds in the
 //! access trace instead: a load of the pc from an address that isn't a multiple of 4.
 //!
@@ -13,6 +14,8 @@
 mod table;
 
 pub(crate) use table::RULES;
+
+use crate::format::Exception;
 
 /// The field values of one instruction word of a pattern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +184,18 @@ pub(crate) const PLAIN: Roles = Roles {
     fix: unchanged,
 };
 
+/// The outcome DDI0553 gives every case of an encoding on which the oracles disagree: the generator stores it where
+/// one oracle gives it, and records the others' outcomes as the disagreement. A case both oracles agree on another
+/// outcome isn't stored but listed, as an undefined word whose agreed outcome isn't its own
+/// (`cases::undefined_outcome`), which has no rule.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ruling {
+    /// The exception, as raised, before escalation.
+    pub(crate) exception: &'static Exception,
+    /// Why, with DDI0553's section.
+    pub(crate) reason: &'static str,
+}
+
 /// The rule of one encoding.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rule {
@@ -204,6 +219,8 @@ pub(crate) struct Rule {
     pub(crate) foreign: fn(Fields) -> bool,
     /// The roles of its registers.
     pub(crate) roles: Roles,
+    /// The outcome DDI0553 gives where the oracles disagree, if a rule sets one.
+    pub(crate) outcome: Option<Ruling>,
 }
 
 /// The rule of the encoding `encoding` of `instruction` of `pattern`: no case, no pc write, no role.
@@ -222,6 +239,7 @@ pub(crate) const fn r(
         writes_pc: never,
         foreign: never,
         roles: PLAIN,
+        outcome: None,
     }
 }
 
@@ -260,6 +278,14 @@ impl Rule {
     /// The rule with these kinds.
     pub(crate) const fn kinds(self, kinds: &'static [(char, Kind)]) -> Self {
         Self { kinds, ..self }
+    }
+
+    /// The rule, its outcome set by `ruling`.
+    pub(crate) const fn outcome(self, ruling: Ruling) -> Self {
+        Self {
+            outcome: Some(ruling),
+            ..self
+        }
     }
 
     /// Its fields, each with its kind and width.

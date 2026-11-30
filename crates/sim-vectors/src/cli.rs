@@ -116,18 +116,12 @@ fn message(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// The classes `gen --class all` leaves out, each with its reason; feature 4 of vectors-and-speed decides their
-/// exemption with the human.
-pub(crate) const LEFT_OUT: [(&str, &str); 2] = [
-    (
-        "wfi",
-        "QEMU's single step of WFI doesn't return: the PE sleeps until an interrupt, which never comes",
-    ),
-    (
-        "wfe",
-        "QEMU's single step of WFE doesn't return: the PE sleeps until an event, which never comes",
-    ),
-];
+/// The classes `gen --class all` leaves out, each with its reason, agreed by the human.
+pub(crate) const LEFT_OUT: [(&str, &str); 1] = [(
+    "wfi",
+    "no case completes on both oracles: Unicorn completes WFI on its own, QEMU's PE sleeps unless an interrupt is \
+     pending, which needs an NVIC write Unicorn doesn't map",
+)];
 
 /// The classes of `spec`: `all` but [`LEFT_OUT`], or slugs separated by commas.
 fn classes(spec: &str) -> Result<Vec<Class>, String> {
@@ -283,7 +277,8 @@ fn check(opts: &Opts, oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Result<
     Ok(i32::from(failed != 0))
 }
 
-/// Runs the vectors of `file` on every oracle and prints each oracle's first mismatch; the number of mismatches.
+/// Runs the vectors of `file` on every oracle and prints each oracle's first mismatch; the number of mismatches. An
+/// oracle a rule's outcome overrode ([`crate::format::Ruled`]) must give what it gave then.
 fn check_file(
     file: &VectorFile,
     oracles: &mut [Box<dyn Oracle>],
@@ -292,11 +287,16 @@ fn check_file(
     let mut failed = vec![0; oracles.len()];
     for v in &file.tests {
         for (o, failed) in oracles.iter_mut().zip(&mut failed) {
+            let name = o.name();
+            let expected = v
+                .ruled
+                .as_ref()
+                .and_then(|r| r.others.get(name))
+                .unwrap_or(&v.outcome);
             let got = o.step(&v.initial, v.insn).map_err(message)?;
-            let first = *failed == 0 && got != v.outcome;
-            *failed += usize::from(got != v.outcome);
+            let first = *failed == 0 && got != *expected;
+            *failed += usize::from(got != *expected);
             if first {
-                let (name, expected) = (o.name(), &v.outcome);
                 say(
                     out,
                     &format!(

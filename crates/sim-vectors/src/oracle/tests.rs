@@ -28,11 +28,13 @@ fn halfwords(code: &[u8]) -> Vec<u16> {
 /// The encodings were checked with the pinned `arm-none-eabi-as` (`MSR <spec_reg>, Rn`: `F38n 88ss`, `SYSm` `ss`
 /// [DDI0553 rB.z §C2.4.126]; the `SYSm` values [DDI0553 rB.z §C2.4.125]).
 #[test]
-fn the_prelude_clears_the_limits_sets_the_stack_pointers_the_masks_control_last_then_the_monitor() {
+fn the_prelude_sets_the_event_register_clears_the_limits_sets_the_stack_pointers_the_masks_control_last_then_the_monitor()
+ {
     let p = Prelude::of(&initial(None));
     assert_eq!(
         halfwords(&p.code),
         [
+            0xBF40, // SEV
             0xF387, 0x880A, // MSR MSPLIM, r7
             0xF387, 0x880B, // MSR PSPLIM, r7
             0xF381, 0x8808, // MSR MSP, r1
@@ -45,7 +47,7 @@ fn the_prelude_clears_the_limits_sets_the_stack_pointers_the_masks_control_last_
         ]
     );
     assert_eq!(p.regs, [0, 0x1030_0800, 0x1030_0400, 1, 0x40, 1, 3, 0]);
-    assert_eq!(p.end(), layout::PRELUDE + 36);
+    assert_eq!(p.end(), layout::PRELUDE + 38);
 }
 
 #[test]
@@ -59,7 +61,7 @@ fn a_set_monitor_is_a_load_exclusive_of_its_size_from_its_address() {
             addr: 0x1020_0010,
             size,
         })));
-        assert_eq!(halfwords(&p.code)[16..], hw, "LDREX of {size}");
+        assert_eq!(halfwords(&p.code)[17..], hw, "LDREX of {size}");
         assert_eq!(p.regs[0], 0x1020_0010);
     }
 }

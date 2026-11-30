@@ -1,4 +1,5 @@
 use super::*;
+use crate::format::Exception;
 use crate::toy::Toy;
 
 /// A new, empty directory under target/ for the test `name`.
@@ -149,6 +150,55 @@ fn disagreements_are_recorded_once_and_queued_for_a_capture() {
     );
 }
 
+/// Toys that raise `a` and `b` for every instruction, `a` tracing.
+fn raising(
+    a: Exception,
+    b: Exception,
+) -> impl FnMut() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
+    move || {
+        let mut first = Toy::new("a", true);
+        first.raises = Some(a.clone());
+        let mut second = Toy::new("b", false);
+        second.raises = Some(b.clone());
+        Ok(vec![first.boxed(), second.boxed()])
+    }
+}
+
+#[test]
+fn check_passes_a_rule_set_outcome_and_fails_it_where_the_agreeing_oracle_differs() {
+    let root = scratch("ruled");
+    let r = root.display();
+    let forced = || Exception::Other("forced".into());
+    let (code, out) = cli(
+        &format!("gen --class bkpt --random 1 --root {r}"),
+        &mut raising(Exception::Bkpt, forced()),
+    );
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(root.join("thumb/bkpt.json")).unwrap();
+    assert!(text.contains("\"ruled\":{\"rule\":\"BKPT T1: "), "{text}");
+    // Once per case: the default 2 records, a queue line each.
+    let queue = std::fs::read_to_string(root.join("hw-capture-queue/bkpt-seed1.jsonl")).unwrap();
+    assert_eq!(queue.lines().count(), 2, "{queue}");
+    let (code, out) = cli(
+        &format!("check --root {r}"),
+        &mut raising(Exception::Bkpt, forced()),
+    );
+    assert_eq!(code, 0, "{out}");
+    for (a, b, failing) in [
+        (Exception::UndefInstr, forced(), "[a]"),
+        (Exception::Bkpt, Exception::Bkpt, "[b]"),
+    ] {
+        let (code, out) = cli(&format!("check --root {r}"), &mut raising(a, b));
+        assert_eq!(code, 1, "{out}");
+        let fails: Vec<&str> = out
+            .lines()
+            .filter(|l| l.starts_with("FAIL bkpt/"))
+            .collect();
+        assert_eq!(fails.len(), 1, "{out}");
+        assert!(fails[0].contains(failing), "{out}");
+    }
+}
+
 #[test]
 fn gen_never_overwrites_a_file() {
     let root = scratch("add-only");
@@ -275,10 +325,7 @@ fn an_oracle_that_fails_or_a_file_that_cant_be_read_or_written_is_a_host_error()
 fn all_is_every_class_and_a_list_its_slugs() {
     let all = classes("all").unwrap();
     assert_eq!(all.len(), Class::all().len() - LEFT_OUT.len());
-    assert!(
-        all.iter()
-            .all(|c| !["wfi", "wfe"].contains(&c.slug().as_str()))
-    );
+    assert!(all.iter().all(|c| c.slug() != "wfi"));
     assert!(LEFT_OUT.iter().all(|(slug, _)| Class::find(slug).is_some()));
     assert_eq!(
         classes("wfi").unwrap().len(),

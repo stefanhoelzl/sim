@@ -1,7 +1,7 @@
 //! The vector files, format 3 (tests/vectors/README.md), and the disagreement records.
 //!
 //! A file is a header and one vector per line, each one instruction run from a given state with the outcome both
-//! oracles produced.
+//! oracles produced, or that a rule of the generator set where they disagree.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -270,8 +270,21 @@ pub struct Vector {
     pub insn: Insn,
     /// The state before it.
     pub initial: State,
-    /// What both oracles gave.
+    /// What both oracles gave, or what a rule of the generator set ([`Vector::ruled`]).
     pub outcome: Outcome,
+    /// The rule that set the outcome, where the oracles disagree; absent, both oracles gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ruled: Option<Ruled>,
+}
+
+/// An outcome a rule of the generator set from DDI0553 where the oracles disagree: one oracle gave it, the others
+/// gave what their entries hold, also recorded as a disagreement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ruled {
+    /// The rule: `<instruction> <encoding>`, then its reason with DDI0553's section.
+    pub rule: String,
+    /// The outcome of each oracle that doesn't give the rule's.
+    pub others: BTreeMap<String, Outcome>,
 }
 
 /// A file of vectors of one class.
@@ -285,7 +298,7 @@ pub struct VectorFile {
     pub isa: String,
     /// The generator's seed.
     pub seed: u64,
-    /// The oracles that agreed on every outcome.
+    /// The oracles that agreed on every outcome, but where a rule set it ([`Vector::ruled`]).
     pub oracles: Vec<String>,
     /// The vectors.
     pub tests: Vec<Vector>,

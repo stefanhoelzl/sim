@@ -2,8 +2,8 @@
 //!
 //! Worked out by hand from DDI0553 rB.z, they check the adapter, not the instructions: flags, a memory write and its
 //! zeroing before the next step, the monitor, ITSTATE, each special register set by the prelude and read back, the
-//! process stack, a dropped privilege and its return before the next step, faults followed by a normal step, and an
-//! interworking branch to an even address. The encodings were checked with the pinned `arm-none-eabi-as`.
+//! process stack, a dropped privilege and its return before the next step, the event register the prelude sets, faults
+//! followed by a normal step, and an interworking branch to an even address. The encodings were checked with the pinned `arm-none-eabi-as`.
 
 use crate::format::{Block, Exception, Exclusive, Final, Insn, Outcome, SPSEL, State, XPSR_T};
 use crate::oracle::{Oracle, layout};
@@ -113,8 +113,22 @@ pub fn cases() -> Vec<Case> {
     let mut all = memory_cases();
     all.extend(special_cases());
     all.extend(control_cases());
+    all.extend(event_cases());
     all.extend(fault_cases());
     all
+}
+
+/// The event register the prelude's SEV sets [DDI0553 rB.z §C2.4.179, `SendEvent()`].
+fn event_cases() -> Vec<Case> {
+    vec![
+        // WFE with the event register set clears it and completes [DDI0553 rB.z §B2.1.1, RHDXV; §C2.4.490].
+        case(
+            "WFE completes after the prelude's SEV",
+            state(&[], vec![], None),
+            Insn::Narrow(0xBF20),
+            |i| done(i, &[], XPSR_T, vec![]),
+        ),
+    ]
 }
 
 /// Flags, a memory write, its zeroing, the monitor, and ITSTATE.

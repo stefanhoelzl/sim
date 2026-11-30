@@ -10,7 +10,8 @@
 //! not the instruction), and one that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE, which
 //! only the trace shows). PRIMASK and FAULTMASK are 1 only in a case that completed with them 0 on both oracles: QEMU
 //! aborts on a lockup (hw/intc/armv7m_nvic.c:665-673), and escalates an SVC that PRIMASK masks; the case then runs
-//! again with them drawn.
+//! again with them drawn. Where the encoding's rule sets an outcome and the oracles disagree with one of them giving
+//! it, the case is a vector with that outcome, the rule and the others' outcomes in it, and a disagreement too.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +19,7 @@ use crate::cases::{
     Case, Class, POSITIONS, Position, UNDEFINED_CASES, draw_row, rows, undefined_outcome,
 };
 use crate::format::{
-    Block, Disagreement, Exception, FORMAT, ISA, Insn, Outcome, State, Vector, VectorFile,
+    Block, Disagreement, Exception, FORMAT, ISA, Insn, Outcome, Ruled, State, Vector, VectorFile,
 };
 use crate::oracle::{Access, Oracle, OracleError, layout};
 use crate::rng::{Rng, hash};
@@ -150,6 +151,10 @@ impl Run<'_> {
             return Ok(());
         }
         let mut outcomes = run_all(oracles, &state, case.insn)?;
+        if let Some((outcome, ruled)) = rule.and_then(|r| ruled_outcome(r, &outcomes)) {
+            self.accept(case, rule, state.clone(), (outcome, Some(ruled)));
+            return self.disagree(case, &state, oracles);
+        }
         if agree(&outcomes) && platform_fault(&outcomes[0].1) {
             self.out.rejected += 1;
             return Ok(());
@@ -169,7 +174,7 @@ impl Run<'_> {
             }
         }
         if agree(&outcomes) {
-            self.accept(case, state, outcomes.swap_remove(0).1);
+            self.accept(case, rule, state, (outcomes.swap_remove(0).1, None));
             return Ok(());
         }
         self.disagree(case, &state, oracles)
@@ -199,10 +204,17 @@ impl Run<'_> {
         }))
     }
 
-    /// Stores the vector of `case` from `state` with the agreed `outcome`.
-    /// An undefined word whose agreed outcome isn't the one it must have is no vector: it is listed, an instruction
-    /// the tables miss or one the oracles decode where DDI0553 has none.
-    fn accept(&mut self, case: &Case, state: State, outcome: Outcome) {
+    /// Stores the vector of `case` of `rule` from `state` with the agreed `outcome`, or the one a rule set (`ruled`).
+    /// An outcome the oracles agree on that isn't the one DDI0553 gives is no vector: it is listed. Two checks give
+    /// that outcome, apart: an undefined word's ([`undefined_outcome`]: an instruction the tables miss or one the
+    /// oracles decode where DDI0553 has none), and the outcome a rule sets ([`crate::rules::Ruling`]).
+    fn accept(
+        &mut self,
+        case: &Case,
+        rule: Option<&Rule>,
+        state: State,
+        (outcome, ruled): (Outcome, Option<Ruled>),
+    ) {
         let tests = &mut self.out.file.tests;
         let name = format!(
             "{}/{:04} {} {}",
@@ -211,8 +223,15 @@ impl Run<'_> {
             case.encoding,
             case.insn
         );
-        let expected = Outcome::Exception(undefined_outcome(case.insn));
-        if self.class == Class::Undefined && outcome != expected {
+        let must = match (self.class, rule.and_then(|r| r.outcome)) {
+            (Class::Undefined, _) => Some(undefined_outcome(case.insn)),
+            (_, Some(ruling)) => Some(ruling.exception.clone()),
+            _ => None,
+        };
+        if let Some(expected) = must
+            .map(Outcome::Exception)
+            .filter(|expected| outcome != *expected)
+        {
             self.out.unexpected.push(format!(
                 "{} {}: {outcome:?}, not {expected:?}",
                 case.encoding, case.insn
@@ -226,6 +245,7 @@ impl Run<'_> {
             insn: case.insn,
             initial: state,
             outcome,
+            ruled,
         });
     }
 
@@ -340,6 +360,21 @@ fn run_all(
         .iter_mut()
         .map(|o| Ok((o.name().to_owned(), o.step(state, insn)?)))
         .collect()
+}
+
+/// The outcome `rule` sets where the oracles disagree and one of them gives it, with the others' outcomes.
+fn ruled_outcome(rule: &Rule, outcomes: &[(String, Outcome)]) -> Option<(Outcome, Ruled)> {
+    let ruling = rule.outcome?;
+    let set = Outcome::Exception(ruling.exception.clone());
+    let others: BTreeMap<String, Outcome> = outcomes
+        .iter()
+        .filter(|(_, o)| *o != set)
+        .cloned()
+        .collect();
+    (!others.is_empty() && others.len() < outcomes.len()).then(|| {
+        let rule = format!("{} {}: {}", rule.instruction, rule.encoding, ruling.reason);
+        (set, Ruled { rule, others })
+    })
 }
 
 /// Whether the oracles agree.

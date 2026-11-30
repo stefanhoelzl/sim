@@ -44,6 +44,7 @@ fn vector(n: u32) -> Vector {
         insn: Insn::Narrow(0xa000),
         initial,
         outcome,
+        ruled: None,
     }
 }
 
@@ -106,6 +107,33 @@ fn a_file_is_its_header_and_one_vector_per_line_and_reads_back() {
     assert_eq!(VectorFile::parse(&text), Ok(f));
     let empty = file(vec![]);
     assert_eq!(VectorFile::parse(&empty.to_json().unwrap()), Ok(empty));
+}
+
+#[test]
+fn a_rule_set_outcome_names_its_rule_and_the_others_outcomes_and_reads_back() {
+    let plain = vector(0);
+    assert!(!json(&plain).unwrap().contains("ruled"), "absent, not null");
+    let ruled = Vector {
+        outcome: Outcome::Exception(Exception::Bkpt),
+        ruled: Some(Ruled {
+            rule: "BKPT T1: why".into(),
+            others: BTreeMap::from([(
+                "qemu".to_owned(),
+                Outcome::Exception(Exception::Other("forced".into())),
+            )]),
+        }),
+        ..plain
+    };
+    let text = json(&ruled).unwrap();
+    assert!(
+        text.ends_with(
+            "\"outcome\":{\"exception\":\"bkpt\"},\"ruled\":{\"rule\":\"BKPT T1: why\",\
+             \"others\":{\"qemu\":{\"exception\":{\"other\":\"forced\"}}}}}"
+        ),
+        "{text}"
+    );
+    let f = file(vec![ruled]);
+    assert_eq!(VectorFile::parse(&f.to_json().unwrap()), Ok(f));
 }
 
 #[test]

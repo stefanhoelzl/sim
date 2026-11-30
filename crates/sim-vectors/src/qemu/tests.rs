@@ -125,7 +125,7 @@ fn a_socket_name_too_long_or_a_connection_without_its_timeout_is_an_error() {
 struct Script {
     /// The xPSR after the step of the instruction under test.
     after: u32,
-    /// Where a step of the prelude goes from `PRELUDE + 4k`: `None`, on by 4.
+    /// Where a step of the prelude goes: `None`, on by the instruction's length (2 for the SEV at `PRELUDE`, else 4).
     prelude_to: Option<u32>,
     /// The number of the packet the target doesn't answer (the connection closes), 0 for none.
     cut: usize,
@@ -209,11 +209,12 @@ fn target(script: Script) -> impl FnMut(&str) -> String {
                 "OK".to_owned()
             }
             b's' => {
-                let prelude = (layout::PRELUDE..layout::PRELUDE + 36).contains(&pc);
+                let prelude = (layout::PRELUDE..layout::PRELUDE + 38).contains(&pc);
                 if prelude && skips > 0 {
                     skips -= 1;
                 } else if prelude {
-                    pc = script.prelude_to.unwrap_or(pc + 4);
+                    let length = 2 + 2 * u32::from(pc != layout::PRELUDE);
+                    pc = script.prelude_to.unwrap_or(pc + length);
                 } else {
                     pc += 2;
                     xpsr = script.after;
@@ -349,15 +350,15 @@ fn the_prelude_runs_with_its_registers_and_ends_where_its_code_ends() {
     let log = &log.borrow().log;
     let prelude = crate::oracle::Prelude::of(&initial());
     assert!(log.contains(&format!(
-        "M{:x},24:{}",
+        "M{:x},26:{}",
         layout::PRELUDE,
         to_hex(&prelude.code)
     )));
     assert!(log.contains(&format!("P3={}", to_hex(&1u32.to_le_bytes()))));
     // R7, the limits' value: no MSPLIM or PSPLIM of an earlier case holds.
     assert!(log.contains(&format!("P7={}", to_hex(&0u32.to_le_bytes()))));
-    // The prelude's nine instructions and the case's.
-    assert_eq!(log.iter().filter(|p| *p == "s").count(), 10, "{log:?}");
+    // The prelude's ten instructions and the case's.
+    assert_eq!(log.iter().filter(|p| *p == "s").count(), 11, "{log:?}");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1, 2, 3, 5, 11, and 12 done, feature 8 in progress; the human
+Status: agreed by the human (2026-11-30); features 1, 2, 3, 4, 5, 11, and 12 done, features 6 and 8 in progress; the human
 decides what changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides
 each design note's public API and architecture choices; there are no standing permissions.
 
@@ -131,6 +131,11 @@ instructions per benchmark, measured on `re-write` with features 11, 3, and 12, 
 | statemate | 10 303 006 | 10 268 396 | −0.34 % |
 | ud | 15 673 425 | 15 648 968 | −0.16 % |
 | wikisort | 11 123 659 | 11 097 923 | −0.23 % |
+
+Feature 4: one author, its design read (ten findings, the lead's BKPT premise reversed among them), a diff read with
+three findings and one fix round. `./x gate` 83 s. BKPT has 25 vectors, `bkpt` set by a rule, QEMU's FORCED HardFault
+recorded in each; WFE has 30, every prelude now starting with a SEV; WFI alone stays without vectors. 14 302 vectors,
+`./x vectors check` passing on both oracles.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the

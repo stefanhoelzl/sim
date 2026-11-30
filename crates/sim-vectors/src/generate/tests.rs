@@ -308,3 +308,107 @@ fn shrinking_clears_the_special_registers_and_main_stacks_control() {
     assert_eq!(simpler_values(1), [0]);
     assert_eq!(simpler_values(0), Vec::<u32>::new());
 }
+
+/// Toys that raise `a` and `b` for every instruction, `a` tracing.
+fn raising(a: Exception, b: Exception) -> Vec<Box<dyn Oracle>> {
+    let mut first = Toy::new("a", true);
+    first.raises = Some(a);
+    let mut second = Toy::new("b", false);
+    second.raises = Some(b);
+    vec![first.boxed(), second.boxed()]
+}
+
+#[test]
+fn a_rule_set_outcome_is_stored_named_and_its_disagreement_recorded_once_per_case() {
+    let forced = Exception::Other("forced".into());
+    let g = generate(
+        class("BKPT"),
+        &config(1, 1),
+        &mut raising(Exception::Bkpt, forced.clone()),
+    )
+    .unwrap();
+    assert_ne!(g.file.tests.len(), 0);
+    let bkpt = Outcome::Exception(Exception::Bkpt);
+    let others = BTreeMap::from([("b".to_owned(), Outcome::Exception(forced.clone()))]);
+    let rule = "BKPT T1: DDI0553 rB.z §B13.4.1";
+    let rule_set = |v: &Vector| {
+        v.outcome == bkpt
+            && v.ruled
+                .as_ref()
+                .is_some_and(|r| r.rule.starts_with(rule) && r.others == others)
+    };
+    assert!(g.file.tests.iter().all(rule_set), "{:?}", g.file.tests[0]);
+    // Each case counted once as a disagreement, the first `records` (1) of them recorded.
+    assert_eq!(g.counts["T1"], g.file.tests.len());
+    assert_eq!(g.disagreements.len(), 1);
+    let d = &g.disagreements[0];
+    assert_eq!(
+        (&d.outcomes["a"], &d.outcomes["b"]),
+        (
+            &Outcome::Exception(Exception::Bkpt),
+            &Outcome::Exception(forced.clone())
+        )
+    );
+    // The oracle that gives the rule's outcome second: the same.
+    let swapped = generate(
+        class("BKPT"),
+        &config(1, 1),
+        &mut raising(forced, Exception::Bkpt),
+    )
+    .unwrap();
+    assert_eq!(swapped.file.tests.len(), g.file.tests.len());
+    let others = &swapped.file.tests[0].ruled.as_ref().unwrap().others;
+    assert_eq!(others.keys().collect::<Vec<_>>(), ["a"]);
+}
+
+#[test]
+fn an_agreed_outcome_other_than_the_rules_is_listed_not_stored() {
+    let g = generate(
+        class("BKPT"),
+        &config(1, 1),
+        &mut raising(Exception::Svc, Exception::Svc),
+    )
+    .unwrap();
+    assert_eq!(g.file.tests.len(), 0);
+    assert_ne!(g.unexpected.len(), 0);
+    assert_eq!(g.rejected, g.unexpected.len());
+    assert!(
+        g.unexpected[0].starts_with("T1 be")
+            && g.unexpected[0].ends_with("Svc), not Exception(Bkpt)"),
+        "{}",
+        g.unexpected[0]
+    );
+    let completing = generate(class("BKPT"), &config(1, 1), &mut agreeing()).unwrap();
+    assert_eq!(completing.file.tests.len(), 0);
+    assert_ne!(completing.unexpected.len(), 0);
+}
+
+#[test]
+fn a_rule_sets_no_outcome_where_the_oracles_agree_or_neither_gives_it() {
+    let agreed = generate(
+        class("BKPT"),
+        &config(1, 1),
+        &mut raising(Exception::Bkpt, Exception::Bkpt),
+    )
+    .unwrap();
+    assert_ne!(agreed.file.tests.len(), 0);
+    assert!(agreed.file.tests.iter().all(|v| v.ruled.is_none()));
+    assert!(agreed.counts.is_empty());
+    let neither = generate(
+        class("BKPT"),
+        &config(1, 1),
+        &mut raising(Exception::Other("x".into()), Exception::Svc),
+    )
+    .unwrap();
+    assert_eq!(neither.file.tests.len(), 0);
+    assert_eq!(neither.disagreements.len(), 1);
+    // UDF's rule sets no outcome: a BKPT one oracle gives is a disagreement there.
+    let plain = generate(
+        class("UDF"),
+        &config(1, 1),
+        &mut raising(Exception::Bkpt, Exception::Svc),
+    )
+    .unwrap();
+    assert_eq!(plain.file.tests.len(), 0);
+    assert_ne!(plain.disagreements.len(), 0);
+}

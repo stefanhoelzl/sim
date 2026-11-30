@@ -92,13 +92,17 @@ pub struct Prelude {
 }
 
 impl Prelude {
-    /// The prelude of `initial`: MSR MSPLIM and PSPLIM 0 first, so no limit an earlier case set holds in the next
-    /// one (QEMU resets only after a fault or a dropped privilege), then MSP, PSP, PRIMASK, BASEPRI, FAULTMASK, and CONTROL last (once it drops the
-    /// privilege, an MSR does nothing), then the monitor: CLREX for Open Access, else a load-exclusive of its size
-    /// from its address. The registers R13 and the rest are written after it, so R13 lands in the stack pointer
-    /// CONTROL selects.
+    /// The prelude of `initial`: a SEV first, so the event register is set in every case (QEMU's would otherwise
+    /// carry over from the previous step: an exception entry sets it [DDI0553 rB.z §B2.1, RBPBR], only a reset
+    /// clears it [RCXMT]); then MSR MSPLIM and PSPLIM 0, so no limit an earlier case set holds in the next one (QEMU
+    /// resets only after a fault or a dropped privilege), then MSP, PSP, PRIMASK, BASEPRI, FAULTMASK, and CONTROL
+    /// last (once it drops the privilege, an MSR does nothing), then the monitor: CLREX for Open Access, else a
+    /// load-exclusive of its size from its address. The registers R13 and the rest are written after it, so R13
+    /// lands in the stack pointer CONTROL selects.
     #[must_use]
     pub fn of(initial: &State) -> Self {
+        // SEV [DDI0553 rB.z §C2.4.179].
+        const SEV: u16 = 0xBF40;
         // MSR <SYSm>, R7: MSPLIM 10, PSPLIM 11; MSR <SYSm>, R1..R6: MSP 8, PSP 9, PRIMASK 16, BASEPRI 17,
         // FAULTMASK 19, CONTROL 20.
         let msr = [(10u16, 7u16), (11, 7)]
@@ -111,7 +115,11 @@ impl Prelude {
             Some(2) => [0xE8D0, 0x0F5F],
             Some(_) => [0xE850, 0x0F00],
         };
-        let code = msr.chain(monitor).flat_map(u16::to_le_bytes).collect();
+        let code = std::iter::once(SEV)
+            .chain(msr)
+            .chain(monitor)
+            .flat_map(u16::to_le_bytes)
+            .collect();
         let s = initial;
         let addr = s.exclusive.map_or(0, |e| e.addr);
         Self {
