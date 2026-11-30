@@ -266,6 +266,12 @@ Backlog items of soc-boot, topic memory-access; each uses the routes and stages 
   once a workload runs code from RAM.
 - The flag-free check against today's, measured on the benchmarks; and whether the flags then stay in EFLAGS across
   blocks (R76 point 5 measured that with slow paths that needed the flags in memory).
+  The baseline is the translator's profile ([vectors-and-speed/overhead](../vectors-and-speed/overhead/README.md)):
+  over all 20 benchmarks' bench window, the region checks are 21.1 % of the generated code (15.8 % `lea`/`cmp`/`ja`,
+  4.7 % the region's host address reloaded before each access), the flag stores before an access 2.8 %, and 1 766 863
+  flash loads fail the RAM check before the flash's cold path. Two ideas to measure with it: one check per block for
+  SP-relative accesses with known offsets, with a per-access fallback for exactness; and guard pages for RAM, an open
+  question of `A-guard-arena-design` (host faults, which R4 rules out for MMIO).
 - Lanes (H9): an APB byte write acts as the byte copied to every lane; AHB peripherals take real byte writes.
 - Other readers (H12): a debugger peek reads views, a DMA read applies read effects, and snapshots cover the pages,
   the shadows, and the expiries.

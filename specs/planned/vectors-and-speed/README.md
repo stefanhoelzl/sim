@@ -90,3 +90,6 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
   human, 2026-11-30).
 - Feature 5: the flag stores around a clobbering scope get a share of their own in the report (the human,
   2026-11-30).
+- Feature 5's region checks and the flag stores before an access get no feature here: the memory-access milestone's
+  features 1 and 2 (routes, the flag-free check) redesign that path; the profile's numbers go to its concept as
+  evidence (the human, 2026-11-30).
