@@ -8,7 +8,6 @@ Depends on: cortex-m-core
 - `A-stack-limit-check`: the MSPLIM and PSPLIM check, which raises STKOF, with the 400 `stkof.json` ISA vectors; sim-isa-armv8m stores the limits only (cortex-m-core feature 2)
 - `A-vector-table-data-read`: TakeReset and exception entry read the vector table as a data access (`Vector[]`, AccType_VECTABLE, DDI0553 §E2.1.426 line 9); sim-isa-armv8m reads it through `Code::fetch`, so a vector table moved into SRAM by VTOR would lock up (cortex-m-core feature 3 diff read)
 - `A-thumb-fp-move`: the FPU feature takes the FP pseudocode and the TestFloat oracle from `legacy/crates/sim-isa-thumb/` into sim-isa-armv8m and deletes that legacy crate (cortex-m-core feature 6 kept it for this)
-- `A-exact-event-stops`: an interrupt or event due inside a translated block is taken at the first instruction boundary at or after it, as on hardware; today a run stops only at block boundaries (R76.4, blocks capped at `MAX_BLOCK`, 48), which firmware can observe once interrupts exist. Options to measure against how often runs stop then: a shorter, uncached copy of the block compiled when an event falls inside it, or budget checks only where an event can be due; a check at every instruction costs about 2 host instructions plus the flags in EFLAGS (the wasm spike: 9 to 55 %) (handler-tier feature 2 discussion, 2026-11-27)
 - `A-ppb-exclusives`: the M33 TRM §C.9 rule for exclusive accesses to the PPB, with the PPB (cortex-m-core feature 2 diff read)
 
 ## Topic: peripheral-specs

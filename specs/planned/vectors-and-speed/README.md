@@ -40,6 +40,8 @@ Done when:
 | 6 | Typed fields of the core state | `A-state-field-types` | |
 | 7 | Flags stored once before a conditional branch, not on both paths (feature 5's report: 6.1 % before exits) | (the human, 2026-11-30) | |
 | 8 | Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register | (the human, 2026-11-30) | |
+| 9 | Early exits by patching: an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
+| 10 | Spike: blocks across direct branches (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -110,3 +112,8 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
   cycles, before any change (the human, 2026-11-30). Not pursued: two guest registers packed in one host register
   (an extra instruction per read of the high half), `xmm` lanes (a move each way, as costly as memory), the budget in
   a host register (the same instruction count as in memory; the R76 spike measured it 0 to 3.2 % worse).
+- From feature 5's report, the budget checks: no register for the budget; feature 9 checks the budget once at a
+  block's entry against the block's most expensive path and, where the deadline falls inside the block, patches a
+  `jmp` to that boundary's exit stub over its first bytes, so the run stops exactly there (the human's idea,
+  2026-11-30); it takes `A-exact-event-stops`. Feature 10 measures blocks across direct branches after it. Code that
+  changes is recompiled, not patched (the human, 2026-11-30).
