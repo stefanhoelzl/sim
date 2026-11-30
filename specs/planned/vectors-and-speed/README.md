@@ -207,6 +207,17 @@ start of 6, feature 10's bound, the clock fix, the sim-vectors speed and the tab
 wall clock; 13 agents, 9.1 h, of them reviews 0.6 h (7 %), in tools 8.2 h (90 %; target under 25 %): gates, builds,
 and callgrind on a machine whose load was 20 to 48.
 
+Feature 6's spike: [spikes/byte-reads.md](spikes/byte-reads.md) (`study/byte-reads`, 6d81fb82a). Reading the flag
+words as bytes: cycles -39.9 % over all 20 (CoreMark -12.8 %, aha-mont64 -62.1 %, st -65.3 %, nsichneu +0.5 %), host
+instructions +0.18 %; the A/A of the total 0.04 %, the largest of a benchmark 1.06 %. The lead's check with the
+CPU's counter of failed store forwardings (`ls_bad_status2.stli_other`, 3 runs each, most of them refused as not
+quiet): st 888 M to 47 M, aha-mont64 808 M to 119 M, edn 667 M to 54 M, crc32 202 M to 10 M, CoreMark 56 M to 16 M.
+The memory layout alone: nothing. Feature 9's cycles: +0.12 % over all 20 (A/A 0.03 %), instructions -2.06 %.
+
+Feature 10's spike: [spikes/longer-blocks.md](spikes/longer-blocks.md) (`study/longer-blocks`, 82ba35af2), on a base
+without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nettle-sha256 +8.19 %), the largest A/A
+0.52 %; CPU time of one-window runs +3.86 % and +5.88 %.
+
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
   human, 2026-11-30).

@@ -1,0 +1,66 @@
+feature-9: 8 rounds, started 2026-11-30T23:24:46Z, ended 2026-11-30T23:37:16Z; CPUs [12, 14]; no idle clock, no clock check.
+
+- Refused and repeated: 20; before one accepted run at most 4; refusals by round: [2, 7, 1, 1, 3, 1, 3, 2].
+- Load over the accepted windows, % of a CPU: other median 61, 30 to 135; siblings median 6, 0 to 19; foreign median 8, 0 to 24; 0 of 480 runs too short for the quiet checks; load average (1 min) median 1.5, 1.0 to 2.0.
+- Clock, GHz: base median 4.554, 4.194 to 4.688; feature median 4.546, 4.240 to 4.682; base-b median 4.556, 4.177 to 4.688.
+- Window guest cycles equal in every run: 20 of 20 benchmarks.
+
+### cycles:u of the emulation thread, the median of the rounds, against base
+
+| benchmark | base (M) | A/A (base-b) | feature |
+|---|---|---|---|
+| coremark | 1,431.5 | -0.17 % | -0.77 % |
+| aha-mont64 | 7,570.3 | -0.08 % | +0.15 % |
+| crc32 | 3,259.0 | +0.42 % | -2.82 % |
+| cubic | 6,561.2 | -0.25 % | -0.65 % |
+| edn | 5,742.7 | +0.02 % | -0.20 % |
+| huffbench | 2,838.2 | -0.87 % | -0.46 % |
+| matmult-int | 7,336.4 | +0.04 % | -0.30 % |
+| minver | 5,103.7 | +0.05 % | +0.03 % |
+| nbody | 4,050.5 | +0.07 % | +0.94 % |
+| nettle-aes | 2,098.9 | +0.31 % | +1.91 % |
+| nettle-sha256 | 2,445.8 | -1.07 % | -2.53 % |
+| nsichneu | 4,210.8 | +1.17 % | +1.53 % |
+| picojpeg | 4,043.9 | +0.16 % | +0.62 % |
+| qrduino | 2,521.4 | -0.05 % | +0.36 % |
+| sglib-combined | 2,502.3 | +0.07 % | +2.34 % |
+| slre | 2,351.2 | -0.49 % | +2.94 % |
+| st | 7,287.6 | +0.02 % | -0.06 % |
+| statemate | 1,330.2 | +0.70 % | +1.14 % |
+| ud | 3,190.7 | -0.20 % | +0.09 % |
+| wikisort | 3,802.4 | +0.49 % | +0.48 % |
+| all 20 | 79,678.9 | +0.03 % | +0.12 % |
+
+A/A: median 0.19 %, largest 1.17 % (nsichneu), of the total 0.03 %; the spread of the base's 16 runs (max - min over the median): median 1.91 %, max 12.11 %
+
+- feature: slower beyond the largest A/A: nettle-aes +1.91 %, nsichneu +1.53 %, sglib-combined +2.34 %, slre +2.94 %
+- feature: slower beyond its own A/A: aha-mont64 +0.15 %, nbody +0.94 %, nettle-aes +1.91 %, nsichneu +1.53 %, picojpeg +0.62 %, qrduino +0.36 %, sglib-combined +2.34 %, slre +2.94 %, statemate +1.14 %
+
+### instructions:u of the emulation thread, the median of the rounds, against base
+
+| benchmark | base (M) | A/A (base-b) | feature |
+|---|---|---|---|
+| coremark | 4,527.3 | -0.00 % | -2.54 % |
+| aha-mont64 | 8,123.2 | +0.00 % | -2.07 % |
+| crc32 | 10,659.4 | +0.00 % | -2.94 % |
+| cubic | 11,172.8 | -0.00 % | -1.72 % |
+| edn | 11,156.7 | +0.00 % | -2.21 % |
+| huffbench | 7,824.8 | +0.00 % | -3.75 % |
+| matmult-int | 12,010.2 | +0.00 % | -2.58 % |
+| minver | 9,973.4 | +0.00 % | -2.23 % |
+| nbody | 7,109.3 | -0.00 % | -1.81 % |
+| nettle-aes | 9,504.9 | -0.00 % | -0.53 % |
+| nettle-sha256 | 6,999.6 | +0.00 % | -1.88 % |
+| nsichneu | 9,782.8 | -0.00 % | -1.91 % |
+| picojpeg | 10,302.7 | +0.00 % | -1.37 % |
+| qrduino | 8,411.9 | -0.00 % | -1.37 % |
+| sglib-combined | 8,959.0 | -0.00 % | -2.29 % |
+| slre | 8,810.6 | +0.00 % | -2.10 % |
+| st | 9,345.9 | +0.00 % | -1.41 % |
+| statemate | 6,141.9 | -0.00 % | -3.43 % |
+| ud | 9,373.5 | -0.00 % | -1.97 % |
+| wikisort | 6,644.2 | +0.00 % | -1.68 % |
+| all 20 | 176,834.1 | +0.00 % | -2.06 % |
+
+A/A: median 0.00 %, largest 0.00 % (nbody), of the total 0.00 %; the spread of the base's 16 runs (max - min over the median): median 0.00 %, max 0.00 %
+

@@ -1,0 +1,135 @@
+## The bound's fit, again
+
+### The collection against speed-baseline.toml
+
+All 20, callgrind's window 299,765,313, the baseline 299,771,264 (-0.002 %); the largest differences: coremark +0.015 %, statemate +0.002 %, nettle-sha256 +0.002 %, wikisort +0.002 % (absolute).
+
+### What compiling costs
+
+Least squares over the 20 benchmarks at the caps 1, 3, 8, 16, 48 (the whole run; 100 points):
+
+| | a block | an instruction | more for an access | a direct exit |
+|---|---|---|---|---|
+| compiling, host instructions | 1,048 | 1,581 | 663 | 213 |
+| code, bytes | 47.2 | 62.5 | 54.7 | 97.5 |
+
+The fit is within 8.5 % of each point, -0.8 % in all; the patch makes compiling at cap 48 +3.34 %, which the numbers leave out. At cap 48 today's 4,752 blocks hold 26,208 instructions.
+Dispatch: 708 a block, 263 a chained edge, 33,673 a run (least squares over the 20).
+
+### The blocks
+
+| | compiled | with the model's instructions | only the model's |
+|---|---|---|---|
+| V2, B and BL | 4,239 | 4,239 | 0 |
+| V3, and conditionals | 3,595 | 3,595 | 0 |
+
+Guest cycles that differ from today's, in 20 windows and 20 whole runs: none. The generated code of v0 differs from today's in: nothing.
+
+### The net, host instructions against today's, measured / the model
+
+| variant | run | CoreMark | nsichneu | aha-mont64 | st | all 20 |
+|---|---|---|---|---|---|---|
+| V2, B and BL | window | +8.25 % / +7.23 % | +0.02 % / +0.01 % | +0.15 % / +0.03 % | -0.53 % / -0.62 % | -0.39 % / -0.53 % |
+| V2, B and BL | whole | +8.25 % / +6.66 % | +1.31 % / -0.01 % | +1.60 % / +0.91 % | +1.84 % / +0.74 % | +0.97 % / +0.01 % |
+| V2, B and BL | the window's generated code | -0.42 % / -0.42 % | -0.00 % / -0.00 % | -0.03 % / -0.03 % | -0.68 % / -0.67 % | -1.09 % / -1.07 % |
+| V3, and conditionals | window | +5.20 % / +3.86 % | -0.85 % / -0.94 % | -9.63 % / -9.87 % | -2.53 % / -2.48 % | -2.80 % / -2.92 % |
+| V3, and conditionals | whole | +8.28 % / +6.21 % | +21.27 % / +17.95 % | -4.65 % / -5.65 % | +3.39 % / +1.98 % | +3.56 % / +2.15 % |
+| V3, and conditionals | the window's generated code | -6.22 % / -6.22 % | -1.30 % / -1.30 % | -10.23 % / -10.28 % | -2.70 % / -2.55 % | -3.75 % / -3.68 % |
+
+The same against v0, the study's build with no branch gone across (its own cost against today: window +0.03 %; whole +0.30 %).
+
+### The window's generated code by item, all 20: the change from today, measured / the model / off
+
+| item | today | V2, B and BL | V3, and conditionals |
+|---|---|---|---|
+| generated code | 295,999,875 | -3,266,742 / -3,212,433 / -54,309 | -11,232,220 / -11,031,495 / -200,725 |
+| charge and js | 18,487,266 | -1,921,038 / -1,921,038 / +0 | -5,267,788 / -5,267,788 / +0 |
+| jumps of direct exits | 8,631,631 | -960,519 / -960,519 / +0 | -2,633,894 / -2,633,894 / +0 |
+| flag stores | 42,589,771 | -260,239 / -271,239 / +11,000 | -3,054,528 / -2,839,094 / -215,434 |
+| give-backs | 2,979,993 | +0 / +0 / +0 | -208,141 / -208,141 / +0 |
+| the rest (model: flag loads, dropped computation) | 223,311,214 | -124,946 / -59,637 / -65,309 | -67,869 / -82,578 / +14,709 |
+
+### The whole's generated code by item, all 20: the change from today, measured / the model / off
+
+| item | today | V2, B and BL | V3, and conditionals |
+|---|---|---|---|
+| generated code | 331,318,554 | -3,743,962 / -3,664,407 / -79,555 | -12,596,028 / -12,335,989 / -260,039 |
+| charge and js | 20,585,258 | -2,129,520 / -2,129,520 / +0 | -5,858,330 / -5,858,330 / +0 |
+| jumps of direct exits | 9,579,120 | -1,064,760 / -1,064,760 / +0 | -2,929,165 / -2,929,165 / +0 |
+| flag stores | 47,661,941 | -375,713 / -387,713 / +12,000 | -3,414,092 / -3,149,192 / -264,900 |
+| give-backs | 3,354,025 | +0 / +0 / +0 | -293,050 / -293,050 / +0 |
+| the rest (model: flag loads, dropped computation) | 250,138,210 | -173,969 / -82,414 / -91,555 | -101,391 / -106,252 / +4,861 |
+
+### Compiling, whole runs, all 20: measured, against today; the model's change / off
+
+| | today | v0 | V2, B and BL | V3, and conditionals |
+|---|---|---|---|---|
+| blocks | 4,752 | 4,752 (+0.0 %) | 4,239 (-10.8 %); model -513, off +0 | 3,595 (-24.3 %); model -1,157, off +0 |
+| guest instructions | 26,208 | 26,208 (+0.0 %) | 28,812 (+9.9 %); model +2,604, off +0 | 39,118 (+49.3 %); model +12,910, off +0 |
+| compiling, host instructions (the rule's lookups in it) | 52,953,871 | 53,606,232 (+1.2 %) | 59,436,960 (+12.2 %); model +3,935,976, off +2,547,113 | 78,717,950 (+48.7 %); model +21,723,343, off +4,040,736 |
+| dispatch (the marks in it) | 5,415,851 | 5,885,181 (+8.7 %) | 6,589,112 (+21.7 %); model -211,711, off +1,384,972 | 6,614,549 (+22.1 %); model -729,339, off +1,928,037 |
+| compiling a block | 11,143 | 11,281 (+1.2 %) | 14,021 (+25.8 %) | 21,897 (+96.5 %) |
+| compiling a guest instruction | 2,021 | 2,045 (+1.2 %) | 2,063 (+2.1 %) | 2,012 (-0.4 %) |
+| code, bytes | 2,980,916 | 2,980,916 (+0.0 %) | 3,155,792 (+5.9 %); model +133,337, off +41,539 | 3,899,152 (+30.8 %); model +963,983, off -45,747 |
+| code bytes a block | 627 | 627 (+0.0 %) | 744 (+18.7 %) | 1,085 (+72.9 %) |
+
+The model's parts, whole runs, all 20 (compiling, dispatch, lookups, marks):
+- V2, B and BL: +3,836,682, -499,831, +99,294, +288,120; tries 1,482 (measured 1,482), direct exits 6,690 (today's 7,021)
+- V3, and conditionals: +21,340,505, -1,120,519, +382,838, +391,180; tries 5,714 (measured 5,714), direct exits 7,458 (today's 7,021)
+
+### Compiling's growth, by group: blocks, guest instructions, compiling
+
+| variant | CoreMark | nsichneu | aha-mont64 | st | all 20 |
+|---|---|---|---|---|---|
+| V2, B and BL | -7.0 %, +36.3 %, +34.1 % | -2.0 %, +0.1 %, +2.8 % | -17.1 %, +15.9 %, +19.0 % | -10.2 %, +15.0 %, +18.7 % | -10.8 %, +9.9 %, +12.2 % |
+| V3, and conditionals | -28.2 %, +62.3 %, +56.8 % | -11.5 %, +91.7 %, +85.2 % | -32.9 %, +53.0 %, +53.8 % | -23.3 %, +47.1 %, +47.9 % | -24.3 %, +49.3 %, +48.7 % |
+
+### Granules of 16 bytes, the whole runs' blocks, all 20
+
+| | a block: mean, 90 %, most | in several blocks | blocks a granule: mean, most | copies an instruction |
+|---|---|---|---|---|
+| today | 1.83, 3, 12 | 64.1 % | 1.97, 6 | 1.19 |
+| V2, B and BL | 2.21, 4, 12 | 68.9 % | 2.13, 7 | 1.30 |
+| V3, and conditionals | 2.94, 7, 12 | 68.4 % | 2.31, 7 | 1.64 |
+
+### How the blocks end, all 20: the blocks compiled / the window's block entries
+
+| | today | V2, B and BL | V3, and conditionals |
+|---|---|---|---|
+| a B or BL the rule refuses (or no variant goes across) | 30.1 % / 13.2 % | 15.3 % / 3.1 % | 23.7 % / 8.4 % |
+| a branch in an IT block | 0.2 % / 0.4 % | 0.5 % / 0.5 % | 0.6 % / 0.6 % |
+| a conditional the rule refuses (or no variant goes across) | 52.0 % / 59.4 % | 62.8 % / 66.1 % | 32.0 % / 33.0 % |
+| a loop, its head inside | 3.1 % / 1.2 % | 3.6 % / 1.4 % | 10.2 % / 4.0 % |
+| a loop, its head the block's start | 2.5 % / 17.3 % | 2.9 % / 19.5 % | 4.1 % / 28.0 % |
+| an indirect exit, BKPT | 10.9 % / 7.4 % | 13.2 % / 8.3 % | 21.0 % / 18.3 % |
+| the cap | 1.3 % / 1.0 % | 1.8 % / 1.1 % | 5.6 % / 3.5 % |
+| the next instruction is in the block | 0.0 % / 0.0 % | 0.0 % / 0.0 % | 2.7 % / 4.4 % |
+| block entries in the window | 9,243,633 | 8,283,114 | 6,609,739 |
+| guest instructions a block | 5.52 | 6.80 | 10.88 |
+
+### Per benchmark: window net, whole run net, the window's generated code: measured / the model
+
+| benchmark | v2 window | v2 whole | v2 generated code | v3 window | v3 whole | v3 generated code |
+|---|---|---|---|---|---|---|
+| aha-mont64 | +0.15 % / +0.03 % | +1.60 % / +0.91 % | -0.03 % / -0.03 % | -9.63 % / -9.87 % | -4.65 % / -5.65 % | -10.23 % / -10.28 % |
+| coremark | +8.25 % / +7.23 % | +8.25 % / +6.66 % | -0.42 % / -0.42 % | +5.20 % / +3.86 % | +8.28 % / +6.21 % | -6.22 % / -6.22 % |
+| crc32 | -2.92 % / -2.97 % | -2.65 % / -2.86 % | -3.03 % / -3.03 % | -5.92 % / -5.98 % | -4.82 % / -5.01 % | -6.05 % / -6.05 % |
+| cubic | -1.60 % / -1.53 % | +1.78 % / +0.04 % | -1.74 % / -1.59 % | -4.10 % / -3.78 % | +4.30 % / +1.95 % | -4.28 % / -3.88 % |
+| edn | +0.14 % / +0.07 % | +0.32 % / -0.13 % | -0.01 % / -0.01 % | +0.02 % / -0.05 % | +1.02 % / +0.43 % | -0.15 % / -0.15 % |
+| huffbench | -2.75 % / -2.77 % | -1.55 % / -2.25 % | -2.93 % / -2.89 % | -4.20 % / -4.26 % | -0.37 % / -1.33 % | -4.39 % / -4.39 % |
+| matmult-int | +0.09 % / +0.06 % | +0.10 % / -0.13 % | -0.00 % / -0.00 % | -0.38 % / -0.41 % | +0.30 % / +0.04 % | -0.47 % / -0.47 % |
+| minver | -0.83 % / -0.92 % | +1.04 % / +0.23 % | -0.96 % / -0.96 % | -3.95 % / -3.76 % | +1.69 % / +1.05 % | -4.11 % / -3.82 % |
+| nbody | -1.70 % / -1.67 % | -0.34 % / -0.91 % | -1.87 % / -1.72 % | -5.01 % / -4.84 % | -0.98 % / -1.87 % | -5.49 % / -5.14 % |
+| nettle-aes | +0.22 % / +0.07 % | +0.66 % / -0.03 % | -0.01 % / -0.01 % | +0.35 % / +0.20 % | +5.13 % / +4.06 % | -0.14 % / -0.14 % |
+| nettle-sha256 | -1.19 % / -1.26 % | +0.44 % / -0.76 % | -1.31 % / -1.31 % | -0.87 % / -0.94 % | +8.09 % / +6.90 % | -0.98 % / -0.98 % |
+| nsichneu | +0.02 % / +0.01 % | +1.31 % / -0.01 % | -0.00 % / -0.00 % | -0.85 % / -0.94 % | +21.27 % / +17.95 % | -1.30 % / -1.30 % |
+| picojpeg | +0.14 % / -0.08 % | +2.25 % / +0.99 % | -0.50 % / -0.50 % | -0.41 % / -0.61 % | +7.11 % / +5.06 % | -1.06 % / -1.06 % |
+| qrduino | -0.46 % / -0.56 % | +2.85 % / +1.08 % | -0.67 % / -0.67 % | -2.98 % / -3.10 % | +10.73 % / +7.91 % | -3.28 % / -3.28 % |
+| sglib-combined | -1.07 % / -1.16 % | +0.43 % / -0.46 % | -1.28 % / -1.28 % | -4.73 % / -4.83 % | +1.33 % / -0.01 % | -5.04 % / -5.04 % |
+| slre | -1.83 % / -1.92 % | +0.11 % / -1.07 % | -2.02 % / -2.02 % | -9.90 % / -9.99 % | -3.34 % / -4.56 % | -10.06 % / -10.06 % |
+| st | -0.53 % / -0.62 % | +1.84 % / +0.74 % | -0.68 % / -0.67 % | -2.53 % / -2.48 % | +3.39 % / +1.98 % | -2.70 % / -2.55 % |
+| statemate | -4.25 % / -4.31 % | -3.14 % / -3.76 % | -4.41 % / -4.41 % | -4.01 % / -4.07 % | +3.27 % / +2.06 % | -4.19 % / -4.19 % |
+| ud | -0.92 % / -1.02 % | -0.61 % / -1.08 % | -1.07 % / -1.07 % | -3.85 % / -3.86 % | -1.59 % / -2.24 % | -4.04 % / -3.93 % |
+| wikisort | -0.22 % / -0.56 % | +1.19 % / +0.21 % | -0.78 % / -0.77 % | -2.37 % / -2.70 % | +3.16 % / +1.59 % | -3.07 % / -3.06 % |
+
+Benchmarks whose whole run gets cheaper: {'v2': 5, 'v3': 6}.

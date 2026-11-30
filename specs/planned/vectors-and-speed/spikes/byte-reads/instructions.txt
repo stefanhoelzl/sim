@@ -1,0 +1,55 @@
+### The window's host instructions per benchmark, against today
+
+| benchmark | today | 2 byte reads | 3 layout |
+|---|---|---|---|
+| aha-mont64 | 13,576,260 | +2.54 % | +0.00 % |
+| coremark | 17,905,314 | +0.01 % | +0.12 % |
+| crc32 | 17,781,283 | +0.00 % | +0.00 % |
+| cubic | 18,651,057 | +0.31 % | +0.00 % |
+| edn | 18,625,943 | -0.00 % | +0.00 % |
+| huffbench | 13,071,825 | -0.00 % | +0.00 % |
+| matmult-int | 20,049,249 | -0.00 % | +0.00 % |
+| minver | 16,655,142 | +0.11 % | +0.00 % |
+| nbody | 11,860,691 | +0.29 % | +0.00 % |
+| nettle-aes | 15,877,793 | -0.00 % | +0.00 % |
+| nettle-sha256 | 11,696,949 | +0.00 % | +0.00 % |
+| nsichneu | 16,342,312 | -0.00 % | +0.00 % |
+| picojpeg | 17,206,721 | +0.00 % | +0.00 % |
+| qrduino | 14,054,510 | -0.00 % | +0.00 % |
+| sglib-combined | 14,952,403 | +0.00 % | +0.00 % |
+| slre | 14,701,595 | +0.00 % | +0.00 % |
+| st | 15,621,661 | +0.52 % | +0.00 % |
+| statemate | 10,268,188 | -0.00 % | +0.00 % |
+| ud | 15,648,757 | -0.00 % | +0.00 % |
+| wikisort | 11,097,734 | +0.09 % | +0.00 % |
+| all 20 | 305,645,387 | +0.18 % | +0.01 % |
+
+### The window's generated code by class, all 20
+
+| class | today | 2 byte reads | 3 layout |
+|---|---|---|---|
+| ITSTATE stores | 80,779 | 80,779 | 80,779 |
+| LDM staging | 3,577,930 | 3,577,930 | 3,577,930 |
+| R8-R12 loads | 8,240,172 | 8,240,172 | 8,240,172 |
+| R8-R12 stores | 4,793,070 | 4,793,070 | 4,793,070 |
+| access moves | 13,188,489 | 13,188,489 | 13,188,489 |
+| alignment checks | 5,137,308 | 5,137,308 | 5,137,308 |
+| budget checks | 27,730,879 | 27,730,879 | 27,730,879 |
+| exits | 8,634,027 | 8,634,027 | 8,634,027 |
+| flag loads | 1,502,123 | 1,502,123 | 1,502,123 |
+| flag stores | 42,589,771 | 42,589,771 | 42,589,771 |
+| guest work | 116,094,852 | 116,641,238 | 116,094,852 |
+| indirect table | 4,283,811 | 4,283,811 | 4,283,811 |
+| other state words | 0 | 0 | 0 |
+| region checks | 66,410,284 | 66,410,284 | 66,410,284 |
+| slow-path glue | 0 | 0 | 0 |
+
+Guest cycles of the whole run and of the window: the same for every variant, all 20.
+
+### Compiling and dispatch, the whole run, all 20
+
+| variant | compiling | blocks | per block | dispatch | stubs |
+|---|---|---|---|---|---|
+| today | 8,531,480 | 4,752 | 1,795 | 46,117,420 | 251,863 |
+| 2 byte reads | 8,531,480 | 4,752 | 1,795 | 46,123,971 | 251,863 |
+| 3 layout | 8,531,480 | 4,752 | 1,795 | 46,555,759 | 251,863 |
