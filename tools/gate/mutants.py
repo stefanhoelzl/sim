@@ -17,11 +17,11 @@ import workspace  # noqa: E402
 
 TOOL = pathlib.Path.home() / ".cache/sim-dev/bin/cargo-mutants"
 OUT = ROOT / "target/mutants"
-JOBS = 4  # mutants tested at once: a mutant's build and tests leave most of the machine idle (handler-tier feature 6)
+JOBS = 2  # mutants tested at once; a hung build grows about 1 GB a minute, so two bound the memory (handler-tier feature 6)
 # A mutant of a loop that a crate's compile-time tables run (sim::desc::tables) never ends its build: the timeout
 # makes it a timeout, as a test that never ends is (handler-tier feature 6). Seconds, not a multiple of the base
-# build, which a warm target directory makes a few seconds; far above a mutant's real build.
-BUILD_TIMEOUT = 900
+# build, which a warm target directory makes a few seconds; above a mutant's real build, below a hung one's memory.
+BUILD_TIMEOUT = 300
 COMPLETED = (0, 2, 3)  # cargo-mutants' exit codes of a completed run: all caught, missed mutants, timeouts
 OUTCOMES = {"CaughtMutant": "caught", "MissedMutant": "missed", "Timeout": "timeout", "Unviable": "unviable"}
 
