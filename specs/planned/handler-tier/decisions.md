@@ -4,11 +4,9 @@ R74 to R82, numbered in the project's former sequence. R1 to R73, R79, and R80 a
 `e827e9bc2`; the ones that still hold live in the docs they govern ([process](../../process/README.md#decisions)).
 
 ## Current state (read this first after a compaction)
-- Features 1 to 6 are done and on re-write. Left: the milestone's mutation run (`./x mutants --base b9ac2b3f5`, the
-  sim group with its downstream test packages, `--jobs 4`), started detached with its log in
-  target/mutants-run.log; its survivors are checked against the 19 equivalent mutants of feature 6's diff read
-  (each with its sentence), any other one is a missing test. Then the lead merges the milestone into main once the
-  human approves it (process README, "A milestone").
+- The milestone is done: features 1 to 6 are on re-write, and the mutation run's 18 survivors are all equivalent,
+  each with its sentence in the milestone file. The lead merges it into main once the human approves it (process
+  README, "A milestone").
 
 ## Decisions
 - R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an

@@ -1,7 +1,7 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
-Status: in progress (R74, R75, R76, and the [clean cuts](../../process/README.md#principles)): features 1 to 6
-done; the mutation run's verdict is the last step; redesigned by R76. Builds on
+Status: done (R74, R75, R76, and the [clean cuts](../../process/README.md#principles)): features 1 to 6 and the
+mutation run; redesigned by R76; the lead merges it into `main` once the human approves. Builds on
 [cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](spikes/direct.md),
 [spikes/descriptions.md](spikes/descriptions.md).
 
@@ -143,3 +143,25 @@ run included; one author, 1.0 h wall clock and 0.3 h of tools and model (two pha
 read, 0.1 h; the design read ran before the window. `./x gate` 124 s. Product code +291 / -468 lines, tests +990 /
 -971: `Armv8mState` in place of `CoreState`, `Slot`, and `Armv8mSlot`; the speed 0.08 % below the baseline; valgrind
 0 errors.
+
+The mutation run (`./x mutants --base b9ac2b3f5`, the sim group with sim-isa-armv8m's and sim-engine's tests, two
+jobs, a 300 s build timeout; 2026-11-30): 130 caught, 11 timeouts (mutants that make the decode tables' construction
+loop), 203 unviable, 18 missed, every one equivalent (feature 6's diff read):
+- crates/sim/src/desc/tables.rs:
+  - :34 `*` to `+`: 1 026 slots still exceed the 1 024-group cap, so the probe always finds a free slot;
+  - :54 `|` to `^`: the encoding is below 32 and `(instruction + 1) << 5` has its low 5 bits zero, so the bits are
+    disjoint;
+  - :116 and :180 `|` to `^`: a pattern's bits are a subset of the inverted mask and its value lies within the mask,
+    as `#[encoding]` builds them, so the bits are disjoint;
+  - :152 `<` to `<=`: an equal first halfword gives the same lowest;
+  - :203 the hash replaced by 0 or 1, :205 `<` to `==` or `>`, :209 `>>` to `<<` (which makes the hash constant):
+    a constant hash moves only the probe's start, and the groups follow their first appearance, not the hash;
+  - :206 `^` to `|` or `&`: the hash's quality only;
+  - :379 `<` to `<=`: `place_group(group_count)` sees an empty set and places nothing;
+  - :416:49 `|` to `^`: the bits are a subset of `mask2 & !m2` and `v2` lies within `m2`, so they are disjoint;
+  - :429 `!=` to `==`: `gather` becomes its complement within the mask, a bijection that build and lookup both use;
+  - :561:41 `|` to `^`: `hw1 << 16` and `hw2` are disjoint.
+- crates/sim/src/exec/block.rs:
+  - :83 `callee_saved` returning false: its one user (sim-engine lib.rs:204) then saves every map register around a
+    slow call, which is correct, only slower;
+  - :296:19 `|` to `^`: the width's bytes are at most 4 and the align bit is 8, so the bits are disjoint.
