@@ -36,21 +36,21 @@ handler-tier milestone), then peripheral by peripheral (NVIC and SysTick, RCC an
 and ICACHE), each adding and measuring only the part of the framework it needs.
 
 ## Decisions
-The human's, each with its reason where one was given.
+The human's, each with the reason the human gave, where there is one.
 - The simulator is rebuilt from first principles, from how the SoC and firmware work, not from the legacy code;
   `legacy/` stays as reference only. Why: a prototype with no users is free to change anything.
-- Timing is level B: a cost per instruction class, from a pluggable, calibratable table, and everything firmware
-  observes (register values at read, interrupt boundaries, DMA beats, protocol timing) exact against it.
+- Timing is level B: a cost per instruction class, from a table that a core model supplies and a calibration can adjust,
+  and everything firmware observes (register values at read, interrupt boundaries, DMA beats, protocol timing) exact
+  against it.
 - Wait states and cache timing are part of the time model.
-- The hosts are x86-64 and arm64 on Linux, macOS, and Windows; speed is measured on x86-64 Linux only. Consequences:
-  no host faults or signals for MMIO, W^X-safe code generation, an engine page size independent of the host. aarch64
-  waits behind the x86-64 translator ([handler-tier](../planned/handler-tier/README.md)).
-- Speed counts only the execution thread: its instructions, every time it waits, and compiling on it. Why: whatever
-  can run on another core is offloaded, so compile speed matters only through how long the thread runs slower code or
-  waits.
-- Optimizations work on single instructions and accesses; one across instructions comes only for a pattern proven
-  common and recurring, matched by meaning, exact on a miss, with its own oracle; the design names where such a pass
-  sits, and none is built until a candidate is decided. Why: loop and poll detection is a heuristic.
-- A target that is a guess gets a spike before its design is agreed; speed has absolute targets per pattern and fails
-  on a regression over 2 %. Why: no churn chasing numbers: the design shows by measurement that it meets them.
-- Several guest cores and compiling ahead on workers are designed for, not built.
+- The hosts are x86-64 and arm64 on Linux, macOS, and Windows; the speed checks measure on x86-64 Linux only.
+  Consequences: no host faults or signals for MMIO, W^X-safe code generation, an engine page size independent of the
+  host. aarch64 waits behind the x86-64 translator ([handler-tier](../planned/handler-tier/README.md)).
+- Speed counts only the execution thread: its instructions, every time it waits, and compiling on it. Why: whatever can
+  run on another core runs there, so compile speed matters only through how long the thread runs slower code or waits.
+- Optimizations work on single instructions and accesses; one across instructions comes only for a pattern proven common
+  and recurring, matched by meaning, exact on a miss, with its own oracle; the design names where such a pass sits, and
+  nobody builds one before the human picks a candidate. Why: loop and poll detection is a heuristic.
+- A target that rests on a guess gets a spike before the human agrees its design; speed has absolute targets per pattern
+  and fails on a regression over 2 %. Why: no churn chasing numbers: the design shows by measurement that it meets them.
+- The design allows for several guest cores and for compiling ahead on workers; no feature builds them yet.

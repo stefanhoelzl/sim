@@ -178,5 +178,5 @@ With the first board, the gate runs the corpus images on a board binary with a s
 - Only unit tests count for coverage; property tests run in an optimized profile, outside the coverage
   run. Why: under instrumentation, the slowest tests are proptests, evaluator-against-JIT diffs, and edge sweeps.
 - Mutation testing is review input, not a gate. Why: whether a surviving mutant is equivalent needs judgment.
-- A pinned, well-known source may be compiled and run on the host to obtain an oracle value (CoreMark's crcfinal from
-  a host build of its pinned commit).
+- A test may build and run a pinned, well-known source on the host to obtain an oracle value (CoreMark's `crcfinal`
+  from a host build of its pinned commit).
