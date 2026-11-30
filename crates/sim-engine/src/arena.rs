@@ -9,6 +9,9 @@ use crate::native::CodeMemory;
 /// The alignment of each placed piece of code.
 const ALIGN: usize = 16;
 
+/// The bytes of a jump with a 32-bit displacement.
+const JUMP: usize = 5;
+
 /// The fewest bytes of an arena: past the stubs it holds any block of the cap (the largest, 48 stores of 14
 /// registers, takes under an eighth of it).
 const MIN: usize = 1 << 20;
@@ -87,15 +90,36 @@ impl Arena {
         at
     }
 
+    /// The end of the code last placed, before its alignment.
+    pub(crate) const fn end(&self) -> usize {
+        self.end
+    }
+
+    /// Forgets the code placed last, at the offset `at`, the code before it ending at `end`.
+    pub(crate) const fn take_back(&mut self, at: usize, end: usize) {
+        self.used = at;
+        self.end = end;
+    }
+
     /// Points the 32-bit displacement of the jump at host address `field` to the host address `target`.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the arena is smaller than 2 GiB: the displacement's low 32 bits are its rel32"
-    )]
     pub(crate) fn patch(&mut self, field: usize, target: usize) {
-        let rel = target.wrapping_sub(field + 4) as u32;
         let at = field - self.base();
-        self.memory.write(at, rel.to_le_bytes().into_iter());
+        self.memory
+            .write(at, displacement(field + 4, target).into_iter());
+    }
+
+    /// Writes a jump to the offset `target` over the bytes at the offset `at`; the bytes it was written over.
+    pub(crate) fn divert(&mut self, at: usize, target: usize) -> [u8; JUMP] {
+        let mut kept = [0; JUMP];
+        kept.copy_from_slice(&self.code()[at..at + JUMP]);
+        let [a, b, c, d] = displacement(at + JUMP, target);
+        self.restore(at, [0xE9, a, b, c, d]);
+        kept
+    }
+
+    /// Writes back the bytes at the offset `at` that [`Arena::divert`] wrote over.
+    pub(crate) fn restore(&mut self, at: usize, bytes: [u8; JUMP]) {
+        self.memory.write(at, bytes.into_iter());
     }
 
     /// Whether code was written, or a run started, since the last entry.
@@ -113,6 +137,15 @@ impl Arena {
     pub(crate) const fn reset(&mut self) {
         self.used = self.fixed;
     }
+}
+
+/// The bytes of the rel32 of a jump that ends at `end` and leads to `target`, both in one arena.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the arena is smaller than 2 GiB: the displacement's low 32 bits are its rel32"
+)]
+const fn displacement(end: usize, target: usize) -> [u8; 4] {
+    (target.wrapping_sub(end) as u32).to_le_bytes()
 }
 
 #[cfg(test)]
@@ -133,6 +166,33 @@ mod tests {
         let base = arena.base();
         arena.patch(base, base + 4);
         assert!(arena.written());
+    }
+
+    #[test]
+    fn code_taken_back_leaves_its_place_to_the_next_code() {
+        let mut arena = Arena::new(MIN).unwrap();
+        arena.place([1, 2, 3].into_iter());
+        let end = arena.end();
+        let at = arena.place([4; 100].into_iter());
+        arena.take_back(at, end);
+        assert_eq!(arena.code(), [1, 2, 3]);
+        assert_eq!(arena.place([5].into_iter()), at);
+        assert_eq!(arena.code()[at..], [5]);
+    }
+
+    #[test]
+    fn a_diverted_jump_leads_to_its_target_and_is_written_back() {
+        let mut arena = Arena::new(MIN).unwrap();
+        arena.place(0..32_u8);
+        // jmp rel32 (E9) at 2 to 24 and to 0: from its end at 7.
+        for (target, rel) in [(24, 17_i32), (0, -7)] {
+            assert_eq!(arena.divert(2, target), [2, 3, 4, 5, 6]);
+            assert_eq!(arena.code()[2], 0xE9);
+            assert_eq!(arena.code()[3..7], rel.to_le_bytes());
+            assert_eq!((arena.code()[1], arena.code()[7]), (1, 7));
+            arena.restore(2, [2, 3, 4, 5, 6]);
+        }
+        assert_eq!(arena.code()[..8], [0, 1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]

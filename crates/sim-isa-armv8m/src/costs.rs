@@ -5,6 +5,7 @@
 //! conditional branch not taken completes in one cycle [100166 r0p1-04 §3.3.1 Table 3-1 p.3-33], the class of a
 //! branch without the refill. For the other instructions the class is an assumption (`approx:m4`).
 
+use sim::BlockCycles;
 use sim::time::Cycles1;
 
 /// The cost class of an instruction: its static cost. A taken branch and every write of the pc add the cycles of
@@ -85,9 +86,9 @@ const MAX_REGISTERS: u8 = 16;
 /// The number of register counts, 0 to 16.
 const COUNTS: usize = MAX_REGISTERS as usize + 1;
 
-/// The refill's cycles don't fit one charge of a block's exit, a `u32`.
+/// The refill's cycles don't fit one charge of a block, at most `i32::MAX`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("a refill of {0} cycles is more than one charge of a block's exit holds (u32)")]
+#[error("a refill of {0} cycles is more than one charge of a block holds (i32::MAX)")]
 pub struct RefillTooLarge(pub u64);
 
 /// The cycles of every class, tabulated once from the core's cost function.
@@ -110,7 +111,10 @@ impl Costs {
             .collect();
         let refill = table[index(CostClass::Refill)].get();
         Ok(Self {
-            refill: u32::try_from(refill).or(Err(RefillTooLarge(refill)))?,
+            refill: u32::try_from(refill)
+                .ok()
+                .filter(|&cycles| BlockCycles::new(cycles).get() == cycles)
+                .ok_or(RefillTooLarge(refill))?,
             table,
         })
     }

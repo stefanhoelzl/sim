@@ -1,0 +1,905 @@
+//! A run stops at the first instruction boundary at or after its deadline
+//! (specs/planned/vectors-and-speed/early-exits.md). The oracle is the run at block cap 1 to the same deadline, where
+//! every instruction is a block: the ISA vectors check its state at every instruction. Each program runs to every
+//! deadline up to its last one, on one translator, so that each stop leaves the code of the next ones as it was; the
+//! end, the state, the memory, and the cycles are compared. Where a test states a value, it is worked out by hand from
+//! the test's cost of each class.
+
+use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
+use sim::time::{CycleAt, CycleCount, Cycles1};
+use sim::{Core, CycleBudget, RunEnd};
+use sim_engine::__private::{blocks, code_range, stats, with_arena};
+use sim_engine::Translator;
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
+
+use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, RAM, isa, run};
+
+/// A region beside the code and the RAM, whose accesses take the slow path.
+const EXTRA: u32 = 0x3000_0000;
+
+/// An address outside every region.
+const UNMAPPED: u32 = 0x4000_0000;
+
+/// NOP (T1, §C2.4.128), which writes no code.
+const NOP: u16 = 0xBF00;
+
+/// Small regions, since a check copies and compares them at each deadline: the code, the RAM of `ram` bytes, and the
+/// extra region.
+fn memory(code: &[u16], ram: usize) -> AddressSpace {
+    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+    bytes.resize(bytes.len().max(0x100), 0);
+    let mut builder = AddressSpaceBuilder::new();
+    builder
+        .region(CODE, Access::ReadOnly, bytes)
+        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; ram]))
+        .and_then(|b| b.region(EXTRA, Access::ReadWrite, vec![0x81; 0x40]))
+        .unwrap();
+    builder.build()
+}
+
+/// A core at the start of `code` with the small memory and the registers `regs` set.
+fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
+    Core {
+        address_space: memory(code, 0x80),
+        ..crate::core(code, regs)
+    }
+}
+
+/// What a run leaves: its end and the core.
+type Outcome = (RunEnd, Core<Armv8m>);
+
+/// `start` run to `deadline` on `translator`.
+fn run_from(translator: &mut Translator<Armv8m>, start: &Core<Armv8m>, deadline: u64) -> Outcome {
+    let mut core = start.clone();
+    let end = run(translator, &mut core, deadline);
+    (end, core)
+}
+
+/// The first difference of `ours` from `theirs`, the run at block cap 1 to the same deadline.
+fn difference((end, ours): &Outcome, (expected, theirs): &Outcome) -> Option<String> {
+    let same = (end, &ours.state, ours.budget, &ours.address_space)
+        == (
+            expected,
+            &theirs.state,
+            theirs.budget,
+            &theirs.address_space,
+        );
+    (!same).then(|| {
+        format!(
+            "{:?}: {end:?} {:x?}, at cap 1 {expected:?} {:x?}",
+            (ours.budget, theirs.budget),
+            ours.state,
+            theirs.state
+        )
+    })
+}
+
+/// `start`'s runs at block cap 1 to each deadline from its now on to `last`.
+fn at_cap_1(start: &Core<Armv8m>, last: u64) -> Vec<Outcome> {
+    on_reference(&mut with_arena(1 << 20).unwrap(), start, last)
+}
+
+/// As [`at_cap_1`], on `reference`, which runs no other code there and at no other cap.
+fn on_reference(
+    reference: &mut Translator<Armv8m>,
+    start: &Core<Armv8m>,
+    last: u64,
+) -> Vec<Outcome> {
+    let mut start = start.clone();
+    start.isa = isa(1);
+    (start.budget.now().get()..=last)
+        .map(|deadline| run_from(reference, &start, deadline))
+        .collect()
+}
+
+/// `start` stops at each deadline from its now on to `last` as the run at block cap 1 does: from the start, and after
+/// a stop at each of the deadlines `firsts`, from which it goes on.
+fn check_from(start: &Core<Armv8m>, last: u64, firsts: &[u64]) {
+    let mut translator = with_arena(1 << 20).unwrap();
+    let now = start.budget.now().get();
+    for (deadline, expected) in (now..=last).zip(at_cap_1(start, last)) {
+        let ours = run_from(&mut translator, start, deadline);
+        assert_eq!(difference(&ours, &expected), None);
+        for &first in firsts.iter().filter(|&&first| first < deadline) {
+            let mut ours = run_from(&mut translator, start, first);
+            if ours.0 == RunEnd::BudgetSpent {
+                ours = run_from(&mut translator, &ours.1, deadline);
+            } else {
+                ours.1.budget.set_deadline(CycleAt::new(deadline));
+            }
+            assert_eq!(
+                difference(&ours, &expected),
+                None,
+                "after a stop at {first}"
+            );
+        }
+    }
+}
+
+/// As [`check_from`], with each deadline before `last` as a first one.
+fn check(start: &Core<Armv8m>, last: u64) {
+    let firsts: Vec<u64> = (start.budget.now().get()..last).collect();
+    check_from(start, last, &firsts);
+}
+
+/// `code` with r0 to r3 as `values` and each setting of the flags N, Z, C, V.
+fn each_flags(code: &[u16], values: [u32; 4]) -> impl Iterator<Item = Core<Armv8m>> {
+    let registers: [Field; 4] = [access!(r[0]), access!(r[1]), access!(r[2]), access!(r[3])];
+    let flags: [Field; 4] = [access!(n), access!(z), access!(c), access!(v)];
+    (0..16_u32).map(move |bits| {
+        let regs: Vec<(Field, u32)> = registers.into_iter().zip(values).collect();
+        let set = flags.into_iter().zip((0..4).map(|i| bits >> i & 1));
+        core(code, &[regs, set.collect()].concat())
+    })
+}
+
+#[test]
+fn a_run_stops_at_the_boundary_where_its_deadline_falls() {
+    // MOVS r0, #1; MOVS r1, #2; MOVS r2, #3 (T1, §C2.4.119), a cycle each; B ., 20 and its refill 100.
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&[0x2001, 0x2102, 0x2203, B_SELF], &[]);
+    for (deadline, now, pc, regs) in [
+        (1, 1, CODE + 2, [1, 0, 0]),
+        (2, 2, CODE + 4, [1, 2, 0]),
+        (3, 3, CODE + 6, [1, 2, 3]),
+        (4, 123, CODE + 6, [1, 2, 3]),
+    ] {
+        assert_eq!(
+            run(&mut translator, &mut core, deadline),
+            RunEnd::BudgetSpent
+        );
+        assert_eq!((core.budget.now(), core.state.pc), (CycleAt::new(now), pc));
+        assert_eq!(core.state.r[..3], regs);
+    }
+}
+
+#[test]
+fn a_block_of_the_cap_stops_at_each_of_its_boundaries() {
+    // 24 times ADDS r0, #3 (T2); LSLS r4, r0, #1 (T2, §C2.4.101); then B .: 48 instructions before it.
+    let mut program = [0x3003, 0x0044].repeat(24);
+    program.push(B_SELF);
+    check_from(&core(&program, &[]), 52, &[1, 2, 24, 47, 48, 49]);
+}
+
+#[test]
+fn an_it_block_stops_at_each_of_its_boundaries() {
+    // CMP r0, #5; ITTE EQ (§C2.4.66: mask 0110); MOVEQ r1, #1; STREQ r1, [r3]; MOVNE r1, #2; B .
+    let program = [0x2805, 0xBF06, 0x2101, 0x6019, 0x2102, B_SELF];
+    // ITT EQ; CMPEQ r0, #5 (its flags the next condition's); ADDEQ r0, #1 (T2); ADDS r1, #1; B .
+    let compares = [0xBF04, 0x2805, 0x3001, 0x3101, B_SELF];
+    for r0 in [5, 6] {
+        let starts = each_flags(&program, [r0, 0x11, 0x22, RAM + 8]);
+        for start in starts.chain(each_flags(&compares, [r0, u32::MAX, 0, 0])) {
+            check_from(&start, 40, &[1, 31, 32, 33, 34, 36]);
+        }
+    }
+}
+
+#[test]
+fn a_block_with_slow_accesses_stops_at_each_of_its_boundaries() {
+    // ADDS r0, #1; LDR r1, [r2]; ADDS r1, r1, r1 (T1, §C2.4.6); STR r1, [r3]; LDRSB r4, [r2, r5] (T1, §C2.4.94) in
+    // EXTRA, the slow path; LDR r6, [r7] in the flash, the cold path; B .
+    let program = [0x3001, 0x6811, 0x1849, 0x6019, 0x5754, 0x683E, B_SELF];
+    let regs = [
+        (access!(r[2]), EXTRA),
+        (access!(r[3]), EXTRA + 4),
+        (access!(r[7]), CODE),
+    ];
+    check(&core(&program, &regs), 1 + 3 + 1 + 4 + 50 + 3 + 2);
+}
+
+/// The fault of `LDR r1, [r2]` (T1, §C2.4.78) at `pc`, r2 unmapped.
+fn unmapped(pc: u32) -> RunEnd {
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: UNMAPPED,
+        access: AccessKind::Read,
+    };
+    RunEnd::Fault { pc, fault }
+}
+
+#[test]
+fn a_block_whose_access_faults_stops_before_the_fault_and_not_after_it() {
+    // ADDS r0, #1; ADDS r0, #1; LDR r1, [r2], a fault; ADDS r3, #1; ADDS r3, #1; B .
+    let program = [0x3001, 0x3001, 0x6811, 0x3301, 0x3301, B_SELF];
+    for start in each_flags(&program, [u32::MAX, 0, UNMAPPED, 0]) {
+        check(&start, 12);
+    }
+}
+
+#[test]
+fn a_patched_run_that_faults_leaves_the_block_as_it_was() {
+    // ADDS r0, #1; LDR r1, [r2], a fault at the first run; ADDS r3, #1; ADDS r3, #1; B .: the deadline 5 falls at the
+    // boundary between the last two ADDS, past the fault.
+    let program = [0x3001, 0x6811, 0x3301, 0x3301, B_SELF];
+    let mut start = core(&program, &[(access!(r[2]), UNMAPPED)]);
+    let mut translator = Translator::new().unwrap();
+    let (end, faulted) = run_from(&mut translator, &start, 5);
+    assert_eq!(
+        (end, faulted.budget.now()),
+        (unmapped(CODE + 2), CycleAt::new(1))
+    );
+    // The same block with the address in the RAM stops there, then runs on to its end.
+    start.state.r[2] = RAM;
+    let expected = at_cap_1(&start, 7);
+    for (deadline, now) in [(5, 5), (6, 6), (7, 126)] {
+        let ours = run_from(&mut translator, &start, deadline);
+        assert_eq!(ours.1.budget.now(), CycleAt::new(now));
+        let theirs = &expected[usize::try_from(deadline).unwrap()];
+        assert_eq!(difference(&ours, theirs), None);
+    }
+}
+
+#[test]
+fn instructions_without_code_stop_at_each_of_their_boundaries() {
+    // NOP; NOP; MOVS r0, #1; IT EQ (§C2.4.66, code-free); MOVEQ r1, #2; NOP; B .
+    let program = [NOP, NOP, 0x2001, 0xBF08, 0x2102, NOP, B_SELF];
+    let firsts = [1, 50, 51, 101, 102, 131, 132, 133];
+    for z in [0, 1] {
+        check_from(&core(&program, &[(access!(z), z)]), 190, &firsts);
+    }
+    // A block of NOPs that the cap cuts: the last boundaries are the exit's jump.
+    let mut program = [NOP].repeat(50);
+    program.push(B_SELF);
+    check_from(&core(&program, &[]), 51 * 50, &[1, 2399, 2400]);
+}
+
+#[test]
+fn chained_blocks_stop_at_each_of_their_boundaries() {
+    // ADDS r0, #1; B back, 121 an iteration; BL f; f: ADDS r0, #1; BX LR; B back, 361 an iteration.
+    check_from(&core(&ADDS_LOOP, &[]), 3 * 121, &[1, 120, 121, 122]);
+    check_from(
+        &core(&CALL_LOOP, &[]),
+        2 * 361,
+        &[1, 120, 121, 122, 240, 241],
+    );
+    // CMP r0, #9; BEQ to the end (T1), else ADDS r0, #1; B back: 142 an iteration, the branch not taken without its
+    // refill.
+    let program = [0x2809, 0xD001, 0x3001, 0xE7FB, B_SELF];
+    check_from(&core(&program, &[]), 4 * 142, &[20, 21, 22, 142]);
+}
+
+/// The programs where a boundary's flags are computed by no code of the block, since a later instruction overwrites
+/// them before anything reads them, for each shape of setter; each with its block's cycles before `B .`.
+const STALE: [(&[u16], u64); 12] = [
+    // ADDS r0, #1; ADDS r1, #1: the first one's flags.
+    (&[0x3001, 0x3101, B_SELF], 2),
+    // SUBS r0, #1; ADCS r1, r0 (T1), which reads C; ADDS r1, #1; ADDS r1, #1.
+    (&[0x3801, 0x4141, 0x3101, 0x3101, B_SELF], 4),
+    // CMP r0, #5; CMP r1, #5.
+    (&[0x2805, 0x2905, B_SELF], 2),
+    // CMN.W r0, #5 (T1, §C2.4.38); CMN r0, r1 (T1); CMP r0, r1 (T1); CMP r1, #0.
+    (&[0xF110, 0x0F05, 0x42C8, 0x4288, 0x2900, B_SELF], 4),
+    // MSR APSR_nzcvq, r2 (§C2.4.126): N, Z, C, and V dead, Q written; ADDS r0, #1.
+    (&[0xF382, 0x8800, 0x3001, B_SELF], 51),
+    // ADDS r0, #1, whose C and V the next two keep; MOVS r3, #0; MULS r0, r1, r0 (T1); MOVS r3, #1; LSLS r3, r0, #1,
+    // which keeps V; CMP r0, #5: a span of five instructions.
+    (&[0x3001, 0x2300, 0x4348, 0x2301, 0x0043, 0x2805, B_SELF], 7),
+    // ADDS r0, #1; a NOP of no code; UXTB r2, r0 (T1); ADD r8, r0 (T2, no flags); CLZ r3, r0; CMP r0, #0.
+    (&[0x3001, 0x4480, 0xB2C2, 0xFAB0, 0xF380, 0x2800, B_SELF], 5),
+    // ADDS r0, #1; NOP; CMP r0, #0.
+    (&[0x3001, NOP, 0x2800, B_SELF], 52),
+    // LSLS r0, r1 (T1, a shift by register); RORS r0, r1; TST r0, r1; ADDS r0, r0, r1.
+    (&[0x4088, 0x41C8, 0x4208, 0x1840, B_SELF], 4),
+    // MOVS.W r0, #0x80000000 (T2: N, Z, C); MOVS r1, #0; SBCS r0, r1, which reads C; RSBS r2, r0, #0; RSBS r2, r1, #0.
+    (&[0xF05F, 0x4000, 0x2100, 0x4188, 0x4242, 0x424A, B_SELF], 5),
+    // IT EQ; CMPEQ r0, #5, the last of its IT block, its flags dead; ADDS r1, #1.
+    (&[0xBF08, 0x2805, 0x3101, B_SELF], 32),
+    // ITT CS; STRCS r1, [r3]; CMPCS r0, r1; SUBS r1, #1; SUBS r1, #1.
+    (&[0xBF24, 0x6019, 0x4288, 0x3901, 0x3901, B_SELF], 37),
+];
+
+/// [`STALE`]'s programs of the index `picks`, from each setting of the flags and two of the registers.
+fn check_stale(picks: core::ops::Range<usize>) {
+    for (program, cycles) in &STALE[picks] {
+        for values in [
+            [u32::MAX, 1, 0x5000_0000, RAM],
+            [5, 0x7FFF_FFFF, 0xA800_0000, RAM],
+        ] {
+            for start in each_flags(program, values) {
+                check_from(&start, cycles + 2, &[1, 2, 3, 31, 32, 51]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_boundary_whose_flags_no_addition_or_compare_computed_is_exact() {
+    check_stale(0..4);
+}
+
+#[test]
+fn a_boundary_whose_flags_no_msr_or_span_of_instructions_computed_is_exact() {
+    check_stale(4..8);
+}
+
+#[test]
+fn a_boundary_whose_flags_no_shift_or_it_block_computed_is_exact() {
+    check_stale(8..12);
+}
+
+#[test]
+fn a_boundary_whose_flags_nobody_computed_after_a_stop_or_a_fault_is_exact() {
+    // ADDS r0, #1; ADDS r0, #1; the stopping instruction; ADDS r0, #1; MOVS r3, #0; ADDS r0, #1; B .: LDR r1, [r2]
+    // faults, UDF #0 (T1, §C2.4.259) and SVC #0 (T1, §C2.4.248) raise. The core takes the next instruction, as a
+    // handler that returns past it does, and the run goes on to each boundary after it.
+    for (stopping, skipped) in [(0x6811, 2), (0xDE00, 2), (0xDF00, 0)] {
+        let program = [0x3001, 0x3001, stopping, 0x3001, 0x2300, 0x3001, B_SELF];
+        for start in each_flags(&program, [u32::MAX - 2, 0, UNMAPPED, 9]) {
+            let mut translator = with_arena(1 << 20).unwrap();
+            let (end, mut stopped) = run_from(&mut translator, &start, 1000);
+            assert!(end == unmapped(CODE + 4) || end == RunEnd::Sync, "{end:?}");
+            stopped.state.pc += skipped;
+            stopped.state.exception = 0;
+            assert_eq!(stopped.state.pc, CODE + 6);
+            check(&stopped, stopped.budget.now().get() + 5);
+        }
+    }
+}
+
+#[test]
+fn a_stop_leaves_the_block_s_bytes_as_they_were_and_the_block_chained() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&ADDS_LOOP, &[]);
+    // A hundred iterations of 121 cycles, the back edge chained; then the stop between ADDS and B.
+    assert_eq!(run(&mut translator, &mut core, 12_100), RunEnd::BudgetSpent);
+    let before = blocks(&translator);
+    let (end, stopped) = run_from(&mut translator, &core, 12_101);
+    assert_eq!(
+        (end, stopped.budget.now()),
+        (RunEnd::BudgetSpent, CycleAt::new(12_101))
+    );
+    assert_eq!((stopped.state.pc, stopped.state.r[0]), (CODE + 2, 101));
+    assert_eq!(blocks(&translator), before);
+    // The run goes on from the loop's start through the chained back edge: one block, nothing compiled or patched.
+    let warm = stats(&translator);
+    assert_eq!(run(&mut translator, &mut core, 24_200), RunEnd::BudgetSpent);
+    assert_eq!((core.state.pc, core.state.r[0]), (CODE, 200));
+    let now = stats(&translator);
+    assert_eq!((now.blocks, now.patches), (warm.blocks, warm.patches));
+    assert_eq!(blocks(&translator), before);
+}
+
+#[test]
+fn a_stop_of_a_block_whose_exit_is_not_yet_chained_leaves_it_to_be_chained() {
+    // NOPs alone before the cap's cut: the last boundary is the exit's jump itself, whose bytes the patch covers.
+    let mut program = [NOP].repeat(48);
+    program.push(B_SELF);
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&program, &[]);
+    // 47 NOPs, 50 cycles each: the stop is at the last boundary.
+    assert_eq!(
+        run(&mut translator, &mut core, 47 * 50),
+        RunEnd::BudgetSpent
+    );
+    assert_eq!(core.state.pc, CODE + 94);
+    core.state.pc = CODE;
+    core.budget = CycleBudget::new(CycleAt::ZERO);
+    assert_eq!(run(&mut translator, &mut core, 5000), RunEnd::BudgetSpent);
+    // 48 NOPs 2400, then B . 120 each: 2400 + 22 * 120 = 5040.
+    assert_eq!(core.budget.now(), CycleAt::new(5040));
+    assert_eq!(core.state.pc, CODE + 96);
+    // Both direct exits, the cut's and B's, were patched to their targets once.
+    assert_eq!(stats(&translator).patches, 2);
+}
+
+#[test]
+fn a_spent_budget_at_an_exit_to_an_unmapped_target_is_spent_before_the_fault() {
+    // B.W 64 KiB past the code's start (T4: imm32 0xFFFC) and BX r0 to an unmapped address, each 120.
+    for program in [&[0xF00F, 0xBFFE][..], &[0x4700]] {
+        let start = core(program, &[(access!(r[0]), UNMAPPED + 1)]);
+        let mut translator = Translator::new().unwrap();
+        let (end, mut ours) = run_from(&mut translator, &start, 1);
+        assert_eq!(
+            (end, ours.budget.now()),
+            (RunEnd::BudgetSpent, CycleAt::new(120))
+        );
+        let end = run(&mut translator, &mut ours, 121);
+        assert!(matches!(end, RunEnd::Fault { .. }), "{end:?}");
+        check(&start, 130);
+    }
+}
+
+#[test]
+fn a_stop_after_a_flush_is_exact() {
+    // The first core's three blocks are flushed by the second's region layout, their boundaries with them: the second
+    // core's blocks take their places in the arena, in other sizes. ADDS r0, #1; ADDS r1, #1; B to the next; MOVS r2, #3;
+    // MOVS r3, #4; B .
+    let program = [0x3001, 0x3101, 0xE7FF, 0x2203, 0x2304, B_SELF];
+    let mut translator = Translator::new().unwrap();
+    let mut first = core(&CALL_LOOP, &[]);
+    assert_eq!(run(&mut translator, &mut first, 1000), RunEnd::BudgetSpent);
+    let mut second = core(&program, &[]);
+    second.address_space = memory(&program, 0x100);
+    for (deadline, expected) in (0..=126).zip(at_cap_1(&second, 126)) {
+        let ours = run_from(&mut translator, &second, deadline);
+        assert_eq!(difference(&ours, &expected), None);
+    }
+    assert_eq!(stats(&translator).flushes, 1);
+}
+
+#[test]
+fn stops_allocate_nothing() {
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&CALL_LOOP, &[]);
+    assert_eq!(run(&mut translator, &mut core, 400), RunEnd::BudgetSpent);
+    let mut ends = Vec::with_capacity(2000);
+    let info = allocation_counter::measure(|| {
+        for deadline in 400..2400 {
+            core.budget.set_deadline(CycleAt::new(deadline));
+            ends.push(translator.run(&mut core));
+        }
+    });
+    assert!(ends.iter().all(|&e| e == RunEnd::BudgetSpent), "{ends:?}");
+    assert!(core.budget.now().get() >= 2399);
+    assert_eq!(info.count_total, 0);
+}
+
+/// Blocks whose code has local labels and the references to them: SMLAD r0, r1, r2, r3 (T1, §C2.4.185), QDADD r0, r1, r2
+/// (T1, §C2.4.142), SSAT16 r4, #8, r0, LSLS r0, r1 (T1), SDIV r0, r1, r2 (T1), each 10 times, in a block of their own; then
+/// B .
+fn local_labels() -> Vec<u16> {
+    let each: [&[u16]; 5] = [
+        &[0xFB21, 0x3002],
+        &[0xFA82, 0xF091],
+        &FILLERS[2],
+        &[0x4088],
+        &[0xFB91, 0xF0F2],
+    ];
+    let mut program: Vec<u16> = each
+        .into_iter()
+        .flat_map(|code| [code.repeat(10), vec![0xE7FF]].concat())
+        .collect();
+    program.push(B_SELF);
+    program
+}
+
+#[test]
+fn compiling_a_block_with_local_labels_allocates_nothing() {
+    // After the translator's first block: B to the next (T2).
+    let program = [&[0xE7FF], &local_labels()[..]].concat();
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&program, &[]);
+    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    core.budget.set_deadline(CycleAt::new(10_000));
+    let mut end = None;
+    let info = allocation_counter::measure(|| end = Some(translator.run(&mut core)));
+    assert_eq!(
+        (end, stats(&translator).blocks),
+        (Some(RunEnd::BudgetSpent), 7)
+    );
+    assert_eq!(info.count_total, 0);
+}
+
+#[test]
+fn a_stop_past_stale_flags_allocates_nothing() {
+    // The spans' programs, stopped at each boundary from the first compile on, the translator warm by another block.
+    for filler in FILLERS {
+        let program = [&[0xE7FF], &long_span(filler)[..]].concat();
+        let mut translator = Translator::new().unwrap();
+        let mut core = core(&program, &[]);
+        assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+        let mut ends = Vec::with_capacity(100);
+        let info = allocation_counter::measure(|| {
+            for deadline in 121..170 {
+                core.budget.set_deadline(CycleAt::new(deadline));
+                ends.push(translator.run(&mut core));
+            }
+        });
+        assert!(ends.iter().all(|&e| e == RunEnd::BudgetSpent), "{ends:?}");
+        assert_eq!(core.budget.now(), CycleAt::new(169));
+        assert_eq!(info.count_total, 0, "{filler:x?}");
+    }
+}
+
+#[test]
+fn a_run_to_the_last_cycle_ends_at_its_fault() {
+    // ADDS r0, #1; LDR r1, [r2], a fault: the budget is the largest there is.
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&[0x3001, 0x6811], &[(access!(r[2]), UNMAPPED)]);
+    let end = run(&mut translator, &mut core, u64::MAX);
+    assert_eq!(
+        (end, core.budget.now()),
+        (unmapped(CODE + 2), CycleAt::new(1))
+    );
+}
+
+/// ADDS r0, #1, whose flags nobody reads; 46 times `filler`, of 32 bits and a cycle each, which writes no flag; CMP r0, #0;
+/// then MOVS r1, #1 and B .
+fn long_span(filler: [u16; 2]) -> Vec<u16> {
+    let mut program = vec![0x3001];
+    program.extend(filler.repeat(46));
+    program.extend([0x2800, 0x2101, B_SELF]);
+    program
+}
+
+/// SASX r4, r0, r1; SHASX r4, r0, r1 (T1, §C2.4.171, §C2.4.180); SSAT16 r4, #8, r0 (T1, §C2.4.200).
+const FILLERS: [[u16; 2]; 3] = [[0xFAA0, 0xF401], [0xFAA0, 0xF421], [0xF320, 0x0407]];
+
+#[test]
+fn a_span_of_46_instructions_is_exact_at_each_boundary() {
+    for filler in FILLERS {
+        let start = core(
+            &long_span(filler),
+            &[(access!(r[1]), 0x7FFF_8000), (access!(c), 1)],
+        );
+        check_from(&start, 50, &[1, 2, 24, 46, 47]);
+    }
+}
+
+#[test]
+fn a_span_of_46_instructions_takes_the_code_of_a_block_without_one() {
+    // ADD.W r0, r0, #1 (T3, §C2.4.5), which writes no flag, in place of ADDS: as the dead one, a `lea`.
+    let size = |first: &[u16], filler| {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core(&[first, &long_span(filler)[1..]].concat(), &[]);
+        assert_eq!(run(&mut translator, &mut core, 40), RunEnd::BudgetSpent);
+        blocks(&translator)[0].code.len()
+    };
+    for filler in FILLERS {
+        assert_eq!(
+            size(&[0x3001], filler),
+            size(&[0xF100, 0x0001], filler),
+            "{filler:x?}"
+        );
+    }
+}
+
+#[test]
+fn a_stop_past_stale_flags_keeps_no_code() {
+    // The stop after ADDS r0, #1; NOP-free ADD r8, r0 (T2); UXTB r2, r0 (T1): the instructions of the span run as a block of
+    // their own, which the arena doesn't keep and the next stop compiles again.
+    let start = core(&[0x3001, 0x4480, 0xB2C2, 0x2800, B_SELF], &[]);
+    let mut translator = Translator::new().unwrap();
+    let (end, stopped) = run_from(&mut translator, &start, 3);
+    assert_eq!((end, stopped.state.pc), (RunEnd::BudgetSpent, CODE + 6));
+    let (map, range) = (blocks(&translator), code_range(&translator));
+    assert_eq!((map.len(), stats(&translator).blocks), (1, 2));
+    for _ in 0..3 {
+        let (_, again) = run_from(&mut translator, &start, 3);
+        assert_eq!(again.state, stopped.state);
+    }
+    assert_eq!((blocks(&translator), code_range(&translator)), (map, range));
+    assert_eq!(stats(&translator).blocks, 5);
+}
+
+#[test]
+fn a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact() {
+    // A STMDB r0, {r0-r12, lr} (T1, §C2.4.223) and B to the next (T2) is some 2 KiB of code, the span's block more: the
+    // span fills the smallest arena first. After the fillers, the span's program.
+    let fillers = 600_usize;
+    let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers);
+    let span_at = CODE + u32::try_from(2 * program.len()).unwrap();
+    program.extend(long_span(FILLERS[0]));
+    let start = core(&program, &[(access!(r[0]), RAM + 0x40)]);
+    let mut translator = with_arena(1 << 20).unwrap();
+    let mut spanning = start.clone();
+    spanning.state.pc = span_at;
+    let expected = at_cap_1(&spanning, 40).pop().unwrap();
+    let mut flushes = 0;
+    for k in 0..u32::try_from(fillers).unwrap() {
+        let mut filling = start.clone();
+        filling.state.pc = CODE + 6 * k;
+        assert_eq!(run(&mut translator, &mut filling, 25), RunEnd::BudgetSpent);
+        assert_eq!(stats(&translator).flushes, flushes, "the filler {k}");
+        let ours = run_from(&mut translator, &spanning, 40);
+        assert_eq!(difference(&ours, &expected), None, "after the filler {k}");
+        flushes = stats(&translator).flushes;
+    }
+    assert!(flushes > 0);
+}
+
+#[test]
+fn boundaries_that_fill_their_room_flush_the_arena() {
+    // The code region full of NOPs, which take no code: 682 blocks of 47 boundaries and 1 of fewer, where the smallest
+    // arena has room for 16 384 boundaries.
+    let mut program = [NOP].repeat(0x7FFF);
+    program.push(B_SELF);
+    let mut translator = with_arena(1 << 20).unwrap();
+    let mut core = crate::core(&program, &[]);
+    let end = 50 * 0x7FFF;
+    assert_eq!(run(&mut translator, &mut core, end), RunEnd::BudgetSpent);
+    assert_eq!(core.state.pc, CODE + 2 * 0x7FFF);
+    assert_eq!(stats(&translator).flushes, 1);
+}
+
+/// `start` run to `first`, its state altered by `alter`, and run on to each deadline to `last`, as the runs at block cap 1.
+fn check_altered(
+    (translator, reference): &mut (Translator<Armv8m>, Translator<Armv8m>),
+    start: &Core<Armv8m>,
+    (first, last): (u64, u64),
+    alter: &impl Fn(&mut Armv8mState),
+) {
+    let (_, mut stopped) = run_from(translator, start, first);
+    let mut expected = on_reference(reference, start, first).pop().unwrap().1;
+    assert_eq!(stopped.state, expected.state);
+    alter(&mut stopped.state);
+    alter(&mut expected.state);
+    let now = stopped.budget.now().get();
+    for (deadline, expected) in (now..=last).zip(on_reference(reference, &expected, last)) {
+        let ours = run_from(translator, &stopped, deadline);
+        assert_eq!(difference(&ours, &expected), None, "stopped at {first}");
+    }
+}
+
+/// A translator whose arena holds the blocks of `start`'s program up to `last` from its start, and one for the runs at cap
+/// 1.
+fn translators(start: &Core<Armv8m>, last: u64) -> (Translator<Armv8m>, Translator<Armv8m>) {
+    let mut translator = with_arena(1 << 20).unwrap();
+    run_from(&mut translator, start, last);
+    (translator, with_arena(1 << 20).unwrap())
+}
+
+/// Blocks whose boundaries have each place of a flag: in EFLAGS, C normal and inverted (ADDS r0, #1; CMP r0, #5), a
+/// constant (MOVS r3, #0), in its word after an access (STR r0, [r3]), in both after a conditional one (IT EQ; STREQ); and
+/// what reads them after: ADCS r1, r0 (T1), SBCS r1, r0 (T1), MULS r0, r1, r0 (T1), ITE CS around MOVCS r2, #1 and
+/// MOVCC r2, #2, RRX (MOV.W r2, r1, RRX). In the last two, constants that a later instruction reads: MOVS r3, #0; ADD r8,
+/// r0 (T2); ITE EQ around MOVEQ r2, #1 and MOVNE r2, #2; and MOVS.W r3, #0x80000000 (N and C set); ADD r8, r0; ADCS r1, r0;
+/// with ITE MI in between.
+const RESUMED: [&[u16]; 9] = [
+    &[0x3001, 0x4141, 0x3001, 0x4181, B_SELF],
+    &[0x2805, 0x4181, 0x2805, 0x4141, B_SELF],
+    &[0x3001, 0x2300, 0x4141, B_SELF],
+    &[0x2805, 0xBF2C, 0x2201, 0x2202, 0xEA4F, 0x0231, B_SELF],
+    &[0x3001, 0x4348, 0x4141, B_SELF],
+    &[
+        0x3001, 0xBF08, 0x6018, 0x4141, 0x2300, 0xBF18, 0x6018, 0x4181, B_SELF,
+    ],
+    &[
+        0x3001, 0x3101, 0x2805, 0x4141, 0x2300, 0x2301, 0x2805, B_SELF,
+    ],
+    &[0x2300, 0x4480, 0xBF0C, 0x2201, 0x2202, B_SELF],
+    &[
+        0xF05F, 0x4300, 0x4480, 0xBF4C, 0x2201, 0x2202, 0x4141, B_SELF,
+    ],
+];
+
+/// The flags N, Z, C, V of `state`, past its first instruction, as the bits of `flags`.
+fn set_flags(state: &mut Armv8mState, flags: u32) {
+    if state.pc != CODE {
+        let fields = [&mut state.n, &mut state.z, &mut state.c, &mut state.v];
+        for (field, i) in fields.into_iter().zip(0..) {
+            *field = flags >> i & 1;
+        }
+    }
+}
+
+#[test]
+fn a_resume_with_any_flags_is_exact() {
+    let starts = RESUMED.into_iter().flat_map(|program| {
+        [4, 5, u32::MAX].map(|r0| {
+            let regs = [
+                (access!(r[0]), r0),
+                (access!(r[1]), 0x8000_0000),
+                (access!(r[3]), RAM),
+            ];
+            core(program, &regs)
+        })
+    });
+    for start in starts {
+        let mut translators = translators(&start, 40);
+        for (flags, first) in (0..16).flat_map(|f| [1, 2, 3, 32, 33, 34].map(|first| (f, first))) {
+            let alter = |state: &mut Armv8mState| set_flags(state, flags);
+            check_altered(&mut translators, &start, (first, first + 33), &alter);
+        }
+    }
+}
+
+#[test]
+fn a_resume_with_another_itstate_is_exact() {
+    // ITTE EQ; MOVEQ r1, #1; STREQ r1, [r3]; MOVNE r1, #2; ADDS r0, #1; B .: an exception return there with another
+    // ITSTATE, or none.
+    let start = core(
+        &[0xBF06, 0x2101, 0x6019, 0x2102, 0x3001, B_SELF],
+        &[(access!(r[3]), RAM), (access!(z), 1)],
+    );
+    let mut translators = translators(&start, 60);
+    for itstate in [0, 0x06, 0x0C, 0x18, 0x08, 0x14] {
+        for first in [30, 31, 35, 36] {
+            let alter = |state: &mut Armv8mState| state.itstate = itstate;
+            check_altered(&mut translators, &start, (first, first + 10), &alter);
+        }
+    }
+}
+
+#[test]
+fn a_resume_inside_an_it_block_leaves_itstate_exact() {
+    // ITTT EQ (mask 0010); MOVEQ r1, #1; then a raise (UDF #0), a fault (LDR r1, [r2]), or a MOV as the IT block's second
+    // instruction or its last, or after the block; B . Each writes ITSTATE's word only where the block's code knows it to
+    // be another, which the resume makes true.
+    for stopping in [0xDE00, 0x6811, 0x2205] {
+        for place in 2..5 {
+            let mut program = [0xBF02, 0x2101, 0x2202, 0x2303, B_SELF, B_SELF];
+            program[place] = stopping;
+            for z in [0, 1] {
+                let start = core(&program, &[(access!(z), z), (access!(r[2]), UNMAPPED)]);
+                check(&start, 40);
+            }
+        }
+    }
+}
+
+/// A boundary with EPSR.T clear, as a debugger leaves it: the run raises INVSTATE there.
+#[test]
+fn a_resume_with_epsr_t_clear_raises_invstate() {
+    // ADD.W r0, r0, #1 (T3) four times; B .
+    let mut program = [0xF100, 0x0001].repeat(4);
+    program.push(B_SELF);
+    let start = core(&program, &[]);
+    let mut translators = translators(&start, 10);
+    for first in 1..=4 {
+        let alter = |state: &mut Armv8mState| state.t = 0;
+        check_altered(&mut translators, &start, (first, first + 45), &alter);
+    }
+}
+
+/// The diff read's run: ADDS r0, #1; ADDS r1, #1; CMP r0, #5; B to the next; 30 times ADDS r3, #1; LDR r1, [r2], a fault.
+#[test]
+fn a_resume_with_a_deadline_at_the_last_cycle_runs_the_rest_of_the_block() {
+    let mut program = vec![0x3001, 0x3101, 0x2805, 0xE7FF];
+    program.extend([0x3301].repeat(30));
+    program.push(0x6811);
+    let start = core(&program, &[(access!(r[2]), UNMAPPED)]);
+    let mut translator = with_arena(1 << 20).unwrap();
+    for first in [1, 2, 3] {
+        let (_, mut stopped) = run_from(&mut translator, &start, first);
+        assert_eq!(stopped.state.pc, CODE + 2 * u32::try_from(first).unwrap());
+        for now in [0, first] {
+            stopped.budget = CycleBudget::new(CycleAt::new(u64::MAX));
+            stopped.budget.charge(CycleCount::new(now));
+            for _ in 0..10 {
+                // The rest of the first block, 3 - first and B's 120, then 30 ADDS.
+                let mut ours = stopped.clone();
+                let end = translator.run(&mut ours);
+                assert_eq!(end, unmapped(CODE + 68), "from {first}");
+                assert_eq!(ours.budget.now().get(), now + (3 - first) + 120 + 30);
+                assert_eq!(
+                    (ours.state.r[0], ours.state.r[1], ours.state.r[3]),
+                    (1, 1, 30)
+                );
+            }
+        }
+    }
+}
+
+/// A core of another block cap breaks the rule of one ISA value for a translator, which nothing checks: a span's block is
+/// cut short there, and its exit isn't chained, since the arena doesn't keep it.
+#[test]
+fn a_span_s_block_that_ends_early_writes_over_no_code() {
+    // ADDS r0, #1; ADDS r1, #1; ADDS r2, #1; CMP r0, #5; B to the next; ADDS r3, #1; B .
+    let program = [0x3001, 0x3101, 0x3201, 0x2805, 0xE7FF, 0x3301, B_SELF];
+    let start = core(&program, &[]);
+    let expected = at_cap_1(&start, 400);
+    let mut translator = with_arena(1 << 20).unwrap();
+    for _ in 0..3 {
+        for deadline in [100, 3, 2, 130, 3, 400] {
+            for cap in [48, 1] {
+                let mut other = start.clone();
+                other.isa = isa(cap);
+                let ours = run_from(&mut translator, &other, deadline);
+                let theirs = &expected[usize::try_from(deadline).unwrap()];
+                assert_eq!(difference(&ours, theirs), None, "cap {cap}");
+            }
+        }
+    }
+}
+
+/// The costs' saturation: a class of 2^30 cycles, so that the second boundary on are the most a block's cycles hold.
+#[test]
+fn a_resume_where_the_block_s_cycles_are_saturated_compiles() {
+    // ADD.W r0, r0, #1 (T3) six times; B .
+    let mut program = [0xF100, 0x0001].repeat(6);
+    program.push(B_SELF);
+    let mut start = core(&program, &[]);
+    let config = Armv8mConfig {
+        priority_bits: PriorityBits::Four,
+        dsp: true,
+    };
+    let cost = |class| {
+        Cycles1::new(if class == CostClass::Refill {
+            1
+        } else {
+            1 << 30
+        })
+        .unwrap()
+    };
+    start.isa = Armv8m::new(config, cost).unwrap();
+    let mut translator = with_arena(1 << 20).unwrap();
+    let most = u64::from(i32::MAX.cast_unsigned());
+    let (end, mut stopped) = run_from(&mut translator, &start, most);
+    assert_eq!((end, stopped.state.pc), (RunEnd::BudgetSpent, CODE + 8));
+    assert_eq!(stopped.budget.now().get(), most);
+    // The next instruction takes its cycles, from a block of its own.
+    assert_eq!(
+        run(&mut translator, &mut stopped, most + 1),
+        RunEnd::BudgetSpent
+    );
+    assert_eq!((stopped.state.pc, stopped.state.r[0]), (CODE + 12, 3));
+    assert_eq!(stopped.budget.now().get(), most + (1 << 30));
+    assert_eq!(stats(&translator).blocks, 2);
+}
+
+#[test]
+fn a_resume_compiles_nothing() {
+    // Eight ADDS r0, #1; MOVS r1, #1; B .: each cycle a stop.
+    let mut program = [0x3001].repeat(8);
+    program.extend([0x2101, B_SELF]);
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&program, &[]);
+    for deadline in 1..=9 {
+        // The boundaries after the second ADDS on are stale: each stop there runs the span's instructions once.
+        let before = stats(&translator).blocks;
+        assert_eq!(
+            run(&mut translator, &mut core, deadline),
+            RunEnd::BudgetSpent
+        );
+        assert_eq!(core.budget.now(), CycleAt::new(deadline));
+        let compiled = stats(&translator).blocks - before;
+        assert!(
+            compiled <= 1 + u64::from(deadline == 1),
+            "{deadline}: {compiled}"
+        );
+        assert_eq!(blocks(&translator).len(), 1);
+    }
+}
+
+#[test]
+fn a_resume_at_the_longest_block_s_last_boundary_compiles_nothing() {
+    // ADD.W r0, r0, #1 (T3) 48 times; B .: no stale flags, the longest block, whose last boundary is 188 bytes past its
+    // start, and one block compiled.
+    let mut program = [0xF100, 0x0001].repeat(48);
+    program.push(B_SELF);
+    let mut translator = Translator::new().unwrap();
+    let mut core = core(&program, &[]);
+    for deadline in 1..=47 {
+        assert_eq!(
+            run(&mut translator, &mut core, deadline),
+            RunEnd::BudgetSpent
+        );
+    }
+    assert_eq!(core.state.pc, CODE + 188);
+    // From that boundary on too.
+    assert_eq!(run(&mut translator, &mut core, 48), RunEnd::BudgetSpent);
+    assert_eq!((core.state.pc, core.state.r[0]), (CODE + 192, 48));
+    assert_eq!(stats(&translator).blocks, 1);
+}
+
+#[test]
+fn a_run_interrupted_at_each_boundary_comes_back_to_it() {
+    // ADDS r0, #1; CMP r0, #5; ADCS r1, r0; MOVS r3, #0; STR r0, [r2]; B .; the handler: ADDS r4, #1; CMP r4, #9; BX lr.
+    let program = [
+        0x3001, 0x2805, 0x4141, 0x2300, 0x6010, B_SELF, 0x3401, 0x2C09, 0x4770,
+    ];
+    let start = core(&program, &[(access!(r[2]), RAM), (access!(c), 1)]);
+    let interrupted = |core: &mut Core<Armv8m>, translator: &mut Translator<Armv8m>, at: u64| {
+        let mut ends = vec![run(translator, core, at)];
+        // As an exception entry and return do: the pc, the link register, and the flags put aside.
+        let aside = core.state;
+        core.state.pc = CODE + 12;
+        core.state.lr = aside.pc | 1;
+        core.state.itstate = 0;
+        let now = core.budget.now().get();
+        // ADDS 1, CMP 1, BX 120.
+        ends.push(run(translator, core, now + 122));
+        let (n, z, c, v) = (aside.n, aside.z, aside.c, aside.v);
+        core.state = Armv8mState {
+            n,
+            z,
+            c,
+            v,
+            ..core.state
+        };
+        ends.push(run(translator, core, now + 122 + 3));
+        ends
+    };
+    let mut translator = with_arena(1 << 20).unwrap();
+    for at in 1..=9 {
+        let (mut ours, mut theirs) = (start.clone(), start.clone());
+        theirs.isa = isa(1);
+        let ends = interrupted(&mut ours, &mut translator, at);
+        let expected = interrupted(&mut theirs, &mut with_arena(1 << 20).unwrap(), at);
+        assert_eq!(ends, expected, "at {at}");
+        assert_eq!((&ours.state, ours.budget), (&theirs.state, theirs.budget));
+        assert_eq!(ours.address_space, theirs.address_space);
+    }
+}

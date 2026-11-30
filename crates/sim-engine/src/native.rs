@@ -57,16 +57,18 @@ impl Entry {
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct Context {
-    /// The cycles left before the deadline, less one.
+    /// The cycles left before the deadline, less one, and less the max of the block that runs.
     pub(crate) budget: i64,
     /// The pc an exit leaves.
     pub(crate) pc: u32,
     /// The [`sim::ExitReason`] of an exit.
     pub(crate) reason: u32,
-    /// The host address of the jump an unchained exit asks to patch.
+    /// The host address just past the jump an unchained exit asks to patch, or of the block of a partial exit.
     pub(crate) patch: usize,
     /// The stack pointer of the entry stub, which the exit stub restores.
     rsp: u64,
+    /// The host flags: at a patched stop, as `pushfq` gives them; at an entry at a boundary, those it loads.
+    pub(crate) flags: u64,
     /// The state of the core being run.
     pub(crate) state: *mut u8,
     /// The address space of the core being run.
@@ -92,6 +94,7 @@ impl Context {
             reason: 0,
             patch: 0,
             rsp: 0,
+            flags: 0,
             state: core::ptr::null_mut(),
             space: core::ptr::null_mut(),
             fault: Fault {
@@ -120,6 +123,7 @@ pub(crate) const PC: i32 = offset(offset_of!(Context, pc));
 pub(crate) const REASON: i32 = offset(offset_of!(Context, reason));
 pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));
 pub(crate) const RSP: i32 = offset(offset_of!(Context, rsp));
+pub(crate) const FLAGS: i32 = offset(offset_of!(Context, flags));
 pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
 
@@ -254,14 +258,17 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, context: &mut Con
     if core::mem::take(&mut memory.written) {
         __cpuid(0);
     }
-    // SAFETY: `entry` is the entry stub the engine assembled at the start of its arena, which follows the System V
-    // ABI of this signature: it saves the callee-saved registers, and returns through the exit stub after the code it
-    // jumps to, a block of the same arena compiled for this context's layout. The arena isn't written while the code
-    // runs, since writes take the memory by `&mut`, which this call holds; what was written before it runs after the
-    // serializing `CPUID` of the first entry since, on this core; a thread moved to another core during the run returns
-    // there by `IRET`, which serializes, or by `ERETU` on a host with FRED, the accepted exception (two-maps.md,
-    // "Risks"); one moved between runs meets the `CPUID` of the next run's first entry. The context's pointers are the
-    // core's state and address space, which the run borrows mutably.
+    // SAFETY: `entry` is the entry or the resume stub the engine assembled at the start of its arena, which follows
+    // the System V ABI of this signature: it saves the callee-saved registers, and returns through the exit stub
+    // after the code it jumps to, a block of the same arena compiled for this context's layout, at its start or
+    // past its check, or through the resume stub at one of its boundaries, the state and the host flags as the ISA
+    // left them for it (`Translate::resumed`). A jump the engine wrote over a boundary's code leads to the stop
+    // routine, which leaves as any exit does. The arena isn't written while the code runs, since writes take the
+    // memory by `&mut`, which this call holds; what was written before it runs after the serializing `CPUID` of the
+    // first entry since, on this core; a thread moved to another core during the run returns there by `IRET`, which
+    // serializes, or by `ERETU` on a host with FRED, the accepted exception (two-maps.md, "Risks"); one moved
+    // between runs meets the `CPUID` of the next run's first entry. The context's pointers are the core's state and
+    // address space, which the run borrows mutably.
     let stub = unsafe {
         core::mem::transmute::<*const u8, extern "sysv64" fn(*mut Context, usize)>(entry)
     };

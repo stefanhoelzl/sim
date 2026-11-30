@@ -64,8 +64,8 @@ fn compiling_allocates_nothing_once_the_translator_is_warm() {
     ];
     let mut core = with_extra(&program, &regs);
     let mut translator = Translator::new().unwrap();
-    // The warm-up block alone: the run stops at its exit.
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    // The warm-up block alone: MOVS, a cycle, then B, in which the deadline falls; the run stops at its exit.
+    assert_eq!(run(&mut translator, &mut core, 2), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, stats(&translator).blocks), (CODE + 4, 1));
     core.budget.set_deadline(CycleAt::new(100_000));
     let mut end = None;

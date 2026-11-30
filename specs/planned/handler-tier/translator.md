@@ -31,7 +31,9 @@ Between the engine and an ISA (in `sim::exec`):
   coding guidelines' "unsafe".
 - `MapReg`, a host register a map may hold: `MapReg::new(HostReg) -> Option<MapReg>` (none of rax, rcx, rdx, rsp,
   r14, r15), its constants `RBX`, `RBP`, `RSI`, `RDI`, `R8` to `R13`, and `host()`.
-- `BlockOut`: `new`, `finish`, the assembler (dynasm `VecAssembler`), `exit_direct(target: u32, cycles: u32)` (the
+- `BlockOut`: `new`, `finish`, `begin(pc, max: BlockCycles)` (the check of the budget), `boundary` (a record, from which
+  `Translate::stopped` completes a state and `resumed` prepares one, the ITSTATE state word the one the code knows;
+  early-exits.md), the assembler (dynasm `VecAssembler`), `exit_direct(target: u32, cycles: u32)` (the
   engine finds the target's block by the state's key), `exit_indirect(target: HostReg, cycles: u32)`,
   `exit_raise(kind: Raise, cycles: u32)` (`Raise::Exception(pc)`, or `Raise::Target(reg)` for a branch to T 0),
   `slow_load(Width, Align, FaultExit)`/`slow_store(..)` (the call into the address space: the address in eax, the
@@ -91,9 +93,10 @@ slots.
 
 ## The block code and exactness
 - A block runs from a `BlockKey` up to and including a branch or a pc write, at most `BLOCK_CAP` (48) instructions,
-  a named constant: it bounds how late a run stops after its deadline (results and guest cycles stay identical,
-  since every instruction charges its own cycles) and a block's compile work; blocks mostly end at branches first
-  (about 10 instructions on CoreMark); exact stops for events are backlog `A-exact-event-stops`. A test seam sets
+  a named constant: it bounds a block's compile work (results and guest cycles stay identical, since every instruction
+  charges its own cycles); blocks mostly end at branches first (about 10 instructions on CoreMark). A run stops at the
+  first instruction boundary at or after its deadline, also inside a block, and a run may start inside a cached one
+  ([early-exits.md](../vectors-and-speed/early-exits.md)). A test seam sets
   the cap, so the L1 vectors run as one-instruction blocks; an IT block stays inside it, and a cap cut inside
   an IT block carries the ITSTATE in the next block's key. EPSR.T is part of the key: a block entered with T 0
   raises INVSTATE. An indirect exit is keyed by the pc alone: a pc write ends any IT block, and an interworking
@@ -112,7 +115,9 @@ slots.
   registers and ITSTATE as before the instruction, the stores before it done, the pc at the instruction, and charges
   nothing for it.
 - **Costs:** each exit charges the block's costs up to it, plus the refill on a taken branch or pc write
-  (costs.rs:4-11); a raise writes the Exception slot and stops at its pc.
+  (costs.rs:4-11): the block's start takes the cycles of its most expensive exit off the budget, and an exit gives back
+  what it costs less; a raise writes the Exception slot and stops at its pc. Class and block cycles saturate at
+  `i32::MAX` (`BlockCycles`).
 - The state is exact at every block boundary, stop, and fault.
 
 ## The engine (crate interface)
@@ -192,6 +197,19 @@ slots.
   path per word it accesses, known only as it writes. Exit: a larger bound if an emitter ever accesses more words.
   Tests: `each_instance_writes_at_most_the_bound_of_cold_paths`, which writes every encoding's instances and the
   longest load multiple.
+
+- **`exit-within-max`** (`sim` exec/block.rs, `BlockOut::give_back`): no exit of a block costs more than the max the
+  ISA gives `BlockOut::begin`. No type carries it: the ISA computes the max from the formed items before it emits, the
+  emitters name each exit's cycles as they write it. Exit: the emitters' exits taking their cycles from one list the
+  max is computed from, if another ISA repeats the rule. Tests:
+  `no_exit_of_an_instance_costs_more_than_its_block_s_max`, which writes blocks of samples of every encoding under
+  each kind of resolution and of cost.
+- **`no-jump-into-a-patch`** (`sim-isa-armv8m` translate/mod.rs, the `unsafe impl Translate`): no jump lands inside the
+  5 bytes of a boundary's code past the first, and those bytes lie in the block's code. No type carries it: a label's
+  offset is known only when it is bound. It holds because a boundary is an instruction's start, a jump to a label takes
+  at least 5 bytes, and one lands either on a boundary or past a jump of its own instruction. Exit: padding the code of
+  an instruction that breaks it. Tests: `no_jump_lands_inside_the_patch_of_a_boundary`, over samples of every
+  encoding, in and out of IT blocks.
 
 ## Added and deleted
 Added: `sim-engine`, `Translate` and `BlockOut` in `sim::exec`, the Emitter, the block code, the sixteen emitters

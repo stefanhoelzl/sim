@@ -22,6 +22,7 @@ mod allocations;
 mod conditions;
 mod edges;
 mod maps;
+mod stops;
 
 use core::num::NonZeroUsize;
 use core::ops::Range;
@@ -148,8 +149,9 @@ fn a_direct_exit_is_patched_at_its_first_use_and_then_chained() {
     assert_eq!(core.budget.now(), CycleAt::new(1089));
     assert_eq!((core.state.pc, core.state.r[0]), (CODE, 9));
     let stats = stats(&translator);
-    // One block; its back edge leaves to Rust once, is patched, and the second entry runs to the stop.
-    assert_eq!((stats.blocks, stats.patches, stats.entries), (1, 1, 2));
+    // One block; its back edge leaves to Rust once and is patched; the second entry runs to the block's start at 968,
+    // whose 121 cycles don't fit the 32 left, and the third from there through the last iteration.
+    assert_eq!((stats.blocks, stats.patches, stats.entries), (1, 1, 3));
 }
 
 #[test]
@@ -162,12 +164,13 @@ fn an_indirect_exit_misses_the_table_once_then_hits() {
     assert_eq!(core.budget.now(), CycleAt::new(1083));
     assert_eq!(core.state.pc, CODE);
     assert_eq!((core.state.r[0], core.state.lr), (3, CODE + 5));
-    // Entries: the first, after BL's and B's unchained exits, after the BX's miss.
+    // Entries: the first, after BL's and B's unchained exits, after the BX's miss, and from the start of B's block at 963,
+    // whose 120 cycles don't fit the 37 left.
     assert_eq!(
         stats(&translator),
         Stats {
             blocks: 3,
-            entries: 4,
+            entries: 5,
             patches: 2,
             misses: 1,
             flushes: 0
@@ -176,12 +179,16 @@ fn an_indirect_exit_misses_the_table_once_then_hits() {
 }
 
 #[test]
-fn a_run_stops_at_the_first_block_boundary_at_or_after_its_deadline() {
+fn a_run_stops_at_the_first_instruction_boundary_at_or_after_its_deadline() {
     // MOVS r0, #1; MOVS r1, #2; MOVS r2, #3 (T1, §C2.4.119); B .
     let mut translator = Translator::new().unwrap();
     let mut core = core(&[0x2001, 0x2102, 0x2203, B_SELF], &[]);
     assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
-    // The whole block: 1 + 1 + 1 + 20 + 100.
+    // The first MOVS, 1.
+    let stopped = (core.budget.now(), core.state.pc, core.state.r[1]);
+    assert_eq!(stopped, (CycleAt::new(1), CODE + 2, 0));
+    assert_eq!(run(&mut translator, &mut core, 4), RunEnd::BudgetSpent);
+    // The deadline falls in the B: the whole block, 1 + 1 + 1 + 20 + 100.
     assert_eq!(core.budget.now(), CycleAt::new(123));
     assert_eq!(core.state.pc, CODE + 6);
     let regs = (core.state.r[0], core.state.r[1], core.state.r[2]);
@@ -304,13 +311,13 @@ fn an_unpredictable_encoding_raises_undefined_after_its_condition_test_on_the_m3
     assert_eq!((core.state.pc, core.state.r[0]), (CODE + 2, 1));
     assert_eq!(core.budget.now(), CycleAt::new(41));
     // In an IT block whose condition fails (EQ, Z clear), it is a NOP, and its block ends after it: IT EQ (§C2.4.66),
-    // the ADD; IT 30, the ADD 40; ITSTATE advanced past the last instruction.
+    // the ADD; IT 30, the ADD 40, in which the deadline falls; ITSTATE advanced past the last instruction.
     let mut translator = Translator::new().unwrap();
     let mut core = self::core(
         &[0xBF08, 0xF100, 0x0D01, 0x2101, B_SELF],
         &[(access!(z), 0)],
     );
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 31), RunEnd::BudgetSpent);
     assert_eq!(core.state.exception, u32::from(Exception::None));
     assert_eq!((core.state.pc, core.state.itstate), (CODE + 6, 0));
     assert_eq!(core.budget.now(), CycleAt::new(70));
@@ -344,12 +351,13 @@ fn an_unpredictable_encoding_a_core_executes_raises_undefined() {
 
 #[test]
 fn an_unpredictable_encoding_a_core_skips_is_a_nop() {
-    // The ADD a NOP of the exception's cycles, it having no class of its own: MOVS 1, ADD 40, MOVS 1, B 20 and 100.
+    // The ADD a NOP of the exception's cycles, it having no class of its own: MOVS 1, ADD 40, MOVS 1, B 20 and 100, in
+    // which the deadline falls.
     let mut translator = Translator::new().unwrap();
     let mut core = core(&UNPREDICTABLE_ADD, &[]);
     core.isa = isa_resolving(48, nop);
     let sp = core.state.sp;
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 43), RunEnd::BudgetSpent);
     assert_eq!(core.state.exception, u32::from(Exception::None));
     assert_eq!((core.state.pc, core.state.sp), (CODE + 8, sp));
     assert_eq!((core.state.r[0], core.state.r[1]), (1, 2));
@@ -359,11 +367,11 @@ fn an_unpredictable_encoding_a_core_skips_is_a_nop() {
 #[test]
 fn a_push_of_no_register_is_a_nop_on_the_m33() {
     // PUSH {} (T1, §C2.4.223 p.908: UNPREDICTABLE), a NOP [100230 r1p0-08 §C.4 p.122] of its class's cycles, 10;
-    // MOVS r0, #1; B .: then the flags MOVS wrote, live past the NOP, are stored.
+    // MOVS r0, #1; B ., in which the deadline falls: then the flags MOVS wrote, live past the NOP, are stored.
     let mut translator = Translator::new().unwrap();
     let mut core = core(&[0xB400, 0x2001, B_SELF], &[(access!(z), 1)]);
     let sp = core.state.sp;
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 12), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.sp), (CODE + 4, sp));
     assert_eq!((core.state.r[0], core.state.z), (1, 0));
     assert_eq!(core.budget.now(), CycleAt::new(131));
@@ -373,13 +381,13 @@ fn a_push_of_no_register_is_a_nop_on_the_m33() {
 fn a_32_bit_load_or_store_multiple_of_one_register_transfers_it_on_the_m33() {
     // LDM.W r0, {r1} (T2, §C2.4.76 p.660) and STMDB r0, {r2} (T1, §C2.4.223 p.908), each of one register,
     // UNPREDICTABLE: the M33 transfers the one register [100230 r1p0-08 §C.4 p.122]. LDM 5 + 1, STMDB 10 + 1, then
-    // B . 20 and 100.
+    // B . 20 and 100, in which the deadline falls.
     let program = [0xE890, 0x0002, 0xE900, 0x0004, B_SELF];
     let base = RAM + 0x100;
     let mut core = core(&program, &[(access!(r[0]), base), (access!(r[2]), 0x2222)]);
     core.address_space = memory(&program, RAM_SIZE, &[(base, 0x1111)]);
     let mut translator = Translator::new().unwrap();
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 18), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.r[1]), (CODE + 8, 0x1111));
     let stored = core.address_space.read(
         base - 4,
@@ -392,12 +400,13 @@ fn a_32_bit_load_or_store_multiple_of_one_register_transfers_it_on_the_m33() {
 
 #[test]
 fn an_instruction_misplaced_in_an_it_block_raises_whatever_the_condition_where_a_core_says_so() {
-    // ITT EQ (mask 0100); MOV r0, #1 and MOV r1, #2, in their place, skipped (Z clear); B .
+    // ITT EQ (mask 0100), 30; MOV r0, #1 and MOV r1, #2, in their place, skipped (Z clear), 1 each; B ., in which the
+    // deadline falls.
     let program = [0xBF04, 0x2001, 0x2102, B_SELF];
     let mut translator = Translator::new().unwrap();
     let mut core = core(&program, &[(access!(z), 0)]);
     core.isa = isa_resolving(48, undefined_first);
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 33), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.r[0]), (CODE + 6, 0));
     // IT EQ (§C2.4.66) misplaced in the IT block of ITT EQ raises at once, though its condition fails.
     let program = [0xBF04, 0xBF08, 0x2001, B_SELF];
@@ -456,14 +465,15 @@ fn a_host_without_bmi2_has_no_translator() {
     assert!(require_bmi2(true).is_ok());
 }
 
-/// `CMP r0, #0` (T1, §C2.4.40); `BEQ` 2 past the pc (T1, §C2.4.19) to `MOVS r2, #2`; else `MOVS r1, #1`.
+/// `CMP r0, #0` (T1, §C2.4.40), a cycle; `BEQ` 2 past the pc (T1, §C2.4.19) to `MOVS r2, #2`; else `MOVS r1, #1`. A
+/// deadline at cycle 2 falls in the BEQ.
 const BEQ: [u16; 6] = [0x2800, 0xD001, 0x2101, B_SELF, 0x2202, B_SELF];
 
 #[test]
 fn a_taken_branch_charges_the_refill() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&BEQ, &[(access!(r[0]), 0)]);
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 2), RunEnd::BudgetSpent);
     assert_eq!(core.budget.now(), CycleAt::new(121));
     assert_eq!(core.state.pc, CODE + 8);
 }
@@ -472,7 +482,7 @@ fn a_taken_branch_charges_the_refill() {
 fn a_branch_not_taken_charges_no_refill() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&BEQ, &[(access!(r[0]), 1)]);
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 2), RunEnd::BudgetSpent);
     assert_eq!(core.budget.now(), CycleAt::new(21));
     assert_eq!(core.state.pc, CODE + 4);
 }
@@ -483,12 +493,13 @@ fn a_cap_cut_inside_an_it_block_carries_itstate_into_the_next_block() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&[0xBF04, 0x2001, 0x2102, B_SELF], &[(access!(z), 1)]);
     core.isa = isa(2);
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 31), RunEnd::BudgetSpent);
     // IT 30 and the first MOV 1; ITSTATE 0x04 advanced once (§E2.1.268): 0x08, the last instruction's.
     assert_eq!(core.budget.now(), CycleAt::new(31));
     assert_eq!((core.state.pc, core.state.itstate), (CODE + 4, 0x08));
     assert_eq!((core.state.r[0], core.state.r[1]), (1, 0));
-    assert_eq!(run(&mut translator, &mut core, 32), RunEnd::BudgetSpent);
+    // The second MOV 1, then B ., 120, in which the deadline falls.
+    assert_eq!(run(&mut translator, &mut core, 33), RunEnd::BudgetSpent);
     assert_eq!(core.budget.now(), CycleAt::new(152));
     assert_eq!((core.state.pc, core.state.itstate), (CODE + 6, 0));
     assert_eq!(core.state.r[1], 2);
@@ -499,10 +510,11 @@ fn another_region_layout_flushes_the_cache() {
     let program = [0x2001, 0x2102, 0x2203, B_SELF];
     let mut translator = Translator::new().unwrap();
     let mut first = core(&program, &[]);
-    assert_eq!(run(&mut translator, &mut first, 1), RunEnd::BudgetSpent);
+    // Three MOVS, a cycle each; the deadline falls in the B.
+    assert_eq!(run(&mut translator, &mut first, 4), RunEnd::BudgetSpent);
     let mut second = core(&program, &[]);
     second.address_space = memory(&program, 2 * RAM_SIZE, &[]);
-    assert_eq!(run(&mut translator, &mut second, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut second, 4), RunEnd::BudgetSpent);
     assert_eq!((second.state.pc, second.state.r[2]), (CODE + 6, 3));
     let stats = stats(&translator);
     assert_eq!((stats.blocks, stats.flushes), (2, 1));
@@ -548,12 +560,13 @@ fn permissions(addr: usize) -> String {
 #[test]
 fn a_block_of_the_cap_of_the_longest_emitter_fits_an_eighth_of_the_smallest_arena() {
     // 48 `STMDB r0, {r0-r12, lr}` (T1, §C2.4.223), the emitter that writes the most code: 14 stores, each with its
-    // fast path and its cold path; then B .
+    // fast path and its cold path; then B . A store multiple of 14 registers costs 10 + 14; the deadline falls in the
+    // last one, after 47 * 24 = 1128 cycles.
     let mut program = [0xE900, 0x5FFF].repeat(48);
     program.push(B_SELF);
     let mut translator = with_arena(1 << 20).unwrap();
     let mut core = core(&program, &[(access!(r[0]), RAM + 0x100)]);
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 1129), RunEnd::BudgetSpent);
     assert_eq!(core.state.pc, CODE + 4 * 48);
     let range = code_range(&translator);
     assert!(range.end - range.start < (1 << 20) / 8, "{range:x?}");
@@ -602,19 +615,19 @@ fn the_block_map_lists_each_cached_block_in_the_arena_s_order_with_its_bytes() {
     }
 }
 
-/// Each core runs the program's first block, at `CODE`, to its `B .`. After the flush of the second core's region
-/// layout, the cache holds only the block compiled since: the map lists that one, at the arena's first byte after
-/// the stubs, where the flushed block was.
+/// Each core runs the program's first block, at `CODE`, to its `B .`, in which the deadline falls. After the flush of
+/// the second core's region layout, the cache holds only the block compiled since: the map lists that one, at the
+/// arena's first byte after the stubs, where the flushed block was.
 #[test]
 fn the_block_map_after_a_flush_lists_only_the_blocks_compiled_since() {
     let program = [0x2001, 0x2102, 0x2203, B_SELF];
     let mut translator = Translator::new().unwrap();
     let mut first = core(&program, &[]);
-    assert_eq!(run(&mut translator, &mut first, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut first, 4), RunEnd::BudgetSpent);
     let before = blocks(&translator);
     let mut second = core(&program, &[]);
     second.address_space = memory(&program, 2 * RAM_SIZE, &[]);
-    assert_eq!(run(&mut translator, &mut second, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut second, 4), RunEnd::BudgetSpent);
     let after = blocks(&translator);
     assert_eq!(stats(&translator).flushes, 1);
     assert_eq!((before.len(), after.len()), (1, 1));

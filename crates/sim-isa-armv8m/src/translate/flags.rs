@@ -4,9 +4,11 @@
 //! first. Every exit stores them all.
 
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
+use sim::HostFlags;
 
 use super::effects::Flags;
 use super::emitter::{Emitter, FlagScope, Rd, asm};
+use crate::Armv8mState;
 use crate::it::{Cond, Test};
 
 /// Where a flag's value is.
@@ -23,6 +25,9 @@ enum Loc {
     Const(bool),
 }
 
+/// The bit of a boundary's word that says whether CF holds NOT C, above the places.
+const INVERTED_AT: u32 = 8;
+
 /// The flags' places, in the order N, Z, C, V, and whether CF holds NOT C.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Tracker {
@@ -31,6 +36,62 @@ pub(crate) struct Tracker {
 }
 
 impl Tracker {
+    /// The places as the bits of a boundary's word: two for each flag, 0 in its word, 1 in EFLAGS alone, 2 and 3 the
+    /// constants 0 and 1; then whether CF holds NOT C.
+    pub(super) fn word(self) -> u32 {
+        let places = self.loc.iter().rev().fold(0, |word, loc| {
+            let place = match loc {
+                Loc::Mem | Loc::Both => 0,
+                Loc::Host => 1,
+                Loc::Const(value) => 2 + u32::from(*value),
+            };
+            word << 2 | place
+        });
+        places | u32::from(self.inverted) << INVERTED_AT
+    }
+
+    /// The tracker whose places are those of the word `word`.
+    pub(super) fn at(word: u32) -> Self {
+        Self {
+            loc: core::array::from_fn(|i| match word >> (2 * i) & 3 {
+                0 => Loc::Mem,
+                1 => Loc::Host,
+                constant => Loc::Const(constant == 3),
+            }),
+            inverted: word >> INVERTED_AT & 1 == 1,
+        }
+    }
+
+    /// Writes the flags that aren't in their words into `state`, EFLAGS holding `host`.
+    pub(super) fn stopped(self, state: &mut Armv8mState, host: HostFlags) {
+        let carry = host.carry() != self.inverted;
+        let host = [host.sign(), host.zero(), carry, host.overflow()];
+        let fields = [&mut state.n, &mut state.z, &mut state.c, &mut state.v];
+        for ((field, loc), host) in fields.into_iter().zip(self.loc).zip(host) {
+            match loc {
+                Loc::Mem | Loc::Both => {}
+                Loc::Host => *field = u32::from(host),
+                Loc::Const(value) => *field = u32::from(value),
+            }
+        }
+    }
+
+    /// The host flags the code of these places goes on with from `state`, the flags in their words: all of them, whichever
+    /// the code reads there; none if a flag isn't the constant the code takes it for.
+    pub(super) fn resumed(self, state: &Armv8mState) -> Option<HostFlags> {
+        let flags = [state.n, state.z, state.c, state.v].map(|word| word != 0);
+        let holds = self
+            .loc
+            .into_iter()
+            .zip(flags)
+            .all(|(loc, flag)| match loc {
+                Loc::Const(value) => flag == value,
+                Loc::Mem | Loc::Host | Loc::Both => true,
+            });
+        let [n, z, c, v] = flags;
+        holds.then(|| HostFlags::of([c != self.inverted, z, n, v]))
+    }
+
     /// After an instruction that changes EFLAGS: what was there is gone, the state words hold it.
     pub(super) fn forget_host(&mut self) {
         for loc in &mut self.loc {

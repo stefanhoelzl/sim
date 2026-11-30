@@ -10,8 +10,11 @@
 //! ```
 //!
 //! A run enters the generated code from Rust and returns at a stop, a raise, a fault, or an exit only Rust can take:
-//! a direct exit at its first use, which Rust patches to its target, or an indirect exit the table misses, which
-//! Rust fills. A full arena, or a core with another region layout, flushes the cache.
+//! a direct exit at its first use, which Rust patches to its target, an indirect exit the table misses, which
+//! Rust fills, or a block whose most expensive exit doesn't fit the budget, which Rust stops at the instruction
+//! boundary where the deadline falls by a jump to the stop routine over the code there
+//! (specs/planned/vectors-and-speed/early-exits.md). A full arena, or a core with another region layout, flushes the
+//! cache.
 //!
 //! ```
 //! use core::num::NonZeroUsize;
@@ -29,7 +32,7 @@
 //! let mut builder = AddressSpaceBuilder::new();
 //! builder.region(0, Access::ReadOnly, code)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
-//! let budget = CycleBudget::new(CycleAt::new(1));
+//! let budget = CycleBudget::new(CycleAt::new(2));
 //! let mut core = Core { isa, state, address_space: builder.build(), budget };
 //! let mut translator = Translator::new()?;
 //! assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
@@ -38,19 +41,25 @@
 //! ```
 
 mod arena;
+mod boundaries;
 mod cache;
 mod native;
 mod stubs;
 
 use core::marker::PhantomData;
+use core::num::NonZeroUsize;
 use std::io;
 
 use sim::memory::{AddressSpace, Fault};
 use sim::time::CycleCount;
-use sim::{BlockKey, BlockOut, Core, ExitReason, Layout, RegionLayout, RunEnd, Translate};
+use sim::{
+    BlockKey, BlockOut, Boundary, Core, ExitReason, HostFlags, Layout, RegionLayout, RunEnd,
+    Translate,
+};
 
 use __private::Stats;
 use arena::Arena;
+use boundaries::{Boundaries, Inside};
 use cache::TranslationCache;
 use native::{Context, Entry};
 use stubs::Stubs;
@@ -58,8 +67,9 @@ use stubs::Stubs;
 /// The bytes of the default arena.
 const ARENA: usize = 64 << 20;
 
-/// The fewest bytes a block takes in the arena, aligned to 16: its exit alone, a raise (57 bytes) or a direct exit. The
-/// translation cache reserves room for an arena of such blocks, so a block's entry never grows it.
+/// Fewer bytes than any block takes in the arena, aligned to 16: its check of the budget, its exit, and its partial
+/// exit. The translation cache and the boundaries reserve room for an arena of such blocks, so a block's entry never
+/// grows them.
 const SMALLEST_BLOCK: usize = 64;
 
 /// What only the engine's tests and the translator's profile use (translator.md, "Public API";
@@ -174,9 +184,16 @@ pub struct Translator<I: Translate> {
     stubs: Option<Stubs>,
     /// The host address of the miss stub, where an empty entry of the indirect table leads.
     miss: usize,
+    /// The offset in the arena of the stop routine, where a patched jump leads.
+    stop: usize,
+    /// The offset in the arena of the resume stub, where a run enters a block at a boundary.
+    resume: usize,
+    /// The instructions that the run goes on with as a block for one stop, if it stopped before its deadline.
+    span: Option<NonZeroUsize>,
     /// The block every block is written into, with the layout the cached blocks were compiled for, outside a run.
     out: Option<BlockOut>,
     cache: TranslationCache,
+    boundaries: Boundaries,
     stats: Stats,
     isa: PhantomData<fn() -> I>,
 }
@@ -199,8 +216,12 @@ impl<I: Translate> Translator<I> {
                 context: Context::new(),
                 stubs: None,
                 miss: 0,
+                stop: 0,
+                resume: 0,
+                span: None,
                 out: None,
                 cache: TranslationCache::with_capacity(bytes / SMALLEST_BLOCK),
+                boundaries: Boundaries::with_capacity(bytes, SMALLEST_BLOCK),
                 stats: Stats::default(),
                 isa: PhantomData,
             })
@@ -221,6 +242,8 @@ impl<I: Translate> Translator<I> {
         self.arena.place(code.into_iter());
         self.arena.fix();
         self.miss = self.arena.base() + stubs.miss;
+        self.stop = stubs.stop;
+        self.resume = stubs.resume;
         self.context.table.fill(Entry::new(0, self.miss));
         self.stubs = Some(stubs);
         stubs
@@ -275,6 +298,7 @@ impl<I: Translate> Translator<I> {
     fn flush(&mut self) {
         self.arena.reset();
         self.cache.clear();
+        self.boundaries.clear();
         self.context.table.fill(Entry::new(0, self.miss));
         self.stats.flushes += 1;
     }
@@ -298,15 +322,39 @@ impl<I: Translate> Translator<I> {
         if let Some(at) = self.cache.get(key) {
             return Ok(at);
         }
+        Self::write(core, out, key, None)?;
+        let start = self.place(out);
+        self.boundaries.push(start, out);
+        let at = self.arena.base() + start;
+        self.cache.insert(key, at);
+        Ok(at)
+    }
+
+    /// Writes the block at `key` into `out`, or its first `count` instructions.
+    fn write(
+        core: &Core<I>,
+        out: &mut BlockOut,
+        key: BlockKey,
+        count: Option<NonZeroUsize>,
+    ) -> Result<(), Fault> {
         out.clear();
-        Translate::translate(&core.isa, &core.address_space, key, out)?;
+        let (isa, space) = (&core.isa, &core.address_space);
+        match count {
+            None => isa.translate(space, key, out),
+            Some(count) => isa.translate_first(space, key, count, out),
+        }
+    }
+
+    /// Places the block written into `out`, after a flush if it or its boundaries don't fit; its offset in the arena.
+    fn place(&mut self, out: &mut BlockOut) -> usize {
+        let boundaries = out.boundaries().len();
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: block-labels-resolve (every label a block's code jumps to is defined in \
                       it, by the ISA's emitter or by the block's exits)"
         )]
         let bytes = out.finish().expect("the block's labels resolve");
-        if !self.arena.fits(bytes.len()) {
+        if !self.arena.fits(bytes.len()) || !self.boundaries.fits(boundaries) {
             self.flush();
         }
         #[expect(
@@ -318,25 +366,57 @@ impl<I: Translate> Translator<I> {
             .fits(bytes.len())
             .then_some(())
             .expect("the block fits the emptied arena");
-        let at = self.arena.base() + self.arena.place(bytes);
         self.stats.blocks += 1;
-        self.cache.insert(key, at);
-        Ok(at)
+        self.arena.place(bytes)
+    }
+
+    /// Runs the first `count` instructions of the block of the state as a block of their own: compiled for this stop and
+    /// not kept, so that its exits are neither chained nor kept in the indirect table, and the run goes on from the state.
+    fn once(
+        &mut self,
+        core: &mut Core<I>,
+        out: &mut BlockOut,
+        entry: *const u8,
+        count: NonZeroUsize,
+    ) -> Result<Option<RunEnd>, Fault> {
+        Self::write(core, out, core.isa.key(&core.state), Some(count)).map(|()| {
+            let end = self.arena.end();
+            let start = self.place(out);
+            let at = At {
+                stub: entry,
+                code: self.arena.base() + start + out.entry() as usize,
+                charged: out.max().get(),
+            };
+            let reason = self.execute(core, at, None);
+            self.arena.take_back(start, end);
+            ended(reason, self.context.pc, self.context.fault)
+        })
     }
 
     /// Runs `core` with the code written into `out`, entered through the stub at `entry`.
     fn run_with(&mut self, core: &mut Core<I>, out: &mut BlockOut, entry: *const u8) -> RunEnd {
+        if core.budget.has_time()
+            && !self.cache.is_empty()
+            && self.cache.get(core.isa.key(&core.state)).is_none()
+            && let Some(end) = self.resumed(core, out, entry)
+        {
+            return end;
+        }
         loop {
             if !core.budget.has_time() {
                 return RunEnd::BudgetSpent;
             }
             let key = core.isa.key(&core.state);
-            let block = match self.block(core, out, key) {
-                Ok(block) => block,
-                Err(fault) => return RunEnd::Fault { pc: key.pc, fault },
+            let end = match self.span.take() {
+                None => self
+                    .block(core, out, key)
+                    .map(|block| self.enter(core, out, entry, block)),
+                Some(count) => self.once(core, out, entry, count),
             };
-            if let Some(end) = self.enter(core, out, entry, block) {
-                return end;
+            match end {
+                Ok(None) => {}
+                Ok(Some(end)) => return end,
+                Err(fault) => return RunEnd::Fault { pc: key.pc, fault },
             }
         }
     }
@@ -349,10 +429,35 @@ impl<I: Translate> Translator<I> {
         entry: *const u8,
         block: usize,
     ) -> Option<RunEnd> {
-        let left = core.budget.deadline().get() - core.budget.now().get();
-        let start = i64::try_from(left - 1).unwrap_or(i64::MAX);
+        let at = At {
+            stub: entry,
+            code: block,
+            charged: 0,
+        };
+        let reason = self.execute(core, at, None);
+        self.left(core, out, entry, reason)
+    }
+
+    /// What the run does after an exit for `reason`.
+    fn left(
+        &mut self,
+        core: &mut Core<I>,
+        out: &mut BlockOut,
+        entry: *const u8,
+        reason: ExitReason,
+    ) -> Option<RunEnd> {
+        if reason == ExitReason::Partial {
+            return self.partial(core, out, entry);
+        }
+        self.exited(core, out, reason)
+    }
+
+    /// Runs the code `at` from Rust until it returns; why it returned. A stop at the boundary `stop`, where the engine
+    /// diverted the code, leaves the state as it is there, the second part of `stop` the run's cycles before it.
+    fn execute(&mut self, core: &mut Core<I>, at: At, stop: Option<(Boundary, u32)>) -> ExitReason {
+        let start = i64::try_from(left(core) - 1).unwrap_or(i64::MAX);
         let context = &mut *self.context;
-        context.budget = start;
+        context.budget = start - i64::from(at.charged);
         // The regions' host addresses first, through the reference; then the raw pointers the code runs with, which
         // no later use of the reference invalidates.
         for (host, region) in context
@@ -364,24 +469,122 @@ impl<I: Translate> Translator<I> {
         }
         context.state = (&raw mut core.state).cast();
         context.space = &raw mut core.address_space;
-        native::enter(self.arena.memory(), entry, context, block);
+        native::enter(self.arena.memory(), at.stub, context, at.code);
         self.stats.entries += 1;
-        core.budget
-            .charge(CycleCount::new(start.abs_diff(self.context.budget)));
-        I::set_pc(&mut core.state, self.context.pc);
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: exit-reason-word (the exits and the stubs write only ExitReason words)"
         )]
         let reason =
             ExitReason::try_from(self.context.reason).expect("the exit wrote an exit reason");
-        self.exited(core, out, reason)
+        if let Some((boundary, cycles)) = stop.filter(|_| reason == ExitReason::Stop) {
+            self.context.budget = start - i64::from(cycles);
+            self.context.pc = boundary.pc;
+            let flags = HostFlags::new(self.context.flags);
+            I::stopped(&mut core.state, boundary.word, flags);
+        }
+        core.budget
+            .charge(CycleCount::new(start.abs_diff(self.context.budget)));
+        I::set_pc(&mut core.state, self.context.pc);
+        reason
     }
 
-    /// What the run does after an exit for `reason`.
+    /// Goes on from a block whose max doesn't fit the budget, at its start, and from the blocks after it, while there is
+    /// time.
+    #[cold]
+    #[inline(never)]
+    fn partial(
+        &mut self,
+        core: &mut Core<I>,
+        out: &mut BlockOut,
+        entry: *const u8,
+    ) -> Option<RunEnd> {
+        while core.budget.has_time() {
+            let start = self.context.patch - self.arena.base();
+            let inside = self.boundaries.inside(start, 0, left(core));
+            match self.run_inside(core, entry, inside)? {
+                ExitReason::Partial => {}
+                reason => return self.exited(core, out, reason),
+            }
+        }
+        Some(RunEnd::BudgetSpent)
+    }
+
+    /// The cached block that holds the pc of the state of `core` at one of its boundaries, where it can go on from the
+    /// state: its offset in the arena, the boundary's number, the state it goes on from, and the host flags.
+    fn holding(&self, core: &Core<I>) -> Option<(usize, usize, I::State, HostFlags)> {
+        let (base, pc) = (self.arena.base(), core.isa.key(&core.state).pc);
+        core.isa.earlier_keys(&core.state).find_map(|key| {
+            let start = self.cache.get(key)? - base;
+            let (from, word) = self.boundaries.find(start, pc)?;
+            let mut state = core.state;
+            I::resumed(&mut state, word).map(|flags| (start, from, state, flags))
+        })
+    }
+
+    /// Enters a cached block that holds the pc of the state at one of its boundaries, at the start of a run whose key
+    /// starts none; `None` to go on, also if there is no such block.
+    #[cold]
+    #[inline(never)]
+    fn resumed(
+        &mut self,
+        core: &mut Core<I>,
+        out: &mut BlockOut,
+        entry: *const u8,
+    ) -> Option<RunEnd> {
+        let (start, from, state, flags) = self.holding(core)?;
+        let inside = self.boundaries.inside(start, from, left(core));
+        if inside.boundary.is_some() || inside.span.is_none() {
+            core.state = state;
+        }
+        self.context.flags = flags.bits();
+        let reason = self.run_inside(core, self.arena.at(self.resume), inside)?;
+        self.left(core, out, entry, reason)
+    }
+
+    /// Goes on inside a block, past its check: stops at the boundary where the deadline falls, by a jump to the stop
+    /// routine over the code there, or runs on where the block's last instruction reaches it; why the code returned,
+    /// `None` after a stop. Where the code doesn't hold the flags at that boundary, the run stops at the last one before
+    /// it where it does, and goes on with the instructions between them.
+    fn run_inside(
+        &mut self,
+        core: &mut Core<I>,
+        stub: *const u8,
+        inside: Inside,
+    ) -> Option<ExitReason> {
+        if inside.boundary.is_none() && inside.span.is_some() {
+            self.span = inside.span;
+            return None;
+        }
+        let diverted = inside
+            .boundary
+            .map(|(at, _)| (at, self.arena.divert(at, self.stop)));
+        let stop = inside
+            .boundary
+            .map(|(_, b)| (b, b.cycles.get() - inside.before));
+        let at = At {
+            stub,
+            code: self.arena.base() + inside.code,
+            charged: inside.charge,
+        };
+        let reason = self.execute(core, at, stop);
+        if let Some((at, bytes)) = diverted {
+            self.arena.restore(at, bytes);
+        }
+        if reason == ExitReason::Stop {
+            self.span = inside.span;
+            return None;
+        }
+        Some(reason)
+    }
+
+    /// What the run does after an exit for `reason`: one only Rust can take goes on to its target while there is time.
     fn exited(&mut self, core: &Core<I>, out: &mut BlockOut, reason: ExitReason) -> Option<RunEnd> {
         let pc = self.context.pc;
         match reason {
+            ExitReason::Unchained | ExitReason::Miss if !core.budget.has_time() => {
+                Some(RunEnd::BudgetSpent)
+            }
             ExitReason::Unchained => self.chain(core, out, pc),
             ExitReason::Miss => self.fill(core, out, pc),
             reason => ended(reason, pc, self.context.fault),
@@ -417,20 +620,41 @@ impl<I: Translate> Translator<I> {
     }
 }
 
+/// Where a run enters the generated code.
+#[derive(Clone, Copy, Debug)]
+struct At {
+    /// The stub it enters through.
+    stub: *const u8,
+    /// The host address of the code.
+    code: usize,
+    /// The cycles of the code already taken off its budget.
+    charged: u32,
+}
+
+/// The cycles before the deadline of `core`, which isn't reached.
+fn left<I: Translate>(core: &Core<I>) -> u64 {
+    core.budget.deadline().get() - core.budget.now().get()
+}
+
 /// How the run ends after an exit for `reason` at `pc` that needs no block, `fault` the context's; `None` for a
-/// lookup, after which the run goes on. One function for every ISA, not one per `Translator<I>`.
+/// lookup, and for a stop, after which the run goes on while there is time. One function for every ISA, not one per
+/// `Translator<I>`.
 fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
     match reason {
-        ExitReason::Stop => Some(RunEnd::BudgetSpent),
         ExitReason::Raise => Some(RunEnd::Sync),
         ExitReason::Breakpoint => Some(RunEnd::Breakpoint { pc }),
         ExitReason::Fault => Some(RunEnd::Fault { pc, fault }),
-        ExitReason::Lookup | ExitReason::Unchained | ExitReason::Miss => None,
+        ExitReason::Lookup
+        | ExitReason::Unchained
+        | ExitReason::Miss
+        | ExitReason::Partial
+        | ExitReason::Stop => None,
     }
 }
 
 impl<I: Translate> Translator<I> {
-    /// Runs `core` from its pc until its budget is spent at a block boundary, a raise, a breakpoint, or a fault.
+    /// Runs `core` from its pc until its budget is spent, at the first instruction boundary at or after its deadline, a
+    /// raise, a breakpoint, or a fault.
     pub fn run(&mut self, core: &mut Core<I>) -> RunEnd {
         self.arena.memory().arm();
         let stubs = self.stubs(&core.isa);
@@ -476,8 +700,8 @@ mod tests {
 
     #[test]
     fn the_stubs_and_a_patch_set_the_written_flag_and_an_entry_clears_it() {
-        // ADDS r0, #1 (T2, §C2.4.5) and B back to it (T2, §C2.4.19).
-        let mut core = core(&[0x3001, 0xE7FD], 1000);
+        // ADDS r0, #1 (T2, §C2.4.5) and B back to it (T2, §C2.4.19), 1 and 2 cycles: 334 loops.
+        let mut core = core(&[0x3001, 0xE7FD], 1002);
         let mut translator = Translator::new().unwrap();
         let stubs = translator.stubs(&core.isa);
         assert!(translator.arena.written());
@@ -489,10 +713,20 @@ mod tests {
         let end = translator.enter(&mut core, &mut out, entry, block);
         assert_eq!((end, translator.stats.patches), (None, 1));
         assert!(translator.arena.written());
-        // The chained loop runs to its stop, and nothing writes.
+        // The chained loop runs to its stop at a block's end, and nothing writes.
         let end = translator.enter(&mut core, &mut out, entry, block);
         assert_eq!(end, Some(RunEnd::BudgetSpent));
         assert!(!translator.arena.written());
+    }
+
+    #[test]
+    fn a_stop_inside_a_block_leaves_the_written_flag_set() {
+        // ADDS r0, #1, a cycle; B back to it, 2: the deadline falls between them, where the bytes are written back.
+        let mut core = core(&[0x3001, 0xE7FD], 1000);
+        let mut translator = Translator::new().unwrap();
+        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert_eq!((core.budget.now().get(), core.state.pc), (1000, 2));
+        assert!(translator.arena.written());
     }
 
     #[test]
@@ -517,8 +751,8 @@ mod tests {
 
     #[test]
     fn a_run_s_start_arms_the_flag_and_its_first_entry_clears_it() {
-        // ADDS r0, #1; B back to it.
-        let mut core = core(&[0x3001, 0xE7FD], 1000);
+        // ADDS r0, #1; B back to it, 3 cycles: 334 loops, the stop at a block's end.
+        let mut core = core(&[0x3001, 0xE7FD], 1002);
         let mut translator = Translator::new().unwrap();
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
         assert!(!translator.arena.written());
@@ -527,10 +761,11 @@ mod tests {
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
         assert_eq!(translator.stats, warm);
         assert!(translator.arena.written());
-        // A run over the warm cache writes nothing: its one entry clears the flag.
-        core.budget.set_deadline(CycleAt::new(10_000));
+        // A run over the warm cache to the end of loop 3334 writes nothing: its first entry clears the flag, and the
+        // second runs the last loop, whose 3 cycles are all that is left.
+        core.budget.set_deadline(CycleAt::new(10_002));
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-        let entries = warm.entries + 1;
+        let entries = warm.entries + 2;
         assert_eq!(translator.stats, Stats { entries, ..warm });
         assert!(!translator.arena.written());
     }
@@ -538,8 +773,8 @@ mod tests {
     /// Within one run: a run's start arms the flag.
     #[test]
     fn the_steady_state_leaves_the_written_flag_clear() {
-        // ADDS r0, #1; B back to it.
-        let mut core = core(&[0x3001, 0xE7FD], 1000);
+        // ADDS r0, #1; B back to it, 3 cycles: 334 loops, the stop at a block's end.
+        let mut core = core(&[0x3001, 0xE7FD], 1002);
         let mut translator = Translator::new().unwrap();
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
         let stats = translator.stats;

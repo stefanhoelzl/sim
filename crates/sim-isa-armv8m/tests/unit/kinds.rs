@@ -145,11 +145,12 @@ fn a_refill_a_charge_cannot_hold_is_an_error() {
             Cycles1::new(n).unwrap()
         }
     };
-    let too_large = u64::from(u32::MAX) + 1;
+    let largest = u64::from(i32::MAX.cast_unsigned());
+    let too_large = largest + 1;
     let error = Armv8m::new(config, refill(too_large)).unwrap_err();
     assert_eq!(error, RefillTooLarge(too_large));
-    assert!(error.to_string().contains("4294967296"));
-    assert!(Armv8m::new(config, refill(u64::from(u32::MAX))).is_ok());
+    assert!(error.to_string().contains("2147483648"));
+    assert!(Armv8m::new(config, refill(largest)).is_ok());
 }
 
 /// A fetch from an execute-never address of the default memory map, address bits 31:29 0b010, 0b101, 0b110, or

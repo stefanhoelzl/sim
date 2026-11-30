@@ -17,6 +17,8 @@ pub(crate) struct TranslationCache {
     slots: Vec<(u32, u32, usize)>,
     /// The slots less one: their number is a power of two.
     mask: usize,
+    /// The bits of the mask.
+    bits: u32,
     /// The translations held.
     len: usize,
 }
@@ -41,19 +43,29 @@ impl TranslationCache {
         Self {
             slots: vec![(0, 0, 0); slots],
             mask: slots - 1,
+            bits: slots.trailing_zeros(),
             len: 0,
         }
     }
 
+    /// The first slot of `key`'s probe: the keys of neighbouring halfwords take neighbouring slots, so that a search back
+    /// from a pc reads one piece of the table. The bits of the pc above the table's halfwords and the word, mixed by an odd
+    /// constant (Fibonacci hashing), move an image or a word to a run of its own. Fixed: the same run probes the same way
+    /// in every process.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the host is 64-bit (sim builds only for x86-64): a u64 is a usize"
+    )]
+    const fn start(&self, key: BlockKey) -> usize {
+        let halfword = (key.pc >> 1) as u64;
+        let image = halfword >> self.bits;
+        let mixed = (image << 32 | key.word as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        (halfword as usize).wrapping_add(mixed.rotate_left(32) as usize) & self.mask
+    }
+
     /// The slot of `key`, or the empty slot where its probe ends; none if every slot holds another key.
     fn slot(&self, key: BlockKey) -> Option<usize> {
-        let word = u64::from(key.word) << 32 | u64::from(key.pc);
-        // A fixed multiplicative hash (Fibonacci hashing): the same run probes the same way in every process.
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the host is 64-bit (sim builds only for x86-64): a u64 is a usize"
-        )]
-        let start = word.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(32) as usize;
+        let start = self.start(key);
         (0..self.slots.len())
             .map(|probe| start.wrapping_add(probe) & self.mask)
             .find(|&s| {
@@ -76,6 +88,11 @@ impl TranslationCache {
         self.slot(key)
             .map(|s| self.slots[s].2)
             .filter(|&translation| translation != 0)
+    }
+
+    /// Whether the cache holds no translation.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.len == 0
     }
 
     /// Forgets every translation: rewrites the table, which a flush does rarely.
@@ -174,13 +191,12 @@ mod tests {
     fn a_full_arena_s_worth_of_entries_fits_and_a_full_table_keeps_what_it_holds() {
         let most = (64 << 20) / 64;
         let mut cache = TranslationCache::with_capacity(most);
-        for pc in 0..most {
-            cache.insert(key(u32::try_from(pc).unwrap_or(u32::MAX), 1), pc + 1);
+        // A block starts at a halfword.
+        let at = |k: usize| key(u32::try_from(2 * k).unwrap_or(u32::MAX), 1);
+        for k in 0..most {
+            cache.insert(at(k), k + 1);
         }
-        assert!(
-            (0..most)
-                .all(|pc| cache.get(key(u32::try_from(pc).unwrap_or(u32::MAX), 1)) == Some(pc + 1))
-        );
+        assert!((0..most).all(|k| cache.get(at(k)) == Some(k + 1)));
         let mut full = TranslationCache::with_capacity(1);
         full.insert(key(1, 0), 1);
         full.insert(key(2, 0), 2);
@@ -190,5 +206,59 @@ mod tests {
             [Some(1), Some(2), None]
         );
         assert_eq!(format!("{full:?}"), "TranslationCache { translations: 2 }");
+    }
+
+    /// How many slots past its first one the key's is.
+    fn probes(cache: &TranslationCache, k: BlockKey) -> usize {
+        cache.slot(k).map_or(usize::MAX, |slot| {
+            slot.wrapping_sub(cache.start(k)) & cache.mask
+        })
+    }
+
+    /// The word of a block outside an IT block in Thumb state, and the pcs of a dense run of 16-bit instructions: each is
+    /// in its first slot, and the halfwords before one are in its neighbours, so that a search back through them reads one
+    /// piece of the table.
+    #[test]
+    fn a_dense_run_of_blocks_takes_neighbouring_slots() {
+        let mut cache = TranslationCache::with_capacity(1 << 20);
+        let pcs = || (0..4096).map(|k| key(0x0800_0000 + 2 * k, 0x100));
+        for (k, at) in pcs().zip(1..) {
+            cache.insert(k, at);
+        }
+        assert!(pcs().all(|k| probes(&cache, k) == 0));
+        assert!(
+            pcs()
+                .zip(pcs().skip(1))
+                .all(|(a, b)| cache.start(b) == cache.start(a) + 1)
+        );
+    }
+
+    /// Images a multiple of the table's 4 MiB of halfwords apart, as the flash at `0x0800_0000` and the RAM at `0x2000_0000`,
+    /// and keys at one pc whose words differ don't share their runs.
+    #[test]
+    fn images_4_mib_apart_and_the_words_of_a_pc_take_runs_of_their_own() {
+        let mut cache = TranslationCache::with_capacity(1 << 20);
+        let bases = [
+            0x0800_0000,
+            0x0840_0000,
+            0x0C00_0000,
+            0x1000_0000,
+            0x2000_0000,
+            0x2040_0000,
+        ];
+        let words = [0x100, 0x104, 0x108, 0x1FF];
+        let keys = || {
+            bases.into_iter().flat_map(move |base| {
+                words
+                    .into_iter()
+                    .flat_map(move |word| (0..32).map(move |k| key(base + 2 * k, word)))
+            })
+        };
+        for (k, at) in keys().zip(1..) {
+            cache.insert(k, at);
+        }
+        let most = keys().map(|k| probes(&cache, k)).max();
+        assert_eq!(most, Some(0));
+        assert!(keys().zip(1..).all(|(k, at)| cache.get(k) == Some(at)));
     }
 }

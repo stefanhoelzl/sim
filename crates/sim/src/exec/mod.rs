@@ -5,8 +5,8 @@ mod block;
 #[doc(hidden)]
 pub use block::__private;
 pub use block::{
-    Assembler, BlockKey, BlockOut, ExitReason, FaultExit, HostReg, InvalidExitReason, Layout,
-    MapReg, Raise, RegionLayout, SLOW_FAULT, Translate,
+    Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ExitReason, FaultExit, HostFlags,
+    HostReg, InvalidExitReason, Layout, MapReg, Raise, RegionLayout, SLOW_FAULT, Translate,
 };
 
 use crate::budget::CycleBudget;
@@ -28,7 +28,7 @@ pub struct Core<I: Translate> {
 /// Why a run ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RunEnd {
-    /// The budget reached the deadline at a block boundary; the pc is the next instruction.
+    /// The budget reached the deadline at an instruction boundary; the pc is the next instruction.
     BudgetSpent,
     /// An instruction raised to the core, which the ISA wrote into the state.
     Sync,

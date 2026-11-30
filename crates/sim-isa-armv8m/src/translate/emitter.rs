@@ -8,13 +8,13 @@
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::__private::{Assemble, AssembleFlags, Assembler};
 use sim::desc::{Reg, RegNotPc};
-use sim::{BlockKey, BlockOut, HostReg, Raise};
+use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, HostReg, Raise};
 
 use super::effects::{Effects, Flags, Writes};
 use super::flags::Tracker;
 use super::{Colds, Instance, MAP, Site};
 use crate::it::{Cond, ItState};
-use crate::{Exception, Resolution, Resolutions};
+use crate::{Armv8mState, Exception, Resolution, Resolutions};
 
 /// `dynasm!` for x86-64 into the emitter's block.
 macro_rules! asm {
@@ -64,6 +64,38 @@ struct Skip {
     label: DynamicLabel,
     flags: Tracker,
     it_word: Option<u8>,
+}
+
+/// The bits of a boundary's word where ITSTATE starts, above the flags' places, and where the value of its state word that
+/// the code knows does, above it; the bit that says whether the code knows one.
+const ITSTATE_AT: u32 = 9;
+const IT_WORD_AT: u32 = 17;
+const IT_WORD_KNOWN_AT: u32 = 25;
+
+/// ITSTATE at a boundary of the word `word`.
+const fn itstate_at(word: u32) -> u32 {
+    word >> ITSTATE_AT & 0xFF
+}
+
+/// Completes `state` at a boundary of the word [`Emitter::boundary`] gave it, the code holding the host flags `flags`:
+/// the flags that aren't in their words, and ITSTATE, whose word the code may not have written.
+pub(super) fn stopped(state: &mut Armv8mState, word: u32, flags: HostFlags) {
+    Tracker::at(word).stopped(state, flags);
+    state.itstate = itstate_at(word);
+}
+
+/// Makes `state` the one the code holds at a boundary of the word `word`, if its ITSTATE is the boundary's and its flags
+/// are no other than the constants the code goes on with: ITSTATE's state word is the one the code knows, which it writes
+/// only where that changes; the host flags are the state's, whatever is read of them.
+pub(super) fn resumed(state: &mut Armv8mState, word: u32) -> Option<HostFlags> {
+    let flags = Tracker::at(word).resumed(state)?;
+    if state.itstate & 0xFF != itstate_at(word) {
+        return None;
+    }
+    if word >> IT_WORD_KNOWN_AT & 1 == 1 {
+        state.itstate = word >> IT_WORD_AT & 0xFF;
+    }
+    Some(flags)
 }
 
 /// The emitter of one block.
@@ -127,6 +159,21 @@ impl<'o> Emitter<'o> {
             dsp: options.dsp,
             basepri_mask: options.basepri_mask,
         }
+    }
+
+    /// The start of the block at `pc`, whose most expensive exit costs `max` cycles.
+    pub(super) fn begin_block(&mut self, pc: u32, max: u32) {
+        self.out.begin(pc, BlockCycles::new(max));
+    }
+
+    /// Marks the boundary in front of the instruction at `pc`, `cycles` of the block before it, `span` instructions after
+    /// the last one whose flags the code computed.
+    pub(super) fn boundary(&mut self, pc: u32, cycles: u32, span: u32) {
+        let it_word = self.it_word.map_or(0, |known| {
+            u32::from(known) << IT_WORD_AT | 1 << IT_WORD_KNOWN_AT
+        });
+        let word = self.flags.word() | u32::from(self.itstate.bits()) << ITSTATE_AT | it_word;
+        self.out.boundary(pc, cycles, word, span);
     }
 
     /// Writes `instance` at `site`: the condition test of an IT block, its code, and ITSTATE after it.

@@ -238,7 +238,7 @@ fn an_instruction_misplaced_in_an_it_block_raises_undefined_whatever_its_conditi
 #[test]
 fn an_unshifted_mov_in_an_it_block_raises_undefined_where_its_condition_passes_on_the_m33() {
     // IT EQ; MOVS r0, r1 (T2, §C2.4.120: UNPREDICTABLE in an IT block); B .: UNDEFINSTR with Z set, as the
-    // descriptions decide where 100230 is silent; with Z clear, the MOV is skipped.
+    // descriptions decide where 100230 is silent; with Z clear, the MOV, in which the deadline falls (IT 30), is skipped.
     let program = [0xBF08, 0x0008, B_SELF];
     let mut translator = Translator::new().unwrap();
     let mut core = core(&program, &[(access!(z), 1), (access!(r[1]), 5)]);
@@ -247,6 +247,6 @@ fn an_unshifted_mov_in_an_it_block_raises_undefined_where_its_condition_passes_o
     assert_eq!((core.state.pc, core.state.r[0]), (CODE + 2, 0));
     let mut translator = Translator::new().unwrap();
     let mut core = self::core(&program, &[(access!(z), 0), (access!(r[1]), 5)]);
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 31), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.r[0]), (CODE + 4, 0));
 }

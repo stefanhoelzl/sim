@@ -26,7 +26,7 @@ mod system;
 
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
 use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{Core, CycleBudget, RunEnd, Translate as _};
 use sim_engine::Translator;
 
 use crate::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits, Resolutions};
@@ -41,7 +41,7 @@ const CODE_SIZE: u32 = 0x1000;
 const RAM: u32 = 0x2000_0000;
 const RAM_SIZE: u32 = 0x1000;
 
-/// `B .` (T2, §C2.4.19 p.565): where a program ends; a run to cycle 1 stops at it after the first block.
+/// `B .` (T2, §C2.4.19 p.565): where a program ends.
 const B_SELF: u16 = 0xE7FE;
 
 /// The cycles of each class: a different number each, so that a sum tells which classes it holds.
@@ -121,9 +121,15 @@ fn run(core: &mut Core<Armv8m>, deadline: u64) -> RunEnd {
     Translator::new().unwrap().run(core)
 }
 
-/// Runs the first block of `core`, which a program ends with `B .`: the run stops at its first boundary.
+/// Runs the first block of `core`, which a program ends with `B .`, to its end: the deadline falls in its last
+/// instruction, a cycle after the cycles of those before it.
 fn first_block(core: &mut Core<Armv8m>) -> RunEnd {
-    run(core, 1)
+    let mut items = super::Items::new();
+    let key = core.isa.key(&core.state);
+    core.isa.form(&core.address_space, key, &mut items).unwrap();
+    let last = items.len() - 1;
+    let before: u64 = items[..last].iter().map(|i| u64::from(i.cost)).sum();
+    run(core, before + 1)
 }
 
 /// The flags N, Z, C, V of the state, each 0 or 1.

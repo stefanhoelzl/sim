@@ -67,8 +67,9 @@ instruction either way.
 - **The inline formula:** a word whose value is a function of time (a counter) gets an expression the read evaluates
   inline, for example linear in now. The expressions are designed later.
 - **Now** inside a block is a fixed formula of the run's deadline, the budget, and the instruction's static cycle
-  offset in the block: the block charges its cycles only at its exits, so the budget holds its value at the block's
-  entry until then. The context holds the deadline beside the budget for this.
+  offset in the block: the block takes the cycles of its most expensive exit off the budget at its entry and gives the
+  rest back only at its exits, so until then the budget holds its value at the block's entry less a constant of the
+  block. The context holds the deadline beside the budget for this.
 
 ## Inline writes
 - A write is inline when it only stores into the register page and has no effect: a store with the word's write mask,
@@ -161,10 +162,12 @@ everything.
 - An access whose shape access resolution proved silent can't move it, so its inline path tests nothing; that holds
   for RAM and flash reads, not for a flash write or an access a firewall answers with an event.
 - **The budget** only notices elapsed time: loops without an access (`while (!flag) {}` on a flag only an ISR sets, a
-  delay loop, `b .`) let time reach the deadline with nothing else to see it. The check stays at each block exit,
-  about 3 host instructions (`mov`, `sub` from the budget, `js`).
-- **Exact stops:** a block's entry tests whether the deadline falls inside the block; only then a precise copy of the
-  block runs, which stops at the exact instruction (backlog `A-exact-event-stops`, ideas `B-jit-segment-charge`).
+  delay loop, `b .`) let time reach the deadline with nothing else to see it. The check is at each block's entry,
+  2 host instructions (`sub` of the block's most expensive exit from the budget, `js`), and an exit that costs less
+  gives the rest back (`add`).
+- **Exact stops:** a block's entry tests whether the deadline falls inside the block; only then the engine patches a jump
+  to its stop routine in at the boundary where it falls, and the run stops at the exact instruction
+  ([early-exits.md](../vectors-and-speed/early-exits.md); ideas `B-jit-segment-charge`).
 - **No spill:** the budget is in memory (R76 point 7), so a helper reads and lowers it in place; the spill and reload
   around every call and the invariant `budget-spilled-around-calls` of [now.md](now.md) don't apply.
   Lowering the deadline rebases the budget, so now stays the same (now.md, "The deadline is a view of the agenda").

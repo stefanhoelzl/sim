@@ -13,6 +13,8 @@ use crate::it::ItState;
 use crate::unpredictable::undefined;
 use crate::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
 
+mod stops;
+
 const CODE: u32 = 0x0800_0000;
 /// Where the test's block is written.
 const BASE: usize = 0x10_0000;

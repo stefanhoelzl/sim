@@ -1,6 +1,6 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1 to 5, 8, and 11 to 13 done, features 6 and 9 in
+Status: agreed by the human (2026-11-30); features 1 to 5, 8, 9, and 11 to 13 done, feature 6 in
 progress, feature 10 agreed; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
@@ -41,7 +41,7 @@ Done when:
 | 6 | [Spike: the flag words read as bytes](state-fields.md), measured in cycles (the packed flags dropped by their bound) | `A-state-field-types` | |
 | 7 | Dropped: flags stored once before a conditional branch saves no executed instruction (each run takes one path, which stores once today too) | (the human, 2026-11-30) | dropped |
 | 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) || done |
-| 9 | [Early exits by patching](early-exits.md): an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
+| 9 | [Early exits by patching](early-exits.md): an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` || done |
 | 10 | [Spike: blocks across direct branches](longer-blocks.md) (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) || done |
@@ -159,6 +159,41 @@ profile example: CoreMark 1 943, nsichneu 2 741, crc32 207, after it 0 each. Sys
 Callgrind's generated code is unchanged (338 257 098 host instructions). The speed check counts user instructions
 only: CoreMark -0.56 %, the others -0.01 to -0.02 %, no new baseline. Measured before the `CPUID` at each run's
 start, but for the speed check.
+
+Feature 9: one author, a design read (11 findings), two diff reads since it was rebuilt without stubs (7 findings,
+then 8, one of them a crash near the time scale's end), and the human's two changes to the mechanism: no stubs, and
+resuming inside a cached block. `./x gate` 131 s on the branch (92f6cb3f7); its earlier gate runs failed on the 10 s
+limit of sim-vectors' tests under load, one on clippy. Against 81d7a7862, callgrind: the window over all 20 305.51 M
+to 299.77 M host instructions (-1.88 %, CoreMark -0.40 %), whole runs 404.48 M to 403.52 M (-0.24 %, CoreMark +0.74
+%), compiling a block 10 116 to 11 143 (+10 %), bytes a block 630 to 627; with a stub per boundary it was +30 % and
++48 %. A stop with its resume about 2 000 to 2 300 instructions (load 20 to 24), compiling a block about 10 600; a
+missed lookup about 6 300 instructions, where the note estimated 2 000. CoreMark's whole run, medians at load 20:
+user 2.78 to 2.05 ms, system 2.60 to 1.92 ms, page faults 1 172 to 347 (the cache's hash). Cycles wait for the quiet
+time. The speed baseline's host instructions per benchmark, before and after (the gate's since feature 12, so
+feature 13's share is in it):
+
+| benchmark | before | after | change |
+|---|---|---|---|
+| coremark | 17 911 006 | 17 738 614 | -0.96 % |
+| aha-mont64 | 13 576 495 | 13 306 168 | -1.99 % |
+| crc32 | 17 781 473 | 17 266 611 | -2.90 % |
+| cubic | 18 651 268 | 18 339 364 | -1.67 % |
+| edn | 18 626 153 | 18 222 885 | -2.17 % |
+| huffbench | 13 072 031 | 12 591 686 | -3.67 % |
+| matmult-int | 20 049 460 | 19 542 775 | -2.53 % |
+| minver | 16 655 352 | 16 294 072 | -2.17 % |
+| nbody | 11 860 867 | 11 654 433 | -1.74 % |
+| nettle-aes | 15 878 006 | 15 803 587 | -0.47 % |
+| nettle-sha256 | 11 697 158 | 11 487 310 | -1.79 % |
+| nsichneu | 16 342 525 | 16 040 355 | -1.85 % |
+| picojpeg | 17 206 935 | 16 981 554 | -1.31 % |
+| qrduino | 14 054 721 | 13 871 917 | -1.30 % |
+| sglib-combined | 14 952 601 | 14 618 294 | -2.24 % |
+| slre | 14 701 787 | 14 401 952 | -2.04 % |
+| st | 15 621 902 | 15 413 667 | -1.33 % |
+| statemate | 10 268 396 | 9 925 885 | -3.34 % |
+| ud | 15 648 968 | 15 350 388 | -1.91 % |
+| wikisort | 11 097 923 | 10 919 747 | -1.61 % |
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the

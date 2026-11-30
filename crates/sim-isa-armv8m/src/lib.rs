@@ -19,7 +19,7 @@
 //! builder.region(0, Access::ReadOnly, code)?;
 //! let address_space = builder.build();
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
-//! let mut core = Core { isa, state, address_space, budget: CycleBudget::new(CycleAt::new(1)) };
+//! let mut core = Core { isa, state, address_space, budget: CycleBudget::new(CycleAt::new(2)) };
 //! assert_eq!(Translator::new()?.run(&mut core), RunEnd::BudgetSpent);
 //! assert_eq!((core.state.pc, core.state.r[0]), (4, 43));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -123,7 +123,7 @@ impl Armv8m {
     /// [`Armv8m::with_unpredictable`], every UNPREDICTABLE case raises UNDEFINSTR after its condition test.
     ///
     /// # Errors
-    /// [`RefillTooLarge`] if the refill's cycles don't fit one charge of a block's exit, a `u32`.
+    /// [`RefillTooLarge`] if the refill's cycles don't fit one charge of a block, at most `i32::MAX`.
     pub fn new(
         config: Armv8mConfig,
         cost: impl Fn(CostClass) -> Cycles1,

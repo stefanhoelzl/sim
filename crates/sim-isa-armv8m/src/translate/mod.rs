@@ -11,6 +11,11 @@
 //! before it (or faults the block, if it is the first). The liveness pass gives each instruction the flags it writes
 //! that a later one reads: all of them before a memory access, an exit, or inside an IT block, where an instruction
 //! may leave the block.
+//!
+//! Each boundary between two instructions is recorded with where the flags are and ITSTATE, from which
+//! [`Translate::stopped`] completes the state of a run that stops there
+//! (specs/planned/vectors-and-speed/early-exits.md), and with the instructions since the last boundary where the liveness
+//! pass dropped no flag.
 
 /// The displacement from the state register (r14) of the field `$name` of [`Armv8mState`]: how the translator's code
 /// names a field.
@@ -37,11 +42,12 @@ use memory::Cold;
 pub(crate) use memory::{Base, Extend};
 
 use core::mem::offset_of;
+use core::num::NonZeroUsize;
 
 use arrayvec::ArrayVec;
 use sim::desc::{Decode, Decoded, Isa as _};
 use sim::memory::{Code, Fault, Width};
-use sim::{BlockKey, BlockOut, MapReg, Translate};
+use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
 use crate::it::ItState;
@@ -58,6 +64,10 @@ pub(crate) type Lowering = sim::desc::__private::Lowering<Emit, Effects, CostCla
 
 /// The most instructions of a block.
 pub(crate) const BLOCK_CAP: usize = 48;
+
+/// The bytes from a block's start to its last instruction at most: a block of the cap of 32-bit instructions.
+#[expect(clippy::cast_possible_truncation, reason = "the cap is 48")]
+const LONGEST: u32 = 4 * (BLOCK_CAP as u32 - 1);
 
 /// The most cold paths one instruction writes, one per word it accesses: the longest load multiple's, `LDM.W r0,
 /// {r0-r12, pc}` (the invariant `cold-paths-bounded`).
@@ -191,9 +201,10 @@ fn case(effects: &Effects, itstate: ItState) -> Option<Unpredictable> {
 }
 
 impl Armv8m {
-    /// The cycles of `class`, as an exit charges them.
+    /// The cycles of `class`, as a block charges them.
     fn cycles(&self, class: CostClass) -> u32 {
-        u32::try_from(self.costs.of(class).get()).unwrap_or(u32::MAX)
+        let cycles = u32::try_from(self.costs.of(class).get());
+        cycles.map_or(BlockCycles::MAX, BlockCycles::new).get()
     }
 
     /// What the block code writes for `decoded` at `pc` and `itstate`, its effects, and its cycles: an UNDEFINED
@@ -248,6 +259,54 @@ impl Armv8m {
         }
     }
 
+    /// Writes the block that starts at `entry` into `out`, but no more than its first `count` instructions.
+    fn write_block(
+        &self,
+        code: &impl Code,
+        entry: BlockKey,
+        count: usize,
+        out: &mut BlockOut,
+    ) -> Result<(), Fault> {
+        let options = Options {
+            resolutions: self.resolutions,
+            dsp: self.dsp,
+            basepri_mask: self.basepri_mask,
+        };
+        let mut cold = Colds::new();
+        let mut x = Emitter::new(out, &mut cold, entry, options);
+        let mut site = Site {
+            pc: entry.pc,
+            refill: self.costs.refill(),
+            exception: self.cycles(CostClass::Exception),
+            ..Site::default()
+        };
+        if entry.word & T_BIT == 0 {
+            site.cost = site.exception;
+            x.begin_block(entry.pc, site.exception);
+            x.invalid_state(&site);
+            x.into_out();
+            return Ok(());
+        }
+        let mut items = Items::new();
+        let end = self.form(code, entry, &mut items)?;
+        let next = items.get(count).map_or(end, |item| item.pc);
+        items.truncate(count);
+        liveness(&mut items);
+        x.begin_block(entry.pc, max(&items, &site));
+        let (mut cycles, mut stale) = (0_u32, Stale::default());
+        for (k, item) in items.iter().enumerate() {
+            if k > 0 {
+                x.boundary(item.pc, cycles, stale.span);
+            }
+            write(&mut x, item, &item.site(cycles, &site));
+            cycles = cycles.saturating_add(item.cost);
+            stale = stale.after(item);
+        }
+        x.end(next, cycles);
+        x.into_out();
+        Ok(())
+    }
+
     /// The instructions from `key` on into `items`: up to and including a pc write or a raise, before a fetch that
     /// faults, at most the cap; the address after the last one.
     fn form(&self, code: &impl Code, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
@@ -299,6 +358,73 @@ fn fetch(code: &impl Code, pc: u32) -> Result<(u16, u16, u32), Fault> {
     }
 }
 
+impl Item {
+    /// Its site, `cycles` of the block before it, with the refill's and an exception's cycles of `site`.
+    const fn site(&self, cycles: u32, site: &Site) -> Site {
+        Site {
+            pc: self.pc,
+            next: self.next,
+            live: self.live,
+            cycles,
+            cost: self.cost,
+            refill: site.refill,
+            exception: site.exception,
+        }
+    }
+
+    /// The most cycles of its exits, each `cycles` of the block before it: its own, with the refill where it writes
+    /// the pc, or an exception's where it may raise one instead (a load of the pc from an unaligned address).
+    fn most(&self, site: &Site, cycles: u32) -> u32 {
+        let e = self.effects;
+        let own = if e.writes_pc {
+            self.cost.saturating_add(site.refill)
+        } else {
+            self.cost
+        };
+        let most = if e.writes_pc && e.memory {
+            own.max(site.exception)
+        } else {
+            own
+        };
+        cycles.saturating_add(most)
+    }
+
+    /// The flags it writes.
+    fn written(&self) -> Flags {
+        match (self.plan, self.effects.writes.1) {
+            (Plan::Resolved(_), _) => Flags::NONE,
+            (_, Writes::OutsideItBlock) if self.itstate.in_block() => Flags::NONE,
+            _ => self.effects.kills(),
+        }
+    }
+}
+
+/// The flags that no code of the block computed, at a boundary.
+#[derive(Clone, Copy, Debug, Default)]
+struct Stale {
+    flags: Flags,
+    /// The instructions since the last boundary with none.
+    span: u32,
+}
+
+impl Stale {
+    /// At the boundary after `item`: the flags it writes, if no flag is read after it, else without them.
+    fn after(self, item: &Item) -> Self {
+        let written = item.written();
+        let flags = if item.live == Flags::NONE {
+            self.flags | written
+        } else {
+            self.flags & !written
+        };
+        let span = if flags == Flags::NONE {
+            0
+        } else {
+            self.span + 1
+        };
+        Self { flags, span }
+    }
+}
+
 /// The flags each instruction writes that a later one reads, the block's end reading all of them: all of them
 /// before an instruction that can leave the block (an access, a pc write, a raise, any in an IT block); a NOP passes
 /// them on.
@@ -320,6 +446,26 @@ fn liveness(items: &mut Items) {
     }
 }
 
+/// The cycles of the most expensive exit of the block of `items`: the last one's, the only one that leaves the block but
+/// by a fault, which costs less.
+fn max(items: &Items, site: &Site) -> u32 {
+    let mut before = 0_u32;
+    let mut max = 0;
+    for item in items {
+        max = item.most(site, before);
+        before = before.saturating_add(item.cost);
+    }
+    max
+}
+
+/// Writes `item` at `site`.
+fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
+    match &item.plan {
+        Plan::Emit(instance) => x.instruction(instance, site),
+        Plan::Resolved(resolution) => x.resolved(*resolution, site),
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "the one implementation of the translator's unsafe trait (coding-guidelines.md, \"unsafe\")"
@@ -331,7 +477,9 @@ fn liveness(items: &mut Items) {
 // `reg_field`, `MAP_FIELDS`, all from `offset_of!`), within `size_of::<Armv8mState>()`, the RAM and the flash only
 // within their layout's bounds (the fast paths check them), and everything else through `slow_load` and
 // `slow_store`; it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
-// paths written before `BlockOut::finish`.
+// paths written before `BlockOut::finish`. A boundary's code is where an instruction's code starts: a jump lands there
+// or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the block's exit, 5 bytes
+// or longer, follows the last one (the invariant `no-jump-into-a-patch`).
 unsafe impl Translate for Armv8m {
     type State = Armv8mState;
 
@@ -347,45 +495,35 @@ unsafe impl Translate for Armv8m {
         entry: BlockKey,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
-        let options = Options {
-            resolutions: self.resolutions,
-            dsp: self.dsp,
-            basepri_mask: self.basepri_mask,
-        };
-        let mut cold = Colds::new();
-        let mut x = Emitter::new(out, &mut cold, entry, options);
-        let mut site = Site {
-            pc: entry.pc,
-            refill: self.costs.refill(),
-            exception: self.cycles(CostClass::Exception),
-            ..Site::default()
-        };
-        if entry.word & T_BIT == 0 {
-            site.cost = site.exception;
-            x.invalid_state(&site);
-            x.into_out();
-            return Ok(());
-        }
-        let mut items = Items::new();
-        let next = self.form(code, entry, &mut items)?;
-        liveness(&mut items);
-        for item in &items {
-            site = Site {
-                pc: item.pc,
-                next: item.next,
-                live: item.live,
-                cost: item.cost,
-                ..site
-            };
-            match &item.plan {
-                Plan::Emit(instance) => x.instruction(instance, &site),
-                Plan::Resolved(resolution) => x.resolved(*resolution, &site),
-            }
-            site.cycles = site.cycles.saturating_add(item.cost);
-        }
-        x.end(next, site.cycles);
-        x.into_out();
-        Ok(())
+        self.write_block(code, entry, BLOCK_CAP, out)
+    }
+
+    fn translate_first(
+        &self,
+        code: &impl Code,
+        entry: BlockKey,
+        count: NonZeroUsize,
+        out: &mut BlockOut,
+    ) -> Result<(), Fault> {
+        self.write_block(code, entry, count.get(), out)
+    }
+
+    fn stopped(state: &mut Armv8mState, word: u32, flags: HostFlags) {
+        emitter::stopped(state, word, flags);
+    }
+
+    fn resumed(state: &mut Armv8mState, word: u32) -> Option<HostFlags> {
+        emitter::resumed(state, word)
+    }
+
+    /// The blocks that start outside an IT block at each halfword from the pc back to the first of a block of the cap of
+    /// 32-bit instructions. One that started inside an IT block isn't looked for.
+    fn earlier_keys(&self, state: &Armv8mState) -> impl Iterator<Item = BlockKey> {
+        let (pc, word) = (state.pc, (state.t & 1) << 8);
+        (2..=LONGEST).step_by(2).map(move |back| BlockKey {
+            pc: pc.wrapping_sub(back),
+            word,
+        })
     }
 
     fn key(&self, state: &Armv8mState) -> BlockKey {

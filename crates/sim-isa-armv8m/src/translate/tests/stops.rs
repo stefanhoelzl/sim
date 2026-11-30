@@ -1,0 +1,363 @@
+//! What the engine's patched stops rely on in the code a block gets (specs/planned/vectors-and-speed/early-exits.md,
+//! translator.md "Invariants not enforced by types"), over samples of every encoding: `exit-within-max` and
+//! `no-jump-into-a-patch`; and the word of a boundary, from which the state is completed.
+
+mod allocations;
+
+use dynasmrt::components::{LabelRegistry, StaticLabel};
+use sim::memory::AddressSpace;
+use sim::{BlockCycles, Boundary, HostFlags};
+
+use super::{
+    Access, AddressSpaceBuilder, Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, Cycles1, Instance,
+    PriorityBits, Translate, instances, layout, ram_only, undefined,
+};
+use crate::translate::decode;
+use crate::{CostClass, Resolution, Resolutions};
+
+/// The bytes of the jump the engine patches at a boundary.
+const PATCH: u32 = 5;
+
+/// NOP (T1, §C2.4.128), which writes no code; CMP r0, #0 (T1, §C2.4.40), which writes every flag and reads none; B .
+const NOP: u16 = 0xBF00;
+const CMP: u16 = 0x2800;
+const B_SELF: u16 = 0xE7FE;
+
+/// EPSR.T, and the ITSTATEs of an instruction that is the last of IT EQ's block and the first of ITT EQ's.
+const OUTSIDE: u32 = 1 << 8;
+const LAST: u32 = OUTSIDE | 0x08;
+const FIRST: u32 = OUTSIDE | 0x04;
+
+/// The costs of which a block's most expensive exit is, in turn: a taken branch, a raise, or a fall through.
+const COSTS: [fn(CostClass) -> u64; 3] = [
+    |class| match class {
+        CostClass::Refill => 1000,
+        CostClass::Exception => 2,
+        _ => 10,
+    },
+    |class| match class {
+        CostClass::Exception => 1000,
+        CostClass::Refill => 1,
+        _ => 10,
+    },
+    |_| 1,
+];
+
+/// The resolutions of every UNPREDICTABLE case, one each.
+const RESOLUTIONS: [Resolutions; 3] = [undefined, |_| Resolution::Nop, |_| Resolution::Execute];
+
+const fn config() -> Armv8mConfig {
+    Armv8mConfig {
+        priority_bits: PriorityBits::Four,
+        dsp: true,
+    }
+}
+
+fn isa(cost: fn(CostClass) -> u64, resolutions: Resolutions) -> Armv8m {
+    Armv8m::new(config(), |class| Cycles1::new(cost(class)).unwrap())
+        .unwrap()
+        .with_unpredictable(resolutions)
+}
+
+/// The halfwords of `instance`.
+fn halfwords(instance: &Instance) -> Vec<u16> {
+    let [b3, b2, b1, b0] = instance.word().to_be_bytes();
+    let (high, low) = (u16::from_be_bytes([b3, b2]), u16::from_be_bytes([b1, b0]));
+    if high == 0 {
+        vec![low]
+    } else {
+        vec![high, low]
+    }
+}
+
+fn space(code: &[u16]) -> AddressSpace {
+    let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+    let mut builder = AddressSpaceBuilder::new();
+    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
+    builder.build()
+}
+
+/// Writes the block of `code` at key word `word` into `out`, up to its finish.
+fn write(isa: &Armv8m, code: &[u16], word: u32, out: &mut BlockOut) {
+    out.clear();
+    isa.translate(&space(code), BlockKey { pc: CODE, word }, out)
+        .unwrap();
+}
+
+/// One in 32 of the samples of each encoding, each its word's instance: the tables may decode a sample as a more specific
+/// encoding's.
+fn samples() -> impl Iterator<Item = (String, Instance)> {
+    instances()
+        .into_iter()
+        .step_by(32)
+        .filter_map(|(name, sample)| {
+            let code = halfwords(&sample);
+            let hw2 = code.get(1).copied().unwrap_or(0);
+            decode(code[0], hw2).ok().map(|instance| (name, instance))
+        })
+}
+
+/// Every instance, in and out of an IT block, between instructions that write little code: a program and the key word
+/// of its block, the instance second in the block or first.
+fn programs(instance: &Instance) -> [(Vec<u16>, u32); 4] {
+    let code = [&[NOP][..], &halfwords(instance), &[NOP, CMP, B_SELF]].concat();
+    let first = || code[1..].to_vec();
+    [
+        (code.clone(), OUTSIDE),
+        (first(), OUTSIDE),
+        (first(), FIRST),
+        (first(), LAST),
+    ]
+}
+
+/// An exit that costs more than its block's max fails the write or the finish: no instance, in or out of an IT block,
+/// resolved as any core resolves it, has one.
+#[test]
+fn no_exit_of_an_instance_costs_more_than_its_block_s_max() {
+    let mut out = BlockOut::new(layout());
+    let programs: Vec<_> = samples().flat_map(|(_, i)| programs(&i)).collect();
+    for (cost, resolutions) in COSTS.into_iter().flat_map(|c| RESOLUTIONS.map(|r| (c, r))) {
+        let isa = isa(cost, resolutions);
+        for (code, word) in &programs {
+            write(&isa, code, *word, &mut out);
+            assert!(out.finish().is_ok());
+        }
+        // INVSTATE, entered with EPSR.T 0.
+        write(&isa, &[NOP], 0, &mut out);
+        assert!(out.finish().is_ok());
+    }
+}
+
+/// A class that costs more than a block's cycles hold: the block's exit charges the most there are, and no exit more.
+#[test]
+fn the_cycles_of_a_block_saturate() {
+    let mut out = BlockOut::new(layout());
+    for cost in [u64::from(u32::MAX), u64::MAX, u64::from(u32::MAX) / 2 - 1] {
+        let isa = Armv8m::new(config(), |class| {
+            Cycles1::new(if class == CostClass::Refill { 1 } else { cost }).unwrap()
+        })
+        .unwrap();
+        write(&isa, &[NOP, NOP, B_SELF], OUTSIDE, &mut out);
+        assert_eq!(out.max(), BlockCycles::MAX);
+        let cycles: Vec<BlockCycles> = out.boundaries().iter().map(|b| b.cycles).collect();
+        let most = u64::from(BlockCycles::MAX.get());
+        let expected = [cost.min(most), most].map(|c| BlockCycles::new(u32::try_from(c).unwrap()));
+        assert_eq!(cycles, expected);
+        assert!(out.finish().is_ok());
+    }
+}
+
+/// The text of the descriptions, whose code jumps to local labels.
+const DESCRIPTIONS: [&str; 21] = [
+    include_str!("../../descriptions/alu.rs"),
+    include_str!("../../descriptions/arith.rs"),
+    include_str!("../../descriptions/bits.rs"),
+    include_str!("../../descriptions/branch.rs"),
+    include_str!("../../descriptions/control.rs"),
+    include_str!("../../descriptions/data.rs"),
+    include_str!("../../descriptions/dsp.rs"),
+    include_str!("../../descriptions/dsp_multiply.rs"),
+    include_str!("../../descriptions/emit.rs"),
+    include_str!("../../descriptions/helpers.rs"),
+    include_str!("../../descriptions/hints.rs"),
+    include_str!("../../descriptions/logic.rs"),
+    include_str!("../../descriptions/memory.rs"),
+    include_str!("../../descriptions/mod.rs"),
+    include_str!("../../descriptions/multiply.rs"),
+    include_str!("../../descriptions/packing.rs"),
+    include_str!("../../descriptions/saturate.rs"),
+    include_str!("../../descriptions/simd.rs"),
+    include_str!("../../descriptions/sync.rs"),
+    include_str!("../../descriptions/system.rs"),
+    include_str!("../../descriptions/tests.rs"),
+];
+
+/// The names of the local labels the descriptions jump to, as `jz >done` or `jmp <again`.
+fn local_names() -> Vec<&'static str> {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/src/descriptions");
+    let files = std::fs::read_dir(directory).unwrap().count();
+    assert_eq!(
+        files,
+        DESCRIPTIONS.len(),
+        "a description is missing from the list"
+    );
+    let mut names: Vec<&'static str> = DESCRIPTIONS
+        .into_iter()
+        .flat_map(|text| text.split([';', '(', '\n']))
+        .filter_map(|statement| {
+            let (jump, target) = statement.trim().split_once(' ')?;
+            let name = target.trim_start().strip_prefix(['>', '<'])?;
+            let end = name
+                .find(|c: char| !c.is_alphanumeric() && c != '_')
+                .unwrap_or(name.len());
+            jump.starts_with('j').then_some(&name[..end])
+        })
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// The offset of every label the block being written defined so far: the targets of its jumps.
+fn targets(out: &mut BlockOut, names: &[&'static str]) -> Vec<u32> {
+    let mut ids = LabelRegistry::new();
+    let labels = out.asm().labels();
+    let dynamics = core::iter::repeat_with(|| labels.resolve_dynamic(ids.new_dynamic_label()))
+        .take(128)
+        .filter_map(Result::ok);
+    let locals = names.iter().flat_map(|&name| {
+        let versions =
+            core::iter::successors(Some(StaticLabel::first(name)), |label| Some(label.next()));
+        versions.map_while(|label| labels.resolve_static(&label).ok())
+    });
+    dynamics
+        .chain(locals)
+        .map(|offset| u32::try_from(offset.0).unwrap())
+        .collect()
+}
+
+/// The boundary of the block being written whose patch a jump lands inside, or which doesn't lie in the block's code;
+/// `seen` counts the jump targets and the boundaries.
+fn patched_wrongly(
+    out: &mut BlockOut,
+    names: &[&'static str],
+    seen: &mut [usize; 2],
+) -> Option<Boundary> {
+    let targets = targets(out, names);
+    let boundaries = out.boundaries();
+    seen[0] += targets.len();
+    seen[1] += boundaries.len();
+    let end = out.offset();
+    boundaries.iter().copied().find(|b| {
+        let patch = b.code + 1..b.code + PATCH;
+        patch.end > end || targets.iter().any(|t| patch.contains(t))
+    })
+}
+
+/// No jump of a block of samples of every encoding lands inside the bytes a patch at one of its boundaries covers.
+#[test]
+fn no_jump_lands_inside_the_patch_of_a_boundary() {
+    let names = local_names();
+    assert!(
+        names.contains(&"done") && names.contains(&"saturated"),
+        "{names:?}"
+    );
+    let isa = isa(COSTS[2], |_| Resolution::Execute);
+    let mut seen = [0, 0];
+    for layout in [layout(), ram_only()] {
+        let mut out = BlockOut::new(layout);
+        for (name, instance) in samples() {
+            for (code, word) in programs(&instance) {
+                write(&isa, &code, word, &mut out);
+                let wrong = patched_wrongly(&mut out, &names, &mut seen);
+                assert_eq!(wrong, None, "{name} at {word:#x}");
+                assert!(out.finish().is_ok());
+            }
+        }
+    }
+    assert!(seen.iter().all(|&n| n > 2_000), "{seen:?}");
+}
+
+/// Each sample whose flags the next instruction overwrites, in and out of an IT block: the boundary after it is a span of
+/// one instruction from the last one; the boundary after the next instruction, whose flags live, holds the state.
+#[test]
+fn a_boundary_whose_flags_no_code_computed_is_a_span_from_the_last_one() {
+    let isa = isa(COSTS[2], |_| Resolution::Execute);
+    let mut out = BlockOut::new(layout());
+    let mut spans = 0;
+    for (name, instance) in samples() {
+        let effects = instance.effects();
+        let ends = effects.writes_pc || effects.ends_block();
+        for word in [OUTSIDE, LAST] {
+            let mut code = halfwords(&instance);
+            code.extend([CMP, B_SELF]);
+            write(&isa, &code, word, &mut out);
+            let written: Vec<u32> = out.boundaries().iter().map(|b| b.span).collect();
+            let stale = super::written(effects) != super::Flags::NONE
+                && (word == OUTSIDE || effects.writes.1 == super::Writes::Always);
+            let both = [u32::from(stale), 0];
+            let expected = if ends { &[][..] } else { &both };
+            // IT, whose block's compare keeps every flag, writes none itself.
+            assert_eq!(written, expected, "{name} at {word:#x}");
+            spans += u32::from(stale);
+            assert!(out.finish().is_ok());
+        }
+    }
+    assert!(spans > 100, "{spans}");
+}
+
+/// The places of the flags at each boundary of `code`, with EFLAGS' CF inverted or not, as the block writes them into the
+/// word: from words of 0s and 1s, the flags that `stopped` takes from EFLAGS, all set, or from a constant.
+fn completed(code: &[u16], host: u64) -> Vec<[u32; 4]> {
+    let mut out = BlockOut::new(layout());
+    write(&isa(COSTS[2], undefined), code, OUTSIDE, &mut out);
+    let words: Vec<u32> = out.boundaries().iter().map(|b| b.word).collect();
+    assert!(out.finish().is_ok());
+    words
+        .into_iter()
+        .map(|word| {
+            let mut state = crate::Armv8mState {
+                n: 2,
+                z: 2,
+                c: 2,
+                v: 2,
+                ..crate::Armv8mState::default()
+            };
+            Armv8m::stopped(&mut state, word, HostFlags::new(host));
+            [state.n, state.z, state.c, state.v]
+        })
+        .collect()
+}
+
+/// The flags of `pushfq`: CF, ZF, SF, and OF.
+const CF: u64 = 1;
+const ZF: u64 = 1 << 6;
+const SF: u64 = 1 << 7;
+const OF: u64 = 1 << 11;
+
+/// 2 where a flag stays as its word is. Each flag comes from its place: in its word before any setter; in EFLAGS after
+/// ADDS r0, #1 (T2, §C2.4.5), and after CMP r0, #0, C inverted; N and Z constants after MOVS r0, #0 (T1, §C2.4.119), C
+/// and V those of before.
+#[test]
+fn each_place_of_a_flag_completes_the_state() {
+    let adds = [NOP, 0x3001, B_SELF];
+    assert_eq!(completed(&adds, 0), [[2; 4], [0; 4]]);
+    assert_eq!(completed(&adds, CF | ZF | SF | OF), [[2; 4], [1; 4]]);
+    for (k, bit) in [SF, ZF, CF, OF].into_iter().enumerate() {
+        let mut expected = [0; 4];
+        expected[k] = 1;
+        assert_eq!(completed(&adds, bit), [[2; 4], expected]);
+        expected[2] = 1 - expected[2];
+        assert_eq!(completed(&[NOP, CMP, B_SELF], bit), [[2; 4], expected]);
+    }
+    let constants = [0x3001, 0x2000, B_SELF];
+    assert_eq!(
+        completed(&constants, CF)[1],
+        [0, 1, 1, 0],
+        "ADDS r0, #1; MOVS r0, #0"
+    );
+    // ADDS r0, #1; STR r0, [r1] (T1, §C2.4.224): every flag in its word after the access.
+    assert_eq!(completed(&[0x3001, 0x6008, NOP, B_SELF], CF)[1], [2; 4]);
+}
+
+/// ITSTATE comes from the boundary, not from the state's word: ITT EQ (§C2.4.66); MOVEQ r1, #1 (T1); MOVEQ r2, #2; B .:
+/// 0x04, then 0x08, then 0.
+#[test]
+fn itstate_at_a_boundary_completes_the_state() {
+    let mut out = BlockOut::new(layout());
+    let code = [0xBF04, 0x2101, 0x2202, B_SELF];
+    write(&isa(COSTS[2], undefined), &code, OUTSIDE, &mut out);
+    let itstates: Vec<u32> = out
+        .boundaries()
+        .iter()
+        .map(|b| {
+            let mut state = crate::Armv8mState {
+                itstate: 0xFF,
+                ..crate::Armv8mState::default()
+            };
+            Armv8m::stopped(&mut state, b.word, HostFlags::default());
+            state.itstate
+        })
+        .collect();
+    assert_eq!(itstates, [0x04, 0x08, 0]);
+}

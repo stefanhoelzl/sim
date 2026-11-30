@@ -195,9 +195,21 @@ def is_jmp(insns, k):
     return 0 <= k < len(insns) and insns[k].mn == "jmp" and insns[k].imm(0) is not None
 
 
-def is_budget(insns, k):
-    return k + 1 < len(insns) and insns[k].mn == "mov" and insns[k].op(0) == "ecx" and insns[k].imm(1) is not None \
-        and insns[k + 1].mn == "sub" and insns[k + 1].base == "r15" and insns[k + 1].op(1) == "rcx"
+def is_budget(i, mn):
+    """Whether I is MN (`sub` or `add`) of a constant in the budget's word (block.rs begin, give_back)."""
+    return i.mn == mn and i.base == "r15" and i.index is None and i.mem_dst and i.imm(1) is not None
+
+
+def is_exit(insns, k):
+    """Whether instruction K is the jump of a direct exit: chained, out of the block or to its start, or to the cold
+    path that asks to chain it (block.rs exit_direct, Cold::Unchained)."""
+    if not is_jmp(insns, k):
+        return False
+    target = insns[k].imm(0)
+    if not insns[0].addr < target <= insns[-1].addr:
+        return True
+    at = next((j for j, i in enumerate(insns) if i.addr == target), None)
+    return at is not None and at + 1 < len(insns) and insns[at + 1].mn == "lea" and insns[at + 1].base == "rip"
 
 
 def classify(insns, fields):
@@ -219,14 +231,15 @@ def classify(insns, fields):
         if i.mn == "cmp" and i.base == "r15" and i.index == "rcx":
             for j in range(k - 4, k + 3):
                 mark(j, "indirect table/lookup")
-        # The budget: mov ecx, cycles; sub [r15+budget], rcx; js stop (block.rs charge).
-        if is_budget(insns, k):
-            mark(k, "budget checks/mov ecx, cycles")
-            mark(k + 1, "budget checks/sub [r15+budget], rcx")
-            if k + 2 < n and insns[k + 2].mn == "js":
-                mark(k + 2, "budget checks/js stop")
-                if k + 3 < n and insns[k + 3].mn == "jmp" and insns[k + 3].imm(0) is not None:
-                    mark(k + 3, "exits/jmp to the next block (chained)")
+        # The budget: sub [r15+budget], max; js partial at a block's start (block.rs begin); add [r15+budget], max - cost
+        # at an exit that costs less (give_back).
+        if is_budget(i, "sub"):
+            mark(k, "budget checks/sub [r15+budget], max")
+            mark(k + 1, "budget checks/js partial")
+        if is_budget(i, "add"):
+            mark(k, "budget checks/add [r15+budget], max - cost")
+        if is_exit(insns, k):
+            mark(k, "exits/jmp to the next block (chained)")
         # The region check (memory.rs check): lea ecx,[rax-base]; cmp ecx,last; ja.
         if i.mn == "lea" and i.op(0) == "ecx" and i.base == "rax" and i.index is None and nxt \
                 and nxt.mn == "cmp" and nxt.op(0) == "ecx" and k + 2 < n and insns[k + 2].mn == "ja":
@@ -297,7 +310,7 @@ def classify(insns, fields):
         elif i.mn == "mov" and i.op(1) == "eax" and prev is not None and is_host_read(prev):
             label[k] = "access moves/mov r32,eax after a load"
         elif i.mn == "mov" and i.op(0) == "eax" and i.op(1) in R32 and \
-                any(a.startswith(("budget", "exits")) for a in ahead[:1]):
+                any(a.startswith(("budget", "exits", "indirect table")) for a in ahead[:1]):
             label[k] = "exits/mov eax,target"
         else:
             label[k] = "guest work/" + i.mn
@@ -355,7 +368,7 @@ def analyze(out, bench, kind, cache):
             patterns[lab] += c
         assert counted == sum(costs), (bench, kind, hex(start), counted, sum(costs))
         per_block.append((sum(costs), start, end, pc, insns, labels))
-    compiling = prof.inclusive(r"^<sim_isa_armv8m::Armv8m as sim::exec::block::Translate>::translate") + \
+    compiling = prof.inclusive(r"^<sim_isa_armv8m::Armv8m>::write_block") + \
         prof.inclusive(r"^<sim::exec::block::BlockOut>::finish$")
     slow = prof.inclusive(r"sim_engine::native::slow_(load|store)$")
     if kind == "whole":

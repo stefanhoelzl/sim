@@ -1,4 +1,4 @@
-//! `run_until`: the stop at the first block boundary at or after `t` at 160 MHz and the overshoot it returns;
+//! `run_until`: the stop at the first instruction boundary at or after `t` at 160 MHz and the overshoot it returns;
 //! each stop reason with its instant; a stopped core's instant unchanged by later runs. The cycles of each
 //! instruction are its class's in `costs::m4` [100166 r0p1-04 §3.3.1 Table 3-1 p.3-30 to 3-34], cited by row; a
 //! faulting instruction is charged nothing (framework-core.md, "The traits and the core").
@@ -34,15 +34,15 @@ fn reaches(core: &mut CortexM, t: Instant, (edge, pc): (u64, u32)) {
     assert_eq!((core.cycles(), core.state().pc), (CycleAt::new(edge), pc));
 }
 
-/// Three blocks, each ended by a branch to the next instruction or by BKPT (R76.4: a run stops at a block boundary):
+/// Three blocks, each ended by a branch to the next instruction or by BKPT:
 /// `adds r0, #1` (ADD 1, p.3-31), `b .+2` (B 1+P = 3, p.3-33); `push {r0, r1, r2}` (PUSH 1+N = 4, p.3-33), `b .+2`
-/// (3); `adds r0, #1` (1), `bkpt` (the stated 1): block boundaries at cycles 0, 4, 11, and the stop at 13.
+/// (3); `adds r0, #1` (1), `bkpt` (the stated 1): boundaries at cycles 0, 1, 4, 8, 11, 12, and the stop at 13.
 const OVERSHOOT: [u16; 6] = [0x3001, 0xE7FF, 0xB407, 0xE7FF, 0x3001, BKPT];
 
 /// A run ends at the first boundary at or after the deadline cycle, the first cycle whose edge is at or after `t`
 /// (framework-core.md "The budget"), and returns that boundary's edge: 6 251 ps is past cycle 1's edge (6 250 ps),
-/// so the deadline is cycle 2, inside the first block, which ends at cycle 4; cycle 5 is inside the second, which
-/// ends at 11.
+/// so the deadline is cycle 2, inside the first `b`, which ends at cycle 4; cycle 5 is inside the `push`, which ends at
+/// 8.
 #[test]
 fn a_run_ends_at_the_first_boundary_at_or_after_t_and_returns_its_edge() {
     let mut core = core(&OVERSHOOT);
@@ -50,7 +50,7 @@ fn a_run_ends_at_the_first_boundary_at_or_after_t_and_returns_its_edge() {
     reaches(&mut core, Instant::from_ps(6_251), (4, ENTRY + 4));
     reaches(&mut core, at(3), (4, ENTRY + 4));
     reaches(&mut core, at(4), (4, ENTRY + 4));
-    reaches(&mut core, at(5), (11, ENTRY + 8));
+    reaches(&mut core, at(5), (8, ENTRY + 6));
     assert_eq!((core.state().r[0], core.stop()), (1, None));
 }
 

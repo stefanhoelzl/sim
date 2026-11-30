@@ -65,18 +65,19 @@ fn the_arena_s_memfd_has_one_map_that_runs_and_one_that_writes() {
 
 #[test]
 fn a_flushed_block_s_address_runs_the_different_code_placed_there() {
-    // MOVS r0, #1; MOVS r1, #2 and MOVS r0, #3; MOVS r1, #4 (T1, §C2.4.119), each with B .
+    // MOVS r0, #1; MOVS r1, #2 and MOVS r0, #3; MOVS r1, #4 (T1, §C2.4.119), a cycle each, each with B ., in which the
+    // deadline falls.
     let mut translator = Translator::new().unwrap();
     let first = [0x2001, 0x2102, B_SELF];
     let mut core_one = core(&first, &[]);
-    assert_eq!(run(&mut translator, &mut core_one, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core_one, 3), RunEnd::BudgetSpent);
     assert_eq!((core_one.state.r[0], core_one.state.r[1]), (1, 2));
     let before = blocks(&translator);
     let second = [0x2003, 0x2104, B_SELF];
     let mut core_two = core(&second, &[]);
     // Another region layout flushes the cache.
     core_two.address_space = memory(&second, 2 * RAM_SIZE, &[]);
-    assert_eq!(run(&mut translator, &mut core_two, 1), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core_two, 3), RunEnd::BudgetSpent);
     assert_eq!((core_two.state.r[0], core_two.state.r[1]), (3, 4));
     let after = blocks(&translator);
     assert_eq!(stats(&translator).flushes, 1);

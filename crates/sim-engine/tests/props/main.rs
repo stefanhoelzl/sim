@@ -356,3 +356,38 @@ proptest! {
         prop_assert_eq!(difference(&split, &one), None);
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// Each stop is the one of a run of the same core at block cap 1, where every instruction is a block: its end, its
+    /// time, its pc, and the rest of its state and memory. After a stop the flags may be others, as a debugger or an
+    /// exception return leaves them.
+    #[test]
+    fn each_cut_stops_where_the_run_at_block_cap_1_does(
+        case in case(),
+        mut cuts in prop::collection::vec((1..600_u64, any::<Option<[bool; 4]>>()), 1..32),
+    ) {
+        let mut ours = core(&case);
+        let mut theirs = core(&Case { cap: 1, ..case });
+        let (mut translator, mut reference) = (Translator::new().unwrap(), Translator::new().unwrap());
+        cuts.sort_unstable();
+        for (deadline, flags) in cuts {
+            let deadline = CycleAt::new(deadline);
+            ours.budget.set_deadline(deadline);
+            theirs.budget.set_deadline(deadline);
+            let ends = (translator.run(&mut ours), reference.run(&mut theirs));
+            prop_assert_eq!(ends.0, ends.1);
+            prop_assert_eq!(difference(&ours, &theirs), None);
+            if ends.0 != RunEnd::BudgetSpent {
+                break;
+            }
+            for state in [&mut ours.state, &mut theirs.state] {
+                let fields = [&mut state.n, &mut state.z, &mut state.c, &mut state.v];
+                for (field, flag) in fields.into_iter().zip(flags.into_iter().flatten()) {
+                    *field = u32::from(flag);
+                }
+            }
+        }
+    }
+}
