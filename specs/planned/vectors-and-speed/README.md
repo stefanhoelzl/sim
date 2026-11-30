@@ -38,6 +38,7 @@ Done when:
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | done |
 | 6 | Typed fields of the core state | `A-state-field-types` | |
+| 7 | Flags stored once before a conditional branch, not on both paths (feature 5's report: 6.1 % before exits) | (the human, 2026-11-30) | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -98,3 +99,6 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
 - Feature 3: each encoding gets a case for every pair of two fields' value classes (register roles, conditions,
   shifts, immediates, lists, SYSm, single bits), plus 2 random cases, about 31 700 vectors; generation runs only when
   the ISA changes, so its cost is acceptable (the human, 2026-11-30).
+- From feature 5's report: feature 7 stores the flags once before a conditional branch instead of on both paths;
+  feature 6 also measures a packed layout of the flags (one word, stored by `lahf` and `seto`) against today's four
+  words (the human, 2026-11-30).
