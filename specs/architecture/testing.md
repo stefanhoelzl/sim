@@ -141,7 +141,8 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
   check cover them.
 - The run builds in a copy under `target/mutants/`, so the source tree and its build stay untouched; the output
-  per group is cargo-mutants' own, and the command prints one line per group with the path of its missed list.
+  per group is cargo-mutants' own. The command prints a first line with its job count and the count's inputs
+  (cores, available memory, the host's share), then one line per group with the path of its missed list.
 - It runs once per milestone, at its last feature, before the diff read; it's review input, not a gate. The
   reviewer judges each survivor: a missing test goes back to the author, and an equivalent mutant
   needs a sentence in the verdict. A survivor that isn't equivalent and that only an oracle test could catch

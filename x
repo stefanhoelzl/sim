@@ -35,7 +35,8 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True  # no __pycache__ in the tree from the imports of tools/gate
-sys.path.insert(0, str(ROOT / "tools/gate"))  # for the import of mutants_run
+sys.path.insert(0, str(ROOT / "tools/gate"))  # for the imports of host and of mutants (in mutants_run)
+from host import host_cores, host_memory  # noqa: E402 (the host's share; ./x mutants reuses its RAM share)
 ENV_FILES = ["env/Containerfile", "env/versions.toml", "env/python-requirements.lock", "env/fetch.py"]
 CACHE = pathlib.Path.home() / ".cache" / "sim-dev"
 IMAGE = "localhost/sim-env"
@@ -91,16 +92,6 @@ POLITE_PREFIX = ["nice", "-n", "19", "ionice", "-c3"]
 # Equal CPU weight of every polite container, as podman --cpu-shares; crun turns it into the cgroup v2 cpu.weight
 # cpu_weight(CPU_SHARES), which the scope of `./x cargo` gets.
 CPU_SHARES = 1024
-
-
-def host_cores(cores):
-    """Cores the host keeps of `cores`: an eighth, at least 1."""
-    return max(cores // 8, 1)
-
-
-def host_memory(total):
-    """RAM bytes the host keeps of `total`: a quarter, at least 2 GiB."""
-    return max(total // 4, 2 << 30)
 
 
 def polite_cpus():

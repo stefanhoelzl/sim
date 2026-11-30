@@ -1,4 +1,5 @@
-"""The verdict of `./x mutants`: a missed mutant is reported as missed and fails the run."""
+"""The verdict of `./x mutants`: a missed mutant is reported as missed and fails the run. Its job count: a count too
+high slows every job past cargo-mutants' test timeout, and a mutant that should be missed counts as a timeout."""
 import pathlib, sys, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -7,6 +8,13 @@ import mutants  # noqa: E402
 OUTCOMES = {"outcomes": [{"scenario": "Baseline", "summary": "Success"},
                          {"scenario": {"Mutant": {}}, "summary": "CaughtMutant"},
                          {"scenario": {"Mutant": {}}, "summary": "MissedMutant"}]}
+GIB_KB = 1 << 20  # kB of a GiB, /proc/meminfo's unit
+
+
+def meminfo(total_gib, available_gib):
+    """/proc/meminfo's text of a machine with TOTAL_GIB of RAM, AVAILABLE_GIB of it available."""
+    return (f"MemTotal:       {int(total_gib * GIB_KB)} kB\nMemFree:         1024 kB\n"
+            f"MemAvailable:   {int(available_gib * GIB_KB)} kB\nBuffers:          512 kB\n")
 
 
 class VerdictTest(unittest.TestCase):
@@ -17,6 +25,37 @@ class VerdictTest(unittest.TestCase):
 
     def test_all_caught_passes(self):
         self.assertTrue(mutants.verdict("g", 0, {"outcomes": OUTCOMES["outcomes"][:2]}, "m.txt")[0])
+
+
+class JobsTest(unittest.TestCase):
+    """jobs(cores, meminfo_text) -> (jobs, test threads of each job, the run's first line)."""
+
+    def test_cores_limit(self):
+        # 64 GiB keeping 16: 44 GiB over the host's share, 14 jobs of memory; 4 cores, 2 jobs.
+        jobs, threads, line = mutants.jobs(4, meminfo(64, 60))
+        self.assertEqual((jobs, threads), (2, 2))
+        self.assertEqual(line, "mutants: 2 jobs, 2 test threads each, of 4 cores, 60 GiB available, "
+                               "the host keeping 16 GiB")
+
+    def test_memory_limit(self):
+        # The note's machine: 16 cores, 31 GiB keeping 7.75; 7 jobs idle, 3 with 17 GiB available.
+        self.assertEqual(mutants.jobs(16, meminfo(31, 30))[:2], (7, 2))
+        self.assertEqual(mutants.jobs(16, meminfo(31, 17))[:2], (3, 5))
+
+    def test_memory_below_the_hosts_share_runs_one_job(self):
+        self.assertEqual(mutants.jobs(16, meminfo(31, 5))[:2], (1, 16))
+
+    def test_no_cpu_count_is_one_core(self):
+        self.assertEqual(mutants.jobs(None, meminfo(64, 60))[:2], (1, 1))
+
+    def test_no_memavailable_fails_with_one_line(self):
+        text = "".join(line + "\n" for line in meminfo(31, 17).splitlines() if not line.startswith("MemAvailable:"))
+        with self.assertRaises(SystemExit) as cm:
+            mutants.jobs(16, text)
+        msg = cm.exception.code
+        self.assertIsInstance(msg, str)  # sys.exit(str): the line on stderr, exit code 1
+        self.assertTrue(msg.startswith("mutants: "), msg)
+        self.assertNotIn("\n", msg)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); feature 1 done, features 2 and 5 in progress. Builds on
+Status: agreed by the human (2026-11-30); features 1 and 2 done, feature 5 in progress. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -32,7 +32,7 @@ Done when:
 | # | Feature | Backlog item | Status |
 |---|---|---|---|
 | 1 | [The test layers' names](layer-names.md) | (the human, 2026-11-30) | done |
-| 2 | [The mutation run's job count from the machine](mutants-jobs.md) | `A-mutants-jobs` | |
+| 2 | [The mutation run's job count from the machine](mutants-jobs.md) | `A-mutants-jobs` | done |
 | 3 | The rebuild's vector generator, every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | |
@@ -45,6 +45,9 @@ human decides any change the profile suggests.
 Feature 1, from 2026-11-30 11:28 to 11:48 UTC (tools/session-timing.py; features 2 and 5 ran in the same window, so
 the agents' time includes theirs): lead 0.3 h wall clock; one author and its design and diff reads. `./x gate` 55 s.
 55 files, +183 / -171 lines, wording only: five test layers, the ISA test target `tests/isa/`.
+Feature 2, in the same window and after it to 2026-11-30 12:10 UTC: one author and its two reads. `./x gate` 44 s. The
+job count `max(1, min(cores / 2, (available memory - the host's share) / 3 GiB))`, each job's test threads capped,
+a 150 s build timeout; the host's share in tools/gate/host.py.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
