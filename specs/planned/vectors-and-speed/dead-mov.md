@@ -1,6 +1,6 @@
 # Feature 11: no dead `mov` before an access
 
-Status: draft, for the human to agree. Milestone: [vectors-and-speed](README.md).
+Status: agreed by the human (2026-11-30); the design read next. Milestone: [vectors-and-speed](README.md).
 
 ## Goal
 Before a load or store, an emitter copies a guest register into `eax` (`mov eax, r32`) that the address's `lea eax,

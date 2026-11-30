@@ -1,6 +1,6 @@
 # Feature 8: spike, the register options measured
 
-Status: draft, for the human to agree. Milestone: [vectors-and-speed](README.md). A spike: throwaway code on a study
+Status: agreed by the human (2026-11-30); the design read next. Milestone: [vectors-and-speed](README.md). A spike: throwaway code on a study
 branch, a report, no product change.
 
 ## Goal

@@ -1,6 +1,6 @@
 # Feature 12: compiling with reused buffers
 
-Status: draft, for the human to agree. Milestone: [vectors-and-speed](README.md).
+Status: agreed by the human (2026-11-30); the design read next. Milestone: [vectors-and-speed](README.md).
 
 ## Goal
 Compiling a block costs about 20 000 host instructions, 20.5 % of a whole run over all 20 benchmarks, and 47 % of

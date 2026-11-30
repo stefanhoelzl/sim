@@ -1,6 +1,6 @@
 # Feature 7: flags stored once before a conditional branch
 
-Status: draft, for the human to agree. Milestone: [vectors-and-speed](README.md).
+Status: agreed by the human (2026-11-30); the design read next. Milestone: [vectors-and-speed](README.md).
 
 ## Goal
 A conditional branch ends its block with two exits, and each stores the flags the host flags register holds, up to
