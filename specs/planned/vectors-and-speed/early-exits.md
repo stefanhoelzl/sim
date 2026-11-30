@@ -65,6 +65,6 @@ Adds the entry charge, the give-back, `Partial`, the records, the stubs, and the
 `ExitReason::Stop`'s doc (block.rs:181), memory-access/concept.md:166-167.
 
 ## Risks
-- A stop costs two `alter`s, each two `mprotect` calls over the whole arena (arena.rs:109-125), so four calls.
+- A stop costs two writes of the arena and the `CPUID` of each entry after them (two-maps.md), no system call.
 - A run resumed inside a block compiles a block keyed there, up to one per instruction of a hot block. The report
   gives the blocks compiled per stop, a stop's cost, and the compile cost with the stubs.

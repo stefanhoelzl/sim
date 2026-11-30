@@ -1,8 +1,8 @@
 # cargo-deny of the simulator's workspace (gate statement 10): a license allowlist, one version per crate, and the
 # advisories policy.
 [graph]
-# The dependency graph is checked for every supported host, not only the build host: x86-64 Linux builds and tests,
-# the five other platforms type-check.
+# The dependency graph is checked for every host the design supports, not only the build host: x86-64 Linux builds and
+# tests; the engine does not compile for the five others until it is ported (two-maps.md, "Public API").
 targets = [
   "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "x86_64-apple-darwin",
   "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "aarch64-pc-windows-msvc",

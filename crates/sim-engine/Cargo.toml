@@ -9,6 +9,8 @@ publish = false
 [dependencies]
 sim.workspace = true
 dynasmrt.workspace = true
+libc.workspace = true
+memmap2.workspace = true
 
 [dev-dependencies]
 # The tests run the Armv8-M ISA on the translator.

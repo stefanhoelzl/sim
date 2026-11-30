@@ -86,8 +86,8 @@ class Context:
         return r
 
     def clock_run(self):
-        """The bench build's CoreMark, as ./x bench runs it. clock_hz counts the kernel's time but not its cycles, and
-        sim's compiling spends 6 to 7 ms in mprotect: 2 % of this window, but most of the gate build's."""
+        """The bench build's CoreMark, as ./x bench runs it. clock_hz counts the kernel's time but not its cycles; the
+        gate build's window is too short for that."""
         return self.run_one("calibration", "sim", "coremark", None)
 
 

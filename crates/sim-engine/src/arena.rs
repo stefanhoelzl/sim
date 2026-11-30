@@ -1,11 +1,10 @@
-//! The arena: one fixed mapping of executable memory (dynasmrt's `ExecutableBuffer`), filled from its start; never
-//! writable and executable at once: each write makes it writable, then executable again (W^X). The stubs stay at its
-//! start; a flush forgets the blocks after them.
+//! The arena: one fixed piece of executable memory ([`CodeMemory`]), filled from its start; no address is ever
+//! writable and executable at once (W^X): the memory is mapped twice, and a write goes through the other map. The
+//! stubs stay at its start; a flush forgets the blocks after them.
 
 use std::io;
 
-use dynasmrt::ExecutableBuffer;
-use dynasmrt::mmap::MutableBuffer;
+use crate::native::CodeMemory;
 
 /// The alignment of each placed piece of code.
 const ALIGN: usize = 16;
@@ -20,9 +19,11 @@ const MAX: usize = 1 << 31;
 /// The executable memory of a translator.
 #[derive(Debug)]
 pub(crate) struct Arena {
-    buffer: ExecutableBuffer,
+    memory: CodeMemory,
     size: usize,
     used: usize,
+    /// The end of the code last placed, before its alignment.
+    end: usize,
     fixed: usize,
 }
 
@@ -38,27 +39,33 @@ impl Arena {
                 "an arena holds at least 1 MiB and less than 2 GiB",
             ));
         }
-        ExecutableBuffer::new(size).map(|buffer| Self {
-            buffer,
+        CodeMemory::new(size).map(|memory| Self {
+            memory,
             size,
             used: 0,
+            end: 0,
             fixed: 0,
         })
     }
 
     /// The host address of the arena's first byte.
     pub(crate) fn base(&self) -> usize {
-        self.buffer.as_ptr().addr()
+        self.memory.base().addr()
     }
 
     /// The host address of the byte at `offset`, with the mapping's provenance.
     pub(crate) fn at(&self, offset: usize) -> *const u8 {
-        self.buffer.as_ptr().wrapping_add(offset)
+        self.memory.base().wrapping_add(offset)
     }
 
     /// The bytes from the arena's start to the end of the code last placed.
     pub(crate) fn code(&self) -> &[u8] {
-        &self.buffer
+        self.memory.code(self.end)
+    }
+
+    /// The memory of the code, which a run enters.
+    pub(crate) const fn memory(&mut self) -> &mut CodeMemory {
+        &mut self.memory
     }
 
     /// The host address the next code goes to.
@@ -74,13 +81,9 @@ impl Arena {
     /// Writes the bytes of `code` at [`Arena::next`], which [`Arena::fits`] them; their offset.
     pub(crate) fn place(&mut self, code: impl ExactSizeIterator<Item = u8>) -> usize {
         let (at, len) = (self.used, code.len());
-        self.alter(|m| {
-            m.set_len(at + len);
-            for (byte, value) in m[at..].iter_mut().zip(code) {
-                *byte = value;
-            }
-        });
-        self.used = (at + len).next_multiple_of(ALIGN);
+        self.memory.write(at, code);
+        self.end = at + len;
+        self.used = self.end.next_multiple_of(ALIGN);
         at
     }
 
@@ -92,7 +95,13 @@ impl Arena {
     pub(crate) fn patch(&mut self, field: usize, target: usize) {
         let rel = target.wrapping_sub(field + 4) as u32;
         let at = field - self.base();
-        self.alter(|m| m[at..at + 4].copy_from_slice(&rel.to_le_bytes()));
+        self.memory.write(at, rel.to_le_bytes().into_iter());
+    }
+
+    /// Whether code was written, or a run started, since the last entry.
+    #[cfg(test)]
+    pub(crate) const fn written(&self) -> bool {
+        self.memory.written()
     }
 
     /// Keeps what the arena holds across flushes: the stubs.
@@ -104,23 +113,36 @@ impl Arena {
     pub(crate) const fn reset(&mut self) {
         self.used = self.fixed;
     }
+}
 
-    /// Runs `write` on the arena made writable and not executable, then makes it executable and not writable.
-    fn alter(&mut self, write: impl FnOnce(&mut MutableBuffer)) {
-        let buffer = core::mem::take(&mut self.buffer);
-        #[expect(
-            clippy::expect_used,
-            reason = "invariant-not-enforced: mprotect-succeeds (a change of the protection of the arena's own \
-                      mapping, which splits no other mapping)"
-        )]
-        let mut writable = buffer.make_mut().expect("the arena becomes writable");
-        write(&mut writable);
-        #[expect(
-            clippy::expect_used,
-            reason = "invariant-not-enforced: mprotect-succeeds (a change of the protection of the arena's own \
-                      mapping, which splits no other mapping)"
-        )]
-        let executable = writable.make_exec().expect("the arena becomes executable");
-        self.buffer = executable;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_sets_the_written_flag() {
+        let mut arena = Arena::new(MIN).unwrap();
+        assert!(!arena.written());
+        arena.place([0xC3].into_iter());
+        assert!(arena.written());
+    }
+
+    #[test]
+    fn a_patch_sets_the_written_flag() {
+        let mut arena = Arena::new(MIN).unwrap();
+        let base = arena.base();
+        arena.patch(base, base + 4);
+        assert!(arena.written());
+    }
+
+    #[test]
+    fn the_code_ends_at_the_last_byte_placed_before_its_alignment() {
+        let mut arena = Arena::new(MIN).unwrap();
+        arena.place([1, 2, 3].into_iter());
+        assert_eq!(arena.code(), [1, 2, 3]);
+        assert_eq!(arena.place([4, 5].into_iter()), ALIGN);
+        assert_eq!(arena.code().len(), ALIGN + 2);
+        assert_eq!(arena.code()[ALIGN..], [4, 5]);
+        assert_eq!(arena.next(), arena.base() + 2 * ALIGN);
     }
 }

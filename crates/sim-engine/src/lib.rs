@@ -364,7 +364,7 @@ impl<I: Translate> Translator<I> {
         }
         context.state = (&raw mut core.state).cast();
         context.space = &raw mut core.address_space;
-        native::enter(entry, context, block);
+        native::enter(self.arena.memory(), entry, context, block);
         self.stats.entries += 1;
         core.budget
             .charge(CycleCount::new(start.abs_diff(self.context.budget)));
@@ -432,11 +432,123 @@ fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
 impl<I: Translate> Translator<I> {
     /// Runs `core` from its pc until its budget is spent at a block boundary, a raise, a breakpoint, or a fault.
     pub fn run(&mut self, core: &mut Core<I>) -> RunEnd {
+        self.arena.memory().arm();
         let stubs = self.stubs(&core.isa);
         let mut out = self.out(core, stubs);
         let entry = self.arena.at(stubs.entry);
         let end = self.run_with(core, &mut out, entry);
         self.out = Some(out);
         end
+    }
+}
+
+/// The `written` flag through a run's steps (specs/planned/vectors-and-speed/two-maps.md, "Tests that decide done").
+#[cfg(test)]
+mod tests {
+    use sim::CycleBudget;
+    use sim::memory::{Access, AddressSpaceBuilder};
+    use sim::time::{CycleAt, Cycles1};
+    use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
+
+    use super::*;
+
+    /// A core at the start of `code` with `cycles` to run, each instruction a cycle.
+    fn core(code: &[u16], cycles: u64) -> Core<Armv8m> {
+        let priority_bits = PriorityBits::Four;
+        let config = Armv8mConfig {
+            priority_bits,
+            dsp: true,
+        };
+        let isa = Armv8m::new(config, |_| Cycles1::ONE).unwrap();
+        let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+        let mut builder = AddressSpaceBuilder::new();
+        builder.region(0, Access::ReadOnly, bytes).unwrap();
+        Core {
+            isa,
+            state: Armv8mState {
+                t: 1,
+                ..Armv8mState::default()
+            },
+            address_space: builder.build(),
+            budget: CycleBudget::new(CycleAt::new(cycles)),
+        }
+    }
+
+    #[test]
+    fn the_stubs_and_a_patch_set_the_written_flag_and_an_entry_clears_it() {
+        // ADDS r0, #1 (T2, §C2.4.5) and B back to it (T2, §C2.4.19).
+        let mut core = core(&[0x3001, 0xE7FD], 1000);
+        let mut translator = Translator::new().unwrap();
+        let stubs = translator.stubs(&core.isa);
+        assert!(translator.arena.written());
+        let mut out = translator.out(&mut core, stubs);
+        let key = core.isa.key(&core.state);
+        let block = translator.block(&core, &mut out, key).unwrap();
+        let entry = translator.arena.at(stubs.entry);
+        // The block's back edge leaves at its first use: its patch writes after the entry.
+        let end = translator.enter(&mut core, &mut out, entry, block);
+        assert_eq!((end, translator.stats.patches), (None, 1));
+        assert!(translator.arena.written());
+        // The chained loop runs to its stop, and nothing writes.
+        let end = translator.enter(&mut core, &mut out, entry, block);
+        assert_eq!(end, Some(RunEnd::BudgetSpent));
+        assert!(!translator.arena.written());
+    }
+
+    #[test]
+    fn a_miss_of_a_cached_block_leaves_the_written_flag_clear() {
+        // BX lr (§C2.4.29) to itself.
+        let mut core = core(&[0x4770], 1000);
+        core.state.lr = 1;
+        let mut translator = Translator::new().unwrap();
+        let stubs = translator.stubs(&core.isa);
+        let mut out = translator.out(&mut core, stubs);
+        let key = core.isa.key(&core.state);
+        let block = translator.block(&core, &mut out, key).unwrap();
+        let entry = translator.arena.at(stubs.entry);
+        let end = translator.enter(&mut core, &mut out, entry, block);
+        assert_eq!((end, translator.stats.misses), (None, 1));
+        assert!(!translator.arena.written());
+        // The next entry of the run follows no write, and the filled table leads it to the stop.
+        let end = translator.enter(&mut core, &mut out, entry, block);
+        assert_eq!(end, Some(RunEnd::BudgetSpent));
+        assert!(!translator.arena.written());
+    }
+
+    #[test]
+    fn a_run_s_start_arms_the_flag_and_its_first_entry_clears_it() {
+        // ADDS r0, #1; B back to it.
+        let mut core = core(&[0x3001, 0xE7FD], 1000);
+        let mut translator = Translator::new().unwrap();
+        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert!(!translator.arena.written());
+        // A run whose budget is spent enters nothing: the flag stays as its start left it.
+        let warm = translator.stats;
+        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(translator.stats, warm);
+        assert!(translator.arena.written());
+        // A run over the warm cache writes nothing: its one entry clears the flag.
+        core.budget.set_deadline(CycleAt::new(10_000));
+        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        let entries = warm.entries + 1;
+        assert_eq!(translator.stats, Stats { entries, ..warm });
+        assert!(!translator.arena.written());
+    }
+
+    /// Within one run: a run's start arms the flag.
+    #[test]
+    fn the_steady_state_leaves_the_written_flag_clear() {
+        // ADDS r0, #1; B back to it.
+        let mut core = core(&[0x3001, 0xE7FD], 1000);
+        let mut translator = Translator::new().unwrap();
+        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        let stats = translator.stats;
+        // Every step of a run before an entry, over a warm cache, but its arming: none writes.
+        let stubs = translator.stubs(&core.isa);
+        let mut out = translator.out(&mut core, stubs);
+        let key = core.isa.key(&core.state);
+        translator.block(&core, &mut out, key).unwrap();
+        assert!(!translator.arena.written());
+        assert_eq!(translator.stats, stats);
     }
 }

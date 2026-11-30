@@ -10,9 +10,10 @@ speed check counts the translator's host instructions with perf on the gate buil
 where they go, the tools are `valgrind --tool=callgrind`, `callgrind_annotate`, and `./x perf`.
 
 ## Steps
-1. Reproduce with instruction counts: run the workload under `valgrind --tool=callgrind
+1. Reproduce with instruction counts: run the workload under `valgrind --tool=callgrind --smc-check=all
    --callgrind-out-file=target/tmp/cg.out <bin> ARGS`, in this tree and in a worktree of the base, and compare the
-   instructions per iteration.
+   instructions per iteration. `--smc-check=all` lets valgrind see the code the translator changes, which lies in a
+   memory file.
 2. Read the deterministic counters the workload reports, where it has any, and compare them with the base. A
    counter jump usually names the cause.
 3. For the call tree and inclusive costs, open the callgrind files with `callgrind_annotate --inclusive=yes <file>`.

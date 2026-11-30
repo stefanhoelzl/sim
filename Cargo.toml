@@ -92,9 +92,12 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 trybuild = "1"
 num-bigint = "0.4"
 allocation-counter = "0.8"
-# The x86-64 assembler of the translator (specs/planned/handler-tier/translator.md): `x86!` wraps its `dynasm!`, and
-# the engine's executable memory is its `ExecutableBuffer`.
+# The x86-64 assembler of the translator (specs/planned/handler-tier/translator.md): `x86!` wraps its `dynasm!`.
 dynasmrt = "=3.2.1"
+# The engine's executable memory: a memfd (libc) mapped twice (memmap2), at the versions dynasmrt brings
+# (specs/planned/vectors-and-speed/two-maps.md; the human, 2026-11-30).
+libc = "=0.2.191"
+memmap2 = "=0.9.12"
 # A block's lists in fixed arrays, without the allocator (specs/planned/vectors-and-speed/compile-buffers.md; the
 # human, 2026-11-30).
 arrayvec = { version = "0.7", default-features = false }

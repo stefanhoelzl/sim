@@ -1,8 +1,9 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1 to 5, 8, 11, and 12 done, feature 6 in
-progress, feature 9's note at its design read; the human decides what changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides
-each design note's public API and architecture choices; there are no standing permissions.
+Status: agreed by the human (2026-11-30); features 1 to 5, 8, and 11 to 13 done, feature 6 in progress, features 9
+and 10 agreed; the human decides what changes from feature 5's report. Builds on
+[handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
+there are no standing permissions.
 
 ## Goal
 The rebuild generates its own ISA vectors, the legacy `l1` tool goes, and the hints get vectors. The translator's
@@ -44,7 +45,7 @@ Done when:
 | 10 | [Spike: blocks across direct branches](longer-blocks.md) (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) || done |
-| 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | |
+| 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -149,6 +150,16 @@ and 12, the reads of 5, 6, 7, 9, and 13, feature 6's bound and the start of its 
 overlapped, so it isn't split: lead 4.2 h wall clock; 22 agents, 8.6 h, of them reviews 0.9 h (10 %; target under
 15 %), in tools 2.5 h (29 %; target under 25 %), feature 8's cycle runs and the gates among them.
 
+Feature 13: one author, its design read (13 findings), a diff read (7 findings, no code defect) and one fix round;
+two human decisions on migrations (FRED's `ERETU` accepted, `SYSRET` closed). `./x gate` 94 s; the branch's earlier
+gate runs: one pass, one coverage failure, one on a dirty tree. `mprotect` calls on the arena, whole run of the
+profile example: CoreMark 1 943, nsichneu 2 741, crc32 207, after it 0 each. System time, medians of two rounds of
+31 runs at load 2.7: CoreMark 15.7 and 15.9 ms to 6.0 and 6.2, nsichneu 23.7 and 22.4 to 7.1 and 8.8, crc32 5.0 and
+5.0 to 4.6 and 4.2; user time unchanged within noise; minor faults +0.1 to +1.0 %. `CPUID` 33 ns, not trapped.
+Callgrind's generated code is unchanged (338 257 098 host instructions). The speed check counts user instructions
+only: CoreMark -0.56 %, the others -0.01 to -0.02 %, no new baseline. Measured before the `CPUID` at each run's
+start, but for the speed check.
+
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
   human, 2026-11-30).
@@ -252,11 +263,12 @@ overlapped, so it isn't split: lead 4.2 h wall clock; 22 agents, 8.6 h, of them 
 - From feature 8's report: neither register variant becomes a feature yet; feature 6's spike adds a variant with
   today's register map and the one-base variant's memory layout, to separate nsichneu's gain from the registers'
   (the human, 2026-11-30).
-- The bench tool's clock run is fixed before `./x bench-reference` runs again (the human, 2026-11-30): it is the gate
-  build's CoreMark, whose window the translator cut to about 6 ms, where it read 1.3 to 1.5 GHz against the stored
-  4.75 GHz (feature 8's report): 994 `mprotect` calls, 6 to 7 ms of kernel time, whose cycles `cycles:u` doesn't count,
-  against 2 ms in user mode; the clock run is now the bench build's CoreMark. `./x bench-reference` calibrated with it, so
-  it would have stored an idle clock that is too low, and its clock check would have rejected nothing.
+- The bench tool's clock run is fixed before `./x bench-reference` runs again (the human, 2026-11-30): it is the
+  gate build's CoreMark, whose window the translator cut to about 6 ms, where it read 1.3 to 1.5 GHz against the
+  stored 4.75 GHz (feature 8's report): 994 `mprotect` calls, 6 to 7 ms of kernel time, whose cycles `cycles:u`
+  doesn't count, against 2 ms in user mode; the clock run is now the bench build's CoreMark. `./x bench-reference`
+  calibrated with it, so it would have stored an idle clock that is too low, and its clock check would have rejected
+  nothing.
 - Feature 9, after its design read: the author drafts the edits of other authors' tests that rely on the late stop,
   each new value derived from the cycle costs, and the lead commits them; the patch rule's test records the jump
   targets' offsets, with no new dependency (the human, 2026-11-30).

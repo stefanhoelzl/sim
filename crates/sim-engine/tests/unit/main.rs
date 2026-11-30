@@ -21,6 +21,7 @@ macro_rules! access {
 mod allocations;
 mod conditions;
 mod edges;
+mod maps;
 
 use core::num::NonZeroUsize;
 use core::ops::Range;
@@ -563,7 +564,7 @@ fn the_code_is_executable_and_never_writable_while_it_runs() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
-    assert_eq!(permissions(code_range(&translator).start), "r-xp");
+    assert_eq!(permissions(code_range(&translator).start), "r-xs");
 }
 
 /// The bytes of this process at the host addresses `range`, read through `/proc/self/mem`, not through the

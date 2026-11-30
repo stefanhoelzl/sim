@@ -12,20 +12,27 @@ call, no address is both writable and executable (principles.md:46-47), the repo
 and system time before and after, and `./x gate` passes.
 
 ## How
-- **The mapping:** one `memfd_create` file (`MFD_CLOEXEC` alone: `MFD_EXEC` fails before Linux 6.3; the read's probe
-  maps it executable; the author cites memfd_create(2)), sized before mapping, mapped shared twice, then closed.
+- **The mapping:** one `memfd_create` file (`MFD_CLOEXEC` alone, from memfd_create(2); that page doesn't document
+  `MFD_EXEC`, whose failure before Linux 6.3 is inferred from its EINVAL for unknown bits; the read's probe maps it
+  executable), sized before mapping, mapped shared twice, then closed.
 - **The unsafe boundary:** a type in native.rs owns both maps and offers `base`, a bounds-checked `write(offset, ..)`,
   and a checked `code(len)`; `Arena` (safe) keeps `used`, `fixed`, the unaligned end of the code, and the policy. Both
   maps are memmap2 `MmapRaw`, which hands out raw pointers only (`Mmap` derefs to a `&[u8]` over the whole map, even
   in `Debug`). `code` is a slice borrowed from `&self`; writes take `&mut self`.
-- **Seeing the changed bytes:** that type holds a `written` flag which every write sets; `native::enter` takes it by
-  `&mut`, runs `CPUID` (leaf 0; `__cpuid` is safe at the pinned rustc) directly before the stub call if the flag is
-  set, and clears it. It runs on every x86-64 host (the human); the report gives its cost.
-  - Intel asks for it where the writing address differs from the fetching one (SDM 325384-086 §13.6, §24.29.1).
-  - AMD's probes of the instruction cache *and of prefetched instructions* use the physical address (24593 rev. 3.23,
-    §7.6.1, p.181, of 2013); the author reads the current revision.
-- **Threads:** `Translator` is neither `Send` nor `Sync` (`Context` holds raw pointers, no `unsafe impl`); a later `Send`
-  re-arms the flag. An OS migration after the `CPUID` returns by `IRET`, which serializes (SDM 3A §10.3).
+- **Seeing the changed bytes:** that type holds a `written` flag which every write and each run's start set;
+  `native::enter` takes it by `&mut`, runs `CPUID` (leaf 0; `__cpuid` is safe at the pinned rustc) directly before the
+  stub call if the flag is set, and clears it. It runs on every x86-64 host (the human); the report gives its cost.
+  - Intel asks for it where the writing address differs from the fetching one (SDM 325462-093, vol. 3A §14.6, vol. 3B
+    §25.29.1); `CPUID` serializes (vol. 3A §11.3).
+  - AMD flushes the lines a store hits and checks the instructions in flight by the physical address, "no special
+    action" by software needed (24593 rev. 3.46, October 2026, §7.6.1, p. 208); `CPUID` serializes (§7.6.4).
+- **Threads:** `Translator` is neither `Send` nor `Sync` (`Context` holds raw pointers, no `unsafe impl`); a later
+  `Send` re-arms the flag. A migration in a system call between runs returns by `SYSRET`, which doesn't serialize, so
+  each run's start arms the flag and its first entry runs the `CPUID` (the human). Within a run, strace on
+  the profile example shows no system call after the first entry, only the `mmap`s of `BlockOut::new` (3 or 4)
+  before the first run's; a buffer that grew in a compile would be followed by that compile's write, which arms the flag. A
+  migration by an interrupt or a fault returns by `IRET`, which serializes (SDM 325462-093, vol. 3A §11.3), except
+  where FRED returns by `ERETU` ("Risks").
 
 ## Public API
 None. Linux x86-64 only for now (the human): another host fails to compile with a message that names the mapping it
@@ -38,8 +45,8 @@ stays for the stubs, without `ExecutableBuffer` in the arena. The `unsafe` stays
 ## Tests that decide "done"
 - /proc/self/maps: the arena's memfd, by name and inode, has exactly one `r-xs` and one `rw-s` map and none writable
   and executable. (Not every map of the process: valgrind's own are `rwxp`.)
-- The `written` flag: set by a place and by a patch, the stubs' included, cleared by an entry, not set by a steady
-  state. On AMD no other test can fail without the `CPUID`.
+- The `written` flag: set by a place, a patch (the stubs' included), and a run's start, cleared by an entry, not set by
+  a steady state within a run. On AMD no other test can fail without the `CPUID`.
 - A flushed, executed block's address gets a block of different code, which then runs (the existing flush tests reuse
   one program); the chained-jump tests stand.
 - Out-of-bounds writes and `code` lengths are refused.
@@ -61,5 +68,14 @@ deny.toml:4-5, which says the other platforms type-check.
   per-address counts are still the arena's (overhead.py:341's assert), and reports the time it costs.
 - `CPUID` traps in a virtual machine, about a microsecond or more; there the gain may vanish.
 - Each arena page faults once per map; exhausted memory is a SIGBUS at a write; a forked child shares the code.
+- **A migration during a run on a host that returns by `ERETU`** (FRED; accepted by the human): `ERETU` orders
+  instructions as `SYSRET` does, so it doesn't serialize (SDM 325462-093, vol. 3A §8.4.2.4, §8.5.2). Stale code then
+  needs the destination core to have fetched that address before the write, with nothing in the kernel's migration
+  serializing. The risk is the same for both vendors: AMD needs no action on the writing thread, but a serializing
+  instruction on another thread that runs the changed code (24593 rev. 3.46 §7.6.1, "Cross-Modifying Code").
+- Sizing the memory file under an RLIMIT_FSIZE below the arena's size delivers SIGXFSZ, which ends the process
+  by default (setrlimit(2)): the default arena's 64 MiB count against it.
+- `vm.memfd_noexec=2` rejects the `memfd_create` call (Linux 7.2, userspace-api/mfd_noexec.rst); the error names the
+  memory file.
 - SELinux or a seccomp filter may refuse the executable map; the error names the mapping.
 - A stray write into the writable map changes code; today it would fault.

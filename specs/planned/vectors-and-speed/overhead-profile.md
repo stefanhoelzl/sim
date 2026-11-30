@@ -25,12 +25,12 @@ whole run and for the bench window the speed check counts (between BKPT #1 and #
   window by callgrind's `--toggle-collect` on an `#[inline(never)]` function that runs between the triggers.
 - **The split by phase:** callgrind's self cost per function; inclusive cost only at calls that can't be inlined
   (`slow_load`, `slow_store`, `<Armv8m as Translate>::translate`, `cpu_only`). The generated code and the stubs show
-  as anonymous addresses in the arena.
-- **Inside the generated code:** callgrind's per-address counts (`--dump-instr=yes`; valgrind's default
-  `--smc-check=all-non-file` covers the anonymous arena) give how often each host instruction ran. The block map
-  gives each block's range, guest pc, and code bytes; a disassembly classifies each host instruction by its operands
-  (`setcc [r14 + flag]`, `[r14 + register field]`, `[r15 + budget]` with `js`, ...), the example writing the fields'
-  offsets with `offset_of!` so the script hard-codes none.
+  as addresses without a symbol in the arena.
+- **Inside the generated code:** callgrind's per-address counts (`--dump-instr=yes`; `--smc-check=all`, since
+  valgrind's default `all-non-file` ignores changed code in the arena, a memory file) give how often each host
+  instruction ran. The block map gives each block's range, guest pc, and code bytes; a disassembly classifies each
+  host instruction by its operands (`setcc [r14 + flag]`, `[r14 + register field]`, `[r15 + budget]` with `js`, ...),
+  the example writing the fields' offsets with `offset_of!` so the script hard-codes none.
 - **No flush:** a flush reuses arena addresses, merging two blocks' counts; the example fails a run whose
   `stats().flushes` isn't 0.
 

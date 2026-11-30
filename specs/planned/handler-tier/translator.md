@@ -12,9 +12,10 @@ of them run in lockstep with today's interpreter (state, memory, and cycles), an
 give the same final state. `CortexM` keeps running the interpreter until feature 5.
 
 ## Where things live
-- **`sim-engine` (new), generic:** executable memory (dynasmrt's `ExecutableBuffer`, written and made executable
-  with its W^X `alter`; no port, one implementation), the block cache, chaining, the entry and exit stubs' frame, the
-  budget, the slow-path call ABI, and the only `unsafe` (one private module). It knows no Arm instruction.
+- **`sim-engine` (new), generic:** executable memory (one memory file mapped twice, to write and to run, so no
+  address is both; [two-maps.md](../vectors-and-speed/two-maps.md); no port, one implementation), the block cache,
+  chaining, the entry and exit stubs' frame, the budget, the slow-path call ABI, and the only `unsafe` (one private
+  module). It knows no Arm instruction.
 - **`sim-isa-armv8m`, Arm-specific:** the `Emitter` (the register map, the flag tracking, conditions, IT), the block
   code (what feature 1's `step` did), the emitters, and the effects; crate-private, since only this crate writes
   against them.
@@ -123,7 +124,7 @@ slots.
   call (cold path only) saves the caller-saved mapped registers (rsi, rdi, r8-r11 hold R0-R5), calls an
   `unsafe extern "C"` function (its `# Safety` the context it is entered with) that can't unwind, stores a fault in
   the context, and jumps to the fault exit.
-- **Chaining:** a direct exit is a `jmp` patched to its target at first use, inside one `alter` per patch; an
+- **Chaining:** a direct exit is a `jmp` patched to its target at first use, by one write of its displacement; an
   indirect exit probes a direct-mapped table in the context and exits to Rust on a miss. The arena is fixed, of 1 MiB
   to below 2 GiB, so a rel32 reaches across it and any block fits; a full arena flushes the cache.
 
@@ -153,11 +154,6 @@ slots.
 - The flags' store before every memory access; a flag-preserving check is a later measurement.
 
 ## Invariants not enforced by types
-- **`mprotect-succeeds`** (`sim-engine` arena.rs, `Arena::alter`): changing the protection of the arena's own
-  mapping, writable for a write and then executable again, succeeds. No type carries it: it is the host's
-  `mprotect` on a mapping the arena owns, which splits no other mapping, and the run has no error channel for a host
-  failure. Exit: none needed while the arena is one mapping. Tests: every engine test writes the arena;
-  `the_code_is_executable_and_never_writable_while_it_runs` reads its protection.
 - **`stub-labels-resolve`** (`sim-engine` lib.rs, `Translator::stubs`): the stubs' code finishes; its one label is
   defined by the stubs themselves. No type carries it: dynasm-rs reports an undefined label only when it finalizes.
   Exit: none needed; the stubs are fixed code. Tests: every engine test writes the stubs at its first run.

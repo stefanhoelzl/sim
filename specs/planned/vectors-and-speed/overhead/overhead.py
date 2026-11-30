@@ -6,7 +6,8 @@
   overhead.py hot OUT BENCHMARK ELF          the ten hottest blocks of the window, guest and host code
 
 `collect` runs valgrind's callgrind twice per benchmark, the whole run and the bench window
-(`--toggle-collect=*profile::window*`), each with `--dump-instr=yes`; each run writes its block map. The files go
+(`--toggle-collect=*profile::window*`), each with `--dump-instr=yes` and `--smc-check=all` (the default ignores changed
+code in a file's map, as the arena's is); each run writes its block map. The files go
 to OUT/<benchmark>.{whole,window}.{cg,map}. `report` and `hot` read them and disassemble the block map's code with
 objdump; the field offsets come from the map (the example's offset_of!), none is written here.
 """
@@ -42,7 +43,7 @@ def collect(profile, elf_dir, out):
     for elf in sorted(pathlib.Path(elf_dir).glob("*.elf")):
         for kind, extra in (("whole", []), ("window", ["--toggle-collect=*profile::window*"])):
             stem = f"{elf.stem}.{kind}"
-            run(["valgrind", "--tool=callgrind", "--dump-instr=yes", *extra,
+            run(["valgrind", "--tool=callgrind", "--smc-check=all", "--dump-instr=yes", *extra,
                  f"--callgrind-out-file={stem}.cg", profile, elf.resolve(), f"{stem}.map"], cwd=out)
         print(elf.stem, flush=True)
 
