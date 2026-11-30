@@ -38,6 +38,14 @@ the human accepts them, and `./x gate` passes.
   access, an exit, or an IT-block instruction, so at 5.2 % of the compiled boundaries they are nowhere. There the
   engine stops at j, the last boundary before k whose flags are right, and runs the instructions j to k-1 as a block
   of their own, compiled for this stop and not kept: at a block's end every flag is live.
+- **Resuming inside a block** (the human): the first entry of a run, where no block starts at its key, looks for a
+  cached block that holds the pc: it checks whether a block starts at each halfword back to 190 bytes before it,
+  nearest first, and whether its records have the pc with the key's ITSTATE. It then loads the host flags to match
+  the tracker's places at that boundary, charges `max - c_k` (with the patch of a later boundary if the deadline
+  falls inside again), and enters at the code offset. Where a flag's place is a constant the state contradicts (a
+  debugger changed it), it compiles as before. Flags nobody computed at k need no care: the code after k overwrites
+  them unread. A branch inside a run always compiles its target, since a chained jump can't load flags or charge the
+  rest.
 - **Boundary records** (code offset, cycles, pc, ITSTATE, the flags' places, j) live in one store of the engine,
   reserved up front and cleared on a flush, so compiling still allocates nothing; or they are rebuilt when a stop
   needs them, if the author's measurement shows that is cheaper overall.
@@ -63,6 +71,9 @@ interface: `BlockOut` takes `max` and the boundary records, the ISA turns the sa
   chained block: pc, state, memory, and cycles equal a `with_block_cap(1)` run to the same deadline.
 - The slicing property compares each cut's pc and time with the cap-1 run; "now >= deadline" alone passes a late stop.
 - After a patched run the block's bytes equal the unpatched code, and it chains as before.
+- A stop and a resume at every boundary of the blocks above (stale flags, IT, constants, inverted carry) equal the cap-1
+  run, as do a resume after the state, a constant flag, or the ITSTATE changed, after an exception entry and return, after
+  a flush, and at a pc inside two overlapping blocks; a resumed run compiles nothing and allocates nothing.
 - The two invariants' tests; the ISA vectors, stored cycles, and no-allocation tests unchanged.
 - **Other authors' tests** that rely on the late stop: `first_block` (runs/mod.rs:124-127, 66 call sites),
   sim-engine tests/unit/main.rs:177-191, the doc examples (sim-engine lib.rs:27-36, sim-isa-armv8m lib.rs:16-24). The
@@ -77,6 +88,6 @@ memory-access/concept.md:166-167.
 
 ## Risks
 - A stop costs two writes of the arena and the `CPUID` of each entry after them (two-maps.md), no system call.
-- A run resumed inside a block compiles a block keyed there, up to one per instruction of a hot block. The report
-  gives the blocks compiled per stop, a stop's measured cost (against compiling a block, the cut copy's cost), and the
-  compile cost with the records.
+- Finding the block costs at most 95 lookups, estimated under 2 000 instructions against about 12 000 for compiling one.
+  The report gives the blocks compiled per stop, a stop's and a resume's measured cost, and the compile cost with the
+  records.

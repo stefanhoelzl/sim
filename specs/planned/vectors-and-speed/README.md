@@ -297,3 +297,6 @@ start, but for the speed check.
   stubs; a patched jump goes to one stop routine that saves the host flags, Rust finishes the stop from the boundary's
   record, and where liveness dropped the flags the missing instructions run as a block compiled for that stop; this
   replaces the stub that runs them again (the human, 2026-11-30).
+- Feature 9: the first entry of a run reuses the cached block whose boundary is the pc, loading the host flags to match;
+  only a branch inside a run compiles its target (the human, 2026-11-30). The design read's claim that a block can't be
+  entered in its middle was wrong.
