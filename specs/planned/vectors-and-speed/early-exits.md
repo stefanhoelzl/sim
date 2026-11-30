@@ -1,64 +1,70 @@
 # Feature 9: early exits by patching
 
-Status: agreed by the human (2026-11-30). Milestone: [vectors-and-speed](README.md). Backlog: `A-exact-event-stops`.
+Status: agreed by the human (2026-11-30); the design read's eleven findings folded in, its two questions decided by
+the human; open: whether a spike compares patching with a cut copy before the author starts. Milestone:
+[vectors-and-speed](README.md). Backlog: `A-exact-event-stops`.
 
 ## Goal
-Today every exit checks the budget (`mov ecx, cycles ; sub QWORD [r15 + budget], rcx ; js stop`, block.rs:404-411,
-424-434), 8.8 % of the generated code in the bench window (overhead/README.md:115), and a run stops at the first
-block boundary at or after its deadline, up to 48 instructions late (translator.md, "The block code and
-exactness"). The human's design (the milestone's Decisions): a block checks the budget once at its entry against its
-most expensive path; where the deadline falls inside the block, the engine patches a `jmp` at the boundary where it
-falls to that boundary's exit stub, so the run stops exactly there. Done when a run stops at the instruction boundary
-where its deadline falls, the exits check no budget, the speed check's counts drop, and `./x gate` passes.
+Today every exit checks the budget (`mov ecx, cycles ; sub QWORD [r15 + budget], rcx ; js stop`, block.rs `charge`,
+`exit_direct`), 8.8 % of the generated code in the bench window (overhead/README.md:115), and a run stops at the first
+block boundary at or after its deadline, up to 48 instructions late (translator.md:92-95). The human's design (the
+milestone's Decisions): a block checks the budget once at its entry against its most expensive path; where the
+deadline falls inside it, the engine patches a `jmp` to that boundary's exit stub. Done when a run stops at the first
+instruction boundary at or after its deadline, the exits check no budget, cycles and the speed check's counts drop or
+the human accepts them, and `./x gate` passes.
 
 ## How
-- **The block's costs:** every instruction charges a fixed cost, and a taken branch or a pc write the refill on top
-  (costs.rs:7), so the cycles up to each boundary on the block's straight path and the cost of each exit are known
-  when the block is compiled. `BlockOut` keeps, per block, each boundary's code offset and cycles, in Rust beside the
-  cache entry, not in the code.
-- **The entry:** `sub QWORD [r15 + budget], max ; js partial`, `max` the most expensive exit's cycles: the block is
-  charged its worst case up front. An exit that costs less gives the rest back (`add QWORD [r15 + budget], max -
-  cost`, one instruction, none on the most expensive exit). The exits lose their check: inside a block that fits, the
-  budget can't run out.
-- **`partial`** (cold): gives `max` back and leaves to the engine with a reason `Partial`.
-- **The engine on `Partial`:** finds the boundary k where the deadline falls (the first whose cycles reach it), writes
-  a 5-byte `jmp` to stub k over the code at boundary k (one `alter`), enters the block with the budget check skipped,
-  and on the exit restores the bytes (a second `alter`). A run that ends there ends `BudgetSpent`, exactly at k.
-- **Stub k** (cold, one per boundary, in the block's code): stores the flags the tracker holds in EFLAGS at k, the
-  ITSTATE and pc of instruction k, charges the cycles up to k, and leaves with `Stop`.
-- **Where a patch fits:** a `jmp rel32` overwrites 5 bytes. Where the code from boundary k to the next byte any jump
-  lands on (an IT skip, a cold path's return) is shorter, the emitter pads boundary k with a multi-byte `nop` to 5
-  bytes. The report counts the pads written and executed.
-- **One cheaper charge on the way:** the charge loses its `mov ecx`, since `sub QWORD [mem], imm32` takes the
-  cycles directly.
+- **Costs** are static (the read confirmed it): a failed condition costs its class, a taken branch the refill on top
+  (costs.rs:10-11), and only faults leave before the last instruction.
+- **`max`,** the most expensive exit's cycles with the cold raises (memory.rs:345, emitter.rs:517), is computed by the
+  ISA from the formed items before it emits (mod.rs:330-348) and passed to `BlockOut`. That no exit costs more is an
+  invariant with an entry and a test over every instance. Its type holds at most `i32::MAX`, since `sub QWORD [m],
+  imm32` sign-extends.
+- **The entry:** `sub QWORD [r15 + budget], max ; js partial`. An exit that costs less gives back `max - cost` (one
+  `add`); a fault gives back `max` less the cycles before it.
+- **`partial`** (cold) gives `max` back and leaves with `ExitReason::Partial`; a `#[cold]` function handles it
+  (FAILED_APPROACHES.md:282-284). A budget already spent stops with no patch. Where no boundary reaches the deadline
+  (it falls in the last instruction or the refill), the engine enters past the check without a patch.
+- **The patched run:** the engine charges `max`, writes a 5-byte `jmp` to stub k at the first boundary whose cycles
+  reach the deadline, enters past the check, and restores the bytes at the exit. Stub k gives back `max - c_k` like
+  any exit.
+- **Stub k** stores the flags the tracker holds in EFLAGS at k, always the ITSTATE (`it_word` can be unknown after a
+  join, emitter.rs:584-596), and the pc. The ISA writes it, from a snapshot of the tracker taken as each instruction
+  begins (`Emitter::begin`, emitter.rs:189).
+- **Boundary records** (code offset, cycles, stub) live in one store of the engine, reserved up front and cleared on a
+  flush, so compiling still allocates nothing.
+- **The patch is safe without pads:** no jump lands inside (b_k, b_k + 5): an IT skip lands on the next boundary, a
+  cold path returns inside its own instruction, and every jump to a label is a rel32 of 5 bytes or more. An invariant
+  with an entry; its test compares the jump targets' offsets, recorded by a test seam, with the boundaries (no x86
+  decoder, the human).
 
 ## Expected gain
-Per executed block, today 3 instructions per exit; after, 2 at the entry and 0 or 1 at the exit, plus any executed
-pads. On a block with one exit taken that is 3 against 2 or 3: at most a third of the 8.8 %, about 3 % of the
-generated code, less the pads. The main gain is exactness, which firmware with interrupts can observe, and which
-feature 10's longer blocks need.
+At most 2.9 % of the generated code's instructions (3 per executed exit become 2 at the entry and 0 or 1 at the exit).
+The give-back is a second read-modify-write of the budget word, a dependency through memory across blocks, so fewer
+instructions may not be fewer cycles (FAILED_APPROACHES.md:387-390): cycles are measured A/B too. The main gain is
+exactness.
 
 ## Public API
-`Translator::run`'s doc (sim-engine/src/lib.rs:433, "until its budget is spent at a block boundary") becomes "at the
-instruction boundary where its deadline falls"; `RunEnd` and the signatures stay. The crate interface `BlockOut`
-gains the boundaries' records and the entry check; `ExitReason` gains `Partial`.
+`Translator::run`'s doc says "at the first instruction boundary at or after its deadline"; the signatures stay. Crate
+interface: `BlockOut` takes `max` and the boundary records, the ISA writes the stubs, `ExitReason` gains `Partial`.
 
 ## Tests that decide "done"
-- A run with a deadline at each boundary of blocks of the cap, an IT block, a block with a slow access, and a chained
-  block stops exactly there, its state, memory, and cycles equal to stepping one instruction at a time.
-- The slicing property (props) with deadlines at every instruction, not only at block boundaries.
-- After a patched run, the block's bytes equal the unpatched code; the next full run of it chains as before.
-- Every boundary of every emitter's code has 5 bytes before the next jump target (a byte test over the instances).
-- The ISA vectors, the benchmarks' stored cycles, and slicing unchanged; the speed check's counts lower.
+- A deadline at each boundary of blocks of the cap, an IT block, a block with a slow access or a fault, a NOP, and a
+  chained block: pc, state, memory, and cycles equal a `with_block_cap(1)` run to the same deadline.
+- The slicing property compares each cut's pc and time with the cap-1 run; "now >= deadline" alone passes a late stop.
+- After a patched run the block's bytes equal the unpatched code, and it chains as before.
+- The two invariants' tests; the ISA vectors, stored cycles, and no-allocation tests unchanged.
+- **Other authors' tests** that rely on the late stop: `first_block` (runs/mod.rs:124-127, 66 call sites),
+  sim-engine tests/unit/main.rs:177-191, the doc examples (sim-engine lib.rs:27-36, sim-isa-armv8m lib.rs:16-24). The
+  author drafts them uncommitted, each new value derived from the cycle costs; the lead commits them, and the diff
+  read checks each value (the human, 2026-11-30).
 
 ## Mechanisms
-- Adds: the entry charge, the give-back, `partial` and `ExitReason::Partial`, the boundary records, the stubs, the
-  pads, the patch and restore.
-- Replaces: the per-exit check and `Cold::Stop`/`Cold::StopAt` (block.rs:468-473).
+Adds the entry charge, the give-back, `Partial`, the records, the stubs, and the patch; replaces the per-exit check,
+`Cold::Stop`, and `Cold::StopAt` (block.rs:326-330, 537-544). Texts that follow: translator.md:92-95 and :113-114,
+`ExitReason::Stop`'s doc (block.rs:181), memory-access/concept.md:166-167.
 
 ## Risks
-- A stop inside a block costs two `alter`s (`mprotect` calls). Runs stop at each event once peripherals exist; the
-  report measures a stop's cost against compiling a cut copy (the backlog's other option).
-- An instruction that writes no code (NOP) shares its code offset with the next boundary; the engine patches that
-  offset with the stub of the boundary k it computed, so the stop is still exact. A test covers it.
-- The stubs grow each block's cold code; the report gives the compile cost per block.
+- A stop costs two `alter`s, each two `mprotect` calls over the whole arena (arena.rs:109-125), so four calls.
+- A run resumed inside a block compiles a block keyed there, up to one per instruction of a hot block. The report
+  gives the blocks compiled per stop, a stop's cost, and the compile cost with the stubs.
