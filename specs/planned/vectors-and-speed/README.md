@@ -304,3 +304,5 @@ start, but for the speed check.
   human, 2026-11-30).
 - Feature 9's branch also reserves the assembler's room for local labels, which feature 12 left at 0, as a commit of
   its own (the human, 2026-11-30).
+- The four rules tests of sim-vectors reuse a translator (the author drafts, the lead commits), and after feature 9 the
+  engine stops filling its 64 KiB table twice at a translator's start (the human, 2026-11-30).
