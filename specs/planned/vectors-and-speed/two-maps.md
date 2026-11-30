@@ -1,60 +1,63 @@
 # Feature 13: the arena mapped twice, no `mprotect`
 
-Status: agreed by the human (2026-11-30), who chose two maps over memory writable and executable at once. Built before
-feature 9. Milestone: [vectors-and-speed](README.md).
+Status: agreed by the human (2026-11-30), who chose two maps over memory writable and executable at once; the design
+read's thirteen findings folded in. Built before feature 9. Milestone: [vectors-and-speed](README.md).
 
 ## Goal
-Every write to the arena (a placed block, a chained jump) is two `mprotect` calls over the whole arena, 64 MiB by
-default (`Arena::alter`, sim-engine arena.rs; lib.rs:59); a stop of feature 9 would be four. Feature 5's profile
-counts user instructions only, so their cost isn't known; strace on the profile example (study/byte-reads, 2026-11-30)
-counts 1 955 calls on the arena for CoreMark's whole run, 2 753 for nsichneu, 219 for crc32, and no other system call
-but those of start and end. Done when the engine makes no system call to write code, no
-address is both writable and executable (principles.md:46-47), the report gives the calls and the CPU time (user and
-system) before and after, and `./x gate` passes.
+Every write to the arena (a placed block, a chained jump) is two `mprotect` calls over the whole arena (`Arena::alter`,
+sim-engine arena.rs). strace on the profile example (study/byte-reads) counts 1 955 of them in CoreMark's whole run,
+2 753 in nsichneu's, 219 in crc32's, and no other system call but those of start and end; in CoreMark's window 994
+cost 6 to 7 ms against 2 ms of user time (the clock fix, e1037e705, under load). Done when writing code makes no system
+call, no address is both writable and executable (principles.md:46-47), the report gives calls, page faults, and user
+and system time before and after, and `./x gate` passes.
 
 ## How
-- **The mapping:** one anonymous file (`memfd_create`), mapped shared twice: writable and not executable, and
-  executable and not writable. Both last as long as the arena. Addresses the engine uses (`base`, `at`, `next`, jump
-  targets) are the executable map's; `place` and `patch` write at the same offset in the writable map.
-- **Seeing the changed bytes** (one thread writes and runs):
-  - AMD finds them by the physical address, "to avoid potential aliasing problems" (24593 rev. 3.23 §7.6.1, p.181);
-    nothing more is needed.
-  - Intel asks for a serializing instruction when the writing address differs from the fetching one (SDM vol. 3A,
-    "Self-Modifying Code", read second-hand; the author reads it in the manual and cites it).
-  - So the engine runs `CPUID`, serializing on both, once before entering generated code if code was written since
-    the last entry. `MFENCE` serializes on AMD only. The report gives its cost.
-- **A translator that moves to another thread** is serialized by the move only if the synchronization says so; the
-  author checks whether `Translator` is `Send` and states why the rule above covers it.
-- **References:** no Rust reference to the executable map lives across a write through the other one; `code()` hands
-  out a copy, or a slice borrowed from `&self` while writes need `&mut self`. The SAFETY text says so.
+- **The mapping:** one `memfd_create` file (`MFD_CLOEXEC` alone: `MFD_EXEC` fails before Linux 6.3; the read's probe
+  maps it executable; the author cites memfd_create(2)), sized before mapping, mapped shared twice, then closed.
+- **The unsafe boundary:** a type in native.rs owns both maps and offers `base`, a bounds-checked `write(offset, ..)`,
+  and a checked `code(len)`; `Arena` (safe) keeps `used`, `fixed`, the unaligned end of the code, and the policy. Both
+  maps are memmap2 `MmapRaw`, which hands out raw pointers only (`Mmap` derefs to a `&[u8]` over the whole map, even
+  in `Debug`). `code` is a slice borrowed from `&self`; writes take `&mut self`.
+- **Seeing the changed bytes:** that type holds a `written` flag which every write sets; `native::enter` takes it by
+  `&mut`, runs `CPUID` (leaf 0; `__cpuid` is safe at the pinned rustc) directly before the stub call if the flag is
+  set, and clears it.
+  - Intel asks for it where the writing address differs from the fetching one (SDM 325384-086 §13.6, §24.29.1).
+  - AMD's probes of the instruction cache *and of prefetched instructions* use the physical address (24593 rev. 3.23,
+    §7.6.1, p.181, of 2013); the author reads the current revision. `CPUID` runs on both (the human).
+- **Threads:** `Translator` is neither `Send` nor `Sync` (`Context` holds raw pointers, no `unsafe impl`); a later `Send`
+  re-arms the flag. An OS migration after the `CPUID` returns by `IRET`, which serializes (SDM 3A §10.3).
 
 ## Public API
-None. `Translator::new`'s error is still the mapping's. Other hosts (macOS, Windows, arm64) need their own mapping when
-the engine is ported; arm64 also needs cache maintenance after a write.
+None. Other hosts need their own mapping at the port; arm64 also cache maintenance after a write.
 
 ## Dependencies (the human)
-`libc` and `memmap2` become direct dependencies of sim-engine; both are in Cargo.lock through dynasmrt, so no new crate
-enters the build. dynasmrt's `ExecutableBuffer` goes from the arena. The `unsafe` (the memfd, the two maps, the write)
-stays in the one private module (native.rs; coding-guidelines.md, "unsafe").
+`libc` and `memmap2`, pinned in `[workspace.dependencies]` at the versions dynasmrt brings (no new crate); dynasmrt
+stays for the stubs, without `ExecutableBuffer` in the arena. The `unsafe` stays in native.rs.
 
 ## Tests that decide "done"
-- /proc/self/maps: the arena's two maps are `r-xs` and `rw-s`, and no map of the process is writable and executable.
-- A block placed over a flushed, executed one runs the new code; a chained jump patched after it ran goes to its
-  target. Each fails if the write goes to the wrong offset.
-- A run compiles and chains with no `mprotect` (counted as the engine's calls by a seam, or by `perf trace` in the
-  report where no seam is honest).
-- Every engine test, the ISA vectors, the stored cycles, and the no-allocation tests unchanged.
-- **Other authors' test:** `the_code_is_executable_and_never_writable_while_it_runs` (sim-engine tests/unit/main.rs:562)
-  expects `r-xp`; a shared map reads `r-xs`. The author drafts the edit, the lead commits it.
-- Sanitizer: the engine's tests under valgrind, as for native.rs.
+- /proc/self/maps: the arena's memfd, by name and inode, has exactly one `r-xs` and one `rw-s` map and none writable
+  and executable. (Not every map of the process: valgrind's own are `rwxp`.)
+- The `written` flag: set by a place and by a patch, the stubs' included, cleared by an entry, not set by a steady
+  state. On AMD no other test can fail without the `CPUID`.
+- A flushed, executed block's address gets a block of different code, which then runs (the existing flush tests reuse
+  one program); the chained-jump tests stand.
+- Out-of-bounds writes and `code` lengths are refused.
+- Every engine test, the ISA vectors, stored cycles, and no-allocation tests unchanged, but for
+  `the_code_is_executable_and_never_writable_while_it_runs` (tests/unit/main.rs:562), `r-xp` becoming `r-xs`: the
+  author drafts it, the lead commits it (the human).
+- Sanitizer: the engine's tests under valgrind's memcheck with `--smc-check=all`.
+- No test counts `mprotect`: a counter of calls the code doesn't hold can't fail. The report repeats the strace runs.
 
 ## Mechanisms
-Replaces `Arena::alter` and its two `expect`s; deletes the invariant `mprotect-succeeds` (translator.md:156).
+Replaces `Arena::alter` and its two `expect`s; deletes the invariant `mprotect-succeeds`. Texts that follow:
+translator.md:15-16, :126, :156; Cargo.toml:95-96; the headers of arena.rs and native.rs and `enter`'s SAFETY;
+overhead-profile.md:27-30; early-exits.md (the stop's cost); tools/bench/reference.py's `clock_run` docstring.
 
 ## Risks
-- **The profile:** valgrind's default `--smc-check=all-non-file` ignores code changed in a file-backed map, which a
-  memfd is, and overhead.py finds the generated code as anonymous addresses. overhead.py and the
-  profile-performance skill pass `--smc-check=all` (the engine's memcheck runs already do), or callgrind runs old
-  code silently; the report gives what it costs in time.
-- A host may refuse an executable memfd (`vm.memfd_noexec`, SELinux policies); the error names the mapping.
-- A stray write into the writable map changes code; today it would fault. The map is private to the module.
+- **The profile:** valgrind's default `--smc-check=all-non-file` ignores changed code in a file-backed map, so
+  overhead.py:45 and the profile-performance skill pass `--smc-check=all`; the author checks that callgrind's
+  per-address counts are still the arena's (overhead.py:341's assert), and reports the time it costs.
+- `CPUID` traps in a virtual machine, about a microsecond or more; there the gain may vanish.
+- Each arena page faults once per map; exhausted memory is a SIGBUS at a write; a forked child shares the code.
+- SELinux or a seccomp filter may refuse the executable map; the error names the mapping.
+- A stray write into the writable map changes code; today it would fault.
