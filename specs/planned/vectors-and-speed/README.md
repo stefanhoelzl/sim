@@ -1,11 +1,11 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); feature 1 next. Builds on [handler-tier](../handler-tier/README.md). The human decides each
-design note's public API and architecture choices; there are no standing permissions.
+Status: agreed by the human (2026-11-30); feature 1 next. Builds on [handler-tier](../handler-tier/README.md). The human
+decides each design note's public API and architecture choices; there are no standing permissions.
 
 ## Goal
 The rebuild generates its own ISA vectors, the legacy `l1` tool goes, and the hints get vectors. The translator's
-overhead beyond the spike is measured and, where a measurement shows a cause, reduced. The test layers get names.
+overhead beyond the spike is profiled, and the human decides what changes. The test layers get names.
 
 Done when:
 - the test layers are named unit tests, ISA tests, model tests, firmware tests, and system tests in every live file
@@ -20,8 +20,8 @@ Done when:
   included; `WITHOUT_VECTORS` keeps only an instruction whose effect neither oracle can observe, each with its reason,
   agreed by the human, and its unit tests;
 - the translator's host instructions per guest cycle are profiled, split into process start and ELF load, compiles,
-  flag stores, clobbering scopes, and register reloads, and each cause the profile shows is either reduced or
-  recorded with its numbers;
+  flag stores, clobbering scopes, and register reloads; the profile, with each cause and its numbers, goes to the
+  human, who decides what changes, each change a feature of its own;
 - `Armv8mState`'s fields have the narrowest type that accepts every value the generated code writes, where the speed
   check shows it pays;
 - `./x mutants` derives its job count from the machine;
@@ -34,10 +34,11 @@ Done when:
 | 2 | The mutation run's job count from the machine | `A-mutants-jobs` | |
 | 3 | The rebuild's vector generator, every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
-| 5 | The translator's overhead, profiled and reduced | `A-translator-overhead` | |
+| 5 | The translator's overhead, profiled (no change) | `A-translator-overhead` | |
 | 6 | Typed fields of the core state | `A-state-field-types` | |
 
-Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter.
+Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
+human decides any change the profile suggests.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
@@ -55,3 +56,4 @@ Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profil
   (the human, 2026-11-30).
 - Other authors' tests whose names or comments the rename changes: the author drafts the edits uncommitted, the lead
   commits them, and the diff read checks that only names and comments changed (the human, 2026-11-30).
+- Feature 5 only profiles; the human decides what changes from its report (2026-11-30).
