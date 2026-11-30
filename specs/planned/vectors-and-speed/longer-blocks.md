@@ -1,7 +1,7 @@
 # Feature 10: spike, blocks across direct branches
 
-Status: agreed by the human (2026-11-30); the design read's eleven findings folded in, its three questions
-decided by the human. Milestone: [vectors-and-speed](README.md). After features 9 and 13. A spike: a bound first, then throwaway
+Status: agreed by the human (2026-11-30); the design read's eleven findings folded in, its three questions decided by
+the human. Milestone: [vectors-and-speed](README.md). After features 9 and 13. A spike: a bound first, then throwaway
 code on a study branch and a report; the human decides after each.
 
 ## Goal
@@ -13,9 +13,9 @@ stores reachable), and liveness through an inlined B also removes flag *computat
 goes, in instructions and cycles, for which loop rule, at what compile cost.
 
 ## First: the bound, before any code
-After feature 9 is in, so that it counts the real budget code (the human). overhead.py's classifier is updated to feature 9's code first (its budget, exit, and look-ahead patterns no longer
-match) and takes the exits' kinds from the ELF. Then, forming the new blocks from today's actual heads with edges
-taken as independent, plus a best case:
+After feature 9 is in, so that it counts the real budget code (the human). overhead.py's classifier is updated to
+feature 9's code first (its budget, exit, and look-ahead patterns no longer match) and takes the exits' kinds from the
+ELF. Then, forming the new blocks from today's actual heads with edges taken as independent, plus a best case:
 - each executed exit by kind (B, BL, conditional taken or not, CBZ, the cap, indirect), and how often a static guess
   (backward taken, forward not) is right;
 - each direct edge by what its successor does first: overwrites the flags, an access, a clobber, an exit; only a store
