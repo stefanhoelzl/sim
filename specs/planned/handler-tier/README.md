@@ -1,7 +1,7 @@
 # Milestone: instruction descriptions and the direct x86-64 translator
 
 Status: done (R74, R75, R76, and the [clean cuts](../../process/README.md#principles)): features 1 to 6 and the
-mutation run; redesigned by R76; the lead merges it into `main` once the human approves. Builds on
+mutation run; redesigned by R76; merged into `main` (92377640c). Builds on
 [cortex-m-core](../cortex-m-core/README.md). Evidence: [spikes/direct.md](spikes/direct.md),
 [spikes/descriptions.md](spikes/descriptions.md).
 

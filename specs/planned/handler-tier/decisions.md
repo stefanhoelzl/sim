@@ -4,9 +4,8 @@ R74 to R82, numbered in the project's former sequence. R1 to R73, R79, and R80 a
 `e827e9bc2`; the ones that still hold live in the docs they govern ([process](../../process/README.md#decisions)).
 
 ## Current state (read this first after a compaction)
-- The milestone is done: features 1 to 6 are on re-write, and the mutation run's 18 survivors are all equivalent,
-  each with its sentence in the milestone file. The lead merges it into main once the human approves it (process
-  README, "A milestone").
+- The milestone is done and merged into main (a fast-forward to 92377640c, 2026-11-30, the human approving), with
+  the cortex-m-core milestone before it. Not pushed.
 
 ## Decisions
 - R74 (human, 2026-11-25): one evaluator of the IR. The human wants no two mechanisms that evaluate the IR (an
