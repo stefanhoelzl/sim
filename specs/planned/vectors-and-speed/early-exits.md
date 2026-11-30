@@ -71,9 +71,10 @@ interface: `BlockOut` takes `max` and the boundary records, the ISA turns the sa
   chained block: pc, state, memory, and cycles equal a `with_block_cap(1)` run to the same deadline.
 - The slicing property compares each cut's pc and time with the cap-1 run; "now >= deadline" alone passes a late stop.
 - After a patched run the block's bytes equal the unpatched code, and it chains as before.
-- A stop and a resume at every boundary of the blocks above (stale flags, IT, constants, inverted carry) equal the cap-1
-  run, as do a resume after the state, a constant flag, or the ITSTATE changed, after an exception entry and return, after
-  a flush, and at a pc inside two overlapping blocks; a resumed run compiles nothing and allocates nothing.
+- A stop and a resume at every boundary of the blocks above (stale flags, IT, constants, inverted carry) equal the
+  cap-1 run, as do a resume after the state, a constant flag, or the ITSTATE changed, after an exception entry and
+  return, after a flush, and at a pc inside two overlapping blocks; a resumed run compiles nothing and allocates
+  nothing.
 - The two invariants' tests; the ISA vectors, stored cycles, and no-allocation tests unchanged.
 - **Other authors' tests** that rely on the late stop: `first_block` (runs/mod.rs:124-127, 66 call sites),
   sim-engine tests/unit/main.rs:177-191, the doc examples (sim-engine lib.rs:27-36, sim-isa-armv8m lib.rs:16-24). The
