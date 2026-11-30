@@ -401,7 +401,8 @@ impl From<serde_json::Error> for FormatError {
 #[must_use]
 pub fn changed_runs(before: &[Block], after: &[Block]) -> Vec<Block> {
     let mut out = Vec::new();
-    for (b, a) in before.iter().zip(after) {
+    let changed = |(b, a): &(&Block, &Block)| b.data != a.data;
+    for (b, a) in before.iter().zip(after).filter(changed) {
         let mut run: Option<Block> = None;
         for ((addr, old), new) in (b.addr..).zip(&b.data).zip(&a.data) {
             if old == new {

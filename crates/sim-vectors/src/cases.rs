@@ -3,7 +3,7 @@
 //! the generator's rules let it stand where it's drawn; and the state it starts from: edge-biased operands, the
 //! registers its roles name, ITSTATE, the special registers, and the monitor.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use sim::desc::__private::Encoding;
 use sim::desc::Isa as _;
@@ -259,24 +259,24 @@ fn value(rng: &mut Rng, kind: Kind, width: usize, class: usize) -> (u32, Option<
 /// A word of `rule`'s pattern with its fields in the classes of `row`.
 pub(crate) fn word(rng: &mut Rng, rule: &Rule, row: &[usize]) -> u32 {
     let fields = rule.fields();
-    let mut values = BTreeMap::new();
-    let mut amounts = Vec::new();
-    for ((letter, kind, bits), &class) in fields.iter().zip(row) {
-        let (v, amount) = value(rng, *kind, bits.len(), class);
-        values.insert(*letter, v);
-        if let (Kind::Shift(a), Some(amount)) = (kind, amount) {
-            amounts.push((*a, amount));
+    let (_, _, mut word) = fixed(rule.pattern);
+    let mut shift = None;
+    for (&(_, kind, bits), &class) in fields.iter().zip(row) {
+        let (v, amount) = value(rng, kind, bits.len(), class);
+        if let (Kind::Shift(letter), Some(amount)) = (kind, amount) {
+            shift = Some((letter, amount));
+        }
+        if kind != Kind::Amount {
+            word |= bits.deposit(v);
         }
     }
     // A shift's amount is its, not the amount field's own draw.
-    values.extend(amounts);
-    let (_, _, fixed) = fixed(rule.pattern);
-    fields.iter().fold(fixed, |word, (letter, _, bits)| {
-        let v = values.get(letter).copied().unwrap_or_default();
-        bits.iter().enumerate().fold(word, |word, (k, b)| {
-            word | (v >> (bits.len() - 1 - k) & 1) << b
-        })
-    })
+    for &(letter, _, bits) in &fields {
+        if let Some((_, amount)) = shift.filter(|&(a, _)| a == letter) {
+            word |= bits.deposit(amount);
+        }
+    }
+    word
 }
 
 /// What the tables find for `insn`.

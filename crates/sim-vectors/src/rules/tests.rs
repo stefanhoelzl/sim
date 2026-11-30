@@ -41,6 +41,21 @@ fn a_pattern_gives_its_width_and_its_fixed_bits() {
     );
 }
 
+#[test]
+fn a_split_field_has_its_bits_alone_and_its_value_in_their_order() {
+    let pattern = "11110 i 0 1000 S nnnn 0 iii dddd iiiiiiii";
+    let fields = fields(pattern);
+    let widths: Vec<(char, usize)> = fields.iter().map(|&(c, bits)| (c, bits.len())).collect();
+    assert_eq!(widths, [('i', 12), ('S', 1), ('n', 4), ('d', 4)]);
+    for (letter, v) in [('i', 0x9A3), ('n', 0b1101), ('d', 0b0010)] {
+        let (_, bits) = fields.iter().find(|f| f.0 == letter).unwrap();
+        let f = Fields::new(bits.deposit(v), pattern);
+        assert_eq!(f.get(letter), v, "{letter}");
+        let others = fields.iter().filter(|o| o.0 != letter);
+        assert!(others.into_iter().all(|o| f.get(o.0) == 0), "{letter}");
+    }
+}
+
 /// The instruction and encoding names of the tables, in order.
 fn encodings() -> Vec<(usize, usize, &'static str, &'static str)> {
     Armv8m::INSTRUCTIONS
@@ -104,55 +119,80 @@ const fn skip(case: Unpredictable) -> Resolution {
     }
 }
 
-/// The run of `insn` at `pc` and `at`, its cases resolved by `resolutions`: the end and the state.
-fn run(
-    insn: u32,
-    width: u8,
-    pc: u32,
-    at: At,
-    resolutions: fn(Unpredictable) -> Resolution,
-) -> (RunEnd, Armv8mState) {
-    let mut window = vec![0; 0x2000];
-    let offset = (pc - layout::CODE) as usize;
-    let bytes = Insn::from_word(insn, width == 32).bytes();
-    window[offset..offset + bytes.len()].copy_from_slice(&bytes);
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(layout::CODE, Access::ReadOnly, window)
-        .unwrap();
-    let isa = Armv8m::new(
-        Armv8mConfig {
-            priority_bits: PriorityBits::Four,
-            dsp: true,
-        },
-        |_| Cycles1::ONE,
-    )
-    .unwrap()
-    .with_unpredictable(resolutions);
-    let itstate = match at {
-        At::Outside => 0,
-        At::Left(k) => 1 << (4 - k),
-    };
-    let state = Armv8mState {
-        t: 1,
-        z: 1,
-        itstate,
-        pc,
-        ..Armv8mState::default()
-    };
-    let mut core = Core {
-        isa: sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN).unwrap(),
-        state,
-        address_space: builder.build(),
-        budget: CycleBudget::new(CycleAt::new(1)),
-    };
-    let end = Translator::new().unwrap().run(&mut core);
-    (end, core.state)
+/// The first program's address, the window's start 4 KiB before it.
+const PROGRAMS: u32 = layout::CODE + 0x1000;
+
+/// The window's size: every program's address and 4 KiB on both sides of it.
+const WINDOW: usize = 0x8000;
+
+/// A translator with the one ISA value its blocks are compiled for. It keeps a block by its address and ITSTATE and
+/// never looks at the memory again, so no two of its runs have an address in common.
+struct Machine {
+    isa: Armv8m,
+    translator: Translator<Armv8m>,
 }
 
-/// Whether the translator finds an UNPREDICTABLE case for `insn` at `pc` and `at`.
-fn translator_finds_a_case(insn: u32, width: u8, pc: u32, at: At) -> bool {
-    run(insn, width, pc, at, raise) != run(insn, width, pc, at, skip)
+impl Machine {
+    /// The machine whose cases `resolutions` resolves.
+    fn new(resolutions: fn(Unpredictable) -> Resolution) -> Self {
+        let isa = Armv8m::new(
+            Armv8mConfig {
+                priority_bits: PriorityBits::Four,
+                dsp: true,
+            },
+            |_| Cycles1::ONE,
+        )
+        .unwrap()
+        .with_unpredictable(resolutions);
+        Self {
+            isa: sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN).unwrap(),
+            translator: Translator::new().unwrap(),
+        }
+    }
+
+    /// The run of `insn` at `pc` and `at`, alone in a memory and from a state of its own: the end and the state.
+    fn run(&mut self, insn: u32, width: u8, pc: u32, at: At) -> (RunEnd, Armv8mState) {
+        let mut window = vec![0; WINDOW];
+        let offset = (pc - layout::CODE) as usize;
+        let bytes = Insn::from_word(insn, width == 32).bytes();
+        window[offset..offset + bytes.len()].copy_from_slice(&bytes);
+        let mut builder = AddressSpaceBuilder::new();
+        builder
+            .region(layout::CODE, Access::ReadOnly, window)
+            .unwrap();
+        let itstate = match at {
+            At::Outside => 0,
+            At::Left(k) => 1 << (4 - k),
+        };
+        let state = Armv8mState {
+            t: 1,
+            z: 1,
+            itstate,
+            pc,
+            ..Armv8mState::default()
+        };
+        let mut core = Core {
+            isa: self.isa.clone(),
+            state,
+            address_space: builder.build(),
+            budget: CycleBudget::new(CycleAt::new(1)),
+        };
+        let end = self.translator.run(&mut core);
+        (end, core.state)
+    }
+}
+
+/// The two machines whose runs differ where the translator finds a case.
+struct Machines {
+    raise: Machine,
+    skip: Machine,
+}
+
+impl Machines {
+    /// Whether the translator finds an UNPREDICTABLE case for `insn` at `pc` and `at`.
+    fn find_a_case(&mut self, insn: u32, width: u8, pc: u32, at: At) -> bool {
+        self.raise.run(insn, width, pc, at) != self.skip.run(insn, width, pc, at)
+    }
 }
 
 /// Whether the rule finds one.
@@ -205,14 +245,19 @@ fn the_rules_find_the_translators_cases(at: At) {
     // The words that differ, by encoding and the rule's verdict, with an example.
     let mut differ: std::collections::BTreeMap<String, (usize, String)> =
         std::collections::BTreeMap::new();
-    for (rule, insn, width) in words() {
+    let mut machines = Machines {
+        raise: Machine::new(raise),
+        skip: Machine::new(skip),
+    };
+    // Each word has a word of addresses of its own, which its run at either alignment starts in.
+    for (aligned, (rule, insn, width)) in (PROGRAMS..).step_by(4).zip(words()) {
         let f = Fields::new(insn, rule.pattern);
         if (rule.foreign)(f) {
             continue;
         }
-        for pc in [layout::CODE + 0x1000, layout::CODE + 0x1002] {
+        for pc in [aligned, aligned + 2] {
             let ours = rule_finds_a_case(rule, f, pc, at);
-            if ours != translator_finds_a_case(insn, width, pc, at) {
+            if ours != machines.find_a_case(insn, width, pc, at) {
                 let key = format!("{} {}: rule {ours}", rule.instruction, rule.encoding);
                 let entry = differ
                     .entry(key)

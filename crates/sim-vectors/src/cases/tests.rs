@@ -475,3 +475,26 @@ fn a_list_a_set_of_values_and_an_it_mask_have_their_classes() {
     }
     assert_eq!(value(&mut rng, Kind::Amount, 5, 0).0 >> 5, 0);
 }
+
+/// A word of a shift's rule holds the class's type and amount: none for an even class, 1 to 31 for an odd one; the
+/// amount field's own draw stays out of it.
+#[test]
+fn a_word_holds_its_shifts_type_and_amount() {
+    for (instruction, encoding, kind) in
+        [("ADD (register)", "T3", 'y'), ("MOV (register)", "T2", 'o')]
+    {
+        let rule = crate::rules::rule(instruction, encoding).unwrap();
+        let fields = rule.fields();
+        let shift = fields.iter().position(|f| f.0 == kind).unwrap();
+        for (class, seed) in (0..8).flat_map(|c| (0..64).map(move |s| (c, s))) {
+            let mut row = vec![0; fields.len()];
+            row[shift] = class;
+            let word = super::word(&mut Rng::new(seed), rule, &row);
+            let f = Fields::new(word, rule.pattern);
+            let name = format!("{instruction} class {class} seed {seed}: {word:08x}");
+            assert_eq!(f.get(kind) as usize, class / 2, "{name}");
+            let amount = f.get('i');
+            assert_eq!(amount != 0, class % 2 == 1, "{name}");
+        }
+    }
+}

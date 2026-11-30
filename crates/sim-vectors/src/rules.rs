@@ -32,39 +32,73 @@ impl Fields {
 
     /// The value of the field `name`, 0 if the pattern has none.
     pub(crate) fn get(self, name: char) -> u32 {
-        bits(self.pattern)
-            .filter(|&(_, c)| c == name)
-            .fold(0, |acc, (bit, _)| acc << 1 | (self.word >> bit & 1))
+        let (mut rest, mut value, mut weight) = (self.word, 0, 0);
+        // From the least significant bit, which needs no width.
+        for c in bytes(self.pattern).rev() {
+            if char::from(c) == name {
+                value |= (rest & 1) << weight;
+                weight += 1;
+            }
+            rest >>= 1;
+        }
+        value
     }
+}
+
+/// The characters of `pattern`'s bits, from the most significant.
+fn bytes(pattern: &str) -> impl DoubleEndedIterator<Item = u8> + '_ {
+    pattern.bytes().filter(|&c| c != b' ')
 }
 
 /// The bits of `pattern`: each bit's number and its character, from the most significant.
 fn bits(pattern: &str) -> impl Iterator<Item = (u32, char)> + '_ {
-    let chars: Vec<char> = pattern.chars().filter(|c| !c.is_whitespace()).collect();
-    let width = u32::try_from(chars.len()).unwrap_or(0);
-    (0..width).rev().zip(chars)
+    let width = u32::try_from(bytes(pattern).count()).unwrap_or(0);
+    (0..width).rev().zip(bytes(pattern).map(char::from))
 }
 
 /// The bits of `pattern`: its width (16 or 32), the fixed bits, and their values.
 pub(crate) fn fixed(pattern: &str) -> (u8, u32, u32) {
     let (mut width, mut mask, mut value) = (0, 0, 0);
-    for (bit, c) in bits(pattern) {
+    for c in bytes(pattern) {
         width += 1;
-        if let Some(v) = c.to_digit(2) {
-            mask |= 1 << bit;
-            value |= v << bit;
-        }
+        mask = mask << 1 | u32::from(c == b'0' || c == b'1');
+        value = value << 1 | u32::from(c == b'1');
     }
     (width, mask, value)
 }
 
-/// The fields of `pattern`: each letter, its bits from the most significant.
-pub(crate) fn fields(pattern: &'static str) -> Vec<(char, Vec<u32>)> {
-    let mut out: Vec<(char, Vec<u32>)> = Vec::new();
-    for (bit, c) in bits(pattern).filter(|(_, c)| c.is_ascii_alphabetic()) {
+/// The bits of a field in the word, as a mask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Bits(u32);
+
+impl Bits {
+    /// The number of them.
+    pub(crate) const fn len(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
+    /// The word of the field's value `v`: its bits at these.
+    pub(crate) const fn deposit(self, v: u32) -> u32 {
+        let (mut mask, mut v, mut word) = (self.0, v, 0);
+        while mask != 0 {
+            word |= (v & 1) << mask.trailing_zeros();
+            mask &= mask - 1;
+            v >>= 1;
+        }
+        word
+    }
+}
+
+/// The fields of `pattern`: each letter, in the order of its first bit, with its bits.
+pub(crate) fn fields(pattern: &str) -> Vec<(char, Bits)> {
+    let mut out: Vec<(char, Bits)> = Vec::new();
+    for (bit, c) in bits(pattern) {
+        if !c.is_ascii_alphabetic() {
+            continue;
+        }
         match out.iter_mut().find(|(letter, _)| *letter == c) {
-            Some((_, positions)) => positions.push(bit),
-            None => out.push((c, vec![bit])),
+            Some((_, bits)) => bits.0 |= 1 << bit,
+            None => out.push((c, Bits(1 << bit))),
         }
     }
     out
@@ -288,8 +322,8 @@ impl Rule {
         }
     }
 
-    /// Its fields, each with its kind and width.
-    pub(crate) fn fields(&self) -> Vec<(char, Kind, Vec<u32>)> {
+    /// Its fields, each with its kind and bits.
+    pub(crate) fn fields(&self) -> Vec<(char, Kind, Bits)> {
         fields(self.pattern)
             .into_iter()
             .map(|(c, bits)| (c, Kind::of(c, self.kinds), bits))

@@ -294,11 +294,12 @@ fn windows(rng: &mut Rng, state: &State, insn: Insn) -> Vec<Block> {
     ];
     let mut windows: Vec<Block> = spans
         .iter()
-        .map(|&(addr, len)| Block {
-            addr,
-            data: (0..len / 4)
-                .flat_map(|_| rng.operand().to_le_bytes())
-                .collect(),
+        .map(|&(addr, len)| {
+            let mut data = Vec::with_capacity(len);
+            for _ in 0..len / 4 {
+                data.extend_from_slice(&rng.operand().to_le_bytes());
+            }
+            Block { addr, data }
         })
         .collect();
     let at = (pc - windows[0].addr) as usize;
