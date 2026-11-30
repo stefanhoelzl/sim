@@ -172,3 +172,5 @@ the whole drop is 4.1 %. The speed baseline's host instructions per benchmark, b
   host instructions) at every translator's start (the human, 2026-11-30).
 - Feature 3, after its diff read: the two STREX/STLEX alignment overrides whose vectors start with FAULTMASK 1 (a
   lockup) get replacement cases with FAULTMASK 0; WITHOUT_VECTORS shrinks to WFI and WFE now (the human, 2026-11-30).
+- Feature 12, after its diff read: the block's cold paths are an `arrayvec::ArrayVec`, a new dependency, in place of
+  a hand-written bounded list over an array set to None at every block (the human, 2026-11-30).
