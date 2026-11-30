@@ -1,6 +1,6 @@
 # Feature 10: spike, blocks across direct branches
 
-Status: draft, for the human. Milestone: [vectors-and-speed](README.md). After features 9 and 13. A spike: a bound
+Status: agreed by the human (2026-11-30). Milestone: [vectors-and-speed](README.md). After features 9 and 13. A spike: a bound
 first, then throwaway code on a study branch and a report; the human decides after each.
 
 ## Goal
