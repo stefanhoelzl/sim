@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1 to 5, 8, and 11 to 13 done, feature 6 in progress, features 9
-and 10 agreed; the human decides what changes from feature 5's report. Builds on
+Status: agreed by the human (2026-11-30); features 1 to 5, 8, and 11 to 13 done, features 6 and 9 in
+progress, feature 10 agreed; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
