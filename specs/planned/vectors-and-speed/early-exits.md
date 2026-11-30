@@ -37,9 +37,9 @@ the human accepts them, and `./x gate` passes.
   access, an exit, or an IT-block instruction, so at 7.6 % of the compiled boundaries they are nowhere. There, with
   j the earliest instruction whose flags are stale at k, the record's code offset is b_j, and stub k writes the
   instructions j to k-1 again with every flag live, from the snapshot at j, then stores and leaves. The span holds
-  no access, pc write, or IT-block instruction, so the stub has no cold path and no exit; a run executes it once,
-  since the patch leaves the block before j. Normal runs keep their code. An invariant with an entry; the cap-1 test
-  covers it.
+  no access, pc write, or IT-block instruction but possibly its first, the last of an IT block (a CMPEQ), written
+  with its condition test, so the stub has no cold path and no exit; a run executes it once, since the patch leaves
+  the block before j. Normal runs keep their code. An invariant with an entry; the cap-1 test covers it.
 - **Boundary records** (code offset, cycles, stub) live in one store of the engine, reserved up front and cleared on a
   flush, so compiling still allocates nothing.
 - **The patch is safe without pads:** no jump lands inside (b_k, b_k + 5): an IT skip lands on the next boundary, a
