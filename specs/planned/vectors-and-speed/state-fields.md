@@ -38,8 +38,8 @@ few `cmc`s, 3's by the copy per entry).
 
 ## Measurement
 - **Cycles:** `./x bench`'s measure (`core.measure`), which rejects loud and hot runs, in interleaved rounds (today,
-  byte reads, layout, today again as the A/A pair), the number of rounds fixed in advance; each delta per benchmark against
-  the A/A floor. Decision rule, fixed now: byte reads pay if the total cycles of the window drop beyond the floor and
+  byte reads, layout, today again as the A/A pair), the number of rounds fixed in advance; each delta per benchmark
+  against the A/A floor. Decision rule, fixed now: byte reads pay if the total cycles of the window drop beyond the floor and
   no benchmark gets slower beyond it.
 - **Not beside another cycle measurement:** it starts after feature 8's cycle runs end, since two at once on this
   machine would each raise the other's noise. The machine's load during the runs is stated.
