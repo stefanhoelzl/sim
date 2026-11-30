@@ -95,3 +95,6 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
   evidence (the human, 2026-11-30).
 - Feature 3: one vector file per described instruction; PRIMASK is 1 only in a case that completes without an
   exception, as FAULTMASK (the human, 2026-11-30).
+- Feature 3: each encoding gets a case for every pair of two fields' value classes (register roles, conditions,
+  shifts, immediates, lists, SYSm, single bits), plus 2 random cases, about 31 700 vectors; generation runs only when
+  the ISA changes, so its cost is acceptable (the human, 2026-11-30).
