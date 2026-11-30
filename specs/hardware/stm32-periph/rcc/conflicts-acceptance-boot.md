@@ -73,7 +73,7 @@ B: a PWR Guard on the RCC_BDCR word, the decided pattern for BKPSRAM (specs/arch
    protection until DBP is set: PWR Guard on the BKPSRAM placement")
 Also: PLL1MBOOST is writable only while the EPOD boost is off [§11.8.9 p.526]; that needs a second PWR -> RCC signal
 (e.g. `epod_boost: Input<Level>`) or stays out of v1 (the boot writes MBOOST = 0 = its reset value).
-Evidence: both give the same observable result (writes ignored while DBP = 0). A keeps the L3 tests single-model and
+Evidence: both give the same observable result (writes ignored while DBP = 0). A keeps the model tests single-model and
 puts the rule in the RCC; B keeps one mechanism for all DBP-protected targets (BDCR, BKPSRAM, RTC, TAMP).
 Resolution: A, decided 2026-10-29 (human: "input signal"): `dbp: Input<Level>` driven by PWR; the boost signal waits
 for S3. Tests: rcc_027 and the `[skeleton]` BDCR tests.

@@ -237,7 +237,7 @@ const SCOPE: [&str; 89] = [
     "UXTH",
 ];
 
-/// Each instruction of the scope is described, and nothing else beside the sixteen: the effects test and the L1
+/// Each instruction of the scope is described, and nothing else beside the sixteen: the effects test and the ISA
 /// vectors check their encodings.
 #[test]
 fn every_instruction_the_benchmarks_need_is_described() {

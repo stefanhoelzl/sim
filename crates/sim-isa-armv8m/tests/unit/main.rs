@@ -1,5 +1,5 @@
 //! Unit tests of sim-isa-armv8m (specs/architecture/testing.md "Concepts"): one binary, counted for coverage. They
-//! cover what no L1 vector covers. Every expected value is worked out by hand from DDI0553 rB.z or the Cortex-M33
+//! cover what no ISA vector covers. Every expected value is worked out by hand from DDI0553 rB.z or the Cortex-M33
 //! TRM (100230 r1p0-08), cited at its test, never taken from a run of the code. The instruction encodings were
 //! checked with the pinned `arm-none-eabi-as`.
 

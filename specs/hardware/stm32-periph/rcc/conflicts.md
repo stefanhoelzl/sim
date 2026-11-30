@@ -53,7 +53,7 @@ RCC-089-reset-wiring. The "bench never writes RSTR" evidence above no longer dec
 CONFLICT-RCC-07  RCC-076-ready-interrupts (RCC interrupt line 9)
 A: v1: in, wiring only [A-002]   B: v1: stub [B-003]
 Evidence: every RCC interrupt source (ready flags, CSS) is a stub, so the `irq` output has no observable `in`
-behavior. A's test only checked wiring metadata, which no L3 test can observe.
+behavior. A's test only checked wiring metadata, which no model test can observe.
 Resolution: B. The IRQ number is kept in RCC-076-ready-interrupts.
 
 CONFLICT-RCC-08  RCC-053-usart1-kernel-gate (does USART1EN also gate the USART1 kernel clock?)

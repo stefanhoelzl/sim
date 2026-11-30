@@ -6,8 +6,9 @@ image definition is in this directory.
 ## Machine
 There is no CI. Everything runs locally, and no service, timer, or daemon stays running. Agents run on the host.
 Builds, tests, and gates run natively: `./x cargo`, `./x check`, and `./x gate` each run in a systemd user scope of
-their own, with the tools that `./x tools` installs; `./x vectors` runs the L1 tool natively too. The pinned podman
-container (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`, and `pdftotext`, which the skills run.
+their own, with the tools that `./x tools` installs; `./x vectors` runs the legacy vector generator `l1`
+natively too. The pinned podman container (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`, and
+`pdftotext`, which the skills run.
 
 ## Native builds
 - The scope gets the share of the machine a polite container gets: its memory cap without swap (`MemoryMax`), the
@@ -16,7 +17,7 @@ container (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`,
   caught; the scope then ends with its last process.
 - `./x tools` installs the native tools pinned in `env/versions.toml` (mold, nextest, Vale, and the others) into
   `~/.cache/sim-dev/bin`, and builds Unicorn's C library, the Arm GNU toolchain, QEMU, and TestFloat into
-  `~/.cache/sim-dev/native`, each from its pinned download. It also builds the L1 tool `l1` once from
+  `~/.cache/sim-dev/native`, each from its pinned download. It also builds the legacy vector generator `l1` once from
   commit `d646a121f` (the legacy workspace's crate `oracle-unicorn`, against that Unicorn), linked as
   `~/.cache/sim-dev/bin/l1`. Rust comes from `rust-toolchain.toml`.
 - For `./x bench`, `./x tools` also unpacks Renode's portable release, pinned in `env/versions.toml` with its .NET

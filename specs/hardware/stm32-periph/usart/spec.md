@@ -6,7 +6,7 @@ SVD `CMSIS/SVD/STM32U585.svd` (Keil STM32U5xx_DFP 3.2.0); stm32-data-generated b
 STM32CubeU5 d88042d; Embassy abf0a52 is a second opinion only. Printed page = PDF page.
 Instances: USART1, USART2, USART3 ("full"); UART4, UART5 ("basic", Table 673 p.2757). All five are `v1: in`. LPUART1
 has its own chapter and is out of scope. The RCC v1 model produces clock and reset lines for USART1 only
-([RCC decisions](../rcc/decisions.md#ports)): the model is instance-parametrized and the L3 tests run per instance
+([RCC decisions](../rcc/decisions.md#ports)): the model is instance-parametrized and the model tests run per instance
 with harness clocks; the machine wires USART1 only until the RCC adds the other lines, so `[machine]` tests of
 USART2..UART5 are deferred.
 Read first: [UART interface](../../../../legacy/docs/reference/interfaces/uart.md), [pin interface](../../../../legacy/docs/reference/interfaces/pin.md),
@@ -94,7 +94,7 @@ The ports, bound to the model API ([ports](../../../../legacy/specs/architecture
 | `rx` | `Sampled<Stream<UartRx>>` | in | uart.md `start` and `end` as items: `UartRx::Symbol` at the start-bit middle (USART-124-line-start-receive), `UartRx::Truncated` for an abort of the sender (USART-125-line-end-truncated); one reaction takes the items of an instant in their order. A symbol while UE=0 or RE=0 is not received (USART-060-start-bit-search). |
 
 Model warnings (policy warnings P1, P9-P12, P15, and erratum warnings) are not a port: the model reports them through
-its effects (`fx.warn`), and the L3 harness reads them with `Harness::warnings`.
+its effects (`fx.warn`), and the model harness reads them with `Harness::warnings`.
 Names in the requirements: `line_drive` is `tx`; `line_start` and `line_end` are the `UartRx::Symbol` and
 `UartRx::Truncated` items of `rx` ("delivered" names the item's emission instant, its reaction runs 1 ps later,
 [Input sampling](#input-sampling)); `tx_dma` and `rx_dma` are the requests `dma_tx` and `dma_rx`; the errata switches
@@ -107,7 +107,7 @@ Dependency: the uart.md types (`Symbol`, `Format`, `BitTime`, `UartDrive`, `Trun
 Bus access: the USART sits behind the AHB-to-APB bridge; the board's APB bus sits behind the bridge's middleware
 `ApbBridge` ([machine description](../../../../legacy/specs/architecture/machine-description.md#access-path)), so the model sees only 32-bit accesses
 (USART-118-sub-word-access); the RCC's gate of `USART1EN` (`rcc.usart1_bus()`, RCC-054-board-clock-wiring) sits in
-front of the USART's window. The model has no bus-clock input. An L3 test of sub-word accesses puts `ApbBridge`'s
+front of the USART's window. The model has no bus-clock input. A model test of sub-word accesses puts `ApbBridge`'s
 middleware in front of the USART in its harness (`.with(range, bridge.middleware())`); the others make word accesses.
 v1 deviations ([UART limits](../../../../legacy/docs/reference/interfaces/uart.md#limits); they need the v2 pin view and routing):
 TXINV, RXINV and SWAP are not represented: symbols are sent and received unchanged, with a trace warning (USART-034-tx-inversion..USART-036-pin-swap);
@@ -1101,7 +1101,7 @@ When software makes an 8- or 16-bit access to the USART, the USART shall take it
 error and without a trace warning: a write carries the written byte or half-word duplicated into all lanes (the
 register then takes that 32-bit value under its writable mask), a read is a full 32-bit read with all its side effects
 (an RDR read of any lane pops), and the bus returns the addressed lanes. This is the AHB-to-APB bridge's middleware
-`ApbBridge` in front of the APB bus of the USART; the model sees only 32-bit accesses. Its L3 test
+`ApbBridge` in front of the APB bus of the USART; the model sees only 32-bit accesses. Its model test
 `usart_118_subword` puts the same middleware in front of the USART in its harness; it is planned and not written
 yet (`tests/usart/DEFERRED.md`).
 Cite: [RM0456 r7 §2.1.12 p.133 ("When an 8- or 16-bit access is performed on an APB register, the access is
@@ -1124,7 +1124,7 @@ Each takes effect at the end of the instant t_c in which the producer delivers i
 at exactly t_c still sees the old state, one at t_c + 1 ps the new). The USART takes the change at t_c + 1 ps, in its
 reaction to the root-sampled `kernel_clock` ([Input sampling](#input-sampling)): the `Abort` and each other effect
 that the requirements below place in t_c (the end of a cut frame or reception, TC, RXNE, FE, BUSY) happen in that
-reaction, at t_c + 1 ps. A guest access at t_c + 1 ps comes before the reaction; an L3 test reads after its run
+reaction, at t_c + 1 ps. A guest access at t_c + 1 ps comes before the reaction; a model test reads after its run
 through t_c + 1 ps, which ends that instant. Whether a character is in flight is judged in the reaction; for a change
 on a kc edge, as in the tests, that is the same as at t_c. An instant counted in new kc from t_c
 (USART-132-cut-frame-data-waits, USART-133-transmitter-free-after-cut, USART-136-clock-resume-tx) doesn't move. A transmitted character is `in flight` for t_S <= t_c < E, E = t_S +
@@ -1294,7 +1294,7 @@ at or before the abort instant and `line` as the net samples it (rule 6); a part
 decodes a framing error. A High line decodes to the sampled data bits followed by 1s and no framing error (decided, human 2026-10-29:
 decisions.md O2; no uart.md change).
 Cite: [docs/reference/interfaces/uart.md rule 6 and `decode`; human decision 2026-10-26 ("the partner sees a framing error")]
-SVD: none  Timing: abort time point of rule 6  Src: new. The L3 test checks the model's `Abort` instant and applies
+SVD: none  Timing: abort time point of rule 6  Src: new. The model test checks the model's `Abort` instant and applies
 `decode` (the net itself is outside the USART model).
 
 ## Errata

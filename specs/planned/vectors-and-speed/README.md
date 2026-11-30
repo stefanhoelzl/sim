@@ -1,7 +1,8 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); feature 1 next. Builds on [handler-tier](../handler-tier/README.md). The human
-decides each design note's public API and architecture choices; there are no standing permissions.
+Status: agreed by the human (2026-11-30); feature 1 done, features 2 and 5 in progress. Builds on
+[handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
+there are no standing permissions.
 
 ## Goal
 The rebuild generates its own ISA vectors, the legacy `l1` tool goes, and the hints get vectors. The translator's
@@ -10,7 +11,7 @@ overhead beyond the spike is profiled, and the human decides what changes. The t
 Done when:
 - the test layers are named unit tests, ISA tests, model tests, firmware tests, and system tests in every live file
   (the testing guidelines, the process, the tests, the tools, the open plans); finished notes and decision logs keep
-  L0 to L5 as history;
+  the old layer names as history;
 - `./x vectors` runs the rebuild's own generator, natively, with Unicorn and QEMU as its two oracles, and the legacy
   `l1` tool and its `./x tools` build from commit d646a121f are gone (AGENTS.md rule 11 loses its exception); its
   `it` class places every instruction class in every IT position;
@@ -30,7 +31,7 @@ Done when:
 ## Features
 | # | Feature | Backlog item | Status |
 |---|---|---|---|
-| 1 | [The test layers' names](layer-names.md) | (the human, 2026-11-30) | |
+| 1 | [The test layers' names](layer-names.md) | (the human, 2026-11-30) | done |
 | 2 | [The mutation run's job count from the machine](mutants-jobs.md) | `A-mutants-jobs` | |
 | 3 | The rebuild's vector generator, every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
@@ -39,6 +40,11 @@ Done when:
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
+
+## Measured
+Feature 1, from 2026-11-30 11:28 to 11:48 UTC (tools/session-timing.py; features 2 and 5 ran in the same window, so
+the agents' time includes theirs): lead 0.3 h wall clock; one author and its design and diff reads. `./x gate` 55 s.
+55 files, +183 / -171 lines, wording only: five test layers, the ISA test target `tests/isa/`.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the

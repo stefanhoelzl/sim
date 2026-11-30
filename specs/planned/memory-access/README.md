@@ -24,7 +24,7 @@ Done when:
 - the bench board's synthetic peripherals ([bench-board.md](bench-board.md)), without `BenchCache` and `BenchDma`,
   and their firmware run, and the gate's speed check counts their slow paths against a recorded baseline;
 - every configuration that forces a shape off gives the same observations as the reference;
-- CoreMark and the 19 Embench kernels keep their guest cycles, and the L1 vectors and slicing still pass;
+- CoreMark and the 19 Embench kernels keep their guest cycles, and the ISA vectors and slicing still pass;
 - `./x gate` passes on the tip.
 
 Out of scope: exceptions and interrupts (the "interrupt due" answer comes with them); DMA, caches, fetch timing, and
@@ -40,7 +40,7 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
-| 1 | Accesses and routes: the access, the attribute type, routes and stages without history, the page table; the RAM and flash shapes moved onto them | the L1 vectors, the benchmarks' self-checks and cycles, slicing | not started |
+| 1 | Accesses and routes: the access, the attribute type, routes and stages without history, the page table; the RAM and flash shapes moved onto them | the ISA vectors, the benchmarks' self-checks and cycles, slicing | not started |
 | 2 | The helper convention and its answers; the one access helper; the flag-free region check | as 1; the answer kinds by unit tests | not started |
 | 3 | The model entry point: register pages, expiry shadows, handlers, the deadline from a model's events; inline reads, storage-only writes, guarded sites | the bench peripherals' behavior ([bench-board.md](bench-board.md)); every shape forced off | not started |
 | 4 | Code that changes: code granules, RAM code, invalidation at the next instruction boundary | self-modifying and RAM-loaded test firmware | not started |

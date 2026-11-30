@@ -1,6 +1,6 @@
-# RCC L3 test plan
+# RCC model test plan
 
-The L3 tests of the [RCC requirements](spec.md): each test maps 1:1 onto `sim_machine::Harness` calls
+The model tests of the [RCC requirements](spec.md): each test maps 1:1 onto `sim_machine::Harness` calls
 (`crates/sim-machine/src/harness/mod.rs`: `access` with `Request::write`/`Request::read`, narrow by `with_size`, `advance_to`, `drive`, `clock`, `output`,
 `history`, `same_instant`) on the handles of the model's ports, taken from the description before the build, as in
 the USART test plan. Warnings are read without instants: a test that pins a warning's instant compares the count

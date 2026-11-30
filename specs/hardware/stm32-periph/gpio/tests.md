@@ -1,6 +1,6 @@
-# GPIO L3 test plan
+# GPIO model test plan
 
-The L3 tests of the [GPIO requirements](spec.md): each test maps 1:1 onto calls of a `Harness` that holds the
+The model tests of the [GPIO requirements](spec.md): each test maps 1:1 onto calls of a `Harness` that holds the
 port (`Gpio::of(port)`) at address 0, as in the USART test plan. The plan merges the two planners' test plans
 (`archive/extractions/gpio/` at `922dd838`), aligned to the reconciled IDs, fixes
 tests that contradicted a resolution, and fills gaps. Expected values come from RM0456 r7, the SVD, and

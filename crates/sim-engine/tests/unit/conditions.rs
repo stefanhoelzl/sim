@@ -1,7 +1,7 @@
 //! The flags within a block against the translator at block cap 1: each flag setter, followed by each condition,
 //! with the flags where the tracker keeps them (in EFLAGS, normal or inverted C; in the state words after an access;
 //! constants) and with a flag setter before it whose flags it keeps or not, in a block and in an IT block. The runs
-//! at cap 1, whose flags the L1 vectors check at every instruction, are the oracle of the flags kept across a block;
+//! at cap 1, whose flags the ISA vectors check at every instruction, are the oracle of the flags kept across a block;
 //! each program runs to its end at both caps, the state and cycles compared.
 
 use sim::RunEnd;

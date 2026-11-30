@@ -49,7 +49,7 @@ the update DMA request is in the [GPDMA requirements](../gpdma/spec.md).
   0), P8 as revised (the board's APB1 bus sits behind the AHB-to-APB bridge's middleware `ApbBridge`, so the model
   only sees 32-bit accesses; RM0456 r7 §2.1.12 p.133,
   [access path](../../../../legacy/specs/architecture/machine-description.md#access-path);
-  the L3 tests make word accesses only), the global timing convention, TZEN = 0
+  the model tests make word accesses only), the global timing convention, TZEN = 0
   ([TZEN = 0](../../cortex-m33/ref/tzen0.md): no access check).
 
 ## Scope
@@ -95,7 +95,7 @@ The port kinds are those of [ports](../../../../legacy/specs/architecture/ports.
 | `cc1_dma`..`cc4_dma`, `trg_dma`, `trgo`, `ti*`, `etr`, `itr`, `ocref_clr`, channel pins | - | stub | not declared in v1. |
 
 Model warnings (TIM-072-stub-control-warning) are not a port: the model reports them through its effects
-(`fx.warn`), and the L3 harness reads them with `Harness::warnings`.
+(`fx.warn`), and the model harness reads them with `Harness::warnings`.
 Names in the requirements: `irq` is the output `event(Event::Update)`.
 
 ### Input sampling
@@ -114,7 +114,7 @@ Status: in (v1)  Conflicts: none  Test: `tim_001_bases` [machine], `tim_001_inst
 The TIM shall occupy 1 KB register blocks at 0x4000_0000 (TIM2), 0x4000_0400 (TIM3), and 0x4000_0800 (TIM4), with
 secure aliases at 0x5000_0000, 0x5000_0400, and 0x5000_0800.
 Cite: [RM0456 r7 §2.3.2 Table 6 p.149]  SVD: TIM2..TIM4, SEC_TIM2 baseAddress  Src: A-001, B-001 agreed.
-Test level: `[machine]` for the addresses; L3 maps each instance at offset 0.
+Test level: `[machine]` for the addresses; the model tests map each instance at offset 0.
 
 ## TIM-002-interrupt-lines Interrupt line per instance
 Status: in (v1)  Conflicts: none  Test: `tim_002_irq_numbers` [machine], `tim_002_irq_output`
@@ -421,7 +421,7 @@ When software writes UDIS at `t_w` and the counter overflows at `t_w`, the TIM s
 written value.
 Cite: [RM0456 r7 §55.4.4 p.2244 ("no update event occurs until the UDIS bit has been written to 0. However, the
 counter restarts from 0")]  Src: A-045, B-042 agreed; the overflow at `t_w` follows the order within one instant
-([decisions](decisions.md#order-within-one-instant)); the L3 test writes one kernel cycle before the overflow,
+([decisions](decisions.md#order-within-one-instant)); the model test writes one kernel cycle before the overflow,
 and board and firmware runs cover the write at the overflow's instant
 ([decisions](decisions.md#writes-before-an-update-event)).
 
@@ -517,7 +517,7 @@ While UDE = 0, the TIM shall not raise `upd_dma` at a UEV. When software sets UD
 software sets UDE again, the TIM shall not restore it.
 Cite: [RM0456 r7 §55.5.4 UDE p.2321 ("0: Update DMA request disabled")]  Src: A-062, B-071, B-073 agreed; the drop of
 a held request is `derived:` (the enable gates the request). Timing: item 1a; a UEV at `t_w` sees the UDE written at
-`t_w` (order within one instant); the L3 test writes one kernel cycle before the overflow, and board and firmware
+`t_w` (order within one instant); the model test writes one kernel cycle before the overflow, and board and firmware
 runs cover the write at the overflow's instant ([decisions](decisions.md#writes-before-an-update-event)).
 
 ## Wiring, clocks, warnings

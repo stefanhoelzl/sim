@@ -155,7 +155,7 @@ pub mod __private {
     use crate::Armv8m;
 
     /// `isa` with translated blocks of at most `cap` instructions: the test seam that runs an instruction as a block
-    /// of its own (the L1 vectors) and cuts blocks inside IT blocks.
+    /// of its own (the ISA vectors) and cuts blocks inside IT blocks.
     #[must_use]
     pub const fn with_block_cap(mut isa: Armv8m, cap: NonZeroUsize) -> Armv8m {
         isa.cap = cap.get();

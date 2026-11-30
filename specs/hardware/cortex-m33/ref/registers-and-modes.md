@@ -133,7 +133,7 @@ Conventions: README.md.
   [100230 r1p0-08 §3.4 p.41].
 - Simulator option (v1): never use resume (always restart, ICI = 0) - permitted since resume is
   optional [DDI0553 rB.z §B3.27.1 p.129]; UNCLEAR whether HW captures will show ICI != 0 in stacked
-  RETPSR on the M33 (affects L2 comparisons).
+  RETPSR on the M33 (affects the model tests of the core).
 
 ## 9. FP registers (FPv5 single precision)
 - S0-S31 / D0-D15 view; FPSCR controls modes [100230 r1p0-08 §6.2.1 p.50]; `_S`, `S[]`

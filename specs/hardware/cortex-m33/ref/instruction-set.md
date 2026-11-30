@@ -238,7 +238,7 @@ Harness rule: avoid or flag every encoding below (compare against the M33 rule o
   interface is optional [100230 r1p0-08 §1.3 p.11] and the CP-enable check comes before the extension check
   [DDI0553 rB.z §E2.1.46 p.1941]. Reading A: NOCP UsageFault. Reading B: UNDEFINSTR [100230 r1p0-08 §C.1 p.121].
   Simulator choice: reading A (human 2026-10-29, fp-and-stack-limit.md "Decisions"), for CP0-CP7, CP8-CP9, CP12-CP15 and
-  the CDE space, with or without CP10 access; both L1 oracles agree (specs/archive/reviews/2026-10-30-fp-p0-probes.md at 922dd838
+  the CDE space, with or without CP10 access; both instruction oracles agree (specs/archive/reviews/2026-10-30-fp-p0-probes.md at 922dd838
   finding 3, evidence, not proof). Queued for a hardware capture.
 - UNCLEAR: what the M33 does for MSR with an unsupported mask/SYSm or MRS with an UNPREDICTABLE SYSm
   [DDI0553 rB.z §C2.4.126 p.760]. Reading A: UNDEFINSTR (by analogy with C.2) [100230 r1p0-08 §C.2 p.121]. Reading B:

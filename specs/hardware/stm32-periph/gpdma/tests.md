@@ -1,6 +1,6 @@
-# GPDMA1 L3 test plan
+# GPDMA1 model test plan
 
-The L3 tests of the [GPDMA1 requirements](spec.md): each test maps 1:1 onto `Harness` calls plus the test
+The model tests of the [GPDMA1 requirements](spec.md): each test maps 1:1 onto `Harness` calls plus the test
 memory the GPDMA masters (`Memory::new`: byte memory; a hole, `unmap(start, end)`, for bus errors; `h.accesses(..)` =
 (instant, master, address, size, written value or read)). The plan merges the two planners' test plans
 (`archive/extractions/gpdma/` at `922dd838`) onto the reconciled IDs, re-times
@@ -284,7 +284,7 @@ also TR3 0x0001_0001 and BR2 0x1234_5678. Every V is inside its writable mask (G
 ## Coverage
 Requirements: 90 active, 2 retired (116, 123) (`in` 77: GPDMA-001-register-window..GPDMA-019-nonsecure-transfers, GPDMA-020-lbar-storage..GPDMA-031-fcr-clear-flags, GPDMA-040-enable-start..GPDMA-044-invalid-config-rules, GPDMA-050-bus-slots..GPDMA-062-restart-after-end, GPDMA-064-instant-timing, 070, 072..076, 080..084, 090..092, 095, 096,
 100..103, 117..119, 120..122, 124; `stub` 13: 045, 071, 077, 085, 086, 097, 104, 110..115). Tests: 92 named in
-this plan's L3 form (79 for `in` requirements, 13 `[stub]`) and 3 unit tests of `src/gpdma/tests/port_tests.rs` named by
-their requirements (GPDMA-018-privileged-channels, GPDMA-019-nonsecure-transfers, GPDMA-084-master-ports); `[machine]` 7 (GPDMA-012-hclk-gating, GPDMA-120-board-mapping..GPDMA-122-s3-configurations machine-only; GPDMA-001-register-window/GPDMA-002-channel-interrupts also L3); `[derived]` 9.
-Checked by script: 0 uncovered, 0 orphans, 0 duplicate names, no `[stub]` test on an `in` requirement. Every L3 test
+this plan's model-test form (79 for `in` requirements, 13 `[stub]`) and 3 unit tests of `src/gpdma/tests/port_tests.rs` named by
+their requirements (GPDMA-018-privileged-channels, GPDMA-019-nonsecure-transfers, GPDMA-084-master-ports); `[machine]` 7 (GPDMA-012-hclk-gating, GPDMA-120-board-mapping..GPDMA-122-s3-configurations machine-only; GPDMA-001-register-window/GPDMA-002-channel-interrupts also model tests); `[derived]` 9.
+Checked by script: 0 uncovered, 0 orphans, 0 duplicate names, no `[stub]` test on an `in` requirement. Every model test
 fails on the unimplemented model (Fixture). Renode transcriptions: none (Renode sources not in the cache).

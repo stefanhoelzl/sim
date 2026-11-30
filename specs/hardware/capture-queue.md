@@ -12,7 +12,7 @@ Questions only real silicon can settle; collected until a capture session is wor
    entry/lockup.
 4. Constrained-UNPREDICTABLE outcomes: MRS/MSR invalid SYSm, IT firstcond=1111, should-be bits,
    CP0–7 → NOCP vs UNDEFINSTR.
-5. Any Unicorn ≠ QEMU disagreement from L1 (appended by triage-divergence).
+5. Any Unicorn ≠ QEMU disagreement from the ISA tests (appended by triage-divergence).
 6. TZEN=0 confirmation ([cortex-m33/ref/tzen0.md](cortex-m33/ref/tzen0.md), 11 items): most decisive = LR on exception entry
    (expect 0xFFFFFFBC); do Secure peripheral aliases 0x5xxx_xxxx respond with TZEN=0?
 7. USART-116 (ES0499 2.21.2 DMAT lock-out) trigger details: DMA transfer needed first? TE influence?
@@ -21,10 +21,10 @@ Questions only real silicon can settle; collected until a capture session is wor
    (+ try CLKSOURCE=0), CPUID @0xE000ED00, all ID_* / MVFR / CTR registers, FPCCR, MPU_TYPE.
 9. BKPT without debugger (power-cycled board): expect HardFault, HFSR=0x80000000 (DEBUGEVT), stacked PC = BKPT,
    DFSR.BKPT; repeat inside HardFault to observe lockup.
-10. STREX misaligned with an open monitor (L1 vectors ldst_exclusive/0073, ldst_exclusive-seed2 0083, 0191, 0245;
-    the rebuild's L1 runner overrides them, cortex-m-core feature 2): QEMU-derived expectation is status 1, no
+10. STREX misaligned with an open monitor (ISA vectors ldst_exclusive/0073, ldst_exclusive-seed2 0083, 0191, 0245;
+    the rebuild's ISA vector runner overrides them, cortex-m-core feature 2): QEMU-derived expectation is status 1, no
     fault; DDI0553 §E2.1.125 checks alignment first (UNALIGNED UsageFault). Capture which happens on the M33.
-11. BKPT in Thread mode without debugger vs Unicorn/QEMU disagreement (excluded from the L1 exceptions class).
+11. BKPT in Thread mode without debugger vs Unicorn/QEMU disagreement (excluded from the ISA vectors' exceptions class).
 12. USART TE cleared mid-character (RM p.2765 vs p.2809): does the current character complete (spec: UNCLEAR, assumes yes, no Abort)?
 13. USART DDRE=0 outside smartcard with FIFO off and on: is the bad character dropped (C3; p.2819)?
 14. USART erratum ES0499 2.21.2: exact trigger conditions (OPEN-E1).
@@ -98,7 +98,7 @@ Questions only real silicon can settle; collected until a capture session is wor
     Repeat for an AHB peripheral (GPIOA with GPIOAEN = 0) and with the access in the first PCLK cycle after the
     enable write. Model: reads 0, writes ignored, no bus error, no wait.
 15. LDRD (literal) from a pc whose bits 1:0 aren't 00 (DDI0553 §C2.4.86 p.686, CONSTRAINED UNPREDICTABLE; 100230
-    Appendix C names no outcome): the translator executes it, as Unicorn, QEMU (17 L1 vectors of ldst_lit and
+    Appendix C names no outcome): the translator executes it, as Unicorn, QEMU (17 ISA vectors of ldst_lit and
     LDRD_lit_T1) and the interpreter did (handler-tier feature 3). Capture whether the M33 executes it or raises
     UNDEFINSTR.
 16. A 32-bit STM or STMDB with an empty register list: 100230 r1p0-08 §C.4 p.122 makes a load of zero registers a

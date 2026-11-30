@@ -3,7 +3,7 @@
 Crates: every crate of the workspace
 Read first: [coding guidelines](coding-guidelines.md), [the gate](../process/README.md#the-gate)
 
-The test concept: six layers, from one Rust function to whole firmware images and system properties, each with
+The test concept: five layers, from one Rust function to whole firmware images and system properties, each with
 the oracle that decides what's right. Each kind of part has its own way in: an instruction set and a core have
 tests by instruction vectors against two independent oracles, a peripheral model by the requirement tests of
 its spec, a board by firmware runs, and the engine configurations by comparing the guest's behavior with the
@@ -13,45 +13,48 @@ same. The tests belong to the development harness, not to the product.
 ```text
  layer                what runs                              oracle                     in ./x gate
  ─────────────────────────────────────────────────────────────────────────────────────────────
- L0 unit              Rust tests per module, property and    the test's own assertions  yes
+ unit tests           Rust tests per module, property and    the test's own assertions  yes
                       compile tests, doctests
- L1 instructions      one instruction from a given state     two instruction oracles;   yes
+ ISA tests            one instruction from a given state     two instruction oracles;   yes
                       (stored vectors, replayed)             hardware where they differ
- L2 core, exceptions  core and machine tests, the core       the architecture           yes
-                      vendor's validation suite              pseudocode; the suite      later
- L3 peripherals       register stimulus on one model,        the requirement spec       yes
-                      no firmware, exact timing
- L4 firmware          corpus images on a board binary        the image's pass criteria  first board
- L5 system            every test firmware in every engine    the reference              yes
+ model tests          core and machine tests                 the architecture           yes
+                                                             pseudocode
+                      register stimulus on one peripheral    the requirement spec       yes
+                      model, no firmware, exact timing
+ firmware tests       corpus images on a board binary        the image's pass criteria  first board
+                      the core vendor's validation suite     the suite's report         later
+                      test firmware's output                 QEMU's golden outputs      later
+ system tests         every test firmware in every engine    the reference              yes
                       configuration, split runs, snapshots;  configuration; the speed   speed too
                       perf runners                           baseline
 
- L1 vector generator ──► oracle 1 ─┐
-                     └─► oracle 2 ─┤
-                                   ├─ agree ────► stored vectors
-                                   │                ──► replayed by the tests
-                                   └─ disagree ─► disagreement records
-                                                  hardware-capture queue
-                                                    ──► hardware capture
+ ISA vector generator ──► oracle 1 ─┐
+                      └─► oracle 2 ─┤
+                                    ├─ agree ────► stored vectors
+                                    │                ──► replayed by the tests
+                                    └─ disagree ─► disagreement records
+                                                   hardware-capture queue
+                                                     ──► hardware capture
 ```
 
 A check marked "later" in the table joins the gate with the first code it checks.
 
 ## Concepts
-- **Test layers**: the six layers L0 to L5 of the table, each a kind of test with its own oracle.
+- **Test layers**: the five layers of the table, unit tests, ISA tests, model tests, firmware tests, and system
+  tests, each a kind of test with its own oracle.
 - **Oracle**: another implementation, or the hardware, whose result decides whether the simulator's result is right.
-- **L1 vector**: one instruction run from a given state with the outcome both instruction oracles produced.
+- **ISA vector**: one instruction run from a given state with the outcome both instruction oracles produced.
 - **Hardware-capture queue**: the disagreements waiting for a capture on real silicon.
 - **Test machine**: a machine with a test core in place of a CPU, fake time, and recorded outputs, which runs a
   model without firmware.
-- **Requirement test**: an L3 test named after its requirement ID that drives one model through its registers on
+- **Requirement test**: a model test named after its requirement ID that drives one model through its registers on
   a test machine.
 - **Corpus**: the pinned upstream firmware suites in `corpus/suites.toml`, built in the pinned environment.
 - **Reference configuration**: the engine configuration the tests compare every other engine configuration with.
 - **Determinism**: the same firmware and the same host inputs give the same run, observation for observation.
 
 - **Unit test**: small, fast (milliseconds), one rule each; next to the code (`#[cfg(test)]`) or in a crate's
-  `tests/`. Only unit tests count for coverage. L1 vector replays count as unit tests.
+  `tests/`. Only unit tests count for coverage. ISA vector replays count as unit tests.
 - **Property or differential test**: proptests, evaluator-against-JIT diffs, fuzzing, and edge sweeps. Each one
   goes into the crate's `tests/props/` binary, built in the optimized `props` profile; the `props` profile of
   `.config/nextest.toml` selects them with the filter `binary(props)`. Not counted for coverage.
@@ -66,17 +69,17 @@ A check marked "later" in the table joins the gate with the first code it checks
   should catch. A mutant no test catches survives.
 
 ## How it works
-### L0, unit
+### Unit tests
 Rust tests per module. The gate runs the unit tests once, under coverage, then the property and compile tests and the
 doctests. See [the gate](../process/README.md#the-gate).
 - Every rule has a test of its class: a runtime rule a unit test, a compile-time rule a compile test. Property
   tests are additional, never a substitute; code reached only by a property test counts as uncovered.
-- The JIT backend and generated code are also covered by differential (L1) and property tests.
+- The JIT backend and generated code are also covered by differential (ISA) and property tests.
 - Property tests (`proptest`) cover decoders, ALU and flag semantics, time arithmetic (edge grids without
   drift), and register field modes.
 - Tests come first: for the core as for a peripheral, whose tests the reconciler writes before the implementation.
 
-### L1, instructions: an instruction set and a core
+### ISA tests: an instruction set and a core
 - The vector generator produces test cases per encoding class, with edge values and random states, and runs each
   single-step against the two instruction oracles, Unicorn (in-process) and QEMU (over its gdbstub). It compares
   registers, flags, and memory writes, and shrinks a failing case. Until the rebuild has its own generator, the
@@ -85,27 +88,29 @@ doctests. See [the gate](../process/README.md#the-gate).
   generator's tests replay them.
 - The vector generator stores a disagreement on its own and queues it for a hardware capture; a hardware capture decides.
 
-### L2, a core's exceptions
+### Model tests: a core and a peripheral
+A model test runs one model without firmware: a core and its machine against the architecture's pseudocode, a
+peripheral model against its requirement spec.
 - A core's exception logic follows the architecture's pseudocode one to one and keeps its function names, so a
   reviewer reads it line by line against the specification.
 - The core's and the machine's tests exercise exception entry, return, tail chaining, floating point, and faults.
-- The core vendor's validation suite joins the gate with the first core and runs on a machine with the memory
-  map it's built for; its report is the verdict.
-
-### L3, a peripheral
 - The tests of a peripheral model are the requirement tests of its spec: register stimulus scripts with no firmware
   and exact timing, on a test machine. The extractors and the reconciler write them, and they're
   oracle tests. Every requirement ID links to at least one test.
 - A pin test that expects a new pin level reads it at least one cycle after the change, or in the same instant
   through the test machine.
 
-### L4, a board
-With the first board, the gate runs the corpus images on a board binary with a simulated-time budget. The verdict is one of two:
-- the semihosting console, compared with the pass criteria of the image's corpus manifest entry;
-- for an image that prints nothing, what it drives on its indication pins, the clock it reached, and the core's
-  end state (not locked up, not in a fault handler).
+### Firmware tests: firmware on a machine
+A firmware test runs firmware on a machine against a verdict from outside the simulator.
+- With the first board, the gate runs the corpus images on a board binary with a simulated-time budget. The verdict
+  is one of two:
+  - the semihosting console, compared with the pass criteria of the image's corpus manifest entry;
+  - for an image that prints nothing, what it drives on its indication pins, the clock it reached, and the core's
+    end state (not locked up, not in a fault handler).
+- The core vendor's validation suite joins the gate with the first core and runs on a machine with the memory
+  map it's built for; its report is the verdict.
 
-### L5, the engine configurations and the system
+### System tests: the engine configurations and the system
 - Every test firmware runs the same in every engine configuration as in the reference configuration: exits,
   time, cycles, counters, semihosting output, core registers, all of memory, and the configuration-independent JIT
   counters.
@@ -117,12 +122,13 @@ With the first board, the gate runs the corpus images on a board binary with a s
   (`tools/gate/speed.py`, `./x speed-baseline`; the hot path it counts is the translator's).
 
 ### Where each change gets its tests
-- Every code change: layer L0.
-- A change to an instruction set's translation or to the JIT: the L1 vector replay, and L5 configuration equivalence.
-- A change to a core or its exception model: layer L2, and the L4 firmware that exercises exceptions.
-- A change to a peripheral model: its L3 requirement tests.
-- A change to a board: its L4 firmware runs.
-- A change on the hot path: the L5 speed check.
+- Every code change: unit tests.
+- A change to an instruction set's translation or to the JIT: the ISA vector replay, and the system tests'
+  configuration equivalence.
+- A change to a core or its exception model: its model tests, and the firmware tests that exercise exceptions.
+- A change to a peripheral model: its requirement tests.
+- A change to a board: its firmware tests.
+- A change on the hot path: the speed check of the system tests.
 - A design may name mutation checks: deliberate breakages of a rule that its tests must catch. The reviewer
   checks that each one fails.
 
@@ -158,8 +164,8 @@ With the first board, the gate runs the corpus images on a board binary with a s
 - The driver-module firmware's binaries `fw` and `fw-target-test` and its host binary `fw-host-cli` are outside the
   coverage guarantee; see [driver-module firmware](../../hardware/fw/README.md#limits).
 - The repository holds no hardware capture yet; the queued disagreements wait for one.
-- Comparing the output of test firmware with QEMU (L2 golden outputs) isn't built; the vector generator
-  compares single instructions (L1) only.
+- Firmware tests that compare the output of test firmware with QEMU's golden outputs aren't built; the vector
+  generator compares single instructions (ISA tests) only.
 - Not built: assembly tests in the style of QEMU, transcribed Renode robot tests, the firmware tests that need an RTT reader
   and a defmt decoder, and Tarmac and JSONL traces.
 - The Python tools have no mutation testing.

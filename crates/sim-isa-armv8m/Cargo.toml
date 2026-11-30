@@ -13,11 +13,11 @@ thiserror.workspace = true
 dynasmrt.workspace = true
 
 [dev-dependencies]
-# The unit tests and the L1 vectors run on the translator.
+# The unit tests and the ISA vectors run on the translator.
 sim-engine.workspace = true
 # It runs them as the Cortex-M33 resolves the UNPREDICTABLE cases.
 sim-model-cortex-m.workspace = true
-# The L1 vector runner reads tests/vectors/thumb/*.json.
+# The ISA vector runner reads tests/vectors/thumb/*.json.
 serde.workspace = true
 serde_json.workspace = true
 # The compile test of `x86!`, tests/compile.

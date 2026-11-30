@@ -20,4 +20,4 @@ How values measured on a real STM32U585 settle the HW-CHECK deviations. The proc
 and specs/hardware/capture-queue.md (.claude/agents/reconciler.md).
 
 - `A-hw-capture-design`: the capture design: which board and probe, how a capture is recorded, cited and turned into a test; input: the questions in specs/hardware/capture-queue.md (human 2026-11-02 Hardware captures)
-- `A-capture-queue-name`: two files are called the hardware-capture queue: the L1 disagreements in tests/vectors/hw-capture-queue/*.jsonl (tests/vectors/README.md) and the questions for silicon in specs/hardware/capture-queue.md; testing.md "Concepts" defines the term once: settle which holds what, or rename one (feature 5 review, pre-existing)
+- `A-capture-queue-name`: two files are called the hardware-capture queue: the ISA vector disagreements in tests/vectors/hw-capture-queue/*.jsonl (tests/vectors/README.md) and the questions for silicon in specs/hardware/capture-queue.md; testing.md "Concepts" defines the term once: settle which holds what, or rename one (feature 5 review, pre-existing)

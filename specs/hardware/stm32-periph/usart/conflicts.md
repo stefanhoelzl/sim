@@ -49,7 +49,7 @@ Resolved (orchestrator, 2026-10-21; consequences of decided documents and source
   the character is not stored in the RXFIFO.
 - OPEN-P14 resolved (orchestrator, 2026-10-21): with FIFO off TXFE = TXE (consistent with USART-056-txfe-flag).
 - OPEN-B1 resolved (orchestrator, 2026-10-21): all five instances stay `in`; the model is instance-parametrized and
-  the L3 tests run per instance with harness clocks; the machine wires USART1 only until the RCC adds the other lines,
+  the model tests run per instance with harness clocks; the machine wires USART1 only until the RCC adds the other lines,
   so the `[machine]` test parts for USART2..UART5 are deferred.
 - Reviewer fixup (2026-10-21): USART-118-sub-word-access read warnings follow the human decision of 2026-10-20 "after_read hooks get
   the access size" (A-hook-read-size; precedent rcc_005_byte_read_warns); the warning part is no longer open.
@@ -145,7 +145,7 @@ P5 Test tagging for stub features. 26 tests are [stub] (USART-092-rts-flow-contr
    anti-gaming rules forbid #[ignore]. Recommendation: a per-requirement status in the coverage manifest
    (`v1: stub`). The gate reports those tests as "expected-fail (stub)" outside the ratchet, and fails if one of them
    starts passing without a promotion. The same mechanism covers [UNRESOLVED] tests until the human decides.
-P6 L3 RX stimulus granularity (USART-024-rx-oversampling, USART-061-start-bit-reject..USART-064-onebit-sampling): sub-bit glitches need a waveform-level RX input with kc-exact edge
+P6 model-test RX stimulus granularity (USART-024-rx-oversampling, USART-061-start-bit-reject..USART-064-onebit-sampling): sub-bit glitches need a waveform-level RX input with kc-exact edge
    times. Recommendation: the harness drives pin edges at kc resolution, with `rx_frame` as a helper on top.
    Architecture question (escalation E1).
 P7 Read value of the write-only RQR and ICR. Recommendation: 0. HAL/LL do read-modify-write on RQR, so 0 avoids
@@ -190,5 +190,5 @@ Recommendation for all of them: one convention, "no hidden latency", tightened b
 ## Escalations
 Architecture questions, not decided here.
 
-- E1 RX stimulus seam for L3 (see P6).
+- E1 RX stimulus seam for model tests (see P6).
 - E2 Pin ownership / "not driven" for bool pins (see P4).

@@ -57,7 +57,7 @@ a Warm reset unless a Warm-reset value is given; AIRCR.SYSRESETREQ requests a Wa
     [DDI0553 rB.z §E2.1.228 p.2020].
     Model: the read compares a position made of the cycles of finished runs and the time elapsed in the current run
     up to the access instant, so two reads inside one run differ and the bit does not depend on where runs are split
-    (specs/architecture/testing.md "L5, system properties"). Exception-entry cycles are not instructions and are not counted.
+    (specs/architecture/testing.md "System tests: the engine configurations and the system"). Exception-entry cycles are not instructions and are not counted.
   - S_FPD [23]: RES0 without Armv8.1-M [DDI0553 rB.z §D1.2.39 p.1533].
   - S_SUIDE [22], S_SDE [20]: RES0 without the Security Extension [DDI0553 rB.z §D1.2.39 p.1533]. S_NSUIDE [21]:
     RES0 without Armv8.1 + UDE [DDI0553 rB.z §D1.2.39 p.1533].

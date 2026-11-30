@@ -173,7 +173,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   constant status: output validation must be value-sensitive (check at board level with a probe firmware, and fix
   the workload's checksum). [legacy] Legacy asserted the exact `unconnected()` list, each entry justified, not
   "empty". (A-machine-1a-β)
-- [jit] [tests] **L1 vectors only through the IR evaluator.** No Thumb-level test failed when V or signed saturation
+- [jit] [tests] **ISA vectors only through the IR evaluator.** No Thumb-level test failed when V or signed saturation
   was dropped in the lowering (CoreMark, S2, and USART never observe V): a flag-lowering rule needs a firmware test
   that reads flags with MRS on SRAM operands. (A-jit-flags)
 - [machine] [tests] **A signature loses a capability** (register handlers lost `bus`): look for paths that become
@@ -196,7 +196,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
 - [tests] **A code-size comparison at block identity 0.** x64 materializes identity 0 with `xor`, so that block is a
   few bytes shorter, which the padding hides until the code shrinks: compare translations at identities 1 and 2.
   (A-tailless-stop)
-- [tests] [isa] **L1 exclusive vectors with a varied monitor size or address.** QEMU and Unicorn track the exact
+- [tests] [isa] **ISA exclusive vectors with a varied monitor size or address.** QEMU and Unicorn track the exact
   address and size and fail the STREX; the M33's reservation granule is the whole address space. Such a vector
   encodes the oracles, not the core: vectors keep the store's own address and size; the granule waits for a hardware
   capture. (A-core-scs-followups)
@@ -602,7 +602,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   model that demonstrated caching by serving a stale value was invalid. (A-regs-arrays)
 - [periph] **A derive sees only the struct and an attribute only its impl**: bridge them (the derive emits a
   `macro_rules!` carrying the struct, the impl attribute invokes it with the method signatures). (A-model-fields)
-- [periph] [tests] **A latency in a model's own clock cycles** needs a clock input the L3 tests drive; decide
+- [periph] [tests] **A latency in a model's own clock cycles** needs a clock input the model tests drive; decide
   producer-side feedback clocks in the design. When the oracle tests cover only the write side of an access-size
   rule, the plan covers reads too or excludes them. A skeleton with generated code passes the coverage rule, or the
   generator exercises everything it emits. (A-machine-1a-β)

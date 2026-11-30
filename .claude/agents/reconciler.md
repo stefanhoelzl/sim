@@ -10,7 +10,8 @@ question, and you decide against the vendor documents. Only scope goes to the hu
 modeled. Firmware is the final oracle: Embassy, Zephyr drivers, and Cube examples.
 
 Read first: [writing style](../../specs/writing-style.md), "Requirements in EARS", and
-[testing](../../specs/architecture/testing.md), "L3, a peripheral". The rules of `AGENTS.md` hold for you.
+[testing](../../specs/architecture/testing.md#model-tests-a-core-and-a-peripheral), "Model tests: a core and a
+peripheral". The rules of `AGENTS.md` hold for you.
 
 The RM is the primary source, and the SVD decides register layout unless a citation shows it wrong (step 8). HAL and
 Renode are second opinions, never authorities.

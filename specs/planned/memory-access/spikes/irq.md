@@ -41,7 +41,7 @@ p3_isr_status 100). Result files: `spikes/irq-results/`. Study code; nothing mer
     Zephyr and Cube images;
   - only the engine's `blocks` counter differs: on frac-48mhz (57 410 against 58 590) and over 70 s of
     `kernel.fpu_sharing` (by 1). The cause is not settled;
-  - the gate's 13 L4 cases, among them the 4 CMSIS-6 CoreValidation images, pass with the same cycle counts;
+  - the gate's 13 firmware-test cases, among them the 4 CMSIS-6 CoreValidation images, pass with the same cycle counts;
   - the suites under the switch: 4 profile tests fail, because the in-run path doesn't book the recorder's `nvic`
     entry and return frames. One more test, the core's warning instants, failed before fix round 1 and now passes.
     `prof1_11` fails in both, as on the pinned spike.
@@ -188,8 +188,8 @@ Its share per return was not attributed.
     (UNSTKERR, INVPC on the PSR mode), `pop_fp` with LSPACT, and `return_fault` with its three lockup paths;
   - the debug events after the transition (step, vector catch).
 
-  That is about the 600 lines of `exception.rs` again as emitters, and the L2 review then reads IR builders against
-  the pseudocode. The no-fault path alone (stacking, vector, activate; pop, deactivate) is about 40 % of it. A
+  That is about the 600 lines of `exception.rs` again as emitters, and the line-by-line review then reads IR builders
+  against the pseudocode. The no-fault path alone (stacking, vector, activate; pop, deactivate) is about 40 % of it. A
   compiled fast path with a Rust exit for the rest is two mechanisms. It can stand only as a measurement, and this
   spike doesn't build even that.
 - The real hole is the state, not the code. The pseudocode's state today is tracked model cells:
@@ -239,7 +239,7 @@ Its share per return was not attributed.
   `kernel.fpu_sharing.generic.arm` (70 s, lazy FP) has the same console and passes; its stats differ only in
   `blocks` (81 405 663 against 81 405 664).
 - The oracle and image results above were rerun after fix round 1 and are the same (`images2.out`).
-- The gate's 13 L4 cases (`l4.CASES`: 6 Zephyr, 3 Cube, 4 CMSIS-6 CoreValidation): 0 failures in both,
+- The gate's 13 firmware-test cases (`l4.CASES`: 6 Zephyr, 3 Cube, 4 CMSIS-6 CoreValidation): 0 failures in both,
   with identical cycle counts per case (`l4-off.txt`, `l4-all.txt`).
 - Suites `sim-machine`, `sim-gdb`, `sim-board-stm32u585`, `sim-board-armcm33`, `sim-cortex-m`, and `sim-harness`,
   native, gate profile (`suites-*.log`):

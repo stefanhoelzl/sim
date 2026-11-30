@@ -1,6 +1,6 @@
-# USART L3 test plan
+# USART model test plan
 
-The L3 tests of the [USART requirements](spec.md): each test maps onto `Harness` calls
+The model tests of the [USART requirements](spec.md): each test maps onto `Harness` calls
 (`sim_machine::Harness`: `access` with `Request::write`/`Request::read`, narrow by `with_size`, on another port by `on`, `advance`, `advance_to`, `drive`, `clock`, `push`, `output`,
 `history`, `partner`, `warnings`, `same_instant`) on the USART's port handles, as in the [RCC test plan](../rcc/tests.md). The plan merges both planners' test sets
 (`archive/extractions/usart/` at `922dd838`) aligned to the reconciled IDs and

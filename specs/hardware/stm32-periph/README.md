@@ -1,6 +1,6 @@
 # STM32 peripheral requirement specs
 
-The requirement specs and L3 test plans of the STM32 peripheral models: one directory per peripheral, each
+The requirement specs and model test plans of the STM32 peripheral models: one directory per peripheral, each
 requirement in EARS form with an ID such as `USART-012-ue-protected-fields` and a citation, with its test plan and
 its conflicts. The spec pipeline that produces them is in the [extractor](../../../.claude/agents/extractor.md) and
 [reconciler](../../../.claude/agents/reconciler.md) agent files. Implementers don't change a file here; a fresh

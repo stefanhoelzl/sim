@@ -1,4 +1,4 @@
-# ICACHE L3 tests
+# ICACHE model tests
 
 The test plan of the [ICACHE requirements](spec.md): one row per test, with the requirements it covers and its
 stimulus and expectation.
@@ -43,4 +43,4 @@ Failure on the unimplemented model: without the model the binary does not compil
 | `icache_024_unmapped_offsets` | ICACHE-024-unmodeled-offsets | 0x18, 0x1C, 0x30, 0x3FC: read 0, write ignored, `Unmapped` warnings |
 
 Not pinned (decided, spec text only): EN written 0 while 0 (D-ICACHE-8), warning on the ignored WAYSEL write, other CRRx fields unlocked
-(D-ICACHE-9), reset source (D-ICACHE-4). Open: sub-word accesses (OPEN-C-ICACHE-4). Not testable in L3: transparency of fetches.
+(D-ICACHE-9), reset source (D-ICACHE-4). Open: sub-word accesses (OPEN-C-ICACHE-4). Not testable in model tests: transparency of fetches.

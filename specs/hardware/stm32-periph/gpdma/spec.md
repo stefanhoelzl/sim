@@ -78,7 +78,7 @@ The ports, bound to the [model API](../../../../legacy/specs/architecture/ports.
 | trigger inputs, `gpdma_chx_tc` outputs, RCC clock request | - | stub | GPDMA-113-trigger-gating, GPDMA-115-autonomous-clock. |
 
 Model warnings (policy warning P1, GPDMA-117-stub-feature-use) are not a port: the model reports them
-through its effects (`fx.warn`), and the L3 harness reads them with `Harness::warnings`.
+through its effects (`fx.warn`), and the model harness reads them with `Harness::warnings`.
 
 ### Input sampling
 Each input takes a change of its source as the [input sampling](../README.md#input-sampling) rule says:

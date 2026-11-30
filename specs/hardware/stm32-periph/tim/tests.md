@@ -1,4 +1,4 @@
-# TIM2/TIM3/TIM4 L3 test plan
+# TIM2/TIM3/TIM4 model test plan
 
 The reconciled test plan of the [TIM2/TIM3/TIM4 requirements](spec.md): one entry per test, with its origin, tags,
 stimulus, and expectation.
@@ -238,6 +238,6 @@ hardware-capture candidate).
 ## Coverage
 Requirements: 68 (`in` 55: TIM-001-register-windows..TIM-006-counter-width, TIM-010-reset-values..TIM-034-cnt-above-arr, TIM-040-psc-preload..TIM-055-other-flags-never-set, TIM-060-dma-request-raise..TIM-064-ude-gating, TIM-070-board-mapping..TIM-072-stub-control-warning; `stub` 13: TIM-080-down-counting..TIM-092-input-selection). Tests: 80
 named (67 for `in` requirements, 13 `[stub]`); `[machine]` 6 (TIM-003-update-dma-requests, TIM-070-board-mapping, TIM-071-bus-clock-off are machine-only; TIM-001-register-windows, TIM-002-interrupt-lines also
-have L3 tests); `[derived]` 8 (gap decisions). Checked by script: 0 uncovered, 0 orphans, 0 duplicate names, no `[stub]`
-test on an `in` requirement. Every L3 test fails on the unimplemented model (Fixture). Renode transcriptions: none
+have model tests); `[derived]` 8 (gap decisions). Checked by script: 0 uncovered, 0 orphans, 0 duplicate names, no `[stub]`
+test on an `in` requirement. Every model test fails on the unimplemented model (Fixture). Renode transcriptions: none
 (Renode sources not in the cache).

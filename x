@@ -4,8 +4,9 @@
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
   ./x tools                            install the native tools into ~/.cache/sim-dev: the pinned programs, Vale's
-                                       styles, Unicorn, the Arm GNU toolchain, QEMU, TestFloat, and the L1 tool l1
-                                       built from commit d646a121f; programs linked from ~/.cache/sim-dev/bin
+                                       styles, Unicorn, the Arm GNU toolchain, QEMU, TestFloat, and the legacy vector
+                                       generator l1 built from commit d646a121f; programs linked from
+                                       ~/.cache/sim-dev/bin
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
@@ -21,7 +22,7 @@
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
-  ./x vectors ARGS                     the L1 tool l1 (gen, check, list, probe) on tests/vectors
+  ./x vectors ARGS                     the legacy vector generator l1 (gen, check, list, probe) on tests/vectors
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
 
 The image tag is a content hash of the environment definition (env/Containerfile, env/versions.toml,
@@ -357,16 +358,17 @@ def build_unicorn(dl, native):
             replace_dir(stage, dest)
 
 
-L1_COMMIT = "d646a121f02f69eec612ce94279f60c32bb50a10"  # the last commit with the whole legacy tree; it builds the L1 tool
+# The last commit with the whole legacy tree; it builds the legacy vector generator `l1`
+L1_COMMIT = "d646a121f02f69eec612ce94279f60c32bb50a10"
 # What of that commit the build needs: the legacy workspace, and the toolchain and cargo settings at its root
 L1_PATHS = ["legacy", "rust-toolchain.toml", ".cargo"]
 
 
 def build_l1(native, bin_dir):
-    """`./x tools`: the L1 tool `l1` (crate oracle-unicorn of the legacy workspace) built once from the commit L1_COMMIT
-    against the Unicorn of build_unicorn, into `native/l1-<commit>/`, linked from `bin_dir`; nothing when that
-    commit's build is there. It builds in place (a crate's path is compiled into it), and VERSION is written last, so a
-    build that didn't finish is started over."""
+    """`./x tools`: the legacy vector generator `l1` (crate oracle-unicorn of the legacy workspace) built once from the
+    commit L1_COMMIT against the Unicorn of build_unicorn, into `native/l1-<commit>/`, linked from `bin_dir`; nothing
+    when that commit's build is there. It builds in place (a crate's path is compiled into it), and VERSION is written
+    last, so a build that didn't finish is started over."""
     r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{L1_COMMIT}^{{commit}}"], cwd=ROOT,
                        capture_output=True, text=True, timeout=60)
     if r.returncode:
@@ -486,7 +488,7 @@ def link_programs(bin_dir, programs):
 
 
 ARM, QEMU, SOFTFLOAT, TESTFLOAT = "arm-gnu-toolchain", "qemu-src", "berkeley-softfloat", "berkeley-testfloat"
-# The Containerfile's configure flags of QEMU: Arm system emulation (the L1 oracle on mps2-an505), TCG
+# The Containerfile's configure flags of QEMU: Arm system emulation (the instruction oracle on mps2-an505), TCG
 # plugins, no docs, and no -Werror for a newer host compiler.
 QEMU_FLAGS = ["--target-list=arm-softmmu", "--enable-plugins", "--disable-docs", "--disable-werror"]
 QEMU_PROGRAM = "bin/qemu-system-arm"

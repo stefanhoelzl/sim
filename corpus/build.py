@@ -167,7 +167,7 @@ def copy_tree(src, dst):
 # ---------------------------------------------------------------------------------------------- zephyr
 
 # Extra builds of one scope entry with one more snippet (corpus/overlays/zephyr/snippets/<snippet>): (scope entry, snippet,
-# name suffix). The scenario is named <scenario><suffix>; an acceptance-boot S9 L4 case, not a twister scenario of its own.
+# name suffix). The scenario is named <scenario><suffix>; an acceptance-boot S9 firmware-test case, not a twister scenario of its own.
 ZEPHYR_VARIANTS = [("samples/hello_world", "hw-stack-protection", ".hw_stack_protection")]
 
 ZEPHYR_SCOPE = [

@@ -19,7 +19,7 @@ The bench runs at 160 MHz: `plat_clock_160mhz` (`plat.c`) sets PWR VOSR, FLASH_A
 The [acceptance-boot amendment](spec-acceptance-boot.md) widens the scope to it (the `plat_init` row of
 "HAL and bench flag sequences"). This spec leaves out (no requirement, no storage beyond the SVD) low-power modes
 (Stop, Standby, and Shutdown entry and exit, SMENR/SRDAMR/STOPWUCK semantics, autonomous mode), voltage scaling
-(PWR), clock measurement through timers, access wait states (cost model only, not observable in L3), and electrical
+(PWR), clock measurement through timers, access wait states (cost model only, not observable in model tests), and electrical
 oscillator properties. Decisions that pick the RM over the U5-family SVD, and the port names for the implementer, are in
 [decisions.md](decisions.md); conflicts in [conflicts.md](conflicts.md); the planners' extractions in
 `archive/extractions/rcc/` at `922dd838`.
@@ -377,7 +377,7 @@ access to the peripheral gets the gate's answer of RCC-119-gated-access-answer.
 Cite: [RM0456 r7 §11.4.24 p.503 ("When the peripheral clock is not active, read or write accesses to the peripheral
 registers are not supported"); specs/architecture/memory-access.md (the RCC clock gate is memory access middleware in
 front of the peripheral)]  Src: A OPEN-RCC-5, B OPEN-3 resolved by decided architecture (CONFLICT-RCC-10); revised in
-[decisions](decisions.md#the-gate-in-place-of-the-bus-clock-inputs-2026-11-20). Test level: machine (L4 board
+[decisions](decisions.md#the-gate-in-place-of-the-bus-clock-inputs-2026-11-20). Test level: machine (the board's
 wiring), not the single-model `Harness`.
 
 ## RCC-119-gated-access-answer Access while a bus clock is off

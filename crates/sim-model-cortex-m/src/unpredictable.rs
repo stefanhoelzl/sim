@@ -20,7 +20,7 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         // initial value [100230 r1p0-08 §C.4 p.122], also in a single load or store [100230 r1p0-08 §C.11
         // p.126-127], LDRD and STRD included. The TRM names no load of the pc from an unaligned address, which loads
         // it. Nor does it name an LDRD (literal) at an address that isn't a multiple of 4 [DDI0553 rB.z §C2.4.86
-        // p.686], which loads as described, as the L1 vectors of Unicorn and QEMU do;
+        // p.686], which loads as described, as the ISA vectors of Unicorn and QEMU do;
         // the real M33's behavior is on specs/hardware/capture-queue.md. Nor does it name MSR writing GE without the
         // DSP extension, which the M33 of the U585 has, so the case can't arise on it: executed, GE untouched and the
         // rest of the mask written (the mask treated as UNKNOWN, a CONSTRAINED UNPREDICTABLE behavior [DDI0553 rB.z
@@ -59,7 +59,7 @@ mod tests {
             m33(Unpredictable::SameRdLoRdHi),
             Resolution::UndefinedAfterCondition
         );
-        // LDRD (literal) at an address that isn't a multiple of 4, which the TRM doesn't name: executed, as the L1
+        // LDRD (literal) at an address that isn't a multiple of 4, which the TRM doesn't name: executed, as the ISA
         // vectors do.
         assert_eq!(
             m33(Unpredictable::UnalignedLdrdLiteral),

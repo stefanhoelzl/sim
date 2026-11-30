@@ -1,4 +1,4 @@
-# FLASH L3 tests
+# FLASH model tests
 
 The test plan of the [FLASH requirements](spec.md): one row per test, with the requirement it covers and its stimulus
 and expectation.
@@ -26,5 +26,5 @@ Failure on the unimplemented model: without the model the binary does not compil
 | `flash_010_subword` | FLASH-010-access-widths | byte write to offset 1 sets PRFTEN only; byte write to offset 0 keeps PRFTEN; byte/half reads; no warning |
 | `flash_011_unmapped_offsets` | FLASH-011-unmodeled-offsets | 0x04, 0x20, 0x28, 0x3FC: read 0, write ignored, one `Unmapped` warning per access; `ACR` intact |
 
-Not testable in L3: the secure alias mapping (a machine matter; the window constants are checked), the absence of
+Not testable in model tests: the secure alias mapping (a machine matter; the window constants are checked), the absence of
 timing and prefetch effects (no bus in the harness).

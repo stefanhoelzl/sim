@@ -1,6 +1,6 @@
-# RCC L3 test plan, acceptance-boot amendment
+# RCC model test plan, acceptance-boot amendment
 
-The L3 tests of the [acceptance-boot amendment](spec-acceptance-boot.md), written by its single planner.
+The model tests of the [acceptance-boot amendment](spec-acceptance-boot.md), written by its single planner.
 Requirements: [spec-acceptance-boot.md](spec-acceptance-boot.md) (RCC-090-bdcr-dbp-gate..RCC-118-lseon-clear-sysrdy, plus RCC-027-bdcr-privcfgr-power-on amended and one new test of RCC-010-system-reset). Fixture,
 notation, and rules as [tests.md](tests.md#fixture) (`Fx`, `w`/`r`, `adv(n)` in `hc` = 250 ns at reset, `f(line)@t`,
 `sysreset()`). Expected values from RM0456 r7 and the SVD; instants from the amendment's timing rule.

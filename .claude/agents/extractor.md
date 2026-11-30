@@ -21,7 +21,7 @@ and commit nothing. Never read the other extraction, in any form.
 3. Datasheet: timing and electrical limits that affect modeled behavior.
 4. Errata sheet: every erratum for the peripheral.
 5. ST HAL and LL source, BSD-3: how real drivers use the flags. A second opinion.
-6. Renode L5 and WBA models: a second opinion only. Never copy their stubs.
+6. Renode's STM32L5 and WBA models: a second opinion only. Never copy their stubs.
 
 The lead fetched the sources before it started you; `sources/manifest.toml` lists them. Report a missing
 one; don't fetch it. The reference notes of the chip and the core are in `specs/hardware/stm32u585/ref/` and

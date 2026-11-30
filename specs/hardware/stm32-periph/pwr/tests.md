@@ -1,4 +1,4 @@
-# PWR L3 tests
+# PWR model tests
 
 The test plan of the [PWR requirements](spec.md): one row per test, with the requirements it covers and its stimulus
 and expectation.
@@ -95,5 +95,5 @@ requirement. Not tested (no requirement, kept open): OPEN-C-PWR-8, -9 (OPEN-PWR-
 needs no requirement, CONFLICT-PWR-04). `pwr_003_bus_clock_gate` checks the PWR behind the RCC's gate in a harness
 with both models, placed as the board places them (decision "PWR-003 behind the RCC's gate"); it fails without the
 gate (VOSR reads 0x8000 from reset).
-Not testable in L3: the secure alias and the board's placement of the PWR behind its gate (machine:
+Not testable in model tests: the secure alias and the board's placement of the PWR behind its gate (machine:
 RCC-054-board-clock-wiring).

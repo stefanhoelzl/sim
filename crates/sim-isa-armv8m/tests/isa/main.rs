@@ -1,8 +1,8 @@
-//! The L1 vector runner (specs/architecture/testing.md "L1, instructions"): every stored vector of
-//! `tests/vectors/thumb/` (format: tests/vectors/README.md) runs one instruction and gives its stored outcome. One test
-//! per file on the translator, each instruction a block of its own; the files this feature doesn't run are listed
-//! with their reasons, and a test checks that every file of the directory is run or skipped. Each described
-//! instruction has vectors, but those listed without. Unit tests, counted for coverage.
+//! The ISA vector runner (specs/architecture/testing.md "ISA tests: an instruction set and a core"): every stored
+//! vector of `tests/vectors/thumb/` (format: tests/vectors/README.md) runs one instruction and gives its stored
+//! outcome. One test per file on the translator, each instruction a block of its own; the files this feature doesn't
+//! run are listed with their reasons, and a test checks that every file of the directory is run or skipped. Each
+//! described instruction has vectors, but those listed without. Unit tests, counted for coverage.
 //!
 //! The memory is the oracles' (legacy/crates/sim-harness/src/l1/oracle.rs:6-31): RAM `0x1000_0000..0x1040_0000`, all
 //! zero but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs

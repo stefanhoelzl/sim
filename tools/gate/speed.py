@@ -1,5 +1,6 @@
 #!/usr/bin/env -S uv run --no-project --script
-"""The gate's speed check and `./x speed-baseline` (specs/planned/cortex-m-core/bench-routine.md, testing.md L5).
+"""The gate's speed check and `./x speed-baseline` (specs/planned/cortex-m-core/bench-routine.md, testing.md
+"System tests").
 
 The workspace's gate data `speed` names a package, its example (the runner of `./x bench`), and the example's
 features. The check builds the example in the release profile and the gate's benchmark ELFs (tools/bench/build.py),

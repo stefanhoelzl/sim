@@ -7,5 +7,5 @@ Read them in this order: the coding guidelines first, since the testing guidelin
 
 - [coding-guidelines.md](coding-guidelines.md): the coding guidelines: architecture, types, design quality, errors,
   `unsafe`, determinism, runtime hygiene, and the Public API checklist
-- [testing.md](testing.md): the test concept and testing guidelines: the six test layers, their oracles, coverage,
+- [testing.md](testing.md): the test concept and testing guidelines: the five test layers, their oracles, coverage,
   and mutation testing

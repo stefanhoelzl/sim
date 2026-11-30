@@ -1,6 +1,6 @@
-# L1 instruction vectors
+# ISA vectors
 
-Single-instruction regression vectors for the Thumb front-end (layer L1, specs/architecture/testing.md).
+Single-instruction regression vectors for the Thumb front-end (the ISA tests, specs/architecture/testing.md).
 Each vector is one T32 instruction (Armv8-M Mainline + DSP; FP later) run from a given state; every stored
 outcome was produced identically by **both** oracles, Unicorn and QEMU 11.
 
@@ -95,7 +95,7 @@ decides the expected outcome.
   area (±9 KiB) and SP (±4 KiB); the bytes it touched become the vector's blocks. Candidates touching memory
   outside the windows are dropped ("rejected"), and so are candidates on which the oracles agree on a bus,
   memory-management or secure fault: those depend on the oracle platform's memory map, not on the
-  instruction (L2 covers them).
+  instruction (the model tests cover them).
 - **UNPREDICTABLE rule**: every encoding has a validity predicate that rejects what the Armv8-M ARM marks
   UNPREDICTABLE / CONSTRAINED UNPREDICTABLE (crates/sim-cortex-m/spec/ref/instruction-set.md §3): SP/PC where not allowed
   (`BadReg`), `RdHi == RdLo`, `Rt == Rt2`, writeback into a transferred register, LDM/STM with too few
