@@ -19,18 +19,27 @@ the human accepts them, and `./x gate` passes.
 - **`max`,** the most expensive exit's cycles with the cold raises (memory.rs:345, emitter.rs:517), is computed by the
   ISA from the formed items before it emits (mod.rs:330-348) and passed to `BlockOut`. That no exit costs more is an
   invariant with an entry and a test over every instance. Its type holds at most `i32::MAX`, since `sub QWORD [m],
-  imm32` sign-extends.
+  imm32` sign-extends; class and block cycles saturate there, and `RefillTooLarge` rejects a refill above it.
 - **The entry:** `sub QWORD [r15 + budget], max ; js partial`. An exit that costs less gives back `max - cost` (one
   `add`); a fault gives back `max` less the cycles before it.
 - **`partial`** (cold) gives `max` back and leaves with `ExitReason::Partial`; a `#[cold]` function handles it
   (FAILED_APPROACHES.md:282-284). A budget already spent stops with no patch. Where no boundary reaches the deadline
-  (it falls in the last instruction or the refill), the engine enters past the check without a patch.
+  (it falls in the last instruction or the refill), the engine enters past the check without a patch. An exit that
+  reaches Rust to be chained or filled stops there too when the budget is spent, before the target is compiled (else
+  an unfetchable target would fault in place of the stop).
 - **The patched run:** the engine charges `max`, writes a 5-byte `jmp` to stub k at the first boundary whose cycles
   reach the deadline, enters past the check, and restores the bytes at the exit. Stub k gives back `max - c_k` like
   any exit.
 - **Stub k** stores the flags the tracker holds in EFLAGS at k, always the ITSTATE (`it_word` can be unknown after a
   join, emitter.rs:584-596), and the pc. The ISA writes it, from a snapshot of the tracker taken as each instruction
   begins (`Emitter::begin`, emitter.rs:189).
+- **Flags nobody computed** (the human): liveness drops the flags that a later instruction overwrites before an
+  access, an exit, or an IT-block instruction, so at 7.6 % of the compiled boundaries they are nowhere. There, with
+  j the earliest instruction whose flags are stale at k, the record's code offset is b_j, and stub k writes the
+  instructions j to k-1 again with every flag live, from the snapshot at j, then stores and leaves. The span holds
+  no access, pc write, or IT-block instruction, so the stub has no cold path and no exit; a run executes it once,
+  since the patch leaves the block before j. Normal runs keep their code. An invariant with an entry; the cap-1 test
+  covers it.
 - **Boundary records** (code offset, cycles, stub) live in one store of the engine, reserved up front and cleared on a
   flush, so compiling still allocates nothing.
 - **The patch is safe without pads:** no jump lands inside (b_k, b_k + 5): an IT skip lands on the next boundary, a
@@ -45,7 +54,8 @@ instructions may not be fewer cycles (FAILED_APPROACHES.md:387-390): cycles are 
 exactness.
 
 ## Public API
-`Translator::run`'s doc says "at the first instruction boundary at or after its deadline"; the signatures stay. Crate
+`Translator::run`'s doc says "at the first instruction boundary at or after its deadline"; the signatures stay.
+`Armv8m::new`'s doc names `i32::MAX` where its `RefillTooLarge` sentence says "a `u32`" (the human). Crate
 interface: `BlockOut` takes `max` and the boundary records, the ISA writes the stubs, `ExitReason` gains `Partial`.
 
 ## Tests that decide "done"

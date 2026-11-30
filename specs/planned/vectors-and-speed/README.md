@@ -289,3 +289,7 @@ start, but for the speed check.
 - Feature 9 builds patching directly, without the spike against a cut copy, since feature 13 makes a write cheap; its
   report measures a stop (the human, 2026-11-30).
 - Feature 6's cycle rounds and `./x bench-reference` wait for a quiet time the human names (2026-11-30).
+- Feature 9, from its author's check of the note: where liveness dropped a boundary's flags, its exit stub runs the
+  instructions from the last boundary with correct flags again, computing them (over deleting the liveness pass, +0.46 %
+  instructions over all 20, aha-mont64 +2.21 %); `Armv8m::new`'s doc bounds cycles by `i32::MAX` (the human,
+  2026-11-30).
