@@ -1,0 +1,52 @@
+# Milestone: our own ISA vectors and the translator's overhead
+
+Status: agreed by the human (2026-11-30); feature 1 next. Builds on [handler-tier](../handler-tier/README.md). The human decides each
+design note's public API and architecture choices; there are no standing permissions.
+
+## Goal
+The rebuild generates its own ISA vectors, the legacy `l1` tool goes, and the hints get vectors. The translator's
+overhead beyond the spike is measured and, where a measurement shows a cause, reduced. The test layers get names.
+
+Done when:
+- the test layers are named unit tests, ISA tests, model tests, firmware tests, and system tests in every live file
+  (the testing guidelines, the process, the tests, the tools, the open plans); finished notes and decision logs keep
+  L0 to L5 as history;
+- `./x vectors` runs the rebuild's own generator, natively, with Unicorn and QEMU as its two oracles, and the legacy
+  `l1` tool and its `./x tools` build from commit d646a121f are gone (AGENTS.md rule 11 loses its exception); its
+  `it` class places every instruction class in every IT position;
+- the stored vectors that pass today still pass, and the generator reproduces them (or the human agrees each
+  difference);
+- every instruction the translator describes has ISA vectors, the hints, barriers, memory hints, BKPT, and CPS
+  included; `WITHOUT_VECTORS` keeps only an instruction whose effect neither oracle can observe, each with its reason,
+  agreed by the human, and its unit tests;
+- the translator's host instructions per guest cycle are profiled, split into process start and ELF load, compiles,
+  flag stores, clobbering scopes, and register reloads, and each cause the profile shows is either reduced or
+  recorded with its numbers;
+- `Armv8mState`'s fields have the narrowest type that accepts every value the generated code writes, where the speed
+  check shows it pays;
+- `./x mutants` derives its job count from the machine;
+- `./x gate` passes on the tip.
+
+## Features
+| # | Feature | Backlog item | Status |
+|---|---|---|---|
+| 1 | The test layers' names | (the human, 2026-11-30) | |
+| 2 | The mutation run's job count from the machine | `A-mutants-jobs` | |
+| 3 | The rebuild's vector generator, every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
+| 4 | Vectors for every described instruction | `A-vectors-hints` | |
+| 5 | The translator's overhead, profiled and reduced | `A-translator-overhead` | |
+| 6 | Typed fields of the core state | `A-state-field-types` | |
+
+Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter.
+
+## Decisions
+- The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
+  human, 2026-11-30).
+- `A-vector-generator` and `A-vectors-hints` join this milestone, since hint vectors need a generator the rebuild may
+  change (the human, 2026-11-30).
+- `A-vectors-it-positions` joins feature 3: the new generator covers every class in every IT position (the human,
+  2026-11-30).
+- Feature 4 covers every described instruction without vectors today (19, `WITHOUT_VECTORS`), not only the hints;
+  an exemption stays only where neither oracle can observe the effect, each agreed by the human (the human,
+  2026-11-30).
+- No standing permissions: the human decides (2026-11-30).
