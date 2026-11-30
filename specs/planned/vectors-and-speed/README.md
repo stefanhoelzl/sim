@@ -35,9 +35,9 @@ Done when:
 | 1 | [The test layers' names](layer-names.md) | (the human, 2026-11-30) | done |
 | 2 | [The mutation run's job count from the machine](mutants-jobs.md) | `A-mutants-jobs` | done |
 | 3 | [The rebuild's vector generator](vector-generator.md), every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | done |
-| 4 | Vectors for every described instruction | `A-vectors-hints` | |
+| 4 | [Vectors for every described instruction](last-vectors.md) | `A-vectors-hints` | |
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | done |
-| 6 | Typed fields of the core state | `A-state-field-types` | |
+| 6 | [Typed fields of the core state](state-fields.md), the packed flags measured | `A-state-field-types` | |
 | 7 | Dropped: flags stored once before a conditional branch saves no executed instruction (each run takes one path, which stores once today too) | (the human, 2026-11-30) | dropped |
 | 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) | |
 | 9 | Early exits by patching: an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
