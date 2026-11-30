@@ -15,8 +15,9 @@ Done when:
 - `./x vectors` runs the rebuild's own generator, natively, with Unicorn and QEMU as its two oracles, and the legacy
   `l1` tool and its `./x tools` build from commit d646a121f are gone (AGENTS.md rule 11 loses its exception); its
   `it` class places every instruction class in every IT position;
-- the stored vectors are generated anew by the new generator, which takes its cases from the translator's decode
-  tables and compares the special registers too, and pass on the translator;
+- the integer vector files are generated anew by the new generator, which takes its cases from the translator's
+  decode tables and compares the special registers and both stack pointers too, and pass on the translator; the FP,
+  stack-limit, and NOCP files and the disagreement records stay;
 - every instruction the translator describes has ISA vectors, the hints, barriers, memory hints, BKPT, and CPS
   included; `WITHOUT_VECTORS` keeps only an instruction whose effect neither oracle can observe, each with its reason,
   agreed by the human, and its unit tests;
@@ -79,3 +80,7 @@ a 150 s build timeout; the host's share in tools/gate/host.py.
   its own (the human, 2026-11-30).
 - The backlog items the milestone takes are removed from specs/backlog/; the process README's "the human edits these
   files" may be wrong (the human, 2026-11-30).
+- Feature 3, after its design read: the special registers set by an MSR prelude; FAULTMASK 1 only without a fault;
+  both stack pointers stored; the generator's own pc-write and UNPREDICTABLE rules; the FP, stack-limit, NOCP files
+  and the disagreement records kept; the oracle tests edited as in feature 1; a cargo-deny rule for Unicorn (the
+  human, 2026-11-30).
