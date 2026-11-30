@@ -265,3 +265,6 @@ overlapped, so it isn't split: lead 4.2 h wall clock; 22 agents, 8.6 h, of them 
 - Feature 13: `libc` and `memmap2` become direct dependencies of sim-engine; a `CPUID` before entering generated code
   if code was written since the last entry, on every x86-64 host; Linux x86-64 only until the engine is ported (the
   human, 2026-11-30).
+- Feature 10: the spike may measure a guessed branch direction and loop rules, which change cost only (product code
+  needs its own decision, principles.md, "Optimizations"); its bound runs after feature 9 and decides whether jumping
+  back inside a block is measured (the human, 2026-11-30).

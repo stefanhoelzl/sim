@@ -1,7 +1,7 @@
 # Feature 10: spike, blocks across direct branches
 
-Status: agreed by the human (2026-11-30); the design read's eleven findings folded in, its three questions open (last
-section). Milestone: [vectors-and-speed](README.md). After features 9 and 13. A spike: a bound first, then throwaway
+Status: agreed by the human (2026-11-30); the design read's eleven findings folded in, its three questions
+decided by the human. Milestone: [vectors-and-speed](README.md). After features 9 and 13. A spike: a bound first, then throwaway
 code on a study branch and a report; the human decides after each.
 
 ## Goal
@@ -13,7 +13,7 @@ stores reachable), and liveness through an inlined B also removes flag *computat
 goes, in instructions and cycles, for which loop rule, at what compile cost.
 
 ## First: the bound, before any code
-overhead.py's classifier is updated to feature 9's code first (its budget, exit, and look-ahead patterns no longer
+After feature 9 is in, so that it counts the real budget code (the human). overhead.py's classifier is updated to feature 9's code first (its budget, exit, and look-ahead patterns no longer
 match) and takes the exits' kinds from the ELF. Then, forming the new blocks from today's actual heads with edges
 taken as independent, plus a best case:
 - each executed exit by kind (B, BL, conditional taken or not, CBZ, the cap, indirect), and how often a static guess
@@ -29,7 +29,8 @@ conditional branches and CBZ/CBNZ:** the block goes on in the guessed direction;
 from a tracker snapshot, storing the flags and giving back the budget.
 
 **The loop rule,** where the next instruction, by pc and ITSTATE, is already in the block: (a) end there with a chained
-exit; (b) jump back inside the block; (c) copy the body until the cap. (a) is the base; it leaves CoreMark's three
+exit; (b) jump back inside the block, only if the bound shows that loops whose head is inside a block carry the gain
+(the human); (c) copy the body until the cap. (a) is the base; it leaves CoreMark's three
 hottest blocks (25.3 %), loops to themselves, as they are.
 
 **Mechanism:** `Effects` gets a direct branch's kind and target; the refill is charged where the branch is inlined;
@@ -61,9 +62,3 @@ beats beyond the floor.
 
 ## Public API and report
 None. spikes/longer-blocks.md, the bound in spikes/longer-blocks-bound.md; branch `study/longer-blocks` stays.
-
-## For the human
-1. A guessed direction and loop rules are cross-instruction choices (principles.md:51-53): may the spike measure them?
-   They change cost only, never what firmware observes.
-2. Does (b) stay? Proposal: decide from the bound, as the cap of 96.
-3. The bound after feature 9 is in, so that it counts the real budget code?
