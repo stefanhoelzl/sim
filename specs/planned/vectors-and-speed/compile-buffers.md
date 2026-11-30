@@ -13,10 +13,10 @@ passes with the speed check's counts lower (a new baseline, the change per bench
 
 ## Every allocation on the compile path, and its end
 - **The box per instruction** (sim-macros/src/instruction.rs:198, sim/src/desc/translation.rs:19,
-  sim-isa-armv8m/src/translate/mod.rs:50, 129, 135): the lowering returns `Box<dyn Translation>`. Instead, a block's
-  item keeps the instruction's word and its lowering's index, and emitting lowers it again into a value on the stack
-  through a generated `fn(u32, &mut Emitter)` (the human). This changes the interface `#[instruction]` generates, in
-  sim-macros, sim, and the ISA.
+  sim-isa-armv8m/src/translate/mod.rs:50, 129, 135): the lowering returns `Box<dyn Translation>`. Instead, the lowering
+  returns a `Copy` value (the word, the effects, the cost, and a generated `emit: fn(u32, &mut Emitter)` that decodes
+  the word again onto the stack), which a block's item keeps (the human, after phase 1). This changes the interface
+  `#[instruction]` generates, in sim-macros, sim, and the ISA.
 - **The ISA's per-block lists:** `form`'s items (mod.rs:238), `liveness` (mod.rs:291), the emitter's cold list
   (emitter.rs:76, 106, whose capacity `mem::take` drops at :157), and `locs` (flags.rs:305): fixed arrays bounded by
   the block cap (`BLOCK_CAP`, 48), liveness a field of the item, no collect at flags.rs:305, and the cold list with a
@@ -30,10 +30,11 @@ passes with the speed check's counts lower (a new baseline, the change per bench
 
 ## Public API (the human)
 - `BlockOut` owns the one `Layout` (it moves from `Translator.layout`; a flush replaces it); `BlockOut::new(layout)`
-  reserves the buffers; `clear(&mut self)` makes it ready for the next block; `finish(&mut self)` returns the code as
-  an `ExactSizeIterator<Item = u8>` borrowed from it, which `Arena::place` takes in place of a slice. No base address:
-  block code uses only relative relocations, so `new`'s base goes. `Finished` goes, with its re-exports
-  (exec/mod.rs:8, sim/src/lib.rs:20). The ISA's `placeholder` (translate/mod.rs:311-327) follows.
+  reserves the buffers; `clear(&mut self)` makes it ready for the next block; `finish(&mut self)` returns the code as a
+  small wrapper over dynasmrt's `drain()` that carries its length (the human, after phase 1), which `Arena::place` takes
+  in place of a slice. No base address: block code uses only relative relocations, so `new`'s base goes. `Finished`
+  goes, with its re-exports (exec/mod.rs:8, sim/src/lib.rs:20). The ISA's `placeholder` (translate/mod.rs:311-327)
+  follows.
 - The lowering interface `#[instruction]` generates (above).
 
 ## Tests that decide "done"

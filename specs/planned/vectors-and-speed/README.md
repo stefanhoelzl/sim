@@ -127,3 +127,5 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
 - Feature 12: the per-instruction box of the `#[instruction]` lowering goes (the item keeps the word and the
   lowering's index); `BlockOut` owns the layout, with `new(layout)`, `clear`, and `finish` returning the code's bytes,
   and `Finished` goes; the translation cache reserves room up front (the human, 2026-11-30).
+- Feature 12, after phase 1: a block's item keeps the word and a generated `emit` function pointer, and `finish`
+  returns a wrapper carrying the code's length (the human, 2026-11-30).
