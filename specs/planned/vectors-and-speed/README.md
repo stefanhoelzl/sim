@@ -163,3 +163,7 @@ the whole drop is 4.1 %. The speed baseline's host instructions per benchmark, b
   and `Finished` goes; the translation cache reserves room up front (the human, 2026-11-30).
 - Feature 12, after phase 1: a block's item keeps the word and a generated `emit` function pointer, and `finish`
   returns a wrapper carrying the code's length (the human, 2026-11-30).
+- Feature 3, after phase 2: the override ldrd-immediate/0031 (UNDEFINSTR by DDI0553 §C2.3.2.2.3, where both oracles
+  raise UNALIGNED) is kept; the undefined words both oracles execute are not stored, a known oracle gap; the
+  translator follows DDI0553 for CSDB, SSBB, and PSSBB inside an IT block and STRD (immediate) P=0 W=0 Rn=15 in this
+  feature; WFI and WFE stay out of `gen all` until feature 4 (the human, 2026-11-30).
