@@ -1,8 +1,8 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1, 2, and 5 done, feature 3 in progress; the human decides what
-changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides each design
-note's public API and architecture choices; there are no standing permissions.
+Status: agreed by the human (2026-11-30); features 1, 2, 5, and 11 done, features 3, 8, and 12 in progress; the human
+decides what changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides
+each design note's public API and architecture choices; there are no standing permissions.
 
 ## Goal
 The rebuild generates its own ISA vectors, the legacy `l1` tool goes, and the hints get vectors. The translator's
@@ -42,7 +42,7 @@ Done when:
 | 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) | |
 | 9 | Early exits by patching: an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
 | 10 | Spike: blocks across direct branches (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
-| 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | |
+| 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
@@ -59,6 +59,40 @@ Feature 5, beside features 1 and 2 to 2026-11-30 13:40 UTC: one author, its two 
 the speed unchanged. The report is [overhead/README.md](overhead/README.md): 3.84 host instructions per guest cycle
 in the bench window over all 20 benchmarks, 61 % of the generated code overhead (region checks 21.1 %, flag stores
 13.5 %, budget checks 8.8 %), compiling 20.5 % of a whole run at about 20 000 host instructions a block.
+Feature 11: `overhead.py collect` and `report` at its tip, against feature 5's results.txt (no code changed between),
+in the bench window over all 20 benchmarks. The generated code is 298 604 786 host instructions, down from
+311 243 428 (-12 638 642, -4.1 %). The access moves are 13 188 489, down from 18 798 445 (-5 609 956), and on
+nsichneu 1 394 733, down from 2 459 549. The dead pattern goes from 6 952 728 to 0. A `mov eax, base` before an
+access rises by 1 342 772, because an offset-0 access now copies its base and has no `lea` after it, and that `lea`
+was guest work. Guest work drops by 7 028 686: those 1 342 772 `lea`s and 5 685 914 others. No other class
+changes, so the 5 685 914 are the removed copies that the report's patterns counted as guest work: the
+`mov ecx, base` before the writeback after a load, the copy of a mapped base with an index in R8 to R12, and STRD's
+second address. That split is by elimination; no pattern counts the three separately. The dead share was 2.2 %, and
+the whole drop is 4.1 %. The speed baseline's host instructions per benchmark, before and after:
+
+| benchmark | before | after | change |
+|---|---|---|---|
+| coremark | 21 059 951 | 20 293 389 | -3.6 % |
+| aha-mont64 | 13 663 249 | 13 606 653 | -0.4 % |
+| crc32 | 18 319 943 | 17 797 266 | -2.9 % |
+| cubic | 18 712 055 | 18 680 108 | -0.2 % |
+| edn | 20 315 253 | 18 663 194 | -8.1 % |
+| huffbench | 13 814 548 | 13 107 776 | -5.1 % |
+| matmult-int | 21 665 846 | 20 083 084 | -7.3 % |
+| minver | 17 074 094 | 16 686 639 | -2.3 % |
+| nbody | 11 905 655 | 11 873 805 | -0.3 % |
+| nettle-aes | 16 555 844 | 15 914 919 | -3.9 % |
+| nettle-sha256 | 12 329 578 | 11 728 335 | -4.9 % |
+| nsichneu | 17 611 466 | 16 382 213 | -7.0 % |
+| picojpeg | 18 113 735 | 17 245 822 | -4.8 % |
+| qrduino | 14 702 411 | 14 089 828 | -4.2 % |
+| sglib-combined | 15 705 287 | 14 972 435 | -4.7 % |
+| slre | 15 121 225 | 14 720 575 | -2.6 % |
+| st | 15 672 075 | 15 662 266 | -0.1 % |
+| statemate | 11 201 881 | 10 303 006 | -8.0 % |
+| ud | 16 356 367 | 15 673 425 | -4.2 % |
+| wikisort | 11 395 452 | 11 123 659 | -2.4 % |
+| all 20 | 321 295 915 | 308 608 397 | -3.9 % |
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the

@@ -14,18 +14,13 @@ use sim::memory::{Align, Width};
 
 use super::helpers::{not_pc, not_sp_or_pc};
 use crate::translate::field;
-use crate::translate::{Effects, Emitter, Extend, Rd};
+use crate::translate::{Effects, Emitter, Extend, Offset, Rd};
 use crate::{Armv8m, CostClass};
 
 /// The address `R[n] + imm32` in a scratch register.
 fn address(x: &mut Emitter, n: RegNotPc, imm32: u32) -> Rd {
     let base = x.reg(n.into());
-    let a = x.owned(base);
-    if imm32 != 0 {
-        let offset = imm32.cast_signed();
-        x86!(x; lea Rd(a.id()), [Rq(base.id()) + offset]);
-    }
-    a
+    x.address(base, Offset::Imm(imm32.cast_signed()))
 }
 
 /// The effects of an access.

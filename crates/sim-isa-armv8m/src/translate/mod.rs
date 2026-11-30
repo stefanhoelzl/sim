@@ -31,7 +31,7 @@ mod runs;
 mod tests;
 
 pub(crate) use effects::{Effects, Flags, Mark, Writes};
-pub(crate) use emitter::{Emitter, FlagScope, Interworking, Rd};
+pub(crate) use emitter::{Emitter, FlagScope, Interworking, Offset, Rd};
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
 pub(crate) use memory::{Base, Extend};
 

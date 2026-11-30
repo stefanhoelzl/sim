@@ -1,16 +1,11 @@
 //! Branches beside feature 1's B, BL, BX, and IT: BLX (register), CBZ and CBNZ, TBB and TBH; and the hints and
 //! others: NOP, BKPT, UDF. Without the Security Extension the PE is never Secure, so BLXNS is UNDEFINED.
 
-#![expect(
-    clippy::many_single_char_names,
-    reason = "the registers are the pseudocode's d, n, m, a, t; the emitter is x"
-)]
-
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
 use super::helpers::{LR, low, not_sp_or_pc};
-use crate::translate::{Effects, Emitter, Extend, Interworking, Mark};
+use crate::translate::{Effects, Emitter, Extend, Interworking, Mark, Offset};
 use crate::{Armv8m, CostClass, Exception, Unpredictable};
 
 /// BLX, BLXNS.
@@ -111,16 +106,12 @@ impl Tbb {
     /// `BranchWritePC(PC + 2 * entry)`, PC the instruction's address plus 4.
     fn emit(&self, x: &mut Emitter) {
         let (base, index) = (x.reg(self.n), x.reg(self.m.into()));
-        let a = x.owned(base);
-        let (b, i, r) = (base.id(), index.id(), a.id());
+        let a = x.address(base, Offset::Index(index, u8::from(self.halfwords)));
         let width = if self.halfwords {
-            x86!(x; lea Rd(r), [Rq(b) + Rq(i) * 2]);
             Width::W16
         } else {
-            x86!(x; lea Rd(r), [Rq(b) + Rq(i)]);
             Width::W8
         };
-        x.free(index);
         let entry = x.load(width, Extend::Zero, Align::Any, a);
         let pc = x.pc().wrapping_add(4).cast_signed();
         x86!(x; lea Rd(entry.id()), [Rq(entry.id()) * 2 + pc]);

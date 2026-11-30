@@ -158,13 +158,16 @@ impl Emitter {
         });
     }
 
-    /// The value of `width` at the address in `addr`, filled as `extend` says, in rax, the only scratch register in
-    /// use after it.
+    /// The value of `width` at the address in `addr`, which is rax, filled as `extend` says, in rax, the only scratch
+    /// register in use after it. An instruction's address is its first scratch register ([`Emitter::address`]).
     pub(crate) fn load(&mut self, width: Width, extend: Extend, align: Align, addr: Rd) -> Rd {
+        let in_rax = (addr.0 == HostReg::Rax).then_some(());
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant-not-enforced: address-in-rax (a load's address is its instruction's first scratch)"
+        )]
+        in_rax.expect("the address of a load is in rax");
         self.before_access();
-        if addr.0 != HostReg::Rax {
-            asm!(self; mov eax, Rd(addr.id()));
-        }
         self.load_value(width, extend, align);
         let data = Rd(HostReg::Rax);
         self.after_access(true);

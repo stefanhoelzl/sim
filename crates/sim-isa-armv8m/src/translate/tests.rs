@@ -415,3 +415,249 @@ fn each_test_holds_as_the_pseudocode_says() {
         assert!(holds(test, yes) && !holds(test, no), "{test:?}");
     }
 }
+
+// ---- the address of an access, computed without a dead copy of the base ----
+
+/// The assembler the expected bytes are written with.
+type X64 = dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>;
+
+const RAX: HostReg = HostReg::Rax;
+const RCX: HostReg = HostReg::Rcx;
+const RDX: HostReg = HostReg::Rdx;
+/// R0, R1, R2, and SP in the register map.
+const R0: HostReg = HostReg::Rsi;
+const R1: HostReg = HostReg::Rdi;
+const R2: HostReg = HostReg::R8;
+const SP: HostReg = HostReg::R12;
+
+/// The bytes `write` assembles, with the operands dynamic as an emitter writes them.
+fn x64(write: impl FnOnce(&mut X64)) -> Vec<u8> {
+    let mut a = X64::new(0);
+    write(&mut a);
+    a.finalize().unwrap()
+}
+
+/// `lea d, [b + offset]`.
+fn lea(d: HostReg, b: HostReg, offset: i32) -> Vec<u8> {
+    x64(|a| dynasm!(a ; .arch x64 ; lea Rd(d.id()), [Rq(b.id()) + offset]))
+}
+
+/// `lea d, [b + i * scale]`, `scale` 1 or 2.
+fn lea_index(d: HostReg, b: HostReg, i: HostReg, scale: u8) -> Vec<u8> {
+    let (d, b, i) = (d.id(), b.id(), i.id());
+    if scale == 1 {
+        x64(|a| dynasm!(a ; .arch x64 ; lea Rd(d), [Rq(b) + Rq(i)]))
+    } else {
+        x64(|a| dynasm!(a ; .arch x64 ; lea Rd(d), [Rq(b) + Rq(i) * 2]))
+    }
+}
+
+/// `mov d, s`.
+fn mov(d: HostReg, s: HostReg) -> Vec<u8> {
+    x64(|a| dynasm!(a ; .arch x64 ; mov Rd(d.id()), Rd(s.id())))
+}
+
+/// `mov d, imm`.
+fn mov_imm(d: HostReg, imm: u32) -> Vec<u8> {
+    let imm = imm.cast_signed();
+    x64(|a| dynasm!(a ; .arch x64 ; mov Rd(d.id()), imm))
+}
+
+/// `mov d, [r14 + at]`: R`n`, 8 to 12, from its state word.
+fn mov_field(d: HostReg, n: u32) -> Vec<u8> {
+    let at = super::reg_field(n);
+    x64(|a| dynasm!(a ; .arch x64 ; mov Rd(d.id()), DWORD [r14 + at]))
+}
+
+/// The code of the instruction `hw1:hw2` (`hw2` 0 for a 16-bit one) alone at the block's start, outside an IT
+/// block, with the RAM the only region.
+fn access_code(hw1: u16, hw2: u16) -> Vec<u8> {
+    let Ok(instance) = super::decode(hw1, hw2) else {
+        panic!("{hw1:04x} {hw2:04x} decodes");
+    };
+    emit_at(&instance, Flags::NONE, 0, ram_only()).1
+}
+
+/// Asserts that `code` starts with `head`, then the alignment test of `aligned` (the low bits tested, then its
+/// `jnz` to the cold path), then the region check of an access `bytes` wide.
+fn assert_access(code: &[u8], head: &[Vec<u8>], aligned: Option<i32>, bytes: u32) {
+    let head = head.concat();
+    assert_eq!(code.get(..head.len()), Some(&head[..]), "{code:02x?}");
+    let mut at = head.len();
+    if let Some(low) = aligned {
+        let test = x64(|a| dynasm!(a ; .arch x64 ; test eax, low));
+        assert_eq!(
+            code.get(at..at + test.len()),
+            Some(&test[..]),
+            "{code:02x?}"
+        );
+        at += test.len();
+        assert_eq!(code.get(at..at + 2), Some(&[0x0F, 0x85][..]), "{code:02x?}");
+        at += 6;
+    }
+    let ram = ram_only().regions[0];
+    let (base, last) = (
+        ram.base.wrapping_neg().cast_signed(),
+        (ram.len - bytes).cast_signed(),
+    );
+    let check = x64(|a| dynasm!(a ; .arch x64 ; lea ecx, [rax + base] ; cmp ecx, last));
+    assert_eq!(
+        code.get(at..at + check.len()),
+        Some(&check[..]),
+        "{code:02x?}"
+    );
+}
+
+/// Asserts that `code` writes `b + offset` back into the base's register `b` through `d`, `lea d, [b + offset]`
+/// then `mov b, d`, with no copy `mov d, b` before the `lea`.
+fn assert_writeback(code: &[u8], d: HostReg, b: HostReg, offset: i32) {
+    let (lea, write, copy) = (lea(d, b, offset), mov(b, d), mov(d, b));
+    assert!(holds(code, &[&lea[..], &write[..]].concat()), "{code:02x?}");
+    assert!(!holds(code, &[copy, lea].concat()), "{code:02x?}");
+}
+
+/// `LDR r0, [r1, #4]` (T1, §C2.4.78): the address straight into eax.
+#[test]
+fn a_load_with_an_offset_computes_its_address_in_eax() {
+    let code = access_code(0x6848, 0);
+    assert_access(&code, &[lea(RAX, R1, 4)], None, 4);
+}
+
+/// `STR r0, [r1, #4]` (T1, §C2.4.224): the address straight into eax, the value into edx.
+#[test]
+fn a_store_with_an_offset_computes_its_address_in_eax() {
+    let code = access_code(0x6048, 0);
+    assert_access(&code, &[lea(RAX, R1, 4), mov(RDX, R0)], None, 4);
+}
+
+/// `LDR r0, [r1, #4]!` (T4): the address in eax, the writeback in ecx, eax holding the loaded value.
+#[test]
+fn a_pre_indexed_load_computes_its_address_and_its_writeback_without_a_copy() {
+    let code = access_code(0xF851, 0x0F04);
+    assert_access(&code, &[lea(RAX, R1, 4)], None, 4);
+    assert_writeback(&code, RCX, R1, 4);
+}
+
+/// `STR r0, [r1, #4]!` (T4): the address in eax, the writeback in eax after the store.
+#[test]
+fn a_pre_indexed_store_computes_its_address_and_its_writeback_without_a_copy() {
+    let code = access_code(0xF841, 0x0F04);
+    assert_access(&code, &[lea(RAX, R1, 4), mov(RDX, R0)], None, 4);
+    assert_writeback(&code, RAX, R1, 4);
+}
+
+/// `LDR r0, [r1], #4` (T4): the base the address, the writeback in ecx.
+#[test]
+fn a_post_indexed_load_computes_its_writeback_without_a_copy() {
+    let code = access_code(0xF851, 0x0B04);
+    assert_access(&code, &[mov(RAX, R1)], None, 4);
+    assert_writeback(&code, RCX, R1, 4);
+}
+
+/// `STR r0, [r1], #4` (T4): the base the address, the writeback in eax after the store.
+#[test]
+fn a_post_indexed_store_computes_its_writeback_without_a_copy() {
+    let code = access_code(0xF841, 0x0B04);
+    assert_access(&code, &[mov(RAX, R1), mov(RDX, R0)], None, 4);
+    assert_writeback(&code, RAX, R1, 4);
+}
+
+/// `LDR r0, [r1, r2]` and `STR r0, [r1, r2]` (T1): the sum straight into eax.
+#[test]
+fn the_register_forms_compute_their_address_in_eax() {
+    let load = access_code(0x5888, 0);
+    assert_access(&load, &[lea_index(RAX, R1, R2, 1)], None, 4);
+    let store = access_code(0x5088, 0);
+    assert_access(&store, &[lea_index(RAX, R1, R2, 1), mov(RDX, R0)], None, 4);
+}
+
+/// `LDR r0, [pc, #4]` (T1, §C2.4.79): the address a constant, `Align(PC, 4) + 4`.
+#[test]
+fn the_literal_form_moves_its_address_into_eax() {
+    let code = access_code(0x4801, 0);
+    assert_access(&code, &[mov_imm(RAX, ((CODE + 4) & !3) + 4)], None, 4);
+}
+
+/// `LDRD r0, r1, [r2, #8]!` (T1, §C2.4.85): the stage, the first address in eax, the writeback in eax after the
+/// staged loads.
+#[test]
+fn a_load_dual_with_writeback_computes_it_without_a_copy() {
+    let code = access_code(0xE9F2, 0x0102);
+    let stage = -64_i32;
+    let stage = x64(|a| dynasm!(a ; .arch x64 ; lea rsp, [rsp + stage]));
+    assert_access(&code, &[stage, lea(RAX, R2, 8)], Some(3), 4);
+    assert_writeback(&code, RAX, R2, 8);
+}
+
+/// `STRD r0, r1, [r2, #8]!` (T1, §C2.4.227): each address in eax, the writeback in eax after the stores.
+#[test]
+fn a_store_dual_with_writeback_computes_its_addresses_without_a_copy() {
+    let code = access_code(0xE9E2, 0x0102);
+    assert_access(&code, &[lea(RAX, R2, 8), mov(RDX, R0)], Some(3), 4);
+    assert_writeback(&code, RAX, R2, 8);
+    let second = [lea(RAX, R2, 8), lea(RAX, RAX, 4), mov(RDX, R1)].concat();
+    assert!(holds(&code, &second), "{code:02x?}");
+}
+
+/// `LDREX r0, [r1, #4]` (T1, §C2.4.87): the address straight into eax, then its alignment tested.
+#[test]
+fn an_exclusive_load_with_an_offset_computes_its_address_in_eax() {
+    let code = access_code(0xE851, 0x0F01);
+    assert_access(&code, &[lea(RAX, R1, 4)], Some(3), 4);
+}
+
+/// `STREX r2, r0, [r1, #4]` (T1, §C2.4.216): the address straight into eax, then copied for the monitor's test.
+#[test]
+fn an_exclusive_store_with_an_offset_computes_its_address_in_eax() {
+    let code = access_code(0xE841, 0x0201);
+    let head = [lea(RAX, R1, 4), mov(RCX, RAX)].concat();
+    assert_eq!(code.get(..head.len()), Some(&head[..]), "{code:02x?}");
+}
+
+/// `LDA r0, [r1]` and `STL r0, [r1]` (T1, §C2.4.68, §C2.4.203): no offset, the base the address.
+#[test]
+fn the_acquire_and_release_forms_take_the_base_as_the_address() {
+    let load = access_code(0xE8D1, 0x0FAF);
+    assert_access(&load, &[mov(RAX, R1)], Some(3), 4);
+    let store = access_code(0xE8C1, 0x0FAF);
+    assert_access(&store, &[mov(RAX, R1), mov(RDX, R0)], Some(3), 4);
+}
+
+/// `TBB [r1, r2]` and `TBH [r1, r2, LSL #1]` (T1, §C2.4.249): the entry's address straight into eax.
+#[test]
+fn the_table_branches_compute_their_address_in_eax() {
+    let tbb = access_code(0xE8D1, 0xF002);
+    assert_access(&tbb, &[lea_index(RAX, R1, R2, 1)], None, 1);
+    let tbh = access_code(0xE8D1, 0xF012);
+    assert_access(&tbh, &[lea_index(RAX, R1, R2, 2)], None, 2);
+}
+
+/// `LDRT r0, [r1, #4]` and `STRT r0, [r1, #4]` (T1, §C2.4.102, §C2.4.236): the address straight into eax.
+#[test]
+fn the_unprivileged_forms_compute_their_address_in_eax() {
+    let load = access_code(0xF851, 0x0E04);
+    assert_access(&load, &[lea(RAX, R1, 4)], None, 4);
+    let store = access_code(0xF841, 0x0E04);
+    assert_access(&store, &[lea(RAX, R1, 4), mov(RDX, R0)], None, 4);
+}
+
+/// `LDR r0, [r8, #4]` (T3) and `LDR r0, [r1, r8]` (T2): R8 read into eax, the address computed in eax.
+#[test]
+fn a_base_or_an_index_in_a_state_word_computes_the_address_in_its_scratch() {
+    let base = access_code(0xF8D8, 0x0004);
+    assert_access(&base, &[mov_field(RAX, 8), lea(RAX, RAX, 4)], None, 4);
+    let index = access_code(0xF851, 0x0008);
+    assert_access(
+        &index,
+        &[mov_field(RAX, 8), lea_index(RAX, R1, RAX, 1)],
+        None,
+        4,
+    );
+}
+
+/// `LDR r0, [sp, #4]` (T2): the address straight into eax.
+#[test]
+fn a_load_from_the_stack_computes_its_address_in_eax() {
+    let code = access_code(0x9801, 0);
+    assert_access(&code, &[lea(RAX, SP, 4)], None, 4);
+}

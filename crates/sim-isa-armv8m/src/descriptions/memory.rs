@@ -6,16 +6,11 @@
 //! privilege changes no access, which the backlog item `A-mpu-enforce` takes; they are unprivileged in every mode
 //! [DDI0553 rB.z §E2.1.301 p.2045]. The memory hints (PLD, PLI, and the reserved ones) are NOPs.
 
-#![expect(
-    clippy::many_single_char_names,
-    reason = "the registers are the pseudocode's d, n, m, a, t; the emitter is x"
-)]
-
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
 use super::helpers::{SP, destination, low, not_pc, not_sp_or_pc};
-use crate::translate::{Base, Effects, Emitter, Extend, Interworking, Rd};
+use crate::translate::{Base, Effects, Emitter, Extend, Interworking, Offset, Rd};
 use crate::{Armv8m, CostClass, Unpredictable};
 
 /// A base register where 15 is another instruction or UNDEFINED: a SEE of the literal form, a memory hint, or the
@@ -113,24 +108,11 @@ impl Address {
                 n, offset, index, ..
             } => {
                 let base = x.reg(n.into());
-                let a = x.owned(base);
-                if index {
-                    x86!(x; lea Rd(a.id()), [Rq(base.id()) + offset]);
-                }
-                a
+                x.address(base, Offset::Imm(if index { offset } else { 0 }))
             }
             Self::Reg { n, m, shift } => {
                 let (base, index) = (x.reg(n.into()), x.reg(m.into()));
-                let a = x.owned(base);
-                let (b, i, r) = (base.id(), index.id(), a.id());
-                match shift {
-                    0 => x86!(x; lea Rd(r), [Rq(b) + Rq(i)]),
-                    1 => x86!(x; lea Rd(r), [Rq(b) + Rq(i) * 2]),
-                    2 => x86!(x; lea Rd(r), [Rq(b) + Rq(i) * 4]),
-                    _ => x86!(x; lea Rd(r), [Rq(b) + Rq(i) * 8]),
-                }
-                x.free(index);
-                a
+                x.address(base, Offset::Index(index, shift))
             }
             Self::Literal { offset } => {
                 let a = x.scratch();
@@ -153,9 +135,7 @@ impl Address {
             return None;
         };
         let base = x.reg(n.into());
-        let s = x.owned(base);
-        x86!(x; lea Rd(s.id()), [Rq(base.id()) + offset]);
-        Some((n, s))
+        Some((n, x.address(base, Offset::Imm(offset))))
     }
 }
 

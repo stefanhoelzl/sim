@@ -180,6 +180,11 @@ slots.
   carries it without a register allocator, which the static map is meant to avoid. Exit: an emitter that needs more
   stages values (as LDM does). Tests: `each_emitter_does_what_its_effects_say`
   writes every encoding's instances, the L1 vectors and the lockstep test run them.
+- **`address-in-rax`** (`sim-isa-armv8m` translate/memory.rs, `Emitter::load`): a load's address is in rax, the
+  first scratch register, where `Emitter::address` computes it before anything else of the instruction takes a
+  scratch. No type carries it: the address is a plain `Rd`. Exit: a typed address only `Emitter::address` makes, if a
+  second caller appears. Tests: `each_emitter_does_what_its_effects_say` writes every encoding's instances, the byte
+  tests of vectors-and-speed feature 11 and the L1 vectors check the code.
 
 ## Added and deleted
 Added: `sim-engine`, `Translate` and `BlockOut` in `sim::exec`, the Emitter, the block code, the sixteen emitters

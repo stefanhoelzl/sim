@@ -39,6 +39,15 @@ impl Rd {
 /// The scratch registers, in the order they are handed out.
 const SCRATCH: [HostReg; 3] = [HostReg::Rax, HostReg::Rcx, HostReg::Rdx];
 
+/// What an access's address adds to its base ([`Emitter::address`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Offset {
+    /// A constant.
+    Imm(i32),
+    /// A register's value shifted left by 0 to 3.
+    Index(Rd, u8),
+}
+
 /// How a branch to a register sets the pc: `BranchCall`, `BranchReturn`, and `LoadWritePC`, whose bit 0 is EPSR.T
 /// [DDI0553 rB.z §E2.1.33 p.1937, §E2.1.34 p.1937, §E2.1.272 p.2034], or `BranchTo`, which clears it [DDI0553 rB.z
 /// §E2.1.35 p.1938].
@@ -279,6 +288,46 @@ impl Emitter {
         let s = self.scratch();
         asm!(self; mov Rd(s.id()), Rd(r.id()));
         s
+    }
+
+    /// The address `base` plus `offset` in a scratch register, with no copy of the base first: the base's register
+    /// if it is a scratch, else the index's, else a fresh one. The index's scratch is free after it unless it holds
+    /// the address.
+    pub(crate) fn address(&mut self, base: Rd, offset: Offset) -> Rd {
+        let index = match offset {
+            Offset::Index(index, _) => Some(index),
+            Offset::Imm(_) => None,
+        };
+        let held = [Some(base), index]
+            .into_iter()
+            .flatten()
+            .find(|&r| Self::is_scratch(r));
+        let a = match held {
+            Some(r) => r,
+            None => self.scratch(),
+        };
+        let (r, b) = (a.id(), base.id());
+        match offset {
+            Offset::Imm(0) => {
+                if a != base {
+                    asm!(self; mov Rd(r), Rd(b));
+                }
+            }
+            Offset::Imm(offset) => asm!(self; lea Rd(r), [Rq(b) + offset]),
+            Offset::Index(index, shift) => {
+                let i = index.id();
+                match shift {
+                    0 => asm!(self; lea Rd(r), [Rq(b) + Rq(i)]),
+                    1 => asm!(self; lea Rd(r), [Rq(b) + Rq(i) * 2]),
+                    2 => asm!(self; lea Rd(r), [Rq(b) + Rq(i) * 4]),
+                    _ => asm!(self; lea Rd(r), [Rq(b) + Rq(i) * 8]),
+                }
+                if index != a {
+                    self.free(index);
+                }
+            }
+        }
+        a
     }
 
     /// Where an instruction computes the value it writes into `d` while it still reads `avoid`: as
