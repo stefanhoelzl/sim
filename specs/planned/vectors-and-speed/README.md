@@ -93,3 +93,5 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
 - Feature 5's region checks and the flag stores before an access get no feature here: the memory-access milestone's
   features 1 and 2 (routes, the flag-free check) redesign that path; the profile's numbers go to its concept as
   evidence (the human, 2026-11-30).
+- Feature 3: one vector file per described instruction; PRIMASK is 1 only in a case that completes without an
+  exception, as FAULTMASK (the human, 2026-11-30).
