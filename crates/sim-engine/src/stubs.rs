@@ -10,12 +10,15 @@ use sim::{Assembler, BlockOut, ExitReason, HostReg, MapReg};
 
 use crate::native::{FLAGS, PC, REASON, RSP, STATE};
 
-/// The offsets of the stubs in their code.
+/// The offset of the miss stub in the stubs' code, the first: known before they are written, so the indirect table is
+/// built once, with the translator.
+pub(crate) const MISS: usize = 0;
+
+/// The offsets of the other stubs in their code.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stubs {
     pub(crate) entry: usize,
     pub(crate) exit: usize,
-    pub(crate) miss: usize,
     pub(crate) stop: usize,
     pub(crate) resume: usize,
 }
@@ -33,6 +36,13 @@ const SAVED: [HostReg; 6] = [
 /// Writes the stubs for the map of `registers`, each filled from its field at the offset of `fields`, into `asm`.
 pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize]) -> Stubs {
     let exit_label = asm.new_dynamic_label();
+    // First, so that its offset is MISS: the table holds its address before the stubs are written.
+    dynasm!(asm
+        ; .arch x64
+        ; mov DWORD [r15 + PC], eax
+        ; mov DWORD [r15 + REASON], ExitReason::Miss as i32
+        ; jmp =>exit_label
+    );
     let entry = asm.offset().0;
     write_entry(asm, registers, fields);
     dynasm!(asm ; .arch x64 ; jmp rax ; =>exit_label);
@@ -46,13 +56,6 @@ pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize])
         dynasm!(asm ; .arch x64 ; pop Rq(r.id()));
     }
     dynasm!(asm ; .arch x64 ; ret);
-    let miss = asm.offset().0;
-    dynasm!(asm
-        ; .arch x64
-        ; mov DWORD [r15 + PC], eax
-        ; mov DWORD [r15 + REASON], ExitReason::Miss as i32
-        ; jmp =>exit_label
-    );
     let stop = asm.offset().0;
     dynasm!(asm
         ; .arch x64
@@ -72,7 +75,6 @@ pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize])
     Stubs {
         entry,
         exit,
-        miss,
         stop,
         resume,
     }

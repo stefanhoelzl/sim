@@ -182,8 +182,6 @@ pub struct Translator<I: Translate> {
     arena: Arena,
     context: Box<Context>,
     stubs: Option<Stubs>,
-    /// The host address of the miss stub, where an empty entry of the indirect table leads.
-    miss: usize,
     /// The offset in the arena of the stop routine, where a patched jump leads.
     stop: usize,
     /// The offset in the arena of the resume stub, where a run enters a block at a boundary.
@@ -212,10 +210,9 @@ impl<I: Translate> Translator<I> {
         __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
             .and_then(|()| Arena::new(bytes))
             .map(|arena| Self {
+                context: Context::new(miss(&arena)),
                 arena,
-                context: Context::new(),
                 stubs: None,
-                miss: 0,
                 stop: 0,
                 resume: 0,
                 span: None,
@@ -241,10 +238,8 @@ impl<I: Translate> Translator<I> {
         let code = asm.finalize().expect("the stubs' labels resolve");
         self.arena.place(code.into_iter());
         self.arena.fix();
-        self.miss = self.arena.base() + stubs.miss;
         self.stop = stubs.stop;
         self.resume = stubs.resume;
-        self.context.table.fill(Entry::new(0, self.miss));
         self.stubs = Some(stubs);
         stubs
     }
@@ -299,7 +294,7 @@ impl<I: Translate> Translator<I> {
         self.arena.reset();
         self.cache.clear();
         self.boundaries.clear();
-        self.context.table.fill(Entry::new(0, self.miss));
+        self.context.table.fill(Entry::empty(miss(&self.arena)));
         self.stats.flushes += 1;
     }
 
@@ -620,6 +615,12 @@ impl<I: Translate> Translator<I> {
     }
 }
 
+/// The host address of the miss stub of the stubs at the start of `arena`, where an empty entry of the indirect table
+/// leads.
+fn miss(arena: &Arena) -> usize {
+    arena.base() + stubs::MISS
+}
+
 /// Where a run enters the generated code.
 #[derive(Clone, Copy, Debug)]
 struct At {
@@ -666,7 +667,8 @@ impl<I: Translate> Translator<I> {
     }
 }
 
-/// The `written` flag through a run's steps (specs/planned/vectors-and-speed/two-maps.md, "Tests that decide done").
+/// The `written` flag through a run's steps (specs/planned/vectors-and-speed/two-maps.md, "Tests that decide done"), and
+/// the indirect table after a start, a flush, and another layout.
 #[cfg(test)]
 mod tests {
     use sim::CycleBudget;
@@ -785,5 +787,61 @@ mod tests {
         translator.block(&core, &mut out, key).unwrap();
         assert!(!translator.arena.written());
         assert_eq!(translator.stats, stats);
+    }
+
+    /// Whether every entry of `translator`'s table is the empty one.
+    fn table_is_empty(translator: &Translator<Armv8m>) -> bool {
+        let empty = translator.arena.base() as u64;
+        translator
+            .context
+            .table
+            .iter()
+            .all(|e| (e.pc, e.code) == (0, empty))
+    }
+
+    /// `BX lr` (§C2.4.29) at 0 to itself, its core with `cycles` to run: an indirect exit to pc 0, the pc of an empty
+    /// entry.
+    fn branch_to_0(cycles: u64) -> Core<Armv8m> {
+        let mut core = core(&[0x4770], cycles);
+        core.state.lr = 1;
+        core
+    }
+
+    #[test]
+    fn a_new_table_is_empty_before_and_after_the_stubs_and_a_branch_to_0_misses_it() {
+        let mut translator = Translator::new().unwrap();
+        assert!(table_is_empty(&translator));
+        let mut core = branch_to_0(10);
+        translator.stubs(&core.isa);
+        assert!(table_is_empty(&translator));
+        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(translator.stats.misses, 1);
+        assert!(!table_is_empty(&translator));
+    }
+
+    #[test]
+    fn a_flush_empties_the_table_and_a_branch_to_0_misses_it_again() {
+        let mut translator = Translator::new().unwrap();
+        assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
+        assert!(!table_is_empty(&translator));
+        translator.flush();
+        assert!(table_is_empty(&translator));
+        assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
+        assert_eq!(translator.stats.misses, 2);
+    }
+
+    #[test]
+    fn another_layout_empties_the_table_and_a_branch_to_0_misses_it_again() {
+        let mut translator = Translator::new().unwrap();
+        assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
+        // A longer region.
+        let mut other = branch_to_0(10);
+        other.address_space = core(&[0x4770, 0xBF00], 10).address_space;
+        let stubs = translator.stubs(&other.isa);
+        translator.out = Some(translator.out(&mut other, stubs));
+        assert!(table_is_empty(&translator));
+        assert_eq!(translator.run(&mut other), RunEnd::BudgetSpent);
+        let stats = translator.stats;
+        assert_eq!((stats.misses, stats.flushes), (2, 1));
     }
 }

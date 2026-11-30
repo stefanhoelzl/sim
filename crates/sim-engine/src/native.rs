@@ -51,6 +51,12 @@ impl Entry {
             code: code as u64,
         }
     }
+
+    /// The empty entry: an entry of pc 0, which a guest can branch to, that leads to the miss stub at host address
+    /// `miss`.
+    pub(crate) fn empty(miss: usize) -> Self {
+        Self::new(0, miss)
+    }
 }
 
 /// What the generated code reads and writes besides the host registers; its layout is [`sim::Layout`]'s.
@@ -82,12 +88,12 @@ pub(crate) struct Context {
 }
 
 impl Context {
-    /// A context with an empty table, which the engine points at its miss stub.
+    /// A context with an empty table, whose entries lead to the miss stub at host address `miss`.
     #[expect(
         clippy::large_stack_arrays,
         reason = "the table, 64 KiB, is built once per translator on its way into the box"
     )]
-    pub(crate) fn new() -> Box<Self> {
+    pub(crate) fn new(miss: usize) -> Box<Self> {
         Box::new(Self {
             budget: 0,
             pc: 0,
@@ -103,7 +109,7 @@ impl Context {
                 access: AccessKind::Read,
             },
             regions: [0; REGIONS],
-            table: [Entry::new(0, 0); TABLE],
+            table: [Entry::empty(miss); TABLE],
         })
     }
 }
