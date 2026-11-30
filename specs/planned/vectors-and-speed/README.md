@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1, 2, 3, 4, 5, 11, and 12 done, features 6 and 8 in progress; the human
-decides what changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides
+Status: agreed by the human (2026-11-30); features 1 to 5, 8, 11, and 12 done, feature 6 in
+progress, feature 9's note at its design read; the human decides what changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides
 each design note's public API and architecture choices; there are no standing permissions.
 
 ## Goal
@@ -39,7 +39,7 @@ Done when:
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | done |
 | 6 | [Spike: the flag words read as bytes](state-fields.md), measured in cycles (the packed flags dropped by their bound) | `A-state-field-types` | |
 | 7 | Dropped: flags stored once before a conditional branch saves no executed instruction (each run takes one path, which stores once today too) | (the human, 2026-11-30) | dropped |
-| 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) | |
+| 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) || done |
 | 9 | [Early exits by patching](early-exits.md): an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
 | 10 | Spike: blocks across direct branches (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
@@ -136,6 +136,12 @@ Feature 4: one author, its design read (ten findings, the lead's BKPT premise re
 three findings and one fix round. `./x gate` 83 s. BKPT has 25 vectors, `bkpt` set by a rule, QEMU's FORCED HardFault
 recorded in each; WFE has 30, every prelude now starting with a SEV; WFI alone stays without vectors. 14 302 vectors,
 `./x vectors check` passing on both oracles.
+
+Feature 8: one author, its design read; a spike, no gate and no diff read. The report is
+[spikes/register-options.md](spikes/register-options.md) (branch `study/register-options`, a616284a8): over all 20
+benchmarks, memory operands -1.60 % instructions and -0.23 % cycles, one base pointer -1.42 % and -1.81 %, both
+-2.23 % and -1.83 %; the noise floor is a median of 0.23 % per benchmark. Without nsichneu (-13.2 % cycles with no
+instruction removed) one base pointer gives about -1.0 % cycles.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
@@ -237,3 +243,10 @@ recorded in each; WFE has 30, every prelude now starting with a SEV; WFI alone s
   are. Feature 6 goes on as a spike of byte reads: the emitters read the flag words as bytes, no field's type changes,
   measured in cycles by `./x bench` against an A/A noise floor, since 4.8 M byte stores are followed by a 4-byte read
   of the same word, a possible store-forward stall (the human, 2026-11-30).
+- From feature 8's report: neither register variant becomes a feature yet; feature 6's spike adds a variant with
+  today's register map and the one-base variant's memory layout, to separate nsichneu's gain from the registers'
+  (the human, 2026-11-30).
+- The bench tool's clock run is fixed before `./x bench-reference` runs again (the human, 2026-11-30): it is the gate
+  build's CoreMark, whose window the translator cut to about 6 ms, where it read 1.3 to 1.5 GHz against the stored
+  4.75 GHz (feature 8's report; the cause isn't measured yet). `./x bench-reference` calibrates with the same run, so
+  it would store an idle clock that is too low, and its clock check would reject nothing.

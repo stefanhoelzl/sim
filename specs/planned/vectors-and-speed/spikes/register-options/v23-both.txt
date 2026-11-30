@@ -1,0 +1,351 @@
+### The whole run: the phases
+
+| | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| guest cycles | 4,395,924 | 4,633,310 | 93,096,113 |
+| host instructions | 26,114,330 | 31,408,674 | 462,795,394 |
+| per guest cycle | 5.94 | 6.78 | 4.97 |
+| start and ELF load | 688,724 (2.6 %, 0.16/cycle) | 641,673 (2.0 %, 0.14/cycle) | 13,573,575 (2.9 %, 0.15/cycle) |
+| compiling | 8,878,312 (34.0 %, 2.02/cycle) | 12,088,013 (38.5 %, 2.61/cycle) | 96,720,332 (20.9 %, 1.04/cycle) |
+| dispatch | 818,176 (3.1 %, 0.19/cycle) | 1,074,005 (3.4 %, 0.23/cycle) | 8,517,011 (1.8 %, 0.09/cycle) |
+| stubs | 25,242 (0.1 %, 0.01/cycle) | 29,148 (0.1 %, 0.01/cycle) | 258,006 (0.1 %, 0.00/cycle) |
+| generated code | 15,703,876 (60.1 %, 3.57/cycle) | 17,575,835 (56.0 %, 3.79/cycle) | 343,726,470 (74.3 %, 3.69/cycle) |
+| slow paths | 0 (0.0 %, 0.00/cycle) | 0 (0.0 %, 0.00/cycle) | 0 (0.0 %, 0.00/cycle) |
+| of the start: `cpu_only` | 154,879 | 116,880 | 2,909,299 |
+| blocks compiled (whole run) | 454 | 688 | 4,752 |
+| compiling per block (whole run) | 19,556 | 17,570 | 20,354 |
+
+### The whole run: inside the generated code
+
+| | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| guest work | 5,522,461 (35.2 %) | 4,009,991 (22.8 %) | 137,808,592 (40.1 %) |
+| flag stores | 2,252,836 (14.3 %) | 3,084,643 (17.6 %) | 47,661,941 (13.9 %) |
+| flag loads | 9,894 (0.1 %) | 2 (0.0 %) | 1,885,329 (0.5 %) |
+| R8-R12 loads | 192,732 (1.2 %) | 5 (0.0 %) | 3,243,841 (0.9 %) |
+| R8-R12 stores | 180,804 (1.2 %) | 9 (0.0 %) | 1,854,672 (0.5 %) |
+| R8-R12 operands | 102,148 (0.7 %) | 3 (0.0 %) | 1,514,133 (0.4 %) |
+| ITSTATE stores | 842 (0.0 %) | 0 (0.0 %) | 93,613 (0.0 %) |
+| other state words | 0 (0.0 %) | 0 (0.0 %) | 0 (0.0 %) |
+| region checks | 3,359,428 (21.4 %) | 4,928,208 (28.0 %) | 72,083,100 (21.0 %) |
+| alignment checks | 213,830 (1.4 %) | 126 (0.0 %) | 6,479,784 (1.9 %) |
+| access moves | 1,151,633 (7.3 %) | 2,463,874 (14.0 %) | 21,017,168 (6.1 %) |
+| LDM staging | 141,906 (0.9 %) | 68 (0.0 %) | 4,599,478 (1.3 %) |
+| indirect table | 207,825 (1.3 %) | 60 (0.0 %) | 4,993,140 (1.5 %) |
+| exits | 572,184 (3.6 %) | 775,306 (4.4 %) | 9,613,852 (2.8 %) |
+| budget checks | 1,795,353 (11.4 %) | 2,313,540 (13.2 %) | 30,877,827 (9.0 %) |
+| slow-path glue | 0 (0.0 %) | 0 (0.0 %) | 0 (0.0 %) |
+
+### The whole run: the flag stores by the look-ahead rule
+
+| before | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| before an exit | 1,679,038 (10.7 %) | 3,084,508 (17.5 %) | 21,193,378 (6.2 %) |
+| before an access | 225,364 (1.4 %) | 128 (0.0 %) | 9,596,395 (2.8 %) |
+| around a clobbering scope | 296,363 (1.9 %) | 4 (0.0 %) | 11,333,641 (3.3 %) |
+| before other flag-changing code | 52,071 (0.3 %) | 3 (0.0 %) | 5,538,527 (1.6 %) |
+
+### The whole run: R8 to R12 by register (all; share of the generated code: loads / stores / operands)
+
+| register | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| r8 | 124,444 (0.79 %): 24,557 / 46,520 / 53,367 | 4 (0.00 %): 2 / 2 / 0 | 2,447,494 (0.71 %): 1,371,270 / 628,603 / 447,621 |
+| r9 | 140,490 (0.89 %): 60,166 / 40,296 / 40,028 | 3 (0.00 %): 1 / 2 / 0 | 1,354,526 (0.39 %): 609,528 / 364,392 / 380,606 |
+| r10 | 133,094 (0.85 %): 69,700 / 63,183 / 211 | 0 (0.00 %): 0 / 0 / 0 | 1,516,525 (0.44 %): 693,116 / 504,543 / 318,866 |
+| r11 | 77,656 (0.49 %): 38,309 / 30,805 / 8,542 | 10 (0.00 %): 2 / 5 / 3 | 1,294,101 (0.38 %): 569,927 / 357,134 / 367,040 |
+| r12 | 0 (0.00 %): 0 / 0 / 0 | 0 (0.00 %): 0 / 0 / 0 | 0 (0.00 %): 0 / 0 / 0 |
+
+### The whole run: the patterns matched
+
+| pattern | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| ITSTATE stores/mov [r14+itstate],imm | 842 | 0 | 93,613 |
+| LDM staging/the stage's frame and words | 141,906 | 68 | 4,599,478 |
+| R8-R12 loads/r10/mov | 69,700 | 0 | 693,116 |
+| R8-R12 loads/r11/mov | 38,309 | 2 | 569,927 |
+| R8-R12 loads/r8/mov | 24,557 | 2 | 1,371,270 |
+| R8-R12 loads/r9/mov | 60,166 | 1 | 609,528 |
+| R8-R12 operands/r10/add | 0 | 0 | 37,520 |
+| R8-R12 operands/r10/and | 0 | 0 | 7,590 |
+| R8-R12 operands/r10/cmp | 0 | 0 | 190,734 |
+| R8-R12 operands/r10/or | 31 | 0 | 237 |
+| R8-R12 operands/r10/sub | 0 | 0 | 9,235 |
+| R8-R12 operands/r10/test | 0 | 0 | 1,878 |
+| R8-R12 operands/r10/xor | 180 | 0 | 71,672 |
+| R8-R12 operands/r11/add | 4,608 | 0 | 133,076 |
+| R8-R12 operands/r11/and | 0 | 0 | 6,756 |
+| R8-R12 operands/r11/cmp | 3,853 | 3 | 115,770 |
+| R8-R12 operands/r11/or | 0 | 0 | 54,320 |
+| R8-R12 operands/r11/sub | 81 | 0 | 17,686 |
+| R8-R12 operands/r11/xor | 0 | 0 | 39,432 |
+| R8-R12 operands/r8/adc | 0 | 0 | 27,560 |
+| R8-R12 operands/r8/add | 4,989 | 0 | 75,124 |
+| R8-R12 operands/r8/and | 3,564 | 0 | 32,616 |
+| R8-R12 operands/r8/cmp | 41,250 | 0 | 189,128 |
+| R8-R12 operands/r8/or | 3,564 | 0 | 31,792 |
+| R8-R12 operands/r8/sbb | 0 | 0 | 12,720 |
+| R8-R12 operands/r8/sub | 0 | 0 | 7,257 |
+| R8-R12 operands/r8/test | 0 | 0 | 29,928 |
+| R8-R12 operands/r8/xor | 0 | 0 | 41,496 |
+| R8-R12 operands/r9/add | 29,480 | 0 | 46,132 |
+| R8-R12 operands/r9/cmp | 10,368 | 0 | 269,624 |
+| R8-R12 operands/r9/or | 0 | 0 | 150 |
+| R8-R12 operands/r9/sub | 0 | 0 | 28,268 |
+| R8-R12 operands/r9/xor | 180 | 0 | 36,432 |
+| R8-R12 stores/r10/mov [r14+r],r32 | 63,183 | 0 | 504,543 |
+| R8-R12 stores/r11/mov [r14+r],r32 | 30,805 | 5 | 357,134 |
+| R8-R12 stores/r8/mov [r14+r],r32 | 46,520 | 2 | 628,603 |
+| R8-R12 stores/r9/mov [r14+r],r32 | 40,296 | 2 | 364,392 |
+| access moves/mov eax,r32 the next lea overwrites (dead) | 530,826 | 1,230,858 | 7,954,579 |
+| access moves/mov eax|edx,r32 before an access | 265,667 | 5,864 | 6,483,730 |
+| access moves/mov r32,eax after a load | 355,140 | 1,227,152 | 6,578,859 |
+| alignment checks/jne | 106,915 | 63 | 3,239,892 |
+| alignment checks/test r32,1|3 | 106,915 | 63 | 3,239,892 |
+| budget checks/js stop | 598,449 | 771,178 | 10,292,569 |
+| budget checks/mov ecx, cycles | 598,452 | 771,181 | 10,292,629 |
+| budget checks/sub [r15+budget], rcx | 598,452 | 771,181 | 10,292,629 |
+| exits/jmp rcx | 601 | 694 | 6,143 |
+| exits/jmp to the next block (chained) | 568,748 | 771,168 | 9,579,120 |
+| exits/lea rax,[after the jump] | 516 | 681 | 5,080 |
+| exits/mov [r15+pc|reason|patch] | 1,718 | 2,069 | 17,366 |
+| exits/mov rcx,exit stub | 601 | 694 | 6,143 |
+| flag loads/mov | 3,353 | 1 | 1,338,054 |
+| flag loads/or | 3,258 | 0 | 198,136 |
+| flag loads/xor | 3,283 | 1 | 349,139 |
+| flag stores/around a clobbering scope: mov [r14+flag],imm | 43,659 | 4 | 2,868,247 |
+| flag stores/around a clobbering scope: setcc [r14+flag] | 252,704 | 0 | 8,465,394 |
+| flag stores/before an access: mov [r14+flag],imm | 22,842 | 14 | 433,181 |
+| flag stores/before an access: setcc [r14+flag] | 202,522 | 114 | 9,163,214 |
+| flag stores/before an exit: mov [r14+flag],imm | 17,952 | 2 | 182,343 |
+| flag stores/before an exit: setcc [r14+flag] | 1,661,086 | 3,084,506 | 21,011,035 |
+| flag stores/before other flag-changing code (a condition's join): mov [r14+flag],imm | 480 | 0 | 715,581 |
+| flag stores/before other flag-changing code (a condition's join): setcc [r14+flag] | 480 | 0 | 2,061,712 |
+| flag stores/before other flag-changing code (a setter that keeps C or V): mov [r14+flag],imm | 3,310 | 1 | 786,474 |
+| flag stores/before other flag-changing code (a setter that keeps C or V): setcc [r14+flag] | 47,801 | 2 | 1,974,760 |
+| indirect table/lookup | 207,825 | 60 | 4,993,140 |
+| other state words/q | 0 | 0 | 0 |
+| other state words/t | 0 | 0 | 0 |
+| region checks/cmp ecx,last | 839,857 | 1,232,052 | 18,020,775 |
+| region checks/ja | 839,857 | 1,232,052 | 18,020,775 |
+| region checks/jmp back from the flash path | 24,486 | 43 | 1,853,785 |
+| region checks/lea ecx,[rax-base] | 839,857 | 1,232,052 | 18,020,775 |
+| region checks/mov r64,[r15+region host address] | 815,371 | 1,232,009 | 16,166,990 |
+| slow-path glue/bt rax,32 | 0 | 0 | 0 |
+| slow-path glue/call rax | 0 | 0 | 0 |
+| slow-path glue/jc fault | 0 | 0 | 0 |
+| slow-path glue/jmp back | 0 | 0 | 0 |
+| slow-path glue/mov ecx,edx | 0 | 0 | 0 |
+| slow-path glue/movabs rax,function | 0 | 0 | 0 |
+| slow-path glue/push, pop of the map | 0 | 0 | 0 |
+
+### The bench window: the phases
+
+| | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| guest cycles | 4,352,816 | 4,622,446 | 83,627,614 |
+| host instructions | 20,920,943 | 17,612,382 | 314,247,344 |
+| per guest cycle | 4.81 | 3.81 | 3.76 |
+| start and ELF load | 0 (0.0 %, 0.00/cycle) | 0 (0.0 %, 0.00/cycle) | 0 (0.0 %, 0.00/cycle) |
+| compiling | 4,964,150 (23.7 %, 1.14/cycle) | 70,708 (0.4 %, 0.02/cycle) | 5,976,138 (1.9 %, 0.07/cycle) |
+| dispatch | 394,591 (1.9 %, 0.09/cycle) | 7,966 (0.0 %, 0.00/cycle) | 542,407 (0.2 %, 0.01/cycle) |
+| stubs | 12,768 (0.1 %, 0.00/cycle) | 294 (0.0 %, 0.00/cycle) | 17,934 (0.0 %, 0.00/cycle) |
+| generated code | 15,549,434 (74.3 %, 3.57/cycle) | 17,533,414 (99.6 %, 3.79/cycle) | 307,710,865 (97.9 %, 3.68/cycle) |
+| slow paths | 0 (0.0 %, 0.00/cycle) | 0 (0.0 %, 0.00/cycle) | 0 (0.0 %, 0.00/cycle) |
+
+### The bench window: inside the generated code
+
+| | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| guest work | 5,476,169 (35.2 %) | 3,999,589 (22.8 %) | 121,811,119 (39.6 %) |
+| flag stores | 2,227,198 (14.3 %) | 3,077,510 (17.6 %) | 42,589,771 (13.8 %) |
+| flag loads | 9,487 (0.1 %) | 0 (0.0 %) | 1,502,123 (0.5 %) |
+| R8-R12 loads | 191,830 (1.2 %) | 0 (0.0 %) | 3,061,272 (1.0 %) |
+| R8-R12 stores | 180,170 (1.2 %) | 0 (0.0 %) | 1,769,126 (0.6 %) |
+| R8-R12 operands | 101,133 (0.7 %) | 0 (0.0 %) | 1,430,663 (0.5 %) |
+| ITSTATE stores | 840 (0.0 %) | 0 (0.0 %) | 80,779 (0.0 %) |
+| other state words | 0 (0.0 %) | 0 (0.0 %) | 0 (0.0 %) |
+| region checks | 3,322,496 (21.4 %) | 4,919,152 (28.1 %) | 66,410,284 (21.6 %) |
+| alignment checks | 212,724 (1.4 %) | 28 (0.0 %) | 5,137,308 (1.7 %) |
+| access moves | 1,139,602 (7.3 %) | 2,459,549 (14.0 %) | 19,691,773 (6.4 %) |
+| LDM staging | 141,354 (0.9 %) | 18 (0.0 %) | 3,577,930 (1.2 %) |
+| indirect table | 205,713 (1.3 %) | 12 (0.0 %) | 4,283,811 (1.4 %) |
+| exits | 564,455 (3.6 %) | 769,414 (4.4 %) | 8,634,027 (2.8 %) |
+| budget checks | 1,776,263 (11.4 %) | 2,308,142 (13.2 %) | 27,730,879 (9.0 %) |
+| slow-path glue | 0 (0.0 %) | 0 (0.0 %) | 0 (0.0 %) |
+
+### The bench window: the flag stores by the look-ahead rule
+
+| before | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| before an exit | 1,662,916 (10.7 %) | 3,077,504 (17.6 %) | 19,151,947 (6.2 %) |
+| before an access | 218,364 (1.4 %) | 6 (0.0 %) | 8,703,776 (2.8 %) |
+| around a clobbering scope | 293,954 (1.9 %) | 0 (0.0 %) | 10,317,362 (3.4 %) |
+| before other flag-changing code | 51,964 (0.3 %) | 0 (0.0 %) | 4,416,686 (1.4 %) |
+
+### The bench window: R8 to R12 by register (all; share of the generated code: loads / stores / operands)
+
+| register | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| r8 | 123,840 (0.80 %): 24,190 / 46,340 / 53,310 | 0 (0.00 %): 0 / 0 / 0 | 2,335,408 (0.76 %): 1,307,047 / 601,360 / 427,001 |
+| r9 | 139,510 (0.90 %): 60,070 / 40,120 / 39,320 | 0 (0.00 %): 0 / 0 / 0 | 1,286,701 (0.42 %): 565,465 / 354,589 / 366,647 |
+| r10 | 132,568 (0.85 %): 69,368 / 63,020 / 180 | 0 (0.00 %): 0 / 0 / 0 | 1,438,287 (0.47 %): 643,798 / 483,313 / 311,176 |
+| r11 | 77,215 (0.50 %): 38,202 / 30,690 / 8,323 | 0 (0.00 %): 0 / 0 / 0 | 1,200,665 (0.39 %): 544,962 / 329,864 / 325,839 |
+| r12 | 0 (0.00 %): 0 / 0 / 0 | 0 (0.00 %): 0 / 0 / 0 | 0 (0.00 %): 0 / 0 / 0 |
+
+### The bench window: the patterns matched
+
+| pattern | coremark | nsichneu | all 20 |
+|---|---|---|---|
+| ITSTATE stores/mov [r14+itstate],imm | 840 | 0 | 80,779 |
+| LDM staging/the stage's frame and words | 141,354 | 18 | 3,577,930 |
+| R8-R12 loads/r10/mov | 69,368 | 0 | 643,798 |
+| R8-R12 loads/r11/mov | 38,202 | 0 | 544,962 |
+| R8-R12 loads/r8/mov | 24,190 | 0 | 1,307,047 |
+| R8-R12 loads/r9/mov | 60,070 | 0 | 565,465 |
+| R8-R12 operands/r10/add | 0 | 0 | 36,748 |
+| R8-R12 operands/r10/and | 0 | 0 | 7,265 |
+| R8-R12 operands/r10/cmp | 0 | 0 | 185,727 |
+| R8-R12 operands/r10/or | 0 | 0 | 171 |
+| R8-R12 operands/r10/sub | 0 | 0 | 8,772 |
+| R8-R12 operands/r10/test | 0 | 0 | 1,565 |
+| R8-R12 operands/r10/xor | 180 | 0 | 70,928 |
+| R8-R12 operands/r11/add | 4,565 | 0 | 115,155 |
+| R8-R12 operands/r11/and | 0 | 0 | 6,100 |
+| R8-R12 operands/r11/cmp | 3,758 | 0 | 95,071 |
+| R8-R12 operands/r11/or | 0 | 0 | 54,184 |
+| R8-R12 operands/r11/sub | 0 | 0 | 16,743 |
+| R8-R12 operands/r11/xor | 0 | 0 | 38,586 |
+| R8-R12 operands/r8/adc | 0 | 0 | 27,495 |
+| R8-R12 operands/r8/add | 4,980 | 0 | 68,916 |
+| R8-R12 operands/r8/and | 3,560 | 0 | 32,000 |
+| R8-R12 operands/r8/cmp | 41,210 | 0 | 179,381 |
+| R8-R12 operands/r8/or | 3,560 | 0 | 31,542 |
+| R8-R12 operands/r8/sbb | 0 | 0 | 12,690 |
+| R8-R12 operands/r8/sub | 0 | 0 | 6,321 |
+| R8-R12 operands/r8/test | 0 | 0 | 27,434 |
+| R8-R12 operands/r8/xor | 0 | 0 | 41,222 |
+| R8-R12 operands/r9/add | 29,480 | 0 | 44,167 |
+| R8-R12 operands/r9/cmp | 9,660 | 0 | 258,748 |
+| R8-R12 operands/r9/or | 0 | 0 | 125 |
+| R8-R12 operands/r9/sub | 0 | 0 | 27,961 |
+| R8-R12 operands/r9/xor | 180 | 0 | 35,646 |
+| R8-R12 stores/r10/mov [r14+r],r32 | 63,020 | 0 | 483,313 |
+| R8-R12 stores/r11/mov [r14+r],r32 | 30,690 | 0 | 329,864 |
+| R8-R12 stores/r8/mov [r14+r],r32 | 46,340 | 0 | 601,360 |
+| R8-R12 stores/r9/mov [r14+r],r32 | 40,120 | 0 | 354,589 |
+| access moves/mov eax,r32 the next lea overwrites (dead) | 527,638 | 1,229,770 | 7,613,679 |
+| access moves/mov eax|edx,r32 before an access | 259,199 | 3,701 | 5,758,443 |
+| access moves/mov r32,eax after a load | 352,765 | 1,226,078 | 6,319,651 |
+| alignment checks/jne | 106,362 | 14 | 2,568,654 |
+| alignment checks/test r32,1|3 | 106,362 | 14 | 2,568,654 |
+| budget checks/js stop | 592,087 | 769,380 | 9,243,613 |
+| budget checks/mov ecx, cycles | 592,088 | 769,381 | 9,243,633 |
+| budget checks/sub [r15+budget], rcx | 592,088 | 769,381 | 9,243,633 |
+| exits/jmp rcx | 304 | 7 | 427 |
+| exits/jmp to the next block (chained) | 562,695 | 769,378 | 8,631,631 |
+| exits/lea rax,[after the jump] | 272 | 4 | 344 |
+| exits/mov [r15+pc|reason|patch] | 880 | 18 | 1,198 |
+| exits/mov rcx,exit stub | 304 | 7 | 427 |
+| flag loads/mov | 3,169 | 0 | 1,053,405 |
+| flag loads/or | 3,149 | 0 | 173,972 |
+| flag loads/xor | 3,169 | 0 | 274,746 |
+| flag stores/around a clobbering scope: mov [r14+flag],imm | 42,870 | 0 | 2,613,524 |
+| flag stores/around a clobbering scope: setcc [r14+flag] | 251,084 | 0 | 7,703,838 |
+| flag stores/before an access: mov [r14+flag],imm | 22,684 | 6 | 396,518 |
+| flag stores/before an access: setcc [r14+flag] | 195,680 | 0 | 8,307,258 |
+| flag stores/before an exit: mov [r14+flag],imm | 17,920 | 0 | 167,457 |
+| flag stores/before an exit: setcc [r14+flag] | 1,644,996 | 3,077,504 | 18,984,490 |
+| flag stores/before other flag-changing code (a condition's join): mov [r14+flag],imm | 480 | 0 | 554,775 |
+| flag stores/before other flag-changing code (a condition's join): setcc [r14+flag] | 480 | 0 | 1,597,550 |
+| flag stores/before other flag-changing code (a setter that keeps C or V): mov [r14+flag],imm | 3,280 | 0 | 620,999 |
+| flag stores/before other flag-changing code (a setter that keeps C or V): setcc [r14+flag] | 47,724 | 0 | 1,643,362 |
+| indirect table/lookup | 205,713 | 12 | 4,283,811 |
+| other state words/q | 0 | 0 | 0 |
+| other state words/t | 0 | 0 | 0 |
+| region checks/cmp ecx,last | 830,624 | 1,229,788 | 16,602,571 |
+| region checks/ja | 830,624 | 1,229,788 | 16,602,571 |
+| region checks/jmp back from the flash path | 23,070 | 2 | 1,766,863 |
+| region checks/lea ecx,[rax-base] | 830,624 | 1,229,788 | 16,602,571 |
+| region checks/mov r64,[r15+region host address] | 807,554 | 1,229,786 | 14,835,708 |
+| slow-path glue/bt rax,32 | 0 | 0 | 0 |
+| slow-path glue/call rax | 0 | 0 | 0 |
+| slow-path glue/jc fault | 0 | 0 | 0 |
+| slow-path glue/jmp back | 0 | 0 | 0 |
+| slow-path glue/mov ecx,edx | 0 | 0 | 0 |
+| slow-path glue/movabs rax,function | 0 | 0 | 0 |
+| slow-path glue/push, pop of the map | 0 | 0 | 0 |
+
+### Per benchmark, the whole run's phases
+
+| benchmark | host instructions | per guest cycle | start and ELF load | compiling | dispatch | stubs | generated code | slow paths |
+|---|---|---|---|---|---|---|---|---|
+| aha-mont64 | 15,336,165 | 3.86 | 4.11 % | 12.83 % | 1.08 % | 0.03 % | 81.95 % | 0.00 % |
+| coremark | 26,114,330 | 5.94 | 2.64 % | 34.00 % | 3.13 % | 0.10 % | 60.14 % | 0.00 % |
+| crc32 | 20,031,596 | 4.23 | 3.23 % | 4.30 % | 0.51 % | 0.01 % | 91.95 % | 0.00 % |
+| cubic | 32,290,575 | 6.13 | 2.33 % | 32.58 % | 3.36 % | 0.13 % | 61.59 % | 0.00 % |
+| edn | 23,851,118 | 4.93 | 2.68 % | 10.87 % | 0.78 % | 0.02 % | 85.65 % | 0.00 % |
+| huffbench | 18,810,299 | 4.03 | 3.47 % | 15.41 % | 1.54 % | 0.04 % | 79.54 % | 0.00 % |
+| matmult-int | 24,515,064 | 4.13 | 2.61 % | 6.05 % | 0.61 % | 0.02 % | 90.70 % | 0.00 % |
+| minver | 21,483,890 | 4.66 | 3.21 % | 18.36 % | 1.79 % | 0.06 % | 76.59 % | 0.00 % |
+| nbody | 28,283,573 | 4.48 | 2.38 % | 14.68 % | 1.38 % | 0.04 % | 81.51 % | 0.00 % |
+| nettle-aes | 20,321,841 | 4.93 | 3.28 % | 16.97 % | 1.01 % | 0.03 % | 78.71 % | 0.00 % |
+| nettle-sha256 | 17,613,021 | 4.75 | 3.70 % | 28.78 % | 1.45 % | 0.03 % | 66.04 % | 0.00 % |
+| nsichneu | 31,408,674 | 6.78 | 2.04 % | 38.49 % | 3.42 % | 0.09 % | 55.96 % | 0.00 % |
+| picojpeg | 28,050,643 | 4.97 | 2.60 % | 21.58 % | 1.93 % | 0.06 % | 73.83 % | 0.00 % |
+| qrduino | 29,786,113 | 6.08 | 2.38 % | 36.98 % | 2.58 % | 0.08 % | 57.98 % | 0.00 % |
+| sglib-combined | 21,799,861 | 5.26 | 3.34 % | 20.81 % | 2.26 % | 0.07 % | 73.51 % | 0.00 % |
+| slre | 19,067,210 | 5.18 | 3.37 % | 16.80 % | 1.82 % | 0.05 % | 77.96 % | 0.00 % |
+| st | 21,409,417 | 4.85 | 3.19 % | 18.67 % | 1.75 % | 0.06 % | 76.34 % | 0.00 % |
+| statemate | 14,578,009 | 4.59 | 5.00 % | 17.29 % | 1.40 % | 0.03 % | 76.27 % | 0.00 % |
+| ud | 18,950,628 | 4.14 | 3.42 % | 12.01 % | 1.14 % | 0.03 % | 83.40 % | 0.00 % |
+| wikisort | 29,093,367 | 5.44 | 2.50 % | 17.91 % | 1.60 % | 0.05 % | 77.93 % | 0.00 % |
+
+### Per benchmark, the window's R8 to R12 (loads, stores, and operands; share of the generated code)
+
+| benchmark | r8 | r9 | r10 | r11 | r12 | all |
+|---|---|---|---|---|---|---|
+| aha-mont64 | 1.62 % | 2.09 % | 0.43 % | 1.76 % | 0.00 % | 5.89 % |
+| coremark | 0.80 % | 0.90 % | 0.85 % | 0.50 % | 0.00 % | 3.04 % |
+| crc32 | 0.00 % | 0.00 % | 0.00 % | 0.00 % | 0.00 % | 0.00 % |
+| cubic | 0.08 % | 0.06 % | 0.09 % | 0.11 % | 0.00 % | 0.34 % |
+| edn | 0.20 % | 0.29 % | 0.06 % | 0.03 % | 0.00 % | 0.58 % |
+| huffbench | 0.65 % | 0.38 % | 1.05 % | 0.30 % | 0.00 % | 2.38 % |
+| matmult-int | 0.09 % | 0.00 % | 0.00 % | 0.00 % | 0.00 % | 0.10 % |
+| minver | 0.36 % | 0.39 % | 0.34 % | 0.29 % | 0.00 % | 1.38 % |
+| nbody | 0.07 % | 0.05 % | 0.14 % | 0.09 % | 0.00 % | 0.36 % |
+| nettle-aes | 2.51 % | 0.51 % | 0.95 % | 0.52 % | 0.00 % | 4.48 % |
+| nettle-sha256 | 1.96 % | 0.88 % | 1.81 % | 0.48 % | 0.00 % | 5.14 % |
+| nsichneu | 0.00 % | 0.00 % | 0.00 % | 0.00 % | 0.00 % | 0.00 % |
+| picojpeg | 1.33 % | 0.40 % | 0.28 % | 0.27 % | 0.00 % | 2.28 % |
+| qrduino | 0.89 % | 0.67 % | 1.00 % | 0.87 % | 0.00 % | 3.43 % |
+| sglib-combined | 0.42 % | 0.31 % | 0.58 % | 0.86 % | 0.00 % | 2.17 % |
+| slre | 1.54 % | 0.80 % | 0.96 % | 0.51 % | 0.00 % | 3.82 % |
+| st | 0.16 % | 0.11 % | 0.07 % | 0.07 % | 0.00 % | 0.41 % |
+| statemate | 0.46 % | 0.21 % | 0.35 % | 0.39 % | 0.00 % | 1.42 % |
+| ud | 2.63 % | 0.79 % | 1.10 % | 1.07 % | 0.00 % | 5.58 % |
+| wikisort | 0.14 % | 0.16 % | 0.02 % | 0.31 % | 0.00 % | 0.62 % |
+
+### Per benchmark, the window
+
+| benchmark | host instructions | per guest cycle | generated code | dispatch | compiling | flag stores | region checks | budget checks + exits |
+|---|---|---|---|---|---|---|---|---|
+| aha-mont64 | 12,581,390 | 3.18 | 99.5 % | 0.1 % | 0.5 % | 33.4 % | 2.9 % | 12.3 % |
+| coremark | 20,920,943 | 4.81 | 74.3 % | 1.9 % | 23.7 % | 14.3 % | 21.4 % | 15.1 % |
+| crc32 | 18,320,555 | 3.90 | 99.8 % | 0.0 % | 0.1 % | 9.5 % | 30.5 % | 10.5 % |
+| cubic | 18,112,374 | 3.79 | 99.7 % | 0.0 % | 0.3 % | 15.1 % | 10.4 % | 12.2 % |
+| edn | 20,166,619 | 4.24 | 99.7 % | 0.1 % | 0.3 % | 10.4 % | 23.8 % | 8.4 % |
+| huffbench | 13,698,473 | 3.22 | 99.5 % | 0.1 % | 0.4 % | 17.4 % | 19.9 % | 18.7 % |
+| matmult-int | 21,592,731 | 3.76 | 99.7 % | 0.0 % | 0.3 % | 12.8 % | 26.4 % | 9.9 % |
+| minver | 16,459,001 | 3.59 | 99.6 % | 0.0 % | 0.4 % | 16.1 % | 12.3 % | 13.1 % |
+| nbody | 11,531,364 | 3.66 | 99.8 % | 0.0 % | 0.2 % | 16.2 % | 8.7 % | 13.3 % |
+| nettle-aes | 15,818,602 | 3.90 | 99.5 % | 0.1 % | 0.4 % | 8.7 % | 39.1 % | 2.9 % |
+| nettle-sha256 | 11,647,088 | 3.15 | 99.4 % | 0.1 % | 0.5 % | 8.1 % | 26.4 % | 7.8 % |
+| nsichneu | 17,612,382 | 3.81 | 99.6 % | 0.0 % | 0.4 % | 17.6 % | 28.1 % | 17.6 % |
+| picojpeg | 17,785,365 | 3.69 | 99.6 % | 0.0 % | 0.4 % | 10.3 % | 25.7 % | 6.7 % |
+| qrduino | 14,407,728 | 3.55 | 99.5 % | 0.1 % | 0.4 % | 13.2 % | 21.2 % | 10.6 % |
+| sglib-combined | 15,428,045 | 3.88 | 99.7 % | 0.0 % | 0.2 % | 12.9 % | 25.6 % | 16.1 % |
+| slre | 14,743,584 | 4.05 | 99.7 % | 0.0 % | 0.2 % | 14.7 % | 23.1 % | 17.4 % |
+| st | 15,231,511 | 3.72 | 99.4 % | 0.1 % | 0.5 % | 17.8 % | 7.0 % | 10.4 % |
+| statemate | 11,153,506 | 3.52 | 99.4 % | 0.1 % | 0.5 % | 6.7 % | 35.0 % | 13.6 % |
+| ud | 15,805,389 | 3.46 | 99.7 % | 0.0 % | 0.3 % | 12.4 % | 19.7 % | 12.9 % |
+| wikisort | 11,230,694 | 4.27 | 99.6 % | 0.1 % | 0.4 % | 11.8 % | 17.8 % | 9.0 % |

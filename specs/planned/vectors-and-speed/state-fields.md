@@ -22,17 +22,23 @@ benchmark against the noise floor, and the human decides.
    stores `mov BYTE [..], imm` so no 4-byte store precedes a byte read. A field's other bytes stay 0, so the state's
    readers in Rust are unchanged.
 
+3. **The layout alone** (the human, from feature 8's report): today's register map, `r14` kept, with the one-base
+   variant's memory layout (the state copied into the context at `enter` and back at the exit, `r14` pointing at the
+   copy; `study/register-options-v3`, ac3db9ff0). nsichneu ran 13.2 % faster under that variant with no instruction
+   removed; this shows whether the layout or the freed register did it. It is measured against today on its own,
+   not together with 2.
+
 Narrow `u8` fields are not a variant: they would remove the same stalls with a public API change; if byte reads pay,
 the human decides then whether the types follow.
 
 ## Each variant first correct
-Variant 2 passes `./x check` and the ISA vectors, and its benchmarks' self-checks and window guest cycles match
-today's, before it is measured. Its host instruction count is reported too (it should change by at most a few
-`cmc`s).
+Variants 2 and 3 pass `./x check` and the ISA vectors, and their benchmarks' self-checks and window guest cycles match
+today's, before they are measured. Their host instruction counts are reported too (2's should change by at most a
+few `cmc`s, 3's by the copy per entry).
 
 ## Measurement
 - **Cycles:** `./x bench`'s measure (`core.measure`), which rejects loud and hot runs, in interleaved rounds (today,
-  byte reads, today again as the A/A pair), the number of rounds fixed in advance; each delta per benchmark against
+  byte reads, layout, today again as the A/A pair), the number of rounds fixed in advance; each delta per benchmark against
   the A/A floor. Decision rule, fixed now: byte reads pay if the total cycles of the window drop beyond the floor and
   no benchmark gets slower beyond it.
 - **Not beside another cycle measurement:** it starts after feature 8's cycle runs end, since two at once on this
