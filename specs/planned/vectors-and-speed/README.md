@@ -201,6 +201,12 @@ conditionals too -6.01 % (loop rule (a), cap 48); in one window with its compili
 (CoreMark +10.0 % and +10.6 %); over the gate's whole runs, +2.0 % and +11.7 %, since the blocks compile 31.7 % and
 154.5 % more guest instructions, paid back after 3.1 and 3.7 windows.
 
+Agents' time, 2026-11-30 15:54 to 21:48 UTC (tools/session-timing.py; agents started in the window, so the clock
+fix, feature 6's spike, and feature 13's design read are in the line before too, up to 16:19): features 9, 13, the
+start of 6, feature 10's bound, the clock fix, the sim-vectors speed and the table fill, their reads: lead 5.9 h
+wall clock; 13 agents, 9.1 h, of them reviews 0.6 h (7 %), in tools 8.2 h (90 %; target under 25 %): gates, builds,
+and callgrind on a machine whose load was 20 to 48.
+
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
   human, 2026-11-30).
