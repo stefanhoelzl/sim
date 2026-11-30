@@ -63,3 +63,5 @@ human decides any change the profile suggests.
 - Feature 5: a `#[doc(hidden)]` engine function lists each block's code range and guest pc for the profile's block
   map (the human, 2026-11-30).
 - Features 2 and 5 run beside feature 1; feature 3 starts after feature 1 lands (the human, 2026-11-30).
+- Feature 5: a `#[doc(hidden)]` accessor `sim_model_cortex_m::__private::translator` lets the profile example reach
+  the translator inside `CortexM` (the human, 2026-11-30).
