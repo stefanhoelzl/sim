@@ -44,6 +44,7 @@ Done when:
 | 10 | Spike: blocks across direct branches (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) || done |
+| 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -253,3 +254,5 @@ instruction removed) one base pointer gives about -1.0 % cycles.
 - Feature 9, after its design read: the author drafts the edits of other authors' tests that rely on the late stop,
   each new value derived from the cycle costs, and the lead commits them; the patch rule's test records the jump
   targets' offsets, with no new dependency (the human, 2026-11-30).
+- The engine's `mprotect` calls go: the arena is mapped twice, once writable and once executable, rather than
+  writable and executable at once, which keeps W^X (the human, 2026-11-30).
