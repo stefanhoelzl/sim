@@ -124,3 +124,6 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
 - Feature 7 is dropped: storing the flags before a conditional branch's test only shrinks the code, since each run
   takes one path, which stores once today too (its design read); the flag stores before an exit (6.1 %) are left to
   feature 6's packed layout and feature 10's longer blocks (the human, 2026-11-30).
+- Feature 12: the per-instruction box of the `#[instruction]` lowering goes (the item keeps the word and the
+  lowering's index); `BlockOut` owns the layout, with `new(layout)`, `clear`, and `finish` returning the code's bytes,
+  and `Finished` goes; the translation cache reserves room up front (the human, 2026-11-30).
