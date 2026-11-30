@@ -20,9 +20,10 @@ firmware run on a machine with an outside verdict (the human, 2026-11-30); the s
 gate column. "L1 vector" becomes "ISA vector", "L3 test" and "L3 harness" become "model test" and "model harness",
 "the six test layers" becomes "the five test layers".
 
-testing.md's sections become `### Unit tests`, `### ISA tests: an instruction set and a core`, `### Model tests: a
-core and a peripheral` (the old L2 and L3 sections' rules, each kept, the peripheral rules where the reconciler's
-pointer leads today), `### Firmware tests: firmware on a machine`, and `### System tests: the engine configurations and the system`.
+testing.md's sections become `### Unit tests`, `### ISA tests: an instruction set and a core`, `### Model tests: a core
+and a peripheral` (the old L2 and L3 sections' rules, each kept, the peripheral rules where the reconciler's pointer
+leads today), `### Firmware tests: firmware on a machine`, and `### System tests: the engine configurations and the
+system`.
 
 ## Where
 Every live file that names a layer (`git grep -E "\bL[0-5]\b"`, and "six test layers" or "six layers"), outside
