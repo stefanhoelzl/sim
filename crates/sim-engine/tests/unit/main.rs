@@ -18,6 +18,7 @@ macro_rules! access {
     }};
 }
 
+mod allocations;
 mod conditions;
 mod edges;
 
@@ -83,7 +84,7 @@ fn isa_resolving(cap: usize, resolutions: Resolutions) -> Armv8m {
     )
     .unwrap()
     .with_unpredictable(resolutions);
-    sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::new(cap).unwrap())
+    sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::new(cap).unwrap()).unwrap()
 }
 
 /// The code region with `code` at its start, and the RAM of `ram_size` bytes with `data` at its start.

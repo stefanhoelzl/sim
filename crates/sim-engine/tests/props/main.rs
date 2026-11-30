@@ -257,7 +257,7 @@ fn core(case: &Case) -> Core<Armv8m> {
     state.pc = CODE;
     set_system(&mut state, case.system);
     Core {
-        isa: with_block_cap(isa_with(case.dsp), NonZeroUsize::new(case.cap).unwrap()),
+        isa: with_block_cap(isa_with(case.dsp), NonZeroUsize::new(case.cap).unwrap()).unwrap(),
         state,
         address_space: memory(&case.code),
         budget: CycleBudget::new(CycleAt::ZERO),

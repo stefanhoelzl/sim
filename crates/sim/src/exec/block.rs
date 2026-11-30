@@ -1,12 +1,13 @@
 //! The translator's side of an ISA: [`Translate`] writes a block's x86-64 code into a [`BlockOut`], which holds the
 //! assembler, writes the block's exits and its slow-path calls, and knows the context's layout
-//! (specs/planned/handler-tier/translator.md).
+//! (specs/planned/handler-tier/translator.md). One `BlockOut` writes every block of a layout: its buffers are reserved
+//! once and kept, so writing a block allocates nothing (specs/planned/vectors-and-speed/compile-buffers.md).
 //!
 //! ```text
-//!  engine ──► BlockOut::new(base, layout) ──► Translate::translate(code, key, out) ──► BlockOut::finish
-//!                                               │ asm(), exit_*(), slow_*()             │ code
-//!                                               ▼                                       ▼
-//!                                           the block's code                      the engine places it
+//!  engine ──► BlockOut::new(layout) ──► clear ──► Translate::translate(code, key, out) ──► BlockOut::finish
+//!                                         ▲         │ asm(), exit_*(), slow_*()             │ the code's bytes
+//!                                         │         ▼                                       ▼
+//!                                         └──── the next block ◄──────────────── the engine places them
 //! ```
 //!
 //! The ABI of the code: [`BlockOut::CONTEXT`] holds the engine's context, [`BlockOut::STATE`] the core's state; rax,
@@ -280,12 +281,36 @@ pub struct Layout {
     pub regions: Vec<RegionLayout>,
 }
 
-/// A finished block: its code, which runs at any address.
-#[derive(Debug)]
-pub struct Finished {
-    /// The code.
-    pub code: Vec<u8>,
+/// The code bytes a [`BlockOut`] reserves: more than a block of the largest size an ISA writes, the Armv8-M cap of 48
+/// of its longest emitter (the engine's arena test bounds it at 128 KiB).
+const CODE_BYTES: usize = 128 << 10;
+
+/// The dynamic labels, the relocations, and the exits a [`BlockOut`] reserves: about three times what a block of the
+/// largest size writes (48 `STMDB` of 14 registers, each access three labels and four jumps: under 3 000), which the
+/// engine's compile test checks.
+const LABELS: usize = 8 << 10;
+
+/// A finished block's bytes, taken out of its assembler, and how many are left.
+struct Bytes<I> {
+    bytes: I,
+    len: usize,
 }
+
+impl<I: Iterator<Item = u8>> Iterator for Bytes<I> {
+    type Item = u8;
+
+    fn next(&mut self) -> Option<u8> {
+        let byte = self.bytes.next()?;
+        self.len -= 1;
+        Some(byte)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.len, Some(self.len))
+    }
+}
+
+impl<I: Iterator<Item = u8>> ExactSizeIterator for Bytes<I> {}
 
 /// The bit of a slow-path call's result that says the access faulted; the value is in the low 32 bits.
 pub const SLOW_FAULT: u64 = 1 << 32;
@@ -334,14 +359,24 @@ impl BlockOut {
     /// The register that holds the address of the state.
     pub const STATE: HostReg = HostReg::R14;
 
-    /// A block written for the address `base`, with the engine's `layout`.
+    /// The blocks written with the engine's `layout`, their buffers reserved for a block of the largest size an ISA
+    /// writes. Block code uses only relative relocations: it runs at any address.
     #[must_use]
-    pub fn new(base: usize, layout: Layout) -> Self {
+    pub fn new(layout: Layout) -> Self {
         Self {
-            asm: Assembler::new(base),
+            asm: Assembler::new_with_capacity(0, CODE_BYTES, 0, 0, LABELS, 0, LABELS),
             layout,
-            cold: Vec::new(),
+            cold: Vec::with_capacity(LABELS),
         }
+    }
+
+    /// Makes the block ready for the next one: forgets the code, the labels, the relocations, and the exits written
+    /// since the last [`BlockOut::finish`], or since an error of it, and keeps their buffers.
+    pub fn clear(&mut self) {
+        self.cold.clear();
+        // Each failed drain drops what failed it: the error the assembler held, the static relocations, or the dynamic
+        // ones, in that order; the fourth drain succeeds at the latest.
+        while self.asm.drain().is_err() {}
     }
 
     /// The assembler.
@@ -468,12 +503,11 @@ impl BlockOut {
     /// The call of the slow path at `function` with the address in eax and `access`, a store's value in ecx: the
     /// map's registers a call doesn't keep saved around it, the stack aligned to 16.
     fn slow_call(&mut self, function: usize, access: u32, fault: FaultExit) {
-        let saved = self.layout.saved.clone();
-        for r in &saved {
+        for r in &self.layout.saved {
             x64!(self.asm ; push Rq(r.host().id()));
         }
         // An odd number of pushes leaves the stack 8 bytes off 16.
-        let odd = saved.len() % 2 == 1;
+        let odd = self.layout.saved.len() % 2 == 1;
         if odd {
             x64!(self.asm ; lea rsp, [rsp - 8]);
         }
@@ -488,7 +522,7 @@ impl BlockOut {
         if odd {
             x64!(self.asm ; lea rsp, [rsp + 8]);
         }
-        for r in saved.iter().rev() {
+        for r in self.layout.saved.iter().rev() {
             x64!(self.asm ; pop Rq(r.host().id()));
         }
         let label = self.asm.new_dynamic_label();
@@ -530,17 +564,19 @@ impl BlockOut {
         }
     }
 
-    /// The block's code.
+    /// The block's code, its exits written after it: its bytes, which the iterator takes out of the block, leaving it
+    /// ready for the next one.
     ///
     /// # Errors
-    /// The assembler's error of a label that doesn't resolve.
-    pub fn finish(mut self) -> Result<Finished, DynasmError> {
-        for cold in core::mem::take(&mut self.cold) {
-            self.write_cold(cold);
+    /// The assembler's error of a label that doesn't resolve; [`BlockOut::clear`] then makes the block ready.
+    pub fn finish(&mut self) -> Result<impl ExactSizeIterator<Item = u8> + '_, DynasmError> {
+        for k in 0..self.cold.len() {
+            self.write_cold(self.cold[k]);
         }
-        Ok(Finished {
-            code: self.asm.finalize()?,
-        })
+        self.cold.clear();
+        let len = self.asm.offset().0;
+        let bytes = self.asm.drain()?;
+        Ok(Bytes { bytes, len })
     }
 }
 
@@ -601,11 +637,14 @@ mod tests {
     /// in eax stays.
     #[test]
     fn an_indirect_target_moves_into_eax() {
-        let mut out = BlockOut::new(0x1000, layout());
+        let mut out = BlockOut::new(layout());
         out.exit_indirect(HostReg::Rcx, 1);
         out.exit_raise(Raise::Target(HostReg::Rcx), 1);
         out.exit_indirect(HostReg::Rax, 1);
-        let code = out.finish().map(|f| f.code).unwrap_or_default();
+        let code = out
+            .finish()
+            .map(Iterator::collect::<Vec<u8>>)
+            .unwrap_or_default();
         assert_eq!(count(&code, &[0x89, 0xC8]), 2, "{code:02x?}");
     }
 
@@ -655,9 +694,12 @@ mod tests {
             (vec![map(HostReg::Rsi)], 1),
             (vec![map(HostReg::Rsi), map(HostReg::Rdi)], 0),
         ] {
-            let mut out = BlockOut::new(0x1000, Layout { saved, ..layout() });
+            let mut out = BlockOut::new(Layout { saved, ..layout() });
             out.slow_load(Width::W32, Align::Natural, fault);
-            let code = out.finish().map(|f| f.code).unwrap_or_default();
+            let code = out
+                .finish()
+                .map(Iterator::collect::<Vec<u8>>)
+                .unwrap_or_default();
             assert_eq!(count(&code, &pad), pads, "{code:02x?}");
         }
     }
@@ -665,9 +707,36 @@ mod tests {
     /// A block that jumps to a label it never defines doesn't finish.
     #[test]
     fn a_label_that_is_never_defined_fails_the_finish() {
-        let mut out = BlockOut::new(0x1000, layout());
+        let mut out = BlockOut::new(layout());
         let label = out.asm().new_dynamic_label();
         dynasm!(out.asm() ; .arch x64 ; jmp =>label);
         assert!(out.finish().is_err());
+    }
+
+    /// A block cleared after a finish that failed, or with a jump to a label it never defines, writes the bytes of a
+    /// fresh one; the finished bytes say their count.
+    #[test]
+    fn a_block_cleared_after_a_failed_finish_writes_the_bytes_of_a_fresh_one() {
+        let write = |out: &mut BlockOut| {
+            out.exit_indirect(HostReg::Rcx, 1);
+            out.exit_direct(0x100, 2);
+            let code = out.finish().unwrap();
+            let len = code.len();
+            let bytes: Vec<u8> = code.collect();
+            assert_eq!(bytes.len(), len);
+            bytes
+        };
+        let mut out = BlockOut::new(layout());
+        let label = out.asm().new_dynamic_label();
+        dynasm!(out.asm() ; .arch x64 ; jmp =>label);
+        out.exit_direct(0x200, 3);
+        assert!(out.finish().is_err());
+        out.clear();
+        let reused = write(&mut out);
+        let label = out.asm().new_dynamic_label();
+        dynasm!(out.asm() ; .arch x64 ; jmp =>label);
+        out.clear();
+        assert_eq!(write(&mut out), reused);
+        assert_eq!(write(&mut BlockOut::new(layout())), reused);
     }
 }

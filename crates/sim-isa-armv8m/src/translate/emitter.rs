@@ -12,8 +12,7 @@ use sim::{BlockKey, BlockOut, HostReg, Raise};
 
 use super::effects::{Effects, Flags, Writes};
 use super::flags::Tracker;
-use super::memory::Cold;
-use super::{Instance, MAP, Site};
+use super::{Colds, Instance, MAP, Site};
 use crate::it::{Cond, ItState};
 use crate::{Exception, Resolution, Resolutions};
 
@@ -69,8 +68,8 @@ struct Skip {
 
 /// The emitter of one block.
 #[derive(Debug)]
-pub(crate) struct Emitter {
-    pub(super) out: BlockOut,
+pub(crate) struct Emitter<'o> {
+    pub(super) out: &'o mut BlockOut,
     pub(super) flags: Tracker,
     /// The value of the ITSTATE state word, if the code before knows it.
     pub(super) it_word: Option<u8>,
@@ -82,7 +81,8 @@ pub(crate) struct Emitter {
     /// Whether every path of the code so far has left the block.
     pub(super) ended: bool,
     pub(super) observed: Effects,
-    pub(super) cold: Vec<Cold>,
+    /// The cold paths, written after the block's code.
+    pub(super) cold: &'o mut Colds,
     /// What the core does in each UNPREDICTABLE case.
     pub(super) resolutions: Resolutions,
     /// Whether the DSP extension is present: MRS and MSR read it for GE.
@@ -91,16 +91,26 @@ pub(crate) struct Emitter {
     basepri_mask: u32,
 }
 
-impl Emitter {
-    /// The emitter of the block that starts at `entry`, writing into `out`, the core's UNPREDICTABLE cases resolved
-    /// by `resolutions`, with the ISA's options MRS and MSR read: whether the DSP extension is present (`dsp`), and
-    /// the implemented bits of BASEPRI.
+/// The ISA's options an emitter writes with: what the core does in each UNPREDICTABLE case, and those MRS and MSR
+/// read, whether the DSP extension is present and the implemented bits of BASEPRI.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Options {
+    /// What the core does in each UNPREDICTABLE case.
+    pub(crate) resolutions: Resolutions,
+    /// Whether the DSP extension is present.
+    pub(crate) dsp: bool,
+    /// The implemented bits of BASEPRI.
+    pub(crate) basepri_mask: u32,
+}
+
+impl<'o> Emitter<'o> {
+    /// The emitter of the block that starts at `entry`, writing into `out`, its cold paths into `cold`, with the ISA's
+    /// `options`.
     pub(crate) fn new(
-        out: BlockOut,
+        out: &'o mut BlockOut,
+        cold: &'o mut Colds,
         entry: BlockKey,
-        resolutions: Resolutions,
-        dsp: bool,
-        basepri_mask: u32,
+        options: Options,
     ) -> Self {
         let itstate = entry.word.to_le_bytes()[0];
         Self {
@@ -112,10 +122,10 @@ impl Emitter {
             scratch: 0,
             ended: false,
             observed: Effects::default(),
-            cold: Vec::new(),
-            resolutions,
-            dsp,
-            basepri_mask,
+            cold,
+            resolutions: options.resolutions,
+            dsp: options.dsp,
+            basepri_mask: options.basepri_mask,
         }
     }
 
@@ -123,9 +133,9 @@ impl Emitter {
     pub(crate) fn instruction(&mut self, instance: &Instance, site: &Site) {
         self.begin(site);
         if instance.effects().unconditional() {
-            instance.emit(self);
+            (instance.emit())(instance.word(), self);
         } else {
-            self.conditional(|x| instance.emit(x));
+            self.conditional(|x| (instance.emit())(instance.word(), x));
         }
         self.advance();
     }
@@ -162,9 +172,10 @@ impl Emitter {
     }
 
     /// The block, written: the emitter's cold paths after its code.
-    pub(crate) fn into_out(mut self) -> BlockOut {
-        for cold in core::mem::take(&mut self.cold) {
-            self.write_cold(cold);
+    pub(crate) fn into_out(mut self) -> &'o mut BlockOut {
+        for k in 0..self.cold.len() {
+            let path = self.cold[k];
+            self.write_cold(path);
         }
         self.out
     }
@@ -597,7 +608,7 @@ impl Emitter {
     }
 }
 
-impl Assemble for Emitter {
+impl Assemble for Emitter<'_> {
     fn assembler(&mut self) -> &mut Assembler {
         self.out.asm()
     }
@@ -606,12 +617,12 @@ impl Assemble for Emitter {
 /// The scope of a flag setter or of the flag-clobbering scope: the only receiver of `x86!` that may write the host
 /// flags.
 #[derive(Debug)]
-pub(crate) struct FlagScope<'x>(pub(super) &'x mut Emitter);
+pub(crate) struct FlagScope<'x, 'o>(pub(super) &'x mut Emitter<'o>);
 
-impl Assemble for FlagScope<'_> {
+impl Assemble for FlagScope<'_, '_> {
     fn assembler(&mut self) -> &mut Assembler {
         self.0.out.asm()
     }
 }
 
-impl AssembleFlags for FlagScope<'_> {}
+impl AssembleFlags for FlagScope<'_, '_> {}

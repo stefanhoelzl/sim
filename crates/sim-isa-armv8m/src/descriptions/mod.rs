@@ -30,7 +30,7 @@ use sim::desc::__private::{Group, HALFWORDS, Lowered, Plan, Tables, Wide, table1
 use sim::desc::{Instruction, InstructionEntry, Isa};
 use sim::memory::Width;
 
-use crate::translate::{Effects, Emitter, Lowering};
+use crate::translate::{Effects, Emit, Lowering};
 use crate::{Armv8m, CostClass};
 
 /// An instruction's entry and the lowerings of its encodings, in the entry's order.
@@ -38,7 +38,7 @@ macro_rules! described {
     ($($instruction:ty),* $(,)?) => {
         [$((
             &<$instruction as Instruction>::ENTRY,
-            <$instruction as Lowered<Emitter, Effects, CostClass>>::LOWERINGS,
+            <$instruction as Lowered<Emit, Effects, CostClass>>::LOWERINGS,
         )),*]
     };
 }

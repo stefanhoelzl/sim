@@ -35,7 +35,7 @@ Between the engine and an ISA (in `sim::exec`):
   `exit_raise(kind: Raise, cycles: u32)` (`Raise::Exception(pc)`, or `Raise::Target(reg)` for a branch to T 0),
   `slow_load(Width, Align, FaultExit)`/`slow_store(..)` (the call into the address space: the address in eax, the
   result in eax, a store's value in edx), `word(index)`, `regions()`, the `CONTEXT` and `STATE` constants; the types
-  `Layout`, `RegionLayout`, `Finished`, `ExitReason` (with `TryFrom<u32>`, the error `InvalidExitReason`),
+  `Layout`, `RegionLayout`, `ExitReason` (with `TryFrom<u32>`, the error `InvalidExitReason`),
   `FaultExit`, `HostReg`, `Assembler`, and `SLOW_FAULT`.
 - `#[instruction]` additionally takes, in the instruction's impl, all three or none (feature 5 requires them):
   `fn emit(&self, x: &mut Emitter)`, `fn effects(&self) -> Effects` (plain Rust on its decoded arguments), and
@@ -170,7 +170,7 @@ slots.
   the context is an `ExitReason`. No type carries it: the code writes a `u32`; only `BlockOut`'s exits and the
   stubs write it, each an `ExitReason as u32`. Exit: none needed while they are the only writers. Tests: every
   engine test ends its runs through each exit; `ExitReason::try_from` is tested on every word and a bad one.
-- **`block-labels-resolve`** (`sim-engine` lib.rs, `Translator::compile`): every label a block's code jumps to is
+- **`block-labels-resolve`** (`sim-engine` lib.rs, `Translator::block`): every label a block's code jumps to is
   defined in it, by the ISA's emitter or by the block's exits. No type carries it: dynasm-rs's dynamic labels are
   checked when the code is finalized. Exit: none needed while the emitters are the ISA's own code. Tests:
   `a_label_that_is_never_defined_fails_the_finish` (sim), the L1 vectors, and the lockstep test, which compile every
@@ -184,7 +184,18 @@ slots.
   first scratch register, where `Emitter::address` computes it before anything else of the instruction takes a
   scratch. No type carries it: the address is a plain `Rd`. Exit: a typed address only `Emitter::address` makes, if a
   second caller appears. Tests: `each_emitter_does_what_its_effects_say` writes every encoding's instances, the byte
-  tests of vectors-and-speed feature 11 and the L1 vectors check the code.
+  tests of vectors-and-speed feature 11 and the ISA vectors check the code.
+- **`redecode-succeeds`** (`sim-macros` instruction.rs, the `EMIT` of each lowering): the word an instance holds
+  decodes again when its code is written. No type carries it: the lowering decoded the same word to the instance, and
+  an encoding's decode function is a pure function of the word; keeping the decoded value instead would need a box
+  per instruction or a type per instruction in the block's list (specs/planned/vectors-and-speed/compile-buffers.md).
+  Exit: none needed while decode functions are pure. Tests: `each_emitter_does_what_its_effects_say` writes every
+  encoding's instances; the ISA vectors run them.
+- **`cold-paths-bounded`** (`sim-isa-armv8m` memory.rs, `Emitter::push_cold`): a block's cold paths fit its fixed
+  array of `COLDS_PER_INSTRUCTION` (14) per instruction of the cap. No type carries it: an emitter writes one cold
+  path per word it accesses, known only as it writes. Exit: a larger bound if an emitter ever accesses more words.
+  Tests: `each_instance_writes_at_most_the_bound_of_cold_paths`, which writes every encoding's instances and the
+  longest load multiple.
 
 ## Added and deleted
 Added: `sim-engine`, `Translate` and `BlockOut` in `sim::exec`, the Emitter, the block code, the sixteen emitters

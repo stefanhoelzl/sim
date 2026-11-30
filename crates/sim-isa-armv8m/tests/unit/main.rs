@@ -95,7 +95,7 @@ fn isa() -> Armv8m {
     )
     .unwrap()
     .with_unpredictable(m33);
-    with_block_cap(isa, NonZeroUsize::MIN)
+    with_block_cap(isa, NonZeroUsize::MIN).unwrap()
 }
 
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the

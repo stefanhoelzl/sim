@@ -1,6 +1,6 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1, 2, 3, 5, and 11 done, features 8 and 12 in progress; the human
+Status: agreed by the human (2026-11-30); features 1, 2, 3, 5, 11, and 12 done, feature 8 in progress; the human
 decides what changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides
 each design note's public API and architecture choices; there are no standing permissions.
 
@@ -43,7 +43,7 @@ Done when:
 | 9 | Early exits by patching: an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
 | 10 | Spike: blocks across direct branches (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
-| 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) | |
+| 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) || done |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -98,6 +98,39 @@ Feature 3: one author, its design read, a diff read with eleven findings and one
 generator replaces the legacy `l1` tool: 14 247 vectors, one file per instruction, every pair of field
 classes, against 7 900 in 27; `./x vectors check` passes on both oracles. The translator fixes two cases DDI0553
 names (CSDB, SSBB, and PSSBB in an IT block; STRD P=0 W=0 Rn=15). BKPT, WFI, and WFE have no vectors until feature 4.
+
+Feature 12: one author, its design read, a diff read with nine findings and one fix round, and two human decisions
+after phase 2 (the zeroed cache table, `arrayvec`). `./x gate` 114 s on its branch. Compiling allocates nothing once
+the translator is warm, nor does the rest of a run; overhead.py under callgrind, all 20 benchmarks: compiling about
+10 190 host instructions a block, down from 20 231 (an estimate: `translate` is now inlined into `Translator::block`,
+so the profile counts compiling and dispatch together, 55.0 M, with dispatch taken as unchanged at 6.6 M over
+4 752 blocks); the whole run 420.3 M, down from 469.8 M; start and ELF load 13.26 M, down from 13.57 M; CoreMark's
+window 18.65 M, down from 21.16 M, the allocator, `memcpy`, and `memset` in it 37 286, down from 2 533 684, none of
+it in compiling. The speed baseline's host
+instructions per benchmark, measured on `re-write` with features 11, 3, and 12, before and after:
+
+| benchmark | before | after | change |
+|---|---|---|---|
+| coremark | 20 293 389 | 17 911 006 | −11.74 % |
+| aha−mont64 | 13 606 653 | 13 576 495 | −0.22 % |
+| crc32 | 17 797 266 | 17 781 473 | −0.09 % |
+| cubic | 18 680 108 | 18 651 268 | −0.15 % |
+| edn | 18 663 194 | 18 626 153 | −0.20 % |
+| huffbench | 13 107 776 | 13 072 031 | −0.27 % |
+| matmult−int | 20 083 084 | 20 049 460 | −0.17 % |
+| minver | 16 686 639 | 16 655 352 | −0.19 % |
+| nbody | 11 873 805 | 11 860 867 | −0.11 % |
+| nettle−aes | 15 914 919 | 15 878 006 | −0.23 % |
+| nettle−sha256 | 11 728 335 | 11 697 158 | −0.27 % |
+| nsichneu | 16 382 213 | 16 342 525 | −0.24 % |
+| picojpeg | 17 245 822 | 17 206 935 | −0.23 % |
+| qrduino | 14 089 828 | 14 054 721 | −0.25 % |
+| sglib−combined | 14 972 435 | 14 952 601 | −0.13 % |
+| slre | 14 720 575 | 14 701 787 | −0.13 % |
+| st | 15 662 266 | 15 621 902 | −0.26 % |
+| statemate | 10 303 006 | 10 268 396 | −0.34 % |
+| ud | 15 673 425 | 15 648 968 | −0.16 % |
+| wikisort | 11 123 659 | 11 097 923 | −0.23 % |
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the

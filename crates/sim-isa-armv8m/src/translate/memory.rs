@@ -72,7 +72,7 @@ fn bytes(width: Width) -> i32 {
     width.bytes().cast_signed()
 }
 
-impl Emitter {
+impl Emitter<'_> {
     /// The largest region of `access` that holds a word.
     fn region(&self, access: Access) -> Option<RegionLayout> {
         self.out
@@ -147,7 +147,7 @@ impl Emitter {
         }
         asm!(self; =>back);
         let fault = self.fault();
-        self.cold.push(Cold::Load {
+        self.push_cold(Cold::Load {
             cold,
             slow,
             back,
@@ -205,7 +205,7 @@ impl Emitter {
         }
         asm!(self; =>back);
         let fault = self.fault();
-        self.cold.push(Cold::Store {
+        self.push_cold(Cold::Store {
             cold,
             back,
             width,
@@ -265,12 +265,24 @@ impl Emitter {
         asm!(self ; test Rd(addr.id()), 3 ; jnz =>label);
         // Outside an IT block, ITSTATE 0 advances to 0.
         let next_it = self.itstate.advance().bits();
-        self.cold.push(Cold::UnalignedPcLoad {
+        self.push_cold(Cold::UnalignedPcLoad {
             label,
             nop: resolution == Resolution::Nop,
             site: self.site,
             next_it,
         });
+    }
+
+    /// Keeps the cold path `cold`, written after the block's code.
+    fn push_cold(&mut self, cold: Cold) {
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant-not-enforced: cold-paths-bounded (an instruction writes at most \
+                      `COLDS_PER_INSTRUCTION` cold paths, a block at most the cap's instructions)"
+        )]
+        self.cold
+            .try_push(cold)
+            .expect("a block's cold paths fit their bound");
     }
 
     /// Writes the cold path `cold`.

@@ -22,6 +22,8 @@ thiserror.workspace = true
 sim-model-cortex-m = { path = ".", features = ["testing"] }
 # The end-to-end test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
+# The test that a run allocates nothing counts the allocations.
+allocation-counter.workspace = true
 
 # The runner of the competitor benchmark (tools/bench/) and of the gate's speed check (tools/gate/speed.py) runs on
 # the CPU-only machine.

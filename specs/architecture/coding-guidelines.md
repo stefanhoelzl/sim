@@ -145,6 +145,10 @@ Tests and coverage: see [testing](testing.md).
   test (`allocation-counter`), which fails on the first allocation in steady state. The hot paths:
   - the translated code and the translator's run loop (`sim-engine`): chained blocks and the indirect table, the
     context reused; the test is `the_steady_state_allocates_nothing` in `crates/sim-engine/tests/unit/`.
+  - compiling a block once the translator is warm (`sim-engine`, `sim`, `sim-isa-armv8m`): one `BlockOut` reused, its
+    buffers and the translation cache reserved up front, the block's lists fixed arrays bounded by the cap; the tests
+    are in `crates/sim-engine/tests/unit/allocations.rs`, with the slow-path calls and the runs that fault or raise,
+    and `CortexM::run_until` in `crates/sim-model-cortex-m/tests/unit/allocations.rs`.
 - Tracing via `tracing`, compiled out when turned off; peripheral models report warnings through the framework, not
   through logging.
 

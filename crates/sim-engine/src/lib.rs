@@ -58,6 +58,10 @@ use stubs::Stubs;
 /// The bytes of the default arena.
 const ARENA: usize = 64 << 20;
 
+/// The fewest bytes a block takes in the arena, aligned to 16: its exit alone, a raise (57 bytes) or a direct exit. The
+/// translation cache reserves room for an arena of such blocks, so a block's entry never grows it.
+const SMALLEST_BLOCK: usize = 64;
+
 /// What only the engine's tests and the translator's profile use (translator.md, "Public API";
 /// specs/planned/vectors-and-speed/overhead-profile.md).
 #[doc(hidden)]
@@ -122,7 +126,7 @@ pub mod __private {
         let mut starts: Vec<(usize, u32)> = translator
             .cache
             .iter()
-            .map(|(key, &at)| (at, key.pc))
+            .map(|(key, at)| (at, key.pc))
             .collect();
         starts.sort_unstable();
         let ends = starts
@@ -170,9 +174,9 @@ pub struct Translator<I: Translate> {
     stubs: Option<Stubs>,
     /// The host address of the miss stub, where an empty entry of the indirect table leads.
     miss: usize,
-    /// The layout the cached blocks were compiled for, outside a run.
-    layout: Option<Layout>,
-    cache: TranslationCache<BlockKey, usize>,
+    /// The block every block is written into, with the layout the cached blocks were compiled for, outside a run.
+    out: Option<BlockOut>,
+    cache: TranslationCache,
     stats: Stats,
     isa: PhantomData<fn() -> I>,
 }
@@ -195,8 +199,8 @@ impl<I: Translate> Translator<I> {
                 context: Context::new(),
                 stubs: None,
                 miss: 0,
-                layout: None,
-                cache: TranslationCache::new(),
+                out: None,
+                cache: TranslationCache::with_capacity(bytes / SMALLEST_BLOCK),
                 stats: Stats::default(),
                 isa: PhantomData,
             })
@@ -214,7 +218,7 @@ impl<I: Translate> Translator<I> {
             reason = "invariant-not-enforced: stub-labels-resolve (the stubs' one label is defined by the stubs)"
         )]
         let code = asm.finalize().expect("the stubs' labels resolve");
-        self.arena.place(&code);
+        self.arena.place(code.into_iter());
         self.arena.fix();
         self.miss = self.arena.base() + stubs.miss;
         self.context.table.fill(Entry::new(0, self.miss));
@@ -255,10 +259,10 @@ impl<I: Translate> Translator<I> {
         }
     }
 
-    /// Whether `layout` holds the regions of `space`; compared without allocating.
-    fn compiled_for(layout: &Layout, space: &mut AddressSpace) -> bool {
+    /// Whether `out` was written for the regions of `space`; compared without allocating.
+    fn compiled_for(out: &BlockOut, space: &mut AddressSpace) -> bool {
         let mut regions = space.host_regions().take(native::REGIONS);
-        let same = layout.regions.iter().all(|r| {
+        let same = out.regions().iter().all(|r| {
             regions.next().is_some_and(|h| {
                 (h.base, h.access, u32::try_from(h.len).unwrap_or(u32::MAX))
                     == (r.base, r.access, r.len)
@@ -275,25 +279,33 @@ impl<I: Translate> Translator<I> {
         self.stats.flushes += 1;
     }
 
-    /// The layout of the core's regions: the one the cached blocks were compiled for, else a new one after a flush.
-    fn layout(&mut self, core: &mut Core<I>, stubs: Stubs) -> Layout {
-        match self.layout.take() {
-            Some(layout) if Self::compiled_for(&layout, &mut core.address_space) => layout,
+    /// The block the core's blocks are written into: the one the cached blocks were written with, else, after a
+    /// flush, a new one with the layout of the core's regions.
+    fn out(&mut self, core: &mut Core<I>, stubs: Stubs) -> BlockOut {
+        match self.out.take() {
+            Some(out) if Self::compiled_for(&out, &mut core.address_space) => out,
             old => {
                 if old.is_some() {
                     self.flush();
                 }
-                self.layout_of(&core.isa, stubs, &mut core.address_space)
+                BlockOut::new(self.layout_of(&core.isa, stubs, &mut core.address_space))
             }
         }
     }
 
-    /// The code of the block at `key`, compiled for `layout` at its first execution.
-    fn block(&mut self, core: &Core<I>, layout: &Layout, key: BlockKey) -> Result<usize, Fault> {
-        if let Some(&at) = self.cache.get(key) {
+    /// The code of the block at `key`, written into `out` at its first execution: code that runs at any address.
+    fn block(&mut self, core: &Core<I>, out: &mut BlockOut, key: BlockKey) -> Result<usize, Fault> {
+        if let Some(at) = self.cache.get(key) {
             return Ok(at);
         }
-        let bytes = self.compile(core, layout, key)?;
+        out.clear();
+        Translate::translate(&core.isa, &core.address_space, key, out)?;
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant-not-enforced: block-labels-resolve (every label a block's code jumps to is defined in \
+                      it, by the ISA's emitter or by the block's exits)"
+        )]
+        let bytes = out.finish().expect("the block's labels resolve");
         if !self.arena.fits(bytes.len()) {
             self.flush();
         }
@@ -306,37 +318,24 @@ impl<I: Translate> Translator<I> {
             .fits(bytes.len())
             .then_some(())
             .expect("the block fits the emptied arena");
-        let at = self.arena.base() + self.arena.place(&bytes);
+        let at = self.arena.base() + self.arena.place(bytes);
         self.stats.blocks += 1;
         self.cache.insert(key, at);
         Ok(at)
     }
 
-    /// The code of the block at `key` for `layout`, which runs at any address.
-    fn compile(&self, core: &Core<I>, layout: &Layout, key: BlockKey) -> Result<Vec<u8>, Fault> {
-        let mut out = BlockOut::new(self.arena.next(), layout.clone());
-        Translate::translate(&core.isa, &core.address_space, key, &mut out)?;
-        #[expect(
-            clippy::expect_used,
-            reason = "invariant-not-enforced: block-labels-resolve (every label a block's code jumps to is defined in \
-                      it, by the ISA's emitter or by the block's exits)"
-        )]
-        let finished = out.finish().expect("the block's labels resolve");
-        Ok(finished.code)
-    }
-
-    /// Runs `core` with the code compiled for `layout`, entered through the stub at `entry`.
-    fn run_with(&mut self, core: &mut Core<I>, layout: &Layout, entry: *const u8) -> RunEnd {
+    /// Runs `core` with the code written into `out`, entered through the stub at `entry`.
+    fn run_with(&mut self, core: &mut Core<I>, out: &mut BlockOut, entry: *const u8) -> RunEnd {
         loop {
             if !core.budget.has_time() {
                 return RunEnd::BudgetSpent;
             }
             let key = core.isa.key(&core.state);
-            let block = match self.block(core, layout, key) {
+            let block = match self.block(core, out, key) {
                 Ok(block) => block,
                 Err(fault) => return RunEnd::Fault { pc: key.pc, fault },
             };
-            if let Some(end) = self.enter(core, layout, entry, block) {
+            if let Some(end) = self.enter(core, out, entry, block) {
                 return end;
             }
         }
@@ -346,7 +345,7 @@ impl<I: Translate> Translator<I> {
     fn enter(
         &mut self,
         core: &mut Core<I>,
-        layout: &Layout,
+        out: &mut BlockOut,
         entry: *const u8,
         block: usize,
     ) -> Option<RunEnd> {
@@ -376,24 +375,24 @@ impl<I: Translate> Translator<I> {
         )]
         let reason =
             ExitReason::try_from(self.context.reason).expect("the exit wrote an exit reason");
-        self.exited(core, layout, reason)
+        self.exited(core, out, reason)
     }
 
     /// What the run does after an exit for `reason`.
-    fn exited(&mut self, core: &Core<I>, layout: &Layout, reason: ExitReason) -> Option<RunEnd> {
+    fn exited(&mut self, core: &Core<I>, out: &mut BlockOut, reason: ExitReason) -> Option<RunEnd> {
         let pc = self.context.pc;
         match reason {
-            ExitReason::Unchained => self.chain(core, layout, pc),
-            ExitReason::Miss => self.fill(core, layout, pc),
+            ExitReason::Unchained => self.chain(core, out, pc),
+            ExitReason::Miss => self.fill(core, out, pc),
             reason => ended(reason, pc, self.context.fault),
         }
     }
 
     /// Patches the unchained exit the context names to the block of the state, unless finding it flushed the arena.
-    fn chain(&mut self, core: &Core<I>, layout: &Layout, pc: u32) -> Option<RunEnd> {
+    fn chain(&mut self, core: &Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
         // The exit leaves the address past its jump; the displacement is the jump's last 4 bytes.
         let (field, flushes) = (self.context.patch - 4, self.stats.flushes);
-        match self.block(core, layout, core.isa.key(&core.state)) {
+        match self.block(core, out, core.isa.key(&core.state)) {
             Ok(target) if self.stats.flushes == flushes => {
                 self.arena.patch(field, target);
                 self.stats.patches += 1;
@@ -405,9 +404,9 @@ impl<I: Translate> Translator<I> {
     }
 
     /// Fills the table's entry of `pc` with the block of the state.
-    fn fill(&mut self, core: &Core<I>, layout: &Layout, pc: u32) -> Option<RunEnd> {
+    fn fill(&mut self, core: &Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
         self.stats.misses += 1;
-        match self.block(core, layout, core.isa.key(&core.state)) {
+        match self.block(core, out, core.isa.key(&core.state)) {
             Ok(target) => {
                 let slot = (pc >> 1) as usize & (native::TABLE - 1);
                 self.context.table[slot] = Entry::new(pc, target);
@@ -434,10 +433,10 @@ impl<I: Translate> Translator<I> {
     /// Runs `core` from its pc until its budget is spent at a block boundary, a raise, a breakpoint, or a fault.
     pub fn run(&mut self, core: &mut Core<I>) -> RunEnd {
         let stubs = self.stubs(&core.isa);
-        let layout = self.layout(core, stubs);
+        let mut out = self.out(core, stubs);
         let entry = self.arena.at(stubs.entry);
-        let end = self.run_with(core, &layout, entry);
-        self.layout = Some(layout);
+        let end = self.run_with(core, &mut out, entry);
+        self.out = Some(out);
         end
     }
 }

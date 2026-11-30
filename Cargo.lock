@@ -9,6 +9,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "beb9e990c0a33699f1984d85a6abead615ccc72dd8130bf3e15dcabe2ca149c9"
 
 [[package]]
+name = "arrayvec"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -423,7 +429,6 @@ version = "0.0.0"
 dependencies = [
  "allocation-counter",
  "dynasmrt",
- "foldhash",
  "proptest",
  "sim",
  "sim-isa-armv8m",
@@ -434,6 +439,7 @@ dependencies = [
 name = "sim-isa-armv8m"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "dynasmrt",
  "serde",
  "serde_json",
@@ -457,6 +463,7 @@ dependencies = [
 name = "sim-model-cortex-m"
 version = "0.0.0"
 dependencies = [
+ "allocation-counter",
  "object",
  "sim",
  "sim-engine",

@@ -86,8 +86,6 @@ sim-model-cortex-m = { path = "crates/sim-model-cortex-m" }
 # The ELF loader, `sim::elf`, reused from legacy; its tests write their files with the writer.
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 thiserror = "=2.0.21"
-# The translation cache's fixed-seed hasher (reuse.md "Policy": the recorded choice), so the speed check's counts repeat.
-foldhash = { version = "0.2", default-features = false }
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
@@ -97,6 +95,9 @@ allocation-counter = "0.8"
 # The x86-64 assembler of the translator (specs/planned/handler-tier/translator.md): `x86!` wraps its `dynasm!`, and
 # the engine's executable memory is its `ExecutableBuffer`.
 dynasmrt = "=3.2.1"
+# A block's lists in fixed arrays, without the allocator (specs/planned/vectors-and-speed/compile-buffers.md; the
+# human, 2026-11-30).
+arrayvec = { version = "0.7", default-features = false }
 
 # Property tests: optimized, with the invariant checks active. The gate builds them with
 # `cargo nextest run -P props --cargo-profile props`.

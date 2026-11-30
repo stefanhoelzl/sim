@@ -139,7 +139,7 @@ fn operands(x: &mut Emitter, n: RegNotPc, m: RegNotPc) {
 }
 
 /// xmm `out` with its high halfwords from `out`, its low ones from `low`.
-fn high_and_low(f: &mut FlagScope<'_>, out: u8, low: u8) {
+fn high_and_low(f: &mut FlagScope<'_, '_>, out: u8, low: u8) {
     x86!(f
         ; psrld Rx(out), 16 ; pslld Rx(out), 16
         ; pslld Rx(low), 16 ; psrld Rx(low), 16
@@ -149,7 +149,7 @@ fn high_and_low(f: &mut FlagScope<'_>, out: u8, low: u8) {
 
 /// `form`'s lanes of xmm0 and xmm1, of bytes or halfwords (`bytes`), their sums or differences (`sub`): the result
 /// into xmm `out.0`, the lanes whose GE is set as all ones into xmm `out.1` (modular forms only).
-fn lane(f: &mut FlagScope<'_>, form: Form, (bytes, sub): (bool, bool), (out, ge): (u8, u8)) {
+fn lane(f: &mut FlagScope<'_, '_>, form: Form, (bytes, sub): (bool, bool), (out, ge): (u8, u8)) {
     match (form.kind, form.signed) {
         (Kind::Modular, signed) => {
             wrapping(f, (bytes, sub), out, (N, M));
@@ -179,7 +179,7 @@ fn lane(f: &mut FlagScope<'_>, form: Form, (bytes, sub): (bool, bool), (out, ge)
 }
 
 /// xmm `out` = xmm `a` + or - xmm `b`, wrapping in each lane.
-fn wrapping(f: &mut FlagScope<'_>, (bytes, sub): (bool, bool), out: u8, (a, b): (u8, u8)) {
+fn wrapping(f: &mut FlagScope<'_, '_>, (bytes, sub): (bool, bool), out: u8, (a, b): (u8, u8)) {
     x86!(f; movdqa Rx(out), Rx(a));
     match (bytes, sub) {
         (true, false) => x86!(f; paddb Rx(out), Rx(b)),
@@ -190,7 +190,7 @@ fn wrapping(f: &mut FlagScope<'_>, (bytes, sub): (bool, bool), out: u8, (a, b): 
 }
 
 /// xmm `out` + or - xmm1, saturating in each lane, signed or not.
-fn saturating(f: &mut FlagScope<'_>, (bytes, sub, signed): (bool, bool, bool), out: u8) {
+fn saturating(f: &mut FlagScope<'_, '_>, (bytes, sub, signed): (bool, bool, bool), out: u8) {
     match (bytes, sub, signed) {
         (true, false, true) => x86!(f; paddsb Rx(out), Rx(M)),
         (true, true, true) => x86!(f; psubsb Rx(out), Rx(M)),
@@ -204,7 +204,7 @@ fn saturating(f: &mut FlagScope<'_>, (bytes, sub, signed): (bool, bool, bool), o
 }
 
 /// xmm `out` = all ones in each lane where xmm `out` is greater than xmm `b` (signed, `greater`) or equal to it.
-fn compare(f: &mut FlagScope<'_>, bytes: bool, greater: bool, out: u8, b: u8) {
+fn compare(f: &mut FlagScope<'_, '_>, bytes: bool, greater: bool, out: u8, b: u8) {
     match (bytes, greater) {
         (true, true) => x86!(f; pcmpgtb Rx(out), Rx(b)),
         (true, false) => x86!(f; pcmpeqb Rx(out), Rx(b)),
@@ -214,7 +214,7 @@ fn compare(f: &mut FlagScope<'_>, bytes: bool, greater: bool, out: u8, b: u8) {
 }
 
 /// The lane average, `pavgb` or `pavgw` of xmm `out` and xmm `b`, rounding up.
-fn average(f: &mut FlagScope<'_>, bytes: bool, out: u8, b: u8) {
+fn average(f: &mut FlagScope<'_, '_>, bytes: bool, out: u8, b: u8) {
     if bytes {
         x86!(f; pavgb Rx(out), Rx(b));
     } else {
@@ -223,7 +223,7 @@ fn average(f: &mut FlagScope<'_>, bytes: bool, out: u8, b: u8) {
 }
 
 /// xmm `out` = the halved sum or difference of xmm0's and xmm1's lanes, signed or not.
-fn halving(f: &mut FlagScope<'_>, (bytes, sub, signed): (bool, bool, bool), out: u8) {
+fn halving(f: &mut FlagScope<'_, '_>, (bytes, sub, signed): (bool, bool, bool), out: u8) {
     x86!(f ; movdqa Rx(out), Rx(N) ; movdqa Rx(7), Rx(M));
     if signed {
         x86!(f ; pxor Rx(out), Rx(TOP) ; pxor Rx(7), Rx(TOP));
@@ -252,7 +252,7 @@ macro_rules! parallel {
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
             impl $ty {
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     let form = Form { shape: $shape, kind: Kind::$kind, signed: $signed };
                     self.0.emit(x, form);
                 }
@@ -329,7 +329,7 @@ pub(crate) struct Sel(Parallel);
 impl Sel {
     /// Byte i of `R[n]` where GE\[i\] is set, else of `R[m]`: the GE bits deposited into the bytes' low bits
     /// (`pdep`) times 0xFF is the mask, then `(n AND mask) OR (m AND NOT mask)`.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let p = self.0;
         let ge = field!(ge);
         let (mask, s) = (x.scratch(), x.scratch());
@@ -410,7 +410,7 @@ pub(crate) struct Usad8(Absolute);
 /// USAD8 [DDI0553 rB.z §C2.4.282 p.997]
 #[instruction(isa = Armv8m)]
 impl Usad8 {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -435,7 +435,7 @@ pub(crate) struct Usada8(Absolute);
 /// USADA8 [DDI0553 rB.z §C2.4.283 p.998]
 #[instruction(isa = Armv8m)]
 impl Usada8 {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 

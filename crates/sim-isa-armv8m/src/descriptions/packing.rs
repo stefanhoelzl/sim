@@ -37,7 +37,7 @@ pub(crate) struct Pkh {
 /// PKHBT, PKHTB [DDI0553 rB.z §C2.4.138 p.785]
 #[instruction(isa = Armv8m)]
 impl Pkh {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let (s, t) = (x.scratch(), x.scratch());
         x.read_into(self.m.into(), s);
         x.read_into(self.n.into(), t);
@@ -165,7 +165,7 @@ pub(crate) struct Sxtb16(Dual);
 /// SXTB16 [DDI0553 rB.z §C2.4.247 p.954]
 #[instruction(isa = Armv8m)]
 impl Sxtb16 {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, true);
     }
 
@@ -191,7 +191,7 @@ pub(crate) struct Uxtb16(Dual);
 /// UXTB16 [DDI0553 rB.z §C2.4.293 p.1010]
 #[instruction(isa = Armv8m)]
 impl Uxtb16 {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, false);
     }
 
@@ -217,7 +217,7 @@ pub(crate) struct Sxtab16(Dual);
 /// SXTAB16 [DDI0553 rB.z §C2.4.244 p.949]
 #[instruction(isa = Armv8m)]
 impl Sxtab16 {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, true);
     }
 
@@ -244,7 +244,7 @@ pub(crate) struct Uxtab16(Dual);
 /// UXTAB16 [DDI0553 rB.z §C2.4.290 p.1005]
 #[instruction(isa = Armv8m)]
 impl Uxtab16 {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, false);
     }
 

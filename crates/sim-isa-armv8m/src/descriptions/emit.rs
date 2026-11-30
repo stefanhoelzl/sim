@@ -169,7 +169,7 @@ pub(crate) fn shifted_by_register(
 }
 
 /// The flag-setting shift of eax by cl, the carry in in edx (0 or 1).
-fn shift_with_flags(f: &mut FlagScope<'_>, kind: SRType) {
+fn shift_with_flags(f: &mut FlagScope<'_, '_>, kind: SRType) {
     // Amount 0: N and Z of the value, C the carry in (`jrcxz` tests it in rcx, `test` cleared CF).
     x86!(f
         ; test ecx, ecx
@@ -203,7 +203,7 @@ fn shift_with_flags(f: &mut FlagScope<'_>, kind: SRType) {
 }
 
 /// The shift of eax by cl, the flags not read: 0 for LSL and LSR by 32 or more, the sign for ASR.
-fn shift_without_flags(f: &mut FlagScope<'_>, kind: SRType) {
+fn shift_without_flags(f: &mut FlagScope<'_, '_>, kind: SRType) {
     match kind {
         SRType::Lsl => {
             x86!(f ; cmp ecx, 32 ; jb >shift ; xor eax, eax ; jmp >done ; shift: ; shl eax, cl ; done:);

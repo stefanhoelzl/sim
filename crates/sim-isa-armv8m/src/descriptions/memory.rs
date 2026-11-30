@@ -293,7 +293,7 @@ pub(crate) struct LdrImm(Load);
 /// LDR (immediate) [DDI0553 rB.z §C2.4.78 p.667]
 #[instruction(isa = Armv8m)]
 impl LdrImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W32, Extend::Zero);
     }
 
@@ -334,7 +334,7 @@ pub(crate) struct LdrLit(Load);
 /// LDR (literal) [DDI0553 rB.z §C2.4.79 p.671]
 #[instruction(isa = Armv8m)]
 impl LdrLit {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W32, Extend::Zero);
     }
 
@@ -364,7 +364,7 @@ pub(crate) struct LdrReg(Load);
 /// LDR (register) [DDI0553 rB.z §C2.4.80 p.673]
 #[instruction(isa = Armv8m)]
 impl LdrReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W32, Extend::Zero);
     }
 
@@ -394,7 +394,7 @@ pub(crate) struct LdrbImm(Load);
 /// LDRB (immediate) [DDI0553 rB.z §C2.4.81 p.675]
 #[instruction(isa = Armv8m)]
 impl LdrbImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W8, Extend::Zero);
     }
 
@@ -429,7 +429,7 @@ pub(crate) struct LdrbLit(Load);
 /// LDRB (literal) [DDI0553 rB.z §C2.4.82 p.678]
 #[instruction(isa = Armv8m)]
 impl LdrbLit {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W8, Extend::Zero);
     }
 
@@ -454,7 +454,7 @@ pub(crate) struct LdrbReg(Load);
 /// LDRB (register) [DDI0553 rB.z §C2.4.83 p.680]
 #[instruction(isa = Armv8m)]
 impl LdrbReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W8, Extend::Zero);
     }
 
@@ -484,7 +484,7 @@ pub(crate) struct LdrhImm(Load);
 /// LDRH (immediate) [DDI0553 rB.z §C2.4.90 p.690]
 #[instruction(isa = Armv8m)]
 impl LdrhImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W16, Extend::Zero);
     }
 
@@ -519,7 +519,7 @@ pub(crate) struct LdrhLit(Load);
 /// LDRH (literal) [DDI0553 rB.z §C2.4.91 p.693]
 #[instruction(isa = Armv8m)]
 impl LdrhLit {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W16, Extend::Zero);
     }
 
@@ -544,7 +544,7 @@ pub(crate) struct LdrhReg(Load);
 /// LDRH (register) [DDI0553 rB.z §C2.4.92 p.695]
 #[instruction(isa = Armv8m)]
 impl LdrhReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W16, Extend::Zero);
     }
 
@@ -574,7 +574,7 @@ pub(crate) struct LdrsbImm(Load);
 /// LDRSB (immediate) [DDI0553 rB.z §C2.4.94 p.698]
 #[instruction(isa = Armv8m)]
 impl LdrsbImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W8, Extend::Sign);
     }
 
@@ -604,7 +604,7 @@ pub(crate) struct LdrsbLit(Load);
 /// LDRSB (literal) [DDI0553 rB.z §C2.4.95 p.700]
 #[instruction(isa = Armv8m)]
 impl LdrsbLit {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W8, Extend::Sign);
     }
 
@@ -629,7 +629,7 @@ pub(crate) struct LdrsbReg(Load);
 /// LDRSB (register) [DDI0553 rB.z §C2.4.96 p.702]
 #[instruction(isa = Armv8m)]
 impl LdrsbReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W8, Extend::Sign);
     }
 
@@ -659,7 +659,7 @@ pub(crate) struct LdrshImm(Load);
 /// LDRSH (immediate) [DDI0553 rB.z §C2.4.98 p.705]
 #[instruction(isa = Armv8m)]
 impl LdrshImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W16, Extend::Sign);
     }
 
@@ -689,7 +689,7 @@ pub(crate) struct LdrshLit(Load);
 /// LDRSH (literal) [DDI0553 rB.z §C2.4.99 p.707]
 #[instruction(isa = Armv8m)]
 impl LdrshLit {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W16, Extend::Sign);
     }
 
@@ -714,7 +714,7 @@ pub(crate) struct LdrshReg(Load);
 /// LDRSH (register) [DDI0553 rB.z §C2.4.100 p.709]
 #[instruction(isa = Armv8m)]
 impl LdrshReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W16, Extend::Sign);
     }
 
@@ -744,7 +744,7 @@ pub(crate) struct StrImm(Store);
 /// STR (immediate) [DDI0553 rB.z §C2.4.224 p.911]
 #[instruction(isa = Armv8m)]
 impl StrImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W32);
     }
 
@@ -790,7 +790,7 @@ pub(crate) struct StrReg(Store);
 /// STR (register) [DDI0553 rB.z §C2.4.225 p.914]
 #[instruction(isa = Armv8m)]
 impl StrReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W32);
     }
 
@@ -821,7 +821,7 @@ pub(crate) struct StrbImm(Store);
 /// STRB (immediate) [DDI0553 rB.z §C2.4.226 p.916]
 #[instruction(isa = Armv8m)]
 impl StrbImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W8);
     }
 
@@ -856,7 +856,7 @@ pub(crate) struct StrbReg(Store);
 /// STRB (register) [DDI0553 rB.z §C2.4.227 p.919]
 #[instruction(isa = Armv8m)]
 impl StrbReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W8);
     }
 
@@ -886,7 +886,7 @@ pub(crate) struct StrhImm(Store);
 /// STRH (immediate) [DDI0553 rB.z §C2.4.233 p.930]
 #[instruction(isa = Armv8m)]
 impl StrhImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W16);
     }
 
@@ -924,7 +924,7 @@ pub(crate) struct StrhReg(Store);
 /// STRH (register) [DDI0553 rB.z §C2.4.234 p.933]
 #[instruction(isa = Armv8m)]
 impl StrhReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W16);
     }
 
@@ -1033,7 +1033,7 @@ pub(crate) struct LdrdImm(Dual, Base);
 /// LDRD (immediate) [DDI0553 rB.z §C2.4.85 p.683]
 #[instruction(isa = Armv8m)]
 impl LdrdImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.load(x, self.1);
     }
 
@@ -1062,7 +1062,7 @@ pub(crate) struct LdrdLit(Dual, i32);
 #[instruction(isa = Armv8m)]
 impl LdrdLit {
     /// From `Align(PC, 4)` plus or minus `imm32`.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let first = (x.pc().wrapping_add(4) & !3).wrapping_add_signed(self.1);
         self.0.load(x, Base::Address(first));
     }
@@ -1099,7 +1099,7 @@ pub(crate) struct StrdImm(Dual);
 /// STRD (immediate) [DDI0553 rB.z §C2.4.229 p.922]
 #[instruction(isa = Armv8m)]
 impl StrdImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.store(x);
     }
 
@@ -1267,7 +1267,7 @@ pub(crate) struct Ldm(Multiple);
 /// LDM, LDMIA, LDMFD [DDI0553 rB.z §C2.4.76 p.659]
 #[instruction(isa = Armv8m)]
 impl Ldm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.load(x, false);
     }
 
@@ -1322,7 +1322,7 @@ pub(crate) struct Ldmdb(Multiple);
 /// LDMDB, LDMEA [DDI0553 rB.z §C2.4.77 p.664]
 #[instruction(isa = Armv8m)]
 impl Ldmdb {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.load(x, true);
     }
 
@@ -1352,7 +1352,7 @@ pub(crate) struct Stm(Multiple);
 /// STM, STMIA, STMEA [DDI0553 rB.z §C2.4.222 p.905]
 #[instruction(isa = Armv8m)]
 impl Stm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.store(x, false);
     }
 
@@ -1403,7 +1403,7 @@ pub(crate) struct Stmdb(Multiple);
 /// STMDB, STMFD [DDI0553 rB.z §C2.4.223 p.908]
 #[instruction(isa = Armv8m)]
 impl Stmdb {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.store(x, true);
     }
 
@@ -1471,7 +1471,7 @@ macro_rules! unprivileged_loads {
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
             impl $ty {
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, Width::$width, Extend::$extend);
                 }
 
@@ -1510,7 +1510,7 @@ macro_rules! unprivileged_stores {
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
             impl $ty {
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, Width::$width);
                 }
 
@@ -1558,7 +1558,7 @@ macro_rules! memory_hints {
             #[instruction(isa = Armv8m)]
             impl $ty {
                 /// Nothing but its cycles.
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     let _ = x;
                 }
 

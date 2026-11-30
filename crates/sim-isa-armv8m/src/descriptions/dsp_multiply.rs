@@ -25,7 +25,7 @@ fn dsp(case: Option<Unpredictable>) -> Effects {
 }
 
 /// Sets Q (at `q`) unless the 64-bit `wide` equals its low word sign-extended, using `t`.
-fn q_unless_fits(f: &mut FlagScope<'_>, wide: Rd, t: Rd, q: i32) {
+fn q_unless_fits(f: &mut FlagScope<'_, '_>, wide: Rd, t: Rd, q: i32) {
     let (w, t) = (wide.id(), t.id());
     x86!(f
         ; movsxd Rq(t), Rd(w)
@@ -110,7 +110,7 @@ pub(crate) struct Smulwy(Word);
 /// SMULWB, SMULWT [DDI0553 rB.z §C2.4.201 p.878]
 #[instruction(isa = Armv8m)]
 impl Smulwy {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -139,7 +139,7 @@ pub(crate) struct Smlawy(Word);
 /// SMLAWB, SMLAWT [DDI0553 rB.z §C2.4.192 p.862]
 #[instruction(isa = Armv8m)]
 impl Smlawy {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -237,7 +237,7 @@ macro_rules! dual {
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
             impl $ty {
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, $sub);
                 }
 
@@ -328,7 +328,7 @@ impl MostSignificant {
 }
 
 /// The product in host register `i` set to `(R[a] << 32) ± product`, `R[a]` in host register `j`.
-fn accumulate_top(f: &mut FlagScope<'_>, sub: bool, (i, j): (u8, u8)) {
+fn accumulate_top(f: &mut FlagScope<'_, '_>, sub: bool, (i, j): (u8, u8)) {
     x86!(f; shl Rq(j), 32);
     if sub {
         x86!(f ; sub Rq(j), Rq(i) ; mov Rq(i), Rq(j));
@@ -344,7 +344,7 @@ pub(crate) struct Smmul(MostSignificant);
 /// SMMUL, SMMULR [DDI0553 rB.z §C2.4.197 p.872]
 #[instruction(isa = Armv8m)]
 impl Smmul {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, false);
     }
 
@@ -369,7 +369,7 @@ pub(crate) struct Smmla(MostSignificant);
 /// SMMLA, SMMLAR [DDI0553 rB.z §C2.4.195 p.868]
 #[instruction(isa = Armv8m)]
 impl Smmla {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, false);
     }
 
@@ -396,7 +396,7 @@ pub(crate) struct Smmls(MostSignificant);
 /// SMMLS, SMMLSR [DDI0553 rB.z §C2.4.196 p.870]
 #[instruction(isa = Armv8m)]
 impl Smmls {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, true);
     }
 
@@ -468,7 +468,7 @@ pub(crate) struct Smlalxy {
 #[instruction(isa = Armv8m)]
 impl Smlalxy {
     /// `SInt(R[n]<half>) * SInt(R[m]<half>)` sign-extended, plus `RdHi:RdLo`.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let regs @ [p, h, _] = [x.scratch(), x.scratch(), x.scratch()];
         x.read_into(self.long.n.into(), p);
         x.read_into(self.long.m.into(), h);
@@ -535,7 +535,7 @@ pub(crate) struct Smlald(DualLong);
 /// SMLALD, SMLALDX [DDI0553 rB.z §C2.4.191 p.860]
 #[instruction(isa = Armv8m)]
 impl Smlald {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, false);
     }
 
@@ -560,7 +560,7 @@ pub(crate) struct Smlsld(DualLong);
 /// SMLSLD, SMLSLDX [DDI0553 rB.z §C2.4.194 p.866]
 #[instruction(isa = Armv8m)]
 impl Smlsld {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, true);
     }
 
@@ -586,7 +586,7 @@ pub(crate) struct Umaal(Long);
 #[instruction(isa = Armv8m)]
 impl Umaal {
     /// `UInt(R[n]) * UInt(R[m]) + UInt(R[dLo]) + UInt(R[dHi])`, which fits 64 bits.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let (p, h, t) = (x.scratch(), x.scratch(), x.scratch());
         let l = self.0;
         x.read_into(l.n.into(), p);

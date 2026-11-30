@@ -11,6 +11,8 @@ sim.workspace = true
 thiserror.workspace = true
 # The emitters' assembler: `x86!` writes through its `dynasm!`.
 dynasmrt.workspace = true
+# The block code's lists: the instructions and the cold paths, bounded by the cap, on the stack.
+arrayvec.workspace = true
 
 [dev-dependencies]
 # The unit tests and the ISA vectors run on the translator.

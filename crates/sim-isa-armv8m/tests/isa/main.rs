@@ -516,7 +516,7 @@ fn translator(vector: &Vector) -> Ran {
     let isa = core
         .isa
         .with_unpredictable(sim_model_cortex_m::unpredictable::m33);
-    core.isa = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN);
+    core.isa = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN).unwrap();
     let end = Translator::new().unwrap().run(&mut core);
     if let Some(name) = exception(end, &core.state) {
         return Ran::Exception(name);

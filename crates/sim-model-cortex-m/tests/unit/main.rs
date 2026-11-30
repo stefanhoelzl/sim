@@ -8,6 +8,7 @@
     reason = "test helpers: a fixture that fails to build fails its test"
 )]
 
+mod allocations;
 mod costs;
 mod debug;
 mod end_to_end;

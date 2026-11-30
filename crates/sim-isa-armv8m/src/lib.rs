@@ -153,12 +153,15 @@ pub mod __private {
     use core::num::NonZeroUsize;
 
     use crate::Armv8m;
+    use crate::translate::BLOCK_CAP;
 
     /// `isa` with translated blocks of at most `cap` instructions: the test seam that runs an instruction as a block
     /// of its own (the ISA vectors) and cuts blocks inside IT blocks.
+    ///
+    /// None for a cap above the default, 48: a block's lists are fixed arrays of that bound.
     #[must_use]
-    pub const fn with_block_cap(mut isa: Armv8m, cap: NonZeroUsize) -> Armv8m {
-        isa.cap = cap.get();
-        isa
+    pub fn with_block_cap(isa: Armv8m, cap: NonZeroUsize) -> Option<Armv8m> {
+        let cap = cap.get();
+        (cap <= BLOCK_CAP).then_some(Armv8m { cap, ..isa })
     }
 }

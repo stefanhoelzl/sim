@@ -164,7 +164,7 @@ macro_rules! loads {
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
             impl $ty {
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, Width::$width, $exclusive);
                 }
 
@@ -204,7 +204,7 @@ pub(crate) struct Ldrex(Load);
 /// LDREX [DDI0553 rB.z §C2.4.87 p.687]
 #[instruction(isa = Armv8m)]
 impl Ldrex {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W32, true);
     }
 
@@ -233,7 +233,7 @@ macro_rules! releases {
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
             impl $ty {
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, Width::$width);
                 }
 
@@ -272,7 +272,7 @@ macro_rules! exclusives {
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
             impl $ty {
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, Width::$width);
                 }
 
@@ -309,7 +309,7 @@ pub(crate) struct Strex(Exclusive);
 /// STREX [DDI0553 rB.z §C2.4.230 p.924]
 #[instruction(isa = Armv8m)]
 impl Strex {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Width::W32);
     }
 
@@ -339,7 +339,7 @@ pub(crate) struct Clrex;
 #[instruction(isa = Armv8m)]
 impl Clrex {
     /// The monitor open (`ClearExclusiveLocal` [DDI0553 rB.z §E2.1.51 p.1943]).
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let monitor = field!(exclusive);
         x86!(x; mov DWORD [r14 + monitor], 0);
     }

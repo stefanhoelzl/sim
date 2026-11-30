@@ -49,7 +49,7 @@ pub(crate) struct Mla {
 #[instruction(isa = Armv8m)]
 impl Mla {
     /// `R[a] + R[n] * R[m]`, the low word.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let lo = product(x, self.n, self.m);
         let a = x.reg(self.a.into());
         x86!(x; lea Rd(lo.id()), [Rq(lo.id()) + Rq(a.id())]);
@@ -85,7 +85,7 @@ pub(crate) struct Mls {
 #[instruction(isa = Armv8m)]
 impl Mls {
     /// `R[a] - R[n] * R[m]`, the low word: `R[a] + NOT product + 1`.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let lo = product(x, self.n, self.m);
         let a = x.reg(self.a.into());
         x86!(x
@@ -180,7 +180,7 @@ pub(crate) struct Umull(Long);
 /// UMULL [DDI0553 rB.z §C2.4.269 p.983]
 #[instruction(isa = Armv8m)]
 impl Umull {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, false, false);
     }
 
@@ -205,7 +205,7 @@ pub(crate) struct Umlal(Long);
 /// UMLAL [DDI0553 rB.z §C2.4.268 p.981]
 #[instruction(isa = Armv8m)]
 impl Umlal {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, false, true);
     }
 
@@ -230,7 +230,7 @@ pub(crate) struct Smull(Long);
 /// SMULL [DDI0553 rB.z §C2.4.200 p.877]
 #[instruction(isa = Armv8m)]
 impl Smull {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, true, false);
     }
 
@@ -255,7 +255,7 @@ pub(crate) struct Smlal(Long);
 /// SMLAL [DDI0553 rB.z §C2.4.189 p.856]
 #[instruction(isa = Armv8m)]
 impl Smlal {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, true, true);
     }
 
@@ -333,7 +333,7 @@ pub(crate) struct Udiv(Divide);
 /// UDIV [DDI0553 rB.z §C2.4.260 p.972]
 #[instruction(isa = Armv8m)]
 impl Udiv {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, false);
     }
 
@@ -359,7 +359,7 @@ pub(crate) struct Sdiv(Divide);
 /// SDIV [DDI0553 rB.z §C2.4.177 p.841]
 #[instruction(isa = Armv8m)]
 impl Sdiv {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, true);
     }
 

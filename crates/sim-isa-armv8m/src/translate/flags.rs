@@ -130,7 +130,7 @@ const fn reads(test: Test) -> Flags {
 /// The state fields of the flags N, Z, C, V.
 const FLAGS: [i32; 4] = [field!(n), field!(z), field!(c), field!(v)];
 
-impl Emitter {
+impl Emitter<'_> {
     /// Flag `i` into its state word, if it isn't there.
     fn store_flag(&mut self, i: usize) {
         let at = FLAGS[i];
@@ -181,7 +181,7 @@ impl Emitter {
 
     /// Writes the flags of `kind` with the code `f` writes: the only place where `x86!` may change EFLAGS. Before
     /// it, the flags the kind keeps go to their words.
-    pub(crate) fn set_flags(&mut self, kind: FlagKind, f: impl FnOnce(&mut FlagScope<'_>)) {
+    pub(crate) fn set_flags(&mut self, kind: FlagKind, f: impl FnOnce(&mut FlagScope<'_, '_>)) {
         self.before_flags(kind);
         match kind {
             FlagKind::AddCarryIn => self.carry_in(false),
@@ -195,7 +195,7 @@ impl Emitter {
     /// The scope where `x86!` may write an instruction that changes the host flags but no Arm flag (`lzcnt`, `div`,
     /// `idiv`, `test` and `jz`, `ror` by `cl`, the logic and the subtraction of an instruction that sets no flag).
     /// Before it, the flags only in EFLAGS go to their words, as before a memory access.
-    pub(crate) fn clobbers_flags(&mut self, f: impl FnOnce(&mut FlagScope<'_>)) {
+    pub(crate) fn clobbers_flags(&mut self, f: impl FnOnce(&mut FlagScope<'_, '_>)) {
         self.clobber();
         f(&mut FlagScope(self));
     }
@@ -204,7 +204,7 @@ impl Emitter {
     pub(crate) fn clobbers_flags_with_carry(
         &mut self,
         inverted: bool,
-        f: impl FnOnce(&mut FlagScope<'_>),
+        f: impl FnOnce(&mut FlagScope<'_, '_>),
     ) {
         self.clobber();
         self.carry_in(inverted);
@@ -298,17 +298,17 @@ impl Emitter {
     pub(super) fn jump_unless(&mut self, test: Test, inverted: bool, label: DynamicLabel) {
         let need = reads(test);
         self.note_reads(need);
-        let each = Flags::EACH
+        let loc = self.flags.loc;
+        let mut locs = Flags::EACH
             .into_iter()
-            .enumerate()
-            .filter(|&(_, f)| need.contains(f));
-        let locs: Vec<Loc> = each.map(|(i, _)| self.flags.loc[i]).collect();
-        if locs.iter().all(|l| matches!(l, Loc::Const(_))) {
+            .zip(loc)
+            .filter_map(|(f, l)| need.contains(f).then_some(l));
+        if locs.clone().all(|l| matches!(l, Loc::Const(_))) {
             let k = self.flags.loc.map(|l| l == Loc::Const(true));
             if holds(test, k) == inverted {
                 asm!(self; jmp =>label);
             }
-        } else if locs.iter().all(|l| matches!(l, Loc::Host | Loc::Both)) {
+        } else if locs.all(|l| matches!(l, Loc::Host | Loc::Both)) {
             let cc = self.host_cc(test);
             self.jump_if(cc, inverted, label);
         } else {

@@ -62,7 +62,7 @@ pub(crate) struct Clz(Unary);
 #[instruction(isa = Armv8m)]
 impl Clz {
     /// `lzcnt` gives 32 for 0, as `CountLeadingZeroBits` does [DDI0553 rB.z §E2.1.64 p.1948].
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, |x, t| {
             let r = t.id();
             x.clobbers_flags(|f| x86!(f; lzcnt Rd(r), Rd(r)));
@@ -91,7 +91,7 @@ pub(crate) struct Rbit(Unary);
 #[instruction(isa = Armv8m)]
 impl Rbit {
     /// The bytes reversed, then the nibbles, the bit pairs, and the bits of each byte swapped.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, |x, t| {
             let s = x.scratch();
             let (r, h) = (t.id(), s.id());
@@ -130,7 +130,7 @@ pub(crate) struct Rev(Unary);
 /// REV [DDI0553 rB.z §C2.4.160 p.812]
 #[instruction(isa = Armv8m)]
 impl Rev {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, |x, t| x86!(x; bswap Rd(t.id())));
     }
 
@@ -161,7 +161,7 @@ pub(crate) struct Rev16(Unary);
 #[instruction(isa = Armv8m)]
 impl Rev16 {
     /// The bytes reversed, then the halfwords swapped back.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(
             x,
             |x, t| x86!(x ; bswap Rd(t.id()) ; rorx Rd(t.id()), Rd(t.id()), 16),
@@ -195,7 +195,7 @@ pub(crate) struct Revsh(Unary);
 #[instruction(isa = Armv8m)]
 impl Revsh {
     /// The bytes reversed and the halfwords swapped back, the low halfword sign-extended.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, |x, t| {
             let r = t.id();
             x86!(x ; bswap Rd(r) ; rorx Rd(r), Rd(r), 16 ; movsx Rd(r), Rw(r));
@@ -262,7 +262,7 @@ pub(crate) struct Ubfx(Extract);
 #[instruction(isa = Armv8m)]
 impl Ubfx {
     /// The field's bits gathered by `pext` of its mask.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let e = self.0;
         let n = x.reg(e.n.into());
         let t = x.scratch();
@@ -296,7 +296,7 @@ pub(crate) struct Sbfx(Extract);
 #[instruction(isa = Armv8m)]
 impl Sbfx {
     /// The field shifted to the top, then arithmetically down to the bottom.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let e = self.0;
         let n = x.reg(e.n.into());
         let (t, c) = (x.scratch(), x.scratch());
@@ -383,7 +383,7 @@ pub(crate) struct Bfi(Insert);
 /// BFI [DDI0553 rB.z §C2.4.22 p.573]
 #[instruction(isa = Armv8m)]
 impl Bfi {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -410,7 +410,7 @@ pub(crate) struct Bfc(Insert);
 /// BFC [DDI0553 rB.z §C2.4.21 p.571]
 #[instruction(isa = Armv8m)]
 impl Bfc {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -522,7 +522,7 @@ pub(crate) struct Uxtb(Ext);
 /// UXTB [DDI0553 rB.z §C2.4.292 p.1008]
 #[instruction(isa = Armv8m)]
 impl Uxtb {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Source::UnsignedByte);
     }
 
@@ -553,7 +553,7 @@ pub(crate) struct Uxth(Ext);
 /// UXTH [DDI0553 rB.z §C2.4.294 p.1011]
 #[instruction(isa = Armv8m)]
 impl Uxth {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Source::UnsignedHalf);
     }
 
@@ -584,7 +584,7 @@ pub(crate) struct Sxtb(Ext);
 /// SXTB [DDI0553 rB.z §C2.4.246 p.952]
 #[instruction(isa = Armv8m)]
 impl Sxtb {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Source::SignedByte);
     }
 
@@ -615,7 +615,7 @@ pub(crate) struct Sxth(Ext);
 /// SXTH [DDI0553 rB.z §C2.4.248 p.955]
 #[instruction(isa = Armv8m)]
 impl Sxth {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Source::SignedHalf);
     }
 

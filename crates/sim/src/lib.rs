@@ -17,6 +17,6 @@ pub use budget::CycleBudget;
 #[doc(hidden)]
 pub use exec::__private;
 pub use exec::{
-    Assembler, BlockKey, BlockOut, Core, ExitReason, FaultExit, Finished, HostReg,
-    InvalidExitReason, Layout, MapReg, Raise, RegionLayout, RunEnd, SLOW_FAULT, Translate,
+    Assembler, BlockKey, BlockOut, Core, ExitReason, FaultExit, HostReg, InvalidExitReason, Layout,
+    MapReg, Raise, RegionLayout, RunEnd, SLOW_FAULT, Translate,
 };

@@ -109,23 +109,23 @@ impl Wide {
 #[test]
 fn a_lowering_decodes_to_the_instance_and_its_translation() {
     use sim::desc::__private::Lowered;
-    let lower = <Move as Lowered<Vec<u32>, u32, u32>>::LOWERINGS[0];
+    let lower = <Move as Lowered<fn(u32, &mut Vec<u32>), u32, u32>>::LOWERINGS[0];
     let Ok(instance) = lower(0x46A5) else {
         panic!("0x46A5 decodes");
     };
     let mut out = Vec::new();
-    instance.emit(&mut out);
+    (instance.emit())(instance.word(), &mut out);
     assert_eq!(
         (out, instance.effects(), instance.cost()),
         (vec![5, 0xA], 0, 1)
     );
     assert!(lower(0x46AF).is_err());
-    let lower = <Wide as Lowered<Vec<u32>, u32, u32>>::LOWERINGS[0];
+    let lower = <Wide as Lowered<fn(u32, &mut Vec<u32>), u32, u32>>::LOWERINGS[0];
     let Ok(instance) = lower(0xF0F0_0123) else {
         panic!("0xF0F0_0123 decodes");
     };
     let mut out = Vec::new();
-    instance.emit(&mut out);
+    (instance.emit())(instance.word(), &mut out);
     assert_eq!(
         (out, instance.effects(), instance.cost()),
         (vec![0x123], 0, 2)

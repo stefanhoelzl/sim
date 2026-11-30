@@ -28,7 +28,7 @@ pub(crate) struct AddImm {
 /// ADD (immediate) [DDI0553 rB.z §C2.4.5 p.537]
 #[instruction(isa = Armv8m)]
 impl AddImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let n = x.reg(self.n);
         let flags = sets_flags(x, self.setflags);
         add(x, self.d, n, Operand::Imm(self.imm32), flags);
@@ -104,7 +104,7 @@ pub(crate) struct AddSpImm {
 /// ADD (SP plus immediate) [DDI0553 rB.z §C2.4.3 p.532]
 #[instruction(isa = Armv8m)]
 impl AddSpImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let n = x.reg(Reg::new(13));
         let flags = sets_flags(x, self.setflags);
         add(x, self.d, n, Operand::Imm(self.imm32), flags);
@@ -169,7 +169,7 @@ pub(crate) struct CmnImm {
 /// CMN (immediate) [DDI0553 rB.z §C2.4.38 p.597]
 #[instruction(isa = Armv8m)]
 impl CmnImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         if x.flags_read() == Flags::NONE {
             return;
         }
@@ -211,7 +211,7 @@ pub(crate) struct CmpImm {
 /// CMP (immediate) [DDI0553 rB.z §C2.4.40 p.600]
 #[instruction(isa = Armv8m)]
 impl CmpImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         if x.flags_read() == Flags::NONE {
             return;
         }
@@ -264,7 +264,7 @@ pub(crate) struct AddReg {
 /// ADD (register) [DDI0553 rB.z §C2.4.7 p.542]
 #[instruction(isa = Armv8m)]
 impl AddReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let m = shifted(x, self.m, self.shift_t, self.shift_n);
         let n = x.reg(self.n);
         if self.to_pc {
@@ -366,7 +366,7 @@ pub(crate) struct MovImm {
 /// MOV (immediate) [DDI0553 rB.z §C2.4.119 p.741]
 #[instruction(isa = Armv8m)]
 impl MovImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let imm = self.imm32;
         let t = x.target(self.d);
         x86!(x; mov Rd(t.id()), imm.cast_signed());
@@ -452,7 +452,7 @@ pub(crate) struct MovReg {
 /// MOV (register) [DDI0553 rB.z §C2.4.120 p.743]
 #[instruction(isa = Armv8m)]
 impl MovReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let to_pc = self.to_pc;
         let (t, n) = (self.shift_t, self.shift_n);
         if to_pc {
@@ -561,7 +561,7 @@ pub(crate) struct Mul {
 #[instruction(isa = Armv8m)]
 impl Mul {
     /// `mulx` takes R[n] in edx and leaves the flags alone; `test` sets N and Z of the product.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let dx = x.rdx();
         x.read_into(self.n.into(), dx);
         let m = x.reg(self.m.into());

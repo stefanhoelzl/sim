@@ -82,5 +82,5 @@ pub mod __private {
     pub use super::tables::{
         Group, HALFWORDS, MAX_ENCODINGS, MAX_GROUPS, Plan, SPAN, Tables, Wide, table16,
     };
-    pub use super::translation::{Lowered, Lowering, Translation};
+    pub use super::translation::{Instance, Lowered, Lowering, Translation};
 }

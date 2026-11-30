@@ -71,14 +71,16 @@ impl Arena {
         self.used + len <= self.size
     }
 
-    /// Writes `code` at [`Arena::next`], which [`Arena::fits`] it; its offset.
-    pub(crate) fn place(&mut self, code: &[u8]) -> usize {
-        let at = self.used;
+    /// Writes the bytes of `code` at [`Arena::next`], which [`Arena::fits`] them; their offset.
+    pub(crate) fn place(&mut self, code: impl ExactSizeIterator<Item = u8>) -> usize {
+        let (at, len) = (self.used, code.len());
         self.alter(|m| {
-            m.set_len(at + code.len());
-            m[at..].copy_from_slice(code);
+            m.set_len(at + len);
+            for (byte, value) in m[at..].iter_mut().zip(code) {
+                *byte = value;
+            }
         });
-        self.used = (at + code.len()).next_multiple_of(ALIGN);
+        self.used = (at + len).next_multiple_of(ALIGN);
         at
     }
 

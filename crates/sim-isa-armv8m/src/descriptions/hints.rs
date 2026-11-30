@@ -27,7 +27,7 @@ macro_rules! nops {
             #[instruction(isa = Armv8m)]
             impl $ty {
                 /// Nothing but its cycles.
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     let _ = x;
                 }
 

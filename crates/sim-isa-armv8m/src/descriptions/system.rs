@@ -108,7 +108,7 @@ pub(crate) struct Mrs {
 #[instruction(isa = Armv8m)]
 impl Mrs {
     /// The register's value, 0 where privilege hides it [DDI0553 rB.z §C2.4.125 p.756-758].
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let (s, t) = (x.scratch(), x.scratch());
         match self.reg {
             Special::Xpsr(sysm) => read_xpsr(x, sysm, (s, t)),
@@ -231,7 +231,7 @@ pub(crate) struct Msr {
 impl Msr {
     /// The register written from `R[n]` [DDI0553 rB.z §C2.4.126 p.762-763], then the stop where it can unmask an
     /// interrupt, whatever the privilege.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let v = x.scratch();
         x.read_into(self.n.into(), v);
         let t = x.scratch();
@@ -400,7 +400,7 @@ fn write_faultmask(x: &mut Emitter, v: Rd) {
 }
 
 /// Jumps to `>unprivileged` at an execution priority of -1 or below: IPSR 2 (NMI) or 3 (`HardFault`).
-fn negative_priority(f: &mut FlagScope<'_>, ipsr: i32) {
+fn negative_priority(f: &mut FlagScope<'_, '_>, ipsr: i32) {
     x86!(f
         ; cmp DWORD [r14 + ipsr], 2 ; je >negative
         ; cmp DWORD [r14 + ipsr], 3 ; jne >above
@@ -438,7 +438,7 @@ pub(crate) struct Cps {
 impl Cps {
     /// Privileged only: PRIMASK if `I`, FAULTMASK if `F`, set (CPSID; FAULTMASK only above priority -1) or cleared
     /// (CPSIE) [DDI0553 rB.z §C2.4.43 p.607]; CPSIE can unmask an interrupt: a stop, whatever the privilege.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let (w, primask, faultmask) = (WORDS, field!(primask), field!(faultmask));
         let (disable, i, fm) = (self.disable, self.i, self.f);
         let value = i32::from(disable);
@@ -503,7 +503,7 @@ pub(crate) struct Svc;
 #[instruction(isa = Armv8m)]
 impl Svc {
     /// `SVCall` at the next instruction, ITSTATE advanced, as today [DDI0553 rB.z §C1.3.7 p.465].
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let at = field!(exception);
         let svc = u32::from(Exception::Svc).cast_signed();
         x86!(x; mov DWORD [r14 + at], svc);
@@ -533,7 +533,7 @@ pub(crate) struct Sev;
 #[instruction(isa = Armv8m)]
 impl Sev {
     /// The event register set [DDI0553 rB.z §B2.1 p.63], a single core's own.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let event = field!(event);
         x86!(x; mov DWORD [r14 + event], 1);
         x.stop();
@@ -567,7 +567,7 @@ pub(crate) struct Wfe;
 #[instruction(isa = Armv8m)]
 impl Wfe {
     /// With the event register set, it is cleared and the PE runs on; else it sleeps [DDI0553 rB.z §B2.1 p.63-64].
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let (event, state) = (field!(event), field!(execution_state));
         let sleeping = u32::from(ExecutionState::Sleeping).cast_signed();
         let running = u32::from(ExecutionState::Running).cast_signed();
@@ -610,7 +610,7 @@ pub(crate) struct Wfi;
 #[instruction(isa = Armv8m)]
 impl Wfi {
     /// The PE sleeps until an interrupt [DDI0553 rB.z §B2.1 p.63].
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let state = field!(execution_state);
         let sleeping = u32::from(ExecutionState::Sleeping).cast_signed();
         x86!(x; mov DWORD [r14 + state], sleeping);
@@ -646,7 +646,7 @@ pub(crate) struct Nocp;
 impl Nocp {
     /// No coprocessor is present, CP10 and CP11 too until the FPU's feature: `UsageFault` NOCP after the
     /// condition test, as today.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         x.raise(Exception::NoCp);
     }
 

@@ -31,29 +31,47 @@ mod runs;
 mod tests;
 
 pub(crate) use effects::{Effects, Flags, Mark, Writes};
-pub(crate) use emitter::{Emitter, FlagScope, Interworking, Offset, Rd};
+pub(crate) use emitter::{Emitter, FlagScope, Interworking, Offset, Options, Rd};
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
+use memory::Cold;
 pub(crate) use memory::{Base, Extend};
 
 use core::mem::offset_of;
 
-use sim::desc::__private::Translation;
+use arrayvec::ArrayVec;
 use sim::desc::{Decode, Decoded, Isa as _};
 use sim::memory::{Code, Fault, Width};
-use sim::{BlockKey, BlockOut, Layout, MapReg, Translate};
+use sim::{BlockKey, BlockOut, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
 use crate::it::ItState;
 use crate::{Armv8m, Armv8mState, CostClass, Resolution, Unpredictable};
 
-/// A decoded instance as the block code sees it.
-pub(crate) type Instance = Box<dyn Translation<Emitter, Effects, CostClass>>;
+/// The function that writes an instance's code: its encoding's, which decodes the word again.
+pub(crate) type Emit = fn(u32, &mut Emitter<'_>);
+
+/// A decoded instance as the block code sees it: its word, effects, cost, and [`Emit`], without an allocation.
+pub(crate) type Instance = sim::desc::__private::Instance<Emit, Effects, CostClass>;
 
 /// The lowering of one encoding.
-pub(crate) type Lowering = sim::desc::__private::Lowering<Emitter, Effects, CostClass>;
+pub(crate) type Lowering = sim::desc::__private::Lowering<Emit, Effects, CostClass>;
 
 /// The most instructions of a block.
 pub(crate) const BLOCK_CAP: usize = 48;
+
+/// The most cold paths one instruction writes, one per word it accesses: the longest load multiple's, `LDM.W r0,
+/// {r0-r12, pc}` (the invariant `cold-paths-bounded`).
+const COLDS_PER_INSTRUCTION: usize = 14;
+
+/// The most cold paths of a block.
+pub(crate) const COLDS: usize = BLOCK_CAP * COLDS_PER_INSTRUCTION;
+
+/// The cold paths of a block, on the block code's stack: no allocation, and the emitter borrows them, so nothing
+/// copies them (specs/planned/vectors-and-speed/compile-buffers.md).
+pub(crate) type Colds = ArrayVec<Cold, COLDS>;
+
+/// The instructions of a block, at most the cap.
+type Items = ArrayVec<Item, BLOCK_CAP>;
 
 /// EPSR.T in a key word: bit 8, above ITSTATE.
 pub(crate) const T_BIT: u32 = 1 << 8;
@@ -130,6 +148,7 @@ pub(crate) fn decode(hw1: u16, hw2: u16) -> Decoded<Instance> {
 }
 
 /// What the block code writes for an instruction.
+#[derive(Clone, Copy)]
 enum Plan {
     /// The instance's code.
     Emit(Instance),
@@ -137,7 +156,9 @@ enum Plan {
     Resolved(Resolution),
 }
 
-/// One instruction of a block, as formation finds it.
+/// One instruction of a block, as formation finds it, with the flags it writes that a later one reads (the
+/// liveness pass's).
+#[derive(Clone, Copy)]
 struct Item {
     pc: u32,
     next: u32,
@@ -145,12 +166,7 @@ struct Item {
     effects: Effects,
     cost: u32,
     itstate: ItState,
-}
-
-/// The instructions of a block and the address after its last one.
-struct Formed {
-    items: Vec<Item>,
-    next: u32,
+    live: Flags,
 }
 
 /// Whether a resolution raises UNDEFINSTR.
@@ -232,10 +248,9 @@ impl Armv8m {
         }
     }
 
-    /// The instructions from `key` on: up to and including a pc write or a raise, before a fetch that faults, at
-    /// most the cap.
-    fn form(&self, code: &impl Code, key: BlockKey) -> Result<Formed, Fault> {
-        let mut items = Vec::new();
+    /// The instructions from `key` on into `items`: up to and including a pc write or a raise, before a fetch that
+    /// faults, at most the cap; the address after the last one.
+    fn form(&self, code: &impl Code, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
         let (mut pc, mut itstate) = (key.pc, ItState::new(key.word.to_le_bytes()[0]));
         while items.len() < self.cap {
             let (hw1, hw2, len) = match fetch(code, pc) {
@@ -255,6 +270,7 @@ impl Armv8m {
                 effects,
                 cost,
                 itstate,
+                live: Flags::NONE,
             });
             pc = next;
             itstate = match effects.sets_itstate {
@@ -266,7 +282,7 @@ impl Armv8m {
                 break;
             }
         }
-        Ok(Formed { items, next: pc })
+        Ok(pc)
     }
 }
 
@@ -286,11 +302,10 @@ fn fetch(code: &impl Code, pc: u32) -> Result<(u16, u16, u32), Fault> {
 /// The flags each instruction writes that a later one reads, the block's end reading all of them: all of them
 /// before an instruction that can leave the block (an access, a pc write, a raise, any in an IT block); a NOP passes
 /// them on.
-fn liveness(items: &[Item]) -> Vec<Flags> {
+fn liveness(items: &mut Items) {
     let mut live = Flags::ALL;
-    let mut after = vec![Flags::NONE; items.len()];
-    for (k, item) in items.iter().enumerate().rev() {
-        after[k] = live;
+    for item in items.iter_mut().rev() {
+        item.live = live;
         let e = item.effects;
         live = match item.plan {
             Plan::Resolved(Resolution::Nop) => live,
@@ -303,27 +318,6 @@ fn liveness(items: &[Item]) -> Vec<Flags> {
             Plan::Emit(_) => (live & !e.kills()) | e.reads,
         };
     }
-    after
-}
-
-/// A block the emitter writes while it owns the engine's: its layout is never read.
-fn placeholder() -> BlockOut {
-    BlockOut::new(
-        0,
-        Layout {
-            budget: 0,
-            pc: 0,
-            reason: 0,
-            patch: 0,
-            table: 0,
-            table_mask: 0,
-            exit: 0,
-            slow_load: 0,
-            slow_store: 0,
-            saved: Vec::new(),
-            regions: Vec::new(),
-        },
-    )
 }
 
 #[expect(
@@ -353,13 +347,13 @@ unsafe impl Translate for Armv8m {
         entry: BlockKey,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
-        let mut x = Emitter::new(
-            core::mem::replace(out, placeholder()),
-            entry,
-            self.resolutions,
-            self.dsp,
-            self.basepri_mask,
-        );
+        let options = Options {
+            resolutions: self.resolutions,
+            dsp: self.dsp,
+            basepri_mask: self.basepri_mask,
+        };
+        let mut cold = Colds::new();
+        let mut x = Emitter::new(out, &mut cold, entry, options);
         let mut site = Site {
             pc: entry.pc,
             refill: self.costs.refill(),
@@ -369,15 +363,17 @@ unsafe impl Translate for Armv8m {
         if entry.word & T_BIT == 0 {
             site.cost = site.exception;
             x.invalid_state(&site);
-            *out = x.into_out();
+            x.into_out();
             return Ok(());
         }
-        let formed = self.form(code, entry)?;
-        for (item, live) in formed.items.iter().zip(liveness(&formed.items)) {
+        let mut items = Items::new();
+        let next = self.form(code, entry, &mut items)?;
+        liveness(&mut items);
+        for item in &items {
             site = Site {
                 pc: item.pc,
                 next: item.next,
-                live,
+                live: item.live,
                 cost: item.cost,
                 ..site
             };
@@ -387,8 +383,8 @@ unsafe impl Translate for Armv8m {
             }
             site.cycles = site.cycles.saturating_add(item.cost);
         }
-        x.end(formed.next, site.cycles);
-        *out = x.into_out();
+        x.end(next, site.cycles);
+        x.into_out();
         Ok(())
     }
 

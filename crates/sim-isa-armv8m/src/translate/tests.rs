@@ -7,7 +7,7 @@ use sim::time::Cycles1;
 use sim::{BlockKey, BlockOut, HostReg, Layout, MapReg, RegionLayout, Translate};
 
 use super::effects::Writes;
-use super::{Effects, Emitter, Flags, Instance, Site};
+use super::{Colds, Effects, Emitter, Flags, Instance, Options, Site};
 use crate::descriptions::DESCRIBED;
 use crate::it::ItState;
 use crate::unpredictable::undefined;
@@ -58,6 +58,16 @@ fn isa() -> Armv8m {
     .unwrap()
 }
 
+/// The options the emitter tests write with: the DSP extension, BASEPRI's top four bits, the cases resolved by
+/// `resolutions`.
+const fn options(resolutions: crate::Resolutions) -> Options {
+    Options {
+        resolutions,
+        dsp: true,
+        basepri_mask: 0xF0,
+    }
+}
+
 /// The code of the block at the start of `code`, in Thumb state outside an IT block.
 fn block(code: &[u16]) -> Vec<u8> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
@@ -65,13 +75,75 @@ fn block(code: &[u16]) -> Vec<u8> {
     let mut builder = AddressSpaceBuilder::new();
     builder.region(CODE, Access::ReadOnly, bytes).unwrap();
     let space = builder.build();
-    let mut out = BlockOut::new(BASE, layout());
+    let mut out = BlockOut::new(layout());
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
     };
     isa().translate(&space, key, &mut out).unwrap();
-    out.finish().unwrap().code
+    out.finish().unwrap().collect()
+}
+
+/// A block written into a `BlockOut` that wrote another before, finished or not, then was cleared, has the bytes of
+/// the block written into a fresh one. The first: `LDR r1, [r2]` (T1, §C2.4.78); `STR r1, [r3]` (T1, §C2.4.224);
+/// `ITE EQ` (§C2.4.66); `MOVEQ r7, #1`; `MOVNE r7, #2` (T1, §C2.4.119); `BEQ` to the next (T1, §C2.4.19). The
+/// second, at `CODE + 0x100`: `CMP r6, #1` (T1, §C2.4.40); `STMDB r0, {r0-r12, lr}` (T1, §C2.4.223); `LDR r1, [r2]`;
+/// `B .` (T2).
+#[test]
+fn a_cleared_block_out_writes_the_bytes_of_a_fresh_one() {
+    let mut bytes = vec![0; 0x1000];
+    let first: [u16; 6] = [0x6811, 0x6019, 0xBF0C, 0x2701, 0x2702, 0xD0FF];
+    let second: [u16; 5] = [0x2E01, 0xE900, 0x5FFF, 0x6811, 0xE7FE];
+    for (at, code) in [(0, &first[..]), (0x100, &second[..])] {
+        let code: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+        bytes[at..at + code.len()].copy_from_slice(&code);
+    }
+    let mut builder = AddressSpaceBuilder::new();
+    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
+    let space = builder.build();
+    let key = |pc| BlockKey { pc, word: 1 << 8 };
+    let write_second = |out: &mut BlockOut| -> Vec<u8> {
+        out.clear();
+        isa().translate(&space, key(CODE + 0x100), out).unwrap();
+        out.finish().unwrap().collect()
+    };
+    let fresh = write_second(&mut BlockOut::new(layout()));
+    let mut reused = BlockOut::new(layout());
+    isa().translate(&space, key(CODE), &mut reused).unwrap();
+    assert_ne!(reused.finish().unwrap().collect::<Vec<u8>>(), fresh);
+    assert_eq!(write_second(&mut reused), fresh);
+    isa().translate(&space, key(CODE), &mut reused).unwrap();
+    assert_eq!(write_second(&mut reused), fresh);
+}
+
+/// Every instance writes at most `COLDS_PER_INSTRUCTION` cold paths, the bound of a block's cold list: the most, the
+/// load multiple of the most words, `LDM.W r0, {r0-r12, pc}` (T2, §C2.4.76), writes that many.
+#[test]
+fn each_instance_writes_at_most_the_bound_of_cold_paths() {
+    let most = instances()
+        .into_iter()
+        .chain(
+            super::decode(0xE890, 0x9FFF)
+                .ok()
+                .map(|i| (String::new(), i)),
+        )
+        .map(|(_, instance)| {
+            let (mut out, mut cold) = (BlockOut::new(layout()), super::Colds::new());
+            let options = super::Options {
+                resolutions: undefined,
+                dsp: true,
+                basepri_mask: 0xF0,
+            };
+            let key = BlockKey {
+                pc: CODE,
+                word: 1 << 8,
+            };
+            let mut x = Emitter::new(&mut out, &mut cold, key, options);
+            x.instruction(&instance, &Site::default());
+            x.cold.len()
+        })
+        .max();
+    assert_eq!(most, Some(super::COLDS_PER_INSTRUCTION));
 }
 
 /// Whether `needle` occurs in `code`.
@@ -153,7 +225,9 @@ fn emit_at(instance: &Instance, live: Flags, itstate: u8, layout: Layout) -> (Ef
         pc: CODE,
         word: u32::from(itstate) | 1 << 8,
     };
-    let mut x = Emitter::new(BlockOut::new(BASE, layout), key, undefined, true, 0xF0);
+    let mut out = BlockOut::new(layout);
+    let mut cold = Colds::new();
+    let mut x = Emitter::new(&mut out, &mut cold, key, options(undefined));
     let site = Site {
         pc: CODE,
         next: CODE + 4,
@@ -166,7 +240,7 @@ fn emit_at(instance: &Instance, live: Flags, itstate: u8, layout: Layout) -> (Ef
     x.instruction(instance, &site);
     x.end(CODE + 4, 1);
     let did = x.observed();
-    (did, x.into_out().finish().unwrap().code)
+    (did, x.into_out().finish().unwrap().collect())
 }
 
 /// What `instance`'s emitter did, written outside an IT block at the block's start with `live` flags read after it.
@@ -297,9 +371,11 @@ fn a_load_of_the_pc_tests_its_alignment_unless_the_core_executes_it() {
             pc: CODE,
             word: 1 << 8,
         };
-        let mut x = Emitter::new(BlockOut::new(BASE, layout()), key, resolutions, true, 0xF0);
+        let mut out = BlockOut::new(layout());
+        let mut cold = Colds::new();
+        let mut x = Emitter::new(&mut out, &mut cold, key, options(resolutions));
         x.instruction(&load, &Site::default());
-        x.into_out().finish().unwrap().code
+        x.into_out().finish().unwrap().collect::<Vec<u8>>()
     };
     let (nop, raise) = (written(|_| crate::Resolution::Nop), written(undefined));
     let executed = written(|_| crate::Resolution::Execute);
@@ -350,18 +426,13 @@ fn no_emitter_writes_a_flag_nothing_reads() {
     }
 }
 
-/// An emitter at the start of a block outside an IT block, every flag live.
-fn emitter() -> Emitter {
-    emitter_in(layout())
-}
-
-/// An emitter at the start of a block outside an IT block, every flag live, in `layout`.
-fn emitter_in(layout: Layout) -> Emitter {
+/// An emitter at the start of a block outside an IT block, every flag live, writing into `out` and `cold`.
+fn emitter_in<'o>(out: &'o mut BlockOut, cold: &'o mut Colds) -> Emitter<'o> {
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
     };
-    let mut x = Emitter::new(BlockOut::new(BASE, layout), key, undefined, true, 0xF0);
+    let mut x = Emitter::new(out, cold, key, options(undefined));
     let site = Site {
         pc: CODE,
         live: Flags::ALL,
@@ -374,7 +445,9 @@ fn emitter_in(layout: Layout) -> Emitter {
 /// AL has no test: its body runs unconditionally, with no jump around it.
 #[test]
 fn a_condition_of_al_runs_its_body() {
-    let mut x = emitter();
+    let mut out = BlockOut::new(layout());
+    let mut cold = Colds::new();
+    let mut x = emitter_in(&mut out, &mut cold);
     let mut ran = false;
     x.if_condition(crate::it::Cond::AL, |_| ran = true);
     assert!(ran);
@@ -384,10 +457,12 @@ fn a_condition_of_al_runs_its_body() {
 /// slow path, then takes the fast path: the offset in the RAM checked, the word stored at it.
 #[test]
 fn a_store_of_rax_at_rdx_swaps_them() {
-    let mut x = emitter_in(ram_only());
+    let mut out = BlockOut::new(ram_only());
+    let mut cold = Colds::new();
+    let mut x = emitter_in(&mut out, &mut cold);
     let (rax, _, rdx) = (x.scratch(), x.scratch(), x.scratch());
     x.store(sim::memory::Width::W32, sim::memory::Align::Any, rdx, rax);
-    let code = x.into_out().finish().unwrap().code;
+    let code: Vec<u8> = x.into_out().finish().unwrap().collect();
     let ram = ram_only().regions[0];
     let (base, last, host) = (ram.base.wrapping_neg().cast_signed(), 0xFFC, ram.host);
     let mut head = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);

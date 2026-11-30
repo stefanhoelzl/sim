@@ -100,7 +100,7 @@ pub(crate) struct Smulxy(Halves);
 /// SMULBB, SMULBT, SMULTB, SMULTT [DDI0553 rB.z §C2.4.199 p.875]
 #[instruction(isa = Armv8m)]
 impl Smulxy {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -125,7 +125,7 @@ pub(crate) struct Smlaxy(Halves);
 /// SMLABB, SMLABT, SMLATB, SMLATT [DDI0553 rB.z §C2.4.187 p.852]
 #[instruction(isa = Armv8m)]
 impl Smlaxy {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -151,7 +151,7 @@ pub(crate) struct Uxtab(Ext);
 /// UXTAB [DDI0553 rB.z §C2.4.289 p.1004]
 #[instruction(isa = Armv8m)]
 impl Uxtab {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Source::UnsignedByte);
     }
 
@@ -178,7 +178,7 @@ pub(crate) struct Uxtah(Ext);
 /// UXTAH [DDI0553 rB.z §C2.4.291 p.1007]
 #[instruction(isa = Armv8m)]
 impl Uxtah {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Source::UnsignedHalf);
     }
 
@@ -205,7 +205,7 @@ pub(crate) struct Sxtab(Ext);
 /// SXTAB [DDI0553 rB.z §C2.4.243 p.948]
 #[instruction(isa = Armv8m)]
 impl Sxtab {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Source::SignedByte);
     }
 
@@ -232,7 +232,7 @@ pub(crate) struct Sxtah(Ext);
 /// SXTAH [DDI0553 rB.z §C2.4.245 p.951]
 #[instruction(isa = Armv8m)]
 impl Sxtah {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, Source::SignedHalf);
     }
 

@@ -141,7 +141,7 @@ fn run(
         ..Armv8mState::default()
     };
     let mut core = Core {
-        isa: sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN),
+        isa: sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN).unwrap(),
         state,
         address_space: builder.build(),
         budget: CycleBudget::new(CycleAt::new(1)),

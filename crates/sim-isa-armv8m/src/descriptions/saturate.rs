@@ -38,7 +38,7 @@ impl Bounds {
 }
 
 /// Saturates the signed value in `r` to `bounds`, setting Q (at `q`) where it does.
-fn saturate(f: &mut FlagScope<'_>, r: Rd, bounds: Bounds, q: i32) {
+fn saturate(f: &mut FlagScope<'_, '_>, r: Rd, bounds: Bounds, q: i32) {
     let (i, Bounds { min, max }) = (r.id(), bounds);
     x86!(f
         ; cmp Rd(i), max ; jg >high
@@ -113,7 +113,7 @@ pub(crate) struct Ssat(Sat);
 /// SSAT [DDI0553 rB.z §C2.4.209 p.887]
 #[instruction(isa = Armv8m)]
 impl Ssat {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -154,7 +154,7 @@ pub(crate) struct Usat(Sat);
 /// USAT [DDI0553 rB.z §C2.4.284 p.999]
 #[instruction(isa = Armv8m)]
 impl Usat {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -233,7 +233,7 @@ pub(crate) struct Ssat16(Sat16);
 /// SSAT16 [DDI0553 rB.z §C2.4.210 p.888]
 #[instruction(isa = Armv8m)]
 impl Ssat16 {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -259,7 +259,7 @@ pub(crate) struct Usat16(Sat16);
 /// USAT16 [DDI0553 rB.z §C2.4.285 p.1000]
 #[instruction(isa = Armv8m)]
 impl Usat16 {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -337,7 +337,7 @@ macro_rules! q_arith {
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
             impl $ty {
-                fn emit(&self, x: &mut Emitter) {
+                fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, $sub, $double);
                 }
 

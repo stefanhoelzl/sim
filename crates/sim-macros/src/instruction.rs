@@ -185,6 +185,7 @@ fn translated(
     let (x, e, c) = (emitter(&t.emit)?, returned(&t.effects)?, returned(&t.cost)?);
     let (emit, effects, cost) = (&t.emit, &t.effects, &t.cost);
     let traits = quote!(#x, #e, #c);
+    let translation = quote!(<#owner as ::sim::desc::__private::Translation<#traits>>);
     let lowerings = patterns.iter().map(|(f, pattern)| {
         let name = &f.sig.ident;
         let extracts = extracts(pattern);
@@ -193,20 +194,35 @@ fn translated(
         } else {
             quote!(insn)
         };
-        quote! {
-            |#insn| #owner::#name(#(#extracts),*).map(|x| {
-                ::std::boxed::Box::new(x) as ::std::boxed::Box<dyn ::sim::desc::__private::Translation<#traits>>
-            })
-        }
+        // The word decodes again where the instance is written, into a value on the stack: no allocation; it decoded
+        // before, to the instance (redecode-succeeds).
+        quote! {{
+            const DECODE: fn(u32) -> ::sim::desc::Decoded<#owner> = |#insn| #owner::#name(#(#extracts),*);
+            const EMIT: fn(u32, &mut #x) = |insn, x| {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "invariant-not-enforced: redecode-succeeds (the word decoded to the instance before)"
+                )]
+                let decoded = DECODE(insn).expect("the word decodes again");
+                #translation::emit(&decoded, x);
+            };
+            |insn| DECODE(insn).map(|decoded| ::sim::desc::__private::Instance::new(
+                insn,
+                #translation::effects(&decoded),
+                #translation::cost(&decoded),
+                EMIT,
+            ))
+        }}
     });
+    let lowered = quote!(fn(u32, &mut #x), #e, #c);
     Ok(quote! {
         impl ::sim::desc::__private::Translation<#traits> for #owner {
             #emit
             #effects
             #cost
         }
-        impl ::sim::desc::__private::Lowered<#traits> for #owner {
-            const LOWERINGS: &'static [::sim::desc::__private::Lowering<#traits>] = &[#(#lowerings),*];
+        impl ::sim::desc::__private::Lowered<#lowered> for #owner {
+            const LOWERINGS: &'static [::sim::desc::__private::Lowering<#lowered>] = &[#(#lowerings),*];
         }
     })
 }

@@ -5,8 +5,8 @@ mod block;
 #[doc(hidden)]
 pub use block::__private;
 pub use block::{
-    Assembler, BlockKey, BlockOut, ExitReason, FaultExit, Finished, HostReg, InvalidExitReason,
-    Layout, MapReg, Raise, RegionLayout, SLOW_FAULT, Translate,
+    Assembler, BlockKey, BlockOut, ExitReason, FaultExit, HostReg, InvalidExitReason, Layout,
+    MapReg, Raise, RegionLayout, SLOW_FAULT, Translate,
 };
 
 use crate::budget::CycleBudget;

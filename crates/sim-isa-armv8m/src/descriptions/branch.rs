@@ -28,7 +28,7 @@ pub(crate) struct B {
 #[instruction(isa = Armv8m)]
 impl B {
     /// T2 and T4 in an IT block branch under its condition, which the block code tests before.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let current = self.current;
         let target = x.pc().wrapping_add(4).wrapping_add(self.imm32);
         if current {
@@ -113,7 +113,7 @@ pub(crate) struct Bl {
 /// BL [DDI0553 rB.z §C2.4.26 p.580]
 #[instruction(isa = Armv8m)]
 impl Bl {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let next = x.pc().wrapping_add(4);
         let lr = x.target(LR);
         x86!(x; mov Rd(lr.id()), (next | 1).cast_signed());
@@ -149,7 +149,7 @@ pub(crate) struct Bx {
 /// BX, BXNS [DDI0553 rB.z §C2.4.29 p.584]
 #[instruction(isa = Armv8m)]
 impl Bx {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let m = x.reg(self.m.into());
         x.branch_indirect(m, Interworking::Bx);
     }
@@ -195,7 +195,7 @@ impl It {
 /// IT [DDI0553 rB.z §C2.4.66 p.644]
 #[instruction(isa = Armv8m)]
 impl It {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         x.set_itstate(self.itstate());
     }
 

@@ -183,7 +183,7 @@ fn logic_kind(second: Second) -> (FlagKind, Option<(BitAt, i8)>) {
 }
 
 /// The shifter's carry bit stored in C's state word: `bt` then `setc`, before the logic operation sets N and Z.
-fn store_carry(f: &mut FlagScope<'_>, bit: Option<(BitAt, i8)>, c: i32) {
+fn store_carry(f: &mut FlagScope<'_, '_>, bit: Option<(BitAt, i8)>, c: i32) {
     match bit {
         Some((BitAt::Reg(r), k)) => x86!(f ; bt Rd(r.id()), k ; setc BYTE [r14 + c]),
         Some((BitAt::Word(at), k)) => x86!(f ; bt DWORD [r14 + at], k ; setc BYTE [r14 + c]),
@@ -192,7 +192,7 @@ fn store_carry(f: &mut FlagScope<'_>, bit: Option<(BitAt, i8)>, c: i32) {
 }
 
 /// `t = t op v`.
-fn logic_op(f: &mut FlagScope<'_>, op: LogicOp, t: Rd, v: Operand) {
+fn logic_op(f: &mut FlagScope<'_, '_>, op: LogicOp, t: Rd, v: Operand) {
     let t = t.id();
     match (op, v) {
         (LogicOp::And | LogicOp::Bic, Operand::Imm(i)) => x86!(f; and Rd(t), i.cast_signed()),
@@ -270,7 +270,7 @@ pub(crate) fn logic(
         Some(first) => (first, v),
         None => (v, v),
     };
-    let body = |f: &mut FlagScope<'_>| {
+    let body = |f: &mut FlagScope<'_, '_>| {
         store_carry(f, bit, c);
         copy(f, t, start);
         logic_op(f, op, t, second_value);
@@ -308,7 +308,7 @@ impl ArithOp {
 }
 
 /// `t = t op v`, x86's own: CF is the carry of `adc`, the borrow of `sub` and `sbb`.
-fn arith_op(f: &mut FlagScope<'_>, op: ArithOp, t: Rd, v: Operand) {
+fn arith_op(f: &mut FlagScope<'_, '_>, op: ArithOp, t: Rd, v: Operand) {
     let t = t.id();
     match (op, v) {
         (ArithOp::Adc, Operand::Imm(i)) => x86!(f; adc Rd(t), i.cast_signed()),
@@ -358,7 +358,7 @@ pub(crate) fn arith(
         (Operand::Reg(first), v)
     };
     let t = x.target_avoiding(d, reg_of(subtrahend));
-    let body = |f: &mut FlagScope<'_>| {
+    let body = |f: &mut FlagScope<'_, '_>| {
         copy(f, t, start);
         arith_op(f, op, t, subtrahend);
     };

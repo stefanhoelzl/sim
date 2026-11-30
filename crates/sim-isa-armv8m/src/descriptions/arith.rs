@@ -103,7 +103,7 @@ pub(crate) struct AdcImm(Arith);
 /// ADC (immediate) [DDI0553 rB.z §C2.4.1 p.528]
 #[instruction(isa = Armv8m)]
 impl AdcImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Adc);
     }
 
@@ -129,7 +129,7 @@ pub(crate) struct AdcReg(Arith);
 /// ADC (register) [DDI0553 rB.z §C2.4.2 p.530]
 #[instruction(isa = Armv8m)]
 impl AdcReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Adc);
     }
 
@@ -170,7 +170,7 @@ pub(crate) struct SbcImm(Arith);
 /// SBC (immediate) [DDI0553 rB.z §C2.4.174 p.835]
 #[instruction(isa = Armv8m)]
 impl SbcImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Sbc);
     }
 
@@ -196,7 +196,7 @@ pub(crate) struct SbcReg(Arith);
 /// SBC (register) [DDI0553 rB.z §C2.4.175 p.837]
 #[instruction(isa = Armv8m)]
 impl SbcReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Sbc);
     }
 
@@ -237,7 +237,7 @@ pub(crate) struct SubImm(Arith);
 /// SUB (immediate) [DDI0553 rB.z §C2.4.239 p.941]
 #[instruction(isa = Armv8m)]
 impl SubImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Sub);
     }
 
@@ -281,7 +281,7 @@ pub(crate) struct SubReg(Arith);
 /// SUB (register) [DDI0553 rB.z §C2.4.241 p.945]
 #[instruction(isa = Armv8m)]
 impl SubReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Sub);
     }
 
@@ -323,7 +323,7 @@ pub(crate) struct RsbImm(Arith);
 /// RSB (immediate) [DDI0553 rB.z §C2.4.169 p.828]
 #[instruction(isa = Armv8m)]
 impl RsbImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Rsb);
     }
 
@@ -355,7 +355,7 @@ pub(crate) struct RsbReg(Arith);
 /// RSB (register) [DDI0553 rB.z §C2.4.170 p.830]
 #[instruction(isa = Armv8m)]
 impl RsbReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Rsb);
     }
 
@@ -435,7 +435,7 @@ pub(crate) struct CmpReg(Compare);
 /// CMP (register) [DDI0553 rB.z §C2.4.41 p.602]
 #[instruction(isa = Armv8m)]
 impl CmpReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, CompareOp::Cmp);
     }
 
@@ -476,7 +476,7 @@ pub(crate) struct CmnReg(Compare);
 /// CMN (register) [DDI0553 rB.z §C2.4.39 p.598]
 #[instruction(isa = Armv8m)]
 impl CmnReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, CompareOp::Cmn);
     }
 
@@ -514,7 +514,7 @@ pub(crate) struct AddSpReg {
 impl AddSpReg {
     /// SP plus the register; to the pc, `ALUWritePC`: `BranchWritePC`, bit 0 cleared [DDI0553 rB.z §E2.1.22
     /// p.1934].
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         if self.to_pc {
             let (sp, m) = (x.reg(Reg::new(13)), x.reg(Reg::new(15)));
             let s = x.scratch();
@@ -584,7 +584,7 @@ pub(crate) struct SubSpImm(Arith);
 /// SUB (SP minus immediate) [DDI0553 rB.z §C2.4.237 p.937]
 #[instruction(isa = Armv8m)]
 impl SubSpImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Sub);
     }
 
@@ -627,7 +627,7 @@ pub(crate) struct SubSpReg(Arith);
 /// SUB (SP minus register) [DDI0553 rB.z §C2.4.238 p.939]
 #[instruction(isa = Armv8m)]
 impl SubSpReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, ArithOp::Sub);
     }
 
@@ -661,7 +661,7 @@ pub(crate) struct Adr {
 #[instruction(isa = Armv8m)]
 impl Adr {
     /// `Align(PC, 4)` plus the offset: a constant of the instruction's address.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let base = x.pc().wrapping_add(4) & !3;
         let t = x.target(self.d);
         x86!(x; mov Rd(t.id()), base.wrapping_add_signed(self.offset).cast_signed());
@@ -714,7 +714,7 @@ pub(crate) struct Movt {
 #[instruction(isa = Armv8m)]
 impl Movt {
     /// `R[d]<31:16> = imm16`: the low halfword zero-extended, the immediate added above it.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let t = x.reg_mut(self.d);
         let high = (self.imm16 << 16).cast_signed();
         x86!(x
@@ -765,7 +765,7 @@ const fn reg_shift(t: u32) -> SRType {
 /// MOV, MOVS (register-shifted register) [DDI0553 rB.z §C2.4.121 p.747]
 #[instruction(isa = Armv8m)]
 impl MovRsr {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let flags = super::emit::sets_flags(x, self.setflags);
         let (m, s) = (self.m.into(), self.s.into());
         let v = shifted_by_register(x, m, self.shift_t, s, flags);

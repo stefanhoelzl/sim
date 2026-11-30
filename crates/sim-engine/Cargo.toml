@@ -9,8 +9,6 @@ publish = false
 [dependencies]
 sim.workspace = true
 dynasmrt.workspace = true
-# The translation cache's hasher, with a fixed seed.
-foldhash.workspace = true
 
 [dev-dependencies]
 # The tests run the Armv8-M ISA on the translator.

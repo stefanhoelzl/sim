@@ -79,7 +79,7 @@ pub(crate) struct AndImm(Logic);
 /// AND (immediate) [DDI0553 rB.z §C2.4.9 p.547]
 #[instruction(isa = Armv8m)]
 impl AndImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::And);
     }
 
@@ -105,7 +105,7 @@ pub(crate) struct AndReg(Logic);
 /// AND (register) [DDI0553 rB.z §C2.4.10 p.549]
 #[instruction(isa = Armv8m)]
 impl AndReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::And);
     }
 
@@ -146,7 +146,7 @@ pub(crate) struct BicImm(Logic);
 /// BIC (immediate) [DDI0553 rB.z §C2.4.23 p.575]
 #[instruction(isa = Armv8m)]
 impl BicImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Bic);
     }
 
@@ -172,7 +172,7 @@ pub(crate) struct BicReg(Logic);
 /// BIC (register) [DDI0553 rB.z §C2.4.24 p.577]
 #[instruction(isa = Armv8m)]
 impl BicReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Bic);
     }
 
@@ -213,7 +213,7 @@ pub(crate) struct OrrImm(Logic);
 /// ORR (immediate) [DDI0553 rB.z §C2.4.133 p.775]
 #[instruction(isa = Armv8m)]
 impl OrrImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Orr);
     }
 
@@ -239,7 +239,7 @@ pub(crate) struct OrrReg(Logic);
 /// ORR (register) [DDI0553 rB.z §C2.4.134 p.777]
 #[instruction(isa = Armv8m)]
 impl OrrReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Orr);
     }
 
@@ -281,7 +281,7 @@ pub(crate) struct OrnImm(Logic);
 /// ORN (immediate) [DDI0553 rB.z §C2.4.131 p.771]
 #[instruction(isa = Armv8m)]
 impl OrnImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Orn);
     }
 
@@ -307,7 +307,7 @@ pub(crate) struct OrnReg(Logic);
 /// ORN (register) [DDI0553 rB.z §C2.4.132 p.773]
 #[instruction(isa = Armv8m)]
 impl OrnReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Orn);
     }
 
@@ -343,7 +343,7 @@ pub(crate) struct EorImm(Logic);
 /// EOR (immediate) [DDI0553 rB.z §C2.4.60 p.634]
 #[instruction(isa = Armv8m)]
 impl EorImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Eor);
     }
 
@@ -369,7 +369,7 @@ pub(crate) struct EorReg(Logic);
 /// EOR (register) [DDI0553 rB.z §C2.4.61 p.636]
 #[instruction(isa = Armv8m)]
 impl EorReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Eor);
     }
 
@@ -447,7 +447,7 @@ pub(crate) struct MvnImm(Not);
 /// MVN (immediate) [DDI0553 rB.z §C2.4.128 p.767]
 #[instruction(isa = Armv8m)]
 impl MvnImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -473,7 +473,7 @@ pub(crate) struct MvnReg(Not);
 /// MVN (register) [DDI0553 rB.z §C2.4.129 p.768]
 #[instruction(isa = Armv8m)]
 impl MvnReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x);
     }
 
@@ -537,7 +537,7 @@ pub(crate) struct TstImm(Test);
 /// TST (immediate) [DDI0553 rB.z §C2.4.252 p.961]
 #[instruction(isa = Armv8m)]
 impl TstImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::And);
     }
 
@@ -563,7 +563,7 @@ pub(crate) struct TstReg(Test);
 /// TST (register) [DDI0553 rB.z §C2.4.253 p.962]
 #[instruction(isa = Armv8m)]
 impl TstReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::And);
     }
 
@@ -598,7 +598,7 @@ pub(crate) struct TeqImm(Test);
 /// TEQ (immediate) [DDI0553 rB.z §C2.4.250 p.958]
 #[instruction(isa = Armv8m)]
 impl TeqImm {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Eor);
     }
 
@@ -624,7 +624,7 @@ pub(crate) struct TeqReg(Test);
 /// TEQ (register) [DDI0553 rB.z §C2.4.251 p.959]
 #[instruction(isa = Armv8m)]
 impl TeqReg {
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         self.0.emit(x, LogicOp::Eor);
     }
 

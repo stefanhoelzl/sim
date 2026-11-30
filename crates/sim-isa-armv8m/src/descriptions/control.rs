@@ -19,7 +19,7 @@ pub(crate) struct Blx {
 impl Blx {
     /// The target copied before LR takes the next instruction's address with bit 0 set; then `BLXWritePC`, whose
     /// bit 0 is EPSR.T [DDI0553 rB.z §E2.1.31 p.1937].
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let m = x.reg(self.m.into());
         let target = x.owned(m);
         let next = x.pc().wrapping_add(2) | 1;
@@ -63,7 +63,7 @@ pub(crate) struct Cbz {
 #[instruction(isa = Armv8m)]
 impl Cbz {
     /// A branch where the register is zero (CBZ) or isn't (CBNZ), else the next instruction: a direct exit each.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let target = x.pc().wrapping_add(4).wrapping_add(self.imm32);
         let n = x.reg(self.n.into());
         x.if_zero(n, !self.nonzero, |x| x.branch(target));
@@ -104,7 +104,7 @@ pub(crate) struct Tbb {
 impl Tbb {
     /// The table's entry at `R[n] + R[m]` (a byte) or `R[n] + 2 * R[m]` (a halfword), zero-extended, then
     /// `BranchWritePC(PC + 2 * entry)`, PC the instruction's address plus 4.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let (base, index) = (x.reg(self.n), x.reg(self.m.into()));
         let a = x.address(base, Offset::Index(index, u8::from(self.halfwords)));
         let width = if self.halfwords {
@@ -154,7 +154,7 @@ pub(crate) struct Nop;
 #[instruction(isa = Armv8m)]
 impl Nop {
     /// Nothing but its cycles.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         let _ = x;
     }
 
@@ -186,7 +186,7 @@ pub(crate) struct Bkpt;
 #[instruction(isa = Armv8m)]
 impl Bkpt {
     /// The run ends at the BKPT, for the core model to halt or raise `DebugMonitor` or `HardFault`.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         x.breakpoint();
     }
 
@@ -217,7 +217,7 @@ pub(crate) struct Udf;
 #[instruction(isa = Armv8m)]
 impl Udf {
     /// UNDEFINSTR where its condition passes.
-    fn emit(&self, x: &mut Emitter) {
+    fn emit(&self, x: &mut Emitter<'_>) {
         x.raise(Exception::UndefInstr);
     }
 
