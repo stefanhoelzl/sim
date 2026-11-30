@@ -271,3 +271,6 @@ overlapped, so it isn't split: lead 4.2 h wall clock; 22 agents, 8.6 h, of them 
 - Feature 13: a host that returns to user mode by FRED's `ERETU`, not a serializing instruction, could run stale
   code after a migration between the `CPUID` and the stub; accepted as a named risk, over a system call per write batch
   or memory writable and executable at once (the human, 2026-11-30).
+- Feature 13, after its diff read: the `CPUID` also runs at the start of every `Translator::run`, since a migration in a
+  system call between two runs returns by `SYSRET`, which doesn't serialize; what stays accepted is a migration during
+  a run on a host that returns by `ERETU` (the human, 2026-11-30).
