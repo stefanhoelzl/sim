@@ -24,8 +24,8 @@ Done when:
 - the translator's host instructions per guest cycle are profiled, split into process start and ELF load, compiles,
   flag stores, clobbering scopes, and register reloads; the profile, with each cause and its numbers, goes to the
   human, who decides what changes, each change a feature of its own;
-- `Armv8mState`'s fields have the narrowest type that accepts every value the generated code writes, where the speed
-  check shows it pays;
+- `Armv8mState`'s fields have the narrowest type that accepts every value the generated code writes, where `./x bench`'s
+  cycles show it pays beyond the noise;
 - `./x mutants` derives its job count from the machine;
 - `./x gate` passes on the tip.
 
@@ -218,3 +218,8 @@ instructions per benchmark, measured on `re-write` with features 11, 3, and 12, 
   2026-11-30).
 - Feature 6 is a spike first: today, narrow `u8` fields, the packed flags, and both, measured in instructions and
   cycles; the human decides from its report what becomes product code (the human, 2026-11-30).
+- Feature 6, after its design read (the packed store saves at most one instruction of four, none after a compare,
+  and costs more where flags are mixed or rax holds a value): the author first bounds both gains from feature 5's
+  results, before any code, and the human decides from the bounds whether the spike runs; narrow fields pay where
+  `./x bench`'s cycles drop beyond the A/A noise floor, not by the speed check's instruction count (the human,
+  2026-11-30).
