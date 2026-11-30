@@ -57,8 +57,9 @@ human decides any change the profile suggests.
 - Other authors' tests whose names or comments the rename changes: the author drafts the edits uncommitted, the lead
   commits them, and the diff read checks that only names and comments changed (the human, 2026-11-30).
 - Feature 5 only profiles; the human decides what changes from its report (2026-11-30).
-- Feature 2: `jobs = max(1, min(cores / 2, available memory / 6 GiB))`, read at the run's start (the human,
-  2026-11-30).
+- Feature 2: `jobs = max(1, min(cores / 2, (available memory - the host's share) / 3 GiB))` with a 150 s build
+  timeout and each job's test threads capped, read at the run's start (the human, 2026-11-30, after the design read
+  showed 6 GiB gave at most 5 jobs, not the lead's 8).
 - Feature 5: a `#[doc(hidden)]` engine function lists each block's code range and guest pc for the profile's block
   map (the human, 2026-11-30).
 - Features 2 and 5 run beside feature 1; feature 3 starts after feature 1 lands (the human, 2026-11-30).
