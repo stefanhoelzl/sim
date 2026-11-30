@@ -309,3 +309,6 @@ start, but for the speed check.
 - Feature 9: the translation cache's hash keeps neighbouring pcs together, so that the resume lookup's probes touch few
   pages, if its diff read finds that sound with the linear probing; the squash writes a new speed baseline (the human,
   2026-11-30).
+- Feature 9 keeps the cache's hash of neighbouring pcs: +0.03 % host instructions over all whole runs, +1.4 % where a
+  run stops every cycle, against 15 to 40 % less time of the whole runs measured and a quarter of CoreMark's page
+  faults (the human, 2026-11-30).
