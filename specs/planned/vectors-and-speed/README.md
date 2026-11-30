@@ -249,8 +249,9 @@ instruction removed) one base pointer gives about -1.0 % cycles.
   (the human, 2026-11-30).
 - The bench tool's clock run is fixed before `./x bench-reference` runs again (the human, 2026-11-30): it is the gate
   build's CoreMark, whose window the translator cut to about 6 ms, where it read 1.3 to 1.5 GHz against the stored
-  4.75 GHz (feature 8's report; the cause isn't measured yet). `./x bench-reference` calibrates with the same run, so
-  it would store an idle clock that is too low, and its clock check would reject nothing.
+  4.75 GHz (feature 8's report): 994 `mprotect` calls, 6 to 7 ms of kernel time, whose cycles `cycles:u` doesn't count,
+  against 2 ms in user mode; the clock run is now the bench build's CoreMark. `./x bench-reference` calibrated with it, so
+  it would have stored an idle clock that is too low, and its clock check would have rejected nothing.
 - Feature 9, after its design read: the author drafts the edits of other authors' tests that rely on the late stop,
   each new value derived from the cycle costs, and the lead commits them; the patch rule's test records the jump
   targets' offsets, with no new dependency (the human, 2026-11-30).

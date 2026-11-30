@@ -68,7 +68,6 @@ class Context:
         self.cpus = core.choose_cpus()
         try:
             self.elfs = {a.TARGET: build.elf_dir(a.TARGET) for a in (sim, *COMPETITORS.values())}
-            self.calibration_elfs = build.elf_dir()  # the gate build
         except (build.BuildError, OSError) as e:
             raise BenchError(f"bench build: {e}") from None
         sim.build_runner()
@@ -87,8 +86,9 @@ class Context:
         return r
 
     def clock_run(self):
-        return core.run_adapter(sim, "coremark", OUT / "calibration", next(self.index), perf=self.perf,
-                                cpus=self.cpus, elf_dir=self.calibration_elfs, iterations=build.COREMARK_ITERATIONS)
+        """The bench build's CoreMark, as ./x bench runs it. clock_hz counts the kernel's time but not its cycles, and
+        sim's compiling spends 6 to 7 ms in mprotect: 2 % of this window, but most of the gate build's."""
+        return self.run_one("calibration", "sim", "coremark", None)
 
 
 def without_stdout(r):
