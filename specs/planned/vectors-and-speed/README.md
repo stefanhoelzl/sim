@@ -39,6 +39,7 @@ Done when:
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | done |
 | 6 | Typed fields of the core state | `A-state-field-types` | |
 | 7 | Flags stored once before a conditional branch, not on both paths (feature 5's report: 6.1 % before exits) | (the human, 2026-11-30) | |
+| 8 | Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register | (the human, 2026-11-30) | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -104,3 +105,8 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
   words (the human, 2026-11-30).
 - The flag stores around a clobbering scope (3.3 %) wait for feature 6's measurement of the packed layout, which
   would make saving and restoring them cheap (the human, 2026-11-30).
+- From feature 5's report: the static register map stays; feature 8, a spike, measures memory operands for R8 to R12
+  and a freed `r15` (one base pointer for state and context) mapping one more guest register, in instructions and in
+  cycles, before any change (the human, 2026-11-30). Not pursued: two guest registers packed in one host register
+  (an extra instruction per read of the high half), `xmm` lanes (a move each way, as costly as memory), the budget in
+  a host register (the same instruction count as in memory; the R76 spike measured it 0 to 3.2 % worse).
