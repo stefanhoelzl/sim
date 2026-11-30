@@ -167,3 +167,6 @@ the whole drop is 4.1 %. The speed baseline's host instructions per benchmark, b
   raise UNALIGNED) is kept; the undefined words both oracles execute are not stored, a known oracle gap; the
   translator follows DDI0553 for CSDB, SSBB, and PSSBB inside an IT block and STRD (immediate) P=0 W=0 Rn=15 in this
   feature; WFI and WFE stay out of `gen all` until feature 4 (the human, 2026-11-30).
+- Feature 12: the translation cache becomes a table of our own where 0 means empty, allocated zeroed for the
+  arena's most blocks, in place of the reserved `HashMap`, whose 0xFF empty markers cost a 2 MiB memset (about 2.1 M
+  host instructions) at every translator's start (the human, 2026-11-30).
