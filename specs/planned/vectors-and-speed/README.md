@@ -15,8 +15,8 @@ Done when:
 - `./x vectors` runs the rebuild's own generator, natively, with Unicorn and QEMU as its two oracles, and the legacy
   `l1` tool and its `./x tools` build from commit d646a121f are gone (AGENTS.md rule 11 loses its exception); its
   `it` class places every instruction class in every IT position;
-- the stored vectors that pass today still pass, and the generator reproduces them (or the human agrees each
-  difference);
+- the stored vectors are generated anew by the new generator, which takes its cases from the translator's decode
+  tables and compares the special registers too, and pass on the translator;
 - every instruction the translator describes has ISA vectors, the hints, barriers, memory hints, BKPT, and CPS
   included; `WITHOUT_VECTORS` keeps only an instruction whose effect neither oracle can observe, each with its reason,
   agreed by the human, and its unit tests;
@@ -33,7 +33,7 @@ Done when:
 |---|---|---|---|
 | 1 | [The test layers' names](layer-names.md) | (the human, 2026-11-30) | done |
 | 2 | [The mutation run's job count from the machine](mutants-jobs.md) | `A-mutants-jobs` | done |
-| 3 | The rebuild's vector generator, every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
+| 3 | [The rebuild's vector generator](vector-generator.md), every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | |
 | 6 | Typed fields of the core state | `A-state-field-types` | |
@@ -74,3 +74,8 @@ a 150 s build timeout; the host's share in tools/gate/host.py.
 - Features 2 and 5 run beside feature 1; feature 3 starts after feature 1 lands (the human, 2026-11-30).
 - Feature 5: a `#[doc(hidden)]` accessor `sim_model_cortex_m::__private::translator` lets the profile example reach
   the translator inside `CortexM` (the human, 2026-11-30).
+- Feature 3: the generator's classes come from the translator's decode tables, the stored vectors are generated anew,
+  the compared state adds PRIMASK, FAULTMASK, BASEPRI, and CONTROL, and the tool is Rust with Unicorn in a crate of
+  its own (the human, 2026-11-30).
+- The backlog items the milestone takes are removed from specs/backlog/; the process README's "the human edits these
+  files" may be wrong (the human, 2026-11-30).
