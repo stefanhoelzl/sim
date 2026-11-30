@@ -306,3 +306,6 @@ start, but for the speed check.
   its own (the human, 2026-11-30).
 - The four rules tests of sim-vectors reuse a translator (the author drafts, the lead commits), and after feature 9 the
   engine stops filling its 64 KiB table twice at a translator's start (the human, 2026-11-30).
+- Feature 9: the translation cache's hash keeps neighbouring pcs together, so that the resume lookup's probes touch few
+  pages, if its diff read finds that sound with the linear probing; the squash writes a new speed baseline (the human,
+  2026-11-30).
