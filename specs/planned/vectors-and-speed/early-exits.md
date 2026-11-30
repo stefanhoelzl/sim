@@ -34,7 +34,7 @@ the human accepts them, and `./x gate` passes.
   join, emitter.rs:584-596), and the pc. The ISA writes it, from a snapshot of the tracker taken as each instruction
   begins (`Emitter::begin`, emitter.rs:189).
 - **Flags nobody computed** (the human): liveness drops the flags that a later instruction overwrites before an
-  access, an exit, or an IT-block instruction, so at 7.6 % of the compiled boundaries they are nowhere. There, with
+  access, an exit, or an IT-block instruction, so at 5.2 % of the compiled boundaries they are nowhere. There, with
   j the earliest instruction whose flags are stale at k, the record's code offset is b_j, and stub k writes the
   instructions j to k-1 again with every flag live, from the snapshot at j, then stores and leaves. The span holds
   no access, pc write, or IT-block instruction but possibly its first, the last of an IT block (a CMPEQ), written
