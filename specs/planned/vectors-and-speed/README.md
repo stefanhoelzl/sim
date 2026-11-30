@@ -268,3 +268,6 @@ overlapped, so it isn't split: lead 4.2 h wall clock; 22 agents, 8.6 h, of them 
 - Feature 10: the spike may measure a guessed branch direction and loop rules, which change cost only (product code
   needs its own decision, principles.md, "Optimizations"); its bound runs after feature 9 and decides whether jumping
   back inside a block is measured (the human, 2026-11-30).
+- Feature 13: an Intel host that returns to user mode by FRED's `ERETU`, not a serializing instruction, could run stale
+  code after a migration between the `CPUID` and the stub; accepted as a named risk, over a system call per write batch
+  or memory writable and executable at once (the human, 2026-11-30).
