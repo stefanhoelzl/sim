@@ -300,3 +300,7 @@ start, but for the speed check.
 - Feature 9: the first entry of a run reuses the cached block whose boundary is the pc, loading the host flags to match;
   only a branch inside a run compiles its target (the human, 2026-11-30). The design read's claim that a block can't be
   entered in its middle was wrong.
+- The 10 s limit of a unit test stays; the slow part of `sim-vectors` behind its slow tests is found and fixed (the
+  human, 2026-11-30).
+- Feature 9's branch also reserves the assembler's room for local labels, which feature 12 left at 0, as a commit of
+  its own (the human, 2026-11-30).
