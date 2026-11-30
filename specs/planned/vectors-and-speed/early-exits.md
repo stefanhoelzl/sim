@@ -9,7 +9,7 @@ Today every exit checks the budget (`mov ecx, cycles ; sub QWORD [r15 + budget],
 `exit_direct`), 8.8 % of the generated code in the bench window (overhead/README.md:115), and a run stops at the first
 block boundary at or after its deadline, up to 48 instructions late (translator.md:92-95). The human's design (the
 milestone's Decisions): a block checks the budget once at its entry against its most expensive path; where the
-deadline falls inside it, the engine patches a `jmp` to that boundary's exit stub. Done when a run stops at the first
+deadline falls inside it, the engine patches a `jmp` out at that boundary. Done when a run stops at the first
 instruction boundary at or after its deadline, the exits check no budget, cycles and the speed check's counts drop or
 the human accepts them, and `./x gate` passes.
 
@@ -55,8 +55,8 @@ exactness.
 ## Public API
 `Translator::run`'s doc says "at the first instruction boundary at or after its deadline"; the signatures stay.
 `Armv8m::new`'s doc names `i32::MAX` where its `RefillTooLarge` sentence says "a `u32`" (the human). Crate
-interface: `BlockOut` takes `max` and the boundary records, the ISA turns the saved host flags into its state, `ExitReason` gains
-`Partial` and the stop.
+interface: `BlockOut` takes `max` and the boundary records, the ISA turns the saved host flags into its state,
+`ExitReason` gains `Partial` and the stop.
 
 ## Tests that decide "done"
 - A deadline at each boundary of blocks of the cap, an IT block, a block with a slow access or a fault, a NOP, and a
@@ -70,9 +70,10 @@ interface: `BlockOut` takes `max` and the boundary records, the ISA turns the sa
   read checks each value (the human, 2026-11-30).
 
 ## Mechanisms
-Adds the entry charge, the give-back, `Partial`, the records, the stop routine and its Rust half, the one-time block, and the patch; replaces the per-exit check,
-`Cold::Stop`, and `Cold::StopAt` (block.rs:326-330, 537-544). Texts that follow: translator.md:92-95 and :113-114,
-`ExitReason::Stop`'s doc (block.rs:181), memory-access/concept.md:166-167.
+Adds the entry charge, the give-back, `Partial`, the records, the stop routine and its Rust half, the one-time
+block, and the patch; replaces the per-exit check, `Cold::Stop`, and `Cold::StopAt` (block.rs:326-330, 537-544).
+Texts that follow: translator.md:92-95 and :113-114, `ExitReason::Stop`'s doc (block.rs:181),
+memory-access/concept.md:166-167.
 
 ## Risks
 - A stop costs two writes of the arena and the `CPUID` of each entry after them (two-maps.md), no system call.
