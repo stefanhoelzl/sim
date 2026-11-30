@@ -257,3 +257,6 @@ instruction removed) one base pointer gives about -1.0 % cycles.
   targets' offsets, with no new dependency (the human, 2026-11-30).
 - The engine's `mprotect` calls go: the arena is mapped twice, once writable and once executable, rather than
   writable and executable at once, which keeps W^X (the human, 2026-11-30).
+- Feature 13: `libc` and `memmap2` become direct dependencies of sim-engine; a `CPUID` before entering generated code
+  if code was written since the last entry, on every x86-64 host; Linux x86-64 only until the engine is ported (the
+  human, 2026-11-30).

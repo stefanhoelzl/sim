@@ -20,15 +20,16 @@ and system time before and after, and `./x gate` passes.
   in `Debug`). `code` is a slice borrowed from `&self`; writes take `&mut self`.
 - **Seeing the changed bytes:** that type holds a `written` flag which every write sets; `native::enter` takes it by
   `&mut`, runs `CPUID` (leaf 0; `__cpuid` is safe at the pinned rustc) directly before the stub call if the flag is
-  set, and clears it.
+  set, and clears it. It runs on every x86-64 host (the human); the report gives its cost.
   - Intel asks for it where the writing address differs from the fetching one (SDM 325384-086 §13.6, §24.29.1).
   - AMD's probes of the instruction cache *and of prefetched instructions* use the physical address (24593 rev. 3.23,
-    §7.6.1, p.181, of 2013); the author reads the current revision. `CPUID` runs on both (the human).
+    §7.6.1, p.181, of 2013); the author reads the current revision.
 - **Threads:** `Translator` is neither `Send` nor `Sync` (`Context` holds raw pointers, no `unsafe impl`); a later `Send`
   re-arms the flag. An OS migration after the `CPUID` returns by `IRET`, which serializes (SDM 3A §10.3).
 
 ## Public API
-None. Other hosts need their own mapping at the port; arm64 also cache maintenance after a write.
+None. Linux x86-64 only for now (the human): another host fails to compile with a message that names the mapping it
+needs, and a port adds one implementation of the type (write at an offset, run address, make the changes visible).
 
 ## Dependencies (the human)
 `libc` and `memmap2`, pinned in `[workspace.dependencies]` at the versions dynasmrt brings (no new crate); dynasmrt
@@ -51,7 +52,8 @@ stays for the stubs, without `ExecutableBuffer` in the arena. The `unsafe` stays
 ## Mechanisms
 Replaces `Arena::alter` and its two `expect`s; deletes the invariant `mprotect-succeeds`. Texts that follow:
 translator.md:15-16, :126, :156; Cargo.toml:95-96; the headers of arena.rs and native.rs and `enter`'s SAFETY;
-overhead-profile.md:27-30; early-exits.md (the stop's cost); tools/bench/reference.py's `clock_run` docstring.
+overhead-profile.md:27-30; early-exits.md (the stop's cost); tools/bench/reference.py's `clock_run` docstring;
+deny.toml:4-5, which says the other platforms type-check.
 
 ## Risks
 - **The profile:** valgrind's default `--smc-check=all-non-file` ignores changed code in a file-backed map, so
