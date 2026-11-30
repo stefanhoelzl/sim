@@ -42,6 +42,8 @@ Done when:
 | 8 | Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register | (the human, 2026-11-30) | |
 | 9 | Early exits by patching: an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
 | 10 | Spike: blocks across direct branches (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
+| 11 | No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu) | (the human, 2026-11-30) | |
+| 12 | Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth) | (the human, 2026-11-30) | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -117,3 +119,5 @@ in the bench window over all 20 benchmarks, 61 % of the generated code overhead 
   `jmp` to that boundary's exit stub over its first bytes, so the run stops exactly there (the human's idea,
   2026-11-30); it takes `A-exact-event-stops`. Feature 10 measures blocks across direct branches after it. Code that
   changes is recompiled, not patched (the human, 2026-11-30).
+- From feature 5's report: feature 11 drops the dead `mov` before an access, feature 12 reuses the compile buffers
+  (the human, 2026-11-30).
