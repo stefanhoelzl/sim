@@ -286,3 +286,6 @@ start, but for the speed check.
 - Feature 13, after its diff read: the `CPUID` also runs at the start of every `Translator::run`, since a migration in a
   system call between two runs returns by `SYSRET`, which doesn't serialize; what stays accepted is a migration during
   a run on a host that returns by `ERETU` (the human, 2026-11-30).
+- Feature 9 builds patching directly, without the spike against a cut copy, since feature 13 makes a write cheap; its
+  report measures a stop (the human, 2026-11-30).
+- Feature 6's cycle rounds and `./x bench-reference` wait for a quiet time the human names (2026-11-30).

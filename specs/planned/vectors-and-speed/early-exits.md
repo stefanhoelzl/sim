@@ -1,7 +1,7 @@
 # Feature 9: early exits by patching
 
 Status: agreed by the human (2026-11-30); the design read's eleven findings folded in, its two questions decided by
-the human; open: whether a spike compares patching with a cut copy before the author starts. Milestone:
+the human, who builds patching without a spike against a cut copy. On feature 13. Milestone:
 [vectors-and-speed](README.md). Backlog: `A-exact-event-stops`.
 
 ## Goal
@@ -67,4 +67,5 @@ Adds the entry charge, the give-back, `Partial`, the records, the stubs, and the
 ## Risks
 - A stop costs two writes of the arena and the `CPUID` of each entry after them (two-maps.md), no system call.
 - A run resumed inside a block compiles a block keyed there, up to one per instruction of a hot block. The report
-  gives the blocks compiled per stop, a stop's cost, and the compile cost with the stubs.
+  gives the blocks compiled per stop, a stop's measured cost (against compiling a block, the cut copy's cost), and the
+  compile cost with the stubs.
