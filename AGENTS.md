@@ -41,7 +41,7 @@ user docs are in `legacy/`, as reference only.
   author.
 
 ## Rules
-Each rule holds without exceptions beyond the one rule 11 names.
+Each rule holds without exceptions.
 1. Run tools only through `./x`, never `python3`; where `./x` has no command, `uv run --no-project`.
 2. Never weaken a test to make code pass, never special-case test values in product code, no stubs or placeholders.
 3. An author never edits a test it didn't write; a test it thinks is wrong is a question (the diff read checks it).
@@ -54,9 +54,7 @@ Each rule holds without exceptions beyond the one rule 11 names.
 8. Never push; merge into `main` only when the human approves that merge (process README, "A milestone").
 9. Add no step, check, or limit to the process; raise it with its evidence.
 10. Keep reports short: the first divergence and a small context; full logs go to files.
-11. `legacy/` is reference only: read it for what was learned, never build on it. The one exception is `./x tools`
-    building the `l1` vector tool from commit `d646a121f`, the last with the whole legacy tree (process README,
-    Limits).
+11. `legacy/` is reference only: read it for what was learned, never build on it.
 
 ## Commands
 | Command | Does |

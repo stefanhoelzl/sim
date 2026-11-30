@@ -4,11 +4,12 @@
 //! run are listed with their reasons, and a test checks that every file of the directory is run or skipped. Each
 //! described instruction has vectors, but those listed without. Unit tests, counted for coverage.
 //!
-//! The memory is the oracles' (legacy/crates/sim-harness/src/l1/oracle.rs:6-31): RAM `0x1000_0000..0x1040_0000`, all
-//! zero but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs
-//! only from read-only regions. The fixed context: Thread mode, privileged, MSP selected, CONTROL 0. The oracles run
-//! in Secure state; with no Security Extension the PE is Non-secure, which no integer vector can tell apart (the
-//! `mrs_msr` vectors read only the xPSR views).
+//! The memory is the oracles' (crates/sim-vectors/src/oracle.rs `layout`): RAM `0x1000_0000..0x1040_0000`, all zero
+//! but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs only
+//! from read-only regions. Thread mode; a format 3 vector sets CONTROL, PRIMASK, FAULTMASK, BASEPRI, and both stack
+//! pointers and compares them after the instruction, an earlier format runs privileged on the main stack with them
+//! 0. The oracles run in Secure state; with no Security Extension the PE is Non-secure, which the generator's rules
+//! keep apart (an `_NS` register is UNPREDICTABLE to MRS and MSR).
 
 #![expect(
     clippy::unwrap_used,
@@ -56,41 +57,249 @@ const SKIPPED: [(&str, &str); 14] = [
 ];
 const FPU: &str = "the FPU comes with its own feature; without it, these instructions raise NOCP";
 
-/// The files this feature runs: every integer file, and the NOCP vectors of an FPU-less core.
-const RUN: [&str; 29] = [
-    "bitfield.json",
-    "branch.json",
-    "divide.json",
-    "dp_16.json",
-    "dp_imm.json",
-    "dp_plain_imm.json",
-    "dp_shifted_reg-seed2.json",
-    "dp_shifted_reg.json",
-    "dsp_multiply.json",
-    "exceptions.json",
-    "extend.json",
-    "fp_nocp.json",
-    "fp_nocp2.json",
-    "it.json",
-    "ldst_dual.json",
-    "ldst_exclusive-seed2.json",
-    "ldst_exclusive.json",
-    "ldst_imm.json",
-    "ldst_lit.json",
-    "ldst_multiple.json",
-    "ldst_reg.json",
-    "ldst_unpriv.json",
-    "misc_bits.json",
-    "mrs_msr.json",
-    "multiply.json",
-    "multiply_long.json",
-    "packing.json",
-    "saturate.json",
-    "simd_addsub.json",
-];
+/// The files this feature runs, [`RUN`], each with a test of its own that runs its vectors: a file per described
+/// instruction and the undefined words (format 3), and the NOCP vectors of an FPU-less core (format 2).
+macro_rules! run_files {
+    ($($test:ident => $file:literal),* $(,)?) => {
+        /// The files this feature runs.
+        const RUN: &[&str] = &[$($file),*];
+
+        $(
+            #[test]
+            fn $test() {
+                run($file);
+            }
+        )*
+    };
+}
+
+run_files! {
+    adc_immediate => "adc-immediate.json",
+    adc_register => "adc-register.json",
+    add_immediate => "add-immediate.json",
+    add_register => "add-register.json",
+    add_sp_plus_immediate => "add-sp-plus-immediate.json",
+    add_sp_plus_register => "add-sp-plus-register.json",
+    adr => "adr.json",
+    and_immediate => "and-immediate.json",
+    and_register => "and-register.json",
+    b => "b.json",
+    bfc => "bfc.json",
+    bfi => "bfi.json",
+    bic_immediate => "bic-immediate.json",
+    bic_register => "bic-register.json",
+    bkpt => "bkpt.json",
+    bl => "bl.json",
+    blx_blxns => "blx-blxns.json",
+    bx_bxns => "bx-bxns.json",
+    cbnz_cbz => "cbnz-cbz.json",
+    clrex => "clrex.json",
+    clz => "clz.json",
+    cmn_immediate => "cmn-immediate.json",
+    cmn_register => "cmn-register.json",
+    cmp_immediate => "cmp-immediate.json",
+    cmp_register => "cmp-register.json",
+    cps => "cps.json",
+    csdb => "csdb.json",
+    dmb => "dmb.json",
+    dsb => "dsb.json",
+    eor_immediate => "eor-immediate.json",
+    eor_register => "eor-register.json",
+    fp_nocp => "fp_nocp.json",
+    fp_nocp2 => "fp_nocp2.json",
+    isb => "isb.json",
+    it => "it.json",
+    lda => "lda.json",
+    ldab => "ldab.json",
+    ldaex => "ldaex.json",
+    ldaexb => "ldaexb.json",
+    ldaexh => "ldaexh.json",
+    ldah => "ldah.json",
+    ldm_ldmia_ldmfd => "ldm-ldmia-ldmfd.json",
+    ldmdb_ldmea => "ldmdb-ldmea.json",
+    ldr_immediate => "ldr-immediate.json",
+    ldr_literal => "ldr-literal.json",
+    ldr_register => "ldr-register.json",
+    ldrb_immediate => "ldrb-immediate.json",
+    ldrb_literal => "ldrb-literal.json",
+    ldrb_register => "ldrb-register.json",
+    ldrbt => "ldrbt.json",
+    ldrd_immediate => "ldrd-immediate.json",
+    ldrd_literal => "ldrd-literal.json",
+    ldrex => "ldrex.json",
+    ldrexb => "ldrexb.json",
+    ldrexh => "ldrexh.json",
+    ldrh_immediate => "ldrh-immediate.json",
+    ldrh_literal => "ldrh-literal.json",
+    ldrh_register => "ldrh-register.json",
+    ldrht => "ldrht.json",
+    ldrsb_immediate => "ldrsb-immediate.json",
+    ldrsb_literal => "ldrsb-literal.json",
+    ldrsb_register => "ldrsb-register.json",
+    ldrsbt => "ldrsbt.json",
+    ldrsh_immediate => "ldrsh-immediate.json",
+    ldrsh_literal => "ldrsh-literal.json",
+    ldrsh_register => "ldrsh-register.json",
+    ldrsht => "ldrsht.json",
+    ldrt => "ldrt.json",
+    mla => "mla.json",
+    mls => "mls.json",
+    mov_immediate => "mov-immediate.json",
+    mov_movs_register_shifted_register => "mov-movs-register-shifted-register.json",
+    mov_register => "mov-register.json",
+    movt => "movt.json",
+    mrs => "mrs.json",
+    msr_register => "msr-register.json",
+    mul => "mul.json",
+    mvn_immediate => "mvn-immediate.json",
+    mvn_register => "mvn-register.json",
+    nocp => "nocp.json",
+    nop => "nop.json",
+    orn_immediate => "orn-immediate.json",
+    orn_register => "orn-register.json",
+    orr_immediate => "orr-immediate.json",
+    orr_register => "orr-register.json",
+    pkhbt_pkhtb => "pkhbt-pkhtb.json",
+    pld_literal => "pld-literal.json",
+    pld_pldw_immediate => "pld-pldw-immediate.json",
+    pld_pldw_register => "pld-pldw-register.json",
+    pli_immediate_literal => "pli-immediate-literal.json",
+    pli_register => "pli-register.json",
+    pssbb => "pssbb.json",
+    qadd => "qadd.json",
+    qadd16 => "qadd16.json",
+    qadd8 => "qadd8.json",
+    qasx => "qasx.json",
+    qdadd => "qdadd.json",
+    qdsub => "qdsub.json",
+    qsax => "qsax.json",
+    qsub => "qsub.json",
+    qsub16 => "qsub16.json",
+    qsub8 => "qsub8.json",
+    rbit => "rbit.json",
+    reserved_hint => "reserved-hint.json",
+    rev => "rev.json",
+    rev16 => "rev16.json",
+    revsh => "revsh.json",
+    rsb_immediate => "rsb-immediate.json",
+    rsb_register => "rsb-register.json",
+    sadd16 => "sadd16.json",
+    sadd8 => "sadd8.json",
+    sasx => "sasx.json",
+    sbc_immediate => "sbc-immediate.json",
+    sbc_register => "sbc-register.json",
+    sbfx => "sbfx.json",
+    sdiv => "sdiv.json",
+    sel => "sel.json",
+    sev => "sev.json",
+    shadd16 => "shadd16.json",
+    shadd8 => "shadd8.json",
+    shasx => "shasx.json",
+    shsax => "shsax.json",
+    shsub16 => "shsub16.json",
+    shsub8 => "shsub8.json",
+    smlabb_smlabt_smlatb_smlatt => "smlabb-smlabt-smlatb-smlatt.json",
+    smlad_smladx => "smlad-smladx.json",
+    smlal => "smlal.json",
+    smlalbb_smlalbt_smlaltb_smlaltt => "smlalbb-smlalbt-smlaltb-smlaltt.json",
+    smlald_smlaldx => "smlald-smlaldx.json",
+    smlawb_smlawt => "smlawb-smlawt.json",
+    smlsd_smlsdx => "smlsd-smlsdx.json",
+    smlsld_smlsldx => "smlsld-smlsldx.json",
+    smmla_smmlar => "smmla-smmlar.json",
+    smmls_smmlsr => "smmls-smmlsr.json",
+    smmul_smmulr => "smmul-smmulr.json",
+    smuad_smuadx => "smuad-smuadx.json",
+    smulbb_smulbt_smultb_smultt => "smulbb-smulbt-smultb-smultt.json",
+    smull => "smull.json",
+    smulwb_smulwt => "smulwb-smulwt.json",
+    smusd_smusdx => "smusd-smusdx.json",
+    ssat => "ssat.json",
+    ssat16 => "ssat16.json",
+    ssax => "ssax.json",
+    ssbb => "ssbb.json",
+    ssub16 => "ssub16.json",
+    ssub8 => "ssub8.json",
+    stl => "stl.json",
+    stlb => "stlb.json",
+    stlex => "stlex.json",
+    stlex_seed5 => "stlex-seed5.json",
+    stlexb => "stlexb.json",
+    stlexh => "stlexh.json",
+    stlh => "stlh.json",
+    stm_stmia_stmea => "stm-stmia-stmea.json",
+    stmdb_stmfd => "stmdb-stmfd.json",
+    str_immediate => "str-immediate.json",
+    str_register => "str-register.json",
+    strb_immediate => "strb-immediate.json",
+    strb_register => "strb-register.json",
+    strbt => "strbt.json",
+    strd_immediate => "strd-immediate.json",
+    strex => "strex.json",
+    strex_seed8 => "strex-seed8.json",
+    strexb => "strexb.json",
+    strexh => "strexh.json",
+    strh_immediate => "strh-immediate.json",
+    strh_register => "strh-register.json",
+    strht => "strht.json",
+    strt => "strt.json",
+    sub_immediate => "sub-immediate.json",
+    sub_register => "sub-register.json",
+    sub_sp_minus_immediate => "sub-sp-minus-immediate.json",
+    sub_sp_minus_register => "sub-sp-minus-register.json",
+    svc => "svc.json",
+    sxtab => "sxtab.json",
+    sxtab16 => "sxtab16.json",
+    sxtah => "sxtah.json",
+    sxtb => "sxtb.json",
+    sxtb16 => "sxtb16.json",
+    sxth => "sxth.json",
+    tbb_tbh => "tbb-tbh.json",
+    teq_immediate => "teq-immediate.json",
+    teq_register => "teq-register.json",
+    tst_immediate => "tst-immediate.json",
+    tst_register => "tst-register.json",
+    uadd16 => "uadd16.json",
+    uadd8 => "uadd8.json",
+    uasx => "uasx.json",
+    ubfx => "ubfx.json",
+    udf => "udf.json",
+    udiv => "udiv.json",
+    uhadd16 => "uhadd16.json",
+    uhadd8 => "uhadd8.json",
+    uhasx => "uhasx.json",
+    uhsax => "uhsax.json",
+    uhsub16 => "uhsub16.json",
+    uhsub8 => "uhsub8.json",
+    umaal => "umaal.json",
+    umlal => "umlal.json",
+    umull => "umull.json",
+    undefined => "undefined.json",
+    uqadd16 => "uqadd16.json",
+    uqadd8 => "uqadd8.json",
+    uqasx => "uqasx.json",
+    uqsax => "uqsax.json",
+    uqsub16 => "uqsub16.json",
+    uqsub8 => "uqsub8.json",
+    usad8 => "usad8.json",
+    usada8 => "usada8.json",
+    usat => "usat.json",
+    usat16 => "usat16.json",
+    usax => "usax.json",
+    usub16 => "usub16.json",
+    usub8 => "usub8.json",
+    uxtab => "uxtab.json",
+    uxtab16 => "uxtab16.json",
+    uxtah => "uxtah.json",
+    uxtb => "uxtb.json",
+    uxtb16 => "uxtb16.json",
+    uxth => "uxth.json",
+    r#yield => "yield.json",
+}
 
 #[derive(Deserialize)]
 struct File {
+    format: u32,
     tests: Vec<Vector>,
 }
 
@@ -102,15 +311,33 @@ struct Vector {
     outcome: Outcome,
 }
 
-/// The state before the instruction; a format 2 file's `fp` and `fixed` don't matter to an FPU-less core.
+/// The state before the instruction; a format 2 file's `fp` and `fixed` don't matter to an FPU-less core. Format 3
+/// adds the special registers and both stack pointers; a file of an earlier format has CONTROL, the masks, and the
+/// inactive stack pointer 0.
 #[derive(Deserialize)]
 struct Initial {
     regs: [u32; 16],
     xpsr: u32,
+    #[serde(flatten)]
+    special: Option<Special>,
     #[serde(default)]
     mem: Vec<Block>,
     exclusive: Option<serde_json::Value>,
 }
+
+/// The special registers and both stack pointers of a format 3 state.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+struct Special {
+    msp: u32,
+    psp: u32,
+    primask: u32,
+    faultmask: u32,
+    basepri: u32,
+    control: u32,
+}
+
+/// CONTROL.SPSEL: the process stack is R13 in Thread mode.
+const SPSEL: u32 = 1 << 1;
 
 #[derive(Deserialize)]
 struct Block {
@@ -129,6 +356,8 @@ enum Outcome {
 struct Final {
     regs: [u32; 16],
     xpsr: u32,
+    #[serde(flatten)]
+    special: Option<Special>,
     #[serde(default)]
     writes: Vec<Block>,
 }
@@ -184,7 +413,7 @@ fn core(vector: &Vector) -> Core<Armv8m> {
     let address_space = address_space(bytes_of(&initial.mem).chain(insn));
     let (regs, xpsr) = (&initial.regs, initial.xpsr);
     let bit = |n: u32| (xpsr >> n) & 1;
-    // With MSP selected in Thread mode, r13 is `sp`.
+    // R13 is the stack pointer CONTROL.SPSEL selects, `sp`; the other is `other_sp`.
     let mut state = Armv8mState {
         sp: regs[13],
         lr: regs[14],
@@ -197,6 +426,13 @@ fn core(vector: &Vector) -> Core<Armv8m> {
         ..Armv8mState::default()
     };
     state.r.copy_from_slice(&regs[..13]);
+    if let Some(s) = initial.special {
+        state.other_sp = if s.control & SPSEL == 0 { s.psp } else { s.msp };
+        state.primask = s.primask;
+        state.faultmask = s.faultmask;
+        state.basepri = s.basepri;
+        state.control = s.control;
+    }
     state.ge = (xpsr >> 16) & 0xF;
     state.itstate = itstate(xpsr);
     state.exclusive = u32::from(initial.exclusive.is_some());
@@ -239,18 +475,38 @@ fn exception(end: RunEnd, state: &Armv8mState) -> Option<&'static str> {
         _ if raised == u32::from(Exception::UndefInstr) => Some("undef_instr"),
         _ if raised == u32::from(Exception::NoCp) => Some("no_cp"),
         _ if raised == u32::from(Exception::InvState) => Some("inv_state"),
+        _ if raised == u32::from(Exception::DebugEvent) => Some("bkpt"),
         _ => None,
     }
 }
 
-/// What one vector's run gives: the exception it raised, or the registers, the xPSR, and the memory it left.
+/// What one vector's run gives: the exception it raised, or the registers, the xPSR, the special registers, and the
+/// memory it left.
 enum Ran {
     Exception(&'static str),
     Final {
         regs: [u32; 16],
         xpsr: u32,
+        special: Special,
         memory: AddressSpace,
     },
+}
+
+/// The special registers and both stack pointers of `state`, in Thread mode.
+const fn special(state: &Armv8mState) -> Special {
+    let (msp, psp) = if state.control & SPSEL == 0 {
+        (state.sp, state.other_sp)
+    } else {
+        (state.other_sp, state.sp)
+    };
+    Special {
+        msp,
+        psp,
+        primask: state.primask,
+        faultmask: state.faultmask,
+        basepri: state.basepri,
+        control: state.control,
+    }
 }
 
 /// The vector on the translator, its instruction a block of its own; the UNPREDICTABLE cases resolve as the
@@ -272,6 +528,7 @@ fn translator(vector: &Vector) -> Ran {
     Ran::Final {
         regs,
         xpsr: xpsr(state),
+        special: special(state),
         memory: core.address_space,
     }
 }
@@ -296,9 +553,20 @@ fn check(vector: &Vector, outcome: &Outcome) -> Result<(), String> {
         (Outcome::Final(_), Ran::Exception(name)) => {
             Err(format!("expected completion, got the exception {name}"))
         }
-        (Outcome::Final(expected), Ran::Final { regs, xpsr, memory }) => {
-            compare(vector, expected, (&regs, xpsr, &memory))
-        }
+        (
+            Outcome::Final(expected),
+            Ran::Final {
+                regs,
+                xpsr,
+                special,
+                memory,
+            },
+        ) => match expected.special {
+            Some(want) if want != special => Err(format!(
+                "special registers: expected {want:x?}, got {special:x?}"
+            )),
+            _ => compare(vector, expected, (&regs, xpsr, &memory)),
+        },
     }
 }
 
@@ -351,28 +619,29 @@ const STREX_ALIGNMENT: &str = "DDI0553 rB.z §E2.1.125 lines 11-19: the alignmen
 
 const OVERRIDES: [Override; 4] = [
     Override {
-        file: "ldst_exclusive.json",
-        name: "ldst_exclusive/0073 STREX_T1 e84e c8ae",
+        file: "strex-seed8.json",
+        name: "strex/0000 T1 e843 9ee4",
         exception: "unaligned",
         reason: STREX_ALIGNMENT,
     },
     Override {
-        file: "ldst_exclusive-seed2.json",
-        name: "ldst_exclusive/0083 STLEX_T1 e8c9 3fe6",
+        file: "stlex-seed5.json",
+        name: "stlex/0020 T1 e8ca 8fee",
         exception: "unaligned",
         reason: STREX_ALIGNMENT,
     },
     Override {
-        file: "ldst_exclusive-seed2.json",
-        name: "ldst_exclusive/0191 STLEX_T1 e8c4 0feb",
+        file: "stlex.json",
+        name: "stlex/0030 T1 e8ce 4feb",
         exception: "unaligned",
         reason: STREX_ALIGNMENT,
     },
     Override {
-        file: "ldst_exclusive-seed2.json",
-        name: "ldst_exclusive/0245 STLEX_T1 e8ce 2fe1",
-        exception: "unaligned",
-        reason: STREX_ALIGNMENT,
+        file: "ldrd-immediate.json",
+        name: "ldrd-immediate/0031 T1 e8d0 ecff",
+        exception: "undef_instr",
+        reason: "DDI0553 rB.z §C2.3.2.2.3: P 0 and W 0 is the load-acquire/store-release group, where op 1 and sz 11 \
+                 is no instruction, UNDEFINED; both oracles, QEMU's decoders, raise UNALIGNED",
     },
 ];
 
@@ -390,7 +659,44 @@ fn overridden(file: &str, vector: &Vector) -> Option<Outcome> {
 
 fn load(file: &str) -> Vec<Vector> {
     let text = std::fs::read_to_string(directory().join(file)).unwrap();
-    serde_json::from_str::<File>(&text).unwrap().tests
+    parse(&text).unwrap()
+}
+
+/// The vectors of a file's `text`; a format 3 state, initial or final, without all six special-register fields is
+/// an error, not a state of an earlier format.
+fn parse(text: &str) -> Result<Vec<Vector>, String> {
+    let file = serde_json::from_str::<File>(text).map_err(|e| e.to_string())?;
+    if file.format >= 3 {
+        for v in &file.tests {
+            let final_special = match &v.outcome {
+                Outcome::Final(f) => f.special.is_some(),
+                Outcome::Exception(_) => true,
+            };
+            if v.initial.special.is_none() || !final_special {
+                return Err(format!(
+                    "{}: a format 3 state without msp, psp, primask, faultmask, basepri, and control",
+                    v.name
+                ));
+            }
+        }
+    }
+    Ok(file.tests)
+}
+
+#[test]
+fn a_format_3_state_without_a_special_register_is_an_error() {
+    let text = std::fs::read_to_string(directory().join("add-immediate.json")).unwrap();
+    assert!(parse(&text).is_ok());
+    let initial = text.replacen("\"basepri\":", "\"basepri_\":", 1);
+    let err = parse(&initial).err().unwrap();
+    assert!(err.contains("add-immediate/0000"), "{err}");
+    let at = text.find("\"final\"").unwrap();
+    let (head, tail) = text.split_at(at);
+    let last = format!(
+        "{head}{}",
+        tail.replacen("\"control\":", "\"control_\":", 1)
+    );
+    assert!(parse(&last).is_err());
 }
 
 /// Each override names a stored vector, and its stored outcome differs from the override: a corrected vector file
@@ -461,7 +767,7 @@ fn each_described_instruction_has_vectors() {
     }
     let without: Vec<&str> = vectors
         .iter()
-        .filter(|&(name, &n)| n == 0 && !WITHOUT_VECTORS.contains(name))
+        .filter(|&(name, &n)| n == 0 && !WITHOUT_VECTORS.iter().any(|(w, _)| w == name))
         .map(|(name, _)| *name)
         .collect();
     assert!(
@@ -470,29 +776,22 @@ fn each_described_instruction_has_vectors() {
     );
 }
 
-/// The described instructions no stored vector holds: the vector generator has no class of the hints, the barriers,
-/// CPS, or the memory hints (`./x vectors list`). Their unit tests are the translator's runs of NOP, of the hints and
-/// barriers, of CPS, and of the memory hints (translate/runs), and the core model's of BKPT.
-const WITHOUT_VECTORS: [&str; 19] = [
-    "BKPT",
-    "NOP",
-    "CPS",
-    "YIELD",
-    "SEV",
-    "WFE",
-    "WFI",
-    "DMB",
-    "DSB",
-    "ISB",
-    "CSDB",
-    "SSBB",
-    "PSSBB",
-    "PLD (literal)",
-    "PLD, PLDW (immediate)",
-    "PLD, PLDW (register)",
-    "PLI (immediate, literal)",
-    "PLI (register)",
-    "Reserved hint",
+/// The described instructions the test doesn't require vectors of, each with its reason, until feature 4 of
+/// vectors-and-speed decides them with the human. Their unit tests are the translator's runs of the hints
+/// (translate/runs) and the core model's of BKPT.
+const WITHOUT_VECTORS: [(&str, &str); 3] = [
+    (
+        "BKPT",
+        "the oracles disagree on every case: QEMU a forced HardFault, Unicorn a breakpoint",
+    ),
+    (
+        "WFI",
+        "QEMU's single step of WFI doesn't return: the PE sleeps until an interrupt, which never comes",
+    ),
+    (
+        "WFE",
+        "QEMU's single step of WFE doesn't return: the PE sleeps until an event, which never comes",
+    ),
 ];
 
 #[test]
@@ -509,149 +808,4 @@ fn every_vector_file_is_run_or_skipped_with_its_reason() {
         .collect();
     listed.sort();
     assert_eq!(found, listed);
-}
-
-#[test]
-fn bitfield() {
-    run("bitfield.json");
-}
-
-#[test]
-fn branch() {
-    run("branch.json");
-}
-
-#[test]
-fn divide() {
-    run("divide.json");
-}
-
-#[test]
-fn dp_16() {
-    run("dp_16.json");
-}
-
-#[test]
-fn dp_imm() {
-    run("dp_imm.json");
-}
-
-#[test]
-fn dp_plain_imm() {
-    run("dp_plain_imm.json");
-}
-
-#[test]
-fn dp_shifted_reg_seed2() {
-    run("dp_shifted_reg-seed2.json");
-}
-
-#[test]
-fn dp_shifted_reg() {
-    run("dp_shifted_reg.json");
-}
-
-#[test]
-fn dsp_multiply() {
-    run("dsp_multiply.json");
-}
-
-#[test]
-fn exceptions() {
-    run("exceptions.json");
-}
-
-#[test]
-fn extend() {
-    run("extend.json");
-}
-
-#[test]
-fn fp_nocp() {
-    run("fp_nocp.json");
-}
-
-#[test]
-fn fp_nocp2() {
-    run("fp_nocp2.json");
-}
-
-#[test]
-fn it() {
-    run("it.json");
-}
-
-#[test]
-fn ldst_dual() {
-    run("ldst_dual.json");
-}
-
-#[test]
-fn ldst_exclusive_seed2() {
-    run("ldst_exclusive-seed2.json");
-}
-
-#[test]
-fn ldst_exclusive() {
-    run("ldst_exclusive.json");
-}
-
-#[test]
-fn ldst_imm() {
-    run("ldst_imm.json");
-}
-
-#[test]
-fn ldst_lit() {
-    run("ldst_lit.json");
-}
-
-#[test]
-fn ldst_multiple() {
-    run("ldst_multiple.json");
-}
-
-#[test]
-fn ldst_reg() {
-    run("ldst_reg.json");
-}
-
-#[test]
-fn ldst_unpriv() {
-    run("ldst_unpriv.json");
-}
-
-#[test]
-fn misc_bits() {
-    run("misc_bits.json");
-}
-
-#[test]
-fn mrs_msr() {
-    run("mrs_msr.json");
-}
-
-#[test]
-fn multiply() {
-    run("multiply.json");
-}
-
-#[test]
-fn multiply_long() {
-    run("multiply_long.json");
-}
-
-#[test]
-fn packing() {
-    run("packing.json");
-}
-
-#[test]
-fn saturate() {
-    run("saturate.json");
-}
-
-#[test]
-fn simd_addsub() {
-    run("simd_addsub.json");
 }

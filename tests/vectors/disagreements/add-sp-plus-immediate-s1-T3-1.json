@@ -1,0 +1,93 @@
+{
+  "id": "add-sp-plus-immediate-s1-T3-1",
+  "class": "ADD (SP plus immediate)",
+  "encoding": "T3",
+  "insn": "f11d 0d01",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271582980,
+      0,
+      269500472
+    ],
+    "xpsr": 16777216,
+    "msp": 271582980,
+    "psp": 271583300,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0
+  },
+  "outcomes": {
+    "qemu": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271582980,
+          0,
+          269500476
+        ],
+        "xpsr": 16777216,
+        "msp": 271582980,
+        "psp": 271583300,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271582981,
+          0,
+          269500476
+        ],
+        "xpsr": 16777216,
+        "msp": 271582981,
+        "psp": 271583300,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

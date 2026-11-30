@@ -1,0 +1,22 @@
+[package]
+name = "sim-vectors"
+description = "The ISA vector generator (specs/planned/vectors-and-speed/vector-generator.md): cases from sim-isa-armv8m's decode tables, run on two instruction oracles, stored where they agree; the vector format, the QEMU oracle over its gdbstub, and the commands gen, check, and list. Dev-only: no product crate depends on it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+sim.workspace = true
+# The decode tables the cases come from.
+sim-isa-armv8m.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# The test of the generator's own rules runs the instructions on the translator.
+sim-engine.workspace = true
+
+[lints]
+workspace = true

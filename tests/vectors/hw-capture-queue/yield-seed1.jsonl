@@ -1,0 +1,4 @@
+{"class":"YIELD","encoding":"T1","file":"disagreements/yield-s1-T1-1.json","id":"yield-s1-T1-1","insn":"bf10","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"YIELD","encoding":"T1","file":"disagreements/yield-s1-T1-2.json","id":"yield-s1-T1-2","insn":"bf10","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"YIELD","encoding":"T2","file":"disagreements/yield-s1-T2-1.json","id":"yield-s1-T2-1","insn":"f3af 8001","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"YIELD","encoding":"T2","file":"disagreements/yield-s1-T2-2.json","id":"yield-s1-T2-2","insn":"f3af 8001","reason":"oracles disagree: qemu vs unicorn"}

@@ -1,0 +1,140 @@
+//! The oracle port: an instruction oracle runs one instruction from a given state.
+//!
+//! Also the memory map every oracle provides, and the prelude, the instructions an oracle runs before the step to set
+//! the special registers and the monitor.
+
+use crate::format::{Insn, Outcome, State};
+
+/// The memory every oracle provides, inside the Secure alias of the AN505 SSRAM: all of it zero but a step's blocks.
+pub mod layout {
+    /// The start of the memory.
+    pub const RAM: u32 = 0x1000_0000;
+    /// Its size.
+    pub const RAM_SIZE: u32 = 0x40_0000;
+    /// The vector table (QEMU's Secure VTOR at reset).
+    pub const VECTOR_TABLE: u32 = 0x1000_0000;
+    /// The exception handlers, `b .` loops, a word each.
+    pub const HANDLERS: u32 = 0x1000_0400;
+    /// Where an oracle runs the prelude.
+    pub const PRELUDE: u32 = 0x1000_8000;
+    /// The code window: the instruction under test is in it.
+    pub const CODE: u32 = 0x1010_0000;
+    /// Its size; the translator's runner maps it read-only.
+    pub const CODE_SIZE: u32 = 0x2_0000;
+    /// The data window: the base registers of loads and stores point into it.
+    pub const DATA: u32 = 0x1020_0000;
+    /// Its size.
+    pub const DATA_SIZE: u32 = 0x1_0000;
+    /// The stack window: both stack pointers point into it.
+    pub const STACK: u32 = 0x1030_0000;
+    /// Its size.
+    pub const STACK_SIZE: u32 = 0x1000;
+    /// The main stack pointer at reset, the top of the stack window.
+    pub const STACK_TOP: u32 = STACK + STACK_SIZE;
+}
+
+/// One memory access an oracle that traces them saw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Access {
+    /// The address.
+    pub addr: u32,
+    /// The size in bytes.
+    pub size: u32,
+    /// Whether it wrote.
+    pub write: bool,
+}
+
+/// A failure of an oracle on the host; what the guest does is an [`Outcome`], never an error.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum OracleError {
+    /// The I/O with an oracle's process failed.
+    #[error("oracle I/O: {0}")]
+    Io(String),
+    /// An oracle answered what it shouldn't.
+    #[error("oracle protocol: {0}")]
+    Protocol(String),
+    /// An oracle's engine failed.
+    #[error("oracle engine: {0}")]
+    Engine(String),
+}
+
+impl From<std::io::Error> for OracleError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e.to_string())
+    }
+}
+
+/// An instruction oracle: Unicorn or QEMU.
+pub trait Oracle {
+    /// Its name in the files, `unicorn` or `qemu`.
+    fn name(&self) -> &'static str;
+
+    /// Runs exactly the one instruction `insn`, placed at `initial.regs[15]`, from `initial`.
+    ///
+    /// # Errors
+    /// Failures on the host only.
+    fn step(&mut self, initial: &State, insn: Insn) -> Result<Outcome, OracleError>;
+
+    /// The memory accesses of the last [`Oracle::step`], if this oracle traces them.
+    fn accesses(&self) -> Option<&[Access]> {
+        None
+    }
+}
+
+/// The prelude of a step: its code, which an oracle writes at [`layout::PRELUDE`] and runs to its end, and the
+/// registers R0 to R7 it reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prelude {
+    /// The instructions' bytes, in memory order.
+    pub code: Vec<u8>,
+    /// R0 to R7 before it runs.
+    pub regs: [u32; 8],
+}
+
+impl Prelude {
+    /// The prelude of `initial`: MSR MSPLIM and PSPLIM 0 first, so no limit an earlier case set holds in the next
+    /// one (QEMU resets only after a fault or a dropped privilege), then MSP, PSP, PRIMASK, BASEPRI, FAULTMASK, and CONTROL last (once it drops the
+    /// privilege, an MSR does nothing), then the monitor: CLREX for Open Access, else a load-exclusive of its size
+    /// from its address. The registers R13 and the rest are written after it, so R13 lands in the stack pointer
+    /// CONTROL selects.
+    #[must_use]
+    pub fn of(initial: &State) -> Self {
+        // MSR <SYSm>, R7: MSPLIM 10, PSPLIM 11; MSR <SYSm>, R1..R6: MSP 8, PSP 9, PRIMASK 16, BASEPRI 17,
+        // FAULTMASK 19, CONTROL 20.
+        let msr = [(10u16, 7u16), (11, 7)]
+            .into_iter()
+            .chain([8u16, 9, 16, 17, 19, 20].into_iter().zip(1u16..))
+            .flat_map(|(sysm, n)| [0xF380 | n, 0x8800 | sysm]);
+        let monitor = match initial.exclusive.map(|e| e.size) {
+            None => [0xF3BF, 0x8F2F],
+            Some(1) => [0xE8D0, 0x0F4F],
+            Some(2) => [0xE8D0, 0x0F5F],
+            Some(_) => [0xE850, 0x0F00],
+        };
+        let code = msr.chain(monitor).flat_map(u16::to_le_bytes).collect();
+        let s = initial;
+        let addr = s.exclusive.map_or(0, |e| e.addr);
+        Self {
+            code,
+            regs: [
+                addr,
+                s.msp,
+                s.psp,
+                s.primask,
+                s.basepri,
+                s.faultmask,
+                s.control,
+                0,
+            ],
+        }
+    }
+
+    /// The address after its last instruction, where it ends.
+    #[must_use]
+    pub fn end(&self) -> u32 {
+        layout::PRELUDE + u32::try_from(self.code.len()).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests;

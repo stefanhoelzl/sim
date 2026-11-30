@@ -17,7 +17,7 @@ confidence-threshold = 0.9
 ignore = true
 
 [[licenses.exceptions]]
-# GPLv2 only in the harness-only oracle crate, never in product crates.
+# GPLv2 only in sim-vectors-unicorn, the dev-only oracle crate (the ban below), never in product crates.
 crate = "unicorn-engine"
 allow = ["GPL-2.0", "GPL-2.0-only", "GPL-2.0-or-later"]  # 2.1.3 declares the deprecated SPDX id "GPL-2.0" (= GPL-2.0-only)
 
@@ -39,6 +39,9 @@ multiple-versions = "deny"
 # dynasm 3.2.1, the assembler of the translator (R76), is a proc macro on syn 2; sim-macros is on syn 3. Both run at
 # compile time only.
 skip = [{ crate = "syn@2", reason = "dynasm 3.2.1's proc macro needs syn 2; sim-macros uses syn 3" }]
+# Unicorn (GPLv2) only behind sim-vectors-unicorn, the vector generator's GPL side
+# (specs/planned/vectors-and-speed/vector-generator.md).
+deny = [{ crate = "unicorn-engine", wrappers = ["sim-vectors-unicorn"] }]
 
 [advisories]
 # The last reviewer runs `cargo deny check advisories`: the cargo-deny defaults for vulnerabilities, unmaintained and

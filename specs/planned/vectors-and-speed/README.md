@@ -1,6 +1,6 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1, 2, 5, and 11 done, features 3, 8, and 12 in progress; the human
+Status: agreed by the human (2026-11-30); features 1, 2, 3, 5, and 11 done, features 8 and 12 in progress; the human
 decides what changes from feature 5's report. Builds on [handler-tier](../handler-tier/README.md). The human decides
 each design note's public API and architecture choices; there are no standing permissions.
 
@@ -34,7 +34,7 @@ Done when:
 |---|---|---|---|
 | 1 | [The test layers' names](layer-names.md) | (the human, 2026-11-30) | done |
 | 2 | [The mutation run's job count from the machine](mutants-jobs.md) | `A-mutants-jobs` | done |
-| 3 | [The rebuild's vector generator](vector-generator.md), every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
+| 3 | [The rebuild's vector generator](vector-generator.md), every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | done |
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | done |
 | 6 | Typed fields of the core state | `A-state-field-types` | |
@@ -93,6 +93,11 @@ the whole drop is 4.1 %. The speed baseline's host instructions per benchmark, b
 | ud | 16 356 367 | 15 673 425 | -4.2 % |
 | wikisort | 11 395 452 | 11 123 659 | -2.4 % |
 | all 20 | 321 295 915 | 308 608 397 | -3.9 % |
+
+Feature 3: one author, its design read, a diff read with eleven findings and one fix round. `./x gate` 170 s. The
+generator replaces the legacy `l1` tool: 14 247 vectors, one file per instruction, every pair of field
+classes, against 7 900 in 27; `./x vectors check` passes on both oracles. The translator fixes two cases DDI0553
+names (CSDB, SSBB, and PSSBB in an IT block; STRD P=0 W=0 Rn=15). BKPT, WFI, and WFE have no vectors until feature 4.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the

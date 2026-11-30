@@ -10,9 +10,11 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         // R13 or R15 where they are UNPREDICTABLE raise UNDEFINSTR [100230 r1p0-08 §C.2 p.121, §C.3 p.121], as does
         // R13 in a register list and R15 in a store list [100230 r1p0-08 §C.4 p.122]; the TRM names no other encoding,
         // which raises as an UNDEFINED one does. It names no unshifted MOV (register) T2 in an IT block either, which
-        // raises alike. A long multiply of one register for both halves raises UNDEFINSTR [100230 r1p0-08 §C.11 p.127].
+        // raises alike, nor a CSDB, SSBB, or PSSBB in an IT block [100230 r1p0-08 §C.7 p.123-124]. A long multiply of one
+        // register for both halves raises UNDEFINSTR [100230 r1p0-08 §C.11 p.127].
         Unpredictable::Encoding
         | Unpredictable::UnshiftedMovInItBlock
+        | Unpredictable::BarrierInItBlock
         | Unpredictable::SameRdLoRdHi => Resolution::UndefinedAfterCondition,
         // A list of no register, 16-bit or 32-bit, is a NOP [100230 r1p0-08 §C.4 p.122].
         Unpredictable::EmptyList => Resolution::Nop,

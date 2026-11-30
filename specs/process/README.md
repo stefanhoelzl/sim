@@ -123,8 +123,6 @@ The human accepted these risks:
 - Only x86-64 Linux builds; a platform-only bug shows when someone builds elsewhere.
 - Both extractors can misread a source alike.
 - `cargo deny` checks licenses and bans only; security advisories, which need a download, aren't checked.
-- `./x vectors` and `./x tools` build the legacy `l1` tool from commit `d646a121f` (the last with the whole legacy tree), until the rebuild has its
-  own vector generator.
 
 ## Decisions
 A decision lives in the doc it governs, in that doc's last section, `## Decisions`: one line each, with its reason

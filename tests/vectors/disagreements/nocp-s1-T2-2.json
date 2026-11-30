@@ -1,0 +1,41 @@
+{
+  "id": "nocp-s1-T2-2",
+  "class": "NOCP",
+  "encoding": "T2",
+  "insn": "feff 4a89",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271582796,
+      0,
+      269531390
+    ],
+    "xpsr": 2164316160,
+    "msp": 271582796,
+    "psp": 271583632,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "no_cp"
+    },
+    "unicorn": {
+      "exception": "undef_instr"
+    }
+  }
+}

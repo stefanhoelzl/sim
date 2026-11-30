@@ -1,0 +1,79 @@
+{
+  "id": "str-register-s1-T2-1",
+  "class": "STR (register)",
+  "encoding": "T2",
+  "insn": "f84f 200e",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271582724,
+      31,
+      269592556
+    ],
+    "xpsr": 16777216,
+    "msp": 271582724,
+    "psp": 271582952,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 269592588,
+        "data": "0000ffff00000080"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "undef_instr"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271582724,
+          31,
+          269592560
+        ],
+        "xpsr": 16777216,
+        "msp": 271582724,
+        "psp": 271582952,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 269592591,
+            "data": "00"
+          }
+        ]
+      }
+    }
+  }
+}

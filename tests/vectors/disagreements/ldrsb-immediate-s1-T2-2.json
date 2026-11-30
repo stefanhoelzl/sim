@@ -1,0 +1,99 @@
+{
+  "id": "ldrsb-immediate-s1-T2-2",
+  "class": "LDRSB (immediate)",
+  "encoding": "T2",
+  "insn": "f91d efff",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271582856,
+      0,
+      269565814
+    ],
+    "xpsr": 16777216,
+    "msp": 271582856,
+    "psp": 271582868,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 271583108,
+        "data": "ff7f0000"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271583108,
+          0,
+          269565818
+        ],
+        "xpsr": 16777216,
+        "msp": 271583108,
+        "psp": 271582868,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271583111,
+          0,
+          269565818
+        ],
+        "xpsr": 16777216,
+        "msp": 271583111,
+        "psp": 271582868,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

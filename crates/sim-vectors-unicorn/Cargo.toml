@@ -1,0 +1,21 @@
+[package]
+name = "sim-vectors-unicorn"
+description = "The Unicorn instruction oracle of sim-vectors and the binary that runs the generator with Unicorn and QEMU: the GPL side, apart (deny.toml lets no other crate depend on unicorn-engine). Dev-only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+sim-vectors = { path = "../sim-vectors" }
+# GPLv2 (deny.toml: only this crate may depend on it). 2.1.3: the newest release without a bindgen and libclang build
+# dependency; its build script links the static library `./x tools` installs (PKG_CONFIG_PATH, x cargo_env).
+# arch_aarch64: the 2.1.3 bindings refer to RegisterARM64 whenever arch_arm is enabled.
+unicorn-engine = { version = "=2.1.3", default-features = false, features = ["arch_arm", "arch_aarch64"] }
+
+[[bin]]
+name = "sim-vectors"
+path = "src/main.rs"
+
+[lints]
+workspace = true

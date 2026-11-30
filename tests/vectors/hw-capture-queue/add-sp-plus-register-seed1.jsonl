@@ -1,0 +1,2 @@
+{"class":"ADD (SP plus register)","encoding":"T2","file":"disagreements/add-sp-plus-register-s1-T2-1.json","id":"add-sp-plus-register-s1-T2-1","insn":"44fd","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"ADD (SP plus register)","encoding":"T2","file":"disagreements/add-sp-plus-register-s1-T2-2.json","id":"add-sp-plus-register-s1-T2-2","insn":"44fd","reason":"oracles disagree: qemu vs unicorn"}

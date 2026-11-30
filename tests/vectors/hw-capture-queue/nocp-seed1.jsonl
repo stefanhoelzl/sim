@@ -1,0 +1,4 @@
+{"class":"NOCP","encoding":"T1","file":"disagreements/nocp-s1-T1-1.json","id":"nocp-s1-T1-1","insn":"ed3c faaa","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"NOCP","encoding":"T1","file":"disagreements/nocp-s1-T1-2.json","id":"nocp-s1-T1-2","insn":"ec00 0b4d","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"NOCP","encoding":"T2","file":"disagreements/nocp-s1-T2-1.json","id":"nocp-s1-T2-1","insn":"eeff ea44","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"NOCP","encoding":"T2","file":"disagreements/nocp-s1-T2-2.json","id":"nocp-s1-T2-2","insn":"feff 4a89","reason":"oracles disagree: qemu vs unicorn"}

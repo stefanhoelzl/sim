@@ -1,0 +1,87 @@
+{
+  "id": "stm-stmia-stmea-s1-T1-2",
+  "class": "STM, STMIA, STMEA",
+  "encoding": "T1",
+  "insn": "c0ff",
+  "initial": {
+    "regs": [
+      270572518,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583116,
+      0,
+      269604424
+    ],
+    "xpsr": 117452800,
+    "msp": 271583116,
+    "psp": 271583072,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 270572516,
+        "data": "eb201b621f000000e0ffffffe03c6962e0ffffff5295fec07f000000221641a8e7b5d47f"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "unaligned"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          270572550,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271583116,
+          0,
+          269604426
+        ],
+        "xpsr": 83895296,
+        "msp": 271583116,
+        "psp": 271583072,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 270572518,
+            "data": "e69b2010"
+          },
+          {
+            "addr": 270572524,
+            "data": "0000000000000000000000000000000000"
+          },
+          {
+            "addr": 270572544,
+            "data": "000000000000"
+          }
+        ]
+      }
+    }
+  }
+}

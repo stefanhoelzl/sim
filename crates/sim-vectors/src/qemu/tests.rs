@@ -1,0 +1,458 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::*;
+use crate::conformance;
+use crate::format::{SPSEL, from_hex, to_hex};
+use crate::rsp::fake::{Stub, frame};
+
+/// The real QEMU of `./x tools`, on PATH.
+fn qemu() -> Qemu {
+    Qemu::spawn(&QemuConfig::default()).unwrap()
+}
+
+#[test]
+fn qemu_reproduces_the_conformance_cases() {
+    assert_eq!(conformance::failures(&mut qemu()), Vec::<String>::new());
+}
+
+#[test]
+fn the_default_config_runs_qemu_from_path_with_bounded_waits() {
+    let c = QemuConfig::default();
+    assert_eq!(c.binary, PathBuf::from("qemu-system-arm"));
+    assert_eq!(
+        (c.connect_attempts, c.timeout),
+        (500, Duration::from_secs(30))
+    );
+    assert_eq!(qemu().name(), "qemu");
+}
+
+#[test]
+fn a_qemu_that_doesnt_start_exits_early_or_opens_no_socket_is_an_error() {
+    let config = |binary: &str, connect_attempts| QemuConfig {
+        binary: binary.into(),
+        connect_attempts,
+        timeout: Duration::from_secs(1),
+    };
+    let missing = Qemu::spawn(&config("/nonexistent/qemu", 5)).unwrap_err();
+    assert!(
+        missing.to_string().contains("/nonexistent/qemu"),
+        "{missing}"
+    );
+    let early = Qemu::spawn(&config("false", 500)).unwrap_err();
+    assert!(early.to_string().contains("exited early"), "{early}");
+    // A process that runs on and opens no socket.
+    let mut sleeper = std::process::Command::new("sleep")
+        .arg("5")
+        .spawn()
+        .unwrap();
+    let silent = connect(&mut sleeper, "sim-vectors-nobody", &config("sleep", 3)).unwrap_err();
+    stop(&mut sleeper);
+    assert!(silent.to_string().contains("did not open"), "{silent}");
+}
+
+#[test]
+fn the_kinds_of_exceptions_come_from_the_number_and_the_fault_status() {
+    // (IPSR, CFSR, HFSR, SFSR): the UFSR bits [DDI0553 rB.z §D1.2.86], BFSR and MMFSR, SFSR, and HFSR.DEBUGEVT.
+    let cases = [
+        ((11, 0, 0, 0), Exception::Svc),
+        ((12, 0, 0, 0), Exception::Bkpt),
+        ((3, 1 << 16, 1 << 30, 0), Exception::UndefInstr),
+        ((6, 1 << 17, 0, 0), Exception::InvState),
+        ((3, 1 << 18, 0, 0), Exception::InvPc),
+        ((3, 1 << 19, 0, 0), Exception::NoCp),
+        ((3, 1 << 20, 0, 0), Exception::StackOverflow),
+        ((3, 1 << 24, 0, 0), Exception::Unaligned),
+        ((3, 1 << 25, 0, 0), Exception::DivByZero),
+        ((3, 0x8200, 0, 0), Exception::BusFault),
+        ((3, 0x82, 0, 0), Exception::MemManage),
+        ((3, 0, 0, 0x8), Exception::SecureFault),
+        ((7, 0, 0, 0), Exception::SecureFault),
+        ((3, 0, 1 << 31, 0), Exception::Bkpt),
+    ];
+    for ((ipsr, cfsr, hfsr, sfsr), want) in cases {
+        assert_eq!(
+            classify(ipsr, cfsr, hfsr, sfsr),
+            want,
+            "ipsr {ipsr} cfsr {cfsr:#x}"
+        );
+    }
+    assert_eq!(
+        classify(3, 0, 0, 0),
+        Exception::Other("ipsr=3 cfsr=0x0 hfsr=0x0 sfsr=0x0".into())
+    );
+}
+
+#[test]
+fn the_socket_gets_read_and_write_timeouts() {
+    let (a, _b) = UnixStream::pair().unwrap();
+    let t = Duration::from_millis(1234);
+    set_timeouts(&a, t).unwrap();
+    assert_eq!(
+        (a.read_timeout().unwrap(), a.write_timeout().unwrap()),
+        (Some(t), Some(t))
+    );
+    assert!(
+        set_timeouts(&a, Duration::ZERO).is_err(),
+        "a zero timeout is no timeout"
+    );
+}
+
+#[test]
+fn a_socket_name_too_long_or_a_connection_without_its_timeout_is_an_error() {
+    use std::os::unix::net::UnixListener;
+    let config = |timeout| QemuConfig {
+        binary: "sleep".into(),
+        connect_attempts: 3,
+        timeout,
+    };
+    let mut sleeper = std::process::Command::new("sleep")
+        .arg("5")
+        .spawn()
+        .unwrap();
+    let long = "x".repeat(200);
+    assert!(connect(&mut sleeper, &long, &config(Duration::from_secs(1))).is_err());
+    let name = format!("sim-vectors-test-{}", std::process::id());
+    let _listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).unwrap()).unwrap();
+    let zero = connect(&mut sleeper, &name, &config(Duration::ZERO)).unwrap_err();
+    stop(&mut sleeper);
+    assert!(matches!(zero, OracleError::Io(_)), "{zero}");
+}
+
+/// How the scripted target of [`target`] behaves.
+#[derive(Clone, Copy)]
+struct Script {
+    /// The xPSR after the step of the instruction under test.
+    after: u32,
+    /// Where a step of the prelude goes from `PRELUDE + 4k`: `None`, on by 4.
+    prelude_to: Option<u32>,
+    /// The number of the packet the target doesn't answer (the connection closes), 0 for none.
+    cut: usize,
+    /// Register reads after `system_reset` that still show the old state.
+    reset_lag: usize,
+    /// The first steps of the prelude answered before they ran.
+    skips: usize,
+    /// CONTROL after the step.
+    control: u32,
+    /// A special register the target description leaves out.
+    without: &'static str,
+}
+
+const SCRIPT: Script = Script {
+    after: XPSR_T,
+    prelude_to: None,
+    cut: 0,
+    reset_lag: 0,
+    skips: 0,
+    control: 0,
+    without: "",
+};
+
+/// The target description: the core registers and the special ones at 26 to 31.
+fn description(without: &str) -> String {
+    let core = (0..16)
+        .map(|n| format!(r#"<reg name="r{n}" bitsize="32"/>"#))
+        .collect::<Vec<String>>()
+        .concat();
+    let special = SPECIAL
+        .iter()
+        .zip(26..)
+        .filter(|(name, _)| **name != without)
+        .map(|(name, n)| format!(r#"<reg name="{name}" bitsize="32" regnum="{n}"/>"#))
+        .collect::<Vec<String>>()
+        .concat();
+    format!(
+        r#"l<target><feature name="core">{core}<reg name="xpsr" bitsize="32" regnum="25"/></feature><xi:include href="m.xml"/>{special}</target>"#
+    )
+}
+
+/// A little-endian word in hex.
+fn le_word(hex: &str) -> u32 {
+    let b = from_hex(hex).unwrap();
+    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+}
+
+/// The `g` reply: R0 to R12 7, R13 `sp`, LR 7, the pc, and the xPSR.
+fn regs_reply(sp: u32, pc: u32, xpsr: u32) -> String {
+    let mut regs = vec![7u32; 15];
+    regs[13] = sp;
+    regs.extend([pc, xpsr]);
+    to_hex(
+        &regs
+            .iter()
+            .flat_map(|r| r.to_le_bytes())
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// A scripted QEMU: it keeps the pc and the xPSR; a step of the prelude goes on by 4 (or as the script says), one of
+/// the instruction under test by 2 to the script's xPSR; CFSR reads UNDEFINSTR, other memory 0x11, the special
+/// register n reads n, CONTROL the script's. After `system_reset` the reset state shows at the `reset_lag + 1`-th
+/// register read.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "the scripted target answers each kind of packet: one match"
+)]
+fn target(script: Script) -> impl FnMut(&str) -> String {
+    let (mut pc, mut xpsr, mut packets, mut skips) = (0, XPSR_T, 0, script.skips);
+    let mut stale: Option<usize> = None;
+    move |p: &str| {
+        packets += 1;
+        let reply = match p.as_bytes()[0] {
+            b'P' if p.starts_with("Pf=") => {
+                pc = le_word(&p[3..]);
+                "OK".to_owned()
+            }
+            b'P' if p.starts_with("P19=") => {
+                xpsr = le_word(&p[4..]);
+                "OK".to_owned()
+            }
+            b's' => {
+                let prelude = (layout::PRELUDE..layout::PRELUDE + 36).contains(&pc);
+                if prelude && skips > 0 {
+                    skips -= 1;
+                } else if prelude {
+                    pc = script.prelude_to.unwrap_or(pc + 4);
+                } else {
+                    pc += 2;
+                    xpsr = script.after;
+                }
+                "T05".to_owned()
+            }
+            b'q' if p.starts_with("qXfer:features:read:target.xml") => description(script.without),
+            b'q' if p.starts_with("qXfer:features:read:m.xml") => "l".to_owned(),
+            b'q' => {
+                stale = Some(script.reset_lag);
+                "OK".to_owned()
+            }
+            b'g' => match stale {
+                Some(0) => {
+                    stale = None;
+                    (pc, xpsr) = ((layout::HANDLERS + 4) | 1, XPSR_T);
+                    regs_reply(layout::STACK_TOP, pc, xpsr)
+                }
+                Some(n) => {
+                    stale = Some(n - 1);
+                    regs_reply(0x1030_0800, pc, xpsr)
+                }
+                None => regs_reply(0x1030_0800, pc, xpsr),
+            },
+            b'p' if p == "p1f" => to_hex(&script.control.to_le_bytes()),
+            b'p' => to_hex(&u32::from_str_radix(&p[1..], 16).unwrap().to_le_bytes()),
+            b'm' if p.starts_with("me000ed28") => "00000100".to_owned(),
+            b'm' => "11".repeat(usize::from_str_radix(p.split(',').nth(1).unwrap(), 16).unwrap()),
+            b'?' => "S05".to_owned(),
+            _ => "OK".to_owned(),
+        };
+        if packets == script.cut {
+            String::new()
+        } else {
+            frame(&reply)
+        }
+    }
+}
+
+fn initial() -> State {
+    let mut regs = [0; 16];
+    regs[13] = 0x1030_0800;
+    regs[15] = layout::CODE;
+    State {
+        regs,
+        xpsr: XPSR_T,
+        msp: 0x1030_0800,
+        psp: 0x1030_0400,
+        primask: 1,
+        faultmask: 0,
+        basepri: 0x20,
+        control: 0,
+        mem: vec![Block {
+            addr: layout::DATA,
+            data: vec![0, 0x11],
+        }],
+        exclusive: None,
+    }
+}
+
+/// Two steps of NOP on the scripted target.
+fn two_steps(script: Script) -> Result<Vec<Outcome>, OracleError> {
+    let mut s = Session::new(Stub::new(target(script)))?;
+    let first = s.step(&initial(), Insn::Narrow(0xbf00))?;
+    let second = s.step(&initial(), Insn::Narrow(0xbf00))?;
+    Ok(vec![first, second])
+}
+
+#[test]
+fn a_completed_step_gives_the_registers_the_special_registers_and_the_writes() {
+    let mut regs = [7; 16];
+    regs[13] = 0x1030_0800;
+    regs[15] = layout::CODE + 2;
+    let done = Outcome::Final(Box::new(Final {
+        regs,
+        xpsr: XPSR_T,
+        msp: 26,
+        psp: 27,
+        primask: 28,
+        faultmask: 29,
+        basepri: 30,
+        control: 0,
+        writes: vec![Block {
+            addr: layout::DATA,
+            data: vec![0x11],
+        }],
+    }));
+    assert_eq!(two_steps(SCRIPT), Ok(vec![done.clone(), done]));
+}
+
+#[test]
+fn a_step_that_entered_an_exception_is_classified_and_resets() {
+    let undef = Outcome::Exception(Exception::UndefInstr);
+    let script = Script {
+        after: XPSR_T | 3,
+        ..SCRIPT
+    };
+    assert_eq!(two_steps(script), Ok(vec![undef.clone(), undef]));
+}
+
+#[test]
+fn a_step_that_dropped_the_privilege_resets_before_the_next() {
+    let script = Script {
+        control: 1,
+        ..SCRIPT
+    };
+    let stub = Stub::new(target(script));
+    let log = Rc::clone(&stub.state);
+    let mut s = Session::new(stub).unwrap();
+    let mut unprivileged = initial();
+    unprivileged.control = 1;
+    s.step(&unprivileged, Insn::Narrow(0xbf00)).unwrap();
+    let resets = |log: &Rc<RefCell<crate::rsp::fake::State>>| {
+        log.borrow()
+            .log
+            .iter()
+            .filter(|p| p.starts_with("qRcmd"))
+            .count()
+    };
+    assert_eq!(resets(&log), 1);
+    s.step(&initial(), Insn::Narrow(0xbf00)).unwrap();
+    assert_eq!(resets(&log), 2);
+}
+
+#[test]
+fn the_prelude_runs_with_its_registers_and_ends_where_its_code_ends() {
+    let stub = Stub::new(target(SCRIPT));
+    let log = Rc::clone(&stub.state);
+    Session::new(stub)
+        .unwrap()
+        .step(&initial(), Insn::Narrow(0xbf00))
+        .unwrap();
+    let log = &log.borrow().log;
+    let prelude = crate::oracle::Prelude::of(&initial());
+    assert!(log.contains(&format!(
+        "M{:x},24:{}",
+        layout::PRELUDE,
+        to_hex(&prelude.code)
+    )));
+    assert!(log.contains(&format!("P3={}", to_hex(&1u32.to_le_bytes()))));
+    // R7, the limits' value: no MSPLIM or PSPLIM of an earlier case holds.
+    assert!(log.contains(&format!("P7={}", to_hex(&0u32.to_le_bytes()))));
+    // The prelude's nine instructions and the case's.
+    assert_eq!(log.iter().filter(|p| *p == "s").count(), 10, "{log:?}");
+}
+
+#[test]
+fn a_prelude_step_answered_before_it_ran_is_stepped_again() {
+    let script = Script {
+        skips: STEP_POLLS - 1,
+        ..SCRIPT
+    };
+    assert!(two_steps(script).is_ok());
+    let never = Script {
+        skips: STEP_POLLS,
+        ..SCRIPT
+    };
+    let err = two_steps(never).unwrap_err().to_string();
+    assert!(err.contains("prelude stopped at 0x10008000"), "{err}");
+}
+
+#[test]
+fn a_prelude_that_goes_elsewhere_is_an_error() {
+    let script = Script {
+        prelude_to: Some(0x1234),
+        ..SCRIPT
+    };
+    assert_eq!(
+        two_steps(script).unwrap_err(),
+        OracleError::Protocol("prelude stopped at 0x00001234 (stop reply \"T05\")".into())
+    );
+}
+
+#[test]
+fn the_reset_waits_for_a_late_reset_and_gives_up_after_its_bound() {
+    let late = Script {
+        after: XPSR_T | 3,
+        reset_lag: RESET_POLLS - 1,
+        ..SCRIPT
+    };
+    assert!(two_steps(late).is_ok());
+    let lost = Script {
+        reset_lag: RESET_POLLS,
+        ..SCRIPT
+    };
+    assert_eq!(
+        two_steps(lost).unwrap_err(),
+        OracleError::Protocol("system_reset not observable after 1000 register reads".into())
+    );
+}
+
+#[test]
+fn a_target_without_a_special_register_is_an_error() {
+    for missing in SPECIAL {
+        let script = Script {
+            without: missing,
+            ..SCRIPT
+        };
+        assert_eq!(
+            two_steps(script).unwrap_err(),
+            OracleError::Protocol(format!("target has no register {missing}"))
+        );
+    }
+}
+
+#[test]
+fn every_lost_reply_surfaces() {
+    let closed = OracleError::Io("connection closed".into());
+    for script in [
+        SCRIPT,
+        Script {
+            after: XPSR_T | 3,
+            ..SCRIPT
+        },
+        Script {
+            control: 1,
+            ..SCRIPT
+        },
+        Script {
+            prelude_to: Some(0),
+            ..SCRIPT
+        },
+    ] {
+        let mut cut = 1;
+        while two_steps(Script { cut, ..script }).err().as_ref() == Some(&closed) {
+            cut += 1;
+        }
+        assert!(cut > 20, "{cut}");
+    }
+}
+
+#[test]
+fn the_process_stack_is_read_back_as_r13() {
+    let mut s = Session::new(Stub::new(target(SCRIPT))).unwrap();
+    let mut process = initial();
+    process.control = SPSEL;
+    process.regs[13] = process.psp;
+    assert!(matches!(
+        s.step(&process, Insn::Narrow(0xbf00)),
+        Ok(Outcome::Final(_))
+    ));
+}

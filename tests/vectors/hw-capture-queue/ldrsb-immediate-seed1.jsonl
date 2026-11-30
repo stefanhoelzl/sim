@@ -1,0 +1,2 @@
+{"class":"LDRSB (immediate)","encoding":"T2","file":"disagreements/ldrsb-immediate-s1-T2-1.json","id":"ldrsb-immediate-s1-T2-1","insn":"f91d 1ba7","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"LDRSB (immediate)","encoding":"T2","file":"disagreements/ldrsb-immediate-s1-T2-2.json","id":"ldrsb-immediate-s1-T2-2","insn":"f91d efff","reason":"oracles disagree: qemu vs unicorn"}

@@ -1,0 +1,93 @@
+{
+  "id": "add-sp-plus-register-s1-T2-1",
+  "class": "ADD (SP plus register)",
+  "encoding": "T2",
+  "insn": "44fd",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583092,
+      0,
+      269562494
+    ],
+    "xpsr": 16777216,
+    "msp": 271583092,
+    "psp": 271582784,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0
+  },
+  "outcomes": {
+    "qemu": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          541145588,
+          0,
+          269562496
+        ],
+        "xpsr": 16777216,
+        "msp": 541145588,
+        "psp": 271582784,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          541145590,
+          0,
+          269562496
+        ],
+        "xpsr": 16777216,
+        "msp": 541145590,
+        "psp": 271582784,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

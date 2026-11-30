@@ -40,6 +40,9 @@ pub enum Unpredictable {
     CompareBranchInItBlock,
     /// CPS in an IT block [DDI0553 rB.z §C2.4.43 p.606].
     CpsInItBlock,
+    /// CSDB, SSBB, or PSSBB in an IT block [DDI0553 rB.z §C2.4.44 p.608] [DDI0553 rB.z §C2.4.212 p.890]
+    /// [DDI0553 rB.z §C2.4.146 p.797].
+    BarrierInItBlock,
     /// A long multiply whose `RdHi` is its `RdLo` [DDI0553 rB.z §C2.4.269 p.983] [DDI0553 rB.z §C2.4.268 p.981]
     /// [DDI0553 rB.z §C2.4.200 p.877] [DDI0553 rB.z §C2.4.189 p.856].
     SameRdLoRdHi,

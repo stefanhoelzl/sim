@@ -973,13 +973,16 @@ impl Dual {
         })
     }
 
-    /// The immediate forms of `P`, `U`, `W` and `imm8` times 4 on `n`: P and W 0 are other instructions'
-    /// patterns [DDI0553 rB.z §C2.4.85 p.683, SEE "Related encodings"]: UNDEFINED until they are described.
-    fn indexed(n: RegNotPc, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<Address> {
+    /// The base and the immediate forms of `P`, `U`, `W` and `imm8` times 4 on `Rn`: P and W 0 are other
+    /// instructions' patterns [DDI0553 rB.z §C2.4.85 p.683, SEE "Related encodings"], UNDEFINED until they are
+    /// described, before `Rn` 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.229 p.922] (LDRD's `Rn` 15 is its literal
+    /// form, the more specific pattern).
+    fn indexed(rn: u32, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<(RegNotPc, Address)> {
         if p == 0 && w == 0 {
             return Err(Decode::Undefined);
         }
-        Ok(Address::imm(n, imm8 << 2, (p, u, w)))
+        let n = not_pc(rn)?;
+        Ok((n, Address::imm(n, imm8 << 2, (p, u, w))))
     }
 
     /// LDRD from `first`, the address of the first word: both words staged, then the writeback, then the two
@@ -1045,8 +1048,7 @@ impl LdrdImm {
     /// Rn 15 is LDRD (literal), the more specific pattern.
     #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b1, Rn[4], Rt[4], Rt2[4], imm8[8])]
     fn t1(P: u32, U: u32, W: u32, Rn: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
-        let n = base(Rn)?;
-        let address = Dual::indexed(n, imm8, (P, U, W))?;
+        let (n, address) = Dual::indexed(Rn, imm8, (P, U, W))?;
         let first = if P == 1 { signed(imm8 << 2, U == 1) } else { 0 };
         Dual::new(Rt, Rt2, address, true).map(|dual| Self(dual, Base::Reg(n, first)))
     }
@@ -1109,10 +1111,9 @@ impl StrdImm {
         CostClass::StoreDual
     }
 
-    /// Rn 15 is UNPREDICTABLE.
     #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b0, Rn[4], Rt[4], Rt2[4], imm8[8])]
     fn t1(P: u32, U: u32, W: u32, Rn: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
-        let address = Dual::indexed(not_pc(Rn)?, imm8, (P, U, W))?;
+        let (_, address) = Dual::indexed(Rn, imm8, (P, U, W))?;
         Dual::new(Rt, Rt2, address, false).map(Self)
     }
 }

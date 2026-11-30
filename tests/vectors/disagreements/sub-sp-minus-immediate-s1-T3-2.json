@@ -1,0 +1,93 @@
+{
+  "id": "sub-sp-minus-immediate-s1-T3-2",
+  "class": "SUB (SP minus immediate)",
+  "encoding": "T3",
+  "insn": "f2ad 2df1",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583236,
+      0,
+      269561480
+    ],
+    "xpsr": 16777216,
+    "msp": 271583236,
+    "psp": 271583028,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0
+  },
+  "outcomes": {
+    "qemu": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271582480,
+          0,
+          269561484
+        ],
+        "xpsr": 16777216,
+        "msp": 271582480,
+        "psp": 271583028,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271582483,
+          0,
+          269561484
+        ],
+        "xpsr": 16777216,
+        "msp": 271582483,
+        "psp": 271583028,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

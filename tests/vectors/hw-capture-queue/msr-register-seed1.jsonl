@@ -1,0 +1,2 @@
+{"class":"MSR (register)","encoding":"T1","file":"disagreements/msr-register-s1-T1-1.json","id":"msr-register-s1-T1-1","insn":"f380 8809","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"MSR (register)","encoding":"T1","file":"disagreements/msr-register-s1-T1-2.json","id":"msr-register-s1-T1-2","insn":"f382 8808","reason":"oracles disagree: qemu vs unicorn"}

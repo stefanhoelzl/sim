@@ -1,0 +1,2 @@
+{"class":"LDR (register)","encoding":"T2","file":"disagreements/ldr-register-s1-T2-1.json","id":"ldr-register-s1-T2-1","insn":"f852 d03e","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"LDR (register)","encoding":"T2","file":"disagreements/ldr-register-s1-T2-2.json","id":"ldr-register-s1-T2-2","insn":"f85d d01c","reason":"oracles disagree: qemu vs unicorn"}

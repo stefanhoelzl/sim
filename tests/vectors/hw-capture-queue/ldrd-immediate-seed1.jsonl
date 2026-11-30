@@ -1,0 +1,1 @@
+{"class":"LDRD (immediate)","encoding":"T1","file":"disagreements/ldrd-immediate-s1-T1-1.json","id":"ldrd-immediate-s1-T1-1","insn":"e8f5 bc67","reason":"oracles disagree: qemu vs unicorn"}

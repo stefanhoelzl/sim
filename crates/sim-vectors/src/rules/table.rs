@@ -1,0 +1,744 @@
+//! The rules, one per encoding of the decode tables, in the tables' order, each from its instruction's section of
+//! DDI0553 rB.z §C2.4 (its encoding diagram, "Decode for this encoding", and the UNPREDICTABLE lines of its operation)
+//! for a PE without the Security Extension and the FPU. Register letters: `d` `n` `m` `t` `T` (`Rt2`) `a` (`Ra`) `l`
+//! (`RdLo`) `h` (`RdHi`) `s` (`Rs`); `c` a condition; `y` a shift type with its amount `i` (`DecodeImmShift`); `i` a
+//! modified immediate where the section calls `T32ExpandImm`; `r` a register list.
+
+use super::{
+    Fields, Kind, LIST, MOD, Monitor, PLAIN, Roles, Rule, SHIFT, always, bad, count, is, pc, r, sp,
+};
+
+/// A load or store: the base `n` in the data window.
+const LOAD: Roles = Roles {
+    base: Some('n'),
+    ..PLAIN
+};
+
+/// A load or store with an index register `m`.
+const INDEXED: Roles = Roles {
+    base: Some('n'),
+    index: Some('m'),
+    ..PLAIN
+};
+
+/// A branch to the register `m`.
+const TARGET: Roles = Roles {
+    target: Some('m'),
+    ..PLAIN
+};
+
+/// A write of SP from the register `m`: a multiple of 4.
+const TO_SP: Roles = Roles {
+    aligned: Some('m'),
+    ..PLAIN
+};
+
+/// A store-exclusive of `size` bytes, its offset in words in `imm`.
+const fn exclusive(size: u8, imm: Option<char>) -> Roles {
+    Roles {
+        base: Some('n'),
+        monitor: Monitor::Store { size, imm },
+        ..PLAIN
+    }
+}
+
+/// A load-exclusive or CLREX: the monitor set anywhere or open.
+const ANYWHERE: Roles = Roles {
+    base: Some('n'),
+    monitor: Monitor::Anywhere,
+    ..PLAIN
+};
+
+/// The rotation of the extends, 2 bits.
+const ROTATE: &[(char, Kind)] = &[('o', Kind::Values(&[0, 1, 2, 3]))];
+
+/// IT's `firstcond`: each of 0 to 14, AL included (a block of AL has one instruction); 15 is UNPREDICTABLE
+/// [DDI0553 rB.z §C2.4.66].
+const FIRSTCOND: &[u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+
+/// The valid `SYSm` of MRS and MSR without the Security Extension and the PACBTI extension [DDI0553 rB.z §C2.4.125]:
+/// the xPSR views, MSP, PSP, MSPLIM, PSPLIM, PRIMASK, BASEPRI, `BASEPRI_MAX`, FAULTMASK, CONTROL.
+const SYSM: &[u32] = &[0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20];
+
+/// Whether `x` is no valid `SYSm`: reserved, an `_NS` register (the Security Extension), or a PAC key (PACBTI).
+fn reserved_sysm(f: Fields) -> bool {
+    !SYSM.contains(&f.get('x'))
+}
+
+/// The value MSR writes to CONTROL (`SYSm` 20) without FPCA and SFPA, bits 2 and 3: the oracles' FPU and Security
+/// Extension keep them, this ISA has neither, as the drawn CONTROL has nPRIV and SPSEL only.
+fn control_value(f: Fields, regs: &mut [u32; 16]) {
+    if let Some(r) = regs.get_mut(f.get('n') as usize).filter(|_| is(f, 'x', 20)) {
+        *r &= !0b1100;
+    }
+}
+
+/// `d == 13 || (d == 15 && S == 0)`, the destination of a flag-setting data-processing instruction.
+fn d_sp_or_pc_without_s(f: Fields) -> bool {
+    is(f, 'd', 13) || is(f, 'd', 15) && is(f, 'S', 0)
+}
+
+/// An SP destination with a shift other than LSL #0 to #3 (`DecodeImmShift`).
+fn sp_shift(f: Fields) -> bool {
+    is(f, 'd', 13) && (f.get('y') != 0 || f.get('i') > 3)
+}
+
+/// The three-register instructions of the DSP extension: no SP, no PC.
+const fn dsp3(instruction: &'static str, pattern: &'static str) -> Rule {
+    r(instruction, "T1", pattern).u(|f| bad(f, "dnm"))
+}
+
+/// The multiply-accumulates whose Ra 15 is another instruction: no SP, no PC, Ra no SP.
+const fn mla(instruction: &'static str, pattern: &'static str) -> Rule {
+    r(instruction, "T1", pattern).u(|f| bad(f, "dnm") || is(f, 'a', 13))
+}
+
+/// The long multiplies: no SP, no PC, `RdHi` not `RdLo`.
+const fn long(instruction: &'static str, pattern: &'static str) -> Rule {
+    r(instruction, "T1", pattern).u(|f| bad(f, "lhnm") || f.get('l') == f.get('h'))
+}
+
+/// A load-acquire or the load-exclusives without offset: Rt no SP or PC, Rn no PC.
+const fn acquire(instruction: &'static str, pattern: &'static str, roles: Roles) -> Rule {
+    r(instruction, "T1", pattern)
+        .u(|f| bad(f, "t") || pc(f, "n"))
+        .roles(roles)
+}
+
+/// A store-exclusive of `size` bytes without offset: Rd no SP or PC, Rt no SP or PC, Rn no PC, Rd not Rn or Rt.
+const fn store_exclusive(instruction: &'static str, pattern: &'static str, size: u8) -> Rule {
+    r(instruction, "T1", pattern)
+        .u(|f| bad(f, "dt") || pc(f, "n") || f.get('d') == f.get('n') || f.get('d') == f.get('t'))
+        .roles(exclusive(size, None))
+}
+
+/// An unprivileged load or store, UNPREDICTABLE where `u` says. Its Rn 15 is the literal form of the load (`SEE
+/// ... (literal)`), and UNDEFINED for the store.
+const fn unprivileged(
+    instruction: &'static str,
+    pattern: &'static str,
+    u: fn(Fields) -> bool,
+) -> Rule {
+    r(instruction, "T1", pattern).u(u).roles(LOAD)
+}
+
+/// An unprivileged store: Rt no SP or PC; Rn 15 UNDEFINED.
+fn store_t(f: Fields) -> bool {
+    !pc(f, "n") && bad(f, "t")
+}
+
+/// An unprivileged load of a byte or halfword: Rt no SP or PC; Rn 15 the literal form, Rt no SP.
+fn load_t(f: Fields) -> bool {
+    if pc(f, "n") { sp(f, "t") } else { bad(f, "t") }
+}
+
+/// The P, U, W form of a load of a byte or halfword (T3, T2): Rt no SP; Rt PC with writeback; writeback into Rt.
+/// (Its Rn 15, the literal form, is the literal encoding's, a more specific pattern of the tables.)
+fn puw_load(f: Fields) -> bool {
+    !not_dual(f) && (sp(f, "t") || is(f, 'W', 1) && (is(f, 't', 15) || f.get('n') == f.get('t')))
+}
+
+/// The P, U, W form of a store of a byte or halfword (T3): Rt no SP or PC; writeback into Rt; Rn 15 UNDEFINED.
+fn puw_store(f: Fields) -> bool {
+    !pc(f, "n") && !not_dual(f) && (bad(f, "t") || is(f, 'W', 1) && f.get('n') == f.get('t'))
+}
+
+/// The P, U, W form of STR (T4): Rt no PC, SP allowed; writeback into Rt; Rn 15 UNDEFINED [DDI0553 rB.z §C2.4.224].
+fn puw_store_word(f: Fields) -> bool {
+    !pc(f, "n") && !not_dual(f) && (pc(f, "t") || is(f, 'W', 1) && f.get('n') == f.get('t'))
+}
+
+/// Whether a dual load or store is unindexed without writeback: an encoding of the exclusives' space (`SEE
+/// "Related encodings"`), UNDEFINED where none is.
+fn not_dual(f: Fields) -> bool {
+    is(f, 'P', 0) && is(f, 'W', 0)
+}
+
+/// Whether B T3's condition is 111x: the branches and miscellaneous control's other encodings (`SEE "Related
+/// encodings"`).
+fn branch(f: Fields) -> bool {
+    f.get('c') >> 1 != 0b111
+}
+
+/// Every rule.
+#[rustfmt::skip]
+pub(crate) static RULES: [Rule; 309] = [
+    // ADD (immediate) [§C2.4.5]
+    r("ADD (immediate)", "T1", "0001110 iii nnn ddd"),
+    r("ADD (immediate)", "T2", "00110 ddd iiiiiiii"),
+    r("ADD (immediate)", "T3", "11110 i 0 1000 S nnnn 0 iii dddd iiiiiiii").kinds(MOD)
+        .u(|f| d_sp_or_pc_without_s(f) || pc(f, "n")),
+    r("ADD (immediate)", "T4", "11110 i 1 0000 0 nnnn 0 iii dddd iiiiiiii").u(|f| bad(f, "d")),
+    // ADD (SP plus immediate) [§C2.4.3]
+    r("ADD (SP plus immediate)", "T1", "10101 ddd iiiiiiii"),
+    r("ADD (SP plus immediate)", "T2", "101100000 iiiiiii"),
+    r("ADD (SP plus immediate)", "T3", "11110 i 0 1000 S 1101 0 iii dddd iiiiiiii").kinds(MOD)
+        .u(|f| is(f, 'd', 15) && is(f, 'S', 0)),
+    r("ADD (SP plus immediate)", "T4", "11110 i 1 0000 0 1101 0 iii dddd iiiiiiii").u(|f| pc(f, "d")),
+    // ADD (register) [§C2.4.7]
+    r("ADD (register)", "T1", "0001100 mmm nnn ddd"),
+    r("ADD (register)", "T2", "01000100 d mmmm ddd").u(|f| pc(f, "d") && pc(f, "m")).pc(|f| pc(f, "d"))
+        .roles(TO_SP),
+    r("ADD (register)", "T3", "11101011000 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT)
+        .u(|f| d_sp_or_pc_without_s(f) || pc(f, "n") || bad(f, "m")),
+    // CMN (immediate) [§C2.4.38]
+    r("CMN (immediate)", "T1", "11110 i 0 1000 1 nnnn 0 iii 1111 iiiiiiii").kinds(MOD).u(|f| pc(f, "n")),
+    // CMP (immediate) [§C2.4.40]
+    r("CMP (immediate)", "T1", "00101 nnn iiiiiiii"),
+    r("CMP (immediate)", "T2", "11110 i 0 1101 1 nnnn 0 iii 1111 iiiiiiii").kinds(MOD).u(|f| pc(f, "n")),
+    // MOV (immediate) [§C2.4.119]
+    r("MOV (immediate)", "T1", "00100 ddd iiiiiiii"),
+    r("MOV (immediate)", "T2", "11110 i 0 0010 S 1111 0 iii dddd iiiiiiii").kinds(MOD).u(|f| bad(f, "d")),
+    r("MOV (immediate)", "T3", "11110 i 1 0010 0 jjjj 0 iii dddd iiiiiiii").u(|f| bad(f, "d")),
+    // MOV (register) [§C2.4.120]
+    r("MOV (register)", "T1", "01000110 d mmmm ddd").pc(|f| pc(f, "d")).roles(TO_SP),
+    r("MOV (register)", "T2", "000 oo iiiii mmm ddd").kinds(&[('o', Kind::Shift('i'))])
+        .it(|f| f.get('o') == 0 && f.get('i') == 0),
+    r("MOV (register)", "T3", "11101010010 S 1111 0 iii dddd ii yy mmmm").kinds(SHIFT).u(|f| {
+        if is(f, 'S', 0) && f.get('i') == 0 && f.get('y') == 0 {
+            pc(f, "dm") || is(f, 'd', 13) && is(f, 'm', 13)
+        } else {
+            bad(f, "dm")
+        }
+    }).roles(TO_SP),
+    // MUL [§C2.4.127]
+    r("MUL", "T1", "0100001101 nnn ddd"),
+    r("MUL", "T2", "111110110000 nnnn 1111 dddd 0000 mmmm").u(|f| bad(f, "dnm")),
+    // AND (immediate) [§C2.4.9]
+    r("AND (immediate)", "T1", "11110 i 0 0000 S nnnn 0 iii dddd iiiiiiii").kinds(MOD)
+        .u(|f| d_sp_or_pc_without_s(f) || bad(f, "n")),
+    // AND (register) [§C2.4.10]
+    r("AND (register)", "T1", "0100000000 mmm ddd"),
+    r("AND (register)", "T2", "11101010000 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT)
+        .u(|f| d_sp_or_pc_without_s(f) || bad(f, "nm")),
+    // BIC (immediate) [§C2.4.23]
+    r("BIC (immediate)", "T1", "11110 i 0 0001 S nnnn 0 iii dddd iiiiiiii").kinds(MOD).u(|f| bad(f, "dn")),
+    // BIC (register) [§C2.4.24]
+    r("BIC (register)", "T1", "0100001110 mmm ddd"),
+    r("BIC (register)", "T2", "11101010001 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT).u(|f| bad(f, "dnm")),
+    // ORR (immediate) [§C2.4.133]
+    r("ORR (immediate)", "T1", "11110 i 0 0010 S nnnn 0 iii dddd iiiiiiii").kinds(MOD)
+        .u(|f| bad(f, "d") || sp(f, "n")),
+    // ORR (register) [§C2.4.134]
+    r("ORR (register)", "T1", "0100001100 mmm ddd"),
+    r("ORR (register)", "T2", "11101010010 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT)
+        .u(|f| bad(f, "dm") || sp(f, "n")),
+    // ORN (immediate) [§C2.4.131]
+    r("ORN (immediate)", "T1", "11110 i 0 0011 S nnnn 0 iii dddd iiiiiiii").kinds(MOD)
+        .u(|f| bad(f, "d") || sp(f, "n")),
+    // ORN (register) [§C2.4.132]
+    r("ORN (register)", "T1", "11101010011 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT)
+        .u(|f| bad(f, "dm") || sp(f, "n")),
+    // EOR (immediate) [§C2.4.60]
+    r("EOR (immediate)", "T1", "11110 i 0 0100 S nnnn 0 iii dddd iiiiiiii").kinds(MOD)
+        .u(|f| d_sp_or_pc_without_s(f) || bad(f, "n")),
+    // EOR (register) [§C2.4.61]
+    r("EOR (register)", "T1", "0100000001 mmm ddd"),
+    r("EOR (register)", "T2", "11101010100 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT)
+        .u(|f| d_sp_or_pc_without_s(f) || bad(f, "nm")),
+    // MVN (immediate) [§C2.4.128]
+    r("MVN (immediate)", "T1", "11110 i 0 0011 S 1111 0 iii dddd iiiiiiii").kinds(MOD).u(|f| bad(f, "d")),
+    // MVN (register) [§C2.4.129]
+    r("MVN (register)", "T1", "0100001111 mmm ddd"),
+    r("MVN (register)", "T2", "11101010011 S 1111 0 iii dddd ii yy mmmm").kinds(SHIFT).u(|f| bad(f, "dm")),
+    // TST (immediate) [§C2.4.252]
+    r("TST (immediate)", "T1", "11110 i 0 0000 1 nnnn 0 iii 1111 iiiiiiii").kinds(MOD).u(|f| bad(f, "n")),
+    // TST (register) [§C2.4.253]
+    r("TST (register)", "T1", "0100001000 mmm nnn"),
+    r("TST (register)", "T2", "11101010000 1 nnnn 0 iii 1111 ii yy mmmm").kinds(SHIFT).u(|f| bad(f, "nm")),
+    // TEQ (immediate) [§C2.4.250]
+    r("TEQ (immediate)", "T1", "11110 i 0 0100 1 nnnn 0 iii 1111 iiiiiiii").kinds(MOD).u(|f| bad(f, "n")),
+    // TEQ (register) [§C2.4.251]
+    r("TEQ (register)", "T1", "11101010100 1 nnnn 0 iii 1111 ii yy mmmm").kinds(SHIFT).u(|f| bad(f, "nm")),
+    // ADC (immediate) [§C2.4.1]
+    r("ADC (immediate)", "T1", "11110 i 0 1010 S nnnn 0 iii dddd iiiiiiii").kinds(MOD).u(|f| bad(f, "dn")),
+    // ADC (register) [§C2.4.2]
+    r("ADC (register)", "T1", "0100000101 mmm ddd"),
+    r("ADC (register)", "T2", "11101011010 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT).u(|f| bad(f, "dnm")),
+    // SBC (immediate) [§C2.4.174]
+    r("SBC (immediate)", "T1", "11110 i 0 1011 S nnnn 0 iii dddd iiiiiiii").kinds(MOD).u(|f| bad(f, "dn")),
+    // SBC (register) [§C2.4.175]
+    r("SBC (register)", "T1", "0100000110 mmm ddd"),
+    r("SBC (register)", "T2", "11101011011 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT).u(|f| bad(f, "dnm")),
+    // SUB (immediate) [§C2.4.239]
+    r("SUB (immediate)", "T1", "0001111 iii nnn ddd"),
+    r("SUB (immediate)", "T2", "00111 ddd iiiiiiii"),
+    r("SUB (immediate)", "T3", "11110 i 0 1101 S nnnn 0 iii dddd iiiiiiii").kinds(MOD)
+        .u(|f| d_sp_or_pc_without_s(f) || pc(f, "n")),
+    r("SUB (immediate)", "T4", "11110 i 1 0101 0 nnnn 0 iii dddd iiiiiiii").u(|f| bad(f, "d")),
+    // SUB (register) [§C2.4.241]
+    r("SUB (register)", "T1", "0001101 mmm nnn ddd"),
+    r("SUB (register)", "T2", "11101011101 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT)
+        .u(|f| d_sp_or_pc_without_s(f) || pc(f, "n") || bad(f, "m")),
+    // RSB (immediate) [§C2.4.169]
+    r("RSB (immediate)", "T1", "0100001001 nnn ddd"),
+    r("RSB (immediate)", "T2", "11110 i 0 1110 S nnnn 0 iii dddd iiiiiiii").kinds(MOD).u(|f| bad(f, "dn")),
+    // RSB (register) [§C2.4.170]
+    r("RSB (register)", "T1", "11101011110 S nnnn 0 iii dddd ii yy mmmm").kinds(SHIFT).u(|f| bad(f, "dnm")),
+    // CMP (register) [§C2.4.41]
+    r("CMP (register)", "T1", "0100001010 mmm nnn"),
+    r("CMP (register)", "T2", "01000101 n mmmm nnn").u(|f| f.get('n') < 8 && f.get('m') < 8 || pc(f, "nm")),
+    r("CMP (register)", "T3", "11101011101 1 nnnn 0 iii 1111 ii yy mmmm").kinds(SHIFT)
+        .u(|f| pc(f, "n") || bad(f, "m")),
+    // CMN (register) [§C2.4.39]
+    r("CMN (register)", "T1", "0100001011 mmm nnn"),
+    r("CMN (register)", "T2", "11101011000 1 nnnn 0 iii 1111 ii yy mmmm").kinds(SHIFT)
+        .u(|f| pc(f, "n") || bad(f, "m")),
+    // ADD (SP plus register) [§C2.4.4]
+    r("ADD (SP plus register)", "T1", "01000100 d 1101 ddd").pc(|f| pc(f, "d")),
+    r("ADD (SP plus register)", "T2", "010001001 mmmm 101").roles(TO_SP),
+    r("ADD (SP plus register)", "T3", "11101011000 S 1101 0 iii dddd ii yy mmmm").kinds(SHIFT)
+        .u(|f| sp_shift(f) || is(f, 'd', 15) && is(f, 'S', 0) || bad(f, "m")).roles(TO_SP),
+    // SUB (SP minus immediate) [§C2.4.237]
+    r("SUB (SP minus immediate)", "T1", "101100001 iiiiiii"),
+    r("SUB (SP minus immediate)", "T2", "11110 i 0 1101 S 1101 0 iii dddd iiiiiiii").kinds(MOD)
+        .u(|f| is(f, 'd', 15) && is(f, 'S', 0)),
+    r("SUB (SP minus immediate)", "T3", "11110 i 1 0101 0 1101 0 iii dddd iiiiiiii").u(|f| pc(f, "d")),
+    // SUB (SP minus register) [§C2.4.238]
+    r("SUB (SP minus register)", "T1", "11101011101 S 1101 0 iii dddd ii yy mmmm").kinds(SHIFT)
+        .u(|f| sp_shift(f) || is(f, 'd', 15) && is(f, 'S', 0) || bad(f, "m")).roles(TO_SP),
+    // ADR [§C2.4.8]
+    r("ADR", "T1", "10100 ddd iiiiiiii"),
+    r("ADR", "T2", "11110 i 1 0101 0 1111 0 iii dddd iiiiiiii").u(|f| bad(f, "d")),
+    r("ADR", "T3", "11110 i 1 0000 0 1111 0 iii dddd iiiiiiii").u(|f| bad(f, "d")),
+    // MOVT [§C2.4.122]
+    r("MOVT", "T1", "11110 i 1 0110 0 jjjj 0 iii dddd iiiiiiii").u(|f| bad(f, "d")),
+    // MOV, MOVS (register-shifted register) [§C2.4.121]
+    r("MOV, MOVS (register-shifted register)", "T1", "010000 oooo sss ddd")
+        .kinds(&[('o', Kind::Values(&[2, 3, 4, 7]))]),
+    r("MOV, MOVS (register-shifted register)", "T2", "11111010 0 yy S mmmm 1111 dddd 0000 ssss")
+        .kinds(&[('y', Kind::Values(&[0, 1, 2, 3]))]).u(|f| bad(f, "dms")),
+    // MLA, MLS [§C2.4.117, §C2.4.118]
+    r("MLA", "T1", "111110110000 nnnn aaaa dddd 0000 mmmm").u(|f| bad(f, "dnm") || sp(f, "a")),
+    r("MLS", "T1", "111110110000 nnnn aaaa dddd 0001 mmmm").u(|f| bad(f, "dnma")),
+    // The long multiplies [§C2.4.269, §C2.4.268, §C2.4.200, §C2.4.189]
+    long("UMULL", "111110111010 nnnn llll hhhh 0000 mmmm"),
+    long("UMLAL", "111110111110 nnnn llll hhhh 0000 mmmm"),
+    long("SMULL", "111110111000 nnnn llll hhhh 0000 mmmm"),
+    long("SMLAL", "111110111100 nnnn llll hhhh 0000 mmmm"),
+    // UDIV, SDIV [§C2.4.260, §C2.4.177]
+    dsp3("UDIV", "111110111011 nnnn 1111 dddd 1111 mmmm"),
+    dsp3("SDIV", "111110111001 nnnn 1111 dddd 1111 mmmm"),
+    // CLZ, RBIT, REV, REV16, REVSH [§C2.4.37, §C2.4.159-162]: Rm twice, the same.
+    r("CLZ", "T1", "111110101011 mmmm 1111 dddd 1000 kkkk").u(|f| f.get('m') != f.get('k') || bad(f, "dmk")),
+    r("RBIT", "T1", "111110101001 mmmm 1111 dddd 1010 kkkk").u(|f| f.get('m') != f.get('k') || bad(f, "dmk")),
+    r("REV", "T1", "1011101000 mmm ddd"),
+    r("REV", "T2", "111110101001 mmmm 1111 dddd 1000 kkkk").u(|f| f.get('m') != f.get('k') || bad(f, "dmk")),
+    r("REV16", "T1", "1011101001 mmm ddd"),
+    r("REV16", "T2", "111110101001 mmmm 1111 dddd 1001 kkkk").u(|f| f.get('m') != f.get('k') || bad(f, "dmk")),
+    r("REVSH", "T1", "1011101011 mmm ddd"),
+    r("REVSH", "T2", "111110101001 mmmm 1111 dddd 1011 kkkk").u(|f| f.get('m') != f.get('k') || bad(f, "dmk")),
+    // UBFX, SBFX [§C2.4.258, §C2.4.176]: lsb + width within 32.
+    r("UBFX", "T1", "11110 0 11 110 0 nnnn 0 iii dddd ii 0 wwwww").u(|f| f.get('i') + f.get('w') > 31 || bad(f, "dn")),
+    r("SBFX", "T1", "11110 0 11 010 0 nnnn 0 iii dddd ii 0 wwwww").u(|f| f.get('i') + f.get('w') > 31 || bad(f, "dn")),
+    // BFI, BFC [§C2.4.22, §C2.4.21]: msb not below lsb.
+    r("BFI", "T1", "11110 0 11 011 0 nnnn 0 iii dddd ii 0 wwwww").u(|f| f.get('w') < f.get('i') || bad(f, "d") || sp(f, "n")),
+    r("BFC", "T1", "11110 0 11 011 0 1111 0 iii dddd ii 0 wwwww").u(|f| f.get('w') < f.get('i') || bad(f, "d")),
+    // The extends [§C2.4.292, §C2.4.294, §C2.4.246, §C2.4.248]
+    r("UXTB", "T1", "1011001011 mmm ddd"),
+    r("UXTB", "T2", "11111010 0101 1111 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm")),
+    r("UXTH", "T1", "1011001010 mmm ddd"),
+    r("UXTH", "T2", "11111010 0001 1111 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm")),
+    r("SXTB", "T1", "1011001001 mmm ddd"),
+    r("SXTB", "T2", "11111010 0100 1111 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm")),
+    r("SXTH", "T1", "1011001000 mmm ddd"),
+    r("SXTH", "T2", "11111010 0000 1111 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm")),
+    // SMULxy, SMLAxy [§C2.4.199, §C2.4.187]
+    dsp3("SMULBB, SMULBT, SMULTB, SMULTT", "111110110001 nnnn 1111 dddd 00 N M mmmm"),
+    mla("SMLABB, SMLABT, SMLATB, SMLATT", "111110110001 nnnn aaaa dddd 00 N M mmmm"),
+    // The extend-and-adds [§C2.4.289, §C2.4.291, §C2.4.243, §C2.4.245]: Rn 15 is the plain extend.
+    r("UXTAB", "T1", "11111010 0101 nnnn 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm") || sp(f, "n")),
+    r("UXTAH", "T1", "11111010 0001 nnnn 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm") || sp(f, "n")),
+    r("SXTAB", "T1", "11111010 0100 nnnn 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm") || sp(f, "n")),
+    r("SXTAH", "T1", "11111010 0000 nnnn 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm") || sp(f, "n")),
+    // The DSP multiplies [§C2.4.201, §C2.4.192, §C2.4.198, §C2.4.202, §C2.4.188, §C2.4.193, §C2.4.197, §C2.4.195,
+    // §C2.4.196, §C2.4.190, §C2.4.191, §C2.4.194, §C2.4.267]
+    dsp3("SMULWB, SMULWT", "111110110011 nnnn 1111 dddd 000 M mmmm"),
+    mla("SMLAWB, SMLAWT", "111110110011 nnnn aaaa dddd 000 M mmmm"),
+    dsp3("SMUAD, SMUADX", "111110110010 nnnn 1111 dddd 000 M mmmm"),
+    dsp3("SMUSD, SMUSDX", "111110110100 nnnn 1111 dddd 000 M mmmm"),
+    mla("SMLAD, SMLADX", "111110110010 nnnn aaaa dddd 000 M mmmm"),
+    mla("SMLSD, SMLSDX", "111110110100 nnnn aaaa dddd 000 M mmmm"),
+    dsp3("SMMUL, SMMULR", "111110110101 nnnn 1111 dddd 000 R mmmm"),
+    // SMMLA with Rd 15 is PACBTI's AUTG and BXAUT.
+    r("SMMLA, SMMLAR", "T1", "111110110101 nnnn aaaa dddd 000 R mmmm").u(|f| sp(f, "d") || bad(f, "nm") || sp(f, "a")).foreign(|f| pc(f, "d")),
+    r("SMMLS, SMMLSR", "T1", "111110110110 nnnn aaaa dddd 000 R mmmm").u(|f| bad(f, "dnma")),
+    long("SMLALBB, SMLALBT, SMLALTB, SMLALTT", "111110111100 nnnn llll hhhh 10 N M mmmm"),
+    long("SMLALD, SMLALDX", "111110111100 nnnn llll hhhh 110 M mmmm"),
+    long("SMLSLD, SMLSLDX", "111110111101 nnnn llll hhhh 110 M mmmm"),
+    long("UMAAL", "111110111110 nnnn llll hhhh 0110 mmmm"),
+    // USAD8, USADA8 [§C2.4.282, §C2.4.283]
+    dsp3("USAD8", "111110110111 nnnn 1111 dddd 0000 mmmm"),
+    mla("USADA8", "111110110111 nnnn aaaa dddd 0000 mmmm"),
+    // SSAT16, USAT16 [§C2.4.210, §C2.4.285]
+    r("SSAT16", "T1", "11110 0 11 001 0 nnnn 0000 dddd 00 00 wwww").u(|f| bad(f, "dn")),
+    r("USAT16", "T1", "11110 0 11 101 0 nnnn 0000 dddd 00 00 wwww").u(|f| bad(f, "dn")),
+    // The saturating adds [§C2.4.149, §C2.4.156, §C2.4.153, §C2.4.154]
+    dsp3("QADD", "111110101000 nnnn 1111 dddd 1000 mmmm"),
+    dsp3("QSUB", "111110101000 nnnn 1111 dddd 1010 mmmm"),
+    dsp3("QDADD", "111110101000 nnnn 1111 dddd 1001 mmmm"),
+    dsp3("QDSUB", "111110101000 nnnn 1111 dddd 1011 mmmm"),
+    // The parallel adds and subtracts [§C2.4.171-173, §C2.4.211, §C2.4.213-214, §C2.4.150-158, §C2.4.181-186,
+    // §C2.4.255-257, §C2.4.286-288, §C2.4.270-279, §C2.4.261-266]
+    dsp3("SADD8", "111110101000 nnnn 1111 dddd 0000 mmmm"),
+    dsp3("SADD16", "111110101001 nnnn 1111 dddd 0000 mmmm"),
+    dsp3("SSUB8", "111110101100 nnnn 1111 dddd 0000 mmmm"),
+    dsp3("SSUB16", "111110101101 nnnn 1111 dddd 0000 mmmm"),
+    dsp3("SASX", "111110101010 nnnn 1111 dddd 0000 mmmm"),
+    dsp3("SSAX", "111110101110 nnnn 1111 dddd 0000 mmmm"),
+    dsp3("QADD8", "111110101000 nnnn 1111 dddd 0001 mmmm"),
+    dsp3("QADD16", "111110101001 nnnn 1111 dddd 0001 mmmm"),
+    dsp3("QSUB8", "111110101100 nnnn 1111 dddd 0001 mmmm"),
+    dsp3("QSUB16", "111110101101 nnnn 1111 dddd 0001 mmmm"),
+    dsp3("QASX", "111110101010 nnnn 1111 dddd 0001 mmmm"),
+    dsp3("QSAX", "111110101110 nnnn 1111 dddd 0001 mmmm"),
+    dsp3("SHADD8", "111110101000 nnnn 1111 dddd 0010 mmmm"),
+    dsp3("SHADD16", "111110101001 nnnn 1111 dddd 0010 mmmm"),
+    dsp3("SHSUB8", "111110101100 nnnn 1111 dddd 0010 mmmm"),
+    dsp3("SHSUB16", "111110101101 nnnn 1111 dddd 0010 mmmm"),
+    dsp3("SHASX", "111110101010 nnnn 1111 dddd 0010 mmmm"),
+    dsp3("SHSAX", "111110101110 nnnn 1111 dddd 0010 mmmm"),
+    dsp3("UADD8", "111110101000 nnnn 1111 dddd 0100 mmmm"),
+    dsp3("UADD16", "111110101001 nnnn 1111 dddd 0100 mmmm"),
+    dsp3("USUB8", "111110101100 nnnn 1111 dddd 0100 mmmm"),
+    dsp3("USUB16", "111110101101 nnnn 1111 dddd 0100 mmmm"),
+    dsp3("UASX", "111110101010 nnnn 1111 dddd 0100 mmmm"),
+    dsp3("USAX", "111110101110 nnnn 1111 dddd 0100 mmmm"),
+    dsp3("UQADD8", "111110101000 nnnn 1111 dddd 0101 mmmm"),
+    dsp3("UQADD16", "111110101001 nnnn 1111 dddd 0101 mmmm"),
+    dsp3("UQSUB8", "111110101100 nnnn 1111 dddd 0101 mmmm"),
+    dsp3("UQSUB16", "111110101101 nnnn 1111 dddd 0101 mmmm"),
+    dsp3("UQASX", "111110101010 nnnn 1111 dddd 0101 mmmm"),
+    dsp3("UQSAX", "111110101110 nnnn 1111 dddd 0101 mmmm"),
+    dsp3("UHADD8", "111110101000 nnnn 1111 dddd 0110 mmmm"),
+    dsp3("UHADD16", "111110101001 nnnn 1111 dddd 0110 mmmm"),
+    dsp3("UHSUB8", "111110101100 nnnn 1111 dddd 0110 mmmm"),
+    dsp3("UHSUB16", "111110101101 nnnn 1111 dddd 0110 mmmm"),
+    dsp3("UHASX", "111110101010 nnnn 1111 dddd 0110 mmmm"),
+    dsp3("UHSAX", "111110101110 nnnn 1111 dddd 0110 mmmm"),
+    // SEL [§C2.4.178]
+    dsp3("SEL", "111110101010 nnnn 1111 dddd 1000 mmmm"),
+    // PKHBT, PKHTB [§C2.4.138]
+    r("PKHBT, PKHTB", "T1", "11101010110 0 nnnn 0 iii dddd ii b 0 mmmm").u(|f| bad(f, "dnm")),
+    // SXTB16, UXTB16, SXTAB16, UXTAB16 [§C2.4.247, §C2.4.293, §C2.4.244, §C2.4.290]
+    r("SXTB16", "T1", "11111010 0010 1111 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm")),
+    r("UXTB16", "T1", "11111010 0011 1111 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm")),
+    r("SXTAB16", "T1", "11111010 0010 nnnn 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm") || sp(f, "n")),
+    r("UXTAB16", "T1", "11111010 0011 nnnn 1111 dddd 10 oo mmmm").kinds(ROTATE).u(|f| bad(f, "dm") || sp(f, "n")),
+    // SSAT, USAT [§C2.4.209, §C2.4.284]
+    r("SSAT", "T1", "11110 0 11 00 b 0 nnnn 0 iii dddd ii 0 wwwww").u(|f| bad(f, "dn")),
+    r("USAT", "T1", "11110 0 11 10 b 0 nnnn 0 iii dddd ii 0 wwwww").u(|f| bad(f, "dn")),
+    // The exclusives [§C2.4.87-89, §C2.4.230-232, §C2.4.35]
+    r("LDREX", "T1", "111010000101 nnnn tttt 1111 iiiiiiii").u(|f| bad(f, "t") || pc(f, "n")).roles(ANYWHERE),
+    acquire("LDREXB", "111010001101 nnnn tttt 1111 0100 1111", ANYWHERE),
+    acquire("LDREXH", "111010001101 nnnn tttt 1111 0101 1111", ANYWHERE),
+    r("STREX", "T1", "111010000100 nnnn tttt dddd iiiiiiii")
+        .u(|f| bad(f, "d") || sp(f, "t") || pc(f, "n") || f.get('d') == f.get('n') || f.get('d') == f.get('t'))
+        // Rt 15 is TT and TTT, which need no Security Extension [§C2.4.254].
+        .foreign(|f| pc(f, "t"))
+        .roles(exclusive(4, Some('i'))),
+    store_exclusive("STREXB", "111010001100 nnnn tttt 1111 0100 dddd", 1),
+    store_exclusive("STREXH", "111010001100 nnnn tttt 1111 0101 dddd", 2),
+    r("CLREX", "T1", "111100111011 1111 10 0 0 1111 0010 1111").roles(ANYWHERE),
+    // The acquires and releases [§C2.4.68-73, §C2.4.216-221]
+    acquire("LDA", "111010001101 nnnn tttt 1111 1010 1111", LOAD),
+    acquire("LDAB", "111010001101 nnnn tttt 1111 1000 1111", LOAD),
+    acquire("LDAH", "111010001101 nnnn tttt 1111 1001 1111", LOAD),
+    acquire("STL", "111010001100 nnnn tttt 1111 1010 1111", LOAD),
+    acquire("STLB", "111010001100 nnnn tttt 1111 1000 1111", LOAD),
+    acquire("STLH", "111010001100 nnnn tttt 1111 1001 1111", LOAD),
+    acquire("LDAEX", "111010001101 nnnn tttt 1111 1110 1111", ANYWHERE),
+    acquire("LDAEXB", "111010001101 nnnn tttt 1111 1100 1111", ANYWHERE),
+    acquire("LDAEXH", "111010001101 nnnn tttt 1111 1101 1111", ANYWHERE),
+    store_exclusive("STLEX", "111010001100 nnnn tttt 1111 1110 dddd", 4),
+    store_exclusive("STLEXB", "111010001100 nnnn tttt 1111 1100 dddd", 1),
+    store_exclusive("STLEXH", "111010001100 nnnn tttt 1111 1101 dddd", 2),
+    // The unprivileged loads and stores [§C2.4.102, §C2.4.236, §C2.4.84, §C2.4.228, §C2.4.93, §C2.4.235,
+    // §C2.4.97, §C2.4.101]
+    unprivileged("LDRT", "111110000101 nnnn tttt 1110 iiiiiiii", |f| !pc(f, "n") && bad(f, "t")).pc(|f| is(f, 'n', 15) && is(f, 't', 15)),
+    unprivileged("STRT", "111110000100 nnnn tttt 1110 iiiiiiii", store_t),
+    unprivileged("LDRBT", "111110000001 nnnn tttt 1110 iiiiiiii", load_t),
+    unprivileged("STRBT", "111110000000 nnnn tttt 1110 iiiiiiii", store_t),
+    unprivileged("LDRHT", "111110000011 nnnn tttt 1110 iiiiiiii", load_t),
+    unprivileged("STRHT", "111110000010 nnnn tttt 1110 iiiiiiii", store_t),
+    unprivileged("LDRSBT", "111110010001 nnnn tttt 1110 iiiiiiii", load_t),
+    unprivileged("LDRSHT", "111110010011 nnnn tttt 1110 iiiiiiii", load_t),
+    // The memory hints [§C2.4.139-143]
+    r("PLD (literal)", "T1", "11111000 U 0 0 11111 1111 iiiiiiiiiiii"),
+    r("PLD, PLDW (immediate)", "T1", "1111100010 W 1 nnnn 1111 iiiiiiiiiiii").roles(LOAD),
+    r("PLD, PLDW (immediate)", "T2", "1111100000 W 1 nnnn 1111 1100 iiiiiiii").roles(LOAD),
+    r("PLD, PLDW (register)", "T1", "1111100000 W 1 nnnn 1111 000000 ii mmmm").u(|f| !pc(f, "n") && bad(f, "m")).roles(INDEXED),
+    r("PLI (immediate, literal)", "T1", "111110011001 nnnn 1111 iiiiiiiiiiii").roles(LOAD),
+    r("PLI (immediate, literal)", "T2", "111110010001 nnnn 1111 1100 iiiiiiii").roles(LOAD),
+    r("PLI (immediate, literal)", "T3", "11111001 U 0011111 1111 iiiiiiiiiiii"),
+    r("PLI (register)", "T1", "111110010001 nnnn 1111 000000 ii mmmm").u(|f| !pc(f, "n") && bad(f, "m")).roles(INDEXED),
+    // The reserved hints [§C2.2.9.4, §C2.3.4.1, §C2.3.7.8-14]: NOPs.
+    r("Reserved hint", "T1", "10111111 hhhh 0000"),
+    r("Reserved hint", "T2", "111100111010 1111 10 0 0 0 000 hhhhhhhh"),
+    r("Reserved hint", "REGISTER", "111110010011 nnnn 1111 000000 ii mmmm").roles(INDEXED),
+    r("Reserved hint", "NEGATIVE", "111110010011 nnnn 1111 1100 iiiiiiii").roles(LOAD),
+    r("Reserved hint", "POSITIVE", "111110011011 nnnn 1111 iiiiiiiiiiii").roles(LOAD),
+    r("Reserved hint", "LITERAL", "11111001 U 0111111 1111 iiiiiiiiiiii"),
+    // MRS, MSR [§C2.4.125, §C2.4.126]
+    r("MRS", "T1", "11110011111 0 1111 10 0 0 dddd xxxxxxxx").kinds(&[('x', Kind::Values(SYSM))])
+        .u(|f| bad(f, "d") || reserved_sysm(f)),
+    r("MSR (register)", "T1", "11110011100 0 nnnn 10 0 0 kk 00 xxxxxxxx")
+        .kinds(&[('x', Kind::Values(SYSM)), ('k', Kind::Values(&[1, 2, 3]))])
+        .u(|f| is(f, 'k', 0) || !is(f, 'k', 2) && f.get('x') > 3 || bad(f, "n") || reserved_sysm(f))
+        .roles(Roles { fix: control_value, ..PLAIN }),
+    // CPS [§C2.4.43]
+    r("CPS", "T1", "10110110011 m 0 0 I F").u(|f| is(f, 'I', 0) && is(f, 'F', 0)).it(always),
+    // The barriers [§C2.4.58, §C2.4.59, §C2.4.65, §C2.4.44, §C2.4.212, §C2.4.146]
+    r("DMB", "T1", "111100111011 1111 10 0 0 1111 0101 oooo"),
+    r("DSB", "T1", "111100111011 1111 10 0 0 1111 0100 oooo"),
+    r("ISB", "T1", "111100111011 1111 10 0 0 1111 0110 oooo"),
+    r("CSDB", "T1", "111100111010 1111 10 0 0 0 000 00010100").it(always),
+    r("SSBB", "T1", "111100111011 1111 10 0 0 1111 01000000").it(always),
+    r("PSSBB", "T1", "111100111011 1111 10 0 0 1111 01000100").it(always),
+    // SVC [§C2.4.242]
+    r("SVC", "T1", "11011111 iiiiiiii"),
+    // The hints [§C2.4.493, §C2.4.179, §C2.4.490, §C2.4.491]
+    r("YIELD", "T1", "1011111100010000"),
+    r("YIELD", "T2", "111100111010 1111 10 0 0 0 000 00000001"),
+    r("SEV", "T1", "1011111101000000"),
+    r("SEV", "T2", "111100111010 1111 10 0 0 0 000 00000100"),
+    r("WFE", "T1", "1011111100100000"),
+    r("WFE", "T2", "111100111010 1111 10 0 0 0 000 00000010"),
+    r("WFI", "T1", "1011111100110000"),
+    r("WFI", "T2", "111100111010 1111 10 0 0 0 000 00000011"),
+    // NOCP [§C2.3.1]: the coprocessor space but `hw1[9:8]` 11; VLLDM and VLSTM, of the Security Extension, aren't
+    // this ISA's.
+    r("NOCP", "T1", "111 o 110 b pppppppp qqqqqqqqqqqqqqqq").foreign(vlldm),
+    r("NOCP", "T2", "111 o 1110 pppppppp qqqqqqqqqqqqqqqq"),
+    // LDR (immediate) [§C2.4.78]
+    r("LDR (immediate)", "T1", "01101 iiiii nnn ttt").roles(LOAD),
+    r("LDR (immediate)", "T2", "10011 ttt iiiiiiii"),
+    r("LDR (immediate)", "T3", "111110001101 nnnn tttt iiiiiiiiiiii").pc(|f| pc(f, "t")).roles(LOAD),
+    r("LDR (immediate)", "T4", "111110000101 nnnn tttt 1 P U W iiiiiiii")
+        .u(|f| !pc(f, "n") && is(f, 'W', 1) && f.get('n') == f.get('t')).pc(|f| pc(f, "t") && !not_dual(f)).roles(LOAD),
+    // LDR (literal) [§C2.4.79]
+    r("LDR (literal)", "T1", "01001 ttt iiiiiiii"),
+    r("LDR (literal)", "T2", "11111000 U 1011111 tttt iiiiiiiiiiii").pc(|f| pc(f, "t")),
+    // LDR (register) [§C2.4.80]
+    r("LDR (register)", "T1", "0101100 mmm nnn ttt").roles(INDEXED),
+    r("LDR (register)", "T2", "111110000101 nnnn tttt 000000 ii mmmm").u(|f| !pc(f, "n") && bad(f, "m")).pc(|f| pc(f, "t"))
+        .roles(INDEXED),
+    // LDRB [§C2.4.81-83]
+    r("LDRB (immediate)", "T1", "01111 iiiii nnn ttt").roles(LOAD),
+    r("LDRB (immediate)", "T2", "111110001001 nnnn tttt iiiiiiiiiiii").u(|f| sp(f, "t")).roles(LOAD),
+    r("LDRB (immediate)", "T3", "111110000001 nnnn tttt 1 P U W iiiiiiii").u(puw_load).roles(LOAD),
+    r("LDRB (literal)", "T1", "11111000 U 0011111 tttt iiiiiiiiiiii").u(|f| sp(f, "t")),
+    r("LDRB (register)", "T1", "0101110 mmm nnn ttt").roles(INDEXED),
+    r("LDRB (register)", "T2", "111110000001 nnnn tttt 000000 ii mmmm").u(|f| sp(f, "t") || !pc(f, "n") && bad(f, "m"))
+        .roles(INDEXED),
+    // LDRH [§C2.4.90-92]
+    r("LDRH (immediate)", "T1", "10001 iiiii nnn ttt").roles(LOAD),
+    r("LDRH (immediate)", "T2", "111110001011 nnnn tttt iiiiiiiiiiii").u(|f| sp(f, "t")).roles(LOAD),
+    r("LDRH (immediate)", "T3", "111110000011 nnnn tttt 1 P U W iiiiiiii").u(puw_load).roles(LOAD),
+    r("LDRH (literal)", "T1", "11111000 U 0111111 tttt iiiiiiiiiiii").u(|f| sp(f, "t")),
+    r("LDRH (register)", "T1", "0101101 mmm nnn ttt").roles(INDEXED),
+    r("LDRH (register)", "T2", "111110000011 nnnn tttt 000000 ii mmmm").u(|f| sp(f, "t") || !pc(f, "n") && bad(f, "m"))
+        .roles(INDEXED),
+    // LDRSB [§C2.4.94-96]
+    r("LDRSB (immediate)", "T1", "111110011001 nnnn tttt iiiiiiiiiiii").u(|f| sp(f, "t")).roles(LOAD),
+    r("LDRSB (immediate)", "T2", "111110010001 nnnn tttt 1 P U W iiiiiiii").u(puw_load).roles(LOAD),
+    r("LDRSB (literal)", "T1", "11111001 U 0011111 tttt iiiiiiiiiiii").u(|f| sp(f, "t")),
+    r("LDRSB (register)", "T1", "0101011 mmm nnn ttt").roles(INDEXED),
+    r("LDRSB (register)", "T2", "111110010001 nnnn tttt 000000 ii mmmm").u(|f| sp(f, "t") || !pc(f, "n") && bad(f, "m"))
+        .roles(INDEXED),
+    // LDRSH [§C2.4.98-100]
+    r("LDRSH (immediate)", "T1", "111110011011 nnnn tttt iiiiiiiiiiii").u(|f| sp(f, "t")).roles(LOAD),
+    r("LDRSH (immediate)", "T2", "111110010011 nnnn tttt 1 P U W iiiiiiii").u(puw_load).roles(LOAD),
+    r("LDRSH (literal)", "T1", "11111001 U 0111111 tttt iiiiiiiiiiii").u(|f| sp(f, "t")),
+    r("LDRSH (register)", "T1", "0101111 mmm nnn ttt").roles(INDEXED),
+    r("LDRSH (register)", "T2", "111110010011 nnnn tttt 000000 ii mmmm").u(|f| sp(f, "t") || !pc(f, "n") && bad(f, "m"))
+        .roles(INDEXED),
+    // STR [§C2.4.224, §C2.4.225]
+    r("STR (immediate)", "T1", "01100 iiiii nnn ttt").roles(LOAD),
+    r("STR (immediate)", "T2", "10010 ttt iiiiiiii"),
+    r("STR (immediate)", "T3", "111110001100 nnnn tttt iiiiiiiiiiii").u(|f| !pc(f, "n") && pc(f, "t")).roles(LOAD),
+    r("STR (immediate)", "T4", "111110000100 nnnn tttt 1 P U W iiiiiiii")
+        .u(puw_store_word).roles(LOAD),
+    r("STR (register)", "T1", "0101000 mmm nnn ttt").roles(INDEXED),
+    r("STR (register)", "T2", "111110000100 nnnn tttt 000000 ii mmmm").u(|f| !pc(f, "n") && (pc(f, "t") || bad(f, "m")))
+        .roles(INDEXED),
+    // STRB [§C2.4.226, §C2.4.227]
+    r("STRB (immediate)", "T1", "01110 iiiii nnn ttt").roles(LOAD),
+    r("STRB (immediate)", "T2", "111110001000 nnnn tttt iiiiiiiiiiii").u(|f| !pc(f, "n") && bad(f, "t")).roles(LOAD),
+    r("STRB (immediate)", "T3", "111110000000 nnnn tttt 1 P U W iiiiiiii").u(puw_store).roles(LOAD),
+    r("STRB (register)", "T1", "0101010 mmm nnn ttt").roles(INDEXED),
+    r("STRB (register)", "T2", "111110000000 nnnn tttt 000000 ii mmmm").u(|f| !pc(f, "n") && bad(f, "tm")).roles(INDEXED),
+    // STRH [§C2.4.233, §C2.4.234]
+    r("STRH (immediate)", "T1", "10000 iiiii nnn ttt").roles(LOAD),
+    r("STRH (immediate)", "T2", "111110001010 nnnn tttt iiiiiiiiiiii").u(|f| !pc(f, "n") && bad(f, "t")).roles(LOAD),
+    r("STRH (immediate)", "T3", "111110000010 nnnn tttt 1 P U W iiiiiiii").u(puw_store).roles(LOAD),
+    r("STRH (register)", "T1", "0101001 mmm nnn ttt").roles(INDEXED),
+    r("STRH (register)", "T2", "111110000010 nnnn tttt 000000 ii mmmm").u(|f| !pc(f, "n") && bad(f, "tm")).roles(INDEXED),
+    // LDRD, STRD [§C2.4.85, §C2.4.86, §C2.4.229]
+    r("LDRD (immediate)", "T1", "1110100 P U 1 W 1 nnnn tttt TTTT iiiiiiii")
+        .u(|f| !not_dual(f) && (is(f, 'W', 1) && (f.get('n') == f.get('t') || f.get('n') == f.get('T'))
+            || bad(f, "tT") || f.get('t') == f.get('T')))
+        .roles(LOAD),
+    r("LDRD (literal)", "T1", "1110100 P U 1 W 1 1111 tttt TTTT iiiiiiii")
+        .u(|f| !not_dual(f) && (bad(f, "tT") || f.get('t') == f.get('T') || is(f, 'W', 1)))
+        .roles(Roles { pc_aligned: |f| !not_dual(f), ..PLAIN }),
+    r("STRD (immediate)", "T1", "1110100 P U 1 W 0 nnnn tttt TTTT iiiiiiii")
+        .u(|f| !not_dual(f) && (is(f, 'W', 1) && (f.get('n') == f.get('t') || f.get('n') == f.get('T')) || pc(f, "n") || bad(f, "tT")))
+        .roles(LOAD),
+    // LDM, LDMDB, STM, STMDB, PUSH, POP [§C2.4.76, §C2.4.77, §C2.4.222, §C2.4.223]
+    r("LDM, LDMIA, LDMFD", "T1", "11001 nnn rrrrrrrr").kinds(LIST).u(|f| f.get('r') == 0).roles(LOAD),
+    r("LDM, LDMIA, LDMFD", "T2", "1110100010 W 1 nnnn P M 0 rrrrrrrrrrrrr").kinds(LIST)
+        .u(|f| pc(f, "n") || count(f) < 2 || is(f, 'P', 1) && is(f, 'M', 1) || is(f, 'W', 1) && listed(f))
+        .pc(|f| is(f, 'P', 1)).roles(LOAD),
+    r("LDM, LDMIA, LDMFD", "T3", "1011110 P rrrrrrrr").kinds(LIST).u(|f| count(f) < 1).pc(|f| is(f, 'P', 1)),
+    r("LDMDB, LDMEA", "T1", "1110100100 W 1 nnnn P M 0 rrrrrrrrrrrrr").kinds(LIST)
+        .u(|f| pc(f, "n") || count(f) < 2 || is(f, 'P', 1) && is(f, 'M', 1) || is(f, 'W', 1) && listed(f))
+        .pc(|f| is(f, 'P', 1)).roles(LOAD),
+    // A listed base but the lowest stores an UNKNOWN value.
+    r("STM, STMIA, STMEA", "T1", "11000 nnn rrrrrrrr").kinds(LIST)
+        .u(|f| f.get('r') == 0 || f.get('r') >> f.get('n') & 1 == 1 && f.get('r') & ((1 << f.get('n')) - 1) != 0)
+        .roles(LOAD),
+    r("STM, STMIA, STMEA", "T2", "1110100010 W 0 nnnn 0 M 0 rrrrrrrrrrrrr").kinds(LIST)
+        .u(|f| pc(f, "n") || count(f) < 2 || is(f, 'W', 1) && listed(f)).roles(LOAD),
+    r("STMDB, STMFD", "T1", "1110100100 W 0 nnnn 0 M 0 rrrrrrrrrrrrr").kinds(LIST)
+        .u(|f| pc(f, "n") || count(f) < 2 || is(f, 'W', 1) && listed(f)).roles(LOAD),
+    r("STMDB, STMFD", "T2", "1011010 M rrrrrrrr").kinds(LIST).u(|f| count(f) < 1),
+    // B [§C2.4.19]
+    r("B", "T1", "1101 cccc iiiiiiii").it(always).pc(always),
+    r("B", "T2", "11100 iiiiiiiiiii").pc(always),
+    r("B", "T3", "11110 S cccc iiiiii 10 J 0 K jjjjjjjjjjj").it(branch).pc(branch),
+    r("B", "T4", "11110 S iiiiiiiiii 10 J 1 K jjjjjjjjjjj").pc(always),
+    // BL [§C2.4.26]
+    r("BL", "T1", "11110 S iiiiiiiiii 11 J 1 K jjjjjjjjjjj").pc(always),
+    // BX [§C2.4.29]: BXNS is the Security Extension's.
+    r("BX, BXNS", "T1", "010001110 mmmm N 00").u(|f| bad(f, "m")).pc(always).foreign(|f| is(f, 'N', 1))
+        .roles(TARGET),
+    // IT [§C2.4.66]
+    r("IT", "T1", "10111111 cccc kkkk").kinds(&[('c', Kind::Values(FIRSTCOND)), ('k', Kind::Mask)])
+        .u(|f| is(f, 'c', 15) || is(f, 'c', 14) && f.get('k').count_ones() != 1).it(always),
+    // BLX [§C2.4.27]: BLXNS is the Security Extension's.
+    r("BLX, BLXNS", "T1", "010001111 mmmm N 00").u(|f| bad(f, "m")).pc(always).foreign(|f| is(f, 'N', 1))
+        .roles(TARGET),
+    // CBNZ, CBZ [§C2.4.31]
+    r("CBNZ, CBZ", "T1", "1011 o 0 i 1 iiiii nnn").it(always).pc(always),
+    // TBB, TBH [§C2.4.249]
+    r("TBB, TBH", "T1", "111010001101 nnnn 1111 0000 000 H mmmm").u(|f| sp(f, "n") || bad(f, "m")).pc(always)
+        .roles(INDEXED),
+    // NOP [§C2.4.130]
+    r("NOP", "T1", "1011111100000000"),
+    r("NOP", "T2", "111100111010 1111 10 0 0 0 000 00000000"),
+    // BKPT [§C2.4.25]
+    r("BKPT", "T1", "10111110 iiiiiiii"),
+    // UDF [§C2.4.259]
+    r("UDF", "T1", "11011110 iiiiiiii"),
+    r("UDF", "T2", "111101111111 jjjj 1010 iiiiiiiiiiii"),
+];
+
+/// The registers of a 32-bit load or store multiple's list: `P:M:'0':register_list`, `r` the 13 bits.
+fn registers(f: Fields) -> u32 {
+    f.get('P') << 15 | f.get('M') << 14 | f.get('r')
+}
+
+/// Whether the base `n` is in the list of a 32-bit load or store multiple.
+fn listed(f: Fields) -> bool {
+    registers(f) >> f.get('n') & 1 == 1
+}
+
+/// VLLDM and VLSTM, the lazy FP context instructions of the Security Extension: `hw1` 1110 1100 001 L Rn, `hw2`
+/// 0000 1010 and should-be zeros.
+fn vlldm(f: Fields) -> bool {
+    is(f, 'o', 0) && is(f, 'b', 0) && f.get('p') & 0xE0 == 0x20 && f.get('q') & 0xFF00 == 0x0A00
+}
+
+/// The helpers run at compile time for [`RULES`]; these tests run them once more, at run time.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rule's verdicts on `word`: UNPREDICTABLE, and its monitor.
+    fn verdict(rule: &Rule, word: u32) -> (bool, Monitor) {
+        (
+            (rule.unpredictable)(Fields::new(word, rule.pattern)),
+            rule.roles.monitor,
+        )
+    }
+
+    #[test]
+    fn the_helpers_build_their_rules() {
+        let dsp = dsp3("X", "dddd nnnn mmmm 0000");
+        assert_eq!(verdict(&dsp, 0), (false, Monitor::Open));
+        assert!(verdict(&dsp, 0xD000).0, "Rd SP");
+        assert!(verdict(&mla("X", "aaaa dddd nnnn mmmm"), 0xD000).0, "Ra SP");
+        assert!(
+            verdict(&long("X", "llll hhhh nnnn mmmm"), 0x1100).0,
+            "RdHi RdLo"
+        );
+        let ldrex = acquire("X", "nnnn tttt 0000 0000", ANYWHERE);
+        assert_eq!(verdict(&ldrex, 0x0D00), (true, Monitor::Anywhere), "Rt SP");
+        let strexb = store_exclusive("X", "nnnn tttt dddd 0000", 1);
+        assert_eq!(
+            verdict(&strexb, 0x0120),
+            (false, Monitor::Store { size: 1, imm: None })
+        );
+        assert_eq!(
+            exclusive(4, Some('i')).monitor,
+            Monitor::Store {
+                size: 4,
+                imm: Some('i')
+            }
+        );
+        let ldrt = unprivileged("X", "nnnn tttt", load_t);
+        assert_eq!(
+            verdict(&ldrt, 0xFD),
+            (true, Monitor::Open),
+            "LDRB (literal) of SP"
+        );
+        assert_eq!(ldrt.roles.base, Some('n'));
+    }
+
+    /// The rule of `instruction`'s `encoding`.
+    fn of(instruction: &str, encoding: &str) -> &'static Rule {
+        RULES
+            .iter()
+            .find(|r| r.instruction == instruction && r.encoding == encoding)
+            .unwrap()
+    }
+
+    #[test]
+    fn an_unshifted_mov_of_sp_to_sp_is_unpredictable_and_one_of_another_register_to_sp_is_not() {
+        // MOV.W SP, SP and MOV.W SP, R0: S 0, no shift [DDI0553 rB.z §C2.4.120].
+        let mov = of("MOV (register)", "T3");
+        assert!(verdict(mov, 0xEA4F_0D0D).0);
+        assert!(!verdict(mov, 0xEA4F_0D00).0);
+    }
+
+    #[test]
+    fn vlldm_and_vlstm_are_another_extensions() {
+        let nocp = of("NOCP", "T1");
+        let foreign = |word| (nocp.foreign)(Fields::new(word, nocp.pattern));
+        assert!(foreign(0xEC31_0A00), "VLLDM r1");
+        assert!(foreign(0xEC21_0A00), "VLSTM r1");
+        assert!(!foreign(0xEC31_0B00), "coprocessor 11");
+        assert!(!foreign(0xED31_0A00));
+    }
+
+    #[test]
+    fn a_rule_takes_each_of_its_parts() {
+        let rule = r("X", "T9", "nnnn")
+            .u(always)
+            .it(always)
+            .pc(always)
+            .foreign(always)
+            .roles(TARGET)
+            .kinds(LIST);
+        let f = Fields::new(0, "nnnn");
+        assert!(
+            (rule.unpredictable)(f) && (rule.in_it)(f) && (rule.writes_pc)(f) && (rule.foreign)(f)
+        );
+        assert_eq!((rule.roles.target, rule.kinds), (Some('m'), LIST));
+        assert_eq!(
+            (rule.instruction, rule.encoding, rule.pattern),
+            ("X", "T9", "nnnn")
+        );
+    }
+}

@@ -21,8 +21,9 @@ Questions only real silicon can settle; collected until a capture session is wor
    (+ try CLKSOURCE=0), CPUID @0xE000ED00, all ID_* / MVFR / CTR registers, FPCCR, MPU_TYPE.
 9. BKPT without debugger (power-cycled board): expect HardFault, HFSR=0x80000000 (DEBUGEVT), stacked PC = BKPT,
    DFSR.BKPT; repeat inside HardFault to observe lockup.
-10. STREX misaligned with an open monitor (ISA vectors ldst_exclusive/0073, ldst_exclusive-seed2 0083, 0191, 0245;
-    the rebuild's ISA vector runner overrides them, cortex-m-core feature 2): QEMU-derived expectation is status 1, no
+10. STREX misaligned with an open monitor and FAULTMASK 0 (ISA vectors strex/0000 of strex-seed8.json, stlex/0020 of
+    stlex-seed5.json, and stlex/0030 of stlex.json since vectors-and-speed feature 3 generated them; the rebuild's ISA
+    vector runner overrides them): QEMU-derived expectation is status 1, no
     fault; DDI0553 §E2.1.125 checks alignment first (UNALIGNED UsageFault). Capture which happens on the M33.
 11. BKPT in Thread mode without debugger vs Unicorn/QEMU disagreement (excluded from the ISA vectors' exceptions class).
 12. USART TE cleared mid-character (RM p.2765 vs p.2809): does the current character complete (spec: UNCLEAR, assumes yes, no Abort)?
@@ -98,9 +99,13 @@ Questions only real silicon can settle; collected until a capture session is wor
     Repeat for an AHB peripheral (GPIOA with GPIOAEN = 0) and with the access in the first PCLK cycle after the
     enable write. Model: reads 0, writes ignored, no bus error, no wait.
 15. LDRD (literal) from a pc whose bits 1:0 aren't 00 (DDI0553 §C2.4.86 p.686, CONSTRAINED UNPREDICTABLE; 100230
-    Appendix C names no outcome): the translator executes it, as Unicorn, QEMU (17 ISA vectors of ldst_lit and
-    LDRD_lit_T1) and the interpreter did (handler-tier feature 3). Capture whether the M33 executes it or raises
+    Appendix C names no outcome): the translator executes it, as Unicorn, QEMU and the interpreter did (handler-tier
+    feature 3). The generator of vectors-and-speed feature 3 draws LDRD (literal) only at a word-aligned pc, its rule
+    from DDI0553, so no stored vector holds the case any more. Capture whether the M33 executes it or raises
     UNDEFINSTR.
 16. A 32-bit STM or STMDB with an empty register list: 100230 r1p0-08 §C.4 p.122 makes a load of zero registers a
     NOP; the translator reads it for stores too (handler-tier L24). Capture whether the M33 runs it as a NOP or
     raises UNDEFINSTR.
+17. ISA vector ldrd-immediate/0031 `e8d0 ecff`, P 0 and W 0 in the load-acquire/store-release group with op 1 and sz
+    11, which DDI0553 §C2.3.2.2.3 leaves unallocated (UNDEFINED): both oracles raise UNALIGNED, the ISA runner overrides
+    it with UNDEFINSTR (vectors-and-speed feature 3, the human). Capture which the M33 raises.

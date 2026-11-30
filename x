@@ -4,9 +4,8 @@
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
   ./x tools                            install the native tools into ~/.cache/sim-dev: the pinned programs, Vale's
-                                       styles, Unicorn, the Arm GNU toolchain, QEMU, TestFloat, and the legacy vector
-                                       generator l1 built from commit d646a121f; programs linked from
-                                       ~/.cache/sim-dev/bin
+                                       styles, Unicorn, the Arm GNU toolchain, QEMU, and TestFloat; programs linked
+                                       from ~/.cache/sim-dev/bin
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
@@ -22,7 +21,7 @@
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
-  ./x vectors ARGS                     the legacy vector generator l1 (gen, check, list, probe) on tests/vectors
+  ./x vectors ARGS                     the ISA vector generator (gen, check, list) on tests/vectors, natively
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
 
 The image tag is a content hash of the environment definition (env/Containerfile, env/versions.toml,
@@ -349,46 +348,6 @@ def build_unicorn(dl, native):
             replace_dir(stage, dest)
 
 
-# The last commit with the whole legacy tree; it builds the legacy vector generator `l1`
-L1_COMMIT = "d646a121f02f69eec612ce94279f60c32bb50a10"
-# What of that commit the build needs: the legacy workspace, and the toolchain and cargo settings at its root
-L1_PATHS = ["legacy", "rust-toolchain.toml", ".cargo"]
-
-
-def build_l1(native, bin_dir):
-    """`./x tools`: the legacy vector generator `l1` (crate oracle-unicorn of the legacy workspace) built once from the
-    commit L1_COMMIT against the Unicorn of build_unicorn, into `native/l1-<commit>/`, linked from `bin_dir`; nothing
-    when that commit's build is there. It builds in place (a crate's path is compiled into it), and VERSION is written
-    last, so a build that didn't finish is started over."""
-    r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{L1_COMMIT}^{{commit}}"], cwd=ROOT,
-                       capture_output=True, text=True, timeout=60)
-    if r.returncode:
-        sys.exit(f"x tools: l1: no commit {L1_COMMIT} in this repository")
-    commit = r.stdout.strip()
-    dest = pathlib.Path(native).absolute() / f"l1-{commit[:12]}"
-    program = dest / "target/release/l1"
-    with dir_lock(dest, "l1"):
-        if not stamped(dest, commit, "target/release/l1"):
-            shutil.rmtree(dest, ignore_errors=True)
-            (dest / "src").mkdir(parents=True)
-            log = build_log(dest)
-            with open(log, "w") as out:
-                print(f"building l1 of {commit[:12]} into {dest}; the build's output: {log}", flush=True)
-                run_step("l1", "git archive", ["git", "archive", "--format=tar", "-o", dest / "src.tar", commit,
-                                               *L1_PATHS], out, log, cwd=ROOT)
-                with tarfile.open(dest / "src.tar") as tar:
-                    tar.extractall(dest / "src", filter="data")
-                (dest / "src.tar").unlink()
-                env = {**cargo_env(os.environ), "CARGO_TARGET_DIR": str(dest / "target"),
-                       "PKG_CONFIG_PATH": str(pathlib.Path(native).absolute() / "unicorn/lib/pkgconfig")}
-                run_step("l1", "cargo build", ["cargo", "build", "--release", "--locked", "-p", "oracle-unicorn",
-                                               "--bin", "l1"], out, log, cwd=dest / "src/legacy", env=env)
-            if not program.is_file():
-                sys.exit(f"x tools: l1: cargo build wrote no {program}, see {log}")
-            (dest / "VERSION").write_text(f"{commit}\n")
-        link_programs(bin_dir, [program])
-
-
 def build_log(dest):
     """The log file of the build of `dest`, next to it."""
     return dest.with_name(f"{dest.name}-build.log")
@@ -662,11 +621,13 @@ def gate_command(args, unit):
 
 
 def cargo_env(base):
-    """The environment of `./x cargo`: a copy of `base` with the polite containers' jobs unless it sets its own, and
-    the native tools first on PATH."""
+    """The environment of `./x cargo`: a copy of `base` with the polite containers' jobs unless it sets its own, the
+    native tools first on PATH, and the Unicorn of build_unicorn first on PKG_CONFIG_PATH, which the unicorn-engine
+    crate's build script links instead of compiling its QEMU core again."""
     env = dict(base)
     env.setdefault("CARGO_BUILD_JOBS", str(polite_cpus()))
     env["PATH"] = prepend(CACHE / "bin", base.get("PATH"))
+    env["PKG_CONFIG_PATH"] = prepend(CACHE / "native/unicorn/lib/pkgconfig", base.get("PKG_CONFIG_PATH"))
     return env
 
 
@@ -905,13 +866,12 @@ PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'env/seccomp-perf.json'}", "--s
 
 
 def vectors_code(rest):
-    """`./x vectors ARGS`: the l1 that `./x tools` builds, natively in the repository's root (it reads and writes
-    tests/vectors there), with the native tools (QEMU) first on PATH; its exit code."""
-    l1 = CACHE / "bin/l1"
-    if not l1.exists():
-        print(f"x vectors: no {l1}; ./x tools builds it", file=sys.stderr)
-        return 1
-    return subprocess.run([str(l1), *rest], cwd=ROOT, env=cargo_env(os.environ)).returncode
+    """`./x vectors ARGS`: the vector generator, the binary `sim-vectors` of the crate sim-vectors-unicorn, built and
+    run by `./x cargo run` in the release profile in the repository's root (it reads and writes tests/vectors there),
+    with the native tools (QEMU, Unicorn) of cargo_env; its exit code."""
+    os.chdir(ROOT)
+    return cargo_code(["run", "--release", "--quiet", "--locked", "-p", "sim-vectors-unicorn", "--bin", "sim-vectors",
+                       "--", *rest])
 
 
 BENCH_END_TIMEOUT = 60  # seconds bench.py has, after a SIGTERM, to kill its runs and end
@@ -994,8 +954,7 @@ def main():
         install_renode(dl, native)
         for install in (install_arm_toolchain, build_qemu, build_testfloat):
             install(dl, native, bin_dir)
-        build_l1(native, bin_dir)
-        print(f"installed into {bin_dir}: arm-none-eabi-*, qemu-system-arm, testfloat_gen, l1")
+        print(f"installed into {bin_dir}: arm-none-eabi-*, qemu-system-arm, testfloat_gen")
         print(f"installed into {native}: renode-*, bench-unicorn (./x bench)")
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))

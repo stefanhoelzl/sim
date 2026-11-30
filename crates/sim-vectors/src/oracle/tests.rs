@@ -1,0 +1,89 @@
+use super::*;
+use crate::format::{Exclusive, SPSEL, XPSR_T};
+
+fn initial(exclusive: Option<Exclusive>) -> State {
+    let mut regs = [0; 16];
+    regs[13] = 0x1030_0400;
+    State {
+        regs,
+        xpsr: XPSR_T,
+        msp: 0x1030_0800,
+        psp: 0x1030_0400,
+        primask: 1,
+        faultmask: 1,
+        basepri: 0x40,
+        control: SPSEL | 1,
+        mem: vec![],
+        exclusive,
+    }
+}
+
+/// The halfwords of `code`, in memory order.
+fn halfwords(code: &[u8]) -> Vec<u16> {
+    code.chunks(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect()
+}
+
+/// The encodings were checked with the pinned `arm-none-eabi-as` (`MSR <spec_reg>, Rn`: `F38n 88ss`, `SYSm` `ss`
+/// [DDI0553 rB.z §C2.4.126]; the `SYSm` values [DDI0553 rB.z §C2.4.125]).
+#[test]
+fn the_prelude_clears_the_limits_sets_the_stack_pointers_the_masks_control_last_then_the_monitor() {
+    let p = Prelude::of(&initial(None));
+    assert_eq!(
+        halfwords(&p.code),
+        [
+            0xF387, 0x880A, // MSR MSPLIM, r7
+            0xF387, 0x880B, // MSR PSPLIM, r7
+            0xF381, 0x8808, // MSR MSP, r1
+            0xF382, 0x8809, // MSR PSP, r2
+            0xF383, 0x8810, // MSR PRIMASK, r3
+            0xF384, 0x8811, // MSR BASEPRI, r4
+            0xF385, 0x8813, // MSR FAULTMASK, r5
+            0xF386, 0x8814, // MSR CONTROL, r6
+            0xF3BF, 0x8F2F, // CLREX
+        ]
+    );
+    assert_eq!(p.regs, [0, 0x1030_0800, 0x1030_0400, 1, 0x40, 1, 3, 0]);
+    assert_eq!(p.end(), layout::PRELUDE + 36);
+}
+
+#[test]
+fn a_set_monitor_is_a_load_exclusive_of_its_size_from_its_address() {
+    for (size, hw) in [
+        (4, [0xE850, 0x0F00]),
+        (2, [0xE8D0, 0x0F5F]),
+        (1, [0xE8D0, 0x0F4F]),
+    ] {
+        let p = Prelude::of(&initial(Some(Exclusive {
+            addr: 0x1020_0010,
+            size,
+        })));
+        assert_eq!(halfwords(&p.code)[16..], hw, "LDREX of {size}");
+        assert_eq!(p.regs[0], 0x1020_0010);
+    }
+}
+
+#[test]
+fn an_io_error_is_an_oracle_io_error() {
+    let e: OracleError = std::io::Error::other("boom").into();
+    assert_eq!(e, OracleError::Io("boom".into()));
+    assert_eq!(e.to_string(), "oracle I/O: boom");
+}
+
+#[test]
+fn an_oracle_traces_no_access_unless_it_says_so() {
+    struct Silent;
+    impl Oracle for Silent {
+        fn name(&self) -> &'static str {
+            "silent"
+        }
+        fn step(&mut self, _: &State, _: Insn) -> Result<Outcome, OracleError> {
+            Err(OracleError::Engine("none".into()))
+        }
+    }
+    let mut s = Silent;
+    assert_eq!(s.name(), "silent");
+    assert!(s.accesses().is_none());
+    assert!(s.step(&initial(None), Insn::Narrow(0xbf00)).is_err());
+}

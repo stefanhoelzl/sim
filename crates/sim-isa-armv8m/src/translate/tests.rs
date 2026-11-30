@@ -242,6 +242,11 @@ fn misplaced(name: &str, effects: Effects, last: bool) -> Option<Unpredictable> 
         Some(Unpredictable::CompareBranchInItBlock)
     } else if name.starts_with("CPS ") {
         Some(Unpredictable::CpsInItBlock)
+    } else if ["CSDB ", "SSBB ", "PSSBB "]
+        .iter()
+        .any(|n| name.starts_with(n))
+    {
+        Some(Unpredictable::BarrierInItBlock)
     } else {
         (!last && effects.writes_pc).then_some(Unpredictable::PcWriteInItBlock)
     }
@@ -330,7 +335,7 @@ fn a_misplaced_instruction_in_an_it_block_has_the_case_of_its_place() {
         }
     }
     // Every case an instance can have; `Encoding` has none, and `UnalignedPcLoad` is known only at run time.
-    assert_eq!(seen.len(), 11, "{seen:?}");
+    assert_eq!(seen.len(), 12, "{seen:?}");
 }
 
 /// With no flag read after it, no emitter writes a flag.

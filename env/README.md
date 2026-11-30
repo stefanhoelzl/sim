@@ -6,7 +6,7 @@ image definition is in this directory.
 ## Machine
 There is no CI. Everything runs locally, and no service, timer, or daemon stays running. Agents run on the host.
 Builds, tests, and gates run natively: `./x cargo`, `./x check`, and `./x gate` each run in a systemd user scope of
-their own, with the tools that `./x tools` installs; `./x vectors` runs the legacy vector generator `l1`
+their own, with the tools that `./x tools` installs; `./x vectors` runs the ISA vector generator
 natively too. The pinned podman container (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`, and
 `pdftotext`, which the skills run.
 
@@ -17,9 +17,7 @@ natively too. The pinned podman container (`./x env`) runs only the firmware cor
   caught; the scope then ends with its last process.
 - `./x tools` installs the native tools pinned in `env/versions.toml` (mold, nextest, Vale, and the others) into
   `~/.cache/sim-dev/bin`, and builds Unicorn's C library, the Arm GNU toolchain, QEMU, and TestFloat into
-  `~/.cache/sim-dev/native`, each from its pinned download. It also builds the legacy vector generator `l1` once from
-  commit `d646a121f` (the legacy workspace's crate `oracle-unicorn`, against that Unicorn), linked as
-  `~/.cache/sim-dev/bin/l1`. Rust comes from `rust-toolchain.toml`.
+  `~/.cache/sim-dev/native`, each from its pinned download. Rust comes from `rust-toolchain.toml`.
 - For `./x bench`, `./x tools` also unpacks Renode's portable release, pinned in `env/versions.toml` with its .NET
   runtime bundled, into `~/.cache/sim-dev/native/renode-<version>`, and compiles the Unicorn runner
   `tools/bench/unicorn/run.c` with the host's `cc` against that Unicorn into `~/.cache/sim-dev/native/bench-unicorn`.
@@ -94,7 +92,8 @@ hash. Adjustments for boards and runners live as overlays in the repository, and
   worktree's `target/` at `/target` and sets `CARGO_TARGET_DIR=/target` for every container build, so paths compiled
   into those binaries are the same in every worktree. Inside the container, `<worktree>/target` is the same directory,
   so paths shown to the host keep the worktree form.
-- The native `l1` links the C library that `./x tools` builds, found through `PKG_CONFIG_PATH`.
+- The vector generator's crate `sim-vectors-unicorn` links the C library that `./x tools` builds, found through
+  `PKG_CONFIG_PATH`, which `./x cargo` sets.
 
 ## Persistence and cleanup
 Only data persists: container images and `~/.cache/sim-dev`, which holds the native tools, the cache volume (sccache,

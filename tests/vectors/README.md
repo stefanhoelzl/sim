@@ -1,142 +1,159 @@
 # ISA vectors
 
-Single-instruction regression vectors for the Thumb front-end (the ISA tests, specs/architecture/testing.md).
-Each vector is one T32 instruction (Armv8-M Mainline + DSP; FP later) run from a given state; every stored
+Single-instruction regression vectors of the Armv8-M instruction set (the ISA tests, specs/architecture/testing.md).
+Each vector is one T32 instruction (Armv8-M Mainline with the DSP extension) run from a given state; every stored
 outcome was produced identically by **both** oracles, Unicorn and QEMU 11.
 
-Protected path: add-only. New vectors go into new files (`./x vectors gen ... --out <new file>`), stored files
-are never edited.
+Protected path: add-only, except a regeneration the human decides (the integer vectors, vectors-and-speed feature
+3). New vectors go into new files (`./x vectors gen ... --out <new file>`, or another seed); `gen` never overwrites a
+file.
 
 ## Layout
 
 | Path | Content |
 |---|---|
-| `thumb/<class>.json`, `thumb/<class>-seed<N>.json` | agreeing vectors of one encoding class; `<class>.json` is the first generator run, `-seed<N>` files are additional runs of the same class with another seed (add-only, like every vector file) |
-| `disagreements/<id>.json` | cases where the oracles disagree (shrunk), one file each |
-| `hw-capture-queue/<class>-seed<N>.jsonl` | one file per generator run and class (only if it recorded new disagreements), one line per disagreement: input for a hardware golden capture; never appended to, `gen` refuses to overwrite it |
+| `thumb/<class>.json` | format 3: the agreeing vectors of one class, a described instruction (`add-immediate.json` for `ADD (immediate)`) or `undefined`; the generator writes them |
+| `thumb/fp_*.json`, `thumb/stkof.json` | format 2: the vectors of the FP and stack-limit classes of the legacy generator, kept until a feature that describes those instructions regenerates them |
+| `disagreements/<id>.json` | the cases where the oracles disagree (shrunk), one file each |
+| `hw-capture-queue/<class>-seed<N>.jsonl` | one file per generator run and class with new disagreements, a line per disagreement: input for a hardware capture; never appended to, `gen` refuses to overwrite it |
 
-## File format (`thumb/*.json`, format 1)
+The records and queue files of the legacy generator (`<class>` with `_`) stay with their earlier state format.
 
-SingleStepTests style: a header plus a list of tests, one test per line.
+## File format 3 (`thumb/<class>.json`)
+
+SingleStepTests style: a header, then one vector per line.
 
 ```json
-{"format":1,"class":"dp_imm","isa":"armv8m.main+dsp","seed":1,"oracles":["unicorn","qemu"],"tests":[
-{"name":"dp_imm/0000 ADD_imm_T3 f102 0301","encoding":"ADD_imm_T3","insn":"f102 0301",
- "initial":{"regs":[...16...],"xpsr":16777216,"mem":[{"addr":270565376,"data":"78563412"}],
-  "exclusive":{"addr":270565376,"size":4}},
- "outcome":{"final":{"regs":[...16...],"xpsr":2164260864,"writes":[{"addr":270565376,"data":"00"}]}}}
+{"format":3,"class":"ADD (immediate)","isa":"armv8m.main+dsp","seed":1,"oracles":["unicorn","qemu"],"tests":[
+{"name":"add-immediate/0000 T3 f102 0301","encoding":"T3","insn":"f102 0301",
+ "initial":{"regs":[...16...],"xpsr":16777216,"msp":271583232,"psp":271582208,"primask":0,"faultmask":0,
+  "basepri":32,"control":1,"mem":[{"addr":270565376,"data":"78563412"}],"exclusive":{"addr":270565376,"size":4}},
+ "outcome":{"final":{"regs":[...16...],"xpsr":2164260864,"msp":271583232,"psp":271582208,"primask":0,
+  "faultmask":0,"basepri":32,"control":1,"writes":[{"addr":270565376,"data":"00"}]}}}
 ]}
 ```
 
-Test fields:
-- `name`: `<class>/<index> <encoding> <insn>`; `encoding`: name of the encoding in the generator table
-  (crates/sim-harness/src/l1/classes.rs, ARM ARM encoding names, e.g. `LDR_imm_T4`).
-- `insn`: instruction halfwords in hex, first halfword first (`"4408"`, `"f102 0301"`). In memory each halfword
-  is little-endian, the first one at the lower address.
-- `initial` (state before the instruction):
-  - `regs`: r0-r15 as unsigned integers; `regs[15]` is the address of the instruction (halfword aligned).
-  - `xpsr`: N Z C V Q = bits 31..27, IT[1:0] = bits 26:25, T = bit 24 (always 1), GE[3:0] = bits 19:16,
-    IT[7:2] = bits 15:10, IPSR = 0.
-  - `mem` (optional): memory blocks `{addr, data}` (`data` = hex bytes from `addr` upwards). They contain every
-    byte the instruction reads or writes (widened to aligned words). Memory outside the blocks is not part of
-    the test; the oracles hold it at zero. The instruction bytes are written at `regs[15]` after the blocks
-    (a block overlapping the instruction already contains its bytes).
-  - `exclusive` (optional): the local exclusive monitor is in Exclusive Access state for `{addr, size}`
-    (as after `LDREX{B,H}` of that address and size). Absent = Open Access.
-- `outcome`: either
-  - `{"final": {"regs", "xpsr", "writes"}}`: the instruction completed. `regs[15]` is the next PC (branch
-    target or `pc + size`); `writes` (optional) lists the bytes inside the initial blocks whose value changed,
-    as runs `{addr, data}`. A store of an unchanged value is not visible.
-  - `{"exception": kind}`: the instruction raised an exception. The state after exception entry is not
-    compared. Kinds: `undef_instr`, `inv_state`, `inv_pc`, `no_cp`, `unaligned`, `div_by_zero`,
-    `stack_overflow` (usage faults), `bus_fault`, `mem_manage`, `secure_fault`, `svc`, `bkpt`,
-    `{"other": "..."}`.
+- `name`: `<class file>/<index> <encoding> <insn>`; `encoding`: the encoding's name in the decode tables (`T3`), or
+  `T16` and `T32` for an undefined word.
+- `insn`: the halfwords in hex, the first first (`"4408"`, `"f102 0301"`); in memory each halfword is
+  little-endian, the first at the lower address.
+- `initial`, the state before the instruction:
+  - `regs`: R0 to R15; R13 is the stack pointer CONTROL.SPSEL selects (the parser rejects a file where it isn't),
+    R15 the instruction's address.
+  - `xpsr`: N Z C V Q at bits 31:27, IT\[1:0\] at 26:25, T (always 1) at 24, GE\[3:0\] at 19:16, IT\[7:2\] at 15:10,
+    IPSR 0.
+  - `msp`, `psp`: both stack pointers, multiples of 4 in the stack window.
+  - `primask`, `faultmask`: bit 0; 1 only in a case that completes without an exception.
+  - `basepri`: bits 7:4 (4 priority bits); `control`: nPRIV (bit 0) and SPSEL (bit 1).
+  - `mem` (optional): blocks `{addr, data}` (`data` in hex from `addr` upwards) with every byte the instruction
+    reads or writes, widened to aligned words; the rest of the memory is zero. The instruction is written at R15
+    after the blocks.
+  - `exclusive` (optional): the local monitor in Exclusive Access state for `{addr, size}`, as after a
+    load-exclusive of that address and size; absent, Open Access.
+- `outcome`: either `{"final": {...}}`, the instruction completed: `regs` (R15 the next pc), `xpsr`, the special
+  registers and stack pointers as in `initial`, and `writes` (optional), the changed bytes of the initial blocks as
+  runs; or `{"exception": kind}`, the exception the instruction raised, before any escalation; the state after the
+  exception entry isn't compared. Kinds: `undef_instr`, `inv_state`, `inv_pc`, `no_cp`, `unaligned`, `div_by_zero`,
+  `stack_overflow`, `bus_fault`, `mem_manage`, `secure_fault`, `svc`, `bkpt`, `{"other": "..."}`.
 
-Fixed context (not stored): Secure state, Thread mode, privileged, MSP selected, no FP context, CCR at reset
-(`UNALIGN_TRP` = `DIV_0_TRP` = 0), no MPU/SAU regions. Memory map (shared by both oracles, inside the Secure
-alias of the AN505 SSRAM): code window `0x1010_0000+128K`, data window `0x1020_0000+64K`, stack window
-`0x1030_0000+4K`; see `l1::oracle::layout`.
+Fixed context (not stored): Thread mode, MSPLIM and PSPLIM 0, no FP context, CCR at reset (`UNALIGN_TRP` and
+`DIV_0_TRP` 0), no MPU or SAU regions. Memory map (both oracles, in the Secure alias of the AN505 SSRAM): code window
+`0x1010_0000 + 128K`, data window `0x1020_0000 + 64K`, stack window `0x1030_0000 + 4K`, prelude at `0x1000_8000`
+(`sim_vectors::oracle::layout`).
 
-Format 2 (`"format":2`, add-only; specs/architecture/fp-and-stack-limit.md §9.1): a test's `initial` may carry
-`fp` `{"s": [32 words] = S0-S31, "fpscr"}` and `fixed` `{cpacr, fpdscr, control_fpca (bool), msplim, psplim}`,
-all optional; unknown `fixed` fields are rejected. A `final` outcome carries `fp` exactly when `initial` had it
-(exception outcomes carry no final state). Defaults: with `fp` present, CPACR = 0x00F0_0000 (CP10/CP11 full
-access) and an active FP context (`control_fpca` = true: CONTROL.FPCA and, since the oracles run in Secure state,
-CONTROL.SFPA, so the first FP instruction does not replace FPSCR by FPDSCR; `control_fpca` = false gives an
-inactive context, so FPSCR := FPDSCR); without `fp` the format 1 context (CPACR 0, FPDSCR 0, FPCA 0, limits 0).
-FPCCR at reset (ASPEN, LSPEN). Format 1 files stay valid; a format 1 file with `fp` or `fixed` in `initial`,
-or `fp` in `final`, is rejected. Oracles: QEMU sets CPACR and FPDSCR through the SCS, D0-D15 and FPSCR through GDB registers,
-CONTROL/MSPLIM/PSPLIM by MSR; Unicorn sets S0-S31, FPSCR and the same MSRs but cannot set CPACR or FPDSCR, so
-vectors that need them come from QEMU alone. CCR.STKOFHFNMIGN is not a field: QEMU 11 has it RAZ/WI and Unicorn
-has no SCS (probe specs/archive/reviews/2026-10-30-fp-p0-probes.md at 922dd838).
+Consuming a vector: set R0 to R15, the xPSR, the special registers, and both stack pointers; load `mem`, then `insn`
+at the pc; set the monitor; run exactly one instruction; compare the registers, the xPSR, the special registers, the
+stack pointers, and the changed bytes of the blocks, or the exception's kind.
 
-Consuming a vector (front-end / IR evaluator tests): set r0-r15 and xPSR, load `mem` then `insn` at PC, set the
-monitor, execute exactly one instruction, compare registers, xPSR and the changed bytes of the blocks (or the
-exception kind).
+Formats 1 and 2, the legacy generator's, have no special registers and no stack pointers but R13 (privileged, on the
+main stack, CONTROL 0); format 2 adds a state's FP registers and fixed context (specs/architecture/fp-and-stack-limit.md
+§9.1 at 922dd838). This generator reads neither: `check` skips their files with a line each.
 
 ## Disagreement records (`disagreements/*.json`, `hw-capture-queue/*.jsonl`)
 
-`{"id", "class", "encoding", "insn", "initial", "outcomes": {"qemu": outcome, "unicorn": outcome}}`, with
-`initial` shrunk: operand registers and APSR/GE flags are simplified while the disagreement persists
-(registers that hold addresses are kept). The queue line is
-`{"id", "class", "encoding", "insn", "file", "reason"}`. A human captures the case on U5 silicon; the capture
-decides the expected outcome.
+`{"id", "class", "encoding", "insn", "initial", "outcomes": {"qemu": outcome, "unicorn": outcome}}`, with `initial`
+shrunk: the operand registers, the APSR and GE flags, and the special registers simplified while the oracles still
+disagree (the registers that hold addresses are kept). The queue line is `{"id", "class", "encoding", "insn", "file",
+"reason"}`. A human captures the case on U5 silicon; the capture decides the outcome.
 
-## Generator (`./x vectors gen --class <name|a,b|all> --count N --seed S [--out FILE] [--records N]`)
+## Generator (`./x vectors gen --class <slug|a,b|all> [--random N] [--seed S] [--root DIR] [--out FILE] [--records N]`)
 
-- Per class, encodings are picked uniformly; field values are random bits, rejected until the encoding's
-  validity rule accepts them.
-- Operands: r0-r12 and LR are edge-biased (0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, byte/halfword
-  boundaries, edges ± 1..5, small values, uniform random); NZCVQ and GE random (carry-in variations);
-  base registers point into the data window (90 % word-aligned), index registers are small (incl. negative),
-  branch-target registers point into the code window (90 % with the Thumb bit). SP is a word-aligned stack
-  address, PC a random halfword in the code window. RNG: `SplitMix64(seed ^ fnv1a(class))`.
-- Memory: the instruction first runs on Unicorn with random probe windows around PC (±4 KiB), the data
-  area (±9 KiB) and SP (±4 KiB); the bytes it touched become the vector's blocks. Candidates touching memory
-  outside the windows are dropped ("rejected"), and so are candidates on which the oracles agree on a bus,
-  memory-management or secure fault: those depend on the oracle platform's memory map, not on the
-  instruction (the model tests cover them).
-- **UNPREDICTABLE rule**: every encoding has a validity predicate that rejects what the Armv8-M ARM marks
-  UNPREDICTABLE / CONSTRAINED UNPREDICTABLE (crates/sim-cortex-m/spec/ref/instruction-set.md §3): SP/PC where not allowed
-  (`BadReg`), `RdHi == RdLo`, `Rt == Rt2`, writeback into a transferred register, LDM/STM with too few
-  registers or the base in the list with writeback, `P == M == 1`, inconsistent duplicated register fields
-  (CLZ/REV/RBIT), replicated modified immediates with a zero byte, `lsb + width > 32`, `msb < lsb`, invalid IT
-  masks/conditions, MSR mask 00, reserved SYSm values. Field values that decode as another instruction are
-  left to that instruction's encoding. Should-be bits always hold their required value. ITSTATE is non-zero
-  only in the `it` class (any position, or last position for branches).
-- Exclusives: the monitor is set (70 %) only to exactly the store's address and size, because both oracles
-  tag the monitor with address and value while the M33 does not (TRM C.9); the open-monitor case is
-  generated too.
-- Shrinking: on disagreement, operand registers are replaced by simpler values (fewer set bits, then smaller)
-  and flags are cleared while the disagreement persists. At most `--records` (default 2) disagreements per
-  encoding and run are shrunk and recorded; all are counted.
+`crates/sim-vectors` (the generator, the format, the QEMU oracle, the commands) and `crates/sim-vectors-unicorn`
+(the Unicorn oracle and the binary, the GPL side apart); `./x vectors list` lists the classes.
 
-`./x vectors check` re-runs every stored vector on both oracles and reports the first mismatch per file (oracle
-regression, e.g. after an oracle version bump).
+- The classes are the decode tables' instructions (`Isa::INSTRUCTIONS`), and `undefined`, the words no encoding
+  matches; `--class all` leaves out WFI and WFE, whose single step QEMU doesn't end (the PE sleeps until an interrupt
+  or an event that never comes); feature 4 of vectors-and-speed decides them.
+- The generator's own rules (`sim_vectors::rules`), one per encoding and written from DDI0553 rB.z for a PE without
+  the Security Extension and the FPU, give each encoding's fields and their value classes (a register: r0-r7,
+  r8-r12, SP, LR, PC; a condition; a shift type with its amount; a modified immediate's forms; an immediate's 0, all
+  ones, and another; a register list; a set of values such as SYSm), when a word is UNPREDICTABLE (anywhere, or in an
+  IT block), when it writes the pc, and the roles of its registers. A test compares them with the translator's.
+- Per encoding and position (outside an IT block, and 1 to 4 instructions of a block left), the cases are rows of
+  field classes that cover every pair of two fields' classes, and `--random` (default 2) more in random classes; an
+  undefined word's space gets 16 random words per position. A word is redrawn within its classes until the tables
+  find this encoding for it and the rules let it stand there (a pc write only last in an IT block; no case of the
+  Security Extension's instructions, such as BXNS, BLXNS, VLLDM, VLSTM).
+- The state: R0 to R12 and LR edge-biased (0, 1, the sign bits, 0xFFFFFFFF, shift amounts 31 to 33, byte and
+  halfword boundaries, these ± 1 to 5, small values, random bits); a base register in the data window (90 % word
+  aligned), an index small, a branch target in the code window (90 % with the Thumb bit), a value written to SP a
+  multiple of 4; the pc a halfword in the code window (a word for LDRD (literal)); ITSTATE one an IT instruction
+  produces; NZCVQ and GE random; BASEPRI and CONTROL random within what this ISA keeps; a value MSR writes to
+  CONTROL without its FPCA and SFPA bits. RNG: `SplitMix64(seed ^ fnv1a(class name))`.
+- Memory: a case first runs on Unicorn with random windows around the pc (±4 KiB), the data window (±9 KiB), and
+  R13 (±4 KiB); the bytes it touched become the vector's blocks. A case is dropped that touches memory outside the
+  windows, that both oracles fault with a bus, memory-management, or secure fault (the oracles' memory map, not the
+  instruction), or that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE).
+- PRIMASK and FAULTMASK: a case that completed with them 0 on both oracles runs again with them drawn (50 % each).
+  QEMU aborts on a lockup (FAULTMASK with a fault) and escalates an SVC that PRIMASK masks.
+- Exclusives: the monitor of a store-exclusive is set (70 %) only for its own address and size, because both oracles
+  tag the monitor with both and the M33 with neither (FAILED_APPROACHES.md); CLREX and the load-exclusives get one
+  anywhere in the data window or none.
+- An undefined word must raise UNDEFINSTR, or NOCP in the coprocessor space: a word the oracles agree on anything
+  else isn't stored, `gen` lists it (`unexpected ...`): an instruction the tables miss, or one the oracles decode
+  where DDI0553 has none.
+- Shrinking: on a disagreement, the operand registers are replaced by simpler values (fewer set bits, then smaller),
+  the flags and special registers cleared, while the disagreement persists. At most `--records` (default 2)
+  disagreements per encoding and run are shrunk and recorded; all are counted.
+
+`./x vectors check` runs every stored vector of format 3 on both oracles and reports each oracle's first mismatch per
+file (an oracle regression, after a version bump); it skips the files of formats 1 and 2 with a line each.
 
 ## Oracles
 
-- **Unicorn 2.1.3** (`oracle-unicorn`, GPLv2, QEMU 5.0 core): `UC_MODE_THUMB | UC_MODE_MCLASS`, CPU model
-  Cortex-M33. One instruction = `emu_start(pc, until = pc + size, count = 1)`; the `until` address is needed
-  because Unicorn's instruction count does not stop inside IT blocks. Exceptions are intercepted by the
-  interrupt hook (not delivered). Unicorn reports a fault of the *next* instruction (INVSTATE after `BX` to
-  an even address, unmapped fetch after a branch) as part of the run; the adapter attributes an exception to
-  the instruction only if PC did not move (SVC excepted). With all memory mapped and no MPU, a data abort
-  can only be an alignment fault and is reported as `unaligned`.
-- **QEMU 11.1.2** (`qemu-system-arm -M mps2-an505`, Cortex-M33), driven through its **gdbstub** over a
-  private Unix socket, chosen over a bare-metal stub with semihosting because the debugger sets every
-  register (incl. xPSR with ITSTATE) and memory directly and single-steps exactly one instruction: no guest
-  code loads state, no register is clobbered, nothing in a stub can mask a fault. A fault is detected by
-  exception entry (IPSR != 0 after the step, handlers are `b .` loops) and classified from CFSR/HFSR/SFSR;
-  then `monitor system_reset` (RAM is preserved) returns to Thread mode. Memory written by a step (blocks and
-  the exception stack frame area) is zeroed before the next one.
-- Both adapters establish the exclusive monitor with a prelude instruction at `0x1000_8000` (`CLREX`, or
-  `LDREX{B,H} r0, [r0]`) before setting the registers.
-- Both oracles derive from QEMU, so agreement is evidence, not proof; disagreements and the M33-specific
-  behavior listed in crates/sim-cortex-m/spec/ref/instruction-set.md §3 are settled by hardware captures.
+- **Unicorn 2.1.3** (`sim-vectors-unicorn`, GPLv2, a QEMU 5.0 core): `UC_MODE_THUMB | UC_MODE_MCLASS`, the
+  Cortex-M33 model. Each step restores the context saved after the engine's creation (privileged Thread mode; the
+  register API leaves CONTROL's cached privilege stale), runs the prelude, writes the registers, and runs until the
+  address after the instruction (the instruction count doesn't stop inside an IT block). Exceptions are caught by
+  the interrupt hook, not delivered; Unicorn reports a fault of the *next* instruction too (INVSTATE after `BX` to an
+  even address), so an exception counts only if the pc didn't move, SVC excepted. With all memory mapped and no MPU,
+  a data abort is an alignment fault. The special registers are read in Handler mode, where Unicorn's register API
+  reads them unprivileged too.
+- **QEMU 11.1.2** (`qemu-system-arm -M mps2-an505`, a Cortex-M33), driven through its gdbstub on an abstract Unix
+  socket of its own: the debugger writes the core registers (ITSTATE included) and memory and steps exactly one
+  instruction. It can't write the special registers (target/arm/gdbstub.c:419-422), so the prelude sets them and the
+  debugger reads them back (the `m-system` feature). A fault shows as an exception entry (IPSR not 0), classified
+  from CFSR, HFSR, and SFSR; `monitor system_reset` (RAM kept) then returns to Thread mode, as it does before a step
+  that follows one that dropped the privilege. The memory a step wrote is zeroed before the next.
+- The prelude, at `0x1000_8000`: MSR MSPLIM and PSPLIM 0 (no limit of an earlier case holds), MSP, PSP, PRIMASK, BASEPRI, FAULTMASK, and CONTROL last (once it drops the
+  privilege an MSR does nothing), then CLREX or a load-exclusive of the monitor's size from its address; R13 is
+  written after it.
+- Both oracles derive from QEMU, so agreement is evidence, not proof; disagreements and the M33-specific behavior
+  of specs/hardware/cortex-m33/ref/instruction-set.md are settled by hardware captures.
 
-### Known disagreements (Unicorn = QEMU 5)
+### Known disagreements
 
-- SP[1:0] are written as given by `MOV SP, Rm`, `ADD/SUB SP` and base writeback to SP (M33 and QEMU 11:
-  RAZ/WI).
-- No alignment check for LDRD/STRD, LDM/STM/PUSH/POP and LDA/STL (M33 and QEMU 11: UNALIGNED usage fault).
+- Unicorn (QEMU 5) writes SP\[1:0\] as given by `MOV SP, Rm`, `ADD`/`SUB SP`, `MSR MSP`/`PSP`, and base writeback to
+  SP (the M33 and QEMU 11: RAZ/WI).
+- Unicorn checks no alignment for LDRD/STRD, LDM/STM/PUSH/POP, and LDA/STL (the M33 and QEMU 11: an UNALIGNED
+  fault), and clears ITSTATE at an ISB in an IT block.
+- QEMU 11's single step of YIELD runs the next instruction too, and its PLDW (immediate) writes the pc.
+
+### Known oracle gap: undefined words both oracles execute
+
+QEMU's decoders (both oracles' cores) accept words that DDI0553 rB.z's encoding tables leave unallocated, and that
+the pinned `arm-none-eabi-objdump` shows as `<UNDEFINED>`: in the 16-bit miscellaneous space (`b6xx` but CPS, `b7xx`,
+`b8xx`, `bab7`), and 32-bit words such as `eb8a 2431`, `f2ec 3903`, `fa1e c76b`, `e833 f30d`, and an LDRH (register)
+`f839 008c` with bits 11:6 of its second halfword not 000000. About a third of the `undefined` class's draws are such
+words (68 of 160 at seed 1). They aren't stored (the human, 2026-11-30): `gen` lists each as `unexpected`. The
+translator raises UNDEFINSTR for them, as DDI0553 has it.

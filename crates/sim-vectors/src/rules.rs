@@ -1,0 +1,317 @@
+//! The generator's own rules, one per encoding of the decode tables, written from DDI0553 rB.z for an Armv8-M
+//! Mainline PE with the DSP extension and without the Security Extension and the FPU: the encoding's fields and the
+//! value classes of each, when an instance is UNPREDICTABLE (anywhere, or anywhere in an IT block), when it writes the
+//! pc (in an IT block only as its last instruction), when it is an instruction of another extension the oracles
+//! implement, and the roles of its registers, which the drawn state gives them. They don't come from the translator's
+//! `effects()` and `case()`: a test compares the two. One case depends on the data, which the generator finds in the
+//! access trace instead: a load of the pc from an address that isn't a multiple of 4.
+//!
+//! A pattern lists the encoding's bits, first halfword first; spaces are ignored. `0` and `1` are fixed bits, the
+//! should-be bits `(0)` and `(1)` included at their value; a letter is a field's bit, and the bits of one letter
+//! concatenate in order, so `i` in `11110 i 0 1000 S nnnn 0 iii dddd iiiiiiii` is `i:imm3:imm8`.
+
+mod table;
+
+pub(crate) use table::RULES;
+
+/// The field values of one instruction word of a pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Fields {
+    word: u32,
+    pattern: &'static str,
+}
+
+impl Fields {
+    /// The fields of `word` (a halfword, or `hw1:hw2`) in `pattern`.
+    pub(crate) const fn new(word: u32, pattern: &'static str) -> Self {
+        Self { word, pattern }
+    }
+
+    /// The value of the field `name`, 0 if the pattern has none.
+    pub(crate) fn get(self, name: char) -> u32 {
+        bits(self.pattern)
+            .filter(|&(_, c)| c == name)
+            .fold(0, |acc, (bit, _)| acc << 1 | (self.word >> bit & 1))
+    }
+}
+
+/// The bits of `pattern`: each bit's number and its character, from the most significant.
+fn bits(pattern: &str) -> impl Iterator<Item = (u32, char)> + '_ {
+    let chars: Vec<char> = pattern.chars().filter(|c| !c.is_whitespace()).collect();
+    let width = u32::try_from(chars.len()).unwrap_or(0);
+    (0..width).rev().zip(chars)
+}
+
+/// The bits of `pattern`: its width (16 or 32), the fixed bits, and their values.
+pub(crate) fn fixed(pattern: &str) -> (u8, u32, u32) {
+    let (mut width, mut mask, mut value) = (0, 0, 0);
+    for (bit, c) in bits(pattern) {
+        width += 1;
+        if let Some(v) = c.to_digit(2) {
+            mask |= 1 << bit;
+            value |= v << bit;
+        }
+    }
+    (width, mask, value)
+}
+
+/// The fields of `pattern`: each letter, its bits from the most significant.
+pub(crate) fn fields(pattern: &'static str) -> Vec<(char, Vec<u32>)> {
+    let mut out: Vec<(char, Vec<u32>)> = Vec::new();
+    for (bit, c) in bits(pattern).filter(|(_, c)| c.is_ascii_alphabetic()) {
+        match out.iter_mut().find(|(letter, _)| *letter == c) {
+            Some((_, positions)) => positions.push(bit),
+            None => out.push((c, vec![bit])),
+        }
+    }
+    out
+}
+
+/// What a field holds, which gives its value classes: the draws that cover them all, and every pair of two fields'.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A register: 4 bits r0 to r7, r8 to r12, SP, LR, PC; 3 bits one class.
+    Reg,
+    /// A branch's condition: each of 0 to 13, 14 and 15 being other encodings (IT's `firstcond` takes 0 to 14, as
+    /// values of its own).
+    Cond,
+    /// A shift type with its amount in the field named: LSL #0, LSL, LSR #32, LSR, ASR #32, ASR, RRX, ROR.
+    Shift(char),
+    /// The amount of a [`Kind::Shift`], drawn with it.
+    Amount,
+    /// A modified immediate `i:imm3:imm8`: a byte, the three replicated forms, a rotated byte.
+    ModImm,
+    /// An immediate: 0, all ones, another; one bit: 0, 1.
+    Imm,
+    /// A register list: one register, all of them, another set.
+    List,
+    /// Each of these values.
+    Values(&'static [u32]),
+    /// An IT mask: a block of 1, 2, 3, or 4 instructions.
+    Mask,
+}
+
+impl Kind {
+    /// The kind of the field `letter` of `width` bits, given the rule's own `kinds`: a register letter, the
+    /// condition `c`, the amount of a shift, else an immediate.
+    pub(crate) fn of(letter: char, kinds: &[(char, Kind)]) -> Self {
+        if let Some(&(_, kind)) = kinds.iter().find(|(c, _)| *c == letter) {
+            return kind;
+        }
+        if kinds.iter().any(|(_, k)| *k == Self::Shift(letter)) {
+            return Self::Amount;
+        }
+        match letter {
+            'd' | 'n' | 'm' | 't' | 'T' | 'a' | 'l' | 'h' | 's' => Self::Reg,
+            'c' => Self::Cond,
+            _ => Self::Imm,
+        }
+    }
+
+    /// The number of classes of a field of this kind `width` bits wide.
+    pub(crate) fn classes(self, width: usize) -> usize {
+        match self {
+            Self::Reg if width == 4 => 5,
+            Self::Reg | Self::Amount => 1,
+            Self::Cond => 14,
+            Self::Shift(_) => 8,
+            Self::ModImm => 5,
+            Self::Imm if width == 1 => 2,
+            Self::Imm | Self::List => 3,
+            Self::Values(values) => values.len(),
+            Self::Mask => 4,
+        }
+    }
+}
+
+/// A modified immediate's fields.
+pub(crate) const MOD: &[(char, Kind)] = &[('i', Kind::ModImm)];
+/// A shifted register's type `y` and amount `i`.
+pub(crate) const SHIFT: &[(char, Kind)] = &[('y', Kind::Shift('i'))];
+/// A register list `r`.
+pub(crate) const LIST: &[(char, Kind)] = &[('r', Kind::List)];
+
+/// How the drawn state treats the exclusive monitor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Monitor {
+    /// Open Access.
+    Open,
+    /// Set for the store-exclusive's own address and size (usually), or open: the oracles tag the monitor with both,
+    /// the M33 with neither (`FAILED_APPROACHES.md:199`).
+    Store {
+        /// The size in bytes.
+        size: u8,
+        /// The field of the offset in words, if any.
+        imm: Option<char>,
+    },
+    /// Set anywhere in the data window, or open: CLREX and the load-exclusives.
+    Anywhere,
+}
+
+/// The roles of an encoding's register fields in the drawn state.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Roles {
+    /// A base address: into the data window (SP stays in the stack window, the pc in the code window).
+    pub(crate) base: Option<char>,
+    /// A small index or offset.
+    pub(crate) index: Option<char>,
+    /// A branch target: into the code window, usually with the Thumb bit.
+    pub(crate) target: Option<char>,
+    /// A value written to SP: a multiple of 4 (Unicorn keeps SP\[1:0\], which the M33 and QEMU 11 ignore).
+    pub(crate) aligned: Option<char>,
+    /// The monitor.
+    pub(crate) monitor: Monitor,
+    /// UNPREDICTABLE unless the instruction's address is a multiple of 4 (LDRD (literal)): the pc is drawn so.
+    pub(crate) pc_aligned: fn(Fields) -> bool,
+    /// Changes the drawn registers after the other roles: a value whose bits the oracles keep and this ISA hasn't.
+    pub(crate) fix: fn(Fields, &mut [u32; 16]),
+}
+
+/// No change of the drawn registers.
+pub(crate) const fn unchanged(_: Fields, _: &mut [u32; 16]) {}
+
+/// No role: every register an operand.
+pub(crate) const PLAIN: Roles = Roles {
+    base: None,
+    index: None,
+    target: None,
+    aligned: None,
+    monitor: Monitor::Open,
+    pc_aligned: never,
+    fix: unchanged,
+};
+
+/// The rule of one encoding.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rule {
+    /// The instruction's name in the decode tables.
+    pub(crate) instruction: &'static str,
+    /// The encoding's name there.
+    pub(crate) encoding: &'static str,
+    /// Its bits and fields.
+    pub(crate) pattern: &'static str,
+    /// The kinds of the fields the letters don't give.
+    pub(crate) kinds: &'static [(char, Kind)],
+    /// UNPREDICTABLE wherever it stands.
+    pub(crate) unpredictable: fn(Fields) -> bool,
+    /// UNPREDICTABLE anywhere in an IT block.
+    pub(crate) in_it: fn(Fields) -> bool,
+    /// It writes the pc: UNPREDICTABLE in an IT block but as its last instruction.
+    pub(crate) writes_pc: fn(Fields) -> bool,
+    /// An instruction the oracles implement and the tables leave out: no case. TT and TTT, which need no Security
+    /// Extension [DDI0553 rB.z §C2.4.254]; BXNS, BLXNS, VLLDM, and VLSTM, the Security Extension's; AUTG and BXAUT,
+    /// PACBTI's.
+    pub(crate) foreign: fn(Fields) -> bool,
+    /// The roles of its registers.
+    pub(crate) roles: Roles,
+}
+
+/// The rule of the encoding `encoding` of `instruction` of `pattern`: no case, no pc write, no role.
+pub(crate) const fn r(
+    instruction: &'static str,
+    encoding: &'static str,
+    pattern: &'static str,
+) -> Rule {
+    Rule {
+        instruction,
+        encoding,
+        pattern,
+        kinds: &[],
+        unpredictable: never,
+        in_it: never,
+        writes_pc: never,
+        foreign: never,
+        roles: PLAIN,
+    }
+}
+
+impl Rule {
+    /// The rule, UNPREDICTABLE where `f` says.
+    pub(crate) const fn u(self, f: fn(Fields) -> bool) -> Self {
+        Self {
+            unpredictable: f,
+            ..self
+        }
+    }
+
+    /// The rule, UNPREDICTABLE in an IT block where `f` says.
+    pub(crate) const fn it(self, f: fn(Fields) -> bool) -> Self {
+        Self { in_it: f, ..self }
+    }
+
+    /// The rule, writing the pc where `f` says.
+    pub(crate) const fn pc(self, f: fn(Fields) -> bool) -> Self {
+        Self {
+            writes_pc: f,
+            ..self
+        }
+    }
+
+    /// The rule, another extension's where `f` says.
+    pub(crate) const fn foreign(self, f: fn(Fields) -> bool) -> Self {
+        Self { foreign: f, ..self }
+    }
+
+    /// The rule with these roles.
+    pub(crate) const fn roles(self, roles: Roles) -> Self {
+        Self { roles, ..self }
+    }
+
+    /// The rule with these kinds.
+    pub(crate) const fn kinds(self, kinds: &'static [(char, Kind)]) -> Self {
+        Self { kinds, ..self }
+    }
+
+    /// Its fields, each with its kind and width.
+    pub(crate) fn fields(&self) -> Vec<(char, Kind, Vec<u32>)> {
+        fields(self.pattern)
+            .into_iter()
+            .map(|(c, bits)| (c, Kind::of(c, self.kinds), bits))
+            .collect()
+    }
+}
+
+/// Never.
+pub(crate) const fn never(_: Fields) -> bool {
+    false
+}
+
+/// Always.
+pub(crate) const fn always(_: Fields) -> bool {
+    true
+}
+
+/// Whether the field `c` is `v`.
+pub(crate) fn is(f: Fields, c: char, v: u32) -> bool {
+    f.get(c) == v
+}
+
+/// Whether one of the register fields `names` is SP or the pc.
+pub(crate) fn bad(f: Fields, names: &str) -> bool {
+    names.chars().any(|c| matches!(f.get(c), 13 | 15))
+}
+
+/// Whether one of the register fields `names` is the pc.
+pub(crate) fn pc(f: Fields, names: &str) -> bool {
+    names.chars().any(|c| f.get(c) == 15)
+}
+
+/// Whether one of the register fields `names` is SP.
+pub(crate) fn sp(f: Fields, names: &str) -> bool {
+    names.chars().any(|c| f.get(c) == 13)
+}
+
+/// The registers of a list: the bits of `r`, and `P` (the pc) and `M` (LR) where the encoding has them.
+pub(crate) fn count(f: Fields) -> u32 {
+    f.get('r').count_ones() + f.get('P') + f.get('M')
+}
+
+/// The rule of the encoding `encoding` of the instruction `instruction`.
+pub(crate) fn rule(instruction: &str, encoding: &str) -> Option<&'static Rule> {
+    RULES
+        .iter()
+        .find(|r| r.instruction == instruction && r.encoding == encoding)
+}
+
+#[cfg(test)]
+mod tests;

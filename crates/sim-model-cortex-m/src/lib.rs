@@ -310,6 +310,7 @@ mod tests {
             (U::ConditionalBranchInItBlock, R::UndefinedFirst), // §C.7 p.123
             (U::NestedIt, R::UndefinedFirst),          // §C.7 p.123
             (U::UnshiftedMovInItBlock, R::UndefinedAfterCondition),
+            (U::BarrierInItBlock, R::UndefinedAfterCondition), // §C.7 names none
             (U::UnalignedPcLoad, R::Execute),
         ] {
             assert_eq!(unpredictable::m33(case), resolution, "{case:?}");

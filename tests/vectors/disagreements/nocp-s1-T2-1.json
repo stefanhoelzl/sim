@@ -1,0 +1,67 @@
+{
+  "id": "nocp-s1-T2-1",
+  "class": "NOCP",
+  "encoding": "T2",
+  "insn": "eeff ea44",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583656,
+      0,
+      269517766
+    ],
+    "xpsr": 16777216,
+    "msp": 271583656,
+    "psp": 271583676,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "no_cp"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271583656,
+          0,
+          269517770
+        ],
+        "xpsr": 16777216,
+        "msp": 271583656,
+        "psp": 271583676,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 12
+      }
+    }
+  }
+}
