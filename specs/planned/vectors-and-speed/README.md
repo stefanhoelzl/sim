@@ -367,4 +367,4 @@ and callgrind on a machine whose load was 20 to 48.
   conditional branches, at cap 48 (the human, 2026-11-30).
 - The spikes' cycle rounds (features 6, 9's comparison, 10) run without the calibrated idle clock and its clock check,
   with the check for other load and the A/A floor, once the other workspaces' heavy work ends; only `./x
-  bench-reference` needs a quiet machine, at the milestone's end (the human, 2026-11-30, over the line above).
+  bench-reference` needs a quiet machine, at the milestone's end (the human, 2026-11-30, over the earlier line on a quiet time).
