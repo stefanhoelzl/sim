@@ -293,3 +293,7 @@ start, but for the speed check.
   instructions from the last boundary with correct flags again, computing them (over deleting the liveness pass, +0.46 %
   instructions over all 20, aha-mont64 +2.21 %); `Armv8m::new`'s doc bounds cycles by `i32::MAX` (the human,
   2026-11-30).
+- Feature 9, from its measurements (a stub per boundary: compiling +30 % a block, code +48 %, whole runs +2.1 %): no
+  stubs; a patched jump goes to one stop routine that saves the host flags, Rust finishes the stop from the boundary's
+  record, and where liveness dropped the flags the missing instructions run as a block compiled for that stop; this
+  replaces the stub that runs them again (the human, 2026-11-30).

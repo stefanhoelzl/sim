@@ -27,21 +27,20 @@ the human accepts them, and `./x gate` passes.
   (it falls in the last instruction or the refill), the engine enters past the check without a patch. An exit that
   reaches Rust to be chained or filled stops there too when the budget is spent, before the target is compiled (else
   an unfetchable target would fault in place of the stop).
-- **The patched run:** the engine charges `max`, writes a 5-byte `jmp` to stub k at the first boundary whose cycles
-  reach the deadline, enters past the check, and restores the bytes at the exit. Stub k gives back `max - c_k` like
-  any exit.
-- **Stub k** stores the flags the tracker holds in EFLAGS at k, always the ITSTATE (`it_word` can be unknown after a
-  join, emitter.rs:584-596), and the pc. The ISA writes it, from a snapshot of the tracker taken as each instruction
-  begins (`Emitter::begin`, emitter.rs:189).
+- **The patched run:** the engine charges `max`, writes a 5-byte `jmp` to the one stop routine at the first boundary
+  k whose cycles reach the deadline, enters past the check, and restores the bytes on every return.
+- **The stop routine** (one per engine; the human, in place of a stub per boundary): saves the host flags as they
+  are in the context and leaves as any exit does. Rust finishes the stop from k's record: the pc, the ITSTATE, the
+  cycles (`max - c_k` given back), and, by a function the ISA provides, the guest flags from the saved host flags
+  and the tracker's places at k (each flag in its word, in EFLAGS, inverted, or constant: about 13 bits, a snapshot
+  taken as each instruction begins, `Emitter::begin`).
 - **Flags nobody computed** (the human): liveness drops the flags that a later instruction overwrites before an
-  access, an exit, or an IT-block instruction, so at 5.2 % of the compiled boundaries they are nowhere. There, with
-  j the earliest instruction whose flags are stale at k, the record's code offset is b_j, and stub k writes the
-  instructions j to k-1 again with every flag live, from the snapshot at j, then stores and leaves. The span holds
-  no access, pc write, or IT-block instruction but possibly its first, the last of an IT block (a CMPEQ), written
-  with its condition test, so the stub has no cold path and no exit; a run executes it once, since the patch leaves
-  the block before j. Normal runs keep their code. An invariant with an entry; the cap-1 test covers it.
-- **Boundary records** (code offset, cycles, stub) live in one store of the engine, reserved up front and cleared on a
-  flush, so compiling still allocates nothing.
+  access, an exit, or an IT-block instruction, so at 5.2 % of the compiled boundaries they are nowhere. There the
+  engine stops at j, the last boundary before k whose flags are right, and runs the instructions j to k-1 as a block
+  of their own, compiled for this stop and not kept: at a block's end every flag is live.
+- **Boundary records** (code offset, cycles, pc, ITSTATE, the flags' places, j) live in one store of the engine,
+  reserved up front and cleared on a flush, so compiling still allocates nothing; or they are rebuilt when a stop
+  needs them, if the author's measurement shows that is cheaper overall.
 - **The patch is safe without pads:** no jump lands inside (b_k, b_k + 5): an IT skip lands on the next boundary, a
   cold path returns inside its own instruction, and every jump to a label is a rel32 of 5 bytes or more. An invariant
   with an entry; its test compares the jump targets' offsets, recorded by a test seam, with the boundaries (no x86
@@ -56,7 +55,8 @@ exactness.
 ## Public API
 `Translator::run`'s doc says "at the first instruction boundary at or after its deadline"; the signatures stay.
 `Armv8m::new`'s doc names `i32::MAX` where its `RefillTooLarge` sentence says "a `u32`" (the human). Crate
-interface: `BlockOut` takes `max` and the boundary records, the ISA writes the stubs, `ExitReason` gains `Partial`.
+interface: `BlockOut` takes `max` and the boundary records, the ISA turns the saved host flags into its state, `ExitReason` gains
+`Partial` and the stop.
 
 ## Tests that decide "done"
 - A deadline at each boundary of blocks of the cap, an IT block, a block with a slow access or a fault, a NOP, and a
@@ -70,7 +70,7 @@ interface: `BlockOut` takes `max` and the boundary records, the ISA writes the s
   read checks each value (the human, 2026-11-30).
 
 ## Mechanisms
-Adds the entry charge, the give-back, `Partial`, the records, the stubs, and the patch; replaces the per-exit check,
+Adds the entry charge, the give-back, `Partial`, the records, the stop routine and its Rust half, the one-time block, and the patch; replaces the per-exit check,
 `Cold::Stop`, and `Cold::StopAt` (block.rs:326-330, 537-544). Texts that follow: translator.md:92-95 and :113-114,
 `ExitReason::Stop`'s doc (block.rs:181), memory-access/concept.md:166-167.
 
@@ -78,4 +78,4 @@ Adds the entry charge, the give-back, `Partial`, the records, the stubs, and the
 - A stop costs two writes of the arena and the `CPUID` of each entry after them (two-maps.md), no system call.
 - A run resumed inside a block compiles a block keyed there, up to one per instruction of a hot block. The report
   gives the blocks compiled per stop, a stop's measured cost (against compiling a block, the cut copy's cost), and the
-  compile cost with the stubs.
+  compile cost with the records.
