@@ -53,3 +53,5 @@ Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profil
 - The ISA tests' target `tests/l1/` becomes `tests/isa/` (the human, 2026-11-30).
 - The core vendor's validation suite and the QEMU golden outputs belong to firmware tests, not model tests
   (the human, 2026-11-30).
+- Other authors' tests whose names or comments the rename changes: the author drafts the edits uncommitted, the lead
+  commits them, and the diff read checks that only names and comments changed (the human, 2026-11-30).
