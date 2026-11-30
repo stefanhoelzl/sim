@@ -36,8 +36,8 @@ whole run and for the bench window the speed check counts (between BKPT #1 and #
 
 ## Public API (the human, 2026-11-30)
 - `sim_engine::__private::blocks(&Translator<I>) -> Vec<BlockInfo>`: each cached block's code range, guest pc, and a
-  copy of its code bytes, sorted by address (a block ends where the next one starts, the last at the arena's next
-  free byte), `#[doc(hidden)]` beside `stats` and `code_range`. The cache's `disallowed_types` reason ("never
+  copy of its code bytes, sorted by address (a block ends where the next one starts, the last at the last byte
+  written), `#[doc(hidden)]` beside `stats` and `code_range`. The cache's `disallowed_types` reason ("never
   iterated", cache.rs:3-8) becomes "iterated only by this function, sorted"; `__private`'s doc (lib.rs:61) and
   translator.md say it serves the profile too.
 - `sim_model_cortex_m::__private::translator(&CortexM) -> &Translator<Armv8m>`, `#[doc(hidden)]`, so the example runs

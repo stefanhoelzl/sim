@@ -84,3 +84,5 @@ a 150 s build timeout; the host's share in tools/gate/host.py.
   both stack pointers stored; the generator's own pc-write and UNPREDICTABLE rules; the FP, stack-limit, NOCP files
   and the disagreement records kept; the oracle tests edited as in feature 1; a cargo-deny rule for Unicorn (the
   human, 2026-11-30).
+- Feature 5: the flag stores around a clobbering scope get a share of their own in the report (the human,
+  2026-11-30).
