@@ -418,6 +418,14 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   per full write and loses 4 to 5 per NZ or NZC write (crc32 about +9 %); the operand record stores as many words as
   today and can't hold a partial update. Packed is an arm64 question. Source: spikes/flags.md:28-31, :195-211;
   decisions.md:252-254.
+- [jit] [jit-hot-path] **N, Z, C, V packed in one word by `lahf` and `seto`** in the direct translator adds host
+  instructions in every realistic case: +6.8 % of the bench window over all 20 benchmarks (+5.0 % with the bit holding
+  NOT C), best case +2.0 % (+0.2 %). Most stores follow a `cmp`, where C is inverted and needs a `cmc`; a logic
+  setter leaves C and V in their words, so the packed store must merge; a single-flag store (`Carry::Stored`) grows
+  from 1 instruction to 3; `lahf` and `seto` clobber rax, live at 2.5 M of 8.2 M all-four stores, and `lahf` needs a
+  mask for AF, PF, and its fixed bit. Even every all-four store one instruction shorter would gain at most 0.34 %
+  (2.34 % with NOT C). Source: specs/planned/vectors-and-speed/spikes/state-fields-bound.md (study branch
+  `study/state-fields-bound`, 93e3bc465); the human dropped it, 2026-11-30.
 
 ## Hot data layout
 - [jit-hot-path] **A third variant next to a `NonZeroU32` payload loses the niche.** In a hot key enum

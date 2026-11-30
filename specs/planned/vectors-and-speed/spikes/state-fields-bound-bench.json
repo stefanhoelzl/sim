@@ -1,0 +1,368 @@
+{
+ "sim": "3306308f341d",
+ "machine": {
+  "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+  "microcode": "0xa70410a",
+  "kernel": "7.2.11-200.fc44.x86_64",
+  "cmdline": "rhgb quiet rw",
+  "amd_pstate": "active",
+  "epp": {
+   "12": "balance_performance",
+   "14": "balance_performance"
+  },
+  "boost": "1",
+  "smt": "on",
+  "platform_profile": "balanced",
+  "ac_online": [
+   "1"
+  ],
+  "cpus": [
+   12,
+   14
+  ]
+ },
+ "perf": "perf version 6.8.12",
+ "idle_clock_hz": 4752924048.727074,
+ "others_max": 250.0,
+ "clock_drop": 12.0,
+ "runs": {
+  "coremark": {
+   "instructions": 4527384920,
+   "cpu_s": 0.3332,
+   "emu_instructions": 4527384920,
+   "emu_cycles": 1421125693,
+   "emu_cpu_s": 0.3332,
+   "clock_hz": 4265083112.244898,
+   "wall_s": 0.33357192389667034,
+   "quiet": {
+    "other": 119.91416883271835,
+    "siblings": 2.9978542208179584,
+    "foreign": 5.0363950909741675
+   },
+   "problem": null,
+   "cycles": 1306050440,
+   "rt": 24.470930150969696,
+   "rt_nominal": 27.300358510259585
+  },
+  "aha-mont64": {
+   "instructions": 8123164651,
+   "cpu_s": 1.72575,
+   "emu_instructions": 8123164651,
+   "emu_cycles": 7563482022,
+   "emu_cpu_s": 1.72575,
+   "clock_hz": 4382721727.944372,
+   "wall_s": 1.7262549670413136,
+   "quiet": {
+    "other": 123.38849362737407,
+    "siblings": 2.317154809903739,
+    "foreign": 1.40477510350415
+   },
+   "problem": null,
+   "cycles": 2373030099,
+   "rt": 8.591684543662806,
+   "rt_nominal": 9.320138357805474
+  },
+  "crc32": {
+   "instructions": 10659426583,
+   "cpu_s": 0.7503,
+   "emu_instructions": 10659426583,
+   "emu_cycles": 3257420959,
+   "emu_cpu_s": 0.7503,
+   "clock_hz": 4341491348.793816,
+   "wall_s": 0.750763026997447,
+   "quiet": {
+    "other": 158.50540812581153,
+    "siblings": 3.995934658633904,
+    "foreign": 7.951909970681498
+   },
+   "problem": null,
+   "cycles": 2821728032,
+   "rt": 23.49050175064091,
+   "rt_nominal": 25.73251045663384
+  },
+  "cubic": {
+   "instructions": 11172751816,
+   "cpu_s": 1.52991,
+   "emu_instructions": 11172751816,
+   "emu_cycles": 6601774723,
+   "emu_cpu_s": 1.52991,
+   "clock_hz": 4315139271.591139,
+   "wall_s": 1.5304729398339987,
+   "quiet": {
+    "other": 185.56355529605364,
+    "siblings": 23.522140812175813,
+    "foreign": 14.380522142643812
+   },
+   "problem": "not quiet: siblings 23.5 % of a CPU (limit 20.0) over 1.53 s",
+   "cycles": 2868654048
+  },
+  "edn": {
+   "instructions": 11156739174,
+   "cpu_s": 1.3229000000000002,
+   "emu_instructions": 11156739174,
+   "emu_cycles": 5744715769,
+   "emu_cpu_s": 1.3229000000000002,
+   "clock_hz": 4342517022.450676,
+   "wall_s": 1.323332492262125,
+   "quiet": {
+    "other": 153.4006012751857,
+    "siblings": 9.068015838927233,
+    "foreign": 8.848872122819813
+   },
+   "problem": null,
+   "cycles": 2853460845,
+   "rt": 13.4766813219889,
+   "rt_nominal": 14.75517155422992
+  },
+  "huffbench": {
+   "instructions": 7824813245,
+   "cpu_s": 0.64785,
+   "emu_instructions": 7824813245,
+   "emu_cycles": 2820556190,
+   "emu_cpu_s": 0.64785,
+   "clock_hz": 4353717974.839854,
+   "wall_s": 0.6483386042527854,
+   "quiet": {
+    "other": 155.7827951898733,
+    "siblings": 10.79682738939716,
+    "foreign": 8.043636405100855
+   },
+   "problem": null,
+   "cycles": 2552286032,
+   "rt": 24.604099764172677,
+   "rt_nominal": 26.88038467317992
+  },
+  "matmult-int": {
+   "instructions": 12010229634,
+   "cpu_s": 1.6917200000000001,
+   "emu_instructions": 12010229634,
+   "emu_cycles": 7327403496,
+   "emu_cpu_s": 1.6917200000000001,
+   "clock_hz": 4331333492.540136,
+   "wall_s": 1.6923629259690642,
+   "quiet": {
+    "other": 157.17668823765192,
+    "siblings": 15.954024745927075,
+    "foreign": 12.307052866969215
+   },
+   "problem": null,
+   "cycles": 3449337632,
+   "rt": 12.738615263422568,
+   "rt_nominal": 13.983841438735558
+  },
+  "minver": {
+   "instructions": 9973386349,
+   "cpu_s": 1.21069,
+   "emu_instructions": 9973386349,
+   "emu_cycles": 5169524457,
+   "emu_cpu_s": 1.21069,
+   "clock_hz": 4269899360.695141,
+   "wall_s": 1.211192256771028,
+   "quiet": {
+    "other": 203.10565777213804,
+    "siblings": 18.163920613768443,
+    "foreign": 15.63005368814774
+   },
+   "problem": null,
+   "cycles": 2752911049,
+   "rt": 14.205584588296027,
+   "rt_nominal": 15.8191256730118
+  },
+  "nbody": {
+   "instructions": 7109324873,
+   "cpu_s": 1.31217,
+   "emu_instructions": 7109324873,
+   "emu_cycles": 4798766526,
+   "emu_cpu_s": 1.31217,
+   "clock_hz": 3657122572.532522,
+   "wall_s": 1.3231763681396842,
+   "quiet": {
+    "other": 1018.7606372499055,
+    "siblings": 167.0223299942352,
+    "foreign": 82.96928712107298
+   },
+   "problem": "not quiet: other 1018.8 % of a CPU (limit 250.0) over 1.32 s",
+   "cycles": 1891732961
+  },
+  "nettle-aes": {
+   "instructions": 9504883696,
+   "cpu_s": 1.14411,
+   "emu_instructions": 9504883696,
+   "emu_cycles": 3988027272,
+   "emu_cpu_s": 1.14411,
+   "clock_hz": 3485702661.4573774,
+   "wall_s": 1.1585060320794582,
+   "quiet": {
+    "other": 1198.957935080249,
+    "siblings": 200.25791284277736,
+    "foreign": 100.6373698294249
+   },
+   "problem": "not quiet: other 1199.0 % of a CPU (limit 250.0) over 1.16 s",
+   "cycles": 2432289648
+  },
+  "nettle-sha256": {
+   "instructions": 6999633834,
+   "cpu_s": 1.00431,
+   "emu_instructions": 6999633834,
+   "emu_cycles": 3438561044,
+   "emu_cpu_s": 1.00431,
+   "clock_hz": 3423804446.8341446,
+   "wall_s": 1.0151142040267587,
+   "quiet": {
+    "other": 1168.3414489673878,
+    "siblings": 198.0072776074578,
+    "foreign": 96.11627894966196
+   },
+   "problem": "not quiet: other 1168.3 % of a CPU (limit 250.0) over 1.02 s",
+   "cycles": 2216730037
+  },
+  "nsichneu": {
+   "instructions": 9782798450,
+   "cpu_s": 1.60604,
+   "emu_instructions": 9782798450,
+   "emu_cycles": 5811779164,
+   "emu_cpu_s": 1.60604,
+   "clock_hz": 3618701379.791288,
+   "wall_s": 1.6137714958749712,
+   "quiet": {
+    "other": 857.6183205228871,
+    "siblings": 120.21528481317927,
+    "foreign": 62.831695973799626
+   },
+   "problem": "not quiet: other 857.6 % of a CPU (limit 250.0) over 1.61 s",
+   "cycles": 2773443042
+  },
+  "picojpeg": {
+   "instructions": 10302693420,
+   "cpu_s": 1.00671,
+   "emu_instructions": 10302693420,
+   "emu_cycles": 4095750413,
+   "emu_cpu_s": 1.00671,
+   "clock_hz": 4068451106.078215,
+   "wall_s": 1.0069182133302093,
+   "quiet": {
+    "other": 396.2585984817734,
+    "siblings": 61.57401780919787,
+    "foreign": 37.07252436773463
+   },
+   "problem": "not quiet: other 396.3 % of a CPU (limit 250.0) over 1.01 s",
+   "cycles": 2893662039
+  },
+  "qrduino": {
+   "instructions": 8411867604,
+   "cpu_s": 0.5942799999999999,
+   "emu_instructions": 8411867604,
+   "emu_cycles": 2525684568,
+   "emu_cpu_s": 0.5942799999999999,
+   "clock_hz": 4249990859.527496,
+   "wall_s": 0.5945059722289443,
+   "quiet": {
+    "other": 176.61723330773285,
+    "siblings": 15.138619997805671,
+    "foreign": 19.46490117940081
+   },
+   "problem": null,
+   "cycles": 2438457047,
+   "rt": 25.635329594100256,
+   "rt_nominal": 28.67985101770808
+  },
+  "sglib-combined": {
+   "instructions": 8959020950,
+   "cpu_s": 0.62006,
+   "emu_instructions": 8959020950,
+   "emu_cycles": 2569027274,
+   "emu_cpu_s": 0.62006,
+   "clock_hz": 4143191423.410638,
+   "wall_s": 0.6205866141244769,
+   "quiet": {
+    "other": 240.0954139338134,
+    "siblings": 22.559300638076426,
+    "foreign": 43.49755438744535
+   },
+   "problem": "not quiet: siblings 22.6 % of a CPU (limit 20.0) over 0.62 s",
+   "cycles": 2387523650
+  },
+  "slre": {
+   "instructions": 8810624952,
+   "cpu_s": 0.5933200000000001,
+   "emu_instructions": 8810624952,
+   "emu_cycles": 2472086083,
+   "emu_cpu_s": 0.5933200000000001,
+   "clock_hz": 4166530848.446032,
+   "wall_s": 0.593524363823235,
+   "quiet": {
+    "other": 160.06082612691725,
+    "siblings": 18.53335881469568,
+    "foreign": 11.234585143308237
+   },
+   "problem": "hot: 4.167 GHz, more than 12.0 % below the idle clock 4.753 GHz",
+   "cycles": 2185656040
+  },
+  "st": {
+   "instructions": 9345945090,
+   "cpu_s": 1.73509,
+   "emu_instructions": 9345945090,
+   "emu_cycles": 7354785100,
+   "emu_cpu_s": 1.73509,
+   "clock_hz": 4238849339.22736,
+   "wall_s": 1.735567107796669,
+   "quiet": {
+    "other": 162.48291335620183,
+    "siblings": 20.16631903357115,
+    "foreign": 10.077973891891219
+   },
+   "problem": "not quiet: siblings 20.2 % of a CPU (limit 20.0) over 1.74 s",
+   "cycles": 2455822248
+  },
+  "statemate": {
+   "instructions": 6141854933,
+   "cpu_s": 0.34132,
+   "emu_instructions": 6141854933,
+   "emu_cycles": 1440049071,
+   "emu_cpu_s": 0.34132,
+   "clock_hz": 4219058569.67069,
+   "wall_s": 0.3417029632255435,
+   "quiet": {
+    "other": 178.517620755125,
+    "siblings": 17.559110238209016,
+    "foreign": 14.246291439933572
+   },
+   "problem": null,
+   "cycles": 1900759233,
+   "rt": 34.76629261306314,
+   "rt_nominal": 39.209446275553894
+  },
+  "ud": {
+   "instructions": 9373505148,
+   "cpu_s": 0.76738,
+   "emu_instructions": 9373505148,
+   "emu_cycles": 3215954402,
+   "emu_cpu_s": 0.76738,
+   "clock_hz": 4190823844.7705183,
+   "wall_s": 0.7676639081910253,
+   "quiet": {
+    "other": 263.13598678359955,
+    "siblings": 19.539800998782145,
+    "foreign": 25.091709789236106
+   },
+   "problem": "not quiet: other 263.1 % of a CPU (limit 250.0) over 0.77 s",
+   "cycles": 2739325246
+  },
+  "wikisort": {
+   "instructions": 6644231186,
+   "cpu_s": 0.9230900000000001,
+   "emu_instructions": 6644231186,
+   "emu_cycles": 3831818200,
+   "emu_cpu_s": 0.9230900000000001,
+   "clock_hz": 4151077576.4010005,
+   "wall_s": 0.9232866102829576,
+   "quiet": {
+    "other": 242.611554749344,
+    "siblings": 44.40657921751386,
+    "foreign": 57.06895281829321
+   },
+   "problem": "not quiet: siblings 44.4 % of a CPU (limit 20.0) over 0.92 s",
+   "cycles": 1577475672
+  }
+ }
+}

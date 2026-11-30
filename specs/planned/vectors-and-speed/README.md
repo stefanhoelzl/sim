@@ -37,7 +37,7 @@ Done when:
 | 3 | [The rebuild's vector generator](vector-generator.md), every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | done |
 | 4 | [Vectors for every described instruction](last-vectors.md) | `A-vectors-hints` | |
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | done |
-| 6 | [Typed fields of the core state](state-fields.md), the packed flags measured | `A-state-field-types` | |
+| 6 | [Spike: the flag words read as bytes](state-fields.md), measured in cycles (the packed flags dropped by their bound) | `A-state-field-types` | |
 | 7 | Dropped: flags stored once before a conditional branch saves no executed instruction (each run takes one path, which stores once today too) | (the human, 2026-11-30) | dropped |
 | 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) | |
 | 9 | Early exits by patching: an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
@@ -227,3 +227,8 @@ instructions per benchmark, measured on `re-write` with features 11, 3, and 12, 
   results, before any code, and the human decides from the bounds whether the spike runs; narrow fields pay where
   `./x bench`'s cycles drop beyond the A/A noise floor, not by the speed check's instruction count (the human,
   2026-11-30).
+- Feature 6, from its bound (spikes/state-fields-bound.md): the packed flags are dropped, since they add host
+  instructions in every realistic case (+5 to +7 % of the bench window); the clobbering-scope stores stay as they
+  are. Feature 6 goes on as a spike of byte reads: the emitters read the flag words as bytes, no field's type changes,
+  measured in cycles by `./x bench` against an A/A noise floor, since 4.8 M byte stores are followed by a 4-byte read
+  of the same word, a possible store-forward stall (the human, 2026-11-30).
