@@ -363,3 +363,5 @@ and callgrind on a machine whose load was 20 to 48.
   the same code twice (a block goes on into a target only where no block starts yet, else chains to it) before the human
   decides on the spike (the human, 2026-11-30).
 - The mutation run stays at the milestone's end (the human, 2026-11-30).
+- Feature 10: the spike builds d3 (at most one other copy of the target's code), with B and BL alone and with
+  conditional branches, at cap 48 (the human, 2026-11-30).

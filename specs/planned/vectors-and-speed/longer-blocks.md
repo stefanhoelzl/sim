@@ -28,18 +28,25 @@ ELF. Then, forming the new blocks from today's actual heads with edges taken as 
 conditional branches and CBZ/CBNZ:** the block goes on in the guessed direction; the other is a cold side exit written
 from a tracker snapshot, storing the flags and giving back the budget.
 
-**The loop rule,** where the next instruction, by pc and ITSTATE, is already in the block: (a) end there with a chained
-exit; (c) copy the body until the cap ((b), jumping back inside the block, went with the bound, as did the cap of 96);
-(d), in the bound's extension, go on only into a target where no block starts yet. (a) is the base; it leaves
-CoreMark's three hottest blocks (25.3 %), loops to themselves, as they are.
+**The rule** (the human, from the bound and its extension): d3. Where the next instruction, by pc and ITSTATE, is
+already in the block, the block ends with a chained exit. It goes on across a direct branch only where no block
+starts at the target yet and at most one compiled block already holds the target; else it ends and chains. The spike
+builds two variants on it, cap 48: B and BL; and those with conditional branches and CBZ/CBNZ in the statically
+guessed direction. The model gives, over all 20, long runs -1.07 % and -3.68 %, one-window whole runs +0.01 % and
++2.15 % (spikes/longer-blocks-bound.md). The note's first rules (a) to (c), the cap of 96, and a rule without the
+copy count went with the bound.
 
 **Mechanism:** `Effects` gets a direct branch's kind and target; the refill is charged where the branch is inlined;
-a target that can't be fetched, isn't read-only code, or whose branch isn't emitted ends the block.
+a target that can't be fetched, isn't read-only code, or whose branch isn't emitted ends the block. The copies an
+instruction has are counted per (pc, ITSTATE) beside the cache and cleared with it; a block compiled for a stop counts
+nothing.
 
 ## What it must keep
 - **Feature 9:** only faults leave before the last instruction there; side exits end that. The engine restores a patch
   on every return (a chained side exit leaves with it armed), and `max` covers the side exits. Rule (b) also needs a
   charge and a `partial` at the loop head, and a back jump can land inside a patch; its flags are in words at the head.
+- The resume lookup finds a boundary only within 188 bytes after its block's start, so code inlined past a branch
+  isn't found and compiles again; the report counts how often, and what a lookup by range would take.
 - A fault's state and pc are exact in any inlined part. `b .` writes no code: boundaries share an offset.
 - Blocks span ranges of guest code: the report gives the 16-byte granules per block and those in several blocks, for
   memory-access feature 4 (concept.md:101).
