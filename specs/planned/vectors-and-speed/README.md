@@ -30,7 +30,7 @@ Done when:
 ## Features
 | # | Feature | Backlog item | Status |
 |---|---|---|---|
-| 1 | The test layers' names | (the human, 2026-11-30) | |
+| 1 | [The test layers' names](layer-names.md) | (the human, 2026-11-30) | |
 | 2 | The mutation run's job count from the machine | `A-mutants-jobs` | |
 | 3 | The rebuild's vector generator, every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | |
 | 4 | Vectors for every described instruction | `A-vectors-hints` | |
@@ -50,3 +50,4 @@ Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profil
   an exemption stays only where neither oracle can observe the effect, each agreed by the human (the human,
   2026-11-30).
 - No standing permissions: the human decides (2026-11-30).
+- The ISA tests' target `tests/l1/` becomes `tests/isa/` (the human, 2026-11-30).
