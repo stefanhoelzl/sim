@@ -1,6 +1,6 @@
 # Feature 9: early exits by patching
 
-Status: draft, for the human. Milestone: [vectors-and-speed](README.md). Backlog: `A-exact-event-stops`.
+Status: agreed by the human (2026-11-30). Milestone: [vectors-and-speed](README.md). Backlog: `A-exact-event-stops`.
 
 ## Goal
 Today every exit checks the budget (`mov ecx, cycles ; sub QWORD [r15 + budget], rcx ; js stop`, block.rs:404-411,
