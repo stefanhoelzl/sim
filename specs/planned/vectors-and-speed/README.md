@@ -41,7 +41,7 @@ Done when:
 | 7 | Dropped: flags stored once before a conditional branch saves no executed instruction (each run takes one path, which stores once today too) | (the human, 2026-11-30) | dropped |
 | 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) || done |
 | 9 | [Early exits by patching](early-exits.md): an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` | |
-| 10 | Spike: blocks across direct branches (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
+| 10 | [Spike: blocks across direct branches](longer-blocks.md) (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) || done |
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | |
@@ -143,6 +143,11 @@ Feature 8: one author, its design read; a spike, no gate and no diff read. The r
 benchmarks, memory operands -1.60 % instructions and -0.23 % cycles, one base pointer -1.42 % and -1.81 %, both
 -2.23 % and -1.83 %; the noise floor is a median of 0.23 % per benchmark. Without nsichneu (-13.2 % cycles with no
 instruction removed) one base pointer gives about -1.0 % cycles.
+
+Agents' time from feature 3's start, 2026-11-30 12:09 to 16:19 UTC (tools/session-timing.py), over features 3, 4, 8, 11,
+and 12, the reads of 5, 6, 7, 9, and 13, feature 6's bound and the start of its spike, and the clock fix; the features
+overlapped, so it isn't split: lead 4.2 h wall clock; 22 agents, 8.6 h, of them reviews 0.9 h (10 %; target under
+15 %), in tools 2.5 h (29 %; target under 25 %), feature 8's cycle runs and the gates among them.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the
