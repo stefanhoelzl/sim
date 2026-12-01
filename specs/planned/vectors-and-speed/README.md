@@ -50,7 +50,7 @@ Done when:
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
 | 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | done |
 | 15 | [One deterministic `./x bench`](bench-tools.md), which the gate runs against its committed numbers, and `./x bench-reference`, wall time of us and the competitors on a quiet machine; no perf but in `./x perf`; a faster forwarding count first (spike) | (the human, 2026-12-01) | done |
-| 16 | [An executed vector for every pair](pair-vectors.md): a pass in the generator, new vector files, `gen`'s classes in parallel | (the human, 2026-12-01) | in progress (design read) |
+| 16 | [An executed vector for every pair](pair-vectors.md): a pass in the generator, new vector files, `gen`'s classes in parallel | (the human, 2026-12-01) | in progress |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -451,3 +451,7 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
   appended vectors, the 10 msr-register vectors whose BASEPRI value has low bits, and the strex and stlex ones the
   alignment rule rejects, whose three overrides go; a test of ours keeps the translator's UNALIGNED there. So there
   is no `gen --missing` and no new file. Oracle disagreements are settled by DDI0553 where it decides (a study first).
+- Feature 16, from the study of the 366 disagreements at seed 1 (the human, 2026-12-01): rules state an outcome with a
+  condition (a store with PC as base, unaligned multiple and ordered accesses: 110 cases); words that DDI0553 calls
+  UNPREDICTABLE aren't drawn and SP writes that aren't a multiple of 4 are rejected; PLDW, YIELD, ISB in an IT block,
+  MSP and PSP, and FP words stay for the hardware. The M33 manual's choices for UNPREDICTABLE words aren't vectors.
