@@ -420,3 +420,6 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
   a quiet machine; no duet, no pairs, nothing in parallel: duet and parallel runs repeat no better and change the ratios
   (spikes/duet-bench; the human, 2026-12-01).
 - Feature 15's `./x bench-reference` shows each simulator's peak memory too (the human, 2026-12-01).
+- Feature 15, from its author's check of the note (the lead): `milestone-branch` in the root Cargo.toml's gate metadata,
+  set at a milestone's start, names the branch the gate measures against; `[accepted]` entries are judged only when new;
+  bench/reference/reference.json is deleted, the quiet-window run writes it anew.
