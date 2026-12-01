@@ -1,0 +1,65 @@
+
+1. difference between two conditions' medians, % per benchmark, all 16 rounds
+simb    seq   asis/fresh mean   1.0 worst   2.2 (n=4) | asis/load mean   1.1 worst   2.3 (n=4) | fresh/load mean   0.5 worst   0.9 (n=4)
+simb    pair  asis/fresh mean   3.4 worst  11.7 (n=4) | asis/load mean   2.4 worst   6.5 (n=4) | fresh/load mean   1.6 worst   5.0 (n=4)
+simb    four  asis/fresh mean   1.6 worst   5.3 (n=4) | asis/load mean   1.6 worst   4.7 (n=4) | fresh/load mean   2.4 worst   4.3 (n=4)
+f14     seq   asis/fresh mean   1.3 worst   1.8 (n=4) | asis/load mean  20.0 worst  55.5 (n=4) | fresh/load mean  20.2 worst  55.9 (n=4)
+f14     pair  asis/fresh mean   2.4 worst   7.1 (n=4) | asis/load mean  16.0 worst  36.3 (n=4) | fresh/load mean  15.8 worst  38.2 (n=4)
+qemu    seq   asis/fresh mean   2.4 worst   3.7 (n=4) | asis/load mean  14.8 worst  37.2 (n=4) | fresh/load mean  15.0 worst  39.1 (n=4)
+qemu    pair  asis/fresh mean   2.5 worst   3.4 (n=4) | asis/load mean  23.2 worst  46.1 (n=4) | fresh/load mean  22.0 worst  42.5 (n=4)
+qemu    four  asis/fresh mean   8.2 worst  23.8 (n=4) | asis/load mean  18.2 worst  38.6 (n=4) | fresh/load mean  27.0 worst  52.6 (n=4)
+renode  seq   asis/fresh mean   2.1 worst   3.7 (n=4) | asis/load mean   9.1 worst  17.4 (n=4) | fresh/load mean   9.0 worst  15.0 (n=4)
+renode  pair  asis/fresh mean   5.0 worst  14.7 (n=4) | asis/load mean  10.4 worst  25.5 (n=4) | fresh/load mean  15.0 worst  28.4 (n=4)
+renode  four  asis/fresh mean   5.6 worst  10.0 (n=4) | asis/load mean  11.3 worst  33.6 (n=4) | fresh/load mean  17.1 worst  47.0 (n=4)
+unicorn seq   asis/fresh mean   2.0 worst   4.2 (n=4) | asis/load mean   6.9 worst  18.6 (n=4) | fresh/load mean   6.1 worst  13.8 (n=4)
+unicorn pair  asis/fresh mean   2.5 worst   8.5 (n=4) | asis/load mean  18.1 worst  36.1 (n=4) | fresh/load mean  20.8 worst  37.8 (n=4)
+unicorn four  asis/fresh mean   7.1 worst  12.0 (n=4) | asis/load mean  15.7 worst  26.1 (n=4) | fresh/load mean  19.6 worst  35.9 (n=4)
+
+2. the same, today's number of rounds: rounds 0 to 2 alone
+simb    seq   asis/fresh mean   3.0 worst   5.5 (n=4) | asis/load mean   8.9 worst  32.5 (n=4) | fresh/load mean   7.2 worst  25.5 (n=4)
+simb    pair  asis/fresh mean   3.8 worst  12.2 (n=4) | asis/load mean   8.2 worst  17.0 (n=4) | fresh/load mean   4.2 worst   6.1 (n=4)
+simb    four  asis/fresh mean   8.9 worst  26.1 (n=4) | asis/load mean   6.8 worst  19.5 (n=4) | fresh/load mean  15.0 worst  50.8 (n=4)
+f14     seq   asis/fresh mean   2.0 worst   4.3 (n=4) | asis/load mean  24.3 worst  62.6 (n=4) | fresh/load mean  22.9 worst  55.9 (n=4)
+f14     pair  asis/fresh mean  11.5 worst  29.2 (n=4) | asis/load mean  20.8 worst  55.1 (n=4) | fresh/load mean  22.6 worst  59.2 (n=4)
+qemu    seq   asis/fresh mean   2.9 worst   6.8 (n=4) | asis/load mean  17.5 worst  59.6 (n=4) | fresh/load mean  15.5 worst  49.5 (n=4)
+qemu    pair  asis/fresh mean  11.4 worst  24.1 (n=4) | asis/load mean  18.9 worst  33.1 (n=4) | fresh/load mean  15.0 worst  30.6 (n=4)
+qemu    four  asis/fresh mean  23.5 worst  41.8 (n=4) | asis/load mean  13.1 worst  31.9 (n=4) | fresh/load mean  20.4 worst  54.3 (n=4)
+renode  seq   asis/fresh mean   3.3 worst   4.6 (n=4) | asis/load mean  24.1 worst  83.1 (n=4) | fresh/load mean  23.0 worst  75.1 (n=4)
+renode  pair  asis/fresh mean   7.5 worst  18.2 (n=4) | asis/load mean  19.2 worst  61.3 (n=4) | fresh/load mean  20.2 worst  48.9 (n=4)
+renode  four  asis/fresh mean   6.6 worst  18.6 (n=4) | asis/load mean  17.0 worst  47.4 (n=4) | fresh/load mean  21.1 worst  45.8 (n=4)
+unicorn seq   asis/fresh mean   8.5 worst  26.0 (n=4) | asis/load mean   4.8 worst   6.5 (n=4) | fresh/load mean  13.1 worst  30.0 (n=4)
+unicorn pair  asis/fresh mean   6.3 worst  11.8 (n=4) | asis/load mean  18.7 worst  37.3 (n=4) | fresh/load mean  25.3 worst  50.1 (n=4)
+unicorn four  asis/fresh mean  20.3 worst  36.7 (n=4) | asis/load mean  21.5 worst  26.6 (n=4) | fresh/load mean  29.0 worst  65.9 (n=4)
+
+runs kept with both siblings under 15 % busy: {'asis': '379/896', 'load': '60/896', 'fresh': '403/896'}
+
+3. sibling under 15 % busy only (at least 5 runs)
+simb    seq   asis/fresh mean   0.8 worst   1.4 (n=4) | asis/load none | fresh/load none
+simb    pair  asis/fresh mean   1.1 worst   2.0 (n=2) | asis/load none | fresh/load none
+f14     seq   asis/fresh mean   3.0 worst   4.6 (n=4) | asis/load none | fresh/load none
+f14     pair  asis/fresh mean   2.4 worst   4.4 (n=4) | asis/load none | fresh/load none
+qemu    seq   asis/fresh mean   3.5 worst   4.9 (n=4) | asis/load none | fresh/load none
+qemu    pair  asis/fresh mean   0.9 worst   1.2 (n=3) | asis/load none | fresh/load none
+renode  seq   asis/fresh mean   2.1 worst   4.0 (n=4) | asis/load none | fresh/load none
+renode  pair  asis/fresh mean   0.9 worst   1.8 (n=4) | asis/load none | fresh/load none
+renode  four  asis/fresh mean   1.3 worst   2.0 (n=3) | asis/load none | fresh/load none
+unicorn seq   asis/fresh mean   1.6 worst   2.4 (n=4) | asis/load none | fresh/load none
+unicorn pair  asis/fresh mean   0.3 worst   0.6 (n=2) | asis/load none | fresh/load none
+
+4. time per iteration against the sibling's share, all conditions: median over busy > .8 / under .1 (n)
+sim      aha-mont64 1.36 (91/114), coremark 1.88 (101/110), nsichneu 1.69 (94/102), st 1.30 (97/114)
+simb     aha-mont64 1.33 (32/35), coremark 1.87 (36/31), nsichneu 1.69 (28/42), st 1.28 (33/36)
+f14      aha-mont64 2.08 (34/31), coremark 2.10 (25/36), nsichneu 1.65 (29/40), st 1.92 (31/41)
+qemu     aha-mont64 1.91 (26/34), coremark 1.96 (25/39), nsichneu 1.84 (22/46), st 2.08 (28/41)
+renode   aha-mont64 1.77 (10/59), coremark 1.69 (11/66), nsichneu 1.41 (8/61), st 1.76 (12/50)
+unicorn  aha-mont64 1.74 (32/31), coremark 1.86 (31/45), nsichneu 1.54 (19/44), st 1.88 (21/42)
+
+5. A/A pairs: simb/sim median by simb's CPU, asis and fresh
+aha-mont64 {8: '1.000 (0.91..1.01)', 10: '1.035 (0.98..1.12)'}
+coremark {8: '0.999 (0.61..1.08)', 10: '1.096 (0.98..1.66)'}
+nsichneu {8: '0.938 (0.69..1.16)', 10: '1.212 (0.89..1.48)'}
+st {8: '0.997 (0.95..1.01)', 10: '1.031 (0.94..1.08)'}
+
+6. ratio's absolute deviation from the cell's median (%), by overlap of the run that ends last
+pair {'<.6': '9.0 (n=99)', '<.8': '12.4 (n=303)', '<.95': '6.1 (n=334)', '>=.95': '2.5 (n=224)'}
+four {'<.6': '14.4 (n=31)', '<.8': '7.8 (n=445)', '<.95': '6.1 (n=228)', '>=.95': '2.6 (n=64)'}

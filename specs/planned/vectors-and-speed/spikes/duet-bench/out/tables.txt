@@ -1,0 +1,121 @@
+asis: 832 groups, rounds 16, load1 4.5..10.1 (median 6.3), busy CPUs 2.8..7.8, SMT sibling busy median 0.10, span 26 min
+   mean seconds per group: {'seq': 1.39, 'pair': 1.8, 'four': 3.25}
+load: 832 groups, rounds 16, load1 6.1..14.7 (median 10.1), busy CPUs 5.0..10.8, SMT sibling busy median 0.99, span 35 min
+   mean seconds per group: {'seq': 1.95, 'pair': 2.42, 'four': 4.27}
+fresh: 832 groups, rounds 16, load1 3.3..12.8 (median 6.0), busy CPUs 1.2..5.3, SMT sibling busy median 0.10, span 25 min
+   mean seconds per group: {'seq': 1.38, 'pair': 1.76, 'four': 3.23}
+
+ratio (IQR %) per benchmark, condition, design
+simb    aha-mont64   seq/asis 0.992 (3.6)  seq/load 1.005 (3.0)  seq/fresh 0.997 (3.4)  pair/asis 1.003 (4.4)  pair/load 1.000 (11.7)  pair/fresh 1.001 (1.9)  fourAA/asis 1.002 (2.8)  fourAA/load 1.002 (10.0)  fourAA/fresh 0.995 (5.1)
+simb    coremark     seq/asis 1.003 (3.6)  seq/load 1.004 (1.3)  seq/fresh 0.995 (9.3)  pair/asis 1.021 (8.3)  pair/load 0.997 (26.7)  pair/fresh 1.009 (12.9)  fourAA/asis 1.007 (25.2)  fourAA/load 0.962 (18.5)  fourAA/fresh 1.003 (9.9)
+simb    nsichneu     seq/asis 0.989 (4.7)  seq/load 1.012 (15.4)  seq/fresh 1.010 (4.6)  pair/asis 1.096 (29.2)  pair/load 1.029 (6.8)  pair/fresh 0.981 (14.1)  fourAA/asis 0.994 (13.5)  fourAA/load 1.008 (12.3)  fourAA/fresh 1.047 (30.7)
+simb    st           seq/asis 1.005 (3.2)  seq/load 1.000 (1.9)  seq/fresh 0.999 (3.2)  pair/asis 1.002 (1.9)  pair/load 1.005 (4.3)  pair/fresh 1.007 (4.8)  fourAA/asis 0.998 (5.9)  fourAA/load 1.003 (8.0)  fourAA/fresh 0.997 (2.1)
+f14     aha-mont64   seq/asis 0.410 (17.1)  seq/load 0.637 (40.3)  seq/fresh 0.408 (14.2)  pair/asis 0.424 (28.2)  pair/load 0.578 (41.8)  pair/fresh 0.418 (11.1)
+f14     coremark     seq/asis 0.875 (8.2)  seq/load 0.929 (9.7)  seq/fresh 0.890 (10.7)  pair/asis 0.880 (11.2)  pair/load 0.896 (41.3)  pair/fresh 0.887 (4.9)
+f14     nsichneu     seq/asis 0.994 (4.9)  seq/load 1.001 (6.8)  seq/fresh 1.007 (8.1)  pair/asis 1.052 (27.9)  pair/load 1.007 (13.5)  pair/fresh 0.982 (14.6)
+f14     st           seq/asis 0.398 (11.6)  seq/load 0.469 (42.5)  seq/fresh 0.391 (6.3)  pair/asis 0.385 (12.7)  pair/load 0.468 (38.3)  pair/fresh 0.386 (11.1)
+qemu    aha-mont64   seq/asis 0.331 (9.7)  seq/load 0.373 (45.5)  seq/fresh 0.343 (12.6)  pair/asis 0.313 (32.9)  pair/load 0.392 (35.0)  pair/fresh 0.324 (18.4)  four/asis 0.381 (39.0)  four/load 0.470 (20.2)  four/fresh 0.308 (27.9)
+qemu    coremark     seq/asis 1.938 (9.2)  seq/load 2.090 (42.4)  seq/fresh 1.952 (6.9)  pair/asis 1.844 (6.8)  pair/load 1.671 (51.2)  pair/fresh 1.833 (3.6)  four/asis 1.848 (16.1)  four/load 1.848 (19.3)  four/fresh 1.854 (26.0)
+qemu    nsichneu     seq/asis 4.022 (11.7)  seq/load 3.978 (13.2)  seq/fresh 4.172 (9.7)  pair/asis 3.985 (15.7)  pair/load 4.428 (16.5)  pair/fresh 3.857 (5.4)  four/asis 4.069 (9.7)  four/load 4.509 (5.8)  four/fresh 3.799 (25.3)
+qemu    st           seq/asis 0.776 (14.0)  seq/load 1.065 (33.1)  seq/fresh 0.765 (14.5)  pair/asis 0.690 (5.0)  pair/load 1.007 (30.3)  pair/fresh 0.707 (5.8)  four/asis 0.712 (17.3)  four/load 0.986 (19.5)  four/fresh 0.722 (10.8)
+renode  aha-mont64   seq/asis 2.574 (5.0)  seq/load 2.452 (14.7)  seq/fresh 2.582 (7.8)  pair/asis 2.443 (2.7)  pair/load 2.431 (23.1)  pair/fresh 2.389 (5.1)  four/asis 2.348 (4.8)  four/load 2.263 (43.9)  four/fresh 2.363 (5.0)
+renode  coremark     seq/asis 7.367 (9.2)  seq/load 6.273 (33.5)  seq/fresh 7.174 (9.5)  pair/asis 6.823 (29.4)  pair/load 5.438 (28.0)  pair/fresh 6.985 (11.5)  four/asis 6.035 (40.9)  four/load 4.516 (39.0)  four/fresh 6.638 (23.8)
+renode  nsichneu     seq/asis 13.308 (8.4)  seq/load 11.993 (22.4)  seq/fresh 13.796 (8.3)  pair/asis 11.342 (27.9)  pair/load 11.218 (9.0)  pair/fresh 13.006 (23.1)  four/asis 11.976 (19.8)  four/load 11.248 (8.6)  four/fresh 13.097 (21.2)
+renode  st           seq/asis 3.573 (5.8)  seq/load 3.475 (16.6)  seq/fresh 3.520 (7.5)  pair/asis 3.359 (4.8)  pair/load 3.846 (24.3)  pair/fresh 3.377 (8.4)  four/asis 3.332 (4.0)  four/load 3.382 (18.7)  four/fresh 3.407 (3.8)
+unicorn aha-mont64   seq/asis 0.782 (13.7)  seq/load 0.928 (38.1)  seq/fresh 0.815 (13.9)  pair/asis 0.759 (18.5)  pair/load 1.033 (35.0)  pair/fresh 0.750 (18.2)  four/asis 0.923 (37.7)  four/load 1.100 (12.7)  four/fresh 0.824 (32.8)
+unicorn coremark     seq/asis 6.940 (7.2)  seq/load 6.699 (18.6)  seq/fresh 6.870 (4.1)  pair/asis 6.481 (14.1)  pair/load 6.277 (26.9)  pair/fresh 6.493 (2.7)  four/asis 7.030 (51.3)  four/load 6.461 (12.3)  four/fresh 6.583 (15.6)
+unicorn nsichneu     seq/asis 4.102 (12.0)  seq/load 3.903 (18.0)  seq/fresh 4.145 (28.8)  pair/asis 3.516 (28.8)  pair/load 3.270 (29.1)  pair/fresh 3.814 (25.4)  four/asis 3.151 (36.3)  four/load 3.424 (5.9)  four/fresh 3.202 (16.2)
+unicorn st           seq/asis 2.068 (4.6)  seq/load 2.062 (39.2)  seq/fresh 2.028 (8.4)  pair/asis 1.932 (4.0)  pair/load 2.423 (40.2)  pair/fresh 1.933 (9.5)  four/asis 2.249 (30.7)  four/load 2.835 (10.2)  four/fresh 2.086 (25.8)
+
+repeatability per benchmark: median over conditions, spread max/min-1 % between the conditions' medians
+simb    seq     per benchmark: aha-mont64 1.3, coremark 0.9, nsichneu 2.3, st 0.6 | worst 2.3, mean 1.3 | geomean asis 0.997 load 1.005 fresh 1.000 moves 0.8 %
+simb    pair    per benchmark: aha-mont64 0.3, coremark 2.5, nsichneu 11.7, st 0.5 | worst 11.7, mean 3.7 | geomean asis 1.030 load 1.008 fresh 0.999 moves 3.1 %
+simb    fourAA  per benchmark: aha-mont64 0.7, coremark 4.7, nsichneu 5.3, st 0.6 | worst 5.3, mean 2.8 | geomean asis 1.000 load 0.994 fresh 1.010 moves 1.7 %
+f14     seq     per benchmark: aha-mont64 55.9, coremark 6.2, nsichneu 1.4, st 19.8 | worst 55.9, mean 20.8 | geomean asis 0.614 load 0.726 fresh 0.615 moves 18.3 %
+f14     pair    per benchmark: aha-mont64 38.2, coremark 1.8, nsichneu 7.1, st 21.4 | worst 38.2, mean 17.1 | geomean asis 0.624 load 0.703 fresh 0.612 moves 14.8 %
+qemu    seq     per benchmark: aha-mont64 12.8, coremark 7.9, nsichneu 4.9, st 39.1 | worst 39.1, mean 16.2 | geomean asis 1.189 load 1.348 fresh 1.209 moves 13.4 %
+qemu    pair    per benchmark: aha-mont64 25.3, coremark 10.4, nsichneu 14.8, st 46.1 | worst 46.1, mean 24.1 | geomean asis 1.122 load 1.308 fresh 1.128 moves 16.5 %
+qemu    four    per benchmark: aha-mont64 52.6, coremark 0.3, nsichneu 18.7, st 38.6 | worst 52.6, mean 27.5 | geomean asis 1.195 load 1.402 fresh 1.119 moves 25.3 %
+renode  seq     per benchmark: aha-mont64 5.3, coremark 17.4, nsichneu 15.0, st 2.8 | worst 17.4, mean 10.2 | geomean asis 5.480 load 5.032 fresh 5.477 moves 8.9 %
+renode  pair    per benchmark: aha-mont64 2.3, coremark 28.4, nsichneu 15.9, st 14.5 | worst 28.4, mean 15.3 | geomean asis 5.020 load 4.887 fresh 5.203 moves 6.5 %
+renode  four    per benchmark: aha-mont64 4.4, coremark 47.0, nsichneu 16.4, st 2.2 | worst 47.0, mean 17.5 | geomean asis 4.877 load 4.440 fresh 5.143 moves 15.8 %
+unicorn seq     per benchmark: aha-mont64 18.6, coremark 3.6, nsichneu 6.2, st 1.9 | worst 18.6, mean 7.6 | geomean asis 2.605 load 2.659 fresh 2.619 moves 2.1 %
+unicorn pair    per benchmark: aha-mont64 37.8, coremark 3.4, nsichneu 16.7, st 25.4 | worst 37.8, mean 20.8 | geomean asis 2.404 load 2.678 fresh 2.448 moves 11.4 %
+unicorn four    per benchmark: aha-mont64 33.5, coremark 8.8, nsichneu 8.7, st 35.9 | worst 35.9, mean 21.7 | geomean asis 2.604 load 2.882 fresh 2.453 moves 17.5 %
+
+within-condition spread (IQR %, all benchmarks' median)
+simb    seq     asis 3.8  load 5.4  fresh 5.1
+simb    pair    asis 10.9  load 12.4  fresh 8.4
+simb    fourAA  asis 11.9  load 12.2  fresh 12.0
+f14     seq     asis 10.5  load 24.8  fresh 9.8
+f14     pair    asis 20.0  load 33.7  fresh 10.4
+qemu    seq     asis 11.1  load 33.6  fresh 10.9
+qemu    pair    asis 15.1  load 33.2  fresh 8.3
+qemu    four    asis 20.5  load 16.2  fresh 22.5
+renode  seq     asis 7.1  load 21.8  fresh 8.3
+renode  pair    asis 16.2  load 21.1  fresh 12.0
+renode  four    asis 17.4  load 27.6  fresh 13.4
+unicorn seq     asis 9.4  load 28.5  fresh 13.8
+unicorn pair    asis 16.3  load 32.8  fresh 13.9
+unicorn four    asis 39.0  load 10.3  fresh 22.6
+
+pair against four (median ratio four/pair - 1, %)
+qemu    asis       aha-mont64 +21.8, coremark +0.2, nsichneu +2.1, st +3.2
+qemu    load       aha-mont64 +19.8, coremark +10.6, nsichneu +1.8, st -2.1
+qemu    fresh      aha-mont64 -4.9, coremark +1.1, nsichneu -1.5, st +2.2
+renode  asis       aha-mont64 -3.9, coremark -11.6, nsichneu +5.6, st -0.8
+renode  load       aha-mont64 -6.9, coremark -17.0, nsichneu +0.3, st -12.1
+renode  fresh      aha-mont64 -1.1, coremark -5.0, nsichneu +0.7, st +0.9
+unicorn asis       aha-mont64 +21.6, coremark +8.5, nsichneu -10.4, st +16.4
+unicorn load       aha-mont64 +6.5, coremark +2.9, nsichneu +4.7, st +17.0
+unicorn fresh      aha-mont64 +9.9, coremark +1.4, nsichneu -16.1, st +7.9
+
+overlap of each run with the first end (median over simulators of 1st-end / window), and CPU share
+asis    pair sim      overlap median 0.95 min 0.35; CPU share median 0.99 min 0.98
+asis    pair simb     overlap median 1.00 min 0.63; CPU share median 0.99 min 0.98
+asis    pair f14      overlap median 1.00 min 0.71; CPU share median 0.99 min 0.97
+asis    pair qemu     overlap median 1.00 min 0.41; CPU share median 1.00 min 0.98
+asis    pair renode   overlap median 1.00 min 0.68; CPU share median 0.99 min 0.98
+asis    pair unicorn  overlap median 1.00 min 0.65; CPU share median 0.99 min 0.98
+asis    four sim      overlap median 0.79 min 0.60; CPU share median 0.99 min 0.98
+asis    four simb     overlap median 0.79 min 0.55; CPU share median 0.99 min 0.97
+asis    four qemu     overlap median 0.92 min 0.41; CPU share median 0.99 min 0.96
+asis    four renode   overlap median 0.84 min 0.59; CPU share median 0.99 min 0.97
+asis    four unicorn  overlap median 0.91 min 0.58; CPU share median 0.99 min 0.91
+load    pair sim      overlap median 1.00 min 0.35; CPU share median 0.99 min 0.94
+load    pair simb     overlap median 1.00 min 0.57; CPU share median 0.99 min 0.96
+load    pair f14      overlap median 1.00 min 0.63; CPU share median 0.99 min 0.94
+load    pair qemu     overlap median 0.93 min 0.36; CPU share median 1.00 min 0.97
+load    pair renode   overlap median 1.00 min 0.65; CPU share median 0.99 min 0.97
+load    pair unicorn  overlap median 0.99 min 0.59; CPU share median 0.99 min 0.97
+load    four sim      overlap median 0.91 min 0.65; CPU share median 0.99 min 0.92
+load    four simb     overlap median 0.92 min 0.60; CPU share median 0.99 min 0.92
+load    four qemu     overlap median 0.81 min 0.40; CPU share median 0.99 min 0.95
+load    four renode   overlap median 0.92 min 0.71; CPU share median 0.99 min 0.92
+load    four unicorn  overlap median 0.87 min 0.57; CPU share median 0.99 min 0.89
+fresh   pair sim      overlap median 0.96 min 0.34; CPU share median 0.99 min 0.98
+fresh   pair simb     overlap median 1.00 min 0.60; CPU share median 0.99 min 0.98
+fresh   pair f14      overlap median 1.00 min 0.69; CPU share median 0.99 min 0.98
+fresh   pair qemu     overlap median 1.00 min 0.58; CPU share median 0.99 min 0.98
+fresh   pair renode   overlap median 1.00 min 0.63; CPU share median 0.99 min 0.98
+fresh   pair unicorn  overlap median 1.00 min 0.51; CPU share median 0.99 min 0.97
+fresh   four sim      overlap median 0.80 min 0.63; CPU share median 0.99 min 0.98
+fresh   four simb     overlap median 0.78 min 0.64; CPU share median 0.99 min 0.97
+fresh   four qemu     overlap median 0.97 min 0.45; CPU share median 0.99 min 0.97
+fresh   four renode   overlap median 0.82 min 0.61; CPU share median 1.00 min 0.95
+fresh   four unicorn  overlap median 0.92 min 0.58; CPU share median 0.99 min 0.97
+
+start ratio (rival / sim, median, IQR %)
+simb    seq   asis 1.01 (17)  load 0.99 (11)  fresh 0.98 (13)
+simb    pair  asis 0.88 (16)  load 0.90 (13)  fresh 0.88 (18)
+f14     seq   asis 1.02 (24)  load 0.97 (18)  fresh 0.97 (22)
+f14     pair  asis 0.88 (22)  load 0.88 (11)  fresh 0.91 (18)
+qemu    seq   asis 13.09 (21)  load 15.30 (28)  fresh 13.25 (24)
+qemu    pair  asis 13.05 (36)  load 15.04 (28)  fresh 12.79 (33)
+qemu    four  asis 15.35 (28)  load 16.66 (22)  fresh 14.35 (33)
+renode  seq   asis 786.78 (18)  load 866.96 (32)  fresh 753.79 (20)
+renode  pair  asis 830.36 (27)  load 926.78 (26)  fresh 839.68 (21)
+renode  four  asis 819.88 (18)  load 949.36 (27)  fresh 798.37 (23)
+unicorn seq   asis 1.44 (34)  load 1.59 (31)  fresh 1.51 (36)
+unicorn pair  asis 1.43 (35)  load 1.61 (24)  fresh 1.49 (28)
+unicorn four  asis 1.49 (32)  load 1.69 (37)  fresh 1.57 (27)
