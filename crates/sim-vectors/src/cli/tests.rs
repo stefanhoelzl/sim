@@ -416,3 +416,23 @@ fn a_failed_write_of_the_output_is_a_host_error() {
     let check = |_| format!("check --root {r}");
     assert_eq!(with_failed_writes(&check, &mut drifted, 7), [2; 7]);
 }
+
+#[test]
+fn check_counts_the_vectors_of_every_file() {
+    let root = scratch("count");
+    let r = root.display();
+    let (code, out) = cli(
+        &format!("gen --class adr,sdiv --random 1 --root {r}"),
+        &mut agree,
+    );
+    assert_eq!(code, 0, "{out}");
+    let vectors = |slug: &str| {
+        let text = std::fs::read_to_string(root.join(format!("thumb/{slug}.json"))).unwrap();
+        VectorFile::parse(&text).unwrap().tests.len()
+    };
+    let total = vectors("adr") + vectors("sdiv");
+    assert_ne!(total, 0);
+    let (_, out) = cli(&format!("check --root {r}"), &mut agree);
+    let last = format!("OK check: {total} vectors, 0 failures");
+    assert_eq!(out.lines().last(), Some(last.as_str()), "{out}");
+}

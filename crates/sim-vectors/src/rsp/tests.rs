@@ -145,3 +145,10 @@ fn the_stub_answers_a_packet_written_in_parts_once_it_is_whole() {
     stub.write_all(b"67").unwrap();
     assert_eq!(state.borrow().log, ["g"]);
 }
+
+#[test]
+fn a_g_reply_of_fewer_registers_than_asked_for_is_a_protocol_error() {
+    let read = |bytes: usize| rsp(move |_| frame(&"00".repeat(bytes))).0.read_regs(17);
+    assert!(matches!(read(64), Err(OracleError::Protocol(_))));
+    assert_eq!(read(68), Ok(vec![0; 17]));
+}

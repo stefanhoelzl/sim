@@ -412,3 +412,126 @@ fn a_rule_sets_no_outcome_where_the_oracles_agree_or_neither_gives_it() {
     assert_eq!(plain.file.tests.len(), 0);
     assert_ne!(plain.disagreements.len(), 0);
 }
+
+/// A load of the pc from such an address is UNPREDICTABLE [DDI0553 rB.z §C2.4.78 p.670].
+#[test]
+fn only_a_word_read_is_an_unaligned_word() {
+    for (addr, size, write, unaligned) in [
+        (0x100, 4, false, false),
+        (0x101, 4, false, true),
+        (0x102, 4, false, true),
+        (0x102, 2, false, false),
+        (0x103, 1, false, false),
+    ] {
+        let access = Access { addr, size, write };
+        assert_eq!(unaligned_word(&[access]), unaligned, "{access:?}");
+    }
+    assert!(!unaligned_word(&[]));
+}
+
+/// tests/vectors/README.md: ±4 KiB around the pc and R13, ±9 KiB around the data window's middle.
+#[test]
+fn the_windows_have_their_reach_and_the_instruction_at_the_pc() {
+    let mut rng = Rng::new(1);
+    let case = draw_row(&mut rng, class("ADR"), 1, Position::Outside, None).unwrap();
+    let mut state = case.state;
+    state.regs[15] = layout::CODE + 0x5002;
+    state.regs[13] = layout::STACK + 0x804;
+    let windows = windows(&mut rng, &state, Insn::Wide(0x1234, 0x5678));
+    let data = layout::DATA + layout::DATA_SIZE / 2;
+    for (at, reach) in [
+        (state.regs[15], 0x1000),
+        (state.regs[13], 0x1000),
+        (data, 0x2400),
+    ] {
+        for addr in [at - reach, at, at + reach - 4] {
+            assert!(windows.iter().any(|b| b.contains(addr, 4)), "{addr:#x}");
+        }
+    }
+    let pc = state.regs[15];
+    let code = windows.iter().find(|b| b.contains(pc, 4)).unwrap();
+    let at = (pc - code.addr) as usize;
+    assert_eq!(code.data[at..at + 4], [0x34, 0x12, 0x78, 0x56]);
+}
+
+#[test]
+fn primask_and_faultmask_take_their_four_pairs() {
+    let g = generate(class("ADD (register)"), &config(8, 2), &mut agreeing()).unwrap();
+    let masks: std::collections::BTreeSet<_> = g
+        .file
+        .tests
+        .iter()
+        .map(|v| (v.initial.primask, v.initial.faultmask))
+        .collect();
+    assert_eq!(masks.len(), 4, "{masks:?}");
+}
+
+#[test]
+fn every_seed_gives_vectors_of_its_own() {
+    let runs = [0, 1, 2, 4, 8, 16].map(|seed| {
+        let g = generate(class("CLREX"), &config(1, seed), &mut agreeing()).unwrap();
+        g.file.tests
+    });
+    for (k, run) in runs.iter().enumerate() {
+        assert!(!runs[..k].contains(run), "{k}");
+    }
+}
+
+#[test]
+fn every_case_tried_is_a_vector_a_rejected_one_or_a_disagreement() {
+    let mut unaligned = Toy::new("a", true);
+    unaligned.read_at = Some(layout::DATA + 0x8002);
+    let mut quirky = Toy::new("b", false);
+    quirky.quirk = true;
+    let mut oracles = [unaligned.boxed(), quirky.boxed()];
+    let g = generate(class("LDR (immediate)"), &config(4, 3), &mut oracles).unwrap();
+    let disagreements: usize = g.counts.values().sum();
+    assert!(g.rejected > 0 && disagreements > 0);
+    assert_eq!(g.attempts, g.file.tests.len() + g.rejected + disagreements);
+}
+
+/// The address the exclusive access of `v` accesses.
+fn exclusive_address(v: &Vector) -> u32 {
+    let w = v.insn.word();
+    let offset = if v.name.starts_with("strex/") {
+        (w & 0xFF) * 4
+    } else {
+        0
+    };
+    v.initial.regs[(w >> 16 & 15) as usize].wrapping_add(offset)
+}
+
+/// DDI0553 rB.z §E2.1.125 p.1976: an unaligned store-exclusive raises UNALIGNED, whatever the monitor. Oracles that
+/// complete it give no vector; an aligned one's is kept.
+#[test]
+fn an_unaligned_store_exclusive_the_oracles_complete_is_listed_not_stored() {
+    let outside = |v: &&Vector| v.initial.xpsr & 0x0600_FC00 == 0;
+    for (name, size) in [("STREX", 4), ("STREXH", 2), ("STLEX", 4), ("STLEXH", 2)] {
+        let g = generate(class(name), &config(8, 1), &mut agreeing()).unwrap();
+        assert_ne!(g.unexpected.len(), 0, "{name}");
+        assert!(g.rejected >= g.unexpected.len(), "{name}");
+        let reason = "not Exception(Unaligned)";
+        assert!(g.unexpected.iter().all(|l| l.ends_with(reason)), "{name}");
+        let kept = g.file.tests.iter().filter(outside);
+        let kept: Vec<u32> = kept.map(exclusive_address).collect();
+        assert_ne!(kept.len(), 0, "{name}");
+        assert!(kept.iter().all(|a| a.is_multiple_of(size)), "{name}");
+    }
+}
+
+/// A byte's is always aligned, a load-exclusive's check is the access's own, and oracles that raise UNALIGNED give
+/// DDI0553's outcome [DDI0553 rB.z §B7.6 p.228 RCWNS].
+#[test]
+fn a_byte_a_load_exclusive_and_an_agreed_unaligned_are_vectors() {
+    let complete = ["STREXB", "STLEXB", "LDREX", "LDAEX"].map(|name| (name, agreeing()));
+    let raise = ["STREX", "LDREX"].map(|name| {
+        let oracles = raising(Exception::Unaligned, Exception::Unaligned);
+        (name, oracles)
+    });
+    for (name, mut oracles) in complete.into_iter().chain(raise) {
+        let g = generate(class(name), &config(8, 1), &mut oracles).unwrap();
+        assert_eq!(g.unexpected, Vec::<String>::new(), "{name}");
+        let unaligned = |v: &Vector| !exclusive_address(v).is_multiple_of(4);
+        assert!(g.file.tests.iter().any(unaligned), "{name}");
+    }
+}

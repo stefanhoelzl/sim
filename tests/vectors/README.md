@@ -111,15 +111,20 @@ disagree (the registers that hold addresses are kept). The queue line is `{"id",
   multiple of 4; the pc a halfword in the code window (a word for LDRD (literal)); ITSTATE one an IT instruction
   produces; NZCVQ and GE random; BASEPRI and CONTROL random within what this ISA keeps; a value MSR writes to
   CONTROL without its FPCA and SFPA bits. RNG: `SplitMix64(seed ^ fnv1a(class name))`.
-- Memory: a case first runs on Unicorn with random windows around the pc (±4 KiB), the data window (±9 KiB), and
-  R13 (±4 KiB); the bytes it touched become the vector's blocks. A case is dropped that touches memory outside the
-  windows, that both oracles fault with a bus, memory-management, or secure fault (the oracles' memory map, not the
-  instruction), or that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE).
+- Memory: a case first runs on Unicorn without memory blocks; the bytes it touched, of random windows around the pc
+  (±4 KiB), the data window (±9 KiB), and R13 (±4 KiB), become the vector's blocks. A case is dropped that touches
+  memory outside the windows, that both oracles fault with a bus, memory-management, or secure fault (the oracles'
+  memory map, not the instruction), or that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE).
 - PRIMASK and FAULTMASK: a case that completed with them 0 on both oracles runs again with them drawn (50 % each).
   QEMU aborts on a lockup (FAULTMASK with a fault) and escalates an SVC that PRIMASK masks.
 - Exclusives: the monitor of a store-exclusive is set (70 %) only for its own address and size, because both oracles
   tag the monitor with both and the M33 with neither (FAILED_APPROACHES.md); CLREX and the load-exclusives get one
   anywhere in the data window or none.
+- An unaligned STREX, STREXH, STLEX, or STLEXH whose condition passes raises UNALIGNED: the alignment check precedes
+  the monitor's [DDI0553 rB.z §E2.1.125 p.1976, §B7.6 p.228]. Both oracles check the monitor first and complete, so
+  the case isn't stored: `gen` lists it (`unexpected ..., not Exception(Unaligned)`; the human, 2026-12-01). The
+  vectors stored before are overridden in the ISA tests (`OVERRIDES`). An unaligned load-exclusive raises UNALIGNED
+  on both and is a vector.
 - An undefined word must raise UNDEFINSTR, or NOCP in the coprocessor space: a word the oracles agree on anything
   else isn't stored, `gen` lists it (`unexpected ...`): an instruction the tables miss, or one the oracles decode
   where DDI0553 has none.

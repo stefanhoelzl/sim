@@ -498,3 +498,201 @@ fn a_word_holds_its_shifts_type_and_amount() {
         }
     }
 }
+
+/// The words DDI0553 rB.z §C2.4 lets stand outside an IT block, last in one, and earlier in one.
+#[test]
+fn a_word_stands_only_where_ddi0553_lets_it() {
+    let positions = [Position::Outside, Position::Left(1), Position::Left(2)];
+    let words: [(&str, &str, u32, [bool; 3]); 9] = [
+        // UNPREDICTABLE anywhere: Rd PC, Rd SP [§C2.4.127 p.765].
+        ("MUL", "T2", 0xFB01_F302, [true; 3]),
+        ("MUL", "T2", 0xFB01_FF02, [false; 3]),
+        ("MUL", "T2", 0xFB01_FD02, [false; 3]),
+        // A pc write, UNPREDICTABLE in an IT block but last [§C2.4.29 p.584; §C2.4.19 p.565], and BXNS, the
+        // Security Extension's.
+        ("BX, BXNS", "T1", 0x4700, [true, true, false]),
+        ("BX, BXNS", "T1", 0x4704, [false; 3]),
+        ("B", "T2", 0xE000, [true, true, false]),
+        // UNPREDICTABLE in an IT block [§C2.4.31 p.588; §C2.4.43 p.606].
+        ("CBNZ, CBZ", "T1", 0xB100, [true, false, false]),
+        ("CPS", "T1", 0xB672, [true, false, false]),
+        // Rd PC is AUTG and BXAUT, PACBTI's [§C2.4.195 p.868].
+        ("SMMLA, SMMLAR", "T1", 0xFB51_2F03, [false; 3]),
+    ];
+    for (instruction, encoding, word, stands) in words {
+        let rule = rule(instruction, encoding).unwrap();
+        let f = Fields::new(word, rule.pattern);
+        let allowed = positions.map(|position| allowed(rule, f, position));
+        assert_eq!(allowed, stands, "{instruction} {word:x}");
+    }
+}
+
+#[test]
+fn the_values_of_a_class_are_all_of_its_own_and_no_others() {
+    let mut rng = Rng::new(13);
+    let mut draws = |kind, width, class| -> BTreeSet<u32> {
+        (0..4000)
+            .map(|_| value(&mut rng, kind, width, class).0)
+            .collect()
+    };
+    // A register field of any width but 4 is one class, each of its values.
+    for width in 1..=3 {
+        assert_eq!(draws(Kind::Reg, width, 0), (0..1 << width).collect());
+    }
+    // A replicated byte of 0 is UNPREDICTABLE; a rotation is 8 to 31 [DDI0553 rB.z §E2.1.399 p.2078-2079].
+    for class in 1..4 {
+        assert!(draws(Kind::ModImm, 12, class).iter().all(|v| v & 0xFF != 0));
+    }
+    let rotations: BTreeSet<u32> = draws(Kind::ModImm, 12, 4).iter().map(|v| v >> 7).collect();
+    assert_eq!(rotations, (8..32).collect());
+}
+
+/// A 32-bit word's first halfword starts with 0b11101, 0b11110, or 0b11111 [DDI0553 rB.z §C2.1 p.478].
+#[test]
+fn an_undefined_wide_word_is_of_each_32_bit_space_with_any_second_halfword() {
+    let mut rng = Rng::new(9);
+    let (mut spaces, mut seconds) = (BTreeSet::new(), BTreeSet::new());
+    for _ in 0..200 {
+        let w = word(undefined(&mut rng, true));
+        spaces.insert(w >> 27);
+        seconds.insert(w & 0xFFFF);
+    }
+    assert_eq!(spaces, (0b11101..=0b11111).collect());
+    assert!(seconds.len() > 100, "{}", seconds.len());
+}
+
+/// The cases of 400 draws outside an IT block of the encoding `e` of the class `name`.
+fn drawn(name: &str, e: usize) -> Vec<Case> {
+    let class = Class::all().into_iter().find(|c| c.name() == name).unwrap();
+    let mut rng = Rng::new(21);
+    (0..400)
+        .filter_map(|_| draw_row(&mut rng, class, e, Position::Outside, None))
+        .collect()
+}
+
+#[test]
+fn a_branch_starts_at_any_halfword_and_goes_to_the_code_window_with_either_thumb_bit() {
+    let code = layout::CODE..layout::CODE + layout::CODE_SIZE;
+    let (mut pcs, mut targets) = (BTreeSet::new(), BTreeSet::new());
+    for case in drawn("BX, BXNS", 0) {
+        let target = case.state.regs[(word(case.insn) >> 3 & 15) as usize];
+        assert!(code.contains(&target), "{target:#x}");
+        pcs.insert(case.state.regs[15]);
+        targets.insert(target);
+    }
+    assert!(pcs.len() > 50 && targets.len() > 50, "{pcs:?} {targets:?}");
+    for alignment in [0, 2] {
+        assert!(pcs.iter().any(|pc| pc % 4 == alignment), "{alignment}");
+    }
+    let thumb = targets.iter().filter(|t| *t & 1 == 1).count();
+    assert!((1..targets.len()).contains(&thumb), "{thumb}");
+}
+
+#[test]
+fn a_value_written_to_sp_is_a_multiple_of_4() {
+    // MOV SP, Rm and ADD SP, Rm.
+    for (name, e, to_sp) in [
+        ("MOV (register)", 0, 0x4685),
+        ("ADD (SP plus register)", 1, 0x4485),
+    ] {
+        let mut sources = BTreeSet::new();
+        for case in drawn(name, e) {
+            let (w, m) = (word(case.insn), (word(case.insn) >> 3 & 15) as usize);
+            if w & 0xFF87 == to_sp && (m < 13 || m == 14) {
+                assert_eq!(case.state.regs[m] % 4, 0, "{name} {}", case.insn);
+                sources.insert(case.state.regs[m]);
+            }
+        }
+        assert!(sources.len() > 10, "{name} {sources:?}");
+    }
+}
+
+/// CLREX's and the load-exclusives' monitor is anywhere in the data window, a store-exclusive's has its size.
+#[test]
+fn a_monitor_is_open_or_for_an_aligned_address() {
+    let data = layout::DATA..layout::DATA + layout::DATA_SIZE;
+    for (name, size) in [
+        ("CLREX", None),
+        ("LDREX", None),
+        ("LDREXH", None),
+        ("STREX", Some(4)),
+        ("STLEXH", Some(2)),
+    ] {
+        let (set, open): (Vec<_>, Vec<_>) = drawn(name, 0)
+            .iter()
+            .map(|case| case.state.exclusive)
+            .partition(Option::is_some);
+        assert!(set.len() > 50 && open.len() > 50, "{name}");
+        for m in set.into_iter().flatten() {
+            assert_eq!(m.addr % u32::from(m.size), 0, "{name} {m:?}");
+            assert!(size.is_none_or(|size| size == m.size), "{name} {m:?}");
+            assert!(size.is_some() || data.contains(&m.addr), "{name} {m:?}");
+        }
+    }
+}
+
+/// A store-exclusive's alignment check is before the monitor's [DDI0553 rB.z §E2.1.125 p.1976 lines 11-19], for the
+/// halfword and word ones [§B7.6 p.228 RCWNS]; a skipped one has none [§C2.4.230 p.924-925 line 1].
+#[test]
+fn an_unaligned_store_exclusive_is_one_whose_address_isnt_a_multiple_of_its_size() {
+    for (name, word, multiple) in [
+        ("STREX", 0xE842_1000, 4),
+        ("STREX", 0xE842_1001, 4),
+        ("STREXH", 0xE8C2_1F50, 2),
+        ("STREXB", 0xE8C2_1F40, 1),
+        ("STLEX", 0xE8C2_1FE0, 4),
+        ("STLEXH", 0xE8C2_1FD0, 2),
+        ("STLEXB", 0xE8C2_1FC0, 1),
+        // The load-exclusives' check is MemA's, MemO's [§C2.4.87 p.687, §C2.4.70 p.649], which the oracles have too.
+        ("LDREX", 0xE852_1F00, 1),
+        ("LDAEXH", 0xE8D2_1FDF, 1),
+    ] {
+        let rule = rule(name, "T1").unwrap();
+        for offset in 0..8 {
+            let mut state = drawn(name, 0).swap_remove(0).state;
+            state.regs[2] = layout::DATA + offset;
+            let unaligned =
+                |state: &State| unaligned_store_exclusive(rule, Insn::from_word(word, true), state);
+            let expected = offset % multiple != 0;
+            assert_eq!(unaligned(&state), expected, "{name} {offset}");
+            // ITSTATE 0x08: EQ, the last of its block, Z clear.
+            state.xpsr = XPSR_T | 0b10 << 10;
+            assert!(!unaligned(&state), "{name} {offset} skipped");
+        }
+    }
+}
+
+/// `ConditionHolds()` [DDI0553 rB.z §E2.1.56 p.1945-1946]: the flags N, Z, C, V (bits 3 to 0) a condition holds with
+/// and fails with; its inverse the other way around.
+#[test]
+fn a_condition_passes_as_ddi0553_says() {
+    let conditions: [(u32, &[u32], &[u32]); 7] = [
+        (0, &[0b0100], &[0b1011]),
+        (2, &[0b0010], &[0b1101]),
+        (4, &[0b1000], &[0b0111]),
+        (6, &[0b0001], &[0b1110]),
+        (8, &[0b0010, 0b1011], &[0, 0b0110, 0b0100]),
+        (10, &[0, 0b1001, 0b0110], &[0b1000, 0b0001]),
+        (12, &[0, 0b1001], &[0b0100, 0b1101, 0b1000, 0b0001]),
+    ];
+    // ITSTATE: the condition, and the block's end mark.
+    let passed = |itstate: u32, nzcv: u32| {
+        condition_passed(nzcv << 28 | (itstate & 0b11) << 25 | (itstate >> 2) << 10 | XPSR_T)
+    };
+    for (condition, holds, fails) in conditions {
+        let flags = holds.iter().map(|f| (f, true));
+        for (&nzcv, hold) in flags.chain(fails.iter().map(|f| (f, false))) {
+            for mark in [0b1000, 0b0001] {
+                let itstate = condition << 4 | mark;
+                assert_eq!(passed(itstate, nzcv), hold, "{condition} {nzcv:04b}");
+                assert_eq!(
+                    passed(itstate | 0x10, nzcv),
+                    !hold,
+                    "{condition} {nzcv:04b}"
+                );
+            }
+        }
+    }
+    // AL in a block and outside one [§C1.3.2 p.462], with any flags.
+    assert!((0..16).all(|nzcv| passed(0xE8, nzcv) && passed(0, nzcv)));
+}

@@ -44,9 +44,8 @@ impl Rsp {
         self.stream.flush()?;
         loop {
             let reply = self.recv()?;
-            let console = reply.len() > 1
-                && reply.starts_with('O')
-                && reply[1..].bytes().all(|b| b.is_ascii_hexdigit());
+            let console =
+                reply.starts_with('O') && reply[1..].bytes().all(|b| b.is_ascii_hexdigit());
             if !console {
                 return Ok(reply);
             }

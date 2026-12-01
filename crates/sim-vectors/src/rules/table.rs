@@ -70,11 +70,6 @@ const FIRSTCOND: &[u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 /// the xPSR views, MSP, PSP, MSPLIM, PSPLIM, PRIMASK, BASEPRI, `BASEPRI_MAX`, FAULTMASK, CONTROL.
 const SYSM: &[u32] = &[0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20];
 
-/// Whether `x` is no valid `SYSm`: reserved, an `_NS` register (the Security Extension), or a PAC key (PACBTI).
-fn reserved_sysm(f: Fields) -> bool {
-    !SYSM.contains(&f.get('x'))
-}
-
 /// The value MSR writes to CONTROL (`SYSm` 20) without FPCA and SFPA, bits 2 and 3: the oracles' FPU and Security
 /// Extension keep them, this ISA has neither, as the drawn CONTROL has nPRIV and SPSEL only.
 fn control_value(f: Fields, regs: &mut [u32; 16]) {
@@ -162,12 +157,6 @@ fn puw_store_word(f: Fields) -> bool {
 /// "Related encodings"`), UNDEFINED where none is.
 fn not_dual(f: Fields) -> bool {
     is(f, 'P', 0) && is(f, 'W', 0)
-}
-
-/// Whether B T3's condition is 111x: the branches and miscellaneous control's other encodings (`SEE "Related
-/// encodings"`).
-fn branch(f: Fields) -> bool {
-    f.get('c') >> 1 != 0b111
 }
 
 /// Every rule.
@@ -489,12 +478,12 @@ pub(crate) static RULES: [Rule; 309] = [
     r("Reserved hint", "NEGATIVE", "111110010011 nnnn 1111 1100 iiiiiiii").roles(LOAD),
     r("Reserved hint", "POSITIVE", "111110011011 nnnn 1111 iiiiiiiiiiii").roles(LOAD),
     r("Reserved hint", "LITERAL", "11111001 U 0111111 1111 iiiiiiiiiiii"),
-    // MRS, MSR [§C2.4.125, §C2.4.126]
+    // MRS, MSR [§C2.4.125, §C2.4.126]; MSR's mask 0 is UNPREDICTABLE, and not drawn.
     r("MRS", "T1", "11110011111 0 1111 10 0 0 dddd xxxxxxxx").kinds(&[('x', Kind::Values(SYSM))])
-        .u(|f| bad(f, "d") || reserved_sysm(f)),
+        .u(|f| bad(f, "d")),
     r("MSR (register)", "T1", "11110011100 0 nnnn 10 0 0 kk 00 xxxxxxxx")
         .kinds(&[('x', Kind::Values(SYSM)), ('k', Kind::Values(&[1, 2, 3]))])
-        .u(|f| is(f, 'k', 0) || !is(f, 'k', 2) && f.get('x') > 3 || bad(f, "n") || reserved_sysm(f))
+        .u(|f| !is(f, 'k', 2) && f.get('x') > 3 || bad(f, "n"))
         .roles(Roles { fix: control_value, ..PLAIN }),
     // CPS [§C2.4.43]
     r("CPS", "T1", "10110110011 m 0 0 I F").u(|f| is(f, 'I', 0) && is(f, 'F', 0)).it(always),
@@ -616,7 +605,7 @@ pub(crate) static RULES: [Rule; 309] = [
     // B [§C2.4.19]
     r("B", "T1", "1101 cccc iiiiiiii").it(always).pc(always),
     r("B", "T2", "11100 iiiiiiiiiii").pc(always),
-    r("B", "T3", "11110 S cccc iiiiii 10 J 0 K jjjjjjjjjjj").it(branch).pc(branch),
+    r("B", "T3", "11110 S cccc iiiiii 10 J 0 K jjjjjjjjjjj").it(always).pc(always),
     r("B", "T4", "11110 S iiiiiiiiii 10 J 1 K jjjjjjjjjjj").pc(always),
     // BL [§C2.4.26]
     r("BL", "T1", "11110 S iiiiiiiiii 11 J 1 K jjjjjjjjjjj").pc(always),
@@ -625,7 +614,7 @@ pub(crate) static RULES: [Rule; 309] = [
         .roles(TARGET),
     // IT [§C2.4.66]
     r("IT", "T1", "10111111 cccc kkkk").kinds(&[('c', Kind::Values(FIRSTCOND)), ('k', Kind::Mask)])
-        .u(|f| is(f, 'c', 15) || is(f, 'c', 14) && f.get('k').count_ones() != 1).it(always),
+        .u(|f| is(f, 'c', 14) && f.get('k').count_ones() != 1).it(always),
     // BLX [§C2.4.27]: BLXNS is the Security Extension's.
     r("BLX, BLXNS", "T1", "010001111 mmmm N 00").u(|f| bad(f, "m")).pc(always).foreign(|f| is(f, 'N', 1))
         .roles(TARGET),
@@ -644,9 +633,10 @@ pub(crate) static RULES: [Rule; 309] = [
     r("UDF", "T2", "111101111111 jjjj 1010 iiiiiiiiiiii"),
 ];
 
-/// The registers of a 32-bit load or store multiple's list: `P:M:'0':register_list`, `r` the 13 bits.
+/// The registers of a 32-bit load or store multiple's list but the pc, which is no base: `M:'0':register_list`, `r`
+/// the 13 bits.
 fn registers(f: Fields) -> u32 {
-    f.get('P') << 15 | f.get('M') << 14 | f.get('r')
+    f.get('M') << 14 | f.get('r')
 }
 
 /// Whether the base `n` is in the list of a 32-bit load or store multiple.

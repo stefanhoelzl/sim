@@ -457,3 +457,31 @@ fn the_process_stack_is_read_back_as_r13() {
         Ok(Outcome::Final(_))
     ));
 }
+
+#[test]
+fn a_stopped_process_has_ended() {
+    let mut sleeper = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    stop(&mut sleeper);
+    let ended = sleeper.try_wait().unwrap();
+    // Ends a process `stop` didn't, before the verdict.
+    let _ = sleeper.kill();
+    let _ = sleeper.wait();
+    assert!(ended.is_some());
+}
+
+#[test]
+fn a_step_that_kept_the_privilege_needs_no_reset() {
+    let stub = Stub::new(target(SCRIPT));
+    let log = Rc::clone(&stub.state);
+    let mut s = Session::new(stub).unwrap();
+    for _ in 0..2 {
+        s.step(&initial(), Insn::Narrow(0xbf00)).unwrap();
+    }
+    let log = &log.borrow().log;
+    // The new connection's.
+    let resets = log.iter().filter(|p| p.starts_with("qRcmd")).count();
+    assert_eq!(resets, 1);
+}

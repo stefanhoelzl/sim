@@ -3,20 +3,21 @@
 //!
 //! Per encoding and position, the cases are the rows that cover every pair of two fields' value classes, and
 //! `random` more in random classes; the undefined words get [`UNDEFINED_CASES`] each. A case first runs on the first
-//! oracle, which traces its accesses, with random memory in large windows around the pc, the data window, and R13;
-//! the bytes it touched, widened to aligned words, become the vector's blocks, and every oracle then runs on that
-//! reduced state, so a vector holds exactly what was compared. A case that touches memory outside the windows is
-//! dropped, as is one the oracles agree raises a bus, memory-management, or secure fault (the oracles' memory map,
-//! not the instruction), and one that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE, which
-//! only the trace shows). PRIMASK and FAULTMASK are 1 only in a case that completed with them 0 on both oracles: QEMU
-//! aborts on a lockup (hw/intc/armv7m_nvic.c:665-673), and escalates an SVC that PRIMASK masks; the case then runs
-//! again with them drawn. Where the encoding's rule sets an outcome and the oracles disagree with one of them giving
-//! it, the case is a vector with that outcome, the rule and the others' outcomes in it, and a disagreement too.
+//! oracle, which traces its accesses; the bytes it touched, widened to aligned words, of random memory in large windows
+//! around the pc, the data window, and R13 become the vector's blocks, and every oracle then runs on that state, so a
+//! vector holds exactly what was compared. A case that touches memory outside the windows is dropped, as is one the
+//! oracles agree raises a bus, memory-management, or secure fault (the oracles' memory map, not the instruction), and
+//! one that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE, which only the trace shows).
+//! PRIMASK and FAULTMASK are 1 only in a case that completed with them 0 on both oracles: QEMU aborts on a lockup
+//! (hw/intc/armv7m_nvic.c:665-673), and escalates an SVC that PRIMASK masks; the case then runs again with them drawn.
+//! Where the encoding's rule sets an outcome and the oracles disagree with one of them giving it, the case is a vector
+//! with that outcome, the rule and the others' outcomes in it, and a disagreement too.
 
 use std::collections::BTreeMap;
 
 use crate::cases::{
-    Case, Class, POSITIONS, Position, UNDEFINED_CASES, draw_row, rows, undefined_outcome,
+    Case, Class, POSITIONS, Position, UNDEFINED_CASES, draw_row, rows, unaligned_store_exclusive,
+    undefined_outcome,
 };
 use crate::format::{
     Block, Disagreement, Exception, FORMAT, ISA, Insn, Outcome, Ruled, State, Vector, VectorFile,
@@ -50,7 +51,7 @@ pub(crate) struct Generated {
     /// The cases dropped: no word for the row, memory outside the windows, a platform fault, an unaligned load of
     /// the pc.
     pub(crate) rejected: usize,
-    /// The vectors of undefined words whose outcome isn't the one they must have, by name.
+    /// The cases whose agreed outcome isn't the one DDI0553 gives, each with both.
     pub(crate) unexpected: Vec<String>,
 }
 
@@ -188,12 +189,8 @@ impl Run<'_> {
         oracles: &mut [Box<dyn Oracle>],
     ) -> Result<Option<(State, Vec<Access>)>, OracleError> {
         let windows = windows(&mut self.rng, &case.state, case.insn);
-        let probe = State {
-            mem: windows.clone(),
-            ..case.state.clone()
-        };
         let first = &mut oracles[0];
-        first.step(&probe, case.insn)?;
+        first.step(&case.state, case.insn)?;
         let trace = first.accesses().unwrap_or_default().to_vec();
         Ok(reduce(&windows, &trace).map(|mem| {
             let state = State {
@@ -205,9 +202,10 @@ impl Run<'_> {
     }
 
     /// Stores the vector of `case` of `rule` from `state` with the agreed `outcome`, or the one a rule set (`ruled`).
-    /// An outcome the oracles agree on that isn't the one DDI0553 gives is no vector: it is listed. Two checks give
+    /// An outcome the oracles agree on that isn't the one DDI0553 gives is no vector: it is listed. Three checks give
     /// that outcome, apart: an undefined word's ([`undefined_outcome`]: an instruction the tables miss or one the
-    /// oracles decode where DDI0553 has none), and the outcome a rule sets ([`crate::rules::Ruling`]).
+    /// oracles decode where DDI0553 has none), the outcome a rule sets ([`crate::rules::Ruling`]), and an unaligned
+    /// store-exclusive's ([`unaligned_store_exclusive`]).
     fn accept(
         &mut self,
         case: &Case,
@@ -223,9 +221,11 @@ impl Run<'_> {
             case.encoding,
             case.insn
         );
+        let unaligned = |r| unaligned_store_exclusive(r, case.insn, &state);
         let must = match (self.class, rule.and_then(|r| r.outcome)) {
             (Class::Undefined, _) => Some(undefined_outcome(case.insn)),
             (_, Some(ruling)) => Some(ruling.exception.clone()),
+            _ if rule.is_some_and(unaligned) => Some(Exception::Unaligned),
             _ => None,
         };
         if let Some(expected) = must
@@ -276,12 +276,10 @@ impl Run<'_> {
     }
 }
 
-/// Whether the trace has a word read from an address that isn't a multiple of 4: a load of the pc there is
+/// Whether the trace of a load of the pc has a word at an address that isn't a multiple of 4: the load is
 /// UNPREDICTABLE.
 fn unaligned_word(trace: &[Access]) -> bool {
-    trace
-        .iter()
-        .any(|a| !a.write && a.size == 4 && a.addr % 4 != 0)
+    trace.iter().any(|a| a.size == 4 && a.addr % 4 != 0)
 }
 
 /// Random memory around the pc (the instruction in place), the data window, and R13.

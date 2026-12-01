@@ -349,3 +349,56 @@ fn width_of_the_tables_lengths() {
         assert_eq!(wide, bits == 32, "{} {}", r.instruction, r.encoding);
     }
 }
+
+/// Words on both sides of the limits of the UNPREDICTABLE lines of DDI0553 rB.z §C2.4.
+#[test]
+fn the_rules_limits_are_ddi0553s() {
+    let words: [(&str, &str, u32, bool); 17] = [
+        // ADD SP, SP, Rm: LSL #3, LSL #4 [§C2.4.4 p.535].
+        ("ADD (SP plus register)", "T3", 0xEB0D_0DC0, false),
+        ("ADD (SP plus register)", "T3", 0xEB0D_1D00, true),
+        // Not both of R0 to R7: (R8, R0), (R0, R8), (R0, R0) [§C2.4.41 p.602].
+        ("CMP (register)", "T2", 0x4580, false),
+        ("CMP (register)", "T2", 0x4540, false),
+        ("CMP (register)", "T2", 0x4500, true),
+        // msbit 31, 32, and 18, of lsbit 8 [§C2.4.258 p.969; §C2.4.176 p.839].
+        ("UBFX", "T1", 0xF3C0_001F, false),
+        ("UBFX", "T1", 0xF3C0_005F, true),
+        ("UBFX", "T1", 0xF3C0_208A, false),
+        ("SBFX", "T1", 0xF340_001F, false),
+        ("SBFX", "T1", 0xF340_005F, true),
+        // Writeback into Rt, into Rt2, into neither, and no writeback [§C2.4.85 p.683; §C2.4.229 p.922].
+        ("LDRD (immediate)", "T1", 0xE9F1_1200, true),
+        ("LDRD (immediate)", "T1", 0xE9F2_1200, true),
+        ("LDRD (immediate)", "T1", 0xE9F3_1200, false),
+        ("LDRD (immediate)", "T1", 0xE9D1_1200, false),
+        ("STRD (immediate)", "T1", 0xE9E1_1200, true),
+        ("STRD (immediate)", "T1", 0xE9E2_1200, true),
+        ("STRD (immediate)", "T1", 0xE9E3_1200, false),
+    ];
+    for (instruction, encoding, word, unpredictable) in words {
+        let rule = rule(instruction, encoding).unwrap();
+        let found = (rule.unpredictable)(Fields::new(word, rule.pattern));
+        assert_eq!(found, unpredictable, "{instruction} {word:x}");
+    }
+}
+
+#[test]
+fn a_memory_access_has_its_base_and_its_index_register() {
+    let accesses = RULES.iter().filter(|r| {
+        ["LD", "ST", "PLD", "PLI", "TBB"]
+            .iter()
+            .any(|name| r.instruction.starts_with(name))
+    });
+    let mut indexed = 0;
+    for r in accesses {
+        let name = format!("{} {}", r.instruction, r.encoding);
+        let register = |c| fields(r.pattern).iter().any(|f| f.0 == c).then_some(c);
+        if register('n').is_some() {
+            assert_eq!(r.roles.base, Some('n'), "{name}");
+            assert_eq!(r.roles.index, register('m'), "{name}");
+            indexed += usize::from(r.roles.index.is_some());
+        }
+    }
+    assert!(indexed > 10, "{indexed}");
+}

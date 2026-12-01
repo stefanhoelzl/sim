@@ -53,6 +53,8 @@ legacy vector generator `l1` (about 9 500 lines of Rust at d646a121f) and its bu
   space, and no case from the FP or Security Extension encodings the oracles implement and this ISA leaves out.
 - **Memory:** the touched bytes from Unicorn's access trace, as the legacy tool did; the legacy rules for the
   exclusive accesses (FAILED_APPROACHES.md:199) and the refusal of bus faults kept.
+- **Unaligned store-exclusives:** both oracles complete one though the alignment check precedes the monitor's
+  (DDI0553 §E2.1.125 p.1976); the generator lists it as unexpected and stores no vector (the human, 2026-12-01).
 - **Disagreements:** stored and queued for a hardware capture, as today.
 - **The runner** (tests/isa/main.rs) reads the new format, sets and compares the new state; OVERRIDES name the new
   vectors with the same reason (DDI0553 §E2.1.125); RUN, SKIPPED, and WITHOUT_VECTORS stay, feature 4 emptying the

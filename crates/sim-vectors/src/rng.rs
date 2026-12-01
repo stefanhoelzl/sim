@@ -152,4 +152,21 @@ mod tests {
         assert_eq!(hash(""), 0xCBF2_9CE4_8422_2325);
         assert_ne!(hash("a"), hash("b"));
     }
+
+    /// 8 to 25 is farther than 5 from every edge: small values, and uniform bits by a small chance.
+    #[test]
+    fn a_tenth_of_the_operands_are_small() {
+        let mut rng = Rng::new(5);
+        let small = (0..2000)
+            .filter(|_| (8..26).contains(&rng.operand()))
+            .count();
+        assert!(small > 50, "{small}");
+    }
+
+    /// The published FNV-1a values of 64 bits (Noll's test vectors).
+    #[test]
+    fn a_hash_is_fnv_1a() {
+        assert_eq!(hash("a"), 0xAF63_DC4C_8601_EC8C);
+        assert_eq!(hash("foobar"), 0x8594_4171_F739_67E8);
+    }
 }

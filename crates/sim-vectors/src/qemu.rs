@@ -76,15 +76,11 @@ impl Session {
     }
 
     /// Resets the machine and waits until the reset shows: QEMU acknowledges `system_reset` before it applies it,
-    /// and a step in between races it. The reset state: R13 the initial stack, the pc the reset handler, IPSR 0.
+    /// and a step in between races it. The pc at the reset handler, where no step goes, shows it.
     fn reset(&mut self) -> Result<(), OracleError> {
         self.rsp.monitor("system_reset")?;
         for _ in 0..RESET_POLLS {
-            let regs = self.rsp.read_regs(17)?;
-            if regs[13] == layout::STACK_TOP
-                && regs[15] & !1 == layout::HANDLERS + 4
-                && regs[16].trailing_zeros() >= 9
-            {
+            if self.rsp.read_regs(16)?[15] & !1 == layout::HANDLERS + 4 {
                 self.privileged = true;
                 return Ok(());
             }
@@ -192,8 +188,8 @@ impl Session {
     }
 }
 
-/// The GDB numbers of [`SPECIAL`], from the target description (`target.xml` and the documents it includes): a
-/// `<reg>`'s `regnum`, else the previous number plus one (GDB's rule).
+/// The GDB numbers of [`SPECIAL`], from the target description (`target.xml` and the documents it includes): the
+/// `regnum` of each one's `<reg>`.
 fn special_numbers(rsp: &mut Rsp) -> Result<[u32; 6], OracleError> {
     let mut doc = rsp.read_features("target.xml")?;
     let hrefs: Vec<String> = doc
@@ -206,14 +202,11 @@ fn special_numbers(rsp: &mut Rsp) -> Result<[u32; 6], OracleError> {
         doc.push_str(&rsp.read_features(&href)?);
     }
     let mut numbers = std::collections::BTreeMap::new();
-    let mut next = 0u32;
     for element in doc.split("<reg ").skip(1) {
         let tag = element.split('>').next().unwrap_or_default();
-        let number = attr(tag, "regnum")
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(next);
-        numbers.insert(attr(tag, "name").unwrap_or_default(), number);
-        next = number + 1;
+        if let Some(number) = attr(tag, "regnum").and_then(|n| n.parse().ok()) {
+            numbers.insert(attr(tag, "name").unwrap_or_default(), number);
+        }
     }
     let mut out = [0; 6];
     for (slot, name) in out.iter_mut().zip(SPECIAL) {

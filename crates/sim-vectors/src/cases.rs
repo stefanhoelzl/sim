@@ -219,7 +219,6 @@ fn value(rng: &mut Rng, kind: Kind, width: usize, class: usize) -> (u32, Option<
         },
         Kind::Reg | Kind::Amount => rng.below(ones + 1),
         Kind::Cond => u32::try_from(class).unwrap_or(0),
-        Kind::Imm if width == 1 => u32::try_from(class).unwrap_or(0),
         Kind::Shift(_) => {
             let any = 1 + rng.below(30);
             let amount = pick(rng, &[1, 31, any]);
@@ -359,6 +358,45 @@ pub(crate) fn undefined_outcome(insn: Insn) -> Exception {
     }
 }
 
+/// Whether `insn` of `rule` from `state` is a store-exclusive to an address that isn't a multiple of its size, and
+/// isn't skipped by its condition: UNALIGNED, the alignment check before the monitor's [DDI0553 rB.z §E2.1.125
+/// p.1976, which §C2.4.218-220 p.898-902 and §C2.4.230-232 p.924-928 call; §B7.6 p.228 RCWNS]. Both oracles check the
+/// monitor first and complete.
+pub(crate) fn unaligned_store_exclusive(rule: &Rule, insn: Insn, state: &State) -> bool {
+    let Monitor::Store { size, imm } = rule.roles.monitor else {
+        return false;
+    };
+    let addr = store_address(Fields::new(insn.word(), rule.pattern), imm, &state.regs);
+    !addr.is_multiple_of(u32::from(size)) && condition_passed(state.xpsr)
+}
+
+/// The address of a store-exclusive, its offset in words in the field `imm`.
+fn store_address(f: Fields, imm: Option<char>, regs: &[u32; 16]) -> u32 {
+    regs[f.get('n') as usize].wrapping_add(imm.map_or(0, |c| f.get(c) * 4))
+}
+
+/// `ConditionPassed()` of an instruction that isn't a branch, from the flags and ITSTATE of `xpsr` [DDI0553 rB.z
+/// §C1.3.2 p.462, §E2.1.56 p.1945-1946].
+fn condition_passed(xpsr: u32) -> bool {
+    if xpsr & 0x0600_FC00 == 0 {
+        return true; // no IT block
+    }
+    let flag = |bit: u32| xpsr >> bit & 1 == 1;
+    let (n, z, c, v) = (flag(31), flag(30), flag(29), flag(28));
+    // IT[7:5], the base condition, and IT[4], the inversion.
+    let holds = match xpsr >> 13 & 0b111 {
+        0 => z,
+        1 => c,
+        2 => n,
+        3 => v,
+        4 => c && !z,
+        5 => n == v,
+        6 => n == v && !z,
+        _ => return true,
+    };
+    holds != flag(12)
+}
+
 /// Small index values: 0 to 32, and small negatives.
 const SMALL_INDEX: [u32; 16] = [
     0,
@@ -452,9 +490,10 @@ fn monitor(rng: &mut Rng, roles: &Roles, f: Fields, regs: &[u32; 16]) -> Option<
     match roles.monitor {
         Monitor::Open => None,
         Monitor::Store { size, imm } => {
-            let n = operand(f, Some('n'))?;
-            let addr = regs[n].wrapping_add(imm.map_or(0, |c| f.get(c) * 4));
-            (rng.chance(70) && addr % u32::from(size) == 0).then_some(Exclusive { addr, size })
+            operand(f, Some('n'))?;
+            let addr = store_address(f, imm, regs);
+            (rng.chance(70) && addr.is_multiple_of(u32::from(size)))
+                .then_some(Exclusive { addr, size })
         }
         Monitor::Anywhere => {
             let size = rng.pick(&[1u8, 2, 4]);
