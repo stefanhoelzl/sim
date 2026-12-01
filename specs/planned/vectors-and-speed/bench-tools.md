@@ -11,16 +11,18 @@ QEMU, Renode, and Unicorn as a user feels it, in wall time on a quiet machine. D
 used by `./x perf` alone, and `./x gate` passes.
 
 ## `./x bench [REF] [--write]`
-- **Measures** the tree under callgrind (`--smc-check=all`), the gate's 20 ELFs in parallel: per benchmark, in the window,
-  host instructions of the generated code and of Rust (compiling and dispatch, which inlining no longer separates), the
-  whole run's, and the failed store forwardings of the generated code, by the spike's path count (within 68 of 5.2 M of
-  the memory trace; 6 to 10 s for all 20 at load 10); and the estimate of the window's generated code, 0.259 cycles an
-  instruction and 11 a failed forwarding.
-- **`--write`** writes `bench/numbers.toml`: the numbers with the compiler, CPU, C library, and valgrind they depend on.
-- **`REF`** compares with the file of that commit (`git show`), benchmark by benchmark and in total; another compiler,
-  CPU, C library, valgrind, or set of ELFs: "not comparable", no difference shown. Without `REF`, with the tree's file.
-- It prints what the estimate can't see: 1 to 3 % on one benchmark, caches, branch prediction, Rust's and the guest's
-  own forwardings.
+- **Measures** the tree under callgrind (`--smc-check=all`), the gate's 20 ELFs in parallel: per benchmark, in the
+  window, host instructions of the generated code and of Rust (compiling and dispatch, which inlining no longer
+  separates), the whole run's, and the failed store forwardings of the generated code, by the spike's path count
+  (within 68 of 5.2 M of the memory trace; 6 to 10 s for all 20 at load 10); and the estimate of the window's
+  generated code, 0.259 cycles an instruction and 11 a failed forwarding.
+- **`--write`** writes `bench/numbers.toml`: the numbers with the compiler, CPU, C library, and valgrind they depend
+  on.
+- **`REF`** compares with the file of that commit (`git show`), benchmark by benchmark and in total; another
+  compiler, CPU, C library, valgrind, or set of ELFs: "not comparable", no difference shown. Without `REF`, with the
+  tree's file.
+- It prints what the estimate can't see: 1 to 3 % on one benchmark, caches, branch prediction, Rust's and the
+  guest's own forwardings.
 
 ## The gate
 In place of the perf speed check: (1) the file is current, each number within 0.1 % of the measured one, so a commit
@@ -39,7 +41,8 @@ limits, cooling, and the core's protection (the tag and the weight) follow from 
 numbers the human sees before they go into the tool (the human, 2026-12-01). A round whose A/A is outside the limit is
 repeated, then the benchmark is "not repeatable", never a number. The idle clock, its calibration, the cool-down, and
 the hot check go with the cycles. The file keeps the entries per simulator and key as today; sim's entry names its commit;
-the old entries go (their times are of another method). The ratio is the machine's, not comparable across machines;
+the old entries go (their times are of another method). The ratio belongs to this machine; it isn't comparable with
+another's.
 
 ## Public API
 None; `x`'s commands: `speed-baseline` goes (`bench --write`), `bench` and `bench-reference` change as above.
