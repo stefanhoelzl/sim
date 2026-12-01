@@ -49,7 +49,7 @@ Done when:
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) | done |
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
 | 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | in progress |
-| 15 | What `./x bench` and `./x bench-reference` measure: `bench` deterministic under any load, `bench-reference` accurate on a quiet machine, our simulator in it too; a spike of the estimate first | (the human, 2026-12-01) | in progress (spike) |
+| 15 | One deterministic `./x bench`, which the gate runs against its committed numbers, and `./x bench-reference`, wall time of us and the competitors on a quiet machine; no perf but in `./x perf`; a faster forwarding count first (spike) | (the human, 2026-12-01) | in progress (spike) |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -393,3 +393,11 @@ without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nett
 - Feature 14: aha-mont64's host instructions rise by about 2.5 %, over the gate's 2 %, for 62 % fewer cycles: accepted,
   with a new baseline (the human, 2026-12-01).
 - The bench tools become feature 15 of this milestone (the human, 2026-12-01).
+- Feature 15, from what each tool is for: `./x bench` measures our simulator under callgrind (instructions split into
+  start, compiling, and generated code; instruction-cache misses; the estimate; the failed store forwardings), writes a
+  committed file, and compares with any commit's; the gate runs it, the file must be current and no benchmark more than
+  2 % above the file's previous version; `./x bench-reference` gives wall time of us and the competitors on a quiet
+  machine; perf stays in `./x perf` alone. The forwarding count gets a faster way than the memory trace first (the
+  human, 2026-12-01).
+- Feature 14 keeps the careful wording on the stalls left; 4 KiB aliasing isn't looked into there (the human,
+  2026-12-01).
