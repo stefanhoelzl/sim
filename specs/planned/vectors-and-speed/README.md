@@ -445,5 +445,9 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
   vectors and their overrides stay. No test regenerates the committed vectors: it would pin every draw. Which pairs
   the kept cases lose is measured before the merge (the human, 2026-12-01).
 - Feature 16, from the measurement that 661 pairs have no executed vector (none failed in the translator): a pass in
-  `gen` for the missing pairs outside IT blocks, always on, and new add-only files for the corpus (about 407 vectors);
+  `gen` for the missing pairs outside IT blocks, always on, its vectors (about 407) appended to the class's file;
   `gen`'s classes run in parallel; no permanent check of the corpus (the human, 2026-12-01).
+- Feature 16 regenerates the integer vector files at their seeds (the human, 2026-12-01): the allowed differences are the
+  appended vectors, the 10 msr-register vectors whose BASEPRI value has low bits, and the strex and stlex ones the
+  alignment rule rejects, whose three overrides go; a test of ours keeps the translator's UNALIGNED there. So there
+  is no `gen --missing` and no new file. Oracle disagreements are settled by DDI0553 where it decides (a study first).
