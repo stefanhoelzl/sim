@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
 Status: agreed by the human (2026-11-30); features 1 to 6, 8, 9, and 11 to 13 done, feature 10 ended
-after its spike, features 14 and 15 done; the human decides what changes from feature 5's report. Builds on
+after its spike, features 14 and 15 done, feature 16 in progress; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -50,6 +50,7 @@ Done when:
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
 | 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | done |
 | 15 | [One deterministic `./x bench`](bench-tools.md), which the gate runs against its committed numbers, and `./x bench-reference`, wall time of us and the competitors on a quiet machine; no perf but in `./x perf`; a faster forwarding count first (spike) | (the human, 2026-12-01) | done |
+| 16 | [An executed vector for every pair](pair-vectors.md): a pass in the generator, new vector files, `gen`'s classes in parallel | (the human, 2026-12-01) | in progress (design read) |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -443,3 +444,6 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
 - The generator rejects unaligned store-exclusives, which both oracles complete against DDI0553 §E2.1.125; the committed
   vectors and their overrides stay. No test regenerates the committed vectors: it would pin every draw. Which pairs
   the kept cases lose is measured before the merge (the human, 2026-12-01).
+- Feature 16, from the measurement that 661 pairs have no executed vector (none failed in the translator): a pass in
+  `gen` for the missing pairs outside IT blocks, always on, and new add-only files for the corpus (about 407 vectors);
+  `gen`'s classes run in parallel; no permanent check of the corpus (the human, 2026-12-01).
