@@ -3833,7 +3833,7 @@
  },
  {
   "benchmark": "nbody",
-  "date": "2026-12-01T18:59:17Z",
+  "date": "2026-12-01T22:14:45Z",
   "key": {
    "adapter": "a4975585024005b9b28817af84d559960e995a0236365e346316523733bcd98e",
    "elf": "1fa278a6291deea6148aab5e56a7570fb04ea2bf84708f045420525274771797",
@@ -3918,38 +3918,38 @@
   },
   "runs": [
    {
-    "clock_mhz": 3842.525,
-    "load1": 3.65625,
-    "memory": 61837312,
-    "others_percent": 188.1675214545658,
-    "siblings_percent": 27.441096878790844,
-    "temperature": 100.125,
-    "window_s": 1.2754592192359269
+    "clock_mhz": 4092.145,
+    "load1": 9.25927734375,
+    "memory": 61698048,
+    "others_percent": 132.64028104784904,
+    "siblings_percent": 4.2787187434790015,
+    "temperature": 99.25,
+    "window_s": 1.1685741222463548
    },
    {
-    "clock_mhz": 3867.546,
-    "load1": 3.7255859375,
-    "memory": 61587456,
-    "others_percent": 224.9153242429043,
-    "siblings_percent": 14.99435494952695,
+    "clock_mhz": 3992.62,
+    "load1": 8.9345703125,
+    "memory": 68272128,
+    "others_percent": 138.1851422124316,
+    "siblings_percent": 6.823957640120078,
     "temperature": 100.0,
-    "window_s": 1.2004517740570009
+    "window_s": 1.1723402198404074
    },
    {
-    "clock_mhz": 4142.327,
-    "load1": 3.66748046875,
-    "memory": 61665280,
-    "others_percent": 168.1108966466952,
-    "siblings_percent": 66.93304218340643,
-    "temperature": 100.125,
-    "window_s": 1.2848661467432976
+    "clock_mhz": 3867.085,
+    "load1": 8.021484375,
+    "memory": 66002944,
+    "others_percent": 350.1461858005457,
+    "siblings_percent": 45.60727630175175,
+    "temperature": 100.0,
+    "window_s": 1.3594322009012103
    }
   ],
   "simulator": "qemu"
  },
  {
   "benchmark": "nbody",
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-01T22:14:45Z",
   "key": {
    "adapter": "d21637f9272249c086dbbfba695895197085623e3c5ae45dbcb74c57da0da3f8",
    "elf": "1fa278a6291deea6148aab5e56a7570fb04ea2bf84708f045420525274771797",
@@ -4039,38 +4039,38 @@
   },
   "runs": [
    {
-    "clock_mhz": 4267.102,
-    "load1": 3.70703125,
-    "memory": 65662976,
-    "others_percent": 229.1550048368777,
-    "siblings_percent": 29.30370905842426,
-    "temperature": 100.25,
-    "window_s": 1.7062686467543244
+    "clock_mhz": 4267.127,
+    "load1": 9.25927734375,
+    "memory": 61640704,
+    "others_percent": 192.55397498057343,
+    "siblings_percent": 4.2519805200757546,
+    "temperature": 99.875,
+    "window_s": 1.64629164384678
    },
    {
-    "clock_mhz": 4287.971,
-    "load1": 3.97119140625,
-    "memory": 67584000,
-    "others_percent": 181.64373529470188,
-    "siblings_percent": 46.910994700733816,
-    "temperature": 100.25,
-    "window_s": 1.8332589310593903
+    "clock_mhz": 4217.258,
+    "load1": 10.19482421875,
+    "memory": 61300736,
+    "others_percent": 334.93917740337713,
+    "siblings_percent": 34.36672341435303,
+    "temperature": 100.0,
+    "window_s": 1.8331686509773135
    },
    {
-    "clock_mhz": 4516.203,
-    "load1": 3.97119140625,
-    "memory": 65597440,
-    "others_percent": 193.40621073439857,
-    "siblings_percent": 55.33566584900848,
-    "temperature": 100.25,
-    "window_s": 1.8613673192448914
+    "clock_mhz": 3924.375,
+    "load1": 7.939453125,
+    "memory": 65736704,
+    "others_percent": 261.43962026442983,
+    "siblings_percent": 38.51565834252761,
+    "temperature": 100.0,
+    "window_s": 1.7135887802578509
    }
   ],
   "simulator": "qemu-icount"
  },
  {
   "benchmark": "nbody",
-  "date": "2026-12-01T18:59:17Z",
+  "date": "2026-12-01T22:14:45Z",
   "key": {
    "adapter": "8d5dcc677b064fcb9b790669804a72f31567681292a15dc4800e2a42db6bf3c5",
    "elf": "25db5356c0350800da75c48c72576376ffd67a36f4f9c7659476f4c422d2cbc1",
@@ -4114,31 +4114,31 @@
   },
   "runs": [
    {
-    "clock_mhz": 4217.25,
-    "load1": 3.5234375,
-    "memory": 296714240,
-    "others_percent": 224.24042636868452,
-    "siblings_percent": 27.425088117033358,
-    "temperature": 100.125,
-    "window_s": 3.7192223253659904
+    "clock_mhz": 3194.06,
+    "load1": 9.25927734375,
+    "memory": 293167104,
+    "others_percent": 1155.877022421919,
+    "siblings_percent": 176.68978768591782,
+    "temperature": 99.75,
+    "window_s": 7.9800876919180155
    },
    {
-    "clock_mhz": 4259.684,
-    "load1": 3.68359375,
-    "memory": 296153088,
-    "others_percent": 230.53731201001725,
-    "siblings_percent": 23.562466268155074,
+    "clock_mhz": 4499.01,
+    "load1": 10.19482421875,
+    "memory": 296595456,
+    "others_percent": 152.17707895421816,
+    "siblings_percent": 4.799648130281463,
     "temperature": 100.125,
-    "window_s": 3.734753357246518
+    "window_s": 3.5419263117946684
    },
    {
-    "clock_mhz": 4297.561,
-    "load1": 3.66748046875,
-    "memory": 296755200,
-    "others_percent": 114.33492423585751,
-    "siblings_percent": 9.135006833277275,
+    "clock_mhz": 4441.646,
+    "load1": 8.9345703125,
+    "memory": 295723008,
+    "others_percent": 145.34006658282598,
+    "siblings_percent": 2.468038866500819,
     "temperature": 100.0,
-    "window_s": 3.393538786098361
+    "window_s": 3.6466200440190732
    }
   ],
   "simulator": "renode"
@@ -4146,7 +4146,7 @@
  {
   "benchmark": "nbody",
   "cycles": 1891732961,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-01T22:14:45Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "9c3b8c64397249697bfdd0130851d57575e50f3122246257156431d6aae730c6",
@@ -4184,65 +4184,65 @@
   },
   "runs": [
    {
-    "clock_mhz": 3596.825,
-    "load1": 3.70703125,
-    "memory": 3510272,
-    "others_percent": 480.5735628957646,
-    "siblings_percent": 83.2762852671361,
-    "temperature": 100.0,
-    "window_s": 0.5763945863582194
+    "clock_mhz": 4241.964,
+    "load1": 9.25927734375,
+    "memory": 3526656,
+    "others_percent": 175.96854676454805,
+    "siblings_percent": 6.284590955876716,
+    "temperature": 98.125,
+    "window_s": 0.4773580366745591
    },
    {
-    "clock_mhz": 4042.558,
-    "load1": 3.70703125,
+    "clock_mhz": 4292.078,
+    "load1": 9.25927734375,
+    "memory": 3489792,
+    "others_percent": 162.1491423302148,
+    "siblings_percent": 1.9303469325025573,
+    "temperature": 99.5,
+    "window_s": 0.5180415930226445
+   },
+   {
+    "clock_mhz": 4017.583,
+    "load1": 10.19482421875,
     "memory": 3522560,
-    "others_percent": 210.14131506793748,
-    "siblings_percent": 20.013458577898806,
-    "temperature": 100.25,
-    "window_s": 0.49966376181691885
+    "others_percent": 209.75744489969154,
+    "siblings_percent": 9.98844975712817,
+    "temperature": 100.0,
+    "window_s": 0.5005781799554825
    },
    {
-    "clock_mhz": 4142.443,
-    "load1": 3.97119140625,
-    "memory": 3510272,
-    "others_percent": 198.1282554885364,
-    "siblings_percent": 51.685631866574724,
-    "temperature": 100.25,
-    "window_s": 0.5804321030154824
+    "clock_mhz": 4117.396,
+    "load1": 10.19482421875,
+    "memory": 3485696,
+    "others_percent": 153.17097425072873,
+    "siblings_percent": 3.6908668494151504,
+    "temperature": 100.0,
+    "window_s": 0.5418781228363514
    },
    {
-    "clock_mhz": 4067.515,
-    "load1": 3.97119140625,
-    "memory": 3575808,
-    "others_percent": 204.2370516812789,
-    "siblings_percent": 35.01206600250495,
-    "temperature": 100.375,
-    "window_s": 0.5141084790229797
+    "clock_mhz": 4191.699,
+    "load1": 8.9345703125,
+    "memory": 3559424,
+    "others_percent": 136.2350493210648,
+    "siblings_percent": 6.287771507126067,
+    "temperature": 100.0,
+    "window_s": 0.4771165740676224
    },
    {
-    "clock_mhz": 4080.565,
-    "load1": 3.97119140625,
-    "memory": 3563520,
-    "others_percent": 281.30746233793235,
-    "siblings_percent": 49.441917623030534,
-    "temperature": 100.375,
-    "window_s": 0.5865468289703131
-   },
-   {
-    "clock_mhz": 4194.247,
-    "load1": 3.73291015625,
-    "memory": 3547136,
-    "others_percent": 134.56086401607243,
-    "siblings_percent": 33.64021600401811,
-    "temperature": 100.25,
-    "window_s": 0.5053475280292332
+    "clock_mhz": 4167.315,
+    "load1": 8.021484375,
+    "memory": 3485696,
+    "others_percent": 137.45475821465087,
+    "siblings_percent": 2.1146885879177058,
+    "temperature": 100.125,
+    "window_s": 0.47288286592811346
    }
   ],
   "simulator": "sim"
  },
  {
   "benchmark": "nbody",
-  "date": "2026-12-01T18:59:17Z",
+  "date": "2026-12-01T22:14:45Z",
   "key": {
    "adapter": "d85a8cf4177efa315c502811d8684c8c2d301f94b193267c16be994e852beed8",
    "elf": "9c3b8c64397249697bfdd0130851d57575e50f3122246257156431d6aae730c6",
@@ -4281,31 +4281,31 @@
   },
   "runs": [
    {
-    "clock_mhz": 3867.76,
-    "load1": 3.4814453125,
-    "memory": 4952064,
-    "others_percent": 241.48688314431644,
-    "siblings_percent": 45.55320750222332,
-    "temperature": 100.125,
-    "window_s": 3.6440902650356293
+    "clock_mhz": 3846.05,
+    "load1": 9.73828125,
+    "memory": 5001216,
+    "others_percent": 893.9952386945585,
+    "siblings_percent": 143.76532569463762,
+    "temperature": 100.0,
+    "window_s": 5.508977885823697
    },
    {
-    "clock_mhz": 3942.4,
-    "load1": 3.7890625,
-    "memory": 5189632,
-    "others_percent": 211.1173662403956,
-    "siblings_percent": 21.43928119789631,
-    "temperature": 100.125,
-    "window_s": 3.3583215470425785
+    "clock_mhz": 3967.631,
+    "load1": 9.53857421875,
+    "memory": 4911104,
+    "others_percent": 156.70485107944282,
+    "siblings_percent": 8.569796543407032,
+    "temperature": 100.0,
+    "window_s": 3.2672887691296637
    },
    {
-    "clock_mhz": 4117.257,
-    "load1": 3.7255859375,
-    "memory": 4943872,
-    "others_percent": 183.29175902079652,
-    "siblings_percent": 65.81184418384504,
-    "temperature": 100.125,
-    "window_s": 3.464421987067908
+    "clock_mhz": 3743.006,
+    "load1": 8.021484375,
+    "memory": 7041024,
+    "others_percent": 285.41808725944344,
+    "siblings_percent": 16.248290681794312,
+    "temperature": 100.0,
+    "window_s": 3.261881574988365
    }
   ],
   "simulator": "unicorn"
