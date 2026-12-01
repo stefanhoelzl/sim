@@ -14,15 +14,15 @@ rust-version = "1.99"
 # "Mutation testing").
 #
 # `bench`: the test class `bench` (the crates' `tests/benchmarks/`) runs in the gate on the ELFs of tools/bench/build.py,
-# whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) counts the example's host
-# instructions with perf on every benchmark of tools/bench/build.py and compares with speed-baseline.toml
-# (specs/planned/cortex-m-core/bench-routine.md).
+# whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) measures the example
+# under callgrind on every benchmark of tools/bench/build.py, as `./x bench` does, and compares with bench/numbers.toml
+# (specs/planned/vectors-and-speed/bench-tools.md).
 [workspace.metadata.gate]
 bench = true
 
 [workspace.metadata.gate.speed]
 package = "sim-model-cortex-m"
-example = "bench"
+example = "profile"
 features = ["testing"]
 
 [workspace.metadata.gate.mutant-groups.sim]

@@ -1,133 +1,215 @@
 #!/usr/bin/env python3
-"""`./x bench-reference`: the competitors' reference, bench/reference/reference.json (specs/planned/cortex-m-core/
-bench-routine.md), and what `./x bench` shares with it (Context).
+"""`./x bench-reference`: our simulator, sim, against QEMU, Renode, and Unicorn in wall time, on a quiet machine
+(specs/planned/vectors-and-speed/bench-tools.md). The measurement is core.py's.
 
-  tools/bench/reference.py [--all] [--others-max PERCENT] [--clock-drop PERCENT]
+  tools/bench/reference.py [--all] [--simulator S,...] [--benchmark B,...]
 
-The reference holds an entry per competitor and benchmark: its key and REFERENCE_ROUNDS runs. An entry's key: the
-machine (core.machine_key), the core's sha256 (core.py and x's functions that start the runs), perf's version, the
-adapter's sha256 (sims/<simulator>.py) and what it names (binary, libraries, harness inputs), and the benchmark's
-ELF. The command measures only the entries that are missing or whose key changed (--all: every one), after a new
-calibration of the idle clock, which the file keeps with the machine's key; the other entries stay. Measured on a
-quiet machine (core.rounds): a run that fails a check is repeated after a cool-down, and nothing is written unless
-every run passed. A failure is one line on stderr and exit 1.
+bench/reference/reference.json holds an entry per simulator and benchmark: its key, its date, its runs, and sim's guest
+cycles. A key has the machine (core.machine_key), core.py's sha256, the adapter's and what it names (binary, libraries,
+harness inputs), the hash of the ELF's loaded segments, and the number of runs. The command runs the entries that are
+missing or whose key changed (--all: every one), of the named simulators and benchmarks; nothing is written unless every
+run of it passed. Each simulator runs alone, one after another, RUNS[simulator] times, interleaved, benchmark by
+benchmark. Nothing else should run meanwhile; no check refuses a run for load, which is recorded.
+
+The ratio of a simulator is its best time over ours, our runs 1, 3, and 5. Our runs 2, 4, and 6 check it: where their
+best differs from the first by more than AA_LIMIT, the ratios show a "?". A failure is one line on stderr and exit 1.
 """
-import argparse, datetime, json, pathlib, signal, sys
+import argparse, datetime, json, pathlib, re, signal, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build  # noqa: E402
+import common  # noqa: E402
 import core  # noqa: E402
-from core import BenchError  # noqa: E402
+from common import BENCHMARKS, BenchError, RunFailed  # noqa: E402
 from sims import qemu, renode, sim, unicorn  # noqa: E402
 
-COMPETITORS = {a.NAME: a for a in (qemu, renode, unicorn)}
-BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS]
+SIMULATORS = {a.NAME: a for a in (sim, qemu, renode, unicorn)}
+COMPETITORS = [s for s in SIMULATORS if s != sim.NAME]
+ROUNDS = 3  # a competitor's runs
+RUNS = {s: 2 * ROUNDS if s == sim.NAME else ROUNDS for s in SIMULATORS}  # ours: the ratio's and the check's
+AA_LIMIT = 0.08  # of our two sets of runs
+CLOCK_HZ = 160_000_000  # a window's guest time is sim's cycles at 160 MHz
 PATH = core.ROOT / "bench/reference/reference.json"
-OUT = core.ROOT / "target/bench"
+OUT = core.ROOT / "target/bench/reference"
+PRECISION = ("Precision: about 5 to 10 %, on a quiet machine. 3 runs against 3 of one session moved a ratio by 2.0 % in "
+             "the mean, 3.8 % in nine of ten cases, 28.9 % at worst; a cached rival against a new time of ours by 4.0 % in "
+             "the mean, 9.0 % at worst. A \"?\" marks a benchmark whose own two sets of runs differ by more than "
+             f"{AA_LIMIT:.0%}.")
 
 
-def entry_key(machine, core_part, perf_version, adapter, parts, elf):
-    """An entry's key: MACHINE, CORE_PART, PERF_VERSION, the sha256 of ADAPTER (its file) and its PARTS, and ELF's."""
-    return {"machine": machine, "core": core_part, "perf": perf_version, "adapter": core.sha256(adapter.__file__),
-            "simulator": parts, "elf": core.sha256(elf)}
+def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
+    """An entry's key: MACHINE, the sha256 of the measuring MODULE, of ADAPTER (its file), its PARTS, the hash of ELF's
+    loaded segments, and the number of RUNS."""
+    return {"machine": machine, "measuring": common.sha256(module), "adapter": common.sha256(adapter.__file__),
+            "simulator": parts, "elf": common.elf_hash(elf), "runs": runs}
 
 
 def load(path=PATH):
-    return json.loads(path.read_text()) if path.exists() else {"calibration": None, "entries": []}
+    """{(simulator, benchmark): entry} of the file PATH, empty when there is none."""
+    entries = json.loads(path.read_text()) if path.exists() else []
+    return {(e["simulator"], e["benchmark"]): e for e in entries}
 
 
-def stale(ref, keys, every=False):
-    """The entries [(simulator, benchmark)] of KEYS {entry: key} that REF lacks or holds under another key."""
-    held = {(e["simulator"], e["benchmark"]): e["key"] for e in ref["entries"]}
-    return [e for e, key in keys.items() if every or held.get(e) != key]
+def stale(held, keys):
+    """{entry: why it must run} of KEYS {entry: key}: "missing", or the parts of its key that differ from HELD's."""
+    why = {}
+    for e, key in keys.items():
+        if e not in held:
+            why[e] = "missing"
+        elif differ := [p for p in key if held[e]["key"].get(p) != key[p]]:
+            why[e] = ", ".join(f"machine ({', '.join(m for m, v in key[p].items() if held[e]['key'][p].get(m) != v)})"
+                               if p == "machine" and p in held[e]["key"] else p for p in differ)
+    return why
 
 
-def write(ref, keys, runs, calibration, path=PATH):
-    """REF with the entries of RUNS {entry: [run]} (their KEYS, today's date) and the new CALIBRATION, written to PATH;
-    BenchError, nothing written, unless every measured entry holds REFERENCE_ROUNDS runs."""
-    if not calibration or any(len(r) != core.REFERENCE_ROUNDS for r in runs.values()):
-        raise BenchError("the reference set is incomplete; nothing written")
+def to_run(why, keys, every, simulators, benchmarks):
+    """The entries of KEYS to run: the stale ones of WHY (EVERY: all) of SIMULATORS and BENCHMARKS."""
+    return [(s, b) for s, b in keys if (every or (s, b) in why) and s in simulators and b in benchmarks]
+
+
+def schedule(entries):
+    """The runs [(simulator, benchmark)] of ENTRIES in order: benchmark by benchmark, round by round, the competitors'
+    order rotating and ours before the first and before the second of them."""
+    order = []
+    for b in dict.fromkeys(b for _, b in entries):
+        rivals = [s for s, eb in entries if eb == b and s != sim.NAME]
+        ours = [sim.NAME] if (sim.NAME, b) in entries else []
+        for k in range(ROUNDS):
+            turn = rivals[k % len(rivals):] + rivals[:k % len(rivals)] if rivals else []
+            order += [(s, b) for s in [*ours, *turn[:1], *ours, *turn[1:]]]
+    return order
+
+
+def measured(entries, run_one):
+    """{entry: {"runs", and sim's "cycles"}} of ENTRIES by RUN_ONE(simulator, benchmark); a run that fails raises."""
+    results = {e: {"runs": []} for e in entries}
+    for s, b in schedule(entries):
+        r = run_one(s, b)
+        if s == sim.NAME:
+            found = re.search(r"^cycles ([1-9]\d*)$", r["stdout"], re.M)
+            cycles = int(found[1]) if found else None
+            if cycles is None or results[s, b].setdefault("cycles", cycles) != cycles:
+                raise RunFailed(f"{b}: sim's guest cycles are {cycles}, not {results[s, b].get('cycles')}")
+        results[s, b]["runs"].append({k: v for k, v in r.items() if k != "stdout"})
+    return results
+
+
+def write(held, keys, results, path=PATH):
+    """HELD with the entries of RESULTS {entry: {"runs", ...}}, written to PATH; BenchError, nothing written, unless each
+    has all its runs. Returns the entries."""
+    if any(len(r["runs"]) != RUNS[s] for (s, _), r in results.items()):
+        raise BenchError("a partial set of runs; nothing written")
     date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    entries = [e for e in ref["entries"] if (e["simulator"], e["benchmark"]) not in runs]
-    entries += [{"simulator": s, "benchmark": b, "date": date, "key": keys[s, b], "runs": r} for (s, b), r in runs.items()]
+    entries = {**held, **{(s, b): {"simulator": s, "benchmark": b, "date": date, "key": keys[s, b], **r}
+                          for (s, b), r in results.items()}}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.with_suffix(".part").write_text(json.dumps({"calibration": {**calibration, "date": date}, "entries": sorted(
-        entries, key=lambda e: (e["benchmark"], e["simulator"]))}, indent=1, sort_keys=True) + "\n")
-    path.with_suffix(".part").replace(path)
+    part = path.with_suffix(".part")
+    part.write_text(json.dumps(sorted(entries.values(), key=lambda e: (e["benchmark"], e["simulator"])), indent=1,
+                               sort_keys=True) + "\n")
+    part.replace(path)
+    return entries
+
+
+# The table
+
+def best(runs):
+    return min(r["window_s"] for r in runs)
+
+
+def aa(runs):
+    """(our best time of the runs 1, 3, and 5; the best of 2, 4, and 6 over it)."""
+    return best(runs[0::2]), best(runs[1::2]) / best(runs[0::2])
+
+
+def table(entries, why):
+    """The ratios of ENTRIES, a stale one (WHY) with its reason."""
+    head = (f"{'benchmark':<15} {'simulator':<9} {'ratio':>8} {'time s':>8} {'rt':>7} {'memory MB':>9}  {'measured':<10}  "
+            "note")
+    lines, older = [head, "-" * len(head)], []
+    for b in BENCHMARKS:
+        ours = entries.get((sim.NAME, b))
+        our_best, check = aa(ours["runs"]) if ours else (None, None)
+        doubt = "?" if ours and abs(check - 1) > AA_LIMIT else ""
+        for s in SIMULATORS:
+            if (e := entries.get((s, b))) is None:
+                lines.append(f"{b if s == sim.NAME else '':<15} {s:<9} {'-':>8}  not measured")
+                continue
+            time_s = our_best if s == sim.NAME else best(e["runs"])
+            ratio = f"{time_s / our_best:.2f}{doubt}" if ours else "-"
+            rt = f"{ours['cycles'] / CLOCK_HZ / time_s:.2f}" if ours else "-"
+            notes = [f"stale: {why[s, b]}"] if (s, b) in why else []
+            if s == sim.NAME:
+                notes.append(f"A/A {check - 1:+.1%}")
+            elif ours and e["date"] < ours["date"]:
+                older.append(b)
+            lines.append(f"{b if s == sim.NAME else '':<15} {s:<9} {ratio:>8} {time_s:>8.3f} {rt:>7} "
+                         f"{max(r['memory'] for r in e['runs']) / 1e6:>9.1f}  {e['date'][:10]:<10}  {'; '.join(notes)}")
+    if older:
+        lines.append(f"rivals from an older date than ours: {', '.join(dict.fromkeys(older))}")
+    return "\n".join(lines)
 
 
 class Context:
-    """perf, the CPUs, the ELFs, sim's runner, and every competitor entry's key; run_one and clock_run."""
+    """The CPUs, the ELFs, sim's runner, and every entry's key; run_one."""
 
-    def __init__(self, benchmarks):
-        for a in COMPETITORS.values():
-            if not a.BINARY.exists():
-                raise BenchError(f"no {a.BINARY}; ./x tools installs it")
-        self.perf, self.perf_version = core.find_perf()
+    def __init__(self):
+        for s in COMPETITORS:
+            if not SIMULATORS[s].BINARY.exists():
+                raise BenchError(f"no {SIMULATORS[s].BINARY}; ./x tools installs it")
         self.cpus = core.choose_cpus()
         try:
-            self.elfs = {a.TARGET: build.elf_dir(a.TARGET) for a in (sim, *COMPETITORS.values())}
+            self.elfs = {a.TARGET: build.elf_dir(a.TARGET) for a in SIMULATORS.values()}
         except (build.BuildError, OSError) as e:
             raise BenchError(f"bench build: {e}") from None
         sim.build_runner()
-        self.machine = core.machine_key(self.cpus)
-        core_part = core.core_key()
-        parts = {s: a.key_parts() for s, a in COMPETITORS.items()}
-        self.keys = {(s, b): entry_key(self.machine, core_part, self.perf_version, a, parts[s],
-                                       self.elfs[a.TARGET] / f"{b}.elf")
-                     for b in benchmarks for s, a in COMPETITORS.items()}
+        machine = core.machine_key(self.cpus)
+        parts = {s: a.key_parts() for s, a in SIMULATORS.items()}
+        self.keys = {(s, b): entry_key(machine, a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS[s])
+                     for b in BENCHMARKS for s, a in SIMULATORS.items()}
         self.index = iter(range(1, 1 << 30))
 
-    def run_one(self, label, simulator, benchmark, checks):
-        a = COMPETITORS.get(simulator, sim)
-        r = core.run_adapter(a, benchmark, OUT / label, next(self.index), perf=self.perf, cpus=self.cpus,
-                             elf_dir=self.elfs[a.TARGET], checks=checks)
-        return r
-
-    def clock_run(self):
-        """The bench build's CoreMark, as ./x bench runs it. clock_hz counts the kernel's time but not its cycles; the
-        gate build's window is too short for that."""
-        return self.run_one("calibration", "sim", "coremark", None)
+    def run_one(self, simulator, benchmark):
+        a = SIMULATORS[simulator]
+        return core.run_adapter(a, benchmark, OUT, next(self.index), cpus=self.cpus, elf_dir=self.elfs[a.TARGET])
 
 
-def without_stdout(r):
-    return {k: v for k, v in r.items() if k != "stdout"}
+def named(value, known, what):
+    """The names of the comma-separated VALUE (None: all KNOWN), each checked."""
+    names = list(known) if value is None else value.split(",")
+    if bad := [n for n in names if n not in known]:
+        raise BenchError(f"unknown {what} {bad[0]!r}, one of {', '.join(known)}")
+    return names
 
 
-def main(argv):
+def main(argv, context=Context, path=PATH):
     ap = argparse.ArgumentParser(prog="bench-reference")
-    ap.add_argument("--all", action="store_true", help="measure every entry, not only the missing or changed ones")
-    ap.add_argument("--others-max", type=float, default=core.OTHERS_MAX, help="%% of one CPU")
-    ap.add_argument("--clock-drop", type=float, default=core.CLOCK_DROP, help="%%")
+    ap.add_argument("--all", action="store_true", help="run every entry, not only the missing or stale ones")
+    ap.add_argument("--simulator", metavar="S,...", help=f"of {', '.join(SIMULATORS)}")
+    ap.add_argument("--benchmark", metavar="B,...")
     a = ap.parse_args(argv)
-    ctx, ref = Context(BENCHMARKS), load()
-    if not (todo := stale(ref, ctx.keys, a.all)):
-        print(f"every entry of {PATH.relative_to(core.ROOT)} is current")
-        return
-    print(f"{len(todo)} of {len(ctx.keys)} entries to measure", flush=True)
-    runs, calibration = core.rounds(lambda *args: without_stdout(ctx.run_one(*args)), ctx.clock_run, ctx.cpus,
-                                    a.others_max, a.clock_drop, todo)
-    write(ref, ctx.keys, runs, {**calibration, "machine": ctx.machine})
-    print(f"wrote {PATH.relative_to(core.ROOT)}; commit it")
+    simulators = named(a.simulator, SIMULATORS, "simulator")
+    benchmarks = named(a.benchmark, BENCHMARKS, "benchmark")
+    ctx, held = context(), load(path)
+    why = stale(held, ctx.keys)
+    todo = to_run(why, ctx.keys, a.all, simulators, benchmarks)
+    print(f"{len(todo)} of {len(ctx.keys)} entries run", flush=True)
+    for e in todo:
+        print(f"  {e[1]} {e[0]}: {why.get(e, 'forced')}", flush=True)
+    if todo:
+        held = write(held, ctx.keys, measured(todo, ctx.run_one), path)
+        print(f"wrote {path.relative_to(core.ROOT)}; commit it")
+    print(f"{table(held, {e: w for e, w in why.items() if e not in todo})}\n{PRECISION}")
 
 
-def entry(main_function, name):
-    """MAIN_FUNCTION(argv) as the command NAME: a failure or a signal is one line and exit 1; a signal raises in this
-    thread, so the run in progress kills its processes first, and later ones are ignored."""
-    def on_signal(signum, _frame):
-        for sig in core.CLEANUP_SIGNALS:
-            signal.signal(sig, signal.SIG_IGN)
-        raise BenchError(f"stopped by signal {signum}")
+def on_signal(signum, _frame):
+    """A signal raises in this thread, so the run in progress kills its processes first; later ones are ignored."""
     for sig in core.CLEANUP_SIGNALS:
-        signal.signal(sig, on_signal)
-    try:
-        main_function(sys.argv[1:])
-    except BenchError as e:
-        sys.exit(f"{name}: {e}")
-    except OSError as e:
-        sys.exit(f"{name}: {e.filename or ''}: {e.strerror or e}")
+        signal.signal(sig, signal.SIG_IGN)
+    raise BenchError(f"stopped by signal {signum}")
 
 
 if __name__ == "__main__":
-    entry(main, "bench-reference")
+    for sig in core.CLEANUP_SIGNALS:
+        signal.signal(sig, on_signal)
+    common.command(main, "bench-reference")

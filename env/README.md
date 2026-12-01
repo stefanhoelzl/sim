@@ -18,30 +18,19 @@ natively too. The pinned podman container (`./x env`) runs only the firmware cor
 - `./x tools` installs the native tools pinned in `env/versions.toml` (mold, nextest, Vale, and the others) into
   `~/.cache/sim-dev/bin`, and builds Unicorn's C library, the Arm GNU toolchain, QEMU, and TestFloat into
   `~/.cache/sim-dev/native`, each from its pinned download. Rust comes from `rust-toolchain.toml`.
-- For `./x bench`, `./x tools` also unpacks Renode's portable release, pinned in `env/versions.toml` with its .NET
-  runtime bundled, into `~/.cache/sim-dev/native/renode-<version>`, and compiles the Unicorn runner
+- For `./x bench-reference`, `./x tools` also unpacks Renode's portable release, pinned in `env/versions.toml` with its
+  .NET runtime bundled, into `~/.cache/sim-dev/native/renode-<version>`, and compiles the Unicorn runner
   `tools/bench/unicorn/run.c` with the host's `cc` against that Unicorn into `~/.cache/sim-dev/native/bench-unicorn`.
-  `./x bench` runs natively at normal priority, because wall time is one of its metrics. It counts with the host's
-  `perf`, which nothing pins: the first that counts `instructions:u`, either `perf` on the PATH or one of
-  `/usr/lib/linux-tools*/perf`. Its version goes with every result; without one it names the package to install.
-  Renode's GDB server listens on every address, so Renode runs in a user and network namespace of its own with only
-  the loopback (`unshare`), and GDB joins it (`nsenter`): the host must allow unprivileged user namespaces. A second
-  perf attaches to each simulator (`perf stat --per-thread -p`) to count its emulation thread apart, so the host must
-  let a user's perf attach to that user's processes (`kernel.perf_event_paranoid` at most 2, as for
-  `instructions:u`); `ldd` hashes the libraries the competitors link. `./x bench` counts sim's host instructions,
-  which don't move under load, so it runs on a busy machine too; it compares them with the competitors' entries of
-  `bench/reference/reference.json`, one per simulator and benchmark, each keyed by the machine, the measurement code,
-  the simulator's adapter and binaries, and the ELF; `./x bench` uses an entry whose key matches in all but the
-  machine's power and boot settings (the same CPU, microcode, and kernel), else shows "-" and why. Its real-time
-  factor shows only for a run whose window saw no other CPUs or SMT siblings busy, no foreign time on the run's own
-  CPUs, and a clock (cycles over task-clock) near the reference's idle clock; else "-" and the failed check.
-  `./x bench-reference` measures the entries that are missing or whose key changed (`--all`: every one) on a quiet
-  machine: a disturbed run is refused and repeated, nothing else should run meanwhile, and before each benchmark it
-  waits for a hot CPU to cool down; its file is committed.
-- The gate's speed check counts with the same perf, so the host must let perf read the CPU counters; a host without
-  them (a VM without a virtual PMU, such as GitHub's hosted runners) fails the check with one line. The rustc
-  version, the CPU model, and the C library are recorded in `speed-baseline.toml`, and a different one fails the
-  check with "make a new baseline" (`./x speed-baseline`).
+  It runs natively at normal priority, since it measures wall time: each simulator alone, one after another, pinned to the
+  same two physical cores, so nothing else should run meanwhile. No check refuses a run; the load, the temperature, and
+  the clock are recorded. Renode's GDB server listens on every address, so Renode runs in a user and network namespace of
+  its own with only the loopback (`unshare`), and GDB joins it (`nsenter`): the host must allow unprivileged user
+  namespaces. `ldd` hashes the libraries the simulators link. It runs the entries of `bench/reference/reference.json` that
+  are missing or whose key changed (the machine, the measuring code, the simulator, the ELF); the file is committed.
+- `./x bench` and the gate's speed check run the benchmarks under the host's valgrind (callgrind) and disassemble with the
+  host's `objdump`, in the gate's scope. Nothing pins the two; `bench/numbers.toml` records their versions, the Rust
+  compiler's, the CPU model, and the C library, and a different one fails the speed check with "write it anew"
+  (`./x bench --write`).
 
 ## Container
 - Mounts: only the repository, the caches, and the toolchains. No home directory, SSH, credentials, or other projects.

@@ -1,139 +1,178 @@
 #!/usr/bin/env python3
-"""`./x bench`: our simulator, sim, against the competitors' reference (specs/planned/cortex-m-core/bench-routine.md),
-and the gate's count (tools/gate/speed.py). The measurement is core.py's.
+"""`./x bench`: the deterministic numbers of our simulator (specs/planned/vectors-and-speed/bench-tools.md), and the file
+bench/numbers.toml that holds them, which the gate's speed check (tools/gate/speed.py) reads.
 
-  tools/bench/bench.py [--benchmarks coremark,crc32,...] [--others-max PERCENT] [--clock-drop PERCENT]
+  tools/bench/bench.py [REF] [--write]
 
-sim runs once per benchmark: its host instructions (instructions:u) of all its threads and of its emulation thread
-between the triggers stand whatever the checks say (sim's runner is single-threaded, reads no time, and blocks in the
-kernel at the triggers). Its real-time factor (its guest cycles at CLOCK_HZ over the wall time, and at the
-nominal clock, rt_nominal) shows only for a run that passed the quiet checks and the clock check against the
-reference's idle clock, else "-" and the failed check; nothing is refused or repeated. A competitor's numbers are the
-medians of its reference entry's rounds, for an entry whose key matches this machine's in the parts that affect
-instructions (instruction_key), else "-" and the parts that differ; its real-time factor only where the whole
-machine part matches (power settings, platform profile, AC). The results go to target/bench/results-<UTC
-time>.json and .txt. A failure is one line on stderr and exit 1.
+It measures the tree (counts.py) and prints, per benchmark, the window's host instructions of the generated code and of
+Rust, the failed store forwardings, and the estimate, each beside REF's committed file, or the tree's without REF; a
+file it can't compare with gives one line and no number. --write writes the file. A failure is one line on stderr and
+exit 1. The numbers are the same under any machine load.
 """
-import argparse, datetime, json, re, statistics, types
+import argparse, json, pathlib, sys, tomllib
 
-import reference
-from reference import BenchError, core, sim
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "gate"))
+import build  # noqa: E402
+import common  # noqa: E402
+import counts  # noqa: E402
+import workspace  # noqa: E402
+from common import BENCHMARKS, ROOT, BenchError  # noqa: E402
 
-CLOCK_HZ = 160_000_000  # sim's clock: a window's guest time is its cycles at 160 MHz
-NOTE = ("The competitors' wall time carries up to about 10 % uncertainty at --others-max 250 % (turbo); sim's rt nom "
-        "is corrected by its cycles.")
-
-
-def guest_cycles(stdout, benchmark):
-    if not (m := re.search(r"^cycles (\d+)$", stdout, re.M)):
-        raise BenchError(f"{benchmark}: sim's runner printed no 'cycles N' line")
-    return int(m.group(1))
-
-
-def gate_counts(runner, elf_dir, out, perf, cpus):
-    """The gate's speed check: {benchmark: the emulation thread's instructions} of sim's RUNNER on every benchmark of
-    the gate build ELF_DIR."""
-    adapter = types.SimpleNamespace(NAME=sim.NAME, THREAD=sim.THREAD, command=lambda elf, *_: ([runner, elf], None, None))
-    return {b: core.run_adapter(adapter, b, out, 0, perf=perf, cpus=cpus, elf_dir=elf_dir,
-                                iterations=core.build.COREMARK_ITERATIONS)["emu_instructions"]
-            for b in reference.BENCHMARKS}
+FORMAT = 1
+PATH = "bench/numbers.toml"
+TOOLS = ("rustc", "cpu", "libc", "valgrind", "objdump")
+WEIGHTS = {"cycles_per_instruction": counts.CYCLES_PER_INSTRUCTION,
+           "cycles_per_forwarding": counts.CYCLES_PER_FORWARDING}
+NUMBERS = ("generated", "rust", "forwardings", "loads", "stores", "estimate")  # of a benchmark
+MAY_BE_ZERO = ("rust", "forwardings")
+BLIND = ("Not seen by the estimate: changes of 1 to 3 % on one benchmark, caches, branch prediction, and the failed "
+         "forwardings of Rust and of the guest's own accesses.")
 
 
-def instruction_key(key):
-    """KEY without the machine's parts that don't change instructions (all but the CPU, microcode, and kernel)."""
-    return {**key, "machine": {k: key["machine"].get(k) for k in ("cpu", "microcode", "kernel")}}
+class NotUsable(Exception):
+    """A numbers file that can't be used: the reason."""
 
 
-def matching(ref, keys):
-    """{entry: its reference entry, or the reason it has none} of KEYS {entry: this machine's key}."""
-    held = {(e["simulator"], e["benchmark"]): e for e in ref["entries"]}
-    found = {}
-    for e, key in keys.items():
-        if e not in held:
-            found[e] = "no reference entry"
-            continue
-        a, b = instruction_key(held[e]["key"]), instruction_key(key)
-        differ = [p for p in a if a[p] != b[p]]
-        machine = [p for p, v in held[e]["key"]["machine"].items() if key["machine"].get(p) != v]
-        found[e] = f"its reference's {', '.join(differ)} differ" if differ else {**held[e], "untimed": machine and (
-            f"machine differs: {', '.join(machine)}")}  # its instructions, but no wall time of another machine state
+def parse(text):
+    """The numbers of the file TEXT: {"tools", "weights", "elfs", "benchmarks"}; NotUsable for another
+    format, a missing key, or a count that isn't positive."""
+    try:
+        table = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise NotUsable(f"no TOML: {e}") from None
+    if table.get("format") != FORMAT:
+        raise NotUsable(f"format {table.get('format')}, not {FORMAT}")
+    try:
+        found = {"tools": {t: table["tools"][t] for t in TOOLS}, "weights": {w: table[w] for w in WEIGHTS},
+                 "elfs": {b: table["elfs"][b] for b in BENCHMARKS},
+                 "benchmarks": {b: {n: table["benchmarks"][b][n] for n in NUMBERS} for b in BENCHMARKS}}
+    except (KeyError, TypeError) as e:
+        raise NotUsable(f"no key {e}") from None
+    for b, numbers in found["benchmarks"].items():
+        for name, n in numbers.items():
+            if type(n) is not int or n < 0 or (n == 0 and name not in MAY_BE_ZERO):
+                raise NotUsable(f"{b}: {name} = {n}, not counted")
     return found
 
 
-def bench_runs(run_one, benchmarks, idle, others_max, clock_drop):
-    """sim on BENCHMARKS, each run checked against the idle clock IDLE (None: none) but never refused;
-    RUN_ONE(label, simulator, benchmark, checks). Returns {benchmark: run}: a run holds "rt" and "rt_nominal" only when
-    it passed every check, else its "problem"."""
-    runs = {}
-    for b in benchmarks:
-        r = run_one("round-1", "sim", b, core.checks_for("sim", others_max, clock_drop, idle))
-        cycles = guest_cycles(r["stdout"], b)
-        problem = r["problem"] or ("the reference has no idle clock" if idle is None else None) or (
-            "a window too short for the quiet checks" if r["quiet"] is None else None)
-        runs[b] = {**reference.without_stdout(r), "cycles": cycles, "problem": problem}
-        if not problem:
-            runs[b].update(rt=cycles / CLOCK_HZ / r["wall_s"], rt_nominal=rt_nominal(cycles, r["emu_cycles"], idle))
-    return runs
+def text(numbers):
+    """The file of NUMBERS."""
+    lines = ["# The numbers of `./x bench` (specs/planned/vectors-and-speed/bench-tools.md), written by `./x bench --write`:",
+             "# per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust,",
+             "# the failed store forwardings and the state's loads and stores of the generated code, and the estimated",
+             "# cycles. The gate's speed check compares them with the tree's.",
+             f"format = {FORMAT}", *(f"{w} = {v}" for w, v in numbers["weights"].items()), "", "[tools]",
+             *(f"{t} = {json.dumps(v)}" for t, v in numbers["tools"].items()), "", "[elfs]",
+             *(f'"{b}" = "{h}"' for b, h in numbers["elfs"].items())]
+    for b, n in numbers["benchmarks"].items():
+        lines += ["", f'[benchmarks."{b}"]', *(f"{name} = {n[name]}" for name in NUMBERS)]
+    return "\n".join(lines) + "\n"
 
 
-def rt_nominal(cycles, emu_cycles, idle_clock_hz):
-    """The real-time factor at the nominal clock: CYCLES at CLOCK_HZ over EMU_CYCLES at IDLE_CLOCK_HZ."""
-    return cycles / CLOCK_HZ / (emu_cycles / idle_clock_hz)
+def differs(a, b):
+    """Why the numbers A and B aren't comparable (another tool, CPU, weight, or ELF), or None."""
+    for part in ("tools", "weights"):
+        for name, value in a[part].items():
+            if value != b[part][name]:
+                return f"{name}: {value} against {b[part][name]}"
+    return next((f"the ELF of {name} differs" for name, value in a["elfs"].items() if value != b["elfs"][name]), None)
 
 
-def table(runs, entries, today):
-    """Per benchmark and simulator: the date, the instructions of all threads and of the emulation thread, the CPU time,
-    the real-time factor with its spread over the rounds, and sim's at the nominal clock; "-" and the reason where
-    there is none."""
-    head = (f"{'benchmark':<15} {'guest Mcyc':>10}  {'simulator':<9} {'measured':<10} {'instr G':>8} {'emu G':>8} "
-            f"{'CPU s':>7} {'rt':>6} {'spread':>6} {'rt nom':>6}")
+def committed(ref, root):
+    """The text of the file committed at REF; NotUsable for none."""
+    r = common.finished(["git", "show", f"{ref}:{PATH}"], timeout=60, cwd=root)
+    if r.returncode:
+        raise NotUsable(f"no {PATH}")
+    return r.stdout
+
+
+def comparable(source, measured):
+    """The numbers of SOURCE() (a file's text) for a comparison with MEASURED; NotUsable says why not."""
+    numbers = parse(source())
+    if reason := differs(numbers, measured):
+        raise NotUsable(reason)
+    return numbers
+
+
+def window(n):
+    return n["generated"] + n["rust"]
+
+
+def percent(new, old):
+    return f"{100 * (new - old) / old:+.2f} %" if old else "new" if new else "0"
+
+
+def with_sum(benchmarks):
+    """BENCHMARKS {benchmark: its numbers} and their sums, as `all`."""
+    return {**benchmarks, "all": {k: sum(n[k] for n in benchmarks.values()) for k in NUMBERS}}
+
+
+def table(measured, base):
+    """The table of the numbers MEASURED, with their change against BASE's (None: no change)."""
+    shown = ("generated", "rust", "forwardings", "estimate")
+    head = f"{'benchmark':<15}" + "".join(f"{k:>13}{'change':>10}" for k in shown)
+    old = with_sum(base["benchmarks"]) if base else None
     lines = [head, "-" * len(head)]
-    for b, r in runs.items():
-        lines.append(f"{b:<15} {r['cycles'] / 1e6:>10.1f}  {'sim':<9} {today:<10} {r['instructions'] / 1e9:>8.2f} "
-                     f"{r['emu_instructions'] / 1e9:>8.2f} {r['cpu_s']:>7.2f} "
-                     + (f"{r['rt']:>6.2f} {'n/a':>6} {r['rt_nominal']:>6.2f}" if "rt" in r else
-                        f"{'-':>6} {'-':>6} {'-':>6}  {r['problem']}"))
-        for s in reference.COMPETITORS:
-            if isinstance(e := entries[s, b], str):
-                lines.append(f"{'':26}  {s:<9} {'-':<10} {'-':>8}  {e}")
-                continue
-            med = {f: statistics.median(x[f] for x in e["runs"]) for f in ("instructions", "emu_instructions", "cpu_s")}
-            rt = [r["cycles"] / CLOCK_HZ / x["wall_s"] for x in e["runs"]]
-            line = (f"{'':26}  {s:<9} {e['date'][:10]:<10} {med['instructions'] / 1e9:>8.2f} "
-                    f"{med['emu_instructions'] / 1e9:>8.2f} ")
-            lines.append(line + (f"{'-':>7} {'-':>6} {'-':>6} {'-':>6}  {e['untimed']}" if e["untimed"] else
-                                 f"{med['cpu_s']:>7.2f} {statistics.median(rt):>6.2f} "
-                                 f"{f'{(max(rt) - min(rt)) / statistics.median(rt) * 100:.1f}%':>6} {'-':>6}"))
+    for b, n in with_sum(measured["benchmarks"]).items():
+        lines.append(f"{b:<15}" + "".join(f"{n[k]:>13}{percent(n[k], old[b][k]) if old else '-':>10}" for k in shown))
     return "\n".join(lines)
+
+
+def measure(ws, env=None, log=None):
+    """The numbers of the tree: the example of the workspace WS's speed check (its gate data `speed`), built in the
+    release profile (the build's output to LOG), measured on the gate's ELFs."""
+    speed = ws.speed
+    common.run(["cargo", "build", "--release", "-p", speed["package"], "--example", speed["example"],
+                *(["--features", ",".join(speed["features"])] if speed["features"] else [])], env=env, timeout=1800,
+               cwd=ROOT / ws.dir, log=log)
+    runner = workspace.target_dir(ROOT, ws.dir) / "release/examples" / speed["example"]
+    try:
+        elfs = build.elf_dir()
+    except (build.BuildError, OSError) as e:
+        raise BenchError(f"bench build: {e}") from None
+    return {"tools": counts.tools(), "weights": WEIGHTS,
+            "elfs": {b: common.elf_hash(elfs / f"{b}.elf") for b in BENCHMARKS},
+            "benchmarks": counts.measure_all(runner, elfs)}
 
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="bench")
-    ap.add_argument("--benchmarks", default=",".join(reference.BENCHMARKS))
-    ap.add_argument("--others-max", type=float, default=core.OTHERS_MAX, help="%% of one CPU")
-    ap.add_argument("--clock-drop", type=float, default=core.CLOCK_DROP, help="%%")
+    ap.add_argument("ref", nargs="?", metavar="REF", help="compare with the file committed there (the tree's)")
+    ap.add_argument("--write", action="store_true", help=f"write {PATH}")
     a = ap.parse_args(argv)
-    benchmarks = a.benchmarks.split(",")
-    if bad := [b for b in benchmarks if b not in reference.BENCHMARKS]:
-        raise BenchError(f"unknown benchmark {bad[0]!r}")
-    ctx, ref = reference.Context(benchmarks), reference.load()
-    calibration = ref["calibration"] or {"machine": {}}
-    same = instruction_key({"machine": calibration["machine"]}) == instruction_key({"machine": ctx.machine})
-    idle = calibration["idle_clock_hz"] if same else None
-    runs = bench_runs(ctx.run_one, benchmarks, idle, a.others_max, a.clock_drop)
-    entries = matching(ref, ctx.keys)
-    now = datetime.datetime.now(datetime.timezone.utc)
-    commit = core.run(["git", "describe", "--always", "--dirty", "--abbrev=12"]).strip()
-    text = (f"{table(runs, entries, now.strftime('%Y-%m-%d'))}\n\n{NOTE}\nsim {commit}; the reference's idle clock "
-            f"{(idle or 0) / 1e9:.3f} GHz; {ctx.machine['cpu']}, CPUs {ctx.cpus}, {ctx.perf_version}")
-    reference.OUT.mkdir(parents=True, exist_ok=True)
-    stamp = now.strftime("%Y%m%dT%H%M%SZ")
-    (reference.OUT / f"results-{stamp}.json").write_text(json.dumps({
-        "sim": commit, "machine": ctx.machine, "perf": ctx.perf_version, "idle_clock_hz": idle, "others_max":
-        a.others_max, "clock_drop": a.clock_drop, "runs": runs}, indent=1) + "\n")
-    (reference.OUT / f"results-{stamp}.txt").write_text(text + "\n")
-    print(text)
+    if a.ref:  # a wrong REF fails before the measurement
+        common.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{a.ref}^{{commit}}"], cwd=ROOT)
+    try:
+        ws = next(w for w in (workspace.load(ROOT, d) for d in workspace.discover(ROOT)) if w.speed)
+    except workspace.WorkspaceError as e:
+        raise BenchError(str(e)) from None
+    except StopIteration:
+        raise BenchError("no workspace has speed data") from None
+    counts.OUT.mkdir(parents=True, exist_ok=True)
+    log = counts.OUT / "build.txt"
+    log.write_text("")
+    measured = measure(ws, log=log)
+    path, base = ROOT / PATH, None
+    try:
+        base = comparable((lambda: committed(a.ref, ROOT)) if a.ref else (lambda: tree_text(path)), measured)
+    except NotUsable as e:
+        print(f"not comparable with {a.ref or 'the tree'}'s {PATH}: {e}")
+    print(table(measured, base))
+    print(BLIND)
+    if a.write:
+        path.write_text(text(measured))
+        print(f"wrote {PATH}")
+
+
+def tree_text(path):
+    """The text of the tree's file PATH; NotUsable for none."""
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        raise NotUsable(f"no {PATH}") from None
 
 
 if __name__ == "__main__":
-    reference.entry(main, "bench")
+    common.command(main, "bench")

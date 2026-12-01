@@ -1,12 +1,14 @@
-//! The run of the translator's profile (specs/planned/vectors-and-speed/overhead-profile.md): `profile <ELF> <MAP>`
-//! runs one benchmark on the CPU-only machine as `bench` does, resuming past `BKPT #1` and `#2`, without the stop
-//! protocol. The run from `BKPT #1` to `#2` is the function `window`, never inlined, which callgrind's
-//! `--toggle-collect` counts alone; the whole run is `run`, the writing of the map `write_map`. At the end it writes
-//! the block map to MAP: one line each,
+//! The runner of `./x bench` and of the translator's profile (specs/planned/vectors-and-speed/bench-tools.md,
+//! overhead-profile.md): `profile <ELF> <MAP>` runs one benchmark on the CPU-only machine as `bench` does, resuming past
+//! `BKPT #1` and `#2`, without the stop protocol; the output buffer and `r0` go to `out.bin` and `r0.bin` of the working
+//! directory, and its last line of output is `stops <one character each>`, `120` for a good run. The run from `BKPT #1`
+//! to `#2` is the function `window`, never inlined, which callgrind's `--toggle-collect` counts alone; the whole run is
+//! `run`, the writing of the map `write_map`. At the end it writes the block map to MAP: one line each,
 //!
 //! ```text
 //! cycles <whole run> <window>
 //! arena <first byte> <next free byte>
+//! pinned <state or context> <host register>
 //! field <name> <offset>          every word of Armv8mState, by offset_of!; R0 to R12 as r0 to r12
 //! block <start> <end> <pc> <hex bytes>
 //! ```
@@ -18,6 +20,7 @@ use std::fmt::Write as _;
 use std::mem::offset_of;
 use std::process::ExitCode;
 
+use sim::BlockOut;
 use sim::time::Instant;
 use sim_engine::__private::{blocks, code_range, stats};
 use sim_isa_armv8m::Armv8mState;
@@ -27,8 +30,11 @@ use sim_model_cortex_m::testing::cpu_only;
 
 #[path = "shared/halt.rs"]
 mod halt;
+#[path = "shared/results.rs"]
+mod results;
 
 use halt::halted_at;
+use results::write_results;
 
 /// The bound of each run: far beyond any benchmark.
 const BOUND: Instant = Instant::from_ps(u64::MAX / 2);
@@ -69,24 +75,25 @@ fn window(core: &mut CortexM) {
 }
 
 /// Runs `core` to a stop other than `BKPT #1` and `#2`, through `window` after `BKPT #1`: its cycles and the
-/// window's, and whether it ended at `BKPT #0`.
+/// window's, and its stops, one character each: `0`, `1`, `2` for `BKPT #0` to `#2`, else `f`.
 #[inline(never)]
-fn run(core: &mut CortexM) -> Result<(u64, u64, bool), String> {
+fn run(core: &mut CortexM) -> Result<(u64, u64, String), String> {
     let mut start = 0;
     let mut end = 0;
+    let mut stops = String::new();
     core.run_until(BOUND);
     loop {
         let at = halted_at(core);
+        stops.push(match at {
+            Some(0) => '0',
+            Some(1) => '1',
+            Some(2) => '2',
+            _ => 'f',
+        });
         match at {
             Some(1) => start = core.cycles().get(),
             Some(2) => end = core.cycles().get(),
-            _ => {
-                return Ok((
-                    core.cycles().get(),
-                    end.saturating_sub(start),
-                    at == Some(0),
-                ));
-            }
+            _ => return Ok((core.cycles().get(), end.saturating_sub(start), stops)),
         }
         core.resume(core.state().pc + 2)
             .map_err(|e| e.to_string())?;
@@ -107,6 +114,9 @@ fn write_map(core: &CortexM, (cycles, window): (u64, u64), path: &str) -> Result
         "cycles {cycles} {window}\narena {:x} {:x}\n",
         arena.start, arena.end
     );
+    for (name, reg) in [("state", BlockOut::STATE), ("context", BlockOut::CONTEXT)] {
+        let _ = writeln!(map, "pinned {name} {}", format!("{reg:?}").to_lowercase());
+    }
     for (name, offset) in FIELDS {
         if name == "r" {
             for k in 0..13 {
@@ -133,8 +143,8 @@ fn write_map(core: &CortexM, (cycles, window): (u64, u64), path: &str) -> Result
 /// The run of the ELF file `elf` with its block map written to `map`: Ok(true) after `BKPT #0`.
 fn profile(elf: &str, map: &str) -> Result<bool, String> {
     let bytes = std::fs::read(elf).map_err(|e| format!("{elf}: {e}"))?;
-    let (mut core, _) = cpu_only(&bytes).map_err(|e| format!("{elf}: {e}"))?;
-    let (cycles, window, passed) = run(&mut core)?;
+    let (mut core, image) = cpu_only(&bytes).map_err(|e| format!("{elf}: {e}"))?;
+    let (cycles, window, stops) = run(&mut core)?;
     let flushes = stats(translator(&core)).flushes;
     if flushes != 0 {
         return Err(format!(
@@ -142,8 +152,9 @@ fn profile(elf: &str, map: &str) -> Result<bool, String> {
         ));
     }
     write_map(&core, (cycles, window), map)?;
-    println!("cycles {cycles} window {window}");
-    Ok(passed)
+    write_results(&core, &image)?;
+    println!("cycles {cycles} window {window}\nstops {stops}");
+    Ok(stops.ends_with('0'))
 }
 
 /// The command line.

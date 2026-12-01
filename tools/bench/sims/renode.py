@@ -7,7 +7,7 @@ import shutil, tomllib
 import build
 import core
 
-NAME, TARGET, THREAD = "renode", "renode-l552", "bench.cpu[0]"  # run.resc's machine "bench", the repl's cpu
+NAME, TARGET = "renode", "renode-l552"
 REPL = core.ROOT / "bench/firmware/targets/renode-l552/stm32l552-bench.repl"
 GDB_PORT_BASE = 47300  # the GDB port: this plus the run's index modulo 1000
 NETNS = ["unshare", "--user", "--map-root-user", "--net", "sh", "-c", 'ip link set lo up && exec "$@"', "sh"]

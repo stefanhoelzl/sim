@@ -5,15 +5,16 @@ description: Profile the simulator for an optimization - callgrind instruction c
 
 # profile-performance
 
-Instruction counts are deterministic, so they decide; cycles and wall clock are noisy and come last. The gate's
-speed check counts the translator's host instructions with perf on the gate build (`./x speed-baseline`); to find
-where they go, the tools are `valgrind --tool=callgrind`, `callgrind_annotate`, and `./x perf`.
+Instruction counts are deterministic, so they decide; cycles and wall clock are noisy and come last. `./x bench [REF]`
+shows what changed per benchmark: host instructions, failed store forwardings, and estimated cycles. The gate's speed
+check compares the same numbers. To find where they go, the tools are `valgrind --tool=callgrind`, `callgrind_annotate`,
+and `./x perf`.
 
 ## Steps
-1. Reproduce with instruction counts: run the workload under `valgrind --tool=callgrind --smc-check=all
-   --callgrind-out-file=target/tmp/cg.out <bin> ARGS`, in this tree and in a worktree of the base, and compare the
-   instructions per iteration. `--smc-check=all` lets valgrind see the code the translator changes, which lies in a
-   memory file.
+1. Reproduce with instruction counts: `./x bench REF` for a benchmark. Run another workload under
+   `valgrind --tool=callgrind --smc-check=all --callgrind-out-file=target/tmp/cg.out <bin> ARGS`, in this tree and in a
+   worktree of the base, and compare the instructions per iteration. `--smc-check=all` lets valgrind see the code the
+   translator changes, which lies in a memory file.
 2. Read the deterministic counters the workload reports, where it has any, and compare them with the base. A
    counter jump usually names the cause.
 3. For the call tree and inclusive costs, open the callgrind files with `callgrind_annotate --inclusive=yes <file>`.

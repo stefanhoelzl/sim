@@ -9,7 +9,7 @@ against this list, so it comes before the design axes.
   under callgrind. Worker threads don't count.
 - **Waits** of the execution thread, as their own figures: how often it waits for a worker, and how many guest
   cycles it runs in a slower tier because compiled code isn't ready yet, counted as events in guest time, which
-  lockstep makes deterministic. Wall-clock waits come from `./x bench` on request, not from the gate.
+  lockstep makes deterministic. Wall-clock waits come from `./x bench-reference` on request, not from the gate.
 - **Cache misses**: cachegrind's L1 and last-level miss counts per workload and phase, with address
   randomization off, reported beside the instruction counts. After a few slices their variation is reviewed; then
   the large workloads (start-up, system images) get a baseline check with a tolerance above it.

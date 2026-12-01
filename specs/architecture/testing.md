@@ -25,8 +25,8 @@ same. The tests belong to the development harness, not to the product.
                       the core vendor's validation suite     the suite's report         later
                       test firmware's output                 QEMU's golden outputs      later
  system tests         every test firmware in every engine    the reference              yes
-                      configuration, split runs, snapshots;  configuration; the speed   speed too
-                      perf runners                           baseline
+                      configuration, split runs, snapshots;  configuration; the bench   speed too
+                                                             numbers
 
  ISA vector generator ──► oracle 1 ─┐
                       └─► oracle 2 ─┤
@@ -117,10 +117,12 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   counters.
 - A run split into slices with absolute ends leaves the same state as one long run; a replay of the logged host
   inputs gives the same run (determinism).
-- The gate's speed check counts the host instructions of the benchmark runner's emulation thread between each
-  benchmark's triggers with perf (`instructions:u`, the counter of `./x bench`) and compares them with the committed
-  `speed-baseline.toml`: a count more than 2 % over it fails, and the check reports one under it
-  (`tools/gate/speed.py`, `./x speed-baseline`; the hot path it counts is the translator's).
+- The gate's speed check measures the benchmarks of `./x bench` under callgrind (`tools/gate/speed.py`): the window's
+  host instructions of the generated code and of Rust, the loads that can't take their value from a pending store,
+  and the estimated cycles, the same under any machine load. The committed `bench/numbers.toml` must be current, within
+  0.1 %, else the check fails. Its line reports, and doesn't fail on, the benchmarks whose estimate or instructions rise
+  more than 2 % over `main`'s file (on `main`'s own commit, over its parent's), or why nothing is comparable (no file or
+  no `main`, other tools, another CPU, or other ELF files). `./x bench --write` writes the file.
 
 ### Where each change gets its tests
 - Every code change: unit tests.

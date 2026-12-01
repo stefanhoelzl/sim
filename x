@@ -9,14 +9,14 @@
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
-  ./x speed-baseline                   write speed-baseline.toml, the speed check's perf counts (tools/gate/speed.py)
-  ./x bench [ARGS]                     sim's host instructions against the competitors' reference of this machine,
-                                       and its real-time factor where a run passed the quiet and clock checks
-                                       (tools/bench/bench.py; --benchmarks B,..., --others-max PERCENT, --clock-drop
-                                       PERCENT); natively, not niced; target/bench/
-  ./x bench-reference [ARGS]           measure QEMU, Renode, and Unicorn on a quiet machine, 3 rounds, the entries
-                                       of bench/reference/reference.json that are missing or changed (--all: every
-                                       one; tools/bench/reference.py; commit it; --others-max, --clock-drop)
+  ./x bench [REF] [--write]            sim's deterministic numbers (tools/bench/bench.py): under callgrind, per
+                                       benchmark, the window's host instructions, failed store forwardings, and
+                                       estimated cycles, beside REF's bench/numbers.toml (the tree's without REF);
+                                       --write writes the file, which the gate checks; any load, like ./x cargo
+  ./x bench-reference [ARGS]           sim, QEMU, Renode, and Unicorn in wall time, on a quiet machine: runs the entries
+                                       of bench/reference/reference.json that are missing or stale and shows the ratios
+                                       (tools/bench/reference.py; commit it; --all: every one; --simulator S,...,
+                                       --benchmark B,...: only these); natively, not niced
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
@@ -444,9 +444,9 @@ QEMU_FLAGS = ["--target-list=arm-softmmu", "--enable-plugins", "--disable-docs",
 QEMU_PROGRAM = "bin/qemu-system-arm"
 TESTFLOAT_PROGRAM = "bin/testfloat_gen"
 BERKELEY_BUILD = "build/Linux-x86_64-GCC"  # the build directory of SoftFloat and TestFloat for this host
-RENODE = "renode-portable"  # ./x bench's Renode
+RENODE = "renode-portable"  # ./x bench-reference's Renode
 RENODE_PROGRAM = "renode"
-BENCH_UNICORN_SOURCE = "tools/bench/unicorn/run.c"  # ./x bench's Unicorn runner
+BENCH_UNICORN_SOURCE = "tools/bench/unicorn/run.c"  # ./x bench-reference's Unicorn runner
 NATIVE_BUILDS = [ARM, QEMU, SOFTFLOAT, TESTFLOAT, UNICORN, RENODE]  # the downloads of the native builds
 
 
@@ -531,7 +531,7 @@ def build_testfloat(dl, native, bin_dir):
 
 def install_renode(dl, native):
     """`./x tools`: Renode's portable release from its archive in `dl` into `native/renode-<version>/` (the tree below
-    the archive's top directory), for `./x bench`. The archive's sha256 is checked first; a matching VERSION unpacks
+    the archive's top directory), for `./x bench-reference`. The archive's sha256 is checked first; a matching VERSION unpacks
     nothing, else the new tree replaces the old whole."""
     [archive], [d] = checked_downloads(dl, [RENODE])
     dest = pathlib.Path(native).absolute() / f"renode-{d['version']}"
@@ -809,15 +809,11 @@ def gate_code(args, check=False):
     return scope_code(gate_command(["check"] if check else [], unit), unit, "check" if check else "gate")
 
 
-def speed_baseline_code(args):
-    """`./x speed-baseline`: tools/gate/speed.py baseline natively, in a scope of its own like the gate; its exit code.
-    Takes no argument."""
-    if args:
-        print("x speed-baseline: takes no argument", file=sys.stderr)
-        return 1
-    unit = new_unit("speed")
-    cmd = scope_command(["uv", "run", "--no-project", "--script", str(ROOT / "tools/gate/speed.py"), "baseline"], unit)
-    return scope_code(cmd, unit, "speed-baseline")
+def bench_code(args):
+    """`./x bench ARGS`: tools/bench/bench.py natively, in a scope of its own like the gate; its exit code."""
+    unit = new_unit("bench")
+    cmd = scope_command(["uv", "run", "--no-project", "python", "-B", str(ROOT / "tools/bench/bench.py"), *args], unit)
+    return scope_code(cmd, unit, "bench")
 
 
 def tool_test_argvs(root, paths):
@@ -874,21 +870,20 @@ def vectors_code(rest):
                        "--", *rest])
 
 
-BENCH_END_TIMEOUT = 60  # seconds bench.py has, after a SIGTERM, to kill its runs and end
+BENCH_END_TIMEOUT = 60  # seconds reference.py has, after a SIGTERM, to kill its runs and end
 
 
-def bench_code(script, rest):
-    """`./x bench ARGS` (`script` bench.py) and `./x bench-reference ARGS` (reference.py): tools/bench/<script> natively
-    and at normal priority (wall time is one of its metrics), with the native tools first on PATH, in a session of its
-    own; its exit code. On SIGINT, SIGTERM, or SIGHUP this sends SIGTERM to that session's process group (the script
-    then kills its runs' process groups), waits BENCH_END_TIMEOUT, then SIGKILLs the group, and exits with 128 + the
-    signal. The reference's key holds this function's text (tools/bench/reference.py X_FUNCTIONS)."""
+def bench_reference_code(rest):
+    """`./x bench-reference ARGS`: tools/bench/reference.py natively and at normal priority (it measures wall time), with
+    the native tools first on PATH, in a session of its own; its exit code. On SIGINT, SIGTERM, or SIGHUP this sends
+    SIGTERM to that session's process group (the script then kills its runs' process groups), waits BENCH_END_TIMEOUT,
+    then SIGKILLs the group, and exits with 128 + the signal."""
     def on_signal(signum, _frame):
-        sys.exit(128 + signum)  # the finally below ends bench.py
+        sys.exit(128 + signum)  # the finally below ends reference.py
 
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, on_signal)
-    argv = ["uv", "run", "--no-project", "python", "-B", str(ROOT / "tools/bench" / script), *rest]
+    argv = ["uv", "run", "--no-project", "python", "-B", str(ROOT / "tools/bench/reference.py"), *rest]
     proc = subprocess.Popen(argv, cwd=ROOT, env=cargo_env(os.environ), start_new_session=True)
     try:
         code = proc.wait()
@@ -955,7 +950,7 @@ def main():
         for install in (install_arm_toolchain, build_qemu, build_testfloat):
             install(dl, native, bin_dir)
         print(f"installed into {bin_dir}: arm-none-eabi-*, qemu-system-arm, testfloat_gen")
-        print(f"installed into {native}: renode-*, bench-unicorn (./x bench)")
+        print(f"installed into {native}: renode-*, bench-unicorn (./x bench-reference)")
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))
     elif cmd == "gate":
@@ -963,11 +958,9 @@ def main():
     elif cmd == "check":
         sys.exit(gate_code(rest, check=True))
     elif cmd == "bench":
-        sys.exit(bench_code("bench.py", rest))
+        sys.exit(bench_code(rest))
     elif cmd == "bench-reference":
-        sys.exit(bench_code("reference.py", rest))
-    elif cmd == "speed-baseline":
-        sys.exit(speed_baseline_code(rest))
+        sys.exit(bench_reference_code(rest))
     elif cmd == "test-tools":
         sys.exit(test_tools_code(rest))
     elif cmd == "mutants":

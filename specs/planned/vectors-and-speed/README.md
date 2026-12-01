@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
 Status: agreed by the human (2026-11-30); features 1 to 6, 8, 9, and 11 to 13 done, feature 10 ended
-after its spike, feature 14 done, feature 15 in progress; the human decides what changes from feature 5's report. Builds on
+after its spike, feature 14 done, feature 15 but for its first reference run; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -49,7 +49,7 @@ Done when:
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) | done |
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
 | 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | done |
-| 15 | [One deterministic `./x bench`](bench-tools.md), which the gate runs against its committed numbers, and `./x bench-reference`, wall time of us and the competitors on a quiet machine; no perf but in `./x perf`; a faster forwarding count first (spike) | (the human, 2026-12-01) | in progress (spike) |
+| 15 | [One deterministic `./x bench`](bench-tools.md), which the gate runs against its committed numbers, and `./x bench-reference`, wall time of us and the competitors on a quiet machine; no perf but in `./x perf`; a faster forwarding count first (spike) | (the human, 2026-12-01) | in progress (the first reference run) |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -406,14 +406,14 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
 - The bench tools become feature 15 of this milestone (the human, 2026-12-01).
 - Feature 15, from what each tool is for: `./x bench` measures our simulator under callgrind (instructions split into
   start, compiling, and generated code; instruction-cache misses; the estimate; the failed store forwardings), writes a
-  committed file, and compares with any commit's; the gate runs it, the file must be current and no benchmark more than
-  2 % above the file's previous version; `./x bench-reference` gives wall time of us and the competitors on a quiet
+  committed file, and compares with any commit's; the gate runs it, the file must be current (the 2 % limit: below);
+  `./x bench-reference` gives wall time of us and the competitors on a quiet
   machine; perf stays in `./x perf` alone. The forwarding count gets a faster way than the memory trace first (the
   human, 2026-12-01).
 - Feature 14 keeps the careful wording on the stalls left; 4 KiB aliasing isn't looked into there (the human,
   2026-12-01).
-- Feature 15: the gate's limit of 2 % on both the estimate and the window's instructions; the committed file current
-  within 0.1 %; `./x bench-reference` needs comparable, repeatable numbers without special settings: a spike tests duet
+- Feature 15: the 2 % counts on both the estimate and the window's instructions; the committed file is current within
+  0.1 %; `./x bench-reference` needs comparable, repeatable numbers without special settings: a spike tests duet
   benchmarking (us and the competitors at the same moment, ratios, in pairs and all four at once) before the note's
   wall time is decided (the human, 2026-12-01).
 - Feature 15's `./x bench-reference` runs each simulator alone, one after another and interleaved over three rounds, on
@@ -426,3 +426,6 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
   losses add up, and a feature may lose what a later one gains back. The gate reports the rises over 2 % and doesn't
   fail on them; the human approves them with the merge. The committed numbers are the record: no `[accepted]` table,
   no `milestone-branch` setting.
+- Feature 15, from its design read (the human, 2026-12-01): the reference's keys keep today's full machine key; a ratio
+  whose A/A is over 8 % is shown with a "?"; every simulator pinned to two cores; no start time; numbers of another
+  toolchain, CPU, or ELF aren't compared.

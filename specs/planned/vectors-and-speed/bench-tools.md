@@ -29,13 +29,12 @@ used by `./x perf` alone, and `./x gate` passes.
   Rust's and the guest's own forwardings.
 
 ## The gate
-In place of the perf speed check: (1) the file is current, each number within 0.1 % of the measured (forwardings below
-1 000: equal), else "write it anew"; another tool or CPU than the file's fails too; (2) no benchmark's estimate or
-window instructions rise more than 2 % over the file where the feature's branch left the milestone branch (the
-first-parent merge-base; on the milestone branch itself, the parent commit; against `main` shown, not limited), but for
-those under `[accepted]`, each with a reason, agreed by the human, dropped at the next write. A toolchain, CPU, or ELF
-bump makes the previous numbers incomparable: the limit is skipped, the gate's summary line says so, and that commit
-carries no speed change. No previous version (this feature's own commit): a line, no limit.
+In place of the perf speed check: the file must be current, each number within 0.1 % of the measured (forwardings below
+1 000: equal), else "write it anew"; another tool or CPU than the file's fails too. The summary's speed line reports, and
+never fails on, the benchmarks whose estimate or window instructions rise more than 2 % over `main`'s committed file
+(where HEAD is `main`'s own commit, over the parent's): how many, the worst with its percent, all in the log; not
+comparable (no file on `main`, another tool, CPU, or ELF, no local `main`) is said with its reason. The committed numbers
+are the record; the human approves the rises with the merge (the human, 2026-12-01).
 
 ## `./x bench-reference [--all] [--simulator S,...] [--benchmark B,...]`
 **The ratio** of each simulator's best time to ours, in wall time, on a quiet machine, one after another, each
@@ -55,7 +54,7 @@ refuses a run; load1, the siblings' and other CPUs' busy share, the temperature,
   the rivals are from an older date.
 - **Precision stated in the output:** about 5 to 10 % (3 runs against 3 of the same session moved best/best by 2.0 %
   in the mean, 3.8 % in nine of ten cases, 28.9 % at worst; a cached rival against a new time of ours differed by 4.0 %
-  in the mean, 9.0 % at worst, where two sessions' ratios differed by 5.3 % and 14.4 %; estimators.py). About 10 to 15
+  in the mean, 9.0 % at worst, where two sessions' ratios differed by 5.3 % and 14.4 %; estimators.py). About 15 to 20
   minutes for everything. Which simulator is faster, and by how much, not 3 %.
 
 ## Public API
@@ -76,13 +75,13 @@ as kept, rewritten by whom, or deleted, with its reason; the lead decides before
 
 ## Tests that decide "done"
 - Two runs give identical window counts; at high load and at low (the report).
-- **Falsification, once, in the report:** feature 14 reverted shows its 5.24 M forwardings and an estimate about 43 %
-  higher than after; a `cmp DWORD` of a flag after a `setcc BYTE`, a block of 3 % more instructions, and a stale file
-  each fail the gate's check.
+- **Falsification, once, in the report:** feature 14 reverted shows its 5.24 M forwardings and an estimate about 75 %
+  higher than after (after is 43 % below before); a `cmp DWORD` of a flag after a `setcc BYTE` and a block of 3 % more
+  instructions are reported by the gate's check, and a stale file fails it.
 - The pipeline on a recorded callgrind file and code bytes with known nonzero failures; unknown register layout, empty
-  window, undecodable executed address, all zero, missing counts: each fails. Current file, rise limit, `[accepted]`
-  without a reason or naming a benchmark that isn't over, no previous version, other tools, a dirty file: each has a
-  test. `git show REF`: no file, unknown format, missing key.
+  window, undecodable executed address, all zero, missing counts: each fails. A stale file and other tools fail; a 3 %
+  rise is reported and passes, one under 2 % isn't reported; `main`'s own commit compares with its parent; not comparable
+  is said: each has a test. `git show REF`: no file, unknown format, missing key.
 - bench-reference: each part of the key makes it stale, a restricted run keeps the others, stale shown, best-of
   takes the runs 1, 3, 5 and the check 2, 4, 6, a planted broken A/A shows "?", a failed run stores nothing, a
   partial set isn't written, VmHWM after the process is gone fails, a window timed from the wrong stop fails, the

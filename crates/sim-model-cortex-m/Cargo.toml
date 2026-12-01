@@ -25,13 +25,13 @@ object = { workspace = true, features = ["write_std"] }
 # The test that a run allocates nothing counts the allocations.
 allocation-counter.workspace = true
 
-# The runner of the competitor benchmark (tools/bench/) and of the gate's speed check (tools/gate/speed.py) runs on
-# the CPU-only machine.
+# The runner of `./x bench-reference` (tools/bench/) on the CPU-only machine.
 [[example]]
 name = "bench"
 required-features = ["testing"]
 
-# The run of the translator's profile (specs/planned/vectors-and-speed/overhead-profile.md) on the CPU-only machine.
+# The runner of `./x bench`, of the gate's speed check (tools/gate/speed.py), and of the translator's profile
+# (specs/planned/vectors-and-speed/overhead-profile.md) on the CPU-only machine.
 [[example]]
 name = "profile"
 required-features = ["testing"]

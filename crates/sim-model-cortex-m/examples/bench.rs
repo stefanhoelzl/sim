@@ -1,9 +1,8 @@
-//! The runner of our simulator, sim, in the competitor benchmark and the gate's speed check
-//! (specs/planned/cortex-m-core/competitor-benchmark.md, bench-routine.md): `bench <ELF>`
-//! runs one benchmark on the CPU-only machine. It speaks the stop protocol of
-//! `tools/bench/reference.py` in its working directory. At each halt it writes one byte to the FIFO `stop` (`0`, `1`,
-//! or `2` for `BKPT #0` to `#2`, `f` for any other stop) and waits for one byte on the FIFO `go`; it resumes past
-//! `BKPT #1` and `#2` with [`CortexM::resume`].
+//! The runner of our simulator, sim, in `./x bench-reference` (specs/planned/cortex-m-core/competitor-benchmark.md,
+//! specs/planned/vectors-and-speed/bench-tools.md): `bench <ELF>` runs one benchmark on the CPU-only machine. It speaks
+//! the stop protocol of `tools/bench/core.py` in its working directory. At each halt it writes one byte to the FIFO
+//! `stop` (`0`, `1`, or `2` for `BKPT #0` to `#2`, `f` for any other stop) and waits for one byte on the FIFO `go`; it
+//! resumes past `BKPT #1` and `#2` with [`CortexM::resume`].
 //! At the end (`0` or `f`) it has written the output buffer `bench_out` to `out.bin` and `r0` to `r0.bin` (4 bytes,
 //! little-endian), and it prints `cycles N`: the guest cycles between the two triggers, the benchmark's guest time at
 //! 160 MHz. Exit 0 after `BKPT #0`, else 1.
@@ -12,16 +11,17 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use sim::elf::Image;
-use sim::memory::{Align, Width};
 use sim::time::Instant;
 use sim_model_cortex_m::CortexM;
 use sim_model_cortex_m::testing::cpu_only;
 
 #[path = "shared/halt.rs"]
 mod halt;
+#[path = "shared/results.rs"]
+mod results;
 
 use halt::halted_at;
+use results::write_results;
 
 /// The bound of the whole run: far beyond any benchmark; the harness's timeout ends a run that hangs.
 const BOUND: Instant = Instant::from_ps(u64::MAX / 2);
@@ -49,26 +49,6 @@ fn stop_byte(core: &CortexM) -> u8 {
         Some(imm) if imm <= 2 => b"012"[imm as usize],
         _ => b'f',
     }
-}
-
-/// Writes the output buffer to `out.bin` and `r0` to `r0.bin`.
-fn write_results(core: &CortexM, image: &Image) -> Result<(), String> {
-    let (Some(base), Some(len_at)) = (image.symbol("bench_out"), image.symbol("bench_out_len"))
-    else {
-        return Err("no symbol bench_out or bench_out_len".to_owned());
-    };
-    let space = core.address_space();
-    let read = |addr, width| {
-        space
-            .read(addr, width, Align::Natural)
-            .map_err(|e| format!("{addr:#010x}: {e:?}"))
-    };
-    let len = read(len_at, Width::W32)?;
-    let out = (0..len)
-        .map(|i| read(base + i, Width::W8).map(|b| b.to_le_bytes()[0]))
-        .collect::<Result<Vec<u8>, String>>()?;
-    std::fs::write("out.bin", out).map_err(|e| format!("out.bin: {e}"))?;
-    std::fs::write("r0.bin", core.state().r[0].to_le_bytes()).map_err(|e| format!("r0.bin: {e}"))
 }
 
 /// The run of the ELF file `path` on the CPU-only machine: Ok(true) after `BKPT #0`, Ok(false) after another stop.

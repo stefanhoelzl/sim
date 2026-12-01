@@ -1,0 +1,196 @@
+# The numbers of `./x bench` (specs/planned/vectors-and-speed/bench-tools.md), written by `./x bench --write`:
+# per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust,
+# the failed store forwardings and the state's loads and stores of the generated code, and the estimated
+# cycles. The gate's speed check compares them with the tree's.
+format = 1
+cycles_per_instruction = 0.259
+cycles_per_forwarding = 11
+
+[tools]
+rustc = "rustc 1.99.0 (b940084d7 2026-09-28)"
+cpu = "AMD Ryzen 7 7840U w/ Radeon  780M Graphics"
+libc = "glibc 2.39"
+valgrind = "valgrind-3.22.0"
+objdump = "GNU objdump (GNU Binutils for Ubuntu) 2.42"
+
+[elfs]
+"coremark" = "6769d75f56e1846e958b1dd4275b0b7c7d1400ee44d94623dc580f8c5a8a01af"
+"aha-mont64" = "1380daf6e56d0ddd267fddd4e5cc91de84965a0f631ea8a0c2b88379dbd46792"
+"crc32" = "b4940cbe1273528e318240998f735e4a6539ce6a10a02de7a80590ff7e5dd4ad"
+"cubic" = "8d34a2b895d22209d1b2e23bc3ccd01a186d1f9bca8fd0cca16ebd2a499b033f"
+"edn" = "dc5f9d9213af36d5946eda703c429f5bba9e4d81eec435345842560fca7caf81"
+"huffbench" = "70053e33b0b2dab0d9a77f1e644a76d049b3900d5c90f98c0eaf0de69b8ce033"
+"matmult-int" = "79b7e05a8f6d7cd6e66b7682af224a86827d1deb4b9f7725a36387fbe44dd1d0"
+"minver" = "4c19be75374fc6a789c7972cfb92787711a31cdefc081b1a9a27227028da7fe4"
+"nbody" = "fb018ed4477b096cc248465abd06e84b91b000375e00496afd9527c17bc28151"
+"nettle-aes" = "502b75688b80baeff6a8f5191b1ccf90e41f683bfdca328ad74ca7c3a6f5e105"
+"nettle-sha256" = "9c421f95f418ea8e8224acbc3d968d790722f194c238c3175bc8f62d7906118b"
+"nsichneu" = "3ff859657b46aef8b917e6d93590ea3a10e163ce757e2ea4f2c825efbe326752"
+"picojpeg" = "84d6ad2af8e3f9d1fb9405b55b726987be62f5578d3a06ac8b91737dc21bd81c"
+"qrduino" = "a54879be4c24382c812fcddf53823c1ea803cc1bc5cca9f7a7efcdfbe018a255"
+"sglib-combined" = "3fd0231a60b1f95501faa2512fb023cfa63fd4f9d6103377a9b181d86bf66a0a"
+"slre" = "cf8230ebc15fd4f4bb8b64f2951e2c29d42f4cc1501e2c5612fa707de03d8643"
+"st" = "c14e980e438e32d839a75139a7c6dff40427dbb273481a1677a19d91276162c7"
+"statemate" = "6c71185798194d3ef16df01e939dd1ce761fb7c945810a5fc6e6d036b3dd1832"
+"ud" = "fcffd13daa02f65deaaa6db71a87f50ad761be004a8f1707e012951f3f8339ef"
+"wikisort" = "2b1a39eee50150d5922b51c876aaf221440bb9d94fd766d8039826c619df9af4"
+
+[benchmarks."coremark"]
+generated = 14695481
+rust = 2981344
+forwardings = 0
+loads = 2018760
+stores = 3247249
+estimate = 3806130
+
+[benchmarks."aha-mont64"]
+generated = 13603356
+rust = 46587
+forwardings = 0
+loads = 1797386
+stores = 4695349
+estimate = 3523269
+
+[benchmarks."crc32"]
+generated = 17243325
+rust = 22935
+forwardings = 0
+loads = 1568102
+stores = 2090863
+estimate = 4466021
+
+[benchmarks."cubic"]
+generated = 18359006
+rust = 37510
+forwardings = 0
+loads = 2163270
+stores = 3467261
+estimate = 4754983
+
+[benchmarks."edn"]
+generated = 18182988
+rust = 38932
+forwardings = 0
+loads = 2518164
+stores = 2615868
+estimate = 4709394
+
+[benchmarks."huffbench"]
+generated = 12552508
+rust = 38217
+forwardings = 0
+loads = 1831653
+stores = 3211398
+estimate = 3251100
+
+[benchmarks."matmult-int"]
+generated = 19501748
+rust = 40053
+forwardings = 0
+loads = 2912925
+stores = 2823332
+estimate = 5050953
+
+[benchmarks."minver"]
+generated = 16270741
+rust = 40856
+forwardings = 0
+loads = 2221150
+stores = 3355014
+estimate = 4214122
+
+[benchmarks."nbody"]
+generated = 11669318
+rust = 18618
+forwardings = 0
+loads = 1400176
+stores = 2383298
+estimate = 3022353
+
+[benchmarks."nettle-aes"]
+generated = 15757910
+rust = 44527
+forwardings = 0
+loads = 1985449
+stores = 1946532
+estimate = 4081299
+
+[benchmarks."nettle-sha256"]
+generated = 11447282
+rust = 39066
+forwardings = 0
+loads = 1673451
+stores = 1495807
+estimate = 2964846
+
+[benchmarks."nsichneu"]
+generated = 15993430
+rust = 45682
+forwardings = 0
+loads = 2458332
+stores = 4304844
+estimate = 4142298
+
+[benchmarks."picojpeg"]
+generated = 16936706
+rust = 43697
+forwardings = 0
+loads = 2293124
+stores = 2319528
+estimate = 4386607
+
+[benchmarks."qrduino"]
+generated = 13828578
+rust = 42229
+forwardings = 0
+loads = 1938389
+stores = 2745060
+estimate = 3581602
+
+[benchmarks."sglib-combined"]
+generated = 14589509
+rust = 28086
+forwardings = 0
+loads = 2349361
+stores = 3033875
+estimate = 3778683
+
+[benchmarks."slre"]
+generated = 14376731
+rust = 24596
+forwardings = 0
+loads = 2258553
+stores = 3358777
+estimate = 3723573
+
+[benchmarks."st"]
+generated = 15439666
+rust = 54712
+forwardings = 0
+loads = 1897221
+stores = 3038764
+estimate = 3998873
+
+[benchmarks."statemate"]
+generated = 9885040
+rust = 40119
+forwardings = 0
+loads = 1518193
+stores = 1215748
+estimate = 2560225
+
+[benchmarks."ud"]
+generated = 15315359
+rust = 34292
+forwardings = 0
+loads = 2511162
+stores = 2936821
+estimate = 3966678
+
+[benchmarks."wikisort"]
+generated = 10897579
+rust = 31179
+forwardings = 0
+loads = 1363302
+stores = 1526562
+estimate = 2822473

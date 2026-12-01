@@ -13,8 +13,8 @@ CoreMark and Embench are fetched at the commits of sources/manifest.toml (corema
 source cache ~/.cache/sim-dev/cache/src-aside/<name>-<commit> (the container's /cache/src-aside); only the compiler
 and the linker run on them. The ELFs go to ~/.cache/sim-dev/bench/<key>/<benchmark>.elf with a manifest.json; the key
 is the sha256 of bench/firmware/, this script, both commits, the compiler's version, and the build's target and sizes,
-so a cached key is never rebuilt. It prints the directory; the gate and its speed check import this file and call
-`elf_dir()`, bench.py `elf_dir(TARGET)`. A failure is one line on stderr (BuildError for an importer), the failed
+so a cached key is never rebuilt. It prints the directory; the gate and `./x bench` import this file and call
+`elf_dir()`, reference.py `elf_dir(TARGET)`. A failure is one line on stderr (BuildError for an importer), the failed
 command's output in target/bench-build.log, and exit 1.
 """
 import hashlib, json, pathlib, shutil, subprocess, sys, tomllib, uuid

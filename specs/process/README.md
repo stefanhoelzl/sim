@@ -81,7 +81,7 @@ choice.
 
 ## A milestone
 It ends when its last feature lands and `./x gate` passes on the tip. The lead merges it into `main` with git once the
-human approves that merge.
+human approves that merge; when asking for it, the lead names the benchmarks that the speed check's line reports.
 
 ## Measuring
 After each feature, the lead runs `uv run --no-project python -I tools/session-timing.py
@@ -92,8 +92,9 @@ reviews under 15 % of agent time, tools under 25 %, at most three agents per fea
 `./x gate` takes no arguments. For each Cargo workspace (the root one and `hardware/fw/`, by its
 `[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, nextest, the doctests, `llvm-cov` at 100 % regions
 outside `coverage-exempt`, `cargo deny`, and `cargo machete`; where the workspace sets them, the benchmark tests
-(`bench`, in the release profile) and the speed check (perf's host instructions against `speed-baseline.toml`,
-failing above 2 %; the host must let perf read the CPU counters);
+(`bench`, in the release profile) and the speed check (the numbers of `./x bench` against `bench/numbers.toml`, which must
+be current; the summary reports the rises over 2 % against `main`'s; see
+[System tests](../architecture/testing.md#system-tests-the-engine-configurations-and-the-system));
 for the Markdown outside `legacy/`, the link check and Vale. The summary is
 `target/gate-summary.txt`, the logs are in `target/gate-logs/`. A check joins the gate in the change that adds the
 first code it checks. `./x check` is the fast subset: formatting, clippy, and nextest.
@@ -115,8 +116,8 @@ An agent adds no step, check, or limit of its own; it raises the change with its
 The human accepted these risks:
 - A skipped read, a weakened test outside the oracle tests, or an edited oracle test the diff read misses is not
   detected by a machine.
-- There is no CI, and nothing stops a `git push` to `main`. A CI would need a self-hosted runner on real hardware:
-  the gate's speed check reads CPU counters, which GitHub's hosted runners don't expose (runner-images issue 4974).
+- There is no CI, and nothing stops a `git push` to `main`.
+- The speed check's numbers depend on the CPU model, so only one machine writes `bench/numbers.toml` and passes the check.
 - One read per design and per diff can miss what a second round would find; the gate and the oracles are the
   backstop.
 - The tools have almost no tests; a tool bug that fails loudly shows the next time the tool runs.

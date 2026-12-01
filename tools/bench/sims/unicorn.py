@@ -1,7 +1,7 @@
 """Unicorn through its runner tools/bench/unicorn/run.c (`./x tools` builds it): a hook speaks the stop protocol."""
 import core
 
-NAME, TARGET, THREAD = "unicorn", "unicorn", "run"  # the runner's main thread
+NAME, TARGET = "unicorn", "unicorn"
 BINARY = core.BIN.parent / "native/bench-unicorn/run"
 
 

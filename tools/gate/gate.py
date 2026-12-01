@@ -5,7 +5,8 @@ The gate, for every Cargo workspace (workspace.discover; legacy/ left out) with 
 `cargo fmt --check`; clippy on the host crates and on the target-only crates for the target; nextest on the host
 crates, the unit tests and the test classes `props` (in the props cargo profile) and `compile`; where the gate data
 sets `bench`, the class `bench` in the release profile on the benchmark ELFs (tools/bench/build.py, SIM_BENCH); where
-it has `speed`, the speed check (speed.py); `cargo test --doc`; llvm-cov over the unit tests of the crates outside `coverage-exempt`, each of their files at 100 % regions;
+it has `speed`, the speed check, the numbers of `./x bench` (speed.py); `cargo test --doc`; llvm-cov over the unit
+tests of the crates outside `coverage-exempt`, each of their files at 100 % regions;
 `cargo deny check licenses bans`; `cargo machete`. Then over the repository's Markdown (docs.py): the link check and
 Vale. Every check runs; a line per check with its time goes to target/gate-summary.txt, its output to
 target/gate-logs/<check>.log; exit 1 when one failed.

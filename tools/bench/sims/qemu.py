@@ -1,13 +1,13 @@
 """QEMU's mps2-an505 with semihosting: its stop handler speaks the stop protocol (bench/firmware/targets/qemu-an505)."""
 import core
 
-NAME, TARGET, THREAD = "qemu", "qemu-an505", "CPU 0/TCG"  # the vCPU thread, named with -name debug-threads=on
+NAME, TARGET = "qemu", "qemu-an505"
 BINARY = core.BIN / "qemu-system-arm"
 
 
 def command(elf, run_dir, index):
-    return [BINARY, "-M", "mps2-an505", "-nographic", "-monitor", "none", "-serial", "null", "-name",
-            "debug-threads=on", "-semihosting-config", "enable=on,target=native", "-kernel", elf], None, None
+    return [BINARY, "-M", "mps2-an505", "-nographic", "-monitor", "none", "-serial", "null",
+            "-semihosting-config", "enable=on,target=native", "-kernel", elf], None, None
 
 
 def key_parts():

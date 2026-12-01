@@ -1,157 +1,102 @@
-#!/usr/bin/env -S uv run --no-project --script
-"""The gate's speed check and `./x speed-baseline` (specs/planned/cortex-m-core/bench-routine.md, testing.md
-"System tests").
+"""The gate's speed check (specs/planned/vectors-and-speed/bench-tools.md, testing.md "System tests"): the numbers of
+`./x bench` (tools/bench/bench.py) of the tree.
 
-The workspace's gate data `speed` names a package, its example (the runner of `./x bench`), and the example's
-features. The check builds the example in the release profile and the gate's benchmark ELFs (tools/bench/build.py),
-and counts the runner's host instructions on every benchmark with the counter of `./x bench` (tools/bench/bench.py
-gate_counts: perf's instructions:u of the emulation thread between the benchmark's triggers, the run's self-check
-passed). It compares the counts with the workspace's speed-baseline.toml: a count more than
-BAND_PERCENT above its baseline fails, one below is reported, and a rustc, CPU model, or C library other than the
-baseline's fails with "make a new baseline" (each changes the instructions). It needs CPU counters perf can read
-(env/README.md); without them it fails with one line. `speed.py baseline` (`./x speed-baseline`) writes the file from
-one run. The runs' files go to target/speed/."""
-import contextlib, os, pathlib, subprocess, sys, tomllib
+It fails where bench/numbers.toml isn't current: of these tools and ELFs, each number within CURRENT_PERMILLE of the
+measured. Its line reports, and never fails on, the benchmarks whose estimate or window instructions rise more than
+LIMIT_PERCENT over main's file (on main's own commit, over the parent's)."""
+import pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools/gate"))
 sys.path.insert(0, str(ROOT / "tools/bench"))
 import bench  # noqa: E402
-import build as bench_build  # noqa: E402
-import core  # noqa: E402
-import workspace  # noqa: E402
+from bench import NotUsable  # noqa: E402
+from common import BENCHMARKS, BenchError, finished  # noqa: E402
 
-BAND_PERCENT = 2  # a count more than this above its baseline fails (R14)
-BASELINE = "speed-baseline.toml"  # in the workspace's directory
-OUT = ROOT / "target/speed"
-TIMEOUT = 600  # seconds, of each command
-CORES = 1  # the runner is single-threaded
-TOOLS = ("rustc", "cpu", "libc")  # what the counts depend on beyond the code: the baseline records them
+LIMIT_PERCENT = 2
+CURRENT_PERMILLE = 1
+FEW_FORWARDINGS = 1000  # below it, the count must be equal
+ANEW = "write it anew (./x bench --write)"
 
 
-class SpeedError(Exception):
-    """A step that failed: its one line."""
+def stale(tree, measured):
+    """The first number of the file TREE that isn't current with MEASURED, as text, or None."""
+    for b, numbers in measured["benchmarks"].items():
+        for name, n in numbers.items():
+            held = tree["benchmarks"][b][name]
+            exact = name == "forwardings" and min(n, held) < FEW_FORWARDINGS
+            if held != n and (exact or abs(held - n) * 1000 > n * CURRENT_PERMILLE):
+                return f"{b}: {name} {held} in the file, {n} measured"
+    return None
 
 
-def not_counted(counts):
-    """The first benchmark of COUNTS {benchmark: count} whose count isn't a positive integer, or None."""
-    return next((name for name, count in counts.items() if not isinstance(count, int) or count <= 0), None)
+def rises(measured, base):
+    """{benchmark: (percent, text) of its larger rise over BASE, of the estimate and the window's instructions} of the
+    benchmarks over the limit."""
+    over = {}
+    for b, new in measured["benchmarks"].items():
+        old = base["benchmarks"][b]
+        percent, text = max((100 * (n - o) / o, f"{b} {name} {bench.percent(n, o)}") for name, n, o in (
+            ("estimate", new["estimate"], old["estimate"]), ("instructions", bench.window(new), bench.window(old))))
+        if percent > LIMIT_PERCENT:
+            over[b] = percent, text
+    return over
 
 
-def verdict(baseline, measured):
-    """(ok, detail, lines) of the MEASURED counts against the BASELINE, each {"rustc", "cpu", "libc": version,
-    "instructions": {benchmark: the emulation thread's host instructions}}."""
-    for tool in TOOLS:
-        if baseline.get(tool) != measured[tool]:
-            return False, f"{tool} {measured[tool]}, the baseline has {baseline.get(tool)}: make a new baseline " \
-                          "(./x speed-baseline)", []
-    base_counts, counts = baseline["instructions"], measured["instructions"]
-    if set(base_counts) != set(counts):
-        return False, f"the baseline has {sorted(base_counts)}, the check runs {sorted(counts)}", []
-    if bad := not_counted(base_counts):
-        return False, f"the baseline's count of {bad} isn't a positive number: make a new baseline (./x speed-baseline)", []
-    if bad := not_counted(counts):
-        return False, f"{bad}: no instruction counted", []
-    lines, above = [], []
-    for name, count in counts.items():
-        base = base_counts[name]
-        change = 100 * (count - base) / base
-        where = "above" if count > base else "below" if count < base else "at"
-        lines.append(f"{name}: {count} instructions, {abs(change):.2f} % {where} the baseline {base}")
-        if count * 100 > base * (100 + BAND_PERCENT):
-            above.append(f"{name} +{change:.2f} %")
-    if above:
-        return False, f"more than {BAND_PERCENT} % above the baseline: {', '.join(above)}", lines
-    return True, "", lines
+def judge(tree, measured, base):
+    """(ok, detail) of the file TREE (numbers, or the reason it has none) and the numbers MEASURED, with their rises over
+    main's, BASE (numbers, or the reason there are none)."""
+    if isinstance(tree, str):
+        return False, f"{bench.PATH}: {tree}: {ANEW}"
+    if reason := bench.differs(tree, measured) or stale(tree, measured):
+        return False, f"{bench.PATH}: {reason}: {ANEW}"
+    if reason := base if isinstance(base, str) else bench.differs(base, measured):
+        return True, f"against main: not comparable ({reason})"
+    over = rises(measured, base).values()
+    worst = f", the worst {max(over)[1]}" if over else ""
+    return True, f"against main: {len(over)} of {len(BENCHMARKS)} rise more than {LIMIT_PERCENT} %{worst}"
 
 
-def run(argv, log, cwd=ROOT, env=None):
-    """The stdout of ARGV; its output is appended to LOG; a failure raises SpeedError with its last line."""
-    argv = [str(a) for a in argv]
-    with open(log, "a") as f:
-        f.write(f"$ {' '.join(argv)}\n")
+def git(root, *args):
+    """The stdout of git ARGS in ROOT, or None when it fails."""
+    r = finished(["git", *args], timeout=60, cwd=root)
+    return None if r.returncode else r.stdout.strip()
+
+
+def main_text(root):
+    """The text of main's committed file, or of main's parent's where HEAD is main's own commit; NotUsable for none."""
+    if not (main := git(root, "rev-parse", "--verify", "--quiet", "refs/heads/main")):
+        raise NotUsable("no local main")
+    if git(root, "rev-parse", "HEAD") != main:
+        return bench.committed(main, root)
+    if not (parent := git(root, "rev-parse", "--verify", "--quiet", "HEAD^")):
+        raise NotUsable("main has no parent")
+    return bench.committed(parent, root)
+
+
+def numbers(source):
+    """bench.parse of SOURCE()'s text, or the reason it can't be used."""
     try:
-        r = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           timeout=TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise SpeedError(f"{argv[0]}: {e}") from None
-    with open(log, "a") as f:
-        f.write(r.stdout + r.stderr)
-    if r.returncode:
-        own = [line for line in r.stderr.splitlines() if line.strip()]
-        raise SpeedError(f"{pathlib.Path(argv[0]).name}: {(own or [f'exit {r.returncode}'])[-1]}")
-    return r.stdout
-
-
-def measure(ws, log, env=None):
-    """The counts of the workspace WS's speed check: {"rustc", "cpu", "libc", "instructions": {benchmark: count}}."""
-    speed, cwd = ws.speed, ROOT / ws.dir
-    run(["cargo", "build", "--release", "-p", speed["package"], "--example", speed["example"],
-         *(["--features", ",".join(speed["features"])] if speed["features"] else [])], log, cwd, env)
-    exe = workspace.target_dir(ROOT, ws.dir) / "release/examples" / speed["example"]
-    try:
-        elfs = bench_build.elf_dir()
-    except (bench_build.BuildError, OSError) as e:
-        raise SpeedError(f"bench build: {e}") from None
-    try:
-        perf, perf_version = core.find_perf()
-        with open(log, "a") as f, contextlib.redirect_stdout(f):
-            print(perf_version, flush=True)
-            counts = bench.gate_counts(exe, elfs, OUT, perf, core.choose_cpus(CORES))
-    except core.BenchError as e:
-        raise SpeedError(f"{e} (env/README.md)") from None
-    return {"rustc": run(["rustc", "--version"], log, cwd, env).strip(), "cpu": core.machine_key([])["cpu"],
-            "libc": " ".join(os.confstr("CS_GNU_LIBC_VERSION").split()), "instructions": counts}
+        return bench.parse(source())
+    except NotUsable as e:
+        return str(e)
 
 
 def check(ws, env=None):
-    """The gate's check of WS: check(log) -> (ok, detail); the lines of the verdict go to stdout and the log."""
+    """The gate's check of the workspace WS: check(log) -> (ok, detail); the rises and the table go to the log."""
     def speed_check(log):
-        path = ROOT / ws.dir / BASELINE
         try:
-            baseline = tomllib.loads(path.read_text())
-            ok, detail, lines = verdict(baseline, measure(ws, log, env))
-        except SpeedError as e:
+            base = numbers(lambda: main_text(ROOT))
+            measured = bench.measure(ws, env, log)
+        except BenchError as e:
             return False, str(e)
-        except (OSError, KeyError, tomllib.TOMLDecodeError) as e:
-            return False, f"{path.relative_to(ROOT)}: {type(e).__name__}: {e}"
-        print("\n".join(lines), flush=True)
+        ok, detail = judge(numbers(lambda: bench.tree_text(ROOT / bench.PATH)), measured, base)
+        reason = base if isinstance(base, str) else bench.differs(base, measured)
         with open(log, "a") as f:
-            f.write("\n".join(lines) + "\n")
+            f.write(f"{detail}\n")
+            if not reason:
+                f.writelines(f"over the limit: {text}\n" for _, text in rises(measured, base).values())
+            f.write(f"{bench.table(measured, None if reason else base)}\n{bench.BLIND}\n")
         return ok, detail
     return speed_check
-
-
-def baseline_text(counts):
-    """The text of speed-baseline.toml for COUNTS."""
-    table = "".join(f'"{name}" = {count}\n' for name, count in counts["instructions"].items())
-    tools = "".join(f'{tool} = "{counts[tool]}"\n' for tool in TOOLS)
-    return (f"# The speed check's baseline (tools/gate/speed.py), written by `./x speed-baseline`: the host instructions\n"
-            f"# (perf, instructions:u) of the bench runner's emulation thread between the triggers of each benchmark of\n"
-            f"# the gate build, with what they depend on beyond the code. A count more than {BAND_PERCENT} % above fails\n"
-            f"# the gate; an agreed change rewrites this file in its commit.\n"
-            f"{tools}\n[instructions]\n{table}")
-
-
-def main(argv):
-    if argv != ["baseline"]:
-        sys.exit("speed: usage: speed.py baseline")
-    try:
-        wss = [ws for ws in (workspace.load(ROOT, d) for d in workspace.discover(ROOT)) if ws.speed]
-        OUT.mkdir(parents=True, exist_ok=True)
-        log = OUT / "baseline.log"
-        log.write_text("")
-        for ws in wss:
-            path = ROOT / ws.dir / BASELINE
-            counts = measure(ws, log)
-            if bad := not_counted(counts["instructions"]):
-                raise SpeedError(f"{bad}: no instruction counted")
-            path.write_text(baseline_text(counts))
-            print(f"wrote {path.relative_to(ROOT)}")
-    except (workspace.WorkspaceError, SpeedError, OSError) as e:
-        sys.exit(f"speed: {e}")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1:])
