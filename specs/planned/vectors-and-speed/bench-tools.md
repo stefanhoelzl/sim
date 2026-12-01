@@ -1,8 +1,9 @@
 # Feature 15: one deterministic bench, and wall time against the competitors
 
-Status: agreed by the human (2026-12-01), the limits 2 % on both numbers and 0.1 % for current.
-Milestone: [vectors-and-speed](README.md). On feature 14. Evidence:
-[spikes/bench-estimate.md](spikes/bench-estimate.md).
+Status: agreed by the human (2026-12-01); the design read's 21 findings folded in, its human questions answered
+(below). Milestone: [vectors-and-speed](README.md). On feature 14. Evidence:
+[spikes/bench-estimate.md](spikes/bench-estimate.md), [spikes/duet-bench](spikes/duet-bench/README.md),
+[spikes/duet-bench/estimators.py](spikes/duet-bench/estimators.py).
 
 ## Goal
 Each tool answers one question. `./x bench`: what changed in our simulator, between commits, milestones, and spikes; the
@@ -11,71 +12,83 @@ QEMU, Renode, and Unicorn as a user feels it, in wall time on a quiet machine. D
 used by `./x perf` alone, and `./x gate` passes.
 
 ## `./x bench [REF] [--write]`
-- **Measures** the tree under callgrind (`--smc-check=all`), the gate's 20 ELFs in parallel: per benchmark, in the
-  window, host instructions of the generated code and of Rust (compiling and dispatch, which inlining no longer
-  separates), the whole run's, and the failed store forwardings of the generated code, by the spike's path count
-  (within 68 of 5.2 M of the memory trace; 6 to 10 s for all 20 at load 10); and the estimate of the window's
-  generated code, 0.259 cycles an instruction and 11 a failed forwarding.
-- **`--write`** writes `bench/numbers.toml`: the numbers with the compiler, CPU, C library, and valgrind they depend
-  on.
-- **`REF`** compares with the file of that commit (`git show`), benchmark by benchmark and in total; another
-  compiler, CPU, C library, valgrind, or set of ELFs: "not comparable", no difference shown. Without `REF`, with the
-  tree's file.
-- It prints what the estimate can't see: 1 to 3 % on one benchmark, caches, branch prediction, Rust's and the
-  guest's own forwardings.
+- **Measures** the tree under callgrind (`--smc-check=all`), the gate's 20 ELFs in parallel in the gate's polite scope
+  (x's `bench_code` at normal priority is for wall time alone): per benchmark, in the window, host instructions of the
+  generated code (the arena's blocks; the stubs count as Rust) and of Rust; the failed store forwardings of the
+  generated code, by the spike's path count (paths.py, objdump's disassembly, the runner `examples/profile`, whose
+  self-check is the bench runner's: out.bin, r0.bin, the same `verdict()`), and the estimate of the window's generated
+  code, 0.259 cycles an instruction and 11 a failed forwarding. The whole run's counts are dropped: they move with path
+  and environment (0.003 % measured), the window's don't.
+- **The path count can't be silently dead:** the block map names the pinned registers (r14, r15, from the engine's
+  constants; an unknown layout fails), the file also holds the state loads and stores counted per benchmark, and a
+  zero fails; an empty window, a missing `window` symbol, or an executed address it can't decode fail loudly.
+- **`--write`** writes `bench/numbers.toml`: the numbers; compiler, CPU, C library, valgrind, objdump, the ELFs' hashes of
+  the loaded segments, a format number, 0.259 and 11. **`REF`** compares with that commit's file (`git show`), else the
+  tree's; no file, unknown format, a missing key, or another tool, CPU, or ELF: "not comparable", one line, no number.
+  It prints what the estimate can't see: 1 to 3 % on one benchmark, caches, branch prediction, Rust's and the guest's
+  own forwardings.
 
 ## The gate
-In place of the perf speed check: (1) the file is current, each number within 0.1 % of the measured one, so a commit
-that changes speed carries its numbers; (2) no benchmark's estimate or window instructions rise more than 2 % over the
-file's previous version (`git log` of the file), but for those under `[accepted]`, each with its reason, agreed by the
-human, dropped at the next write. The instructions stay because a rise can be real where the estimate is blind.
+In place of the perf speed check: (1) the file is current, each number within 0.1 % of the measured (forwardings below
+1 000: equal), else "write it anew"; another tool or CPU than the file's fails too; (2) no benchmark's estimate or
+window instructions rise more than 2 % over the file where the feature's branch left the milestone branch (the
+first-parent merge-base; on the milestone branch itself, the parent commit; against `main` shown, not limited), but for
+those under `[accepted]`, each with a reason, agreed by the human, dropped at the next write. A toolchain, CPU, or ELF
+bump makes the previous numbers incomparable: the limit is skipped, the gate's summary line says so, and that commit
+carries no speed change. No previous version (this feature's own commit): a line, no limit.
 
 ## `./x bench-reference [--all] [--simulator S,...] [--benchmark B,...]`
-How we compare with QEMU, Renode, and Unicorn as a user feels it: **the ratio** of each simulator's best time to
-ours, in wall time, on a quiet machine, one after another, each simulator alone (no pairs, no parallel runs, no
-sibling guard, no cooling, no protection of the core: the spike [duet-bench](spikes/duet-bench/) measured each; the
-human, 2026-12-01). For each measured simulator and benchmark, the **best of 3 runs** (the window's time between the
-triggers), with our simulator run 6 times, interleaved with the others; the
-ratio uses our runs 1, 3, and 5 (as many as a rival's), the check (A/A, within about 4 %, else "not repeatable" beside
-the ratios of that benchmark) our best of those against our best of runs 2, 4, and 6. Beside it, as
-information: real-time factor at 160 MHz, start time, and peak memory (VmHWM of the process tree's root).
-- **Only what is missing or stale runs.** An entry's key: the simulator's binary and its linked libraries (hash), the
-  benchmark's ELF (hash), the tool's measuring code and its adapter (hash), the machine (CPU, microcode, kernel, boost,
-  power source), and the number of runs. Our own simulator has a key too. The tool prints first what it will run and why
-  ("missing", "qemu: binary changed"). `--all` runs everything; `--simulator` and `--benchmark` restrict to the named
-  ones; the other entries stay, their date in the table.
-- **Precision stated in the output:** the ratios are good to about 5 to 10 % (3 runs against 3 other runs of the
-  same session moved the best/best ratio by 2 % in the mean, 4 % in nine of ten cases, 29 % at worst; a cached rival
-  against a new time of ours differed by 4 % in the mean from a joint measurement, 5 % between two sessions). It
-  shows which simulator is faster by how much, not 3 %.
-- The old perf-, cycle-, and idle-clock-based entries and code go; no load or sibling check refuses a run; load1, the
-  siblings' and other CPUs' busy share, the temperature, and the clock are recorded beside each entry.
+**The ratio** of each simulator's best time to ours, in wall time, on a quiet machine, one after another, each simulator
+alone, pinned to the same two physical cores (as today). The best of 3 runs (the window's time between the triggers), our
+simulator run 6 times, interleaved: the ratio uses our runs 1, 3, and 5, the check our best of runs 2, 4, and 6 against
+it (A/A, limit 8 %, a constant): over it, the ratio is shown with a "?". Beside it, as information: real-time factor at
+160 MHz and peak memory (VmHWM of the root process, read while it waits at the start trigger; gone or 0 fails). No start
+time (11 to 52 % spread in the spike). No load, sibling, or clock check refuses a run; load1, the siblings' and other
+CPUs' busy share, the temperature, and the clock are recorded.
+- **Only what is missing or stale runs.** An entry's key: the simulator's `key_parts` and binary (Renode's tree, GDB, as
+  today), the benchmark's ELF (hash of the loaded segments, since `-g` strings name the worktree), the measuring
+  module's and the adapter's hash, `core.machine_key` whole as today (EPP, amd_pstate, platform profile, SMT, kernel
+  command line included), and the number of runs. The measuring code is a module of its own, which `./x bench` doesn't
+  use. Our own entry has a key with the runner's hash, and stores its guest cycles. It prints first what runs and why.
+- `--all` runs everything; `--simulator` and `--benchmark` restrict the stale set (with `--all`, force the named); names
+  are checked; a stale entry not run shows its ratio with "stale: <part>". Where only ours is stale, the table says that
+  the rivals are from an older date.
+- **Precision stated in the output:** about 5 to 10 % (3 runs against 3 of the same session moved best/best by 2.0 %
+  in the mean, 3.8 % in nine of ten cases, 28.9 % at worst; a cached rival against a new time of ours differed by 4.0 %
+  in the mean, 9.0 % at worst, where two sessions' ratios differed by 5.3 % and 14.4 %; estimators.py). About 10 to 15
+  minutes for everything. Which simulator is faster, and by how much, not 3 %.
 
 ## Public API
 None; `x`'s commands: `speed-baseline` goes (`bench --write`), `bench` and `bench-reference` change as above.
 
+## Reversed decisions
+cortex-m-core's bench-routine.md item 1 (perf counts natively; valgrind dropped as a gate prerequisite) and items 2 and 4
+(`./x bench` is the competitor comparison); bench-measurement.md items 1, 2, 4, the calibration, and the refusals; the
+handler-tier README's counts of compiling (407-411) as the speed check's.
+
 ## Deleted
-tools/gate/speed.py's perf count, `speed-baseline.toml`, tools/bench/bench.py's table, core.py's perf, tid, cycles, and
-clock code, overhead.py's copies of what `./x bench` takes over; the texts that name them (process README "The gate",
-testing.md, env/README.md, the profile-performance skill, cortex-m-core/bench-routine.md as history).
+tools/gate/speed.py's perf count and test_speed.py, `speed-baseline.toml`, tools/bench/bench.py's table, core.py's perf,
+tid, cycles, calibrate, cool_down, quiet checks, and clock code, fake_perf.py, perf-per-thread data. Texts: process
+README "The gate" and "Limits" (no CI because of CPU counters), AGENTS.md's table, `x`'s help, testing.md, env/README
+(perf and the counters; valgrind and objdump named as unpinned host prerequisites), the profile-performance skill,
+planned/benchmarks.md:12. overhead.py stays as the spike's evidence. Other authors' tests: each is listed by the author
+as kept, rewritten by whom, or deleted, with its reason; the lead decides before any edit.
 
 ## Tests that decide "done"
-- Two runs give identical numbers; a run at high load and one at low load too (the report).
+- Two runs give identical window counts; at high load and at low (the report).
 - **Falsification, once, in the report:** feature 14 reverted shows its 5.24 M forwardings and an estimate about 43 %
-  lower after it; an added `cmp DWORD` of a flag after `setcc BYTE` fails the gate's check; a block of 3 % more
-  instructions fails it; a stale file fails it.
-- Tool tests where a bug passes silently (process principle 6): the path count on a hand-made block graph with a known
-  answer; the limit and the currency check; "not comparable".
-- bench-reference: what is stale by each part of the key; a restricted run keeps the others; a planted broken A/A shows
-  "not repeatable" and no number; no network and no privileges.
-- The existing tool tests of deleted code (other authors') go: the author lists them, the lead deletes them.
-
-## Mechanisms
-Replaces perf in the gate and `./x bench`; adds the path count (204 lines in the spike, with a disassembler: objdump, as
-overhead.py) and the numbers file.
+  higher than after; a `cmp DWORD` of a flag after a `setcc BYTE`, a block of 3 % more instructions, and a stale file
+  each fail the gate's check.
+- The pipeline on a recorded callgrind file and code bytes with known nonzero failures; unknown register layout, empty
+  window, undecodable executed address, all zero, missing counts: each fails. Current file, rise limit, `[accepted]`
+  without a reason or naming a benchmark that isn't over, no previous version, other tools, a dirty file: each has a
+  test. `git show REF`: no file, unknown format, missing key.
+- bench-reference: each part of the key makes it stale, a restricted run keeps the others, stale shown, best-of takes the
+  runs 1, 3, 5 and the check 2, 4, 6, a planted broken A/A shows "?", a failed run stores nothing, a partial set isn't
+  written, VmHWM after the process is gone fails, a window timed from the wrong stop fails, the import test.
 
 ## Risks
-- The 0.259 and the 11 were fitted on this CPU after seeing results, on 8 variants; another CPU needs its own. They are
-  in the file beside the numbers.
-- callgrind's counts change with the path length of the output (D1 only) and the environment; the tolerance covers it.
-- valgrind must run the host's instructions: an AVX-512 path in libc could not run; today's run works.
+- The 0.259 and the 11 were fitted on this CPU after seeing results, on 8 variants.
+- A count holds for the process as a whole while the runner is single-threaded (principles.md:49).
+- libc's dispatch follows the CPU valgrind emulates; the CPU model and valgrind's version in the file cover it. Counts
+  on another machine are never equal, so only the author's host writes the file.

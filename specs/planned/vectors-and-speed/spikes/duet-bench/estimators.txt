@@ -1,0 +1,19 @@
+condition N: 3 rounds against the other 3, all 12 cells, all 10 splits
+  median of ratios         mean  4.2 %  90th  9.0 %  worst 30.5 %
+  mean of ratios           mean  3.7 %  90th 10.0 %  worst 30.0 %
+  best/best (all ours)     mean  1.9 %  90th  3.6 %  worst 25.3 %
+  best/best (neighbours)   mean  2.0 %  90th  3.8 %  worst 28.9 %
+  best/best (run before)   mean  2.2 %  90th  4.9 %  worst 28.9 %
+condition P: 3 rounds against the other 3, all 12 cells, all 10 splits
+  median of ratios         mean  2.5 %  90th  4.3 %  worst 25.6 %
+  mean of ratios           mean  3.1 %  90th  6.3 %  worst 20.4 %
+  best/best (all ours)     mean  3.7 %  90th  9.2 %  worst 19.3 %
+  best/best (neighbours)   mean  3.9 %  90th  9.5 %  worst 19.3 %
+  best/best (run before)   mean  4.2 %  90th 10.7 %  worst 23.0 %
+condition CP: 3 rounds against the other 3, all 12 cells, all 10 splits
+  median of ratios         mean  5.3 %  90th 13.1 %  worst 19.5 %
+  mean of ratios           mean  5.5 %  90th 12.4 %  worst 16.9 %
+  best/best (all ours)     mean  3.0 %  90th  6.8 %  worst 14.7 %
+  best/best (neighbours)   mean  3.1 %  90th  6.9 %  worst 12.7 %
+  best/best (run before)   mean  4.2 %  90th  8.9 %  worst 15.7 %
+cached rival (session asis) over new us (session fresh), against the two sessions' mean: mean 4.0 %  worst 9.0 %;  the two sessions' ratios differ by mean 5.3 % worst 14.4 %
