@@ -35,14 +35,15 @@ Wall time on a quiet machine, each simulator alone, as a user runs it; no pairs,
 (the spike [duet-bench](spikes/duet-bench/) found that they distort or, under load, don't repeat; the human decided
 one by one, 2026-12-01): per benchmark and round in one block the order us, QEMU, us, Renode, us, Unicorn, us, the
 competitors' order rotating by round; **the result is the ratio** of each competitor's time to the mean of our runs
-just before and after it (a steady drift of the clock or the heat cancels), absolute times and the real-time factors
-as information; our own run between two of ours is the check (A/A). Rounds, limits, cooling, and the core's
-protection (the tag and the weight) follow from a measurement on a quiet host, whose numbers the human sees before
-they go into the tool (the human, 2026-12-01). A round whose A/A is outside the limit is repeated, then the
-benchmark is "not repeatable", never a number. The idle clock, its calibration, the cool-down, and the hot check go
-with the cycles. The file keeps the entries per simulator and key as today; sim's entry names its commit; the old
-entries go (their times are of another method). The ratio belongs to this machine; it isn't comparable with
-another's.
+just before and after it (a steady drift of the clock or the heat cancels), absolute times, the real-time factors,
+and each simulator's peak memory (the maximum resident set size the operating system reports at the process's end,
+its median and range over the rounds, no limit) as information; our own run between two of ours is the check (A/A).
+Rounds, limits, cooling, and the core's protection (the tag and the weight) follow from a measurement on a quiet
+host, whose numbers the human sees before they go into the tool (the human, 2026-12-01). A round whose A/A is
+outside the limit is repeated, then the benchmark is "not repeatable", never a number. The idle clock, its
+calibration, the cool-down, and the hot check go with the cycles. The file keeps the entries per simulator and key
+as today; sim's entry names its commit; the old entries go (their times are of another method). The ratio belongs to
+this machine; it isn't comparable with another's.
 
 ## Public API
 None; `x`'s commands: `speed-baseline` goes (`bench --write`), `bench` and `bench-reference` change as above.

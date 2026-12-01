@@ -419,3 +419,4 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
 - Feature 15's `./x bench-reference` runs each simulator alone, one after another and interleaved over three rounds, on
   a quiet machine; no duet, no pairs, nothing in parallel: duet and parallel runs repeat no better and change the ratios
   (spikes/duet-bench; the human, 2026-12-01).
+- Feature 15's `./x bench-reference` shows each simulator's peak memory too (the human, 2026-12-01).
