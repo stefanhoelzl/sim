@@ -455,3 +455,6 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
   condition (a store with PC as base, unaligned multiple and ordered accesses: 110 cases); words that DDI0553 calls
   UNPREDICTABLE aren't drawn and SP writes that aren't a multiple of 4 are rejected; PLDW, YIELD, ISB in an IT block,
   MSP and PSP, and FP words stay for the hardware. The M33 manual's choices for UNPREDICTABLE words aren't vectors.
+- Feature 16: the regeneration may replace the vectors of the store and load files whose draws change because a word
+  that is both UNDEFINED and UNPREDICTABLE is no longer drawn, P=0 W=0 with Rt 13 or 15 included; condition: no item an
+  old executed vector covered is lost, but for items of such words (the human, 2026-12-01).
