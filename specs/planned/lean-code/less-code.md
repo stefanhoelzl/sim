@@ -1,7 +1,7 @@
 # Feature 1: less code for the same work
 
-Status: the design read's twelve findings folded in; two of them change the mechanism of the flags and wait for the
-human, with the two questions below. Milestone: [lean-code](README.md). Evidence:
+Status: agreed by the human (2026-12-01), the design read's twelve findings folded in, its questions decided. Milestone:
+[lean-code](README.md). Evidence:
 [spikes/lean-code.md](spikes/lean-code.md), whose prototypes are P1 (flags and shifts), P2 (encodings), and P4 (`imul`
 and shifts).
 
@@ -43,7 +43,7 @@ flag-clobbering scope, else BMI2's forms.
 **Short encodings.** 8-bit displacements for the flag words, R8 to R12, the budget, and the regions' host addresses (the
 load's displacement only); 8-bit displacements of `lea` and immediates of ADD, SUB, AND, ORR, EOR, and CMP that fit.
 - `Layout::budget` and `RegionLayout::host` become `i8`, made once from the engine's constants (the largest is 120). The
-  fields' offsets of `Armv8mState` become `i8` in one `const fn` (question 1).
+  fields' offsets of `Armv8mState` become `i8` in one `const fn` (decision 2).
 - dynasm can't take the 8-bit immediate of `cmp`, nor of `add` and `sub` of memory: its table lists the 32-bit form first
   without the exact-size mark. One helper in the emitter writes `cmp`, taking a `FlagScope`, since `x86!` doesn't check
   `.bytes`, with a REX prefix only where the register needs it; one in `BlockOut` writes the budget's two. Their tests
@@ -69,13 +69,15 @@ None; `Layout` and `RegionLayout` are crate interfaces.
 - Cycles A/B on all 20 (`ab.py`, 5 rounds, the minimum, the base twice). `./x bench` can't see the encodings.
 - Speed check: instructions fall by about 2.6 % (P4), and `bench/numbers.toml` is written anew.
 
-## Questions for the human
-1. One `const` assertion, that a field's offset fits an `i8`, with its `// compile-time:` comment. Proposal: yes; the
-   other way is two encodings at each access, chosen at run time.
-2. `no_code_accesses_a_flag_word_but_by_its_byte` scans for 32-bit displacements, and an 8-bit one looks like other
-   code. Proposal: replace the scan by running the code: each sample runs with the upper three bytes of the flag words
-   set and with them 0; the results must be equal and those bytes unchanged, which a wider read or write breaks. The
-   test of `offset_of!` (flag_words.rs) stays.
+## Decisions (the human, 2026-12-01)
+1. The flags' mechanism as the design read changed it: `keep` is every flag before an instruction that can leave the
+   block, and a dead carry follows `keep`.
+2. One `const` assertion, that a field's offset fits an `i8`, with its `// compile-time:` comment. Why: the other way is
+   two encodings at each access, chosen at run time.
+3. `no_code_accesses_a_flag_word_but_by_its_byte`, which scans for 32-bit displacements, is replaced by running the code:
+   each sample runs with the upper three bytes of the flag words set and with them 0; the results must be equal and
+   those bytes unchanged, which a wider read or write breaks. The test of `offset_of!` (flag_words.rs) stays. Why: an
+   8-bit displacement looks like other code.
 
 ## Risks
 - crc32 was 3.6 % and nettle-aes 1.5 % slower under P4; crc32's was +0.2 and +0.5 % under P1 and P2. Unresolved.

@@ -1,6 +1,6 @@
 # Milestone: lean generated code
 
-Status: started by the human (2026-12-01); feature 1's note waits for the human after its design read. On
+Status: started by the human (2026-12-01); feature 1 in progress. On
 [vectors-and-speed](../vectors-and-speed/README.md), at a0f637b6e of its branch. The human decides each design note's
 public API and architecture choices.
 
@@ -17,13 +17,14 @@ Done when:
   built;
 - `./x gate` passes on the tip.
 
-Out of scope: the region checks, of which feature 1 changes one displacement (the bound is [in the profile](spikes/lean-code.md#the-bounds); the
-[memory-access](../memory-access/README.md) milestone redesigns that path).
+Out of scope: the region checks, of which feature 1 changes one displacement (the bound is
+[in the profile](spikes/lean-code.md#the-bounds); the [memory-access](../memory-access/README.md) milestone redesigns
+that path).
 
 ## Features
 | # | Feature | Status |
 |---|---|---|
-| 1 | [Less code for the same work](less-code.md): flags stored only where they are read, native shifts and `imul`, short encodings | the human's questions |
+| 1 | [Less code for the same work](less-code.md): flags stored only where they are read, native shifts and `imul`, short encodings | in progress |
 | 2 | The budget, after feature 1: a spike first, which measures what is left of the budget's cost and the ways to lower it, against the dead ends on the budget in [FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md) | not started |
 
 ## Decisions
