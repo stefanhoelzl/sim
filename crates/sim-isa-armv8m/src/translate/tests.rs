@@ -13,6 +13,7 @@ use crate::it::ItState;
 use crate::unpredictable::undefined;
 use crate::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
 
+mod flag_words;
 mod stops;
 
 const CODE: u32 = 0x0800_0000;

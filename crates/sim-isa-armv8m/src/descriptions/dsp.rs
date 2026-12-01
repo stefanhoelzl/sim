@@ -3,17 +3,11 @@
 //! mark: without the extension the block code raises UNDEFINSTR after the condition test [DDI0553 rB.z §C1.3.3
 //! p.463].
 
-#![expect(
-    clippy::many_single_char_names,
-    reason = "the registers are the pseudocode's d, n, m, a, t; the emitter is x"
-)]
-
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::bits::{Ext, Source};
 use super::helpers::{not_pc, not_sp_or_pc};
-use crate::translate::field;
-use crate::translate::{Effects, Emitter, Mark, Rd};
+use crate::translate::{Effects, Emitter, FlagWord, Mark, Rd};
 use crate::{Armv8m, CostClass};
 
 /// The arguments of a multiply of halfwords: `R[d] = R[n]<half> * R[m]<half>`, plus `R[a]` for `SMLAxy`.
@@ -72,14 +66,10 @@ impl Halves {
         x.free(dx);
         if let Some(a) = self.a {
             let a = x.reg(a.into());
-            let q = field!(q);
             x.clobbers_flags(|f| {
-                x86!(f
-                    ; add Rd(r), Rd(a.id())
-                    ; jno >kept
-                    ; mov DWORD [r14 + q], 1
-                    ; kept:
-                );
+                x86!(f ; add Rd(r), Rd(a.id()) ; jno >kept);
+                FlagWord::Q.store_constant(f, 1);
+                x86!(f; kept:);
             });
         }
         x.write(self.d, s);

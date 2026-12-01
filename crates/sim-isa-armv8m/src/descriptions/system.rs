@@ -18,7 +18,7 @@ use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::helpers::not_sp_or_pc;
 use crate::translate::field;
-use crate::translate::{Effects, Emitter, FlagScope, Flags, Mark, Rd, Writes};
+use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Flags, Mark, Rd, Writes};
 use crate::{Armv8m, CostClass, Exception, ExecutionState, Unpredictable};
 
 /// The state field offsets the system instructions use.
@@ -159,17 +159,18 @@ fn read_xpsr(x: &mut Emitter, sysm: u32, (s, t): (Rd, Rd)) {
     x86!(x; mov Rd(i), 0);
     if sysm & 4 == 0 {
         x.flags_into_words();
-        let ge = x.dsp().then(|| field!(ge));
+        let ge = x.dsp().then_some(FlagWord::GE);
         let flags = [
-            (field!(n), 31),
-            (field!(z), 30),
-            (field!(c), 29),
-            (field!(v), 28),
-            (field!(q), 27),
+            (FlagWord::N, 31),
+            (FlagWord::Z, 30),
+            (FlagWord::C, 29),
+            (FlagWord::V, 28),
+            (FlagWord::Q, 27),
         ];
         x.clobbers_flags(|f| {
-            for (at, bit) in flags.into_iter().chain(ge.map(|at| (at, 16))) {
-                x86!(f ; mov Rd(k), DWORD [r14 + at] ; shl Rd(k), bit ; or Rd(i), Rd(k));
+            for (word, bit) in flags.into_iter().chain(ge.map(|ge| (ge, 16))) {
+                word.load(f, t);
+                x86!(f ; shl Rd(k), bit ; or Rd(i), Rd(k));
             }
         });
     }
@@ -303,24 +304,25 @@ impl Msr {
 fn write_apsr(x: &mut Emitter, mask: u32, (v, t): (Rd, Rd)) {
     let (i, k) = (v.id(), t.id());
     if mask & 1 == 1 && x.dsp() {
-        let ge = field!(ge);
         x86!(x ; rorx Rd(k), Rd(i), 16);
-        x.clobbers_flags(|f| x86!(f ; and Rd(k), 0xF ; mov DWORD [r14 + ge], Rd(k)));
+        x.clobbers_flags(|f| x86!(f; and Rd(k), 0xF));
+        FlagWord::GE.store_low(x, t);
     }
     if mask & 2 == 2 {
         // N, Z, C, V only where a later instruction reads them: else the block writes them again before it ends.
         let live = x.flags_read() != Flags::NONE;
         let words = [
-            (field!(n), 31),
-            (field!(z), 30),
-            (field!(c), 29),
-            (field!(v), 28),
-            (field!(q), 27),
+            (FlagWord::N, 31),
+            (FlagWord::Z, 30),
+            (FlagWord::C, 29),
+            (FlagWord::V, 28),
+            (FlagWord::Q, 27),
         ];
         let written = if live { &words[..] } else { &words[4..] };
         x.clobbers_flags(|f| {
-            for &(at, bit) in written {
-                x86!(f ; mov Rd(k), Rd(i) ; shr Rd(k), bit ; and Rd(k), 1 ; mov DWORD [r14 + at], Rd(k));
+            for &(word, bit) in written {
+                x86!(f ; mov Rd(k), Rd(i) ; shr Rd(k), bit ; and Rd(k), 1);
+                word.store_low(f, t);
             }
         });
         if live {

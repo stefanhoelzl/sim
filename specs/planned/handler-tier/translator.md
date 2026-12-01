@@ -74,7 +74,9 @@ What feature 2 built, for the sixteen instructions:
   host flags (the macro keeps a list of the mnemonics that leave them alone and rejects every other one, a prefixed
   one too, elsewhere, checked by a compile test); `kind` is `Add`, `Sub`, or `Logic { carry: Carry }` with
   `Carry::{Unchanged, FromHost}`; `x.set_constant_flags(n, z, c)` for MOVS with an immediate; `x.carry()` and
-  `x.carry_into(s)`; `x.flags_read() -> Flags` from the liveness pass.
+  `x.carry_into(s)`; `x.flags_read() -> Flags` from the liveness pass. The state words of N, Z, C, V, Q, and GE are
+  read and written as bytes, through `FlagWord` alone
+  ([byte-flags.md](../vectors-and-speed/byte-flags.md)).
 - **Conditions and IT:** `x.if_condition(cond, |x| ..)` with one join rule: both paths leave the flags in the same
   tracked form, else both store them first; IT's jump-over uses the same; `x.in_it_block()`, `x.set_itstate(u8)`.
   An emitter doesn't check its place in an IT block: the block code does, from the effects.

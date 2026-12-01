@@ -15,15 +15,15 @@ pub struct Armv8mState {
     pub other_sp: u32,
     /// The link register, R14.
     pub lr: u32,
-    /// APSR.N.
+    /// APSR.N, 0 or 1.
     pub n: u32,
-    /// APSR.Z.
+    /// APSR.Z, 0 or 1.
     pub z: u32,
-    /// APSR.C.
+    /// APSR.C, 0 or 1.
     pub c: u32,
-    /// APSR.V.
+    /// APSR.V, 0 or 1.
     pub v: u32,
-    /// APSR.Q, sticky.
+    /// APSR.Q, sticky, 0 or 1.
     pub q: u32,
     /// APSR.GE, bits 3:0.
     pub ge: u32,

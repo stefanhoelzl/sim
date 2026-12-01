@@ -18,8 +18,29 @@
 //! pass dropped no flag.
 
 /// The displacement from the state register (r14) of the field `$name` of [`Armv8mState`]: how the translator's code
-/// names a field.
+/// names a field other than a flag word.
 macro_rules! field {
+    (@flag_word) => {
+        compile_error!("a flag word is accessed as a byte, by `FlagWord`")
+    };
+    (n) => {
+        $crate::translate::field!(@flag_word)
+    };
+    (z) => {
+        $crate::translate::field!(@flag_word)
+    };
+    (c) => {
+        $crate::translate::field!(@flag_word)
+    };
+    (v) => {
+        $crate::translate::field!(@flag_word)
+    };
+    (q) => {
+        $crate::translate::field!(@flag_word)
+    };
+    (ge) => {
+        $crate::translate::field!(@flag_word)
+    };
     ($name:ident) => {
         ::sim::BlockOut::field(::core::mem::offset_of!($crate::Armv8mState, $name))
     };
@@ -28,6 +49,7 @@ pub(crate) use field;
 
 mod effects;
 mod emitter;
+mod flag_word;
 mod flags;
 mod memory;
 #[cfg(test)]
@@ -37,6 +59,7 @@ mod tests;
 
 pub(crate) use effects::{Effects, Flags, Mark, Writes};
 pub(crate) use emitter::{Emitter, FlagScope, Interworking, Offset, Options, Rd};
+pub(crate) use flag_word::{FlagWord, HostFlag};
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
 use memory::Cold;
 pub(crate) use memory::{Base, Extend};
@@ -259,12 +282,12 @@ impl Armv8m {
         }
     }
 
-    /// Writes the block that starts at `entry` into `out`, but no more than its first `count` instructions.
+    /// Writes the block that starts at `entry` into `out`, or its first `count` instructions.
     fn write_block(
         &self,
         code: &impl Code,
         entry: BlockKey,
-        count: usize,
+        count: Option<NonZeroUsize>,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
         let options = Options {
@@ -288,9 +311,10 @@ impl Armv8m {
             return Ok(());
         }
         let mut items = Items::new();
-        let end = self.form(code, entry, &mut items)?;
-        let next = items.get(count).map_or(end, |item| item.pc);
-        items.truncate(count);
+        let next = match count {
+            None => self.form(code, entry, &mut items),
+            Some(count) => self.form_first(code, entry, count.get(), &mut items),
+        }?;
         liveness(&mut items);
         x.begin_block(entry.pc, max(&items, &site));
         let (mut cycles, mut stale) = (0_u32, Stale::default());
@@ -310,8 +334,20 @@ impl Armv8m {
     /// The instructions from `key` on into `items`: up to and including a pc write or a raise, before a fetch that
     /// faults, at most the cap; the address after the last one.
     fn form(&self, code: &impl Code, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
+        self.form_first(code, key, self.cap, items)
+    }
+
+    /// [`Self::form`] of no more than the first `count` instructions.
+    fn form_first(
+        &self,
+        code: &impl Code,
+        key: BlockKey,
+        count: usize,
+        items: &mut Items,
+    ) -> Result<u32, Fault> {
         let (mut pc, mut itstate) = (key.pc, ItState::new(key.word.to_le_bytes()[0]));
-        while items.len() < self.cap {
+        let most = self.cap.min(count);
+        while items.len() < most {
             let (hw1, hw2, len) = match fetch(code, pc) {
                 Ok(halfwords) => halfwords,
                 Err(fault) if items.is_empty() => return Err(fault),
@@ -474,8 +510,8 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // the map's registers, the xmm registers (caller-saved in System V, none holding a value across an access or an
 // exit), and the stack frame of a load multiple, which it releases before every exit (and which the exit stub's
 // restore of rsp drops on a fault); it reads and writes the state only at the offsets of its fields (`field!`,
-// `reg_field`, `MAP_FIELDS`, all from `offset_of!`), within `size_of::<Armv8mState>()`, the RAM and the flash only
-// within their layout's bounds (the fast paths check them), and everything else through `slow_load` and
+// `FlagWord`, `reg_field`, `MAP_FIELDS`, all from `offset_of!`), within `size_of::<Armv8mState>()`, the RAM and the
+// flash only within their layout's bounds (the fast paths check them), and everything else through `slow_load` and
 // `slow_store`; it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
 // paths written before `BlockOut::finish`. A boundary's code is where an instruction's code starts: a jump lands there
 // or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the block's exit, 5 bytes
@@ -495,7 +531,7 @@ unsafe impl Translate for Armv8m {
         entry: BlockKey,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
-        self.write_block(code, entry, BLOCK_CAP, out)
+        self.write_block(code, entry, None, out)
     }
 
     fn translate_first(
@@ -505,7 +541,7 @@ unsafe impl Translate for Armv8m {
         count: NonZeroUsize,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
-        self.write_block(code, entry, count.get(), out)
+        self.write_block(code, entry, Some(count), out)
     }
 
     fn stopped(state: &mut Armv8mState, word: u32, flags: HostFlags) {

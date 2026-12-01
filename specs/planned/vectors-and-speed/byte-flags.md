@@ -30,6 +30,9 @@ cause, and `./x gate` passes.
   address trace) and names each cause: a guest's own narrow store and wide load, Rust's 4-byte reads of the flags after
   a stop (`resumed`, flags.rs:81, state copies), or another word. A width in our code is fixed here; anything larger goes
   to the human.
+  Found: no narrow-store, wide-load pair in generated code is left but the guest's own (29 loads in the 20 gate-build
+  runs); the remaining counts come from same-width forwarding and possibly 4 KiB aliasing; their cost isn't resolved
+  under load, and the counter doesn't track cycles.
 - **A commit of its own:** a stop's block (`translate_first`) is formed only as far as it is cut; `form`'s signature
   stays for the other author's helper (translate/runs/mod.rs:129). Its gain is measured alone, by feature 9's `steps`
   runner (the study's v0, -4.2 % of a whole run stopped every 100 cycles, held another change too). Test: the block of a

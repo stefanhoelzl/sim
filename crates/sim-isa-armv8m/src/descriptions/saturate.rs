@@ -10,8 +10,7 @@
 use sim::desc::{Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::helpers::not_sp_or_pc;
-use crate::translate::field;
-use crate::translate::{Effects, Emitter, FlagScope, Mark, Rd};
+use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Mark, Rd};
 use crate::{Armv8m, CostClass};
 
 /// The bounds a value saturates to: `-2^(N-1)` to `2^(N-1) - 1` for `SignedSat` of N bits, 0 to `2^N - 1` for
@@ -37,17 +36,18 @@ impl Bounds {
     }
 }
 
-/// Saturates the signed value in `r` to `bounds`, setting Q (at `q`) where it does.
-fn saturate(f: &mut FlagScope<'_, '_>, r: Rd, bounds: Bounds, q: i32) {
+/// Saturates the signed value in `r` to `bounds`, setting Q where it does.
+fn saturate(f: &mut FlagScope<'_, '_>, r: Rd, bounds: Bounds) {
     let (i, Bounds { min, max }) = (r.id(), bounds);
     x86!(f
         ; cmp Rd(i), max ; jg >high
         ; cmp Rd(i), min ; jge >kept
         ; mov Rd(i), min ; jmp >saturated
         ; high: ; mov Rd(i), max
-        ; saturated: ; mov DWORD [r14 + q], 1
-        ; kept:
+        ; saturated:
     );
+    FlagWord::Q.store_constant(f, 1);
+    x86!(f; kept:);
 }
 
 /// The shift of SSAT and USAT: `LSL #n` (n 0 to 31) or `ASR #n` (n 1 to 31), as `DecodeImmShift(sh:'0', imm5)`
@@ -88,14 +88,14 @@ impl Sat {
     fn emit(self, x: &mut Emitter) {
         let s = x.scratch();
         x.read_into(self.n.into(), s);
-        let (i, q) = (s.id(), field!(q));
+        let i = s.id();
         x.clobbers_flags(|f| {
             match self.shift {
                 Shift::Lsl(0) => {}
                 Shift::Lsl(n) => x86!(f; shl Rd(i), n.to_le_bytes()[0].cast_signed()),
                 Shift::Asr(n) => x86!(f; sar Rd(i), n.to_le_bytes()[0].cast_signed()),
             }
-            saturate(f, s, self.bounds, q);
+            saturate(f, s, self.bounds);
         });
         x.write(self.d, s);
     }
@@ -209,12 +209,12 @@ impl Sat16 {
     fn emit(self, x: &mut Emitter) {
         let (high, low) = (x.scratch(), x.scratch());
         x.read_into(self.n.into(), high);
-        let (h, l, q) = (high.id(), low.id(), field!(q));
+        let (h, l) = (high.id(), low.id());
         x86!(x; movsx Rd(l), Rw(h));
         x.clobbers_flags(|f| {
-            saturate(f, low, self.bounds, q);
+            saturate(f, low, self.bounds);
             x86!(f; sar Rd(h), 16);
-            saturate(f, high, self.bounds, q);
+            saturate(f, high, self.bounds);
             x86!(f
                 ; shl Rd(h), 16
                 ; movzx Rd(l), Rw(l)
@@ -300,15 +300,15 @@ impl QArith {
         let (a, b) = (x.scratch(), x.scratch());
         x.read_into(self.n.into(), a);
         x.read_into(self.m.into(), b);
-        let (i, j, q) = (a.id(), b.id(), field!(q));
+        let (i, j) = (a.id(), b.id());
         x.clobbers_flags(|f| {
             if double {
                 x86!(f
                     ; add Rd(i), Rd(i) ; jno >doubled
                     ; sar Rd(i), 31 ; xor Rd(i), i32::MIN
-                    ; mov DWORD [r14 + q], 1
-                    ; doubled:
                 );
+                FlagWord::Q.store_constant(f, 1);
+                x86!(f; doubled:);
             }
             if sub {
                 x86!(f; sub Rd(j), Rd(i));
@@ -318,9 +318,9 @@ impl QArith {
             x86!(f
                 ; jno >exact
                 ; sar Rd(j), 31 ; xor Rd(j), i32::MIN
-                ; mov DWORD [r14 + q], 1
-                ; exact:
             );
+            FlagWord::Q.store_constant(f, 1);
+            x86!(f; exact:);
         });
         x.free(a);
         x.write(self.d, b);

@@ -4,10 +4,11 @@
 //! first. Every exit stores them all.
 
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
-use sim::HostFlags;
+use sim::{HostFlags, HostReg};
 
 use super::effects::Flags;
 use super::emitter::{Emitter, FlagScope, Rd, asm};
+use super::flag_word::{FlagWord, HostFlag};
 use crate::Armv8mState;
 use crate::it::{Cond, Test};
 
@@ -188,20 +189,20 @@ const fn reads(test: Test) -> Flags {
     }
 }
 
-/// The state fields of the flags N, Z, C, V.
-const FLAGS: [i32; 4] = [field!(n), field!(z), field!(c), field!(v)];
+/// The state words of the flags N, Z, C, V.
+const FLAGS: [FlagWord; 4] = [FlagWord::N, FlagWord::Z, FlagWord::C, FlagWord::V];
 
 impl Emitter<'_> {
     /// Flag `i` into its state word, if it isn't there.
     fn store_flag(&mut self, i: usize) {
-        let at = FLAGS[i];
+        let word = FLAGS[i];
         match (self.flags.loc[i], i, self.flags.inverted) {
-            (Loc::Host, 0, _) => asm!(self; sets BYTE [r14 + at]),
-            (Loc::Host, 1, _) => asm!(self; setz BYTE [r14 + at]),
-            (Loc::Host, 2, true) => asm!(self; setnc BYTE [r14 + at]),
-            (Loc::Host, 2, false) => asm!(self; setc BYTE [r14 + at]),
-            (Loc::Host, _, _) => asm!(self; seto BYTE [r14 + at]),
-            (Loc::Const(b), _, _) => asm!(self; mov DWORD [r14 + at], i32::from(b)),
+            (Loc::Host, 0, _) => word.store_host(self, HostFlag::Sign),
+            (Loc::Host, 1, _) => word.store_host(self, HostFlag::Zero),
+            (Loc::Host, 2, true) => word.store_host(self, HostFlag::NotCarry),
+            (Loc::Host, 2, false) => word.store_host(self, HostFlag::Carry),
+            (Loc::Host, _, _) => word.store_host(self, HostFlag::Overflow),
+            (Loc::Const(b), _, _) => word.store_constant(self, i8::from(b)),
             (Loc::Mem | Loc::Both, _, _) => return,
         }
         self.flags.loc[i] = match self.flags.loc[i] {
@@ -275,12 +276,15 @@ impl Emitter<'_> {
     /// C into CF, or NOT C if `inverted`, from wherever C is: no code if CF holds it already.
     fn carry_in(&mut self, inverted: bool) {
         self.note_reads(Flags::C);
-        let at = FLAGS[2];
         match self.flags.loc[2] {
             Loc::Host | Loc::Both if self.flags.inverted == inverted => {}
             Loc::Host | Loc::Both => asm!(self; cmc),
-            Loc::Mem if inverted => asm!(self ; bt DWORD [r14 + at], 0 ; cmc),
-            Loc::Mem => asm!(self; bt DWORD [r14 + at], 0),
+            Loc::Mem => {
+                FlagWord::C.compare(&mut FlagScope(self), 1);
+                if !inverted {
+                    asm!(self; cmc);
+                }
+            }
             Loc::Const(c) if c == inverted => asm!(self; clc),
             Loc::Const(_) => asm!(self; stc),
         }
@@ -348,10 +352,7 @@ impl Emitter<'_> {
             (Loc::Host, true) => asm!(self; setnc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
             (Loc::Host, false) => asm!(self; setc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
             (Loc::Const(b), _) => asm!(self; mov Rd(s.id()), i32::from(b)),
-            (Loc::Mem | Loc::Both, _) => {
-                let at = FLAGS[2];
-                asm!(self; mov Rd(s.id()), DWORD [r14 + at]);
-            }
+            (Loc::Mem | Loc::Both, _) => FlagWord::C.load(self, s),
         }
     }
 
@@ -402,26 +403,25 @@ impl Emitter<'_> {
     /// Jumps to `label` unless `test`, inverted if `inverted`, holds of the state words. Clobbers rax, rcx.
     fn test_words(&mut self, test: Test, inverted: bool, label: DynamicLabel) {
         let [n, z, c, v] = FLAGS;
+        let (eax, ecx) = (Rd(HostReg::Rax), Rd(HostReg::Rcx));
+        let mut scope = FlagScope(self);
         // Each sets ZF where the test fails (one flag, HI) or holds (GE, GT).
         let cc = match test {
             Test::Eq | Test::Cs | Test::Mi | Test::Vs => {
-                let at = [z, c, n, v][test as usize];
-                asm!(self; cmp DWORD [r14 + at], 0);
+                [z, c, n, v][test as usize].compare(&mut scope, 0);
                 Cc::Ne
             }
             Test::Hi => {
-                asm!(self
-                    ; mov eax, DWORD [r14 + c]
-                    ; mov ecx, DWORD [r14 + z]
-                    ; xor ecx, 1
-                    ; and eax, ecx
-                );
+                c.load(&mut scope, eax);
+                z.load(&mut scope, ecx);
+                asm!(self ; xor ecx, 1 ; and eax, ecx);
                 Cc::Ne
             }
             Test::Ge | Test::Gt => {
-                asm!(self ; mov eax, DWORD [r14 + n] ; xor eax, DWORD [r14 + v]);
+                n.load(&mut scope, eax);
+                v.xor_into_al(&mut scope);
                 if test == Test::Gt {
-                    asm!(self; or eax, DWORD [r14 + z]);
+                    z.or_into_al(&mut scope);
                 }
                 Cc::E
             }

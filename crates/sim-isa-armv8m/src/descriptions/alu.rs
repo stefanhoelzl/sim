@@ -14,8 +14,9 @@ use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
 use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, writes};
 use super::helpers::{decode_imm_shift, t32_expand_imm_c};
 use super::{Carry, SRType, SetFlags};
-use crate::translate::field;
-use crate::translate::{Carry as FlagCarry, Effects, Emitter, FlagKind, FlagScope, Flags, Rd};
+use crate::translate::{
+    Carry as FlagCarry, Effects, Emitter, FlagKind, FlagScope, FlagWord, Flags, HostFlag, Rd,
+};
 
 /// The second operand of a data-processing instruction.
 #[derive(Clone, Copy, Debug)]
@@ -183,12 +184,13 @@ fn logic_kind(second: Second) -> (FlagKind, Option<(BitAt, i8)>) {
 }
 
 /// The shifter's carry bit stored in C's state word: `bt` then `setc`, before the logic operation sets N and Z.
-fn store_carry(f: &mut FlagScope<'_, '_>, bit: Option<(BitAt, i8)>, c: i32) {
+fn store_carry(f: &mut FlagScope<'_, '_>, bit: Option<(BitAt, i8)>) {
     match bit {
-        Some((BitAt::Reg(r), k)) => x86!(f ; bt Rd(r.id()), k ; setc BYTE [r14 + c]),
-        Some((BitAt::Word(at), k)) => x86!(f ; bt DWORD [r14 + at], k ; setc BYTE [r14 + c]),
-        None => {}
+        Some((BitAt::Reg(r), k)) => x86!(f; bt Rd(r.id()), k),
+        Some((BitAt::Word(at), k)) => x86!(f; bt DWORD [r14 + at], k),
+        None => return,
     }
+    FlagWord::C.store_host(f, HostFlag::Carry);
 }
 
 /// `t = t op v`.
@@ -241,7 +243,6 @@ pub(crate) fn logic(
         matches!(op, LogicOp::Bic | LogicOp::Orn | LogicOp::Mvn),
     );
     let first = n.map(|n| Operand::Reg(x.reg(n)));
-    let c = field!(c);
     let (kind, bit) = if flags {
         logic_kind(second)
     } else {
@@ -255,7 +256,7 @@ pub(crate) fn logic(
     if let (None, Some(Operand::Reg(r)), LogicOp::And) = (d, first, op) {
         // TST: `test` is the AND that writes nothing.
         return x.set_flags(kind, |f| {
-            store_carry(f, bit, c);
+            store_carry(f, bit);
             match v {
                 Operand::Imm(i) => x86!(f; test Rd(r.id()), i.cast_signed()),
                 Operand::Reg(m) => x86!(f; test Rd(r.id()), Rd(m.id())),
@@ -271,7 +272,7 @@ pub(crate) fn logic(
         None => (v, v),
     };
     let body = |f: &mut FlagScope<'_, '_>| {
-        store_carry(f, bit, c);
+        store_carry(f, bit);
         copy(f, t, start);
         logic_op(f, op, t, second_value);
     };

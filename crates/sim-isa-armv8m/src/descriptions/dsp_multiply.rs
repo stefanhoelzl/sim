@@ -11,8 +11,7 @@
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::helpers::{not_pc, not_sp_or_pc};
-use crate::translate::field;
-use crate::translate::{Effects, Emitter, FlagScope, Mark, Rd};
+use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Mark, Rd};
 use crate::{Armv8m, CostClass, Unpredictable};
 
 /// The effects of a multiply of the DSP extension, and its UNPREDICTABLE case.
@@ -24,16 +23,12 @@ fn dsp(case: Option<Unpredictable>) -> Effects {
     }
 }
 
-/// Sets Q (at `q`) unless the 64-bit `wide` equals its low word sign-extended, using `t`.
-fn q_unless_fits(f: &mut FlagScope<'_, '_>, wide: Rd, t: Rd, q: i32) {
+/// Sets Q unless the 64-bit `wide` equals its low word sign-extended, using `t`.
+fn q_unless_fits(f: &mut FlagScope<'_, '_>, wide: Rd, t: Rd) {
     let (w, t) = (wide.id(), t.id());
-    x86!(f
-        ; movsxd Rq(t), Rd(w)
-        ; cmp Rq(t), Rq(w)
-        ; je >fits
-        ; mov DWORD [r14 + q], 1
-        ; fits:
-    );
+    x86!(f ; movsxd Rq(t), Rd(w) ; cmp Rq(t), Rq(w) ; je >fits);
+    FlagWord::Q.store_constant(f, 1);
+    x86!(f; fits:);
 }
 
 /// The registers of a 32-bit result multiply: `d`, `n`, or `m` 13 or 15, or `a` 13, UNPREDICTABLE [DDI0553 rB.z
@@ -75,7 +70,7 @@ impl Word {
         let (p, h, t) = (x.scratch(), x.scratch(), x.scratch());
         x.read_into(n.into(), p);
         x.read_into(m.into(), h);
-        let (i, j, q) = (p.id(), h.id(), field!(q));
+        let (i, j) = (p.id(), h.id());
         let high = self.m_high;
         x.clobbers_flags(|f| {
             if high {
@@ -92,7 +87,7 @@ impl Word {
                     ; movsxd Rq(j), Rd(j) ; shl Rq(j), 16 ; add Rq(i), Rq(j)
                     ; sar Rq(i), 16
                 );
-                q_unless_fits(f, p, t, q);
+                q_unless_fits(f, p, t);
             });
         } else {
             x.clobbers_flags(|f| x86!(f; sar Rq(i), 16));
@@ -218,8 +213,7 @@ impl Dual {
             x.clobbers_flags(|f| x86!(f ; movsxd Rq(j), Rd(j) ; add Rq(i), Rq(j)));
         }
         if a.is_some() || !sub {
-            let q = field!(q);
-            x.clobbers_flags(|f| q_unless_fits(f, p, t, q));
+            x.clobbers_flags(|f| q_unless_fits(f, p, t));
         }
         x.free(h);
         x.free(t);

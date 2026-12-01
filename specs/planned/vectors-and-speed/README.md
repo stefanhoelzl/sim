@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
 Status: agreed by the human (2026-11-30); features 1 to 6, 8, 9, and 11 to 13 done, feature 10 ended
-after its spike, features 14 and 15 in progress; the human decides what changes from feature 5's report. Builds on
+after its spike, feature 14 done, feature 15 in progress; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -48,7 +48,7 @@ Done when:
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) | done |
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
-| 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | in progress |
+| 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | done |
 | 15 | [One deterministic `./x bench`](bench-tools.md), which the gate runs against its committed numbers, and `./x bench-reference`, wall time of us and the competitors on a quiet machine; no perf but in `./x perf`; a faster forwarding count first (spike) | (the human, 2026-12-01) | in progress (spike) |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
@@ -221,6 +221,17 @@ The memory layout alone: nothing. Feature 9's cycles: +0.12 % over all 20 (A/A 0
 Feature 10's spike: [spikes/longer-blocks.md](spikes/longer-blocks.md) (`study/longer-blocks`, 82ba35af2), on a base
 without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nettle-sha256 +8.19 %), the largest A/A
 0.52 %; CPU time of one-window runs +3.86 % and +5.88 %.
+
+Feature 14: one author, its design read (nine findings), a diff read (four, no behavior defect) and one fix round.
+`./x gate` 178 s on the branch (29ae2a164). Cycles on today's base (d777c47ce), 6 rounds, base, feature, and base
+again (the sibling limit raised to 60 % during the run; without the runs above 20 % the total is -39.76 %): all 20
+**-39.36 %** (A/A 0.20 %; largest of a benchmark 3.38 %, statemate), wall time -37.4 %, guest cycles equal; CoreMark
+-13.4 %, aha-mont64 -62.3 %, st -64.5 %, matmult-int -59.0 %, nettle-aes, nsichneu, slre, and statemate unchanged
+within the noise. The failed forwardings of the flag words fall to 0 in the path count (5.24 M before); the
+counter's remaining events are same-width, their cause (memory renaming or 4 KiB aliasing) not resolved. Host
+instructions +0.19 % over the window; the speed baseline rewritten, coremark -0.36 %, aha-mont64 +2.58 %, cubic
++0.31 %, minver +0.11 %, nbody +0.29 %, st +0.52 %, the rest within 0.01 %. A stop's block formed only as far as it
+is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhere.
 
 ## Decisions
 - The test layers are unit tests, ISA tests, model tests (the old L2 and L3), firmware tests, and system tests (the

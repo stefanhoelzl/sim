@@ -16,8 +16,7 @@
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::helpers::{not_pc, not_sp_or_pc};
-use crate::translate::field;
-use crate::translate::{Effects, Emitter, FlagScope, Mark};
+use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Mark};
 use crate::{Armv8m, CostClass};
 
 /// The lanes of a parallel instruction and what it does in them.
@@ -118,8 +117,7 @@ impl Parallel {
             }
         });
         if form.kind == Kind::Modular {
-            let ge = field!(ge);
-            x86!(x; mov DWORD [r14 + ge], Rd(k));
+            FlagWord::GE.store_low(x, c);
         }
         x.free(c);
         x.write(self.d, t);
@@ -331,11 +329,10 @@ impl Sel {
     /// (`pdep`) times 0xFF is the mask, then `(n AND mask) OR (m AND NOT mask)`.
     fn emit(&self, x: &mut Emitter<'_>) {
         let p = self.0;
-        let ge = field!(ge);
         let (mask, s) = (x.scratch(), x.scratch());
         let (k, r) = (mask.id(), s.id());
+        FlagWord::GE.load(x, s);
         x86!(x
-            ; mov Rd(r), DWORD [r14 + ge]
             ; mov Rd(k), 0x0101_0101
             ; pdep Rd(k), Rd(r), Rd(k)
         );
