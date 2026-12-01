@@ -31,14 +31,15 @@ human, dropped at the next write. The instructions stay because a rise can be re
 ## `./x bench-reference [--all]`
 Wall time on a quiet machine, each simulator alone, as a user runs it; no pairs, no parallel runs, no sibling guard (the
 spike [duet-bench](spikes/duet-bench/) found that they distort or, under load, don't repeat; the human decided one by
-one, 2026-12-01): per benchmark a fixed order of sim, QEMU, Renode, Unicorn, and sim again, rotated by round, three
-rounds; the window's time between the triggers as a real-time factor at 160 MHz, its ratio to sim's of the same round,
-and the time from launch to the first trigger; medians and spread. **The check:** sim's two runs of a round differ by
-at most 2 %, and the medians of the rounds' ratios by at most 5 % (spread shown), else the benchmark is reported as
-"not repeatable", not as a number. The checks for other load stay, a loud run is repeated; siblings over 15 % busy count
-as loud. The idle clock, its calibration, the cool-down, and the hot check go with the cycles. The file keeps the entries
-per simulator and key as today; sim's entry names its commit; the old entries go (their times are of another method).
-Its own accuracy is stated in the tool's output: this machine's, today's clock; not comparable across machines.
+one, 2026-12-01): per benchmark and round in one block the
+order us, QEMU, us, Renode, us, Unicorn, us, the competitors' order rotating by round; **the result is the ratio** of each
+competitor's time to the mean of our runs just before and after it (a steady drift of the clock or the heat cancels),
+absolute times and the real-time factors as information; our own run between two of ours is the check (A/A). Rounds,
+limits, cooling, and the core's protection (the tag and the weight) follow from a measurement on a quiet host, whose
+numbers the human sees before they go into the tool (the human, 2026-12-01). A round whose A/A is outside the limit is
+repeated, then the benchmark is "not repeatable", never a number. The idle clock, its calibration, the cool-down, and
+the hot check go with the cycles. The file keeps the entries per simulator and key as today; sim's entry names its commit;
+the old entries go (their times are of another method). The ratio is the machine's, not comparable across machines;
 
 ## Public API
 None; `x`'s commands: `speed-baseline` goes (`bench --write`), `bench` and `bench-reference` change as above.
