@@ -35,8 +35,9 @@ How we compare with QEMU, Renode, and Unicorn as a user feels it: **the ratio** 
 ours, in wall time, on a quiet machine, one after another, each simulator alone (no pairs, no parallel runs, no
 sibling guard, no cooling, no protection of the core: the spike [duet-bench](spikes/duet-bench/) measured each; the
 human, 2026-12-01). For each measured simulator and benchmark, the **best of 3 runs** (the window's time between the
-triggers), with our simulator run 6 times, interleaved with the others; our best of its first and of its last 3 runs
-is the check (A/A, within about 4 %, else "not repeatable" beside the ratios of that benchmark). Beside it, as
+triggers), with our simulator run 6 times, interleaved with the others; the
+ratio uses our runs 1, 3, and 5 (as many as a rival's), the check (A/A, within about 4 %, else "not repeatable" beside
+the ratios of that benchmark) our best of those against our best of runs 2, 4, and 6. Beside it, as
 information: real-time factor at 160 MHz, start time, and peak memory (VmHWM of the process tree's root).
 - **Only what is missing or stale runs.** An entry's key: the simulator's binary and its linked libraries (hash), the
   benchmark's ELF (hash), the tool's measuring code and its adapter (hash), the machine (CPU, microcode, kernel, boost,
@@ -49,6 +50,7 @@ information: real-time factor at 160 MHz, start time, and peak memory (VmHWM of 
   shows which simulator is faster by how much, not 3 %.
 - The old perf-, cycle-, and idle-clock-based entries and code go; no load or sibling check refuses a run; load1, the
   siblings' and other CPUs' busy share, the temperature, and the clock are recorded beside each entry.
+
 ## Public API
 None; `x`'s commands: `speed-baseline` goes (`bench --write`), `bench` and `bench-reference` change as above.
 
