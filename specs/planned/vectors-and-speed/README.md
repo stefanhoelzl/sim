@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1 to 5, 8, 9, and 11 to 13 done, feature 6 in
-progress, feature 10 ended after its spike; the human decides what changes from feature 5's report. Builds on
+Status: agreed by the human (2026-11-30); features 1 to 5, 8, 9, and 11 to 13 done, feature 10 ended after its spike, feature 14
+agreed; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -38,7 +38,7 @@ Done when:
 | 3 | [The rebuild's vector generator](vector-generator.md), every class in every IT position | `A-vector-generator`, `A-vectors-it-positions` | done |
 | 4 | [Vectors for every described instruction](last-vectors.md) | `A-vectors-hints` | |
 | 5 | [The translator's overhead, profiled](overhead-profile.md) (no change) | `A-translator-overhead` | done |
-| 6 | [Spike: the flag words read as bytes](state-fields.md), measured in cycles (the packed flags dropped by their bound) | `A-state-field-types` | |
+| 6 | [Spike: the flag words read as bytes](state-fields.md), measured in cycles (the packed flags dropped by their bound) | `A-state-field-types` || done (spike) |
 | 7 | Dropped: flags stored once before a conditional branch saves no executed instruction (each run takes one path, which stores once today too) | (the human, 2026-11-30) | dropped |
 | 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) || done |
 | 9 | [Early exits by patching](early-exits.md): an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` || done |
@@ -46,6 +46,7 @@ Done when:
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) || done |
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
+| 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -380,3 +381,9 @@ without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nett
   with the check for other load and the A/A floor, once the other workspaces' heavy work ends; only `./x
   bench-reference` needs a quiet machine, at the milestone's end (the human, 2026-11-30, over the earlier line on a quiet time).
 - Feature 10 ends after its spike, measured and not built (the human, 2026-12-01).
+- Feature 14: byte accesses of the flag words, from feature 6's spike, with the block of a stop formed only as far as it is
+  cut as a commit of its own (the human, 2026-12-01).
+- A spike tests a deterministic estimate for `./x bench` under valgrind (instructions, simulated cache misses and branch
+  mispredictions, and simulated failed store forwardings from an access trace) against the cycles measured for the
+  spikes' variants; `./x bench` is to be deterministic under any load, `./x bench-reference` accurate on a quiet machine,
+  with our simulator in it too (the human, 2026-12-01).
