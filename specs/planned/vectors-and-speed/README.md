@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
 Status: agreed by the human (2026-11-30); features 1 to 6, 8, 9, and 11 to 13 done, feature 10 ended
-after its spike, feature 14 in progress; the human decides what changes from feature 5's report. Builds on
+after its spike, features 14 and 15 in progress; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -19,6 +19,8 @@ Done when:
 - the integer vector files are generated anew by the new generator, which takes its cases from the translator's
   decode tables and compares the special registers and both stack pointers too, and pass on the translator; the FP,
   stack-limit, and NOCP files and the disagreement records stay;
+- `./x bench` gives the same numbers under any machine load and shows a loss such as the flags' failed store
+  forwardings, or the human decides from feature 15's spike that it can't;
 - every instruction the translator describes has ISA vectors, the hints, barriers, memory hints, BKPT, and CPS
   included; `WITHOUT_VECTORS` keeps only an instruction whose effect neither oracle can observe, each with its reason,
   agreed by the human, and its unit tests;
@@ -47,6 +49,7 @@ Done when:
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) | done |
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
 | 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | in progress |
+| 15 | What `./x bench` and `./x bench-reference` measure: `bench` deterministic under any load, `bench-reference` accurate on a quiet machine, our simulator in it too; a spike of the estimate first | (the human, 2026-12-01) | in progress (spike) |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -389,3 +392,4 @@ without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nett
   with our simulator in it too (the human, 2026-12-01).
 - Feature 14: aha-mont64's host instructions rise by about 2.5 %, over the gate's 2 %, for 62 % fewer cycles: accepted,
   with a new baseline (the human, 2026-12-01).
+- The bench tools become feature 15 of this milestone (the human, 2026-12-01).
