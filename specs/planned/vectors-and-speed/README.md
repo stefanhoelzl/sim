@@ -405,3 +405,6 @@ without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nett
   within 0.1 %; `./x bench-reference` needs comparable, repeatable numbers without special settings: a spike tests duet
   benchmarking (us and the competitors at the same moment, ratios, in pairs and all four at once) before the note's
   wall time is decided (the human, 2026-12-01).
+- Feature 15's `./x bench-reference` runs each simulator alone, one after another and interleaved over three rounds, on
+  a quiet machine; no duet, no pairs, nothing in parallel: duet and parallel runs repeat no better and change the ratios
+  (spikes/duet-bench; the human, 2026-12-01).

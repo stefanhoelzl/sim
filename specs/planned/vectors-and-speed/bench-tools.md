@@ -1,6 +1,7 @@
 # Feature 15: one deterministic bench, and wall time against the competitors
 
-Status: draft, for the human. Milestone: [vectors-and-speed](README.md). On feature 14. Evidence:
+Status: agreed by the human (2026-12-01), the limits 2 % on both numbers and 0.1 % for current; the design read follows.
+Milestone: [vectors-and-speed](README.md). On feature 14. Evidence:
 [spikes/bench-estimate.md](spikes/bench-estimate.md).
 
 ## Goal
@@ -28,11 +29,16 @@ file's previous version (`git log` of the file), but for those under `[accepted]
 human, dropped at the next write. The instructions stay because a rise can be real where the estimate is blind.
 
 ## `./x bench-reference [--all]`
-Wall time from the process's start to the first trigger (start) and between the triggers (the run, as a real-time factor
-at 160 MHz), median and spread of 3 rounds, of sim, QEMU, Renode, and Unicorn on the bench ELFs. The checks for other
-load stay, a loud run is repeated; the idle clock, its calibration, the cool-down, and the hot check go with the
-cycles. The file keeps the entries per simulator and key as today; sim's entry names its commit. `./x bench` shows no
-competitor.
+Wall time on a quiet machine, each simulator alone, as a user runs it; no pairs, no parallel runs, no sibling guard (the
+spike [duet-bench](spikes/duet-bench/) found that they distort or, under load, don't repeat; the human decided one by
+one, 2026-12-01): per benchmark a fixed order of sim, QEMU, Renode, Unicorn, and sim again, rotated by round, three
+rounds; the window's time between the triggers as a real-time factor at 160 MHz, its ratio to sim's of the same round,
+and the time from launch to the first trigger; medians and spread. **The check:** sim's two runs of a round differ by
+at most 2 %, and the medians of the rounds' ratios by at most 5 % (spread shown), else the benchmark is reported as
+"not repeatable", not as a number. The checks for other load stay, a loud run is repeated; siblings over 15 % busy count
+as loud. The idle clock, its calibration, the cool-down, and the hot check go with the cycles. The file keeps the entries
+per simulator and key as today; sim's entry names its commit; the old entries go (their times are of another method).
+Its own accuracy is stated in the tool's output: this machine's, today's clock; not comparable across machines.
 
 ## Public API
 None; `x`'s commands: `speed-baseline` goes (`bench --write`), `bench` and `bench-reference` change as above.
@@ -60,8 +66,3 @@ overhead.py) and the numbers file.
   in the file beside the numbers.
 - callgrind's counts change with the path length of the output (D1 only) and the environment; the tolerance covers it.
 - valgrind must run the host's instructions: an AVX-512 path in libc could not run; today's run works.
-
-## For the human
-1. The 2 % limit on both numbers, or on the estimate alone.
-2. 0.1 % as the tolerance for "current", so that every feature commit that moves a number rewrites the file.
-3. Wall time with 3 rounds as today; the idle-clock machinery goes.
