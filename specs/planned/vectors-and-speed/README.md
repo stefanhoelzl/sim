@@ -401,3 +401,7 @@ without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nett
   human, 2026-12-01).
 - Feature 14 keeps the careful wording on the stalls left; 4 KiB aliasing isn't looked into there (the human,
   2026-12-01).
+- Feature 15: the gate's limit of 2 % on both the estimate and the window's instructions; the committed file current
+  within 0.1 %; `./x bench-reference` needs comparable, repeatable numbers without special settings: a spike tests duet
+  benchmarking (us and the competitors at the same moment, ratios, in pairs and all four at once) before the note's
+  wall time is decided (the human, 2026-12-01).
