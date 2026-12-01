@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
 Status: agreed by the human (2026-11-30); features 1 to 6, 8, 9, and 11 to 13 done, feature 10 ended
-after its spike, features 14 and 15 done, feature 16 in progress; the human decides what changes from feature 5's report. Builds on
+after its spike, features 14 and 15 done, features 16 and 17 in progress; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -51,6 +51,7 @@ Done when:
 | 14 | [The flag words read and written as bytes](byte-flags.md), from feature 6's spike | `A-state-field-types` | done |
 | 15 | [One deterministic `./x bench`](bench-tools.md), which the gate runs against its committed numbers, and `./x bench-reference`, wall time of us and the competitors on a quiet machine; no perf but in `./x perf`; a faster forwarding count first (spike) | (the human, 2026-12-01) | done |
 | 16 | [An executed vector for every pair](pair-vectors.md): a pass in the generator, new vector files, `gen`'s classes in parallel | (the human, 2026-12-01) | in progress |
+| 17 | [Systematic ISA vectors](systematic-vectors.md): no random sequence, every pair of registers, every combination of edge values, a dense text format | (the human, 2026-12-01) | in progress (spike) |
 
 Features 1 and 2 are small and independent; 4 needs 3; 6 follows 5, whose profile shows whether field widths matter; the
 human decides any change the profile suggests.
@@ -458,3 +459,6 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
 - Feature 16: the regeneration may replace the vectors of the store and load files whose draws change because a word
   that is both UNDEFINED and UNPREDICTABLE is no longer drawn, P=0 W=0 with Rt 13 or 15 included; condition: no item an
   old executed vector covered is lost, but for items of such words (the human, 2026-12-01).
+- Feature 17 in this milestone, not the next: the vector files are then replaced once. Feature 16's squash waits for
+  the spike: without its pass and regenerated files if the spike leads to feature 17, complete if not (the human,
+  2026-12-01).

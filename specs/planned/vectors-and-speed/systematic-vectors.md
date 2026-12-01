@@ -1,8 +1,8 @@
-# Milestone: systematic ISA vectors
+# Feature 17: systematic ISA vectors
 
-Status: a draft of the direction, agreed by the human (2026-12-01); no feature is agreed. Starts after
-[vectors-and-speed](../vectors-and-speed/README.md) is merged. Builds on its feature 16: the rulings, the
-UNPREDICTABLE words, the parallel `gen`, and the classifier of words.
+Status: a draft of the direction, agreed by the human (2026-12-01); the spike decides. Milestone:
+[vectors-and-speed](README.md). Builds on [feature 16](pair-vectors.md): the rulings, the UNPREDICTABLE words, the
+parallel `gen`, and the classifier of words; its squash waits for the spike.
 
 ## Goal
 `./x vectors gen` makes its cases without a random sequence: registers and edge values in systematic combinations,
@@ -13,7 +13,7 @@ other values calculated from the case itself. A change to one rule then changes 
   files (feature 16's trial), because every later draw of a class is another.
 - **Edge values meet by luck:** each operand is drawn on its own. Of the 25 combinations of 0, 1, the largest, the
   smallest, and -1 for two operands, the executed vectors of SDIV, UDIV, and SMMUL have 1 each, those of SMULL, UMULL,
-  QADD, and QSUB 0; none divides the smallest number by -1 ([edges.py](edges.py), these 7 classes only).
+  QADD, and QSUB 0; none divides the smallest number by -1 ([edges.py](spikes/systematic-vectors/edges.py), these 7 classes only).
 - **Registers count by group** (r0 to r7, r8 to r12, SP, LR, PC), so two registers of a group are one case.
 
 ## Direction
@@ -24,7 +24,7 @@ other values calculated from the case itself. A change to one rule then changes 
   that writes nothing to the repository.
 - **The format, A (the human, 2026-12-01):** one text line a vector, hex, the complete inputs, and of the outcome only
   what differs from the input; whatever isn't named is unchanged (the pc moves past the instruction), which the runner
-  checks as today. Measured ([dense.py](dense.py)): 184 bytes a vector against JSON's 598; compressed 1.0 MB against
+  checks as today. Measured ([dense.py](spikes/systematic-vectors/dense.py)): 184 bytes a vector against JSON's 598; compressed 1.0 MB against
   1.4 MB, so it saves reading time and the checkout's size more than the repository's. Not chosen: the outcome alone
   with the inputs recalculated (28 bytes), since a change of the generator would pair old outcomes with new inputs; a
   binary or compressed file, whose diff can't be read.
