@@ -22,6 +22,10 @@ Each on the one before, the minimum of 5 interleaved rounds, all 20 ([full.txt](
 | P2, [short encodings](lean-code/p2.patch), with P1 | -5.9 % | -2.4 % | nsichneu -13 %, nettle-sha256 -9 % |
 | P4, [`imul` and shifts with free flags](lean-code/p4.patch), with P1 and P2 | -6.4 % | -2.6 % | matmult-int -7 % |
 
+The design read found two defects in the flags of P1, which are in P2 and P4 too: a fault of an exclusive store loses
+flags, and a stop after a conditional setter in an IT block loses C ([less-code.md](../less-code.md#how)). No test of the
+tree sees them.
+
 P1 passes every test of `./x check` (its formatting and two lints open). P2 fails 28 unit tests; the ones read pin
 encoded bytes. P4 fails 26 in its two crates, of the same names. The 20 benchmarks' self-checks pass with P2 and P4.
 

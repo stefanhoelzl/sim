@@ -1,70 +1,86 @@
 # Feature 1: less code for the same work
 
-Status: in its design read. Milestone: [lean-code](README.md). Evidence: [spikes/lean-code.md](spikes/lean-code.md),
-whose prototypes are P1 (flags and shifts), P2 (encodings), and P4 (`imul` and shifts).
+Status: the design read's twelve findings folded in; two of them change the mechanism of the flags and wait for the
+human, with the two questions below. Milestone: [lean-code](README.md). Evidence:
+[spikes/lean-code.md](spikes/lean-code.md), whose prototypes are P1 (flags and shifts), P2 (encodings), and P4 (`imul`
+and shifts).
 
 ## Goal
-The prototypes together cut the cycles by 6.4 % over all 20 benchmarks, aha-mont64 by 28 %. Done when they are built,
-the cycles of all 20 are measured against the base, no benchmark is slower beyond its A/A spread, and `./x gate` passes.
+The prototypes cut the cycles by 6.4 % over all 20 benchmarks, aha-mont64 by 28 %; their flags had two defects (below),
+so the figures are measured again. Done when the parts are built, the cycles of all 20 are measured against the base,
+no benchmark is slower than the base by more than 3 % and its own A/A, and `./x gate` passes. A part (flags, shifts,
+free flags, encodings) that breaks the limit is left out as a whole, its reason noted here.
 
 ## How
-**Flags only where they are read** (P1). Liveness knows each instruction's flags read later
-(translate/mod.rs `liveness`); the emitters use it only as all or nothing (emit.rs `sets_flags`), and `clobber`,
-`before_flags`, and `store_flag` (flags.rs) store every flag that is only in EFLAGS.
-- `Emitter` holds `keep`, the flags the instruction or a later one reads (`live | reads`; every flag in an IT block),
-  which `write` (translate/mod.rs) sets before each instruction; it starts as all. `clobber` and `before_flags` store
-  only flags of `keep`.
-- A flag left out is nowhere: the new place `Loc::Dropped`. `forget_host` turns `Host` into `Dropped`, `Both` into
-  `Mem`. In a boundary's word it is 0, as `Mem`: `stopped` leaves the state's value, and `resumed` needs none.
-- A boundary with a dropped flag is one whose state the code doesn't hold: `Stale::after` takes "a flag is dropped" and
-  counts `span` there too, so a stop re-runs the instructions since the last exact boundary, the mechanism of
-  [feature 9](../vectors-and-speed/early-exits.md) unchanged (sim-engine boundaries.rs `inside`).
-- No dropped flag is read: every flag is live before an access, a pc write, a raise, and in an IT block, so each exit
-  and join finds every flag somewhere.
-- `clobbers_flags_with_carry` takes the carry from EFLAGS before it forgets them, so `adds; adcs` with dead result flags
-  is `add; adc`, not four `setcc`, a `cmp byte`, and a `cmc`.
-- `Carry::Dead`: a logic instruction whose C nobody reads writes none (`logic_kind`, no `bt` and `setc`).
-- LSLS, LSRS, ASRS by 1 to 31 are `mov` and `shl`, `shr`, `sar`, whose CF is the last bit out (`Carry::FromHost`), not
-  `mov imm; shlx; bt; setc; test`. LSR and ASR by 32, ROR, and RRX stay.
+**Flags only where they are read.** Liveness knows the flags read after each instruction (translate/mod.rs `liveness`);
+the emitters use it as all or nothing (emit.rs `sets_flags`), and `clobber` and `before_flags` (flags.rs) store every flag
+that is only in EFLAGS.
+- `keep` is the flags the code must keep while it writes an instruction: every flag where `liveness` makes every flag
+  live before it (an IT block, an access, a pc write, `ends_block`, a raise), else the flags live after it and those it
+  reads. One predicate says where, and `liveness` and `keep` both use it. An exclusive store clobbers EFLAGS before its
+  access (sync.rs `passes`), so the flags after it alone don't do: P1 lost them at its fault.
+- `Emitter` holds `keep`, all at first; `write` sets it. `clobber` and `before_flags` store only flags of `keep`.
+- A flag left out is nowhere: the place `Loc::Dropped`. `forget_host` turns `Host` into `Dropped`, `Both` into `Mem`. In
+  a boundary's word it is 0, as `Mem`: `stopped` leaves the state's value, `resumed` needs none.
+- A boundary with a dropped flag doesn't hold the state: `Stale::after` takes "a flag is dropped" and counts `span`, so
+  the engine stops at the last exact boundary and runs the instructions after it once, as a block of their own
+  ([feature 9](../vectors-and-speed/early-exits.md), sim-engine boundaries.rs `inside`, unchanged).
+- A dropped flag is never read, stored, or joined: an invariant with its entry in
+  [translator.md](../handler-tier/translator.md). Each reader (`store_flag`, `carry_in`, `carry_into`, `jump_unless`, the
+  join) fails on `Dropped` as on any broken invariant; P1 read it as `Mem`. A join drops nothing, since in an IT block
+  `keep` is every flag.
+- `Carry::Dead`, no `bt` and `setc`: the carry of a shifted register where C isn't in `keep` (P1 took `live`, and lost C at
+  a stop after a conditional setter). A constant carry keeps its place, which costs no code.
+- `clobbers_flags_with_carry` takes the carry from EFLAGS before it forgets them, and stores what is live after the
+  instruction: `adds; adcs` with dead result flags is `add; adc`. P1 still stored C.
+- LSLS, LSRS, ASRS by 1 to 31 are `mov` and `shl`, `shr`, `sar`, whose CF is the last bit out (`Carry::FromHost`). LSR and
+  ASR by 32, ROR, and RRX stay.
 
-**Free flags** (P4). `Emitter::host_flags_free`: no flag of `keep` is only in EFLAGS. There MLA, MLS, and the shifted
-operands (`shifted`) use `imul` and `shl`, `shr`, `sar` in the flag-clobbering scope, else BMI2's forms as today. MUL
-(data.rs) keeps `mulx`, as in the prototype.
+**Free flags.** `Emitter::host_flags_free`: no flag of `keep` is only in EFLAGS. There the low product (`product`, which
+MUL takes too, in place of its own `mulx`) and the shifted operands (`shifted`) use `imul` and `shl`, `shr`, `sar` in the
+flag-clobbering scope, else BMI2's forms.
 
-**Short encodings** (P2). 8-bit displacements for the flag words, R8 to R12, the budget, and the regions' host
-addresses; 8-bit displacements of `lea` and 8-bit immediates of ADD, SUB, AND, ORR, EOR, and CMP where the value fits.
-- An offset is an `i8` by construction: a `const` assertion where it is made, no `as` cast.
-- dynasm picks the 32-bit immediate for `cmp reg, imm8` and for `sub` and `add` of memory, since its table lists that
-  form first without the exact-size mark: one helper for each writes the bytes, checked by a test against objdump's
-  or dynasm's own register forms.
+**Short encodings.** 8-bit displacements for the flag words, R8 to R12, the budget, and the regions' host addresses (the
+load's displacement only); 8-bit displacements of `lea` and immediates of ADD, SUB, AND, ORR, EOR, and CMP that fit.
+- `Layout::budget` and `RegionLayout::host` become `i8`, made once from the engine's constants (the largest is 120). The
+  fields' offsets of `Armv8mState` become `i8` in one `const fn` (question 1).
+- dynasm can't take the 8-bit immediate of `cmp`, nor of `add` and `sub` of memory: its table lists the 32-bit form first
+  without the exact-size mark. One helper in the emitter writes `cmp`, taking a `FlagScope`, since `x86!` doesn't check
+  `.bytes`, with a REX prefix only where the register needs it; one in `BlockOut` writes the budget's two. Their tests
+  compare with bytes cited from the Intel SDM.
 
 ## Public API
-None. `Layout`'s offsets stay `i32`; crate interfaces only.
-
-## Deletes
-`bt` and `setc` of the dead carries and of shifts; nothing is kept beside. `BMI2` forms stay where flags are live.
+None; `Layout` and `RegionLayout` are crate interfaces.
 
 ## Tests that decide "done"
 - Oracle tests: the ISA vectors, the stored cycles, slicing, feature 9's stop and resume tests, and the benchmarks'
-  self-checks (`./x gate`) pass unchanged.
-- Unit tests of the author: `adds; adcs` with dead flags compiles to `add; adc` and no flag store; each place drops
-  only dead flags (a flag read by a later ADC, IT, condition, or access is stored); LSLS, LSRS, and ASRS at 1 and 31 with
-  each flag live; a stop at every boundary of a block with dropped flags equals the cap-1 run.
-- 28 tests of other authors pin today's bytes; the prototype P2 fails them. Two kinds: expected bytes (the forms get
-  shorter), and the scan `no_code_accesses_a_flag_word_but_by_its_byte`, which finds flag words by their 32-bit
-  displacement and is blind to an 8-bit one. **The human's to decide** (Rule 3): the proposal is feature 9's way, the
-  author drafts the edits uncommitted, each expected value derived from the instruction's encoding and the scan made to
-  see the 8-bit form; the lead commits them, and the diff read checks each. No test edits were made in the prototype.
-- Cycles A/B on all 20 (the profile's `ab.py`, 5 rounds, the minimum, base twice for the A/A). P2 shows there only:
-  `./x bench` counts instructions.
-- Speed check: instructions fall by 2.6 % over all 20, so `bench/numbers.toml` is written anew.
+  self-checks pass unchanged.
+- From outside, against cap 1: a property of partial setters, clobbers, ADC and SBC, IT blocks, every exclusive store,
+  faults, and stops at each boundary, with resumes. It fails on P4 by both defects; each is a case of its own too (a
+  setter, STREX, STREXB, STREXH at an unaligned and an unmapped address, a killer behind; a stop after `TSTEQ` with a
+  shifted register).
+- Unit tests: `adds; adcs` with dead flags is `add; adc` and no store; a flag read by a later ADC, IT, condition, or
+  access is stored; LSLS, LSRS, ASRS by 1 and 31 with each flag live; MLA, MLS, and MUL with free and with live flags.
+- `no_jump_lands_inside_the_patch_of_a_boundary` gets the native shifts and the free-flag forms beside short
+  instructions.
+- 28 tests of other authors pin today's bytes: 26 of sim-isa-armv8m `translate::tests`, 2 of sim `exec::block`. The human
+  (2026-12-01): the author drafts their edits uncommitted, each value from the instruction's encoding; the lead commits
+  them, the diff read checks each.
+- Cycles A/B on all 20 (`ab.py`, 5 rounds, the minimum, the base twice). `./x bench` can't see the encodings.
+- Speed check: instructions fall by about 2.6 % (P4), and `bench/numbers.toml` is written anew.
+
+## Questions for the human
+1. One `const` assertion, that a field's offset fits an `i8`, with its `// compile-time:` comment. Proposal: yes; the
+   other way is two encodings at each access, chosen at run time.
+2. `no_code_accesses_a_flag_word_but_by_its_byte` scans for 32-bit displacements, and an 8-bit one looks like other
+   code. Proposal: replace the scan by running the code: each sample runs with the upper three bytes of the flag words
+   set and with them 0; the results must be equal and those bytes unchanged, which a wider read or write breaks. The
+   test of `offset_of!` (flag_words.rs) stays.
 
 ## Risks
-- crc32 was 3.6 % slower under P4 (P1 and P2 +0.2 and +0.5 %), unresolved: noise is up to 7 % at 3 rounds. The author
-  measures it; a part that is slower beyond its A/A is left out and its reason noted.
-- Shorter code and the 5-byte stop patch (`no-jump-into-a-patch`): a jump target inside an instruction stays 5 bytes past
-  its start, since the region check and the conditional jumps keep their 32-bit forms. The invariant's test covers it.
-- More boundaries have a `span`; the author reports the share and a stop's cost beside feature 9's 5.2 %.
-- The study ran the release test suite after two rebuilds with 2 tests, then 1, timed out (10 s limit), not seen again;
-  which ones isn't known. The author looks for them.
+- crc32 was 3.6 % and nettle-aes 1.5 % slower under P4; crc32's was +0.2 and +0.5 % under P1 and P2. Unresolved.
+- Shorter code lies under the 5-byte stop patch; the read found no jump into one. The author reports the arena's bytes
+  per boundary (64 reserved, about 140 today), the share of boundaries with a span, and a stop's cost, beside feature 9's.
+- The release run of all tests times out the compile tests (`compile_rules`, 10 s), which `./x check` leaves out; not the
+  feature's.
 - The figures are of Zen 4 and a loaded machine.
