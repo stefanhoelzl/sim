@@ -1,6 +1,6 @@
 # Feature 15: one deterministic bench, and wall time against the competitors
 
-Status: agreed by the human (2026-12-01), the limits 2 % on both numbers and 0.1 % for current; the design read follows.
+Status: agreed by the human (2026-12-01), the limits 2 % on both numbers and 0.1 % for current.
 Milestone: [vectors-and-speed](README.md). On feature 14. Evidence:
 [spikes/bench-estimate.md](spikes/bench-estimate.md).
 
@@ -30,21 +30,25 @@ that changes speed carries its numbers; (2) no benchmark's estimate or window in
 file's previous version (`git log` of the file), but for those under `[accepted]`, each with its reason, agreed by the
 human, dropped at the next write. The instructions stay because a rise can be real where the estimate is blind.
 
-## `./x bench-reference [--all]`
-Wall time on a quiet machine, each simulator alone, as a user runs it; no pairs, no parallel runs, no sibling guard
-(the spike [duet-bench](spikes/duet-bench/) found that they distort or, under load, don't repeat; the human decided
-one by one, 2026-12-01): per benchmark and round in one block the order us, QEMU, us, Renode, us, Unicorn, us, the
-competitors' order rotating by round; **the result is the ratio** of each competitor's time to the mean of our runs
-just before and after it (a steady drift of the clock or the heat cancels), absolute times, the real-time factors,
-and each simulator's peak memory (the maximum resident set size the operating system reports at the process's end,
-its median and range over the rounds, no limit) as information; our own run between two of ours is the check (A/A).
-Rounds, limits, cooling, and the core's protection (the tag and the weight) follow from a measurement on a quiet
-host, whose numbers the human sees before they go into the tool (the human, 2026-12-01). A round whose A/A is
-outside the limit is repeated, then the benchmark is "not repeatable", never a number. The idle clock, its
-calibration, the cool-down, and the hot check go with the cycles. The file keeps the entries per simulator and key
-as today; sim's entry names its commit; the old entries go (their times are of another method). The ratio belongs to
-this machine; it isn't comparable with another's.
-
+## `./x bench-reference [--all] [--simulator S,...] [--benchmark B,...]`
+How we compare with QEMU, Renode, and Unicorn as a user feels it: **the ratio** of each simulator's best time to
+ours, in wall time, on a quiet machine, one after another, each simulator alone (no pairs, no parallel runs, no
+sibling guard, no cooling, no protection of the core: the spike [duet-bench](spikes/duet-bench/) measured each; the
+human, 2026-12-01). For each measured simulator and benchmark, the **best of 3 runs** (the window's time between the
+triggers), with our simulator run 6 times, interleaved with the others; our best of its first and of its last 3 runs
+is the check (A/A, within about 4 %, else "not repeatable" beside the ratios of that benchmark). Beside it, as
+information: real-time factor at 160 MHz, start time, and peak memory (VmHWM of the process tree's root).
+- **Only what is missing or stale runs.** An entry's key: the simulator's binary and its linked libraries (hash), the
+  benchmark's ELF (hash), the tool's measuring code and its adapter (hash), the machine (CPU, microcode, kernel, boost,
+  power source), and the number of runs. Our own simulator has a key too. The tool prints first what it will run and why
+  ("missing", "qemu: binary changed"). `--all` runs everything; `--simulator` and `--benchmark` restrict to the named
+  ones; the other entries stay, their date in the table.
+- **Precision stated in the output:** the ratios are good to about 5 to 10 % (3 runs against 3 other runs of the
+  same session moved the best/best ratio by 2 % in the mean, 4 % in nine of ten cases, 29 % at worst; a cached rival
+  against a new time of ours differed by 4 % in the mean from a joint measurement, 5 % between two sessions). It
+  shows which simulator is faster by how much, not 3 %.
+- The old perf-, cycle-, and idle-clock-based entries and code go; no load or sibling check refuses a run; load1, the
+  siblings' and other CPUs' busy share, the temperature, and the clock are recorded beside each entry.
 ## Public API
 None; `x`'s commands: `speed-baseline` goes (`bench --write`), `bench` and `bench-reference` change as above.
 
@@ -60,6 +64,8 @@ testing.md, env/README.md, the profile-performance skill, cortex-m-core/bench-ro
   instructions fails it; a stale file fails it.
 - Tool tests where a bug passes silently (process principle 6): the path count on a hand-made block graph with a known
   answer; the limit and the currency check; "not comparable".
+- bench-reference: what is stale by each part of the key; a restricted run keeps the others; a planted broken A/A shows
+  "not repeatable" and no number; no network and no privileges.
 - The existing tool tests of deleted code (other authors') go: the author lists them, the lead deletes them.
 
 ## Mechanisms
