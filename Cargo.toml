@@ -29,6 +29,10 @@ features = ["testing"]
 crates = ["sim"]
 test-packages = ["sim", "sim-isa-armv8m", "sim-engine"]
 
+[workspace.metadata.gate.mutant-groups.sim-vectors]
+crates = ["sim-vectors"]
+test-packages = ["sim-vectors"]
+
 # The lint tables are hardware/fw/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root
 # clippy.toml's lists and limits apply too.
 [workspace.lints.rust]

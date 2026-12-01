@@ -212,9 +212,8 @@ wall clock; 13 agents, 9.1 h, of them reviews 0.6 h (7 %), in tools 8.2 h (90 %;
 and callgrind on a machine whose load was 20 to 48.
 
 Agents' time, 2026-11-30 21:48 to 2026-12-01 19:09 UTC (tools/session-timing.py): the rest of features 6, 9, 10, and
-13, features 14 and 15, the bench spikes, the reads, and the mutation run: lead 21.4 h wall clock, the waits for the
-human included; 11 agents, 17.3 h, of them reviews 0.5 h (3 %), in tools 9.0 h (52 %; target under 25 %), mostly the
-timing rounds.
+13, features 14 and 15, the bench spikes, the reads, and the mutation run: lead 21.4 h wall clock; 11 agents,
+17.3 h, of them reviews 0.5 h (3 %), in tools 9.0 h (52 %; target under 25 %).
 
 Mutation run, `./x mutants --base d54ecd3a1` (2026-12-01): 76 mutants of `sim`, 57 caught, 16 unviable, 3 missed, in
 3.5 min. One is equivalent (`HostFlags::of`: each flag has its own bit); two, in `Bytes`' counter, go with the counter.
@@ -437,3 +436,5 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
 - Feature 15, from its design read (the human, 2026-12-01): the reference's keys keep today's full machine key; a ratio
   whose A/A is over 8 % is shown with a "?"; every simulator pinned to two cores; no start time; numbers of another
   toolchain, CPU, or ELF aren't compared.
+- `sim-vectors` becomes a mutant group: the oracles catch a wrong vector, not a case the generator leaves out.
+  `sim-macros` and `sim-vectors-unicorn` stay out, with the reason in testing.md (the human, 2026-12-01).
