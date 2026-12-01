@@ -123,7 +123,7 @@ How each earlier choice becomes an input of this one mechanism:
   a direct or inline shape only when the baked configuration proves it can't fault; otherwise a guard or a call, whose
   fault answer carries the core's payload (model-api.md "The `Core` role").
 - **Width and lanes:** the route owns the bus width conversion and its lane rule (an APB byte write copied to every
-  lane, an AHB byte write as it is; concept.md (earlier ideas) H9), fixed when the machine is built; every shape applies the
+  lane, an AHB byte write as it is; later.md (earlier ideas) H9), fixed when the machine is built; every shape applies the
   route's rule, the inline storage write included.
 - **Aliases:** a memory reached through several windows (secure and non-secure aliases, an IRAM and DRAM view) has
   its page flags per memory page, so every alias sees them.
