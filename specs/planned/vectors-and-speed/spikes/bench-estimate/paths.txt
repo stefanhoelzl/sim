@@ -1,0 +1,14 @@
+br-bytes: wall 8.7 s, CPU 54.3 s, load 9.8
+br-layot: wall 8.3 s, CPU 54.2 s, load 10.2
+br-today: wall 9.5 s, CPU 59.6 s, load 11.5
+f14-base: wall 7.6 s, CPU 49.6 s, load 11.6
+f14-feat: wall 7.2 s, CPU 46.0 s, load 11.8
+f9-base_: wall 7.1 s, CPU 46.7 s, load 11.7
+f9-feat_: wall 6.4 s, CPU 42.5 s, load 11.8
+lb-today: wall 6.9 s, CPU 46.0 s, load 11.9
+lb-v2___: wall 7.9 s, CPU 50.8 s, load 12.2
+lb-v3___: wall 7.6 s, CPU 50.1 s, load 12.4
+ro-v1___: wall 7.9 s, CPU 51.5 s, load 12.4
+ro-v23__: wall 7.7 s, CPU 50.3 s, load 12.5
+ro-v2___: wall 7.5 s, CPU 50.8 s, load 12.6
+ro-v3___: wall 7.9 s, CPU 51.0 s, load 12.1

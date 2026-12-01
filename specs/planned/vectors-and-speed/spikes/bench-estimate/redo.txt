@@ -1,0 +1,17 @@
+| variant | measured | i+f, trace | i+f, paths.py | i+f, static.py | largest difference of a benchmark, trace against paths.py, points |
+|---|---|---|---|---|---|
+| byte reads | -39.93 | -42.30 | -42.30 | -41.56 | 0.003 |
+| layout | -0.17 | no trace | +0.00 | +0.00 | - |
+| feature 9 | +0.12 | -1.19 | -1.19 | -2.70 | 0.000 |
+| 10 V2 | -0.54 | -0.63 | -0.63 | +0.71 | 0.000 |
+| 10 V3 | -2.31 | -2.50 | -2.50 | -1.06 | 0.001 |
+| 8 v2 | -0.23 | no trace | -0.96 | -0.94 | - |
+| 8 v3 | -1.81 | no trace | -0.85 | -0.87 | - |
+| 8 v23 | -1.83 | no trace | -1.34 | -1.28 | - |
+
+the four traced variants: trace: rank correlation +0.773, sign 41 of 48, mean error 2.51 points; paths.py: rank correlation +0.773, sign 41 of 48, mean error 2.51 points
+all eight variants: paths.py: rank correlation +0.629, sign 61 of 71, mean error 1.73 points; static.py: rank correlation +0.513, sign 57 of 71, mean error 2.09 points
+
+feature 14 (d777c47ce, 29ae2a164): all 20 -42.81 %; failed forwardings 5,240,241 -> 0
+
+generated instructions 295,999,875 -> 296,546,261 (+0.18 %); st -66.3, aha-mont64 -61.0, wikisort -60.3, minver -56.8, cubic -55.4, nbody -55.3, matmult-int -52.9, picojpeg -50.3, edn -44.7, ud -41.9, crc32 -30.0, huffbench -25.0, sglib-combined -23.9, slre -22.8, qrduino -19.2, nettle-sha256 -19.0, coremark -14.0, nettle-aes -7.6, statemate -3.3, nsichneu +0.0

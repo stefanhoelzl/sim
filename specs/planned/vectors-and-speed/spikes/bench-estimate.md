@@ -16,7 +16,9 @@ based on 7daf9c26e.
   L1 and branch terms), the mean error is 2.00 points (1.74). Only the L1I term sees the nettle-sha256 of V3.
 - **It does not see small changes of single benchmarks:** without byte reads its mean error is 1.14 points, against
   1.53 for predicting no change; feature 9's signs are right on 2 of 6, V3's nettle-sha256 is missed.
-- **Deterministic, not cheap:** callgrind's and the trace's window counts are equal in two runs. callgrind takes 69 CPU
+- **The trace is replaceable** ([second step](#second-step-the-count-without-a-trace)): a count from one callgrind run agrees with it
+  within 68 of 5.2 M failures on the seven traced runners, in 43 to 60 CPU s (6 to 10 s wall, 8 jobs) for the 20.
+- **Deterministic, the trace not cheap:** callgrind's and the trace's window counts are equal in two runs. callgrind takes 69 CPU
   seconds for the 20; the trace of one variant takes 3 500 s summed over the 20 at a load average of about 25.
 
 ## The estimate and the runs
@@ -56,8 +58,9 @@ uv run --no-project $D/report.py $D/out > $D/report.txt    # every number below,
 - **Code:** `forwards.rs` 196 lines, `estimate.py` 167. A cheap variant, `static.py`, 90 lines: in each block, in address
   order, the state words' stores and loads, weighted by callgrind's counts, no trace (43 CPU seconds for the 20). It equals
   the trace on 10 of 20 benchmarks and misses 3 % of the pairs in br-today and 6.5 % in feature 9, those
-  that cross a block or are the guest's own accesses. It is not a substitute: it predicts V2 +0.71 (measured -0.54) and ud
-  +14 % there, where the trace predicts -0.63 and -0.6 %: feature 10's base has pairs across two blocks, which V2 brings into one, so the static count rises and the trace's stays.
+  that cross a block or are the guest's own accesses. It is not a substitute, and its numbers
+  carry a defect found in the second step: it disassembles through the zeros that align a block, which hides the first
+  instructions of some. How much of its misses that is, against the block limit, was not separated.
 - **The gate:** the speed check takes 3 s today (perf). A callgrind run of the 20 costs 69 CPU s, spread over cores; the trace
   58 minutes summed at this load, or about 33 minutes scaled by lines from ud's 65 s once the load eased (not measured for all 20).
   `./x bench` on the bench build (173 G instructions, 570 windows) can't run under valgrind; the estimate is of the gate build.
@@ -142,3 +145,71 @@ than 256 stores back, which the bound keeps out. The penalty matters by its size
 - The "i+f" and "four free" forms, and the use of `static.py`, were chosen after the first results were seen, and fitting on
   a level was the only form tried; the brief's form alone was fixed beforehand. The static count was first planned as a
   side check; five of twelve runners (the layout and feature 8) have no trace because of its cost.
+
+## Second step: the count without a trace
+The count asked for after the first report; `paths.py` (204 lines, with `accesses()` of `static.py`) finds it. The weights
+0.259 and 11 stay; no number above changes but the correction to `static.py`.
+
+```text
+uv run --no-project $D/paths.py RUNNERS $E $D/out/paths 8 > $D/paths.txt   # all 14 runners; the times are in paths.txt
+uv run --no-project $D/versus.py $D/out/lk $D/out/paths > $D/versus.txt    # against the trace, per benchmark
+uv run --no-project $D/redo.py $D/out > $D/redo.txt                        # the estimate i+f
+```
+
+**How it works.** One callgrind run of the window (`--dump-instr=yes --collect-jumps=yes`, no cache or branch simulation)
+gives the count of every host instruction. The generated code's accesses relative to r14 and r15 are at fixed places,
+so a load's fate is the first store, backwards, that touches any of its bytes. Inside a basic block that store is known;
+before it, each predecessor counts by its share of the entries, and its predecessors before, as a first-order Markov
+chain. callgrind's jump counts are not reliable (one jump "taken 7681 of 6789 times" in feature 9's runner), so they only
+start a flow that proportional fitting brings to the exact instruction counts. Guest accesses count as touching no state.
+
+**Against the trace** (K = 64 stores, seven runners, 140 benchmark runs), failed forwardings of the generated code:
+
+| | trace | paths.py | difference |
+|---|---|---|---|
+| br-today | 5 240 308 | 5 240 249 | -59 |
+| f9-base, f9-feat, lb-today | 5 240 308 | 5 240 241 | -67 |
+| lb-v2 | 5 240 308 | 5 240 241 | -67 |
+| lb-v3 | 5 199 511 | 5 199 443 | -68 |
+| br-bytes | 58 | 0 | -58 |
+
+- **Worst case:** sglib-combined, -58 of 107 857 (-0.05 %); the same 58 in every runner, byte reads' included, so they are
+  the guest's own accesses. Every other benchmark differs by at most 5, most by 0 (entries from Rust, whose state is
+  unknown, 4 to 49 a benchmark). ud and V2, which misled before, are exact.
+- **The start of the flow matters little:** with every edge starting equal (a variation, not kept), cubic is 0.9 % off and the
+  other benchmarks at most 0.1 %.
+- **The history needed is longer than one or two blocks.** Basic blocks of history, br-today: 0 finds 32 % of the failures, 1 54 %,
+  2 86 %, 4 92 %, 8 97.5 %, 16 99.1 %, 32 and 64 all but 3 or less. A guest block is several basic blocks here. The default
+  is 64. It has no limit in stores; matching the trace's K = 64 shows that none is needed.
+- **What it can't see:** the guest's own accesses (58 here; matmult-int's 736 000 failures are more than 256 stores old and not counted
+  by the trace either); Rust's own (about 31 000 in br-today, 26 000 of them CoreMark's, compiling; outside the generated code
+  in the trace too); rsp-relative accesses (the LDM stage), which had no effect on these runners; and paths whose choice depends on
+  an earlier one, which the Markov chain averages: no case showed up in 140 runs, but that is the sample. Feature 8 and the
+  layout have no trace to compare with; in feature 8's v3 and v2+3, r14 is a mapped guest register, so a store through r14 would be
+  taken as state, and no one checked whether there is one.
+- **Deterministic:** two runs of all 14 runners are equal in every count, at another output path and time.
+- **Cost:** 43 to 60 CPU seconds for the 20 benchmarks, 6.4 to 9.5 s wall with 8 jobs at a load average of 10 to 13 (cubic, the
+  heaviest, 8.3 s CPU). callgrind with the cache and branch simulation (`estimate.py callgrind`, 8 jobs): 55 CPU s, 9.0 s wall.
+  i+f needs only the first. Lackey: 3 500 s summed for one variant.
+
+**The estimate i+f, redone** (generated code, all 20, percent):
+
+| | measured | trace | paths.py | static.py |
+|---|---|---|---|---|
+| byte reads | -39.93 | -42.30 | -42.30 | -41.56 |
+| layout | -0.17 | no trace | 0.00 | 0.00 |
+| feature 9 | +0.12 | -1.19 | -1.19 | -2.70 |
+| 10 V2 | -0.54 | -0.63 | -0.63 | +0.71 |
+| 10 V3 | -2.31 | -2.50 | -2.50 | -1.06 |
+| 8 v2 | -0.23 | no trace | -0.96 | -0.94 |
+| 8 v3 | -1.81 | no trace | -0.85 | -0.87 |
+| 8 v2+3 | -1.83 | no trace | -1.34 | -1.28 |
+
+No benchmark's change differs from the trace's by more than 0.003 points. Pooled over all eight: rank correlation 0.63, sign 61 of 71,
+mean error 1.73 points, all as with the trace (the four traced alone: 0.773, 41 of 48, 2.51, the same). The first column differs from the
+table above by at most 0.04 points, the rounding of 0.259. **Feature 14** (d777c47ce and 29ae2a164, built for this step): the flag
+pairs go from 5 240 241 to 0, instructions +0.18 %, the estimate -42.8 % over all 20 (st -66.3, aha-mont64 -61.0, nsichneu 0.0); it has no measured
+cycles here, and byte reads' -39.9 % is the nearest.
+
+**Candidates dropped.** Tracing less: lackey has no switch at run time; `--trace-superblocks=yes` gives 6 times fewer lines (10.9 M
+for ud against 66 M) and took 38 s for it, beaten by a 2 s count that agrees to 67 in 5.2 M. Another tracer was not tried and nothing was downloaded.
