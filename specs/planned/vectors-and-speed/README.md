@@ -438,3 +438,5 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
   toolchain, CPU, or ELF aren't compared.
 - `sim-vectors` becomes a mutant group: the oracles catch a wrong vector, not a case the generator leaves out.
   `sim-macros` and `sim-vectors-unicorn` stay out, with the reason in testing.md (the human, 2026-12-01).
+- `./x bench-reference` gets `qemu-icount`, QEMU with `-icount shift=0,align=off,sleep=off`, as the previous
+  implementation had; the rewrite had lost it (the human, 2026-12-01).

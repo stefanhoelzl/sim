@@ -142,8 +142,8 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   cargo-mutants' own timeout decides a hang.
 - Scope: the mutant groups the workspace data names. The execution, machine, and front-end crates are in no group,
   because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
-  check cover them. `sim-macros` and `sim-vectors-unicorn` are in no group either: the code the macros generate is
-  tested where it is used, and a wrong oracle disagrees with the other one, which the generator records.
+  check cover them. `sim-macros` and `sim-vectors-unicorn` are in no group either: the tests of the crates that use the
+  macros cover their code, and a wrong oracle disagrees with the other one, which the generator records.
 - The run builds in a copy under `target/mutants/`, so the source tree and its build stay untouched; the output
   per group is cargo-mutants' own. The command prints a first line with its job count and the count's inputs
   (cores, available memory, the host's share), then one line per group with the path of its missed list.

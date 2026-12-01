@@ -8,8 +8,8 @@ Status: agreed by the human (2026-12-01); the design read's 21 findings folded i
 ## Goal
 Each tool answers one question. `./x bench`: what changed in our simulator, between commits, milestones, and spikes; the
 same numbers under any machine load. The gate runs the same measurement. `./x bench-reference`: how we compare with
-QEMU, Renode, and Unicorn as a user feels it, in wall time on a quiet machine. Done when the three do that, perf is
-used by `./x perf` alone, and `./x gate` passes.
+QEMU, QEMU with `-icount`, Renode, and Unicorn as a user feels it, in wall time on a quiet machine. Done when the
+three do that, perf is used by `./x perf` alone, and `./x gate` passes.
 
 ## `./x bench [REF] [--write]`
 - **Measures** the tree under callgrind (`--smc-check=all`), the gate's 20 ELFs in parallel in the gate's polite scope
@@ -37,6 +37,10 @@ comparable (no file on `main`, another tool, CPU, or ELF, no local `main`) is sa
 are the record; the human approves the rises with the merge (the human, 2026-12-01).
 
 ## `./x bench-reference [--all] [--simulator S,...] [--benchmark B,...]`
+**The simulators:** sim, `qemu`, `qemu-icount`, `renode`, `unicorn`. `qemu-icount` is `qemu`'s command with
+`-icount shift=0,align=off,sleep=off` (the previous implementation's arguments): guest time is the instructions
+executed. Its adapter imports `qemu`'s; its key holds that file's hash and the arguments (the human, 2026-12-01).
+
 **The ratio** of each simulator's best time to ours, in wall time, on a quiet machine, one after another, each
 simulator alone, pinned to the same two physical cores (as today). The best of 3 runs (the window's time between the
 triggers), our simulator run 6 times, interleaved: the ratio uses our runs 1, 3, and 5, the check our best of runs
@@ -54,8 +58,9 @@ refuses a run; load1, the siblings' and other CPUs' busy share, the temperature,
   the rivals are from an older date.
 - **Precision stated in the output:** about 5 to 10 % (3 runs against 3 of the same session moved best/best by 2.0 %
   in the mean, 3.8 % in nine of ten cases, 28.9 % at worst; a cached rival against a new time of ours differed by 4.0 %
-  in the mean, 9.0 % at worst, where two sessions' ratios differed by 5.3 % and 14.4 %; estimators.py). About 15 to 20
-  minutes for everything. Which simulator is faster, and by how much, not 3 %.
+  in the mean, 9.0 % at worst, where two sessions' ratios differed by 5.3 % and 14.4 %; estimators.py). About 17 to 23
+  minutes for everything, 2 to 3 of them `qemu-icount`'s (an estimate from one benchmark under load). Which simulator
+  is faster, and by how much, not 3 %.
 
 ## Public API
 None; `x`'s commands: `speed-baseline` goes (`bench --write`), `bench` and `bench-reference` change as above.

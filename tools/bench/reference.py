@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""`./x bench-reference`: our simulator, sim, against QEMU, Renode, and Unicorn in wall time, on a quiet machine
-(specs/planned/vectors-and-speed/bench-tools.md). The measurement is core.py's.
+"""`./x bench-reference`: our simulator, sim, against QEMU, QEMU with -icount, Renode, and Unicorn in wall time,
+on a quiet machine (specs/planned/vectors-and-speed/bench-tools.md). The measurement is core.py's.
 
   tools/bench/reference.py [--all] [--simulator S,...] [--benchmark B,...]
 
@@ -22,9 +22,9 @@ import build  # noqa: E402
 import common  # noqa: E402
 import core  # noqa: E402
 from common import BENCHMARKS, BenchError, RunFailed  # noqa: E402
-from sims import qemu, renode, sim, unicorn  # noqa: E402
+from sims import qemu, qemu_icount, renode, sim, unicorn  # noqa: E402
 
-SIMULATORS = {a.NAME: a for a in (sim, qemu, renode, unicorn)}
+SIMULATORS = {a.NAME: a for a in (sim, qemu, qemu_icount, renode, unicorn)}
 COMPETITORS = [s for s in SIMULATORS if s != sim.NAME]
 ROUNDS = 3  # a competitor's runs
 RUNS = {s: 2 * ROUNDS if s == sim.NAME else ROUNDS for s in SIMULATORS}  # ours: the ratio's and the check's
@@ -124,8 +124,8 @@ def aa(runs):
 
 def table(entries, why):
     """The ratios of ENTRIES, a stale one (WHY) with its reason."""
-    head = (f"{'benchmark':<15} {'simulator':<9} {'ratio':>8} {'time s':>8} {'rt':>7} {'memory MB':>9}  {'measured':<10}  "
-            "note")
+    head = (f"{'benchmark':<15} {'simulator':<11} {'ratio':>8} {'time s':>8} {'rt':>7} {'memory MB':>9}  "
+            f"{'measured':<10}  note")
     lines, older = [head, "-" * len(head)], []
     for b in BENCHMARKS:
         ours = entries.get((sim.NAME, b))
@@ -133,7 +133,7 @@ def table(entries, why):
         doubt = "?" if ours and abs(check - 1) > AA_LIMIT else ""
         for s in SIMULATORS:
             if (e := entries.get((s, b))) is None:
-                lines.append(f"{b if s == sim.NAME else '':<15} {s:<9} {'-':>8}  not measured")
+                lines.append(f"{b if s == sim.NAME else '':<15} {s:<11} {'-':>8}  not measured")
                 continue
             time_s = our_best if s == sim.NAME else best(e["runs"])
             ratio = f"{time_s / our_best:.2f}{doubt}" if ours else "-"
@@ -143,7 +143,7 @@ def table(entries, why):
                 notes.append(f"A/A {check - 1:+.1%}")
             elif ours and e["date"] < ours["date"]:
                 older.append(b)
-            lines.append(f"{b if s == sim.NAME else '':<15} {s:<9} {ratio:>8} {time_s:>8.3f} {rt:>7} "
+            lines.append(f"{b if s == sim.NAME else '':<15} {s:<11} {ratio:>8} {time_s:>8.3f} {rt:>7} "
                          f"{max(r['memory'] for r in e['runs']) / 1e6:>9.1f}  {e['date'][:10]:<10}  {'; '.join(notes)}")
     if older:
         lines.append(f"rivals from an older date than ours: {', '.join(dict.fromkeys(older))}")

@@ -251,7 +251,8 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(imports("bench.py") & ours, {"build", "common", "counts"})
         self.assertEqual(imports("reference.py") & ours, {"build", "common", "core", "sims"})
         for adapter in (HERE / "sims").glob("*.py"):
-            self.assertLessEqual(imports(f"sims/{adapter.name}") & ours, {"build", "core"})
+            shared = {"sims"} if adapter.name == "qemu_icount.py" else set()  # qemu.py, whose hash its key holds
+            self.assertLessEqual(imports(f"sims/{adapter.name}") & ours, {"build", "core"} | shared)
 
 
 if __name__ == "__main__":

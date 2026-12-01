@@ -65,6 +65,6 @@ Each rule holds without exceptions.
 | `./x test-tools [PATH...]` | the few tool tests; run them when you change a tool |
 | `./x tools` | installs the native tools into `~/.cache/sim-dev` |
 | `./x bench [REF] [--write]` | the deterministic numbers of the simulator's speed, the same under any load, beside REF's; `--write` writes the file the gate checks |
-| `./x bench-reference` | wall time against QEMU, Renode, and Unicorn, on a quiet machine |
+| `./x bench-reference` | wall time against QEMU, QEMU with `-icount`, Renode, and Unicorn, on a quiet machine |
 | `./x mutants --base REF` | the mutation run, once per milestone, input of the last diff read |
 | `./x` | lists every command |

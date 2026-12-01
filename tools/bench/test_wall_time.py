@@ -12,7 +12,7 @@ import core  # noqa: E402
 import reference  # noqa: E402
 
 WORK = HERE.parents[1] / "target/test-bench"
-SIMS = ("sim", "qemu", "renode", "unicorn")
+SIMS = ("sim", "qemu", "qemu-icount", "renode", "unicorn")
 MACHINE = {"cpu": "CPU 7", "kernel": "7.2", "cmdline": "rw", "amd_pstate": "active", "epp": {"14": "performance"},
            "platform_profile": "balanced", "smt": "on"}
 
@@ -148,11 +148,38 @@ class KeyTest(Work):
         self.assertEqual(reference.named(None, SIMS, "simulator"), list(SIMS))
 
 
+class IcountTest(Work):
+    def test_the_command_is_plain_qemus_with_the_arguments_and_the_key_holds_them(self):
+        """Guards: plain QEMU measured under the other name, and a time of other arguments taken as current."""
+        qemu, icount = reference.qemu, reference.qemu_icount
+        arguments = ["-icount", "shift=0,align=off,sleep=off"]
+        plain = qemu.command("x.elf", self.dir, 1)
+        self.assertEqual(icount.command("x.elf", self.dir, 1), ([*plain[0], *arguments], *plain[1:]))
+        self.assertNotIn("-icount", plain[0])
+
+        shared = self.dir / "qemu.py"
+        shutil.copy(qemu.__file__, shared)
+        entry = ("qemu-icount", "crc32")
+
+        def key():
+            return {entry: reference.entry_key(MACHINE, icount, icount.key_parts(), "x.elf", 3)}
+        with mock.patch.object(common, "elf_hash", str), mock.patch.object(qemu, "__file__", shared), \
+                mock.patch.object(qemu, "key_parts", lambda: {"files": {"qemu": "1"}}):
+            held = {entry: {"key": key()[entry]}}
+            self.assertEqual(held[entry]["key"]["simulator"]["files"], {"qemu": "1"})
+            self.assertEqual(reference.stale(held, key()), {})
+            with mock.patch.object(icount, "ARGUMENTS", [arguments[0], "shift=1"]):
+                self.assertEqual(reference.stale(held, key()), {entry: "simulator"})
+            shared.write_text("another adapter")
+            self.assertEqual(reference.stale(held, key()), {entry: "simulator"})
+
+
 class ScheduleTest(unittest.TestCase):
     def test_ours_runs_six_times_interleaved_and_the_rivals_three_times_rotating(self):
         order = [s for s, _ in reference.schedule([(s, "crc32") for s in SIMS])]
-        self.assertEqual(order, ["sim", "qemu", "sim", "renode", "unicorn", "sim", "renode", "sim", "unicorn", "qemu",
-                                 "sim", "unicorn", "sim", "qemu", "renode"])
+        rivals = [s for s in SIMS if s != "sim"]
+        turns = [rivals[k:] + rivals[:k] for k in range(3)]
+        self.assertEqual(order, [s for t in turns for s in ("sim", t[0], "sim", *t[1:])])
 
     def test_a_part_of_them_keeps_its_counts(self):
         for entries in ([("sim", "crc32")], [("qemu", "crc32")], [("qemu", "crc32"), ("unicorn", "edn")],
@@ -166,7 +193,7 @@ class RatioTest(unittest.TestCase):
     def rows(self, times, why=None, **kw):
         lines = reference.table(entries_of(times, **kw), why or {}).splitlines()
         start = next(k for k, line in enumerate(lines) if line.startswith("crc32"))
-        return {line[16:25].strip(): line for line in lines[start:start + 4]}
+        return {line[16:27].strip(): line for line in lines[start:start + len(SIMS)]}
 
     def test_the_ratio_is_best_over_our_runs_1_3_and_5(self):
         """Guards: our check runs 2, 4, and 6 (here faster, as none may be) in the ratio, or not the best of three."""
@@ -231,7 +258,7 @@ class CommandTest(Work):
 
     def test_a_second_run_runs_nothing_and_shows_the_table(self):
         self.command()
-        self.assertEqual(len(self.runs), 20 * (6 + 3 * 3))
+        self.assertEqual(len(self.runs), 20 * (6 + 3 * (len(SIMS) - 1)))
         out = self.command()
         self.assertEqual(self.runs, [])
         self.assertIn("2.00", out)
