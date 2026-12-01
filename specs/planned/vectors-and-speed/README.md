@@ -387,3 +387,5 @@ without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nett
   mispredictions, and simulated failed store forwardings from an access trace) against the cycles measured for the
   spikes' variants; `./x bench` is to be deterministic under any load, `./x bench-reference` accurate on a quiet machine,
   with our simulator in it too (the human, 2026-12-01).
+- Feature 14: aha-mont64's host instructions rise by about 2.5 %, over the gate's 2 %, for 62 % fewer cycles: accepted,
+  with a new baseline (the human, 2026-12-01).

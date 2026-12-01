@@ -1,7 +1,7 @@
 # Feature 14: the flag words read and written as bytes
 
 Status: agreed by the human (2026-12-01), from feature 6's spike ([spikes/byte-reads.md](spikes/byte-reads.md)); the
-design read's nine findings folded in, one question with the human (the speed check). Milestone:
+design read's nine findings folded in. Milestone:
 [vectors-and-speed](README.md). Backlog: `A-state-field-types`, closed with the fields' types unchanged.
 
 ## Goal
@@ -46,8 +46,8 @@ None; `Armv8mState`'s fields keep their types.
 - Cycles A/B on today's base by `study/byte-reads`' script on a moderately quiet machine.
 
 ## Speed check (the human)
-aha-mont64 rises by about 2.5 % host instructions (the `cmc`s), over the gate's 2 %; its cycles fall by 62 %. The
-feature rewrites the baseline if the human agrees.
+aha-mont64 rises by about 2.5 % host instructions (the `cmc`s), over the gate's 2 %; its cycles fall by 62 %. The human
+accepted it (2026-12-01): the feature rewrites the baseline, the change per benchmark in the milestone file.
 
 ## Risks
 - The saving is of Zen 4; another CPU forwards differently, but none forwards a byte store to a wider read.
