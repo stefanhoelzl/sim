@@ -448,27 +448,25 @@ const CODE_BYTES: usize = 128 << 10;
 const LABELS: usize = 8 << 10;
 
 /// The local labels, and the references to them, a [`BlockOut`] reserves: 8 of each an instruction of a block of the
-/// largest size. The ISA's allocation test checks that 48 of any one instruction, from samples of every encoding, fit: 5
-/// labels and 6 references an instruction are the least that pass it. The labels are in a map by their name and their number among those of the name, which the block's end empties.
+/// largest size. The ISA's allocation test checks that 48 of any one instruction, from samples of every encoding, fit:
+/// 5 labels and 6 references an instruction are the least that pass it. The labels are in a map by their name and their
+/// number among those of the name, which the block's end empties.
 const LOCALS: usize = 8 * 48;
 
-/// A finished block's bytes, taken out of its assembler, and how many are left.
-struct Bytes<I> {
-    bytes: I,
-    len: usize,
-}
+/// A finished block's bytes, taken out of its assembler. The wrapper is there because dynasmrt's `drain` returns
+/// an opaque iterator, no `ExactSizeIterator`; its hint, that of a `Vec`'s `Drain`, is exact, which
+/// `ExactSizeIterator::len` asserts.
+struct Bytes<I>(I);
 
 impl<I: Iterator<Item = u8>> Iterator for Bytes<I> {
     type Item = u8;
 
     fn next(&mut self) -> Option<u8> {
-        let byte = self.bytes.next()?;
-        self.len -= 1;
-        Some(byte)
+        self.0.next()
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        (self.len, Some(self.len))
+        self.0.size_hint()
     }
 }
 
@@ -797,9 +795,7 @@ impl BlockOut {
             self.write_cold(self.cold[k]);
         }
         self.cold.clear();
-        let len = self.asm.offset().0;
-        let bytes = self.asm.drain()?;
-        Ok(Bytes { bytes, len })
+        self.asm.drain().map(Bytes)
     }
 }
 
@@ -1050,9 +1046,13 @@ mod tests {
         let write = |out: &mut BlockOut| {
             out.exit_indirect(HostReg::Rcx, 1);
             out.exit_direct(0x100, 2);
-            let code = out.finish().unwrap();
+            let mut code = out.finish().unwrap();
             let len = code.len();
-            let bytes: Vec<u8> = code.collect();
+            let mut bytes = Vec::new();
+            while let Some(byte) = code.next() {
+                bytes.push(byte);
+                assert_eq!(code.len(), len - bytes.len());
+            }
             assert_eq!(bytes.len(), len);
             bytes
         };
