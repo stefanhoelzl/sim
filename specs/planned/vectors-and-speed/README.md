@@ -211,6 +211,14 @@ start of 6, feature 10's bound, the clock fix, the sim-vectors speed and the tab
 wall clock; 13 agents, 9.1 h, of them reviews 0.6 h (7 %), in tools 8.2 h (90 %; target under 25 %): gates, builds,
 and callgrind on a machine whose load was 20 to 48.
 
+Agents' time, 2026-11-30 21:48 to 2026-12-01 19:09 UTC (tools/session-timing.py): the rest of features 6, 9, 10, and
+13, features 14 and 15, the bench spikes, the reads, and the mutation run: lead 21.4 h wall clock, the waits for the
+human included; 11 agents, 17.3 h, of them reviews 0.5 h (3 %), in tools 9.0 h (52 %; target under 25 %), mostly the
+timing rounds.
+
+Mutation run, `./x mutants --base d54ecd3a1` (2026-12-01): 76 mutants of `sim`, 57 caught, 16 unviable, 3 missed, in
+3.5 min. One is equivalent (`HostFlags::of`: each flag has its own bit); two, in `Bytes`' counter, go with the counter.
+
 Feature 6's spike: [spikes/byte-reads.md](spikes/byte-reads.md) (`study/byte-reads`, 6d81fb82a). Reading the flag
 words as bytes: cycles -39.9 % over all 20 (CoreMark -12.8 %, aha-mont64 -62.1 %, st -65.3 %, nsichneu +0.5 %), host
 instructions +0.18 %; the A/A of the total 0.04 %, the largest of a benchmark 1.06 %. The lead's check with the
