@@ -12,4 +12,3 @@ the items it touches.
 - `A-cargo-incremental`: decide whether `./x cargo` sets `CARGO_INCREMENTAL=0`: the native dev build's target was 20 GB against the spike's 14 GB, most likely from the incremental data; measure it, about 6 GB per worktree (specs/planned/process-tooling/measurements.md "What stayed open")
 
 ## Topic: vectors
-- `A-vectors-kept-pairs`: measure which pairs of operand values the kept cases of sim-vectors lose: at seed 1, 20 110 of 34 693 attempts (58 %) are rejected, and the "every pair" claim is tested on the drawn rows alone (vectors-and-speed, mutation review)

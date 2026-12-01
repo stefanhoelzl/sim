@@ -441,5 +441,5 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
 - `./x bench-reference` gets `qemu-icount`, QEMU with `-icount shift=0,align=off,sleep=off`, as the previous
   implementation had; the rewrite had lost it (the human, 2026-12-01).
 - The generator rejects unaligned store-exclusives, which both oracles complete against DDI0553 §E2.1.125; the committed
-  vectors and their overrides stay. No test regenerates the committed vectors: it would pin every draw. The pairs the
-  kept cases lose are the backlog's `A-vectors-kept-pairs` (the human, 2026-12-01).
+  vectors and their overrides stay. No test regenerates the committed vectors: it would pin every draw. Which pairs
+  the kept cases lose is measured before the merge (the human, 2026-12-01).
