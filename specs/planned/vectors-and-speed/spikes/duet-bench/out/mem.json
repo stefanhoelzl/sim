@@ -1,0 +1,1586 @@
+[
+ {
+  "benchmark": "coremark",
+  "name": "sim",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3404,
+     "VmRSS": 3404,
+     "VmSize": 225000,
+     "VmPeak": 225000,
+     "RssAnon": 532,
+     "RssFile": 2736,
+     "RssShmem": 136
+    },
+    "tree_hwm_sum": 3404,
+    "tree_rss_sum": 3404
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3740,
+     "VmRSS": 3740,
+     "VmSize": 225000,
+     "VmPeak": 225000,
+     "RssAnon": 580,
+     "RssFile": 2736,
+     "RssShmem": 424
+    },
+    "tree_hwm_sum": 3740,
+    "tree_rss_sum": 3740
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3852,
+     "VmRSS": 3852,
+     "VmSize": 225000,
+     "VmPeak": 225000,
+     "RssAnon": 596,
+     "RssFile": 2736,
+     "RssShmem": 520
+    },
+    "tree_hwm_sum": 3852,
+    "tree_rss_sum": 3852
+   }
+  },
+  "smaps": [
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r--p",
+    "size": 476,
+    "rss": 476
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r-xp",
+    "size": 600,
+    "rss": 600
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r--p",
+    "size": 68,
+    "rss": 68
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[heap]",
+    "perm": "rw-p",
+    "size": 568,
+    "rss": 196
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 86648,
+    "rss": 132
+   },
+   {
+    "name": "/memfd:sim-arena (deleted)",
+    "perm": "rw-s",
+    "size": 65536,
+    "rss": 260
+   },
+   {
+    "name": "/memfd:sim-arena (deleted)",
+    "perm": "r-xs",
+    "size": 65536,
+    "rss": 260
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 2836,
+    "rss": 36
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 160,
+    "rss": 160
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r-xp",
+    "size": 1568,
+    "rss": 1068
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 316,
+    "rss": 128
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 52,
+    "rss": 20
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r-xp",
+    "size": 144,
+    "rss": 52
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "rw-p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "[anon]",
+    "perm": "---p",
+    "size": 4,
+    "rss": 0
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 0
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[vvar]",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 0
+   },
+   {
+    "name": "[vvar_vclock]",
+    "perm": "r--p",
+    "size": 8,
+    "rss": 0
+   },
+   {
+    "name": "[vdso]",
+    "perm": "r-xp",
+    "size": 8,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r-xp",
+    "size": 172,
+    "rss": 172
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 40,
+    "rss": 40
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[stack]",
+    "perm": "rw-p",
+    "size": 136,
+    "rss": 80
+   },
+   {
+    "name": "[vsyscall]",
+    "perm": "--xp",
+    "size": 4,
+    "rss": 0
+   }
+  ],
+  "ru_maxrss": 20808
+ },
+ {
+  "benchmark": "coremark",
+  "name": "qemu",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60500,
+     "VmRSS": 60500,
+     "VmSize": 1408104,
+     "VmPeak": 1408104,
+     "RssAnon": 38812,
+     "RssFile": 21688,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60500,
+    "tree_rss_sum": 60500
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60408,
+     "VmRSS": 34704,
+     "VmSize": 1408104,
+     "VmPeak": 1408104,
+     "RssAnon": 13016,
+     "RssFile": 21688,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60408,
+    "tree_rss_sum": 34704
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60408,
+     "VmRSS": 34768,
+     "VmSize": 1408104,
+     "VmPeak": 1408104,
+     "RssAnon": 13080,
+     "RssFile": 21688,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60408,
+    "tree_rss_sum": 34768
+   }
+  },
+  "ru_maxrss": 60408
+ },
+ {
+  "benchmark": "coremark",
+  "name": "renode",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 287844,
+     "VmRSS": 287844,
+     "VmSize": 274764896,
+     "VmPeak": 274830432,
+     "RssAnon": 170892,
+     "RssFile": 81992,
+     "RssShmem": 34960
+    },
+    "tree_hwm_sum": 287844,
+    "tree_rss_sum": 287844
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 289464,
+     "VmRSS": 289464,
+     "VmSize": 274764892,
+     "VmPeak": 274830432,
+     "RssAnon": 172420,
+     "RssFile": 81992,
+     "RssShmem": 35052
+    },
+    "tree_hwm_sum": 289464,
+    "tree_rss_sum": 289464
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 289520,
+     "VmRSS": 289520,
+     "VmSize": 274764892,
+     "VmPeak": 274830432,
+     "RssAnon": 172472,
+     "RssFile": 81992,
+     "RssShmem": 35056
+    },
+    "tree_hwm_sum": 289520,
+    "tree_rss_sum": 289520
+   }
+  },
+  "ru_maxrss": 289756
+ },
+ {
+  "benchmark": "coremark",
+  "name": "unicorn",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 5004,
+     "VmRSS": 5004,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 1616,
+     "RssFile": 3388,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 5004,
+    "tree_rss_sum": 5004
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 5268,
+     "VmRSS": 5268,
+     "VmSize": 1068128,
+     "VmPeak": 1069864,
+     "RssAnon": 1880,
+     "RssFile": 3388,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 5268,
+    "tree_rss_sum": 5268
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 5328,
+     "VmRSS": 5328,
+     "VmSize": 1068128,
+     "VmPeak": 1069864,
+     "RssAnon": 1940,
+     "RssFile": 3388,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 5328,
+    "tree_rss_sum": 5328
+   }
+  },
+  "ru_maxrss": 21112
+ },
+ {
+  "benchmark": "st",
+  "name": "sim",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3352,
+     "VmRSS": 3352,
+     "VmSize": 224968,
+     "VmPeak": 224968,
+     "RssAnon": 500,
+     "RssFile": 2676,
+     "RssShmem": 176
+    },
+    "tree_hwm_sum": 3352,
+    "tree_rss_sum": 3352
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3360,
+     "VmRSS": 3360,
+     "VmSize": 224968,
+     "VmPeak": 224968,
+     "RssAnon": 500,
+     "RssFile": 2676,
+     "RssShmem": 184
+    },
+    "tree_hwm_sum": 3360,
+    "tree_rss_sum": 3360
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3412,
+     "VmRSS": 3412,
+     "VmSize": 224968,
+     "VmPeak": 224968,
+     "RssAnon": 504,
+     "RssFile": 2676,
+     "RssShmem": 232
+    },
+    "tree_hwm_sum": 3412,
+    "tree_rss_sum": 3412
+   }
+  },
+  "smaps": [
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r--p",
+    "size": 476,
+    "rss": 412
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r-xp",
+    "size": 600,
+    "rss": 596
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r--p",
+    "size": 68,
+    "rss": 68
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[heap]",
+    "perm": "rw-p",
+    "size": 404,
+    "rss": 152
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 86780,
+    "rss": 88
+   },
+   {
+    "name": "/memfd:sim-arena (deleted)",
+    "perm": "rw-s",
+    "size": 65536,
+    "rss": 116
+   },
+   {
+    "name": "/memfd:sim-arena (deleted)",
+    "perm": "r-xs",
+    "size": 65536,
+    "rss": 116
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 2836,
+    "rss": 32
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 160,
+    "rss": 160
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r-xp",
+    "size": 1568,
+    "rss": 1064
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 316,
+    "rss": 128
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 52,
+    "rss": 20
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r-xp",
+    "size": 144,
+    "rss": 64
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "rw-p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "[anon]",
+    "perm": "---p",
+    "size": 4,
+    "rss": 0
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 0
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[vvar]",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 0
+   },
+   {
+    "name": "[vvar_vclock]",
+    "perm": "r--p",
+    "size": 8,
+    "rss": 0
+   },
+   {
+    "name": "[vdso]",
+    "perm": "r-xp",
+    "size": 8,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r-xp",
+    "size": 172,
+    "rss": 172
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 40,
+    "rss": 40
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[stack]",
+    "perm": "rw-p",
+    "size": 136,
+    "rss": 80
+   },
+   {
+    "name": "[vsyscall]",
+    "perm": "--xp",
+    "size": 4,
+    "rss": 0
+   }
+  ],
+  "ru_maxrss": 21112
+ },
+ {
+  "benchmark": "st",
+  "name": "qemu",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60104,
+     "VmRSS": 34656,
+     "VmSize": 1408068,
+     "VmPeak": 1408068,
+     "RssAnon": 13016,
+     "RssFile": 21640,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60104,
+    "tree_rss_sum": 34656
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60104,
+     "VmRSS": 34660,
+     "VmSize": 1408068,
+     "VmPeak": 1408068,
+     "RssAnon": 13020,
+     "RssFile": 21640,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60104,
+    "tree_rss_sum": 34660
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60104,
+     "VmRSS": 34688,
+     "VmSize": 1408068,
+     "VmPeak": 1408068,
+     "RssAnon": 13048,
+     "RssFile": 21640,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60104,
+    "tree_rss_sum": 34688
+   }
+  },
+  "ru_maxrss": 60104
+ },
+ {
+  "benchmark": "st",
+  "name": "renode",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 288356,
+     "VmRSS": 288356,
+     "VmSize": 274764900,
+     "VmPeak": 274830436,
+     "RssAnon": 171464,
+     "RssFile": 82004,
+     "RssShmem": 34888
+    },
+    "tree_hwm_sum": 288356,
+    "tree_rss_sum": 288356
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 289532,
+     "VmRSS": 289532,
+     "VmSize": 274764900,
+     "VmPeak": 274830436,
+     "RssAnon": 172604,
+     "RssFile": 82004,
+     "RssShmem": 34924
+    },
+    "tree_hwm_sum": 289532,
+    "tree_rss_sum": 289532
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 289624,
+     "VmRSS": 289624,
+     "VmSize": 274764900,
+     "VmPeak": 274830436,
+     "RssAnon": 172628,
+     "RssFile": 82004,
+     "RssShmem": 34992
+    },
+    "tree_hwm_sum": 289624,
+    "tree_rss_sum": 289624
+   }
+  },
+  "ru_maxrss": 290040
+ },
+ {
+  "benchmark": "st",
+  "name": "unicorn",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4904,
+     "VmRSS": 4904,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 1608,
+     "RssFile": 3296,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 4904,
+    "tree_rss_sum": 4904
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4904,
+     "VmRSS": 4904,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 1608,
+     "RssFile": 3296,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 4904,
+    "tree_rss_sum": 4904
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4940,
+     "VmRSS": 4940,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 1644,
+     "RssFile": 3296,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 4940,
+    "tree_rss_sum": 4940
+   }
+  },
+  "ru_maxrss": 21112
+ },
+ {
+  "benchmark": "nsichneu",
+  "name": "sim",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4072,
+     "VmRSS": 4072,
+     "VmSize": 224984,
+     "VmPeak": 224984,
+     "RssAnon": 600,
+     "RssFile": 2776,
+     "RssShmem": 696
+    },
+    "tree_hwm_sum": 4072,
+    "tree_rss_sum": 4072
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4084,
+     "VmRSS": 4084,
+     "VmSize": 224984,
+     "VmPeak": 224984,
+     "RssAnon": 604,
+     "RssFile": 2776,
+     "RssShmem": 704
+    },
+    "tree_hwm_sum": 4084,
+    "tree_rss_sum": 4084
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4144,
+     "VmRSS": 4144,
+     "VmSize": 224984,
+     "VmPeak": 224984,
+     "RssAnon": 616,
+     "RssFile": 2776,
+     "RssShmem": 752
+    },
+    "tree_hwm_sum": 4144,
+    "tree_rss_sum": 4144
+   }
+  },
+  "smaps": [
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r--p",
+    "size": 476,
+    "rss": 476
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r-xp",
+    "size": 600,
+    "rss": 600
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r--p",
+    "size": 68,
+    "rss": 68
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[heap]",
+    "perm": "rw-p",
+    "size": 552,
+    "rss": 172
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 86648,
+    "rss": 172
+   },
+   {
+    "name": "/memfd:sim-arena (deleted)",
+    "perm": "rw-s",
+    "size": 65536,
+    "rss": 376
+   },
+   {
+    "name": "/memfd:sim-arena (deleted)",
+    "perm": "r-xs",
+    "size": 65536,
+    "rss": 376
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 2836,
+    "rss": 36
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 160,
+    "rss": 160
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r-xp",
+    "size": 1568,
+    "rss": 1076
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 316,
+    "rss": 148
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 52,
+    "rss": 20
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r-xp",
+    "size": 144,
+    "rss": 64
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "rw-p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "[anon]",
+    "perm": "---p",
+    "size": 4,
+    "rss": 0
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 0
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[vvar]",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 0
+   },
+   {
+    "name": "[vvar_vclock]",
+    "perm": "r--p",
+    "size": 8,
+    "rss": 0
+   },
+   {
+    "name": "[vdso]",
+    "perm": "r-xp",
+    "size": 8,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r-xp",
+    "size": 172,
+    "rss": 172
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 40,
+    "rss": 40
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[stack]",
+    "perm": "rw-p",
+    "size": 136,
+    "rss": 84
+   },
+   {
+    "name": "[vsyscall]",
+    "perm": "--xp",
+    "size": 4,
+    "rss": 0
+   }
+  ],
+  "ru_maxrss": 21112
+ },
+ {
+  "benchmark": "nsichneu",
+  "name": "qemu",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60000,
+     "VmRSS": 34980,
+     "VmSize": 1408100,
+     "VmPeak": 1408100,
+     "RssAnon": 13252,
+     "RssFile": 21728,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60000,
+    "tree_rss_sum": 34980
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60000,
+     "VmRSS": 34988,
+     "VmSize": 1408100,
+     "VmPeak": 1408100,
+     "RssAnon": 13260,
+     "RssFile": 21728,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60000,
+    "tree_rss_sum": 34988
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 60000,
+     "VmRSS": 35016,
+     "VmSize": 1408100,
+     "VmPeak": 1408100,
+     "RssAnon": 13288,
+     "RssFile": 21728,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 60000,
+    "tree_rss_sum": 35016
+   }
+  },
+  "ru_maxrss": 60000
+ },
+ {
+  "benchmark": "nsichneu",
+  "name": "renode",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 284132,
+     "VmRSS": 284132,
+     "VmSize": 274764860,
+     "VmPeak": 274830396,
+     "RssAnon": 166820,
+     "RssFile": 82336,
+     "RssShmem": 34976
+    },
+    "tree_hwm_sum": 284132,
+    "tree_rss_sum": 284132
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 286956,
+     "VmRSS": 286956,
+     "VmSize": 274764860,
+     "VmPeak": 274830396,
+     "RssAnon": 169604,
+     "RssFile": 82336,
+     "RssShmem": 35016
+    },
+    "tree_hwm_sum": 286956,
+    "tree_rss_sum": 286956
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 286980,
+     "VmRSS": 286980,
+     "VmSize": 274764860,
+     "VmPeak": 274830396,
+     "RssAnon": 169624,
+     "RssFile": 82336,
+     "RssShmem": 35020
+    },
+    "tree_hwm_sum": 286980,
+    "tree_rss_sum": 286980
+   }
+  },
+  "ru_maxrss": 287268
+ },
+ {
+  "benchmark": "nsichneu",
+  "name": "unicorn",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 6892,
+     "VmRSS": 6892,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 3604,
+     "RssFile": 3288,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 6892,
+    "tree_rss_sum": 6892
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 6892,
+     "VmRSS": 6892,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 3604,
+     "RssFile": 3288,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 6892,
+    "tree_rss_sum": 6892
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 6900,
+     "VmRSS": 6900,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 3612,
+     "RssFile": 3288,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 6900,
+    "tree_rss_sum": 6900
+   }
+  },
+  "ru_maxrss": 21112
+ },
+ {
+  "benchmark": "aha-mont64",
+  "name": "sim",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3252,
+     "VmRSS": 3252,
+     "VmSize": 224960,
+     "VmPeak": 224960,
+     "RssAnon": 448,
+     "RssFile": 2716,
+     "RssShmem": 88
+    },
+    "tree_hwm_sum": 3252,
+    "tree_rss_sum": 3252
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3252,
+     "VmRSS": 3252,
+     "VmSize": 224960,
+     "VmPeak": 224960,
+     "RssAnon": 448,
+     "RssFile": 2716,
+     "RssShmem": 88
+    },
+    "tree_hwm_sum": 3252,
+    "tree_rss_sum": 3252
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 3300,
+     "VmRSS": 3300,
+     "VmSize": 224960,
+     "VmPeak": 224960,
+     "RssAnon": 456,
+     "RssFile": 2716,
+     "RssShmem": 128
+    },
+    "tree_hwm_sum": 3300,
+    "tree_rss_sum": 3300
+   }
+  },
+  "smaps": [
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r--p",
+    "size": 476,
+    "rss": 412
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r-xp",
+    "size": 600,
+    "rss": 600
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "r--p",
+    "size": 68,
+    "rss": 68
+   },
+   {
+    "name": "<re-write session scratchpad>/duet-quiet/sim-base",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[heap]",
+    "perm": "rw-p",
+    "size": 264,
+    "rss": 128
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 86912,
+    "rss": 64
+   },
+   {
+    "name": "/memfd:sim-arena (deleted)",
+    "perm": "rw-s",
+    "size": 65536,
+    "rss": 64
+   },
+   {
+    "name": "/memfd:sim-arena (deleted)",
+    "perm": "r-xs",
+    "size": 65536,
+    "rss": 64
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 2836,
+    "rss": 28
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 160,
+    "rss": 160
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r-xp",
+    "size": 1568,
+    "rss": 1080
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 316,
+    "rss": 152
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 52,
+    "rss": 20
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r-xp",
+    "size": 144,
+    "rss": 64
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 16
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "r--p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+    "perm": "rw-p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "[anon]",
+    "perm": "---p",
+    "size": 4,
+    "rss": 0
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 0
+   },
+   {
+    "name": "[anon]",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[vvar]",
+    "perm": "r--p",
+    "size": 16,
+    "rss": 0
+   },
+   {
+    "name": "[vvar_vclock]",
+    "perm": "r--p",
+    "size": 8,
+    "rss": 0
+   },
+   {
+    "name": "[vdso]",
+    "perm": "r-xp",
+    "size": 8,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 4,
+    "rss": 4
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r-xp",
+    "size": 172,
+    "rss": 168
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 40,
+    "rss": 40
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "r--p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "perm": "rw-p",
+    "size": 8,
+    "rss": 8
+   },
+   {
+    "name": "[stack]",
+    "perm": "rw-p",
+    "size": 136,
+    "rss": 84
+   },
+   {
+    "name": "[vsyscall]",
+    "perm": "--xp",
+    "size": 4,
+    "rss": 0
+   }
+  ],
+  "ru_maxrss": 21112
+ },
+ {
+  "benchmark": "aha-mont64",
+  "name": "qemu",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 61844,
+     "VmRSS": 36500,
+     "VmSize": 1408060,
+     "VmPeak": 1408060,
+     "RssAnon": 14920,
+     "RssFile": 21580,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 61844,
+    "tree_rss_sum": 36500
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 61844,
+     "VmRSS": 36500,
+     "VmSize": 1408060,
+     "VmPeak": 1408060,
+     "RssAnon": 14920,
+     "RssFile": 21580,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 61844,
+    "tree_rss_sum": 36500
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 61844,
+     "VmRSS": 36504,
+     "VmSize": 1408060,
+     "VmPeak": 1408060,
+     "RssAnon": 14924,
+     "RssFile": 21580,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 61844,
+    "tree_rss_sum": 36504
+   }
+  },
+  "ru_maxrss": 61844
+ },
+ {
+  "benchmark": "aha-mont64",
+  "name": "renode",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 291328,
+     "VmRSS": 291328,
+     "VmSize": 274765000,
+     "VmPeak": 274830536,
+     "RssAnon": 173932,
+     "RssFile": 82412,
+     "RssShmem": 34984
+    },
+    "tree_hwm_sum": 291328,
+    "tree_rss_sum": 291328
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 292220,
+     "VmRSS": 292220,
+     "VmSize": 274765000,
+     "VmPeak": 274830536,
+     "RssAnon": 174788,
+     "RssFile": 82412,
+     "RssShmem": 35020
+    },
+    "tree_hwm_sum": 292220,
+    "tree_rss_sum": 292220
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 292240,
+     "VmRSS": 292240,
+     "VmSize": 274765000,
+     "VmPeak": 274830536,
+     "RssAnon": 174804,
+     "RssFile": 82412,
+     "RssShmem": 35024
+    },
+    "tree_hwm_sum": 292240,
+    "tree_rss_sum": 292240
+   }
+  },
+  "ru_maxrss": 292644
+ },
+ {
+  "benchmark": "aha-mont64",
+  "name": "unicorn",
+  "stops": {
+   "1": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4804,
+     "VmRSS": 4804,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 1552,
+     "RssFile": 3252,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 4804,
+    "tree_rss_sum": 4804
+   },
+   "2": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4808,
+     "VmRSS": 4808,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 1556,
+     "RssFile": 3252,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 4808,
+    "tree_rss_sum": 4808
+   },
+   "0": {
+    "processes": 1,
+    "main": {
+     "VmHWM": 4832,
+     "VmRSS": 4832,
+     "VmSize": 1067972,
+     "VmPeak": 1069864,
+     "RssAnon": 1580,
+     "RssFile": 3252,
+     "RssShmem": 0
+    },
+    "tree_hwm_sum": 4832,
+    "tree_rss_sum": 4832
+   }
+  },
+  "ru_maxrss": 21112
+ }
+]

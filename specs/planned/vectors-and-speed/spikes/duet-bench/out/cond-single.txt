@@ -1,0 +1,89 @@
+per cell: each round's deviation from the median of the 6, % in round order; worst; rounds off by > 3 %, > 5 %
+NEAR  qemu    coremark    N: +0.1 +4.2 -0.2 -1.9 +0.8 -0.1 worst 4.2, >3 % 1, >5 % 0 | P: +0.3 +3.4 -0.3 -0.9 -7.0 +1.5 worst 7.0, >3 % 2, >5 % 1 | CP: +1.4 +2.9 -5.5 -6.0 -1.4 +21.4 worst 21.4, >3 % 3, >5 % 3
+NEAR  qemu    st          N: -0.4 +34.8 -3.1 +3.5 +0.4 -3.7 worst 34.8, >3 % 4, >5 % 1 | P: +0.1 -0.1 -2.3 -2.0 +1.7 +1.7 worst 2.3, >3 % 0, >5 % 0 | CP: +0.7 -0.7 -4.4 -8.7 +7.0 +4.6 worst 8.7, >3 % 4, >5 % 2
+NEAR  qemu    nsichneu    N: +1.3 +4.3 -1.1 -1.0 -7.4 +1.0 worst 7.4, >3 % 2, >5 % 1 | P: -1.4 -1.2 +7.0 +3.5 -15.7 +1.2 worst 15.7, >3 % 3, >5 % 2 | CP: -5.2 +0.9 -0.9 -7.3 +5.5 +5.3 worst 7.3, >3 % 4, >5 % 4
+NEAR  qemu    aha-mont64  N: -1.3 +6.3 +1.2 -1.3 +1.2 -1.2 worst 6.3, >3 % 1, >5 % 1 | P: -3.6 +0.8 +0.0 -0.0 -0.7 +1.7 worst 3.6, >3 % 1, >5 % 0 | CP: +1.0 -5.0 -7.1 +11.5 -1.0 +1.1 worst 11.5, >3 % 3, >5 % 3
+NEAR  renode  coremark    N: +0.6 -0.6 +2.4 -4.7 -1.2 +8.6 worst 8.6, >3 % 2, >5 % 1 | P: +3.4 -0.1 +4.5 -0.4 +0.1 -1.9 worst 4.5, >3 % 2, >5 % 0 | CP: +34.2 -7.5 +5.1 -4.3 -0.9 +0.9 worst 34.2, >3 % 4, >5 % 3
+NEAR  renode  st          N: -0.7 -6.7 -0.1 +1.2 +0.3 +0.1 worst 6.7, >3 % 1, >5 % 1 | P: -0.3 +0.3 -1.3 -2.5 +2.0 +10.1 worst 10.1, >3 % 1, >5 % 1 | CP: +1.1 +0.7 +0.6 -0.6 -3.0 -10.9 worst 10.9, >3 % 2, >5 % 1
+NEAR  renode  nsichneu    N: +9.8 -0.7 -1.4 +7.8 -1.7 +0.7 worst 9.8, >3 % 2, >5 % 2 | P: -6.5 +7.3 +2.7 +0.4 -0.4 -1.6 worst 7.3, >3 % 2, >5 % 2 | CP: +2.5 -2.5 +6.2 -10.1 -11.0 +14.8 worst 14.8, >3 % 4, >5 % 4
+NEAR  renode  aha-mont64  N: +0.3 +0.9 +0.0 -1.6 -2.6 -0.0 worst 2.6, >3 % 0, >5 % 0 | P: -0.7 +6.6 -4.0 +3.3 -0.8 +0.7 worst 6.6, >3 % 3, >5 % 1 | CP: +0.2 -0.2 -6.9 -4.6 +16.0 +17.6 worst 17.6, >3 % 4, >5 % 3
+NEAR  unicorn coremark    N: -0.4 +3.7 +0.1 -0.1 -1.4 +5.6 worst 5.6, >3 % 2, >5 % 1 | P: +1.1 +2.8 -0.7 -7.0 -1.2 +0.7 worst 7.0, >3 % 1, >5 % 1 | CP: -1.1 -0.7 +0.7 +4.6 +3.5 -2.6 worst 4.6, >3 % 2, >5 % 0
+NEAR  unicorn st          N: +3.4 +6.3 -2.6 +1.4 -2.5 -1.4 worst 6.3, >3 % 2, >5 % 1 | P: -0.1 -7.7 +0.1 -0.8 +0.7 +1.4 worst 7.7, >3 % 1, >5 % 1 | CP: -1.0 +1.0 -10.5 +3.5 +4.2 -8.6 worst 10.5, >3 % 4, >5 % 2
+NEAR  unicorn nsichneu    N: -13.3 +12.4 +17.5 +22.1 -13.6 -12.4 worst 22.1, >3 % 6, >5 % 6 | P: +0.2 +19.9 -0.2 -13.3 +12.0 -15.6 worst 19.9, >3 % 4, >5 % 4 | CP: +16.1 -1.4 -0.0 -16.2 +14.8 +0.0 worst 16.2, >3 % 3, >5 % 3
+NEAR  unicorn aha-mont64  N: +0.3 -2.3 +1.2 -2.5 +3.5 -0.3 worst 3.5, >3 % 1, >5 % 0 | P: -0.9 -0.8 +0.8 +3.0 -0.8 +3.6 worst 3.6, >3 % 2, >5 % 0 | CP: +7.6 -4.6 -8.3 +0.1 -0.1 +11.2 worst 11.2, >3 % 4, >5 % 3
+PLAIN qemu    coremark    N: +0.0 +3.3 -0.3 +1.0 -0.0 -0.0 worst 3.3, >3 % 1, >5 % 0 | P: +0.2 +3.1 -0.2 -17.3 -0.8 +2.1 worst 17.3, >3 % 2, >5 % 1 | CP: -0.3 -5.4 -12.3 +0.3 +0.9 +18.9 worst 18.9, >3 % 3, >5 % 3
+PLAIN qemu    st          N: -0.8 +32.1 -3.4 +3.8 +0.8 -4.4 worst 32.1, >3 % 4, >5 % 1 | P: +2.5 -0.7 -1.9 -2.8 +1.2 +0.7 worst 2.8, >3 % 0, >5 % 0 | CP: +0.4 +10.3 -9.1 -0.4 +4.1 -0.6 worst 10.3, >3 % 3, >5 % 2
+PLAIN qemu    nsichneu    N: +2.3 -2.3 -2.9 -7.4 +3.7 +2.5 worst 7.4, >3 % 2, >5 % 1 | P: -6.8 -0.5 +3.7 +0.5 -9.3 +0.9 worst 9.3, >3 % 3, >5 % 2 | CP: -7.1 +3.2 +2.0 -8.1 -0.5 +0.5 worst 8.1, >3 % 3, >5 % 2
+PLAIN qemu    aha-mont64  N: -2.9 +6.3 +1.1 -0.8 +0.8 -1.5 worst 6.3, >3 % 1, >5 % 1 | P: -0.5 -1.0 -0.8 +0.8 +0.5 +5.7 worst 5.7, >3 % 1, >5 % 1 | CP: +0.6 -4.3 -4.8 +5.0 -0.6 +6.3 worst 6.3, >3 % 4, >5 % 2
+PLAIN renode  coremark    N: -0.4 -1.0 +1.5 -3.6 +0.4 +8.8 worst 8.8, >3 % 2, >5 % 1 | P: +7.2 +0.7 +7.5 -14.3 -0.7 -0.7 worst 14.3, >3 % 3, >5 % 3 | CP: +28.9 -11.9 -3.4 +4.3 -0.9 +0.9 worst 28.9, >3 % 4, >5 % 2
+PLAIN renode  st          N: -1.3 -12.4 -0.2 +1.6 +1.5 +0.2 worst 12.4, >3 % 1, >5 % 1 | P: -0.1 +0.1 -2.0 -4.9 +2.0 +10.8 worst 10.8, >3 % 2, >5 % 1 | CP: +0.4 +0.9 -0.3 +0.3 -10.6 -16.5 worst 16.5, >3 % 2, >5 % 2
+PLAIN renode  nsichneu    N: +9.8 -8.8 -4.8 -4.1 +4.1 +5.3 worst 9.8, >3 % 6, >5 % 3 | P: -7.6 +0.4 -0.4 -9.5 +2.3 +3.8 worst 9.5, >3 % 3, >5 % 2 | CP: -3.3 +3.7 +3.3 -11.8 -12.9 +22.2 worst 22.2, >3 % 6, >5 % 3
+PLAIN renode  aha-mont64  N: -0.4 +0.5 +0.4 -1.5 -3.6 +0.4 worst 3.6, >3 % 1, >5 % 0 | P: +0.0 +2.4 -15.3 -0.0 -10.4 +4.9 worst 15.3, >3 % 3, >5 % 2 | CP: +3.9 -4.2 -3.9 -7.9 +14.8 +20.2 worst 20.2, >3 % 6, >5 % 3
+PLAIN unicorn coremark    N: -0.7 +4.4 -0.2 -0.7 +0.2 +6.3 worst 6.3, >3 % 2, >5 % 1 | P: +2.9 +1.9 +1.0 -13.5 -4.8 -1.0 worst 13.5, >3 % 2, >5 % 1 | CP: +0.4 -1.0 -7.8 +17.3 +11.7 -0.4 worst 17.3, >3 % 3, >5 % 3
+PLAIN unicorn st          N: +4.1 +1.6 -2.2 +2.1 -1.6 -2.1 worst 4.1, >3 % 1, >5 % 0 | P: +0.1 +1.2 -0.7 -3.3 -0.1 +0.8 worst 3.3, >3 % 1, >5 % 0 | CP: -0.6 +12.7 -7.2 +13.8 +0.6 -14.5 worst 14.5, >3 % 4, >5 % 4
+PLAIN unicorn nsichneu    N: -8.2 +6.6 +12.2 +23.9 -8.8 -6.6 worst 23.9, >3 % 6, >5 % 6 | P: -2.0 +22.7 +2.0 -8.5 +16.2 -7.5 worst 22.7, >3 % 4, >5 % 4 | CP: +13.5 +0.2 -0.2 -20.3 +10.5 -4.7 worst 20.3, >3 % 4, >5 % 3
+PLAIN unicorn aha-mont64  N: +0.4 -1.3 +1.8 -1.8 +4.1 -0.4 worst 4.1, >3 % 1, >5 % 0 | P: +1.8 -3.2 -3.4 +2.9 -1.8 +2.9 worst 3.4, >3 % 2, >5 % 0 | CP: +14.4 -5.5 -2.5 +1.6 -1.6 +15.7 worst 15.7, >3 % 3, >5 % 3
+
+all 12 cells: of the rounds, off by > 3 %, > 5 % (median of 6); against the median of the other 5; worst %
+NEAR  N   72 rounds: 24 > 3 %, 15 > 5 % (others: 27, 17); worst 34.8
+NEAR  P   72 rounds: 22 > 3 %, 13 > 5 % (others: 24, 13); worst 19.9
+NEAR  CP  72 rounds: 41 > 3 %, 31 > 5 % (others: 45, 37); worst 34.2
+PLAIN N   72 rounds: 28 > 3 %, 15 > 5 % (others: 38, 22); worst 32.1
+PLAIN P   72 rounds: 26 > 3 %, 17 > 5 % (others: 35, 20); worst 22.7
+PLAIN CP  72 rounds: 45 > 3 %, 32 > 5 % (others: 48, 40); worst 28.9
+
+of the 6 rounds, how many have at least one of the 12 cells off by > 5 % (median of 6)
+NEAR  N   cells off per round: {0: 2, 1: 5, 2: 1, 3: 2, 4: 2, 5: 3}
+NEAR  P   cells off per round: {0: 1, 1: 4, 2: 1, 3: 2, 4: 3, 5: 2}
+NEAR  CP  cells off per round: {0: 4, 1: 2, 2: 7, 3: 6, 4: 5, 5: 7}
+PLAIN N   cells off per round: {0: 2, 1: 5, 2: 1, 3: 2, 4: 1, 5: 4}
+PLAIN P   cells off per round: {0: 3, 1: 1, 2: 2, 3: 5, 4: 3, 5: 3}
+PLAIN CP  cells off per round: {0: 4, 1: 5, 2: 4, 3: 7, 4: 5, 5: 7}
+
+the rivals' geomean over the 4 benchmarks in each round against the median of the 6 rounds' geomeans, %
+NEAR  N  qemu     +0.5 +12.3 -0.3 +0.3 -0.8 -0.5 worst 12.3
+NEAR  N  renode   +2.0 -2.2 -0.2 +0.2 -1.7 +1.9 worst 2.2
+NEAR  N  unicorn  -3.4 +4.1 +3.0 +4.1 -4.4 -3.0 worst 4.4
+NEAR  P  qemu     -1.5 +0.3 +0.6 -0.3 -6.0 +1.1 worst 6.0
+NEAR  P  renode   -1.4 +3.2 +0.1 -0.1 -0.1 +1.4 worst 3.2
+NEAR  P  unicorn  +0.1 +3.1 -0.1 -4.7 +2.5 -2.8 worst 4.7
+NEAR  CP qemu     -0.0 +0.0 -4.0 -2.4 +3.1 +8.4 worst 8.4
+NEAR  CP renode   +8.2 -2.9 +0.7 -5.4 -0.7 +4.5 worst 8.2
+NEAR  CP unicorn  +6.0 -0.6 -3.9 -1.6 +6.3 +0.6 worst 6.3
+PLAIN N  qemu     +0.3 +9.8 -0.8 -0.3 +1.9 -0.3 worst 9.8
+PLAIN N  renode   +2.0 -5.5 -0.7 -1.8 +0.7 +3.7 worst 5.5
+PLAIN N  unicorn  -2.2 +1.8 +1.8 +4.4 -2.6 -1.8 worst 4.4
+PLAIN P  qemu     -0.7 +0.7 +0.7 -4.5 -1.7 +2.9 worst 4.5
+PLAIN P  renode   +0.8 +2.0 -1.9 -6.3 -0.8 +5.7 worst 6.3
+PLAIN P  unicorn  +0.5 +5.0 -0.5 -6.0 +1.9 -1.4 worst 6.0
+PLAIN CP qemu     -1.5 +0.8 -6.1 -0.8 +1.1 +6.1 worst 6.1
+PLAIN CP renode   +9.0 -1.0 +0.9 -2.0 -0.9 +7.7 worst 9.0
+PLAIN CP unicorn  +4.9 -0.3 -6.1 +0.3 +3.4 -3.2 worst 6.1
+
+median of the 12 cells' SD of the log ratios, %, and the pooled one without nsichneu
+NEAR  N   median 3.2, pooled without nsichneu 5.0
+NEAR  P   median 3.5, pooled without nsichneu 3.1
+NEAR  CP  median 6.8, pooled without nsichneu 7.9
+PLAIN N   median 3.6, pooled without nsichneu 5.1
+PLAIN P   median 5.4, pooled without nsichneu 5.7
+PLAIN CP  median 9.4, pooled without nsichneu 9.3
+
+post hoc: each run's time over its (condition, name, benchmark) median; by CPU share and by sibling share; n, median, max
+N  cpu_share     0-0.95: 0  | 0.95-0.98: 0  | 0.98-2: 168 1.000 max 1.53
+N  sibling_busy  -1-0.05: 102 0.996 max 1.32 | 0.05-0.15: 57 1.005 max 1.13 | 0.15-2: 9 1.072 max 1.53
+P  cpu_share     0-0.95: 28 1.100 max 1.27 | 0.95-0.98: 37 1.002 max 1.06 | 0.98-2: 103 0.993 max 1.16
+P  sibling_busy  -1-0.05: 141 0.997 max 1.16 | 0.05-0.15: 20 1.090 max 1.18 | 0.15-2: 7 1.183 max 1.27
+CP cpu_share     0-0.95: 65 1.078 max 1.29 | 0.95-0.98: 28 0.996 max 1.03 | 0.98-2: 75 0.971 max 1.17
+CP sibling_busy  -1-0.05: 106 0.975 max 1.17 | 0.05-0.15: 53 1.075 max 1.29 | 0.15-2: 9 1.169 max 1.24
+the ten slowest runs over their median:
+1.53 N qemu st round 1 slot 3: CPU share 1.00, sibling 0.68, others 1.5, clock median 4.07, temp 100/100
+1.32 N unicorn nsichneu round 3 slot 1: CPU share 0.99, sibling 0.01, others 1.3, clock median 4.57, temp 94/96
+1.29 CP unicorn nsichneu round 4 slot 5: CPU share 0.90, sibling 0.11, others 1.0, clock median 4.64, temp 73/84
+1.27 P sim st round 1 slot 0: CPU share 0.81, sibling 0.19, others 2.0, clock median 4.58, temp 100/100
+1.24 CP renode coremark round 0 slot 3: CPU share 0.81, sibling 0.18, others 1.6, clock median 4.31, temp 86/91
+1.24 P sim coremark round 4 slot 6: CPU share 0.81, sibling 0.18, others 1.6, clock median 4.47, temp 100/100
+1.21 CP qemu coremark round 5 slot 3: CPU share 0.81, sibling 0.18, others 1.1, clock median 4.54, temp 73/87
+1.20 N unicorn nsichneu round 2 slot 3: CPU share 0.99, sibling 0.00, others 1.1, clock median 4.50, temp 95/97
+1.19 CP sim st round 1 slot 2: CPU share 0.82, sibling 0.18, others 1.1, clock median 4.82, temp 73/78
+1.18 P sim aha-mont64 round 2 slot 2: CPU share 0.82, sibling 0.17, others 1.1, clock median 4.69, temp 97/94
+a wait at the cap, and the clock's median, in CP: 14

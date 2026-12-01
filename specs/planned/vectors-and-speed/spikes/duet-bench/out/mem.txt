@@ -1,0 +1,17 @@
+coremark    sim      tree 1 proc, VmHWM sum 3.8 MiB (main 3.8; anon 0.6, file 2.7, shm 0.5), VmSize 220, ru_maxrss 20.3; at first trigger 3.3
+coremark    qemu     tree 1 proc, VmHWM sum 59.0 MiB (main 59.0; anon 12.8, file 21.2, shm 0.0), VmSize 1375, ru_maxrss 59.0; at first trigger 59.1
+coremark    renode   tree 1 proc, VmHWM sum 282.7 MiB (main 282.7; anon 168.4, file 80.1, shm 34.2), VmSize 268325, ru_maxrss 283.0; at first trigger 281.1
+coremark    unicorn  tree 1 proc, VmHWM sum 5.2 MiB (main 5.2; anon 1.9, file 3.3, shm 0.0), VmSize 1043, ru_maxrss 20.6; at first trigger 4.9
+st          sim      tree 1 proc, VmHWM sum 3.3 MiB (main 3.3; anon 0.5, file 2.6, shm 0.2), VmSize 220, ru_maxrss 20.6; at first trigger 3.3
+st          qemu     tree 1 proc, VmHWM sum 58.7 MiB (main 58.7; anon 12.7, file 21.1, shm 0.0), VmSize 1375, ru_maxrss 58.7; at first trigger 33.8
+st          renode   tree 1 proc, VmHWM sum 282.8 MiB (main 282.8; anon 168.6, file 80.1, shm 34.2), VmSize 268325, ru_maxrss 283.2; at first trigger 281.6
+st          unicorn  tree 1 proc, VmHWM sum 4.8 MiB (main 4.8; anon 1.6, file 3.2, shm 0.0), VmSize 1043, ru_maxrss 20.6; at first trigger 4.8
+nsichneu    sim      tree 1 proc, VmHWM sum 4.0 MiB (main 4.0; anon 0.6, file 2.7, shm 0.7), VmSize 220, ru_maxrss 20.6; at first trigger 4.0
+nsichneu    qemu     tree 1 proc, VmHWM sum 58.6 MiB (main 58.6; anon 13.0, file 21.2, shm 0.0), VmSize 1375, ru_maxrss 58.6; at first trigger 34.2
+nsichneu    renode   tree 1 proc, VmHWM sum 280.3 MiB (main 280.3; anon 165.6, file 80.4, shm 34.2), VmSize 268325, ru_maxrss 280.5; at first trigger 277.5
+nsichneu    unicorn  tree 1 proc, VmHWM sum 6.7 MiB (main 6.7; anon 3.5, file 3.2, shm 0.0), VmSize 1043, ru_maxrss 20.6; at first trigger 6.7
+aha-mont64  sim      tree 1 proc, VmHWM sum 3.2 MiB (main 3.2; anon 0.4, file 2.7, shm 0.1), VmSize 220, ru_maxrss 20.6; at first trigger 3.2
+aha-mont64  qemu     tree 1 proc, VmHWM sum 60.4 MiB (main 60.4; anon 14.6, file 21.1, shm 0.0), VmSize 1375, ru_maxrss 60.4; at first trigger 35.6
+aha-mont64  renode   tree 1 proc, VmHWM sum 285.4 MiB (main 285.4; anon 170.7, file 80.5, shm 34.2), VmSize 268325, ru_maxrss 285.8; at first trigger 284.5
+aha-mont64  unicorn  tree 1 proc, VmHWM sum 4.7 MiB (main 4.7; anon 1.5, file 3.2, shm 0.0), VmSize 1043, ru_maxrss 20.6; at first trigger 4.7
+this Python's own peak, the floor of ru_maxrss: 20.88671875

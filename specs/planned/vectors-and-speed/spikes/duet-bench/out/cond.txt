@@ -1,0 +1,136 @@
+curve after one run: every 5 s [88.875, 76.5, 73.375, 71.75, 69.625, 68.5, 66.875, 66.125, 65.375, 66.0, 65.125, 65.0], seconds to 85/75/65 C: {'85': 1.0, '75': 9.0, '65': 41.01}
+curve after eight runs: every 5 s [86.25, 68.875, 66.125, 65.5, 65.25, 65.0, 64.375, 63.625, 62.875, 63.75, 63.0, 63.25], seconds to 85/75/65 C: {'85': 1.0, '75': 3.0, '65': 21.01}
+threshold 73 C
+runs 504, failed 0, blocks 72, whole blocks 72
+
+SD of the log ratio per method and condition, pooled over the 12 rival and benchmark cells (and per rival), %
+NEAR  N   pooled 6.74 (+-0.62); qemu 6.9, renode 3.7, unicorn 8.7
+NEAR  P   pooled 5.52 (+-0.50); qemu 4.7, renode 3.8, unicorn 7.4
+NEAR  CP  pooled 8.33 (+-0.76); qemu 6.9, renode 10.0, unicorn 7.8
+PLAIN N   pooled 6.19 (+-0.57); qemu 6.6, renode 5.1, unicorn 6.7
+PLAIN P   pooled 6.47 (+-0.59); qemu 5.1, renode 7.0, unicorn 7.1
+PLAIN CP  pooled 9.66 (+-0.88); qemu 6.8, renode 11.2, unicorn 10.4
+MEAN4 N   pooled 7.14 (+-0.65); qemu 7.5, renode 3.4, unicorn 9.2
+MEAN4 P   pooled 5.17 (+-0.47); qemu 4.4, renode 4.7, unicorn 6.3
+MEAN4 CP  pooled 8.49 (+-0.77); qemu 6.4, renode 9.8, unicorn 8.8
+
+ratio per cell: median (min..max), SD of the logs %, by method
+qemu    coremark    NEAR   N 1.869 (1.834..1.948) 2.0  P 1.878 (1.747..1.942) 3.6  CP 1.829 (1.719..2.221) 9.4
+qemu    coremark    PLAIN  N 1.871 (1.864..1.932) 1.3  P 1.885 (1.559..1.943) 8.2  CP 1.864 (1.635..2.216) 10.0
+qemu    coremark    MEAN4  N 1.865 (1.854..1.940) 1.7  P 1.870 (1.767..1.957) 3.9  CP 1.825 (1.719..2.192) 8.5
+qemu    st          NEAR   N 0.711 (0.685..0.959) 12.8  P 0.695 (0.679..0.707) 1.7  CP 0.700 (0.639..0.749) 5.8
+qemu    st          PLAIN  N 0.710 (0.678..0.938) 12.1  P 0.696 (0.677..0.713) 2.0  CP 0.698 (0.634..0.769) 6.3
+qemu    st          MEAN4  N 0.711 (0.686..0.996) 14.2  P 0.698 (0.662..0.710) 2.7  CP 0.718 (0.641..0.773) 7.0
+qemu    nsichneu    NEAR   N 4.216 (3.904..4.398) 4.0  P 4.555 (3.840..4.875) 8.3  CP 4.356 (4.038..4.597) 5.3
+qemu    nsichneu    PLAIN  N 4.284 (3.968..4.444) 4.3  P 4.568 (4.143..4.735) 5.2  CP 4.483 (4.118..4.624) 4.9
+qemu    nsichneu    MEAN4  N 4.197 (4.045..4.396) 2.8  P 4.519 (4.021..4.833) 6.7  CP 4.372 (4.142..4.562) 3.5
+qemu    aha-mont64  NEAR   N 0.311 (0.307..0.331) 2.9  P 0.302 (0.291..0.307) 1.8  CP 0.293 (0.272..0.327) 6.4
+qemu    aha-mont64  PLAIN  N 0.313 (0.304..0.333) 3.2  P 0.301 (0.298..0.318) 2.5  CP 0.288 (0.274..0.306) 4.6
+qemu    aha-mont64  MEAN4  N 0.312 (0.306..0.332) 3.0  P 0.305 (0.290..0.318) 3.1  CP 0.289 (0.265..0.315) 5.7
+renode  coremark    NEAR   N 7.070 (6.736..7.675) 4.4  P 7.215 (7.080..7.536) 2.4  CP 7.036 (6.509..9.439) 13.3
+renode  coremark    PLAIN  N 7.100 (6.848..7.729) 4.1  P 7.052 (6.046..7.579) 8.2  CP 7.258 (6.395..9.353) 12.7
+renode  coremark    MEAN4  N 7.077 (6.752..7.661) 4.1  P 7.134 (6.855..7.513) 4.0  CP 7.103 (6.664..9.418) 12.5
+renode  st          NEAR   N 3.433 (3.202..3.474) 3.0  P 3.509 (3.420..3.863) 4.4  CP 3.614 (3.219..3.655) 4.9
+renode  st          PLAIN  N 3.417 (2.992..3.474) 5.7  P 3.477 (3.307..3.852) 5.2  CP 3.614 (3.018..3.646) 8.0
+renode  st          MEAN4  N 3.437 (3.177..3.471) 3.4  P 3.427 (3.336..3.877) 5.6  CP 3.458 (3.218..3.651) 4.6
+renode  nsichneu    NEAR   N 14.375 (14.127..15.784) 4.9  P 15.569 (14.564..16.704) 4.6  CP 15.404 (13.705..17.682) 9.9
+renode  nsichneu    PLAIN  N 14.622 (13.337..16.053) 7.1  P 15.871 (14.357..16.472) 5.6  CP 15.949 (13.891..19.482) 12.5
+renode  nsichneu    MEAN4  N 14.324 (13.855..15.439) 4.1  P 15.820 (14.972..16.133) 3.1  CP 15.701 (14.142..18.697) 10.2
+renode  aha-mont64  NEAR   N 2.480 (2.416..2.503) 1.3  P 2.508 (2.407..2.674) 3.6  CP 2.460 (2.291..2.893) 9.9
+renode  aha-mont64  PLAIN  N 2.490 (2.401..2.503) 1.6  P 2.590 (2.193..2.716) 8.4  CP 2.438 (2.245..2.931) 10.8
+renode  aha-mont64  MEAN4  N 2.491 (2.406..2.497) 1.6  P 2.543 (2.337..2.691) 5.4  CP 2.457 (2.267..2.880) 10.2
+unicorn coremark    NEAR   N 6.731 (6.634..7.106) 2.7  P 6.710 (6.239..6.900) 3.5  CP 6.804 (6.630..7.114) 2.7
+unicorn coremark    PLAIN  N 6.757 (6.711..7.182) 2.9  P 6.678 (5.779..6.869) 6.5  CP 6.590 (6.075..7.730) 8.8
+unicorn coremark    MEAN4  N 6.744 (6.618..7.119) 3.1  P 6.702 (6.236..6.852) 3.5  CP 6.731 (6.494..7.111) 3.8
+unicorn st          NEAR   N 1.992 (1.940..2.117) 3.5  P 1.929 (1.779..1.955) 3.5  CP 1.941 (1.736..2.022) 6.5
+unicorn st          PLAIN  N 1.977 (1.934..2.058) 2.6  P 1.930 (1.865..1.954) 1.6  CP 1.927 (1.648..2.193) 11.0
+unicorn st          MEAN4  N 1.989 (1.937..2.134) 4.0  P 1.917 (1.872..1.959) 1.6  CP 1.995 (1.758..2.092) 7.4
+unicorn nsichneu    NEAR   N 3.788 (3.274..4.627) 16.6  P 4.237 (3.575..5.082) 13.8  CP 3.595 (3.013..4.172) 11.9
+unicorn nsichneu    PLAIN  N 3.800 (3.467..4.709) 12.7  P 4.010 (3.671..4.920) 12.1  CP 3.679 (2.931..4.176) 12.6
+unicorn nsichneu    MEAN4  N 3.823 (3.156..4.898) 17.6  P 4.122 (3.576..4.973) 11.8  CP 3.539 (2.948..4.222) 13.5
+unicorn aha-mont64  NEAR   N 0.771 (0.752..0.798) 2.2  P 0.749 (0.742..0.776) 2.0  CP 0.726 (0.666..0.807) 7.2
+unicorn aha-mont64  PLAIN  N 0.768 (0.754..0.800) 2.2  P 0.755 (0.729..0.776) 3.0  CP 0.713 (0.674..0.825) 8.6
+unicorn aha-mont64  MEAN4  N 0.770 (0.749..0.802) 2.4  P 0.756 (0.741..0.777) 2.0  CP 0.734 (0.673..0.811) 7.8
+
+A/A, the log ratio's root mean square about 0, %, and its 95th percentile and maximum (inner runs over their neighbours; last over first)
+inner      N   n=48 rms 3.48, median of the ratios 1.000, 95th 8.5, max 12.8; coremark 2.0, st 2.8, nsichneu 6.0, aha-mont64 0.9
+inner      P   n=48 rms 4.03, median of the ratios 0.997, 95th 7.6, max 10.8; coremark 3.9, st 4.4, nsichneu 4.2, aha-mont64 3.5
+inner      CP  n=48 rms 7.43, median of the ratios 1.000, 95th 14.3, max 19.1; coremark 6.0, st 10.7, nsichneu 4.7, aha-mont64 7.0
+last/first N   n=24 rms 3.97, median of the ratios 0.999, 95th 8.2, max 13.2; coremark 2.1, st 3.5, nsichneu 6.7, aha-mont64 1.0
+last/first P   n=24 rms 8.37, median of the ratios 0.999, 95th 16.7, max 21.0; coremark 9.5, st 9.0, nsichneu 7.5, aha-mont64 7.3
+last/first CP  n=24 rms 6.93, median of the ratios 1.008, 95th 17.2, max 19.6; coremark 5.8, st 7.1, nsichneu 9.4, aha-mont64 4.4
+
+halves (3 rounds against 3): % apart, mean and worst over the 12 cells, and the rivals' geomeans
+NEAR  N   mean 3.8 worst 28.2; geomeans apart qemu 1.1, renode 0.4, unicorn 7.9
+NEAR  P   mean 3.2 worst 15.6; geomeans apart qemu 0.7, renode 0.8, unicorn 3.1
+NEAR  CP  mean 6.2 worst 16.2; geomeans apart qemu 3.7, renode 2.0, unicorn 3.4
+PLAIN N   mean 3.5 worst 14.2; geomeans apart qemu 1.1, renode 2.6, unicorn 4.3
+PLAIN P   mean 3.5 worst 10.3; geomeans apart qemu 0.8, renode 0.7, unicorn 2.7
+PLAIN CP  mean 8.1 worst 19.5; geomeans apart qemu 3.2, renode 1.3, unicorn 3.1
+MEAN4 N   mean 3.9 worst 25.7; geomeans apart qemu 1.2, renode 0.8, unicorn 7.9
+MEAN4 P   mean 3.9 worst 9.3; geomeans apart qemu 0.3, renode 1.0, unicorn 2.2
+MEAN4 CP  mean 7.2 worst 18.3; geomeans apart qemu 1.7, renode 2.3, unicorn 4.0
+
+limits: for R rounds of the 6 (every subset of R, without replacement), a run's check passes if each cell's ratio spread (max/min - 1) and A/A stay under the limit; the limit that lets 95 % of the subsets pass, %, for one cell (pooled over cells) and for all 12 cells at once; the same for the inner A/A median over the R rounds
+NEAR  N   R=3 subsets 20: a cell 39.4, all 12 41.3, A/A median 2.5
+NEAR  N   R=6 subsets 1: a cell 41.3, all 12 41.3, A/A median 0.4
+NEAR  P   R=3 subsets 20: a cell 26.9, all 12 42.1, A/A median 3.8
+NEAR  P   R=6 subsets 1: a cell 42.1, all 12 42.1, A/A median 1.4
+NEAR  CP  R=3 subsets 20: a cell 37.0, all 12 45.0, A/A median 3.1
+NEAR  CP  R=6 subsets 1: a cell 45.0, all 12 45.0, A/A median 1.1
+PLAIN N   R=3 subsets 20: a cell 35.0, all 12 38.3, A/A median 2.5
+PLAIN N   R=6 subsets 1: a cell 38.3, all 12 38.3, A/A median 0.4
+PLAIN P   R=3 subsets 20: a cell 25.4, all 12 34.0, A/A median 3.8
+PLAIN P   R=6 subsets 1: a cell 34.0, all 12 34.0, A/A median 1.4
+PLAIN CP  R=3 subsets 20: a cell 38.7, all 12 46.3, A/A median 3.1
+PLAIN CP  R=6 subsets 1: a cell 46.3, all 12 46.3, A/A median 1.1
+
+rounds for the median of the per-round ratio to be within 2 % of its value, 95 % of the time (normal; an extrapolation from 6 rounds; pooled SD per rival)
+NEAR  N   qemu 74, renode 21, unicorn 116
+NEAR  P   qemu 34, renode 23, unicorn 85
+NEAR  CP  qemu 74, renode 154, unicorn 94
+PLAIN N   qemu 68, renode 40, unicorn 70
+PLAIN P   qemu 41, renode 76, unicorn 78
+PLAIN CP  qemu 72, renode 192, unicorn 167
+MEAN4 N   qemu 86, renode 19, unicorn 132
+MEAN4 P   qemu 30, renode 34, unicorn 61
+MEAN4 CP  qemu 64, renode 149, unicorn 121
+
+clock (GHz): median and minimum over the window's samples; over the runs; within a run (max - min) / median
+N  sim      median 4.67 (4.19..4.84), minimum 3.70 (0.54), within 23 %
+N  qemu     median 4.43 (4.07..4.62), minimum 4.16 (3.72), within 11 %
+N  renode   median 4.57 (4.14..4.67), minimum 3.88 (3.41), within 18 %
+N  unicorn  median 4.44 (4.07..4.59), minimum 4.16 (3.59), within 14 %
+P  sim      median 4.67 (4.46..4.91), minimum 3.73 (0.54), within 22 %
+P  qemu     median 4.44 (4.14..4.62), minimum 4.16 (3.30), within 10 %
+P  renode   median 4.57 (4.39..4.67), minimum 4.04 (0.54), within 15 %
+P  unicorn  median 4.42 (4.18..4.62), minimum 4.16 (1.30), within 12 %
+CP sim      median 4.72 (4.32..4.90), minimum 3.80 (2.06), within 21 %
+CP qemu     median 4.54 (4.14..4.64), minimum 4.26 (0.54), within 10 %
+CP renode   median 4.59 (4.31..4.67), minimum 4.19 (3.69), within 12 %
+CP unicorn  median 4.54 (4.42..4.69), minimum 4.02 (3.23), within 17 %
+
+condition: temperature before/at go/at end, wait, sibling and other busy, CPU share, seconds a run
+N   94/94/95 C, wait 0.0 s (max 0, capped 0 of 168), sibling 0.04 (max 0.73), others 1.16, CPU share 0.992 (min 0.98), mean 1.19 s a run
+P   94/94/95 C, wait 0.0 s (max 0, capped 0 of 168), sibling 0.01 (max 0.19), others 1.16, CPU share 0.984 (min 0.81), mean 1.21 s a run
+CP  73/73/83 C, wait 6.0 s (max 20, capped 14 of 168), sibling 0.02 (max 0.18), others 1.14, CPU share 0.976 (min 0.81), mean 9.13 s a run
+load1 0.6435546875 to 4.7958984375
+protected runs whose cgroup isn't a run-*.scope: 0
+
+for information: time per iteration (us), median by condition
+sim     coremark     N 105.7 (101.4..117.0)  P 106.5 (101.9..131.8)  CP 107.0 (101.1..121.4)
+sim     st           N 2646.5 (2543.3..3042.2)  P 2647.7 (2524.6..3362.4)  CP 2624.7 (2515.2..3133.2)
+sim     nsichneu     N 1599.5 (1468.9..1795.9)  P 1520.5 (1382.1..1687.5)  CP 1553.9 (1407.6..1833.2)
+sim     aha-mont64   N 2776.1 (2703.4..2835.5)  P 2780.3 (2578.6..3291.1)  CP 2808.2 (2643.2..3252.7)
+qemu    coremark     N 197.8 (191.3..221.2)  P 203.8 (191.8..213.2)  CP 194.9 (190.3..236.3)
+qemu    st           N 1860.4 (1808.4..2852.6)  P 1860.8 (1826.5..1925.9)  CP 1901.8 (1790.7..2087.4)
+qemu    nsichneu     N 6781.8 (6440.7..7150.2)  P 6792.7 (6312.3..7743.9)  CP 6777.5 (6309.2..7653.1)
+qemu    aha-mont64   N 866.2 (840.2..928.5)  P 834.7 (821.0..983.1)  CP 822.0 (793.1..927.4)
+renode  coremark     N 760.4 (720.8..813.5)  P 774.3 (761.5..796.0)  CP 782.1 (751.0..969.0)
+renode  st           N 9134.7 (8764.9..9279.3)  P 9399.5 (8892.4..10188.9)  CP 9352.1 (8896.6..10173.9)
+renode  nsichneu     N 23400.5 (22793.2..23977.4)  P 24283.5 (23274.2..24741.2)  CP 24324.4 (23365.2..28438.1)
+renode  aha-mont64   N 6902.2 (6630.1..6999.8)  P 7157.7 (7002.3..7536.1)  CP 7034.0 (6887.7..7906.0)
+unicorn coremark     N 716.9 (686.4..807.7)  P 724.4 (686.9..746.4)  CP 738.1 (685.3..800.2)
+unicorn st           N 5268.6 (5098.2..6113.1)  P 5141.8 (4946.5..5446.0)  CP 5311.0 (4859.9..5732.2)
+unicorn nsichneu     N 6107.2 (5123.4..8051.9)  P 6269.3 (5496.2..7263.9)  CP 5422.6 (5118.9..6977.7)
+unicorn aha-mont64   N 2145.4 (2039.7..2219.2)  P 2103.2 (2001.7..2398.0)  CP 2149.9 (1963.5..2234.6)
