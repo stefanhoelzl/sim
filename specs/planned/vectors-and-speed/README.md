@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
 Status: agreed by the human (2026-11-30); features 1 to 5, 8, 9, and 11 to 13 done, feature 6 in
-progress, feature 10 agreed; the human decides what changes from feature 5's report. Builds on
+progress, feature 10 ended after its spike; the human decides what changes from feature 5's report. Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -42,7 +42,7 @@ Done when:
 | 7 | Dropped: flags stored once before a conditional branch saves no executed instruction (each run takes one path, which stores once today too) | (the human, 2026-11-30) | dropped |
 | 8 | [Spike: the register options measured, in host instructions and cycles (`./x perf stat -e cycles:u`) on all 20 benchmarks, CoreMark and aha-mont64 in detail: today; R8 to R12 as memory operands in the emitters; one base pointer for state and context with `r15` mapping one more guest register](register-spike.md) | (the human, 2026-11-30) || done |
 | 9 | [Early exits by patching](early-exits.md): an exit stub per instruction boundary, a fit check of the budget at block entry, and a run stopping exactly at the boundary where its deadline falls | `A-exact-event-stops` || done |
-| 10 | [Spike: blocks across direct branches](longer-blocks.md) (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) | |
+| 10 | [Spike: blocks across direct branches](longer-blocks.md) (B and BL inlined, the likely direction of a conditional branch with a side exit), measured in instructions and cycles; the loop rule its main question | (the human, 2026-11-30) || done (measured, not built) |
 | 11 | [No dead `mov` before an access: the base register's copy that the address's `lea` overwrites (feature 5's report: 2.2 %, 7 % on nsichneu)](dead-mov.md) | (the human, 2026-11-30) | done |
 | 12 | [Compiling with reused buffers: the assembler's and the block's buffers kept between blocks and sized up front (feature 5's report: 47 % of compiling and dispatch in CoreMark's window is allocation, copying, and growth)](compile-buffers.md) | (the human, 2026-11-30) || done |
 | 13 | [The arena mapped twice, no `mprotect`](two-maps.md), before feature 9 | (the human, 2026-11-30) | done |
@@ -379,3 +379,4 @@ without the byte reads. Cycles: B and BL -0.54 %, conditionals too -2.31 % (nett
 - The spikes' cycle rounds (features 6, 9's comparison, 10) run without the calibrated idle clock and its clock check,
   with the check for other load and the A/A floor, once the other workspaces' heavy work ends; only `./x
   bench-reference` needs a quiet machine, at the milestone's end (the human, 2026-11-30, over the earlier line on a quiet time).
+- Feature 10 ends after its spike, measured and not built (the human, 2026-12-01).

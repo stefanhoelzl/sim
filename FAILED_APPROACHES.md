@@ -398,6 +398,13 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   patterns proven common, exact on a miss, with their own oracle (R18). Source: decisions.md:41-42, :63-67.
 - [jit-hot-path] **A per-access occupancy check for a rare condition** cost 24 Ir per action store (p4 +1.85 %):
   rare conditions go into the route's answer, at zero cost on the hit. Source: facts/lessons.md:162-164.
+- [jit] [jit-hot-path] **Blocks going on across direct branches** (the direct translator, rule d3: at most one other copy
+  of the target's code, cap 48; measured, not built). B and BL: cycles -0.5 %, no more than the floor of 0.5 %, and the CPU
+  time of one-window runs +3.9 %. Conditional branches in the static guess too: cycles -2.3 % for -3.7 % instructions of a
+  long run, nettle-sha256 +8.2 %, one-window runs +5.9 %, compiling +49 %, a stop every cycle up to +68 %. Without the
+  copy rule the generated code gains 6.0 % but compiles 155 % more. Measured on a base with the flags' failed store
+  forwardings (its cycles are about 1.7 times those of byte reads): look again after the memory-access milestone, not before. Source:
+  specs/planned/vectors-and-speed/spikes/longer-blocks.md, longer-blocks-bound.md; the human ended it, 2026-12-01.
 
 ## JIT: condition flags
 - [jit-hot-path] **N and Z in one slot** need a 64-bit word (N = Z = 1 is reachable through MSR, exception return,
