@@ -1,0 +1,645 @@
+diff --git a/crates/sim-isa-armv8m/src/descriptions/alu.rs b/crates/sim-isa-armv8m/src/descriptions/alu.rs
+index 00b7b2781..b1a815f89 100644
+--- a/crates/sim-isa-armv8m/src/descriptions/alu.rs
++++ b/crates/sim-isa-armv8m/src/descriptions/alu.rs
+@@ -11,7 +11,7 @@
+ use sim::__private::Assemble;
+ use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
+ 
+-use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, writes};
++use super::emit::{Operand, add, imm8, rrx_reads, sets_flags, shifted, writes};
+ use super::helpers::{decode_imm_shift, t32_expand_imm_c};
+ use super::{Carry, SRType, SetFlags};
+ use crate::translate::{
+@@ -167,9 +167,10 @@ fn value(x: &mut Emitter, second: Second, invert: bool) -> Operand {
+ }
+ 
+ /// The flag kind of a logic instruction with `second`, and where its code reads the carry bit when it stores it.
+-fn logic_kind(second: Second) -> (FlagKind, Option<(BitAt, i8)>) {
++fn logic_kind(second: Second, live: Flags) -> (FlagKind, Option<(BitAt, i8)>) {
+     let (carry, bit) = match second {
+         _ if second.keeps_carry() => (FlagCarry::Unchanged, None),
++        _ if !live.contains(Flags::C) => (FlagCarry::Dead, None),
+         Second::Imm { carry, .. } => (FlagCarry::Constant(carry == Carry::Set), None),
+         Second::Reg { m, t, n } => {
+             let at = match Emitter::mapped_reg(m) {
+@@ -197,11 +198,20 @@ fn store_carry(f: &mut FlagScope<'_, '_>, bit: Option<(BitAt, i8)>) {
+ fn logic_op(f: &mut FlagScope<'_, '_>, op: LogicOp, t: Rd, v: Operand) {
+     let t = t.id();
+     match (op, v) {
+-        (LogicOp::And | LogicOp::Bic, Operand::Imm(i)) => x86!(f; and Rd(t), i.cast_signed()),
++        (LogicOp::And | LogicOp::Bic, Operand::Imm(i)) => match i8::try_from(i.cast_signed()) {
++            Ok(i) => x86!(f; and Rd(t), BYTE i),
++            Err(_) => x86!(f; and Rd(t), i.cast_signed()),
++        },
+         (LogicOp::And | LogicOp::Bic, Operand::Reg(r)) => x86!(f; and Rd(t), Rd(r.id())),
+-        (LogicOp::Orr | LogicOp::Orn, Operand::Imm(i)) => x86!(f; or Rd(t), i.cast_signed()),
++        (LogicOp::Orr | LogicOp::Orn, Operand::Imm(i)) => match i8::try_from(i.cast_signed()) {
++            Ok(i) => x86!(f; or Rd(t), BYTE i),
++            Err(_) => x86!(f; or Rd(t), i.cast_signed()),
++        },
+         (LogicOp::Orr | LogicOp::Orn, Operand::Reg(r)) => x86!(f; or Rd(t), Rd(r.id())),
+-        (LogicOp::Eor, Operand::Imm(i)) => x86!(f; xor Rd(t), i.cast_signed()),
++        (LogicOp::Eor, Operand::Imm(i)) => match i8::try_from(i.cast_signed()) {
++            Ok(i) => x86!(f; xor Rd(t), BYTE i),
++            Err(_) => x86!(f; xor Rd(t), i.cast_signed()),
++        },
+         (LogicOp::Eor, Operand::Reg(r)) => x86!(f; xor Rd(t), Rd(r.id())),
+         (LogicOp::Mvn | LogicOp::Mov, _) => x86!(f; test Rd(t), Rd(t)),
+     }
+@@ -224,6 +234,23 @@ const fn reg_of(v: Operand) -> Option<Rd> {
+     }
+ }
+ 
++/// `R[d] = R[m]` shifted by `n`, 1 to 31, N, Z, and C written: x86's own shift writes SF, ZF, and the last bit out to CF.
++fn shift(x: &mut Emitter, d: RegNotPc, m: Reg, kind: SRType, n: u32) {
++    let carry = FlagCarry::FromHost;
++    let source = x.reg(m);
++    let t = x.target(d);
++    let (r, n) = (t.id(), imm8(n));
++    x.set_flags(FlagKind::Logic { carry }, |f| {
++        copy(f, t, Operand::Reg(source));
++        match kind {
++            SRType::Lsl => x86!(f; shl Rd(r), n),
++            SRType::Lsr => x86!(f; shr Rd(r), n),
++            _ => x86!(f; sar Rd(r), n),
++        }
++    });
++    x.write(d, t);
++}
++
+ /// `R[d] = R[n] op second`, the flags of a logic instruction written if `setflags` applies: N and Z of the result,
+ /// C the second operand's carry, V kept. Without `d`, TST or TEQ: only the flags. MVN and MOV have no `n`.
+ pub(crate) fn logic(
+@@ -237,6 +264,12 @@ pub(crate) fn logic(
+     if d.is_none() && !flags {
+         return;
+     }
++    if let (LogicOp::Mov, true, Some(d), Second::Reg { m, t, n }) = (op, flags, d, second)
++        && (1..32).contains(&n)
++        && matches!(t, SRType::Lsl | SRType::Lsr | SRType::Asr)
++    {
++        return shift(x, d, m, t, n);
++    }
+     let v = value(
+         x,
+         second,
+@@ -244,7 +277,7 @@ pub(crate) fn logic(
+     );
+     let first = n.map(|n| Operand::Reg(x.reg(n)));
+     let (kind, bit) = if flags {
+-        logic_kind(second)
++        logic_kind(second, x.flags_read())
+     } else {
+         (
+             FlagKind::Logic {
+@@ -314,7 +347,10 @@ fn arith_op(f: &mut FlagScope<'_, '_>, op: ArithOp, t: Rd, v: Operand) {
+     match (op, v) {
+         (ArithOp::Adc, Operand::Imm(i)) => x86!(f; adc Rd(t), i.cast_signed()),
+         (ArithOp::Adc, Operand::Reg(r)) => x86!(f; adc Rd(t), Rd(r.id())),
+-        (ArithOp::Sub | ArithOp::Rsb, Operand::Imm(i)) => x86!(f; sub Rd(t), i.cast_signed()),
++        (ArithOp::Sub | ArithOp::Rsb, Operand::Imm(i)) => match i8::try_from(i.cast_signed()) {
++            Ok(i) => x86!(f; sub Rd(t), BYTE i),
++            Err(_) => x86!(f; sub Rd(t), i.cast_signed()),
++        },
+         (ArithOp::Sub | ArithOp::Rsb, Operand::Reg(r)) => x86!(f; sub Rd(t), Rd(r.id())),
+         (ArithOp::Sbc, Operand::Imm(i)) => x86!(f; sbb Rd(t), i.cast_signed()),
+         (ArithOp::Sbc, Operand::Reg(r)) => x86!(f; sbb Rd(t), Rd(r.id())),
+@@ -350,7 +386,10 @@ pub(crate) fn arith(
+     if let (ArithOp::Sub, Operand::Imm(i), false) = (op, v, flags) {
+         let t = x.target(d);
+         let below = i.wrapping_neg().cast_signed();
+-        x86!(x; lea Rd(t.id()), [Rq(first.id()) + below]);
++        match i8::try_from(below) {
++            Ok(below) => x86!(x; lea Rd(t.id()), [BYTE Rq(first.id()) + below]),
++            Err(_) => x86!(x; lea Rd(t.id()), [Rq(first.id()) + below]),
++        }
+         return x.write(d, t);
+     }
+     let (start, subtrahend) = if op == ArithOp::Rsb {
+diff --git a/crates/sim-isa-armv8m/src/descriptions/data.rs b/crates/sim-isa-armv8m/src/descriptions/data.rs
+index 631a6d146..165fb39ee 100644
+--- a/crates/sim-isa-armv8m/src/descriptions/data.rs
++++ b/crates/sim-isa-armv8m/src/descriptions/data.rs
+@@ -217,7 +217,13 @@ impl CmpImm {
+         }
+         let n = x.reg(self.n.into());
+         let imm = self.imm32.cast_signed();
+-        x.set_flags(FlagKind::Sub, |f| x86!(f; cmp Rd(n.id()), imm));
++        x.set_flags(FlagKind::Sub, |f| match i8::try_from(imm) {
++            Ok(small) => {
++                let rex = 0x40 | (n.id() >> 3);
++                x86!(f; .bytes [rex, 0x83_u8, 0xF8 | (n.id() & 7), small.cast_unsigned()]);
++            }
++            Err(_) => x86!(f; cmp Rd(n.id()), imm),
++        });
+     }
+ 
+     fn effects(&self) -> Effects {
+diff --git a/crates/sim-isa-armv8m/src/descriptions/emit.rs b/crates/sim-isa-armv8m/src/descriptions/emit.rs
+index 43af9b876..0db8d896d 100644
+--- a/crates/sim-isa-armv8m/src/descriptions/emit.rs
++++ b/crates/sim-isa-armv8m/src/descriptions/emit.rs
+@@ -63,7 +63,10 @@ pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand,
+     let (to, from) = (sum.id(), first.id());
+     if !flags {
+         match operand {
+-            Operand::Imm(imm) => x86!(x; lea Rd(to), [Rq(from) + imm.cast_signed()]),
++            Operand::Imm(imm) => match i8::try_from(imm.cast_signed()) {
++                Ok(imm) => x86!(x; lea Rd(to), [BYTE Rq(from) + imm]),
++                Err(_) => x86!(x; lea Rd(to), [Rq(from) + imm.cast_signed()]),
++            },
+             Operand::Reg(other) => x86!(x; lea Rd(to), [Rq(from) + Rq(other.id())]),
+         }
+         return x.write(dest, sum);
+@@ -78,7 +81,10 @@ pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand,
+     }
+     match operand {
+         Operand::Imm(imm) => {
+-            x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(to), imm.cast_signed()));
++            x.set_flags(FlagKind::Add, |f| match i8::try_from(imm.cast_signed()) {
++                Ok(imm) => x86!(f; add Rd(to), BYTE imm),
++                Err(_) => x86!(f; add Rd(to), imm.cast_signed()),
++            });
+         }
+         Operand::Reg(other) => {
+             x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(to), Rd(other.id())));
+@@ -104,6 +110,19 @@ pub(crate) fn shifted(x: &mut Emitter, source: Reg, kind: SRType, amount: u32) -
+             x86!(x; mov Rd(out.id()), 0);
+             out
+         }
++        (SRType::Lsl | SRType::Lsr | SRType::Asr, 1..32) if x.host_flags_free() => {
++            let out = x.scratch();
++            let (to, from, n) = (out.id(), value.id(), imm8(amount));
++            x.clobbers_flags(|f| {
++                x86!(f; mov Rd(to), Rd(from));
++                match kind {
++                    SRType::Lsl => x86!(f; shl Rd(to), n),
++                    SRType::Lsr => x86!(f; shr Rd(to), n),
++                    _ => x86!(f; sar Rd(to), n),
++                }
++            });
++            out
++        }
+         (SRType::Lsl | SRType::Lsr | SRType::Asr, _) => {
+             let out = x.scratch();
+             let (to, from) = (out.id(), value.id());
+diff --git a/crates/sim-isa-armv8m/src/descriptions/multiply.rs b/crates/sim-isa-armv8m/src/descriptions/multiply.rs
+index c85a73906..ef9d27882 100644
+--- a/crates/sim-isa-armv8m/src/descriptions/multiply.rs
++++ b/crates/sim-isa-armv8m/src/descriptions/multiply.rs
+@@ -27,6 +27,14 @@ fn accumulating(
+ 
+ /// `R[n] * R[m]`, the low word, in a scratch register: `mulx` of edx.
+ fn product(x: &mut Emitter, n: RegNotPc, m: RegNotPc) -> Rd {
++    if x.host_flags_free() {
++        let lo = x.scratch();
++        x.read_into(n.into(), lo);
++        let m = x.reg(m.into());
++        x.clobbers_flags(|f| x86!(f; imul Rd(lo.id()), Rd(m.id())));
++        x.free(m);
++        return lo;
++    }
+     let dx = x.rdx();
+     x.read_into(n.into(), dx);
+     let m = x.reg(m.into());
+diff --git a/crates/sim-isa-armv8m/src/translate/emitter.rs b/crates/sim-isa-armv8m/src/translate/emitter.rs
+index c4a6759f6..e0e7438cb 100644
+--- a/crates/sim-isa-armv8m/src/translate/emitter.rs
++++ b/crates/sim-isa-armv8m/src/translate/emitter.rs
+@@ -108,6 +108,8 @@ pub(crate) struct Emitter<'o> {
+     /// The ITSTATE of the instruction being written.
+     pub(super) itstate: ItState,
+     pub(super) site: Site,
++    /// The flags the instruction being written or a later one reads: the code may drop the others.
++    pub(super) keep: Flags,
+     /// The scratch registers in use, a bit each.
+     scratch: u8,
+     /// Whether every path of the code so far has left the block.
+@@ -151,6 +153,7 @@ impl<'o> Emitter<'o> {
+             it_word: Some(itstate),
+             itstate: ItState::new(itstate),
+             site: Site::default(),
++            keep: Flags::ALL,
+             scratch: 0,
+             ended: false,
+             observed: Effects::default(),
+@@ -176,6 +179,16 @@ impl<'o> Emitter<'o> {
+         self.out.boundary(pc, cycles, word, span);
+     }
+ 
++    /// Sets the flags the instruction written next or a later one reads.
++    pub(super) const fn keep(&mut self, keep: Flags) {
++        self.keep = keep;
++    }
++
++    /// Whether the code dropped a flag: no boundary's state holds it.
++    pub(super) fn dropped(&self) -> bool {
++        self.flags.dropped()
++    }
++
+     /// Writes `instance` at `site`: the condition test of an IT block, its code, and ITSTATE after it.
+     pub(crate) fn instruction(&mut self, instance: &Instance, site: &Site) {
+         self.begin(site);
+@@ -371,7 +384,10 @@ impl<'o> Emitter<'o> {
+                     asm!(self; mov Rd(r), Rd(b));
+                 }
+             }
+-            Offset::Imm(offset) => asm!(self; lea Rd(r), [Rq(b) + offset]),
++            Offset::Imm(offset) => match i8::try_from(offset) {
++                Ok(offset) => asm!(self; lea Rd(r), [BYTE Rq(b) + offset]),
++                Err(_) => asm!(self; lea Rd(r), [Rq(b) + offset]),
++            },
+             Offset::Index(index, shift) => {
+                 let i = index.id();
+                 match shift {
+@@ -407,8 +423,8 @@ impl<'o> Emitter<'o> {
+                 asm!(self; mov Rd(into.id()), pc);
+             }
+             None => {
+-                let at = super::reg_field(n);
+-                asm!(self; mov Rd(into.id()), DWORD [r14 + at]);
++                let at = super::reg_field(n) as i8;
++                asm!(self; mov Rd(into.id()), DWORD [BYTE r14 + at]);
+             }
+         }
+     }
+@@ -434,8 +450,8 @@ impl<'o> Emitter<'o> {
+             Some(host) if Rd(host) == value => {}
+             Some(host) => asm!(self; mov Rd(host.id()), Rd(value.id())),
+             None => {
+-                let at = super::reg_field(n);
+-                asm!(self; mov DWORD [r14 + at], Rd(value.id()));
++                let at = super::reg_field(n) as i8;
++                asm!(self; mov DWORD [BYTE r14 + at], Rd(value.id()));
+             }
+         }
+     }
+diff --git a/crates/sim-isa-armv8m/src/translate/flag_word.rs b/crates/sim-isa-armv8m/src/translate/flag_word.rs
+index c6e5a5c05..2ca67d83d 100644
+--- a/crates/sim-isa-armv8m/src/translate/flag_word.rs
++++ b/crates/sim-isa-armv8m/src/translate/flag_word.rs
+@@ -46,49 +46,49 @@ impl FlagWord {
+ 
+     /// Stores the host flag `flag`.
+     pub(crate) fn store_host(self, x: &mut impl Assemble, flag: HostFlag) {
+-        let at = self.0;
++        let at = self.0 as i8;
+         match flag {
+-            HostFlag::Sign => x86!(x; sets BYTE [r14 + at]),
+-            HostFlag::Zero => x86!(x; setz BYTE [r14 + at]),
+-            HostFlag::Carry => x86!(x; setc BYTE [r14 + at]),
+-            HostFlag::NotCarry => x86!(x; setnc BYTE [r14 + at]),
+-            HostFlag::Overflow => x86!(x; seto BYTE [r14 + at]),
++            HostFlag::Sign => x86!(x; sets BYTE [BYTE r14 + at]),
++            HostFlag::Zero => x86!(x; setz BYTE [BYTE r14 + at]),
++            HostFlag::Carry => x86!(x; setc BYTE [BYTE r14 + at]),
++            HostFlag::NotCarry => x86!(x; setnc BYTE [BYTE r14 + at]),
++            HostFlag::Overflow => x86!(x; seto BYTE [BYTE r14 + at]),
+         }
+     }
+ 
+     /// Stores the constant `value`.
+     pub(crate) fn store_constant(self, x: &mut impl Assemble, value: i8) {
+-        let at = self.0;
+-        x86!(x; mov BYTE [r14 + at], value);
++        let at = self.0 as i8;
++        x86!(x; mov BYTE [BYTE r14 + at], value);
+     }
+ 
+     /// Stores the low byte of `value`.
+     pub(crate) fn store_low(self, x: &mut impl Assemble, value: Rd) {
+-        let at = self.0;
+-        x86!(x; mov BYTE [r14 + at], Rb(value.id()));
++        let at = self.0 as i8;
++        x86!(x; mov BYTE [BYTE r14 + at], Rb(value.id()));
+     }
+ 
+     /// Loads the word's value into `into`.
+     pub(crate) fn load(self, x: &mut impl Assemble, into: Rd) {
+-        let at = self.0;
+-        x86!(x; movzx Rd(into.id()), BYTE [r14 + at]);
++        let at = self.0 as i8;
++        x86!(x; movzx Rd(into.id()), BYTE [BYTE r14 + at]);
+     }
+ 
+     /// Compares the word with `value`: with 1, CF is NOT the flag.
+     pub(super) fn compare(self, f: &mut FlagScope<'_, '_>, value: i8) {
+-        let at = self.0;
+-        x86!(f; cmp BYTE [r14 + at], value);
++        let at = self.0 as i8;
++        x86!(f; cmp BYTE [BYTE r14 + at], value);
+     }
+ 
+     /// `al` XOR the word into `al`.
+     pub(super) fn xor_into_al(self, f: &mut FlagScope<'_, '_>) {
+-        let at = self.0;
+-        x86!(f; xor al, BYTE [r14 + at]);
++        let at = self.0 as i8;
++        x86!(f; xor al, BYTE [BYTE r14 + at]);
+     }
+ 
+     /// `al` OR the word into `al`.
+     pub(super) fn or_into_al(self, f: &mut FlagScope<'_, '_>) {
+-        let at = self.0;
+-        x86!(f; or al, BYTE [r14 + at]);
++        let at = self.0 as i8;
++        x86!(f; or al, BYTE [BYTE r14 + at]);
+     }
+ }
+diff --git a/crates/sim-isa-armv8m/src/translate/flags.rs b/crates/sim-isa-armv8m/src/translate/flags.rs
+index 118087682..ca958a08e 100644
+--- a/crates/sim-isa-armv8m/src/translate/flags.rs
++++ b/crates/sim-isa-armv8m/src/translate/flags.rs
+@@ -24,6 +24,8 @@ enum Loc {
+     Both,
+     /// A constant, in neither.
+     Const(bool),
++    /// Nowhere: no later instruction reads it before one writes it.
++    Dropped,
+ }
+ 
+ /// The bit of a boundary's word that says whether CF holds NOT C, above the places.
+@@ -42,7 +44,7 @@ impl Tracker {
+     pub(super) fn word(self) -> u32 {
+         let places = self.loc.iter().rev().fold(0, |word, loc| {
+             let place = match loc {
+-                Loc::Mem | Loc::Both => 0,
++                Loc::Mem | Loc::Both | Loc::Dropped => 0,
+                 Loc::Host => 1,
+                 Loc::Const(value) => 2 + u32::from(*value),
+             };
+@@ -70,7 +72,7 @@ impl Tracker {
+         let fields = [&mut state.n, &mut state.z, &mut state.c, &mut state.v];
+         for ((field, loc), host) in fields.into_iter().zip(self.loc).zip(host) {
+             match loc {
+-                Loc::Mem | Loc::Both => {}
++                Loc::Mem | Loc::Both | Loc::Dropped => {}
+                 Loc::Host => *field = u32::from(host),
+                 Loc::Const(value) => *field = u32::from(value),
+             }
+@@ -87,20 +89,28 @@ impl Tracker {
+             .zip(flags)
+             .all(|(loc, flag)| match loc {
+                 Loc::Const(value) => flag == value,
+-                Loc::Mem | Loc::Host | Loc::Both => true,
++                Loc::Mem | Loc::Host | Loc::Both | Loc::Dropped => true,
+             });
+         let [n, z, c, v] = flags;
+         holds.then(|| HostFlags::of([c != self.inverted, z, n, v]))
+     }
+ 
+-    /// After an instruction that changes EFLAGS: what was there is gone, the state words hold it.
++    /// After an instruction that changes EFLAGS: what was there is gone. The state words hold what was in both; a flag
++    /// in EFLAGS alone is dropped, which the emitter lets happen only to one no later instruction reads.
+     pub(super) fn forget_host(&mut self) {
+         for loc in &mut self.loc {
+-            if matches!(loc, Loc::Host | Loc::Both) {
+-                *loc = Loc::Mem;
++            match loc {
++                Loc::Both => *loc = Loc::Mem,
++                Loc::Host => *loc = Loc::Dropped,
++                _ => {}
+             }
+         }
+     }
++
++    /// Whether a flag is nowhere.
++    pub(super) fn dropped(self) -> bool {
++        self.loc.contains(&Loc::Dropped)
++    }
+ }
+ 
+ /// Where a logic instruction's carry comes from.
+@@ -110,6 +120,8 @@ pub(crate) enum Carry {
+     Unchanged,
+     /// CF of the flag setter's code.
+     FromHost,
++    /// The instruction writes it, and no later one reads it: no code.
++    Dead,
+     /// A constant: the carry of a modified immediate [DDI0553 rB.z §E2.1.399 p.2078].
+     Constant(bool),
+     /// The flag setter's code stores it in its state word (`setc`): the carry of a shifted operand, which the
+@@ -203,7 +215,7 @@ impl Emitter<'_> {
+             (Loc::Host, 2, false) => word.store_host(self, HostFlag::Carry),
+             (Loc::Host, _, _) => word.store_host(self, HostFlag::Overflow),
+             (Loc::Const(b), _, _) => word.store_constant(self, i8::from(b)),
+-            (Loc::Mem | Loc::Both, _, _) => return,
++            (Loc::Mem | Loc::Both | Loc::Dropped, _, _) => return,
+         }
+         self.flags.loc[i] = match self.flags.loc[i] {
+             Loc::Host => Loc::Both,
+@@ -231,13 +243,27 @@ impl Emitter<'_> {
+         self.flags = Tracker::default();
+     }
+ 
+-    /// Before the emitter's own code that changes EFLAGS: the flags only there go to their words.
+-    pub(super) fn clobber(&mut self) {
+-        for i in 0..4 {
+-            if self.flags.loc[i] == Loc::Host {
++    /// The flags only in EFLAGS that the instruction or a later one reads, into their words.
++    fn store_needed(&mut self) {
++        let keep = self.keep;
++        for (i, flag) in Flags::EACH.into_iter().enumerate() {
++            if self.flags.loc[i] == Loc::Host && keep.contains(flag) {
+                 self.store_flag(i);
+             }
+         }
++    }
++
++    /// Whether code may change EFLAGS without a store: no flag only there is read by the instruction or a later one.
++    pub(crate) fn host_flags_free(&self) -> bool {
++        Flags::EACH
++            .into_iter()
++            .zip(self.flags.loc)
++            .all(|(flag, loc)| loc != Loc::Host || !self.keep.contains(flag))
++    }
++
++    /// Before the emitter's own code that changes EFLAGS: the flags only there that are read later go to their words.
++    pub(super) fn clobber(&mut self) {
++        self.store_needed();
+         self.flags.forget_host();
+     }
+ 
+@@ -268,8 +294,9 @@ impl Emitter<'_> {
+         inverted: bool,
+         f: impl FnOnce(&mut FlagScope<'_, '_>),
+     ) {
+-        self.clobber();
++        self.store_needed();
+         self.carry_in(inverted);
++        self.flags.forget_host();
+         f(&mut FlagScope(self));
+     }
+ 
+@@ -279,7 +306,7 @@ impl Emitter<'_> {
+         match self.flags.loc[2] {
+             Loc::Host | Loc::Both if self.flags.inverted == inverted => {}
+             Loc::Host | Loc::Both => asm!(self; cmc),
+-            Loc::Mem => {
++            Loc::Mem | Loc::Dropped => {
+                 FlagWord::C.compare(&mut FlagScope(self), 1);
+                 if !inverted {
+                     asm!(self; cmc);
+@@ -308,7 +335,10 @@ impl Emitter<'_> {
+         let written = kind.written();
+         self.note_writes(written);
+         for (i, flag) in Flags::EACH.into_iter().enumerate() {
+-            if !written.contains(flag) && self.flags.loc[i] == Loc::Host {
++            if !written.contains(flag)
++                && self.flags.loc[i] == Loc::Host
++                && self.keep.contains(flag)
++            {
+                 self.store_flag(i);
+             }
+         }
+@@ -320,8 +350,10 @@ impl Emitter<'_> {
+         for (i, flag) in Flags::EACH.into_iter().enumerate() {
+             if written.contains(flag) {
+                 self.flags.loc[i] = Loc::Host;
+-            } else if matches!(self.flags.loc[i], Loc::Host | Loc::Both) {
++            } else if self.flags.loc[i] == Loc::Both {
+                 self.flags.loc[i] = Loc::Mem;
++            } else if self.flags.loc[i] == Loc::Host {
++                self.flags.loc[i] = Loc::Dropped;
+             }
+         }
+         match kind {
+@@ -331,6 +363,7 @@ impl Emitter<'_> {
+             FlagKind::Logic {
+                 carry: Carry::Stored,
+             } => self.flags.loc[2] = Loc::Mem,
++            FlagKind::Logic { carry: Carry::Dead } => self.flags.loc[2] = Loc::Dropped,
+             _ if written.contains(Flags::C) => {
+                 self.flags.inverted = matches!(kind, FlagKind::Sub | FlagKind::SubCarryIn);
+             }
+@@ -352,7 +385,7 @@ impl Emitter<'_> {
+             (Loc::Host, true) => asm!(self; setnc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
+             (Loc::Host, false) => asm!(self; setc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
+             (Loc::Const(b), _) => asm!(self; mov Rd(s.id()), i32::from(b)),
+-            (Loc::Mem | Loc::Both, _) => FlagWord::C.load(self, s),
++            (Loc::Mem | Loc::Both | Loc::Dropped, _) => FlagWord::C.load(self, s),
+         }
+     }
+ 
+diff --git a/crates/sim-isa-armv8m/src/translate/memory.rs b/crates/sim-isa-armv8m/src/translate/memory.rs
+index 87320efcf..b986cab38 100644
+--- a/crates/sim-isa-armv8m/src/translate/memory.rs
++++ b/crates/sim-isa-armv8m/src/translate/memory.rs
+@@ -139,8 +139,8 @@ impl Emitter<'_> {
+         self.check_alignment(width, align, slow);
+         if let Some(ram) = self.region(Access::ReadWrite) {
+             self.check(ram, width, cold);
+-            let host = ram.host;
+-            asm!(self; mov rdx, QWORD [r15 + host]);
++            let host = ram.host as i8;
++            asm!(self; mov rdx, QWORD [BYTE r15 + host]);
+             self.read_host(width, extend);
+         } else {
+             asm!(self; jmp =>cold);
+@@ -193,8 +193,8 @@ impl Emitter<'_> {
+         self.check_alignment(width, align, cold);
+         if let Some(ram) = self.region(Access::ReadWrite) {
+             self.check(ram, width, cold);
+-            let host = ram.host;
+-            asm!(self; mov rax, QWORD [r15 + host]);
++            let host = ram.host as i8;
++            asm!(self; mov rax, QWORD [BYTE r15 + host]);
+             match width {
+                 Width::W8 => asm!(self; mov BYTE [rax + rcx], dl),
+                 Width::W16 => asm!(self; mov WORD [rax + rcx], dx),
+@@ -300,8 +300,8 @@ impl Emitter<'_> {
+                 asm!(self; =>cold);
+                 if let Some(flash) = self.region(Access::ReadOnly) {
+                     self.check(flash, width, slow);
+-                    let host = flash.host;
+-                    asm!(self; mov rdx, QWORD [r15 + host]);
++                    let host = flash.host as i8;
++                    asm!(self; mov rdx, QWORD [BYTE r15 + host]);
+                     self.read_host(width, extend);
+                     asm!(self; jmp =>back);
+                 }
+diff --git a/crates/sim-isa-armv8m/src/translate/mod.rs b/crates/sim-isa-armv8m/src/translate/mod.rs
+index 8ff669776..7edcff968 100644
+--- a/crates/sim-isa-armv8m/src/translate/mod.rs
++++ b/crates/sim-isa-armv8m/src/translate/mod.rs
+@@ -324,7 +324,7 @@ impl Armv8m {
+             }
+             write(&mut x, item, &item.site(cycles, &site));
+             cycles = cycles.saturating_add(item.cost);
+-            stale = stale.after(item);
++            stale = stale.after(item, x.dropped());
+         }
+         x.end(next, cycles);
+         x.into_out();
+@@ -425,6 +425,15 @@ impl Item {
+         cycles.saturating_add(most)
+     }
+ 
++    /// The flags it or a later instruction reads, every one in an IT block: the code may drop the others.
++    fn keep(&self) -> Flags {
++        if self.itstate.in_block() {
++            Flags::ALL
++        } else {
++            self.live.or(self.effects.reads)
++        }
++    }
++
+     /// The flags it writes.
+     fn written(&self) -> Flags {
+         match (self.plan, self.effects.writes.1) {
+@@ -445,14 +454,14 @@ struct Stale {
+ 
+ impl Stale {
+     /// At the boundary after `item`: the flags it writes, if no flag is read after it, else without them.
+-    fn after(self, item: &Item) -> Self {
++    fn after(self, item: &Item, dropped: bool) -> Self {
+         let written = item.written();
+         let flags = if item.live == Flags::NONE {
+             self.flags | written
+         } else {
+             self.flags & !written
+         };
+-        let span = if flags == Flags::NONE {
++        let span = if flags == Flags::NONE && !dropped {
+             0
+         } else {
+             self.span + 1
+@@ -496,6 +505,7 @@ fn max(items: &Items, site: &Site) -> u32 {
+ 
+ /// Writes `item` at `site`.
+ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
++    x.keep(item.keep());
+     match &item.plan {
+         Plan::Emit(instance) => x.instruction(instance, site),
+         Plan::Resolved(resolution) => x.resolved(*resolution, site),
+diff --git a/crates/sim/src/exec/block.rs b/crates/sim/src/exec/block.rs
+index 2332a5733..676adf260 100644
+--- a/crates/sim/src/exec/block.rs
++++ b/crates/sim/src/exec/block.rs
+@@ -604,7 +604,11 @@ impl BlockOut {
+         self.max = max;
+         let (start, partial) = (self.asm.new_dynamic_label(), self.asm.new_dynamic_label());
+         let (budget, cycles) = (self.layout.budget, max.get().cast_signed());
+-        x64!(self.asm ; =>start ; sub QWORD [r15 + budget], cycles ; js =>partial);
++        let at = budget as i8;
++        match i8::try_from(cycles) {
++            Ok(small) => x64!(self.asm ; =>start ; .bytes [0x49_u8, 0x83, 0x6F, at.cast_unsigned(), small.cast_unsigned()] ; js =>partial),
++            Err(_) => x64!(self.asm ; =>start ; sub QWORD [BYTE r15 + at], DWORD cycles ; js =>partial),
++        }
+         self.entry = self.offset();
+         self.cold.push(Cold::Partial(partial, pc, start));
+     }
+@@ -623,7 +627,11 @@ impl BlockOut {
+             .expect("an exit costs at most the block's max");
+         if back > 0 {
+             let budget = self.layout.budget;
+-            x64!(self.asm ; add QWORD [r15 + budget], back.cast_signed());
++            let at = budget as i8;
++            match i8::try_from(back.cast_signed()) {
++                Ok(small) => x64!(self.asm ; .bytes [0x49_u8, 0x83, 0x47, at.cast_unsigned(), small.cast_unsigned()]),
++                Err(_) => x64!(self.asm ; add QWORD [BYTE r15 + at], DWORD back.cast_signed()),
++            }
+         }
+     }
+ 

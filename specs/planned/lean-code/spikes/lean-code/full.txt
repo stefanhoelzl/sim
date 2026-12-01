@@ -1,0 +1,21 @@
+coremark           1270M ipc 3.47 | p1 cyc   -2.6% ins   -1.9% | p2 cyc   -0.4% ins   -1.9% | p4 cyc   -1.8% ins   -2.0% smt 8%
+aha-mont64         3023M ipc 2.70 | p1 cyc  -29.4% ins  -16.9% | p2 cyc  -27.5% ins  -16.8% | p4 cyc  -27.9% ins  -16.9% smt 7%
+crc32              2314M ipc 4.46 | p1 cyc   +0.2% ins   -4.0% | p2 cyc   +0.5% ins   -4.0% | p4 cyc   +3.6% ins   -5.0% smt 7%
+cubic              3522M ipc 3.12 | p1 cyc   -5.0% ins   -3.7% | p2 cyc   -8.9% ins   -3.9% | p4 cyc  -10.7% ins   -3.7% smt 23%
+edn                2597M ipc 4.20 | p1 cyc   +0.1% ins   -0.0% | p2 cyc   -0.2% ins   -0.0% | p4 cyc   -1.9% ins   -0.9% smt 1%
+huffbench          2226M ipc 3.38 | p1 cyc   -0.8% ins   -0.5% | p2 cyc   -0.9% ins   -0.5% | p4 cyc   -0.9% ins   -0.6% smt 1%
+matmult-int        2958M ipc 3.95 | p1 cyc   +0.1% ins   +0.0% | p2 cyc   +0.2% ins   +0.0% | p4 cyc   -7.1% ins   -1.9% smt 1%
+minver             2614M ipc 3.73 | p1 cyc   +0.9% ins   -3.0% | p2 cyc   -1.3% ins   -3.1% | p4 cyc   -3.8% ins   -3.1% smt 8%
+nbody              2020M ipc 3.46 | p1 cyc   -5.3% ins   -4.4% | p2 cyc   -9.1% ins   -4.2% | p4 cyc   -8.4% ins   -4.1% smt 9%
+nettle-aes         2133M ipc 4.43 | p1 cyc   +0.4% ins   -1.0% | p2 cyc   -1.5% ins   -0.8% | p4 cyc   +1.5% ins   -1.0% smt 6%
+nettle-sha256      1969M ipc 3.48 | p1 cyc   +0.9% ins   -0.4% | p2 cyc   -9.1% ins   -0.5% | p4 cyc  -11.7% ins   -0.6% smt 21%
+nsichneu           4157M ipc 2.30 | p1 cyc   +4.5% ins   +0.2% | p2 cyc  -13.1% ins   -0.1% | p4 cyc  -12.1% ins   +0.1% smt 35%
+picojpeg           2514M ipc 4.04 | p1 cyc   -1.0% ins   -1.0% | p2 cyc   -3.5% ins   -1.1% | p4 cyc   -2.9% ins   -1.0% smt 7%
+qrduino            2149M ipc 3.86 | p1 cyc   -0.9% ins   -1.7% | p2 cyc   -0.6% ins   -1.6% | p4 cyc   -1.3% ins   -1.7% smt 5%
+sglib-combined     2364M ipc 3.70 | p1 cyc   -1.8% ins   -0.2% | p2 cyc   -2.8% ins   -0.3% | p4 cyc   -1.2% ins   -0.1% smt 6%
+slre               2561M ipc 3.37 | p1 cyc   -3.2% ins   -0.3% | p2 cyc   -2.6% ins   -0.3% | p4 cyc   -3.0% ins   -0.4% smt 9%
+st                 2679M ipc 3.46 | p1 cyc  -10.4% ins   -5.7% | p2 cyc  -11.3% ins   -5.6% | p4 cyc  -12.9% ins   -5.7% smt 7%
+statemate          1419M ipc 4.17 | p1 cyc   +1.1% ins   -0.1% | p2 cyc   -4.6% ins   -0.1% | p4 cyc   -2.6% ins   -0.0% smt 7%
+ud                 2270M ipc 4.05 | p1 cyc   +1.4% ins   -0.3% | p2 cyc   +0.4% ins   -0.3% | p4 cyc   -0.2% ins   -0.3% smt 5%
+wikisort           1847M ipc 3.54 | p1 cyc   -4.5% ins   -2.7% | p2 cyc   -6.8% ins   -2.9% | p4 cyc   -6.4% ins   -2.6% smt 9%
+all | p1 cyc  -3.00% ins  -2.33% | p2 cyc  -5.85% ins  -2.35% | p4 cyc  -6.42% ins  -2.59%
