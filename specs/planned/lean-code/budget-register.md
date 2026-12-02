@@ -1,6 +1,6 @@
 # Feature 4: the budget in r15, the context through rsp
 
-Status: the design read's twelve findings folded in; three questions wait for the human. Milestone: [lean-code](README.md). The human chose variant 6 of the budget spike
+Status: agreed by the human (2026-12-02), the design read's twelve findings folded in, its questions decided. Milestone: [lean-code](README.md). The human chose variant 6 of the budget spike
 (2026-12-02). Evidence: [spikes/budget.md](spikes/budget.md#variant-6), the study branch `study/budget-6` (25c4f9fa8,
 [budget/v6.patch](spikes/budget/v6.patch)), and its design read's nine findings, folded into
 [budget-spike.md](budget-spike.md#variants). FAILED_APPROACHES.md's entry on the budget in a host register (a Cranelift
@@ -23,7 +23,7 @@ As the spike's variant 6, with its study code as the starting point:
   this stack; an overflow kills the process with SIGSEGV (the human, 2026-12-02). `CodeStack` gives `context()` and
   `context_mut()`, no `Deref`; the guard is a fixed 64 KiB (no `sysconf`), and each mapping error is returned with its own
   name. The 2 MiB are checked against the stack's measured high-water mark across the tests and the 20 benchmarks
-  (question 3).
+  (decision 3).
 - **The depth has one owner, `BlockOut`, by structure:** `stage` returns a token that `unstage` consumes (no nesting, no
   `u8` overflow); `BlockOut` hands out cold labels that carry the depth they were made at, so the ISA records none by hand;
   every exit `BlockOut` writes (a fault, a chained jump, a raise) drops the known depth first, and no boundary lies inside
@@ -43,7 +43,7 @@ As the spike's variant 6, with its study code as the starting point:
   is at a place that depends on the depth, and the stage's words overlap the regions' offsets. `counts.py` takes `rsp` as
   the context's register, follows the depth through `lea rsp` and the pushes, and keeps the stage's words out of the
   context; its tests (test_counts.py) follow, `./x test-tools` passes, and `./x bench --write` writes the numbers
-  (question 2).
+  (decision 2).
 
 ## Public API
 None. Crate interfaces: `BlockOut` (`stage`, `unstage`, the depth's token and cold labels, `BUDGET`, `load_region`),
@@ -73,19 +73,19 @@ their rule.
 
 ## Risks
 - aha-mont64 was 8.4 % slower in the spike's quiet run (A/A +2.0 %), past the limit; variants 4 (+4.5 %) and 3 (+2.1 %) too.
-  It was a flagged row (the machine loaded). Question 1.
+  It was a flagged row (the machine loaded). Decision 1.
 - Code bytes +1.26 %; at the least, nettle-sha256's 64.5 bytes per boundary, near the 64 the boundary store reserves. A full
   store flushes the cache; the author reports the flushes.
 - Valgrind warns "client switching stacks?" at each entry and exit; `./x bench`'s counts must stay equal to the spike's.
 - The spike measured on a loaded machine; ten benchmarks' A/A was over 1 %. The author measures on the quietest time
   available and flags the rest.
 
-## Questions for the human
-1. aha-mont64: proposal: the author measures it first, alone, at the quietest time with 10 rounds and `perf` counters,
+## Decisions (the human, 2026-12-02)
+1. aha-mont64: the author measures it first, alone, at the quietest time with 10 rounds and `perf` counters,
    and finds the cause if it holds; the done limit stays, and the feature lands only with the human's decision on it.
-2. The speed check's counting (`counts.py`) changes with the context's register: proposal: in this feature's commit,
+2. The speed check's counting (`counts.py`) changes with the context's register, in this feature's commit,
    since the gate fails without it (principle "tooling follows the product").
-3. The code's stack: proposal: 2 MiB is accepted if the measured high-water mark is under a quarter of it; else the
+3. The code's stack: 2 MiB is accepted if the measured high-water mark is under a quarter of it; else the
    author reports the depth and the human sizes it.
 
 ## Order
