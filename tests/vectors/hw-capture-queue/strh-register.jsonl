@@ -1,0 +1,2 @@
+{"class":"STRH (register)","encoding":"T2","file":"disagreements/strh-register-T2-1.json","id":"strh-register-T2-1","insn":"f82f e03c","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"STRH (register)","encoding":"T2","file":"disagreements/strh-register-T2-2.json","id":"strh-register-T2-2","insn":"f82f c00a","reason":"oracles disagree: qemu vs unicorn"}

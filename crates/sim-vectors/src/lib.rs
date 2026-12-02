@@ -1,11 +1,12 @@
 //! The ISA vector generator (specs/planned/vectors-and-speed/vector-generator.md, the format in
-//! tests/vectors/README.md): it draws cases for every encoding of sim-isa-armv8m's decode tables, in every position
-//! of an IT block, runs each on two instruction oracles, Unicorn and QEMU, and stores the outcomes they agree on as
-//! vectors; a disagreement is shrunk, stored, and queued for a hardware capture.
+//! tests/vectors/README.md): for every encoding of sim-isa-armv8m's decode tables a plan of rows that show every pair
+//! of levels of two columns (fields, operand values, flags), the triples of an operation with two edges, and places in
+//! IT blocks, each case calculated from its row's identity; it runs each on two instruction oracles, Unicorn and QEMU,
+//! and stores the outcomes they agree on as vectors; a disagreement is shrunk, stored, and queued for a hardware capture.
 //!
 //! ```text
-//!  decode tables ──► classes, encodings ──► cases (rules: UNPREDICTABLE, pc writes, roles) ──► probe on oracle 1
-//!       ──► memory blocks ──► every oracle ──► agree ──► vector file
+//!  decode tables, rules ──► plan: columns, design, standing words ──► rows ──► case of a row ──► probe on oracle 1
+//!       ──► memory blocks ──► every oracle ──► agree ──► vector file (format A)
 //!                                         └─► disagree ──► shrink ──► record, capture queue
 //! ```
 //!
@@ -25,9 +26,13 @@
 mod cases;
 pub mod cli;
 pub mod conformance;
+mod design;
 pub mod format;
 mod generate;
+mod items;
 pub mod oracle;
+mod parallel;
+mod plan;
 pub mod qemu;
 mod rng;
 mod rsp;

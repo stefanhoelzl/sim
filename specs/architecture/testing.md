@@ -81,12 +81,15 @@ doctests. See [the gate](../process/README.md#the-gate).
 
 ### ISA tests: an instruction set and a core
 - The vector generator (`crates/sim-vectors`, `./x vectors`) takes its cases from the instruction set's decode
-  tables: for every encoding in every position of an IT block, field values that cover every pair of two fields'
-  value classes and a few random ones, with edge values and random states. It runs each single-step against the two
+  tables: for every encoding the rows of a covering design over its columns (its fields, registers as single values,
+  the values of the registers it reads with five edges each, the flags), so that a row shows every pair of levels of
+  every two columns that a word can show, the triples of an operation with two edges, and places in IT blocks;
+  everything else of a case is a hash of its row's identity. It runs each single-step against the two
   instruction oracles, Unicorn (in-process) and QEMU (over its gdbstub), compares the registers, the flags, the
   special registers and both stack pointers, and the memory writes, and shrinks a disagreeing case.
-- Agreeing outcomes become vectors in the SingleStepTests style, add-only, except a regeneration the human decides
-  (the integer vectors, vectors-and-speed feature 3). The ISA tests replay them.
+- Agreeing outcomes become vectors, a line each with the complete inputs (format A), add-only, except a
+  regeneration the human decides (the integer vectors, vectors-and-speed features 3 and 17). The ISA tests replay
+  them.
 - The vector generator stores a disagreement on its own and queues it for a hardware capture; a hardware capture decides.
 
 ### Model tests: a core and a peripheral

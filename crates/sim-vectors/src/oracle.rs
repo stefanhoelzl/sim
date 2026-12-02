@@ -56,6 +56,9 @@ pub enum OracleError {
     /// An oracle's engine failed.
     #[error("oracle engine: {0}")]
     Engine(String),
+    /// No failure of its own: another class of the run failed.
+    #[error("stopped: another class failed")]
+    Stopped,
 }
 
 impl From<std::io::Error> for OracleError {

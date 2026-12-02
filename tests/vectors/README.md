@@ -3,85 +3,95 @@
 Single-instruction regression vectors of the Armv8-M instruction set (the ISA tests, specs/architecture/testing.md).
 Each vector is one T32 instruction (Armv8-M Mainline with the DSP extension) run from a given state; every stored
 outcome was produced identically by **both** oracles, Unicorn and QEMU 11, except where a rule of the generator sets
-it from DDI0553 (`ruled`, BKPT's): one oracle gives it, the other's outcome is in the vector and recorded as a
-disagreement.
+it from DDI0553 (`ruled`): one oracle gives it, the other's outcome is in the vector and recorded as a disagreement.
 
-Protected path: add-only, except a regeneration the human decides (the integer vectors, vectors-and-speed feature
-3; BKPT's, in place, vectors-and-speed feature 4). New vectors go into new files (`./x vectors gen ... --out <new
-file>`, or another seed); `gen` never overwrites a file.
+Each encoding has rows that show every pair of levels of every two of its columns (its fields, the values of the
+registers it reads, its memory, the flags, the monitor, nPRIV), registers as single values, where a word the rules let
+stand shows the pair and the oracles keep a case of it; the triples of an operation with two values' edges; and four
+places in IT blocks. `gen` counts the pairs and triples shown and names the others with their reasons.
+
+Protected path: add-only, except a regeneration the human decides (the integer vectors, vectors-and-speed features 3
+and 17; BKPT's, in place, vectors-and-speed feature 4). New vectors go into new files (`./x vectors gen ... --out <new
+file>`, or another `--root`); `gen` never overwrites a file.
 
 ## Layout
 
 | Path | Content |
 |---|---|
-| `thumb/<class>.json` | format 3: the agreeing vectors of one class, a described instruction (`add-immediate.json` for `ADD (immediate)`) or `undefined`; the generator writes them |
+| `thumb/<class>.txt` | format A: the agreeing vectors of one class, a described instruction (`add-immediate.txt` for `ADD (immediate)`) or `undefined`; the generator writes them |
 | `thumb/fp_*.json`, `thumb/stkof.json` | format 2: the vectors of the FP and stack-limit classes of the legacy generator, kept until a feature that describes those instructions regenerates them |
 | `disagreements/<id>.json` | the cases where the oracles disagree (shrunk), one file each |
-| `hw-capture-queue/<class>-seed<N>.jsonl` | one file per generator run and class with new disagreements, a line per disagreement: input for a hardware capture; never appended to, `gen` refuses to overwrite it |
+| `hw-capture-queue/<class>.jsonl` | one file per class with new disagreements, a line per disagreement: input for a hardware capture; never appended to, `gen` refuses to overwrite it |
 
-The records and queue files of the legacy generator (`<class>` with `_`) stay with their earlier state format.
+The records and queue files of earlier generators (`<class>-s<seed>-...`, `<class>-seed<N>.jsonl`, and `<class>`
+with `_`, the legacy generator's) stay with their earlier state format.
 
-## File format 3 (`thumb/<class>.json`)
+## File format A (`thumb/<class>.txt`)
 
-SingleStepTests style: a header, then one vector per line.
+A header line, then one line per vector, its fields separated by `|`. Every number is lower-case hex without a prefix.
 
-```json
-{"format":3,"class":"ADD (immediate)","isa":"armv8m.main+dsp","seed":1,"oracles":["unicorn","qemu"],"tests":[
-{"name":"add-immediate/0000 T3 f102 0301","encoding":"T3","insn":"f102 0301",
- "initial":{"regs":[...16...],"xpsr":16777216,"msp":271583232,"psp":271582208,"primask":0,"faultmask":0,
-  "basepri":32,"control":1,"mem":[{"addr":270565376,"data":"78563412"}],"exclusive":{"addr":270565376,"size":4}},
- "outcome":{"final":{"regs":[...16...],"xpsr":2164260864,"msp":271583232,"psp":271582208,"primask":0,
-  "faultmask":0,"basepri":32,"control":1,"writes":[{"addr":270565376,"data":"00"}]}}}
-]}
+```text
+A|STRBT|armv8m.main+dsp|unicorn qemu
+T1 it-run-last|f80a 0eff|7fffffff 5ae09c6c eab7f1b8 747629e3 8c663330 23a3cd77 1fd535c8 90452441 725cff52 3d3fe120 10209698 a12fbb6e ea7dc50e 103006c0 6ba1afab 1011a5b2|81054800 103006c0 103008a8 0 0 80 1|10209794:93566e55||xpsr=81050000 w=10209797:ff
+T1 0fc|f80f 3eff|5d5372ea a863e463 ff287720 0 baa9d77e bc7ea7c5 96653f9a eef94a 5fb3fc0 1d7460f6 d79c0f4 811cc38d 6ac5bfaf 1030075c d4cebfec 10103e04|10f0000 10300600 1030075c 0 0 d0 3|10103f04:15f35a9c||!undef_instr|STRBT T1: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=10103f07:00
 ```
 
-- `name`: `<class file>/<index> <encoding> <insn>`; `encoding`: the encoding's name in the decode tables (`T3`), or
-  `T16` and `T32` for an undefined word.
-- `insn`: the halfwords in hex, the first first (`"4408"`, `"f102 0301"`); in memory each halfword is
-  little-endian, the first at the lower address.
-- `initial`, the state before the instruction:
-  - `regs`: R0 to R15; R13 is the stack pointer CONTROL.SPSEL selects (the parser rejects a file where it isn't),
-    R15 the instruction's address.
-  - `xpsr`: N Z C V Q at bits 31:27, IT\[1:0\] at 26:25, T (always 1) at 24, GE\[3:0\] at 19:16, IT\[7:2\] at 15:10,
-    IPSR 0.
-  - `msp`, `psp`: both stack pointers, multiples of 4 in the stack window.
-  - `primask`, `faultmask`: bit 0; 1 only in a case that completes without an exception.
-  - `basepri`: bits 7:4 (4 priority bits); `control`: nPRIV (bit 0) and SPSEL (bit 1).
-  - `mem` (optional): blocks `{addr, data}` (`data` in hex from `addr` upwards) with every byte the instruction
-    reads or writes, widened to aligned words; the rest of the memory is zero. The instruction is written at R15
-    after the blocks.
-  - `exclusive` (optional): the local monitor in Exclusive Access state for `{addr, size}`, as after a
-    load-exclusive of that address and size; absent, Open Access.
-- `outcome`: either `{"final": {...}}`, the instruction completed: `regs` (R15 the next pc), `xpsr`, the special
-  registers and stack pointers as in `initial`, and `writes` (optional), the changed bytes of the initial blocks as
-  runs; or `{"exception": kind}`, the exception the instruction raised, before any escalation; the state after the
-  exception entry isn't compared. Kinds: `undef_instr`, `inv_state`, `inv_pc`, `no_cp`, `unaligned`, `div_by_zero`,
-  `stack_overflow`, `bus_fault`, `mem_manage`, `secure_fault`, `svc`, `bkpt`, `{"other": "..."}`.
-- `ruled` (optional): `{"rule", "others": {oracle: outcome}}`, where a rule of the generator set `outcome` from
-  DDI0553 because the oracles disagree: `rule` names it (`<instruction> <encoding>: <reason>`), `others` holds what
-  each oracle that doesn't give `outcome` gave.
+- The header: `A`, the class's name, the ISA, and the oracles that agreed on every outcome but a ruled one.
+- The vector's fields, in order:
+  1. the encoding's name in the decode tables (`T3`, or `T16` and `T32` for an undefined word) and the row's name: a
+     design row's number (`0c5`), a replacement of a pair no design row shows (`0c5+n=3,m:80000000`), a row of a
+     pair whose rows gave no vector (`again0+...`), a triple's (`e...`), an offset of an unaligned base
+     (`unaligned1`), a place in an IT block (`it-run-last`, `it-skip-inner`), a condition with its NZCV
+     (`it08-4`), an undefined word's number (`00`); unique per encoding;
+  2. `insn`: the halfwords, the first first (`4408`, `f102 0301`); in memory each halfword is little-endian, the first
+     at the lower address;
+  3. R0 to R15: R13 is the stack pointer CONTROL.SPSEL selects (the reader rejects a line where it isn't), R15 the
+     instruction's address;
+  4. the xPSR, MSP, PSP, PRIMASK, FAULTMASK, BASEPRI, and CONTROL:
+     - the xPSR: N Z C V Q at bits 31:27, IT\[1:0\] at 26:25, T (always 1) at 24, GE\[3:0\] at 19:16, IT\[7:2\] at
+       15:10, IPSR 0;
+     - MSP and PSP: multiples of 4 in the stack window;
+     - PRIMASK and FAULTMASK: bit 0; 1 only in a case that completes without an exception;
+     - BASEPRI: bits 7:4 (4 priority bits); CONTROL: nPRIV (bit 0) and SPSEL (bit 1);
+  5. the memory: blocks `<addr>:<bytes>`, separated by spaces, with every byte the instruction reads or writes,
+     widened to aligned words; the rest of the memory is zero. The instruction is written at R15 after the blocks;
+  6. the monitor: `<addr>:<size>`, the local monitor in Exclusive Access state for that address and size, as after
+     a load-exclusive of them; empty, Open Access;
+  7. the outcome: `!<kind>`, the exception the instruction raised, before any escalation, whose state after the entry
+     isn't compared (`undef_instr`, `inv_state`, `inv_pc`, `no_cp`, `unaligned`, `div_by_zero`, `stack_overflow`,
+     `bus_fault`, `mem_manage`, `secure_fault`, `svc`, `bkpt`, `other:<text>`); or the instruction completed, and
+     the field names what differs from the state before, separated by spaces, each once: `r<n>=` (R0 to R14),
+     `pc=` where it isn't the next instruction's address, `xpsr=`, `msp=`, `psp=`, `primask=`, `faultmask=`,
+     `basepri=`, `control=`, and a `w=<addr>:<bytes>` per run of changed bytes of the blocks; empty where only the pc
+     moved on;
+  8. only where a rule of the generator set the outcome from DDI0553 because the oracles disagree: the rule
+     (`<instruction> <encoding>: <reason>`), then for each oracle that doesn't give the outcome
+     `<oracle>=<outcome>`, as in field 7.
 
-Fixed context (not stored): Thread mode, the event register set, MSPLIM and PSPLIM 0, no FP context, CCR at reset (`UNALIGN_TRP` and
-`DIV_0_TRP` 0), no MPU or SAU regions. Memory map (both oracles, in the Secure alias of the AN505 SSRAM): code window
-`0x1010_0000 + 128K`, data window `0x1020_0000 + 64K`, stack window `0x1030_0000 + 4K`, prelude at `0x1000_8000`
-(`sim_vectors::oracle::layout`).
+Fixed context (not stored): Thread mode, the event register set, MSPLIM and PSPLIM 0, no FP context, CCR at reset
+(`UNALIGN_TRP` and `DIV_0_TRP` 0), no MPU or SAU regions. Memory map (both oracles, in the Secure alias of the AN505
+SSRAM): code window `0x1010_0000 + 128K`, data window `0x1020_0000 + 64K`, stack window `0x1030_0000 + 4K`, prelude at
+`0x1000_8000` (`sim_vectors::oracle::layout`).
 
-Consuming a vector: set R0 to R15, the xPSR, the special registers, and both stack pointers; load `mem`, then `insn`
-at the pc; set the monitor; run exactly one instruction; compare the registers, the xPSR, the special registers, the
-stack pointers, and the changed bytes of the blocks, or the exception's kind.
+Consuming a vector: set R0 to R15, the xPSR, the special registers, and both stack pointers; load the blocks, then
+`insn` at the pc; set the monitor; run exactly one instruction; compare the registers, the xPSR, the special
+registers, the stack pointers, and the changed bytes of the blocks, or the exception's kind.
 
-Formats 1 and 2, the legacy generator's, have no special registers and no stack pointers but R13 (privileged, on the
-main stack, CONTROL 0); format 2 adds a state's FP registers and fixed context (specs/architecture/fp-and-stack-limit.md
-§9.1 at 922dd838). This generator reads neither: `check` skips their files with a line each.
+Formats 1 and 2, the legacy generator's JSON, have no special registers and no stack pointers but R13 (privileged, on
+the main stack, CONTROL 0); format 2 adds a state's FP registers and fixed context
+(specs/architecture/fp-and-stack-limit.md §9.1 at 922dd838). This generator reads neither: `check` skips their files
+with a line each.
 
 ## Disagreement records (`disagreements/*.json`, `hw-capture-queue/*.jsonl`)
 
-`{"id", "class", "encoding", "insn", "initial", "outcomes": {"qemu": outcome, "unicorn": outcome}}`, with `initial`
-shrunk: the operand registers, the APSR and GE flags, and the special registers simplified while the oracles still
-disagree (the registers that hold addresses are kept). The queue line is `{"id", "class", "encoding", "insn", "file",
-"reason"}`. A human captures the case on U5 silicon; the capture decides the outcome.
+`{"id", "class", "encoding", "insn", "initial", "outcomes": {"qemu": outcome, "unicorn": outcome}}`, the id
+`<class>-<encoding>-<n>`, with `initial` shrunk: the operand registers, the APSR and GE flags, and the special
+registers simplified while the oracles still disagree (the registers that hold addresses are kept). The state and the
+outcomes are format 3's JSON (`regs`, `xpsr`, `msp`, `psp`, `primask`, `faultmask`, `basepri`, `control`, `mem`,
+`exclusive`; `{"final": {...}}` or `{"exception": kind}`). The queue line is `{"id", "class", "encoding", "insn",
+"file", "reason"}`. A human captures the case on U5 silicon; the capture decides the outcome.
 
-## Generator (`./x vectors gen --class <slug|a,b|all> [--random N] [--seed S] [--root DIR] [--out FILE] [--records N]`)
+## Generator (`./x vectors gen --class <slug|a,b|all> [--root DIR] [--out FILE] [--records N] [--jobs N]`)
 
 `crates/sim-vectors` (the generator, the format, the QEMU oracle, the commands) and `crates/sim-vectors-unicorn`
 (the Unicorn oracle and the binary, the GPL side apart); `./x vectors list` lists the classes.
@@ -91,40 +101,71 @@ disagree (the registers that hold addresses are kept). The queue line is `{"id",
   completes WFI on its own and QEMU's PE sleeps unless an interrupt is pending, which needs an NVIC write Unicorn
   doesn't map.
 - The generator's own rules (`sim_vectors::rules`), one per encoding and written from DDI0553 rB.z for a PE without
-  the Security Extension and the FPU, give each encoding's fields and their value classes (a register: r0-r7,
-  r8-r12, SP, LR, PC; a condition; a shift type with its amount; a modified immediate's forms; an immediate's 0, all
-  ones, and another; a register list; a set of values such as SYSm), when a word is UNPREDICTABLE (anywhere, or in an
-  IT block), when it writes the pc, the roles of its registers, and an outcome DDI0553 gives where the oracles
-  disagree on every case. A test compares them with the translator's.
-- A rule's outcome: BKPT's is `bkpt`, the HardFault with HFSR.DEBUGEVT it escalates to with halting debug and
-  DebugMonitor off [DDI0553 rB.z §B13.4.1 RDVCR], which Unicorn gives and QEMU doesn't (a FORCED HardFault). Where
-  the oracles disagree and one gives it, the case is a vector with that outcome and `ruled`, and a disagreement,
-  counted and recorded as any other.
-- Per encoding and position (outside an IT block, and 1 to 4 instructions of a block left), the cases are rows of
-  field classes that cover every pair of two fields' classes, and `--random` (default 2) more in random classes; an
-  undefined word's space gets 16 random words per position. A word is redrawn within its classes until the tables
-  find this encoding for it and the rules let it stand there (a pc write only last in an IT block; no case of the
-  Security Extension's instructions, such as BXNS, BLXNS, VLLDM, VLSTM).
-- The state: R0 to R12 and LR edge-biased (0, 1, the sign bits, 0xFFFFFFFF, shift amounts 31 to 33, byte and
-  halfword boundaries, these ± 1 to 5, small values, random bits); a base register in the data window (90 % word
-  aligned), an index small, a branch target in the code window (90 % with the Thumb bit), a value written to SP a
-  multiple of 4; the pc a halfword in the code window (a word for LDRD (literal)); ITSTATE one an IT instruction
-  produces; NZCVQ and GE random; BASEPRI and CONTROL random within what this ISA keeps; a value MSR writes to
-  CONTROL without its FPCA and SFPA bits. RNG: `SplitMix64(seed ^ fnv1a(class name))`.
-- Memory: a case first runs on Unicorn without memory blocks; the bytes it touched, of random windows around the pc
+  the Security Extension and the FPU, give each encoding's fields and their value classes (a register: each of its
+  values; a condition; a shift type with its amount; a modified immediate's forms; an immediate's 0, all ones, and
+  another; a register list; a set of values such as SYSm), the registers it reads as values, when a word is
+  UNPREDICTABLE (anywhere, or in an IT block), when it writes the pc, the roles of its registers, and the outcome
+  DDI0553 gives its cases or those of a condition. Tests compare them with the translator's: its UNPREDICTABLE cases,
+  and the registers whose value changes its runs. A word that DDI0553 makes both UNPREDICTABLE and UNDEFINED isn't
+  used [§C1.3.4 RNZWQ].
+- A rule's outcome (a ruling). Where the oracles disagree and one gives it, the case is a vector with that outcome and
+  `ruled`, and a disagreement, counted and recorded as any other; a case the oracles agree on another outcome isn't
+  stored, `gen` lists it (`unexpected ...`). The rulings, all but the first only where the instruction's condition
+  passes; of two, the first whose case it is:
+  - BKPT's is `bkpt`, the HardFault with HFSR.DEBUGEVT it escalates to with halting debug and DebugMonitor off [DDI0553
+    rB.z §B13.4.1 RDVCR], which Unicorn gives and QEMU doesn't (a FORCED HardFault).
+  - A store (STR, STRB, STRH, and the unprivileged ones) with the pc as its base is `undef_instr` ["if Rn == '1111'
+    then UNDEFINED", §C2.4.224-236], which QEMU gives.
+  - An LDRD or STRD (immediate) word of P 0 and W 0 whose sz, bits 5:4 of its second halfword, is 11 is `undef_instr`
+    [§C2.3.2.2.2-3 p.506-507: the exclusives' and the acquires' space has no instruction of sz 11]. Neither oracle
+    gives it (they complete the word or raise UNALIGNED), so no such case is stored; `gen` lists them.
+  - An LDM, STM, LDMDB, STMDB, LDRD, STRD, LDA, or STL whose base isn't a multiple of 4, or an LDAH or STLH whose base
+    isn't one of 2, is `unaligned` [§B7.6 p.228, §E2.1.294], which QEMU gives. So is an STREX, STLEX, STREXH, or STLEXH:
+    the alignment check precedes the monitor's [§E2.1.125 p.1976], but both oracles check the monitor first and
+    complete, so the case isn't stored. The translator's unit tests have them. An unaligned load-exclusive raises
+    UNALIGNED on both and is a vector.
+- An encoding's plan (`sim_vectors::plan`): its columns are its fields, a value for each register it reads (no base,
+  index, or target), the memory's words for a load, the carry (the whole NZCV for a condition), the monitor of a
+  store-exclusive, and nPRIV for CPS, MRS, and MSR. A value has 8 levels: 5 edges (0, 1, the largest, the smallest,
+  -1; a shift amount in a register 0, 1, 31, 32, 33) and 3 irregular values. The design's rows are the orthogonal
+  array of GF(q) or a greedy design, whichever is smaller, of the level counts alone. Which fields' levels have a word
+  the tables find for the encoding and the rules let stand is known before any oracle runs; a row stands where its
+  levels have one, and a pair that no row shows gets a replacement row where a word can show it. A value counts only
+  where its register holds it: not SP or the pc, no base, index, or target, the first column of its register, and not
+  an edge a write of SP would change. Then the triples of each operation column (a shift's type, a selector, one bit,
+  the carry of ADC and SBC) with every two values' edges get rows of their own where no row shows them; an access that
+  must be aligned gets three rows of an unaligned base, offsets 1 to 3; every encoding gets four places in IT blocks,
+  executed and skipped, last and not last; MOV (immediate) T1 gets each condition with each NZCV and every ITSTATE an
+  IT instruction makes, passed and failed.
+- Everything else of a case is a hash of its identity (the encoding, the row's name, every level by its meaning) and
+  its attempt: the word's irregular parts (of the fields' levels alone), R0 to R14 but the values the row sets, the
+  pc a halfword in the code window (a word for LDRD (literal)), both stack pointers, CONTROL, BASEPRI, NZCVQ and GE,
+  ITSTATE one an IT instruction produces with flags that pass or fail as the row says, the memory. A change of one
+  rule changes only its encoding's rows. The roles: a base in the data window, aligned where the access must be but in
+  the offsets' rows, else unaligned one time in 8; a base that is its own index holds the address divided by
+  1 + 2^shift; an index small; a branch target in the code window, with the Thumb bit 7 times in 8; a value written to
+  SP, MSP, or PSP a multiple of 4; a value MSR writes to CONTROL without its FPCA and SFPA bits, one to BASEPRI or
+  BASEPRI_MAX without its low 4. A load's windows hold its memory column's edge in every word, else random words.
+- A row tries at most 8 cases, each with other irregular values, until one is a vector, and stops at its first known
+  cause: a disagreement or an agreed outcome other than DDI0553's. A pair whose rows gave no vector gets up to 4 rows
+  of its own. `gen` prints per class the vectors, the rows, the cases, the pairs and triples shown of those claimed,
+  a `left` line per pair whose rows gave no vector with its cases' reasons, and a `never` line per encoding with the
+  pairs and triples no word or register can show, by reason.
+- The undefined words: 64 of each width per class, from the hash of their number, one in 8 last in an IT block of AL,
+  the others outside one, so that no condition skips them.
+- The classes run on `--jobs` threads (else `CARGO_BUILD_JOBS`, which `./x` sets, else 1), each with a Unicorn and a
+  QEMU of its own; the files are the same on any number. No file is written before every class is done, and none if
+  one fails.
+- Memory: a case first runs on Unicorn without memory blocks; the bytes it touched, of the windows around the pc
   (±4 KiB), the data window (±9 KiB), and R13 (±4 KiB), become the vector's blocks. A case is dropped that touches
   memory outside the windows, that both oracles fault with a bus, memory-management, or secure fault (the oracles'
-  memory map, not the instruction), or that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE).
+  memory map, not the instruction), that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE), or
+  that leaves bits 1:0 of SP set on an oracle (UNPREDICTABLE [§C1.4.4 RDSDB]).
 - PRIMASK and FAULTMASK: a case that completed with them 0 on both oracles runs again with them drawn (50 % each).
   QEMU aborts on a lockup (FAULTMASK with a fault) and escalates an SVC that PRIMASK masks.
-- Exclusives: the monitor of a store-exclusive is set (70 %) only for its own address and size, because both oracles
-  tag the monitor with both and the M33 with neither (FAILED_APPROACHES.md); CLREX and the load-exclusives get one
-  anywhere in the data window or none.
-- An unaligned STREX, STREXH, STLEX, or STLEXH whose condition passes raises UNALIGNED: the alignment check precedes
-  the monitor's [DDI0553 rB.z §E2.1.125 p.1976, §B7.6 p.228]. Both oracles check the monitor first and complete, so
-  the case isn't stored: `gen` lists it (`unexpected ..., not Exception(Unaligned)`; the human, 2026-12-01). The
-  vectors stored before are overridden in the ISA tests (`OVERRIDES`). An unaligned load-exclusive raises UNALIGNED
-  on both and is a vector.
+- Exclusives: the monitor of a store-exclusive is set for its own address and size where its column says so, because
+  both oracles tag the monitor with both and the M33 with neither (FAILED_APPROACHES.md); CLREX and the
+  load-exclusives get one anywhere in the data window (70 %) or none.
 - An undefined word must raise UNDEFINSTR, or NOCP in the coprocessor space: a word the oracles agree on anything
   else isn't stored, `gen` lists it (`unexpected ...`): an instruction the tables miss, or one the oracles decode
   where DDI0553 has none.
@@ -132,9 +173,9 @@ disagree (the registers that hold addresses are kept). The queue line is `{"id",
   the flags and special registers cleared, while the disagreement persists. At most `--records` (default 2)
   disagreements per encoding and run are shrunk and recorded; all are counted.
 
-`./x vectors check` runs every stored vector of format 3 on both oracles and reports each oracle's first mismatch per
-file (an oracle regression, after a version bump); it skips the files of formats 1 and 2 with a line each. An oracle
-in a vector's `ruled.others` must give the outcome stored there, the others `outcome`.
+`./x vectors check` runs every stored vector of format A on both oracles and reports each oracle's first mismatch per
+file (an oracle regression, after a version bump); it skips the JSON files of formats 1 and 2 with a line each. An
+oracle in a vector's `ruled` fields must give the outcome stored there, the others the vector's outcome.
 
 ## Oracles
 
@@ -164,16 +205,10 @@ in a vector's `ruled.others` must give the outcome stored there, the others `out
 ### Known disagreements
 
 - Unicorn (QEMU 5) writes SP\[1:0\] as given by `MOV SP, Rm`, `ADD`/`SUB SP`, `MSR MSP`/`PSP`, and base writeback to
-  SP (the M33 and QEMU 11: RAZ/WI).
+  SP (the M33 and QEMU 11: RAZ/WI); the generator writes only multiples of 4 to SP, MSP, and PSP, and drops a case
+  that leaves SP with bits 1:0 set.
 - Unicorn checks no alignment for LDRD/STRD, LDM/STM/PUSH/POP, and LDA/STL (the M33 and QEMU 11: an UNALIGNED
-  fault), and clears ITSTATE at an ISB in an IT block.
+  fault, the ruled outcome), executes a store with the pc as its base (UNDEFINED, the ruled outcome), and clears ITSTATE
+  at an ISB in an IT block.
 - QEMU 11's single step of YIELD runs the next instruction too, and its PLDW (immediate) writes the pc.
 
-### Known oracle gap: undefined words both oracles execute
-
-QEMU's decoders (both oracles' cores) accept words that DDI0553 rB.z's encoding tables leave unallocated, and that
-the pinned `arm-none-eabi-objdump` shows as `<UNDEFINED>`: in the 16-bit miscellaneous space (`b6xx` but CPS, `b7xx`,
-`b8xx`, `bab7`), and 32-bit words such as `eb8a 2431`, `f2ec 3903`, `fa1e c76b`, `e833 f30d`, and an LDRH (register)
-`f839 008c` with bits 11:6 of its second halfword not 000000. About a third of the `undefined` class's draws are such
-words (68 of 160 at seed 1). They aren't stored (the human, 2026-11-30): `gen` lists each as `unexpected`. The
-translator raises UNDEFINSTR for them, as DDI0553 has it.

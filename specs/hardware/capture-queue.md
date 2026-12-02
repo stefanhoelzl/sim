@@ -21,9 +21,8 @@ Questions only real silicon can settle; collected until a capture session is wor
    (+ try CLKSOURCE=0), CPUID @0xE000ED00, all ID_* / MVFR / CTR registers, FPCCR, MPU_TYPE.
 9. BKPT without debugger (power-cycled board): expect HardFault, HFSR=0x80000000 (DEBUGEVT), stacked PC = BKPT,
    DFSR.BKPT; repeat inside HardFault to observe lockup.
-10. STREX misaligned with an open monitor and FAULTMASK 0 (ISA vectors strex/0000 of strex-seed8.json, stlex/0020 of
-    stlex-seed5.json, and stlex/0030 of stlex.json since vectors-and-speed feature 3 generated them; the rebuild's ISA
-    vector runner overrides them): QEMU-derived expectation is status 1, no
+10. STREX misaligned with an open monitor and FAULTMASK 0 (no ISA vector: the generator lists the case as `unexpected`,
+    vectors-and-speed feature 16): QEMU-derived expectation is status 1, no
     fault; DDI0553 §E2.1.125 checks alignment first (UNALIGNED UsageFault). Capture which happens on the M33.
 11. BKPT in Thread mode without debugger vs Unicorn/QEMU disagreement (excluded from the ISA vectors' exceptions class).
 12. USART TE cleared mid-character (RM p.2765 vs p.2809): does the current character complete (spec: UNCLEAR, assumes yes, no Abort)?

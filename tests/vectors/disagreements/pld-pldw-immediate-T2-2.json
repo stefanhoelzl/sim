@@ -1,0 +1,93 @@
+{
+  "id": "pld-pldw-immediate-T2-2",
+  "class": "PLD, PLDW (immediate)",
+  "encoding": "T2",
+  "insn": "f830 fc00",
+  "initial": {
+    "regs": [
+      270559140,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271582740,
+      0,
+      269500846
+    ],
+    "xpsr": 16777216,
+    "msp": 271582740,
+    "psp": 271582860,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0
+  },
+  "outcomes": {
+    "qemu": {
+      "final": {
+        "regs": [
+          270559140,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271582740,
+          0,
+          0
+        ],
+        "xpsr": 0,
+        "msp": 271582740,
+        "psp": 271582860,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          270559140,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271582740,
+          0,
+          269500850
+        ],
+        "xpsr": 16777216,
+        "msp": 271582740,
+        "psp": 271582860,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

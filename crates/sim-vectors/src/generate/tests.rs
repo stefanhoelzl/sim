@@ -5,11 +5,12 @@ fn class(name: &str) -> Class {
     Class::all().into_iter().find(|c| c.name() == name).unwrap()
 }
 
-fn config(random: usize, seed: u64) -> Config {
+static GO_ON: AtomicBool = AtomicBool::new(false);
+
+fn config() -> Config<'static> {
     Config {
-        random,
-        seed,
         records: 1,
+        stop: &GO_ON,
     }
 }
 
@@ -17,44 +18,34 @@ fn agreeing() -> Vec<Box<dyn Oracle>> {
     vec![Toy::new("a", true).boxed(), Toy::new("b", false).boxed()]
 }
 
+/// Outside an IT block, last in one, and further in.
 #[test]
-fn agreeing_oracles_give_vectors_of_every_encoding_at_every_position() {
-    let g = generate(class("ADD (register)"), &config(2, 5), &mut agreeing()).unwrap();
+fn agreeing_oracles_give_vectors_of_every_encoding_outside_and_in_it_blocks() {
+    let g = generate(class("ADD (register)"), &config(), &mut agreeing()).unwrap();
     let f = &g.file;
-    assert_eq!(
-        (f.format, f.class.as_str(), f.seed),
-        (FORMAT, "ADD (register)", 5)
-    );
+    assert_eq!(f.class, "ADD (register)");
     assert_eq!(f.oracles, ["a", "b"]);
     assert_eq!((g.disagreements.len(), g.unexpected.len()), (0, 0));
     for encoding in ["T1", "T2", "T3"] {
         let of: Vec<_> = f.tests.iter().filter(|v| v.encoding == encoding).collect();
-        // The pairs of classes and the 2 random cases at each position.
-        assert!(of.len() > 2 * POSITIONS.len(), "{encoding}");
         let left = |v: &&Vector| {
             let it = (v.initial.xpsr >> 25 & 0b11) | (v.initial.xpsr >> 10 & 0x3F) << 2;
             (it != 0).then(|| 4 - (it & 0xF).trailing_zeros())
         };
         let positions: std::collections::BTreeSet<Option<u32>> = of.iter().map(left).collect();
-        assert_eq!(
-            positions.len(),
-            POSITIONS.len(),
+        assert!(
+            positions.contains(&None) && positions.contains(&Some(1)) && positions.len() >= 3,
             "{encoding}: {positions:?}"
         );
     }
-    assert!(
-        f.tests[0].name.starts_with("add-register/0000 T1 "),
-        "{}",
-        f.tests[0].name
-    );
-    assert_eq!(f.tests[1].name.split(' ').next(), Some("add-register/0001"));
-    let again = generate(class("ADD (register)"), &config(2, 5), &mut agreeing()).unwrap();
-    assert_eq!(again.file, g.file, "the same seed, the same vectors");
+    assert_eq!(f.tests[0].name, "000");
+    let again = generate(class("ADD (register)"), &config(), &mut agreeing()).unwrap();
+    assert_eq!(again.file, g.file, "the same rules, the same vectors");
 }
 
 #[test]
 fn a_load_gets_the_memory_it_touched_as_its_blocks() {
-    let g = generate(class("LDR (immediate)"), &config(2, 1), &mut agreeing()).unwrap();
+    let g = generate(class("LDR (immediate)"), &config(), &mut agreeing()).unwrap();
     let with_memory = g
         .file
         .tests
@@ -74,7 +65,7 @@ fn a_case_that_touches_memory_outside_the_windows_is_dropped() {
     let mut far = Toy::new("a", true);
     far.read_at = Some(0x2000_0000);
     let mut oracles = vec![far.boxed(), Toy::new("b", false).boxed()];
-    let g = generate(class("ADD (register)"), &config(1, 1), &mut oracles).unwrap();
+    let g = generate(class("ADR"), &config(), &mut oracles).unwrap();
     assert_eq!(g.file.tests.len(), 0);
     assert_eq!(g.rejected, g.attempts);
     assert!(g.attempts > 0);
@@ -91,12 +82,7 @@ fn a_platform_fault_both_oracles_agree_on_is_dropped() {
         a.raises = Some(kind.clone());
         let mut b = Toy::new("b", false);
         b.raises = Some(kind);
-        let g = generate(
-            class("ADD (register)"),
-            &config(1, 1),
-            &mut [a.boxed(), b.boxed()],
-        )
-        .unwrap();
+        let g = generate(class("ADR"), &config(), &mut [a.boxed(), b.boxed()]).unwrap();
         assert_eq!(g.file.tests.len(), 0);
         assert_eq!(g.rejected, g.attempts);
     }
@@ -104,18 +90,13 @@ fn a_platform_fault_both_oracles_agree_on_is_dropped() {
     a.raises = Some(Exception::UndefInstr);
     let mut b = Toy::new("b", false);
     b.raises = Some(Exception::UndefInstr);
-    let g = generate(
-        class("ADD (register)"),
-        &config(1, 1),
-        &mut [a.boxed(), b.boxed()],
-    )
-    .unwrap();
+    let g = generate(class("ADR"), &config(), &mut [a.boxed(), b.boxed()]).unwrap();
     assert_ne!(g.file.tests.len(), 0, "an UNDEFINSTR both give is a vector");
 }
 
 #[test]
 fn faultmask_is_set_only_where_the_case_completes() {
-    let g = generate(class("ADD (register)"), &config(8, 2), &mut agreeing()).unwrap();
+    let g = generate(class("ADD (register)"), &config(), &mut agreeing()).unwrap();
     assert!(g.file.tests.iter().any(|v| v.initial.faultmask == 1));
     assert!(g.file.tests.iter().any(|v| v.initial.faultmask == 0));
     let mut a = Toy::new("a", true);
@@ -124,7 +105,7 @@ fn faultmask_is_set_only_where_the_case_completes() {
     b.raises = Some(Exception::UndefInstr);
     let raising = generate(
         class("ADD (register)"),
-        &config(8, 2),
+        &config(),
         &mut [a.boxed(), b.boxed()],
     )
     .unwrap();
@@ -133,7 +114,7 @@ fn faultmask_is_set_only_where_the_case_completes() {
 
 #[test]
 fn primask_is_set_only_where_the_case_completes() {
-    let g = generate(class("ADD (register)"), &config(8, 2), &mut agreeing()).unwrap();
+    let g = generate(class("ADD (register)"), &config(), &mut agreeing()).unwrap();
     assert!(g.file.tests.iter().any(|v| v.initial.primask == 1));
     assert!(g.file.tests.iter().any(|v| v.initial.primask == 0));
     let mut a = Toy::new("a", true);
@@ -142,7 +123,7 @@ fn primask_is_set_only_where_the_case_completes() {
     b.raises = Some(Exception::UndefInstr);
     let raising = generate(
         class("ADD (register)"),
-        &config(8, 2),
+        &config(),
         &mut [a.boxed(), b.boxed()],
     )
     .unwrap();
@@ -154,7 +135,7 @@ fn a_load_of_the_pc_from_an_unaligned_address_is_dropped() {
     let mut a = Toy::new("a", true);
     a.read_at = Some(crate::oracle::layout::DATA + 0x8002);
     let mut oracles = vec![a.boxed(), Toy::new("b", false).boxed()];
-    let g = generate(class("LDR (immediate)"), &config(4, 3), &mut oracles).unwrap();
+    let g = generate(class("LDR (immediate)"), &config(), &mut oracles).unwrap();
     // Only the pc's loads: the other loads from the same address stay.
     assert_ne!(g.file.tests.len(), 0);
     for v in &g.file.tests {
@@ -170,12 +151,12 @@ fn disagreements_are_shrunk_recorded_and_capped() {
     let mut quirky = Toy::new("b", false);
     quirky.quirk = true;
     let mut oracles = vec![Toy::new("a", true).boxed(), quirky.boxed()];
-    let g = generate(class("ADD (register)"), &config(6, 2), &mut oracles).unwrap();
+    let g = generate(class("ADD (register)"), &config(), &mut oracles).unwrap();
     let total: usize = g.counts.values().sum();
     assert!(total > g.disagreements.len(), "{total}");
     assert!(g.disagreements.len() <= 3, "one record per encoding");
     let d = &g.disagreements[0];
-    assert!(d.id.starts_with("add-register-s2-"), "{}", d.id);
+    assert!(d.id.starts_with("add-register-T"), "{}", d.id);
     assert_eq!(d.initial.regs[1], 1, "R1 shrinks to the simplest odd value");
     assert_eq!(d.initial.xpsr & 0xF80F_0000, 1 << 31, "only N stays");
     assert_eq!(
@@ -196,17 +177,14 @@ fn an_undefined_word_whose_outcome_isnt_its_own_is_listed() {
     a.raises = Some(Exception::UndefInstr);
     let mut b = Toy::new("b", false);
     b.raises = Some(Exception::UndefInstr);
-    let g = generate(Class::Undefined, &config(1, 1), &mut [a.boxed(), b.boxed()]).unwrap();
+    let g = generate(Class::Undefined, &config(), &mut [a.boxed(), b.boxed()]).unwrap();
     assert_eq!(g.file.class, "undefined");
-    assert_eq!(g.file.tests.len(), 2 * POSITIONS.len() * UNDEFINED_CASES);
+    assert_eq!(g.file.tests.len(), 128);
     assert_eq!(g.unexpected, Vec::<String>::new());
     // Oracles that complete the words: no vector, each word listed.
-    let completing = generate(Class::Undefined, &config(1, 1), &mut agreeing()).unwrap();
+    let completing = generate(Class::Undefined, &config(), &mut agreeing()).unwrap();
     assert_eq!(completing.file.tests.len(), 0);
-    assert_eq!(
-        completing.unexpected.len(),
-        2 * POSITIONS.len() * UNDEFINED_CASES
-    );
+    assert_eq!(completing.unexpected.len(), 128);
     assert_eq!(completing.rejected, completing.unexpected.len());
     assert!(
         completing.unexpected[0].starts_with("T16 "),
@@ -219,11 +197,11 @@ fn an_undefined_word_whose_outcome_isnt_its_own_is_listed() {
 fn the_first_oracle_must_trace_and_there_must_be_one() {
     let mut untraced = vec![Toy::new("a", false).boxed()];
     assert_eq!(
-        generate(class("ADD (register)"), &config(1, 1), &mut untraced).unwrap_err(),
+        generate(class("ADD (register)"), &config(), &mut untraced).unwrap_err(),
         OracleError::Engine("a traces no accesses".into())
     );
     assert_eq!(
-        generate(class("ADD (register)"), &config(1, 1), &mut []).unwrap_err(),
+        generate(class("ADD (register)"), &config(), &mut []).unwrap_err(),
         OracleError::Engine("no oracle".into())
     );
 }
@@ -238,7 +216,7 @@ fn every_oracle_failure_surfaces() {
         quirky.quirk = true;
         match generate(
             class("CLREX"),
-            &config(3, 2),
+            &config(),
             &mut [failing.boxed(), quirky.boxed()],
         ) {
             Ok(g) => {
@@ -323,7 +301,7 @@ fn a_rule_set_outcome_is_stored_named_and_its_disagreement_recorded_once_per_cas
     let forced = Exception::Other("forced".into());
     let g = generate(
         class("BKPT"),
-        &config(1, 1),
+        &config(),
         &mut raising(Exception::Bkpt, forced.clone()),
     )
     .unwrap();
@@ -352,7 +330,7 @@ fn a_rule_set_outcome_is_stored_named_and_its_disagreement_recorded_once_per_cas
     // The oracle that gives the rule's outcome second: the same.
     let swapped = generate(
         class("BKPT"),
-        &config(1, 1),
+        &config(),
         &mut raising(forced, Exception::Bkpt),
     )
     .unwrap();
@@ -365,7 +343,7 @@ fn a_rule_set_outcome_is_stored_named_and_its_disagreement_recorded_once_per_cas
 fn an_agreed_outcome_other_than_the_rules_is_listed_not_stored() {
     let g = generate(
         class("BKPT"),
-        &config(1, 1),
+        &config(),
         &mut raising(Exception::Svc, Exception::Svc),
     )
     .unwrap();
@@ -378,7 +356,7 @@ fn an_agreed_outcome_other_than_the_rules_is_listed_not_stored() {
         "{}",
         g.unexpected[0]
     );
-    let completing = generate(class("BKPT"), &config(1, 1), &mut agreeing()).unwrap();
+    let completing = generate(class("BKPT"), &config(), &mut agreeing()).unwrap();
     assert_eq!(completing.file.tests.len(), 0);
     assert_ne!(completing.unexpected.len(), 0);
 }
@@ -387,7 +365,7 @@ fn an_agreed_outcome_other_than_the_rules_is_listed_not_stored() {
 fn a_rule_sets_no_outcome_where_the_oracles_agree_or_neither_gives_it() {
     let agreed = generate(
         class("BKPT"),
-        &config(1, 1),
+        &config(),
         &mut raising(Exception::Bkpt, Exception::Bkpt),
     )
     .unwrap();
@@ -396,7 +374,7 @@ fn a_rule_sets_no_outcome_where_the_oracles_agree_or_neither_gives_it() {
     assert!(agreed.counts.is_empty());
     let neither = generate(
         class("BKPT"),
-        &config(1, 1),
+        &config(),
         &mut raising(Exception::Other("x".into()), Exception::Svc),
     )
     .unwrap();
@@ -405,7 +383,7 @@ fn a_rule_sets_no_outcome_where_the_oracles_agree_or_neither_gives_it() {
     // UDF's rule sets no outcome: a BKPT one oracle gives is a disagreement there.
     let plain = generate(
         class("UDF"),
-        &config(1, 1),
+        &config(),
         &mut raising(Exception::Bkpt, Exception::Svc),
     )
     .unwrap();
@@ -433,11 +411,13 @@ fn only_a_word_read_is_an_unaligned_word() {
 #[test]
 fn the_windows_have_their_reach_and_the_instruction_at_the_pc() {
     let mut rng = Rng::new(1);
-    let case = draw_row(&mut rng, class("ADR"), 1, Position::Outside, None).unwrap();
+    let adr = class("ADR");
+    let plan = Plan::new(adr, 1, adr.rule(1).unwrap());
+    let case = plan.case(&plan.design().rows[0], 0).unwrap().case;
     let mut state = case.state;
     state.regs[15] = layout::CODE + 0x5002;
     state.regs[13] = layout::STACK + 0x804;
-    let windows = windows(&mut rng, &state, Insn::Wide(0x1234, 0x5678));
+    let windows = windows(&mut rng, &state, Insn::Wide(0x1234, 0x5678), None);
     let data = layout::DATA + layout::DATA_SIZE / 2;
     for (at, reach) in [
         (state.regs[15], 0x1000),
@@ -456,7 +436,7 @@ fn the_windows_have_their_reach_and_the_instruction_at_the_pc() {
 
 #[test]
 fn primask_and_faultmask_take_their_four_pairs() {
-    let g = generate(class("ADD (register)"), &config(8, 2), &mut agreeing()).unwrap();
+    let g = generate(class("ADD (register)"), &config(), &mut agreeing()).unwrap();
     let masks: std::collections::BTreeSet<_> = g
         .file
         .tests
@@ -467,27 +447,17 @@ fn primask_and_faultmask_take_their_four_pairs() {
 }
 
 #[test]
-fn every_seed_gives_vectors_of_its_own() {
-    let runs = [0, 1, 2, 4, 8, 16].map(|seed| {
-        let g = generate(class("CLREX"), &config(1, seed), &mut agreeing()).unwrap();
-        g.file.tests
-    });
-    for (k, run) in runs.iter().enumerate() {
-        assert!(!runs[..k].contains(run), "{k}");
-    }
-}
-
-#[test]
 fn every_case_tried_is_a_vector_a_rejected_one_or_a_disagreement() {
     let mut unaligned = Toy::new("a", true);
     unaligned.read_at = Some(layout::DATA + 0x8002);
     let mut quirky = Toy::new("b", false);
     quirky.quirk = true;
     let mut oracles = [unaligned.boxed(), quirky.boxed()];
-    let g = generate(class("LDR (immediate)"), &config(4, 3), &mut oracles).unwrap();
+    let g = generate(class("LDR (immediate)"), &config(), &mut oracles).unwrap();
     let disagreements: usize = g.counts.values().sum();
     assert!(g.rejected > 0 && disagreements > 0);
-    assert_eq!(g.attempts, g.file.tests.len() + g.rejected + disagreements);
+    let rows = g.file.tests.len();
+    assert_eq!(g.attempts, rows + g.rejected + disagreements);
 }
 
 /// The address the exclusive access of `v` accesses.
@@ -507,7 +477,7 @@ fn exclusive_address(v: &Vector) -> u32 {
 fn an_unaligned_store_exclusive_the_oracles_complete_is_listed_not_stored() {
     let outside = |v: &&Vector| v.initial.xpsr & 0x0600_FC00 == 0;
     for (name, size) in [("STREX", 4), ("STREXH", 2), ("STLEX", 4), ("STLEXH", 2)] {
-        let g = generate(class(name), &config(8, 1), &mut agreeing()).unwrap();
+        let g = generate(class(name), &config(), &mut agreeing()).unwrap();
         assert_ne!(g.unexpected.len(), 0, "{name}");
         assert!(g.rejected >= g.unexpected.len(), "{name}");
         let reason = "not Exception(Unaligned)";
@@ -529,7 +499,7 @@ fn a_byte_a_load_exclusive_and_an_agreed_unaligned_are_vectors() {
         (name, oracles)
     });
     for (name, mut oracles) in complete.into_iter().chain(raise) {
-        let g = generate(class(name), &config(8, 1), &mut oracles).unwrap();
+        let g = generate(class(name), &config(), &mut oracles).unwrap();
         assert_eq!(g.unexpected, Vec::<String>::new(), "{name}");
         let unaligned = |v: &Vector| !exclusive_address(v).is_multiple_of(4);
         assert!(g.file.tests.iter().any(unaligned), "{name}");

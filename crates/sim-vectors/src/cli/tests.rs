@@ -42,42 +42,10 @@ fn disagree() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
 }
 
 #[test]
-fn gen_writes_a_file_per_class_that_check_finds_the_oracles_still_give() {
-    let root = scratch("round");
-    let r = root.display();
-    let (code, out) = cli(
-        &format!("gen --class adr,sdiv --random 1 --seed 3 --root {r}"),
-        &mut agree,
-    );
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("gen adr: "), "{out}");
-    let text = std::fs::read_to_string(root.join("thumb/adr.json")).unwrap();
-    let file = VectorFile::parse(&text).unwrap();
-    assert_eq!(
-        (file.format, file.class.as_str(), file.seed),
-        (FORMAT, "ADR", 3)
-    );
-    assert!(root.join("thumb/sdiv.json").exists());
-    let (code, out) = cli(&format!("check --root {r}"), &mut agree);
-    assert_eq!(code, 0, "{out}");
-    assert!(
-        out.lines().last().unwrap().starts_with("OK check: "),
-        "{out}"
-    );
-}
-
-#[test]
 fn check_reports_the_first_vector_an_oracle_no_longer_gives() {
     let root = scratch("drift");
     let r = root.display();
-    assert_eq!(
-        cli(
-            &format!("gen --class adr --random 1 --root {r}"),
-            &mut agree
-        )
-        .0,
-        0
-    );
+    assert_eq!(cli(&format!("gen --class adr --root {r}"), &mut agree).0, 0);
     let mut drifted = || {
         let mut b = Toy::new("b", false);
         b.r0 = Some(0xDEAD);
@@ -98,29 +66,11 @@ fn check_reports_the_first_vector_an_oracle_no_longer_gives() {
 }
 
 #[test]
-fn check_leaves_the_files_of_other_formats_to_their_generators() {
-    let root = scratch("formats");
-    std::fs::create_dir_all(root.join("thumb")).unwrap();
-    std::fs::write(
-        root.join("thumb/fp_old.json"),
-        "{\"format\":2,\"class\":\"fp\",\"isa\":\"x\",\"seed\":1,\"oracles\":[],\"tests\":[\n]}\n",
-    )
-    .unwrap();
-    let (code, out) = cli(&format!("check --root {}", root.display()), &mut agree);
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("skip"), "{out}");
-    std::fs::write(root.join("thumb/broken.json"), "{").unwrap();
-    let (code, out) = cli(&format!("check --root {}", root.display()), &mut agree);
-    assert_eq!(code, 2, "{out}");
-    assert!(out.contains("broken.json"), "{out}");
-}
-
-#[test]
 fn disagreements_are_recorded_once_and_queued_for_a_capture() {
     let root = scratch("records");
     let r = root.display();
     let (code, out) = cli(
-        &format!("gen --class add-register --random 4 --seed 2 --root {r} --records 1"),
+        &format!("gen --class add-register --root {r} --records 1"),
         &mut disagree,
     );
     assert_eq!(code, 0, "{out}");
@@ -128,26 +78,19 @@ fn disagreements_are_recorded_once_and_queued_for_a_capture() {
         .unwrap()
         .collect();
     assert_ne!(records.len(), 0);
-    let queue =
-        std::fs::read_to_string(root.join("hw-capture-queue/add-register-seed2.jsonl")).unwrap();
+    let queue = std::fs::read_to_string(root.join("hw-capture-queue/add-register.jsonl")).unwrap();
     assert_eq!(queue.lines().count(), records.len());
     assert!(
         queue.contains("\"reason\":\"oracles disagree: a vs b\""),
         "{queue}"
     );
     // A second run with another file keeps the records it finds and writes no queue without new ones.
-    let again = format!(
-        "gen --class add-register --random 4 --seed 2 --root {r} --records 1 --out {r}/other.json"
-    );
-    std::fs::remove_file(root.join("hw-capture-queue/add-register-seed2.jsonl")).unwrap();
+    let again = format!("gen --class add-register --root {r} --records 1 --out {r}/other.json");
+    std::fs::remove_file(root.join("hw-capture-queue/add-register.jsonl")).unwrap();
     let (code, out) = cli(&again, &mut disagree);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("0 new records"), "{out}");
-    assert!(
-        !root
-            .join("hw-capture-queue/add-register-seed2.jsonl")
-            .exists()
-    );
+    assert!(!root.join("hw-capture-queue/add-register.jsonl").exists());
 }
 
 /// Toys that raise `a` and `b` for every instruction, `a` tracing.
@@ -170,14 +113,14 @@ fn check_passes_a_rule_set_outcome_and_fails_it_where_the_agreeing_oracle_differ
     let r = root.display();
     let forced = || Exception::Other("forced".into());
     let (code, out) = cli(
-        &format!("gen --class bkpt --random 1 --root {r}"),
+        &format!("gen --class bkpt --root {r}"),
         &mut raising(Exception::Bkpt, forced()),
     );
     assert_eq!(code, 0, "{out}");
-    let text = std::fs::read_to_string(root.join("thumb/bkpt.json")).unwrap();
-    assert!(text.contains("\"ruled\":{\"rule\":\"BKPT T1: "), "{text}");
+    let text = std::fs::read_to_string(root.join("thumb/bkpt.txt")).unwrap();
+    assert!(text.contains("|!bkpt|BKPT T1: "), "{text}");
     // Once per case: the default 2 records, a queue line each.
-    let queue = std::fs::read_to_string(root.join("hw-capture-queue/bkpt-seed1.jsonl")).unwrap();
+    let queue = std::fs::read_to_string(root.join("hw-capture-queue/bkpt.jsonl")).unwrap();
     assert_eq!(queue.lines().count(), 2, "{queue}");
     let (code, out) = cli(
         &format!("check --root {r}"),
@@ -203,18 +146,8 @@ fn check_passes_a_rule_set_outcome_and_fails_it_where_the_agreeing_oracle_differ
 fn gen_never_overwrites_a_file() {
     let root = scratch("add-only");
     let r = root.display();
-    assert_eq!(
-        cli(
-            &format!("gen --class adr --random 1 --root {r}"),
-            &mut agree
-        )
-        .0,
-        0
-    );
-    let (code, out) = cli(
-        &format!("gen --class adr --random 1 --root {r}"),
-        &mut agree,
-    );
+    assert_eq!(cli(&format!("gen --class adr --root {r}"), &mut agree).0, 0);
+    let (code, out) = cli(&format!("gen --class adr --root {r}"), &mut agree);
     assert_eq!(code, 2);
     assert!(out.contains("exists"), "{out}");
 }
@@ -245,8 +178,6 @@ fn usage_and_host_errors_exit_2() {
         ("gen", "--class"),
         ("gen --class", "needs a value"),
         ("gen --class nope", "unknown class nope"),
-        ("gen --class adr --random x", "not a number"),
-        ("gen --class adr --seed x", "--seed: not a number"),
         ("gen --class adr --records x", "--records: not a number"),
         ("gen --class adr --bogus 1", "unknown option"),
         ("gen --class adr,sdiv --out f.json", "one class"),
@@ -298,27 +229,17 @@ fn an_oracle_that_fails_or_a_file_that_cant_be_read_or_written_is_a_host_error()
     for blocked in ["disagreements", "hw-capture-queue"] {
         let sub = scratch(&format!("files-{blocked}"));
         std::fs::write(sub.join(blocked), "").unwrap();
-        let args = format!(
-            "gen --class add-register --random 4 --seed 2 --root {}",
-            sub.display()
-        );
+        let args = format!("gen --class add-register --root {}", sub.display());
         let (code, out) = cli(&args, &mut disagree);
         assert_eq!((code, out.contains(blocked)), (2, true), "{blocked}: {out}");
     }
     // A vector file that is a directory, and an oracle that fails while checking.
-    assert_eq!(
-        cli(
-            &format!("gen --class adr --random 1 --root {r}"),
-            &mut agree
-        )
-        .0,
-        0
-    );
+    assert_eq!(cli(&format!("gen --class adr --root {r}"), &mut agree).0, 0);
     let (code, out) = cli(&format!("check --root {r}"), &mut failing_at(1));
     assert_eq!((code, out.contains("injected")), (2, true), "{out}");
-    std::fs::create_dir_all(root.join("thumb/dir.json")).unwrap();
+    std::fs::create_dir_all(root.join("thumb/dir.txt")).unwrap();
     let (code, out) = cli(&format!("check --root {r}"), &mut agree);
-    assert_eq!((code, out.contains("dir.json")), (2, true), "{out}");
+    assert_eq!((code, out.contains("dir.txt")), (2, true), "{out}");
 }
 
 #[test]
@@ -340,7 +261,7 @@ fn all_is_every_class_and_a_list_its_slugs() {
 fn gen_lists_the_undefined_words_whose_outcome_isnt_their_own() {
     let root = scratch("unexpected");
     let (code, out) = cli(
-        &format!("gen --class undefined --random 1 --root {}", root.display()),
+        &format!("gen --class undefined --root {}", root.display()),
         &mut agree,
     );
     assert_eq!(code, 0, "{out}");
@@ -388,25 +309,13 @@ fn a_failed_write_of_the_output_is_a_host_error() {
     assert_eq!(with_failed_writes(&|_| "list".into(), &mut agree, 1), [2]);
     let root = scratch("writes");
     // The gen line, then the first unexpected undefined word's.
-    let generate = |at| {
-        format!(
-            "gen --class undefined --random 1 --root {}/{at}",
-            root.display()
-        )
-    };
+    let generate = |at| format!("gen --class undefined --root {}/{at}", root.display());
     assert_eq!(with_failed_writes(&generate, &mut agree, 3), [2, 2, 2]);
     let r = root.display();
-    assert_eq!(
-        cli(
-            &format!("gen --class adr --random 1 --root {r}"),
-            &mut agree
-        )
-        .0,
-        0
-    );
+    assert_eq!(cli(&format!("gen --class adr --root {r}"), &mut agree).0, 0);
     let old =
         "{\"format\":2,\"class\":\"x\",\"isa\":\"x\",\"seed\":1,\"oracles\":[],\"tests\":[\n]}\n";
-    std::fs::write(root.join("thumb/old.json"), old).unwrap();
+    std::fs::write(root.join("thumb/old.txt"), old).unwrap();
     let mut drifted = || {
         let mut b = Toy::new("b", false);
         b.r0 = Some(0xDEAD);
@@ -421,13 +330,10 @@ fn a_failed_write_of_the_output_is_a_host_error() {
 fn check_counts_the_vectors_of_every_file() {
     let root = scratch("count");
     let r = root.display();
-    let (code, out) = cli(
-        &format!("gen --class adr,sdiv --random 1 --root {r}"),
-        &mut agree,
-    );
+    let (code, out) = cli(&format!("gen --class adr,sdiv --root {r}"), &mut agree);
     assert_eq!(code, 0, "{out}");
     let vectors = |slug: &str| {
-        let text = std::fs::read_to_string(root.join(format!("thumb/{slug}.json"))).unwrap();
+        let text = std::fs::read_to_string(root.join(format!("thumb/{slug}.txt"))).unwrap();
         VectorFile::parse(&text).unwrap().tests.len()
     };
     let total = vectors("adr") + vectors("sdiv");
@@ -435,4 +341,132 @@ fn check_counts_the_vectors_of_every_file() {
     let (_, out) = cli(&format!("check --root {r}"), &mut agree);
     let last = format!("OK check: {total} vectors, 0 failures");
     assert_eq!(out.lines().last(), Some(last.as_str()), "{out}");
+}
+
+/// The files below `root`, by path, with their text.
+fn files(root: &Path) -> Vec<(String, String)> {
+    let mut all = Vec::new();
+    for dir in ["thumb", "disagreements", "hw-capture-queue"] {
+        let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+            continue;
+        };
+        for path in entries.map(|e| e.unwrap().path()) {
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            all.push((name, std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+    all.sort();
+    all
+}
+
+/// The second class fails in its first step, after the first is done: neither is written, though the first is whole.
+#[test]
+fn gen_writes_nothing_after_a_failure() {
+    let root = scratch("failure");
+    let r = root.display();
+    let steps = |at| {
+        let args = format!("gen --class clrex,adr --root {r} --jobs 1");
+        cli(&args, &mut failing_at(at))
+    };
+    let failed = (1..1000)
+        .map(steps)
+        .find(|(code, out)| *code != 2 || out.contains("adr: "));
+    let (code, out) = failed.unwrap();
+    assert_eq!(code, 2);
+    assert_eq!(out, "error: adr: oracle engine: injected\n");
+    assert_eq!(files(&root), []);
+}
+
+/// Not even a file of the classes before the one whose file is there.
+#[test]
+fn gen_writes_nothing_where_one_classes_file_exists() {
+    for (class, existing) in [
+        ("adr", "thumb/adr.txt"),
+        ("sdiv", "hw-capture-queue/sdiv.jsonl"),
+    ] {
+        let root = scratch(&format!("exists-{class}"));
+        std::fs::create_dir_all(root.join(existing).parent().unwrap()).unwrap();
+        std::fs::write(root.join(existing), "old").unwrap();
+        let args = format!("gen --class nop,{class} --root {}", root.display());
+        let (code, out) = cli(&args, &mut agree);
+        assert_eq!((code, out.contains(existing)), (2, true), "{out}");
+        assert_eq!(files(&root), [(existing.to_owned(), "old".to_owned())]);
+    }
+}
+
+#[test]
+fn the_threads_are_jobs_else_cargos_else_one() {
+    for (variable, jobs) in [
+        (None, 1),
+        (Some("8"), 8),
+        (Some("0"), 1),
+        (Some(""), 1),
+        (Some("many"), 1),
+    ] {
+        assert_eq!(default_jobs(variable).get(), jobs, "{variable:?}");
+    }
+    let parse = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        Opts::parse(&args).map(|o| o.jobs.get())
+    };
+    assert_eq!(parse(&["--jobs", "3"]), Ok(3));
+    let cargo = std::env::var("CARGO_BUILD_JOBS").ok();
+    assert_eq!(parse(&[]), Ok(default_jobs(cargo.as_deref()).get()));
+    for bad in ["0", "x"] {
+        let error = parse(&["--jobs", bad]).unwrap_err();
+        assert!(error.starts_with("--jobs: not a number: "), "{error}");
+    }
+}
+
+/// Toys that raise `a` and `b` for every instruction, or complete it.
+fn ruled_toys(a: Option<Exception>, b: Option<Exception>) -> Vec<Box<dyn Oracle>> {
+    let mut first = Toy::new("a", true);
+    first.raises = a;
+    let mut second = Toy::new("b", false);
+    second.raises = b;
+    vec![first.boxed(), second.boxed()]
+}
+
+#[test]
+fn check_fails_where_either_outcome_of_a_ruled_vector_changes() {
+    let cases = [
+        (
+            "strt",
+            Exception::UndefInstr,
+            "STRT T1: DDI0553 rB.z §C2.4.224-236",
+        ),
+        ("stl", Exception::Unaligned, "STL T1: DDI0553 rB.z §B7.6"),
+    ];
+    for (slug, exception, rule) in cases {
+        let root = scratch(&format!("ruled-{slug}"));
+        let r = root.display().to_string();
+        let config = Config {
+            records: 0,
+            stop: &AtomicBool::new(false),
+        };
+        let mut oracles = ruled_toys(None, Some(exception.clone()));
+        let class = Class::find(slug).unwrap();
+        let g = crate::generate::generate(class, &config, &mut oracles).unwrap();
+        let text = g.file.to_text().unwrap();
+        write_file(&root.join(format!("thumb/{slug}.txt")), &text).unwrap();
+        assert!(text.contains(&format!("|{rule}")), "{text}");
+        let check = |a: Option<Exception>, b: Option<Exception>| {
+            let mut toys = || Ok(ruled_toys(a.clone(), b.clone()));
+            cli(&format!("check --root {r}"), &mut toys)
+        };
+        let (code, out) = check(None, Some(exception.clone()));
+        assert_eq!(code, 0, "{out}");
+        for (a, b, failing) in [
+            (Some(exception.clone()), Some(exception.clone()), "[a]"),
+            (None, Some(Exception::Svc), "[b]"),
+            (None, None, "[b]"),
+        ] {
+            let (code, out) = check(a, b);
+            assert_eq!(code, 1, "{out}");
+            let fails = out
+                .lines()
+                .filter(|l| l.starts_with("FAIL ") && l.contains(failing));
+            assert_eq!(fails.count(), 1, "{out}");
+        }
+    }
 }

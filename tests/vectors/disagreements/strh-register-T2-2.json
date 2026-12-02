@@ -1,0 +1,79 @@
+{
+  "id": "strh-register-T2-2",
+  "class": "STRH (register)",
+  "encoding": "T2",
+  "insn": "f82f c00a",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      37,
+      0,
+      0,
+      271582948,
+      0,
+      269544878
+    ],
+    "xpsr": 16777216,
+    "msp": 271582948,
+    "psp": 271582996,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 269544916,
+        "data": "0609594a5e4e3d50"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "undef_instr"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          37,
+          0,
+          0,
+          271582948,
+          0,
+          269544882
+        ],
+        "xpsr": 16777216,
+        "msp": 271582948,
+        "psp": 271582996,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 269544919,
+            "data": "0000"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -110,6 +110,43 @@ fn an_unaligned_strex_faults_whatever_the_monitor_holds() {
     }
 }
 
+/// So does an STLEX, and an STREXH or STLEXH to an odd address: `STLEX r0, r3, [r2]`, `STREXH r0, r3, [r2]`, `STLEXH
+/// r0, r3, [r2]` [DDI0553 rB.z §B7.6 p.228 RCWNS; §E2.1.125 p.1976, which §C2.4.218 p.898, §C2.4.232 p.928, and
+/// §C2.4.220 p.902 call]. The oracles complete them, so no vector shows it.
+#[test]
+fn an_unaligned_stlex_strexh_or_stlexh_faults_whatever_the_monitor_holds() {
+    for (insn, offset) in [
+        ([0xE8C2, 0x3FE0], 0x12),
+        ([0xE8C2, 0x3FE0], 0x11),
+        ([0xE8C2, 0x3F50], 0x11),
+        ([0xE8C2, 0x3FD0], 0x11),
+    ] {
+        for monitor in [0, 1] {
+            let at = RAM + offset;
+            let regs = [
+                (access!(r[0]), 0xDEAD_BEEF),
+                (access!(r[2]), at),
+                (access!(r[3]), STORED),
+                (access!(exclusive), monitor),
+            ];
+            let mut core = core(&[insn[0], insn[1], B_SELF], &regs);
+            let fault = Fault {
+                kind: FaultKind::Unaligned,
+                addr: at,
+                access: AccessKind::Write,
+            };
+            let end = RunEnd::Fault { pc: CODE, fault };
+            assert_eq!(first_block(&mut core), end, "{insn:04x?} {monitor}");
+            assert_eq!(
+                (core.state.r[0], core.state.exclusive),
+                (0xDEAD_BEEF, monitor)
+            );
+            let word = core.address_space.read(RAM + 0x10, Width::W32, Align::Any);
+            assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
+        }
+    }
+}
+
 /// An STREX at an unmapped, aligned address checks the monitor before any access (`ExclusiveMonitorsPass`
 /// [DDI0553 rB.z §E2.1.125 p.1976], no MPU to validate the address; L21): with the monitor open it accesses nothing,
 /// writes the status 1, and goes on (the exclusive store 50, B 20 and its refill 100); with it exclusive the store

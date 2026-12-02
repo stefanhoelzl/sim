@@ -1,0 +1,79 @@
+{
+  "id": "strb-immediate-T3-1",
+  "class": "STRB (immediate)",
+  "encoding": "T3",
+  "insn": "f80f acff",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583396,
+      0,
+      269603102
+    ],
+    "xpsr": 16777216,
+    "msp": 271583396,
+    "psp": 271583644,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 269602848,
+        "data": "b6293d7c"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "undef_instr"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271583396,
+          0,
+          269603106
+        ],
+        "xpsr": 16777216,
+        "msp": 271583396,
+        "psp": 271583644,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 269602849,
+            "data": "00"
+          }
+        ]
+      }
+    }
+  }
+}

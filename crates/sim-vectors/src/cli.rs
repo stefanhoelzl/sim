@@ -5,18 +5,21 @@
 //! this crate stays free of the GPL Unicorn.
 
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use crate::cases::Class;
-use crate::format::{Disagreement, FORMAT, VectorFile};
-use crate::generate::{Config, generate};
+use crate::format::{Disagreement, VectorFile};
+use crate::generate::{Config, Count, Generated};
 use crate::oracle::{Oracle, OracleError};
+use crate::parallel::generate_all;
 
-/// What makes the oracles to compare; the first must trace its accesses.
-pub type Oracles<'a> = dyn FnMut() -> Result<Vec<Box<dyn Oracle>>, OracleError> + 'a;
+/// What makes the oracles to compare, for a thread that asks; the first must trace its accesses.
+pub type Oracles<'a> = dyn FnMut() -> Result<Vec<Box<dyn Oracle>>, OracleError> + Send + 'a;
 
 /// The usage.
-pub const USAGE: &str = "usage: sim-vectors gen --class <slug|a,b|all> [--random N] [--seed S] [--root DIR] [--out FILE] [--records N]
+pub const USAGE: &str = "usage: sim-vectors gen --class <slug|a,b|all> [--root DIR] [--out FILE] [--records N] [--jobs N]
        sim-vectors check [--root DIR]
        sim-vectors list";
 
@@ -37,11 +40,10 @@ pub fn run(args: &[String], oracles: &mut Oracles<'_>, out: &mut dyn Write) -> i
 #[derive(Debug)]
 struct Opts {
     class: Option<String>,
-    random: usize,
-    seed: u64,
     root: PathBuf,
     out: Option<PathBuf>,
     records: usize,
+    jobs: NonZeroUsize,
 }
 
 impl Opts {
@@ -49,27 +51,32 @@ impl Opts {
     fn parse(args: &[String]) -> Result<Self, String> {
         let mut o = Self {
             class: None,
-            random: 2,
-            seed: 1,
             root: PathBuf::from("tests/vectors"),
             out: None,
             records: 2,
+            jobs: default_jobs(std::env::var("CARGO_BUILD_JOBS").ok().as_deref()),
         };
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
             match flag.as_str() {
                 "--class" => o.class = Some(value.clone()),
-                "--random" => o.random = number(flag, value)?,
-                "--seed" => o.seed = number(flag, value)?,
                 "--root" => o.root = PathBuf::from(value),
                 "--out" => o.out = Some(PathBuf::from(value)),
                 "--records" => o.records = number(flag, value)?,
+                "--jobs" => o.jobs = number(flag, value)?,
                 _ => return Err(format!("unknown option {flag}\n{USAGE}")),
             }
         }
         Ok(o)
     }
+}
+
+/// The threads of `gen` without `--jobs`: `cargo_build_jobs`, the variable's value, else 1.
+fn default_jobs(cargo_build_jobs: Option<&str>) -> NonZeroUsize {
+    cargo_build_jobs
+        .and_then(|jobs| jobs.parse().ok())
+        .unwrap_or(NonZeroUsize::MIN)
 }
 
 /// The number `value` of the option `flag`.
@@ -139,52 +146,85 @@ fn gen_cmd(opts: &Opts, oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Resul
     if opts.out.is_some() && selected.len() != 1 {
         return Err("--out needs exactly one class".into());
     }
-    let mut oracles = oracles().map_err(message)?;
+    let files: Vec<Files> = selected.iter().map(|c| Files::of(opts, *c)).collect();
+    if let Some(existing) = files.iter().find_map(Files::existing) {
+        return Err(format!(
+            "{} exists (vector files are add-only; pick --out or another root)",
+            existing.display()
+        ));
+    }
     let config = Config {
-        random: opts.random,
-        seed: opts.seed,
         records: opts.records,
+        stop: &AtomicBool::new(false),
     };
-    for class in selected {
-        let slug = class.slug();
-        let path = opts
-            .out
-            .clone()
-            .unwrap_or_else(|| opts.root.join("thumb").join(format!("{slug}.json")));
-        let queue = opts
-            .root
-            .join("hw-capture-queue")
-            .join(format!("{slug}-seed{}.jsonl", opts.seed));
-        if let Some(existing) = [&path, &queue].into_iter().find(|p| p.exists()) {
-            return Err(format!(
-                "{} exists (vector files are add-only; pick --out or another seed)",
-                existing.display()
-            ));
-        }
-        let g = generate(class, &config, &mut oracles).map_err(message)?;
-        g.file
-            .to_json()
-            .map_err(message)
-            .and_then(|text| write_file(&path, &text))?;
-        let recorded = record(&opts.root, &queue, &g.disagreements)?;
-        let total: usize = g.counts.values().sum();
-        let by: Vec<String> = g.counts.iter().map(|(k, v)| format!("{k}:{v}")).collect();
-        say(
-            out,
-            &format!(
-                "gen {slug}: {} vectors, {} attempts, {} rejected, {total} disagreements [{}], {recorded} new records -> {}",
-                g.file.tests.len(),
-                g.attempts,
-                g.rejected,
-                by.join(" "),
-                path.display()
-            ),
-        )?;
-        for line in &g.unexpected {
-            say(out, &format!("unexpected {line}"))?;
-        }
+    let generated = generate_all(&selected, &config, opts.jobs, oracles)?;
+    for (files, g) in files.iter().zip(&generated) {
+        write_class(opts, files, g, out)?;
     }
     Ok(0)
+}
+
+/// The files of a class that `gen` writes and none may exist.
+struct Files {
+    slug: String,
+    vectors: PathBuf,
+    queue: PathBuf,
+}
+
+impl Files {
+    /// Those of `class`.
+    fn of(opts: &Opts, class: Class) -> Self {
+        let slug = class.slug();
+        let vectors = opts.root.join("thumb").join(format!("{slug}.txt"));
+        let queue = format!("{slug}.jsonl");
+        Self {
+            slug,
+            vectors: opts.out.clone().unwrap_or(vectors),
+            queue: opts.root.join("hw-capture-queue").join(queue),
+        }
+    }
+
+    /// One that exists.
+    fn existing(&self) -> Option<&Path> {
+        let files = [&self.vectors, &self.queue];
+        files.into_iter().find(|p| p.exists()).map(PathBuf::as_path)
+    }
+}
+
+/// Writes what a class gave, `g`, to its `files` and to `out`: a summary line, then a line per pair left with the
+/// reasons of its cases, per encoding the pairs and triples no row can show, and the unexpected outcomes.
+fn write_class(
+    opts: &Opts,
+    files: &Files,
+    g: &Generated,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    g.file
+        .to_text()
+        .map_err(message)
+        .and_then(|text| write_file(&files.vectors, &text))?;
+    let recorded = record(&opts.root, &files.queue, &g.disagreements)?;
+    let total: usize = g.counts.values().sum();
+    let by: Vec<String> = g.counts.iter().map(|(k, v)| format!("{k}:{v}")).collect();
+    let slug = &files.slug;
+    let count = |c: &Count| format!("{} of {} ({} left)", c.shown, c.of, c.left);
+    let mut lines = vec![format!(
+        "gen {slug}: {} vectors, {} rows and {} again, {} attempts, {} rejected, pairs {}, triples {}, {total} \
+         disagreements [{}], {recorded} new records -> {}",
+        g.file.tests.len(),
+        g.rows,
+        g.again,
+        g.attempts,
+        g.rejected,
+        count(&g.pairs),
+        count(&g.triples),
+        by.join(" "),
+        files.vectors.display()
+    )];
+    lines.extend(g.left.iter().map(|line| format!("left {slug} {line}")));
+    lines.extend(g.never.iter().map(|line| format!("never {slug} {line}")));
+    lines.extend(g.unexpected.iter().map(|line| format!("unexpected {line}")));
+    lines.iter().try_for_each(|line| say(out, line))
 }
 
 /// Writes each new disagreement to `<root>/disagreements/<id>.json` and lists the new ones in the capture queue file
@@ -224,13 +264,13 @@ fn write_file(path: &Path, text: &str) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The JSON files of `dir`, sorted.
+/// The vector files of `dir`, format A's (`.txt`) and the legacy generator's JSON, sorted.
 fn vector_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut files: Vec<PathBuf> = entries
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter(|p| p.extension().is_some_and(|x| x == "txt" || x == "json"))
         .collect();
     files.sort();
     Ok(files)
@@ -241,23 +281,18 @@ fn check(opts: &Opts, oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Result<
     let mut oracles = oracles().map_err(message)?;
     let (mut total, mut failed) = (0, 0);
     for path in files {
+        if path.extension().is_some_and(|x| x == "json") {
+            say(
+                out,
+                &format!("skip {}: JSON, the legacy generator's", path.display()),
+            )?;
+            continue;
+        }
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let file = match VectorFile::parse(&text) {
-            Ok(file) => file,
-            Err(crate::format::FormatError::Version(v)) => {
-                say(
-                    out,
-                    &format!(
-                        "skip {}: format {v}, not this generator's {FORMAT}",
-                        path.display()
-                    ),
-                )?;
-                continue;
-            }
-            Err(e) => return Err(format!("{}: {e}", path.display())),
-        };
-        let file_failed = check_file(&file, &mut oracles, out)?;
+        let file = VectorFile::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let slug = path.file_stem().unwrap_or_default().to_string_lossy();
+        let file_failed = check_file(&slug, &file, &mut oracles, out)?;
         say(
             out,
             &format!(
@@ -277,9 +312,10 @@ fn check(opts: &Opts, oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Result<
     Ok(i32::from(failed != 0))
 }
 
-/// Runs the vectors of `file` on every oracle and prints each oracle's first mismatch; the number of mismatches. An
-/// oracle a rule's outcome overrode ([`crate::format::Ruled`]) must give what it gave then.
+/// Runs the vectors of `file`, of the class `slug`, on every oracle and prints each oracle's first mismatch; the
+/// number of mismatches. An oracle a rule's outcome overrode ([`crate::format::Ruled`]) must give what it gave then.
 fn check_file(
+    slug: &str,
     file: &VectorFile,
     oracles: &mut [Box<dyn Oracle>],
     out: &mut dyn Write,
@@ -300,8 +336,8 @@ fn check_file(
                 say(
                     out,
                     &format!(
-                        "FAIL {} [{name}]: expected {expected:?}, got {got:?}",
-                        v.name
+                        "FAIL {slug}/{} {} [{name}]: expected {expected:?}, got {got:?}",
+                        v.encoding, v.name
                     ),
                 )?;
             }
@@ -312,3 +348,5 @@ fn check_file(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_a;

@@ -106,6 +106,12 @@ memmap2 = "=0.9.12"
 # human, 2026-11-30).
 arrayvec = { version = "0.7", default-features = false }
 
+# The vector generator's plans, optimized in the test and coverage builds too (vectors-and-speed feature 17, the human,
+# 2026-12-02): the enumeration of an encoding's fields' levels, up to 262 144 tuples (SMLAxy), takes about 0.25 s
+# optimized and about 3 s without, against the unit tests' 10 s.
+[profile.dev.package.sim-vectors]
+opt-level = 2
+
 # Property tests: optimized, with the invariant checks active. The gate builds them with
 # `cargo nextest run -P props --cargo-profile props`.
 [profile.props]

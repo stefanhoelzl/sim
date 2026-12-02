@@ -18,47 +18,6 @@ fn state(n: u32) -> State {
     }
 }
 
-fn vector(n: u32) -> Vector {
-    let initial = state(n);
-    let outcome = if n == 0 {
-        Outcome::Exception(Exception::UndefInstr)
-    } else {
-        Outcome::Final(Box::new(Final {
-            regs: initial.regs,
-            xpsr: initial.xpsr,
-            msp: initial.msp,
-            psp: initial.psp,
-            primask: 0,
-            faultmask: 0,
-            basepri: 0,
-            control: 0,
-            writes: vec![Block {
-                addr: 0x1020_0000,
-                data: vec![0xab],
-            }],
-        }))
-    };
-    Vector {
-        name: format!("adr/{n:04} T1 a000"),
-        encoding: "T1".into(),
-        insn: Insn::Narrow(0xa000),
-        initial,
-        outcome,
-        ruled: None,
-    }
-}
-
-fn file(tests: Vec<Vector>) -> VectorFile {
-    VectorFile {
-        format: FORMAT,
-        class: "ADR".into(),
-        isa: ISA.into(),
-        seed: 7,
-        oracles: vec!["unicorn".into(), "qemu".into()],
-        tests,
-    }
-}
-
 #[test]
 fn instructions_are_halfwords_in_hex_the_first_first_and_little_endian_in_memory() {
     let wide = Insn::Wide(0xf102, 0x0301);
@@ -85,117 +44,6 @@ fn instructions_are_halfwords_in_hex_the_first_first_and_little_endian_in_memory
             Err(FormatError::Insn(bad.into())),
             "{bad}"
         );
-    }
-}
-
-#[test]
-fn a_file_is_its_header_and_one_vector_per_line_and_reads_back() {
-    let f = file(vec![vector(0), vector(1)]);
-    let text = f.to_json().unwrap();
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 4, "{text}");
-    assert!(
-        lines[0].starts_with("{\"format\":3,\"class\":\"ADR\","),
-        "{}",
-        lines[0]
-    );
-    assert!(lines[0].ends_with("\"tests\":["), "{}", lines[0]);
-    assert!(lines[1].starts_with("{\"name\":\"adr/0000 T1 a000\",") && lines[1].ends_with("},"));
-    assert!(lines[2].contains("\"writes\":[{\"addr\":270532608,\"data\":\"ab\"}]"));
-    assert_eq!(lines[3], "]}");
-    assert!(text.ends_with('\n'));
-    assert_eq!(VectorFile::parse(&text), Ok(f));
-    let empty = file(vec![]);
-    assert_eq!(VectorFile::parse(&empty.to_json().unwrap()), Ok(empty));
-}
-
-#[test]
-fn a_rule_set_outcome_names_its_rule_and_the_others_outcomes_and_reads_back() {
-    let plain = vector(0);
-    assert!(!json(&plain).unwrap().contains("ruled"), "absent, not null");
-    let ruled = Vector {
-        outcome: Outcome::Exception(Exception::Bkpt),
-        ruled: Some(Ruled {
-            rule: "BKPT T1: why".into(),
-            others: BTreeMap::from([(
-                "qemu".to_owned(),
-                Outcome::Exception(Exception::Other("forced".into())),
-            )]),
-        }),
-        ..plain
-    };
-    let text = json(&ruled).unwrap();
-    assert!(
-        text.ends_with(
-            "\"outcome\":{\"exception\":\"bkpt\"},\"ruled\":{\"rule\":\"BKPT T1: why\",\
-             \"others\":{\"qemu\":{\"exception\":{\"other\":\"forced\"}}}}}"
-        ),
-        "{text}"
-    );
-    let f = file(vec![ruled]);
-    assert_eq!(VectorFile::parse(&f.to_json().unwrap()), Ok(f));
-}
-
-#[test]
-fn a_state_carries_both_stack_pointers_and_the_special_registers() {
-    let text = file(vec![vector(1)]).to_json().unwrap();
-    for field in [
-        "\"msp\":271583232",
-        "\"psp\":271582208",
-        "\"primask\":1",
-        "\"faultmask\":0",
-        "\"basepri\":32",
-        "\"control\":1",
-    ] {
-        assert!(text.contains(field), "{field}: {text}");
-    }
-    // No memory, no monitor: the fields are left out.
-    assert!(!text.contains("\"mem\"") && !text.contains("\"exclusive\""));
-}
-
-#[test]
-fn r13_is_the_stack_pointer_control_selects() {
-    let mut process = vector(1);
-    process.initial.control = SPSEL;
-    let text = file(vec![process.clone()]).to_json().unwrap();
-    assert_eq!(
-        VectorFile::parse(&text),
-        Err(FormatError::StackPointer("adr/0001 T1 a000".into()))
-    );
-    process.initial.regs[13] = process.initial.psp;
-    let ok = file(vec![process]);
-    assert_eq!(VectorFile::parse(&ok.to_json().unwrap()), Ok(ok));
-    let mut main = vector(2);
-    main.initial.regs[13] = main.initial.psp;
-    assert!(VectorFile::parse(&file(vec![main]).to_json().unwrap()).is_err());
-}
-
-#[test]
-fn another_format_or_malformed_json_is_an_error() {
-    let mut old = file(vec![]);
-    old.format = 1;
-    assert_eq!(
-        VectorFile::parse(&old.to_json().unwrap()),
-        Err(FormatError::Version(1))
-    );
-    assert!(matches!(VectorFile::parse("{"), Err(FormatError::Json(_))));
-    let bad_insn = file(vec![vector(1)])
-        .to_json()
-        .unwrap()
-        .replace("\"a000\"", "\"a0\"");
-    assert!(matches!(VectorFile::parse(&bad_insn), Err(FormatError::Json(e)) if e.contains("a0")));
-    let bad_hex = file(vec![vector(1)])
-        .to_json()
-        .unwrap()
-        .replace("\"ab\"", "\"a\"");
-    assert!(matches!(VectorFile::parse(&bad_hex), Err(FormatError::Json(e)) if e.contains("hex")));
-}
-
-#[test]
-fn an_instruction_or_a_blocks_data_that_isnt_a_string_is_an_error() {
-    let text = file(vec![vector(1)]).to_json().unwrap();
-    for bad in [text.replace("\"a000\"", "5"), text.replace("\"ab\"", "5")] {
-        assert!(matches!(VectorFile::parse(&bad), Err(FormatError::Json(_))));
     }
 }
 
@@ -243,7 +91,7 @@ fn a_block_knows_its_extent() {
 #[test]
 fn a_disagreement_record_serializes_each_oracles_outcome() {
     let d = Disagreement {
-        id: "adr-s1-T1-1".into(),
+        id: "adr-T1-1".into(),
         class: "ADR".into(),
         encoding: "T1".into(),
         insn: Insn::Narrow(0xa000),
@@ -269,6 +117,7 @@ fn a_disagreement_record_serializes_each_oracles_outcome() {
 #[test]
 fn a_value_json_cannot_hold_is_an_error_not_an_empty_text() {
     let keyed_by_pairs = BTreeMap::from([((1u8, 2u8), 3u8)]);
+    let json = |m: &BTreeMap<(u8, u8), u8>| serde_json::to_string(m).map_err(FormatError::from);
     assert!(matches!(json(&keyed_by_pairs), Err(FormatError::Json(_))));
     assert_eq!(json(&BTreeMap::<(u8, u8), u8>::new()), Ok("{}".to_owned()));
 }

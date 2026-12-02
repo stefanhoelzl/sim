@@ -54,10 +54,10 @@ word
 - **Files:** format A, one file per class, `gen` and `check` and the ISA tests' runner read and write it; the JSON
   files
   of the integer classes go. The FP, stack-limit, and NOCP files and the disagreement records stay as they are. The
-  seed-5 and seed-8 files go; `--seed` goes; a search with other values stays as an option that writes nothing to the
-  repository.
-- **Time:** `gen` measured on a quiet machine with 1 and 8 threads; sending the registers in one QEMU message where
-  simple.
+  seed-5 and seed-8 files go; `--seed` goes, and no option searches other values: the hash has no other input (the
+  human, 2026-12-02).
+- **Time:** `gen` measured on a quiet machine with 1 and 8 threads. The registers stay one QEMU message each: the QEMU
+  tests' scripted gdbstub reads the pc from its `P` packet, so a `G` packet isn't simple (the lead, 2026-12-02).
 
 ## Public API
 None: the generator, its options, and the vector format are internal tooling.

@@ -1,0 +1,79 @@
+{
+  "id": "strht-T1-2",
+  "class": "STRHT",
+  "encoding": "T1",
+  "insn": "f82f ce00",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583172,
+      0,
+      269530392
+    ],
+    "xpsr": 16777216,
+    "msp": 271583172,
+    "psp": 271583276,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 269530396,
+        "data": "ee909802"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "undef_instr"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271583172,
+          0,
+          269530396
+        ],
+        "xpsr": 16777216,
+        "msp": 271583172,
+        "psp": 271583276,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 269530396,
+            "data": "0000"
+          }
+        ]
+      }
+    }
+  }
+}

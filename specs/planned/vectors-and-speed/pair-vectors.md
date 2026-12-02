@@ -2,7 +2,8 @@
 
 Status: agreed by the human (2026-12-01); the design read's 18 findings and the study of the oracles' disagreements
 folded in. Milestone: [vectors-and-speed](README.md). On 3dc22c77b. Evidence: the measurement and the study of
-2026-12-01, seed 1.
+2026-12-01, seed 1. Lands with [feature 17](systematic-vectors.md), which replaces its pass and its regenerated files;
+its rulings, the UNPREDICTABLE words, the classifier, and the classes in parallel stay (the human, 2026-12-02).
 
 ## Goal
 The vector generator claims rows that cover every pair of two fields' classes (tests/vectors/README.md). A row holding

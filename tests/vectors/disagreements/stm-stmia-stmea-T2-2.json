@@ -1,0 +1,79 @@
+{
+  "id": "stm-stmia-stmea-T2-2",
+  "class": "STM, STMIA, STMEA",
+  "encoding": "T2",
+  "insn": "e8a7 4200",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      270561814,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583660,
+      0,
+      269541790
+    ],
+    "xpsr": 16777216,
+    "msp": 271583660,
+    "psp": 271582884,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 270561812,
+        "data": "5b1b06fe9292d3f5a564716f"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "unaligned"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          270561822,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271583660,
+          0,
+          269541794
+        ],
+        "xpsr": 16777216,
+        "msp": 271583660,
+        "psp": 271582884,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 270561814,
+            "data": "0000000000000000"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -14,9 +14,10 @@ use sim_isa_armv8m::descriptions::TABLES;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Resolution, Unpredictable};
 
 use super::*;
-use crate::cases::{REDRAWS, random_row, rows, word};
+use crate::design::design;
 use crate::format::Insn;
 use crate::oracle::layout;
+use crate::plan::value;
 use crate::rng::Rng;
 
 #[test]
@@ -189,10 +190,35 @@ struct Machines {
 }
 
 impl Machines {
+    /// Fails unless `insn` at `pc` and `at` raises UNDEFINSTR on both machines.
+    fn raise_undefined(&mut self, insn: u32, width: u8, pc: u32, at: At) {
+        for machine in [&mut self.raise, &mut self.skip] {
+            let (end, state) = machine.run(insn, width, pc, at);
+            let undefined = u32::from(sim_isa_armv8m::Exception::UndefInstr);
+            assert_eq!(
+                (end, state.exception),
+                (RunEnd::Sync, undefined),
+                "{insn:08x}"
+            );
+        }
+    }
+
     /// Whether the translator finds an UNPREDICTABLE case for `insn` at `pc` and `at`.
     fn find_a_case(&mut self, insn: u32, width: u8, pc: u32, at: At) -> bool {
         self.raise.run(insn, width, pc, at) != self.skip.run(insn, width, pc, at)
     }
+}
+
+/// Whether the word of `f` is UNDEFINED by its encoding: a store with the pc as its base, or the P, U, W form of a
+/// single load or store with P 0 and W 0. One that is UNPREDICTABLE too is UNPREDICTABLE [DDI0553 rB.z §C1.3.4 p.463
+/// RNZWQ], and raising UNDEFINSTR, as the translator does, is one of what it may do [§C1.4.3 p.468].
+fn undefined(rule: &Rule, f: Fields) -> bool {
+    let stores = rule
+        .rulings
+        .iter()
+        .any(|o| o.reason.contains("Rn == '1111'"));
+    let single = rule.pattern.ends_with("1 P U W iiiiiiii");
+    stores && pc(f, "n") || single && is(f, 'P', 0) && is(f, 'W', 0)
 }
 
 /// Whether the rule finds one.
@@ -205,9 +231,49 @@ fn rule_finds_a_case(rule: &Rule, f: Fields, pc: u32, at: At) -> bool {
         || not_last && (rule.writes_pc)(f)
 }
 
-/// The words of each rule the tables find for its encoding: one for each row of field classes the generator draws
-/// ([`rows`]), redrawn within the row's classes until the tables find this encoding; a row none of whose
-/// [`REDRAWS`] words is this encoding's gives none (the generator's gives no case either).
+/// The tries of a design row's word before the row gives none.
+const TRIES: usize = 200;
+
+/// A word of `rule`'s pattern with its fields at the levels of `row` (a copy of Rm, `k`, as its `m`), the irregular
+/// parts drawn; the rules don't judge it.
+fn word(rng: &mut Rng, rule: &Rule, row: &[usize]) -> u32 {
+    let (_, _, mut word) = fixed(rule.pattern);
+    let mut shift = None;
+    let mut m = 0;
+    for (&(c, kind, bits), &level) in rule.fields().iter().zip(row) {
+        let (v, amount) = match (kind, bits.len(), level) {
+            (Kind::Reg, 4, 0) | (Kind::Reg, 3, _) => (rng.below(8), None),
+            (Kind::Reg, 4, 1) => (8 + rng.below(5), None),
+            (Kind::Reg, 4, group) => (11 + u32::try_from(group).unwrap(), None),
+            _ => value(rng, kind, bits.len(), level),
+        };
+        let v = if c == 'k' && rule.pattern.contains('m') {
+            m
+        } else {
+            v
+        };
+        m = if c == 'm' { v } else { m };
+        if let (Kind::Shift(letter), Some(amount)) = (kind, amount) {
+            shift = Some((letter, amount));
+        }
+        if kind != Kind::Amount {
+            word |= bits.deposit(v);
+        }
+    }
+    for &(letter, _, bits) in &rule.fields() {
+        if let Some((_, amount)) = shift.filter(|&(a, _)| a == letter) {
+            word |= bits.deposit(amount);
+        }
+    }
+    word
+}
+
+/// The words of each rule the tables find for its encoding, whatever the rules say of them: one for each row of the
+/// design of its fields' levels, redrawn within the row's levels until the tables find this encoding; a row none of
+/// whose [`TRIES`] words is this encoding's gives none. A 4-bit register has the 5 groups R0 to R7, R8 to R12, SP, LR,
+/// and the pc here, not its 16 values: the rules and the tables tell registers apart only by these groups and by
+/// equality, which the random registers inside a group reach, and 16 values would give about 8 times the words, more
+/// than the machine's window holds and its runs' time allows.
 fn words() -> Vec<(&'static Rule, u32, u8)> {
     let mut rng = Rng::new(11);
     encodings()
@@ -222,10 +288,23 @@ fn words() -> Vec<(&'static Rule, u32, u8)> {
                 };
                 found == Some((i, e))
             };
-            let found: Vec<u32> = rows(&mut rng, rule)
+            let counts: Vec<usize> = rule
+                .fields()
+                .iter()
+                .map(|(c, kind, bits)| {
+                    match (kind, bits.len()) {
+                        _ if *c == 'k' && rule.pattern.contains('m') => 1,
+                        // The groups R0 to R7, R8 to R12, SP, LR, and the pc.
+                        (Kind::Reg, 4) => 5,
+                        (Kind::Reg, 3) => 1,
+                        _ => kind.classes(bits.len()),
+                    }
+                })
+                .collect();
+            let found: Vec<u32> = design(&counts)
                 .into_iter()
                 .filter_map(|row| {
-                    (0..REDRAWS)
+                    (0..TRIES)
                         .map(|_| word(&mut rng, rule, &row))
                         .find(|&w| is_this(w))
                 })
@@ -233,7 +312,7 @@ fn words() -> Vec<(&'static Rule, u32, u8)> {
             assert_ne!(
                 found.len(),
                 0,
-                "{instruction} {encoding}: no word of the rule's rows is this encoding's"
+                "{instruction} {encoding}: no word of the design's rows is this encoding's"
             );
             found.into_iter().map(move |w| (rule, w, width))
         })
@@ -257,6 +336,10 @@ fn the_rules_find_the_translators_cases(at: At) {
         }
         for pc in [aligned, aligned + 2] {
             let ours = rule_finds_a_case(rule, f, pc, at);
+            if ours && undefined(rule, f) {
+                machines.raise_undefined(insn, width, pc, at);
+                continue;
+            }
             if ours != machines.find_a_case(insn, width, pc, at) {
                 let key = format!("{} {}: rule {ours}", rule.instruction, rule.encoding);
                 let entry = differ
@@ -300,7 +383,13 @@ fn compares_and_tests_write_no_pc() {
             .any(|n| r.instruction.starts_with(n))
     }) {
         for _ in 0..64 {
-            let row = random_row(&mut rng, rule);
+            let row: Vec<usize> = rule
+                .fields()
+                .iter()
+                .map(|(_, kind, bits)| {
+                    rng.below(u32::try_from(kind.classes(bits.len())).unwrap()) as usize
+                })
+                .collect();
             assert!(
                 !(rule.writes_pc)(Fields::new(word(&mut rng, rule, &row), rule.pattern)),
                 "{}",
@@ -319,22 +408,18 @@ fn never_and_always() {
 }
 
 #[test]
-fn bkpts_rule_alone_sets_an_outcome_the_escalated_breakpoint() {
-    let set: Vec<String> = RULES
-        .iter()
-        .filter(|r| r.outcome.is_some())
-        .map(|r| format!("{} {}", r.instruction, r.encoding))
-        .collect();
-    assert_eq!(set, ["BKPT T1"]);
-    let ruling = rule("BKPT", "T1").and_then(|r| r.outcome).unwrap();
+fn bkpts_rule_sets_the_escalated_breakpoint() {
+    let rulings = rule("BKPT", "T1").unwrap().rulings;
+    let ruling = rulings[0];
     assert_eq!(*ruling.exception, crate::format::Exception::Bkpt);
     assert!(
         ruling.reason.contains("§B13.4.1 RDVCR"),
         "{}",
         ruling.reason
     );
-    let built = r("BKPT", "T1", "10111110 iiiiiiii").outcome(ruling);
-    assert_eq!(built.outcome.map(|o| o.reason), Some(ruling.reason));
+    let built = r("BKPT", "T1", "10111110 iiiiiiii").rulings(rulings);
+    assert_eq!(built.rulings.len(), 1);
+    assert_eq!(built.rulings[0].reason, ruling.reason);
 }
 
 #[test]

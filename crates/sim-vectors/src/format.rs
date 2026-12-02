@@ -1,7 +1,10 @@
-//! The vector files, format 3 (tests/vectors/README.md), and the disagreement records.
+//! The vector files, format A (tests/vectors/README.md), and the disagreement records.
 //!
-//! A file is a header and one vector per line, each one instruction run from a given state with the outcome both
-//! oracles produced, or that a rule of the generator set where they disagree.
+//! A file is a header line and one line per vector, each one instruction run from a given state, all of it in hex,
+//! with the outcome both oracles produced, or that a rule of the generator set where they disagree, as what differs
+//! from the state. The records are JSON.
+
+mod text;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -9,8 +12,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// The format version this generator writes and reads.
-pub const FORMAT: u32 = 3;
+/// The format this generator writes and reads.
+pub const FORMAT: &str = "A";
 
 /// The architecture profile of the vectors.
 pub const ISA: &str = "armv8m.main+dsp";
@@ -24,15 +27,18 @@ pub const SPSEL: u32 = 1 << 1;
 /// Why a text isn't a vector file, an instruction, or hex.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FormatError {
-    /// Malformed JSON or a field of the wrong type.
+    /// A value of a record JSON can't hold.
     #[error("{0}")]
     Json(String),
-    /// A format version other than [`FORMAT`].
-    #[error("unsupported vector format {0}")]
-    Version(u32),
-    /// A state whose R13 isn't the stack pointer CONTROL.SPSEL selects.
-    #[error("vector {0}: r13 isn't the stack pointer CONTROL.SPSEL selects")]
-    StackPointer(String),
+    /// A first line that isn't the header of format [`FORMAT`].
+    #[error("not a header of format A: {0:?}")]
+    Header(String),
+    /// A line of a vector that isn't one, with its number from 1 and why.
+    #[error("line {0}: {1}")]
+    Line(usize, String),
+    /// A text the format can't hold: one with the separator `|` or a line break.
+    #[error("{0:?} has a separator or a line break")]
+    Text(String),
     /// An instruction that isn't one or two halfwords of four hex digits.
     #[error("instruction {0:?}: one or two halfwords of four hex digits")]
     Insn(String),
@@ -260,9 +266,9 @@ pub enum Outcome {
 }
 
 /// One vector.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vector {
-    /// `<class>/<index> <encoding> <insn>`, unique in its file.
+    /// Its row's name, unique among the vectors of its encoding.
     pub name: String,
     /// The encoding's name in the decode tables, `T1` and so on.
     pub encoding: String,
@@ -273,13 +279,12 @@ pub struct Vector {
     /// What both oracles gave, or what a rule of the generator set ([`Vector::ruled`]).
     pub outcome: Outcome,
     /// The rule that set the outcome, where the oracles disagree; absent, both oracles gave it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ruled: Option<Ruled>,
 }
 
 /// An outcome a rule of the generator set from DDI0553 where the oracles disagree: one oracle gave it, the others
 /// gave what their entries hold, also recorded as a disagreement.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ruled {
     /// The rule: `<instruction> <encoding>`, then its reason with DDI0553's section.
     pub rule: String,
@@ -287,17 +292,11 @@ pub struct Ruled {
     pub others: BTreeMap<String, Outcome>,
 }
 
-/// A file of vectors of one class.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A file of vectors of one class, of [`ISA`].
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VectorFile {
-    /// [`FORMAT`].
-    pub format: u32,
     /// The class: a described instruction's name, or `undefined`.
     pub class: String,
-    /// [`ISA`].
-    pub isa: String,
-    /// The generator's seed.
-    pub seed: u64,
     /// The oracles that agreed on every outcome, but where a rule set it ([`Vector::ruled`]).
     pub oracles: Vec<String>,
     /// The vectors.
@@ -307,7 +306,7 @@ pub struct VectorFile {
 /// A case on which the oracles disagree, shrunk: the input of a hardware capture.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Disagreement {
-    /// `<class>-s<seed>-<encoding>-<n>`, also its file's name.
+    /// `<class>-<encoding>-<n>`, also its file's name.
     pub id: String,
     /// The class.
     pub class: String,
@@ -319,41 +318,6 @@ pub struct Disagreement {
     pub initial: State,
     /// Each oracle's outcome.
     pub outcomes: BTreeMap<String, Outcome>,
-}
-
-impl VectorFile {
-    /// The file's text: the header, then one vector per line.
-    ///
-    /// # Errors
-    /// A value JSON can't hold.
-    pub fn to_json(&self) -> Result<String, FormatError> {
-        let empty = Self {
-            tests: Vec::new(),
-            ..self.clone()
-        };
-        let tests: Result<Vec<String>, FormatError> = self.tests.iter().map(json).collect();
-        json(&empty).and_then(|header| tests.map(|tests| assemble(&header, &tests)))
-    }
-
-    /// The file of `text`.
-    ///
-    /// # Errors
-    /// Malformed JSON, a format other than [`FORMAT`], or a state whose R13 isn't the selected stack pointer.
-    pub fn parse(text: &str) -> Result<Self, FormatError> {
-        #[derive(Deserialize)]
-        struct Version {
-            format: u32,
-        }
-        let version: Version = serde_json::from_str(text).map_err(FormatError::from)?;
-        if version.format != FORMAT {
-            return Err(FormatError::Version(version.format));
-        }
-        let file: Self = serde_json::from_str(text).map_err(FormatError::from)?;
-        match file.tests.iter().find(|t| !t.initial.sp_is_selected()) {
-            Some(t) => Err(FormatError::StackPointer(t.name.clone())),
-            None => Ok(file),
-        }
-    }
 }
 
 impl State {
@@ -377,18 +341,6 @@ impl Disagreement {
     pub fn to_json(&self) -> Result<String, FormatError> {
         serde_json::to_string_pretty(self).map_err(FormatError::from)
     }
-}
-
-/// A file's text of the `header` of an empty file and the vectors' `tests`, one per line.
-fn assemble(header: &str, tests: &[String]) -> String {
-    let head = header.strip_suffix("[]}").unwrap_or(header);
-    let last = if tests.is_empty() { "" } else { "\n" };
-    format!("{head}[\n{}{last}]}}\n", tests.join(",\n"))
-}
-
-/// `value` as compact JSON.
-fn json<T: Serialize>(value: &T) -> Result<String, FormatError> {
-    serde_json::to_string(value).map_err(FormatError::from)
 }
 
 impl From<serde_json::Error> for FormatError {
@@ -471,3 +423,5 @@ mod hex_bytes {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_a;

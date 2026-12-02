@@ -2,8 +2,8 @@
 //! Mainline PE with the DSP extension and without the Security Extension and the FPU: the encoding's fields and the
 //! value classes of each, when an instance is UNPREDICTABLE (anywhere, or anywhere in an IT block), when it writes the
 //! pc (in an IT block only as its last instruction), when it is an instruction of another extension the oracles
-//! implement, the roles of its registers, which the drawn state gives them, and, where the oracles disagree on every
-//! case, the outcome DDI0553 gives (BKPT's). They don't come from the translator's
+//! implement, the roles of its registers, which the drawn state gives them, and the outcome DDI0553 gives every case of
+//! the encoding or those of a condition (BKPT's, a store with the pc as its base, an unaligned access). They don't come from the translator's
 //! `effects()` and `case()`: a test compares the two. One case depends on the data, which the generator finds in the
 //! access trace instead: a load of the pc from an address that isn't a multiple of 4.
 //!
@@ -15,7 +15,7 @@ mod table;
 
 pub(crate) use table::RULES;
 
-use crate::format::Exception;
+use crate::format::{Exception, State};
 
 /// The field values of one instruction word of a pattern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +34,10 @@ impl Fields {
     pub(crate) fn get(self, name: char) -> u32 {
         let (mut rest, mut value, mut weight) = (self.word, 0, 0);
         // From the least significant bit, which needs no width.
-        for c in bytes(self.pattern).rev() {
+        for &c in self.pattern.as_bytes().iter().rev() {
+            if c == b' ' {
+                continue;
+            }
             if char::from(c) == name {
                 value |= (rest & 1) << weight;
                 weight += 1;
@@ -104,10 +107,10 @@ pub(crate) fn fields(pattern: &str) -> Vec<(char, Bits)> {
     out
 }
 
-/// What a field holds, which gives its value classes: the draws that cover them all, and every pair of two fields'.
+/// What a field holds, which gives its value classes: the levels of its column in an encoding's plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// A register: 4 bits r0 to r7, r8 to r12, SP, LR, PC; 3 bits one class.
+    /// A register: each of its values, a level of its own.
     Reg,
     /// A branch's condition: each of 0 to 13, 14 and 15 being other encodings (IT's `firstcond` takes 0 to 14, as
     /// values of its own).
@@ -148,8 +151,8 @@ impl Kind {
     /// The number of classes of a field of this kind `width` bits wide.
     pub(crate) fn classes(self, width: usize) -> usize {
         match self {
-            Self::Reg if width == 4 => 5,
-            Self::Reg | Self::Amount => 1,
+            Self::Reg => 1 << width,
+            Self::Amount => 1,
             Self::Cond => 14,
             Self::Shift(_) => 8,
             Self::ModImm => 5,
@@ -218,9 +221,9 @@ pub(crate) const PLAIN: Roles = Roles {
     fix: unchanged,
 };
 
-/// The outcome DDI0553 gives every case of an encoding on which the oracles disagree: the generator stores it where
-/// one oracle gives it, and records the others' outcomes as the disagreement. A case both oracles agree on another
-/// outcome isn't stored but listed, as an undefined word whose agreed outcome isn't its own
+/// The outcome DDI0553 gives the cases of an encoding that `when` names: where the oracles disagree on one and one of
+/// them gives it, the generator stores it and records the others' outcomes as the disagreement. A case the oracles
+/// agree on another outcome isn't stored but listed, as an undefined word whose agreed outcome isn't its own
 /// (`cases::undefined_outcome`), which has no rule.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ruling {
@@ -228,7 +231,13 @@ pub(crate) struct Ruling {
     pub(crate) exception: &'static Exception,
     /// Why, with DDI0553's section.
     pub(crate) reason: &'static str,
+    /// The cases: a word the rules let stand, and its state. An instruction its condition skips raises nothing
+    /// [DDI0553 rB.z §C1.3.3 p.463 RPCJZ], so it's none of them, but BKPT, which no condition skips [§C2.4.25 p.579].
+    pub(crate) when: fn(Fields, &State) -> bool,
 }
+
+/// A field of an encoding: its letter, its kind, and its bits.
+pub(crate) type Field = (char, Kind, Bits);
 
 /// The rule of one encoding.
 #[derive(Clone, Copy, Debug)]
@@ -253,8 +262,10 @@ pub(crate) struct Rule {
     pub(crate) foreign: fn(Fields) -> bool,
     /// The roles of its registers.
     pub(crate) roles: Roles,
-    /// The outcome DDI0553 gives where the oracles disagree, if a rule sets one.
-    pub(crate) outcome: Option<Ruling>,
+    /// The register fields it reads as values besides n, m, a, and s ([`Rule::operands`]).
+    pub(crate) reads: &'static str,
+    /// The outcomes DDI0553 gives its cases, or those of a condition: the first whose case it is.
+    pub(crate) rulings: &'static [Ruling],
 }
 
 /// The rule of the encoding `encoding` of `instruction` of `pattern`: no case, no pc write, no role.
@@ -273,7 +284,8 @@ pub(crate) const fn r(
         writes_pc: never,
         foreign: never,
         roles: PLAIN,
-        outcome: None,
+        reads: "",
+        rulings: &[],
     }
 }
 
@@ -314,16 +326,46 @@ impl Rule {
         Self { kinds, ..self }
     }
 
-    /// The rule, its outcome set by `ruling`.
-    pub(crate) const fn outcome(self, ruling: Ruling) -> Self {
+    /// The rule, its outcomes set by `rulings`, the first whose case it is.
+    pub(crate) const fn rulings(self, rulings: &'static [Ruling]) -> Self {
+        Self { rulings, ..self }
+    }
+
+    /// The rule, reading the register fields `letters` as values too.
+    pub(crate) const fn reads(self, letters: &'static str) -> Self {
         Self {
-            outcome: Some(ruling),
+            reads: letters,
             ..self
         }
     }
 
+    /// The outcome DDI0553 gives the case of `word` from `state`, if a ruling sets it: the first whose case it is.
+    pub(crate) fn ruling(&self, word: u32, state: &State) -> Option<Ruling> {
+        let f = Fields::new(word, self.pattern);
+        self.rulings.iter().copied().find(|r| (r.when)(f, state))
+    }
+
+    /// Whether a ruling of it sets `exception`.
+    pub(crate) fn rules(&self, exception: &Exception) -> bool {
+        self.rulings.iter().any(|r| r.exception == exception)
+    }
+
+    /// The register fields whose values it reads, in their order: n, m, a, s, and those of [`Rule::reads`], of 3 or 4
+    /// bits, but a base, an index, or a target, which hold addresses.
+    pub(crate) fn operands(&self) -> Vec<char> {
+        let r = &self.roles;
+        let roles = [r.base, r.index, r.target];
+        self.fields()
+            .iter()
+            .filter(|(_, kind, bits)| *kind == Kind::Reg && bits.len() >= 3)
+            .map(|f| f.0)
+            .filter(|c| "nmas".contains(*c) || self.reads.contains(*c))
+            .filter(|c| !roles.contains(&Some(*c)))
+            .collect()
+    }
+
     /// Its fields, each with its kind and bits.
-    pub(crate) fn fields(&self) -> Vec<(char, Kind, Bits)> {
+    pub(crate) fn fields(&self) -> Vec<Field> {
         fields(self.pattern)
             .into_iter()
             .map(|(c, bits)| (c, Kind::of(c, self.kinds), bits))
@@ -338,6 +380,11 @@ pub(crate) const fn never(_: Fields) -> bool {
 
 /// Always.
 pub(crate) const fn always(_: Fields) -> bool {
+    true
+}
+
+/// Every case.
+pub(crate) const fn every_case(_: Fields, _: &State) -> bool {
     true
 }
 
@@ -373,5 +420,11 @@ pub(crate) fn rule(instruction: &str, encoding: &str) -> Option<&'static Rule> {
         .find(|r| r.instruction == instruction && r.encoding == encoding)
 }
 
+#[cfg(test)]
+mod dual;
+#[cfg(test)]
+mod reads;
+#[cfg(test)]
+mod rulings;
 #[cfg(test)]
 mod tests;

@@ -6,10 +6,10 @@
 //!
 //! The memory is the oracles' (crates/sim-vectors/src/oracle.rs `layout`): RAM `0x1000_0000..0x1040_0000`, all zero
 //! but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs only
-//! from read-only regions. Thread mode; a format 3 vector sets CONTROL, PRIMASK, FAULTMASK, BASEPRI, and both stack
-//! pointers and compares them after the instruction, an earlier format runs privileged on the main stack with them
-//! 0. The oracles run in Secure state; with no Security Extension the PE is Non-secure, which the generator's rules
-//! keep apart (an `_NS` register is UNPREDICTABLE to MRS and MSR).
+//! from read-only regions. Thread mode; a vector of format A (`.txt`) sets CONTROL, PRIMASK, FAULTMASK, BASEPRI, and
+//! both stack pointers and compares them after the instruction, a JSON file of format 2 runs privileged on the main
+//! stack with them 0. The oracles run in Secure state; with no Security Extension the PE is Non-secure, which the
+//! generator's rules keep apart (an `_NS` register is UNPREDICTABLE to MRS and MSR).
 
 #![expect(
     clippy::unwrap_used,
@@ -58,7 +58,7 @@ const SKIPPED: [(&str, &str); 14] = [
 const FPU: &str = "the FPU comes with its own feature; without it, these instructions raise NOCP";
 
 /// The files this feature runs, [`RUN`], each with a test of its own that runs its vectors: a file per described
-/// instruction and the undefined words (format 3), and the NOCP vectors of an FPU-less core (format 2).
+/// instruction and the undefined words (format A), and the NOCP vectors of an FPU-less core (format 2).
 macro_rules! run_files {
     ($($test:ident => $file:literal),* $(,)?) => {
         /// The files this feature runs.
@@ -74,233 +74,231 @@ macro_rules! run_files {
 }
 
 run_files! {
-    adc_immediate => "adc-immediate.json",
-    adc_register => "adc-register.json",
-    add_immediate => "add-immediate.json",
-    add_register => "add-register.json",
-    add_sp_plus_immediate => "add-sp-plus-immediate.json",
-    add_sp_plus_register => "add-sp-plus-register.json",
-    adr => "adr.json",
-    and_immediate => "and-immediate.json",
-    and_register => "and-register.json",
-    b => "b.json",
-    bfc => "bfc.json",
-    bfi => "bfi.json",
-    bic_immediate => "bic-immediate.json",
-    bic_register => "bic-register.json",
-    bkpt => "bkpt.json",
-    bl => "bl.json",
-    blx_blxns => "blx-blxns.json",
-    bx_bxns => "bx-bxns.json",
-    cbnz_cbz => "cbnz-cbz.json",
-    clrex => "clrex.json",
-    clz => "clz.json",
-    cmn_immediate => "cmn-immediate.json",
-    cmn_register => "cmn-register.json",
-    cmp_immediate => "cmp-immediate.json",
-    cmp_register => "cmp-register.json",
-    cps => "cps.json",
-    csdb => "csdb.json",
-    dmb => "dmb.json",
-    dsb => "dsb.json",
-    eor_immediate => "eor-immediate.json",
-    eor_register => "eor-register.json",
+    adc_immediate => "adc-immediate.txt",
+    adc_register => "adc-register.txt",
+    add_immediate => "add-immediate.txt",
+    add_register => "add-register.txt",
+    add_sp_plus_immediate => "add-sp-plus-immediate.txt",
+    add_sp_plus_register => "add-sp-plus-register.txt",
+    adr => "adr.txt",
+    and_immediate => "and-immediate.txt",
+    and_register => "and-register.txt",
+    b => "b.txt",
+    bfc => "bfc.txt",
+    bfi => "bfi.txt",
+    bic_immediate => "bic-immediate.txt",
+    bic_register => "bic-register.txt",
+    bkpt => "bkpt.txt",
+    bl => "bl.txt",
+    blx_blxns => "blx-blxns.txt",
+    bx_bxns => "bx-bxns.txt",
+    cbnz_cbz => "cbnz-cbz.txt",
+    clrex => "clrex.txt",
+    clz => "clz.txt",
+    cmn_immediate => "cmn-immediate.txt",
+    cmn_register => "cmn-register.txt",
+    cmp_immediate => "cmp-immediate.txt",
+    cmp_register => "cmp-register.txt",
+    cps => "cps.txt",
+    csdb => "csdb.txt",
+    dmb => "dmb.txt",
+    dsb => "dsb.txt",
+    eor_immediate => "eor-immediate.txt",
+    eor_register => "eor-register.txt",
     fp_nocp => "fp_nocp.json",
     fp_nocp2 => "fp_nocp2.json",
-    isb => "isb.json",
-    it => "it.json",
-    lda => "lda.json",
-    ldab => "ldab.json",
-    ldaex => "ldaex.json",
-    ldaexb => "ldaexb.json",
-    ldaexh => "ldaexh.json",
-    ldah => "ldah.json",
-    ldm_ldmia_ldmfd => "ldm-ldmia-ldmfd.json",
-    ldmdb_ldmea => "ldmdb-ldmea.json",
-    ldr_immediate => "ldr-immediate.json",
-    ldr_literal => "ldr-literal.json",
-    ldr_register => "ldr-register.json",
-    ldrb_immediate => "ldrb-immediate.json",
-    ldrb_literal => "ldrb-literal.json",
-    ldrb_register => "ldrb-register.json",
-    ldrbt => "ldrbt.json",
-    ldrd_immediate => "ldrd-immediate.json",
-    ldrd_literal => "ldrd-literal.json",
-    ldrex => "ldrex.json",
-    ldrexb => "ldrexb.json",
-    ldrexh => "ldrexh.json",
-    ldrh_immediate => "ldrh-immediate.json",
-    ldrh_literal => "ldrh-literal.json",
-    ldrh_register => "ldrh-register.json",
-    ldrht => "ldrht.json",
-    ldrsb_immediate => "ldrsb-immediate.json",
-    ldrsb_literal => "ldrsb-literal.json",
-    ldrsb_register => "ldrsb-register.json",
-    ldrsbt => "ldrsbt.json",
-    ldrsh_immediate => "ldrsh-immediate.json",
-    ldrsh_literal => "ldrsh-literal.json",
-    ldrsh_register => "ldrsh-register.json",
-    ldrsht => "ldrsht.json",
-    ldrt => "ldrt.json",
-    mla => "mla.json",
-    mls => "mls.json",
-    mov_immediate => "mov-immediate.json",
-    mov_movs_register_shifted_register => "mov-movs-register-shifted-register.json",
-    mov_register => "mov-register.json",
-    movt => "movt.json",
-    mrs => "mrs.json",
-    msr_register => "msr-register.json",
-    mul => "mul.json",
-    mvn_immediate => "mvn-immediate.json",
-    mvn_register => "mvn-register.json",
-    nocp => "nocp.json",
-    nop => "nop.json",
-    orn_immediate => "orn-immediate.json",
-    orn_register => "orn-register.json",
-    orr_immediate => "orr-immediate.json",
-    orr_register => "orr-register.json",
-    pkhbt_pkhtb => "pkhbt-pkhtb.json",
-    pld_literal => "pld-literal.json",
-    pld_pldw_immediate => "pld-pldw-immediate.json",
-    pld_pldw_register => "pld-pldw-register.json",
-    pli_immediate_literal => "pli-immediate-literal.json",
-    pli_register => "pli-register.json",
-    pssbb => "pssbb.json",
-    qadd => "qadd.json",
-    qadd16 => "qadd16.json",
-    qadd8 => "qadd8.json",
-    qasx => "qasx.json",
-    qdadd => "qdadd.json",
-    qdsub => "qdsub.json",
-    qsax => "qsax.json",
-    qsub => "qsub.json",
-    qsub16 => "qsub16.json",
-    qsub8 => "qsub8.json",
-    rbit => "rbit.json",
-    reserved_hint => "reserved-hint.json",
-    rev => "rev.json",
-    rev16 => "rev16.json",
-    revsh => "revsh.json",
-    rsb_immediate => "rsb-immediate.json",
-    rsb_register => "rsb-register.json",
-    sadd16 => "sadd16.json",
-    sadd8 => "sadd8.json",
-    sasx => "sasx.json",
-    sbc_immediate => "sbc-immediate.json",
-    sbc_register => "sbc-register.json",
-    sbfx => "sbfx.json",
-    sdiv => "sdiv.json",
-    sel => "sel.json",
-    sev => "sev.json",
-    shadd16 => "shadd16.json",
-    shadd8 => "shadd8.json",
-    shasx => "shasx.json",
-    shsax => "shsax.json",
-    shsub16 => "shsub16.json",
-    shsub8 => "shsub8.json",
-    smlabb_smlabt_smlatb_smlatt => "smlabb-smlabt-smlatb-smlatt.json",
-    smlad_smladx => "smlad-smladx.json",
-    smlal => "smlal.json",
-    smlalbb_smlalbt_smlaltb_smlaltt => "smlalbb-smlalbt-smlaltb-smlaltt.json",
-    smlald_smlaldx => "smlald-smlaldx.json",
-    smlawb_smlawt => "smlawb-smlawt.json",
-    smlsd_smlsdx => "smlsd-smlsdx.json",
-    smlsld_smlsldx => "smlsld-smlsldx.json",
-    smmla_smmlar => "smmla-smmlar.json",
-    smmls_smmlsr => "smmls-smmlsr.json",
-    smmul_smmulr => "smmul-smmulr.json",
-    smuad_smuadx => "smuad-smuadx.json",
-    smulbb_smulbt_smultb_smultt => "smulbb-smulbt-smultb-smultt.json",
-    smull => "smull.json",
-    smulwb_smulwt => "smulwb-smulwt.json",
-    smusd_smusdx => "smusd-smusdx.json",
-    ssat => "ssat.json",
-    ssat16 => "ssat16.json",
-    ssax => "ssax.json",
-    ssbb => "ssbb.json",
-    ssub16 => "ssub16.json",
-    ssub8 => "ssub8.json",
-    stl => "stl.json",
-    stlb => "stlb.json",
-    stlex => "stlex.json",
-    stlex_seed5 => "stlex-seed5.json",
-    stlexb => "stlexb.json",
-    stlexh => "stlexh.json",
-    stlh => "stlh.json",
-    stm_stmia_stmea => "stm-stmia-stmea.json",
-    stmdb_stmfd => "stmdb-stmfd.json",
-    str_immediate => "str-immediate.json",
-    str_register => "str-register.json",
-    strb_immediate => "strb-immediate.json",
-    strb_register => "strb-register.json",
-    strbt => "strbt.json",
-    strd_immediate => "strd-immediate.json",
-    strex => "strex.json",
-    strex_seed8 => "strex-seed8.json",
-    strexb => "strexb.json",
-    strexh => "strexh.json",
-    strh_immediate => "strh-immediate.json",
-    strh_register => "strh-register.json",
-    strht => "strht.json",
-    strt => "strt.json",
-    sub_immediate => "sub-immediate.json",
-    sub_register => "sub-register.json",
-    sub_sp_minus_immediate => "sub-sp-minus-immediate.json",
-    sub_sp_minus_register => "sub-sp-minus-register.json",
-    svc => "svc.json",
-    sxtab => "sxtab.json",
-    sxtab16 => "sxtab16.json",
-    sxtah => "sxtah.json",
-    sxtb => "sxtb.json",
-    sxtb16 => "sxtb16.json",
-    sxth => "sxth.json",
-    tbb_tbh => "tbb-tbh.json",
-    teq_immediate => "teq-immediate.json",
-    teq_register => "teq-register.json",
-    tst_immediate => "tst-immediate.json",
-    tst_register => "tst-register.json",
-    uadd16 => "uadd16.json",
-    uadd8 => "uadd8.json",
-    uasx => "uasx.json",
-    ubfx => "ubfx.json",
-    udf => "udf.json",
-    udiv => "udiv.json",
-    uhadd16 => "uhadd16.json",
-    uhadd8 => "uhadd8.json",
-    uhasx => "uhasx.json",
-    uhsax => "uhsax.json",
-    uhsub16 => "uhsub16.json",
-    uhsub8 => "uhsub8.json",
-    umaal => "umaal.json",
-    umlal => "umlal.json",
-    umull => "umull.json",
-    undefined => "undefined.json",
-    uqadd16 => "uqadd16.json",
-    uqadd8 => "uqadd8.json",
-    uqasx => "uqasx.json",
-    uqsax => "uqsax.json",
-    uqsub16 => "uqsub16.json",
-    uqsub8 => "uqsub8.json",
-    usad8 => "usad8.json",
-    usada8 => "usada8.json",
-    usat => "usat.json",
-    usat16 => "usat16.json",
-    usax => "usax.json",
-    usub16 => "usub16.json",
-    usub8 => "usub8.json",
-    uxtab => "uxtab.json",
-    uxtab16 => "uxtab16.json",
-    uxtah => "uxtah.json",
-    uxtb => "uxtb.json",
-    uxtb16 => "uxtb16.json",
-    uxth => "uxth.json",
-    wfe => "wfe.json",
-    r#yield => "yield.json",
+    isb => "isb.txt",
+    it => "it.txt",
+    lda => "lda.txt",
+    ldab => "ldab.txt",
+    ldaex => "ldaex.txt",
+    ldaexb => "ldaexb.txt",
+    ldaexh => "ldaexh.txt",
+    ldah => "ldah.txt",
+    ldm_ldmia_ldmfd => "ldm-ldmia-ldmfd.txt",
+    ldmdb_ldmea => "ldmdb-ldmea.txt",
+    ldr_immediate => "ldr-immediate.txt",
+    ldr_literal => "ldr-literal.txt",
+    ldr_register => "ldr-register.txt",
+    ldrb_immediate => "ldrb-immediate.txt",
+    ldrb_literal => "ldrb-literal.txt",
+    ldrb_register => "ldrb-register.txt",
+    ldrbt => "ldrbt.txt",
+    ldrd_immediate => "ldrd-immediate.txt",
+    ldrd_literal => "ldrd-literal.txt",
+    ldrex => "ldrex.txt",
+    ldrexb => "ldrexb.txt",
+    ldrexh => "ldrexh.txt",
+    ldrh_immediate => "ldrh-immediate.txt",
+    ldrh_literal => "ldrh-literal.txt",
+    ldrh_register => "ldrh-register.txt",
+    ldrht => "ldrht.txt",
+    ldrsb_immediate => "ldrsb-immediate.txt",
+    ldrsb_literal => "ldrsb-literal.txt",
+    ldrsb_register => "ldrsb-register.txt",
+    ldrsbt => "ldrsbt.txt",
+    ldrsh_immediate => "ldrsh-immediate.txt",
+    ldrsh_literal => "ldrsh-literal.txt",
+    ldrsh_register => "ldrsh-register.txt",
+    ldrsht => "ldrsht.txt",
+    ldrt => "ldrt.txt",
+    mla => "mla.txt",
+    mls => "mls.txt",
+    mov_immediate => "mov-immediate.txt",
+    mov_movs_register_shifted_register => "mov-movs-register-shifted-register.txt",
+    mov_register => "mov-register.txt",
+    movt => "movt.txt",
+    mrs => "mrs.txt",
+    msr_register => "msr-register.txt",
+    mul => "mul.txt",
+    mvn_immediate => "mvn-immediate.txt",
+    mvn_register => "mvn-register.txt",
+    nocp => "nocp.txt",
+    nop => "nop.txt",
+    orn_immediate => "orn-immediate.txt",
+    orn_register => "orn-register.txt",
+    orr_immediate => "orr-immediate.txt",
+    orr_register => "orr-register.txt",
+    pkhbt_pkhtb => "pkhbt-pkhtb.txt",
+    pld_literal => "pld-literal.txt",
+    pld_pldw_immediate => "pld-pldw-immediate.txt",
+    pld_pldw_register => "pld-pldw-register.txt",
+    pli_immediate_literal => "pli-immediate-literal.txt",
+    pli_register => "pli-register.txt",
+    pssbb => "pssbb.txt",
+    qadd => "qadd.txt",
+    qadd16 => "qadd16.txt",
+    qadd8 => "qadd8.txt",
+    qasx => "qasx.txt",
+    qdadd => "qdadd.txt",
+    qdsub => "qdsub.txt",
+    qsax => "qsax.txt",
+    qsub => "qsub.txt",
+    qsub16 => "qsub16.txt",
+    qsub8 => "qsub8.txt",
+    rbit => "rbit.txt",
+    reserved_hint => "reserved-hint.txt",
+    rev => "rev.txt",
+    rev16 => "rev16.txt",
+    revsh => "revsh.txt",
+    rsb_immediate => "rsb-immediate.txt",
+    rsb_register => "rsb-register.txt",
+    sadd16 => "sadd16.txt",
+    sadd8 => "sadd8.txt",
+    sasx => "sasx.txt",
+    sbc_immediate => "sbc-immediate.txt",
+    sbc_register => "sbc-register.txt",
+    sbfx => "sbfx.txt",
+    sdiv => "sdiv.txt",
+    sel => "sel.txt",
+    sev => "sev.txt",
+    shadd16 => "shadd16.txt",
+    shadd8 => "shadd8.txt",
+    shasx => "shasx.txt",
+    shsax => "shsax.txt",
+    shsub16 => "shsub16.txt",
+    shsub8 => "shsub8.txt",
+    smlabb_smlabt_smlatb_smlatt => "smlabb-smlabt-smlatb-smlatt.txt",
+    smlad_smladx => "smlad-smladx.txt",
+    smlal => "smlal.txt",
+    smlalbb_smlalbt_smlaltb_smlaltt => "smlalbb-smlalbt-smlaltb-smlaltt.txt",
+    smlald_smlaldx => "smlald-smlaldx.txt",
+    smlawb_smlawt => "smlawb-smlawt.txt",
+    smlsd_smlsdx => "smlsd-smlsdx.txt",
+    smlsld_smlsldx => "smlsld-smlsldx.txt",
+    smmla_smmlar => "smmla-smmlar.txt",
+    smmls_smmlsr => "smmls-smmlsr.txt",
+    smmul_smmulr => "smmul-smmulr.txt",
+    smuad_smuadx => "smuad-smuadx.txt",
+    smulbb_smulbt_smultb_smultt => "smulbb-smulbt-smultb-smultt.txt",
+    smull => "smull.txt",
+    smulwb_smulwt => "smulwb-smulwt.txt",
+    smusd_smusdx => "smusd-smusdx.txt",
+    ssat => "ssat.txt",
+    ssat16 => "ssat16.txt",
+    ssax => "ssax.txt",
+    ssbb => "ssbb.txt",
+    ssub16 => "ssub16.txt",
+    ssub8 => "ssub8.txt",
+    stl => "stl.txt",
+    stlb => "stlb.txt",
+    stlex => "stlex.txt",
+    stlexb => "stlexb.txt",
+    stlexh => "stlexh.txt",
+    stlh => "stlh.txt",
+    stm_stmia_stmea => "stm-stmia-stmea.txt",
+    stmdb_stmfd => "stmdb-stmfd.txt",
+    str_immediate => "str-immediate.txt",
+    str_register => "str-register.txt",
+    strb_immediate => "strb-immediate.txt",
+    strb_register => "strb-register.txt",
+    strbt => "strbt.txt",
+    strd_immediate => "strd-immediate.txt",
+    strex => "strex.txt",
+    strexb => "strexb.txt",
+    strexh => "strexh.txt",
+    strh_immediate => "strh-immediate.txt",
+    strh_register => "strh-register.txt",
+    strht => "strht.txt",
+    strt => "strt.txt",
+    sub_immediate => "sub-immediate.txt",
+    sub_register => "sub-register.txt",
+    sub_sp_minus_immediate => "sub-sp-minus-immediate.txt",
+    sub_sp_minus_register => "sub-sp-minus-register.txt",
+    svc => "svc.txt",
+    sxtab => "sxtab.txt",
+    sxtab16 => "sxtab16.txt",
+    sxtah => "sxtah.txt",
+    sxtb => "sxtb.txt",
+    sxtb16 => "sxtb16.txt",
+    sxth => "sxth.txt",
+    tbb_tbh => "tbb-tbh.txt",
+    teq_immediate => "teq-immediate.txt",
+    teq_register => "teq-register.txt",
+    tst_immediate => "tst-immediate.txt",
+    tst_register => "tst-register.txt",
+    uadd16 => "uadd16.txt",
+    uadd8 => "uadd8.txt",
+    uasx => "uasx.txt",
+    ubfx => "ubfx.txt",
+    udf => "udf.txt",
+    udiv => "udiv.txt",
+    uhadd16 => "uhadd16.txt",
+    uhadd8 => "uhadd8.txt",
+    uhasx => "uhasx.txt",
+    uhsax => "uhsax.txt",
+    uhsub16 => "uhsub16.txt",
+    uhsub8 => "uhsub8.txt",
+    umaal => "umaal.txt",
+    umlal => "umlal.txt",
+    umull => "umull.txt",
+    undefined => "undefined.txt",
+    uqadd16 => "uqadd16.txt",
+    uqadd8 => "uqadd8.txt",
+    uqasx => "uqasx.txt",
+    uqsax => "uqsax.txt",
+    uqsub16 => "uqsub16.txt",
+    uqsub8 => "uqsub8.txt",
+    usad8 => "usad8.txt",
+    usada8 => "usada8.txt",
+    usat => "usat.txt",
+    usat16 => "usat16.txt",
+    usax => "usax.txt",
+    usub16 => "usub16.txt",
+    usub8 => "usub8.txt",
+    uxtab => "uxtab.txt",
+    uxtab16 => "uxtab16.txt",
+    uxtah => "uxtah.txt",
+    uxtb => "uxtb.txt",
+    uxtb16 => "uxtb16.txt",
+    uxth => "uxth.txt",
+    wfe => "wfe.txt",
+    r#yield => "yield.txt",
 }
 
+/// A JSON file of format 2.
 #[derive(Deserialize)]
 struct File {
-    format: u32,
     tests: Vec<Vector>,
 }
 
@@ -312,9 +310,9 @@ struct Vector {
     outcome: Outcome,
 }
 
-/// The state before the instruction; a format 2 file's `fp` and `fixed` don't matter to an FPU-less core. Format 3
-/// adds the special registers and both stack pointers; a file of an earlier format has CONTROL, the masks, and the
-/// inactive stack pointer 0.
+/// The state before the instruction; a format 2 file's `fp` and `fixed` don't matter to an FPU-less core. Format A
+/// adds the special registers and both stack pointers; a file of format 2 has CONTROL, the masks, and the inactive
+/// stack pointer 0.
 #[derive(Deserialize)]
 struct Initial {
     regs: [u32; 16],
@@ -326,7 +324,7 @@ struct Initial {
     exclusive: Option<serde_json::Value>,
 }
 
-/// The special registers and both stack pointers of a format 3 state.
+/// The special registers and both stack pointers of a format A state.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 struct Special {
     msp: u32,
@@ -361,6 +359,157 @@ struct Final {
     special: Option<Special>,
     #[serde(default)]
     writes: Vec<Block>,
+}
+
+/// Whether `text` is lower-case hex digits only: no sign, no upper case.
+fn lower_hex(text: &str) -> bool {
+    text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The `N` hex numbers of a field of format A, in lower case.
+fn numbers<const N: usize>(text: &str) -> Result<[u32; N], String> {
+    let values: Result<Vec<u32>, String> = text
+        .split(' ')
+        .map(|n| {
+            if !lower_hex(n) {
+                return Err(format!("{n:?}: not lower-case hex"));
+            }
+            u32::from_str_radix(n, 16).map_err(|e| format!("{n:?}: {e}"))
+        })
+        .collect();
+    values?
+        .try_into()
+        .map_err(|v: Vec<u32>| format!("{} numbers, not {N}", v.len()))
+}
+
+/// A block `<addr>:<bytes>` of format A.
+fn block(text: &str) -> Result<Block, String> {
+    let (addr, data) = text
+        .split_once(':')
+        .ok_or(format!("{text:?}: no address"))?;
+    let [addr] = numbers::<1>(addr)?;
+    if data.len() % 2 != 0 || !lower_hex(data) {
+        return Err(format!("{data:?}: not bytes in hex"));
+    }
+    Ok(Block {
+        addr,
+        data: data.into(),
+    })
+}
+
+/// The vector of a line of format A of the class `slug` (tests/vectors/README.md): its name `<slug>/<encoding> <row>`.
+fn line(slug: &str, text: &str) -> Result<Vector, String> {
+    let fields: Vec<&str> = text.split('|').collect();
+    let [name, insn, regs, special, mem, exclusive, end, ..] = fields[..] else {
+        return Err(format!("{} fields, not 7 or more", fields.len()));
+    };
+    let [xpsr, msp, psp, primask, faultmask, basepri, control] = numbers::<7>(special)?;
+    let special = Special {
+        msp,
+        psp,
+        primask,
+        faultmask,
+        basepri,
+        control,
+    };
+    let initial = Initial {
+        regs: numbers::<16>(regs)?,
+        xpsr,
+        special: Some(special),
+        mem: mem
+            .split(' ')
+            .filter(|b| !b.is_empty())
+            .map(block)
+            .collect::<Result<_, _>>()?,
+        exclusive: (!exclusive.is_empty()).then(|| exclusive.into()),
+    };
+    // R13 is the stack pointer CONTROL.SPSEL selects, as the generator's reader has it.
+    let selected = if control & 2 == 0 { msp } else { psp };
+    if initial.regs[13] != selected {
+        return Err("r13 isn't the stack pointer CONTROL.SPSEL selects".into());
+    }
+    let outcome = outcome(end, &initial, insn)?;
+    ruled(&fields[7..], &initial, insn)?;
+    Ok(Vector {
+        name: format!("{slug}/{name}"),
+        insn: insn.into(),
+        initial,
+        outcome,
+    })
+}
+
+/// Checks the fields after the outcome: none, or the rule and at least one `<oracle>=<outcome>`; the runner compares
+/// the stored outcome only.
+fn ruled(fields: &[&str], initial: &Initial, insn: &str) -> Result<(), String> {
+    let [_, others @ ..] = fields else {
+        return Ok(());
+    };
+    if others.is_empty() {
+        return Err("a rule without the others' outcomes".into());
+    }
+    for other in others {
+        let (_, o) = other
+            .split_once('=')
+            .ok_or(format!("{other:?}: no oracle"))?;
+        outcome(o, initial, insn)?;
+    }
+    Ok(())
+}
+
+/// The outcome of `insn` from `initial` of its text in format A: `!<exception>`, or the changes of the state, each
+/// named once but `w`.
+fn outcome(text: &str, initial: &Initial, insn: &str) -> Result<Outcome, String> {
+    if let Some(name) = text.strip_prefix('!') {
+        let kind = match name.strip_prefix("other:") {
+            Some(other) => serde_json::json!({ "other": other }),
+            None => name.into(),
+        };
+        return Ok(Outcome::Exception(kind));
+    }
+    let size = u32::try_from(instruction(insn).len()).unwrap();
+    let mut end = Final {
+        regs: initial.regs,
+        xpsr: initial.xpsr,
+        special: initial.special,
+        writes: Vec::new(),
+    };
+    end.regs[15] = initial.regs[15].wrapping_add(size);
+    let mut named = Vec::new();
+    for change in text.split(' ').filter(|c| !c.is_empty()) {
+        let (name, value) = change
+            .split_once('=')
+            .ok_or(format!("{change:?}: no value"))?;
+        if name != "w" && named.contains(&name) {
+            return Err(format!("{name} named twice"));
+        }
+        named.push(name);
+        if name == "w" {
+            end.writes.push(block(value)?);
+            continue;
+        }
+        let [v] = numbers::<1>(value)?;
+        let special = end.special.as_mut().unwrap();
+        *match name {
+            "pc" => &mut end.regs[15],
+            "xpsr" => &mut end.xpsr,
+            "msp" => &mut special.msp,
+            "psp" => &mut special.psp,
+            "primask" => &mut special.primask,
+            "faultmask" => &mut special.faultmask,
+            "basepri" => &mut special.basepri,
+            "control" => &mut special.control,
+            r => {
+                // Decimal, as written: no sign, no leading zero.
+                let n = r
+                    .strip_prefix('r')
+                    .and_then(|n| n.parse::<usize>().ok().filter(|k| k.to_string() == n));
+                &mut end.regs[n
+                    .filter(|&n| n < 15)
+                    .ok_or(format!("{change:?}: no such register"))?]
+            }
+        } = v;
+    }
+    Ok(Outcome::Final(end))
 }
 
 fn hex(data: &str) -> Vec<u8> {
@@ -628,113 +777,96 @@ fn compare(
     })
 }
 
-/// A stored vector whose expected outcome the vendor document overrides: the vector files stay untouched (add-only).
-struct Override {
-    file: &'static str,
-    name: &'static str,
-    /// The exception the document requires.
-    exception: &'static str,
-    reason: &'static str,
-}
-
-const STREX_ALIGNMENT: &str = "DDI0553 rB.z §E2.1.125 lines 11-19: the alignment check precedes the monitor; both \
-                               oracles complete with status 1 (QEMU's order); queued for a hardware capture";
-
-const OVERRIDES: [Override; 4] = [
-    Override {
-        file: "strex-seed8.json",
-        name: "strex/0000 T1 e843 9ee4",
-        exception: "unaligned",
-        reason: STREX_ALIGNMENT,
-    },
-    Override {
-        file: "stlex-seed5.json",
-        name: "stlex/0020 T1 e8ca 8fee",
-        exception: "unaligned",
-        reason: STREX_ALIGNMENT,
-    },
-    Override {
-        file: "stlex.json",
-        name: "stlex/0030 T1 e8ce 4feb",
-        exception: "unaligned",
-        reason: STREX_ALIGNMENT,
-    },
-    Override {
-        file: "ldrd-immediate.json",
-        name: "ldrd-immediate/0031 T1 e8d0 ecff",
-        exception: "undef_instr",
-        reason: "DDI0553 rB.z §C2.3.2.2.3: P 0 and W 0 is the load-acquire/store-release group, where op 1 and sz 11 \
-                 is no instruction, UNDEFINED; both oracles, QEMU's decoders, raise UNALIGNED",
-    },
-];
-
-/// The outcome that overrides the stored one of `vector` of `file`, if any; reported by name.
-fn overridden(file: &str, vector: &Vector) -> Option<Outcome> {
-    let o = OVERRIDES
-        .iter()
-        .find(|o| o.file == file && o.name == vector.name)?;
-    println!(
-        "{}: expects {} instead of the stored outcome: {}",
-        o.name, o.exception, o.reason
-    );
-    Some(Outcome::Exception(o.exception.into()))
-}
-
 fn load(file: &str) -> Vec<Vector> {
     let text = std::fs::read_to_string(directory().join(file)).unwrap();
-    parse(&text).unwrap()
+    parse(file, &text).unwrap()
 }
 
-/// The vectors of a file's `text`; a format 3 state, initial or final, without all six special-register fields is
-/// an error, not a state of an earlier format.
-fn parse(text: &str) -> Result<Vec<Vector>, String> {
-    let file = serde_json::from_str::<File>(text).map_err(|e| e.to_string())?;
-    if file.format >= 3 {
-        for v in &file.tests {
-            let final_special = match &v.outcome {
-                Outcome::Final(f) => f.special.is_some(),
-                Outcome::Exception(_) => true,
-            };
-            if v.initial.special.is_none() || !final_special {
-                return Err(format!(
-                    "{}: a format 3 state without msp, psp, primask, faultmask, basepri, and control",
-                    v.name
-                ));
-            }
-        }
+/// The vectors of the text of `file`: a JSON file of format 2, else format A, whose first line is its header.
+fn parse(file: &str, text: &str) -> Result<Vec<Vector>, String> {
+    if std::path::Path::new(file)
+        .extension()
+        .is_some_and(|x| x == "json")
+    {
+        let file = serde_json::from_str::<File>(text).map_err(|e| e.to_string())?;
+        return Ok(file.tests);
     }
-    Ok(file.tests)
+    let slug = file.trim_end_matches(".txt");
+    let mut lines = text.lines();
+    let header = lines.next().unwrap_or_default();
+    if !header.starts_with("A|") {
+        return Err(format!("{file}: not format A: {header:?}"));
+    }
+    (2..)
+        .zip(lines)
+        .map(|(n, l)| line(slug, l).map_err(|e| format!("{file} line {n}: {e}")))
+        .collect()
 }
 
+/// Two vectors of format A: a completion with a monitor, a block, and changes, and a ruled exception.
+const TEXT: &str = "A|ADD (immediate)|armv8m.main+dsp|unicorn qemu\n\
+    T3 0c5|f102 0301|0 1 2 3 4 5 6 7 8 9 a b c 10300ff0 e 10102000|1000000 10300ff0 10300c00 0 0 20 0|\
+    10200000:78563412|10200000:4|r3=2 xpsr=81000000 basepri=40 w=10200001:aa\n\
+    T3 0c6|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 10300c00 0 10102002|1000000 10300ff0 10300c00 1 0 0 3|||\
+    !undef_instr|a rule|unicorn=";
+
+/// A line of format A gives the state and the outcome its fields hold.
 #[test]
-fn a_format_3_state_without_a_special_register_is_an_error() {
-    let text = std::fs::read_to_string(directory().join("add-immediate.json")).unwrap();
-    assert!(parse(&text).is_ok());
-    let initial = text.replacen("\"basepri\":", "\"basepri_\":", 1);
-    let err = parse(&initial).err().unwrap();
-    assert!(err.contains("add-immediate/0000"), "{err}");
-    let at = text.find("\"final\"").unwrap();
-    let (head, tail) = text.split_at(at);
-    let last = format!(
-        "{head}{}",
-        tail.replacen("\"control\":", "\"control_\":", 1)
+fn a_line_of_format_a_is_read_as_the_readme_says() {
+    let vectors = parse("add-immediate.txt", TEXT).unwrap();
+    let v = &vectors[0];
+    assert_eq!(v.name, "add-immediate/T3 0c5");
+    assert_eq!(v.initial.regs[13], 0x1030_0FF0);
+    assert_eq!(v.initial.special.unwrap().basepri, 0x20);
+    assert_eq!(v.initial.mem[0].data, "78563412");
+    assert!(v.initial.exclusive.is_some() && vectors[1].initial.exclusive.is_none());
+    let Outcome::Final(end) = &v.outcome else {
+        panic!("a completion")
+    };
+    assert_eq!((end.regs[3], end.regs[15]), (2, 0x1010_2004));
+    assert_eq!(
+        (end.xpsr, end.special.unwrap().basepri),
+        (0x8100_0000, 0x40)
     );
-    assert!(parse(&last).is_err());
+    assert_eq!(end.writes[0].addr, 0x1020_0001);
+    let Outcome::Exception(kind) = &vectors[1].outcome else {
+        panic!("an exception")
+    };
+    assert_eq!(kind.as_str(), Some("undef_instr"));
 }
 
-/// Each override names a stored vector, and its stored outcome differs from the override: a corrected vector file
-/// shows up here.
+/// A malformed line of format A is an error with its line's number, as is a file of another format.
 #[test]
-fn every_override_names_a_stored_vector_whose_outcome_differs() {
-    for o in &OVERRIDES {
-        let vectors = load(o.file);
-        let vector = vectors.iter().find(|v| v.name == o.name);
-        let stored = vector.map(|v| match &v.outcome {
-            Outcome::Exception(kind) => kind.as_str() == Some(o.exception),
-            Outcome::Final(_) => false,
-        });
-        assert_eq!(stored, Some(false), "{}", o.name);
+fn a_malformed_line_of_format_a_is_an_error() {
+    let text = TEXT;
+    for bad in [
+        text.replacen("|0 1 2 3 4", "|0 1 2 3", 1),
+        text.replacen("r3=2", "r15=2", 1),
+        text.replacen("w=10200001:aa", "w=10200001:a", 1),
+        text.replacen("T3 0c6|f102 0301|", "", 1),
+        text.replacen("r3=2", "r3=2 r3=5", 1),
+        text.replacen("|unicorn=", "", 1),
+        text.replacen("unicorn=", "unicorn", 1),
+        text.replacen("|unicorn=", "|unicorn=|qemu=r1=x", 1),
+        text.replacen("r3=2", "r3=2 r+3=5", 1),
+        text.replacen("r3=2", "r3=2 r03=5", 1),
+        text.replacen("r3=2", "r3=+2", 1),
+        text.replacen("r3=2", "r3=A", 1),
+        text.replacen("10200000:78563412", "10200000:785634AB", 1),
+        text.replacen(
+            "|1000000 10300ff0 10300c00 0 0 20 0|",
+            "|1000000 10300ff0 10300c00 0 0 20 2|",
+            1,
+        ),
+    ] {
+        assert!(parse("add-immediate.txt", &bad).is_err(), "{bad}");
     }
+    let err = parse(
+        "add-immediate.txt",
+        &text.replacen("c 10300ff0", "c 1030xff0", 1),
+    );
+    assert!(err.err().unwrap().contains("line 2"));
+    assert!(parse("add-immediate.txt", "{\"format\":3}").is_err());
 }
 
 fn directory() -> PathBuf {
@@ -747,9 +879,9 @@ fn run(file: &str) {
     let failures: Vec<String> = vectors
         .iter()
         .filter_map(|v| {
-            let overridden = overridden(file, v);
-            let outcome = overridden.as_ref().unwrap_or(&v.outcome);
-            check(v, outcome).err().map(|e| format!("{}: {e}", v.name))
+            check(v, &v.outcome)
+                .err()
+                .map(|e| format!("{}: {e}", v.name))
         })
         .collect();
     let mut report = String::new();
@@ -804,14 +936,14 @@ fn each_described_instruction_has_vectors() {
 const WITHOUT_VECTORS: [(&str, &str); 1] = [(
     "WFI",
     "no case completes on both oracles: Unicorn completes WFI on its own, QEMU's PE sleeps unless an interrupt is \
-     pending, which needs an NVIC write Unicorn doesn't map; format 3 and this runner have no pending interrupt",
+     pending, which needs an NVIC write Unicorn doesn't map; format A and this runner have no pending interrupt",
 )];
 
 /// A run that ends with the PE sleeping hasn't completed: a WFE vector, which starts with the event register set as
 /// the oracles' prelude leaves it, fails where the run ignores the register.
 #[test]
 fn a_run_that_ends_sleeping_has_not_completed() {
-    let v = load("wfe.json")
+    let v = load("wfe.txt")
         .into_iter()
         .find(|v| itstate(v.initial.xpsr) == 0)
         .unwrap();
@@ -839,7 +971,7 @@ fn a_breakpoint_end_reports_bkpt() {
         exception(RunEnd::Breakpoint { pc: CODE }, &state),
         Some("bkpt")
     );
-    let v = load("bkpt.json").into_iter().next().unwrap();
+    let v = load("bkpt.txt").into_iter().next().unwrap();
     assert!(matches!(translator(&v), Ran::Exception("bkpt")));
 }
 

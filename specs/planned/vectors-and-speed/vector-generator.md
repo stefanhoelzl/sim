@@ -42,6 +42,9 @@ legacy vector generator `l1` (about 9 500 lines of Rust at d646a121f) and its bu
   becomes "add-only, except a regeneration the human decides", naming this one.
 
 ## Design
+- **Replaced by [feature 17](systematic-vectors.md):** the seeded RNG, the rows of field classes with random cases,
+  and format 3 of the integer classes; its cases are rows of a covering design, everything else a hash of a row's
+  identity, its files format A.
 - **Drawn values:** operands biased to edge values (0, -1, the sign bit, shift amounts 0, 31, 32, ...), a seeded RNG
   per class; PRIMASK and FAULTMASK bit 0 only, BASEPRI with its low 4 bits zero (the translator keeps 4 priority
   bits, DDI0553 §B3.13 p.94), CONTROL with nPRIV and SPSEL only (the oracles' FPCA and SFPA aren't this ISA's).
