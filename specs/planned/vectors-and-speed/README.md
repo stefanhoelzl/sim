@@ -1,7 +1,7 @@
 # Milestone: our own ISA vectors and the translator's overhead
 
-Status: agreed by the human (2026-11-30); features 1 to 6, 8, 9, and 11 to 13 done, feature 10 ended
-after its spike, features 14 to 17 done; the human decides what changes from feature 5's report. Builds on
+Status: done; features 1 to 6, 8, 9, and 11 to 17 done, feature 7 dropped, feature 10 ended after its spike; the
+human decides what changes from feature 5's report; merged into `main` (2026-12-02). Builds on
 [handler-tier](../handler-tier/README.md). The human decides each design note's public API and architecture choices;
 there are no standing permissions.
 
@@ -473,4 +473,10 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
   and 6 950 of 6 950 triples shown, the rest without a word (40 579) or a register (1 024), and 88 lost to known
   disagreements; 19 of 20 planted translator bugs found by the corpus, the 20th by a unit test; `gen` 34 s with 8
   threads, 111 s with one, the same bytes; feature 16's regenerated records restored.
+- No second full mutation run after features 16 and 17: feature 17 ran the mutants over its changed lines four times,
+  and the diff read judged the survivors (the human, 2026-12-02).
+
+Agents' time, 2026-12-01 19:09 UTC to 2026-12-02 (tools/session-timing.py): `qemu-icount`, the mutation review of
+sim-vectors, features 16 and 17 with their spike, studies, and reads: lead 19.7 h wall clock; 11 agents, 9.6 h, of
+them reviews 0.9 h (9 %), in tools 6.8 h (71 %; target under 25 %).
 
