@@ -45,3 +45,5 @@ nettle-sha256's 63.4 now nears; the stops' cost, attributed per function before 
 - One feature for the three prototypes of the profile (P1, P2, P4); the budget is looked at after it (the human,
   2026-12-01).
 - The redundant REX and SIB bytes that dynasm writes become feature 3, not a backlog item (the human, 2026-12-02).
+- From the budget spike: variants 1b (the budget's `[r15]` without a displacement) and 5 (one read-modify-write per block)
+  are dropped, since neither gains (the human, 2026-12-02).
