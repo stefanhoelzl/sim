@@ -1,4 +1,4 @@
-//! The simulator's framework core: time, the address space, the translator's side of an ISA ([`Translate`],
+//! The simulator's framework core: time, memory and the chip, the translator's side of an ISA ([`Translate`],
 //! [`BlockOut`]), the core and its cycle budget, and the ELF loader. It knows no ISA and no core.
 //!
 //! [`desc`] is the language an ISA describes its instructions in, once each: their encodings, the decode tables
@@ -22,6 +22,6 @@ pub use budget::CycleBudget;
 pub use exec::__private;
 pub use exec::{
     Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel, Core, ExitReason, FaultExit,
-    HostFlags, HostReg, InvalidExitReason, Layout, MapReg, Raise, RegionLayout, RunEnd, SLOW_FAULT,
-    Stage, Translate,
+    HostFlags, HostReg, InvalidExitReason, Layout, MapReg, Raise, RegionAccess, RegionLayout,
+    RunEnd, SLOW_FAULT, Stage, Translate,
 };

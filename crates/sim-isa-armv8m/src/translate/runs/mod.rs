@@ -25,8 +25,8 @@ mod rest;
 mod shifts;
 mod system;
 
-use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
-use sim::time::{CycleAt, Cycles1};
+use sim::memory::{Align, Fault, Soc, Width};
+use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd, Translate as _};
 use sim_engine::Translator;
 
@@ -77,29 +77,24 @@ fn isa_with(dsp: bool, resolutions: Resolutions) -> Armv8m {
         .with_unpredictable(resolutions)
 }
 
-/// A region beside the code and the RAM: its base, access, and bytes.
-type Region = (u32, Access, Vec<u8>);
-
-/// The code region of `code_size` bytes with `code` at its start, the flash's last bytes 0xF1 to 0xFF; the RAM with
-/// each byte its offset's low byte plus 0x80, wrapping; and the regions `more`.
-fn memory(code: &[u16], code_size: u32, more: &[Region]) -> AddressSpace {
+/// The code region with `code` at its start, the flash's last bytes 0xF1 to 0xFF; the RAM with each byte its offset's
+/// low byte plus 0x80, wrapping.
+fn memory(code: &[u16]) -> Soc {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    bytes.resize(code_size as usize, 0);
+    bytes.resize(CODE_SIZE as usize, 0);
     for (i, byte) in (0xF1..=0xFF_u8).enumerate() {
-        bytes[code_size as usize - 15 + i] = byte;
+        bytes[CODE_SIZE as usize - 15 + i] = byte;
     }
     let ram = (0..RAM_SIZE)
         .map(|i| i.to_le_bytes()[0].wrapping_add(0x80))
         .collect();
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, ram))
-        .unwrap();
-    for (base, access, bytes) in more {
-        builder.region(*base, *access, bytes.clone()).unwrap();
-    }
-    builder.build()
+    super::tests::chip(bytes, ram)
+}
+
+/// The little-endian word of `width` at `addr` of `soc`, read on a clone: the test's memory as the run left it.
+fn read(soc: &Soc, addr: u32, width: Width) -> Result<u32, Fault> {
+    soc.clone()
+        .read(addr, width, Align::Any, Instant::from_ps(0))
 }
 
 /// A core at the start of `code`, in Thumb state, the stack in the middle of the RAM, the registers `regs` set; the
@@ -117,7 +112,8 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
     Core {
         isa: isa_with(true, crate::unpredictable::undefined),
         state,
-        address_space: memory(code, CODE_SIZE, &[]),
+        soc: memory(code),
+        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
 }
@@ -133,7 +129,7 @@ fn run(core: &mut Core<Armv8m>, deadline: u64) -> RunEnd {
 fn first_block(core: &mut Core<Armv8m>) -> RunEnd {
     let mut items = super::Items::new();
     let key = core.isa.key(&core.state);
-    core.isa.form(&core.address_space, key, &mut items).unwrap();
+    core.isa.form(&core.soc, key, &mut items).unwrap();
     let last = items.len() - 1;
     let before: u64 = items[..last].iter().map(|i| u64::from(i.cost)).sum();
     run(core, before + 1)

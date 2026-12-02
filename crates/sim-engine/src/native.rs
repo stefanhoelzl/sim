@@ -24,7 +24,15 @@ use std::os::fd::FromRawFd;
 use memmap2::{MmapOptions, MmapRaw};
 
 use sim::SLOW_FAULT;
-use sim::memory::{AccessKind, AddressSpace, Align, Fault, FaultKind, Width};
+use sim::memory::{AccessKind, Align, Fault, FaultKind, Soc, Width};
+use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
+
+/// The clock of a context before its first entry, which sets the core's: any whole clock.
+// compile-time: 10^12 Hz has a period of 1 ps.
+const NO_CLOCK: Clock = match Clock::new(Freq::MAX) {
+    Ok(clock) => clock,
+    Err(_) => panic!("10^12 Hz has a whole period"),
+};
 
 /// The entries of the indirect table, a power of two.
 pub(crate) const TABLE: usize = 4096;
@@ -68,7 +76,7 @@ pub(crate) struct Context {
     /// The host address of each region of the layout.
     pub(crate) regions: [u64; REGIONS],
     /// The cycles left before the deadline, less one, and less the max of the block that runs; between an entry and
-    /// an exit, the code holds it in [`sim::BlockOut::BUDGET`].
+    /// an exit, the code holds it in [`sim::BlockOut::BUDGET`], and a slow path's call passes it to be written here.
     pub(crate) budget: i64,
     /// The pc an exit leaves.
     pub(crate) pc: u32,
@@ -82,8 +90,14 @@ pub(crate) struct Context {
     pub(crate) flags: u64,
     /// The state of the core being run.
     pub(crate) state: *mut u8,
-    /// The address space of the core being run.
-    pub(crate) space: *mut AddressSpace,
+    /// The chip of the core being run.
+    pub(crate) space: *mut Soc,
+    /// The clock of the core being run, copied at each entry.
+    pub(crate) clock: Clock,
+    /// The core's cycle at the run's entry into the code.
+    pub(crate) cycle: CycleAt,
+    /// The budget the run's entry starts with, before the cycles of the code it enters already taken off it.
+    pub(crate) start: i64,
     /// The fault of the last slow-path access that faulted.
     pub(crate) fault: Fault,
     /// The indirect table.
@@ -169,9 +183,12 @@ impl CodeStack {
             (&raw mut (*context).flags).write(0);
             (&raw mut (*context).state).write(core::ptr::null_mut());
             (&raw mut (*context).space).write(core::ptr::null_mut());
+            (&raw mut (*context).clock).write(NO_CLOCK);
+            (&raw mut (*context).cycle).write(CycleAt::ZERO);
+            (&raw mut (*context).start).write(0);
             // A `let`, so that the block ends in a statement both semicolon lints accept.
             let () = (&raw mut (*context).fault).write(Fault {
-                kind: FaultKind::Unmapped,
+                kind: FaultKind::Bus,
                 addr: 0,
                 access: AccessKind::Read,
             });
@@ -370,7 +387,7 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     // first entry since, on this core; a thread moved to another core during the run returns there by `IRET`, which
     // serializes, or by `ERETU` on a host with FRED, the accepted exception (two-maps.md, "Risks"); one moved
     // between runs meets the `CPUID` of the next run's first entry. The context's pointers are the core's state and
-    // address space, which the run borrows mutably. The stub makes the context's base, a pointer with the provenance of
+    // chip, which the run borrows mutably. The stub makes the context's base, a pointer with the provenance of
     // the whole mapping of `stack`, which the call borrows mutably, the stack pointer: the code and the Rust of its slow
     // paths run on the stack below the context, the code keeps the stack pointer the base less the depth `BlockOut`
     // knows, and every exit leaves at the base, where the exit stub reads the host's stack pointer back.
@@ -380,8 +397,9 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     stub(stack.base(), code);
 }
 
-/// The width and alignment of a slow path's access word: the bytes in bits 7:0, natural alignment in bit 8.
-const fn access(word: u32) -> (Width, Align) {
+/// The width, the alignment, and the constant of a slow path's access word: the bytes in bits 7:0, natural alignment in
+/// bit 8, and in bits 31:9 the block's max less its cycles before the instruction.
+const fn access(word: u32) -> (Width, Align, u32) {
     let width = match word & 0xFF {
         1 => Width::W8,
         2 => Width::W16,
@@ -392,7 +410,20 @@ const fn access(word: u32) -> (Width, Align) {
     } else {
         Align::Any
     };
-    (width, align)
+    (width, align, word >> 9)
+}
+
+/// The instant of an access whose access word carries `constant`: the edge of the run's entry cycle plus the cycles
+/// since, the budget at the entry less the budget less the constant; the last instant past the instants' range.
+fn instant(context: &Context, constant: u32) -> Instant {
+    // Never negative: since the entry, the budget only loses the charges of the code entered, and the constant is at
+    // most what the charge of the instruction's block counted after it (block.rs, `slow_call`). Were it negative, its
+    // cast would be past every edge: the last instant, no plausible one.
+    let since = (context.start - context.budget - i64::from(constant)).cast_unsigned();
+    context
+        .clock
+        .edge(context.cycle + CycleCount::new(since))
+        .unwrap_or(Instant::MAX)
 }
 
 /// The result of a slow path: the value, or the fault bit with the fault kept in the context.
@@ -406,45 +437,56 @@ fn result(context: &mut Context, access: Result<u32, Fault>) -> u64 {
     }
 }
 
-/// The slow-path load the generated code calls: `address` read through the address space.
+/// The slow-path load the generated code calls: `address` read through the chip, at the access's instant, which the
+/// budget `budget` of the code's register gives.
 ///
 /// # Safety
 /// `context` points to the context the generated code was entered with, which nothing else refers to during the
-/// call, and its `space` to the address space of the core being run, which the run borrows mutably.
-unsafe extern "C" fn slow_load(context: *mut Context, address: u32, word: u32) -> u64 {
+/// call; and its `space` to the chip of the core being run, which the run borrows mutably.
+unsafe extern "C" fn slow_load(context: *mut Context, address: u32, word: u32, budget: i64) -> u64 {
     // SAFETY: the caller's contract: the context is the entered one, unreferenced during the call.
     let context = unsafe { &mut *context };
-    // SAFETY: the caller's contract: the address space is the core's, which nothing else refers to during the call.
-    let space = unsafe { &*context.space };
-    let (width, align) = access(word);
-    let read = space.read(address, width, align);
+    context.budget = budget;
+    // SAFETY: the caller's contract: the chip is the core's, which nothing else refers to during the call.
+    let soc = unsafe { &mut *context.space };
+    let (width, align, constant) = access(word);
+    let read = soc.read(address, width, align, instant(context, constant));
     result(context, read)
 }
 
-/// The slow-path store the generated code calls: `value` written at `address` through the address space.
+/// The slow-path store the generated code calls: `value` written at `address` through the chip, at the access's
+/// instant.
 ///
 /// # Safety
 /// As [`slow_load`]'s.
-unsafe extern "C" fn slow_store(context: *mut Context, address: u32, word: u32, value: u32) -> u64 {
+unsafe extern "C" fn slow_store(
+    context: *mut Context,
+    address: u32,
+    word: u32,
+    value: u32,
+    budget: i64,
+) -> u64 {
     // SAFETY: as in `slow_load`.
     let context = unsafe { &mut *context };
+    context.budget = budget;
     // SAFETY: as in `slow_load`.
-    let space = unsafe { &mut *context.space };
-    let (width, align) = access(word);
-    let written = space.write(address, width, value, align).map(|()| 0);
+    let soc = unsafe { &mut *context.space };
+    let (width, align, constant) = access(word);
+    let at = instant(context, constant);
+    let written = soc.write(address, width, value, align, at).map(|()| 0);
     result(context, written)
 }
 
 /// The host address of [`slow_load`], its provenance exposed: the generated code calls it with the context it is
 /// entered with.
 pub(crate) fn slow_load_address() -> usize {
-    let load: unsafe extern "C" fn(*mut Context, u32, u32) -> u64 = slow_load;
+    let load: unsafe extern "C" fn(*mut Context, u32, u32, i64) -> u64 = slow_load;
     (load as *const ()).expose_provenance()
 }
 
 /// The host address of [`slow_store`], its provenance exposed, as [`slow_load_address`]'s.
 pub(crate) fn slow_store_address() -> usize {
-    let store: unsafe extern "C" fn(*mut Context, u32, u32, u32) -> u64 = slow_store;
+    let store: unsafe extern "C" fn(*mut Context, u32, u32, u32, i64) -> u64 = slow_store;
     (store as *const ()).expose_provenance()
 }
 
@@ -517,9 +559,26 @@ mod tests {
 
     #[test]
     fn an_access_word_names_its_width_and_alignment() {
-        assert_eq!(access(1), (Width::W8, Align::Any));
-        assert_eq!(access(2 | 1 << 8), (Width::W16, Align::Natural));
-        assert_eq!(access(4), (Width::W32, Align::Any));
+        assert_eq!(access(1), (Width::W8, Align::Any, 0));
+        assert_eq!(access(2 | 1 << 8), (Width::W16, Align::Natural, 0));
+        assert_eq!(
+            access(4 | 0x7F_FFFF << 9),
+            (Width::W32, Align::Any, 0x7F_FFFF)
+        );
+    }
+
+    /// The instant of an access: the edge of the entry's cycle plus the budget at entry less the budget less the
+    /// constant, 100 - 40 - 10 = 50 cycles after cycle 7 at 160 MHz; past the instants' range, the last instant.
+    #[test]
+    fn an_access_is_at_the_edge_of_its_cycle_and_past_the_range_at_the_last_instant() {
+        let mut stack = CodeStack::new(0).unwrap();
+        let context = stack.context_mut();
+        context.clock = Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap();
+        (context.start, context.budget, context.cycle) = (100, 40, CycleAt::new(7));
+        assert_eq!(instant(context, 10), Instant::from_ps(57 * 6_250));
+        context.cycle = CycleAt::new(u64::MAX / 6_250 + 1);
+        (context.start, context.budget) = (0, 0);
+        assert_eq!(instant(context, 0), Instant::MAX);
     }
 
     /// An offset that isn't its field's, as an 8-bit one of a field past byte 127, is another address.

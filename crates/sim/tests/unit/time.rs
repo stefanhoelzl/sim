@@ -74,13 +74,13 @@ fn a_frequency_is_1_hz_to_1_thz() {
 }
 
 #[test]
-fn the_edge_of_a_cycle_is_rounded_down_and_none_past_the_last_instant() {
-    let three_hz = Clock::new(Freq::from_hz(3).unwrap());
+fn the_edge_of_a_cycle_is_whole_periods_and_none_past_the_last_instant() {
+    let four_hz = Clock::new(Freq::from_hz(4).unwrap()).unwrap();
     assert_eq!(
-        three_hz.edge(CycleAt::new(2)),
-        Some(Instant::from_ps(666_666_666_666))
+        four_hz.edge(CycleAt::new(2)),
+        Some(Instant::from_ps(500_000_000_000))
     );
-    let one_hz = Clock::new(Freq::MIN);
+    let one_hz = Clock::new(Freq::MIN).unwrap();
     assert_eq!(
         one_hz.edge(CycleAt::new(u64::MAX / 1_000_000_000_000)),
         Some(Instant::from_ps(18_446_744_000_000_000_000))
@@ -90,27 +90,27 @@ fn the_edge_of_a_cycle_is_rounded_down_and_none_past_the_last_instant() {
         None
     );
     assert_eq!(
-        Clock::new(Freq::MAX).edge(CycleAt::new(u64::MAX)),
+        Clock::new(Freq::MAX).unwrap().edge(CycleAt::new(u64::MAX)),
         Some(Instant::from_ps(u64::MAX))
     );
 }
 
 #[test]
 fn an_instant_goes_to_the_first_cycle_at_or_after_it() {
-    let three_hz = Clock::new(Freq::from_hz(3).unwrap());
+    let four_hz = Clock::new(Freq::from_hz(4).unwrap()).unwrap();
     assert_eq!(
-        three_hz.cycle_at_or_after(Instant::from_ps(0)),
+        four_hz.cycle_at_or_after(Instant::from_ps(0)),
         CycleAt::ZERO
     );
     assert_eq!(
-        three_hz.cycle_at_or_after(Instant::from_ps(333_333_333_333)),
+        four_hz.cycle_at_or_after(Instant::from_ps(250_000_000_000)),
         CycleAt::new(1)
     );
     assert_eq!(
-        three_hz.cycle_at_or_after(Instant::from_ps(333_333_333_334)),
+        four_hz.cycle_at_or_after(Instant::from_ps(250_000_000_001)),
         CycleAt::new(2)
     );
-    let max = Clock::new(Freq::MAX);
+    let max = Clock::new(Freq::MAX).unwrap();
     assert_eq!(
         max.cycle_at_or_after(Instant::from_ps(u64::MAX)),
         CycleAt::new(u64::MAX)

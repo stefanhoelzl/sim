@@ -2,9 +2,9 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Access, AddressSpaceBuilder};
+use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
 use sim::time::Cycles1;
-use sim::{BlockKey, BlockOut, HostReg, Layout, MapReg, RegionLayout, Translate};
+use sim::{BlockKey, BlockOut, HostReg, Layout, MapReg, RegionAccess, RegionLayout, Translate};
 
 use super::effects::Writes;
 use super::{Colds, Effects, Emitter, Flags, Instance, Options, Site};
@@ -24,6 +24,113 @@ mod verdicts;
 const CODE: u32 = 0x0800_0000;
 /// Where the test's block is written.
 const BASE: usize = 0x10_0000;
+
+/// The memories of a test's chip: the flash that holds the code and the RAM.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Memories {
+    pub(super) code: Flash,
+    pub(super) ram: Ram,
+}
+
+/// The bytes of the test chip's flash and of its RAM: every test's code, zero after it.
+const SIZE: u32 = 0x1000;
+
+/// The test chip: the flash at [`CODE`] and the RAM at `0x2000_0000`, [`SIZE`] bytes each.
+const CHIP: &[Target<Memories>] = &[
+    Target {
+        base: CODE,
+        size: SIZE,
+        peek: Some(|m, offset, width| m.code.peek(offset, width)),
+        read: |m, access| m.code.read(access),
+        write: |m, access, value| m.code.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadOnly,
+            bytes: |m| m.code.bytes_mut(),
+        }),
+    },
+    Target {
+        base: 0x2000_0000,
+        size: SIZE,
+        peek: None,
+        read: |m, access| m.ram.read(access),
+        write: |m, access, value| m.ram.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadWrite,
+            bytes: |m| m.ram.bytes_mut(),
+        }),
+    },
+];
+
+/// The test chip with `code` and `ram` at the starts of its flash and its RAM, zero after them.
+pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Soc {
+    for bytes in [&mut code, &mut ram] {
+        assert!(bytes.len() <= SIZE as usize, "{} bytes", bytes.len());
+        bytes.resize(SIZE as usize, 0);
+    }
+    let memories = Memories {
+        code: Flash::new(code),
+        ram: Ram::new(ram),
+    };
+    Soc::new(CHIP, memories)
+}
+
+/// The chip of a flash that holds `code` and no more, whose end ends a block: the stop tests' samples (stops.rs).
+pub(super) fn code_only(code: Vec<u8>) -> Soc {
+    let len = code.len();
+    let Some(&(_, description)) = CODE_ONLY.iter().find(|(size, _)| *size as usize == len) else {
+        panic!("no code-only chip of {len} bytes");
+    };
+    let memories = Memories {
+        code: Flash::new(code),
+        ram: Ram::new(Vec::new()),
+    };
+    Soc::new(description, memories)
+}
+
+/// The description of a flash of `LEN` bytes at [`CODE`] and no more.
+struct CodeOnly<const LEN: u32>;
+
+impl<const LEN: u32> CodeOnly<LEN> {
+    const TARGETS: &'static [Target<Memories>] = &[Target {
+        size: LEN,
+        ..CHIP[0]
+    }];
+}
+
+/// The code-only chips of the samples' lengths in bytes: an instruction of one or two halfwords alone, with the
+/// instructions around it (stops.rs `programs`, stops/native.rs, and the flag tests), or 48 times (stops/allocations.rs).
+const CODE_ONLY: [(u32, &[Target<Memories>]); 8] = [
+    (2, CodeOnly::<2>::TARGETS),
+    (6, CodeOnly::<6>::TARGETS),
+    (8, CodeOnly::<8>::TARGETS),
+    (10, CodeOnly::<10>::TARGETS),
+    (12, CodeOnly::<12>::TARGETS),
+    (14, CodeOnly::<14>::TARGETS),
+    (96, CodeOnly::<96>::TARGETS),
+    (192, CodeOnly::<192>::TARGETS),
+];
+
+/// Invariants `description-sorted` and `window-is-bytes` of the code-only chips: one window each, of its flash's bytes.
+#[test]
+fn the_code_only_chips_windows_are_their_flash_s_bytes() {
+    for (size, description) in CODE_ONLY {
+        assert_eq!(description.len(), 1);
+        assert_eq!(description[0].size, size);
+        let soc = code_only(vec![0; size as usize]);
+        let memories = soc.state::<Memories>().unwrap();
+        assert_eq!(memories.code.bytes().len(), size as usize);
+    }
+}
+
+/// Invariants `description-sorted` and `window-is-bytes` of the test chip.
+#[test]
+fn the_test_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    let soc = chip(Vec::new(), Vec::new());
+    let memories = soc.state::<Memories>().unwrap();
+    let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
+    assert_eq!([CHIP[0].size as usize, CHIP[1].size as usize], lengths);
+}
 
 /// A layout of a context the test never runs: offsets and addresses that only have to be distinct.
 fn layout() -> Layout {
@@ -47,7 +154,7 @@ fn layout() -> Layout {
         regions: vec![RegionLayout {
             base: CODE,
             len: 0x1000,
-            access: Access::ReadOnly,
+            access: RegionAccess::ReadOnly,
             host: 32,
         }],
     }
@@ -79,9 +186,7 @@ const fn options(resolutions: crate::Resolutions) -> Options {
 fn block(code: &[u16]) -> Vec<u8> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(0x1000, 0);
-    let mut builder = AddressSpaceBuilder::new();
-    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
-    let space = builder.build();
+    let space = chip(bytes, Vec::new());
     let mut out = BlockOut::new(layout());
     let key = BlockKey {
         pc: CODE,
@@ -105,9 +210,7 @@ fn a_cleared_block_out_writes_the_bytes_of_a_fresh_one() {
         let code: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
         bytes[at..at + code.len()].copy_from_slice(&code);
     }
-    let mut builder = AddressSpaceBuilder::new();
-    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
-    let space = builder.build();
+    let space = chip(bytes, Vec::new());
     let key = |pc| BlockKey { pc, word: 1 << 8 };
     let write_second = |out: &mut BlockOut| -> Vec<u8> {
         out.clear();
@@ -235,7 +338,7 @@ fn ram_only() -> Layout {
     let ram = RegionLayout {
         base: 0x2000_0000,
         len: 0x1000,
-        access: Access::ReadWrite,
+        access: RegionAccess::ReadWrite,
         host: 32,
     };
     Layout {

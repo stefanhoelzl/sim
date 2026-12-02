@@ -9,8 +9,9 @@
 use sim_test_support as _;
 
 mod budget;
+mod clock;
 mod desc;
 mod elf;
 mod enc;
-mod memory;
+mod models;
 mod time;

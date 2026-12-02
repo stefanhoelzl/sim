@@ -3,7 +3,7 @@
 //! instruction are its class's in `costs::m4` [100166 r0p1-04 §3.3.1 Table 3-1 p.3-30 to 3-34], cited by row; a
 //! faulting instruction is charged nothing (framework-core.md, "The traits and the core").
 
-use sim::memory::{AccessKind, Fault, FaultKind};
+use sim::memory::{AccessKind, Code, Fault, FaultKind, Width};
 use sim::time::{CycleAt, Instant};
 
 use sim_engine::__private::blocks;
@@ -210,19 +210,16 @@ fn a_data_access_to_unmapped_memory_stops_with_preciserr() {
     assert_eq!(core.state().pc, ENTRY + 2);
 }
 
-/// A write to flash is the milestone's limit of plain memory, not a guest exception (armv8m-isa.md,
-/// `exception_for`): the core stops with the fault. `mov r0, pc` gives ENTRY + 4 [p.468 IQXNP], MOV 1.
+/// The flash ignores a write (specs/planned/memory-access/models.md, `Flash`): the program runs on to its BKPT, which
+/// the STR wrote 0 over, and the flash keeps its bytes. `mov r0, pc` gives ENTRY + 4 [p.468 IQXNP]; MOV 1, STR 2,
+/// BKPT 1.
 #[test]
-fn a_write_to_flash_stops_unsupported() {
-    let mut core = core(&[0x4678, 0x6001]); // mov r0, pc; str r1, [r0]
+fn a_write_to_flash_is_ignored_and_the_program_runs_on() {
+    let mut core = core(&[0x4678, 0x6001, BKPT]); // mov r0, pc; str r1, [r0]; bkpt
     run(&mut core);
-    let fault = Fault {
-        kind: FaultKind::ReadOnly,
-        addr: ENTRY + 4,
-        access: AccessKind::Write,
-    };
-    assert_eq!(core.stop(), Some(stop(StopReason::Unsupported(fault), 1)));
-    assert_eq!(core.state().pc, ENTRY + 2);
+    assert_eq!(core.stop(), Some(stop(StopReason::Halted, 4)));
+    assert_eq!(core.state().pc, ENTRY + 4);
+    assert_eq!(core.soc().fetch(ENTRY + 4, Width::W16), Ok(u32::from(BKPT)));
 }
 
 /// Code in SRAM is the milestone's limit (README "Limits"): the fetch faults, and the core stops with the fault.

@@ -22,10 +22,10 @@ mod cycles;
 
 use std::path::PathBuf;
 
-use sim::memory::{Align, Width};
+use sim::memory::{Code, Width};
 use sim::time::Instant;
 
-use sim_model_cortex_m::testing::cpu_only;
+use sim_model_cortex_m::testing::{CpuOnly, SRAM, cpu_only};
 use sim_model_cortex_m::{CortexM, StopReason};
 
 /// The picoseconds of a cycle at 160 MHz, the CPU-only machine's clock: 10^12 / (160 * 10^6) = 6 250, exact.
@@ -66,10 +66,7 @@ fn halt_at(core: &mut CortexM, end: Instant, imm: u32, name: &str) -> u64 {
         StopReason::Halted,
         "{name}: stopped at {pc:#010x}, waiting for BKPT #{imm}"
     );
-    let insn = core
-        .address_space()
-        .read(pc, Width::W16, Align::Natural)
-        .unwrap();
+    let insn = core.soc().fetch(pc, Width::W16).unwrap();
     assert_eq!(
         insn,
         BKPT | imm,
@@ -78,16 +75,13 @@ fn halt_at(core: &mut CortexM, end: Instant, imm: u32, name: &str) -> u64 {
     core.cycles().get()
 }
 
-/// The output buffer `bench_out` of the image's symbols `base` and `len_at`.
+/// The output buffer `bench_out` of the image's symbols `base` and `len_at`, read from the SRAM's bytes: no access, no
+/// time.
 fn output(core: &CortexM, base: u32, len_at: u32) -> String {
-    let space = core.address_space();
-    let len = space.read(len_at, Width::W32, Align::Natural).unwrap();
-    let bytes: Vec<u8> = (0..len)
-        .map(|i| {
-            let byte = space.read(base + i, Width::W8, Align::Natural).unwrap();
-            u8::try_from(byte).unwrap()
-        })
-        .collect();
+    let sram = core.soc().state::<CpuOnly>().unwrap().sram.bytes();
+    let at = |addr: u32| (addr - SRAM) as usize;
+    let len = u32::from_le_bytes(sram[at(len_at)..at(len_at) + 4].try_into().unwrap());
+    let bytes = sram[at(base)..at(base) + len as usize].to_vec();
     String::from_utf8(bytes).unwrap()
 }
 

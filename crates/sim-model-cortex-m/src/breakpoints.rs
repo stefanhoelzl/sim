@@ -4,7 +4,8 @@
 //! is unconditional [DDI0553 rB.z §C2.4.25 p.579]. Cycles from the M4 table (costs.rs): MOV, ADD, IT, and BKPT 1
 //! each.
 
-use sim::memory::{Access, AddressSpaceBuilder};
+use sim::RegionAccess;
+use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
 use sim::time::{CycleAt, Freq, Instant};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Exception, ExecutionState};
@@ -17,6 +18,39 @@ const RAM: u32 = 0x2000_0000;
 const ENTRY: u32 = FLASH + 8;
 /// `BKPT #0`.
 const BKPT: u16 = 0xBE00;
+
+/// The test chip's state: its flash and its RAM.
+#[derive(Clone, Debug, PartialEq)]
+struct Chip {
+    flash: Flash,
+    ram: Ram,
+}
+
+/// The test chip: 4 KiB of flash at [`FLASH`], 2 KiB of RAM at [`RAM`].
+const CHIP: &[Target<Chip>] = &[
+    Target {
+        base: FLASH,
+        size: 0x1000,
+        peek: Some(|c, offset, width| c.flash.peek(offset, width)),
+        read: |c, access| c.flash.read(access),
+        write: |c, access, value| c.flash.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadOnly,
+            bytes: |c| c.flash.bytes_mut(),
+        }),
+    },
+    Target {
+        base: RAM,
+        size: 0x800,
+        peek: None,
+        read: |c, access| c.ram.read(access),
+        write: |c, access, value| c.ram.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadWrite,
+            bytes: |c| c.ram.bytes_mut(),
+        }),
+    },
+];
 
 /// The instant of the edge of cycle `n` at 160 MHz: 6 250 ps a cycle.
 const fn at(n: u64) -> Instant {
@@ -31,17 +65,16 @@ fn core(code: &[u16], halting_debug: bool) -> CortexM {
         .collect();
     flash.extend(code.iter().flat_map(|h| h.to_le_bytes()));
     flash.resize(0x1000, 0);
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(FLASH, Access::ReadOnly, flash)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; 0x800]))
-        .unwrap();
     let config = CortexMConfig {
         clock: Freq::from_hz(160_000_000).unwrap(),
         vtor: FLASH,
         halting_debug,
     };
-    CortexM::new(config, builder.build(), Translator::new().unwrap())
+    let chip = Chip {
+        flash: Flash::new(flash),
+        ram: Ram::new(vec![0; 0x800]),
+    };
+    CortexM::new(config, Soc::new(CHIP, chip), Translator::new().unwrap()).unwrap()
 }
 
 /// `movs r0, #1`, `bkpt`, `movs r0, #2`, `adds r0, #1`, `bkpt`.
@@ -106,4 +139,31 @@ fn a_raise_is_no_breakpoint() {
     assert_eq!(core.state().pc, ENTRY + 2);
     let execution = core.state().execution_state;
     assert_eq!(execution, u32::from(ExecutionState::Running));
+}
+
+/// Each target of the test chip through the chip's path: the flash reads its bytes and ignores a write, the RAM reads
+/// what was written.
+#[test]
+fn the_test_chip_s_flash_and_ram_answer_the_path() {
+    use sim::memory::{Align, Width};
+    let chip = Chip {
+        flash: Flash::new(vec![0xA5; 0x1000]),
+        ram: Ram::new(vec![0; 0x800]),
+    };
+    let (mut soc, at) = (Soc::new(CHIP, chip), Instant::from_ps(0));
+    assert_eq!(soc.write(FLASH, Width::W8, 0, Align::Any, at), Ok(()));
+    assert_eq!(soc.read(FLASH, Width::W8, Align::Any, at), Ok(0xA5));
+    assert_eq!(soc.write(RAM, Width::W8, 0x5A, Align::Any, at), Ok(()));
+    assert_eq!(soc.read(RAM, Width::W8, Align::Any, at), Ok(0x5A));
+}
+
+/// Invariants `description-sorted` and `window-is-bytes` of the test chip: the flash below the RAM, each window the
+/// bytes of the core built on it.
+#[test]
+fn the_test_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    let core = core(&[BKPT], true);
+    let chip = core.soc().state::<Chip>().unwrap();
+    let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
+    assert_eq!([CHIP[0].size as usize, CHIP[1].size as usize], lengths);
 }

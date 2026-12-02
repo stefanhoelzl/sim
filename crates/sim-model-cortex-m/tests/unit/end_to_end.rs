@@ -7,13 +7,13 @@ use object::elf::{EM_ARM, ET_EXEC, PF_R, PT_LOAD, STB_GLOBAL, STT_FUNC, STT_OBJE
 use object::write::StringId;
 use object::write::elf::{FileHeader, ProgramHeader, Sym, Writer};
 use sim::elf::ElfError;
-use sim::memory::{Align, Code, FaultKind, Width};
+use sim::memory::{Code, FaultKind, Width};
 use sim::time::{CycleAt, Instant};
 
 use sim_model_cortex_m::testing::{CpuOnlyError, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, cpu_only};
 use sim_model_cortex_m::{Stop, StopReason};
 
-use crate::{BKPT, at};
+use crate::{BKPT, at, word};
 
 /// An ELF32 little-endian Arm executable: each segment loaded where it runs, its bytes at its address; each symbol
 /// global, `(name, value, STT_*)`, with section index 1.
@@ -176,10 +176,10 @@ fn runs_split_at_every_cycle_end_as_one_run() {
     assert_eq!(split.stop(), whole.stop());
     assert_eq!(split.cycles(), whole.cycles());
     assert_eq!(split.state(), whole.state());
-    assert_eq!(split.address_space(), whole.address_space());
+    assert_eq!(split.soc(), whole.soc());
 }
 
-/// The image's symbols, a function's with its Thumb bit clear, and the bytes behind one through the address space:
+/// The image's symbols, a function's with its Thumb bit clear, and the bytes behind one through the chip's models:
 /// what feature 4's tests read.
 #[test]
 fn the_loaded_image_gives_the_symbols_and_the_core_the_bytes() {
@@ -188,11 +188,7 @@ fn the_loaded_image_gives_the_symbols_and_the_core_the_bytes() {
     let array = image.symbol("array").unwrap();
     assert_eq!(array, SRAM);
     let words: Vec<u32> = (0..5)
-        .map(|i| {
-            core.address_space()
-                .read(array + 4 * i, Width::W32, Align::Natural)
-                .unwrap()
-        })
+        .map(|i| word(&core, array + 4 * i).unwrap())
         .collect();
     assert_eq!(words, ARRAY);
 }
@@ -214,14 +210,11 @@ fn the_machine_has_the_u585_s_flash_and_sram() {
     let last = |base: u32, size: u32| (base + size - 4, vec![0xA5; 4]);
     let file = elf(&[last(FLASH, FLASH_SIZE), last(SRAM, SRAM_SIZE)], &[]);
     let (core, _) = cpu_only(&file).unwrap();
-    let space = core.address_space();
+    let space = core.soc();
     for addr in [FLASH + FLASH_SIZE - 4, SRAM + SRAM_SIZE - 4] {
-        assert_eq!(
-            space.read(addr, Width::W32, Align::Natural),
-            Ok(0xA5A5_A5A5)
-        );
+        assert_eq!(word(&core, addr), Some(0xA5A5_A5A5));
     }
-    // Code runs only from read-only regions: a fetch from the flash reads, one from the SRAM faults.
+    // Code runs only from the flash: a fetch from the flash reads, one from the SRAM faults.
     assert_eq!(
         space.fetch(FLASH + FLASH_SIZE - 4, Width::W32),
         Ok(0xA5A5_A5A5)

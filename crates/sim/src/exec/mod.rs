@@ -7,22 +7,25 @@ pub mod enc;
 pub use block::__private;
 pub use block::{
     Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel, ExitReason, FaultExit,
-    HostFlags, HostReg, InvalidExitReason, Layout, MapReg, Raise, RegionLayout, SLOW_FAULT, Stage,
-    Translate,
+    HostFlags, HostReg, InvalidExitReason, Layout, MapReg, Raise, RegionAccess, RegionLayout,
+    SLOW_FAULT, Stage, Translate,
 };
 
 use crate::budget::CycleBudget;
-use crate::memory::{AddressSpace, Fault};
+use crate::memory::{Fault, Soc};
+use crate::time::Clock;
 
-/// A core: its ISA, state, address space, and cycle budget.
+/// A core: its ISA, state, chip, clock, and cycle budget.
 #[derive(Clone, Debug)]
 pub struct Core<I: Translate> {
     /// The instruction set and the cost of its classes.
     pub isa: I,
     /// The state: the pc and the registers.
     pub state: I::State,
-    /// The memory.
-    pub address_space: AddressSpace,
+    /// The chip it runs on: its memory and its peripherals.
+    pub soc: Soc,
+    /// The core clock: the edge of each cycle.
+    pub clock: Clock,
     /// The core's now and the deadline of its run.
     pub budget: CycleBudget,
 }

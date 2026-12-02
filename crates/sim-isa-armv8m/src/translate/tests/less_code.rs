@@ -10,10 +10,7 @@ use core::mem::offset_of;
 use dynasmrt::{DynasmApi as _, dynasm};
 use sim::{BlockKey, BlockOut, HostReg, MapReg, Translate as _};
 
-use super::{
-    Access, AddressSpaceBuilder, CODE, Colds, Emitter, Flags, RAX, RDX, X64, emitter_in, isa,
-    layout, x64,
-};
+use super::{CODE, Colds, Emitter, Flags, RAX, RDX, X64, chip, emitter_in, isa, layout, x64};
 use crate::Armv8mState;
 use crate::it::Cond;
 use crate::translate::flags::Keep;
@@ -45,9 +42,7 @@ fn at(offset: usize) -> i8 {
 fn instructions(code: &[u16]) -> (Vec<Vec<u8>>, Vec<u32>) {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(0x1000, 0);
-    let mut builder = AddressSpaceBuilder::new();
-    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
-    let space = builder.build();
+    let space = chip(bytes, Vec::new());
     let mut out = BlockOut::new(layout());
     let key = BlockKey {
         pc: CODE,

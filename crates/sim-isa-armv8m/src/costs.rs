@@ -86,9 +86,9 @@ const MAX_REGISTERS: u8 = 16;
 /// The number of register counts, 0 to 16.
 const COUNTS: usize = MAX_REGISTERS as usize + 1;
 
-/// The refill's cycles don't fit one charge of a block, at most `i32::MAX`.
+/// The refill's cycles don't fit one charge of a block, at most 2^23 - 1 (`sim::BlockCycles::MAX`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("a refill of {0} cycles is more than one charge of a block holds (i32::MAX)")]
+#[error("a refill of {0} cycles is more than one charge of a block holds (2^23 - 1)")]
 pub struct RefillTooLarge(pub u64);
 
 /// The cycles of every class, tabulated once from the core's cost function.

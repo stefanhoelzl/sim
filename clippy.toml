@@ -16,6 +16,7 @@ disallowed-methods = [
   { path = "std::mem::ManuallyDrop::new", reason = "skips a drop, and code that relies on a drop breaks silently; let the value drop" },
   { path = "std::mem::forget", reason = "skips a drop, and code that relies on a drop breaks silently; let the value drop" },
   { path = "std::boxed::Box::leak", reason = "a leak skips the drop too, and code that relies on a drop breaks silently; own or borrow the value" },
+  { path = "std::vec::Vec::leak", reason = "a leak skips the drop too, and code that relies on a drop breaks silently; own or borrow the value" },
 ]
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true

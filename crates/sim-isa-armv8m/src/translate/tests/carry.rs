@@ -9,7 +9,7 @@ use core::mem::offset_of;
 use dynasmrt::{DynasmApi as _, DynasmLabelApi as _, dynasm};
 use sim::{BlockKey, BlockOut, HostReg, Translate as _};
 
-use super::{Access, AddressSpaceBuilder, CODE, RAX, RCX, RDX, holds, isa, layout, x64};
+use super::{CODE, RAX, RCX, RDX, chip, holds, isa, layout, x64};
 use crate::Armv8mState;
 
 /// `B .` (T2, §C2.4.19), which ends each program.
@@ -44,9 +44,7 @@ const R4: HostReg = HostReg::R10;
 fn instructions(code: &[u16]) -> Vec<Vec<u8>> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(0x1000, 0);
-    let mut builder = AddressSpaceBuilder::new();
-    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
-    let space = builder.build();
+    let space = chip(bytes, Vec::new());
     let mut out = BlockOut::new(layout());
     let key = BlockKey {
         pc: CODE,

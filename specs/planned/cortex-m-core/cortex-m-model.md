@@ -71,7 +71,8 @@ Never (feature 2's `exception_for` gives IACCVIOL for a fetch from an XN region,
 
 ## Invariants not enforced by types
 - `m4-refill-fits`: `Armv8m::new` with the M4 table can't fail (its refill fits a `u32`); a test builds it.
-- `cpu-only-map`: `cpu_only`'s two fixed regions can't overlap or pass 4 GiB; a test builds it.
+- `cpu-only-map`: replaced in memory-access feature 3 by `description-sorted` and `cpu-only-clock`
+  ([models.md](../memory-access/models.md#invariants-not-enforced-by-types)).
 - `slot-words`: the `ExecutionState` and `Exception` slots hold only words feature 2's lowering writes, so their
   `TryFrom` can't fail; the conformance of feature 2's lowering is the test.
 

@@ -1,4 +1,4 @@
-//! `TakeReset` [DDI0553 rB.z §E2.1.402 p.2080-2081], and the exception a fault of the address space raises.
+//! `TakeReset` [DDI0553 rB.z §E2.1.402 p.2080-2081], and the exception a fault of the chip raises.
 
 use sim::memory::{AccessKind, Code, Fault, FaultKind, Width};
 
@@ -47,13 +47,13 @@ impl Armv8m {
         }
     }
 
-    /// The exception a fault of the address space raises: UNALIGNED for an unaligned access
-    /// [DDI0553 rB.z §D1.2.270 p.1898]; for a fetch from an execute-never address of the default memory map a
-    /// `MemManage` fault, IACCVIOL, which the permission check raises before any bus access [DDI0553 rB.z §E2.1.102
-    /// p.1961 lines 13-29] [§E2.1.48 p.1942 lines 8, 26] [§B8.1 p.265 RFQSD]; for an access outside every region a
-    /// `BusFault`, IBUSERR on a fetch, PRECISERR on a data access [DDI0553 rB.z §D1.2.7 p.1469]. A write of a
-    /// read-only region and a fetch from a read-write one are this milestone's limits of plain memory, no guest
-    /// exception: `None`.
+    /// The exception a fault of the chip raises: UNALIGNED for an unaligned access [DDI0553 rB.z §D1.2.270 p.1898];
+    /// for a fetch from an execute-never address of the default memory map a `MemManage` fault, IACCVIOL, which the
+    /// permission check raises before any bus access [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29] [§E2.1.48 p.1942
+    /// lines 8, 26] [§B8.1 p.265 RFQSD]; for a bus fault, an access no target holds or one a target refuses, a
+    /// `BusFault`, IBUSERR on a fetch, PRECISERR on a data access [DDI0553 rB.z §D1.2.7 p.1469]. A fetch from a target
+    /// that isn't executable memory, RAM, is this milestone's limit until code runs from RAM, no guest exception:
+    /// `None`.
     #[must_use]
     pub const fn exception_for(fault: Fault) -> Option<Exception> {
         match (fault.kind, fault.access) {
@@ -61,11 +61,11 @@ impl Armv8m {
                 Some(Exception::InstructionAccessViolation)
             }
             (FaultKind::Unaligned, _) => Some(Exception::Unaligned),
-            (FaultKind::Unmapped, AccessKind::Fetch) => Some(Exception::InstructionBusError),
-            (FaultKind::Unmapped, AccessKind::Read | AccessKind::Write) => {
+            (FaultKind::Bus, AccessKind::Fetch) => Some(Exception::InstructionBusError),
+            (FaultKind::Bus, AccessKind::Read | AccessKind::Write) => {
                 Some(Exception::PreciseBusError)
             }
-            (FaultKind::ReadOnly | FaultKind::NotExecutable, _) => None,
+            (FaultKind::NotExecutable, _) => None,
         }
     }
 }

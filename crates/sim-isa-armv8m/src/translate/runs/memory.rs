@@ -3,9 +3,9 @@
 //! the flash's last bytes 0xF1 to 0xFF (`super::memory`).
 
 use sim::RunEnd;
-use sim::memory::{Access, AccessKind, Align, Fault, FaultKind, Width};
+use sim::memory::{AccessKind, Fault, FaultKind, Width};
 
-use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, first_block, memory};
+use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, first_block, read};
 
 /// `LDRB r0, [r1]`, `LDRH r0, [r1]` [DDI0553 rB.z §C2.4.81 p.675, §C2.4.90 p.690], `LDRSB r0, [r1, r2]`,
 /// `LDRSH r0, [r1, r2]` [DDI0553 rB.z §C2.4.96 p.702, §C2.4.100 p.709], with r2 0.
@@ -34,7 +34,7 @@ const fn read_fault(addr: u32) -> RunEnd {
     RunEnd::Fault {
         pc: CODE,
         fault: Fault {
-            kind: FaultKind::Unmapped,
+            kind: FaultKind::Bus,
             addr,
             access: AccessKind::Read,
         },
@@ -84,10 +84,10 @@ fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() 
             &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)],
         );
         assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-        let memory = &core.address_space;
-        assert_eq!(memory.read(at, width, Align::Any), Ok(stored));
+        let memory = &core.soc;
+        assert_eq!(read(memory, at, width), Ok(stored));
         assert_eq!(
-            memory.read(at - 1, Width::W8, Align::Any),
+            read(memory, at - 1, Width::W8),
             Ok((at - 1 - RAM + 0x80) & 0xFF)
         );
     }
@@ -97,12 +97,12 @@ fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() 
         &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)],
     );
     let fault = Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr: at,
         access: AccessKind::Write,
     };
     assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-    assert_eq!(core.address_space.read(at, Width::W8, Align::Any), Ok(0x7F));
+    assert_eq!(read(&core.soc, at, Width::W8), Ok(0x7F));
 }
 
 /// `LDRD r0, r1, [r2]` and `STRD r0, r1, [r2]` [DDI0553 rB.z §C2.4.85 p.683, §C2.4.229 p.922].
@@ -147,13 +147,13 @@ fn strd_whose_second_word_faults_keeps_its_first() {
     ];
     let mut core = core(&[STRD[0], STRD[1], B_SELF], &regs);
     let fault = Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr: at + 4,
         access: AccessKind::Write,
     };
     assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-    let memory = &core.address_space;
-    assert_eq!(memory.read(at, Width::W32, Align::Any), Ok(0x1111_1111));
+    let memory = &core.soc;
+    assert_eq!(read(memory, at, Width::W32), Ok(0x1111_1111));
     assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 0));
 }
 
@@ -233,15 +233,9 @@ fn strd_with_writeback_into_a_transfer_register_stores_its_initial_value() {
     let regs = [(access!(r[2]), RAM + 0x100), (access!(r[3]), 0x3333_3333)];
     let mut core = executing(&[0xE9E2, 0x2302, B_SELF], &regs);
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    let memory = &core.address_space;
-    assert_eq!(
-        memory.read(RAM + 0x108, Width::W32, Align::Any),
-        Ok(RAM + 0x100)
-    );
-    assert_eq!(
-        memory.read(RAM + 0x10C, Width::W32, Align::Any),
-        Ok(0x3333_3333)
-    );
+    let memory = &core.soc;
+    assert_eq!(read(memory, RAM + 0x108, Width::W32), Ok(RAM + 0x100));
+    assert_eq!(read(memory, RAM + 0x10C, Width::W32), Ok(0x3333_3333));
     assert_eq!(core.state.r[2], RAM + 0x108);
     // STRD 9, B 20 and its refill 100.
     assert_eq!(core.budget.now().get(), 129);

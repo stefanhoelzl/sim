@@ -68,7 +68,7 @@ fn the_kinds_read_back_from_their_words() {
 }
 
 /// UNALIGNED for an unaligned access [DDI0553 rB.z §D1.2.270 p.1898]; outside every region a `BusFault`, IBUSERR on a
-/// fetch, PRECISERR on data [DDI0553 rB.z §D1.2.7 p.1469]; the limits of plain memory raise none.
+/// fetch, PRECISERR on data [DDI0553 rB.z §D1.2.7 p.1469]; a fetch from RAM, the limit of plain memory, raises none.
 #[test]
 fn a_fault_raises_its_exception() {
     let cases = [
@@ -83,21 +83,20 @@ fn a_fault_raises_its_exception() {
             Some(Exception::Unaligned),
         ),
         (
-            FaultKind::Unmapped,
+            FaultKind::Bus,
             AccessKind::Fetch,
             Some(Exception::InstructionBusError),
         ),
         (
-            FaultKind::Unmapped,
+            FaultKind::Bus,
             AccessKind::Read,
             Some(Exception::PreciseBusError),
         ),
         (
-            FaultKind::Unmapped,
+            FaultKind::Bus,
             AccessKind::Write,
             Some(Exception::PreciseBusError),
         ),
-        (FaultKind::ReadOnly, AccessKind::Write, None),
         (FaultKind::NotExecutable, AccessKind::Fetch, None),
     ];
     for (kind, access, exception) in cases {
@@ -127,7 +126,7 @@ fn bkpt_without_halting_debug_ends_the_run_with_a_breakpoint() {
     assert!(state_is(&core, ExecutionState::Running));
 }
 
-/// The refill is charged by a block exit's charge of a `u32`: a larger refill is the constructor's error.
+/// The refill is charged by a block exit's charge, at most 2^23 - 1: a larger refill is the constructor's error.
 #[test]
 fn a_refill_a_charge_cannot_hold_is_an_error() {
     let priority_bits = PriorityBits::new(4).unwrap();
@@ -145,11 +144,11 @@ fn a_refill_a_charge_cannot_hold_is_an_error() {
             Cycles1::new(n).unwrap()
         }
     };
-    let largest = u64::from(i32::MAX.cast_unsigned());
+    let largest = (1 << 23) - 1;
     let too_large = largest + 1;
     let error = Armv8m::new(config, refill(too_large)).unwrap_err();
     assert_eq!(error, RefillTooLarge(too_large));
-    assert!(error.to_string().contains("2147483648"));
+    assert!(error.to_string().contains("8388608"));
     assert!(Armv8m::new(config, refill(largest)).is_ok());
 }
 
@@ -173,7 +172,7 @@ fn a_fetch_from_an_execute_never_address_raises_iaccviol() {
         0xFFFF_FFF8,
     ];
     for addr in xn {
-        for kind in [FaultKind::Unmapped, FaultKind::NotExecutable] {
+        for kind in [FaultKind::Bus, FaultKind::NotExecutable] {
             assert_eq!(
                 Armv8m::exception_for(fetch(kind, addr)),
                 Some(Exception::InstructionAccessViolation),
@@ -181,7 +180,7 @@ fn a_fetch_from_an_execute_never_address_raises_iaccviol() {
             );
         }
         let read = Fault {
-            kind: FaultKind::Unmapped,
+            kind: FaultKind::Bus,
             addr,
             access: AccessKind::Read,
         };
@@ -192,7 +191,7 @@ fn a_fetch_from_an_execute_never_address_raises_iaccviol() {
     }
     for addr in [0x0, 0x3FFF_FFFE, 0x6000_0000, 0x9FFF_FFFE] {
         assert_eq!(
-            Armv8m::exception_for(fetch(FaultKind::Unmapped, addr)),
+            Armv8m::exception_for(fetch(FaultKind::Bus, addr)),
             Some(Exception::InstructionBusError),
             "{addr:#x}"
         );

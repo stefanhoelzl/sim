@@ -8,8 +8,8 @@
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::__private::enc::{self, Index, Mem, Size};
 use sim::desc::RegNotPc;
-use sim::memory::{Access, Align, Width};
-use sim::{BlockOut, ColdLabel, FaultExit, HostReg, Raise, RegionLayout, Stage};
+use sim::memory::{Align, Width};
+use sim::{BlockOut, ColdLabel, FaultExit, HostReg, Raise, RegionAccess, RegionLayout, Stage};
 
 use super::Site;
 use super::emitter::{Emitter, Rd, asm, mov};
@@ -77,7 +77,7 @@ fn bytes(width: Width) -> i32 {
 
 impl Emitter<'_> {
     /// The largest region of `access` that holds a word.
-    fn region(&self, access: Access) -> Option<RegionLayout> {
+    fn region(&self, access: RegionAccess) -> Option<RegionLayout> {
         self.out
             .regions()
             .iter()
@@ -119,7 +119,7 @@ impl Emitter<'_> {
             (Width::W8, Extend::Sign) => asm!(self; movsx eax, BYTE [rdx + rcx]),
             (Width::W16, Extend::Zero) => asm!(self; movzx eax, WORD [rdx + rcx]),
             (Width::W16, Extend::Sign) => asm!(self; movsx eax, WORD [rdx + rcx]),
-            (Width::W32, _) => asm!(self; mov eax, DWORD [rdx + rcx]),
+            _ => asm!(self; mov eax, DWORD [rdx + rcx]),
         }
     }
 
@@ -136,7 +136,7 @@ impl Emitter<'_> {
         let (cold, slow) = (self.out.cold_label(), self.out.cold_label());
         let back = self.out.asm().new_dynamic_label();
         self.check_alignment(width, align, slow.label());
-        if let Some(ram) = self.region(Access::ReadWrite) {
+        if let Some(ram) = self.region(RegionAccess::ReadWrite) {
             self.check(ram, width, cold.label());
             self.out.load_region(HostReg::Rdx, &ram);
             self.read_host(width, extend);
@@ -191,13 +191,13 @@ impl Emitter<'_> {
         }
         let (cold, back) = (self.out.cold_label(), self.out.asm().new_dynamic_label());
         self.check_alignment(width, align, cold.label());
-        if let Some(ram) = self.region(Access::ReadWrite) {
+        if let Some(ram) = self.region(RegionAccess::ReadWrite) {
             self.check(ram, width, cold.label());
             self.out.load_region(HostReg::Rax, &ram);
             match width {
                 Width::W8 => asm!(self; mov BYTE [rax + rcx], dl),
                 Width::W16 => asm!(self; mov WORD [rax + rcx], dx),
-                Width::W32 => asm!(self; mov DWORD [rax + rcx], edx),
+                _ => asm!(self; mov DWORD [rax + rcx], edx),
             }
         } else {
             asm!(self; jmp =>cold.label());
@@ -303,7 +303,7 @@ impl Emitter<'_> {
                 fault,
             } => {
                 self.out.bind_cold(cold);
-                if let Some(flash) = self.region(Access::ReadOnly) {
+                if let Some(flash) = self.region(RegionAccess::ReadOnly) {
                     self.check(flash, width, slow.label());
                     self.out.load_region(HostReg::Rdx, &flash);
                     self.read_host(width, extend);

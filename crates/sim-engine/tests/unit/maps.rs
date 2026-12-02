@@ -92,7 +92,7 @@ fn a_flushed_block_s_address_runs_the_different_code_placed_there() {
     let second = [0x2003, 0x2104, B_SELF];
     let mut core_two = core(&second, &[]);
     // Another region layout flushes the cache.
-    core_two.address_space = memory(&second, 2 * RAM_SIZE, &[]);
+    core_two.soc = memory(&second, 2 * RAM_SIZE, &[]);
     assert_eq!(run(&mut translator, &mut core_two, 3), RunEnd::BudgetSpent);
     assert_eq!((core_two.state.r[0], core_two.state.r[1]), (3, 4));
     let after = blocks(&translator);

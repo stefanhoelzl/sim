@@ -12,10 +12,11 @@
 
 use core::num::NonZeroUsize;
 
+use sim::RegionAccess;
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
-use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
-use sim::time::{CycleAt, Cycles1};
+use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
+use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::{Verdict, verdict};
@@ -201,7 +202,7 @@ fn architectural(mut s: Armv8mState) -> Armv8mState {
 }
 
 /// A run's end, its state and memory without the varied value, then the value it left and the one it started from.
-type Ran = ((RunEnd, Armv8mState, AddressSpace), (u32, u32));
+type Ran = ((RunEnd, Armv8mState, Soc), (u32, u32));
 
 /// Whether two runs from other values of one varied thing differ: in the rest, or in its value, unless both left it as
 /// it started (untouched) or both wrote the same.
@@ -210,26 +211,87 @@ fn differ((rest, (last, first)): &Ran, (other, (other_last, other_first)): &Ran)
     rest != other || !kept && last != other_last
 }
 
+/// The oracles' memories: the code, data, and stack windows.
+#[derive(Clone, Debug, PartialEq)]
+struct Windows {
+    code: Flash,
+    data: Ram,
+    stack: Ram,
+}
+
+/// The chip of the oracles' memory: the code window a flash, the data and stack windows RAMs.
+const CHIP: &[Target<Windows>] = &[
+    Target {
+        base: layout::CODE,
+        size: layout::CODE_SIZE,
+        peek: Some(|m, offset, width| m.code.peek(offset, width)),
+        read: |m, access| m.code.read(access),
+        write: |m, access, value| m.code.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadOnly,
+            bytes: |m| m.code.bytes_mut(),
+        }),
+    },
+    Target {
+        base: layout::DATA,
+        size: layout::DATA_SIZE,
+        peek: None,
+        read: |m, access| m.data.read(access),
+        write: |m, access, value| m.data.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadWrite,
+            bytes: |m| m.data.bytes_mut(),
+        }),
+    },
+    Target {
+        base: layout::STACK,
+        size: layout::STACK_SIZE,
+        peek: None,
+        read: |m, access| m.stack.read(access),
+        write: |m, access, value| m.stack.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadWrite,
+            bytes: |m| m.stack.bytes_mut(),
+        }),
+    },
+];
+
+/// Invariants `description-sorted` and `window-is-bytes` of the chip of the oracles' memory.
+#[test]
+fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+    let sorted = CHIP
+        .windows(2)
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+    assert!(sorted);
+    let insn = Insn::from_word(0xBF00, false);
+    let soc = memory(layout::CODE, insn);
+    let windows = soc.state::<Windows>().unwrap();
+    let lengths = [
+        windows.code.bytes().len(),
+        windows.data.bytes().len(),
+        windows.stack.bytes().len(),
+    ];
+    let sizes: Vec<usize> = CHIP.iter().map(|t| t.size as usize).collect();
+    assert_eq!(sizes, lengths);
+}
+
 /// The code window, zero but for the instruction at the pc, and the data and stack windows, each word a function of its
 /// address, so that two stacks or two addresses load other values.
-fn memory(pc: u32, insn: Insn) -> AddressSpace {
-    let mut builder = AddressSpaceBuilder::new();
-    let code = vec![0; layout::CODE_SIZE as usize];
-    builder
-        .region(layout::CODE, Access::ReadOnly, code)
-        .unwrap();
-    for (base, size) in [
-        (layout::DATA, layout::DATA_SIZE),
-        (layout::STACK, layout::STACK_SIZE),
-    ] {
+fn memory(pc: u32, insn: Insn) -> Soc {
+    let mut code = vec![0; layout::CODE_SIZE as usize];
+    let offset = (pc - layout::CODE) as usize;
+    let bytes = insn.bytes();
+    code[offset..offset + bytes.len()].copy_from_slice(&bytes);
+    let patterned = |base: u32, size: u32| {
         let words = (base..base + size).step_by(4);
-        let bytes = words.flat_map(|a| a.wrapping_mul(0x9E37_79B9).to_le_bytes());
-        builder
-            .region(base, Access::ReadWrite, bytes.collect())
-            .unwrap();
-    }
-    builder.write(pc, &insn.bytes()).unwrap();
-    builder.build()
+        Ram::new(words.flat_map(|a| a.wrapping_mul(0x9E37_79B9).to_le_bytes()).collect())
+    };
+    let windows = Windows {
+        code: Flash::new(code),
+        data: patterned(layout::DATA, layout::DATA_SIZE),
+        stack: patterned(layout::STACK, layout::STACK_SIZE),
+    };
+    Soc::new(CHIP, windows)
 }
 
 /// The ISA the words run on: the DSP extension and four priority bits, as the vectors' board has, at a block cap of 1.
@@ -474,7 +536,8 @@ impl Runs<'_> {
         let mut core = Core {
             isa: self.encoded.isa.clone(),
             state,
-            address_space: memory(state.pc, self.insn),
+            soc: memory(state.pc, self.insn),
+            clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
             budget: CycleBudget::new(CycleAt::new(1)),
         };
         let end = self.translator.run(&mut core);
@@ -482,7 +545,7 @@ impl Runs<'_> {
         let last = varied.take(&mut after);
         let mut first = architectural(state);
         let started = varied.take(&mut first);
-        ((end, after, core.address_space), (last, started))
+        ((end, after, core.soc), (last, started))
     }
 
     /// Whether a change of `varied` alone changes the run.

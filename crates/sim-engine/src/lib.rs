@@ -19,8 +19,9 @@
 //! ```
 //! use core::num::NonZeroUsize;
 //!
-//! use sim::memory::{Access, AddressSpaceBuilder};
-//! use sim::time::{CycleAt, Cycles1};
+//! use sim::RegionAccess;
+//! use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Soc, Target};
+//! use sim::time::{Clock, CycleAt, Cycles1, Freq};
 //! use sim::{Core, CycleBudget, RunEnd};
 //! use sim_engine::Translator;
 //! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
@@ -29,11 +30,20 @@
 //! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
 //! // MOVS r0, #42; ADDS r0, #1; B .
 //! let code = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
-//! let mut builder = AddressSpaceBuilder::new();
-//! builder.region(0, Access::ReadOnly, code)?;
+//! // A chip of one flash at 0 that holds the code.
+//! const CHIP: &[Target<Flash>] = &[Target {
+//!     base: 0,
+//!     size: 6,
+//!     peek: Some(|flash, offset, width| flash.peek(offset, width)),
+//!     read: |flash, access| flash.read(access),
+//!     write: |flash, access, value| flash.write(access, value),
+//!     inline: Some(Inline { access: RegionAccess::ReadOnly, bytes: Flash::bytes_mut }),
+//! }];
+//! let soc = Soc::new(CHIP, Flash::new(code));
+//! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let budget = CycleBudget::new(CycleAt::new(2));
-//! let mut core = Core { isa, state, address_space: builder.build(), budget };
+//! let mut core = Core { isa, state, soc, clock, budget };
 //! let mut translator = Translator::new()?;
 //! assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
 //! assert_eq!((core.state.pc, core.state.r[0]), (4, 43));
@@ -54,7 +64,7 @@ use core::marker::PhantomData;
 use core::num::NonZeroUsize;
 use std::io;
 
-use sim::memory::{AddressSpace, Fault};
+use sim::memory::{Fault, Soc};
 use sim::time::CycleCount;
 use sim::{
     BlockKey, BlockOut, Boundary, Core, ExitReason, HostFlags, Layout, RegionLayout, RunEnd,
@@ -288,8 +298,8 @@ impl<I: Translate> Translator<I> {
         stubs
     }
 
-    /// The layout of `space` for `isa`: the context's offsets, the stubs, and the regions the context can hold.
-    fn layout_of(&self, isa: &I, stubs: Stubs, space: &mut AddressSpace) -> Layout {
+    /// The layout of `soc` for `isa`: the context's offsets, the stubs, and the regions the context can hold.
+    fn layout_of(&self, isa: &I, stubs: Stubs, soc: &mut Soc) -> Layout {
         let base = self.arena.base();
         Layout {
             pc: native::PC,
@@ -306,27 +316,26 @@ impl<I: Translate> Translator<I> {
                 .copied()
                 .filter(|r| !r.host().callee_saved())
                 .collect(),
-            regions: space
+            regions: soc
                 .host_regions()
                 .take(native::REGIONS)
                 .enumerate()
-                .map(|(i, r)| RegionLayout {
-                    base: r.base,
-                    len: u32::try_from(r.len).unwrap_or(u32::MAX),
-                    access: r.access,
+                .map(|(i, (base, access, len, _))| RegionLayout {
+                    base,
+                    len: u32::try_from(len).unwrap_or(u32::MAX),
+                    access,
                     host: native::region(i),
                 })
                 .collect(),
         }
     }
 
-    /// Whether `out` was written for the regions of `space`; compared without allocating.
-    fn compiled_for(out: &BlockOut, space: &mut AddressSpace) -> bool {
-        let mut regions = space.host_regions().take(native::REGIONS);
+    /// Whether `out` was written for the regions of `soc`; compared without allocating.
+    fn compiled_for(out: &BlockOut, soc: &mut Soc) -> bool {
+        let mut regions = soc.host_regions().take(native::REGIONS);
         let same = out.regions().iter().all(|r| {
-            regions.next().is_some_and(|h| {
-                (h.base, h.access, u32::try_from(h.len).unwrap_or(u32::MAX))
-                    == (r.base, r.access, r.len)
+            regions.next().is_some_and(|(base, access, len, _)| {
+                (base, access, u32::try_from(len).unwrap_or(u32::MAX)) == (r.base, r.access, r.len)
             })
         });
         same && regions.next().is_none()
@@ -347,12 +356,12 @@ impl<I: Translate> Translator<I> {
     /// flush, a new one with the layout of the core's regions.
     fn out(&mut self, core: &mut Core<I>, stubs: Stubs) -> BlockOut {
         match self.out.take() {
-            Some(out) if Self::compiled_for(&out, &mut core.address_space) => out,
+            Some(out) if Self::compiled_for(&out, &mut core.soc) => out,
             old => {
                 if old.is_some() {
                     self.flush();
                 }
-                BlockOut::new(self.layout_of(&core.isa, stubs, &mut core.address_space))
+                BlockOut::new(self.layout_of(&core.isa, stubs, &mut core.soc))
             }
         }
     }
@@ -378,10 +387,10 @@ impl<I: Translate> Translator<I> {
         count: Option<NonZeroUsize>,
     ) -> Result<(), Fault> {
         out.clear();
-        let (isa, space) = (&core.isa, &core.address_space);
+        let (isa, soc) = (&core.isa, &core.soc);
         match count {
-            None => isa.translate(space, key, out),
-            Some(count) => isa.translate_first(space, key, count, out),
+            None => isa.translate(soc, key, out),
+            Some(count) => isa.translate_first(soc, key, count, out),
         }
     }
 
@@ -529,17 +538,15 @@ impl<I: Translate> Translator<I> {
         let start = i64::try_from(left(core) - 1).unwrap_or(i64::MAX);
         let context = self.stack.context_mut();
         context.budget = start - i64::from(at.charged);
+        // The run's entry: the instant of a slow-path access counts from it (models.md, "How it works").
+        (context.start, context.cycle, context.clock) = (start, core.budget.now(), core.clock);
         // The regions' host addresses first, through the reference; then the raw pointers the code runs with, which
         // no later use of the reference invalidates.
-        for (host, region) in context
-            .regions
-            .iter_mut()
-            .zip(core.address_space.host_regions())
-        {
-            *host = region.addr as u64;
+        for (host, (.., addr)) in context.regions.iter_mut().zip(core.soc.host_regions()) {
+            *host = addr as u64;
         }
         context.state = (&raw mut core.state).cast();
-        context.space = &raw mut core.address_space;
+        context.space = &raw mut core.soc;
         native::enter(self.arena.memory(), at.stub, &mut self.stack, at.code);
         self.stats.entries += 1;
         #[expect(
@@ -768,8 +775,9 @@ impl<I: Translate> Translator<I> {
 #[cfg(test)]
 mod tests {
     use sim::CycleBudget;
-    use sim::memory::{Access, AddressSpaceBuilder};
-    use sim::time::{CycleAt, Cycles1};
+    use sim::RegionAccess;
+    use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Target};
+    use sim::time::{Clock, CycleAt, Cycles1, Freq};
     use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 
     use super::*;
@@ -790,6 +798,44 @@ mod tests {
         assert!(translator.kept.is_full());
     }
 
+    /// The chip of a flash at 0 of `LEN` bytes, its window the flash's bytes.
+    struct FlashOnly<const LEN: u32>;
+
+    impl<const LEN: u32> FlashOnly<LEN> {
+        const TARGETS: &'static [Target<Flash>] = &[Target {
+            base: 0,
+            size: LEN,
+            peek: Some(Flash::peek),
+            read: Flash::read,
+            write: Flash::write,
+            inline: Some(Inline {
+                access: RegionAccess::ReadOnly,
+                bytes: Flash::bytes_mut,
+            }),
+        }];
+    }
+
+    /// The chips of the codes the tests run: one halfword or two, two lengths for another layout.
+    const CHIPS: [&[Target<Flash>]; 2] = [FlashOnly::<2>::TARGETS, FlashOnly::<4>::TARGETS];
+
+    /// Invariants `description-sorted` and `window-is-bytes` of the test chips: one window each, of the bytes of the
+    /// core built on it.
+    #[test]
+    fn the_test_chips_windows_are_their_flash_s_bytes() {
+        for code in [&[0x4770][..], &[0x3001, 0xE7FD]] {
+            let core = core(code, 1);
+            let flash = core.soc.state::<Flash>().unwrap();
+            let chip = CHIPS
+                .iter()
+                .find(|c| c[0].size as usize == code.len() * 2)
+                .unwrap();
+            assert_eq!(
+                (chip.len(), chip[0].size as usize),
+                (1, flash.bytes().len())
+            );
+        }
+    }
+
     /// A core at the start of `code` with `cycles` to run, each instruction a cycle.
     fn core(code: &[u16], cycles: u64) -> Core<Armv8m> {
         let priority_bits = PriorityBits::Four;
@@ -799,15 +845,18 @@ mod tests {
         };
         let isa = Armv8m::new(config, |_| Cycles1::ONE).unwrap();
         let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-        let mut builder = AddressSpaceBuilder::new();
-        builder.region(0, Access::ReadOnly, bytes).unwrap();
+        let chip = CHIPS
+            .iter()
+            .find(|c| c[0].size as usize == code.len() * 2)
+            .unwrap();
         Core {
             isa,
             state: Armv8mState {
                 t: 1,
                 ..Armv8mState::default()
             },
-            address_space: builder.build(),
+            soc: Soc::new(chip, Flash::new(bytes)),
+            clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
             budget: CycleBudget::new(CycleAt::new(cycles)),
         }
     }
@@ -949,7 +998,7 @@ mod tests {
         assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
         // A longer region.
         let mut other = branch_to_0(10);
-        other.address_space = core(&[0x4770, 0xBF00], 10).address_space;
+        other.soc = core(&[0x4770, 0xBF00], 10).soc;
         let stubs = translator.stubs(&other.isa);
         translator.out = Some(translator.out(&mut other, stubs));
         assert!(table_is_empty(&translator));

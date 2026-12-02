@@ -1,11 +1,27 @@
-//! The firmware loader, an adapter at the edge: an ELF32 little-endian executable's loadable segments written into
-//! the regions of an [`AddressSpaceBuilder`] at their physical addresses, and its symbols.
+//! The firmware loader, an adapter at the edge: an ELF32 little-endian executable's loadable segments and symbols.
+//!
+//! The segments go into the caller's [`Region`]s, the bytes of its models, at their physical addresses.
 
 use object::LittleEndian as LE;
 use object::elf::{ET_EXEC, FileHeader32, PT_LOAD, SHN_UNDEF, SHT_SYMTAB, STB_LOCAL, STT_FUNC};
 use object::read::elf::{FileHeader, ProgramHeader, Sym};
 
-use crate::memory::{AddressSpaceBuilder, NotInOneRegion};
+/// Bytes the loader writes into: a model's, at the guest address `base`.
+#[derive(Debug)]
+pub struct Region<'a> {
+    /// The guest address of the first byte.
+    pub base: u32,
+    /// The bytes, as the model holds them.
+    pub bytes: &'a mut [u8],
+}
+
+impl Region<'_> {
+    /// The offset in the region of the `len` bytes at `addr`, if it holds all of them.
+    fn holds(&self, addr: u32, len: usize) -> Option<usize> {
+        let offset = addr.checked_sub(self.base)? as usize;
+        (offset + len <= self.bytes.len()).then_some(offset)
+    }
+}
 
 /// The symbols of a loaded image.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,7 +47,7 @@ pub enum ElfError {
     /// Not an ELF32 file, or a part of it is malformed or lies outside the file.
     #[error("malformed ELF32 file: {0}")]
     Malformed(object::read::Error),
-    /// A big-endian file: the address space is little-endian.
+    /// A big-endian file: memory is little-endian.
     #[error("a big-endian ELF file")]
     BigEndian,
     /// The file's type, `e_type`, isn't an executable, `ET_EXEC`.
@@ -67,21 +83,17 @@ pub enum ElfError {
     },
 }
 
-/// Loads the ELF32 little-endian executable `elf` for the machine `machine` into `builder`.
+/// Loads the ELF32 little-endian executable `elf` for the machine `machine` into `regions`.
 ///
 /// The machine is the file's `e_machine`, for example `EM_ARM`. The loader writes the file bytes of each `PT_LOAD`
-/// segment at its physical address into the region of `builder` that holds all of them, and returns the symbols. A
-/// segment without file bytes is skipped; the zeros of `.bss` are the regions' initial bytes.
+/// segment at its physical address into the first of `regions` that holds all of them, and returns the symbols. A
+/// segment without file bytes is skipped; the zeros of `.bss` are the regions' bytes as they were.
 ///
 /// # Errors
 /// An [`ElfError`] for a file that isn't an ELF32 little-endian executable for `machine`, a malformed program
 /// header, or a segment that no region holds. The loader checks the file and every segment's place before it writes
-/// the first byte, so an error leaves `builder` as it was.
-pub fn load(
-    elf: &[u8],
-    machine: u16,
-    builder: &mut AddressSpaceBuilder,
-) -> Result<Image, ElfError> {
+/// the first byte, so an error leaves `regions` as they were.
+pub fn load(elf: &[u8], machine: u16, regions: &mut [Region<'_>]) -> Result<Image, ElfError> {
     let header = FileHeader32::<LE>::parse(elf).map_err(ElfError::Malformed)?;
     if header.is_big_endian() {
         return Err(ElfError::BigEndian);
@@ -101,13 +113,16 @@ pub fn load(
     let symbols = symbols(header, elf)?;
     let mut places = Vec::with_capacity(segments.len());
     for &Segment { index, addr, bytes } in &segments {
-        let place = builder
-            .place(addr, bytes.len())
-            .map_err(|NotInOneRegion { addr }| ElfError::OutsideRegions { index, addr })?;
+        let place = regions
+            .iter()
+            .enumerate()
+            .find_map(|(k, region)| region.holds(addr, bytes.len()).map(|offset| (k, offset)))
+            .ok_or(ElfError::OutsideRegions { index, addr })?;
         places.push(place);
     }
-    for (place, segment) in places.into_iter().zip(&segments) {
-        builder.put(place, segment.bytes);
+    for ((k, offset), segment) in places.into_iter().zip(&segments) {
+        let end = offset + segment.bytes.len();
+        regions[k].bytes[offset..end].copy_from_slice(segment.bytes);
     }
     Ok(Image { symbols })
 }

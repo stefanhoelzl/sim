@@ -5,8 +5,9 @@
 //! (specs/planned/handler-tier/translator.md).
 //!
 //! ```
-//! use sim::memory::{Access, AddressSpaceBuilder};
-//! use sim::time::{CycleAt, Cycles1};
+//! use sim::RegionAccess;
+//! use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Soc, Target};
+//! use sim::time::{Clock, CycleAt, Cycles1, Freq};
 //! use sim::{Core, CycleBudget, RunEnd};
 //! use sim_engine::Translator;
 //! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
@@ -15,11 +16,19 @@
 //! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
 //! // MOVS r0, #42; ADDS r0, #1; B .
 //! let code = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
-//! let mut builder = AddressSpaceBuilder::new();
-//! builder.region(0, Access::ReadOnly, code)?;
-//! let address_space = builder.build();
+//! // A chip of one flash at 0 that holds the code.
+//! const CHIP: &[Target<Flash>] = &[Target {
+//!     base: 0,
+//!     size: 6,
+//!     peek: Some(|flash, offset, width| flash.peek(offset, width)),
+//!     read: |flash, access| flash.read(access),
+//!     write: |flash, access, value| flash.write(access, value),
+//!     inline: Some(Inline { access: RegionAccess::ReadOnly, bytes: Flash::bytes_mut }),
+//! }];
+//! let soc = Soc::new(CHIP, Flash::new(code));
+//! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
-//! let mut core = Core { isa, state, address_space, budget: CycleBudget::new(CycleAt::new(2)) };
+//! let mut core = Core { isa, state, soc, clock, budget: CycleBudget::new(CycleAt::new(2)) };
 //! assert_eq!(Translator::new()?.run(&mut core), RunEnd::BudgetSpent);
 //! assert_eq!((core.state.pc, core.state.r[0]), (4, 43));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -129,7 +138,8 @@ impl Armv8m {
     /// [`Armv8m::with_unpredictable`], every UNPREDICTABLE case raises UNDEFINSTR after its condition test.
     ///
     /// # Errors
-    /// [`RefillTooLarge`] if the refill's cycles don't fit one charge of a block, at most `i32::MAX`.
+    /// [`RefillTooLarge`] if the refill's cycles don't fit one charge of a block, at most 2^23 - 1
+    /// (`sim::BlockCycles::MAX`).
     pub fn new(
         config: Armv8mConfig,
         cost: impl Fn(CostClass) -> Cycles1,

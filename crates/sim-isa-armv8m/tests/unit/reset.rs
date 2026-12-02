@@ -1,24 +1,19 @@
 //! `Armv8m::reset`: `TakeReset()` [DDI0553 rB.z §E2.1.402 p.2080-2081], each value cited.
 
 use sim::RunEnd;
-use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
+use sim::memory::Soc;
 use sim_isa_armv8m::{Armv8m, Armv8mState, Exception, ExecutionState};
 
-use crate::{CODE, RAM, RAM_SIZE, raised, step};
+use crate::{CODE, RAM, RAM_SIZE, chip, raised, step};
 
 /// A vector table at `CODE`: `SP_main` `0x2000_8003`, the reset vector `start`; then `code` from `CODE + 8` on.
-fn space(start: u32, code: &[u16]) -> AddressSpace {
+fn space(start: u32, code: &[u16]) -> Soc {
     let mut bytes: Vec<u8> = [0x2000_8003, start]
         .iter()
         .flat_map(|w: &u32| w.to_le_bytes())
         .collect();
     bytes.extend(code.iter().flat_map(|h| h.to_le_bytes()));
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; RAM_SIZE as usize]))
-        .unwrap();
-    builder.build()
+    chip(bytes)
 }
 
 /// A state with every field 0x5A, as a run leaves it, and halting debug enabled.
@@ -93,8 +88,8 @@ fn reset_uses_only_the_tbloff_bits_of_vtor() {
 #[test]
 fn a_reset_vector_with_bit_0_clear_gives_t_0_and_inv_state() {
     let mut core = crate::core(&[0]);
-    core.address_space = space(CODE + 8, &[0x2001]);
-    Armv8m::reset(&mut core.state, &core.address_space, CODE);
+    core.soc = space(CODE + 8, &[0x2001]);
+    Armv8m::reset(&mut core.state, &core.soc, CODE);
     assert_eq!((core.state.pc, core.state.t), (CODE + 8, 0));
     assert_eq!(step(&mut core), RunEnd::Sync);
     assert!(raised(&core, Exception::InvState));

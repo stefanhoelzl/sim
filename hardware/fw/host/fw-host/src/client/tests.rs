@@ -18,11 +18,13 @@ fn info(max_request: u16, max_response: u16) -> OpResult<'static> {
     })
 }
 
+/// Sevens, as many as a request holds, of which [`write`] takes its bytes.
+static SEVENS: [u8; fw_protocol::MAX_REQUEST as usize] = [7; fw_protocol::MAX_REQUEST as usize];
+
 fn write(len: usize) -> Op<'static> {
-    let bytes: &'static [u8] = vec![7; len].leak();
     Op::BufWrite {
         offset: 0,
-        bytes: Bytes::try_from(bytes).unwrap(),
+        bytes: Bytes::try_from(&SEVENS[..len]).unwrap(),
     }
 }
 

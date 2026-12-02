@@ -57,7 +57,7 @@ impl Sequence {
         let mut split = self.start();
         run_to_halt(&mut split, 1..=self.cycles()).unwrap();
         assert_eq!(split.state, one.state);
-        assert_eq!(split.address_space, one.address_space);
+        assert_eq!(split.soc, one.soc);
         assert_eq!(now(&split), now(&one));
     }
 }

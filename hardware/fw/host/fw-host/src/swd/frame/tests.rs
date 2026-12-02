@@ -11,8 +11,8 @@ fn lab() -> Lab {
     }
 }
 
-fn ops(frame: &Frame) -> Result<Vec<Op<'static>>, OutOfRange> {
-    let bytes = frame.bytes().leak();
+/// The ops of `frame` on the lab, with `bytes` its arena bytes.
+fn ops<'b>(frame: &Frame, bytes: &'b [u8]) -> Result<Vec<Op<'b>>, OutOfRange> {
     frame.ops(&lab(), bytes)
 }
 
@@ -64,7 +64,8 @@ fn each_write_is_its_own_stream_start_and_wait_after_one_buf_write() {
         channels: ch,
         timeout: WAIT,
     };
-    let ops = ops(&frame).unwrap();
+    let bytes = frame.bytes();
+    let ops = ops(&frame, &bytes).unwrap();
     assert_eq!(ops[0], Op::StopAll, "a lead op runs before the BufWrite");
     assert!(
         matches!(ops[1], Op::BufWrite { offset: FRAME_AT, bytes } if bytes.get().len() == 4 * 5)
@@ -113,7 +114,7 @@ fn a_program_loads_from_slot_0_out_of_the_frames_words() {
         slot: Slot::MIN,
     };
     let load = stream(lab.tx, arena(4, Step::Increment), to, word(2), Pace::None);
-    assert_eq!(ops(&frame).unwrap()[4], load);
+    assert_eq!(ops(&frame, &frame.bytes()).unwrap()[4], load);
 }
 
 #[test]
@@ -121,7 +122,8 @@ fn a_batch_streams_its_words_to_the_tx_fifo_and_its_answers_to_the_arena() {
     let lab = lab();
     let both = Channels::from_iter([lab.tx, lab.rx]);
     let frame = Frame::batch(vec![1, 2, 3]);
-    let ops = ops(&frame).unwrap();
+    let bytes = frame.bytes();
+    let ops = ops(&frame, &bytes).unwrap();
     let dreq = |fifo| Pace::Dreq(Block::Pio1, lab.sm, fifo);
     assert!(
         matches!(ops[0], Op::BufWrite { offset: FRAME_AT, bytes } if bytes.get()[..4] == [1, 0, 0, 0])
@@ -168,7 +170,8 @@ fn a_batch_after_other_steps_streams_only_its_own_words() {
     let mut frame = Frame::new();
     frame.write(&lab, &Write::Reg(Reg::Ctrl, vec![0, 1]));
     frame.add_batch(vec![7, 8, 9]);
-    let ops = ops(&frame).unwrap();
+    let bytes = frame.bytes();
+    let ops = ops(&frame, &bytes).unwrap();
     assert!(
         matches!(ops[0], Op::BufWrite { offset: FRAME_AT, bytes } if bytes.get().len() == 4 * 5)
     );
@@ -197,8 +200,9 @@ fn a_batch_after_other_steps_streams_only_its_own_words() {
 
 #[test]
 fn a_frame_without_words_or_with_an_empty_write_has_no_ops() {
+    let empty = Frame::new();
     assert_eq!(
-        ops(&Frame::new()),
+        ops(&empty, &empty.bytes()),
         Err(OutOfRange),
         "a BufWrite has at least one byte"
     );
@@ -206,7 +210,7 @@ fn a_frame_without_words_or_with_an_empty_write_has_no_ops() {
     frame.write(&lab(), &Write::Reg(Reg::Ctrl, vec![1]));
     frame.write(&lab(), &Write::Forced(Vec::new(), Pacing::Now));
     assert_eq!(
-        ops(&frame),
+        ops(&frame, &frame.bytes()),
         Err(OutOfRange),
         "a stream has at least one transfer"
     );
@@ -263,6 +267,6 @@ fn a_step_whose_words_start_past_a_u32_offset_is_out_of_range() {
             words: vec![0],
             parts: vec![part],
         };
-        assert_eq!(ops(&frame), Err(OutOfRange), "{frame:?}");
+        assert_eq!(ops(&frame, &frame.bytes()), Err(OutOfRange), "{frame:?}");
     }
 }

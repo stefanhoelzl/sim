@@ -18,7 +18,7 @@ pub(crate) struct Fake {
     /// Every request, assembled from its transfers.
     pub(crate) requests: Vec<Vec<u8>>,
     /// The results the module answers, one per op, in order.
-    pub(crate) results: VecDeque<OpResult<'static>>,
+    pub(crate) results: Results,
     /// Whole responses that the next requests get instead of their results.
     pub(crate) raw: VecDeque<Vec<u8>>,
     /// The error of the next `send`.
@@ -52,9 +52,71 @@ pub(crate) fn response(seq: u16, results: &[OpResult<'_>]) -> Vec<u8> {
     buf
 }
 
+/// A result the fake answers: one that borrows only statics, or the bytes of a `Data` that it owns, so that a test's
+/// computed bytes need no `'static` borrow.
+#[derive(Clone, Debug)]
+pub(crate) enum Answer {
+    Result(OpResult<'static>),
+    Data(Vec<u8>),
+}
+
+impl Answer {
+    /// The result it answers.
+    pub(crate) fn result(&self) -> OpResult<'_> {
+        match self {
+            Self::Result(result) => result.clone(),
+            Self::Data(bytes) => OpResult::Data(bytes),
+        }
+    }
+}
+
+impl From<OpResult<'static>> for Answer {
+    fn from(result: OpResult<'static>) -> Self {
+        Self::Result(result)
+    }
+}
+
+/// The answers of the fake, one per op, in order.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Results(VecDeque<Answer>);
+
+impl Results {
+    /// Queues `answer` last.
+    pub(crate) fn push_back(&mut self, answer: impl Into<Answer>) {
+        self.0.push_back(answer.into());
+    }
+
+    /// Whether every answer has been given.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Replaces the answer at `at` with `answer`.
+    pub(crate) fn set(&mut self, at: usize, answer: impl Into<Answer>) {
+        self.0[at] = answer.into();
+    }
+
+    /// The results, in order.
+    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = OpResult<'_>> + ExactSizeIterator {
+        self.0.iter().map(Answer::result)
+    }
+}
+
+impl<A: Into<Answer>> Extend<A> for Results {
+    fn extend<I: IntoIterator<Item = A>>(&mut self, answers: I) {
+        self.0.extend(answers.into_iter().map(Into::into));
+    }
+}
+
+impl<A: Into<Answer>> FromIterator<A> for Results {
+    fn from_iter<I: IntoIterator<Item = A>>(answers: I) -> Self {
+        Self(answers.into_iter().map(Into::into).collect())
+    }
+}
+
 impl Fake {
     /// A module that answers `results`.
-    pub(crate) fn answering(results: VecDeque<OpResult<'static>>) -> Self {
+    pub(crate) fn answering(results: Results) -> Self {
         Self {
             results,
             ..Self::default()
@@ -74,7 +136,8 @@ impl Fake {
         let mut buf = vec![0; usize::from(MAX_RESPONSE)];
         let mut writer = ResponseWriter::new(&mut buf, &request);
         for _ in &request.ops {
-            let result = self.results.pop_front().unwrap();
+            let answer = self.results.0.pop_front().unwrap();
+            let result = answer.result();
             writer.answer(&result);
             if result.stops_request() {
                 break;

@@ -6,12 +6,12 @@ pub(super) mod allocations;
 mod native;
 
 use dynasmrt::components::{LabelRegistry, StaticLabel};
-use sim::memory::AddressSpace;
+use sim::memory::Soc;
 use sim::{BlockCycles, Boundary, HostFlags};
 
 use super::{
-    Access, AddressSpaceBuilder, Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, Cycles1, Instance,
-    PriorityBits, Translate, instances, instances_of, layout, ram_only, undefined,
+    Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, Cycles1, Instance, PriorityBits, Translate,
+    code_only, instances, instances_of, layout, ram_only, undefined,
 };
 use crate::translate::decode;
 use crate::{CostClass, Resolution, Resolutions};
@@ -71,11 +71,8 @@ fn halfwords(instance: &Instance) -> Vec<u16> {
     }
 }
 
-fn space(code: &[u16]) -> AddressSpace {
-    let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let mut builder = AddressSpaceBuilder::new();
-    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
-    builder.build()
+fn space(code: &[u16]) -> Soc {
+    code_only(code.iter().flat_map(|h| h.to_le_bytes()).collect())
 }
 
 /// Writes the block of `code` at key word `word` into `out`, up to its finish.

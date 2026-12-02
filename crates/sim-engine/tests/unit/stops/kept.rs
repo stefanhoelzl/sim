@@ -60,7 +60,7 @@ fn a_stop_past_stale_flags_after_another_region_layout_is_exact() {
     let first = core(&long_span(FILLERS[0]), &[]);
     let program = long_span(FILLERS[1]);
     let second = Core {
-        address_space: memory(&program, 0x100),
+        soc: memory(&program, 0x100),
         ..core(&program, &[])
     };
     let expected = [at_cap_1(&first, 50), at_cap_1(&second, 50)];

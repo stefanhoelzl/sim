@@ -2,7 +2,7 @@
 //! its batches, and its errors.
 
 use super::*;
-use crate::fake::{Fake, Shared};
+use crate::fake::{Answer, Fake, Shared};
 use crate::swd::program::sequence;
 use crate::swd::target::ran;
 use crate::swd::traits::RESET_PULSE;
@@ -82,12 +82,8 @@ fn done(module: &Shared, n: usize) {
 /// Queues the results of a batch whose RX words are `rx`.
 fn batch(module: &Shared, rx: &[u32]) {
     done(module, 5);
-    let bytes: &'static [u8] = rx
-        .iter()
-        .flat_map(|w| w.to_le_bytes())
-        .collect::<Vec<_>>()
-        .leak();
-    module.fake().results.push_back(OpResult::Data(bytes));
+    let bytes = rx.iter().flat_map(|w| w.to_le_bytes()).collect();
+    module.fake().results.push_back(Answer::Data(bytes));
 }
 
 /// Queues the results of a batch whose first transfer gets `ack` and of the resume after it, for `words` TX words.

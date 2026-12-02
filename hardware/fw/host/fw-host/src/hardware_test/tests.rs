@@ -4,13 +4,12 @@
 use super::expect::Expect;
 use super::plan::Planned;
 use super::*;
-use crate::fake::{Fake, Shared};
+use crate::fake::{Answer, Fake, Results, Shared};
 use crate::transport::TransportError;
 use fw_protocol::{
     BuildId, ChannelCount, ChannelState, ChannelStatus, Channels, ErrorFlag, Exec, MAX_REQUEST,
     MAX_RESPONSE, PROTOCOL, PioStatus, SessionInfo, SmState, SmStatus, Timers,
 };
-use std::collections::VecDeque;
 
 /// The lines of the batches of `check`, in order.
 pub(crate) fn lines(check: &Check) -> Vec<&Line> {
@@ -71,7 +70,7 @@ fn session() -> OpResult<'static> {
 }
 
 /// A result that `expect` holds for.
-fn example(expect: &Expect) -> OpResult<'static> {
+fn example(expect: &Expect) -> Answer {
     let sm = |state, pc| SmStatus {
         pc,
         state,
@@ -85,9 +84,9 @@ fn example(expect: &Expect) -> OpResult<'static> {
             sms,
         })
     };
-    match expect {
+    let result = match expect {
         Expect::Is(result) => result.clone(),
-        Expect::Data(bytes) => OpResult::Data(bytes.clone().leak()),
+        Expect::Data(bytes) => return Answer::Data(bytes.clone()),
         Expect::Timeout(channels) => OpResult::Timeout {
             remaining: channels
                 .iter()
@@ -115,14 +114,15 @@ fn example(expect: &Expect) -> OpResult<'static> {
                 })
                 .collect(),
         ),
-    }
+    };
+    result.into()
 }
 
 /// The results of a module that passes: the session, each line's example, a replay's lines made from the examples
 /// of the action before it, and a session at each `StartSession`.
-fn passing() -> VecDeque<OpResult<'static>> {
+fn passing() -> Results {
     let lab = lab();
-    let mut results = vec![session()];
+    let mut results: Results = [session()].into_iter().collect();
     for check in i2c::checks(&lab).iter().chain(&dma::checks(&lab)) {
         let mut recorded = Vec::new();
         for action in &check.actions {
@@ -130,17 +130,18 @@ fn passing() -> VecDeque<OpResult<'static>> {
                 Action::Run(lines) => lines.clone(),
                 Action::Replay(build) => build(&lab, &recorded),
                 Action::StartSession => {
-                    results.push(session());
+                    results.push_back(session());
                     Vec::new()
                 }
                 Action::Reset => Vec::new(),
             };
             let examples: Vec<_> = lines.iter().map(|l| example(&l.expect)).collect();
-            recorded = last_data(&examples);
+            let views: Vec<_> = examples.iter().map(Answer::result).collect();
+            recorded = last_data(&views);
             results.extend(examples);
         }
     }
-    results.into()
+    results
 }
 
 /// Runs the test on `fake`, writing to `out`; its failure as text, and the fake.
@@ -150,18 +151,18 @@ fn run_on(fake: Fake, out: &mut impl Write) -> (Result<(), String>, Shared) {
     (result, shared)
 }
 
-fn module(results: VecDeque<OpResult<'static>>) -> Fake {
+fn module(results: Results) -> Fake {
     Fake::answering(results)
 }
 
 /// `results` with the first result that `pick` selects replaced by `with`.
 fn replaced(
-    mut results: VecDeque<OpResult<'static>>,
+    mut results: Results,
     pick: impl Fn(&OpResult<'_>) -> bool,
     with: OpResult<'static>,
-) -> VecDeque<OpResult<'static>> {
-    let at = results.iter().position(pick).unwrap();
-    results[at] = with;
+) -> Results {
+    let at = results.iter().position(|result| pick(&result)).unwrap();
+    results.set(at, with);
     results
 }
 
@@ -235,7 +236,7 @@ fn a_session_that_fails_or_offers_too_little_ends_the_test_at_the_session() {
     );
     let small = OpResult::Session(info(0x0F, 0b1, 1 << 16));
     let mut out = Vec::new();
-    let (result, _) = run_on(module([small].into()), &mut out);
+    let (result, _) = run_on(module([small].into_iter().collect()), &mut out);
     assert_eq!(
         result,
         Err("session: the bridge session offers the channels Channels(15), the timers Timers(1), and 65536 bytes \
@@ -321,7 +322,7 @@ fn a_failing_transfer_reset_or_new_session_ends_the_test_in_its_step() {
         .iter()
         .rposition(|r| matches!(r, OpResult::Session(_)))
         .unwrap();
-    results[second] = OpResult::ProtocolMismatch { firmware: 9 };
+    results.set(second, OpResult::ProtocolMismatch { firmware: 9 });
     assert_eq!(
         run_on(module(results), &mut Vec::new()).0,
         Err("step 2, the DMA checks: the module speaks protocol 9, the host protocol 1".to_owned())

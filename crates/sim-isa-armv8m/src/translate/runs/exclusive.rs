@@ -3,9 +3,9 @@
 //! memory hints as NOPs. The RAM's byte at offset i is `i + 0x80`, so its word at 0x10 is `0x9392_9190`.
 
 use sim::RunEnd;
-use sim::memory::{AccessKind, Align, Fault, FaultKind, Width};
+use sim::memory::{AccessKind, Fault, FaultKind, Width};
 
-use super::{B_SELF, CODE, RAM, core, first_block};
+use super::{B_SELF, CODE, RAM, core, first_block, read};
 
 /// `LDREX r1, [r2]` [DDI0553 rB.z §C2.4.87 p.687], `STREX r0, r3, [r2]` and `STREX r0, r3, [r4]` [DDI0553 rB.z
 /// §C2.4.230 p.924], `CLREX` [DDI0553 rB.z §C2.4.35 p.593].
@@ -40,11 +40,7 @@ fn exclusive(program: &[[u16; 2]], monitor: u32) -> [u64; 6] {
         RunEnd::BudgetSpent,
         "{program:04x?}"
     );
-    let word = |addr| {
-        core.address_space
-            .read(addr, Width::W32, Align::Any)
-            .unwrap()
-    };
+    let word = |addr| read(&core.soc, addr, Width::W32).unwrap();
     [
         core.state.r[0].into(),
         core.state.r[1].into(),
@@ -105,7 +101,7 @@ fn an_unaligned_strex_faults_whatever_the_monitor_holds() {
         assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
         assert_eq!(core.state.r[0], 0xDEAD_BEEF);
         assert_eq!(core.state.exclusive, monitor);
-        let word = core.address_space.read(RAM + 0x10, Width::W32, Align::Any);
+        let word = read(&core.soc, RAM + 0x10, Width::W32);
         assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
     }
 }
@@ -141,7 +137,7 @@ fn an_unaligned_stlex_strexh_or_stlexh_faults_whatever_the_monitor_holds() {
                 (core.state.r[0], core.state.exclusive),
                 (0xDEAD_BEEF, monitor)
             );
-            let word = core.address_space.read(RAM + 0x10, Width::W32, Align::Any);
+            let word = read(&core.soc, RAM + 0x10, Width::W32);
             assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
         }
     }
@@ -168,7 +164,7 @@ fn an_strex_at_an_unmapped_address_tests_the_monitor_before_it_accesses() {
     assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 4, 170));
     let mut core = self::core(&[STREX[0], STREX[1], B_SELF], &regs(1));
     let fault = Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr: unmapped,
         access: AccessKind::Write,
     };
@@ -201,7 +197,7 @@ fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
         ],
     );
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    let word = core.address_space.read(AT, Width::W32, Align::Any);
+    let word = read(&core.soc, AT, Width::W32);
     assert_eq!((word, core.budget.now().get()), (Ok(STORED), 128));
     for (insn, access) in [(LDRT, AccessKind::Read), (STRT, AccessKind::Write)] {
         let below = RAM - 0x100;
@@ -212,7 +208,7 @@ fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
         ];
         let mut core = self::core(&[insn[0], insn[1], B_SELF], &regs);
         let fault = Fault {
-            kind: FaultKind::Unmapped,
+            kind: FaultKind::Bus,
             addr: below + 4,
             access,
         };

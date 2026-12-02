@@ -9,7 +9,7 @@ mod aligned;
 mod flags;
 mod kept;
 
-use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
+use sim::memory::{AccessKind, Fault, FaultKind, Soc};
 use sim::time::{CycleAt, CycleCount, Cycles1};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::__private::{blocks, stats, with_arena};
@@ -17,7 +17,7 @@ use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_test_support::allocations;
 
-use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, RAM, isa, run};
+use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, CODE_SIZE, Field, RAM, chip, isa, run};
 
 /// A region beside the code and the RAM, whose accesses take the slow path.
 const EXTRA: u32 = 0x3000_0000;
@@ -28,24 +28,23 @@ const UNMAPPED: u32 = 0x4000_0000;
 /// NOP (T1, §C2.4.128), which writes no code.
 const NOP: u16 = 0xBF00;
 
-/// Small regions, since a check copies and compares them at each deadline: the code, the RAM of `ram` bytes, and the
-/// extra region.
-fn memory(code: &[u16], ram: usize) -> AddressSpace {
+/// Small regions, since a check copies and compares them at each deadline: the code, 0x100 bytes or `CODE_SIZE` for a
+/// longer program, the RAM of `ram` bytes, and the extra region at [`EXTRA`].
+fn memory(code: &[u16], ram: usize) -> Soc {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    bytes.resize(bytes.len().max(0x100), 0);
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; ram]))
-        .and_then(|b| b.region(EXTRA, Access::ReadWrite, vec![0x81; 0x40]))
-        .unwrap();
-    builder.build()
+    let size = if bytes.len() <= 0x100 {
+        0x100
+    } else {
+        CODE_SIZE as usize
+    };
+    bytes.resize(size, 0);
+    chip(bytes, vec![0; ram], vec![0x81; 0x40])
 }
 
 /// A core at the start of `code` with the small memory and the registers `regs` set.
 fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
     Core {
-        address_space: memory(code, 0x80),
+        soc: memory(code, 0x80),
         ..crate::core(code, regs)
     }
 }
@@ -62,13 +61,8 @@ fn run_from(translator: &mut Translator<Armv8m>, start: &Core<Armv8m>, deadline:
 
 /// The first difference of `ours` from `theirs`, the run at block cap 1 to the same deadline.
 fn difference((end, ours): &Outcome, (expected, theirs): &Outcome) -> Option<String> {
-    let same = (end, &ours.state, ours.budget, &ours.address_space)
-        == (
-            expected,
-            &theirs.state,
-            theirs.budget,
-            &theirs.address_space,
-        );
+    let same = (end, &ours.state, ours.budget, &ours.soc)
+        == (expected, &theirs.state, theirs.budget, &theirs.soc);
     (!same).then(|| {
         format!(
             "{:?}: {end:?} {:x?}, at cap 1 {expected:?} {:x?}",
@@ -238,7 +232,7 @@ fn a_block_with_slow_accesses_stops_at_each_of_its_boundaries() {
 /// The fault of `LDR r1, [r2]` (T1, §C2.4.78) at `pc`, r2 unmapped.
 fn unmapped(pc: u32) -> RunEnd {
     let fault = Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr: UNMAPPED,
         access: AccessKind::Read,
     };
@@ -459,7 +453,7 @@ fn a_stop_after_a_flush_is_exact() {
     let mut first = core(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut first, 1000), RunEnd::BudgetSpent);
     let mut second = core(&program, &[]);
-    second.address_space = memory(&program, 0x100);
+    second.soc = memory(&program, 0x100);
     for (deadline, expected) in (0..=126).zip(at_cap_1(&second, 126)) {
         let ours = run_from(&mut translator, &second, deadline);
         assert_eq!(difference(&ours, &expected), None);
@@ -848,7 +842,7 @@ fn a_span_s_block_that_ends_early_writes_over_no_code() {
     }
 }
 
-/// The costs' saturation: a class of 2^30 cycles, so that the second boundary on are the most a block's cycles hold.
+/// The costs' saturation: a class of 2^22 cycles, so that the second boundary on are the most a block's cycles hold.
 #[test]
 fn a_resume_where_the_block_s_cycles_are_saturated_compiles() {
     // ADD.W r0, r0, #1 (T3) six times; B .
@@ -863,13 +857,13 @@ fn a_resume_where_the_block_s_cycles_are_saturated_compiles() {
         Cycles1::new(if class == CostClass::Refill {
             1
         } else {
-            1 << 30
+            1 << 22
         })
         .unwrap()
     };
     start.isa = Armv8m::new(config, cost).unwrap();
     let mut translator = with_arena(1 << 20).unwrap();
-    let most = u64::from(i32::MAX.cast_unsigned());
+    let most = (1 << 23) - 1;
     let (end, mut stopped) = run_from(&mut translator, &start, most);
     assert_eq!((end, stopped.state.pc), (RunEnd::BudgetSpent, CODE + 8));
     assert_eq!(stopped.budget.now().get(), most);
@@ -879,7 +873,7 @@ fn a_resume_where_the_block_s_cycles_are_saturated_compiles() {
         RunEnd::BudgetSpent
     );
     assert_eq!((stopped.state.pc, stopped.state.r[0]), (CODE + 12, 3));
-    assert_eq!(stopped.budget.now().get(), most + (1 << 30));
+    assert_eq!(stopped.budget.now().get(), most + (1 << 22));
     assert_eq!(stats(&translator).blocks, 2);
 }
 
@@ -968,6 +962,6 @@ fn a_run_interrupted_at_each_boundary_comes_back_to_it() {
         let expected = interrupted(&mut theirs, &mut with_arena(1 << 20).unwrap(), at);
         assert_eq!(ends, expected, "at {at}");
         assert_eq!((&ours.state, ours.budget), (&theirs.state, theirs.budget));
-        assert_eq!(ours.address_space, theirs.address_space);
+        assert_eq!(ours.soc, theirs.soc);
     }
 }

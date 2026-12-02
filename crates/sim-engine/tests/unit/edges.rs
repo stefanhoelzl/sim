@@ -2,21 +2,21 @@
 //! slow path of an access outside the RAM and the flash, and its faults; and the UNPREDICTABLE instructions of an IT
 //! block. Every expected value is worked out by hand from the program and the test's cost of each class.
 
-use sim::memory::{Access, AccessKind, AddressSpaceBuilder, Fault, FaultKind};
+use sim::memory::{AccessKind, Fault, FaultKind};
 use sim::time::CycleAt;
 use sim::{Core, RunEnd};
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Exception};
 
-use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, run};
+use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, chip, core, run, word};
 
 /// A region beside the code and the RAM, whose accesses take the slow path.
 const EXTRA: u32 = 0x3000_0000;
 
 fn fetch(addr: u32) -> Fault {
     Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr,
         access: AccessKind::Fetch,
     }
@@ -137,13 +137,7 @@ fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
     let extra = (0..64_u32)
         .flat_map(|i| (0x100 + i).to_le_bytes())
         .collect();
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; RAM_SIZE as usize]))
-        .and_then(|b| b.region(EXTRA, Access::ReadWrite, extra))
-        .unwrap();
-    core.address_space = builder.build();
+    core.soc = chip(bytes, vec![0; RAM_SIZE as usize], extra);
     core
 }
 
@@ -159,25 +153,17 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
     ];
     let mut translator = Translator::new().unwrap();
     let mut core = with_extra(&program, &regs);
-    let fault = Fault {
-        kind: FaultKind::ReadOnly,
-        addr: CODE,
-        access: AccessKind::Write,
-    };
-    assert_eq!(
-        run(&mut translator, &mut core, 1000),
-        RunEnd::Fault {
-            pc: CODE + 6,
-            fault
-        }
-    );
+    // The flash ignores the write: the program runs on to the deadline after the last STR, and the flash keeps its bytes.
+    assert_eq!(run(&mut translator, &mut core, 14), RunEnd::BudgetSpent);
     assert_eq!((core.state.r[1], core.state.r[6]), (0x100, 0x6019_6811));
-    let written =
-        core.address_space
-            .read(EXTRA + 4, sim::memory::Width::W32, sim::memory::Align::Any);
-    assert_eq!(written, Ok(0x100));
-    // LDR 3, STR 4, LDR 3.
-    assert_eq!(core.budget.now(), CycleAt::new(10));
+    assert_eq!(word(&core.soc, EXTRA, EXTRA + 4), 0x100);
+    let flash = &core.soc.state::<crate::Memories>().unwrap().code;
+    assert_eq!(flash.bytes()[..4], [0x11, 0x68, 0x19, 0x60]);
+    // LDR 3, STR 4, LDR 3, STR 4.
+    assert_eq!(
+        (core.state.pc, core.budget.now()),
+        (CODE + 8, CycleAt::new(14))
+    );
 }
 
 #[test]
@@ -282,7 +268,7 @@ fn the_accesses_inside_a_stage_reach_the_context_and_a_fault_there_drops_it() {
     core.state.r[0] = CODE;
     core.state.r[3] = EXTRA + 252;
     let fault = Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr: EXTRA + 256,
         access: AccessKind::Read,
     };

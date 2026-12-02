@@ -187,7 +187,7 @@ fn a_faulting_load_multiple_leaves_its_registers() {
     core.state.r[3] = 0xBB;
     set_word(&mut core, end - 4, 0x11);
     let fault = Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr: end,
         access: AccessKind::Read,
     };
@@ -204,7 +204,7 @@ fn a_faulting_pop_leaves_the_stack_pointer() {
     core.state.sp = end - 4;
     core.state.r[0] = 0xAA;
     let fault = Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr: end,
         access: AccessKind::Read,
     };
@@ -220,7 +220,7 @@ fn a_faulting_instruction_in_an_it_block_leaves_itstate() {
     core.state.z = 1;
     core.state.r[1] = 0x4000_0000;
     let fault = Fault {
-        kind: FaultKind::Unmapped,
+        kind: FaultKind::Bus,
         addr: 0x4000_0000,
         access: AccessKind::Read,
     };

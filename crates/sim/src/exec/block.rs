@@ -29,7 +29,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssemble
 
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Mem, Size};
-use crate::memory::{Access, Align, Code, Fault, Width};
+use crate::memory::{Align, Code, Fault, Width};
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -291,14 +291,16 @@ pub struct FaultExit {
     pub cycles: u32,
 }
 
-/// Cycles of a block: at most `i32::MAX`, since the code takes them off the budget and gives them back by a
-/// sign-extended 32-bit immediate. More saturate there.
+/// Cycles of a block: at most 2^23 - 1; more saturate there.
+///
+/// A slow-path call carries the block's cycles after an instruction's start in the 23 bits 31:9 of its access word,
+/// and the code takes them off the budget and gives them back by a sign-extended 32-bit immediate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlockCycles(u32);
 
 impl BlockCycles {
-    /// The most cycles there are.
-    pub const MAX: Self = Self(i32::MAX.cast_unsigned());
+    /// The most cycles there are, 2^23 - 1.
+    pub const MAX: Self = Self((1 << 23) - 1);
 
     /// `cycles`, or [`BlockCycles::MAX`] if there are more.
     #[must_use]
@@ -403,16 +405,25 @@ impl HostFlags {
     }
 }
 
-/// A region of the address space as the code is compiled for it: its guest range and access, and where the context
-/// holds its host address.
+/// What the translated code does with a region's bytes in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RegionAccess {
+    /// Reads them; a write takes the slow path.
+    ReadOnly,
+    /// Reads and writes them.
+    ReadWrite,
+}
+
+/// A region of the chip as the code is compiled for it: its guest range and access, and where the context holds its
+/// host address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RegionLayout {
     /// The guest address of the region's first byte.
     pub base: u32,
     /// The number of bytes.
     pub len: u32,
-    /// What the region allows.
-    pub access: Access,
+    /// What the code does with the bytes.
+    pub access: RegionAccess,
     /// The offset in the context of the region's host address, a `u64`.
     pub host: i8,
 }
@@ -481,10 +492,12 @@ impl<I: Iterator<Item = u8>> ExactSizeIterator for Bytes<I> {}
 /// The bit of a slow-path call's result that says the access faulted; the value is in the low 32 bits.
 pub const SLOW_FAULT: u64 = 1 << 32;
 
-/// The access word of a slow-path call: the width's bytes in bits 7:0, and bit 8 for natural alignment.
+/// The access word of a slow-path call: the width's bytes in bits 7:0, bit 8 for natural alignment, and in bits 31:9
+/// `constant`, the block's max less its cycles before the instruction, at most [`BlockCycles::MAX`]: the slow path's
+/// cycles since the run's entry are the budget at the entry, less the budget, less the constant.
 #[must_use]
-const fn slow_access(width: Width, align: Align) -> u32 {
-    width.bytes() | (matches!(align, Align::Natural) as u32) << 8
+const fn slow_access(width: Width, align: Align, constant: u32) -> u32 {
+    width.bytes() | (matches!(align, Align::Natural) as u32) << 8 | constant << 9
 }
 
 /// The code of a path to the exit the block writes after its hot code.
@@ -731,18 +744,22 @@ impl BlockOut {
         self.cold.push(Cold::Partial(partial, pc, start));
     }
 
-    /// Gives back what `cycles` of the block cost less than its max. Clobbers the host flags.
-    fn give_back(&mut self, cycles: u32) {
+    /// What `cycles` of the block cost less than its max.
+    fn less_than_max(&self, cycles: u32) -> u32 {
         let spent = BlockCycles::new(cycles).get();
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: exit-within-max (no exit of a block costs more than its max)"
         )]
-        let back = self
-            .max
+        self.max
             .get()
             .checked_sub(spent)
-            .expect("an exit costs at most the block's max");
+            .expect("an exit costs at most the block's max")
+    }
+
+    /// Gives back what `cycles` of the block cost less than its max. Clobbers the host flags.
+    fn give_back(&mut self, cycles: u32) {
+        let back = self.less_than_max(cycles);
         if back > 0 {
             self.change_budget(Alu::Add, BlockCycles::new(back));
         }
@@ -848,23 +865,31 @@ impl BlockOut {
         }
     }
 
-    /// A load of `width` from the address in eax into eax, zero-extended, through the address space; a fault stops
-    /// the run at `fault`. Clobbers rcx, rdx, and the host flags; keeps the map.
+    /// A load of `width` from the address in eax into eax, zero-extended, through the chip; a fault stops the run
+    /// at `fault`. Clobbers rcx, rdx, and the host flags; keeps the map.
     pub fn slow_load(&mut self, width: Width, align: Align, fault: FaultExit) {
-        self.slow_call(self.layout.slow_load, slow_access(width, align), fault);
+        self.slow_call((self.layout.slow_load, HostReg::Rcx), width, align, fault);
     }
 
-    /// A store of the low `width` bytes of edx at the address in eax, through the address space; a fault stops the
-    /// run at `fault`. Clobbers rax, rcx, rdx, and the host flags; keeps the map.
+    /// A store of the low `width` bytes of edx at the address in eax, through the chip; a fault stops the run at
+    /// `fault`. Clobbers rax, rcx, rdx, and the host flags; keeps the map.
     pub fn slow_store(&mut self, width: Width, align: Align, fault: FaultExit) {
         x64!(self.asm ; mov ecx, edx);
-        self.slow_call(self.layout.slow_store, slow_access(width, align), fault);
+        self.slow_call((self.layout.slow_store, HostReg::R8), width, align, fault);
     }
 
-    /// The call of the slow path at `function` with the address in eax and `access`, a store's value in ecx, and the
+    /// The call of the slow path at `function` with the address in eax and the access word of `width`, `align`, and the
+    /// constant of `fault`'s instruction, a store's value in ecx, the budget in the argument register `budget`, and the
     /// context's base in rdi, the stack pointer plus the depth and the call's pushes: the map's registers a call doesn't
     /// keep saved around it, the stack aligned to 16.
-    fn slow_call(&mut self, function: usize, access: u32, fault: FaultExit) {
+    fn slow_call(
+        &mut self,
+        (function, budget): (usize, HostReg),
+        width: Width,
+        align: Align,
+        fault: FaultExit,
+    ) {
+        let access = slow_access(width, align, self.less_than_max(fault.cycles));
         let saved = self.layout.saved.len();
         for r in &self.layout.saved {
             x64!(self.asm ; push Rq(r.host().id()));
@@ -880,10 +905,11 @@ impl BlockOut {
             (_, Ok(short)) => x64!(self.asm ; lea rdi, [BYTE rsp + short]),
             (at, Err(_)) => x64!(self.asm ; lea rdi, [rsp + at]),
         }
-        let function = function as u64;
+        let (function, budget) = (function as u64, budget.id());
         x64!(self.asm
             ; mov esi, eax
             ; mov edx, DWORD access.cast_signed()
+            ; mov Rq(budget), Rq(Self::BUDGET.id())
             ; mov rax, QWORD function.cast_signed()
             ; call rax
         );
@@ -1077,7 +1103,7 @@ mod tests {
         out.begin(0x100, BlockCycles::MAX);
         out.exit_direct(0x200, 1);
         let mut check = Assembler::new(0);
-        let max = i32::MAX;
+        let max = BlockCycles::MAX.get().cast_signed();
         x64!(check ; sub r15, max);
         let check = check.finalize().unwrap();
         let entry = out.entry();
@@ -1142,7 +1168,7 @@ mod tests {
 
     #[test]
     fn the_cycles_of_a_block_saturate_at_the_largest_immediate() {
-        let largest = i32::MAX.cast_unsigned();
+        let largest = (1 << 23) - 1;
         for (cycles, kept) in [
             (0, 0),
             (largest - 1, largest - 1),
@@ -1263,7 +1289,7 @@ mod tests {
         RegionLayout {
             base: 0x2000_0000,
             len: 0x100,
-            access: Access::ReadWrite,
+            access: RegionAccess::ReadWrite,
             host,
         }
     }

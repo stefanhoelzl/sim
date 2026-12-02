@@ -7,14 +7,14 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Code, Fault, Width};
-use sim::time::CycleAt;
+use sim::memory::{Code, Fault, Flash, Ram, Soc, Target, Width};
+use sim::time::{Clock, CycleAt, Freq};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 
 use super::{
-    Access, AddressSpaceBuilder, BlockKey, BlockOut, CODE, Colds, Flags, HostReg, Instance, RAX,
-    RCX, Translate, X64, emit_at, emitter_in, holds, instances_of, isa, layout, x64,
+    BlockKey, BlockOut, CHIP, CODE, Colds, Flags, HostReg, Instance, Memories, RAX, RCX, Translate,
+    X64, chip, emit_at, emitter_in, holds, instances_of, isa, layout, x64,
 };
 use crate::__private::with_block_cap;
 use crate::translate::decode;
@@ -265,22 +265,50 @@ const RAM: u32 = 0x2000_0000;
 /// fault where they must be aligned. The first is the one of every setting of the flags.
 const SETUPS: [(u32, u32); 4] = [(RAM, 0), (RAM, 1), (0x4000_0000, 1), (RAM + 1, 1)];
 
+/// The bytes of the samples' flash, which holds the samples of every encoding.
+const SAMPLES: u32 = 0x1_0000;
+
+/// The chip of the samples: a flash of [`SAMPLES`] bytes at [`CODE`], the test chip's RAM after it.
+const SAMPLES_CHIP: &[Target<Memories>] = &[
+    Target {
+        size: SAMPLES,
+        ..CHIP[0]
+    },
+    CHIP[1],
+];
+
+/// Invariants `description-sorted` and `window-is-bytes` of the samples' chip.
+#[test]
+fn the_samples_chip_is_sorted_and_its_windows_are_its_models_bytes() {
+    let sorted = SAMPLES_CHIP
+        .windows(2)
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+    assert!(sorted);
+    let core = core_of(&[]);
+    let memories = core.soc.state::<Memories>().unwrap();
+    let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
+    let sizes: Vec<usize> = SAMPLES_CHIP.iter().map(|t| t.size as usize).collect();
+    assert_eq!(sizes, lengths);
+}
+
 /// A core with the samples `code`, 8 bytes each, which runs blocks of one instruction.
 fn core_of(code: &[[u16; 4]]) -> Core<Armv8m> {
-    let bytes = code
+    let mut bytes: Vec<u8> = code
         .iter()
         .flatten()
         .flat_map(|h| h.to_le_bytes())
         .collect();
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0x81; 0x1000]))
-        .unwrap();
+    assert!(bytes.len() <= SAMPLES as usize, "{} bytes", bytes.len());
+    bytes.resize(SAMPLES as usize, 0);
+    let memories = Memories {
+        code: Flash::new(bytes),
+        ram: Ram::new(vec![0x81; CHIP[1].size as usize]),
+    };
     Core {
         isa: capped(1),
         state: Armv8mState::default(),
-        address_space: builder.build(),
+        soc: Soc::new(SAMPLES_CHIP, memories),
+        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
 }
@@ -366,7 +394,7 @@ fn runs_of(samples: &[(String, Instance)]) -> ([bool; 6], [bool; 6]) {
             }
         }
     }
-    assert_eq!(clear.address_space, set.address_space);
+    assert_eq!(clear.soc, set.soc);
     (read, written)
 }
 
@@ -462,10 +490,8 @@ fn capped(cap: usize) -> Armv8m {
 /// The code of the block of `PROGRAM`, or of its first `count` instructions, and the bytes its translation fetched.
 fn fetched(isa: &Armv8m, count: Option<usize>) -> (Vec<u8>, u32) {
     let bytes = PROGRAM.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let mut builder = AddressSpaceBuilder::new();
-    builder.region(CODE, Access::ReadOnly, bytes).unwrap();
     let recorder = Recorder {
-        code: builder.build(),
+        code: chip(bytes, Vec::new()),
         fetched: RefCell::default(),
     };
     let key = BlockKey {

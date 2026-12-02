@@ -9,8 +9,8 @@
 //!
 //! let start = CycleAt::new(10);
 //! assert_eq!(start + CycleCount::new(5) - start, CycleCount::new(5));
-//! let clock = Clock::new(Freq::from_hz(3).unwrap());
-//! assert_eq!(clock.edge(CycleAt::new(1)), Some(Instant::from_ps(333_333_333_333)));
+//! let clock = Clock::new(Freq::from_hz(4).unwrap()).unwrap();
+//! assert_eq!(clock.edge(CycleAt::new(1)), Some(Instant::from_ps(250_000_000_000)));
 //! assert_eq!(clock.cycle_at_or_after(Instant::from_ps(1)), CycleAt::new(1));
 //! ```
 
@@ -252,36 +252,55 @@ impl From<Freq> for u64 {
 #[error("{0} Hz is outside 1 Hz to 10^12 Hz")]
 pub struct FreqOutOfRange(pub u64);
 
-/// A core's clock: cycle `n` has its edge at the instant `floor(n * 10^12 / f)`.
+/// A core's clock: cycle `n` has its edge at the instant `n` periods after the machine started, its period a whole
+/// number of picoseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Clock {
-    freq: Freq,
+    /// The picoseconds of a cycle, at least 1.
+    period: u64,
 }
 
 impl Clock {
     /// The clock of frequency `freq`, with cycle 0 at the machine's start.
-    #[must_use]
-    pub const fn new(freq: Freq) -> Self {
-        Self { freq }
+    ///
+    /// ```
+    /// use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
+    ///
+    /// let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
+    /// assert_eq!(clock.edge(CycleAt::new(2)), Some(Instant::from_ps(12_500)));
+    /// let f = Freq::from_hz(48_000_000)?;
+    /// assert_eq!(Clock::new(f), Err(PeriodNotWhole(f)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    /// [`PeriodNotWhole`] for a frequency whose period isn't a whole number of picoseconds (48 MHz, 120 MHz): until
+    /// such a clock is defined, a machine refuses it.
+    pub const fn new(freq: Freq) -> Result<Self, PeriodNotWhole> {
+        if TICKS_PER_SECOND.is_multiple_of(freq.0) {
+            Ok(Self {
+                period: TICKS_PER_SECOND / freq.0,
+            })
+        } else {
+            Err(PeriodNotWhole(freq))
+        }
     }
 
-    /// The instant of the edge of `cycle`, `floor(n * 10^12 / f)`, or `None` past the last instant.
+    /// The instant of the edge of `cycle`, `n` periods, or `None` past the last instant.
     #[must_use]
     pub fn edge(self, cycle: CycleAt) -> Option<Instant> {
-        let ps = u128::from(cycle.0) * u128::from(TICKS_PER_SECOND) / u128::from(self.freq.0);
-        u64::try_from(ps).ok().map(Instant)
+        cycle.0.checked_mul(self.period).map(Instant)
     }
 
-    /// The first cycle whose edge is at or after `instant`, `ceil(t * f / 10^12)`: at most `t`, since a clock has at
-    /// most one cycle per tick.
+    /// The first cycle whose edge is at or after `instant`, `ceil(t / period)`: at most `t`, since a period is at least
+    /// one tick.
     #[must_use]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "ceil(t * f / 10^12) <= t for f <= 10^12 (Freq::MAX), so the quotient fits the u64 of t"
-    )]
-    pub fn cycle_at_or_after(self, instant: Instant) -> CycleAt {
-        let cycles = (u128::from(instant.0) * u128::from(self.freq.0))
-            .div_ceil(u128::from(TICKS_PER_SECOND));
-        CycleAt(cycles as u64)
+    pub const fn cycle_at_or_after(self, instant: Instant) -> CycleAt {
+        CycleAt(instant.0.div_ceil(self.period))
     }
 }
+
+/// A frequency whose period isn't a whole number of picoseconds, which a [`Clock`] refuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the period of {0:?} isn't a whole number of picoseconds")]
+pub struct PeriodNotWhole(pub Freq);

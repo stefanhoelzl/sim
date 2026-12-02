@@ -21,6 +21,7 @@ macro_rules! access {
 // The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
 use sim_test_support as _;
 
+mod bus;
 mod costs;
 mod decode;
 mod descriptions;
@@ -34,8 +35,9 @@ mod system;
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{Access, AddressSpaceBuilder, Align, Width};
-use sim::time::{CycleAt, Cycles1};
+use sim::RegionAccess;
+use sim::memory::{Align, ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target, Width};
+use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
@@ -101,17 +103,72 @@ fn isa() -> Armv8m {
     with_block_cap(isa, NonZeroUsize::MIN).unwrap()
 }
 
+/// The memories of a test's chip: the flash that holds the code and the RAM.
+#[derive(Clone, Debug, PartialEq)]
+struct Memories {
+    code: Flash,
+    ram: Ram,
+}
+
+/// The bytes of the test chip's flash: every test's code, zero after it.
+const CODE_SIZE: u32 = 0x1000;
+
+/// The test chip: the flash at [`CODE`], [`CODE_SIZE`] bytes, and the RAM at [`RAM`], [`RAM_SIZE`] bytes.
+const CHIP: &[Target<Memories>] = &[
+    Target {
+        base: CODE,
+        size: CODE_SIZE,
+        peek: Some(|m, offset, width| m.code.peek(offset, width)),
+        read: |m, access| m.code.read(access),
+        write: |m, access, value| m.code.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadOnly,
+            bytes: |m| m.code.bytes_mut(),
+        }),
+    },
+    Target {
+        base: RAM,
+        size: RAM_SIZE,
+        peek: None,
+        read: |m, access| m.ram.read(access),
+        write: |m, access, value| m.ram.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadWrite,
+            bytes: |m| m.ram.bytes_mut(),
+        }),
+    },
+];
+
+/// The test chip with `code` at the flash's start, zero after it.
+fn chip(mut code: Vec<u8>) -> Soc {
+    assert!(
+        code.len() <= CODE_SIZE as usize,
+        "{} bytes of code",
+        code.len()
+    );
+    code.resize(CODE_SIZE as usize, 0);
+    let memories = Memories {
+        code: Flash::new(code),
+        ram: Ram::new(vec![0; RAM_SIZE as usize]),
+    };
+    Soc::new(CHIP, memories)
+}
+
+/// Invariants `description-sorted` and `window-is-bytes` of the test chip.
+#[test]
+fn the_test_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    let soc = chip(Vec::new());
+    let memories = soc.state::<Memories>().unwrap();
+    let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
+    assert_eq!([CHIP[0].size as usize, CHIP[1].size as usize], lengths);
+}
+
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the
 /// stack pointer at `STACK`; halting debug enabled, so that the BKPT that ends a test halts [DDI0553 rB.z §B13.4.4
 /// p.334].
 fn core(code: &[u16]) -> Core<Armv8m> {
     let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; RAM_SIZE as usize]))
-        .unwrap();
-    let address_space = builder.build();
     let state = Armv8mState {
         t: 1,
         halting_debug: 1,
@@ -122,7 +179,8 @@ fn core(code: &[u16]) -> Core<Armv8m> {
     Core {
         isa: isa(),
         state,
-        address_space,
+        soc: chip(bytes),
+        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
 }
@@ -144,15 +202,16 @@ fn now(core: &Core<Armv8m>) -> u64 {
     core.budget.now().get()
 }
 
+/// The word at `addr`, read on a clone of the chip: the memory as the run left it.
 fn word(core: &Core<Armv8m>, addr: u32) -> u32 {
-    core.address_space
-        .read(addr, Width::W32, Align::Any)
+    let mut soc = core.soc.clone();
+    soc.read(addr, Width::W32, Align::Any, Instant::from_ps(0))
         .unwrap()
 }
 
 fn set_word(core: &mut Core<Armv8m>, addr: u32, value: u32) {
-    core.address_space
-        .write(addr, Width::W32, value, Align::Any)
+    core.soc
+        .write(addr, Width::W32, value, Align::Any, Instant::from_ps(0))
         .unwrap();
 }
 

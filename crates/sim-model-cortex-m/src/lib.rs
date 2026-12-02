@@ -29,10 +29,22 @@ pub mod __private {
     pub const fn translator(core: &CortexM) -> &Translator<Armv8m> {
         &core.translator
     }
+
+    /// The CPU-only machine of `elf` run by `translator`: the test seam of the host's error.
+    ///
+    /// # Errors
+    /// As `testing::cpu_only`'s, the host's that of `translator`.
+    #[cfg(feature = "testing")]
+    pub fn cpu_only_on(
+        elf: &[u8],
+        translator: std::io::Result<Translator<Armv8m>>,
+    ) -> Result<(CortexM, sim::elf::Image), crate::testing::CpuOnlyError> {
+        crate::testing::machine(elf, translator)
+    }
 }
 
-use sim::memory::{AddressSpace, Fault};
-use sim::time::{Clock, CycleAt, Freq, Instant};
+use sim::memory::{Fault, Soc};
+use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits};
@@ -59,8 +71,7 @@ pub enum StopReason {
     Lockup,
     /// An exception this milestone can't take, as raised, before escalation.
     Exception(Exception),
-    /// A fault at the milestone's limits of plain memory: a write to a read-only region, or a fetch from a
-    /// read-write one.
+    /// A fault at the milestone's limit of memory: a fetch from RAM, which isn't executable until code runs from RAM.
     Unsupported(Fault),
 }
 
@@ -78,24 +89,46 @@ pub struct Stop {
     pub at: Instant,
 }
 
-/// A Cortex-M33 core: the `Core` of the Armv8-M ISA, the translator that runs it, its clock, and its stop.
+/// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock, the translator that runs it, and its stop.
 ///
 /// ```
-/// use sim::memory::{Access, AddressSpaceBuilder};
+/// use sim::RegionAccess;
+/// use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
 /// use sim::time::{Freq, Instant};
 /// use sim_engine::Translator;
 /// use sim_model_cortex_m::{CortexM, CortexMConfig, StopReason};
 ///
+/// #[derive(Clone, Debug, PartialEq)]
+/// struct Chip {
+///     flash: Flash,
+///     ram: Ram,
+/// }
+///
+/// const CHIP: &[Target<Chip>] = &[
+///     Target {
+///         base: 0,
+///         size: 12,
+///         peek: Some(|c, offset, width| c.flash.peek(offset, width)),
+///         read: |c, access| c.flash.read(access),
+///         write: |c, access, value| c.flash.write(access, value),
+///         inline: Some(Inline { access: RegionAccess::ReadOnly, bytes: |c| c.flash.bytes_mut() }),
+///     },
+///     Target {
+///         base: 0x2000_0000,
+///         size: 0x400,
+///         peek: None,
+///         read: |c, access| c.ram.read(access),
+///         write: |c, access, value| c.ram.write(access, value),
+///         inline: Some(Inline { access: RegionAccess::ReadWrite, bytes: |c| c.ram.bytes_mut() }),
+///     },
+/// ];
+///
 /// // The vector table: the stack, then the reset handler at 8, Thumb; movs r0, #42; bkpt.
 /// let mut flash: Vec<u8> = [0x2000_0400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
 /// flash.extend([0x2A, 0x20, 0x00, 0xBE]);
-/// let mut builder = AddressSpaceBuilder::new();
-/// builder
-///     .region(0, Access::ReadOnly, flash)?
-///     .region(0x2000_0000, Access::ReadWrite, vec![0; 0x400])?;
-/// let address_space = builder.build();
+/// let soc = Soc::new(CHIP, Chip { flash: Flash::new(flash), ram: Ram::new(vec![0; 0x400]) });
 /// let config = CortexMConfig { clock: Freq::from_hz(160_000_000)?, vtor: 0, halting_debug: true };
-/// let mut core = CortexM::new(config, address_space, Translator::new()?);
+/// let mut core = CortexM::new(config, soc, Translator::new()?)?;
 /// core.run_until(Instant::from_ps(1_000_000));
 /// let stop = core.stop().ok_or("stopped")?;
 /// assert_eq!((stop.reason, stop.at), (StopReason::Halted, Instant::from_ps(12_500)));
@@ -106,23 +139,25 @@ pub struct Stop {
 pub struct CortexM {
     core: Core<Armv8m>,
     translator: Translator<Armv8m>,
-    clock: Clock,
     stop: Option<Stop>,
 }
 
 impl CortexM {
-    /// The core of `config` on `address_space`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) that
-    /// then sets halting debug. A faulting vector read leaves the core locked up, stopped at instant 0. The translator
-    /// runs the core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
+    /// The core of `config` on `soc`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) that then sets
+    /// halting debug. A faulting vector read leaves the core locked up, stopped at instant 0. The translator runs the
+    /// core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
+    ///
+    /// # Errors
+    /// [`PeriodNotWhole`] for a core clock whose period isn't a whole number of picoseconds.
     ///
     /// # Panics
     /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits).
-    #[must_use]
     pub fn new(
         config: CortexMConfig,
-        address_space: AddressSpace,
+        soc: Soc,
         translator: Translator<Armv8m>,
-    ) -> Self {
+    ) -> Result<Self, PeriodNotWhole> {
+        let clock = Clock::new(config.clock)?;
         let isa_config = Armv8mConfig {
             priority_bits: PRIORITY_BITS,
             // The U585's M33 has the DSP extension [100230 r1p0-08 §C.1 p.121]
@@ -137,21 +172,21 @@ impl CortexM {
             .expect("the m4 refill fits a u32")
             .with_unpredictable(unpredictable::m33);
         let mut state = Armv8mState::default();
-        Armv8m::reset(&mut state, &address_space, config.vtor);
+        Armv8m::reset(&mut state, &soc, config.vtor);
         state.halting_debug = u32::from(config.halting_debug);
         let mut cortex = Self {
             core: Core {
                 isa,
                 state,
-                address_space,
+                soc,
+                clock,
                 budget: CycleBudget::new(CycleAt::ZERO),
             },
             translator,
-            clock: Clock::new(config.clock),
             stop: None,
         };
         cortex.stop_if(reason(&cortex.core.state));
-        cortex
+        Ok(cortex)
     }
 
     /// Runs the core until `t`: returns the instant it reached, the edge of its cycle count at or after `t` (the
@@ -162,7 +197,7 @@ impl CortexM {
         }
         self.core
             .budget
-            .set_deadline(self.clock.cycle_at_or_after(t));
+            .set_deadline(self.core.clock.cycle_at_or_after(t));
         loop {
             let end = self.translator.run(&mut self.core);
             if end == RunEnd::BudgetSpent {
@@ -214,15 +249,15 @@ impl CortexM {
         &self.core.state
     }
 
-    /// The core's memory.
+    /// The chip the core runs on: its memory and its peripherals.
     #[must_use]
-    pub const fn address_space(&self) -> &AddressSpace {
-        &self.core.address_space
+    pub const fn soc(&self) -> &Soc {
+        &self.core.soc
     }
 
     /// The edge of the core's cycle count; past the instants' range, the last instant.
     fn now(&self) -> Instant {
-        edge_or_last(self.clock, self.core.budget.now())
+        edge_or_last(self.core.clock, self.core.budget.now())
     }
 
     /// Stops the core now with `reason`, if there is one; whether it stopped.
@@ -353,7 +388,7 @@ mod tests {
     /// last instant (the note's "past its range, `Instant::MAX`"); cycle 2's edge is at 12 500 ps.
     #[test]
     fn a_cycle_count_past_the_range_of_instants_gives_the_last_instant() {
-        let clock = Clock::new(Freq::from_hz(160_000_000).unwrap());
+        let clock = Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap();
         assert_eq!(edge_or_last(clock, CycleAt::new(u64::MAX)), Instant::MAX);
         assert_eq!(
             edge_or_last(clock, CycleAt::new(2)),
@@ -372,7 +407,7 @@ mod tests {
 
     /// Each end of a run that isn't the budget's, and what it stops the core with: the state's reason after a sync;
     /// a fault's exception (an unaligned access: UNALIGNED [DDI0553 rB.z §B3.27 p.130]), or the fault itself where
-    /// the ISA maps none (a write of read-only memory); and UNDEFINSTR for an UNPREDICTABLE instruction, the M33's
+    /// the ISA maps none (a fetch from RAM); and UNDEFINSTR for an UNPREDICTABLE instruction, the M33's
     /// choice [100230 r1p0-08 §C.2 p.121].
     #[test]
     fn each_end_of_a_run_stops_the_core_as_the_m33_does() {
@@ -384,18 +419,18 @@ mod tests {
         let unaligned = fault(FaultKind::Unaligned, AccessKind::Read);
         let exception = Some(StopReason::Exception(Exception::Unaligned));
         assert_eq!(stopped(unaligned, &state), exception);
-        let read_only = Fault {
-            kind: FaultKind::ReadOnly,
+        let from_ram = Fault {
+            kind: FaultKind::NotExecutable,
             addr: 2,
-            access: AccessKind::Write,
+            access: AccessKind::Fetch,
         };
         let end = RunEnd::Fault {
             pc: 0,
-            fault: read_only,
+            fault: from_ram,
         };
         assert_eq!(
             stopped(end, &state),
-            Some(StopReason::Unsupported(read_only))
+            Some(StopReason::Unsupported(from_ram))
         );
     }
 }

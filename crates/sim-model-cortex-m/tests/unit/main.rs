@@ -15,10 +15,12 @@ mod allocations;
 mod costs;
 mod debug;
 mod end_to_end;
+mod machine;
 mod reset;
 mod run;
 
-use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
+use sim::RegionAccess;
+use sim::memory::{ExecutableMemory, Inline, MemoryMapped, Ram, Soc, Target};
 use sim::time::{Freq, Instant};
 use sim_engine::Translator;
 use sim_model_cortex_m::{CortexM, CortexMConfig};
@@ -80,20 +82,77 @@ impl Flash {
         Self::new().word(FLASH, STACK).word(FLASH + 4, ENTRY | 1)
     }
 
-    /// The address space of the flash and a zeroed RAM.
-    fn space(self) -> AddressSpace {
-        let mut builder = AddressSpaceBuilder::new();
-        builder
-            .region(FLASH, Access::ReadOnly, self.0)
-            .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; RAM_SIZE]))
-            .unwrap();
-        builder.build()
+    /// The chip of the flash and a zeroed RAM.
+    fn space(self) -> Soc {
+        let chip = Chip {
+            flash: sim::memory::Flash::new(self.0),
+            ram: Ram::new(vec![0; RAM_SIZE]),
+        };
+        Soc::new(CHIP, chip)
     }
+}
+
+/// The test chip's state: its flash and its RAM.
+#[derive(Clone, Debug, PartialEq)]
+struct Chip {
+    flash: sim::memory::Flash,
+    ram: Ram,
+}
+
+/// The test chip: the flash at [`FLASH`], executable and inline read-only, and the RAM at [`RAM`], inline read-write.
+const CHIP: &[Target<Chip>] = &[
+    Target {
+        base: FLASH,
+        size: 0x1000,
+        peek: Some(|c, offset, width| c.flash.peek(offset, width)),
+        read: |c, access| c.flash.read(access),
+        write: |c, access, value| c.flash.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadOnly,
+            bytes: |c| c.flash.bytes_mut(),
+        }),
+    },
+    Target {
+        base: RAM,
+        size: 0x1_0000,
+        peek: None,
+        read: |c, access| c.ram.read(access),
+        write: |c, access, value| c.ram.write(access, value),
+        inline: Some(Inline {
+            access: RegionAccess::ReadWrite,
+            bytes: |c| c.ram.bytes_mut(),
+        }),
+    },
+];
+
+/// Invariants `description-sorted` and `window-is-bytes` of the test chip.
+#[test]
+fn the_test_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    let soc = Flash::new().space();
+    let chip = soc.state::<Chip>().unwrap();
+    let sizes = [CHIP[0].size as usize, CHIP[1].size as usize];
+    assert_eq!(sizes, [chip.flash.bytes().len(), chip.ram.bytes().len()]);
+}
+
+/// The word at `addr` of the CPU-only machine's flash or SRAM, from the models' bytes: no access, no time; `None`
+/// outside them.
+fn word(core: &CortexM, addr: u32) -> Option<u32> {
+    use sim_model_cortex_m::testing::{CpuOnly, FLASH as CPU_FLASH, SRAM};
+    let machine = core.soc().state::<CpuOnly>()?;
+    let (base, bytes) = if addr >= SRAM {
+        (SRAM, machine.sram.bytes())
+    } else {
+        (CPU_FLASH, machine.flash.bytes())
+    };
+    let at = usize::try_from(addr.checked_sub(base)?).ok()?;
+    let word = bytes.get(at..at.checked_add(4)?)?;
+    Some(u32::from_le_bytes(word.try_into().ok()?))
 }
 
 /// A core whose flash holds `flash`, after a reset.
 fn core_on(flash: Flash, config: CortexMConfig) -> CortexM {
-    CortexM::new(config, flash.space(), Translator::new().unwrap())
+    CortexM::new(config, flash.space(), Translator::new().unwrap()).unwrap()
 }
 
 /// A core with `code` at `ENTRY`, the vector table at `FLASH`, halting debug as given.

@@ -10,8 +10,7 @@ use object::elf::{
 };
 use object::write::StringId;
 use object::write::elf::{FileHeader, ProgramHeader, SectionHeader, Sym, Writer};
-use sim::elf::{ElfError, load};
-use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Align, Width};
+use sim::elf::{ElfError, Image, Region, load};
 
 /// A program header and its file bytes.
 #[derive(Clone)]
@@ -192,30 +191,56 @@ impl File {
 const FLASH: u32 = 0x0800_0000;
 const RAM: u32 = 0x2000_0000;
 
-/// Flash, read-only, 0x100 bytes, and RAM, read-write, 0x40 bytes, both zero.
-fn builder() -> AddressSpaceBuilder {
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(FLASH, Access::ReadOnly, vec![0; 0x100])
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; 0x40]))
-        .unwrap();
-    builder
+/// The bytes of a flash, 0x100, and of a RAM, 0x40.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Memory {
+    flash: Vec<u8>,
+    ram: Vec<u8>,
 }
 
-fn word(space: &AddressSpace, addr: u32) -> u32 {
-    space.read(addr, Width::W32, Align::Any).unwrap()
+/// The flash and the RAM, both zero.
+fn memory() -> Memory {
+    Memory {
+        flash: vec![0; 0x100],
+        ram: vec![0; 0x40],
+    }
 }
 
-/// Loads `file` into `builder()` and builds the address space.
-fn loaded(file: &File) -> AddressSpace {
-    let mut builder = builder();
-    load(&file.write(), EM_ARM, &mut builder).unwrap();
-    builder.build()
+/// Loads `elf` for `machine` into the regions of `memory`.
+fn load_into(elf: &[u8], machine: u16, memory: &mut Memory) -> Result<Image, ElfError> {
+    let mut regions = [
+        Region {
+            base: FLASH,
+            bytes: &mut memory.flash,
+        },
+        Region {
+            base: RAM,
+            bytes: &mut memory.ram,
+        },
+    ];
+    load(elf, machine, &mut regions)
 }
 
-/// The error of loading `file` into `builder()`.
+fn word(memory: &Memory, addr: u32) -> u32 {
+    let (bytes, at) = if addr >= RAM {
+        (&memory.ram, addr - RAM)
+    } else {
+        (&memory.flash, addr - FLASH)
+    };
+    let at = at as usize;
+    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+}
+
+/// Loads `file` into `memory()`.
+fn loaded(file: &File) -> Memory {
+    let mut memory = memory();
+    load_into(&file.write(), EM_ARM, &mut memory).unwrap();
+    memory
+}
+
+/// The error of loading `file` into `memory()`.
 fn error(file: &File) -> ElfError {
-    load(&file.write(), EM_ARM, &mut builder()).unwrap_err()
+    load_into(&file.write(), EM_ARM, &mut memory()).unwrap_err()
 }
 
 #[test]
@@ -224,17 +249,11 @@ fn a_segment_is_written_at_its_physical_address_also_into_a_read_only_region() {
         Segment::load(FLASH, FLASH, &[1, 2, 3, 4, 5], 8),
         Segment::load(RAM + 0x20, RAM + 0x20, &[9, 9], 8),
     ]);
-    let mut space = loaded(&file);
+    let space = loaded(&file);
     assert_eq!(word(&space, FLASH), 0x0403_0201);
     assert_eq!(word(&space, FLASH + 4), 0x05);
     assert_eq!(word(&space, RAM + 0x20), 0x0909);
     assert_eq!(word(&space, RAM + 0x24), 0);
-    assert_eq!(
-        space
-            .write(FLASH, Width::W8, 0, Align::Any)
-            .map_err(|f| f.access),
-        Err(AccessKind::Write)
-    );
 }
 
 /// `.data` runs in RAM and is loaded in flash after the code (the benchmarks' `sections.ld`, `>RAM AT>FLASH`): its
@@ -261,7 +280,7 @@ fn a_segment_without_file_bytes_is_skipped() {
         Segment::load(RAM, 0x9000_0000, &[], 0x100),
         Segment::load(RAM, RAM, &[], 0x40),
     ]);
-    assert_eq!(loaded(&file), builder().build());
+    assert_eq!(loaded(&file), memory());
 }
 
 #[test]
@@ -279,13 +298,19 @@ fn a_segment_across_two_regions_is_an_error() {
         Segment::load(FLASH, FLASH, &[1], 1),
         Segment::load(FLASH + 0xFC, FLASH + 0xFC, &[0; 8], 8),
     ]);
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(FLASH, Access::ReadOnly, vec![0; 0x100])
-        .and_then(|b| b.region(FLASH + 0x100, Access::ReadWrite, vec![0; 0x100]))
-        .unwrap();
+    let (mut low, mut high) = (vec![0; 0x100], vec![0; 0x100]);
+    let mut regions = [
+        Region {
+            base: FLASH,
+            bytes: &mut low,
+        },
+        Region {
+            base: FLASH + 0x100,
+            bytes: &mut high,
+        },
+    ];
     assert_eq!(
-        load(&file.write(), EM_ARM, &mut builder),
+        load(&file.write(), EM_ARM, &mut regions),
         Err(ElfError::OutsideRegions {
             index: 1,
             addr: FLASH + 0xFC
@@ -328,14 +353,14 @@ fn a_segment_outside_the_file_is_an_error() {
 /// executable (`ET_EXEC`).
 #[test]
 fn a_bad_header_is_an_error() {
-    let not_elf = load(b"not an ELF file at all, just text", EM_ARM, &mut builder());
+    let not_elf = load_into(b"not an ELF file at all, just text", EM_ARM, &mut memory());
     assert!(
         matches!(not_elf, Err(ElfError::Malformed(_))),
         "{not_elf:?}"
     );
     let mut elf64 = File::arm(Vec::new());
     elf64.is_64 = true;
-    let elf64 = load(&elf64.write(), EM_ARM, &mut builder());
+    let elf64 = load_into(&elf64.write(), EM_ARM, &mut memory());
     assert!(matches!(elf64, Err(ElfError::Malformed(_))), "{elf64:?}");
     let mut big = File::arm(Vec::new());
     big.endian = Endianness::Big;
@@ -358,9 +383,9 @@ fn a_file_for_another_machine_is_an_error() {
             found: EM_RISCV
         }
     );
-    let mut builder = builder();
-    assert!(load(&file.write(), EM_RISCV, &mut builder).is_ok());
-    assert_eq!(word(&builder.build(), RAM), 1);
+    let mut memory = memory();
+    assert!(load_into(&file.write(), EM_RISCV, &mut memory).is_ok());
+    assert_eq!(word(&memory, RAM), 1);
 }
 
 /// A function symbol's value has the Thumb bit, bit 0, set for Thumb code (the Arm ELF ABI, aaelf32, "Symbol
@@ -375,7 +400,7 @@ fn symbols_give_their_value_and_a_function_its_address() {
         Symbol::global("_estack", RAM + 0x8000, STT_NOTYPE, SHN_ABS),
         Symbol::global("puts", 0, STT_FUNC, SHN_UNDEF),
     ];
-    let image = load(&file.write(), EM_ARM, &mut builder()).unwrap();
+    let image = load_into(&file.write(), EM_ARM, &mut memory()).unwrap();
     assert_eq!(image.symbol("main"), Some(FLASH + 0x100));
     assert_eq!(image.symbol("table"), Some(RAM + 1));
     assert_eq!(image.symbol("_estack"), Some(RAM + 0x8000));
@@ -403,7 +428,7 @@ fn a_global_or_weak_symbol_wins_over_a_local_one_of_its_name() {
             ..Symbol::global("handler", FLASH + 0x21, STT_FUNC, 1)
         },
     ];
-    let image = load(&file.write(), EM_ARM, &mut builder()).unwrap();
+    let image = load_into(&file.write(), EM_ARM, &mut memory()).unwrap();
     assert_eq!(image.symbol("counter"), Some(RAM + 4));
     assert_eq!(image.symbol("handler"), Some(FLASH + 0x20));
     assert_eq!(image.symbol("only_local"), Some(RAM + 8));
@@ -440,7 +465,7 @@ fn errors_say_what_is_wrong() {
     for (error, text) in cases {
         assert_eq!(error.to_string(), text);
     }
-    let not_elf = load(b"no", EM_ARM, &mut builder()).unwrap_err();
+    let not_elf = load_into(b"no", EM_ARM, &mut memory()).unwrap_err();
     assert!(
         not_elf.to_string().starts_with("malformed ELF32 file: "),
         "{not_elf}"
@@ -477,31 +502,31 @@ fn tables_outside_the_file_are_malformed() {
     ] {
         let mut broken = bytes.clone();
         patch(&mut broken, offset, value);
-        let result = load(&broken, EM_ARM, &mut builder());
+        let result = load_into(&broken, EM_ARM, &mut memory());
         assert!(
             matches!(result, Err(ElfError::Malformed(_))),
             "{offset}: {result:?}"
         );
     }
-    assert!(load(&bytes, EM_ARM, &mut builder()).is_ok());
+    assert!(load_into(&bytes, EM_ARM, &mut memory()).is_ok());
 }
 
 /// The loader checks every segment's place before it writes one: a segment outside every region after one that fits
-/// leaves the builder as it was.
+/// leaves the regions as they were.
 #[test]
-fn an_error_leaves_the_builder_untouched() {
+fn an_error_leaves_the_regions_untouched() {
     let file = File::arm(vec![
         Segment::load(FLASH, FLASH, &[1, 2, 3, 4], 4),
         Segment::load(RAM, RAM, &[5, 6, 7, 8], 4),
         Segment::load(0x1000_0000, 0x1000_0000, &[9], 1),
     ]);
-    let mut builder = builder();
+    let mut memory = memory();
     assert_eq!(
-        load(&file.write(), EM_ARM, &mut builder),
+        load_into(&file.write(), EM_ARM, &mut memory),
         Err(ElfError::OutsideRegions {
             index: 2,
             addr: 0x1000_0000
         })
     );
-    assert_eq!(builder.build(), self::builder().build());
+    assert_eq!(memory, self::memory());
 }

@@ -221,7 +221,8 @@ Each with the feature that settles it.
   check after it, since the MPU can change the memory type.
 - The layout of `Access` and the responses, in feature 3: an `Access` of over 16 bytes, or a result of over 16 bytes
   (a read with a 64-bit expiry), passes through memory instead of registers.
-- How a call site encodes the constant of its instant in the access word, in feature 4.
+- How a call site encodes the constant of its instant in the access word: settled in feature 3, in bits 31:9 of the
+  word, a block's cycles capped at 2^23 - 1 ([models.md](models.md#decisions)).
 
 ## Decisions
 The human's, each with its reason where one was given.

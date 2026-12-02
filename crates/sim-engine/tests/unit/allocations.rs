@@ -1,11 +1,11 @@
 //! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/vectors-and-speed/compile-buffers.md): once
 //! the translator is warm, neither compiling a block nor the rest of a run allocates: the slow-path calls and the
-//! address space's lookup behind them, a run that ends in a fault, and one that raises. Each is measured with
+//! chip's route behind them, a run that ends in a fault, and one that raises. Each is measured with
 //! `sim_test_support::allocations` as `the_steady_state_allocates_nothing` measures the chained run.
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{Access, AccessKind, AddressSpaceBuilder, Align, Fault, FaultKind, Width};
+use sim::memory::{AccessKind, Fault, FaultKind};
 use sim::time::CycleAt;
 use sim::{Core, RunEnd};
 use sim_engine::__private::stats;
@@ -14,7 +14,7 @@ use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{Armv8m, Exception};
 use sim_test_support::allocations;
 
-use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, isa, run};
+use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, chip, core, isa, run, word};
 
 /// A small read-write region beside the RAM: not the largest one, so its accesses take the slow path.
 const EXTRA: u32 = 0x3000_0000;
@@ -26,13 +26,7 @@ fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
     bytes.resize(CODE_SIZE as usize, 0);
     let mut extra = vec![0; 0x100];
     extra[..4].copy_from_slice(&0x100_u32.to_le_bytes());
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0; RAM_SIZE as usize]))
-        .and_then(|b| b.region(EXTRA, Access::ReadWrite, extra))
-        .unwrap();
-    core.address_space = builder.build();
+    core.soc = chip(bytes, vec![0; RAM_SIZE as usize], extra);
     core
 }
 
@@ -81,8 +75,7 @@ fn compiling_allocates_nothing_once_the_translator_is_warm() {
         core.state.r[7],
     );
     assert_eq!(ran, (CODE + 216, 0xE7FF_2601, 0x100, 1));
-    let stored = core.address_space.read(EXTRA + 4, Width::W32, Align::Any);
-    assert_eq!(stored, Ok(0x100));
+    assert_eq!(word(&core.soc, EXTRA, EXTRA + 4), 0x100);
     assert_eq!(counted, 0);
 }
 
@@ -122,7 +115,7 @@ fn a_run_that_faults_and_one_that_raises_allocate_nothing() {
     let fault = RunEnd::Fault {
         pc: CODE,
         fault: Fault {
-            kind: FaultKind::Unmapped,
+            kind: FaultKind::Bus,
             addr: 0x4000_0000,
             access: AccessKind::Read,
         },
