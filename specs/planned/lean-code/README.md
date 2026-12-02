@@ -13,6 +13,7 @@ where QEMU stays in its generated code.
 Done when:
 - feature 1's parts are built, no benchmark slower than its base by more than 3 % and its own A/A, with the cycles of all
   20 measured against the base;
+- feature 3's encodings are built, measured as feature 1's;
 - the budget's cost is measured on feature 1's code, its variants beside each other, and the human decides what is
   built;
 - `./x gate` passes on the tip.
@@ -26,6 +27,7 @@ that path).
 |---|---|---|
 | 1 | [Less code for the same work](less-code.md): flags stored only where they are read, native shifts and `imul`, short encodings | done |
 | 2 | [Spike: the budget measured](budget-spike.md) on feature 1's code: a register taken from the map, a register freed by one base pointer, one read-modify-write per block, and the bound | design read |
+| 3 | The minimal encodings of the common forms on dynamic registers: no REX prefix where no register needs one, no SIB byte where the base isn't rsp or r12 (dynasm writes both always), measured in cycles as feature 1 | not started |
 
 ## Measured
 Feature 1 (63156ae23): cycles over all 20 benchmarks -7.74 % (A/A +0.04 %), host instructions -2.78 %; aha-mont64 -38.3 %,
@@ -42,3 +44,4 @@ nettle-sha256's 63.4 now nears; the stops' cost, attributed per function before 
 ## Decisions
 - One feature for the three prototypes of the profile (P1, P2, P4); the budget is looked at after it (the human,
   2026-12-01).
+- The redundant REX and SIB bytes that dynasm writes become feature 3, not a backlog item (the human, 2026-12-02).
