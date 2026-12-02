@@ -1,0 +1,301 @@
+measured, all 20 (bench cycles, % against the reference): all -7.75, 1b +0.47, 2 -6.74, 3 -3.08, 4 -3.28, 4c -0.05, 5 +2.12
+measured rank of the budget's variants: 2 < 4 < 3 < 4c < today < 1b < 5
+
+== estimate (0.259 g + 11 f)
+in-sample: per-benchmark error RMS 4.29 points, mean |error| 2.95
+held-out variant: per-benchmark error RMS 4.29 points, mean |error| 2.95; sign right on 73 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 4.29 points, mean |error| 2.95; sign right on 73 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -2.66 |  -2.66
+    1b:  +0.47 |  +0.00 |  +0.00
+     2:  -6.74 |  -7.42 |  -7.42
+     3:  -3.08 |  +0.91 |  +0.91
+     4:  -3.28 |  +0.00 |  +0.00
+    4c:  -0.05 |  -1.89 |  -1.89
+     5:  +2.12 |  +2.17 |  +2.17
+held-out rank: 2 < 4c < 1b < 4 < today < 3 < 5; pairs in the measured order 14 of 21; 3 against 4: measured +0.20, held out +0.91
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +0.6 aha-mo +23.9 crc32 -1.3 cubic +6.9 edn +1.5 huffbe +0.3 matmul +5.2 minver +2.4 nbody +6.4 nettle -0.0 nettle +10.6 nsichn +14.5 picojp +2.3 qrduin -0.5 sglib- +2.2 slre +1.2 st +6.0 statem +2.3 ud -0.2 wikiso +4.4
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.2 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.3 nbody +0.6 nettle -0.9 nettle +1.9 nsichn +0.7 picojp -2.9 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -5.5 aha-mo -8.9 crc32 -2.6 cubic +1.6 edn -2.8 huffbe +2.9 matmul -6.0 minver -1.3 nbody +1.1 nettle +0.7 nettle +2.9 nsichn -2.9 picojp -0.8 qrduin +1.2 sglib- +1.0 slre +1.3 st +2.2 statem +6.2 ud -2.1 wikiso -0.3
+     3: corema +2.0 aha-mo -0.4 crc32 +4.8 cubic +2.9 edn +2.3 huffbe +9.7 matmul +0.2 minver +5.1 nbody +5.3 nettle +2.7 nettle +4.2 nsichn +3.1 picojp -0.3 qrduin +4.1 sglib- +6.3 slre +7.7 st +5.4 statem +7.3 ud +5.5 wikiso +3.1
+     4: corema +0.7 aha-mo -4.9 crc32 +4.7 cubic +3.6 edn +1.9 huffbe +9.2 matmul +0.1 minver +2.7 nbody +3.5 nettle +1.0 nettle +3.1 nsichn +0.6 picojp +0.7 qrduin +4.8 sglib- +6.2 slre +7.7 st +7.8 statem +7.7 ud +1.8 wikiso +2.8
+    4c: corema -3.4 aha-mo -7.2 crc32 -4.7 cubic -1.2 edn -1.6 huffbe +0.2 matmul -2.3 minver -6.7 nbody -0.5 nettle -1.6 nettle +0.8 nsichn +0.3 picojp -2.0 qrduin -0.6 sglib- -0.4 slre -2.9 st -1.7 statem -1.0 ud -0.5 wikiso -0.7
+     5: corema -4.7 aha-mo -5.8 crc32 -0.9 cubic +0.5 edn -3.1 huffbe +1.6 matmul +2.9 minver -1.8 nbody +2.7 nettle -1.3 nettle +3.3 nsichn -2.8 picojp +1.0 qrduin +2.0 sglib- +0.4 slre +1.5 st +0.9 statem +2.8 ud +1.7 wikiso -0.4
+predicted, all 20 against today: 3 +0.91 %, 4 +0.00 %, 6 +0.00 %; 6 - 4 +0.00, 6 - 3 -0.91, 4 - 3 -0.91 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.91; forwardings +0.00 +0.00 +0.00
+
+== g
+weights (cycles per count): generated 0.2915
+in-sample: per-benchmark error RMS 4.27 points, mean |error| 2.97
+held-out variant: per-benchmark error RMS 4.76 points, mean |error| 3.31; sign right on 73 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 4.35 points, mean |error| 2.99; sign right on 73 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -2.99 |  -2.23
+    1b:  +0.47 |  +0.00 |  +0.00
+     2:  -6.74 |  -8.35 | -11.15
+     3:  -3.08 |  +1.03 |  +1.06
+     4:  -3.28 |  +0.00 |  +0.00
+    4c:  -0.05 |  -2.13 |  -2.24
+     5:  +2.12 |  +2.44 |  +2.46
+held-out rank: 2 < 4c < 1b < 4 < today < 3 < 5; pairs in the measured order 14 of 21; 3 against 4: measured +0.20, held out +1.06
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +0.8 aha-mo +26.2 crc32 -0.4 cubic +7.4 edn +1.7 huffbe +0.4 matmul +5.5 minver +2.9 nbody +7.1 nettle +0.1 nettle +10.7 nsichn +14.5 picojp +2.4 qrduin -0.3 sglib- +2.3 slre +1.2 st +6.9 statem +2.3 ud +0.0 wikiso +4.8
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.2 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.3 nbody +0.6 nettle -0.9 nettle +1.9 nsichn +0.7 picojp -2.9 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -9.3 aha-mo -12.8 crc32 -6.3 cubic -1.8 edn -5.4 huffbe -2.1 matmul -9.1 minver -5.6 nbody -3.0 nettle -0.3 nettle +0.9 nsichn -8.1 picojp -3.1 qrduin -2.4 sglib- -4.4 slre -4.1 st -1.2 statem +1.6 ud -6.5 wikiso -3.2
+     3: corema +2.3 aha-mo +0.0 crc32 +4.8 cubic +3.0 edn +2.4 huffbe +9.8 matmul +0.2 minver +5.2 nbody +5.4 nettle +2.9 nettle +4.7 nsichn +3.1 picojp +0.2 qrduin +4.1 sglib- +6.3 slre +7.9 st +5.4 statem +7.4 ud +6.1 wikiso +3.1
+     4: corema +0.7 aha-mo -4.9 crc32 +4.7 cubic +3.6 edn +1.9 huffbe +9.2 matmul +0.1 minver +2.7 nbody +3.5 nettle +1.0 nettle +3.1 nsichn +0.6 picojp +0.7 qrduin +4.8 sglib- +6.2 slre +7.7 st +7.8 statem +7.7 ud +1.8 wikiso +2.8
+    4c: corema -3.5 aha-mo -8.0 crc32 -4.7 cubic -1.8 edn -1.8 huffbe +0.1 matmul -2.7 minver -7.4 nbody -1.1 nettle -2.5 nettle +0.1 nsichn +0.3 picojp -2.2 qrduin -1.0 sglib- -0.6 slre -3.0 st -2.3 statem -1.1 ud -0.7 wikiso -0.9
+     5: corema -4.4 aha-mo -5.5 crc32 -0.4 cubic +0.8 edn -2.8 huffbe +2.1 matmul +3.3 minver -1.5 nbody +2.9 nettle -1.3 nettle +3.5 nsichn -2.6 picojp +1.2 qrduin +2.2 sglib- +0.7 slre +1.8 st +1.1 statem +3.3 ud +2.0 wikiso -0.2
+predicted, all 20 against today: 3 +1.03 %, 4 +0.00 %, 6 +0.00 %; 6 - 4 +0.00, 6 - 3 -1.03, 4 - 3 -1.03 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +1.03
+
+== g i1
+weights (cycles per count): generated 0.2766, i1 1.63
+in-sample: per-benchmark error RMS 3.96 points, mean |error| 2.74
+held-out variant: per-benchmark error RMS 4.48 points, mean |error| 3.14; sign right on 69 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 4.08 points, mean |error| 2.80; sign right on 69 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -5.02 |  -3.22
+    1b:  +0.47 |  -0.02 |  -0.02
+     2:  -6.74 |  -8.13 | -10.47
+     3:  -3.08 |  +0.99 |  +1.03
+     4:  -3.28 |  +0.09 |  +0.09
+    4c:  -0.05 |  -2.21 |  -2.33
+     5:  +2.12 |  +2.78 |  +2.82
+held-out rank: 2 < 4c < 1b < today < 4 < 3 < 5; pairs in the measured order 14 of 21; 3 against 4: measured +0.20, held out +0.94
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +0.8 aha-mo +26.5 crc32 -0.3 cubic +6.0 edn +1.8 huffbe +0.3 matmul +5.5 minver +1.9 nbody +5.3 nettle -0.1 nettle +5.1 nsichn +8.8 picojp +1.7 qrduin -0.3 sglib- +2.1 slre +0.7 st +6.9 statem +1.7 ud +0.0 wikiso +4.7
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.1 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.7 nbody +0.8 nettle -0.9 nettle +2.2 nsichn +0.5 picojp -2.8 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -8.6 aha-mo -11.9 crc32 -5.5 cubic -2.2 edn -4.8 huffbe -1.0 matmul -8.4 minver -4.9 nbody -2.5 nettle -0.1 nettle +1.2 nsichn -6.9 picojp -2.8 qrduin -1.6 sglib- -3.2 slre -3.4 st -0.5 statem +2.6 ud -5.4 wikiso -2.6
+     3: corema +2.1 aha-mo -0.1 crc32 +4.8 cubic +3.0 edn +2.4 huffbe +9.8 matmul +0.2 minver +4.8 nbody +5.3 nettle +2.9 nettle +5.6 nsichn +2.8 picojp +0.4 qrduin +4.1 sglib- +6.3 slre +7.5 st +5.4 statem +7.3 ud +5.9 wikiso +3.1
+     4: corema +0.6 aha-mo -4.9 crc32 +4.7 cubic +3.6 edn +2.0 huffbe +9.2 matmul +0.1 minver +3.2 nbody +4.2 nettle +1.1 nettle +4.7 nsichn +0.6 picojp +0.4 qrduin +4.8 sglib- +6.2 slre +7.4 st +7.8 statem +7.7 ud +1.8 wikiso +2.8
+    4c: corema -3.3 aha-mo -7.8 crc32 -4.7 cubic -1.9 edn -1.7 huffbe +0.1 matmul -2.6 minver -6.8 nbody -1.0 nettle -2.3 nettle -3.2 nsichn -0.2 picojp -2.4 qrduin -0.9 sglib- -0.6 slre -3.0 st -2.1 statem -1.0 ud -0.6 wikiso -0.9
+     5: corema -4.5 aha-mo -5.6 crc32 -0.6 cubic +0.9 edn -3.0 huffbe +1.9 matmul +3.2 minver -0.9 nbody +3.5 nettle -1.2 nettle +4.1 nsichn +2.2 picojp +1.6 qrduin +2.2 sglib- +0.6 slre +1.5 st +1.0 statem +3.1 ud +1.8 wikiso -0.3
+predicted, all 20 against today: 3 +0.99 %, 4 +0.09 %, 6 -0.03 %; 6 - 4 -0.11, 6 - 3 -1.02, 4 - 3 -0.90 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.97; i1 -0.03 +0.09 +0.01
+
+== g rmw64
+weights (cycles per count): generated 0.2477, rmw64 0.1474
+in-sample: per-benchmark error RMS 4.01 points, mean |error| 2.61
+held-out variant: per-benchmark error RMS 5.79 points, mean |error| 3.78; sign right on 85 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 4.24 points, mean |error| 2.70; sign right on 85 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -2.53 |  -1.47
+    1b:  +0.47 |  +0.00 |  +0.00
+     2:  -6.74 |  -9.34 | -16.33
+     3:  -3.08 |  -1.37 |  -0.04
+     4:  -3.28 |  -2.24 |  -1.63
+    4c:  -0.05 |  -1.80 |  -1.91
+     5:  +2.12 |  +1.49 |  +1.40
+held-out rank: 2 < 4c < 4 < 3 < 1b < today < 5; pairs in the measured order 18 of 21; 3 against 4: measured +0.20, held out +1.60
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +1.3 aha-mo +30.3 crc32 +1.2 cubic +8.3 edn +2.2 huffbe +0.5 matmul +6.0 minver +3.8 nbody +8.2 nettle +0.5 nettle +10.8 nsichn +14.5 picojp +2.7 qrduin +0.2 sglib- +2.3 slre +1.3 st +8.4 statem +2.3 ud +0.3 wikiso +5.5
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.2 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.3 nbody +0.6 nettle -0.9 nettle +1.9 nsichn +0.7 picojp -2.9 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -14.8 aha-mo -18.4 crc32 -11.2 cubic -6.6 edn -8.9 huffbe -9.3 matmul -13.3 minver -11.6 nbody -8.7 nettle -1.1 nettle -1.5 nsichn -16.1 picojp -5.5 qrduin -7.2 sglib- -12.4 slre -12.1 st -5.8 statem -4.4 ud -12.8 wikiso -6.9
+     3: corema +1.0 aha-mo -1.3 crc32 +3.9 cubic +2.0 edn +1.7 huffbe +8.3 matmul -0.6 minver +3.9 nbody +4.2 nettle +2.6 nettle +4.0 nsichn +1.4 picojp -0.6 qrduin +3.2 sglib- +4.7 slre +6.2 st +4.5 statem +6.2 ud +4.5 wikiso +2.4
+     4: corema -1.1 aha-mo -6.6 crc32 +3.2 cubic +2.1 edn +0.8 huffbe +7.0 matmul -1.2 minver +0.8 nbody +1.7 nettle +0.8 nettle +2.4 nsichn -2.0 picojp +0.0 qrduin +3.3 sglib- +3.6 slre +5.1 st +6.4 statem +5.9 ud -0.2 wikiso +1.6
+    4c: corema -3.4 aha-mo -7.2 crc32 -4.7 cubic -1.2 edn -1.6 huffbe +0.2 matmul -2.3 minver -6.8 nbody -0.5 nettle -1.7 nettle +0.8 nsichn +0.3 picojp -2.0 qrduin -0.6 sglib- -0.4 slre -2.9 st -1.7 statem -1.0 ud -0.5 wikiso -0.7
+     5: corema -5.5 aha-mo -6.6 crc32 -1.2 cubic -0.3 edn -3.3 huffbe +0.7 matmul +2.7 minver -2.7 nbody +1.6 nettle -1.5 nettle +3.1 nsichn -4.3 picojp +0.7 qrduin +1.0 sglib- -1.0 slre -0.0 st +0.1 statem +2.3 ud +0.6 wikiso -1.0
+predicted, all 20 against today: 3 -1.37 %, 4 -2.24 %, 6 -2.24 %; 6 - 4 +0.00, 6 - 3 -0.87, 4 - 3 -0.87 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.87; rmw64 -2.24 -2.24 -2.24
+
+== g near64
+weights (cycles per count): generated 0.2242, near64 0.1527
+in-sample: per-benchmark error RMS 4.03 points, mean |error| 2.69
+held-out variant: per-benchmark error RMS 5.08 points, mean |error| 3.43; sign right on 85 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 4.26 points, mean |error| 2.76; sign right on 85 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -2.43 |  -1.26
+    1b:  +0.47 |  +0.00 |  +0.00
+     2:  -6.74 |  -8.73 | -12.63
+     3:  -3.08 |  -1.32 |  +0.09
+     4:  -3.28 |  -2.32 |  -1.62
+    4c:  -0.05 |  -2.21 |  -2.33
+     5:  +2.12 |  +3.15 |  +3.27
+held-out rank: 2 < 4c < 4 < 1b < today < 3 < 5; pairs in the measured order 16 of 21; 3 against 4: measured +0.20, held out +1.71
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +1.5 aha-mo +31.2 crc32 +2.1 cubic +8.3 edn +2.4 huffbe +0.5 matmul +6.3 minver +4.4 nbody +8.3 nettle +0.6 nettle +10.9 nsichn +14.5 picojp +2.8 qrduin +0.4 sglib- +2.4 slre +1.4 st +8.4 statem +2.3 ud +0.5 wikiso +5.5
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.2 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.3 nbody +0.6 nettle -0.9 nettle +1.9 nsichn +0.7 picojp -2.9 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -11.0 aha-mo -14.5 crc32 -7.6 cubic -3.2 edn -6.3 huffbe -4.3 matmul -10.2 minver -7.4 nbody -4.7 nettle -0.2 nettle +0.4 nsichn -10.8 picojp -3.5 qrduin -3.7 sglib- -6.9 slre -6.6 st -2.4 statem +0.1 ud -8.3 wikiso -4.1
+     3: corema +1.2 aha-mo -1.4 crc32 +3.9 cubic +2.1 edn +1.8 huffbe +8.4 matmul -0.5 minver +4.0 nbody +4.3 nettle +2.7 nettle +4.2 nsichn +1.5 picojp -0.3 qrduin +3.2 sglib- +4.8 slre +6.3 st +4.6 statem +6.3 ud +5.1 wikiso +2.4
+     4: corema -1.1 aha-mo -6.6 crc32 +3.2 cubic +2.1 edn +0.9 huffbe +7.0 matmul -1.2 minver +0.8 nbody +1.7 nettle +0.8 nettle +2.4 nsichn -2.0 picojp +0.0 qrduin +3.3 sglib- +3.6 slre +5.1 st +6.4 statem +5.9 ud -0.2 wikiso +1.7
+    4c: corema -3.5 aha-mo -8.0 crc32 -4.7 cubic -1.9 edn -3.3 huffbe +0.1 matmul -2.2 minver -7.5 nbody -1.2 nettle -2.4 nettle +0.1 nsichn +0.3 picojp -2.5 qrduin -1.5 sglib- -0.8 slre -3.0 st -2.2 statem -1.0 ud -0.5 wikiso -0.8
+     5: corema -3.6 aha-mo -4.6 crc32 +1.0 cubic +1.4 edn -1.8 huffbe +3.4 matmul +4.4 minver -0.6 nbody +3.6 nettle -1.0 nettle +4.3 nsichn -2.0 picojp +1.8 qrduin +2.7 sglib- +1.6 slre +2.5 st +1.7 statem +4.9 ud +2.8 wikiso +0.5
+predicted, all 20 against today: 3 -1.32 %, 4 -2.32 %, 6 -2.32 %; 6 - 4 +0.00, 6 - 3 -1.00, 4 - 3 -1.00 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.79; near64 -2.32 -2.32 -2.11
+
+== g i1 rmw64
+weights (cycles per count): generated 0.2293, i1 1.716, rmw64 0.1567
+in-sample: per-benchmark error RMS 3.64 points, mean |error| 2.35
+held-out variant: per-benchmark error RMS 5.33 points, mean |error| 3.41; sign right on 85 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 3.94 points, mean |error| 2.47; sign right on 84 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -4.64 |  -3.33
+    1b:  +0.47 |  -0.02 |  -0.02
+     2:  -6.74 |  -9.17 | -15.67
+     3:  -3.08 |  -1.56 |  -0.39
+     4:  -3.28 |  -2.29 |  -1.73
+    4c:  -0.05 |  -1.86 |  -1.98
+     5:  +2.12 |  +1.78 |  +1.73
+held-out rank: 2 < 4c < 4 < 3 < 1b < today < 5; pairs in the measured order 18 of 21; 3 against 4: measured +0.20, held out +1.34
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +1.2 aha-mo +31.0 crc32 +1.5 cubic +5.6 edn +2.3 huffbe +0.4 matmul +6.1 minver +2.0 nbody +4.8 nettle +0.0 nettle +0.1 nsichn +3.5 picojp +1.3 qrduin +0.1 sglib- +2.1 slre +0.3 st +8.5 statem +1.1 ud +0.3 wikiso +5.4
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.1 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.7 nbody +0.9 nettle -0.9 nettle +2.3 nsichn +0.5 picojp -2.8 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -14.1 aha-mo -17.5 crc32 -10.4 cubic -7.0 edn -8.3 huffbe -8.2 matmul -12.6 minver -10.9 nbody -8.3 nettle -0.9 nettle -1.1 nsichn -14.9 picojp -5.3 qrduin -6.4 sglib- -11.3 slre -11.4 st -5.0 statem -3.3 ud -11.8 wikiso -6.3
+     3: corema +0.5 aha-mo -1.9 crc32 +3.6 cubic +1.8 edn +1.4 huffbe +7.9 matmul -0.8 minver +3.3 nbody +3.8 nettle +2.6 nettle +4.8 nsichn +0.7 picojp -0.5 qrduin +2.9 sglib- +4.3 slre +5.3 st +4.3 statem +5.8 ud +3.8 wikiso +2.1
+     4: corema -1.4 aha-mo -6.9 crc32 +3.0 cubic +1.9 edn +0.8 huffbe +6.7 matmul -1.4 minver +1.0 nbody +2.2 nettle +0.8 nettle +4.0 nsichn -2.4 picojp -0.4 qrduin +3.1 sglib- +3.3 slre +4.5 st +6.2 statem +5.6 ud -0.5 wikiso +1.5
+    4c: corema -3.2 aha-mo -6.9 crc32 -4.7 cubic -1.3 edn -1.4 huffbe +0.2 matmul -2.1 minver -6.1 nbody -0.5 nettle -1.4 nettle -2.6 nsichn -0.2 picojp -2.2 qrduin -0.5 sglib- -0.3 slre -3.0 st -1.5 statem -0.9 ud -0.5 wikiso -0.7
+     5: corema -5.6 aha-mo -6.7 crc32 -1.4 cubic -0.2 edn -3.6 huffbe +0.5 matmul +2.5 minver -2.2 nbody +2.2 nettle -1.4 nettle +3.7 nsichn +0.5 picojp +1.0 qrduin +0.9 sglib- -1.1 slre -0.3 st -0.0 statem +2.0 ud +0.5 wikiso -1.1
+predicted, all 20 against today: 3 -1.56 %, 4 -2.29 %, 6 -2.41 %; 6 - 4 -0.12, 6 - 3 -0.85, 4 - 3 -0.73 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.81; i1 -0.03 +0.09 +0.02; rmw64 -2.39 -2.39 -2.39
+
+== g i1 ll rmw64
+weights (cycles per count): generated 0.2356, i1 1.718, ll -379.2, rmw64 0.159
+in-sample: per-benchmark error RMS 3.62 points, mean |error| 2.36
+held-out variant: per-benchmark error RMS 5.36 points, mean |error| 3.47; sign right on 87 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 3.99 points, mean |error| 2.51; sign right on 86 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -4.54 |  -3.13
+    1b:  +0.47 |  -0.02 |  -0.02
+     2:  -6.74 |  -9.17 | -15.70
+     3:  -3.08 |  -1.54 |  -0.36
+     4:  -3.28 |  -2.36 |  -1.84
+    4c:  -0.05 |  -1.92 |  -2.05
+     5:  +2.12 |  +1.86 |  +1.81
+held-out rank: 2 < 4c < 4 < 3 < 1b < today < 5; pairs in the measured order 18 of 21; 3 against 4: measured +0.20, held out +1.48
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +7.3 aha-mo +30.5 crc32 +1.3 cubic +6.0 edn +2.3 huffbe +0.5 matmul +6.1 minver +2.0 nbody +4.7 nettle +0.1 nettle +0.3 nsichn +3.5 picojp +1.5 qrduin +0.9 sglib- +2.1 slre +0.3 st +8.4 statem +1.3 ud +0.4 wikiso +5.4
+    1b: corema -1.6 aha-mo -3.5 crc32 -4.6 cubic +0.1 edn -0.1 huffbe +1.9 matmul +0.0 minver -2.7 nbody +0.9 nettle -0.9 nettle +2.3 nsichn +0.4 picojp -2.8 qrduin +0.1 sglib- +0.6 slre +0.1 st +1.4 statem -0.1 ud -1.9 wikiso +0.4
+     2: corema -14.8 aha-mo -17.5 crc32 -10.4 cubic -7.0 edn -8.3 huffbe -8.2 matmul -12.6 minver -10.9 nbody -8.3 nettle -0.9 nettle -1.2 nsichn -15.0 picojp -5.3 qrduin -6.4 sglib- -11.3 slre -11.4 st -5.1 statem -3.3 ud -11.8 wikiso -6.3
+     3: corema +0.5 aha-mo -1.8 crc32 +3.6 cubic +1.8 edn +1.5 huffbe +7.9 matmul -0.8 minver +3.3 nbody +3.8 nettle +2.6 nettle +4.9 nsichn +0.5 picojp -0.3 qrduin +2.9 sglib- +4.3 slre +5.3 st +4.3 statem +5.9 ud +4.0 wikiso +2.2
+     4: corema -1.8 aha-mo -7.0 crc32 +3.0 cubic +1.8 edn +0.8 huffbe +6.6 matmul -1.4 minver +0.9 nbody +2.1 nettle +0.8 nettle +3.9 nsichn -2.6 picojp -0.5 qrduin +2.9 sglib- +3.2 slre +4.4 st +6.2 statem +5.6 ud -0.6 wikiso +1.4
+    4c: corema -3.6 aha-mo -7.0 crc32 -4.6 cubic -1.5 edn -1.4 huffbe +0.2 matmul -2.2 minver -6.2 nbody -0.5 nettle -1.6 nettle -2.8 nsichn -0.3 picojp -2.2 qrduin -0.7 sglib- -0.3 slre -3.0 st -1.6 statem -0.9 ud -0.5 wikiso -0.7
+     5: corema -5.4 aha-mo -6.6 crc32 -1.3 cubic -0.1 edn -3.5 huffbe +0.6 matmul +2.6 minver -2.1 nbody +2.3 nettle -1.4 nettle +3.8 nsichn +0.5 picojp +1.1 qrduin +0.9 sglib- -1.0 slre -0.3 st +0.0 statem +2.2 ud +0.5 wikiso -1.0
+predicted, all 20 against today: 3 -1.54 %, 4 -2.36 %, 6 -2.40 %; 6 - 4 -0.04, 6 - 3 -0.85, 4 - 3 -0.82 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.83; i1 -0.03 +0.09 +0.02; ll +0.05 -0.03 +0.03; rmw64 -2.42 -2.42 -2.42
+
+== g i1 near64
+weights (cycles per count): generated 0.208, i1 1.652, near64 0.1554
+in-sample: per-benchmark error RMS 3.69 points, mean |error| 2.46
+held-out variant: per-benchmark error RMS 4.77 points, mean |error| 3.26; sign right on 84 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 3.98 points, mean |error| 2.58; sign right on 84 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -4.48 |  -2.16
+    1b:  +0.47 |  -0.02 |  -0.02
+     2:  -6.74 |  -8.52 | -11.94
+     3:  -3.08 |  -1.40 |  -0.08
+     4:  -3.28 |  -2.28 |  -1.56
+    4c:  -0.05 |  -2.30 |  -2.43
+     5:  +2.12 |  +3.50 |  +3.66
+held-out rank: 2 < 4c < 4 < 3 < 1b < today < 5; pairs in the measured order 18 of 21; 3 against 4: measured +0.20, held out +1.47
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +1.5 aha-mo +31.4 crc32 +2.2 cubic +7.0 edn +2.4 huffbe +0.5 matmul +6.4 minver +3.5 nbody +6.7 nettle +0.4 nettle +5.8 nsichn +9.3 picojp +2.1 qrduin +0.4 sglib- +2.2 slre +0.9 st +8.4 statem +1.8 ud +0.5 wikiso +5.4
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.1 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.7 nbody +0.8 nettle -0.9 nettle +2.2 nsichn +0.5 picojp -2.8 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -10.3 aha-mo -13.6 crc32 -6.8 cubic -3.6 edn -5.7 huffbe -3.1 matmul -9.5 minver -6.7 nbody -4.2 nettle -0.1 nettle +0.8 nsichn -9.5 picojp -3.2 qrduin -2.9 sglib- -5.8 slre -5.9 st -1.7 statem +1.1 ud -7.3 wikiso -3.5
+     3: corema +1.0 aha-mo -1.7 crc32 +3.8 cubic +2.0 edn +1.6 huffbe +8.2 matmul -0.7 minver +3.5 nbody +4.1 nettle +2.7 nettle +5.1 nsichn +1.1 picojp -0.1 qrduin +3.1 sglib- +4.6 slre +5.7 st +4.5 statem +6.1 ud +4.8 wikiso +2.3
+     4: corema -1.2 aha-mo -6.7 crc32 +3.2 cubic +2.1 edn +0.9 huffbe +6.9 matmul -1.2 minver +1.2 nbody +2.4 nettle +0.9 nettle +4.0 nsichn -2.1 picojp -0.3 qrduin +3.3 sglib- +3.6 slre +4.8 st +6.4 statem +5.8 ud -0.3 wikiso +1.6
+    4c: corema -3.3 aha-mo -7.7 crc32 -4.7 cubic -1.9 edn -3.1 huffbe +0.1 matmul -2.1 minver -6.9 nbody -1.2 nettle -2.2 nettle -3.2 nsichn -0.2 picojp -2.7 qrduin -1.4 sglib- -0.8 slre -3.1 st -2.0 statem -1.0 ud -0.5 wikiso -0.8
+     5: corema -3.6 aha-mo -4.7 crc32 +0.8 cubic +1.5 edn -2.0 huffbe +3.2 matmul +4.3 minver +0.0 nbody +4.2 nettle -0.9 nettle +4.9 nsichn +2.9 picojp +2.2 qrduin +2.6 sglib- +1.5 slre +2.3 st +1.6 statem +4.7 ud +2.7 wikiso +0.4
+predicted, all 20 against today: 3 -1.40 %, 4 -2.28 %, 6 -2.39 %; 6 - 4 -0.11, 6 - 3 -0.99, 4 - 3 -0.88 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.73; i1 -0.03 +0.09 +0.01; near64 -2.37 -2.37 -2.15
+
+== g i1 rmw16
+weights (cycles per count): generated 0.2339, i1 1.759, rmw16 0.2532
+in-sample: per-benchmark error RMS 3.58 points, mean |error| 2.32
+held-out variant: per-benchmark error RMS 5.26 points, mean |error| 3.37; sign right on 82 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 3.87 points, mean |error| 2.45; sign right on 81 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -4.72 |  -4.00
+    1b:  +0.47 |  -0.02 |  -0.03
+     2:  -6.74 |  -9.10 | -15.51
+     3:  -3.08 |  -1.35 |  -0.47
+     4:  -3.28 |  -2.09 |  -1.62
+    4c:  -0.05 |  -1.89 |  -2.01
+     5:  +2.12 |  +1.23 |  +0.98
+held-out rank: 2 < 4c < 4 < 3 < 1b < today < 5; pairs in the measured order 18 of 21; 3 against 4: measured +0.20, held out +1.15
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +1.2 aha-mo +30.9 crc32 +1.3 cubic +4.7 edn +2.2 huffbe +0.4 matmul +6.1 minver +1.5 nbody +3.6 nettle -0.2 nettle -3.4 nsichn +0.0 picojp +0.9 qrduin +0.1 sglib- +2.0 slre -0.1 st +8.4 statem +0.8 ud +0.3 wikiso +5.2
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.1 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.7 nbody +0.9 nettle -0.9 nettle +2.3 nsichn +0.5 picojp -2.8 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -14.1 aha-mo -17.1 crc32 -9.0 cubic -7.4 edn -6.1 huffbe -8.5 matmul -10.1 minver -10.5 nbody -8.8 nettle -1.0 nettle -1.1 nsichn -15.1 picojp -5.0 qrduin -6.6 sglib- -11.6 slre -13.2 st -5.3 statem -5.5 ud -11.5 wikiso -6.0
+     3: corema +0.4 aha-mo -1.9 crc32 +4.1 cubic +1.5 edn +2.2 huffbe +7.5 matmul +0.1 minver +3.3 nbody +3.4 nettle +2.5 nettle +4.7 nsichn +0.4 picojp -0.4 qrduin +2.7 sglib- +3.9 slre +4.3 st +4.0 statem +4.8 ud +3.8 wikiso +2.2
+     4: corema -1.4 aha-mo -6.6 crc32 +3.8 cubic +1.8 edn +1.9 huffbe +6.5 matmul -0.1 minver +1.3 nbody +2.0 nettle +0.8 nettle +4.1 nsichn -2.5 picojp -0.2 qrduin +3.1 sglib- +3.1 slre +3.7 st +6.1 statem +4.6 ud -0.3 wikiso +1.7
+    4c: corema -3.2 aha-mo -7.0 crc32 -4.7 cubic -1.4 edn -1.4 huffbe +0.2 matmul -2.2 minver -6.1 nbody -0.4 nettle -1.5 nettle -2.8 nsichn -0.2 picojp -2.2 qrduin -0.6 sglib- -0.3 slre -3.0 st -1.5 statem -1.0 ud -0.5 wikiso -0.7
+     5: corema -6.4 aha-mo -7.2 crc32 -1.5 cubic -1.0 edn -3.6 huffbe -0.5 matmul +2.4 minver -2.8 nbody +1.3 nettle -1.5 nettle +3.6 nsichn -2.3 picojp +0.7 qrduin +0.2 sglib- -2.6 slre -1.6 st -0.8 statem +1.7 ud -0.2 wikiso -1.7
+predicted, all 20 against today: 3 -1.35 %, 4 -2.09 %, 6 -2.21 %; 6 - 4 -0.12, 6 - 3 -0.87, 4 - 3 -0.75 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.82; i1 -0.03 +0.09 +0.02; rmw16 -2.19 -2.19 -2.19
+
+== g i1 rmw256
+weights (cycles per count): generated 0.2272, i1 1.72, rmw256 0.1544
+in-sample: per-benchmark error RMS 3.62 points, mean |error| 2.32
+held-out variant: per-benchmark error RMS 5.32 points, mean |error| 3.40; sign right on 85 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 3.91 points, mean |error| 2.44; sign right on 84 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -4.63 |  -3.35
+    1b:  +0.47 |  -0.02 |  -0.02
+     2:  -6.74 |  -9.23 | -15.80
+     3:  -3.08 |  -1.70 |  -0.55
+     4:  -3.28 |  -2.42 |  -1.86
+    4c:  -0.05 |  -1.86 |  -1.97
+     5:  +2.12 |  +1.78 |  +1.72
+held-out rank: 2 < 4c < 4 < 3 < 1b < today < 5; pairs in the measured order 18 of 21; 3 against 4: measured +0.20, held out +1.31
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +1.2 aha-mo +31.0 crc32 +1.5 cubic +5.6 edn +2.3 huffbe +0.5 matmul +6.1 minver +2.0 nbody +4.8 nettle +0.1 nettle -0.1 nsichn +3.4 picojp +1.3 qrduin +0.1 sglib- +2.1 slre +0.3 st +8.6 statem +1.1 ud +0.4 wikiso +5.4
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.1 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.7 nbody +0.9 nettle -0.9 nettle +2.3 nsichn +0.5 picojp -2.8 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -14.1 aha-mo -17.4 crc32 -10.3 cubic -7.3 edn -8.2 huffbe -8.0 matmul -12.5 minver -11.0 nbody -8.5 nettle -1.4 nettle -1.5 nsichn -14.7 picojp -5.9 qrduin -6.9 sglib- -11.1 slre -11.5 st -5.5 statem -3.5 ud -11.8 wikiso -6.7
+     3: corema +0.4 aha-mo -2.0 crc32 +3.5 cubic +1.6 edn +1.4 huffbe +7.8 matmul -0.9 minver +3.1 nbody +3.6 nettle +2.3 nettle +4.5 nsichn +0.6 picojp -0.8 qrduin +2.6 sglib- +4.2 slre +5.1 st +4.0 statem +5.7 ud +3.7 wikiso +1.9
+     4: corema -1.5 aha-mo -6.9 crc32 +3.0 cubic +1.7 edn +0.8 huffbe +6.7 matmul -1.4 minver +0.9 nbody +2.0 nettle +0.6 nettle +3.8 nsichn -2.4 picojp -0.7 qrduin +2.8 sglib- +3.3 slre +4.4 st +5.9 statem +5.5 ud -0.6 wikiso +1.3
+    4c: corema -3.2 aha-mo -6.9 crc32 -4.7 cubic -1.3 edn -1.4 huffbe +0.2 matmul -2.1 minver -6.1 nbody -0.4 nettle -1.4 nettle -2.6 nsichn -0.2 picojp -2.1 qrduin -0.5 sglib- -0.3 slre -3.0 st -1.5 statem -0.9 ud -0.5 wikiso -0.7
+     5: corema -5.6 aha-mo -6.8 crc32 -1.4 cubic -0.2 edn -3.6 huffbe +0.5 matmul +2.5 minver -2.2 nbody +2.2 nettle -1.4 nettle +3.7 nsichn +0.6 picojp +1.0 qrduin +1.0 sglib- -1.1 slre -0.3 st -0.1 statem +2.0 ud +0.5 wikiso -1.1
+predicted, all 20 against today: 3 -1.70 %, 4 -2.42 %, 6 -2.54 %; 6 - 4 -0.12, 6 - 3 -0.84, 4 - 3 -0.72 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.80; i1 -0.03 +0.09 +0.02; rmw256 -2.51 -2.51 -2.51
+
+== g st i1
+weights (cycles per count): generated 0.1783, stores 0.2177, i1 1.729
+in-sample: per-benchmark error RMS 3.31 points, mean |error| 2.22
+held-out variant: per-benchmark error RMS 4.26 points, mean |error| 2.83; sign right on 85 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 3.46 points, mean |error| 2.31; sign right on 85 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -4.92 |  -3.81
+    1b:  +0.47 |  -0.02 |  -0.02
+     2:  -6.74 |  -8.87 | -13.06
+     3:  -3.08 |  -2.65 |  -2.29
+     4:  -3.28 |  -3.45 |  -3.55
+    4c:  -0.05 |  -2.25 |  -2.38
+     5:  +2.12 |  +1.12 |  +0.93
+held-out rank: 2 < 4 < 4c < 3 < 1b < today < 5; pairs in the measured order 19 of 21; 3 against 4: measured +0.20, held out +1.26
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +0.9 aha-mo +23.5 crc32 +1.7 cubic +5.2 edn +2.3 huffbe +0.5 matmul +6.2 minver +1.9 nbody +4.4 nettle +0.1 nettle +0.6 nsichn +4.3 picojp +1.4 qrduin +0.1 sglib- +2.1 slre +0.4 st +7.4 statem +1.2 ud +0.4 wikiso +5.0
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.1 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.7 nbody +0.9 nettle -0.9 nettle +2.3 nsichn +0.5 picojp -2.8 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -11.3 aha-mo -14.5 crc32 -7.5 cubic -4.8 edn -6.3 huffbe -4.3 matmul -10.2 minver -7.9 nbody -5.6 nettle -0.7 nettle +0.0 nsichn -10.9 picojp -4.3 qrduin -4.3 sglib- -7.2 slre -7.5 st -3.0 statem -0.1 ud -8.6 wikiso -4.5
+     3: corema -1.3 aha-mo -4.4 crc32 +2.0 cubic -0.1 edn +0.2 huffbe +5.5 matmul -2.2 minver +1.1 nbody +1.6 nettle +2.0 nettle +3.7 nsichn -2.0 picojp -1.4 qrduin +0.9 sglib- +1.6 slre +2.4 st +2.3 statem +3.8 ud +1.6 wikiso +0.5
+     4: corema -3.2 aha-mo -8.6 crc32 +1.6 cubic +0.1 edn -0.3 huffbe +4.5 matmul -2.6 minver -1.0 nbody +0.1 nettle +0.1 nettle +3.0 nsichn -4.9 picojp -1.7 qrduin +1.1 sglib- +0.8 slre +1.8 st +4.3 statem +3.6 ud -2.6 wikiso -0.0
+    4c: corema -3.3 aha-mo -7.7 crc32 -4.7 cubic -1.8 edn -3.1 huffbe +0.1 matmul -1.8 minver -6.7 nbody -1.0 nettle -2.4 nettle -3.1 nsichn -0.2 picojp -2.5 qrduin -1.3 sglib- -0.6 slre -3.0 st -2.1 statem -1.1 ud -0.7 wikiso -0.8
+     5: corema -6.4 aha-mo -7.6 crc32 -2.3 cubic -1.0 edn -4.2 huffbe -0.6 matmul +1.8 minver -3.1 nbody +1.4 nettle -1.6 nettle +3.2 nsichn -0.5 picojp +0.5 qrduin +0.3 sglib- -2.2 slre -1.4 st -0.8 statem +1.0 ud -0.5 wikiso -1.8
+predicted, all 20 against today: 3 -2.65 %, 4 -3.45 %, 6 -3.57 %; 6 - 4 -0.12, 6 - 3 -0.93, 4 - 3 -0.81 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.63; stores -3.55 -3.55 -3.29; i1 -0.03 +0.09 +0.02
+
+== g st i1 rmw64
+weights (cycles per count): generated 0.1279, stores 0.6131, i1 1.675, rmw64 -0.4248
+in-sample: per-benchmark error RMS 2.98 points, mean |error| 2.20
+held-out variant: per-benchmark error RMS 4.35 points, mean |error| 2.79; sign right on 82 of 103 beyond 1 %
+held-out benchmark: per-benchmark error RMS 3.53 points, mean |error| 2.40; sign right on 84 of 103 beyond 1 %
+all 20, % (measured | in-sample | held-out variant):
+   all:  -7.75 |  -5.78 |  -3.36
+    1b:  +0.47 |  -0.02 |  -0.02
+     2:  -6.74 |  -7.40 | -10.09
+     3:  -3.08 |  -2.34 |  -1.68
+     4:  -3.28 |  -3.43 |  -3.45
+    4c:  -0.05 |  -3.27 |  -3.90
+     5:  +2.12 |  +0.80 |  +0.54
+held-out rank: 2 < 4c < 4 < 3 < 1b < today < 5; pairs in the measured order 18 of 21; 3 against 4: measured +0.20, held out +1.78
+per benchmark, held-out variant, error in points (predicted - measured):
+   all: corema +1.2 aha-mo +30.7 crc32 +1.5 cubic +5.6 edn +2.3 huffbe +0.5 matmul +6.1 minver +2.0 nbody +4.8 nettle +0.0 nettle +0.1 nsichn +3.5 picojp +1.3 qrduin +0.1 sglib- +2.1 slre +0.3 st +8.5 statem +1.2 ud +0.4 wikiso +5.4
+    1b: corema -1.7 aha-mo -3.5 crc32 -4.6 cubic +0.1 edn -0.1 huffbe +1.9 matmul -0.0 minver -2.7 nbody +0.9 nettle -0.9 nettle +2.2 nsichn +0.5 picojp -2.8 qrduin +0.2 sglib- +0.6 slre +0.1 st +1.3 statem -0.2 ud -1.9 wikiso +0.4
+     2: corema -8.1 aha-mo -11.2 crc32 -4.4 cubic -2.2 edn -4.1 huffbe +0.1 matmul -7.5 minver -4.4 nbody -2.4 nettle -0.5 nettle +1.4 nsichn -6.3 picojp -3.1 qrduin -1.7 sglib- -2.5 slre -3.1 st -0.7 statem +3.5 ud -5.0 wikiso -2.5
+     3: corema +0.1 aha-mo -4.1 crc32 +2.7 cubic +0.1 edn +0.8 huffbe +6.6 matmul -1.6 minver +1.6 nbody +2.0 nettle +2.0 nettle +4.3 nsichn -0.8 picojp -0.5 qrduin +0.6 sglib- +2.7 slre +3.5 st +2.0 statem +4.2 ud +3.4 wikiso +0.4
+     4: corema -2.8 aha-mo -8.1 crc32 +2.0 cubic -0.1 edn -0.1 huffbe +5.1 matmul -2.2 minver -0.8 nbody +0.0 nettle -0.7 nettle +2.4 nsichn -4.1 picojp -2.5 qrduin +0.7 sglib- +1.5 slre +2.1 st +3.8 statem +3.6 ud -2.3 wikiso -0.3
+    4c: corema -3.6 aha-mo -11.0 crc32 -4.7 cubic -3.9 edn -8.0 huffbe -0.1 matmul -1.5 minver -9.2 nbody -3.1 nettle -6.1 nettle -5.3 nsichn -0.2 picojp -3.8 qrduin -4.0 sglib- -1.7 slre -3.3 st -4.3 statem -1.5 ud -1.4 wikiso -1.5
+     5: corema -6.8 aha-mo -8.1 crc32 -3.1 cubic -1.2 edn -4.7 huffbe -1.3 matmul +1.1 minver -3.5 nbody +1.1 nettle -1.8 nettle +2.7 nsichn -0.8 picojp +0.2 qrduin +0.3 sglib- -2.5 slre -1.7 st -1.2 statem +0.1 ud -0.8 wikiso -2.1
+predicted, all 20 against today: 3 -2.34 %, 4 -3.43 %, 6 -3.55 %; 6 - 4 -0.12, 6 - 3 -1.21, 4 - 3 -1.10 points
+  per term, all 20, % (6, 4, 3): generated +0.00 +0.00 +0.45; stores -9.99 -9.99 -9.27; i1 -0.03 +0.09 +0.02; rmw64 +6.47 +6.47 +6.47
