@@ -2,8 +2,8 @@
 
 Status: draft for the design read. Milestone: [memory-access](README.md). Concept: [concept.md](concept.md). The
 peripherals' behavior: [bench-board.md](bench-board.md#in-the-memory-access-milestone). The spike this note takes its
-mechanisms from: [spikes/bench-peripherals.md](spikes/bench-peripherals.md). Feature 6b
-([milestone](README.md#features)) builds the same peripherals in sim on top of this feature.
+mechanisms from: [spikes/bench-peripherals.md](spikes/bench-peripherals.md). Feature 6b,
+[bench-peripherals.md](bench-peripherals.md), builds the same peripherals in sim on top of this feature.
 
 Oracle tests: none before this feature. The expected lines it adds to `bench/firmware/membench/expected.txt`, the
 checksums QEMU, Renode, and Unicorn agree on, are feature 6b's oracle.
