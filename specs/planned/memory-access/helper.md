@@ -36,7 +36,7 @@ None. The peripheral API of feature 3 stays word for word; what changes is crate
 - `Soc::read(&mut self, pieces: Pieces, at: Instant) -> Result<u32, Fault>` and `Soc::write(&mut self, pieces:
   Pieces, value: u32, at: Instant) -> Result<(), Fault>` in place of today's, which take an `Align` (memory.rs:734-786).
 - `Translate::align(addr: u32, width: Width, align: Align) -> Pieces`, an associated function: the core's alignment
-  ([Question 1](#questions-for-the-human)). `Armv8m` implements it with the default memory map.
+  ([Question 1](#decisions)). `Armv8m` implements it with the default memory map.
 - `BlockOut::read(width, align, fault)` and `BlockOut::write(width, align, fault)` in place of `slow_load` and
   `slow_store` (block.rs:728-739); `Layout.access`, the helper's address, in place of `slow_load`, `slow_store`, and
   `regions` (block.rs:442-449).
@@ -139,7 +139,7 @@ None. The peripheral API of feature 3 stays word for word; what changes is crate
   `inline` field (isa/main.rs:391-426, props/main.rs:157-193). The vectors hold no bus fault (their exception outcomes
   are UNALIGNED, UNDEFINSTR, NOCP, stack overflow, SVC, BKPT, and a forced HardFault), so the route's new order meets
   none of them.
-- Changed expectations of other authors' tests, drafted by the author ([Question 4](#questions-for-the-human)):
+- Changed expectations of other authors' tests, drafted by the author ([Question 4](#decisions)):
   - a halfword store across the RAM's end writes its first byte, then faults (translate/runs/memory.rs:97-109);
   - a translation at an execute-never address faults `ExecuteNever` before the target's `peek`: the cases of
     `exception_for` by address (isa tests/unit/bus.rs:46-56, kinds.rs:155-180) move to the fetch;
@@ -217,7 +217,7 @@ no benchmark test took over 0.42 s natively. The speed check's line names every 
 ## Risks
 - Speed: the table above. The milestone stays on its branch until the fast path is built (concept, "Decisions").
 - A `dyn` call and a function pointer per access, on every access: the hot-path rule's exception (coding guidelines,
-  "Hot path"), which feature 3 left to this measurement ([Question 2](#questions-for-the-human)).
+  "Hot path"), which feature 3 left to this measurement ([Question 2](#decisions)).
 - The new order of an unaligned access's pieces follows the pseudocode; QEMU, the vectors' second oracle, checks the
   whole access before it writes any byte, so a future vector of a store across a window's end is a disagreement for
   the hardware-capture queue. None exists today.
