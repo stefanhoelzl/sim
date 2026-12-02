@@ -1,6 +1,6 @@
 # Feature 3: the minimal encodings on dynamic registers
 
-Status: draft, the design read's ten findings folded in; three questions wait for the human. Milestone:
+Status: agreed by the human (2026-12-02), the design read's ten findings folded in, its questions decided. Milestone:
 [lean-code](README.md). After features 1, 4, and 6 (the human, 2026-12-02: a feature of this milestone, not a backlog
 item).
 
@@ -24,7 +24,7 @@ holding at least 80 % of the executed redundant bytes, into this note (in place 
 the count into spikes/encodings/, before the tests commit.
 
 ## How
-- **One encoder, called by the emitter helpers** (question 1): a module of `sim` (`__private::enc`, a crate interface)
+- **One encoder, called by the emitter helpers** (decision 1): a module of `sim` (`__private::enc`, a crate interface)
   writes the listed forms on dynamic registers: REX only where a register needs it (r8 to r15; spl, bpl, sil, dil as a
   byte; W), the `66` prefix before REX; SIB only for an rsp or r12 base or an index; mod 00 unless the base's low bits are
   101 (rbp, r13). The emitter helpers that write most of the counted forms call it (`Emitter::address`, `read_into`,
@@ -37,7 +37,7 @@ the count into spikes/encodings/, before the tests commit.
   index, Intel SDM vol. 2A, table 2-5); rsp is `BlockOut::CONTEXT` since feature 4.
 - **Feature 1's hand encoders move onto it and are deleted:** `FlagScope::cmp` (emitter.rs), `with_imm!` (emit.rs), and
   `BlockOut::change_budget`'s bytes (block.rs).
-- **The boundary store's room** (question 3): it reserves one boundary per 64 bytes of arena (boundaries.rs:11), and
+- **The boundary store's room** (decision 3): it reserves one boundary per 64 bytes of arena (boundaries.rs:11), and
   nettle-sha256 is at 64.5; shorter code makes the store fill before the arena and flush. The author derives the reserve
   from the measured bytes per boundary after this feature with a margin, reports its memory, and fixes the stale "about
   140" comment (boundaries.rs:10); `the_smallest_blocks_take_at_least_64_bytes` keeps guarding `SMALLEST_BLOCK`.
@@ -65,12 +65,12 @@ None; the encoder and the boundary reserve are crate interfaces.
 - The gain is code size alone; where the code fits the instruction cache it is about nothing, so the A/B, not
   `./x bench`, decides.
 
-## Questions for the human
+## Decisions (the human, 2026-12-02)
 1. The mechanism: the encoder called by the emitter helpers, the macros unchanged. The other one the read checked,
    `x86!`, `asm!`, and `x64!` routing the forms to the encoder, changes the macros' interface and the flag check's reach
-   (`asm!` and `x64!` write flag-changing code outside a flag scope today), an architecture choice; proposal: the helpers.
-2. The list of forms comes from the count, after the human agrees this note; proposal: the author writes it into the note
+   (`asm!` and `x64!` write flag-changing code outside a flag scope today), an architecture choice: the helpers.
+2. The list of forms comes from the count, after the human agrees this note: the author writes it into the note
    with the count, the lead checks it against the 80 % bar, and no second read follows (the process has none), the diff
    read checks the list.
-3. The boundary reserve: proposal: derived from the measure with a margin in this feature, its memory reported; if it
+3. The boundary reserve: derived from the measure with a margin in this feature, its memory reported; if it
    needs more than twice today's memory for the records, the author stops and the human decides.
