@@ -22,10 +22,11 @@ The save and the restore sit inside the scope itself, in `clobbers_flags` and `c
 gives CF = C, `inverted` false. The tracker sees C in `Host` after the scope: no new place, no change at a boundary, at a
 stop, or at a resume, and nothing held across instructions. Where no scratch is free, or N, Z, or V are kept too, the
 scope stores as today.
-- Which scratch is free: the scope's body names the registers it writes; the save takes one it doesn't. Bodies that use
-  eax, ecx, and edx by name (emit.rs:251-267, multiply.rs:296-311, the divides, the shifts by a register) take none.
-  The rule "the body writes no register outside those it names" gets a type (the scope's register set as its argument)
-  or an entry under the invariants not enforced by types.
+- Which scratch is free: one of rax, rcx, and rdx that the instruction hasn't taken when the scope begins; a body writes
+  only the scratch registers it has taken, an entry under the invariants not enforced by types
+  (`scope-writes-taken-scratch`, translator.md). The divides take all three and store as today; a shift by a register,
+  whose body names eax and ecx, saves in dl. As built; the agreed text said the body names its registers and the shifts
+  take none (the diff read).
 - Other EFLAGS clobbers that aren't scopes (`if_zero`, emitter.rs:599; the SP write, emitter.rs:449; `jump_unless`'s word
   path, flags.rs:467) store as today.
 - **Only C**, since the motivating case is an `adc` after a logic or move instruction; `lahf` and `sahf` (CF, ZF, SF) were
