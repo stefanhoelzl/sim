@@ -29,6 +29,11 @@ evidence behind it is in [the facts about the process](facts.md).
    same commit: no compatibility layer, no second mechanism kept beside the new one, nothing carried for a later
    feature to delete. Only the milestone's end has to match the milestone's design; the features between may take
    shortcuts toward it.
+8. **Parallel where independent.** What doesn't depend on unfinished work runs at once: the design notes, spikes,
+   firmware, and competitor work of later features while a feature's code is built, and the code of features that
+   don't build on each other. A feature's code waits only for the code it builds on. Each author works in its own
+   worktree; the lead squashes the features onto the milestone branch in order, and a conflict means a rebase and
+   `./x gate` again.
 
 ## Concepts
 - **Feature:** one framework step or one peripheral, built by one author, one commit; the simplest form that reaches
@@ -44,14 +49,15 @@ evidence behind it is in [the facts about the process](facts.md).
 ## Roles
 | Role | Does |
 |---|---|
-| human | agrees each design note's public API and architecture choices; decides second workspaces; approves each merge into `main` |
+| human | agrees each design note's public API and architecture choices; decides separate CodeHydra workspaces; approves each merge into `main` |
 | lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes, merges into `main` on the human's approval |
 | author | one agent per feature, fresh context, in its own worktree: a spike where needed, the tests, the code |
 | reviewer | read-only and fresh: the milestone read, the design read, and the diff read (`.claude/agents/reviewer.md`) |
 | extractors (two, blind) and reconciler | a peripheral's requirement spec and its requirement tests (`.claude/agents/`) |
 
 A brief states the goal, the files, the tests, the boundaries, and the output format. An author may start research
-agents, never a second author. Independent features run in separate CodeHydra workspaces, which the human creates.
+agents, never a second author. The lead runs independent work in parallel (principle 8): authors in their own git
+worktrees, from the milestone branch; a separate CodeHydra workspace is the human's choice.
 
 ## A feature
 1. **Design note:** the goal; the public API; the tests that decide "done"; the risks, each assumption at its
