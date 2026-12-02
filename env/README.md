@@ -52,8 +52,6 @@ Pinned in the image:
 - Arm GNU toolchain;
 - Zephyr SDK, west, and twister;
 - CMSIS-Toolbox;
-- Unicorn, the source of the crate `unicorn-engine` pinned in `env/versions.toml`;
-- Playwright and Chromium;
 - valgrind, for callgrind in container runs;
 - picotool, for flashing the driver-module firmware through its reset interface.
 
