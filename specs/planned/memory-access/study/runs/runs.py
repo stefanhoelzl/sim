@@ -3,7 +3,8 @@ arm-none-eabi-gcc, runs it on QEMU's mps2-an505 with the spike's plugin (../../s
 counts. Runs natively, with the QEMU and the Arm GNU toolchain that `./x tools` installs and the host's gcc and glib:
 
   uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py plugins
-  uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all [PROGRAM...] [--opt Os|O2|Os-newlib]
+  uv run --no-project --with jinja2==3.1.6 python -I specs/planned/memory-access/study/runs/runs.py all [PROGRAM...] \
+      [--opt Os|O2|Os-newlib]
 
 `plugins` builds access-counts.so and, from mem.c extracted beside it (README.md), QEMU's libmem.so. `all` builds
 each program, runs its windows twice and compares the outputs, runs the whole run with both plugins and compares the

@@ -8,7 +8,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential ca-certificates curl git file xz-utils bzip2 unzip pkg-config \
       python3 python3-venv python3-pip python3-dev \
       cmake ninja-build gperf device-tree-compiler ccache dfu-util \
-      flex bison libglib2.0-dev libpixman-1-dev libfdt-dev zlib1g-dev \
       valgrind poppler-utils jq \
     && rm -rf /var/lib/apt/lists/*
 

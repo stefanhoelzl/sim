@@ -28,9 +28,9 @@ mkdir -p target/memory-access-runs
 tar -xJf ~/.cache/sim-dev/dl/qemu-src-11.1.2/qemu-11.1.2.tar.xz -C target/memory-access-runs \
     qemu-11.1.2/tests/tcg/plugins/mem.c
 uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py plugins
-uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all            # -Os, newlib-nano
-uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all --opt O2
-uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all --opt Os-newlib
+uv run --no-project --with jinja2==3.1.6 python -I specs/planned/memory-access/study/runs/runs.py all            # -Os, newlib-nano
+uv run --no-project --with jinja2==3.1.6 python -I specs/planned/memory-access/study/runs/runs.py all --opt O2
+uv run --no-project --with jinja2==3.1.6 python -I specs/planned/memory-access/study/runs/runs.py all --opt Os-newlib
 uv run --no-project python -I specs/planned/memory-access/study/runs/table.py --groups
 ```
 
@@ -80,8 +80,8 @@ The programs:
   The main loop polls the loopback, runs the timeouts, and advances the time by 1 ms. Window: 400 rounds after 20.
 - **nanopb** 0.4.9.3: a telemetry message ([telemetry.proto](nanopb/telemetry.proto): 8 readings, 16 packed
   samples, a name, 32 bytes, about 260 bytes encoded) filled, encoded into a buffer, decoded, and checked. Its
-  descriptors are written by hand in the generator's form, since the container has no `protoc`. Window: 500
-  messages after 10.
+  descriptors are written by hand in the generator's form, since neither the host nor the dev container has
+  `protoc`. Window: 500 messages after 10.
 
 | Program, option | Accesses | SP-relative | Switch code, other | Frames and saves | With stacking, at most |
 |---|---:|---:|---:|---:|---:|
@@ -122,7 +122,8 @@ certificate, and both contexts are set up before the window.
 
 The build:
 - **Driver wrappers.** The pin has no `framework` submodule, so `program.py` renders TF-PSA-Crypto's two
-  driver-wrapper templates with jinja2 in the container, into `target/memory-access-runs/mbedtls-generated/`.
+  driver-wrapper templates with jinja2, into `target/memory-access-runs/mbedtls-generated/`. The host's Python has
+  no jinja2, so run 3's commands add it at the dev image's pin (`--with jinja2==3.1.6`).
 - **Configuration.** [study_crypto_config.h](mbedtls/study_crypto_config.h) and
   [study_tls_config.h](mbedtls/study_tls_config.h). `tf_psa_crypto_config.c` and `mbedtls_config.c` only check a
   configuration against generated lists and aren't compiled.
@@ -150,9 +151,9 @@ groups are by the file that defines each function: A4 `cipher` is `aes.c`, `gcm.
 | handshake `-O2` | 23 219 761 | 82 094 | 185 030 | 13 977 792 | 8 539 684 | 397 387 | 22.0 % |
 | bulk `-O2` | 466 182 | 309 286 | 0 | 0 | 130 542 | 4 444 | 19.3 % |
 
-**[M]** `uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all mbedtls`, and with
-`--opt O2`. Every check held: identical outputs, no site that differs, the whole runs' totals equal `libmem.so`'s
-(26 592 147 and 24 027 791), and the handshake and bulk windows add up to the total. The other groups (TLS, X.509,
+**[M]** `uv run --no-project --with jinja2==3.1.6 python -I specs/planned/memory-access/study/runs/runs.py all
+mbedtls`, and with `--opt O2`. Every check held: identical outputs, no site that differs, the whole runs' totals equal
+`libmem.so`'s (26 592 147 and 24 027 791), and the handshake and bulk windows add up to the total. The other groups (TLS, X.509,
 PSA's core, the program) take 0.1 % or less of the total each.
 
 What the counts show:
