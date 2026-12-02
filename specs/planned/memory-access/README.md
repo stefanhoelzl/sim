@@ -13,11 +13,12 @@ Done when:
 - the core's loads, stores, and fetches go through one path to targets described by constant data;
 - peripherals are written against the agreed public API, to which stages can be added without changing a peripheral;
 - code runs from RAM, and a write into translated code takes effect at the next instruction;
-- one access helper replaces `slow_load` and `slow_store`, and an access carries the exact instant of its instruction;
+- one access helper replaces `slow_load` and `slow_store`, and an access carries the exact world instant at which it
+  reaches its target;
 - the translator holds no code for a particular kind of target;
 - bench peripherals answer accesses from compiled code, and an access to one doesn't end the block;
-- the [workloads](workloads.md) run here and on the competitors, with a recorded baseline;
-- the report of feature 5 is in this directory, the human has decided the fast path, and its features are built; with it
+- the [workloads](workloads.md) run in `./x bench` and in `./x bench-reference` against the competitors;
+- the report of feature 6 is in this directory, the human has decided the fast path, and its features are built; with it
   off every workload gives the same observations;
 - CoreMark and the 19 Embench kernels keep their guest cycles, and the ISA vectors and slicing still pass;
 - `./x gate` passes on the tip.
@@ -36,15 +37,18 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
-| 1 | The plain memory workloads of [workloads.md](workloads.md), on today's translator and the competitors | the workloads' self-checks | not started |
-| 2 | The access path: accesses, alignment, target descriptions, the peripheral API and `ExecutableMemory` (public API), RAM and flash as targets, the one helper with the exact instant; every inline access deleted; `bench/numbers.toml` written anew | the ISA vectors, the benchmarks' and workloads' self-checks, the benchmarks' cycles, slicing | not started |
-| 3 | Code in RAM: RAM as `ExecutableMemory`, the marks, "code changed"; its workloads | RAM-loaded and self-modifying test firmware, at every slicing | not started |
-| 4 | Bench peripherals as targets, their workloads, and their models on the competitors | the workloads' self-checks, slicing | not started |
-| 5 | Measurement of the path on every workload: a report, no product code ([workloads.md](workloads.md#the-report)) | none | not started |
-| 6 and on | The fast path, as the human decides on feature 5's report | as 2 to 4, with the fast path on and off | open |
+| 1 | The plain memory workloads of [workloads.md](workloads.md), in `./x bench` on today's translator and in `./x bench-reference` | the workloads' self-checks | not started |
+| 2 | Models in place of the address space: the public types, `MemoryMapped` and `ExecutableMemory`, RAM and flash as models, the SoC's description and state struct; the ELF loader, the harnesses, and the existing slow paths on them; the translator unchanged | the ISA vectors, the benchmarks' and workloads' self-checks, the benchmarks' cycles, slicing | not started |
+| 3 | The translator on the path: every inline access deleted, the one helper with the instant, the core's alignment and execute-never; `bench/numbers.toml` written anew | as 2 | not started |
+| 4 | Code in RAM: RAM as `ExecutableMemory`, the marks, "code changed"; its workloads | RAM-loaded and self-modifying test firmware, at every slicing | not started |
+| 5 | Bench peripherals as targets, their workloads, and their models on the competitors (a spike first for building the QEMU device) | the workloads' self-checks, slicing | not started |
+| 6 | Measurement of the path on every workload: a report from study code that isn't merged ([workloads.md](workloads.md#the-report)) | none | not started |
+| 7 and on | The fast path, as the human decides on feature 6's report | as 2 to 5, with the fast path on and off | open |
 
-Feature 1 starts after feature 15 of [vectors-and-speed](../vectors-and-speed/README.md), which reworks the bench
-tools. It comes before the access path because only today's translator gives the plain memory workloads a baseline.
+Feature 1 comes before the access path because only today's translator gives the plain memory workloads a baseline;
+features 16 and 17 of [vectors-and-speed](../vectors-and-speed/README.md) don't hold it up. The workloads join
+`./x bench` and `bench/numbers.toml` in the feature that adds them; feature 6 compares with feature 1's numbers through
+`./x bench REF`.
 
 ## Files
 - [concept.md](concept.md): the milestone's concept

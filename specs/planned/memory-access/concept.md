@@ -6,7 +6,7 @@ translator ([handler-tier](../handler-tier/README.md)). What earlier designs pla
 
 ## The concept
 Every memory access takes one path: a master issues it, a route leads it to a target, and the target answers it. RAM,
-flash, and a peripheral are targets of the same interface. The translator knows no region, no memory, and no
+flash, and a peripheral are models of the same interface. The translator knows no region, no memory, and no
 peripheral: for every load and store it emits the address and one call.
 
 ```text
@@ -20,7 +20,7 @@ path is one that any target can use, not a property of RAM and flash, and it cha
 path without it stays as its oracle.
 
 ## The access
-- An access is an address, a width, a direction, and an instant: the cycle of its instruction.
+- An access is an address, a width, a direction, and an instant: the world time at which it reaches its target.
 - The translator reads instructions with `peek` ([Executable memory](#executable-memory)), not with an access: it
   reads when a block is translated, ahead of what the core runs and maybe once, so the read has no instant and no
   effect.
@@ -29,16 +29,33 @@ path without it stays as its oracle.
 - The master, the attributes (privilege, security, memory type), and the kind aren't part of an access, because
   no target reads them; each can become an accessor without a change to a peripheral.
 
+## Time
+The world clock, in ticks of 1 ps, is the one source of time; every other clock is derived from it, the core's cycles
+included.
+- The translated code counts the core's cycles in its budget. A block takes the cycles of its most expensive exit off
+  the budget at its entry ([early-exits.md](../vectors-and-speed/early-exits.md)), so an access's cycle since the run's
+  entry is the budget at entry, less the budget, less a constant of the instruction.
+- The engine keeps the run's entry in the context, as an instant and as the budget at entry. The deadline isn't
+  enough: the engine clamps the budget at entry when the deadline is far (`crates/sim-engine/src/lib.rs:453`).
+- The instant is the run's entry instant plus the cycles since, times the core clock's period: one multiplication for
+  a period of whole ticks (6 250 ticks at 160 MHz). A period that is no whole number of ticks (48 MHz, 120 MHz) waits
+  for backlog `A-clock-definitions`; until then the machine refuses such a core clock.
+- A run split at any boundary gives every access the same instant.
+
 ## Alignment
 A target sees only naturally aligned accesses, whatever the core or the master. How an unaligned access becomes one is
 the core's: conceptually the first stage of the core's route, built as a function on the core's side of the path, which
 another master wouldn't call.
-- The instruction says whether it may access unaligned; if not, the access faults.
+- The instruction says whether it may access unaligned; if not, the access faults. On the M33, `CCR.UNALIGN_TRP` makes
+  unaligned `LDR`, `STR`, and their halfword forms fault too
+  ([instruction set](../../hardware/cortex-m33/ref/instruction-set.md)); the core doesn't model `CCR` today, and the
+  rule takes it in when it does.
 - An unaligned access to Device memory raises UNALIGNED on the M33
   ([instruction set](../../hardware/cortex-m33/ref/instruction-set.md)). Without an MPU, the memory type follows from
   Arm's default memory map, which is fixed.
-- Every other unaligned access is split into naturally aligned ones, the largest pieces in address order, as the M33
-  does on its bus ([timing notes](../../hardware/cortex-m33/ref/timing-notes.md)). Each piece is looked up by itself.
+- Every other unaligned access is split into naturally aligned ones, each looked up by itself. The M33 does it on its
+  bus as "two or more aligned" transfers ([timing notes](../../hardware/cortex-m33/ref/timing-notes.md)); the pieces
+  and their order are to verify.
 - An aligned access pays one test.
 - Execute-never is the core's too: Arm's default memory map marks regions the core doesn't fetch from, which the MPU can
   change later. The translator's read of such a region faults before the lookup.
@@ -46,8 +63,9 @@ another master wouldn't call.
 ## The SoC and its targets
 An SoC is one memory domain, known when the simulator is built: accesses happen only inside it. Boards and
 environments connect inputs and outputs and never enter the access path.
-- Every target is of one type: a description with its window and its two functions. RAM, flash, and a peripheral
-  differ only in the description.
+- RAM, flash, and a peripheral are models; RAM and flash keep no framework data.
+- Every target is of one type: a description with its window and its functions. Models differ only in the
+  description.
 - The descriptions are constant data, which the instances of an SoC share; an instance is the SoC's state struct.
 - The route from an address to a target is a search of the descriptions.
 
@@ -63,6 +81,11 @@ struct Target<S> {                                    // a temporary crate inter
 
 It is as simple as possible: a slice of them, no builder, no macro, no trait. The public API for building machines comes
 later.
+- **Loading and inspecting:** the ELF loader and the harnesses (the bench runner's results, the ISA tests) reach the
+  models through the SoC state struct's fields, with the models' own methods: no access, no master, no time. A
+  debugger's read is a master's read ([Executable memory](#executable-memory)); a harness's is not.
+- `CortexM::new` and `CortexM::address_space` take and give the SoC in place of the `AddressSpace`; they are a crate
+  interface, as temporary as the description.
 
 ## The peripheral API
 What a peripheral is written against is public API ([process](../../process/README.md#public-api)); the human agrees
@@ -85,6 +108,8 @@ impl WriteResponse { pub fn new() -> Self; }          // Copy, Default, private 
 impl BusFault { pub fn new() -> Self; }               // Copy, Default, Error, private fields
 ```
 
+- `Width` and `Instant` are public API through these signatures; `Width` is `#[non_exhaustive]`, so a 64-bit bus fits
+  later.
 - Reads and writes, not loads and stores: a load is an instruction; exception stacking and a DMA read without one.
 - The types are opaque, so each grows without a change to a peripheral: an expiry or a latency on a response, a latency
   on a fault, a property of the access.
@@ -93,7 +118,7 @@ impl BusFault { pub fn new() -> Self; }               // Copy, Default, Error, p
 - Stages aren't built, but fit between the route and a target: a target sees an offset, not an address, can't tell who
   forwarded the access, and gets the instant at which the access reaches it.
 - A peripheral picks the register with a `match` on the offset: about 6 host instructions for a dense one of 20
-  registers (counted in the generated assembly).
+  registers, an estimate from one sample compiled in release.
 
 ## Executable memory
 What can be executed implements a second trait, beside `MemoryMapped`: RAM and flash implement both, a peripheral only
@@ -121,37 +146,52 @@ pub trait ExecutableMemory {
 - One helper replaces `slow_load` and `slow_store`, which call the address space today
   (`crates/sim-engine/src/native.rs:315`, `crates/sim-engine/src/native.rs:329`). It serves every target and every
   fault.
-- The call site passes the address, a store's value, and the access word: width, direction, alignment, and what the
-  helper needs to compute the instant.
+- The call site passes the address, a store's value, and the access word: width, direction, alignment, and the
+  constant of its instant ([Time](#time)).
 - The path without a shortcut stays available: it is the oracle for every fast path.
-- **The instant:** a block takes the cycles of its most expensive exit off the budget at its entry
-  ([early-exits.md](../vectors-and-speed/early-exits.md)), so the instant is a function of the deadline, the budget,
-  and a constant of the instruction. A run split at any boundary gives every access the same instant.
-- The helper is generic over the SoC; the translated code holds only its address.
-- The answer is a value, a fault, or "code changed" ([Code that changes](#code-that-changes)). A fault leaves the
-  state as before the instruction, as today.
+- Only the lookup and the call of a target's function are generic over the SoC; alignment, faults, and "code changed"
+  are in code that isn't, since llvm-cov counts a generic function's best instantiation, not their union
+  (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation"). The translated code holds only the
+  helper's address.
+- The answer to the translated code is a value, a fault, or "code changed" ([Code that changes](#code-that-changes)).
+  A fault leaves the state as before the instruction, as today.
 - The flags and ITSTATE go to their state words before each access, as today.
 
 ## Code that changes
-RAM is executable memory, as flash is. What RAM adds is that a write can change bytes
-that a block was translated from.
-- The framework marks each halfword a block was translated from; data beside the code has no mark.
-- Every write passes the helper, which tests the marks the write covers: a write by the translated code and one
-  by the core in Rust are seen at the same place. A write that leaves the bytes as they were has no effect on code.
+Code runs from any `ExecutableMemory`, RAM included. Which bytes were translated is the framework's knowledge, never a
+model's.
+- The framework marks, per target, each halfword a block was translated from; data beside the code has no mark.
+- A write to a target with translated code, one flag per target, tests the marks the write covers, after the target's
+  write; a write to any other target tests the flag alone. A write by the translated code and one by the core in Rust
+  are seen at the same place. A write that leaves the bytes as they were has no effect on code.
 - A write that changes marked bytes answers "code changed": the block ends after the running instruction, and the engine
   flushes the whole translation cache, with the mechanism of a full arena, before it runs the next one.
 - The next instruction therefore runs the new code. The architecture guarantees that only after DSB and ISB; the
   instruction boundary is the earliest choice, and unlike a block's end it doesn't depend on where runs are sliced.
 - An instruction of several stores (STM, PUSH) finishes all of them and its register writes first.
+- Content a model changes without a write to it (a flash controller programming flash) isn't seen; a way for a model
+  to say so comes with flash programming. In this milestone only RAM's content changes, and only by writes.
+- A fast path later doesn't grant marked ranges, so writes there still reach the test.
 - Invalidating single blocks in place of a flush needs a map from halfwords to blocks and the unlinking of the jumps
   into them; it waits for a workload that shows the need.
 
 ## What it deletes
-The inline RAM and flash accesses with their region checks, the cold path that tries the flash, `RegionLayout`, the
-regions in the context, and `slow_load` and `slow_store`.
+Each with what replaces it:
+
+| Deleted | Replaced by |
+|---|---|
+| the inline RAM and flash accesses, their region checks, and the cold path that tries the flash (`crates/sim-isa-armv8m/src/translate/memory.rs`) | the call of the helper |
+| `slow_load`, `slow_store` | the helper |
+| `RegionLayout`, `Layout.regions`, `BlockOut::regions`, `REGIONS` and the regions' host addresses in the context | nothing: the translator knows no region |
+| the engine's `compiled_for` and its flush on another region layout | nothing |
+| `Context.space` | the SoC behind the helper |
+| `AddressSpace`, `AddressSpaceBuilder`, `HostRegion`, `host_regions` | the SoC's description and state struct, with RAM and flash models |
+| `FaultKind::ReadOnly`, `FaultKind::NotExecutable` | `BusFault` and the core's execute-never check |
+| the `Code` trait | `ExecutableMemory::peek` |
+| the `memory::Access` enum (read-only or read-write) | nothing; its name goes to the public `Access` |
 
 ## The fast path
-Feature 5 measures and proposes no design; the human decides the fast path from its report, and the features from 6 on
+Feature 6 measures and proposes no design; the human decides the fast path from its report, and the features from 7 on
 build it. Ideas for that discussion, none chosen:
 - a target grants direct access to a range: the host memory behind it, read or write, and how long the grant holds (RAM
   without a limit, flash until it is programmed, a status flag until its next change, a FIFO's data register never);
@@ -165,19 +205,20 @@ instructions: each further instruction per access costs about 5 %, an estimate.
 ## Risks
 - Without the fast path the translator is an estimated 2 to 4 times slower, so the milestone stays on its branch until
   the fast path is built.
-- The fast path may not regain today's speed; the human decides on feature 5's numbers.
+- The fast path may not regain today's speed; the human decides on feature 6's numbers.
 
 ## Open
+Each with the feature that settles it.
 - Latency: a block's entry proves that its whole cost fits before the deadline, and a run stops at the exact
   instruction because costs are static. A latency charged at an access breaks both. Nothing delays an access
-  in this milestone.
-- To verify against the Arm manual in feature 2: the default memory map with its execute-never regions, the order of a
-  split's pieces, and what an unaligned store leaves whose second piece faults.
-- Expected, to verify with the MPU: the split comes before the MPU's check, and the Device check after it, since the
-  MPU can change the memory type.
-- The layout of `Access` and the responses: an `Access` of over 16 bytes, or a result of over 16 bytes (a read with a
-  64-bit expiry), passes through memory instead of registers.
-- How a call site encodes the constant of its instant in the access word.
+  in this milestone; the backlog's caches and fetch timing settle it.
+- Against the Arm manual, in feature 3: the default memory map with its Device and execute-never regions, the pieces of
+  a split and their order, and what an unaligned store leaves whose second piece faults.
+- Expected, to verify with the MPU (backlog `A-mpu-enforce`): the split comes before the MPU's check, and the Device
+  check after it, since the MPU can change the memory type.
+- The layout of `Access` and the responses, in feature 2: an `Access` of over 16 bytes, or a result of over 16 bytes
+  (a read with a 64-bit expiry), passes through memory instead of registers.
+- How a call site encodes the constant of its instant in the access word, in feature 3.
 
 ## Decisions
 The human's, each with its reason where one was given.
@@ -193,15 +234,21 @@ The human's, each with its reason where one was given.
   flash; the fast path built on this version is one every peripheral can use.
 - No expiry at the beginning.
 - No stage is implemented; the API for memory-mapped peripherals allows adding stages later.
-- Code runs from RAM, answered by the RAM as a target. A write that changes translated bytes flushes the whole
-  translation cache; the marks are per halfword, in place of the 16-byte granules of [later.md](later.md#decisions).
+- Code runs from RAM. A write that changes translated bytes flushes the whole translation cache; the marks are per
+  halfword, in place of the 16-byte granules of [later.md](later.md#decisions).
+- RAM is a model like any other; the marks of translated code are the framework's. Why: which code is translated is
+  the framework's knowledge, not a model's.
 - A target sees only aligned accesses; the rule is the core's, built as a function and conceptually its first stage.
 - The peripheral API of this file is agreed: reads and writes, not loads and stores. Why: a load is an instruction;
   buses, reference manuals, and other simulators' peripherals say read and write.
 - What can be executed implements `ExecutableMemory` with `peek`, in place of an executable flag. Why: the translator's
   read is content, not a fetch; fetches can be treated and optimized apart.
-- Feature 5 is measurement only; the fast path is discussed on its results.
+- An access's instant is world time; the world clock is the source of every other clock, the core's included.
+- `Width` is `#[non_exhaustive]`; `CortexM::new` and `CortexM::address_space` are a crate interface.
+- Feature 6 is measurement only, with study code that isn't merged; the fast path is discussed on its results. A
+  profiling mode that keeps such counts is backlog `B-profiling-mode`.
 - 2 % of today's speed is a target for the fast path, not a condition. Why: an address known only at run time needs a
   check on every access.
 - The milestone stays on its branch until the fast path is built.
-- The memory workloads ([workloads.md](workloads.md)) also run on the competitors; QEMU gets a GPL device for them.
+- The memory workloads ([workloads.md](workloads.md)) also run on the competitors, compared only by
+  `./x bench-reference`; QEMU gets a GPL device for them.

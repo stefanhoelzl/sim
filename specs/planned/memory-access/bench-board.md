@@ -2,8 +2,18 @@
 
 Status: planning. The behavior here is independent of any model API. Spikes are
 throwaway, so each spike builds these peripherals in the form of the mechanism it measures; the firmware, the
-runner, and this behavior are what stays. The final models are built in the first feature. The patterns come from
-../benchmarks.md.
+runner, and this behavior are what stays. The patterns come from ../benchmarks.md.
+
+## In the memory-access milestone
+Feature 5 of the [memory-access milestone](README.md) builds the models without interrupts, DMA, caches, or the MPU,
+for its [workloads](workloads.md): `BenchMarker`, `BenchFlag`, `BenchCounter`, `BenchFifo` without its wires, and two
+instances of `BenchPort`.
+- `PCLK` is fixed at 80 MHz, the reset value of `BenchClock.SEL`; `BenchClock` isn't built.
+- `BenchFifo` gets bit 4 `READY` of `CTRL`: while set, `RX` always has the next item of the counting sequence and
+  `STATUS.NE` reads 1, with no time involved.
+- The second `BenchPort` is at `0x4000_D000`.
+- The addresses are the platform layer's (`bench_plat.h`); a competitor's board places the peripherals where it has
+  room, since QEMU's `mps2-an505` has its own peripherals at `0x4000_0000`.
 
 ## 1. The board
 A Cortex-M33 core (the same core model as the STM32U585, with its NVIC, SysTick, MPU, and DWT), memories, and the
@@ -68,7 +78,7 @@ Interrupt line: `WRAP`, when `CTRL` bit 1 `IE` is set.
 ### `BenchFifo` (0x4000_3000), patterns D, J, H (ring), W (wire)
 | Offset | Register | Access | Behavior |
 |---|---|---|---|
-| 0x00 | `CTRL` | read/write | bit 0 `SRC`: the internal source produces one item per `PERIOD` `PCLK` cycles; bit 1 `IE`; bit 2 `DMAEN`: a DMA request while not empty; bit 3 `WIRE`: items come from the input wire instead of the source |
+| 0x00 | `CTRL` | read/write | bit 0 `SRC`: the internal source produces one item per `PERIOD` `PCLK` cycles; bit 1 `IE`; bit 2 `DMAEN`: a DMA request while not empty; bit 3 `WIRE`: items come from the input wire instead of the source; bit 4 `READY`: `RX` always has the next item of the counting sequence |
 | 0x04 | `PERIOD` | read/write | the source's period in `PCLK` cycles |
 | 0x08 | `RX` | read, acts | pops the oldest item; reads 0 when empty |
 | 0x0C | `STATUS` | read | bit 0 `NE` (not empty); bit 1 `OVR`, W1C, set when an item arrives at a full FIFO; bits 8-11 the level |

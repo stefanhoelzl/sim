@@ -46,6 +46,7 @@ when the human moves it under a goal milestone.
 
 ## Topic: speed-ideas
 Speed ideas no milestone has planned; each is measured when a milestone needs it.
+- `B-profiling-mode` (hold: concept): a profiling mode that counts what callgrind can't attribute: per access site its targets and how often they switch, accesses per target and register, the helper's cost split into its parts; the memory-access milestone's measurement feature gets these numbers from unmerged study code until then (human 2026-12-02)
 
 - `B-busy-poll` (hold: concept): busy-poll detection that skips idle polling loops; a poll loop that re-reads an unchanged field jumps to the instant the field changes (P1: about 2 400 reads per character); the optimization rule of [principles](../architecture/principles.md#decisions) rules how it may come (merges A-poll-fast-forward, from reactive-state)
 - `B-code-cache` (hold: concept): a persistent translated-code cache across runs
