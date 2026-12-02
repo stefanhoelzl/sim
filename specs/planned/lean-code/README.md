@@ -37,8 +37,8 @@ nsichneu -14.5 %, st -11.5 %, nettle-sha256 -11.1 %; no benchmark slower
 two of them defects of the prototype's flags; diff read two findings, fixed. `./x gate` 120 s. Agents' time,
 2026-12-01 22:17 to 2026-12-02 (tools/session-timing.py): one author 2.0 h, the diff read 0.1 h.
 
-The diff read's leftovers, for feature 2's spike or the human's backlog: dynasm's redundant REX and SIB bytes on dynamic
-registers; the budget's `[r15 + 0]` as mod 00, a byte shorter; the boundary store's 64 bytes per boundary, which
+The diff read's leftovers: dynasm's redundant REX and SIB bytes on dynamic registers (feature 3); for feature 2's spike, the
+budget's `[r15 + 0]` as mod 00, a byte shorter; the boundary store's 64 bytes per boundary, which
 nettle-sha256's 63.4 now nears; the stops' cost, attributed per function before feature 2 builds on it.
 
 ## Decisions
