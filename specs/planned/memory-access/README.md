@@ -67,6 +67,8 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
   its report
 - [models.md](models.md): feature 3's design note, models in place of the address space
 - [helper.md](helper.md): feature 4's design note, the translator on the path
+- [bench-peripherals-competitors.md](bench-peripherals-competitors.md): feature 6a's design note, the bench
+  peripherals on the competitors and `membench-registers`
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
