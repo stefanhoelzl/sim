@@ -1,0 +1,250 @@
+Feature 3 (minimal-encodings.md): the count, first. Executed instructions and code bytes in the 20 gate windows that
+carry a redundant REX prefix, a redundant SIB byte, or a zero 8-bit displacement, per form and per emitter site.
+
+Method, as feature 1's and vectors-and-speed's feature 5 (overhead.py): the example profile of the base d1a4d0061
+(profile, the feature's agreed note), built `./x cargo build --release -p sim-model-cortex-m --example profile
+--features testing`, under `valgrind --tool=callgrind --dump-instr=yes --smc-check=all
+--toggle-collect=*profile::window*` on the 20 ELFs of the gate build (key 35a1f6f80); count.py decodes each block of
+the block map on its own (objdump) and weighs each instruction by its executions, whose sum equals callgrind's at the
+blocks' addresses (checked in the first line below). Redundant (Intel SDM vol. 2A §2.1, §2.2.1,
+tables 2-2 and 2-5): a REX 40 on an instruction without spl, bpl, sil, or dil; a SIB byte without an index on a base
+other than rsp and r12; a zero 8-bit displacement on a base other than rbp and r13. The sites come from a second build
+with count-sites.patch (throwaway, not in the tree): each x86!, asm!, and x64! invocation records where it starts
+writing, and the profile writes those addresses into the block map; its code is the clean build's byte for byte (equal
+blocks and bytes on crc32, equal totals below), so each instruction belongs to the invocation that wrote it.
+
+  clean   profile 526a1be1503263c952937e4550d1730ae2eb91ed0dbff0fb0a1c1f847ae9e00f
+  marked  profile 83891b66182914234da685239f9fc3be7289a18928b0eba021811ea2a8a08bbf
+  count.py collect PROFILE ELF_DIR OUT (each build); count.py report ROOT OUT_CLEAN OUT_MARKED; table.py count.json 60;
+  share.py count.json. Lines are those of d1a4d0061. Not counted: the engine's stubs (sim-engine stubs.rs), outside the
+  block map, which no emitter writes.
+
+The 20 gate windows, the generated code of the block map (the clean build):
+  executed instructions                   288 182 900  (callgrind at the blocks' addresses: 288 182 900)
+  executed code bytes                   1 359 380 678
+  instructions in the blocks                  537 365, 2 656 003 bytes
+  executed with a redundant byte           51 442 921  (17.9 % of the instructions)
+  executed redundant bytes                 57 720 228  (4.2 % of the executed bytes)
+    REX 40                                 39 634 271
+    SIB without index                      11 169 754
+    zero 8-bit displacement                 6 916 203
+  in the blocks: 66 261 instructions with 68 481 redundant bytes (2.6 % of the code bytes)
+  the marker build, whose code is the clean build's: 288 182 900 executed, 57 720 228 redundant bytes
+
+Per form (the clean build), by executed redundant bytes:
+  form                                   kind                executed         bytes   share    cum.  static
+  mov r32, r32                           REX               16 399 994    16 399 994  28.41%  28.41%    8146
+  lea r32, [b+d]                         REX+SIB            4 442 378     8 884 756  15.39%  43.81%    1478
+  lea r32, [b+d]                         SIB                6 637 935     6 637 935  11.50%  55.31%    2793
+  mov r32, imm                           REX                3 565 758     3 565 758   6.18%  61.48%    2169
+  lea r32, [b+i]                         REX+disp0          1 738 183     3 476 366   6.02%  67.51%     560
+  lea r32, [b+i]                         disp0              2 978 632     2 978 632   5.16%  72.67%    1067
+  mov r64, qword[rsp]                    disp0              1 713 409     1 713 409   2.97%  75.64%    4307
+  shr r32, imm                           REX                1 629 849     1 629 849   2.82%  78.46%     477
+  shl r32, imm                           REX                1 429 513     1 429 513   2.48%  80.94%     509
+  mov r32, dword[rsp+d]                  REX                  911 471       911 471   1.58%  82.51%    1472
+  movzx r32, r8                          REX                  899 413       899 413   1.56%  84.07%     298
+  cmp r32, r32                           REX                  866 065       866 065   1.50%  85.57%     549
+  movsx r32, r16                         REX                  801 559       801 559   1.39%  86.96%     249
+  or r32, r32                            REX                  786 435       786 435   1.36%  88.32%     242
+  xor r32, r32                           REX                  721 841       721 841   1.25%  89.58%     311
+  imul r32, r32                          REX                  542 434       542 434   0.94%  90.51%      34
+  not r32                                REX                  513 832       513 832   0.89%  91.41%     154
+  setb r8                                REX                  439 437       439 437   0.76%  92.17%      69
+  mov r32, dword[rsp]                    REX                  438 747       438 747   0.76%  92.93%     641
+  adc r32, r32                           REX                  372 569       372 569   0.65%  93.57%      55
+  and r32, imm                           REX                  351 695       351 695   0.61%  94.18%     111
+  test r32, r32                          REX                  310 161       310 161   0.54%  94.72%     137
+  bt r32, imm                            REX                  308 603       308 603   0.53%  95.25%      47
+  lea r32, [b]                           disp0                251 171       251 171   0.44%  95.69%     310
+  cmp r32, imm                           REX                  204 075       204 075   0.35%  96.04%      85
+  sbb r32, r32                           REX                  201 316       201 316   0.35%  96.39%      29
+  sar r32, imm                           REX                  198 250       198 250   0.34%  96.73%     110
+  add r32, r32                           REX                  188 093       188 093   0.33%  97.06%      83
+  movzx r32, r16                         REX                  181 078       181 078   0.31%  97.37%     111
+  xor r32, imm                           REX                  172 288       172 288   0.30%  97.67%      38
+  lea r64, [b+i]                         disp0                161 412       161 412   0.28%  97.95%      52
+  and r32, r32                           REX                  153 866       153 866   0.27%  98.22%      74
+  adc r32, imm                           REX                  151 157       151 157   0.26%  98.48%      30
+  add r32, imm                           REX                  135 298       135 298   0.23%  98.71%     140
+  lea r32, [b]                           SIB+disp0             66 091       132 182   0.23%  98.94%     118
+  sub r32, imm                           REX                  111 400       111 400   0.19%  99.14%      87
+  test r32, imm                          REX                  101 446       101 446   0.18%  99.31%      24
+  or r32, imm                            REX                   96 971        96 971   0.17%  99.48%      25
+  sub r32, r32                           REX                   92 684        92 684   0.16%  99.64%      80
+  lea r32, [b+i+d]                       REX                   80 497        80 497   0.14%  99.78%      35
+  lea r32, [b]                           REX+SIB               16 045        32 090   0.06%  99.84%      24
+  lea r32, [b+i]                         REX                   26 961        26 961   0.05%  99.88%      35
+  lzcnt r32, r32                         REX                   24 429        24 429   0.04%  99.93%      38
+  lea r32, [b]                           REX+SIB+disp0          7 305        21 915   0.04%  99.96%      20
+  bswap r32                              REX                   15 675        15 675   0.03%  99.99%       3
+  setae r8                               REX                    5 500         5 500   0.01% 100.00%       1
+
+Per emitter site and form (the marker build), by executed redundant bytes:
+  site                                                 form                               kind                bytes   share    cum.
+  sim-isa-armv8m/src/translate/emitter.rs:408          lea r32, [b+d]                     REX+SIB         8 210 744  14.23%  14.23%
+  sim-isa-armv8m/src/translate/emitter.rs:458          mov r32, r32                       REX             6 927 361  12.00%  26.23%
+  sim-isa-armv8m/src/translate/emitter.rs:408          lea r32, [b+d]                     SIB             5 798 154  10.05%  36.27%
+  sim-isa-armv8m/src/descriptions/alu.rs:217           mov r32, r32                       REX             3 129 985   5.42%  41.69%
+  sim-isa-armv8m/src/translate/memory.rs:182           mov r32, r32                       REX             1 962 550   3.40%  45.09%
+  sim/src/exec/block.rs:652                            mov r64, qword[rsp]                disp0           1 713 409   2.97%  48.06%
+  sim-isa-armv8m/src/descriptions/emit.rs:148          shr r32, imm                       REX             1 629 849   2.82%  50.89%
+  sim-isa-armv8m/src/descriptions/emit.rs:130          mov r32, imm                       REX             1 548 382   2.68%  53.57%
+  sim-isa-armv8m/src/descriptions/emit.rs:147          shl r32, imm                       REX             1 429 513   2.48%  56.05%
+  sim-isa-armv8m/src/descriptions/emit.rs:122          mov r32, r32                       REX             1 379 290   2.39%  58.44%
+  sim-isa-armv8m/src/descriptions/emit.rs:80           lea r32, [b+i]                     disp0           1 275 853   2.21%  60.65%
+  sim-isa-armv8m/src/descriptions/emit.rs:80           lea r32, [b+i]                     REX+disp0       1 104 636   1.91%  62.56%
+  sim-isa-armv8m/src/translate/emitter.rs:384          mov r32, r32                       REX             1 014 556   1.76%  64.32%
+  sim-isa-armv8m/src/translate/memory.rs:237           mov r32, dword[rsp+d]              REX               911 471   1.58%  65.90%
+  sim-isa-armv8m/src/translate/emitter.rs:393          lea r32, [b+i]                     REX+disp0         867 210   1.50%  67.40%
+  sim-isa-armv8m/src/descriptions/alu.rs:416           cmp r32, r32                       REX               866 065   1.50%  68.90%
+  sim-isa-armv8m/src/translate/emitter.rs:410          lea r32, [b+d]                     SIB               839 781   1.45%  70.35%
+  sim-isa-armv8m/src/descriptions/alu.rs:205           or r32, r32                        REX               786 435   1.36%  71.72%
+  sim-isa-armv8m/src/translate/emitter.rs:427          mov r32, r32                       REX               786 009   1.36%  73.08%
+  sim-isa-armv8m/src/descriptions/dsp.rs:54            movsx r32, r16                     REX               755 560   1.31%  74.39%
+  sim-isa-armv8m/src/descriptions/alu.rs:207           xor r32, r32                       REX               721 841   1.25%  75.64%
+  sim-isa-armv8m/src/descriptions/multiply.rs:46       lea r32, [b+i]                     REX+disp0         718 960   1.25%  76.88%
+  sim-isa-armv8m/src/descriptions/data.rs:372          mov r32, imm                       REX               676 690   1.17%  78.06%
+  sim-isa-armv8m/src/translate/emitter.rs:410          lea r32, [b+d]                     REX+SIB           674 012   1.17%  79.22%
+  sim-isa-armv8m/src/translate/emitter.rs:393          lea r32, [b+i]                     disp0             641 395   1.11%  80.34%
+  sim-isa-armv8m/src/descriptions/bits.rs:492          movzx r32, r8                      REX               625 164   1.08%  81.42%
+  sim-isa-armv8m/src/descriptions/memory.rs:120        mov r32, imm                       REX               547 355   0.95%  82.37%
+  sim-isa-armv8m/src/descriptions/multiply.rs:46       lea r32, [b+i]                     disp0             545 916   0.95%  83.31%
+  sim-isa-armv8m/src/descriptions/emit.rs:170          imul r32, r32                      REX               542 434   0.94%  84.25%
+  sim-isa-armv8m/src/descriptions/emit.rs:180          lea r32, [b+i]                     REX+disp0         538 902   0.93%  85.19%
+  sim-isa-armv8m/src/translate/memory.rs:237           mov r32, dword[rsp]                REX               438 747   0.76%  85.95%
+  sim-isa-armv8m/src/descriptions/bits.rs:486          mov r32, r32                       REX               432 433   0.75%  86.70%
+  sim-isa-armv8m/src/descriptions/bits.rs:269          mov r32, imm                       REX               401 637   0.70%  87.39%
+  sim-isa-armv8m/src/descriptions/alu.rs:339           adc r32, r32                       REX               372 569   0.65%  88.04%
+  sim-isa-armv8m/src/descriptions/alu.rs:163           not r32                            REX               361 168   0.63%  88.66%
+  sim-isa-armv8m/src/descriptions/alu.rs:202           and r32, imm                       REX               351 695   0.61%  89.27%
+  sim-isa-armv8m/src/descriptions/emit.rs:168          mov r32, r32                       REX               326 328   0.57%  89.84%
+  sim-isa-armv8m/src/translate/emitter.rs:391          lea r32, [b+i]                     disp0             278 209   0.48%  90.32%
+  sim-isa-armv8m/src/descriptions/emit.rs:180          mov r32, imm                       REX               269 451   0.47%  90.79%
+  sim-isa-armv8m/src/translate/flags.rs:478            setb r8                            REX               268 749   0.47%  91.25%
+  sim-isa-armv8m/src/translate/flags.rs:478            movzx r32, r8                      REX               268 749   0.47%  91.72%
+  sim-isa-armv8m/src/translate/emitter.rs:408          lea r32, [b]                       disp0             251 171   0.44%  92.15%
+  sim-isa-armv8m/src/translate/emitter.rs:542          mov r32, r32                       REX               246 447   0.43%  92.58%
+  sim-isa-armv8m/src/translate/emitter.rs:391          lea r32, [b+i]                     REX+disp0         230 062   0.40%  92.98%
+  sim-isa-armv8m/src/translate/emitter.rs:392          lea r32, [b+i]                     disp0             224 882   0.39%  93.37%
+  sim-isa-armv8m/src/translate/emitter.rs:704          cmp r32, imm                       REX               204 075   0.35%  93.72%
+  sim-isa-armv8m/src/descriptions/alu.rs:208           test r32, r32                      REX               201 607   0.35%  94.07%
+  sim-isa-armv8m/src/descriptions/alu.rs:343           sbb r32, r32                       REX               201 316   0.35%  94.42%
+  sim-isa-armv8m/src/descriptions/emit.rs:149          sar r32, imm                       REX               198 250   0.34%  94.76%
+  sim-isa-armv8m/src/descriptions/bits.rs:493          movzx r32, r16                     REX               181 078   0.31%  95.08%
+  sim-isa-armv8m/src/descriptions/alu.rs:206           xor r32, imm                       REX               172 288   0.30%  95.37%
+  sim-isa-armv8m/src/translate/flags.rs:383            setb r8                            REX               170 688   0.30%  95.67%
+  sim-isa-armv8m/src/translate/flags.rs:392            bt r32, imm                        REX               170 688   0.30%  95.97%
+  sim-isa-armv8m/src/descriptions/multiply.rs:148      lea r64, [b+i]                     disp0             161 412   0.28%  96.25%
+  sim-isa-armv8m/src/descriptions/alu.rs:203           and r32, r32                       REX               153 866   0.27%  96.51%
+  sim-isa-armv8m/src/descriptions/alu.rs:338           adc r32, imm                       REX               151 157   0.26%  96.77%
+  sim-isa-armv8m/src/descriptions/multiply.rs:83       not r32                            REX               150 764   0.26%  97.04%
+  sim-isa-armv8m/src/descriptions/alu.rs:191           bt r32, imm                        REX               137 915   0.24%  97.27%
+  sim-isa-armv8m/src/translate/emitter.rs:408          lea r32, [b]                       SIB+disp0         132 182   0.23%  97.50%
+  sim-isa-armv8m/src/descriptions/emit.rs:94           add r32, imm                       REX               122 138   0.21%  97.71%
+
+Per emitter site, all forms:
+  sim-isa-armv8m/src/translate/emitter.rs:408                    14 446 256  25.03%  25.03%
+  sim-isa-armv8m/src/translate/emitter.rs:458                     6 927 361  12.00%  37.03%
+  sim-isa-armv8m/src/descriptions/alu.rs:217                      3 129 985   5.42%  42.45%
+  sim-isa-armv8m/src/descriptions/emit.rs:80                      2 402 604   4.16%  46.61%
+  sim-isa-armv8m/src/translate/memory.rs:182                      1 962 550   3.40%  50.01%
+  sim/src/exec/block.rs:652                                       1 713 409   2.97%  52.98%
+  sim-isa-armv8m/src/descriptions/emit.rs:148                     1 629 849   2.82%  55.81%
+  sim-isa-armv8m/src/descriptions/emit.rs:130                     1 548 382   2.68%  58.49%
+  sim-isa-armv8m/src/translate/emitter.rs:410                     1 513 793   2.62%  61.11%
+  sim-isa-armv8m/src/translate/emitter.rs:393                     1 508 605   2.61%  63.73%
+  sim-isa-armv8m/src/descriptions/emit.rs:147                     1 429 513   2.48%  66.20%
+  sim-isa-armv8m/src/descriptions/emit.rs:122                     1 379 290   2.39%  68.59%
+  sim-isa-armv8m/src/translate/memory.rs:237                      1 350 218   2.34%  70.93%
+  sim-isa-armv8m/src/descriptions/multiply.rs:46                  1 264 876   2.19%  73.12%
+  sim-isa-armv8m/src/translate/emitter.rs:384                     1 014 556   1.76%  74.88%
+  sim-isa-armv8m/src/descriptions/alu.rs:416                        866 065   1.50%  76.38%
+  sim-isa-armv8m/src/descriptions/emit.rs:180                       808 353   1.40%  77.78%
+  sim-isa-armv8m/src/descriptions/alu.rs:205                        786 435   1.36%  79.14%
+  sim-isa-armv8m/src/translate/emitter.rs:427                       786 009   1.36%  80.51%
+  sim-isa-armv8m/src/descriptions/dsp.rs:54                         755 560   1.31%  81.81%
+  sim-isa-armv8m/src/descriptions/alu.rs:207                        721 841   1.25%  83.07%
+  sim-isa-armv8m/src/descriptions/data.rs:372                       676 690   1.17%  84.24%
+  sim-isa-armv8m/src/descriptions/bits.rs:492                       625 164   1.08%  85.32%
+  sim-isa-armv8m/src/descriptions/memory.rs:120                     547 355   0.95%  86.27%
+  sim-isa-armv8m/src/descriptions/emit.rs:170                       542 434   0.94%  87.21%
+  sim-isa-armv8m/src/translate/flags.rs:478                         537 498   0.93%  88.14%
+  sim-isa-armv8m/src/translate/emitter.rs:391                       513 117   0.89%  89.03%
+  sim-isa-armv8m/src/descriptions/bits.rs:486                       432 433   0.75%  89.78%
+  sim-isa-armv8m/src/descriptions/bits.rs:269                       401 637   0.70%  90.47%
+  sim-isa-armv8m/src/descriptions/alu.rs:339                        372 569   0.65%  91.12%
+  sim-isa-armv8m/src/descriptions/alu.rs:163                        361 168   0.63%  91.75%
+  sim-isa-armv8m/src/descriptions/alu.rs:202                        351 695   0.61%  92.35%
+  sim-isa-armv8m/src/descriptions/emit.rs:168                       326 328   0.57%  92.92%
+  sim-isa-armv8m/src/translate/emitter.rs:542                       246 447   0.43%  93.35%
+  sim-isa-armv8m/src/translate/emitter.rs:392                       224 972   0.39%  93.74%
+  sim-isa-armv8m/src/descriptions/multiply.rs:83                    222 128   0.38%  94.12%
+  sim-isa-armv8m/src/translate/emitter.rs:704                       204 075   0.35%  94.48%
+  sim-isa-armv8m/src/descriptions/alu.rs:208                        201 607   0.35%  94.82%
+  sim-isa-armv8m/src/descriptions/alu.rs:343                        201 316   0.35%  95.17%
+  sim-isa-armv8m/src/descriptions/emit.rs:149                       198 250   0.34%  95.52%
+  sim-isa-armv8m/src/descriptions/bits.rs:493                       181 078   0.31%  95.83%
+  sim-isa-armv8m/src/descriptions/alu.rs:206                        172 288   0.30%  96.13%
+  sim-isa-armv8m/src/translate/flags.rs:383                         170 688   0.30%  96.42%
+  sim-isa-armv8m/src/translate/flags.rs:392                         170 688   0.30%  96.72%
+  sim-isa-armv8m/src/descriptions/multiply.rs:148                   161 412   0.28%  97.00%
+  sim-isa-armv8m/src/descriptions/alu.rs:203                        153 866   0.27%  97.27%
+  sim-isa-armv8m/src/descriptions/alu.rs:338                        151 157   0.26%  97.53%
+  sim-isa-armv8m/src/descriptions/alu.rs:191                        137 915   0.24%  97.77%
+  sim-isa-armv8m/src/descriptions/emit.rs:94                        122 138   0.21%  97.98%
+  sim-isa-armv8m/src/translate/emitter.rs:360                       118 166   0.20%  98.18%
+  sim-isa-armv8m/src/descriptions/alu.rs:340                        111 400   0.19%  98.38%
+  sim-isa-armv8m/src/descriptions/alu.rs:215                        108 523   0.19%  98.56%
+  sim-isa-armv8m/src/descriptions/dsp.rs:70                         103 887   0.18%  98.74%
+  sim-isa-armv8m/src/descriptions/alu.rs:284                        101 446   0.18%  98.92%
+  sim-isa-armv8m/src/descriptions/alu.rs:204                         96 971   0.17%  99.09%
+  sim-isa-armv8m/src/descriptions/alu.rs:341                         92 684   0.16%  99.25%
+  sim-isa-armv8m/src/descriptions/emit.rs:97                         81 081   0.14%  99.39%
+  sim-isa-armv8m/src/descriptions/emit.rs:90                         65 839   0.11%  99.50%
+  sim-isa-armv8m/src/translate/emitter.rs:609                        58 878   0.10%  99.61%
+  sim-isa-armv8m/src/descriptions/bits.rs:495                        45 999   0.08%  99.69%
+
+Per benchmark (the clean build):
+  benchmark              executed  redundant bytes of the bytes
+  aha-mont64           10 850 048        3 129 847         6.8%
+  coremark             14 407 989        2 266 381         3.3%
+  crc32                16 372 925        3 482 814         4.4%
+  cubic                17 601 496        3 294 110         4.0%
+  edn                  17 932 341        5 191 929         6.2%
+  huffbench            12 493 108        2 375 837         4.0%
+  matmult-int          19 133 748        4 697 165         5.2%
+  minver               15 760 696        2 997 583         4.1%
+  nbody                11 155 251        2 230 899         4.3%
+  nettle-aes           15 606 044        4 034 817         5.4%
+  nettle-sha256        11 386 007        2 563 118         4.9%
+  nsichneu             15 993 430        2 752 541         3.6%
+  picojpeg             16 814 126        3 579 316         4.5%
+  qrduino              13 621 278        2 514 547         4.0%
+  sglib-combined       14 566 309        1 967 127         2.8%
+  slre                 14 322 941        1 307 488         1.9%
+  st                   14 517 888        2 790 671         4.2%
+  statemate             9 885 040        1 482 833         3.0%
+  ud                   15 163 125        3 121 567         4.4%
+  wikisort             10 599 110        1 939 638         3.8%
+
+The sites this feature takes onto the encoder (share.py), the cumulative share last:
+Emitter::lea, lea r32, [base + disp]                                                               15,960,049  27.65 %  27.65 %
+Emitter::write, mov r32, r32                                                                        6,927,361  12.00 %  39.65 %
+Emitter::address, mov r32, r32 and lea r32, [base + index * scale]                                  3,271,221   5.67 %  45.32 %
+Emitter::read_into, mov r32, r32 and mov r32, imm                                                     795,142   1.38 %  46.70 %
+Emitter::owned, mov r32, r32                                                                          118,166   0.20 %  46.90 %
+Emitter::branch_indirect, mov r32, r32                                                                246,447   0.43 %  47.33 %
+memory.rs store, mov r32, r32                                                                       1,962,550   3.40 %  50.73 %
+memory.rs staged, mov r32, [rsp + disp]                                                             1,350,218   2.34 %  53.07 %
+BlockOut::load_region, mov r64, [rsp + disp]                                                        1,713,409   2.97 %  56.04 %
+BlockOut::move_to_eax, mov r32, r32                                                                         0   0.00 %  56.04 %
+emit.rs shift_by, shl/shr/sar r32, imm8                                                             3,257,612   5.64 %  61.68 %
+alu.rs copy, mov r32, r32 and mov r32, imm                                                          3,238,508   5.61 %  67.29 %
+emit.rs add, lea r32, [base + index] and mov r32, r32                                               2,468,443   4.28 %  71.57 %
+emit.rs shifted, mov r32, r32 and mov r32, imm                                                      2,927,672   5.07 %  76.64 %
+emit.rs product, mov r32, r32                                                                         326,328   0.57 %  77.21 %
+emit.rs rrx, mov r32, imm and lea r32, [base + index]                                                 808,353   1.40 %  78.61 %
+multiply.rs Mla, lea r32, [base + index]                                                            1,264,876   2.19 %  80.80 %
+the hand encoders: with_imm! (alu.rs, emit.rs), FlagScope::cmp, the budget: op r32/r64, imm         1,058,567   1.83 %  82.63 %
+all of them                                                                                        47,694,922  82.63 %  of 57,720,228

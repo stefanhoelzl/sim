@@ -7,11 +7,12 @@
     reason = "the registers are the pseudocode's d, n, m, a, t; the emitter is x"
 )]
 
+use sim::__private::enc::Scale;
 use sim::desc::{Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
 use super::emit::product;
 use super::helpers::not_sp_or_pc;
-use crate::translate::{Effects, Emitter};
+use crate::translate::{Effects, Emitter, lea_index};
 use crate::{Armv8m, CostClass, Unpredictable};
 
 /// The registers of MLA and MLS: `d IN {13,15} || n IN {13,15} || m IN {13,15}` is UNPREDICTABLE, and so is `a` 13
@@ -43,7 +44,7 @@ impl Mla {
         let lo = x.scratch();
         product(x, lo, self.n, self.m);
         let a = x.reg(self.a.into());
-        x86!(x; lea Rd(lo.id()), [Rq(lo.id()) + Rq(a.id())]);
+        lea_index(x, lo, lo, a, Scale::One);
         x.write(self.d, lo);
     }
 

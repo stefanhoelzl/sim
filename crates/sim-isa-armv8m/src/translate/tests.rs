@@ -155,15 +155,10 @@ fn holds(code: &[u8], needle: &[u8]) -> bool {
     code.windows(needle.len()).any(|w| w == needle)
 }
 
-/// `lea esi, [rsi + 1]` and `add esi, 1`: R0 plus 1 into R0, which the map keeps in esi; with the operands dynamic,
-/// as an emitter writes them, the displacement and the immediate of 8 bits, since they fit.
+/// `lea esi, [rsi + 1]` and `add esi, 1`: R0 plus 1 into R0, which the map keeps in esi; the displacement and the
+/// immediate of 8 bits, since they fit, and no REX prefix, which no register needs.
 fn lea_and_add() -> (Vec<u8>, Vec<u8>) {
-    let (r0, one) = (HostReg::Rsi.id(), 1_i8);
-    let mut lea = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
-    dynasm!(lea ; .arch x64 ; lea Rd(r0), [BYTE Rq(r0) + one]);
-    let mut add = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
-    dynasm!(add ; .arch x64 ; add Rd(r0), BYTE one);
-    (lea.finalize().unwrap(), add.finalize().unwrap())
+    (lea(R0, R0, 1), op_imm8(0x83, 0, R0, 1))
 }
 
 #[test]
@@ -521,24 +516,64 @@ fn x64(write: impl FnOnce(&mut X64)) -> Vec<u8> {
     a.finalize().unwrap()
 }
 
-/// `lea d, [b + offset]`, the displacement of 8 bits.
+/// The REX prefix of a 32-bit instruction whose `ModRM` reg is `reg`, whose SIB index is `index`, and whose r/m or SIB
+/// base is `base`: 0100 0RXB, R, X, and B bit 3 of their numbers, and none where all three are 0 (Intel SDM 325462-093
+/// vol. 2A §2.2.1, p.2-8).
+fn rex(reg: HostReg, index: Option<HostReg>, base: HostReg) -> Vec<u8> {
+    let bits = (reg.id() >> 3) << 2 | index.map_or(0, |i| i.id() >> 3) << 1 | base.id() >> 3;
+    if bits == 0 { vec![] } else { vec![0x40 | bits] }
+}
+
+/// The low 3 bits of `r`'s number, which `ModRM` and SIB carry.
+fn low(r: HostReg) -> u8 {
+    r.id() & 7
+}
+
+/// `lea d, [b + offset]`: 8D /r; `ModRM` mod 00 for no displacement but on rbp and r13, whose mod 00 is a 32-bit
+/// displacement without a base, else mod 01 and 8 bits; a SIB 24 (no index) only on rsp and r12, whose r/m 100 is a SIB
+/// (vol. 2A, LEA p.3-547, table 2-2 p.2-6, table 2-5 p.2-10).
 fn lea(d: HostReg, b: HostReg, offset: i8) -> Vec<u8> {
-    x64(|a| dynasm!(a ; .arch x64 ; lea Rd(d.id()), [BYTE Rq(b.id()) + offset]))
-}
-
-/// `lea d, [b + i * scale]`, `scale` 1 or 2.
-fn lea_index(d: HostReg, b: HostReg, i: HostReg, scale: u8) -> Vec<u8> {
-    let (d, b, i) = (d.id(), b.id(), i.id());
-    if scale == 1 {
-        x64(|a| dynasm!(a ; .arch x64 ; lea Rd(d), [Rq(b) + Rq(i)]))
-    } else {
-        x64(|a| dynasm!(a ; .arch x64 ; lea Rd(d), [Rq(b) + Rq(i) * 2]))
+    let mode = u8::from(offset != 0 || low(b) == 5);
+    let mut code = rex(d, None, b);
+    code.extend([0x8D, mode << 6 | low(d) << 3 | low(b)]);
+    if low(b) == 4 {
+        code.push(0x24);
     }
+    if mode == 1 {
+        code.push(offset.cast_unsigned());
+    }
+    code
 }
 
-/// `mov d, s`.
+/// `lea d, [b + i * scale]`, `scale` 1 or 2: 8D /r, `ModRM` r/m 100 and a SIB of scale 00 or 01, index `i`, base `b`;
+/// mod 00, but mod 01 and a displacement of 0 on rbp and r13 (table 2-2, table 2-3 p.2-7, table 2-5).
+fn lea_index(d: HostReg, b: HostReg, i: HostReg, scale: u8) -> Vec<u8> {
+    let mode = u8::from(low(b) == 5);
+    let mut code = rex(d, Some(i), b);
+    code.extend([
+        0x8D,
+        mode << 6 | low(d) << 3 | 4,
+        (scale >> 1) << 6 | low(i) << 3 | low(b),
+    ]);
+    if mode == 1 {
+        code.push(0);
+    }
+    code
+}
+
+/// `mov d, s`: 89 /r, `ModRM` 11 s d (vol. 2B, MOV p.4-28).
 fn mov(d: HostReg, s: HostReg) -> Vec<u8> {
-    x64(|a| dynasm!(a ; .arch x64 ; mov Rd(d.id()), Rd(s.id())))
+    [rex(s, None, d), vec![0x89, 0xC0 | low(s) << 3 | low(d)]].concat()
+}
+
+/// `op r, n` of 32 bits by an immediate that fits 8 bits: 83 /digit ib, `ModRM` 11 digit r (`add` 0, `sub` 5); and the
+/// shifts' C1 /digit ib (`shl` 4, `shr` 5, `sar` 7) (vol. 2A, ADD p.3-14; vol. 2B, SUB p.4-685, SAL/SAR/SHL/SHR p.4-603).
+fn op_imm8(opcode: u8, digit: u8, r: HostReg, n: i8) -> Vec<u8> {
+    [
+        rex(RAX, None, r),
+        vec![opcode, 0xC0 | digit << 3 | low(r), n.cast_unsigned()],
+    ]
+    .concat()
 }
 
 /// `mov d, imm`.
@@ -694,7 +729,9 @@ fn an_exclusive_load_with_an_offset_computes_its_address_in_eax() {
 #[test]
 fn an_exclusive_store_with_an_offset_computes_its_address_in_eax() {
     let code = access_code(0xE841, 0x0201);
-    let head = [lea(RAX, R1, 4), mov(RCX, RAX)].concat();
+    // The copy is sync.rs's own, which dynasm writes: `mov ecx, eax` with its REX prefix.
+    let copy = x64(|a| dynasm!(a ; .arch x64 ; mov Rd(RCX.id()), Rd(RAX.id())));
+    let head = [lea(RAX, R1, 4), copy].concat();
     assert_eq!(code.get(..head.len()), Some(&head[..]), "{code:02x?}");
 }
 

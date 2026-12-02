@@ -7,8 +7,10 @@ use core::num::NonZeroUsize;
 
 use sim::{BlockCycles, BlockOut, Boundary};
 
-/// The bytes of the arena the store has room for one boundary for: the gate's benchmarks take about 140.
-const BYTES: usize = 64;
+/// The bytes of the arena the store has room for one boundary for: the gate's 20 benchmarks take 124 on the whole and
+/// 63.4 at the least (nettle-sha256), which this leaves a quarter of margin below
+/// (specs/planned/lean-code/spikes/encodings/results.txt). A store that fills first flushes the arena with it.
+const BYTES: usize = 48;
 
 /// A block of the arena.
 #[derive(Clone, Copy, Debug)]

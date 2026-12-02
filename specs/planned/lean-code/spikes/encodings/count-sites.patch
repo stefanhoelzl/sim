@@ -1,0 +1,112 @@
+diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
+index 512c72ca9..e71fc4e28 100644
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -372,7 +372,9 @@ impl<I: Translate> Translator<I> {
+             .then_some(())
+             .expect("the block fits the emptied arena");
+         self.stats.blocks += 1;
+-        self.arena.place(bytes)
++        let at = self.arena.place(bytes);
++        sim::__private::placed(self.arena.base() + at);
++        at
+     }
+ 
+     /// Runs the first `count` instructions of the block of the state as a block of their own: compiled for this stop and
+diff --git a/crates/sim-isa-armv8m/src/translate/emitter.rs b/crates/sim-isa-armv8m/src/translate/emitter.rs
+index 61b654c3a..80c0a0dd6 100644
+--- a/crates/sim-isa-armv8m/src/translate/emitter.rs
++++ b/crates/sim-isa-armv8m/src/translate/emitter.rs
+@@ -19,7 +19,7 @@ use crate::{Armv8mState, Exception, Resolution, Resolutions};
+ /// `dynasm!` for x86-64 into the emitter's block.
+ macro_rules! asm {
+     ($x:expr; $($t:tt)*) => {
+-        ::dynasmrt::dynasm!($x.out.asm() ; .arch x64 ; $($t)*)
++        {::sim::__private::mark(::dynasmrt::DynasmApi::offset(&*$x.out.asm()).0, file!(), line!()); ::dynasmrt::dynasm!($x.out.asm() ; .arch x64 ; $($t)*)}
+     };
+ }
+ pub(super) use asm;
+diff --git a/crates/sim-macros/src/x86.rs b/crates/sim-macros/src/x86.rs
+index e9312016f..ed3412b1d 100644
+--- a/crates/sim-macros/src/x86.rs
++++ b/crates/sim-macros/src/x86.rs
+@@ -49,6 +49,7 @@ pub(crate) fn expand(input: &TokenStream) -> syn::Result<TokenStream> {
+     Ok(quote! {{
+         use ::dynasmrt::{DynasmApi as _, DynasmLabelApi as _};
+         let assembler = #assembler;
++        ::sim::__private::mark(::dynasmrt::DynasmApi::offset(&*assembler).0, file!(), line!());
+         ::dynasmrt::dynasm!(assembler ; .arch x64 ; #body);
+     }})
+ }
+diff --git a/crates/sim-model-cortex-m/examples/profile.rs b/crates/sim-model-cortex-m/examples/profile.rs
+index 388492300..6671b3f02 100644
+--- a/crates/sim-model-cortex-m/examples/profile.rs
++++ b/crates/sim-model-cortex-m/examples/profile.rs
+@@ -137,6 +137,9 @@ fn write_map(core: &CortexM, (cycles, window): (u64, u64), path: &str) -> Result
+         }
+         map.push('\n');
+     }
++    for (address, file, line) in sim::__private::marks() {
++        let _ = writeln!(map, "mark {address:x} {file} {line}");
++    }
+     std::fs::write(path, map).map_err(|e| format!("{path}: {e}"))
+ }
+ 
+diff --git a/crates/sim/src/exec/block.rs b/crates/sim/src/exec/block.rs
+index 70165cdb6..2fd4bb6e2 100644
+--- a/crates/sim/src/exec/block.rs
++++ b/crates/sim/src/exec/block.rs
+@@ -552,7 +552,7 @@ pub struct BlockOut {
+ /// `dynasm!` for x86-64 into `$asm`.
+ macro_rules! x64 {
+     ($asm:expr; $($t:tt)*) => {
+-        dynasm!($asm ; .arch x64 ; $($t)*)
++        {__private::mark($asm.offset().0, file!(), line!()); dynasm!($asm ; .arch x64 ; $($t)*)}
+     };
+ }
+ 
+@@ -594,6 +594,7 @@ impl BlockOut {
+         self.max = BlockCycles::MAX;
+         self.entry = 0;
+         self.depth = Depth(0);
++        __private::forget();
+         // Each failed drain drops what failed it: the error the assembler held, the static relocations, or the dynamic
+         // ones, in that order; the fourth drain succeeds at the latest.
+         while self.asm.drain().is_err() {}
+@@ -961,6 +962,36 @@ impl BlockOut {
+ pub mod __private {
+     pub use super::Assembler;
+ 
++    std::thread_local! {
++        /// THROWAWAY: the sites of the block being written, by offset; the sites of placed blocks, by address.
++        pub static MARKS: std::cell::RefCell<(Vec<(usize, &'static str, u32)>, Vec<(usize, &'static str, u32)>)> =
++            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
++    }
++
++    /// THROWAWAY: the site `file:line` writes from `offset` on.
++    pub fn mark(offset: usize, file: &'static str, line: u32) {
++        MARKS.with(|m| m.borrow_mut().0.push((offset, file, line)));
++    }
++
++    /// THROWAWAY: the block being written is placed at `address`.
++    pub fn placed(address: usize) {
++        MARKS.with(|m| {
++            let mut m = m.borrow_mut();
++            let pending: Vec<_> = m.0.drain(..).collect();
++            m.1.extend(pending.into_iter().map(|(o, f, l)| (address + o, f, l)));
++        });
++    }
++
++    /// THROWAWAY: forgets the block being written.
++    pub fn forget() {
++        MARKS.with(|m| m.borrow_mut().0.clear());
++    }
++
++    /// THROWAWAY: the sites of every placed block.
++    pub fn marks() -> Vec<(usize, &'static str, u32)> {
++        MARKS.with(|m| m.borrow().1.clone())
++    }
++
+     /// Where `x86!` writes an instruction that leaves the host flags alone.
+     pub trait Assemble {
+         /// The assembler.

@@ -3,10 +3,13 @@
 //! uses forms that leave the host flags alone (`lea`, `mov`, and BMI2's `shlx`, `shrx`, `sarx`, `rorx`, `pext`), or x86's
 //! own shifts and `imul` where no flag to keep is only in them.
 
+use sim::__private::enc::{self, Alu, Scale, Shift};
 use sim::desc::{Reg, RegNotPc, x86};
 
 use super::{SRType, SetFlags};
-use crate::translate::{Carry, Emitter, FlagKind, FlagScope, Flags, Rd, Writes};
+use crate::translate::{
+    Carry, Emitter, FlagKind, FlagScope, Flags, Rd, Writes, lea_index, mov, mov_imm,
+};
 
 /// Whether an instance of `setflags` sets the flags at the emitter's instruction.
 pub(crate) const fn applies(x: &Emitter, setflags: SetFlags) -> bool {
@@ -49,18 +52,6 @@ pub(crate) const fn imm8(amount: u32) -> i8 {
     amount as i8
 }
 
-/// `op r, imm` of a register and an immediate known at run time, as 8 bits if it fits: dynasm takes the width it is told.
-macro_rules! with_imm {
-    ($f:expr; $op:ident Rd($r:expr), $imm:expr) => {{
-        let imm = $imm.cast_signed();
-        match i8::try_from(imm) {
-            Ok(imm) => ::sim::desc::x86!($f; $op Rd($r), BYTE imm),
-            Err(_) => ::sim::desc::x86!($f; $op Rd($r), imm),
-        }
-    }};
-}
-pub(crate) use with_imm;
-
 /// The second operand of an addition.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Operand {
@@ -73,11 +64,10 @@ pub(crate) enum Operand {
 /// `dest = first + operand`, the flags of the addition written if `flags`.
 pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand, flags: bool) {
     let sum = x.target(dest);
-    let (to, from) = (sum.id(), first.id());
     if !flags {
         match operand {
             Operand::Imm(imm) => x.lea(sum, first, imm.cast_signed()),
-            Operand::Reg(other) => x86!(x; lea Rd(to), [Rq(from) + Rq(other.id())]),
+            Operand::Reg(other) => lea_index(x, sum, first, other, Scale::One),
         }
         return x.write(dest, sum);
     }
@@ -87,13 +77,16 @@ pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand, 
         _ => (first, operand),
     };
     if start != sum {
-        x86!(x; mov Rd(to), Rd(start.id()));
+        mov(x, sum, start);
     }
     match operand {
         Operand::Imm(imm) => {
-            x.set_flags(FlagKind::Add, |f| with_imm!(f; add Rd(to), imm));
+            x.set_flags(FlagKind::Add, |f| {
+                f.op_imm(Alu::Add, sum, imm.cast_signed());
+            });
         }
         Operand::Reg(other) => {
+            let to = sum.id();
             x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(to), Rd(other.id())));
         }
     }
@@ -114,12 +107,12 @@ pub(crate) fn shifted(x: &mut Emitter, source: Reg, kind: SRType, amount: u32) -
         }
         (SRType::Lsr, 32) => {
             let out = x.scratch();
-            x86!(x; mov Rd(out.id()), 0);
+            mov_imm(x, out, 0);
             out
         }
         (SRType::Lsl | SRType::Lsr | SRType::Asr, 1..32) if x.host_flags_free() => {
             let out = x.scratch();
-            x86!(x; mov Rd(out.id()), Rd(value.id()));
+            mov(x, out, value);
             x.clobbers_flags(|f| shift_by(f, kind, out, imm8(amount)));
             out
         }
@@ -127,7 +120,7 @@ pub(crate) fn shifted(x: &mut Emitter, source: Reg, kind: SRType, amount: u32) -
             let out = x.scratch();
             let (to, from) = (out.id(), value.id());
             // The count register is the result's: shlx, shrx, and sarx read it first.
-            x86!(x; mov Rd(to), amount.min(31).cast_signed());
+            mov_imm(x, out, amount.min(31).cast_signed());
             match kind {
                 SRType::Lsl => x86!(x; shlx Rd(to), Rd(from), Rd(to)),
                 SRType::Lsr => x86!(x; shrx Rd(to), Rd(from), Rd(to)),
@@ -142,12 +135,12 @@ pub(crate) fn shifted(x: &mut Emitter, source: Reg, kind: SRType, amount: u32) -
 
 /// `t = t` shifted by `n`, 1 to 31: LSL, LSR, or ASR (`kind`) by x86's own shift.
 pub(crate) fn shift_by(f: &mut FlagScope<'_, '_>, kind: SRType, t: Rd, n: i8) {
-    let t = t.id();
-    match kind {
-        SRType::Lsl => x86!(f; shl Rd(t), n),
-        SRType::Lsr => x86!(f; shr Rd(t), n),
-        _ => x86!(f; sar Rd(t), n),
-    }
+    let shift = match kind {
+        SRType::Lsl => Shift::Shl,
+        SRType::Lsr => Shift::Shr,
+        _ => Shift::Sar,
+    };
+    enc::shift(f, shift, t.host(), n.cast_unsigned());
 }
 
 /// `to = R[n] * R[m]`, the low word, every flag to keep kept: `imul` where the host flags are free, else `mulx` of edx,
@@ -165,7 +158,7 @@ pub(crate) fn product(x: &mut Emitter, to: Rd, n: RegNotPc, m: RegNotPc) {
     let (n, m) = (x.reg(n.into()), x.reg(m.into()));
     let (start, factor) = if m == to { (m, n) } else { (n, m) };
     if start != to {
-        x86!(x; mov Rd(to.id()), Rd(start.id()));
+        mov(x, to, start);
     }
     x.clobbers_flags(|f| x86!(f; imul Rd(to.id()), Rd(factor.id())));
     x.free(n);
@@ -177,12 +170,10 @@ fn rrx(x: &mut Emitter, value: Rd) -> Rd {
     let carry = x.carry();
     let out = x.scratch();
     let (to, high) = (out.id(), carry.id());
-    x86!(x
-        ; rorx Rd(high), Rd(high), 1
-        ; mov Rd(to), 1
-        ; shrx Rd(to), Rd(value.id()), Rd(to)
-        ; lea Rd(to), [Rq(to) + Rq(high)]
-    );
+    x86!(x; rorx Rd(high), Rd(high), 1);
+    mov_imm(x, out, 1);
+    x86!(x; shrx Rd(to), Rd(value.id()), Rd(to));
+    lea_index(x, out, out, carry, Scale::One);
     x.free(carry);
     out
 }

@@ -9,7 +9,8 @@
 //! (specs/planned/lean-code/flags-in-registers.md).
 
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
-use sim::{HostFlags, HostReg};
+use sim::__private::enc::Index;
+use sim::HostFlags;
 
 use super::effects::Flags;
 use super::emitter::{Emitter, FlagScope, Rd, asm};
@@ -529,7 +530,7 @@ impl Emitter<'_> {
     /// Jumps to `label` unless `test`, inverted if `inverted`, holds of the state words. Clobbers rax, rcx.
     fn test_words(&mut self, test: Test, inverted: bool, label: DynamicLabel) {
         let [n, z, c, v] = FLAGS;
-        let (eax, ecx) = (Rd(HostReg::Rax), Rd(HostReg::Rcx));
+        let (eax, ecx) = (Rd(Index::RAX), Rd(Index::RCX));
         let mut scope = FlagScope(self);
         // Each sets ZF where the test fails (one flag, HI) or holds (GE, GT).
         let cc = match test {

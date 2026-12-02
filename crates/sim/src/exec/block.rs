@@ -27,6 +27,8 @@ use core::num::NonZeroUsize;
 use dynasmrt::x64::X64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssembler, dynasm};
 
+use self::__private::{Assemble, AssembleFlags};
+use super::enc::{self, Alu, Mem, Size};
 use crate::memory::{Access, Align, Code, Fault, Width};
 
 /// The assembler a block is written with.
@@ -525,13 +527,17 @@ impl ColdLabel {
 #[must_use = "a stage stays open until `BlockOut::unstage` takes it"]
 pub struct Stage(());
 
-/// A change of the budget, by the digit of x86's opcode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-enum Change {
-    Add = 0,
-    Sub = 5,
+/// The code a [`BlockOut`] writes that changes the host flags, which each of its methods that writes it says.
+#[derive(Debug)]
+struct Clobbers<'a>(&'a mut Assembler);
+
+impl Assemble for Clobbers<'_> {
+    fn assembler(&mut self) -> &mut Assembler {
+        self.0
+    }
 }
+
+impl AssembleFlags for Clobbers<'_> {}
 
 /// The code of one block as the ISA writes it: the assembler, the exits, the slow-path calls, and the layout of the
 /// context.
@@ -642,16 +648,16 @@ impl BlockOut {
         x64!(self.asm ; =>cold.label);
     }
 
-    /// `mov into, QWORD [rsp + host + depth]`: the host address of `region` from the context, an 8-bit displacement where
-    /// it fits.
+    /// `mov into, QWORD [rsp + host + depth]`: the host address of `region` from the context, in its shortest form.
     #[inline]
     pub fn load_region(&mut self, into: HostReg, region: &RegionLayout) {
         let at = i32::from(region.host) + self.depth.0;
-        if let Ok(short) = i8::try_from(at) {
-            x64!(self.asm ; mov Rq(into.id()), QWORD [BYTE rsp + short]);
-        } else {
-            x64!(self.asm ; mov Rq(into.id()), QWORD [rsp + at]);
-        }
+        enc::load(
+            &mut self.asm,
+            Size::Qword,
+            into,
+            Mem::base(Self::CONTEXT, at),
+        );
     }
 
     /// Writes `exit` at depth 0, the depth dropped first, `lea rsp, [rsp + depth]`; the code after it, which a jump
@@ -719,7 +725,7 @@ impl BlockOut {
         self.max = max;
         let (start, partial) = (self.asm.new_dynamic_label(), self.cold_label());
         x64!(self.asm ; =>start);
-        self.change_budget(Change::Sub, max);
+        self.change_budget(Alu::Sub, max);
         x64!(self.asm ; js =>partial.label);
         self.entry = self.offset();
         self.cold.push(Cold::Partial(partial, pc, start));
@@ -738,23 +744,21 @@ impl BlockOut {
             .checked_sub(spent)
             .expect("an exit costs at most the block's max");
         if back > 0 {
-            self.change_budget(Change::Add, BlockCycles::new(back));
+            self.change_budget(Alu::Add, BlockCycles::new(back));
         }
     }
 
-    /// `cycles` added to the budget's register or taken off it, as 8 bits if they fit: dynasm writes 32 bits for an
-    /// immediate known only at run time.
-    fn change_budget(&mut self, change: Change, cycles: BlockCycles) {
-        // `add r/m64, imm8` is REX.W 83 /0 ib, `sub` /5, with `imm32` 81; `ModRM`'s mod 3 names a register, its rm the
-        // low 3 bits of the number, REX.B the fourth (Intel SDM vol. 2, ADD, SUB, §2.2.1.2).
-        let budget = Self::BUDGET.id();
-        let (rex, modrm) = (0x48 | budget >> 3, 0xC0 | (change as u8) << 3 | budget & 7);
+    /// `cycles` added to the budget's register (`Alu::Add`) or taken off it (`Alu::Sub`), in its shortest form: as 8 bits
+    /// if they fit, which dynasm can't take for an immediate known only at run time. Clobbers the host flags.
+    fn change_budget(&mut self, change: Alu, cycles: BlockCycles) {
         let cycles = cycles.get().cast_signed();
-        if let Ok(short) = i8::try_from(cycles) {
-            x64!(self.asm ; .bytes [rex, 0x83, modrm, short.cast_unsigned()]);
-        } else {
-            x64!(self.asm ; .bytes [rex, 0x81, modrm] ; .bytes cycles.to_le_bytes());
-        }
+        enc::alu_imm(
+            &mut Clobbers(&mut self.asm),
+            change,
+            Size::Qword,
+            Self::BUDGET,
+            cycles,
+        );
     }
 
     /// Marks the boundary in front of the code written next, of the instruction at `pc`, after `cycles` of the block;
@@ -840,7 +844,7 @@ impl BlockOut {
     /// `mov eax, target` unless it is eax.
     fn move_to_eax(&mut self, target: HostReg) {
         if target != HostReg::Rax {
-            x64!(self.asm ; mov eax, Rd(target.id()));
+            enc::mov(&mut self.asm, HostReg::Rax, target);
         }
     }
 
@@ -956,10 +960,12 @@ impl BlockOut {
     }
 }
 
-/// What only the output of `x86!` uses: where it writes. Not for an ISA author.
+/// What only the output of `x86!` and an ISA's emitters use: where they write, and the encoder of the shortest forms on
+/// registers known only at translation time ([`enc`]).
 #[doc(hidden)]
 pub mod __private {
     pub use super::Assembler;
+    pub use crate::exec::enc;
 
     /// Where `x86!` writes an instruction that leaves the host flags alone.
     pub trait Assemble {
@@ -967,10 +973,17 @@ pub mod __private {
         fn assembler(&mut self) -> &mut Assembler;
     }
 
-    /// Where `x86!` may write an instruction that changes the host flags: only a scope of the ISA that may write them,
-    /// its flag setter's or its flag-clobbering one.
+    /// A block's assembler itself, outside any scope of an ISA.
+    impl Assemble for Assembler {
+        fn assembler(&mut self) -> &mut Assembler {
+            self
+        }
+    }
+
+    /// Where `x86!` and the encoder ([`enc`]) may write an instruction that changes the host flags: only a scope of the
+    /// ISA that may write them, its flag setter's or its flag-clobbering one.
     #[diagnostic::on_unimplemented(
-        message = "`x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`",
+        message = "`x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`",
         label = "not the scope of a flag setter or of the flag-clobbering scope"
     )]
     pub trait AssembleFlags: Assemble {

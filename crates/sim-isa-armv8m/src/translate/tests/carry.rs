@@ -1,7 +1,8 @@
 //! The carry kept across a flag-clobbering scope (specs/planned/lean-code/flags-in-registers.md): where C is the only flag
 //! to keep that is only in CF and a scratch register is free, the scope saves it in that register's low byte before its
 //! body and puts it back into CF after it; else it stores the flags as before. Each instruction's code is read between the
-//! boundaries of its block; dynasm's dynamic registers give every instruction a REX prefix.
+//! boundaries of its block; the encoder's `mov` (minimal-encodings.md) takes a REX prefix only where a register needs
+//! one, and dynasm's dynamic registers give every other instruction one.
 
 use core::mem::offset_of;
 
@@ -187,17 +188,16 @@ fn an_adc_that_sets_no_flag_saves_the_carry_it_reads() {
 #[test]
 fn a_shift_by_a_register_saves_the_carry_in_dl() {
     let parts = instructions(&[ADDS, 0xFA01, 0xF302, ADCS, CMP, B_SELF]);
-    let (eax, ecx, edx) = (RAX.id(), RCX.id(), RDX.id());
+    let edx = RDX.id();
     let expected = x64(|a| {
+        a.extend(&[super::mov(RAX, R1), super::mov(RCX, R2)].concat());
         dynasm!(a ; .arch x64
-            ; mov Rd(eax), Rd(R1.id())
-            ; mov Rd(ecx), Rd(R2.id())
             ; movzx ecx, cl
             ; setc Rb(edx)
             ; cmp ecx, 32 ; jb >shift ; xor eax, eax ; jmp >done ; shift: ; shl eax, cl ; done:
             ; bt Rd(edx), 0
-            ; mov Rd(R3.id()), Rd(eax)
         );
+        a.extend(&super::mov(R3, RAX));
     });
     assert_eq!(parts[1], expected, "{:02x?}", parts[1]);
     assert_eq!(parts[2], adc());

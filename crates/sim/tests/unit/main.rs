@@ -8,5 +8,6 @@
 mod budget;
 mod desc;
 mod elf;
+mod enc;
 mod memory;
 mod time;

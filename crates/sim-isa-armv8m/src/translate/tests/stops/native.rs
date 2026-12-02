@@ -9,7 +9,7 @@ use super::{
 use crate::Resolution;
 
 /// The native forms, short instructions, and instructions with a jump.
-const FORMS: [&[u16]; 22] = [
+const FORMS: [&[u16]; 26] = [
     // LSLS r0, r1, #1; LSRS r0, r0, #31; ASRS r1, r2, #1; MOVS.W r8, r1, ASR #3.
     &[0x0048],
     &[0x0FC0],
@@ -37,6 +37,12 @@ const FORMS: [&[u16]; 22] = [
     &[0xFBB1, 0xF0F2],
     &[0x4088],
     &[0xF301, 0x0007],
+    // The encoder's short forms (minimal-encodings.md): ADD.W r0, r1, #4 (`lea esi, [rdi + 4]`, 3 bytes); ADD r0, r1
+    // (`lea esi, [rsi + rdi]`, 3 bytes); LDR r0, [r1, r2] (`lea eax, [rdi + r8]`); STR r0, [r1] (`mov eax, edi`, 2 bytes).
+    &[0xF101, 0x0004],
+    &[0x4408],
+    &[0x5888],
+    &[0x6008],
 ];
 
 #[test]

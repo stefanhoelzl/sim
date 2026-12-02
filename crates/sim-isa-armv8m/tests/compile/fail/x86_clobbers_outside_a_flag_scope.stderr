@@ -1,4 +1,4 @@
-error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+error[E0277]: `x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
   --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:17:10
    |
 17 |     x86!(&mut plain; lzcnt eax, ecx);
@@ -13,7 +13,7 @@ help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
  7 | struct Plain(Assembler);
    | ^^^^^^^^^^^^
 
-error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+error[E0277]: `x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
   --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:18:10
    |
 18 |     x86!(&mut plain; div ecx);
@@ -28,7 +28,7 @@ help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
  7 | struct Plain(Assembler);
    | ^^^^^^^^^^^^
 
-error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+error[E0277]: `x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
   --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:19:10
    |
 19 |     x86!(&mut plain; idiv ecx);
@@ -43,7 +43,7 @@ help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
  7 | struct Plain(Assembler);
    | ^^^^^^^^^^^^
 
-error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+error[E0277]: `x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
   --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:20:10
    |
 20 |     x86!(&mut plain; test eax, eax; jz >done; done:);
@@ -58,7 +58,7 @@ help: the trait `sim::__private::AssembleFlags` is not implemented for `Plain`
  7 | struct Plain(Assembler);
    | ^^^^^^^^^^^^
 
-error[E0277]: `x86!` writes an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+error[E0277]: `x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
   --> tests/compile/fail/x86_clobbers_outside_a_flag_scope.rs:21:10
    |
 21 |     x86!(&mut plain; ror eax, cl);

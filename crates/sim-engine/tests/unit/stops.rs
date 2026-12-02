@@ -624,7 +624,7 @@ fn a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact() {
 #[test]
 fn boundaries_that_fill_their_room_flush_the_arena() {
     // The code region full of NOPs, which take no code: 682 blocks of 47 boundaries and 1 of fewer, where the smallest
-    // arena has room for 16 384 boundaries.
+    // arena has room for 21 845 boundaries.
     let mut program = [NOP].repeat(0x7FFF);
     program.push(B_SELF);
     let mut translator = with_arena(1 << 20).unwrap();

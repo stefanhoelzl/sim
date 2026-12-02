@@ -9,13 +9,15 @@
 )]
 
 use sim::__private::Assemble;
+use sim::__private::enc::Alu;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
 
-use super::emit::{Operand, add, imm8, rrx_reads, sets_flags, shift_by, shifted, with_imm, writes};
+use super::emit::{Operand, add, imm8, rrx_reads, sets_flags, shift_by, shifted, writes};
 use super::helpers::{decode_imm_shift, t32_expand_imm_c};
 use super::{Carry, SRType, SetFlags};
 use crate::translate::{
-    Carry as FlagCarry, Effects, Emitter, FlagKind, FlagScope, FlagWord, Flags, HostFlag, Rd,
+    Carry as FlagCarry, Effects, Emitter, FlagKind, FlagScope, FlagWord, Flags, HostFlag, Rd, mov,
+    mov_imm,
 };
 
 /// The second operand of a data-processing instruction.
@@ -197,13 +199,17 @@ fn store_carry(f: &mut FlagScope<'_, '_>, bit: Option<(BitAt, i8)>) {
 
 /// `t = t op v`.
 fn logic_op(f: &mut FlagScope<'_, '_>, op: LogicOp, t: Rd, v: Operand) {
-    let t = t.id();
+    let (target, t) = (t, t.id());
     match (op, v) {
-        (LogicOp::And | LogicOp::Bic, Operand::Imm(i)) => with_imm!(f; and Rd(t), i),
+        (LogicOp::And | LogicOp::Bic, Operand::Imm(i)) => {
+            f.op_imm(Alu::And, target, i.cast_signed());
+        }
         (LogicOp::And | LogicOp::Bic, Operand::Reg(r)) => x86!(f; and Rd(t), Rd(r.id())),
-        (LogicOp::Orr | LogicOp::Orn, Operand::Imm(i)) => with_imm!(f; or Rd(t), i),
+        (LogicOp::Orr | LogicOp::Orn, Operand::Imm(i)) => {
+            f.op_imm(Alu::Or, target, i.cast_signed());
+        }
         (LogicOp::Orr | LogicOp::Orn, Operand::Reg(r)) => x86!(f; or Rd(t), Rd(r.id())),
-        (LogicOp::Eor, Operand::Imm(i)) => with_imm!(f; xor Rd(t), i),
+        (LogicOp::Eor, Operand::Imm(i)) => f.op_imm(Alu::Xor, target, i.cast_signed()),
         (LogicOp::Eor, Operand::Reg(r)) => x86!(f; xor Rd(t), Rd(r.id())),
         (LogicOp::Mvn | LogicOp::Mov, _) => x86!(f; test Rd(t), Rd(t)),
     }
@@ -212,9 +218,9 @@ fn logic_op(f: &mut FlagScope<'_, '_>, op: LogicOp, t: Rd, v: Operand) {
 /// `mov t, v`, unless `v` is `t`.
 fn copy<A: Assemble>(f: &mut A, t: Rd, v: Operand) {
     match v {
-        Operand::Imm(i) => x86!(f; mov Rd(t.id()), i.cast_signed()),
+        Operand::Imm(i) => mov_imm(f, t, i.cast_signed()),
         Operand::Reg(r) if r == t => {}
-        Operand::Reg(r) => x86!(f; mov Rd(t.id()), Rd(r.id())),
+        Operand::Reg(r) => mov(f, t, r),
     }
 }
 
@@ -333,11 +339,13 @@ impl ArithOp {
 
 /// `t = t op v`, x86's own: CF is the carry of `adc`, the borrow of `sub` and `sbb`.
 fn arith_op(f: &mut FlagScope<'_, '_>, op: ArithOp, t: Rd, v: Operand) {
-    let t = t.id();
+    let (target, t) = (t, t.id());
     match (op, v) {
         (ArithOp::Adc, Operand::Imm(i)) => x86!(f; adc Rd(t), i.cast_signed()),
         (ArithOp::Adc, Operand::Reg(r)) => x86!(f; adc Rd(t), Rd(r.id())),
-        (ArithOp::Sub | ArithOp::Rsb, Operand::Imm(i)) => with_imm!(f; sub Rd(t), i),
+        (ArithOp::Sub | ArithOp::Rsb, Operand::Imm(i)) => {
+            f.op_imm(Alu::Sub, target, i.cast_signed());
+        }
         (ArithOp::Sub | ArithOp::Rsb, Operand::Reg(r)) => x86!(f; sub Rd(t), Rd(r.id())),
         (ArithOp::Sbc, Operand::Imm(i)) => x86!(f; sbb Rd(t), i.cast_signed()),
         (ArithOp::Sbc, Operand::Reg(r)) => x86!(f; sbb Rd(t), Rd(r.id())),

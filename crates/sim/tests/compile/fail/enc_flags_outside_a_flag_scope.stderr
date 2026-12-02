@@ -1,0 +1,29 @@
+error[E0277]: `x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+  --> tests/compile/fail/enc_flags_outside_a_flag_scope.rs:10:18
+   |
+10 |     enc::alu_imm(&mut asm, Alu::Cmp, Size::Dword, HostReg::Rax, 1);
+   |     ------------ ^^^^^^^^ not the scope of a flag setter or of the flag-clobbering scope
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `sim::__private::AssembleFlags` is not implemented for `dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>`
+note: required by a bound in `sim::__private::enc::alu_imm`
+  --> src/exec/enc.rs
+   |
+   | pub fn alu_imm(a: &mut impl AssembleFlags, op: Alu, size: Size, r: HostReg, imm: i32) {
+   |                             ^^^^^^^^^^^^^ required by this bound in `alu_imm`
+
+error[E0277]: `x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`
+  --> tests/compile/fail/enc_flags_outside_a_flag_scope.rs:11:16
+   |
+11 |     enc::shift(&mut asm, Shift::Shl, HostReg::Rax, 1);
+   |     ---------- ^^^^^^^^ not the scope of a flag setter or of the flag-clobbering scope
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `sim::__private::AssembleFlags` is not implemented for `dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>`
+note: required by a bound in `sim::__private::enc::shift`
+  --> src/exec/enc.rs
+   |
+   | pub fn shift(a: &mut impl AssembleFlags, shift: Shift, r: HostReg, n: u8) {
+   |                           ^^^^^^^^^^^^^ required by this bound in `shift`

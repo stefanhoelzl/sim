@@ -1,6 +1,7 @@
 //! The translator's side of an ISA, [`Translate`], the block it writes, [`BlockOut`], and the core they run.
 
 mod block;
+pub mod enc;
 
 #[doc(hidden)]
 pub use block::__private;

@@ -6,6 +6,7 @@
 //! the scratch registers, at most three at a time, none kept across a memory access.
 
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
+use sim::__private::enc::{self, Alu, Index, Mem, Scale, Size};
 use sim::__private::{Assemble, AssembleFlags, Assembler};
 use sim::desc::{Reg, RegNotPc};
 use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, HostReg, Raise};
@@ -24,19 +25,40 @@ macro_rules! asm {
 }
 pub(super) use asm;
 
-/// A host register an emitter computes in: `Rd(r.id())` and `Rq(r.id())` in `x86!`.
+/// A host register an emitter computes in: `Rd(r.id())` and `Rq(r.id())` in `x86!`. It is a scratch register or one of
+/// the map, never rsp, so any is an index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Rd(pub(super) HostReg);
+pub(crate) struct Rd(pub(super) Index);
 
 impl Rd {
     /// The register's number, what `dynasm!`'s dynamic registers take.
     pub(crate) const fn id(self) -> u8 {
-        self.0.id()
+        self.0.host().id()
+    }
+
+    /// The host register.
+    pub(crate) const fn host(self) -> HostReg {
+        self.0.host()
     }
 }
 
+/// `mov to, from`, 32 bits, in its shortest form ([`enc`]).
+pub(crate) fn mov(a: &mut impl Assemble, to: Rd, from: Rd) {
+    enc::mov(a, to.host(), from.host());
+}
+
+/// `mov to, imm`, in its shortest form.
+pub(crate) fn mov_imm(a: &mut impl Assemble, to: Rd, imm: i32) {
+    enc::mov_imm(a, to.host(), imm);
+}
+
+/// `lea to, [base + index * scale]`, 32 bits, in its shortest form.
+pub(crate) fn lea_index(a: &mut impl Assemble, to: Rd, base: Rd, index: Rd, scale: Scale) {
+    enc::lea(a, to.host(), Mem::indexed(base.host(), index.0, scale));
+}
+
 /// The scratch registers, in the order they are handed out.
-const SCRATCH: [HostReg; 3] = [HostReg::Rax, HostReg::Rcx, HostReg::Rdx];
+const SCRATCH: [Index; 3] = [Index::RAX, Index::RCX, Index::RDX];
 
 /// What an access's address adds to its base ([`Emitter::address`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,7 +311,7 @@ impl<'o> Emitter<'o> {
         )]
         free.expect("rdx is free");
         self.scratch |= 1 << 2;
-        Rd(HostReg::Rdx)
+        Rd(Index::RDX)
     }
 
     /// Frees `r` if it is a scratch register.
@@ -306,18 +328,19 @@ impl<'o> Emitter<'o> {
     }
 
     /// The host register of guest register `n`, 0 to 14, if the map holds it.
-    pub(super) fn mapped(n: u32) -> Option<HostReg> {
-        match n {
-            0..=7 => Some(MAP[n as usize].host()),
-            13 => Some(MAP[8].host()),
-            14 => Some(MAP[9].host()),
-            _ => None,
-        }
+    pub(super) fn mapped(n: u32) -> Option<Rd> {
+        let reg = match n {
+            0..=7 => MAP[n as usize],
+            13 => MAP[8],
+            14 => MAP[9],
+            _ => return None,
+        };
+        Some(Rd(reg.into()))
     }
 
     /// The host register of `r` if the map holds it.
     pub(crate) fn mapped_reg(r: Reg) -> Option<Rd> {
-        Self::mapped(r.number()).map(Rd)
+        Self::mapped(r.number())
     }
 
     /// The state field of `r`, one the map doesn't hold: R8 to R12.
@@ -329,7 +352,7 @@ impl<'o> Emitter<'o> {
     /// [DDI0553 rB.z §B3.3 p.72].
     pub(crate) fn reg(&mut self, r: Reg) -> Rd {
         if let Some(host) = Self::mapped(r.number()) {
-            return Rd(host);
+            return host;
         }
         let s = self.scratch();
         self.read_into(r, s);
@@ -357,7 +380,7 @@ impl<'o> Emitter<'o> {
             return r;
         }
         let s = self.scratch();
-        asm!(self; mov Rd(s.id()), Rd(r.id()));
+        mov(self, s, r);
         s
     }
 
@@ -377,22 +400,17 @@ impl<'o> Emitter<'o> {
             Some(r) => r,
             None => self.scratch(),
         };
-        let (r, b) = (a.id(), base.id());
         match offset {
             Offset::Imm(0) => {
                 if a != base {
-                    asm!(self; mov Rd(r), Rd(b));
+                    mov(self, a, base);
                 }
             }
             Offset::Imm(offset) => self.lea(a, base, offset),
             Offset::Index(index, shift) => {
-                let i = index.id();
-                match shift {
-                    0 => asm!(self; lea Rd(r), [Rq(b) + Rq(i)]),
-                    1 => asm!(self; lea Rd(r), [Rq(b) + Rq(i) * 2]),
-                    2 => asm!(self; lea Rd(r), [Rq(b) + Rq(i) * 4]),
-                    _ => asm!(self; lea Rd(r), [Rq(b) + Rq(i) * 8]),
-                }
+                let scale =
+                    [Scale::One, Scale::Two, Scale::Four, Scale::Eight][usize::from(shift.min(3))];
+                lea_index(self, a, base, index, scale);
                 if index != a {
                     self.free(index);
                 }
@@ -403,12 +421,7 @@ impl<'o> Emitter<'o> {
 
     /// `to = base + offset`, the host flags untouched: `lea`.
     pub(crate) fn lea(&mut self, to: Rd, base: Rd, offset: i32) {
-        let (to, base) = (to.id(), base.id());
-        if let Ok(offset) = i8::try_from(offset) {
-            asm!(self; lea Rd(to), [BYTE Rq(base) + offset]);
-        } else {
-            asm!(self; lea Rd(to), [Rq(base) + offset]);
-        }
+        enc::lea(self, to.host(), Mem::base(base.host(), offset));
     }
 
     /// Where an instruction computes the value it writes into `d` while it still reads `avoid`: as
@@ -424,10 +437,10 @@ impl<'o> Emitter<'o> {
     pub(crate) fn read_into(&mut self, r: Reg, into: Rd) {
         let n = r.number();
         match Self::mapped(n) {
-            Some(host) => asm!(self; mov Rd(into.id()), Rd(host.id())),
+            Some(host) => mov(self, into, host),
             None if n == 15 => {
                 let pc = self.site.pc.wrapping_add(4).cast_signed();
-                asm!(self; mov Rd(into.id()), pc);
+                mov_imm(self, into, pc);
             }
             None => {
                 let at = super::reg_field(n);
@@ -440,7 +453,7 @@ impl<'o> Emitter<'o> {
     /// is aligned, or lives in its state word; else a scratch.
     pub(crate) fn target(&mut self, d: RegNotPc) -> Rd {
         match Self::mapped(d.number()) {
-            Some(host) if d.number() != 13 => Rd(host),
+            Some(host) if d.number() != 13 => host,
             _ => self.scratch(),
         }
     }
@@ -450,12 +463,12 @@ impl<'o> Emitter<'o> {
         let n = d.number();
         match Self::mapped(n) {
             Some(host) if n == 13 => {
-                asm!(self; mov Rd(host.id()), Rd(value.id()));
+                mov(self, host, value);
                 self.clobber();
                 asm!(self; and Rd(host.id()), -4);
             }
-            Some(host) if Rd(host) == value => {}
-            Some(host) => asm!(self; mov Rd(host.id()), Rd(value.id())),
+            Some(host) if host == value => {}
+            Some(host) => mov(self, host, value),
             None => {
                 let at = super::reg_field(n);
                 asm!(self; mov DWORD [BYTE r14 + at], Rd(value.id()));
@@ -538,8 +551,8 @@ impl<'o> Emitter<'o> {
     pub(crate) fn branch_indirect(&mut self, value: Rd, interworking: Interworking) {
         self.observed.writes_pc = true;
         self.leave(0);
-        if value.0 != HostReg::Rax {
-            asm!(self; mov eax, Rd(value.id()));
+        if value.host() != HostReg::Rax {
+            mov(self, Rd(Index::RAX), value);
         }
         let cycles = self.cycles(true);
         self.flags.forget_host();
@@ -698,16 +711,9 @@ impl Assemble for FlagScope<'_, '_> {
 impl AssembleFlags for FlagScope<'_, '_> {}
 
 impl FlagScope<'_, '_> {
-    /// `cmp r, imm`, an immediate that fits as 8 bits: dynasm writes 32 bits for one known only at run time.
-    pub(crate) fn cmp(&mut self, r: Rd, imm: i32) {
-        let Ok(imm) = i8::try_from(imm) else {
-            return asm!(self.0; cmp Rd(r.id()), imm);
-        };
-        // `cmp r/m32, imm8` is 83 /7 ib; REX.B extends the register's number (Intel SDM vol. 2, CMP, §2.2.1).
-        let low = r.id() & 7;
-        if low != r.id() {
-            asm!(self.0; .bytes [0x41_u8]);
-        }
-        asm!(self.0; .bytes [0x83_u8, 0xF8 | low, imm.cast_unsigned()]);
+    /// `op r, imm`, 32 bits, in its shortest form: an immediate that fits as 8 bits, which dynasm can't take for one
+    /// known only at run time.
+    pub(crate) fn op_imm(&mut self, op: Alu, r: Rd, imm: i32) {
+        enc::alu_imm(self, op, Size::Dword, r.host(), imm);
     }
 }

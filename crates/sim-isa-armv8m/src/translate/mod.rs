@@ -58,7 +58,9 @@ mod runs;
 mod tests;
 
 pub(crate) use effects::{Effects, Flags, Mark, Writes};
-pub(crate) use emitter::{Emitter, FlagScope, Interworking, Offset, Options, Rd};
+pub(crate) use emitter::{
+    Emitter, FlagScope, Interworking, Offset, Options, Rd, lea_index, mov, mov_imm,
+};
 pub(crate) use flag_word::{FlagWord, HostFlag};
 use flags::Keep;
 pub(crate) use flags::{Carry, FlagKind, cond_reads};

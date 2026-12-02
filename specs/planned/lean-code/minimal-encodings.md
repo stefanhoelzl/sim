@@ -19,15 +19,30 @@ feature 1's, no benchmark slower than its base by more than 3 % and its own A/A,
 ## First: the count
 Before the tests, the author counts over the 20 gate windows (the profile's block map and callgrind's counts, as
 vectors-and-speed's feature 5 and feature 1 did) the executed instructions and code bytes that carry a redundant REX, a
-redundant SIB, or a zero displacement, per form and per emitter site. The author writes the list of forms it builds,
-holding at least 80 % of the executed redundant bytes, into this note (in place of this paragraph's last sentence) and
-the count into spikes/encodings/, before the tests commit.
+redundant SIB, or a zero displacement, per form and per emitter site. The count
+([spikes/encodings/count.txt](spikes/encodings/count.txt)): 57 720 228 executed redundant bytes, 4.2 % of the executed
+code bytes (REX 69 %, SIB 19 %, zero displacement 12 %), in 51 442 921 executed instructions, 17.9 % of them. The forms
+built, at these sites, hold 82.6 % of them:
+- `mov r32, r32` (89 /r): `Emitter::write`, `address`, `read_into`, `owned`, `branch_indirect`, the store's moves
+  (memory.rs), `BlockOut::move_to_eax`, alu.rs `copy`, emit.rs `add`, `shifted`, and `product`;
+- `mov r32, imm32` (B8 +rd): `read_into` (the pc), alu.rs `copy`, emit.rs `shifted` and `rrx`;
+- `lea r32, [base + disp]` (8D /r): `Emitter::lea`;
+- `lea r32, [base + index * scale]`: `Emitter::address`, emit.rs `add` and `rrx`, multiply.rs `Mla`;
+- `mov r32, [rsp + disp]` and `mov r64, [rsp + disp]` (8B /r): `Emitter::staged`, `BlockOut::load_region`;
+- `shl`, `shr`, `sar r32, imm8` (C1 /4, /5, /7): emit.rs `shift_by`;
+- `add`, `or`, `and`, `sub`, `xor`, `cmp r32, imm` and `add`, `sub r64, imm` (83 /digit ib, 81 /digit id): feature 1's
+  hand encoders.
+
+The forms take 32-bit operands, the loads and the operations by an immediate 64-bit ones too: the 8- and 16-bit sizes
+the design asked for were removed as unused (the human, 2026-12-02). The rest, 17.4 %, stays dynasm's: the
+description sites below the cut, the largest `cmp r32, r32` of CMP (1.5 %), `or` and `xor r32, r32` (1.4 and 1.3 %),
+and `movsx` of the DSP (1.3 %).
 
 ## How
 - **One encoder, called by the emitter helpers** (decision 1): a module of `sim` (`__private::enc`, a crate interface)
-  writes the listed forms on dynamic registers: REX only where a register needs it (r8 to r15; spl, bpl, sil, dil as a
-  byte; W), the `66` prefix before REX; SIB only for an rsp or r12 base or an index; mod 00 unless the base's low bits are
-  101 (rbp, r13). The emitter helpers that write most of the counted forms call it (`Emitter::address`, `read_into`,
+  writes the listed forms on dynamic registers: REX only where a register needs it (r8 to r15; W); SIB only for an rsp
+  or r12 base or an index; mod 00 unless the base's low bits are 101 (rbp, r13). No form has an 8- or 16-bit operand,
+  so neither the byte registers spl, bpl, sil, dil nor the `66` prefix occur: removed as unused (the human, 2026-12-02). The emitter helpers that write most of the counted forms call it (`Emitter::address`, `read_into`,
   `write`, `owned`, the access's moves in memory.rs, and the sites the count names); the `x86!`, `asm!`, and `x64!`
   macros stay as they are.
 - **The flag check by structure:** the encoder's forms that change the host flags take `&mut impl AssembleFlags`, the
@@ -53,8 +68,9 @@ None; the encoder and the boundary reserve are crate interfaces.
   (sim-engine tests/unit/stops), features 1's and 6's property tests, feature 4's stop tests, the benchmarks'
   self-checks.
 - The encoder's unit tests, one per form and register class, against bytes cited from the Intel SDM vol. 2A (§2.1,
-  table 2-2 ModRM, table 2-5 SIB p.2-10, the prefix order p.2-8), with rbp and r13 bases, rsp and r12 bases, 16-bit
-  forms, and byte registers 4 to 7; a trybuild case of a flag-writing form outside a flag scope.
+  table 2-2 ModRM, table 2-5 SIB p.2-10, the REX prefix p.2-8), with rbp and r13 bases, rsp and r12 bases, r12 as an
+  index, and 32- and 64-bit operands; the 16-bit forms and byte registers 4 to 7 removed as unused (the human,
+  2026-12-02); a trybuild case of a flag-writing form outside a flag scope.
 - Tests of other authors that build their expected bytes with dynasm's dynamic forms (translate/tests.rs,
   tests/less_code.rs, tests/carry.rs, tests/flag_words.rs, and others the author finds): drafted uncommitted, each value
   from the encoding, taken over by the lead and checked by the diff read (the human's ruling of 2026-12-01).

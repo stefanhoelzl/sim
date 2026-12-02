@@ -3,6 +3,7 @@
 //! DDI0553 rB.z's text; the condition test is the step's. `HaveMainExt()` holds; a SEE whose target is described
 //! is its more specific pattern. `RSPCheck` writes the register: the stack limits are stored, not checked.
 
+use sim::__private::enc::Alu;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
 use super::alu::{LogicOp, Second, logic};
@@ -217,7 +218,7 @@ impl CmpImm {
         }
         let n = x.reg(self.n.into());
         let imm = self.imm32.cast_signed();
-        x.set_flags(FlagKind::Sub, |f| f.cmp(n, imm));
+        x.set_flags(FlagKind::Sub, |f| f.op_imm(Alu::Cmp, n, imm));
     }
 
     fn effects(&self) -> Effects {

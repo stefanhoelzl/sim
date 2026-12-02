@@ -6,12 +6,13 @@
 //! written at the stack's depth of the code that jumps to it ([`ColdLabel`]).
 
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
+use sim::__private::enc::{self, Index, Mem, Size};
 use sim::desc::RegNotPc;
 use sim::memory::{Access, Align, Width};
-use sim::{ColdLabel, FaultExit, HostReg, Raise, RegionLayout, Stage};
+use sim::{BlockOut, ColdLabel, FaultExit, HostReg, Raise, RegionLayout, Stage};
 
 use super::Site;
-use super::emitter::{Emitter, Rd, asm};
+use super::emitter::{Emitter, Rd, asm, mov};
 use crate::{Exception, Resolution, Unpredictable};
 
 /// How a load of a byte or a halfword fills the word: `ZeroExtend` or `SignExtend` [DDI0553 rB.z §E2.1.417 p.2085,
@@ -154,7 +155,7 @@ impl Emitter<'_> {
     /// The value of `width` at the address in `addr`, which is rax, filled as `extend` says, in rax, the only scratch
     /// register in use after it. An instruction's address is its first scratch register ([`Emitter::address`]).
     pub(crate) fn load(&mut self, width: Width, extend: Extend, align: Align, addr: Rd) -> Rd {
-        let in_rax = (addr.0 == HostReg::Rax).then_some(());
+        let in_rax = (addr.host() == HostReg::Rax).then_some(());
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: address-in-rax (a load's address is its instruction's first scratch)"
@@ -162,7 +163,7 @@ impl Emitter<'_> {
         in_rax.expect("the address of a load is in rax");
         self.before_access();
         self.load_value(width, extend, align);
-        let data = Rd(HostReg::Rax);
+        let data = Rd(Index::RAX);
         self.after_access(true);
         data
     }
@@ -170,16 +171,17 @@ impl Emitter<'_> {
     /// Stores the low `width` bytes of `value` at the address in `addr`; no scratch register is in use after it.
     pub(crate) fn store(&mut self, width: Width, align: Align, addr: Rd, value: Rd) {
         self.before_access();
-        let (a, d) = (addr.0, value.0);
-        if a == HostReg::Rdx && d == HostReg::Rax {
+        let (rax, rdx) = (Rd(Index::RAX), Rd(Index::RDX));
+        if addr == rdx && value == rax {
             asm!(self; xchg eax, edx);
-        } else if d == HostReg::Rax {
-            asm!(self ; mov edx, eax ; mov eax, Rd(addr.id()));
+        } else if value == rax {
+            asm!(self; mov edx, eax);
+            mov(self, rax, addr);
         } else {
-            if a != HostReg::Rax {
-                asm!(self; mov eax, Rd(addr.id()));
+            if addr != rax {
+                mov(self, rax, addr);
             }
-            asm!(self; mov edx, Rd(value.id()));
+            mov(self, rdx, value);
         }
         let (cold, back) = (self.out.cold_label(), self.out.asm().new_dynamic_label());
         self.check_alignment(width, align, cold.label());
@@ -216,7 +218,7 @@ impl Emitter<'_> {
             match base {
                 Base::Reg(n, offset) => {
                     let b = self.reg(n.into());
-                    self.lea(Rd(HostReg::Rax), b, offset.wrapping_add(at));
+                    self.lea(Rd(Index::RAX), b, offset.wrapping_add(at));
                 }
                 Base::Address(address) => {
                     let address = address.wrapping_add(4 * k).cast_signed();
@@ -234,7 +236,12 @@ impl Emitter<'_> {
     pub(crate) fn staged(&mut self, _stage: &Stage, k: u32) -> Rd {
         let s = self.scratch();
         let offset = (4 * k).cast_signed();
-        asm!(self; mov Rd(s.id()), DWORD [rsp + offset]);
+        enc::load(
+            self,
+            Size::Dword,
+            s.host(),
+            Mem::base(BlockOut::CONTEXT, offset),
+        );
         s
     }
 

@@ -1,12 +1,14 @@
 //! Less code for the same work (specs/planned/lean-code/less-code.md): the flags stored only where they are read, the
 //! native shifts and multiplications, and the short encodings, each instruction's code read between the boundaries of its
-//! block. The expected code is written from the instructions each one is to be; where it is written as bytes, dynasm's
-//! dynamic registers give every instruction a REX prefix (40 where no register needs it) and every base a SIB byte.
+//! block. The expected code is written from the instructions each one is to be. The forms of the encoder
+//! (minimal-encodings.md: `mov`, `lea`, the shifts and the operations by an immediate) take a REX prefix only where a
+//! register needs one and a SIB byte only for an index or an rsp or r12 base; the others, which dynasm writes, a REX
+//! prefix on every dynamic register (40 where none needs it).
 
 use core::mem::offset_of;
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::{BlockKey, BlockOut, HostReg, Translate as _};
+use sim::{BlockKey, BlockOut, HostReg, MapReg, Translate as _};
 
 use super::{
     Access, AddressSpaceBuilder, CODE, Colds, Emitter, Flags, RAX, RDX, X64, emitter_in, isa,
@@ -93,8 +95,14 @@ fn stores(flags: [bool; 4]) -> Vec<u8> {
     })
 }
 
+/// `mov d, s`, in the encoder's form.
 fn mov(a: &mut X64, d: HostReg, s: HostReg) {
-    dynasm!(a ; .arch x64 ; mov Rd(d.id()), Rd(s.id()));
+    a.extend(&super::mov(d, s));
+}
+
+/// `shl`, `shr`, or `sar` (C1 /4, /5, /7) `r, n`, in the encoder's form.
+fn shift(digit: u8, r: HostReg, n: i8) -> Vec<u8> {
+    super::op_imm8(0xC1, digit, r, n)
 }
 
 /// `adc d, s`.
@@ -113,8 +121,8 @@ fn test(a: &mut X64, d: HostReg) {
 #[test]
 fn a_carry_chain_whose_flags_die_stores_none() {
     let (parts, spans) = instructions(&[ADDS, 0x4141, CMP, B_SELF]);
-    // `add esi, 1`: 83 /0 ib.
-    assert_eq!(parts[0], [0x40, 0x83, 0xC6, 0x01]);
+    // `add esi, 1`: 83 /0 ib, no REX prefix.
+    assert_eq!(parts[0], [0x83, 0xC6, 0x01]);
     assert_eq!(parts[1], adc(R1, R0));
     assert_eq!(spans, [0, 1, 0]);
 }
@@ -123,8 +131,8 @@ fn a_carry_chain_whose_flags_die_stores_none() {
 #[test]
 fn a_borrow_chain_whose_flags_die_stores_none() {
     let (parts, _) = instructions(&[0x3801, 0x4181, CMP, B_SELF]);
-    // `sub esi, 1`: 83 /5 ib.
-    assert_eq!(parts[0], [0x40, 0x83, 0xEE, 0x01]);
+    // `sub esi, 1`: 83 /5 ib, no REX prefix.
+    assert_eq!(parts[0], [0x83, 0xEE, 0x01]);
     let sbb = x64(|a| dynasm!(a ; .arch x64 ; sbb Rd(R1.id()), Rd(R0.id())));
     assert_eq!(parts[1], sbb);
 }
@@ -168,13 +176,13 @@ fn a_clobber_stores_the_flags_read_behind_it() {
     let rest = clz.strip_prefix(&copy[..]).unwrap();
     let saved = x64(|a| {
         let (eax, ecx) = (RAX.id(), super::RCX.id());
+        mov(a, RAX, R0);
         dynasm!(a ; .arch x64
-            ; mov Rd(eax), Rd(R0.id())
             ; setc Rb(ecx)
             ; lzcnt Rd(eax), Rd(eax)
             ; bt Rd(ecx), 0
-            ; mov Rd(R3.id()), Rd(eax)
         );
+        mov(a, R3, RAX);
     });
     assert_eq!(
         instruction(&[ADDS, 0xFAB0, 0xF380, 0x4141, B_SELF], 1),
@@ -221,8 +229,8 @@ fn a_boundary_behind_a_dropped_flag_is_a_span_from_the_last_one() {
 fn a_dead_carry_of_a_shifted_register_takes_no_code() {
     let tst = x64(|a| {
         mov(a, RAX, R1);
-        let n = 3_i8;
-        dynasm!(a ; .arch x64 ; shl Rd(RAX.id()), n ; test Rd(R0.id()), Rd(RAX.id()));
+        a.extend(&shift(4, RAX, 3));
+        dynasm!(a ; .arch x64 ; test Rd(R0.id()), Rd(RAX.id()));
     });
     let part = instruction(&[0xEA10, 0x0FC1, 0x004B, B_SELF], 0);
     assert_eq!(part, tst);
@@ -288,7 +296,7 @@ fn a_condition_of_a_dropped_flag_fails() {
 #[test]
 #[should_panic(expected = "a flag that is read isn't dropped")]
 fn a_join_with_a_dropped_flag_fails() {
-    with_dropped_flags(|x| x.if_zero(Rd(R0), true, |_| ()));
+    with_dropped_flags(|x| x.if_zero(Rd(MapReg::RSI.into()), true, |_| ()));
 }
 
 // ---- shifts ----
@@ -299,11 +307,7 @@ fn a_join_with_a_dropped_flag_fails() {
 fn a_flag_setting_shift_by_an_immediate_is_one_shift_of_a_copy() {
     for n in [1_u16, 31] {
         let amount = i8::try_from(n).unwrap();
-        let shifts = [
-            x64(|a| dynasm!(a ; .arch x64 ; shl Rd(R0.id()), amount)),
-            x64(|a| dynasm!(a ; .arch x64 ; shr Rd(R0.id()), amount)),
-            x64(|a| dynasm!(a ; .arch x64 ; sar Rd(R0.id()), amount)),
-        ];
+        let shifts = [4, 5, 7].map(|digit| shift(digit, R0, amount));
         let copy = x64(|a| mov(a, R0, R1));
         for (kind, shift) in (0..3_u16).zip(shifts) {
             let code = kind << 11 | n << 6 | 0x0008;
@@ -323,21 +327,17 @@ fn a_flag_setting_shift_by_an_immediate_is_one_shift_of_a_copy() {
 /// there (ADDS r0, #1 before the block's end).
 #[test]
 fn a_shifted_operand_is_native_where_the_host_flags_are_free() {
-    let n = 3_i8;
-    let native = [
-        x64(|a| dynasm!(a ; .arch x64 ; shl Rd(RAX.id()), n)),
-        x64(|a| dynasm!(a ; .arch x64 ; shr Rd(RAX.id()), n)),
-        x64(|a| dynasm!(a ; .arch x64 ; sar Rd(RAX.id()), n)),
-    ];
-    let (to, from, count) = (RAX.id(), R2.id(), 3);
+    let native = [4, 5, 7].map(|digit| shift(digit, RAX, 3));
+    let (to, from) = (RAX.id(), R2.id());
     let bmi2 = [
         x64(|a| dynasm!(a ; .arch x64 ; shlx Rd(to), Rd(from), Rd(to))),
         x64(|a| dynasm!(a ; .arch x64 ; shrx Rd(to), Rd(from), Rd(to))),
         x64(|a| dynasm!(a ; .arch x64 ; sarx Rd(to), Rd(from), Rd(to))),
     ];
     let copy = x64(|a| mov(a, RAX, R2));
-    let amount = x64(|a| dynasm!(a ; .arch x64 ; mov Rd(to), count));
-    let add = x64(|a| dynasm!(a ; .arch x64 ; lea Rd(R0.id()), [Rq(R1.id()) + Rq(to)]));
+    // `mov eax, 3`: B8 +rd id, no REX prefix.
+    let amount = vec![0xB8, 3, 0, 0, 0];
+    let add = super::lea_index(R0, R1, RAX, 1);
     for (kind, (native, bmi2)) in (0..3_u16).zip(native.into_iter().zip(bmi2)) {
         let [hw1, hw2] = [0xEB01, 0x00C2 | kind << 4];
         let free = [copy.clone(), native, add.clone()].concat();
@@ -352,13 +352,12 @@ fn a_shifted_operand_is_native_where_the_host_flags_are_free() {
 /// LSR and ASR by 32 and ROR of an operand stay as they are: ADD.W r0, r1, r2 with each shift.
 #[test]
 fn a_shift_by_32_and_a_rotate_of_an_operand_stay() {
-    let lsr = x64(|a| {
-        let zero = 0;
-        dynasm!(a ; .arch x64 ; mov Rd(RAX.id()), zero);
-    });
+    // `mov eax, 0` and `mov eax, 31`: B8 +rd id, no REX prefix.
+    let lsr = vec![0xB8, 0, 0, 0, 0];
     let asr = x64(|a| {
-        let (to, n) = (RAX.id(), 31);
-        dynasm!(a ; .arch x64 ; mov Rd(to), n ; sarx Rd(to), Rd(R2.id()), Rd(to));
+        a.extend(&[0xB8, 31, 0, 0, 0]);
+        let to = RAX.id();
+        dynasm!(a ; .arch x64 ; sarx Rd(to), Rd(R2.id()), Rd(to));
     });
     let ror = x64(|a| {
         let n = 3_i8;
@@ -392,7 +391,7 @@ fn imul(lo: HostReg) -> Vec<u8> {
 fn a_low_product_is_imul_where_the_host_flags_are_free() {
     let (lo, a5) = (RAX.id(), R5.id());
     let mla = x64(|a| {
-        dynasm!(a ; .arch x64 ; lea Rd(lo), [Rq(lo) + Rq(a5)]);
+        a.extend(&super::lea_index(RAX, RAX, R5, 1));
         mov(a, R2, RAX);
     });
     let mls = x64(|a| {
@@ -450,26 +449,26 @@ fn an_immediate_that_fits_takes_8_bits() {
         (0xF1B1, 0x017F, 5, 0x7F),
     ] {
         let modrm = 0xC0 | digit << 3 | 7;
-        assert_eq!(alone(&[hw1, hw2]), [0x40, 0x83, modrm, short], "{hw1:04x}");
+        assert_eq!(alone(&[hw1, hw2]), [0x83, modrm, short], "{hw1:04x}");
         // The same of 0x80, which doesn't fit, or of NOT 0x80.
         let [low, fill] = if short == 0x80 {
             [0x7F, 0xFF]
         } else {
             [0x80, 0]
         };
-        let long = [0x40, 0x81, modrm, low, fill, fill, fill];
+        let long = [0x81, modrm, low, fill, fill, fill];
         assert_eq!(alone(&[hw1, hw2 + 1]), long, "{hw1:04x}");
     }
 }
 
-/// `cmp r32, imm8` is 83 /7 ib, `cmp r32, imm32` 81 /7 id (Intel SDM vol. 2, CMP); the short one has a REX prefix (41, REX.B) for r8 to r15 alone (Intel SDM vol. 2, §2.2.1.2): CMP r2, #5 of r8d, CMP
+/// `cmp r32, imm8` is 83 /7 ib, `cmp r32, imm32` 81 /7 id (Intel SDM vol. 2, CMP); each has a REX prefix (41, REX.B) for r8 to r15 alone (Intel SDM vol. 2, §2.2.1.2): CMP r2, #5 of r8d, CMP
 /// r6, #5 of ebx (3), and CMP.W r8, #5, which is in its state word, 32 bytes into the state, and loaded into eax (0).
 #[test]
 fn a_compare_has_a_prefix_only_where_its_register_needs_one() {
     assert_eq!(alone(&[0x2A05]), [0x41, 0x83, 0xF8, 0x05]);
     assert_eq!(alone(&[0x2E05]), [0x83, 0xFB, 0x05]);
     assert_eq!(alone(&[0x2E7F]), [0x83, 0xFB, 0x7F]);
-    assert_eq!(alone(&[0x2E80]), [0x40, 0x81, 0xFB, 0x80, 0, 0, 0]);
+    assert_eq!(alone(&[0x2E80]), [0x81, 0xFB, 0x80, 0, 0, 0]);
     // CMP.W r2, #0xFF00FF00 (T2).
     let long = [0x41, 0x81, 0xF8, 0x00, 0xFF, 0x00, 0xFF];
     assert_eq!(alone(&[0xF1B2, 0x2FFF]), long);
@@ -479,17 +478,14 @@ fn a_compare_has_a_prefix_only_where_its_register_needs_one() {
 }
 
 /// `lea r32, [r64 + disp8]` is 8D /r of mod 1, `disp32` of mod 2 (Intel SDM vol. 2, table 2-2): ADD.W and SUB.W r0, r1, #n
-/// (T3), which set no flag, from rdi (a SIB byte, 27: base 7 and no index) into esi (reg 6).
+/// (T3), which set no flag, from rdi (rm 7, no SIB byte, no REX prefix) into esi (reg 6).
 #[test]
 fn a_displacement_of_lea_that_fits_takes_8_bits() {
     for (code, expected) in [
-        ([0xF101, 0x007F], &[0x40, 0x8D, 0x74, 0x27, 0x7F][..]),
-        ([0xF101, 0x0080], &[0x40, 0x8D, 0xB4, 0x27, 0x80, 0, 0, 0]),
-        ([0xF1A1, 0x0080], &[0x40, 0x8D, 0x74, 0x27, 0x80]),
-        (
-            [0xF1A1, 0x0081],
-            &[0x40, 0x8D, 0xB4, 0x27, 0x7F, 0xFF, 0xFF, 0xFF],
-        ),
+        ([0xF101, 0x007F], &[0x8D, 0x77, 0x7F][..]),
+        ([0xF101, 0x0080], &[0x8D, 0xB7, 0x80, 0, 0, 0]),
+        ([0xF1A1, 0x0080], &[0x8D, 0x77, 0x80]),
+        ([0xF1A1, 0x0081], &[0x8D, 0xB7, 0x7F, 0xFF, 0xFF, 0xFF]),
     ] {
         assert_eq!(alone(&code), expected, "{code:04x?}");
     }
