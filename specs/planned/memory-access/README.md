@@ -48,9 +48,9 @@ Proposed; each design note may split or merge them.
 | 7 | Measurement of the path on every benchmark: a report from study code that isn't merged, with probes where the benchmarks don't explain a cost ([workloads.md](workloads.md#the-report)) | none | not started |
 | 8 and on | The fast path, as the human decides on feature 7's report | as 3 to 6, with the fast path on and off | open |
 
-Features 1 and 2 come before the access path because only today's translator gives `membench-data` a baseline. A
-benchmark joins `./x bench` and `bench/numbers.toml` in the feature that adds it; feature 7 compares with the earlier
-numbers through `./x bench REF`.
+Feature 1 may reshuffle the benchmarks' parts, and features 2, 5, and 6 follow it. Features 1 and 2 come before the
+access path because only today's translator gives `membench-data` a baseline. A benchmark joins `./x bench` and
+`bench/numbers.toml` in the feature that adds it; feature 7 compares with the earlier numbers through `./x bench REF`.
 
 ## Files
 - [concept.md](concept.md): the milestone's concept

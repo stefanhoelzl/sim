@@ -19,7 +19,8 @@ no recognized benchmark covers memory access on a microcontroller, so this miles
 | `membench-code` | code copied to RAM and run there, and written again | 5 | the competitors; sim has no code in RAM before it |
 | `membench-registers` | peripheral registers, of the bench peripherals only | 6 | the competitors |
 
-- The kernels and their proportions come from [feature 1's study](firmware-profile.md); each benchmark's design note
+- The parts are a proposal: [feature 1's study](firmware-profile.md) may split, merge, or replace them, and the
+  features that build them follow. The kernels and their proportions come from the study; each benchmark's design note
   cites the patterns it compiles. No benchmark depends on a project, an RTOS, a HAL, or a peripheral, except
   `membench-registers` on the bench peripherals.
 - Each is version 1 once built; a change makes version 2, with its own numbers and baseline.
