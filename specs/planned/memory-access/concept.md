@@ -256,6 +256,9 @@ The human's, each with its reason where one was given.
 - The memory benchmarks are our own, one per part (`membench-data`, `membench-code`, `membench-registers`): the
   patterns of open firmware (Zephyr, FreeRTOS, Embassy, HALs, large open embedded projects) compiled into
   self-contained benchmarks, like CoreMark; only `membench-registers` uses bench peripherals. Why: no recognized
-  benchmark covers memory access on a microcontroller; a benchmark isn't a probe.
+  benchmark covers memory access on a microcontroller; a benchmark isn't a probe. Its parts are superseded by the next
+  decision and feature 1's report: `membench-system`, `membench-arrays`, `membench-code`, `membench-registers`.
+- Each part is one benchmark per kernel and one mix of the part's kernels in the study's proportions. Why: a kernel's
+  cost and target show alone, and the mix keeps what only code run together shows.
 - Probes, which isolate one mechanism, run only in spikes and in feature 7's study.
 - The benchmarks also run on the competitors, compared only by `./x bench-reference`; QEMU gets a GPL device for them.

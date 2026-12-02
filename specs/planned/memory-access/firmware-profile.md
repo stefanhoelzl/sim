@@ -1,6 +1,6 @@
 # Feature 1: the memory patterns of open firmware
 
-Status: draft, for the human; the design read's six findings folded in. Milestone: [memory-access](README.md). Its
+Status: done; its report agreed by the human (2026-12-02). Milestone: [memory-access](README.md). Its
 result is what the `membench-<part>` benchmarks ([workloads.md](workloads.md)) are compiled from.
 
 ## Goal
@@ -38,10 +38,11 @@ on the fast path, for feature 7.
 
 ## The projects
 Proposed, for the human to agree. Chosen by: deployed on microcontrollers in numbers (the Eclipse Foundation's 2024
-IoT and embedded developer survey, to cite at its source), source readable, and one at least per kind of code. The
-study reads code and copies none: the kernels are written fresh from the patterns, so a project's license limits
-nothing but quoting. Each license below is to verify at the commit read. Each project is read in the subsystems its
-row names, not whole.
+IoT and embedded developer survey, nearly 750 respondents: Linux 46 %, FreeRTOS 29 %, Zephyr 21 %, ThreadX 13 %;
+`eclipse-iot-embedded-survey-2024-press` in `sources/manifest.toml`), source readable, and one at least per kind of
+code. The study reads code and copies none: the kernels are written fresh from the patterns, so a project's
+license limits nothing but quoting. Each license below is to verify at the commit read. Each project is read in the
+subsystems its row names, not whole.
 
 | Kind | Project | License | Why |
 |---|---|---|---|
@@ -58,7 +59,7 @@ row names, not whole.
 | | TI MSPM0 SDK | BSD-3-Clause (DriverLib) | a register-level driver library |
 | Stacks | lwIP | BSD-3-Clause | packet buffers (`pbuf`), checksums, its pools |
 | | TinyUSB | MIT | endpoint FIFOs, descriptors in flash |
-| | Mbed TLS | Apache-2.0 | AES, SHA, bignums, the TLS record layer's buffers |
+| | Mbed TLS | Apache-2.0 or GPL-2.0-or-later | AES, SHA, bignums, the TLS record layer's buffers |
 | | NimBLE | Apache-2.0 | a Bluetooth host and controller: mbufs, the link layer's timing |
 | | OpenThread | BSD-3-Clause | an 802.15.4 and Thread stack: message buffers |
 | | FatFs, LittleFS | BSD-1-Clause, BSD-3-Clause | sector buffers, the block cache, wear leveling |
@@ -68,7 +69,7 @@ row names, not whole.
 | | LVGL | MIT | a frame buffer, drawing into RAM |
 | Large projects | MCUboot | Apache-2.0 | flash images, hashes, the swap |
 | | PX4 | BSD-3-Clause | a flight controller: sensor drivers, uORB messages, estimators |
-| | ArduPilot | GPL-3.0 | the second flight controller, read only |
+| | ArduPilot | GPL-3.0-or-later | the second flight controller, read only |
 | | Trusted Firmware-M | BSD-3-Clause | the secure side of a Cortex-M33: its partitions and their messages |
 | | MicroPython | MIT | an interpreter: its heap, its garbage collector, its bytecode |
 | | ZMK | MIT | a keyboard on Zephyr: a matrix scan, a HID report |
@@ -81,24 +82,29 @@ and the RTOS row cover them).
 - **Prior work first.** The fact base is the start; outside it, no study of how microcontroller firmware accesses
   memory was found (2026-12-02). What comes nearest, each cited with its source in the report:
   - characterizations of embedded benchmarks: MiBench (2001), its instruction mix and memory accesses; BEEBS
-    (arXiv 1308.5174), memory intensity per kernel on Cortex-M0 and M3; EEMBC's characterization of its suites;
-  - firmware rehosting and fuzzing, which emulate peripherals without the hardware: P2IM (USENIX Security 2020) and
-    Fuzzware (USENIX Security 2022) classify each register access by its code; control, status, and data registers
-    recur in later work; ES-Fuzz models data registers;
+    (arXiv 1308.5174), memory intensity per benchmark, with instruction mixes traced on Cortex-M0 (Cortex-M3 only
+    built and run); EEMBC's characterization of its suites;
+  - firmware rehosting and fuzzing, which emulate peripherals without the hardware: P2IM (USENIX Security 2020)
+    classifies each register by how code accesses it, and Fuzzware (USENIX Security 2022) models each register
+    access by its code and address; control, status, and data registers recur (arXiv 2608.29737); ES-Fuzz (arXiv
+    2403.06281) models data registers;
   - static analysis: MINION (NDSS 2018) finds the regions each task reaches, with peripheral addresses as constants in
     the code.
 - **Sources through the corpus.** Each project goes into `corpus/suites.toml`, pinned by commit, fetched and built only
   inside the dev container by `./x corpus` (downloaded code, and its build scripts, run nowhere else); a project only
   read gets a pin without a build. The papers go into `sources/manifest.toml`.
 - **Reading** the subsystems each row names, for the patterns and their **[S]** bounds.
-- **Runs, for [M].** On QEMU 11.1.2's `mps2-an505` (Cortex-M33), the board Zephyr and FreeRTOS support and our bench
-  layer uses, with a TCG plugin that counts accesses per instruction address, region, width, and direction; QEMU has
-  memory plugins, so a spike checks first that one gives these counts, and the study builds only what it lacks. Our
-  simulator runs no corpus image yet (no peripherals). Projects whose programs need another board (the nRF, RP2040,
-  ESP32, and NXP HALs) are read only: their weights are **[S]** or **[E]**.
-- **Where things go:** the report and its scripts in this directory; the plugin, if one is built, in the scripts.
-  The scripts run with `uv run --no-project`, read the corpus cache, and write nothing outside `target/` and this
-  directory.
+- **Weights from source first.** Each weight is **[S]** where the code bounds it and **[E]** otherwise, with the
+  measured peripheral counts of the fact base as they stand. Runs come only where the reading shows a weight the
+  benchmarks depend on that neither bounds; the report names each such weight first.
+- **Runs, only for those.** On QEMU 11.1.2's `mps2-an505` (Cortex-M33), with the spike's plugin
+  ([spikes/qemu-access-counts.md](spikes/qemu-access-counts.md)): counts per access site, region, width, and
+  direction, in a window. The plugin stays the spike's study code, built by its report's commands, never by
+  `./x tools`. Our simulator runs no corpus image yet (no peripherals). Projects whose programs need another board
+  (the nRF, RP2040, ESP32, and NXP HALs) are read only.
+- **Where things go:** the report and its scripts in this directory.
+  The runs build and run inside the dev container through `./x env` ([study/runs](study/runs/README.md)), read the
+  corpus cache, and write nothing outside `target/` and this directory.
 - `../benchmarks.md` (the earlier plan's pattern workloads) is replaced for this milestone by
   [workloads.md](workloads.md) and this study; its patterns are input like the fact base's.
 

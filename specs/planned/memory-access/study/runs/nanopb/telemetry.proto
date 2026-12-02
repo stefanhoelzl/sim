@@ -1,0 +1,20 @@
+// The message of run 2's nanopb program (main.c). telemetry.pb.h and telemetry.pb.c are written by hand in the form
+// nanopb 0.4.9's generator gives (the container has no protoc); this file says what they declare.
+syntax = "proto3";
+
+message Reading {
+    uint32 sensor_id = 1;
+    sint32 value = 2;
+    uint32 timestamp = 3;
+}
+
+message Telemetry {
+    uint32 device_id = 1;
+    uint64 seq = 2;
+    string name = 3;                // max_size 16
+    repeated Reading readings = 4;  // max_count 8
+    repeated int32 samples = 5;     // max_count 16, packed
+    bytes blob = 6;                 // max_size 32
+    float battery = 7;
+    bool alarm = 8;
+}

@@ -7,7 +7,7 @@ files plus a manifest. Agents only read the cache; a rebuild happens only throug
 ## Build
 
 ```
-./x corpus                    # all suites; cached keys are skipped
+./x corpus                    # all suites, the source-only ones too (about 5 GB once); cached keys are skipped
 ./x corpus zephyr embassy     # some suites
 ./x corpus --keys             # print suite -> cache dir for this checkout (no fetch, no build)
 ./x corpus --jobs 8           # parallel jobs per suite (default: all cores)
@@ -22,7 +22,7 @@ the first fetch only.
 
 | Path | Content |
 |---|---|
-| `src-aside/<suite>-<fetch key>/` | Upstream source at exactly the pinned commit (shallow). Zephyr: a west workspace (`zephyr/` + modules `hal_stm32`, `cmsis_6` only). Cube: plus submodules HAL driver, CMSIS device, BSP B-U585I-IOT02A, BSP Components/Common. Never modified. |
+| `src-aside/<suite>-<fetch key>/` | Upstream source at exactly the pinned commit (shallow). Zephyr: a west workspace (`zephyr/` + modules `hal_stm32`, `cmsis_6` only). Cube: plus submodules HAL driver, CMSIS device, BSP B-U585I-IOT02A, BSP Components/Common. A source-only suite: plus the `submodules` it lists. Never modified. |
 | `corpus/<cache-key>/manifest.json` | Manifest (below). |
 | `corpus/<cache-key>/<suite-dir>/*.elf` | ELFs (`zephyr/`, `embassy/`, `cmsis6/`, `cube/`). Zephyr also keeps each scenario's `.config`. |
 | `corpus/<cache-key>/logs/` | `build.log` plus one log per failed target (and per CMSIS/Cube target). |
@@ -46,10 +46,16 @@ recorded, not retried); only a suite-level error (fetch, toolchain) leaves no en
   types, flags) **including the sha256 of the suite's overlay directory** `overlays/<suite>/`;
 - `env_image` is the dev image (`localhost/sim-env:<tag>`), i.e. the hash of the environment definition.
 
+A source-only suite's `config` is its kind's recipe version and its `submodules`; its source directory's fetch key does
+not hold the image, so a new image writes a new manifest and fetches nothing.
+
 Changing a pin, an overlay, the recipe or the image gives a new key; nothing is rebuilt otherwise. When the
 build logic in `build.py` changes in a way that changes outputs, bump that suite's `recipe`.
 
 ## Manifest (`manifest.json`)
+
+A source-only suite's manifest (below, "Source-only suites") is `suite, repo, ref, commit, cache_key, env_image,
+kind ("source"), submodules[], source` (the source directory, relative to `/cache`). A built suite's:
 
 ```
 suite, repo, ref, commit, cache_key, env_image, build_config, tools{arm-none-eabi-gcc, cbuild, zephyr_sdk},
@@ -179,6 +185,52 @@ Built from each example's STM32CubeIDE project (Debug configuration, `-O0 -g3`, 
 | `Examples/CRYP/CRYP_AES_GCM` | AES peripheral (HAL CRYP) AES-128-GCM encrypt + decrypt of a fixed vector, compares ciphertext, plaintext and tag against expected buffers. | self-checking: PH7 (LED7) on = pass; PH6 (LED6) on via Error_Handler = fail |
 
 Why these: the board's example set has no UART-printf, TIM or ADC examples (only BSP, CRYP, DLYB, GPIO, MDF, OCTOSPI, OTFDEC, PKA, PWR, RCC, RTC). These five cover GPIO, EXTI/NVIC, RCC clock switching, and one self-checking peripheral (AES).
+
+## Source-only suites
+
+A suite with `kind = "source"` in `suites.toml` is a project only read: `./x corpus <suite>` fetches it at its pinned
+commit, shallow, with the `submodules` it lists, into `src-aside/` like a built suite's source, and builds nothing; its
+`manifest.json` names the source directory. `uses` lists the subsystems read. These are the projects of feature 1 of
+the memory-access milestone (`specs/planned/memory-access/firmware-profile.md`, "The projects"); Zephyr, Embassy and
+STM32CubeU5 are read from their built suites' sources.
+
+Fetched 2026-12-02 (env image `localhost/sim-env:c952ba006caf67ab`), every tree at its pinned commit; size without
+`.git`:
+
+| Suite | Ref | Commit | Source (`/cache/src-aside/`) | Size |
+|---|---|---|---|---|
+| freertos-kernel | V11.3.3 | `89592801dd8b` | `freertos-kernel-468f8c760d671941` | 22 MB |
+| threadx | v6.5.2.202603b_rel | `b2868c3d2849` | `threadx-86f0f02711c9cceb` | 107 MB |
+| nuttx | nuttx-13.1.0 | `2b5c0de5e933` | `nuttx-ddf0ddb32984ccd7` | 392 MB |
+| mcuxsdk-core | release/26.09.00 (branch; the SDK's tag v26.09.00 is in mcuxsdk-manifests) | `c6f4223f45fd` | `mcuxsdk-core-b7e709bc627b0ffc` | 124 MB |
+| nrfx | v4.7.1 | `5822caf07442` | `nrfx-8fbf1634b3d28206` | 384 MB |
+| pico-sdk | 2.3.1 | `079c6f390236` | `pico-sdk-284ccd38e71dd208` | 28 MB |
+| esp-idf | v6.1.1 | `051e4c4eb203` | `esp-idf-2ba70efae0c5f1ad` | 316 MB |
+| mspm0-sdk | mspm0_sdk_2_11_00_07 | `e6793f41ce46` | `mspm0-sdk-a9f1629221dafa7a` | 2069 MB |
+| lwip | STABLE-2_2_1_RELEASE | `77dcd25a7250` | `lwip-4f7bfb979ad0bc84` | 9 MB |
+| tinyusb | 0.21.0 | `dae3f9a366bf` | `tinyusb-189eb20aa1efa5a4` | 23 MB |
+| mbedtls | v4.3.0, submodule `tf-psa-crypto` (`1161f3fc92b0`) | `eafb4a72592a` | `mbedtls-9fcda65fdaa15cf2` | 34 MB |
+| nimble | nimble_1_10_0_tag | `a7a156f28954` | `nimble-dabb7f5f8a4e4ac6` | 12 MB |
+| openthread | v2026.12.0 | `bc967cb5ef3f` | `openthread-b61f746268fbe11a` | 34 MB |
+| fatfs | r0.16_stm32cube_20261120 | `620520d23f72` | `fatfs-9461e1fe0e8356e0` | 6 MB |
+| littlefs | v2.11.3 | `6cb4e86540ec` | `littlefs-d98a62123f16ea32` | 2 MB |
+| coremqtt | v5.0.2 | `04845c6a8e5f` | `coremqtt-7ad5bf0bd8c9b102` | 5 MB |
+| nanopb | nanopb-0.4.9.3 | `93550bb52a62` | `nanopb-26843c6ca6e7b6cf` | 5 MB |
+| cmsis-dsp | v1.18.0 | `4b6f26593e9d` | `cmsis-dsp-05a727b208806ca4` | 208 MB |
+| tflite-micro | main (no tags upstream) | `57bd10c0305c` | `tflite-micro-b17517c10cb41de7` | 31 MB |
+| cmsis-nn | v8.0.0 | `13c97dbb6f78` | `cmsis-nn-143f849dab1647b2` | 46 MB |
+| lvgl | v9.6.0 | `80ca777e37a2` | `lvgl-dbb0cca6aea69a03` | 201 MB |
+| mcuboot | v2.5.0 | `725d63c9d5bc` | `mcuboot-eb7d85cf0dae334c` | 9 MB |
+| px4 | v1.18.0 | `935addf1d6be` | `px4-4d9a57553177d430` | 409 MB |
+| ardupilot | Copter-4.7.3 | `d9c5097c3d83` | `ardupilot-7d4d82f3720aab6b` | 462 MB |
+| tf-m | TF-Mv2.3.1 | `0b40d7806136` | `tf-m-833a4dbb4622d89c` | 120 MB |
+| micropython | v1.29.0 | `0fd6c573ea81` | `micropython-60742de25ac01126` | 51 MB |
+| zmk | v0.3.0 | `edf5c0814fd3` | `zmk-5761ea3df837e655` | 18 MB |
+
+- FatFs has no upstream repository (ChaN publishes archives on elm-chan.org): the pin is ST's redistribution,
+  `stm32-mw-fatfs`, FatFs R0.16 with patch 2.
+- No submodule or west module is fetched except Mbed TLS's `tf-psa-crypto`: since Mbed TLS 4.0 the AES, SHA, and bignum
+  code is there (`drivers/builtin/src`).
 
 ## Known build failures
 

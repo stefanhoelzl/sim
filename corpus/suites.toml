@@ -34,3 +34,225 @@ repo = "https://github.com/STMicroelectronics/STM32CubeU5"
 ref = "v1.9.0"
 commit = "d88042df24f16799957c24f00c2b234c9e306188"
 uses = ["Projects/B-U585I-IOT02A"]
+
+# Source-only suites (`kind = "source"`): projects only read, by feature 1 of the memory-access milestone
+# (specs/planned/memory-access/firmware-profile.md, "The projects"). Fetched at the pinned commit, shallow, with the
+# `submodules` listed; nothing is built. Zephyr, Embassy and STM32CubeU5 are read from their suites above.
+# `uses`: the subsystems the note's row names.
+
+[[suite]]
+name = "freertos-kernel"
+kind = "source"
+repo = "https://github.com/FreeRTOS/FreeRTOS-Kernel"
+ref = "V11.3.3"
+commit = "89592801dd8b73329a7583719b7e3567b50910e5"
+uses = ["queue.c", "stream_buffer.c", "list.c", "portable/MemMang"]
+
+[[suite]]
+name = "threadx"
+kind = "source"
+repo = "https://github.com/eclipse-threadx/threadx"
+ref = "v6.5.2.202603b_rel"
+commit = "b2868c3d2849aab95d04cedcf8885d3f81798c86"
+uses = ["common/src/tx_block_*", "common/src/tx_byte_*", "common/src/tx_queue_*"]
+
+[[suite]]
+name = "nuttx"
+kind = "source"
+repo = "https://github.com/apache/nuttx"
+ref = "nuttx-13.1.0"
+commit = "2b5c0de5e933281c209f954a63b99cf10c132346"
+uses = ["fs", "drivers"]
+
+[[suite]]
+name = "mcuxsdk-core"
+kind = "source"
+repo = "https://github.com/nxp-mcuxpresso/mcuxsdk-core"
+ref = "release/26.09.00"
+commit = "c6f4223f45fdab59509f25ee3ea63a71bd29d8aa"
+uses = ["drivers"]
+
+[[suite]]
+name = "nrfx"
+kind = "source"
+repo = "https://github.com/NordicSemiconductor/nrfx"
+ref = "v4.7.1"
+commit = "5822caf07442042310103c391dd91cbcaaaa1beb"
+uses = ["drivers"]
+
+[[suite]]
+name = "pico-sdk"
+kind = "source"
+repo = "https://github.com/raspberrypi/pico-sdk"
+ref = "2.3.1"
+commit = "079c6f39023649b154152db30f1d781e884879bc"
+uses = ["src/rp2_common/hardware_*"]
+
+[[suite]]
+name = "esp-idf"
+kind = "source"
+repo = "https://github.com/espressif/esp-idf"
+ref = "v6.1.1"
+commit = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
+uses = ["components/hal", "components/esp_hw_support"]
+
+[[suite]]
+name = "mspm0-sdk"
+kind = "source"
+repo = "https://github.com/TexasInstruments/mspm0-sdk"
+ref = "mspm0_sdk_2_11_00_07"
+commit = "e6793f41ce464fe78f03f100e715d5e30b43f25a"
+uses = ["source/ti/driverlib"]
+
+[[suite]]
+name = "lwip"
+kind = "source"
+repo = "https://git.savannah.nongnu.org/git/lwip.git"
+ref = "STABLE-2_2_1_RELEASE"
+commit = "77dcd25a72509eb83f72b033d219b1d40cd8eb95"
+uses = ["src/core/pbuf.c", "src/core/inet_chksum.c", "src/core/memp.c", "src/core/mem.c"]
+
+[[suite]]
+name = "tinyusb"
+kind = "source"
+repo = "https://github.com/hathach/tinyusb"
+ref = "0.21.0"
+commit = "dae3f9a366bfcddbf9dcf1b48d7500286a849539"
+uses = ["src/common/tusb_fifo.c", "src/device"]
+
+[[suite]]
+name = "mbedtls"
+kind = "source"
+repo = "https://github.com/Mbed-TLS/mbedtls"
+ref = "v4.3.0"
+commit = "eafb4a72592addfd5ba1326caad2f3e9adef49ad"
+uses = ["library/ssl_msg.c", "tf-psa-crypto/drivers/builtin/src"]
+submodules = ["tf-psa-crypto"]
+
+[[suite]]
+name = "nimble"
+kind = "source"
+repo = "https://github.com/apache/mynewt-nimble"
+ref = "nimble_1_10_0_tag"
+commit = "a7a156f28954819e158b62dd613008f22f9cf73b"
+uses = ["nimble/host", "nimble/controller", "porting/nimble/src/os_mbuf.c"]
+
+[[suite]]
+name = "openthread"
+kind = "source"
+repo = "https://github.com/openthread/openthread"
+ref = "v2026.12.0"
+commit = "bc967cb5ef3f9a5cc880d2327b1c7a222768bb99"
+uses = ["src/core/common/message.cpp", "src/core/mac"]
+
+[[suite]]
+name = "fatfs"
+kind = "source"
+repo = "https://github.com/STMicroelectronics/stm32-mw-fatfs"
+ref = "r0.16_stm32cube_20261120"
+commit = "620520d23f72b49503f7cd030a14197a3598a36a"
+uses = ["source/ff.c"]
+
+[[suite]]
+name = "littlefs"
+kind = "source"
+repo = "https://github.com/littlefs-project/littlefs"
+ref = "v2.11.3"
+commit = "6cb4e86540eca0d9ba62500a298385c9d863c8be"
+uses = ["lfs.c"]
+
+[[suite]]
+name = "coremqtt"
+kind = "source"
+repo = "https://github.com/FreeRTOS/coreMQTT"
+ref = "v5.0.2"
+commit = "04845c6a8e5f9cf2d232f1c6e80baeb81302e690"
+uses = ["source"]
+
+[[suite]]
+name = "nanopb"
+kind = "source"
+repo = "https://github.com/nanopb/nanopb"
+ref = "nanopb-0.4.9.3"
+commit = "93550bb52a6216a7396d0a168a42b3a88223d811"
+uses = ["pb_encode.c", "pb_decode.c"]
+
+[[suite]]
+name = "cmsis-dsp"
+kind = "source"
+repo = "https://github.com/ARM-software/CMSIS-DSP"
+ref = "v1.18.0"
+commit = "4b6f26593e9d3b24a9bc93b3646a3a859238eae2"
+uses = ["Source/FilteringFunctions", "Source/TransformFunctions"]
+
+[[suite]]
+name = "tflite-micro"
+kind = "source"
+repo = "https://github.com/tensorflow/tflite-micro"
+ref = "main"
+commit = "57bd10c0305c00b8d2a7df3d6c84bb6bf5fd5703"
+uses = ["tensorflow/lite/micro"]
+
+[[suite]]
+name = "cmsis-nn"
+kind = "source"
+repo = "https://github.com/ARM-software/CMSIS-NN"
+ref = "v8.0.0"
+commit = "13c97dbb6f781d4aab38ed34e6e441f42b79aff4"
+uses = ["Source"]
+
+[[suite]]
+name = "lvgl"
+kind = "source"
+repo = "https://github.com/lvgl/lvgl"
+ref = "v9.6.0"
+commit = "80ca777e37a2b176770726a02e07a6fb79ef0b39"
+uses = ["src/draw/sw", "src/display"]
+
+[[suite]]
+name = "mcuboot"
+kind = "source"
+repo = "https://github.com/mcu-tools/mcuboot"
+ref = "v2.5.0"
+commit = "725d63c9d5bc1bb572d802e7a768daf504186daf"
+uses = ["boot/bootutil"]
+
+[[suite]]
+name = "px4"
+kind = "source"
+repo = "https://github.com/PX4/PX4-Autopilot"
+ref = "v1.18.0"
+commit = "935addf1d6bec6e955b155494a52e7eb4b750eb3"
+uses = ["src/drivers", "platforms/common/uORB", "src/modules/ekf2"]
+
+[[suite]]
+name = "ardupilot"
+kind = "source"
+repo = "https://github.com/ArduPilot/ardupilot"
+ref = "Copter-4.7.3"
+commit = "d9c5097c3d8333435712ffed86bca8ce00c4bb46"
+uses = ["libraries/AP_InertialSensor", "libraries/AP_NavEKF3", "libraries/AP_HAL_ChibiOS"]
+
+[[suite]]
+name = "tf-m"
+kind = "source"
+repo = "https://git.trustedfirmware.org/TF-M/trusted-firmware-m.git"
+ref = "TF-Mv2.3.1"
+commit = "0b40d7806136baadf489febf8e2f91bf87aca63d"
+uses = ["secure_fw/spm", "secure_fw/partitions"]
+
+[[suite]]
+name = "micropython"
+kind = "source"
+repo = "https://github.com/micropython/micropython"
+ref = "v1.29.0"
+commit = "0fd6c573ea815774668bbb16b8e197c8822368b2"
+uses = ["py/gc.c", "py/vm.c", "py/obj.c"]
+
+[[suite]]
+name = "zmk"
+kind = "source"
+repo = "https://github.com/zmkfirmware/zmk"
+ref = "v0.3.0"
+commit = "edf5c0814fd3ea202e43aad2d68fd32e882a518c"
+uses = ["app/module/drivers/kscan", "app/src/matrix_transform.c", "app/src/hid.c"]

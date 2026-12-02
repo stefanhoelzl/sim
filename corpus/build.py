@@ -8,7 +8,9 @@ build the targets, and store the ELFs plus manifest.json in /cache/corpus/<cache
 sha256 of (suite, repo, commit, build config, env image tag); the build config includes a recipe version and
 the hash of the suite's overlay directory. An existing key is never rebuilt. Upstream trees are never
 modified: suites that write into their source tree are built from a copy under /cache/build. Every cache entry is built
-aside and moved in in one step (`aside`), so builds of one key can run at once, without a lock.
+aside and moved in in one step (`aside`), so builds of one key can run at once, without a lock. A suite of
+`kind = "source"` (`Source`) is a project only read: it is fetched the same way, with the `submodules` it lists, and
+nothing is built; its manifest names its source directory.
 
 A build that fails is not cached: the suite has no ELF, a tool it ran failed, or a test failed to build that the suite does
 not list in corpus/suites.toml as `expected_failures = [{ name = "...", reason = "..." }]` (`rejected`). The gate applies the
@@ -142,6 +144,16 @@ def git_fetch(dest, repo, commit, logfile):
     run(["git", "remote", "add", "origin", repo], cwd=dest, logfile=logfile)
     run(["git", "fetch", "-q", "--depth", "1", "origin", commit], cwd=dest, logfile=logfile)
     run(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], cwd=dest, logfile=logfile)
+
+
+def fetch_source(src, repo, commit, logf, submodules=()):
+    """The source directory SRC (`source_dir`): `git_fetch` of REPO at COMMIT, then the SUBMODULES (paths) at the commits
+    it pins, each shallow; filled aside (`aside`)."""
+    def do(d):
+        git_fetch(d, repo, commit, logf)
+        if submodules:
+            run(["git", "submodule", "update", "--init", "--depth", "1", *submodules], cwd=d, logfile=logf)
+    return aside(src, do)
 
 
 def source_dir(stem, spec):
@@ -311,7 +323,7 @@ class Embassy:
                 "overlay_sha256": hash_tree(self.overlay)}
 
     def fetch(self, logf):
-        aside(self.src, lambda src: git_fetch(src, self.s["repo"], self.s["commit"], logf))
+        fetch_source(self.src, self.s["repo"], self.s["commit"], logf)
 
     def toolchain(self, logf):
         channel = tomllib.loads((self.src / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
@@ -410,7 +422,7 @@ class Cmsis6:
                 "cbuild": ["--update-rte", "--frozen-packs"], "overlay_sha256": hash_tree(self.overlay)}
 
     def fetch(self, logf):
-        aside(self.src, lambda src: git_fetch(src, self.s["repo"], self.s["commit"], logf))
+        fetch_source(self.src, self.s["repo"], self.s["commit"], logf)
 
     def packs(self, lock, logf):
         """The CMSIS pack root of the pack lock file LOCK: one cache entry per lock file."""
@@ -479,10 +491,7 @@ class Cube:
                 "overlay_sha256": hash_tree(self.overlay)}
 
     def fetch(self, logf):
-        def do(src):
-            git_fetch(src, self.s["repo"], self.s["commit"], logf)
-            run(["git", "submodule", "update", "--init", "--depth", "1", *self.submodules], cwd=src, logfile=logf)
-        aside(self.src, do)
+        fetch_source(self.src, self.s["repo"], self.s["commit"], logf, self.submodules)
 
     @staticmethod
     def ide_project(ide):
@@ -551,9 +560,40 @@ class Cube:
         return tests, failures, {}
 
 
+# ---------------------------------------------------------------------------------------------- source
+
+class Source:
+    """A suite of `kind = "source"`: a project only read. Its source at the pinned commit, with the `submodules` the suite
+    lists, and nothing built; its manifest names the source directory."""
+    recipe = 1
+
+    def __init__(self, s):
+        self.s = s
+        self.submodules = s.get("submodules", [])
+        self.src = source_dir(s["name"], {"repo": s["repo"], "commit": s["commit"], "submodules": self.submodules})
+
+    def config(self):
+        return {"recipe": self.recipe, "kind": "source", "submodules": self.submodules}
+
+    def fetch(self, logf):
+        fetch_source(self.src, self.s["repo"], self.s["commit"], logf, self.submodules)
+
+
 # ---------------------------------------------------------------------------------------------- driver
 
 RECIPES = {"zephyr": Zephyr, "embassy": Embassy, "cmsis6": Cmsis6, "stm32cubeu5": Cube}
+KINDS = {"source": Source}
+
+
+def recipe_of(s):
+    """The recipe of suite S: its `kind`'s, else the build recipe of its name."""
+    if "kind" in s:
+        if s["kind"] not in KINDS:
+            raise ValueError(f"{s['name']}: unknown kind {s['kind']!r} (known: {', '.join(KINDS)})")
+        return KINDS[s["kind"]](s)
+    if s["name"] not in RECIPES:
+        raise ValueError(f"{s['name']}: no build recipe and no kind")
+    return RECIPES[s["name"]](s)
 
 
 def cache_key(s, recipe, env_image):
@@ -587,19 +627,26 @@ def build_suite(s, recipe, key, env_image, jobs, keep):
     try:
         log(f"{s['name']}: fetching {s['repo']} @ {s['commit']}")
         recipe.fetch(logf)
-        log(f"{s['name']}: building (log: {logf})")
-        tests, failures, extra = recipe.build(work, stage, jobs, logf)
-        for t in tests:
-            elf = stage / t["elf"]
-            info = elf_info(elf)
-            t.update({"suite": s["name"], "commit": s["commit"], "sha256": sha256_file(elf), **info})
-            if info.get("load_segments"):
-                t["loads_to"] = sorted({region(seg["paddr"]) for seg in info["load_segments"]})
-        if problems := rejected(s, tests, failures):
-            raise RuntimeError("; ".join(problems))
         manifest = {"suite": s["name"], "repo": s["repo"], "ref": s.get("ref"), "commit": s["commit"],
-                    "cache_key": key, "env_image": env_image, "build_config": recipe.config(),
-                    "tools": tool_versions(), **extra, "tests": tests, "build_failures": failures}
+                    "cache_key": key, "env_image": env_image}
+        if isinstance(recipe, Source):
+            # relative to the cache root (/cache in the container, ~/.cache/sim-dev/cache on the host)
+            manifest.update(kind="source", submodules=recipe.submodules, source=str(recipe.src.relative_to(CACHE)))
+            done = f"source in {recipe.src}"
+        else:
+            log(f"{s['name']}: building (log: {logf})")
+            tests, failures, extra = recipe.build(work, stage, jobs, logf)
+            for t in tests:
+                elf = stage / t["elf"]
+                info = elf_info(elf)
+                t.update({"suite": s["name"], "commit": s["commit"], "sha256": sha256_file(elf), **info})
+                if info.get("load_segments"):
+                    t["loads_to"] = sorted({region(seg["paddr"]) for seg in info["load_segments"]})
+            if problems := rejected(s, tests, failures):
+                raise RuntimeError("; ".join(problems))
+            manifest.update(build_config=recipe.config(), tools=tool_versions(), **extra, tests=tests,
+                            build_failures=failures)
+            done = f"{len(tests)} built, {len(failures)} failed"
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
         try:
             stage.rename(dest)
@@ -613,7 +660,7 @@ def build_suite(s, recipe, key, env_image, jobs, keep):
         if not keep:
             shutil.rmtree(work, ignore_errors=True)
             shutil.rmtree(stage, ignore_errors=True)  # a failed build's, or another build of this key moved in first
-    log(f"{s['name']}: {len(tests)} built, {len(failures)} failed -> {dest}")
+    log(f"{s['name']}: {done} -> {dest}")
     return dest
 
 
@@ -636,7 +683,10 @@ def main():
     for s in suites:
         if a.suites and s["name"] not in a.suites:
             continue
-        recipe = RECIPES[s["name"]](s)
+        try:
+            recipe = recipe_of(s)
+        except ValueError as e:
+            sys.exit(f"corpus: {e}")
         if a.lock and isinstance(recipe, Embassy):
             recipe.fetch(BUILD / "embassy-lock.log")
             recipe.resolve_lock(BUILD / "embassy-lock.log")

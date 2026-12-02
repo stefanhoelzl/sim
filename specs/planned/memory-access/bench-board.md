@@ -6,7 +6,7 @@ patterns came from ../benchmarks.md; for this milestone, from [firmware-profile.
 
 ## In the memory-access milestone
 Feature 6 of the [memory-access milestone](README.md) builds the models without interrupts, DMA, caches, or the MPU,
-for `membench-registers` ([workloads.md](workloads.md)), a set that feature 1's study may change: `BenchMarker`,
+for `membench-registers` ([workloads.md](workloads.md)), the set feature 1's report confirms: `BenchMarker`,
 `BenchFlag`, `BenchCounter`, `BenchFifo` without its wires, and two instances of `BenchPort`.
 - `PCLK` is fixed at 80 MHz, the reset value of `BenchClock.SEL`; `BenchClock` isn't built.
 - `BenchFifo` gets bit 4 `READY` of `CTRL`: while set, `RX` always has the next item of the counting sequence and

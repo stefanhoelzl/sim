@@ -1,7 +1,8 @@
 # The memory benchmarks
 
 Status: planning. Milestone: [memory-access](README.md). CoreMark and the Embench kernels are compute benchmarks, and
-no recognized benchmark covers memory access on a microcontroller, so this milestone defines its own, one per part.
+no recognized benchmark covers memory access on a microcontroller, so this milestone defines its own: per part, one
+benchmark per kernel and one mix of them.
 
 ## Benchmarks, not probes
 | | A benchmark | A probe |
@@ -15,27 +16,30 @@ no recognized benchmark covers memory access on a microcontroller, so this miles
 ## The benchmarks
 | Benchmark | Part | Feature | Its baseline |
 |---|---|---|---|
-| `membench-data` | data in RAM and flash | 2 | today's translator |
-| `membench-code` | code copied to RAM and run there, and written again | 5 | the competitors; sim has no code in RAM before it |
-| `membench-registers` | peripheral registers, of the bench peripherals only | 6 | the competitors |
+| `membench-system` | what RTOS, driver, protocol, and interpreter code does with data in RAM and flash | 2 | today's translator |
+| `membench-arrays` | what library code does over arrays | 2 | today's translator |
+| `membench-code` | `membench-system`'s kernels copied to RAM at start-up and run there | 5 | its first slow-path implementation |
+| `membench-registers` | peripheral registers, of the bench peripherals only | 6 | its first slow-path implementation |
 
-- The parts are a proposal: [feature 1's study](firmware-profile.md) may split, merge, or replace them, and the
-  features that build them follow. The kernels and their proportions come from the study; each benchmark's design note
-  cites the patterns it compiles. No benchmark depends on a project, an RTOS, a HAL, or a peripheral, except
-  `membench-registers` on the bench peripherals.
+- The parts are those of [feature 1's report](study/report.md#parts), agreed by the human. The kernels and their
+  proportions come from the study; each benchmark's design note cites the patterns it compiles. No benchmark depends
+  on a project, an RTOS, a HAL, or a peripheral, except `membench-registers` on the bench peripherals.
 - Each is version 1 once built; a change makes version 2, with its own numbers and baseline.
 - Its kernels are written from the study's patterns, not from the access path's design or the fast path's ideas: a
   fresh agent writes them from a brief that names only those.
-- Each is a firmware of `bench/firmware/`, with the triggers and the output of `bench.h`, ending in `BKPT #0`. Its run
-  prints one checksum over all its kernels; the expected value is the one QEMU, Renode, and Unicorn agree on, as
-  CoreMark's crcfinal for 3000 iterations (`tools/bench/coremark-crcfinal.toml`).
+- Per part, as Embench: one ELF per kernel, `membench-<part>-<kernel>`, and one mix, `membench-<part>`, which runs the
+  same kernels in the study's proportions. A kernel gives its own cost and its own 2 % target; the mix keeps what only
+  code run together shows (one site reaching several targets, many sites live at once) and the firmware-like whole.
+  Each is a firmware of `bench/firmware/`, with the triggers and the output of `bench.h`, ending in `BKPT #0`. Its run
+  prints one checksum; the expected value is the one QEMU, Renode, and Unicorn agree on, as CoreMark's crcfinal for
+  3000 iterations (`tools/bench/coremark-crcfinal.toml`).
 - Two sizes, as the Embench kernels: the gate's build within a few million cycles, the competitor build sized for
   `./x bench-reference`. The data fits the smallest platform, Renode's STM32L552 with 192 KB of RAM.
 
 ## The competitors
 | Benchmark | QEMU | QEMU `-icount` | Renode | Unicorn |
 |---|---|---|---|---|
-| `membench-data`, `membench-code` | yes | yes | yes | yes |
+| `membench-system`, `membench-arrays`, `membench-code` | yes | yes | yes | yes |
 | `membench-registers` without time | yes | yes | yes | yes |
 | `membench-registers` with time | per poll only | yes | yes | no clock |
 
