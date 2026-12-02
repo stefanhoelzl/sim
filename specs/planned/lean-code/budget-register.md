@@ -1,6 +1,7 @@
 # Feature 4: the budget in r15, the context through rsp
 
-Status: agreed by the human (2026-12-02), the design read's twelve findings folded in, its questions decided. Milestone: [lean-code](README.md). The human chose variant 6 of the budget spike
+Status: agreed by the human (2026-12-02), the design read's twelve findings folded in, its questions decided.
+Milestone: [lean-code](README.md). The human chose variant 6 of the budget spike
 (2026-12-02). Evidence: [spikes/budget.md](spikes/budget.md#variant-6), the study branch `study/budget-6` (25c4f9fa8,
 [budget/v6.patch](spikes/budget/v6.patch)), and its design read's nine findings, folded into
 [budget-spike.md](budget-spike.md#variants). FAILED_APPROACHES.md's entry on the budget in a host register (a Cranelift
