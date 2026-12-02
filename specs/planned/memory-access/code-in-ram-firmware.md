@@ -36,13 +36,15 @@ None.
   of an ELF in `build.MEMBENCH` or `build.MEMBENCH_CODE`. `MEMBENCH_CODE` stays out of `build.MEMBENCH` and so out
   of `common.BENCHMARKS` until feature 5b.
 - **Who copies, and where.** The start-up, before `main` and so before the start trigger, outside the window. A second
-  section layout, `bench/firmware/common/sections-ram.ld`, places in flash only the vector table and the start-up's
-  `Reset_Handler` and `Exception_Handler`, which `startup.c` puts into a section `.boot`, so that no vector points
-  into RAM before the copy; it places `.text`, the literal pools inside it, and
-  `.rodata` into the `.data` output section, in RAM with its load address in flash. The pattern stays
-  `*(.text .text.*)`, since `main` is in `.text.startup`. `Reset_Handler`'s existing `.data` loop copies them, with
-  no change to its code. `sections.ld` places `.boot` first after the vectors, where `Reset_Handler` and, after it,
-  `Exception_Handler` are today (0x0800_0040 in the CPU-only build), so the existing ELFs keep their bytes.
+  section layout, `bench/firmware/common/sections-ram.ld`, places in flash only the vector table and the section
+  `.boot`: the start-up's `Reset_Handler` and `Exception_Handler` (`startup.c`) and `bench_exit` (`bench.c`), all
+  that runs before the copy, so that nothing reached before the copy runs from RAM. It places `.text`, the literal
+  pools inside it, and `.rodata` into the `.data` output section, in RAM with its load address in flash. The pattern
+  stays `*(.text .text.*)`, since `main` is in `.text.startup`. `Reset_Handler`'s existing `.data` loop copies them,
+  with no change to its code. `sections.ld` matches `.boot` in the same statement as the code, `*(.boot .text
+  .text.*)`, so each object's sections keep their order: `Reset_Handler` stays at 0x0800_0040 in the CPU-only build,
+  `Exception_Handler` after it, and `bench_exit`, the last function of `bench.c`, after the rest of it. The existing
+  ELFs keep their bytes, and `common.elf_hash` confirms it.
 - **Code and data on separate pages.** `sections-ram.ld` puts `. = ALIGN(4096)` after the code and `.rodata`, before
   the writable `.data`, so `.data` and `.bss` start on a 4 KB page with no code. The map shows it. Why: Unicorn
   never marks a page with translated code dirty, so every store to it takes `notdirty_write`
@@ -129,8 +131,8 @@ work, and `BKPT #0` with `r0` its verdict, so that the competitors' adapters run
   left out changes its line; each window's number from QEMU `-icount`.
 - Each ELF's disassembly and map (`arm-none-eabi-objdump -d`, the `.map`) in the report: in each of
   `membench-code`'s nine, the kernels and literal pools at RAM addresses, `.data` on a 4 KB page above the last code
-  byte, `Reset_Handler`, `Exception_Handler`, the two veneers, and the vectors in flash; the test ELFs' stores into
-  code.
+  byte, `Reset_Handler`, `Exception_Handler`, `bench_exit`, `main`'s veneer, and the vectors in flash; the test ELFs'
+  stores into code.
 - `common.elf_hash` of each existing ELF in both builds, before and after: unchanged.
 - `./x test-tools tools/bench`: `build.py`'s lists with the new ELFs.
 
@@ -138,9 +140,9 @@ work, and `BKPT #0` with `r0` its verdict, so that the competitors' adapters run
 - A competitor may disagree on code written then run: QEMU's and Renode's translators invalidate translated code on
   a write and end a block at `ISB`, and Unicorn is built on QEMU; none of it is checked yet. A disagreement goes to
   the lead, not into the firmware.
-- `Reset_Handler` in flash calls `main` and `bench_exit` in RAM, 384 MB away, past `BL`'s 16 MB: the linker adds the
-  long-branch veneers `__main_veneer` and `__bench_exit_veneer` (`ldr.w pc, [pc]`) in flash, as the design read's
-  trial link shows. The author checks both in the map.
+- `Reset_Handler` in flash calls `main` in RAM, 384 MB away, past `BL`'s 16 MB: the linker adds the long-branch
+  veneer `__main_veneer` (`ldr.w pc, [pc]`) in flash, as the design read's trial link shows. The author checks it in
+  the map. `bench_exit` is in `.boot`, so it needs no veneer from flash.
 - The compiler may turn the copy loop into a `memcpy` call, which would run from RAM before the copy; at `-O2` it
   doesn't today (the disassembly of `Reset_Handler`). The report shows the loop.
 - Renode's 87 KB of room: a later version of `membench-system` that grows by more no longer fits on Renode.
@@ -183,3 +185,6 @@ The design read's nine findings, accepted by the lead on 2026-12-03, folded into
 
 The lead's, 2026-12-03: `Exception_Handler` goes into `.boot` with `Reset_Handler`, so the vector table in flash
 never points into RAM that isn't copied yet.
+
+The lead's, 2026-12-03: `bench_exit`, which both handlers call, goes into `.boot` too, so nothing reached before
+the copy runs from RAM; the map check names it, and the veneer risk drops `__bench_exit_veneer`.
