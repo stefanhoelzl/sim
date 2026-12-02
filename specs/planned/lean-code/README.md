@@ -26,7 +26,7 @@ that path).
 | # | Feature | Status |
 |---|---|---|
 | 1 | [Less code for the same work](less-code.md): flags stored only where they are read, native shifts and `imul`, short encodings | done |
-| 2 | [Spike: the budget measured](budget-spike.md) on feature 1's code: a register taken from the map, a register freed by one base pointer, one read-modify-write per block, and the bound ([report](spikes/budget.md)) | variant 6 in progress |
+| 2 | [Spike: the budget measured](budget-spike.md) on feature 1's code: a register taken from the map, a register freed by one base pointer, one read-modify-write per block, and the bound ([report](spikes/budget.md)) | variant 6 waits for the human after its design read |
 | 3 | The minimal encodings of the common forms on dynamic registers: no REX prefix where no register needs one, no SIB byte where the base isn't rsp or r12 (dynasm writes both always), measured in cycles as feature 1 | not started |
 | 4 | The budget in a host register: the variant the human chooses from the budget spike (3, 4, or 6) | not started |
 | 5 | The blocks a stop compiles once, kept: a repeated stop where flags were dropped compiles nothing (feature 1 raised the share of such boundaries from 5.2 to 7.3 %), measured with the spike's stop runner | not started |

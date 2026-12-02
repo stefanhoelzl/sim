@@ -48,19 +48,35 @@ All on b99684b41, each a study branch.
    boundaries.rs:117) sets the budget as before the block, the charge becomes signed and saturates (`start` may be
    `i64::MAX`, lib.rs:453), and the Partial and Fault cold paths (block.rs:783-806) take what is charged, not the max.
 
-6. **The budget in `r15`, the context reached through `rsp`** (the human, 2026-12-02, after the report): the entry stub
-   (stubs.rs:19-55) moves `rsp` onto a stack area the engine maps for the code, with a guard page below it, and the
-   context lies at a fixed offset above that stack's top; the exit stub's restore of the host's `rsp` (stubs.rs:89)
-   stays. Every `[r15 + d]` becomes `[rsp + d + depth]`, where the emitter adds the stack depth it knows at that point:
-   the LDM stage (`lea rsp, [rsp - 64]`, memory.rs) and a slow call's pushes and alignment (block.rs:487-520, 728-760);
-   the stop routine and the resume stub keep their stack depth as today. `BlockOut::CONTEXT` and `Layout`'s offsets
-   change, `MapReg` doesn't. `r15` holds the budget as variant 4's `r14` does: `sub r15, max ; js partial`, the stubs
-   load it from the context and store it back. Slow-path calls into Rust run on the code's stack: it is sized for them
-   (the deepest measured, with a margin) and its guard page turns an overflow into a fault, not a corruption. The cost to
-   watch: a SIB byte on every context access, the region's host address before each guest access among them.
+6. **The budget in `r15`, the context reached through `rsp`** (the human, 2026-12-02, after the report; its design
+   read's nine findings folded in, the large one waits for the human):
+   - **The code's stack:** one anonymous mapping of the engine (memmap2 `MmapOptions::new().len(n).stack().map_anon()`,
+     held as `MmapRaw`), 2 MiB like a thread's default, its lowest page made `PROT_NONE` by `libc::mprotect`; the context
+     lies above the stack's 16-aligned top and is built there in place (the indirect table filled with the miss entry), in
+     place of today's `Box<Context>` (lib.rs:183, native.rs:96). Rust code that a slow path calls, a peripheral model
+     too, runs on this stack; an overflow hits the guard page and kills the process with SIGSEGV (Rust's handler knows
+     only its threads' guard pages): question 1.
+   - **The depth has one owner, `BlockOut`:** the ISA's raw `lea rsp` of the LDM stage (memory.rs:222, 251) becomes
+     `BlockOut::stage` and `unstage`, so `BlockOut` knows the depth at every point it writes, and every cold path
+     (`Cold::Load`, `Cold::Store`, `Cold::Fault`, the slow calls' `mov rdi, ...`) records the depth it was created at.
+     A context access is `[rsp + d + depth]`. A crate-interface change.
+   - **Each exit leaves at depth 0:** `Cold::Fault` does `lea rsp, [rsp + depth]` before its stores of the context and its
+     exit, since the exit stub (stubs.rs:50) reaches `RSP` through `rsp`; today the stub's restore drops the stage. The
+     exit stub stores `r15` into the budget's field before it restores the host's `rsp`. Translate's rule "the stack
+     pointer as it found it at every exit, call, and access" (block.rs:148-163) and the SAFETY text (translate/mod.rs:
+     536-538) become "rsp the context's base less the known depth".
+   - **The stop routine and the resume stub** stay at depth 0: `pop QWORD [rsp + FLAGS]` computes its address after the
+     increment, `push QWORD [rsp + FLAGS]` before the decrement (Intel SDM vol. 2B, POP, PUSH).
+   - **Places:** the entry stub `write_entry` (stubs.rs:84-99), the exit stub (stubs.rs:50), the miss stub (stubs.rs:42-43),
+     `exit_indirect`'s table (`[rsp + rcx + table]`, block.rs:707-709), `slow_call` (block.rs:751-777), every `[r15 + d]` of
+     the ISA, `BlockOut::CONTEXT` (block.rs:528) and its reader examples/profile.rs:117, which reads `rsp`.
+   - **8-bit displacements inside the stage:** the regions' host addresses come first in the context, so each offset plus
+     64 stays at most 127; `the_offsets_are_the_fields` (native.rs:434) pins the order. The budget, which hot code no
+     longer reads from the context, moves behind them.
+   - `r15` holds the budget as variant 4's `r14` does: `sub r15, max ; js partial`; the entry stub loads it.
 
 ## Each variant first correct
-Variants 1b and 3 to 5 pass `./x check`, feature 9's stop and resume tests, slicing, and feature 1's property test; their
+Variants 1b and 3 to 6 pass `./x check`, feature 9's stop and resume tests, slicing, and feature 1's property test; their
 benchmarks' self-checks and window guest cycles equal today's.
 
 ## Measurement
@@ -68,6 +84,8 @@ benchmarks' self-checks and window guest cycles equal today's.
 - Cycles: the profile's `ab.py`, 5 interleaved rounds, the minimum, all 20 benchmarks, its SMT share per benchmark; a
   run above its limit is repeated. A delta counts only beyond that benchmark's A/A. Where cycles move more than
   instructions, `ab.py`'s `stli` and `fe` events go beside them, to test the chain guess.
+- For variant 6, whose cost is bytes: the code's bytes, in all and per boundary (variant 4 is at 64.2), the context
+  accesses with an 8-bit and a 32-bit displacement, and `fe` always.
 - `stats().flushes` per variant, since bytes per boundary near the store's 64 (boundaries.rs:13).
 - Stops: the longer-blocks spike's `steps` runner (spikes/longer-blocks/steps.rs) with its `__private` seams (`code_range`,
   `guest`, `stats`, `study`) from that branch, a stop every 100 and every 1000 cycles: host instructions and blocks
