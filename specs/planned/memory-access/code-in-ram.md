@@ -16,12 +16,12 @@ RAM is executable memory, the framework marks the halfwords it translated, and t
 - the CPU-only machine's RAM has a `peek`, and nothing stops at a fetch from RAM: `StopReason::Unsupported` and
   `FaultKind::NotExecutable` are gone, and so is the `Code` trait;
 - `code-ram-loaded` and `code-self-modifying` print their lines of 5a's `expected.txt` on sim, in one run and in runs
-  split at every cycle, and `membench-code` prints its lines;
-- `membench-code` is in `common.BENCHMARKS`, `./x bench`, `bench/numbers.toml` (its baseline,
-  [workloads.md](workloads.md#the-benchmarks)), the benchmark tests with its stored cycles, and
+  split at every cycle, and the nine ELFs of `membench-code` print their lines;
+- the nine ELFs of `membench-code` are in `common.BENCHMARKS`, `./x bench`, `bench/numbers.toml` (their baselines,
+  [workloads.md](workloads.md#the-benchmarks)), the benchmark tests with their stored cycles, and
   `./x bench-reference`;
 - the oracle tests of feature 4 pass with their data and assertions unedited, but for the lines that read memory
-  through `Code` ([Question 4](#questions-for-the-human));
+  through `Code` ([Decisions](#decisions));
 - `./x gate` passes.
 
 ## Public API
@@ -100,16 +100,16 @@ None. `ExecutableMemory` stays word for word; `Ram`, which now implements it, is
   inside a chain is handled already: `chain` patches nothing when the flushes changed (lib.rs:597-606).
 - **Slicing.** The exit is at the instruction's end, before the boundary where a stop may be diverted, so a run that
   stops at that boundary and one that runs on both start the next instruction from a fresh translation.
-- **membench-code** runs on the CPU-only machine as `membench-system` does; its code and literal pools sit in the
-  SRAM, so its loads of constants go to RAM and its fetches mark the SRAM. The benchmark test reads its lines from
-  `bench/firmware/membench/expected.txt`, with its stored cycles.
+- **membench-code**, its eight kernels and its mix, runs on the CPU-only machine as `membench-system` does; their
+  code and literal pools sit in the SRAM, so their loads of constants go to RAM and their fetches mark the SRAM. The
+  benchmark tests read their lines from `bench/firmware/membench/expected.txt`, with their stored cycles.
 
 ## Tests that decide "done"
 - Oracle tests: the line under the status. The test firmware of 5a on the CPU-only machine, in a new test beside the
   benchmark tests: its lines of `expected.txt`, in one run and in runs split at every cycle of its window (5a keeps
   each window under about 20 000 instructions), the core's end state and all of memory equal between the two.
-  `membench-code`: its lines and stored cycles, as every benchmark.
-- Changed expectations of other authors' tests, drafted by the author ([Question 4](#questions-for-the-human)): a
+  The nine ELFs of `membench-code`: their lines and stored cycles, as every benchmark.
+- Changed expectations of other authors' tests, drafted by the author ([Decisions](#decisions)): a
   fetch from RAM runs (cortex-m run.rs:227-240, end_to_end.rs:224-232); the cases of `NotExecutable` become `Bus` or
   go (isa tests/unit/bus.rs:39, :48, kinds.rs:100, :175; sim tests/unit/models.rs:524-525; cortex-m lib.rs:381-403);
   the recording seam reads through a recording target (flag_words.rs:319-337).
@@ -132,9 +132,9 @@ None. `ExecutableMemory` stays word for word; `Ram`, which now implements it, is
 
 ## Speed
 Estimated from feature 4's measurements ([helper.md](helper.md#speed)); the numbers wait for feature 4's code.
-- **A write to a target without code**, every benchmark but `membench-code`: one flag test per piece, about 3 host
-  instructions against about 250 per access, 1.2 % of a store's cost. CoreMark's 192 298 stores give about 0.58 M
-  of its window's 238 M host instructions (`generated` 27.8 M plus `rust` 210.5 M): 0.24 %.
+- **A write to a target without code**, every benchmark but the nine of `membench-code`: one flag test per piece,
+  about 3 host instructions against about 250 per access, 1.2 % of a store's cost. CoreMark's 192 298 stores give
+  about 0.58 M of its window's 238 M host instructions (`generated` 27.8 M plus `rust` 210.5 M): 0.24 %.
 - **The test after a store instruction**: 2 generated instructions, `cmp` and `jne`; at most one per store, so
   CoreMark at most 0.38 M, 1.4 % of `generated` and 0.16 % of the window. The `estimate` column rises by about
   that share.
@@ -184,21 +184,20 @@ Estimated from feature 4's measurements ([helper.md](helper.md#speed)); the numb
 The `Code` trait and its implementation, `FaultKind::NotExecutable`, `StopReason::Unsupported`, `exception_for`'s
 `Option`, the recording seam `Recorder`, and the invariant `translator-runs-one-code`.
 
-## Questions for the human
-1. **Where the marks live.** In the `Soc`, beside its windows, or in the translator, reached by the helper through the
-   context. Recommended: the `Soc`. Why: the concept puts the test where a write by the translated code and one by
-   the core in Rust meet, which is `Soc::write`; the translator's marks would miss the core's own writes, such as
-   exception stacking later.
-2. **The key of the code.** A `CodeKey` taken fresh by a new `Soc`, a clone, a change, and `state_mut`, compared at
-   each run's entry; or helper.md's invariant `translator-runs-one-code` kept. Recommended: the key. Why: with code
-   that changes, a core and its clone through one translator no longer hold the same code, and the invariant would be
-   false in the tests that share a translator; the key costs one comparison per run.
-3. **How the block ends.** A test of the `changed` byte after each store instruction, 2 generated instructions; or the
-   helper diverting the next boundary of the running block to an exit, as a stop does, with nothing on the hot path.
-   Recommended: the test. Why: a store that is a block's last instruction has no boundary after it, and the chained
-   jump after it would carry on to a stale block; the test's cost is under 1.5 % of `generated`, and the fast path
-   can move it.
-4. **Other authors' tests.** As in features 3 and 4: the author drafts the edits, uncommitted, the oracle files'
-   lines that read memory through `Code` among them; the lead commits them, and the diff read checks that no other
-   assertion changed. Recommended: yes. Why: feature 4's Decision 3 moved the `Code` trait's deletion here so that
-   those files change once.
+## Decisions
+The human's, 2026-12-02, each as the draft recommended:
+1. **The marks live in the `Soc`**, beside its windows, not in the translator. Why: the concept puts the test where a
+   write by the translated code and one by the core in Rust meet, which is `Soc::write`; the translator's marks would
+   miss the core's own writes, such as exception stacking later.
+2. **`CodeKey` replaces the invariant `translator-runs-one-code`**: a key taken fresh by a new `Soc`, a clone, a
+   change, and `state_mut`, compared at each run's entry. Why: with code that changes, a core and its clone through
+   one translator no longer hold the same code, and the invariant would be false in the tests that share a translator;
+   the key costs one comparison per run.
+3. **The block ends by a test of the `changed` byte after each store instruction**, 2 generated instructions, not by
+   the helper diverting the next boundary. Why: a store that is a block's last instruction has no boundary after it,
+   and the chained jump after it would carry on to a stale block; the test's cost is under 1.5 % of `generated`, and
+   the fast path can move it.
+4. **Other authors' tests**, as in features 3 and 4: the author drafts the edits, uncommitted, the oracle files' lines
+   that read memory through `Code` among them; the lead commits them, and the diff read checks that no other
+   assertion changed. Why: feature 4's Decision 3 moved the `Code` trait's deletion here so that those files change
+   once.

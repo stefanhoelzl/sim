@@ -2,7 +2,7 @@
 
 Status: draft for the design read. Milestone: [memory-access](README.md). Concept: [concept.md](concept.md),
 "Code that changes". Benchmarks: [workloads.md](workloads.md); `membench-system`: [membench-data.md](membench-data.md).
-Feature 5b runs this firmware on sim ([the milestone's features](README.md#features)).
+Feature 5b runs this firmware on sim ([code-in-ram.md](code-in-ram.md)).
 
 Oracle tests: 8a0c6fe8a, none of sim: the output QEMU 11.1.2, Renode 1.17.0, and Unicorn 2.1.3
 (`env/versions.toml`) agree on is the verdict, as for `bench/firmware/membench/expected.txt`.
@@ -10,9 +10,10 @@ Oracle tests: 8a0c6fe8a, none of sim: the output QEMU 11.1.2, Renode 1.17.0, and
 ## Goal
 The firmware that feature 5b needs, with its expected output, built and checked on the competitors only, so that it
 runs beside feature 4 ([process](../../process/README.md) principle 8): `membench-code`, which is `membench-system`
-linked to RAM, and two test firmwares, one that loads code into RAM and one that changes its own code. Done when:
-- `membench-code` builds in both of `tools/bench/build.py`'s builds, for every target, and passes its verdict on
-  QEMU, Renode, and Unicorn in the competitor build, and on Unicorn in the gate's build;
+linked to RAM, its eight kernels and its mix, and two test firmwares, one that loads code into RAM and one that
+changes its own code. Done when:
+- the nine ELFs of `membench-code` build in both of `tools/bench/build.py`'s builds, for every target, and pass
+  their verdicts on QEMU, Renode, and Unicorn in the competitor build, and on Unicorn in the gate's build;
 - `code-ram-loaded` and `code-self-modifying` build for every target and print the same lines on QEMU, Renode, and
   Unicorn; the lines are in `bench/firmware/code-in-ram/expected.txt`;
 - the loaded segments of every existing ELF are unchanged (`common.elf_hash`), so `bench/reference/reference.json`
@@ -24,9 +25,12 @@ linked to RAM, and two test firmwares, one that loads code into RAM and one that
 None.
 
 ## membench-code
-- **What it is.** The mix `membench-system`, its sources, counts, and `MEMBENCH_SCALE` unchanged, linked so that
-  its code runs from RAM ([the study's report](study/report.md#membench-code)). It has no write into code
-  (the report's Decision 4).
+- **What it is.** `membench-system`'s nine ELFs, the eight kernels and the mix, their sources, calls, counts, and
+  `MEMBENCH_SCALE` unchanged, linked so that their code runs from RAM
+  ([the study's report](study/report.md#membench-code)). They have no write into code (the report's Decision 4).
+- **The names** follow membench's scheme, `membench-<part>-<kernel>` and `membench-<part>`, with the part `code`:
+  `membench-code-queue` to `membench-code-interpreter`, and the mix `membench-code`. `build.py` builds them from
+  `MEMBENCH_PARTS["system"]`, with no list of their own.
 - **Who copies, and where.** The start-up, before `main` and so before the start trigger, outside the window. A second
   section layout, `bench/firmware/common/sections-ram.ld`, places in flash only the vector table and the start-up's
   `Reset_Handler`, which `startup.c` puts into a section `.boot`; it places `.text`, the literal pools inside it, and
@@ -35,10 +39,10 @@ None.
   `Reset_Handler` is today (0x0800_0040 in the CPU-only build), so the existing ELFs keep their bytes.
 - **The layout per target.** Each target's `memory.ld` keeps its `MEMORY` (and Renode's `.trigger`) and loses its
   `INCLUDE sections.ld`; `build.py`'s `link` passes the layout as a second `-T`, `sections.ld` for every ELF and
-  `sections-ram.ld` for `membench-code`.
-- **The sizes** (`arm-none-eabi-size` of today's `membench-system`): `.text` 23 132 bytes on the CPU-only machine,
-  23 552 on `qemu-an505`; `.bss` 71 640, the output buffer included; the stack at least 8 KB (`sections.ld`'s
-  check). In RAM that is about 101 KB:
+  `sections-ram.ld` for the nine ELFs of `membench-code`.
+- **The sizes** (`arm-none-eabi-size` of today's `membench-system`, the largest of the nine, since it holds every
+  kernel): `.text` 23 132 bytes on the CPU-only machine, 23 552 on `qemu-an505`; `.bss` 71 640, the output buffer
+  included; the stack at least 8 KB (`sections.ld`'s check). In RAM that is about 101 KB:
 
 | Target | RAM, its base | Code runs from | Room left |
 |---|---|---|---|
@@ -48,12 +52,13 @@ None.
 
   On `qemu-an505` the role of flash is SSRAM1 already (`targets/qemu-an505/memory.ld`), so `membench-system` there
   runs from RAM too; only sim and Renode tell the two regions apart.
-- **Its expected lines** are `membench-system`'s eight, under the name `membench-code`, in
-  `bench/firmware/membench/expected.txt`: no result of a kernel depends on an absolute address (membench-data.md,
-  "How the kernels are written"). The competitors confirm them.
-- **Only the mix.** One ELF, not eight kernels beside it ([Question 1](#questions-for-the-human)).
-- `membench-code` joins `common.BENCHMARKS`, `./x bench`, `bench/numbers.toml`, and `./x bench-reference` in
-  feature 5b, since sim at 903cd57fc stops at a fetch from RAM (`StopReason::Unsupported`, cortex-m lib.rs:71).
+- **Their expected lines** are `membench-system`'s, under the `code` names, in `bench/firmware/membench/expected.txt`:
+  each kernel's one line as `membench-system-<kernel>`'s, and the mix's eight as `membench-system`'s, 16 lines in
+  all. No result of a kernel depends on an absolute address (membench-data.md, "How the kernels are written"). The
+  competitors confirm them.
+- The nine ELFs join `common.BENCHMARKS`, `./x bench`, `bench/numbers.toml`, and `./x bench-reference` in feature 5b,
+  since sim at 903cd57fc stops at a fetch from RAM (`StopReason::Unsupported`, cortex-m lib.rs:71). They add about a
+  fifth to `./x bench` and to the gate's benchmark tests then ([Decisions](#decisions)).
 
 ## The test firmware
 Two ELFs in `bench/firmware/code-in-ram/`, with `bench.h`'s output, triggers around their work, and `BKPT #0` with
@@ -79,16 +84,17 @@ more, and sim's stronger rule, the next instruction, is feature 5b's unit tests.
   - a literal word beside the code changed, then loaded by that code: data, which the marks don't cover;
   - a store that writes the bytes already there, then the code run again.
 - The ELFs aren't benchmarks: they never join `common.BENCHMARKS` or `./x bench-reference`. 5a runs them on the
-  competitors through the adapters' run functions, with the commands in this feature's report
-  ([Question 2](#questions-for-the-human)); 5b runs them on sim against the same file.
+  competitors once, through the adapters' run functions, with the commands in this feature's report
+  ([Decisions](#decisions)); 5b runs them on sim against the same file.
 
 ## Tests that decide "done"
-- `membench-code` on QEMU, QEMU `-icount`, Renode, and Unicorn in the competitor build, and on Unicorn in the gate's
-  build: `common.verdict` against its eight lines.
+- The nine ELFs of `membench-code` on QEMU, QEMU `-icount`, Renode, and Unicorn in the competitor build, and on
+  Unicorn in the gate's build: `common.verdict` against their lines.
 - The two test ELFs on QEMU, Renode, and Unicorn: the same lines on all three, written once to `expected.txt`; each
   line changed by one bit fails its verdict; a build with one written instruction left out changes its line.
-- Each ELF's disassembly and map (`arm-none-eabi-objdump -d`, the `.map`) in the report: `membench-code`'s kernels
-  and literal pools at RAM addresses, `Reset_Handler` and the vectors in flash; the test ELFs' stores into code.
+- Each ELF's disassembly and map (`arm-none-eabi-objdump -d`, the `.map`) in the report: in each of
+  `membench-code`'s nine, the kernels and literal pools at RAM addresses, `Reset_Handler` and the vectors in flash;
+  the test ELFs' stores into code.
 - `common.elf_hash` of each existing ELF in both builds, before and after: unchanged.
 - `./x test-tools tools/bench`: `build.py`'s lists with the new ELFs.
 
@@ -112,12 +118,11 @@ more, and sim's stronger rule, the next instruction, is feature 5b's unit tests.
 ## What it deletes
 Nothing.
 
-## Questions for the human
-1. **Kernels of `membench-code`.** The mix only, or also the eight kernels linked to RAM. Recommended: the mix only.
-   Why: the study defines `membench-code` as one build of `membench-system` (its report's "Parts"); the kernels'
-   costs in flash are their own benchmarks already, and eight more ELFs add about a fifth to `./x bench` and to the
-   gate's benchmark tests.
-2. **How the competitors check the test firmware.** Once, with the commands in the feature's report, as feature 2's
-   plugin runs were; or a new option of `./x bench-reference` that runs ELFs without timing them. Recommended: once,
-   in the report. Why: the firmware is frozen like a benchmark, the expected file is its record, and a tool option
-   would serve one feature (process principle 6).
+## Decisions
+The human's, 2026-12-02, on the draft's two questions:
+1. **All nine ELFs linked to RAM**, the eight kernels of `membench-system` and its mix, named by membench's scheme
+   (`membench-code-<kernel>`, `membench-code`). Why: every part of membench is one ELF per kernel and one mix (the
+   study's report, Decision 3); the cost is about a fifth more of `./x bench` and of the gate's benchmark tests.
+2. **The test firmware is checked on the competitors once**, with the commands in the feature's report, as feature
+   2's plugin runs were. Why: the firmware is frozen like a benchmark, the expected file is its record, and a tool
+   option would serve one feature (process principle 6).
