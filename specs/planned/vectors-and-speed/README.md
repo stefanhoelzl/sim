@@ -467,3 +467,5 @@ is cut: -13.5 % instructions a stop on aha-mont64 (N=100), about nothing elsewhe
   UNDEFINSTR by a ruling; a row stops at the first known disagreement, 2 per encoding recorded; features 16 and 17
   land as one commit, without 16's pass and regenerated files.
 
+- Feature 17: no option for other values (no seed, no salt); the irregular values come only from the case (the human,
+  2026-12-02).
