@@ -1,0 +1,12 @@
+    1 of 347 vectors of strd-immediate.json diverge; the first ones:
+    9 of 339 vectors of ldrd-immediate.json diverge; the first ones:
+    ldrd-immediate/T1 005+t=7,T=2: expected completion, got the exception undef_instr
+    ldrd-immediate/T1 010+T=1,mem:80000000: expected completion, got the exception undef_instr
+    ldrd-immediate/T1 021: expected the exception "unaligned", got undef_instr
+    ldrd-immediate/T1 067+t=9,T=14: expected the exception "unaligned", got undef_instr
+    ldrd-immediate/T1 0c1+t=8,T=9: expected the exception "unaligned", got undef_instr
+    ldrd-immediate/T1 0c5: expected the exception "unaligned", got undef_instr
+    ldrd-immediate/T1 0c7: expected the exception "unaligned", got undef_instr
+    ldrd-immediate/T1 0e3: expected completion, got the exception undef_instr
+    ldrd-immediate/T1 unaligned1: expected the exception "unaligned", got undef_instr
+    strd-immediate/T1 023+n=7,T:80000000: expected completion, got the exception undef_instr

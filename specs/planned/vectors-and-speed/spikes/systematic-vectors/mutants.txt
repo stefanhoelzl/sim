@@ -1,0 +1,189 @@
+today 0 0 |  | exit 0
+today 1 62 | mls.json:1 mov-movs-register-shifted-register.json:4 mul.json:1 msr-register.json:1 pkhbt-pkhtb.json:2 qadd.json:1 qdadd | exit 101
+today 2 529 | adc-immediate.json:5 adc-register.json:5 and-immediate.json:3 add-register.json:9 add-immediate.json:4 add-sp-plus-regis | exit 101
+today 3 14 | orr-register.json:2 rsb-immediate.json:6 rsb-register.json:2 sbc-register.json:1 sub-register.json:2 sub-sp-minus-regist | exit 101
+today 4 1 | mla.json:1  | exit 101
+today 5 22 | adc-register.json:22  | exit 101
+today 6 0 |  | exit 0
+today 7 12 | and-register.json:1 bic-register.json:1 eor-register.json:2 mov-register.json:1 orr-register.json:2 teq-register.json:2  | exit 101
+today 8 7 | mov-movs-register-shifted-register.json:7  | exit 101
+today 9 0 |  | exit 0
+today 10 1 | sdiv.json:1  | exit 101
+today 11 4 | udiv.json:4  | exit 101
+today 12 7 | qdadd.json:2 qdsub.json:5  | exit 101
+today 13 4 | qdsub.json:4  | exit 101
+today 14 3 | usat.json:3  | exit 101
+today 15 1 | clz.json:1  | exit 101
+today 16 343 | adc-register.json:1 add-register.json:4 add-immediate.json:6 add-sp-plus-register.json:6 adr.json:5 and-register.json:3  | exit 101
+today 17 4076 | adc-immediate.json:13 adc-register.json:22 and-immediate.json:20 add-register.json:39 add-immediate.json:51 add-sp-plus- | exit 101
+today 18 132 | adc-register.json:8 add-register.json:5 add-immediate.json:15 and-register.json:8 bic-register.json:6 eor-register.json: | exit 101
+today 19 69 | ldr-register.json:6 ldrb-register.json:7 ldrh-register.json:9 ldrsb-register.json:8 ldrsh-register.json:7 str-register.j | exit 101
+today 20 0 |  | exit 0
+f16 0 1 | ldrd-immediate.json:1  | exit 101
+f16 1 66 | ldrd-immediate.json:1 mls.json:1 mov-movs-register-shifted-register.json:4 mul.json:1 msr-register.json:1 pkhbt-pkhtb.js | exit 101
+f16 2 580 | adc-immediate.json:5 adc-register.json:5 and-immediate.json:3 add-register.json:11 add-immediate.json:4 add-sp-plus-regi | exit 101
+f16 3 17 | adc-register.json:1 ldrd-immediate.json:1 orr-register.json:2 rsb-immediate.json:6 rsb-register.json:3 sbc-register.json | exit 101
+f16 4 2 | ldrd-immediate.json:1 mla.json:1  | exit 101
+f16 5 29 | adc-register.json:28 ldrd-immediate.json:1  | exit 101
+f16 6 1 | ldrd-immediate.json:1  | exit 101
+f16 7 14 | and-register.json:1 bic-register.json:1 eor-register.json:2 ldrd-immediate.json:1 mov-register.json:1 orr-register.json: | exit 101
+f16 8 8 | ldrd-immediate.json:1 mov-movs-register-shifted-register.json:7  | exit 101
+f16 9 1 | ldrd-immediate.json:1  | exit 101
+f16 10 2 | ldrd-immediate.json:1 sdiv.json:1  | exit 101
+f16 11 5 | ldrd-immediate.json:1 udiv.json:4  | exit 101
+f16 12 8 | ldrd-immediate.json:1 qdadd.json:2 qdsub.json:5  | exit 101
+f16 13 5 | ldrd-immediate.json:1 qdsub.json:4  | exit 101
+f16 14 4 | ldrd-immediate.json:1 usat.json:3  | exit 101
+f16 15 2 | clz.json:1 ldrd-immediate.json:1  | exit 101
+f16 16 351 | adc-register.json:1 add-register.json:4 add-immediate.json:6 add-sp-plus-register.json:6 bfc.json:3 bfi.json:2 adr.json: | exit 101
+f16 17 3978 | adc-immediate.json:13 adc-register.json:22 and-immediate.json:20 add-immediate.json:51 add-register.json:39 add-sp-plus- | exit 101
+f16 18 133 | adc-register.json:8 add-immediate.json:15 add-register.json:5 and-register.json:8 bic-register.json:6 eor-register.json: | exit 101
+f16 19 70 | ldr-register.json:7 ldrb-register.json:8 ldrd-immediate.json:1 ldrh-register.json:9 ldrsb-register.json:8 ldrsh-register | exit 101
+f16 20 1 | ldrd-immediate.json:1  | exit 101
+group4 0 0 |  | exit 101
+group4 1 121 | mls.json:3 mov-movs-register-shifted-register.json:6 mul.json:4 msr-register.json:1 pkhbt-pkhtb.json:2 qadd.json:3 qdadd | exit 101
+group4 2 626 | adc-immediate.json:3 adc-register.json:5 add-immediate.json:5 and-immediate.json:1 add-sp-plus-register.json:2 bfc.json: | exit 101
+group4 3 18 | adc-register.json:1 orr-register.json:2 rsb-immediate.json:4 rsb-register.json:7 sub-sp-minus-register.json:1 sub-regist | exit 101
+group4 4 0 |  | exit 101
+group4 5 34 | adc-register.json:34  | exit 101
+group4 6 3 | mov-movs-register-shifted-register.json:3  | exit 101
+group4 7 24 | and-register.json:2 bic-register.json:1 eor-register.json:3 mvn-register.json:1 mov-register.json:2 orn-register.json:3  | exit 101
+group4 8 8 | mov-movs-register-shifted-register.json:8  | exit 101
+group4 9 3 | sdiv.json:3  | exit 101
+group4 10 0 |  | exit 101
+group4 11 12 | udiv.json:12  | exit 101
+group4 12 10 | qdadd.json:2 qdsub.json:8  | exit 101
+group4 13 15 | qdsub.json:9 qsub.json:6  | exit 101
+group4 14 0 |  | exit 101
+group4 15 0 |  | exit 101
+group4 16 36 | cmp-immediate.json:1 ldm-ldmia-ldmfd.json:1 b.json:14 nocp.json:1 rev.json:1 revsh.json:1 smlawb-smlawt.json:1 ssax.json | exit 101
+group4 17 483 | adc-immediate.json:2 adr.json:3 add-sp-plus-immediate.json:6 add-immediate.json:3 add-sp-plus-register.json:1 adc-regist | exit 101
+group4 18 210 | add-immediate.json:4 adc-register.json:1 add-register.json:2 and-register.json:2 bic-register.json:2 eor-register.json:1 | exit 101
+group4 19 62 | ldr-register.json:8 ldrb-register.json:5 ldrh-register.json:8 ldrsb-register.json:8 ldrsh-register.json:5 str-register.j | exit 101
+group4 20 0 |  | exit 101
+group8 0 4 | ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+group8 1 373 | ldrd-immediate.json:1 mls.json:3 mla.json:2 mov-movs-register-shifted-register.json:15 msr-register.json:1 mul.json:11 p | exit 101
+group8 2 1432 | adc-immediate.json:3 and-immediate.json:1 add-immediate.json:7 add-sp-plus-register.json:8 bfc.json:2 adc-register.json: | exit 101
+group8 3 39 | adc-register.json:1 and-register.json:2 eor-register.json:2 ldrd-immediate.json:1 orr-register.json:2 rsb-immediate.json | exit 101
+group8 4 4 | ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+group8 5 89 | adc-register.json:85 ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+group8 6 6 | ldrd-immediate.json:1 mov-movs-register-shifted-register.json:2 strd-immediate.json:3  | exit 101
+group8 7 33 | and-register.json:2 bic-register.json:4 eor-register.json:3 ldrd-immediate.json:1 mov-register.json:5 mvn-register.json: | exit 101
+group8 8 33 | ldrd-immediate.json:1 mov-movs-register-shifted-register.json:29 strd-immediate.json:3  | exit 101
+group8 9 5 | ldrd-immediate.json:1 sdiv.json:1 strd-immediate.json:3  | exit 101
+group8 10 8 | ldrd-immediate.json:1 sdiv.json:4 strd-immediate.json:3  | exit 101
+group8 11 15 | ldrd-immediate.json:1 strd-immediate.json:3 udiv.json:11  | exit 101
+group8 12 28 | ldrd-immediate.json:1 qdadd.json:15 qdsub.json:9 strd-immediate.json:3  | exit 101
+group8 13 31 | ldrd-immediate.json:1 qsub.json:10 qdsub.json:17 strd-immediate.json:3  | exit 101
+group8 14 11 | ldrd-immediate.json:1 ssat.json:2 ssat16.json:1 strd-immediate.json:3 usat.json:3 usat16.json:1  | exit 101
+group8 15 8 | clz.json:4 ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+group8 16 52 | add-register.json:2 cmp-register.json:1 b.json:14 ldaexb.json:1 ldrd-immediate.json:1 ldrh-register.json:1 ldrsh-immedia | exit 101
+group8 17 490 | adc-immediate.json:2 add-sp-plus-immediate.json:6 adr.json:3 add-immediate.json:4 add-sp-plus-register.json:3 bfc.json:1 | exit 101
+group8 18 209 | add-immediate.json:4 adc-register.json:2 and-register.json:1 add-register.json:1 bic-register.json:2 eor-register.json:2 | exit 101
+group8 19 100 | ldr-register.json:14 ldrb-register.json:10 ldrd-immediate.json:1 ldrh-register.json:10 ldrsb-register.json:9 ldrsh-regis | exit 101
+group8 20 4 | ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+single4 0 11 | ldrd-immediate.json:8 strd-immediate.json:3  | exit 101
+single4 1 1259 | ldrd-immediate.json:8 mla.json:17 mls.json:16 mov-movs-register-shifted-register.json:30 msr-register.json:7 mul.json:19 | exit 101
+single4 2 4704 | adc-immediate.json:15 adc-register.json:28 and-immediate.json:11 add-sp-plus-register.json:19 bfc.json:5 add-immediate.j | exit 101
+single4 3 40 | eor-register.json:1 ldrd-immediate.json:8 rsb-register.json:9 rsb-immediate.json:17 strd-immediate.json:3 sub-register.j | exit 101
+single4 4 12 | ldrd-immediate.json:8 mla.json:1 strd-immediate.json:3  | exit 101
+single4 5 170 | adc-register.json:159 ldrd-immediate.json:8 strd-immediate.json:3  | exit 101
+single4 6 18 | ldrd-immediate.json:8 mov-movs-register-shifted-register.json:7 strd-immediate.json:3  | exit 101
+single4 7 114 | and-register.json:10 bic-register.json:11 eor-register.json:10 ldrd-immediate.json:8 mov-register.json:15 mvn-register.j | exit 101
+single4 8 49 | ldrd-immediate.json:8 mov-movs-register-shifted-register.json:38 strd-immediate.json:3  | exit 101
+single4 9 25 | ldrd-immediate.json:8 sdiv.json:14 strd-immediate.json:3  | exit 101
+single4 10 11 | ldrd-immediate.json:8 strd-immediate.json:3  | exit 101
+single4 11 71 | ldrd-immediate.json:8 strd-immediate.json:3 udiv.json:60  | exit 101
+single4 12 100 | ldrd-immediate.json:8 qdadd.json:39 qdsub.json:50 strd-immediate.json:3  | exit 101
+single4 13 152 | ldrd-immediate.json:8 qdsub.json:81 qsub.json:60 strd-immediate.json:3  | exit 101
+single4 14 37 | ldrd-immediate.json:8 ssat.json:6 ssat16.json:9 strd-immediate.json:3 usat.json:11  | exit 101
+single4 15 11 | ldrd-immediate.json:8 strd-immediate.json:3  | exit 101
+single4 16 49 | add-sp-plus-immediate.json:1 adc-register.json:1 bfc.json:1 and-register.json:1 b.json:14 eor-immediate.json:2 ldm-ldmia | exit 101
+single4 17 501 | add-sp-plus-immediate.json:6 adc-immediate.json:2 adr.json:3 adc-register.json:1 add-sp-plus-register.json:2 bfc.json:1  | exit 101
+single4 18 212 | adc-register.json:2 add-immediate.json:4 and-register.json:2 add-register.json:1 bic-register.json:1 eor-register.json:2 | exit 101
+single4 19 523 | ldr-register.json:79 ldrb-register.json:55 ldrd-immediate.json:8 ldrh-register.json:55 ldrsb-register.json:55 ldrsh-regi | exit 101
+single4 20 11 | ldrd-immediate.json:8 strd-immediate.json:3  | exit 101
+single8 0 10 | ldrd-immediate.json:9 strd-immediate.json:1  | exit 101
+single8 1 1252 | ldrd-immediate.json:9 mla.json:16 mls.json:16 mov-movs-register-shifted-register.json:35 msr-register.json:7 mul.json:21 | exit 101
+single8 2 4906 | adc-immediate.json:15 adc-register.json:31 and-immediate.json:12 bfc.json:7 add-register.json:61 add-immediate.json:28 a | exit 101
+single8 3 42 | adc-register.json:1 eor-register.json:1 ldrd-immediate.json:9 rsb-immediate.json:16 rsb-register.json:9 strd-immediate.j | exit 101
+single8 4 11 | ldrd-immediate.json:9 mla.json:1 strd-immediate.json:1  | exit 101
+single8 5 179 | adc-register.json:169 ldrd-immediate.json:9 strd-immediate.json:1  | exit 101
+single8 6 10 | ldrd-immediate.json:9 strd-immediate.json:1  | exit 101
+single8 7 78 | and-register.json:7 bic-register.json:5 eor-register.json:5 ldrd-immediate.json:9 mov-register.json:10 mvn-register.json | exit 101
+single8 8 54 | ldrd-immediate.json:9 mov-movs-register-shifted-register.json:44 strd-immediate.json:1  | exit 101
+single8 9 14 | ldrd-immediate.json:9 sdiv.json:4 strd-immediate.json:1  | exit 101
+single8 10 22 | ldrd-immediate.json:9 sdiv.json:12 strd-immediate.json:1  | exit 101
+single8 11 44 | ldrd-immediate.json:9 strd-immediate.json:1 udiv.json:34  | exit 101
+single8 12 75 | ldrd-immediate.json:9 qdadd.json:27 qdsub.json:38 strd-immediate.json:1  | exit 101
+single8 13 94 | ldrd-immediate.json:9 qdsub.json:52 qsub.json:32 strd-immediate.json:1  | exit 101
+single8 14 47 | ldrd-immediate.json:9 ssat.json:9 ssat16.json:11 strd-immediate.json:1 usat.json:14 usat16.json:3  | exit 101
+single8 15 35 | clz.json:25 ldrd-immediate.json:9 strd-immediate.json:1  | exit 101
+single8 16 55 | add-sp-plus-immediate.json:1 bfc.json:1 bic-immediate.json:1 b.json:14 cmp-immediate.json:1 cmn-register.json:1 ldrb-imm | exit 101
+single8 17 506 | add-sp-plus-immediate.json:6 adc-immediate.json:1 adr.json:3 and-immediate.json:1 adc-register.json:2 bfc.json:1 add-reg | exit 101
+single8 18 209 | adc-register.json:2 add-immediate.json:4 add-register.json:1 and-register.json:2 bic-register.json:1 eor-register.json:1 | exit 101
+single8 19 518 | ldr-register.json:66 ldrb-register.json:58 ldrd-immediate.json:9 ldrh-register.json:52 ldrsb-register.json:55 ldrsh-regi | exit 101
+single8 20 10 | ldrd-immediate.json:9 strd-immediate.json:1  | exit 101
+single16 0 12 | ldrd-immediate.json:9 strd-immediate.json:3  | exit 101
+single16 1 1931 | ldrd-immediate.json:9 mla.json:23 mls.json:20 mov-movs-register-shifted-register.json:75 msr-register.json:8 mul.json:51 | exit 101
+single16 2 6300 | adc-immediate.json:19 and-immediate.json:15 adc-register.json:39 add-immediate.json:36 bfc.json:14 add-sp-plus-register. | exit 101
+single16 3 75 | adc-register.json:1 eor-register.json:1 ldrd-immediate.json:9 rsb-register.json:14 rsb-immediate.json:28 strd-immediate. | exit 101
+single16 4 14 | ldrd-immediate.json:9 mla.json:2 strd-immediate.json:3  | exit 101
+single16 5 308 | adc-register.json:296 ldrd-immediate.json:9 strd-immediate.json:3  | exit 101
+single16 6 15 | ldrd-immediate.json:9 mov-movs-register-shifted-register.json:3 strd-immediate.json:3  | exit 101
+single16 7 133 | and-register.json:8 bic-register.json:10 eor-register.json:10 ldrd-immediate.json:9 mov-register.json:20 mvn-register.js | exit 101
+single16 8 87 | ldrd-immediate.json:9 mov-movs-register-shifted-register.json:75 strd-immediate.json:3  | exit 101
+single16 9 13 | ldrd-immediate.json:9 sdiv.json:1 strd-immediate.json:3  | exit 101
+single16 10 21 | ldrd-immediate.json:9 sdiv.json:9 strd-immediate.json:3  | exit 101
+single16 11 66 | ldrd-immediate.json:9 strd-immediate.json:3 udiv.json:54  | exit 101
+single16 12 102 | ldrd-immediate.json:9 qdadd.json:40 qdsub.json:50 strd-immediate.json:3  | exit 101
+single16 13 122 | ldrd-immediate.json:9 qdsub.json:92 qsub.json:18 strd-immediate.json:3  | exit 101
+single16 14 55 | ldrd-immediate.json:9 ssat.json:12 ssat16.json:17 strd-immediate.json:3 usat.json:13 usat16.json:1  | exit 101
+single16 15 28 | clz.json:16 ldrd-immediate.json:9 strd-immediate.json:3  | exit 101
+single16 16 49 | add-sp-plus-immediate.json:1 add-register.json:1 b.json:14 ldaexb.json:1 ldr-immediate.json:1 ldrb-register.json:1 ldrd- | exit 101
+single16 17 514 | add-sp-plus-immediate.json:6 adr.json:3 and-immediate.json:2 adc-register.json:2 add-immediate.json:7 and-register.json: | exit 101
+single16 18 213 | adc-register.json:2 add-immediate.json:3 and-register.json:2 add-register.json:2 bic-register.json:2 eor-register.json:2 | exit 101
+single16 19 565 | ldr-register.json:74 ldrb-register.json:56 ldrd-immediate.json:9 ldrh-register.json:60 ldrsb-register.json:56 ldrsh-regi | exit 101
+single16 20 12 | ldrd-immediate.json:9 strd-immediate.json:3  | exit 101
+group8e 0 4 | ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+group8e 1 468 | ldrd-immediate.json:1 mla.json:2 mls.json:3 msr-register.json:1 mul.json:11 mov-movs-register-shifted-register.json:33 p | exit 101
+group8e 2 1844 | adc-immediate.json:3 and-immediate.json:1 add-immediate.json:7 add-sp-plus-register.json:8 bfc.json:2 bic-immediate.json | exit 101
+group8e 3 70 | adc-register.json:2 and-register.json:4 eor-register.json:3 ldrd-immediate.json:1 orr-register.json:5 rsb-immediate.json | exit 101
+group8e 4 4 | ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+group8e 5 188 | adc-register.json:184 ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+group8e 6 7 | ldrd-immediate.json:1 mov-movs-register-shifted-register.json:3 strd-immediate.json:3  | exit 101
+group8e 7 70 | and-register.json:8 bic-register.json:8 eor-register.json:7 ldrd-immediate.json:1 mov-register.json:5 mvn-register.json: | exit 101
+group8e 8 33 | ldrd-immediate.json:1 mov-movs-register-shifted-register.json:29 strd-immediate.json:3  | exit 101
+group8e 9 5 | ldrd-immediate.json:1 sdiv.json:1 strd-immediate.json:3  | exit 101
+group8e 10 8 | ldrd-immediate.json:1 sdiv.json:4 strd-immediate.json:3  | exit 101
+group8e 11 15 | ldrd-immediate.json:1 strd-immediate.json:3 udiv.json:11  | exit 101
+group8e 12 28 | ldrd-immediate.json:1 qdadd.json:15 qdsub.json:9 strd-immediate.json:3  | exit 101
+group8e 13 31 | ldrd-immediate.json:1 qdsub.json:17 qsub.json:10 strd-immediate.json:3  | exit 101
+group8e 14 11 | ldrd-immediate.json:1 ssat.json:2 ssat16.json:1 strd-immediate.json:3 usat16.json:1 usat.json:3  | exit 101
+group8e 15 8 | clz.json:4 ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+group8e 16 52 | add-register.json:2 b.json:14 cmp-register.json:1 ldaexb.json:1 ldrd-immediate.json:1 ldrh-register.json:1 ldrsh-immedia | exit 101
+group8e 17 490 | adc-immediate.json:2 add-sp-plus-immediate.json:6 adr.json:3 add-immediate.json:4 add-sp-plus-register.json:3 bfc.json:1 | exit 101
+group8e 18 209 | add-immediate.json:4 adc-register.json:2 and-register.json:1 add-register.json:1 bic-register.json:2 eor-register.json:2 | exit 101
+group8e 19 100 | ldr-register.json:14 ldrd-immediate.json:1 ldrb-register.json:10 ldrh-register.json:10 ldrsb-register.json:9 ldrsh-regis | exit 101
+group8e 20 4 | ldrd-immediate.json:1 strd-immediate.json:3  | exit 101
+single8e 0 10 | ldrd-immediate.json:9 strd-immediate.json:1  | exit 101
+single8e 1 1323 | ldrd-immediate.json:9 mla.json:16 mls.json:16 msr-register.json:7 mov-movs-register-shifted-register.json:51 mul.json:21 | exit 101
+single8e 2 5195 | adc-immediate.json:15 and-immediate.json:12 add-sp-plus-register.json:28 adc-register.json:43 add-immediate.json:28 bfc. | exit 101
+single8e 3 48 | adc-register.json:1 eor-register.json:2 ldrd-immediate.json:9 rsb-immediate.json:16 rsb-register.json:12 sbc-register.js | exit 101
+single8e 4 11 | ldrd-immediate.json:9 mla.json:1 strd-immediate.json:1  | exit 101
+single8e 5 267 | adc-register.json:257 ldrd-immediate.json:9 strd-immediate.json:1  | exit 101
+single8e 6 13 | ldrd-immediate.json:9 mov-movs-register-shifted-register.json:3 strd-immediate.json:1  | exit 101
+single8e 7 107 | and-register.json:8 bic-register.json:7 eor-register.json:8 ldrd-immediate.json:9 mov-register.json:10 mvn-register.json | exit 101
+single8e 8 54 | ldrd-immediate.json:9 mov-movs-register-shifted-register.json:44 strd-immediate.json:1  | exit 101
+single8e 9 14 | ldrd-immediate.json:9 sdiv.json:4 strd-immediate.json:1  | exit 101
+single8e 10 22 | ldrd-immediate.json:9 sdiv.json:12 strd-immediate.json:1  | exit 101
+single8e 11 44 | ldrd-immediate.json:9 strd-immediate.json:1 udiv.json:34  | exit 101
+single8e 12 75 | ldrd-immediate.json:9 qdadd.json:27 qdsub.json:38 strd-immediate.json:1  | exit 101
+single8e 13 94 | ldrd-immediate.json:9 qdsub.json:52 qsub.json:32 strd-immediate.json:1  | exit 101
+single8e 14 47 | ldrd-immediate.json:9 ssat.json:9 ssat16.json:11 strd-immediate.json:1 usat.json:14 usat16.json:3  | exit 101
+single8e 15 35 | clz.json:25 ldrd-immediate.json:9 strd-immediate.json:1  | exit 101
+single8e 16 55 | add-sp-plus-immediate.json:1 bfc.json:1 bic-immediate.json:1 b.json:14 cmp-immediate.json:1 cmn-register.json:1 ldrb-imm | exit 101
+single8e 17 506 | add-sp-plus-immediate.json:6 adc-immediate.json:1 adr.json:3 and-immediate.json:1 add-sp-plus-register.json:5 adc-regist | exit 101
+single8e 18 209 | add-immediate.json:4 adc-register.json:2 and-register.json:2 add-register.json:1 bic-register.json:1 eor-register.json:1 | exit 101
+single8e 19 518 | ldr-register.json:66 ldrb-register.json:58 ldrd-immediate.json:9 ldrh-register.json:52 ldrsb-register.json:55 ldrsh-regi | exit 101
+single8e 20 10 | ldrd-immediate.json:9 strd-immediate.json:1  | exit 101

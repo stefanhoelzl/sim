@@ -1,0 +1,58 @@
+== f16
+real 0m20.669s user 0m54.242s sys 0m58.470s (load 11)
+== group4
+load before: 19.01 16.54 15.28 3/2803 7336
+
+real	0m39.669s
+user	3m18.049s
+sys	0m33.083s
+rss peak of the generator kB: 34856, all QEMU of the machine kB: 357392
+load after: 20.34 17.22 15.56 8/2766 11621
+== group8
+load before: 20.34 17.22 15.56 4/2767 12177
+
+real	0m47.686s
+user	4m24.500s
+sys	0m56.261s
+rss peak of the generator kB: 35992, all QEMU of the machine kB: 415880
+load after: 18.05 17.09 15.61 4/2818 17775
+== group8e
+load before: 6.62 10.42 13.19 6/2533 93955
+
+real	0m38.665s
+user	4m13.350s
+sys	0m57.508s
+rss peak of the generator kB: 34224, all QEMU of the machine kB: 425260
+load after: 8.94 10.57 13.14 5/2548 95106
+== single4
+load before: 14.35 16.10 15.63 10/2762 33330
+
+real	0m58.220s
+user	4m47.495s
+sys	2m42.768s
+rss peak of the generator kB: 63040, all QEMU of the machine kB: 742916
+load after: 17.07 16.70 15.88 6/2725 35525
+== single8
+load before: 17.96 14.86 14.62 22/2860 4187314
+
+real	1m5.924s
+user	5m18.681s
+sys	2m50.621s
+rss peak of the generator kB: 50684, all QEMU of the machine kB: 650664
+load after: 19.08 16.14 15.11 6/2788 2184
+== single8e
+load before: 8.94 10.57 13.14 5/2548 95114
+
+real	0m51.185s
+user	5m4.332s
+sys	2m40.956s
+rss peak of the generator kB: 56436, all QEMU of the machine kB: 670260
+load after: 11.74 11.04 13.15 6/2516 96426
+== single16
+load before: 18.05 17.09 15.61 8/2819 18508
+
+real	1m25.607s
+user	7m7.026s
+sys	3m40.585s
+rss peak of the generator kB: 76944, all QEMU of the machine kB: 778736
+load after: 17.94 17.54 15.91 4/2787 27573
