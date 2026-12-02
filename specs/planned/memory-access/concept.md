@@ -111,8 +111,8 @@ pub trait ExecutableMemory {
   with the stages' own state; a cache must not see `peek`, or its hits would depend on when blocks were translated. It
   is [later](later.md#deferred).
 - A target without `ExecutableMemory` in a region the core may execute from answers a bus fault.
-- A debugger's read without effect is a `peek` too. When targets get one for data, the two become one trait, so RAM has
-  one `peek`.
+- A debugger's read isn't a `peek`: it is a read by another master, with the effects the chip has
+  ([targets](../targets.md), O9), on that master's route.
 - Later, executable memory can serve the translator better: its bytes directly, or which of them may change.
 - A cache that holds data other than its memory's (stale code after flash programming) needs `peek` through the stage;
   a design question of the caches.
