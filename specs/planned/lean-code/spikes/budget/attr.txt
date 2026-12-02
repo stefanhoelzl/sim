@@ -1,0 +1,54 @@
+
+coremark, a stop every 100 cycles: host instructions per stop over the run without stops, self cost per function
+
+| function | 00f1f0884 | 63156ae23 | change |
+|---|---|---|---|
+| `<Armv8m>::write_block::<sim::memory::AddressSpace>` | 3.7 | 25.8 | +22.1 |
+| `<Armv8m>::plan` | 2.3 | 16.6 | +14.4 |
+| `<sim::memory::AddressSpace as sim::memory::Code>::fetch` | 0.9 | 12.0 | +11.1 |
+| `descriptions::alu::logic` | 0.0 | 11.0 | +11.0 |
+| `<dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>>::drain` | 3.6 | 12.6 | +9.1 |
+| `<BlockOut>::finish` | 3.8 | 12.7 | +8.9 |
+| `<native::CodeMemory>::write::<Bytes<alloc::vec::drain::Drain<u8>>>` | 2.1 | 10.6 | +8.5 |
+| `<translate::flags::Tracker>::stopped` | 35.3 | 43.3 | +8.0 |
+| `translate::write` | 0.7 | 8.0 | +7.2 |
+| `descriptions::emit::shifted` | 0.1 | 7.3 | +7.2 |
+| `late::emitter::Emitter>::clobbers_flags::<descriptions::alu::logic::{closure#2}>` | 0.0 | 7.1 | +7.1 |
+| `<translate::emitter::Emitter>::store_host_flags` | 0.0 | 5.8 | +5.8 |
+| all | 2,292.2 | 2,515.9 | +223.7 |
+
+aha-mont64, a stop every 100 cycles: host instructions per stop over the run without stops, self cost per function
+
+| function | 00f1f0884 | 63156ae23 | change |
+|---|---|---|---|
+| `<Armv8m>::write_block::<sim::memory::AddressSpace>` | 100.9 | 148.2 | +47.3 |
+| `<translate::emitter::Emitter>::store_host_flags` | 0.0 | 33.8 | +33.8 |
+| `<dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>>::drain` | 57.0 | 88.2 | +31.2 |
+| `<BlockOut>::finish` | 60.9 | 88.5 | +27.6 |
+| `<BlockOut>::change_budget` | 0.0 | 27.4 | +27.4 |
+| `late::emitter::Emitter>::clobbers_flags::<descriptions::alu::logic::{closure#2}>` | 0.0 | 26.6 | +26.6 |
+| `<Armv8m>::cycles` | 6.2 | 29.8 | +23.6 |
+| `<native::CodeMemory>::write::<Bytes<alloc::vec::drain::Drain<u8>>>` | 52.6 | 75.9 | +23.3 |
+| `<sim::memory::AddressSpace as sim::memory::Code>::fetch` | 35.3 | 57.6 | +22.3 |
+| `translate::write` | 23.0 | 44.3 | +21.3 |
+| `<Armv8m>::plan` | 72.3 | 92.4 | +20.1 |
+| `descriptions::alu::logic` | 43.7 | 58.9 | +15.2 |
+| all | 3,301.5 | 3,902.0 | +600.4 |
+
+coremark's bench window (gate build), Rust: self cost per function, generated code left out
+
+| function | 00f1f0884 | 63156ae23 | change |
+|---|---|---|---|
+| `<Armv8m>::cycles` | 6,750 | 52,321 | +45,571 |
+| `<BlockOut>::change_budget` | 0 | 45,064 | +45,064 |
+| `<translate::emitter::Emitter>::lea` | 0 | 33,792 | +33,792 |
+| `<translate::emitter::Emitter>::dropped` | 0 | 27,892 | +27,892 |
+| `<BlockOut>::give_back` | 26,752 | 0 | -26,752 |
+| `<translate::emitter::Emitter>::store_host_flags` | 0 | 26,630 | +26,630 |
+| `translate::write` | 74,844 | 101,268 | +26,424 |
+| `<Armv8m>::plan` | 236,046 | 211,464 | -24,582 |
+| `late::emitter::Emitter>::clobbers_flags::<descriptions::alu::logic::{closure#2}>` | 0 | 18,595 | +18,595 |
+| `<translate::emitter::Emitter>::load` | 0 | 17,000 | +17,000 |
+| `e::emitter::Emitter>::clobbers_flags::<descriptions::emit::shifted::{closure#0}>` | 0 | 11,622 | +11,622 |
+| `descriptions::emit::shift_by` | 0 | 11,064 | +11,064 |
+| all | 2,986,067 | 3,177,399 | +191,332 |
