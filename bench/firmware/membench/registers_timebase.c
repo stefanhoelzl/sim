@@ -1,0 +1,92 @@
+/* R2 `timebase` (membench-registers): facts B, the progress counter, with the 64-bit keys of the report's R4.
+ *
+ * The table's items and their code:
+ * - a wrap-safe read (value, status, value): `counter_now` reads `BenchCounter.VALUE`, `STATUS` (read-clear `WRAP`),
+ *   and `VALUE` again, and takes the second value when the status saw the reload, else the first;
+ * - a 64-bit composition: `counter_now` counts the reloads in `wraps` (RAM) and composes the elapsed `PCLK` cycles as
+ *   `wraps` x (`RELOAD` + 1) + (`RELOAD` - value), a 64-bit key kept in `last_time`;
+ * - a busy wait until the up-counter passes a target: `busy_wait` reads `BenchCounter.UP` until it passes the value
+ *   read at its start plus `WAIT_CYCLES`, with a timeout counted in iterations;
+ * - the checksum covers only that time never goes backwards: every composed time is compared with the one before it,
+ *   every `UP` read with the read before it, and the call folds in the count of steps backwards and of timeouts, which
+ *   are 0 on a correct simulator whatever its timing. `polls` counts the busy waits' `UP` reads over all calls, and
+ *   verify prints it as the line `polls: <n>`. */
+#include "bench.h"
+#include "membench.h"
+#include "membench_common.h"
+#include "bench_regs.h"
+
+#define ROUNDS 16u
+#define RELOAD_VALUE 0x00FFFFFFu /* 2^24 PCLK cycles per reload: no read of a call misses one */
+#define WAIT_EVERY 4u       /* a busy wait every 4th round */
+#define WAIT_CYCLES 64u     /* PCLK cycles */
+#define TIMEOUT 0x100000u   /* busy-wait iterations before it gives up */
+
+static uint32_t wraps;      /* reloads seen: the composition's high part */
+static uint64_t last_time;  /* the last composed time, in PCLK cycles */
+static uint32_t last_up;    /* the last UP read */
+static uint32_t backwards, timeouts, waits; /* the last call's */
+static uint32_t polls;      /* the busy waits' UP reads, all calls */
+
+/* The wrap-safe read and the 64-bit composition. */
+static MB_NOINLINE uint64_t counter_now(void) {
+    uint32_t v1 = BCOUNTER->VALUE;
+    uint32_t s = BCOUNTER->STATUS;
+    uint32_t v2 = BCOUNTER->VALUE;
+    uint32_t v = v1;
+    if (s & COUNTER_WRAP) {
+        wraps++;
+        v = v2;
+    }
+    return (uint64_t)wraps * (RELOAD_VALUE + 1u) + (RELOAD_VALUE - v);
+}
+
+/* UP after LAST: counts a step backwards. */
+static inline uint32_t up_read(uint32_t last) {
+    uint32_t up = BCOUNTER->UP;
+    if ((int32_t)(up - last) < 0) backwards++;
+    return up;
+}
+
+/* Waits until UP passes its value now plus WAIT_CYCLES. */
+static MB_NOINLINE void busy_wait(void) {
+    uint32_t up = up_read(last_up);
+    uint32_t target = up + WAIT_CYCLES, n = TIMEOUT, k = 1u;
+    while ((int32_t)(up - target) < 0 && --n) {
+        up = up_read(up);
+        k++;
+    }
+    polls += k;
+    if (n == 0u) timeouts++;
+    last_up = up;
+    waits++;
+}
+
+void registers_timebase_init(void) {
+    BCOUNTER->CTRL = 0u;
+    BCOUNTER->RELOAD = RELOAD_VALUE;
+    BCOUNTER->CTRL = COUNTER_EN;
+    wraps = 0u;
+    last_time = counter_now();
+    last_up = BCOUNTER->UP;
+}
+
+uint32_t registers_timebase_call(void) {
+    backwards = timeouts = waits = 0u;
+    for (uint32_t r = 0; r < ROUNDS; r++) {
+        uint64_t now = counter_now();
+        if (now < last_time) backwards++;
+        last_time = now;
+        last_up = up_read(last_up);
+        if (r % WAIT_EVERY == WAIT_EVERY - 1u) busy_wait();
+    }
+    uint32_t h = mb_mix(MB_SEED, backwards);
+    h = mb_mix(h, timeouts);
+    return mb_mix(h, waits);
+}
+
+int registers_timebase_verify(void) {
+    bench_printf("polls: %u\n", (unsigned)polls);
+    return backwards == 0u && timeouts == 0u && waits == ROUNDS / WAIT_EVERY &&
+           (BCOUNTER->CTRL & COUNTER_EN) && BCOUNTER->RELOAD == RELOAD_VALUE;
+}

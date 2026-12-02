@@ -1,4 +1,5 @@
-/* The kernels of membench-system (S1 to S8) and membench-arrays (A1 to A7), from the report's kernel tables
+/* The kernels of membench-system (S1 to S8), membench-arrays (A1 to A7), and membench-registers (R1 to R6), from the
+ * report's kernel tables
  * (specs/planned/memory-access/study/report.md, "Kernels and proportions"); A3 is two kernels, `fft` and `strided`, as
  * the human decided. Each kernel has three entry points:
  *   <kernel>_init()   sets up the kernel's data, outside the measured window;
@@ -34,6 +35,16 @@ MEMBENCH_KERNEL(arrays_cipher)
 MEMBENCH_KERNEL(arrays_hash)
 MEMBENCH_KERNEL(arrays_bignum)
 MEMBENCH_KERNEL(arrays_pixels)
+
+/* membench-registers (R1 to R6): the bench peripherals of bench_regs.h. A call that waits on guest time (R1, R2, R3)
+ * folds into its checksum what the wait saw at its end, never how many reads it took; that kernel's verify prints the
+ * reads of its waits over all calls as the line `polls: <n>`. */
+MEMBENCH_KERNEL(registers_poll)
+MEMBENCH_KERNEL(registers_timebase)
+MEMBENCH_KERNEL(registers_status)
+MEMBENCH_KERNEL(registers_items)
+MEMBENCH_KERNEL(registers_writes)
+MEMBENCH_KERNEL(registers_config)
 
 #undef MEMBENCH_KERNEL
 
