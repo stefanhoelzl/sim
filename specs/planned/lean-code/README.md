@@ -1,6 +1,6 @@
 # Milestone: lean generated code
 
-Status: started by the human (2026-12-01); feature 1 done, feature 2 in progress. On
+Status: started by the human (2026-12-01); features 1 and 2 done; the human decides what the budget spike leads to. On
 [vectors-and-speed](../vectors-and-speed/README.md), at a0f637b6e of its branch. The human decides each design note's
 public API and architecture choices.
 
@@ -26,7 +26,7 @@ that path).
 | # | Feature | Status |
 |---|---|---|
 | 1 | [Less code for the same work](less-code.md): flags stored only where they are read, native shifts and `imul`, short encodings | done |
-| 2 | [Spike: the budget measured](budget-spike.md) on feature 1's code: a register taken from the map, a register freed by one base pointer, one read-modify-write per block, and the bound | in progress |
+| 2 | [Spike: the budget measured](budget-spike.md) on feature 1's code: a register taken from the map, a register freed by one base pointer, one read-modify-write per block, and the bound ([report](spikes/budget.md)) | done (spike) |
 | 3 | The minimal encodings of the common forms on dynamic registers: no REX prefix where no register needs one, no SIB byte where the base isn't rsp or r12 (dynasm writes both always), measured in cycles as feature 1 | not started |
 
 ## Measured
