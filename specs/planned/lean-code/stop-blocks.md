@@ -1,6 +1,6 @@
 # Feature 5: the blocks a stop compiles, kept
 
-Status: draft, the design read's ten findings folded in; two questions wait for the human. Milestone:
+Status: agreed by the human (2026-12-03), the design read's ten findings folded in, its questions decided. Milestone:
 [lean-code](README.md).
 
 ## Goal
@@ -20,10 +20,11 @@ Done when the target holds, the oracle tests pass, and `./x gate` passes.
   a table of the engine maps (key, count) to its place. The table is the translation cache's type (cache.rs), made
   generic over its key, or with the count packed into the key's word (the author states which, by the code it needs);
   reserved up front, so compiling still allocates nothing, cleared on a flush with the cache.
-- **Its size** (question 1): at most one pair per inexact boundary, so the distinct pairs per run are bounded by the
+- **Its size** (decision 1): at most one pair per inexact boundary, so the distinct pairs per run are bounded by the
   boundaries with a span; a stale run of n instructions gives up to n blocks, their bytes growing as n squared. The author
   counts the distinct pairs and their bytes over the 20 benchmarks at a stop every 100 cycles, and sizes the table from
-  that with a margin; where `insert` finds the table full, the block is taken back as today, so no arena byte leaks.
+  that with a margin; where `insert` finds the table full, the block is taken back as today, so no arena byte leaks, and
+  the author reports whether the table filled in any run (LRU is the next step if a real workload fills it).
 - **Entered as today, by the lookup alone:** a stop that needs one looks up (key, count) and compiles only on a miss; the
   block is entered past its check with its max charged (lib.rs:390-395). Its exit stays unchained: the span ends at the
   first boundary that reaches the deadline (boundaries.rs:113-125), so the budget is spent at its exit, `exited` returns
@@ -45,21 +46,23 @@ None.
 ## Tests that decide "done"
 - Oracle tests unchanged: the ISA vectors, slicing, features 1's, 4's, and 6's property and stop tests, the stored cycles,
   the benchmarks' self-checks; feature 9's stop and resume tests but three.
-- Three tests of feature 9 assert what this feature removes (question 2): stops.rs:579-596
+- Three tests of feature 9 assert layout this feature changes (decision 2): stops.rs:579-596
   `a_stop_past_stale_flags_keeps_no_code` (the map, the range, five blocks), stops.rs:598-623 (a filler run never flushes,
-  line 616), stops.rs:563-577 (`blocks()[0].code.len()`). Proposal: they are replaced, their new expected values derived
-  from the mechanism (a kept block and its bytes, the flush at the filler's placement), drafted uncommitted by the author,
-  taken over by the lead, and checked by the diff read, as early-exits.md:79-82 did.
-- The author's own: a stop at the same inexact boundary twice compiles once (the engine's stats count the compiles); every
+  line 616), stops.rs:563-577 (`blocks()[0].code.len()`). They are rewritten as drafts, taken over by the lead, and checked
+  by the diff read: their behavior assertions (the state against the cap-1 run) stay; their layout assertions (maps,
+  ranges, byte lengths, block lists) give way to the engine's counters (`stats()`: a repeated stop compiles once, the
+  flushes the mechanism gives); nothing else is asserted.
+- The author's own, by behavior and the engine's counters only, no layout: a stop at the same inexact boundary twice
+  compiles once (`stats().blocks`); every
   stop equals the cap-1 run, also after a flush and after a core with another region layout (lib.rs:313-323); a full table
-  takes the block back and leaks no arena byte.
+  takes the block back (`stats()` and the run's results, not the arena's map).
 - The stops' cost by the budget spike's `steps` runner (spikes/budget/steps.rs), which needs the seams `__private::study`
   and `guest` (study/budget-today, 120ff4691): the author applies them on a scratch branch of the base and of the feature,
   not in the product; a stop every 100 and every 1 000 cycles over all 20: blocks compiled and host instructions per stop
   against the target; the window's cycles of all 20 as feature 1's (no wait for the machine's load), which should not move.
 
-## Questions for the human
-1. The table's size: sized like the translation cache (it can't fill before the arena does) costs 32 MiB of reserved
-   memory and a 32 MiB rewrite at each flush; proposal: sized from the measured distinct pairs with a margin, and a full
-   table takes the block back.
-2. The three tests of feature 9 above: proposal: replaced as drafts, as feature 9 did with its own.
+## Decisions (the human, 2026-12-03)
+1. The table is sized from the measured distinct pairs with a margin; a full table takes the block back, and the author
+   reports whether it filled. Why: the arena is append-only, so an LRU eviction frees no byte until a flush.
+2. Tests check behavior against the cap-1 run and cost through `stats()`, never the layout; feature 9's three tests are
+   rewritten that way as drafts.
