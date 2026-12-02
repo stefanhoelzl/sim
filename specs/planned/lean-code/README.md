@@ -25,7 +25,7 @@ that path).
 | # | Feature | Status |
 |---|---|---|
 | 1 | [Less code for the same work](less-code.md): flags stored only where they are read, native shifts and `imul`, short encodings | done |
-| 2 | The budget, after feature 1: a spike first, which measures what is left of the budget's cost and the ways to lower it, against the dead ends on the budget in [FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md) | not started |
+| 2 | [Spike: the budget measured](budget-spike.md) on feature 1's code: a register taken from the map, a register freed by one base pointer, one read-modify-write per block, and the bound | design read |
 
 ## Measured
 Feature 1 (63156ae23): cycles over all 20 benchmarks -7.74 % (A/A +0.04 %), host instructions -2.78 %; aha-mont64 -38.3 %,
