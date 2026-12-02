@@ -988,17 +988,17 @@ impl Dual {
     /// LDRD from `first`, the address of the first word: both words staged, then the writeback, then the two
     /// registers: a loaded base takes the loaded value [100230 r1p0-08 §C.11 p.126].
     fn load(self, x: &mut Emitter, first: Base) {
-        x.load_multiple(first, 2);
+        let stage = x.load_multiple(first, 2);
         if let Some((n, value)) = self.address.offset_address(x) {
             x.write(n, value);
             x.free(value);
         }
         for (k, t) in [(0, self.t), (1, self.t2)] {
-            let v = x.staged(k);
+            let v = x.staged(&stage, k);
             x.write(t, v);
             x.free(v);
         }
-        x.unstage();
+        x.unstage(stage);
     }
 
     /// STRD: the first word, then the second, each addressed from the base, then the writeback; a stored base is
@@ -1182,14 +1182,14 @@ impl Multiple {
         let registers = self.registers;
         let set_pc = registers >> 15 & 1 == 1;
         let n = self.n.number();
-        x.load_multiple(Base::Reg(self.n, self.start(before)), self.count);
+        let stage = x.load_multiple(Base::Reg(self.n, self.start(before)), self.count);
         let mut k = 0;
         for r in (0..15)
             .filter_map(RegNotPc::new)
             .filter(|r| registers >> r.number() & 1 == 1)
         {
             if r.number() != n {
-                let v = x.staged(k);
+                let v = x.staged(&stage, k);
                 x.write(r, v);
                 x.free(v);
             }
@@ -1197,7 +1197,7 @@ impl Multiple {
         }
         let new_base = if registers >> n & 1 == 1 {
             let slot = (registers & ((1 << n) - 1)).count_ones();
-            Some(x.staged(slot))
+            Some(x.staged(&stage, slot))
         } else if self.wback {
             let (base, s) = (x.reg(self.n.into()), x.scratch());
             x.lea(s, base, self.end(before));
@@ -1205,8 +1205,8 @@ impl Multiple {
         } else {
             None
         };
-        let pc = set_pc.then(|| x.staged(k));
-        x.unstage();
+        let pc = set_pc.then(|| x.staged(&stage, k));
+        x.unstage(stage);
         if let Some(v) = new_base {
             x.write(self.n, v);
         }

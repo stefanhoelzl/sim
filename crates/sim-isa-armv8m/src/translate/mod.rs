@@ -534,10 +534,13 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 )]
 // SAFETY: the code the emitter writes keeps `Translate`'s ABI: it computes in the scratch registers (rax, rcx, rdx),
 // the map's registers, the xmm registers (caller-saved in System V, none holding a value across an access or an
-// exit), and the stack frame of a load multiple, which it releases before every exit (and which the exit stub's
-// restore of rsp drops on a fault); it reads and writes the state only at the offsets of its fields (`field!`,
-// `FlagWord`, `reg_field`, `MAP_FIELDS`, all from `offset_of!`), within `size_of::<Armv8mState>()`, the RAM and the
-// flash only within their layout's bounds (the fast paths check them), and everything else through `slow_load` and
+// exit), and the stage of a load multiple, which only `BlockOut::stage` opens and `BlockOut::unstage` closes, in the
+// same instruction (the invariant `no-boundary-in-a-stage`), so that rsp is the context's base less the depth
+// `BlockOut` knows at every access, call, and exit, and which every exit drops; its words it reads and writes only while
+// the stage is open; it jumps to each `ColdLabel` only from the access that made it, at that depth, and binds it once,
+// through `BlockOut::bind_cold` in `Emitter::write_cold` (the invariant `no-boundary-in-a-stage`); it reads and writes
+// the state only at the offsets of its fields (`field!`, `FlagWord`, `reg_field`, `MAP_FIELDS`, all from
+// `offset_of!`), within `size_of::<Armv8mState>()`, the RAM and the flash only within their layout's bounds (the fast paths check them), and everything else through `slow_load` and
 // `slow_store`; it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
 // paths written before `BlockOut::finish`. A boundary's code is where an instruction's code starts: a jump lands there
 // or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the block's exit, 5 bytes

@@ -1,5 +1,5 @@
 //! The engine's one unsafe module (coding-guidelines.md, "unsafe"): the memory of the generated code, mapped twice
-//! (specs/planned/vectors-and-speed/two-maps.md), the context the generated code reads and writes, the entry into the
+//! (specs/planned/vectors-and-speed/two-maps.md), the code's stack and the context above it, the entry into the
 //! generated code, and the `extern "C"` slow paths it calls. Valgrind's memcheck with `--smc-check=all` runs the
 //! engine's tests (translator.md, "Tests that decide done").
 
@@ -59,11 +59,16 @@ impl Entry {
     }
 }
 
-/// What the generated code reads and writes besides the host registers; its layout is [`sim::Layout`]'s.
+/// What the generated code reads and writes besides the host registers; its layout is [`sim::Layout`]'s. It lies above
+/// the code's stack ([`CodeStack`]), where the stack pointer is at depth 0. The regions' host addresses come first, so
+/// that each one's offset plus a stage's bytes stays an 8-bit displacement.
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct Context {
-    /// The cycles left before the deadline, less one, and less the max of the block that runs.
+    /// The host address of each region of the layout.
+    pub(crate) regions: [u64; REGIONS],
+    /// The cycles left before the deadline, less one, and less the max of the block that runs; between an entry and
+    /// an exit, the code holds it in [`sim::BlockOut::BUDGET`].
     pub(crate) budget: i64,
     /// The pc an exit leaves.
     pub(crate) pc: u32,
@@ -81,36 +86,109 @@ pub(crate) struct Context {
     pub(crate) space: *mut AddressSpace,
     /// The fault of the last slow-path access that faulted.
     pub(crate) fault: Fault,
-    /// The host address of each region of the layout.
-    pub(crate) regions: [u64; REGIONS],
     /// The indirect table.
     pub(crate) table: [Entry; TABLE],
 }
 
-impl Context {
-    /// A context with an empty table, whose entries lead to the miss stub at host address `miss`.
-    #[expect(
-        clippy::large_stack_arrays,
-        reason = "the table, 64 KiB, is built once per translator on its way into the box"
-    )]
-    pub(crate) fn new(miss: usize) -> Box<Self> {
-        Box::new(Self {
-            budget: 0,
-            pc: 0,
-            reason: 0,
-            patch: 0,
-            rsp: 0,
-            flags: 0,
-            state: core::ptr::null_mut(),
-            space: core::ptr::null_mut(),
-            fault: Fault {
+/// The bytes of the code's stack with its guard, a thread's default.
+const STACK: usize = 2 << 20;
+
+/// The bytes of the guard at the stack's bottom, which nothing may access: a multiple of any page size of x86-64.
+const GUARD: usize = 64 << 10;
+
+/// The code's stack and, above its top, the context: one anonymous mapping of the engine, whose lowest [`GUARD`] bytes
+/// have no access, so that an overflow hits them and kills the process with SIGSEGV. The generated code and the Rust its
+/// slow paths call, a peripheral model's too, run on it; the entry stub moves the stack pointer to the context's base,
+/// the stack's top (budget-register.md).
+#[derive(Debug)]
+pub(crate) struct CodeStack {
+    map: MmapRaw,
+}
+
+/// The anonymous mapping of `len` bytes for a code stack.
+fn map_stack(len: usize) -> io::Result<MmapRaw> {
+    MmapOptions::new()
+        .len(len)
+        .stack()
+        .map_anon()
+        .map(MmapRaw::from)
+        .map_err(named("the code stack's mapping"))
+}
+
+/// Gives the first [`GUARD`] bytes of `map`, or all of it if shorter, the protection `protection`.
+fn protect(map: &MmapRaw, protection: libc::c_int) -> io::Result<()> {
+    // SAFETY: the bytes lie in the mapping, which `map` owns, at its page-aligned start; mprotect(2) writes no memory of
+    // ours, and the protection changes no byte.
+    let done = unsafe { libc::mprotect(map.as_mut_ptr().cast(), GUARD.min(map.len()), protection) };
+    if done == 0 {
+        Ok(())
+    } else {
+        Err(named("the code stack's guard")(io::Error::last_os_error()))
+    }
+}
+
+impl CodeStack {
+    /// A stack with a context above it, built in place, whose table is empty, its entries leading to the miss stub at
+    /// host address `miss`.
+    ///
+    /// # Errors
+    /// The error of the mapping or of the guard's protection, with the name of it.
+    pub(crate) fn new(miss: usize) -> io::Result<Self> {
+        map_stack(STACK + size_of::<Context>())
+            .and_then(|map| protect(&map, libc::PROT_NONE).map(|()| Self::built(map, miss)))
+    }
+
+    /// The stack of `map`, its guard protected, with the context built in place, whose table's entries lead to `miss`.
+    fn built(map: MmapRaw, miss: usize) -> Self {
+        let stack = Self { map };
+        let context = stack.base();
+        // SAFETY: the context lies in the mapping past the stack, at a page-aligned offset of a page-aligned mapping, so
+        // aligned for `Context`; its pages are readable and writable, and nothing refers to them. Each field is written
+        // through a raw pointer before any reference to the context is made.
+        unsafe {
+            (&raw mut (*context).regions).write([0; REGIONS]);
+            (&raw mut (*context).budget).write(0);
+            (&raw mut (*context).pc).write(0);
+            (&raw mut (*context).reason).write(0);
+            (&raw mut (*context).patch).write(0);
+            (&raw mut (*context).rsp).write(0);
+            (&raw mut (*context).flags).write(0);
+            (&raw mut (*context).state).write(core::ptr::null_mut());
+            (&raw mut (*context).space).write(core::ptr::null_mut());
+            (&raw mut (*context).fault).write(Fault {
                 kind: FaultKind::Unmapped,
                 addr: 0,
                 access: AccessKind::Read,
-            },
-            regions: [0; REGIONS],
-            table: [Entry::empty(miss); TABLE],
-        })
+            });
+            let table = (&raw mut (*context).table).cast::<Entry>();
+            for k in 0..TABLE {
+                table.add(k).write(Entry::empty(miss));
+            }
+        }
+        stack
+    }
+
+    /// The context's base: the stack's top, where the context lies.
+    fn base(&self) -> *mut Context {
+        self.map.as_mut_ptr().wrapping_add(STACK).cast()
+    }
+
+    /// The host addresses of the stack, from its guard's first byte to the context.
+    pub(crate) fn range(&self) -> core::ops::Range<usize> {
+        self.map.as_ptr().addr()..self.base().addr()
+    }
+
+    /// The context.
+    pub(crate) fn context(&self) -> &Context {
+        // SAFETY: `new` built the context in place, aligned and initialized; it lives as long as the mapping, which
+        // `self` owns, and changes only through `context_mut` or a run, which both borrow `self` mutably.
+        unsafe { &*self.base() }
+    }
+
+    /// The context, to change.
+    pub(crate) fn context_mut(&mut self) -> &mut Context {
+        // SAFETY: as in `context`; the borrow of `self` is unique, so is the reference.
+        unsafe { &mut *self.base() }
     }
 }
 
@@ -124,8 +202,8 @@ const fn offset(offset: usize) -> i32 {
     offset as i32
 }
 
-/// The offset of one of the context's first fields, which the code reaches with an 8-bit displacement: the budget and the
-/// regions' host addresses, the last of them at 120 (`the_offsets_are_the_fields`).
+/// The offset of one of the context's first fields, which the code reaches with an 8-bit displacement: the regions' host
+/// addresses, the last of them at 56, and the budget, which only the stubs reach, at 64 (`the_offsets_are_the_fields`).
 const fn short_offset(offset: usize) -> i8 {
     offset.to_le_bytes()[0].cast_signed()
 }
@@ -163,9 +241,9 @@ pub(crate) struct CodeMemory {
     written: bool,
 }
 
-/// Names the mapping that an error is about.
+/// Names the mapping or the file that an error is about, `mapping`.
 fn named(mapping: &'static str) -> impl FnOnce(io::Error) -> io::Error {
-    move |error| io::Error::new(error.kind(), format!("the arena's {mapping}: {error}"))
+    move |error| io::Error::new(error.kind(), format!("{mapping}: {error}"))
 }
 
 /// An empty memory file `name`; the flag is `MFD_CLOEXEC` alone, as `memfd_create(2)` gives it (two-maps.md, "How").
@@ -184,7 +262,7 @@ fn map_run(file: &File, size: usize) -> io::Result<MmapRaw> {
     // SAFETY: the map becomes an `MmapRaw` at once, which hands out no reference to bytes that could change under it.
     unsafe { MmapOptions::new().len(size).map_exec(file) }
         .map(MmapRaw::from)
-        .map_err(named("executable mapping"))
+        .map_err(named("the arena's executable mapping"))
 }
 
 /// The map of the `size` bytes of `file` that the code is written through.
@@ -192,7 +270,7 @@ fn map_write(file: &File, size: usize) -> io::Result<MmapRaw> {
     MmapOptions::new()
         .len(size)
         .map_raw(file)
-        .map_err(named("writable mapping"))
+        .map_err(named("the arena's writable mapping"))
 }
 
 impl CodeMemory {
@@ -203,7 +281,7 @@ impl CodeMemory {
     pub(crate) fn new(size: usize) -> io::Result<Self> {
         memfd(NAME)
             .and_then(|file| file.set_len(size as u64).map(|()| file))
-            .map_err(named("memory file"))
+            .map_err(named("the arena's memory file"))
             .and_then(|file| {
                 map_run(&file, size).and_then(|run| {
                     map_write(&file, size).map(|write| Self {
@@ -263,10 +341,10 @@ impl CodeMemory {
     }
 }
 
-/// Runs the generated code at host address `code`, which `memory` holds, through the entry stub at `entry`, with
-/// `context`; first, after a write or at a run's first entry, makes what was written to `memory` visible to the
+/// Runs the generated code at host address `code`, which `memory` holds, through the entry stub at `entry`, on `stack`
+/// with its context; first, after a write or at a run's first entry, makes what was written to `memory` visible to the
 /// instruction fetch.
-pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, context: &mut Context, code: usize) {
+pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeStack, code: usize) {
     if core::mem::take(&mut memory.written) {
         __cpuid(0);
     }
@@ -280,11 +358,14 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, context: &mut Con
     // first entry since, on this core; a thread moved to another core during the run returns there by `IRET`, which
     // serializes, or by `ERETU` on a host with FRED, the accepted exception (two-maps.md, "Risks"); one moved
     // between runs meets the `CPUID` of the next run's first entry. The context's pointers are the core's state and
-    // address space, which the run borrows mutably.
+    // address space, which the run borrows mutably. The stub makes the context's base, a pointer with the provenance of
+    // the whole mapping of `stack`, which the call borrows mutably, the stack pointer: the code and the Rust of its slow
+    // paths run on the stack below the context, the code keeps the stack pointer the base less the depth `BlockOut`
+    // knows, and every exit leaves at the base, where the exit stub reads the host's stack pointer back.
     let stub = unsafe {
         core::mem::transmute::<*const u8, extern "sysv64" fn(*mut Context, usize)>(entry)
     };
-    stub(context, code);
+    stub(stack.base(), code);
 }
 
 /// The width and alignment of a slow path's access word: the bytes in bits 7:0, natural alignment in bit 8.
@@ -439,6 +520,30 @@ mod tests {
         }
         for field in [offset_of!(Context, pc), offset_of!(Context, table)] {
             assert_eq!(usize::try_from(offset(field)), Ok(field));
+        }
+    }
+
+    /// Inside a stage, the code reaches each region's host address past the stage's bytes, still with an 8-bit
+    /// displacement: the regions come first in the context.
+    #[test]
+    fn a_region_s_offset_past_a_stage_takes_8_bits() {
+        for k in 0..REGIONS {
+            let staged = i32::from(region(k)) + sim::BlockOut::STAGE;
+            assert!(i8::try_from(staged).is_ok(), "{k}: {staged}");
+        }
+    }
+
+    /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than
+    /// the address space; a protection mprotect(2) refuses, a bit x86-64 doesn't know (EINVAL).
+    #[test]
+    fn an_error_of_the_code_stack_names_its_mapping_or_its_guard() {
+        let map = map_stack(GUARD).unwrap();
+        for (error, name) in [
+            (map_stack(usize::MAX).unwrap_err(), "mapping"),
+            (protect(&map, 0x10).unwrap_err(), "guard"),
+        ] {
+            let start = format!("the code stack's {name}: ");
+            assert!(error.to_string().starts_with(&start), "{error}");
         }
     }
 }

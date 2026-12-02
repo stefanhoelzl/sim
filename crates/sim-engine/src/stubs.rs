@@ -1,14 +1,16 @@
 //! The entry, exit, miss, and stop stubs, System V: the entry saves the callee-saved host registers, aligns the stack to
-//! 16, keeps the stack pointer in the context, fills the map's registers from the state, and jumps to the
-//! block; the exit restores the stack pointer, stores the map's registers, and returns. The miss stub is where an
-//! empty entry of the indirect table leads, the stop stub (the stop routine) where the engine's patched jumps lead: it
-//! keeps the host flags before any instruction changes them. The resume stub is the entry stub that also loads the host
-//! flags from the context, for an entry at a boundary inside a block.
+//! 16, keeps the stack pointer in the context, makes the context's base the stack pointer, the top of the code's stack,
+//! fills the map's registers from the state and the budget's register from the context, and jumps to the block; the
+//! exit stores the budget's register, restores the stack pointer, stores the map's registers, and returns. The miss
+//! stub is where an empty entry of the indirect table leads, the stop stub (the stop routine) where the engine's patched
+//! jumps lead: it keeps the host flags before any instruction changes them. The resume stub is the entry stub that also
+//! loads the host flags from the context, for an entry at a boundary inside a block. Every stub runs at depth 0, the
+//! stack pointer the context's base.
 
 use dynasmrt::{DynasmApi, DynasmLabelApi, dynasm};
 use sim::{Assembler, BlockOut, ExitReason, HostReg, MapReg};
 
-use crate::native::{FLAGS, PC, REASON, RSP, STATE};
+use crate::native::{BUDGET, FLAGS, PC, REASON, RSP, STATE};
 
 /// The offset of the miss stub in the stubs' code, the first: known before they are written, so the indirect table is
 /// built once, with the translator.
@@ -39,15 +41,20 @@ pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize])
     // First, so that its offset is MISS: the table holds its address before the stubs are written.
     dynasm!(asm
         ; .arch x64
-        ; mov DWORD [r15 + PC], eax
-        ; mov DWORD [r15 + REASON], ExitReason::Miss as i32
+        ; mov DWORD [rsp + PC], eax
+        ; mov DWORD [rsp + REASON], ExitReason::Miss as i32
         ; jmp =>exit_label
     );
     let entry = asm.offset().0;
     write_entry(asm, registers, fields);
     dynasm!(asm ; .arch x64 ; jmp rax ; =>exit_label);
     let exit = asm.offset().0;
-    dynasm!(asm ; .arch x64 ; mov rsp, QWORD [r15 + RSP]);
+    let budget = BlockOut::BUDGET.id();
+    dynasm!(asm
+        ; .arch x64
+        ; mov QWORD [BYTE rsp + BUDGET], Rq(budget)
+        ; mov rsp, QWORD [rsp + RSP]
+    );
     for (r, &w) in registers.iter().zip(fields) {
         dynasm!(asm ; .arch x64 ; mov DWORD [r14 + BlockOut::field(w)], Rd(r.host().id()));
     }
@@ -57,18 +64,20 @@ pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize])
     }
     dynasm!(asm ; .arch x64 ; ret);
     let stop = asm.offset().0;
+    // `pop` computes its address after it increments rsp (Intel SDM vol. 2B, POP): the field at depth 0.
     dynasm!(asm
         ; .arch x64
         ; pushfq
-        ; pop QWORD [r15 + FLAGS]
-        ; mov DWORD [r15 + REASON], ExitReason::Stop as i32
+        ; pop QWORD [rsp + FLAGS]
+        ; mov DWORD [rsp + REASON], ExitReason::Stop as i32
         ; jmp =>exit_label
     );
     let resume = asm.offset().0;
     write_entry(asm, registers, fields);
+    // `push` computes its address before it decrements rsp (Intel SDM vol. 2B, PUSH): the field at depth 0.
     dynasm!(asm
         ; .arch x64
-        ; push QWORD [r15 + FLAGS]
+        ; push QWORD [rsp + FLAGS]
         ; popfq
         ; jmp rax
     );
@@ -80,18 +89,20 @@ pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize])
     }
 }
 
-/// Writes the entry stub up to its jump to the code at rax.
+/// Writes the entry stub up to its jump to the code at rax: the context in rdi becomes the stack pointer.
 fn write_entry(asm: &mut Assembler, registers: &[MapReg], fields: &[usize]) {
     for r in SAVED {
         dynasm!(asm ; .arch x64 ; push Rq(r.id()));
     }
+    let budget = BlockOut::BUDGET.id();
     dynasm!(asm
         ; .arch x64
         ; lea rsp, [rsp - 8]
-        ; mov r15, rdi
-        ; mov QWORD [r15 + RSP], rsp
+        ; mov QWORD [rdi + RSP], rsp
+        ; mov rsp, rdi
         ; mov rax, rsi
-        ; mov r14, QWORD [r15 + STATE]
+        ; mov r14, QWORD [rsp + STATE]
+        ; mov Rq(budget), QWORD [BYTE rsp + BUDGET]
     );
     for (r, &w) in registers.iter().zip(fields) {
         dynasm!(asm ; .arch x64 ; mov Rd(r.host().id()), DWORD [r14 + BlockOut::field(w)]);

@@ -250,3 +250,75 @@ fn an_unshifted_mov_in_an_it_block_raises_undefined_where_its_condition_passes_o
     assert_eq!(run(&mut translator, &mut core, 31), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.r[0]), (CODE + 4, 0));
 }
+
+/// The accesses of a load multiple inside its stage reach the context past the stage: the flash's cold path and the
+/// slow path. A slow-path fault inside the stage drops it, so that the same translator runs on.
+#[test]
+fn the_accesses_inside_a_stage_reach_the_context_and_a_fault_there_drops_it() {
+    // LDM r0!, {r1, r2} from the flash; LDM r3!, {r4, r5} from EXTRA (T1, §C2.4.76); B .
+    let program = [0xC806, 0xCB30, B_SELF];
+    let regs = [(access!(r[0]), CODE), (access!(r[3]), EXTRA)];
+    let mut translator = Translator::new().unwrap();
+    let mut core = with_extra(&program, &regs);
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
+    let loaded = [0, 1, 2, 3, 4, 5].map(|r| core.state.r[r]);
+    let words = [
+        CODE + 8,
+        0xCB30_C806,
+        u32::from(B_SELF),
+        EXTRA + 8,
+        0x100,
+        0x101,
+    ];
+    assert_eq!(loaded, words);
+    // LDM of two words 7 (5 + 2), twice, then B . of 120 (a branch 20, its refill 100) up to the first block end at or
+    // after 1000: 14 + 9 * 120.
+    assert_eq!(core.budget.now(), CycleAt::new(14 + 9 * 120));
+    // The second word past EXTRA's end: the slow path faults inside the stage.
+    core.state.pc = CODE;
+    core.state.r[0] = CODE;
+    core.state.r[3] = EXTRA + 252;
+    let fault = Fault {
+        kind: FaultKind::Unmapped,
+        addr: EXTRA + 256,
+        access: AccessKind::Read,
+    };
+    assert_eq!(
+        run(&mut translator, &mut core, 2000),
+        RunEnd::Fault {
+            pc: CODE + 2,
+            fault
+        }
+    );
+    assert_eq!((core.state.r[3], core.state.r[4]), (EXTRA + 252, 0x100));
+    // The same blocks run on: the fault left the stack as the entry found it.
+    core.state.pc = CODE;
+    core.state.r[0] = CODE;
+    core.state.r[3] = EXTRA + 248;
+    assert_eq!(run(&mut translator, &mut core, 3000), RunEnd::BudgetSpent);
+    assert_eq!((core.state.r[4], core.state.r[5]), (0x13E, 0x13F));
+}
+
+/// A stop at the boundary after a load multiple runs the stop routine at the context's base, and a resume there enters
+/// through the resume stub at the base.
+#[test]
+fn a_stop_and_a_resume_after_a_stage_run_at_the_context_s_base() {
+    // LDM r0!, {r1, r2} from the flash (7); ADDS r6, #1 (1); B .
+    let program = [0xC806, 0x3601, B_SELF];
+    let mut translator = Translator::new().unwrap();
+    let mut core = with_extra(&program, &[(access!(r[0]), CODE)]);
+    assert_eq!(run(&mut translator, &mut core, 7), RunEnd::BudgetSpent);
+    assert_eq!(
+        (core.state.pc, core.budget.now()),
+        (CODE + 2, CycleAt::new(7))
+    );
+    assert_eq!((core.state.r[1], core.state.r[6]), (0x3601_C806, 0));
+    assert_eq!(run(&mut translator, &mut core, 8), RunEnd::BudgetSpent);
+    assert_eq!(
+        (core.state.pc, core.budget.now()),
+        (CODE + 4, CycleAt::new(8))
+    );
+    assert_eq!((core.state.r[0], core.state.r[6]), (CODE + 8, 1));
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
+    assert_eq!(core.state.pc, CODE + 4);
+}

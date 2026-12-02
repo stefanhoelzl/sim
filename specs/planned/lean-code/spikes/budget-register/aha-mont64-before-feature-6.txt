@@ -1,0 +1,23 @@
+Decision 1, aha-mont64 alone, bench build, abv.py (spike's pc.py + abv.py), pinned quiet core, SMT retries.
+Runners (sha256 = the spike's runners.txt): bench-today a8a68b7a..., bench-6 53870e54..., built from
+study/budget-today 120ff4691 and study/budget-6 25c4f9fa8, old binaries removed first.
+2026-12-02 14:12:34-14:12:52, load 3.17 -> 2.62 (waited from load 15-23 since 13:59).
+10 interleaved rounds, minimum:
+  today  1738.1 M cycles, 6587.1 M instr, stli 66.29 M, fe 6.4 M
+  today2 1735.8 M (-0.1 %)  A/A
+  6      1845.7 M (+6.2 %), instr +0.0 %, stli 40.67 M (-39 %), fe 12.7 M
+  all runs: today 1738..1750 (5), 1769..1985 (5); today2 1736..1751 (5), 1899..1992; 6 1846..1856 (8), 2002, 2042
+Layout ruled out (shift.json): blocks shifted by 0/16/32/48 bytes after the stubs: today -0.4..+0.4 %,
+  6 +5.0..+6.6 % at every shift.
+Context page offset ruled out (ctx.json): context at +0/1024/2048/3072/4032 bytes: 6 +3.4..+4.7 % (today's min 1775 that round).
+Counters in the window (ev-*.json, 6 rounds, minimum, 6 vs today):
+  ex_no_retire.load_not_complete 266 M -> 428 M (+61 %); ex_no_retire.not_complete +40 %
+  de_no_dispatch_per_slot.backend_stalls 2577 M -> 3367 M (+31 %)
+  de_dis_dispatch_token_stalls2.int_sch0_token_stall 1.24 M -> 36.7 M
+  ls_stlf -10 %, ls_bad_status2.stli_other -43 %, ex_ret_fused_instr +118 % (sub r15; js), ld/st dispatch equal
+Where (lnc/, perf record of cpu/event=0xd6,umask=0xa2/u, samples per instruction of the hot blocks):
+  the top wait in each grown block is the cmc after the carry's reload: setb BYTE [r14+0x48]; or r9d,eax;
+  cmp BYTE [r14+0x48],1; cmc; adc  -- 0x08000560 46 -> 151 samples, 0x0800050a 63 -> 131, 0x08000682 50 -> 92,
+  0x0800075e 37 -> 69; then the flag stores (sete [r14+0x44]) and mov eax,[r14+0x30] after its store.
+Pacing check (rmw.json, 6 rounds): 6 plus a dummy add QWORD [rsp+64],0 at each block's start (+2.7 % instr):
+  aha-mont64 6 +5.5 % -> 6rmw +2.6 %; huffbench -9.3 -> +0.5; statemate -8.3 -> -0.4; slre -7.8 -> -1.8.

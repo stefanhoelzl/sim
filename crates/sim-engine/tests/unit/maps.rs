@@ -1,8 +1,8 @@
 //! The arena's two maps (specs/planned/vectors-and-speed/two-maps.md): the protection of each map of the arena's
-//! memfd, and a block of other code at an address that has run.
+//! memfd, a block of other code at an address that has run, and the code stack's guard and mapping.
 
 use sim::RunEnd;
-use sim_engine::__private::{blocks, code_range, stats};
+use sim_engine::__private::{blocks, code_range, code_stack, stats};
 use sim_engine::Translator;
 
 use crate::{B_SELF, CALL_LOOP, RAM_SIZE, core, memory, run};
@@ -61,6 +61,22 @@ fn the_arena_s_memfd_has_one_map_that_runs_and_one_that_writes() {
         .map(|m| (m.protection.as_str(), m.end - m.start))
         .collect();
     assert_eq!(of, [("r-xs", 64 << 20), ("rw-s", 64 << 20)]);
+}
+
+/// The code's stack is one anonymous mapping: a guard of 64 KiB without access at its bottom, then the stack, readable
+/// and writable, up to the context, 2 MiB above the guard's first byte, which the same map holds.
+#[test]
+fn the_code_stack_is_a_guard_below_2_mib_less_it_and_the_context_above() {
+    let translator = Translator::<sim_isa_armv8m::Armv8m>::new().unwrap();
+    let stack = code_stack(&translator);
+    assert_eq!(stack.end - stack.start, 2 << 20);
+    let maps = maps();
+    let guard = maps.iter().find(|m| m.start == stack.start).unwrap();
+    let of = |m: &Map| (m.protection.clone(), m.end - m.start, m.path.clone());
+    assert_eq!(of(guard), ("---p".to_owned(), 64 << 10, String::new()));
+    let rest = maps.iter().find(|m| m.start == guard.end).unwrap();
+    assert_eq!((rest.protection.as_str(), rest.path.as_str()), ("rw-p", ""));
+    assert!(rest.end > stack.end, "{:x} {:x}", rest.end, stack.end);
 }
 
 #[test]

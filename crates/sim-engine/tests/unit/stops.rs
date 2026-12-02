@@ -155,6 +155,36 @@ fn a_run_stops_at_the_boundary_where_its_deadline_falls() {
     }
 }
 
+/// Loads of several words, each staged below the context: a stop at every boundary between them, and a resume there, at
+/// the context's base, is exact against cap 1, with the stage's accesses from the flash, the RAM, and the slow path.
+#[test]
+fn a_stop_at_each_boundary_between_loads_of_several_words_is_exact() {
+    // LDM r0!, {r1, r2} from the flash (T1, §C2.4.76); LDRD r6, r7, [r3] from EXTRA, the slow path (T1, §C2.4.85);
+    // POP {r4, r5} from the RAM (T1, §C2.4.159); LDM r3!, {r1, r2} from EXTRA; B .
+    let program = [0xC806, 0xE9D3, 0x6700, 0xBC30, 0xCB06, B_SELF];
+    let regs = [
+        (access!(r[0]), CODE),
+        (access!(r[3]), EXTRA),
+        (access!(sp), RAM),
+    ];
+    let start = core(&program, &regs);
+    check(&start, 80);
+    // Every load ran by 80: LDM of two words 7, LDRD 50 (the test's other class), POP 7, LDM 7, then B . of 120 (a
+    // branch 20, its refill 100) to 191; the words of EXTRA (0x81 each byte), the RAM's zeros, the bases written back.
+    let (end, done) = run_from(&mut Translator::new().unwrap(), &start, 80);
+    let extra = 0x8181_8181;
+    assert_eq!(end, RunEnd::BudgetSpent);
+    assert_eq!(
+        (done.state.pc, done.budget.now()),
+        (CODE + 10, CycleAt::new(7 + 50 + 7 + 7 + 120))
+    );
+    assert_eq!(
+        done.state.r[..8],
+        [CODE + 8, extra, extra, EXTRA + 8, 0, 0, extra, extra]
+    );
+    assert_eq!(done.state.sp, RAM + 8);
+}
+
 #[test]
 fn a_block_of_the_cap_stops_at_each_of_its_boundaries() {
     // 24 times ADDS r0, #3 (T2); LSLS r4, r0, #1 (T2, §C2.4.101); then B .: 48 instructions before it.

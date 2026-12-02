@@ -16,7 +16,7 @@ STORE_DWORD = "4189460c"  # mov DWORD PTR [r14+0xc],eax
 SET_BYTE = "410f95460c"  # setne BYTE PTR [r14+0xc]
 CMP_DWORD = "41837e0c00"  # cmp DWORD PTR [r14+0xc],0x0
 LOAD_BYTE = "410fb6460c"  # movzx eax,BYTE PTR [r14+0xc]
-CONTEXT_LOAD = "418b470c"  # mov eax,DWORD PTR [r15+0xc]
+CONTEXT_LOAD = "8b44240c"  # mov eax,DWORD PTR [rsp+0xc]
 NOP, RET = "90", "c3"
 
 
@@ -24,7 +24,10 @@ def recorded(kind):
     return gzip.decompress((HERE / f"testdata/statemate.{kind}.gz").read_bytes()).decode()
 
 
-def block_map(*blocks, pinned=(("state", "r14"), ("context", "r15"))):
+RECORDED_PINS = {"state": "r14", "context": "r15"}  # the recorded run reached the context through r15
+
+
+def block_map(*blocks, pinned=(("state", "r14"), ("context", "rsp"))):
     """The block map of BLOCKS, each a list of instructions in hex, placed one after another at BASE."""
     lines, at = [f"pinned {name} {reg}" for name, reg in pinned], BASE
     for block in blocks:
@@ -69,15 +72,17 @@ class RecordedTest(Work):
     def test_the_recorded_run_has_the_failures_the_trace_found(self):
         """Guards: a path count that loses or invents failures. The run is statemate's before feature 14; lackey's
         trace of that code found 7856 (spikes/bench-estimate/out/lk/br-today.json), 0 of them inside a basic block."""
-        numbers = counts.analyse(recorded("cg"), recorded("map"), self.dir)
+        with mock.patch.object(counts, "PINNED", RECORDED_PINS):
+            numbers = counts.analyse(recorded("cg"), recorded("map"), self.dir)
         self.assertEqual(numbers["forwardings"], 7856)
         self.assertEqual(numbers["generated"], 9885040)  # the spike's count of it (out/paths/f14-base.json)
         self.assertEqual(numbers["estimate"], round(0.259 * numbers["generated"] + 11 * 7856))
-        self.assertGreater(min(numbers["loads"], numbers["stores"]), 0)
+        # Every state and context access of the run, r15's too: the counts before rsp became the context's register.
+        self.assertEqual((numbers["loads"], numbers["stores"]), (1518193, 1215748))
 
     def test_no_history_finds_no_failure_of_the_recorded_run(self):
         """Guards: a history that isn't used (every failure of this run crosses basic blocks)."""
-        with mock.patch.object(counts, "HISTORY", 0):
+        with mock.patch.object(counts, "HISTORY", 0), mock.patch.object(counts, "PINNED", RECORDED_PINS):
             self.assertEqual(counts.analyse(recorded("cg"), recorded("map"), self.dir)["forwardings"], 0)
 
 
@@ -120,7 +125,44 @@ class CodeTest(Work):
         self.assertEqual(counts.analyse(cg, block_map(first, second), self.dir)["forwardings"], 20)
 
 
+CONTEXT_BYTE = "88442408"  # mov BYTE PTR [rsp+0x8],al
+CONTEXT_QWORD = "488b542408"  # mov rdx,QWORD PTR [rsp+0x8]
+STAGED_QWORD = "488b542448"  # mov rdx,QWORD PTR [rsp+0x48]
+STAGE, UNSTAGE = "488d6424c0", "488d642440"  # lea rsp,[rsp-0x40]; lea rsp,[rsp+0x40]
+
+
+class DepthTest(Work):
+    """The context through rsp: a field's place is the displacement less the stack's depth (budget-register.md)."""
+
+    def test_a_field_inside_a_stage_is_the_field_outside_it(self):
+        """Guards: the depth not followed through `lea rsp`: the field at 8 read inside a stage at 0x48."""
+        self.assertEqual(self.straight(CONTEXT_BYTE, STAGE, STAGED_QWORD, UNSTAGE, RET)["forwardings"], 10)
+
+    def test_a_stage_s_word_is_no_field(self):
+        """Guards: a stage's word at [rsp+0x8] taken for the context's field at 8."""
+        numbers = self.straight(STAGE, CONTEXT_BYTE, UNSTAGE, CONTEXT_QWORD, STORE_DWORD, RET)
+        self.assertEqual((numbers["forwardings"], numbers["stores"]), (0, 10))
+
+    def test_a_push_and_a_pop_move_the_depth(self):
+        """Guards: a slow call's pushes left out: the field at 8 is [rsp+0x10] after a push."""
+        code = ("56", "88442410", "5e", CONTEXT_QWORD, RET)  # push rsi; mov BYTE PTR [rsp+0x10],al; pop rsi
+        self.assertEqual(self.straight(*code)["forwardings"], 10)
+
+    def test_code_after_a_jump_has_the_depth_of_the_jump_to_it(self):
+        """Guards: a cold path, written after a return, taken at depth 0 though its jump is inside a stage."""
+        code = (CONTEXT_BYTE, STAGE, "7406", UNSTAGE, RET, STAGED_QWORD, RET)  # je to the staged load
+        at = addresses(*code)
+        n = [10, 10, 10, 0, 0, 10, 10]
+        cg = callgrind([(a, k) for a, k in zip(at, n) if k], (at[2], at[5], 10))
+        self.assertEqual(counts.analyse(cg, block_map(code), self.dir)["forwardings"], 10)
+
+
 class DeadTest(Work):
+    def test_an_unknown_change_of_rsp_fails(self):
+        """Guards: a depth silently wrong after a change of rsp the count doesn't follow."""
+        code = (STORE_BYTE, CMP_DWORD, "4889c4", RET)  # mov rsp,rax
+        self.fails("change of rsp", callgrind([(a, 1) for a in addresses(*code)]), block_map(code))
+
     def fails(self, words, cg, blocks):
         with self.assertRaises(common.BenchError) as e:
             counts.analyse(cg, blocks, self.dir)
@@ -152,7 +194,7 @@ class DeadTest(Work):
         self.fails("its total is 999", callgrind(costs, total=999), block_map(code))
         self.fails("not by instruction", callgrind(costs, positions="line"), block_map(code))
         self.fails("not the instructions alone", callgrind(costs, events="Ir Dr"), block_map(code))
-        self.fails("no block", callgrind(costs), "pinned state r14\npinned context r15\n")
+        self.fails("no block", callgrind(costs), "pinned state r14\npinned context rsp\n")
 
     def test_an_empty_window_and_a_missing_window_symbol_fail(self):
         code = (STORE_BYTE, CMP_DWORD, RET)

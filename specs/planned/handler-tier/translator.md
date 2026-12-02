@@ -37,9 +37,12 @@ Between the engine and an ISA (in `sim::exec`):
   engine finds the target's block by the state's key), `exit_indirect(target: HostReg, cycles: u32)`,
   `exit_raise(kind: Raise, cycles: u32)` (`Raise::Exception(pc)`, or `Raise::Target(reg)` for a branch to T 0),
   `slow_load(Width, Align, FaultExit)`/`slow_store(..)` (the call into the address space: the address in eax, the
-  result in eax, a store's value in edx), `word(index)`, `regions()`, the `CONTEXT` and `STATE` constants; the types
-  `Layout`, `RegionLayout`, `ExitReason` (with `TryFrom<u32>`, the error `InvalidExitReason`),
-  `FaultExit`, `HostReg`, `Assembler`, and `SLOW_FAULT`.
+  result in eax, a store's value in edx), `word(index)`, `regions()`, `load_region(into, region)` (a region's
+  host address at the stack's depth), `stage()` and `unstage(Stage)` (the stack's depth, its one owner;
+  [budget-register.md](../lean-code/budget-register.md)), `cold_label()` and `bind_cold(ColdLabel)` (a cold path
+  written at the depth of the code that made its label), the `CONTEXT` (rsp), `STATE`, and `BUDGET` (r15) constants;
+  the types `Layout`, `RegionLayout`, `ExitReason` (with `TryFrom<u32>`, the error `InvalidExitReason`), `FaultExit`,
+  `HostReg`, `Assembler`, `Stage`, `ColdLabel`, and `SLOW_FAULT`.
 - `#[instruction]` additionally takes, in the instruction's impl, all three or none (feature 5 requires them):
   `fn emit(&self, x: &mut Emitter)`, `fn effects(&self) -> Effects` (plain Rust on its decoded arguments), and
   `fn cost(&self) -> CostClass` (per instance; `LDM` by its register count); `operation` is optional (feature 1's
@@ -232,6 +235,21 @@ slots.
   cap 1 with one encoding or more of each family of clobbering scopes between a setter and a reader of C; the unit tests
   of `translate::tests::carry`. The ISA vectors don't reach a save: a vector is one instruction before the block's end,
   where every flag is kept.
+- **`no-boundary-in-a-stage`** (`sim-isa-armv8m` translate/memory.rs, `Emitter::load_multiple` and
+  `Emitter::write_cold`): no boundary lies inside a stage: the ISA ends each stage it opens (`BlockOut::unstage`) in the
+  same instruction, before the next boundary, where the stop routine and the resume stub run at the context's base;
+  and a cold label is jumped to and bound only at the depth where it was made: the ISA jumps to a `ColdLabel` from the
+  code that made it and binds it only through `BlockOut::bind_cold`. No type carries either: `BlockOut::stage` gives a
+  `Stage` that only `unstage` takes, but Rust lets a value be dropped unused, and a boundary lies between two
+  instructions, which `BlockOut` doesn't tell apart; `ColdLabel` is `Copy`, and its `label()` hands out the dynasm
+  label, which any code can jump to or define. The rest of the depth is carried by `BlockOut`: the code writes it only
+  through `stage` and `unstage`, `bind_cold` writes a cold path at its label's depth, and every exit drops the depth
+  first ([budget-register.md](../lean-code/budget-register.md)). Exit: a stage taken as a closure over the emitter,
+  and jumps to a cold label written by `BlockOut`, if a second ISA stages values or writes cold paths. Tests:
+  `a_stop_at_each_boundary_between_loads_of_several_words_is_exact` (LDM, LDRD, and POP from the flash, the RAM, and
+  the slow path, a stop and a resume at each boundary against cap 1),
+  `a_stop_and_a_resume_after_a_stage_run_at_the_context_s_base`, and
+  `the_accesses_inside_a_stage_reach_the_context_and_a_fault_there_drops_it`.
 
 ## Added and deleted
 Added: `sim-engine`, `Translate` and `BlockOut` in `sim::exec`, the Emitter, the block code, the sixteen emitters

@@ -2,19 +2,17 @@
 //! RAM), the cold path into the largest read-only one (the flash) for loads, and the slow-path call into the address
 //! space for the rest and for every fault. Before an access, the flags and ITSTATE go to their state words, so a
 //! fault leaves the state as before the instruction; the access clobbers every scratch register. A load of several
-//! words stages them on the stack until the last access, so no register is written before it.
+//! words stages them on the stack until the last access, so no register is written before it. Every cold path is
+//! written at the stack's depth of the code that jumps to it ([`ColdLabel`]).
 
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::desc::RegNotPc;
 use sim::memory::{Access, Align, Width};
-use sim::{FaultExit, HostReg, Raise, RegionLayout};
+use sim::{ColdLabel, FaultExit, HostReg, Raise, RegionLayout, Stage};
 
 use super::Site;
 use super::emitter::{Emitter, Rd, asm};
 use crate::{Exception, Resolution, Unpredictable};
-
-/// The bytes of the stack frame a load of several words stages them in: 16 words keep the stack aligned.
-const STAGE: i8 = 64;
 
 /// How a load of a byte or a halfword fills the word: `ZeroExtend` or `SignExtend` [DDI0553 rB.z §E2.1.417 p.2085,
 /// §E2.1.382 p.2074].
@@ -41,8 +39,8 @@ pub(crate) enum Base {
 pub(crate) enum Cold {
     /// A load outside the RAM: the flash, then the slow path.
     Load {
-        cold: DynamicLabel,
-        slow: DynamicLabel,
+        cold: ColdLabel,
+        slow: ColdLabel,
         back: DynamicLabel,
         width: Width,
         extend: Extend,
@@ -51,7 +49,7 @@ pub(crate) enum Cold {
     },
     /// A store outside the RAM: the slow path.
     Store {
-        cold: DynamicLabel,
+        cold: ColdLabel,
         back: DynamicLabel,
         width: Width,
         align: Align,
@@ -60,7 +58,7 @@ pub(crate) enum Cold {
     /// A load of the pc from an address that isn't a multiple of 4, unless the core executes it: a NOP (`nop`) or
     /// UNDEFINSTR at `site`, `next_it` the ITSTATE after it.
     UnalignedPcLoad {
-        label: DynamicLabel,
+        label: ColdLabel,
         nop: bool,
         site: Site,
         next_it: u8,
@@ -130,20 +128,15 @@ impl Emitter<'_> {
 
     /// The value of `width` at the address in eax into eax, filled as `extend` says; `align` checked first.
     fn load_value(&mut self, width: Width, extend: Extend, align: Align) {
-        let asm = self.out.asm();
-        let (cold, slow, back) = (
-            asm.new_dynamic_label(),
-            asm.new_dynamic_label(),
-            asm.new_dynamic_label(),
-        );
-        self.check_alignment(width, align, slow);
+        let (cold, slow) = (self.out.cold_label(), self.out.cold_label());
+        let back = self.out.asm().new_dynamic_label();
+        self.check_alignment(width, align, slow.label());
         if let Some(ram) = self.region(Access::ReadWrite) {
-            self.check(ram, width, cold);
-            let host = ram.host;
-            asm!(self; mov rdx, QWORD [BYTE r15 + host]);
+            self.check(ram, width, cold.label());
+            self.out.load_region(HostReg::Rdx, &ram);
             self.read_host(width, extend);
         } else {
-            asm!(self; jmp =>cold);
+            asm!(self; jmp =>cold.label());
         }
         asm!(self; =>back);
         let fault = self.fault();
@@ -188,20 +181,18 @@ impl Emitter<'_> {
             }
             asm!(self; mov edx, Rd(value.id()));
         }
-        let asm = self.out.asm();
-        let (cold, back) = (asm.new_dynamic_label(), asm.new_dynamic_label());
-        self.check_alignment(width, align, cold);
+        let (cold, back) = (self.out.cold_label(), self.out.asm().new_dynamic_label());
+        self.check_alignment(width, align, cold.label());
         if let Some(ram) = self.region(Access::ReadWrite) {
-            self.check(ram, width, cold);
-            let host = ram.host;
-            asm!(self; mov rax, QWORD [BYTE r15 + host]);
+            self.check(ram, width, cold.label());
+            self.out.load_region(HostReg::Rax, &ram);
             match width {
                 Width::W8 => asm!(self; mov BYTE [rax + rcx], dl),
                 Width::W16 => asm!(self; mov WORD [rax + rcx], dx),
                 Width::W32 => asm!(self; mov DWORD [rax + rcx], edx),
             }
         } else {
-            asm!(self; jmp =>cold);
+            asm!(self; jmp =>cold.label());
         }
         asm!(self; =>back);
         let fault = self.fault();
@@ -215,11 +206,11 @@ impl Emitter<'_> {
         self.after_access(false);
     }
 
-    /// Loads the `count` words from `base` on into the stage, each aligned, every access before any register write;
-    /// [`Emitter::staged`] reads them, [`Emitter::unstage`] ends the stage.
-    pub(crate) fn load_multiple(&mut self, base: Base, count: u32) {
+    /// Loads the `count` words, at most 16, from `base` on into a stage, each aligned, every access before any register
+    /// write; [`Emitter::staged`] reads them, [`Emitter::unstage`] ends the stage.
+    pub(crate) fn load_multiple(&mut self, base: Base, count: u32) -> Stage {
         self.before_access();
-        asm!(self; lea rsp, [BYTE rsp - STAGE]);
+        let stage = self.out.stage();
         for k in 0..count {
             let at = (4 * k).cast_signed();
             match base {
@@ -236,19 +227,20 @@ impl Emitter<'_> {
             asm!(self; mov DWORD [rsp + at], eax);
             self.after_access(false);
         }
+        stage
     }
 
-    /// Staged word `k` in a scratch register.
-    pub(crate) fn staged(&mut self, k: u32) -> Rd {
+    /// Word `k` of the open `stage` in a scratch register.
+    pub(crate) fn staged(&mut self, _stage: &Stage, k: u32) -> Rd {
         let s = self.scratch();
         let offset = (4 * k).cast_signed();
         asm!(self; mov Rd(s.id()), DWORD [rsp + offset]);
         s
     }
 
-    /// Ends the stage.
-    pub(crate) fn unstage(&mut self) {
-        asm!(self; lea rsp, [BYTE rsp + STAGE]);
+    /// Ends `stage`.
+    pub(crate) fn unstage(&mut self, stage: Stage) {
+        self.out.unstage(stage);
     }
 
     /// The load of the pc from the address in `addr`, accessed already, resolved as the core's table says where the
@@ -260,8 +252,8 @@ impl Emitter<'_> {
         if resolution == Resolution::Execute {
             return;
         }
-        let label = self.out.asm().new_dynamic_label();
-        asm!(self ; test Rd(addr.id()), 3 ; jnz =>label);
+        let label = self.out.cold_label();
+        asm!(self ; test Rd(addr.id()), 3 ; jnz =>label.label());
         // Outside an IT block, ITSTATE 0 advances to 0.
         let next_it = self.itstate.advance().bits();
         self.push_cold(Cold::UnalignedPcLoad {
@@ -284,7 +276,7 @@ impl Emitter<'_> {
             .expect("a block's cold paths fit their bound");
     }
 
-    /// Writes the cold path `cold`.
+    /// Writes the cold path `cold` at the depth of the code that jumps to it.
     pub(super) fn write_cold(&mut self, cold: Cold) {
         match cold {
             Cold::Load {
@@ -296,15 +288,14 @@ impl Emitter<'_> {
                 align,
                 fault,
             } => {
-                asm!(self; =>cold);
+                self.out.bind_cold(cold);
                 if let Some(flash) = self.region(Access::ReadOnly) {
-                    self.check(flash, width, slow);
-                    let host = flash.host;
-                    asm!(self; mov rdx, QWORD [BYTE r15 + host]);
+                    self.check(flash, width, slow.label());
+                    self.out.load_region(HostReg::Rdx, &flash);
                     self.read_host(width, extend);
                     asm!(self; jmp =>back);
                 }
-                asm!(self; =>slow);
+                self.out.bind_cold(slow);
                 self.out.slow_load(width, align, fault);
                 match (width, extend) {
                     (Width::W8, Extend::Sign) => asm!(self; movsx eax, al),
@@ -320,7 +311,7 @@ impl Emitter<'_> {
                 align,
                 fault,
             } => {
-                asm!(self; =>cold);
+                self.out.bind_cold(cold);
                 self.out.slow_store(width, align, fault);
                 asm!(self; jmp =>back);
             }
@@ -331,7 +322,7 @@ impl Emitter<'_> {
                 next_it,
             } => {
                 // The access left every flag and ITSTATE in the state words, the state as before the instruction.
-                asm!(self; =>label);
+                self.out.bind_cold(label);
                 if nop {
                     let at = field!(itstate);
                     asm!(self; mov DWORD [r14 + at], i32::from(next_it));

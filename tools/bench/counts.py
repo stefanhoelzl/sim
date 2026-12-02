@@ -3,10 +3,11 @@ callgrind run per benchmark of the runner examples/profile on the gate's ELFs, i
 
 The generated code's instructions are the counts at the block map's addresses, every other one is Rust's (the engine's
 stubs too). The failed store forwardings are counted without a trace (spikes/bench-estimate.md, "Second step"): a state
-access (relative to a pinned register, without an index) is at the same place always, so a load's fate is the first
-store, backwards, that touches any of its bytes: it fails if that store doesn't hold them all. Inside a basic block that
-store is known; before it, each predecessor counts with its share of the entries, and theirs before, up to HISTORY
-basic blocks. A guest access touches no state, and an entry from Rust finds no store.
+access (relative to a pinned register, without an index) is at the same place always, the context's through rsp less
+the stack's depth, which the count follows from each block's start (specs/planned/lean-code/budget-register.md), so a
+load's fate is the first store, backwards, that touches any of its bytes: it fails if that store doesn't hold them all.
+Inside a basic block that store is known; before it, each predecessor counts with its share of the entries, and theirs
+before, up to HISTORY basic blocks. A guest access touches no state, and an entry from Rust finds no store.
 Every figure is the same under any machine load, as long as the code and the tools are."""
 import concurrent.futures.process, dataclasses, os, re, shutil
 
@@ -15,7 +16,7 @@ import common
 from common import BenchError
 
 WINDOW = "profile::window"  # the runner's function between the triggers
-PINNED = {"state": "r14", "context": "r15"}  # the pinned registers whose accesses the count knows
+PINNED = {"state": "r14", "context": "rsp"}  # the pinned registers whose accesses the count knows
 HISTORY = 64  # basic blocks a load looks back
 BALANCE_ROUNDS = 200
 CYCLES_PER_INSTRUCTION, CYCLES_PER_FORWARDING = 0.259, 11  # the estimate's weights, fitted on one CPU (Risks)
@@ -24,7 +25,7 @@ IMAGE = 0x10000000  # the address objdump gives the disassembled image
 GAP = b"\x90" * 16  # NOPs after each block: what its trailing zeros swallow isn't the next block's first instruction
 OUT = common.ROOT / "target/bench/counts"
 SIZES = {"BYTE": 1, "WORD": 2, "DWORD": 4, "QWORD": 8, "XMMWORD": 16}
-MEMORY = re.compile(r"(?:(\w+) PTR )?\[(r14|r15)([^\]]*)\]")
+STACK_MOVE = re.compile(r"lea rsp,\[rsp([+-]0x[0-9a-f]+)\]")  # a stage, its end, an exit's drop, a call's padding
 READ_ONLY = {"cmp", "test", "bt", "push", "call", "jmp", "mul", "div", "idiv"}  # a first memory operand is only read
 WRITE_ONLY = re.compile(r"v?mov|set|pop")  # a first memory operand is only written
 
@@ -103,11 +104,16 @@ class Instruction:
     access: tuple | None
 
 
-def state_access(text, count):
+def memory():
+    """The memory operand relative to one of PINNED's registers: its size, its register, and what follows."""
+    return re.compile(r"(?:(\w+) PTR )?\[(" + "|".join(PINNED.values()) + r")([^\]]*)\]")
+
+
+def state_access(text, count, depth):
     """(loads, stores, (base, first byte, bytes)) of the access of the objdump line TEXT relative to a pinned register,
-    or None: none, or an indexed one, which touches no state word at a fixed place. BenchError for one that executed
-    (COUNT) and is of no known form."""
-    if not (m := MEMORY.search(text)) or (words := text.split())[0] in ("lea", "nop"):
+    rsp at DEPTH bytes below the context, or None: none, an indexed one, which touches no state word at a fixed place,
+    or one below the context (a stage's word). BenchError for one that executed (COUNT) and is of no known form."""
+    if not (m := memory().search(text)) or (words := text.split())[0] in ("lea", "nop"):
         return None
     size, base, rest = m.groups()
     if "*" in rest or re.search(r"[+-][a-z]", rest):
@@ -116,16 +122,32 @@ def state_access(text, count):
         if count:
             raise BenchError(f"a state access of no known form: {text}")
         return None
-    place = base, int(rest or "0", 0), SIZES[size]
+    place = base, int(rest or "0", 0) - (depth if base == "rsp" else 0), SIZES[size]
+    if place[1] < 0:
+        return None
     mnemonic, operands = words[0], " ".join(words[1:]).split(",")
     if "[" not in operands[0] or mnemonic in READ_ONLY or (mnemonic == "imul" and len(operands) == 1):
         return True, False, place
     return not WRITE_ONLY.match(mnemonic), True, place
 
 
+def moved(words, depth, count):
+    """The depth after the instruction WORDS at DEPTH: a `lea rsp`, a push, or a pop move it. BenchError for another
+    change of rsp that executed (COUNT)."""
+    text = " ".join(words)
+    if m := STACK_MOVE.fullmatch(text):
+        return depth - int(m[1], 16)
+    if words[0] in ("push", "pop"):
+        return depth + (8 if words[0] == "push" else -8)
+    if count and len(words) > 1 and words[1].startswith("rsp,"):
+        raise BenchError(f"a change of rsp of no known form: {text}")
+    return depth
+
+
 def disassemble(blocks, count, work):
     """[Instruction] of the BLOCKS at their addresses, by objdump (a file in WORK); BenchError where an address that
-    executed (COUNT) isn't an instruction's first byte."""
+    executed (COUNT) isn't an instruction's first byte. The stack's depth is 0 at a block's start; an instruction after
+    a jump or a return has the depth of the first jump of its block to it, else 0 (an exit's cold path)."""
     image, places = b"", []  # places: (offset in the image, the block's address, its bytes)
     for start, code in blocks:
         places.append((len(image), start, len(code)))
@@ -134,7 +156,7 @@ def disassemble(blocks, count, work):
     raw.write_bytes(image)
     text = common.run(["objdump", "-D", "-b", "binary", "-mi386:x86-64", "-M", "intel", "--insn-width=16",
                        f"--adjust-vma={IMAGE:#x}", raw], timeout=RUN_TIMEOUT)
-    instructions, k = [], 0
+    instructions, k, block = [], 0, None
     for line in text.splitlines():
         parts = line.split("\t")
         if len(parts) < 3 or not (head := parts[0].strip()).endswith(":"):
@@ -155,8 +177,15 @@ def disassemble(blocks, count, work):
         n = count.get(at, 0)
         if n and words[0] in ("", "(bad)"):
             continue
+        if block != k:
+            block, depth, entry, falls = k, 0, {}, True
+        if not falls:
+            depth = entry.get(at, 0)
         instructions.append(Instruction(at, at + len(parts[1].split()), words[0], target,
-                                        state_access(" ".join(words), n)))
+                                        state_access(" ".join(words), n, depth)))
+        if target is not None and at < target < start + size:
+            entry.setdefault(target, depth)
+        depth, falls = moved(words, depth, n), words[0] not in ("jmp", "ret")
     known = {i.at for i in instructions}
     for start, code in blocks:
         if bad := next((a for a in range(start, start + len(code)) if count.get(a) and a not in known), None):

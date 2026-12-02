@@ -1,0 +1,74 @@
+Feature 4 (budget-register.md): the budget in r15, the context through rsp. Cycles of all 20 against the base, the
+stops' cost, the flushes, the code bytes per boundary, and the code stack's high-water mark (decision 3).
+
+Runners, each built with the old binary removed first (the bench build's examples, `--features testing`):
+  base   2426e5463 (profile, feature 6 done), run twice (base2: the A/A)   e33f232793a0d813256f1fb6469c53a7ea697af4fc30e1a10f32cf302e0b9839
+  f4     b6888ff96                                                         e7a2b857b3fb163fa9733a448ad3d0033b370b3b3780f0e7d4af38c366246ff2
+  steps  the same commits with the budget spike's seams (budget/seams.py) and budget/steps.rs, uncommitted:
+         steps-base 4c57df43bc54ab4009957d92952069b711ba027b725258647784dc0bba8fc602, steps-f4 b687b1199efa968455832f8b3df2f16692099a13cb091f0a7e36c6623a0bb122
+The base runner equals feature 6's f6 runner (carry/results.txt) byte for byte.
+
+Cycles: abv.py (budget/abv.py: feature 1's ab.py, each run's self-check and guest cycles kept), 5 interleaved rounds,
+the minimum, the bench build of cpu-only, the quietest core, a run whose SMT sibling took over 10 % of the dispatch
+slots repeated (at most 6 tries); not gated on the load (the human). 2026-12-02 16:32:39-16:41:25, 1-minute load
+7.5 -> 3.3 (median 4.1, max 12.2). cycles.json, table by budget/table.py. Cycles / instructions in %, against base;
+`*` a cycles delta beyond the benchmark's A/A.
+
+| benchmark | base (M cycles) | base2 | f4 | SMT share |
+|---|---|---|---|---|
+| coremark | 1,263 | +5.2 / -0.0 | +2.4 / +0.0 | 34 % |
+| aha-mont64 | 1,715 | +2.5 / +0.0 | +1.4 / +0.0 | 5 % |
+| crc32 | 2,201 | -0.0 / +0.0 | -4.8* / +0.0 | 1 % |
+| cubic | 3,091 | +0.8 / +0.0 | -3.6* / -0.0 | 15 % |
+| edn | 2,543 | -0.5 / +0.0 | -2.2* / -0.0 | 2 % |
+| huffbench | 2,200 | +0.1 / +0.0 | -9.2* / +0.0 | 1 % |
+| matmult-int | 2,742 | -0.0 / +0.0 | -0.1* / +0.0 | 1 % |
+| minver | 2,407 | +0.6 / -0.1 | -4.5* / -0.1 | 3 % |
+| nbody | 1,735 | +0.1 / +0.1 | -3.5* / +0.1 | 3 % |
+| nettle-aes | 2,071 | -0.1 / -0.1 | -1.9* / -0.0 | 5 % |
+| nettle-sha256 | 1,735 | -0.2 / -0.0 | -3.3* / -0.1 | 13 % |
+| nsichneu | 3,051 | -0.2 / -0.0 | -1.5* / -0.0 | 11 % |
+| picojpeg | 2,368 | -0.3 / -0.0 | -3.7* / -0.0 | 2 % |
+| qrduino | 2,077 | +0.1 / +0.1 | -3.9* / +0.1 | 2 % |
+| sglib-combined | 2,234 | -0.2 / +0.1 | -6.5* / -0.0 | 2 % |
+| slre | 2,349 | -0.1 / -0.1 | -7.7* / -0.1 | 1 % |
+| st | 2,228 | +0.0 / -0.0 | -6.3* / -0.1 | 2 % |
+| statemate | 1,338 | -0.3 / +0.0 | -7.8* / +0.0 | 3 % |
+| ud | 2,206 | -0.0 / +0.0 | -4.3* / -0.1 | 2 % |
+| wikisort | 1,630 | +0.4 / -0.0 | -1.7* / +0.1 | 5 % |
+| all 20 | 43,182 | +0.27 / +0.00 | -3.70 / -0.01 | |
+
+Runs kept: 300; tries: 498; over the SMT limit after 6 tries: 56; self-checks failed: 0. Window guest cycles equal to
+base's in every run.
+
+Flagged, the two benchmarks slower than base, each within its A/A: coremark (A/A +5.2 %, SMT share 34 %) and
+aha-mont64 (A/A +2.5 %). Rerun alone, 10 interleaved rounds, 16:41:38-16:42:09, load 3.4 (flagged.json):
+| coremark | 1,209 | +0.2 / +0.0 | -8.6* / -0.1 | 3 % |
+| aha-mont64 | 1,715 | +0.0 / -0.0 | -2.5* / -0.0 | 1 % |
+60 runs, 60 tries, none over the SMT limit. The done limit (no benchmark slower than base by more than 3 % and its own
+A/A) holds in both runs.
+
+Stops: budget/stops.py on the gate's 20 (the ELFs of 35a1f6f80), a stop every 100 and every 1000 cycles, the steps
+runner's instructions:u by perf_event_open (stops.json). Guest cycles and stops equal in both.
+| N | variant | stops | blocks compiled per stop | of them for one stop | host instructions a stop | flushes |
+|---|---|---|---|---|---|---|
+| 100 | base | 926,129 | 0.0451 | 0.0451 | 2,500 | 0 |
+| 100 | f4 | 926,129 | 0.0451 | 0.0451 | 2,509 | 0 |
+| 1000 | base | 93,076 | 0.0478 | 0.0478 | 2,519 | 0 |
+| 1000 | f4 | 93,076 | 0.0478 | 0.0478 | 2,528 | 0 |
+A stop costs 9 host instructions more, about the stubs': each entry and resume loads r15 and moves rsp, each exit stores r15.
+
+Whole runs without a stop (N = 0), all 20 (budget/bytes.py on stops.json):
+| variant | host instructions | blocks | flushes | code bytes, all 20 | bytes per boundary, all 20 | the least |
+|---|---|---|---|---|---|---|
+| base | 395,679,748 | 4,752 | 0 | 2,661,536 | 124.0 | 63.6 (nettle-sha256) |
+| f4 | 397,416,298 (+0.44 %) | 4,752 | 0 | 2,695,008 (+1.26 %) | 125.6 | 64.5 (nettle-sha256) |
+At 64.5 bytes a boundary at the least, the boundary store (64 bytes a boundary) fills after the arena; flushes are 0
+in the steps runs, in the 20 gate windows (./x bench), and in the bench build's whole runs below.
+
+The code stack's high-water mark (decision 3): a throwaway Drop of CodeStack (not committed) asked mincore(2) for the
+lowest resident page of the stack, whose anonymous pages are resident only once touched, and appended it to a file:
+  the workspace's unit tests (but the benchmark class): 75,617 code stacks, at most 4,096 bytes (6,676 one page, the rest 0);
+  the property tests (-P props): 9,244 code stacks, at most 4,096 bytes;
+  the 20 benchmarks' whole runs of the bench build (example profile): 4,096 bytes each, every self-check stops 120.
+One page, the method's grain, against the quarter of 2 MiB (512 KiB): 2 MiB stands.

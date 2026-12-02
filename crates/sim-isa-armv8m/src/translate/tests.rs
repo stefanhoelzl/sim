@@ -25,7 +25,6 @@ const BASE: usize = 0x10_0000;
 /// A layout of a context the test never runs: offsets and addresses that only have to be distinct.
 fn layout() -> Layout {
     Layout {
-        budget: 0,
         pc: 8,
         reason: 16,
         patch: 24,
@@ -473,7 +472,7 @@ fn a_store_of_rax_at_rdx_swaps_them() {
     let mut head = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
     dynasm!(head ; .arch x64 ; xchg eax, edx ; lea ecx, [rax + base] ; cmp ecx, last);
     let mut tail = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
-    dynasm!(tail ; .arch x64 ; mov rax, QWORD [BYTE r15 + host] ; mov DWORD [rax + rcx], edx);
+    dynasm!(tail ; .arch x64 ; mov rax, QWORD [BYTE rsp + host] ; mov DWORD [rax + rcx], edx);
     let (head, tail) = (head.finalize().unwrap(), tail.finalize().unwrap());
     // The code starts with the sequence, `ja` to the cold path (0F 87 and its rel32) between the check and the store.
     let ja = head.len();

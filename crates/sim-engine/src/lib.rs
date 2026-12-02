@@ -61,7 +61,7 @@ use __private::Stats;
 use arena::Arena;
 use boundaries::{Boundaries, Inside};
 use cache::TranslationCache;
-use native::{Context, Entry};
+use native::{CodeStack, Entry};
 use stubs::Stubs;
 
 /// The bytes of the default arena.
@@ -118,6 +118,13 @@ pub mod __private {
         translator.arena.base()..translator.arena.next()
     }
 
+    /// The host addresses of the code's stack, from its guard's first byte to the context above it: the test seam of
+    /// its mapping.
+    #[must_use]
+    pub fn code_stack<I: Translate>(translator: &Translator<I>) -> Range<usize> {
+        translator.stack.range()
+    }
+
     /// A cached block: its code's host addresses, its guest pc, and a copy of its code bytes.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct BlockInfo {
@@ -172,7 +179,7 @@ pub mod __private {
     }
 }
 
-/// The translator of the ISA `I`: its arena, its blocks, and its context.
+/// The translator of the ISA `I`: its arena, its blocks, and the code's stack with its context.
 ///
 /// One translator runs the cores of one ISA value: its blocks are compiled for the `Translate` value of the core it
 /// first runs (its costs, its block cap, its resolutions of the UNPREDICTABLE cases), and it runs another core's code
@@ -180,7 +187,7 @@ pub mod __private {
 #[derive(Debug)]
 pub struct Translator<I: Translate> {
     arena: Arena,
-    context: Box<Context>,
+    stack: CodeStack,
     stubs: Option<Stubs>,
     /// The offset in the arena of the stop routine, where a patched jump leads.
     stop: usize,
@@ -200,7 +207,7 @@ impl<I: Translate> Translator<I> {
     /// A translator with an empty arena of the default size, 64 MiB.
     ///
     /// # Errors
-    /// [`io::ErrorKind::Unsupported`] on a host without BMI2; the error of the mapping of the arena.
+    /// [`io::ErrorKind::Unsupported`] on a host without BMI2; the error of the mapping of the arena or of the code's stack.
     pub fn new() -> io::Result<Self> {
         Self::with_arena(ARENA)
     }
@@ -209,8 +216,9 @@ impl<I: Translate> Translator<I> {
     fn with_arena(bytes: usize) -> io::Result<Self> {
         __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
             .and_then(|()| Arena::new(bytes))
-            .map(|arena| Self {
-                context: Context::new(miss(&arena)),
+            .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
+            .map(|(arena, stack)| Self {
+                stack,
                 arena,
                 stubs: None,
                 stop: 0,
@@ -248,7 +256,6 @@ impl<I: Translate> Translator<I> {
     fn layout_of(&self, isa: &I, stubs: Stubs, space: &mut AddressSpace) -> Layout {
         let base = self.arena.base();
         Layout {
-            budget: native::BUDGET,
             pc: native::PC,
             reason: native::REASON,
             patch: native::PATCH,
@@ -294,7 +301,10 @@ impl<I: Translate> Translator<I> {
         self.arena.reset();
         self.cache.clear();
         self.boundaries.clear();
-        self.context.table.fill(Entry::empty(miss(&self.arena)));
+        self.stack
+            .context_mut()
+            .table
+            .fill(Entry::empty(miss(&self.arena)));
         self.stats.flushes += 1;
     }
 
@@ -384,7 +394,7 @@ impl<I: Translate> Translator<I> {
             };
             let reason = self.execute(core, at, None);
             self.arena.take_back(start, end);
-            ended(reason, self.context.pc, self.context.fault)
+            ended(reason, self.stack.context().pc, self.stack.context().fault)
         })
     }
 
@@ -451,7 +461,7 @@ impl<I: Translate> Translator<I> {
     /// diverted the code, leaves the state as it is there, the second part of `stop` the run's cycles before it.
     fn execute(&mut self, core: &mut Core<I>, at: At, stop: Option<(Boundary, u32)>) -> ExitReason {
         let start = i64::try_from(left(core) - 1).unwrap_or(i64::MAX);
-        let context = &mut *self.context;
+        let context = self.stack.context_mut();
         context.budget = start - i64::from(at.charged);
         // The regions' host addresses first, through the reference; then the raw pointers the code runs with, which
         // no later use of the reference invalidates.
@@ -464,23 +474,23 @@ impl<I: Translate> Translator<I> {
         }
         context.state = (&raw mut core.state).cast();
         context.space = &raw mut core.address_space;
-        native::enter(self.arena.memory(), at.stub, context, at.code);
+        native::enter(self.arena.memory(), at.stub, &mut self.stack, at.code);
         self.stats.entries += 1;
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: exit-reason-word (the exits and the stubs write only ExitReason words)"
         )]
-        let reason =
-            ExitReason::try_from(self.context.reason).expect("the exit wrote an exit reason");
+        let reason = ExitReason::try_from(self.stack.context().reason)
+            .expect("the exit wrote an exit reason");
         if let Some((boundary, cycles)) = stop.filter(|_| reason == ExitReason::Stop) {
-            self.context.budget = start - i64::from(cycles);
-            self.context.pc = boundary.pc;
-            let flags = HostFlags::new(self.context.flags);
+            self.stack.context_mut().budget = start - i64::from(cycles);
+            self.stack.context_mut().pc = boundary.pc;
+            let flags = HostFlags::new(self.stack.context().flags);
             I::stopped(&mut core.state, boundary.word, flags);
         }
         core.budget
-            .charge(CycleCount::new(start.abs_diff(self.context.budget)));
-        I::set_pc(&mut core.state, self.context.pc);
+            .charge(CycleCount::new(start.abs_diff(self.stack.context().budget)));
+        I::set_pc(&mut core.state, self.stack.context().pc);
         reason
     }
 
@@ -495,7 +505,7 @@ impl<I: Translate> Translator<I> {
         entry: *const u8,
     ) -> Option<RunEnd> {
         while core.budget.has_time() {
-            let start = self.context.patch - self.arena.base();
+            let start = self.stack.context().patch - self.arena.base();
             let inside = self.boundaries.inside(start, 0, left(core));
             match self.run_inside(core, entry, inside)? {
                 ExitReason::Partial => {}
@@ -532,7 +542,7 @@ impl<I: Translate> Translator<I> {
         if inside.boundary.is_some() || inside.span.is_none() {
             core.state = state;
         }
-        self.context.flags = flags.bits();
+        self.stack.context_mut().flags = flags.bits();
         let reason = self.run_inside(core, self.arena.at(self.resume), inside)?;
         self.left(core, out, entry, reason)
     }
@@ -575,21 +585,21 @@ impl<I: Translate> Translator<I> {
 
     /// What the run does after an exit for `reason`: one only Rust can take goes on to its target while there is time.
     fn exited(&mut self, core: &Core<I>, out: &mut BlockOut, reason: ExitReason) -> Option<RunEnd> {
-        let pc = self.context.pc;
+        let pc = self.stack.context().pc;
         match reason {
             ExitReason::Unchained | ExitReason::Miss if !core.budget.has_time() => {
                 Some(RunEnd::BudgetSpent)
             }
             ExitReason::Unchained => self.chain(core, out, pc),
             ExitReason::Miss => self.fill(core, out, pc),
-            reason => ended(reason, pc, self.context.fault),
+            reason => ended(reason, pc, self.stack.context().fault),
         }
     }
 
     /// Patches the unchained exit the context names to the block of the state, unless finding it flushed the arena.
     fn chain(&mut self, core: &Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
         // The exit leaves the address past its jump; the displacement is the jump's last 4 bytes.
-        let (field, flushes) = (self.context.patch - 4, self.stats.flushes);
+        let (field, flushes) = (self.stack.context().patch - 4, self.stats.flushes);
         match self.block(core, out, core.isa.key(&core.state)) {
             Ok(target) if self.stats.flushes == flushes => {
                 self.arena.patch(field, target);
@@ -607,7 +617,7 @@ impl<I: Translate> Translator<I> {
         match self.block(core, out, core.isa.key(&core.state)) {
             Ok(target) => {
                 let slot = (pc >> 1) as usize & (native::TABLE - 1);
-                self.context.table[slot] = Entry::new(pc, target);
+                self.stack.context_mut().table[slot] = Entry::new(pc, target);
                 None
             }
             Err(fault) => Some(RunEnd::Fault { pc, fault }),
@@ -793,7 +803,8 @@ mod tests {
     fn table_is_empty(translator: &Translator<Armv8m>) -> bool {
         let empty = translator.arena.base() as u64;
         translator
-            .context
+            .stack
+            .context()
             .table
             .iter()
             .all(|e| (e.pc, e.code) == (0, empty))
