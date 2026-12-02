@@ -1,6 +1,6 @@
 # Feature 1: less code for the same work
 
-Status: agreed by the human (2026-12-01), the design read's twelve findings folded in, its questions decided. Milestone:
+Status: done (63156ae23); agreed by the human (2026-12-01), the design read's twelve findings folded in. Milestone:
 [lean-code](README.md). Evidence:
 [spikes/lean-code.md](spikes/lean-code.md), whose prototypes are P1 (flags and shifts), P2 (encodings), and P4 (`imul`
 and shifts).
