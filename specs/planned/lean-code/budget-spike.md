@@ -49,13 +49,13 @@ All on b99684b41, each a study branch.
    `i64::MAX`, lib.rs:453), and the Partial and Fault cold paths (block.rs:783-806) take what is charged, not the max.
 
 6. **The budget in `r15`, the context reached through `rsp`** (the human, 2026-12-02, after the report; its design
-   read's nine findings folded in, the large one waits for the human):
+   read's nine findings folded in, the large one agreed by the human):
    - **The code's stack:** one anonymous mapping of the engine (memmap2 `MmapOptions::new().len(n).stack().map_anon()`,
      held as `MmapRaw`), 2 MiB like a thread's default, its lowest page made `PROT_NONE` by `libc::mprotect`; the context
      lies above the stack's 16-aligned top and is built there in place (the indirect table filled with the miss entry), in
      place of today's `Box<Context>` (lib.rs:183, native.rs:96). Rust code that a slow path calls, a peripheral model
      too, runs on this stack; an overflow hits the guard page and kills the process with SIGSEGV (Rust's handler knows
-     only its threads' guard pages): question 1.
+     only its threads' guard pages), which the human accepts.
    - **The depth has one owner, `BlockOut`:** the ISA's raw `lea rsp` of the LDM stage (memory.rs:222, 251) becomes
      `BlockOut::stage` and `unstage`, so `BlockOut` knows the depth at every point it writes, and every cold path
      (`Cold::Load`, `Cold::Store`, `Cold::Fault`, the slow calls' `mov rdi, ...`) records the depth it was created at.
@@ -98,6 +98,8 @@ benchmarks' self-checks and window guest cycles equal today's.
 - Variant 3 gives up the least used mapped guest register, counted first, not LR by default.
 - The control 4c is in.
 - After the report: variants 1b and 5 are dropped; variant 6 is measured beside 3 and 4 before the human chooses.
+- Variant 6: `BlockOut` owns the stack's depth (`stage`, `unstage`), a crate-interface change; a stack overflow on the
+  code's stack kills the process with SIGSEGV. Why: 2 MiB is a thread's default, and the models don't recurse deeply.
 
 ## The report
 spikes/budget.md: for each variant the change per benchmark in cycles and instructions against the A/A, the stops'
