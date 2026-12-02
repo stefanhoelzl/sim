@@ -46,15 +46,18 @@ Proposed; each design note may split or merge them.
 | 2 | `membench-system` and `membench-arrays`, each its kernels and their mix, from feature 1's report, in `./x bench` on today's translator and in `./x bench-reference` | their checksums | done ([report](membench-data-report.md)) |
 | 3 | Models in place of the address space: the public types, `MemoryMapped` and `ExecutableMemory`, RAM and flash as models, the SoC's description and state struct; the ELF loader, the harnesses, and the existing slow paths on them, each access at its exact instant; the translator unchanged but the access word's immediate ([models.md](models.md)) | the ISA vectors, the benchmarks' self-checks and cycles, slicing | done ([note](models.md)) |
 | 4 | The translator on the path: every inline access deleted, the one helper, with feature 3's instant, the core's alignment and execute-never; `bench/numbers.toml` written anew | as 3 | not started |
-| 5 | Code in RAM: RAM as `ExecutableMemory`, the marks, "code changed"; the `Code` trait deleted for `ExecutableMemory::peek` and `FaultKind::NotExecutable` with it ([feature 4, Decision 3](helper.md#decisions)); `membench-code`, `membench-system` linked to RAM | RAM-loaded and self-modifying test firmware, at every slicing; its checksum | not started |
-| 6 | Bench peripherals as targets and their models on the competitors (a spike first for the QEMU device); `membench-registers`; run 1 of the study's report ([its weights that need runs](study/report.md#weights-that-need-runs)) | the benchmark's checksum, slicing | not started |
+| 5a | `membench-code` and the test firmware of code in RAM, on the competitors: `membench-system` linked to RAM, its build and expected checksums from QEMU, Renode, and Unicorn; RAM-loaded and self-modifying test firmware checked on them; nothing of sim, so in parallel with feature 4 | their checksums on the competitors | not started |
+| 5b | Code in RAM in sim: RAM as `ExecutableMemory`, the marks, "code changed"; the `Code` trait deleted for `ExecutableMemory::peek` and `FaultKind::NotExecutable` with it ([feature 4, Decision 3](helper.md#decisions)); `membench-code` in `./x bench`; after features 4 and 5a | 5a's firmware, at every slicing; its checksum | not started |
+| 6a | Bench peripherals on the competitors and `membench-registers`: the competitor models (the QEMU device in the pinned build, Renode's C#, Unicorn's callbacks, from [the spike](spikes/bench-peripherals.md)), the kernels and the mix with their expected checksums; run 1 of the study's report ([its weights that need runs](study/report.md#weights-that-need-runs)); nothing of sim, so in parallel with feature 4 | the benchmark's checksums on the competitors | not started |
+| 6b | Bench peripherals as targets in sim: their models on the SoC, `membench-registers` in `./x bench`; after features 4 and 6a | 6a's checksums, slicing | not started |
 | 7 | Measurement of the path on every benchmark: a report from study code that isn't merged, with probes where the benchmarks don't explain a cost ([workloads.md](workloads.md#the-report)) | none | not started |
 | 8 and on | The fast path, as the human decides on feature 7's report | as 3 to 6, with the fast path on and off | open |
 
-Feature 1 may reshuffle the benchmarks' parts, and features 2, 5, and 6 follow it. Features 1 and 2 come before the
-access path because only today's translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
-joins `./x bench` and `bench/numbers.toml` in the feature that adds it; feature 7 compares with the earlier numbers
-through `./x bench REF`.
+Feature 1 may reshuffle the benchmarks' parts, and features 2, 5, and 6 follow it. Features 5a and 6a need no code of
+sim and run beside feature 4; 5b and 6b build on 4 and on them (the human, 2026-12-02,
+[process](../../process/README.md) principle 8). Features 1 and 2 come before the access path because only today's
+translator gives `membench-system` and `membench-arrays` a baseline. A benchmark joins `./x bench` and
+`bench/numbers.toml` in the feature that adds it; feature 7 compares with the earlier numbers through `./x bench REF`.
 
 ## Files
 - [concept.md](concept.md): the milestone's concept
