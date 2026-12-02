@@ -25,8 +25,8 @@ As the spike's variant 6, with its study code as the starting point:
   `context_mut()`, no `Deref`; the guard is a fixed 64 KiB (no `sysconf`), and each mapping error is returned with its own
   name. The 2 MiB are checked against the stack's measured high-water mark across the tests and the 20 benchmarks
   (decision 3).
-- **The depth has one owner, `BlockOut`, by structure:** `stage` returns a token that `unstage` consumes (no nesting, no
-  `u8` overflow); `BlockOut` hands out cold labels that carry the depth they were made at, so the ISA records none by hand;
+- **The depth has one owner, `BlockOut`, by structure:** `stage` returns a token that `unstage` consumes; the depth is an
+  additive `i32`, so a nested stage still gives correct context accesses (as built; the agreed text said no nesting); `BlockOut` hands out cold labels that carry the depth they were made at, so the ISA records none by hand;
   every exit `BlockOut` writes (a fault, a chained jump, a raise) drops the known depth first, and no boundary lies inside
   a stage; a slow call's pushes count in the same depth, with no fallback value. A context access is `[rsp + d + depth]`.
   `Depth` has no `Default` and no public constructor.
