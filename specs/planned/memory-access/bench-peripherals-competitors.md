@@ -42,21 +42,28 @@ Between the firmware, the tools, and the competitors; each is new:
   No `memory.ld` changes, and no linker symbol names the window.
 - **The C model.** `tools/bench/peripherals/bench_peripherals.h` and `.c`, with no dependency, so QEMU, Unicorn, and
   Renode share it, as the spike's `bench_model.h`. Its API is three functions on one state, the five peripherals and
-  their clock: `struct bp *bp_create(void)`, the state at reset; `uint32_t bp_read(struct bp *, uint32_t offset)`;
-  and `void bp_write(struct bp *, uint32_t offset, uint32_t value)`. Each takes a word's offset from the fixed base,
-  so the model finds the peripheral from the offset's 4 KB block.
+  their clock: `struct bp *bp_create(void)`, the state at reset;
+  `int bp_read(struct bp *, uint32_t offset, uint32_t *value)`; and
+  `int bp_write(struct bp *, uint32_t offset, uint32_t value)`. Each takes a word's offset from the fixed base, finds
+  the peripheral from the offset's 4 KB block, and returns 0, or `BP_UNMAPPED` for an offset outside the five blocks,
+  which it doesn't count as an access.
+- **An unmapped offset** is a bus error on every emulator, and the run fails at it: QEMU's device returns
+  `MEMTX_DECODE_ERROR` from its `read_with_attrs` and `write_with_attrs`, which the core takes as a BusFault, escalated
+  to HardFault, which the trigger handler reports as a fault; Unicorn's callback calls `uc_emu_stop` and the runner
+  exits with an error that names the address; Renode's peripheral takes its own error path, a `this.Log` at
+  `LogLevel.Error` and a pause of the machine, so the adapter sees no `BKPT #0` and fails the run. In sim the gaps
+  are a route miss, a BusFault too (6b). No kernel makes such an access.
 - **The QEMU device.** `tools/bench/peripherals/qemu-bench-peripherals.c`, GPL-2.0-or-later as QEMU, a `TYPE_DEVICE`
-  without a bus named `bench-peripherals`; its `realize` calls `bp_create` and maps the five 4 KB windows into the
-  system memory at the fixed base, each passing its block's offset to the model.
+  without a bus named `bench-peripherals`; its `realize` calls `bp_create` and maps one region over the whole window,
+  `0xE000` bytes at the fixed base, into the system memory.
 - **The model's library.** `libbench_peripherals.so`, the C model built by `./x tools` with the host's `cc` into
   `~/.cache/sim-dev/native/bench-peripherals/`, its stamp the model's hash.
 - **The Renode peripheral.** `tools/bench/peripherals/BenchPeripherals.cs`: one `IDoubleWordPeripheral` over the
-  whole window, `0xE000` bytes at the fixed base, as the spike's one peripheral over two blocks. Its constructor
-  calls `bp_create` through P/Invoke and keeps the handle; `ReadDoubleWord` and `WriteDoubleWord` pass their offset
-  to `bp_read` and `bp_write`. It holds no behavior of its own. An offset in the window outside the five blocks reaches
-  the model there, which answers it as an offset that names no register; no kernel makes one.
-- **The Unicorn runner.** `tools/bench/unicorn/run.c` calls `bp_create` and maps the five windows at the fixed base
-  with `uc_mmio_map` into the C model. A narrower access ends the run with an error, as a bus fault.
+  whole window, as the spike's one peripheral over two blocks. Its constructor calls `bp_create` through P/Invoke and
+  keeps the handle; `ReadDoubleWord` and `WriteDoubleWord` pass their offset to `bp_read` and `bp_write`. It holds no
+  behavior of its own.
+- **The Unicorn runner.** `tools/bench/unicorn/run.c` calls `bp_create` and maps the whole window at the fixed base
+  with one `uc_mmio_map` into the C model. A narrower access ends the run with an error, as a bus fault.
 - **The tools.** `x`'s `build_qemu`, `build_bench_unicorn`, and a build of the library; the three adapters in
   `tools/bench/sims/`; and `tools/bench/build.py`'s `MEMBENCH_PARTS`, as [How it works](#how-it-works) says.
 
@@ -68,7 +75,7 @@ Between the firmware, the tools, and the competitors; each is new:
 | none | `x`'s build of `libbench_peripherals.so` in `./x tools`, as `build_bench_unicorn` builds `run.c` |
 | `tools/bench/sims/qemu.py`'s `command` | adds `-device bench-peripherals`; `qemu_icount.py` inherits it |
 | `tools/bench/sims/renode.py`'s `command`, `key_parts` | `run.resc` includes `BenchPeripherals.cs` and adds the one peripheral over the window at the fixed base with `machine LoadPlatformDescriptionFromString`; the library's directory is on Renode's library path; the key hashes the `.cs` and the C model |
-| `tools/bench/unicorn/run.c` | maps the five windows at the fixed base |
+| `tools/bench/unicorn/run.c` | maps the whole window at the fixed base |
 | `bench_regs.h` (710b0347e): `extern char bench_peripherals[] __attribute__((aligned(4096)))`, each block at an offset from the symbol | the constant base `0x4040_0000`, each block at an offset from it |
 | the kernels at 710b0347e | the changes of [The kernels at integration](#the-kernels-at-integration), the author's |
 | `MEMBENCH_PARTS` (build.py:46-53), `BENCH_MEMBENCH_SCALE` (build.py:60-63) | a `registers` part; the competitor build's scale per part, since Renode bounds `registers` ([Speed](#speed)) |
@@ -108,7 +115,7 @@ Between the firmware, the tools, and the competitors; each is new:
   `renode.py` puts on the library path. The `.repl` stays the platform's, and the peripheral's one line names the
   fixed base and the window's size. The adapter key hashes the `.cs` and the C model, so a change of either runs
   every Renode entry again.
-- **Unicorn.** Five `uc_mmio_map` windows into the C model, 15 ns over a RAM access (the spike).
+- **Unicorn.** One `uc_mmio_map` window into the C model, 15 ns over a RAM access (the spike).
 - **Time.** The bench peripherals' clock is their own count of accesses, on every platform and in 6b's models: one
   `PCLK` cycle per access to any of the five ([Behavior the models share](#behavior-the-models-share)). No model reads
   a simulator's clock, the guest's or the host's, and none schedules an event. So every competitor, with `-icount`
@@ -132,9 +139,10 @@ Between the firmware, the tools, and the competitors; each is new:
 - **Run 1** of [the weights that need runs](study/report.md#weights-that-need-runs), study code beside runs 2 and 3 in
   `study/runs/zephyr/`: Zephyr samples in their main use, a UART echo and a timer-driven periodic task, not timer
   tests, on QEMU's `mps2-an521` with the spike's plugin and `execs=on`. The samples build in the container
-  (`./x env`), where the Zephyr SDK is, from Zephyr v4.4.2 (`corpus/suites.toml`) for the board `mps2/an521/cpu0`;
-  QEMU and the plugin run natively. `runs.py` gains a machine argument, `-M` per program (`mps2-an505` stays the
-  default, `mps2-an521` for Zephyr), and a Zephyr program entry that takes the ELF of the container's build. The
+  (`./x env`), where the Zephyr SDK is, from Zephyr v4.4.2 (`corpus/suites.toml`) for the board `mps2/an521/cpu0`,
+  a name not yet checked: the author checks it against the pinned Zephyr and QEMU's `-M` list and records it in the
+  report. QEMU and the plugin run natively. `runs.py` gains a machine argument, `-M` per program (`mps2-an505` stays
+  the default, `mps2-an521` for Zephyr), and a Zephyr program entry that takes the ELF of the container's build. The
   window is the plugin's `window=pc` between two symbols, which `runs.py` already passes: each sample calls an empty
   `noinline` function `run1_start` after its warm-up and `run1_stop` after the measured events, so no `BKPT` reaches
   Zephyr's fault handler. The author first checks that the plugin's counts hold on `mps2-an521` (the spike's three
@@ -150,9 +158,10 @@ Between the firmware, the tools, and the competitors; each is new:
 ## Behavior the models share
 bench-board.md leaves these open; two implementations (the C model and 6b's Rust) must agree, so this note fixes them
 and the author moves them into bench-board.md:
-- A register is a 32-bit word; an offset that names no register reads 0 and ignores a write. A narrower access is a
-  bus fault on QEMU, on Unicorn (the runner ends the run with an error), and in sim; Renode ignores it. No kernel
-  makes one, and it doesn't count as an access.
+- A register is a 32-bit word; an offset inside a block that names no register reads 0 and ignores a write. An
+  offset outside the five blocks is a bus error on every emulator and in sim, and isn't counted
+  ([Interfaces](#interfaces)). A narrower access is a bus fault on QEMU, on Unicorn (the runner ends the run with an
+  error), and in sim; Renode ignores it. No kernel makes one, and it doesn't count as an access.
 - Every register resets to 0: `DELAY` 0, `RELOAD` 0, `VALUE` 0 and held, every flag clear, the clock and `UP` 0, the
   `RX` sequence at its first item.
 - Time: one clock for the five peripherals, counted in `PCLK` cycles. Each word access to any of them happens at the
@@ -199,8 +208,8 @@ the design read ([Changes after the design read](#changes-after-the-design-read)
   run by a test of `./x test-tools tools/bench`. It runs 6b's hand-worked cases against `bp_create`, `bp_read`, and
   `bp_write`: each rule of [Behavior the models share](#behavior-the-models-share), the edges the kernels don't
   reach among them (`DELAY` 0, a read at exactly `START` plus `DELAY`, a pending W1C, two reloads without a read,
-  `UP` modulo 2^32, an offset that names no register, a `SETCLR` clear that wins, a `READY` write within the
-  sequence). Why: a wrong rule in the C model passes every competitor alike.
+  `UP` modulo 2^32, an offset that names no register, an offset outside the blocks, a `SETCLR` clear that wins, a
+  `READY` write within the sequence). Why: a wrong rule in the C model passes every competitor alike.
 - **Other authors' tests**, in `tools/bench/test_membench.py`: the author drafts the edits, uncommitted, and the lead
   decides them, as in features 3 and 4. They are the line count and the `checksum:` pattern of
   `test_every_membench_benchmark_has_its_lines` (:73-79), which a polls line breaks; the mix's lines equal to its
@@ -310,6 +319,7 @@ human decides the others:
 - Run 1 names its Zephyr build in the container, the machine argument of `runs.py`, and its window between two
   symbols; QEMU and the plugin run natively ([How it works](#how-it-works)).
 - Renode has one peripheral over the whole window, as the spike's, and the C model's API is `bp_create`, `bp_read`,
-  and `bp_write` on one state handle ([Interfaces](#interfaces)).
+  and `bp_write` on one state handle; QEMU and Unicorn map the whole window too, and an offset outside the five
+  blocks is the same bus error on all three, not counted ([Interfaces](#interfaces)).
 - The kernels' stale text is the author's change at integration; bench-board.md has no `BenchMarker` and names the
   fixed base; the mix's events and each competitor's access counts name how they are read.
