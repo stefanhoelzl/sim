@@ -1,6 +1,6 @@
 # Milestone: lean generated code
 
-Status: started by the human (2026-12-01); features 1 and 2 done, feature 6 in its design read, then features 4 and 3. On
+Status: started by the human (2026-12-01); features 1 and 2 done, feature 6 in progress, then features 4 and 3. On
 [vectors-and-speed](../vectors-and-speed/README.md), at a0f637b6e of its branch. The human decides each design note's
 public API and architecture choices.
 
@@ -30,7 +30,7 @@ that path).
 | 3 | The minimal encodings of the common forms on dynamic registers: no REX prefix where no register needs one, no SIB byte where the base isn't rsp or r12 (dynasm writes both always), measured in cycles as feature 1 | not started |
 | 4 | [The budget in `r15`, the context through `rsp`](budget-register.md), the budget spike's variant 6 | paused for feature 6 |
 | 5 | The blocks a stop compiles once, kept: a repeated stop where flags were dropped compiles nothing (feature 1 raised the share of such boundaries from 5.2 to 7.3 %), measured with the spike's stop runner | not started |
-| 6 | [The carry kept across a clobbering scope](flags-in-registers.md), measured first; before feature 4, whose aha-mont64 +6.2 % it causes | the human's question |
+| 6 | [The carry kept across a clobbering scope](flags-in-registers.md), measured first; before feature 4, whose aha-mont64 +6.2 % it causes | in progress |
 
 ## Measured
 Feature 1 (63156ae23): cycles over all 20 benchmarks -7.74 % (A/A +0.04 %), host instructions -2.78 %; aha-mont64 -38.3 %,

@@ -1,6 +1,7 @@
 # Feature 6: the carry kept across a clobbering scope
 
-Status: draft, the design read's ten findings folded in; its first finding replaces the earlier design, for the human.
+Status: agreed by the human (2026-12-02), the design read's ten findings folded in; the save and the restore inside the
+scope replace the earlier design, which held the flag in a register across instructions.
 Milestone: [lean-code](README.md). Before feature 4 (the human, 2026-12-02).
 
 ## Goal
