@@ -154,7 +154,9 @@ pub trait ExecutableMemory {
   (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation"). The translated code holds only the
   helper's address.
 - The answer to the translated code is a value, a fault, or "code changed" ([Code that changes](#code-that-changes)).
-  A fault leaves the state as before the instruction, as today.
+  A fault leaves the core's registers as before the instruction, as today; what the instruction wrote to memory
+  before the fault stays written: the stores of an `STM` before it, and the pieces of a split access before it
+  ([feature 4](helper.md#how-it-works)).
 - The flags and ITSTATE go to their state words before each access, as today.
 
 ## Code that changes
@@ -216,8 +218,9 @@ of the generated code ([overhead](../vectors-and-speed/overhead/README.md)), so 
 instructions: each further instruction per access costs about 5 %, an estimate.
 
 ## Risks
-- Without the fast path the translator is an estimated 2 to 4 times slower, so the milestone stays on its branch until
-  the fast path is built.
+- Without the fast path the window runs 2.3 to 26.8 times the host instructions, 11.3 times over all the benchmarks,
+  measured with every access on the slow path ([feature 4](helper.md#speed)), so the milestone stays on its branch
+  until the fast path is built.
 - The fast path may not regain today's speed; the human decides on feature 7's numbers.
 
 ## Open
