@@ -69,6 +69,7 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
 - [helper.md](helper.md): feature 4's design note, the translator on the path
 - [code-in-ram-firmware.md](code-in-ram-firmware.md): feature 5a's design note, the firmware of code in RAM on the
   competitors
+- [code-in-ram.md](code-in-ram.md): feature 5b's design note, code in RAM in sim
 - [bench-peripherals-competitors.md](bench-peripherals-competitors.md): feature 6a's design note, the bench
   peripherals on the competitors and `membench-registers`
 - [bench-peripherals.md](bench-peripherals.md): feature 6b's design note, the bench peripherals as targets in sim
