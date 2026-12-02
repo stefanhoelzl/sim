@@ -38,21 +38,25 @@ Between the firmware, the tools, and the competitors; each is new:
   on `mps2-an505` (whose SSE-200 and FPGA end at `0x4030_2FFF`) or on the L552, and the Unicorn runner and sim's
   machine map only flash and SRAM.
 - **The firmware's view.** `bench/firmware/membench/bench_regs.h` defines the base as a constant and one `volatile`
-  register struct per peripheral at its offset. It replaces bench-board.md's `bench_plat.h`, which doesn't exist yet.
+  register struct per peripheral at its offset. It replaces bench-board.md's earlier `bench_plat.h`, never built.
   No `memory.ld` changes, and no linker symbol names the window.
-- **The C model.** `tools/bench/peripherals/bench_peripherals.h` and `.c`: one state struct of the five peripherals
-  and their clock, `bp_read` and `bp_write` taking the peripheral and the word's offset; no dependency, so QEMU,
-  Unicorn, and Renode share it, as the spike's `bench_model.h`.
+- **The C model.** `tools/bench/peripherals/bench_peripherals.h` and `.c`, with no dependency, so QEMU, Unicorn, and
+  Renode share it, as the spike's `bench_model.h`. Its API is three functions on one state, the five peripherals and
+  their clock: `struct bp *bp_create(void)`, the state at reset; `uint32_t bp_read(struct bp *, uint32_t offset)`;
+  and `void bp_write(struct bp *, uint32_t offset, uint32_t value)`. Each takes a word's offset from the fixed base,
+  so the model finds the peripheral from the offset's 4 KB block.
 - **The QEMU device.** `tools/bench/peripherals/qemu-bench-peripherals.c`, GPL-2.0-or-later as QEMU, a `TYPE_DEVICE`
-  without a bus named `bench-peripherals`; its `realize` maps the five 4 KB windows into the system memory at the
-  fixed base.
+  without a bus named `bench-peripherals`; its `realize` calls `bp_create` and maps the five 4 KB windows into the
+  system memory at the fixed base, each passing its block's offset to the model.
 - **The model's library.** `libbench_peripherals.so`, the C model built by `./x tools` with the host's `cc` into
   `~/.cache/sim-dev/native/bench-peripherals/`, its stamp the model's hash.
-- **The Renode peripheral.** `tools/bench/peripherals/BenchPeripherals.cs`: one `IDoubleWordPeripheral` per
-  peripheral, each a P/Invoke call of `bp_read` or `bp_write` into the library, on one model state per machine. It
-  holds no behavior of its own.
-- **The Unicorn runner.** `tools/bench/unicorn/run.c` maps the five windows at the fixed base with `uc_mmio_map` into
-  the C model.
+- **The Renode peripheral.** `tools/bench/peripherals/BenchPeripherals.cs`: one `IDoubleWordPeripheral` over the
+  whole window, `0xE000` bytes at the fixed base, as the spike's one peripheral over two blocks. Its constructor
+  calls `bp_create` through P/Invoke and keeps the handle; `ReadDoubleWord` and `WriteDoubleWord` pass their offset
+  to `bp_read` and `bp_write`. It holds no behavior of its own. An offset in the window outside the five blocks reaches
+  the model there, which answers it as an offset that names no register; no kernel makes one.
+- **The Unicorn runner.** `tools/bench/unicorn/run.c` calls `bp_create` and maps the five windows at the fixed base
+  with `uc_mmio_map` into the C model. A narrower access ends the run with an error, as a bus fault.
 - **The tools.** `x`'s `build_qemu`, `build_bench_unicorn`, and a build of the library; the three adapters in
   `tools/bench/sims/`; and `tools/bench/build.py`'s `MEMBENCH_PARTS`, as [How it works](#how-it-works) says.
 
@@ -63,12 +67,15 @@ Between the firmware, the tools, and the competitors; each is new:
 | `build_bench_unicorn`, `bench_unicorn_stamp` (x:549-572): the stamp hashes `run.c` | the stamp hashes `run.c` and the C model |
 | none | `x`'s build of `libbench_peripherals.so` in `./x tools`, as `build_bench_unicorn` builds `run.c` |
 | `tools/bench/sims/qemu.py`'s `command` | adds `-device bench-peripherals`; `qemu_icount.py` inherits it |
-| `tools/bench/sims/renode.py`'s `command`, `key_parts` | `run.resc` includes `BenchPeripherals.cs` and adds the five peripherals at the fixed base with `machine LoadPlatformDescriptionFromString`; the library's directory is on Renode's library path; the key hashes the `.cs` and the C model |
+| `tools/bench/sims/renode.py`'s `command`, `key_parts` | `run.resc` includes `BenchPeripherals.cs` and adds the one peripheral over the window at the fixed base with `machine LoadPlatformDescriptionFromString`; the library's directory is on Renode's library path; the key hashes the `.cs` and the C model |
 | `tools/bench/unicorn/run.c` | maps the five windows at the fixed base |
 | `bench_regs.h` (710b0347e): `extern char bench_peripherals[] __attribute__((aligned(4096)))`, each block at an offset from the symbol | the constant base `0x4040_0000`, each block at an offset from it |
-| `MEMBENCH_PARTS`, `BENCH_MEMBENCH_SCALE` (build.py:39-58) | a `registers` part; the competitor build's scale per part, since Renode bounds `registers` ([Speed](#speed)) |
+| the kernels at 710b0347e | the changes of [The kernels at integration](#the-kernels-at-integration), the author's |
+| `MEMBENCH_PARTS` (build.py:46-53), `BENCH_MEMBENCH_SCALE` (build.py:60-63) | a `registers` part; the competitor build's scale per part, since Renode bounds `registers` ([Speed](#speed)) |
 | `expected.txt` | the lines of `membench-registers-*` and `membench-registers`, polls lines included |
-| bench-board.md's "addresses are the platform layer's (`bench_plat.h`)" | the fixed base; the behavior this note fixes ([Behavior the models share](#behavior-the-models-share)) |
+| `tools/bench/test_membench.py` (:73-106) | the drafts of [Tool tests](#tool-tests), uncommitted, which the lead decides |
+| none | `tools/bench/peripherals/test_bench_peripherals.c` and its runner in `./x test-tools tools/bench` ([Tool tests](#tool-tests)) |
+| bench-board.md's "In the memory-access milestone", which names the set without `BenchMarker` and the fixed base | the behavior this note fixes ([Behavior the models share](#behavior-the-models-share)), moved there by the author |
 | `env/README.md`'s "Native builds" | names the device and the library |
 
 ## How it works
@@ -98,8 +105,9 @@ Between the firmware, the tools, and the competitors; each is new:
   the ISA vectors' QEMU oracle is unchanged. The native QEMU of `./x tools` is the only QEMU (c40a5e6fa).
 - **Renode.** The `.resc` that `renode.py` writes per run includes the `.cs`, which Renode 1.17.0 compiles at each
   start: 3 s outside the window. The `.cs` loads `libbench_peripherals.so` through P/Invoke from the directory
-  `renode.py` puts on the library path. The `.repl` stays the platform's, and the five peripherals' lines name the
-  fixed base. The adapter key hashes the `.cs` and the C model, so a change of either runs every Renode entry again.
+  `renode.py` puts on the library path. The `.repl` stays the platform's, and the peripheral's one line names the
+  fixed base and the window's size. The adapter key hashes the `.cs` and the C model, so a change of either runs
+  every Renode entry again.
 - **Unicorn.** Five `uc_mmio_map` windows into the C model, 15 ns over a RAM access (the spike).
 - **Time.** The bench peripherals' clock is their own count of accesses, on every platform and in 6b's models: one
   `PCLK` cycle per access to any of the five ([Behavior the models share](#behavior-the-models-share)). No model reads
@@ -109,19 +117,28 @@ Between the firmware, the tools, and the competitors; each is new:
   and bench-board.md, as feature 2's were (workloads.md, "The benchmarks"); they are at 710b0347e. This feature's
   author integrates them: `bench_regs.h`'s constant base, which is firmware, not a test;
   `MEMBENCH_PARTS["registers"]` with R1 to R6 (`poll`, `timebase`, `status`, `items`, `writes`, `config`); the mix
-  `main_registers.c`, the tests, and the tools. It doesn't change what a kernel does. The code rules are feature 2's;
-  a kernel makes only word accesses to a register, and prints its checksum line and, where it polls, a line
-  `polls: <n>`, which `expected.txt` holds exactly, as any line; `common.verdict` and the Rust benchmark test stay as
-  they are.
+  `main_registers.c`, the tests, and the tools; and the kernel changes of
+  [The kernels at integration](#the-kernels-at-integration), no other. The code rules are feature 2's; a kernel makes
+  only word accesses to a register, and prints its checksum line and, where it polls, a line `polls: <n>`, which
+  `expected.txt` holds exactly, as any line; `common.verdict` and the Rust benchmark test stay as they are.
 - **The mix.** The report's proportions count events, not accesses: a poll loop counts once whatever its iterations.
-  The repeat counts follow feature 2's method with events in place of accesses: each kernel's events per call from the
-  plugin's site counts on QEMU `-icount` (a poll loop's entries, every other register access one event), then count =
-  proportion x the target total / events per call. The counts freeze after run 1 and the human's proportions.
+  The repeat counts follow feature 2's method with events in place of accesses: each kernel's events per call, then
+  count = proportion x the target total / events per call. The events come from the spike's plugin
+  (`spikes/qemu-access-counts/`) on QEMU `-icount`, run on each kernel's ELF with `window=bkpt` and its site counts:
+  a poll loop's entries are the executions of the register access just before the loop (R1's `START` write, R2's
+  first `UP` read of `busy_wait`, R3's `START` write), and every other register access site counts each execution
+  as one event; the sum over the window, divided by the window's calls. The counts freeze after run 1 and the human's
+  proportions.
 - **Run 1** of [the weights that need runs](study/report.md#weights-that-need-runs), study code beside runs 2 and 3 in
-  `study/runs/zephyr/`, run as they are (`uv run --no-project python -I .../runs.py all zephyr`) on the native QEMU
-  with the plugin: Zephyr samples in their main use, a UART echo and a timer-driven periodic task, not timer tests, on
-  QEMU's `mps2-an521` with the spike's plugin and `execs=on`, the window between the triggers after a warm-up. The
-  author first checks that the plugin's counts hold on `mps2-an521` (the spike's three checks). Each register site in
+  `study/runs/zephyr/`: Zephyr samples in their main use, a UART echo and a timer-driven periodic task, not timer
+  tests, on QEMU's `mps2-an521` with the spike's plugin and `execs=on`. The samples build in the container
+  (`./x env`), where the Zephyr SDK is, from Zephyr v4.4.2 (`corpus/suites.toml`) for the board `mps2/an521/cpu0`;
+  QEMU and the plugin run natively. `runs.py` gains a machine argument, `-M` per program (`mps2-an505` stays the
+  default, `mps2-an521` for Zephyr), and a Zephyr program entry that takes the ELF of the container's build. The
+  window is the plugin's `window=pc` between two symbols, which `runs.py` already passes: each sample calls an empty
+  `noinline` function `run1_start` after its warm-up and `run1_stop` after the measured events, so no `BKPT` reaches
+  Zephyr's fault handler. The author first checks that the plugin's counts hold on `mps2-an521` (the spike's three
+  checks). Each register site in
   the window is classified by the context of facts §1 (poll, time base, ISR status, data path, periodic, setup) into
   R1 to R6; the counts give register accesses per event, the polls per poll loop, and the time base's share. It needs
   nothing of the bench peripherals, so it comes first. Its polls per event set the `DELAY` of R1's polls: with one
@@ -134,19 +151,62 @@ Between the firmware, the tools, and the competitors; each is new:
 bench-board.md leaves these open; two implementations (the C model and 6b's Rust) must agree, so this note fixes them
 and the author moves them into bench-board.md:
 - A register is a 32-bit word; an offset that names no register reads 0 and ignores a write. A narrower access is a
-  bus fault on QEMU and in sim; Renode ignores it. No kernel makes one.
+  bus fault on QEMU, on Unicorn (the runner ends the run with an error), and in sim; Renode ignores it. No kernel
+  makes one, and it doesn't count as an access.
+- Every register resets to 0: `DELAY` 0, `RELOAD` 0, `VALUE` 0 and held, every flag clear, the clock and `UP` 0, the
+  `RX` sequence at its first item.
 - Time: one clock for the five peripherals, counted in `PCLK` cycles. Each word access to any of them happens at the
-  count of the accesses before it since reset, then the count rises by one.
-- `BenchFlag`: `DELAY` keeps bits 24:0, and 0 sets `F` at `START`. `START` clears `F` and `AUX` and sets all nine
-  `DELAY` cycles later. A W1C write clears the written bits that are set; a bit not yet set stays pending.
-- `BenchCounter`: while `EN`, `VALUE` counts down from `RELOAD` to 0 and reloads, one step per `PCLK` cycle since the
-  last write of `RELOAD` or `EN`; while not, it holds. `WRAP` sets at a reload and a read that returns it set clears it.
-  `UP` is the `PCLK` cycles since reset, modulo 2^32.
-- `BenchFifo`: only `READY` acts. While set, each `RX` read returns the next item of a 32-bit counting sequence from 0,
-  and `STATUS` reads `0x101` (`NE`, level 1); while clear, `RX` and `STATUS` read 0. `TX` is ignored, since there is no
-  wire. `SRC`, `IE`, `DMAEN`, and `WIRE` are stored and act on nothing ([Decisions](#decisions)).
+  count t of the accesses before it since reset, then the count rises by one. Every rule below reads its time as t.
+- `BenchFlag`: `CTRL` keeps bit 0, `DATA` 32 bits, `DELAY` bits 24:0; `START` reads 0. A `START` at t clears `F` and
+  `AUX` and sets all nine for every access at t + `DELAY` or later, the `DELAY` of that moment; a read at exactly
+  t + `DELAY` sees them set, and `DELAY` 0 sets them at the `START` itself. A `START` while they are pending moves
+  the moment. A W1C write to `STATUS` clears the written bits that are set; a bit not yet set stays pending.
+- `BenchCounter`: `CTRL` keeps bits 1:0. A restart happens at a write of `RELOAD` and at a `CTRL` write that sets
+  `EN` while it was clear; a restart at w sets `VALUE` to `RELOAD` and clears `WRAP`. While `EN`, a read at t sees
+  n = t - w steps since the restart: `VALUE` is `RELOAD` - (n mod (`RELOAD` + 1)), and a reload happens at each n that
+  is a multiple of `RELOAD` + 1 above 0. A `CTRL` write that clears `EN` holds `VALUE` at its value then; any other
+  `CTRL` write leaves the counting alone. `WRAP` reads 1 when a reload happened since the restart or since the last
+  `STATUS` read that returned it set, however many; that read clears it. `UP` is t modulo 2^32.
+- `BenchFifo`: `CTRL` keeps bits 4:0 and `PERIOD` 32 bits; only `READY` acts. While set, each `RX` read returns the
+  next item of a 32-bit counting sequence and advances it, and `STATUS` reads `0x101` (`NE`, level 1); while clear,
+  `RX` and `STATUS` read 0 and the sequence stays. A write of `READY` neither restarts nor advances the sequence. `TX`
+  is ignored, since there is no wire, and a write to `STATUS` too, since `OVR` never sets. `SRC`, `IE`, `DMAEN`, and
+  `WIRE` are stored and act on nothing ([Decisions](#decisions)).
 - `BenchPort`: `OUT` keeps bits 15:0; `SETCLR` sets, then clears, so a clear wins; `CFG0` to `CFG5` store 32 bits.
   `SETCLR` reads 0.
+
+## The kernels at integration
+The changes this feature's author makes to the kernels of 710b0347e, as firmware, each from the lead's decisions after
+the design read ([Changes after the design read](#changes-after-the-design-read)); no other kernel change:
+- **The fixed base** in `bench_regs.h`, and its stale text: `bench_regs.h:5-7` and `:17-19` (the symbol and its
+  alignment), `membench.h:41-43`, `registers_poll.c:8` and `:11-12`, `registers_status.c`'s "its reads follow guest
+  time", and `registers_timebase.c`'s "whatever its timing" describe guest time; they describe the access count.
+- **Each call sets the configuration it depends on**, at its start, so that in the mix each kernel runs with its own
+  and its first wait doesn't see a flag set long before: `registers_poll_call` writes `BenchFlag.DELAY` and
+  `BenchFifo.CTRL`; `registers_status_call` writes `BenchFlag.DELAY` and then the `START` that arms its first round,
+  which moves out of `registers_status_init`; `registers_items_call` writes `BenchFifo.CTRL`;
+  `registers_timebase_call` restarts the counter with a `RELOAD` write and takes its `wraps`, `last_time`, and
+  `last_up` anew. `writes` and `config` use registers no other kernel writes, so their init stays their only set-up.
+- **The constants.** `registers_timebase.c`'s `RELOAD_VALUE` becomes 127: a reload every 128 accesses, above the
+  about 70 accesses between two `counter_now` reads (one `UP` read and a busy wait of `WAIT_CYCLES` 64), so no read
+  misses a reload, and below the about 324 accesses of a call, so every call of both builds reaches `WRAP` and the
+  64-bit composition's high part. `registers_poll.c`'s `DELAY_CYCLES` 32 is R1's until run 1: run 1's polls per event
+  may change it, since with one access per poll `DELAY` is the polls of a wait. Every other constant stays:
+  `registers_status.c`'s `DELAY_CYCLES` 16, `WAIT_CYCLES` 64, the `TIMEOUT`s, and the rounds.
+
+## Tool tests
+- **The C model's test**, new: `tools/bench/peripherals/test_bench_peripherals.c`, compiled with the host's `cc` and
+  run by a test of `./x test-tools tools/bench`. It runs 6b's hand-worked cases against `bp_create`, `bp_read`, and
+  `bp_write`: each rule of [Behavior the models share](#behavior-the-models-share), the edges the kernels don't
+  reach among them (`DELAY` 0, a read at exactly `START` plus `DELAY`, a pending W1C, two reloads without a read,
+  `UP` modulo 2^32, an offset that names no register, a `SETCLR` clear that wins, a `READY` write within the
+  sequence). Why: a wrong rule in the C model passes every competitor alike.
+- **Other authors' tests**, in `tools/bench/test_membench.py`: the author drafts the edits, uncommitted, and the lead
+  decides them, as in features 3 and 4. They are the line count and the `checksum:` pattern of
+  `test_every_membench_benchmark_has_its_lines` (:73-79), which a polls line breaks; the mix's lines equal to its
+  kernels' first lines in `test_a_mix_prints_its_kernels_lines_in_its_sequence` (:81-85), which polls lines break; the
+  one-bit test (:87-102), whose `0x...$` pattern a `polls:` line doesn't match and which flips the polls lines' bits
+  too; and the 18 benchmarks of `test_the_benchmarks_hold_membench` (:104-106).
 
 ## Tests that decide "done"
 - Each `membench-registers` ELF passes its verdict on the four competitors in the competitor build, polls lines
@@ -154,15 +214,19 @@ and the author moves them into bench-board.md:
 - Repeatability: 5 runs of each ELF on QEMU `-icount` and on Renode give byte-identical outputs, polls lines included.
 - The mix's measured events match its counts within 0.1 %, and each share is within 0.5 points of its proportion.
 - Once, in the feature's report (`bench-peripherals-report.md` in this directory): each checksum and polls line changed
-  by one bit fails its verdict; one behavior of the C model changed in a build for the test (the counting sequence
-  starting at 1) changes the checksums on QEMU, Renode, and Unicorn; per competitor, the model's access counts equal
-  the firmware's for one kernel, as the spike's; each kernel's disassembly shows the register accesses its patterns
-  name (a status read then a W1C write in `status`, a base in a register over two instances in `config`) at the fixed
-  base.
+  by one bit fails its verdict; one behavior of the C model changed in a build for the test changes the lines on QEMU,
+  Renode, and Unicorn: the `RX` sequence skips one item after every 100th read, which every call of `items` (128
+  reads, its checksum over each item minus the call's first) and so its last call's checksum sees; per competitor,
+  the model's access counts equal the firmware's for one kernel, as the spike's, read from a build of the model for
+  the test that counts each register's accesses and prints them at a write to `BenchFifo` + `0xFFC`, as the spike's
+  model did, with one kernel ELF that writes it after its window; each kernel's disassembly shows the register
+  accesses its patterns name (a status read then a W1C write in `status`, a base in a register over two instances in
+  `config`) at the fixed base.
 - Run 1's three plugin checks on `mps2-an521`: two identical runs, every site's bytes against its executions, and the
   whole run's total against `libmem.so`'s.
-- `./x test-tools tools/bench` passes. No tool test is added: a stale QEMU without the device fails loudly
-  (`-device` unknown), and a stale model changes a checksum.
+- `./x test-tools tools/bench` passes, with the C model's test and the lead's decision on the drafts of
+  [Tool tests](#tool-tests). A stale QEMU without the device fails loudly (`-device` unknown), and a stale model
+  changes a line, so no other tool test is added.
 
 ## Speed
 A register access costs about 0.75 µs on Renode, 0.12 µs on QEMU, and 0.03 µs on Unicorn (the spike, on a loaded
@@ -190,6 +254,7 @@ speed changes.
 - The C model, its library, the QEMU device, Renode's peripheral over the library, Unicorn's windows: none; the
   spike's study code stays where it is.
 - The access count as the bench peripherals' clock: none.
+- The C model's tool test: none.
 - The device in `build_qemu` and its stamp: the archive's version as the stamp.
 - The mix's counts by events: none; feature 2's counts by accesses stay for its parts.
 
@@ -223,3 +288,28 @@ The lead's, 2026-12-03, on the details of decision 4:
    rises by one ([Behavior the models share](#behavior-the-models-share)).
 9. **The counters advance only on accesses to the bench peripherals.** Why: every kernel's wait loop makes them,
    since each poll is an access.
+
+## Changes after the design read
+The lead's, 2026-12-03, on the design read's findings that change no public API or architecture choice; the
+human decides the others:
+- The tool tests of `test_membench.py` that polls lines and the new part break are drafts the author makes
+  uncommitted, and the lead decides them, as in features 3 and 4 ([Tool tests](#tool-tests)).
+- The once-check's change of the C model is one the kernels see: the `RX` sequence skipping an item, which `items`
+  reads ([Tests that decide "done"](#tests-that-decide-done)). Why: no kernel's checksum sees where the sequence
+  starts.
+- Each kernel's call sets the bench-peripheral configuration it depends on at its start, a kernel change of this
+  feature's author ([The kernels at integration](#the-kernels-at-integration)). Why: the mix runs every init before
+  any call, so R1 ran at R3's `DELAY`.
+- The kernel constants that change, and who changes them: `RELOAD_VALUE` 127, so `WRAP` and the 64-bit high part
+  are reached in every call of both builds; R1's `DELAY_CYCLES` from run 1
+  ([The kernels at integration](#the-kernels-at-integration)).
+- Each open edge of [Behavior the models share](#behavior-the-models-share) has one rule, the simplest consistent
+  one: the reset values, a read at exactly `START` plus `DELAY`, the steps from a restart, which `CTRL` writes
+  restart, `WRAP` after two reloads, `READY` and the sequence, and Unicorn's narrower access.
+- A tool test runs 6b's hand-worked cases against the C model ([Tool tests](#tool-tests)).
+- Run 1 names its Zephyr build in the container, the machine argument of `runs.py`, and its window between two
+  symbols; QEMU and the plugin run natively ([How it works](#how-it-works)).
+- Renode has one peripheral over the whole window, as the spike's, and the C model's API is `bp_create`, `bp_read`,
+  and `bp_write` on one state handle ([Interfaces](#interfaces)).
+- The kernels' stale text is the author's change at integration; bench-board.md has no `BenchMarker` and names the
+  fixed base; the mix's events and each competitor's access counts name how they are read.

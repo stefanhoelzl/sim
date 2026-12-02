@@ -62,8 +62,8 @@ hardware of the benchmarks, not an API a user writes against. Their crate is `si
   of the five happens at the `PCLK` cycle that counts the accesses before it, then `BenchClock` rises by one. Every
   time-dependent value is a function of that count; the access's instant plays no part. No model schedules an event
   and none moves a run's deadline, which the milestone leaves out. `BenchFlag` keeps the count at which `F` sets,
-  `BenchCounter` the count of the last `RELOAD` or `EN` write and the wraps a read has cleared. An unaligned access
-  to them is UNALIGNED before the route, since `0x4040_0000` is Device memory (feature 4's alignment).
+  `BenchCounter` the count of its last restart and of the last read that cleared `WRAP`, by 6a's rules. An unaligned
+  access to them is UNALIGNED before the route, since `0x4040_0000` is Device memory (feature 4's alignment).
 - **The fixed base.** `BENCH_PERIPHERALS` and `bench_regs.h` name the same constant; a firmware that reached no
   model would fail its checksum.
 - **A machine of their own.** Only `membench-registers` runs on the bench machine; the ISA tests, CoreMark, the
@@ -85,13 +85,15 @@ benchmark tests, and `bench/numbers.toml` wait for feature 4's commit.
   `membench-registers` ELF run split at every 10 000 cycles, and at deadlines from a fixed seed, ends with the same
   output, `r0`, guest cycles, and models' state as one run.
 - New, the author's first commit:
-  - Per model: every register's reset value; each register written and read back; a narrower width a `BusFault`; an
-    offset that names no register 0 and no effect.
-  - Time, at access counts worked out by hand: `BenchFlag.STATUS` one access before and at `START` plus `DELAY`,
-    `DELAY` 0, a W1C before and after `F` sets; `BenchCounter.VALUE` across a reload, held while `EN` is clear, `WRAP`
-    cleared by the read that returns it, `UP` at 2^32 accesses; `BenchFifo`'s sequence with `READY` set and its zeros
-    without; `BenchPort.SETCLR` with a bit both set and cleared; an access to one peripheral advances the clock of
-    the others.
+  - Per model: every register's reset value, 0; each register written and read back; a narrower width a `BusFault`
+    that doesn't count as an access; an offset that names no register 0 and no effect.
+  - Time, at access counts worked out by hand, the same cases as 6a's test of the C model
+    ([its tool tests](bench-peripherals-competitors.md#tool-tests)): `BenchFlag.STATUS` one access before and at
+    `START` plus `DELAY`, `DELAY` 0, a W1C before and after `F` sets; `BenchCounter.VALUE` across a reload, after a
+    `RELOAD` write and an `EN` set, held while `EN` is clear, `WRAP` cleared by the read that returns it and read once
+    after two reloads, `UP` at 2^32 accesses; `BenchFifo`'s sequence with `READY` set, its zeros without, and a
+    `READY` write within it; `BenchPort.SETCLR` with a bit both set and cleared; an access to one peripheral advances
+    the clock of the others.
   - The path: a guest loop of N reads of `BenchCounter.UP` gives N consecutive counts; the same loop enters its block
     as often as the same loop on SRAM.
   - The description tests of the bench machine's seven windows.
@@ -134,3 +136,9 @@ The lead's, 2026-12-03, on the models' time (6a's
    the count rises by one.
 4. **The counters advance only on accesses to the bench peripherals.** Why: every kernel's wait loop makes them,
    since each poll is an access.
+
+## Changes after the design read
+The lead's, 2026-12-03, from 6a's design read: the models follow 6a's rules for every open edge (the reset values,
+a read at exactly `START` plus `DELAY`, the steps from a restart, which `CTRL` writes restart, `WRAP` after two
+reloads, `READY` and the sequence), and the time tests are the same hand-worked cases as 6a's test of the C model
+([Behavior the models share](bench-peripherals-competitors.md#behavior-the-models-share)).

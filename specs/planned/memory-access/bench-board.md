@@ -6,14 +6,17 @@ patterns came from ../benchmarks.md; for this milestone, from [firmware-profile.
 
 ## In the memory-access milestone
 Feature 6 of the [memory-access milestone](README.md) builds the models without interrupts, DMA, caches, or the MPU,
-for `membench-registers` ([workloads.md](workloads.md)), the set feature 1's report confirms: `BenchMarker`,
-`BenchFlag`, `BenchCounter`, `BenchFifo` without its wires, and two instances of `BenchPort`.
-- `PCLK` is fixed at 80 MHz, the reset value of `BenchClock.SEL`; `BenchClock` isn't built.
+for `membench-registers` ([workloads.md](workloads.md)): `BenchFlag`, `BenchCounter`, `BenchFifo` without its
+wires, and two instances of `BenchPort`. The decisions are in
+[bench-peripherals-competitors.md](bench-peripherals-competitors.md#decisions).
+- No `BenchMarker`: the membench firmware ends and triggers with `BKPT` and reports through `bench_out`.
+- The peripherals sit at one fixed base, `0x4040_0000`, on every platform, where no board has anything: each at its
+  offset below from it (`BenchFlag` at `0x4040_1000`), and the second `BenchPort` at `0x4040_D000`. The firmware
+  names the base in `bench_regs.h`.
+- `PCLK` is the bench peripherals' own count of accesses, one cycle per access to any of them; `BenchClock` isn't
+  built.
 - `BenchFifo` gets bit 4 `READY` of `CTRL`: while set, `RX` always has the next item of the counting sequence and
   `STATUS.NE` reads 1, with no time involved.
-- The second `BenchPort` is at `0x4000_D000`.
-- The addresses are the platform layer's (`bench_plat.h`); a competitor's board places the peripherals where it has
-  room, since QEMU's `mps2-an505` has its own peripherals at `0x4000_0000`.
 
 ## 1. The board
 A Cortex-M33 core (the same core model as the STM32U585, with its NVIC, SysTick, MPU, and DWT), memories, and the
