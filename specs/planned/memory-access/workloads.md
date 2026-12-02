@@ -40,18 +40,16 @@ benchmark per kernel and one mix of them.
 | Benchmark | QEMU | QEMU `-icount` | Renode | Unicorn |
 |---|---|---|---|---|
 | `membench-system`, `membench-arrays`, `membench-code` | yes | yes | yes | yes |
-| `membench-registers` without time | yes | yes | yes | yes |
-| `membench-registers` with time | per poll only | yes | yes | no clock |
+| `membench-registers` | yes | yes | yes | yes |
 
 - The comparison is only `./x bench-reference`'s, in wall time.
-- Each competitor gets the bench peripherals in its own way, in feature 6: QEMU a C device (GPL, accepted by the
-  human), Renode a C# model loaded with the platform, Unicorn callbacks in its C runner. None of it has been tried;
-  building the QEMU device gets a spike first.
-- Each platform layer places the bench peripherals where its board has room: on QEMU's `mps2-an505` the APB
-  peripherals start at `0x4000_0000`.
-- With time, the number of polls differs between simulators, because their guest timing does: the comparison is wall
-  time per poll, with the number of polls beside it. QEMU without `-icount` uses the host's time, so its polls differ
-  from run to run. A checksum covers only what holds on every simulator.
+- Every competitor gets the bench peripherals from one C model, in feature 6: QEMU through a C device (GPL, accepted
+  by the human), Renode through a C# peripheral that calls the model as a native library, Unicorn through callbacks in
+  its C runner. The decisions are in
+  [bench-peripherals-competitors.md](bench-peripherals-competitors.md#decisions).
+- The bench peripherals sit at one fixed base, `0x4040_0000`, on every platform, where no board has anything.
+- The bench peripherals' clock is their own access count, on every platform, Unicorn included: every simulator makes
+  the same polls, and a polls line has one exact expected value beside the checksum.
 - Only sim gives each access its exact instant; a competitor may be faster because it does less. The results say so.
 - To verify in feature 6: that QEMU `-icount` and Renode give repeatable runs.
 

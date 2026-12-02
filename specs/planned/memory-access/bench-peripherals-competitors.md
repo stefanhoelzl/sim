@@ -217,3 +217,9 @@ The human's on the draft's six questions and the mechanisms they touched, 1 to 4
    kept tree is state that can go stale.
 7. **Run 1 into the proportions.** The author reports run 1's measured shares beside the report's **[S]** estimates;
    the human sets R1 to R6 before the mix's counts freeze.
+
+The lead's, 2026-12-03, on the details of decision 4:
+8. **One count for the five peripherals.** An access sees the count of the accesses before it, then the count
+   rises by one ([Behavior the models share](#behavior-the-models-share)).
+9. **The counters advance only on accesses to the bench peripherals.** Why: every kernel's wait loop makes them,
+   since each poll is an access.

@@ -127,3 +127,10 @@ The human's, 2026-12-02, on the draft's two questions:
    CPU-only machine stays unchanged for the ISA tests and the other benchmarks. Why: the wider route then costs no
    other benchmark anything, where one machine for all would have cost every benchmark an estimated 2 to 4 % of its
    `rust` column.
+
+The lead's, 2026-12-03, on the models' time (6a's
+[Decisions](bench-peripherals-competitors.md#decisions)):
+3. **One count for the five peripherals**, `BenchClock`. An access sees the count of the accesses before it, then
+   the count rises by one.
+4. **The counters advance only on accesses to the bench peripherals.** Why: every kernel's wait loop makes them,
+   since each poll is an access.
