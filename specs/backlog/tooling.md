@@ -12,3 +12,4 @@ the items it touches.
 - `A-cargo-incremental`: decide whether `./x cargo` sets `CARGO_INCREMENTAL=0`: the native dev build's target was 20 GB against the spike's 14 GB, most likely from the incremental data; measure it, about 6 GB per worktree (specs/planned/process-tooling/measurements.md "What stayed open")
 
 ## Topic: vectors
+- `A-vectors-qemu-batch`: run QEMU once for many vector cases, from one ELF with a harness that loads each case's state and memory, runs its instruction at its pc, saves the result, and catches exceptions; spike it if `gen` is still too slow after vectors-and-speed feature 17 (QEMU's debugger round trips are about two thirds of `gen`'s CPU time; the human, 2026-12-02)
