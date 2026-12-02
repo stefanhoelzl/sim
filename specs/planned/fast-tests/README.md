@@ -1,0 +1,44 @@
+# Milestone: fast, deterministic tests
+
+Status: in planning; the human agreed the milestone and its order (2026-12-03). Builds on
+[vectors-and-speed](../vectors-and-speed/README.md). The human decides each design note's public API and
+architecture choices; there are no standing permissions.
+
+## Goal
+A unit test takes at most 100 ms, also under the load of the gate's parallel run, and every test the gate runs is
+deterministic. Measured at a522d3f8f (dev profile, nextest, 16 threads, no time limit): of 916 unit tests, 417 take
+over 100 ms, 177 over 500 ms, and 31 over 2 s, 321 s summed; a test that takes 0.36 s alone takes 2.58 s in the
+full run.
+
+Done when:
+- a test binary's counting allocator passes zeroed allocations and reallocations through, so a translator's
+  translation cache costs no page it doesn't use, in tests as in the product;
+- the `sim-vectors` rule tests read the instruction set's own view through read-only seams of `sim-isa-armv8m`,
+  without running a translator, and `sim-vectors` has no dependency on `sim-engine`;
+- the `sim` property tests are gone; the `sim-engine` property tests are systematic cases that cover every pair of
+  levels of their dimensions, one test per encoding; random exploration runs outside the gate, and a failing seed
+  becomes a fixed case;
+- the gate kills a unit test at a hang bound of about 1 s and runs every unit test that took over 100 ms again
+  alone, where it fails above 100 ms; no unit test fails it;
+- the testing guidelines state the 100 ms rule, what makes a test a property test (its kind, never its time), and
+  the exploration command;
+- `./x gate` passes on the tip.
+
+## Features
+| # | Feature | Status |
+|---|---|---|
+| 1 | [A counting allocator that keeps zeroed allocations lazy](counting-allocator.md) | agreed, building |
+| 2 | Read-only seams of `sim-isa-armv8m` for the `sim-vectors` rule tests: an encoding's UNPREDICTABLE case at an IT position, and the registers its emitted code reads | not started |
+| 3 | Property tests: the `sim` ones deleted; the `sim-engine` ones as systematic cases, the pair design in a small crate of its own that `sim-vectors` uses too; an exploration command outside the gate | not started |
+| 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: fixture tables for `sim-vectors`, the vector files parsed once, large sweeps split | not started |
+
+Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Feature 3 needs 2 (no
+dependency cycle once `sim-vectors` drops `sim-engine`). Feature 4 last, so that one change doesn't fail hundreds of
+tests.
+
+## Decisions
+- The product's translation cache stays as it is, flushes included: in the product the system allocator's `calloc`
+  keeps an unused table free. Why: the cost is the tests' allocator, not the cache (the human, 2026-12-03).
+- The gate runs every test, not only those of changed crates. Why: nearly every feature touches `sim`,
+  `sim-engine`, or `sim-isa-armv8m`, whose tests reach everything, and the whole suite runs in about 17 s (the
+  human, 2026-12-03).
