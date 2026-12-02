@@ -36,161 +36,161 @@ objdump = "GNU objdump (GNU Binutils for Ubuntu) 2.42"
 "wikisort" = "2b1a39eee50150d5922b51c876aaf221440bb9d94fd766d8039826c619df9af4"
 
 [benchmarks."coremark"]
-generated = 14695481
-rust = 2981344
+generated = 14407989
+rust = 3172904
 forwardings = 0
 loads = 2018760
-stores = 3247249
-estimate = 3806130
+stores = 3149329
+estimate = 3731669
 
 [benchmarks."aha-mont64"]
-generated = 13603356
-rust = 46587
+generated = 10985408
+rust = 48798
 forwardings = 0
-loads = 1797386
-stores = 4695349
-estimate = 3523269
+loads = 1470830
+stores = 2820613
+estimate = 2845221
 
 [benchmarks."crc32"]
-generated = 17243325
-rust = 22935
+generated = 16372925
+rust = 23522
 forwardings = 0
 loads = 1568102
 stores = 2090863
-estimate = 4466021
+estimate = 4240588
 
 [benchmarks."cubic"]
-generated = 18359006
-rust = 37510
+generated = 17612046
+rust = 39708
 forwardings = 0
-loads = 2163270
-stores = 3467261
-estimate = 4754983
+loads = 1999940
+stores = 3238341
+estimate = 4561520
 
 [benchmarks."edn"]
-generated = 18182988
-rust = 38932
+generated = 17932341
+rust = 41195
 forwardings = 0
 loads = 2518164
 stores = 2615868
-estimate = 4709394
+estimate = 4644476
 
 [benchmarks."huffbench"]
-generated = 12552508
-rust = 38217
+generated = 12493108
+rust = 40132
 forwardings = 0
 loads = 1831653
-stores = 3211398
-estimate = 3251100
+stores = 3210694
+estimate = 3235715
 
 [benchmarks."matmult-int"]
-generated = 19501748
-rust = 40053
+generated = 19133748
+rust = 42304
 forwardings = 0
 loads = 2912925
 stores = 2823332
-estimate = 5050953
+estimate = 4955641
 
 [benchmarks."minver"]
-generated = 16270741
-rust = 40856
+generated = 15760696
+rust = 42844
 forwardings = 0
-loads = 2221150
-stores = 3355014
-estimate = 4214122
+loads = 2215045
+stores = 3283974
+estimate = 4082020
 
 [benchmarks."nbody"]
-generated = 11669318
-rust = 18618
+generated = 11161558
+rust = 19200
 forwardings = 0
-loads = 1400176
-stores = 2383298
-estimate = 3022353
+loads = 1301347
+stores = 2250788
+estimate = 2890844
 
 [benchmarks."nettle-aes"]
-generated = 15757910
-rust = 44527
+generated = 15606044
+rust = 46940
 forwardings = 0
 loads = 1985449
 stores = 1946532
-estimate = 4081299
+estimate = 4041965
 
 [benchmarks."nettle-sha256"]
-generated = 11447282
-rust = 39066
+generated = 11386007
+rust = 41044
 forwardings = 0
 loads = 1673451
-stores = 1495807
-estimate = 2964846
+stores = 1444032
+estimate = 2948976
 
 [benchmarks."nsichneu"]
 generated = 15993430
-rust = 45682
+rust = 48169
 forwardings = 0
 loads = 2458332
 stores = 4304844
 estimate = 4142298
 
 [benchmarks."picojpeg"]
-generated = 16936706
-rust = 43697
+generated = 16814126
+rust = 46296
 forwardings = 0
 loads = 2293124
-stores = 2319528
-estimate = 4386607
+stores = 2303232
+estimate = 4354859
 
 [benchmarks."qrduino"]
-generated = 13828578
-rust = 42229
+generated = 13621278
+rust = 44702
 forwardings = 0
 loads = 1938389
-stores = 2745060
-estimate = 3581602
+stores = 2730140
+estimate = 3527911
 
 [benchmarks."sglib-combined"]
-generated = 14589509
-rust = 28086
+generated = 14566309
+rust = 29126
 forwardings = 0
 loads = 2349361
 stores = 3033875
-estimate = 3778683
+estimate = 3772674
 
 [benchmarks."slre"]
-generated = 14376731
-rust = 24596
+generated = 14322941
+rust = 25497
 forwardings = 0
 loads = 2258553
 stores = 3358777
-estimate = 3723573
+estimate = 3709642
 
 [benchmarks."st"]
-generated = 15439666
-rust = 54712
+generated = 14534671
+rust = 58001
 forwardings = 0
-loads = 1897221
-stores = 3038764
-estimate = 3998873
+loads = 1672906
+stores = 2739231
+estimate = 3764480
 
 [benchmarks."statemate"]
 generated = 9885040
-rust = 40119
+rust = 42101
 forwardings = 0
 loads = 1518193
 stores = 1215748
 estimate = 2560225
 
 [benchmarks."ud"]
-generated = 15315359
-rust = 34292
+generated = 15163125
+rust = 36368
 forwardings = 0
 loads = 2511162
 stores = 2936821
-estimate = 3966678
+estimate = 3927249
 
 [benchmarks."wikisort"]
-generated = 10897579
-rust = 31179
+generated = 10600708
+rust = 32958
 forwardings = 0
-loads = 1363302
-stores = 1526562
-estimate = 2822473
+loads = 1288208
+stores = 1457128
+estimate = 2745583

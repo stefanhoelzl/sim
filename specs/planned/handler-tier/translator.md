@@ -211,7 +211,16 @@ slots.
   offset is known only when it is bound. It holds because a boundary is an instruction's start, a jump to a label takes
   at least 5 bytes, and one lands either on a boundary or past a jump of its own instruction. Exit: padding the code of
   an instruction that breaks it. Tests: `no_jump_lands_inside_the_patch_of_a_boundary`, over samples of every
-  encoding, in and out of IT blocks.
+  encoding, in and out of IT blocks, and `no_jump_lands_inside_the_patch_of_a_boundary_of_little_code`, over the native
+  shifts and multiplications beside each other, short instructions, and instructions that jump.
+- **`dropped-flag-unread`** (`sim-isa-armv8m` translate/flags.rs, `Loc::place`): a flag the code dropped, as no later
+  instruction reads it, is never read, stored, or joined. No type carries it: the liveness pass finds the flags an
+  instruction keeps from the instructions behind it, the emitters name the flags they read as they write
+  ([less-code.md](../lean-code/less-code.md)). Exit: a tracker whose readers take a flag only through a token of the
+  instruction's `Keep`, which names the flags it may read, so that a dropped flag has no reader; if a reader ever reads
+  one outside it. Tests:
+  `a_program_whose_flags_die_is_exact_at_each_stop_resume_and_fault`, over random programs against block cap 1;
+  `a_fault_of_an_exclusive_store_holds_the_flags_before_it` and `a_stop_after_a_conditional_setter_holds_its_carry`.
 
 ## Added and deleted
 Added: `sim-engine`, `Translate` and `BlockOut` in `sim::exec`, the Emitter, the block code, the sixteen emitters

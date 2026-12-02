@@ -6,7 +6,7 @@
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
 use super::alu::{LogicOp, Second, logic};
-use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, writes};
+use super::emit::{Operand, add, product, rrx_reads, sets_flags, shifted, writes};
 use super::helpers::{
     SP, decode_imm_shift, destination, low, not_pc, setflags, t32_expand_imm, t32_expand_imm_c,
 };
@@ -217,7 +217,7 @@ impl CmpImm {
         }
         let n = x.reg(self.n.into());
         let imm = self.imm32.cast_signed();
-        x.set_flags(FlagKind::Sub, |f| x86!(f; cmp Rd(n.id()), imm));
+        x.set_flags(FlagKind::Sub, |f| f.cmp(n, imm));
     }
 
     fn effects(&self) -> Effects {
@@ -560,13 +560,10 @@ pub(crate) struct Mul {
 /// MUL [DDI0553 rB.z §C2.4.127 p.765]
 #[instruction(isa = Armv8m)]
 impl Mul {
-    /// `mulx` takes R[n] in edx and leaves the flags alone; `test` sets N and Z of the product.
+    /// The low word; `test` sets N and Z of it.
     fn emit(&self, x: &mut Emitter<'_>) {
-        let dx = x.rdx();
-        x.read_into(self.n.into(), dx);
-        let m = x.reg(self.m.into());
         let t = x.target(self.d);
-        x86!(x; mulx edx, Rd(t.id()), Rd(m.id()));
+        product(x, t, self.n, self.m);
         if sets_flags(x, self.setflags) {
             let flags = FlagKind::Logic {
                 carry: FlagCarry::Unchanged,

@@ -124,7 +124,13 @@ const fn offset(offset: usize) -> i32 {
     offset as i32
 }
 
-pub(crate) const BUDGET: i32 = offset(offset_of!(Context, budget));
+/// The offset of one of the context's first fields, which the code reaches with an 8-bit displacement: the budget and the
+/// regions' host addresses, the last of them at 120 (`the_offsets_are_the_fields`).
+const fn short_offset(offset: usize) -> i8 {
+    offset.to_le_bytes()[0].cast_signed()
+}
+
+pub(crate) const BUDGET: i8 = short_offset(offset_of!(Context, budget));
 pub(crate) const PC: i32 = offset(offset_of!(Context, pc));
 pub(crate) const REASON: i32 = offset(offset_of!(Context, reason));
 pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));
@@ -134,8 +140,8 @@ pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
 
 /// The offset of the host address of region `index` of the layout.
-pub(crate) const fn region(index: usize) -> i32 {
-    offset(offset_of!(Context, regions) + 8 * index)
+pub(crate) const fn region(index: usize) -> i8 {
+    short_offset(offset_of!(Context, regions) + 8 * index)
 }
 
 /// The name of the code's memfd, as /proc/self/maps shows it.
@@ -421,5 +427,18 @@ mod tests {
         assert_eq!(access(1), (Width::W8, Align::Any));
         assert_eq!(access(2 | 1 << 8), (Width::W16, Align::Natural));
         assert_eq!(access(4), (Width::W32, Align::Any));
+    }
+
+    /// An offset that isn't its field's, as an 8-bit one of a field past byte 127, is another address.
+    #[test]
+    fn the_offsets_are_the_fields() {
+        assert_eq!(usize::try_from(BUDGET), Ok(offset_of!(Context, budget)));
+        for k in 0..REGIONS {
+            let field = offset_of!(Context, regions) + 8 * k;
+            assert_eq!(usize::try_from(region(k)), Ok(field));
+        }
+        for field in [offset_of!(Context, pc), offset_of!(Context, table)] {
+            assert_eq!(usize::try_from(offset(field)), Ok(field));
+        }
     }
 }

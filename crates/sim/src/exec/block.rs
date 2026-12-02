@@ -406,7 +406,7 @@ pub struct RegionLayout {
     /// What the region allows.
     pub access: Access,
     /// The offset in the context of the region's host address, a `u64`.
-    pub host: i32,
+    pub host: i8,
 }
 
 /// The engine's layout of the context and the addresses a block's code reaches, as the engine gives them.
@@ -414,7 +414,7 @@ pub struct RegionLayout {
 pub struct Layout {
     /// The offset of the budget, an `i64`: the cycles left before the deadline, less one, and less the max of the block
     /// that runs.
-    pub budget: i32,
+    pub budget: i8,
     /// The offset of the `u32` pc an exit leaves.
     pub pc: i32,
     /// The offset of the `u32` [`ExitReason`].
@@ -492,6 +492,14 @@ enum Cold {
     Miss(DynamicLabel),
     /// A fault of a slow-path call.
     Fault(DynamicLabel, FaultExit),
+}
+
+/// A change of the budget, by the digit of x86's opcode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Change {
+    Add = 0,
+    Sub = 5,
 }
 
 /// The code of one block as the ISA writes it: the assembler, the exits, the slow-path calls, and the layout of the
@@ -603,8 +611,9 @@ impl BlockOut {
     pub fn begin(&mut self, pc: u32, max: BlockCycles) {
         self.max = max;
         let (start, partial) = (self.asm.new_dynamic_label(), self.asm.new_dynamic_label());
-        let (budget, cycles) = (self.layout.budget, max.get().cast_signed());
-        x64!(self.asm ; =>start ; sub QWORD [r15 + budget], cycles ; js =>partial);
+        x64!(self.asm ; =>start);
+        self.change_budget(Change::Sub, max);
+        x64!(self.asm ; js =>partial);
         self.entry = self.offset();
         self.cold.push(Cold::Partial(partial, pc, start));
     }
@@ -622,8 +631,24 @@ impl BlockOut {
             .checked_sub(spent)
             .expect("an exit costs at most the block's max");
         if back > 0 {
-            let budget = self.layout.budget;
-            x64!(self.asm ; add QWORD [r15 + budget], back.cast_signed());
+            self.change_budget(Change::Add, BlockCycles::new(back));
+        }
+    }
+
+    /// `cycles` added to the budget or taken off it, as 8 bits if they fit: dynasm writes 32 bits for an immediate known
+    /// only at run time.
+    fn change_budget(&mut self, change: Change, cycles: BlockCycles) {
+        let (budget, cycles) = (self.layout.budget, cycles.get().cast_signed());
+        match (i8::try_from(cycles), change) {
+            (Ok(short), change) => {
+                // `add r/m64, imm8` is REX.W 83 /0 ib, `sub` /5; REX.B and rm 7 are r15, mod 1 an 8-bit displacement (Intel
+                // SDM vol. 2, ADD, SUB, §2.1.5).
+                let modrm = 0x47 | (change as u8) << 3;
+                let bytes = [budget, short].map(i8::cast_unsigned);
+                x64!(self.asm ; .bytes [0x49_u8, 0x83, modrm] ; .bytes bytes);
+            }
+            (Err(_), Change::Add) => x64!(self.asm ; add QWORD [BYTE r15 + budget], cycles),
+            (Err(_), Change::Sub) => x64!(self.asm ; sub QWORD [BYTE r15 + budget], cycles),
         }
     }
 
@@ -867,11 +892,13 @@ mod tests {
         assert_eq!(count(&code, &[0x89, 0xC8]), 2, "{code:02x?}");
     }
 
-    /// `add QWORD [r15], cycles`: the give-back of an exit.
+    /// `add QWORD [r15 + 0], cycles`: the give-back of an exit: REX.W and B 49, `add r/m64, imm8` 83 /0 ib or, where the
+    /// cycles don't fit, `imm32` 81 /0 id, `ModRM` 47 (mod 1, rm 7), and the 8-bit displacement (Intel SDM vol. 2, ADD).
     fn give_back(cycles: i32) -> Vec<u8> {
-        let (mut asm, budget) = (Assembler::new(0), 0);
-        x64!(asm ; add QWORD [r15 + budget], cycles);
-        asm.finalize().unwrap()
+        match i8::try_from(cycles) {
+            Ok(short) => vec![0x49, 0x83, 0x47, 0, short.cast_unsigned()],
+            Err(_) => [&[0x49, 0x81, 0x47, 0][..], &cycles.to_le_bytes()].concat(),
+        }
     }
 
     /// Each exit gives back what it costs less than the max, a fault the max less the cycles before it, a partial exit
@@ -893,8 +920,10 @@ mod tests {
         for back in [1, 2, 3, 4, 1000] {
             assert_eq!(count(&code, &give_back(back)), 1, "{back}: {code:02x?}");
         }
-        // The first bytes of any give-back.
-        assert_eq!(count(&code, &give_back(1)[..3]), 5, "{code:02x?}");
+        // The first bytes of any give-back, of 8 bits and of 32.
+        let short = count(&code, &give_back(1)[..4]);
+        let long = count(&code, &give_back(1000)[..4]);
+        assert_eq!((short, long), (4, 1), "{code:02x?}");
     }
 
     /// A block's start is its check of the budget, `sub QWORD [r15], max; js`; the engine enters past it.
@@ -904,14 +933,52 @@ mod tests {
         out.begin(0x100, BlockCycles::MAX);
         out.exit_direct(0x200, 1);
         let mut check = Assembler::new(0);
-        let (budget, max) = (0, i32::MAX);
-        x64!(check ; sub QWORD [r15 + budget], max);
+        let (budget, max) = (0_i8, i32::MAX);
+        x64!(check ; sub QWORD [BYTE r15 + budget], max);
         let check = check.finalize().unwrap();
         let entry = out.entry();
         let code: Vec<u8> = out.finish().unwrap().collect();
         assert_eq!(code[..check.len()], check[..]);
         assert_eq!(code[check.len()..check.len() + 2], [0x0F, 0x88]);
         assert_eq!(entry as usize, check.len() + 6);
+    }
+
+    /// The changes of the budget at offset 120 of the context (78): `sub r/m64, imm8` is REX.W 83 /5 ib and `add` 83 /0 ib,
+    /// with `imm32` 81 /5 id and 81 /0 id (Intel SDM vol. 2, SUB, ADD); `[r15 + disp8]` is `ModRM` of mod 1 and rm 7, with
+    /// REX.B (vol. 2, table 2-2): 6F for digit 5, 47 for digit 0, REX 49.
+    #[test]
+    fn a_change_of_the_budget_that_fits_takes_8_bits() {
+        for (max, back, sub, add) in [
+            (
+                127,
+                1,
+                &[0x49, 0x83, 0x6F, 0x78, 127][..],
+                &[0x49, 0x83, 0x47, 0x78, 1][..],
+            ),
+            (
+                128,
+                127,
+                &[0x49, 0x81, 0x6F, 0x78, 128, 0, 0, 0],
+                &[0x49, 0x83, 0x47, 0x78, 127],
+            ),
+            (
+                0x0001_0000,
+                128,
+                &[0x49, 0x81, 0x6F, 0x78, 0, 0, 1, 0],
+                &[0x49, 0x81, 0x47, 0x78, 128, 0, 0, 0],
+            ),
+        ] {
+            let mut out = BlockOut::new(Layout {
+                budget: 120,
+                ..layout()
+            });
+            out.begin(0x100, BlockCycles::new(max));
+            out.exit_direct(0x200, max - back);
+            let entry = out.entry() as usize;
+            let code: Vec<u8> = out.finish().unwrap().collect();
+            assert_eq!(code[..sub.len()], *sub, "{max}");
+            assert_eq!(code[entry..entry + add.len()], *add, "{back}");
+        }
     }
 
     #[test]

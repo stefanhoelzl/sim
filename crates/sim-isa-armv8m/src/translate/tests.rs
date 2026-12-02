@@ -14,6 +14,7 @@ use crate::unpredictable::undefined;
 use crate::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
 
 mod flag_words;
+mod less_code;
 mod stops;
 
 const CODE: u32 = 0x0800_0000;
@@ -155,13 +156,13 @@ fn holds(code: &[u8], needle: &[u8]) -> bool {
 }
 
 /// `lea esi, [rsi + 1]` and `add esi, 1`: R0 plus 1 into R0, which the map keeps in esi; with the operands dynamic,
-/// as an emitter writes them, so with a 32-bit displacement and immediate.
+/// as an emitter writes them, the displacement and the immediate of 8 bits, since they fit.
 fn lea_and_add() -> (Vec<u8>, Vec<u8>) {
-    let (r0, one) = (HostReg::Rsi.id(), 1_i32);
+    let (r0, one) = (HostReg::Rsi.id(), 1_i8);
     let mut lea = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
-    dynasm!(lea ; .arch x64 ; lea Rd(r0), [Rq(r0) + one]);
+    dynasm!(lea ; .arch x64 ; lea Rd(r0), [BYTE Rq(r0) + one]);
     let mut add = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
-    dynasm!(add ; .arch x64 ; add Rd(r0), one);
+    dynasm!(add ; .arch x64 ; add Rd(r0), BYTE one);
     (lea.finalize().unwrap(), add.finalize().unwrap())
 }
 
@@ -471,7 +472,7 @@ fn a_store_of_rax_at_rdx_swaps_them() {
     let mut head = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
     dynasm!(head ; .arch x64 ; xchg eax, edx ; lea ecx, [rax + base] ; cmp ecx, last);
     let mut tail = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
-    dynasm!(tail ; .arch x64 ; mov rax, QWORD [r15 + host] ; mov DWORD [rax + rcx], edx);
+    dynasm!(tail ; .arch x64 ; mov rax, QWORD [BYTE r15 + host] ; mov DWORD [rax + rcx], edx);
     let (head, tail) = (head.finalize().unwrap(), tail.finalize().unwrap());
     // The code starts with the sequence, `ja` to the cold path (0F 87 and its rel32) between the check and the store.
     let ja = head.len();
@@ -520,9 +521,9 @@ fn x64(write: impl FnOnce(&mut X64)) -> Vec<u8> {
     a.finalize().unwrap()
 }
 
-/// `lea d, [b + offset]`.
-fn lea(d: HostReg, b: HostReg, offset: i32) -> Vec<u8> {
-    x64(|a| dynasm!(a ; .arch x64 ; lea Rd(d.id()), [Rq(b.id()) + offset]))
+/// `lea d, [b + offset]`, the displacement of 8 bits.
+fn lea(d: HostReg, b: HostReg, offset: i8) -> Vec<u8> {
+    x64(|a| dynasm!(a ; .arch x64 ; lea Rd(d.id()), [BYTE Rq(b.id()) + offset]))
 }
 
 /// `lea d, [b + i * scale]`, `scale` 1 or 2.
@@ -549,7 +550,7 @@ fn mov_imm(d: HostReg, imm: u32) -> Vec<u8> {
 /// `mov d, [r14 + at]`: R`n`, 8 to 12, from its state word.
 fn mov_field(d: HostReg, n: u32) -> Vec<u8> {
     let at = super::reg_field(n);
-    x64(|a| dynasm!(a ; .arch x64 ; mov Rd(d.id()), DWORD [r14 + at]))
+    x64(|a| dynasm!(a ; .arch x64 ; mov Rd(d.id()), DWORD [BYTE r14 + at]))
 }
 
 /// The code of the instruction `hw1:hw2` (`hw2` 0 for a 16-bit one) alone at the block's start, outside an IT
@@ -593,7 +594,7 @@ fn assert_access(code: &[u8], head: &[Vec<u8>], aligned: Option<i32>, bytes: u32
 
 /// Asserts that `code` writes `b + offset` back into the base's register `b` through `d`, `lea d, [b + offset]`
 /// then `mov b, d`, with no copy `mov d, b` before the `lea`.
-fn assert_writeback(code: &[u8], d: HostReg, b: HostReg, offset: i32) {
+fn assert_writeback(code: &[u8], d: HostReg, b: HostReg, offset: i8) {
     let (lea, write, copy) = (lea(d, b, offset), mov(b, d), mov(d, b));
     assert!(holds(code, &[&lea[..], &write[..]].concat()), "{code:02x?}");
     assert!(!holds(code, &[copy, lea].concat()), "{code:02x?}");
@@ -666,8 +667,8 @@ fn the_literal_form_moves_its_address_into_eax() {
 #[test]
 fn a_load_dual_with_writeback_computes_it_without_a_copy() {
     let code = access_code(0xE9F2, 0x0102);
-    let stage = -64_i32;
-    let stage = x64(|a| dynasm!(a ; .arch x64 ; lea rsp, [rsp + stage]));
+    let stage = -64_i8;
+    let stage = x64(|a| dynasm!(a ; .arch x64 ; lea rsp, [BYTE rsp + stage]));
     assert_access(&code, &[stage, lea(RAX, R2, 8)], Some(3), 4);
     assert_writeback(&code, RAX, R2, 8);
 }

@@ -11,7 +11,7 @@ use sim::desc::{Reg, RegNotPc};
 use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, HostReg, Raise};
 
 use super::effects::{Effects, Flags, Writes};
-use super::flags::Tracker;
+use super::flags::{Keep, Tracker};
 use super::{Colds, Instance, MAP, Site};
 use crate::it::{Cond, ItState};
 use crate::{Armv8mState, Exception, Resolution, Resolutions};
@@ -108,6 +108,8 @@ pub(crate) struct Emitter<'o> {
     /// The ITSTATE of the instruction being written.
     pub(super) itstate: ItState,
     pub(super) site: Site,
+    /// The flags the instruction being written keeps.
+    pub(super) keep: Keep,
     /// The scratch registers in use, a bit each.
     scratch: u8,
     /// Whether every path of the code so far has left the block.
@@ -151,6 +153,7 @@ impl<'o> Emitter<'o> {
             it_word: Some(itstate),
             itstate: ItState::new(itstate),
             site: Site::default(),
+            keep: Keep::ALL,
             scratch: 0,
             ended: false,
             observed: Effects::default(),
@@ -174,6 +177,11 @@ impl<'o> Emitter<'o> {
         });
         let word = self.flags.word() | u32::from(self.itstate.bits()) << ITSTATE_AT | it_word;
         self.out.boundary(pc, cycles, word, span);
+    }
+
+    /// Whether the code dropped a flag: a boundary here doesn't hold the state.
+    pub(super) fn dropped(&self) -> bool {
+        self.flags.dropped()
     }
 
     /// Writes `instance` at `site`: the condition test of an IT block, its code, and ITSTATE after it.
@@ -308,7 +316,7 @@ impl<'o> Emitter<'o> {
     }
 
     /// The state field of `r`, one the map doesn't hold: R8 to R12.
-    pub(crate) const fn field_of_reg(r: Reg) -> i32 {
+    pub(crate) const fn field_of_reg(r: Reg) -> i8 {
         super::reg_field(r.number())
     }
 
@@ -371,7 +379,7 @@ impl<'o> Emitter<'o> {
                     asm!(self; mov Rd(r), Rd(b));
                 }
             }
-            Offset::Imm(offset) => asm!(self; lea Rd(r), [Rq(b) + offset]),
+            Offset::Imm(offset) => self.lea(a, base, offset),
             Offset::Index(index, shift) => {
                 let i = index.id();
                 match shift {
@@ -386,6 +394,16 @@ impl<'o> Emitter<'o> {
             }
         }
         a
+    }
+
+    /// `to = base + offset`, the host flags untouched: `lea`.
+    pub(crate) fn lea(&mut self, to: Rd, base: Rd, offset: i32) {
+        let (to, base) = (to.id(), base.id());
+        if let Ok(offset) = i8::try_from(offset) {
+            asm!(self; lea Rd(to), [BYTE Rq(base) + offset]);
+        } else {
+            asm!(self; lea Rd(to), [Rq(base) + offset]);
+        }
     }
 
     /// Where an instruction computes the value it writes into `d` while it still reads `avoid`: as
@@ -408,7 +426,7 @@ impl<'o> Emitter<'o> {
             }
             None => {
                 let at = super::reg_field(n);
-                asm!(self; mov Rd(into.id()), DWORD [r14 + at]);
+                asm!(self; mov Rd(into.id()), DWORD [BYTE r14 + at]);
             }
         }
     }
@@ -435,7 +453,7 @@ impl<'o> Emitter<'o> {
             Some(host) => asm!(self; mov Rd(host.id()), Rd(value.id())),
             None => {
                 let at = super::reg_field(n);
-                asm!(self; mov DWORD [r14 + at], Rd(value.id()));
+                asm!(self; mov DWORD [BYTE r14 + at], Rd(value.id()));
             }
         }
     }
@@ -569,7 +587,7 @@ impl<'o> Emitter<'o> {
     // ---- conditions ----
 
     /// Runs `body` where `cond` holds [DDI0553 rB.z §E2.1.56 p.1945]. The two paths join with the flags tracked
-    /// alike: where they differ, both store them first.
+    /// alike: where they differ, both store them first. Neither has dropped one: the instruction keeps every flag.
     pub(crate) fn if_condition(&mut self, cond: Cond, body: impl FnOnce(&mut Self)) {
         let skip = self.test(cond);
         body(self);
@@ -577,7 +595,7 @@ impl<'o> Emitter<'o> {
     }
 
     /// Runs `body` where `value` is 0 (`zero`) or isn't: CBZ's and CBNZ's test [DDI0553 rB.z §C2.4.31 p.588]. The
-    /// `test` changes the host flags: the flags only there go to their words first.
+    /// `test` changes the host flags: the flags to keep that are only there go to their words first.
     pub(crate) fn if_zero(&mut self, value: Rd, zero: bool, body: impl FnOnce(&mut Self)) {
         self.clobber();
         let label = self.out.asm().new_dynamic_label();
@@ -624,7 +642,7 @@ impl<'o> Emitter<'o> {
             asm!(self; =>skip);
             (self.flags, self.it_word) = before;
             self.ended = false;
-        } else if (self.flags, self.it_word) == before {
+        } else if (self.flags.joined(), self.it_word) == (flags.joined(), it_word) {
             asm!(self; =>skip);
         } else {
             let join = self.out.asm().new_dynamic_label();
@@ -673,3 +691,18 @@ impl Assemble for FlagScope<'_, '_> {
 }
 
 impl AssembleFlags for FlagScope<'_, '_> {}
+
+impl FlagScope<'_, '_> {
+    /// `cmp r, imm`, an immediate that fits as 8 bits: dynasm writes 32 bits for one known only at run time.
+    pub(crate) fn cmp(&mut self, r: Rd, imm: i32) {
+        let Ok(imm) = i8::try_from(imm) else {
+            return asm!(self.0; cmp Rd(r.id()), imm);
+        };
+        // `cmp r/m32, imm8` is 83 /7 ib; REX.B extends the register's number (Intel SDM vol. 2, CMP, §2.2.1).
+        let low = r.id() & 7;
+        if low != r.id() {
+            asm!(self.0; .bytes [0x41_u8]);
+        }
+        asm!(self.0; .bytes [0x83_u8, 0xF8 | low, imm.cast_unsigned()]);
+    }
+}

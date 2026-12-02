@@ -14,7 +14,7 @@ use super::emitter::{Emitter, Rd, asm};
 use crate::{Exception, Resolution, Unpredictable};
 
 /// The bytes of the stack frame a load of several words stages them in: 16 words keep the stack aligned.
-const STAGE: i32 = 64;
+const STAGE: i8 = 64;
 
 /// How a load of a byte or a halfword fills the word: `ZeroExtend` or `SignExtend` [DDI0553 rB.z §E2.1.417 p.2085,
 /// §E2.1.382 p.2074].
@@ -140,7 +140,7 @@ impl Emitter<'_> {
         if let Some(ram) = self.region(Access::ReadWrite) {
             self.check(ram, width, cold);
             let host = ram.host;
-            asm!(self; mov rdx, QWORD [r15 + host]);
+            asm!(self; mov rdx, QWORD [BYTE r15 + host]);
             self.read_host(width, extend);
         } else {
             asm!(self; jmp =>cold);
@@ -194,7 +194,7 @@ impl Emitter<'_> {
         if let Some(ram) = self.region(Access::ReadWrite) {
             self.check(ram, width, cold);
             let host = ram.host;
-            asm!(self; mov rax, QWORD [r15 + host]);
+            asm!(self; mov rax, QWORD [BYTE r15 + host]);
             match width {
                 Width::W8 => asm!(self; mov BYTE [rax + rcx], dl),
                 Width::W16 => asm!(self; mov WORD [rax + rcx], dx),
@@ -219,14 +219,13 @@ impl Emitter<'_> {
     /// [`Emitter::staged`] reads them, [`Emitter::unstage`] ends the stage.
     pub(crate) fn load_multiple(&mut self, base: Base, count: u32) {
         self.before_access();
-        asm!(self; lea rsp, [rsp - STAGE]);
+        asm!(self; lea rsp, [BYTE rsp - STAGE]);
         for k in 0..count {
             let at = (4 * k).cast_signed();
             match base {
                 Base::Reg(n, offset) => {
                     let b = self.reg(n.into());
-                    let offset = offset.wrapping_add(at);
-                    asm!(self; lea eax, [Rq(b.id()) + offset]);
+                    self.lea(Rd(HostReg::Rax), b, offset.wrapping_add(at));
                 }
                 Base::Address(address) => {
                     let address = address.wrapping_add(4 * k).cast_signed();
@@ -249,7 +248,7 @@ impl Emitter<'_> {
 
     /// Ends the stage.
     pub(crate) fn unstage(&mut self) {
-        asm!(self; lea rsp, [rsp + STAGE]);
+        asm!(self; lea rsp, [BYTE rsp + STAGE]);
     }
 
     /// The load of the pc from the address in `addr`, accessed already, resolved as the core's table says where the
@@ -301,7 +300,7 @@ impl Emitter<'_> {
                 if let Some(flash) = self.region(Access::ReadOnly) {
                     self.check(flash, width, slow);
                     let host = flash.host;
-                    asm!(self; mov rdx, QWORD [r15 + host]);
+                    asm!(self; mov rdx, QWORD [BYTE r15 + host]);
                     self.read_host(width, extend);
                     asm!(self; jmp =>back);
                 }

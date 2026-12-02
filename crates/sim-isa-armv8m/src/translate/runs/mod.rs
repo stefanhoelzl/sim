@@ -19,6 +19,7 @@ mod cases;
 mod dsp;
 mod exclusive;
 mod memory;
+mod native;
 mod operations;
 mod rest;
 mod shifts;

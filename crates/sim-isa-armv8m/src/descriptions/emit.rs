@@ -1,6 +1,7 @@
 //! The x86 sequences the emitters share: when an instance sets the flags, an addition, and the shifts of a register
 //! (`Shift` and `Shift_C` [DDI0553 rB.z §E2.1.377 p.2073, §E2.1.378 p.2073]). An instruction that writes no Arm flag
-//! uses forms that leave the host flags alone (`lea`, `mov`, and BMI2's `shlx`, `shrx`, `sarx`, `rorx`, `pext`).
+//! uses forms that leave the host flags alone (`lea`, `mov`, and BMI2's `shlx`, `shrx`, `sarx`, `rorx`, `pext`), or x86's
+//! own shifts and `imul` where no flag to keep is only in them.
 
 use sim::desc::{Reg, RegNotPc, x86};
 
@@ -48,6 +49,18 @@ pub(crate) const fn imm8(amount: u32) -> i8 {
     amount as i8
 }
 
+/// `op r, imm` of a register and an immediate known at run time, as 8 bits if it fits: dynasm takes the width it is told.
+macro_rules! with_imm {
+    ($f:expr; $op:ident Rd($r:expr), $imm:expr) => {{
+        let imm = $imm.cast_signed();
+        match i8::try_from(imm) {
+            Ok(imm) => ::sim::desc::x86!($f; $op Rd($r), BYTE imm),
+            Err(_) => ::sim::desc::x86!($f; $op Rd($r), imm),
+        }
+    }};
+}
+pub(crate) use with_imm;
+
 /// The second operand of an addition.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Operand {
@@ -63,7 +76,7 @@ pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand, 
     let (to, from) = (sum.id(), first.id());
     if !flags {
         match operand {
-            Operand::Imm(imm) => x86!(x; lea Rd(to), [Rq(from) + imm.cast_signed()]),
+            Operand::Imm(imm) => x.lea(sum, first, imm.cast_signed()),
             Operand::Reg(other) => x86!(x; lea Rd(to), [Rq(from) + Rq(other.id())]),
         }
         return x.write(dest, sum);
@@ -78,7 +91,7 @@ pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand, 
     }
     match operand {
         Operand::Imm(imm) => {
-            x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(to), imm.cast_signed()));
+            x.set_flags(FlagKind::Add, |f| with_imm!(f; add Rd(to), imm));
         }
         Operand::Reg(other) => {
             x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(to), Rd(other.id())));
@@ -87,8 +100,8 @@ pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand, 
     x.write(dest, sum);
 }
 
-/// `Shift(R[source], kind, amount, APSR.C)`: the register itself for LSL 0, else a scratch register; the flags
-/// untouched.
+/// `Shift(R[source], kind, amount, APSR.C)`: the register itself for LSL 0, else a scratch register; every flag to keep
+/// kept.
 pub(crate) fn shifted(x: &mut Emitter, source: Reg, kind: SRType, amount: u32) -> Rd {
     let value = x.reg(source);
     let shifted = match (kind, amount) {
@@ -102,6 +115,12 @@ pub(crate) fn shifted(x: &mut Emitter, source: Reg, kind: SRType, amount: u32) -
         (SRType::Lsr, 32) => {
             let out = x.scratch();
             x86!(x; mov Rd(out.id()), 0);
+            out
+        }
+        (SRType::Lsl | SRType::Lsr | SRType::Asr, 1..32) if x.host_flags_free() => {
+            let out = x.scratch();
+            x86!(x; mov Rd(out.id()), Rd(value.id()));
+            x.clobbers_flags(|f| shift_by(f, kind, out, imm8(amount)));
             out
         }
         (SRType::Lsl | SRType::Lsr | SRType::Asr, _) => {
@@ -119,6 +138,38 @@ pub(crate) fn shifted(x: &mut Emitter, source: Reg, kind: SRType, amount: u32) -
     };
     x.free(value);
     shifted
+}
+
+/// `t = t` shifted by `n`, 1 to 31: LSL, LSR, or ASR (`kind`) by x86's own shift.
+pub(crate) fn shift_by(f: &mut FlagScope<'_, '_>, kind: SRType, t: Rd, n: i8) {
+    let t = t.id();
+    match kind {
+        SRType::Lsl => x86!(f; shl Rd(t), n),
+        SRType::Lsr => x86!(f; shr Rd(t), n),
+        _ => x86!(f; sar Rd(t), n),
+    }
+}
+
+/// `to = R[n] * R[m]`, the low word, every flag to keep kept: `imul` where the host flags are free, else `mulx` of edx,
+/// which must be free.
+pub(crate) fn product(x: &mut Emitter, to: Rd, n: RegNotPc, m: RegNotPc) {
+    if !x.host_flags_free() {
+        let dx = x.rdx();
+        x.read_into(n.into(), dx);
+        let m = x.reg(m.into());
+        x86!(x; mulx edx, Rd(to.id()), Rd(m.id()));
+        x.free(dx);
+        return x.free(m);
+    }
+    // A factor already in the product's register stays there: the product commutes.
+    let (n, m) = (x.reg(n.into()), x.reg(m.into()));
+    let (start, factor) = if m == to { (m, n) } else { (n, m) };
+    if start != to {
+        x86!(x; mov Rd(to.id()), Rd(start.id()));
+    }
+    x.clobbers_flags(|f| x86!(f; imul Rd(to.id()), Rd(factor.id())));
+    x.free(n);
+    x.free(m);
 }
 
 /// `RRX(value, APSR.C)`: C into bit 31, `value` shifted right by 1.

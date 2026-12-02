@@ -1,32 +1,40 @@
 //! The flag words (N, Z, C, V, Q, GE) read and written as bytes alone (specs/planned/vectors-and-speed/byte-flags.md):
-//! the code of each form, every access of the code of every encoding's samples, and the one module that names their
-//! offsets. The expected code is written with the offsets of the state's fields, taken here from the state itself.
+//! the code of each form, the runs of every encoding's samples, and the one module that names their offsets. The expected code is written with the offsets of the state's fields, taken here from the state itself.
 
 use core::mem::offset_of;
 use core::num::NonZeroUsize;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use dynasmrt::{DynasmApi as _, dynasm};
 use sim::memory::{Code, Fault, Width};
+use sim::time::CycleAt;
+use sim::{Core, CycleBudget, RunEnd};
+use sim_engine::Translator;
 
 use super::{
-    Access, AddressSpaceBuilder, BlockKey, BlockOut, CODE, Colds, Flags, HostReg, RAX, RCX,
-    Translate, X64, emit_at, emitter_in, holds, instances, isa, layout, x64,
+    Access, AddressSpaceBuilder, BlockKey, BlockOut, CODE, Colds, Flags, HostReg, Instance, RAX,
+    RCX, Translate, X64, emit_at, emitter_in, holds, instances, isa, layout, x64,
 };
 use crate::__private::with_block_cap;
 use crate::translate::decode;
 use crate::{Armv8m, Armv8mState};
 
+/// `B .` (T2, §C2.4.19).
+const B_SELF: u16 = 0xE7FE;
+
+/// The displacement from the state register of the field at byte `offset`, 8 bits of it.
+const fn at(offset: usize) -> i8 {
+    offset.to_le_bytes()[0].cast_signed()
+}
+
 /// The displacements of the flag words from the state register.
-const N: i32 = BlockOut::field(offset_of!(Armv8mState, n));
-const Z: i32 = BlockOut::field(offset_of!(Armv8mState, z));
-const C: i32 = BlockOut::field(offset_of!(Armv8mState, c));
-const V: i32 = BlockOut::field(offset_of!(Armv8mState, v));
-const Q: i32 = BlockOut::field(offset_of!(Armv8mState, q));
-const GE: i32 = BlockOut::field(offset_of!(Armv8mState, ge));
-const ALL: [i32; 6] = [N, Z, C, V, Q, GE];
+const N: i8 = at(offset_of!(Armv8mState, n));
+const Z: i8 = at(offset_of!(Armv8mState, z));
+const C: i8 = at(offset_of!(Armv8mState, c));
+const V: i8 = at(offset_of!(Armv8mState, v));
+const Q: i8 = at(offset_of!(Armv8mState, q));
+const GE: i8 = at(offset_of!(Armv8mState, ge));
 
 /// The code of the instruction `hw1:hw2` (`hw2` 0 for a 16-bit one) at a block's start with ITSTATE `itstate`, every flag
 /// live after it.
@@ -42,18 +50,18 @@ fn code(hw1: u16, hw2: u16) -> Vec<u8> {
 }
 
 /// `movzx d, BYTE [at]`.
-fn movzx(a: &mut X64, d: HostReg, at: i32) {
-    dynasm!(a ; .arch x64 ; movzx Rd(d.id()), BYTE [r14 + at]);
+fn movzx(a: &mut X64, d: HostReg, at: i8) {
+    dynasm!(a ; .arch x64 ; movzx Rd(d.id()), BYTE [BYTE r14 + at]);
 }
 
 /// `mov BYTE [at], value`.
-fn mov_constant(at: i32, value: i8) -> Vec<u8> {
-    x64(|a| dynasm!(a ; .arch x64 ; mov BYTE [r14 + at], value))
+fn mov_constant(at: i8, value: i8) -> Vec<u8> {
+    x64(|a| dynasm!(a ; .arch x64 ; mov BYTE [BYTE r14 + at], value))
 }
 
 /// `mov BYTE [at], s`.
-fn mov_low(a: &mut X64, at: i32, s: HostReg) {
-    dynasm!(a ; .arch x64 ; mov BYTE [r14 + at], Rb(s.id()));
+fn mov_low(a: &mut X64, at: i8, s: HostReg) {
+    dynasm!(a ; .arch x64 ; mov BYTE [BYTE r14 + at], Rb(s.id()));
 }
 
 fn count(code: &[u8], needle: &[u8]) -> usize {
@@ -67,7 +75,7 @@ fn assert_starts(code: &[u8], head: &[u8], what: &str) {
 /// The code of each test, in the order of the conditions' pairs, and whether ZF set after it says that the first
 /// condition of the pair holds.
 fn tests() -> [(Vec<u8>, bool); 7] {
-    let flag = |at: i32| x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [r14 + at], 0));
+    let flag = |at: i8| x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [BYTE r14 + at], 0));
     let hi = x64(|a| {
         movzx(a, RAX, C);
         movzx(a, RCX, Z);
@@ -75,11 +83,11 @@ fn tests() -> [(Vec<u8>, bool); 7] {
     });
     let ge = x64(|a| {
         movzx(a, RAX, N);
-        dynasm!(a ; .arch x64 ; xor al, BYTE [r14 + V]);
+        dynasm!(a ; .arch x64 ; xor al, BYTE [BYTE r14 + V]);
     });
     let gt = x64(|a| {
         movzx(a, RAX, N);
-        dynasm!(a ; .arch x64 ; xor al, BYTE [r14 + V] ; or al, BYTE [r14 + Z]);
+        dynasm!(a ; .arch x64 ; xor al, BYTE [BYTE r14 + V] ; or al, BYTE [BYTE r14 + Z]);
     });
     [
         (flag(Z), false),
@@ -110,7 +118,7 @@ fn a_condition_reads_bytes() {
 /// `ADCS r0, r1` (T1, §C2.4.2) takes C into CF, `SBCS r0, r1` (T1, §C2.4.174) NOT C, which the compare gives.
 #[test]
 fn a_carry_in_compares_a_byte() {
-    let compare = x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [r14 + C], 1));
+    let compare = x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [BYTE r14 + C], 1));
     let complement = x64(|a| dynasm!(a ; .arch x64 ; cmc));
     let adc = code(0x4148, 0);
     assert_starts(&adc, &[&compare[..], &complement].concat(), "ADCS");
@@ -150,8 +158,9 @@ fn a_constant_flag_is_a_byte() {
 #[test]
 fn a_flag_of_the_host_is_stored_as_a_byte() {
     let code = code(0x0048, 0);
-    let carry = x64(|a| dynasm!(a ; .arch x64 ; setc BYTE [r14 + C]));
-    let result = x64(|a| dynasm!(a ; .arch x64 ; sets BYTE [r14 + N] ; setz BYTE [r14 + Z]));
+    let carry = x64(|a| dynasm!(a ; .arch x64 ; setc BYTE [BYTE r14 + C]));
+    let result =
+        x64(|a| dynasm!(a ; .arch x64 ; sets BYTE [BYTE r14 + N] ; setz BYTE [BYTE r14 + Z]));
     assert!(holds(&code, &carry) && holds(&code, &result), "{code:02x?}");
 }
 
@@ -224,51 +233,147 @@ fn the_sticky_q_is_a_byte() {
     }
 }
 
-/// The accesses in `code` of the bytes of the flag words: each its displacement, and whether it is of one byte.
-///
-/// The emitters' displacements are of 32 bits, so an access of `[r14 + at]` is a `ModRM` byte of mod 2 and rm 6, its
-/// prefix with B set, and `at`; the opcode, one byte or 0F and one, is between the two. An access through rsi (R0) differs
-/// by a REX prefix with B clear alone. Any other code before the `ModRM` byte, as a VEX prefix, counts as a wide access.
-fn accesses(code: &[u8]) -> Vec<(i32, bool)> {
-    // Two bytes in front, for the code's head: an opcode needs none before it.
-    let code = [&[0x90; 2], code].concat();
-    let rex_b = |byte: u8| byte & 0xF1 == 0x41;
-    let rex_rsi = |byte: u8| byte & 0xF1 == 0x40;
-    (3..code.len().saturating_sub(4))
-        .filter(|&i| code[i] & 0xC7 == 0x86)
-        .filter_map(|i| {
-            let at = i32::from_le_bytes([code[i + 1], code[i + 2], code[i + 3], code[i + 4]]);
-            let byte = match (code[i - 3], code[i - 2], code[i - 1]) {
-                // setcc, movzx r32 of r/m8.
-                (rex, 0x0F, op) if rex_b(rex) => matches!(op, 0x90..=0x9F | 0xB6),
-                // cmp r/m8 and imm8; mov r/m8 and imm8; mov r/m8, r8; mov, xor, or of r8 and r/m8.
-                (_, rex, op) if rex_b(rex) => {
-                    matches!(op, 0x80 | 0xC6 | 0x88 | 0x8A | 0x32 | 0x0A)
-                }
-                (rex, 0x0F, _) | (_, rex, _) if rex_rsi(rex) => return None,
-                _ => false,
-            };
-            (N..GE + 4).contains(&at).then_some((at, byte))
-        })
-        .collect()
+/// The flag words of `state`: N, Z, C, V, Q, and GE.
+const fn words(state: &mut Armv8mState) -> [&mut u32; 6] {
+    let Armv8mState {
+        n, z, c, v, q, ge, ..
+    } = state;
+    [n, z, c, v, q, ge]
 }
 
-/// Every access of a flag word by the code of one in 8 of the samples of each encoding, outside an IT block and under a
-/// condition, another for each sample, every flag live after it, is of its byte alone; each word is accessed.
+/// The bytes of a flag word above its first one, which hold 0 in the one run of a sample and 1s in the other.
+const UPPER: u32 = 0xFFFF_FF00;
+
+/// The flag words of a sample's runs: all clear, each set alone, and all set.
+const FLAGS: [[u32; 6]; 8] = [
+    [0; 6],
+    [1, 0, 0, 0, 0, 0],
+    [0, 1, 0, 0, 0, 0],
+    [0, 0, 1, 0, 0, 0],
+    [0, 0, 0, 1, 0, 0],
+    [0, 0, 0, 0, 1, 0],
+    [0, 0, 0, 0, 0, 0xA],
+    [1, 1, 1, 1, 1, 0xF],
+];
+
+/// The RAM that a sample's registers point into.
+const RAM: u32 = 0x2000_0000;
+
+/// Where a sample's registers point and the local monitor: into the RAM, the monitor open and exclusive, which take the
+/// fast paths and both sides of an exclusive store; outside every region, whose accesses take the slow path and fault; and
+/// one byte into the RAM, unaligned, whose accesses take the cold path of the alignment check and the slow path, and
+/// fault where they must be aligned. The first is the one of every setting of the flags.
+const SETUPS: [(u32, u32); 4] = [(RAM, 0), (RAM, 1), (0x4000_0000, 1), (RAM + 1, 1)];
+
+/// A core with the samples `code`, 8 bytes each, which runs blocks of one instruction.
+fn core_of(code: &[[u16; 4]]) -> Core<Armv8m> {
+    let bytes = code
+        .iter()
+        .flatten()
+        .flat_map(|h| h.to_le_bytes())
+        .collect();
+    let mut builder = AddressSpaceBuilder::new();
+    builder
+        .region(CODE, Access::ReadOnly, bytes)
+        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0x81; 0x1000]))
+        .unwrap();
+    Core {
+        isa: capped(1),
+        state: Armv8mState::default(),
+        address_space: builder.build(),
+        budget: CycleBudget::new(CycleAt::ZERO),
+    }
+}
+
+/// Runs the sample at `pc` on `core` at ITSTATE `itstate` from the flag words `flags`, R0 to R12 from `base` on and the
+/// monitor `exclusive`: how the run ends, the state after it with the flag words 0, and those words.
+fn run_sample(
+    translator: &mut Translator<Armv8m>,
+    core: &mut Core<Armv8m>,
+    ((pc, itstate), (base, exclusive)): ((u32, u8), (u32, u32)),
+    flags: [u32; 6],
+) -> (RunEnd, Armv8mState, [u32; 6]) {
+    let mut state = Armv8mState {
+        r: core::array::from_fn(|k| base + 0x40 * u32::try_from(k).unwrap()),
+        exclusive,
+        sp: RAM + 0x800,
+        other_sp: RAM + 0xC00,
+        lr: CODE | 1,
+        itstate: u32::from(itstate),
+        t: 1,
+        pc,
+        ..Armv8mState::default()
+    };
+    for (word, flag) in words(&mut state).into_iter().zip(flags) {
+        *word = flag;
+    }
+    core.state = state;
+    core.budget = CycleBudget::new(CycleAt::ZERO);
+    core.budget.set_deadline(CycleAt::new(1));
+    let end = translator.run(core);
+    let mut state = core.state;
+    let after = words(&mut state).map(core::mem::take);
+    (end, state, after)
+}
+
+/// The halfwords of `instance`, and B . (T2, §C2.4.19) behind them.
+fn program(instance: &Instance) -> [u16; 4] {
+    let [b3, b2, b1, b0] = instance.word().to_be_bytes();
+    let (hw1, hw2) = (u16::from_be_bytes([b3, b2]), u16::from_be_bytes([b1, b0]));
+    if hw1 == 0 {
+        [hw2, B_SELF, B_SELF, B_SELF]
+    } else {
+        [hw1, hw2, B_SELF, B_SELF]
+    }
+}
+
+/// One in 8 of the samples of each encoding, and an MRS of the APSR, outside an IT block and under a condition, another for
+/// each sample, runs the same whatever the upper three bytes of the flag words hold, and leaves them as they were: no code's
+/// result depends on a read wider than a flag's byte, and no code writes more than it. Each sample runs from every setting
+/// of the flags with its registers in the RAM and the monitor open, and from all flags clear and all set in each other of
+/// [`SETUPS`], so that its cold paths, slow paths, and fault exits run too. Each word is read by a sample, and written by
+/// one.
 #[test]
 fn no_code_accesses_a_flag_word_but_by_its_byte() {
-    let mut seen = BTreeSet::new();
+    // MRS r0, APSR (T1, §C2.4.125), the only reader of Q, whose SYSm few samples have.
+    let mrs = decode(0xF3EF, 0x8000).ok().map(|i| ("MRS".to_owned(), i));
+    let drawn = instances().into_iter().step_by(8);
+    let samples: Vec<(String, Instance)> = drawn.chain(mrs).collect();
+    let code: Vec<[u16; 4]> = samples.iter().map(|(_, i)| program(i)).collect();
+    let mut translator = Translator::new().unwrap();
+    let [mut clear, mut set] = [core_of(&code), core_of(&code)];
+    let (mut read, mut written) = ([false; 6], [false; 6]);
     let conditions = (0..14_u8).cycle().map(|cond| cond << 4 | 8);
-    for ((name, instance), last) in instances().into_iter().step_by(8).zip(conditions) {
-        for itstate in [0, last] {
-            let (_, code) = emit_at(&instance, Flags::ALL, itstate, layout());
-            let found = accesses(&code);
-            let wide = found.iter().find(|(at, byte)| !byte || !ALL.contains(at));
-            assert_eq!(wide, None, "{name} at ITSTATE {itstate:#04x}: {code:02x?}");
-            seen.extend(found.into_iter().map(|(at, _)| at));
+    for (((name, _), pc), last) in samples.iter().zip((CODE..).step_by(8)).zip(conditions) {
+        for at in [(pc, 0), (pc, last)] {
+            let mut run = |setup, flags: [u32; 6]| {
+                let narrow = run_sample(&mut translator, &mut clear, (at, setup), flags);
+                let (end, state, after) = narrow;
+                let upper = flags.map(|flag| flag | UPPER);
+                let wide = run_sample(&mut translator, &mut set, (at, setup), upper);
+                let expected = (end, state, after.map(|word| word | UPPER));
+                let itstate = at.1;
+                assert_eq!(
+                    wide, expected,
+                    "{name} at ITSTATE {itstate:#04x}, {setup:x?}: {flags:x?}"
+                );
+                narrow
+            };
+            for setup in &SETUPS[1..] {
+                run(*setup, FLAGS[0]);
+                run(*setup, FLAGS[7]);
+            }
+            let outcomes = FLAGS.map(|flags| run(SETUPS[0], flags));
+            // The run of all words clear, and that of each word set alone.
+            let (end, state, after) = outcomes[0];
+            for (k, &(set_end, set_state, _)) in (0..6).zip(&outcomes[1..]) {
+                read[k] |= (end, state) != (set_end, set_state);
+                written[k] |= after[k] != 0;
+            }
         }
     }
-    assert_eq!(seen, ALL.into());
+    assert_eq!(clear.address_space, set.address_space);
+    assert_eq!((read, written), ([true; 6], [true; 6]));
 }
 
 /// The fields of the `offset_of!` in the Rust file `source`.

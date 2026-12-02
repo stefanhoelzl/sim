@@ -11,7 +11,7 @@
 use sim::__private::Assemble;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
 
-use super::emit::{Operand, add, rrx_reads, sets_flags, shifted, writes};
+use super::emit::{Operand, add, imm8, rrx_reads, sets_flags, shift_by, shifted, with_imm, writes};
 use super::helpers::{decode_imm_shift, t32_expand_imm_c};
 use super::{Carry, SRType, SetFlags};
 use crate::translate::{
@@ -147,7 +147,7 @@ const fn carry_bit(t: SRType, n: u32) -> u32 {
 #[derive(Clone, Copy, Debug)]
 enum BitAt {
     Reg(Rd),
-    Word(i32),
+    Word(i8),
 }
 
 /// The value of the second operand, inverted where `invert`: a constant, or a register.
@@ -166,11 +166,13 @@ fn value(x: &mut Emitter, second: Second, invert: bool) -> Operand {
     }
 }
 
-/// The flag kind of a logic instruction with `second`, and where its code reads the carry bit when it stores it.
-fn logic_kind(second: Second) -> (FlagKind, Option<(BitAt, i8)>) {
+/// The flag kind of a logic instruction with `second`, and where its code reads the carry bit when it stores it: a carry
+/// that isn't `kept` takes no code.
+fn logic_kind(second: Second, kept: bool) -> (FlagKind, Option<(BitAt, i8)>) {
     let (carry, bit) = match second {
         _ if second.keeps_carry() => (FlagCarry::Unchanged, None),
         Second::Imm { carry, .. } => (FlagCarry::Constant(carry == Carry::Set), None),
+        Second::Reg { .. } if !kept => (FlagCarry::Dead, None),
         Second::Reg { m, t, n } => {
             let at = match Emitter::mapped_reg(m) {
                 Some(r) => BitAt::Reg(r),
@@ -187,7 +189,7 @@ fn logic_kind(second: Second) -> (FlagKind, Option<(BitAt, i8)>) {
 fn store_carry(f: &mut FlagScope<'_, '_>, bit: Option<(BitAt, i8)>) {
     match bit {
         Some((BitAt::Reg(r), k)) => x86!(f; bt Rd(r.id()), k),
-        Some((BitAt::Word(at), k)) => x86!(f; bt DWORD [r14 + at], k),
+        Some((BitAt::Word(at), k)) => x86!(f; bt DWORD [BYTE r14 + at], k),
         None => return,
     }
     FlagWord::C.store_host(f, HostFlag::Carry);
@@ -197,11 +199,11 @@ fn store_carry(f: &mut FlagScope<'_, '_>, bit: Option<(BitAt, i8)>) {
 fn logic_op(f: &mut FlagScope<'_, '_>, op: LogicOp, t: Rd, v: Operand) {
     let t = t.id();
     match (op, v) {
-        (LogicOp::And | LogicOp::Bic, Operand::Imm(i)) => x86!(f; and Rd(t), i.cast_signed()),
+        (LogicOp::And | LogicOp::Bic, Operand::Imm(i)) => with_imm!(f; and Rd(t), i),
         (LogicOp::And | LogicOp::Bic, Operand::Reg(r)) => x86!(f; and Rd(t), Rd(r.id())),
-        (LogicOp::Orr | LogicOp::Orn, Operand::Imm(i)) => x86!(f; or Rd(t), i.cast_signed()),
+        (LogicOp::Orr | LogicOp::Orn, Operand::Imm(i)) => with_imm!(f; or Rd(t), i),
         (LogicOp::Orr | LogicOp::Orn, Operand::Reg(r)) => x86!(f; or Rd(t), Rd(r.id())),
-        (LogicOp::Eor, Operand::Imm(i)) => x86!(f; xor Rd(t), i.cast_signed()),
+        (LogicOp::Eor, Operand::Imm(i)) => with_imm!(f; xor Rd(t), i),
         (LogicOp::Eor, Operand::Reg(r)) => x86!(f; xor Rd(t), Rd(r.id())),
         (LogicOp::Mvn | LogicOp::Mov, _) => x86!(f; test Rd(t), Rd(t)),
     }
@@ -224,6 +226,33 @@ const fn reg_of(v: Operand) -> Option<Rd> {
     }
 }
 
+/// The shift by an immediate that a flag-setting move of a shifted register is, if x86's own shift gives its flags, SF, ZF,
+/// and the last bit out in CF: LSL, LSR, or ASR by 1 to 31.
+fn native_shift(op: LogicOp, second: Second) -> Option<(Reg, SRType, i8)> {
+    match (op, second) {
+        (LogicOp::Mov, Second::Reg { m, t, n: n @ 1..32 })
+            if matches!(t, SRType::Lsl | SRType::Lsr | SRType::Asr) =>
+        {
+            Some((m, t, imm8(n)))
+        }
+        _ => None,
+    }
+}
+
+/// `R[d] = R[m]` shifted as [`native_shift`] says, N, Z, and C written.
+fn shift(x: &mut Emitter, d: RegNotPc, (m, kind, n): (Reg, SRType, i8)) {
+    let source = x.reg(m);
+    let t = x.target(d);
+    let flags = FlagKind::Logic {
+        carry: FlagCarry::FromHost,
+    };
+    x.set_flags(flags, |f| {
+        copy(f, t, Operand::Reg(source));
+        shift_by(f, kind, t, n);
+    });
+    x.write(d, t);
+}
+
 /// `R[d] = R[n] op second`, the flags of a logic instruction written if `setflags` applies: N and Z of the result,
 /// C the second operand's carry, V kept. Without `d`, TST or TEQ: only the flags. MVN and MOV have no `n`.
 pub(crate) fn logic(
@@ -237,22 +266,16 @@ pub(crate) fn logic(
     if d.is_none() && !flags {
         return;
     }
+    if let (true, Some(d), Some(by)) = (flags, d, native_shift(op, second)) {
+        return shift(x, d, by);
+    }
     let v = value(
         x,
         second,
         matches!(op, LogicOp::Bic | LogicOp::Orn | LogicOp::Mvn),
     );
     let first = n.map(|n| Operand::Reg(x.reg(n)));
-    let (kind, bit) = if flags {
-        logic_kind(second)
-    } else {
-        (
-            FlagKind::Logic {
-                carry: FlagCarry::Unchanged,
-            },
-            None,
-        )
-    };
+    let (kind, bit) = logic_kind(second, flags && x.keeps_carry());
     if let (None, Some(Operand::Reg(r)), LogicOp::And) = (d, first, op) {
         // TST: `test` is the AND that writes nothing.
         return x.set_flags(kind, |f| {
@@ -314,7 +337,7 @@ fn arith_op(f: &mut FlagScope<'_, '_>, op: ArithOp, t: Rd, v: Operand) {
     match (op, v) {
         (ArithOp::Adc, Operand::Imm(i)) => x86!(f; adc Rd(t), i.cast_signed()),
         (ArithOp::Adc, Operand::Reg(r)) => x86!(f; adc Rd(t), Rd(r.id())),
-        (ArithOp::Sub | ArithOp::Rsb, Operand::Imm(i)) => x86!(f; sub Rd(t), i.cast_signed()),
+        (ArithOp::Sub | ArithOp::Rsb, Operand::Imm(i)) => with_imm!(f; sub Rd(t), i),
         (ArithOp::Sub | ArithOp::Rsb, Operand::Reg(r)) => x86!(f; sub Rd(t), Rd(r.id())),
         (ArithOp::Sbc, Operand::Imm(i)) => x86!(f; sbb Rd(t), i.cast_signed()),
         (ArithOp::Sbc, Operand::Reg(r)) => x86!(f; sbb Rd(t), Rd(r.id())),
@@ -349,8 +372,7 @@ pub(crate) fn arith(
     };
     if let (ArithOp::Sub, Operand::Imm(i), false) = (op, v, flags) {
         let t = x.target(d);
-        let below = i.wrapping_neg().cast_signed();
-        x86!(x; lea Rd(t.id()), [Rq(first.id()) + below]);
+        x.lea(t, first, i.wrapping_neg().cast_signed());
         return x.write(d, t);
     }
     let (start, subtrahend) = if op == ArithOp::Rsb {

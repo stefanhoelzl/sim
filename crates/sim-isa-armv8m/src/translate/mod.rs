@@ -10,12 +10,12 @@
 //! it, and a cut inside one carries ITSTATE in the next block's key. An instruction whose fetch faults ends the block
 //! before it (or faults the block, if it is the first). The liveness pass gives each instruction the flags it writes
 //! that a later one reads: all of them before a memory access, an exit, or inside an IT block, where an instruction
-//! may leave the block.
+//! may leave the block. The code keeps no other flag: one that only EFLAGS hold is dropped where they change.
 //!
 //! Each boundary between two instructions is recorded with where the flags are and ITSTATE, from which
 //! [`Translate::stopped`] completes the state of a run that stops there
-//! (specs/planned/vectors-and-speed/early-exits.md), and with the instructions since the last boundary where the liveness
-//! pass dropped no flag.
+//! (specs/planned/vectors-and-speed/early-exits.md), and with the instructions since the last boundary whose flags the code
+//! computed and dropped none of.
 
 /// The displacement from the state register (r14) of the field `$name` of [`Armv8mState`]: how the translator's code
 /// names a field other than a flag word.
@@ -60,6 +60,7 @@ mod tests;
 pub(crate) use effects::{Effects, Flags, Mark, Writes};
 pub(crate) use emitter::{Emitter, FlagScope, Interworking, Offset, Options, Rd};
 pub(crate) use flag_word::{FlagWord, HostFlag};
+use flags::Keep;
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
 use memory::Cold;
 pub(crate) use memory::{Base, Extend};
@@ -143,13 +144,19 @@ pub(super) const MAP: [MapReg; 10] = [
 ];
 
 /// The byte offset in the state of R`n`, `n` below 13.
-const fn r_offset(n: usize) -> usize {
+pub(super) const fn r_offset(n: usize) -> usize {
     offset_of!(Armv8mState, r) + n * size_of::<u32>()
 }
 
+/// The displacement from the state register (r14) of the field at byte `offset` of the state, as 8 bits: a flag word's
+/// or one of R0 to R12, whose offsets fit (the assertion of `flag_word`).
+pub(super) const fn short_field(offset: usize) -> i8 {
+    offset.to_le_bytes()[0].cast_signed()
+}
+
 /// The displacement from the state register (r14) of R`n`, one the map doesn't hold: R8 to R12.
-pub(crate) const fn reg_field(n: u32) -> i32 {
-    BlockOut::field(r_offset(n as usize))
+pub(crate) const fn reg_field(n: u32) -> i8 {
+    short_field(r_offset(n as usize))
 }
 
 /// The byte offset in the state of each register of [`MAP`].
@@ -324,7 +331,7 @@ impl Armv8m {
             }
             write(&mut x, item, &item.site(cycles, &site));
             cycles = cycles.saturating_add(item.cost);
-            stale = stale.after(item);
+            stale = stale.after(item, x.dropped());
         }
         x.end(next, cycles);
         x.into_out();
@@ -425,6 +432,28 @@ impl Item {
         cycles.saturating_add(most)
     }
 
+    /// Whether it may leave the block, or not run: every flag lives before it, and the code keeps every one at it.
+    fn may_leave(&self) -> bool {
+        let e = self.effects;
+        match self.plan {
+            Plan::Resolved(resolution) => raises(resolution),
+            Plan::Emit(_) => self.itstate.in_block() || e.memory || e.writes_pc || e.ends_block(),
+        }
+    }
+
+    /// The flags the code keeps at it.
+    fn keep(&self) -> Keep {
+        let after = if self.may_leave() {
+            Flags::ALL
+        } else {
+            self.live
+        };
+        Keep {
+            during: after | self.effects.reads,
+            after,
+        }
+    }
+
     /// The flags it writes.
     fn written(&self) -> Flags {
         match (self.plan, self.effects.writes.1) {
@@ -435,7 +464,7 @@ impl Item {
     }
 }
 
-/// The flags that no code of the block computed, at a boundary.
+/// The flags that no code of the block computed or that it dropped, at a boundary.
 #[derive(Clone, Copy, Debug, Default)]
 struct Stale {
     flags: Flags,
@@ -444,15 +473,16 @@ struct Stale {
 }
 
 impl Stale {
-    /// At the boundary after `item`: the flags it writes, if no flag is read after it, else without them.
-    fn after(self, item: &Item) -> Self {
+    /// At the boundary after `item`: the flags it writes, if no flag is read after it, else without them; `dropped`
+    /// whether the code dropped a flag.
+    fn after(self, item: &Item, dropped: bool) -> Self {
         let written = item.written();
         let flags = if item.live == Flags::NONE {
             self.flags | written
         } else {
             self.flags & !written
         };
-        let span = if flags == Flags::NONE {
+        let span = if flags == Flags::NONE && !dropped {
             0
         } else {
             self.span + 1
@@ -462,7 +492,7 @@ impl Stale {
 }
 
 /// The flags each instruction writes that a later one reads, the block's end reading all of them: all of them
-/// before an instruction that can leave the block (an access, a pc write, a raise, any in an IT block); a NOP passes
+/// before an instruction that may leave the block (an access, a pc write, a raise, any in an IT block); a NOP passes
 /// them on.
 fn liveness(items: &mut Items) {
     let mut live = Flags::ALL;
@@ -470,13 +500,8 @@ fn liveness(items: &mut Items) {
         item.live = live;
         let e = item.effects;
         live = match item.plan {
-            Plan::Resolved(Resolution::Nop) => live,
-            Plan::Resolved(_) => Flags::ALL,
-            Plan::Emit(_)
-                if item.itstate.in_block() || e.memory || e.writes_pc || e.ends_block() =>
-            {
-                Flags::ALL
-            }
+            _ if item.may_leave() => Flags::ALL,
+            Plan::Resolved(_) => live,
             Plan::Emit(_) => (live & !e.kills()) | e.reads,
         };
     }
@@ -496,6 +521,7 @@ fn max(items: &Items, site: &Site) -> u32 {
 
 /// Writes `item` at `site`.
 fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
+    x.keep = item.keep();
     match &item.plan {
         Plan::Emit(instance) => x.instruction(instance, site),
         Plan::Resolved(resolution) => x.resolved(*resolution, site),

@@ -1,4 +1,4 @@
-//! Multiply and divide: MLA, MLS, UMULL, UMLAL, SMULL, SMLAL, UDIV, SDIV. The products come from BMI2's `mulx`,
+//! Multiply and divide: MLA, MLS, UMULL, UMLAL, SMULL, SMLAL, UDIV, SDIV. The long products come from BMI2's `mulx`,
 //! which leaves the flags alone; a signed 64-bit product is the low half of the 128-bit product of the operands
 //! sign-extended to 64 bits. The divides guard x86's `div` and `idiv`, which trap where Arm gives a result.
 
@@ -9,8 +9,9 @@
 
 use sim::desc::{Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
+use super::emit::product;
 use super::helpers::not_sp_or_pc;
-use crate::translate::{Effects, Emitter, Rd};
+use crate::translate::{Effects, Emitter};
 use crate::{Armv8m, CostClass, Unpredictable};
 
 /// The registers of MLA and MLS: `d IN {13,15} || n IN {13,15} || m IN {13,15}` is UNPREDICTABLE, and so is `a` 13
@@ -23,17 +24,6 @@ fn accumulating(
 ) -> Decoded<(RegNotPc, RegNotPc, RegNotPc, RegNotPc)> {
     let [d, n, m, a] = not_sp_or_pc([rd, rn, rm, ra])?;
     Ok((d, n, m, a))
-}
-
-/// `R[n] * R[m]`, the low word, in a scratch register: `mulx` of edx.
-fn product(x: &mut Emitter, n: RegNotPc, m: RegNotPc) -> Rd {
-    let dx = x.rdx();
-    x.read_into(n.into(), dx);
-    let m = x.reg(m.into());
-    let lo = x.owned(m);
-    x86!(x; mulx edx, Rd(lo.id()), Rd(m.id()));
-    x.free(dx);
-    lo
 }
 
 /// MLA.
@@ -50,7 +40,8 @@ pub(crate) struct Mla {
 impl Mla {
     /// `R[a] + R[n] * R[m]`, the low word.
     fn emit(&self, x: &mut Emitter<'_>) {
-        let lo = product(x, self.n, self.m);
+        let lo = x.scratch();
+        product(x, lo, self.n, self.m);
         let a = x.reg(self.a.into());
         x86!(x; lea Rd(lo.id()), [Rq(lo.id()) + Rq(a.id())]);
         x.write(self.d, lo);
@@ -86,7 +77,8 @@ pub(crate) struct Mls {
 impl Mls {
     /// `R[a] - R[n] * R[m]`, the low word: `R[a] + NOT product + 1`.
     fn emit(&self, x: &mut Emitter<'_>) {
-        let lo = product(x, self.n, self.m);
+        let lo = x.scratch();
+        product(x, lo, self.n, self.m);
         let a = x.reg(self.a.into());
         x86!(x
             ; not Rd(lo.id())

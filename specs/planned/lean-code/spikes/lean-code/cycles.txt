@@ -1,0 +1,68 @@
+Feature 1's cycles (less-code.md): ab.py, 5 interleaved rounds, the minimum, the 20 benchmarks of cpu-only, on a quiet
+machine (load 2 to 4; the median SMT share of each benchmark ends its line). Each binary built with the old one removed
+first; sha256 of the bench runner:
+  base   00f1f0884, run twice (base2: the A/A)                 d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7
+  F      flags only where they are read                       89e024bf371ce23a4bea0dd2e5a2508e5d9de741780115ff8f5e565edbfb1ab5
+  FS     F, and shifts by an immediate                        595f74e1977d30e7e8fab436c21591115ecb094dd4f1b3c3927a6c54c27a0e93
+  FSI    FS, and imul and shifts where the flags are free     563c52efa34a96961bc7d2cbfe0e1d7fe469042e9d4a092b7d7fd0dffe93b029
+  all    FSI, and the short encodings                         d4522ee1419515b9dc2a99154dbb7dd00dc4e166c12931512439e4f3603a0494
+Percentages against base; a part is the step from the column before it.
+
+coremark           1247M ipc 3.54 | base2 cyc   -1.1% ins   -0.1% | F cyc   -3.2% ins   -0.9% | FS cyc   -2.8% ins   -1.9% | FSI cyc   -4.4% ins   -2.0% | all cyc   -2.1% ins   -2.0% smt 4%
+aha-mont64         2816M ipc 2.90 | base2 cyc   +0.7% ins   +0.0% | F cyc  -37.9% ins  -18.3% | FS cyc  -38.0% ins  -19.3% | FSI cyc  -38.2% ins  -19.2% | all cyc  -38.3% ins  -19.2% smt 1%
+crc32              2306M ipc 4.48 | base2 cyc   +0.0% ins   -0.0% | F cyc   -0.1% ins   +0.0% | FS cyc   -0.0% ins   -4.1% | FSI cyc   -4.6% ins   -5.0% | all cyc   -4.5% ins   -5.1% smt 0%
+cubic              3463M ipc 3.18 | base2 cyc   +0.2% ins   -0.0% | F cyc   -3.0% ins   -1.5% | FS cyc   -6.0% ins   -4.1% | FSI cyc   -6.6% ins   -4.1% | all cyc  -10.2% ins   -4.1% smt 17%
+edn                2603M ipc 4.19 | base2 cyc   -0.4% ins   -0.0% | F cyc   -0.3% ins   -0.0% | FS cyc   -0.5% ins   -0.0% | FSI cyc   -2.8% ins   -1.4% | all cyc   -3.0% ins   -1.4% smt 1%
+huffbench          2216M ipc 3.40 | base2 cyc   -0.0% ins   +0.0% | F cyc   -0.4% ins   +0.0% | FS cyc   -0.8% ins   -0.4% | FSI cyc   -0.8% ins   -0.4% | all cyc   -0.7% ins   -0.4% smt 1%
+matmult-int        2952M ipc 3.96 | base2 cyc   -0.0% ins   +0.0% | F cyc   -0.0% ins   +0.0% | FS cyc   -0.0% ins   -0.0% | FSI cyc   -6.8% ins   -1.9% | all cyc   -7.1% ins   -1.9% smt 0%
+minver             2540M ipc 3.84 | base2 cyc   +0.1% ins   +0.0% | F cyc   -2.4% ins   -0.3% | FS cyc   -0.7% ins   -3.1% | FSI cyc   -1.3% ins   -3.0% | all cyc   -5.5% ins   -3.1% smt 5%
+nbody              1945M ipc 3.60 | base2 cyc   +0.0% ins   +0.0% | F cyc   -3.9% ins   -1.2% | FS cyc   -5.9% ins   -4.3% | FSI cyc   -6.0% ins   -4.3% | all cyc  -10.5% ins   -4.4% smt 5%
+nettle-aes         2056M ipc 4.60 | base2 cyc   -0.3% ins   +0.0% | F cyc   -0.1% ins   +0.0% | FS cyc   -0.2% ins   -0.9% | FSI cyc   -0.4% ins   -0.9% | all cyc   -1.1% ins   -1.0% smt 2%
+nettle-sha256      1939M ipc 3.54 | base2 cyc   +0.1% ins   +0.0% | F cyc   +0.2% ins   -0.5% | FS cyc   +0.0% ins   -0.6% | FSI cyc   -2.1% ins   -0.5% | all cyc  -11.1% ins   -0.6% smt 22%
+nsichneu           3635M ipc 2.64 | base2 cyc   +0.4% ins   -0.1% | F cyc   +1.0% ins   -0.0% | FS cyc   +3.7% ins   +0.1% | FSI cyc   +0.2% ins   -0.1% | all cyc  -14.5% ins   -0.1% smt 32%
+picojpeg           2437M ipc 4.17 | base2 cyc   +2.0% ins   +0.0% | F cyc   +0.5% ins   -0.1% | FS cyc   -0.7% ins   -0.9% | FSI cyc   -2.4% ins   -0.6% | all cyc   -3.1% ins   -0.7% smt 3%
+qrduino            2100M ipc 3.95 | base2 cyc   +0.3% ins   -0.1% | F cyc   -0.0% ins   -0.1% | FS cyc   -0.9% ins   -1.6% | FSI cyc   -0.7% ins   -1.4% | all cyc   -1.0% ins   -1.4% smt 2%
+sglib-combined     2292M ipc 3.82 | base2 cyc   -1.7% ins   -0.1% | F cyc   -1.6% ins   -0.0% | FS cyc   -1.1% ins   -0.1% | FSI cyc   -1.7% ins   -0.2% | all cyc   -2.4% ins   -0.2% smt 2%
+slre               2388M ipc 3.61 | base2 cyc   -0.0% ins   +0.0% | F cyc   -0.1% ins   +0.0% | FS cyc   +0.8% ins   -0.4% | FSI cyc   +0.7% ins   -0.3% | all cyc   -1.5% ins   -0.4% smt 2%
+st                 2553M ipc 3.63 | base2 cyc   -0.2% ins   -0.0% | F cyc   -4.2% ins   -1.9% | FS cyc  -11.3% ins   -5.9% | FSI cyc  -11.1% ins   -5.9% | all cyc  -11.5% ins   -5.8% smt 2%
+statemate          1362M ipc 4.35 | base2 cyc   -0.4% ins   -0.1% | F cyc   -0.2% ins   +0.0% | FS cyc   -0.3% ins   -0.0% | FSI cyc   -0.4% ins   -0.1% | all cyc   -2.3% ins   -0.1% smt 3%
+ud                 2224M ipc 4.13 | base2 cyc   +0.1% ins   +0.0% | F cyc   -0.0% ins   +0.0% | FS cyc   +1.5% ins   -0.2% | FSI cyc   -1.0% ins   -1.0% | all cyc   -0.9% ins   -1.0% smt 1%
+wikisort           1767M ipc 3.70 | base2 cyc   -0.1% ins   +0.0% | F cyc   -0.7% ins   -0.3% | FS cyc   -5.2% ins   -2.7% | FSI cyc   -4.9% ins   -2.7% | all cyc   -7.0% ins   -2.7% smt 6%
+all | base2 cyc  +0.04% ins  -0.02% | F cyc  -3.16% ins  -1.19% | FS cyc  -3.71% ins  -2.47% | FSI cyc  -5.22% ins  -2.77% | all cyc  -7.74% ins  -2.78%
+
+An earlier run of the same binaries under load (load 10 to 21) gave all -8.67 % (A/A +1.45 %). Its benchmarks slower than
+3 % were repeated: picojpeg (A/A +22.4 % at an SMT share of 28 %; again +2.3 % and +0.5 %, all +3.9 % and -3.1 %) and ud's
+FS (+4.9 %, again -0.1 %); the quiet run above replaces them. nsichneu's FS (+3.7 % here at an SMT share of 32 %) was -0.4 %
+in the loaded run, and nsichneu is -14.5 % with every part: no part is left out. crc32 -4.5 %, nettle-aes -1.1 %.
+
+The arena, on the gate's ELFs, a runner of each tree that counts the boundaries as the engine keeps them; base | all:
+bytes of the blocks per boundary, the share of boundaries with a span (feature 9: about 140 bytes, 5.2 %)
+aha-mont64       113.8 B  15.7 % |   98.3 B  24.0 %
+coremark         130.4 B   4.4 % |  115.5 B  13.5 %
+crc32            182.3 B   7.1 % |  163.5 B   7.7 %
+cubic            145.1 B   2.2 % |  130.8 B   3.3 %
+edn              146.1 B   5.1 % |  131.3 B   5.2 %
+huffbench        149.8 B   7.1 % |  133.8 B   7.2 %
+matmult-int      166.1 B   8.9 % |  148.3 B   8.9 %
+minver           135.7 B   2.6 % |  120.4 B   3.7 %
+nbody            137.1 B   5.0 % |  121.6 B   7.7 %
+nettle-aes       126.9 B   3.3 % |  113.9 B   3.3 %
+nettle-sha256     71.1 B   2.7 % |   63.4 B   7.7 %
+nsichneu         210.8 B   0.9 % |  187.9 B   0.9 %
+picojpeg         125.9 B   9.9 % |  112.5 B  10.5 %
+qrduino          114.2 B   9.1 % |  101.6 B  10.0 %
+sglib-combined   177.2 B   4.4 % |  157.6 B   4.4 %
+slre             179.4 B   6.1 % |  159.3 B   6.1 %
+st               124.8 B   4.9 % |  110.5 B   7.5 %
+statemate        197.2 B   3.4 % |  178.9 B   3.4 %
+ud               149.3 B   4.0 % |  132.9 B   4.0 %
+wikisort         153.5 B   5.3 % |  137.0 B   7.0 %
+all 20           138.7 B   5.2 % |  123.7 B   7.3 %
+A stop every N cycles: host instructions (perf, user) a stop over the run without stops, and blocks compiled a stop
+all 20, N=100:      2407 0.0336 |     2486 0.0451
+all 20, N=1000:     2432 0.0370 |     2506 0.0478
+coremark, N=100:    2176 0.0129 |     2401 0.0456
+aha-mont64, N=100:  3187 0.2059 |     3789 0.3184
+st, N=100:          2474 0.0006 |     2639 0.0277
+nsichneu, N=100:    1917 0.0000 |     1923 0.0000
+The store reserves 64 bytes of the arena a boundary; nettle-sha256's blocks now take 63.4.

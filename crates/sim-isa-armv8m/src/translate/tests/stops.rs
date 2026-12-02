@@ -3,6 +3,7 @@
 //! `no-jump-into-a-patch`; and the word of a boundary, from which the state is completed.
 
 mod allocations;
+mod native;
 
 use dynasmrt::components::{LabelRegistry, StaticLabel};
 use sim::memory::AddressSpace;

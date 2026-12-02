@@ -5,6 +5,8 @@
 //! end, the state, the memory, and the cycles are compared. Where a test states a value, it is worked out by hand from
 //! the test's cost of each class.
 
+mod flags;
+
 use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
 use sim::time::{CycleAt, CycleCount, Cycles1};
 use sim::{Core, CycleBudget, RunEnd};

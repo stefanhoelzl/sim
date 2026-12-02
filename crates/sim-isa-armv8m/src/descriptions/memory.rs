@@ -1007,7 +1007,7 @@ impl Dual {
         for (k, t) in [(0, self.t), (4, self.t2)] {
             let a = self.address.emit(x);
             if k != 0 {
-                x86!(x; lea Rd(a.id()), [Rq(a.id()) + k]);
+                x.lea(a, a, k);
             }
             let value = x.reg(t.into());
             x.store(Width::W32, Align::Natural, a, value);
@@ -1200,7 +1200,7 @@ impl Multiple {
             Some(x.staged(slot))
         } else if self.wback {
             let (base, s) = (x.reg(self.n.into()), x.scratch());
-            x86!(x; lea Rd(s.id()), [Rq(base.id()) + self.end(before)]);
+            x.lea(s, base, self.end(before));
             Some(s)
         } else {
             None
@@ -1225,7 +1225,7 @@ impl Multiple {
             .filter(|r| registers >> r.number() & 1 == 1)
         {
             let (base, a) = (x.reg(self.n.into()), x.scratch());
-            x86!(x; lea Rd(a.id()), [Rq(base.id()) + offset]);
+            x.lea(a, base, offset);
             x.free(base);
             let value = x.reg(r);
             x.store(Width::W32, Align::Natural, a, value);
@@ -1233,7 +1233,7 @@ impl Multiple {
         }
         if self.wback {
             let (base, s) = (x.reg(self.n.into()), x.scratch());
-            x86!(x; lea Rd(s.id()), [Rq(base.id()) + self.end(before)]);
+            x.lea(s, base, self.end(before));
             x.write(self.n, s);
         }
     }
