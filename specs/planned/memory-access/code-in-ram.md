@@ -106,8 +106,9 @@ None. `ExecutableMemory` stays word for word; `Ram`, which now implements it, is
 
 ## Tests that decide "done"
 - Oracle tests: the line under the status. The test firmware of 5a on the CPU-only machine, in a new test beside the
-  benchmark tests: its lines of `expected.txt`, in one run and in runs split at every cycle of its window (5a keeps
-  each window under about 20 000 instructions), the core's end state and all of memory equal between the two.
+  benchmark tests: its lines of `expected.txt` ([5a's line format](code-in-ram-firmware.md#the-test-firmware)), in
+  one run and in runs split at every cycle of its window (5a keeps each window under about 20 000 instructions), the
+  core's end state and all of memory equal between the two.
   The nine ELFs of `membench-code`: their lines and stored cycles, as every benchmark.
 - Changed expectations of other authors' tests, drafted by the author ([Decisions](#decisions)): a
   fetch from RAM runs (cortex-m run.rs:227-240, end_to_end.rs:224-232); the cases of `NotExecutable` become `Bus` or
