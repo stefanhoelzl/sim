@@ -1,6 +1,6 @@
 # Feature 2: spike, the budget measured
 
-Status: draft, the design read's eleven findings folded in; the human agrees it before code. Milestone:
+Status: agreed by the human (2026-12-02), the design read's eleven findings folded in. Milestone:
 [lean-code](README.md). A spike: throwaway code on study branches, a report, no product change.
 
 ## Goal
@@ -62,6 +62,12 @@ benchmarks' self-checks and window guest cycles equal today's.
   `guest`, `stats`, `study`) from that branch, a stop every 100 and every 1000 cycles: host instructions and blocks
   compiled per stop. With it, the callgrind attribution per function of the rise from 00f1f0884 to 63156ae23 in a
   stop's cost and in coremark's Rust instructions (feature 1's diff read).
+
+## Decisions (the human, 2026-12-02)
+- The decision "no register for the budget" of vectors-and-speed is reopened for this spike: variants 3 and 4 are
+  measured. Why: the bound's cycles fell more than its instructions.
+- Variant 3 gives up the least used mapped guest register, counted first, not LR by default.
+- The control 4c is in.
 
 ## The report
 spikes/budget.md: for each variant the change per benchmark in cycles and instructions against the A/A, the stops'
