@@ -1,9 +1,9 @@
 """The study's measured runs (README.md): builds each program on the bench's qemu-an505 platform layer with the pinned
 arm-none-eabi-gcc, runs it on QEMU's mps2-an505 with the spike's plugin (../../spikes/qemu-access-counts/), and
-counts. Runs inside the dev container only, since it compiles downloaded code:
+counts. Runs natively, with the QEMU and the Arm GNU toolchain that `./x tools` installs and the host's gcc and glib:
 
-  ./x env python3 -I specs/planned/memory-access/study/runs/runs.py plugins
-  ./x env python3 -I specs/planned/memory-access/study/runs/runs.py all [PROGRAM...] [--opt Os|O2|Os-newlib]
+  uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py plugins
+  uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all [PROGRAM...] [--opt Os|O2|Os-newlib]
 
 `plugins` builds access-counts.so and, from mem.c extracted beside it (README.md), QEMU's libmem.so. `all` builds
 each program, runs its windows twice and compares the outputs, runs the whole run with both plugins and compares the
@@ -17,11 +17,15 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[4]
 SPIKE = ROOT / "specs/planned/memory-access/spikes/qemu-access-counts"
 FW = ROOT / "bench/firmware"
-SRC = pathlib.Path("/cache/src-aside")
+CACHE = pathlib.Path.home() / ".cache/sim-dev"
+SRC = CACHE / "cache/src-aside"
 OUT = ROOT / "target/memory-access-runs"
-QEMU = "qemu-system-arm"
-GCC = "arm-none-eabi-gcc"
-OBJDUMP = "arm-none-eabi-objdump"
+BIN = CACHE / "bin"  # ./x tools' links to the native builds
+QEMU = BIN / "qemu-system-arm"
+QEMU_INCLUDE = QEMU.resolve().parents[1] / "include"  # qemu-plugin.h of the native install, native/qemu-<version>/
+GCC = BIN / "arm-none-eabi-gcc"
+OBJDUMP = BIN / "arm-none-eabi-objdump"
+NM = BIN / "arm-none-eabi-nm"
 # bench's CFLAGS and LDFLAGS (tools/bench/build.py) but the optimization, which is --opt; with --opt ...-newlib, the
 # full newlib in place of newlib-nano (word copies in memcpy and memset, where nano copies bytes). Not the bench's
 # -ffreestanding: it turns off the builtin memcpy and memset, so that every fixed-size copy and every unaligned word
@@ -127,7 +131,7 @@ def build(name, opt):
 
 
 def symbol(elf, name):
-    out = run(["arm-none-eabi-nm", elf]).stdout
+    out = run([NM, elf]).stdout
     for line in out.splitlines():
         parts = line.split()
         if len(parts) == 3 and parts[2] == name:
@@ -197,7 +201,7 @@ def measure(name, opt):
 def plugins():
     OUT.mkdir(parents=True, exist_ok=True)
     glib = run(["pkg-config", "--cflags", "--libs", "glib-2.0"]).stdout.split()
-    inc = "-I/opt/qemu/include"
+    inc = f"-I{QEMU_INCLUDE}"
     run(["gcc", "-O2", "-Wall", "-shared", "-fPIC", inc, "-o", OUT / "libaccess-counts.so", SPIKE / "access-counts.c",
          *glib])
     mem = OUT / "qemu-11.1.2/tests/tcg/plugins/mem.c"

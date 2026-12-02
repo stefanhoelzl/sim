@@ -19,18 +19,18 @@ copy nothing from the projects, and they build the projects' pinned sources unmo
 | `mbedtls/` | run 3: a TLS client and server over a memory transport |
 
 ## Commands
-From the repository root. Everything that compiles runs in the dev container; its outputs go to
-`target/memory-access-runs/`.
+From the repository root. Everything runs natively, with the QEMU and the Arm GNU toolchain that `./x tools`
+installs and the host's `gcc` and glib for the plugins; the outputs go to `target/memory-access-runs/`.
 
 ```sh
 mkdir -p target/memory-access-runs
 # QEMU's libmem plugin, for the check of the totals: one file of the pinned QEMU archive
 tar -xJf ~/.cache/sim-dev/dl/qemu-src-11.1.2/qemu-11.1.2.tar.xz -C target/memory-access-runs \
     qemu-11.1.2/tests/tcg/plugins/mem.c
-./x env python3 -I specs/planned/memory-access/study/runs/runs.py plugins
-./x env python3 -I specs/planned/memory-access/study/runs/runs.py all            # -Os, newlib-nano
-./x env python3 -I specs/planned/memory-access/study/runs/runs.py all --opt O2
-./x env python3 -I specs/planned/memory-access/study/runs/runs.py all --opt Os-newlib
+uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py plugins
+uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all            # -Os, newlib-nano
+uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all --opt O2
+uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all --opt Os-newlib
 uv run --no-project python -I specs/planned/memory-access/study/runs/table.py --groups
 ```
 
@@ -40,7 +40,7 @@ pinned trees in `~/.cache/sim-dev/cache/src-aside/` (`./x corpus SUITE` fetches 
 the spike's site check (`analyze-<window>.log`), and `summary.json`.
 
 ## How a program is built and counted
-- **Build.** The pinned `arm-none-eabi-gcc` of the container, with the bench's flags (`tools/bench/build.py`):
+- **Build.** The pinned `arm-none-eabi-gcc` of `./x tools`, with the bench's flags (`tools/bench/build.py`):
   `-mcpu=cortex-m33 -mthumb -mfloat-abi=soft`, newlib-nano, linked by the bench's `qemu-an505` linker script. The
   optimization is `-Os` (firmware's usual build), `-O2` (the bench's), or `-Os` with the full newlib (`Os-newlib`).
   Upstream sources compile unmodified, with warnings off (`-w`); ours with `-Wall -Wextra -Werror`. Unlike the bench, no
@@ -95,9 +95,9 @@ The programs:
 | nanopb `-O2` | 11 338 313 | 5 912 357 | - | 5 912 357 = 52.1 % | - |
 | nanopb `Os-newlib` | 12 307 454 | 7 265 349 | - | 7 265 349 = 59.0 % | - |
 
-**[M]** `./x env python3 -I specs/planned/memory-access/study/runs/runs.py all freertos lwip nanopb`, and with
-`--opt O2` or `--opt Os-newlib`. Every check held: identical outputs, no site that differs, and the whole runs'
-totals equal `libmem.so`'s (`-Os`: 2 237 294, 5 595 033, and 13 771 136).
+**[M]** `uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all freertos lwip nanopb`,
+and with `--opt O2` or `--opt Os-newlib`. Every check held: identical outputs, no site that differs, and the whole
+runs' totals equal `libmem.so`'s (`-Os`: 2 237 294, 5 595 033, and 13 771 136).
 
 What the counts show:
 - **FreeRTOS:** 1 060 accesses per message, 446 of them frames and saves. The switch code moves 26 words per switch
@@ -150,10 +150,10 @@ groups are by the file that defines each function: A4 `cipher` is `aes.c`, `gcm.
 | handshake `-O2` | 23 219 761 | 82 094 | 185 030 | 13 977 792 | 8 539 684 | 397 387 | 22.0 % |
 | bulk `-O2` | 466 182 | 309 286 | 0 | 0 | 130 542 | 4 444 | 19.3 % |
 
-**[M]** `./x env python3 -I specs/planned/memory-access/study/runs/runs.py all mbedtls`, and with `--opt O2`. Every
-check held: identical outputs, no site that differs, the whole runs' totals equal `libmem.so`'s (26 592 147 and
-24 027 791), and the handshake and bulk windows add up to the total. The other groups (TLS, X.509, PSA's core, the
-program) take 0.1 % or less of the total each.
+**[M]** `uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all mbedtls`, and with
+`--opt O2`. Every check held: identical outputs, no site that differs, the whole runs' totals equal `libmem.so`'s
+(26 592 147 and 24 027 791), and the handshake and bulk windows add up to the total. The other groups (TLS, X.509,
+PSA's core, the program) take 0.1 % or less of the total each.
 
 What the counts show:
 - **The handshake is 97.6 % of the accesses** (98.0 % at `-O2`); 4 KB of AES-GCM records are 2.4 %, 154.6 accesses

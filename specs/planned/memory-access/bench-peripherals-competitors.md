@@ -107,13 +107,13 @@ Between the firmware, the tools, and the competitors; each is new:
   plugin's site counts on QEMU `-icount` (a poll loop's entries, every other register access one event), then count =
   proportion x the target total / events per call. The counts freeze after run 1.
 - **Run 1** of [the weights that need runs](study/report.md#weights-that-need-runs), study code beside runs 2 and 3 in
-  `study/runs/zephyr/`, run as they are (`./x env python3 -I .../runs.py all zephyr`): Zephyr samples in their main
-  use, a UART echo and a timer-driven periodic task, not timer tests, on QEMU's `mps2-an521` with the spike's plugin and
-  `execs=on`, the window between the triggers after a warm-up. The author first checks that the plugin's counts hold on
-  `mps2-an521` (the spike's three checks). Each register site in the window is classified by the context of facts §1
-  (poll, time base, ISR status, data path, periodic, setup) into R1 to R6; the counts give register accesses per event,
-  the polls per poll loop, and the time base's share. It needs nothing of the bench peripherals, so it comes first, and
-  its polls per event set the `DELAY` of R1's polls.
+  `study/runs/zephyr/`, run as they are (`uv run --no-project python -I .../runs.py all zephyr`): Zephyr samples in
+  their main use, a UART echo and a timer-driven periodic task, not timer tests, on QEMU's `mps2-an521` with the
+  spike's plugin and `execs=on`, the window between the triggers after a warm-up. The author first checks that the
+  plugin's counts hold on `mps2-an521` (the spike's three checks). Each register site in the window is classified by
+  the context of facts §1 (poll, time base, ISR status, data path, periodic, setup) into R1 to R6; the counts give
+  register accesses per event, the polls per poll loop, and the time base's share. It needs nothing of the
+  bench peripherals, so it comes first, and its polls per event set the `DELAY` of R1's polls.
 - **The expected checksums** come from the competitor build on QEMU, QEMU `-icount`, Renode, and Unicorn, the values
   all four agree on, as feature 2's; a gate-scale run on Unicorn confirms the gate's build prints the same.
 

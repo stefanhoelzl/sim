@@ -445,7 +445,8 @@ def link_programs(bin_dir, programs):
 
 ARM, QEMU, SOFTFLOAT, TESTFLOAT = "arm-gnu-toolchain", "qemu-src", "berkeley-softfloat", "berkeley-testfloat"
 # The configure flags of the native QEMU `./x tools` builds: Arm system emulation (`./x bench-reference` on
-# mps2-an505), TCG plugins, no docs, and no -Werror for a newer host compiler.
+# mps2-an505), TCG plugins, no docs, and no -Werror for a newer host compiler. This build is the only QEMU; the
+# container has none.
 QEMU_FLAGS = ["--target-list=arm-softmmu", "--enable-plugins", "--disable-docs", "--disable-werror"]
 QEMU_PROGRAM = "bin/qemu-system-arm"
 TESTFLOAT_PROGRAM = "bin/testfloat_gen"

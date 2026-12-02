@@ -103,7 +103,7 @@ and the RTOS row cover them).
   `./x tools`. Our simulator runs no corpus image yet (no peripherals). Projects whose programs need another board
   (the nRF, RP2040, ESP32, and NXP HALs) are read only.
 - **Where things go:** the report and its scripts in this directory.
-  The runs build and run inside the dev container through `./x env` ([study/runs](study/runs/README.md)), read the
+  The runs build and run natively, with the QEMU of `./x tools` ([study/runs](study/runs/README.md)), read the
   corpus cache, and write nothing outside `target/` and this directory.
 - `../benchmarks.md` (the earlier plan's pattern workloads) is replaced for this milestone by
   [workloads.md](workloads.md) and this study; its patterns are input like the fact base's.

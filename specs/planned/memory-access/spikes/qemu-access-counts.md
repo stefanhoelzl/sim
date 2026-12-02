@@ -32,18 +32,17 @@ analysis script, in [qemu-access-counts/](qemu-access-counts/). Nothing in `env/
 
 - **A full trace instead of counts:** `libmem.so,print-accesses=on` gives every field. Its output for CoreMark
   alone is 241 M lines (about 15 GB), for a sum our plugin keeps in memory.
-- **Installed:** no plugin. `x`'s `build_qemu` (`./x tools`) and `env/Containerfile` run `make install`, which
-  installs `include/qemu-plugin.h` but no plugin `.so`. The build compiles `contrib/plugins/*.so` and
-  `tests/tcg/plugins/*.so` in the build tree (build log lines 904 to 922 and 3489 to 3499). `./x tools` builds in a
-  temporary directory that it deletes afterwards.
+- **Installed:** no plugin. `x`'s `build_qemu` (`./x tools`) runs `make install`, which installs
+  `include/qemu-plugin.h` but no plugin `.so`. The build compiles `contrib/plugins/*.so` and `tests/tcg/plugins/*.so`
+  in the build tree (build log lines 904 to 922 and 3489 to 3499). `./x tools` builds in a temporary directory that
+  it deletes afterwards.
 - **Proposal, not done** (the human decided against it: the plugin stays study code, never built by `./x tools`;
   [feature 1's "How"](../firmware-profile.md#how)): build our plugin in `./x tools` as its own small build next to
   QEMU's. A function after `build_qemu` compiles the plugin source with the `gcc` command below, against
   `{qemu dest}/include`, into `native/qemu-plugins-<hash of the source>/libaccess-counts.so`. The `stamped` check
-  works as for the other builds, so a change to the plugin rebuilds only the plugin, in a second, not QEMU.
-  `env/Containerfile` gets the same `gcc` line after QEMU's `make install`. The container has gcc and glib already,
-  because QEMU builds there. QEMU's own plugins are not needed. To keep `libmem.so` for the cross-check,
-  `build_qemu` would copy `build/tests/tcg/plugins/libmem.so` out of the build tree before `scratch` deletes it.
+  works as for the other builds, so a change to the plugin rebuilds only the plugin, in a second, not QEMU. QEMU's own
+  plugins are not needed. To keep `libmem.so` for the cross-check, `build_qemu` would copy
+  `build/tests/tcg/plugins/libmem.so` out of the build tree before `scratch` deletes it.
 
 ## 2. The window
 No QEMU plugin cuts one. `access-counts.so` has three window modes:
