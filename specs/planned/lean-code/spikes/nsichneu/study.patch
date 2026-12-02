@@ -1,0 +1,35 @@
+diff --git a/crates/sim-engine/src/arena.rs b/crates/sim-engine/src/arena.rs
+index a349f1b12..6b848d7a9 100644
+--- a/crates/sim-engine/src/arena.rs
++++ b/crates/sim-engine/src/arena.rs
+@@ -86,7 +86,14 @@ impl Arena {
+         let (at, len) = (self.used, code.len());
+         self.memory.write(at, code);
+         self.end = at + len;
+-        self.used = self.end.next_multiple_of(ALIGN);
++        static STUDY_ALIGN: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
++        let align = *STUDY_ALIGN.get_or_init(|| {
++            std::env::var("SIM_ALIGN")
++                .ok()
++                .and_then(|s| s.parse::<usize>().ok())
++                .unwrap_or(ALIGN)
++        });
++        self.used = self.end.next_multiple_of(align);
+         at
+     }
+ 
+@@ -129,7 +136,13 @@ impl Arena {
+     }
+ 
+     /// Keeps what the arena holds across flushes: the stubs.
+-    pub(crate) const fn fix(&mut self) {
++    pub(crate) fn fix(&mut self) {
++        let shift = std::env::var("SIM_SHIFT")
++            .ok()
++            .and_then(|s| s.parse::<usize>().ok())
++            .unwrap_or(0);
++        self.used += shift;
++        self.end = self.used;
+         self.fixed = self.used;
+     }
+ 

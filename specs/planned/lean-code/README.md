@@ -55,6 +55,13 @@ within their A/A in that run, -8.6 % and -2.5 % alone in 10 rounds. A stop +9 ho
 stack's deepest use 4 KiB, memcheck clean ([results](spikes/budget-register/)). Design read twelve findings; diff read
 five, among them a weakened draft of a recorded bench test, fixed. `./x gate` 162 s.
 
+nsichneu +2.0 to +2.2 % under feature 3 ([spikes/nsichneu/](spikes/nsichneu/README.md)): block placement, not the encodings.
+Feature 3 shortens 18 of nsichneu's 688 blocks; with blocks aligned to 16 bytes, 633 later ones move by 32 bytes, so hot
+blocks touch other 64-byte lines (L1-I misses +1.7 to +3.0 %, op-cache misses +3.1 %); a shift of 32 bytes swaps base and
+feature. Blocks aligned to 64 bytes make the layout independent of earlier lengths: L1-I misses -21 % on nsichneu and
+-17 % over all 20 by the cache model, for +3.3 to +4.4 % arena bytes; picojpeg and slre lose in the model; cycles not
+measured.
+
 ## Decisions
 - One feature for the three prototypes of the profile (P1, P2, P4); the budget is looked at after it (the human,
   2026-12-01).

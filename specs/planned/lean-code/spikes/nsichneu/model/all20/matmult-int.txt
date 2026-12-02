@@ -1,0 +1,4 @@
+base {'base': 81096704, 'ir': 19176739, 'i1': 796, 'ir_gen': 19134049, 'i1_gen': 125, 'lines64': 1826627, 'distinct64': 105, 'lines32': 2913565, 'distinct32': 178}
+f3 {'base': 81096704, 'ir': 19176542, 'i1': 848, 'ir_gen': 19134049, 'i1_gen': 133, 'lines64': 1441099, 'distinct64': 101, 'lines32': 2878693, 'distinct32': 175}
+base_a64 {'base': 81096704, 'ir': 19176739, 'i1': 802, 'ir_gen': 19134049, 'i1_gen': 123, 'lines64': 1457477, 'distinct64': 97, 'lines32': 2895209, 'distinct32': 174}
+f3_a64 {'base': 81096704, 'ir': 19176542, 'i1': 796, 'ir_gen': 19134049, 'i1_gen': 116, 'lines64': 1439997, 'distinct64': 96, 'lines32': 2877635, 'distinct32': 170}

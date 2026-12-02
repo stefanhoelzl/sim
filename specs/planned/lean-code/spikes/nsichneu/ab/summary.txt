@@ -1,0 +1,42 @@
+== align.json
+nsichneu smt% med 49.2 over limit 40 of 40
+  base     min   4188.6M (+0.00%) med   5707.3M  fe/kc  1021.8 icmiss 1198.26M ocmiss 1120.66M
+  f3       min   3417.6M (-18.41%) med   5920.1M  fe/kc  1283.2 icmiss 1234.51M ocmiss 1155.37M
+  base_a64 min   3293.1M (-21.38%) med   4897.4M  fe/kc  1038.4 icmiss 951.60M ocmiss 854.38M
+  f3_a64   min   3265.3M (-22.04%) med   5310.2M  fe/kc   823.1 icmiss 950.72M ocmiss 856.88M
+cubic smt% med 39.9 over limit 40 of 40
+  base     min   3290.2M (+0.00%) med   4253.5M  fe/kc  1013.9 icmiss 209.50M ocmiss 269.78M
+  f3       min   3113.6M (-5.37%) med   4555.0M  fe/kc   823.9 icmiss 199.83M ocmiss 267.32M
+  base_a64 min   3047.1M (-7.39%) med   4487.7M  fe/kc   861.3 icmiss 192.18M ocmiss 275.13M
+  f3_a64   min   2874.6M (-12.63%) med   4663.0M  fe/kc   785.1 icmiss 182.11M ocmiss 252.52M
+nettle-sha256 smt% med 38.0 over limit 40 of 40
+  base     min   1792.7M (+0.00%) med   2605.3M  fe/kc   535.6 icmiss 138.01M ocmiss 239.01M
+  f3       min   1730.3M (-3.48%) med   2527.3M  fe/kc   628.3 icmiss 92.85M ocmiss 209.07M
+  base_a64 min   2545.0M (+41.97%) med   2612.0M  fe/kc   563.2 icmiss 151.35M ocmiss 239.93M
+  f3_a64   min   1744.4M (-2.69%) med   2493.0M  fe/kc   514.9 icmiss 105.52M ocmiss 230.80M
+== branch.json
+nsichneu smt% med 51.8 over limit 30 of 30
+  base     min   3673.3M (+0.00%) med   5754.9M  fe/kc  1306.2 misp 0.04M l2btb 29.31M redirect 0.16M itlb 56.22M
+  f3       min   4617.8M (+25.71%) med   5944.0M  fe/kc  1276.4 misp 0.01M l2btb 34.78M redirect 0.17M itlb 56.57M
+  f3_a64   min   3176.6M (-13.52%) med   5452.0M  fe/kc  1088.8 misp 0.03M l2btb 6.62M redirect 0.08M itlb 60.41M
+== real.json
+nsichneu smt% med 31.7 over limit 30 of 30
+  base     min   2974.7M (+0.00%) med   4301.7M  fe/kc  1057.0 brmiss 0.00M stli 0.00M
+  base2    min   2959.4M (-0.52%) med   3532.8M  fe/kc  1015.9 brmiss 0.00M stli 0.01M
+  f3       min   3020.9M (+1.55%) med   4199.6M  fe/kc  1050.5 brmiss 0.00M stli 0.02M
+== shift.json
+nsichneu smt% med 46.9 over limit 80 of 80
+  base0    min   2920.9M (+0.00%) med   4416.9M  fe/kc   944.9 icmiss 1180.49M ocmiss 1040.45M
+  f3_0     min   3169.8M (+8.52%) med   3752.1M  fe/kc  1098.9 icmiss 1200.34M ocmiss 1102.29M
+  base32   min   3032.4M (+3.82%) med   4465.0M  fe/kc  1145.2 icmiss 1185.22M ocmiss 1078.08M
+  f3_32    min   3092.2M (+5.86%) med   4500.2M  fe/kc  1147.0 icmiss 1209.96M ocmiss 1061.20M
+  base16   min   3276.5M (+12.17%) med   5759.1M  fe/kc  1476.5 icmiss 1186.98M ocmiss 1082.15M
+  f3_16    min   3356.4M (+14.91%) med   5017.9M  fe/kc  1498.9 icmiss 1186.97M ocmiss 1072.43M
+  base48   min   3040.5M (+4.09%) med   5197.8M  fe/kc   706.1 icmiss 1188.41M ocmiss 1052.77M
+  f3_48    min   3265.9M (+11.81%) med   4956.8M  fe/kc  1401.9 icmiss 1201.94M ocmiss 1118.07M
+== swap.json
+nsichneu smt% med 54.3 over limit 60 of 60
+  base0    min   3388.4M (+0.00%) med   5791.7M  fe/kc  1490.5 icmiss 1176.81M ocmiss 1104.21M
+  f3_0     min   3816.6M (+12.64%) med   5928.0M  fe/kc  1582.8 icmiss 1235.19M ocmiss 1155.58M
+  base32   min   3318.1M (-2.07%) med   5641.0M  fe/kc  1415.4 icmiss 1199.90M ocmiss 1138.83M
+  f3_32    min   3314.3M (-2.19%) med   5750.6M  fe/kc  1460.9 icmiss 1197.48M ocmiss 1052.10M
