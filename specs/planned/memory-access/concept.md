@@ -198,6 +198,9 @@ build it. Ideas for that discussion, none chosen:
 - each access site checks the range its last target granted, with the instructions of today's RAM check;
 - a page table from the address to the grant.
 
+Prior art: SAFIREFUZZ (USENIX Security 2023) rehosts Cortex-M firmware near native speed, and has to make memory and
+peripheral accesses cheap; feature 7's report reads it.
+
 An access always needs a check, since most addresses are known only at run time. Today's is `lea`, `cmp`, `ja`, 15.8 %
 of the generated code ([overhead](../vectors-and-speed/overhead/README.md)), so about 5 accesses per 100 generated
 instructions: each further instruction per access costs about 5 %, an estimate.

@@ -1,27 +1,45 @@
 # Feature 1: the memory patterns of open firmware
 
-Status: draft, for the human. Milestone: [memory-access](README.md). Its result is what the `membench-<part>`
-benchmarks ([workloads.md](workloads.md)) are compiled from.
+Status: draft, for the human; the design read's six findings folded in. Milestone: [memory-access](README.md). Its
+result is what the `membench-<part>` benchmarks ([workloads.md](workloads.md)) are compiled from.
 
 ## Goal
-A study of the source of open projects ([The projects](#the-projects)): RTOSes, vendor HALs, the stacks firmware is
-built from, libraries, and large open embedded projects. It finds how their code accesses memory, and which patterns
-recur, so that the benchmarks take their kernels from real firmware, as CoreMark takes list processing, matrices, and
-a state machine, and not from the access path's design. Done when the report in this directory gives:
-- the patterns, each with where it occurs (project, file, commit) and why it matters to a memory access;
-- which properties of an access the study found to distinguish firmware's accesses, and so what the benchmarks must
-  cover; the study decides them, not this note;
-- the parts of membench: which benchmarks there are and where their bounds lie, proposed in place of `membench-data`,
-  `membench-code`, and `membench-registers` where the patterns group otherwise; and per pattern, its benchmark;
-- per benchmark, its kernels and their proportions, with the reasons;
+The fact base [facts/firmware.md](../../facts/firmware.md) has a catalog of how firmware accesses peripherals: 15 open
+projects, 579 access sites, measured counts of the corpus images' runs. It leaves gaps (its "Gaps"): no weighting of
+sites by rate, no dynamic mix, STM32 only, and little on data, the stack, and code in RAM. This study fills them for
+the benchmarks, so that they take their kernels from real firmware, as CoreMark takes list processing, matrices, and a
+state machine, and not from the access path's design. Its raw sources (`PAT`, `SR`, `RL`) were in a session's
+scratchpad and are gone; what the fact base states stays as stated, with its marks.
 
-and the human has agreed it.
+Done when the report in this directory has:
+- **patterns:** each with where it occurs (project, file, commit) and what it does with memory, in words that name no
+  mechanism of the access path or the fast path, so that the kernel writer's brief can name this section alone;
+- **properties:** which properties of an access distinguish firmware's accesses, and so what the benchmarks must cover;
+  the study decides them, not this note;
+- **weights:** per pattern, its weight, with its mark;
+- **parts:** which benchmarks there are and where their bounds lie, proposed in place of `membench-data`,
+  `membench-code`, and `membench-registers` where the patterns group otherwise; per part its patterns, or "none";
+- **kernels:** per benchmark, its kernels and their proportions, each traced to patterns; per kernel, whether its
+  result depends on guest time, and its working set against the 192 KB of RAM of the smallest platform and the
+  benchmarks' two sizes ([workloads.md](workloads.md#the-benchmarks));
+
+and the human has agreed it. The report's last section, apart from the patterns, lists what the study met that bears
+on the fast path, for feature 7.
+
+## Weights
+- A pattern's weight is its share of the dynamic accesses of a program's run, in a window after start-up: measured
+  (**[M]**) where a run counts it, from source (**[S]**) where the code bounds it (a loop's trip count, a buffer's
+  size), and an estimate (**[E]**) otherwise, with its derivation, as the fact base marks its facts.
+- A pattern recurs when it occurs in at least two projects of different kinds (an RTOS, a HAL, a stack, a library, a
+  large project); one that doesn't is reported, without a weight in a kernel.
+- A kernel's proportion is the weights of its patterns over the programs that have them; the report shows the sum.
 
 ## The projects
 Proposed, for the human to agree. Chosen by: deployed on microcontrollers in numbers (the Eclipse Foundation's 2024
-survey: FreeRTOS 29 %, Zephyr 21 %, ThreadX 13 % of constrained devices), source readable, and one at least per kind
-of code. The study reads code and copies none: the kernels are written fresh from the patterns, so a project's license
-limits nothing but quoting. Each license below is to verify at the commit read.
+IoT and embedded developer survey, to cite at its source), source readable, and one at least per kind of code. The
+study reads code and copies none: the kernels are written fresh from the patterns, so a project's license limits
+nothing but quoting. Each license below is to verify at the commit read. Each project is read in the subsystems its
+row names, not whole.
 
 | Kind | Project | License | Why |
 |---|---|---|---|
@@ -57,40 +75,46 @@ Left out: Silicon Labs' Gecko SDK (its Master Software License Agreement), RT-Th
 row, a reason to add them would be a pattern the others lack), Mbed OS (end of life), wolfSSL and ChibiOS (Mbed TLS
 and the RTOS row cover them).
 
-## The benchmarks it serves
-- Like CoreMark: one self-contained firmware per benchmark, the patterns compiled into kernels with no dependency on a
-  project, an RTOS, a HAL, or a peripheral; one checksum decides a run.
-- Only the benchmark of peripheral registers (`membench-registers` until the study says otherwise) touches
-  peripherals, and only the bench peripherals of [bench-board.md](bench-board.md); which of them, the study decides.
-
 ## How
-- First, prior work. No study of how microcontroller firmware accesses memory was found (2026-12-02); the study builds
-  on what comes nearest and adds what is missing:
+- **Prior work first.** The fact base is the start; outside it, no study of how microcontroller firmware accesses
+  memory was found (2026-12-02). What comes nearest, each cited with its source in the report:
   - characterizations of embedded benchmarks: MiBench (2001), its instruction mix and memory accesses; BEEBS
     (arXiv 1308.5174), memory intensity per kernel on Cortex-M0 and M3; EEMBC's characterization of its suites;
-  - firmware rehosting and fuzzing, which emulate peripherals without the hardware: P2IM and Fuzzware (USENIX
-    Security 2022) classify each register access by its code, and control, status, and data registers recur
-    (arXiv 2608.29737); ES-Fuzz (arXiv 2403.06281) models data registers;
+  - firmware rehosting and fuzzing, which emulate peripherals without the hardware: P2IM (USENIX Security 2020) and
+    Fuzzware (USENIX Security 2022) classify each register access by its code; control, status, and data registers
+    recur in later work; ES-Fuzz models data registers;
   - static analysis: MINION (NDSS 2018) finds the regions each task reaches, with peripheral addresses as constants in
-    the code;
-  - prior art for the fast path, not for the patterns: SAFIREFUZZ (USENIX Security 2023) rehosts Cortex-M firmware
-    near native speed. The report passes it to feature 7.
-- Reading the code: the projects' data structures, buffers and queues, drivers, protocol stacks, start-up, and what
-  they place in RAM to run. Each source and its commit go into `sources/manifest.toml`.
-- Where the code doesn't settle how often a pattern runs, a project's program may be run on a competitor and its
-  accesses counted; that is a means of the study, not its subject.
-- The projects and the programs read are in the report, each with why.
+    the code.
+- **Sources through the corpus.** Each project goes into `corpus/suites.toml`, pinned by commit, fetched and built only
+  inside the dev container by `./x corpus` (downloaded code, and its build scripts, run nowhere else); a project only
+  read gets a pin without a build. The papers go into `sources/manifest.toml`.
+- **Reading** the subsystems each row names, for the patterns and their **[S]** bounds.
+- **Runs, for [M].** On QEMU 11.1.2's `mps2-an505` (Cortex-M33), the board Zephyr and FreeRTOS support and our bench
+  layer uses, with a TCG plugin that counts accesses per instruction address, region, width, and direction; QEMU has
+  memory plugins, so a spike checks first that one gives these counts, and the study builds only what it lacks. Our
+  simulator runs no corpus image yet (no peripherals). Projects whose programs need another board (the nRF, RP2040,
+  ESP32, and NXP HALs) are read only: their weights are **[S]** or **[E]**.
+- **Where things go:** the report and its scripts in this directory; the plugin, if one is built, in the scripts.
+  The scripts run with `uv run --no-project`, read the corpus cache, and write nothing outside `target/` and this
+  directory.
+- `../benchmarks.md` (the earlier plan's pattern workloads) is replaced for this milestone by
+  [workloads.md](workloads.md) and this study; its patterns are input like the fact base's.
 
 ## Public API
 None.
 
 ## Tests that decide "done"
-None; a study. Its check: each pattern cites its source, and each benchmark's kernels trace back to patterns.
+None; a study. Its checks: each pattern cites its source at a commit; each weight has its mark and, for **[M]**, its
+run's command; each kernel traces to patterns; two runs of one program give the same counts.
 
 ## Risks
-- The projects chosen decide the patterns: the human agrees the list of projects first.
+- The projects chosen decide the patterns: the human agrees the list first.
 - A pattern taken out of its project loses its context (an RTOS's scheduling, a driver's interrupts); the report says
   what each kernel keeps of it.
+- QEMU's counts follow the program on QEMU's peripherals; the number of polls depends on its timing, so polls are
+  counted per event, not per second.
+- The weights of read-only projects are not measured; the report keeps them apart.
 
 ## What it adds and deletes
-The report, committed in this directory; nothing in product code or `x`.
+The report and its scripts in this directory; pins in `corpus/suites.toml` and `sources/manifest.toml`; nothing in
+product code or `x`.

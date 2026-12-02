@@ -1,8 +1,8 @@
 # The bench board, its bench peripherals, and the bench firmware
 
-Status: planning. The behavior here is independent of any model API. Spikes are
-throwaway, so each spike builds these peripherals in the form of the mechanism it measures; the firmware, the
-runner, and this behavior are what stays. The patterns come from ../benchmarks.md.
+Status: planning. The behavior here is independent of any model API. Spikes are throwaway, so each spike builds these
+peripherals in the form of the mechanism it measures; the firmware, the runner, and this behavior are what stays. The
+patterns came from ../benchmarks.md; for this milestone, from [firmware-profile.md](firmware-profile.md).
 
 ## In the memory-access milestone
 Feature 6 of the [memory-access milestone](README.md) builds the models without interrupts, DMA, caches, or the MPU,
