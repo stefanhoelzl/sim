@@ -60,8 +60,10 @@ through `./x bench REF`.
 - [concept.md](concept.md): the milestone's concept
 - [workloads.md](workloads.md): the memory benchmarks, the competitors, and the report
 - [firmware-profile.md](firmware-profile.md): feature 1's design note; [study/](study/): its report and notes
-- [membench-data.md](membench-data.md): feature 2's design note; [membench-data-report.md](membench-data-report.md): its report
+- [membench-data.md](membench-data.md): feature 2's design note; [membench-data-report.md](membench-data-report.md):
+  its report
 - [models.md](models.md): feature 3's design note, models in place of the address space
+- [helper.md](helper.md): feature 4's design note, the translator on the path
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
