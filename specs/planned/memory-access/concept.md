@@ -197,6 +197,16 @@ build it. Ideas for that discussion, none chosen:
   without a limit, flash until it is programmed, a status flag until its next change, a FIFO's data register never);
 - each access site checks the range its last target granted, with the instructions of today's RAM check;
 - a page table from the address to the grant.
+- register descriptions (the human, 2026-12-02): when it is wired, a peripheral describes its window by ranges of
+  offsets: storage (an inline load, or an inline store through a write mask), read with a side effect, write with a
+  side effect (both a call through `MemoryMapped`), or write ignored (an inline no-op). The view is the register
+  state: the framework stores into it inline, and the peripheral reads it when it runs, so a storage range needs no
+  notification. A register whose value changes with time is a read with a side effect. The peripheral may change its
+  description, only inside its own call; a class table per page checked at run time needs no invalidation, a baked
+  one does. RAM is storage, flash storage and write ignored. The oracle: every range a side effect, the same
+  observations. Open: what "storage" promises (a reload register a scheduled event read already), words mixing
+  storage and side-effect fields (bit masks), and the granule of pages several peripherals share. An earlier step
+  towards it: an event per access, deferred or immediate, delivered when something reads the peripheral's state.
 
 Prior art: SAFIREFUZZ (USENIX Security 2023) rehosts Cortex-M firmware near native speed, and has to make memory and
 peripheral accesses cheap; feature 7's report reads it.
