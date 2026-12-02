@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""The benchmark ELFs (specs/planned/cortex-m-core/benchmarks.md), taken from 13e771fc7:legacy/bench/build.py: CoreMark
-and the 19 kernels of Embench-IoT 1.0, built natively with the pinned arm-none-eabi-gcc that `./x tools` installs.
+"""The benchmark ELFs (specs/planned/cortex-m-core/benchmarks.md), taken from 13e771fc7:legacy/bench/build.py: CoreMark,
+the 19 kernels of Embench-IoT 1.0, and membench's data parts (specs/planned/memory-access/membench-data.md), built
+natively with the pinned arm-none-eabi-gcc that `./x tools` installs.
 
   tools/bench/build.py [--bench TARGET]
 
 Without arguments: the gate's build on the CPU-only machine's platform layer, Embench's CPU_MHZ 1, CoreMark at 10
-iterations. With --bench: the competitor benchmark's build (competitor-benchmark.md) on the platform layer
-bench/firmware/targets/TARGET, CPU_MHZ 600 and 3000 iterations, and the empty window empty.elf (empty-port/). A
+iterations, MEMBENCH_SCALE 1. With --bench: the competitor benchmark's build (competitor-benchmark.md) on the platform
+layer bench/firmware/targets/TARGET, CPU_MHZ 600, 3000 iterations, MEMBENCH_SCALE 600 for membench's kernels and 150
+for its mixes, and the empty window empty.elf (empty-port/). A
 platform layer's trigger.c, where it has one, links into every ELF of its target.
 
 CoreMark and Embench are fetched at the commits of sources/manifest.toml (coremark-git, embench-iot-git) into the
@@ -41,6 +43,24 @@ BENCH_TARGETS = ["cpu-only", "qemu-an505", "renode-l552", "unicorn"]
 EMBENCH_KERNELS = ["aha-mont64", "crc32", "cubic", "edn", "huffbench", "matmult-int", "minver", "nbody",
                    "nettle-aes", "nettle-sha256", "nsichneu", "picojpeg", "qrduino", "sglib-combined", "slre", "st",
                    "statemate", "ud", "wikisort"]
+# membench (bench/firmware/membench/): per part, its kernels in the order of the mix's sequence, each with its calls per
+# unit of MEMBENCH_SCALE (as Embench's LOCAL_SCALE_FACTOR), which size the window of the kernel's ELF in the gate's
+# build to about 4 M guest cycles (membench-data-report.md). The mix's repeat counts are frozen in its source,
+# main_<part>.c.
+MEMBENCH_PARTS = {
+    "system": {"queue": 60, "stream": 49, "lists": 68, "alloc": 65, "packets": 51, "calls": 90, "copies": 79,
+               "interpreter": 40},
+    "arrays": {"dot": 8, "biquad": 15, "fft": 21, "strided": 8, "cipher": 61, "hash": 13, "bignum": 25, "pixels": 12},
+}
+MEMBENCH_KERNELS = {f"membench-{part}-{k}": (f"{part}_{k}", calls)
+                    for part, kernels in MEMBENCH_PARTS.items() for k, calls in kernels.items()}
+MEMBENCH_MIXES = {f"membench-{part}": [f"membench-{part}-{k}" for k in kernels]
+                  for part, kernels in MEMBENCH_PARTS.items()}
+MEMBENCH = [*MEMBENCH_KERNELS, *MEMBENCH_MIXES]
+# MEMBENCH_SCALE of the kernels and of the mixes, as CPU_MHZ 1 and 600; the competitor build's mixes at 150, since at
+# 600 the arrays mix is about 4 minutes of guest time (membench-data.md, "Changes after the agreement")
+MEMBENCH_SCALE = {"kernels": 1, "mixes": 1}
+BENCH_MEMBENCH_SCALE = {"kernels": 600, "mixes": 150}
 COMMAND_TIMEOUT = 600  # seconds, of each command
 
 
@@ -127,14 +147,17 @@ def compile_upstream(srcs, defs, incs, objdir):
 def sizes(target=None):
     """The build: the gate's (TARGET None) or the competitor benchmark's on the platform layer TARGET."""
     if target is None:
-        return {"target": TARGET, "iterations": COREMARK_ITERATIONS, "embench": EMBENCH_DEFINES, "empty": False}
+        return {"target": TARGET, "iterations": COREMARK_ITERATIONS, "embench": EMBENCH_DEFINES,
+                "membench": MEMBENCH_SCALE, "empty": False}
     if target not in BENCH_TARGETS:
         raise BuildError(f"no platform layer {target!r}; one of {', '.join(BENCH_TARGETS)}")
-    return {"target": target, "iterations": BENCH_COREMARK_ITERATIONS, "embench": BENCH_EMBENCH_DEFINES, "empty": True}
+    return {"target": target, "iterations": BENCH_COREMARK_ITERATIONS, "embench": BENCH_EMBENCH_DEFINES,
+            "membench": BENCH_MEMBENCH_SCALE, "empty": True}
 
 
 def build(stage, coremark, embench, build_sizes):
-    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, <kernel>.elf, and for the bench build empty.elf."""
+    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, <kernel>.elf, membench-*.elf, and for the bench
+    build empty.elf."""
     target = build_sizes["target"]
     trigger = FW / "targets" / target / "trigger.c"
     common = [FW / "common/startup.c", FW / "common/bench.c", *([trigger] if trigger.exists() else [])]
@@ -152,6 +175,17 @@ def build(stage, coremark, embench, build_sizes):
                                 stage / "obj" / kernel)
         link(stage / f"{kernel}.elf", target, [*common, FW / "embench-port/port.c"], objs, incs, defs, ["-lm"])
     shutil.rmtree(stage / "obj")
+    membench = FW / "membench"
+    incs, scale = [membench, FW / "common"], build_sizes["membench"]
+    for name, (kernel, calls) in MEMBENCH_KERNELS.items():
+        link(stage / f"{name}.elf", target,
+             [*common, membench / "main_kernel.c", membench / f"{kernel}.c", membench / "membench_common.c"], [], incs,
+             [f"-DMEMBENCH_SCALE={scale['kernels']}", f"-DMEMBENCH_ELF={kernel}", f"-DMEMBENCH_CALLS={calls}"])
+    for name, kernels in MEMBENCH_MIXES.items():
+        link(stage / f"{name}.elf", target,
+             [*common, membench / f"main_{name.removeprefix('membench-')}.c",
+              *(membench / f"{MEMBENCH_KERNELS[k][0]}.c" for k in kernels), membench / "membench_common.c"], [], incs,
+             [f"-DMEMBENCH_SCALE={scale['mixes']}"])
 
 
 def elf_dir(target=None):

@@ -2,10 +2,11 @@
 //! the cycle count at its start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end (`BKPT #0`), on the
 //! CPU-only machine with the costs of `costs::m4`. The values come from the run of the class `bench` in `./x gate`
 //! on the switch's first commit, where the interpreter and the translator gave the same cycles; they are the cost
-//! oracle once the interpreter is gone.
+//! oracle once the interpreter is gone. The membench benchmarks' values (specs/planned/memory-access/membench-data.md)
+//! come from today's translator on 2026-12-02: a baseline, not an oracle, since nothing else has run them.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-const STORED: [(&str, [u64; 3]); 20] = [
+const STORED: [(&str, [u64; 3]); 38] = [
     ("aha-mont64", [15_699, 3_970_847, 3_971_523]),
     ("coremark", [28_201, 4_381_017, 4_395_924]),
     ("crc32", [33_901, 4_736_812, 4_737_490]),
@@ -13,6 +14,27 @@ const STORED: [(&str, [u64; 3]); 20] = [
     ("edn", [63_306, 4_819_119, 4_839_065]),
     ("huffbench", [405_977, 4_659_819, 4_668_524]),
     ("matmult-int", [152_175, 5_901_103, 5_940_226]),
+    ("membench-arrays", [2_532_070, 76_718_381, 82_941_582]),
+    ("membench-arrays-bignum", [12_800, 4_078_102, 9_102_341]),
+    ("membench-arrays-biquad", [291_079, 4_282_176, 4_282_945]),
+    ("membench-arrays-cipher", [34_171, 4_066_029, 4_216_046]),
+    ("membench-arrays-dot", [742_026, 4_994_068, 4_994_837]),
+    ("membench-arrays-fft", [331_935, 4_415_681, 4_439_207]),
+    ("membench-arrays-hash", [690_014, 4_640_560, 4_647_498]),
+    ("membench-arrays-pixels", [422_995, 4_269_657, 4_270_388]),
+    ("membench-arrays-strided", [50_309, 4_213_895, 5_230_204]),
+    ("membench-system", [149_969, 14_794_394, 15_643_707]),
+    ("membench-system-alloc", [23_210, 4_052_562, 4_127_563]),
+    ("membench-system-calls", [13_421, 4_033_003, 4_078_717]),
+    ("membench-system-copies", [30_386, 4_013_963, 4_167_703]),
+    (
+        "membench-system-interpreter",
+        [35_602, 4_076_804, 4_294_223],
+    ),
+    ("membench-system-lists", [14_791, 4_016_525, 4_078_526]),
+    ("membench-system-packets", [34_569, 4_011_041, 4_109_945]),
+    ("membench-system-queue", [27_615, 4_001_657, 4_076_241]),
+    ("membench-system-stream", [13_640, 3_999_939, 4_121_986]),
     ("minver", [14_732, 4_602_965, 4_606_199]),
     ("nbody", [3_158_263, 6_311_312, 6_316_263]),
     ("nettle-aes", [60_791, 4_114_655, 4_120_210]),

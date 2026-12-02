@@ -1,0 +1,40 @@
+# The output of each membench benchmark (specs/planned/memory-access/membench-data.md, "Sizes and self-check"): one
+# line `<benchmark> <line>` per line of its output, in output order; a line starting with `#` is a comment. A kernel's
+# ELF prints one line, `checksum: 0x%08x` of its last call; a mix prints its kernels' lines in its sequence's order.
+# A run passes when its output is exactly its lines and r0 is 1. Read by common.verdict (tools/bench/common.py) and by
+# crates/sim-model-cortex-m/tests/benchmarks/.
+#
+# The values QEMU, Renode, and Unicorn agree on in the competitor build (MEMBENCH_SCALE 600 for a
+# kernel, 150 for a mix), confirmed by a run of the gate's build (MEMBENCH_SCALE 1) on Unicorn (specs/planned/memory-access/membench-data-report.md).
+membench-system-queue checksum: 0x549a9af3
+membench-system-stream checksum: 0x30d18ee8
+membench-system-lists checksum: 0x6fd7cd80
+membench-system-alloc checksum: 0xf95afed8
+membench-system-packets checksum: 0x1a3d7dcd
+membench-system-calls checksum: 0x9cabada8
+membench-system-copies checksum: 0x14f49072
+membench-system-interpreter checksum: 0x2394d85e
+membench-arrays-dot checksum: 0x750f0cc6
+membench-arrays-biquad checksum: 0x1fd34f52
+membench-arrays-fft checksum: 0xb980bcfa
+membench-arrays-strided checksum: 0x43d79669
+membench-arrays-cipher checksum: 0xb72f954f
+membench-arrays-hash checksum: 0x6f7b7b21
+membench-arrays-bignum checksum: 0x994ab055
+membench-arrays-pixels checksum: 0x00ef4b35
+membench-system checksum: 0x549a9af3
+membench-system checksum: 0x30d18ee8
+membench-system checksum: 0x6fd7cd80
+membench-system checksum: 0xf95afed8
+membench-system checksum: 0x1a3d7dcd
+membench-system checksum: 0x9cabada8
+membench-system checksum: 0x14f49072
+membench-system checksum: 0x2394d85e
+membench-arrays checksum: 0x750f0cc6
+membench-arrays checksum: 0x1fd34f52
+membench-arrays checksum: 0xb980bcfa
+membench-arrays checksum: 0x43d79669
+membench-arrays checksum: 0xb72f954f
+membench-arrays checksum: 0x6f7b7b21
+membench-arrays checksum: 0x994ab055
+membench-arrays checksum: 0x00ef4b35

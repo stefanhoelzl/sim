@@ -1,13 +1,15 @@
-//! The compute benchmarks on the CPU-only machine (specs/planned/cortex-m-core/benchmarks.md): `CoreMark` and the 19
-//! kernels of Embench-IoT 1.0, built by `tools/bench/build.py` into the directory `SIM_BENCH` names, which `./x gate`
-//! sets. The test class `bench`, in the release profile, outside coverage and outside `./x check`.
+//! The benchmarks on the CPU-only machine (specs/planned/cortex-m-core/benchmarks.md): `CoreMark`, the 19 kernels of
+//! Embench-IoT 1.0, and membench's data parts, 16 kernels and 2 mixes (specs/planned/memory-access/membench-data.md),
+//! built by `tools/bench/build.py` into the directory `SIM_BENCH` names, which `./x gate` sets. The test class `bench`,
+//! in the release profile, outside coverage and outside `./x check`.
 //!
 //! Each test runs its ELF to the benchmark's start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end
 //! (`BKPT #0`), resuming past each trigger as a debugger does, within twice the benchmark's measured cycles, and
 //! prints the cycles between the triggers; the cycles at each trigger and at the end are the stored ones (`cycles.rs`,
 //! specs/planned/handler-tier/switch.md). The verdict is the benchmark's own: `r0` = 1, which the port sets from
-//! Embench's `verify_benchmark`, and for `CoreMark` the lines of `bench/firmware/coremark-port/expected.txt` in its
-//! output.
+//! Embench's `verify_benchmark` and membench's kernels' own checks, for `CoreMark` the lines of
+//! `bench/firmware/coremark-port/expected.txt` in its output, and for a membench benchmark its output, exactly the
+//! lines of `bench/firmware/membench/expected.txt`.
 
 #![expect(
     clippy::unwrap_used,
@@ -35,6 +37,9 @@ const BKPT: u32 = 0xBE00;
 /// `CoreMark`'s expected lines, in output order; `#` lines are comments.
 const COREMARK_EXPECTED: &str =
     include_str!("../../../../bench/firmware/coremark-port/expected.txt");
+
+/// membench's expected lines: `<benchmark> <line>` per line of its output, in output order; `#` lines are comments.
+const MEMBENCH_EXPECTED: &str = include_str!("../../../../bench/firmware/membench/expected.txt");
 
 /// The directory of the benchmark ELFs, `SIM_BENCH`.
 fn elf_dir() -> PathBuf {
@@ -184,4 +189,56 @@ embench! {
     statemate: "statemate", 3_177_682;
     ud: "ud", 4_580_210;
     wikisort: "wikisort", 5_347_001;
+}
+
+/// The expected output lines of the membench benchmark `name`, in order.
+fn membench_lines(name: &str) -> Vec<&'static str> {
+    MEMBENCH_EXPECTED
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(benchmark, _)| *benchmark == name)
+        .map(|(_, line)| line)
+        .collect()
+}
+
+/// One test per membench benchmark (`MEMBENCH_SCALE` 1): the kernels' own checks decide `r0`, and its output is
+/// exactly its lines of `expected.txt`. The bound is twice its stored cycles at the end.
+macro_rules! membench {
+    ($($test:ident: $name:literal;)*) => {$(
+        #[test]
+        fn $test() {
+            let run = run($name, cycles::stored($name)[2]);
+            let expected = membench_lines($name);
+            assert!(!expected.is_empty(), "{}: no lines in expected.txt", $name);
+            assert_eq!(
+                run.out.lines().collect::<Vec<_>>(),
+                expected,
+                "{}: its checksum lines",
+                $name
+            );
+            assert!(run.between_triggers > 0);
+        }
+    )*};
+}
+
+membench! {
+    membench_system_queue: "membench-system-queue";
+    membench_system_stream: "membench-system-stream";
+    membench_system_lists: "membench-system-lists";
+    membench_system_alloc: "membench-system-alloc";
+    membench_system_packets: "membench-system-packets";
+    membench_system_calls: "membench-system-calls";
+    membench_system_copies: "membench-system-copies";
+    membench_system_interpreter: "membench-system-interpreter";
+    membench_arrays_dot: "membench-arrays-dot";
+    membench_arrays_biquad: "membench-arrays-biquad";
+    membench_arrays_fft: "membench-arrays-fft";
+    membench_arrays_strided: "membench-arrays-strided";
+    membench_arrays_cipher: "membench-arrays-cipher";
+    membench_arrays_hash: "membench-arrays-hash";
+    membench_arrays_bignum: "membench-arrays-bignum";
+    membench_arrays_pixels: "membench-arrays-pixels";
+    membench_system: "membench-system";
+    membench_arrays: "membench-arrays";
 }

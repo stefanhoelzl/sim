@@ -63,14 +63,14 @@ class RiseTest(unittest.TestCase):
                                ({"rust": 31_000}, "instructions +2.08 %")):
             with self.subTest(changed):
                 self.assertEqual(self.judge(crc32=changed),
-                                 (True, f"against main: 1 of 20 rise more than 2 %, the worst crc32 {worst}"))
+                                 (True, f"against main: 1 of {len(BENCHMARKS)} rise more than 2 %, the worst crc32 {worst}"))
         _, detail = self.judge(crc32={"generated": 1_030_000}, ud={"generated": 1_050_000}, st={"rust": 40_000})
-        self.assertIn("3 of 20 rise more than 2 %, the worst ud instructions +4.95 %", detail)
+        self.assertIn(f"3 of {len(BENCHMARKS)} rise more than 2 %, the worst ud instructions +4.95 %", detail)
 
     def test_a_rise_below_2_percent_and_a_fall_are_not_reported(self):
         for changed in ({"generated": 1_019_000}, {"rust": 29_000}, {"generated": 5_000}):
             with self.subTest(changed):
-                self.assertEqual(self.judge(crc32=changed), (True, "against main: 0 of 20 rise more than 2 %"))
+                self.assertEqual(self.judge(crc32=changed), (True, f"against main: 0 of {len(BENCHMARKS)} rise more than 2 %"))
 
     def test_nothing_comparable_is_said_with_its_reason(self):
         other = numbers() | {"tools": numbers()["tools"] | {"rustc": "rustc 0.9"}}

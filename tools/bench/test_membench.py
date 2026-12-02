@@ -1,0 +1,110 @@
+"""The verdict of a membench run (common.verdict) against bench/firmware/membench/expected.txt: each test guards a run
+whose checksum lines are wrong, missing, or out of order passing, or an expected file that can't decide a benchmark
+(tooling-guidelines.md)."""
+import os, pathlib, re, sys, unittest
+from unittest import mock
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import build  # noqa: E402
+import common  # noqa: E402
+import core  # noqa: E402
+from test_wall_time import Work  # noqa: E402
+
+KERNEL, MIX = "membench-system-queue", "membench-system"
+FAKE = (f"# a comment\n{KERNEL} checksum: 0x0000beef\n"
+        + "".join(f"{MIX} checksum: 0x{k:08x}\n" for k in range(len(build.MEMBENCH_MIXES[MIX]))))
+
+
+class VerdictTest(Work):
+    def setUp(self):
+        super().setUp()
+        self.expected = self.dir / "expected.txt"
+        self.expected.write_text(FAKE)
+
+    def verdict(self, benchmark, output, r0=1):
+        (self.dir / "out.bin").write_text(output)
+        (self.dir / "r0.bin").write_bytes(r0.to_bytes(4, "little"))
+        with mock.patch.object(common, "MEMBENCH_EXPECTED", self.expected):
+            common.verdict(benchmark, ["1", "2", "0"], self.dir, build.COREMARK_ITERATIONS)
+
+    def test_the_expected_lines_pass(self):
+        self.verdict(KERNEL, "checksum: 0x0000beef\n")
+        self.verdict(MIX, "".join(f"checksum: 0x{k:08x}\n" for k in range(len(build.MEMBENCH_MIXES[MIX]))))
+
+    def test_a_wrong_missing_extra_or_reordered_line_fails(self):
+        mix = [f"checksum: 0x{k:08x}\n" for k in range(len(build.MEMBENCH_MIXES[MIX]))]
+        for benchmark, output in ((KERNEL, "checksum: 0x0000beee\n"), (KERNEL, ""), (KERNEL, "checksum: 0x0000BEEF\n"),
+                                  (KERNEL, "checksum: 0x0000beef\nchecksum: 0x0000beef\n"),
+                                  (KERNEL, "checksum: 0x0000beef\nERROR\n"), (MIX, "".join(mix[:-1])),
+                                  (MIX, "".join([mix[1], mix[0], *mix[2:]]))):
+            with self.subTest(benchmark, output=output[-30:]), self.assertRaises(common.RunFailed) as e:
+                self.verdict(benchmark, output)
+            self.assertIn(benchmark, str(e.exception))
+
+    def test_r0_still_decides(self):
+        with self.assertRaises(common.RunFailed):
+            self.verdict(KERNEL, "checksum: 0x0000beef\n", r0=0)
+
+    def test_a_benchmark_without_expected_lines_fails(self):
+        with self.assertRaises(common.BenchError) as e:
+            self.verdict("membench-arrays-dot", "checksum: 0x0000beef\n")
+        self.assertIn("membench-arrays-dot", str(e.exception))
+
+
+class MembenchRunTest(Work):
+    def run_stub(self, output):
+        argv = [sys.executable, "-B", HERE / "testdata/stub_sim.py", "120", 0, "1", output]
+        return core.measure(argv, self.dir / "run", benchmark=KERNEL, cpus=[os.sched_getaffinity(0).pop()],
+                            iterations=build.BENCH_COREMARK_ITERATIONS)
+
+    def test_a_run_s_lines_decide_it(self):
+        """Guards: a membench run measured whose checksum differs (core.measure through the stub simulator)."""
+        line = f"{common.membench_lines(KERNEL)[0]}\n"
+        self.run_stub(line)
+        with self.assertRaises(common.RunFailed):
+            self.run_stub(f"checksum: 0x{int(line.split('0x')[1], 16) ^ 1:08x}\n")
+
+
+class ExpectedTest(unittest.TestCase):
+    """The committed file."""
+
+    def test_every_membench_benchmark_has_its_lines(self):
+        for b in build.MEMBENCH:
+            with self.subTest(b):
+                lines = common.membench_lines(b)
+                self.assertEqual(len(lines), len(build.MEMBENCH_MIXES.get(b, [b])))
+                for line in lines:
+                    self.assertRegex(line, r"^checksum: 0x[0-9a-f]{8}$")
+
+    def test_a_mix_prints_its_kernels_lines_in_its_sequence(self):
+        """A call's result doesn't depend on the calls before it, so a mix's lines are its kernels' own."""
+        for mix, kernels in build.MEMBENCH_MIXES.items():
+            with self.subTest(mix):
+                self.assertEqual(common.membench_lines(mix), [common.membench_lines(k)[0] for k in kernels])
+
+    def test_each_line_changed_by_one_bit_fails(self):
+        """The once-check of the design note: every expected line with any one bit of its value flipped fails."""
+        work = common.ROOT / "target/test-bench/one-bit"
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+        for b in build.MEMBENCH:
+            lines = common.membench_lines(b)
+            for k, line in enumerate(lines):
+                value = int(re.search(r"0x([0-9a-f]{8})$", line)[1], 16)
+                for bit in range(32):
+                    bad = [*lines[:k], f"checksum: 0x{value ^ (1 << bit):08x}", *lines[k + 1:]]
+                    (work / "out.bin").write_text("".join(f"{x}\n" for x in bad))
+                    with self.subTest(b, line=k, bit=bit), self.assertRaises(common.RunFailed):
+                        common.verdict(b, ["1", "2", "0"], work, build.BENCH_COREMARK_ITERATIONS)
+            (work / "out.bin").write_text("".join(f"{x}\n" for x in lines))
+            common.verdict(b, ["1", "2", "0"], work, build.BENCH_COREMARK_ITERATIONS)
+
+    def test_the_benchmarks_hold_membench(self):
+        self.assertEqual(common.BENCHMARKS, ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH])
+        self.assertEqual(len(build.MEMBENCH), 18)
+
+
+if __name__ == "__main__":
+    unittest.main()

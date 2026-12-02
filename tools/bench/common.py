@@ -8,7 +8,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXPECTED = ROOT / "bench/firmware/coremark-port/expected.txt"
 REFERENCE = ROOT / "bench/reference/reference.json"  # the entries of `./x bench-reference`
 CRCFINAL = pathlib.Path(__file__).with_name("coremark-crcfinal.toml")
-BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS]
+MEMBENCH_EXPECTED = ROOT / "bench/firmware/membench/expected.txt"
+BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH]
 COMMAND_TIMEOUT = 120  # seconds
 PT_LOAD = 1
 CLOCK_HZ = 160_000_000  # a window's guest time is sim's cycles at 160 MHz
@@ -114,9 +115,19 @@ def coremark_lines(iterations):
     return [re.sub(r"0x[0-9a-f]+$", value, line) if line.startswith("[0]crcfinal") else line for line in lines]
 
 
+def membench_lines(benchmark):
+    """The output lines of the membench BENCHMARK, in order, from MEMBENCH_EXPECTED; BenchError where it has none."""
+    found = [line.split(" ", 1)[1] for line in MEMBENCH_EXPECTED.read_text().splitlines()
+             if line and not line.startswith("#") and line.split(" ", 1)[0] == benchmark and " " in line]
+    if not found:
+        raise BenchError(f"{benchmark}: no lines in {MEMBENCH_EXPECTED.name}")
+    return found
+
+
 def verdict(benchmark, stops, run_dir, iterations):
-    """RunFailed unless the run's STOPS are 1, 2, 0 and what it left in RUN_DIR passes: r0.bin holds 1, and CoreMark
-    printed its lines in order to out.bin with no other line holding "ERROR"."""
+    """RunFailed unless the run's STOPS are 1, 2, 0 and what it left in RUN_DIR passes: r0.bin holds 1, CoreMark
+    printed its lines in order to out.bin with no other line holding "ERROR", and a membench benchmark printed exactly
+    its lines (membench_lines)."""
     if stops != ["1", "2", "0"]:
         raise RunFailed(f"{benchmark}: stops {''.join(stops) or 'none'}, not 120")
     r0 = (run_dir / "r0.bin").read_bytes() if (run_dir / "r0.bin").exists() else b""
@@ -132,3 +143,9 @@ def verdict(benchmark, stops, run_dir, iterations):
             at = out.index(line, at) + 1
         if extra := [line for line in out if "ERROR" in line and line not in want]:
             raise RunFailed(f"coremark: another ERROR line: {extra[0]!r}")
+    elif benchmark in build.MEMBENCH:
+        out, want = output.splitlines(), membench_lines(benchmark)
+        if out != want:
+            k = next(k for k in range(max(len(out), len(want))) if out[k:k + 1] != want[k:k + 1])
+            raise RunFailed(f"{benchmark}: output line {k + 1} is {out[k] if k < len(out) else None!r}, not "
+                            f"{want[k] if k < len(want) else None!r}")

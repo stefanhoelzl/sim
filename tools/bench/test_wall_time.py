@@ -262,7 +262,7 @@ class CommandTest(Work):
 
     def test_a_second_run_runs_nothing_and_shows_the_table(self):
         self.command()
-        self.assertEqual(len(self.runs), 20 * (6 + 3 * (len(SIMS) - 1)))
+        self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * (6 + 3 * (len(SIMS) - 1)))
         out = self.command()
         self.assertEqual(self.runs, [])
         self.assertIn("2.00", out)

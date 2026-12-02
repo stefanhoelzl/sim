@@ -22,7 +22,8 @@ Done when:
   in `./x bench` and in `./x bench-reference` against the competitors;
 - the report of feature 7 is in this directory, the human has decided the fast path, and its features are built; with it
   off every benchmark gives the same observations;
-- CoreMark and the 19 Embench kernels keep their guest cycles, and the ISA vectors and slicing still pass;
+- CoreMark, the 19 Embench kernels, and the membench benchmarks keep their guest cycles, and the ISA vectors and
+  slicing still pass;
 - `./x gate` passes on the tip.
 
 The target for the fast path is within 2 % of each benchmark's baseline, on the 20 benchmarks and every membench
@@ -42,7 +43,7 @@ Proposed; each design note may split or merge them.
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
 | 1 | The memory patterns of open firmware: a study of their source, and the benchmarks' kernels ([firmware-profile.md](firmware-profile.md)) | none; a study | done ([report](study/report.md)) |
-| 2 | `membench-system` and `membench-arrays`, each its kernels and their mix, from feature 1's report, in `./x bench` on today's translator and in `./x bench-reference` | their checksums | not started |
+| 2 | `membench-system` and `membench-arrays`, each its kernels and their mix, from feature 1's report, in `./x bench` on today's translator and in `./x bench-reference` | their checksums | done ([report](membench-data-report.md)) |
 | 3 | Models in place of the address space: the public types, `MemoryMapped` and `ExecutableMemory`, RAM and flash as models, the SoC's description and state struct; the ELF loader, the harnesses, and the existing slow paths on them; the translator unchanged | the ISA vectors, the benchmarks' self-checks and cycles, slicing | not started |
 | 4 | The translator on the path: every inline access deleted, the one helper with the instant, the core's alignment and execute-never; `bench/numbers.toml` written anew | as 3 | not started |
 | 5 | Code in RAM: RAM as `ExecutableMemory`, the marks, "code changed"; `membench-code`, `membench-system` linked to RAM | RAM-loaded and self-modifying test firmware, at every slicing; its checksum | not started |
@@ -58,7 +59,8 @@ through `./x bench REF`.
 ## Files
 - [concept.md](concept.md): the milestone's concept
 - [workloads.md](workloads.md): the memory benchmarks, the competitors, and the report
-- [firmware-profile.md](firmware-profile.md): feature 1's design note
+- [firmware-profile.md](firmware-profile.md): feature 1's design note; [study/](study/): its report and notes
+- [membench-data.md](membench-data.md): feature 2's design note; [membench-data-report.md](membench-data-report.md): its report
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),

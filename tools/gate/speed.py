@@ -1,10 +1,11 @@
 """The gate's speed check (specs/planned/vectors-and-speed/bench-tools.md, testing.md "System tests"): the numbers of
 `./x bench` (tools/bench/bench.py) of the tree.
 
-It fails where bench/numbers.toml isn't current: of these tools and ELFs, each number within CURRENT_PERMILLE of the
-measured. Its line reports, and never fails on, the benchmarks whose window's instructions rise more than
-LIMIT_PERCENT over main's file (on main's own commit, over the parent's). It ends with the approximate
-realtime factors (bench.realtime), which no verdict uses."""
+It fails where bench/numbers.toml isn't current: of these tools and ELFs, every benchmark measured and no other, each
+number within CURRENT_PERMILLE of the measured. Its line reports, and never fails on, the benchmarks whose window's
+instructions rise more than LIMIT_PERCENT over main's file (on main's own commit, over the parent's); the comparison is
+over the benchmarks both hold, and it counts the others as new. It ends with the approximate realtime factors
+(bench.realtime), which no verdict uses."""
 import pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -13,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tools/gate"))
 sys.path.insert(0, str(ROOT / "tools/bench"))
 import bench  # noqa: E402
 from bench import NotUsable  # noqa: E402
-from common import BENCHMARKS, BenchError, finished  # noqa: E402
+from common import BenchError, finished  # noqa: E402
 
 LIMIT_PERCENT = 2
 CURRENT_PERMILLE = 1
@@ -21,7 +22,12 @@ ANEW = "write it anew (./x bench --write)"
 
 
 def stale(tree, measured):
-    """The first number of the file TREE that isn't current with MEASURED, as text, or None."""
+    """The first number of the file TREE that isn't current with MEASURED, as text, or None; a benchmark only one of them
+    holds is one."""
+    if odd := [b for b in measured["benchmarks"] if b not in tree["benchmarks"]]:
+        return f"{odd[0]}: not in the file"
+    if odd := [b for b in tree["benchmarks"] if b not in measured["benchmarks"]]:
+        return f"{odd[0]}: in the file, not measured"
     for b, numbers in measured["benchmarks"].items():
         for name, n in numbers.items():
             held = tree["benchmarks"][b][name]
@@ -31,10 +37,12 @@ def stale(tree, measured):
 
 
 def rises(measured, base):
-    """{benchmark: (percent, text) of its rise over BASE, of the window's instructions} of the benchmarks over the
-    limit."""
+    """{benchmark: (percent, text) of its rise over BASE, of the window's instructions} of the benchmarks over the limit,
+    of those BASE holds."""
     over = {}
     for b, numbers in measured["benchmarks"].items():
+        if b not in base["benchmarks"]:
+            continue
         new, old = bench.window(numbers), bench.window(base["benchmarks"][b])
         if (percent := 100 * (new - old) / old) > LIMIT_PERCENT:
             over[b] = percent, f"{b} instructions {bench.percent(new, old)}"
@@ -52,7 +60,9 @@ def judge(tree, measured, base):
         return True, f"against main: not comparable ({reason})"
     over = rises(measured, base).values()
     worst = f", the worst {max(over)[1]}" if over else ""
-    return True, f"against main: {len(over)} of {len(BENCHMARKS)} rise more than {LIMIT_PERCENT} %{worst}"
+    common = sum(b in base["benchmarks"] for b in measured["benchmarks"])
+    new = f"; {len(measured['benchmarks']) - common} new" if common < len(measured["benchmarks"]) else ""
+    return True, f"against main: {len(over)} of {common} rise more than {LIMIT_PERCENT} %{worst}{new}"
 
 
 def git(root, *args):

@@ -7,9 +7,10 @@ bench/numbers.toml that holds them, which the gate's speed check (tools/gate/spe
 It runs the runner examples/profile on each of the gate's ELFs under callgrind and counts the host instructions of the
 window only: those at the block map's addresses are the generated code's, every other one is Rust's (the engine's stubs
 too). It prints both and their sum per benchmark, each beside REF's committed file, or the tree's without REF; a file it
-can't compare with gives one line and no number. --write writes the file. A failure is one line on stderr and exit 1.
-The numbers are the same under any machine load, as long as the code and the tools are. Beside them, and not in the
-file, it prints an approximate realtime factor per benchmark (realtime), scaled from the last measured one.
+can't compare with gives one line and no number. The comparison is over the benchmarks both hold: one the file lacks is
+shown as new, and the sum over the common ones is `common`, not `all`. --write writes the file. A failure is one line on
+stderr and exit 1. The numbers are the same under any machine load, as long as the code and the tools are. Beside them,
+and not in the file, it prints an approximate realtime factor per benchmark (realtime), scaled from the last measured one.
 """
 import argparse, concurrent.futures.process, json, os, pathlib, re, shutil, statistics, sys, tomllib
 
@@ -135,8 +136,8 @@ class NotUsable(Exception):
 
 
 def parse(text):
-    """The numbers of the file TEXT: {"tools", "elfs", "benchmarks"}; NotUsable for another format, a missing
-    key, or a count that isn't positive."""
+    """The numbers of the file TEXT: {"tools", "elfs", "benchmarks"}, of the benchmarks it holds; NotUsable for another
+    format, a missing key, benchmarks whose ELFs and numbers differ, or a count that isn't positive."""
     try:
         table = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -144,9 +145,11 @@ def parse(text):
     if table.get("format") != FORMAT:
         raise NotUsable(f"format {table.get('format')}, not {FORMAT}")
     try:
-        found = {"tools": {t: table["tools"][t] for t in TOOLS},
-                 "elfs": {b: table["elfs"][b] for b in BENCHMARKS},
-                 "benchmarks": {b: {n: table["benchmarks"][b][n] for n in NUMBERS} for b in BENCHMARKS}}
+        elfs, benchmarks = table["elfs"], table["benchmarks"]
+        if odd := sorted(set(elfs) ^ set(benchmarks)):
+            raise NotUsable(f"{odd[0]}: in only one of [elfs] and [benchmarks]")
+        found = {"tools": {t: table["tools"][t] for t in TOOLS}, "elfs": dict(elfs),
+                 "benchmarks": {b: {n: benchmarks[b][n] for n in NUMBERS} for b in benchmarks}}
     except (KeyError, TypeError) as e:
         raise NotUsable(f"no key {e}") from None
     for b, numbers in found["benchmarks"].items():
@@ -170,11 +173,12 @@ def text(numbers):
 
 
 def differs(a, b):
-    """Why the numbers A and B aren't comparable (another tool, CPU, or ELF), or None."""
+    """Why the numbers A and B aren't comparable (another tool or CPU, or the ELF of a benchmark both hold), or None."""
     for name, value in a["tools"].items():
         if value != b["tools"][name]:
             return f"{name}: {value} against {b['tools'][name]}"
-    return next((f"the ELF of {name} differs" for name, value in a["elfs"].items() if value != b["elfs"][name]), None)
+    return next((f"the ELF of {name} differs" for name, value in a["elfs"].items()
+                 if name in b["elfs"] and value != b["elfs"][name]), None)
 
 
 def committed(ref, root):
@@ -202,9 +206,9 @@ def percent(new, old):
     return f"{100 * (new - old) / old:+.2f} %" if old else "new" if new else "0"
 
 
-def with_sum(benchmarks):
-    """BENCHMARKS {benchmark: its numbers} and their sums, as `all`."""
-    return {**benchmarks, "all": {k: sum(n[k] for n in benchmarks.values()) for k in NUMBERS}}
+def with_sum(benchmarks, name, summed):
+    """BENCHMARKS {benchmark: its numbers} and the sums of those of SUMMED, as NAME."""
+    return {**benchmarks, name: {k: sum(benchmarks[b][k] for b in summed) for k in NUMBERS}}
 
 
 def realtime(measured, path=common.REFERENCE):
@@ -247,15 +251,21 @@ def realtime_source(factors):
 
 def table(measured, base, factors):
     """The table of the numbers MEASURED and their window, with their change against BASE's (None: no change), and of
-    FACTORS (realtime), with their lines."""
-    head = f"{'benchmark':<15}" + "".join(f"{k:>13}{'change':>10}" for k in (*NUMBERS, "window")) + f"{'realtime':>10}"
-    old = with_sum(base["benchmarks"]) if base else None
+    FACTORS (realtime), with their lines: a benchmark BASE lacks is new, and the sum is over the benchmarks both hold,
+    `all` where that is every one, else `common`."""
+    shown = (*NUMBERS, "window")
+    width = max(15, *(len(b) + 1 for b in measured["benchmarks"]))
+    head = f"{'benchmark':<{width}}" + "".join(f"{k:>13}{'change':>10}" for k in shown) + f"{'realtime':>10}"
+    summed = [b for b in measured["benchmarks"] if not base or b in base["benchmarks"]]
+    name = "all" if len(summed) == len(measured["benchmarks"]) else "common"
+    old = with_sum(base["benchmarks"], name, summed) if base else None
     lines = [head, "-" * len(head)]
-    for b, n in with_sum(measured["benchmarks"]).items():
-        new, was = ([*(x[k] for k in NUMBERS), window(x)] for x in (n, old[b] if old else n))
-        approx = f"~{factors[b][0]:.2f}" if b in factors else "" if b == "all" else "-"
-        lines.append(f"{b:<15}" + "".join(f"{k:>13}{percent(k, w) if old else '-':>10}" for k, w in zip(new, was))
-                     + f"{approx:>10}".rstrip())
+    for b, n in with_sum(measured["benchmarks"], name, summed).items():
+        new = [*(n[k] for k in NUMBERS), window(n)]
+        was = [*(old[b][k] for k in NUMBERS), window(old[b])] if old and b in old else None
+        change = [percent(k, w) for k, w in zip(new, was)] if was else ["new" if old else "-"] * len(new)
+        approx = f"~{factors[b][0]:.2f}" if b in factors else "" if b == name else "-"
+        lines.append(f"{b:<{width}}" + "".join(f"{k:>13}{c:>10}" for k, c in zip(new, change)) + f"{approx:>10}".rstrip())
     return "\n".join([*lines, realtime_summary(factors), realtime_source(factors)])
 
 
