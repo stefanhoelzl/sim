@@ -37,8 +37,8 @@ Proposed; each design note may split or merge them.
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
 | 1 | The plain memory workloads of [workloads.md](workloads.md), on today's translator and the competitors | the workloads' self-checks | not started |
-| 2 | The access path: accesses, alignment, target descriptions, the peripheral API (public API), RAM and flash as targets, the one helper with the exact instant; every inline access deleted; `bench/numbers.toml` written anew | the ISA vectors, the benchmarks' and workloads' self-checks, the benchmarks' cycles, slicing | not started |
-| 3 | Code in RAM: fetches from RAM, the marks, "code changed"; its workloads | RAM-loaded and self-modifying test firmware, at every slicing | not started |
+| 2 | The access path: accesses, alignment, target descriptions, the peripheral API and `ExecutableMemory` (public API), RAM and flash as targets, the one helper with the exact instant; every inline access deleted; `bench/numbers.toml` written anew | the ISA vectors, the benchmarks' and workloads' self-checks, the benchmarks' cycles, slicing | not started |
+| 3 | Code in RAM: RAM as `ExecutableMemory`, the marks, "code changed"; its workloads | RAM-loaded and self-modifying test firmware, at every slicing | not started |
 | 4 | Bench peripherals as targets, their workloads, and their models on the competitors | the workloads' self-checks, slicing | not started |
 | 5 | Measurement of the path on every workload: a report, no product code ([workloads.md](workloads.md#the-report)) | none | not started |
 | 6 and on | The fast path, as the human decides on feature 5's report | as 2 to 4, with the fast path on and off | open |

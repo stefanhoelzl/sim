@@ -11,8 +11,8 @@ peripheral: for every load and store it emits the address and one call.
 
 ```text
  load, store ──► helper ─┐
- core in Rust ───────────┼──► align ──► lookup ──► target ──► value or fault
- fetch (translating) ────┘   (core's)
+ core in Rust ───────────┴──► align ──► lookup ──► target: read, write ──► value or fault
+ translator ──────────────► execute-never ──► lookup ──► target: peek ──► bytes or fault
 ```
 
 The path comes first, with no shortcut, and is slow. The human decides the fast path from its measurements. A fast
@@ -21,10 +21,9 @@ path without it stays as its oracle.
 
 ## The access
 - An access is an address, a width, a direction, and an instant: the cycle of its instruction.
-- A fetch is a read. It happens when a block is translated, which may be ahead of what the core runs, so its instant
-  means nothing. The machine says which targets are executable, and the framework refuses a fetch from any other. A
-  read of an executable target has no side effect and doesn't depend on the instant: an invariant no type enforces,
-  with a test over the SoC's executable targets.
+- The translator reads instructions with `peek` ([Executable memory](#executable-memory)), not with an access: it
+  reads when a block is translated, ahead of what the core runs and maybe once, so the read has no instant and no
+  effect.
 - An access carries its alignment rule (`Align::Natural` or `Align::Any`) from the instruction to the core's
   alignment function, not to the target.
 - The master, the attributes (privilege, security, memory type), and the kind aren't part of an access, because
@@ -41,6 +40,8 @@ another master wouldn't call.
 - Every other unaligned access is split into naturally aligned ones, the largest pieces in address order, as the M33
   does on its bus ([timing notes](../../hardware/cortex-m33/ref/timing-notes.md)). Each piece is looked up by itself.
 - An aligned access pays one test.
+- Execute-never is the core's too: Arm's default memory map marks regions the core doesn't fetch from, which the MPU can
+  change later. The translator's read of such a region faults before the lookup.
 
 ## The SoC and its targets
 An SoC is one memory domain, known when the simulator is built: accesses happen only inside it. Boards and
@@ -54,7 +55,7 @@ environments connect inputs and outputs and never enter the access path.
 struct Target<S> {                                    // a temporary crate interface
     base: u32,
     size: u32,
-    executable: bool,
+    peek: Option<fn(&S, u32, Width) -> Result<u32, BusFault>>,
     read: fn(&mut S, Access) -> Result<ReadResponse, BusFault>,
     write: fn(&mut S, Access, u32) -> Result<WriteResponse, BusFault>,
 }
@@ -94,6 +95,28 @@ impl BusFault { pub fn new() -> Self; }               // Copy, Default, Error, p
 - A peripheral picks the register with a `match` on the offset: about 6 host instructions for a dense one of 20
   registers (counted in the generated assembly).
 
+## Executable memory
+What can be executed implements a second trait, beside `MemoryMapped`: RAM and flash implement both, a peripheral only
+`MemoryMapped`. Agreed:
+
+```rust
+pub trait ExecutableMemory {
+    fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault>;
+}
+```
+
+- `peek` gives content, not a fetch: `&self` without an instant, so the types say that it has no effect and doesn't
+  depend on time. Only interior mutability can break that.
+- A fetch as an event (a cache lookup, prefetch, wait states) is a matter of the run, in the order the core executes,
+  with the stages' own state; a cache must not see `peek`, or its hits would depend on when blocks were translated. It
+  is [later](later.md#deferred).
+- A target without `ExecutableMemory` in a region the core may execute from answers a bus fault.
+- A debugger's read without effect is a `peek` too. When targets get one for data, the two become one trait, so RAM has
+  one `peek`.
+- Later, executable memory can serve the translator better: its bytes directly, or which of them may change.
+- A cache that holds data other than its memory's (stale code after flash programming) needs `peek` through the stage;
+  a design question of the caches.
+
 ## The helper
 - One helper replaces `slow_load` and `slow_store`, which call the address space today
   (`crates/sim-engine/src/native.rs:315`, `crates/sim-engine/src/native.rs:329`). It serves every target and every
@@ -110,7 +133,7 @@ impl BusFault { pub fn new() -> Self; }               // Copy, Default, Error, p
 - The flags and ITSTATE go to their state words before each access, as today.
 
 ## Code that changes
-A fetch from RAM is answered by RAM, as one from flash is by flash. What RAM adds is that a write can change bytes
+RAM is executable memory, as flash is. What RAM adds is that a write can change bytes
 that a block was translated from.
 - The framework marks each halfword a block was translated from; data beside the code has no mark.
 - Every write passes the helper, which tests the marks the write covers: a write by the translated code and one
@@ -148,13 +171,12 @@ instructions: each further instruction per access costs about 5 %, an estimate.
 - Latency: a block's entry proves that its whole cost fits before the deadline, and a run stops at the exact
   instruction because costs are static. A latency charged at an access breaks both. Nothing delays an access
   in this milestone.
-- To verify against the Arm manual in feature 2: the default memory map, the order of a split's pieces, and what an
-  unaligned store leaves whose second piece faults.
+- To verify against the Arm manual in feature 2: the default memory map with its execute-never regions, the order of a
+  split's pieces, and what an unaligned store leaves whose second piece faults.
 - Expected, to verify with the MPU: the split comes before the MPU's check, and the Device check after it, since the
   MPU can change the memory type.
 - The layout of `Access` and the responses: an `Access` of over 16 bytes, or a result of over 16 bytes (a read with a
   64-bit expiry), passes through memory instead of registers.
-- Which of the memory map's regions refuse a fetch by the architecture (the Arm default map's XN regions).
 - How a call site encodes the constant of its instant in the access word.
 
 ## Decisions
@@ -174,7 +196,10 @@ The human's, each with its reason where one was given.
 - Code runs from RAM, answered by the RAM as a target. A write that changes translated bytes flushes the whole
   translation cache; the marks are per halfword, in place of the 16-byte granules of [later.md](later.md#decisions).
 - A target sees only aligned accesses; the rule is the core's, built as a function and conceptually its first stage.
-- The peripheral API of this file is agreed.
+- The peripheral API of this file is agreed: reads and writes, not loads and stores. Why: a load is an instruction;
+  buses, reference manuals, and other simulators' peripherals say read and write.
+- What can be executed implements `ExecutableMemory` with `peek`, in place of an executable flag. Why: the translator's
+  read is content, not a fetch; fetches can be treated and optimized apart.
 - Feature 5 is measurement only; the fast path is discussed on its results.
 - 2 % of today's speed is a target for the fast path, not a condition. Why: an address known only at run time needs a
   check on every access.
