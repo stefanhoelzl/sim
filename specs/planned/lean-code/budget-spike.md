@@ -48,6 +48,17 @@ All on b99684b41, each a study branch.
    boundaries.rs:117) sets the budget as before the block, the charge becomes signed and saturates (`start` may be
    `i64::MAX`, lib.rs:453), and the Partial and Fault cold paths (block.rs:783-806) take what is charged, not the max.
 
+6. **The budget in `r15`, the context reached through `rsp`** (the human, 2026-12-02, after the report): the entry stub
+   (stubs.rs:19-55) moves `rsp` onto a stack area the engine maps for the code, with a guard page below it, and the
+   context lies at a fixed offset above that stack's top; the exit stub's restore of the host's `rsp` (stubs.rs:89)
+   stays. Every `[r15 + d]` becomes `[rsp + d + depth]`, where the emitter adds the stack depth it knows at that point:
+   the LDM stage (`lea rsp, [rsp - 64]`, memory.rs) and a slow call's pushes and alignment (block.rs:487-520, 728-760);
+   the stop routine and the resume stub keep their stack depth as today. `BlockOut::CONTEXT` and `Layout`'s offsets
+   change, `MapReg` doesn't. `r15` holds the budget as variant 4's `r14` does: `sub r15, max ; js partial`, the stubs
+   load it from the context and store it back. Slow-path calls into Rust run on the code's stack: it is sized for them
+   (the deepest measured, with a margin) and its guard page turns an overflow into a fault, not a corruption. The cost to
+   watch: a SIB byte on every context access, the region's host address before each guest access among them.
+
 ## Each variant first correct
 Variants 1b and 3 to 5 pass `./x check`, feature 9's stop and resume tests, slicing, and feature 1's property test; their
 benchmarks' self-checks and window guest cycles equal today's.
@@ -68,6 +79,7 @@ benchmarks' self-checks and window guest cycles equal today's.
   measured. Why: the bound's cycles fell more than its instructions.
 - Variant 3 gives up the least used mapped guest register, counted first, not LR by default.
 - The control 4c is in.
+- After the report: variants 1b and 5 are dropped; variant 6 is measured beside 3 and 4 before the human chooses.
 
 ## The report
 spikes/budget.md: for each variant the change per benchmark in cycles and instructions against the A/A, the stops'
