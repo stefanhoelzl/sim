@@ -1,54 +1,56 @@
-# Feature 6: the flags across a clobbering scope in a register
+# Feature 6: the carry kept across a clobbering scope
 
-Status: draft, before its design read. Milestone: [lean-code](README.md). Before feature 4 (the human, 2026-12-02).
+Status: draft, the design read's ten findings folded in; its first finding replaces the earlier design, for the human.
+Milestone: [lean-code](README.md). Before feature 4 (the human, 2026-12-02).
 
 ## Goal
-A guest flag that lives across host code which destroys EFLAGS goes through memory: `clobber` (translate/flags.rs)
+A guest flag that lives across host code which destroys EFLAGS goes through memory: `clobber` (translate/flags.rs:325)
 stores it with `setcc BYTE [r14 + flag]`, and its reader loads it back (`cmp BYTE [r14 + C], 1 ; cmc` before an `adc`,
 flags.rs `carry_in`). In aha-mont64's add-with-carry loop (`adds` ... `orr` ... `adc`) that round trip sits on the
-critical path. Feature 4 (the budget in `r15`) makes it show: aha-mont64 +6.2 % against an A/A of -0.1 %, 10 rounds at
-load 3 (scratchpad of feature 4's first step, to be copied into spikes/), while the budget's memory chain had paced the
-loop. The milestone vectors-and-speed parked the same item: the flag stores around a clobbering scope, 3.3 % of the
-generated code, waited for a cheap way to save and restore them. Done when such a flag stays in a host register across
-the scope where one is free, aha-mont64 is measured with feature 4's code on top within the done limit (3 % and its
-A/A against the base before feature 4), no benchmark slower than its base by more than 3 % and its A/A, and `./x gate`
-passes.
+critical path. With the budget in `r15` (feature 4) it shows: aha-mont64 +6.2 % against an A/A of -0.1 %, 10 rounds at
+load 3 ([spikes/carry/aha-mont64-feature-4.txt](spikes/carry/aha-mont64-feature-4.txt)), since the budget's memory chain
+had paced the loop. This reverses the parking of the clobbering scope's flag stores (3.3 % of the generated code) by the
+milestone vectors-and-speed, which waited for a cheap save and restore. Done when the scope keeps C in a scratch
+register where one is free, aha-mont64 with feature 4's code on top is within the done limit (3 % and its A/A against
+the base before feature 4), no benchmark is slower than its base by more than 3 % and its A/A, and `./x gate` passes.
 
-## First: a spike in the feature
-The author measures on feature 1's code (b99684b41) with feature 4's study code on top (`study/budget-6`) and without:
-- **a. today:** the store and the reload.
-- **b. `lahf` and `sahf`:** CF, ZF, SF in `ah` across the scope, where rax is free; OF, if kept, by `seto` into a free byte
-  register and `add r8, 0x7F` after it. `sahf` writes CF, ZF, SF, PF, AF from `ah`.
-- **c. one flag in a free scratch:** `setc r8` (or the flag the scope keeps) before, and `bt r32, 0` after for CF, or
-  `test r8, r8` for Z; for CF in the inverted sense, `cmp r8, 1`.
-- Which scratch registers are free at each clobbering scope: the scopes (53 sites of `clobbers_flags` and the like in the
-  descriptions) use rax, rcx, and rdx as their own; the count per site and per executed scope decides b against c.
-FAILED_APPROACHES.md rejects `lahf` and `seto` for packing all four flags into one stored word (more instructions per
-store, rax clobbered); this keeps a flag in a register for the length of one scope and stores nothing.
+## How
+The save and the restore sit inside the scope itself, in `clobbers_flags` and `clobbers_flags_with_carry` (flags.rs:346,
+353): where C is only in CF, kept (`keep`), and a scratch byte register is free for the whole scope, the scope writes
+`setc cl` (or `setnc` in the inverted sense, so the byte always holds C) before its body and `bt ecx, 0` after it, which
+gives CF = C, `inverted` false. The tracker sees C in `Host` after the scope: no new place, no change at a boundary, at a
+stop, or at a resume, and nothing held across instructions. Where no scratch is free, or N, Z, or V are kept too, the
+scope stores as today.
+- Which scratch is free: the scope's body names the registers it writes; the save takes one it doesn't. Bodies that use
+  eax, ecx, and edx by name (emit.rs:251-267, multiply.rs:296-311, the divides, the shifts by a register) take none.
+  The rule "the body writes no register outside those it names" gets a type (the scope's register set as its argument)
+  or an entry under the invariants not enforced by types.
+- Other EFLAGS clobbers that aren't scopes (`if_zero`, emitter.rs:599; the SP write, emitter.rs:449; `jump_unless`'s word
+  path, flags.rs:467) store as today.
+- **Only C**, since the motivating case is an `adc` after a logic or move instruction; `lahf` and `sahf` (CF, ZF, SF) were
+  a second variant, but at aha-mont64's site rax holds the `orr`'s operand, so they don't apply there and add a CPUID
+  requirement (LAHF-SAHF): left out.
 
-The author reports the variants' cycles on all 20 with the A/A (feature 1's `ab.py`), with and without feature 4's study
-code, and builds the one that keeps aha-mont64 within the limit with feature 4 at least cost; if none does, the author
-stops and reports, and the human decides.
-
-## How (for the variant built)
-- The tracker gets a place for a flag held in a register across a scope (`Loc::Reg` with its register and sense), set by
-  `clobber` instead of a store where the flag is in `keep` and a register is free, and read by `carry_in`, `carry_into`,
-  `jump_unless`, and `store_flag` like `Host`. At an access, an exit, a join, or the block's end, the flag goes to its word
-  as today (`store_all`).
-- A boundary inside such a scope: the flag is in neither EFLAGS nor its word; the boundary's word gets a place for it, or
-  the boundary's span counts it, as a dropped flag does (feature 1), whichever the spike shows cheaper for stops.
+## First: the measurement
+The author counts, over the 20 windows, the executed scopes that keep C and find a free scratch, then measures today
+against the feature on all 20 with the A/A (feature 1's `ab.py`, 5 rounds), and aha-mont64 with feature 4's study code
+(`study/budget-6`) on top, 10 rounds. If aha-mont64 stays outside the limit, the author stops and reports.
 
 ## Public API
 None.
 
+## Deletes
+Nothing; the store stays where no scratch is free.
+
 ## Tests that decide "done"
 - Oracle tests unchanged: the ISA vectors, the stored cycles, slicing, feature 9's stop and resume tests, feature 1's
-  property test (its generator gains logic and shift instructions without flags between a setter and an ADC, SBC, or
-  conditional), and the benchmarks' self-checks.
-- Unit tests: `adds; orr; adc` holds C in a register, stores no flag, and loads none; a scope with no free register stores
-  as today; a stop at each boundary inside such a scope equals the cap-1 run.
-- Cycles A/B on all 20 as feature 1's; aha-mont64 with feature 4's study code on top, 10 rounds.
+  property test, the benchmarks' self-checks.
+- The author's own property test against cap 1: random setters, scopes that keep C with and without a free register (a
+  divide, a shift by a register), an access, an IT block, a CBZ, and an exit between the setter and an ADC, SBC, or
+  conditional; a stop and a resume at each boundary.
+- Unit tests: `adds; orr; adc` saves C in a scratch byte, stores no flag, and loads none; a scope with no free scratch
+  stores as today; the inverted sense.
+- Cycles A/B as above.
 
 ## Risks
-- Free registers are few; the share of scopes that find one decides the gain.
-- `sahf` and `lahf` are one micro-op on Zen 4 by the vendor's tables, not measured here.
+- The share of scopes with a free scratch decides the gain; the count comes first.
