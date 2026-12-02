@@ -37,11 +37,12 @@ None.
   of `common.BENCHMARKS` until feature 5b.
 - **Who copies, and where.** The start-up, before `main` and so before the start trigger, outside the window. A second
   section layout, `bench/firmware/common/sections-ram.ld`, places in flash only the vector table and the start-up's
-  `Reset_Handler`, which `startup.c` puts into a section `.boot`; it places `.text`, the literal pools inside it, and
+  `Reset_Handler` and `Exception_Handler`, which `startup.c` puts into a section `.boot`, so that no vector points
+  into RAM before the copy; it places `.text`, the literal pools inside it, and
   `.rodata` into the `.data` output section, in RAM with its load address in flash. The pattern stays
   `*(.text .text.*)`, since `main` is in `.text.startup`. `Reset_Handler`'s existing `.data` loop copies them, with
-  no change to its code. `sections.ld` places `.boot` first after the vectors, where `Reset_Handler` is today
-  (0x0800_0040 in the CPU-only build), so the existing ELFs keep their bytes.
+  no change to its code. `sections.ld` places `.boot` first after the vectors, where `Reset_Handler` and, after it,
+  `Exception_Handler` are today (0x0800_0040 in the CPU-only build), so the existing ELFs keep their bytes.
 - **Code and data on separate pages.** `sections-ram.ld` puts `. = ALIGN(4096)` after the code and `.rodata`, before
   the writable `.data`, so `.data` and `.bss` start on a 4 KB page with no code. The map shows it. Why: Unicorn
   never marks a page with translated code dirty, so every store to it takes `notdirty_write`
@@ -128,7 +129,8 @@ work, and `BKPT #0` with `r0` its verdict, so that the competitors' adapters run
   left out changes its line; each window's number from QEMU `-icount`.
 - Each ELF's disassembly and map (`arm-none-eabi-objdump -d`, the `.map`) in the report: in each of
   `membench-code`'s nine, the kernels and literal pools at RAM addresses, `.data` on a 4 KB page above the last code
-  byte, `Reset_Handler`, its two veneers, and the vectors in flash; the test ELFs' stores into code.
+  byte, `Reset_Handler`, `Exception_Handler`, the two veneers, and the vectors in flash; the test ELFs' stores into
+  code.
 - `common.elf_hash` of each existing ELF in both builds, before and after: unchanged.
 - `./x test-tools tools/bench`: `build.py`'s lists with the new ELFs.
 
@@ -178,3 +180,6 @@ The design read's nine findings, accepted by the lead on 2026-12-03, folded into
 7. membench-data.md's rule that no result depends on an absolute address holds for the test firmware.
 8. QEMU `-icount` at 1 ns per instruction measures each window; the number is in the report.
 9. Done-when and the tests name the same emulators: QEMU, QEMU `-icount`, Renode, and Unicorn.
+
+The lead's, 2026-12-03: `Exception_Handler` goes into `.boot` with `Reset_Handler`, so the vector table in flash
+never points into RAM that isn't copied yet.
