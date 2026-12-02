@@ -1,10 +1,13 @@
 # Process
 
 How a change reaches `main`, with the least work that still catches design issues early. The human decides the
-direction, one author agent per feature writes its tests and code, two fresh reads catch what the author can't see,
-and `./x gate` is what a machine guarantees. The evidence behind it is in [the facts about the process](facts.md).
+direction, a fresh read checks each milestone's design before its first feature, one author agent per feature writes
+its tests and code, two fresh reads catch what the author can't see, and `./x gate` is what a machine guarantees. The
+evidence behind it is in [the facts about the process](facts.md).
 
 ```text
+ milestone design ──► milestone read (fresh, once per milestone) ──► the features, each:
+
  human agrees ──► design note ──► design read ──► author: tests, code, ./x check ──► ./x gate
                    (one page)      (fresh)                                              │
                                                                                          ▼
@@ -15,7 +18,8 @@ and `./x gate` is what a machine guarantees. The evidence behind it is in [the f
 1. **Tooling follows the product.** A check enters the gate with the first code it checks, never before.
 2. **One author per feature.** One agent writes a feature's tests and code in one worktree. Every handoff costs a
    brief, a context load, a gate run, and commits.
-3. **Two reads, one round each.** A fresh reviewer reads the design note before code and the diff after it.
+3. **Two reads, one round each.** A fresh reviewer reads the design note before code and the diff after it; once per
+   milestone, the milestone's design before its first feature.
 4. **Machines check once.** `./x check` while working, `./x gate` once on the finished tree. The gate checks the
    product, and of the tools only their few tests.
 5. **One commit per feature** on the milestone branch.
@@ -43,7 +47,7 @@ and `./x gate` is what a machine guarantees. The evidence behind it is in [the f
 | human | agrees each design note's public API and architecture choices; decides second workspaces; approves each merge into `main` |
 | lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes, merges into `main` on the human's approval |
 | author | one agent per feature, fresh context, in its own worktree: a spike where needed, the tests, the code |
-| reviewer | read-only and fresh: the design read and the diff read (`.claude/agents/reviewer.md`) |
+| reviewer | read-only and fresh: the milestone read, the design read, and the diff read (`.claude/agents/reviewer.md`) |
 | extractors (two, blind) and reconciler | a peripheral's requirement spec and its requirement tests (`.claude/agents/`) |
 
 A brief states the goal, the files, the tests, the boundaries, and the output format. An author may start research
@@ -80,6 +84,11 @@ A hole found later goes back to the design note, and to the human when it change
 choice.
 
 ## A milestone
+Before the design note of its first feature, one fresh reviewer reads the milestone's file and the designs it names
+as a whole: the milestone read, one round, against the code, the [principles](../architecture/principles.md), and
+`FAILED_APPROACHES.md`. A finding that changes the design goes to the human, who decides it before the first feature's
+design note. Why: a feature's design read sees only its own slice of the decisions that span the milestone.
+
 It ends when its last feature lands and `./x gate` passes on the tip. The lead merges it into `main` with git once the
 human approves that merge; when asking for it, the lead names the benchmarks that the speed check's line reports.
 

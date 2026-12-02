@@ -16,7 +16,7 @@ user docs are in `legacy/`, as reference only.
 | Path | Holds |
 |---|---|
 | `specs/README.md` | the index of the specs |
-| `specs/process/README.md` | the process: feature, milestone, the roles, the two reads, the gate |
+| `specs/process/README.md` | the process: feature, milestone, the roles, the reads, the gate |
 | `specs/architecture/` | the coding guidelines and the testing guidelines |
 | `specs/writing-style.md`, `specs/tooling-guidelines.md` | how to write every doc; the rules for the tools and `x` |
 | `specs/planned/` | every design not built: the milestone files, their designs, and the design notes |
@@ -38,8 +38,8 @@ user docs are in `legacy/`, as reference only.
 - `AGENTS.md` reaches every session and every agent as its project instructions;
   beyond it, an agent gets its job from its brief (and its agent file, for a reviewer, an extractor, or the
   reconciler), and reads the files they name.
-- The words follow the process: feature, milestone, design note, design read, diff read, oracle tests, lead, and
-  author.
+- The words follow the process: feature, milestone, design note, milestone read, design read, diff read, oracle tests,
+  lead, and author.
 
 ## Rules
 Each rule holds without exceptions.
