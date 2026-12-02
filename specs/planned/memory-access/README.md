@@ -6,8 +6,9 @@ Status: planning; its features get their design notes one by one. Builds on
 
 ## Goal
 Every load, store, and fetch of the core takes one path: a master, a route, a target. RAM, flash, and peripherals are
-targets of one interface, and the translator knows none of them. The path is measured on memory workloads, against the
-competitors too, and the human decides the fast path from the results.
+targets of one interface, and the translator knows none of them. The path is measured on memory benchmarks of our own,
+compiled from the patterns of open firmware and run on the competitors too, and the human decides the fast path from
+the results.
 
 Done when:
 - the core's loads, stores, and fetches go through one path to targets described by constant data;
@@ -17,14 +18,15 @@ Done when:
   reaches its target;
 - the translator holds no code for a particular kind of target;
 - bench peripherals answer accesses from compiled code, and an access to one doesn't end the block;
-- the [workloads](workloads.md) run in `./x bench` and in `./x bench-reference` against the competitors;
-- the report of feature 6 is in this directory, the human has decided the fast path, and its features are built; with it
-  off every workload gives the same observations;
+- the [benchmarks](workloads.md) `membench-data`, `membench-code`, and `membench-registers` run in `./x bench` and in
+  `./x bench-reference` against the competitors;
+- the report of feature 7 is in this directory, the human has decided the fast path, and its features are built; with it
+  off every benchmark gives the same observations;
 - CoreMark and the 19 Embench kernels keep their guest cycles, and the ISA vectors and slicing still pass;
 - `./x gate` passes on the tip.
 
-The target for the fast path is today's speed within 2 %, on the 20 benchmarks and the plain memory workloads; the
-human decides on the measurements.
+The target for the fast path is today's speed within 2 %, on the 20 benchmarks and `membench-data`; the human
+decides on the measurements.
 
 Out of scope: boards and environments; access attributes; any stage; invalidation finer than the whole translation
 cache; latency, wait states, and fetch timing; exceptions and interrupts, and any event that moves a run's deadline;
@@ -37,22 +39,23 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
-| 1 | The plain memory workloads of [workloads.md](workloads.md), in `./x bench` on today's translator and in `./x bench-reference` | the workloads' self-checks | not started |
-| 2 | Models in place of the address space: the public types, `MemoryMapped` and `ExecutableMemory`, RAM and flash as models, the SoC's description and state struct; the ELF loader, the harnesses, and the existing slow paths on them; the translator unchanged | the ISA vectors, the benchmarks' and workloads' self-checks, the benchmarks' cycles, slicing | not started |
-| 3 | The translator on the path: every inline access deleted, the one helper with the instant, the core's alignment and execute-never; `bench/numbers.toml` written anew | as 2 | not started |
-| 4 | Code in RAM: RAM as `ExecutableMemory`, the marks, "code changed"; its workloads | RAM-loaded and self-modifying test firmware, at every slicing | not started |
-| 5 | Bench peripherals as targets, their workloads, and their models on the competitors (a spike first for building the QEMU device) | the workloads' self-checks, slicing | not started |
-| 6 | Measurement of the path on every workload: a report from study code that isn't merged ([workloads.md](workloads.md#the-report)) | none | not started |
-| 7 and on | The fast path, as the human decides on feature 6's report | as 2 to 5, with the fast path on and off | open |
+| 1 | The memory patterns of open firmware: a study of their source, and the benchmarks' kernels ([firmware-profile.md](firmware-profile.md)) | none; a study | not started |
+| 2 | `membench-data`, data in RAM and flash, from feature 1's patterns, in `./x bench` on today's translator and in `./x bench-reference` | its checksum | not started |
+| 3 | Models in place of the address space: the public types, `MemoryMapped` and `ExecutableMemory`, RAM and flash as models, the SoC's description and state struct; the ELF loader, the harnesses, and the existing slow paths on them; the translator unchanged | the ISA vectors, the benchmarks' self-checks and cycles, slicing | not started |
+| 4 | The translator on the path: every inline access deleted, the one helper with the instant, the core's alignment and execute-never; `bench/numbers.toml` written anew | as 3 | not started |
+| 5 | Code in RAM: RAM as `ExecutableMemory`, the marks, "code changed"; `membench-code` | RAM-loaded and self-modifying test firmware, at every slicing; its checksum | not started |
+| 6 | Bench peripherals as targets and their models on the competitors (a spike first for the QEMU device); `membench-registers` | the benchmark's checksum, slicing | not started |
+| 7 | Measurement of the path on every benchmark: a report from study code that isn't merged, with probes where the benchmarks don't explain a cost ([workloads.md](workloads.md#the-report)) | none | not started |
+| 8 and on | The fast path, as the human decides on feature 7's report | as 3 to 6, with the fast path on and off | open |
 
-Feature 1 comes before the access path because only today's translator gives the plain memory workloads a baseline;
-features 16 and 17 of [vectors-and-speed](../vectors-and-speed/README.md) don't hold it up. The workloads join
-`./x bench` and `bench/numbers.toml` in the feature that adds them; feature 6 compares with feature 1's numbers through
-`./x bench REF`.
+Features 1 and 2 come before the access path because only today's translator gives `membench-data` a baseline. A
+benchmark joins `./x bench` and `bench/numbers.toml` in the feature that adds it; feature 7 compares with the earlier
+numbers through `./x bench REF`.
 
 ## Files
 - [concept.md](concept.md): the milestone's concept
-- [workloads.md](workloads.md): the memory workloads, the competitors, and the report
+- [workloads.md](workloads.md): the memory benchmarks, the competitors, and the report
+- [firmware-profile.md](firmware-profile.md): feature 1's design note
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),

@@ -5,9 +5,9 @@ throwaway, so each spike builds these peripherals in the form of the mechanism i
 runner, and this behavior are what stays. The patterns come from ../benchmarks.md.
 
 ## In the memory-access milestone
-Feature 5 of the [memory-access milestone](README.md) builds the models without interrupts, DMA, caches, or the MPU,
-for its [workloads](workloads.md): `BenchMarker`, `BenchFlag`, `BenchCounter`, `BenchFifo` without its wires, and two
-instances of `BenchPort`.
+Feature 6 of the [memory-access milestone](README.md) builds the models without interrupts, DMA, caches, or the MPU,
+for `membench-registers` ([workloads.md](workloads.md)), a set that feature 1's study may change: `BenchMarker`,
+`BenchFlag`, `BenchCounter`, `BenchFifo` without its wires, and two instances of `BenchPort`.
 - `PCLK` is fixed at 80 MHz, the reset value of `BenchClock.SEL`; `BenchClock` isn't built.
 - `BenchFifo` gets bit 4 `READY` of `CTRL`: while set, `RX` always has the next item of the counting sequence and
   `STATUS.NE` reads 1, with no time involved.

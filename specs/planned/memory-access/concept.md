@@ -89,7 +89,7 @@ later.
 
 ## The peripheral API
 What a peripheral is written against is public API ([process](../../process/README.md#public-api)); the human agrees
-it word for word. Agreed for feature 2:
+it word for word. Agreed for feature 3:
 
 ```rust
 pub trait MemoryMapped {
@@ -173,7 +173,7 @@ model's.
   to say so comes with flash programming. In this milestone only RAM's content changes, and only by writes.
 - A fast path later doesn't grant marked ranges, so writes there still reach the test.
 - Invalidating single blocks in place of a flush needs a map from halfwords to blocks and the unlinking of the jumps
-  into them; it waits for a workload that shows the need.
+  into them; it waits for a benchmark that shows the need.
 
 ## What it deletes
 Each with what replaces it:
@@ -191,7 +191,7 @@ Each with what replaces it:
 | the `memory::Access` enum (read-only or read-write) | nothing; its name goes to the public `Access` |
 
 ## The fast path
-Feature 6 measures and proposes no design; the human decides the fast path from its report, and the features from 7 on
+Feature 7 measures and proposes no design; the human decides the fast path from its report, and the features from 8 on
 build it. Ideas for that discussion, none chosen:
 - a target grants direct access to a range: the host memory behind it, read or write, and how long the grant holds (RAM
   without a limit, flash until it is programmed, a status flag until its next change, a FIFO's data register never);
@@ -205,20 +205,20 @@ instructions: each further instruction per access costs about 5 %, an estimate.
 ## Risks
 - Without the fast path the translator is an estimated 2 to 4 times slower, so the milestone stays on its branch until
   the fast path is built.
-- The fast path may not regain today's speed; the human decides on feature 6's numbers.
+- The fast path may not regain today's speed; the human decides on feature 7's numbers.
 
 ## Open
 Each with the feature that settles it.
 - Latency: a block's entry proves that its whole cost fits before the deadline, and a run stops at the exact
   instruction because costs are static. A latency charged at an access breaks both. Nothing delays an access
   in this milestone; the backlog's caches and fetch timing settle it.
-- Against the Arm manual, in feature 3: the default memory map with its Device and execute-never regions, the pieces of
+- Against the Arm manual, in feature 4: the default memory map with its Device and execute-never regions, the pieces of
   a split and their order, and what an unaligned store leaves whose second piece faults.
 - Expected, to verify with the MPU (backlog `A-mpu-enforce`): the split comes before the MPU's check, and the Device
   check after it, since the MPU can change the memory type.
-- The layout of `Access` and the responses, in feature 2: an `Access` of over 16 bytes, or a result of over 16 bytes
+- The layout of `Access` and the responses, in feature 3: an `Access` of over 16 bytes, or a result of over 16 bytes
   (a read with a 64-bit expiry), passes through memory instead of registers.
-- How a call site encodes the constant of its instant in the access word, in feature 3.
+- How a call site encodes the constant of its instant in the access word, in feature 4.
 
 ## Decisions
 The human's, each with its reason where one was given.
@@ -245,10 +245,14 @@ The human's, each with its reason where one was given.
   read is content, not a fetch; fetches can be treated and optimized apart.
 - An access's instant is world time; the world clock is the source of every other clock, the core's included.
 - `Width` is `#[non_exhaustive]`; `CortexM::new` and `CortexM::address_space` are a crate interface.
-- Feature 6 is measurement only, with study code that isn't merged; the fast path is discussed on its results. A
+- Feature 7 is measurement only, with study code that isn't merged; the fast path is discussed on its results. A
   profiling mode that keeps such counts is backlog `B-profiling-mode`.
 - 2 % of today's speed is a target for the fast path, not a condition. Why: an address known only at run time needs a
   check on every access.
 - The milestone stays on its branch until the fast path is built.
-- The memory workloads ([workloads.md](workloads.md)) also run on the competitors, compared only by
-  `./x bench-reference`; QEMU gets a GPL device for them.
+- The memory benchmarks are our own, one per part (`membench-data`, `membench-code`, `membench-registers`): the
+  patterns of open firmware (Zephyr, FreeRTOS, Embassy, HALs, large open embedded projects) compiled into
+  self-contained benchmarks, like CoreMark; only `membench-registers` uses bench peripherals. Why: no recognized
+  benchmark covers memory access on a microcontroller; a benchmark isn't a probe.
+- Probes, which isolate one mechanism, run only in spikes and in feature 7's study.
+- The benchmarks also run on the competitors, compared only by `./x bench-reference`; QEMU gets a GPL device for them.
