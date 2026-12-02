@@ -57,3 +57,5 @@ nettle-sha256's 63.4 now nears; the stops' cost, attributed per function before 
 - Feature 4's first step found aha-mont64 +6.2 % with the budget in `r15`: the guest carry's store and reload around a host
   flag clobber, which the budget's memory chain had hidden. The carry goes into a register first, feature 6, before
   feature 4 lands (the human, 2026-12-02).
+- No cycle measurement waits for the machine's load: the runs take the quietest core and repeat where its SMT sibling is
+  busy, and flag what stays noisy (the human, 2026-12-02).
