@@ -30,8 +30,10 @@ on the fast path, for feature 7.
 - A pattern's weight is its share of the dynamic accesses of a program's run, in a window after start-up: measured
   (**[M]**) where a run counts it, from source (**[S]**) where the code bounds it (a loop's trip count, a buffer's
   size), and an estimate (**[E]**) otherwise, with its derivation, as the fact base marks its facts.
-- A pattern recurs when it occurs in at least two projects of different kinds (an RTOS, a HAL, a stack, a library, a
-  large project); one that doesn't is reported, without a weight in a kernel.
+- A pattern counts when it occurs in at least two projects of different kinds (an RTOS, a HAL, a stack, a library, a
+  large project), or when it is a significant share of one project's accesses (a pattern only Zephyr has counts);
+  the report states the share it takes as significant and why. One that does neither is reported, without a weight
+  in a kernel.
 - A kernel's proportion is the weights of its patterns over the programs that have them; the report shows the sum.
 
 ## The projects

@@ -25,8 +25,10 @@ Done when:
 - CoreMark and the 19 Embench kernels keep their guest cycles, and the ISA vectors and slicing still pass;
 - `./x gate` passes on the tip.
 
-The target for the fast path is today's speed within 2 %, on the 20 benchmarks and `membench-data`; the human
-decides on the measurements.
+The target for the fast path is within 2 % of each benchmark's baseline, on the 20 benchmarks and every membench
+benchmark; the human decides on the measurements. The baseline is today's translator where it runs the benchmark (the
+20 benchmarks, `membench-data`), and otherwise the first slow-path implementation that runs it (`membench-code` from
+feature 5, `membench-registers` from feature 6).
 
 Out of scope: boards and environments; access attributes; any stage; invalidation finer than the whole translation
 cache; latency, wait states, and fetch timing; exceptions and interrupts, and any event that moves a run's deadline;
