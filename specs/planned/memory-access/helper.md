@@ -1,7 +1,8 @@
 # Feature 4: the translator on the path
 
-Status: draft for the design read. Milestone: [memory-access](README.md). Concept: [concept.md](concept.md), whose
-sections this note builds without repeating them; feature 3's note, [models.md](models.md), built the path it uses.
+Status: agreed by the human; for the design read. Milestone: [memory-access](README.md). Concept:
+[concept.md](concept.md), whose sections this note builds without repeating them; feature 3's note,
+[models.md](models.md), built the path it uses.
 
 Oracle tests: 903cd57fc `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `bench/firmware/coremark-port/expected.txt`
@@ -245,7 +246,8 @@ The inline accesses, their cold paths, and the flash's cold path; `RegionAccess`
 `SocState::inline`, `HostRegion`, `Soc::host_regions`, and `Soc::path`; the invariant `window-is-bytes` and its
 tests.
 
-## Questions for the human
+## Decisions
+The human took the four recommendations below on 2026-12-02 ("continue with feature 4").
 1. **Where the core's alignment lives.** As `Translate::align`, an associated function of the ISA trait that the
    engine's helper calls through its type parameter, or as a function pointer in the `Layout` or the context.
    Recommended: `Translate::align`. Why: the engine is generic over the ISA already, so the call is direct and the
