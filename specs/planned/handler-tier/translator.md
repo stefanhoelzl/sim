@@ -221,6 +221,17 @@ slots.
   one outside it. Tests:
   `a_program_whose_flags_die_is_exact_at_each_stop_resume_and_fault`, over random programs against block cap 1;
   `a_fault_of_an_exclusive_store_holds_the_flags_before_it` and `a_stop_after_a_conditional_setter_holds_its_carry`.
+- **`scope-writes-taken-scratch`** (`sim-isa-armv8m` translate/flags.rs, `Emitter::save_carry`): a flag-clobbering
+  scope's code reads and writes no scratch register but those its instruction took before the scope, so that the one the
+  save of C takes, a free one, holds nothing the scope or the code after it reads
+  ([flags-in-registers.md](../lean-code/flags-in-registers.md)). No type carries it: a body names its registers inside
+  `x86!`, by number (eax, ecx, and edx of the divides and the shifts by a register) or through an `Rd` it captured, which
+  may outlive its `free`; the scope's register set as an argument at its 52 sites would be a second record beside the
+  emitter's own. Exit: that argument, if a body ever needs a register its instruction doesn't take. Tests:
+  `a_carry_kept_across_a_clobbering_scope_is_exact_at_each_stop_resume_and_fault`, over random programs against block
+  cap 1 with one encoding or more of each family of clobbering scopes between a setter and a reader of C; the unit tests
+  of `translate::tests::carry`. The ISA vectors don't reach a save: a vector is one instruction before the block's end,
+  where every flag is kept.
 
 ## Added and deleted
 Added: `sim-engine`, `Translate` and `BlockOut` in `sim::exec`, the Emitter, the block code, the sixteen emitters

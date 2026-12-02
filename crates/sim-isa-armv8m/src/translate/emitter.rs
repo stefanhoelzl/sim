@@ -265,14 +265,19 @@ impl<'o> Emitter<'o> {
 
     /// A free scratch register.
     pub(crate) fn scratch(&mut self) -> Rd {
-        let free = (0..SCRATCH.len()).find(|&i| self.scratch & 1 << i == 0);
+        let free = self.free_scratch();
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: three-scratch (an emitter holds at most three scratch registers at once)"
         )]
-        let i = free.expect("an emitter holds at most three scratch registers");
+        free.expect("an emitter holds at most three scratch registers")
+    }
+
+    /// A free scratch register, taken, if there is one.
+    pub(super) fn free_scratch(&mut self) -> Option<Rd> {
+        let i = (0..SCRATCH.len()).find(|&i| self.scratch & 1 << i == 0)?;
         self.scratch |= 1 << i;
-        Rd(SCRATCH[i])
+        Some(Rd(SCRATCH[i]))
     }
 
     /// rdx, the implicit operand of `mulx`, which must be free.

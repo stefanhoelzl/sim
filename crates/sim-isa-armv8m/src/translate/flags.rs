@@ -4,7 +4,9 @@
 //! first. Every exit stores them all.
 //!
 //! What changes EFLAGS stores the flags that are only there and that the instruction keeps ([`Keep`]): the others no later
-//! instruction reads, and the code drops them (specs/planned/lean-code/less-code.md).
+//! instruction reads, and the code drops them (specs/planned/lean-code/less-code.md). A flag-clobbering scope that keeps
+//! C alone saves it in a free scratch register's low byte and puts it back into CF after its body
+//! (specs/planned/lean-code/flags-in-registers.md).
 
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::{HostFlags, HostReg};
@@ -342,10 +344,13 @@ impl Emitter<'_> {
 
     /// The scope where `x86!` may write an instruction that changes the host flags but no Arm flag (`lzcnt`, `div`,
     /// `idiv`, `test` and `jz`, `ror` by `cl`, the logic and the subtraction of an instruction that sets no flag).
-    /// Before it, the flags to keep that are only in EFLAGS go to their words.
+    /// Before it, the flags to keep that are only in EFLAGS go to their words, but C, which the scope saves where it can
+    /// ([`Emitter::save_carry`]).
     pub(crate) fn clobbers_flags(&mut self, f: impl FnOnce(&mut FlagScope<'_, '_>)) {
-        self.clobber();
+        let saved = self.save_carry(self.keep.during);
+        self.flags.forget_host();
         f(&mut FlagScope(self));
+        self.restore_carry(saved);
     }
 
     /// [`Emitter::clobbers_flags`] with C in CF first, or NOT C if `inverted`: an ADC or SBC that sets no flag. It takes
@@ -355,10 +360,40 @@ impl Emitter<'_> {
         inverted: bool,
         f: impl FnOnce(&mut FlagScope<'_, '_>),
     ) {
-        self.store_host_flags(self.keep.after);
+        let saved = self.save_carry(self.keep.after);
         self.carry_in(inverted);
         self.flags.forget_host();
         f(&mut FlagScope(self));
+        self.restore_carry(saved);
+    }
+
+    /// Before a flag-clobbering scope that keeps `keep`: where C is the only flag of `keep` that is only in EFLAGS and a
+    /// scratch register is free, C into that register's low byte (`setc`, `setnc` where CF holds NOT C), the register
+    /// taken for the scope; else the flags of `keep` that are only in EFLAGS into their words. The scope's code reads and
+    /// writes no scratch register but those its instruction took before it (invariant-not-enforced:
+    /// scope-writes-taken-scratch).
+    fn save_carry(&mut self, keep: Flags) -> Option<Rd> {
+        let only_carry = Flags::EACH
+            .into_iter()
+            .zip(self.flags.loc)
+            .all(|(flag, loc)| (loc == Loc::HOST && keep.contains(flag)) == (flag == Flags::C));
+        let saved = only_carry.then(|| self.free_scratch()).flatten();
+        match saved {
+            Some(s) if self.flags.inverted => asm!(self; setnc Rb(s.id())),
+            Some(s) => asm!(self; setc Rb(s.id())),
+            None => self.store_host_flags(keep),
+        }
+        saved
+    }
+
+    /// After a flag-clobbering scope: C from the low byte of `saved` into CF, normal, and the register free.
+    fn restore_carry(&mut self, saved: Option<Rd>) {
+        if let Some(s) = saved {
+            asm!(self; bt Rd(s.id()), 0);
+            self.free(s);
+            self.flags.loc[2] = Loc::HOST;
+            self.flags.inverted = false;
+        }
     }
 
     /// C into CF, or NOT C if `inverted`, from wherever C is: no code if CF holds it already.

@@ -1,0 +1,61 @@
+diff --git a/crates/sim-isa-armv8m/src/translate/emitter.rs b/crates/sim-isa-armv8m/src/translate/emitter.rs
+index 5e4eb7b54..70552a921 100644
+--- a/crates/sim-isa-armv8m/src/translate/emitter.rs
++++ b/crates/sim-isa-armv8m/src/translate/emitter.rs
+@@ -263,6 +263,11 @@ impl<'o> Emitter<'o> {
+ 
+     // ---- registers ----
+ 
++    /// THROWAWAY: whether a scratch register is free.
++    pub(super) fn any_scratch_free(&self) -> bool {
++        self.scratch != 7
++    }
++
+     /// A free scratch register.
+     pub(crate) fn scratch(&mut self) -> Rd {
+         let free = (0..SCRATCH.len()).find(|&i| self.scratch & 1 << i == 0);
+diff --git a/crates/sim-isa-armv8m/src/translate/flags.rs b/crates/sim-isa-armv8m/src/translate/flags.rs
+index 62cc5610c..d0e1219a7 100644
+--- a/crates/sim-isa-armv8m/src/translate/flags.rs
++++ b/crates/sim-isa-armv8m/src/translate/flags.rs
+@@ -344,6 +344,7 @@ impl Emitter<'_> {
+     /// `idiv`, `test` and `jz`, `ror` by `cl`, the logic and the subtraction of an instruction that sets no flag).
+     /// Before it, the flags to keep that are only in EFLAGS go to their words.
+     pub(crate) fn clobbers_flags(&mut self, f: impl FnOnce(&mut FlagScope<'_, '_>)) {
++        self.count_marker(self.keep.during, 0);
+         self.clobber();
+         f(&mut FlagScope(self));
+     }
+@@ -355,12 +356,32 @@ impl Emitter<'_> {
+         inverted: bool,
+         f: impl FnOnce(&mut FlagScope<'_, '_>),
+     ) {
++        self.count_marker(self.keep.after, 0x10);
+         self.store_host_flags(self.keep.after);
+         self.carry_in(inverted);
+         self.flags.forget_host();
+         f(&mut FlagScope(self));
+     }
+ 
++    /// THROWAWAY: a marker nop per scope that keeps C.
++    fn count_marker(&mut self, keep: Flags, base: i32) {
++        if !(self.flags.loc[2] == Loc::HOST && keep.contains(Flags::C)) {
++            return;
++        }
++        let others = [0, 1, 3]
++            .into_iter()
++            .any(|i| self.flags.loc[i] == Loc::HOST && keep.contains(Flags::EACH[i]));
++        let k = base
++            + if others {
++                3
++            } else if self.any_scratch_free() {
++                1
++            } else {
++                0
++            };
++        asm!(self; nop DWORD [rax + 0x5C0F_0000 + k]);
++    }
++
+     /// C into CF, or NOT C if `inverted`, from wherever C is: no code if CF holds it already.
+     fn carry_in(&mut self, inverted: bool) {
+         self.note_reads(Flags::C);

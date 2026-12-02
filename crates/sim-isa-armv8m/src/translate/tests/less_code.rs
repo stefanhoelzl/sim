@@ -129,12 +129,14 @@ fn a_borrow_chain_whose_flags_die_stores_none() {
     assert_eq!(parts[1], sbb);
 }
 
-/// ADDS r0, #1; ADC.W r1, r1, r0 (T2, §C2.4.2), which writes no flag; ADCS r2, r0 reads the same C: it is stored before
-/// the `adc` that takes it from CF, and no other flag.
+/// ADDS r0, #1; ADC.W r1, r1, r0 (T2, §C2.4.2), which writes no flag; ADCS r2, r0 reads the same C: it is saved in al
+/// around the `adc` that takes it from CF (flags-in-registers.md), and no flag is stored.
 #[test]
-fn a_carry_read_again_is_stored_before_an_adc_changes_it() {
+fn a_carry_read_again_is_saved_around_an_adc_that_changes_it() {
     let part = instruction(&[ADDS, 0xEB41, 0x0100, 0x4142, B_SELF], 1);
-    let expected = [stores([false, false, true, false]), adc(R1, R0)].concat();
+    let save = x64(|a| dynasm!(a ; .arch x64 ; setc Rb(RAX.id())));
+    let restore = x64(|a| dynasm!(a ; .arch x64 ; bt Rd(RAX.id()), 0));
+    let expected = [save, adc(R1, R0), restore].concat();
     assert_eq!(part, expected);
 }
 
@@ -156,17 +158,30 @@ fn an_adc_in_an_it_block_stores_every_flag() {
 }
 
 /// ADDS r0, #1; CLZ r3, r0 (T1, §C2.4.37), whose `lzcnt` changes the host flags; and what reads a flag behind it: ADCS r1,
-/// r0 its carry alone; IT EQ before MOVEQ r2, #1, BEQ, and LDR r1, [r2] every flag, as each may leave the block; LSLS
-/// r1, r1, #1 (T2) none, but V lives on at the block's end.
+/// r0 its carry alone, which the scope saves in cl (flags-in-registers.md); IT EQ before MOVEQ r2, #1, BEQ, and LDR r1,
+/// [r2] every flag, as each may leave the block; LSLS r1, r1, #1 (T2) none, but V lives on at the block's end.
 #[test]
 fn a_clobber_stores_the_flags_read_behind_it() {
     // `mov eax, esi`, the stores, then `lzcnt eax, eax ; mov r9d, eax`.
     let clz = alone(&[0xFAB0, 0xF380]);
     let copy = x64(|a| mov(a, RAX, R0));
     let rest = clz.strip_prefix(&copy[..]).unwrap();
+    let saved = x64(|a| {
+        let (eax, ecx) = (RAX.id(), super::RCX.id());
+        dynasm!(a ; .arch x64
+            ; mov Rd(eax), Rd(R0.id())
+            ; setc Rb(ecx)
+            ; lzcnt Rd(eax), Rd(eax)
+            ; bt Rd(ecx), 0
+            ; mov Rd(R3.id()), Rd(eax)
+        );
+    });
+    assert_eq!(
+        instruction(&[ADDS, 0xFAB0, 0xF380, 0x4141, B_SELF], 1),
+        saved
+    );
     for (behind, stored) in [
-        (&[0x4141, B_SELF][..], [false, false, true, false]),
-        (&[0xBF08, 0x2201, B_SELF], [true; 4]),
+        (&[0xBF08, 0x2201, B_SELF][..], [true; 4]),
         (&[0xD0FF], [true; 4]),
         (&[0x6811, B_SELF], [true; 4]),
         (&[0x0049, B_SELF], [false, false, false, true]),

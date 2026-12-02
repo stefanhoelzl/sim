@@ -14,6 +14,7 @@
     reason = "test helpers: each raw value is first reduced into its type's range, so its conversion can't fail"
 )]
 
+mod carry;
 mod flags;
 
 use core::num::NonZeroUsize;

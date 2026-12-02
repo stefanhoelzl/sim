@@ -37,19 +37,19 @@ objdump = "GNU objdump (GNU Binutils for Ubuntu) 2.42"
 
 [benchmarks."coremark"]
 generated = 14407989
-rust = 3172904
+rust = 3190888
 forwardings = 0
 loads = 2018760
 stores = 3149329
 estimate = 3731669
 
 [benchmarks."aha-mont64"]
-generated = 10985408
-rust = 48798
+generated = 10850048
+rust = 48949
 forwardings = 0
-loads = 1470830
-stores = 2820613
-estimate = 2845221
+loads = 1335470
+stores = 2685253
+estimate = 2810162
 
 [benchmarks."crc32"]
 generated = 16372925
@@ -60,16 +60,16 @@ stores = 2090863
 estimate = 4240588
 
 [benchmarks."cubic"]
-generated = 17612046
-rust = 39708
+generated = 17601496
+rust = 39710
 forwardings = 0
-loads = 1999940
-stores = 3238341
-estimate = 4561520
+loads = 1989330
+stores = 3227731
+estimate = 4558787
 
 [benchmarks."edn"]
 generated = 17932341
-rust = 41195
+rust = 41198
 forwardings = 0
 loads = 2518164
 stores = 2615868
@@ -77,7 +77,7 @@ estimate = 4644476
 
 [benchmarks."huffbench"]
 generated = 12493108
-rust = 40132
+rust = 40134
 forwardings = 0
 loads = 1831653
 stores = 3210694
@@ -85,7 +85,7 @@ estimate = 3235715
 
 [benchmarks."matmult-int"]
 generated = 19133748
-rust = 42304
+rust = 42306
 forwardings = 0
 loads = 2912925
 stores = 2823332
@@ -93,23 +93,23 @@ estimate = 4955641
 
 [benchmarks."minver"]
 generated = 15760696
-rust = 42844
+rust = 42847
 forwardings = 0
 loads = 2215045
 stores = 3283974
 estimate = 4082020
 
 [benchmarks."nbody"]
-generated = 11161558
+generated = 11155251
 rust = 19200
 forwardings = 0
-loads = 1301347
-stores = 2250788
-estimate = 2890844
+loads = 1295040
+stores = 2244481
+estimate = 2889210
 
 [benchmarks."nettle-aes"]
 generated = 15606044
-rust = 46940
+rust = 46944
 forwardings = 0
 loads = 1985449
 stores = 1946532
@@ -117,7 +117,7 @@ estimate = 4041965
 
 [benchmarks."nettle-sha256"]
 generated = 11386007
-rust = 41044
+rust = 41046
 forwardings = 0
 loads = 1673451
 stores = 1444032
@@ -125,7 +125,7 @@ estimate = 2948976
 
 [benchmarks."nsichneu"]
 generated = 15993430
-rust = 48169
+rust = 48171
 forwardings = 0
 loads = 2458332
 stores = 4304844
@@ -133,7 +133,7 @@ estimate = 4142298
 
 [benchmarks."picojpeg"]
 generated = 16814126
-rust = 46296
+rust = 46300
 forwardings = 0
 loads = 2293124
 stores = 2303232
@@ -141,7 +141,7 @@ estimate = 4354859
 
 [benchmarks."qrduino"]
 generated = 13621278
-rust = 44702
+rust = 44701
 forwardings = 0
 loads = 1938389
 stores = 2730140
@@ -149,7 +149,7 @@ estimate = 3527911
 
 [benchmarks."sglib-combined"]
 generated = 14566309
-rust = 29126
+rust = 29128
 forwardings = 0
 loads = 2349361
 stores = 3033875
@@ -157,23 +157,23 @@ estimate = 3772674
 
 [benchmarks."slre"]
 generated = 14322941
-rust = 25497
+rust = 25498
 forwardings = 0
 loads = 2258553
 stores = 3358777
 estimate = 3709642
 
 [benchmarks."st"]
-generated = 14534671
-rust = 58001
+generated = 14517888
+rust = 58147
 forwardings = 0
-loads = 1672906
-stores = 2739231
-estimate = 3764480
+loads = 1656123
+stores = 2722448
+estimate = 3760133
 
 [benchmarks."statemate"]
 generated = 9885040
-rust = 42101
+rust = 42103
 forwardings = 0
 loads = 1518193
 stores = 1215748
@@ -181,16 +181,16 @@ estimate = 2560225
 
 [benchmarks."ud"]
 generated = 15163125
-rust = 36368
+rust = 36356
 forwardings = 0
 loads = 2511162
 stores = 2936821
 estimate = 3927249
 
 [benchmarks."wikisort"]
-generated = 10600708
-rust = 32958
+generated = 10599110
+rust = 32959
 forwardings = 0
-loads = 1288208
-stores = 1457128
-estimate = 2745583
+loads = 1286610
+stores = 1455530
+estimate = 2745169

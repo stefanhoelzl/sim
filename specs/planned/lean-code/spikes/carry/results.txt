@@ -1,0 +1,57 @@
+Feature 6 (flags-in-registers.md): the count, the cycles of all 20, and aha-mont64 with feature 4's code on top.
+
+The count (first, on profile's ab0bf8b60): a throwaway build (count-markers.patch) writes a marker nop
+(nop DWORD [rax + 0x5C0F00kk]) at each clobbering scope where C is only in CF and kept, its kind in kk: C alone and a
+scratch register free, C alone and none free, or N, Z, or V kept too; plain scopes and ADC/SBC scopes apart. count.py
+runs the example profile of that build under callgrind (--dump-instr, the window only) on the 20 ELFs of the gate build
+(35a1f6f80) and sums the executions of the markers from the block map (count-raw.txt, per benchmark).
+Executed in the 20 windows, scopes that keep C:            1 300 479
+  C alone, a scratch register free (the save)                 170 688  (13.1 %)
+  C alone, none free (stored as before)                        27 072  ( 2.1 %; aha-mont64 only)
+  N, Z, or V kept too (stored as before)                    1 102 719  (84.8 %)
+Of the scopes that keep C alone, 86.3 % find a free scratch register. ADC and SBC scopes (no flags set): none keeps C
+alone; 126 073 keep another flag too. The saves by benchmark: aha-mont64 135 360, st 16 783, cubic 10 640, nbody 6 307,
+wikisort 1 598; no other benchmark has one.
+
+Cycles: ab.py (feature 1's), 5 interleaved rounds, the minimum, the bench build of cpu-only, the quietest core, a run
+whose SMT sibling's share is over 10 % repeated (at most 6 tries); not gated on the load (the human, through the lead).
+2026-12-02 15:23:40-15:29:42, 1-minute load 10.3 -> 1.75. Runners, each built with the old binary removed first:
+  today   ab0bf8b60 (profile), run twice (today2: the A/A)   7dd64fb979d672b23fe851e259db6a1ed2c9e951c8e0d95c70ece0b1e80b4c04
+  f6      1d710c10b                                          e33f232793a0d813256f1fb6469c53a7ea697af4fc30e1a10f32cf302e0b9839
+
+coremark           1244M ipc 3.48 | today2 cyc   -4.0% ins   +0.1% | f6 cyc   -2.4% ins   +0.0% smt 5%
+aha-mont64         1754M ipc 3.75 | today2 cyc   -0.9% ins   +0.0% | f6 cyc   -1.0% ins   -1.1% smt 2%
+crc32              2208M ipc 4.45 | today2 cyc   +0.5% ins   -0.0% | f6 cyc   +0.1% ins   -0.0% smt 1%
+cubic              3079M ipc 3.43 | today2 cyc   -0.8% ins   -0.0% | f6 cyc   -0.0% ins   -0.1% smt 13%
+edn                2522M ipc 4.27 | today2 cyc   +0.0% ins   -0.0% | f6 cyc   +0.0% ins   -0.1% smt 0%
+huffbench          2195M ipc 3.41 | today2 cyc   -0.0% ins   -0.0% | f6 cyc   -0.1% ins   -0.1% smt 0%
+matmult-int        2737M ipc 4.19 | today2 cyc   +0.0% ins   +0.0% | f6 cyc   +0.0% ins   +0.0% smt 0%
+minver             2398M ipc 3.94 | today2 cyc   +0.0% ins   -0.1% | f6 cyc   -0.1% ins   -0.0% smt 0%
+nbody              1734M ipc 3.86 | today2 cyc   +0.0% ins   -0.0% | f6 cyc   -0.2% ins   -0.1% smt 1%
+nettle-aes         2034M ipc 4.60 | today2 cyc   -0.1% ins   -0.0% | f6 cyc   -0.1% ins   -0.0% smt 1%
+nettle-sha256      1724M ipc 3.96 | today2 cyc   +0.1% ins   +0.0% | f6 cyc   +0.0% ins   -0.0% smt 12%
+nsichneu           3002M ipc 3.19 | today2 cyc   -1.9% ins   +0.1% | f6 cyc   -0.9% ins   +0.1% smt 8%
+picojpeg           2349M ipc 4.29 | today2 cyc   -0.0% ins   +0.0% | f6 cyc   -0.0% ins   -0.0% smt 1%
+qrduino            2067M ipc 3.95 | today2 cyc   +0.0% ins   -0.0% | f6 cyc   +0.1% ins   +0.0% smt 1%
+sglib-combined     2234M ipc 3.91 | today2 cyc   -0.2% ins   +0.0% | f6 cyc   -0.1% ins   +0.0% smt 1%
+slre               2349M ipc 3.66 | today2 cyc   +0.0% ins   +0.1% | f6 cyc   -0.0% ins   -0.0% smt 0%
+st                 2227M ipc 3.91 | today2 cyc   -0.4% ins   -0.1% | f6 cyc   +0.6% ins   -0.1% smt 1%
+statemate          1329M ipc 4.46 | today2 cyc   +0.0% ins   +0.0% | f6 cyc   +0.1% ins   -0.0% smt 0%
+ud                 2199M ipc 4.14 | today2 cyc   +0.0% ins   -0.1% | f6 cyc   +0.0% ins   -0.0% smt 0%
+wikisort           1630M ipc 3.90 | today2 cyc   +0.0% ins   +0.1% | f6 cyc   -0.0% ins   -0.0% smt 4%
+all | today2 cyc  -0.34% ins  +0.00% | f6 cyc  -0.16% ins  -0.06%
+A/A too wide to read: coremark (-4.0 %) and nsichneu (-1.9 %); cubic and nettle-sha256 ran at a median SMT share of 12-13 %.
+No benchmark slower than today by more than its A/A; the largest rise st +0.6 % (A/A -0.4 %).
+
+aha-mont64 with feature 4's code on top: abv.py (feature 4's, with the self-check of each run), 10 interleaved rounds,
+the minimum, the same per-core rules. 2026-12-02 15:22:42-15:23:30, load 11.0 -> 10.0 (runs at 10.0-12.2).
+  bt  study/budget-today 120ff4691 (the base before feature 4), twice   a8a68b7a9076eba64ce822bd64a5a05b05bdd6c492f87b6c146cd30f7d89786d
+  b6  study/budget-6 25c4f9fa8 (feature 4's step)                     53870e5455da015f55273cd28e291616ee7ea0422458d858f45a653e79d7fc27
+  c6  study/carry-on-6 d48706407 (b6 and 1d710c10b cherry-picked)     9c956954815e1e41770ba828e882e00d5d86802542fce7b8a19a819aaab3ca9f
+  bt   1734.3 M cycles, 6585.3 M instr, stli 64.53 M
+  bt2  1735.2 M (+0.1 %)  A/A
+  b6   1848.2 M (+6.6 %), instr +0.0 %, stli 44.86 M  (feature 4's +6.2 % again)
+  c6   1671.2 M (-3.6 %), instr -1.3 %, stli 40.37 M
+  all runs: bt 1734..1797 (4), 1826..2282 (6); bt2 1735..1751 (5), 1767..1961 (5); b6 1848..1888 (8), 1933, 1937;
+  c6 1671..1692 (7), 1731, 1757, 1823. Every run's self-check passed, the same guest cycles in all four.
+Within the limit (3 % and the A/A against the base before feature 4).

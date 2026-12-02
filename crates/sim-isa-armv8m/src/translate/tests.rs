@@ -13,6 +13,7 @@ use crate::it::ItState;
 use crate::unpredictable::undefined;
 use crate::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
 
+mod carry;
 mod flag_words;
 mod less_code;
 mod stops;
