@@ -5,3 +5,4 @@ today bench-build flushes over 21 ELFs: 0
 4 bench-build flushes over 21 ELFs: 0
 4c bench-build flushes over 21 ELFs: 0
 5 bench-build flushes over 21 ELFs: 0
+6 bench-build flushes over 21 ELFs: 0

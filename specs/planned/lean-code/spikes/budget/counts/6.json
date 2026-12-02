@@ -1,0 +1,162 @@
+{
+ "coremark": {
+  "generated": 14407989,
+  "rust": 3233530,
+  "forwardings": 62416,
+  "loads": 1272154,
+  "stores": 2402723,
+  "estimate": 4418245
+ },
+ "aha-mont64": {
+  "generated": 10985408,
+  "rust": 49670,
+  "forwardings": 10617,
+  "loads": 1006805,
+  "stores": 2356588,
+  "estimate": 2962008
+ },
+ "crc32": {
+  "generated": 16372925,
+  "rust": 23787,
+  "forwardings": 0,
+  "loads": 1045181,
+  "stores": 1567942,
+  "estimate": 4240588
+ },
+ "cubic": {
+  "generated": 17612046,
+  "rust": 40104,
+  "forwardings": 187175,
+  "loads": 1403783,
+  "stores": 2642184,
+  "estimate": 6620445
+ },
+ "edn": {
+  "generated": 17932341,
+  "rust": 41740,
+  "forwardings": 6931,
+  "loads": 2092562,
+  "stores": 2190266,
+  "estimate": 4720717
+ },
+ "huffbench": {
+  "generated": 12493108,
+  "rust": 40676,
+  "forwardings": 15776,
+  "loads": 1052125,
+  "stores": 2431166,
+  "estimate": 3409251
+ },
+ "matmult-int": {
+  "generated": 19133748,
+  "rust": 42848,
+  "forwardings": 761,
+  "loads": 2359083,
+  "stores": 2269490,
+  "estimate": 4964012
+ },
+ "minver": {
+  "generated": 15760696,
+  "rust": 43786,
+  "forwardings": 120667,
+  "loads": 1539058,
+  "stores": 2607987,
+  "estimate": 5409357
+ },
+ "nbody": {
+  "generated": 11161558,
+  "rust": 19383,
+  "forwardings": 98970,
+  "loads": 858380,
+  "stores": 1807821,
+  "estimate": 3979514
+ },
+ "nettle-aes": {
+  "generated": 15606044,
+  "rust": 47722,
+  "forwardings": 43766,
+  "loads": 1860261,
+  "stores": 1821344,
+  "estimate": 4523391
+ },
+ "nettle-sha256": {
+  "generated": 11386007,
+  "rust": 41837,
+  "forwardings": 33964,
+  "loads": 1465875,
+  "stores": 1236456,
+  "estimate": 3322580
+ },
+ "nsichneu": {
+  "generated": 15993430,
+  "rust": 49204,
+  "forwardings": 0,
+  "loads": 1231024,
+  "stores": 3077536,
+  "estimate": 4142298
+ },
+ "picojpeg": {
+  "generated": 16814126,
+  "rust": 46829,
+  "forwardings": 116623,
+  "loads": 1994300,
+  "stores": 2004408,
+  "estimate": 5637712
+ },
+ "qrduino": {
+  "generated": 13621278,
+  "rust": 45419,
+  "forwardings": 38212,
+  "loads": 1379911,
+  "stores": 2171662,
+  "estimate": 3948243
+ },
+ "sglib-combined": {
+  "generated": 14566309,
+  "rust": 29689,
+  "forwardings": 148974,
+  "loads": 1562448,
+  "stores": 2246962,
+  "estimate": 5411388
+ },
+ "slre": {
+  "generated": 14322941,
+  "rust": 25662,
+  "forwardings": 148837,
+  "loads": 1457754,
+  "stores": 2557978,
+  "estimate": 5346849
+ },
+ "st": {
+  "generated": 14534671,
+  "rust": 58685,
+  "forwardings": 119299,
+  "loads": 1221549,
+  "stores": 2287874,
+  "estimate": 5076769
+ },
+ "statemate": {
+  "generated": 9885040,
+  "rust": 42894,
+  "forwardings": 14017,
+  "loads": 1129319,
+  "stores": 826874,
+  "estimate": 2714412
+ },
+ "ud": {
+  "generated": 15163125,
+  "rust": 36756,
+  "forwardings": 92122,
+  "loads": 1856410,
+  "stores": 2282069,
+  "estimate": 4940591
+ },
+ "wikisort": {
+  "generated": 10600708,
+  "rust": 33271,
+  "forwardings": 36015,
+  "loads": 1122504,
+  "stores": 1291424,
+  "estimate": 3141748
+ }
+}

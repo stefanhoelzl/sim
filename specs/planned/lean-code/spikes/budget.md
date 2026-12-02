@@ -20,6 +20,11 @@ branches, no product change. The human decides from it whether a variant becomes
 - **Feature 1's stop-cost rise** is the blocks compiled for one stop: 0.0336 a stop on 00f1f0884, 0.0451 on
   63156ae23 (flags that nobody computed at more boundaries); the rise of coremark's Rust in the window is compiling
   work per block of feature 1's flag tracking. No variant flushes.
+- **[Variant 6](#variant-6)** (`r15` holds the budget, the context at `rsp`) is correct and as fast as variant 4
+  within this second run's A/A: over all 20 -4.10 % cycles against 4's -4.72 % and 3's -4.10 % (A/A -0.54 %); on the
+  10 benchmarks whose A/A is within 1 %, -4.34 % against 4's -4.05 % and 3's -3.34 %. It adds no instruction to the
+  generated code, and `stli` falls as in 4. It costs 1.26 % more code bytes (64.5 a boundary at the least) and 5 host
+  instructions a stop (4: 111). Load 6.9 median during the run; the A/A of 10 of the 20 is over 1 %.
 
 ## Branches
 All from b99684b41 through `study/budget-today`, which adds only the steps runner's seams (`study`, `guest`).
@@ -35,6 +40,7 @@ All from b99684b41 through `study/budget-today`, which adds only the steps runne
 | `study/budget-4` | e8083e26e | the port, `r14` holds the budget | 2 files, +41 -28 on the port |
 | `study/budget-5` | 31f2dfacd | `cmp ; jl` at the entry, each exit takes its cost off, a signed charge | 3 files, +39 -32 |
 | `study/budget-base00f` | 8a1392b2a | 00f1f0884 with the seams, for the attribution | |
+| `study/budget-6` | 25c4f9fa8 | `r15` holds the budget, the context at `rsp` above the code's stack | 10 files, +395 -141, tests included |
 
 The code: [`seams.py`](budget/seams.py), [`v1b.py`](budget/v1b.py), [`v2.py`](budget/v2.py), [`v3.py`](budget/v3.py),
 [`port4.py`](budget/port4.py), [`v4.py`](budget/v4.py), [`v5.py`](budget/v5.py), and, for the tests that pin the
@@ -165,6 +171,146 @@ coremark's Rust in the window rises by 191,332 instructions (2,986,067 to 3,177,
 blocks, not in stops: `Armv8m::cycles` +45,571, `change_budget` +45,064 against `give_back`'s -26,752,
 `Emitter::lea` +33,792, `dropped` +27,892, `store_host_flags` +26,630, and the flag scopes' closures.
 
+## Variant 6
+The budget in `r15`, the context reached through `rsp` ([the note's variant 6](../budget-spike.md#variants)), on
+`study/budget-6` ([v6.patch](budget/v6.patch)). The code runs on a stack of its own: one anonymous mapping of
+2 MiB, its lowest page `PROT_NONE`, the context above its top (`CodeStack` in native.rs). The entry stub moves `rsp`
+to the context and loads `r15` from the budget's field; the exit stub stores `r15` back before it restores the host's
+`rsp`. `BlockOut` owns the stack's depth: `stage` and `unstage` replace the ISA's `lea rsp`, every cold path keeps the
+`Depth` it was made at and is written at it (`cold_at`), a context access is `[rsp + d + depth]`, and a fault's cold
+path does `lea rsp, [rsp + depth]` before its exit. The regions' host addresses come first in the context, at 0 to 56.
+
+```text
+ one mapping, low addresses to high:
+ ┌────────────┬──────────────────────────────────┬──────────────────────────────────────┐
+ │ guard page │ code stack, 2 MiB                │ context                              │
+ │ PROT_NONE  │ stage, slow calls, Rust  ◄── rsp │ regions 0 to 56, budget 64, pc, ...  │
+ └────────────┴──────────────────────────────────┴──────────────────────────────────────┘
+                                                 ▲ rsp at depth 0: the entry stub sets it,
+                                                   the exit stub reads the host's rsp here
+```
+
+### Variant 6 correct first
+- `./x check` passes (858 tests, feature 9's stop and resume tests among them), and the property tests (7 of 7:
+  slicing, feature 1's property).
+- Two tests added on the branch (edges.rs): a load multiple from the flash and from a third region (the slow path)
+  inside its stage, then one whose slow path faults inside the stage, after which the same translator runs on; and a
+  stop at the boundary after a load multiple, then a resume there. With the depth left out of `load_region`, both
+  die by SIGSEGV. The existing `a_fault_mid_ldm_leaves_every_register_and_the_base` passes too.
+- The engine's tests under valgrind's memcheck with `--smc-check=all`: 28 and 89 passed, 0 errors. Memcheck warns
+  "client switching stacks?" at each entry and exit, the code stack being another mapping.
+- Tests changed, each pinning the bytes variant 6 changes: block.rs's three tests of the budget's encoding (`sub
+  r15` in place of `sub QWORD [r15 + budget]`), tests.rs's pin of a store's region load (`[rsp + host]`), and
+  native.rs's offset test, which also checks that each region's offset plus the stage's 64 stays at most 127.
+- In the 20 gate windows ([guest6.txt](budget/guest6.txt)) today's whole-run and window guest cycles, the stops
+  `120`, and r0 1; in the cycle runs every self-check passed, with today's window guest cycles.
+
+### Cycles of variant 6
+`abv.py` as in [Cycles](#cycles): 5 interleaved rounds, the minimum, the bench build's 20, the quietest core, a run
+whose SMT sibling took over 10 % of the dispatch slots repeated up to 6 times; today twice for the A/A, 3 and 4
+rebuilt from their branches ([`build.sh`](budget/build.sh)), each binary's sha256 the same as in the first run
+([runners.txt](budget/runners.txt)). 2026-12-02, 13:27 to 13:44: load 6.9 median, 20.3 at most, on 16 threads (the
+first run's median: 3.0); 110 of the 500 runs kept stayed over the SMT limit after 6 tries. Data in
+[cycles6.json](budget/cycles6.json), tables in [cycles6.txt](budget/cycles6.txt) by [`table.py`](budget/table.py),
+[`sums.py`](budget/sums.py), and [`quiet6.py`](budget/quiet6.py). An earlier run, 12:31 to 13:17 under load 17.1
+median, whose A/A was over 1 % in 10 of the 20 and +4.34 % over all 20, is kept as data
+([cycles6-load.json](budget/cycles6-load.json), [cycles6-load.txt](budget/cycles6-load.txt)); this run replaces it.
+Cycles / instructions in %, against today; `*` a cycles delta beyond the benchmark's A/A; runs over the SMT limit of
+the benchmark's 25.
+
+| benchmark | today (M cycles) | today2 | 3 | 4 | 6 | SMT share | over the limit |
+|---|---|---|---|---|---|---|---|
+| coremark | 1,226 | +0.2 / +0.1 | -6.1* / +2.1 | -8.5* / -0.0 | -7.8* / +0.0 | 4 % | 0 |
+| aha-mont64 | 1,743 | +2.0 / -0.1 | +2.1* / +2.6 | +4.5* / -0.0 | +8.4* / -0.1 | 5 % | 0 |
+| crc32 | 2,213 | -0.4 / -0.0 | -5.3* / -0.0 | -5.2* / +0.0 | -5.2* / +0.0 | 1 % | 0 |
+| cubic | 3,093 | +0.1 / -0.0 | -2.3* / +0.4 | -2.9* / -0.0 | -3.8* / -0.1 | 16 % | 25 |
+| edn | 2,542 | +0.2 / +0.0 | -1.8* / +0.7 | -2.3* / -0.0 | -1.2* / -0.0 | 3 % | 0 |
+| huffbench | 2,211 | +0.8 / -0.1 | -8.9* / +0.6 | -8.0* / -0.0 | -8.4* / -0.1 | 2 % | 0 |
+| matmult-int | 2,752 | -0.3 / -0.0 | -0.3* / +0.0 | -0.2 / +0.0 | -0.1 / +0.0 | 1 % | 0 |
+| minver | 2,406 | +1.0 / -0.1 | -5.3* / +0.2 | -4.7* / -0.0 | -5.1* / -0.0 | 3 % | 2 |
+| nbody | 1,749 | +0.6 / -0.0 | -3.7* / +0.6 | -4.8* / +0.0 | -4.4* / +0.0 | 4 % | 2 |
+| nettle-aes | 2,045 | +1.5 / +0.0 | -1.9* / +1.1 | -2.3* / -0.0 | -1.8* / +0.0 | 4 % | 1 |
+| nettle-sha256 | 1,733 | +0.6 / +0.2 | -1.2* / +3.2 | -2.9* / +0.2 | -2.5* / -0.1 | 15 % | 25 |
+| nsichneu | 3,364 | -3.5 / -0.0 | -10.1* / +0.1 | -6.3* / +0.2 | -0.3 / +0.2 | 23 % | 25 |
+| picojpeg | 2,458 | -1.3 / -0.1 | -1.9* / +2.6 | -4.5* / -0.1 | -5.4* / -0.1 | 6 % | 0 |
+| qrduino | 2,098 | +0.6 / -0.0 | -4.4* / +0.1 | -3.5* / +0.0 | -4.6* / -0.0 | 4 % | 1 |
+| sglib-combined | 2,372 | -2.5 / -0.1 | -7.4* / -0.1 | -10.0* / -0.0 | -6.9* / -0.1 | 6 % | 3 |
+| slre | 2,388 | +0.5 / -0.1 | -1.8* / +1.0 | -5.7* / -0.1 | -7.8* / -0.1 | 6 % | 5 |
+| st | 2,333 | -2.7 / +0.1 | -6.4* / +0.1 | -8.0* / +0.0 | -7.3* / -0.0 | 5 % | 0 |
+| statemate | 1,369 | -2.6 / -0.1 | -9.5* / +0.2 | -10.3* / +0.0 | -9.6* / -0.1 | 3 % | 0 |
+| ud | 2,308 | -4.4 / -0.1 | -4.8* / +3.4 | -7.6* / -0.1 | -8.0* / -0.1 | 4 % | 1 |
+| wikisort | 1,694 | +1.6 / -0.0 | +0.4 / +0.3 | -2.6* / +0.1 | -2.9* / +0.2 | 16 % | 20 |
+| all 20 | 44,097 | -0.54 / -0.04 | -4.10 / +0.89 | -4.72 / +0.00 | -4.10 / -0.03 | | |
+
+The counters over all 20, the sum of the minima against today, and over the 10 benchmarks whose A/A is within 1 %
+(coremark, crc32, cubic, edn, huffbench, matmult-int, nbody, nettle-sha256, qrduino, slre):
+
+| | today2 | 3 | 4 | 6 |
+|---|---|---|---|---|
+| cycles, all 20 (today 44,097 M) | -0.54 % | -4.10 % | -4.72 % | -4.10 % |
+| `stli`, all 20 (today 897 M) | -0.04 % | -13.46 % | -30.25 % | -33.23 % |
+| `fe`, all 20 (today 10,167 M) | -11.51 % | +4.44 % | +3.66 % | +17.86 % |
+| cycles, the 10 (today 22,005 M) | +0.26 % | -3.34 % | -4.05 % | -4.34 % |
+| instructions, the 10 | -0.02 % | +0.72 % | -0.00 % | -0.03 % |
+| `stli`, the 10 | +0.65 % | -8.20 % | -25.22 % | -26.28 % |
+| `fe`, the 10 | +1.30 % | +18.67 % | +9.19 % | +9.78 % |
+
+- **Flagged, the A/A over 1 %:** aha-mont64, minver, nettle-aes, nsichneu (-3.5 %), picojpeg, sglib-combined,
+  st, statemate, ud (-4.4 %), and wikisort. Their runs were mostly under the SMT limit but for nsichneu and
+  wikisort; the load rose to 20 during the run. Cubic and nettle-sha256 stayed over the limit in all 25 runs with an
+  A/A within 1 %, as in the first run. The `fe` A/A over all 20 (-11.5 %) is too wide to read `fe` there.
+- **6 and 4 can't be told apart in this run.** Over all 20, 6 -4.10 % against 4's -4.72 %, a gap about the A/A
+  (0.54 %); over the 10 quiet ones, 6 -4.34 % against -4.05 %. On the 10, 6 against 4 per benchmark is from -2.3 %
+  (slre) to +1.1 % (edn): 6 the faster in 5, the slower in 4, the same in matmult-int. The two rows that differ most, nsichneu (6 -0.3 %, 4 -6.3 %)
+  and aha-mont64 (+8.4 %, +4.5 %), are flagged.
+- **3 is behind 4 and 6 on the 10** (-3.34 %), with its 0.72 % more instructions; over all 20 it ties 6 (-4.10 %),
+  helped by nsichneu (-10.1 %), a flagged row.
+- `stli` falls as far in 6 as in 4 (-26.3 % and -25.2 % on the 10): the budget's chain through memory is gone in
+  both.
+
+### Instructions of variant 6
+`./x bench`'s counts ([`icount6.py`](budget/icount6.py): icount.py with `rsp` as the context's pinned register;
+[counts6.txt](budget/counts6.txt)): the generated code executes the same 288,353,498 instructions as today, as
+variant 4 does. Rust is 1.21 % more (3,993,492), most of it coremark's +43,700, whose window compiles blocks, and the
+entry and exit stubs' three more instructions an entry.
+
+### Bytes and context accesses
+The steps runner's whole runs without a stop on the gate's 20 ([`bytes.py`](budget/bytes.py),
+[stops6.txt](budget/stops6.txt)):
+
+| | today | 3 | 4 | 6 |
+|---|---|---|---|---|
+| code bytes, all 20 | 2,661,536 | -0.59 % | +0.56 % | +1.26 % |
+| bytes per boundary, all 20 | 124.0 | 123.3 | 124.7 | 125.6 |
+| bytes per boundary, the least (nettle-sha256) | 63.6 | 63.7 | 64.2 | 64.5 |
+
+Each budget change is a byte shorter (`sub r15, imm8`, 4 bytes, against 5 at `[r15 + d8]`); each load of a region's
+host address is a byte longer (`[rsp + d8]` needs a SIB byte, 5 bytes against 4); a slow call's context pointer is
+`mov rdi, rsp`, as long as `mov rdi, r15`, at depth 0 without pushes, else `lea rdi, [rsp + d8]`, two bytes longer;
+the exits' 32-bit accesses keep their length (a REX prefix lost, a SIB byte gained), but the QWORD store of the
+patch address, a byte longer, and the indirect table's two, which had a SIB byte already, a byte shorter.
+
+The context accesses of the generated code by their displacement ([`ctx.py`](budget/ctx.py), [ctx.txt](budget/ctx.txt);
+the base register `r15` today, `rsp` in 6, a stage's words left out; static in the code, and executed in the 20
+windows):
+
+| | 8-bit, in the code | 8-bit, executed | 32-bit, in the code | 32-bit, executed |
+|---|---|---|---|---|
+| today | 38,127 | 27,059,334 | 57,605 | 1,225,099 |
+| 6 | 16,127 | 14,835,708 | 57,605 | 1,225,099 |
+
+The 8-bit ones of 6 are the regions' host addresses, which a stage keeps in reach; today's also hold the budget's
+changes, 22,000 in the code and 12.2 M executed, which `r15` takes. The 32-bit ones (the pc, the reason, the patch
+address, the indirect table) are the same.
+
+### Stops and flushes of variant 6
+The steps runner ([stops6.txt](budget/stops6.txt), [stops6.json](budget/stops6.json)), today, 3, 4, and 6 in one run:
+a stop costs 2,502 host instructions at N = 100 (today 2,497, 4 2,608) and 2,521 at N = 1000 (today 2,517);
+guest cycles, stops, and blocks compiled per stop equal today's. Variant 6 has no state to copy, as 4 has; its 5
+more instructions a stop are about the stubs' 3 more at each entry and its exit. `stats().flushes` is 0: the 20 gate windows, the steps runs, and the bench build's
+21 whole runs ([bench-flushes.txt](budget/bench-flushes.txt)). At 64.5 bytes per boundary at its least, the boundary
+store fills after the arena.
+
 ## Limits
 - One Zen 4 machine shared with other workspaces; the load is above. Each benchmark's A/A is one pair of 5 rounds.
 - The instruction column of the cycles table is perf's `instructions:u` of the bench build's window; the counts
@@ -173,5 +319,8 @@ blocks, not in stops: `Armv8m::cycles` +45,571, `change_budget` +45,064 against 
   measured cost is the +0.94 %.
 - The stop cost of variant 4 includes the state's copies, 111 instructions a stop over today; the register spike
   measured about 80 an entry on its older state.
+- Variant 6's cycles come from a second run, with 3 and 4 beside it, at load 6.9 median, 20.3 at most; the A/A of
+  10 of the 20 is over 1 %, and 4 and 6 differ by less than the A/A over all 20. Its counts of instructions, bytes, context accesses, and stops don't depend on
+  the load.
 - The attribution's inclusive costs per function were not usable (callgrind_annotate's inclusive view of the
   inlined compiler); the self costs and the counts of blocks compiled carry it.

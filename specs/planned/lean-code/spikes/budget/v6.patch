@@ -1,0 +1,1050 @@
+diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
+index 910cbac8d..142719ef6 100644
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -61,7 +61,7 @@ use __private::{Stats, Study};
+ use arena::Arena;
+ use boundaries::{Boundaries, Inside};
+ use cache::TranslationCache;
+-use native::{Context, Entry};
++use native::{CodeStack, Entry};
+ use stubs::Stubs;
+ 
+ /// The bytes of the default arena.
+@@ -220,7 +220,7 @@ pub mod __private {
+ #[derive(Debug)]
+ pub struct Translator<I: Translate> {
+     arena: Arena,
+-    context: Box<Context>,
++    context: CodeStack,
+     stubs: Option<Stubs>,
+     /// The offset in the arena of the stop routine, where a patched jump leads.
+     stop: usize,
+@@ -250,8 +250,9 @@ impl<I: Translate> Translator<I> {
+     fn with_arena(bytes: usize) -> io::Result<Self> {
+         __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
+             .and_then(|()| Arena::new(bytes))
+-            .map(|arena| Self {
+-                context: Context::new(miss(&arena)),
++            .and_then(|arena| CodeStack::new(miss(&arena)).map(|context| (arena, context)))
++            .map(|(arena, context)| Self {
++                context,
+                 arena,
+                 stubs: None,
+                 stop: 0,
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index cfe4134f6..ebc756535 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -59,11 +59,16 @@ impl Entry {
+     }
+ }
+ 
+-/// What the generated code reads and writes besides the host registers; its layout is [`sim::Layout`]'s.
++/// What the generated code reads and writes besides the host registers; its layout is [`sim::Layout`]'s. It lies above
++/// the code's stack ([`CodeStack`]): rsp is its base at depth 0. The regions' host addresses come first, so that each
++/// offset plus a stage's 64 bytes stays in an 8-bit displacement (study: the budget spike's variant 6).
+ #[repr(C)]
+ #[derive(Debug)]
+ pub(crate) struct Context {
+-    /// The cycles left before the deadline, less one, and less the max of the block that runs.
++    /// The host address of each region of the layout.
++    pub(crate) regions: [u64; REGIONS],
++    /// The cycles left before the deadline, less one, and less the max of the block that runs: the budget's register
++    /// between an entry and an exit.
+     pub(crate) budget: i64,
+     /// The pc an exit leaves.
+     pub(crate) pc: u32,
+@@ -81,36 +86,89 @@ pub(crate) struct Context {
+     pub(crate) space: *mut AddressSpace,
+     /// The fault of the last slow-path access that faulted.
+     pub(crate) fault: Fault,
+-    /// The host address of each region of the layout.
+-    pub(crate) regions: [u64; REGIONS],
+     /// The indirect table.
+     pub(crate) table: [Entry; TABLE],
+ }
+ 
+-impl Context {
+-    /// A context with an empty table, whose entries lead to the miss stub at host address `miss`.
+-    #[expect(
+-        clippy::large_stack_arrays,
+-        reason = "the table, 64 KiB, is built once per translator on its way into the box"
+-    )]
+-    pub(crate) fn new(miss: usize) -> Box<Self> {
+-        Box::new(Self {
+-            budget: 0,
+-            pc: 0,
+-            reason: 0,
+-            patch: 0,
+-            rsp: 0,
+-            flags: 0,
+-            state: core::ptr::null_mut(),
+-            space: core::ptr::null_mut(),
+-            fault: Fault {
++/// The bytes of the code's stack, a thread's default (study: the budget spike's variant 6).
++const STACK: usize = 2 << 20;
++
++/// The code's stack and, above its 16-aligned top, the context: one anonymous mapping of the engine, its lowest page
++/// without access, so that an overflow hits it and kills the process with SIGSEGV. The generated code and the Rust code
++/// its slow paths call, a peripheral model too, run on it (study: the budget spike's variant 6).
++#[derive(Debug)]
++pub(crate) struct CodeStack {
++    map: MmapRaw,
++}
++
++impl CodeStack {
++    /// A stack with a context above it whose table is empty, its entries leading to the miss stub at host address
++    /// `miss`, built in place.
++    ///
++    /// # Errors
++    /// The error of the mapping or of the guard page's protection.
++    pub(crate) fn new(miss: usize) -> io::Result<Self> {
++        let map = MmapOptions::new()
++            .len(STACK + size_of::<Context>())
++            .stack()
++            .map_anon()
++            .map(MmapRaw::from)
++            .map_err(named("code stack"))?;
++        // SAFETY: sysconf reads a constant of the system and writes no memory of ours.
++        let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096);
++        // SAFETY: the first page of the mapping, which is page-aligned and longer than a page, and which nothing refers
++        // to yet.
++        if unsafe { libc::mprotect(map.as_mut_ptr().cast(), page, libc::PROT_NONE) } != 0 {
++            return Err(io::Error::last_os_error());
++        }
++        let stack = Self { map };
++        let context = stack.context();
++        // SAFETY: the context lies inside the mapping, past the stack, at a page-aligned offset of a page-aligned
++        // mapping, so aligned for `Context`; its pages are readable and writable, and nothing refers to them. Each
++        // field is written through a raw pointer before any reference to the context is made.
++        unsafe {
++            (&raw mut (*context).regions).write([0; REGIONS]);
++            (&raw mut (*context).budget).write(0);
++            (&raw mut (*context).pc).write(0);
++            (&raw mut (*context).reason).write(0);
++            (&raw mut (*context).patch).write(0);
++            (&raw mut (*context).rsp).write(0);
++            (&raw mut (*context).flags).write(0);
++            (&raw mut (*context).state).write(core::ptr::null_mut());
++            (&raw mut (*context).space).write(core::ptr::null_mut());
++            (&raw mut (*context).fault).write(Fault {
+                 kind: FaultKind::Unmapped,
+                 addr: 0,
+                 access: AccessKind::Read,
+-            },
+-            regions: [0; REGIONS],
+-            table: [Entry::empty(miss); TABLE],
+-        })
++            });
++            let table = (&raw mut (*context).table).cast::<Entry>();
++            for k in 0..TABLE {
++                table.add(k).write(Entry::empty(miss));
++            }
++        }
++        Ok(stack)
++    }
++
++    /// The context, at the stack's top.
++    fn context(&self) -> *mut Context {
++        self.map.as_mut_ptr().wrapping_add(STACK).cast()
++    }
++}
++
++impl core::ops::Deref for CodeStack {
++    type Target = Context;
++
++    fn deref(&self) -> &Context {
++        // SAFETY: `new` built the context in place, aligned and initialized; it lives as long as the mapping, which
++        // `self` owns, and changes only through `deref_mut` or a run, which both borrow `self` mutably.
++        unsafe { &*self.context() }
++    }
++}
++
++impl core::ops::DerefMut for CodeStack {
++    fn deref_mut(&mut self) -> &mut Context {
++        // SAFETY: as in `deref`; the borrow of `self` is unique, so is the reference.
++        unsafe { &mut *self.context() }
+     }
+ }
+ 
+@@ -124,8 +182,9 @@ const fn offset(offset: usize) -> i32 {
+     offset as i32
+ }
+ 
+-/// The offset of one of the context's first fields, which the code reaches with an 8-bit displacement: the budget and the
+-/// regions' host addresses, the last of them at 120 (`the_offsets_are_the_fields`).
++/// The offset of one of the context's first fields, which the code reaches with an 8-bit displacement: the regions' host
++/// addresses, the last of them at 56, which plus a stage's 64 bytes is 120, and the budget, which only the stubs reach,
++/// at 64 (`the_offsets_are_the_fields`).
+ const fn short_offset(offset: usize) -> i8 {
+     offset.to_le_bytes()[0].cast_signed()
+ }
+@@ -280,7 +339,10 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, context: &mut Con
+     // first entry since, on this core; a thread moved to another core during the run returns there by `IRET`, which
+     // serializes, or by `ERETU` on a host with FRED, the accepted exception (two-maps.md, "Risks"); one moved
+     // between runs meets the `CPUID` of the next run's first entry. The context's pointers are the core's state and
+-    // address space, which the run borrows mutably.
++    // address space, which the run borrows mutably. The context lies at the top of its `CodeStack`, which the stub
++    // makes the stack the code runs on, the Rust of the slow paths too, below the context; the code keeps rsp the
++    // context's base less the depth `BlockOut` knows, and every exit leaves at depth 0, where the exit stub reads the
++    // host's stack pointer back (study: the budget spike's variant 6).
+     let stub = unsafe {
+         core::mem::transmute::<*const u8, extern "sysv64" fn(*mut Context, usize)>(entry)
+     };
+@@ -436,6 +498,8 @@ mod tests {
+         for k in 0..REGIONS {
+             let field = offset_of!(Context, regions) + 8 * k;
+             assert_eq!(usize::try_from(region(k)), Ok(field));
++            // Study, variant 6: inside a stage too, an 8-bit displacement.
++            assert!(field + usize::from(sim::BlockOut::STAGE) <= 127, "{k}");
+         }
+         for field in [offset_of!(Context, pc), offset_of!(Context, table)] {
+             assert_eq!(usize::try_from(offset(field)), Ok(field));
+diff --git a/crates/sim-engine/src/stubs.rs b/crates/sim-engine/src/stubs.rs
+index 589eb2e6b..102c67412 100644
+--- a/crates/sim-engine/src/stubs.rs
++++ b/crates/sim-engine/src/stubs.rs
+@@ -1,14 +1,16 @@
+ //! The entry, exit, miss, and stop stubs, System V: the entry saves the callee-saved host registers, aligns the stack to
+-//! 16, keeps the stack pointer in the context, fills the map's registers from the state, and jumps to the
+-//! block; the exit restores the stack pointer, stores the map's registers, and returns. The miss stub is where an
+-//! empty entry of the indirect table leads, the stop stub (the stop routine) where the engine's patched jumps lead: it
+-//! keeps the host flags before any instruction changes them. The resume stub is the entry stub that also loads the host
+-//! flags from the context, for an entry at a boundary inside a block.
++//! 16, keeps the stack pointer in the context, moves the stack pointer to the context's base, the top of the code's
++//! stack, fills the map's registers from the state and the budget's register from the context, and jumps to the block;
++//! the exit stores the budget's register, restores the stack pointer, stores the map's registers, and returns. The miss
++//! stub is where an empty entry of the indirect table leads, the stop stub (the stop routine) where the engine's patched
++//! jumps lead: it keeps the host flags before any instruction changes them. The resume stub is the entry stub that also
++//! loads the host flags from the context, for an entry at a boundary inside a block. Every stub runs at depth 0: rsp is
++//! the context's base (study: the budget spike's variant 6).
+ 
+ use dynasmrt::{DynasmApi, DynasmLabelApi, dynasm};
+ use sim::{Assembler, BlockOut, ExitReason, HostReg, MapReg};
+ 
+-use crate::native::{FLAGS, PC, REASON, RSP, STATE};
++use crate::native::{BUDGET, FLAGS, PC, REASON, RSP, STATE};
+ 
+ /// The offset of the miss stub in the stubs' code, the first: known before they are written, so the indirect table is
+ /// built once, with the translator.
+@@ -39,15 +41,20 @@ pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize])
+     // First, so that its offset is MISS: the table holds its address before the stubs are written.
+     dynasm!(asm
+         ; .arch x64
+-        ; mov DWORD [r15 + PC], eax
+-        ; mov DWORD [r15 + REASON], ExitReason::Miss as i32
++        ; mov DWORD [rsp + PC], eax
++        ; mov DWORD [rsp + REASON], ExitReason::Miss as i32
+         ; jmp =>exit_label
+     );
+     let entry = asm.offset().0;
+     write_entry(asm, registers, fields);
+     dynasm!(asm ; .arch x64 ; jmp rax ; =>exit_label);
+     let exit = asm.offset().0;
+-    dynasm!(asm ; .arch x64 ; mov rsp, QWORD [r15 + RSP]);
++    let budget = BlockOut::BUDGET.id();
++    dynasm!(asm
++        ; .arch x64
++        ; mov QWORD [BYTE rsp + BUDGET], Rq(budget)
++        ; mov rsp, QWORD [rsp + RSP]
++    );
+     for (r, &w) in registers.iter().zip(fields) {
+         dynasm!(asm ; .arch x64 ; mov DWORD [r14 + BlockOut::field(w)], Rd(r.host().id()));
+     }
+@@ -57,18 +64,20 @@ pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize])
+     }
+     dynasm!(asm ; .arch x64 ; ret);
+     let stop = asm.offset().0;
++    // `pop` computes its address after it increments rsp (Intel SDM vol. 2B, POP): at depth 0.
+     dynasm!(asm
+         ; .arch x64
+         ; pushfq
+-        ; pop QWORD [r15 + FLAGS]
+-        ; mov DWORD [r15 + REASON], ExitReason::Stop as i32
++        ; pop QWORD [rsp + FLAGS]
++        ; mov DWORD [rsp + REASON], ExitReason::Stop as i32
+         ; jmp =>exit_label
+     );
+     let resume = asm.offset().0;
+     write_entry(asm, registers, fields);
++    // `push` computes its address before it decrements rsp (Intel SDM vol. 2B, PUSH): at depth 0.
+     dynasm!(asm
+         ; .arch x64
+-        ; push QWORD [r15 + FLAGS]
++        ; push QWORD [rsp + FLAGS]
+         ; popfq
+         ; jmp rax
+     );
+@@ -85,13 +94,15 @@ fn write_entry(asm: &mut Assembler, registers: &[MapReg], fields: &[usize]) {
+     for r in SAVED {
+         dynasm!(asm ; .arch x64 ; push Rq(r.id()));
+     }
++    let budget = BlockOut::BUDGET.id();
+     dynasm!(asm
+         ; .arch x64
+         ; lea rsp, [rsp - 8]
+-        ; mov r15, rdi
+-        ; mov QWORD [r15 + RSP], rsp
++        ; mov QWORD [rdi + RSP], rsp
++        ; mov rsp, rdi
+         ; mov rax, rsi
+-        ; mov r14, QWORD [r15 + STATE]
++        ; mov r14, QWORD [rsp + STATE]
++        ; mov Rq(budget), QWORD [BYTE rsp + BUDGET]
+     );
+     for (r, &w) in registers.iter().zip(fields) {
+         dynasm!(asm ; .arch x64 ; mov Rd(r.host().id()), DWORD [r14 + BlockOut::field(w)]);
+diff --git a/crates/sim-engine/tests/unit/edges.rs b/crates/sim-engine/tests/unit/edges.rs
+index 862465bc3..28fedca62 100644
+--- a/crates/sim-engine/tests/unit/edges.rs
++++ b/crates/sim-engine/tests/unit/edges.rs
+@@ -250,3 +250,61 @@ fn an_unshifted_mov_in_an_it_block_raises_undefined_where_its_condition_passes_o
+     assert_eq!(run(&mut translator, &mut core, 31), RunEnd::BudgetSpent);
+     assert_eq!((core.state.pc, core.state.r[0]), (CODE + 4, 0));
+ }
++
++/// Study, the budget spike's variant 6: the accesses of a load multiple inside its stage, the context at rsp plus the
++/// stage: the flash's cold path, the slow path, and a slow-path fault, after which the same translator runs on.
++#[test]
++fn study_v6_a_load_multiple_reaches_the_flash_and_the_slow_path_inside_its_stage() {
++    // LDM r0!, {r1, r2} from the flash; LDM r3!, {r4, r5} from EXTRA (T1, §C2.4.76); B .
++    let program = [0xC806, 0xCB30, B_SELF];
++    let regs = [(access!(r[0]), CODE), (access!(r[3]), EXTRA)];
++    let mut translator = Translator::new().unwrap();
++    let mut core = with_extra(&program, &regs);
++    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
++    let loaded = [0, 1, 2, 3, 4, 5].map(|r| core.state.r[r]);
++    let words = [CODE + 8, 0xCB30_C806, u32::from(B_SELF), EXTRA + 8, 0x100, 0x101];
++    assert_eq!(loaded, words);
++    // LDM 7 twice, then B . of 120 to the first boundary at or after 1000.
++    assert_eq!(core.budget.now(), CycleAt::new(14 + 9 * 120));
++    // The second word past EXTRA's end: the slow path faults inside the stage.
++    core.state.pc = CODE;
++    core.state.r[0] = CODE;
++    core.state.r[3] = EXTRA + 252;
++    let fault = Fault {
++        kind: FaultKind::Unmapped,
++        addr: EXTRA + 256,
++        access: AccessKind::Read,
++    };
++    assert_eq!(
++        run(&mut translator, &mut core, 2000),
++        RunEnd::Fault {
++            pc: CODE + 2,
++            fault
++        }
++    );
++    assert_eq!((core.state.r[3], core.state.r[4]), (EXTRA + 252, 0x100));
++    // The same blocks run on: the fault left the stack as the entry found it.
++    core.state.pc = CODE;
++    core.state.r[0] = CODE;
++    core.state.r[3] = EXTRA + 248;
++    assert_eq!(run(&mut translator, &mut core, 3000), RunEnd::BudgetSpent);
++    assert_eq!((core.state.r[4], core.state.r[5]), (0x13E, 0x13F));
++}
++
++/// Study, the budget spike's variant 6: a stop at the boundary after a load multiple, then a resume there, which
++/// enters through the resume stub at depth 0.
++#[test]
++fn study_v6_a_run_stops_and_resumes_after_a_load_multiple() {
++    // LDM r0!, {r1, r2} from the flash (7); ADDS r6, #1 (1); B .
++    let program = [0xC806, 0x3601, B_SELF];
++    let mut translator = Translator::new().unwrap();
++    let mut core = with_extra(&program, &[(access!(r[0]), CODE)]);
++    assert_eq!(run(&mut translator, &mut core, 7), RunEnd::BudgetSpent);
++    assert_eq!((core.state.pc, core.budget.now()), (CODE + 2, CycleAt::new(7)));
++    assert_eq!((core.state.r[1], core.state.r[6]), (0x3601_C806, 0));
++    assert_eq!(run(&mut translator, &mut core, 8), RunEnd::BudgetSpent);
++    assert_eq!((core.state.pc, core.budget.now()), (CODE + 4, CycleAt::new(8)));
++    assert_eq!((core.state.r[0], core.state.r[6]), (CODE + 8, 1));
++    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
++    assert_eq!(core.state.pc, CODE + 4);
++}
+diff --git a/crates/sim-isa-armv8m/src/translate/memory.rs b/crates/sim-isa-armv8m/src/translate/memory.rs
+index e65d3d9ca..c3e3ab3f4 100644
+--- a/crates/sim-isa-armv8m/src/translate/memory.rs
++++ b/crates/sim-isa-armv8m/src/translate/memory.rs
+@@ -7,15 +7,12 @@
+ use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
+ use sim::desc::RegNotPc;
+ use sim::memory::{Access, Align, Width};
+-use sim::{FaultExit, HostReg, Raise, RegionLayout};
++use sim::{Depth, FaultExit, HostReg, Raise, RegionLayout};
+ 
+ use super::Site;
+ use super::emitter::{Emitter, Rd, asm};
+ use crate::{Exception, Resolution, Unpredictable};
+ 
+-/// The bytes of the stack frame a load of several words stages them in: 16 words keep the stack aligned.
+-const STAGE: i8 = 64;
+-
+ /// How a load of a byte or a halfword fills the word: `ZeroExtend` or `SignExtend` [DDI0553 rB.z §E2.1.417 p.2085,
+ /// §E2.1.382 p.2074].
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -48,6 +45,8 @@ pub(crate) enum Cold {
+         extend: Extend,
+         align: Align,
+         fault: FaultExit,
++        /// The stack's depth where the access is (study: variant 6).
++        depth: Depth,
+     },
+     /// A store outside the RAM: the slow path.
+     Store {
+@@ -56,6 +55,8 @@ pub(crate) enum Cold {
+         width: Width,
+         align: Align,
+         fault: FaultExit,
++        /// The stack's depth where the access is (study: variant 6).
++        depth: Depth,
+     },
+     /// A load of the pc from an address that isn't a multiple of 4, unless the core executes it: a NOP (`nop`) or
+     /// UNDEFINSTR at `site`, `next_it` the ITSTATE after it.
+@@ -64,9 +65,22 @@ pub(crate) enum Cold {
+         nop: bool,
+         site: Site,
+         next_it: u8,
++        /// The stack's depth where the test is (study: variant 6).
++        depth: Depth,
+     },
+ }
+ 
++impl Cold {
++    /// The stack's depth where the path was made.
++    const fn depth(self) -> Depth {
++        match self {
++            Self::Load { depth, .. }
++            | Self::Store { depth, .. }
++            | Self::UnalignedPcLoad { depth, .. } => depth,
++        }
++    }
++}
++
+ /// The bytes of `width`, as an `i32`.
+ fn bytes(width: Width) -> i32 {
+     width.bytes().cast_signed()
+@@ -139,14 +153,14 @@ impl Emitter<'_> {
+         self.check_alignment(width, align, slow);
+         if let Some(ram) = self.region(Access::ReadWrite) {
+             self.check(ram, width, cold);
+-            let host = ram.host;
+-            asm!(self; mov rdx, QWORD [BYTE r15 + host]);
++            self.out.load_region(HostReg::Rdx, &ram);
+             self.read_host(width, extend);
+         } else {
+             asm!(self; jmp =>cold);
+         }
+         asm!(self; =>back);
+         let fault = self.fault();
++        let depth = self.out.depth();
+         self.push_cold(Cold::Load {
+             cold,
+             slow,
+@@ -155,6 +169,7 @@ impl Emitter<'_> {
+             extend,
+             align,
+             fault,
++            depth,
+         });
+     }
+ 
+@@ -193,8 +208,7 @@ impl Emitter<'_> {
+         self.check_alignment(width, align, cold);
+         if let Some(ram) = self.region(Access::ReadWrite) {
+             self.check(ram, width, cold);
+-            let host = ram.host;
+-            asm!(self; mov rax, QWORD [BYTE r15 + host]);
++            self.out.load_region(HostReg::Rax, &ram);
+             match width {
+                 Width::W8 => asm!(self; mov BYTE [rax + rcx], dl),
+                 Width::W16 => asm!(self; mov WORD [rax + rcx], dx),
+@@ -205,12 +219,14 @@ impl Emitter<'_> {
+         }
+         asm!(self; =>back);
+         let fault = self.fault();
++        let depth = self.out.depth();
+         self.push_cold(Cold::Store {
+             cold,
+             back,
+             width,
+             align,
+             fault,
++            depth,
+         });
+         self.after_access(false);
+     }
+@@ -219,7 +235,7 @@ impl Emitter<'_> {
+     /// [`Emitter::staged`] reads them, [`Emitter::unstage`] ends the stage.
+     pub(crate) fn load_multiple(&mut self, base: Base, count: u32) {
+         self.before_access();
+-        asm!(self; lea rsp, [BYTE rsp - STAGE]);
++        self.out.stage();
+         for k in 0..count {
+             let at = (4 * k).cast_signed();
+             match base {
+@@ -248,7 +264,7 @@ impl Emitter<'_> {
+ 
+     /// Ends the stage.
+     pub(crate) fn unstage(&mut self) {
+-        asm!(self; lea rsp, [BYTE rsp + STAGE]);
++        self.out.unstage();
+     }
+ 
+     /// The load of the pc from the address in `addr`, accessed already, resolved as the core's table says where the
+@@ -264,11 +280,13 @@ impl Emitter<'_> {
+         asm!(self ; test Rd(addr.id()), 3 ; jnz =>label);
+         // Outside an IT block, ITSTATE 0 advances to 0.
+         let next_it = self.itstate.advance().bits();
++        let depth = self.out.depth();
+         self.push_cold(Cold::UnalignedPcLoad {
+             label,
+             nop: resolution == Resolution::Nop,
+             site: self.site,
+             next_it,
++            depth,
+         });
+     }
+ 
+@@ -284,8 +302,9 @@ impl Emitter<'_> {
+             .expect("a block's cold paths fit their bound");
+     }
+ 
+-    /// Writes the cold path `cold`.
++    /// Writes the cold path `cold`, at the depth it was made at.
+     pub(super) fn write_cold(&mut self, cold: Cold) {
++        self.out.cold_at(cold.depth());
+         match cold {
+             Cold::Load {
+                 cold,
+@@ -295,12 +314,12 @@ impl Emitter<'_> {
+                 extend,
+                 align,
+                 fault,
++                ..
+             } => {
+                 asm!(self; =>cold);
+                 if let Some(flash) = self.region(Access::ReadOnly) {
+                     self.check(flash, width, slow);
+-                    let host = flash.host;
+-                    asm!(self; mov rdx, QWORD [BYTE r15 + host]);
++                    self.out.load_region(HostReg::Rdx, &flash);
+                     self.read_host(width, extend);
+                     asm!(self; jmp =>back);
+                 }
+@@ -319,6 +338,7 @@ impl Emitter<'_> {
+                 width,
+                 align,
+                 fault,
++                ..
+             } => {
+                 asm!(self; =>cold);
+                 self.out.slow_store(width, align, fault);
+@@ -329,22 +349,27 @@ impl Emitter<'_> {
+                 nop,
+                 site,
+                 next_it,
+-            } => {
+-                // The access left every flag and ITSTATE in the state words, the state as before the instruction.
+-                asm!(self; =>label);
+-                if nop {
+-                    let at = field!(itstate);
+-                    asm!(self; mov DWORD [r14 + at], i32::from(next_it));
+-                    let cycles = site.cycles.saturating_add(site.cost);
+-                    self.out.exit_direct(site.next, cycles);
+-                } else {
+-                    let at = field!(exception);
+-                    let undefined = u32::from(Exception::UndefInstr).cast_signed();
+-                    asm!(self; mov DWORD [r14 + at], undefined);
+-                    let cycles = site.cycles.saturating_add(site.exception);
+-                    self.out.exit_raise(Raise::Exception(site.pc), cycles);
+-                }
+-            }
++                ..
++            } => self.write_unaligned_pc_load(label, nop, site, next_it),
++        }
++    }
++
++    /// Writes the cold path of an unaligned load of the pc: a NOP (`nop`) or UNDEFINSTR at `site`, `next_it` the
++    /// ITSTATE after it.
++    fn write_unaligned_pc_load(&mut self, label: DynamicLabel, nop: bool, site: Site, next_it: u8) {
++        // The access left every flag and ITSTATE in the state words, the state as before the instruction.
++        asm!(self; =>label);
++        if nop {
++            let at = field!(itstate);
++            asm!(self; mov DWORD [r14 + at], i32::from(next_it));
++            let cycles = site.cycles.saturating_add(site.cost);
++            self.out.exit_direct(site.next, cycles);
++        } else {
++            let at = field!(exception);
++            let undefined = u32::from(Exception::UndefInstr).cast_signed();
++            asm!(self; mov DWORD [r14 + at], undefined);
++            let cycles = site.cycles.saturating_add(site.exception);
++            self.out.exit_raise(Raise::Exception(site.pc), cycles);
+         }
+     }
+ }
+diff --git a/crates/sim-isa-armv8m/src/translate/mod.rs b/crates/sim-isa-armv8m/src/translate/mod.rs
+index 4a84089f3..5fd608b70 100644
+--- a/crates/sim-isa-armv8m/src/translate/mod.rs
++++ b/crates/sim-isa-armv8m/src/translate/mod.rs
+@@ -534,8 +534,9 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
+ )]
+ // SAFETY: the code the emitter writes keeps `Translate`'s ABI: it computes in the scratch registers (rax, rcx, rdx),
+ // the map's registers, the xmm registers (caller-saved in System V, none holding a value across an access or an
+-// exit), and the stack frame of a load multiple, which it releases before every exit (and which the exit stub's
+-// restore of rsp drops on a fault); it reads and writes the state only at the offsets of its fields (`field!`,
++// exit), and the stage of a load multiple, which only `BlockOut::stage` and `unstage` open and close, so that rsp is
++// the context's base less the depth `BlockOut` knows at every access, call, and exit, and which a fault's cold path
++// drops before its exit; its cold paths are written at the depth they were made at (`BlockOut::cold_at`); it reads and writes the state only at the offsets of its fields (`field!`,
+ // `FlagWord`, `reg_field`, `MAP_FIELDS`, all from `offset_of!`), within `size_of::<Armv8mState>()`, the RAM and the
+ // flash only within their layout's bounds (the fast paths check them), and everything else through `slow_load` and
+ // `slow_store`; it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
+diff --git a/crates/sim-isa-armv8m/src/translate/tests.rs b/crates/sim-isa-armv8m/src/translate/tests.rs
+index a524031b0..095205189 100644
+--- a/crates/sim-isa-armv8m/src/translate/tests.rs
++++ b/crates/sim-isa-armv8m/src/translate/tests.rs
+@@ -472,7 +472,7 @@ fn a_store_of_rax_at_rdx_swaps_them() {
+     let mut head = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
+     dynasm!(head ; .arch x64 ; xchg eax, edx ; lea ecx, [rax + base] ; cmp ecx, last);
+     let mut tail = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
+-    dynasm!(tail ; .arch x64 ; mov rax, QWORD [BYTE r15 + host] ; mov DWORD [rax + rcx], edx);
++    dynasm!(tail ; .arch x64 ; mov rax, QWORD [BYTE rsp + host] ; mov DWORD [rax + rcx], edx);
+     let (head, tail) = (head.finalize().unwrap(), tail.finalize().unwrap());
+     // The code starts with the sequence, `ja` to the cold path (0F 87 and its rel32) between the check and the store.
+     let ja = head.len();
+diff --git a/crates/sim/src/exec/block.rs b/crates/sim/src/exec/block.rs
+index 030dc7a89..890cff488 100644
+--- a/crates/sim/src/exec/block.rs
++++ b/crates/sim/src/exec/block.rs
+@@ -10,10 +10,11 @@
+ //!                                         └──── the next block ◄──────────────── the engine places them
+ //! ```
+ //!
+-//! The ABI of the code: [`BlockOut::CONTEXT`] holds the engine's context, [`BlockOut::STATE`] the core's state; rax,
+-//! rcx, and rdx are scratch; the ISA keeps guest state in the host registers of [`Translate::save_map`] across
+-//! blocks. Every exit leaves the state exact but for the registers of the map, which the engine's exit stub
+-//! stores.
++//! The ABI of the code: [`BlockOut::CONTEXT`], the stack pointer, holds the engine's context less the stack's depth that
++//! [`BlockOut`] knows ([`BlockOut::stage`], [`Depth`]), [`BlockOut::STATE`] the core's state, [`BlockOut::BUDGET`] the
++//! budget; rax, rcx, and rdx are scratch; the ISA keeps guest state in the host registers of [`Translate::save_map`]
++//! across blocks. Every exit leaves at depth 0 and the state exact but for the registers of the map, which the engine's
++//! exit stub stores (study: the budget spike's variant 6).
+ //!
+ //! The budget (specs/planned/vectors-and-speed/early-exits.md): a block takes its max, the cycles of its most expensive
+ //! exit, off the budget at its start and goes on if what is left isn't negative; each exit gives back what it costs
+@@ -96,7 +97,7 @@ impl HostReg {
+ }
+ 
+ /// A host register an ISA may keep guest state in across blocks: any but the scratch registers (rax, rcx, rdx),
+-/// the stack pointer, [`BlockOut::STATE`], and [`BlockOut::CONTEXT`].
++/// the stack pointer, which is [`BlockOut::CONTEXT`], [`BlockOut::STATE`], and [`BlockOut::BUDGET`].
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+ pub struct MapReg(HostReg);
+ 
+@@ -147,8 +148,10 @@ impl MapReg {
+ ///
+ /// # Safety
+ /// The engine runs the code an implementation writes as it is. The code keeps the ABI of [`BlockOut`]: it leaves
+-/// [`BlockOut::CONTEXT`], [`BlockOut::STATE`], and the callee-saved registers outside [`Translate::save_map`] as it
+-/// found them, and the stack pointer as it found it at every exit, call, and access; it reads and writes memory only
++/// [`BlockOut::STATE`], and the callee-saved registers outside [`Translate::save_map`] but [`BlockOut::BUDGET`] as it
++/// found them, changes the budget only through [`BlockOut`], and moves the stack pointer only through
++/// [`BlockOut::stage`] and [`BlockOut::unstage`], so that it is the context's base less the depth [`BlockOut`] knows at
++/// every exit, call, and access, and the base at every exit and boundary; it reads and writes memory only
+ /// within `size_of::<State>()` of [`BlockOut::STATE`], within the regions of the layout through their host addresses in
+ /// the context, and through [`BlockOut::slow_load`] and [`BlockOut::slow_store`]; and it leaves the block only
+ /// through the exits of [`BlockOut`]. Every label it jumps to is defined in the block. The engine overwrites the 5
+@@ -490,8 +493,23 @@ enum Cold {
+     Unchained(DynamicLabel, u32, DynamicLabel),
+     /// A miss of the indirect table, the pc in eax.
+     Miss(DynamicLabel),
+-    /// A fault of a slow-path call.
+-    Fault(DynamicLabel, FaultExit),
++    /// A fault of a slow-path call at the depth, which it drops before its exit.
++    Fault(DynamicLabel, FaultExit, Depth),
++}
++
++/// The bytes the code took off the stack pointer below the context's base (study: the budget spike's variant 6).
++///
++/// A context access at this depth adds them to its displacement. Only [`BlockOut`] makes one; an ISA keeps the depth
++/// of a cold path it writes later ([`BlockOut::depth`], [`BlockOut::cold_at`]).
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct Depth(u8);
++
++impl Depth {
++    /// The bytes.
++    #[must_use]
++    pub const fn bytes(self) -> u8 {
++        self.0
++    }
+ }
+ 
+ /// A change of the budget, by the digit of x86's opcode.
+@@ -514,6 +532,10 @@ pub struct BlockOut {
+     /// The offset past the check of the budget.
+     entry: u32,
+     boundaries: Vec<Boundary>,
++    /// The depth of the code written next.
++    depth: Depth,
++    /// The bytes of the stage, 0 outside one.
++    stage: u8,
+ }
+ 
+ /// `dynasm!` for x86-64 into `$asm`.
+@@ -524,12 +546,17 @@ macro_rules! x64 {
+ }
+ 
+ impl BlockOut {
+-    /// The register that holds the engine's context.
+-    pub const CONTEXT: HostReg = HostReg::R15;
++    /// The register that holds the engine's context less the depth: the stack pointer, the context above the code's
++    /// stack (study: the budget spike's variant 6).
++    pub const CONTEXT: HostReg = HostReg::Rsp;
+ 
+     /// The register that holds the address of the state.
+     pub const STATE: HostReg = HostReg::R14;
+ 
++    /// The register that holds the budget while the code runs; the stubs load it from the context and store it back
++    /// (study: the budget spike's variant 6).
++    pub const BUDGET: HostReg = HostReg::R15;
++
+     /// The blocks written with the engine's `layout`, their buffers reserved for a block of the largest size an ISA
+     /// writes. Block code uses only relative relocations: it runs at any address.
+     #[must_use]
+@@ -541,6 +568,8 @@ impl BlockOut {
+             max: BlockCycles::MAX,
+             entry: 0,
+             boundaries: Vec::with_capacity(LABELS),
++            depth: Depth(0),
++            stage: 0,
+         }
+     }
+ 
+@@ -551,6 +580,8 @@ impl BlockOut {
+         self.boundaries.clear();
+         self.max = BlockCycles::MAX;
+         self.entry = 0;
++        self.depth = Depth(0);
++        self.stage = 0;
+         // Each failed drain drops what failed it: the error the assembler held, the static relocations, or the dynamic
+         // ones, in that order; the fourth drain succeeds at the latest.
+         while self.asm.drain().is_err() {}
+@@ -561,6 +592,54 @@ impl BlockOut {
+         &mut self.asm
+     }
+ 
++    /// The bytes of the stage a load of several words stages them in: 16 words keep the stack aligned. With it the
++    /// context's first 64 bytes stay in reach of an 8-bit displacement (study: the budget spike's variant 6).
++    pub const STAGE: u8 = 64;
++
++    /// The depth of the code written next: what a cold path keeps, to be written at it ([`BlockOut::cold_at`]).
++    #[must_use]
++    pub const fn depth(&self) -> Depth {
++        self.depth
++    }
++
++    /// Writes what follows at `depth`, the depth a cold path was made at.
++    pub const fn cold_at(&mut self, depth: Depth) {
++        self.depth = depth;
++    }
++
++    /// Opens the stage below the stack pointer, [`BlockOut::STAGE`] bytes at `[rsp]`, `lea rsp, [rsp - 64]`.
++    pub fn stage(&mut self) {
++        let stage = Self::STAGE.cast_signed().wrapping_neg();
++        x64!(self.asm ; lea rsp, [BYTE rsp + stage]);
++        self.stage = Self::STAGE;
++        self.depth = Depth(self.depth.0 + Self::STAGE);
++    }
++
++    /// Closes the stage, `lea rsp, [rsp + 64]`.
++    pub fn unstage(&mut self) {
++        let stage = self.stage.cast_signed();
++        x64!(self.asm ; lea rsp, [BYTE rsp + stage]);
++        self.depth = Depth(self.depth.0 - self.stage);
++        self.stage = 0;
++    }
++
++    /// The displacement from the stack pointer of the context's field at `offset`, at the depth of the code written
++    /// next.
++    fn at(&self, offset: i32) -> i32 {
++        offset + i32::from(self.depth.0)
++    }
++
++    /// `mov into, QWORD [rsp + host + depth]`: the host address of `region` into `into`, with an 8-bit displacement
++    /// where it fits.
++    pub fn load_region(&mut self, into: HostReg, region: &RegionLayout) {
++        let at = self.at(i32::from(region.host));
++        if let Ok(short) = i8::try_from(at) {
++            x64!(self.asm ; mov Rq(into.id()), QWORD [BYTE rsp + short]);
++        } else {
++            x64!(self.asm ; mov Rq(into.id()), QWORD [rsp + at]);
++        }
++    }
++
+     /// The displacement from [`BlockOut::STATE`] of the state's field at byte `offset`.
+     #[must_use]
+     #[expect(
+@@ -638,17 +717,15 @@ impl BlockOut {
+     /// `cycles` added to the budget or taken off it, as 8 bits if they fit: dynasm writes 32 bits for an immediate known
+     /// only at run time.
+     fn change_budget(&mut self, change: Change, cycles: BlockCycles) {
+-        let (budget, cycles) = (self.layout.budget, cycles.get().cast_signed());
+-        match (i8::try_from(cycles), change) {
+-            (Ok(short), change) => {
+-                // `add r/m64, imm8` is REX.W 83 /0 ib, `sub` /5; REX.B and rm 7 are r15, mod 1 an 8-bit displacement (Intel
+-                // SDM vol. 2, ADD, SUB, §2.1.5).
+-                let modrm = 0x47 | (change as u8) << 3;
+-                let bytes = [budget, short].map(i8::cast_unsigned);
+-                x64!(self.asm ; .bytes [0x49_u8, 0x83, modrm] ; .bytes bytes);
+-            }
+-            (Err(_), Change::Add) => x64!(self.asm ; add QWORD [BYTE r15 + budget], cycles),
+-            (Err(_), Change::Sub) => x64!(self.asm ; sub QWORD [BYTE r15 + budget], cycles),
++        // `add r/m64, imm8` is REX.W 83 /0 ib, `sub` /5, with imm32 81; mod 3 names the register, REX.B its bit 3 (Intel
++        // SDM vol. 2, ADD, SUB, §2.1.5). Study: variant 6, the budget in r15.
++        let cycles = cycles.get().cast_signed();
++        let modrm = 0xC0 | (change as u8) << 3 | (Self::BUDGET.id() & 7);
++        let rex = 0x48 | (Self::BUDGET.id() >> 3);
++        if let Ok(short) = i8::try_from(cycles) {
++            x64!(self.asm ; .bytes [rex, 0x83, modrm, short.cast_unsigned()]);
++        } else {
++            x64!(self.asm ; .bytes [rex, 0x81, modrm] ; .bytes cycles.to_le_bytes());
+         }
+     }
+ 
+@@ -665,18 +742,19 @@ impl BlockOut {
+         });
+     }
+ 
+-    /// Leaves for the engine with `reason` at the pc `pc`.
++    /// Leaves for the engine with `reason` at the pc `pc`, at depth 0.
+     fn leave_at(&mut self, pc: u32, reason: ExitReason) {
+-        let at = self.layout.pc;
+-        x64!(self.asm ; mov DWORD [r15 + at], pc.cast_signed());
++        let at = self.at(self.layout.pc);
++        x64!(self.asm ; mov DWORD [rsp + at], pc.cast_signed());
+         self.leave(reason);
+     }
+ 
+-    /// Leaves for the engine with `reason`, the pc already in the context.
++    /// Leaves for the engine with `reason`, the pc already in the context, at depth 0: the exit stub reaches the
++    /// context through rsp.
+     fn leave(&mut self, reason: ExitReason) {
+-        let (at, exit) = (self.layout.reason, self.layout.exit as u64);
++        let (at, exit) = (self.at(self.layout.reason), self.layout.exit as u64);
+         x64!(self.asm
+-            ; mov DWORD [r15 + at], reason as i32
++            ; mov DWORD [rsp + at], reason as i32
+             ; mov rcx, QWORD exit.cast_signed()
+             ; jmp rcx
+         );
+@@ -698,15 +776,18 @@ impl BlockOut {
+         let miss = self.asm.new_dynamic_label();
+         self.move_to_eax(target);
+         self.give_back(cycles);
+-        let (table, mask) = (self.layout.table, self.layout.table_mask.cast_signed());
++        let (table, mask) = (
++            self.at(self.layout.table),
++            self.layout.table_mask.cast_signed(),
++        );
+         x64!(self.asm
+             ; mov ecx, eax
+             ; shr ecx, 1
+             ; and ecx, mask
+             ; shl ecx, 4
+-            ; cmp DWORD [r15 + rcx + table], eax
++            ; cmp DWORD [rsp + rcx + table], eax
+             ; jne =>miss
+-            ; jmp QWORD [r15 + rcx + table + 8]
++            ; jmp QWORD [rsp + rcx + table + 8]
+         );
+         self.cold.push(Cold::Miss(miss));
+     }
+@@ -718,8 +799,8 @@ impl BlockOut {
+             Raise::Exception(at) => self.leave_at(at, ExitReason::Raise),
+             Raise::Target(target) => {
+                 self.move_to_eax(target);
+-                let pc = self.layout.pc;
+-                x64!(self.asm ; mov DWORD [r15 + pc], eax);
++                let pc = self.at(self.layout.pc);
++                x64!(self.asm ; mov DWORD [rsp + pc], eax);
+                 self.leave(ExitReason::Lookup);
+             }
+             Raise::Breakpoint(at) => self.leave_at(at, ExitReason::Breakpoint),
+@@ -758,10 +839,17 @@ impl BlockOut {
+             x64!(self.asm ; lea rsp, [rsp - 8]);
+         }
+         let function = function as u64;
++        // The context's base, above the pushes and the stage (study: variant 6).
++        let pushed = 8 * self.layout.saved.len() + if odd { 8 } else { 0 };
++        let base = self.at(i32::try_from(pushed).unwrap_or(i32::MAX));
++        match i8::try_from(base) {
++            Ok(0) => x64!(self.asm ; mov rdi, rsp),
++            Ok(short) => x64!(self.asm ; lea rdi, [BYTE rsp + short]),
++            Err(_) => x64!(self.asm ; lea rdi, [rsp + base]),
++        }
+         x64!(self.asm
+             ; mov esi, eax
+             ; mov edx, DWORD access.cast_signed()
+-            ; mov rdi, r15
+             ; mov rax, QWORD function.cast_signed()
+             ; call rax
+         );
+@@ -773,18 +861,19 @@ impl BlockOut {
+         }
+         let label = self.asm.new_dynamic_label();
+         x64!(self.asm ; bt rax, 32 ; jc =>label);
+-        self.cold.push(Cold::Fault(label, fault));
++        self.cold.push(Cold::Fault(label, fault, self.depth));
+     }
+ 
+-    /// Writes the cold path `cold`.
++    /// Writes the cold path `cold`: an exit's at depth 0, a fault's after it drops its depth.
+     fn write_cold(&mut self, cold: Cold) {
++        self.depth = Depth(0);
+         let (pc, patch) = (self.layout.pc, self.layout.patch);
+         match cold {
+             Cold::Partial(label, at, start) => {
+                 x64!(self.asm
+                     ; =>label
+                     ; lea rax, [=>start]
+-                    ; mov QWORD [r15 + patch], rax
++                    ; mov QWORD [rsp + patch], rax
+                 );
+                 self.give_back(0);
+                 self.leave_at(at, ExitReason::Partial);
+@@ -792,18 +881,22 @@ impl BlockOut {
+             Cold::Unchained(label, at, after) => {
+                 x64!(self.asm
+                     ; =>label
+-                    ; mov DWORD [r15 + pc], at.cast_signed()
++                    ; mov DWORD [rsp + pc], at.cast_signed()
+                     ; lea rax, [=>after]
+-                    ; mov QWORD [r15 + patch], rax
++                    ; mov QWORD [rsp + patch], rax
+                 );
+                 self.leave(ExitReason::Unchained);
+             }
+             Cold::Miss(label) => {
+-                x64!(self.asm ; =>label ; mov DWORD [r15 + pc], eax);
++                x64!(self.asm ; =>label ; mov DWORD [rsp + pc], eax);
+                 self.leave(ExitReason::Miss);
+             }
+-            Cold::Fault(label, exit) => {
++            Cold::Fault(label, exit, depth) => {
+                 x64!(self.asm ; =>label);
++                if depth.0 > 0 {
++                    let drop = depth.0.cast_signed();
++                    x64!(self.asm ; lea rsp, [BYTE rsp + drop]);
++                }
+                 self.give_back(exit.cycles);
+                 self.leave_at(exit.pc, ExitReason::Fault);
+             }
+@@ -892,12 +985,12 @@ mod tests {
+         assert_eq!(count(&code, &[0x89, 0xC8]), 2, "{code:02x?}");
+     }
+ 
+-    /// `add QWORD [r15 + 0], cycles`: the give-back of an exit: REX.W and B 49, `add r/m64, imm8` 83 /0 ib or, where the
+-    /// cycles don't fit, `imm32` 81 /0 id, `ModRM` 47 (mod 1, rm 7), and the 8-bit displacement (Intel SDM vol. 2, ADD).
++    /// `add r15, cycles`: the give-back of an exit: REX.W and B 49, `add r/m64, imm8` 83 /0 ib or, where the cycles
++    /// don't fit, `imm32` 81 /0 id, `ModRM` C7 (mod 3, rm 7) (Intel SDM vol. 2, ADD). Study: variant 6.
+     fn give_back(cycles: i32) -> Vec<u8> {
+         match i8::try_from(cycles) {
+-            Ok(short) => vec![0x49, 0x83, 0x47, 0, short.cast_unsigned()],
+-            Err(_) => [&[0x49, 0x81, 0x47, 0][..], &cycles.to_le_bytes()].concat(),
++            Ok(short) => vec![0x49, 0x83, 0xC7, short.cast_unsigned()],
++            Err(_) => [&[0x49, 0x81, 0xC7][..], &cycles.to_le_bytes()].concat(),
+         }
+     }
+ 
+@@ -921,20 +1014,20 @@ mod tests {
+             assert_eq!(count(&code, &give_back(back)), 1, "{back}: {code:02x?}");
+         }
+         // The first bytes of any give-back, of 8 bits and of 32.
+-        let short = count(&code, &give_back(1)[..4]);
+-        let long = count(&code, &give_back(1000)[..4]);
++        let short = count(&code, &give_back(1)[..3]);
++        let long = count(&code, &give_back(1000)[..3]);
+         assert_eq!((short, long), (4, 1), "{code:02x?}");
+     }
+ 
+-    /// A block's start is its check of the budget, `sub QWORD [r15], max; js`; the engine enters past it.
++    /// A block's start is its check of the budget, `sub r15, max; js`; the engine enters past it.
+     #[test]
+     fn a_block_starts_with_its_check_of_the_budget() {
+         let mut out = BlockOut::new(layout());
+         out.begin(0x100, BlockCycles::MAX);
+         out.exit_direct(0x200, 1);
+         let mut check = Assembler::new(0);
+-        let (budget, max) = (0_i8, i32::MAX);
+-        x64!(check ; sub QWORD [BYTE r15 + budget], max);
++        let max = i32::MAX;
++        x64!(check ; sub r15, max);
+         let check = check.finalize().unwrap();
+         let entry = out.entry();
+         let code: Vec<u8> = out.finish().unwrap().collect();
+@@ -943,29 +1036,29 @@ mod tests {
+         assert_eq!(entry as usize, check.len() + 6);
+     }
+ 
+-    /// The changes of the budget at offset 120 of the context (78): `sub r/m64, imm8` is REX.W 83 /5 ib and `add` 83 /0 ib,
+-    /// with `imm32` 81 /5 id and 81 /0 id (Intel SDM vol. 2, SUB, ADD); `[r15 + disp8]` is `ModRM` of mod 1 and rm 7, with
+-    /// REX.B (vol. 2, table 2-2): 6F for digit 5, 47 for digit 0, REX 49.
++    /// The changes of the budget in r15: `sub r/m64, imm8` is REX.W 83 /5 ib and `add` 83 /0 ib, with `imm32` 81 /5 id
++    /// and 81 /0 id (Intel SDM vol. 2, SUB, ADD); r15 is `ModRM` of mod 3 and rm 7, with REX.B (vol. 2, table 2-2): EF
++    /// for digit 5, C7 for digit 0, REX 49. Study: variant 6.
+     #[test]
+     fn a_change_of_the_budget_that_fits_takes_8_bits() {
+         for (max, back, sub, add) in [
+             (
+                 127,
+                 1,
+-                &[0x49, 0x83, 0x6F, 0x78, 127][..],
+-                &[0x49, 0x83, 0x47, 0x78, 1][..],
++                &[0x49, 0x83, 0xEF, 127][..],
++                &[0x49, 0x83, 0xC7, 1][..],
+             ),
+             (
+                 128,
+                 127,
+-                &[0x49, 0x81, 0x6F, 0x78, 128, 0, 0, 0],
+-                &[0x49, 0x83, 0x47, 0x78, 127],
++                &[0x49, 0x81, 0xEF, 128, 0, 0, 0],
++                &[0x49, 0x83, 0xC7, 127],
+             ),
+             (
+                 0x0001_0000,
+                 128,
+-                &[0x49, 0x81, 0x6F, 0x78, 0, 0, 1, 0],
+-                &[0x49, 0x81, 0x47, 0x78, 128, 0, 0, 0],
++                &[0x49, 0x81, 0xEF, 0, 0, 1, 0],
++                &[0x49, 0x81, 0xC7, 128, 0, 0, 0],
+             ),
+         ] {
+             let mut out = BlockOut::new(Layout {
+diff --git a/crates/sim/src/exec/mod.rs b/crates/sim/src/exec/mod.rs
+index 5e5485c13..8d61cd7ea 100644
+--- a/crates/sim/src/exec/mod.rs
++++ b/crates/sim/src/exec/mod.rs
+@@ -5,7 +5,7 @@ mod block;
+ #[doc(hidden)]
+ pub use block::__private;
+ pub use block::{
+-    Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ExitReason, FaultExit, HostFlags,
++    Assembler, BlockCycles, BlockKey, BlockOut, Boundary, Depth, ExitReason, FaultExit, HostFlags,
+     HostReg, InvalidExitReason, Layout, MapReg, Raise, RegionLayout, SLOW_FAULT, Translate,
+ };
+ 
+diff --git a/crates/sim/src/lib.rs b/crates/sim/src/lib.rs
+index 28b2e4c4e..ffdc2b865 100644
+--- a/crates/sim/src/lib.rs
++++ b/crates/sim/src/lib.rs
+@@ -17,6 +17,7 @@ pub use budget::CycleBudget;
+ #[doc(hidden)]
+ pub use exec::__private;
+ pub use exec::{
+-    Assembler, BlockCycles, BlockKey, BlockOut, Boundary, Core, ExitReason, FaultExit, HostFlags,
+-    HostReg, InvalidExitReason, Layout, MapReg, Raise, RegionLayout, RunEnd, SLOW_FAULT, Translate,
++    Assembler, BlockCycles, BlockKey, BlockOut, Boundary, Core, Depth, ExitReason, FaultExit,
++    HostFlags, HostReg, InvalidExitReason, Layout, MapReg, Raise, RegionLayout, RunEnd, SLOW_FAULT,
++    Translate,
+ };

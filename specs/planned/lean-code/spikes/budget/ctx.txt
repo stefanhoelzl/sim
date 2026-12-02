@@ -1,0 +1,8 @@
+today r15:
+8-bit: 38,127 in the code, 27,059,334 executed
+32-bit: 57,605 in the code, 1,225,099 executed
+none: 0 in the code, 0 executed
+6 rsp:
+8-bit: 16,127 in the code, 14,835,708 executed
+32-bit: 57,605 in the code, 1,225,099 executed
+none: 0 in the code, 0 executed
