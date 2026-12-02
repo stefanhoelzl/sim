@@ -1,6 +1,6 @@
 # Milestone: lean generated code
 
-Status: started by the human (2026-12-01); feature 1 done, feature 2's variant 6 in progress. On
+Status: started by the human (2026-12-01); features 1 and 2 done, feature 4 in its design read, then feature 3. On
 [vectors-and-speed](../vectors-and-speed/README.md), at a0f637b6e of its branch. The human decides each design note's
 public API and architecture choices.
 
@@ -26,9 +26,9 @@ that path).
 | # | Feature | Status |
 |---|---|---|
 | 1 | [Less code for the same work](less-code.md): flags stored only where they are read, native shifts and `imul`, short encodings | done |
-| 2 | [Spike: the budget measured](budget-spike.md) on feature 1's code: a register taken from the map, a register freed by one base pointer, one read-modify-write per block, and the bound ([report](spikes/budget.md)) | variant 6 in progress |
+| 2 | [Spike: the budget measured](budget-spike.md) on feature 1's code: a register taken from the map, a register freed by one base pointer, one read-modify-write per block, and the bound ([report](spikes/budget.md)) | done (spike) |
 | 3 | The minimal encodings of the common forms on dynamic registers: no REX prefix where no register needs one, no SIB byte where the base isn't rsp or r12 (dynasm writes both always), measured in cycles as feature 1 | not started |
-| 4 | The budget in a host register: the variant the human chooses from the budget spike (3, 4, or 6) | not started |
+| 4 | [The budget in `r15`, the context through `rsp`](budget-register.md), the budget spike's variant 6 | design read |
 | 5 | The blocks a stop compiles once, kept: a repeated stop where flags were dropped compiles nothing (feature 1 raised the share of such boundaries from 5.2 to 7.3 %), measured with the spike's stop runner | not started |
 
 ## Measured
@@ -51,3 +51,5 @@ nettle-sha256's 63.4 now nears; the stops' cost, attributed per function before 
   are dropped, since neither gains (the human, 2026-12-02).
 - After the budget spike: variant 6, `rsp` as the context's base and `r15` the budget, is measured before the choice; the
   blocks a stop compiles once become feature 5, not a backlog item (the human, 2026-12-02).
+- From the budget spike: variant 6, the budget in `r15` and the context through `rsp`, becomes feature 4. Why: as fast as
+  variant 4 (a tie within the A/A) and 5 host instructions a stop against 4's 111 (the human, 2026-12-02).
