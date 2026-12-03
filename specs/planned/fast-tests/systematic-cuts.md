@@ -56,6 +56,15 @@ systematic cases the gate runs the same way every time, `./x fuzz SECONDS` runs 
   100 ms in the props profile. The seven regressions become named fixed cases of a second form, a raw `Case` (code,
   registers, flags, cap, DSP, system, the missing fields zero) with its deadlines, under both properties; the
   regressions file and `proptest` go.
+- **The lean-code property tests** (on main after this note was agreed): tests/props/flags.rs
+  (`a_program_whose_flags_die_is_exact_at_each_stop_resume_and_fault`) and carry.rs
+  (`a_carry_kept_across_a_clobbering_scope_is_exact_at_each_stop_resume_and_fault`), 2048 random programs each, become
+  deterministic the same way: the choices their strategies draw (the kinds of setter, scope, reader, and access, the
+  branch) become columns of `design`, the bits within a choice the row's hash, one test per value of their first
+  column; the same properties, the same comparison with the run at block cap 1. Their `proptest` goes with the rest.
+- **What no outcome shows:** a stop earlier than the deadline that the run then goes on from (`left.min(1)` in
+  `inside`, boundaries.rs:114) leaves every end state as it was, so neither property can see it; six `sim-engine` unit
+  tests catch it, such as `stops::a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact` (the diff read).
 - **The fuzzer:** crates/sim-engine/examples/fuzz.rs, which includes cases.rs (`#[path]`), as the speed check's
   example is built (Cargo.toml:23-26); `./x fuzz SECONDS` runs it in the props profile: random encodings, levels, and
   seeds until SECONDS pass, a failure printed as the line that adds it as a fixed case, exit 1.
