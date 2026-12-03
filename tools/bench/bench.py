@@ -6,11 +6,12 @@ bench/numbers.toml that holds them, which the gate's speed check (tools/gate/spe
 
 It runs the runner of its machine (examples/profile, or sim-model-bench's bench-machine-profile) on each of the gate's
 ELFs under callgrind and counts the host instructions of the window only: those at the block map's addresses are the
-generated code's, every other one is Rust's (the engine's stubs too). It prints both and their sum per benchmark, each beside REF's committed file, or the tree's without REF; a file it
-can't compare with gives one line and no number. The comparison is over the benchmarks both hold: one the file lacks is
-shown as new, and the sum over the common ones is `common`, not `all`. --write writes the file. A failure is one line on
-stderr and exit 1. The numbers are the same under any machine load, as long as the code and the tools are. Beside them,
-and not in the file, it prints an approximate realtime factor per benchmark (realtime), scaled from the last measured one.
+generated code's, every other one is Rust's (the engine's stubs too). It prints both and their sum per benchmark, each
+beside REF's committed file, or the tree's without REF; a file it can't compare with gives one line and no number. The
+comparison is over the benchmarks both hold: one the file lacks is shown as new, and the sum over the common ones is
+`common`, not `all`. --write writes the file. A failure is one line on stderr and exit 1. The numbers are the same under
+any machine load, as long as the code and the tools are. Beside them, and not in the file, it prints an approximate
+realtime factor per benchmark (realtime), scaled from the last measured one.
 """
 import argparse, concurrent.futures.process, json, os, pathlib, re, shutil, statistics, sys, tomllib
 

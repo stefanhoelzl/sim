@@ -19,8 +19,8 @@ Every access costs fewer host instructions on the slow path, which stays the ora
 observations: the same instants, pieces, faults, and changes of code. The steps are the human's (2026-12-03): the
 `BlockOut` boxed, fat LTO, then the candidates fat LTO doesn't cover, P1, P2, P3b, P4, P7, and P8 of the profile; P9,
 `unsafe` in `sim`, is out. Done when:
-- the [target](#speed) holds on the four benchmarks, every window of `bench/numbers.toml` falls, and `generated` and
-  `estimate` stay equal;
+- the [target](#speed) holds on the four benchmarks, every window of `bench/numbers.toml` falls, and `generated`
+  stays equal;
 - the oracle tests pass with their data and assertions unedited, and the benchmark tests with their stored cycles;
 - `measurement/split.py` splits the access at the new call site and helpers with at most 5 % of its cost unattributed
   ([The split](#the-split));
@@ -141,12 +141,12 @@ target is the estimate plus about 10 % of it, for the prototypes' error, the enu
 | `membench-arrays-dot` | 145.1 | 46.9 M (-45 %) | at most 160 | at most 50.1 M |
 | `membench-registers-poll-short` | 118.6 | 143.2 M (-53 %) | at most 130 | at most 155.3 M |
 
-Every other benchmark's window falls; `generated`, `forwardings`, and `estimate` stay equal, since no step changes an
-instruction of the generated code; no guest cycle changes. A step that saves under half its estimate goes to the lead
+Every other benchmark's window falls; `generated` stays equal, since no step changes an instruction of the generated
+code; no guest cycle changes. A step that saves under half its estimate goes to the lead
 before the next, steps 5 and 8 by their sum ([principles](../../architecture/principles.md#measured-not-assumed)). The
 milestone's 2 % stays the fast path's: its baseline is main's translator ([README](README.md#goal)), and CoreMark's 96
 M is still 5.4 times its 17.7 M (main 5e903148d's `bench/numbers.toml`). `./x bench main` compares with it on the 20
-benchmarks that file holds; `./x bench 865aa8648` is refused, since its file lacks the hash of `counts.py`.
+benchmarks that file holds; `./x bench 865aa8648` is refused, since its file has another format.
 
 ## Tests that decide "done"
 - Oracle tests: the line under the status, unedited: the ISA vectors, a test per file and encoding; the benchmark tests

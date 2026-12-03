@@ -33,8 +33,8 @@ benchmark; the human decides on the measurements. The baseline is `main`'s trans
 20 benchmarks, `membench-system`, `membench-arrays`; the human, 2026-12-03, in place of 865aa8648, whose numbers
 `./x bench` no longer compares; `main`'s file holds the 20, and the membench ones are counted on its translator
 before they're judged), and otherwise the first slow-path implementation that runs it
-(`membench-code` from feature 5, `membench-registers` from feature 6). Within 2 % holds for the larger rise of the
-estimate and the window's instructions, as the gate's speed check judges (the human, 2026-12-03).
+(`membench-code` from feature 5, `membench-registers` from feature 6). Within 2 % holds for the window's
+instructions, as the gate's speed check judges (the human, 2026-12-03).
 
 Out of scope: boards and environments; access attributes; any stage; invalidation finer than the whole translation
 cache; latency, wait states, and fetch timing; exceptions and interrupts, and any event that moves a run's deadline;

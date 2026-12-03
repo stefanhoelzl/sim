@@ -5,7 +5,7 @@ callgrind run.
   uv run --no-project python -I split.py RUN RUNNER
 
 RUN holds `callgrind.out` and `map` of the runner RUNNER (`profile` or `bench-machine-profile`, built with
-CARGO_PROFILE_RELEASE_DEBUG=line-tables-only) under counts.py's callgrind command; the result is RUN/split.json.
+CARGO_PROFILE_RELEASE_DEBUG=line-tables-only) under bench.py's callgrind command; the result is RUN/split.json.
 
 Generated code: each call site from its first flag store to its `jc`, and the code test after a store instruction and
 the stage, matched by mnemonic and operand. Rust: every instruction under the call tree of `helper`'s instances, mapped through its inline
@@ -30,7 +30,7 @@ RANGES = [
     ("call", "crates/sim-engine/src/native.rs", 439, 450),  # reach
     ("call", "crates/sim-engine/src/native.rs", 476, 487),  # reach_pieces
     ("instant", "crates/sim-engine/src/native.rs", 395, 404),
-    ("alignment", "crates/sim-isa-armv8m/src/translate/mod.rs", 630, 632),  # Armv8m::align
+    ("alignment", "crates/sim-isa-armv8m/src/translate/mod.rs", 634, 636),  # Armv8m::align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 27, 32),  # align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 37, 42),  # its cold arms
     ("alignment", "crates/sim/src/memory.rs", 761, 808),  # Pieces::split, until, pieces
