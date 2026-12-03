@@ -94,6 +94,13 @@ The milestone as a whole ([spikes/combined/cycles.md](spikes/combined/cycles.md)
 reference's wall times scaled by these cycles: aha-mont64 0.88 to 1.48 times QEMU's speed, the geometric mean 2.29 to
 2.65; an estimate, not a `./x bench-reference` run.
 
+Mutation run, `./x mutants --base a522d3f8f` (2026-12-03, 6 min): `sim` 91 caught, 1 missed, 14 timeout, 19 unviable; the
+missed one (enc.rs:312, `|` for `^` in `mov_imm`) and the 14 timeouts (`|` for `^` in `Insn::rex`, `Insn::write`,
+`address`) are equivalent: each OR joins disjoint bit fields. The timeouts aren't hangs: the run's 20 s test timeout
+comes from a baseline of `sim`'s 85 tests alone, while each mutant runs the group's three test packages (662 tests, about
+15 s), so an equivalent mutant can time out (tools/gate/mutants.py:100-110; the human's to decide). `sim-engine` and
+`sim-isa-armv8m` are outside the mutant groups by design (testing.md).
+
 ## Decisions
 - One feature for the three prototypes of the profile (P1, P2, P4); the budget is looked at after it (the human,
   2026-12-01).
