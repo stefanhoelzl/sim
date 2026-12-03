@@ -5,8 +5,7 @@
 //! (specs/planned/handler-tier/translator.md).
 //!
 //! ```
-//! use sim::RegionAccess;
-//! use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Soc, Target};
+//! use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Soc, Target};
 //! use sim::time::{Clock, CycleAt, Cycles1, Freq};
 //! use sim::{Core, CycleBudget, RunEnd};
 //! use sim_engine::Translator;
@@ -23,7 +22,6 @@
 //!     peek: Some(|flash, offset, width| flash.peek(offset, width)),
 //!     read: |flash, access| flash.read(access),
 //!     write: |flash, access, value| flash.write(access, value),
-//!     inline: Some(Inline { access: RegionAccess::ReadOnly, bytes: Flash::bytes_mut }),
 //! }];
 //! let soc = Soc::new(CHIP, Flash::new(code));
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
@@ -45,6 +43,7 @@ pub mod descriptions;
 pub mod facts;
 pub mod fields;
 mod it;
+mod memory_map;
 mod reset;
 mod state;
 mod translate;

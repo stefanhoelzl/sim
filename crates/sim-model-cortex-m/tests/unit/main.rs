@@ -19,8 +19,7 @@ mod machine;
 mod reset;
 mod run;
 
-use sim::RegionAccess;
-use sim::memory::{ExecutableMemory, Inline, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{ExecutableMemory, MemoryMapped, Ram, Soc, Target};
 use sim::time::{Freq, Instant};
 use sim_engine::Translator;
 use sim_model_cortex_m::{CortexM, CortexMConfig};
@@ -99,7 +98,7 @@ struct Chip {
     ram: Ram,
 }
 
-/// The test chip: the flash at [`FLASH`], executable and inline read-only, and the RAM at [`RAM`], inline read-write.
+/// The test chip: the flash at [`FLASH`], executable, and the RAM at [`RAM`].
 const CHIP: &[Target<Chip>] = &[
     Target {
         base: FLASH,
@@ -107,10 +106,6 @@ const CHIP: &[Target<Chip>] = &[
         peek: Some(|c, offset, width| c.flash.peek(offset, width)),
         read: |c, access| c.flash.read(access),
         write: |c, access, value| c.flash.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadOnly,
-            bytes: |c| c.flash.bytes_mut(),
-        }),
     },
     Target {
         base: RAM,
@@ -118,21 +113,20 @@ const CHIP: &[Target<Chip>] = &[
         peek: None,
         read: |c, access| c.ram.read(access),
         write: |c, access, value| c.ram.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadWrite,
-            bytes: |c| c.ram.bytes_mut(),
-        }),
     },
 ];
 
-/// Invariants `description-sorted` and `window-is-bytes` of the test chip.
+/// Invariants `description-sorted` and `even-ends` of the test chip.
 #[test]
-fn the_test_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let soc = Flash::new().space();
     let chip = soc.state::<Chip>().unwrap();
-    let sizes = [CHIP[0].size as usize, CHIP[1].size as usize];
-    assert_eq!(sizes, [chip.flash.bytes().len(), chip.ram.bytes().len()]);
+    for target in CHIP {
+        assert_eq!((target.base % 2, target.size % 2), (0, 0));
+    }
+    let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
+    assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
 /// The word at `addr` of the CPU-only machine's flash or SRAM, from the models' bytes: no access, no time; `None`

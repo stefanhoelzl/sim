@@ -1,7 +1,7 @@
 //! The CPU-only machine's description and the core's clock (specs/planned/memory-access/models.md): the description
-//! sorted, each window its model's bytes, and a core clock whose period isn't whole picoseconds refused.
+//! sorted, its ends even, and a core clock whose period isn't whole picoseconds refused.
 
-use sim::memory::{Align, Flash, Ram, Soc, Width};
+use sim::memory::{Flash, Pieces, Ram, Soc, Width};
 use sim::time::{Freq, Instant, PeriodNotWhole};
 use sim_engine::Translator;
 use sim_model_cortex_m::__private::cpu_only_on;
@@ -17,15 +17,18 @@ fn cpu_only() -> CpuOnly {
     }
 }
 
-/// Invariants `description-sorted` and `window-is-bytes` of the CPU-only machine.
+/// Invariants `description-sorted` and `even-ends` of the CPU-only machine.
 #[test]
-fn the_cpu_only_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_cpu_only_description_is_sorted_and_its_ends_are_even() {
     let windows: Vec<(u32, u32)> = CPU_ONLY.iter().map(|t| (t.base, t.size)).collect();
     assert_eq!(windows, [(FLASH, FLASH_SIZE), (SRAM, SRAM_SIZE)]);
     assert!(u64::from(FLASH) + u64::from(FLASH_SIZE) <= u64::from(SRAM));
+    for (base, size) in windows {
+        assert_eq!((base % 2, size % 2), (0, 0));
+    }
     let state = cpu_only();
-    assert_eq!(state.flash.bytes().len(), FLASH_SIZE as usize);
-    assert_eq!(state.sram.bytes().len(), SRAM_SIZE as usize);
+    let lengths = [state.flash.bytes().len(), state.sram.bytes().len()];
+    assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
 /// 48 MHz and 120 MHz have periods of 20 833.3 ps and 8 333.3 ps.
@@ -53,14 +56,23 @@ fn the_cpu_only_flash_and_sram_answer_the_path() {
     let mut soc = Soc::new(CPU_ONLY, state);
     let at = Instant::from_ps(0);
     let flash_end = FLASH + FLASH_SIZE - 4;
-    assert_eq!(soc.read(FLASH, Width::W32, Align::Any, at), Ok(0x4433_2211));
-    assert_eq!(soc.write(FLASH, Width::W32, 0, Align::Any, at), Ok(()));
-    assert_eq!(soc.write(flash_end, Width::W32, 7, Align::Any, at), Ok(()));
-    assert_eq!(soc.read(FLASH, Width::W32, Align::Any, at), Ok(0x4433_2211));
-    assert_eq!(soc.read(flash_end, Width::W32, Align::Any, at), Ok(0));
+    assert_eq!(
+        soc.read(Pieces::split(FLASH, Width::W32), at),
+        Ok(0x4433_2211)
+    );
+    assert_eq!(soc.write(Pieces::split(FLASH, Width::W32), 0, at), Ok(()));
+    assert_eq!(
+        soc.write(Pieces::split(flash_end, Width::W32), 7, at),
+        Ok(())
+    );
+    assert_eq!(
+        soc.read(Pieces::split(FLASH, Width::W32), at),
+        Ok(0x4433_2211)
+    );
+    assert_eq!(soc.read(Pieces::split(flash_end, Width::W32), at), Ok(0));
     for addr in [SRAM, SRAM + SRAM_SIZE - 4] {
-        assert_eq!(soc.write(addr, Width::W32, addr, Align::Any, at), Ok(()));
-        assert_eq!(soc.read(addr, Width::W32, Align::Any, at), Ok(addr));
+        assert_eq!(soc.write(Pieces::split(addr, Width::W32), addr, at), Ok(()));
+        assert_eq!(soc.read(Pieces::split(addr, Width::W32), at), Ok(addr));
     }
 }
 

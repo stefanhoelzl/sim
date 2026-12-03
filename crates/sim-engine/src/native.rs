@@ -1,11 +1,11 @@
 //! The engine's one unsafe module (coding-guidelines.md, "unsafe"): the memory of the generated code, mapped twice
 //! (specs/planned/vectors-and-speed/two-maps.md), the code's stack and the context above it, the entry into the
-//! generated code, and the `extern "C"` slow paths it calls. Valgrind's memcheck with `--smc-check=all` runs the
+//! generated code, and the `extern "C"` access it calls. Valgrind's memcheck with `--smc-check=all` runs the
 //! engine's tests (translator.md, "Tests that decide done").
 
 #![expect(
     unsafe_code,
-    reason = "the code's memory, entering generated code, and the slow paths (coding-guidelines.md, \"unsafe\")"
+    reason = "the code's memory, entering generated code, and the access (coding-guidelines.md, \"unsafe\")"
 )]
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -23,9 +23,9 @@ use std::os::fd::FromRawFd;
 
 use memmap2::{MmapOptions, MmapRaw};
 
-use sim::SLOW_FAULT;
-use sim::memory::{AccessKind, Align, Fault, FaultKind, Soc, Width};
+use sim::memory::{AccessKind, Align, Fault, FaultKind, Pieces, Soc, Width};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
+use sim::{SLOW_FAULT, Translate};
 
 /// The clock of a context before its first entry, which sets the core's: any whole clock.
 // compile-time: 10^12 Hz has a period of 1 ps.
@@ -38,8 +38,6 @@ const NO_CLOCK: Clock = match Clock::new(Freq::MAX) {
 pub(crate) const TABLE: usize = 4096;
 /// The mask of a table index.
 pub(crate) const TABLE_MASK: u32 = 4095;
-/// The most regions whose host address the context holds; any after them take the slow paths.
-pub(crate) const REGIONS: usize = 8;
 
 /// An entry of the indirect table: a pc and the host address of its block.
 #[repr(C)]
@@ -68,15 +66,12 @@ impl Entry {
 }
 
 /// What the generated code reads and writes besides the host registers; its layout is [`sim::Layout`]'s. It lies above
-/// the code's stack ([`CodeStack`]), where the stack pointer is at depth 0. The regions' host addresses come first, so
-/// that each one's offset plus a stage's bytes stays an 8-bit displacement.
+/// the code's stack ([`CodeStack`]), where the stack pointer is at depth 0.
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct Context {
-    /// The host address of each region of the layout.
-    pub(crate) regions: [u64; REGIONS],
     /// The cycles left before the deadline, less one, and less the max of the block that runs; between an entry and
-    /// an exit, the code holds it in [`sim::BlockOut::BUDGET`], and a slow path's call passes it to be written here.
+    /// an exit, the code holds it in [`sim::BlockOut::BUDGET`], and the access's call passes it to be written here.
     pub(crate) budget: i64,
     /// The pc an exit leaves.
     pub(crate) pc: u32,
@@ -98,7 +93,7 @@ pub(crate) struct Context {
     pub(crate) cycle: CycleAt,
     /// The budget the run's entry starts with, before the cycles of the code it enters already taken off it.
     pub(crate) start: i64,
-    /// The fault of the last slow-path access that faulted.
+    /// The fault of the last access that faulted.
     pub(crate) fault: Fault,
     /// The indirect table.
     pub(crate) table: [Entry; TABLE],
@@ -174,7 +169,6 @@ impl CodeStack {
         // aligned for `Context`; its pages are readable and writable, and nothing refers to them. Each field but the
         // table is written through a raw pointer before any reference to the context is made.
         unsafe {
-            (&raw mut (*context).regions).write([0; REGIONS]);
             (&raw mut (*context).budget).write(0);
             (&raw mut (*context).pc).write(0);
             (&raw mut (*context).reason).write(0);
@@ -231,8 +225,8 @@ const fn offset(offset: usize) -> i32 {
     offset as i32
 }
 
-/// The offset of one of the context's first fields, which the code reaches with an 8-bit displacement: the regions' host
-/// addresses, the last of them at 56, and the budget, which only the stubs reach, at 64 (`the_offsets_are_the_fields`).
+/// The offset of the context's first field, which the stubs reach with an 8-bit displacement: the budget, at 0
+/// (`the_offsets_are_the_fields`).
 const fn short_offset(offset: usize) -> i8 {
     offset.to_le_bytes()[0].cast_signed()
 }
@@ -245,11 +239,6 @@ pub(crate) const RSP: i32 = offset(offset_of!(Context, rsp));
 pub(crate) const FLAGS: i32 = offset(offset_of!(Context, flags));
 pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
-
-/// The offset of the host address of region `index` of the layout.
-pub(crate) const fn region(index: usize) -> i8 {
-    short_offset(offset_of!(Context, regions) + 8 * index)
-}
 
 /// The name of the code's memfd, as /proc/self/maps shows it.
 const NAME: &CStr = c"sim-arena";
@@ -397,10 +386,13 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     stub(stack.base(), code);
 }
 
-/// The width, the alignment, and the constant of a slow path's access word: the bytes in bits 7:0, natural alignment in
-/// bit 8, and in bits 31:9 the block's max less its cycles before the instruction.
+/// The bit of an access word that says a write.
+const WRITE: u32 = 1 << 7;
+
+/// The width, the alignment, and the constant of an access word: the bytes in bits 6:0, natural alignment in bit 8,
+/// and in bits 31:9 the block's max less its cycles before the instruction; bit 7, a write, is [`WRITE`].
 const fn access(word: u32) -> (Width, Align, u32) {
-    let width = match word & 0xFF {
+    let width = match word & 0x7F {
         1 => Width::W8,
         2 => Width::W16,
         _ => Width::W32,
@@ -417,7 +409,7 @@ const fn access(word: u32) -> (Width, Align, u32) {
 /// since, the budget at the entry less the budget less the constant; the last instant past the instants' range.
 fn instant(context: &Context, constant: u32) -> Instant {
     // Never negative: since the entry, the budget only loses the charges of the code entered, and the constant is at
-    // most what the charge of the instruction's block counted after it (block.rs, `slow_call`). Were it negative, its
+    // most what the charge of the instruction's block counted after it (block.rs, `call`). Were it negative, its
     // cast would be past every edge: the last instant, no plausible one.
     let since = (context.start - context.budget - i64::from(constant)).cast_unsigned();
     context
@@ -426,7 +418,16 @@ fn instant(context: &Context, constant: u32) -> Instant {
         .unwrap_or(Instant::MAX)
 }
 
-/// The result of a slow path: the value, or the fault bit with the fault kept in the context.
+/// The access of `pieces` on `soc` at `at`: a read, or, if `word` says a write, a write of `value`, which answers 0.
+fn reach(soc: &mut Soc, pieces: Pieces, word: u32, value: u32, at: Instant) -> Result<u32, Fault> {
+    if word & WRITE == 0 {
+        soc.read(pieces, at)
+    } else {
+        soc.write(pieces, value, at).map(|()| 0)
+    }
+}
+
+/// The result of an access: the value, or the fault bit with the fault kept in the context.
 fn result(context: &mut Context, access: Result<u32, Fault>) -> u64 {
     match access {
         Ok(value) => u64::from(value),
@@ -437,57 +438,36 @@ fn result(context: &mut Context, access: Result<u32, Fault>) -> u64 {
     }
 }
 
-/// The slow-path load the generated code calls: `address` read through the chip, at the access's instant, which the
-/// budget `budget` of the code's register gives.
+/// The access the generated code calls for every load and store: `address` with the access word `word` taken through
+/// the core's alignment, `I::align`, and the chip, at the access's instant, which the budget `budget` of the code's
+/// register gives; a store's `value` written.
 ///
 /// # Safety
 /// `context` points to the context the generated code was entered with, which nothing else refers to during the
 /// call; and its `space` to the chip of the core being run, which the run borrows mutably.
-unsafe extern "C" fn slow_load(context: *mut Context, address: u32, word: u32, budget: i64) -> u64 {
-    // SAFETY: the caller's contract: the context is the entered one, unreferenced during the call.
-    let context = unsafe { &mut *context };
-    context.budget = budget;
-    // SAFETY: the caller's contract: the chip is the core's, which nothing else refers to during the call.
-    let soc = unsafe { &mut *context.space };
-    let (width, align, constant) = access(word);
-    let read = soc.read(address, width, align, instant(context, constant));
-    result(context, read)
-}
-
-/// The slow-path store the generated code calls: `value` written at `address` through the chip, at the access's
-/// instant.
-///
-/// # Safety
-/// As [`slow_load`]'s.
-unsafe extern "C" fn slow_store(
+unsafe extern "C" fn helper<I: Translate>(
     context: *mut Context,
     address: u32,
     word: u32,
     value: u32,
     budget: i64,
 ) -> u64 {
-    // SAFETY: as in `slow_load`.
+    // SAFETY: the caller's contract: the context is the entered one, unreferenced during the call.
     let context = unsafe { &mut *context };
     context.budget = budget;
-    // SAFETY: as in `slow_load`.
+    // SAFETY: the caller's contract: the chip is the core's, which nothing else refers to during the call.
     let soc = unsafe { &mut *context.space };
     let (width, align, constant) = access(word);
     let at = instant(context, constant);
-    let written = soc.write(address, width, value, align, at).map(|()| 0);
-    result(context, written)
+    let done = reach(soc, I::align(address, width, align), word, value, at);
+    result(context, done)
 }
 
-/// The host address of [`slow_load`], its provenance exposed: the generated code calls it with the context it is
-/// entered with.
-pub(crate) fn slow_load_address() -> usize {
-    let load: unsafe extern "C" fn(*mut Context, u32, u32, i64) -> u64 = slow_load;
-    (load as *const ()).expose_provenance()
-}
-
-/// The host address of [`slow_store`], its provenance exposed, as [`slow_load_address`]'s.
-pub(crate) fn slow_store_address() -> usize {
-    let store: unsafe extern "C" fn(*mut Context, u32, u32, u32, i64) -> u64 = slow_store;
-    (store as *const ()).expose_provenance()
+/// The host address of [`helper`] for the ISA `I`, its provenance exposed: the generated code calls it with the context
+/// it is entered with.
+pub(crate) fn helper_address<I: Translate>() -> usize {
+    let helper: unsafe extern "C" fn(*mut Context, u32, u32, u32, i64) -> u64 = helper::<I>;
+    (helper as *const ()).expose_provenance()
 }
 
 #[cfg(test)]
@@ -615,6 +595,18 @@ mod tests {
         ] {
             let start = format!("the code stack's {name}: ");
             assert!(error.to_string().starts_with(&start), "{error}");
+        }
+    }
+
+    /// Bit 7, a write, leaves the width, the alignment, and the constant.
+    #[test]
+    fn an_access_word_s_write_bit_is_no_part_of_its_width() {
+        for (bytes, width) in [(1, Width::W8), (2, Width::W16), (4, Width::W32)] {
+            assert_eq!(access(bytes | WRITE), (width, Align::Any, 0));
+            assert_eq!(
+                access(bytes | WRITE | 1 << 8 | 5 << 9),
+                (width, Align::Natural, 5)
+            );
         }
     }
 }

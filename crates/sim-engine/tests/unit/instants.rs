@@ -1,13 +1,12 @@
-//! The instant of a slow-path access (specs/planned/memory-access/models.md, "How it works"): a recording target outside
-//! the inline windows gets the edge of the first cycle of the accessing instruction, in one run, in a run entered at a
+//! The instant of an access (specs/planned/memory-access/models.md, helper.md, "How it works"): a recording target beside
+//! the flash and the RAM gets the edge of the first cycle of the accessing instruction, in one run, in a run entered at a
 //! boundary, and in a run split at every cycle; every access of an `STM` gets the same; and a block whose cycles
 //! saturate gives the instant of the saturated count. Each instant is worked out by hand from the test's costs (main.rs,
 //! `cost`) at 160 MHz, 6 250 ps a cycle.
 
-use sim::RegionAccess;
 use sim::memory::{
-    Access, BusFault, ExecutableMemory, Flash, Inline, MemoryMapped, Ram, ReadResponse, Soc,
-    Target, Width, WriteResponse,
+    Access, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Soc, Target, Width,
+    WriteResponse,
 };
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{Core, CycleBudget};
@@ -16,7 +15,7 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits}
 
 use crate::{B_SELF, CODE, RAM, isa, run};
 
-/// The recording target's base: outside the inline windows, so each access takes the slow path.
+/// The recording target's base, beside the flash and the RAM.
 const DEVICE: u32 = 0x4000_0000;
 const CHIP_CODE: u32 = 0x100;
 const CHIP_RAM: u32 = 0x100;
@@ -42,7 +41,7 @@ impl MemoryMapped for Recorder {
     }
 }
 
-/// The test chip: the code in a flash at `CODE`, a RAM at `RAM`, both inline, and the recorder at `DEVICE`.
+/// The test chip: the code in a flash at `CODE`, a RAM at `RAM`, and the recorder at `DEVICE`.
 #[derive(Clone, Debug, PartialEq)]
 struct Chip {
     flash: Flash,
@@ -57,10 +56,6 @@ const CHIP: &[Target<Chip>] = &[
         peek: Some(|c, offset, width| c.flash.peek(offset, width)),
         read: |c, access| c.flash.read(access),
         write: |c, access, value| c.flash.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadOnly,
-            bytes: |c| c.flash.bytes_mut(),
-        }),
     },
     Target {
         base: RAM,
@@ -68,10 +63,6 @@ const CHIP: &[Target<Chip>] = &[
         peek: None,
         read: |c, access| c.ram.read(access),
         write: |c, access, value| c.ram.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadWrite,
-            bytes: |c| c.ram.bytes_mut(),
-        }),
     },
     Target {
         base: DEVICE,
@@ -79,18 +70,20 @@ const CHIP: &[Target<Chip>] = &[
         peek: None,
         read: |c, access| c.device.read(access),
         write: |c, access, value| c.device.write(access, value),
-        inline: None,
     },
 ];
 
-/// Invariants `description-sorted` and `window-is-bytes` of the test chip.
+/// Invariants `description-sorted` and `even-ends` of the test chip.
 #[test]
-fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_chip_s_description_is_sorted_and_its_ends_are_even() {
     let ends = CHIP.windows(2).all(|w| w[0].base + w[0].size <= w[1].base);
     assert!(ends);
     let chip = chip(&[]);
-    assert_eq!(CHIP[0].size as usize, chip.flash.bytes().len());
-    assert_eq!(CHIP[1].size as usize, chip.ram.bytes().len());
+    for target in CHIP {
+        assert_eq!((target.base % 2, target.size % 2), (0, 0));
+    }
+    let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
+    assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
 fn chip(code: &[u16]) -> Chip {

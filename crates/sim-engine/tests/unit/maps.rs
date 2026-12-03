@@ -2,10 +2,10 @@
 //! memfd, a block of other code at an address that has run, and the code stack's guard and mapping.
 
 use sim::RunEnd;
-use sim_engine::__private::{blocks, code_range, code_stack, stats};
+use sim_engine::__private::{blocks, code_range, code_stack, stats, with_arena};
 use sim_engine::Translator;
 
-use crate::{B_SELF, CALL_LOOP, RAM_SIZE, core, memory, run};
+use crate::{B_SELF, CALL_LOOP, core, run};
 
 /// A line of `/proc/self/maps`: the addresses, the protection, the device and inode, the path.
 struct Map {
@@ -83,20 +83,36 @@ fn the_code_stack_is_a_guard_below_2_mib_less_it_and_the_context_above() {
 fn a_flushed_block_s_address_runs_the_different_code_placed_there() {
     // MOVS r0, #1; MOVS r1, #2 and MOVS r0, #3; MOVS r1, #4 (T1, §C2.4.119), a cycle each, each with B ., in which the
     // deadline falls.
-    let mut translator = Translator::new().unwrap();
+    let mut translator = with_arena(1 << 20).unwrap();
     let first = [0x2001, 0x2102, B_SELF];
     let mut core_one = core(&first, &[]);
     assert_eq!(run(&mut translator, &mut core_one, 3), RunEnd::BudgetSpent);
     assert_eq!((core_one.state.r[0], core_one.state.r[1]), (1, 2));
     let before = blocks(&translator);
+    // A full arena flushes the cache; the filler's last block takes the first core's place (`one_code.rs`), and runs
+    // its own MOVS there: the k-th block's `MOVS r0, #k`.
+    let filling = crate::one_code::fill(&mut translator);
+    let filled = blocks(&translator);
+    let movs = (filled[0].pc - crate::one_code::FILL) / 4 % 256;
+    assert_eq!(filling.state.r[0], movs);
     let second = [0x2003, 0x2104, B_SELF];
     let mut core_two = core(&second, &[]);
-    // Another region layout flushes the cache.
-    core_two.soc = memory(&second, 2 * RAM_SIZE, &[]);
     assert_eq!(run(&mut translator, &mut core_two, 3), RunEnd::BudgetSpent);
     assert_eq!((core_two.state.r[0], core_two.state.r[1]), (3, 4));
     let after = blocks(&translator);
-    assert_eq!(stats(&translator).flushes, 1);
-    assert_eq!(after[0].range.start, before[0].range.start);
-    assert_ne!(after[0].code, before[0].code);
+    // The filler's block where the first core's was, and the second core's block after it: other code each.
+    let starts = (
+        filled[0].range.start,
+        after[0].range.start,
+        after[0].pc,
+        after[1].pc,
+    );
+    let expected = (
+        before[0].range.start,
+        filled[0].range.start,
+        filled[0].pc,
+        before[0].pc,
+    );
+    assert_eq!((stats(&translator).flushes, starts), (1, expected));
+    assert!(filled[0].code != before[0].code && after[1].code != before[0].code);
 }

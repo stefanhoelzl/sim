@@ -1,0 +1,33 @@
+//! The default memory map, which holds without an MPU: the addresses the core doesn't execute from, the Device memory,
+//! and the core's alignment of a data access, which follows from it.
+
+use sim::memory::{Align, FaultKind, Pieces, Width};
+
+/// Whether `addr` is execute-never in the default memory map: `DefaultPermissions` sets XN for address bits 31:29
+/// 0b010 (Peripheral), 0b101 and 0b110 (Device), and 0b111 (System) [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29]
+/// [§B8.1 p.265 RFQSD]. Without an MPU, the default map is the only one.
+pub(crate) const fn execute_never(addr: u32) -> bool {
+    matches!(addr >> 29, 0b010 | 0b101 | 0b110 | 0b111)
+}
+
+/// Whether `addr` is Device memory in the default memory map: `DefaultMemoryAttributes` makes address bits 31:29
+/// 0b010 (Peripheral), 0b101 and 0b110 (Device), and 0b111 (System) Device memory [DDI0553 rB.z §E2.1.101
+/// p.1960-1961], the ranges [`execute_never`] names.
+const fn device(addr: u32) -> bool {
+    matches!(addr >> 29, 0b010 | 0b101 | 0b110 | 0b111)
+}
+
+/// The core's alignment of a data access of `width` at `addr`: an aligned access is one piece; an unaligned one under
+/// [`Align::Natural`] is refused as UNALIGNED before any piece; one under [`Align::Any`] is split, its pieces kept up to
+/// the first in Device memory, where it stops as UNALIGNED. `ValidateAddress` raises UNALIGNED for an unaligned access
+/// to Device memory [DDI0553 rB.z §E2.1.419 p.2088 lines 40-47], and an unaligned access is made byte by byte in
+/// ascending address order, the bytes before a fault done [§E2.1.302 p.2046 lines 20-24, 39-43] [§B7.6 p.228 RWCVX].
+/// `CCR.UNALIGN_TRP` isn't modeled.
+pub(crate) fn align(addr: u32, width: Width, align: Align) -> Pieces {
+    let pieces = Pieces::split(addr, width);
+    match align {
+        _ if addr.is_multiple_of(width.bytes()) => pieces,
+        Align::Natural => Pieces::refused(addr, FaultKind::Unaligned),
+        Align::Any => pieces.until(FaultKind::Unaligned, device),
+    }
+}

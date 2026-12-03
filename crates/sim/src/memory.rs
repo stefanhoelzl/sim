@@ -5,10 +5,8 @@
 //! (specs/planned/memory-access/concept.md).
 //!
 //! ```
-//! use sim::RegionAccess;
 //! use sim::memory::{
-//!     AccessKind, Align, Code, ExecutableMemory, Fault, FaultKind, Flash, Inline, MemoryMapped, Ram, Soc, Target,
-//!     Width,
+//!     AccessKind, Code, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width,
 //! };
 //! use sim::time::Instant;
 //!
@@ -25,7 +23,6 @@
 //!         peek: Some(|c, offset, width| c.flash.peek(offset, width)),
 //!         read: |c, access| c.flash.read(access),
 //!         write: |c, access, value| c.flash.write(access, value),
-//!         inline: Some(Inline { access: RegionAccess::ReadOnly, bytes: |c| c.flash.bytes_mut() }),
 //!     },
 //!     Target {
 //!         base: 0x2000_0000,
@@ -33,23 +30,22 @@
 //!         peek: None,
 //!         read: |c, access| c.ram.read(access),
 //!         write: |c, access, value| c.ram.write(access, value),
-//!         inline: Some(Inline { access: RegionAccess::ReadWrite, bytes: |c| c.ram.bytes_mut() }),
 //!     },
 //! ];
 //!
 //! let chip = Chip { flash: Flash::new(vec![0x78, 0x56, 0x34, 0x12]), ram: Ram::new(vec![0; 4]) };
 //! let mut soc = Soc::new(CHIP, chip);
 //! let at = Instant::from_ps(0);
-//! assert_eq!(soc.read(0x0, Width::W32, Align::Natural, at), Ok(0x1234_5678));
-//! assert_eq!(soc.write(0x2000_0002, Width::W16, 0xBEEF, Align::Natural, at), Ok(()));
-//! assert_eq!(soc.read(0x2000_0000, Width::W32, Align::Natural, at), Ok(0xBEEF_0000));
+//! assert_eq!(soc.read(Pieces::split(0x0, Width::W32), at), Ok(0x1234_5678));
+//! assert_eq!(soc.write(Pieces::split(0x2000_0002, Width::W16), 0xBEEF, at), Ok(()));
+//! assert_eq!(soc.read(Pieces::split(0x2000_0000, Width::W32), at), Ok(0xBEEF_0000));
 //! // The flash ignores a write; the RAM isn't executable; nothing is at 0x1000.
-//! assert_eq!(soc.write(0x0, Width::W8, 1, Align::Any, at), Ok(()));
+//! assert_eq!(soc.write(Pieces::split(0x0, Width::W8), 1, at), Ok(()));
 //! assert_eq!(soc.fetch(0x0, Width::W8), Ok(0x78));
 //! let fetch = Fault { kind: FaultKind::NotExecutable, addr: 0x2000_0000, access: AccessKind::Fetch };
 //! assert_eq!(soc.fetch(0x2000_0000, Width::W16), Err(fetch));
 //! let read = Fault { kind: FaultKind::Bus, addr: 0x1000, access: AccessKind::Read };
-//! assert_eq!(soc.read(0x1000, Width::W8, Align::Any, at), Err(read));
+//! assert_eq!(soc.read(Pieces::split(0x1000, Width::W8), at), Err(read));
 //! assert_eq!(soc.state::<Chip>().map(|c| c.ram.bytes()), Some(&[0, 0, 0xEF, 0xBE][..]));
 //! ```
 
@@ -57,7 +53,6 @@ use core::any::Any;
 use core::fmt::Debug;
 use core::ops::Range;
 
-use crate::exec::RegionAccess;
 use crate::time::Instant;
 
 /// The width of an access.
@@ -84,7 +79,8 @@ impl Width {
     }
 }
 
-/// Whether an access checks its alignment.
+/// Whether an access checks its alignment: what an instruction asks of the core's alignment
+/// ([`Translate::align`](crate::Translate::align)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Align {
     /// Any address: an unaligned access is split into aligned pieces.
@@ -96,12 +92,14 @@ pub enum Align {
 /// Why an access failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FaultKind {
-    /// No target holds the whole access, or the target answered a [`BusFault`].
+    /// A piece of the access that no window holds, or that its target answered a [`BusFault`].
     Bus,
-    /// An access with [`Align::Natural`] at an address that isn't a multiple of its width.
+    /// The core's alignment refused the access, or a piece of it.
     Unaligned,
     /// A fetch from a target that isn't [`ExecutableMemory`].
     NotExecutable,
+    /// A fetch from an address the core doesn't execute from, refused before the route.
+    ExecuteNever,
 }
 
 /// What an access does: an ISA tells an instruction fault from a data fault by it.
@@ -453,9 +451,9 @@ impl ExecutableMemory for Flash {
 /// A target of a chip as its author describes it: its window, and the functions of the chip's state `S` that reach its
 /// model.
 ///
-/// A description is a slice of them, constant data, sorted by base, the windows apart; a RAM's or a flash's window is
-/// its bytes (models.md, "Invariants not enforced by types"). A temporary crate interface, until the public API for
-/// building machines.
+/// A description is a slice of them, constant data, sorted by base, the windows apart, each window's base and size
+/// even (models.md and helper.md, "Invariants not enforced by types"). A temporary crate interface, until the public
+/// API for building machines.
 #[derive(Debug)]
 pub struct Target<S> {
     /// The address of the window's first byte.
@@ -468,8 +466,6 @@ pub struct Target<S> {
     pub read: fn(&mut S, Access) -> Result<ReadResponse, BusFault>,
     /// A write.
     pub write: fn(&mut S, Access, u32) -> Result<WriteResponse, BusFault>,
-    /// The bytes the translated code reaches in place, if it does.
-    pub inline: Option<Inline<S>>,
 }
 
 impl<S> Clone for Target<S> {
@@ -482,24 +478,6 @@ impl<S> Copy for Target<S> {}
 
 /// A target's content at an offset, of a width, in the chip's state `S`: its [`ExecutableMemory::peek`].
 pub type Peek<S> = fn(&S, u32, Width) -> Result<u32, BusFault>;
-
-/// The bytes of a target that the translated code reads, or also writes, in place: a seam until the translator calls
-/// the path for every access.
-#[derive(Debug)]
-pub struct Inline<S> {
-    /// Whether the code only reads them, or also writes them.
-    pub access: RegionAccess,
-    /// The bytes.
-    pub bytes: fn(&mut S) -> &mut [u8],
-}
-
-impl<S> Clone for Inline<S> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<S> Copy for Inline<S> {}
 
 /// The window of a target, as the route searches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -519,8 +497,6 @@ trait SocState: Debug {
     ) -> Result<WriteResponse, BusFault>;
     /// The target's content, `None` if it isn't executable.
     fn peek(&self, index: usize, offset: u32, width: Width) -> Option<Result<u32, BusFault>>;
-    /// The target's inline bytes and their access, if it has them.
-    fn inline(&mut self, index: usize) -> Option<(RegionAccess, &mut [u8])>;
     fn clone_box(&self) -> Box<dyn SocState>;
     /// The state.
     fn as_any(&self) -> &dyn Any;
@@ -567,12 +543,6 @@ impl<S: Clone + Debug + PartialEq + 'static> SocState for Described<S> {
             .map(|peek| peek(state, offset, width))
     }
 
-    fn inline(&mut self, index: usize) -> Option<(RegionAccess, &mut [u8])> {
-        let inline = self.target(index).inline;
-        let state = &mut self.state;
-        inline.map(move |inline| (inline.access, (inline.bytes)(state)))
-    }
-
     fn clone_box(&self) -> Box<dyn SocState> {
         Box::new(self.clone())
     }
@@ -590,51 +560,110 @@ impl<S: Clone + Debug + PartialEq + 'static> SocState for Described<S> {
     }
 }
 
-/// A piece of an access: its offset in the target, its width, and the bit of the access's value it starts at.
+/// The parts of one access in the order the bus takes them.
+///
+/// At most three naturally aligned pieces in ascending address order, then the core's fault at which the access stops,
+/// if any. What the core's alignment gives ([`Translate::align`](crate::Translate::align)) and [`Soc::read`] and
+/// [`Soc::write`] take. Two are equal when their parts are.
+///
+/// ```
+/// use sim::memory::{AccessKind, Fault, FaultKind, MemoryMapped, Pieces, Ram, Soc, Target, Width};
+/// use sim::time::Instant;
+///
+/// const RAM: &[Target<Ram>] = &[Target { base: 0x1000, size: 8, peek: None, read: Ram::read, write: Ram::write }];
+/// let mut soc = Soc::new(RAM, Ram::new(vec![0; 8]));
+/// let at = Instant::from_ps(0);
+/// // A byte, a halfword, and a byte.
+/// let word = Pieces::split(0x1001, Width::W32);
+/// assert_eq!(soc.write(word, 0x4433_2211, at), Ok(()));
+/// // Kept up to the first piece at 0x1004 or above, then the fault: the byte and the halfword written.
+/// let stopped = word.until(FaultKind::Unaligned, |addr| addr >= 0x1004);
+/// let unaligned = Fault { kind: FaultKind::Unaligned, addr: 0x1001, access: AccessKind::Write };
+/// assert_eq!(soc.write(stopped, 0x8877_6655, at), Err(unaligned));
+/// assert_eq!(soc.state::<Ram>().map(Ram::bytes), Some(&[0, 0x55, 0x66, 0x77, 0x44, 0, 0, 0][..]));
+/// // Stopped at its first piece, it is refused.
+/// let refused = Pieces::refused(0x1001, FaultKind::Unaligned);
+/// assert_eq!(word.until(FaultKind::Unaligned, |_| true), refused);
+/// ```
 #[derive(Clone, Copy, Debug)]
-struct Piece {
-    offset: u32,
-    width: Width,
-    shift: u32,
-}
-
-/// The pieces of an access, at most three, in ascending address order.
-#[derive(Clone, Copy, Debug)]
-struct Pieces {
-    all: [Piece; 3],
+pub struct Pieces {
+    /// The address of the access, its first piece's.
+    addr: u32,
+    /// The widths of the pieces, the first `len` of them.
+    widths: [Width; 3],
     len: usize,
+    fault: Option<FaultKind>,
 }
 
 impl Pieces {
-    /// The largest naturally aligned pieces of the access of `width` at `addr`, which lies at `offset` of its target.
-    fn of(addr: u32, offset: u32, width: Width) -> Self {
-        let none = Piece {
-            offset,
-            width,
-            shift: 0,
-        };
+    /// The largest naturally aligned pieces of the access of `width` at `addr`, in ascending address order: one piece
+    /// for an aligned access; for an unaligned one, bytes and halfwords.
+    ///
+    /// A halfword piece crosses no end of a window or of a model, `Ram`'s or `Flash`'s, since every one is even: the
+    /// invariant `even-ends` (helper.md, "Invariants not enforced by types"), which each description's test checks.
+    /// Were one odd, the model would fault the whole halfword where the architecture accesses its first byte.
+    #[must_use]
+    pub const fn split(addr: u32, width: Width) -> Self {
         let mut pieces = Self {
-            all: [none; 3],
+            addr,
+            widths: [width; 3],
             len: 0,
+            fault: None,
         };
         let mut done = 0;
         while done < width.bytes() {
-            let width = largest(addr.wrapping_add(done), width.bytes() - done);
-            pieces.all[pieces.len] = Piece {
-                offset: offset + done,
-                width,
-                shift: 8 * done,
-            };
+            let piece = largest(addr.wrapping_add(done), width.bytes() - done);
+            pieces.widths[pieces.len] = piece;
             pieces.len += 1;
-            done += width.bytes();
+            done += piece.bytes();
         }
         pieces
     }
 
-    fn iter(&self) -> impl Iterator<Item = Piece> {
-        self.all[..self.len].iter().copied()
+    /// No piece of the access at `addr`: the core refuses it with `kind`.
+    #[must_use]
+    pub const fn refused(addr: u32, kind: FaultKind) -> Self {
+        Self {
+            addr,
+            widths: [Width::W8; 3],
+            len: 0,
+            fault: Some(kind),
+        }
+    }
+
+    /// The pieces before the first whose address `stop` holds, then the fault `kind`; all of them as they are if
+    /// `stop` holds for none.
+    #[must_use]
+    pub fn until(self, kind: FaultKind, stop: fn(u32) -> bool) -> Self {
+        match self.pieces().position(|(addr, _)| stop(addr)) {
+            Some(len) => Self {
+                len,
+                fault: Some(kind),
+                ..self
+            },
+            None => self,
+        }
+    }
+
+    /// The address and the width of each piece.
+    fn pieces(self) -> impl Iterator<Item = (u32, Width)> {
+        let mut addr = self.addr;
+        self.widths.into_iter().take(self.len).map(move |width| {
+            let piece = (addr, width);
+            addr = addr.wrapping_add(width.bytes());
+            piece
+        })
     }
 }
+
+/// Equal parts: the address, the pieces, and the fault; the widths past the pieces aren't compared.
+impl PartialEq for Pieces {
+    fn eq(&self, other: &Self) -> bool {
+        self.addr == other.addr && self.fault == other.fault && self.pieces().eq(other.pieces())
+    }
+}
+
+impl Eq for Pieces {}
 
 /// The widest access at `addr` that is naturally aligned and at most `left` bytes.
 const fn largest(addr: u32, left: u32) -> Width {
@@ -660,33 +689,6 @@ const fn mask(width: Width) -> u32 {
 pub struct Soc {
     windows: Vec<Window>,
     state: Box<dyn SocState>,
-    /// The host regions, computed when the chip is built or cloned and kept, so that a run's entry reads them with no
-    /// call through the state. They can't go stale: the state is boxed, so a moved chip keeps its bytes in place, and
-    /// a model's bytes keep their size, so they never move; only a model replaced through [`Soc::state_mut`] moves
-    /// them, which drops them until [`Soc::host_regions`] computes them again.
-    regions: Option<Vec<HostRegion>>,
-}
-
-/// A host region: the base, the access, the length, and the host address of a target's inline bytes.
-type HostRegion = (u32, RegionAccess, usize, usize);
-
-/// The host regions of the targets of `windows` with inline bytes in `state`, as [`Soc::host_regions`] gives them.
-fn regions(windows: &[Window], state: &mut dyn SocState) -> Vec<HostRegion> {
-    windows
-        .iter()
-        .enumerate()
-        .filter_map(|(index, window)| {
-            state.inline(index).map(|(access, bytes)| {
-                let len = bytes.len().min(window.size as usize);
-                (
-                    window.base,
-                    access,
-                    len,
-                    bytes.as_mut_ptr().expose_provenance(),
-                )
-            })
-        })
-        .collect()
 }
 
 impl Soc {
@@ -696,19 +698,16 @@ impl Soc {
         targets: &'static [Target<S>],
         state: S,
     ) -> Self {
-        let windows: Vec<Window> = targets
+        let windows = targets
             .iter()
             .map(|t| Window {
                 base: t.base,
                 size: t.size,
             })
             .collect();
-        let mut state: Box<dyn SocState> = Box::new(Described { targets, state });
-        let regions = Some(regions(&windows, &mut *state));
         Self {
             windows,
-            state,
-            regions,
+            state: Box::new(Described { targets, state }),
         }
     }
 
@@ -718,80 +717,54 @@ impl Soc {
         self.state.as_any().downcast_ref()
     }
 
-    /// The state struct, if it is an `S`. A model replaced through it moves its bytes: the host regions are computed
-    /// again at their next use.
+    /// The state struct, if it is an `S`.
     pub fn state_mut<S: 'static>(&mut self) -> Option<&mut S> {
-        self.regions = None;
         self.state.as_any_mut().downcast_mut()
     }
 
-    /// The little-endian value of `width` at `addr`, zero-extended, read at the instant `at`: an unaligned access
-    /// under [`Align::Any`] is read in its naturally aligned pieces, in ascending address order.
+    /// The little-endian value of the access of `pieces`, zero-extended, read at the instant `at`: each piece routed
+    /// alone and read, in their order, until a fault.
     ///
     /// # Errors
-    /// [`FaultKind::Unaligned`] for an unaligned address under [`Align::Natural`]; [`FaultKind::Bus`] where no target
-    /// holds the whole access, or the target answers a [`BusFault`].
-    pub fn read(
-        &mut self,
-        addr: u32,
-        width: Width,
-        align: Align,
-        at: Instant,
-    ) -> Result<u32, Fault> {
+    /// The fault of the first part that fails, at the access's address: [`FaultKind::Bus`] for a piece no window holds
+    /// or one its target answers a [`BusFault`]; the core's fault of `pieces`.
+    pub fn read(&mut self, pieces: Pieces, at: Instant) -> Result<u32, Fault> {
         let fault = |kind| Fault {
             kind,
-            addr,
+            addr: pieces.addr,
             access: AccessKind::Read,
         };
-        let (index, pieces) = self.path(addr, width, align).map_err(fault)?;
-        pieces.iter().try_fold(0, |value, piece| {
-            self.state
-                .read(index, Access::new(piece.offset, piece.width, at))
-                .map(|read| value | (read.value() & mask(piece.width)) << piece.shift)
-                .map_err(|BusFault(())| fault(FaultKind::Bus))
-        })
+        let mut value = 0;
+        for (addr, width) in pieces.pieces() {
+            let (index, offset) = self.route(addr, width).ok_or(fault(FaultKind::Bus))?;
+            let read = self
+                .state
+                .read(index, Access::new(offset, width, at))
+                .map_err(|BusFault(())| fault(FaultKind::Bus))?;
+            value |= (read.value() & mask(width)) << (8 * addr.wrapping_sub(pieces.addr));
+        }
+        pieces.fault.map_or(Ok(value), |kind| Err(fault(kind)))
     }
 
-    /// Writes the low `width` bytes of `value` at `addr`, little-endian, at the instant `at`: an unaligned access under
-    /// [`Align::Any`] is written in its naturally aligned pieces, in ascending address order. A piece written before a
-    /// target's fault stays written.
+    /// Writes the low bytes of `value` of the access of `pieces`, little-endian, at the instant `at`: each piece routed
+    /// alone and written, in their order, until a fault. The pieces written before a fault stay written.
     ///
     /// # Errors
     /// As [`Soc::read`]'s.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the path's address, width, value, alignment, and instant (models.md, \"Crate interfaces\")"
-    )]
-    pub fn write(
-        &mut self,
-        addr: u32,
-        width: Width,
-        value: u32,
-        align: Align,
-        at: Instant,
-    ) -> Result<(), Fault> {
+    pub fn write(&mut self, pieces: Pieces, value: u32, at: Instant) -> Result<(), Fault> {
         let fault = |kind| Fault {
             kind,
-            addr,
+            addr: pieces.addr,
             access: AccessKind::Write,
         };
-        let (index, pieces) = self.path(addr, width, align).map_err(fault)?;
-        pieces.iter().try_for_each(|piece| {
-            let part = value >> piece.shift & mask(piece.width);
+        for (addr, width) in pieces.pieces() {
+            let (index, offset) = self.route(addr, width).ok_or(fault(FaultKind::Bus))?;
+            let bits = value >> (8 * addr.wrapping_sub(pieces.addr)) & mask(width);
             self.state
-                .write(index, Access::new(piece.offset, piece.width, at), part)
-                .map(|WriteResponse(())| ())
-                .map_err(|BusFault(())| fault(FaultKind::Bus))
-        })
-    }
-
-    /// The target of the access and its pieces: the alignment first, then the route.
-    fn path(&self, addr: u32, width: Width, align: Align) -> Result<(usize, Pieces), FaultKind> {
-        if align == Align::Natural && !addr.is_multiple_of(width.bytes()) {
-            return Err(FaultKind::Unaligned);
+                .write(index, Access::new(offset, width, at), bits)
+                .map_err(|BusFault(())| fault(FaultKind::Bus))?;
         }
-        let (index, offset) = self.route(addr, width).ok_or(FaultKind::Bus)?;
-        Ok((index, Pieces::of(addr, offset, width)))
+        pieces.fault.map_or(Ok(()), |kind| Err(fault(kind)))
     }
 
     /// The index of the target whose window holds the whole access, and the access's offset in it.
@@ -804,32 +777,14 @@ impl Soc {
         let end = u64::from(window.base) + u64::from(window.size);
         (u64::from(addr) + u64::from(width.bytes()) <= end).then_some((index, addr - window.base))
     }
-
-    /// Each target with inline bytes, in address order, as the translated code reads and writes them in place: its
-    /// base, its access, the number of bytes, the smaller of its window and its model's, and their host address, its
-    /// provenance exposed. Kept with the chip, they are computed again only after [`Soc::state_mut`].
-    pub fn host_regions(&mut self) -> impl Iterator<Item = HostRegion> {
-        let Self {
-            windows,
-            state,
-            regions,
-        } = self;
-        regions
-            .get_or_insert_with(|| self::regions(windows, &mut **state))
-            .iter()
-            .copied()
-    }
 }
 
-/// A clone with a state of its own, whose host regions are its own bytes.
+/// A clone with a state of its own.
 impl Clone for Soc {
     fn clone(&self) -> Self {
-        let mut state = self.state.clone_box();
-        let regions = Some(regions(&self.windows, &mut *state));
         Self {
             windows: self.windows.clone(),
-            state,
-            regions,
+            state: self.state.clone_box(),
         }
     }
 }

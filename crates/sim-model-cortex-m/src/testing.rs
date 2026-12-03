@@ -3,9 +3,8 @@
 
 use std::io;
 
-use sim::RegionAccess;
 use sim::elf::{ElfError, Image, Region, load};
-use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 use sim::time::Freq;
 use sim_engine::Translator;
 
@@ -41,8 +40,7 @@ pub struct CpuOnly {
     pub sram: Ram,
 }
 
-/// The CPU-only machine's description: the flash at [`FLASH`], executable and inline read-only, and the SRAM at
-/// [`SRAM`], inline read-write.
+/// The CPU-only machine's description: the flash at [`FLASH`], executable, and the SRAM at [`SRAM`].
 pub const CPU_ONLY: &[Target<CpuOnly>] = &[
     Target {
         base: FLASH,
@@ -50,10 +48,6 @@ pub const CPU_ONLY: &[Target<CpuOnly>] = &[
         peek: Some(|m, offset, width| m.flash.peek(offset, width)),
         read: |m, access| m.flash.read(access),
         write: |m, access, value| m.flash.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadOnly,
-            bytes: |m| m.flash.bytes_mut(),
-        }),
     },
     Target {
         base: SRAM,
@@ -61,10 +55,6 @@ pub const CPU_ONLY: &[Target<CpuOnly>] = &[
         peek: None,
         read: |m, access| m.sram.read(access),
         write: |m, access, value| m.sram.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadWrite,
-            bytes: |m| m.sram.bytes_mut(),
-        }),
     },
 ];
 

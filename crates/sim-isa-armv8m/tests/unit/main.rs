@@ -21,6 +21,7 @@ macro_rules! access {
 // The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
 use sim_test_support as _;
 
+mod align;
 mod bus;
 mod costs;
 mod decode;
@@ -35,8 +36,7 @@ mod system;
 
 use core::num::NonZeroUsize;
 
-use sim::RegionAccess;
-use sim::memory::{Align, ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target, Width};
+use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
@@ -121,10 +121,6 @@ const CHIP: &[Target<Memories>] = &[
         peek: Some(|m, offset, width| m.code.peek(offset, width)),
         read: |m, access| m.code.read(access),
         write: |m, access, value| m.code.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadOnly,
-            bytes: |m| m.code.bytes_mut(),
-        }),
     },
     Target {
         base: RAM,
@@ -132,10 +128,6 @@ const CHIP: &[Target<Memories>] = &[
         peek: None,
         read: |m, access| m.ram.read(access),
         write: |m, access, value| m.ram.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadWrite,
-            bytes: |m| m.ram.bytes_mut(),
-        }),
     },
 ];
 
@@ -154,14 +146,17 @@ fn chip(mut code: Vec<u8>) -> Soc {
     Soc::new(CHIP, memories)
 }
 
-/// Invariants `description-sorted` and `window-is-bytes` of the test chip.
+/// Invariants `description-sorted` and `even-ends` of the test chip.
 #[test]
-fn the_test_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let soc = chip(Vec::new());
     let memories = soc.state::<Memories>().unwrap();
     let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
-    assert_eq!([CHIP[0].size as usize, CHIP[1].size as usize], lengths);
+    for target in CHIP {
+        assert_eq!((target.base % 2, target.size % 2), (0, 0));
+    }
+    assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the
@@ -205,13 +200,13 @@ fn now(core: &Core<Armv8m>) -> u64 {
 /// The word at `addr`, read on a clone of the chip: the memory as the run left it.
 fn word(core: &Core<Armv8m>, addr: u32) -> u32 {
     let mut soc = core.soc.clone();
-    soc.read(addr, Width::W32, Align::Any, Instant::from_ps(0))
+    soc.read(Pieces::split(addr, Width::W32), Instant::from_ps(0))
         .unwrap()
 }
 
 fn set_word(core: &mut Core<Armv8m>, addr: u32, value: u32) {
     core.soc
-        .write(addr, Width::W32, value, Align::Any, Instant::from_ps(0))
+        .write(Pieces::split(addr, Width::W32), value, Instant::from_ps(0))
         .unwrap();
 }
 

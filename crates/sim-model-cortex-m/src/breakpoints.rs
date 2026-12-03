@@ -4,8 +4,7 @@
 //! is unconditional [DDI0553 rB.z §C2.4.25 p.579]. Cycles from the M4 table (costs.rs): MOV, ADD, IT, and BKPT 1
 //! each.
 
-use sim::RegionAccess;
-use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 use sim::time::{CycleAt, Freq, Instant};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Exception, ExecutionState};
@@ -34,10 +33,6 @@ const CHIP: &[Target<Chip>] = &[
         peek: Some(|c, offset, width| c.flash.peek(offset, width)),
         read: |c, access| c.flash.read(access),
         write: |c, access, value| c.flash.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadOnly,
-            bytes: |c| c.flash.bytes_mut(),
-        }),
     },
     Target {
         base: RAM,
@@ -45,10 +40,6 @@ const CHIP: &[Target<Chip>] = &[
         peek: None,
         read: |c, access| c.ram.read(access),
         write: |c, access, value| c.ram.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadWrite,
-            bytes: |c| c.ram.bytes_mut(),
-        }),
     },
 ];
 
@@ -145,25 +136,28 @@ fn a_raise_is_no_breakpoint() {
 /// what was written.
 #[test]
 fn the_test_chip_s_flash_and_ram_answer_the_path() {
-    use sim::memory::{Align, Width};
+    use sim::memory::{Pieces, Width};
     let chip = Chip {
         flash: Flash::new(vec![0xA5; 0x1000]),
         ram: Ram::new(vec![0; 0x800]),
     };
     let (mut soc, at) = (Soc::new(CHIP, chip), Instant::from_ps(0));
-    assert_eq!(soc.write(FLASH, Width::W8, 0, Align::Any, at), Ok(()));
-    assert_eq!(soc.read(FLASH, Width::W8, Align::Any, at), Ok(0xA5));
-    assert_eq!(soc.write(RAM, Width::W8, 0x5A, Align::Any, at), Ok(()));
-    assert_eq!(soc.read(RAM, Width::W8, Align::Any, at), Ok(0x5A));
+    assert_eq!(soc.write(Pieces::split(FLASH, Width::W8), 0, at), Ok(()));
+    assert_eq!(soc.read(Pieces::split(FLASH, Width::W8), at), Ok(0xA5));
+    assert_eq!(soc.write(Pieces::split(RAM, Width::W8), 0x5A, at), Ok(()));
+    assert_eq!(soc.read(Pieces::split(RAM, Width::W8), at), Ok(0x5A));
 }
 
-/// Invariants `description-sorted` and `window-is-bytes` of the test chip: the flash below the RAM, each window the
-/// bytes of the core built on it.
+/// Invariants `description-sorted` and `even-ends` of the test chip: the flash below the RAM, each window's ends and
+/// each model's length of the core built on it even.
 #[test]
-fn the_test_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let core = core(&[BKPT], true);
     let chip = core.soc().state::<Chip>().unwrap();
     let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
-    assert_eq!([CHIP[0].size as usize, CHIP[1].size as usize], lengths);
+    for target in CHIP {
+        assert_eq!((target.base % 2, target.size % 2), (0, 0));
+    }
+    assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }

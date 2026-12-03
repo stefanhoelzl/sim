@@ -1,0 +1,270 @@
+//! The core's alignment with the default memory map (specs/planned/memory-access/helper.md, "How it works"): an aligned
+//! access is one piece; an unaligned one under `Natural` is refused as UNALIGNED; one under `Any` is split, its pieces
+//! kept up to the first in Device memory, where it stops as UNALIGNED [DDI0553 rB.z §E2.1.419 p.2088 lines 40-47].
+//! Device memory is address bits 31:29 0b010, 0b101, 0b110, and 0b111 [DDI0553 rB.z §E2.1.101 p.1960-1961]. And the
+//! translator's fetch from an execute-never address [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29].
+
+use sim::Translate;
+use sim::memory::{
+    Access, AccessKind, Align, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped,
+    ReadResponse, Soc, Target, Width, WriteResponse,
+};
+use sim::time::{Clock, CycleAt, Freq, Instant};
+use sim::{Core, CycleBudget, RunEnd};
+use sim_engine::Translator;
+use sim_isa_armv8m::{Armv8m, Armv8mState, Exception};
+
+use crate::isa;
+
+/// A part of an access as the bus takes it: a piece a target saw, or the fault that stopped the access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Piece { addr: u32, width: Width },
+    Fault(FaultKind),
+}
+
+/// The address space in two windows of half of it each, recording the address and the width of each piece read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Everywhere {
+    seen: Vec<(u32, Width)>,
+}
+
+impl Everywhere {
+    fn read(&mut self, base: u32, access: Access) -> ReadResponse {
+        self.seen.push((base + access.offset(), access.width()));
+        ReadResponse::new(0)
+    }
+}
+
+const HALF: u32 = 0x8000_0000;
+
+const EVERYWHERE: &[Target<Everywhere>] = &[
+    Target {
+        base: 0,
+        size: HALF,
+        peek: None,
+        read: |e, access| Ok(e.read(0, access)),
+        write: |_, _, _| Ok(WriteResponse::new()),
+    },
+    Target {
+        base: HALF,
+        size: HALF,
+        peek: None,
+        read: |e, access| Ok(e.read(HALF, access)),
+        write: |_, _, _| Ok(WriteResponse::new()),
+    },
+];
+
+/// The parts of the core's alignment of the access as a read takes them on [`EVERYWHERE`]: the pieces its targets
+/// saw, then its fault, which is the core's, since no target faults and every piece has one.
+fn parts(addr: u32, width: Width, align: Align) -> Vec<Part> {
+    let mut soc = Soc::new(EVERYWHERE, Everywhere::default());
+    let end = soc.read(Armv8m::align(addr, width, align), Instant::from_ps(0));
+    let seen = &soc.state::<Everywhere>().unwrap().seen;
+    let taken = seen.iter().map(|&(addr, width)| piece(addr, width));
+    taken
+        .chain(end.err().map(|f| Part::Fault(f.kind)))
+        .collect()
+}
+
+fn piece(addr: u32, width: Width) -> Part {
+    Part::Piece { addr, width }
+}
+
+const UNALIGNED: Part = Part::Fault(FaultKind::Unaligned);
+
+/// The pieces of each width at each offset from a word boundary, as the split gives them.
+fn split(base: u32, offset: u32, width: Width) -> Vec<Part> {
+    let addr = base + offset;
+    match (width, offset) {
+        (Width::W8, _) | (Width::W16, 0 | 2) | (Width::W32, 0) => vec![piece(addr, width)],
+        (Width::W16, _) => vec![piece(addr, Width::W8), piece(addr + 1, Width::W8)],
+        (Width::W32, 2) => vec![piece(addr, Width::W16), piece(addr + 2, Width::W16)],
+        _ => vec![
+            piece(addr, Width::W8),
+            piece(addr + 1, Width::W16),
+            piece(addr + 3, Width::W8),
+        ],
+    }
+}
+
+/// Each width at each offset from a word boundary of each of `bases`: the base, the offset, and the width.
+fn accesses(bases: [u32; 4]) -> impl Iterator<Item = (u32, u32, Width)> {
+    let widths = [Width::W8, Width::W16, Width::W32];
+    bases.into_iter().flat_map(move |base| {
+        (0..4).flat_map(move |offset| widths.map(|width| (base, offset, width)))
+    })
+}
+
+/// In Normal memory: an aligned access is one piece under either alignment; an unaligned one is refused under
+/// `Natural` and split under `Any`.
+#[test]
+fn each_width_at_each_offset_in_normal_memory() {
+    for (base, offset, width) in accesses([0x0000_1000, 0x2000_0000, 0x6000_0000, 0x8000_0000]) {
+        let addr = base + offset;
+        let natural = if addr.is_multiple_of(width.bytes()) {
+            vec![piece(addr, width)]
+        } else {
+            vec![UNALIGNED]
+        };
+        let label = format!("{addr:#x} {width:?}");
+        assert_eq!(parts(addr, width, Align::Natural), natural, "{label}");
+        assert_eq!(
+            parts(addr, width, Align::Any),
+            split(base, offset, width),
+            "{label}"
+        );
+    }
+}
+
+/// In each Device range: an aligned access reaches its target, an unaligned one faults UNALIGNED before any piece,
+/// under either alignment.
+#[test]
+fn an_unaligned_access_to_device_memory_faults_before_any_piece() {
+    for (base, offset, width) in accesses([0x4000_0000, 0xA000_0000, 0xC000_0000, 0xE000_0000]) {
+        let addr = base + offset;
+        let expected = if addr.is_multiple_of(width.bytes()) {
+            vec![piece(addr, width)]
+        } else {
+            vec![UNALIGNED]
+        };
+        for align in [Align::Natural, Align::Any] {
+            let label = format!("{addr:#x} {width:?} {align:?}");
+            assert_eq!(parts(addr, width, align), expected, "{label}");
+        }
+    }
+}
+
+/// An unaligned access from Normal into Device memory gives its pieces before the Device range, then UNALIGNED; one
+/// from Device into Normal memory none.
+#[test]
+fn an_access_into_device_memory_stops_at_its_first_piece_there() {
+    let half = |addr| piece(addr, Width::W16);
+    let byte = |addr| piece(addr, Width::W8);
+    for (addr, width, expected) in [
+        (0x3FFF_FFFE, Width::W32, vec![half(0x3FFF_FFFE), UNALIGNED]),
+        (
+            0x9FFF_FFFD,
+            Width::W32,
+            vec![byte(0x9FFF_FFFD), half(0x9FFF_FFFE), UNALIGNED],
+        ),
+        (0x3FFF_FFFF, Width::W16, vec![byte(0x3FFF_FFFF), UNALIGNED]),
+        (0x5FFF_FFFE, Width::W32, vec![UNALIGNED]),
+        (0xFFFF_FFFF, Width::W16, vec![UNALIGNED]),
+    ] {
+        assert_eq!(parts(addr, width, Align::Any), expected, "{addr:#x}");
+    }
+}
+
+/// One flash of 8 bytes behind every window of [`EDGES`]: each would answer a peek.
+#[derive(Clone, Debug, PartialEq)]
+struct Edges {
+    code: Flash,
+}
+
+/// A window of 8 bytes at `base` onto the flash.
+const fn window(base: u32) -> Target<Edges> {
+    Target {
+        base,
+        size: 8,
+        peek: Some(|e, offset, width| e.code.peek(offset, width)),
+        read: |e, access| e.code.read(access),
+        write: |e, access, value| e.code.write(access, value),
+    }
+}
+
+/// Windows at the edges of the execute-never ranges, `0x4000_0000` to `0x5FFF_FFFF` and `0xA000_0000` to `0xFFFF_FFFF`
+/// [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29], and at the starts of the `0xC000_0000` and `0xE000_0000` ranges inside
+/// them.
+const EDGES: &[Target<Edges>] = &[
+    window(0x3FFF_FFF8),
+    window(0x4000_0000),
+    window(0x5FFF_FFF8),
+    window(0x6000_0000),
+    window(0x9FFF_FFF8),
+    window(0xA000_0000),
+    window(0xC000_0000),
+    window(0xE000_0000),
+    window(0xFFFF_FFF8),
+];
+
+/// Invariants `description-sorted` and `even-ends` of the test chips: the edges' windows and their flash, and the two
+/// halves of the address space.
+#[test]
+fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
+    for chip in [
+        EDGES.iter().map(|t| (t.base, t.size)).collect::<Vec<_>>(),
+        EVERYWHERE.iter().map(|t| (t.base, t.size)).collect(),
+    ] {
+        let sorted = chip
+            .windows(2)
+            .all(|w| u64::from(w[0].0) + u64::from(w[0].1) <= u64::from(w[1].0));
+        assert!(sorted, "{chip:x?}");
+        assert!(
+            chip.iter()
+                .all(|&(base, size)| base % 2 == 0 && size % 2 == 0)
+        );
+    }
+    let edges = core(0x6000_0000);
+    assert_eq!(
+        edges.soc.state::<Edges>().unwrap().code.bytes().len() % 2,
+        0
+    );
+}
+
+/// A core whose pc is `pc`, on the chip of [`EDGES`], its flash `MOVS r0, #1` (T1, §C2.4.119), `B .` (T2, §C2.4.19),
+/// and `MOVS r0, #1` twice, so that a pc at a window's start or 6 past it runs a `MOVS`; its deadline cycle 1.
+fn core(pc: u32) -> Core<Armv8m> {
+    let code = [0x2001_u16, 0xE7FE, 0x2001, 0x2001];
+    let code = Flash::new(code.iter().flat_map(|h| h.to_le_bytes()).collect());
+    Core {
+        isa: isa(),
+        state: Armv8mState {
+            t: 1,
+            pc,
+            ..Armv8mState::default()
+        },
+        soc: Soc::new(EDGES, Edges { code }),
+        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        budget: CycleBudget::new(CycleAt::new(1)),
+    }
+}
+
+/// A fetch at the first and the last halfwords of the execute-never ranges faults `ExecuteNever` before the route,
+/// though a target with a `peek` lies there and would answer it; its exception is IACCVIOL. Next to them, the fetch
+/// reaches the target and its `MOVS` runs.
+#[test]
+fn a_fetch_from_an_execute_never_address_faults_whatever_target_lies_there() {
+    for pc in [
+        0x4000_0000,
+        0x5FFF_FFFE,
+        0xA000_0000,
+        0xC000_0000,
+        0xE000_0000,
+        0xFFFF_FFF8,
+    ] {
+        let mut core = core(pc);
+        let fault = Fault {
+            kind: FaultKind::ExecuteNever,
+            addr: pc,
+            access: AccessKind::Fetch,
+        };
+        let end = Translator::new().unwrap().run(&mut core);
+        assert_eq!(end, RunEnd::Fault { pc, fault }, "{pc:#x}");
+        assert_eq!((core.state.r[0], core.budget.now()), (0, CycleAt::ZERO));
+    }
+    for pc in [0x3FFF_FFFE, 0x6000_0000, 0x9FFF_FFFE] {
+        let mut core = core(pc);
+        let end = Translator::new().unwrap().run(&mut core);
+        assert_eq!((end, core.state.r[0]), (RunEnd::BudgetSpent, 1), "{pc:#x}");
+    }
+    let fault = Fault {
+        kind: FaultKind::ExecuteNever,
+        addr: 0x4000_0000,
+        access: AccessKind::Fetch,
+    };
+    assert_eq!(
+        Armv8m::exception_for(fault),
+        Some(Exception::InstructionAccessViolation)
+    );
+}

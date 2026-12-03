@@ -25,7 +25,7 @@ mod rest;
 mod shifts;
 mod system;
 
-use sim::memory::{Align, Fault, Soc, Width};
+use sim::memory::{Fault, Pieces, Soc, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd, Translate as _};
 use sim_engine::Translator;
@@ -94,7 +94,7 @@ fn memory(code: &[u16]) -> Soc {
 /// The little-endian word of `width` at `addr` of `soc`, read on a clone: the test's memory as the run left it.
 fn read(soc: &Soc, addr: u32, width: Width) -> Result<u32, Fault> {
     soc.clone()
-        .read(addr, width, Align::Any, Instant::from_ps(0))
+        .read(Pieces::split(addr, width), Instant::from_ps(0))
 }
 
 /// A core at the start of `code`, in Thumb state, the stack in the middle of the RAM, the registers `regs` set; the

@@ -92,8 +92,7 @@ pub struct Stop {
 /// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock, the translator that runs it, and its stop.
 ///
 /// ```
-/// use sim::RegionAccess;
-/// use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
+/// use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 /// use sim::time::{Freq, Instant};
 /// use sim_engine::Translator;
 /// use sim_model_cortex_m::{CortexM, CortexMConfig, StopReason};
@@ -111,7 +110,6 @@ pub struct Stop {
 ///         peek: Some(|c, offset, width| c.flash.peek(offset, width)),
 ///         read: |c, access| c.flash.read(access),
 ///         write: |c, access, value| c.flash.write(access, value),
-///         inline: Some(Inline { access: RegionAccess::ReadOnly, bytes: |c| c.flash.bytes_mut() }),
 ///     },
 ///     Target {
 ///         base: 0x2000_0000,
@@ -119,7 +117,6 @@ pub struct Stop {
 ///         peek: None,
 ///         read: |c, access| c.ram.read(access),
 ///         write: |c, access, value| c.ram.write(access, value),
-///         inline: Some(Inline { access: RegionAccess::ReadWrite, bytes: |c| c.ram.bytes_mut() }),
 ///     },
 /// ];
 ///

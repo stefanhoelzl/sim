@@ -71,7 +71,7 @@ fn a_byte_or_halfword_at_the_edge_of_a_region_loads_and_one_past_faults() {
 }
 
 /// The last byte and halfword of the RAM store the low bytes of r0, `0x1234_5678`, and nothing else; one byte
-/// further, the store faults and writes nothing.
+/// further, the store writes the halfword's first byte, the RAM's last, then faults at its second.
 #[test]
 fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() {
     let ram_end = RAM + RAM_SIZE;
@@ -102,7 +102,8 @@ fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() 
         access: AccessKind::Write,
     };
     assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-    assert_eq!(read(&core.soc, at, Width::W8), Ok(0x7F));
+    // The first byte of the halfword is the RAM's last, stored before the second faults.
+    assert_eq!(read(&core.soc, at, Width::W8), Ok(0x78));
 }
 
 /// `LDRD r0, r1, [r2]` and `STRD r0, r1, [r2]` [DDI0553 rB.z §C2.4.85 p.683, §C2.4.229 p.922].

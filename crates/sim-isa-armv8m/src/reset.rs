@@ -48,18 +48,16 @@ impl Armv8m {
     }
 
     /// The exception a fault of the chip raises: UNALIGNED for an unaligned access [DDI0553 rB.z §D1.2.270 p.1898];
-    /// for a fetch from an execute-never address of the default memory map a `MemManage` fault, IACCVIOL, which the
-    /// permission check raises before any bus access [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29] [§E2.1.48 p.1942
-    /// lines 8, 26] [§B8.1 p.265 RFQSD]; for a bus fault, an access no target holds or one a target refuses, a
-    /// `BusFault`, IBUSERR on a fetch, PRECISERR on a data access [DDI0553 rB.z §D1.2.7 p.1469]. A fetch from a target
-    /// that isn't executable memory, RAM, is this milestone's limit until code runs from RAM, no guest exception:
-    /// `None`.
+    /// for a fetch from an execute-never address of the default memory map, which the translator's fetch refuses, a
+    /// `MemManage` fault, IACCVIOL, which the permission check raises before any bus access [DDI0553 rB.z §E2.1.102
+    /// p.1961 lines 13-29] [§E2.1.48 p.1942 lines 8, 26] [§B8.1 p.265 RFQSD]; for a bus fault, an access no target holds
+    /// or one a target refuses, a `BusFault`, IBUSERR on a fetch, PRECISERR on a data access [DDI0553 rB.z §D1.2.7
+    /// p.1469]. A fetch from a target that isn't executable memory, RAM, is this milestone's limit until code runs from
+    /// RAM, no guest exception: `None`.
     #[must_use]
     pub const fn exception_for(fault: Fault) -> Option<Exception> {
         match (fault.kind, fault.access) {
-            (_, AccessKind::Fetch) if execute_never(fault.addr) => {
-                Some(Exception::InstructionAccessViolation)
-            }
+            (FaultKind::ExecuteNever, _) => Some(Exception::InstructionAccessViolation),
             (FaultKind::Unaligned, _) => Some(Exception::Unaligned),
             (FaultKind::Bus, AccessKind::Fetch) => Some(Exception::InstructionBusError),
             (FaultKind::Bus, AccessKind::Read | AccessKind::Write) => {
@@ -68,11 +66,4 @@ impl Armv8m {
             (FaultKind::NotExecutable, _) => None,
         }
     }
-}
-
-/// Whether `addr` is execute-never in the default memory map: `DefaultPermissions` sets XN for address bits 31:29
-/// 0b010 (Peripheral), 0b101 and 0b110 (Device), and 0b111 (System) [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29]
-/// [§B8.1 p.265 RFQSD]. Without an MPU, the default map is the only one.
-const fn execute_never(addr: u32) -> bool {
-    matches!(addr >> 29, 0b010 | 0b101 | 0b110 | 0b111)
 }

@@ -1,11 +1,11 @@
 //! The translator's side of an ISA: [`Translate`] writes a block's x86-64 code into a [`BlockOut`], which holds the
-//! assembler, writes the block's exits and its slow-path calls, and knows the context's layout
+//! assembler, writes the block's exits and its accesses, and knows the context's layout
 //! (specs/planned/handler-tier/translator.md). One `BlockOut` writes every block of a layout: its buffers are reserved
 //! once and kept, so writing a block allocates nothing (specs/planned/vectors-and-speed/compile-buffers.md).
 //!
 //! ```text
 //!  engine ──► BlockOut::new(layout) ──► clear ──► Translate::translate(code, key, out) ──► BlockOut::finish
-//!                                         ▲         │ begin(), asm(), exit_*(), slow_*()    │ the code's bytes
+//!                                         ▲         │ begin(), asm(), exit_*(), read/write()│ the code's bytes
 //!                                         │         ▼                                       ▼
 //!                                         └──── the next block ◄──────────────── the engine places them
 //! ```
@@ -28,8 +28,8 @@ use dynasmrt::x64::X64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssembler, dynasm};
 
 use self::__private::{Assemble, AssembleFlags};
-use super::enc::{self, Alu, Mem, Size};
-use crate::memory::{Align, Code, Fault, Width};
+use super::enc::{self, Alu, Size};
+use crate::memory::{Align, Code, Fault, Pieces, Width};
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -156,14 +156,13 @@ impl MapReg {
 /// [`BlockOut::stage`] and [`BlockOut::unstage`], so that it is the context's base less the depth [`BlockOut`] knows at
 /// every exit, call, and access; it reads and writes the stage's words only while the stage is open; it jumps to a
 /// [`ColdLabel`] only from the depth where the label was made, and binds it only through [`BlockOut::bind_cold`], once;
-/// it reads and writes memory only within `size_of::<State>()` of [`BlockOut::STATE`], within the regions of the
-/// layout through their host addresses in the context, and through [`BlockOut::slow_load`] and
-/// [`BlockOut::slow_store`]; and it leaves the block only through the exits of [`BlockOut`]. Every label it jumps to is
-/// defined in the block. The engine overwrites the 5 bytes at a [`Boundary`]'s code by a jump to its stop routine, and
-/// enters a block at its start or past its check, at [`BlockOut::entry`]: nothing jumps into those bytes past the
-/// first, they lie in the block's code, and at a boundary the stack pointer is the context's base, no stage open, the
-/// scratch registers and the xmm registers hold no value, and the state's bytes and the host flags are as
-/// [`Translate::stopped`] reads them. It also enters a block at a boundary, with the state
+/// it reads and writes memory only within `size_of::<State>()` of [`BlockOut::STATE`], and guest memory only through
+/// [`BlockOut::read`] and [`BlockOut::write`]; and it leaves the block only through the exits of [`BlockOut`]. Every
+/// label it jumps to is defined in the block. The engine overwrites the 5 bytes at a [`Boundary`]'s code by a jump to
+/// its stop routine, and enters a block at its start or past its check, at [`BlockOut::entry`]: nothing jumps into those
+/// bytes past the first, they lie in the block's code, and at a boundary the stack pointer is the context's base, no
+/// stage open, the scratch registers and the xmm registers hold no value, and the state's bytes and the host flags are
+/// as [`Translate::stopped`] reads them. It also enters a block at a boundary, with the state
 /// and the host flags as [`Translate::resumed`] leaves them, the status flags alone ([`HostFlags`]: no other bit of the
 /// flags register changes), for which the same holds. [`Translate::translate_first`] keeps
 /// the same rules.
@@ -177,6 +176,10 @@ pub unsafe trait Translate {
 
     /// Sets the pc of `state`: the engine's, after each exit.
     fn set_pc(state: &mut Self::State, pc: u32);
+
+    /// The core's alignment of a data access of `width` at `addr` that an instruction asks `align` of: the pieces the
+    /// bus takes, and the core's fault at which the access stops, if any. The engine's access calls it.
+    fn align(addr: u32, width: Width, align: Align) -> Pieces;
 
     /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from `code`.
     ///
@@ -214,7 +217,7 @@ pub unsafe trait Translate {
     fn key(&self, state: &Self::State) -> BlockKey;
 
     /// The host registers that hold guest state across blocks: the engine's entry stub fills them from the state
-    /// fields of [`Translate::load_map`], its exit stub stores them, and a slow-path call keeps them.
+    /// fields of [`Translate::load_map`], its exit stub stores them, and an access keeps them.
     fn save_map(&self) -> &'static [MapReg];
 
     /// The byte offset in the state of each register of [`Translate::save_map`], in its order.
@@ -293,7 +296,7 @@ pub struct FaultExit {
 
 /// Cycles of a block: at most 2^23 - 1; more saturate there.
 ///
-/// A slow-path call carries the block's cycles after an instruction's start in the 23 bits 31:9 of its access word,
+/// An access carries the block's cycles after an instruction's start in the 23 bits 31:9 of its access word,
 /// and the code takes them off the budget and gives them back by a sign-extended 32-bit immediate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlockCycles(u32);
@@ -405,29 +408,6 @@ impl HostFlags {
     }
 }
 
-/// What the translated code does with a region's bytes in place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RegionAccess {
-    /// Reads them; a write takes the slow path.
-    ReadOnly,
-    /// Reads and writes them.
-    ReadWrite,
-}
-
-/// A region of the chip as the code is compiled for it: its guest range and access, and where the context holds its
-/// host address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct RegionLayout {
-    /// The guest address of the region's first byte.
-    pub base: u32,
-    /// The number of bytes.
-    pub len: u32,
-    /// What the code does with the bytes.
-    pub access: RegionAccess,
-    /// The offset in the context of the region's host address, a `u64`.
-    pub host: i8,
-}
-
 /// The engine's layout of the context and the addresses a block's code reaches, as the engine gives them; each offset
 /// is from the context's base, which the stack pointer is at depth 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -445,14 +425,11 @@ pub struct Layout {
     pub table_mask: u32,
     /// The address of the exit stub.
     pub exit: usize,
-    /// The address of the slow-path load, `extern "C" fn(context, address, access) -> u64`.
-    pub slow_load: usize,
-    /// The address of the slow-path store, `extern "C" fn(context, address, access, value) -> u64`.
-    pub slow_store: usize,
-    /// The host registers of the map that a call doesn't keep, which the slow path saves.
+    /// The address of the engine's access, `extern "C" fn(context, address, access word, value, budget) -> u64`: every
+    /// load and store of the code.
+    pub access: usize,
+    /// The host registers of the map that a call doesn't keep, which an access saves.
     pub saved: Vec<MapReg>,
-    /// The regions the code is compiled for.
-    pub regions: Vec<RegionLayout>,
 }
 
 /// The code bytes a [`BlockOut`] reserves: more than a block of the largest size an ISA writes, the Armv8-M cap of 48
@@ -489,15 +466,25 @@ impl<I: Iterator<Item = u8>> Iterator for Bytes<I> {
 
 impl<I: Iterator<Item = u8>> ExactSizeIterator for Bytes<I> {}
 
-/// The bit of a slow-path call's result that says the access faulted; the value is in the low 32 bits.
+/// The bit of an access's result that says the access faulted; the value is in the low 32 bits.
 pub const SLOW_FAULT: u64 = 1 << 32;
 
-/// The access word of a slow-path call: the width's bytes in bits 7:0, bit 8 for natural alignment, and in bits 31:9
-/// `constant`, the block's max less its cycles before the instruction, at most [`BlockCycles::MAX`]: the slow path's
+/// Whether an access reads or writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Direction {
+    Read,
+    Write,
+}
+
+/// The word of an access: the width's bytes in bits 6:0, bit 7 for a write, bit 8 for natural alignment, and in bits
+/// 31:9 `constant`, the block's max less its cycles before the instruction, at most [`BlockCycles::MAX`]: the access's
 /// cycles since the run's entry are the budget at the entry, less the budget, less the constant.
 #[must_use]
-const fn slow_access(width: Width, align: Align, constant: u32) -> u32 {
-    width.bytes() | (matches!(align, Align::Natural) as u32) << 8 | constant << 9
+const fn access_word(width: Width, direction: Direction, align: Align, constant: u32) -> u32 {
+    width.bytes()
+        | (matches!(direction, Direction::Write) as u32) << 7
+        | (matches!(align, Align::Natural) as u32) << 8
+        | constant << 9
 }
 
 /// The code of a path to the exit the block writes after its hot code.
@@ -509,11 +496,11 @@ enum Cold {
     Unchained(ColdLabel, u32, DynamicLabel),
     /// A miss of the indirect table, the pc in eax.
     Miss(ColdLabel),
-    /// A fault of a slow-path call, which drops its label's depth before its exit.
+    /// A fault of an access, which drops its label's depth before its exit.
     Fault(ColdLabel, FaultExit),
 }
 
-/// The bytes the code took off the stack pointer below the context's base: its open stages and a slow call's pushes.
+/// The bytes the code took off the stack pointer below the context's base: its open stages and an access's pushes.
 /// Only [`BlockOut`] changes it, as it writes the code that moves the stack pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Depth(i32);
@@ -552,7 +539,7 @@ impl Assemble for Clobbers<'_> {
 
 impl AssembleFlags for Clobbers<'_> {}
 
-/// The code of one block as the ISA writes it: the assembler, the exits, the slow-path calls, and the layout of the
+/// The code of one block as the ISA writes it: the assembler, the exits, the accesses, and the layout of the
 /// context.
 #[derive(Debug)]
 pub struct BlockOut {
@@ -661,18 +648,6 @@ impl BlockOut {
         x64!(self.asm ; =>cold.label);
     }
 
-    /// `mov into, QWORD [rsp + host + depth]`: the host address of `region` from the context, in its shortest form.
-    #[inline]
-    pub fn load_region(&mut self, into: HostReg, region: &RegionLayout) {
-        let at = i32::from(region.host) + self.depth.0;
-        enc::load(
-            &mut self.asm,
-            Size::Qword,
-            into,
-            Mem::base(Self::CONTEXT, at),
-        );
-    }
-
     /// Writes `exit` at depth 0, the depth dropped first, `lea rsp, [rsp + depth]`; the code after it, which a jump
     /// reaches, stays at the depth.
     fn at_base(&mut self, exit: impl FnOnce(&mut Self)) {
@@ -714,12 +689,6 @@ impl BlockOut {
     #[must_use]
     pub fn boundaries(&self) -> &[Boundary] {
         &self.boundaries
-    }
-
-    /// The regions the code is compiled for.
-    #[must_use]
-    pub fn regions(&self) -> &[RegionLayout] {
-        &self.layout.regions
     }
 
     /// The offset in the block's code of what is written next.
@@ -865,31 +834,26 @@ impl BlockOut {
         }
     }
 
-    /// A load of `width` from the address in eax into eax, zero-extended, through the chip; a fault stops the run
-    /// at `fault`. Clobbers rcx, rdx, and the host flags; keeps the map.
-    pub fn slow_load(&mut self, width: Width, align: Align, fault: FaultExit) {
-        self.slow_call((self.layout.slow_load, HostReg::Rcx), width, align, fault);
+    /// A load of `width` from the address in eax into eax, zero-extended, through the core's alignment and the chip;
+    /// a fault stops the run at `fault`. Clobbers rcx, rdx, and the host flags; keeps the map.
+    pub fn read(&mut self, width: Width, align: Align, fault: FaultExit) {
+        self.call(width, Direction::Read, align, fault);
     }
 
-    /// A store of the low `width` bytes of edx at the address in eax, through the chip; a fault stops the run at
-    /// `fault`. Clobbers rax, rcx, rdx, and the host flags; keeps the map.
-    pub fn slow_store(&mut self, width: Width, align: Align, fault: FaultExit) {
+    /// A store of the low `width` bytes of edx at the address in eax, through the core's alignment and the chip; a
+    /// fault stops the run at `fault`. Clobbers rax, rcx, rdx, and the host flags; keeps the map.
+    pub fn write(&mut self, width: Width, align: Align, fault: FaultExit) {
         x64!(self.asm ; mov ecx, edx);
-        self.slow_call((self.layout.slow_store, HostReg::R8), width, align, fault);
+        self.call(width, Direction::Write, align, fault);
     }
 
-    /// The call of the slow path at `function` with the address in eax and the access word of `width`, `align`, and the
-    /// constant of `fault`'s instruction, a store's value in ecx, the budget in the argument register `budget`, and the
-    /// context's base in rdi, the stack pointer plus the depth and the call's pushes: the map's registers a call doesn't
-    /// keep saved around it, the stack aligned to 16.
-    fn slow_call(
-        &mut self,
-        (function, budget): (usize, HostReg),
-        width: Width,
-        align: Align,
-        fault: FaultExit,
-    ) {
-        let access = slow_access(width, align, self.less_than_max(fault.cycles));
+    /// The call of the engine's access with the address in eax and the access word of `width`, `direction`, `align`,
+    /// and the constant of `fault`'s instruction, a store's value in ecx, the budget in r8, and the context's base in
+    /// rdi, the stack pointer plus the depth and the call's pushes: the map's registers a call doesn't keep saved around
+    /// it, the stack aligned to 16.
+    fn call(&mut self, width: Width, direction: Direction, align: Align, fault: FaultExit) {
+        let constant = self.less_than_max(fault.cycles);
+        let access = access_word(width, direction, align, constant);
         let saved = self.layout.saved.len();
         for r in &self.layout.saved {
             x64!(self.asm ; push Rq(r.host().id()));
@@ -899,17 +863,19 @@ impl BlockOut {
         if pad != 0 {
             x64!(self.asm ; lea rsp, [rsp - 8]);
         }
+        x64!(self.asm
+            ; mov esi, eax
+            ; mov edx, DWORD access.cast_signed()
+        );
         let pushed = self.depth.0 + 8 * Self::count(saved) + pad;
         match (pushed, i8::try_from(pushed)) {
             (0, _) => x64!(self.asm ; mov rdi, rsp),
             (_, Ok(short)) => x64!(self.asm ; lea rdi, [BYTE rsp + short]),
             (at, Err(_)) => x64!(self.asm ; lea rdi, [rsp + at]),
         }
-        let (function, budget) = (function as u64, budget.id());
+        let (function, budget) = (self.layout.access as u64, Self::BUDGET.id());
         x64!(self.asm
-            ; mov esi, eax
-            ; mov edx, DWORD access.cast_signed()
-            ; mov Rq(budget), Rq(Self::BUDGET.id())
+            ; mov r8, Rq(budget)
             ; mov rax, QWORD function.cast_signed()
             ; call rax
         );
@@ -1036,10 +1002,8 @@ mod tests {
             table: 64,
             table_mask: 0xFF,
             exit: 0x8000,
-            slow_load: 0x9000,
-            slow_store: 0xA000,
+            access: 0x9000,
             saved: vec![map(HostReg::Rsi)],
-            regions: Vec::new(),
         }
     }
 
@@ -1085,7 +1049,7 @@ mod tests {
             pc: 0x100,
             cycles: 996,
         };
-        out.slow_load(Width::W32, Align::Natural, fault);
+        out.read(Width::W32, Align::Natural, fault);
         let code: Vec<u8> = out.finish().unwrap().collect();
         for back in [1, 2, 3, 4, 1000] {
             assert_eq!(count(&code, &give_back(back)), 1, "{back}: {code:02x?}");
@@ -1244,10 +1208,10 @@ mod tests {
         );
     }
 
-    /// A slow-path call keeps the stack aligned to 16: an odd number of saved registers adds 8 bytes,
+    /// A call of the engine's access keeps the stack aligned to 16: an odd number of saved registers adds 8 bytes,
     /// `lea rsp, [rsp - 8]` (48 8d 64 24 f8); an even number none.
     #[test]
-    fn a_slow_path_call_keeps_the_stack_aligned() {
+    fn a_call_of_the_access_keeps_the_stack_aligned() {
         let pad = [0x48, 0x8D, 0x64, 0x24, 0xF8];
         let fault = FaultExit { pc: 0, cycles: 0 };
         for (saved, pads) in [
@@ -1255,7 +1219,7 @@ mod tests {
             (vec![map(HostReg::Rsi), map(HostReg::Rdi)], 0),
         ] {
             let mut out = BlockOut::new(Layout { saved, ..layout() });
-            out.slow_load(Width::W32, Align::Natural, fault);
+            out.read(Width::W32, Align::Natural, fault);
             let code = out
                 .finish()
                 .map(Iterator::collect::<Vec<u8>>)
@@ -1501,5 +1465,35 @@ mod tests {
         out.clear();
         assert_eq!(write(&mut out), reused);
         assert_eq!(write(&mut BlockOut::new(layout())), reused);
+    }
+
+    /// The access word: the width's bytes in bits 6:0, a write in bit 7, natural alignment in bit 8, the constant in
+    /// bits 31:9.
+    #[test]
+    fn an_access_word_holds_its_width_direction_alignment_and_constant() {
+        let most = BlockCycles::MAX.get();
+        for (width, bytes) in [(Width::W8, 1), (Width::W16, 2), (Width::W32, 4)] {
+            assert_eq!(access_word(width, Direction::Read, Align::Any, 0), bytes);
+            let word = access_word(width, Direction::Write, Align::Natural, most);
+            assert_eq!(word, bytes | 1 << 7 | 1 << 8 | most << 9, "{width:?}");
+        }
+    }
+
+    /// A read and a write each call the access with their word in edx, `mov edx, imm32` (ba); a write moves its value
+    /// from edx into ecx first, `mov ecx, edx` (89 d1). Without a begun block the constant is the most cycles.
+    #[test]
+    fn a_read_and_a_write_pass_their_access_word() {
+        let fault = FaultExit { pc: 0, cycles: 0 };
+        let constant = BlockCycles::MAX.get() << 9;
+        for (width, bytes) in [(Width::W8, 1), (Width::W16, 2), (Width::W32, 4)] {
+            let mut out = BlockOut::new(layout());
+            out.read(width, Align::Natural, fault);
+            out.write(width, Align::Any, fault);
+            let code: Vec<u8> = out.finish().unwrap().collect();
+            let word = |bits: u32| [&[0xBA][..], &(bits | constant).to_le_bytes()].concat();
+            assert_eq!(count(&code, &word(bytes | 1 << 8)), 1, "{code:02x?}");
+            assert_eq!(count(&code, &word(bytes | 1 << 7)), 1, "{code:02x?}");
+            assert_eq!(count(&code, &[0x89, 0xD1]), 1, "{code:02x?}");
+        }
     }
 }

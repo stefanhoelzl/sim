@@ -1,5 +1,5 @@
-//! The edges of a run: fetch faults where a run starts, after a direct and an indirect exit, and inside a block; the
-//! slow path of an access outside the RAM and the flash, and its faults; and the UNPREDICTABLE instructions of an IT
+//! The edges of a run: fetch faults where a run starts, after a direct and an indirect exit, and inside a block; an
+//! access outside the RAM and the flash, and its faults; and the UNPREDICTABLE instructions of an IT
 //! block. Every expected value is worked out by hand from the program and the test's cost of each class.
 
 use sim::memory::{AccessKind, Fault, FaultKind};
@@ -11,7 +11,7 @@ use sim_isa_armv8m::{Armv8m, Exception};
 
 use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, chip, core, run, word};
 
-/// A region beside the code and the RAM, whose accesses take the slow path.
+/// A region beside the code and the RAM.
 const EXTRA: u32 = 0x3000_0000;
 
 fn fetch(addr: u32) -> Fault {
@@ -59,13 +59,13 @@ fn a_32_bit_instruction_whose_second_halfword_is_unmapped_faults_its_fetch() {
 fn a_run_that_starts_at_an_unmapped_pc_faults_its_fetch() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&[0x2001], &[]);
-    core.state.pc = 0x4000_0000;
-    let fault = fetch(0x4000_0000);
+    core.state.pc = 0x1000_0000;
+    let fault = fetch(0x1000_0000);
     let end = run(&mut translator, &mut core, 1000);
     assert_eq!(
         end,
         RunEnd::Fault {
-            pc: 0x4000_0000,
+            pc: 0x1000_0000,
             fault
         }
     );
@@ -96,13 +96,13 @@ fn a_direct_branch_to_an_unmapped_address_faults_there() {
 #[test]
 fn an_indirect_branch_to_an_unmapped_address_faults_there() {
     let mut translator = Translator::new().unwrap();
-    let mut core = core(&[0x4700], &[(access!(r[0]), 0x4000_0001)]);
+    let mut core = core(&[0x4700], &[(access!(r[0]), 0x1000_0001)]);
     let end = run(&mut translator, &mut core, 1000);
     assert_eq!(
         end,
         RunEnd::Fault {
-            pc: 0x4000_0000,
-            fault: fetch(0x4000_0000)
+            pc: 0x1000_0000,
+            fault: fetch(0x1000_0000)
         }
     );
     assert_eq!(core.budget.now(), CycleAt::new(120));

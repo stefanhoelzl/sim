@@ -219,8 +219,9 @@ Harness rule: avoid or flag every encoding below (compare against the M33 rule o
 - Unaligned: always faulting (UNALIGNED UsageFault) regardless of CCR: LDM/STM/PUSH/POP, LDRD/STRD, LDREX*/STREX*,
   LDA*/STL*, VLDM/VSTM/VLDR/VSTR, VPUSH/VPOP [DDI0553 rB.z §B7.6 p.228]. With CCR.UNALIGN_TRP = 1 also LDR/STR(T),
   LDRH/LDRSH/STRH(T), TBH [DDI0553 rB.z §B7.6 p.228] [DDI0553 rB.z §D1.2.9 p.1474].
-- Unaligned to Device memory: M33 raises UNALIGNED UsageFault [100230 r1p0-08 §C.8 p.124]. Address-space wrap-around:
-  M33 wraps [100230 r1p0-08 §C.8 p.124].
+- Unaligned to Device memory: M33 raises UNALIGNED UsageFault [100230 r1p0-08 §C.8 p.124]. Known oracle disagreement:
+  QEMU 11.1.2 raises none there (target/arm/ptw.c:3301-3307). Address-space wrap-around: M33 wraps [100230 r1p0-08
+  §C.8 p.124].
 - Exclusives: monitor has no address tagging (granule = whole memory); PPB exclusives do not touch the monitor and
   STREX/STLEX there report success (0) [100230 r1p0-08 §C.9 p.125].
 - Interrupt-continuable: LDM, LDMDB, STM, STMDB, PUSH, POP, VLDM, VSTM, VPUSH, VPOP [DDI0553 rB.z §B3.27.3 p.130]. M33:

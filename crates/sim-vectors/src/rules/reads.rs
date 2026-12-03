@@ -12,10 +12,9 @@
 
 use core::num::NonZeroUsize;
 
-use sim::RegionAccess;
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
-use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
@@ -227,10 +226,6 @@ const CHIP: &[Target<Windows>] = &[
         peek: Some(|m, offset, width| m.code.peek(offset, width)),
         read: |m, access| m.code.read(access),
         write: |m, access, value| m.code.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadOnly,
-            bytes: |m| m.code.bytes_mut(),
-        }),
     },
     Target {
         base: layout::DATA,
@@ -238,10 +233,6 @@ const CHIP: &[Target<Windows>] = &[
         peek: None,
         read: |m, access| m.data.read(access),
         write: |m, access, value| m.data.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadWrite,
-            bytes: |m| m.data.bytes_mut(),
-        }),
     },
     Target {
         base: layout::STACK,
@@ -249,10 +240,6 @@ const CHIP: &[Target<Windows>] = &[
         peek: None,
         read: |m, access| m.stack.read(access),
         write: |m, access, value| m.stack.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadWrite,
-            bytes: |m| m.stack.bytes_mut(),
-        }),
     },
 ];
 
@@ -284,7 +271,11 @@ fn memory(pc: u32, insn: Insn) -> Soc {
     code[offset..offset + bytes.len()].copy_from_slice(&bytes);
     let patterned = |base: u32, size: u32| {
         let words = (base..base + size).step_by(4);
-        Ram::new(words.flat_map(|a| a.wrapping_mul(0x9E37_79B9).to_le_bytes()).collect())
+        Ram::new(
+            words
+                .flat_map(|a| a.wrapping_mul(0x9E37_79B9).to_le_bytes())
+                .collect(),
+        )
     };
     let windows = Windows {
         code: Flash::new(code),

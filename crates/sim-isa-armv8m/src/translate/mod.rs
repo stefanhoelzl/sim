@@ -72,11 +72,12 @@ use core::num::NonZeroUsize;
 
 use arrayvec::ArrayVec;
 use sim::desc::{Decode, Decoded, Isa as _};
-use sim::memory::{Code, Fault, Width};
+use sim::memory::{AccessKind, Align, Code, Fault, FaultKind, Pieces, Width};
 use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
 use crate::it::ItState;
+use crate::memory_map::{self, execute_never};
 use crate::{Armv8m, Armv8mState, CostClass, Resolution, Unpredictable};
 
 /// The function that writes an instance's code: its encoding's, which decodes the word again.
@@ -95,9 +96,9 @@ pub(crate) const BLOCK_CAP: usize = 48;
 #[expect(clippy::cast_possible_truncation, reason = "the cap is 48")]
 const LONGEST: u32 = 4 * (BLOCK_CAP as u32 - 1);
 
-/// The most cold paths one instruction writes, one per word it accesses: the longest load multiple's, `LDM.W r0,
-/// {r0-r12, pc}` (the invariant `cold-paths-bounded`).
-const COLDS_PER_INSTRUCTION: usize = 14;
+/// The most cold paths one instruction writes: a load of the pc's, the one cold path of the emitter; the faults of its
+/// accesses are the block's exits (the invariant `cold-paths-bounded`).
+const COLDS_PER_INSTRUCTION: usize = 1;
 
 /// The most cold paths of a block.
 pub(crate) const COLDS: usize = BLOCK_CAP * COLDS_PER_INSTRUCTION;
@@ -437,16 +438,32 @@ impl Armv8m {
     }
 }
 
-/// The halfwords of the instruction at `pc` and its length in bytes; the second halfword 0 for a 16-bit one.
+/// The halfwords of the instruction at `pc` and its length in bytes; the second halfword 0 for a 16-bit one. A
+/// halfword at an execute-never address faults before any lookup, whatever target lies there: the permission check
+/// comes before the bus [DDI0553 rB.z §E2.1.48 p.1942 lines 8, 26].
 fn fetch(code: &impl Code, pc: u32) -> Result<(u16, u16, u32), Fault> {
     let halfword = |addr: u32| {
-        code.fetch(addr, Width::W16)
+        executable(addr)
+            .and_then(|()| code.fetch(addr, Width::W16))
             .map(|h| u16::from_le_bytes([h.to_le_bytes()[0], h.to_le_bytes()[1]]))
     };
     let hw1 = halfword(pc)?;
     match Armv8m::length(hw1) {
         Width::W16 => Ok((hw1, 0, 2)),
         _ => Ok((hw1, halfword(pc.wrapping_add(2))?, 4)),
+    }
+}
+
+/// Nothing if the core executes from `addr`, else the fetch's fault, [`FaultKind::ExecuteNever`].
+const fn executable(addr: u32) -> Result<(), Fault> {
+    if execute_never(addr) {
+        Err(Fault {
+            kind: FaultKind::ExecuteNever,
+            addr,
+            access: AccessKind::Fetch,
+        })
+    } else {
+        Ok(())
     }
 }
 
@@ -580,8 +597,8 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // the stage is open; it jumps to each `ColdLabel` only from the access that made it, at that depth, and binds it once,
 // through `BlockOut::bind_cold` in `Emitter::write_cold` (the invariant `no-boundary-in-a-stage`); it reads and writes
 // the state only at the offsets of its fields (`field!`, `FlagWord`, `reg_field`, `MAP_FIELDS`, all from
-// `offset_of!`), within `size_of::<Armv8mState>()`, the RAM and the flash only within their layout's bounds (the fast paths check them), and everything else through `slow_load` and
-// `slow_store`; it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
+// `offset_of!`), within `size_of::<Armv8mState>()`, and guest memory only through `BlockOut::read` and `BlockOut::write`;
+// it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
 // paths written before `BlockOut::finish`. A boundary's code is where an instruction's code starts: a jump lands there
 // or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the block's exit, 5 bytes
 // or longer, follows the last one (the invariant `no-jump-into-a-patch`).
@@ -590,6 +607,28 @@ unsafe impl Translate for Armv8m {
 
     fn set_pc(state: &mut Armv8mState, pc: u32) {
         state.pc = pc;
+    }
+
+    /// The core's alignment with the default memory map: an aligned access is one piece; an unaligned one under
+    /// `Align::Natural` is refused, and one under `Align::Any` stops at its first piece in Device memory, both as
+    /// UNALIGNED [DDI0553 rB.z §E2.1.419 p.2088 lines 40-47].
+    ///
+    /// ```
+    /// use sim::Translate;
+    /// use sim::memory::{Align, FaultKind, Pieces, Width};
+    /// use sim_isa_armv8m::Armv8m;
+    ///
+    /// let unaligned = |addr| Pieces::refused(addr, FaultKind::Unaligned);
+    /// let normal = Pieces::split(0x2000_0002, Width::W32);
+    /// assert_eq!(Armv8m::align(0x2000_0002, Width::W16, Align::Natural), Pieces::split(0x2000_0002, Width::W16));
+    /// assert_eq!(Armv8m::align(0x2000_0002, Width::W32, Align::Natural), unaligned(0x2000_0002));
+    /// assert_eq!(Armv8m::align(0x2000_0002, Width::W32, Align::Any), normal);
+    /// // Device memory: an aligned access reaches its target, an unaligned one none.
+    /// assert_eq!(Armv8m::align(0x4000_0000, Width::W32, Align::Any), Pieces::split(0x4000_0000, Width::W32));
+    /// assert_eq!(Armv8m::align(0x4000_0002, Width::W32, Align::Any), unaligned(0x4000_0002));
+    /// ```
+    fn align(addr: u32, width: Width, align: Align) -> Pieces {
+        memory_map::align(addr, width, align)
     }
 
     /// The instructions from the key's pc on, up to and including a branch or a write of the pc, at most the cap; an

@@ -1,5 +1,5 @@
 //! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/vectors-and-speed/compile-buffers.md): once
-//! the translator is warm, neither compiling a block nor the rest of a run allocates: the slow-path calls and the
+//! the translator is warm, neither compiling a block nor the rest of a run allocates: the calls of the access and the
 //! chip's route behind them, a run that ends in a fault, and one that raises. Each is measured with
 //! `sim_test_support::allocations` as `the_steady_state_allocates_nothing` measures the chained run.
 
@@ -16,7 +16,7 @@ use sim_test_support::allocations;
 
 use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, chip, core, isa, run, word};
 
-/// A small read-write region beside the RAM: not the largest one, so its accesses take the slow path.
+/// A small read-write region beside the RAM.
 const EXTRA: u32 = 0x3000_0000;
 
 /// The core of `program` with a third region at [`EXTRA`], whose first word is 0x100.
@@ -32,8 +32,8 @@ fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
 
 /// The blocks the compile test measures, after a warm-up block, each ended by a branch to the next:
 /// - the warm-up: `MOVS r6, #1` (T1, §C2.4.119); `B` to the next (T2, §C2.4.19);
-/// - slow calls and cold paths: `LDR r1, [r2]` (T1, §C2.4.78) from the flash, its cold path; `STR r1, [r3]` (T1,
-///   §C2.4.224) into the RAM; `LDR r4, [r5]` and `STR r4, [r5, #4]` in [`EXTRA`], the slow path; `B`;
+/// - calls of the access: `LDR r1, [r2]` (T1, §C2.4.78) from the flash; `STR r1, [r3]` (T1,
+///   §C2.4.224) into the RAM; `LDR r4, [r5]` and `STR r4, [r5, #4]` in [`EXTRA`]; `B`;
 /// - a conditional block: `CMP r6, #1` (T1, §C2.4.40); `ITE EQ` (§C2.4.66); `MOVEQ r7, #1`; `MOVNE r7, #2`; `BEQ` to
 ///   the next (T1, §C2.4.19);
 /// - a block of the cap of the longest emitter, 48 `STMDB r0, {r0-r12, lr}` (T1, §C2.4.223);

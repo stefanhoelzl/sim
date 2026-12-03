@@ -2,9 +2,9 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{ExecutableMemory, Flash, Inline, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 use sim::time::Cycles1;
-use sim::{BlockKey, BlockOut, HostReg, Layout, MapReg, RegionAccess, RegionLayout, Translate};
+use sim::{BlockKey, BlockOut, HostReg, Layout, MapReg, Translate};
 
 use super::effects::Writes;
 use super::{Colds, Effects, Emitter, Flags, Instance, Options, Site};
@@ -43,10 +43,6 @@ const CHIP: &[Target<Memories>] = &[
         peek: Some(|m, offset, width| m.code.peek(offset, width)),
         read: |m, access| m.code.read(access),
         write: |m, access, value| m.code.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadOnly,
-            bytes: |m| m.code.bytes_mut(),
-        }),
     },
     Target {
         base: 0x2000_0000,
@@ -54,10 +50,6 @@ const CHIP: &[Target<Memories>] = &[
         peek: None,
         read: |m, access| m.ram.read(access),
         write: |m, access, value| m.ram.write(access, value),
-        inline: Some(Inline {
-            access: RegionAccess::ReadWrite,
-            bytes: |m| m.ram.bytes_mut(),
-        }),
     },
 ];
 
@@ -110,26 +102,31 @@ const CODE_ONLY: [(u32, &[Target<Memories>]); 8] = [
     (192, CodeOnly::<192>::TARGETS),
 ];
 
-/// Invariants `description-sorted` and `window-is-bytes` of the code-only chips: one window each, of its flash's bytes.
+/// Invariants `description-sorted` and `even-ends` of the code-only chips: one window each, the size of its flash's
+/// bytes, both even.
 #[test]
-fn the_code_only_chips_windows_are_their_flash_s_bytes() {
+fn the_code_only_chips_are_one_window_of_even_ends() {
     for (size, description) in CODE_ONLY {
         assert_eq!(description.len(), 1);
         assert_eq!(description[0].size, size);
+        assert_eq!((description[0].base % 2, size % 2), (0, 0));
         let soc = code_only(vec![0; size as usize]);
         let memories = soc.state::<Memories>().unwrap();
         assert_eq!(memories.code.bytes().len(), size as usize);
     }
 }
 
-/// Invariants `description-sorted` and `window-is-bytes` of the test chip.
+/// Invariants `description-sorted` and `even-ends` of the test chip.
 #[test]
-fn the_test_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let soc = chip(Vec::new(), Vec::new());
     let memories = soc.state::<Memories>().unwrap();
     let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
-    assert_eq!([CHIP[0].size as usize, CHIP[1].size as usize], lengths);
+    for target in CHIP {
+        assert_eq!((target.base % 2, target.size % 2), (0, 0));
+    }
+    assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
 /// A layout of a context the test never runs: offsets and addresses that only have to be distinct.
@@ -141,8 +138,7 @@ fn layout() -> Layout {
         table: 64,
         table_mask: 0xFF,
         exit: BASE + 0x8000,
-        slow_load: BASE + 0x9000,
-        slow_store: BASE + 0xA000,
+        access: BASE + 0x9000,
         saved: vec![
             MapReg::RSI,
             MapReg::RDI,
@@ -151,12 +147,6 @@ fn layout() -> Layout {
             MapReg::R10,
             MapReg::R11,
         ],
-        regions: vec![RegionLayout {
-            base: CODE,
-            len: 0x1000,
-            access: RegionAccess::ReadOnly,
-            host: 32,
-        }],
     }
 }
 
@@ -331,20 +321,6 @@ fn instances_of(encoding: &str) -> Vec<(String, Instance)> {
         .filter(|(name, _)| name == encoding)
         .flat_map(|(name, decoded)| decoded.map(move |(w, i)| (format!("{name} {w:#010x}"), i)))
         .collect()
-}
-
-/// A layout whose one region is the RAM: loads find no flash, accesses the fast path.
-fn ram_only() -> Layout {
-    let ram = RegionLayout {
-        base: 0x2000_0000,
-        len: 0x1000,
-        access: RegionAccess::ReadWrite,
-        host: 32,
-    };
-    Layout {
-        regions: vec![ram],
-        ..layout()
-    }
 }
 
 /// What `instance`'s emitter did and the block's code, written at the block's start with ITSTATE `itstate`, in
@@ -613,28 +589,18 @@ fn a_condition_of_al_runs_its_body() {
     assert!(ran);
 }
 
-/// A store whose address is in rdx and whose value is in rax swaps them into the registers of the fast path and the
-/// slow path, then takes the fast path: the offset in the RAM checked, the word stored at it.
+/// A store whose address is in rdx and whose value is in rax swaps them into the registers of the call, the address
+/// in eax and the value in edx, then calls the engine's access.
 #[test]
 fn a_store_of_rax_at_rdx_swaps_them() {
-    let mut out = BlockOut::new(ram_only());
+    let mut out = BlockOut::new(layout());
     let mut cold = Colds::new();
     let mut x = emitter_in(&mut out, &mut cold);
     let (rax, _, rdx) = (x.scratch(), x.scratch(), x.scratch());
     x.store(sim::memory::Width::W32, sim::memory::Align::Any, rdx, rax);
     let code: Vec<u8> = x.into_out().finish().unwrap().collect();
-    let ram = ram_only().regions[0];
-    let (base, last, host) = (ram.base.wrapping_neg().cast_signed(), 0xFFC, ram.host);
-    let mut head = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
-    dynasm!(head ; .arch x64 ; xchg eax, edx ; lea ecx, [rax + base] ; cmp ecx, last);
-    let mut tail = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
-    dynasm!(tail ; .arch x64 ; mov rax, QWORD [BYTE rsp + host] ; mov DWORD [rax + rcx], edx);
-    let (head, tail) = (head.finalize().unwrap(), tail.finalize().unwrap());
-    // The code starts with the sequence, `ja` to the cold path (0F 87 and its rel32) between the check and the store.
-    let ja = head.len();
-    assert_eq!(code[..ja], head[..], "{code:02x?}");
-    assert_eq!(code[ja..ja + 2], [0x0F, 0x87], "{code:02x?}");
-    assert_eq!(code[ja + 6..ja + 6 + tail.len()], tail[..], "{code:02x?}");
+    let swap = x64(|a| dynasm!(a ; .arch x64 ; xchg eax, edx));
+    assert_access(&code, &[swap], false, 4);
 }
 
 /// `ConditionHolds` by its table [DDI0553 rB.z §E2.1.56 p.1945], each test where it holds and where it fails.
@@ -750,42 +716,48 @@ fn mov_field(d: HostReg, n: u32) -> Vec<u8> {
 }
 
 /// The code of the instruction `hw1:hw2` (`hw2` 0 for a 16-bit one) alone at the block's start, outside an IT
-/// block, with the RAM the only region.
+/// block.
 fn access_code(hw1: u16, hw2: u16) -> Vec<u8> {
     let Ok(instance) = super::decode(hw1, hw2) else {
         panic!("{hw1:04x} {hw2:04x} decodes");
     };
-    emit_at(&instance, Flags::NONE, 0, ram_only()).1
+    emit_at(&instance, Flags::NONE, 0, layout()).1
 }
 
-/// Asserts that `code` starts with `head`, then the alignment test of `aligned` (the low bits tested, then its
-/// `jnz` to the cold path), then the region check of an access `bytes` wide.
-fn assert_access(code: &[u8], head: &[Vec<u8>], aligned: Option<i32>, bytes: u32) {
+/// Asserts that `code` starts with `head`, then the call of the engine's access: a store's value moved from edx into
+/// ecx, the layout's saved registers pushed, the address moved into esi, and into edx the access word of an access
+/// `bytes` wide, natural alignment if `aligned`, a write where the value moved, and its constant: the block's max less
+/// the cycles before the instruction, 0 at its site, the max `BlockCycles::MAX` of a block the test doesn't begin.
+fn assert_access(code: &[u8], head: &[Vec<u8>], aligned: bool, bytes: u32) {
     let head = head.concat();
     assert_eq!(code.get(..head.len()), Some(&head[..]), "{code:02x?}");
     let mut at = head.len();
-    if let Some(low) = aligned {
-        let test = x64(|a| dynasm!(a ; .arch x64 ; test eax, low));
-        assert_eq!(
-            code.get(at..at + test.len()),
-            Some(&test[..]),
-            "{code:02x?}"
-        );
-        at += test.len();
-        assert_eq!(code.get(at..at + 2), Some(&[0x0F, 0x85][..]), "{code:02x?}");
-        at += 6;
+    let value = x64(|a| dynasm!(a ; .arch x64 ; mov ecx, edx));
+    let write = code.get(at..at + value.len()) == Some(&value[..]);
+    if write {
+        at += value.len();
     }
-    let ram = ram_only().regions[0];
-    let (base, last) = (
-        ram.base.wrapping_neg().cast_signed(),
-        (ram.len - bytes).cast_signed(),
-    );
-    let check = x64(|a| dynasm!(a ; .arch x64 ; lea ecx, [rax + base] ; cmp ecx, last));
+    let mut saved: Vec<u8> = layout()
+        .saved
+        .iter()
+        .flat_map(|r| x64(|a| dynasm!(a ; .arch x64 ; push Rq(r.host().id()))))
+        .collect();
+    saved.extend(x64(|a| dynasm!(a ; .arch x64 ; mov esi, eax)));
     assert_eq!(
-        code.get(at..at + check.len()),
-        Some(&check[..]),
+        code.get(at..at + saved.len()),
+        Some(&saved[..]),
         "{code:02x?}"
     );
+    at += saved.len();
+    // `mov edx, imm32`: BA and the word, little-endian.
+    assert_eq!(code.get(at), Some(&0xBA), "{code:02x?}");
+    let word = code
+        .get(at + 1..at + 5)
+        .and_then(|w| <[u8; 4]>::try_from(w).ok())
+        .map(u32::from_le_bytes);
+    let flags = bytes | u32::from(write) << 7 | u32::from(aligned) << 8;
+    let expected = flags | sim::BlockCycles::MAX.get() << 9;
+    assert_eq!(word, Some(expected), "{code:02x?}");
 }
 
 /// Asserts that `code` writes `b + offset` back into the base's register `b` through `d`, `lea d, [b + offset]`
@@ -800,21 +772,21 @@ fn assert_writeback(code: &[u8], d: HostReg, b: HostReg, offset: i8) {
 #[test]
 fn a_load_with_an_offset_computes_its_address_in_eax() {
     let code = access_code(0x6848, 0);
-    assert_access(&code, &[lea(RAX, R1, 4)], None, 4);
+    assert_access(&code, &[lea(RAX, R1, 4)], false, 4);
 }
 
 /// `STR r0, [r1, #4]` (T1, §C2.4.224): the address straight into eax, the value into edx.
 #[test]
 fn a_store_with_an_offset_computes_its_address_in_eax() {
     let code = access_code(0x6048, 0);
-    assert_access(&code, &[lea(RAX, R1, 4), mov(RDX, R0)], None, 4);
+    assert_access(&code, &[lea(RAX, R1, 4), mov(RDX, R0)], false, 4);
 }
 
 /// `LDR r0, [r1, #4]!` (T4): the address in eax, the writeback in ecx, eax holding the loaded value.
 #[test]
 fn a_pre_indexed_load_computes_its_address_and_its_writeback_without_a_copy() {
     let code = access_code(0xF851, 0x0F04);
-    assert_access(&code, &[lea(RAX, R1, 4)], None, 4);
+    assert_access(&code, &[lea(RAX, R1, 4)], false, 4);
     assert_writeback(&code, RCX, R1, 4);
 }
 
@@ -822,7 +794,7 @@ fn a_pre_indexed_load_computes_its_address_and_its_writeback_without_a_copy() {
 #[test]
 fn a_pre_indexed_store_computes_its_address_and_its_writeback_without_a_copy() {
     let code = access_code(0xF841, 0x0F04);
-    assert_access(&code, &[lea(RAX, R1, 4), mov(RDX, R0)], None, 4);
+    assert_access(&code, &[lea(RAX, R1, 4), mov(RDX, R0)], false, 4);
     assert_writeback(&code, RAX, R1, 4);
 }
 
@@ -830,7 +802,7 @@ fn a_pre_indexed_store_computes_its_address_and_its_writeback_without_a_copy() {
 #[test]
 fn a_post_indexed_load_computes_its_writeback_without_a_copy() {
     let code = access_code(0xF851, 0x0B04);
-    assert_access(&code, &[mov(RAX, R1)], None, 4);
+    assert_access(&code, &[mov(RAX, R1)], false, 4);
     assert_writeback(&code, RCX, R1, 4);
 }
 
@@ -838,7 +810,7 @@ fn a_post_indexed_load_computes_its_writeback_without_a_copy() {
 #[test]
 fn a_post_indexed_store_computes_its_writeback_without_a_copy() {
     let code = access_code(0xF841, 0x0B04);
-    assert_access(&code, &[mov(RAX, R1), mov(RDX, R0)], None, 4);
+    assert_access(&code, &[mov(RAX, R1), mov(RDX, R0)], false, 4);
     assert_writeback(&code, RAX, R1, 4);
 }
 
@@ -846,16 +818,16 @@ fn a_post_indexed_store_computes_its_writeback_without_a_copy() {
 #[test]
 fn the_register_forms_compute_their_address_in_eax() {
     let load = access_code(0x5888, 0);
-    assert_access(&load, &[lea_index(RAX, R1, R2, 1)], None, 4);
+    assert_access(&load, &[lea_index(RAX, R1, R2, 1)], false, 4);
     let store = access_code(0x5088, 0);
-    assert_access(&store, &[lea_index(RAX, R1, R2, 1), mov(RDX, R0)], None, 4);
+    assert_access(&store, &[lea_index(RAX, R1, R2, 1), mov(RDX, R0)], false, 4);
 }
 
 /// `LDR r0, [pc, #4]` (T1, §C2.4.79): the address a constant, `Align(PC, 4) + 4`.
 #[test]
 fn the_literal_form_moves_its_address_into_eax() {
     let code = access_code(0x4801, 0);
-    assert_access(&code, &[mov_imm(RAX, ((CODE + 4) & !3) + 4)], None, 4);
+    assert_access(&code, &[mov_imm(RAX, ((CODE + 4) & !3) + 4)], false, 4);
 }
 
 /// `LDRD r0, r1, [r2, #8]!` (T1, §C2.4.85): the stage, the first address in eax, the writeback in eax after the
@@ -865,7 +837,7 @@ fn a_load_dual_with_writeback_computes_it_without_a_copy() {
     let code = access_code(0xE9F2, 0x0102);
     let stage = -64_i8;
     let stage = x64(|a| dynasm!(a ; .arch x64 ; lea rsp, [BYTE rsp + stage]));
-    assert_access(&code, &[stage, lea(RAX, R2, 8)], Some(3), 4);
+    assert_access(&code, &[stage, lea(RAX, R2, 8)], true, 4);
     assert_writeback(&code, RAX, R2, 8);
 }
 
@@ -873,17 +845,17 @@ fn a_load_dual_with_writeback_computes_it_without_a_copy() {
 #[test]
 fn a_store_dual_with_writeback_computes_its_addresses_without_a_copy() {
     let code = access_code(0xE9E2, 0x0102);
-    assert_access(&code, &[lea(RAX, R2, 8), mov(RDX, R0)], Some(3), 4);
+    assert_access(&code, &[lea(RAX, R2, 8), mov(RDX, R0)], true, 4);
     assert_writeback(&code, RAX, R2, 8);
     let second = [lea(RAX, R2, 8), lea(RAX, RAX, 4), mov(RDX, R1)].concat();
     assert!(holds(&code, &second), "{code:02x?}");
 }
 
-/// `LDREX r0, [r1, #4]` (T1, §C2.4.87): the address straight into eax, then its alignment tested.
+/// `LDREX r0, [r1, #4]` (T1, §C2.4.87): the address straight into eax, its access word of natural alignment.
 #[test]
 fn an_exclusive_load_with_an_offset_computes_its_address_in_eax() {
     let code = access_code(0xE851, 0x0F01);
-    assert_access(&code, &[lea(RAX, R1, 4)], Some(3), 4);
+    assert_access(&code, &[lea(RAX, R1, 4)], true, 4);
 }
 
 /// `STREX r2, r0, [r1, #4]` (T1, §C2.4.216): the address straight into eax, then copied for the monitor's test.
@@ -900,39 +872,39 @@ fn an_exclusive_store_with_an_offset_computes_its_address_in_eax() {
 #[test]
 fn the_acquire_and_release_forms_take_the_base_as_the_address() {
     let load = access_code(0xE8D1, 0x0FAF);
-    assert_access(&load, &[mov(RAX, R1)], Some(3), 4);
+    assert_access(&load, &[mov(RAX, R1)], true, 4);
     let store = access_code(0xE8C1, 0x0FAF);
-    assert_access(&store, &[mov(RAX, R1), mov(RDX, R0)], Some(3), 4);
+    assert_access(&store, &[mov(RAX, R1), mov(RDX, R0)], true, 4);
 }
 
 /// `TBB [r1, r2]` and `TBH [r1, r2, LSL #1]` (T1, §C2.4.249): the entry's address straight into eax.
 #[test]
 fn the_table_branches_compute_their_address_in_eax() {
     let tbb = access_code(0xE8D1, 0xF002);
-    assert_access(&tbb, &[lea_index(RAX, R1, R2, 1)], None, 1);
+    assert_access(&tbb, &[lea_index(RAX, R1, R2, 1)], false, 1);
     let tbh = access_code(0xE8D1, 0xF012);
-    assert_access(&tbh, &[lea_index(RAX, R1, R2, 2)], None, 2);
+    assert_access(&tbh, &[lea_index(RAX, R1, R2, 2)], false, 2);
 }
 
 /// `LDRT r0, [r1, #4]` and `STRT r0, [r1, #4]` (T1, §C2.4.102, §C2.4.236): the address straight into eax.
 #[test]
 fn the_unprivileged_forms_compute_their_address_in_eax() {
     let load = access_code(0xF851, 0x0E04);
-    assert_access(&load, &[lea(RAX, R1, 4)], None, 4);
+    assert_access(&load, &[lea(RAX, R1, 4)], false, 4);
     let store = access_code(0xF841, 0x0E04);
-    assert_access(&store, &[lea(RAX, R1, 4), mov(RDX, R0)], None, 4);
+    assert_access(&store, &[lea(RAX, R1, 4), mov(RDX, R0)], false, 4);
 }
 
 /// `LDR r0, [r8, #4]` (T3) and `LDR r0, [r1, r8]` (T2): R8 read into eax, the address computed in eax.
 #[test]
 fn a_base_or_an_index_in_a_state_word_computes_the_address_in_its_scratch() {
     let base = access_code(0xF8D8, 0x0004);
-    assert_access(&base, &[mov_field(RAX, 8), lea(RAX, RAX, 4)], None, 4);
+    assert_access(&base, &[mov_field(RAX, 8), lea(RAX, RAX, 4)], false, 4);
     let index = access_code(0xF851, 0x0008);
     assert_access(
         &index,
         &[mov_field(RAX, 8), lea_index(RAX, R1, RAX, 1)],
-        None,
+        false,
         4,
     );
 }
@@ -941,5 +913,5 @@ fn a_base_or_an_index_in_a_state_word_computes_the_address_in_its_scratch() {
 #[test]
 fn a_load_from_the_stack_computes_its_address_in_eax() {
     let code = access_code(0x9801, 0);
-    assert_access(&code, &[lea(RAX, SP, 4)], None, 4);
+    assert_access(&code, &[lea(RAX, SP, 4)], false, 4);
 }

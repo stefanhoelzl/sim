@@ -19,11 +19,12 @@ use sim_test_support::allocations;
 
 use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, CODE_SIZE, Field, RAM, chip, isa, run};
 
-/// A region beside the code and the RAM, whose accesses take the slow path.
+/// A region beside the code and the RAM.
 const EXTRA: u32 = 0x3000_0000;
 
-/// An address outside every region.
-const UNMAPPED: u32 = 0x4000_0000;
+/// An address outside every region, and outside the execute-never ranges, so that a branch there faults its fetch as a
+/// bus fault.
+const UNMAPPED: u32 = 0x1000_0000;
 
 /// NOP (T1, §C2.4.128), which writes no code.
 const NOP: u16 = 0xBF00;
@@ -217,9 +218,9 @@ mod an_it_block_stops_at_each_of_its_boundaries {
 }
 
 #[test]
-fn a_block_with_slow_accesses_stops_at_each_of_its_boundaries() {
+fn a_block_with_accesses_beside_the_ram_and_the_flash_stops_at_each_of_its_boundaries() {
     // ADDS r0, #1; LDR r1, [r2]; ADDS r1, r1, r1 (T1, §C2.4.6); STR r1, [r3]; LDRSB r4, [r2, r5] (T1, §C2.4.94) in
-    // EXTRA, the slow path; LDR r6, [r7] in the flash, the cold path; B .
+    // EXTRA; LDR r6, [r7] in the flash; B .
     let program = [0x3001, 0x6811, 0x1849, 0x6019, 0x5754, 0x683E, B_SELF];
     let regs = [
         (access!(r[2]), EXTRA),
@@ -445,13 +446,14 @@ mod a_spent_budget_at_an_exit_to_an_unmapped_target_is_spent_before_the_fault {
 
 #[test]
 fn a_stop_after_a_flush_is_exact() {
-    // The first core's three blocks are flushed by the second's region layout, their boundaries with them: the second
-    // core's blocks take their places in the arena, in other sizes. ADDS r0, #1; ADDS r1, #1; B to the next; MOVS r2, #3;
-    // MOVS r3, #4; B .
+    // The first core's three blocks are flushed by a full arena (one_code.rs), their boundaries with them: the filler's
+    // last block and the second core's blocks take their places in the arena, in other sizes. ADDS r0, #1; ADDS r1, #1;
+    // B to the next; MOVS r2, #3; MOVS r3, #4; B .
     let program = [0x3001, 0x3101, 0xE7FF, 0x2203, 0x2304, B_SELF];
-    let mut translator = Translator::new().unwrap();
+    let mut translator = with_arena(1 << 20).unwrap();
     let mut first = core(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut first, 1000), RunEnd::BudgetSpent);
+    crate::one_code::fill(&mut translator);
     let mut second = core(&program, &[]);
     second.soc = memory(&program, 0x100);
     for (deadline, expected) in (0..=126).zip(at_cap_1(&second, 126)) {
