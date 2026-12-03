@@ -1,7 +1,7 @@
 # Feature 7: the measurement of the path
 
-Status: agreed by the human (2026-12-03); the design read folded in (2026-12-03), one question pending
-([Decisions](#decisions), 6); drafted while 6b is built (principle 8).
+Status: agreed by the human (2026-12-03); the design read folded in (2026-12-03); built
+(drafted while 6b was built, principle 8).
 Milestone: [memory-access](README.md). Concept: [concept.md](concept.md#the-fast-path); the report's contents:
 [workloads.md](workloads.md#the-report). The code it cites is 21a8d89a9's. Feature 6b
 ([bench-peripherals.md](bench-peripherals.md)) adds what the runs need beyond it: the bench machine, its runner
@@ -232,7 +232,7 @@ the CPU count, 3.2 on this 16-thread machine, sampled each minute), with nothing
 5. **The ranking's form.** Recommended: the ideas ranked by the windows' sum against the baselines', with each
    benchmark's estimate and its bound, and no recommended design. Why: the concept leaves the choice to the human,
    and the 2 % target is per benchmark.
-6. **What the 2 % target measures.** Pending the human's answer: the larger of the estimate's and the instructions'
+6. **What the 2 % target measures.** The human (2026-12-03): the larger of the estimate's and the instructions'
    rise, as `tools/gate/speed.py:40-50` judges.
 
 ## Changes after the design read
