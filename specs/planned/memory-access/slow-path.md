@@ -253,7 +253,7 @@ Confirmed by the diff read; accepted by the lead (2026-12-03) unless it says oth
   `noting_change` are `#[inline(always)]`, with their measured reasons.
 - The direction of a split access is dispatched in the one non-generic `reach_pieces`, since coverage counts one copy of
   a generic function and a match in each form's instance couldn't reach 100 %. It costs `membench-arrays-dot` 3.6 per
-  access, on split accesses. **Open: the human decides whether it stays.**
+  access, on split accesses. The human keeps it (2026-12-03).
 - An out-of-range form is a compile error, through an associated constant.
 - The step 5 measurement: in the same tree the engine-side test was 0, 0, +0.6, and 0 host instructions per access from
   the enum, and against the final tree it is never cheaper. A first form of the step was 8.5 and 9.9 dearer on
