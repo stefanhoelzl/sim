@@ -33,8 +33,8 @@ Done when:
 | 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | agreed |
 | 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: fixture tables for `sim-vectors`, the vector files parsed once, large sweeps split | not started |
 
-Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Features 2 and 3 are
-independent: the `sim-engine` tests of feature 3 use `sim-vectors` only as a test dependency, so no normal dependency
+Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Feature 3 builds on
+feature 2's seam; its `sim-engine` tests use `sim-vectors` only as a test dependency, so no normal dependency
 cycle arises. Feature 4 last, so that one change doesn't fail hundreds of tests.
 
 ## Measured
