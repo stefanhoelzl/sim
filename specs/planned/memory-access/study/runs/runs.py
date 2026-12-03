@@ -125,8 +125,8 @@ def build(name, opt):
     elf = d / f"{name}.elf"
     common = [HERE / "common/startup.c", FW / "common/bench.c", FW / "targets/qemu-an505/trigger.c"]
     ldflags = [f for f in LDFLAGS if not (opt.endswith("-newlib") and f == "--specs=nano.specs")]
-    run([GCC, *flags, *OUR_WARNINGS, *common, *ours, *objs, *ldflags, f"-L{FW / 'common'}",
-         "-T", FW / "targets/qemu-an505/memory.ld", f"-Wl,-Map={elf.with_suffix('.map')}", "-o", elf],
+    run([GCC, *flags, *OUR_WARNINGS, *common, *ours, *objs, *ldflags, "-T", FW / "targets/qemu-an505/memory.ld",
+         "-T", FW / "common/sections.ld", f"-Wl,-Map={elf.with_suffix('.map')}", "-o", elf],
         log=d / "build.log")
     return elf, opts
 

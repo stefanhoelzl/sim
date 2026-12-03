@@ -1,7 +1,9 @@
 /* STM32L552 as modeled by Renode 1.17.0 stm32l552.repl (13e771fc7:legacy/bench/firmware/targets/renode-l552):
  * flash 512 KB, SRAM1 192 KB. The trigger handler (startup.c) sits alone in the last 4 KB of the flash: no other code
  * shares a page with the debugger's one breakpoint (specs/planned/cortex-m-core/competitor-benchmark.md "The
- * triggers"). */
+ * triggers").
+ * MEMORY and the trigger's section only: tools/bench/build.py passes the section layout, common/sections.ld or
+ * sections-ram.ld, as a second -T after this file. */
 MEMORY
 {
     FLASH (rx)  : ORIGIN = 0x08000000, LENGTH = 512K - 4K
@@ -13,5 +15,3 @@ SECTIONS
 {
     .trigger : { KEEP(*(.trigger)) } > TRIG
 }
-
-INCLUDE sections.ld

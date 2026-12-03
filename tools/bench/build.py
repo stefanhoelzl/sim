@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The benchmark ELFs (specs/planned/cortex-m-core/benchmarks.md), taken from 13e771fc7:legacy/bench/build.py: CoreMark,
-the 19 kernels of Embench-IoT 1.0, and membench's data parts (specs/planned/memory-access/membench-data.md), built
-natively with the pinned arm-none-eabi-gcc that `./x tools` installs.
+the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md), and
+membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md), built
+natively with the pinned arm-none-eabi-gcc that `./x tools` installs. Each ELF links its target's memory.ld, then a
+section layout of bench/firmware/common/: sections-ram.ld for membench-code, sections.ld for the others.
 
   tools/bench/build.py [--bench TARGET]
 
@@ -57,6 +59,13 @@ MEMBENCH_KERNELS = {f"membench-{part}-{k}": (f"{part}_{k}", calls)
 MEMBENCH_MIXES = {f"membench-{part}": [f"membench-{part}-{k}" for k in kernels]
                   for part, kernels in MEMBENCH_PARTS.items()}
 MEMBENCH = [*MEMBENCH_KERNELS, *MEMBENCH_MIXES]
+# membench-code (specs/planned/memory-access/code-in-ram-firmware.md): each ELF of the system part, under the part name
+# code, linked with common/sections-ram.ld so that its code runs from RAM: {its name: the membench ELF it links}. Out
+# of MEMBENCH and so of the benchmarks until sim runs code from RAM (feature 5b).
+MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBENCH_PARTS["system"]},
+                 "membench-code": "membench-system"}
+# The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
+CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
 # MEMBENCH_SCALE of the kernels and of the mixes, as CPU_MHZ 1 and 600; the competitor build's mixes at 150, since at
 # 600 the arrays mix is about 4 minutes of guest time (membench-data.md, "Changes after the agreement")
 MEMBENCH_SCALE = {"kernels": 1, "mixes": 1}
@@ -126,10 +135,12 @@ def fetch_git(name, url, commit):
     return dest
 
 
-def link(elf, target, srcs, objs, incs, defs, libs=()):
-    """ELF from our sources SRCS (with our warnings) and the objects OBJS, on the platform layer TARGET."""
-    run([GCC, *CFLAGS, *defs, *(f"-I{i}" for i in incs), *srcs, *objs, *LDFLAGS, f"-L{FW / 'common'}",
-         "-T", FW / "targets" / target / "memory.ld", f"-Wl,-Map={elf.with_suffix('.map')}", "-o", elf, *libs])
+def link(elf, target, srcs, objs, incs, defs, libs=(), layout="sections.ld"):
+    """ELF from our sources SRCS (with our warnings) and the objects OBJS, on the platform layer TARGET: its memory.ld,
+    then the section layout LAYOUT of bench/firmware/common/."""
+    run([GCC, *CFLAGS, *defs, *(f"-I{i}" for i in incs), *srcs, *objs, *LDFLAGS,
+         "-T", FW / "targets" / target / "memory.ld", "-T", FW / "common" / layout,
+         f"-Wl,-Map={elf.with_suffix('.map')}", "-o", elf, *libs])
 
 
 def compile_upstream(srcs, defs, incs, objdir):
@@ -156,8 +167,8 @@ def sizes(target=None):
 
 
 def build(stage, coremark, embench, build_sizes):
-    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, <kernel>.elf, membench-*.elf, and for the bench
-    build empty.elf."""
+    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, <kernel>.elf, membench-*.elf, code-*.elf, and for
+    the bench build empty.elf."""
     target = build_sizes["target"]
     trigger = FW / "targets" / target / "trigger.c"
     common = [FW / "common/startup.c", FW / "common/bench.c", *([trigger] if trigger.exists() else [])]
@@ -177,15 +188,23 @@ def build(stage, coremark, embench, build_sizes):
     shutil.rmtree(stage / "obj")
     membench = FW / "membench"
     incs, scale = [membench, FW / "common"], build_sizes["membench"]
-    for name, (kernel, calls) in MEMBENCH_KERNELS.items():
-        link(stage / f"{name}.elf", target,
-             [*common, membench / "main_kernel.c", membench / f"{kernel}.c", membench / "membench_common.c"], [], incs,
-             [f"-DMEMBENCH_SCALE={scale['kernels']}", f"-DMEMBENCH_ELF={kernel}", f"-DMEMBENCH_CALLS={calls}"])
-    for name, kernels in MEMBENCH_MIXES.items():
-        link(stage / f"{name}.elf", target,
-             [*common, membench / f"main_{name.removeprefix('membench-')}.c",
-              *(membench / f"{MEMBENCH_KERNELS[k][0]}.c" for k in kernels), membench / "membench_common.c"], [], incs,
-             [f"-DMEMBENCH_SCALE={scale['mixes']}"])
+    for name, of in [*((b, b) for b in MEMBENCH), *MEMBENCH_CODE.items()]:
+        layout = "sections-ram.ld" if name in MEMBENCH_CODE else "sections.ld"
+        if of in MEMBENCH_KERNELS:
+            kernel, calls = MEMBENCH_KERNELS[of]
+            srcs = [membench / "main_kernel.c", membench / f"{kernel}.c"]
+            defs = [f"-DMEMBENCH_SCALE={scale['kernels']}", f"-DMEMBENCH_ELF={kernel}", f"-DMEMBENCH_CALLS={calls}"]
+        else:
+            srcs = [membench / f"main_{of.removeprefix('membench-')}.c",
+                    *(membench / f"{MEMBENCH_KERNELS[k][0]}.c" for k in MEMBENCH_MIXES[of])]
+            defs = [f"-DMEMBENCH_SCALE={scale['mixes']}"]
+        link(stage / f"{name}.elf", target, [*common, *srcs, membench / "membench_common.c"], [], incs, defs,
+             layout=layout)
+    code = FW / "code-in-ram"
+    for name in CODE_IN_RAM:
+        stem = name.removeprefix("code-").replace("-", "_")
+        link(stage / f"{name}.elf", target, [*common, code / f"{stem}.c", code / f"{stem}_code.S"], [],
+             [code, FW / "common"], [])
 
 
 def elf_dir(target=None):

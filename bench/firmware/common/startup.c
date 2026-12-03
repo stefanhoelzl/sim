@@ -11,7 +11,7 @@
 extern uint32_t __stack_top, __data_load, __data_start, __data_end, __bss_start, __bss_end;
 extern int main(void);
 
-void Reset_Handler(void) {
+BENCH_BOOT void Reset_Handler(void) {
     uint32_t *src = &__data_load, *dst = &__data_start;
     while (dst < &__data_end) *dst++ = *src++;
     for (dst = &__bss_start; dst < &__bss_end;) *dst++ = 0;
@@ -19,7 +19,7 @@ void Reset_Handler(void) {
 }
 
 /* Any exception: the run failed. */
-void Exception_Handler(void) { bench_exit(0); }
+BENCH_BOOT void Exception_Handler(void) { bench_exit(0); }
 
 /* A BKPT's exception on a simulator without halting debug: a failure, unless the platform layer handles it. */
 void Trigger_Handler(void) __attribute__((weak, alias("Exception_Handler")));

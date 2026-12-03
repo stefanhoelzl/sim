@@ -38,3 +38,23 @@ membench-arrays checksum: 0xb72f954f
 membench-arrays checksum: 0x6f7b7b21
 membench-arrays checksum: 0x994ab055
 membench-arrays checksum: 0x00ef4b35
+#
+# membench-code (specs/planned/memory-access/code-in-ram-firmware.md): membench-system's nine ELFs linked so that their
+# code runs from RAM, with membench-system's lines; QEMU, QEMU -icount, Renode, and Unicorn confirm them in the
+# competitor build, Unicorn in the gate's (specs/planned/memory-access/code-in-ram-firmware-report.md).
+membench-code-queue checksum: 0x549a9af3
+membench-code-stream checksum: 0x30d18ee8
+membench-code-lists checksum: 0x6fd7cd80
+membench-code-alloc checksum: 0xf95afed8
+membench-code-packets checksum: 0x1a3d7dcd
+membench-code-calls checksum: 0x9cabada8
+membench-code-copies checksum: 0x14f49072
+membench-code-interpreter checksum: 0x2394d85e
+membench-code checksum: 0x549a9af3
+membench-code checksum: 0x30d18ee8
+membench-code checksum: 0x6fd7cd80
+membench-code checksum: 0xf95afed8
+membench-code checksum: 0x1a3d7dcd
+membench-code checksum: 0x9cabada8
+membench-code checksum: 0x14f49072
+membench-code checksum: 0x2394d85e

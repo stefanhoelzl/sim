@@ -1,5 +1,7 @@
-/* The section layout of every target (taken from legacy/bench/firmware/common/sections.ld); targets/<target>/memory.ld
- * defines MEMORY { FLASH, RAM } and includes this file. */
+/* The section layout of every ELF but membench-code's (taken from legacy/bench/firmware/common/sections.ld): code,
+ * constants, and the vector table in flash, .data loaded there and copied to RAM by the start-up. A target's
+ * targets/<target>/memory.ld holds MEMORY { FLASH, RAM } only; tools/bench/build.py passes this file as a second -T
+ * after it (specs/planned/memory-access/code-in-ram-firmware.md). */
 ENTRY(Reset_Handler)
 
 SECTIONS
@@ -7,7 +9,7 @@ SECTIONS
     .text : ALIGN(1024)
     {
         KEEP(*(.vectors))
-        *(.text .text.*)
+        *(.boot .text .text.*)
         *(.rodata .rodata.*)
         . = ALIGN(4);
     } > FLASH

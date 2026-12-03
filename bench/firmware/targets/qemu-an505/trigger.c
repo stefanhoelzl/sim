@@ -72,8 +72,11 @@ __attribute__((used)) void trigger(uint32_t *frame) {
     frame[6] += 2;
 }
 
-/* HardFault: the frame is on the main stack (no thread uses the process stack). */
-__attribute__((naked)) void Trigger_Handler(void) {
+/* HardFault: the frame is on the main stack (no thread uses the process stack). In .boot (bench.h), so that the
+ * vector reaches flash in membench-code too, where the rest of the code runs from RAM. Its call of trigger, and
+ * trigger's strings and state, are in RAM there: a fault before Reset_Handler's copy ends (only one inside the copy
+ * loop) still reaches RAM that isn't copied. */
+BENCH_BOOT __attribute__((naked)) void Trigger_Handler(void) {
     __asm volatile("mov r0, sp\n"
                    "push {r0, lr}\n"
                    "bl trigger\n"

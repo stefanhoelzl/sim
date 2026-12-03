@@ -67,7 +67,7 @@ void bench_printf(const char *fmt, ...) {
     va_end(ap);
 }
 
-void bench_exit(int ok) {
+BENCH_BOOT void bench_exit(int ok) {
     register uint32_t r0 __asm("r0") = ok ? 1u : 0u;
     for (;;) __asm volatile("bkpt #0" : : "r"(r0) : "memory");
 }

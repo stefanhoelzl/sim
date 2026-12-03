@@ -106,5 +106,38 @@ class ExpectedTest(unittest.TestCase):
         self.assertEqual(len(build.MEMBENCH), 18)
 
 
+class MembenchCodeTest(Work):
+    """membench-code (specs/planned/memory-access/code-in-ram-firmware.md): membench-system's nine ELFs linked to RAM,
+    checked by common.verdict against their lines and kept out of the benchmarks until feature 5b."""
+
+    def test_the_list_is_membench_system_s_elfs_under_the_code_names(self):
+        """Guards: a membench-code ELF that isn't built, or one that joins the benchmarks before 5b."""
+        system = build.MEMBENCH_PARTS["system"]
+        self.assertEqual(build.MEMBENCH_CODE, {**{f"membench-code-{k}": f"membench-system-{k}" for k in system},
+                                               "membench-code": "membench-system"})
+        self.assertFalse(set(build.MEMBENCH_CODE) & set(common.BENCHMARKS))
+        self.assertFalse(set(build.CODE_IN_RAM) & set(common.BENCHMARKS))
+        self.assertEqual(build.CODE_IN_RAM, ["code-ram-loaded", "code-self-modifying"])
+
+    def test_its_lines_are_membench_system_s(self):
+        """No result of a kernel depends on an absolute address, so the RAM link prints the flash link's lines."""
+        for code, system in build.MEMBENCH_CODE.items():
+            with self.subTest(code):
+                self.assertEqual(common.membench_lines(code), common.membench_lines(system))
+
+    def test_a_run_with_one_wrong_line_fails(self):
+        """Guards: a membench-code run whose output has one wrong line passing its verdict."""
+        (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+        for b in build.MEMBENCH_CODE:
+            lines = common.membench_lines(b)
+            (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in lines))
+            common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+            for k, line in enumerate(lines):
+                bad = [*lines[:k], line[:-1] + ("0" if line[-1] != "0" else "1"), *lines[k + 1:]]
+                (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in bad))
+                with self.subTest(b, line=k), self.assertRaises(common.RunFailed):
+                    common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+
+
 if __name__ == "__main__":
     unittest.main()

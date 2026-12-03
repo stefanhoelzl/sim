@@ -5,7 +5,7 @@ Status: the design read's nine findings folded in, accepted by the lead (2026-12
 [workloads.md](workloads.md); `membench-system`: [membench-data.md](membench-data.md). Feature 5b runs this firmware
 on sim ([code-in-ram.md](code-in-ram.md)).
 
-Oracle tests: 8a0c6fe8a, none of sim: the output QEMU 11.1.2, Renode 1.17.0, and Unicorn 2.1.3
+Oracle tests: 5f1b4e87a, none of sim: the output QEMU 11.1.2, Renode 1.17.0, and Unicorn 2.1.3
 (`env/versions.toml`) agree on is the verdict, as for `bench/firmware/membench/expected.txt`.
 
 ## Goal
@@ -151,6 +151,7 @@ work, and `BKPT #0` with `r0` its verdict, so that the competitors' adapters run
 - `sections-ram.ld` and the `.boot` section: none replaced; `sections.ld` stays every other ELF's layout.
 - The layout as a second `-T`: the `INCLUDE` in each target's `memory.ld` and `link`'s `-L`.
 - `build.MEMBENCH_CODE`: none replaced; feature 5b moves it into `common.BENCHMARKS`.
+- `build.CODE_IN_RAM`, the test firmware's list: none replaced.
 - `bench/firmware/code-in-ram/` and its `expected.txt`: none replaced.
 
 ## What it deletes
@@ -188,3 +189,14 @@ never points into RAM that isn't copied yet.
 
 The lead's, 2026-12-03: `bench_exit`, which both handlers call, goes into `.boot` too, so nothing reached before
 the copy runs from RAM; the map check names it, and the veneer risk drops `__bench_exit_veneer`.
+
+## Changes by the author
+The author's, accepted by the lead on 2026-12-03 ([the report](code-in-ram-firmware-report.md)):
+1. The study's `study/runs/runs.py` linked with `-L` for `bench/firmware/common` and `qemu-an505`'s `memory.ld`,
+   which included `sections.ld`; it passes `sections.ld` as a second `-T`, as `build.py` does, so it still links.
+2. Each window is counted by the spike's plugin (`execs=on`, from the instruction after `BKPT #1` to `BKPT #2`)
+   under QEMU `-icount shift=0`, at 1 ns per instruction: the stop protocol reports no guest time at the triggers.
+3. `build.MEMBENCH_CODE` is a dict from each `membench-code` name to the `membench-system` ELF it links, iterated and
+   tested for membership as a list; the macro `BENCH_BOOT` in `bench.h` names the section `.boot`.
+4. On the lead's answer: `qemu-an505`'s `Trigger_Handler` (`trigger.c`) goes into `.boot`, so that QEMU's HardFault
+   vector never points into RAM not copied yet; the existing ELFs keep their bytes.
