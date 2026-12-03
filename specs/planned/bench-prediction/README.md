@@ -1,6 +1,6 @@
 # Milestone: sim's wall time predicted
 
-Status: done; feature 1 done. On `main` at 6cc3431a4. The human decides each design note's public API and architecture choices.
+Status: done, merged into main (the human, 2026-12-03); feature 1 done. On `main` at 6cc3431a4. The human decides each design note's public API and architecture choices.
 
 ## Goal
 Almost every change to sim makes all 20 of its `./x bench-reference` entries stale. Measuring them again takes a quiet
