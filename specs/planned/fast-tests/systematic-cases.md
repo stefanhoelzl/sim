@@ -73,3 +73,11 @@ found only where a column or list names them.
 - Why sim-vectors is slow under coverage: threads of a process share the counters, and `windows` and `next_u32` hit the
   same few (95 % of the cycles). One test of 8 threads: 3.35 s of CPU on all CPUs, 0.53 s on one, 0.15 s uninstrumented,
   with 25 % more instructions.
+- The built set (73b5a14a2: 82 876 vectors, 246 of 266 mutants caught, none lost; the translator passes all) replaces
+  tests/vectors/thumb's format A files after the diff read.
+- The BLX-like words (hw1 11110xxx, hw2 11x0...0, bit 0 clear): nothing stored and no ruling; they go into the
+  hardware-capture queue. Why: DDI0553 rB.z §C2.3.4 has no row for them, and §C1.4.1 IFLRZ makes an unallocated
+  instruction UNPREDICTABLE or UNDEFINED as it is described; the lead found neither description. The other undefined
+  words rest on the same inference, with both oracles agreeing.
+- SMLAD and SMLADX: a ruling for QEMU's Q flag [§C2.4.188: `result = product1 + product2 + SInt(R[a])`].
+- The 1948 undefined words stay: a decoder that accepts too much is a fault the mutant list hardly holds.
