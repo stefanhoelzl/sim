@@ -8,14 +8,14 @@
 //! the row's hash. A test per scope runs the rows of its scope. Every class costs a cycle, so that each deadline is
 //! another boundary.
 
-use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
-use sim::time::CycleAt;
+use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::time::{Clock, CycleAt, Freq};
 use sim::{Core, CycleBudget};
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_vectors::design::design;
 use sim_vectors::rng::{Rng, hash};
 
-use crate::cases::{CODE, RAM};
+use crate::cases::{CODE, CODE_SIZE, RAM};
 use crate::programs::{
     B_SELF, FILLER, SIZE, UNMAPPED, field, isa, low, set_flags, stops_and_resumes, value,
 };
@@ -267,20 +267,60 @@ fn core(case: &Case) -> Core<Armv8m> {
     Core {
         isa: isa(48),
         state,
-        address_space: memory(&case.code),
+        soc: memory(&case.code),
+        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
 }
 
+/// The memories: the code's flash and the RAM.
+#[derive(Clone, Debug, PartialEq)]
+struct Memories {
+    code: Flash,
+    ram: Ram,
+}
+
+/// The chip: the flash at [`CODE`] and the RAM at [`RAM`].
+const CHIP: &[Target<Memories>] = &[
+    Target {
+        base: CODE,
+        size: CODE_SIZE,
+        peek: Some(|m, offset, width| m.code.peek(offset, width)),
+        read: |m, access| m.code.read(access),
+        write: |m, access, value| m.code.write(access, value),
+    },
+    Target {
+        base: RAM,
+        size: SIZE,
+        peek: None,
+        read: |m, access| m.ram.read(access),
+        write: |m, access, value| m.ram.write(access, value),
+    },
+];
+
 /// The code and the RAM.
-fn memory(code: &[u16]) -> AddressSpace {
-    let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, vec![0x81; SIZE as usize]))
-        .unwrap();
-    builder.build()
+fn memory(code: &[u16]) -> Soc {
+    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+    bytes.resize(CODE_SIZE as usize, 0);
+    let memories = Memories {
+        code: Flash::new(bytes),
+        ram: Ram::new(vec![0x81; SIZE as usize]),
+    };
+    Soc::new(CHIP, memories)
+}
+
+/// Invariants `description-sorted` and `window-is-bytes` of the chip.
+#[test]
+fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+    let sorted = CHIP
+        .windows(2)
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+    assert!(sorted);
+    let soc = memory(&[]);
+    let memories = soc.state::<Memories>().unwrap();
+    let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
+    let sizes: Vec<usize> = CHIP.iter().map(|t| t.size as usize).collect();
+    assert_eq!(sizes, lengths);
 }
 
 /// The rows of the scope `scope`: each stops, resumes, and faults as the run at block cap 1 does.

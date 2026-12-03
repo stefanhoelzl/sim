@@ -649,8 +649,9 @@ fn a_flushed_translator_runs_other_code_at_the_same_addresses() {
     let mut second = core(&[0x2002, B_SELF], &[]);
     assert_eq!(run(&mut translator, &mut second, 2), RunEnd::BudgetSpent);
     assert_eq!((first.state.r[0], second.state.r[0]), (1, 2));
+    // Two flushes: the seam's, and the one at the second chip's code key.
     let stats = stats(&translator);
-    assert_eq!((stats.blocks, stats.flushes), (2, 1));
+    assert_eq!((stats.blocks, stats.flushes), (2, 2));
 }
 
 #[test]

@@ -51,17 +51,15 @@ fn check_first_form(first: usize) {
     let names = local_names();
     let isa = isa(COSTS[2], |_| Resolution::Execute);
     let mut seen = [0, 0];
-    for layout in [layout(), ram_only()] {
-        let mut out = BlockOut::new(layout);
-        for second in FORMS {
-            for word in [OUTSIDE, FIRST, LAST] {
-                // MOVS r0, #1, which writes no code; CMP r0, #0, which kills every flag.
-                let code = [FORMS[first], second, &[0x2001, 0x2800, B_SELF][..]].concat();
-                write(&isa, &code, word, &mut out);
-                let wrong = patched_wrongly(&mut out, &names, &mut seen);
-                assert_eq!(wrong, None, "{code:04x?} at {word:#x}");
-                assert!(out.finish().is_ok());
-            }
+    let mut out = BlockOut::new(layout());
+    for second in FORMS {
+        for word in [OUTSIDE, FIRST, LAST] {
+            // MOVS r0, #1, which writes no code; CMP r0, #0, which kills every flag.
+            let code = [FORMS[first], second, &[0x2001, 0x2800, B_SELF][..]].concat();
+            write(&isa, &code, word, &mut out);
+            let wrong = patched_wrongly(&mut out, &names, &mut seen);
+            assert_eq!(wrong, None, "{code:04x?} at {word:#x}");
+            assert!(out.finish().is_ok());
         }
     }
     assert!(seen.iter().all(|&n| n > 0), "{seen:?}");

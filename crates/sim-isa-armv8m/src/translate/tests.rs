@@ -245,14 +245,14 @@ fn check_cold_paths(encoding: &str) {
     }
 }
 
-/// The load multiple of the most words, `LDM.W r0, {r0-r12, pc}` (T2, §C2.4.76), writes the bound of cold paths, which
-/// no instance passes (each encoding's test).
+/// A load of the pc, `LDR.W pc, [r0]` (T3, §C2.4.78), writes the bound of cold paths, its unaligned load of the pc's,
+/// which no instance passes (each encoding's test).
 #[test]
-fn the_load_multiple_of_the_most_words_writes_the_bound_of_cold_paths() {
-    let Ok(ldm) = super::decode(0xE890, 0x9FFF) else {
-        panic!("LDM.W r0, {{r0-r12, pc}} decodes");
+fn a_load_of_the_pc_writes_the_bound_of_cold_paths() {
+    let Ok(ldr) = super::decode(0xF8D0, 0xF000) else {
+        panic!("LDR.W pc, [r0] decodes");
     };
-    assert_eq!(cold_paths(&ldm), super::COLDS_PER_INSTRUCTION);
+    assert_eq!(cold_paths(&ldr), super::COLDS_PER_INSTRUCTION);
 }
 
 /// Whether `needle` occurs in `code`.
@@ -396,22 +396,6 @@ fn across_the_instances_each_effect_happens() {
         }
     }
     assert_eq!(seen, [true; 5]);
-}
-
-/// With the RAM the only region, the emitter of each instance of `encoding` does what its effects say too: the
-/// accesses take the fast path, and a load outside the RAM goes to the slow path, there being no flash.
-fn check_effects_with_only_a_ram(encoding: &str) {
-    for (name, instance) in instances_of(encoding) {
-        let (said, (did, _)) = (
-            instance.effects(),
-            emit_at(&instance, Flags::ALL, 0, ram_only()),
-        );
-        assert_eq!(
-            (did.memory, did.writes_pc),
-            (said.memory, said.writes_pc),
-            "{name}"
-        );
-    }
 }
 
 /// The case of the instance at `name` in an IT block whatever else it does: IT, MOV without a shift (MOV T2 with

@@ -161,8 +161,13 @@ fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
     let last = 2 * 48;
     let expected = at_cap_1(&start, last);
     let mut translator = with_kept(1 << 20, 64).unwrap();
-    let pass = |translator: &mut Translator<Armv8m>| {
-        let mut core = start.clone();
+    // One chip for every pass: a clone takes a fresh code key, which flushes the cache.
+    let mut soc = Some(start.soc.clone());
+    let mut pass = |translator: &mut Translator<Armv8m>| {
+        let mut core = Core {
+            soc: soc.take().unwrap(),
+            ..start.clone()
+        };
         let before = compiled(translator);
         for deadline in 1..=last {
             let end = super::run(translator, &mut core, deadline);
@@ -173,6 +178,7 @@ fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
                 "at {deadline}"
             );
         }
+        soc = Some(core.soc);
         compiled(translator) - before
     };
     // The first pass: the 2 blocks and the 94 spans.

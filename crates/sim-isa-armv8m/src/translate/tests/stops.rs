@@ -11,7 +11,7 @@ use sim::{BlockCycles, Boundary, HostFlags};
 
 use super::{
     Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, Cycles1, Instance, PriorityBits, Translate,
-    code_only, instances, instances_of, layout, ram_only, undefined,
+    code_only, instances, instances_of, layout, undefined,
 };
 use crate::translate::decode;
 use crate::{CostClass, Resolution, Resolutions};
@@ -254,15 +254,13 @@ pub(super) fn check_no_jump_into_a_patch(encoding: &str) {
     let names = local_names();
     let isa = isa(COSTS[2], |_| Resolution::Execute);
     let mut seen = [0, 0];
-    for layout in [layout(), ram_only()] {
-        let mut out = BlockOut::new(layout);
-        for (name, instance) in samples(encoding) {
-            for (code, word) in programs(&instance) {
-                write(&isa, &code, word, &mut out);
-                let wrong = patched_wrongly(&mut out, &names, &mut seen);
-                assert_eq!(wrong, None, "{name} at {word:#x}");
-                assert!(out.finish().is_ok());
-            }
+    let mut out = BlockOut::new(layout());
+    for (name, instance) in samples(encoding) {
+        for (code, word) in programs(&instance) {
+            write(&isa, &code, word, &mut out);
+            let wrong = patched_wrongly(&mut out, &names, &mut seen);
+            assert_eq!(wrong, None, "{name} at {word:#x}");
+            assert!(out.finish().is_ok());
         }
     }
     assert!(seen[1] > 0, "{seen:?}");

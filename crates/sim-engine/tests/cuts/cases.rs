@@ -19,8 +19,8 @@ use std::borrow::Cow;
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
-use sim::time::{CycleAt, Cycles1};
+use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::__private::with_arena;
 use sim_engine::Translator;
@@ -31,7 +31,7 @@ use sim_model_cortex_m::unpredictable::m33;
 use sim_vectors::rng::Rng;
 
 pub(crate) const CODE: u32 = 0x0800_0000;
-const CODE_SIZE: u32 = 0x1000;
+pub(crate) const CODE_SIZE: u32 = 0x1000;
 pub(crate) const RAM: u32 = 0x2000_0000;
 const RAM_SIZE: u32 = 0x1000;
 /// A read-write region beside the RAM: its accesses take the slow path.
@@ -366,8 +366,59 @@ fn schedule(levels: &Levels, last: u64, rng: &mut Rng) -> Cuts {
     }
 }
 
+/// The memories: the code's flash, the RAM, and the extra region.
+#[derive(Clone, Debug, PartialEq)]
+struct Memories {
+    code: Flash,
+    ram: Ram,
+    extra: Ram,
+}
+
+/// The chip: the flash at [`CODE`], the RAM at [`RAM`], and the extra region at [`EXTRA`].
+const CHIP: &[Target<Memories>] = &[
+    Target {
+        base: CODE,
+        size: CODE_SIZE,
+        peek: Some(|m, offset, width| m.code.peek(offset, width)),
+        read: |m, access| m.code.read(access),
+        write: |m, access, value| m.code.write(access, value),
+    },
+    Target {
+        base: RAM,
+        size: RAM_SIZE,
+        peek: None,
+        read: |m, access| m.ram.read(access),
+        write: |m, access, value| m.ram.write(access, value),
+    },
+    Target {
+        base: EXTRA,
+        size: EXTRA_SIZE,
+        peek: None,
+        read: |m, access| m.extra.read(access),
+        write: |m, access, value| m.extra.write(access, value),
+    },
+];
+
+/// Invariants `description-sorted` and `window-is-bytes` of the chip.
+#[test]
+fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+    let sorted = CHIP
+        .windows(2)
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+    assert!(sorted);
+    let soc = memory(&[]);
+    let memories = soc.state::<Memories>().unwrap();
+    let lengths = [
+        memories.code.bytes().len(),
+        memories.ram.bytes().len(),
+        memories.extra.bytes().len(),
+    ];
+    let sizes: Vec<usize> = CHIP.iter().map(|t| t.size as usize).collect();
+    assert_eq!(sizes, lengths);
+}
+
 /// The memory: the code, the RAM and the extra region with a pattern of words.
-fn memory(code: &[u16]) -> AddressSpace {
+fn memory(code: &[u16]) -> Soc {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     let pattern = |base: u32, size: u32| -> Vec<u8> {
@@ -375,13 +426,12 @@ fn memory(code: &[u16]) -> AddressSpace {
             .flat_map(|i| (base + 4 * i).wrapping_mul(0x9E37_79B9).to_le_bytes())
             .collect()
     };
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, bytes)
-        .and_then(|b| b.region(RAM, Access::ReadWrite, pattern(RAM, RAM_SIZE)))
-        .and_then(|b| b.region(EXTRA, Access::ReadWrite, pattern(EXTRA, EXTRA_SIZE)))
-        .unwrap();
-    builder.build()
+    let memories = Memories {
+        code: Flash::new(bytes),
+        ram: Ram::new(pattern(RAM, RAM_SIZE)),
+        extra: Ram::new(pattern(EXTRA, EXTRA_SIZE)),
+    };
+    Soc::new(CHIP, memories)
 }
 
 /// The core of `case` at its code's start, in Thumb state, the SP in the middle of the RAM, the inactive one in its
@@ -409,7 +459,8 @@ pub(crate) fn core(case: &Case) -> Core<Armv8m> {
     Core {
         isa: with_block_cap(isa_with(case.dsp), cap).unwrap(),
         state,
-        address_space: memory(&case.code),
+        soc: memory(&case.code),
+        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
 }
@@ -492,8 +543,7 @@ pub(crate) fn difference(ours: &Core<Armv8m>, reference: &Core<Armv8m>) -> Optio
             reference.budget.now()
         ));
     }
-    (ours.address_space != reference.address_space)
-        .then(|| format!("at {:#x}: the memory differs", a.pc))
+    (ours.soc != reference.soc).then(|| format!("at {:#x}: the memory differs", a.pc))
 }
 
 /// Runs `core` on a fresh translator to each of `deadlines` after its now in turn, until one run ends otherwise than

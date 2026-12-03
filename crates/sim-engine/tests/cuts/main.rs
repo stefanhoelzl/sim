@@ -241,7 +241,7 @@ fn check_neighbor(name: &str, words: &[u16], prefix: &[u16], quiet: bool) {
     assert_eq!(stepped.state.pc, past, "{name}");
     let registers = |c: &sim::Core<Armv8m>| (c.state.r, c.state.sp, c.state.lr);
     assert_eq!(registers(&stepped), registers(&start), "{name}");
-    assert!(stepped.address_space == start.address_space, "{name}");
+    assert!(stepped.soc == start.soc, "{name}");
     let flags = |c: &sim::Core<Armv8m>| [c.state.n, c.state.z, c.state.c, c.state.v];
     let kept = flags(&stepped) == flags(&start);
     assert_eq!(kept, quiet, "{name}: flags {:?}", flags(&stepped));

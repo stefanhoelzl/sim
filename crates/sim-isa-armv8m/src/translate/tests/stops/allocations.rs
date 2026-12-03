@@ -3,7 +3,7 @@
 
 use sim_test_support::allocations;
 
-use super::super::{BlockKey, BlockOut, CODE, Instance, Translate, layout, ram_only};
+use super::super::{BlockKey, BlockOut, CODE, Instance, Translate, layout};
 use super::{OUTSIDE, halfwords, isa, samples, space};
 use crate::Resolution;
 use crate::translate::decode;
@@ -21,22 +21,20 @@ fn special([hw1, form]: [u16; 2]) -> impl Iterator<Item = (String, Instance)> {
 /// A fresh `BlockOut` writes 48 of each of `instances` without an allocation. (One whose instance ends the block writes it
 /// once.)
 fn check_no_allocation(instances: &[(String, Instance)]) {
-    for layout in [layout(), ram_only()] {
-        let isa = isa(|_| 1, |_| Resolution::Execute);
-        let mut out = BlockOut::new(layout);
-        for (name, instance) in instances {
-            let space = space(&halfwords(instance).repeat(48));
-            let key = BlockKey {
-                pc: CODE,
-                word: OUTSIDE,
-            };
-            let counted = allocations(|| {
-                out.clear();
-                let written = isa.translate(&space, key, &mut out);
-                assert!(written.is_ok() && out.finish().is_ok());
-            });
-            assert_eq!(counted, 0, "{name}");
-        }
+    let isa = isa(|_| 1, |_| Resolution::Execute);
+    let mut out = BlockOut::new(layout());
+    for (name, instance) in instances {
+        let mut space = space(&halfwords(instance).repeat(48));
+        let key = BlockKey {
+            pc: CODE,
+            word: OUTSIDE,
+        };
+        let counted = allocations(|| {
+            out.clear();
+            let written = isa.translate(&mut space, key, &mut out);
+            assert!(written.is_ok() && out.finish().is_ok());
+        });
+        assert_eq!(counted, 0, "{name}");
     }
 }
 

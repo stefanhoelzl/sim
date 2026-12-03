@@ -338,7 +338,6 @@ sim_test_support::test_each!(check; const ENCODINGS: &[&str] = [
 ]; [
     cold_paths = crate::translate::tests::check_cold_paths,
     effects = crate::translate::tests::check_effects,
-    effects_with_only_a_ram = crate::translate::tests::check_effects_with_only_a_ram,
     cases_in_an_it_block = crate::translate::tests::check_cases_in_an_it_block,
     no_flag_nothing_reads = crate::translate::tests::check_no_flag_nothing_reads,
     flag_words = crate::translate::tests::flag_words::check_flag_words,
