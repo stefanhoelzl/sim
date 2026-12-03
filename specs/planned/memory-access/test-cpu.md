@@ -1,13 +1,14 @@
 # Feature 8a: the cache's mapping and cheaper tests
 
 Status: built; agreed by the human (2026-12-03), with six fixes and seven [decisions](#decisions); the design read's
-findings are in [Changes after the design read](#changes-after-the-design-read). Milestone: [memory-access](README.md), before
-[feature 8](slow-path.md). It follows [code in RAM](code-in-ram.md), whose code key and cache list made these tests
+findings are in [Changes after the design read](#changes-after-the-design-read). Milestone:
+[memory-access](README.md), before [feature 8](slow-path.md). It follows [code in RAM](code-in-ram.md), whose code key and cache list made these tests
 dear. The code it cites is 60d576d39's; the rebase onto main d17d639ff changes none of it.
 
 ## Goal
-Every test is within the instruction limit of the [fast-tests](../fast-tests/README.md) milestone, checked once that is
-set, before the merge into `main` ([Decision 7](#decisions)). Done when the [tests](#tests-that-decide-done) hold and
+Every test is within the limit of the [fast-tests](../fast-tests/README.md) milestone, checked before the merge into
+`main`: 300 ms of CPU for its process under coverage, with 100 ms on a quiet host as the target ([Decision
+7](#decisions)). Done when the [tests](#tests-that-decide-done) hold and
 `./x gate` passes. As built, 129 of the 398 tests measured on both trees execute over 10 % more user instructions than
 at `main` 5e903148d, 237 before the fixes, and the six over 500 M are the fixed cases, the second quarter of the
 `rules::reads` tests, and four carry cuts. Not in it: adopting the cache across keys, which reverses [code in RAM,
@@ -176,15 +177,15 @@ The human's, 2026-12-03, the first five as the draft recommended:
    instructions than at `main` because of this milestone; this milestone's own tests are checked against fast-tests'
    instruction limit once it's set, before the merge into `main`. The CPU figures stay as evidence, with their load.
    Replaced by 7.
-7. **No 10 % goal (the human, 2026-12-03, on the built feature):** every test is judged by fast-tests' limit alone,
-   before the merge into `main`; the `rules::reads` tests are left to fast-tests' feature 5 and checked after it; the
-   three filler tests count as this milestone's own.
+7. **No 10 % goal (the human, 2026-12-03, on the built feature):** every test is judged by fast-tests' limit alone
+   (300 ms of CPU in the gate's parallel run, the human's, 2026-12-03, in place of an instruction limit, which misses
+   zeroed memory), before the merge into `main`; the `rules::reads` tests are left to fast-tests' feature 5 and checked
+   after it; the three filler tests count as this milestone's own.
 
 ## Changes by the author
 Accepted by the lead (2026-12-03), and confirmed by the diff read:
-- `iter` walks the list of filled slots, not the table:
-  reading 2 Mi slots took a test of `blocks()` to 215 ms, `main`'s 36.
-  The list has no slot twice, and `blocks()` sorts.
+- `iter` walks the list of filled slots, not the table: reading 2 Mi slots took a test of `blocks()` to
+  215 ms, `main`'s 36. The list has no slot twice, and `blocks()` sorts.
 - A probe decodes a slot once, and `BlockKey` encodes through a `u128`: without it the cut tests rose 11 to 16 %.
 - The span's length in the full-arena test is read from `blocks()`, since `code_range` includes the padding.
 
