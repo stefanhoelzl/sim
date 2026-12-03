@@ -1,6 +1,6 @@
 # Feature 7: the measurement of the path
 
-Status: draft, written while feature 6b is built ([process](../../process/README.md), principle 8); not agreed.
+Status: agreed by the human (2026-12-03), before its design read; drafted while 6b is built (principle 8).
 Milestone: [memory-access](README.md). Concept: [concept.md](concept.md#the-fast-path); the report's contents:
 [workloads.md](workloads.md#the-report). The code it cites is 21a8d89a9's. Feature 6b
 ([bench-peripherals.md](bench-peripherals.md)) adds what the runs need beyond it: the bench machine, its runner
@@ -76,7 +76,7 @@ a context word before the call, and a probe in `Soc::read` and `::write` records
 
 The probe writes `counts.tsv` at the window's end; nothing on the branch changes what the firmware observes. Its
 costs are never read; only the product's are. The branch is kept, unmerged and unpushed, and the report names its
-tip ([Question 4](#questions-for-the-human)). The profile runner fails on any flush (examples/profile.rs:15-16), so
+tip ([Question 4](#decisions)). The profile runner fails on any flush (examples/profile.rs:15-16), so
 no benchmark changes code inside its window; 5a's self-modifying firmware does, and the report counts it the same
 way, beside the benchmarks.
 
@@ -93,10 +93,10 @@ target on that benchmark.
 (its runner's hash keys them, reference.py:41-45), and `membench-code` and `membench-registers` have no entry, the
 first waiting for a quiet machine (5b's "Changes by the author", 4). The held competitors' runs aren't quiet
 either: their recorded busy time on other CPUs has a median of 136 % of one CPU and a 90th percentile of 276 %, the
-load average a median of 3.7 ([Question 1](#questions-for-the-human)). The ratios of 865aa8648's file, today's
+load average a median of 3.7 ([Question 1](#decisions)). The ratios of 865aa8648's file, today's
 translator against the same competitors, stay beside the new ones. Peak memory is the table's column, VmHWM, read
 today at the start trigger (core.py:138-139), before the window's translations and marks are touched
-([Question 2](#questions-for-the-human)).
+([Question 2](#decisions)).
 
 ### Probes
 A probe, an ELF that isolates one mechanism, runs only on the study branch, where the split leaves a cost unexplained:
@@ -163,8 +163,11 @@ The report's checks, each with its command in the report:
 ## What it deletes
 Nothing.
 
-## Questions for the human
-Each with the draft's recommendation.
+## Decisions
+The human's, 2026-12-03: the draft's recommendations 1 to 5 below, as written; and when the full rerun starts:
+the lead watches the machine and starts it once the CPUs have been less than 20 % busy for more than 30 minutes
+without a break (the 1-minute load average below 0.2 times the CPU count, 3.2 on this 16-thread machine, sampled each
+minute), with nothing of the repository's running.
 1. **What "quiet" is, and its check.** Recommended: the lead starts the run with nothing else of the repository's
    running, on mains power, with the machine key of the held entries (core.py:191-206); `quiet.py` then reads the
    figures `core.measure` records per run (core.py:103-167) and passes a run with at most 25 % of one CPU busy on
