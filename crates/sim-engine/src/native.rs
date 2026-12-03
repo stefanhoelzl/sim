@@ -565,22 +565,8 @@ mod tests {
     #[test]
     fn the_offsets_are_the_fields() {
         assert_eq!(usize::try_from(BUDGET), Ok(offset_of!(Context, budget)));
-        for k in 0..REGIONS {
-            let field = offset_of!(Context, regions) + 8 * k;
-            assert_eq!(usize::try_from(region(k)), Ok(field));
-        }
         for field in [offset_of!(Context, pc), offset_of!(Context, table)] {
             assert_eq!(usize::try_from(offset(field)), Ok(field));
-        }
-    }
-
-    /// Inside a stage, the code reaches each region's host address past the stage's bytes, still with an 8-bit
-    /// displacement: the regions come first in the context.
-    #[test]
-    fn a_region_s_offset_past_a_stage_takes_8_bits() {
-        for k in 0..REGIONS {
-            let staged = i32::from(region(k)) + sim::BlockOut::STAGE;
-            assert!(i8::try_from(staged).is_ok(), "{k}: {staged}");
         }
     }
 

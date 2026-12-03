@@ -1240,22 +1240,30 @@ mod tests {
         x64(|a| x64!(a ; lea rsp, [BYTE rsp + bytes]))
     }
 
-    /// `mov rdx, QWORD [rsp + at]`, an 8-bit displacement where it fits.
-    fn region_load(at: i32) -> Vec<u8> {
-        match i8::try_from(at) {
-            Ok(short) => x64(|a| x64!(a ; mov rdx, QWORD [BYTE rsp + short])),
-            Err(_) => x64(|a| x64!(a ; mov rdx, QWORD [rsp + at])),
+    /// The context each access of `code` passes in rdi, in order, as its offset from the stack pointer: `mov rdi, rsp`
+    /// (48 89 E7) is 0, `lea rdi, [rsp + at]` (48 8D 7C 24 and 8 bits, or 48 8D BC 24 and 32) is `at`.
+    fn contexts(code: &[u8]) -> Vec<i32> {
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at < code.len() {
+            let (context, len) = match code[at..] {
+                [0x48, 0x89, 0xE7, ..] => (Some(0), 3),
+                [0x48, 0x8D, 0x7C, 0x24, short, ..] => (Some(i32::from(short.cast_signed())), 5),
+                [0x48, 0x8D, 0xBC, 0x24, a, b, c, d, ..] => {
+                    (Some(i32::from_le_bytes([a, b, c, d])), 8)
+                }
+                _ => (None, 1),
+            };
+            found.extend(context);
+            at += len;
         }
+        found
     }
 
-    /// A read-write region whose host address the context holds at `host`.
-    fn region(host: i8) -> RegionLayout {
-        RegionLayout {
-            base: 0x2000_0000,
-            len: 0x100,
-            access: RegionAccess::ReadWrite,
-            host,
-        }
+    /// An access of a word, which shows the depth: with the layout's one saved register it passes the context at the
+    /// depth plus 16, its push and the 8 bytes that align the stack.
+    fn probe(out: &mut BlockOut) {
+        out.read(Width::W32, Align::Any, FaultExit { pc: 0, cycles: 0 });
     }
 
     /// The bytes of `out`'s block.
@@ -1263,30 +1271,8 @@ mod tests {
         out.finish().unwrap().collect()
     }
 
-    /// A stage is `lea rsp, [rsp - 64]` and its end `lea rsp, [rsp + 64]`; a region's host address between them is at
-    /// its offset plus the stage's bytes, after them at its offset, an 8-bit displacement up to 127, else 32 bits.
-    #[test]
-    fn a_region_s_load_inside_a_stage_reaches_past_it() {
-        for host in [8, 63, 64, 100] {
-            let mut out = BlockOut::new(layout());
-            let stage = out.stage();
-            out.load_region(HostReg::Rdx, &region(host));
-            out.unstage(stage);
-            out.load_region(HostReg::Rdx, &region(host));
-            let host = i32::from(host);
-            let expected = [
-                move_rsp(-64),
-                region_load(host + BlockOut::STAGE),
-                move_rsp(64),
-                region_load(host),
-            ]
-            .concat();
-            assert_eq!(code(&mut out), expected, "{host}");
-        }
-    }
-
-    /// A cold path is written at the depth of the code its label was made in, wherever it is written: its region load
-    /// past the stage it was made in, or at the offset outside one.
+    /// A cold path is written at the depth of the code its label was made in, wherever it is written: an access in it
+    /// passes the context past the stage it was made in, or at its offset outside one.
     #[test]
     fn a_cold_path_is_written_at_the_depth_its_label_was_made_at() {
         let mut out = BlockOut::new(layout());
@@ -1295,26 +1281,15 @@ mod tests {
         out.unstage(stage);
         let outside = out.cold_label();
         out.bind_cold(outside);
-        out.load_region(HostReg::Rdx, &region(8));
+        probe(&mut out);
         out.bind_cold(inside);
-        out.load_region(HostReg::Rdx, &region(8));
+        probe(&mut out);
         // A stage opened in a cold path made inside one is a second stage below it.
         let stage = out.stage();
-        out.load_region(HostReg::Rdx, &region(8));
+        probe(&mut out);
         out.unstage(stage);
-        out.load_region(HostReg::Rdx, &region(8));
-        let expected = [
-            move_rsp(-64),
-            move_rsp(64),
-            region_load(8),
-            region_load(72),
-            move_rsp(-64),
-            region_load(136),
-            move_rsp(64),
-            region_load(72),
-        ]
-        .concat();
-        assert_eq!(code(&mut out), expected);
+        probe(&mut out);
+        assert_eq!(contexts(&code(&mut out)), [16, 80, 144, 80]);
     }
 
     /// A slow call inside a stage drops the stage at its fault, before the give-back and the exit, and none outside
@@ -1349,7 +1324,7 @@ mod tests {
             if !staged {
                 out.unstage(stage);
             }
-            out.slow_load(Width::W32, Align::Natural, fault);
+            out.read(Width::W32, Align::Natural, fault);
             let code = code(&mut out);
             assert_eq!(count(&code, &rdi(context)), 1, "{context}: {code:02x?}");
             // The stage's own end, if closed, and the fault's drop of it.
@@ -1375,17 +1350,19 @@ mod tests {
         out.exit_indirect(HostReg::Rax, 2);
         out.exit_raise(Raise::Exception(0x300), 3);
         out.exit_raise(Raise::Target(HostReg::Rcx), 4);
-        out.load_region(HostReg::Rdx, &region(8));
+        probe(&mut out);
         out.unstage(stage);
         let code = code(&mut out);
-        // Four exits and the stage's end.
-        assert_eq!(count(&code, &move_rsp(64)), 5, "{code:02x?}");
+        // Four exits, the stage's end, and the probe's fault.
+        assert_eq!(count(&code, &move_rsp(64)), 6, "{code:02x?}");
+        // The access after the exits is still inside the stage.
+        assert_eq!(contexts(&code), [80], "{code:02x?}");
         let (table, pc) = (layout().table, layout().pc);
         let indirect = x64(|a| x64!(a ; cmp DWORD [rsp + rcx + table], eax));
         let raise = x64(|a| x64!(a ; mov DWORD [rsp + pc], 0x300));
         // The raise to rcx's target and the indirect exit's miss.
         let target = x64(|a| x64!(a ; mov DWORD [rsp + pc], eax));
-        for (exit, n) in [(indirect, 1), (raise, 1), (target, 2), (region_load(72), 1)] {
+        for (exit, n) in [(indirect, 1), (raise, 1), (target, 2)] {
             assert_eq!(count(&code, &exit), n, "{exit:02x?}: {code:02x?}");
         }
         // Each drop is followed by the exit's give-back, `add r15, back`: 9, 8, 7, 6 of the max of 10.
@@ -1417,14 +1394,14 @@ mod tests {
         let mut out = BlockOut::new(layout());
         let _stage = out.stage();
         out.clear();
-        out.load_region(HostReg::Rdx, &region(8));
-        assert_eq!(code(&mut out), region_load(8));
+        probe(&mut out);
+        assert_eq!(contexts(&code(&mut out)), [16]);
         let _stage = out.stage();
         let label = out.cold_label();
         out.bind_cold(label);
         let _finished = code(&mut out);
-        out.load_region(HostReg::Rdx, &region(8));
-        assert_eq!(code(&mut out), region_load(8));
+        probe(&mut out);
+        assert_eq!(contexts(&code(&mut out)), [16]);
     }
 
     /// A block that jumps to a label it never defines doesn't finish.

@@ -4,7 +4,7 @@
 use sim::BlockOut;
 
 use super::{
-    B_SELF, COSTS, FIRST, LAST, OUTSIDE, isa, layout, local_names, patched_wrongly, ram_only, write,
+    B_SELF, COSTS, FIRST, LAST, OUTSIDE, isa, layout, local_names, patched_wrongly, write,
 };
 use crate::Resolution;
 
