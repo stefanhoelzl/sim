@@ -37,6 +37,7 @@ systematic cases the gate runs the same way every time, `./x fuzz SECONDS` runs 
 | Flags at each cut | kept, overwritten |
 | DSP | present, absent |
 | Mode | Thread privileged, Thread unprivileged, Handler |
+| Cuts (the diff read; the human, 2026-12-03) | every cycle, every 2nd cycle, every 5th cycle, once at a cycle the hash picks |
 
   The neighbors come from a named list of straight-line encodings that don't access memory, write the pc, or change a
   register, so the word is reached and the registers keep their classes; a test runs each alone, inside and outside an
@@ -45,7 +46,7 @@ systematic cases the gate runs the same way every time, `./x fuzz SECONDS` runs 
   row's hash makes about half set flags (such as `CMP r0, #0`): a stop then resumes where a later instruction
   overwrites flags no one read, the case of stops.rs:307-320, which flag-free neighbors never reach (the spike; the
   human, 2026-12-03). A case runs both properties,
-  each translator `__private::with_arena(1 << 20)` (stops.rs:330): the run cut at every cycle up to the end of the
+  each translator `__private::with_arena(1 << 20)` (stops.rs:330): the run cut by its row's schedule up to the end of the
   word's block, then at the end deadline, ends as one run (`sliced`, :325); and the same cuts stop where the run at
   block cap 1 does, the flags overwritten at each cut where the column says, both runs going on to the end. The
   comparison and its report (`difference`, :302) stay. Encodings that can't stand where a row puts them (in an IT

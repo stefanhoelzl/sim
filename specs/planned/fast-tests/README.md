@@ -19,8 +19,9 @@ Done when:
 - the `sim` property tests are gone; the `sim-engine` property tests are systematic cases that cover every pair of
   levels of their dimensions, one test per encoding; `./x fuzz` runs random cases outside the gate, and a failure
   becomes a fixed case;
-- the gate kills a unit test at a hang bound of about 1 s and runs every unit test that took over 100 ms again
-  alone, where it fails above 100 ms; no unit test fails it;
+- a unit test uses at most 100 ms of CPU time in its own process, which the gate measures in its parallel run; a
+  test process is killed at 1 s of CPU, and nextest's wall-time bound only catches a test that blocks (the human,
+  2026-12-03: CPU time, since wall time follows the host's load); no unit test fails it;
 - the testing guidelines state the 100 ms rule, what makes a test a property test (its kind, never its time), and
   `./x fuzz`;
 - `./x gate` passes on the tip.
@@ -31,12 +32,14 @@ Done when:
 | 1 | [A counting allocator that keeps zeroed allocations lazy](counting-allocator.md) | done |
 | 1b | [A counting allocator that counts per thread](thread-counter.md): feature 1's per-process count flaked under load | done |
 | 2 | [The translator's UNPREDICTABLE verdict as a read-only seam](unpredictable-seam.md) for the `sim-vectors` rule tests | done |
-| 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | agreed |
-| 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: `sim-vectors`' covering design faster (feature 2's rule tests too), fixture tables, the vector files parsed once, large sweeps split | not started |
+| 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | built, in review |
+| 4 | [The tests of `sim-engine` and `sim-isa-armv8m` under 100 ms of CPU](fast-engine-tests.md): their helpers' costs and sweeps | in planning |
+| 5 | The tests of `sim-vectors` under 100 ms of CPU: the covering design faster (feature 2's rule tests too), fixture tables | not started |
+| 6 | The 100 ms CPU rule in the gate: a wrapper script of nextest kills a test process at 1 s of CPU and records its CPU time, the gate fails a unit test over 100 ms; testing.md states the rule | not started |
 
-Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Feature 3 builds on
-feature 2's seam; its `sim-engine` tests use `sim-vectors` only as a test dependency, so no normal dependency
-cycle arises. Feature 4 last, so that one change doesn't fail hundreds of tests.
+Feature 1 first: it removes most of the time. Feature 3 builds on feature 2's seam; its `sim-engine` tests use
+`sim-vectors` only as a test dependency, so no normal dependency cycle arises. Features 4 and 5 make the tests meet
+the rule, feature 6 switches it on, so that no change fails hundreds of tests.
 
 ## Measured
 The unit tests without a time limit (dev profile, nextest, 16 threads; compile, property, and benchmark tests left
@@ -54,6 +57,12 @@ After feature 1 the slowest are the four `conditions::each_condition_after_*_mat
 of `sim-engine` (2.1 to 6.2 s, 1120 translators each with 1 MiB arenas) and the `sim-vectors` generator tests (up to
 3.8 s): features 2 and 4. `./x gate` passed on 51e26cf00 at a load average below 6; at 18 to 35 it failed on the
 10 s limit in exactly those tests.
+
+CPU time per test at 901b9e790 (feature 1b), each test's own process measured by a nextest wrapper script, at a
+load average of 40 to 45: of 932 unit tests, 278 use over 100 ms of CPU, 43 over 500 ms, and 19 over 1 s, 113 s
+summed. By crate: 188 of the 226 ISA vector replays (`sim-isa-armv8m::isa`, 47 s, up to 1.2 s), 61 `sim-vectors` tests, 16
+`sim-engine` tests (the four `conditions` tests 1.9 to 3.4 s), 12 more of `sim-isa-armv8m`, one of `sim-engine`'s
+library.
 
 ## Decisions
 - The product's translation cache stays as it is, flushes included: in the product the system allocator's `calloc`
