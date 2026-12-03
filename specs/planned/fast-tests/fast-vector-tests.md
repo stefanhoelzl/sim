@@ -1,6 +1,6 @@
 # Feature 5: the tests of `sim-vectors` under 100 ms of CPU
 
-Status: in planning; the human's decisions of 2026-12-03 below. Milestone: [fast-tests](README.md).
+Status: agreed by the human (2026-12-03), the design read's twelve findings folded in; the spike first. Milestone: [fast-tests](README.md).
 
 ## Goal
 Every unit test of `sim-vectors` uses at most 100 ms of CPU in its own process, child processes included (the human),
@@ -39,6 +39,35 @@ target/ (cg.new.*.out, plan-times.tsv).
 - **`rules::reads`:** its windows reused between runs through `From<AddressSpace> for AddressSpaceBuilder` (feature
   4). **`items::tests::every_committed_word_of_format_a_classifies`:** reads only the instruction column through the
   parser's own field split. Feature 2's rules tests: `fields()` out of the draw loop, and the faster design.
+
+## After the design read (the human, 2026-12-03)
+- **Spike first:** the five shared fixes on the heaviest tests that stay (MLA's plan, the generator tests,
+  `generate::ruled` per class at about 135 ms today), measured; the windows' fix saves about 35 to 40 % of a
+  generator test (`next_u32` itself stays), not 85 %. The author reports before the rest, with a table in this note:
+  each test whose encoding changes, its old and new encoding, and the property kept (a shift field, the monitor,
+  triples, four registers, an aligned base, a greedy design); expected values from the rule's pattern or DDI0553,
+  never from a run. `the_committed_lines_of_each_kind_of_row_never_change` (0.27 s, ADD (register) T3 as the greedy
+  design's pin) is in the table.
+- **The design's order:** the dense counts scan in the order `missing.first()` gives today, (c1, l1, c2, l2), with a
+  cursor that only moves forward, so `greedy` builds the same rows.
+- **No draw changes:** the draw hash runs once at b419d3904 and once at the tip (not a unit test: about 5 s); both
+  values go into the report. The regeneration runs at both commits into two empty roots, `--jobs 8`, and the roots are
+  compared with `diff -r`. The two committed pins stay.
+- **The masks:** built from `rules::fields(pattern)` (a `Bits` per letter) once per rule in the static table, read
+  with a `Bits::extract` beside `deposit`; one source per pattern, and table.rs:792's pattern without a rule keeps
+  its path.
+- **`Plan::case`:** FNV-1a continued from the hash of the prefix `{identity}/` through an incremental `hash` in
+  rng.rs, the hashed bytes unchanged.
+- **The QEMU tests leave the unit tests** (the human): `qemu_reproduces_the_conformance_cases` and
+  `the_default_config_runs_qemu_from_path_with_bounded_waits` start a real QEMU (about 52 ms of CPU a start); the
+  conformance cases run in `./x vectors check` and `gen` before their vectors instead, and the adapter's own tests keep
+  their fake gdbstub.
+- **`rules::reads`:** one space reused through `From<AddressSpace>`, the bytes a run wrote zeroed after it, and the
+  three outcomes compared as they are recorded, not as three spaces.
+- **Lists by construction:** each per-class list is `test_each!`'s `const` form, with a test that it equals
+  `Class::all()`.
+- **Dead code:** without LDRD and STRD, `no_dual` and the `UndefInstr` arm of `reason` (generate/ruled.rs:108-157)
+  go. The items test reads the instruction column through a field split extracted from format/text.rs:221-223.
 
 ## Public API
 None: tests and `sim-vectors`' internals.
