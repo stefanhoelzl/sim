@@ -17,7 +17,7 @@ pub(crate) const FILL: u32 = CODE + 0x1000;
 const FILLER_BLOCK: u64 = 121;
 
 /// The filler: from [`FILL`] to the end of the code region, blocks of `MOVS r0, #k` (T1, §C2.4.119) and `B` to the
-/// next (T2, §C2.4.19, -2: the next halfword pair), then `B .`: more blocks than an arena of 1 MiB holds.
+/// next (T2, §C2.4.19, -2: the next halfword pair), then `B .`: more blocks than the smallest arena, 256 KiB, holds.
 pub(crate) fn filler() -> Core<Armv8m> {
     let blocks = (CODE + CODE_SIZE - FILL - 2) / 4;
     let movs = |k: u32| 0x2000 | u16::try_from(k % 256).unwrap();
@@ -50,11 +50,11 @@ pub(crate) fn fill(translator: &mut Translator<Armv8m>) -> Core<Armv8m> {
     filler
 }
 
-/// The filler fills an arena of 1 MiB: its blocks before the flush, the flush, and the one block after it; its r0 is
-/// that block's `MOVS`'s.
+/// The filler fills the smallest arena, 256 KiB: its blocks before the flush, the flush, and the one block after it; its
+/// r0 is that block's `MOVS`'s.
 #[test]
 fn the_filler_fills_the_smallest_arena_once() {
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(256 << 10).unwrap();
     let filler = fill(&mut translator);
     let stats = stats(&translator);
     let blocks = (filler.state.pc - FILL) / 4;

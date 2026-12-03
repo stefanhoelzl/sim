@@ -31,6 +31,7 @@ mod maps;
 mod one_code;
 mod stops;
 
+use core::hint::black_box;
 use core::num::NonZeroUsize;
 use core::ops::Range;
 use std::os::unix::fs::FileExt;
@@ -762,7 +763,7 @@ fn the_block_map_lists_each_cached_block_in_the_arena_s_order_with_its_bytes() {
 #[test]
 fn the_block_map_after_a_flush_lists_only_the_blocks_compiled_since() {
     let program = [0x2001, 0x2102, 0x2203, B_SELF];
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(256 << 10).unwrap();
     let mut first = core(&program, &[]);
     assert_eq!(run(&mut translator, &mut first, 4), RunEnd::BudgetSpent);
     let before = blocks(&translator);
@@ -820,20 +821,71 @@ fn resident(range: Range<usize>) -> usize {
     present * PAGE
 }
 
-/// A translator's translation cache is reserved zeroed (32 MiB for the default arena) and costs only the pages it uses:
-/// after a translator runs a small program, under 4 MiB of the pages it touches are in memory: its cache's, its
-/// arena's code, and its code's stack. A counting allocator that writes its zeroed allocations puts all 32 MiB of the
-/// cache there. The pages are the translator's own mappings, so the other tests of the process don't count.
+/// A translator's translation cache is an anonymous mapping (32 MiB for the default arena) and costs only the pages it
+/// uses: after a translator runs a small program, under 4 MiB of the pages it touches are in memory: its cache's, its
+/// arena's code, and its code's stack. A cache that writes its table puts all 32 MiB of it there. The pages are the
+/// translator's own mappings, so the other tests of the process don't count.
 #[test]
 fn a_translator_costs_only_the_pages_it_uses() {
     let mut core = core(&ADDS_LOOP, &[]);
     let mut translator = Translator::new().unwrap();
-    assert_eq!(run(&mut translator, &mut core, 1_000), RunEnd::BudgetSpent);
+    assert_eq!(cache_range(&translator).len(), 32 << 20);
+    let used = used_by_a_run(&mut translator, &mut core);
+    assert!(used < 4 << 20, "{used} bytes");
+}
+
+/// The bytes of the pages in memory of the mappings of `translator`: its cache's, its arena's code, and its code's
+/// stack.
+fn used_by(translator: &Translator<Armv8m>) -> usize {
+    resident(cache_range(translator))
+        + resident(code_range(translator))
+        + resident(code_stack(translator))
+}
+
+/// The bytes of the pages in memory of a translator's mappings ([`used_by`]) after it runs the small program of
+/// `core`.
+fn used_by_a_run(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>) -> usize {
+    assert_eq!(run(translator, core, 1_000), RunEnd::BudgetSpent);
     // Nine iterations of 121 cycles, as in the first test.
     assert_eq!(core.state.r[0], 9);
-    let cache = cache_range(&translator);
-    assert_eq!(cache.len(), 32 << 20);
-    let used =
-        resident(cache) + resident(code_range(&translator)) + resident(code_stack(&translator));
+    used_by(translator)
+}
+
+/// Each of eight translators made, run, and dropped one after another costs only the pages it uses, as the first does
+/// ([`a_translator_costs_only_the_pages_it_uses`]).
+#[test]
+fn each_translator_of_a_process_costs_only_the_pages_it_uses() {
+    let start = core(&ADDS_LOOP, &[]);
+    for nth in 1..=8 {
+        let mut core = start.clone();
+        let mut translator = Translator::new().unwrap();
+        let used = used_by_a_run(&mut translator, &mut core);
+        assert!(used < 4 << 20, "translator {nth}: {used} bytes");
+    }
+}
+
+/// A translator made where 40 MiB lie free in the heap costs only the pages it uses: glibc's `calloc` clears heap that
+/// was used before. The freed 24 MiB raise the size from which glibc maps an allocation; the two reservations of
+/// 20 MiB, below it, then come from the heap, side by side, and stay there when freed.
+#[test]
+fn a_translator_made_on_a_used_heap_costs_only_the_pages_it_uses() {
+    let mut core = core(&ADDS_LOOP, &[]);
+    let reserve = |mib: usize| black_box(Vec::<u8>::with_capacity(mib << 20));
+    drop(reserve(24));
+    drop([reserve(20), reserve(20)]);
+    let mut translator = Translator::new().unwrap();
+    let used = used_by_a_run(&mut translator, &mut core);
+    assert!(used < 4 << 20, "{used} bytes");
+}
+
+/// A flush writes no slot the translator didn't fill: a translator that runs the small program and is flushed costs
+/// only the pages it uses.
+#[test]
+fn a_flushed_translator_costs_only_the_pages_it_uses() {
+    let mut core = core(&ADDS_LOOP, &[]);
+    let mut translator = Translator::new().unwrap();
+    used_by_a_run(&mut translator, &mut core);
+    flush(&mut translator);
+    let used = used_by(&translator);
     assert!(used < 4 << 20, "{used} bytes");
 }

@@ -248,7 +248,8 @@ impl<I: Translate> Translator<I> {
     /// A translator with an empty arena of the default size, 64 MiB.
     ///
     /// # Errors
-    /// [`io::ErrorKind::Unsupported`] on a host without BMI2; the error of the mapping of the arena or of the code's stack.
+    /// [`io::ErrorKind::Unsupported`] on a host without BMI2; the error of the mapping of the arena, of the translation
+    /// cache's tables, or of the code's stack.
     pub fn new() -> io::Result<Self> {
         Self::with_arena(ARENA)
     }
@@ -263,7 +264,8 @@ impl<I: Translate> Translator<I> {
         __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
             .and_then(|()| Arena::new(bytes))
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
-            .map(|(arena, stack)| Self {
+            .and_then(|made| tables(bytes, kept).map(|tables| (made, tables)))
+            .map(|((arena, stack), (cache, kept))| Self {
                 stack,
                 code: None,
                 arena,
@@ -272,8 +274,8 @@ impl<I: Translate> Translator<I> {
                 resume: 0,
                 span: None,
                 out: None,
-                cache: TranslationCache::with_capacity(bytes / arena::ALIGN),
-                kept: TranslationCache::with_capacity(kept),
+                cache,
+                kept,
                 boundaries: Boundaries::with_capacity(bytes),
                 stats: Stats::default(),
                 isa: PhantomData,
@@ -704,6 +706,12 @@ impl<I: Translate> Translator<I> {
             Err(fault) => Some(RunEnd::Fault { pc, fault }),
         }
     }
+}
+
+/// The translation cache of an arena of `bytes`, and the table that keeps `kept` of the blocks stops compile.
+fn tables(bytes: usize, kept: usize) -> io::Result<(TranslationCache, TranslationCache<Span>)> {
+    TranslationCache::with_capacity(bytes / arena::ALIGN)
+        .and_then(|cache| TranslationCache::with_capacity(kept).map(|kept| (cache, kept)))
 }
 
 /// The host address of the miss stub of the stubs at the start of `arena`, where an empty entry of the indirect table

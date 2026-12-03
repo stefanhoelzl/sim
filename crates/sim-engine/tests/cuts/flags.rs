@@ -279,6 +279,12 @@ fn memory(code: &[u16]) -> Soc {
     Soc::new(CHIP, memories)
 }
 
+/// The windows of the chip that a program may write: the RAM and the region beside it.
+fn windows(soc: &Soc) -> Vec<(u32, &[u8])> {
+    let memories = soc.state::<Memories>().unwrap();
+    vec![(RAM, memories.ram.bytes()), (EXTRA, memories.extra.bytes())]
+}
+
 /// Invariants `description-sorted` and `window-is-bytes` of the chip.
 #[test]
 fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
@@ -304,7 +310,7 @@ fn check_form(form: usize) {
             continue;
         }
         let case = case(row, hash(&format!("flags {index}")));
-        let verdict = stops_and_resumes(&core(&case), case.code.len(), case.altered);
+        let verdict = stops_and_resumes(&core(&case), case.code.len(), case.altered, windows);
         assert_eq!(verdict, Ok(()), "row {index} {row:?}: {case:x?}");
     }
 }

@@ -365,29 +365,36 @@ fn written(effects: Effects) -> Flags {
 }
 
 /// The emitter of each instance of `encoding`, written outside an IT block with every flag live after it, does what its
-/// effects say: the flags it reads and writes, a memory access, a write of the pc, a write of ITSTATE.
+/// effects say: the flags it reads and writes, a memory access, a write of memory, which is one, and after which the block
+/// tests whether a store changed translated code (specs/planned/memory-access/code-in-ram.md), a write of the pc, a write
+/// of ITSTATE.
 fn check_effects(encoding: &str) {
     for (name, instance) in instances_of(encoding) {
         let (said, did) = (instance.effects(), emitted(&instance, Flags::ALL));
         assert_eq!(did.reads, said.reads, "{name}: the flags read");
         assert_eq!(did.writes.0, written(said), "{name}: the flags written");
         assert_eq!(did.memory, said.memory, "{name}: a memory access");
+        let writes = said.writes_memory;
+        assert_eq!(did.writes_memory, writes, "{name}: a write of memory");
+        let accesses = !writes || said.memory;
+        assert!(accesses, "{name}: a write that isn't an access");
         assert_eq!(did.writes_pc, said.writes_pc, "{name}: a write of the pc");
         assert_eq!(did.sets_itstate, said.sets_itstate, "{name}: ITSTATE");
     }
 }
 
 /// Across all instances each effect an emitter is checked against (each encoding's test) happens: a read and a write
-/// of the flags, a memory access, a write of the pc, a write of ITSTATE.
+/// of the flags, a memory access, a write of memory, a write of the pc, a write of ITSTATE.
 #[test]
 fn across_the_instances_each_effect_happens() {
-    let mut seen = [false; 5];
+    let mut seen = [false; 6];
     for instance in instances(1) {
         let said = instance.effects();
         let happened = [
             said.reads != Flags::NONE,
             written(said) != Flags::NONE,
             said.memory,
+            said.writes_memory,
             said.writes_pc,
             said.sets_itstate.is_some(),
         ];
@@ -395,7 +402,7 @@ fn across_the_instances_each_effect_happens() {
             *s |= h;
         }
     }
-    assert_eq!(seen, [true; 5]);
+    assert_eq!(seen, [true; 6]);
 }
 
 /// The case of the instance at `name` in an IT block whatever else it does: IT, MOV without a shift (MOV T2 with
@@ -900,30 +907,6 @@ fn a_base_or_an_index_in_a_state_word_computes_the_address_in_its_scratch() {
 fn a_load_from_the_stack_computes_its_address_in_eax() {
     let code = access_code(0x9801, 0);
     assert_access(&code, &[lea(RAX, SP, 4)], false, 4);
-}
-
-/// Every instance's emitter writes memory where its effects say it does: after such an instance the block tests
-/// whether a store changed translated code (specs/planned/memory-access/code-in-ram.md). Some instances write memory,
-/// and every one that does also accesses it.
-#[test]
-fn each_emitter_writes_memory_where_its_effects_say() {
-    let mut writers = 0;
-    let all = encodings(1).flat_map(|(encoding, decoded)| {
-        decoded.map(move |(w, instance)| (format!("{encoding} {w:#010x}"), instance))
-    });
-    for (name, instance) in all {
-        let (said, did) = (instance.effects(), emitted(&instance, Flags::ALL));
-        assert_eq!(
-            did.writes_memory, said.writes_memory,
-            "{name}: a write of memory"
-        );
-        assert!(
-            !said.writes_memory || said.memory,
-            "{name}: a write that isn't an access"
-        );
-        writers += usize::from(said.writes_memory);
-    }
-    assert!(writers > 0);
 }
 
 /// The test of the context's `changed` byte, `cmp BYTE [rsp + changed], 0` at the layout's offset at depth 0, follows a

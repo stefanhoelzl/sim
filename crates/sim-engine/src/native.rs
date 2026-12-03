@@ -264,7 +264,7 @@ pub(crate) struct CodeMemory {
 }
 
 /// Names the mapping or the file that an error is about, `mapping`.
-fn named(mapping: &'static str) -> impl FnOnce(io::Error) -> io::Error {
+pub(crate) fn named(mapping: &'static str) -> impl FnOnce(io::Error) -> io::Error {
     move |error| io::Error::new(error.kind(), format!("{mapping}: {error}"))
 }
 

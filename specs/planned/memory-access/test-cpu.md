@@ -1,16 +1,21 @@
-# Feature 8a: the tests under 100 ms
+# Feature 8a: the cache's mapping and cheaper tests
 
-Status: agreed by the human (2026-12-03), with six fixes and five [decisions](#decisions); the design read's findings
-are in [Changes after the design read](#changes-after-the-design-read). Milestone: [memory-access](README.md), before
+Status: built; agreed by the human (2026-12-03), with six fixes and seven [decisions](#decisions); the design read's
+findings are in [Changes after the design read](#changes-after-the-design-read). Milestone: [memory-access](README.md), before
 [feature 8](slow-path.md). It follows [code in RAM](code-in-ram.md), whose code key and cache list made these tests
 dear. The code it cites is 60d576d39's; the rebase onto main d17d639ff changes none of it.
 
 ## Goal
-A test of the milestone uses at most 100 ms of CPU, the rule of the [fast-tests](../fast-tests/README.md) milestone,
-or is over it on `main` 5e903148d too, where fast-tests fixes it. At f956157b2, 74 unit tests take over 100 ms against
-`main`'s 53, and 43 cut tests against 8 in the dev profile (minimum of 3 and 2 runs, 4 threads, on a loaded host).
-Done when the [tests](#tests-that-decide-done) hold and `./x gate` passes. Not in it: adopting the cache across keys,
-which reverses [code in RAM, Decision 2](code-in-ram.md#decisions).
+Every test is within the instruction limit of the [fast-tests](../fast-tests/README.md) milestone, checked once that is
+set, before the merge into `main` ([Decision 7](#decisions)). Done when the [tests](#tests-that-decide-done) hold and
+`./x gate` passes. As built, 129 of the 398 tests measured on both trees execute over 10 % more user instructions than
+at `main` 5e903148d, 237 before the fixes, and the six over 500 M are the fixed cases, the second quarter of the
+`rules::reads` tests, and four carry cuts. Not in it: adopting the cache across keys, which reverses [code in RAM,
+Decision 2](code-in-ram.md#decisions).
+
+The goal until then was at most 100 ms of CPU for a test; its figures stay as evidence, here and below. At f956157b2,
+74 unit tests take over 100 ms against `main`'s 53, and 43 cut tests against 8 in the dev profile (minimum of 3 and 2
+runs, 4 threads, on a loaded host).
 
 ## Public API
 No type changes: `Translator::new` already returns an `io::Result`, and a failed mapping is its error, never a panic.
@@ -78,8 +83,8 @@ Prototyped, tip to fix, interleaved at a load of 26: `a_carry_kept_across_smlabb
 
 Three cut tests over 100 ms at the tip in dev aren't on `main`'s list: `b_t1`, `b_t2`, and
 `sub_sp_minus_immediate_t2`. Under coverage, the prototype of (1) against `main`, interleaved, minimum of 9 at a load
-of 37: 92 and 145, 109 and 132, 86 and 124 ms. None is slower than `main`, so they need no fix; the list, on a quiet
-host, confirms it. The fixed cases take 692 and 576 ms (medians 775 and 756); splitting them stays fast-tests'.
+of 37: 92 and 145, 109 and 132, 86 and 124 ms. None is slower than `main`, so they need no fix. The fixed cases take
+692 and 576 ms (medians 775 and 756); splitting them stays fast-tests'.
 
 ### The full arena
 `a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact` (stops.rs:679) clones a core per filler, whose key
@@ -93,10 +98,13 @@ flushes: 511 flushes, none by a full arena. Two tests replace it:
   count of bytes: the prototype's are filler 136, and 7 936 bytes for the span and 1 792 for a filler.
 
 ## Tests that decide "done"
-- **The list:** every unit and cut test of the tip and of `main` 5e903148d, alone, one thread, under coverage, on a
-  quiet host: user plus system CPU of its process by fast-tests' wrapper, the limit 100 ms unscaled, minimum of 5. The
-  tip's list over 100 ms holds only tests of `main`'s list. A test of the tip within 10 % of the limit, or over it and
-  not on `main`'s list, runs interleaved on both trees. The report holds both lists.
+- **The list:** user instructions of a test's process, alone, in the dev build: `./x perf stat -e
+  instructions:u,task-clock -- <binary> --exact <test> -q`, before 8a (cfaf4ed0a), at the tip, and at `main`
+  5e903148d; the counts repeat to some 0.001 % under any load. The tests: the ones of [The test
+  fixes](#the-test-fixes), the `rules::reads` quarters, the dev cut tests, and the new ones, each split or successor
+  beside the `main` test it's compared with. The report holds each test's three counts, and those over 10 % of
+  `main`'s with the cause. Kernel work isn't counted and a `memset` may be few instructions, so (1)'s resident memory
+  tests stay the guard of the cache.
 - **(1)** Three tests in unit/main.rs beside `a_translator_costs_only_the_pages_it_uses`, through its `resident()` and
   its 4 MiB, in a process of their own:
   - eight translators made, run, and dropped in turn, each measured alive against before it;
@@ -151,7 +159,7 @@ Deleted: the test of (5), the assertion `flushes > 0` of (4), `Key::Parts`. Rewr
   ([Decision 5](#decisions)).
 
 ## Decisions
-The human's, 2026-12-03, each as the draft recommended:
+The human's, 2026-12-03, the first five as the draft recommended:
 1. **The slot tables are anonymous mappings** (option A). It replaces fast-tests' decision that the product's cache
    stays as it is because `calloc` keeps an unused table free, which isn't so from a process's third translator on.
 2. **programs.rs is in (6),** beside carry.rs and flags.rs, fast-tests' lead told: their runs' clones are in it, and
@@ -164,6 +172,21 @@ The human's, 2026-12-03, each as the draft recommended:
    zeroed allocations makes every table allocated zeroed cost its full size in the tests.", followed by "A large table
    reserved up front is an anonymous mapping, since `calloc` clears memory it reuses."; the author edits it with the
    code.
+6. **The goal (the human, 2026-12-03, in place of 100 ms of CPU):** no test of `main`'s executes over 10 % more user
+   instructions than at `main` because of this milestone; this milestone's own tests are checked against fast-tests'
+   instruction limit once it's set, before the merge into `main`. The CPU figures stay as evidence, with their load.
+   Replaced by 7.
+7. **No 10 % goal (the human, 2026-12-03, on the built feature):** every test is judged by fast-tests' limit alone,
+   before the merge into `main`; the `rules::reads` tests are left to fast-tests' feature 5 and checked after it; the
+   three filler tests count as this milestone's own.
+
+## Changes by the author
+Accepted by the lead (2026-12-03), and confirmed by the diff read:
+- `iter` walks the list of filled slots, not the table:
+  reading 2 Mi slots took a test of `blocks()` to 215 ms, `main`'s 36.
+  The list has no slot twice, and `blocks()` sorts.
+- A probe decodes a slot once, and `BlockKey` encodes through a `u128`: without it the cut tests rose 11 to 16 %.
+- The span's length in the full-arena test is read from `blocks()`, since `code_range` includes the padding.
 
 ## Changes after the design read
 The lead's, 2026-12-03, each rewriting the section it names:

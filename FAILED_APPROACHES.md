@@ -209,11 +209,13 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   (reactive-state phase 1b)
 - [tests] **A counting allocator without `alloc_zeroed`.** `allocation-counter` 0.8.1 implements only `alloc` and
   `dealloc`; the trait's default `alloc_zeroed` is `alloc` and a memset, so a test binary that linked it wrote every
-  translator's 32 MiB translation cache, which `calloc` keeps in untouched pages: about 8 200 page faults and 25 ms
-  per translator, bound by memory bandwidth, so parallel tests slowed each other. The test with 45 translators took
-  2.4 s alone, 369 047 minor faults, 91.6 % of its instructions in the memset; without the counting allocator 0.04 s
-  and 506 faults. A counting allocator passes `alloc_zeroed` and `realloc` through (`sim-test-support`). (fast-tests
-  feature 1)
+  translator's 32 MiB translation cache, which `calloc` kept in untouched pages in the runs measured: about 8 200 page
+  faults and 25 ms per translator, bound by memory bandwidth, so parallel tests slowed each other. The test with 45
+  translators took 2.4 s alone, 369 047 minor faults, 91.6 % of its instructions in the memset; without the counting
+  allocator 0.04 s and 506 faults. A counting allocator passes `alloc_zeroed` and `realloc` through
+  (`sim-test-support`). `calloc` keeps the pages untouched only where glibc maps the allocation or takes heap never
+  used: freed blocks raise its thresholds, and a process's third translator wrote its 32 MiB; the cache is an
+  anonymous mapping instead. (fast-tests feature 1; memory-access feature 8a)
 - [tests] **A counting allocator that counts per process.** `stats_alloc` 0.1.10 counts the process's allocations,
   so a test's measure saw libtest's main thread, which records the test's thread as running while the test already
   measures (libtest runs every test on a thread it spawns, under nextest too): `sim-engine::unit

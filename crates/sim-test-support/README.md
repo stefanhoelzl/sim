@@ -14,8 +14,8 @@ allocator counted per thread, which [`allocations`] reads.
 
 The allocator passes `alloc`, `dealloc`, `alloc_zeroed`, and `realloc` to the system allocator, and counts each
 `alloc`, `alloc_zeroed`, and `realloc` in a counter of the calling thread. A zeroed allocation stays a `calloc`, whose
-untouched pages cost nothing: a translator's translation cache, reserved zeroed, costs in a test only the pages it
-uses, as in the product; the `memory-stats` crate reads the resident memory that shows those pages.
+untouched pages cost nothing where the system allocator maps it or takes heap never used: a table allocated zeroed costs
+in a test what it costs in the product; the `memory-stats` crate reads the resident memory that shows its pages.
 
 ```text
  any allocation ──► the allocator: counts it in the thread's counter ──► System

@@ -6,11 +6,12 @@
 
 use core::ops::Range;
 
-use sim::RunEnd;
-use sim_engine::__private::with_arena;
+use sim::{Core, RunEnd};
+use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
+use sim_isa_armv8m::Armv8m;
 
-use crate::{B_SELF, core, isa, run};
+use crate::{B_SELF, Field, core, isa, run};
 
 /// The flag setters, each one instruction: CMP, CMN, ADDS (immediate and register, both operand orders), MOVS
 /// (immediate, with and without a carry), MOVS (register) with each shift, and MULS (DDI0553 rB.z §C2.4).
@@ -69,18 +70,19 @@ fn programs(setters: &[&[u16]], cond: u16) -> Vec<Vec<u16>> {
     all
 }
 
-/// The first difference of `code` with `values` and flags `flags` (N, Z, C, V) on `translator` from the run at block
-/// cap 1 on `reference`.
+/// A translator and the core it runs a program's runs on, whose chip keeps the key of its code over them.
+type Side = (Translator<Armv8m>, Core<Armv8m>);
+
+/// The first difference of `start`'s program `code` with `values` and flags `flags` (N, Z, C, V) on the first of the
+/// sides from the run at block cap 1 on the other, each side's core taking `start`'s state and budget: its ISA and
+/// clock are `start`'s, and no program changes its chip.
 fn difference(
-    (translator, reference): (
-        &mut Translator<sim_isa_armv8m::Armv8m>,
-        &mut Translator<sim_isa_armv8m::Armv8m>,
-    ),
-    code: &[u16],
+    [(translator, ours), (reference, theirs)]: &mut [Side; 2],
+    (start, code): (&Core<Armv8m>, &[u16]),
     values: (u32, u32),
     flags: u32,
 ) -> Option<String> {
-    let regs = [
+    let regs: [(Field, u32); 6] = [
         (access!(r[0]), values.0),
         (access!(r[1]), values.1),
         (access!(n), flags >> 3 & 1),
@@ -88,12 +90,17 @@ fn difference(
         (access!(c), flags >> 1 & 1),
         (access!(v), flags & 1),
     ];
-    let mut ours = core(code, &regs);
-    let mut theirs = ours.clone();
-    theirs.isa = isa(1);
-    let end = run(translator, &mut ours, 1000);
+    let mut state = start.state;
+    for (field, value) in regs {
+        *field(&mut state) = value;
+    }
+    (ours.state, ours.budget) = (state, start.budget);
+    (theirs.state, theirs.budget) = (state, start.budget);
+    let end = run(translator, ours, 1000);
     theirs.budget.set_deadline(ours.budget.now());
-    let expected = reference.run(&mut theirs);
+    let expected = reference.run(theirs);
+    let unchanged = ours.soc == start.soc && theirs.soc == start.soc;
+    assert!(unchanged, "{code:04x?} changes the memory");
     let same =
         (end, &ours.state, ours.budget.now()) == (expected, &theirs.state, theirs.budget.now());
     (!same || end != RunEnd::BudgetSpent).then(|| {
@@ -112,14 +119,21 @@ fn difference(
 fn check(class: Range<usize>, cond: u16) {
     let mut failures = Vec::new();
     for code in programs(&SETTERS[class], cond) {
-        let mut translator = with_arena(1 << 20).unwrap();
-        let mut reference = with_arena(1 << 20).unwrap();
+        let start = core(&code, &[]);
+        let mut sides = [start.isa.clone(), isa(1)].map(|isa| {
+            let core = Core {
+                isa,
+                ..start.clone()
+            };
+            (with_arena(1 << 20).unwrap(), core)
+        });
         for values in VALUES {
             for flags in [0b0010, 0b1101] {
-                let translators = (&mut translator, &mut reference);
-                failures.extend(difference(translators, &code, values, flags));
+                failures.extend(difference(&mut sides, (&start, &code), values, flags));
             }
         }
+        let flushes = sides.each_ref().map(|(t, _)| stats(t).flushes);
+        assert_eq!(flushes, [0; 2], "{code:04x?}");
     }
     assert!(
         failures.is_empty(),

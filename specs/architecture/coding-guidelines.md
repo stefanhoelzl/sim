@@ -158,7 +158,8 @@ Tests and coverage: see [testing](testing.md).
   test (`sim_test_support::allocations`), which fails on the first allocation in steady state. The counter is
   `sim-test-support`'s. It counts per thread, so another thread of the test process, such as the main thread of the
   test harness, doesn't count. It passes `alloc_zeroed` and `realloc` through to the system allocator: a counting
-  allocator that writes its zeroed allocations makes every table reserved up front cost its full size in the tests.
+  allocator that writes its zeroed allocations makes every table allocated zeroed cost its full size in the tests. A
+  large table reserved up front is an anonymous mapping, since `calloc` clears memory it reuses.
   The hot paths:
   - the translated code and the translator's run loop (`sim-engine`): chained blocks and the indirect table, the
     context reused; the test is `the_steady_state_allocates_nothing` in `crates/sim-engine/tests/unit/`.

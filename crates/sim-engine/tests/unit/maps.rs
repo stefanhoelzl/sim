@@ -83,7 +83,7 @@ fn the_code_stack_is_a_guard_below_2_mib_less_it_and_the_context_above() {
 fn a_flushed_block_s_address_runs_the_different_code_placed_there() {
     // MOVS r0, #1; MOVS r1, #2 and MOVS r0, #3; MOVS r1, #4 (T1, §C2.4.119), a cycle each, each with B ., in which the
     // deadline falls.
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(256 << 10).unwrap();
     let first = [0x2001, 0x2102, B_SELF];
     let mut core_one = core(&first, &[]);
     assert_eq!(run(&mut translator, &mut core_one, 3), RunEnd::BudgetSpent);

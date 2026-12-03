@@ -6,11 +6,14 @@ dev-only crate). Milestone: [fast-tests](README.md).
 ## Goal
 A translator reserves its translation cache up front: 2 Mi slots of 16 bytes, 32 MiB for the default 64 MiB arena
 (crates/sim-engine/src/cache.rs:41-49, crates/sim-engine/src/lib.rs:209-224), allocated by `vec![(0, 0, 0); slots]`,
-which Rust turns into `alloc_zeroed`. The system allocator's `calloc` hands out untouched zero pages, so in the product
-an unused table costs nothing. `allocation-counter` 0.8.1, the newest version, implements only `alloc` and `dealloc`
-of `GlobalAlloc`; the trait's default `alloc_zeroed` is `alloc` and a memset, its default `realloc` is `alloc`, a copy,
-and `dealloc`. In every test binary that links it, each translator writes all 32 MiB: about 8 200 page faults and
-25 ms, bound by memory bandwidth, so parallel tests slow each other.
+which Rust turns into `alloc_zeroed`. The system allocator's `calloc` hands out untouched zero pages where it maps the
+table or takes heap never used; a process's third translator got heap used before, and the whole table was written.
+Since [memory-access, feature 8a](../memory-access/test-cpu.md), the table is an anonymous mapping, untouched pages for
+every translator.
+`allocation-counter` 0.8.1, the newest version, implements only `alloc` and `dealloc` of `GlobalAlloc`; the trait's
+default `alloc_zeroed` is `alloc` and a memset, its default `realloc` is `alloc`, a copy, and `dealloc`. In every test
+binary that links it, each translator writes all 32 MiB: about 8 200 page faults and 25 ms, bound by memory bandwidth,
+so parallel tests slow each other.
 
 Measured at a522d3f8f: `msr_writes_each_special_register_by_privilege_and_mode` (45 translators) takes 2.4 s alone,
 369 047 minor faults, 91.6 % of its instructions in the memset under `__rust_alloc_zeroed` (callgrind); built without
@@ -72,8 +75,8 @@ None: test code and dev-only crates. `sim-test-alloc`'s `allocations` is a crate
   with one process per test: under a plain `cargo test`, another test that drops a translator lowers the resident
   memory and could let it pass. Superseded by feature 6: `./x check` runs plain `cargo test`, the counter counts
   per thread (feature 1b), and the RSS test reads the translation cache's own pages.
-- What stays: a flush still writes the whole table (`TranslationCache::clear`, cache.rs:99-101, from `flush`,
-  lib.rs:293-298), and `iter` (cache.rs:105, the profile's block map) reads every slot. Tests that flush keep that
-  cost; feature 4's measurement expects it (the milestone's decisions keep the product's cache as it is).
+- What stayed until memory-access: a flush wrote the whole table and `iter` read every slot. Since its features 5b
+  and 8a, both go over the filled slots alone ([test-cpu.md](../memory-access/test-cpu.md)), and 8a's mapping replaces
+  this milestone's decision to keep the product's cache as it is (the human, 2026-12-03).
 - `stats_alloc` 0.1.10 is from 2022 and unmaintained; it is about 300 lines with no dependencies, and `cargo deny`
   checks it like any other.

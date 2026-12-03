@@ -14,7 +14,7 @@ use core::cell::RefCell;
 use sim::memory::{AccessKind, Fault, FaultKind, Pieces, Soc, Width};
 use sim::time::{CycleAt, CycleCount, Cycles1, Instant};
 use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::__private::{blocks, stats, with_arena};
+use sim_engine::__private::{blocks, code_range, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_test_support::allocations;
@@ -67,6 +67,9 @@ fn memories(soc: &Soc) -> &Memories {
     soc.state::<Memories>().unwrap()
 }
 
+/// The bytes [`ran_with`] compares at once, so that it looks for bytes only in the lines that differ.
+const LINE: usize = 16;
+
 /// The chip `translator` ran last with the memory of `soc`, if it holds `soc`'s code: the RAM and the extra region
 /// written byte by byte, which no mark covers, so that its key stays; else a clone of `soc`.
 fn ran_with(translator: &Translator<Armv8m>, soc: &Soc) -> Soc {
@@ -89,18 +92,23 @@ fn ran_with(translator: &Translator<Armv8m>, soc: &Soc) -> Soc {
         return soc.clone();
     };
     let ours = memories(&ran);
-    let differ = |base: u32, ours: &[u8], theirs: &[u8]| {
-        (base..)
-            .zip(ours.iter().zip(theirs))
-            .filter(|(_, (a, b))| a != b)
-            .map(|(addr, (_, &byte))| (addr, byte))
-            .collect::<Vec<_>>()
-    };
-    let writes = [
-        differ(RAM, ours.ram.bytes(), theirs.ram.bytes()),
-        differ(EXTRA, ours.extra.bytes(), theirs.extra.bytes()),
+    let windows = [
+        (RAM, ours.ram.bytes(), theirs.ram.bytes()),
+        (EXTRA, ours.extra.bytes(), theirs.extra.bytes()),
     ];
-    for (addr, byte) in writes.into_iter().flatten() {
+    let writes: Vec<(u32, u8)> = windows
+        .into_iter()
+        .filter(|(_, ours, theirs)| ours != theirs)
+        .flat_map(|(base, ours, theirs)| {
+            let lines = ours.chunks(LINE).zip(theirs.chunks(LINE));
+            (base..).step_by(LINE).zip(lines)
+        })
+        .filter(|(_, (ours, theirs))| ours != theirs)
+        .flat_map(|(base, (ours, theirs))| (base..).zip(ours.iter().zip(theirs)))
+        .filter(|(_, (a, b))| a != b)
+        .map(|(addr, (_, &byte))| (addr, byte))
+        .collect();
+    for (addr, byte) in writes {
         let pieces = Pieces::split(addr, Width::W8);
         ran.write(pieces, u32::from(byte), Instant::from_ps(0))
             .unwrap();
@@ -112,8 +120,11 @@ fn ran_with(translator: &Translator<Armv8m>, soc: &Soc) -> Soc {
 /// ([`ran_with`]); the outcome's chip a clone.
 fn run_from(translator: &mut Translator<Armv8m>, start: &Core<Armv8m>, deadline: u64) -> Outcome {
     let mut core = Core {
+        isa: start.isa.clone(),
+        state: start.state,
         soc: ran_with(translator, &start.soc),
-        ..start.clone()
+        clock: start.clock,
+        budget: start.budget,
     };
     let end = run(translator, &mut core, deadline);
     let outcome = core.soc.clone();
@@ -514,7 +525,7 @@ fn a_stop_after_a_flush_is_exact() {
     // the first's places in the arena, in other sizes. ADDS r0, #1; ADDS r1, #1; B to the next; MOVS r2, #3; MOVS r3,
     // #4; B .
     let program = [0x3001, 0x3101, 0xE7FF, 0x2203, 0x2304, B_SELF];
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(256 << 10).unwrap();
     let mut first = core(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut first, 1000), RunEnd::BudgetSpent);
     crate::one_code::fill(&mut translator);
@@ -675,27 +686,69 @@ fn a_stop_past_stale_flags_compiles_its_span_once() {
     assert_eq!(stats(&translator).blocks, 2);
 }
 
-#[test]
-fn a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact() {
-    // A STMDB r0, {r0-r12, lr} (T1, §C2.4.223) and B to the next (T2) is some 2 KiB of code, the span's block more: the
-    // fillers and the kept span fill the smallest arena, 256 KiB, twice. After the fillers, the span's program.
-    let fillers = 256_usize;
-    let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers);
-    let span_at = CODE + u32::try_from(2 * program.len()).unwrap();
+/// `fillers` blocks of STMDB r0, {r0-r12, lr} (T1, §C2.4.223) and B to the next (T2), then the program of a long span: a
+/// core at the first block and one at the span's program.
+fn fillers_and_span(fillers: u32) -> (Core<Armv8m>, Core<Armv8m>) {
+    let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers as usize);
+    let span_at = CODE + 2 * u32::try_from(program.len()).unwrap();
     program.extend(long_span(FILLERS[0]));
     let start = core(&program, &[(access!(r[0]), RAM + 0x40)]);
-    let mut translator = with_arena(256 << 10).unwrap();
     let mut spanning = start.clone();
     spanning.state.pc = span_at;
+    (start, spanning)
+}
+
+/// Runs the `k`-th of the fillers of [`fillers_and_span`] on the chip `translator` ran last.
+fn run_filler(translator: &mut Translator<Armv8m>, start: &Core<Armv8m>, k: u32) {
+    let mut filling = start.clone();
+    filling.state.pc = CODE + 6 * k;
+    let (end, _) = run_from(translator, &filling, 25);
+    assert_eq!(end, RunEnd::BudgetSpent);
+}
+
+#[test]
+fn a_stop_past_stale_flags_is_exact_past_the_flush_of_a_full_arena() {
+    // The fillers fill the smallest arena, 256 KiB, once, on one chip of one key: the one flush is the full arena's, and
+    // the stop after it compiles its kept span again.
+    let fillers = 256;
+    let (start, spanning) = fillers_and_span(fillers);
     let expected = at_cap_1(&spanning, 40).pop().unwrap();
-    for k in 0..u32::try_from(fillers).unwrap() {
-        let mut filling = start.clone();
-        filling.state.pc = CODE + 6 * k;
-        assert_eq!(run(&mut translator, &mut filling, 25), RunEnd::BudgetSpent);
+    let mut translator = with_arena(256 << 10).unwrap();
+    for k in 0..fillers {
+        run_filler(&mut translator, &start, k);
         let ours = run_from(&mut translator, &spanning, 40);
         assert_eq!(difference(&ours, &expected), None, "after the filler {k}");
     }
-    assert!(stats(&translator).flushes > 0);
+    assert_eq!(stats(&translator).flushes, 1);
+}
+
+#[test]
+fn a_span_placed_in_a_full_arena_flushes_it_and_is_exact() {
+    let fillers = 256;
+    let (start, spanning) = fillers_and_span(fillers);
+    let expected = at_cap_1(&spanning, 40).pop().unwrap();
+    // The length of the span's code, the block a stop at 40 compiles past a run to 60.
+    let mut measured = with_arena(1 << 20).unwrap();
+    run_from(&mut measured, &spanning, 60);
+    let before = blocks(&measured).len();
+    run_from(&mut measured, &spanning, 40);
+    let compiled = blocks(&measured);
+    let [.., span] = &compiled[before..] else {
+        panic!("the stop compiled no span");
+    };
+    // The span's program on the smallest arena, then the fillers until its room is less than the span's code.
+    let arena = 256 << 10;
+    let mut translator = with_arena(arena).unwrap();
+    run_from(&mut translator, &spanning, 60);
+    let mut next = 0..fillers;
+    while arena - code_range(&translator).len() >= span.code.len() {
+        run_filler(&mut translator, &start, next.next().unwrap());
+    }
+    assert_eq!(stats(&translator).flushes, 0);
+    let ours = run_from(&mut translator, &spanning, 40);
+    assert_eq!(difference(&ours, &expected), None);
+    let left = blocks(&translator).len();
+    assert_eq!((stats(&translator).flushes, left), (1, 1));
 }
 
 #[test]

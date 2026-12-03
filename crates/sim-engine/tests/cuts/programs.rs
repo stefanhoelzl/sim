@@ -4,8 +4,10 @@
 
 use core::num::NonZeroUsize;
 
-use sim::time::{CycleAt, Cycles1};
+use sim::memory::{Pieces, Soc, Width};
+use sim::time::{CycleAt, Cycles1, Instant};
 use sim::{Core, RunEnd};
+use sim_engine::__private::stats;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
@@ -68,62 +70,102 @@ pub(crate) fn isa(cap: usize) -> Armv8m {
     with_block_cap(isa, NonZeroUsize::new(cap).unwrap()).unwrap()
 }
 
-/// A run of `start` to `deadline`.
-fn run(
-    translator: &mut Translator<Armv8m>,
-    start: &Core<Armv8m>,
-    deadline: u64,
-) -> (Core<Armv8m>, RunEnd) {
-    let mut core = start.clone();
-    core.budget.set_deadline(CycleAt::new(deadline));
-    let end = translator.run(&mut core);
-    (core, end)
+/// The base and the bytes of each window of a chip that a program may write.
+pub(crate) type Windows = fn(&Soc) -> Vec<(u32, &[u8])>;
+
+/// A translator and the core it runs every run on, whose chip keeps the key of its code over them: a clone of a start's
+/// chip would take a fresh key and flush the translator's blocks (specs/planned/memory-access/code-in-ram.md).
+struct Side {
+    translator: Translator<Armv8m>,
+    core: Core<Armv8m>,
+    windows: Windows,
 }
 
-/// Runs `start` on the first of the translators and `reference`, the same core at cap 1, on the other to `deadline`, and
-/// compares them.
+impl Side {
+    /// The side whose core is `start` with the ISA `isa`.
+    fn new(start: &Core<Armv8m>, isa: Armv8m, windows: Windows) -> Self {
+        Self {
+            translator: translator(),
+            core: Core {
+                isa,
+                ..start.clone()
+            },
+            windows,
+        }
+    }
+
+    /// Writes the bytes of the chip's windows that differ from `start`'s, byte by byte, which no mark covers, so that its
+    /// key stays; the chip's memory is then `start`'s.
+    fn write_back(&mut self, start: &Soc) {
+        let chip = &mut self.core.soc;
+        let writes: Vec<(u32, u8)> = (self.windows)(chip)
+            .into_iter()
+            .zip((self.windows)(start))
+            .filter(|((_, ours), (_, theirs))| ours != theirs)
+            .flat_map(|((base, ours), (_, theirs))| (base..).zip(ours.iter().zip(theirs)))
+            .filter(|(_, (a, b))| a != b)
+            .map(|(addr, (_, &byte))| (addr, byte))
+            .collect();
+        for (addr, byte) in writes {
+            let pieces = Pieces::split(addr, Width::W8);
+            chip.write(pieces, u32::from(byte), Instant::from_ps(0))
+                .unwrap();
+        }
+        assert!(chip == start, "the chip's memory is the start's");
+    }
+
+    /// A run of `start` to `deadline`, at this side's ISA and on its chip.
+    fn run(&mut self, start: &Core<Armv8m>, deadline: u64) -> RunEnd {
+        self.write_back(&start.soc);
+        self.core.state = start.state;
+        self.core.clock = start.clock;
+        self.core.budget = start.budget;
+        self.core.budget.set_deadline(CycleAt::new(deadline));
+        self.translator.run(&mut self.core)
+    }
+}
+
+/// Runs `start` on the first of the sides and, at cap 1, on the other to `deadline`, and compares their cores.
 fn compare(
-    [ours, theirs]: &mut [Translator<Armv8m>; 2],
-    [start, reference]: [&Core<Armv8m>; 2],
+    [ours, theirs]: &mut [Side; 2],
+    start: &Core<Armv8m>,
     deadline: u64,
-) -> Result<(Core<Armv8m>, RunEnd), String> {
-    let (core, end) = run(ours, start, deadline);
-    let (expected, expected_end) = run(theirs, reference, deadline);
+) -> Result<RunEnd, String> {
+    let end = ours.run(start, deadline);
+    let expected_end = theirs.run(start, deadline);
     if end != expected_end {
         return Err(format!(
             "to {deadline}: end {end:?}, at cap 1 {expected_end:?}"
         ));
     }
-    difference(&core, &expected).map_or(Ok((core, end)), |d| Err(format!("to {deadline}: {d}")))
+    difference(&ours.core, &theirs.core).map_or(Ok(end), |d| Err(format!("to {deadline}: {d}")))
 }
 
-/// Each stop of `start`, a program of `halfwords` halfwords at block cap 48, and each stop after a resume at each stop,
-/// the flags there as they were or the bits of `altered`, as the run at block cap 1 stops.
+/// Each stop of `start`, a program of `halfwords` halfwords at block cap 48 whose chip's writable windows are `windows`,
+/// and each stop after a resume at each stop, the flags there as they were or the bits of `altered`, as the run at
+/// block cap 1 stops; every run's blocks stay compiled for the next.
 pub(crate) fn stops_and_resumes(
     start: &Core<Armv8m>,
     halfwords: usize,
     altered: Option<u32>,
+    windows: Windows,
 ) -> Result<(), String> {
     // Each instruction costs a cycle, and so does each refill.
     let last = u64::try_from(halfwords).unwrap() + 2;
-    let mut translators = [translator(), translator()];
-    let at_cap_1 = |core: &Core<Armv8m>| Core {
-        isa: isa(1),
-        ..core.clone()
-    };
+    let mut sides = [start.isa.clone(), isa(1)].map(|isa| Side::new(start, isa, windows));
     for first in 0..=last {
-        let reference = at_cap_1(start);
-        let (mut stopped, end) = compare(&mut translators, [start, &reference], first)?;
-        if end != RunEnd::BudgetSpent {
+        if compare(&mut sides, start, first)? != RunEnd::BudgetSpent {
             break;
         }
+        let mut stopped = sides[0].core.clone();
         if let Some(flags) = altered {
             set_flags(&mut stopped.state, flags);
         }
-        let reference = at_cap_1(&stopped);
         for deadline in first + 1..=last {
-            compare(&mut translators, [&stopped, &reference], deadline)?;
+            compare(&mut sides, &stopped, deadline)?;
         }
     }
+    let flushes = sides.each_ref().map(|side| stats(&side.translator).flushes);
+    assert_eq!(flushes, [0; 2]);
     Ok(())
 }

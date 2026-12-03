@@ -72,8 +72,10 @@ summed. By crate: 188 of the 226 ISA vector replays (`sim-isa-armv8m::isa`, 47 s
 library.
 
 ## Decisions
-- The product's translation cache stays as it is, flushes included: in the product the system allocator's `calloc`
-  keeps an unused table free. Why: the cost is the tests' allocator, not the cache (the human, 2026-12-03).
+- The product's translation cache is in anonymous mappings, its flushes as they are
+  ([memory-access, feature 8a](../memory-access/test-cpu.md#decisions)). Why: the system allocator's `calloc` keeps an
+  unused table free only up to a process's third translator (the human, 2026-12-03, in place of the decision that the
+  cache stays as it is).
 - The gate runs every test, not only those of changed crates. Why: nearly every feature touches `sim`,
   `sim-engine`, or `sim-isa-armv8m`, whose tests reach everything, and the whole suite runs in about 17 s (the
   human, 2026-12-03).
