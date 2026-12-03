@@ -16,7 +16,7 @@ arrayvec.workspace = true
 
 [dev-dependencies]
 # The test that writing a block allocates nothing counts the allocations.
-allocation-counter.workspace = true
+sim-test-alloc.workspace = true
 # The unit tests and the ISA vectors run on the translator.
 sim-engine.workspace = true
 # It runs them as the Cortex-M33 resolves the UNPREDICTABLE cases.

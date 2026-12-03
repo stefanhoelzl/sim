@@ -1,6 +1,8 @@
 //! The room a `BlockOut` reserves is a block's of the cap of any instance: a fresh one writes it without an allocation
 //! (coding-guidelines.md, "Runtime hygiene").
 
+use sim_test_alloc::allocations;
+
 use super::super::{BlockKey, BlockOut, CODE, Instance, Translate, layout, ram_only};
 use super::{OUTSIDE, halfwords, isa, samples, space};
 use crate::Resolution;
@@ -33,12 +35,12 @@ fn a_block_of_the_cap_of_any_instance_allocates_nothing() {
                 pc: CODE,
                 word: OUTSIDE,
             };
-            let info = allocation_counter::measure(|| {
+            let counted = allocations(|| {
                 out.clear();
                 let written = isa.translate(&space, key, &mut out);
                 assert!(written.is_ok() && out.finish().is_ok());
             });
-            assert_eq!(info.count_total, 0, "{name}");
+            assert_eq!(counted, 0, "{name}");
         }
     }
 }

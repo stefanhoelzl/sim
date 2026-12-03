@@ -1,0 +1,13 @@
+[package]
+name = "sim-test-alloc"
+description = "The counting allocator of the allocation tests: stats_alloc's StatsAlloc over the system allocator, which passes zeroed allocations and reallocations through. Dev-only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+stats_alloc.workspace = true
+
+[lints]
+workspace = true

@@ -206,6 +206,13 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   `binary(compile)` (0 of 10). (reactive-state phase 2)
 - [tests] **An allocation test on a tight loop** needs about 5 ms of warm-up before its measured steady state.
   (reactive-state phase 1b)
+- [tests] **A counting allocator without `alloc_zeroed`.** `allocation-counter` 0.8.1 implements only `alloc` and
+  `dealloc`; the trait's default `alloc_zeroed` is `alloc` and a memset, so a test binary that linked it wrote every
+  translator's 32 MiB translation cache, which `calloc` keeps in untouched pages: about 8 200 page faults and 25 ms
+  per translator, bound by memory bandwidth, so parallel tests slowed each other. The test with 45 translators took
+  2.4 s alone, 369 047 minor faults, 91.6 % of its instructions in the memset; without the counting allocator 0.04 s
+  and 506 faults. A counting allocator passes `alloc_zeroed` and `realloc` through (`sim-test-alloc`, over
+  `stats_alloc`). (fast-tests feature 1)
 - [tests] **A whole-bus tap as the `Harness` access log** makes every deferred writer exact, so the batched path is
   never tested: the log is a routed test memory that records each access. (reactive-state phase 3)
 - [tests] **Per-slice `Machine::snapshot` comparisons** cost about 10 ms per snapshot in debug, too slow for a unit

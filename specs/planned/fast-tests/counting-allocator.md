@@ -1,6 +1,6 @@
 # Feature 1: a counting allocator that keeps zeroed allocations lazy
 
-Status: agreed by the human (2026-12-03); the design read's six findings folded in, its question decided by the human (one
+Status: done (51e26cf00, gate passed); agreed by the human (2026-12-03); the design read's six findings folded in, its question decided by the human (one
 dev-only crate). Milestone: [fast-tests](README.md).
 
 ## Goal

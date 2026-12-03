@@ -38,6 +38,7 @@ use sim_isa_armv8m::{
     Unpredictable,
 };
 use sim_model_cortex_m::unpredictable::m33;
+use sim_test_alloc::allocations;
 
 /// A field of the state, by its accessor.
 type Field = fn(&mut Armv8mState) -> &mut u32;
@@ -645,8 +646,32 @@ fn the_steady_state_allocates_nothing() {
     assert_eq!(run(&mut translator, &mut core, 10_000), RunEnd::BudgetSpent);
     core.budget.set_deadline(CycleAt::new(1_000_000));
     let mut end = None;
-    let info = allocation_counter::measure(|| end = Some(translator.run(&mut core)));
+    let counted = allocations(|| end = Some(translator.run(&mut core)));
     assert_eq!(end, Some(RunEnd::BudgetSpent));
     assert!(core.state.r[0] > 2_000, "{}", core.state.r[0]);
-    assert_eq!(info.count_total, 0);
+    assert_eq!(counted, 0);
+}
+
+/// The process's resident memory in bytes: the second field of `/proc/self/statm`, in pages of 4 KiB (the base page of
+/// x86-64, the translator's only host).
+fn resident() -> usize {
+    let statm = std::fs::read_to_string("/proc/self/statm").unwrap();
+    let pages: usize = statm.split_whitespace().nth(1).unwrap().parse().unwrap();
+    pages * 4096
+}
+
+/// A translator's translation cache is reserved zeroed (32 MiB for the default arena) and costs only the pages it uses:
+/// a translator that runs a small program leaves the resident memory under 4 MiB above where it was before
+/// `Translator::new()`, the core and its memory built before. A counting allocator that writes its zeroed allocations
+/// puts it about 32 MiB above. Sound with one process per test, as nextest runs them.
+#[test]
+fn a_translator_costs_only_the_pages_it_uses() {
+    let mut core = core(&ADDS_LOOP, &[]);
+    let before = resident();
+    let mut translator = Translator::new().unwrap();
+    assert_eq!(run(&mut translator, &mut core, 1_000), RunEnd::BudgetSpent);
+    // Nine iterations of 121 cycles, as in the first test.
+    assert_eq!(core.state.r[0], 9);
+    let grown = resident().saturating_sub(before);
+    assert!(grown < 4 << 20, "{grown} bytes");
 }

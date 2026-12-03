@@ -142,7 +142,10 @@ Tests and coverage: see [testing](testing.md).
 
 ## Runtime hygiene
 - No allocation on a hot path. The change that builds a hot path names it here and adds its counting-allocator
-  test (`allocation-counter`), which fails on the first allocation in steady state. The hot paths:
+  test (`sim_test_alloc::allocations`), which fails on the first allocation in steady state. The counter is
+  `stats_alloc`'s, which passes `alloc_zeroed` and `realloc` through to the system allocator: a counting
+  allocator that writes its zeroed allocations makes every table reserved up front cost its full size in the tests.
+  The hot paths:
   - the translated code and the translator's run loop (`sim-engine`): chained blocks and the indirect table, the
     context reused; the test is `the_steady_state_allocates_nothing` in `crates/sim-engine/tests/unit/`.
   - compiling a block once the translator is warm (`sim-engine`, `sim`, `sim-isa-armv8m`): one `BlockOut` reused, its

@@ -1,7 +1,7 @@
 //! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/vectors-and-speed/compile-buffers.md): once
 //! the translator is warm, neither compiling a block nor the rest of a run allocates: the slow-path calls and the
 //! address space's lookup behind them, a run that ends in a fault, and one that raises. Each is measured with
-//! `allocation_counter` as `the_steady_state_allocates_nothing` measures the chained run.
+//! `sim_test_alloc::allocations` as `the_steady_state_allocates_nothing` measures the chained run.
 
 use core::num::NonZeroUsize;
 
@@ -12,6 +12,7 @@ use sim_engine::__private::stats;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{Armv8m, Exception};
+use sim_test_alloc::allocations;
 
 use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, isa, run};
 
@@ -69,7 +70,7 @@ fn compiling_allocates_nothing_once_the_translator_is_warm() {
     assert_eq!((core.state.pc, stats(&translator).blocks), (CODE + 4, 1));
     core.budget.set_deadline(CycleAt::new(100_000));
     let mut end = None;
-    let info = allocation_counter::measure(|| end = Some(translator.run(&mut core)));
+    let counted = allocations(|| end = Some(translator.run(&mut core)));
     assert_eq!(end, Some(RunEnd::BudgetSpent));
     // The four blocks and `B .` compiled, each run.
     assert_eq!(stats(&translator).blocks, 5);
@@ -82,7 +83,7 @@ fn compiling_allocates_nothing_once_the_translator_is_warm() {
     assert_eq!(ran, (CODE + 216, 0xE7FF_2601, 0x100, 1));
     let stored = core.address_space.read(EXTRA + 4, Width::W32, Align::Any);
     assert_eq!(stored, Ok(0x100));
-    assert_eq!(info.count_total, 0);
+    assert_eq!(counted, 0);
 }
 
 #[test]
@@ -93,16 +94,16 @@ fn a_slow_path_load_and_store_allocate_nothing() {
     assert_eq!(run(&mut translator, &mut core, 10_000), RunEnd::BudgetSpent);
     core.budget.set_deadline(CycleAt::new(1_000_000));
     let mut end = None;
-    let info = allocation_counter::measure(|| end = Some(translator.run(&mut core)));
+    let counted = allocations(|| end = Some(translator.run(&mut core)));
     assert_eq!(end, Some(RunEnd::BudgetSpent));
     assert_eq!(core.state.r[4], 0x100);
-    assert_eq!(info.count_total, 0);
+    assert_eq!(counted, 0);
 }
 
-/// Runs `core` from `CODE` again, `times` times, each to `end`; the allocations counted.
-fn rerun(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>, end: RunEnd) -> u64 {
+/// Runs `core` from `CODE` again, 100 times, each to `end`; the allocations counted.
+fn rerun(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>, end: RunEnd) -> usize {
     let mut ends = Vec::with_capacity(100);
-    let info = allocation_counter::measure(|| {
+    let counted = allocations(|| {
         for _ in 0..100 {
             core.state.pc = CODE;
             core.state.exception = 0;
@@ -110,7 +111,7 @@ fn rerun(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>, end: RunE
         }
     });
     assert!(ends.iter().all(|&e| e == end), "{ends:?}");
-    info.count_total
+    counted
 }
 
 #[test]

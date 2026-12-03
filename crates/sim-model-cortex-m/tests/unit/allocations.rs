@@ -1,8 +1,9 @@
 //! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/vectors-and-speed/compile-buffers.md):
 //! once its blocks are compiled, a core's runs until an instant, its stops there, its halts at a breakpoint, and its
-//! resumes allocate nothing, measured with `allocation_counter`.
+//! resumes allocate nothing, measured with `sim_test_alloc::allocations`.
 
 use sim_model_cortex_m::StopReason;
+use sim_test_alloc::allocations;
 
 use crate::{BKPT, ENTRY, at, core};
 
@@ -19,7 +20,7 @@ fn runs_until_an_instant_halts_and_resumes_allocate_nothing() {
         assert_eq!(core.resume(ENTRY + 8), Ok(()));
     }
     let (mut halts, mut deadlines) = (0, 0);
-    let info = allocation_counter::measure(|| {
+    let counted = allocations(|| {
         for _ in 0..200 {
             core.run_until(at(core.cycles().get() + 10));
             if core.stop().is_some() {
@@ -32,5 +33,5 @@ fn runs_until_an_instant_halts_and_resumes_allocate_nothing() {
         }
     });
     assert!(halts > 0 && deadlines > 0, "{halts} {deadlines}");
-    assert_eq!(info.count_total, 0);
+    assert_eq!(counted, 0);
 }

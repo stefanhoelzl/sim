@@ -15,6 +15,7 @@ use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
+use sim_test_alloc::allocations;
 
 use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, RAM, isa, run};
 
@@ -458,7 +459,7 @@ fn stops_allocate_nothing() {
     let mut core = core(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut core, 400), RunEnd::BudgetSpent);
     let mut ends = Vec::with_capacity(2000);
-    let info = allocation_counter::measure(|| {
+    let counted = allocations(|| {
         for deadline in 400..2400 {
             core.budget.set_deadline(CycleAt::new(deadline));
             ends.push(translator.run(&mut core));
@@ -466,7 +467,7 @@ fn stops_allocate_nothing() {
     });
     assert!(ends.iter().all(|&e| e == RunEnd::BudgetSpent), "{ends:?}");
     assert!(core.budget.now().get() >= 2399);
-    assert_eq!(info.count_total, 0);
+    assert_eq!(counted, 0);
 }
 
 /// Blocks whose code has local labels and the references to them: SMLAD r0, r1, r2, r3 (T1, §C2.4.185), QDADD r0, r1, r2
@@ -497,12 +498,12 @@ fn compiling_a_block_with_local_labels_allocates_nothing() {
     assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
     core.budget.set_deadline(CycleAt::new(10_000));
     let mut end = None;
-    let info = allocation_counter::measure(|| end = Some(translator.run(&mut core)));
+    let counted = allocations(|| end = Some(translator.run(&mut core)));
     assert_eq!(
         (end, stats(&translator).blocks),
         (Some(RunEnd::BudgetSpent), 7)
     );
-    assert_eq!(info.count_total, 0);
+    assert_eq!(counted, 0);
 }
 
 #[test]
@@ -514,7 +515,7 @@ fn a_stop_past_stale_flags_allocates_nothing() {
         let mut core = core(&program, &[]);
         assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
         let mut ends = Vec::with_capacity(100);
-        let info = allocation_counter::measure(|| {
+        let counted = allocations(|| {
             for deadline in 121..170 {
                 core.budget.set_deadline(CycleAt::new(deadline));
                 ends.push(translator.run(&mut core));
@@ -522,7 +523,7 @@ fn a_stop_past_stale_flags_allocates_nothing() {
         });
         assert!(ends.iter().all(|&e| e == RunEnd::BudgetSpent), "{ends:?}");
         assert_eq!(core.budget.now(), CycleAt::new(169));
-        assert_eq!(info.count_total, 0, "{filler:x?}");
+        assert_eq!(counted, 0, "{filler:x?}");
     }
 }
 

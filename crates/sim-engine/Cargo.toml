@@ -18,7 +18,7 @@ sim-isa-armv8m.workspace = true
 # The Cortex-M33 resolutions of the UNPREDICTABLE cases, which the tests run with.
 sim-model-cortex-m.workspace = true
 proptest.workspace = true
-allocation-counter.workspace = true
+sim-test-alloc.workspace = true
 
 [lints]
 workspace = true

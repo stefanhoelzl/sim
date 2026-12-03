@@ -23,7 +23,7 @@ sim-model-cortex-m = { path = ".", features = ["testing"] }
 # The end-to-end test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
 # The test that a run allocates nothing counts the allocations.
-allocation-counter.workspace = true
+sim-test-alloc.workspace = true
 
 # The runner of `./x bench-reference` (tools/bench/) on the CPU-only machine.
 [[example]]

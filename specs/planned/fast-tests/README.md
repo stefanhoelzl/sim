@@ -27,7 +27,7 @@ Done when:
 ## Features
 | # | Feature | Status |
 |---|---|---|
-| 1 | [A counting allocator that keeps zeroed allocations lazy](counting-allocator.md) | agreed, building |
+| 1 | [A counting allocator that keeps zeroed allocations lazy](counting-allocator.md) | done |
 | 2 | Read-only seams of `sim-isa-armv8m` for the `sim-vectors` rule tests: an encoding's UNPREDICTABLE case at an IT position, and the registers its emitted code reads | not started |
 | 3 | Property tests: the `sim` ones deleted; the `sim-engine` ones as systematic cases, the pair design in a small crate of its own that `sim-vectors` uses too; an exploration command outside the gate | not started |
 | 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: fixture tables for `sim-vectors`, the vector files parsed once, large sweeps split | not started |
@@ -35,6 +35,23 @@ Done when:
 Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Feature 3 needs 2 (no
 dependency cycle once `sim-vectors` drops `sim-engine`). Feature 4 last, so that one change doesn't fail hundreds of
 tests.
+
+## Measured
+The unit tests without a time limit (dev profile, nextest, 16 threads; compile, property, and benchmark tests left
+out), the host's load average 5 to 16 from other sessions:
+
+| | a522d3f8f | Feature 1 (51e26cf00) |
+|---|---|---|
+| Unit tests | 916 | 920 |
+| Over 100 ms | 417 | 307 |
+| Over 500 ms | 177 | 139 |
+| Over 2 s | 31 | 8 |
+| Summed | 321 s | 201 s |
+
+After feature 1 the slowest are the four `conditions::each_condition_after_*_matches_the_run_at_block_cap_1` tests
+of `sim-engine` (2.1 to 6.2 s, 1120 translators each with 1 MiB arenas) and the `sim-vectors` generator tests (up to
+3.8 s): features 2 and 4. `./x gate` passed on 51e26cf00 at a load average below 6; at 18 to 35 it failed on the
+10 s limit in exactly those tests.
 
 ## Decisions
 - The product's translation cache stays as it is, flushes included: in the product the system allocator's `calloc`
