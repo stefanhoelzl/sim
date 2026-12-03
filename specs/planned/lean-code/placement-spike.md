@@ -1,6 +1,6 @@
 # Feature 7: spike, block placement measured
 
-Status: draft, the design read's nine findings folded in; two questions wait for the human. Milestone:
+Status: agreed by the human (2026-12-03), the design read's nine findings folded in, its questions decided. Milestone:
 [lean-code](README.md). A spike: throwaway code on study branches, a report, no product change; the human decides from it
 what is built (2026-12-03: a spike first, a variant kept only without a loss beyond the A/A).
 
@@ -21,7 +21,7 @@ any block, and the model is run again if feature 5 lands before the decision), e
 3. **Aligned where it saves a line:** a block moves to the next 64-byte line only where its hot code (from its start to its
    first cold path, the offset `BlockOut` records at the first `bind_cold`, block.rs:646) then touches fewer lines. It
    still depends on earlier lengths: it tests whether fewer padding bytes keep most of 2's gain.
-4. **Cold paths apart, 64-byte hot code** (question 2): the cold paths that rarely run (`Partial`, `Unchained`, `Miss`,
+4. **Cold paths apart, 64-byte hot code** (decision 2): the cold paths that rarely run (`Partial`, `Unchained`, `Miss`,
    `Fault`, the slow calls, `UnalignedPcLoad`) go to a second area growing down from the arena's top; the flash read of
    `Cold::Load` stays beside the hot code, since it runs on every load from the flash. The block is assembled as one
    buffer as today and split at `finish`: the cross-area jumps and `lea`s are written as rel32 fixups the engine patches
@@ -41,7 +41,7 @@ self-checks and guest cycles equal today's; for 4 also the stop patch's rule (tr
   `SIM_SHIFT`): a result that holds across the shifts has removed the luck. A benchmark loses in the model only if (a)
   its misses exceed the worst of today's four shifts, and (b) the extra misses times 1.72 cycles (the fitted weight of
   spikes/budget/estimate/) exceed that benchmark's cycle A/A in spikes/lean-code/cycles.txt. A variant with a model loss
-  doesn't go on, but for 2 (question 1).
+  doesn't go on, but for 2 (decision 1).
 - **Cycles,** for the variants that go on: all 20 as feature 1's (5 rounds, the minimum, today twice for the A/A; no wait
   for the machine's load), with the hardware's L1-I and op-cache misses. A loss is a change past that benchmark's |A/A| in
   the same run; a flagged benchmark is rerun alone with 10 rounds.
@@ -51,9 +51,9 @@ self-checks and guest cycles equal today's; for 4 also the stop patch's rule (tr
 spikes/placement.md: per variant and benchmark the modeled misses (at each shift), the cycles where measured, the arena
 bytes, the code each needs, and whether it loses anywhere. The human decides from it what is built.
 
-## Questions for the human
+## Decisions (the human, 2026-12-03)
 1. Variant 2 goes to cycles whatever the model says: its only model rises are on 36 and 765 misses, and the decision's
-   rule is a cycle rule. Proposal: yes.
+   rule is a cycle rule: yes.
 2. Variant 4 changes `BlockOut`'s crate interface (fixups across areas) and `Translate`'s safety text ("they lie in the
-   block's code"); built only as a study variant here, a design note if kept. Proposal: measure it, after the count of
-   executed cold paths.
+   block's code"); built only as a study variant here, a design note if kept: measured, after the count of executed cold
+   paths.
