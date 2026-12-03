@@ -1,9 +1,8 @@
 # Milestone: a leaner compiler
 
-Status: features 1 and 2 built on `main` d17d639ff; feature 2 misses its own bar (6.84 % for 7 %), and the wall-time
-measurement and the human's approval of the merge are open. The features were first built and read on
-[memory-access](../memory-access/README.md)'s branch (local branch `lean-compiler-on-memory-access`); the human had them
-moved onto `main` (2026-12-03), since they need nothing of it. The milestone read ran after the notes, before any code.
+Status: done, merged into main (the human, 2026-12-03); feature 2 at 6.84 % of the base for a bar of 7 %. The features
+were first built and read on [memory-access](../memory-access/README.md)'s branch; the human had them moved onto `main`,
+since they need nothing of it. The milestone read ran after the notes, before any code.
 The human decides each design note's public API and architecture choices.
 
 ## Goal
@@ -34,8 +33,8 @@ branch, at 5de55440d:
 ## Features
 | # | Feature | Status |
 |---|---|---|
-| 1 | [The places of the flags as bytes](flag-places.md) | built, diff read done |
-| 2 | [Leaner block formation](block-formation.md), built beside feature 1, squashed and measured after it | built, diff read done |
+| 1 | [The places of the flags as bytes](flag-places.md) | done |
+| 2 | [Leaner block formation](block-formation.md), built beside feature 1, squashed and measured after it | done |
 
 ## The measurement
 The compile instructions are callgrind's in `Translator::block` and what it calls: the cache's lookup, the translation,
@@ -86,3 +85,8 @@ two code-in-RAM firmwares not compared, since their runs write no map.
 Diff read of feature 1: two text findings, fixed; of feature 2: the gate, no finding on the code; of the port to `main`:
 none on the code, twelve on these docs, fixed. The mutation run had nothing to mutate: no mutant group holds the ISA
 crate.
+
+Wall time, for information, on a quiet machine (load 1.8 to 2.0; six rounds, the base beside a copy of itself and the tip,
+the order turned each round; timers in the code): compiling takes 8.13 ms of a cold run's 32.06 ms over the 20 benchmarks
+(25.4 %), against 8.54 ms of 32.27 ms and 8.83 ms of 32.63 ms of the two equal bases. That is 4.8 % and 8.0 % less, with an
+A/A of 3.5 %; a cold run as a whole is within its A/A.
