@@ -1,8 +1,8 @@
 # Feature 5b: code in RAM
 
-Status: agreed by the human; the design read's ten findings folded in, accepted by the lead (2026-12-03).
-Milestone: [memory-access](README.md). Concept: [concept.md](concept.md), whose sections "Executable memory", "The
-helper", and "Code that changes" this note builds without repeating them. It builds on feature 4's helper
+Status: built (741e5e2e3); agreed by the human; the design read's ten findings folded in, accepted by the lead
+(2026-12-03). Milestone: [memory-access](README.md). Concept: [concept.md](concept.md), whose sections "Executable
+memory", "The helper", and "Code that changes" this note builds without repeating them. It builds on feature 4's helper
 ([helper.md](helper.md), built in a8f587371) and runs feature 5a's firmware
 ([code-in-ram-firmware.md](code-in-ram-firmware.md), built in e94386c48). The code it cites is f8faf8e14's.
 
