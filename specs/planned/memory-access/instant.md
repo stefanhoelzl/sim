@@ -1,6 +1,6 @@
 # Feature 9: the instant of an access
 
-Status: planning; the human decided its contents (2026-12-03), [one question](#question-for-the-human) is open.
+Status: agreed by the human (2026-12-03; [Decisions](#decisions)); for the design read.
 Milestone: [memory-access](README.md). It builds on feature 8's helper ([slow-path.md](slow-path.md)). The code it cites
 is 643969e59, whose code is 142c3b848's, the base of the study's numbers.
 
@@ -108,9 +108,9 @@ Commits in the author's worktree, which the lead squashes: the extremes test, on
 B2; W with its docs; `split.py`, concept.md, `bench/numbers.toml`. Each from B1 on is measured on the four benchmarks.
 
 ## Risks
-- The context is 8 bytes smaller, so the indirect table moves from offset 96 to 88 (measured): its 16-byte entries no
-  longer start at multiples of 16, and every fourth crosses a cache line. Callgrind's counts don't see it
-  ([the question](#question-for-the-human)).
+- The context is 8 bytes smaller, so the indirect table moves from offset 96 to 88 (measured): its 16-byte entries
+  would no longer start at multiples of 16, and every fourth would cross a cache line, which callgrind's counts don't
+  see: `Entry` is `#[repr(C, align(16))]` ([Decisions](#decisions)).
 - Offsets past `end` drop by 8: no displacement of the code changes its length (`generated` is equal in the study).
 - Fat LTO may allot registers otherwise than in the study: the targets per step show it.
 
@@ -121,11 +121,11 @@ B2; W with its docs; `split.py`, concept.md, `bench/numbers.toml`. Each from B1 
 `Context.cycle` and `Context.start`; the helper's store of the budget; `instant`'s saturating sum and its comment on a
 negative difference; the word's zero-extension in the helper.
 
-## Question for the human
-1. May `Entry` be `#[repr(C, align(16))]`, so that the table stays at offset 96? Recommended: yes. It costs 8 bytes of
-   padding and no instruction, and no entry crosses a cache line, as today. Without it the note stands, and
-   `./x bench-reference` would have to show that the table's move costs nothing.
-
 ## Decisions
 - B1, B2, and W; not B3, B4; no lazy instant here (the human, 2026-12-03). Why: 6.0 host instructions an access without
   anything new in `sim::time`; a lazy instant belongs where a target asks for it, feature 10.
+- The lost net is accepted (the human, 2026-12-03): a cycle before the run's entry would give a plausible earlier
+  instant; the argument and the tests are the check. No run-time check and no debug assertion, which the coding
+  guidelines rule out for the product's own invariants.
+- `Entry` is `#[repr(C, align(16))]` (the lead, 2026-12-03): the table stays at offset 96 for 8 bytes of padding and no
+  instruction.
