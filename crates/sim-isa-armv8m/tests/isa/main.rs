@@ -1,8 +1,13 @@
 //! The ISA vector runner (specs/architecture/testing.md "ISA tests: an instruction set and a core"): every stored
 //! vector of `tests/vectors/thumb/` (format: tests/vectors/README.md) runs one instruction and gives its stored
-//! outcome. One test per file on the translator, each instruction a block of its own; the files this feature doesn't
-//! run are listed with their reasons, and a test checks that every file of the directory is run or skipped. Each
-//! described instruction has vectors, but those listed without. Unit tests, counted for coverage.
+//! outcome. One test per file and encoding on the translator (a file of format 2: per file), each instruction a block
+//! of its own; each test has vectors, and each vector of format A decodes to its file's instruction and the test's
+//! encoding. The files this feature doesn't run are listed with their reasons, and tests check that every file of the
+//! directory is run or skipped and that every encoding of a file has its test. Unit tests, counted for coverage.
+//!
+//! A test's vectors share one memory: after a run, the bytes the vector's blocks, instruction, and outcome named are
+//! zero again before the next vector's are written, which costs a vector its bytes rather than the 4 MiB of the RAM;
+//! and one translator, flushed before each vector, so that no block of the last vector runs in its place.
 //!
 //! The memory is the oracles' (crates/sim-vectors/src/oracle.rs `layout`): RAM `0x1000_0000..0x1040_0000`, all zero
 //! but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs only
@@ -17,7 +22,7 @@
 )]
 
 use core::num::NonZeroUsize;
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -57,243 +62,265 @@ const SKIPPED: [(&str, &str); 14] = [
 ];
 const FPU: &str = "the FPU comes with its own feature; without it, these instructions raise NOCP";
 
-/// The files this feature runs, [`RUN`], each with a test of its own that runs its vectors: a file per described
-/// instruction and the undefined words (format A), and the NOCP vectors of an FPU-less core (format 2).
+/// The files this feature runs, [`RUN`]: a file per described instruction and the undefined words (format A), each
+/// with a test per encoding that runs its vectors of that encoding (`str_immediate::t4`), and the NOCP vectors of an
+/// FPU-less core (format 2), each file with a test of its own.
 macro_rules! run_files {
-    ($($test:ident => $file:literal),* $(,)?) => {
-        /// The files this feature runs.
-        const RUN: &[&str] = &[$($file),*];
+    (
+        text { $($test:ident => $file:literal [$($encoding:ident),+],)* }
+        json { $($json:ident => $json_file:literal,)* }
+    ) => {
+        /// The files this feature runs, each file of format A with its encodings, in lower case.
+        const RUN: &[(&str, &[&str])] = &[
+            $(($file, &[$(stringify!($encoding)),+]),)*
+            $(($json_file, &[]),)*
+        ];
+
+        $(
+            mod $test {
+                $(
+                    #[test]
+                    fn $encoding() {
+                        super::run($file, Some(stringify!($encoding)));
+                    }
+                )+
+            }
+        )*
 
         $(
             #[test]
-            fn $test() {
-                run($file);
+            fn $json() {
+                run($json_file, None);
             }
         )*
     };
 }
 
 run_files! {
-    adc_immediate => "adc-immediate.txt",
-    adc_register => "adc-register.txt",
-    add_immediate => "add-immediate.txt",
-    add_register => "add-register.txt",
-    add_sp_plus_immediate => "add-sp-plus-immediate.txt",
-    add_sp_plus_register => "add-sp-plus-register.txt",
-    adr => "adr.txt",
-    and_immediate => "and-immediate.txt",
-    and_register => "and-register.txt",
-    b => "b.txt",
-    bfc => "bfc.txt",
-    bfi => "bfi.txt",
-    bic_immediate => "bic-immediate.txt",
-    bic_register => "bic-register.txt",
-    bkpt => "bkpt.txt",
-    bl => "bl.txt",
-    blx_blxns => "blx-blxns.txt",
-    bx_bxns => "bx-bxns.txt",
-    cbnz_cbz => "cbnz-cbz.txt",
-    clrex => "clrex.txt",
-    clz => "clz.txt",
-    cmn_immediate => "cmn-immediate.txt",
-    cmn_register => "cmn-register.txt",
-    cmp_immediate => "cmp-immediate.txt",
-    cmp_register => "cmp-register.txt",
-    cps => "cps.txt",
-    csdb => "csdb.txt",
-    dmb => "dmb.txt",
-    dsb => "dsb.txt",
-    eor_immediate => "eor-immediate.txt",
-    eor_register => "eor-register.txt",
-    fp_nocp => "fp_nocp.json",
-    fp_nocp2 => "fp_nocp2.json",
-    isb => "isb.txt",
-    it => "it.txt",
-    lda => "lda.txt",
-    ldab => "ldab.txt",
-    ldaex => "ldaex.txt",
-    ldaexb => "ldaexb.txt",
-    ldaexh => "ldaexh.txt",
-    ldah => "ldah.txt",
-    ldm_ldmia_ldmfd => "ldm-ldmia-ldmfd.txt",
-    ldmdb_ldmea => "ldmdb-ldmea.txt",
-    ldr_immediate => "ldr-immediate.txt",
-    ldr_literal => "ldr-literal.txt",
-    ldr_register => "ldr-register.txt",
-    ldrb_immediate => "ldrb-immediate.txt",
-    ldrb_literal => "ldrb-literal.txt",
-    ldrb_register => "ldrb-register.txt",
-    ldrbt => "ldrbt.txt",
-    ldrd_immediate => "ldrd-immediate.txt",
-    ldrd_literal => "ldrd-literal.txt",
-    ldrex => "ldrex.txt",
-    ldrexb => "ldrexb.txt",
-    ldrexh => "ldrexh.txt",
-    ldrh_immediate => "ldrh-immediate.txt",
-    ldrh_literal => "ldrh-literal.txt",
-    ldrh_register => "ldrh-register.txt",
-    ldrht => "ldrht.txt",
-    ldrsb_immediate => "ldrsb-immediate.txt",
-    ldrsb_literal => "ldrsb-literal.txt",
-    ldrsb_register => "ldrsb-register.txt",
-    ldrsbt => "ldrsbt.txt",
-    ldrsh_immediate => "ldrsh-immediate.txt",
-    ldrsh_literal => "ldrsh-literal.txt",
-    ldrsh_register => "ldrsh-register.txt",
-    ldrsht => "ldrsht.txt",
-    ldrt => "ldrt.txt",
-    mla => "mla.txt",
-    mls => "mls.txt",
-    mov_immediate => "mov-immediate.txt",
-    mov_movs_register_shifted_register => "mov-movs-register-shifted-register.txt",
-    mov_register => "mov-register.txt",
-    movt => "movt.txt",
-    mrs => "mrs.txt",
-    msr_register => "msr-register.txt",
-    mul => "mul.txt",
-    mvn_immediate => "mvn-immediate.txt",
-    mvn_register => "mvn-register.txt",
-    nocp => "nocp.txt",
-    nop => "nop.txt",
-    orn_immediate => "orn-immediate.txt",
-    orn_register => "orn-register.txt",
-    orr_immediate => "orr-immediate.txt",
-    orr_register => "orr-register.txt",
-    pkhbt_pkhtb => "pkhbt-pkhtb.txt",
-    pld_literal => "pld-literal.txt",
-    pld_pldw_immediate => "pld-pldw-immediate.txt",
-    pld_pldw_register => "pld-pldw-register.txt",
-    pli_immediate_literal => "pli-immediate-literal.txt",
-    pli_register => "pli-register.txt",
-    pssbb => "pssbb.txt",
-    qadd => "qadd.txt",
-    qadd16 => "qadd16.txt",
-    qadd8 => "qadd8.txt",
-    qasx => "qasx.txt",
-    qdadd => "qdadd.txt",
-    qdsub => "qdsub.txt",
-    qsax => "qsax.txt",
-    qsub => "qsub.txt",
-    qsub16 => "qsub16.txt",
-    qsub8 => "qsub8.txt",
-    rbit => "rbit.txt",
-    reserved_hint => "reserved-hint.txt",
-    rev => "rev.txt",
-    rev16 => "rev16.txt",
-    revsh => "revsh.txt",
-    rsb_immediate => "rsb-immediate.txt",
-    rsb_register => "rsb-register.txt",
-    sadd16 => "sadd16.txt",
-    sadd8 => "sadd8.txt",
-    sasx => "sasx.txt",
-    sbc_immediate => "sbc-immediate.txt",
-    sbc_register => "sbc-register.txt",
-    sbfx => "sbfx.txt",
-    sdiv => "sdiv.txt",
-    sel => "sel.txt",
-    sev => "sev.txt",
-    shadd16 => "shadd16.txt",
-    shadd8 => "shadd8.txt",
-    shasx => "shasx.txt",
-    shsax => "shsax.txt",
-    shsub16 => "shsub16.txt",
-    shsub8 => "shsub8.txt",
-    smlabb_smlabt_smlatb_smlatt => "smlabb-smlabt-smlatb-smlatt.txt",
-    smlad_smladx => "smlad-smladx.txt",
-    smlal => "smlal.txt",
-    smlalbb_smlalbt_smlaltb_smlaltt => "smlalbb-smlalbt-smlaltb-smlaltt.txt",
-    smlald_smlaldx => "smlald-smlaldx.txt",
-    smlawb_smlawt => "smlawb-smlawt.txt",
-    smlsd_smlsdx => "smlsd-smlsdx.txt",
-    smlsld_smlsldx => "smlsld-smlsldx.txt",
-    smmla_smmlar => "smmla-smmlar.txt",
-    smmls_smmlsr => "smmls-smmlsr.txt",
-    smmul_smmulr => "smmul-smmulr.txt",
-    smuad_smuadx => "smuad-smuadx.txt",
-    smulbb_smulbt_smultb_smultt => "smulbb-smulbt-smultb-smultt.txt",
-    smull => "smull.txt",
-    smulwb_smulwt => "smulwb-smulwt.txt",
-    smusd_smusdx => "smusd-smusdx.txt",
-    ssat => "ssat.txt",
-    ssat16 => "ssat16.txt",
-    ssax => "ssax.txt",
-    ssbb => "ssbb.txt",
-    ssub16 => "ssub16.txt",
-    ssub8 => "ssub8.txt",
-    stl => "stl.txt",
-    stlb => "stlb.txt",
-    stlex => "stlex.txt",
-    stlexb => "stlexb.txt",
-    stlexh => "stlexh.txt",
-    stlh => "stlh.txt",
-    stm_stmia_stmea => "stm-stmia-stmea.txt",
-    stmdb_stmfd => "stmdb-stmfd.txt",
-    str_immediate => "str-immediate.txt",
-    str_register => "str-register.txt",
-    strb_immediate => "strb-immediate.txt",
-    strb_register => "strb-register.txt",
-    strbt => "strbt.txt",
-    strd_immediate => "strd-immediate.txt",
-    strex => "strex.txt",
-    strexb => "strexb.txt",
-    strexh => "strexh.txt",
-    strh_immediate => "strh-immediate.txt",
-    strh_register => "strh-register.txt",
-    strht => "strht.txt",
-    strt => "strt.txt",
-    sub_immediate => "sub-immediate.txt",
-    sub_register => "sub-register.txt",
-    sub_sp_minus_immediate => "sub-sp-minus-immediate.txt",
-    sub_sp_minus_register => "sub-sp-minus-register.txt",
-    svc => "svc.txt",
-    sxtab => "sxtab.txt",
-    sxtab16 => "sxtab16.txt",
-    sxtah => "sxtah.txt",
-    sxtb => "sxtb.txt",
-    sxtb16 => "sxtb16.txt",
-    sxth => "sxth.txt",
-    tbb_tbh => "tbb-tbh.txt",
-    teq_immediate => "teq-immediate.txt",
-    teq_register => "teq-register.txt",
-    tst_immediate => "tst-immediate.txt",
-    tst_register => "tst-register.txt",
-    uadd16 => "uadd16.txt",
-    uadd8 => "uadd8.txt",
-    uasx => "uasx.txt",
-    ubfx => "ubfx.txt",
-    udf => "udf.txt",
-    udiv => "udiv.txt",
-    uhadd16 => "uhadd16.txt",
-    uhadd8 => "uhadd8.txt",
-    uhasx => "uhasx.txt",
-    uhsax => "uhsax.txt",
-    uhsub16 => "uhsub16.txt",
-    uhsub8 => "uhsub8.txt",
-    umaal => "umaal.txt",
-    umlal => "umlal.txt",
-    umull => "umull.txt",
-    undefined => "undefined.txt",
-    uqadd16 => "uqadd16.txt",
-    uqadd8 => "uqadd8.txt",
-    uqasx => "uqasx.txt",
-    uqsax => "uqsax.txt",
-    uqsub16 => "uqsub16.txt",
-    uqsub8 => "uqsub8.txt",
-    usad8 => "usad8.txt",
-    usada8 => "usada8.txt",
-    usat => "usat.txt",
-    usat16 => "usat16.txt",
-    usax => "usax.txt",
-    usub16 => "usub16.txt",
-    usub8 => "usub8.txt",
-    uxtab => "uxtab.txt",
-    uxtab16 => "uxtab16.txt",
-    uxtah => "uxtah.txt",
-    uxtb => "uxtb.txt",
-    uxtb16 => "uxtb16.txt",
-    uxth => "uxth.txt",
-    wfe => "wfe.txt",
-    r#yield => "yield.txt",
+    text {
+        adc_immediate => "adc-immediate.txt" [t1],
+        adc_register => "adc-register.txt" [t1, t2],
+        add_immediate => "add-immediate.txt" [t1, t2, t3, t4],
+        add_register => "add-register.txt" [t1, t2, t3],
+        add_sp_plus_immediate => "add-sp-plus-immediate.txt" [t1, t2, t3, t4],
+        add_sp_plus_register => "add-sp-plus-register.txt" [t1, t2, t3],
+        adr => "adr.txt" [t1, t2, t3],
+        and_immediate => "and-immediate.txt" [t1],
+        and_register => "and-register.txt" [t1, t2],
+        b => "b.txt" [t1, t2, t3, t4],
+        bfc => "bfc.txt" [t1],
+        bfi => "bfi.txt" [t1],
+        bic_immediate => "bic-immediate.txt" [t1],
+        bic_register => "bic-register.txt" [t1, t2],
+        bkpt => "bkpt.txt" [t1],
+        bl => "bl.txt" [t1],
+        blx_blxns => "blx-blxns.txt" [t1],
+        bx_bxns => "bx-bxns.txt" [t1],
+        cbnz_cbz => "cbnz-cbz.txt" [t1],
+        clrex => "clrex.txt" [t1],
+        clz => "clz.txt" [t1],
+        cmn_immediate => "cmn-immediate.txt" [t1],
+        cmn_register => "cmn-register.txt" [t1, t2],
+        cmp_immediate => "cmp-immediate.txt" [t1, t2],
+        cmp_register => "cmp-register.txt" [t1, t2, t3],
+        cps => "cps.txt" [t1],
+        csdb => "csdb.txt" [t1],
+        dmb => "dmb.txt" [t1],
+        dsb => "dsb.txt" [t1],
+        eor_immediate => "eor-immediate.txt" [t1],
+        eor_register => "eor-register.txt" [t1, t2],
+        isb => "isb.txt" [t1],
+        it => "it.txt" [t1],
+        lda => "lda.txt" [t1],
+        ldab => "ldab.txt" [t1],
+        ldaex => "ldaex.txt" [t1],
+        ldaexb => "ldaexb.txt" [t1],
+        ldaexh => "ldaexh.txt" [t1],
+        ldah => "ldah.txt" [t1],
+        ldm_ldmia_ldmfd => "ldm-ldmia-ldmfd.txt" [t1, t2, t3],
+        ldmdb_ldmea => "ldmdb-ldmea.txt" [t1],
+        ldr_immediate => "ldr-immediate.txt" [t1, t2, t3, t4],
+        ldr_literal => "ldr-literal.txt" [t1, t2],
+        ldr_register => "ldr-register.txt" [t1, t2],
+        ldrb_immediate => "ldrb-immediate.txt" [t1, t2, t3],
+        ldrb_literal => "ldrb-literal.txt" [t1],
+        ldrb_register => "ldrb-register.txt" [t1, t2],
+        ldrbt => "ldrbt.txt" [t1],
+        ldrd_immediate => "ldrd-immediate.txt" [t1],
+        ldrd_literal => "ldrd-literal.txt" [t1],
+        ldrex => "ldrex.txt" [t1],
+        ldrexb => "ldrexb.txt" [t1],
+        ldrexh => "ldrexh.txt" [t1],
+        ldrh_immediate => "ldrh-immediate.txt" [t1, t2, t3],
+        ldrh_literal => "ldrh-literal.txt" [t1],
+        ldrh_register => "ldrh-register.txt" [t1, t2],
+        ldrht => "ldrht.txt" [t1],
+        ldrsb_immediate => "ldrsb-immediate.txt" [t1, t2],
+        ldrsb_literal => "ldrsb-literal.txt" [t1],
+        ldrsb_register => "ldrsb-register.txt" [t1, t2],
+        ldrsbt => "ldrsbt.txt" [t1],
+        ldrsh_immediate => "ldrsh-immediate.txt" [t1, t2],
+        ldrsh_literal => "ldrsh-literal.txt" [t1],
+        ldrsh_register => "ldrsh-register.txt" [t1, t2],
+        ldrsht => "ldrsht.txt" [t1],
+        ldrt => "ldrt.txt" [t1],
+        mla => "mla.txt" [t1],
+        mls => "mls.txt" [t1],
+        mov_immediate => "mov-immediate.txt" [t1, t2, t3],
+        mov_movs_register_shifted_register => "mov-movs-register-shifted-register.txt" [t1, t2],
+        mov_register => "mov-register.txt" [t1, t2, t3],
+        movt => "movt.txt" [t1],
+        mrs => "mrs.txt" [t1],
+        msr_register => "msr-register.txt" [t1],
+        mul => "mul.txt" [t1, t2],
+        mvn_immediate => "mvn-immediate.txt" [t1],
+        mvn_register => "mvn-register.txt" [t1, t2],
+        nocp => "nocp.txt" [t1, t2],
+        nop => "nop.txt" [t1, t2],
+        orn_immediate => "orn-immediate.txt" [t1],
+        orn_register => "orn-register.txt" [t1],
+        orr_immediate => "orr-immediate.txt" [t1],
+        orr_register => "orr-register.txt" [t1, t2],
+        pkhbt_pkhtb => "pkhbt-pkhtb.txt" [t1],
+        pld_literal => "pld-literal.txt" [t1],
+        pld_pldw_immediate => "pld-pldw-immediate.txt" [t1, t2],
+        pld_pldw_register => "pld-pldw-register.txt" [t1],
+        pli_immediate_literal => "pli-immediate-literal.txt" [t1, t2, t3],
+        pli_register => "pli-register.txt" [t1],
+        pssbb => "pssbb.txt" [t1],
+        qadd => "qadd.txt" [t1],
+        qadd16 => "qadd16.txt" [t1],
+        qadd8 => "qadd8.txt" [t1],
+        qasx => "qasx.txt" [t1],
+        qdadd => "qdadd.txt" [t1],
+        qdsub => "qdsub.txt" [t1],
+        qsax => "qsax.txt" [t1],
+        qsub => "qsub.txt" [t1],
+        qsub16 => "qsub16.txt" [t1],
+        qsub8 => "qsub8.txt" [t1],
+        rbit => "rbit.txt" [t1],
+        reserved_hint => "reserved-hint.txt" [literal, negative, positive, register, t1, t2],
+        rev => "rev.txt" [t1, t2],
+        rev16 => "rev16.txt" [t1, t2],
+        revsh => "revsh.txt" [t1, t2],
+        rsb_immediate => "rsb-immediate.txt" [t1, t2],
+        rsb_register => "rsb-register.txt" [t1],
+        sadd16 => "sadd16.txt" [t1],
+        sadd8 => "sadd8.txt" [t1],
+        sasx => "sasx.txt" [t1],
+        sbc_immediate => "sbc-immediate.txt" [t1],
+        sbc_register => "sbc-register.txt" [t1, t2],
+        sbfx => "sbfx.txt" [t1],
+        sdiv => "sdiv.txt" [t1],
+        sel => "sel.txt" [t1],
+        sev => "sev.txt" [t1, t2],
+        shadd16 => "shadd16.txt" [t1],
+        shadd8 => "shadd8.txt" [t1],
+        shasx => "shasx.txt" [t1],
+        shsax => "shsax.txt" [t1],
+        shsub16 => "shsub16.txt" [t1],
+        shsub8 => "shsub8.txt" [t1],
+        smlabb_smlabt_smlatb_smlatt => "smlabb-smlabt-smlatb-smlatt.txt" [t1],
+        smlad_smladx => "smlad-smladx.txt" [t1],
+        smlal => "smlal.txt" [t1],
+        smlalbb_smlalbt_smlaltb_smlaltt => "smlalbb-smlalbt-smlaltb-smlaltt.txt" [t1],
+        smlald_smlaldx => "smlald-smlaldx.txt" [t1],
+        smlawb_smlawt => "smlawb-smlawt.txt" [t1],
+        smlsd_smlsdx => "smlsd-smlsdx.txt" [t1],
+        smlsld_smlsldx => "smlsld-smlsldx.txt" [t1],
+        smmla_smmlar => "smmla-smmlar.txt" [t1],
+        smmls_smmlsr => "smmls-smmlsr.txt" [t1],
+        smmul_smmulr => "smmul-smmulr.txt" [t1],
+        smuad_smuadx => "smuad-smuadx.txt" [t1],
+        smulbb_smulbt_smultb_smultt => "smulbb-smulbt-smultb-smultt.txt" [t1],
+        smull => "smull.txt" [t1],
+        smulwb_smulwt => "smulwb-smulwt.txt" [t1],
+        smusd_smusdx => "smusd-smusdx.txt" [t1],
+        ssat => "ssat.txt" [t1],
+        ssat16 => "ssat16.txt" [t1],
+        ssax => "ssax.txt" [t1],
+        ssbb => "ssbb.txt" [t1],
+        ssub16 => "ssub16.txt" [t1],
+        ssub8 => "ssub8.txt" [t1],
+        stl => "stl.txt" [t1],
+        stlb => "stlb.txt" [t1],
+        stlex => "stlex.txt" [t1],
+        stlexb => "stlexb.txt" [t1],
+        stlexh => "stlexh.txt" [t1],
+        stlh => "stlh.txt" [t1],
+        stm_stmia_stmea => "stm-stmia-stmea.txt" [t1, t2],
+        stmdb_stmfd => "stmdb-stmfd.txt" [t1, t2],
+        str_immediate => "str-immediate.txt" [t1, t2, t3, t4],
+        str_register => "str-register.txt" [t1, t2],
+        strb_immediate => "strb-immediate.txt" [t1, t2, t3],
+        strb_register => "strb-register.txt" [t1, t2],
+        strbt => "strbt.txt" [t1],
+        strd_immediate => "strd-immediate.txt" [t1],
+        strex => "strex.txt" [t1],
+        strexb => "strexb.txt" [t1],
+        strexh => "strexh.txt" [t1],
+        strh_immediate => "strh-immediate.txt" [t1, t2, t3],
+        strh_register => "strh-register.txt" [t1, t2],
+        strht => "strht.txt" [t1],
+        strt => "strt.txt" [t1],
+        sub_immediate => "sub-immediate.txt" [t1, t2, t3, t4],
+        sub_register => "sub-register.txt" [t1, t2],
+        sub_sp_minus_immediate => "sub-sp-minus-immediate.txt" [t1, t2, t3],
+        sub_sp_minus_register => "sub-sp-minus-register.txt" [t1],
+        svc => "svc.txt" [t1],
+        sxtab => "sxtab.txt" [t1],
+        sxtab16 => "sxtab16.txt" [t1],
+        sxtah => "sxtah.txt" [t1],
+        sxtb => "sxtb.txt" [t1, t2],
+        sxtb16 => "sxtb16.txt" [t1],
+        sxth => "sxth.txt" [t1, t2],
+        tbb_tbh => "tbb-tbh.txt" [t1],
+        teq_immediate => "teq-immediate.txt" [t1],
+        teq_register => "teq-register.txt" [t1],
+        tst_immediate => "tst-immediate.txt" [t1],
+        tst_register => "tst-register.txt" [t1, t2],
+        uadd16 => "uadd16.txt" [t1],
+        uadd8 => "uadd8.txt" [t1],
+        uasx => "uasx.txt" [t1],
+        ubfx => "ubfx.txt" [t1],
+        udf => "udf.txt" [t1, t2],
+        udiv => "udiv.txt" [t1],
+        uhadd16 => "uhadd16.txt" [t1],
+        uhadd8 => "uhadd8.txt" [t1],
+        uhasx => "uhasx.txt" [t1],
+        uhsax => "uhsax.txt" [t1],
+        uhsub16 => "uhsub16.txt" [t1],
+        uhsub8 => "uhsub8.txt" [t1],
+        umaal => "umaal.txt" [t1],
+        umlal => "umlal.txt" [t1],
+        umull => "umull.txt" [t1],
+        undefined => "undefined.txt" [t16, t32],
+        uqadd16 => "uqadd16.txt" [t1],
+        uqadd8 => "uqadd8.txt" [t1],
+        uqasx => "uqasx.txt" [t1],
+        uqsax => "uqsax.txt" [t1],
+        uqsub16 => "uqsub16.txt" [t1],
+        uqsub8 => "uqsub8.txt" [t1],
+        usad8 => "usad8.txt" [t1],
+        usada8 => "usada8.txt" [t1],
+        usat => "usat.txt" [t1],
+        usat16 => "usat16.txt" [t1],
+        usax => "usax.txt" [t1],
+        usub16 => "usub16.txt" [t1],
+        usub8 => "usub8.txt" [t1],
+        uxtab => "uxtab.txt" [t1],
+        uxtab16 => "uxtab16.txt" [t1],
+        uxtah => "uxtah.txt" [t1],
+        uxtb => "uxtb.txt" [t1, t2],
+        uxtb16 => "uxtb16.txt" [t1],
+        uxth => "uxth.txt" [t1, t2],
+        wfe => "wfe.txt" [t1, t2],
+        r#yield => "yield.txt" [t1, t2],
+    }
+    json {
+        fp_nocp => "fp_nocp.json",
+        fp_nocp2 => "fp_nocp2.json",
+    }
 }
 
 /// A JSON file of format 2.
@@ -397,9 +424,20 @@ fn block(text: &str) -> Result<Block, String> {
     })
 }
 
+/// The fields of a line of format A, in order.
+fn fields(text: &str) -> core::str::Split<'_, char> {
+    text.split('|')
+}
+
+/// The encoding of a line of format A, the first word of its first field, in lower case.
+fn encoding(text: &str) -> String {
+    let name = fields(text).next().unwrap_or_default();
+    name.split(' ').next().unwrap_or_default().to_lowercase()
+}
+
 /// The vector of a line of format A of the class `slug` (tests/vectors/README.md): its name `<slug>/<encoding> <row>`.
 fn line(slug: &str, text: &str) -> Result<Vector, String> {
-    let fields: Vec<&str> = text.split('|').collect();
+    let fields: Vec<&str> = fields(text).collect();
     let [name, insn, regs, special, mem, exclusive, end, ..] = fields[..] else {
         return Err(format!("{} fields, not 7 or more", fields.len()));
     };
@@ -526,25 +564,72 @@ fn instruction(insn: &str) -> Vec<u8> {
         .collect()
 }
 
-/// The three regions of the oracles' RAM, the bytes `(addr, byte)` written into them.
-fn address_space(bytes: impl Iterator<Item = (u32, u8)>) -> AddressSpace {
-    let mut below = vec![0; (CODE - RAM) as usize];
-    let mut code = vec![0; (CODE_END - CODE) as usize];
-    let mut above = vec![0; (RAM_END - CODE_END) as usize];
-    for (addr, byte) in bytes {
-        match addr {
-            a if a < CODE => below[(a - RAM) as usize] = byte,
-            a if a < CODE_END => code[(a - CODE) as usize] = byte,
-            a => above[(a - CODE_END) as usize] = byte,
-        }
+/// The memory is the oracles' layout to the byte (crates/sim-vectors/src/oracle.rs `layout`): the RAM's 4 MiB from
+/// `0x1000_0000`, read-write but the code window's 128 KiB from `0x1010_0000`, read-only; nothing mapped on either
+/// side.
+#[test]
+fn the_memory_is_the_oracles_layout() {
+    let mut space = zeros();
+    let mut write = |addr| {
+        space
+            .write(addr, Width::W8, 1, Align::Any)
+            .map_err(|f| f.kind)
+    };
+    for (addr, access) in [
+        (0x0FFF_FFFF, Err(FaultKind::Unmapped)),
+        (0x1000_0000, Ok(())),
+        (0x100F_FFFF, Ok(())),
+        (0x1010_0000, Err(FaultKind::ReadOnly)),
+        (0x1011_FFFF, Err(FaultKind::ReadOnly)),
+        (0x1012_0000, Ok(())),
+        (0x103F_FFFF, Ok(())),
+        (0x1040_0000, Err(FaultKind::Unmapped)),
+    ] {
+        assert_eq!(write(addr), access, "{addr:#010x}");
     }
+}
+
+/// The three regions of the oracles' RAM, all zero.
+fn zeros() -> AddressSpace {
     let mut builder = AddressSpaceBuilder::new();
     builder
-        .region(RAM, Access::ReadWrite, below)
-        .and_then(|b| b.region(CODE, Access::ReadOnly, code))
-        .and_then(|b| b.region(CODE_END, Access::ReadWrite, above))
+        .region(RAM, Access::ReadWrite, vec![0; (CODE - RAM) as usize])
+        .and_then(|b| b.region(CODE, Access::ReadOnly, vec![0; (CODE_END - CODE) as usize]))
+        .and_then(|b| {
+            b.region(
+                CODE_END,
+                Access::ReadWrite,
+                vec![0; (RAM_END - CODE_END) as usize],
+            )
+        })
         .unwrap();
     builder.build()
+}
+
+/// `space` with the bytes `(addr, byte)` written into it.
+fn written(space: AddressSpace, bytes: impl Iterator<Item = (u32, u8)>) -> AddressSpace {
+    let mut builder = AddressSpaceBuilder::from(space);
+    for (addr, byte) in bytes {
+        builder.write(addr, &[byte]).unwrap();
+    }
+    builder.build()
+}
+
+/// The bytes `vector` writes before its run: its blocks, then its instruction at its pc.
+fn bytes_before(vector: &Vector) -> impl Iterator<Item = (u32, u8)> + '_ {
+    let pc = vector.initial.regs[15];
+    bytes_of(&vector.initial.mem).chain((pc..).zip(instruction(&vector.insn)))
+}
+
+/// `space` after a run of `vector`, with every byte its blocks, its instruction, and its outcome name zero again: all
+/// zero where the run wrote only what its outcome names.
+fn cleared(space: AddressSpace, vector: &Vector) -> AddressSpace {
+    let writes = match &vector.outcome {
+        Outcome::Final(end) => &end.writes[..],
+        Outcome::Exception(_) => &[],
+    };
+    let named = bytes_before(vector).chain(bytes_of(writes));
+    written(space, named.map(|(addr, _)| (addr, 0)))
 }
 
 fn bytes_of(blocks: &[Block]) -> impl Iterator<Item = (u32, u8)> + '_ {
@@ -556,11 +641,16 @@ const fn itstate(xpsr: u32) -> u32 {
     ((xpsr >> 25) & 0b11) | (((xpsr >> 10) & 0x3F) << 2)
 }
 
+/// The core of `vector`, its memory all zero but the vector's bytes.
 fn core(vector: &Vector) -> Core<Armv8m> {
+    core_on(vector, zeros())
+}
+
+/// The core of `vector` on `space`, all zero, with the vector's bytes written into it.
+fn core_on(vector: &Vector, space: AddressSpace) -> Core<Armv8m> {
     let initial = &vector.initial;
     let pc = initial.regs[15];
-    let insn = (pc..).zip(instruction(&vector.insn));
-    let address_space = address_space(bytes_of(&initial.mem).chain(insn));
+    let address_space = written(space, bytes_before(vector));
     let (regs, xpsr) = (&initial.regs, initial.xpsr);
     let bit = |n: u32| (xpsr >> n) & 1;
     // R13 is the stack pointer CONTROL.SPSEL selects, `sp`; the other is `other_sp`.
@@ -634,7 +724,7 @@ fn exception(end: RunEnd, state: &Armv8mState) -> Option<&'static str> {
 }
 
 /// What one vector's run gives: the exception it raised, a sleeping PE (WFE with the event register clear, or WFI),
-/// which hasn't completed, or the registers, the xPSR, the special registers, and the memory it left.
+/// which hasn't completed, or the registers, the xPSR, and the special registers it left.
 enum Ran {
     Exception(&'static str),
     Sleeping,
@@ -642,8 +732,13 @@ enum Ran {
         regs: [u32; 16],
         xpsr: u32,
         special: Special,
-        memory: AddressSpace,
     },
+}
+
+/// A vector's run: what it gave, and the memory it left.
+struct Run {
+    ran: Ran,
+    memory: AddressSpace,
 }
 
 /// The special registers and both stack pointers of `state`, in Thread mode.
@@ -665,31 +760,45 @@ const fn special(state: &Armv8mState) -> Special {
 
 /// The vector on the translator, its instruction a block of its own; the UNPREDICTABLE cases resolve as the
 /// Cortex-M33's.
-fn translator(vector: &Vector) -> Ran {
+fn translator(vector: &Vector) -> Run {
     ran(core(vector))
 }
 
-/// The run of `core` on the translator, as [`translator`].
-fn ran(mut core: Core<Armv8m>) -> Ran {
+/// A translator for the vectors of a test: of the smallest arena, since a vector is one block of one instruction.
+fn translator_of_a_test() -> Translator<Armv8m> {
+    sim_engine::__private::with_arena(256 << 10).unwrap()
+}
+
+/// The run of `core` on a translator of its own, as [`translator`].
+fn ran(core: Core<Armv8m>) -> Run {
+    ran_on(&mut translator_of_a_test(), core)
+}
+
+/// The run of `core` on `translator`, flushed first: no block of another vector at the same pc runs in its place.
+fn ran_on(translator: &mut Translator<Armv8m>, mut core: Core<Armv8m>) -> Run {
     let isa = core
         .isa
         .with_unpredictable(sim_model_cortex_m::unpredictable::m33);
     core.isa = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN).unwrap();
-    let end = Translator::new().unwrap().run(&mut core);
-    if let Some(name) = exception(end, &core.state) {
-        return Ran::Exception(name);
-    }
-    if core.state.execution_state == u32::from(ExecutionState::Sleeping) {
-        return Ran::Sleeping;
-    }
+    sim_engine::__private::flush(translator);
+    let end = translator.run(&mut core);
     let state = &core.state;
-    let mut regs = [0; 16];
-    regs[..13].copy_from_slice(&state.r);
-    regs[13..].copy_from_slice(&[state.sp, state.lr, state.pc]);
-    Ran::Final {
-        regs,
-        xpsr: xpsr(state),
-        special: special(state),
+    let ran = if let Some(name) = exception(end, state) {
+        Ran::Exception(name)
+    } else if state.execution_state == u32::from(ExecutionState::Sleeping) {
+        Ran::Sleeping
+    } else {
+        let mut regs = [0; 16];
+        regs[..13].copy_from_slice(&state.r);
+        regs[13..].copy_from_slice(&[state.sp, state.lr, state.pc]);
+        Ran::Final {
+            regs,
+            xpsr: xpsr(state),
+            special: special(state),
+        }
+    };
+    Run {
+        ran,
         memory: core.address_space,
     }
 }
@@ -701,14 +810,9 @@ fn halfwords(insn: &str) -> Vec<u16> {
         .collect()
 }
 
-/// The first difference of the run of `vector` from `outcome`.
-fn check(vector: &Vector, outcome: &Outcome) -> Result<(), String> {
-    verdict(vector, outcome, translator(vector))
-}
-
-/// The first difference of `ran`, a run of `vector`, from `outcome`.
-fn verdict(vector: &Vector, outcome: &Outcome, ran: Ran) -> Result<(), String> {
-    match (outcome, ran) {
+/// The first difference of `run`, a run of `vector`, from `outcome`.
+fn verdict(vector: &Vector, outcome: &Outcome, run: &Run) -> Result<(), String> {
+    match (outcome, &run.ran) {
         (Outcome::Exception(kind), Ran::Sleeping) => {
             Err(format!("expected the exception {kind}, got a sleeping PE"))
         }
@@ -731,13 +835,12 @@ fn verdict(vector: &Vector, outcome: &Outcome, ran: Ran) -> Result<(), String> {
                 regs,
                 xpsr,
                 special,
-                memory,
             },
         ) => match expected.special {
-            Some(want) if want != special => Err(format!(
+            Some(want) if want != *special => Err(format!(
                 "special registers: expected {want:x?}, got {special:x?}"
             )),
-            _ => compare(vector, expected, (&regs, xpsr, &memory)),
+            _ => compare(vector, expected, (regs, *xpsr, &run.memory)),
         },
     }
 }
@@ -777,17 +880,30 @@ fn compare(
     })
 }
 
-fn load(file: &str) -> Vec<Vector> {
+/// The vectors of `file`; of a file of format A, those of `encoding` alone, where given.
+fn load(file: &str, encoding: Option<&str>) -> Vec<Vector> {
     let text = std::fs::read_to_string(directory().join(file)).unwrap();
-    parse(file, &text).unwrap()
+    parse_where(file, &text, |line| {
+        encoding.is_none_or(|e| self::encoding(line) == e)
+    })
+    .unwrap()
 }
 
 /// The vectors of the text of `file`: a JSON file of format 2, else format A, whose first line is its header.
 fn parse(file: &str, text: &str) -> Result<Vec<Vector>, String> {
-    if std::path::Path::new(file)
+    parse_where(file, text, |_| true)
+}
+
+/// Whether `file` is a JSON file of format 2.
+fn json(file: &str) -> bool {
+    std::path::Path::new(file)
         .extension()
         .is_some_and(|x| x == "json")
-    {
+}
+
+/// As [`parse`], of a text of format A only the lines `keep` takes.
+fn parse_where(file: &str, text: &str, keep: impl Fn(&str) -> bool) -> Result<Vec<Vector>, String> {
+    if json(file) {
         let file = serde_json::from_str::<File>(text).map_err(|e| e.to_string())?;
         return Ok(file.tests);
     }
@@ -799,6 +915,7 @@ fn parse(file: &str, text: &str) -> Result<Vec<Vector>, String> {
     }
     (2..)
         .zip(lines)
+        .filter(|(_, l)| keep(l))
         .map(|(n, l)| line(slug, l).map_err(|e| format!("{file} line {n}: {e}")))
         .collect()
 }
@@ -873,92 +990,121 @@ fn directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/thumb")
 }
 
-/// Runs every vector of `file` on the translator; fails with the first few divergences.
-fn run(file: &str) {
-    let vectors = load(file);
-    let failures: Vec<String> = vectors
-        .iter()
-        .filter_map(|v| {
-            check(v, &v.outcome)
-                .err()
-                .map(|e| format!("{}: {e}", v.name))
-        })
-        .collect();
+/// Runs the vectors of `file`, of `encoding` alone where given, on the translator, in order on one memory; fails with
+/// no vector, with a vector of format A that doesn't decode to the file's instruction and the encoding, and with
+/// the first few divergences.
+fn run(file: &str, encoding: Option<&str>) {
+    let vectors = load(file, encoding);
+    assert!(!vectors.is_empty(), "{file} {encoding:?}: no vector");
+    if let Some(encoding) = encoding {
+        let class = class(file);
+        let expected = (class != "undefined").then(|| (class.as_str(), encoding.to_owned()));
+        for v in &vectors {
+            assert_eq!(decoded(&v.insn), expected, "{}: decodes to", v.name);
+        }
+    }
+    let failures = divergences(vectors.iter());
     let mut report = String::new();
     for failure in failures.iter().take(10) {
         writeln!(report, "{failure}").unwrap();
     }
     assert!(
         failures.is_empty(),
-        "{} of {} vectors of {file} diverge; the first ones:\n{report}",
+        "{} of {} vectors of {file} {encoding:?} diverge; the first ones:\n{report}",
         failures.len(),
         vectors.len()
     );
 }
 
-/// The described instruction the tables decode `vector` to, if any.
-fn described(vector: &Vector) -> Option<&'static str> {
-    let halfwords = halfwords(&vector.insn);
+/// The first difference of each of `vectors` from its outcome, run in order on one memory: each vector's bytes are
+/// written into it, and after its run the bytes it named are zero again; and one translator, flushed between them.
+fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>) -> Vec<String> {
+    let mut space = zeros();
+    let mut failures = Vec::new();
+    let mut translator = translator_of_a_test();
+    for v in vectors {
+        let run = ran_on(&mut translator, core_on(v, space));
+        if let Err(e) = verdict(v, &v.outcome, &run) {
+            failures.push(format!("{}: {e}", v.name));
+        }
+        space = cleared(run.memory, v);
+    }
+    failures
+}
+
+/// The vectors of a file of stores, run in reverse order on one memory, give their outcomes, and each run leaves the
+/// memory all zero once the bytes its vector named are cleared: no vector's run sees another's bytes or blocks.
+#[test]
+fn a_file_s_vectors_give_their_outcomes_in_reverse_order() {
+    let vectors = load("stmdb-stmfd.txt", None);
+    assert!(vectors.len() > 50);
+    let zeros = zeros();
+    let mut space = zeros.clone();
+    let mut translator = translator_of_a_test();
+    for v in vectors.iter().rev() {
+        let run = ran_on(&mut translator, core_on(v, space));
+        assert_eq!(verdict(v, &v.outcome, &run), Ok(()), "{}", v.name);
+        space = cleared(run.memory, v);
+        assert!(space == zeros, "{}: a byte not zero again", v.name);
+    }
+}
+
+/// The described instruction and its encoding, in lower case, the tables decode the instruction `insn` to, if any.
+fn decoded(insn: &str) -> Option<(&'static str, String)> {
+    let halfwords = halfwords(insn);
     let found = match Armv8m::length(halfwords[0]) {
         Width::W16 => TABLES.lookup16(halfwords[0]),
         _ => TABLES.lookup32(halfwords[0], *halfwords.get(1)?),
     };
-    found.map(|(entry, _)| entry.name())
+    found.map(|(entry, encoding)| (entry.name(), encoding.name().to_lowercase()))
 }
 
-/// Each described instruction but those of [`WITHOUT_VECTORS`] has vectors in the RUN files, counted by the
-/// instruction the tables decode each to; the tests of the files run them.
+/// The class of the file of format A `file`, the second field of its header: a described instruction or `undefined`.
+fn class(file: &str) -> String {
+    let text = std::fs::read_to_string(directory().join(file)).unwrap();
+    let header = text.lines().next().unwrap_or_default();
+    fields(header).nth(1).unwrap_or_default().to_owned()
+}
+
+/// Each encoding of a RUN file of format A has its test: the encodings [`run_files!`] lists for the file are those of
+/// its lines.
 #[test]
-fn each_described_instruction_has_vectors() {
-    let mut vectors: BTreeMap<&str, usize> = TABLES
-        .instructions()
-        .iter()
-        .map(|entry| (entry.name(), 0))
-        .collect();
-    for v in RUN.iter().flat_map(|file| load(file)) {
-        if let Some(name) = described(&v) {
-            *vectors.entry(name).or_default() += 1;
-        }
+fn each_encoding_of_a_file_has_its_test() {
+    for (file, listed) in RUN.iter().filter(|(file, _)| !json(file)) {
+        let text = std::fs::read_to_string(directory().join(file)).unwrap();
+        let found: BTreeSet<String> = text.lines().skip(1).map(encoding).collect();
+        let listed: BTreeSet<String> = listed.iter().map(|e| (*e).to_owned()).collect();
+        assert_eq!(found, listed, "{file}");
     }
-    let without: Vec<&str> = vectors
-        .iter()
-        .filter(|&(name, &n)| n == 0 && !WITHOUT_VECTORS.iter().any(|(w, _)| w == name))
-        .map(|(name, _)| *name)
-        .collect();
-    assert!(
-        without.is_empty(),
-        "{without:?} without vectors: {vectors:?}"
-    );
 }
 
-/// The described instructions the test doesn't require vectors of, each with its reason, agreed by the human. Their
-/// unit tests are the translator's runs (translate/runs).
-const WITHOUT_VECTORS: [(&str, &str); 1] = [(
-    "WFI",
-    "no case completes on both oracles: Unicorn completes WFI on its own, QEMU's PE sleeps unless an interrupt is \
-     pending, which needs an NVIC write Unicorn doesn't map; format A and this runner have no pending interrupt",
-)];
+/// The encoding of a line is the first word of its name, in lower case.
+#[test]
+fn a_line_s_encoding_is_the_first_word_of_its_name() {
+    assert_eq!(encoding("REGISTER 00|4408|"), "register");
+    assert_eq!(encoding(TEXT.lines().nth(1).unwrap()), "t3");
+}
 
 /// A run that ends with the PE sleeping hasn't completed: a WFE vector, which starts with the event register set as
 /// the oracles' prelude leaves it, fails where the run ignores the register.
 #[test]
 fn a_run_that_ends_sleeping_has_not_completed() {
-    let v = load("wfe.txt")
+    let v = load("wfe.txt", None)
         .into_iter()
         .find(|v| itstate(v.initial.xpsr) == 0)
         .unwrap();
-    assert_eq!(verdict(&v, &v.outcome, translator(&v)), Ok(()));
+    assert_eq!(verdict(&v, &v.outcome, &translator(&v)), Ok(()));
     let mut asleep = core(&v);
     asleep.state.event = 0;
     assert_eq!(
-        verdict(&v, &v.outcome, ran(asleep)),
+        verdict(&v, &v.outcome, &ran(asleep)),
         Err("expected completion, got a sleeping PE".to_owned())
     );
     let undefined = Outcome::Exception("undef_instr".into());
     let mut asleep = core(&v);
     asleep.state.event = 0;
     assert_eq!(
-        verdict(&v, &undefined, ran(asleep)),
+        verdict(&v, &undefined, &ran(asleep)),
         Err("expected the exception \"undef_instr\", got a sleeping PE".to_owned())
     );
 }
@@ -971,8 +1117,8 @@ fn a_breakpoint_end_reports_bkpt() {
         exception(RunEnd::Breakpoint { pc: CODE }, &state),
         Some("bkpt")
     );
-    let v = load("bkpt.txt").into_iter().next().unwrap();
-    assert!(matches!(translator(&v), Ran::Exception("bkpt")));
+    let v = load("bkpt.txt", None).into_iter().next().unwrap();
+    assert!(matches!(translator(&v).ran, Ran::Exception("bkpt")));
 }
 
 #[test]
@@ -984,6 +1130,7 @@ fn every_vector_file_is_run_or_skipped_with_its_reason() {
     found.sort();
     let mut listed: Vec<String> = RUN
         .iter()
+        .map(|(file, _)| file)
         .chain(SKIPPED.iter().map(|(file, _)| file))
         .map(|file| (*file).to_owned())
         .collect();

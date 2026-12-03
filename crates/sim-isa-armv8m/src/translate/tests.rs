@@ -14,6 +14,7 @@ use crate::unpredictable::undefined;
 use crate::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
 
 mod carry;
+mod encodings;
 mod flag_words;
 mod less_code;
 mod stops;
@@ -121,34 +122,36 @@ fn a_cleared_block_out_writes_the_bytes_of_a_fresh_one() {
     assert_eq!(write_second(&mut reused), fresh);
 }
 
-/// Every instance writes at most `COLDS_PER_INSTRUCTION` cold paths, the bound of a block's cold list: the most, the
-/// load multiple of the most words, `LDM.W r0, {r0-r12, pc}` (T2, §C2.4.76), writes that many.
+/// The cold paths `instance` writes.
+fn cold_paths(instance: &Instance) -> usize {
+    let (mut out, mut cold) = (BlockOut::new(layout()), super::Colds::new());
+    let key = BlockKey {
+        pc: CODE,
+        word: 1 << 8,
+    };
+    let mut x = Emitter::new(&mut out, &mut cold, key, options(undefined));
+    x.instruction(instance, &Site::default());
+    x.cold.len()
+}
+
+/// Each instance of `encoding` writes at most `COLDS_PER_INSTRUCTION` cold paths, the bound of a block's cold list.
+fn check_cold_paths(encoding: &str) {
+    for (name, instance) in instances_of(encoding) {
+        assert!(
+            cold_paths(&instance) <= super::COLDS_PER_INSTRUCTION,
+            "{name}"
+        );
+    }
+}
+
+/// The load multiple of the most words, `LDM.W r0, {r0-r12, pc}` (T2, §C2.4.76), writes the bound of cold paths, which
+/// no instance passes (each encoding's test).
 #[test]
-fn each_instance_writes_at_most_the_bound_of_cold_paths() {
-    let most = instances()
-        .into_iter()
-        .chain(
-            super::decode(0xE890, 0x9FFF)
-                .ok()
-                .map(|i| (String::new(), i)),
-        )
-        .map(|(_, instance)| {
-            let (mut out, mut cold) = (BlockOut::new(layout()), super::Colds::new());
-            let options = super::Options {
-                resolutions: undefined,
-                dsp: true,
-                basepri_mask: 0xF0,
-            };
-            let key = BlockKey {
-                pc: CODE,
-                word: 1 << 8,
-            };
-            let mut x = Emitter::new(&mut out, &mut cold, key, options);
-            x.instruction(&instance, &Site::default());
-            x.cold.len()
-        })
-        .max();
-    assert_eq!(most, Some(super::COLDS_PER_INSTRUCTION));
+fn the_load_multiple_of_the_most_words_writes_the_bound_of_cold_paths() {
+    let Ok(ldm) = super::decode(0xE890, 0x9FFF) else {
+        panic!("LDM.W r0, {{r0-r12, pc}} decodes");
+    };
+    assert_eq!(cold_paths(&ldm), super::COLDS_PER_INSTRUCTION);
 }
 
 /// Whether `needle` occurs in `code`.
@@ -187,21 +190,38 @@ fn sample(mask: u32, value: u32, bits: u8, k: u32) -> u32 {
     if bits == 16 { word & 0xFFFF } else { word }
 }
 
-/// Every instance of every encoding, from 256 samples of each pattern, with its name.
-fn instances() -> Vec<(String, Instance)> {
-    let mut all = Vec::new();
-    for (entry, lowerings) in DESCRIBED {
-        for (encoding, lower) in entry.encodings().iter().zip(lowerings) {
-            let p = encoding.pattern();
-            let words = (0..256).map(|k| sample(p.mask(), p.value(), p.bits(), k));
-            let decoded = words.filter_map(|w| lower(w).ok().map(|i| (w, i)));
-            all.extend(
-                decoded
-                    .map(|(w, i)| (format!("{} {} {w:#010x}", entry.name(), encoding.name()), i)),
-            );
-        }
-    }
-    all
+/// Each encoding of the descriptions with its name, as `ADD (immediate) T3`, and the instances of every `step`th of 256
+/// pattern, each with its word.
+fn encodings(step: usize) -> impl Iterator<Item = (String, impl Iterator<Item = (u32, Instance)>)> {
+    DESCRIBED.iter().flat_map(move |(entry, lowerings)| {
+        entry
+            .encodings()
+            .iter()
+            .zip(*lowerings)
+            .map(move |(encoding, lower)| {
+                let p = encoding.pattern();
+                let words = (0..256)
+                    .step_by(step)
+                    .map(move |k| sample(p.mask(), p.value(), p.bits(), k));
+                let decoded = words.filter_map(|w| lower(w).ok().map(|i| (w, i)));
+                (format!("{} {}", entry.name(), encoding.name()), decoded)
+            })
+    })
+}
+
+/// Every instance of every encoding, from every `step`th of 256 samples of each pattern, without its name: what the
+/// tests across the instances read.
+fn instances(step: usize) -> impl Iterator<Item = Instance> {
+    encodings(step).flat_map(|(_, decoded)| decoded.map(|(_, i)| i))
+}
+
+/// The instances of the encoding named `encoding`, as `ADD (immediate) T3`, from 256 samples of its pattern, each with
+/// its name.
+fn instances_of(encoding: &str) -> Vec<(String, Instance)> {
+    encodings(1)
+        .filter(|(name, _)| name == encoding)
+        .flat_map(|(name, decoded)| decoded.map(move |(w, i)| (format!("{name} {w:#010x}"), i)))
+        .collect()
 }
 
 /// A layout whose one region is the RAM: loads find no flash, accesses the fast path.
@@ -257,19 +277,26 @@ fn written(effects: Effects) -> Flags {
     }
 }
 
-/// Every instance's emitter, written outside an IT block with every flag live after it, does what its effects
-/// say: the flags it reads and writes, a memory access, a write of the pc, a write of ITSTATE. Across all instances
-/// each of those happens.
-#[test]
-fn each_emitter_does_what_its_effects_say() {
-    let mut seen = [false; 5];
-    for (name, instance) in instances() {
+/// The emitter of each instance of `encoding`, written outside an IT block with every flag live after it, does what its
+/// effects say: the flags it reads and writes, a memory access, a write of the pc, a write of ITSTATE.
+fn check_effects(encoding: &str) {
+    for (name, instance) in instances_of(encoding) {
         let (said, did) = (instance.effects(), emitted(&instance, Flags::ALL));
         assert_eq!(did.reads, said.reads, "{name}: the flags read");
         assert_eq!(did.writes.0, written(said), "{name}: the flags written");
         assert_eq!(did.memory, said.memory, "{name}: a memory access");
         assert_eq!(did.writes_pc, said.writes_pc, "{name}: a write of the pc");
         assert_eq!(did.sets_itstate, said.sets_itstate, "{name}: ITSTATE");
+    }
+}
+
+/// Across all instances each effect an emitter is checked against (each encoding's test) happens: a read and a write
+/// of the flags, a memory access, a write of the pc, a write of ITSTATE.
+#[test]
+fn across_the_instances_each_effect_happens() {
+    let mut seen = [false; 5];
+    for instance in instances(1) {
+        let said = instance.effects();
         let happened = [
             said.reads != Flags::NONE,
             written(said) != Flags::NONE,
@@ -284,11 +311,10 @@ fn each_emitter_does_what_its_effects_say() {
     assert_eq!(seen, [true; 5]);
 }
 
-/// With the RAM the only region, each emitter does what its effects say too: the accesses take the fast path, and a
-/// load outside the RAM goes to the slow path, there being no flash.
-#[test]
-fn each_emitter_does_what_its_effects_say_with_only_a_ram() {
-    for (name, instance) in instances() {
+/// With the RAM the only region, the emitter of each instance of `encoding` does what its effects say too: the
+/// accesses take the fast path, and a load outside the RAM goes to the slow path, there being no flash.
+fn check_effects_with_only_a_ram(encoding: &str) {
+    for (name, instance) in instances_of(encoding) {
         let (said, (did, _)) = (
             instance.effects(),
             emit_at(&instance, Flags::ALL, 0, ram_only()),
@@ -384,40 +410,62 @@ fn a_load_of_the_pc_tests_its_alignment_unless_the_core_executes_it() {
     assert_ne!(nop, raise);
 }
 
-/// Outside an IT block an instance has only its encoding's UNPREDICTABLE case; inside one, at ITT EQ's first
-/// instruction (ITSTATE 0x04) and its last (0x08), the case of its place exactly where it is misplaced; the samples
-/// and the encodings of `RESOLVED`.
-#[test]
-fn a_misplaced_instruction_in_an_it_block_has_the_case_of_its_place() {
-    let resolved = RESOLVED.iter().filter_map(|&([hw1, hw2], _)| {
+/// The encodings of `RESOLVED`, each with its name.
+fn resolved() -> impl Iterator<Item = (String, Instance)> {
+    RESOLVED.iter().filter_map(|&([hw1, hw2], _)| {
         let name = format!("resolved {:#010x}", u32::from(hw1) << 16 | u32::from(hw2));
         super::decode(hw1, hw2)
             .ok()
             .map(|instance| (name, instance))
-    });
+    })
+}
+
+/// Outside an IT block `instance` has only its encoding's UNPREDICTABLE case; inside one, at ITT EQ's first instruction
+/// (ITSTATE 0x04) and its last (0x08), the case of its place exactly where it is misplaced: the cases of the two places.
+fn cases_of_its_places(name: &str, instance: &Instance) -> [Option<Unpredictable>; 2] {
+    let effects = instance.effects();
+    assert_eq!(
+        super::case(&effects, ItState::new(0)),
+        effects.case,
+        "{name}"
+    );
+    [(0x04, false), (0x08, true)].map(|(itstate, last)| {
+        let expected = misplaced(name, effects, last).or(effects.case);
+        let case = super::case(&effects, ItState::new(itstate));
+        assert_eq!(case, expected, "{name} at ITSTATE {itstate:#04x}");
+        case
+    })
+}
+
+/// A misplaced instance of `encoding` in an IT block has the case of its place.
+fn check_cases_in_an_it_block(encoding: &str) {
+    for (name, instance) in instances_of(encoding) {
+        cases_of_its_places(&name, &instance);
+    }
+}
+
+/// A misplaced instruction of `RESOLVED` in an IT block has the case of its place; across them and all instances (each
+/// encoding's test checks its own), every case an instance can have happens: `Encoding` has none, and
+/// `UnalignedPcLoad` is known only at run time.
+#[test]
+fn a_misplaced_instruction_in_an_it_block_has_the_case_of_its_place() {
     let mut seen = Vec::new();
-    for (name, instance) in instances().into_iter().chain(resolved) {
+    let resolved = resolved().map(|(name, instance)| cases_of_its_places(&name, &instance));
+    let all = instances(1).map(|instance| {
         let effects = instance.effects();
-        assert_eq!(
-            super::case(&effects, ItState::new(0)),
-            effects.case,
-            "{name}"
-        );
-        for (itstate, last) in [(0x04, false), (0x08, true)] {
-            let expected = misplaced(&name, effects, last).or(effects.case);
-            let case = super::case(&effects, ItState::new(itstate));
-            assert_eq!(case, expected, "{name} at ITSTATE {itstate:#04x}");
-            seen.extend(case.filter(|c| !seen.contains(c)));
+        [0x04, 0x08].map(|itstate| super::case(&effects, ItState::new(itstate)))
+    });
+    for case in resolved.chain(all).flatten().flatten() {
+        if !seen.contains(&case) {
+            seen.push(case);
         }
     }
-    // Every case an instance can have; `Encoding` has none, and `UnalignedPcLoad` is known only at run time.
     assert_eq!(seen.len(), 12, "{seen:?}");
 }
 
-/// With no flag read after it, no emitter writes a flag.
-#[test]
-fn no_emitter_writes_a_flag_nothing_reads() {
-    for (name, instance) in instances() {
+/// With no flag read after it, the emitter of no instance of `encoding` writes a flag.
+fn check_no_flag_nothing_reads(encoding: &str) {
+    for (name, instance) in instances_of(encoding) {
         assert_eq!(
             emitted(&instance, Flags::NONE).writes.0,
             Flags::NONE,

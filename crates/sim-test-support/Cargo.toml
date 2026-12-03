@@ -1,0 +1,14 @@
+[package]
+name = "sim-test-support"
+description = "The tests' support: the counting allocator of the allocation tests, the system allocator, counted per thread, which passes zeroed allocations and reallocations through; and `test_each!`, the tests of a sweep, one per combination of its domains. Dev-only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# The resident memory of the test of a zeroed allocation.
+memory-stats.workspace = true

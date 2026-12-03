@@ -16,9 +16,9 @@ pub(crate) const ALIGN: usize = 64;
 /// The bytes of a jump with a 32-bit displacement.
 const JUMP: usize = 5;
 
-/// The fewest bytes of an arena: past the stubs it holds any block of the cap (the largest, 48 stores of 14
-/// registers, takes under an eighth of it).
-const MIN: usize = 1 << 20;
+/// The fewest bytes of an arena, 256 KiB: past the stubs it holds any block of the cap (the largest, 48 stores of 14
+/// registers, takes under 128 KiB, which a test checks on the smallest arena).
+const MIN: usize = 256 << 10;
 
 /// The bytes every arena is below, 2 GiB: a chained jump's rel32 reaches any address of it from any other.
 const MAX: usize = 1 << 31;
@@ -43,7 +43,7 @@ impl Arena {
         if !(MIN..MAX).contains(&size) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "an arena holds at least 1 MiB and less than 2 GiB",
+                "an arena holds at least 256 KiB and less than 2 GiB",
             ));
         }
         CodeMemory::new(size).map(|memory| Self {

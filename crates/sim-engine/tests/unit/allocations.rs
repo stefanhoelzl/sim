@@ -1,7 +1,7 @@
 //! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/vectors-and-speed/compile-buffers.md): once
 //! the translator is warm, neither compiling a block nor the rest of a run allocates: the slow-path calls and the
 //! address space's lookup behind them, a run that ends in a fault, and one that raises. Each is measured with
-//! `sim_test_alloc::allocations` as `the_steady_state_allocates_nothing` measures the chained run.
+//! `sim_test_support::allocations` as `the_steady_state_allocates_nothing` measures the chained run.
 
 use core::num::NonZeroUsize;
 
@@ -12,7 +12,7 @@ use sim_engine::__private::stats;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{Armv8m, Exception};
-use sim_test_alloc::allocations;
+use sim_test_support::allocations;
 
 use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, isa, run};
 

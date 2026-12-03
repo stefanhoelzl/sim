@@ -1,6 +1,6 @@
 # Feature 4: the tests of `sim-engine` and `sim-isa-armv8m` under 100 ms of CPU
 
-Status: agreed by the human (2026-12-03), the public API word for word; the design read's nine findings folded in.
+Status: done (254719b42, gate passed). Agreed by the human (2026-12-03), the public API word for word; the design read's nine findings folded in.
 Milestone: [fast-tests](README.md).
 
 ## Goal

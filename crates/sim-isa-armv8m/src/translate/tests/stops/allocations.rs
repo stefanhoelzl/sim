@@ -1,7 +1,7 @@
 //! The room a `BlockOut` reserves is a block's of the cap of any instance: a fresh one writes it without an allocation
 //! (coding-guidelines.md, "Runtime hygiene").
 
-use sim_test_alloc::allocations;
+use sim_test_support::allocations;
 
 use super::super::{BlockKey, BlockOut, CODE, Instance, Translate, layout, ram_only};
 use super::{OUTSIDE, halfwords, isa, samples, space};
@@ -22,15 +22,14 @@ fn special() -> impl Iterator<Item = (String, Instance)> {
         })
 }
 
-/// A fresh `BlockOut` writes 48 of any one instance without an allocation. (One whose instance ends the block writes it
+/// A fresh `BlockOut` writes 48 of each of `instances` without an allocation. (One whose instance ends the block writes it
 /// once.)
-#[test]
-fn a_block_of_the_cap_of_any_instance_allocates_nothing() {
+fn check_no_allocation(instances: &[(String, Instance)]) {
     for layout in [layout(), ram_only()] {
         let isa = isa(|_| 1, |_| Resolution::Execute);
         let mut out = BlockOut::new(layout);
-        for (name, instance) in samples().chain(special()) {
-            let space = space(&halfwords(&instance).repeat(48));
+        for (name, instance) in instances {
+            let space = space(&halfwords(instance).repeat(48));
             let key = BlockKey {
                 pc: CODE,
                 word: OUTSIDE,
@@ -43,4 +42,16 @@ fn a_block_of_the_cap_of_any_instance_allocates_nothing() {
             assert_eq!(counted, 0, "{name}");
         }
     }
+}
+
+/// A block of the cap of any sample of `encoding` allocates nothing.
+pub(in crate::translate::tests) fn check_encoding(encoding: &str) {
+    let samples: Vec<(String, Instance)> = samples(encoding).collect();
+    check_no_allocation(&samples);
+}
+
+/// A block of the cap of any MRS or MSR of each `SYSm` allocates nothing.
+#[test]
+fn a_block_of_the_cap_of_any_special_register_access_allocates_nothing() {
+    check_no_allocation(&special().collect::<Vec<_>>());
 }

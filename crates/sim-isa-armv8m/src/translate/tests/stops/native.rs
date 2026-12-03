@@ -45,18 +45,18 @@ const FORMS: [&[u16]; 26] = [
     &[0x6008],
 ];
 
-#[test]
-fn no_jump_lands_inside_the_patch_of_a_boundary_of_little_code() {
+/// No jump lands inside the patch of a boundary of `FORMS[first]` followed by each form, in and out of an IT block:
+/// some jump and some boundary are seen, since `FORMS` holds instructions with a jump.
+fn check_first_form(first: usize) {
     let names = local_names();
     let isa = isa(COSTS[2], |_| Resolution::Execute);
     let mut seen = [0, 0];
-    let pairs = || FORMS.iter().flat_map(|f| FORMS.iter().map(move |s| (f, s)));
     for layout in [layout(), ram_only()] {
         let mut out = BlockOut::new(layout);
-        for (first, second) in pairs() {
+        for second in FORMS {
             for word in [OUTSIDE, FIRST, LAST] {
                 // MOVS r0, #1, which writes no code; CMP r0, #0, which kills every flag.
-                let code = [first, second, &[0x2001, 0x2800, B_SELF][..]].concat();
+                let code = [FORMS[first], second, &[0x2001, 0x2800, B_SELF][..]].concat();
                 write(&isa, &code, word, &mut out);
                 let wrong = patched_wrongly(&mut out, &names, &mut seen);
                 assert_eq!(wrong, None, "{code:04x?} at {word:#x}");
@@ -64,5 +64,17 @@ fn no_jump_lands_inside_the_patch_of_a_boundary_of_little_code() {
             }
         }
     }
-    assert!(seen.iter().all(|&n| n > 2_000), "{seen:?}");
+    assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
+}
+
+mod no_jump_lands_inside_the_patch_of_a_boundary_of_little_code {
+    use super::check_first_form;
+
+    // Each form of `FORMS` first, as `udiv`.
+    sim_test_support::test_each!(check_first_form; [
+        lsls_1 = 0, lsrs_31 = 1, asrs_1 = 2, movs_w_asr = 3, add_w_lsl = 4, and_w_lsr = 5, tst_w_lsl = 6,
+        mul_w = 7, muls = 8, mla = 9, mls = 10, mov = 11, movs = 12, nop = 13, adds = 14, cmp = 15,
+        adcs = 16, ldr = 17, strex = 18, udiv = 19, lsls_register = 20, ssat = 21, add_w_imm = 22,
+        add_register = 23, ldr_register = 24, str = 25,
+    ]);
 }

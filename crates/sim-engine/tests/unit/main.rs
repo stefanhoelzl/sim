@@ -31,14 +31,14 @@ use std::os::unix::fs::FileExt;
 use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
 use sim::time::{CycleAt, Cycles1};
 use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::__private::{Stats, blocks, code_range, require_bmi2, stats, with_arena};
+use sim_engine::__private::{Stats, blocks, code_range, flush, require_bmi2, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Resolution, Resolutions,
     Unpredictable,
 };
 use sim_model_cortex_m::unpredictable::m33;
-use sim_test_alloc::{allocations, resident};
+use sim_test_support::allocations;
 
 /// A field of the state, by its accessor.
 type Field = fn(&mut Armv8mState) -> &mut u32;
@@ -92,8 +92,14 @@ fn isa_resolving(cap: usize, resolutions: Resolutions) -> Armv8m {
 
 /// The code region with `code` at its start, and the RAM of `ram_size` bytes with `data` at its start.
 fn memory(code: &[u16], ram_size: u32, data: &[(u32, u32)]) -> AddressSpace {
-    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    bytes.resize(CODE_SIZE as usize, 0);
+    let mut bytes = vec![0; CODE_SIZE as usize];
+    assert!(
+        2 * code.len() <= bytes.len(),
+        "the program fits the code region"
+    );
+    for (at, h) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(code) {
+        *at = h.to_le_bytes();
+    }
     let mut ram = vec![0; ram_size as usize];
     for &(addr, word) in data {
         let at = (addr - RAM) as usize;
@@ -506,6 +512,21 @@ fn a_cap_cut_inside_an_it_block_carries_itstate_into_the_next_block() {
     assert_eq!(core.state.r[1], 2);
 }
 
+/// A flushed translator forgets its blocks: other code at the same addresses runs as written, not as the code before.
+#[test]
+fn a_flushed_translator_runs_other_code_at_the_same_addresses() {
+    // MOVS r0, #1; B ., then MOVS r0, #2; B .: each MOVS 1, then B . 120, in which the deadline falls.
+    let mut translator = Translator::new().unwrap();
+    let mut first = core(&[0x2001, B_SELF], &[]);
+    assert_eq!(run(&mut translator, &mut first, 2), RunEnd::BudgetSpent);
+    flush(&mut translator);
+    let mut second = core(&[0x2002, B_SELF], &[]);
+    assert_eq!(run(&mut translator, &mut second, 2), RunEnd::BudgetSpent);
+    assert_eq!((first.state.r[0], second.state.r[0]), (1, 2));
+    let stats = stats(&translator);
+    assert_eq!((stats.blocks, stats.flushes), (2, 1));
+}
+
 #[test]
 fn another_region_layout_flushes_the_cache() {
     let program = [0x2001, 0x2102, 0x2203, B_SELF];
@@ -523,13 +544,13 @@ fn another_region_layout_flushes_the_cache() {
 
 #[test]
 fn a_full_arena_flushes_the_cache() {
-    // The blocks `MOVS r0, #k; B` to the next one (T2, -2: the next halfword pair) that fill the code region, then
-    // B .: more code than the smallest arena, 1 MiB, holds.
-    let blocks = (CODE_SIZE - 2) / 4;
+    // 4096 blocks `MOVS r0, #k; B` to the next one (T2, -2: the next halfword pair), then B .: each takes at least a
+    // line of 64 bytes, more than the smallest arena, 256 KiB, holds past its stubs.
+    let blocks = 4096;
     let movs = |k: u32| 0x2000 | u16::try_from(k % 256).unwrap();
     let mut program: Vec<u16> = (0..blocks).flat_map(|k| [movs(k), 0xE7FF]).collect();
     program.push(B_SELF);
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(256 << 10).unwrap();
     let mut core = core(&program, &[]);
     // A block: MOVS 1, B 20, refill 100.
     let end = 121 * u64::from(blocks);
@@ -559,18 +580,24 @@ fn permissions(addr: usize) -> String {
 }
 
 #[test]
-fn a_block_of_the_cap_of_the_longest_emitter_fits_an_eighth_of_the_smallest_arena() {
+fn a_block_of_the_cap_of_the_longest_emitter_fits_the_smallest_arena_past_the_stubs() {
     // 48 `STMDB r0, {r0-r12, lr}` (T1, §C2.4.223), the emitter that writes the most code: 14 stores, each with its
     // fast path and its cold path; then B . A store multiple of 14 registers costs 10 + 14; the deadline falls in the
     // last one, after 47 * 24 = 1128 cycles.
     let mut program = [0xE900, 0x5FFF].repeat(48);
     program.push(B_SELF);
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(256 << 10).unwrap();
     let mut core = core(&program, &[(access!(r[0]), RAM + 0x100)]);
     assert_eq!(run(&mut translator, &mut core, 1129), RunEnd::BudgetSpent);
     assert_eq!(core.state.pc, CODE + 4 * 48);
+    // The stubs and the block in the smallest arena, with no flush: the block fits past the stubs, with room to
+    // spare (under half of it).
     let range = code_range(&translator);
-    assert!(range.end - range.start < (1 << 20) / 8, "{range:x?}");
+    assert!(range.end - range.start < (256 << 10) / 2, "{range:x?}");
+    assert_eq!(
+        (stats(&translator).blocks, stats(&translator).flushes),
+        (1, 0)
+    );
 }
 
 #[test]
@@ -652,6 +679,11 @@ fn the_steady_state_allocates_nothing() {
     assert_eq!(counted, 0);
 }
 
+/// The process's resident memory in bytes.
+fn resident() -> usize {
+    memory_stats::memory_stats().unwrap().physical_mem
+}
+
 /// A translator's translation cache is reserved zeroed (32 MiB for the default arena) and costs only the pages it uses:
 /// a translator that runs a small program leaves the resident memory under 4 MiB above where it was before
 /// `Translator::new()`, the core and its memory built before. A counting allocator that writes its zeroed allocations
@@ -659,11 +691,11 @@ fn the_steady_state_allocates_nothing() {
 #[test]
 fn a_translator_costs_only_the_pages_it_uses() {
     let mut core = core(&ADDS_LOOP, &[]);
-    let before = resident().unwrap();
+    let before = resident();
     let mut translator = Translator::new().unwrap();
     assert_eq!(run(&mut translator, &mut core, 1_000), RunEnd::BudgetSpent);
     // Nine iterations of 121 cycles, as in the first test.
     assert_eq!(core.state.r[0], 9);
-    let grown = resident().unwrap().saturating_sub(before);
+    let grown = resident().saturating_sub(before);
     assert!(grown < 4 << 20, "{grown} bytes");
 }

@@ -15,8 +15,8 @@ dynasmrt.workspace = true
 arrayvec.workspace = true
 
 [dev-dependencies]
-# The test that writing a block allocates nothing counts the allocations.
-sim-test-alloc.workspace = true
+# The test that writing a block allocates nothing counts the allocations; the sweeps take a test per combination.
+sim-test-support.workspace = true
 # The unit tests and the ISA vectors run on the translator.
 sim-engine.workspace = true
 # It runs them as the Cortex-M33 resolves the UNPREDICTABLE cases.

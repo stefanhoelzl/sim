@@ -125,12 +125,12 @@ Tests and coverage: see [testing](testing.md).
 - Named exception: the translator's `unsafe trait Translate` (`sim::exec`), whose `# Safety` states the rules the
   code an ISA writes keeps (registers, stack, memory, exits), and its one `unsafe impl` in `sim-isa-armv8m`, whose
   `// SAFETY:` says how its emitter keeps them. Neither crate has other `unsafe`: each denies `unsafe_code` and expects it at the trait or the impl.
-- Named exception: the one `unsafe impl GlobalAlloc` of the test-only crate `sim-test-alloc`, the counting allocator
+- Named exception: the one `unsafe impl GlobalAlloc` of the test-only crate `sim-test-support`, the counting allocator
   of the allocation tests, which only forwards each method to `System`. The crate has no other `unsafe`: it denies
   `unsafe_code` and expects it at the impl.
 - Everything else: `#![forbid(unsafe_code)]` (peripherals, models, builder, time model, decoders).
 - No checking mode: tests check generated code through read-only inspection seams.
-- A design that adds `unsafe` names its sanitizer or Miri run. The allocator of `sim-test-alloc` has none: both need a
+- A design that adds `unsafe` names its sanitizer or Miri run. The allocator of `sim-test-support` has none: both need a
   nightly toolchain, which the project doesn't use; its unit tests cover each of its methods.
 
 ## Determinism hygiene (enforced via the root `clippy.toml`'s `disallowed-types` and `disallowed-methods`)
@@ -146,8 +146,8 @@ Tests and coverage: see [testing](testing.md).
 
 ## Runtime hygiene
 - No allocation on a hot path. The change that builds a hot path names it here and adds its counting-allocator
-  test (`sim_test_alloc::allocations`), which fails on the first allocation in steady state. The counter is
-  `sim-test-alloc`'s. It counts per thread, so another thread of the test process, such as the main thread of the
+  test (`sim_test_support::allocations`), which fails on the first allocation in steady state. The counter is
+  `sim-test-support`'s. It counts per thread, so another thread of the test process, such as the main thread of the
   test harness, doesn't count. It passes `alloc_zeroed` and `realloc` through to the system allocator: a counting
   allocator that writes its zeroed allocations makes every table reserved up front cost its full size in the tests.
   The hot paths:

@@ -2,7 +2,7 @@
 //! translator.md "Invariants not enforced by types"), over samples of every encoding: `exit-within-max` and
 //! `no-jump-into-a-patch`; and the word of a boundary, from which the state is completed.
 
-mod allocations;
+pub(super) mod allocations;
 mod native;
 
 use dynasmrt::components::{LabelRegistry, StaticLabel};
@@ -11,7 +11,7 @@ use sim::{BlockCycles, Boundary, HostFlags};
 
 use super::{
     Access, AddressSpaceBuilder, Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, Cycles1, Instance,
-    PriorityBits, Translate, instances, layout, ram_only, undefined,
+    PriorityBits, Translate, instances, instances_of, layout, ram_only, undefined,
 };
 use crate::translate::decode;
 use crate::{CostClass, Resolution, Resolutions};
@@ -85,10 +85,10 @@ fn write(isa: &Armv8m, code: &[u16], word: u32, out: &mut BlockOut) {
         .unwrap();
 }
 
-/// One in 32 of the samples of each encoding, each its word's instance: the tables may decode a sample as a more specific
+/// One in 32 of the samples of `encoding`, each its word's instance: the tables may decode a sample as a more specific
 /// encoding's.
-fn samples() -> impl Iterator<Item = (String, Instance)> {
-    instances()
+fn samples(encoding: &str) -> impl Iterator<Item = (String, Instance)> {
+    instances_of(encoding)
         .into_iter()
         .step_by(32)
         .filter_map(|(name, sample)| {
@@ -111,20 +111,27 @@ fn programs(instance: &Instance) -> [(Vec<u16>, u32); 4] {
     ]
 }
 
-/// An exit that costs more than its block's max fails the write or the finish: no instance, in or out of an IT block,
-/// resolved as any core resolves it, has one.
-#[test]
-fn no_exit_of_an_instance_costs_more_than_its_block_s_max() {
+/// An exit that costs more than its block's max fails the write or the finish: no sample of `encoding`, in or out of an
+/// IT block, resolved as any core resolves it, has one.
+pub(super) fn check_exits_within_max(encoding: &str) {
     let mut out = BlockOut::new(layout());
-    let programs: Vec<_> = samples().flat_map(|(_, i)| programs(&i)).collect();
+    let programs: Vec<_> = samples(encoding).flat_map(|(_, i)| programs(&i)).collect();
     for (cost, resolutions) in COSTS.into_iter().flat_map(|c| RESOLUTIONS.map(|r| (c, r))) {
         let isa = isa(cost, resolutions);
         for (code, word) in &programs {
             write(&isa, code, *word, &mut out);
             assert!(out.finish().is_ok());
         }
-        // INVSTATE, entered with EPSR.T 0.
-        write(&isa, &[NOP], 0, &mut out);
+    }
+}
+
+/// INVSTATE, entered with EPSR.T 0, has no exit that costs more than its block's max, at any cost of each class and
+/// resolution.
+#[test]
+fn no_exit_of_invstate_costs_more_than_its_block_s_max() {
+    let mut out = BlockOut::new(layout());
+    for (cost, resolutions) in COSTS.into_iter().flat_map(|c| RESOLUTIONS.map(|r| (c, r))) {
+        write(&isa(cost, resolutions), &[NOP], 0, &mut out);
         assert!(out.finish().is_ok());
     }
 }
@@ -235,19 +242,24 @@ fn patched_wrongly(
     })
 }
 
-/// No jump of a block of samples of every encoding lands inside the bytes a patch at one of its boundaries covers.
+/// The descriptions' local labels the patch check reads include those of the saturating and the dividing code.
 #[test]
-fn no_jump_lands_inside_the_patch_of_a_boundary() {
+fn the_local_labels_hold_those_of_the_saturating_and_dividing_code() {
     let names = local_names();
     assert!(
         names.contains(&"done") && names.contains(&"saturated"),
         "{names:?}"
     );
+}
+
+/// No jump of a block of samples of `encoding` lands inside the bytes a patch at one of its boundaries covers.
+pub(super) fn check_no_jump_into_a_patch(encoding: &str) {
+    let names = local_names();
     let isa = isa(COSTS[2], |_| Resolution::Execute);
     let mut seen = [0, 0];
     for layout in [layout(), ram_only()] {
         let mut out = BlockOut::new(layout);
-        for (name, instance) in samples() {
+        for (name, instance) in samples(encoding) {
             for (code, word) in programs(&instance) {
                 write(&isa, &code, word, &mut out);
                 let wrong = patched_wrongly(&mut out, &names, &mut seen);
@@ -256,17 +268,42 @@ fn no_jump_lands_inside_the_patch_of_a_boundary() {
             }
         }
     }
+    assert!(seen[1] > 0, "{seen:?}");
+}
+
+/// Across one in 64 samples of every encoding, each first in its block outside an IT block (each encoding's test
+/// checks its own blocks in every place), the patch check sees more than 2 000 jump targets and 2 000 boundaries: it
+/// reads the labels the code jumps to.
+#[test]
+fn the_patch_check_sees_the_jump_targets_of_the_samples() {
+    let names = local_names();
+    let isa = isa(COSTS[2], |_| Resolution::Execute);
+    let mut seen = [0, 0];
+    let mut out = BlockOut::new(layout());
+    for instance in instances(64) {
+        let (code, word) = programs(&instance)[1].clone();
+        write(&isa, &code, word, &mut out);
+        patched_wrongly(&mut out, &names, &mut seen);
+        assert!(out.finish().is_ok());
+    }
     assert!(seen.iter().all(|&n| n > 2_000), "{seen:?}");
 }
 
-/// Each sample whose flags the next instruction overwrites, in and out of an IT block: the boundary after it is a span of
-/// one instruction from the last one; the boundary after the next instruction, whose flags live, holds the state.
-#[test]
-fn a_boundary_whose_flags_no_code_computed_is_a_span_from_the_last_one() {
+/// Whether the boundary after `instance` at the key word `word` holds stale flags: flags it writes that no code computes,
+/// since the next instruction overwrites them.
+fn stale(instance: &Instance, word: u32) -> bool {
+    let effects = instance.effects();
+    super::written(effects) != super::Flags::NONE
+        && (word == OUTSIDE || effects.writes.1 == super::Writes::Always)
+}
+
+/// Each sample of `encoding` whose flags the next instruction overwrites, in and out of an IT block: the boundary after
+/// it is a span of one instruction from the last one; the boundary after the next instruction, whose flags live, holds
+/// the state.
+pub(super) fn check_stale_spans(encoding: &str) {
     let isa = isa(COSTS[2], |_| Resolution::Execute);
     let mut out = BlockOut::new(layout());
-    let mut spans = 0;
-    for (name, instance) in samples() {
+    for (name, instance) in samples(encoding) {
         let effects = instance.effects();
         let ends = effects.writes_pc || effects.ends_block();
         for word in [OUTSIDE, LAST] {
@@ -274,16 +311,27 @@ fn a_boundary_whose_flags_no_code_computed_is_a_span_from_the_last_one() {
             code.extend([CMP, B_SELF]);
             write(&isa, &code, word, &mut out);
             let written: Vec<u32> = out.boundaries().iter().map(|b| b.span).collect();
-            let stale = super::written(effects) != super::Flags::NONE
-                && (word == OUTSIDE || effects.writes.1 == super::Writes::Always);
-            let both = [u32::from(stale), 0];
+            let both = [u32::from(stale(&instance, word)), 0];
             let expected = if ends { &[][..] } else { &both };
             // IT, whose block's compare keeps every flag, writes none itself.
             assert_eq!(written, expected, "{name} at {word:#x}");
-            spans += u32::from(stale);
             assert!(out.finish().is_ok());
         }
     }
+}
+
+/// Across the samples of all encodings (each encoding's test checks its own spans), more than 100 boundaries are stale.
+#[test]
+fn more_than_100_boundaries_of_the_samples_are_stale() {
+    let samples = instances(32);
+    let spans: usize = samples
+        .map(|instance| {
+            [OUTSIDE, LAST]
+                .into_iter()
+                .filter(|&word| stale(&instance, word))
+                .count()
+        })
+        .sum();
     assert!(spans > 100, "{spans}");
 }
 

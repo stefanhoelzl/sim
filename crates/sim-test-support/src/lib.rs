@@ -3,8 +3,6 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::path::Path;
-use std::{fs, io};
 
 thread_local! {
     /// The allocations and reallocations this thread has made, wrapping.
@@ -66,7 +64,7 @@ static ALLOCATOR: Counting = Counting;
 /// ```
 /// use std::hint::black_box;
 ///
-/// use sim_test_alloc::allocations;
+/// use sim_test_support::allocations;
 ///
 /// let mut values = Vec::with_capacity(4);
 /// assert_eq!(allocations(|| values.push(black_box(1))), 0);
@@ -79,33 +77,58 @@ pub fn allocations(f: impl FnOnce()) -> usize {
     COUNTED.with(Cell::get).wrapping_sub(before)
 }
 
-/// The process's resident memory in bytes: the second field of `/proc/self/statm`, in pages of 4 KiB (the base page
-/// of x86-64, the translator's only host).
+#[cfg(test)]
+mod tests;
+
+/// One test per value of a sweep's domain, or per combination of two domains, each named by its values.
 ///
-/// # Errors
-///
-/// Fails when `/proc/self/statm` can't be read or its second field isn't a number.
+/// Each test calls the sweep's check with its values: `test_each!(check; [a = 0, b = 1])` gives the tests `a` and `b`,
+/// which call `check(0)` and `check(1)`; `test_each!(check; [a = 0, ...]; [x = 'x', ...])` a module per value of the
+/// first domain with a test per value of the second, `a::x` calling `super::check(0, 'x')`. The values are literals or
+/// paths from the crate root, since the tests of two domains lie in a module of their own. With
+/// `const LIST: &[T] = [a = 0, ...]` as its first domain, it also names the first domain's values `LIST`, in their
+/// order, for a test that compares the domain with where it comes from. The tests of a sweep cover its domain by
+/// construction, a failure names its combination, and each test runs one combination's share of the sweep's time.
 ///
 /// # Examples
 ///
 /// ```
-/// assert!(sim_test_alloc::resident()? > 0);
-/// # Ok::<(), std::io::Error>(())
+/// fn check(first: u32, second: u32) {
+///     assert!(first < second);
+/// }
+///
+/// mod pairs {
+///     use super::check;
+///
+///     sim_test_support::test_each!(check; [one = 1, two = 2]; [three = 3, four = 4]);
+/// }
+/// # fn main() {}
 /// ```
-pub fn resident() -> io::Result<usize> {
-    resident_in(Path::new("/proc/self/statm"))
+#[macro_export]
+macro_rules! test_each {
+    ($check:ident; [$($a:ident = $av:expr),+ $(,)?]) => {
+        $(
+            #[test]
+            fn $a() {
+                $check($av);
+            }
+        )+
+    };
+    ($check:ident; [$($a:ident = $av:expr),+ $(,)?]; $bs:tt) => {
+        $($crate::test_each!(@row $check; $a = $av; $bs);)+
+    };
+    ($check:ident; const $list:ident: $ty:ty = [$($a:ident = $av:expr),+ $(,)?]; $bs:tt) => {
+        const $list: $ty = &[$($av),+];
+        $crate::test_each!($check; [$($a = $av),+]; $bs);
+    };
+    (@row $check:ident; $a:ident = $av:expr; [$($b:ident = $bv:expr),+ $(,)?]) => {
+        mod $a {
+            $(
+                #[test]
+                fn $b() {
+                    super::$check($av, $bv);
+                }
+            )+
+        }
+    };
 }
-
-/// The resident memory in bytes that the `statm` file at `statm` states.
-fn resident_in(statm: &Path) -> io::Result<usize> {
-    let statm = fs::read_to_string(statm)?;
-    let pages = statm
-        .split_whitespace()
-        .nth(1)
-        .ok_or(io::ErrorKind::InvalidData)?;
-    let pages: usize = pages.parse().map_err(io::Error::other)?;
-    Ok(pages * 4096)
-}
-
-#[cfg(test)]
-mod tests;

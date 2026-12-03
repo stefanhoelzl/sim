@@ -3,7 +3,7 @@
 //! the same deadline; what the translator compiles and flushes is read through its counters only.
 
 use sim::Core;
-use sim_engine::__private::{blocks, stats, with_arena};
+use sim_engine::__private::{blocks, stats, with_kept};
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
@@ -56,7 +56,7 @@ fn a_repeated_stop_past_stale_flags_compiles_nothing() {
 #[test]
 fn a_stop_past_stale_flags_after_another_region_layout_is_exact() {
     // Two programs at the same pcs, whose spans have the same keys and counts, on cores of two region layouts: each
-    // change of the layout flushes the cache, so that each core's stops run its own code.
+    // change of the layout flushes the cache, so that each core's stops run its own code. The table keeps the 47 spans.
     let first = core(&long_span(FILLERS[0]), &[]);
     let program = long_span(FILLERS[1]);
     let second = Core {
@@ -64,8 +64,8 @@ fn a_stop_past_stale_flags_after_another_region_layout_is_exact() {
         ..core(&program, &[])
     };
     let expected = [at_cap_1(&first, 50), at_cap_1(&second, 50)];
-    let mut translator = Translator::new().unwrap();
-    for round in 0..4_u64 {
+    let mut translator = with_kept(1 << 20, 64).unwrap();
+    for round in 0..2_u64 {
         for (start, expected) in [&first, &second].into_iter().zip(&expected) {
             let compiled = stops(&mut translator, start, STALE, expected);
             // The first block, cut after the CMP, and the 47 spans.
@@ -80,8 +80,9 @@ fn a_stop_past_stale_flags_after_another_region_layout_is_exact() {
 #[test]
 fn a_stop_past_stale_flags_after_a_full_arena_s_flush_is_exact() {
     // A STMDB r0, {r0-r12, lr} (T1, §C2.4.223) and B to the next (T2), some 2 KiB of code each: the fillers fill the
-    // smallest arena between the stops at the span's stale boundaries. After the fillers, the span's program.
-    let fillers = 600_usize;
+    // smallest arena, 256 KiB, and more between the stops at the span's stale boundaries, whose table keeps 16 blocks,
+    // more than the stops' 10 spans. After the fillers, the span's program.
+    let fillers = 160_usize;
     let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers);
     let span_at = super::CODE + u32::try_from(2 * program.len()).unwrap();
     program.extend(long_span(FILLERS[0]));
@@ -89,7 +90,7 @@ fn a_stop_past_stale_flags_after_a_full_arena_s_flush_is_exact() {
     let mut spanning = start.clone();
     spanning.state.pc = span_at;
     let expected = at_cap_1(&spanning, 50);
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_kept(256 << 10, 16).unwrap();
     let deadlines = || STALE.step_by(5);
     for k in 0..u32::try_from(fillers).unwrap() {
         let mut filling = start.clone();
@@ -108,20 +109,20 @@ fn a_stop_past_stale_flags_after_a_full_arena_s_flush_is_exact() {
 
 #[test]
 fn a_full_table_takes_the_block_back_and_its_stop_is_exact() {
-    // The smallest arena's table of kept blocks holds fewer than the 47 spans of the program: the stops after it filled
+    // A table that keeps 8 blocks, fewer than the 47 spans of the program: the stops after it filled
     // compile their span at each stop, and the arena takes it back, so that more of them than the arena holds don't fill
     // it.
     let start = core(&long_span(FILLERS[0]), &[]);
     let expected = at_cap_1(&start, 50);
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_kept(256 << 10, 8).unwrap();
     stops(&mut translator, &start, STALE, &expected);
     let full: Vec<u64> = STALE
         .filter(|&deadline| stops(&mut translator, &start, [deadline].into_iter(), &expected) == 1)
         .collect();
     assert!(!full.is_empty() && full.len() < 47, "{full:?}");
-    // Each such stop a block of at least the first 17 instructions, some 3 KiB of code: 800 of them would fill the 1 MiB
+    // Each such stop a block of at least the first 17 instructions, some 3 KiB of code: 180 of them would fill the 256 KiB
     // arena twice.
-    for _ in 0..800 {
+    for _ in 0..180 {
         assert_eq!(
             stops(&mut translator, &start, [full[0]].into_iter(), &expected),
             1
@@ -145,21 +146,21 @@ fn the_block_map_lists_a_kept_span_as_a_block_of_its_own() {
     assert_eq!(pcs, [super::CODE, super::CODE]);
 }
 
-/// The default arena's table keeps 1 024 spans: past them, a stop at a new stale boundary compiles its span at each
-/// stop, and the arena takes it back.
+/// A table keeps as many spans as it has room for (the default arena's 1 024, the library's unit test): past them, a
+/// stop at a new stale boundary compiles its span at each stop, and the arena takes it back.
 #[test]
-fn the_default_table_keeps_1024_spans_and_takes_the_next_back() {
-    // 22 blocks of the cap, each ADDS r0, #1, 46 fillers, and CMP r0, #0 (48 cycles); then B .. A stop at each cycle
+fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
+    // 2 blocks of the cap, each ADDS r0, #1, 46 fillers, and CMP r0, #0 (48 cycles); then B .. A stop at each cycle
     // resumes at the boundary before it: at the 47 stale boundaries of each block, the stop runs the one instruction
-    // from there as a span of its own, (pc, count 1), 22 * 47 = 1 034 of them.
+    // from there as a span of its own, (pc, count 1), 2 * 47 = 94 of them, past a table that keeps 64.
     let mut program = [&[0x3001][..], &FILLERS[0].repeat(46), &[0x2800]]
         .concat()
-        .repeat(22);
+        .repeat(2);
     program.push(super::B_SELF);
     let start = core(&program, &[]);
-    let last = 22 * 48;
+    let last = 2 * 48;
     let expected = at_cap_1(&start, last);
-    let mut translator = Translator::new().unwrap();
+    let mut translator = with_kept(1 << 20, 64).unwrap();
     let pass = |translator: &mut Translator<Armv8m>| {
         let mut core = start.clone();
         let before = compiled(translator);
@@ -174,11 +175,11 @@ fn the_default_table_keeps_1024_spans_and_takes_the_next_back() {
         }
         compiled(translator) - before
     };
-    // The first pass: the 22 blocks and the 1 034 spans.
-    assert_eq!(pass(&mut translator), 22 + 1_034);
-    // Each later pass: the 10 spans past the table's 1 024, taken back at each stop.
+    // The first pass: the 2 blocks and the 94 spans.
+    assert_eq!(pass(&mut translator), 2 + 94);
+    // Each later pass: the 30 spans past the table's 64, taken back at each stop.
     for _ in 0..2 {
-        assert_eq!(pass(&mut translator), 1_034 - 1_024);
+        assert_eq!(pass(&mut translator), 94 - 64);
     }
     assert_eq!(stats(&translator).flushes, 0);
 }

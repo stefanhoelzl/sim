@@ -228,6 +228,16 @@ impl AddressSpaceBuilder {
     }
 }
 
+impl From<AddressSpace> for AddressSpaceBuilder {
+    /// The builder of the regions of `space`, their bytes as `space` left them: [`AddressSpaceBuilder::build`]
+    /// gives the same address space back, and [`AddressSpaceBuilder::write`] changes any of its bytes.
+    fn from(space: AddressSpace) -> Self {
+        Self {
+            regions: space.regions,
+        }
+    }
+}
+
 /// Where bytes go in a builder: the index of the region that holds them all, and their offset in it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Place {

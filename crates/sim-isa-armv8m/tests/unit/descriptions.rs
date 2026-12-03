@@ -9,9 +9,6 @@ use sim::memory::Width;
 use sim_isa_armv8m::Armv8m;
 use sim_isa_armv8m::descriptions::TABLES;
 
-/// The first halfwords of the 32-bit encodings [DDI0553 rB.z §C2.1 p.478].
-const WIDE_FIRST: u16 = 0xE800;
-
 /// Every encoding: its instruction's name, its own name, and its pattern.
 fn encodings() -> Vec<(&'static str, &'static str, Pattern)> {
     Armv8m::INSTRUCTIONS
@@ -93,10 +90,10 @@ fn the_described_instructions_have_their_encodings() {
     assert_eq!(TABLES.instructions().len(), 218);
 }
 
-#[test]
-fn the_16_bit_table_is_the_linear_match_on_every_halfword() {
+/// The 16-bit table is the linear match on every halfword whose top four bits are `top`.
+fn check_16_bit_part(top: u16) {
     let all = encodings();
-    for hw in 0..=u16::MAX {
+    for hw in top << 12..=(top << 12 | 0x0FFF) {
         let (expected, tie) = linear(&all, u32::from(hw), 16);
         assert!(!tie, "{hw:#06x}");
         let found = TABLES.lookup16(hw).map(|(i, e)| (i.name(), e.name()));
@@ -104,13 +101,23 @@ fn the_16_bit_table_is_the_linear_match_on_every_halfword() {
     }
 }
 
-/// Every first halfword of the 32-bit space with every 61st second halfword, and all of them for every 769th first
-/// halfword, so that the test stays within nextest's limit: the linear match of each first halfword runs over the
-/// 32-bit patterns that halfword matches.
-#[test]
-fn the_32_bit_tables_are_the_linear_match_on_a_sample() {
+/// The 16-bit table is the linear match on every halfword, a test per value of the top four bits, as `top_b`.
+mod the_16_bit_table_is_the_linear_match_on_every_halfword {
+    use super::check_16_bit_part;
+
+    sim_test_support::test_each!(check_16_bit_part; [
+        top_0 = 0x0, top_1 = 0x1, top_2 = 0x2, top_3 = 0x3, top_4 = 0x4, top_5 = 0x5, top_6 = 0x6, top_7 = 0x7,
+        top_8 = 0x8, top_9 = 0x9, top_a = 0xA, top_b = 0xB, top_c = 0xC, top_d = 0xD, top_e = 0xE, top_f = 0xF,
+    ]);
+}
+
+/// The 32-bit tables are the linear match on the first halfwords whose top byte is `top` and whose bit 7 is `half`, each
+/// with every 61st second halfword, and all of them for every 769th first halfword: the linear match of each first
+/// halfword runs over the 32-bit patterns that halfword matches.
+fn check_32_bit_part(top: u16, half: u16) {
     let all = encodings();
-    for hw1 in WIDE_FIRST..=u16::MAX {
+    let start = top << 8 | half << 7;
+    for hw1 in start..=(start | 0x7F) {
         let high = u32::from(hw1) << 16;
         let all: Vec<_> = all
             .iter()
@@ -128,6 +135,20 @@ fn the_32_bit_tables_are_the_linear_match_on_a_sample() {
             assert_eq!(found, expected, "{insn:#010x}");
         }
     }
+}
+
+/// The 32-bit tables are the linear match on a sample of the 32-bit space, whose first halfwords run from 0xE800
+/// [DDI0553 rB.z §C2.1 p.478], a test per top byte of the first halfword and half of the bytes below it, as
+/// `first_f3::high`.
+mod the_32_bit_tables_are_the_linear_match_on_a_sample {
+    use super::check_32_bit_part;
+
+    sim_test_support::test_each!(check_32_bit_part; [
+        first_e8 = 0xE8, first_e9 = 0xE9, first_ea = 0xEA, first_eb = 0xEB, first_ec = 0xEC, first_ed = 0xED,
+        first_ee = 0xEE, first_ef = 0xEF, first_f0 = 0xF0, first_f1 = 0xF1, first_f2 = 0xF2, first_f3 = 0xF3,
+        first_f4 = 0xF4, first_f5 = 0xF5, first_f6 = 0xF6, first_f7 = 0xF7, first_f8 = 0xF8, first_f9 = 0xF9,
+        first_fa = 0xFA, first_fb = 0xFB, first_fc = 0xFC, first_fd = 0xFD, first_fe = 0xFE, first_ff = 0xFF,
+    ]; [low = 0, high = 1]);
 }
 
 /// The encodings the stored vectors leave out, each with its decode-time UNDEFINED or UNPREDICTABLE, as DDI0553

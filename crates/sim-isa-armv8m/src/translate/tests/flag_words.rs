@@ -14,7 +14,7 @@ use sim_engine::Translator;
 
 use super::{
     Access, AddressSpaceBuilder, BlockKey, BlockOut, CODE, Colds, Flags, HostReg, Instance, RAX,
-    RCX, Translate, X64, emit_at, emitter_in, holds, instances, isa, layout, x64,
+    RCX, Translate, X64, emit_at, emitter_in, holds, instances_of, isa, layout, x64,
 };
 use crate::__private::with_block_cap;
 use crate::translate::decode;
@@ -327,18 +327,12 @@ fn program(instance: &Instance) -> [u16; 4] {
     }
 }
 
-/// One in 8 of the samples of each encoding, and an MRS of the APSR, outside an IT block and under a condition, another for
-/// each sample, runs the same whatever the upper three bytes of the flag words hold, and leaves them as they were: no code's
-/// result depends on a read wider than a flag's byte, and no code writes more than it. Each sample runs from every setting
-/// of the flags with its registers in the RAM and the monitor open, and from all flags clear and all set in each other of
-/// [`SETUPS`], so that its cold paths, slow paths, and fault exits run too. Each word is read by a sample, and written by
-/// one.
-#[test]
-fn no_code_accesses_a_flag_word_but_by_its_byte() {
-    // MRS r0, APSR (T1, §C2.4.125), the only reader of Q, whose SYSm few samples have.
-    let mrs = decode(0xF3EF, 0x8000).ok().map(|i| ("MRS".to_owned(), i));
-    let drawn = instances().into_iter().step_by(8);
-    let samples: Vec<(String, Instance)> = drawn.chain(mrs).collect();
+/// Each of `samples`, outside an IT block and under a condition, another for each sample, runs the same whatever the
+/// upper three bytes of the flag words hold, and leaves them as they were: no code's result depends on a read wider
+/// than a flag's byte, and no code writes more than it. Each sample runs from every setting of the flags with its
+/// registers in the RAM and the monitor open, and from all flags clear and all set in each other of [`SETUPS`], so that
+/// its cold paths, slow paths, and fault exits run too. The words some sample read, and those some sample wrote.
+fn runs_of(samples: &[(String, Instance)]) -> ([bool; 6], [bool; 6]) {
     let code: Vec<[u16; 4]> = samples.iter().map(|(_, i)| program(i)).collect();
     let mut translator = Translator::new().unwrap();
     let [mut clear, mut set] = [core_of(&code), core_of(&code)];
@@ -373,7 +367,34 @@ fn no_code_accesses_a_flag_word_but_by_its_byte() {
         }
     }
     assert_eq!(clear.address_space, set.address_space);
-    assert_eq!((read, written), ([true; 6], [true; 6]));
+    (read, written)
+}
+
+/// One in 8 of the samples of `encoding`, as [`runs_of`] says.
+pub(super) fn check_flag_words(encoding: &str) {
+    let samples: Vec<(String, Instance)> = instances_of(encoding).into_iter().step_by(8).collect();
+    runs_of(&samples);
+}
+
+/// Each flag word is read by a run and written by one (each encoding's test checks its own runs): MRS r0, APSR (T1,
+/// §C2.4.125) reads all six, Q only it, whose `SYSm` few samples have; from all flags clear and the registers' RAM
+/// addresses, CMP r0, r0 (T1) writes Z and C, LSLS r0, r1, #2 (T2, §C2.4.101) N, SUBS.W r0, r1, r2, LSL #2 (T2) V,
+/// SSAT r0, #8, r1 (T1, §C2.4.199) Q, and SADD16 r0, r1, r2 (T1, §C2.4.170) GE.
+#[test]
+fn each_flag_word_is_read_and_written() {
+    let named = [
+        (0xF3EF, 0x8000),
+        (0x4280, 0),
+        (0x0088, 0),
+        (0xEBB1, 0x0082),
+        (0xF301, 0x0007),
+        (0xFA91, 0xF002),
+    ];
+    let samples: Vec<(String, Instance)> = named
+        .into_iter()
+        .map(|(hw1, hw2)| (format!("{hw1:04x} {hw2:04x}"), decode(hw1, hw2).unwrap()))
+        .collect();
+    assert_eq!(runs_of(&samples), ([true; 6], [true; 6]));
 }
 
 /// The fields of the `offset_of!` in the Rust file `source`.

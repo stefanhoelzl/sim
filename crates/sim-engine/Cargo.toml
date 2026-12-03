@@ -17,7 +17,10 @@ memmap2.workspace = true
 sim-isa-armv8m.workspace = true
 # The Cortex-M33 resolutions of the UNPREDICTABLE cases, which the tests run with.
 sim-model-cortex-m.workspace = true
-sim-test-alloc.workspace = true
+# The counting allocator and `test_each!`.
+sim-test-support.workspace = true
+# The resident memory of the test of a translator's pages.
+memory-stats.workspace = true
 # The covering designs and the seeded random numbers of the systematic cases (tests/props/cases.rs).
 sim-vectors = { path = "../sim-vectors" }
 

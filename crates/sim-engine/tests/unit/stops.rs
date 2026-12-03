@@ -15,7 +15,7 @@ use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
-use sim_test_alloc::allocations;
+use sim_test_support::allocations;
 
 use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, RAM, isa, run};
 
@@ -196,18 +196,30 @@ fn a_block_of_the_cap_stops_at_each_of_its_boundaries() {
     check_from(&core(&program, &[]), 52, &[1, 2, 24, 47, 48, 49]);
 }
 
-#[test]
-fn an_it_block_stops_at_each_of_its_boundaries() {
-    // CMP r0, #5; ITTE EQ (§C2.4.66: mask 0110); MOVEQ r1, #1; STREQ r1, [r3]; MOVNE r1, #2; B .
-    let program = [0x2805, 0xBF06, 0x2101, 0x6019, 0x2102, B_SELF];
-    // ITT EQ; CMPEQ r0, #5 (its flags the next condition's); ADDEQ r0, #1 (T2); ADDS r1, #1; B .
-    let compares = [0xBF04, 0x2805, 0x3001, 0x3101, B_SELF];
-    for r0 in [5, 6] {
-        let starts = each_flags(&program, [r0, 0x11, 0x22, RAM + 8]);
-        for start in starts.chain(each_flags(&compares, [r0, u32::MAX, 0, 0])) {
-            check_from(&start, 40, &[1, 31, 32, 33, 34, 36]);
-        }
+/// An IT block stops at each of its boundaries, with r0 `r0` and each setting of the flags: CMP r0, #5; ITTE EQ
+/// (§C2.4.66: mask 0110); MOVEQ r1, #1; STREQ r1, [r3]; MOVNE r1, #2; B ., or, where `compares`, ITT EQ; CMPEQ r0, #5
+/// (its flags the next condition's); ADDEQ r0, #1 (T2); ADDS r1, #1; B .
+fn check_it_block(r0: u32, compares: bool) {
+    let starts = if compares {
+        each_flags(
+            &[0xBF04, 0x2805, 0x3001, 0x3101, B_SELF],
+            [r0, u32::MAX, 0, 0],
+        )
+    } else {
+        each_flags(
+            &[0x2805, 0xBF06, 0x2101, 0x6019, 0x2102, B_SELF],
+            [r0, 0x11, 0x22, RAM + 8],
+        )
+    };
+    for start in starts {
+        check_from(&start, 40, &[1, 31, 32, 33, 34, 36]);
     }
+}
+
+mod an_it_block_stops_at_each_of_its_boundaries {
+    use super::check_it_block;
+
+    sim_test_support::test_each!(check_it_block; [r0_5 = 5, r0_6 = 6]; [moves = false, compares = true]);
 }
 
 #[test]
@@ -324,52 +336,50 @@ const STALE: [(&[u16], u64); 12] = [
     (&[0xBF24, 0x6019, 0x4288, 0x3901, 0x3901, B_SELF], 37),
 ];
 
-/// [`STALE`]'s programs of the index `picks`, from each setting of the flags and two of the registers.
-fn check_stale(picks: core::ops::Range<usize>) {
-    for (program, cycles) in &STALE[picks] {
-        for values in [
-            [u32::MAX, 1, 0x5000_0000, RAM],
-            [5, 0x7FFF_FFFF, 0xA800_0000, RAM],
-        ] {
-            for start in each_flags(program, values) {
-                check_from(&start, cycles + 2, &[1, 2, 3, 31, 32, 51]);
-            }
-        }
+/// The two settings of the registers r0 to r3 of [`STALE`]'s programs.
+const STALE_VALUES: [[u32; 4]; 2] = [
+    [u32::MAX, 1, 0x5000_0000, RAM],
+    [5, 0x7FFF_FFFF, 0xA800_0000, RAM],
+];
+
+/// [`STALE`]'s program `program`, from each setting of the flags and the registers `STALE_VALUES[values]`.
+fn check_stale(program: usize, values: usize) {
+    let (code, cycles) = STALE[program];
+    for start in each_flags(code, STALE_VALUES[values]) {
+        check_from(&start, cycles + 2, &[1, 2, 3, 31, 32, 51]);
     }
 }
 
-#[test]
-fn a_boundary_whose_flags_no_addition_or_compare_computed_is_exact() {
-    check_stale(0..4);
+mod a_boundary_whose_flags_no_code_computed_is_exact {
+    use super::check_stale;
+
+    sim_test_support::test_each!(check_stale; [
+        adds_adds = 0, subs_adcs = 1, cmp_cmp = 2, cmn_cmp = 3, msr = 4, span_of_five = 5,
+        nop_and_no_flags = 6, adds_nop_cmp = 7, shifts_by_register = 8, movs_sbcs_rsbs = 9,
+        it_cmp_last = 10, it_str_cmp = 11,
+    ]; [r0_max = 0, r0_5 = 1]);
 }
 
-#[test]
-fn a_boundary_whose_flags_no_msr_or_span_of_instructions_computed_is_exact() {
-    check_stale(4..8);
-}
-
-#[test]
-fn a_boundary_whose_flags_no_shift_or_it_block_computed_is_exact() {
-    check_stale(8..12);
-}
-
-#[test]
-fn a_boundary_whose_flags_nobody_computed_after_a_stop_or_a_fault_is_exact() {
-    // ADDS r0, #1; ADDS r0, #1; the stopping instruction; ADDS r0, #1; MOVS r3, #0; ADDS r0, #1; B .: LDR r1, [r2]
-    // faults, UDF #0 (T1, §C2.4.259) and SVC #0 (T1, §C2.4.248) raise. The core takes the next instruction, as a
-    // handler that returns past it does, and the run goes on to each boundary after it.
-    for (stopping, skipped) in [(0x6811, 2), (0xDE00, 2), (0xDF00, 0)] {
-        let program = [0x3001, 0x3001, stopping, 0x3001, 0x2300, 0x3001, B_SELF];
-        for start in each_flags(&program, [u32::MAX - 2, 0, UNMAPPED, 9]) {
-            let mut translator = with_arena(1 << 20).unwrap();
-            let (end, mut stopped) = run_from(&mut translator, &start, 1000);
-            assert!(end == unmapped(CODE + 4) || end == RunEnd::Sync, "{end:?}");
-            stopped.state.pc += skipped;
-            stopped.state.exception = 0;
-            assert_eq!(stopped.state.pc, CODE + 6);
-            check(&stopped, stopped.budget.now().get() + 5);
-        }
+/// ADDS r0, #1; ADDS r0, #1; the stopping instruction; ADDS r0, #1; MOVS r3, #0; ADDS r0, #1; B .: LDR r1, [r2] faults,
+/// UDF #0 (T1, §C2.4.259) and SVC #0 (T1, §C2.4.248) raise. The core takes the next instruction, `skipped` bytes past
+/// the pc the stop leaves, as a handler that returns past it does, and the run goes on to each boundary after it.
+fn check_after_stop((stopping, skipped): (u16, u32)) {
+    let program = [0x3001, 0x3001, stopping, 0x3001, 0x2300, 0x3001, B_SELF];
+    for start in each_flags(&program, [u32::MAX - 2, 0, UNMAPPED, 9]) {
+        let mut translator = with_arena(1 << 20).unwrap();
+        let (end, mut stopped) = run_from(&mut translator, &start, 1000);
+        assert!(end == unmapped(CODE + 4) || end == RunEnd::Sync, "{end:?}");
+        stopped.state.pc += skipped;
+        stopped.state.exception = 0;
+        assert_eq!(stopped.state.pc, CODE + 6);
+        check(&stopped, stopped.budget.now().get() + 5);
     }
+}
+
+mod a_boundary_whose_flags_nobody_computed_after_a_stop_or_a_fault_is_exact {
+    use super::check_after_stop;
+
+    sim_test_support::test_each!(check_after_stop; [ldr = (0x6811, 2), udf = (0xDE00, 2), svc = (0xDF00, 0)]);
 }
 
 #[test]
@@ -418,21 +428,25 @@ fn a_stop_of_a_block_whose_exit_is_not_yet_chained_leaves_it_to_be_chained() {
     assert_eq!(stats(&translator).patches, 2);
 }
 
-#[test]
-fn a_spent_budget_at_an_exit_to_an_unmapped_target_is_spent_before_the_fault() {
-    // B.W 64 KiB past the code's start (T4: imm32 0xFFFC) and BX r0 to an unmapped address, each 120.
-    for program in [&[0xF00F, 0xBFFE][..], &[0x4700]] {
-        let start = core(program, &[(access!(r[0]), UNMAPPED + 1)]);
-        let mut translator = Translator::new().unwrap();
-        let (end, mut ours) = run_from(&mut translator, &start, 1);
-        assert_eq!(
-            (end, ours.budget.now()),
-            (RunEnd::BudgetSpent, CycleAt::new(120))
-        );
-        let end = run(&mut translator, &mut ours, 121);
-        assert!(matches!(end, RunEnd::Fault { .. }), "{end:?}");
-        check(&start, 130);
-    }
+/// A spent budget at the exit of `program`, 120 cycles, to an unmapped address is spent before the fault.
+fn check_unmapped_target(program: &[u16]) {
+    let start = core(program, &[(access!(r[0]), UNMAPPED + 1)]);
+    let mut translator = Translator::new().unwrap();
+    let (end, mut ours) = run_from(&mut translator, &start, 1);
+    assert_eq!(
+        (end, ours.budget.now()),
+        (RunEnd::BudgetSpent, CycleAt::new(120))
+    );
+    let end = run(&mut translator, &mut ours, 121);
+    assert!(matches!(end, RunEnd::Fault { .. }), "{end:?}");
+    check(&start, 130);
+}
+
+mod a_spent_budget_at_an_exit_to_an_unmapped_target_is_spent_before_the_fault {
+    use super::check_unmapped_target;
+
+    // B.W 64 KiB past the code's start (T4: imm32 0xFFFC) and BX r0 to an unmapped address.
+    sim_test_support::test_each!(check_unmapped_target; [b_w = &[0xF00F, 0xBFFE], bx = &[0x4700]]);
 }
 
 #[test]
@@ -551,15 +565,19 @@ fn long_span(filler: [u16; 2]) -> Vec<u16> {
 /// SASX r4, r0, r1; SHASX r4, r0, r1 (T1, §C2.4.171, §C2.4.180); SSAT16 r4, #8, r0 (T1, §C2.4.200).
 const FILLERS: [[u16; 2]; 3] = [[0xFAA0, 0xF401], [0xFAA0, 0xF421], [0xF320, 0x0407]];
 
-#[test]
-fn a_span_of_46_instructions_is_exact_at_each_boundary() {
-    for filler in FILLERS {
-        let start = core(
-            &long_span(filler),
-            &[(access!(r[1]), 0x7FFF_8000), (access!(c), 1)],
-        );
-        check_from(&start, 50, &[1, 2, 24, 46, 47]);
-    }
+/// The span of 46 times `FILLERS[filler]` is exact at each boundary.
+fn check_long_span(filler: usize) {
+    let start = core(
+        &long_span(FILLERS[filler]),
+        &[(access!(r[1]), 0x7FFF_8000), (access!(c), 1)],
+    );
+    check_from(&start, 50, &[1, 2, 24, 46, 47]);
+}
+
+mod a_span_of_46_instructions_is_exact_at_each_boundary {
+    use super::check_long_span;
+
+    sim_test_support::test_each!(check_long_span; [sasx = 0, shasx = 1, ssat16 = 2]);
 }
 
 #[test]
@@ -600,13 +618,13 @@ fn a_stop_past_stale_flags_compiles_its_span_once() {
 #[test]
 fn a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact() {
     // A STMDB r0, {r0-r12, lr} (T1, §C2.4.223) and B to the next (T2) is some 2 KiB of code, the span's block more: the
-    // fillers and the kept span fill the smallest arena. After the fillers, the span's program.
-    let fillers = 600_usize;
+    // fillers and the kept span fill the smallest arena, 256 KiB, twice. After the fillers, the span's program.
+    let fillers = 256_usize;
     let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers);
     let span_at = CODE + u32::try_from(2 * program.len()).unwrap();
     program.extend(long_span(FILLERS[0]));
     let start = core(&program, &[(access!(r[0]), RAM + 0x40)]);
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(256 << 10).unwrap();
     let mut spanning = start.clone();
     spanning.state.pc = span_at;
     let expected = at_cap_1(&spanning, 40).pop().unwrap();
@@ -695,8 +713,8 @@ fn set_flags(state: &mut Armv8mState, flags: u32) {
     }
 }
 
-#[test]
-fn a_resume_with_any_flags_is_exact() {
+/// A resume of each of [`RESUMED`]'s programs with the flags N, Z, C, V the bits of `flags` is exact.
+fn check_resume_with_flags(flags: u32) {
     let starts = RESUMED.into_iter().flat_map(|program| {
         [4, 5, u32::MAX].map(|r0| {
             let regs = [
@@ -709,11 +727,23 @@ fn a_resume_with_any_flags_is_exact() {
     });
     for start in starts {
         let mut translators = translators(&start, 40);
-        for (flags, first) in (0..16).flat_map(|f| [1, 2, 3, 32, 33, 34].map(|first| (f, first))) {
+        for first in [1, 2, 3, 32, 33, 34] {
             let alter = |state: &mut Armv8mState| set_flags(state, flags);
             check_altered(&mut translators, &start, (first, first + 33), &alter);
         }
     }
+}
+
+mod a_resume_with_any_flags_is_exact {
+    use super::check_resume_with_flags;
+
+    // Each value of N, Z, C, V, as `nzcv_1010`.
+    sim_test_support::test_each!(check_resume_with_flags; [
+        nzcv_0000 = 0b0000, nzcv_1000 = 0b0001, nzcv_0100 = 0b0010, nzcv_1100 = 0b0011,
+        nzcv_0010 = 0b0100, nzcv_1010 = 0b0101, nzcv_0110 = 0b0110, nzcv_1110 = 0b0111,
+        nzcv_0001 = 0b1000, nzcv_1001 = 0b1001, nzcv_0101 = 0b1010, nzcv_1101 = 0b1011,
+        nzcv_0011 = 0b1100, nzcv_1011 = 0b1101, nzcv_0111 = 0b1110, nzcv_1111 = 0b1111,
+    ]);
 }
 
 #[test]
@@ -733,21 +763,24 @@ fn a_resume_with_another_itstate_is_exact() {
     }
 }
 
-#[test]
-fn a_resume_inside_an_it_block_leaves_itstate_exact() {
-    // ITTT EQ (mask 0010); MOVEQ r1, #1; then a raise (UDF #0), a fault (LDR r1, [r2]), or a MOV as the IT block's second
-    // instruction or its last, or after the block; B . Each writes ITSTATE's word only where the block's code knows it to
-    // be another, which the resume makes true.
-    for stopping in [0xDE00, 0x6811, 0x2205] {
-        for place in 2..5 {
-            let mut program = [0xBF02, 0x2101, 0x2202, 0x2303, B_SELF, B_SELF];
-            program[place] = stopping;
-            for z in [0, 1] {
-                let start = core(&program, &[(access!(z), z), (access!(r[2]), UNMAPPED)]);
-                check(&start, 40);
-            }
-        }
+/// ITTT EQ (mask 0010); MOVEQ r1, #1; then `stopping`, a raise (UDF #0), a fault (LDR r1, [r2]), or a MOV, at the
+/// halfword `place`: as the IT block's second instruction (2) or its last (3), or after the block (4); B . Each writes
+/// ITSTATE's word only where the block's code knows it to be another, which the resume makes true.
+fn check_resume_inside_it_block(stopping: u16, place: usize) {
+    let mut program = [0xBF02, 0x2101, 0x2202, 0x2303, B_SELF, B_SELF];
+    program[place] = stopping;
+    for z in [0, 1] {
+        let start = core(&program, &[(access!(z), z), (access!(r[2]), UNMAPPED)]);
+        check(&start, 40);
     }
+}
+
+mod a_resume_inside_an_it_block_leaves_itstate_exact {
+    use super::check_resume_inside_it_block;
+
+    sim_test_support::test_each!(check_resume_inside_it_block; [udf = 0xDE00, ldr = 0x6811, mov = 0x2205]; [
+        second = 2, last = 3, after = 4,
+    ]);
 }
 
 /// A boundary with EPSR.T clear, as a debugger leaves it: the run raises INVSTATE there.

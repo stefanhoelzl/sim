@@ -63,7 +63,8 @@ Between the engine and an ISA (in `sim::exec`):
 - Only for generated code and tests, `#[doc(hidden)]` (decision D): `sim::__private` (`Assemble`,
   `AssembleFlags`, `Assembler`: where `x86!` writes), `sim::desc::__private` (the lowering an `#[instruction]`
   generates), `sim_isa_armv8m::__private::with_block_cap(Armv8m, NonZeroUsize) -> Armv8m` (the cap seam), and
-  `sim_engine::__private` (`Stats`, `with_arena(bytes)` for an arena of 1 MiB to below 2 GiB, `stats`,
+  `sim_engine::__private` (`Stats`, `with_arena(bytes)` for an arena of 256 KiB to below 2 GiB,
+  `with_kept(bytes, kept)` for a table of kept blocks that keeps `kept`, `flush`, which forgets every block, `stats`,
   `code_range`, `require_bmi2`). `sim_engine::__private` serves the translator's profile too: `blocks` and
   `BlockInfo`, the block map ([overhead-profile.md](../vectors-and-speed/overhead-profile.md)).
 
@@ -135,8 +136,8 @@ slots.
   `unsafe extern "C"` function (its `# Safety` the context it is entered with) that can't unwind, stores a fault in
   the context, and jumps to the fault exit.
 - **Chaining:** a direct exit is a `jmp` patched to its target at first use, by one write of its displacement; an
-  indirect exit probes a direct-mapped table in the context and exits to Rust on a miss. The arena is fixed, of 1 MiB
-  to below 2 GiB, so a rel32 reaches across it and any block fits; a full arena flushes the cache.
+  indirect exit probes a direct-mapped table in the context and exits to Rust on a miss. The arena is fixed, of 256 KiB
+  to below 2 GiB, so a rel32 reaches across it and any block fits past the stubs; a full arena flushes the cache.
 
 ## Tests that decide "done"
 - The sixteen instructions' L1 vectors on the translator, as one-instruction blocks: all that pass on today's
@@ -168,9 +169,9 @@ slots.
   defined by the stubs themselves. No type carries it: dynasm-rs reports an undefined label only when it finalizes.
   Exit: none needed; the stubs are fixed code. Tests: every engine test writes the stubs at its first run.
 - **`block-fits-arena`** (`sim-engine` lib.rs, `Translator::block`): a block fits the arena emptied of every block.
-  No type carries it: a block's size is known when it is written; the smallest arena, 1 MiB, holds the largest
-  block of the cap many times over. Exit: a cap in bytes, if an emitter ever writes far more. Tests:
-  `a_block_of_the_cap_of_the_longest_emitter_fits_an_eighth_of_the_smallest_arena`,
+  No type carries it: a block's size is known when it is written; the smallest arena, 256 KiB, holds the largest
+  block of the cap past the stubs, with room to spare. Exit: a cap in bytes, if an emitter ever writes far more.
+  Tests: `a_block_of_the_cap_of_the_longest_emitter_fits_the_smallest_arena_past_the_stubs`,
   `a_full_arena_flushes_the_cache`.
 - **`exit-reason-word`** (`sim-engine` lib.rs, `Translator::enter`): the reason word the generated code leaves in
   the context is an `ExitReason`. No type carries it: the code writes a `u32`; only `BlockOut`'s exits and the
@@ -223,7 +224,7 @@ slots.
   instruction's `Keep`, which names the flags it may read, so that a dropped flag has no reader; if a reader ever reads
   one outside it. Tests:
   `a_program_whose_flags_die_is_exact_at_each_stop_resume_and_fault`, over random programs against block cap 1;
-  `a_fault_of_an_exclusive_store_holds_the_flags_before_it` and `a_stop_after_a_conditional_setter_holds_its_carry`.
+  the `stops::flags` tests of each exclusive store at each target and of each conditional setter before each killer.
 - **`scope-writes-taken-scratch`** (`sim-isa-armv8m` translate/flags.rs, `Emitter::save_carry`): a flag-clobbering
   scope's code reads and writes no scratch register but those its instruction took before the scope, so that the one the
   save of C takes, a free one, holds nothing the scope or the code after it reads

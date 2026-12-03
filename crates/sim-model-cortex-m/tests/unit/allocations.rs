@@ -1,9 +1,9 @@
 //! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/vectors-and-speed/compile-buffers.md):
 //! once its blocks are compiled, a core's runs until an instant, its stops there, its halts at a breakpoint, and its
-//! resumes allocate nothing, measured with `sim_test_alloc::allocations`.
+//! resumes allocate nothing, measured with `sim_test_support::allocations`.
 
 use sim_model_cortex_m::StopReason;
-use sim_test_alloc::allocations;
+use sim_test_support::allocations;
 
 use crate::{BKPT, ENTRY, at, core};
 

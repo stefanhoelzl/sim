@@ -93,9 +93,12 @@ thiserror = "=2.0.21"
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 trybuild = "1"
-# The counting allocator of the allocation tests: it counts per thread and passes zeroed allocations and reallocations
-# through to the system allocator (specs/planned/fast-tests/thread-counter.md).
-sim-test-alloc = { path = "crates/sim-test-alloc" }
+# The tests' support: the counting allocator of the allocation tests, which counts per thread and passes zeroed
+# allocations and reallocations through to the system allocator (specs/planned/fast-tests/thread-counter.md), and
+# `test_each!` (specs/planned/fast-tests/fast-engine-tests.md).
+sim-test-support = { path = "crates/sim-test-support" }
+# The resident memory of the tests of a translator's pages (the human, 2026-12-03).
+memory-stats = "=1.2.0"
 # The x86-64 assembler of the translator (specs/planned/handler-tier/translator.md): `x86!` wraps its `dynasm!`.
 dynasmrt = "=3.2.1"
 # The engine's executable memory: a memfd (libc) mapped twice (memmap2), at the versions dynasmrt brings

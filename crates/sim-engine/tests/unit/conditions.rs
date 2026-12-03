@@ -4,6 +4,8 @@
 //! at cap 1, whose flags the ISA vectors check at every instruction, are the oracle of the flags kept across a block;
 //! each program runs to its end at both caps, the state and cycles compared.
 
+use core::ops::Range;
+
 use sim::RunEnd;
 use sim_engine::__private::with_arena;
 use sim_engine::Translator;
@@ -51,19 +53,18 @@ fn it_block(cond: u16) -> [u16; 2] {
     [0xBF08 | cond << 4, 0x9300]
 }
 
-/// The programs of `setters`: a setter after the ADDS r5, #1 or not, what stands between, and each condition.
-fn programs(setters: &[&[u16]]) -> Vec<Vec<u16>> {
+/// The programs of `setters` and the condition `cond`: a setter after the ADDS r5, #1 or not, then what stands between,
+/// or the condition's IT block.
+fn programs(setters: &[&[u16]], cond: u16) -> Vec<Vec<u16>> {
     let mut all = Vec::new();
     for (setter, before) in setters
         .iter()
         .flat_map(|s| [(s, &[][..]), (s, &[0x3501][..])])
     {
-        for cond in 0..14 {
-            for between in BETWEEN {
-                all.push([before, setter, between, &tail(cond)].concat());
-            }
-            all.push([before, setter, &it_block(cond), &tail(cond)].concat());
+        for between in BETWEEN {
+            all.push([before, setter, between, &tail(cond)].concat());
         }
+        all.push([before, setter, &it_block(cond), &tail(cond)].concat());
     }
     all
 }
@@ -106,11 +107,11 @@ fn difference(
     })
 }
 
-/// The programs of `setters` give the same state and cycles at the full cap as at cap 1. Each test checks a quarter
-/// of `SETTERS`, so that it stays within the unit tests' time limit under coverage.
-fn check(setters: &[&[u16]]) {
+/// The programs of the setters `class` of [`SETTERS`] and the condition `cond` give the same state and cycles at the
+/// full cap as at cap 1.
+fn check(class: Range<usize>, cond: u16) {
     let mut failures = Vec::new();
-    for code in programs(setters) {
+    for code in programs(&SETTERS[class], cond) {
         let mut translator = with_arena(1 << 20).unwrap();
         let mut reference = with_arena(1 << 20).unwrap();
         for values in VALUES {
@@ -128,22 +129,14 @@ fn check(setters: &[&[u16]]) {
     );
 }
 
-#[test]
-fn each_condition_after_the_compares_and_adds_matches_the_run_at_block_cap_1() {
-    check(&SETTERS[..5]);
-}
-
-#[test]
-fn each_condition_after_the_moves_matches_the_run_at_block_cap_1() {
-    check(&SETTERS[5..9]);
-}
-
-#[test]
-fn each_condition_after_the_logical_shifts_matches_the_run_at_block_cap_1() {
-    check(&SETTERS[9..12]);
-}
-
-#[test]
-fn each_condition_after_the_arithmetic_shifts_and_rotates_matches_the_run_at_block_cap_1() {
-    check(&SETTERS[12..]);
-}
+// Each class of setters (compares and adds, moves, logical shifts, arithmetic shifts and rotates: all of `SETTERS`)
+// before each condition (§C1.3.1: EQ to LE, 0 to 13), a test each, as `conditions::moves::eq`.
+sim_test_support::test_each!(check; [
+    compares_and_adds = 0..5,
+    moves = 5..9,
+    logical_shifts = 9..12,
+    arithmetic_shifts_and_rotates = 12..16,
+]; [
+    eq = 0, ne = 1, cs = 2, cc = 3, mi = 4, pl = 5, vs = 6,
+    vc = 7, hi = 8, ls = 9, ge = 10, lt = 11, gt = 12, le = 13,
+]);

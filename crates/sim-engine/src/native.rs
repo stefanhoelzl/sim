@@ -90,6 +90,20 @@ pub(crate) struct Context {
     pub(crate) table: [Entry; TABLE],
 }
 
+impl Context {
+    /// Empties the indirect table, each entry leading to the miss stub at host address `miss`: the first entry, then
+    /// the entries so far copied after themselves up to the table's end, a dozen copies rather than an entry at a time.
+    pub(crate) fn empty_table(&mut self, miss: usize) {
+        self.table[0] = Entry::empty(miss);
+        let mut written = 1;
+        while written < TABLE {
+            let count = written.min(TABLE - written);
+            self.table.copy_within(..count, written);
+            written += count;
+        }
+    }
+}
+
 /// The bytes of the code's stack with its guard, a thread's default.
 const STACK: usize = 2 << 20;
 
@@ -140,11 +154,11 @@ impl CodeStack {
 
     /// The stack of `map`, its guard protected, with the context built in place, whose table's entries lead to `miss`.
     fn built(map: MmapRaw, miss: usize) -> Self {
-        let stack = Self { map };
+        let mut stack = Self { map };
         let context = stack.base();
         // SAFETY: the context lies in the mapping past the stack, at a page-aligned offset of a page-aligned mapping, so
-        // aligned for `Context`; its pages are readable and writable, and nothing refers to them. Each field is written
-        // through a raw pointer before any reference to the context is made.
+        // aligned for `Context`; its pages are readable and writable, and nothing refers to them. Each field but the
+        // table is written through a raw pointer before any reference to the context is made.
         unsafe {
             (&raw mut (*context).regions).write([0; REGIONS]);
             (&raw mut (*context).budget).write(0);
@@ -155,16 +169,14 @@ impl CodeStack {
             (&raw mut (*context).flags).write(0);
             (&raw mut (*context).state).write(core::ptr::null_mut());
             (&raw mut (*context).space).write(core::ptr::null_mut());
-            (&raw mut (*context).fault).write(Fault {
+            // A `let`, so that the block ends in a statement both semicolon lints accept.
+            let () = (&raw mut (*context).fault).write(Fault {
                 kind: FaultKind::Unmapped,
                 addr: 0,
                 access: AccessKind::Read,
             });
-            let table = (&raw mut (*context).table).cast::<Entry>();
-            for k in 0..TABLE {
-                table.add(k).write(Entry::empty(miss));
-            }
         }
+        stack.context_mut().empty_table(miss);
         stack
     }
 

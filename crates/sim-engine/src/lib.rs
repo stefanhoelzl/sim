@@ -99,12 +99,26 @@ pub mod __private {
         pub flushes: u64,
     }
 
-    /// A translator whose arena holds `bytes`, at least 1 MiB and less than 2 GiB: the test seam of a full arena.
+    /// A translator whose arena holds `bytes`, at least 256 KiB and less than 2 GiB: the test seam of a full arena.
     ///
     /// # Errors
     /// [`io::ErrorKind::InvalidInput`] for an arena outside those bounds; as [`Translator::new`].
     pub fn with_arena<I: Translate>(bytes: usize) -> io::Result<Translator<I>> {
         Translator::with_arena(bytes)
+    }
+
+    /// A translator as [`with_arena`]'s whose table of the blocks stops compile keeps `kept` of them: the test seam of
+    /// a full table.
+    ///
+    /// # Errors
+    /// As [`with_arena`].
+    pub fn with_kept<I: Translate>(bytes: usize, kept: usize) -> io::Result<Translator<I>> {
+        Translator::with_tables(bytes, kept)
+    }
+
+    /// Flushes `translator`: it forgets every block, so that a test may run other code at the same addresses on it.
+    pub fn flush<I: Translate>(translator: &mut Translator<I>) {
+        translator.flush();
     }
 
     /// What `translator` did so far.
@@ -218,8 +232,13 @@ impl<I: Translate> Translator<I> {
         Self::with_arena(ARENA)
     }
 
-    /// A translator whose arena holds `bytes`.
+    /// A translator whose arena holds `bytes`, its table of the blocks stops compile in proportion.
     fn with_arena(bytes: usize) -> io::Result<Self> {
+        Self::with_tables(bytes, bytes / KEPT)
+    }
+
+    /// A translator whose arena holds `bytes` and whose table of the blocks stops compile keeps `kept` of them.
+    fn with_tables(bytes: usize, kept: usize) -> io::Result<Self> {
         __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
             .and_then(|()| Arena::new(bytes))
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
@@ -232,7 +251,7 @@ impl<I: Translate> Translator<I> {
                 span: None,
                 out: None,
                 cache: TranslationCache::with_capacity(bytes / arena::ALIGN),
-                kept: TranslationCache::with_capacity(bytes / KEPT),
+                kept: TranslationCache::with_capacity(kept),
                 boundaries: Boundaries::with_capacity(bytes),
                 stats: Stats::default(),
                 isa: PhantomData,
@@ -309,10 +328,8 @@ impl<I: Translate> Translator<I> {
         self.cache.clear();
         self.kept.clear();
         self.boundaries.clear();
-        self.stack
-            .context_mut()
-            .table
-            .fill(Entry::empty(miss(&self.arena)));
+        let miss = miss(&self.arena);
+        self.stack.context_mut().empty_table(miss);
         self.stats.flushes += 1;
     }
 
@@ -746,6 +763,22 @@ mod tests {
     use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 
     use super::*;
+
+    /// The table of the blocks stops compile of `Translator::new` keeps 1 024 of them: it is full at the 1 024th, not
+    /// before. The tests of a full table use a smaller one (`__private::with_kept`).
+    #[test]
+    fn the_default_table_of_kept_blocks_keeps_1024() {
+        let mut translator = Translator::<Armv8m>::new().unwrap();
+        let span = |pc: u32| Span {
+            key: BlockKey { pc, word: 1 << 8 },
+            count: NonZeroUsize::MIN,
+        };
+        for k in 0..1024 {
+            assert!(!translator.kept.is_full(), "{k}");
+            assert!(translator.kept.insert(span(2 * k), 1), "{k}");
+        }
+        assert!(translator.kept.is_full());
+    }
 
     /// A core at the start of `code` with `cycles` to run, each instruction a cycle.
     fn core(code: &[u16], cycles: u64) -> Core<Armv8m> {

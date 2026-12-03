@@ -23,11 +23,12 @@ fn fetch(addr: u32) -> Fault {
 }
 
 #[test]
-fn an_arena_below_1_mib_or_of_2_gib_or_more_is_an_error() {
-    for bytes in [(1 << 20) - 1, 1 << 31, usize::MAX] {
+fn an_arena_below_256_kib_or_of_2_gib_or_more_is_an_error() {
+    for bytes in [(256 << 10) - 1, 1 << 31, usize::MAX] {
         let error = with_arena::<Armv8m>(bytes).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{bytes}");
     }
+    assert!(with_arena::<Armv8m>(256 << 10).is_ok());
     assert!(with_arena::<Armv8m>((1 << 31) - 1).is_ok());
 }
 

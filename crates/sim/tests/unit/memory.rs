@@ -1,5 +1,6 @@
 //! The address space: overlaps and empty regions rejected, each fault kind, region edges, an access across two
-//! regions, widths, endianness, fetches, and the builder's writes of initial bytes.
+//! regions, widths, endianness, fetches, the builder's writes of initial bytes, and an address space taken back into a
+//! builder.
 
 use sim::memory::{
     Access, AccessKind, AddressSpace, AddressSpaceBuilder, Align, Code, Fault, FaultKind,
@@ -314,4 +315,19 @@ fn not_in_one_region_says_where() {
         NotInOneRegion { addr: 0x10 }.to_string(),
         "the bytes at 0x00000010 lie outside every region or across two"
     );
+}
+
+#[test]
+fn an_address_space_taken_back_into_a_builder_keeps_its_bytes_and_takes_writes() {
+    let mut space = space();
+    space.write(0x10A, Width::W16, 0xBEEF, Align::Any).unwrap();
+    let written = space.clone();
+    assert_eq!(AddressSpaceBuilder::from(space.clone()).build(), written);
+    let mut builder = AddressSpaceBuilder::from(space);
+    builder.write(0x104, &[0xAB]).unwrap();
+    let space = builder.build();
+    assert_eq!(space.read(0x104, Width::W32, Align::Any), Ok(0x8877_66AB));
+    assert_eq!(space.read(0x108, Width::W32, Align::Any), Ok(0xBEEF_0000));
+    assert_eq!(space.read(0x200, Width::W32, Align::Any), Ok(0xFFFF_FFFF));
+    assert_ne!(space, written);
 }

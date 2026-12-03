@@ -211,14 +211,14 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   translator's 32 MiB translation cache, which `calloc` keeps in untouched pages: about 8 200 page faults and 25 ms
   per translator, bound by memory bandwidth, so parallel tests slowed each other. The test with 45 translators took
   2.4 s alone, 369 047 minor faults, 91.6 % of its instructions in the memset; without the counting allocator 0.04 s
-  and 506 faults. A counting allocator passes `alloc_zeroed` and `realloc` through (`sim-test-alloc`). (fast-tests
+  and 506 faults. A counting allocator passes `alloc_zeroed` and `realloc` through (`sim-test-support`). (fast-tests
   feature 1)
 - [tests] **A counting allocator that counts per process.** `stats_alloc` 0.1.10 counts the process's allocations,
   so a test's measure saw libtest's main thread, which records the test's thread as running while the test already
   measures (libtest runs every test on a thread it spawns, under nextest too): `sim-engine::unit
   stops::compiling_a_block_with_local_labels_allocates_nothing` counted 4 allocations in about 1 of 13 runs at a load
   average of 25. `allocation-counter`, `alloc_counter` 0.0.4, and `assert_no_alloc` 1.1.2 count per thread but lack
-  `alloc_zeroed`. A counting allocator counts per thread (`sim-test-alloc`'s own). (fast-tests feature 1b)
+  `alloc_zeroed`. A counting allocator counts per thread (`sim-test-support`'s own). (fast-tests feature 1b)
 - [tests] **A whole-bus tap as the `Harness` access log** makes every deferred writer exact, so the batched path is
   never tested: the log is a routed test memory that records each access. (reactive-state phase 3)
 - [tests] **Per-slice `Machine::snapshot` comparisons** cost about 10 ms per snapshot in debug, too slow for a unit

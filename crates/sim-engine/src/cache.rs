@@ -272,11 +272,11 @@ mod tests {
         assert_eq!(listed, colliding.into_iter().zip(1..).collect::<Vec<_>>());
     }
 
-    /// A cache sized for an arena's most blocks holds them all; past every slot, a new key is not kept and every
-    /// held one stays.
+    /// A cache sized for the most blocks of an arena of 256 KiB, the smallest, holds them all; past every slot, a
+    /// new key is not kept and every held one stays.
     #[test]
     fn a_full_arena_s_worth_of_entries_fits_and_a_full_table_keeps_what_it_holds() {
-        let most = (64 << 20) / 64;
+        let most = (256 << 10) / 64;
         let mut cache = TranslationCache::with_capacity(most);
         // A block starts at a halfword.
         let at = |k: usize| key(u32::try_from(2 * k).unwrap_or(u32::MAX), 1);
