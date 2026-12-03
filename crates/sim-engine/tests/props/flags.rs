@@ -3,40 +3,30 @@
 //! of its boundaries, goes on from each, and faults as the run at block cap 1 does, where every instruction is a block and
 //! every flag lives.
 //!
-//! Every class costs a cycle, so that each deadline is another boundary.
+//! The cases are the rows of a covering design over the forms of the first two instructions, the program's length, an IT
+//! block before the first, a branch at the end, whether the flags change at a stop, and the local monitor; the other
+//! instructions and the bits within a form come from the row's hash. A test per form of the first instruction runs the
+//! rows of its form. Every class costs a cycle, so that each deadline is another boundary.
 
-use core::num::NonZeroUsize;
-
-use proptest::prelude::*;
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
-use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::__private::with_arena;
-use sim_engine::Translator;
-use sim_isa_armv8m::__private::with_block_cap;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
-use sim_model_cortex_m::unpredictable::m33;
+use sim::time::CycleAt;
+use sim::{Core, CycleBudget};
+use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_vectors::design::design;
+use sim_vectors::rng::{Rng, hash};
 
-use super::{CODE, EXTRA, FILLER, RAM, difference};
+use crate::cases::{CODE, EXTRA, RAM};
+use crate::programs::{
+    B_SELF, FILLER, SIZE, UNMAPPED, field, isa, low, set_flags, stops_and_resumes, value,
+};
 
-/// The bytes of the RAM and of the region beside it.
-const SIZE: u32 = 0x80;
+/// The level counts of the columns: the form of the first instruction and of the second, the program's length, an IT
+/// block before the first or not, a conditional branch at the end or not, the flags at a stop kept or changed, and the
+/// local monitor open or exclusive.
+const COUNTS: [usize; 7] = [7, 7, 3, 2, 2, 2, 2];
 
-/// An address outside every region.
-const UNMAPPED: u32 = 0x4000_0000;
-
-/// `B .` (T2, §C2.4.19), which ends a program.
-const B_SELF: u16 = 0xE7FE;
-
-/// The bits of a draw from `at` on, `width` of them, at most 8.
-fn field(bits: u32, at: u32, width: u32) -> u16 {
-    u16::from((bits >> at).to_le_bytes()[0] & (u8::MAX >> (8 - width)))
-}
-
-/// A data register, R0 to R5, from the bits at `at`.
-fn low(bits: u32, at: u32) -> u16 {
-    field(bits, at, 3) % 6
-}
+/// The program's lengths, in instructions.
+const LENGTHS: [usize; 3] = [2, 6, 13];
 
 /// The 16 operations of two low registers, all of which write flags: AND, EOR, LSL, LSR, ASR, ADC, SBC, ROR, TST, RSB, CMP,
 /// CMN, ORR, MUL, BIC, and MVN (T1).
@@ -135,13 +125,10 @@ fn access(bits: u32) -> Vec<u16> {
     }
 }
 
-/// The instructions of a program, the flag setters the most.
-const FORMS: [fn(u32) -> Vec<u16>; 10] = [
-    two_registers,
+/// The forms of an instruction, one each.
+const FORMS: [fn(u32) -> Vec<u16>; 7] = [
     two_registers,
     immediate,
-    immediate,
-    shift_or_add,
     shift_or_add,
     shifted_register,
     modified_immediate,
@@ -149,36 +136,43 @@ const FORMS: [fn(u32) -> Vec<u16>; 10] = [
     access,
 ];
 
-/// The program of the draws, each a form and its bits, one of seven outside an IT block with an IT before it, whose block
-/// holds what follows; a conditional branch to the next instruction in one of four, then `B .`.
-fn program(draws: &[(u8, u32, u8)], branch: u8) -> Vec<u16> {
+/// The forms of the instructions the hash draws, the flag setters the most.
+const DRAWN: [usize; 10] = [0, 0, 1, 1, 2, 2, 3, 4, 5, 6];
+
+/// An IT of any condition but AL and of any mask (§C2.4.66) from `bits` at the end of `code`; the instructions its
+/// block holds.
+fn it(code: &mut Vec<u16>, bits: u32) -> u32 {
+    let mask = 1 + field(bits, 0, 4) % 15;
+    code.push(0xBF00 | (field(bits, 4, 4) % 14) << 4 | mask);
+    4 - mask.trailing_zeros()
+}
+
+/// The program of the levels `row`: its first two instructions of the row's forms, the others of forms the hash
+/// draws, each outside an IT block with an IT before it in one of seven draws, the first where the row says; an IT
+/// block filled up at the end; and where the row says a conditional branch to the next instruction, then `B .`.
+fn program(row: &[usize], rng: &mut Rng) -> Vec<u16> {
     let mut code = Vec::new();
-    let mut left = 0;
-    for &(pick, bits, it) in draws {
-        // IT of any condition but AL and of any mask (§C2.4.66).
-        if left == 0 && it.is_multiple_of(7) {
-            let mask = 1 + field(bits, 24, 4) % 15;
-            code.push(0xBF00 | (field(bits, 28, 4) % 14) << 4 | mask);
-            left = 4 - mask.trailing_zeros();
+    let firsts = [row[0], row[1]];
+    let mut left = if row[3] == 1 {
+        it(&mut code, rng.next_u32())
+    } else {
+        0
+    };
+    for k in 0..LENGTHS[row[2]] {
+        if left == 0 && k > 0 && rng.below(7) == 0 {
+            left = it(&mut code, rng.next_u32());
         }
         left = left.saturating_sub(1);
-        code.extend(FORMS[usize::from(pick) % FORMS.len()](bits));
+        let form = firsts.get(k).copied().unwrap_or_else(|| rng.pick(&DRAWN));
+        code.extend(FORMS[form](rng.next_u32()));
     }
     code.extend((0..left).map(|_| FILLER));
-    if branch.is_multiple_of(4) {
+    if row[4] == 1 {
         // B of a condition (T1) to the instruction behind it: -2 from the pc of 4 past it.
-        code.push(0xD0FF | u16::from(branch / 4 % 14) << 8);
+        code.push(0xD0FF | u16::try_from(rng.below(14)).unwrap() << 8);
     }
     code.push(B_SELF);
     code
-}
-
-/// A value that tells the cases of the flags apart, or any.
-fn value() -> impl Strategy<Value = u32> {
-    prop_oneof![
-        prop::sample::select(&[0, 1, 2, 31, 0x7FFF_FFFF, 0x8000_0000, u32::MAX][..]),
-        any::<u32>(),
-    ]
 }
 
 /// The addresses: in the RAM, aligned or not, in the region beside it, and outside every region, aligned or not.
@@ -193,42 +187,30 @@ const ADDRESSES: [u32; 8] = [
     UNMAPPED + 1,
 ];
 
-/// The flags N, Z, C, V of `state` as the bits of `flags`.
-fn set_flags(state: &mut Armv8mState, flags: u32) {
-    let fields = [&mut state.n, &mut state.z, &mut state.c, &mut state.v];
-    for (field, i) in fields.into_iter().zip(0..) {
-        *field = flags >> i & 1;
-    }
-}
-
-/// A program with its start: R0 to R5, the addresses in R6 and R7, N, Z, C, and V, and whether the monitor is exclusive.
+/// A program with its start: R0 to R5, the addresses in R6 and R7, N, Z, C, and V, whether the monitor is exclusive,
+/// and the flags a stop leaves where it changes them.
 #[derive(Clone, Debug)]
 struct Case {
     code: Vec<u16>,
-    values: Vec<u32>,
+    values: [u32; 6],
     addresses: [u32; 2],
     flags: u32,
     exclusive: u32,
+    altered: Option<u32>,
 }
 
-fn case() -> impl Strategy<Value = Case> {
-    let address = || prop::sample::select(&ADDRESSES[..]);
-    (
-        prop::collection::vec((any::<u8>(), any::<u32>(), any::<u8>()), 1..14),
-        any::<u8>(),
-        prop::collection::vec(value(), 6),
-        [address(), address()],
-        (0..16_u32, 0..2_u32),
-    )
-        .prop_map(
-            |(draws, branch, values, addresses, (flags, exclusive))| Case {
-                code: program(&draws, branch),
-                values,
-                addresses,
-                flags,
-                exclusive,
-            },
-        )
+/// The case of the levels `row` and the seed `seed`.
+fn case(row: &[usize], seed: u64) -> Case {
+    let mut rng = Rng::new(seed);
+    let code = program(row, &mut rng);
+    Case {
+        code,
+        values: core::array::from_fn(|_| value(&mut rng)),
+        addresses: [rng.pick(&ADDRESSES), rng.pick(&ADDRESSES)],
+        flags: rng.below(16),
+        exclusive: u32::try_from(row[6]).unwrap(),
+        altered: (row[5] == 1).then(|| rng.below(16)),
+    }
 }
 
 /// The core of `case` at its program's start.
@@ -251,18 +233,6 @@ fn core(case: &Case) -> Core<Armv8m> {
     }
 }
 
-/// The ISA with blocks of at most `cap` instructions and a cost of one cycle for every class.
-fn isa(cap: usize) -> Armv8m {
-    let config = Armv8mConfig {
-        priority_bits: PriorityBits::Four,
-        dsp: true,
-    };
-    let isa = Armv8m::new(config, |_| Cycles1::ONE)
-        .unwrap()
-        .with_unpredictable(m33);
-    with_block_cap(isa, NonZeroUsize::new(cap).unwrap()).unwrap()
-}
-
 /// The code, the RAM, and the region beside it, whose accesses take the slow path.
 fn memory(code: &[u16]) -> AddressSpace {
     let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
@@ -275,59 +245,43 @@ fn memory(code: &[u16]) -> AddressSpace {
     builder.build()
 }
 
-/// A run of `start` to `deadline`.
-fn run(
-    translator: &mut Translator<Armv8m>,
-    start: &Core<Armv8m>,
-    deadline: u64,
-) -> (Core<Armv8m>, RunEnd) {
-    let mut core = start.clone();
-    core.budget.set_deadline(CycleAt::new(deadline));
-    let end = translator.run(&mut core);
-    (core, end)
-}
-
-/// Runs `start` on the first of the translators and `reference`, the same core at cap 1, on the other to `deadline`, and
-/// compares them.
-fn compare(
-    [ours, theirs]: &mut [Translator<Armv8m>; 2],
-    [start, reference]: [&Core<Armv8m>; 2],
-    deadline: u64,
-) -> Result<(Core<Armv8m>, RunEnd), TestCaseError> {
-    let (core, end) = run(ours, start, deadline);
-    let (expected, expected_end) = run(theirs, reference, deadline);
-    prop_assert_eq!(end, expected_end, "to {}", deadline);
-    prop_assert_eq!(difference(&core, &expected), None, "to {}", deadline);
-    Ok((core, end))
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(2048))]
-
-    /// Each stop, and each stop after a resume at each stop, the flags there as they were or any others.
-    #[test]
-    fn a_program_whose_flags_die_is_exact_at_each_stop_resume_and_fault(
-        case in case(),
-        altered in any::<Option<u32>>(),
-    ) {
-        let start = core(&case);
-        // Each instruction costs a cycle, and so does each refill.
-        let last = u64::try_from(case.code.len()).unwrap() + 2;
-        let mut translators = [with_arena(1 << 20).unwrap(), with_arena(1 << 20).unwrap()];
-        let at_cap_1 = |core: &Core<Armv8m>| Core { isa: isa(1), ..core.clone() };
-        for first in 0..=last {
-            let reference = at_cap_1(&start);
-            let (mut stopped, end) = compare(&mut translators, [&start, &reference], first)?;
-            if end != RunEnd::BudgetSpent {
-                break;
-            }
-            if let Some(flags) = altered {
-                set_flags(&mut stopped.state, flags);
-            }
-            let reference = at_cap_1(&stopped);
-            for deadline in first + 1..=last {
-                compare(&mut translators, [&stopped, &reference], deadline)?;
-            }
+/// The rows of the first instruction's form `form`: each stops, resumes, and faults as the run at block cap 1 does.
+fn check_form(form: usize) {
+    for (index, row) in design(&COUNTS).iter().enumerate() {
+        if row[0] != form {
+            continue;
         }
+        let case = case(row, hash(&format!("flags {index}")));
+        let verdict = stops_and_resumes(&core(&case), case.code.len(), case.altered);
+        assert_eq!(verdict, Ok(()), "row {index} {row:?}: {case:x?}");
     }
+}
+
+/// A test per form of the first instruction, and the list of the forms with a test.
+macro_rules! forms {
+    ($($test:ident: $form:literal,)*) => {
+        /// The forms with a test.
+        const TESTED: &[usize] = &[$($form),*];
+        $(
+            #[test]
+            fn $test() {
+                check_form($form);
+            }
+        )*
+    };
+}
+
+forms! {
+    flags_that_die_after_two_registers: 0,
+    flags_that_die_after_an_immediate: 1,
+    flags_that_die_after_a_shift_or_add: 2,
+    flags_that_die_after_a_shifted_register: 3,
+    flags_that_die_after_a_modified_immediate: 4,
+    flags_that_die_after_another_instruction: 5,
+    flags_that_die_after_an_access: 6,
+}
+
+#[test]
+fn every_form_has_a_test() {
+    assert_eq!(TESTED, (0..FORMS.len()).collect::<Vec<_>>());
 }

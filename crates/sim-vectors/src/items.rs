@@ -4,10 +4,10 @@
 use crate::rules::{Field, Fields, Kind};
 
 /// A pair of levels of two columns: the first column and its level, the second and its.
-pub(crate) type Pair = (usize, usize, usize, usize);
+pub type Pair = (usize, usize, usize, usize);
 
 /// Every pair of levels of two columns with `counts` levels.
-pub(crate) fn pairs(counts: &[usize]) -> impl Iterator<Item = Pair> {
+pub fn pairs(counts: &[usize]) -> impl Iterator<Item = Pair> {
     let columns = || counts.iter().copied().enumerate();
     columns()
         .flat_map(move |(c1, n1)| columns().skip(c1 + 1).map(move |(c2, n2)| (c1, n1, c2, n2)))

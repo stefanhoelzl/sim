@@ -1,5 +1,7 @@
 //! The covering designs of level counts: rows of a level of each column in which every pair of levels of every two
-//! columns stands. The orthogonal array of GF(q), where it has a column for each, or a greedy design whose ties go
+//! columns stands.
+//!
+//! The orthogonal array of GF(q), where it has a column for each, or a greedy design whose ties go
 //! the same way every time, whichever has fewer rows once the rows that only repeat pairs are dropped. A design
 //! depends on the counts alone, so a change of a rule changes which rows stand, not the rows.
 
@@ -11,7 +13,8 @@ use crate::items::{Pair, pairs};
 const ORDERS: [usize; 9] = [2, 3, 4, 5, 7, 8, 11, 13, 16];
 
 /// The rows of `counts`: no column, one empty row; one column, a row per level.
-pub(crate) fn design(counts: &[usize]) -> Vec<Vec<usize>> {
+#[must_use]
+pub fn design(counts: &[usize]) -> Vec<Vec<usize>> {
     match counts {
         [] => return vec![Vec::new()],
         [n] => return (0..*n).map(|l| vec![l]).collect(),
@@ -28,7 +31,7 @@ pub(crate) fn design(counts: &[usize]) -> Vec<Vec<usize>> {
 }
 
 /// The pairs `row` holds.
-pub(crate) fn pairs_of(row: &[usize]) -> impl Iterator<Item = Pair> + '_ {
+pub fn pairs_of(row: &[usize]) -> impl Iterator<Item = Pair> + '_ {
     row.iter().enumerate().flat_map(move |(i, &a)| {
         row.iter()
             .enumerate()

@@ -26,15 +26,15 @@
 mod cases;
 pub mod cli;
 pub mod conformance;
-mod design;
+pub mod design;
 pub mod format;
 mod generate;
-mod items;
+pub mod items;
 pub mod oracle;
 mod parallel;
 mod plan;
 pub mod qemu;
-mod rng;
+pub mod rng;
 mod rsp;
 mod rules;
 #[cfg(test)]

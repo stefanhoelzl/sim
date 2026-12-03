@@ -24,6 +24,8 @@
                                        missed mutant; target/mutants/
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors ARGS                     the ISA vector generator (gen, check, list) on tests/vectors, natively
+  ./x fuzz SECONDS                     random cases of the translator's cut properties for SECONDS, natively, in the
+                                       props profile; a failure prints the line of its fixed case, exit 1
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
 
 The image tag is a content hash of the environment definition (env/Containerfile, env/versions.toml,
@@ -872,6 +874,14 @@ def vectors_code(rest):
                        "--", *rest])
 
 
+def fuzz_code(rest):
+    """`./x fuzz SECONDS`: the fuzzer of the translator's cut properties, the example `fuzz` of sim-engine, built and
+    run by `./x cargo run` in the props profile; its exit code. The fuzzer checks the arguments."""
+    os.chdir(ROOT)
+    return cargo_code(["run", "--profile", "props", "--quiet", "--locked", "-p", "sim-engine", "--example", "fuzz",
+                       "--", *rest])
+
+
 BENCH_END_TIMEOUT = 60  # seconds reference.py has, after a SIGTERM, to kill its runs and end
 
 
@@ -971,6 +981,8 @@ def main():
         run_in_env(["python3", "-I", str(ROOT / "corpus/build.py"), *rest], env=[f"SIM_ENV_IMAGE={image()}"])
     elif cmd == "vectors":
         sys.exit(vectors_code(rest))
+    elif cmd == "fuzz":
+        sys.exit(fuzz_code(rest))
     elif cmd == "perf":
         argv, opts = perf_command(rest)
         run_in_env(argv, opts=opts)

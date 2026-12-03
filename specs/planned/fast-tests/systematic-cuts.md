@@ -1,6 +1,6 @@
 # Feature 3: systematic cuts instead of property tests
 
-Status: agreed by the human (2026-12-03): the covering design stays in `sim-vectors`, random cases run as
+Status: done (bfe8cd95c, gate passed). Agreed by the human (2026-12-03): the covering design stays in `sim-vectors`, random cases run as
 `./x fuzz` outside the gate; the design read's twelve findings folded in. Built after feature 2 lands. Milestone:
 [fast-tests](README.md).
 

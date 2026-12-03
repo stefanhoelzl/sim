@@ -92,9 +92,7 @@ object = { version = "0.39", default-features = false, features = ["read_core", 
 thiserror = "=2.0.21"
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
-proptest = { version = "1", default-features = false, features = ["std"] }
 trybuild = "1"
-num-bigint = "0.4"
 # The counting allocator of the allocation tests: it counts per thread and passes zeroed allocations and reallocations
 # through to the system allocator (specs/planned/fast-tests/thread-counter.md).
 sim-test-alloc = { path = "crates/sim-test-alloc" }

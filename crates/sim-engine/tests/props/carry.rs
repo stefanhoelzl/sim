@@ -3,40 +3,26 @@
 //! setter, what lies between it and a reader of C, and the reader, stop at each boundary, go on from each, and fault as
 //! the run at block cap 1 does, where every instruction is a block and no scope keeps a flag in EFLAGS.
 //!
-//! Every class costs a cycle, so that each deadline is another boundary.
+//! The cases are the rows of a covering design over the kinds of scope, setter, what lies between, reader, and access,
+//! the count of what lies between, the groups, and whether the flags change at a stop; the bits within a kind come from
+//! the row's hash. A test per scope runs the rows of its scope. Every class costs a cycle, so that each deadline is
+//! another boundary.
 
-use core::num::NonZeroUsize;
-
-use proptest::prelude::*;
 use sim::memory::{Access, AddressSpace, AddressSpaceBuilder};
-use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::__private::with_arena;
-use sim_engine::Translator;
-use sim_isa_armv8m::__private::with_block_cap;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
-use sim_model_cortex_m::unpredictable::m33;
+use sim::time::CycleAt;
+use sim::{Core, CycleBudget};
+use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_vectors::design::design;
+use sim_vectors::rng::{Rng, hash};
 
-use super::{CODE, FILLER, RAM, difference};
+use crate::cases::{CODE, RAM};
+use crate::programs::{
+    B_SELF, FILLER, SIZE, UNMAPPED, field, isa, low, set_flags, stops_and_resumes, value,
+};
 
-/// The bytes of the RAM.
-const SIZE: u32 = 0x80;
-
-/// An address outside every region.
-const UNMAPPED: u32 = 0x4000_0000;
-
-/// `B .` (T2, §C2.4.19), which ends a program.
-const B_SELF: u16 = 0xE7FE;
-
-/// The bits of a draw from `at` on, `width` of them, at most 8.
-fn field(bits: u32, at: u32, width: u32) -> u16 {
-    u16::from((bits >> at).to_le_bytes()[0] & (u8::MAX >> (8 - width)))
-}
-
-/// A data register, R0 to R5, from the bits at `at`.
-fn low(bits: u32, at: u32) -> u16 {
-    field(bits, at, 3) % 6
-}
+/// The level counts of the columns: scope, setter, what lies first between the setter and the reader, the count of what
+/// lies between, the reader (the eighth a branch on C), the access, the groups, and the flags at a stop kept or changed.
+const COUNTS: [usize; 8] = [32, 8, 8, 4, 8, 4, 4, 2];
 
 /// A flag setter that writes C, normal or inverted in CF: ADDS, SUBS, CMP with an immediate (T2, T2, T1), ADCS, SBCS,
 /// CMP of two registers (T1), LSLS and LSRS by an immediate (T2); MOVS with an immediate (T1), which keeps C.
@@ -132,43 +118,6 @@ fn access(bits: u32) -> Vec<u16> {
     }
 }
 
-/// What may lie between a setter and the reader of its C, outside an IT block: a scope or two, an access, CBZ or CBNZ
-/// over an ADD of two registers (T1, T2), which writes no flag, B to the instruction behind the next, which ends the
-/// block, or an IT block of one or two scopes, accesses, or readers of any condition.
-fn between(bits: u32) -> Vec<u16> {
-    let r = low(bits, 8);
-    match field(bits, 0, 3) {
-        0..=2 => scope(bits >> 4),
-        3 => [scope(bits >> 4), scope(bits >> 18)].concat(),
-        4 => access(bits >> 4),
-        5 => vec![
-            0xB100 | field(bits, 11, 1) << 11 | r,
-            0x4400 | low(bits, 12) << 3 | low(bits, 15),
-        ],
-        6 => vec![0xE000, FILLER],
-        _ => {
-            let two = field(bits, 3, 1);
-            let first = field(bits, 4, 4) % 14;
-            // IT of `first` (T1, §C2.4.66): one instruction, or two, the second of either sense.
-            let mask = if two == 1 {
-                (field(bits, 8, 1) << 3) | 0b0100
-            } else {
-                0b1000
-            };
-            let mut code = vec![0xBF00 | first << 4 | mask];
-            for k in 0..=u32::from(two) {
-                let draw = bits >> (9 + 11 * k);
-                code.extend(match draw & 3 {
-                    0 | 1 => scope(draw >> 2),
-                    2 => access(draw >> 2),
-                    _ => reader(draw >> 2),
-                });
-            }
-            code
-        }
-    }
-}
-
 /// A reader of C: ADCS and SBCS (T1, in an IT block ADC and SBC), ADC.W, SBC.W, and ADCS.W (T2), MOV.W with RRX (T3),
 /// and MRS of the APSR.
 fn reader(bits: u32) -> Vec<u16> {
@@ -190,69 +139,117 @@ fn branch(bits: u32) -> u16 {
     0xD0FF | [2, 3, 8, 9][usize::from(field(bits, 0, 2))] << 8
 }
 
-/// The program of the groups, each a setter, up to three of what lies between, and a reader or a branch on C; then `B .`.
-fn program(groups: &[(u32, [u32; 3], u8, u32)]) -> Vec<u16> {
-    let mut code = Vec::new();
-    for &(set, ref betweens, count, read) in groups {
-        code.extend(setter(set));
-        for &b in &betweens[..usize::from(count % 4)] {
-            code.extend(between(b));
-        }
-        if read & 7 == 7 {
-            code.push(branch(read >> 3));
-        } else {
-            code.extend(reader(read));
-        }
-    }
-    code.push(B_SELF);
-    code
+/// The draws of a program: the row's kinds of scope, access, and reader, the rest from the row's hash.
+struct Draws {
+    rng: Rng,
+    scope: u32,
+    access: u32,
 }
 
-/// A value that tells the cases of the carry apart, or any.
-fn value() -> impl Strategy<Value = u32> {
-    prop_oneof![
-        prop::sample::select(&[0, 1, 2, 31, 0x7FFF_FFFF, 0x8000_0000, u32::MAX][..]),
-        any::<u32>(),
-    ]
+impl Draws {
+    fn scope(&mut self) -> Vec<u16> {
+        scope(self.rng.next_u32() << 5 | self.scope)
+    }
+
+    fn access(&mut self) -> Vec<u16> {
+        access(self.rng.next_u32() << 2 | self.access)
+    }
+
+    /// What lies between a setter and the reader of its C, of the kind `kind`, outside an IT block: a scope (three
+    /// kinds of eight) or two, an access, CBZ or CBNZ over an ADD of two registers (T1, T2), which writes no flag, B to
+    /// the instruction behind the next, which ends the block, or an IT block of one or two scopes, accesses, or readers
+    /// of any condition.
+    fn between(&mut self, kind: u32) -> Vec<u16> {
+        let bits = self.rng.next_u32();
+        match kind {
+            0..=2 => self.scope(),
+            3 => [self.scope(), self.scope()].concat(),
+            4 => self.access(),
+            5 => vec![
+                0xB100 | field(bits, 0, 1) << 11 | low(bits, 1),
+                0x4400 | low(bits, 4) << 3 | low(bits, 7),
+            ],
+            6 => vec![0xE000, FILLER],
+            _ => self.it_block(bits),
+        }
+    }
+
+    /// An IT block of the bits `bits` (T1, §C2.4.66): one instruction or two, the second of either sense.
+    fn it_block(&mut self, bits: u32) -> Vec<u16> {
+        let two = field(bits, 0, 1);
+        let first = field(bits, 1, 4) % 14;
+        let mask = if two == 1 {
+            (field(bits, 5, 1) << 3) | 0b0100
+        } else {
+            0b1000
+        };
+        let mut code = vec![0xBF00 | first << 4 | mask];
+        for _ in 0..=two {
+            let inner = match self.rng.below(4) {
+                0 | 1 => self.scope(),
+                2 => self.access(),
+                _ => reader(self.rng.next_u32()),
+            };
+            code.extend(inner);
+        }
+        code
+    }
+
+    /// A group: the setter of the kind `setter`, the first of `count` between it and the reader of the kind
+    /// `between`, the others drawn, and the reader of the kind `read`, the eighth a branch on C.
+    fn group(&mut self, code: &mut Vec<u16>, [setter_kind, between, count, read]: [u32; 4]) {
+        code.extend(setter(self.rng.next_u32() << 3 | setter_kind));
+        for k in 0..count {
+            let kind = if k == 0 { between } else { self.rng.below(8) };
+            code.extend(self.between(kind));
+        }
+        let bits = self.rng.next_u32();
+        if read == 7 {
+            code.push(branch(bits));
+        } else {
+            code.extend(reader(bits << 3 | read));
+        }
+    }
 }
 
 /// The addresses: in the RAM, aligned or not, and outside every region.
 const ADDRESSES: [u32; 4] = [RAM, RAM + 8, RAM + 1, UNMAPPED];
 
-/// The flags N, Z, C, V of `state` as the bits of `flags`.
-fn set_flags(state: &mut Armv8mState, flags: u32) {
-    let fields = [&mut state.n, &mut state.z, &mut state.c, &mut state.v];
-    for (field, i) in fields.into_iter().zip(0..) {
-        *field = flags >> i & 1;
-    }
-}
-
-/// A program with its start: R0 to R5, R8, the addresses in R6 and R7, and N, Z, C, and V.
+/// A program with its start: R0 to R5, R8, the addresses in R6 and R7, N, Z, C, and V, and the flags a stop leaves
+/// where it changes them.
 #[derive(Clone, Debug)]
 struct Case {
     code: Vec<u16>,
-    values: Vec<u32>,
+    values: [u32; 7],
     addresses: [u32; 2],
     flags: u32,
+    altered: Option<u32>,
 }
 
-fn case() -> impl Strategy<Value = Case> {
-    let address = || prop::sample::select(&ADDRESSES[..]);
-    (
-        prop::collection::vec(
-            (any::<u32>(), any::<[u32; 3]>(), any::<u8>(), any::<u32>()),
-            1..5,
-        ),
-        prop::collection::vec(value(), 7),
-        [address(), address()],
-        0..16_u32,
-    )
-        .prop_map(|(groups, values, addresses, flags)| Case {
-            code: program(&groups),
-            values,
-            addresses,
-            flags,
-        })
+/// The case of the levels `row` and the seed `seed`: the first group of the row's kinds, the others drawn.
+fn case(row: &[usize], seed: u64) -> Case {
+    let level = |c: usize| u32::try_from(row[c]).unwrap();
+    let mut draws = Draws {
+        rng: Rng::new(seed),
+        scope: level(0),
+        access: level(5),
+    };
+    let mut code = Vec::new();
+    draws.group(&mut code, [level(1), level(2), level(3), level(4)]);
+    for _ in 0..level(6) {
+        let rng = &mut draws.rng;
+        let kinds = [rng.below(8), rng.below(8), rng.below(4), rng.below(8)];
+        draws.group(&mut code, kinds);
+    }
+    code.push(B_SELF);
+    let rng = &mut draws.rng;
+    Case {
+        code,
+        values: core::array::from_fn(|_| value(rng)),
+        addresses: [rng.pick(&ADDRESSES), rng.pick(&ADDRESSES)],
+        flags: rng.below(16),
+        altered: (row[7] == 1).then(|| rng.below(16)),
+    }
 }
 
 /// The core of `case` at its program's start.
@@ -275,18 +272,6 @@ fn core(case: &Case) -> Core<Armv8m> {
     }
 }
 
-/// The ISA with blocks of at most `cap` instructions and a cost of one cycle for every class.
-fn isa(cap: usize) -> Armv8m {
-    let config = Armv8mConfig {
-        priority_bits: PriorityBits::Four,
-        dsp: true,
-    };
-    let isa = Armv8m::new(config, |_| Cycles1::ONE)
-        .unwrap()
-        .with_unpredictable(m33);
-    with_block_cap(isa, NonZeroUsize::new(cap).unwrap()).unwrap()
-}
-
 /// The code and the RAM.
 fn memory(code: &[u16]) -> AddressSpace {
     let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
@@ -298,59 +283,68 @@ fn memory(code: &[u16]) -> AddressSpace {
     builder.build()
 }
 
-/// A run of `start` to `deadline`.
-fn run(
-    translator: &mut Translator<Armv8m>,
-    start: &Core<Armv8m>,
-    deadline: u64,
-) -> (Core<Armv8m>, RunEnd) {
-    let mut core = start.clone();
-    core.budget.set_deadline(CycleAt::new(deadline));
-    let end = translator.run(&mut core);
-    (core, end)
-}
-
-/// Runs `start` on the first of the translators and `reference`, the same core at cap 1, on the other to `deadline`, and
-/// compares them.
-fn compare(
-    [ours, theirs]: &mut [Translator<Armv8m>; 2],
-    [start, reference]: [&Core<Armv8m>; 2],
-    deadline: u64,
-) -> Result<(Core<Armv8m>, RunEnd), TestCaseError> {
-    let (core, end) = run(ours, start, deadline);
-    let (expected, expected_end) = run(theirs, reference, deadline);
-    prop_assert_eq!(end, expected_end, "to {}", deadline);
-    prop_assert_eq!(difference(&core, &expected), None, "to {}", deadline);
-    Ok((core, end))
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(2048))]
-
-    /// Each stop, and each stop after a resume at each stop, the flags there as they were or any others.
-    #[test]
-    fn a_carry_kept_across_a_clobbering_scope_is_exact_at_each_stop_resume_and_fault(
-        case in case(),
-        altered in any::<Option<u32>>(),
-    ) {
-        let start = core(&case);
-        // Each instruction costs a cycle, and so does each refill.
-        let last = u64::try_from(case.code.len()).unwrap() + 2;
-        let mut translators = [with_arena(1 << 20).unwrap(), with_arena(1 << 20).unwrap()];
-        let at_cap_1 = |core: &Core<Armv8m>| Core { isa: isa(1), ..core.clone() };
-        for first in 0..=last {
-            let reference = at_cap_1(&start);
-            let (mut stopped, end) = compare(&mut translators, [&start, &reference], first)?;
-            if end != RunEnd::BudgetSpent {
-                break;
-            }
-            if let Some(flags) = altered {
-                set_flags(&mut stopped.state, flags);
-            }
-            let reference = at_cap_1(&stopped);
-            for deadline in first + 1..=last {
-                compare(&mut translators, [&stopped, &reference], deadline)?;
-            }
+/// The rows of the scope `scope`: each stops, resumes, and faults as the run at block cap 1 does.
+fn check_scope(scope: usize) {
+    for (index, row) in design(&COUNTS).iter().enumerate() {
+        if row[0] != scope {
+            continue;
         }
+        let case = case(row, hash(&format!("carry {index}")));
+        let verdict = stops_and_resumes(&core(&case), case.code.len(), case.altered);
+        assert_eq!(verdict, Ok(()), "row {index} {row:?}: {case:x?}");
     }
+}
+
+/// A test per scope, and the list of the scopes with a test.
+macro_rules! scopes {
+    ($($test:ident: $scope:literal,)*) => {
+        /// The scopes with a test.
+        const SCOPES: &[usize] = &[$($scope),*];
+        $(
+            #[test]
+            fn $test() {
+                check_scope($scope);
+            }
+        )*
+    };
+}
+
+scopes! {
+    a_carry_kept_across_orr_w: 0,
+    a_carry_kept_across_and_w: 1,
+    a_carry_kept_across_eor_w: 2,
+    a_carry_kept_across_clz: 3,
+    a_carry_kept_across_mul: 4,
+    a_carry_kept_across_orr_w_of_r8: 5,
+    a_carry_kept_across_adc_w: 6,
+    a_carry_kept_across_sbc_w: 7,
+    a_carry_kept_across_lsl_w: 8,
+    a_carry_kept_across_asr_w: 9,
+    a_carry_kept_across_udiv: 10,
+    a_carry_kept_across_sdiv: 11,
+    a_carry_kept_across_smlabb: 12,
+    a_carry_kept_across_smlawb: 13,
+    a_carry_kept_across_smlad: 14,
+    a_carry_kept_across_smmla: 15,
+    a_carry_kept_across_smlalbb: 16,
+    a_carry_kept_across_smlald: 17,
+    a_carry_kept_across_umaal: 18,
+    a_carry_kept_across_pkhbt_and_pkhtb: 19,
+    a_carry_kept_across_sxtab16_and_uxtb16: 20,
+    a_carry_kept_across_rbit: 21,
+    a_carry_kept_across_ssat_and_ssat16: 22,
+    a_carry_kept_across_qadd_and_qdadd: 23,
+    a_carry_kept_across_the_lanes: 24,
+    a_carry_kept_across_usad8_and_usada8: 25,
+    a_carry_kept_across_sel: 26,
+    a_carry_kept_across_mrs: 27,
+    a_carry_kept_across_msr: 28,
+    a_carry_kept_across_strex: 29,
+    a_carry_kept_across_cps: 30,
+    a_carry_kept_across_wfe: 31,
+}
+
+#[test]
+fn every_scope_has_a_test() {
+    assert_eq!(SCOPES, (0..COUNTS[0]).collect::<Vec<_>>());
 }

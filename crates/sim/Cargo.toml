@@ -14,8 +14,6 @@ object.workspace = true
 dynasmrt.workspace = true
 
 [dev-dependencies]
-num-bigint.workspace = true
-proptest.workspace = true
 trybuild.workspace = true
 # The ELF loader's tests write their files (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }

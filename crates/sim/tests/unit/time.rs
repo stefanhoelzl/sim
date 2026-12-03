@@ -123,3 +123,49 @@ fn the_last_instant_is_the_end_of_the_range_where_a_sum_saturates() {
     assert_eq!(Instant::MAX + SimDuration::from_ps(1), Instant::MAX);
     assert!(Instant::from_ps(u64::MAX - 1) < Instant::MAX);
 }
+
+#[test]
+fn a_cycle_is_the_first_at_or_after_its_edge() {
+    // 3 Hz: the edges of cycles 1, 2, and 5 are 333 333 333 333, 666 666 666 666, and 1 666 666 666 666 ps, each
+    // rounded down; t * 3 / 10^12 is then 0.999999999999, 1.999999999998, and 4.999999999998, rounded up to the cycle.
+    // 160 000 001 Hz: the edges of cycles 1 and 3 are 6249 and 18 749 ps (160 000 001 * 6250 and * 18 750 pass 10^12
+    // and 3 * 10^12); t * f / 10^12 is then 0.999840006249 and 2.999840018749.
+    let three_hz = Clock::new(Freq::from_hz(3).unwrap());
+    let fast = Clock::new(Freq::from_hz(160_000_001).unwrap());
+    let edges = [
+        (three_hz, 1, 333_333_333_333),
+        (three_hz, 2, 666_666_666_666),
+        (three_hz, 5, 1_666_666_666_666),
+        (fast, 1, 6249),
+        (fast, 3, 18_749),
+    ];
+    for (clock, n, ps) in edges {
+        let edge = clock.edge(CycleAt::new(n));
+        assert_eq!(edge, Some(Instant::from_ps(ps)), "{clock:?}, cycle {n}");
+        assert_eq!(
+            clock.cycle_at_or_after(Instant::from_ps(ps)),
+            CycleAt::new(n)
+        );
+    }
+}
+
+#[test]
+fn the_last_cycle_with_an_edge_is_the_last_below_2_to_the_64_ticks() {
+    // The last cycle n with n * 10^12 / f < 2^64 is floor(2^64 * f / 10^12). 3 Hz: 2^64 * 3 is
+    // 55 340 232 221 128 654 848, so n is 55 340 232, whose edge is 18 446 744 * 10^12 ps; the next one's,
+    // 18 446 744 333 333 333 333, is past u64::MAX.
+    let three_hz = Clock::new(Freq::from_hz(3).unwrap());
+    assert_eq!(
+        three_hz.edge(CycleAt::new(55_340_232)),
+        Some(Instant::from_ps(18_446_744_000_000_000_000))
+    );
+    assert_eq!(three_hz.edge(CycleAt::new(55_340_233)), None);
+    // 160 000 001 Hz: 2^64 * f is 2 951 479 070 240 272 332 269 551 616, so n is 2 951 479 070 240 272, short of
+    // 2^64 * f by 332 269 551 616; divided by f that is 2076.68, so the edge is 2^64 - 2077 ps.
+    let fast = Clock::new(Freq::from_hz(160_000_001).unwrap());
+    assert_eq!(
+        fast.edge(CycleAt::new(2_951_479_070_240_272)),
+        Some(Instant::from_ps(18_446_744_073_709_549_539))
+    );
+    assert_eq!(fast.edge(CycleAt::new(2_951_479_070_240_273)), None);
+}

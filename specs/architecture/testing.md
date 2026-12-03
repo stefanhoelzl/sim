@@ -55,9 +55,10 @@ A check marked "later" in the table joins the gate with the first code it checks
 
 - **Unit test**: small, fast (milliseconds), one rule each; next to the code (`#[cfg(test)]`) or in a crate's
   `tests/`. Only unit tests count for coverage. ISA vector replays count as unit tests.
-- **Property or differential test**: proptests, evaluator-against-JIT diffs, fuzzing, and edge sweeps. Each one
-  goes into the crate's `tests/props/` binary, built in the optimized `props` profile; the `props` profile of
-  `.config/nextest.toml` selects them with the filter `binary(props)`. Not counted for coverage.
+- **Property or differential test**: a property checked on many systematic cases, an evaluator-against-JIT diff,
+  or an edge sweep, the same cases on every run: no random seed. Each one goes into the crate's `tests/props/`
+  binary, built in the optimized `props` profile; the `props` profile of `.config/nextest.toml` selects them with
+  the filter `binary(props)`. Not counted for coverage.
 - **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
   fixture builds in the crate's `tests/compile/` binary. Not counted for coverage.
 - **Benchmark test**: a compute benchmark (CoreMark, an Embench kernel) run to its end on a model, checked by its own
@@ -75,8 +76,13 @@ doctests. See [the gate](../process/README.md#the-gate).
 - Every rule has a test of its class: a runtime rule a unit test, a compile-time rule a compile test. Property
   tests are additional, never a substitute; code reached only by a property test counts as uncovered.
 - The JIT backend and generated code are also covered by differential (ISA) and property tests.
-- Property tests (`proptest`) cover decoders, ALU and flag semantics, time arithmetic (edge grids without
-  drift), and register field modes.
+- The property tests of `sim-engine` run every encoding of the decode tables in the rows of a covering design
+  (`sim_vectors::design`) and check that a run cut at every cycle, every second, every fifth, or once ends as one run
+  and stops where the run at block cap 1 does; earlier failures stay as fixed cases. Programs of flag setters,
+  flag-clobbering scopes, and readers of the carry stand in the rows of their own designs and stop and resume as the
+  run at block cap 1 does.
+- `./x fuzz SECONDS` runs random cases of the same generator outside the gate and prints a failure as the line that
+  adds it to the fixed cases.
 - Tests come first: for the core as for a peripheral, whose tests the reconciler writes before the implementation.
 
 ### ISA tests: an instruction set and a core
@@ -195,7 +201,9 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 - The Arm FVP stays out. Why: its license forbids this use.
 - Coverage counts regions, not branches. Why: branch coverage needs a nightly toolchain.
 - Only unit tests count for coverage; property tests run in an optimized profile, outside the coverage
-  run. Why: under instrumentation, the slowest tests are proptests, evaluator-against-JIT diffs, and edge sweeps.
+  run. Why: under instrumentation, the slowest tests are property tests, evaluator-against-JIT diffs, and edge sweeps.
+- Property tests run systematic cases, and random cases run only in `./x fuzz`. Why: the gate runs the same cases
+  every time, so a red gate is the change's.
 - Mutation testing is review input, not a gate. Why: whether a surviving mutant is equivalent needs judgment.
 - A test may build and run a pinned, well-known source on the host to obtain an oracle value (CoreMark's `crcfinal`
   from a host build of its pinned commit).
