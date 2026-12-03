@@ -15,6 +15,7 @@ use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_test_support::allocations;
 
 use crate::{B_SELF, Field, RAM, clock, isa};
 
@@ -292,8 +293,8 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
     let before = stats(&translator).flushes;
     core.budget.set_deadline(CycleAt::new(1_000_000));
     let mut end = None;
-    let info = allocation_counter::measure(|| end = Some(translator.run(&mut core)));
+    let counted = allocations(|| end = Some(translator.run(&mut core)));
     assert_eq!(end, Some(RunEnd::Breakpoint { pc: RAM + 14 }));
     assert!(stats(&translator).flushes > before + 100);
-    assert_eq!(info.count_total, 0);
+    assert_eq!(counted, 0);
 }

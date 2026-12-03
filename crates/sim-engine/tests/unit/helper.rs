@@ -11,6 +11,7 @@ use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_test_support::allocations;
 
 use crate::{B_SELF, CODE, RAM, isa, run};
 
@@ -195,11 +196,11 @@ fn a_warm_run_of_accesses_allocates_nothing() {
     chip.ram.seen.reserve(3 * LOOPS as usize);
     core.budget.set_deadline(CycleAt::new(100_000));
     let mut end = None;
-    let info = allocation_counter::measure(|| end = Some(translator.run(&mut core)));
+    let counted = allocations(|| end = Some(translator.run(&mut core)));
     assert_eq!(end, Some(RunEnd::BudgetSpent));
     assert_eq!(
         reads_and_writes(&core),
         (2 * LOOPS as usize, LOOPS as usize)
     );
-    assert_eq!(info.count_total, 0);
+    assert_eq!(counted, 0);
 }
