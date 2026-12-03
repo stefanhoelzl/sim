@@ -126,8 +126,8 @@ def membench_lines(benchmark):
 
 def verdict(benchmark, stops, run_dir, iterations):
     """RunFailed unless the run's STOPS are 1, 2, 0 and what it left in RUN_DIR passes: r0.bin holds 1, CoreMark
-    printed its lines in order to out.bin with no other line holding "ERROR", and a membench or membench-code ELF
-    printed exactly its lines (membench_lines)."""
+    printed its lines in order to out.bin with no other line holding "ERROR", and a membench, membench-code, or
+    membench-registers ELF printed exactly its lines (membench_lines)."""
     if stops != ["1", "2", "0"]:
         raise RunFailed(f"{benchmark}: stops {''.join(stops) or 'none'}, not 120")
     r0 = (run_dir / "r0.bin").read_bytes() if (run_dir / "r0.bin").exists() else b""
@@ -143,7 +143,7 @@ def verdict(benchmark, stops, run_dir, iterations):
             at = out.index(line, at) + 1
         if extra := [line for line in out if "ERROR" in line and line not in want]:
             raise RunFailed(f"coremark: another ERROR line: {extra[0]!r}")
-    elif benchmark in build.MEMBENCH or benchmark in build.MEMBENCH_CODE:
+    elif benchmark in (*build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS):
         out, want = output.splitlines(), membench_lines(benchmark)
         if out != want:
             k = next(k for k in range(max(len(out), len(want))) if out[k:k + 1] != want[k:k + 1])

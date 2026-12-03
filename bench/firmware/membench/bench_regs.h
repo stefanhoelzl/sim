@@ -1,10 +1,13 @@
 /* The bench peripherals that membench-registers' kernels touch (specs/planned/memory-access/bench-board.md, "In the
- * memory-access milestone"; their shared behavior: bench-peripherals-competitors.md, "Behavior the models share"):
+ * memory-access milestone"; their shared behavior: bench-board.md, "The behavior the models share"):
  * BenchFlag, BenchCounter, BenchFifo with READY and without wires, and the two BenchPort instances.
  *
- * The only address a kernel depends on is `bench_peripherals`, the base of the bench peripherals' window, which each
- * platform's memory.ld defines; every peripheral sits at bench-board.md's offset from it. So a kernel is the same
- * instructions on every platform: a register's address is the symbol plus a constant, loaded by relocation.
+ * The only address a kernel depends on is BENCH_PERIPHERALS, the base of the bench peripherals' window, the same
+ * constant on every platform; every peripheral sits at bench-board.md's offset from it. So a kernel is the same
+ * instructions on every platform.
+ *
+ * Their clock, PCLK, is their own count of accesses: one cycle per access to any of the five, whatever the
+ * simulator's time.
  *
  * Every register is a 32-bit word, reached through a volatile uint32_t field of its peripheral's struct, so each access
  * in the source is one LDR or STR of a word; a kernel makes no narrower access to a register. */
@@ -13,9 +16,7 @@
 
 #include <stdint.h>
 
-/* Aligned as each 4 KB block is: with the 1-byte alignment of a bare `char[]`, GCC splits a volatile word access at a
- * constant offset from the symbol into byte accesses. */
-extern char bench_peripherals[] __attribute__((aligned(4096)));
+#define BENCH_PERIPHERALS 0x40400000u
 
 /* BenchFlag (+0x1000): START clears F and AUX and sets all nine DELAY PCLK cycles later; STATUS is W1C. */
 struct bench_flag_regs {
@@ -63,10 +64,10 @@ struct bench_port_regs {
     volatile uint32_t CFG[6];
 };
 
-#define BFLAG ((struct bench_flag_regs *)(bench_peripherals + 0x1000))
-#define BCOUNTER ((struct bench_counter_regs *)(bench_peripherals + 0x2000))
-#define BFIFO ((struct bench_fifo_regs *)(bench_peripherals + 0x3000))
-#define BPORT0 ((struct bench_port_regs *)(bench_peripherals + 0x4000))
-#define BPORT1 ((struct bench_port_regs *)(bench_peripherals + 0xD000))
+#define BFLAG ((struct bench_flag_regs *)(BENCH_PERIPHERALS + 0x1000u))
+#define BCOUNTER ((struct bench_counter_regs *)(BENCH_PERIPHERALS + 0x2000u))
+#define BFIFO ((struct bench_fifo_regs *)(BENCH_PERIPHERALS + 0x3000u))
+#define BPORT0 ((struct bench_port_regs *)(BENCH_PERIPHERALS + 0x4000u))
+#define BPORT1 ((struct bench_port_regs *)(BENCH_PERIPHERALS + 0xD000u))
 
 #endif

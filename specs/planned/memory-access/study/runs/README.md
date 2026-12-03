@@ -1,10 +1,12 @@
 # The study's measured runs
 
-Runs 2 and 3 of [the report's weights that need runs](../report.md#weights-that-need-runs): programs of the study,
-each built on the bench's `qemu-an505` platform layer and counted on QEMU's `mps2-an505` with the spike's plugin
-([qemu-access-counts.md](../../spikes/qemu-access-counts.md)). Run 2 measures the share of call frames and context
-saves in system code; run 3 measures Mbed TLS's handshake against its bulk data. The programs are study code: they
-copy nothing from the projects, and they build the projects' pinned sources unmodified.
+Runs 1, 2, and 3 of [the report's weights that need runs](../report.md#weights-that-need-runs): programs of the
+study, counted on QEMU with the spike's plugin ([qemu-access-counts.md](../../spikes/qemu-access-counts.md)). Run 1
+measures the register accesses per event of two Zephyr samples by the classes R1 to R6 of `membench-registers`, on
+`mps2-an521`. Run 2 measures the share of call frames and context saves in system code; run 3 measures Mbed TLS's
+handshake against its bulk data; both build on the bench's `qemu-an505` platform layer and run on `mps2-an505`. The
+programs are study code: they copy nothing from the projects, and they build the projects' pinned sources
+unmodified.
 
 ## Files
 | Path | Holds |
@@ -17,6 +19,11 @@ copy nothing from the projects, and they build the projects' pinned sources unmo
 | `lwip/` | run 2: a TCP client and an echo server over the loopback interface |
 | `nanopb/` | run 2: a telemetry message encoded and decoded |
 | `mbedtls/` | run 3: a TLS client and server over a memory transport |
+| `zephyr/echo/`, `zephyr/periodic/` | run 1: a UART echo and a timer-driven periodic task, Zephyr applications |
+| `zephyr/common/` | run 1's window functions `run1_start` and `run1_stop` and the semihosting exit |
+| `zephyr/build.sh` | builds run 1's samples in the dev container |
+| `zephyr/pace.c` | a QEMU plugin that gives the echo its input one byte at each idle entry |
+| `zephyr/registers.py` | run 1's counts of one window: each register site's class and events |
 
 ## Commands
 From the repository root. Everything runs natively, with the QEMU and the Arm GNU toolchain that `./x tools`
@@ -38,6 +45,18 @@ uv run --no-project python -I specs/planned/memory-access/study/runs/table.py --
 pinned trees in `~/.cache/sim-dev/cache/src-aside/` (`./x corpus SUITE` fetches one). Per program and option,
 `target/memory-access-runs/<opt>/<program>/` holds the ELF, the build log, each window's two outputs, QEMU's logs,
 the spike's site check (`analyze-<window>.log`), and `summary.json`.
+
+Run 1's samples build in the dev container first, where the Zephyr SDK is; `all` runs them only by name, and
+`--opt` doesn't apply to them:
+
+```sh
+./x env specs/planned/memory-access/study/runs/zephyr/build.sh       # echo and periodic
+uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all zephyr-echo zephyr-periodic
+```
+
+Per sample, `target/memory-access-runs/zephyr/<sample>/` holds the ELF, its `.config`, the build log, and the
+files of the other programs, with each run's UART output in `run-*/serial.out`; `summary.json` adds the register
+counts of `registers.py`.
 
 ## How a program is built and counted
 - **Build.** The pinned `arm-none-eabi-gcc` of `./x tools`, with the bench's flags (`tools/bench/build.py`):
@@ -68,6 +87,102 @@ the spike's site check (`analyze-<window>.log`), and `summary.json`.
 - **Checks**, per program and option: the window's two runs give byte-identical outputs; every site's bytes equal its
   executions times the bytes its instruction moves (the spike's `analyze.py --elf`), apart from conditional
   instructions in IT blocks; the whole run's total of `access-counts.so` equals `libmem.so,inline=on`'s.
+
+## Run 1: register accesses per event
+Two Zephyr v4.4.2 samples in their main use, each a window of steady state:
+- **The echo** ([zephyr/echo/src/main.c](zephyr/echo/src/main.c)), in the shape of Zephyr's echo sample: the CMSDK
+  UART0's RX interrupt reads each byte with the interrupt-driven API (`uart_irq_update`, `uart_irq_rx_ready`,
+  `uart_fifo_read`) into a line, and hands a finished line to the main thread through a message queue; the main
+  thread writes it back with `uart_poll_out`. The input is 48 lines of 35 bytes. Window: 40 lines after 8, 1 400
+  bytes in and 1 440 out.
+- **The periodic task** ([zephyr/periodic/src/main.c](zephyr/periodic/src/main.c)): a `k_timer` with a 10 ms
+  period, the board's tick, wakes the main thread through `k_timer_status_sync`; the thread toggles LED0 through
+  the GPIO driver and folds a synthetic sample into a filter. Window: 200 periods after 20.
+
+The build and the run:
+- **The board** `mps2/an521/cpu0` is the pinned Zephyr's: `boards/arm/mps2/board.yml` lists the SoC `an521` with
+  the CPU cluster `cpu0`, `mps2_an521_cpu0.yaml` names the identifier, and `board.cmake` runs QEMU with
+  `-machine mps2-an521 -cpu cortex-m33`. QEMU 11.1.2's `-M help` lists `mps2-an521` ("ARM MPS2 with AN521 FPGA image
+  for dual Cortex-M33"). The board's defaults hold: the secure image, SysTick as the tickless kernel's timer at
+  25 MHz, 100 ticks per second, the MPU, and the console on UART0.
+- **The build.** `zephyr/build.sh` runs CMake and Ninja in the dev container with the Zephyr SDK 1.0.1, on the
+  corpus's Zephyr tree (`corpus/build.py`'s recipe, west's filter of `hal_stm32` and `cmsis_6`, which the AN521
+  build needs no more than); the ELF and its `.config` land in `target/memory-access-runs/zephyr/<sample>/`.
+- **The window** is the plugin's `window=pc` from `run1_start` to `run1_stop`, empty functions that are never
+  inlined. Each sample ends with Arm semihosting's `SYS_EXIT`, which QEMU handles at its `BKPT 0xAB`, so no `BKPT`
+  reaches Zephyr's fault handler; a run ends well with QEMU's exit 0 and the sample's last line on UART0.
+- **Determinism.** QEMU runs with `-icount shift=6,sleep=off`, as runs 2 and 3 (the board's own `-icount` shift is
+  7). The echo's input can't come from a file alone: QEMU's main loop delivers each byte at a host-timed point, so
+  the interrupts fall on other instructions from run to run, and two runs differ. `pace.so` (`zephyr/pace.c`)
+  gives one byte at each entry of `arch_cpu_idle`, before its `WFI`, through a FIFO as the chardev's input, and
+  holds the vCPU until UART0's `STATE` shows the byte received: every byte arrives at the same instruction, as a
+  typist's bytes arrive while the firmware idles. A debugger's breakpoint stop at the same point doesn't do: at
+  each stop `-icount` warps the clock to the next timer, so SysTick fired once per byte, and the counts had 1 400
+  interrupts of SysTick that a typist's input doesn't cause.
+- **The checks**, the spike's three, held for both samples: two runs give byte-identical counts; every site's
+  bytes equal its executions times its instruction's bytes (234 and 237 sites, apart from 3 conditional
+  instructions of the echo); and the whole run's total equals `libmem.so`'s (136 350 and 117 117). `mps2-an521` has
+  two CPUs; the second stays off, so the plugin's single-CPU counters hold.
+
+The classes and the events:
+- **Registers** are the accesses to the peripheral region (`0x4000_0000` to `0x5FFF_FFFF`) and to the SCS
+  (`0xE000_0000` up). The SCS counts: SysTick is the kernel's time base, and the scheduler pends its switches
+  through the SCB's `ICSR`. The NVIC has no access in steady state.
+- **Events,** as the mix counts them ([bench-peripherals-competitors.md](../../bench-peripherals-competitors.md)):
+  a poll loop's entry is one event, and every other execution of a register access is one. `registers.py` finds a
+  poll loop's head by the branch back to it, and its entries are the executions of the instruction before it.
+- **The classes,** by each site's context (facts §1, "Site contexts"), from the disassembly and the driver source:
+
+| Function | Site | Class |
+|---|---|---|
+| `uart_cmsdk_apb_poll_out` | `STATE` until TX isn't full: a poll loop | R1 |
+| `uart_cmsdk_apb_poll_out` | `DATA` write after the poll | R1 |
+| `elapsed` | SysTick `VAL`, `CTRL`, `VAL`: the wrap-safe read; `CTRL` again after a wrap | R2 |
+| `sys_clock_set_timeout` | SysTick `VAL` reads, `LOAD` and `VAL` writes, at a timeout's change | R2 |
+| `uart_cmsdk_apb_irq_rx_ready` | `STATE` and `CTRL` in the RX interrupt | R3 |
+| `uart_cmsdk_apb_fifo_read` | `INTCLEAR` W1C of the RX interrupt | R3 |
+| `uart_cmsdk_apb_fifo_read` | `STATE` per byte and the one that finds none, `DATA` pop | R4 |
+| `gpio_mmio32_port_toggle_bits` | the FPGA I/O LED register's read-modify-write | R5 |
+| `z_arm_int_exit`, `z_swap_irqlock` | `ICSR` read-modify-write that pends `PendSV` | R5 |
+| `z_arm_pendsv` | `ICSR` write that clears `PendSV` | R5 |
+
+The scheduler's `ICSR` writes count as R5, the human's decision (2026-12-03): a core register is a memory-mapped
+register like any peripheral's, and its `PendSV` set and clear bits are set and clear writes. The last column but
+one is the alternative not taken, without them. The combined share gives each sample one vote: the mean of the two
+samples' shares.
+
+| Class | Echo events | Echo | Periodic events | Periodic | Combined | Not taken: without `ICSR` | Report **[S]** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| R1 poll | 2 880 | 23.4 % | 0 | 0 % | 11.7 % | 11.9 % | 32.3 % |
+| R2 time base | 800 | 6.5 % | 2 200 | 57.9 % | 32.2 % | 45.6 % | 4.9 % |
+| R3 ISR status | 4 200 | 34.1 % | 0 | 0 % | 17.0 % | 17.4 % | 28.2 % |
+| R4 data path | 4 200 | 34.1 % | 0 | 0 % | 17.0 % | 17.4 % | 14.5 % |
+| R5 write stream | 240 | 1.9 % | 1 600 | 42.1 % | 22.0 % | 7.7 % | 7.8 % |
+| R6 setup | 0 | 0 % | 0 | 0 % | 0 % | 0 % | 12.2 % |
+| All | 12 320 | | 3 800 | | | | |
+
+**[M]** `uv run --no-project python -I specs/planned/memory-access/study/runs/runs.py all zephyr-echo
+zephyr-periodic`. The register accesses are 11.2 % of the echo's window (12 320 of 109 760) and 3.7 % of the
+periodic task's (3 800 of 102 000).
+
+What the counts show:
+- **One access per event.** Every class makes 1.00 register accesses per event: no site reads twice, and each of
+  the echo's 1 440 poll loops polls once.
+- **The polls per poll loop are QEMU's, not the hardware's.** QEMU's CMSDK UART transmits a byte at its write, so
+  `STATE` never shows TX full: 1 poll per loop. On the AN521 at 115 200 baud, a byte takes 10 bits of 217 cycles
+  of the 25 MHz clock, 2 170 cycles, and 35 of each line's 36 `uart_poll_out` calls wait for the byte before
+  them: about 2 170 / c polls per loop at c cycles per poll, about 430 at 5 cycles **[E]**. R1's `DELAY` is so
+  not measured; the facts' 2 400 polls per byte at 115 200 baud on the STM32U5 (facts §1, A) is the hardware's
+  figure.
+- **The time base:** SysTick is 6.5 % of the echo's register accesses and 57.9 % of the periodic task's, 32.2 %
+  combined against the report's 4.9 % and the timer tests' 95 % (facts §2). Each period costs 11 SysTick accesses:
+  `elapsed`'s three in the tick's interrupt, with the `CTRL` read after its wrap, and in the timeout's change, and
+  the change's own four. The echo changes the timeout twice per line, not per byte: a byte's interrupt returns to
+  the idle thread, which waits again without a change.
+- **The echo per byte:** 3 R3 accesses and 3 R4 in its interrupt, 2 R1 per byte written back; per line, 20 R2 and
+  6 R5 of the switches to the main thread and back.
+- **No R6 in steady state.** Both samples configure their peripherals before the window; neither driver programs a
+  peripheral per operation, which a DMA-driven one does (facts F). The report's 12.2 % comes from such drivers.
 
 ## Run 2: call frames and context saves
 The programs:

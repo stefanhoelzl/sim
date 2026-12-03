@@ -18,9 +18,17 @@ natively too. The pinned podman container (`./x env`) runs only the firmware cor
 - `./x tools` installs the native tools pinned in `env/versions.toml` (mold, nextest, Vale, and the others) into
   `~/.cache/sim-dev/bin`, and builds Unicorn's C library, the Arm GNU toolchain, QEMU, and TestFloat into
   `~/.cache/sim-dev/native`, each from its pinned download. Rust comes from `rust-toolchain.toml`.
+- QEMU's build adds the bench peripherals' device, `tools/bench/peripherals/qemu-bench-peripherals.c`, and their C
+  model to its source before `configure`, and installs into a tree keyed by their hash,
+  `~/.cache/sim-dev/native/qemu-<version>-bench-<hash>` (`tools/bench/peripherals/qemu_tree.py`): a change of either
+  builds a new tree, about 5 minutes, and worktrees with another device keep theirs beside it. The QEMU adapters run
+  their checkout's tree; `bin/qemu-system-arm` links the tree of the last `./x tools`. Without
+  `-device bench-peripherals` every such binary behaves as the archive's.
 - For `./x bench-reference`, `./x tools` also unpacks Renode's portable release, pinned in `env/versions.toml` with its
-  .NET runtime bundled, into `~/.cache/sim-dev/native/renode-<version>`, and compiles the Unicorn runner
-  `tools/bench/unicorn/run.c` with the host's `cc` against that Unicorn into `~/.cache/sim-dev/native/bench-unicorn`.
+  .NET runtime bundled, into `~/.cache/sim-dev/native/renode-<version>`, compiles the Unicorn runner
+  `tools/bench/unicorn/run.c` and the bench peripherals' C model with the host's `cc` against that Unicorn into
+  `~/.cache/sim-dev/native/bench-unicorn`, and compiles the C model alone into the library that Renode's peripheral
+  calls, `libbench_peripherals.so` in `~/.cache/sim-dev/native/bench-peripherals-<hash>`, keyed by the model's hash.
   It runs natively at normal priority, since it measures wall time: each simulator alone, one after another, pinned to the
   same two physical cores, so nothing else should run meanwhile. No check refuses a run; the load, the temperature, and
   the clock are recorded. Renode's GDB server listens on every address, so Renode runs in a user and network namespace of

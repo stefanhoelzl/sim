@@ -9,13 +9,20 @@
  * `stop` ('f' for any other exception) and waits for one byte on the FIFO `go`. Past BKPT #1 and #2 the run goes on at
  * the next instruction; at the end it writes the output buffer (at the addresses BENCH_OUT and BENCH_OUT_LEN, which the
  * harness reads from the ELF's symbols) to `out.bin` and r0 to `r0.bin` (4 bytes, little-endian). Exit 0 after BKPT #0,
- * else 1, with one line on stderr. */
+ * else 1, with one line on stderr.
+ *
+ * The bench peripherals of membench-registers are one window at BP_BASE into their C model
+ * (../peripherals/bench_peripherals.c, specs/planned/memory-access/bench-peripherals-competitors.md). An access the
+ * model refuses (an offset outside the five blocks) or one narrower than a word is a bus error: the run ends there,
+ * with a line that names the address. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <unicorn/unicorn.h>
+
+#include "bench_peripherals.h"
 
 #define FLASH 0x08000000u
 #define FLASH_SIZE (2u << 20)
@@ -26,6 +33,9 @@
 
 static FILE *stop_fifo, *go_fifo;
 static char end; /* the stop byte that ended the run, 0 while it runs */
+static int bus_error;            /* an access to the bench peripherals failed: */
+static uint32_t bus_error_at;    /* its address */
+static unsigned bus_error_size;  /* and its width in bytes */
 
 static void fail(const char *what) {
     fprintf(stderr, "run: %s\n", what);
@@ -54,6 +64,27 @@ static void on_exception(uc_engine *uc, uint32_t intno, void *data) {
     }
     end = byte;
     uc_emu_stop(uc);
+}
+
+/* A bus error at the bench peripherals' OFFSET: the run stops. */
+static void bench_bus_error(uc_engine *uc, uint64_t offset, unsigned size) {
+    if (!bus_error) {
+        bus_error = 1;
+        bus_error_at = BP_BASE + (uint32_t)offset;
+        bus_error_size = size;
+    }
+    end = 'f';
+    uc_emu_stop(uc);
+}
+
+static uint64_t bench_read(uc_engine *uc, uint64_t offset, unsigned size, void *model) {
+    uint32_t value = 0;
+    if (size != 4 || bp_read(model, (uint32_t)offset, &value)) bench_bus_error(uc, offset, size);
+    return value;
+}
+
+static void bench_write(uc_engine *uc, uint64_t offset, unsigned size, uint64_t value, void *model) {
+    if (size != 4 || bp_write(model, (uint32_t)offset, (uint32_t)value)) bench_bus_error(uc, offset, size);
 }
 
 /* The ELF file PATH into UC: each PT_LOAD segment's file bytes at its physical address. */
@@ -90,10 +121,12 @@ int main(int argc, char **argv) {
     uint32_t out_at = (uint32_t)strtoul(argv[2], 0, 0), len_at = (uint32_t)strtoul(argv[3], 0, 0);
     uc_engine *uc;
     uc_hook hook;
-    if (uc_open(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS, &uc) != UC_ERR_OK ||
+    struct bp *model = bp_create();
+    if (!model || uc_open(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS, &uc) != UC_ERR_OK ||
         uc_ctl_set_cpu_model(uc, UC_CPU_ARM_CORTEX_M33) != UC_ERR_OK ||
         uc_mem_map(uc, FLASH, FLASH_SIZE, UC_PROT_ALL) != UC_ERR_OK ||
-        uc_mem_map(uc, RAM, RAM_SIZE, UC_PROT_ALL) != UC_ERR_OK)
+        uc_mem_map(uc, RAM, RAM_SIZE, UC_PROT_ALL) != UC_ERR_OK ||
+        uc_mmio_map(uc, BP_BASE, BP_SIZE, bench_read, model, bench_write, model) != UC_ERR_OK)
         fail("Unicorn set-up failed");
     load(uc, argv[1]);
     uint32_t vectors[2];
@@ -115,6 +148,11 @@ int main(int argc, char **argv) {
     write_file("out.bin", out, len);
     write_file("r0.bin", &r0, 4);
     stopped(end);
+    if (bus_error) {
+        fprintf(stderr, "run: a bus error at the bench peripherals: %u bytes at 0x%08x\n", bus_error_size,
+                (unsigned)bus_error_at);
+        return 1;
+    }
     if (end != '0') {
         fprintf(stderr, "run: stopped (%s)\n", uc_strerror(err));
         return 1;

@@ -9,15 +9,18 @@
  *   read at its start plus `WAIT_CYCLES`, with a timeout counted in iterations;
  * - the checksum covers only that time never goes backwards: every composed time is compared with the one before it,
  *   every `UP` read with the read before it, and the call folds in the count of steps backwards and of timeouts, which
- *   are 0 on a correct simulator whatever its timing. `polls` counts the busy waits' `UP` reads over all calls, and
- *   verify prints it as the line `polls: <n>`. */
+ *   are 0 on a correct simulator. `polls` counts the busy waits' `UP` reads over all calls, and verify prints them per
+ *   call as the line `polls: <n>`.
+ * Each call restarts the counter with a `RELOAD` write and takes its composition anew, so it runs with its own in a
+ * mix. */
 #include "bench.h"
 #include "membench.h"
 #include "membench_common.h"
 #include "bench_regs.h"
 
 #define ROUNDS 16u
-#define RELOAD_VALUE 0x00FFFFFFu /* 2^24 PCLK cycles per reload: no read of a call misses one */
+#define RELOAD_VALUE 127u   /* a reload every 128 PCLK cycles: above the about 70 between two counter_now reads, so
+                                 no read misses one, and below the about 330 of a call, so every call reloads */
 #define WAIT_EVERY 4u       /* a busy wait every 4th round */
 #define WAIT_CYCLES 64u     /* PCLK cycles */
 #define TIMEOUT 0x100000u   /* busy-wait iterations before it gives up */
@@ -27,6 +30,7 @@ static uint64_t last_time;  /* the last composed time, in PCLK cycles */
 static uint32_t last_up;    /* the last UP read */
 static uint32_t backwards, timeouts, waits; /* the last call's */
 static uint32_t polls;      /* the busy waits' UP reads, all calls */
+static uint32_t calls;
 
 /* The wrap-safe read and the 64-bit composition. */
 static MB_NOINLINE uint64_t counter_now(void) {
@@ -66,12 +70,14 @@ void registers_timebase_init(void) {
     BCOUNTER->CTRL = 0u;
     BCOUNTER->RELOAD = RELOAD_VALUE;
     BCOUNTER->CTRL = COUNTER_EN;
-    wraps = 0u;
-    last_time = counter_now();
-    last_up = BCOUNTER->UP;
 }
 
 uint32_t registers_timebase_call(void) {
+    BCOUNTER->RELOAD = RELOAD_VALUE; /* restarts the counter */
+    wraps = 0u;
+    last_time = counter_now();
+    last_up = BCOUNTER->UP;
+    calls++;
     backwards = timeouts = waits = 0u;
     for (uint32_t r = 0; r < ROUNDS; r++) {
         uint64_t now = counter_now();
@@ -86,7 +92,7 @@ uint32_t registers_timebase_call(void) {
 }
 
 int registers_timebase_verify(void) {
-    bench_printf("polls: %u\n", (unsigned)polls);
-    return backwards == 0u && timeouts == 0u && waits == ROUNDS / WAIT_EVERY &&
+    bench_printf("polls: %u\n", calls ? (unsigned)(polls / calls) : 0u);
+    return calls && polls % calls == 0u && backwards == 0u && timeouts == 0u && waits == ROUNDS / WAIT_EVERY &&
            (BCOUNTER->CTRL & COUNTER_EN) && BCOUNTER->RELOAD == RELOAD_VALUE;
 }

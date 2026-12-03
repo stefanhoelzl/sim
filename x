@@ -4,8 +4,9 @@
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
   ./x tools                            install the native tools into ~/.cache/sim-dev: the pinned programs, Vale's
-                                       styles, Unicorn, the Arm GNU toolchain, QEMU, and TestFloat; programs linked
-                                       from ~/.cache/sim-dev/bin
+                                       styles, Unicorn, the Arm GNU toolchain, QEMU with the bench peripherals'
+                                       device, TestFloat, and the bench peripherals' library; programs linked from
+                                       ~/.cache/sim-dev/bin
   ./x cargo ARGS...                    native cargo in a systemd scope with the polite share of the machine
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
@@ -42,6 +43,8 @@ ROOT = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True  # no __pycache__ in the tree from the imports of tools/gate
 sys.path.insert(0, str(ROOT / "tools/gate"))  # for the imports of host and of mutants (in mutants_run)
 from host import host_cores, host_memory  # noqa: E402 (the host's share; ./x mutants reuses its RAM share)
+sys.path.insert(0, str(ROOT / "tools/bench/peripherals"))  # for qemu_tree, which the QEMU adapters share
+import qemu_tree  # noqa: E402
 ENV_FILES = ["env/Containerfile", "env/versions.toml", "env/python-requirements.lock", "env/fetch.py"]
 CACHE = pathlib.Path.home() / ".cache" / "sim-dev"
 IMAGE = "localhost/sim-env"
@@ -454,6 +457,12 @@ BERKELEY_BUILD = "build/Linux-x86_64-GCC"  # the build directory of SoftFloat an
 RENODE = "renode-portable"  # ./x bench-reference's Renode
 RENODE_PROGRAM = "renode"
 BENCH_UNICORN_SOURCE = "tools/bench/unicorn/run.c"  # ./x bench-reference's Unicorn runner
+# The bench peripherals of membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md): their C
+# model, which QEMU's device, the Unicorn runner, and Renode (through the library) share, and QEMU's device.
+BENCH_PERIPHERALS = "tools/bench/peripherals"
+BENCH_MODEL = qemu_tree.MODEL
+BENCH_QEMU_DEVICE = qemu_tree.DEVICE
+BENCH_LIBRARY = "libbench_peripherals.so"
 NATIVE_BUILDS = [ARM, QEMU, SOFTFLOAT, TESTFLOAT, UNICORN, RENODE]  # the downloads of the native builds
 
 
@@ -481,27 +490,47 @@ def install_arm_toolchain(dl, native, bin_dir):
 
 
 def build_qemu(dl, native, bin_dir):
-    """`./x tools`: QEMU's `qemu-system-arm` built from its source archive in `dl` into `native/qemu-<version>/`,
-    linked from `bin_dir`. The archive's sha256 is checked first; a matching VERSION builds nothing. configure's
+    """`./x tools`: QEMU's `qemu-system-arm` with the bench peripherals' device, built from its source archive in `dl`
+    into a tree keyed by the device's and the C model's hash, `native/qemu-<version>-bench-<hash>/` (qemu_tree.tree),
+    so a worktree with another device builds its own beside it; linked from `bin_dir` (without `-device` every such
+    binary is the archive's). The archive's sha256 is checked first; a matching VERSION builds nothing. configure's
     prefix is the destination and `make install` writes below a DESTDIR, so the build replaces the destination only
     once complete; the tools' output goes to a log file next to it."""
     [archive], [d] = checked_downloads(dl, [QEMU])
-    version, dest = d["version"], pathlib.Path(native).absolute() / f"qemu-{d['version']}"
+    version = d["version"]
+    dest = qemu_tree.tree(pathlib.Path(native).absolute(), version, ROOT / BENCH_PERIPHERALS)
+    stamp = qemu_tree.stamp(version, ROOT / BENCH_PERIPHERALS)
     with dir_lock(dest, "QEMU"):
-        if not stamped(dest, version, QEMU_PROGRAM):
+        if not stamped(dest, stamp, QEMU_PROGRAM):
             log = build_log(dest)
             with scratch(dest, "build") as work, open(log, "w") as out:
                 print(f"building QEMU {version} into {dest} (takes a while); the build's output: {log}", flush=True)
                 src, staged = unpack_tar(QEMU, archive, work / "src"), work / "install"
+                add_bench_device(src)
                 run_step("QEMU", "configure", ["./configure", f"--prefix={dest}", *QEMU_FLAGS], out, log, cwd=src)
                 run_step("QEMU", "make", ["make", f"-j{polite_cpus()}"], out, log, cwd=src)
                 run_step("QEMU", "make install", ["make", "install", f"DESTDIR={staged}"], out, log, cwd=src)
                 tree = staged / dest.relative_to(dest.anchor)
                 if not (tree / QEMU_PROGRAM).is_file():
                     sys.exit(f"x tools: QEMU: make install wrote no {QEMU_PROGRAM}, see {log}")
-                (tree / "VERSION").write_text(f"{version}\n")
+                (tree / "VERSION").write_text(f"{stamp}\n")
                 replace_dir(tree, dest)
         link_programs(bin_dir, [dest / QEMU_PROGRAM])
+
+
+def files_hash(names):
+    """The sha256 of the files NAMES of BENCH_PERIPHERALS, each with its name."""
+    return qemu_tree.files_hash(names, ROOT / BENCH_PERIPHERALS)
+
+
+def add_bench_device(src):
+    """QEMU's source tree `src` with the bench peripherals' device and their C model in hw/misc/, listed in its
+    meson.build: `-device bench-peripherals` adds them to any machine, and without it QEMU is the archive's."""
+    misc = src / "hw/misc"
+    for name in [BENCH_QEMU_DEVICE, *BENCH_MODEL]:
+        shutil.copy2(ROOT / BENCH_PERIPHERALS / name, misc / name)
+    with open(misc / "meson.build", "a") as f:
+        f.write(f"system_ss.add(files('{BENCH_QEMU_DEVICE}', '{BENCH_MODEL[0]}'))\n")
 
 
 def build_testfloat(dl, native, bin_dir):
@@ -564,19 +593,41 @@ def build_bench_unicorn(native):
         if stamped(dest, stamp, "run"):
             return
         log = build_log(dest)
+        model = ROOT / BENCH_PERIPHERALS
         with scratch(dest, "new") as stage, open(log, "w") as out:
             run_step("bench-unicorn", "cc", ["cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                                             f"-I{unicorn / 'include'}", ROOT / BENCH_UNICORN_SOURCE,
-                                             unicorn / "lib/libunicorn.a", "-lpthread", "-lm", "-o", stage / "run"],
-                     out, log)
+                                             f"-I{unicorn / 'include'}", f"-I{model}", ROOT / BENCH_UNICORN_SOURCE,
+                                             model / BENCH_MODEL[0], unicorn / "lib/libunicorn.a", "-lpthread",
+                                             "-lm", "-o", stage / "run"], out, log)
             (stage / "VERSION").write_text(f"{stamp}\n")
             replace_dir(stage, dest)
 
 
 def bench_unicorn_stamp(source, unicorn_version):
-    """The VERSION of the Unicorn runner: the sha256 of its source and the version of the Unicorn it links."""
+    """The VERSION of the Unicorn runner: the sha256 of its source, of the bench peripherals' C model it links, and the
+    version of the Unicorn it links."""
     digest = hashlib.sha256(pathlib.Path(source).read_bytes()).hexdigest()
-    return f"{digest} unicorn {pathlib.Path(unicorn_version).read_text().strip()}"
+    return f"{digest} model {files_hash(BENCH_MODEL)} unicorn {pathlib.Path(unicorn_version).read_text().strip()}"
+
+
+def build_bench_peripherals(native):
+    """`./x tools`: the bench peripherals' C model as the library that Renode's peripheral calls through P/Invoke,
+    compiled with the host's cc into a directory keyed by the model's hash, `native/bench-peripherals-<hash>/`
+    (qemu_tree.library_dir), so a worktree with another model builds its own beside it; nothing when its VERSION holds
+    the model's hash."""
+    dest = qemu_tree.library_dir(pathlib.Path(native).absolute(), ROOT / BENCH_PERIPHERALS)
+    stamp = files_hash(BENCH_MODEL)
+    with dir_lock(dest, "bench-peripherals"):
+        if stamped(dest, stamp, BENCH_LIBRARY):
+            return
+        log = build_log(dest)
+        model = ROOT / BENCH_PERIPHERALS
+        with scratch(dest, "new") as stage, open(log, "w") as out:
+            run_step("bench-peripherals", "cc", ["cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared",
+                                                 "-fPIC", f"-I{model}", model / BENCH_MODEL[0], "-o",
+                                                 stage / BENCH_LIBRARY], out, log)
+            (stage / "VERSION").write_text(f"{stamp}\n")
+            replace_dir(stage, dest)
 
 
 def replace_dir(new, path):
@@ -991,11 +1042,12 @@ def main():
         print(f"installed into {bin_dir}: {' '.join(install_tools(dl, bin_dir))}")
         build_unicorn(dl, native)
         build_bench_unicorn(native)
+        build_bench_peripherals(native)
         install_renode(dl, native)
         for install in (install_arm_toolchain, build_qemu, build_testfloat):
             install(dl, native, bin_dir)
         print(f"installed into {bin_dir}: arm-none-eabi-*, qemu-system-arm, testfloat_gen")
-        print(f"installed into {native}: renode-*, bench-unicorn (./x bench-reference)")
+        print(f"installed into {native}: renode-*, bench-unicorn, bench-peripherals (./x bench-reference)")
     elif cmd == "cargo":
         sys.exit(cargo_code(rest))
     elif cmd == "gate":

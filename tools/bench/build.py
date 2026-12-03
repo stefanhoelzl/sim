@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The benchmark ELFs (specs/planned/cortex-m-core/benchmarks.md), taken from 13e771fc7:legacy/bench/build.py: CoreMark,
-the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md), and
-membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md), built
+the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
+membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md), and
+membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), built
 natively with the pinned arm-none-eabi-gcc that `./x tools` installs. Each ELF links its target's memory.ld, then a
 section layout of bench/firmware/common/: sections-ram.ld for membench-code, sections.ld for the others.
 
@@ -10,7 +11,7 @@ section layout of bench/firmware/common/: sections-ram.ld for membench-code, sec
 Without arguments: the gate's build on the CPU-only machine's platform layer, Embench's CPU_MHZ 1, CoreMark at 10
 iterations, MEMBENCH_SCALE 1. With --bench: the competitor benchmark's build (competitor-benchmark.md) on the platform
 layer bench/firmware/targets/TARGET, CPU_MHZ 600, 3000 iterations, MEMBENCH_SCALE 600 for membench's kernels and 150
-for its mixes, and the empty window empty.elf (empty-port/). A
+for its mixes (10 for membench-registers'), and the empty window empty.elf (empty-port/). A
 platform layer's trigger.c, where it has one, links into every ELF of its target.
 
 CoreMark and Embench are fetched at the commits of sources/manifest.toml (coremark-git, embench-iot-git) into the
@@ -47,18 +48,29 @@ EMBENCH_KERNELS = ["aha-mont64", "crc32", "cubic", "edn", "huffbench", "matmult-
                    "statemate", "ud", "wikisort"]
 # membench (bench/firmware/membench/): per part, its kernels in the order of the mix's sequence, each with its calls per
 # unit of MEMBENCH_SCALE (as Embench's LOCAL_SCALE_FACTOR), which size the window of the kernel's ELF in the gate's
-# build to about 4 M guest cycles (membench-data-report.md). The mix's repeat counts are frozen in its source,
-# main_<part>.c.
+# build to about 4 M guest cycles (membench-data-report.md); registers' to about 1 M accesses to the bench peripherals
+# (bench-peripherals-competitors-report.md). The mix's repeat counts are frozen in its source, main_<part>.c.
 MEMBENCH_PARTS = {
     "system": {"queue": 60, "stream": 49, "lists": 68, "alloc": 65, "packets": 51, "calls": 90, "copies": 79,
                "interpreter": 40},
     "arrays": {"dot": 8, "biquad": 15, "fft": 21, "strided": 8, "cipher": 61, "hash": 13, "bignum": 25, "pixels": 12},
+    "registers": {"poll-short": 1700, "timebase": 3000, "status": 2000, "items": 2000, "writes": 2600, "config": 5700},
 }
-MEMBENCH_KERNELS = {f"membench-{part}-{k}": (f"{part}_{k}", calls)
-                    for part, kernels in MEMBENCH_PARTS.items() for k, calls in kernels.items()}
+# Per part, kernels with an ELF of their own outside the part's mix: registers' poll-long, one wait of about a UART byte
+# per poll, which any share in the mix would fill with one spinning read (bench-peripherals-competitors.md, Decisions).
+MEMBENCH_SOLO = {"registers": {"poll-long": 29}}
+# Each kernel's ELF: its entry points' prefix in membench.h (a hyphen of its name an underscore), its calls per unit,
+# and its part.
+MEMBENCH_KERNELS = {f"membench-{part}-{k}": (f"{part}_{k.replace('-', '_')}", calls, part)
+                    for parts in (MEMBENCH_PARTS, MEMBENCH_SOLO)
+                    for part, kernels in parts.items() for k, calls in kernels.items()}
 MEMBENCH_MIXES = {f"membench-{part}": [f"membench-{part}-{k}" for k in kernels]
                   for part, kernels in MEMBENCH_PARTS.items()}
-MEMBENCH = [*MEMBENCH_KERNELS, *MEMBENCH_MIXES]
+# membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md): its kernels and its mix, on the
+# bench peripherals at the fixed base 0x4040_0000. Out of MEMBENCH and so of the benchmarks until sim has the bench
+# peripherals (feature 6b); common.verdict checks their lines.
+MEMBENCH_REGISTERS = [b for b in [*MEMBENCH_KERNELS, *MEMBENCH_MIXES] if b.startswith("membench-registers")]
+MEMBENCH = [b for b in [*MEMBENCH_KERNELS, *MEMBENCH_MIXES] if b not in MEMBENCH_REGISTERS]
 # membench-code (specs/planned/memory-access/code-in-ram-firmware.md): each ELF of the system part, under the part name
 # code, linked with common/sections-ram.ld so that its code runs from RAM: {its name: the membench ELF it links}. Out
 # of MEMBENCH; common.BENCHMARKS holds it after MEMBENCH (code-in-ram.md).
@@ -67,9 +79,11 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
 # MEMBENCH_SCALE of the kernels and of the mixes, as CPU_MHZ 1 and 600; the competitor build's mixes at 150, since at
-# 600 the arrays mix is about 4 minutes of guest time (membench-data.md, "Changes after the agreement")
+# 600 the arrays mix is about 4 minutes of guest time (membench-data.md, "Changes after the agreement"). A part with
+# scales of its own has them under its name: registers' competitor build makes about 10 M accesses to the bench
+# peripherals per ELF, about 7.5 s on Renode (bench-peripherals-competitors.md, "Speed").
 MEMBENCH_SCALE = {"kernels": 1, "mixes": 1}
-BENCH_MEMBENCH_SCALE = {"kernels": 600, "mixes": 150}
+BENCH_MEMBENCH_SCALE = {"kernels": 600, "mixes": 150, "registers": {"kernels": 10, "mixes": 10}}
 COMMAND_TIMEOUT = 600  # seconds, of each command
 
 
@@ -188,16 +202,18 @@ def build(stage, coremark, embench, build_sizes):
     shutil.rmtree(stage / "obj")
     membench = FW / "membench"
     incs, scale = [membench, FW / "common"], build_sizes["membench"]
-    for name, of in [*((b, b) for b in MEMBENCH), *MEMBENCH_CODE.items()]:
+    for name, of in [*((b, b) for b in [*MEMBENCH, *MEMBENCH_REGISTERS]), *MEMBENCH_CODE.items()]:
         layout = "sections-ram.ld" if name in MEMBENCH_CODE else "sections.ld"
         if of in MEMBENCH_KERNELS:
-            kernel, calls = MEMBENCH_KERNELS[of]
+            kernel, calls, part = MEMBENCH_KERNELS[of]
             srcs = [membench / "main_kernel.c", membench / f"{kernel}.c"]
-            defs = [f"-DMEMBENCH_SCALE={scale['kernels']}", f"-DMEMBENCH_ELF={kernel}", f"-DMEMBENCH_CALLS={calls}"]
+            defs = [f"-DMEMBENCH_SCALE={scale.get(part, scale)['kernels']}",
+                    f"-DMEMBENCH_ELF={kernel}", f"-DMEMBENCH_CALLS={calls}"]
         else:
-            srcs = [membench / f"main_{of.removeprefix('membench-')}.c",
+            part = of.removeprefix("membench-")
+            srcs = [membench / f"main_{part}.c",
                     *(membench / f"{MEMBENCH_KERNELS[k][0]}.c" for k in MEMBENCH_MIXES[of])]
-            defs = [f"-DMEMBENCH_SCALE={scale['mixes']}"]
+            defs = [f"-DMEMBENCH_SCALE={scale.get(part, scale)['mixes']}"]
         link(stage / f"{name}.elf", target, [*common, *srcs, membench / "membench_common.c"], [], incs, defs,
              layout=layout)
     code = FW / "code-in-ram"

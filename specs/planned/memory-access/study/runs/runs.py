@@ -9,8 +9,12 @@ counts. Runs natively, with the QEMU and the Arm GNU toolchain that `./x tools` 
 `plugins` builds access-counts.so and, from mem.c extracted beside it (README.md), QEMU's libmem.so. `all` builds
 each program, runs its windows twice and compares the outputs, runs the whole run with both plugins and compares the
 totals, and writes count.py's summary. Everything goes to target/memory-access-runs/.
+
+Run 1's Zephyr programs (zephyr-echo, zephyr-periodic) are not built here: zephyr/build.sh builds them in the dev
+container, where the Zephyr SDK is, and they run on QEMU's mps2-an521 (a program's "machine"); --opt doesn't apply
+to them. Their summary adds registers.py's counts of the register accesses by class.
 """
-import argparse, filecmp, json, pathlib, shutil, subprocess, sys
+import argparse, filecmp, json, os, pathlib, shutil, subprocess, sys
 
 sys.dont_write_bytecode = True  # no __pycache__ from the import of mbedtls/program.py
 
@@ -37,6 +41,7 @@ LDFLAGS = ["-nostartfiles", "--specs=nano.specs", "-Wl,--gc-sections", "-Wl,--no
 # one instruction per 2^6 ns of QEMU's virtual clock, so that SysTick fires at the same instruction in every run
 ICOUNT = "shift=6,sleep=off"
 COMMAND_TIMEOUT = 900  # seconds, of each command
+MACHINE = "mps2-an505"  # QEMU's -M, unless a program's "machine" names another
 
 
 def source(suite):
@@ -106,12 +111,41 @@ def nanopb():
 sys.path.insert(0, str(HERE / "mbedtls"))  # run 3's program, in its own file
 from program import mbedtls  # noqa: E402
 
-PROGRAMS = {"freertos": freertos, "lwip": lwip, "nanopb": nanopb, "mbedtls": lambda: mbedtls(source, HERE)}
+# Run 1's echo input: LINES lines of zephyr/echo's, each shorter than its LINE_MAX
+ECHO_INPUT = b"".join(b"line %02d: the quick brown fox jumps\n" % i for i in range(1, 49))
+
+
+def zephyr(sample):
+    """Run 1's SAMPLE (zephyr/): the ELF of zephyr/build.sh's container build, run on mps2-an521. Options beyond the
+    others': "machine"; "elf"; "done", the serial line of a run that ended well (with QEMU's exit 0 from the
+    semihosting exit); "input", the bytes QEMU's UART0 receives, one at each execution of the function "pace"
+    (zephyr/pace.c, the determinism); "uart_state", UART0's STATE register, whose RX-full bit says a byte arrived."""
+    opts = {"machine": "mps2-an521", "elf": OUT / "zephyr" / sample / "zephyr.elf",
+            # count.py finds functions by their size, which the assembly z_arm_pendsv lacks: no switch code
+            "switch": [], "exceptions": ["sys_clock_isr", "_isr_wrapper"],
+            "windows": {"steady": "run1_start:run1_stop"},
+            "groups": ["kernel=/zephyr/kernel/", "drivers=/zephyr/drivers/", "arch=/zephyr/(arch|soc)/",
+                       "lib=/zephyr/lib/", "app=/study/runs/zephyr/", "libc=^\\?\\?$"]}
+    if sample == "echo":
+        opts.update(done="run1 echo: 48 lines", input=ECHO_INPUT, pace="arch_cpu_idle", uart_state=0x50200004)
+    else:
+        opts.update(done="run1 periodic: 220 periods")
+    return opts
+
+
+PROGRAMS = {"freertos": freertos, "lwip": lwip, "nanopb": nanopb, "mbedtls": lambda: mbedtls(source, HERE),
+            "zephyr-echo": lambda: zephyr("echo"), "zephyr-periodic": lambda: zephyr("periodic")}
 
 
 # ------------------------------------------------------------------------------------------------ build and run
 
 def build(name, opt):
+    if name.startswith("zephyr-"):  # built in the container; only checked here
+        opts = PROGRAMS[name]()
+        if not opts["elf"].exists():
+            sys.exit(f"runs: no {opts['elf']}; "
+                     "./x env specs/planned/memory-access/study/runs/zephyr/build.sh builds it")
+        return opts["elf"], opts
     ours, upstream, incs, defs, opts = PROGRAMS[name]()
     d = OUT / opt / name
     shutil.rmtree(d, ignore_errors=True)
@@ -140,17 +174,49 @@ def symbol(elf, name):
     sys.exit(f"runs: no symbol {name} in {elf}")
 
 
-def qemu(elf, rundir, plugin_args, log):
-    """One QEMU run of ELF in a new RUNDIR (the trigger handler's semihosting files are there); its stderr is LOG."""
+def qemu(elf, rundir, plugin_args, log, opts=None):
+    """One QEMU run of ELF in a new RUNDIR (the trigger handler's semihosting files are there, or a Zephyr program's
+    serial output and input); its stderr is LOG. A Zephyr program (opts' "done") writes its output to UART0, which is
+    the run's output, and has no stops."""
+    opts = opts or {}
     shutil.rmtree(rundir, ignore_errors=True)
     rundir.mkdir(parents=True)
+    if "done" in opts:
+        serial = f"file,id=uart0,path={rundir / 'serial.out'}"
+        pace, fifo_fd = [], None
+        if "input" in opts:
+            # the input through pace.so (zephyr/pace.c), one byte at each execution of opts' "pace": a FIFO
+            # as the chardev's input, with a writer held open from the start, so that QEMU's open doesn't block
+            fifo = rundir / "serial.in"
+            os.mkfifo(fifo)
+            fifo_fd = os.open(fifo, os.O_RDWR)
+            (rundir / "input.bin").write_bytes(opts["input"])
+            serial += f",input-path={fifo}"
+            pace = ["-plugin", f"{OUT / 'libpace.so'},pc=0x{symbol(elf, opts['pace']):x},in={rundir / 'input.bin'},"
+                               f"fifo={fifo},state=0x{opts['uart_state']:x}"]
+        cmd = [QEMU, "-M", opts["machine"], "-display", "none", "-monitor", "none", "-chardev", serial,
+               "-serial", "chardev:uart0", "-icount", ICOUNT, "-semihosting-config", "enable=on,target=native",
+               "-kernel", elf, *pace, *plugin_args]
+        try:
+            r = run(cmd, cwd=rundir, log=log)
+        finally:
+            if fifo_fd is not None:
+                os.close(fifo_fd)
+        return r, (rundir / "serial.out").read_text(errors="replace"), ""
     (rundir / "go").write_bytes(b"g" * 16)
-    cmd = [QEMU, "-M", "mps2-an505", "-nographic", "-monitor", "none", "-serial", "null", "-icount", ICOUNT,
-           "-semihosting-config", "enable=on,target=native", "-kernel", elf, *plugin_args]
+    cmd = [QEMU, "-M", opts.get("machine", MACHINE), "-nographic", "-monitor", "none", "-serial", "null",
+           "-icount", ICOUNT, "-semihosting-config", "enable=on,target=native", "-kernel", elf, *plugin_args]
     r = run(cmd, cwd=rundir, log=log)
     out = (rundir / "out.bin").read_bytes().decode(errors="replace") if (rundir / "out.bin").exists() else ""
     stops = (rundir / "stop").read_text() if (rundir / "stop").exists() else ""
     return r, out, stops
+
+
+def ended(opts, out, stops):
+    """Whether a run ended well: a Zephyr program's "done" line, else the trigger's BKPT #0 after the output."""
+    if "done" in opts:
+        return opts["done"] in out
+    return bool(out) and stops[-1:] == "0"
 
 
 def window_args(elf, window):
@@ -166,15 +232,17 @@ def measure(name, opt):
     elf, opts = build(name, opt)
     d = elf.parent
     plugin = OUT / "libaccess-counts.so"
-    summary = {"program": name, "opt": opt, "elf": str(elf.relative_to(ROOT)), "windows": {}}
+    summary = {"program": name, "opt": "zephyr" if name.startswith("zephyr-") else opt,
+               "elf": str(elf.relative_to(ROOT)), "windows": {}}
     for wname, window in opts["windows"].items():
         tsvs = []
         for n in (1, 2):
             tsv = d / f"{wname}-{n}.tsv"
             _, out, stops = qemu(elf, d / f"run-{wname}-{n}", ["-plugin", ",".join(
-                [str(plugin), "execs=on", f"out={tsv}", *window_args(elf, window)])], d / f"qemu-{wname}-{n}.log")
-            if not out or stops[-1:] != "0":
-                sys.exit(f"runs: {name} {wname} run {n} did not end in BKPT #0 (stops {stops!r}, output {out!r})")
+                [str(plugin), "execs=on", f"out={tsv}", *window_args(elf, window)])], d / f"qemu-{wname}-{n}.log",
+                opts)
+            if not ended(opts, out, stops):
+                sys.exit(f"runs: {name} {wname} run {n} did not end well (stops {stops!r}, output {out[-200:]!r})")
             tsvs.append(tsv)
         same = filecmp.cmp(tsvs[0], tsvs[1], shallow=False)
         args = [sys.executable, "-I", HERE / "count.py", tsvs[0], "--elf", elf, "--objdump", OBJDUMP, "--json"]
@@ -184,13 +252,17 @@ def measure(name, opt):
         counts = json.loads(run(args).stdout)
         check = run([sys.executable, "-I", SPIKE / "analyze.py", tsvs[0], "--elf", elf, "--objdump", OBJDUMP],
                     log=d / f"analyze-{wname}.log").stdout.splitlines()
-        summary["windows"][wname] = {"window": window, "identical_runs": same, "output": out.strip(),
+        summary["windows"][wname] = {"window": window, "identical_runs": same, "output": out.strip()[-400:],
                                      "site_check": next(x for x in check if x.startswith("check:")), **counts}
+        if name.startswith("zephyr-"):  # run 1: the register accesses by class
+            summary["windows"][wname]["registers"] = json.loads(run(
+                [sys.executable, "-I", HERE / "zephyr/registers.py", tsvs[0], "--elf", elf, "--objdump", OBJDUMP,
+                 "--json"], log=d / f"registers-{wname}.log").stdout)
     # the whole run: access-counts.so's total against libmem.so's
     libmem = OUT / "libmem.so"
     tsv = d / "all.tsv"
     qemu(elf, d / "run-all", ["-plugin", f"{plugin},window=all,out={tsv}", "-plugin", f"{libmem},inline=on",
-                              "-d", "plugin", "-D", d / "libmem.txt"], d / "qemu-all.log")
+                              "-d", "plugin", "-D", d / "libmem.txt"], d / "qemu-all.log", opts)
     ours = sum(int(line.split("\t")[4]) for line in tsv.read_text().splitlines() if not line.startswith("#"))
     theirs = [line for line in (d / "libmem.txt").read_text().splitlines() if "mem accesses" in line]
     summary["whole_run"] = {"access_counts": ours, "libmem": theirs[-1] if theirs else None,
@@ -209,7 +281,8 @@ def plugins():
     if not mem.exists():
         sys.exit(f"runs: no {mem}; README.md extracts it from the pinned QEMU archive")
     run(["gcc", "-O2", "-Wall", "-shared", "-fPIC", inc, "-o", OUT / "libmem.so", mem, *glib])
-    print(f"built {OUT / 'libaccess-counts.so'} and {OUT / 'libmem.so'}")
+    run(["gcc", "-O2", "-Wall", "-shared", "-fPIC", inc, "-o", OUT / "libpace.so", HERE / "zephyr/pace.c", *glib])
+    print(f"built {OUT / 'libaccess-counts.so'}, {OUT / 'libmem.so'}, and {OUT / 'libpace.so'}")
 
 
 def main():
@@ -220,7 +293,8 @@ def main():
     a = ap.parse_args()
     if a.command == "plugins":
         return plugins()
-    for name in a.programs or list(PROGRAMS):
+    # without names, runs 2 and 3: run 1's programs need the container's build first and don't take --opt
+    for name in a.programs or [p for p in PROGRAMS if not p.startswith("zephyr-")]:
         if name not in PROGRAMS:
             sys.exit(f"runs: no program {name}; one of {', '.join(PROGRAMS)}")
         if a.command == "build":

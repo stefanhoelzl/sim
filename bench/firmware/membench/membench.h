@@ -36,10 +36,12 @@ MEMBENCH_KERNEL(arrays_hash)
 MEMBENCH_KERNEL(arrays_bignum)
 MEMBENCH_KERNEL(arrays_pixels)
 
-/* membench-registers (R1 to R6): the bench peripherals of bench_regs.h. A call that waits on guest time (R1, R2, R3)
- * folds into its checksum what the wait saw at its end, never how many reads it took; that kernel's verify prints the
- * reads of its waits over all calls as the line `polls: <n>`. */
-MEMBENCH_KERNEL(registers_poll)
+/* membench-registers (R1 to R6): the bench peripherals of bench_regs.h. A call that waits on their clock, their count
+ * of accesses (R1, R2, R3), folds into its checksum what the wait saw at its end, never how many reads it took; every
+ * call makes the same reads, so that kernel's verify prints the reads of its waits per call as the line
+ * `polls: <n>`, and fails unless they divide by its calls. */
+MEMBENCH_KERNEL(registers_poll_short)
+MEMBENCH_KERNEL(registers_poll_long)
 MEMBENCH_KERNEL(registers_timebase)
 MEMBENCH_KERNEL(registers_status)
 MEMBENCH_KERNEL(registers_items)

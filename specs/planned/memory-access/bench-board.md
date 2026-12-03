@@ -20,6 +20,37 @@ wires, and two instances of `BenchPort`. The decisions are in
 - `BenchFifo` gets bit 4 `READY` of `CTRL`: while set, `RX` always has the next item of the counting sequence and
   `STATUS.NE` reads 1, with no time involved.
 
+### The behavior the models share
+The rules both implementations keep, the competitors' C model and sim's models of 6b, fixed by
+[bench-peripherals-competitors.md](bench-peripherals-competitors.md#behavior-the-models-share); its
+[hand-worked cases](bench-peripherals-competitors.md#hand-worked-cases) are both models' tests.
+- A register is a 32-bit word; an offset inside a block that names no register reads 0, ignores a write, and counts
+  as an access. An offset outside the five blocks is a bus error on every emulator and in sim, and isn't counted
+  ([Interfaces](bench-peripherals-competitors.md#interfaces)). A narrower access is a bus fault on QEMU, on Unicorn
+  (the runner ends the run with an error), and in sim; Renode ignores it. No kernel makes one, and it doesn't count
+  as an access.
+- Every register resets to 0: `DELAY` 0, `RELOAD` 0, `VALUE` 0 and held, every flag clear, the clock and `UP` 0, the
+  `RX` sequence at its first item, 0, as the spike's.
+- Time: one clock for the five peripherals, counted in `PCLK` cycles. Each word access to any of them happens at the
+  count t of the accesses before it since reset, then the count rises by one. Every rule below reads its time as t.
+- `BenchFlag`: `CTRL` keeps bit 0, `DATA` 32 bits, `DELAY` bits 24:0; `START` reads 0. A `START` at t clears `F` and
+  `AUX` and sets all nine for every access at t + `DELAY` or later, the `DELAY` of that moment; a read at exactly
+  t + `DELAY` sees them set, and `DELAY` 0 sets them at the `START` itself. A `START` while they are pending moves
+  the moment. A W1C write to `STATUS` clears the written bits that are set; a bit not yet set stays pending.
+- `BenchCounter`: `CTRL` keeps bits 1:0. A restart happens at a write of `RELOAD` and at a `CTRL` write that sets
+  `EN` while it was clear; a restart at w sets `VALUE` to `RELOAD` and clears `WRAP`. While `EN`, a read at t sees
+  n = t - w steps since the restart: `VALUE` is `RELOAD` - (n mod (`RELOAD` + 1)), and a reload happens at each n that
+  is a multiple of `RELOAD` + 1 above 0. A `CTRL` write that clears `EN` holds `VALUE` at its value then; any other
+  `CTRL` write leaves the counting alone. `WRAP` reads 1 when a reload happened since the restart or since the last
+  `STATUS` read that returned it set, however many; that read clears it. `UP` is t modulo 2^32.
+- `BenchFifo`: `CTRL` keeps bits 4:0 and `PERIOD` 32 bits; only `READY` acts. While set, each `RX` read returns the
+  next item of a 32-bit counting sequence and advances it, and `STATUS` reads `0x101` (`NE`, level 1); while clear,
+  `RX` and `STATUS` read 0 and the sequence stays. A write of `READY` neither restarts nor advances the sequence. `TX`
+  is ignored, since there is no wire, and a write to `STATUS` too, since `OVR` never sets. `SRC`, `IE`, `DMAEN`, and
+  `WIRE` are stored and act on nothing ([Decisions](bench-peripherals-competitors.md#decisions)).
+- `BenchPort`: `OUT` keeps bits 15:0; `SETCLR` sets, then clears, so a clear wins; `CFG0` to `CFG5` store 32 bits.
+  `SETCLR` reads 0.
+
 ## 1. The board
 A Cortex-M33 core (the same core model as the STM32U585, with its NVIC, SysTick, MPU, and DWT), memories, and the
 bench peripherals. A second SoC (RISC-V) gets the same board with its own core.

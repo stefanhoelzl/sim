@@ -10,10 +10,11 @@
  *   set and left, or already cleared by `handler_once`;
  * - called as a function: both handlers are calls (noipa), as an interrupt's handler is, at a constant address;
  * - no time, read after R1 saw the flag: each round first waits for `STATUS.F` (the `START` that sets it was written at
- *   the end of the round before, or by init for the first round; its reads follow guest time), then the handlers
- *   run, then one W1C write clears every flag left, then `START` arms the next round. The checksum folds in the status
- *   each wait ended on and every value the handlers read, never the number of reads of the wait; `polls` counts those
- *   reads over all calls, and verify prints it as the line `polls: <n>`. */
+ *   the end of the round before, or at the call's start for the first round; its reads follow the bench peripherals'
+ *   count of accesses), then the handlers run, then one W1C write clears every flag left, then `START` arms the next
+ *   round. The checksum folds in the status each wait ended on and every value the handlers read, never the number of
+ *   reads of the wait; `polls` counts those reads over all calls, and verify prints them per call as the line
+ *   `polls: <n>`. Each call sets the `DELAY` it depends on, so it runs with its own in a mix. */
 #include "bench.h"
 #include "membench.h"
 #include "membench_common.h"
@@ -33,6 +34,7 @@ static const uint32_t enabled[ROUNDS] = {
 static uint32_t handled[8];  /* per AUX flag, the last call's */
 static uint32_t timeouts;    /* the last call's */
 static uint32_t polls;       /* the waits' reads, all calls */
+static uint32_t calls;
 
 /* One read; flags 0-3 handled per flag, one W1C write of what was handled. */
 static MB_NOIPA uint32_t handler_once(uint32_t en) {
@@ -62,11 +64,13 @@ static MB_NOIPA uint32_t handler_eight(uint32_t en) {
 void registers_status_init(void) {
     BFLAG->CTRL = 0u;
     BFLAG->DELAY = DELAY_CYCLES;
-    BFLAG->START = 1u; /* arms the first round of the first call */
 }
 
 uint32_t registers_status_call(void) {
     uint32_t h = MB_SEED;
+    BFLAG->DELAY = DELAY_CYCLES;
+    BFLAG->START = 1u; /* arms the first round */
+    calls++;
     timeouts = 0u;
     for (uint32_t i = 0; i < 8u; i++) handled[i] = 0u;
     for (uint32_t r = 0; r < ROUNDS; r++) {
@@ -87,8 +91,8 @@ uint32_t registers_status_call(void) {
 }
 
 int registers_status_verify(void) {
-    bench_printf("polls: %u\n", (unsigned)polls);
-    if (timeouts != 0u) return 0;
+    bench_printf("polls: %u\n", calls ? (unsigned)(polls / calls) : 0u);
+    if (!calls || polls % calls != 0u || timeouts != 0u) return 0;
     for (uint32_t i = 0; i < 8u; i++) {
         uint32_t want = 0u;
         for (uint32_t r = 0; r < ROUNDS; r++) want += (enabled[r] & AUX(i)) != 0u;

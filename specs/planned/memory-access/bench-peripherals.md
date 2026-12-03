@@ -99,7 +99,8 @@ peripherals are test hardware of the benchmarks, not an API a user writes agains
 ## The runners
 Each benchmark runs on the machine of its part, which `tools/bench/build.py` names; the file name decides nothing.
 - `tools/bench/build.py`: `BENCH_MACHINE_PARTS = ["registers"]`, the parts of `MEMBENCH_PARTS` whose ELFs, kernels and
-  mix, run on the bench machine, and `machine(benchmark)`, `"bench"` for them and `"cpu-only"` for every other.
+  mix, run on the bench machine, with their kernels outside the mix (`MEMBENCH_SOLO`, `membench-registers-poll-long`),
+  and `machine(benchmark)`, `"bench"` for them and `"cpu-only"` for every other.
 - The root `Cargo.toml`: `[workspace.metadata.gate.speed]` becomes one table per machine: `speed.cpu-only` today's
   (`sim-model-cortex-m`, `profile`, `testing`), `speed.bench` `sim-model-bench`'s example `bench-machine-profile`.
 - `tools/gate/workspace.py`: `speed_data` (:133-144) reads them into `{machine: {package, example, features}}`, and
@@ -119,7 +120,8 @@ Each benchmark runs on the machine of its part, which `tools/bench/build.py` nam
 - The benchmark tests: `halt_at`, `output`, `run`, and `membench_lines` of
   `crates/sim-model-cortex-m/tests/benchmarks/main.rs` move to `tests/benchmarks/harness.rs` beside it, generic over
   `M`, with the stored cycles an argument. `crates/sim-model-bench/tests/benchmarks/main.rs` includes it by `#[path]`,
-  with its own `cycles.rs` of the `membench-registers` ELFs, and holds the slicing test.
+  with its own `cycles.rs` of the eight `membench-registers` ELFs (the six kernels of the mix, `poll-long`, and
+  the mix; 6a's [Decisions](bench-peripherals-competitors.md#decisions)), and holds the slicing test.
 
 ## Invariants not enforced by types
 - `description-sorted`, `even-ends`, and `route-index` hold for the bench machine's three windows; the description

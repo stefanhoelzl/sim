@@ -12,7 +12,7 @@
  * half, one received and one sent item per step, a full-duplex handler's order. The counting sequence goes on across
  * calls, so the checksum folds in each received byte less the call's first one (the same in every call, and any wrong
  * or lost item changes it), the status flags each item read (the level masked: `READY` leaves it undefined), and the
- * bytes sent. */
+ * bytes sent. Each call sets the `READY` it depends on, so it runs with its own in a mix. */
 #include "membench.h"
 #include "membench_common.h"
 #include "bench_regs.h"
@@ -101,6 +101,7 @@ void registers_items_init(void) {
 
 uint32_t registers_items_call(void) {
     volatile struct fifo_handle *h = &handle;
+    BFIFO->CTRL = FIFO_READY;
     /* the two transfers' starts, as HAL_..._Receive_IT and _Transmit_IT */
     h->rx_ptr = buffer;
     h->rx_size = h->rx_count = ITEMS;
