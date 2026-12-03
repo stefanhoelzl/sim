@@ -1,6 +1,6 @@
 # Milestone: lean generated code
 
-Status: started by the human (2026-12-01); features 1 and 2 done, features 1 to 4 and 6 done; features 1 to 9 done (2 and 7 spikes); waits for the human's merge decision. On
+Status: done, merged into main (the human, 2026-12-03); features 1 to 9 done, 2 and 7 spikes. On
 [vectors-and-speed](../vectors-and-speed/README.md), at a0f637b6e of its branch. The human decides each design note's
 public API and architecture choices.
 
