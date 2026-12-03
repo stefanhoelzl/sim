@@ -33,9 +33,9 @@ Done when:
 | 1b | [A counting allocator that counts per thread](thread-counter.md): feature 1's per-process count flaked under load | done |
 | 2 | [The translator's UNPREDICTABLE verdict as a read-only seam](unpredictable-seam.md) for the `sim-vectors` rule tests | done |
 | 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | built, in review |
-| 4 | [The tests of `sim-engine` and `sim-isa-armv8m` under 100 ms of CPU](fast-engine-tests.md): their helpers' costs and sweeps | in planning |
+| 4 | [The tests of `sim-engine` and `sim-isa-armv8m` under 100 ms of CPU](fast-engine-tests.md): ISA vectors per instruction and encoding, sweeps per combination, cheaper setup | agreed |
 | 5 | The tests of `sim-vectors` under 100 ms of CPU: the covering design faster (feature 2's rule tests too), fixture tables | not started |
-| 6 | The 100 ms CPU rule in the gate: a wrapper script of nextest kills a test process at 1 s of CPU and records its CPU time, the gate fails a unit test over 100 ms; testing.md states the rule | not started |
+| 6 | The 100 ms CPU rule in the gate: the unit tests run once, under coverage (the plain run keeps only the compile tests); a nextest wrapper script kills a test process at 1 s of CPU and records its CPU time, the gate fails a unit test over 100 ms; the props class goes, feature 3's cut cases become unit tests (the human, 2026-12-03); testing.md states the rule | not started |
 
 Feature 1 first: it removes most of the time. Feature 3 builds on feature 2's seam; its `sim-engine` tests use
 `sim-vectors` only as a test dependency, so no normal dependency cycle arises. Features 4 and 5 make the tests meet
