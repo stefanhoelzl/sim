@@ -99,12 +99,12 @@ class RealtimeTest(unittest.TestCase):
         """Guards: a factor, however low, or none at all, that fails the gate or passes a stale file."""
         for factors, words in (({}, "realtime -"), ({b: (9.0, "2026-12-01") for b in BENCHMARKS}, "median ~9.00"),
                                ({b: (0.001, "2026-12-01") for b in BENCHMARKS}, "median ~0.00, min ~0.00, max ~0.00")):
-            for tree, passes in ((numbers(), True), (numbers(ud={"rust": 1}), False)):
+            for tree, passes in ((numbers(), True), (numbers(embench_ud={"rust": 1}), False)):
                 with self.subTest(words, passes=passes):
                     ok, detail = self.check(factors, tree)
                     self.assertEqual(ok, passes)
                     self.assertIn(words, detail)
-                    self.assertIn("0 of 20 rise" if passes else speed.ANEW, detail)
+                    self.assertIn(f"0 of {len(BENCHMARKS)} rise" if passes else speed.ANEW, detail)
 
 
 class MainTest(unittest.TestCase):

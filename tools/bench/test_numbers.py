@@ -68,7 +68,7 @@ class RealtimeTest(unittest.TestCase):
         self.path.write_text(json.dumps(entries))
         return bench.realtime(numbers(), self.path)
 
-    def entry(self, b="crc32", **changed):
+    def entry(self, b="embench-crc32", **changed):
         """sim's entry of B, 10 s of guest time in 2 s (5.0) at 2 010 000 instructions; a None in CHANGED: no such key."""
         e = {"simulator": "sim", "benchmark": b, "date": "2026-12-01T10:00:00Z", "cycles": 1_600_000_000,
              "instructions": 2_010_000, "runs": [{"window_s": t} for t in (2.1, 1.0, 2.0, 1.0, 2.2, 1.0)], **changed}
@@ -76,15 +76,15 @@ class RealtimeTest(unittest.TestCase):
 
     def test_the_measured_factor_is_scaled_by_the_window_s_instructions(self):
         """Guards: our check runs 2, 4, and 6 (here faster), the generated code alone, or the ratio upside down."""
-        found = self.factors(self.entry(), self.entry("ud", instructions=502_500))
-        self.assertEqual(found, {"crc32": (10.0, "2026-12-01"), "ud": (2.5, "2026-12-01")})
+        found = self.factors(self.entry(), self.entry("embench-ud", instructions=502_500))
+        self.assertEqual(found, {"embench-crc32": (10.0, "2026-12-01"), "embench-ud": (2.5, "2026-12-01")})
 
     def test_what_is_missing_is_left_out_and_shown_as_a_dash(self):
-        found = self.factors(self.entry(), self.entry("ud", instructions=None), self.entry("st", simulator="qemu"),
+        found = self.factors(self.entry(), self.entry("embench-ud", instructions=None), self.entry("embench-st", simulator="qemu"),
                              self.entry("no such benchmark"))
-        self.assertEqual(set(found), {"crc32"})
+        self.assertEqual(set(found), {"embench-crc32"})
         rows = {line.split()[0]: line.split()[-1] for line in bench.table(numbers(), None, found).splitlines()[2:22]}
-        self.assertEqual((rows["crc32"], rows["ud"], rows["st"]), ("~10.00", "-", "-"))
+        self.assertEqual((rows["embench-crc32"], rows["embench-ud"], rows["embench-st"]), ("~10.00", "-", "-"))
         self.assertIn("realtime -\n", bench.table(numbers(), None, {}))
 
     def test_an_unusable_file_or_entry_gives_no_factor_and_no_error(self):
@@ -95,11 +95,11 @@ class RealtimeTest(unittest.TestCase):
                 self.assertEqual(bench.realtime(numbers(), self.path), {})
         for changed in ({"runs": None}, {"cycles": None}, {"date": None}, {"runs": []}, {"runs": [{"window_s": 0}]}):
             with self.subTest(changed):
-                self.assertEqual(set(self.factors(self.entry("ud", **changed), self.entry())), {"crc32"})
+                self.assertEqual(set(self.factors(self.entry("embench-ud", **changed), self.entry())), {"embench-crc32"})
 
     def test_the_summary_and_the_source(self):
-        found = self.factors(*(self.entry(b, instructions=n) for b, n in (("crc32", 402_000), ("ud", 2_010_000),
-                                                                         ("st", 804_000))))
+        found = self.factors(*(self.entry(b, instructions=n) for b, n in (("embench-crc32", 402_000), ("embench-ud", 2_010_000),
+                                                                         ("embench-st", 804_000))))
         self.assertEqual(bench.realtime_summary(found), "realtime median ~4.00, min ~2.00, max ~10.00 of 3 benchmarks")
         self.assertIn("measured 2026-12-01 (", bench.realtime_source(found))
         self.assertIn("time proportional to instructions", bench.realtime_source(found))

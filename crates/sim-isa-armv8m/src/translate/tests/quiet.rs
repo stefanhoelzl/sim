@@ -48,6 +48,7 @@ fn each_case_and_each_mark_alone_is_not_quiet() {
         reads: Flags::ALL,
         writes: (Flags::ALL, Writes::Always),
         memory: true,
+        writes_memory: true,
         writes_pc: true,
         sets_itstate: Some(FIRST),
         ..Effects::default()

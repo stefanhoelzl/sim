@@ -17,9 +17,8 @@ NEW = len(BENCHMARKS) - len(OLD)
 
 
 def numbers(names=BENCHMARKS, **changed):
-    base = {"generated": 1_000_000, "rust": 10_000, "forwardings": 2_000, "loads": 100_000, "stores": 90_000,
-            "estimate": 281_000}
-    return {"tools": {t: f"{t} 1.0" for t in bench.TOOLS}, "weights": dict(bench.WEIGHTS),
+    base = {"generated": 1_000_000, "rust": 10_000}
+    return {"tools": {t: f"{t} 1.0" for t in bench.TOOLS},
             "elfs": {b: f"{BENCHMARKS.index(b):064x}" for b in names},
             "benchmarks": {b: {**base, **changed.get(b, {})} for b in names}}
 
@@ -58,10 +57,10 @@ class NewKeysTest(unittest.TestCase):
         self.assertIn("embench-ud", bench.differs(numbers(OLD), other))
 
     def test_main_s_file_is_compared_over_the_common_benchmarks_and_the_others_are_new(self):
-        measured = numbers(**changed(embench_crc32={"estimate": 290_000}, membench_system={"estimate": 900_000}))
+        measured = numbers(**changed(embench_crc32={"generated": 1_030_000}, membench_system={"generated": 3_000_000}))
         ok, detail = speed.judge(measured, measured, numbers(OLD))
         self.assertTrue(ok)
-        self.assertEqual(detail, f"against main: 1 of {len(OLD)} rise more than 2 %, the worst embench-crc32 estimate +3.20 %; "
+        self.assertEqual(detail, f"against main: 1 of {len(OLD)} rise more than 2 %, the worst embench-crc32 instructions +2.97 %; "
                                  f"{NEW} new")
         self.assertEqual(set(speed.rises(measured, numbers(OLD))), {"embench-crc32"})
 
@@ -79,7 +78,7 @@ class NewKeysTest(unittest.TestCase):
                 self.assertIn("write it anew", detail)
 
     def test_the_table_shows_the_new_benchmarks_as_new(self):
-        out = bench.table(numbers(**changed(embench_crc32={"generated": 1_100_000})), numbers(OLD)).splitlines()
+        out = bench.table(numbers(**changed(embench_crc32={"generated": 1_100_000})), numbers(OLD), {}).splitlines()
         rows = {line.split()[0]: line for line in out[2:]}
         self.assertIn("+10.00 %", rows["embench-crc32"])
         for b in build.MEMBENCH:
@@ -88,7 +87,7 @@ class NewKeysTest(unittest.TestCase):
                 self.assertNotIn("%", rows[b])
         self.assertNotIn("all", rows)  # the sum over the common benchmarks has its own name
         self.assertIn(f"{100 * 100_000 / (len(OLD) * 1_000_000):+.2f} %", rows["common"])  # embench-crc32's 100 000 more
-        self.assertNotIn("common", bench.table(numbers(), numbers()))
+        self.assertNotIn("common", bench.table(numbers(), numbers(), {}))
 
 
 if __name__ == "__main__":

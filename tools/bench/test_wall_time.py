@@ -332,14 +332,14 @@ class CommandTest(Work):
         self.part["sim"] = "2"
         self.command()
         self.assertEqual(set(self.runs), {("sim", b) for b in reference.BENCHMARKS})
-        self.assertEqual(len(self.runs), 20 * 6)
+        self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * 6)
 
     def test_a_measured_sim_entry_stores_the_window_s_instructions_and_its_key_does_not(self):
-        self.command("--simulator", "sim,qemu", "--benchmark", "crc32")
+        self.command("--simulator", "sim,qemu", "--benchmark", "embench-crc32")
         stored = self.stored()
-        self.assertEqual(stored["sim", "crc32"]["instructions"], 1234)
-        self.assertNotIn("instructions", stored["qemu", "crc32"])
-        self.assertNotIn("instructions", stored["sim", "crc32"]["key"])
+        self.assertEqual(stored["sim", "embench-crc32"]["instructions"], 1234)
+        self.assertNotIn("instructions", stored["qemu", "embench-crc32"])
+        self.assertNotIn("instructions", stored["sim", "embench-crc32"]["key"])
 
     def test_an_entry_without_instructions_stays_valid(self):
         self.command()
