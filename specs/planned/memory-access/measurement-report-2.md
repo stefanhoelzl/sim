@@ -433,8 +433,8 @@ with no bound on what came between; "Path per access" is the mean over the regis
   window and 86 % of `poll-long`'s; with `UP` at 42 % of `timebase`'s, they are the reads no storage class serves.
 - **The value repeats:** 94 % of `poll-short`'s polls, 83 % of `status`', and 99.9 % of `poll-long`'s give the last
   value; none of `UP`'s, `VALUE`'s, or `RX`'s. An expiry on the value ("holds until t") serves the repeats at main's
-  cost plus a test (`EXPIRY` 3, an estimate): `poll-long` falls to -24.3 % of its estimate against +2.6 % for every
-  other idea.
+  cost plus a test (`EXPIRY` 3, an estimate): `poll-long`'s estimate is 24.3 % below its baseline's, against 2.5 % to 2.6 %
+  above under every other idea.
 
 ### What the bench peripherals can't show
 The bench peripherals' time is a count of the accesses to them, not the instant (6b's decisions;
@@ -469,8 +469,7 @@ bus faults, the unmapped holes of the memory map, and the execute-never rules ha
 
 ### Per benchmark
 The rise of the window and of the estimate over the baseline, in %, `window / estimate`; the larger of the two is
-judged. The register descriptions and events equal the pages on these 47 benchmarks, where no register is accessed; so
-do the "unaligned" ones. Source: `rank.json`, `rank-today.json`, printed by `tables.py`.
+judged. The register descriptions and events equal the pages on these 47 benchmarks, where no register is accessed; likewise with the unaligned accesses. Source: `rank.json`, `rank-today.json`, printed by `tables.py`.
 
 | Benchmark | Grants | Pages, 1 KB | Grants, unaligned | Pages, unaligned | Mapped | Combined |
 |---|---:|---:|---:|---:|---:|---:|
@@ -688,8 +687,7 @@ same observations.
 - **The instant.** The helper computes it for each access (9 instructions). RAM, flash, and a storage register don't
   read it, so a served access needs none. An event per access must record it: the budget and the block's constant, at
   the record, and the delivery computes the instant; the record's 4 instructions include neither of them. Expiry
-  compares the budget with the expiry's: a constant instant becomes a constant budget, so it must be rewritten at each
-  entry into translated code, which the engine does.
+  compares the budget with the expiry's: a constant instant becomes a constant budget, so it must be rewritten at each entry into translated code.
 - **The pieces.** A split access's pieces share its instant and are routed one by one; a range that holds the whole
   access holds each piece, so one host access is the same observation in RAM. A write needs the same atomicity: no
   other master exists, and no piece faults inside the range. A refused access (Device, `Align::Natural`) must miss
@@ -739,7 +737,7 @@ Feature 8 makes a served access worth less than it was (about 104 against 281), 
   and a register's storage isn't reached.
 - **The constant forms make a site's cost exact** (55, 59, 68 to 72), so the accesses an idea leaves on the path are
   priced at measured costs, not at an average; and an idea that hits 99 % of the sites' accesses loses 1 % of 104, not
-  1 % of 281: the grants' first accesses and switches are no longer worth a design of their own.
+  1 % of 281.
 - **The events' gain shrinks:** a register write costs 127 on the path (`writes`), 288 at feature 7; an event removes
   it but for the record and the delivery, which still runs the target's function (28 to 35 of the 127) and which the
   estimate leaves out. So the events' estimate is a lower bound of their cost.
