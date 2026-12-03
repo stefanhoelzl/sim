@@ -1,0 +1,131 @@
+# Feature 9: the instant of an access
+
+Status: planning; the human decided its contents (2026-12-03), [one question](#question-for-the-human) is open.
+Milestone: [memory-access](README.md). It builds on feature 8's helper ([slow-path.md](slow-path.md)). The code it cites
+is 643969e59, whose code is 142c3b848's, the base of the study's numbers.
+
+Oracle tests: 643969e59 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+`crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
+`bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/code-in-ram/`
+`crates/sim-model-cortex-m/tests/unit/end_to_end.rs`
+
+## Goal
+The same exact instant in fewer host instructions. Done when:
+- the [targets](#speed) hold, and `./x bench --write` wrote `bench/numbers.toml` anew;
+- the oracle tests pass with their data and assertions unedited, the benchmark tests with their stored cycles;
+- `./x gate` passes, and the engine's tests pass under memcheck with `--smc-check=all`, since `native.rs` changes.
+
+Out: a rule on the last cycle and an edge without its overflow check (the study's B3, B4), `Access`, the peripheral
+API, `sim::time`, and an instant computed only where a target asks (feature 10).
+
+## Public API
+None. One crate interface changes: the access word in `Layout.access` (block.rs:433) is a `u64`.
+
+## What changes
+| Step | File | Change |
+|---|---|---|
+| B1 | sim-engine native.rs:92-95, :185-186 | `Context.end: CycleAt` replaces `cycle` and `start`: the cycle of the run's entry plus the budget it starts with, so the cycle at which the budget is 0 |
+| B1 | sim-engine lib.rs:532-533 | `execute` sets `end` to `core.budget.now() + CycleCount::new(start.unsigned_abs())`, beside the clock: typed, and no new import (the study's untyped form imports `CycleAt`, which breaks the test build) |
+| B1 | native.rs:393-404 | `instant(context, budget, word)`: the edge of `end` less (budget plus word), both `wrapping`, `Instant::MAX` where `edge` gives `None` |
+| B2 | native.rs:525, :73-75 | the helper doesn't store the budget and passes it to `instant`; the field's doc says what it holds |
+| W | native.rs:516-523, :544 | the helper's parameter `word: u64`, and `address`'s type |
+| W | sim block.rs:433, :967-971 | the docs of `Layout.access` and `call` state the [contract](#invariants-not-enforced-by-types); the generated code stays |
+| all | [concept.md](concept.md#time), bullets 1 to 3; measurement/split.py:26-47 | the text of `end`; the line ranges, redone as in feature 8 |
+
+## Why the cycle is right
+All numbers are cycles; `left` is the deadline less now, at least 1 at each entry, since `run_with`, `partial`, and
+`resumed` test `has_time` first. `start` is the smaller of `left - 1` and `i64::MAX` (lib.rs:529).
+1. `end` is now plus `start`, at most the deadline less 1, so at most `u64::MAX - 1`: the sum never saturates.
+2. In the code, the budget is `end` less the cycle at the block's start, less the block's max (`begin`; at an entry
+   past the check, `at.charged` takes off what is left of the max). The word is the max less the cycles before the
+   instruction, and an exit gives back the max less its own cost. So `end` less (budget plus word) is the cycle
+   at which the instruction starts. This is an equality, by the code that counts; it holds modulo 2^64, whatever the
+   budget's sign. The budget is negative in a run that ends inside a block.
+3. That cycle is at least now, and at most `end`. Past a block's check the budget isn't negative, and neither is the
+   word. Past no check, an instruction runs only if fewer than `left` cycles come before it: `inside` stops the run at
+   the first boundary at or after the deadline (boundaries.rs:128-145), and a span holds only instructions whose
+   boundaries are before it. Where `start` is clamped, the budget is far above any block's charge.
+4. So the result lies from now to `u64::MAX - 1`, where a value modulo 2^64 is the value: the wrapping operations are
+   exact. Today's form gives the same number. A block whose cycles saturate counts the saturated ones in both.
+
+**The net is lost.** Today a negative difference becomes a huge `u64` and, by the saturating addition, mostly
+`Instant::MAX`; a cycle before the run's entry would become a plausible earlier instant. Nothing replaces it. It
+caught one direction only, a cycle past the end being as plausible today; points 1 to 3 have no state that reaches
+it; and a check would be one for the product's own invariant
+([coding guidelines](../../architecture/coding-guidelines.md#type-driven-design)). The tests below are the check.
+
+**The stale budget.** During a helper's call, `Context.budget` holds the budget of the run's entry. Its only readers
+are the entry stubs, before the code, and `execute`, after it; every exit passes the exit stub, which stores r15
+(stubs.rs:50-56). Today's stored value is no "now" either: it lacks the block's max. A later "now" inside a model call
+is the access's instant, never this field; an event that moves the deadline, out of the milestone's scope, moves
+r15 and `end` together.
+
+## Invariants not enforced by types
+- **`access-in-run`**: an access's cycle is from now to `end` at the run's entry. No type carries it: the budget
+  is a host register of generated code. Exit: a wrong instant, never memory. Site: a comment in `instant`, no check.
+  Tests: the extremes, the split and boundary runs.
+- **`word-zero-extended`**: the call site loads the word by a 32-bit `mov`, which clears the upper half of rdx (Intel
+  SDM 325462, vol. 1 §3.4.1.1), so the `u64` is the word. No type carries it: the call is machine code. Exit: a wrong
+  instant; any 64 bits are a valid `u64`. Site: `call`'s `mov edx`. Tests: the two byte tests of block.rs:1628 and
+  :1673 unedited (`ba imm32`), every instant test.
+
+## Tests that decide "done"
+Each instant is worked out from the test's costs. The results below are this draft's, of the engine's unit tests on the
+study's patch of the three changes; the author repeats each mutation on the final code and reports which test fails.
+
+| Test | File | Mutations that fail it |
+|---|---|---|
+| New, the extremes: 1 Hz, 3 200 Hz, 160 MHz, 10^12 Hz; starts around 0, 2^63, the last edge, and `u64::MAX`; slices of 1, 3, 200, and to the line's end | instants.rs | only this engine test: `end` from the deadline without the clamp; 0 in place of `Instant::MAX`; `edge` without its overflow check (also `sim`'s) |
+| Existing, a run split at every cycle, a run entered at a boundary | instants.rs, unedited | `end` kept from an earlier entry; `end` less `charged`; a negative budget clamped or added with saturation |
+| Existing, the whole run, the `STM`, the saturated block; helper.rs's instants | unedited | `end` one later; the context's budget in place of r15; the word ignored |
+| Existing, changed: `an_access_is_at_the_edge_of_its_cycle_…` (feature 3's) | native.rs:631-643 | the same 57 periods and `Instant::MAX`, from `end`; plus the last edge, and a negative budget |
+
+- The extremes pass on 643969e59 too, so they come first. As one test they take 0.28 s of CPU without coverage, near the
+  300 ms limit, and nest too deep for clippy: one test per clock and slice, by `sim_test_support::test_each!`.
+- The study's native case (`end` `u64::MAX`, budget -3, word 2, expecting `Instant::MAX`) goes: it breaks
+  `access-in-run` and gives instant 0. Budget -2 and word 3 stay.
+- `saturating_sub` in place of the last `wrapping_sub` fails no test: by `access-in-run` the two are equal.
+- Other authors' test: as in features 3 to 8, the author drafts its edit, uncommitted; the lead commits it.
+- The oracle tests hold the stored cycles, the ISA vectors, and 5a's firmware at every slicing; the allocation tests
+  pass unedited.
+
+## Speed
+Host instructions saved per access, the study's, on CoreMark / `embench-statemate` / `membench-arrays-dot` /
+`membench-registers-poll-short`; each row includes those above it:
+
+| Step | Saved per access | Window of the four |
+|---|---:|---|
+| B1 | 4.0 / 4.0 / 3.8 / 4.0 | |
+| and B2 | 5.0 / 5.0 / 4.8 / 5.0 | |
+| and W | 6.0 / 6.0 / 5.8 / 6.0 | 92.1 M / 101.8 M / 44.6 M / 139.0 M, from 96.9 M / 107.5 M / 45.8 M / 145.3 M |
+
+Target: the last row within 0.1 per access on each, every one of the 55 windows lower (the study: -4.77 % in sum, none
+higher), `generated`, `forwardings`, and `estimate` equal, no guest cycle changed. A step more than 0.1 short goes
+to the lead before the next ([principles](../../architecture/principles.md#measured-not-assumed)).
+
+## Steps
+Commits in the author's worktree, which the lead squashes: the extremes test, on today's code; B1 with native.rs's test;
+B2; W with its docs; `split.py`, concept.md, `bench/numbers.toml`. Each from B1 on is measured on the four benchmarks.
+
+## Risks
+- The context is 8 bytes smaller, so the indirect table moves from offset 96 to 88 (measured): its 16-byte entries no
+  longer start at multiples of 16, and every fourth crosses a cache line. Callgrind's counts don't see it
+  ([the question](#question-for-the-human)).
+- Offsets past `end` drop by 8: no displacement of the code changes its length (`generated` is equal in the study).
+- Fat LTO may allot registers otherwise than in the study: the targets per step show it.
+
+## Mechanisms added, each with what it replaces
+`Context.end`: `Context.cycle` and `.start`. The helper's budget parameter in `instant`: the stored budget.
+
+## What it deletes
+`Context.cycle` and `Context.start`; the helper's store of the budget; `instant`'s saturating sum and its comment on a
+negative difference; the word's zero-extension in the helper.
+
+## Question for the human
+1. May `Entry` be `#[repr(C, align(16))]`, so that the table stays at offset 96? Recommended: yes. It costs 8 bytes of
+   padding and no instruction, and no entry crosses a cache line, as today. Without it the note stands, and
+   `./x bench-reference` would have to show that the table's move costs nothing.
+
+## Decisions
+- B1, B2, and W; not B3, B4; no lazy instant here (the human, 2026-12-03). Why: 6.0 host instructions an access without
+  anything new in `sim::time`; a lazy instant belongs where a target asks for it, feature 10.
