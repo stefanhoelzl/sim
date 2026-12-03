@@ -29,7 +29,7 @@ Done when:
 | # | Feature | Status |
 |---|---|---|
 | 1 | [A counting allocator that keeps zeroed allocations lazy](counting-allocator.md) | done |
-| 1b | [A counting allocator that counts per thread](thread-counter.md): feature 1's per-process count flaked under load | agreed |
+| 1b | [A counting allocator that counts per thread](thread-counter.md): feature 1's per-process count flaked under load | done |
 | 2 | [The translator's UNPREDICTABLE verdict as a read-only seam](unpredictable-seam.md) for the `sim-vectors` rule tests | done |
 | 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | agreed |
 | 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: `sim-vectors`' covering design faster (feature 2's rule tests too), fixture tables, the vector files parsed once, large sweeps split | not started |

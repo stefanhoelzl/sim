@@ -1,8 +1,8 @@
 # Feature 1b: a counting allocator that counts per thread
 
-Status: agreed by the human (2026-12-03): our own allocator, with a named exception to the `unsafe` rule and none of
-its Miri or sanitizer run (no nightly toolchain); the design read's ten findings folded in. Milestone:
-[fast-tests](README.md). Follows [feature 1](counting-allocator.md).
+Status: done (8fda904eb, gate passed). Agreed by the human (2026-12-03): our own allocator, with a named exception
+to the `unsafe` rule and none of its Miri or sanitizer run (no nightly toolchain); the design read's ten findings
+folded in. Milestone: [fast-tests](README.md). Follows [feature 1](counting-allocator.md).
 
 ## Goal
 Feature 1's `stats_alloc` counts per process. A test's measuring thread then sees the allocations of libtest's main
