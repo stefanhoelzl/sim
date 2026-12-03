@@ -38,7 +38,7 @@ counting = "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45"
 
 [benchmarks."coremark"]
 generated = 14407989
-rust = 3249426
+rust = 2874227
 forwardings = 0
 loads = 1218794
 stores = 2349363
@@ -46,7 +46,7 @@ estimate = 3731669
 
 [benchmarks."aha-mont64"]
 generated = 10850048
-rust = 51040
+rust = 44846
 forwardings = 0
 loads = 848167
 stores = 2197950
@@ -54,7 +54,7 @@ estimate = 2810162
 
 [benchmarks."crc32"]
 generated = 16372925
-rust = 25152
+rust = 21914
 forwardings = 0
 loads = 1045175
 stores = 1567936
@@ -62,7 +62,7 @@ estimate = 4240588
 
 [benchmarks."cubic"]
 generated = 17601496
-rust = 41557
+rust = 36818
 forwardings = 0
 loads = 1180502
 stores = 2418903
@@ -70,7 +70,7 @@ estimate = 4558787
 
 [benchmarks."edn"]
 generated = 17932341
-rust = 43158
+rust = 38257
 forwardings = 0
 loads = 2084026
 stores = 2181730
@@ -78,7 +78,7 @@ estimate = 4644476
 
 [benchmarks."huffbench"]
 generated = 12493108
-rust = 42088
+rust = 37337
 forwardings = 0
 loads = 1042670
 stores = 2421711
@@ -86,7 +86,7 @@ estimate = 3235715
 
 [benchmarks."matmult-int"]
 generated = 19133748
-rust = 44261
+rust = 39161
 forwardings = 0
 loads = 2358525
 stores = 2268932
@@ -94,7 +94,7 @@ estimate = 4955641
 
 [benchmarks."minver"]
 generated = 15760696
-rust = 45147
+rust = 40101
 forwardings = 0
 loads = 1464122
 stores = 2533051
@@ -102,7 +102,7 @@ estimate = 4082020
 
 [benchmarks."nbody"]
 generated = 11155251
-rust = 20759
+rust = 18105
 forwardings = 0
 loads = 728318
 stores = 1677759
@@ -110,7 +110,7 @@ estimate = 2889210
 
 [benchmarks."nettle-aes"]
 generated = 15606044
-rust = 49098
+rust = 43574
 forwardings = 0
 loads = 1842467
 stores = 1803550
@@ -118,7 +118,7 @@ estimate = 4041965
 
 [benchmarks."nettle-sha256"]
 generated = 11386007
-rust = 43244
+rust = 38367
 forwardings = 0
 loads = 1438318
 stores = 1208899
@@ -126,7 +126,7 @@ estimate = 2948976
 
 [benchmarks."nsichneu"]
 generated = 15993430
-rust = 50657
+rust = 45099
 forwardings = 0
 loads = 1231017
 stores = 3077529
@@ -134,7 +134,7 @@ estimate = 4142298
 
 [benchmarks."picojpeg"]
 generated = 16814126
-rust = 48421
+rust = 43016
 forwardings = 0
 loads = 1922856
 stores = 1932964
@@ -142,7 +142,7 @@ estimate = 4354859
 
 [benchmarks."qrduino"]
 generated = 13621278
-rust = 46803
+rust = 41667
 forwardings = 0
 loads = 1369061
 stores = 2160812
@@ -150,7 +150,7 @@ estimate = 3527911
 
 [benchmarks."sglib-combined"]
 generated = 14566309
-rust = 30953
+rust = 27127
 forwardings = 0
 loads = 1439276
 stores = 2123790
@@ -158,7 +158,7 @@ estimate = 3772674
 
 [benchmarks."slre"]
 generated = 14322941
-rust = 26982
+rust = 23583
 forwardings = 0
 loads = 1270416
 stores = 2370640
@@ -166,7 +166,7 @@ estimate = 3709642
 
 [benchmarks."st"]
 generated = 14517888
-rust = 60248
+rust = 53362
 forwardings = 0
 loads = 1068476
 stores = 2134801
@@ -174,7 +174,7 @@ estimate = 3760133
 
 [benchmarks."statemate"]
 generated = 9885040
-rust = 44316
+rust = 39222
 forwardings = 0
 loads = 1107709
 stores = 805264
@@ -182,7 +182,7 @@ estimate = 2560225
 
 [benchmarks."ud"]
 generated = 15163125
-rust = 38256
+rust = 33677
 forwardings = 0
 loads = 1786935
 stores = 2212594
@@ -190,7 +190,7 @@ estimate = 3927249
 
 [benchmarks."wikisort"]
 generated = 10599110
-rust = 34744
+rust = 30875
 forwardings = 0
 loads = 942780
 stores = 1111700
