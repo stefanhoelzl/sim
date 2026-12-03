@@ -38,9 +38,13 @@ systematic cases the gate runs the same way every time, `./x fuzz SECONDS` runs 
 | DSP | present, absent |
 | Mode | Thread privileged, Thread unprivileged, Handler |
 
-  The neighbors come from a named list of straight-line encodings that don't access memory, write the pc, or set
-  flags, so the word is reached and a condition holds; a test runs each alone, inside and outside an IT block, and
-  checks its verdict is `Instruction` (feature 2's seam), the flags and the memory unchanged, and the pc past it. Three neighbors after the word end its block. A case runs both properties,
+  The neighbors come from a named list of straight-line encodings that don't access memory, write the pc, or change a
+  register, so the word is reached and the registers keep their classes; a test runs each alone, inside and outside an
+  IT block, and checks its verdict is `Instruction` (feature 2's seam), the memory unchanged, and the pc past it. The
+  neighbors before the word set no flags, so a condition holds. Of the three after the word, which end its block, the
+  row's hash makes about half set flags (such as `CMP r0, #0`): a stop then resumes where a later instruction
+  overwrites flags no one read, the case of stops.rs:307-320, which flag-free neighbors never reach (the spike; the
+  human, 2026-12-03). A case runs both properties,
   each translator `__private::with_arena(1 << 20)` (stops.rs:330): the run cut at every cycle up to the end of the
   word's block, then at the end deadline, ends as one run (`sliced`, :325); and the same cuts stop where the run at
   block cap 1 does, the flags overwritten at each cut where the column says, both runs going on to the end. The
@@ -62,8 +66,10 @@ systematic cases the gate runs the same way every time, `./x fuzz SECONDS` runs 
 None: tests, a command of `x`, and test-only `pub` items of `sim-vectors`.
 
 ## Tests that decide "done"
-- Spike first: one encoding's rows, measured in the props profile; the target is 100 ms a test. The author reports
-  it before building the rest.
+- Spike first: one encoding's rows, measured in the props profile; the target is 100 ms a test. Measured: 23 rows
+  an encoding, 14 to 16 ms a test (`ldr_immediate_t1`), all 309 encodings of the tables 1.4 to 2.1 s in one thread, no
+  failure; of the mutation checks below, the dropped `span` term was caught only once neighbors after the word set
+  flags.
 - The encoding tests and the fixed cases pass; a test shows the rows of every encoding hold every pair of levels.
 - Mutation checks, each failing encoding tests: boundaries.rs:115 `<` as `<=` (a stop one boundary late); :116 the
   `span` term dropped (a stop where no code computed the flags); `left + 1` in `inside` (:109).
