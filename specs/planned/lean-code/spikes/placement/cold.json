@@ -1,0 +1,402 @@
+{
+ "coremark": {
+  "hot": {
+   "instructions": 14267813,
+   "bytes": 65021422,
+   "distinct": 41900,
+   "lines": 918
+  },
+  "s": {
+   "instructions": 138420,
+   "bytes": 706020,
+   "distinct": 699,
+   "lines": 32
+  },
+  "m": {
+   "instructions": 1756,
+   "bytes": 14258,
+   "distinct": 13808,
+   "lines": 434
+  }
+ },
+ "aha-mont64": {
+  "hot": {
+   "instructions": 10850014,
+   "bytes": 43702439,
+   "distinct": 11032,
+   "lines": 213
+  },
+  "s": {
+   "instructions": 6,
+   "bytes": 30,
+   "distinct": 30,
+   "lines": 2
+  },
+  "m": {
+   "instructions": 28,
+   "bytes": 226,
+   "distinct": 226,
+   "lines": 10
+  }
+ },
+ "crc32": {
+  "hot": {
+   "instructions": 13238431,
+   "bytes": 60619539,
+   "distinct": 1603,
+   "lines": 42
+  },
+  "s": {
+   "instructions": 3134466,
+   "bytes": 15672330,
+   "distinct": 150,
+   "lines": 5
+  },
+  "m": {
+   "instructions": 28,
+   "bytes": 226,
+   "distinct": 226,
+   "lines": 10
+  }
+ },
+ "cubic": {
+  "hot": {
+   "instructions": 17318504,
+   "bytes": 77597654,
+   "distinct": 75252,
+   "lines": 1725
+  },
+  "s": {
+   "instructions": 282960,
+   "bytes": 1447000,
+   "distinct": 7960,
+   "lines": 355
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 10
+  }
+ },
+ "edn": {
+  "hot": {
+   "instructions": 17510527,
+   "bytes": 77342381,
+   "distinct": 15419,
+   "lines": 293
+  },
+  "s": {
+   "instructions": 421782,
+   "bytes": 2178510,
+   "distinct": 362,
+   "lines": 16
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 9
+  }
+ },
+ "huffbench": {
+  "hot": {
+   "instructions": 12459680,
+   "bytes": 56824985,
+   "distinct": 16006,
+   "lines": 358
+  },
+  "s": {
+   "instructions": 33396,
+   "bytes": 172480,
+   "distinct": 272,
+   "lines": 12
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 9
+  }
+ },
+ "matmult-int": {
+  "hot": {
+   "instructions": 19132336,
+   "bytes": 86232817,
+   "distinct": 4099,
+   "lines": 85
+  },
+  "s": {
+   "instructions": 1380,
+   "bytes": 6900,
+   "distinct": 180,
+   "lines": 9
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 8
+  }
+ },
+ "minver": {
+  "hot": {
+   "instructions": 15607478,
+   "bytes": 70252938,
+   "distinct": 17425,
+   "lines": 406
+  },
+  "s": {
+   "instructions": 153186,
+   "bytes": 765930,
+   "distinct": 630,
+   "lines": 33
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 10
+  }
+ },
+ "nbody": {
+  "hot": {
+   "instructions": 11049563,
+   "bytes": 49089051,
+   "distinct": 25282,
+   "lines": 548
+  },
+  "s": {
+   "instructions": 105672,
+   "bytes": 540366,
+   "distinct": 888,
+   "lines": 41
+  },
+  "m": {
+   "instructions": 16,
+   "bytes": 128,
+   "distinct": 128,
+   "lines": 5
+  }
+ },
+ "nettle-aes": {
+  "hot": {
+   "instructions": 12086640,
+   "bytes": 54024545,
+   "distinct": 21595,
+   "lines": 408
+  },
+  "s": {
+   "instructions": 3519372,
+   "bytes": 17646000,
+   "distinct": 3941,
+   "lines": 196
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 9
+  }
+ },
+ "nettle-sha256": {
+  "hot": {
+   "instructions": 10818825,
+   "bytes": 47264551,
+   "distinct": 30772,
+   "lines": 562
+  },
+  "s": {
+   "instructions": 567150,
+   "bytes": 2866150,
+   "distinct": 1742,
+   "lines": 88
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 10
+  }
+ },
+ "nsichneu": {
+  "hot": {
+   "instructions": 15993386,
+   "bytes": 74885347,
+   "distinct": 62188,
+   "lines": 1659
+  },
+  "s": {
+   "instructions": 12,
+   "bytes": 60,
+   "distinct": 60,
+   "lines": 3
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 10
+  }
+ },
+ "picojpeg": {
+  "hot": {
+   "instructions": 16164360,
+   "bytes": 72710126,
+   "distinct": 38923,
+   "lines": 859
+  },
+  "s": {
+   "instructions": 649734,
+   "bytes": 3321036,
+   "distinct": 1695,
+   "lines": 83
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 11
+  }
+ },
+ "qrduino": {
+  "hot": {
+   "instructions": 13248748,
+   "bytes": 58753867,
+   "distinct": 76333,
+   "lines": 1576
+  },
+  "s": {
+   "instructions": 372498,
+   "bytes": 1865175,
+   "distinct": 3623,
+   "lines": 180
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 7
+  }
+ },
+ "sglib-combined": {
+  "hot": {
+   "instructions": 14275167,
+   "bytes": 66854226,
+   "distinct": 25728,
+   "lines": 593
+  },
+  "s": {
+   "instructions": 291114,
+   "bytes": 1467170,
+   "distinct": 1022,
+   "lines": 51
+  },
+  "m": {
+   "instructions": 28,
+   "bytes": 226,
+   "distinct": 226,
+   "lines": 8
+  }
+ },
+ "slre": {
+  "hot": {
+   "instructions": 13648387,
+   "bytes": 65149374,
+   "distinct": 17893,
+   "lines": 438
+  },
+  "s": {
+   "instructions": 674526,
+   "bytes": 3483510,
+   "distinct": 767,
+   "lines": 39
+  },
+  "m": {
+   "instructions": 28,
+   "bytes": 226,
+   "distinct": 226,
+   "lines": 6
+  }
+ },
+ "st": {
+  "hot": {
+   "instructions": 14464816,
+   "bytes": 63901523,
+   "distinct": 24631,
+   "lines": 551
+  },
+  "s": {
+   "instructions": 53040,
+   "bytes": 271024,
+   "distinct": 1186,
+   "lines": 60
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 11
+  }
+ },
+ "statemate": {
+  "hot": {
+   "instructions": 9790736,
+   "bytes": 47256771,
+   "distinct": 12409,
+   "lines": 252
+  },
+  "s": {
+   "instructions": 94272,
+   "bytes": 471360,
+   "distinct": 210,
+   "lines": 11
+  },
+  "m": {
+   "instructions": 32,
+   "bytes": 256,
+   "distinct": 256,
+   "lines": 11
+  }
+ },
+ "ud": {
+  "hot": {
+   "instructions": 15109883,
+   "bytes": 68032291,
+   "distinct": 11055,
+   "lines": 237
+  },
+  "s": {
+   "instructions": 53214,
+   "bytes": 266070,
+   "distinct": 270,
+   "lines": 15
+  },
+  "m": {
+   "instructions": 28,
+   "bytes": 226,
+   "distinct": 226,
+   "lines": 10
+  }
+ },
+ "wikisort": {
+  "hot": {
+   "instructions": 10544112,
+   "bytes": 48236327,
+   "distinct": 38478,
+   "lines": 836
+  },
+  "s": {
+   "instructions": 54978,
+   "bytes": 278314,
+   "distinct": 1348,
+   "lines": 62
+  },
+  "m": {
+   "instructions": 20,
+   "bytes": 158,
+   "distinct": 158,
+   "lines": 7
+  }
+ }
+}
