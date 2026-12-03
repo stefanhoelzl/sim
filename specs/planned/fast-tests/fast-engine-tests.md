@@ -43,6 +43,27 @@ its element-wise `resize` is 79 % of a `conditions` test in the debug build.
   `Translator`'s own constructor keeps the 1 MiB minimum (the human); `a_full_arena_flushes_the_cache`,
   `stops::a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact`, and cache.rs:191's test use 64 KiB.
 
+## Decisions while building (the human, 2026-12-03)
+- **The table:** on main, `CodeStack::built` already builds the context in place; its 4096 entries are written by
+  `Context::empty_table` in about a dozen doubling copies, at construction and at each flush (a vector's CPU had been
+  45 % this fill). Its cost: 46 to 76 host instructions more per emptying, 0.10 to 0.24 % of the translator's
+  instructions in the benchmarks, bench/numbers.toml regenerated.
+- **One translator per ISA test:** a test seam `sim_engine::__private::flush` forgets every block, so a test's one
+  translator runs vector after vector; each test parses only its encoding's lines; the slowest encoding test about
+  42 ms. `each_described_instruction_has_vectors` goes: each encoding's test asserts it has vectors and that they
+  decode to its encoding, and the list test ties the encodings to the tables.
+- **The arena:** its minimum becomes 256 KiB, which holds a block of the cap past the stubs, so `block-fits-arena`
+  holds for every arena (the 64 KiB first built didn't); `Translator::new` keeps 64 MiB; the full-arena tests use
+  256 KiB. `__private::with_kept` sizes the table of kept blocks for the tests about a full table; repetition counts a
+  test doesn't assert are lower.
+- **Per combination:** the `sim-isa-armv8m` library sweeps one test per encoding and rule, each across-instances
+  check one small test from the instances' static effects; the descriptions' linear match one test per part of the
+  halfword space. One macro generates every such test: `test_each!` (one `#[test]` per value or combination of
+  lists).
+- **Test support:** `sim-test-alloc` becomes `sim-test-support`: the counting allocator and `test_each!`; the
+  resident memory comes from `memory-stats` 1.2.0 (`memory_stats().physical_mem`, Linux, Windows, and macOS), which
+  replaces our `/proc/self/statm` reader and its tests.
+
 ## Public API (the human agrees word for word)
 ```rust
 impl From<AddressSpace> for AddressSpaceBuilder {
