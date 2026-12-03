@@ -51,7 +51,7 @@ None. The crate interfaces ([process](../../process/README.md#public-api)), each
   kind, since `AccessKind` is the fetch, read, or write of a fault.
 - **The access word** (7) is the constant alone, unshifted; `BlockCycles::MAX` stays 2^23 - 1, since it bounds what the
   guest sees of a block's cycles.
-- **`sim_test_support::{recording, assert_routes}`** (1): the route check ([Tests](#tests-that-decide-done)).
+- **`sim_test_support::test_routes!`** (1): the route check, a macro ([Tests](#tests-that-decide-done)).
 
 ## The steps
 Each step is one commit in the author's worktree, measured with `split.py` on the four benchmarks before the next; the
@@ -193,12 +193,13 @@ between them; the top of memory, whose end is 2^32; an empty window alone and be
 windows, 253 of them in one 16 MB, and the last four alone in 16 MB each, at the indices 253 to 256, which crosses the
 first index that doesn't fit and the first that a `u8` truncates.
 
-The shared check covers every other description outside the oracle tests' files: `recording`, a `const fn` over a
-description, gives one of the same windows whose targets record offset and width, and `assert_routes` runs the same
-scan over it; the windows have distinct bases, so the offset names the window. Each description gets a test of its own
-beside its `description-sorted` test, which stays unedited. `sim-test-support` takes `sim` as a dependency for it, and
-`sim`, `sim-model-bench`, and `sim-vectors` take it as a dev-dependency; Cargo allows that cycle, and only integration
-tests of `sim` use the check. The oracle tests hold the routes of their own descriptions.
+The shared check covers every other description outside the oracle tests' files: `sim_test_support::test_routes!`, a
+macro as `test_each!` is, expands at the caller to a test of one description, against the caller's own `sim`. The test
+builds a description of the same windows whose targets record offset and width, and runs the same scan over it; the
+windows have distinct bases, so the offset names the window. Each description gets this test of its own beside its
+`description-sorted` test, which stays unedited. `sim-test-support` takes no dependency on `sim`, so the crate graph
+and its layers stay; `sim`, `sim-model-bench`, and `sim-vectors` take `sim-test-support` as a dev-dependency, as
+`sim-engine` does. The oracle tests hold the routes of their own descriptions.
 
 ## Risks
 - The estimates are the prototypes' on 9a50f5f8f, stacked in the prototypes' order; a step's share moves with the
@@ -221,7 +222,7 @@ tests of `sim` use the check. The oracle tests hold the routes of their own desc
 - The route table: the bisection on every access, which stays for a `Several` slot.
 - `AccessForm`, `AccessTable`, and 10 helper instances: one helper that decodes width, direction, and alignment from
   the word.
-- `recording` and `assert_routes` of `sim-test-support`: nothing; no check covers a description's routes today.
+- `test_routes!` of `sim-test-support`: nothing; no check covers a description's routes today.
 - `split` and `bus_fault`, cold: the same code inline in `helper`.
 
 ## What it deletes
@@ -253,7 +254,8 @@ The lead's, 2026-12-03, from this feature's design read; each rewrites the secti
   callers build the `Fault`, and both mask the value ([Public API](#public-api)).
 - The table's encoding, its one-window test, the index that doesn't fit, `Clone`, and `PartialEq`
   ([The route table](#the-route-table)).
-- The route's tests by a linear scan on recording targets, and the shared check ([The route tests](#the-route-tests)).
+- The route's tests by a linear scan on recording targets, and the shared check, a macro of `sim-test-support`,
+  which takes no dependency on `sim`, so the crate graph and its layers stay ([The route tests](#the-route-tests)).
 - Expected values by hand and from DDI0553, and each test's way in and step
   ([Tests that decide "done"](#tests-that-decide-done)).
 - `AccessForm` and `AccessTable`, with `Direction` public, and the test of each form's call site; 10 forms, as a byte
