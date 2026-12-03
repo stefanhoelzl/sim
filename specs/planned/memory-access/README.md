@@ -29,8 +29,10 @@ Done when:
   the comparisons with `main` and `865aa8648` until then (the human, 2026-12-03).
 
 The target for the fast path is within 2 % of each benchmark's baseline, on the 20 benchmarks and every membench
-benchmark; the human decides on the measurements. The baseline is today's translator where it runs the benchmark (the
-20 benchmarks, `membench-system`, `membench-arrays`), and otherwise the first slow-path implementation that runs it
+benchmark; the human decides on the measurements. The baseline is `main`'s translator where it runs the benchmark (the
+20 benchmarks, `membench-system`, `membench-arrays`; the human, 2026-12-03, in place of 865aa8648, whose numbers
+`./x bench` no longer compares; `main`'s file holds the 20, and the membench ones are counted on its translator
+before they're judged), and otherwise the first slow-path implementation that runs it
 (`membench-code` from feature 5, `membench-registers` from feature 6). Within 2 % holds for the larger rise of the
 estimate and the window's instructions, as the gate's speed check judges (the human, 2026-12-03).
 
