@@ -24,7 +24,9 @@ Done when:
   off every benchmark gives the same observations;
 - CoreMark, the 19 Embench kernels, and the membench benchmarks keep their guest cycles, and the ISA vectors and
   slicing still pass;
-- `./x gate` passes on the tip.
+- `./x gate` passes on the tip;
+- before the merge into `main`, `common.RENAMED` and its uses are deleted: the Embench kernels' old names serve only
+  the comparisons with `main` and `865aa8648` until then (the human, 2026-12-03).
 
 The target for the fast path is within 2 % of each benchmark's baseline, on the 20 benchmarks and every membench
 benchmark; the human decides on the measurements. The baseline is today's translator where it runs the benchmark (the
