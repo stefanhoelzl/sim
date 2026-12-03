@@ -141,15 +141,18 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 ### Mutation testing
 - `./x mutants --base <ref>` runs `cargo-mutants --in-diff` on the Rust code changed since the ref, once per mutant
   group of the workspace data (`mutant-groups` in `[workspace.metadata.gate]` of the `Cargo.toml` of the workspace). A
-  mutant counts as caught by any test of its group's test packages, which include the downstream requirement tests;
-  cargo-mutants' own timeout decides a hang.
+  mutant counts as caught by any test of its group's test packages, which include the downstream requirement tests.
+  A test timeout decides a hang: five times the timed run, at least 20 s. The timed run is one run of the group's test
+  packages in the source tree, with the mutants' unit filter and test threads. cargo-mutants' own baseline doesn't set
+  the timeout, because it runs only the tests of the mutated packages.
 - Scope: the mutant groups the workspace data names. The execution, machine, and front-end crates are in no group,
   because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
   check cover them. `sim-macros` and `sim-vectors-unicorn` are in no group either: the tests of the crates that use the
   macros cover their code, and a wrong oracle disagrees with the other one, which the generator records.
-- The run builds in a copy under `target/mutants/`, so the source tree and its build stay untouched; the output
-  per group is cargo-mutants' own. The command prints a first line with its job count and the count's inputs
-  (cores, available memory, the host's share), then one line per group with the path of its missed list.
+- The mutants build in a copy under `target/mutants/`, so the source tree stays untouched; the output per group is
+  cargo-mutants' own. The command prints a first line with its job count and the count's inputs (cores, available
+  memory, the host's share), then per group a line with its test timeout and a line with the path of its missed
+  list.
 - It runs once per milestone, at its last feature, before the diff read; it's review input, not a gate. The
   reviewer judges each survivor: a missing test goes back to the author, and an equivalent mutant
   needs a sentence in the verdict. A survivor that isn't equivalent and that only an oracle test could catch

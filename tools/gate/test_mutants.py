@@ -1,5 +1,6 @@
-"""The verdict of `./x mutants`: a missed mutant is reported as missed and fails the run. Its job count: a count too
-high slows every job past cargo-mutants' test timeout, and a mutant that should be missed counts as a timeout."""
+"""The verdict of `./x mutants`: a missed mutant is reported as missed and fails the run. Its job count and its test
+timeout: a count too high slows every job past the test timeout, and a timeout too short makes a mutant that should be
+missed count as a timeout."""
 import pathlib, sys, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -56,6 +57,17 @@ class JobsTest(unittest.TestCase):
         self.assertIsInstance(msg, str)  # sys.exit(str): the line on stderr, exit code 1
         self.assertTrue(msg.startswith("mutants: "), msg)
         self.assertNotIn("\n", msg)
+
+
+class TestTimeoutTest(unittest.TestCase):
+    """test_timeout(seconds of one run of the group's test packages) -> cargo-mutants' --timeout: too short, every
+    mutant the tests survive counts as a timeout instead of missed."""
+
+    def test_five_times_the_run_rounded_up(self):
+        self.assertEqual(mutants.test_timeout(15.1), 76)
+
+    def test_at_least_twenty_seconds(self):
+        self.assertEqual(mutants.test_timeout(0.08), 20)
 
 
 if __name__ == "__main__":

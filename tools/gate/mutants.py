@@ -3,13 +3,22 @@ last feature.
 
 For each mutant group of each workspace's data (workspace.py), one run of the cargo-mutants of `./x tools` in the
 workspace's directory: `--in-diff` the workspace's `git diff REF` (the working tree against REF), `--package` the
-group's crates, `--test-package` its test packages, the unit tests through nextest, with cargo-mutants' own timeouts,
-`jobs()` mutants at a time, each in its own copy of the tree with its own target directory and its share of the
-cores as nextest's test threads, a build that runs past `BUILD_TIMEOUT` seconds a timeout.
+group's crates, `--test-package` its test packages, the unit tests through nextest, `jobs()` mutants at a time,
+each in its own copy of the tree with its own target directory and its share of the cores as nextest's test threads,
+a build that runs past `BUILD_TIMEOUT` seconds a timeout.
+The test timeout comes from the group's own tests. cargo-mutants' baseline runs only the tests of the mutated crates
+and sets its timeout from them, while each mutant runs every test package of the group, which takes far longer (the
+`sim` group: 85 tests in 0.08 s against 662 in about 15 s, so every mutant that kept the tests passing timed out at
+20 s, as a hang does; lean-code feature 9). So before each group the command builds the group's test packages in
+the source tree and times one run of them with the mutants' packages, unit filter, and test threads, the timed run.
+It passes `--timeout`, cargo-mutants' explicit test timeout, of `test_timeout()` of the timed run: 5 times it, at
+least 20 s, the multiplier and minimum of cargo-mutants' auto timeout. `--timeout`, not `--minimum-test-timeout`, so
+that no auto timeout enters; the build keeps `--build-timeout`.
 Its output goes to target/mutants/<group>/mutants.out/, its copies of the tree below target/mutants/tmp/. The first
-line names the job count and its inputs; then one line per group: caught, missed, timeout, and unviable counts, and
-the path of the missed list. Exit 1 when a mutant was missed or cargo-mutants failed. Standard library only."""
-import json, os, pathlib, shutil, subprocess, sys
+line names the job count and its inputs; then two lines per group: its test timeout with the time it comes from, and
+the caught, missed, timeout, and unviable counts with the path of the missed list. Exit 1 when a mutant was missed,
+the group's tests fail in the source tree, or cargo-mutants failed. Standard library only."""
+import json, math, os, pathlib, shutil, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gate"))
@@ -28,6 +37,17 @@ JOB_MEMORY = 3 << 30
 BUILD_TIMEOUT = 150
 COMPLETED = (0, 2, 3)  # cargo-mutants' exit codes of a completed run: all caught, missed mutants, timeouts
 OUTCOMES = {"CaughtMutant": "caught", "MissedMutant": "missed", "Timeout": "timeout", "Unviable": "unviable"}
+# The multiplier and minimum of cargo-mutants' auto test timeout, applied to the timed run.
+TIMEOUT_MULTIPLIER = 5
+MINIMUM_TEST_TIMEOUT = 20  # seconds
+# Seconds of the source tree's build of a group's test packages, which can be cold, and of their timed run.
+TIMING_BUILD_TIMEOUT = 3600
+TIMING_TEST_TIMEOUT = 1800
+
+
+def test_timeout(seconds):
+    """The whole seconds of the test timeout of a group whose test packages ran once in SECONDS."""
+    return max(MINIMUM_TEST_TIMEOUT, math.ceil(TIMEOUT_MULTIPLIER * seconds))
 
 
 def verdict(group, code, outcomes, missed_list):
@@ -49,7 +69,7 @@ def jobs(cores, meminfo_text):
     /proc/meminfo's MEMINFO_TEXT, read once at the run's start. Half the cores, since a mutant's build is mostly one
     rustc; the memory available beyond the host's share (host_memory: the run has no cgroup cap), JOB_MEMORY a job;
     at least 1. Each job's tests get its share of the cores: nextest would start a thread per core in every job, and
-    the jobs would slow each other past the test timeout cargo-mutants sets from its baseline run alone."""
+    the jobs would slow each other past the test timeout, which one run of the tests alone sets."""
     fields = {}
     for line in meminfo_text.splitlines():
         name, _, rest = line.partition(":")
@@ -95,18 +115,41 @@ def main(argv):
         if diff.returncode:
             print(f"mutants: git diff {argv[1]} failed: {diff.stderr.strip()}", file=sys.stderr)
             return 1
+        unit_filter = workspace.unit_filter(ROOT, ws)
         for group, spec in ws.mutant_groups.items():
             out = OUT / group
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir(parents=True)
             (out / "diff").write_text(diff.stdout)
+            # The group's test packages in the source tree with the mutants' filter and test threads: built, then
+            # the timed run.
+            packages = [a for c in spec["test_packages"] for a in ("--package", c)]
+            with open(out / "timing.log", "w") as log:
+                try:
+                    code = subprocess.run(["cargo", "nextest", "run", "--no-run", *packages], cwd=cwd, env=env,
+                                          stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                          timeout=TIMING_BUILD_TIMEOUT).returncode
+                    start = time.monotonic()
+                    code = code or subprocess.run(["cargo", "nextest", "run", *packages, "-E", unit_filter,
+                                                   f"--test-threads={threads}"], cwd=cwd, env=env,
+                                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                                  timeout=TIMING_TEST_TIMEOUT).returncode
+                    seconds = time.monotonic() - start
+                except subprocess.TimeoutExpired as e:
+                    code = f"a timeout after {e.timeout} s"
+            if code:
+                print(f"mutants: {group}: the test packages fail in the source tree ({code}); "
+                      f"{(out / 'timing.log').relative_to(ROOT)}", file=sys.stderr)
+                return 1
+            timeout = test_timeout(seconds)
+            print(f"{group}: test timeout {timeout} s, from the timed run of its test packages in {seconds:.1f} s",
+                  flush=True)
             argv_tool = [str(TOOL), "mutants", "--in-diff", str(out / "diff"), "--output", str(out), "--gitignore=true",
                          "--jobs", str(n_jobs),
-                         "--build-timeout", str(BUILD_TIMEOUT),
+                         "--build-timeout", str(BUILD_TIMEOUT), "--timeout", str(timeout),
                          *(a for c in spec["crates"] for a in ("--package", c)),
                          *(a for c in spec["test_packages"] for a in ("--test-package", c)),
-                         "--test-tool", "nextest", "--cargo-test-arg=-E",
-                         f"--cargo-test-arg={workspace.unit_filter(ROOT, ws)}",
+                         "--test-tool", "nextest", "--cargo-test-arg=-E", f"--cargo-test-arg={unit_filter}",
                          f"--cargo-test-arg=--test-threads={threads}"]
             with open(out / "console.log", "w") as log:
                 code = subprocess.run(argv_tool, cwd=cwd, env=env,
