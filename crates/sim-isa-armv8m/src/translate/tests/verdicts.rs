@@ -1,0 +1,128 @@
+//! The seam of the translator's verdict on a word (`__private::verdict`): UNDEFINED, an UNPREDICTABLE case at its pc
+//! and IT position, or an instruction.
+
+use super::{Armv8m, Armv8mConfig, Cycles1, PriorityBits, isa};
+use crate::__private::{Verdict, verdict};
+use crate::Unpredictable;
+
+/// A pc at 0 mod 4.
+const PC: u32 = 0x0800_0000;
+/// ITSTATE outside an IT block, at ITT EQ's first instruction, and at its last.
+const OUTSIDE: u8 = 0x00;
+const FIRST: u8 = 0x04;
+const LAST: u8 = 0x08;
+
+/// A core without the DSP extension.
+fn without_dsp() -> Armv8m {
+    Armv8m::new(
+        Armv8mConfig {
+            priority_bits: PriorityBits::Four,
+            dsp: false,
+        },
+        |_| Cycles1::ONE,
+    )
+    .unwrap()
+}
+
+/// BLX r0 (T1, §C2.4.27) with NS 1: UNDEFINED without the Security Extension.
+#[test]
+fn an_undefined_encoding_is_undefined() {
+    assert_eq!(
+        verdict(&isa(), [0x4784, 0], PC, OUTSIDE),
+        Verdict::Undefined
+    );
+}
+
+/// BX sp (T1, §C2.4.29): an UNPREDICTABLE encoding, no instance.
+#[test]
+fn an_unpredictable_encoding_is_its_case() {
+    assert_eq!(
+        verdict(&isa(), [0x4768, 0], PC, OUTSIDE),
+        Verdict::Unpredictable(Unpredictable::Encoding)
+    );
+}
+
+/// BX r0 (T1, §C2.4.29) writes the pc: misplaced in an IT block but as its last instruction.
+#[test]
+fn a_branch_in_an_it_block_but_last_is_its_case() {
+    let isa = isa();
+    assert_eq!(
+        verdict(&isa, [0x4700, 0], PC, FIRST),
+        Verdict::Unpredictable(Unpredictable::PcWriteInItBlock)
+    );
+    assert_eq!(verdict(&isa, [0x4700, 0], PC, LAST), Verdict::Instruction);
+    assert_eq!(
+        verdict(&isa, [0x4700, 0], PC, OUTSIDE),
+        Verdict::Instruction
+    );
+}
+
+/// CPSIE i (T1, §C2.4.43) and IT EQ (T1, §C2.4.66): UNPREDICTABLE anywhere in an IT block, also as its last.
+#[test]
+fn an_instance_unpredictable_in_an_it_block_is_its_case_inside_only() {
+    let isa = isa();
+    for (hw, case) in [
+        (0xB662, Unpredictable::CpsInItBlock),
+        (0xBF08, Unpredictable::NestedIt),
+    ] {
+        for itstate in [FIRST, LAST] {
+            assert_eq!(
+                verdict(&isa, [hw, 0], PC, itstate),
+                Verdict::Unpredictable(case),
+                "{hw:04x} at {itstate:#04x}"
+            );
+        }
+        assert_eq!(
+            verdict(&isa, [hw, 0], PC, OUTSIDE),
+            Verdict::Instruction,
+            "{hw:04x}"
+        );
+    }
+}
+
+/// LDRD r0, r1, [pc, #0] (literal, T1, §C2.4.86): UNPREDICTABLE at a pc that isn't a multiple of 4.
+#[test]
+fn an_encoding_unpredictable_at_an_unaligned_pc_is_its_case_there_only() {
+    let isa = isa();
+    let ldrd = [0xE9DF, 0x0100];
+    assert_eq!(
+        verdict(&isa, ldrd, PC + 2, OUTSIDE),
+        Verdict::Unpredictable(Unpredictable::UnalignedLdrdLiteral)
+    );
+    assert_eq!(verdict(&isa, ldrd, PC, OUTSIDE), Verdict::Instruction);
+}
+
+/// SMLALBB r0, r0, r1, r2 (T1, §C2.4.190), an instruction of the DSP extension with a case of its own (`RdHi` is
+/// `RdLo`): UNDEFINED without the extension, which comes first.
+#[test]
+fn a_dsp_instruction_is_undefined_without_the_extension() {
+    let smlalbb = [0xFBC1, 0x0082];
+    assert_eq!(
+        verdict(&isa(), smlalbb, PC, OUTSIDE),
+        Verdict::Unpredictable(Unpredictable::SameRdLoRdHi)
+    );
+    assert_eq!(
+        verdict(&without_dsp(), smlalbb, PC, OUTSIDE),
+        Verdict::Undefined
+    );
+}
+
+/// MSR `APSR_g`, r0 (T1, §C2.4.126) writes GE, which a core without the DSP extension doesn't have.
+#[test]
+fn msr_writing_ge_is_its_case_without_dsp() {
+    let msr = [0xF380, 0x8400];
+    assert_eq!(
+        verdict(&without_dsp(), msr, PC, OUTSIDE),
+        Verdict::Unpredictable(Unpredictable::GeWithoutDsp)
+    );
+    assert_eq!(verdict(&isa(), msr, PC, OUTSIDE), Verdict::Instruction);
+}
+
+/// ADDS r0, r1, r2 (T1, §C2.4.7).
+#[test]
+fn a_plain_add_is_an_instruction() {
+    assert_eq!(
+        verdict(&isa(), [0x1888, 0], PC, OUTSIDE),
+        Verdict::Instruction
+    );
+}

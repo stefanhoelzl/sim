@@ -1,8 +1,9 @@
 # Feature 2: the translator's UNPREDICTABLE verdict as a read-only seam
 
-Status: agreed (2026-12-03): the human chose this seam only, the register-read test staying a run; the design
-read's five findings folded in (one `Verdict` from `From<Decode>` and `instance_verdict`, no unreachable arm).
-Milestone: [fast-tests](README.md).
+Status: done (9e0892e63, gate passed). Agreed (2026-12-03): the human chose this seam only, the register-read test
+staying a run; the design read's five findings folded in (one `Verdict` from `From<Decode>` and `instance_verdict`, no
+unreachable arm). The human accepted the split's cost: compiling takes 0.3 to 0.5 % more host instructions (CoreMark
+2 980 894 to 2 996 180), bench/numbers.toml rewritten. Milestone: [fast-tests](README.md).
 
 ## Goal
 The four `sim-vectors` tests `rules::tests::the_rules_find_the_translators_cases_*` (crates/sim-vectors/src/rules/
@@ -58,7 +59,8 @@ None. `__private` is a crate interface for the tests of other crates (`#[doc(hid
   instruction is `Undefined` on a core without DSP; MSR writing GE is `Unpredictable(GeWithoutDsp)` without DSP;
   a plain ADD is `Instruction`.
 - The four rules tests, through the seam, each under 100 ms alone; they still report every encoding whose rule and
-  verdict differ.
+  verdict differ. Built: 0.12 to 0.19 s each (from 0.7 to 1.1 s); the rest is `words()`, the covering design of every
+  encoding, which feature 4 makes fast with the other `sim-vectors` tests (the human, 2026-12-03).
 - Mutation check: drop the misplaced pc write from `case` (mod.rs:218); the rules tests at the IT positions but last
   fail, and so does the seam's unit test.
 - The translator's own tests and the ISA vectors unchanged: they check that the emitted code does what `plan`

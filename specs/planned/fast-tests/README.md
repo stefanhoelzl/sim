@@ -30,9 +30,9 @@ Done when:
 |---|---|---|
 | 1 | [A counting allocator that keeps zeroed allocations lazy](counting-allocator.md) | done |
 | 1b | [A counting allocator that counts per thread](thread-counter.md): feature 1's per-process count flaked under load | agreed |
-| 2 | [The translator's UNPREDICTABLE verdict as a read-only seam](unpredictable-seam.md) for the `sim-vectors` rule tests | agreed, building |
+| 2 | [The translator's UNPREDICTABLE verdict as a read-only seam](unpredictable-seam.md) for the `sim-vectors` rule tests | done |
 | 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | agreed |
-| 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: fixture tables for `sim-vectors`, the vector files parsed once, large sweeps split | not started |
+| 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: `sim-vectors`' covering design faster (feature 2's rule tests too), fixture tables, the vector files parsed once, large sweeps split | not started |
 
 Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Feature 3 builds on
 feature 2's seam; its `sim-engine` tests use `sim-vectors` only as a test dependency, so no normal dependency

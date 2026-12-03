@@ -1,17 +1,13 @@
-//! The rules against the decode tables and against the translator. The translator's own view of an instance's
-//! UNPREDICTABLE cases is what its `case()` and `effects()` give, which no public item shows; a run shows it: the
-//! same instruction run twice, once with every case resolved to UNDEFINSTR whatever the condition and once to a NOP,
-//! differs exactly where the translator finds a case.
-
-use core::num::NonZeroUsize;
+//! The rules against the decode tables and against the translator. The translator's own view of a word, whether it
+//! is UNDEFINED or in an UNPREDICTABLE case at its pc and IT position, is its verdict, which the tests ask its
+//! read-only seam `sim_isa_armv8m::__private::verdict` for.
 
 use sim::desc::Isa as _;
-use sim::memory::{Access, AddressSpaceBuilder, Width};
-use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::Translator;
+use sim::memory::Width;
+use sim::time::Cycles1;
+use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Resolution, Unpredictable};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
 use super::*;
 use crate::design::design;
@@ -104,109 +100,26 @@ enum At {
     Left(u32),
 }
 
-/// Every case raises UNDEFINSTR whatever the condition, but the run-time one the generator finds in the trace.
-const fn raise(case: Unpredictable) -> Resolution {
-    match case {
-        Unpredictable::UnalignedPcLoad => Resolution::Execute,
-        _ => Resolution::UndefinedFirst,
-    }
-}
-
-/// Every case is a NOP, but the run-time one.
-const fn skip(case: Unpredictable) -> Resolution {
-    match case {
-        Unpredictable::UnalignedPcLoad => Resolution::Execute,
-        _ => Resolution::Nop,
-    }
-}
-
-/// The first program's address, the window's start 4 KiB before it.
-const PROGRAMS: u32 = layout::CODE + 0x1000;
-
-/// The window's size: every program's address and 4 KiB on both sides of it.
-const WINDOW: usize = 0x8000;
-
-/// A translator with the one ISA value its blocks are compiled for. It keeps a block by its address and ITSTATE and
-/// never looks at the memory again, so no two of its runs have an address in common.
-struct Machine {
-    isa: Armv8m,
-    translator: Translator<Armv8m>,
-}
-
-impl Machine {
-    /// The machine whose cases `resolutions` resolves.
-    fn new(resolutions: fn(Unpredictable) -> Resolution) -> Self {
-        let isa = Armv8m::new(
-            Armv8mConfig {
-                priority_bits: PriorityBits::Four,
-                dsp: true,
-            },
-            |_| Cycles1::ONE,
-        )
-        .unwrap()
-        .with_unpredictable(resolutions);
-        Self {
-            isa: sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN).unwrap(),
-            translator: Translator::new().unwrap(),
+impl At {
+    /// ITSTATE at the position: in a block of the condition EQ with `k` instructions left.
+    const fn itstate(self) -> u8 {
+        match self {
+            Self::Outside => 0,
+            Self::Left(k) => 1 << (4 - k),
         }
     }
-
-    /// The run of `insn` at `pc` and `at`, alone in a memory and from a state of its own: the end and the state.
-    fn run(&mut self, insn: u32, width: u8, pc: u32, at: At) -> (RunEnd, Armv8mState) {
-        let mut window = vec![0; WINDOW];
-        let offset = (pc - layout::CODE) as usize;
-        let bytes = Insn::from_word(insn, width == 32).bytes();
-        window[offset..offset + bytes.len()].copy_from_slice(&bytes);
-        let mut builder = AddressSpaceBuilder::new();
-        builder
-            .region(layout::CODE, Access::ReadOnly, window)
-            .unwrap();
-        let itstate = match at {
-            At::Outside => 0,
-            At::Left(k) => 1 << (4 - k),
-        };
-        let state = Armv8mState {
-            t: 1,
-            z: 1,
-            itstate,
-            pc,
-            ..Armv8mState::default()
-        };
-        let mut core = Core {
-            isa: self.isa.clone(),
-            state,
-            address_space: builder.build(),
-            budget: CycleBudget::new(CycleAt::new(1)),
-        };
-        let end = self.translator.run(&mut core);
-        (end, core.state)
-    }
 }
 
-/// The two machines whose runs differ where the translator finds a case.
-struct Machines {
-    raise: Machine,
-    skip: Machine,
-}
-
-impl Machines {
-    /// Fails unless `insn` at `pc` and `at` raises UNDEFINSTR on both machines.
-    fn raise_undefined(&mut self, insn: u32, width: u8, pc: u32, at: At) {
-        for machine in [&mut self.raise, &mut self.skip] {
-            let (end, state) = machine.run(insn, width, pc, at);
-            let undefined = u32::from(sim_isa_armv8m::Exception::UndefInstr);
-            assert_eq!(
-                (end, state.exception),
-                (RunEnd::Sync, undefined),
-                "{insn:08x}"
-            );
-        }
-    }
-
-    /// Whether the translator finds an UNPREDICTABLE case for `insn` at `pc` and `at`.
-    fn find_a_case(&mut self, insn: u32, width: u8, pc: u32, at: At) -> bool {
-        self.raise.run(insn, width, pc, at) != self.skip.run(insn, width, pc, at)
-    }
+/// The ISA the seam judges a word on: the DSP extension and four priority bits, as the rules assume.
+fn seam_isa() -> Armv8m {
+    Armv8m::new(
+        Armv8mConfig {
+            priority_bits: PriorityBits::Four,
+            dsp: true,
+        },
+        |_| Cycles1::ONE,
+    )
+    .unwrap()
 }
 
 /// Whether the word of `f` is UNDEFINED by its encoding: a store with the pc as its base, or the P, U, W form of a
@@ -272,8 +185,7 @@ fn word(rng: &mut Rng, rule: &Rule, row: &[usize]) -> u32 {
 /// design of its fields' levels, redrawn within the row's levels until the tables find this encoding; a row none of
 /// whose [`TRIES`] words is this encoding's gives none. A 4-bit register has the 5 groups R0 to R7, R8 to R12, SP, LR,
 /// and the pc here, not its 16 values: the rules and the tables tell registers apart only by these groups and by
-/// equality, which the random registers inside a group reach, and 16 values would give about 8 times the words, more
-/// than the machine's window holds and its runs' time allows.
+/// equality, which the random registers inside a group reach, and 16 values would give about 8 times the words.
 fn words() -> Vec<(&'static Rule, u32, u8)> {
     let mut rng = Rng::new(11);
     encodings()
@@ -324,23 +236,25 @@ fn the_rules_find_the_translators_cases(at: At) {
     // The words that differ, by encoding and the rule's verdict, with an example.
     let mut differ: std::collections::BTreeMap<String, (usize, String)> =
         std::collections::BTreeMap::new();
-    let mut machines = Machines {
-        raise: Machine::new(raise),
-        skip: Machine::new(skip),
-    };
-    // Each word has a word of addresses of its own, which its run at either alignment starts in.
-    for (aligned, (rule, insn, width)) in (PROGRAMS..).step_by(4).zip(words()) {
+    let isa = seam_isa();
+    for (rule, insn, width) in words() {
         let f = Fields::new(insn, rule.pattern);
         if (rule.foreign)(f) {
             continue;
         }
-        for pc in [aligned, aligned + 2] {
+        let halfwords = match Insn::from_word(insn, width == 32) {
+            Insn::Narrow(hw) => [hw, 0],
+            Insn::Wide(hw1, hw2) => [hw1, hw2],
+        };
+        // The verdict reads only bits 1:0 of the pc.
+        for pc in [layout::CODE, layout::CODE + 2] {
             let ours = rule_finds_a_case(rule, f, pc, at);
+            let theirs = verdict(&isa, halfwords, pc, at.itstate());
             if ours && undefined(rule, f) {
-                machines.raise_undefined(insn, width, pc, at);
+                assert_eq!(theirs, Verdict::Undefined, "{insn:08x} at {pc:#x}, {at:?}");
                 continue;
             }
-            if ours != machines.find_a_case(insn, width, pc, at) {
+            if ours != matches!(theirs, Verdict::Unpredictable(_)) {
                 let key = format!("{} {}: rule {ours}", rule.instruction, rule.encoding);
                 let entry = differ
                     .entry(key)

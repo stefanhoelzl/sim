@@ -152,7 +152,10 @@ impl Armv8m {
 pub mod __private {
     use core::num::NonZeroUsize;
 
+    pub use crate::translate::Verdict;
+
     use crate::Armv8m;
+    use crate::it::ItState;
     use crate::translate::BLOCK_CAP;
 
     /// `isa` with translated blocks of at most `cap` instructions: the test seam that runs an instruction as a block
@@ -163,5 +166,12 @@ pub mod __private {
     pub fn with_block_cap(isa: Armv8m, cap: NonZeroUsize) -> Option<Armv8m> {
         let cap = cap.get();
         (cap <= BLOCK_CAP).then_some(Armv8m { cap, ..isa })
+    }
+
+    /// The translator's verdict on the word `halfwords` at `pc` and ITSTATE `itstate`, the second halfword ignored
+    /// for a 16-bit encoding: the read-only seam of the decision by which the block code plans the word.
+    #[must_use]
+    pub fn verdict(isa: &Armv8m, halfwords: [u16; 2], pc: u32, itstate: u8) -> Verdict {
+        isa.verdict(halfwords, pc, ItState::new(itstate))
     }
 }

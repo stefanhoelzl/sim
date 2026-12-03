@@ -17,6 +17,7 @@ mod carry;
 mod flag_words;
 mod less_code;
 mod stops;
+mod verdicts;
 
 const CODE: u32 = 0x0800_0000;
 /// Where the test's block is written.

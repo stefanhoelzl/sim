@@ -189,6 +189,27 @@ pub(crate) fn decode(hw1: u16, hw2: u16) -> Decoded<Instance> {
     DESCRIBED[i].1[e](insn)
 }
 
+/// The translator's verdict on a word at its pc and IT position, by which the block code plans it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// UNDEFINED: by its encoding, or an instruction of the absent DSP extension.
+    Undefined,
+    /// In an UNPREDICTABLE case: of its encoding, which has no instance, or of the instance at its pc and IT
+    /// position.
+    Unpredictable(Unpredictable),
+    /// An instruction that executes.
+    Instruction,
+}
+
+impl From<Decode> for Verdict {
+    fn from(decode: Decode) -> Self {
+        match decode {
+            Decode::Undefined => Self::Undefined,
+            Decode::Unpredictable => Self::Unpredictable(Unpredictable::Encoding),
+        }
+    }
+}
+
 /// What the block code writes for an instruction.
 #[derive(Clone, Copy)]
 enum Plan {
@@ -239,48 +260,61 @@ impl Armv8m {
         cycles.map_or(BlockCycles::MAX, BlockCycles::new).get()
     }
 
-    /// What the block code writes for `decoded` at `pc` and `itstate`, its effects, and its cycles: an UNDEFINED
-    /// encoding
-    /// raises after the condition test, as does an instruction of the DSP extension without it [DDI0553 rB.z §C1.3.3
-    /// p.463]; an UNPREDICTABLE one (no instance) as the core's table says, unless that is to execute it, which it
-    /// can't; an instance in an UNPREDICTABLE case, also one of its address or of the absent DSP
-    /// extension (MSR writing GE), as the table says.
+    /// The verdict on an instance with `effects` at `pc` and `itstate`: UNDEFINED for an instruction of the DSP
+    /// extension without it [DDI0553 rB.z §C1.3.3 p.463], whatever case of its own it has; else its UNPREDICTABLE
+    /// case: of its place, its own, of its address, or of the absent DSP extension (MSR writing GE).
+    fn instance_verdict(&self, effects: &Effects, pc: u32, itstate: ItState) -> Verdict {
+        if effects.dsp() && !self.dsp {
+            return Verdict::Undefined;
+        }
+        let unaligned = effects.unaligned.filter(|_| pc & 3 != 0);
+        let ge =
+            (effects.mark == Some(Mark::Ge) && !self.dsp).then_some(Unpredictable::GeWithoutDsp);
+        case(effects, itstate)
+            .or(unaligned)
+            .or(ge)
+            .map_or(Verdict::Instruction, Verdict::Unpredictable)
+    }
+
+    /// The verdict on the word `halfwords` (the second ignored for a 16-bit encoding) at `pc` and `itstate`, taken as
+    /// [`Self::plan`] takes it: the seam `__private::verdict`.
+    pub(crate) fn verdict(&self, [hw1, hw2]: [u16; 2], pc: u32, itstate: ItState) -> Verdict {
+        match decode(hw1, hw2) {
+            Err(decode) => decode.into(),
+            Ok(instance) => self.instance_verdict(&instance.effects(), pc, itstate),
+        }
+    }
+
+    /// The resolution of `verdict`, none where the word executes: an UNDEFINED word raises after the condition test,
+    /// an UNPREDICTABLE case resolves as the core's table says.
+    fn resolution(&self, verdict: Verdict) -> Option<Resolution> {
+        match verdict {
+            Verdict::Undefined => Some(Resolution::UndefinedAfterCondition),
+            Verdict::Unpredictable(case) => match (self.resolutions)(case) {
+                Resolution::Execute => None,
+                resolution => Some(resolution),
+            },
+            Verdict::Instruction => None,
+        }
+    }
+
+    /// What the block code writes for `decoded` at `pc` and `itstate`, its effects, and its cycles, by its
+    /// [`Verdict`]: an UNPREDICTABLE encoding (no instance) that the core's table executes raises as an UNDEFINED one,
+    /// since it can't execute; an instance executes as its verdict resolves. A raise costs the class `Exception`.
     fn plan(&self, decoded: Decoded<Instance>, pc: u32, itstate: ItState) -> (Plan, Effects, u32) {
         let (plan, effects, cost) = match decoded {
-            Err(Decode::Undefined) => (
-                Plan::Resolved(Resolution::UndefinedAfterCondition),
-                Effects::default(),
-                0,
-            ),
-            Err(Decode::Unpredictable) => {
-                let resolution = match (self.resolutions)(Unpredictable::Encoding) {
-                    Resolution::Execute => Resolution::UndefinedAfterCondition,
-                    resolution => resolution,
-                };
-                (Plan::Resolved(resolution), Effects::default(), 0)
+            Err(decode) => {
+                let resolution = self.resolution(decode.into());
+                let undefined = resolution.unwrap_or(Resolution::UndefinedAfterCondition);
+                (Plan::Resolved(undefined), Effects::default(), 0)
             }
             Ok(instance) => {
                 let (effects, cost) = (instance.effects(), self.cycles(instance.cost()));
-                if effects.dsp() && !self.dsp {
-                    return (
-                        Plan::Resolved(Resolution::UndefinedAfterCondition),
-                        effects,
-                        self.cycles(CostClass::Exception),
-                    );
-                }
-                let unaligned = effects.unaligned.filter(|_| pc & 3 != 0);
-                let ge = (effects.mark == Some(Mark::Ge) && !self.dsp)
-                    .then_some(Unpredictable::GeWithoutDsp);
-                match case(&effects, itstate)
-                    .or(unaligned)
-                    .or(ge)
-                    .map(self.resolutions)
-                {
-                    Some(resolution) if resolution != Resolution::Execute => {
-                        (Plan::Resolved(resolution), effects, cost)
-                    }
-                    _ => (Plan::Emit(instance), effects, cost),
-                }
+                let plan = match self.resolution(self.instance_verdict(&effects, pc, itstate)) {
+                    Some(resolution) => Plan::Resolved(resolution),
+                    None => Plan::Emit(instance),
+                };
+                (plan, effects, cost)
             }
         };
         match plan {
