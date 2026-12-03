@@ -950,8 +950,13 @@ fn a_resume_compiles_nothing() {
     let start = core(&program, &[]);
     let expected = at_cap_1(&start, 9);
     let mut translator = Translator::new().unwrap();
+    // One chip for both passes: a clone takes a fresh code key, which flushes the cache.
+    let mut core = start.clone();
     for pass in 0..2 {
-        let mut core = start.clone();
+        core = Core {
+            soc: core.soc,
+            ..start.clone()
+        };
         for deadline in 1..=9 {
             // The boundaries after the second ADDS on are stale: the first stop there runs the span's instructions as a
             // block of their own, kept; the second pass finds every block and span kept, and compiles nothing.

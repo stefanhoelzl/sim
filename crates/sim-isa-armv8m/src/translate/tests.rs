@@ -939,12 +939,12 @@ fn each_emitter_writes_memory_where_its_effects_say() {
     assert!(writers > 0);
 }
 
-/// The test of the context's `changed` byte, `cmp BYTE [r15 + changed], 0` at the layout's offset, follows a store,
-/// `STRH r1, [r2]` (T1, §C2.4.228), in and outside an IT block, and no load, `LDRH r1, [r2]` (T1, §C2.4.82).
+/// The test of the context's `changed` byte, `cmp BYTE [rsp + changed], 0` at the layout's offset at depth 0, follows a
+/// store, `STRH r1, [r2]` (T1, §C2.4.228), in and outside an IT block, and no load, `LDRH r1, [r2]` (T1, §C2.4.82).
 #[test]
 fn a_store_and_no_load_tests_for_a_change_of_code() {
-    let changed = layout().changed;
-    let test = x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [r15 + changed], 0));
+    let changed = i8::try_from(layout().changed).unwrap();
+    let test = x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [BYTE rsp + changed], 0));
     let (store, load) = (
         super::decode(0x8011, 0).unwrap(),
         super::decode(0x8811, 0).unwrap(),

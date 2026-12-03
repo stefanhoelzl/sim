@@ -361,17 +361,19 @@ fn program(instance: &Instance) -> [u16; 4] {
 /// its cold paths, slow paths, and fault exits run too. The words some sample read, and those some sample wrote.
 fn runs_of(samples: &[(String, Instance)]) -> ([bool; 6], [bool; 6]) {
     let code: Vec<[u16; 4]> = samples.iter().map(|(_, i)| program(i)).collect();
-    let mut translator = Translator::new().unwrap();
+    // A translator for each core: each chip has a code key of its own, and a translator flushes at every change of it.
+    let [mut narrow_translator, mut wide_translator] =
+        [Translator::new().unwrap(), Translator::new().unwrap()];
     let [mut clear, mut set] = [core_of(&code), core_of(&code)];
     let (mut read, mut written) = ([false; 6], [false; 6]);
     let conditions = (0..14_u8).cycle().map(|cond| cond << 4 | 8);
     for (((name, _), pc), last) in samples.iter().zip((CODE..).step_by(8)).zip(conditions) {
         for at in [(pc, 0), (pc, last)] {
             let mut run = |setup, flags: [u32; 6]| {
-                let narrow = run_sample(&mut translator, &mut clear, (at, setup), flags);
+                let narrow = run_sample(&mut narrow_translator, &mut clear, (at, setup), flags);
                 let (end, state, after) = narrow;
                 let upper = flags.map(|flag| flag | UPPER);
-                let wide = run_sample(&mut translator, &mut set, (at, setup), upper);
+                let wide = run_sample(&mut wide_translator, &mut set, (at, setup), upper);
                 let expected = (end, state, after.map(|word| word | UPPER));
                 let itstate = at.1;
                 assert_eq!(
