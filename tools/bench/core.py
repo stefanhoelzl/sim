@@ -46,10 +46,10 @@ def peak_memory(pid, benchmark):
     try:
         status = pathlib.Path(f"/proc/{pid}/status").read_text(errors="replace")
     except (FileNotFoundError, ProcessLookupError):
-        raise RunFailed(f"{benchmark}: the simulator's process is gone at the start trigger") from None
+        raise RunFailed(f"{benchmark}: the simulator's process is gone at the stop trigger") from None
     found = re.search(r"^VmHWM:\s+(\d+) kB$", status, re.M)
     if not found or not int(found[1]):
-        raise RunFailed(f"{benchmark}: the simulator's process has no peak memory at the start trigger")
+        raise RunFailed(f"{benchmark}: the simulator's process has no peak memory at the stop trigger")
     return int(found[1]) * 1024
 
 
@@ -102,9 +102,9 @@ def clock_mhz(cpus):
 
 def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None):
     """One run of ARGV in RUN_DIR (emptied first), pinned to CPUS: the wall time from the go of the stop '1' to the stop
-    '2', and the peak memory at '1'. GDB: (argv of the simulator's pid, the text after which it starts). RunFailed unless
-    verdict() passes. Returns {"window_s", "memory", "load1", "siblings_percent", "others_percent", "temperature",
-    "clock_mhz" (the last two at the window's end), "stdout"}."""
+    '2', and the peak memory at '2', with the window's translations and marks. GDB: (argv of the simulator's pid, the
+    text after which it starts). RunFailed unless verdict() passes. Returns {"window_s", "memory", "load1",
+    "siblings_percent", "others_percent", "temperature", "clock_mhz" (the last three at the window's end), "stdout"}."""
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     fds = {}
@@ -136,13 +136,13 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None):
                     break
                 stops.append(byte.decode(errors="replace"))
                 if stops[-1] == "1":
-                    result["memory"] = peak_memory(proc.pid, benchmark)
                     ticks["1"] = cpu_ticks()
                     times["1"] = time.perf_counter()
                 elif stops[-1] == "2":
                     times["2"] = at
                     ticks["2"] = cpu_ticks()
-                    result.update(temperature=temperature(), clock_mhz=clock_mhz(cpus))
+                    result.update(temperature=temperature(), clock_mhz=clock_mhz(cpus),
+                                  memory=peak_memory(proc.pid, benchmark))
                 os.write(fds["go"], b"g")
             try:
                 proc.wait(timeout=ACK_TIMEOUT)

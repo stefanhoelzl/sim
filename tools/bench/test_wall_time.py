@@ -58,6 +58,22 @@ class RunTest(Work):
         self.assertGreater(self.run_stub(window=0)["memory"], 1 << 20)
         self.assertGreater(core.peak_memory(os.getpid(), "crc32"), 1 << 20)
 
+    def test_peak_memory_is_read_at_the_window_s_end(self):
+        """Guards: the peak read at the start trigger, before the window's translations and marks: the stub, run
+        through a wrapper in its own process, touches 64 MB at its second sleep, the window's (stub_sim.py)."""
+        grow = 64 << 20
+        wrapper = ("import runpy, sys, time\n"
+                   "sleep, held = time.sleep, []\n"
+                   "def window(t):\n"
+                   "    held.append(b'\\x01' * " + str(grow) + " if len(held) == 1 else b'')\n"
+                   "    sleep(t)\n"
+                   "time.sleep = window\n"
+                   "sys.argv = sys.argv[1:]\n"
+                   "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        argv = [sys.executable, "-B", "-c", wrapper, HERE / "testdata/stub_sim.py", "120", 0]
+        r = core.measure(argv, self.dir / "run", benchmark="crc32", cpus=[os.sched_getaffinity(0).pop()], iterations=10)
+        self.assertGreater(r["memory"], grow)
+
     def test_peak_memory_of_a_process_that_is_gone_or_has_none_fails(self):
         gone = os.fork()
         if not gone:

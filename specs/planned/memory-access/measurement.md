@@ -168,10 +168,10 @@ The report's checks, each with its command in the report:
   accesses per call that 6a's report measured on QEMU
   ([its sizes](bench-peripherals-competitors-report.md#the-sizes-and-the-mix)) times the gate build's calls, the
   main's accesses apart.
-- **Quiet runs.** `quiet.py` finds every run of `bench/reference/reference.json` inside the agreed bounds and no
-  benchmark with a "?" (its own two sets of runs apart by over `AA_LIMIT`, reference.py:120-133); `./x
-  bench-reference` on the live machine afterwards prints "0 of N entries run", so no entry is stale;
-  `reference.json` is committed with the report.
+- **Quiet runs.** `quiet.py` finds the runs of `bench/reference/reference.json` that the ratios use inside the
+  agreed bounds ([Decisions](#decisions), 1) and no benchmark with a "?" (its own two sets of runs apart by over
+  `AA_LIMIT`, reference.py:120-133); `./x bench-reference` on the live machine afterwards prints "0 of N entries
+  run", so no entry is stale; `reference.json` is committed with the report.
 
 ## Risks
 - Line tables may change the code LLVM emits; the first check catches it, and the report's numbers then carry the
@@ -203,16 +203,20 @@ The report's checks, each with its command in the report:
 Nothing.
 
 ## Decisions
-The human's, 2026-12-03: the draft's recommendations 1 to 5 below, as written; and when the full rerun starts:
-the lead watches the machine and starts it once the CPUs have been less than 20 % busy for more than 30 minutes
-without a break (the 1-minute load average below 0.2 times the CPU count, 3.2 on this 16-thread machine, sampled each
-minute), with nothing of the repository's running.
+The human's, 2026-12-03: the draft's recommendations 1 to 5 below, as written, with 1's bounds replaced by a later
+decision of the same day; and when the full rerun starts: the lead watches the machine and starts it once the CPUs
+have been less than 20 % busy for more than 30 minutes without a break (the 1-minute load average below 0.2 times
+the CPU count, 3.2 on this 16-thread machine, sampled each minute), with nothing of the repository's running.
 1. **What "quiet" is, and its check.** Recommended: the lead starts the run with nothing else of the repository's
    running, on mains power, with the machine key of the held entries (core.py:191-206); `quiet.py` then reads the
-   figures `core.measure` records per run (core.py:103-167) and passes a run with at most 25 % of one CPU busy on
-   other CPUs, at most 5 % on the pinned cores' SMT siblings, and no "?"; a benchmark with a failing run is run again
-   with `--all --benchmark`. Why: the tool records these figures but refuses nothing (reference.py:12), and the held
-   competitors' medians, 134 % and 13 %, show what a busy machine gives; the bounds are a report's, not a gate check.
+   figures `core.measure` records per run (core.py:103-167) and passes a run with the other CPUs at most 25 % of the
+   whole machine busy (25 % times the CPU count in `core.measure`'s percent of one CPU: 400 % on this 16-thread
+   machine), the pinned cores' SMT siblings at most 10 % of one CPU, and no "?"; the bounds apply to the runs the
+   ratios use (each competitor's best run, sim's best of the runs 1, 3, and 5), not to every run; a benchmark with a
+   failing run is run again with `--all --benchmark`. Why: the tool records these figures but refuses nothing
+   (reference.py:12), and the held competitors' medians, 134 % and 13 %, show what a busy machine gives; the bounds
+   are a report's, not a gate check. The human's bounds of 2026-12-03 replace the draft's 25 % of one CPU and 5 %,
+   which sat below this machine's idle floor (71 % of one CPU on CPUs 0 to 11 with nothing running).
 2. **Peak memory at the window's end.** Recommended: `core.measure` reads VmHWM at stop `2` in place of `1`, committed
    in this feature before the rerun: the read (core.py:139), the messages of `peak_memory` (core.py:49, :52), the
    docstring of `measure` (core.py:104-107), bench-tools.md:48-49, and a tool test that the peak is read at `2`

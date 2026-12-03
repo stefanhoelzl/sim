@@ -49,7 +49,7 @@ simulator alone, pinned to the same two physical cores (as today). The best of 3
 triggers), our simulator run 6 times, interleaved: the ratio uses our runs 1, 3, and 5, the check our best of runs
 2, 4, and 6 against it (A/A, limit 8 %, a constant): over it, the ratio is shown with a "?". Beside it, as
 information: real-time factor at 160 MHz and peak memory (VmHWM of the root process, read while it waits at the
-start trigger; gone or 0 fails). No start time (11 to 52 % spread in the spike). No load, sibling, or clock check
+stop trigger, with the window's translations and marks; gone or 0 fails). No start time (11 to 52 % spread in the spike). No load, sibling, or clock check
 refuses a run; load1, the siblings' and other CPUs' busy share, the temperature, and the clock are recorded.
 - **Only what is missing or stale runs.** An entry's key: the simulator's `key_parts` and binary (Renode's tree, GDB, as
   today), the benchmark's ELF (hash of the loaded segments, since `-g` strings name the worktree), the measuring

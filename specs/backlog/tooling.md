@@ -14,3 +14,7 @@ the items it touches.
 
 ## Topic: vectors
 - `A-vectors-conformance-unmapped`: crates/sim-vectors/src/conformance.rs:30 `UNMAPPED`: only `./x vectors conformance` on QEMU can see a wrong value; Unicorn maps neither 0x2002_0000 nor 0x1FFE_0000, and the mutation run starts no QEMU (vector-pipeline's mutation run, 2026-12-06)
+- `A-vectors-qemu-batch`: run QEMU once for many vector cases, from one ELF with a harness that loads each case's state and memory, runs its instruction at its pc, saves the result, and catches exceptions; spike it if `gen` is still too slow after vectors-and-speed feature 17 (QEMU's debugger round trips are about two thirds of `gen`'s CPU time; the human, 2026-12-02)
+
+## Topic: bench
+- `A-renode-lost-stop`: a Renode run sometimes exits without sending its final stop: in memory-access feature 7's third reference pass (2026-12-03), one Renode run of `membench-code-calls` ended with `bench-reference: membench-code-calls: stops 12, not 120` (`core.measure`'s verdict, tools/bench/core.py:164) after 729 logged runs, and since `reference.py` writes only after every run (tools/bench/reference.py:200), the pass's 729 runs were lost; find why Renode exits early (its UART flush at exit, or the stop's write racing its quit), and retry the one run or write the entries done so far (measurement-report.md, "Wall time")
