@@ -446,6 +446,9 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   mask for AF, PF, and its fixed bit. Even every all-four store one instruction shorter would gain at most 0.34 %
   (2.34 % with NOT C). Source: specs/planned/vectors-and-speed/spikes/state-fields-bound.md (study branch
   `study/state-fields-bound`, 93e3bc465); the human dropped it, 2026-11-30.
+- [jit] **A lookup table per place for the translator's flag tracker.** Looking each flag's place up in a table, in place
+  of matching its enum, raised the compile instructions of the 20 benchmarks 1.2 % on the prototype. Handle the four places as the bytes of one `u32`
+  (crates/sim-isa-armv8m/src/translate/flags/places.rs). Source: specs/planned/lean-compiler/flag-places.md.
 
 ## Hot data layout
 - [jit-hot-path] **A third variant next to a `NonZeroU32` payload loses the niche.** In a hot key enum

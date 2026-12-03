@@ -8,10 +8,13 @@
 //! C alone saves it in a free scratch register's low byte and puts it back into CF after its body
 //! (specs/planned/lean-code/flags-in-registers.md).
 
+mod places;
+
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::__private::enc::Index;
 use sim::HostFlags;
 
+use self::places::{Loc, Places};
 use super::effects::Flags;
 use super::emitter::{Emitter, FlagScope, Rd, asm};
 use super::flag_word::{FlagWord, HostFlag};
@@ -48,57 +51,13 @@ pub(super) enum Place {
     Const(bool),
 }
 
-/// Where a flag is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Loc {
-    /// At a place.
-    At(Place),
-    /// Nowhere: no later instruction reads it before one writes it.
-    Dropped,
-}
-
-impl Default for Loc {
-    /// In its state word.
-    fn default() -> Self {
-        Self::At(Place::Mem)
-    }
-}
-
-impl Loc {
-    /// In EFLAGS only.
-    const HOST: Self = Self::At(Place::Host);
-
-    /// The place of a flag the code reads, stores, or joins.
-    fn place(self) -> Place {
-        let place = match self {
-            Self::At(place) => Some(place),
-            Self::Dropped => None,
-        };
-        #[expect(
-            clippy::expect_used,
-            reason = "invariant-not-enforced: dropped-flag-unread (no instruction reads a flag the code dropped)"
-        )]
-        place.expect("a flag that is read isn't dropped")
-    }
-
-    /// After an instruction that changes EFLAGS: what was there is gone. The state words hold what was in both; a flag
-    /// that was only in EFLAGS is dropped.
-    const fn without_host(self) -> Self {
-        match self {
-            Self::At(Place::Both) => Self::At(Place::Mem),
-            Self::At(Place::Host) => Self::Dropped,
-            loc => loc,
-        }
-    }
-}
-
 /// The bit of a boundary's word that says whether CF holds NOT C, above the places.
 const INVERTED_AT: u32 = 8;
 
 /// The flags' places, in the order N, Z, C, V, and whether CF holds NOT C.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Tracker {
-    loc: [Loc; 4],
+    loc: Places,
     inverted: bool,
 }
 
@@ -107,25 +66,17 @@ impl Tracker {
     /// completes a state never has and one that a run goes on from doesn't need, 1 in EFLAGS alone, 2 and 3 the constants 0
     /// and 1; then whether CF holds NOT C.
     pub(super) fn word(self) -> u32 {
-        let places = self.loc.iter().rev().fold(0, |word, loc| {
-            let place = match loc {
-                Loc::At(Place::Mem | Place::Both) | Loc::Dropped => 0,
-                Loc::At(Place::Host) => 1,
-                Loc::At(Place::Const(value)) => 2 + u32::from(*value),
-            };
-            word << 2 | place
-        });
-        places | u32::from(self.inverted) << INVERTED_AT
+        self.loc.word() | u32::from(self.inverted) << INVERTED_AT
     }
 
     /// The tracker whose places are those of the word `word`.
     pub(super) fn at(word: u32) -> Self {
         Self {
-            loc: core::array::from_fn(|i| match word >> (2 * i) & 3 {
+            loc: Places::new(core::array::from_fn(|i| match word >> (2 * i) & 3 {
                 0 => Loc::default(),
                 1 => Loc::HOST,
-                constant => Loc::At(Place::Const(constant == 3)),
-            }),
+                constant => Loc::at(Place::Const(constant == 3)),
+            })),
             inverted: word >> INVERTED_AT & 1 == 1,
         }
     }
@@ -135,11 +86,11 @@ impl Tracker {
         let carry = host.carry() != self.inverted;
         let host = [host.sign(), host.zero(), carry, host.overflow()];
         let fields = [&mut state.n, &mut state.z, &mut state.c, &mut state.v];
-        for ((field, loc), host) in fields.into_iter().zip(self.loc).zip(host) {
-            match loc {
-                Loc::At(Place::Mem | Place::Both) | Loc::Dropped => {}
-                Loc::At(Place::Host) => *field = u32::from(host),
-                Loc::At(Place::Const(value)) => *field = u32::from(value),
+        for ((field, loc), host) in fields.into_iter().zip(self.loc.each()).zip(host) {
+            match loc.known() {
+                Some(Place::Mem | Place::Both) | None => {}
+                Some(Place::Host) => *field = u32::from(host),
+                Some(Place::Const(value)) => *field = u32::from(value),
             }
         }
     }
@@ -150,11 +101,12 @@ impl Tracker {
         let flags = [state.n, state.z, state.c, state.v].map(|word| word != 0);
         let holds = self
             .loc
+            .each()
             .into_iter()
             .zip(flags)
-            .all(|(loc, flag)| match loc {
-                Loc::At(Place::Const(value)) => flag == value,
-                Loc::At(_) | Loc::Dropped => true,
+            .all(|(loc, flag)| match loc.known() {
+                Some(Place::Const(value)) => flag == value,
+                Some(_) | None => true,
             });
         let [n, z, c, v] = flags;
         holds.then(|| HostFlags::of([c != self.inverted, z, n, v]))
@@ -162,17 +114,17 @@ impl Tracker {
 
     /// After an instruction that changes EFLAGS, the flags to keep stored before it.
     pub(super) fn forget_host(&mut self) {
-        self.loc = self.loc.map(Loc::without_host);
+        self.loc.forget_host();
     }
 
     /// Whether a flag is dropped: the state of a boundary here isn't whole.
     pub(super) fn dropped(self) -> bool {
-        self.loc.contains(&Loc::Dropped)
+        self.loc.dropped()
     }
 
     /// The flags' places and whether CF holds NOT C, where two paths join: neither has dropped a flag.
     pub(super) fn joined(self) -> ([Place; 4], bool) {
-        (self.loc.map(Loc::place), self.inverted)
+        (self.loc.each().map(Loc::place), self.inverted)
     }
 }
 
@@ -271,7 +223,7 @@ impl Emitter<'_> {
     /// Flag `i` into its state word, if it isn't there.
     fn store_flag(&mut self, i: usize) {
         let word = FLAGS[i];
-        let place = self.flags.loc[i].place();
+        let place = self.flags.loc.flag(i).place();
         match (place, i, self.flags.inverted) {
             (Place::Host, 0, _) => word.store_host(self, HostFlag::Sign),
             (Place::Host, 1, _) => word.store_host(self, HostFlag::Zero),
@@ -281,16 +233,17 @@ impl Emitter<'_> {
             (Place::Const(b), _, _) => word.store_constant(self, i8::from(b)),
             (Place::Mem | Place::Both, _, _) => return,
         }
-        self.flags.loc[i] = Loc::At(match place {
+        let stored = match place {
             Place::Host => Place::Both,
             _ => Place::Mem,
-        });
+        };
+        self.flags.loc.set(i, Loc::at(stored));
     }
 
     /// The flags of `flags` that are only in EFLAGS into their state words.
     fn store_host_flags(&mut self, flags: Flags) {
         for (i, flag) in Flags::EACH.into_iter().enumerate() {
-            if self.flags.loc[i] == Loc::HOST && flags.contains(flag) {
+            if self.flags.loc.flag(i) == Loc::HOST && flags.contains(flag) {
                 self.store_flag(i);
             }
         }
@@ -298,6 +251,9 @@ impl Emitter<'_> {
 
     /// Every flag in its state word.
     pub(super) fn store_all(&mut self) {
+        if self.flags.loc.all_stored() {
+            return;
+        }
         for i in 0..4 {
             self.store_flag(i);
         }
@@ -320,7 +276,7 @@ impl Emitter<'_> {
     pub(crate) fn host_flags_free(&self) -> bool {
         Flags::EACH
             .into_iter()
-            .zip(self.flags.loc)
+            .zip(self.flags.loc.each())
             .all(|(flag, loc)| loc != Loc::HOST || !self.keep.during.contains(flag))
     }
 
@@ -376,7 +332,7 @@ impl Emitter<'_> {
     fn save_carry(&mut self, keep: Flags) -> Option<Rd> {
         let only_carry = Flags::EACH
             .into_iter()
-            .zip(self.flags.loc)
+            .zip(self.flags.loc.each())
             .all(|(flag, loc)| (loc == Loc::HOST && keep.contains(flag)) == (flag == Flags::C));
         let saved = only_carry.then(|| self.free_scratch()).flatten();
         match saved {
@@ -392,7 +348,7 @@ impl Emitter<'_> {
         if let Some(s) = saved {
             asm!(self; bt Rd(s.id()), 0);
             self.free(s);
-            self.flags.loc[2] = Loc::HOST;
+            self.flags.loc.set(2, Loc::HOST);
             self.flags.inverted = false;
         }
     }
@@ -400,7 +356,7 @@ impl Emitter<'_> {
     /// C into CF, or NOT C if `inverted`, from wherever C is: no code if CF holds it already.
     fn carry_in(&mut self, inverted: bool) {
         self.note_reads(Flags::C);
-        match self.flags.loc[2].place() {
+        match self.flags.loc.flag(2).place() {
             Place::Host | Place::Both if self.flags.inverted == inverted => {}
             Place::Host | Place::Both => asm!(self; cmc),
             Place::Mem => {
@@ -420,10 +376,10 @@ impl Emitter<'_> {
             .or(Flags::Z)
             .or(if c.is_some() { Flags::C } else { Flags::NONE });
         self.note_writes(written);
-        self.flags.loc[0] = Loc::At(Place::Const(n));
-        self.flags.loc[1] = Loc::At(Place::Const(z));
+        self.flags.loc.set(0, Loc::at(Place::Const(n)));
+        self.flags.loc.set(1, Loc::at(Place::Const(z)));
         if let Some(c) = c {
-            self.flags.loc[2] = Loc::At(Place::Const(c));
+            self.flags.loc.set(2, Loc::at(Place::Const(c)));
         }
     }
 
@@ -437,21 +393,20 @@ impl Emitter<'_> {
     /// After a flag setter of `kind`: the flags it wrote in EFLAGS, the others no longer there.
     fn after_flags(&mut self, kind: FlagKind) {
         let written = kind.written();
+        self.flags.forget_host();
         for (i, flag) in Flags::EACH.into_iter().enumerate() {
-            self.flags.loc[i] = if written.contains(flag) {
-                Loc::HOST
-            } else {
-                self.flags.loc[i].without_host()
-            };
+            if written.contains(flag) {
+                self.flags.loc.set(i, Loc::HOST);
+            }
         }
         match kind {
             FlagKind::Logic {
                 carry: Carry::Constant(c),
-            } => self.flags.loc[2] = Loc::At(Place::Const(c)),
+            } => self.flags.loc.set(2, Loc::at(Place::Const(c))),
             FlagKind::Logic {
                 carry: Carry::Stored,
-            } => self.flags.loc[2] = Loc::At(Place::Mem),
-            FlagKind::Logic { carry: Carry::Dead } => self.flags.loc[2] = Loc::Dropped,
+            } => self.flags.loc.set(2, Loc::at(Place::Mem)),
+            FlagKind::Logic { carry: Carry::Dead } => self.flags.loc.set(2, Loc::DROPPED),
             _ if written.contains(Flags::C) => {
                 self.flags.inverted = matches!(kind, FlagKind::Sub | FlagKind::SubCarryIn);
             }
@@ -474,7 +429,7 @@ impl Emitter<'_> {
     /// APSR.C, 0 or 1, into the scratch register `s`.
     pub(crate) fn carry_into(&mut self, s: Rd) {
         self.note_reads(Flags::C);
-        match (self.flags.loc[2].place(), self.flags.inverted) {
+        match (self.flags.loc.flag(2).place(), self.flags.inverted) {
             (Place::Host, true) => asm!(self; setnc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
             (Place::Host, false) => asm!(self; setc Rb(s.id()) ; movzx Rd(s.id()), Rb(s.id())),
             (Place::Const(b), _) => asm!(self; mov Rd(s.id()), i32::from(b)),
@@ -486,14 +441,14 @@ impl Emitter<'_> {
     pub(super) fn jump_unless(&mut self, test: Test, inverted: bool, label: DynamicLabel) {
         let need = reads(test);
         self.note_reads(need);
-        let loc = self.flags.loc;
+        let loc = self.flags.loc.each();
         let mut places = Flags::EACH
             .into_iter()
             .zip(loc)
             .filter(|(f, _)| need.contains(*f))
             .map(|(_, l)| l.place());
         if places.clone().all(|place| matches!(place, Place::Const(_))) {
-            let k = loc.map(|l| l == Loc::At(Place::Const(true)));
+            let k = loc.map(|l| l == Loc::at(Place::Const(true)));
             if holds(test, k) == inverted {
                 asm!(self; jmp =>label);
             }

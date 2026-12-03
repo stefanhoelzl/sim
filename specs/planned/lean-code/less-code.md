@@ -20,7 +20,7 @@ that is only in EFLAGS.
   reads. One predicate says where, and `liveness` and `keep` both use it. An exclusive store clobbers EFLAGS before its
   access (sync.rs `passes`), so the flags after it alone don't do: P1 lost them at its fault.
 - `Emitter` holds `keep`, all at first; `write` sets it. `clobber` and `before_flags` store only flags of `keep`.
-- A flag left out is nowhere: the place `Loc::Dropped`. `forget_host` turns `Host` into `Dropped`, `Both` into `Mem`. In
+- A flag left out is nowhere: the place `Loc::DROPPED`. `forget_host` turns `Host` into `Dropped`, `Both` into `Mem`. In
   a boundary's word it is 0, as `Mem`: `stopped` leaves the state's value, `resumed` needs none.
 - A boundary with a dropped flag doesn't hold the state: `Stale::after` takes "a flag is dropped" and counts `span`, so
   the engine stops at the last exact boundary and runs the instructions after it once, as a block of their own

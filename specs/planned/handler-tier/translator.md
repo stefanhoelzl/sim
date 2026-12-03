@@ -217,7 +217,7 @@ slots.
   an instruction that breaks it. Tests: `no_jump_lands_inside_the_patch_of_a_boundary`, over samples of every
   encoding, in and out of IT blocks, and `no_jump_lands_inside_the_patch_of_a_boundary_of_little_code`, over the native
   shifts and multiplications beside each other, short instructions, and instructions that jump.
-- **`dropped-flag-unread`** (`sim-isa-armv8m` translate/flags.rs, `Loc::place`): a flag the code dropped, as no later
+- **`dropped-flag-unread`** (`sim-isa-armv8m` translate/flags/places.rs, `Loc::place`): a flag the code dropped, as no later
   instruction reads it, is never read, stored, or joined. No type carries it: the liveness pass finds the flags an
   instruction keeps from the instructions behind it, the emitters name the flags they read as they write
   ([less-code.md](../lean-code/less-code.md)). Exit: a tracker whose readers take a flag only through a token of the
@@ -225,6 +225,12 @@ slots.
   one outside it. Tests:
   `a_program_whose_flags_die_is_exact_at_each_stop_resume_and_fault`, over random programs against block cap 1;
   the `stops::flags` tests of each exclusive store at each target and of each conditional setter before each killer.
+- **`loc-byte-valid`** (`sim-isa-armv8m` translate/flags/places.rs, `Loc`): a `Loc` holds one of its six bytes: the five
+  of `Loc::at` and `Loc::DROPPED` ([flag-places.md](../lean-compiler/flag-places.md)). No type carries it: an enum is a
+  byte for free, but a byte becomes an enum again only by a match per flag, the cost the bytes remove, or by `unsafe`.
+  The module upholds it: the byte is private, the constructors make only these, and `Places::forget_host` maps each to
+  one of them; `Loc::known` gives `None` for any other. Exit: a safe conversion of the four bytes to enums that costs no
+  match per flag. Tests: `a_place_is_known_and_no_other_byte_is`, `forgetting_eflags_drops_what_is_only_there`.
 - **`scope-writes-taken-scratch`** (`sim-isa-armv8m` translate/flags.rs, `Emitter::save_carry`): a flag-clobbering
   scope's code reads and writes no scratch register but those its instruction took before the scope, so that the one the
   save of C takes, a free one, holds nothing the scope or the code after it reads
