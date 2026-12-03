@@ -1,6 +1,6 @@
 # Feature 5a: the firmware of code in RAM, on the competitors
 
-Status: the design read's nine findings folded in, accepted by the lead (2026-12-03). Milestone:
+Status: built (e94386c48); the design read's nine findings folded in, accepted by the lead (2026-12-03). Milestone:
 [memory-access](README.md). Concept: [concept.md](concept.md), "Code that changes". Benchmarks:
 [workloads.md](workloads.md); `membench-system`: [membench-data.md](membench-data.md). Feature 5b runs this firmware
 on sim ([code-in-ram.md](code-in-ram.md)).
