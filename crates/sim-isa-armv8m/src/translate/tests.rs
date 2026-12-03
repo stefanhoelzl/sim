@@ -17,6 +17,7 @@ mod carry;
 mod encodings;
 mod flag_words;
 mod less_code;
+mod quiet;
 mod stops;
 mod verdicts;
 
@@ -130,7 +131,12 @@ fn cold_paths(instance: &Instance) -> usize {
         word: 1 << 8,
     };
     let mut x = Emitter::new(&mut out, &mut cold, key, options(undefined));
-    x.instruction(instance, &Site::default());
+    x.instruction(
+        instance.word(),
+        instance.emit(),
+        &instance.effects(),
+        &Site::default(),
+    );
     x.cold.len()
 }
 
@@ -257,7 +263,7 @@ fn emit_at(instance: &Instance, live: Flags, itstate: u8, layout: Layout) -> (Ef
         refill: 2,
         exception: 3,
     };
-    x.instruction(instance, &site);
+    x.instruction(instance.word(), instance.emit(), &instance.effects(), &site);
     x.end(CODE + 4, 1);
     let did = x.observed();
     (did, x.into_out().finish().unwrap().collect())
@@ -400,7 +406,7 @@ fn a_load_of_the_pc_tests_its_alignment_unless_the_core_executes_it() {
         let mut out = BlockOut::new(layout());
         let mut cold = Colds::new();
         let mut x = Emitter::new(&mut out, &mut cold, key, options(resolutions));
-        x.instruction(&load, &Site::default());
+        x.instruction(load.word(), load.emit(), &load.effects(), &Site::default());
         x.into_out().finish().unwrap().collect::<Vec<u8>>()
     };
     let (nop, raise) = (written(|_| crate::Resolution::Nop), written(undefined));

@@ -13,7 +13,7 @@ use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, HostReg, Raise};
 
 use super::effects::{Effects, Flags, Writes};
 use super::flags::{Keep, Tracker};
-use super::{Colds, Instance, MAP, Site};
+use super::{Colds, Emit, MAP, Site};
 use crate::it::{Cond, ItState};
 use crate::{Armv8mState, Exception, Resolution, Resolutions};
 
@@ -206,13 +206,14 @@ impl<'o> Emitter<'o> {
         self.flags.dropped()
     }
 
-    /// Writes `instance` at `site`: the condition test of an IT block, its code, and ITSTATE after it.
-    pub(crate) fn instruction(&mut self, instance: &Instance, site: &Site) {
+    /// Writes the instance of `word` with `effects` at `site`: the condition test of an IT block, its code, which `emit`
+    /// writes, and ITSTATE after it.
+    pub(crate) fn instruction(&mut self, word: u32, emit: Emit, effects: &Effects, site: &Site) {
         self.begin(site);
-        if instance.effects().unconditional() {
-            (instance.emit())(instance.word(), self);
+        if effects.unconditional() || !self.itstate.in_block() {
+            emit(word, self);
         } else {
-            self.conditional(|x| (instance.emit())(instance.word(), x));
+            self.conditional(|x| emit(word, x));
         }
         self.advance();
     }

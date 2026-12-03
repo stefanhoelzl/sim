@@ -213,8 +213,8 @@ impl From<Decode> for Verdict {
 /// What the block code writes for an instruction.
 #[derive(Clone, Copy)]
 enum Plan {
-    /// The instance's code.
-    Emit(Instance),
+    /// The code of the instance of a word, which the function writes.
+    Emit(u32, Emit),
     /// A resolution of its UNPREDICTABLE case other than to execute it, or the raise of an UNDEFINED encoding.
     Resolved(Resolution),
 }
@@ -230,6 +230,8 @@ struct Item {
     cost: u32,
     itstate: ItState,
     live: Flags,
+    /// Whether it may leave the block, or not run: every flag lives before it, and the code keeps every one at it.
+    may_leave: bool,
 }
 
 /// Whether a resolution raises UNDEFINSTR.
@@ -262,8 +264,12 @@ impl Armv8m {
 
     /// The verdict on an instance with `effects` at `pc` and `itstate`: UNDEFINED for an instruction of the DSP
     /// extension without it [DDI0553 rB.z §C1.3.3 p.463], whatever case of its own it has; else its UNPREDICTABLE
-    /// case: of its place, its own, of its address, or of the absent DSP extension (MSR writing GE).
+    /// case: of its place, its own, of its address, or of the absent DSP extension (MSR writing GE). A quiet
+    /// instance outside an IT block is in none of them.
     fn instance_verdict(&self, effects: &Effects, pc: u32, itstate: ItState) -> Verdict {
+        if !itstate.in_block() && effects.quiet() {
+            return Verdict::Instruction;
+        }
         if effects.dsp() && !self.dsp {
             return Verdict::Undefined;
         }
@@ -298,30 +304,30 @@ impl Armv8m {
         }
     }
 
-    /// What the block code writes for `decoded` at `pc` and `itstate`, its effects, and its cycles, by its
-    /// [`Verdict`]: an UNPREDICTABLE encoding (no instance) that the core's table executes raises as an UNDEFINED one,
-    /// since it can't execute; an instance executes as its verdict resolves. A raise costs the class `Exception`.
-    fn plan(&self, decoded: Decoded<Instance>, pc: u32, itstate: ItState) -> (Plan, Effects, u32) {
-        let (plan, effects, cost) = match decoded {
+    /// What the block code writes for `decoded` at `pc` and `itstate`, and its cycles, by its [`Verdict`]: an UNPREDICTABLE
+    /// encoding (no instance) that the core's table executes raises as an UNDEFINED one, since it can't execute; an
+    /// instance executes as its verdict resolves. A raise costs the class `Exception`.
+    fn plan(&self, decoded: &Decoded<Instance>, pc: u32, itstate: ItState) -> (Plan, u32) {
+        let (plan, cost) = match decoded {
             Err(decode) => {
-                let resolution = self.resolution(decode.into());
+                let resolution = self.resolution((*decode).into());
                 let undefined = resolution.unwrap_or(Resolution::UndefinedAfterCondition);
-                (Plan::Resolved(undefined), Effects::default(), 0)
+                (Plan::Resolved(undefined), 0)
             }
             Ok(instance) => {
-                let (effects, cost) = (instance.effects(), self.cycles(instance.cost()));
-                let plan = match self.resolution(self.instance_verdict(&effects, pc, itstate)) {
+                let verdict = self.instance_verdict(&instance.effects(), pc, itstate);
+                let plan = match self.resolution(verdict) {
                     Some(resolution) => Plan::Resolved(resolution),
-                    None => Plan::Emit(instance),
+                    None => Plan::Emit(instance.word(), instance.emit()),
                 };
-                (plan, effects, cost)
+                (plan, self.cycles(instance.cost()))
             }
         };
         match plan {
             Plan::Resolved(r) if raises(r) || cost == 0 => {
-                (plan, effects, self.cycles(CostClass::Exception))
+                (plan, self.cycles(CostClass::Exception))
             }
-            plan => (plan, effects, cost),
+            plan => (plan, cost),
         }
     }
 
@@ -396,10 +402,16 @@ impl Armv8m {
                 Err(fault) if items.is_empty() => return Err(fault),
                 Err(_) => break,
             };
-            let (plan, effects, cost) = self.plan(decode(hw1, hw2), pc, itstate);
+            let decoded = decode(hw1, hw2);
+            let (plan, cost) = self.plan(&decoded, pc, itstate);
+            let effects = decoded.map_or_else(|_| Effects::default(), |i| i.effects());
             let ends = effects.writes_pc
                 || effects.ends_block()
                 || matches!(plan, Plan::Resolved(r) if raises(r));
+            let may_leave = match plan {
+                Plan::Resolved(resolution) => raises(resolution),
+                Plan::Emit(..) => ends || effects.memory || itstate.in_block(),
+            };
             let next = pc.wrapping_add(len);
             items.push(Item {
                 pc,
@@ -409,6 +421,7 @@ impl Armv8m {
                 cost,
                 itstate,
                 live: Flags::NONE,
+                may_leave,
             });
             pc = next;
             itstate = match effects.sets_itstate {
@@ -468,18 +481,9 @@ impl Item {
         cycles.saturating_add(most)
     }
 
-    /// Whether it may leave the block, or not run: every flag lives before it, and the code keeps every one at it.
-    fn may_leave(&self) -> bool {
-        let e = self.effects;
-        match self.plan {
-            Plan::Resolved(resolution) => raises(resolution),
-            Plan::Emit(_) => self.itstate.in_block() || e.memory || e.writes_pc || e.ends_block(),
-        }
-    }
-
     /// The flags the code keeps at it.
     fn keep(&self) -> Keep {
-        let after = if self.may_leave() {
+        let after = if self.may_leave {
             Flags::ALL
         } else {
             self.live
@@ -536,9 +540,9 @@ fn liveness(items: &mut Items) {
         item.live = live;
         let e = item.effects;
         live = match item.plan {
-            _ if item.may_leave() => Flags::ALL,
+            _ if item.may_leave => Flags::ALL,
             Plan::Resolved(_) => live,
-            Plan::Emit(_) => (live & !e.kills()) | e.reads,
+            Plan::Emit(..) => (live & !e.kills()) | e.reads,
         };
     }
 }
@@ -558,9 +562,9 @@ fn max(items: &Items, site: &Site) -> u32 {
 /// Writes `item` at `site`.
 fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
     x.keep = item.keep();
-    match &item.plan {
-        Plan::Emit(instance) => x.instruction(instance, site),
-        Plan::Resolved(resolution) => x.resolved(*resolution, site),
+    match item.plan {
+        Plan::Emit(word, emit) => x.instruction(word, emit, &item.effects, site),
+        Plan::Resolved(resolution) => x.resolved(resolution, site),
     }
 }
 

@@ -113,6 +113,23 @@ pub(crate) enum Mark {
 }
 
 impl Effects {
+    /// Whether it has no UNPREDICTABLE case, none in an IT block or at an unaligned address, and no mark: outside an IT
+    /// block it is an instruction that executes, wherever it stands.
+    pub(crate) fn quiet(&self) -> bool {
+        let Self {
+            reads: _,
+            writes: _,
+            memory: _,
+            writes_pc: _,
+            sets_itstate: _,
+            case,
+            in_it_block,
+            mark,
+            unaligned,
+        } = self;
+        case.is_none() && in_it_block.is_none() && mark.is_none() && unaligned.is_none()
+    }
+
     /// Whether it is an instruction of the DSP extension.
     pub(crate) fn dsp(self) -> bool {
         self.mark == Some(Mark::Dsp)
