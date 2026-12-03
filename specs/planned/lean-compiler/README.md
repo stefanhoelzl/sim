@@ -1,6 +1,7 @@
 # Milestone: a leaner compiler
 
-Status: building; the human agreed the scope, the targets, and both notes (2026-12-03). The milestone read ran after the
+Status: features 1 and 2 built; a green gate, the wall-time measurement, and the rebase onto memory-access's tip before
+the merge are open. The human agreed the scope, the targets, and both notes (2026-12-03). The milestone read ran after the
 notes, before any code; its findings are in. It is built on [memory-access](../memory-access/README.md)'s branch; it
 rebases onto that branch's tip before its gate and merges into `main` after it. The human decides each design note's
 public API and architecture choices.
@@ -32,8 +33,8 @@ Out of scope, since each changes what memory-access changes (the human, 2026-12-
 ## Features
 | # | Feature | Status |
 |---|---|---|
-| 1 | [The places of the flags as bytes](flag-places.md) | design read done; building |
-| 2 | [Leaner block formation](block-formation.md), built beside feature 1, squashed and measured after it | design read done; building |
+| 1 | [The places of the flags as bytes](flag-places.md) | built, diff read done |
+| 2 | [Leaner block formation](block-formation.md), built beside feature 1, squashed and measured after it | built, diff read done |
 
 ## The measurement
 The compile instructions are callgrind's in `Translator::block` and what it calls: the cache's lookup, the translation,
@@ -68,3 +69,14 @@ Feature 1 stays in `translate/flags.rs`. Feature 2 changes `Emitter::instruction
 store, and `translate/tests.rs`; trial merges of both into memory-access and its studies (860e32ee7, 2055577b7) are
 clean and compile. A conflict there is a few lines; `bench/numbers.toml` conflicts whenever both write it, and the one
 that lands second writes it anew.
+
+## Measured
+On the squashed features (28b404d1d, base b135d0de1 with 5de55440d's crates): 49 988 526 compile instructions to
+46 743 704 with feature 1 (-6.49 %) and 42 898 343 with both (-14.18 %; feature 2 -7.69 % of the base); each of the 20
+benchmarks falls, 12.8 % (`embench-nsichneu`) to 16.9 % (`embench-nettle-sha256`). All 13 746 blocks of the 55 benchmarks
+are equal, the helpers' addresses apart; the two code-in-RAM firmwares were not compared, since their runs flush the
+cache and write no map. Diff read of feature 1: two text findings, fixed; of feature 2: the gate, no finding on the code.
+The mutation run had nothing to mutate: no mutant group holds the ISA crate.
+
+`./x gate` fails in `coverage .` alone: a `sim-vectors` test times out at 10 s at a load of 14; alone under coverage it
+takes about 6 s with and without feature 1.
