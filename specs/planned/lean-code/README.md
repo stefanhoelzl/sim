@@ -104,3 +104,6 @@ instructions per compiled block (+0.038 % of coremark's window) and 310 trips to
   same round, under the same load) and reports the median and a 95 % range, in place of the minimum of each; a loss is a
   range wholly past the A/A's. Why: one fast run of the base made variant 4 look 2 % slower (spikes/placement-coremark/;
   the human, 2026-12-03). The spike scripts change, no tool of `x`.
+- `main`'s `sim-vectors` tests that time out under coverage when the machine is loaded stay as they are; this milestone
+  changes nothing in `sim-vectors`. A gate whose only failure is such a timeout, the test passing when rerun alone, counts
+  as passed, with both results reported (the human, 2026-12-03).
