@@ -17,12 +17,12 @@ Done when:
   `sim-isa-armv8m`, without running a translator; the register-read test stays a run on the translator (the human,
   2026-12-03);
 - the `sim` property tests are gone; the `sim-engine` property tests are systematic cases that cover every pair of
-  levels of their dimensions, one test per encoding; random exploration runs outside the gate, and a failing seed
+  levels of their dimensions, one test per encoding; `./x fuzz` runs random cases outside the gate, and a failure
   becomes a fixed case;
 - the gate kills a unit test at a hang bound of about 1 s and runs every unit test that took over 100 ms again
   alone, where it fails above 100 ms; no unit test fails it;
 - the testing guidelines state the 100 ms rule, what makes a test a property test (its kind, never its time), and
-  the exploration command;
+  `./x fuzz`;
 - `./x gate` passes on the tip.
 
 ## Features
@@ -30,11 +30,11 @@ Done when:
 |---|---|---|
 | 1 | [A counting allocator that keeps zeroed allocations lazy](counting-allocator.md) | done |
 | 2 | [The translator's UNPREDICTABLE verdict as a read-only seam](unpredictable-seam.md) for the `sim-vectors` rule tests | agreed, building |
-| 3 | Property tests: the `sim` ones deleted; the `sim-engine` ones as systematic cases, the pair design in a small crate of its own that `sim-vectors` uses too; an exploration command outside the gate | not started |
+| 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | agreed |
 | 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: fixture tables for `sim-vectors`, the vector files parsed once, large sweeps split | not started |
 
 Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Features 2 and 3 are
-independent: the `sim-engine` tests of feature 3 use the pair design's own crate, not `sim-vectors`, so no dependency
+independent: the `sim-engine` tests of feature 3 use `sim-vectors` only as a test dependency, so no normal dependency
 cycle arises. Feature 4 last, so that one change doesn't fail hundreds of tests.
 
 ## Measured
