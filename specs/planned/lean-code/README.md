@@ -31,7 +31,8 @@ that path).
 | 4 | [The budget in `r15`, the context through `rsp`](budget-register.md), the budget spike's variant 6 | done |
 | 5 | [The blocks a stop compiles once, kept](stop-blocks.md): a repeated stop where flags were dropped compiles nothing (feature 1 raised the share of such boundaries from 5.2 to 7.3 %), measured with the spike's stop runner | in progress |
 | 6 | [The carry kept across a clobbering scope](flags-in-registers.md), measured first; before feature 4, whose aha-mont64 +6.2 % it causes | done |
-| 7 | [Block placement, a spike first](placement-spike.md): variants in the deterministic cache model on all 20 benchmarks (a block aligned to the next 64-byte line only where that saves a line; the cold paths in an area of their own; both), only a variant with no benchmark worse than its A/A goes on to cycles ([the cause](spikes/nsichneu/README.md)) | in progress |
+| 7 | [Block placement, a spike first](placement-spike.md): variants in the deterministic cache model on all 20 benchmarks (a block aligned to the next 64-byte line only where that saves a line; the cold paths in an area of their own; both), only a variant with no benchmark worse than its A/A goes on to cycles ([the cause](spikes/nsichneu/README.md)) | done (spike, [report](spikes/placement.md)) |
+| 8 | [Blocks aligned to 64 bytes](block-alignment.md), the placement spike's variant 2 | design read |
 
 ## Measured
 Feature 1 (63156ae23): cycles over all 20 benchmarks -7.74 % (A/A +0.04 %), host instructions -2.78 %; aha-mont64 -38.3 %,
@@ -86,3 +87,5 @@ measured.
   busy, and flag what stays noisy (the human, 2026-12-02).
 - From the nsichneu investigation: block placement becomes feature 7, a spike first in the cache model, kept only without
   a loss beyond the A/A (the human, 2026-12-03).
+- From the placement spike: variant 2, every block aligned to 64 bytes, becomes feature 8; variant 4, the cold paths apart,
+  waits until its coremark loss (+1.9 to +2.2 %) is explained (the human, 2026-12-03).
