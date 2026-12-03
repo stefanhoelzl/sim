@@ -1,6 +1,6 @@
 # Feature 1: sim's time predicted from the estimate
 
-Status: agreed by the human (2026-12-03), before the design read. Milestone: [bench-prediction](README.md). Evidence:
+Status: agreed by the human (2026-12-03); the design read's seven findings folded in. Milestone: [bench-prediction](README.md). Evidence:
 [spikes/bench-estimate.md](../vectors-and-speed/spikes/bench-estimate.md).
 
 ## Goal
@@ -9,18 +9,27 @@ changes its runner's hash, the key's `simulator` part (tools/bench/sims/sim.py:1
 stale and need minutes on a quiet machine. The rivals' entries stay valid. sim's time is predicted instead from the
 estimate of `./x bench` (0.259 cycles a generated instruction, 11 a failed forwarding; tools/bench/counts.py:22,33-35),
 whose mean error per benchmark (1.1 to 1.7 points; byte reads 5.9) is below the reference's own precision of 5 to 10 %
-(tools/bench/reference.py:34-37). Done when the tests below pass and `./x gate` passes.
+(tools/bench/reference.py:35-38). Done when the tests below pass and `./x gate` passes.
 
 ## How
-- **The basis:** a measured sim entry also stores the tree's estimate per benchmark, with the estimate's tools, weights,
-  and the gate ELF's hash, as `./x bench` measures them (bench.py:123-137 `measure`). `./x bench-reference` measures them
-  once per call, before the wall-time runs, whenever a sim entry is stale (about 10 s wall, 43 to 60 CPU s).
-- **Predicted, not run:** a sim entry whose key differs only in `simulator`, and whose stored estimate has the tree's
-  tools, weights, and ELF hash. Its time is the basis's best of runs 1, 3, and 5 times the tree's estimate over the
-  stored one; the rivals' ratios use it. The row shows the ratio with `~` and the note `predicted: estimate -20.2 % since
-  2026-12-01`; real-time factor, memory, and A/A are the basis's. Nothing is written; the entry keeps its measured key.
-- **Measured:** sim's entry where nothing predicts it: missing, another part of the key (`machine`, `measuring`,
-  `adapter`, `elf`, `runs`), no stored estimate, or another tool, weight, or ELF hash. The rivals' entries run as today.
+- **The tree's numbers:** the workspace discovery, `counts.OUT`, and the build log move out of `bench.main`
+  (bench.py:148-155) into one function of bench.py that returns `measure`'s numbers (bench.py:123-137); `./x bench` and
+  `./x bench-reference` both call it. `./x bench-reference` calls it once, before the wall-time runs, when a selected
+  sim entry is stale or forced (about 10 s wall, 43 to 60 CPU s, at the command's normal priority). A failure of it
+  fails the command, one line, as any other.
+- **The basis:** a measured sim entry also stores its benchmark's slice of the tree's numbers: `tools`, `weights`, the
+  gate ELF's hash, the estimate, and the sha256 of counts.py, the counting code. Two slices are comparable when
+  bench.py's `differs` (lines 74-80), applied to the slices, finds nothing and the counting hashes are equal.
+- **Predicted, not run:** a selected sim entry whose key differs only in `simulator`, and whose stored slice is
+  comparable with the tree's. Its time is the basis's best of runs 1, 3, and 5 times the tree's estimate over the stored
+  one; the rivals that run in the same call and the table use it. Nothing is written; the entry keeps its measured key.
+- **Measured:** a selected sim entry where nothing predicts it: missing, another part of the key (`machine`,
+  `measuring`, `adapter`, `elf`, `runs`), no stored slice, or one that isn't comparable. The rivals' entries run as
+  today. A sim entry not selected (`--simulator qemu`) is shown as today, `stale: simulator`.
+- **A predicted row:** sim's time is the predicted one, marked `~`; its real-time factor is the basis's guest cycles over
+  that time; its memory and its date are the basis's; its note is `predicted: estimate -20.2 % since 2026-12-01` in place
+  of `stale: simulator`, with the basis's A/A. The rivals' ratios are marked `~` (`~1.10`), and `~1.10?` where the
+  basis's A/A is over its limit.
 - **The options:** `--force` replaces `--all`. `--simulator` and `--benchmark` only filter.
 
 | Command | Rivals | sim |
@@ -32,7 +41,7 @@ whose mean error per benchmark (1.1 to 1.7 points; byte reads 5.9) is below the 
 
 ## Mechanisms
 Adds the prediction; replaces the rule that every stale entry of sim runs (reference.py:66-68 `to_run`). Deletes
-`--all`. Texts that follow: reference.py's docstring (lines 1-15) and `--all`'s help (line 187), `x`'s help
+`--all`. Texts that follow: reference.py's docstring (lines 1-16) and `--all`'s help (line 187), `x`'s help
 (lines 16-19).
 
 ## Public API
@@ -42,11 +51,14 @@ None: `x`'s commands are tooling.
 - The author's, against the fake context: an entry stale only in `simulator` with a matching estimate runs nothing and
   shows the predicted ratio, exact; each other part of the key, a missing estimate, and another tool, weight, or ELF
   hash each measure; names without `--force` never measure a predicted entry; `--force` measures every entry, and with
-  names only the named; a measured sim entry stores the estimate and its tools; a call that only predicts writes nothing.
+  names only the named; a measured sim entry stores its slice; another counting hash measures; a call that only
+  predicts writes nothing; no sim entry selected and stale or forced measures no estimate; a rival run while sim is
+  predicted gets its ratio from the predicted time.
 - Tests of feature 15's author that change (the lead decides each, rule 3): test_wall_time.py:278-281
   (`--all`), 134-142 (`to_run`'s arguments, if they change), 240-247 (the fake context gains the tree's estimate).
-- **Against real runs, once, in the report:** the committed sim entries are from a54f8e006, and five perf commits
-  followed. Predicted from a54f8e006's and the tree's `bench/numbers.toml`, then measured with
+- **Against real runs, once, in the report, as evidence for the human (no pass criterion):** the committed sim
+  entries are from a54f8e006, and six perf commits followed (444fe8ffb changed counts.py; the forwardings are 0 on both
+  sides). Predicted from a54f8e006's and the tree's `bench/numbers.toml`, then measured with
   `--force --simulator sim` (which also writes the entries' estimates): per benchmark the predicted against the
   measured change, beside the A/A. Predicted today: aha-mont64 -20.2 % (0.88 to 1.10 times QEMU), st -6.0 %, crc32
   -5.0 %, the other 17 between 0 and -4.4 %.
@@ -54,11 +66,15 @@ None: `x`'s commands are tooling.
 ## Risks
 - What the estimate can't see goes into the prediction: changes of 1 to 3 % on one benchmark, instruction-cache misses
   (nsichneu), work off the critical path (slre); its weights were fitted on one CPU, in cycles, not wall time.
-- Predictions drift until `--force`; the note's change since the basis is the only signal.
+- Predictions drift until `--force`; the note's change since the basis is the only signal, and a change the estimate
+  puts at 0 (the 64-byte block alignment, 0b5051827) keeps the old time.
 - The estimate is of the gate build's window (bench.py:123-137), the time of the bench build's; the factor assumes the
   same relative change in both.
 - The real-time factor uses the basis's guest cycles; a change of the timing model changes them, and only `--force`
   shows it.
+- The estimate counts the generated code only: a change of Rust's share is not seen, and neither is a change to the
+  bench build's runner (examples/bench.rs) that the gate build's (examples/profile) doesn't share.
+- The 20 callgrind runs of the tree's numbers run at normal priority just before the wall-time runs.
 - The committed entries have no estimate, so the first call after the feature measures sim (the report's run does).
 
 ## Decisions (the human, 2026-12-03)
