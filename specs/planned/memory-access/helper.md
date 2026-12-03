@@ -1,7 +1,7 @@
 # Feature 4: the translator on the path
 
-Status: agreed by the human; the design read folded in. Milestone: [memory-access](README.md). Concept:
-[concept.md](concept.md), whose sections this note builds without repeating them; feature 3's note,
+Status: built (a8f587371); agreed by the human, the design read folded in. Milestone: [memory-access](README.md).
+Concept: [concept.md](concept.md), whose sections this note builds without repeating them; feature 3's note,
 [models.md](models.md), built the path it uses.
 
 Oracle tests: 903cd57fc `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
