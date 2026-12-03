@@ -35,7 +35,8 @@ Done when:
 | 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | done |
 | 4 | [The tests of `sim-engine` and `sim-isa-armv8m` under 100 ms of CPU](fast-engine-tests.md): ISA vectors per instruction and encoding, sweeps per combination, cheaper setup | agreed |
 | 5 | The tests of `sim-vectors` under 100 ms of CPU: the covering design faster (feature 2's rule tests too), fixture tables | not started |
-| 6 | The 100 ms CPU rule in the gate: the unit tests run once, under coverage (the plain run keeps only the compile tests); a nextest wrapper script kills a test process at 1 s of CPU and records its CPU time, the gate fails a unit test over 100 ms; the props class goes, feature 3's cut cases become unit tests (the human, 2026-12-03); testing.md states the rule | not started |
+| 6 | [The 100 ms CPU rule in the gate](cpu-rule.md): the unit tests run once, under coverage (the plain run keeps only the compile tests); a nextest wrapper script kills a test process at 1 s of CPU and records its CPU time, the gate fails a unit test over 100 ms; the props class goes, feature 3's cut cases become unit tests (the human, 2026-12-03); testing.md states the rule | in planning |
+| 7 | The driver-module firmware's property tests (hardware/fw: fw-core, fw-protocol) as deterministic cases, `proptest` gone from that workspace too (the human, 2026-12-03); before feature 6, which removes the props class from both workspaces | not started |
 
 Feature 1 first: it removes most of the time. Feature 3 builds on feature 2's seam; its `sim-engine` tests use
 `sim-vectors` only as a test dependency, so no normal dependency cycle arises. Features 4 and 5 make the tests meet
