@@ -1,8 +1,7 @@
 # Feature 8: every part of an ISA vector's case is systematic
 
-Status: in planning; the human decided the feature and the regeneration (2026-12-03); the design read's thirteen
-findings folded in, four decisions open (below). Spike first. Milestone: [fast-tests](README.md). After feature 5,
-before feature 6.
+Status: agreed by the human (2026-12-03) with the regeneration; the design read's thirteen findings folded in. Spike
+first. Milestone: [fast-tests](README.md). After feature 5, before feature 6.
 
 ## Goal
 Done when a rule chooses every part of a case and no draw is left in the generator's cases; both oracles agree on
@@ -14,7 +13,7 @@ the generator, CLI, and parallel tests are under 100 ms of CPU.
 |---|---|
 | memory words | f(address, level): an edge fills every word, each irregular level a function of its own, the instruction's bytes last; only touched words computed; a word loaded to SP a multiple of 4, to the pc a valid target; lanes of both signs; no byte a store writes |
 | R0 to R14 not set by the row | distinct markers, both signs, varied low bits, within the register's role |
-| irregular operand values | a list per operand, distinct from each other, the markers, and the memory (or varied by the row's index: decision a) |
+| irregular operand values | a list of values, each with the fault it shows; each value is a level of its operand's column, so the design pairs it with every level of every other column (the human) |
 | PRIMASK, FAULTMASK | levels of the rerun of a case that completed with both 0 (QEMU aborts on a lockup) |
 | NZCV, Q, GE, CONTROL.SPSEL with MSP not PSP, BASEPRI, ITSTATE and its flags | a column where the instruction reads it (DDI0553 cited); where it preserves it, both values across the encoding's rows |
 | a base's offset 0 to 3, its crossing, a base that is its own index, index sign and shift, a target's bits 0 and 1, the pc mod 4 | columns of their classes |
@@ -25,7 +24,7 @@ the generator, CLI, and parallel tests are under 100 ms of CPU.
 
 ## The detection check
 Every mutant the old set catches, the new one catches, with the number of vectors that catch it. The list is committed
-before any new vector exists and not by the author (decision b): the bugs of
+before any new vector exists and by a separate agent, not the author (the human): the bugs of
 vectors-and-speed/spikes/systematic-vectors/plant.py, faults on the parts replaced here (byte lanes, preserved Q, GE,
 NZ, the monitor, a crossing base, the SP bank), and mechanical ones. One translator commit, one runner, the old set
 from git. Again over all classes after the regeneration.
@@ -33,14 +32,14 @@ from git. Again over all classes after the regeneration.
 ## The spike
 ADD (register), LDR (register), LDRSH (register), LDM, STM, SEL, SDIV, MLA, MSR, LDREX, STREX, B, undefined: the
 rules' values; vectors a class, old and new; the old pairs counted on both sets, new columns apart; drops and their
-reasons; the detection check; the generator tests' CPU. It stops at a lost mutant or the ceiling (decision d) and
+reasons; the detection check; the generator tests' CPU. It stops at a lost mutant and
 reports.
 
 ## Then
 All classes but WFI into another root (fp_*.json and stkof.json stay); the old files and pins replaced in one commit:
 plan/tests.rs:844, :1205, :1326, generate/tests.rs:410, and the counts of generate/tests*.rs, which this note lets the
-author edit, new values from the oracles and the rules, never from a run of the generator. Disagreement records and
-queue lines: decision c; new ones get ids that can't collide (`record` skips an existing id silently).
+author edit, new values from the oracles and the rules, never from a run of the generator. Every disagreement record and
+queue line stays, re-run on both oracles, those that now agree listed for the human; new ones get ids that can't collide (`record` skips an existing id silently).
 Removed: `windows`, `Parts`, `Prepared.seed`, `Run.rng`, `TRIES`, `CHOICES`, `ATTEMPTS`. Docs: testing.md (hash and
 regeneration), tests/vectors/README.md ("Everything else of a case", "Protected path").
 
@@ -51,3 +50,9 @@ touches only its encoding; 1 and 8 threads give the same bytes; `./x vectors che
 ## Risks
 A fixed value is one sample: value-dependent faults (lane carries, saturation against the immediate, quotients) are
 found only where a column or list names them.
+
+## Decisions (the human, 2026-12-03)
+- No limit on the number of vectors and none by time: what a list value, a column, or a kind of row catches decides.
+  Why: the 320 ISA tests take 10.4 s summed of the coverage run's 176 s, about 1 s of its 12 s of wall time. The
+  spike reports, per list value and kind of row, its vectors, its new pairs, and the mutants only it catches; the human
+  drops what adds nothing. Each ISA test stays under 100 ms, split by kind of row where it doesn't.
