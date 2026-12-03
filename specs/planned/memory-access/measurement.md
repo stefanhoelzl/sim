@@ -1,0 +1,186 @@
+# Feature 7: the measurement of the path
+
+Status: draft, written while feature 6b is built ([process](../../process/README.md), principle 8); not agreed.
+Milestone: [memory-access](README.md). Concept: [concept.md](concept.md#the-fast-path); the report's contents:
+[workloads.md](workloads.md#the-report). The code it cites is 21a8d89a9's. Feature 6b
+([bench-peripherals.md](bench-peripherals.md)) adds what the runs need beyond it: the bench machine, its runner
+`bench-machine-profile`, and `membench-registers` in `./x bench` and `./x bench-reference`; this feature's runs start
+after 6b lands on the milestone branch.
+
+Oracle tests: none; a study. The benchmarks' checksums and stored cycles hold on every build it measures.
+
+## Goal
+A report, `measurement-report.md` in this directory, from which the human decides the fast path (features 8 and on):
+where the host instructions of every access go, which accesses a fast path could serve, and what bounds it, on every
+benchmark, beside today's translator and the competitors. The product gains no code; the counting code runs on a
+study branch that isn't merged (concept, "Decisions"; backlog `B-profiling-mode` is the lasting form). Done when the
+report holds, for each of the 55 benchmarks (CoreMark, the 19 Embench kernels, and the 35 membench ELFs):
+- the accesses, and the host instructions per access split into its parts ([The split](#the-split));
+- per access site its targets and switches, per target and register its accesses, and the writes into translated
+  code ([The counts](#the-counts));
+- the window against today's translator's ([Today's translator](#todays-translator)), and the cost outside the
+  accesses with the bound it sets;
+- `./x bench-reference`'s wall-time ratios and peak memory, from runs on a quiet machine ([Wall time](#wall-time));
+- the fast path's candidate ideas, ranked, each with its bound
+  ([What the report hands over](#what-the-report-hands-over));
+- the report's checks pass ([Tests that decide "done"](#tests-that-decide-done)), and `./x gate` passes on the tip.
+
+## Public API
+None. Crate interfaces: none merged.
+
+## How it works
+```text
+ product at the tip ──► ./x bench (callgrind) ──────────────► numbers.toml, the window
+       │                                                          │
+       └──► + line tables ──► callgrind, per instruction ──► split.py ──► the parts per access
+ study branch ──► site store + probe ──► profile runner ──► counts.tsv ──► sites.py ──► sites, targets
+ ./x bench 865aa8648 ──────────────────────────────────────► today's translator
+ ./x bench-reference --all, quiet ──► reference.json ──► quiet.py ──► ratios, memory
+                                       all of it ──► rank.py ──► the ideas, ranked
+```
+Three sources, each reproducible from a commit and a command: the product at the milestone tip, unchanged, for every
+cost; the study branch, for every count that needs an access's address; `./x bench-reference`, for wall time. The
+scripts (`split.py`, `sites.py`, `quiet.py`, `rank.py`) are committed in `measurement/` beside the report and run with
+`uv run --no-project python -I`; their inputs and outputs stay in `target/scratch/f7/`.
+
+### The split
+The product's own counts, with no change of code: the speed check's runner (`profile`, and 6b's
+`bench-machine-profile`) built with `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only` in a target directory of its own,
+under counts.py's callgrind command (counts.py:301-302), which dumps per instruction.
+- **Generated code.** The block map gives the blocks' bytes (counts.py:80-93); the call site has one shape
+  (exec/block.rs:745-773): the pushes of `layout.saved`, the arguments, `call rax`, the pops, `bt rax, 32; jc`. Its
+  parts: **the register saves** (pushes, pops, the `lea rsp`), **the call** (the moves, `call`, the test of the
+  fault bit), **the flag stores** (the state stores of `before_access`, translate/memory.rs:63-68, between the
+  instruction's last other instruction and the first push, by the map's `field` offsets), and **the code test**
+  after a store instruction (`cmp`, `jne`, exec/block.rs:779-784). The executions of `call rax` are the accesses,
+  exactly.
+- **Rust.** The line tables give each instruction its source line, inlined code included: `helper` and its decoding
+  (native.rs:307-319, :377-393) are **the call**, with the helper's prologue and epilogue among **the register
+  saves**; `instant` (native.rs:323-333) **the instant**; `Armv8m::align` (memory_map.rs:26) and the walk of the
+  pieces in `Soc::read` and `::write` **the alignment**; `Soc::route` (memory.rs:956-964) and the `dyn SocState`
+  call with the description's function pointer **the lookup**; the model's `read` or `write` **the target's
+  function**; the key compare in `reach` (native.rs:346-359), the marks' test, and `write_marked`
+  (memory.rs:926-954) **the code test**. An instruction whose line is 0 or outside every part's range is
+  **unattributed**.
+- The parts are the seven of [workloads.md](workloads.md#the-report) and the code test, which feature 5b added.
+
+### The counts
+The study branch, `memory-access-f7-study`, from the milestone tip after 6b: each call site stores its guest pc to
+a context word before the call, and a probe in `Soc::read` and `::write` records each piece under that site:
+- per site: its accesses, its targets, and its switches (an access to another target than the site's last);
+- per target and offset: reads and writes, which for the bench window are the registers; unaligned accesses and
+  their pieces;
+- writes into translated code: those to a target whose code flag is set, those over a mark, and those that changed
+  code (memory.rs:926-954); per page of 1 KB and 4 KB, the writes to a page holding a mark, for the page table's
+  bound.
+
+The probe writes `counts.tsv` at the window's end; nothing on the branch changes what the firmware observes. Its
+costs are never read; only the product's are. The branch is kept, unmerged and unpushed, and the report names its
+tip ([Question 4](#questions-for-the-human)). The profile runner fails on any flush (examples/profile.rs:15-16), so
+no benchmark changes code inside its window; 5a's self-modifying firmware does, and the report counts it the same
+way, beside the benchmarks.
+
+### Today's translator
+`./x bench 865aa8648` compares the tip with the numbers of today's translator, the 20 benchmarks and the two data
+mixes with their kernels; the tools there equal today's (`bench/numbers.toml`, `[tools]`). `membench-code`'s
+baseline is 741e5e2e3's file and `membench-registers`' 6b's commit, as the [milestone](README.md#goal) sets them.
+**The cost outside the accesses** is the window less the accesses' parts. It bounds every fast path: with accesses
+free, the window is that cost, and where it exceeds the baseline by over 2 %, no fast path of accesses reaches the
+target on that benchmark.
+
+### Wall time
+`./x bench-reference --all` on a quiet machine, every simulator and benchmark: sim's entries are stale since feature 4
+(its runner's hash keys them, reference.py:41-45), and `membench-code` and `membench-registers` have no entry, the
+first waiting for a quiet machine (5b's "Changes by the author", 4). The held competitors' runs aren't quiet
+either: their recorded busy time on other CPUs has a median of 136 % of one CPU and a 90th percentile of 276 %, the
+load average a median of 3.7 ([Question 1](#questions-for-the-human)). The ratios of 865aa8648's file, today's
+translator against the same competitors, stay beside the new ones. Peak memory is the table's column, VmHWM, read
+today at the start trigger (core.py:138-139), before the window's translations and marks are touched
+([Question 2](#questions-for-the-human)).
+
+### Probes
+A probe, an ELF that isolates one mechanism, runs only on the study branch, where the split leaves a cost unexplained:
+a benchmark whose unattributed share exceeds 5 % of its access cost, or two benchmarks whose cost per access differs
+by over 20 % at a like mix of widths, targets, and pieces. Each probe's source and result go in the report; the
+probe stays on the branch.
+
+### What the report hands over
+The concept's ideas ([concept.md](concept.md#the-fast-path)), and those the counts suggest, each with the accesses it
+serves, the host instructions it removes, the window it gives against the baseline, and its bound:
+- **Grants checked per site:** a site serves its access inline while it hits the range its last target granted; a
+  switch, an unaligned access, or a write to a target with code takes the path. Cost per served access: today's
+  inline RAM path, measured at 865aa8648 (`lea`, `cmp`, `ja`, and the access; translate/memory.rs:104-121 at
+  903cd57fc, whose generated code equals 865aa8648's, [models.md](models.md#speed)).
+- **A page table:** every access to a granted page inline, whatever the site's history; bounded by the pages that
+  hold marks (writes) and by the bench window (side effects). Cost per served access: the grant's, plus the entry's
+  load and test, an estimate until a probe measures it.
+- **Register descriptions:** the bench registers whose class (bench-board.md's access column) is storage served
+  inline, the others on the path; RAM and flash as storage, which makes it a page table's superset.
+- Each idea's estimate is the cost outside the accesses, plus the served accesses at its cost, plus the rest at the
+  path's measured cost. The ranking is by the windows over all benchmarks, with the count of benchmarks inside 2 %
+  of their baseline, and each idea's open questions from the concept. The report recommends no design (concept,
+  "Decisions"); the human decides.
+
+## Tests that decide "done"
+The report's checks, each with its command in the report:
+- **The same code.** The line-table build's window equals `bench/numbers.toml`'s `generated` plus `rust` for every
+  benchmark, exactly; otherwise the report gives the difference as the split's error.
+- **The split adds up.** Per benchmark, the parts and the unattributed sum to the call sites' generated instructions
+  plus the helper's inclusive cost; the unattributed share is under 5 % of the access cost, or a probe explains it.
+- **The counts are the product's.** The study branch's accesses per benchmark equal the executions of `call rax` in
+  the product's run; its benchmark tests pass with their stored cycles; two runs give byte-identical `counts.tsv`.
+- **The bench registers.** The study's accesses to the bench window of each `membench-registers` kernel equal the
+  accesses per call that 6a's report measured on QEMU
+  ([its sizes](bench-peripherals-competitors-report.md#the-sizes-and-the-mix)) times the gate build's calls, the
+  main's accesses apart.
+- **Quiet runs.** `quiet.py` finds every run of `bench/reference/reference.json` inside the agreed bounds, no entry
+  stale, and no "?"; `reference.json` is committed with the report.
+
+## Risks
+- Line tables may change the code LLVM emits; the first check catches it, and the report's numbers then carry the
+  difference.
+- LLVM merges instructions of inlined functions and gives some line 0; the unattributed share bounds it, and a part
+  whose instructions mix with another's is reported as their sum.
+- Instructions aren't cycles: a `call`, a `ret`, and an indirect call cost more cycles than their count says, and
+  the ranking is in instructions. Wall time is the only cycle view (`FAILED_APPROACHES.md`, "Wall clock on a loaded
+  host"); per-part cycles from `./x perf` would need the quiet machine too, and the report takes none.
+- The call site's shape is matched by pattern; the check against the executions of `call rax` catches a missed site,
+  not a misread flag store. The emitter's order (translate/memory.rs:63-68, exec/block.rs:745-773) is the assumption.
+- `./x bench 865aa8648` refuses the whole comparison if a common benchmark's ELF changed since (bench.py:77-85); 5a's
+  report found the ELFs unchanged at bdc28e221, and 6a's and 6b's aren't checked yet. Fallback: `rank.py` reads both
+  files per benchmark.
+- A quiet machine: `./x bench-reference --all` makes 990 runs, 55 benchmarks on five simulators (sim's 6 runs and
+  each competitor's 3), with no other worktree's build, gate, or agent running; the runs wait for a time the human
+  sets. The laptop's CPU sat at 90 to 100 °C and 2.9 to 4.8 GHz over the held runs; the A/A check (`AA_LIMIT`,
+  reference.py:31) is the guard.
+- The study branch's line numbers follow 21a8d89a9; 6b moves `testing.rs` and the runners, so the branch is cut after
+  6b, and the report cites that tip.
+
+## Mechanisms added, each with what it replaces
+- The report and its four scripts: none. The study branch and its probe: none merged; backlog `B-profiling-mode` is
+  the lasting form.
+
+## What it deletes
+Nothing.
+
+## Questions for the human
+Each with the draft's recommendation.
+1. **What "quiet" is, and its check.** Recommended: the lead starts the run with nothing else of the repository's
+   running, on mains power, with the machine key of the held entries (core.py:191-206); `quiet.py` then reads the
+   figures `core.measure` records per run (core.py:103-167) and passes a run with at most 25 % of one CPU busy on
+   other CPUs, at most 5 % on the pinned cores' SMT siblings, and no "?"; a benchmark with a failing run is run again
+   with `--all --benchmark`. Why: the tool records these figures but refuses nothing (reference.py:12), and the held
+   runs' medians, 136 % and 13 %, show what a busy machine gives; the bounds are a report's, not a gate check.
+2. **Peak memory at the window's end.** Recommended: `core.measure` reads VmHWM at stop `2` in place of `1`, one
+   line, committed in this feature before the rerun. Why: at `1` sim's 3.3 to 4.3 MB miss the translations and the
+   marks touched in the window; core.py's hash keys every entry, which `--all` reruns anyway.
+3. **The split from the product, not from a branch.** Recommended: line tables on the unchanged product, as in [The
+   split](#the-split). Why: `#[inline(never)]` per part, the alternative, adds the calls it would measure, and
+   [FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md) ("A row moved in code the change didn't touch") shows how
+   inlining shifts a count.
+4. **How the study branch stays reproducible.** Recommended: the branch `memory-access-f7-study` kept unpushed and
+   unmerged until the fast path's features are built, its tip in the report; no patch committed, as workloads.md has
+   it. Why: the counts then rerun from a commit, and the lasting form is `B-profiling-mode`.
+5. **The ranking's form.** Recommended: the ideas ranked by the windows' sum against the baselines', with each
+   benchmark's estimate and its bound, and no recommended design. Why: the concept leaves the choice to the human,
+   and the 2 % target is per benchmark.

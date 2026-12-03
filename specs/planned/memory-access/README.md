@@ -73,6 +73,7 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
 - [bench-peripherals-competitors.md](bench-peripherals-competitors.md): feature 6a's design note, the bench
   peripherals on the competitors and `membench-registers`
 - [bench-peripherals.md](bench-peripherals.md): feature 6b's design note, the bench peripherals as targets in sim
+- [measurement.md](measurement.md): feature 7's design note, the measurement of the path
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
