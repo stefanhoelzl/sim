@@ -78,5 +78,7 @@ are equal, the helpers' addresses apart; the two code-in-RAM firmwares were not 
 cache and write no map. Diff read of feature 1: two text findings, fixed; of feature 2: the gate, no finding on the code.
 The mutation run had nothing to mutate: no mutant group holds the ISA crate.
 
-`./x gate` fails in `coverage .` alone: a `sim-vectors` test times out at 10 s at a load of 14; alone under coverage it
-takes about 6 s with and without feature 1.
+`./x gate` fails on c7076467c in `coverage .` alone: at a load of 8 to 21, two `sim-vectors` tests of 4 384 time out at
+10 s. Run one by one under coverage at a load of about 20, three times each, both pass, in 6.3 to 8.2 s; with their data
+added to the other 4 382 tests', every file of the tested crates is at 100 % regions by the gate's own verdict. A green
+run of the whole gate is open.
