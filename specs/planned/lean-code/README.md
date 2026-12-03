@@ -87,6 +87,13 @@ Feature 8 (every block aligned to 64 bytes): on a quiet machine, 10 rounds by ro
 small code: aha-mont64's L1-I misses x16 without a cycle loss). The layout no longer depends on earlier blocks' lengths;
 arena bytes +4.5 %, the model -15 % L1-I misses at every shift. Design read six findings; diff read two, fixed.
 
+The milestone as a whole ([spikes/combined/cycles.md](spikes/combined/cycles.md)): `profile` at 0b5051827 against
+`main` at a522d3f8f, 10 rounds by round on a quiet machine (load median 1.8): all 20 -10.49 % (95 % range -11.39 to
+-9.85; A/A +0.03 %), no benchmark slower; aha-mont64 -40.5 %, nsichneu -23.0 %, cubic -17.6 %, st -17.2 %, nettle-sha256
+-16.8 %, nbody -16.6 %, matmult-int -15.1 %; the least nettle-aes -4.6 %, ud -5.4 %. Against QEMU, from the stored
+reference's wall times scaled by these cycles: aha-mont64 0.88 to 1.48 times QEMU's speed, the geometric mean 2.29 to
+2.65; an estimate, not a `./x bench-reference` run.
+
 ## Decisions
 - One feature for the three prototypes of the profile (P1, P2, P4); the budget is looked at after it (the human,
   2026-12-01).
