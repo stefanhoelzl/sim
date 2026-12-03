@@ -1,20 +1,26 @@
 # Milestone: a leaner compiler
 
-Status: planning; the human agreed the scope (2026-12-03). It builds on [memory-access](../memory-access/README.md)'s
-branch, whose commits it needs on `main` first. The human decides each design note's public API and architecture choices.
+Status: building; the human agreed the scope, the targets, and both notes (2026-12-03). The milestone read ran after the
+notes, before any code; its findings are in. It is built on [memory-access](../memory-access/README.md)'s branch; it
+rebases onto that branch's tip before its gate and merges into `main` after it. The human decides each design note's
+public API and architecture choices.
 
 ## Goal
-The translator compiles a block with fewer host instructions, writing the same code. Compiling costs 49 988 526 host
-instructions over the 20 benchmarks (CoreMark and Embench) on 5de55440d: 4 752 blocks, 26 208 guest instructions, 10 519
-per block and 1 907 per guest instruction. On main d17d639ff, where every access has its inline path, compiling is
-53.1 M and 26 % of a cold run's wall time (a busy machine, so a rough figure).
+The translator compiles a block with fewer host instructions, writing the same code. On the base, 5de55440d, compiling
+costs 49 988 526 host instructions over the 20 benchmarks (CoreMark and Embench): 4 752 blocks, 26 208 guest
+instructions, 10 519 per block and 1 907 per guest instruction.
 
 Done when:
-- features 1 and 2 are built, each with the compile instructions of all 20 benchmarks below its base's, and the two
-  together at or below 43.6 M, the prototype's 43.07 M plus 1 %;
-- every block's code is byte for byte its base's, the addresses of the helpers and the exit stub apart;
-- `bench/numbers.toml` is current, with no window of it higher, and `generated`, `forwardings`, and `estimate` equal;
+- the compile instructions of the 20 benchmarks are at least 12 % below the base's, measured anew on the commit the
+  milestone is rebased onto, with both sides built by the same compiler: feature 1 at least 5 % of the base, feature 2
+  at least 7 % more; and none of the 20 is above its base (the human, 2026-12-03);
+- every block's code in [the runs compared](#the-measurement) is byte for byte its base's, host addresses apart;
+- `bench/numbers.toml` is current, with `generated`, `forwardings`, and `estimate` equal to the base's file and no
+  window more than 0.1 % above it;
 - `./x gate` passes on the tip.
+
+Compile instructions decide; the share of compiling in a cold run's wall time is measured once on a quiet machine before
+the merge, for information (the human, 2026-12-03).
 
 Out of scope, since each changes what memory-access changes (the human, 2026-12-03):
 - stubs for the exits, in `Layout`, `Context`, and the engine's stubs: -3.7 % of the compile instructions and -26 % of
@@ -26,29 +32,39 @@ Out of scope, since each changes what memory-access changes (the human, 2026-12-
 ## Features
 | # | Feature | Status |
 |---|---|---|
-| 1 | [The places of the flags as bytes](flag-places.md) | note agreed, the design read open |
-| 2 | [Leaner block formation](block-formation.md) | note agreed, the design read open |
+| 1 | [The places of the flags as bytes](flag-places.md) | design read done; building |
+| 2 | [Leaner block formation](block-formation.md), built beside feature 1, squashed and measured after it | design read done; building |
 
 ## The measurement
-The compile instructions are callgrind's in `Translator::block` and what it calls, summed over the 20 benchmarks, with
-the profile example built in the release profile; nothing counts them in the gate. Per benchmark, in a directory of its
-own:
+The compile instructions are callgrind's in `Translator::block` and what it calls: the cache's lookup, the translation,
+`finish`, and the placement, but not a stop's blocks. The sum is of the `totals:` lines over the 20 benchmarks, with the
+profile example built in the release profile (`./x cargo build --release -p sim-model-cortex-m --example profile
+--features testing`, with line tables) on the ELFs of `uv run --no-project tools/bench/build.py`. Both sides must compile
+the same 4 752 blocks. Per benchmark, in a directory of its own:
 
 ```text
 valgrind -q --tool=callgrind --smc-check=all --collect-atstart=no \
   --toggle-collect='*Translator<*>>::block' --callgrind-out-file=block.out profile <ELF> map
 ```
 
-The sum is of the `totals:` lines. The code compares through the `block` lines of the maps: the pc and the bytes, with
-the 8 bytes after `48 b8` and `48 b9` (the `mov` of a host address) masked.
+The code compares through the `block` lines of the maps, each block's pc and bytes, over the 55 benchmarks of
+`bench/numbers.toml` (the bench machine's through `bench-machine-profile`) and the test firmware of code in RAM, where a
+runner writes its map. Only the operand of a `mov` whose value is that build's exit stub or an access helper is masked,
+at the same offsets on both sides.
 
 | On 5de55440d, cumulative | Compile instructions | Against the base |
 |---|---:|---:|
 | the base | 49 988 526 | |
 | feature 1's prototype | 47 068 711 | -5.8 % |
-| feature 2's prototype | 43 065 780 | -13.8 % |
+| feature 2's prototype, its fast path in `plan` | 43 065 780 | -13.8 % |
+| feature 2 without `emitter.rs`, its fast path in `instance_verdict` | 45 133 013 | -9.7 % |
 
-All 4 752 blocks compared equal with both prototypes, and a third change below, and the tests of `sim-isa-armv8m`
-passed. The gate, clippy, and the other crates' tests did not run on them, and no wall time was measured.
+All 4 752 blocks compared equal in the second and the third prototype, the second with a further change: the costs as
+`u32` in a table and one pass for a block's max, which saved 0.1 % and is not built. The tests of `sim-isa-armv8m`
+passed on both. The gate, clippy, and the other crates' tests did not run, and the prototypes are no commits.
 
-A third change, the costs as `u32` in a table and one pass for a block's max, saved 0.1 % and is not built.
+## Where it meets memory-access
+Feature 1 stays in `translate/flags.rs`. Feature 2 changes `Emitter::instruction`, which holds the code test after a
+store, and `translate/tests.rs`; trial merges of both into memory-access and its studies (860e32ee7, 2055577b7) are
+clean and compile. A conflict there is a few lines; `bench/numbers.toml` conflicts whenever both write it, and the one
+that lands second writes it anew.
