@@ -1,0 +1,359 @@
+# The numbers of `./x bench` (specs/planned/vectors-and-speed/bench-tools.md), written by `./x bench --write`:
+# per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust,
+# the failed store forwardings and the state's loads and stores of the generated code, and the estimated
+# cycles. The gate's speed check compares them with the tree's.
+format = 1
+cycles_per_instruction = 0.259
+cycles_per_forwarding = 11
+
+[tools]
+rustc = "rustc 1.99.0 (b940084d7 2026-09-28)"
+cpu = "AMD Ryzen 7 7840U w/ Radeon  780M Graphics"
+libc = "glibc 2.39"
+valgrind = "valgrind-3.22.0"
+objdump = "GNU objdump (GNU Binutils for Ubuntu) 2.42"
+counting = "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45"
+
+[elfs]
+"coremark" = "6769d75f56e1846e958b1dd4275b0b7c7d1400ee44d94623dc580f8c5a8a01af"
+"embench-aha-mont64" = "1380daf6e56d0ddd267fddd4e5cc91de84965a0f631ea8a0c2b88379dbd46792"
+"embench-crc32" = "b4940cbe1273528e318240998f735e4a6539ce6a10a02de7a80590ff7e5dd4ad"
+"embench-cubic" = "8d34a2b895d22209d1b2e23bc3ccd01a186d1f9bca8fd0cca16ebd2a499b033f"
+"embench-edn" = "dc5f9d9213af36d5946eda703c429f5bba9e4d81eec435345842560fca7caf81"
+"embench-huffbench" = "70053e33b0b2dab0d9a77f1e644a76d049b3900d5c90f98c0eaf0de69b8ce033"
+"embench-matmult-int" = "79b7e05a8f6d7cd6e66b7682af224a86827d1deb4b9f7725a36387fbe44dd1d0"
+"embench-minver" = "4c19be75374fc6a789c7972cfb92787711a31cdefc081b1a9a27227028da7fe4"
+"embench-nbody" = "fb018ed4477b096cc248465abd06e84b91b000375e00496afd9527c17bc28151"
+"embench-nettle-aes" = "502b75688b80baeff6a8f5191b1ccf90e41f683bfdca328ad74ca7c3a6f5e105"
+"embench-nettle-sha256" = "9c421f95f418ea8e8224acbc3d968d790722f194c238c3175bc8f62d7906118b"
+"embench-nsichneu" = "3ff859657b46aef8b917e6d93590ea3a10e163ce757e2ea4f2c825efbe326752"
+"embench-picojpeg" = "84d6ad2af8e3f9d1fb9405b55b726987be62f5578d3a06ac8b91737dc21bd81c"
+"embench-qrduino" = "a54879be4c24382c812fcddf53823c1ea803cc1bc5cca9f7a7efcdfbe018a255"
+"embench-sglib-combined" = "3fd0231a60b1f95501faa2512fb023cfa63fd4f9d6103377a9b181d86bf66a0a"
+"embench-slre" = "cf8230ebc15fd4f4bb8b64f2951e2c29d42f4cc1501e2c5612fa707de03d8643"
+"embench-st" = "c14e980e438e32d839a75139a7c6dff40427dbb273481a1677a19d91276162c7"
+"embench-statemate" = "6c71185798194d3ef16df01e939dd1ce761fb7c945810a5fc6e6d036b3dd1832"
+"embench-ud" = "fcffd13daa02f65deaaa6db71a87f50ad761be004a8f1707e012951f3f8339ef"
+"embench-wikisort" = "2b1a39eee50150d5922b51c876aaf221440bb9d94fd766d8039826c619df9af4"
+"membench-system-queue" = "76fb074dd118cce62d172f36d0fc6dae3dd1714adefc75df8d0a419ff29434d3"
+"membench-system-stream" = "8637a7268d0398f7639387eb51989bc0a2579efc8b6468821a7b345a45f1df95"
+"membench-system-lists" = "eab6b23d633e99b74847426f71e9f1f215b13ec951d613f9376f364906e0a315"
+"membench-system-alloc" = "d0a423d1802ff0d255599fa410338352d7ccac62b8ca3d500cdcc842dfd1bedb"
+"membench-system-packets" = "7f406cd2b77df7e2cc9eea9768b6ac5fdc03ba2e7577fe5b36a09b11b6f76815"
+"membench-system-calls" = "b681af54bfb9f09b8cab4145a82169dcc9e4ed50ff74e39f9faf768f66f04b22"
+"membench-system-copies" = "f5bb33dc32761f6fa515fceeafce1fe225bab87c3fdb47916237a0a463df6fd5"
+"membench-system-interpreter" = "56708aa68d8b4b2af5060929f93c899c81619dc1681cd832b0ac5811a06a32f4"
+"membench-arrays-dot" = "c3847356645c767aff275df8e22df2c7b95e2a2e5782503a6482412012dd53c0"
+"membench-arrays-biquad" = "32bde8eb9db071293b2c52a2853aede9440665c8298c821be694ec1a78f813f1"
+"membench-arrays-fft" = "085ab65d8a9b0e4a4c4069a2900ac89b22b2844342373e53740f98b78a0fa0ee"
+"membench-arrays-strided" = "be03ab8ac0967c19c797e0e4bceb9ae1f0e58041474c1d667e58db22074cacc8"
+"membench-arrays-cipher" = "510578d63ba1314e6ed4919e4ca77ab579364f419e58bc3694ce6821973e296d"
+"membench-arrays-hash" = "93e5d8c1656bc222959705a2d6fc137e2ca82449f47ea7f373f5a4fe099be757"
+"membench-arrays-bignum" = "5dbd067c2457bd047b85ce5142d0da78bcb709cd7258bfaeb26c07d3e922665c"
+"membench-arrays-pixels" = "534e55428d0975c3011bd5e250290182b7e90b5489b94caa8f6d14f19933fa2d"
+"membench-system" = "3e4245e71de8863fbda91442063f4e1c88e089b8a5be30a502384020a455d4cd"
+"membench-arrays" = "7e836b8048de09adcf9e295472fd9e20b25434b589ba1fe38c0d4a90f1e9ee43"
+
+[benchmarks."coremark"]
+generated = 14407989
+rust = 2874227
+forwardings = 0
+loads = 1218794
+stores = 2349363
+estimate = 3731669
+
+[benchmarks."embench-aha-mont64"]
+generated = 10850048
+rust = 44846
+forwardings = 0
+loads = 848167
+stores = 2197950
+estimate = 2810162
+
+[benchmarks."embench-crc32"]
+generated = 16372925
+rust = 21914
+forwardings = 0
+loads = 1045175
+stores = 1567936
+estimate = 4240588
+
+[benchmarks."embench-cubic"]
+generated = 17601496
+rust = 36818
+forwardings = 0
+loads = 1180502
+stores = 2418903
+estimate = 4558787
+
+[benchmarks."embench-edn"]
+generated = 17932341
+rust = 38257
+forwardings = 0
+loads = 2084026
+stores = 2181730
+estimate = 4644476
+
+[benchmarks."embench-huffbench"]
+generated = 12493108
+rust = 37337
+forwardings = 0
+loads = 1042670
+stores = 2421711
+estimate = 3235715
+
+[benchmarks."embench-matmult-int"]
+generated = 19133748
+rust = 39161
+forwardings = 0
+loads = 2358525
+stores = 2268932
+estimate = 4955641
+
+[benchmarks."embench-minver"]
+generated = 15760696
+rust = 40101
+forwardings = 0
+loads = 1464122
+stores = 2533051
+estimate = 4082020
+
+[benchmarks."embench-nbody"]
+generated = 11155251
+rust = 18105
+forwardings = 0
+loads = 728318
+stores = 1677759
+estimate = 2889210
+
+[benchmarks."embench-nettle-aes"]
+generated = 15606044
+rust = 43574
+forwardings = 0
+loads = 1842467
+stores = 1803550
+estimate = 4041965
+
+[benchmarks."embench-nettle-sha256"]
+generated = 11386007
+rust = 38367
+forwardings = 0
+loads = 1438318
+stores = 1208899
+estimate = 2948976
+
+[benchmarks."embench-nsichneu"]
+generated = 15993430
+rust = 45099
+forwardings = 0
+loads = 1231017
+stores = 3077529
+estimate = 4142298
+
+[benchmarks."embench-picojpeg"]
+generated = 16814126
+rust = 43016
+forwardings = 0
+loads = 1922856
+stores = 1932964
+estimate = 4354859
+
+[benchmarks."embench-qrduino"]
+generated = 13621278
+rust = 41667
+forwardings = 0
+loads = 1369061
+stores = 2160812
+estimate = 3527911
+
+[benchmarks."embench-sglib-combined"]
+generated = 14566309
+rust = 27127
+forwardings = 0
+loads = 1439276
+stores = 2123790
+estimate = 3772674
+
+[benchmarks."embench-slre"]
+generated = 14322941
+rust = 23583
+forwardings = 0
+loads = 1270416
+stores = 2370640
+estimate = 3709642
+
+[benchmarks."embench-st"]
+generated = 14517888
+rust = 53362
+forwardings = 0
+loads = 1068476
+stores = 2134801
+estimate = 3760133
+
+[benchmarks."embench-statemate"]
+generated = 9885040
+rust = 39222
+forwardings = 0
+loads = 1107709
+stores = 805264
+estimate = 2560225
+
+[benchmarks."embench-ud"]
+generated = 15163125
+rust = 33677
+forwardings = 0
+loads = 1786935
+stores = 2212594
+estimate = 3927249
+
+[benchmarks."embench-wikisort"]
+generated = 10599110
+rust = 30875
+forwardings = 0
+loads = 942780
+stores = 1111700
+estimate = 2745169
+
+[benchmarks."membench-system-queue"]
+generated = 13508585
+rust = 644846
+forwardings = 0
+loads = 1383181
+stores = 1959150
+estimate = 3498724
+
+[benchmarks."membench-system-stream"]
+generated = 13634266
+rust = 1488594
+forwardings = 0
+loads = 1288750
+stores = 2357620
+estimate = 3531275
+
+[benchmarks."membench-system-lists"]
+generated = 15089971
+rust = 1055880
+forwardings = 0
+loads = 1365101
+stores = 2107842
+estimate = 3908302
+
+[benchmarks."membench-system-alloc"]
+generated = 14082623
+rust = 1230408
+forwardings = 0
+loads = 1451451
+stores = 2178890
+estimate = 3647399
+
+[benchmarks."membench-system-packets"]
+generated = 14021723
+rust = 2942703
+forwardings = 0
+loads = 1516843
+stores = 2246383
+estimate = 3631626
+
+[benchmarks."membench-system-calls"]
+generated = 18719630
+rust = 1153128
+forwardings = 0
+loads = 1588591
+stores = 1268061
+estimate = 4848384
+
+[benchmarks."membench-system-copies"]
+generated = 13188403
+rust = 815486
+forwardings = 0
+loads = 1634669
+stores = 1575022
+estimate = 3415796
+
+[benchmarks."membench-system-interpreter"]
+generated = 15041897
+rust = 1737167
+forwardings = 0
+loads = 779321
+stores = 2596622
+estimate = 3895851
+
+[benchmarks."membench-arrays-dot"]
+generated = 15732269
+rust = 1545845
+forwardings = 0
+loads = 1377249
+stores = 2611447
+estimate = 4074658
+
+[benchmarks."membench-arrays-biquad"]
+generated = 12864917
+rust = 618160
+forwardings = 0
+loads = 1105381
+stores = 2486193
+estimate = 3332014
+
+[benchmarks."membench-arrays-fft"]
+generated = 16447169
+rust = 943217
+forwardings = 0
+loads = 2021314
+stores = 1824504
+estimate = 4259817
+
+[benchmarks."membench-arrays-strided"]
+generated = 13496520
+rust = 875171
+forwardings = 0
+loads = 1246737
+stores = 2709115
+estimate = 3495599
+
+[benchmarks."membench-arrays-cipher"]
+generated = 15062339
+rust = 2944495
+forwardings = 0
+loads = 1667436
+stores = 1617472
+estimate = 3901146
+
+[benchmarks."membench-arrays-hash"]
+generated = 11234172
+rust = 876927
+forwardings = 0
+loads = 1380497
+stores = 1331147
+estimate = 2909651
+
+[benchmarks."membench-arrays-bignum"]
+generated = 15201650
+rust = 476985
+forwardings = 0
+loads = 1489201
+stores = 1245537
+estimate = 3937227
+
+[benchmarks."membench-arrays-pixels"]
+generated = 12947576
+rust = 950938
+forwardings = 0
+loads = 1418737
+stores = 1649035
+estimate = 3353422
+
+[benchmarks."membench-system"]
+generated = 54664670
+rust = 10732908
+forwardings = 0
+loads = 5249553
+stores = 7107770
+estimate = 14158150
+
+[benchmarks."membench-arrays"]
+generated = 252488905
+rust = 8860584
+forwardings = 0
+loads = 23620089
+stores = 42697063
+estimate = 65394626

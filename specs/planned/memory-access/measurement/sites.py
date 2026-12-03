@@ -59,14 +59,15 @@ def parse(text):
         elif word == "target":
             names = ("piece_reads", "piece_writes", "aligned_reads", "aligned_writes", "unaligned", "unaligned_pieces",
                      "flagged_writes", "marked_writes", "changed", "page_1k_writes", "page_4k_writes",
-                     "aligned_writes_page_1k", "aligned_writes_page_4k")
+                     "aligned_writes_page_1k", "aligned_writes_page_4k", "unaligned_writes", "unaligned_pages_1k",
+                     "unaligned_pages_4k", "unaligned_targets", "unaligned_flagged", "unaligned_words")
             out["targets"][int(rest[0])] = dict(zip(names, map(int, rest[3:])))
         elif word == "site":
             names = ("accesses", "reads", "writes", "switches", "unaligned", "refused", "flagged_writes", "served")
             target = None if rest[1] == "-" else int(rest[1])
             out["sites"].append({"site": int(rest[0], 16), "target": target, **dict(zip(names, map(int, rest[2:])))})
         elif word == "offset":
-            out["offsets"][(int(rest[0]), int(rest[1], 16))] = (int(rest[2]), int(rest[3]))
+            out["offsets"][(int(rest[0]), int(rest[1], 16))] = (int(rest[2]), int(rest[3]), int(rest[4]))
     return out
 
 
@@ -85,9 +86,9 @@ def summary(c):
                                "unaligned": get(i, "unaligned"), "unaligned_pieces": get(i, "unaligned_pieces")}
                   for i in TARGETS if i in t}
     registers = {}
-    for (index, offset), (reads, writes) in sorted(c["offsets"].items()):
+    for (index, offset), (reads, writes, again) in sorted(c["offsets"].items()):
         block, name, read_class, write_class = register(offset)
-        registers[f"{block}.{name}"] = {"offset": offset, "reads": reads, "writes": writes,
+        registers[f"{block}.{name}"] = {"offset": offset, "reads": reads, "writes": writes, "again": again,
                                         "read_class": read_class, "write_class": write_class}
     served_grants = sum(r["served"] for r in c["sites"] if r["target"] in (FLASH, RAM))
 
@@ -116,6 +117,8 @@ def summary(c):
                  "page_4k_writes": sum(get(i, "page_4k_writes") for i in t)},
         "served": {"grants": served_grants, "pages_1k": page("1k"), "pages_4k": page("4k"),
                    "registers": page("1k") + storage, "events": page("1k") + bench_writes},
+        "unaligned_by": {name: sum(get(i, f"unaligned_{name}") for i in t)
+                         for name in ("writes", "pages_1k", "pages_4k", "targets", "flagged", "words")},
         "served_bench": {"registers": storage, "events": bench_writes},
         "served_by_target": {
             "grants_flash": sum(r["served"] for r in c["sites"] if r["target"] == FLASH),

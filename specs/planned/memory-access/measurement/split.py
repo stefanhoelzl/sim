@@ -50,6 +50,7 @@ RANGES = [
 ]
 POINTER_CALL = ("crates/sim/src/memory.rs", (616, 625))  # Described's calls of the target's functions
 HELPER = "sim_engine::native::helper::<"  # an instance per form of an access
+SPLIT = ("sim_engine::native::split::<", "sim_isa_armv8m::memory_map::unaligned")  # the split accesses' cold functions
 PAGE = 0x1000
 
 
@@ -203,9 +204,9 @@ def generated_parts(code, count, fields, helpers):
                     part[code[j][0]] = "call"
                     j -= 1
         elif re.match(r"(lea eax,\[\w+(\+riz\*1)?[+-]0x[0-9a-f]+\]|mov eax,0x[0-9a-f]+)$", code[j][1]) and \
-                any(t.startswith("lea rsp,[rsp-0x40]") or t.startswith("mov DWORD PTR [rsp")
-                    for _, t in code[max(0, j - 12):j]):
-            part[code[j][0]] = "stage"  # a load of several words: the word's address
+                (code[j - 1][1] == "lea rsp,[rsp-0x40]" or code[j - 2][1].startswith("jb ") and
+                 re.match(r"mov DWORD PTR \[rsp(\+0x[0-9a-f]+)?\],eax$", code[j - 1][1])):
+            part[code[j][0]] = "stage"  # a load of several words: the word's address, after the stage or the last word
             j -= 1
         if code[j][1] == "lea rsp,[rsp-0x40]":
             part[code[j][0]] = "stage"
@@ -245,7 +246,8 @@ def generated_parts(code, count, fields, helpers):
 
 
 def today(code, count, fields):
-    """Today's inline path (translate/memory.rs:95-200 at 865aa8648) of the generated code CODE: per access site, the
+    """Today's inline path (translate/memory.rs:95-200 at 865aa8648, :62-200 at d17d639ff, whose context is at rsp and
+    not r15) of the generated code CODE: per access site, the
     region check `lea ecx, [rax - base]`, `cmp`, `ja`, and on the inline path the region's base load and the access;
     before it the alignment test, a store's operand moves, and the flag stores. {"checks": the region checks'
     executions, "inline": the accesses' executions, "instructions": the inline path's instructions executed on
@@ -259,7 +261,8 @@ def today(code, count, fields):
         if not re.match(r"lea ecx,\[rax-0x[0-9a-f]+\]$", text) or not code[k + 1][1].startswith("cmp ecx,") or \
                 not code[k + 2][1].startswith("ja "):
             continue
-        if not (code[k + 3][1].startswith(("mov rdx,QWORD PTR [r15+", "mov rax,QWORD PTR [r15+")) and
+        if not (code[k + 3][1].startswith(("mov rdx,QWORD PTR [r15+", "mov rax,QWORD PTR [r15+",
+                                           "mov rdx,QWORD PTR [rsp", "mov rax,QWORD PTR [rsp")) and
                 access.match(code[k + 4][1])):
             sys.exit(f"split: today's site at {address:#x} has no base load and access: {code[k + 3][1]}")
         n = count.get(address, 0)
@@ -419,7 +422,11 @@ def rust_parts(own, edges, runner):
                 unexplained[f"{f[1]} {chain_of.get(address, [('?', 0)])[0]}"] += n
             else:
                 sums[part] += n
-    return sums, unattributed, inclusive, dict(roots), sorted(f[1] for f in tree), unexplained
+    # Per function of the tree its entries (its first instruction's count) and its own instructions; and what the split
+    # accesses run below the helper, the core's cold alignment and the cold path of the pieces.
+    functions = {f[1]: [own[f][min(own[f])], sum(own[f].values())] for f in tree if own[f]}
+    cold = sum(cost for caller, _, callee, cost in edges if caller in helpers and callee[1].startswith(SPLIT))
+    return sums, unattributed, inclusive, dict(roots), sorted(f[1] for f in tree), unexplained, functions, cold
 
 
 def main(argv):
@@ -447,7 +454,7 @@ def main(argv):
     starts = [start for start, _ in symbols(a.runner, HELPER)]
     base = load_base(code, starts)
     gen, sites = generated_parts(code, count, fields, {base + start for start in starts})
-    rust, unattributed, inclusive, roots, tree, unexplained = rust_parts(own, edges, a.runner)
+    rust, unattributed, inclusive, roots, tree, unexplained, functions, cold = rust_parts(own, edges, a.runner)
     accesses = sum(n for _, n in sites)
     parts = {p: gen[p] + rust[p] for p in PARTS}
     access_cost = sum(parts.values()) + unattributed
@@ -457,7 +464,7 @@ def main(argv):
         "generated_parts": gen, "rust_parts": rust, "parts": parts, "unattributed": unattributed,
         "helper_inclusive": inclusive, "access_cost": access_cost,
         "outside": total - access_cost, "target_roots": roots, "tree": tree,
-        "unexplained": dict(unexplained.most_common(20)), "helper_base": base,
+        "unexplained": dict(unexplained.most_common(20)), "helper_base": base, "functions": functions, "split_inclusive": cold,
     }
     (a.run / "split.json").write_text(json.dumps(result, indent=1) + "\n")
     share = 100 * unattributed / access_cost if access_cost else 0
