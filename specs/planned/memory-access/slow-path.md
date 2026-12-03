@@ -1,6 +1,7 @@
 # Feature 8: a cheaper slow path
 
-Status: draft, for the human; waits for memory-access's rebase onto main after the fast-tests milestone merges.
+Status: agreed by the human (2026-12-03), its two decisions taken; the design read waits for memory-access's rebase
+onto main after the fast-tests milestone merges.
 Milestone: [memory-access](README.md). It builds on feature 4's helper ([helper.md](helper.md)) and feature 5b's marks
 ([code-in-ram.md](code-in-ram.md)), takes its steps from the profile of feature 7's tip, and reuses feature 7's split
 ([measurement-report.md](measurement-report.md#per-access)). The code it cites is `memory-access-rebased`
@@ -42,7 +43,7 @@ study's prototypes (fat LTO, on 9a50f5f8f), each prototype's window delta divide
 | 2 | `Translator.out` as `Option<Box<BlockOut>>`, so no run moves the 408-byte `BlockOut` (sim-engine lib.rs:214, :324-328, :748-751) | 205 a window | In the profile, the copy made the window vary with the run directory, through glibc's `memcpy` and its alignment. Allocation: the box is made at the first run, as the `BlockOut` is today |
 | 3 | `lto = "fat"` in a `[profile.release]` of Cargo.toml, which has none today | 50.7 / 54.7 / 58.7 / 49.4 | No code. `props` keeps `lto = false` (Cargo.toml:129-135). The windows from two run directories are equal (measured) |
 | 4 | P1: `Ram` and `Flash` load and store by width through fixed arrays, without the `memcpy` of variable length (memory.rs:322-339, :381-393) | 35.4 / 35.1 / 43.2 / 2.5 | The bus fault past the bytes and the little-endian value: the models' tests. `even-ends` stays: `Pieces::split` is unchanged |
-| 5 | P2: an aligned access as one piece. The helper tests natural alignment and calls `Soc::read_piece` or `::write_piece`, which route and access one piece; `Soc::read` and `::write` loop over them | 40.2 / 43.1 / 29.9 / 37.6 | Instants: the helper computes the instant before either path. Faults: a route miss or a `BusFault` is `FaultKind::Bus` at the access's address, as today. Device memory: an aligned access there is one piece today too (memory_map.rs:29). Marks and `CodeKey`: `write_piece` keeps the marks' test and `write_marked` (memory.rs:924-929, :938-954), and the helper the key compare (native.rs:434-438) |
+| 5 | P2: an access the core makes one piece takes the one-piece path. `Translate::align` returns an enum, one piece or the pieces of a split ([Decisions](#decisions), 1); the helper matches it and calls `Soc::read_piece` or `::write_piece`, which route and access one piece; `Soc::read` and `::write` loop over them. The step first measures the enum's cost against the prototype's engine-side test | 40.2 / 43.1 / 29.9 / 37.6 (the prototype's; the enum's is measured) | The core decides every access, as today: the engine tests no alignment. Instants: the helper computes the instant before either path. Faults: a route miss or a `BusFault` is `FaultKind::Bus` at the access's address, as today. Device memory: an aligned access there is one piece today too (memory_map.rs:29). Marks and `CodeKey`: `write_piece` keeps the marks' test and `write_marked` (memory.rs:924-929, :938-954), and the helper the key compare (native.rs:434-438) |
 | 6 | P3b: a route table of 256 entries on the address's top byte, naming the one window that meets those 16 MB, none, or several; for several, the bisection decides (memory.rs:956-964) | 16.6 / 15.7 / 16.7 / 25.8 | `description-sorted` and `route-index` ([models.md](models.md#invariants-not-enforced-by-types)): `Soc::new` builds the table from its windows, a `[u8; 256]` in the `Soc`, no allocation; no window changes after it. A test compares the table's route with the bisection's at every window's ends and every 16 MB boundary of each description |
 | 7 | P4: one helper per width, direction, and alignment, 12 instances of `helper::<I, W, WRITE, NATURAL>`; `Layout.access` the table of their addresses, the call site's `mov rax` picking by kind; the access word keeps the constant alone | 18.6 / 18.3 / 13.8 / 17.9 | The call site's instructions stay, so `generated` and `cold-paths-bounded` hold. The kind lives in the helper, not also in the word: one source per fact |
 | 8 | P7: the unaligned path and the fault's result `#[cold]` and `#[inline(never)]` in `native.rs`, so the aligned helper saves fewer registers | 12.3 / 2.7 / 10.6 / 16.8 | Piece order and the Device stop: the cold path is today's, `I::align`, then `Soc::read` or `::write`. Faults: `SLOW_FAULT` with the fault in the context, as today. The cold path takes the helper's `&mut Soc` and context, with no dereference of its own |
@@ -126,8 +127,8 @@ fast path's: CoreMark's 96 M is still 5.4 times today's translator's 17.8 M ([he
   site it doesn't know.
 
 ## Mechanisms added, each with what it replaces
-- `Soc::read_piece` and `::write_piece`: the loop over the pieces for an aligned access; `Soc::read` and `::write` keep
-  the loop for an unaligned one, over the same functions.
+- `Soc::read_piece` and `::write_piece`, and `Translate::align`'s one-piece variant: the loop over the pieces for an
+  access the core makes one piece; `Soc::read` and `::write` keep the loop for a split one, over the same functions.
 - The route table: the bisection on every access, which stays for 16 MB that several windows share.
 - 12 helper instances and `Layout.access`'s table: one helper that decodes width, direction, and alignment from the word.
 - The cold unaligned path and fault: the same code inline in `helper`.
@@ -137,18 +138,14 @@ The `memcpy` of variable length in `load` and `Ram::write`; the access word's bi
 replaces; the single helper's address, `helper_address`.
 
 ## Decisions
-Open, for the human; each with the draft's recommendation.
-1. **Where an aligned access becomes one piece (step 5).** P2 moves the first arm of `Armv8m::align`, an aligned access
-   as `Pieces::split`'s one piece (memory_map.rs:29), into the engine's helper, which then skips `I::align`, `Pieces`,
-   and the loops over the pieces. Options: (A) `Translate::align` stays total, and its doc requires that a naturally
-   aligned access give the one piece of `Pieces::split`: an invariant `aligned-one-piece` at that doc, checked by
-   `Armv8m::align`'s aligned cases (sim-isa-armv8m tests/unit/align.rs); (B) the engine calls `align` only for a
-   misaligned access, and `Armv8m::align` loses its first arm, its doctest and aligned tests changed; (C) `align`
-   returns an enum with a one-piece variant, which the helper matches, so the core still decides, at the cost of the
-   call, unmeasured. Recommended: A. Why: in Armv8-M and in RISC-V, the ISAs the framework plans for, an aligned access
-   is one piece that no alignment refuses; the core keeps the alignment of a misaligned access
-   ([feature 4, Decision 1](helper.md#decisions)); A changes no test and costs the one test of the address the
-   prototype measured. All three are crate interface changes, none public API.
-2. **Other authors' tests.** Recommended: as in features 3 to 5, the author drafts the changed expectations,
-   uncommitted; the lead commits them, and the diff read checks that no other assertion changed. Why: step 7 changes the
-   access word and `Layout.access`, which feature 4's tests and every test `Layout` name.
+The human's, 2026-12-03:
+1. **Where an access becomes one piece (step 5): the core decides.** `Translate::align` returns an enum, one piece or
+   the pieces of a split (option C of the draft), and the helper matches it; the engine tests no alignment, since the
+   alignment rule is the ISA's ([feature 4, Decision 1](helper.md#decisions)). The helper is generic over the ISA and
+   the release build has fat LTO, so the core's test of the aligned case inlines into it. Step 5 first measures the
+   enum's cost against the prototype's engine-side test; if it is more than a few instructions per access dearer, the
+   engine-side test (the draft's option A, an invariant `aligned-one-piece` at `Translate::align`'s doc) goes back to
+   the human, as it puts the ISA's knowledge into the engine. A crate interface change, no public API.
+2. **Other authors' tests:** as in features 3 to 5, the author drafts the changed expectations, uncommitted; the lead
+   commits them, and the diff read checks that no other assertion changed. Step 7 changes the access word and
+   `Layout.access`, which feature 4's tests and every test `Layout` name.
