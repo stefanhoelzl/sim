@@ -21,4 +21,5 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [process-tooling/](process-tooling/): the feature plans and measurements of the process and tooling milestone
 - [lean-code/](lean-code/README.md): leaner generated code, from the profile against QEMU, done
 - [lean/](lean/proposal.md): the lean process and tooling that replaced it
+- [lean-compiler/](lean-compiler/README.md): fewer host instructions to compile a block, in planning
 - [bench-prediction/](bench-prediction/README.md): sim's wall time predicted from the estimate, done
