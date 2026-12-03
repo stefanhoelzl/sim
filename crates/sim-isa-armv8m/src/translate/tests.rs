@@ -924,7 +924,10 @@ fn a_load_from_the_stack_computes_its_address_in_eax() {
 #[test]
 fn each_emitter_writes_memory_where_its_effects_say() {
     let mut writers = 0;
-    for (name, instance) in instances() {
+    let all = encodings(1).flat_map(|(encoding, decoded)| {
+        decoded.map(move |(w, instance)| (format!("{encoding} {w:#010x}"), instance))
+    });
+    for (name, instance) in all {
         let (said, did) = (instance.effects(), emitted(&instance, Flags::ALL));
         assert_eq!(
             did.writes_memory, said.writes_memory,
