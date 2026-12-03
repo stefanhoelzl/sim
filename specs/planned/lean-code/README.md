@@ -1,6 +1,6 @@
 # Milestone: lean generated code
 
-Status: started by the human (2026-12-01); features 1 and 2 done, features 1 to 4 and 6 done; features 1 to 8 done (7 a spike). On
+Status: started by the human (2026-12-01); features 1 and 2 done, features 1 to 4 and 6 done; features 1 to 9 done (2 and 7 spikes); waits for the human's merge decision. On
 [vectors-and-speed](../vectors-and-speed/README.md), at a0f637b6e of its branch. The human decides each design note's
 public API and architecture choices.
 
@@ -33,7 +33,7 @@ that path).
 | 6 | [The carry kept across a clobbering scope](flags-in-registers.md), measured first; before feature 4, whose aha-mont64 +6.2 % it causes | done |
 | 7 | [Block placement, a spike first](placement-spike.md): variants in the deterministic cache model on all 20 benchmarks (a block aligned to the next 64-byte line only where that saves a line; the cold paths in an area of their own; both), only a variant with no benchmark worse than its A/A goes on to cycles ([the cause](spikes/nsichneu/README.md)) | done (spike, [report](spikes/placement.md)) |
 | 8 | [Blocks aligned to 64 bytes](block-alignment.md), the placement spike's variant 2 | done |
-| 9 | The mutation run's test timeout from the group's own tests: cargo-mutants' baseline runs only the mutated packages' tests (`sim`'s 85, 0.08 s, so a 20 s timeout), while each mutant runs the group's test packages (662 tests, about 15 s); `./x mutants` measures one run of the group's test packages as its mutants run them and passes a timeout from it; then the `sim` group again | in progress |
+| 9 | The mutation run's test timeout from the group's own tests: cargo-mutants' baseline runs only the mutated packages' tests (`sim`'s 85, 0.08 s, so a 20 s timeout), while each mutant runs the group's test packages (662 tests, about 15 s); `./x mutants` measures one run of the group's test packages as its mutants run them and passes a timeout from it; then the `sim` group again | done |
 
 ## Measured
 Feature 1 (63156ae23): cycles over all 20 benchmarks -7.74 % (A/A +0.04 %), host instructions -2.78 %; aha-mont64 -38.3 %,
@@ -95,12 +95,12 @@ The milestone as a whole ([spikes/combined/cycles.md](spikes/combined/cycles.md)
 reference's wall times scaled by these cycles: aha-mont64 0.88 to 1.48 times QEMU's speed, the geometric mean 2.29 to
 2.65; an estimate, not a `./x bench-reference` run.
 
-Mutation run, `./x mutants --base a522d3f8f` (2026-12-03, 6 min): `sim` 91 caught, 1 missed, 14 timeout, 19 unviable; the
-missed one (enc.rs:312, `|` for `^` in `mov_imm`) and the 14 timeouts (`|` for `^` in `Insn::rex`, `Insn::write`,
-`address`) are equivalent: each OR joins disjoint bit fields. The timeouts aren't hangs: the run's 20 s test timeout
-comes from a baseline of `sim`'s 85 tests alone, while each mutant runs the group's three test packages (662 tests, about
-15 s), so an equivalent mutant can time out (tools/gate/mutants.py:100-110; the human's to decide). `sim-engine` and
-`sim-isa-armv8m` are outside the mutant groups by design (testing.md).
+Mutation run, `./x mutants --base a522d3f8f`, with feature 9's timeout (75 s for `sim`): `sim` 91 caught, 15 missed,
+0 timeout, 19 unviable. The 15 missed are equivalent, in the encoder (crates/sim/src/exec/enc.rs): `|` for `^` in
+`mov_imm` (0xB8's low bits are clear) and in `Insn::rex`, `Insn::write`, and `address`, where each OR joins disjoint bit
+fields (REX's W, R, X, B; ModRM's mode, reg, rm; SIB's scale, index, base). The first run, with cargo-mutants' 20 s from a
+baseline of `sim`'s tests alone, had counted 14 of them as timeouts. `sim-engine` and `sim-isa-armv8m` are outside the
+mutant groups by design (testing.md).
 
 ## Decisions
 - One feature for the three prototypes of the profile (P1, P2, P4); the budget is looked at after it (the human,
