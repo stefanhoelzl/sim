@@ -13,8 +13,9 @@ full run.
 Done when:
 - a test binary's counting allocator passes zeroed allocations and reallocations through, so a translator's
   translation cache costs no page it doesn't use, in tests as in the product;
-- the `sim-vectors` rule tests read the instruction set's own view through read-only seams of `sim-isa-armv8m`,
-  without running a translator, and `sim-vectors` has no dependency on `sim-engine`;
+- the `sim-vectors` rule tests read the translator's UNPREDICTABLE verdict through a read-only seam of
+  `sim-isa-armv8m`, without running a translator; the register-read test stays a run on the translator (the human,
+  2026-12-03);
 - the `sim` property tests are gone; the `sim-engine` property tests are systematic cases that cover every pair of
   levels of their dimensions, one test per encoding; random exploration runs outside the gate, and a failing seed
   becomes a fixed case;
@@ -28,13 +29,13 @@ Done when:
 | # | Feature | Status |
 |---|---|---|
 | 1 | [A counting allocator that keeps zeroed allocations lazy](counting-allocator.md) | done |
-| 2 | Read-only seams of `sim-isa-armv8m` for the `sim-vectors` rule tests: an encoding's UNPREDICTABLE case at an IT position, and the registers its emitted code reads | not started |
+| 2 | [The translator's UNPREDICTABLE verdict as a read-only seam](unpredictable-seam.md) for the `sim-vectors` rule tests | agreed, building |
 | 3 | Property tests: the `sim` ones deleted; the `sim-engine` ones as systematic cases, the pair design in a small crate of its own that `sim-vectors` uses too; an exploration command outside the gate | not started |
 | 4 | The 100 ms rule in the gate, and the unit tests still above it made fast: fixture tables for `sim-vectors`, the vector files parsed once, large sweeps split | not started |
 
-Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Feature 3 needs 2 (no
-dependency cycle once `sim-vectors` drops `sim-engine`). Feature 4 last, so that one change doesn't fail hundreds of
-tests.
+Feature 1 first: it removes most of the time, and features 2 to 4 are measured after it. Features 2 and 3 are
+independent: the `sim-engine` tests of feature 3 use the pair design's own crate, not `sim-vectors`, so no dependency
+cycle arises. Feature 4 last, so that one change doesn't fail hundreds of tests.
 
 ## Measured
 The unit tests without a time limit (dev profile, nextest, 16 threads; compile, property, and benchmark tests left
