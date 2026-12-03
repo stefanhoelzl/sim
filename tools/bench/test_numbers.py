@@ -8,6 +8,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import bench  # noqa: E402
+import common  # noqa: E402
+import counts  # noqa: E402
 from common import BENCHMARKS  # noqa: E402
 
 WORK = HERE.parents[1] / "target/test-bench"
@@ -51,6 +53,28 @@ class FileTest(unittest.TestCase):
                 with self.assertRaises(bench.NotUsable):
                     bench.comparable(lambda: bench.text(numbers()), other)
         self.assertIsNone(bench.differs(numbers(), numbers()))
+
+
+class CountingTest(unittest.TestCase):
+    """The counting code's hash (counts.py) in the numbers (bench-prediction feature 1)."""
+
+    def test_the_numbers_hold_the_counting_code_s_hash(self):
+        """Guards: numbers of other counting code compared as if of the same."""
+        self.assertIn("counting", bench.TOOLS)
+        with mock.patch.object(counts.common, "run", return_value="x 1\n"), \
+                mock.patch.object(counts.common, "cpuinfo", return_value={}):
+            self.assertEqual(counts.tools()["counting"], common.sha256(counts.__file__))
+
+    def test_the_tree_s_file_holds_the_counting_hash(self):
+        held = bench.parse((common.ROOT / bench.PATH).read_text())
+        self.assertEqual(held["tools"]["counting"], common.sha256(counts.__file__))
+
+    def test_a_tool_on_one_side_only_is_not_comparable(self):
+        """Guards: a stored slice of other tools (reference.py) taken as comparable, or a KeyError."""
+        without = copy.deepcopy(numbers())
+        del without["tools"]["counting"]
+        self.assertIn("counting", bench.differs(numbers(), without))
+        self.assertIn("counting", bench.differs(without, numbers()))
 
 
 class RefTest(unittest.TestCase):
@@ -106,6 +130,15 @@ class RefTest(unittest.TestCase):
                 self.assertEqual(len(lines), 1)
                 self.assertIn(words, lines[0])
                 self.assertNotIn("%", self.row(out))
+
+    def test_another_counting_hash_is_not_comparable(self):
+        """Guards: `./x bench` comparing numbers of other counting code."""
+        other = numbers() | {"tools": numbers()["tools"] | {"counting": "another"}}
+        out = self.bench("head", measured=other)
+        lines = [line for line in out.splitlines() if line.startswith("not comparable")]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("counting", lines[0])
+        self.assertNotIn("%", self.row(out))
 
     def test_the_file_is_written_only_when_asked(self):
         path = self.root / bench.PATH

@@ -8,8 +8,9 @@ Status: agreed by the human (2026-12-03); the design read's seven findings folde
 changes its runner's hash, the key's `simulator` part (tools/bench/sims/sim.py:17-19), so all 20 of sim's entries go
 stale and need minutes on a quiet machine. The rivals' entries stay valid. sim's time is predicted instead from the
 estimate of `./x bench` (0.259 cycles a generated instruction, 11 a failed forwarding; tools/bench/counts.py:22,33-35),
-whose mean error per benchmark (1.1 to 1.7 points; byte reads 5.9) is below the reference's own precision of 5 to 10 %
-(tools/bench/reference.py:35-38). Done when the tests below pass and `./x gate` passes.
+whose mean error per benchmark on changes it sees (1.1 to 1.7 points; byte reads 5.9) is below the reference's own
+precision of 5 to 10 % (tools/bench/reference.py:35-38). A speedup at equal instructions it doesn't see
+([Risks](#risks)); a perf feature measures sim (decision 4). Done when the tests below pass and `./x gate` passes.
 
 ## How
 - **The tree's numbers:** the workspace discovery, `counts.OUT`, and the build log move out of `bench.main`
@@ -60,7 +61,8 @@ None: `x`'s commands are tooling.
   predicted gets its ratio from the predicted time.
 - Tests of feature 15's author that change (the lead decides each, rule 3): test_wall_time.py:278-281
   (`--all`), 134-142 (`to_run`'s arguments, if they change), 240-247 (the fake context gains the tree's estimate);
-  test_numbers.py and tools/gate's speed tests where their fake numbers need `counting`.
+  test_numbers.py and tools/gate's speed tests where their fake numbers need `counting`; test_counts.py:294, the
+  import guard, which now allows reference.py to import bench (the lead, 2026-12-03).
 - **Against real runs, once, in the report, as evidence for the human (no pass criterion):** the committed sim
   entries are from a54f8e006, and six perf commits followed (444fe8ffb changed counts.py; the forwardings are 0 on both
   sides). Predicted from a54f8e006's and the tree's `bench/numbers.toml`, then measured with
@@ -79,6 +81,10 @@ None: `x`'s commands are tooling.
   shows it.
 - The estimate counts the generated code only: a change of Rust's share is not seen, and neither is a change to the
   bench build's runner (examples/bench.rs) that the gate build's (examples/profile) doesn't share.
+- A speedup through latency or encodings at equal instructions isn't seen: with no failed forwardings the estimate is an
+  instruction count. The evidence run measured sim 12 to 37 % faster since a54f8e006 against 0 to 20 % predicted,
+  lean-code's cycle work (its feature 4: -3.7 % cycles, instructions equal); the spike's earlier variants, outside byte
+  reads, missed by 1.5 points per benchmark.
 - The 20 callgrind runs of the tree's numbers run at normal priority just before the wall-time runs.
 - The committed entries have no estimate, so the first call after the feature measures sim (the report's run does).
 
@@ -89,3 +95,5 @@ None: `x`'s commands are tooling.
    2026-12-03). The human accepts that a change the estimate puts at 0 keeps the old time.
 3. `./x bench`'s comparison and the speed check also see the counting code (the design read's backlog finding, taken
    into this feature).
+4. A feature that measures its own cycles (a perf feature) runs `./x bench-reference --force --simulator sim` on a
+   quiet machine before it merges, so the basis carries what the estimate can't see (the human, 2026-12-03).

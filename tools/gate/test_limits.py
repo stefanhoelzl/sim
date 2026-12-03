@@ -61,6 +61,27 @@ class CurrentTest(unittest.TestCase):
         self.assertIn("format 2", detail)
 
 
+class CountingTest(unittest.TestCase):
+    """The counting code's hash (counts.py) in the numbers (bench-prediction feature 1)."""
+
+    def test_a_file_of_other_counting_code_fails(self):
+        """Guards: numbers of other counting code taken as current."""
+        self.assertIn("counting", bench.TOOLS)
+        tree = numbers() | {"tools": numbers()["tools"] | {"counting": "other"}}
+        ok, detail = speed.judge(tree, numbers(), numbers())
+        self.assertFalse(ok)
+        self.assertIn("counting", detail)
+        self.assertIn(speed.ANEW, detail)
+
+    def test_main_s_file_without_the_hash_is_not_comparable(self):
+        """Guards: rises over numbers of other counting code reported as rises."""
+        without = bench.text(numbers()).replace("counting = ", "other = ")
+        ok, detail = speed.judge(numbers(), numbers(), speed.numbers(lambda: without))
+        self.assertTrue(ok)
+        self.assertIn("not comparable", detail)
+        self.assertIn("counting", detail)
+
+
 class RiseTest(unittest.TestCase):
     def judge(self, base=None, **changed):
         """The verdict on a tree whose file and numbers are CHANGED against main's, BASE."""

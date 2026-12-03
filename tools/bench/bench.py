@@ -22,7 +22,7 @@ from common import BENCHMARKS, ROOT, BenchError  # noqa: E402
 
 FORMAT = 1
 PATH = "bench/numbers.toml"
-TOOLS = ("rustc", "cpu", "libc", "valgrind", "objdump")
+TOOLS = ("rustc", "cpu", "libc", "valgrind", "objdump", "counting")  # counting: counts.py's sha256
 WEIGHTS = {"cycles_per_instruction": counts.CYCLES_PER_INSTRUCTION,
            "cycles_per_forwarding": counts.CYCLES_PER_FORWARDING}
 NUMBERS = ("generated", "rust", "forwardings", "loads", "stores", "estimate")  # of a benchmark
@@ -72,12 +72,14 @@ def text(numbers):
 
 
 def differs(a, b):
-    """Why the numbers A and B aren't comparable (another tool, CPU, weight, or ELF), or None."""
+    """Why the numbers A and B aren't comparable (another tool, CPU, counting code, weight, or ELF; one that only one
+    of them has), or None."""
     for part in ("tools", "weights"):
-        for name, value in a[part].items():
-            if value != b[part][name]:
-                return f"{name}: {value} against {b[part][name]}"
-    return next((f"the ELF of {name} differs" for name, value in a["elfs"].items() if value != b["elfs"][name]), None)
+        for name in dict.fromkeys([*a[part], *b[part]]):
+            if (value := a[part].get(name)) != b[part].get(name):
+                return f"{name}: {value} against {b[part].get(name)}"
+    return next((f"the ELF of {name} differs" for name in dict.fromkeys([*a["elfs"], *b["elfs"]])
+                 if a["elfs"].get(name) != b["elfs"].get(name)), None)
 
 
 def committed(ref, root):
@@ -137,13 +139,9 @@ def measure(ws, env=None, log=None):
             "benchmarks": counts.measure_all(runner, elfs)}
 
 
-def main(argv):
-    ap = argparse.ArgumentParser(prog="bench")
-    ap.add_argument("ref", nargs="?", metavar="REF", help="compare with the file committed there (the tree's)")
-    ap.add_argument("--write", action="store_true", help=f"write {PATH}")
-    a = ap.parse_args(argv)
-    if a.ref:  # a wrong REF fails before the measurement
-        common.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{a.ref}^{{commit}}"], cwd=ROOT)
+def tree_numbers():
+    """The numbers of the tree (measure) of the workspace with speed data, its build's output to counts.OUT/build.txt;
+    `./x bench` and `./x bench-reference` (reference.py) call it."""
     try:
         ws = next(w for w in (workspace.load(ROOT, d) for d in workspace.discover(ROOT)) if w.speed)
     except workspace.WorkspaceError as e:
@@ -153,7 +151,17 @@ def main(argv):
     counts.OUT.mkdir(parents=True, exist_ok=True)
     log = counts.OUT / "build.txt"
     log.write_text("")
-    measured = measure(ws, log=log)
+    return measure(ws, log=log)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="bench")
+    ap.add_argument("ref", nargs="?", metavar="REF", help="compare with the file committed there (the tree's)")
+    ap.add_argument("--write", action="store_true", help=f"write {PATH}")
+    a = ap.parse_args(argv)
+    if a.ref:  # a wrong REF fails before the measurement
+        common.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{a.ref}^{{commit}}"], cwd=ROOT)
+    measured = tree_numbers()
     path, base = ROOT / PATH, None
     try:
         base = comparable((lambda: committed(a.ref, ROOT)) if a.ref else (lambda: tree_text(path)), measured)

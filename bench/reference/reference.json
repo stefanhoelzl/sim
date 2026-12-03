@@ -312,9 +312,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "aha-mont64": "1380daf6e56d0ddd267fddd4e5cc91de84965a0f631ea8a0c2b88379dbd46792"
+   },
+   "estimate": 2810162,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "aha-mont64",
   "cycles": 2373030099,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "1a7295009dd44c0365ad3b004a29db9dd1cfdf88ff4d5a068c90b90071e2f5e3",
@@ -346,64 +364,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4416.711,
-    "load1": 4.66552734375,
-    "memory": 3391488,
-    "others_percent": 130.16155868430235,
-    "siblings_percent": 18.162077955949165,
-    "temperature": 100.125,
-    "window_s": 0.6607173490338027
-   },
-   {
-    "clock_mhz": 4376.551,
-    "load1": 4.66552734375,
-    "memory": 3338240,
-    "others_percent": 93.09478185488622,
-    "siblings_percent": 26.22388221264401,
-    "temperature": 100.125,
-    "window_s": 0.762663584202528
-   },
-   {
-    "clock_mhz": 4342.015,
-    "load1": 4.37158203125,
-    "memory": 3379200,
-    "others_percent": 130.5322690647315,
-    "siblings_percent": 23.49580843165167,
-    "temperature": 100.125,
-    "window_s": 0.7660940908826888
-   },
-   {
-    "clock_mhz": 4391.947,
-    "load1": 4.37158203125,
-    "memory": 3362816,
-    "others_percent": 115.17383868717567,
-    "siblings_percent": 14.562209489183134,
-    "temperature": 100.125,
-    "window_s": 0.7553798761218786
-   },
-   {
-    "clock_mhz": 4267.197,
-    "load1": 4.37158203125,
+    "clock_mhz": 4666.262,
+    "load1": 3.35546875,
     "memory": 3440640,
-    "others_percent": 154.93194863135645,
-    "siblings_percent": 23.944028424845996,
-    "temperature": 100.25,
-    "window_s": 0.7099891337566078
+    "others_percent": 139.79656411229726,
+    "siblings_percent": 8.065186391094072,
+    "temperature": 94.375,
+    "window_s": 0.3719690847210586
    },
    {
-    "clock_mhz": 4368.253,
-    "load1": 4.181640625,
-    "memory": 3428352,
-    "others_percent": 118.60965669999115,
-    "siblings_percent": 9.123819746153163,
-    "temperature": 100.125,
-    "window_s": 0.6576193049550056
+    "clock_mhz": 4691.323,
+    "load1": 3.35546875,
+    "memory": 3391488,
+    "others_percent": 94.17307913737612,
+    "siblings_percent": 5.3813188078500644,
+    "temperature": 94.125,
+    "window_s": 0.37165610725060105
+   },
+   {
+    "clock_mhz": 4741.173,
+    "load1": 3.35546875,
+    "memory": 3391488,
+    "others_percent": 52.02966665750033,
+    "siblings_percent": 0.0,
+    "temperature": 94.125,
+    "window_s": 0.3651762777008116
+   },
+   {
+    "clock_mhz": 4666.302,
+    "load1": 3.16650390625,
+    "memory": 3407872,
+    "others_percent": 49.64569759807174,
+    "siblings_percent": 0.0,
+    "temperature": 94.25,
+    "window_s": 0.3625691826455295
+   },
+   {
+    "clock_mhz": 4666.431,
+    "load1": 3.16650390625,
+    "memory": 3330048,
+    "others_percent": 67.56848757237121,
+    "siblings_percent": 2.7027395028948487,
+    "temperature": 94.25,
+    "window_s": 0.3699949621222913
+   },
+   {
+    "clock_mhz": 4726.83,
+    "load1": 3.16650390625,
+    "memory": 3309568,
+    "others_percent": 32.84139163547243,
+    "siblings_percent": 2.736782636289369,
+    "temperature": 94.125,
+    "window_s": 0.3653925550170243
    }
   ],
   "simulator": "sim"
@@ -791,9 +809,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "coremark": "6769d75f56e1846e958b1dd4275b0b7c7d1400ee44d94623dc580f8c5a8a01af"
+   },
+   "estimate": 3731669,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "coremark",
   "cycles": 1306050440,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "0b4539a96956c161cbccb2f9d82a4841e45aa5ac26ecc91839e34997c732ecdf",
@@ -825,64 +861,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4156.778,
-    "load1": 4.98486328125,
-    "memory": 3584000,
-    "others_percent": 252.9743800570687,
-    "siblings_percent": 59.02735534664936,
-    "temperature": 97.625,
-    "window_s": 0.3557672519236803
+    "clock_mhz": 4666.359,
+    "load1": 3.35546875,
+    "memory": 3538944,
+    "others_percent": 146.79838056170934,
+    "siblings_percent": 0.0,
+    "temperature": 92.375,
+    "window_s": 0.24523431295529008
    },
    {
-    "clock_mhz": 4267.11,
-    "load1": 4.98486328125,
-    "memory": 3526656,
-    "others_percent": 123.89214501878429,
-    "siblings_percent": 26.082556846059852,
-    "temperature": 99.375,
-    "window_s": 0.30671839602291584
+    "clock_mhz": 4666.437,
+    "load1": 3.35546875,
+    "memory": 3481600,
+    "others_percent": 119.51410820111164,
+    "siblings_percent": 3.9838036067037215,
+    "temperature": 93.125,
+    "window_s": 0.25101639004424214
    },
    {
-    "clock_mhz": 4266.744,
-    "load1": 4.98486328125,
-    "memory": 3620864,
-    "others_percent": 116.97483990003138,
-    "siblings_percent": 36.9394231263257,
-    "temperature": 99.5,
-    "window_s": 0.32485618302598596
+    "clock_mhz": 4716.359,
+    "load1": 3.35546875,
+    "memory": 3522560,
+    "others_percent": 44.32369701021802,
+    "siblings_percent": 8.05885400185782,
+    "temperature": 93.625,
+    "window_s": 0.24817424407228827
    },
    {
-    "clock_mhz": 4217.267,
-    "load1": 4.66552734375,
-    "memory": 3530752,
-    "others_percent": 169.99425020579787,
-    "siblings_percent": 16.66610296135273,
-    "temperature": 99.875,
-    "window_s": 0.3000101470388472
+    "clock_mhz": 4641.433,
+    "load1": 3.35546875,
+    "memory": 3575808,
+    "others_percent": 35.99657715621623,
+    "siblings_percent": 7.999239368048052,
+    "temperature": 94.0,
+    "window_s": 0.25002377200871706
    },
    {
-    "clock_mhz": 4267.15,
-    "load1": 4.66552734375,
-    "memory": 3530752,
-    "others_percent": 131.75243927649367,
-    "siblings_percent": 6.7565353475124965,
-    "temperature": 100.0,
-    "window_s": 0.2960096998140216
+    "clock_mhz": 4666.455,
+    "load1": 3.35546875,
+    "memory": 3543040,
+    "others_percent": 31.578025143758353,
+    "siblings_percent": 11.841759428909382,
+    "temperature": 94.125,
+    "window_s": 0.2533407318405807
    },
    {
-    "clock_mhz": 4241.922,
-    "load1": 4.66552734375,
-    "memory": 3485696,
-    "others_percent": 144.9217643120307,
-    "siblings_percent": 16.851367943259383,
-    "temperature": 100.125,
-    "window_s": 0.2967118169181049
+    "clock_mhz": 4641.363,
+    "load1": 3.35546875,
+    "memory": 3551232,
+    "others_percent": 103.09124531308154,
+    "siblings_percent": 7.930095793313964,
+    "temperature": 94.375,
+    "window_s": 0.2522037629969418
    }
   ],
   "simulator": "sim"
@@ -1270,9 +1306,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "crc32": "b4940cbe1273528e318240998f735e4a6539ce6a10a02de7a80590ff7e5dd4ad"
+   },
+   "estimate": 4240588,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "crc32",
   "cycles": 2821728032,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "e178512236ec8995dac53edf55468262880b84b4aa40f39bc19cae4462965553",
@@ -1304,64 +1358,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4143.21,
-    "load1": 4.181640625,
-    "memory": 3305472,
-    "others_percent": 103.87116007284027,
-    "siblings_percent": 15.580674010926042,
-    "temperature": 100.125,
-    "window_s": 0.5776386819779873
+    "clock_mhz": 4666.401,
+    "load1": 3.16650390625,
+    "memory": 3395584,
+    "others_percent": 38.62431686260316,
+    "siblings_percent": 4.291590762511462,
+    "temperature": 95.375,
+    "window_s": 0.46602765982970595
    },
    {
-    "clock_mhz": 4142.401,
-    "load1": 4.181640625,
-    "memory": 3264512,
-    "others_percent": 136.97984159847556,
-    "siblings_percent": 30.61902341612983,
-    "temperature": 100.25,
-    "window_s": 0.6205292618833482
+    "clock_mhz": 4616.521,
+    "load1": 3.16650390625,
+    "memory": 3280896,
+    "others_percent": 52.14754693951633,
+    "siblings_percent": 0.0,
+    "temperature": 96.125,
+    "window_s": 0.46023257868364453
    },
    {
-    "clock_mhz": 4092.384,
-    "load1": 4.0068359375,
-    "memory": 3305472,
-    "others_percent": 186.66483451437324,
-    "siblings_percent": 20.919334902472865,
-    "temperature": 100.25,
-    "window_s": 0.6214346708729863
+    "clock_mhz": 4641.44,
+    "load1": 3.16650390625,
+    "memory": 3407872,
+    "others_percent": 39.0332219416363,
+    "siblings_percent": 2.1685123300909055,
+    "temperature": 96.875,
+    "window_s": 0.4611456370912492
    },
    {
-    "clock_mhz": 4141.657,
-    "load1": 4.0068359375,
+    "clock_mhz": 4691.461,
+    "load1": 3.16650390625,
     "memory": 3321856,
-    "others_percent": 152.8029791309077,
-    "siblings_percent": 35.38595306189441,
-    "temperature": 100.25,
-    "window_s": 0.6217156271450222
+    "others_percent": 43.4187869450883,
+    "siblings_percent": 4.34187869450883,
+    "temperature": 97.375,
+    "window_s": 0.46063009602949023
    },
    {
-    "clock_mhz": 4117.398,
-    "load1": 4.0068359375,
-    "memory": 3309568,
-    "others_percent": 152.87903421271741,
-    "siblings_percent": 38.219758553179354,
-    "temperature": 100.25,
-    "window_s": 0.6279474520124495
-   },
-   {
-    "clock_mhz": 3915.549,
-    "load1": 4.005859375,
+    "clock_mhz": 4665.774,
+    "load1": 3.16650390625,
     "memory": 3301376,
-    "others_percent": 184.34544947851143,
-    "siblings_percent": 46.46104824255166,
-    "temperature": 100.25,
-    "window_s": 0.6672255829907954
+    "others_percent": 41.247924614873625,
+    "siblings_percent": 0.0,
+    "temperature": 97.75,
+    "window_s": 0.4606292359530926
+   },
+   {
+    "clock_mhz": 4641.525,
+    "load1": 3.16650390625,
+    "memory": 3338240,
+    "others_percent": 41.12492451852058,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.46200692700222135
    }
   ],
   "simulator": "sim"
@@ -1749,9 +1803,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "cubic": "8d34a2b895d22209d1b2e23bc3ccd01a186d1f9bca8fd0cca16ebd2a499b033f"
+   },
+   "estimate": 4558787,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "cubic",
   "cycles": 2868654048,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "b9829f21ddd3a94ff0c2aa035a60d6aa5295080fd55b743a7caab2657ffd4c9b",
@@ -1783,64 +1855,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 3918.52,
-    "load1": 4.005859375,
-    "memory": 4042752,
-    "others_percent": 404.64963936881304,
-    "siblings_percent": 84.98608177674355,
-    "temperature": 100.25,
-    "window_s": 1.0354636684060097
+    "clock_mhz": 4644.635,
+    "load1": 3.16650390625,
+    "memory": 4091904,
+    "others_percent": 35.035350668068936,
+    "siblings_percent": 1.5925159394576789,
+    "temperature": 97.375,
+    "window_s": 0.6279372000135481
    },
    {
-    "clock_mhz": 4142.379,
-    "load1": 4.166015625,
-    "memory": 4120576,
-    "others_percent": 144.2768006600907,
-    "siblings_percent": 21.416087597982212,
-    "temperature": 100.25,
-    "window_s": 0.8871835209429264
+    "clock_mhz": 4666.404,
+    "load1": 3.16650390625,
+    "memory": 4112384,
+    "others_percent": 75.05069803465297,
+    "siblings_percent": 1.5635562090552706,
+    "temperature": 97.0,
+    "window_s": 0.6395676690153778
    },
    {
-    "clock_mhz": 4167.371,
-    "load1": 4.166015625,
-    "memory": 4104192,
-    "others_percent": 186.78188095791535,
-    "siblings_percent": 23.752609139156867,
-    "temperature": 100.125,
-    "window_s": 0.9262140369974077
+    "clock_mhz": 4641.457,
+    "load1": 2.99267578125,
+    "memory": 4182016,
+    "others_percent": 55.43050040518317,
+    "siblings_percent": 4.751185749015701,
+    "temperature": 96.75,
+    "window_s": 0.6314213247969747
    },
    {
-    "clock_mhz": 4376.494,
-    "load1": 4.072265625,
-    "memory": 4034560,
-    "others_percent": 199.9518255208719,
-    "siblings_percent": 40.186396305665426,
-    "temperature": 100.125,
-    "window_s": 1.0202457490377128
+    "clock_mhz": 4790.854,
+    "load1": 2.99267578125,
+    "memory": 4153344,
+    "others_percent": 43.249651585727754,
+    "siblings_percent": 0.0,
+    "temperature": 96.625,
+    "window_s": 0.6474040593020618
    },
    {
-    "clock_mhz": 4037.06,
-    "load1": 4.072265625,
-    "memory": 4173824,
-    "others_percent": 232.50677329484688,
-    "siblings_percent": 32.442805576025144,
-    "temperature": 100.25,
-    "window_s": 0.9247042438946664
+    "clock_mhz": 4639.522,
+    "load1": 2.99267578125,
+    "memory": 4059136,
+    "others_percent": 51.082620639864054,
+    "siblings_percent": 0.0,
+    "temperature": 96.5,
+    "window_s": 0.6264361459761858
    },
    {
-    "clock_mhz": 4059.04,
-    "load1": 4.14697265625,
-    "memory": 4038656,
-    "others_percent": 234.2441364963852,
-    "siblings_percent": 33.46344807091217,
-    "temperature": 100.125,
-    "window_s": 0.9562672660686076
+    "clock_mhz": 4666.427,
+    "load1": 2.99267578125,
+    "memory": 4079616,
+    "others_percent": 36.480677582157014,
+    "siblings_percent": 3.1722328332310443,
+    "temperature": 96.5,
+    "window_s": 0.6304707457311451
    }
   ],
   "simulator": "sim"
@@ -2228,9 +2300,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "edn": "dc5f9d9213af36d5946eda703c429f5bba9e4d81eec435345842560fca7caf81"
+   },
+   "estimate": 4644476,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "edn",
   "cycles": 2853460845,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "e59635291f5b101c8f9709feaa755427acd39416484d278e77526223e1da1f18",
@@ -2262,64 +2352,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4042.243,
-    "load1": 4.14697265625,
-    "memory": 3543040,
-    "others_percent": 288.06630727138946,
-    "siblings_percent": 39.73328376157097,
-    "temperature": 100.125,
-    "window_s": 0.7046988657675683
+    "clock_mhz": 4599.659,
+    "load1": 2.99267578125,
+    "memory": 3477504,
+    "others_percent": 35.60328837538089,
+    "siblings_percent": 1.873857282914784,
+    "temperature": 97.125,
+    "window_s": 0.5336585710756481
    },
    {
-    "clock_mhz": 3992.633,
-    "load1": 4.37548828125,
-    "memory": 3452928,
-    "others_percent": 272.335548951522,
-    "siblings_percent": 31.86905360071003,
-    "temperature": 100.125,
-    "window_s": 0.6903248610906303
+    "clock_mhz": 4656.512,
+    "load1": 2.99267578125,
+    "memory": 3448832,
+    "others_percent": 76.56906660665267,
+    "siblings_percent": 9.33769104959179,
+    "temperature": 97.75,
+    "window_s": 0.535464278422296
    },
    {
-    "clock_mhz": 4017.6,
-    "load1": 4.37548828125,
-    "memory": 3342336,
-    "others_percent": 192.291496608279,
-    "siblings_percent": 22.187480377878348,
-    "temperature": 100.125,
-    "window_s": 0.6760569359175861
+    "clock_mhz": 4618.337,
+    "load1": 2.99267578125,
+    "memory": 3473408,
+    "others_percent": 66.89663512191566,
+    "siblings_percent": 16.724158780478916,
+    "temperature": 98.125,
+    "window_s": 0.5381436590105295
    },
    {
-    "clock_mhz": 4042.307,
-    "load1": 4.37548828125,
-    "memory": 3469312,
-    "others_percent": 169.9840338432336,
-    "siblings_percent": 13.659431290974128,
-    "temperature": 100.125,
-    "window_s": 0.6588854109868407
+    "clock_mhz": 4616.56,
+    "load1": 2.99267578125,
+    "memory": 3489792,
+    "others_percent": 55.98771642135103,
+    "siblings_percent": 18.662572140450344,
+    "temperature": 98.25,
+    "window_s": 0.5358318202197552
    },
    {
-    "clock_mhz": 4027.846,
-    "load1": 4.42578125,
-    "memory": 3481600,
-    "others_percent": 171.83602502768187,
-    "siblings_percent": 10.836506082826784,
-    "temperature": 100.125,
-    "window_s": 0.6459646630100906
+    "clock_mhz": 4616.523,
+    "load1": 2.8330078125,
+    "memory": 3436544,
+    "others_percent": 43.11955613717456,
+    "siblings_percent": 5.624289930935813,
+    "temperature": 98.125,
+    "window_s": 0.5334006668999791
    },
    {
-    "clock_mhz": 4067.552,
-    "load1": 4.42578125,
-    "memory": 3444736,
-    "others_percent": 155.0500656079496,
-    "siblings_percent": 10.746044151046013,
-    "temperature": 100.125,
-    "window_s": 0.651402497664094
+    "clock_mhz": 4616.439,
+    "load1": 2.8330078125,
+    "memory": 3391488,
+    "others_percent": 35.208621402496284,
+    "siblings_percent": 9.265426684867444,
+    "temperature": 98.375,
+    "window_s": 0.5396405551582575
    }
   ],
   "simulator": "sim"
@@ -2707,9 +2797,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "huffbench": "70053e33b0b2dab0d9a77f1e644a76d049b3900d5c90f98c0eaf0de69b8ce033"
+   },
+   "estimate": 3235715,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "huffbench",
   "cycles": 2552286032,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "3059ee985ddfa51c756ab6e294421cba449c497ad3935da435160a8c4e5140c1",
@@ -2741,64 +2849,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4217.264,
-    "load1": 4.42578125,
-    "memory": 3559424,
-    "others_percent": 172.69154681936902,
-    "siblings_percent": 9.185720575498353,
-    "temperature": 100.125,
-    "window_s": 0.5443231109529734
+    "clock_mhz": 4641.477,
+    "load1": 2.8330078125,
+    "memory": 3428352,
+    "others_percent": 73.95194643725156,
+    "siblings_percent": 4.481936147712216,
+    "temperature": 97.75,
+    "window_s": 0.44623571913689375
    },
    {
-    "clock_mhz": 4193.322,
-    "load1": 4.2314453125,
-    "memory": 3444736,
-    "others_percent": 173.242141529783,
-    "siblings_percent": 12.90101053945193,
-    "temperature": 100.125,
-    "window_s": 0.5425931541249156
+    "clock_mhz": 4691.242,
+    "load1": 2.8330078125,
+    "memory": 3420160,
+    "others_percent": 60.70539751087413,
+    "siblings_percent": 13.490088335749807,
+    "temperature": 97.25,
+    "window_s": 0.444770994130522
    },
    {
-    "clock_mhz": 4117.332,
-    "load1": 4.2314453125,
-    "memory": 3477504,
-    "others_percent": 186.15262004547998,
-    "siblings_percent": 18.250256867203916,
-    "temperature": 100.125,
-    "window_s": 0.5479374933056533
+    "clock_mhz": 4666.442,
+    "load1": 2.8330078125,
+    "memory": 3518464,
+    "others_percent": 60.84473200955799,
+    "siblings_percent": 13.52105155767955,
+    "temperature": 96.75,
+    "window_s": 0.443752468097955
    },
    {
-    "clock_mhz": 4092.12,
-    "load1": 4.2314453125,
-    "memory": 3489792,
-    "others_percent": 178.89468027670435,
-    "siblings_percent": 5.5328251631970415,
-    "temperature": 100.125,
-    "window_s": 0.5422184709459543
+    "clock_mhz": 4628.956,
+    "load1": 2.8330078125,
+    "memory": 3424256,
+    "others_percent": 52.06568319920136,
+    "siblings_percent": 6.791176069461047,
+    "temperature": 96.625,
+    "window_s": 0.44174970127642155
    },
    {
-    "clock_mhz": 4117.337,
-    "load1": 4.1328125,
-    "memory": 3411968,
-    "others_percent": 159.23911636063528,
-    "siblings_percent": 16.285818718701332,
-    "temperature": 100.125,
-    "window_s": 0.5526280351914465
+    "clock_mhz": 4641.478,
+    "load1": 2.8330078125,
+    "memory": 3485696,
+    "others_percent": 33.980488031036856,
+    "siblings_percent": 6.796097606207371,
+    "temperature": 96.375,
+    "window_s": 0.44142979895696044
    },
    {
-    "clock_mhz": 4141.091,
-    "load1": 4.1328125,
-    "memory": 3432448,
-    "others_percent": 194.34140495064986,
-    "siblings_percent": 7.333637922666032,
-    "temperature": 100.125,
-    "window_s": 0.5454318909905851
+    "clock_mhz": 4666.382,
+    "load1": 2.8330078125,
+    "memory": 3514368,
+    "others_percent": 61.23876259067246,
+    "siblings_percent": 6.804306954519161,
+    "temperature": 96.25,
+    "window_s": 0.4408972170203924
    }
   ],
   "simulator": "sim"
@@ -3186,9 +3294,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "matmult-int": "79b7e05a8f6d7cd6e66b7682af224a86827d1deb4b9f7725a36387fbe44dd1d0"
+   },
+   "estimate": 4955641,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "matmult-int",
   "cycles": 3449337632,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "257d07e78a035f2905ba9db2128b1db591a28dbbd1e99f181e5cb11c236e66fc",
@@ -3220,64 +3346,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 3992.107,
-    "load1": 4.1328125,
-    "memory": 3272704,
-    "others_percent": 327.5735636711105,
-    "siblings_percent": 48.5755474645373,
-    "temperature": 100.0,
-    "window_s": 0.80287309223786
+    "clock_mhz": 4641.486,
+    "load1": 2.8330078125,
+    "memory": 3395584,
+    "others_percent": 32.22794347087795,
+    "siblings_percent": 7.161765215750658,
+    "temperature": 96.875,
+    "window_s": 0.5585215208120644
    },
    {
-    "clock_mhz": 4070.493,
-    "load1": 3.9619140625,
-    "memory": 3350528,
-    "others_percent": 272.0951092195301,
-    "siblings_percent": 32.70373908888583,
-    "temperature": 100.125,
-    "window_s": 0.7644385839812458
+    "clock_mhz": 4665.724,
+    "load1": 2.8330078125,
+    "memory": 3284992,
+    "others_percent": 32.03843263332901,
+    "siblings_percent": 3.5598258481476686,
+    "temperature": 97.125,
+    "window_s": 0.5618252367712557
    },
    {
-    "clock_mhz": 3917.807,
-    "load1": 3.9619140625,
-    "memory": 3338240,
-    "others_percent": 250.6942198298268,
-    "siblings_percent": 39.25010512487187,
-    "temperature": 100.125,
-    "window_s": 0.7898068018257618
+    "clock_mhz": 4641.498,
+    "load1": 2.68603515625,
+    "memory": 3391488,
+    "others_percent": 56.77655112302122,
+    "siblings_percent": 15.968405003349718,
+    "temperature": 97.0,
+    "window_s": 0.5636129593476653
    },
    {
-    "clock_mhz": 4217.233,
-    "load1": 3.9619140625,
-    "memory": 3313664,
-    "others_percent": 179.11026818247782,
-    "siblings_percent": 30.973956151857067,
-    "temperature": 100.125,
-    "window_s": 0.7425593258813024
+    "clock_mhz": 4666.424,
+    "load1": 2.68603515625,
+    "memory": 3284992,
+    "others_percent": 46.98724151569152,
+    "siblings_percent": 7.228806387029464,
+    "temperature": 97.5,
+    "window_s": 0.5533416979014874
    },
    {
-    "clock_mhz": 4192.295,
-    "load1": 3.884765625,
-    "memory": 3342336,
-    "others_percent": 117.19659037022309,
-    "siblings_percent": 22.06053465792435,
-    "temperature": 100.125,
-    "window_s": 0.725277072750032
+    "clock_mhz": 4618.178,
+    "load1": 2.68603515625,
+    "memory": 3383296,
+    "others_percent": 50.93181670458944,
+    "siblings_percent": 1.8189934537353367,
+    "temperature": 97.625,
+    "window_s": 0.5497545897960663
    },
    {
-    "clock_mhz": 4140.611,
-    "load1": 3.884765625,
-    "memory": 3342336,
-    "others_percent": 171.38846387170264,
-    "siblings_percent": 21.93772337557794,
-    "temperature": 100.125,
-    "window_s": 0.729337302967906
+    "clock_mhz": 4641.484,
+    "load1": 2.68603515625,
+    "memory": 3358720,
+    "others_percent": 52.82617631031907,
+    "siblings_percent": 1.8215922865627268,
+    "temperature": 97.75,
+    "window_s": 0.5489702648483217
    }
   ],
   "simulator": "sim"
@@ -3665,9 +3791,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "minver": "4c19be75374fc6a789c7972cfb92787711a31cdefc081b1a9a27227028da7fe4"
+   },
+   "estimate": 4082020,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "minver",
   "cycles": 2752911049,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "c784a5b7f983fb570e16981a966c0112b1630a0d515d1bfe70eaf147e98a9855",
@@ -3699,64 +3843,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4167.351,
-    "load1": 3.884765625,
+    "clock_mhz": 4641.471,
+    "load1": 2.68603515625,
+    "memory": 3559424,
+    "others_percent": 57.727023460326535,
+    "siblings_percent": 18.14277880181691,
+    "temperature": 97.75,
+    "window_s": 0.6063018306158483
+   },
+   {
+    "clock_mhz": 4641.241,
+    "load1": 2.68603515625,
+    "memory": 3477504,
+    "others_percent": 72.25785842931946,
+    "siblings_percent": 0.0,
+    "temperature": 97.75,
+    "window_s": 0.5950909829698503
+   },
+   {
+    "clock_mhz": 4644.662,
+    "load1": 2.68603515625,
+    "memory": 3473408,
+    "others_percent": 43.550363424212684,
+    "siblings_percent": 0.0,
+    "temperature": 97.5,
+    "window_s": 0.5970099433325231
+   },
+   {
+    "clock_mhz": 4616.538,
+    "load1": 2.68603515625,
     "memory": 3510272,
-    "others_percent": 149.69657109743656,
-    "siblings_percent": 15.120865767417838,
-    "temperature": 100.125,
-    "window_s": 0.6613377933390439
+    "others_percent": 39.70129828319631,
+    "siblings_percent": 1.9850649141598151,
+    "temperature": 97.625,
+    "window_s": 0.5037618633359671
    },
    {
-    "clock_mhz": 4216.979,
-    "load1": 3.6533203125,
-    "memory": 3452928,
-    "others_percent": 136.31869803551965,
-    "siblings_percent": 4.811248165959517,
-    "temperature": 100.125,
-    "window_s": 0.623538819141686
+    "clock_mhz": 4641.43,
+    "load1": 2.68603515625,
+    "memory": 3497984,
+    "others_percent": 40.728346296777275,
+    "siblings_percent": 1.7707976650772728,
+    "temperature": 97.625,
+    "window_s": 0.5647172569297254
    },
    {
-    "clock_mhz": 4167.09,
-    "load1": 3.6533203125,
-    "memory": 3469312,
-    "others_percent": 160.40972878258086,
-    "siblings_percent": 16.04097287825809,
-    "temperature": 100.125,
-    "window_s": 0.6234035850502551
-   },
-   {
-    "clock_mhz": 4142.403,
-    "load1": 3.68115234375,
-    "memory": 3485696,
-    "others_percent": 235.21291642434448,
-    "siblings_percent": 35.95611461263864,
-    "temperature": 100.25,
-    "window_s": 0.6674803509376943
-   },
-   {
-    "clock_mhz": 3985.716,
-    "load1": 3.68115234375,
-    "memory": 3432448,
-    "others_percent": 213.45905587959896,
-    "siblings_percent": 38.42263005832782,
-    "temperature": 100.25,
-    "window_s": 0.7027108753100038
-   },
-   {
-    "clock_mhz": 4174.487,
-    "load1": 3.70703125,
-    "memory": 3506176,
-    "others_percent": 255.04399626882477,
-    "siblings_percent": 93.71384048947516,
-    "temperature": 100.25,
-    "window_s": 0.8429918098263443
+    "clock_mhz": 4641.262,
+    "load1": 2.55078125,
+    "memory": 3493888,
+    "others_percent": 67.82167258398198,
+    "siblings_percent": 9.97377537999735,
+    "temperature": 97.75,
+    "window_s": 0.5013146786950529
    }
   ],
   "simulator": "sim"
@@ -4144,9 +4288,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "nbody": "fb018ed4477b096cc248465abd06e84b91b000375e00496afd9527c17bc28151"
+   },
+   "estimate": 2889210,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "nbody",
   "cycles": 1891732961,
-  "date": "2026-12-01T22:14:45Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "9c3b8c64397249697bfdd0130851d57575e50f3122246257156431d6aae730c6",
@@ -4178,64 +4340,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4241.964,
-    "load1": 9.25927734375,
-    "memory": 3526656,
-    "others_percent": 175.96854676454805,
-    "siblings_percent": 6.284590955876716,
-    "temperature": 98.125,
-    "window_s": 0.4773580366745591
+    "clock_mhz": 4641.495,
+    "load1": 2.55078125,
+    "memory": 3592192,
+    "others_percent": 54.6645622287369,
+    "siblings_percent": 5.206148783689229,
+    "temperature": 97.625,
+    "window_s": 0.38416113005951047
    },
    {
-    "clock_mhz": 4292.078,
-    "load1": 9.25927734375,
-    "memory": 3489792,
-    "others_percent": 162.1491423302148,
-    "siblings_percent": 1.9303469325025573,
-    "temperature": 99.5,
-    "window_s": 0.5180415930226445
+    "clock_mhz": 4641.451,
+    "load1": 2.55078125,
+    "memory": 3612672,
+    "others_percent": 35.18398716137592,
+    "siblings_percent": 0.0,
+    "temperature": 97.375,
+    "window_s": 0.3694862648844719
    },
    {
-    "clock_mhz": 4017.583,
-    "load1": 10.19482421875,
-    "memory": 3522560,
-    "others_percent": 209.75744489969154,
-    "siblings_percent": 9.98844975712817,
-    "temperature": 100.0,
-    "window_s": 0.5005781799554825
+    "clock_mhz": 4641.495,
+    "load1": 2.55078125,
+    "memory": 3633152,
+    "others_percent": 70.0232914207337,
+    "siblings_percent": 2.800931656829348,
+    "temperature": 97.5,
+    "window_s": 0.35702406289055943
    },
    {
-    "clock_mhz": 4117.396,
-    "load1": 10.19482421875,
-    "memory": 3485696,
-    "others_percent": 153.17097425072873,
-    "siblings_percent": 3.6908668494151504,
-    "temperature": 100.0,
-    "window_s": 0.5418781228363514
+    "clock_mhz": 4641.452,
+    "load1": 2.55078125,
+    "memory": 3690496,
+    "others_percent": 70.25019407029674,
+    "siblings_percent": 2.8100077628118703,
+    "temperature": 97.375,
+    "window_s": 0.35587090300396085
    },
    {
-    "clock_mhz": 4191.699,
-    "load1": 8.9345703125,
+    "clock_mhz": 4641.482,
+    "load1": 2.55078125,
+    "memory": 3547136,
+    "others_percent": 44.4097470519057,
+    "siblings_percent": 5.2246761237536115,
+    "temperature": 97.25,
+    "window_s": 0.3827988477423787
+   },
+   {
+    "clock_mhz": 4641.456,
+    "load1": 2.55078125,
     "memory": 3559424,
-    "others_percent": 136.2350493210648,
-    "siblings_percent": 6.287771507126067,
-    "temperature": 100.0,
-    "window_s": 0.4771165740676224
-   },
-   {
-    "clock_mhz": 4167.315,
-    "load1": 8.021484375,
-    "memory": 3485696,
-    "others_percent": 137.45475821465087,
-    "siblings_percent": 2.1146885879177058,
-    "temperature": 100.125,
-    "window_s": 0.47288286592811346
+    "others_percent": 110.95923230041085,
+    "siblings_percent": 8.118968217103234,
+    "temperature": 97.25,
+    "window_s": 0.36950507992878556
    }
   ],
   "simulator": "sim"
@@ -4623,9 +4785,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "nettle-aes": "502b75688b80baeff6a8f5191b1ccf90e41f683bfdca328ad74ca7c3a6f5e105"
+   },
+   "estimate": 4041965,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "nettle-aes",
   "cycles": 2432289648,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "fc2ad9cabc2f48890c48a12dc085484c43a53cf02bf1fc0c7e84fb18bf2faeeb",
@@ -4657,64 +4837,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 3977.793,
-    "load1": 3.73291015625,
-    "memory": 3555328,
-    "others_percent": 184.67015535067034,
-    "siblings_percent": 49.91085279747847,
-    "temperature": 100.25,
-    "window_s": 0.6010716771706939
+    "clock_mhz": 4585.046,
+    "load1": 2.55078125,
+    "memory": 3481600,
+    "others_percent": 49.62817890904281,
+    "siblings_percent": 9.023305256189602,
+    "temperature": 98.125,
+    "window_s": 0.44329654006287456
    },
    {
-    "clock_mhz": 4017.612,
-    "load1": 3.73291015625,
-    "memory": 3526656,
-    "others_percent": 202.95882581440895,
-    "siblings_percent": 40.5917651628818,
-    "temperature": 100.25,
-    "window_s": 0.5666173892095685
-   },
-   {
-    "clock_mhz": 3967.711,
-    "load1": 3.73291015625,
-    "memory": 3600384,
-    "others_percent": 209.04646794471896,
-    "siblings_percent": 39.64674392055015,
-    "temperature": 100.25,
-    "window_s": 0.5549005498178303
-   },
-   {
-    "clock_mhz": 4067.25,
-    "load1": 3.59375,
-    "memory": 3559424,
-    "others_percent": 242.89260109393385,
-    "siblings_percent": 45.644247185437244,
-    "temperature": 100.25,
-    "window_s": 0.6134398467838764
-   },
-   {
-    "clock_mhz": 4042.668,
-    "load1": 3.59375,
+    "clock_mhz": 4566.588,
+    "load1": 2.55078125,
     "memory": 3571712,
-    "others_percent": 177.01417252711028,
-    "siblings_percent": 19.45210687111102,
-    "temperature": 100.25,
-    "window_s": 0.5140831307508051
+    "others_percent": 73.25074332562568,
+    "siblings_percent": 6.867257186777407,
+    "temperature": 98.625,
+    "window_s": 0.4368556351400912
    },
    {
-    "clock_mhz": 4116.799,
-    "load1": 3.59375,
-    "memory": 3526656,
-    "others_percent": 118.87388140555679,
-    "siblings_percent": 23.77477628111136,
-    "temperature": 100.25,
-    "window_s": 0.5047366106882691
+    "clock_mhz": 4591.591,
+    "load1": 2.55078125,
+    "memory": 3555328,
+    "others_percent": 26.815945176693784,
+    "siblings_percent": 2.2346620980578153,
+    "temperature": 99.0,
+    "window_s": 0.44749494828283787
+   },
+   {
+    "clock_mhz": 4541.653,
+    "load1": 2.55078125,
+    "memory": 3563520,
+    "others_percent": 181.33215380089774,
+    "siblings_percent": 4.477337130886363,
+    "temperature": 99.25,
+    "window_s": 0.4466940821148455
+   },
+   {
+    "clock_mhz": 4541.546,
+    "load1": 2.55078125,
+    "memory": 3502080,
+    "others_percent": 73.69779774089163,
+    "siblings_percent": 13.399599589253022,
+    "temperature": 99.5,
+    "window_s": 0.44777457416057587
+   },
+   {
+    "clock_mhz": 4591.431,
+    "load1": 2.50634765625,
+    "memory": 3559424,
+    "others_percent": 50.11335676276032,
+    "siblings_percent": 4.5557597057054835,
+    "temperature": 99.625,
+    "window_s": 0.4390047169290483
    }
   ],
   "simulator": "sim"
@@ -5102,9 +5282,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "nettle-sha256": "9c421f95f418ea8e8224acbc3d968d790722f194c238c3175bc8f62d7906118b"
+   },
+   "estimate": 2948976,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "nettle-sha256",
   "cycles": 2216730037,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "ed6080ffb0bf6c54703bdca06ff33b302fb519b68ef9b75ee0f34ab9fb9eb148",
@@ -5136,64 +5334,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4237.44,
-    "load1": 3.59375,
+    "clock_mhz": 4641.369,
+    "load1": 2.50634765625,
+    "memory": 3661824,
+    "others_percent": 28.619225719970338,
+    "siblings_percent": 7.805243378173729,
+    "temperature": 99.375,
+    "window_s": 0.3843570090830326
+   },
+   {
+    "clock_mhz": 4706.147,
+    "load1": 2.50634765625,
+    "memory": 3534848,
+    "others_percent": 33.475061843796595,
+    "siblings_percent": 0.0,
+    "temperature": 99.25,
+    "window_s": 0.35847581271082163
+   },
+   {
+    "clock_mhz": 4603.174,
+    "load1": 2.50634765625,
     "memory": 3530752,
-    "others_percent": 158.62004386994298,
-    "siblings_percent": 16.919471346127253,
-    "temperature": 100.25,
-    "window_s": 0.4728280119597912
+    "others_percent": 30.621272462656773,
+    "siblings_percent": 0.0,
+    "temperature": 99.125,
+    "window_s": 0.35922739701345563
    },
    {
-    "clock_mhz": 4217.005,
-    "load1": 3.62646484375,
-    "memory": 3588096,
-    "others_percent": 117.83723278715601,
-    "siblings_percent": 14.997465991092584,
-    "temperature": 100.25,
-    "window_s": 0.46674551581963897
+    "clock_mhz": 4691.291,
+    "load1": 2.50634765625,
+    "memory": 3624960,
+    "others_percent": 44.08429860174818,
+    "siblings_percent": 2.7552686626092613,
+    "temperature": 99.0,
+    "window_s": 0.36294101318344474
    },
    {
-    "clock_mhz": 4291.874,
-    "load1": 3.62646484375,
-    "memory": 3543040,
-    "others_percent": 113.02412045980168,
-    "siblings_percent": 14.651274874418736,
-    "temperature": 100.25,
-    "window_s": 0.4777741227298975
+    "clock_mhz": 4493.473,
+    "load1": 2.50634765625,
+    "memory": 3584000,
+    "others_percent": 64.16520493014256,
+    "siblings_percent": 0.0,
+    "temperature": 98.875,
+    "window_s": 0.3584497240372002
    },
    {
-    "clock_mhz": 4192.163,
-    "load1": 3.62646484375,
-    "memory": 3612672,
-    "others_percent": 120.0360321007804,
-    "siblings_percent": 34.010209095221114,
-    "temperature": 100.25,
-    "window_s": 0.499849911313504
-   },
-   {
-    "clock_mhz": 4267.019,
-    "load1": 3.62646484375,
-    "memory": 3514368,
-    "others_percent": 239.87997027876867,
-    "siblings_percent": 37.054629555256945,
-    "temperature": 100.125,
-    "window_s": 0.51275644171983
-   },
-   {
-    "clock_mhz": 4013.023,
-    "load1": 3.65673828125,
-    "memory": 3620864,
-    "others_percent": 183.7855157490284,
-    "siblings_percent": 33.96036704058133,
-    "temperature": 100.25,
-    "window_s": 0.5005835178308189
+    "clock_mhz": 4666.267,
+    "load1": 2.50634765625,
+    "memory": 3575808,
+    "others_percent": 54.57379009415681,
+    "siblings_percent": 2.598751909245563,
+    "temperature": 98.875,
+    "window_s": 0.384800102096051
    }
   ],
   "simulator": "sim"
@@ -5581,9 +5779,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "nsichneu": "3ff859657b46aef8b917e6d93590ea3a10e163ce757e2ea4f2c825efbe326752"
+   },
+   "estimate": 4142298,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "nsichneu",
   "cycles": 2773443042,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "683433e8cabc41c805450d18f37f2cbe5ba9f37ef29e249671280085a38c9c70",
@@ -5615,64 +5831,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4317.099,
-    "load1": 3.65673828125,
-    "memory": 4276224,
-    "others_percent": 171.84741792640733,
-    "siblings_percent": 29.110764785347687,
-    "temperature": 100.125,
-    "window_s": 1.0648981649428606
+    "clock_mhz": 4641.449,
+    "load1": 2.50634765625,
+    "memory": 4071424,
+    "others_percent": 46.812285699058165,
+    "siblings_percent": 2.8371082241853434,
+    "temperature": 97.875,
+    "window_s": 0.7049431470222771
    },
    {
-    "clock_mhz": 4289.545,
-    "load1": 3.60400390625,
-    "memory": 4141056,
-    "others_percent": 159.60771059659547,
-    "siblings_percent": 33.054851306987224,
-    "temperature": 100.25,
-    "window_s": 1.0588460881263018
+    "clock_mhz": 4666.377,
+    "load1": 2.50634765625,
+    "memory": 4190208,
+    "others_percent": 36.09977983680501,
+    "siblings_percent": 6.016629972800836,
+    "temperature": 97.375,
+    "window_s": 0.6648239991627634
    },
    {
-    "clock_mhz": 4334.365,
-    "load1": 3.60400390625,
-    "memory": 4153344,
-    "others_percent": 143.53069943060473,
-    "siblings_percent": 26.18465462585357,
-    "temperature": 100.25,
-    "window_s": 1.0311382901854813
+    "clock_mhz": 4627.502,
+    "load1": 2.50634765625,
+    "memory": 4157440,
+    "others_percent": 33.7040159523617,
+    "siblings_percent": 0.0,
+    "temperature": 96.625,
+    "window_s": 0.7120813149958849
    },
    {
-    "clock_mhz": 4416.171,
-    "load1": 3.7158203125,
-    "memory": 4112384,
-    "others_percent": 141.4109618455693,
-    "siblings_percent": 17.43422817274142,
-    "temperature": 100.25,
-    "window_s": 1.0324517851695418
+    "clock_mhz": 4661.134,
+    "load1": 2.38525390625,
+    "memory": 4091904,
+    "others_percent": 40.551050836445796,
+    "siblings_percent": 1.3517016945481932,
+    "temperature": 96.0,
+    "window_s": 0.739808201789856
    },
    {
-    "clock_mhz": 4157.123,
-    "load1": 3.658203125,
-    "memory": 4141056,
-    "others_percent": 125.35450218123054,
-    "siblings_percent": 25.61989825601792,
-    "temperature": 100.25,
-    "window_s": 1.0929005150683224
+    "clock_mhz": 4666.445,
+    "load1": 2.38525390625,
+    "memory": 4132864,
+    "others_percent": 45.95105620249746,
+    "siblings_percent": 0.0,
+    "temperature": 95.75,
+    "window_s": 0.6963931331411004
    },
    {
-    "clock_mhz": 4441.827,
-    "load1": 3.525390625,
-    "memory": 4276224,
-    "others_percent": 129.31177207254004,
-    "siblings_percent": 26.652044625638023,
-    "temperature": 100.125,
-    "window_s": 1.0130554852075875
+    "clock_mhz": 4666.264,
+    "load1": 2.38525390625,
+    "memory": 4132864,
+    "others_percent": 34.90295765855331,
+    "siblings_percent": 2.7922366126842646,
+    "temperature": 95.5,
+    "window_s": 0.7162716765888035
    }
   ],
   "simulator": "sim"
@@ -6060,9 +6276,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "picojpeg": "84d6ad2af8e3f9d1fb9405b55b726987be62f5578d3a06ac8b91737dc21bd81c"
+   },
+   "estimate": 4354859,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "picojpeg",
   "cycles": 2893662039,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "b31cf8096366bae8f696fc253c8aa9c384d34d0f363f20eace0e2ca6f0fa2627",
@@ -6094,64 +6328,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4266.933,
-    "load1": 3.525390625,
-    "memory": 3825664,
-    "others_percent": 153.7859970428307,
-    "siblings_percent": 21.969428148975812,
-    "temperature": 100.125,
-    "window_s": 0.5917313783429563
+    "clock_mhz": 4616.586,
+    "load1": 2.38525390625,
+    "memory": 3706880,
+    "others_percent": 34.486055482436804,
+    "siblings_percent": 0.0,
+    "temperature": 96.625,
+    "window_s": 0.49295286927372217
    },
    {
-    "clock_mhz": 4142.402,
-    "load1": 3.32275390625,
-    "memory": 3731456,
-    "others_percent": 98.29040224555612,
-    "siblings_percent": 23.323146295555695,
-    "temperature": 100.125,
-    "window_s": 0.6002620668150485
+    "clock_mhz": 4616.496,
+    "load1": 2.38525390625,
+    "memory": 3715072,
+    "others_percent": 66.7441926925463,
+    "siblings_percent": 2.0225512937135246,
+    "temperature": 97.5,
+    "window_s": 0.4944250378757715
    },
    {
-    "clock_mhz": 3879.97,
-    "load1": 3.32275390625,
-    "memory": 3796992,
-    "others_percent": 101.00948769631314,
-    "siblings_percent": 25.252371924078286,
-    "temperature": 100.125,
-    "window_s": 0.6336038471199572
+    "clock_mhz": 4616.465,
+    "load1": 2.38525390625,
+    "memory": 3710976,
+    "others_percent": 42.31613548672161,
+    "siblings_percent": 2.0150540707962676,
+    "temperature": 97.875,
+    "window_s": 0.4962645987980068
    },
    {
-    "clock_mhz": 4267.154,
-    "load1": 3.32275390625,
-    "memory": 3821568,
-    "others_percent": 117.4358219697003,
-    "siblings_percent": 17.695808789954842,
-    "temperature": 100.125,
-    "window_s": 0.6216161199845374
+    "clock_mhz": 4654.221,
+    "load1": 2.38525390625,
+    "memory": 3817472,
+    "others_percent": 46.14254137074042,
+    "siblings_percent": 3.8452117808950343,
+    "temperature": 98.125,
+    "window_s": 0.5201273984275758
    },
    {
-    "clock_mhz": 4267.099,
-    "load1": 3.32275390625,
-    "memory": 3833856,
-    "others_percent": 119.57909923806828,
-    "siblings_percent": 23.601138007513477,
-    "temperature": 100.125,
-    "window_s": 0.635562573093921
+    "clock_mhz": 4615.094,
+    "load1": 2.38525390625,
+    "memory": 3829760,
+    "others_percent": 102.7952370026923,
+    "siblings_percent": 5.710846500149572,
+    "temperature": 98.25,
+    "window_s": 0.5253161680884659
    },
    {
-    "clock_mhz": 4291.839,
-    "load1": 3.13671875,
-    "memory": 3743744,
-    "others_percent": 136.27090641650042,
-    "siblings_percent": 18.73724963226881,
-    "temperature": 100.25,
-    "window_s": 0.5870658829808235
+    "clock_mhz": 4566.632,
+    "load1": 2.38525390625,
+    "memory": 3698688,
+    "others_percent": 165.76382808289387,
+    "siblings_percent": 5.920136717246209,
+    "temperature": 98.75,
+    "window_s": 0.5067450539208949
    }
   ],
   "simulator": "sim"
@@ -6539,9 +6773,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "qrduino": "a54879be4c24382c812fcddf53823c1ea803cc1bc5cca9f7a7efcdfbe018a255"
+   },
+   "estimate": 3527911,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "qrduino",
   "cycles": 2438457047,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "ef67ca0ecfa97dc50cae5bf44343a615253b9bf2ffa787d826b8b07c3200fb1f",
@@ -6573,64 +6825,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4267.182,
-    "load1": 3.13671875,
-    "memory": 4136960,
-    "others_percent": 123.48576557628776,
-    "siblings_percent": 31.806939618134727,
-    "temperature": 100.25,
-    "window_s": 0.5344745581969619
+    "clock_mhz": 4616.373,
+    "load1": 2.4345703125,
+    "memory": 4022272,
+    "others_percent": 116.68553179928342,
+    "siblings_percent": 11.439758019537592,
+    "temperature": 98.625,
+    "window_s": 0.4370721820741892
    },
    {
-    "clock_mhz": 4268.819,
-    "load1": 3.13671875,
-    "memory": 4075520,
-    "others_percent": 98.31847329405036,
-    "siblings_percent": 24.57961832351259,
-    "temperature": 100.25,
-    "window_s": 0.5288934851996601
+    "clock_mhz": 4616.49,
+    "load1": 2.4345703125,
+    "memory": 4038656,
+    "others_percent": 81.9728726744142,
+    "siblings_percent": 2.3420820764118346,
+    "temperature": 99.0,
+    "window_s": 0.4269705191254616
    },
    {
-    "clock_mhz": 4267.169,
-    "load1": 2.96533203125,
-    "memory": 4141056,
-    "others_percent": 149.8364883926481,
-    "siblings_percent": 25.897664660457696,
-    "temperature": 100.25,
-    "window_s": 0.5405892841517925
+    "clock_mhz": 4616.527,
+    "load1": 2.4345703125,
+    "memory": 4096000,
+    "others_percent": 49.56370932593657,
+    "siblings_percent": 4.720353269136817,
+    "temperature": 99.0,
+    "window_s": 0.4236971018835902
    },
    {
-    "clock_mhz": 4292.127,
-    "load1": 2.96533203125,
+    "clock_mhz": 4641.808,
+    "load1": 2.4345703125,
     "memory": 4071424,
-    "others_percent": 164.0254181766335,
-    "siblings_percent": 24.794539956932976,
-    "temperature": 100.25,
-    "window_s": 0.5243089818395674
+    "others_percent": 70.92464991265682,
+    "siblings_percent": 2.364154997088561,
+    "temperature": 99.25,
+    "window_s": 0.422984111122787
    },
    {
-    "clock_mhz": 4230.93,
-    "load1": 2.96533203125,
-    "memory": 4087808,
-    "others_percent": 116.47294003522856,
-    "siblings_percent": 12.048924831230542,
-    "temperature": 100.25,
-    "window_s": 0.49796974286437035
+    "clock_mhz": 4616.462,
+    "load1": 2.4345703125,
+    "memory": 4222976,
+    "others_percent": 37.399685891186955,
+    "siblings_percent": 0.0,
+    "temperature": 99.125,
+    "window_s": 0.4278110796585679
    },
    {
-    "clock_mhz": 4270.015,
-    "load1": 3.04833984375,
-    "memory": 4120576,
-    "others_percent": 117.13897291587794,
-    "siblings_percent": 16.15709971253489,
-    "temperature": 100.125,
-    "window_s": 0.49513836903497577
+    "clock_mhz": 4616.56,
+    "load1": 2.4345703125,
+    "memory": 4083712,
+    "others_percent": 45.06929823342393,
+    "siblings_percent": 0.0,
+    "temperature": 99.0,
+    "window_s": 0.4215730163268745
    }
   ],
   "simulator": "sim"
@@ -7018,9 +7270,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "sglib-combined": "3fd0231a60b1f95501faa2512fb023cfa63fd4f9d6103377a9b181d86bf66a0a"
+   },
+   "estimate": 3772674,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "sglib-combined",
   "cycles": 2387523650,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "d6a4635c99f0aa74622d4a440a5f70efd801d6d06885b6e3efb42c271995aebd",
@@ -7052,64 +7322,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4217.212,
-    "load1": 3.04833984375,
-    "memory": 3723264,
-    "others_percent": 153.56958341700366,
-    "siblings_percent": 23.88860186486724,
-    "temperature": 100.125,
-    "window_s": 0.5860535530373454
+    "clock_mhz": 4640.855,
+    "load1": 2.4345703125,
+    "memory": 3559424,
+    "others_percent": 39.38408549743942,
+    "siblings_percent": 0.0,
+    "temperature": 99.0,
+    "window_s": 0.4570373990572989
    },
    {
-    "clock_mhz": 4186.97,
-    "load1": 2.88427734375,
-    "memory": 3657728,
-    "others_percent": 93.43602496518008,
-    "siblings_percent": 20.152868129744725,
-    "temperature": 100.125,
-    "window_s": 0.5458280146121979
+    "clock_mhz": 4616.523,
+    "load1": 2.4345703125,
+    "memory": 3772416,
+    "others_percent": 28.553652570853604,
+    "siblings_percent": 10.982174065712925,
+    "temperature": 99.0,
+    "window_s": 0.4552832590416074
    },
    {
-    "clock_mhz": 4265.878,
-    "load1": 2.88427734375,
-    "memory": 3596288,
-    "others_percent": 107.08704410808477,
-    "siblings_percent": 12.493488479276557,
-    "temperature": 100.125,
-    "window_s": 0.5602918681688607
+    "clock_mhz": 4616.535,
+    "load1": 2.4345703125,
+    "memory": 3584000,
+    "others_percent": 48.082268130309856,
+    "siblings_percent": 0.0,
+    "temperature": 99.0,
+    "window_s": 0.4575491310097277
    },
    {
-    "clock_mhz": 4245.993,
-    "load1": 2.88427734375,
-    "memory": 3641344,
-    "others_percent": 109.58509937603012,
-    "siblings_percent": 30.346642904131414,
-    "temperature": 100.25,
-    "window_s": 0.5931463344022632
+    "clock_mhz": 4616.531,
+    "load1": 2.4345703125,
+    "memory": 3645440,
+    "others_percent": 26.50549217830752,
+    "siblings_percent": 0.0,
+    "temperature": 98.875,
+    "window_s": 0.4527363581582904
    },
    {
-    "clock_mhz": 4491.093,
-    "load1": 2.88427734375,
-    "memory": 3665920,
-    "others_percent": 153.1295015395093,
-    "siblings_percent": 32.32733921389641,
-    "temperature": 100.25,
-    "window_s": 0.5877378238365054
+    "clock_mhz": 4616.551,
+    "load1": 2.4345703125,
+    "memory": 3567616,
+    "others_percent": 59.172762951037114,
+    "siblings_percent": 8.766335252005499,
+    "temperature": 99.125,
+    "window_s": 0.4562910138629377
    },
    {
-    "clock_mhz": 4116.93,
-    "load1": 2.81298828125,
-    "memory": 3579904,
-    "others_percent": 120.99386100487406,
-    "siblings_percent": 31.49155286428229,
-    "temperature": 100.25,
-    "window_s": 0.6033363956958055
+    "clock_mhz": 4591.598,
+    "load1": 2.3193359375,
+    "memory": 3686400,
+    "others_percent": 52.38198062082059,
+    "siblings_percent": 0.0,
+    "temperature": 99.0,
+    "window_s": 0.45817282423377037
    }
   ],
   "simulator": "sim"
@@ -7497,9 +7767,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "slre": "cf8230ebc15fd4f4bb8b64f2951e2c29d42f4cc1501e2c5612fa707de03d8643"
+   },
+   "estimate": 3709642,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "slre",
   "cycles": 2185656040,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "19498f4d6f8ca873e4d2607060ad3bc478b72bca00f0368f806ddc9a41ef3e1d",
@@ -7531,64 +7819,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4317.102,
-    "load1": 2.81298828125,
-    "memory": 3485696,
-    "others_percent": 89.55655407676078,
-    "siblings_percent": 23.65644824669153,
-    "temperature": 100.25,
-    "window_s": 0.5918048159219325
+    "clock_mhz": 4691.396,
+    "load1": 2.3193359375,
+    "memory": 3497984,
+    "others_percent": 58.47790267005368,
+    "siblings_percent": 10.442482619652443,
+    "temperature": 98.875,
+    "window_s": 0.4788133418187499
    },
    {
-    "clock_mhz": 4317.076,
-    "load1": 2.66748046875,
-    "memory": 3424256,
-    "others_percent": 129.1371452947153,
-    "siblings_percent": 13.593383715233193,
-    "temperature": 100.125,
-    "window_s": 0.5885216048918664
+    "clock_mhz": 4616.541,
+    "load1": 2.3193359375,
+    "memory": 3432448,
+    "others_percent": 62.25476021929551,
+    "siblings_percent": 4.150317347953035,
+    "temperature": 98.875,
+    "window_s": 0.48189086094498634
    },
    {
-    "clock_mhz": 4292.059,
-    "load1": 2.66748046875,
-    "memory": 3485696,
-    "others_percent": 112.41022075279868,
-    "siblings_percent": 20.4382219550543,
-    "temperature": 100.125,
-    "window_s": 0.5871352227404714
+    "clock_mhz": 4641.47,
+    "load1": 2.3193359375,
+    "memory": 3497984,
+    "others_percent": 55.55540890180756,
+    "siblings_percent": 10.288038685519918,
+    "temperature": 98.875,
+    "window_s": 0.48600128293037415
    },
    {
-    "clock_mhz": 4292.562,
-    "load1": 2.53369140625,
-    "memory": 3514368,
-    "others_percent": 117.5365286921936,
-    "siblings_percent": 11.753652869219362,
-    "temperature": 100.125,
-    "window_s": 0.5955595318228006
+    "clock_mhz": 4641.503,
+    "load1": 2.3193359375,
+    "memory": 3547136,
+    "others_percent": 36.740439222772395,
+    "siblings_percent": 0.0,
+    "temperature": 98.75,
+    "window_s": 0.5171413407661021
    },
    {
-    "clock_mhz": 4580.895,
-    "load1": 2.53369140625,
-    "memory": 3485696,
-    "others_percent": 113.34528769088566,
-    "siblings_percent": 5.07516213541279,
-    "temperature": 100.125,
-    "window_s": 0.591114120092243
+    "clock_mhz": 4641.472,
+    "load1": 2.3193359375,
+    "memory": 3571712,
+    "others_percent": 44.03181597900568,
+    "siblings_percent": 6.2902594255722395,
+    "temperature": 98.5,
+    "window_s": 0.47692786529660225
    },
    {
-    "clock_mhz": 4341.929,
-    "load1": 2.53369140625,
-    "memory": 3510272,
-    "others_percent": 101.02079870310962,
-    "siblings_percent": 13.034941768143177,
-    "temperature": 100.25,
-    "window_s": 0.6137350010685623
+    "clock_mhz": 4613.222,
+    "load1": 2.3193359375,
+    "memory": 3489792,
+    "others_percent": 37.54949764753333,
+    "siblings_percent": 5.928868049610524,
+    "temperature": 98.5,
+    "window_s": 0.5059987800195813
    }
   ],
   "simulator": "sim"
@@ -7976,9 +8264,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "st": "c14e980e438e32d839a75139a7c6dff40427dbb273481a1677a19d91276162c7"
+   },
+   "estimate": 3760133,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "st",
   "cycles": 2455822248,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "0700d067fd52bb43cb40adf90e4fb3e6038f70b6f971facd65bd46ae0b0f6561",
@@ -8010,64 +8316,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4316.653,
-    "load1": 2.53369140625,
-    "memory": 3493888,
-    "others_percent": 112.6891998309978,
-    "siblings_percent": 8.285970575808662,
-    "temperature": 100.25,
-    "window_s": 0.6034296108409762
+    "clock_mhz": 4616.427,
+    "load1": 2.3193359375,
+    "memory": 3559424,
+    "others_percent": 72.87705995174754,
+    "siblings_percent": 0.0,
+    "temperature": 98.5,
+    "window_s": 0.49398260610178113
    },
    {
-    "clock_mhz": 4316.674,
-    "load1": 2.41064453125,
-    "memory": 3510272,
-    "others_percent": 98.35076180113782,
-    "siblings_percent": 18.336582708686713,
-    "temperature": 100.125,
-    "window_s": 0.5998936756514013
+    "clock_mhz": 4666.308,
+    "load1": 2.3193359375,
+    "memory": 3543040,
+    "others_percent": 104.24703753816347,
+    "siblings_percent": 2.1718132820450724,
+    "temperature": 98.75,
+    "window_s": 0.4604447390884161
    },
    {
-    "clock_mhz": 4318.749,
-    "load1": 2.41064453125,
-    "memory": 3514368,
-    "others_percent": 202.04254268565722,
-    "siblings_percent": 13.140978386059007,
-    "temperature": 100.25,
-    "window_s": 0.6087826769798994
+    "clock_mhz": 4641.304,
+    "load1": 2.3193359375,
+    "memory": 3522560,
+    "others_percent": 40.897337294394106,
+    "siblings_percent": 2.1524914365470584,
+    "temperature": 98.75,
+    "window_s": 0.4645779225975275
    },
    {
-    "clock_mhz": 4341.522,
-    "load1": 2.41064453125,
-    "memory": 3575808,
-    "others_percent": 107.87843324592214,
-    "siblings_percent": 12.691580381873191,
-    "temperature": 100.25,
-    "window_s": 0.6303391507826746
+    "clock_mhz": 4641.519,
+    "load1": 2.21337890625,
+    "memory": 3522560,
+    "others_percent": 59.35600066339186,
+    "siblings_percent": 0.0,
+    "temperature": 98.625,
+    "window_s": 0.5559673770330846
    },
    {
-    "clock_mhz": 4341.993,
-    "load1": 2.29736328125,
+    "clock_mhz": 4616.519,
+    "load1": 2.21337890625,
     "memory": 3518464,
-    "others_percent": 113.47626815367707,
-    "siblings_percent": 18.090419560731124,
-    "temperature": 100.25,
-    "window_s": 0.6080566546879709
+    "others_percent": 49.05359552488523,
+    "siblings_percent": 0.0,
+    "temperature": 98.625,
+    "window_s": 0.4688749061897397
    },
    {
-    "clock_mhz": 4128.301,
-    "load1": 2.29736328125,
-    "memory": 3506176,
-    "others_percent": 193.7342506161566,
-    "siblings_percent": 32.80983276563942,
-    "temperature": 100.25,
-    "window_s": 0.6400520280003548
+    "clock_mhz": 4641.337,
+    "load1": 2.21337890625,
+    "memory": 3481600,
+    "others_percent": 39.91995599760963,
+    "siblings_percent": 1.9009502856004588,
+    "temperature": 98.375,
+    "window_s": 0.5260526840575039
    }
   ],
   "simulator": "sim"
@@ -8455,9 +8761,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "statemate": "6c71185798194d3ef16df01e939dd1ce761fb7c945810a5fc6e6d036b3dd1832"
+   },
+   "estimate": 2560225,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "statemate",
   "cycles": 1900759233,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "af04fc5269b11e46a3b7c29368c352fa6e312be6d013926791315357f8c1e11c",
@@ -8489,64 +8813,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4049.884,
-    "load1": 2.29736328125,
-    "memory": 3411968,
-    "others_percent": 223.73714360105535,
-    "siblings_percent": 48.14596761035368,
-    "temperature": 100.375,
-    "window_s": 0.3530929139815271
+    "clock_mhz": 4616.495,
+    "load1": 2.21337890625,
+    "memory": 3477504,
+    "others_percent": 59.01039455062404,
+    "siblings_percent": 0.0,
+    "temperature": 98.375,
+    "window_s": 0.27113867178559303
    },
    {
-    "clock_mhz": 4296.369,
-    "load1": 2.193359375,
-    "memory": 3461120,
-    "others_percent": 125.8302744414785,
-    "siblings_percent": 35.56072973346131,
-    "temperature": 100.125,
-    "window_s": 0.3655718006193638
+    "clock_mhz": 4666.157,
+    "load1": 2.21337890625,
+    "memory": 3391488,
+    "others_percent": 36.535358524007506,
+    "siblings_percent": 3.6535358524007506,
+    "temperature": 98.375,
+    "window_s": 0.2737074550241232
    },
    {
-    "clock_mhz": 3963.654,
-    "load1": 2.193359375,
-    "memory": 3493888,
-    "others_percent": 109.9772225727663,
-    "siblings_percent": 17.36482461675257,
-    "temperature": 100.25,
-    "window_s": 0.34552609268575907
+    "clock_mhz": 4641.472,
+    "load1": 2.21337890625,
+    "memory": 3502080,
+    "others_percent": 22.021262320460274,
+    "siblings_percent": 0.0,
+    "temperature": 98.375,
+    "window_s": 0.27246394474059343
    },
    {
-    "clock_mhz": 4267.079,
-    "load1": 2.193359375,
-    "memory": 3411968,
-    "others_percent": 153.53687782927034,
-    "siblings_percent": 12.04210806504081,
-    "temperature": 100.25,
-    "window_s": 0.33216775488108397
+    "clock_mhz": 4641.264,
+    "load1": 2.21337890625,
+    "memory": 3547136,
+    "others_percent": 47.746418161975626,
+    "siblings_percent": 3.410458440141116,
+    "temperature": 98.375,
+    "window_s": 0.2932157120667398
    },
    {
-    "clock_mhz": 4341.971,
-    "load1": 2.193359375,
-    "memory": 3420160,
-    "others_percent": 91.35487668977285,
-    "siblings_percent": 21.316137894280335,
-    "temperature": 100.25,
-    "window_s": 0.3283896939828992
+    "clock_mhz": 4641.473,
+    "load1": 2.21337890625,
+    "memory": 3497984,
+    "others_percent": 44.79178400355648,
+    "siblings_percent": 3.4455218464274218,
+    "temperature": 98.375,
+    "window_s": 0.2902317978441715
    },
    {
-    "clock_mhz": 4489.74,
-    "load1": 2.177734375,
-    "memory": 3436544,
-    "others_percent": 112.67615134635392,
-    "siblings_percent": 25.039144743634207,
-    "temperature": 100.25,
-    "window_s": 0.3194997305981815
+    "clock_mhz": 4616.482,
+    "load1": 2.21337890625,
+    "memory": 3395584,
+    "others_percent": 51.26711003076125,
+    "siblings_percent": 3.6619364307686606,
+    "temperature": 98.25,
+    "window_s": 0.2730795629322529
    }
   ],
   "simulator": "sim"
@@ -8934,9 +9258,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "ud": "fcffd13daa02f65deaaa6db71a87f50ad761be004a8f1707e012951f3f8339ef"
+   },
+   "estimate": 3927249,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "ud",
   "cycles": 2739325246,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "861771bc0651bca01d13a380dda90e483a9d1a96cb28021eb14b2281074287c1",
@@ -8968,64 +9310,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4267.173,
-    "load1": 2.177734375,
-    "memory": 3440640,
-    "others_percent": 105.63410656521665,
-    "siblings_percent": 7.545293326086903,
-    "temperature": 100.125,
-    "window_s": 0.5301318089477718
+    "clock_mhz": 4616.53,
+    "load1": 2.21337890625,
+    "memory": 3514368,
+    "others_percent": 38.716589718974554,
+    "siblings_percent": 0.0,
+    "temperature": 98.625,
+    "window_s": 0.4649169808253646
    },
    {
-    "clock_mhz": 4233.86,
-    "load1": 2.177734375,
-    "memory": 3440640,
-    "others_percent": 129.06593811853077,
-    "siblings_percent": 29.650283081284094,
-    "temperature": 100.125,
-    "window_s": 0.5733503438532352
+    "clock_mhz": 4616.292,
+    "load1": 2.21337890625,
+    "memory": 3497984,
+    "others_percent": 45.16000813964837,
+    "siblings_percent": 2.150476578078494,
+    "temperature": 98.625,
+    "window_s": 0.46501320227980614
    },
    {
-    "clock_mhz": 4291.912,
-    "load1": 2.177734375,
-    "memory": 3432448,
-    "others_percent": 91.16775643390031,
-    "siblings_percent": 15.779034767405822,
-    "temperature": 100.125,
-    "window_s": 0.5703770942054689
+    "clock_mhz": 4624.621,
+    "load1": 2.21337890625,
+    "memory": 3514368,
+    "others_percent": 124.98347094586578,
+    "siblings_percent": 10.59181957168354,
+    "temperature": 98.875,
+    "window_s": 0.47206242196261883
    },
    {
-    "clock_mhz": 4242.219,
-    "load1": 2.0830078125,
-    "memory": 3407872,
-    "others_percent": 217.21768530977621,
-    "siblings_percent": 18.101473775814686,
-    "temperature": 100.25,
-    "window_s": 0.5524412058293819
+    "clock_mhz": 4616.566,
+    "load1": 2.21337890625,
+    "memory": 3371008,
+    "others_percent": 83.52930503754257,
+    "siblings_percent": 4.283554104489362,
+    "temperature": 99.0,
+    "window_s": 0.46690200502052903
    },
    {
-    "clock_mhz": 4241.654,
-    "load1": 2.0830078125,
-    "memory": 3411968,
-    "others_percent": 118.20662183977299,
-    "siblings_percent": 15.010364678066413,
-    "temperature": 100.25,
-    "window_s": 0.5329650659114122
+    "clock_mhz": 4690.734,
+    "load1": 2.1162109375,
+    "memory": 3358720,
+    "others_percent": 101.44173431053709,
+    "siblings_percent": 10.566847324014281,
+    "temperature": 99.125,
+    "window_s": 0.47317802999168634
    },
    {
-    "clock_mhz": 4241.97,
-    "load1": 2.0830078125,
-    "memory": 3436544,
-    "others_percent": 156.87493228263443,
-    "siblings_percent": 28.850562258875296,
-    "temperature": 100.125,
-    "window_s": 0.5545819127000868
+    "clock_mhz": 4641.476,
+    "load1": 2.1162109375,
+    "memory": 3457024,
+    "others_percent": 28.035903687835756,
+    "siblings_percent": 4.3132159519747315,
+    "temperature": 99.125,
+    "window_s": 0.46369113493710756
    }
   ],
   "simulator": "sim"
@@ -9413,9 +9755,27 @@
   "simulator": "renode"
  },
  {
+  "basis": {
+   "elfs": {
+    "wikisort": "2b1a39eee50150d5922b51c876aaf221440bb9d94fd766d8039826c619df9af4"
+   },
+   "estimate": 2745169,
+   "tools": {
+    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
+    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
+    "libc": "glibc 2.39",
+    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "valgrind": "valgrind-3.22.0"
+   },
+   "weights": {
+    "cycles_per_forwarding": 11,
+    "cycles_per_instruction": 0.259
+   }
+  },
   "benchmark": "wikisort",
   "cycles": 1577475672,
-  "date": "2026-12-01T21:14:53Z",
+  "date": "2026-12-03T13:27:54Z",
   "key": {
    "adapter": "9aabf6e693755dcaa44a9b776ede2816e9bf5e6971463e37f476506347133450",
    "elf": "e2c6913b7da3b6b6d46f70a1c851893cd75a93db6decbfaa63449ded28b23b19",
@@ -9447,64 +9807,64 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "d6a31f8ddf8802aea027ee3698d421c99da6f9c3577c778021303777f28cbfa7"
+     "bench": "eb6272342b27c4ea492c551773936da505764fc60cf76e0fb002e271cbb555a8"
     }
    }
   },
   "runs": [
    {
-    "clock_mhz": 4292.92,
-    "load1": 2.0830078125,
-    "memory": 3784704,
-    "others_percent": 169.29593458319908,
-    "siblings_percent": 16.014480298410724,
-    "temperature": 100.25,
-    "window_s": 0.4371044123545289
+    "clock_mhz": 4616.542,
+    "load1": 2.1162109375,
+    "memory": 3817472,
+    "others_percent": 22.747077240149192,
+    "siblings_percent": 0.0,
+    "temperature": 99.25,
+    "window_s": 0.35169353475794196
    },
    {
-    "clock_mhz": 3758.559,
-    "load1": 1.99609375,
-    "memory": 3723264,
-    "others_percent": 200.08949428516405,
-    "siblings_percent": 20.698913201913523,
-    "temperature": 100.125,
-    "window_s": 0.43480543699115515
+    "clock_mhz": 4616.566,
+    "load1": 2.1162109375,
+    "memory": 3870720,
+    "others_percent": 54.893533876919875,
+    "siblings_percent": 10.978706775383975,
+    "temperature": 99.25,
+    "window_s": 0.36434163711965084
    },
    {
-    "clock_mhz": 4292.073,
-    "load1": 1.99609375,
-    "memory": 3764224,
-    "others_percent": 122.0788194173964,
-    "siblings_percent": 7.0430088125421,
-    "temperature": 100.25,
-    "window_s": 0.42595431581139565
+    "clock_mhz": 4599.236,
+    "load1": 2.1162109375,
+    "memory": 3719168,
+    "others_percent": 54.23706366063025,
+    "siblings_percent": 2.854582297927908,
+    "temperature": 99.375,
+    "window_s": 0.3503139498643577
    },
    {
-    "clock_mhz": 4218.01,
-    "load1": 1.99609375,
-    "memory": 3723264,
-    "others_percent": 212.50279078100692,
-    "siblings_percent": 39.0311248373278,
-    "temperature": 100.125,
-    "window_s": 0.4611704139970243
+    "clock_mhz": 4640.883,
+    "load1": 2.1162109375,
+    "memory": 3719168,
+    "others_percent": 51.53142285046294,
+    "siblings_percent": 5.725713650051438,
+    "temperature": 99.375,
+    "window_s": 0.3493014359846711
    },
    {
-    "clock_mhz": 4365.884,
-    "load1": 1.99609375,
-    "memory": 3710976,
-    "others_percent": 186.29079749121135,
-    "siblings_percent": 15.902872956566824,
-    "temperature": 100.125,
-    "window_s": 0.4401720380410552
+    "clock_mhz": 4616.575,
+    "load1": 2.1162109375,
+    "memory": 3805184,
+    "others_percent": 37.07191747809469,
+    "siblings_percent": 5.703371919706876,
+    "temperature": 99.25,
+    "window_s": 0.3506697490811348
    },
    {
-    "clock_mhz": 4226.21,
-    "load1": 2.31689453125,
-    "memory": 3751936,
-    "others_percent": 219.50515655408296,
-    "siblings_percent": 29.724656616698734,
-    "temperature": 100.25,
-    "window_s": 0.4373473566956818
+    "clock_mhz": 4716.337,
+    "load1": 2.1162109375,
+    "memory": 3678208,
+    "others_percent": 22.579744347532955,
+    "siblings_percent": 0.0,
+    "temperature": 99.375,
+    "window_s": 0.354299848433584
    }
   ],
   "simulator": "sim"

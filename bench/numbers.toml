@@ -12,6 +12,7 @@ cpu = "AMD Ryzen 7 7840U w/ Radeon  780M Graphics"
 libc = "glibc 2.39"
 valgrind = "valgrind-3.22.0"
 objdump = "GNU objdump (GNU Binutils for Ubuntu) 2.42"
+counting = "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45"
 
 [elfs]
 "coremark" = "6769d75f56e1846e958b1dd4275b0b7c7d1400ee44d94623dc580f8c5a8a01af"
@@ -37,7 +38,7 @@ objdump = "GNU objdump (GNU Binutils for Ubuntu) 2.42"
 
 [benchmarks."coremark"]
 generated = 14407989
-rust = 3229965
+rust = 3229962
 forwardings = 0
 loads = 1218794
 stores = 2349363
@@ -45,7 +46,7 @@ estimate = 3731669
 
 [benchmarks."aha-mont64"]
 generated = 10850048
-rust = 50767
+rust = 50764
 forwardings = 0
 loads = 848167
 stores = 2197950
@@ -53,7 +54,7 @@ estimate = 2810162
 
 [benchmarks."crc32"]
 generated = 16372925
-rust = 25022
+rust = 25019
 forwardings = 0
 loads = 1045175
 stores = 1567936
@@ -61,7 +62,7 @@ estimate = 4240588
 
 [benchmarks."cubic"]
 generated = 17601496
-rust = 41357
+rust = 41354
 forwardings = 0
 loads = 1180502
 stores = 2418903
@@ -69,7 +70,7 @@ estimate = 4558787
 
 [benchmarks."edn"]
 generated = 17932341
-rust = 42958
+rust = 42955
 forwardings = 0
 loads = 2084026
 stores = 2181730
@@ -77,7 +78,7 @@ estimate = 4644476
 
 [benchmarks."huffbench"]
 generated = 12493108
-rust = 41899
+rust = 41896
 forwardings = 0
 loads = 1042670
 stores = 2421711
@@ -85,7 +86,7 @@ estimate = 3235715
 
 [benchmarks."matmult-int"]
 generated = 19133748
-rust = 44050
+rust = 44047
 forwardings = 0
 loads = 2358525
 stores = 2268932
@@ -93,7 +94,7 @@ estimate = 4955641
 
 [benchmarks."minver"]
 generated = 15760696
-rust = 44947
+rust = 44944
 forwardings = 0
 loads = 1464122
 stores = 2533051
@@ -101,7 +102,7 @@ estimate = 4082020
 
 [benchmarks."nbody"]
 generated = 11155251
-rust = 20666
+rust = 20663
 forwardings = 0
 loads = 728318
 stores = 1677759
@@ -109,7 +110,7 @@ estimate = 2889210
 
 [benchmarks."nettle-aes"]
 generated = 15606044
-rust = 48865
+rust = 48862
 forwardings = 0
 loads = 1842467
 stores = 1803550
@@ -117,7 +118,7 @@ estimate = 4041965
 
 [benchmarks."nettle-sha256"]
 generated = 11386007
-rust = 43044
+rust = 43041
 forwardings = 0
 loads = 1438318
 stores = 1208899
@@ -125,7 +126,7 @@ estimate = 2948976
 
 [benchmarks."nsichneu"]
 generated = 15993430
-rust = 50435
+rust = 50432
 forwardings = 0
 loads = 1231017
 stores = 3077529
@@ -133,7 +134,7 @@ estimate = 4142298
 
 [benchmarks."picojpeg"]
 generated = 16814126
-rust = 48199
+rust = 48196
 forwardings = 0
 loads = 1922856
 stores = 1932964
@@ -141,7 +142,7 @@ estimate = 4354859
 
 [benchmarks."qrduino"]
 generated = 13621278
-rust = 46603
+rust = 46600
 forwardings = 0
 loads = 1369061
 stores = 2160812
@@ -149,7 +150,7 @@ estimate = 3527911
 
 [benchmarks."sglib-combined"]
 generated = 14566309
-rust = 30801
+rust = 30798
 forwardings = 0
 loads = 1439276
 stores = 2123790
@@ -157,7 +158,7 @@ estimate = 3772674
 
 [benchmarks."slre"]
 generated = 14322941
-rust = 26852
+rust = 26849
 forwardings = 0
 loads = 1270416
 stores = 2370640
@@ -165,7 +166,7 @@ estimate = 3709642
 
 [benchmarks."st"]
 generated = 14517888
-rust = 59932
+rust = 59929
 forwardings = 0
 loads = 1068476
 stores = 2134801
@@ -173,7 +174,7 @@ estimate = 3760133
 
 [benchmarks."statemate"]
 generated = 9885040
-rust = 44105
+rust = 44102
 forwardings = 0
 loads = 1107709
 stores = 805264
@@ -181,7 +182,7 @@ estimate = 2560225
 
 [benchmarks."ud"]
 generated = 15163125
-rust = 38049
+rust = 38046
 forwardings = 0
 loads = 1786935
 stores = 2212594
@@ -189,7 +190,7 @@ estimate = 3927249
 
 [benchmarks."wikisort"]
 generated = 10599110
-rust = 34603
+rust = 34600
 forwardings = 0
 loads = 942780
 stores = 1111700

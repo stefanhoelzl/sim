@@ -360,8 +360,8 @@ def measure_all(runner, elf_dir, out=OUT):
 
 
 def tools():
-    """What the numbers depend on beyond the code and the ELFs: {tool: its version}."""
+    """What the numbers depend on beyond the code and the ELFs: {tool: its version}, and this counting code's sha256."""
     return {"rustc": common.run(["rustc", "--version"]).strip(), "cpu": common.cpuinfo().get("model name", ""),
             "libc": " ".join(os.confstr("CS_GNU_LIBC_VERSION").split()),
             "valgrind": common.run(["valgrind", "--version"]).strip(),
-            "objdump": common.run(["objdump", "--version"]).splitlines()[0]}
+            "objdump": common.run(["objdump", "--version"]).splitlines()[0], "counting": common.sha256(__file__)}
