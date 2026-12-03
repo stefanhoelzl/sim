@@ -1,6 +1,6 @@
 # Feature 7: the firmware's property tests as deterministic cases
 
-Status: in planning; the human chose a feature of its own (2026-12-03). Milestone: [fast-tests](README.md). Before
+Status: done (gate passed on 02bea1033); the human chose a feature of its own (2026-12-03). Milestone: [fast-tests](README.md). Before
 feature 6, which removes the props class from both workspaces.
 
 ## Goal

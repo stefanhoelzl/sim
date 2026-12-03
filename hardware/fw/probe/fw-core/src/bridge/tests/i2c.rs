@@ -75,6 +75,14 @@ fn the_speed_check_follows_the_drivers_counts_and_its_fast_mode_plus_clock() {
 }
 
 #[test]
+fn the_low_count_may_reach_0xffff_and_not_one_more() {
+    // At 1000 Hz: 109 225 000 Hz gives a period of (109 225 000 + 500) / 1000 = 109 225 clocks and a low count of
+    // 109 225 x 3 / 5 = 65 535; 109 227 000 Hz gives 109 227 clocks and a low count of 327 681 / 5 = 65 536.
+    assert!(regs::i2c_accepts(109_225_000, 1_000));
+    assert!(!regs::i2c_accepts(109_227_000, 1_000));
+}
+
+#[test]
 fn fast_mode_plus_needs_a_clk_peri_above_32_mhz_not_at_it() {
     assert!(!regs::i2c_accepts(32_000_000, 1_000_000), "at 32 MHz");
     assert!(regs::i2c_accepts(32_000_001, 1_000_000), "above 32 MHz");
@@ -84,6 +92,51 @@ fn fast_mode_plus_needs_a_clk_peri_above_32_mhz_not_at_it() {
 fn i2c1_runs_at_the_drivers_default_of_100_khz() {
     assert_eq!(speed(100_000), I2cSpeed::DEFAULT);
     assert_eq!(Hz::from(I2cSpeed::DEFAULT), Hz::new(100_000));
+}
+
+/// Whether embassy-rp 0.10.0's `set_config_inner` accepts `speed` at `clk` (`i2c.rs` lines 411 to 462), transcribed
+/// with every check, the SDA hold count included.
+fn driver_accepts(clk: u32, speed: u32) -> bool {
+    if speed > 1_000_000 {
+        return false;
+    }
+    let period = (clk + speed / 2) / speed;
+    let lcnt = period * 3 / 5;
+    let hcnt = period - lcnt;
+    if hcnt > 0xffff || lcnt > 0xffff || hcnt < 8 || lcnt < 8 {
+        return false;
+    }
+    let hold = if speed < 1_000_000 {
+        clk * 3 / 10_000_000 + 1
+    } else if clk <= 32_000_000 {
+        return false;
+    } else {
+        clk * 3 / 25_000_000 + 1
+    };
+    hold <= lcnt - 2
+}
+
+/// The speeds where the driver's answer at 144 MHz changes, and the ends of the range: the low count passes 0xFFFF
+/// between 1318 and 1319 Hz, fast mode plus ends at 1 MHz; the high count's minimum of 8 and the hold count (at most
+/// 44 against a low count of at least 84) never decide at this clock.
+const SPEED_EDGES: [u32; 8] = [
+    1,
+    1_318,
+    1_319,
+    999_999,
+    1_000_000,
+    1_000_001,
+    1_999_999,
+    u32::MAX,
+];
+
+#[test]
+fn the_speed_check_accepts_exactly_what_the_driver_accepts_at_each_edge() {
+    let clk = crate::clocks::PERI_CLOCK.get();
+    for speed in SPEED_EDGES {
+        let ours = I2cSpeed::try_from(Hz::new(speed)).is_ok();
+        assert_eq!(ours, driver_accepts(clk, speed), "{speed} Hz");
+    }
 }
 
 #[test]

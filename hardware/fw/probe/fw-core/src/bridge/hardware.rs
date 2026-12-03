@@ -108,7 +108,7 @@ pub enum I2cFailure {
     Refused,
 }
 
-/// An I2C bus speed that embassy-rp 0.10.0's I2C driver accepts at [`PERI_CLOCK`].
+/// An I2C bus speed that embassy-rp 0.10.0's I2C driver accepts at the peripheral clock `clk_peri`, 144 MHz.
 ///
 /// ```
 /// use fw_core::bridge::I2cSpeed;
@@ -134,7 +134,7 @@ impl I2cSpeed {
 impl TryFrom<Hz> for I2cSpeed {
     type Error = OutOfRange;
 
-    /// The speed `speed`, if the I2C driver accepts it at [`PERI_CLOCK`].
+    /// The speed `speed`, if the I2C driver accepts it at `clk_peri`.
     fn try_from(speed: Hz) -> Result<Self, OutOfRange> {
         if regs::i2c_accepts(PERI_CLOCK.get(), speed.get()) {
             Ok(Self(speed))

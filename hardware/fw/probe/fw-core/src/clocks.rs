@@ -10,7 +10,7 @@ pub(crate) const SYS_CLOCK: Hz = SYS_PLL.output(CRYSTAL);
 
 /// The peripheral clock `clk_peri`, which clocks I2C1: the system clock, because `fw` builds its clocks with
 /// embassy-rp 0.10.0's `ClockConfig::crystal`, which takes `clk_peri` from `clk_sys` (`clocks.rs` line 383).
-pub const PERI_CLOCK: Hz = SYS_CLOCK;
+pub(crate) const PERI_CLOCK: Hz = SYS_CLOCK;
 
 /// The module's crystal, the reference of both PLLs.
 pub const CRYSTAL: Hz = Hz::new(12_000_000);

@@ -2,14 +2,18 @@
 
 mod buffers;
 mod cancel;
+#[path = "../../../../tests/cover.rs"]
+mod cover;
 mod dma;
 mod fake;
 mod framing;
 mod i2c;
+mod pin_model;
 mod pins;
 mod regs;
 mod session;
 mod status;
+mod streams;
 
 use super::{Bridge, Transmit};
 use fake::{Clock, Event, FakeDelay, FakeHardware, block_on};

@@ -14,8 +14,10 @@ rust-version = "1.99"
 # The data `./x gate`, `./x check`, and `./x mutants` read of this workspace (tools/gate/workspace.py).
 # The firmware binaries build for thumbv8m.main-none-eabihf only. They and the host binary are outside coverage (the
 # README's "Limits"): the firmware binaries run only on hardware, and the host binary holds only the nusb adapter, the
-# probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests.
+# probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests. The workspace has
+# no property tests: its systematic cases are unit tests.
 [workspace.metadata.gate]
+props = false
 target = "thumbv8m.main-none-eabihf"
 target-only = ["fw", "fw-target-test"]
 coverage-exempt = ["fw", "fw-target-test", "fw-host-cli"]
@@ -91,7 +93,6 @@ heapless = "=0.9.3"
 thiserror = { version = "=2.0.21", default-features = false }
 embedded-hal-async = "=1.0.0"
 embassy-futures = "=0.1.2"
-proptest = { version = "1", default-features = false, features = ["std"] }
 trybuild = "1"
 probe-rs = { version = "=0.32.0", default-features = false, features = ["builtin-targets", "builtin-formats"] }
 
@@ -100,13 +101,3 @@ probe-rs = { version = "=0.32.0", default-features = false, features = ["builtin
 debug = true
 lto = "fat"
 codegen-units = 1
-
-# Property tests: optimized, with the invariant checks active. The gate builds them with
-# `cargo nextest run -P props --cargo-profile props`.
-[profile.props]
-inherits = "release"
-debug = false
-lto = false
-codegen-units = 16
-debug-assertions = true
-overflow-checks = true

@@ -51,4 +51,6 @@ pub const MAX_RESPONSE: u16 = 4096;
 pub const MAX_WAIT: Micros = Micros::new(1_000_000);
 
 #[cfg(test)]
+mod cases;
+#[cfg(test)]
 mod tests;

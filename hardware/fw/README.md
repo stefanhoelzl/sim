@@ -86,6 +86,12 @@ and NRST, and GPIO 25 drives the module's LED.
 states how both sides depend on `fw-protocol`. The gate checks the workspace as
 [the gate](../../specs/process/README.md#the-gate) states.
 
+The workspace has no property tests. Its rules over large input spaces are unit tests over systematic cases: the
+edges of each range, every value of each small choice, and, for the pin ops' long histories and the stream ops'
+choices, the rows of a covering of every pair of values of every pair of columns, with the values the covering leaves
+open from a hash of the row. The covering and the hash are `tests/cover.rs`, which the unit tests of `fw-core` and
+`fw-protocol` include with `#[path]`.
+
 ### USB device
 The firmware is a composite USB device with VID:PID `1209:0001`, pid.codes' test PID, which allows in-house devices
 that are never given away. Every module with this firmware stays in-house; a device that leaves needs its own PID. The firmware

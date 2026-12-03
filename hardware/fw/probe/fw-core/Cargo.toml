@@ -12,7 +12,6 @@ embedded-hal-async.workspace = true
 embassy-futures.workspace = true
 
 [dev-dependencies]
-proptest.workspace = true
 trybuild.workspace = true
 
 [lints]

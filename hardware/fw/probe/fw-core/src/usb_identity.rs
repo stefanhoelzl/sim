@@ -325,6 +325,19 @@ mod tests {
     }
 
     #[test]
+    fn the_serial_number_is_the_chip_id_as_rust_formats_it_for_every_byte_at_every_position() {
+        // The digits come byte by byte, so every byte value at each of the 8 positions holds every digit, letter or
+        // not, at every place.
+        let one_byte = (0..8).flat_map(|at| (0..=255_u64).map(move |byte| byte << (8 * at)));
+        for chip_id in one_byte.chain([0, u64::MAX]) {
+            assert_eq!(
+                SerialNumber::from_chip_id(chip_id).as_str(),
+                std::format!("{chip_id:016X}")
+            );
+        }
+    }
+
+    #[test]
     fn a_byte_is_two_uppercase_hex_digits_high_nibble_first() {
         assert_eq!(hex_digits(0x09), *b"09");
         assert_eq!(hex_digits(0xA0), *b"A0");

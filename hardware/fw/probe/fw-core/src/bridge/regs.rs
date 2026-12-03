@@ -261,7 +261,7 @@ pub(crate) const fn funcsel(function: Function) -> u8 {
 ///
 /// The SDA hold check (lines 443 to 462) never refuses a speed these checks accept: below 1 MHz the hold count is
 /// clk x 3 / 10^7 + 1 and the low count about 0.6 x clk / speed, so at least clk x 6 / 10^7 - 2; at 1 MHz, with clk
-/// above 32 MHz, the hold count is clk x 3 / 2.5 x 10^7 + 1 against a low count of about clk x 6 / 10^7. A property
+/// above 32 MHz, the hold count is clk x 3 / 2.5 x 10^7 + 1 against a low count of about clk x 6 / 10^7. A unit
 /// test compares this check with the driver's whole one.
 pub(crate) const fn i2c_accepts(clk: u32, speed: u32) -> bool {
     if speed == 0 || speed > 1_000_000 {
