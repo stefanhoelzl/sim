@@ -192,3 +192,81 @@ T177|multiply|descriptions/multiply.rs|301|smlal.txt:154 smull.txt:147|SMULL and
 T178|multiply|descriptions/multiply.rs|221|smlal.txt:117 smull.txt:104|SMULL and SMLAL take Rm as unsigned
 T179|multiply|descriptions/multiply.rs|605|smlal.txt:154 smull.txt:147 umlal.txt:156 umull.txt:148|UMULL and UMLAL multiply as signed, SMULL and SMLAL as unsigned
 T180|multiply|descriptions/multiply.rs|179|smlal.txt:82 umlal.txt:97|UMLAL and SMLAL lose the carry from the low word into the high one
+T181|multiply|descriptions/multiply.rs|510|smlal.txt:256 umlal.txt:254|UMLAL and SMLAL add the high word only
+T182|multiply|descriptions/dsp_multiply.rs|123|umaal.txt:123|UMAAL adds its first addend as signed
+T183|multiply|descriptions/dsp_multiply.rs|117|umaal.txt:117|UMAAL loses the carry of its second addend into the high word
+T184|multiply|descriptions/dsp_multiply.rs|59|smmla-smmlar.txt:19 smmls-smmlsr.txt:21 smmul-smmulr.txt:19|SMMULR, SMMLAR, and SMMLSR round by one less
+T185|multiply|descriptions/dsp_multiply.rs|159|smmls-smmlsr.txt:159|SMMLS subtracts the product's high word
+T186|multiply|descriptions/multiply.rs|282|mls.txt:282|MLS subtracts one too much
+T187|multiply|descriptions/dsp_multiply.rs|96|smlawb-smlawt.txt:50 smulwb-smulwt.txt:46|SMULWy and SMLAWy take the upper half of Rm as unsigned
+T188|multiply|descriptions/dsp_multiply.rs|369|smlalbb-smlalbt-smlaltb-smlaltt.txt:124 smlald-smlaldx.txt:117 smlsld-smlsldx.txt:128|SMLALxy, SMLALD, and SMLSLD extend RdLo with its sign
+T189|ge|descriptions/simd.rs|180|sel.txt:180|SEL chooses each lane by the GE bit below
+T190|ge|descriptions/simd.rs|216|sel.txt:216|SEL exchanges its operands
+T191|ge|descriptions/system.rs|12|msr-register.txt:12|MSR APSR_g takes GE from bits 15 to 12
+T192|ge|descriptions/simd.rs|1487|uadd16.txt:249 uadd8.txt:247 uasx.txt:248 usax.txt:247 usub16.txt:249 usub8.txt:247|GE of the unsigned additions is inverted
+M001|mechanical-operator|descriptions/alu.rs|850|and-register.txt:418 bic-register.txt:432|operator of `logic_op`, line 201
+M002|mechanical-register|descriptions/arith.rs|nobuild||register of `emit`, line 71
+M003|mechanical-register|descriptions/arith.rs|184|adc-immediate.txt:184|register of `t1`, line 119
+M004|mechanical-register|descriptions/arith.rs|63|cmp-register.txt:63|register of `t1`, line 451
+M005|mechanical-register|descriptions/arith.rs|374|mov-movs-register-shifted-register.txt:374|register of `emit`, line 768
+M006|mechanical-register|descriptions/arith.rs|143|mov-movs-register-shifted-register.txt:143|register of `t1`, line 794
+M007|mechanical-operator|descriptions/bits.rs|60|ubfx.txt:60|operator of `emit`, line 265
+M008|mechanical-register|descriptions/bits.rs|189|ubfx.txt:189|register of `emit`, line 265
+M009|mechanical-register|descriptions/bits.rs|184|uxtb.txt:184|register of `t2`, line 543
+M010|mechanical-operator|descriptions/branch.rs|242|b.txt:242|operator of `emit`, line 31
+M011|mechanical-operator|descriptions/control.rs|211|tbb-tbh.txt:211|operator of `emit`, line 107
+M012|mechanical-width|descriptions/control.rs|105|tbb-tbh.txt:105|width of `emit`, line 107
+M013|mechanical-register|descriptions/control.rs|nobuild||register of `emit`, line 107
+M014|mechanical-comparison|descriptions/control.rs|211|tbb-tbh.txt:211|comparison of `t1`, line 135
+M015|mechanical-register|descriptions/control.rs|106|tbb-tbh.txt:106|register of `t1`, line 135
+M016|mechanical-register|descriptions/data.rs|286|add-register.txt:286|register of `emit`, line 268
+M017|mechanical-comparison|descriptions/data.rs|44|mov-immediate.txt:44|comparison of `t3`, line 428
+M018|mechanical-operator|descriptions/data.rs|28|mov-immediate.txt:28|operator of `t3`, line 428
+M019|mechanical-width|descriptions/dsp.rs|260|smlabb-smlabt-smlatb-smlatt.txt:140 smulbb-smulbt-smultb-smultt.txt:120|width of `half`, line 48
+M020|mechanical-comparison|descriptions/dsp_multiply.rs|18|smlsd-smlsdx.txt:18|comparison of `emit`, line 206
+M021|mechanical-operator|descriptions/dsp_multiply.rs|500|smlad-smladx.txt:253 smlsd-smlsdx.txt:247|operator of `emit`, line 206
+M022|mechanical-register|descriptions/dsp_multiply.rs|231|smuad-smuadx.txt:231|register of `t1`, line 255
+M023|mechanical-operator|descriptions/dsp_multiply.rs|254|umaal.txt:254|operator of `emit`, line 583
+M024|mechanical-register|descriptions/dsp_multiply.rs|0||register of `emit`, line 583
+M025|mechanical-operator|descriptions/emit.rs|259|adc-register.txt:22 add-register.txt:21 add-sp-plus-register.txt:11 and-register.txt:10 bic-register.txt:10 cmn-register.txt:16 cmp-register.txt:18 eor-register.txt:18 mov-register.txt:8 mvn-register.txt:8 orn-register.txt:11 orr-register.txt:10 rsb-register.txt:21 sbc-register.txt:20 sub-register.txt:20 sub-sp-minus-register.txt:12 teq-register.txt:15 tst-register.txt:8|operator of `rrx`, line 169
+M026|mechanical-register|descriptions/logic.rs|nobuild||register of `emit`, line 48
+M027|mechanical-register|descriptions/logic.rs|184|bic-immediate.txt:184|register of `t1`, line 162
+M028|mechanical-register|descriptions/logic.rs|180|tst-register.txt:180|register of `t2`, line 587
+M029|mechanical-width|descriptions/memory.rs|267|ldr-register.txt:267|width of `emit`, line 367
+M030|mechanical-width|descriptions/memory.rs|273|ldrh-immediate.txt:273|width of `emit`, line 487
+M031|mechanical-operator|descriptions/memory.rs|31|ldrh-immediate.txt:31|operator of `t1`, line 500
+M032|mechanical-register|descriptions/memory.rs|58|ldrh-immediate.txt:58|register of `t1`, line 500
+M033|mechanical-width|descriptions/memory.rs|64|ldrsb-literal.txt:64|width of `emit`, line 607
+M034|mechanical-width|descriptions/memory.rs|162|ldrsh-register.txt:162|width of `emit`, line 717
+M035|mechanical-operator|descriptions/memory.rs|41|str-immediate.txt:41|operator of `t2`, line 768
+M036|mechanical-width|descriptions/memory.rs|291|strb-register.txt:291|width of `emit`, line 859
+M037|mechanical-register|descriptions/memory.rs|229|strh-register.txt:229|register of `t2`, line 945
+M038|mechanical-width|descriptions/memory.rs|217|strd-immediate.txt:217|width of `store`, line 1006
+M039|mechanical-register|descriptions/memory.rs|178|strd-immediate.txt:178|register of `store`, line 1006
+M040|mechanical-register|descriptions/memory.rs|34|pld-pldw-register.txt:34|register of `t1`, line 1603
+M041|mechanical-register|descriptions/multiply.rs|0||register of `emit`, line 43
+M042|mechanical-operator|descriptions/packing.rs|44|pkhbt-pkhtb.txt:44|operator of `emit`, line 40
+M043|mechanical-width|descriptions/packing.rs|46|pkhbt-pkhtb.txt:46|width of `emit`, line 40
+M044|mechanical-register|descriptions/packing.rs|207|pkhbt-pkhtb.txt:207|register of `emit`, line 40
+M045|mechanical-register|descriptions/packing.rs|272|sxtab16.txt:272|register of `t1`, line 234
+M046|mechanical-operator|descriptions/saturate.rs|139|ssat16.txt:83 usat16.txt:56|operator of `emit`, line 209
+M047|mechanical-width|descriptions/saturate.rs|139|ssat16.txt:86 usat16.txt:53|width of `emit`, line 209
+M048|mechanical-register|descriptions/saturate.rs|368|ssat16.txt:184 usat16.txt:184|register of `emit`, line 209
+M049|mechanical-operator|descriptions/simd.rs|122|sadd16.txt:21 sadd8.txt:36 sasx.txt:20 ssax.txt:18 ssub16.txt:10 ssub8.txt:17|operator of `lane`, line 150
+M050|mechanical-width|descriptions/sync.rs|548|ldab.txt:85 ldaexb.txt:89 ldaexh.txt:92 ldah.txt:95 ldrexb.txt:95 ldrexh.txt:92|width of `emit`, line 55
+M051|mechanical-register|descriptions/sync.rs|1793|lda.txt:198 ldab.txt:198 ldaex.txt:200 ldaexb.txt:201 ldaexh.txt:199 ldah.txt:200 ldrex.txt:198 ldrexb.txt:201 ldrexh.txt:198|register of `emit`, line 55
+M052|mechanical-register|descriptions/sync.rs|1262|stlex.txt:252 stlexb.txt:255 stlexh.txt:255 strexb.txt:253 strexh.txt:247|register of `t1`, line 288
+M053|mechanical-width|descriptions/sync.rs|124|strex.txt:124|width of `emit`, line 312
+M054|mechanical-comparison|descriptions/system.rs|60|msr-register.txt:60|comparison of `write_apsr`, line 304
+M055|mechanical-operator|descriptions/system.rs|45|msr-register.txt:45|operator of `write_apsr`, line 304
+M056|mechanical-comparison|descriptions/system.rs|0||comparison of `write_faultmask`, line 394
+M057|mechanical-operator|descriptions/system.rs|6|msr-register.txt:6|operator of `write_faultmask`, line 394
+M058|mechanical-comparison|it.rs|1988|adc-immediate.txt:4 adc-register.txt:7 add-immediate.txt:15 add-register.txt:11 add-sp-plus-immediate.txt:14 add-sp-plus-register.txt:9 adr.txt:12 and-immediate.txt:4 and-register.txt:7 b.txt:377 bfc.txt:4 bfi.txt:3 bic-immediate.txt:4 bic-register.txt:8 bl.txt:2 blx-blxns.txt:2 bx-bxns.txt:2 clz.txt:4 cmn-immediate.txt:4 cmn-register.txt:7 cmp-immediate.txt:7 cmp-register.txt:12 eor-immediate.txt:4 eor-register.txt:7 lda.txt:4 ldab.txt:4 ldaex.txt:4 ldaexb.txt:4 ldaexh.txt:4 ldah.txt:4 ldm-ldmia-ldmfd.txt:12 ldmdb-ldmea.txt:4 ldr-immediate.txt:16 ldr-literal.txt:8 ldr-register.txt:8 ldrb-immediate.txt:12 ldrb-literal.txt:4 ldrb-register.txt:8 ldrbt.txt:4 ldrd-immediate.txt:4 ldrd-literal.txt:4 ldrex.txt:4 ldrexb.txt:4 ldrexh.txt:4 ldrh-immediate.txt:12 ldrh-literal.txt:4 ldrh-register.txt:8 ldrht.txt:4 ldrsb-immediate.txt:8 ldrsb-literal.txt:4 ldrsb-register.txt:8 ldrsbt.txt:4 ldrsh-immediate.txt:8 ldrsh-literal.txt:4 ldrsh-register.txt:8 ldrsht.txt:4 ldrt.txt:4 mla.txt:4 mls.txt:3 mov-immediate.txt:628 mov-movs-register-shifted-register.txt:5 mov-register.txt:11 movt.txt:4 mrs.txt:4 msr-register.txt:1 mul.txt:6 mvn-immediate.txt:4 mvn-register.txt:8 nocp.txt:8 orn-immediate.txt:4 orn-register.txt:4 orr-immediate.txt:4 orr-register.txt:8 pkhbt-pkhtb.txt:4 qadd.txt:4 qadd16.txt:4 qadd8.txt:4 qasx.txt:4 qdadd.txt:3 qdsub.txt:4 qsax.txt:4 qsub.txt:4 qsub16.txt:4 qsub8.txt:4 rbit.txt:4 rev.txt:8 rev16.txt:8 revsh.txt:8 rsb-immediate.txt:8 rsb-register.txt:4 sadd16.txt:4 sadd8.txt:4 sasx.txt:4 sbc-immediate.txt:4 sbc-register.txt:8 sbfx.txt:4 sdiv.txt:4 sel.txt:4 shadd16.txt:4 shadd8.txt:4 shasx.txt:4 shsax.txt:4 shsub16.txt:4 shsub8.txt:4 smlabb-smlabt-smlatb-smlatt.txt:4 smlad-smladx.txt:4 smlal.txt:3 smlalbb-smlalbt-smlaltb-smlaltt.txt:2 smlald-smlaldx.txt:4 smlawb-smlawt.txt:4 smlsd-smlsdx.txt:4 smlsld-smlsldx.txt:2 smmla-smmlar.txt:3 smmls-smmlsr.txt:4 smmul-smmulr.txt:4 smuad-smuadx.txt:4 smulbb-smulbt-smultb-smultt.txt:4 smull.txt:4 smulwb-smulwt.txt:4 smusd-smusdx.txt:4 ssat.txt:4 ssat16.txt:4 ssax.txt:4 ssub16.txt:4 ssub8.txt:4 stl.txt:2 stlb.txt:2 stlex.txt:4 stlexb.txt:4 stlexh.txt:4 stlh.txt:2 stm-stmia-stmea.txt:7 stmdb-stmfd.txt:8 str-immediate.txt:10 str-register.txt:4 strb-immediate.txt:8 strb-register.txt:4 strbt.txt:2 strd-immediate.txt:4 strex.txt:4 strexb.txt:4 strexh.txt:4 strh-immediate.txt:8 strh-register.txt:4 strht.txt:2 strt.txt:2 sub-immediate.txt:16 sub-register.txt:8 sub-sp-minus-immediate.txt:11 sub-sp-minus-register.txt:4 svc.txt:4 sxtab.txt:4 sxtab16.txt:4 sxtah.txt:4 sxtb.txt:7 sxtb16.txt:4 sxth.txt:8 tbb-tbh.txt:1 teq-immediate.txt:4 teq-register.txt:3 tst-immediate.txt:3 tst-register.txt:6 uadd16.txt:4 uadd8.txt:4 uasx.txt:4 ubfx.txt:4 udf.txt:8 udiv.txt:4 uhadd16.txt:4 uhadd8.txt:4 uhasx.txt:4 uhsax.txt:4 uhsub16.txt:4 uhsub8.txt:4 umaal.txt:4 umlal.txt:4 umull.txt:4 uqadd16.txt:4 uqadd8.txt:4 uqasx.txt:4 uqsax.txt:4 uqsub16.txt:4 uqsub8.txt:4 usad8.txt:4 usada8.txt:4 usat.txt:4 usat16.txt:4 usax.txt:4 usub16.txt:4 usub8.txt:4 uxtab.txt:4 uxtab16.txt:4 uxtah.txt:3 uxtb.txt:8 uxtb16.txt:4 uxth.txt:8|comparison of `inverted`, line 50
+M059|mechanical-comparison|translate/flags.rs|0||comparison of `at`, line 122
+M060|mechanical-comparison|translate/flags.rs|0||comparison of `save_carry`, line 376
+M061|mechanical-width|translate/flags.rs|nobuild||width of `save_carry`, line 376
+M062|mechanical-comparison|translate/flags.rs|100|add-immediate.txt:3 add-register.txt:1 add-sp-plus-immediate.txt:1 add-sp-plus-register.txt:2 and-register.txt:2 b.txt:26 bfi.txt:1 clz.txt:1 cmn-register.txt:1 cmp-immediate.txt:1 cmp-register.txt:1 lda.txt:1 ldm-ldmia-ldmfd.txt:1 ldr-immediate.txt:1 ldr-register.txt:3 ldrexh.txt:1 ldrh-immediate.txt:2 ldrht.txt:1 ldrsb-literal.txt:1 mov-immediate.txt:17 mul.txt:1 mvn-register.txt:1 orr-register.txt:1 qsub16.txt:1 rbit.txt:1 rev16.txt:1 sadd8.txt:1 sbc-register.txt:2 sbfx.txt:1 shasx.txt:1 smlald-smlaldx.txt:1 smmul-smmulr.txt:1 smuad-smuadx.txt:1 smull.txt:1 smulwb-smulwt.txt:1 smusd-smusdx.txt:1 stlexh.txt:1 str-immediate.txt:1 strh-immediate.txt:1 sub-immediate.txt:1 sub-sp-minus-register.txt:1 svc.txt:1 sxtab.txt:2 sxtah.txt:1 sxtb16.txt:1 tst-register.txt:2 uadd16.txt:1 uxtb16.txt:1 uxth.txt:1|comparison of `test_words`, line 531
+M063|mechanical-operator|translate/flags.rs|0||operator of `test_words`, line 531
+M064|mechanical-width|translate/memory.rs|nobuild||width of `read_host`, line 112
+M065|mechanical-operator|translate/memory.rs|521|ldm-ldmia-ldmfd.txt:195 ldmdb-ldmea.txt:134 ldrd-immediate.txt:192|operator of `load_multiple`, line 213
+M066|mechanical-width|translate/memory.rs|565|ldm-ldmia-ldmfd.txt:199 ldmdb-ldmea.txt:119 ldrd-immediate.txt:170 ldrd-literal.txt:77|width of `load_multiple`, line 213
