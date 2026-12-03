@@ -69,13 +69,27 @@ impl Boundaries {
     /// Keeps the boundaries of the block `out` last wrote, placed at the offset `start` of the arena, past every block
     /// kept before.
     pub(crate) fn push(&mut self, start: usize, out: &BlockOut) {
+        self.push_entered(start, out);
+        self.records.extend_from_slice(out.boundaries());
+    }
+
+    /// Keeps the block `out` last wrote, placed at the offset `start` of the arena, past every block kept before, without
+    /// its boundaries: a block a stop compiled, which a run enters only past its check and leaves at its end, so that no
+    /// deadline falls inside it.
+    pub(crate) fn push_entered(&mut self, start: usize, out: &BlockOut) {
         self.blocks.push(Block {
             start,
             entry: out.entry() as usize,
             max: out.max().get(),
             first: self.records.len(),
         });
-        self.records.extend_from_slice(out.boundaries());
+    }
+
+    /// Where a run goes on past the check of the block at the offset `start` of the arena, an offset in the arena, and
+    /// the cycles the check takes off the budget.
+    pub(crate) fn entered(&self, start: usize) -> (usize, u32) {
+        let (block, _) = self.at(start);
+        (start + block.entry, block.max)
     }
 
     /// Forgets every block.

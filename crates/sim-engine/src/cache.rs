@@ -1,34 +1,113 @@
 //! The translation cache of the translator: the host address of each block by its key, in a table of its own
-//! (specs/planned/vectors-and-speed/compile-buffers.md).
+//! (specs/planned/vectors-and-speed/compile-buffers.md); and of the same type, the table of the blocks a stop compiles,
+//! by their key and their count of instructions (specs/planned/lean-code/stop-blocks.md).
 //!
 //! The table is open addressing with linear probing over a power of two of slots, sized for twice the most blocks
-//! its arena holds. A slot holds the key's pc and word and the translation, a host address; a translation of 0 marks
-//! an empty slot, since no block's code sits at host address 0. The table is allocated zeroed, so the start writes no
-//! byte of it and the OS gives each page on its first touch; it never grows.
+//! it holds. A slot holds the key and the translation, a host address; a translation of 0 marks an empty slot, since
+//! no block's code sits at host address 0. The table is allocated zeroed, so the start writes no byte of it and the OS
+//! gives each page on its first touch; it never grows.
 
 use core::fmt;
+use core::num::NonZeroUsize;
 
 use sim::BlockKey;
 
+/// The key of a table: the pc of a block's first instruction and the rest of what tells its code apart.
+pub(crate) trait Key: Copy {
+    /// The integers a slot holds of the key, all 0 in an empty slot: a tuple of integers, which `vec!` allocates
+    /// zeroed where they are 0, so that a new table writes no byte.
+    type Parts: Copy + Default + Eq;
+
+    /// The integers of the key.
+    fn parts(self) -> Self::Parts;
+
+    /// The key of the integers `parts`.
+    fn from_parts(parts: Self::Parts) -> Self;
+
+    /// The guest address of the block's first instruction.
+    fn pc(self) -> u32;
+
+    /// The rest of the key, mixed into its first slot.
+    fn word(self) -> u64;
+}
+
+impl Key for BlockKey {
+    type Parts = (u32, u32);
+
+    fn parts(self) -> Self::Parts {
+        (self.pc, self.word)
+    }
+
+    fn from_parts((pc, word): Self::Parts) -> Self {
+        Self { pc, word }
+    }
+
+    fn pc(self) -> u32 {
+        self.pc
+    }
+
+    fn word(self) -> u64 {
+        u64::from(self.word)
+    }
+}
+
+/// The first `count` instructions of the block at `key`, as a block of their own: the block a stop compiles where the
+/// code doesn't hold the state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Span {
+    /// The key of the block whose instructions it holds.
+    pub(crate) key: BlockKey,
+    /// Its instructions, of that block's first ones.
+    pub(crate) count: NonZeroUsize,
+}
+
+impl Key for Span {
+    /// The key's parts and the count less one.
+    type Parts = (u32, u32, usize);
+
+    fn parts(self) -> Self::Parts {
+        (self.key.pc, self.key.word, self.count.get() - 1)
+    }
+
+    fn from_parts((pc, word, less): Self::Parts) -> Self {
+        Self {
+            key: BlockKey { pc, word },
+            count: NonZeroUsize::MIN.saturating_add(less),
+        }
+    }
+
+    fn pc(self) -> u32 {
+        self.key.pc
+    }
+
+    /// The key's word, and the count above it.
+    fn word(self) -> u64 {
+        self.key.word() | (self.count.get() as u64) << 32
+    }
+}
+
 /// The translations by key. Code runs only from read-only regions, so a translation stays valid; the translator,
 /// whose translations live in an arena it can run out of, clears the cache.
-pub(crate) struct TranslationCache {
-    /// The pc, the word, and the translation of each slot; a translation of 0 marks an empty slot.
-    slots: Vec<(u32, u32, usize)>,
+pub(crate) struct TranslationCache<K: Key = BlockKey> {
+    /// The key's parts and the translation of each slot; a translation of 0 marks an empty slot.
+    slots: Vec<(K::Parts, usize)>,
     /// The slots less one: their number is a power of two.
     mask: usize,
     /// The bits of the mask.
     bits: u32,
     /// The translations held.
     len: usize,
+    /// The translations it holds with half of its slots free.
+    room: usize,
 }
 
 /// The number of translations: the table's order is no part of a run.
 #[expect(
     clippy::missing_fields_in_debug,
-    reason = "the slots are 2^21 of 16 bytes (32 MiB) for the default arena, and their order is no part of a run"
+    reason = "the slots are many and their order is no part of a run: at the default arena, the cache's 2^21 of 16 bytes \
+              (32 MiB), the kept blocks' 2^11 of 24 bytes (48 KiB)"
 )]
-impl fmt::Debug for TranslationCache {
+impl<K: Key> fmt::Debug for TranslationCache<K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TranslationCache")
             .field("translations", &self.len)
@@ -36,15 +115,16 @@ impl fmt::Debug for TranslationCache {
     }
 }
 
-impl TranslationCache {
+impl<K: Key> TranslationCache<K> {
     /// An empty cache that holds `translations` with half of its slots free; it never grows.
     pub(crate) fn with_capacity(translations: usize) -> Self {
         let slots = (2 * translations).next_power_of_two();
         Self {
-            slots: vec![(0, 0, 0); slots],
+            slots: vec![(K::Parts::default(), 0); slots],
             mask: slots - 1,
             bits: slots.trailing_zeros(),
             len: 0,
+            room: translations,
         }
     }
 
@@ -56,38 +136,45 @@ impl TranslationCache {
         clippy::cast_possible_truncation,
         reason = "the host is 64-bit (sim builds only for x86-64): a u64 is a usize"
     )]
-    const fn start(&self, key: BlockKey) -> usize {
-        let halfword = (key.pc >> 1) as u64;
+    fn start(&self, key: K) -> usize {
+        let halfword = u64::from(key.pc() >> 1);
         let image = halfword >> self.bits;
-        let mixed = (image << 32 | key.word as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mixed = (image << 32 ^ key.word()).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         (halfword as usize).wrapping_add(mixed.rotate_left(32) as usize) & self.mask
     }
 
     /// The slot of `key`, or the empty slot where its probe ends; none if every slot holds another key.
-    fn slot(&self, key: BlockKey) -> Option<usize> {
+    fn slot(&self, key: K) -> Option<usize> {
         let start = self.start(key);
         (0..self.slots.len())
             .map(|probe| start.wrapping_add(probe) & self.mask)
             .find(|&s| {
-                let (pc, word, translation) = self.slots[s];
-                translation == 0 || (pc, word) == (key.pc, key.word)
+                let (held, translation) = self.slots[s];
+                translation == 0 || held == key.parts()
             })
     }
 
-    /// Keeps `translation`, a host address and so not 0, as the one of `key`, in place of any before. A table whose
-    /// every slot holds another key keeps it not: the block is compiled again at its next use.
-    pub(crate) fn insert(&mut self, key: BlockKey, translation: usize) {
-        if let Some(s) = self.slot(key) {
-            self.len += usize::from(self.slots[s].2 == 0);
-            self.slots[s] = (key.pc, key.word, translation);
-        }
+    /// Keeps `translation`, a host address and so not 0, as the one of `key`, in place of any before; whether it
+    /// does. A table whose every slot holds another key keeps it not: the block is compiled again at its next use.
+    pub(crate) fn insert(&mut self, key: K, translation: usize) -> bool {
+        self.slot(key).is_some_and(|s| {
+            self.len += usize::from(self.slots[s].1 == 0);
+            self.slots[s] = (key.parts(), translation);
+            true
+        })
     }
 
     /// The translation of `key`, if the cache holds one.
-    pub(crate) fn get(&self, key: BlockKey) -> Option<usize> {
+    pub(crate) fn get(&self, key: K) -> Option<usize> {
         self.slot(key)
-            .map(|s| self.slots[s].2)
+            .map(|s| self.slots[s].1)
             .filter(|&translation| translation != 0)
+    }
+
+    /// Whether the cache holds the translations it was made for, with half of its slots free: a table whose keys
+    /// are not bounded by its arena keeps no more, so that a probe stays short.
+    pub(crate) const fn is_full(&self) -> bool {
+        self.len >= self.room
     }
 
     /// Whether the cache holds no translation.
@@ -97,16 +184,16 @@ impl TranslationCache {
 
     /// Forgets every translation: rewrites the table, which a flush does rarely.
     pub(crate) fn clear(&mut self) {
-        self.slots.fill((0, 0, 0));
+        self.slots.fill((K::Parts::default(), 0));
         self.len = 0;
     }
 
     /// Each key and its translation, in the table's order, which its one caller sorts away.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (BlockKey, usize)> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (K, usize)> {
         self.slots
             .iter()
-            .filter(|&&(_, _, translation)| translation != 0)
-            .map(|&(pc, word, translation)| (BlockKey { pc, word }, translation))
+            .filter(|&&(_, translation)| translation != 0)
+            .map(|&(parts, translation)| (K::from_parts(parts), translation))
     }
 }
 
@@ -114,7 +201,7 @@ impl TranslationCache {
 mod tests {
     use sim::BlockKey;
 
-    use super::TranslationCache;
+    use super::{Span, TranslationCache};
 
     const fn key(pc: u32, word: u32) -> BlockKey {
         BlockKey { pc, word }
@@ -260,5 +347,22 @@ mod tests {
         let most = keys().map(|k| probes(&cache, k)).max();
         assert_eq!(most, Some(0));
         assert!(keys().zip(1..).all(|(k, at)| cache.get(k) == Some(at)));
+    }
+
+    /// A table of the blocks a stop compiles tells spans of one key by their counts, and lists each span it holds with
+    /// its translation.
+    #[test]
+    fn a_table_of_spans_tells_their_counts_apart_and_lists_each() {
+        let span = |count| Span {
+            key: key(0x0800_0000, 0x100),
+            count: core::num::NonZeroUsize::new(count).unwrap(),
+        };
+        let mut table = TranslationCache::with_capacity(4);
+        assert!(table.insert(span(1), 10));
+        assert!(table.insert(span(48), 20));
+        assert_eq!((table.get(span(1)), table.get(span(2))), (Some(10), None));
+        let mut listed: Vec<(Span, usize)> = table.iter().collect();
+        listed.sort_by_key(|&(_, at)| at);
+        assert_eq!(listed, [(span(1), 10), (span(48), 20)]);
     }
 }

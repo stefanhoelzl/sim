@@ -60,7 +60,7 @@ use sim::{
 use __private::Stats;
 use arena::Arena;
 use boundaries::{Boundaries, Inside};
-use cache::TranslationCache;
+use cache::{Span, TranslationCache};
 use native::{CodeStack, Entry};
 use stubs::Stubs;
 
@@ -71,6 +71,12 @@ const ARENA: usize = 64 << 20;
 /// exit. The translation cache and the boundaries reserve room for an arena of such blocks, so a block's entry never
 /// grows them.
 const SMALLEST_BLOCK: usize = 64;
+
+/// The bytes of the arena per block a stop compiles that the table of those kept has room for: 1 024 for the default
+/// arena, with half of its slots free, where the gate's 20 benchmarks keep at most 109 in a run, at a stop every 100 or
+/// 1 000 cycles (specs/planned/lean-code/spikes/stop-blocks/). A block that the full table doesn't keep is taken back
+/// after its run.
+const KEPT: usize = 64 << 10;
 
 /// What only the engine's tests and the translator's profile use (translator.md, "Public API";
 /// specs/planned/vectors-and-speed/overhead-profile.md).
@@ -125,7 +131,8 @@ pub mod __private {
         translator.stack.range()
     }
 
-    /// A cached block: its code's host addresses, its guest pc, and a copy of its code bytes.
+    /// A block of the arena, cached or kept for a stop: its code's host addresses, its guest pc, and a copy of its code
+    /// bytes.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct BlockInfo {
         /// The host addresses from the block's start to the next block's, the last block's to the end of the code.
@@ -140,9 +147,11 @@ pub mod __private {
     #[must_use]
     pub fn blocks<I: Translate>(translator: &Translator<I>) -> Vec<BlockInfo> {
         let (base, code) = (translator.arena.base(), translator.arena.code());
+        let kept = translator.kept.iter().map(|(span, at)| (span.key, at));
         let mut starts: Vec<(usize, u32)> = translator
             .cache
             .iter()
+            .chain(kept)
             .map(|(key, at)| (at, key.pc))
             .collect();
         starts.sort_unstable();
@@ -198,6 +207,8 @@ pub struct Translator<I: Translate> {
     /// The block every block is written into, with the layout the cached blocks were compiled for, outside a run.
     out: Option<BlockOut>,
     cache: TranslationCache,
+    /// The blocks stops compiled, kept for the next stop at the same boundary.
+    kept: TranslationCache<Span>,
     boundaries: Boundaries,
     stats: Stats,
     isa: PhantomData<fn() -> I>,
@@ -226,6 +237,7 @@ impl<I: Translate> Translator<I> {
                 span: None,
                 out: None,
                 cache: TranslationCache::with_capacity(bytes / SMALLEST_BLOCK),
+                kept: TranslationCache::with_capacity(bytes / KEPT),
                 boundaries: Boundaries::with_capacity(bytes, SMALLEST_BLOCK),
                 stats: Stats::default(),
                 isa: PhantomData,
@@ -296,10 +308,11 @@ impl<I: Translate> Translator<I> {
         same && regions.next().is_none()
     }
 
-    /// Forgets every block: the arena after the stubs, the cache, and the indirect table.
+    /// Forgets every block: the arena after the stubs, the cache, the kept blocks, and the indirect table.
     fn flush(&mut self) {
         self.arena.reset();
         self.cache.clear();
+        self.kept.clear();
         self.boundaries.clear();
         self.stack
             .context_mut()
@@ -328,7 +341,7 @@ impl<I: Translate> Translator<I> {
             return Ok(at);
         }
         Self::write(core, out, key, None)?;
-        let start = self.place(out);
+        let start = self.place(out, out.boundaries().len());
         self.boundaries.push(start, out);
         let at = self.arena.base() + start;
         self.cache.insert(key, at);
@@ -350,9 +363,9 @@ impl<I: Translate> Translator<I> {
         }
     }
 
-    /// Places the block written into `out`, after a flush if it or its boundaries don't fit; its offset in the arena.
-    fn place(&mut self, out: &mut BlockOut) -> usize {
-        let boundaries = out.boundaries().len();
+    /// Places the block written into `out`, after a flush if it or the `boundaries` it keeps don't fit; its offset in the
+    /// arena.
+    fn place(&mut self, out: &mut BlockOut, boundaries: usize) -> usize {
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: block-labels-resolve (every label a block's code jumps to is defined in \
@@ -375,8 +388,9 @@ impl<I: Translate> Translator<I> {
         self.arena.place(bytes)
     }
 
-    /// Runs the first `count` instructions of the block of the state as a block of their own: compiled for this stop and
-    /// not kept, so that its exits are neither chained nor kept in the indirect table, and the run goes on from the state.
+    /// Runs the first `count` instructions of the block of the state as a block of their own, entered past its check:
+    /// compiled at the first stop that needs it and kept for the next ones, its exits neither chained nor kept in the
+    /// indirect table, so that the run goes on from the state.
     fn once(
         &mut self,
         core: &mut Core<I>,
@@ -384,17 +398,47 @@ impl<I: Translate> Translator<I> {
         entry: *const u8,
         count: NonZeroUsize,
     ) -> Result<Option<RunEnd>, Fault> {
-        Self::write(core, out, core.isa.key(&core.state), Some(count)).map(|()| {
-            let end = self.arena.end();
-            let start = self.place(out);
-            let at = At {
-                stub: entry,
-                code: self.arena.base() + start + out.entry() as usize,
-                charged: out.max().get(),
-            };
+        let span = Span {
+            key: core.isa.key(&core.state),
+            count,
+        };
+        let base = self.arena.base();
+        let kept = self.kept.get(span).map(|at| {
+            let (past, max) = self.boundaries.entered(at - base);
+            (At::new(entry, base + past, max), None)
+        });
+        let placed = match kept {
+            Some(kept) => Ok(kept),
+            None => self.compile(core, out, span, entry),
+        };
+        placed.map(|(at, taken)| {
             let reason = self.execute(core, at, None);
-            self.arena.take_back(start, end);
+            if let Some(Placed { start, end }) = taken {
+                self.arena.take_back(start, end);
+            }
             ended(reason, self.stack.context().pc, self.stack.context().fault)
+        })
+    }
+
+    /// Compiles `span` and keeps it: where a run enters it through the stub at `entry`, past its check; and where the table
+    /// is full, where it was placed, for the arena to take it back after its run.
+    fn compile(
+        &mut self,
+        core: &Core<I>,
+        out: &mut BlockOut,
+        span: Span,
+        entry: *const u8,
+    ) -> Result<(At, Option<Placed>), Fault> {
+        Self::write(core, out, span.key, Some(span.count)).map(|()| {
+            let end = self.arena.end();
+            let start = self.place(out, 0);
+            let kept = !self.kept.is_full() && self.kept.insert(span, self.arena.base() + start);
+            if kept {
+                self.boundaries.push_entered(start, out);
+            }
+            let past = self.arena.base() + start + out.entry() as usize;
+            let at = At::new(entry, past, out.max().get());
+            (at, (!kept).then_some(Placed { start, end }))
         })
     }
 
@@ -640,6 +684,26 @@ struct At {
     code: usize,
     /// The cycles of the code already taken off its budget.
     charged: u32,
+}
+
+impl At {
+    /// The code at the host address `code`, entered through the stub `stub` with `charged` cycles taken off the budget.
+    const fn new(stub: *const u8, code: usize, charged: u32) -> Self {
+        Self {
+            stub,
+            code,
+            charged,
+        }
+    }
+}
+
+/// Where a block was placed in the arena: its offset, and the end of the code before it.
+#[derive(Clone, Copy, Debug)]
+struct Placed {
+    /// The offset of the block.
+    start: usize,
+    /// The end of the code before it, before its alignment.
+    end: usize,
 }
 
 /// The cycles before the deadline of `core`, which isn't reached.

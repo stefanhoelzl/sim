@@ -37,7 +37,8 @@ the human accepts them, and `./x gate` passes.
 - **Flags nobody computed** (the human): liveness drops the flags that a later instruction overwrites before an
   access, an exit, or an IT-block instruction, so at 5.2 % of the compiled boundaries they are nowhere. There the
   engine stops at j, the last boundary before k whose flags are right, and runs the instructions j to k-1 as a block
-  of their own, compiled for this stop and not kept: at a block's end every flag is live.
+  of their own, compiled at the first stop there and kept for the next ones
+  ([lean-code feature 5](../lean-code/stop-blocks.md)): at a block's end every flag is live.
 - **Resuming inside a block** (the human): the first entry of a run, where no block starts at its key, looks for a
   cached block that holds the pc: it checks whether a block starts at each halfword back to 188 bytes before it,
   nearest first, and whether its records have the pc with the key's ITSTATE. It then loads the host flags to match

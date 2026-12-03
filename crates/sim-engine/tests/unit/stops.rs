@@ -6,11 +6,12 @@
 //! the test's cost of each class.
 
 mod flags;
+mod kept;
 
 use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
 use sim::time::{CycleAt, CycleCount, Cycles1};
 use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::__private::{blocks, code_range, stats, with_arena};
+use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 
@@ -560,45 +561,44 @@ fn a_span_of_46_instructions_is_exact_at_each_boundary() {
 }
 
 #[test]
-fn a_span_of_46_instructions_takes_the_code_of_a_block_without_one() {
-    // ADD.W r0, r0, #1 (T3, §C2.4.5), which writes no flag, in place of ADDS: as the dead one, a `lea`.
-    let size = |first: &[u16], filler| {
-        let mut translator = Translator::new().unwrap();
-        let mut core = core(&[first, &long_span(filler)[1..]].concat(), &[]);
-        assert_eq!(run(&mut translator, &mut core, 40), RunEnd::BudgetSpent);
-        blocks(&translator)[0].code.len()
-    };
+fn a_span_of_46_instructions_is_exact_and_compiled_once() {
+    // ADDS r0, #1, whose flags nobody reads, and ADD.W r0, r0, #1 (T3, §C2.4.5), which writes no flag, in its place: the
+    // stop at 40 equals the run at cap 1 with either; past ADDS it runs the span's 40 instructions as a block of their own,
+    // compiled at the first stop and not at the second.
     for filler in FILLERS {
-        assert_eq!(
-            size(&[0x3001], filler),
-            size(&[0xF100, 0x0001], filler),
-            "{filler:x?}"
-        );
+        for (first, compiled) in [(&[0x3001][..], 2), (&[0xF100, 0x0001], 1)] {
+            let start = core(&[first, &long_span(filler)[1..]].concat(), &[]);
+            let expected = at_cap_1(&start, 40).pop().unwrap();
+            let mut translator = Translator::new().unwrap();
+            for _ in 0..2 {
+                let ours = run_from(&mut translator, &start, 40);
+                assert_eq!(difference(&ours, &expected), None, "{filler:x?}");
+                assert_eq!(stats(&translator).blocks, compiled, "{filler:x?}");
+            }
+        }
     }
 }
 
 #[test]
-fn a_stop_past_stale_flags_keeps_no_code() {
+fn a_stop_past_stale_flags_compiles_its_span_once() {
     // The stop after ADDS r0, #1; NOP-free ADD r8, r0 (T2); UXTB r2, r0 (T1): the instructions of the span run as a block of
-    // their own, which the arena doesn't keep and the next stop compiles again.
+    // their own, which the first stop compiles and the next ones run again.
     let start = core(&[0x3001, 0x4480, 0xB2C2, 0x2800, B_SELF], &[]);
     let mut translator = Translator::new().unwrap();
     let (end, stopped) = run_from(&mut translator, &start, 3);
     assert_eq!((end, stopped.state.pc), (RunEnd::BudgetSpent, CODE + 6));
-    let (map, range) = (blocks(&translator), code_range(&translator));
-    assert_eq!((map.len(), stats(&translator).blocks), (1, 2));
+    assert_eq!(stats(&translator).blocks, 2);
     for _ in 0..3 {
         let (_, again) = run_from(&mut translator, &start, 3);
         assert_eq!(again.state, stopped.state);
     }
-    assert_eq!((blocks(&translator), code_range(&translator)), (map, range));
-    assert_eq!(stats(&translator).blocks, 5);
+    assert_eq!(stats(&translator).blocks, 2);
 }
 
 #[test]
 fn a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact() {
     // A STMDB r0, {r0-r12, lr} (T1, §C2.4.223) and B to the next (T2) is some 2 KiB of code, the span's block more: the
-    // span fills the smallest arena first. After the fillers, the span's program.
+    // fillers and the kept span fill the smallest arena. After the fillers, the span's program.
     let fillers = 600_usize;
     let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers);
     let span_at = CODE + u32::try_from(2 * program.len()).unwrap();
@@ -608,17 +608,14 @@ fn a_stop_past_stale_flags_in_a_full_arena_flushes_it_and_is_exact() {
     let mut spanning = start.clone();
     spanning.state.pc = span_at;
     let expected = at_cap_1(&spanning, 40).pop().unwrap();
-    let mut flushes = 0;
     for k in 0..u32::try_from(fillers).unwrap() {
         let mut filling = start.clone();
         filling.state.pc = CODE + 6 * k;
         assert_eq!(run(&mut translator, &mut filling, 25), RunEnd::BudgetSpent);
-        assert_eq!(stats(&translator).flushes, flushes, "the filler {k}");
         let ours = run_from(&mut translator, &spanning, 40);
         assert_eq!(difference(&ours, &expected), None, "after the filler {k}");
-        flushes = stats(&translator).flushes;
     }
-    assert!(flushes > 0);
+    assert!(stats(&translator).flushes > 0);
 }
 
 #[test]
@@ -856,22 +853,26 @@ fn a_resume_compiles_nothing() {
     // Eight ADDS r0, #1; MOVS r1, #1; B .: each cycle a stop.
     let mut program = [0x3001].repeat(8);
     program.extend([0x2101, B_SELF]);
+    let start = core(&program, &[]);
+    let expected = at_cap_1(&start, 9);
     let mut translator = Translator::new().unwrap();
-    let mut core = core(&program, &[]);
-    for deadline in 1..=9 {
-        // The boundaries after the second ADDS on are stale: each stop there runs the span's instructions once.
-        let before = stats(&translator).blocks;
-        assert_eq!(
-            run(&mut translator, &mut core, deadline),
-            RunEnd::BudgetSpent
-        );
-        assert_eq!(core.budget.now(), CycleAt::new(deadline));
-        let compiled = stats(&translator).blocks - before;
-        assert!(
-            compiled <= 1 + u64::from(deadline == 1),
-            "{deadline}: {compiled}"
-        );
-        assert_eq!(blocks(&translator).len(), 1);
+    for pass in 0..2 {
+        let mut core = start.clone();
+        for deadline in 1..=9 {
+            // The boundaries after the second ADDS on are stale: the first stop there runs the span's instructions as a
+            // block of their own, kept; the second pass finds every block and span kept, and compiles nothing.
+            let before = stats(&translator).blocks;
+            let end = run(&mut translator, &mut core, deadline);
+            let theirs = &expected[usize::try_from(deadline).unwrap()];
+            assert_eq!(difference(&(end, core.clone()), theirs), None, "{deadline}");
+            let compiled = stats(&translator).blocks - before;
+            let most = if pass == 0 {
+                1 + u64::from(deadline == 1)
+            } else {
+                0
+            };
+            assert!(compiled <= most, "pass {pass}, {deadline}: {compiled}");
+        }
     }
 }
 

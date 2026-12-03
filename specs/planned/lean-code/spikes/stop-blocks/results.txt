@@ -1,0 +1,144 @@
+Feature 5 (stop-blocks.md): the blocks a stop compiles, kept. The count that sizes the table, the stops' cost against
+the target, whether the table filled, the flushes, and the cycles of all 20 against the base.
+
+Runners, each built with the old binary removed first (the bench build's examples, `--features testing`; build.sh):
+  base   57318c222 (profile, feature 5 agreed), run twice (base2: the A/A)
+         bench 34d08f74ef90a61290125a4a97e021e499f0a32dcfe79db22cb05f5fd6898786
+  feat   bb0304e69 (the kept blocks)
+         bench 52c5cb980ee80c6a9aa174ce9497d87d5ee163a452d3f53efb9e109f2a947c48
+  final  90559f415 (bb0304e69 with the cache's table allocated zeroed again), its steps runner only, built in the
+         tree and the tree restored: steps-final ade55ae7f021b689a5db541442b189bf3766290a1bdab2fc512b5923cab222a8
+  steps  the same commits with seams.py (the budget spike's seams `study` and `guest`, ported to today's engine, and the
+         pairs' map) and steps.rs (the budget spike's runner, which prints the pairs too), uncommitted:
+         the count   steps-base 4c7d93312a89f8f673b2ddc8b434933b9e8745d523cdf20870e9366b7f602b80
+                     steps-feat f8320414e4560f91abe4594ea7ea129de60ea489411633c4f767cc977c575405
+         the cost    (seams.py ... nopairs: the base inserts into the map at each stop that compiles)
+                     steps-base0 af8e0145643cd5f1f2a38feb5ce23cf43994f330b873dfec0628a659a568cc54
+                     steps-feat0 735bea989575dd281463667a39d0562c0f0fdee06ff4ac500fa660534800eb10
+
+The count (decision 1): the budget spike's stops.py on the gate's 20 (the ELFs of 35a1f6f80), a stop every 100 and
+every 1000 cycles, the base's steps runner keeping each distinct (key word, pc, count) a stop compiled, with the bytes of
+its first compile (count.json; table by pairs.py). The bytes as placed and aligned to the arena's 16.
+
+A stop every 100 cycles
+
+| benchmark | stops | compiled for one stop | distinct pairs | their bytes | aligned | the largest |
+|---|---|---|---|---|---|---|
+| aha-mont64 | 39,609 | 12,611 | 39 | 5,682 | 5,904 | 195 |
+| coremark | 43,790 | 1,997 | 109 | 15,779 | 16,464 | 204 |
+| crc32 | 47,239 | 0 | 0 | 0 | 0 | 0 |
+| cubic | 52,416 | 1,468 | 30 | 4,653 | 4,880 | 204 |
+| edn | 48,025 | 176 | 5 | 725 | 752 | 149 |
+| huffbench | 46,412 | 1,636 | 15 | 2,109 | 2,208 | 151 |
+| matmult-int | 59,068 | 8,578 | 2 | 297 | 304 | 156 |
+| minver | 45,875 | 553 | 3 | 410 | 432 | 140 |
+| nbody | 62,933 | 1,867 | 14 | 2,082 | 2,176 | 180 |
+| nettle-aes | 40,869 | 401 | 6 | 850 | 896 | 146 |
+| nettle-sha256 | 36,936 | 1,118 | 16 | 2,306 | 2,432 | 187 |
+| nsichneu | 46,312 | 0 | 0 | 0 | 0 | 0 |
+| picojpeg | 56,012 | 2,937 | 79 | 21,745 | 22,304 | 559 |
+| qrduino | 48,801 | 4,822 | 77 | 11,552 | 12,096 | 198 |
+| sglib-combined | 41,203 | 993 | 18 | 2,569 | 2,656 | 157 |
+| slre | 36,479 | 446 | 4 | 570 | 592 | 145 |
+| st | 44,018 | 1,221 | 21 | 3,069 | 3,216 | 190 |
+| statemate | 31,522 | 0 | 0 | 0 | 0 | 0 |
+| ud | 45,472 | 492 | 1 | 141 | 144 | 141 |
+| wikisort | 53,138 | 413 | 14 | 2,109 | 2,176 | 204 |
+| all 20 | 926,129 | 41,729 | 453 (most in a run 109) | 76,648 | 79,632 (most in a run 22,304) | 559 |
+
+A stop every 1000 cycles, all 20: 93,076 stops, 4,448 compiled for one stop, 432 distinct pairs (most in a run 89,
+coremark), 75,280 bytes aligned (most in a run 20,496, picojpeg), the largest block 570 bytes.
+
+The size: at most 109 pairs and 22 KiB in a run. The table (`KEPT`, lib.rs) has room for 1 024 at the default 64 MiB
+arena, with half of its 2 048 slots free, and is full at 1 024 (after the diff read; at first it filled only at 2 048):
+a margin of 9.4 over the most; scaled with the arena (one per 64 KiB), so that the smallest arena's, 16 in 32 slots,
+fills before the arena and a test reaches the full table. Its slots are 24 bytes: 48 KiB at the default arena. The
+runs measured here kept at most 109, so the fullness rule changes none of their numbers.
+
+The stops' cost: stops.py, the runs of steps-base0 and steps-feat0, their instructions:u counted by perf_event_open
+(stops.json). Guest cycles and stops equal in both.
+
+| N | variant | stops | blocks compiled per stop | of them for one stop | host instructions a stop | flushes |
+|---|---|---|---|---|---|---|
+| 100 | base | 926,129 | 0.0451 | 0.0451 | 2,522 | 0 |
+| 100 | feat | 926,129 | 0.0005 | 0.0005 | 2,241 | 0 |
+| 100 | final | 926,129 | 0.0005 | 0.0005 | 2,248 | 0 |
+| 1000 | base | 93,076 | 0.0478 | 0.0478 | 2,541 | 0 |
+| 1000 | feat | 93,076 | 0.0046 | 0.0046 | 2,279 | 0 |
+| 1000 | final | 93,076 | 0.0046 | 0.0046 | 2,287 | 0 |
+
+The target (a stop every 100 cycles over all 20): blocks compiled per stop at most 0.0336, host instructions per stop
+at most 2,419. Both hold: 0.0005 and 2,248 at the tip (base 0.0451 and 2,522; before feature 1, 00f1f0884, 0.0336 and 2,419 in the
+budget spike's runs). The feature compiles in each run exactly the distinct pairs of the count (453 and 432 over all 20,
+each run's compiles equal to its pairs): no stop compiled a block the table had kept, so the table never filled.
+
+Whole runs without a stop (N = 0), all 20: base 396,363,454 host instructions, feat 396,691,010 (+0.08 %, the 32 MiB
+table written at each start, which final allocates zeroed again), final 396,292,873 (-0.02 %); 4,752 blocks and 0
+flushes in each; code bytes per boundary at the least 63.4 (nettle-sha256) in each.
+
+Flushes: 0 in every steps run (both variants, N = 0, 100, 1000), and in the 20 gate windows of `./x bench`.
+
+The bench numbers (`./x bench`, then --write, at final): the generated code and the estimate equal on all 20; Rust in
+the window +1,501 to +1,611 instructions on each of 19 benchmarks (+2.7 to +7.8 %) and +12,844 on coremark (+0.40 %),
+all 20 +43,039 (+1.08 %). Callgrind of aha-mont64's window against the base's: the search of a resume for its block
+(`holding`, up to 94 lookups of the cache, once a window) inlines the cache's `get` now, +922 instructions, and
+`Translator::block` +934 against `get` and `insert` before; no other function differs by more than 146. At feat, with
+the keys held as their type, the same numbers were 600 lower than the base's each: inlining, in a path that runs once a
+window. A stop's cost holds it: 2,248 host instructions at final against 2,241 at feat.
+
+Cycles, of base and feat (final differs from feat only in the allocation of the cache's table at the translator's start,
+outside the window): abv.py (budget/abv.py), 5 interleaved rounds, the minimum, the bench build of cpu-only, the quietest core, a run
+whose SMT sibling took over 10 % of the dispatch slots repeated (at most 6 tries); not gated on the load (the human).
+2026-12-03 00:39:52-01:09:16, 1-minute load 18.2 -> 19.0 (median 15.9, max 41.0). cycles.json, table by
+budget/table.py. Cycles / instructions in %, against base; `*` a cycles delta beyond the benchmark's A/A.
+
+| benchmark | base (M cycles) | base2 | feat | SMT share |
+|---|---|---|---|---|
+| coremark | 1,136 | +0.2 / +0.0 | -0.6* / +0.1 | 24 % |
+| aha-mont64 | 2,068 | -18.5 / +0.2 | -18.8* / -0.1 | 29 % |
+| crc32 | 3,427 | -17.2 / -0.0 | -12.4 / +0.0 | 36 % |
+| cubic | 3,629 | +14.1 / +0.0 | +25.3* / -0.1 | 45 % |
+| edn | 2,373 | +1.1 / +0.1 | +0.5 / +0.0 | 2 % |
+| huffbench | 1,987 | +0.6 / -0.1 | -0.0 / -0.0 | 4 % |
+| matmult-int | 2,507 | +0.1 / -0.0 | +0.2* / -0.1 | 1 % |
+| minver | 2,263 | -0.6 / -0.0 | -0.1 / +0.1 | 4 % |
+| nbody | 1,721 | -4.4 / +0.1 | -6.3* / +0.3 | 10 % |
+| nettle-aes | 2,060 | -0.6 / -0.0 | +5.7* / +0.1 | 24 % |
+| nettle-sha256 | 2,515 | -33.8 / -0.2 | -30.3 / +0.0 | 41 % |
+| nsichneu | 3,058 | -1.0 / +0.2 | +0.6 / +0.1 | 29 % |
+| picojpeg | 2,243 | -0.0 / +0.2 | +0.0 / +0.2 | 2 % |
+| qrduino | 1,899 | +0.9 / -0.0 | -0.0 / -0.0 | 2 % |
+| sglib-combined | 2,056 | +0.8 / -0.1 | +0.8 / -0.1 | 5 % |
+| slre | 2,301 | -5.7 / -0.1 | -6.1* / -0.0 | 25 % |
+| st | 2,072 | +2.5 / -0.0 | +0.6 / -0.0 | 4 % |
+| statemate | 1,246 | -0.5 / +0.1 | -0.8* / +0.1 | 2 % |
+| ud | 2,116 | +0.1 / -0.1 | -0.1 / -0.2 | 2 % |
+| wikisort | 1,590 | +0.5 / +0.0 | -1.1* / +0.1 | 9 % |
+| all 20 | 44,268 | -3.25 / +0.01 | -1.72 / +0.01 | |
+
+Runs kept: 300; tries: 762; over the SMT limit after 6 tries: 136; self-checks failed: 0. Window guest cycles equal to
+base's in every run. The machine was loaded (other sessions' builds and tests): the A/A spans -33.8 to +14.1 %, so this
+run decides nothing on the noisy benchmarks. The bench runner runs to the end without a deadline (bench.rs:67), so no
+stop compiles a span in it and the kept table isn't on its path.
+
+Flagged, rerun alone: the nine benchmarks whose A/A in that run passed 2.5 % or whose SMT share passed 20 % (aha-mont64,
+crc32, cubic, nbody, nettle-aes, nettle-sha256, nsichneu, slre, coremark); 10 interleaved rounds,
+2026-12-03 01:09:49-01:25:27, load 14.0 -> 7.6 (median 7.5, max 16.7) (flagged.json):
+
+| benchmark | base (M cycles) | base2 | feat | SMT share |
+|---|---|---|---|---|
+| aha-mont64 | 1,671 | -0.0 / -0.2 | +0.1* / -0.3 | 1 % |
+| crc32 | 2,094 | -0.1 / +0.1 | +0.3* / +0.1 | 0 % |
+| cubic | 2,946 | +0.5 / +0.0 | +0.1 / -0.0 | 15 % |
+| nbody | 1,614 | -0.3 / +0.1 | +0.0 / -0.2 | 2 % |
+| nettle-aes | 1,975 | -0.4 / +0.2 | -0.2 / +0.1 | 3 % |
+| nettle-sha256 | 1,607 | -0.6 / -0.1 | -0.1 / +0.0 | 23 % |
+| nsichneu | 3,063 | +0.3 / +0.3 | -1.9* / +0.1 | 22 % |
+| slre | 2,146 | -0.1 / -0.1 | -0.1* / -0.2 | 1 % |
+| coremark | 1,124 | +0.9 / +0.0 | +0.4 / -0.1 | 5 % |
+| all 9 | 18,240 | +0.05 / +0.05 | -0.29 / -0.03 | |
+
+Runs kept: 270; tries: 551; over the SMT limit after 6 tries: 103; self-checks failed: 0. Window guest cycles equal to
+base's in every run. Alone, eight of the nine are within 0.4 % of the base, as the note expects; nsichneu's -1.9 % and
+nettle-sha256 stay noisy (SMT share 22 % and 23 %). The eleven others of the first run: within 1.1 % of the base, st's
+A/A +2.5 % the widest of them.
