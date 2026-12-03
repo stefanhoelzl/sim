@@ -1,14 +1,15 @@
 # Feature 10: the chip as a type
 
-Status: agreed by the human (2026-12-04; [Decisions](#decisions)); for the design read.
-Milestone: [memory-access](README.md). It builds
-on feature 8's helper ([slow-path.md](slow-path.md)) and feature 9's instant ([instant.md](instant.md)), and replaces a
-decision of feature 3 ([models.md](models.md#decisions), "No SoC type parameter"). The code it cites is 643969e59.
+Status: agreed by the human (2026-12-04; [Decisions](#decisions)), two points open with the human; its design read's
+findings are in ([Changes after the design read](#changes-after-the-design-read)), and some parts wait for feature 9's
+tip ([At the rebased tip](#at-the-rebased-tip)). Milestone: [memory-access](README.md). It builds on feature 8's helper
+([slow-path.md](slow-path.md)) and feature 9's instant ([instant.md](instant.md)), and replaces a decision of feature 3
+([models.md](models.md#decisions), "No SoC type parameter"). The code it cites is 643969e59.
 
 Oracle tests: 643969e59 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/code-in-ram/`
-`crates/sim-model-cortex-m/tests/unit/end_to_end.rs`
+`crates/sim-model-cortex-m/tests/unit/end_to_end.rs` `crates/sim-engine/tests/props/`
 
 ## Goal
 A chip is a type with its description: `CortexM<MyChip>`. The compiler builds each target's code into the access, and
@@ -31,6 +32,7 @@ pub trait Chip: 'static {                              // sim::memory
     const TARGETS: &'static [Target<Self::State>];     // today's description, the same struct and closures
 }
 
+#[derive(Clone, Debug, PartialEq)]                     // the bounds of `State`; a marker type needs none
 struct MyChip { flash: Flash, ram: Ram }               // before: const CHIP: &[Target<MyChip>]; Soc::new(CHIP, chip)
 impl Chip for MyChip {
     type State = Self;
@@ -47,7 +49,7 @@ description needs no wrapper, and no impl on a foreign type.
 | `Soc`, `Soc::new(targets, state)` | `Soc<C: Chip>`, `Soc::new(state)` |
 | `state::<S>()`, `state_mut::<S>()`, an `Option` | `state()`, `state_mut()`, a reference |
 | `read`, `write`, `peek`, `fetch`, `marked`, `code` | the same on `Soc<C>` |
-| `read_piece(piece, at)`, `write_piece(piece, value, at)` | `at` an `impl Fn() -> Instant`; `write_piece` answers `Result<Written, BusFault>`, `Written::{Same, CodeChanged}` |
+| `read_piece(piece, at)`, `write_piece(piece, value, at)` | `at` an `impl Fn() -> Instant`; `write_piece` answers `Result<Written, BusFault>`, `Written::{Same, CodeChanged}`, `#[must_use]` |
 | `Core<I>`, `soc: Soc` | `Core<I, S: ?Sized>`, `soc: S` as its last field: `Core<Armv8m, Soc<C>>`; it coerces to `Core<I, dyn Code>` |
 | `Translator<I>`, `CortexM`, the `__private` seams | `Translator<I, C>`, `CortexM<C>`, the same parameter |
 | `Translate::translate`, `translate_first` on `&mut Soc`; `Armv8m::reset` on `&Soc` | on `&mut dyn Code`, `&dyn Code` |
@@ -59,15 +61,16 @@ description needs no wrapper, and no impl on a foreign type.
 
 ## How it works
 ```text
- helper<I, C, FORM> ──► align ──► slot ──► target 0 to 7: its code, inline ──► value
-                          │         ├────► target 8 and on: its pointer
-                          ▼ cold    ▼ cold
-                        split     bisection, no window
+ read, write<I, C, FORM> ──► align ──► slot ──► target 0 to 7: its code, inline ──► value
+                               │         ├────► target 8 and on: its pointer
+                               ▼ cold    ▼ cold
+                             split     bisection, no window
 ```
 - **The route** keeps `Slot`, the windows, the marks, and the key, as one non-generic private `Routes` that `Soc::new`
-  builds from `C::TARGETS`. `read_piece` compares the slot with 0 to 7; arm `I` holds only where `I <
-  C::TARGETS.len()`, an associated `const At::<C, I>::TARGET: Option<Target<C::State>>`. The window's check and the
-  call are the constant's, so LLVM inlines them. No macro, and no `match`, whose jump table costs 5 more per access.
+  builds from `C::TARGETS`. `read_piece` compares the slot with 0 to 7; arm `I` holds only where `I < C::TARGETS.len()`,
+  an associated `const At::<C, I>::TARGET: Option<Target<C::State>>`. The window's check and the call are the
+  constant's, so LLVM inlines them. No macro, and no `match`, whose jump table costs 5 more per access. The eight arms
+  pass clippy's limits by `#[expect(clippy::cognitive_complexity, reason = "…")]`, a table-shaped function.
 - **One implementation.** `read_at(&Target, piece, at)` and `write_at(index, &Target, piece, value, at)`, both
   `#[inline(always)]`, do the window's check, the access, the mask, and the marks' test for every arm. `read_rare`,
   `write_rare`, `write_marked`, `split`, and `bus_fault` are `#[cold] #[inline(never)]` and call the same two.
@@ -78,17 +81,20 @@ description needs no wrapper, and no impl on a foreign type.
   dead code, which LLVM removes, under fat LTO also from a target's function it doesn't inline.
 - **The helpers.** `read::<I, C, FORM>` and `write::<I, C, FORM>` replace `helper` with `reach`: 10 in all, five forms
   per direction, in the order of `AccessForm::ALL`. A direction is a function, not a branch, since a branch in code
-  generic over the form's closure can't be covered ([Coverage](#coverage)). `Written::CodeChanged` sets the context's
-  `changed`, in place of two reads of the key.
-- **The engine** stays one instance per ISA: a private `Engine<I>` is today's `Translator<I>`, its methods on
-  `&mut Core<I, dyn Code>`. `Translator<I, C>` is `Engine<I>` and a `PhantomData<fn() -> C>`; `new` gives the engine
-  `helpers::<I, C>()`, and `run(&mut self, &mut Core<I, Soc<C>>)` passes the core on by coercion.
+  generic over the form's closure can't be covered ([Coverage](#coverage)). For one piece, the write
+  helper sets the context's `changed` from `Written`, in place of `noting_change`'s reads of the key before and after;
+  a split write keeps `noting_change`, since `Soc::write` answers no `Written`.
+- **The engine** stays one instance per ISA: a private `Engine<I>` is today's `Translator<I>`, its methods on `&mut
+  Core<I, dyn Code>`. `Translator<I, C>` is `Engine<I>` and a `PhantomData<fn(C) -> C>`, invariant in `C`; its
+  `with_tables` gives the engine `helpers::<I, C>()`, which `Engine` keeps and `layout_of` takes, and `run(&mut self,
+  &mut Core<I, Soc<C>>)` passes the core on by coercion.
 - **No mismatch.** A core of another chip doesn't compile: "expected `Translator<Armv8m, CpuOnly>`, found
   `Translator<_, BenchMachine>`". One translator still runs many cores of one chip type, by their `CodeKey`.
 - **Unsafe.** None in `sim`; `Translate`'s contract doesn't name the chip. `Context.space` is `*mut ()`, and the
   helper's one dereference of it is `&mut *context.space.cast::<Soc<C>>()`. SAFETY: `execute` writes the address of the
   core's chip at each entry; the code holds only the helpers of the table its `Engine` was made with; only
-  `Translator<I, C>` makes and runs an `Engine`, with the table of `C` and a core whose chip is a `Soc<C>`; the field is
+  `Translator<I, C>` makes and runs an `Engine`, with the table of `C` and a core whose chip is a `Soc<C>`; its
+  `PhantomData<fn(C) -> C>` makes it invariant in `C`, so no coercion turns it into another chip's; the field is
   private, and no method gives the `Engine` out. A typed `*mut Soc<C>` would make `Context`, `CodeStack`, and every
   method of the engine generic over the chip ([Coverage](#coverage)).
 
@@ -102,13 +108,15 @@ description needs no wrapper, and no impl on a foreign type.
   own in `Soc`, only `Slot` can carry a wrong one. **`description-sorted`** and **`even-ends`** stay with their tests;
   a `const` check becomes possible and isn't built (it needs the human's approval).
 - **`space-is-the-chip`**, new: `Context.space` points to a `Soc<C>` of the helpers' `C`. No type carries it: the
-  pointer crosses generated code. Exit: memory unsafety. Site: the helpers' SAFETY comments. Tests: two chips with
-  different layouts run interleaved by their own translators, under memcheck; a `compile_fail` doctest of
-  `Translator::run`.
+  pointer crosses generated code. Exit: memory unsafety. Sites: the helpers' SAFETY comments, and a comment `//
+  invariant-not-enforced: space-is-the-chip …` at `Translator::new` and `::run`, `with_tables`, and `execute`. Tests:
+  two chips of different layouts run interleaved by their own translators, under memcheck, each judged by the values its
+  loads give and its state struct holds; the compile test of a core of another chip.
 
 ## Coverage
 llvm-cov counts a function's best single instance, not the union (`FAILED_APPROACHES.md`, "llvm-cov counts the best
-single instantiation"). So 100 % says that one instance ran every region, and nothing about the other chips'.
+single instantiation"; line 247: a test moved to another type parameter drops coverage). So 100 % says that one instance
+ran every region, and nothing about the other chips'.
 - **Generic over the chip:** `Soc<C>`, with `read_at`, `write_at`, the arms, and the cold functions, and the helpers.
   **Not:** alignment, `Pieces`, `Slot`, `Routes`, `Marks`, the key, `bus_fault`, the engine, and the translator.
 - **The rules:** no branch on a form's property in code generic over the form or its closure; no branch on a chip's
@@ -117,10 +125,15 @@ single instantiation"). So 100 % says that one instance ran every region, and no
   one instance. Measured on the prototype's first form (no pointer, a filler target, not the `Option`): of `read_piece`
   0 of 74 regions uncovered and of `write_piece` 0 of 83; a chip of two targets leaves 36 and 42, which the gate rightly
   ignores. An out-of-range filler target would leave its closures uncovered, hence the `Option`.
-- **What the gate doesn't see**, the other chips' arms, tests see: each description's route test and its test that every
-  target answers, and the benchmarks in release. A generic engine would fail the gate by that rule (not measured): one
-  instance would have to run every arm of the run loop, and the tests of `CodeChanged` and of full arenas use different
-  chips.
+- **The engine's half** needs one instance too, of `read`, `write`, `split`, and `reach_pieces`. In sim-engine's
+  tests/unit, `Wide` and one form per direction (`LDR` and `STR` with any alignment) take one piece, a bus fault, a
+  `CodeChanged` in one piece, and a split that succeeds, one that changes code, and one that faults. `reach_pieces`'
+  match on the direction stays generic over the chip alone, not the form.
+- **What the gate doesn't see**, the other chips' arms, few tests see. Only sim-model-cortex-m's machine.rs and
+  sim-model-bench's tests, with the benchmarks, reach the targets of the real chips; `test_routes!` runs a recording
+  chip of the same windows, another instance, so it shows the windows and not the functions. A generic engine would fail
+  the gate by that rule (not measured): one instance would have to run every arm of the run loop, and the tests of
+  `CodeChanged` and of full arenas use different chips.
 
 **For the lead, [concept.md](concept.md):** "The helper", the bullet on genericity: "The access is generic over the
 chip and the form: the lookup, the target's code, and the cold paths. Alignment, the tables, and the engine aren't; one
@@ -143,11 +156,15 @@ Prototype on 643969e59, without feature 9, callgrind, host instructions saved pe
 
 Over all 55 windows -34.7 %, every one lower, the least `membench-arrays-biquad` at -15.2 %; `generated` equal. The
 study's V6 saved 46.1 / 49.3 / 56.1 / 34.8, and -35.7 %. The prototype has the closure with one helper; the two
-directions' helpers are unmeasured. Feature 9's savings overlap (the instant is dead code here), so the **targets**
-count both features from 643969e59: at least 44 / 49 / 50 / 28 saved per access at the end, after step 3 at least 31 /
-32 / 40 / 31, step 4 at least 33 / 39 / 40 / 31; the sum of the 55 windows at least 33 % lower, no window higher,
-`generated` equal. A step more than 2 short goes to the lead. Step 5 costs the registers 4 and saves the others 10: it
-stays by that sum.
+directions' helpers are unmeasured. Feature 9's savings overlap (the instant is dead code here), so the **targets** are
+on feature 9's tip, every one an estimate until it is re-measured there: after step 2 at least 11 / 13 / 19 / 7 saved
+per access, step 3 at least 31 / 32 / 40 / 31, step 4 at least 33 / 39 / 40 / 31; no window higher, `generated` equal. A
+step more than 2 short goes to the lead.
+
+Step 5 has no target: it is decided on numbers measured after feature 9, in its parts, the closure, the access made per
+target, and the cold paths. Feature 9 takes away most of what step 5 saves on the instant. The estimate of steps 2 to 5
+together on its tip is 40 / 45 / 47 / 24, so step 5 alone is +6 / +5 / +5 / -9. **Open, with the human:** whether step 5
+stays if, measured then, it loses on the registers what it saves elsewhere.
 
 **The register benchmarks**, whose models could read the instant at every access (a variant that isn't merged), window
 against the same models on 643969e59:
@@ -182,10 +199,24 @@ them.
 - **Oracle tests** and **instants:** as listed and as feature 9 left them; no data, count, or assertion changes.
 - **New**, before the code where they compile against today's interfaces: `Wide` through `Soc::read` and `::write` at
   each width, each target, both window ends, past a model's bytes, over a mark that changes and one that doesn't, with
-  the instant each target sees (sim tests/unit/wide.rs); the same chip through guest code, each form (sim-engine
-  tests/unit/forms.rs); two chips interleaved; the `compile_fail` doctest; `Written` per way to a target.
+  the instant each target sees (sim tests/unit/wide.rs); the same chip through guest code, with the
+  [engine's half](#coverage) (sim-engine tests/unit/wide.rs); two chips interleaved; `Written` per way to a target.
+- **`Wide`'s place:** `sim_test_support::wide_chip!`, a macro as `test_routes!` is, defines it against the caller's
+  `sim`, since `sim-test-support` takes no dependency on `sim`: one source for both crates.
+- **Compile tests**, trybuild cases with their `.stderr`: sim-engine gets tests/compile/ and the dev-dependency: a core
+  of another chip in `Translator::run`. sim's tests/compile/ gets `==` of two chips' `Soc`s and a state taken as another
+  type, the claims that go below. The nextest filter `binary(compile)` takes both.
+- **The two tests of the [README](README.md)'s row 11**, through `Soc::read` and `::write` (sim tests/unit/route.rs): a
+  window based at 2 modulo 4, where a word's offset is 2 modulo 4; a window whose end lies past 2^32, whose accesses up
+  to the last address answer and where address 0 isn't held. Feature 11 keeps the bounds checks alone. **Unclear:** in
+  the first window, a word at an offset of 126 modulo 128 covers halfwords of two words of `Marks`' bits, and `covers`
+  tests only the first (`Marks::covers`' doc assumes an aligned offset): by reading, a store that changes only the
+  second halfword's translated code keeps the `CodeKey`. Step 1 runs that case; if it fails, the fix (two words in
+  `covers`, or every base a multiple of 4) goes to the lead.
 - **Mutations the author reports:** two arms swapped; an arm's index off by one; the marks' test left out of one way to
   a target; `write_rare` without the mask; the bisection's index taken as the slot.
+- **Step 3's acceptance:** an llvm-cov run of memory.rs with `Wide`'s tests alone, before sim's other tests are adapted
+  to it, at 0 uncovered regions of the generic functions.
 - The allocation tests pass unedited but for types. `./x mutants` covers `sim` as today.
 
 **Other authors' tests**, drafted by the author, uncommitted, committed by the lead, as in features 3 to 9. `Soc::new`
@@ -194,23 +225,25 @@ has 47 lines in 28 files:
 | Change | Files | Kind |
 |---|---|---|
 | a `Chip` per description, `Soc::new(state)`, `state()` without `unwrap` | sim tests/unit: code, models, pieces, route (16 lines); memory.rs's docs | mechanical |
-| `Core<Armv8m, Soc<X>>`, `Translator<Armv8m, X>`, `Soc<X>` in signatures and statics | sim-engine lib.rs tests; tests/unit: 12 files | mechanical |
-| the same; `Windows` in programs.rs generic over the chip | sim-engine tests/props: 5 files (oracle) | mechanical |
-| the same | sim-isa-armv8m: tests.rs, flag_words, stops, runs/mod, tests/unit: main, align; tests/isa/main.rs (oracle) | mechanical |
-| `CortexM<C>`, the machine's type in place of `state::<M>` | sim-model-cortex-m: breakpoints, machine, main, debug, reset, run, harness, code_in_ram, 4 runner files; sim-model-bench: 3; sim-vectors rules/reads.rs | mechanical |
-| `check(description, width)` takes a chip's unit value; `test_routes!` makes a local `Chip` | route.rs; sim-test-support | mechanical |
+| `Core<Armv8m, Soc<X>>`, `Translator<Armv8m, X>`, `Soc<X>` in signatures and statics | sim-engine lib.rs tests; tests/unit: allocations, code, conditions, edges, forms, helper, instants, main, one_code, stops, stops/aligned, stops/kept | mechanical |
+| the same; `Windows` in programs.rs generic over the chip | sim-engine tests/props: carry, cases, flags, main, programs (oracle) | mechanical |
+| the same | sim-isa-armv8m src/translate: tests.rs, tests/flag_words, tests/stops, runs/mod; tests/unit: main, align, reset; tests/isa/main.rs (oracle) | mechanical |
+| `CortexM<C>`, the machine's type in place of `state::<M>` | sim-model-cortex-m: src/breakpoints; tests/unit: debug, machine, main, reset, run; tests/benchmarks (oracle): harness, code_in_ram; examples/shared: bench, halt, profile, results; sim-model-bench: tests/unit: main, path; tests/benchmarks/main (oracle); sim-vectors src/rules/reads | mechanical |
+| the doctests of memory.rs, sim-engine, sim-isa-armv8m, and sim-model-cortex-m lib.rs; `testing.rs` and `machine.rs`, product code | | mechanical |
+| `check(description, width)` becomes `check<C: Chip<State = Seen>>(_: C, width)`: each description is a unit struct, whose value `test_each!` passes in its constant's place; `test_routes!` makes a local `Chip` | route.rs; sim-test-support | mechanical |
 | `DESCRIPTIONS`, by size, and `CODE_ONLY`, by length, which a test picks from at run time, become one window of the largest size, the model shorter | sim-engine main.rs, sim-isa-armv8m tests.rs | claim kept: a model shorter than its window faults past its bytes ([helper.md](helper.md#what-each-item-becomes)) |
 | `state::<Ram>()` of another type is `None`; chips of other descriptions aren't equal | models.rs (:624-633, :648-650), route.rs (:238-239) | claims that go: they don't compile any more |
 
 ## Steps
 Each compiles, passes `./x check`, and is measured on the four benchmarks; the lead squashes them.
-1. `Wide`'s tests and the one-window descriptions, on today's code.
+1. `Wide`'s tests, the one-window descriptions, and the two tests of row 11, on today's code.
 2. `Chip`, `Soc<C>`, `Code`, `Core<I, S>`, `Translator<I, C>` over `Engine<I>`, `CortexM<C>`, with every call site; the
    route stays the slot and the bisection, the call the constant's pointer. It is one step: a parameter half way isn't
    compilable without a second mechanism.
 3. The arms, the pointer past them, `read_rare` and `write_rare`.
-4. `Written`, and `noting_change`'s one-piece use deleted; `Soc::read` and `::write` keep the key compare.
-5. `read` and `write` helpers, the closure, the access made per target; an `#[inline]` hint stays only where it saves.
+4. `Written`, and `noting_change` out of the one-piece path; a split write keeps it.
+5. `read` and `write` helpers, then the closure, the access made per target, and the cold paths, each measured alone
+   after feature 9 ([Speed](#speed)); an `#[inline]` hint stays only where it saves.
 6. `split.py`'s ranges, `bench/numbers.toml`, the docs.
 
 ## Alternatives rejected
@@ -239,23 +272,34 @@ Each compiles, passes `./x check`, and is measured on the four benchmarks; the l
 
 ## Mechanisms added, each with what it replaces
 `Chip` and the type parameter: `SocState`, `Described`, and the run-time description. The arms: the trait object and the
-pointer per access. `Code`: `Soc` as the translator's fetch. `Engine<I>`: `Translator<I>`'s body. `Written`: the key
-compare around one piece. The direction's helpers: `reach`'s match.
+pointer per access. `Code`: `Soc` as the translator's fetch. `Engine<I>`: `Translator<I>`'s body. `Written`:
+`noting_change` around one piece. The direction's helpers: `reach`'s match.
 
 ## What it deletes
 `SocState` with its seven methods, `Described`, `Box<dyn SocState>`, `as_any` and its downcasts, `eq_state`,
-`clone_box`, `Marks::cleared`; `Soc::new`'s list; `TestMachine::DESCRIPTION`; `reach` and the bool of `noting_change`
-for one piece; the route tests' comparisons of chips of different types. For **the fast path** (12 and on) an assembly
+`clone_box`, `Marks::cleared`; `Soc::new`'s list; `TestMachine::DESCRIPTION`; `reach`, and `noting_change` for one
+piece; the route tests' comparisons of chips of different types. For **the fast path** (12 and on) an assembly
 stub per form calls the same `read` and `write` through the `AccessTable`: the table and the stub don't know the chip.
+
+## At the rebased tip
+memory-access is rebased onto main (417d647b2). To be redone on the tip after feature 9, before the author starts; until
+then the note holds 643969e59's:
+- the commit of the `Oracle tests:` line, and each cited line;
+- the base of [Speed](#speed) and of the register benchmarks: every number, every target, and the files' counts;
+- `bench/numbers.toml` is format 2: the window's `generated` and `rust` alone. The estimate and the store and forwarding
+  counts are gone, so equal `generated` is what shows the generated code unchanged;
+- `split.py`'s line ranges.
 
 ## Decisions
 The human's, 2026-12-04, each as the draft recommended:
 1. **`access.instant()`**: today's `Access` with its `Instant`, the computing removed by the compiler where a target
-   doesn't ask, not an accessor that computes (which replaces the earlier decision for one). Why: 16 bytes, no change to the peripheral API,
-   equal where nothing asks, 12 fewer per access where every access asks; the accessor's call and meaning are the same.
+   doesn't ask, not an accessor that computes (which replaces the earlier decision for one). Why: 16 bytes, no change to
+   the peripheral API, equal where nothing asks, 12 fewer per access where every access asks; the accessor's call and
+   meaning are the same.
 2. **The register benchmarks' limit.** No register window above feature 9's with the same models, where
    every access reads the instant; and the merged models' windows at least 15 % below 643969e59. Measured: the worst of
-   each row is -8.5 % and -19.4 %.
+   each row is -8.5 % and -19.4 %. **Open, with the human:** the base of the second, 643969e59 or the rebased tip before
+   feature 9.
 3. **How far the parameter reaches.** `Soc`, `Core` (through `S`), `Translator`, `CortexM`, and the
    helpers; `Translate`, reset, and the engine stay non-generic through `&dyn Code`. Why: coverage, compile time, and
    a call rate of one per translated halfword.
@@ -267,3 +311,16 @@ The human's, 2026-12-04, each as the draft recommended:
    today's constants do.
 7. **The claims that go** (chips of two types compare, a state of another type is `None`). They're deleted.
    Why: the compiler holds them.
+
+## Changes after the design read
+The lead accepted all 17 findings (2026-12-04); each rewrites the section it names:
+- `fn(C) -> C` in the SAFETY argument, and the table that `Engine` keeps ([How it works](#how-it-works)); the sites of
+  `space-is-the-chip`, and its test judged by values ([Invariants](#invariants)).
+- The engine's half, line 247, the sentence on the descriptions' tests ([Coverage](#coverage)), and step 3's acceptance
+  ([Tests](#tests-that-decide-done)).
+- Targets as estimates on feature 9's tip, and step 5 decided in parts ([Speed](#speed), [Steps](#steps));
+  [At the rebased tip](#at-the-rebased-tip).
+- `tests/props/` among the oracle tests; the compile tests; row 11's tests in step 1; `Wide`'s place; the file list and
+  the unit value ([Tests](#tests-that-decide-done)).
+- `noting_change` and `Written`'s `#[must_use]`; `MyChip`'s derives; the arms' `#[expect]`
+  ([Interfaces](#interfaces), [How it works](#how-it-works)).
