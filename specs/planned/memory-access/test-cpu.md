@@ -1,7 +1,7 @@
 # Feature 8a: the tests under 100 ms
 
-Status: agreed by the human as a feature (2026-12-03), with six fixes; [its questions](#questions-for-the-human) are
-open. Milestone: [memory-access](README.md), before [feature 8](slow-path.md). It follows
+Status: agreed by the human (2026-12-03), with six fixes and three [decisions](#decisions); for the design read.
+Milestone: [memory-access](README.md), before [feature 8](slow-path.md). It follows
 [code in RAM](code-in-ram.md), whose code key and cache list made these tests dear. The code it cites is 60d576d39's.
 
 ## Goal
@@ -110,10 +110,10 @@ The test of (5), the assertion `flushes > 0` of (4), and the claims that a zeroe
 (cache.rs:8 and `Key::Parts`' doc). `FAILED_APPROACHES.md` gains the trap: `calloc` is free of writing only while
 glibc maps it.
 
-## Questions for the human
-1. **Option A** for the slot tables? Recommended. It replaces fast-tests' decision that the product's cache stays as it
-   is because `calloc` keeps an unused table free, which isn't so from a process's third translator on.
-2. **programs.rs in (6),** beside carry.rs and flags.rs? Recommended, fast-tests' lead told: their runs' clones are in
-   it, and no edit of the two alone removes them.
-3. **The span's test of (4)?** Recommended: the agreed fix gives back a full arena's flush, not the case that the test's
-   name states.
+## Decisions
+The human's, 2026-12-03, each as the draft recommended:
+1. **The slot tables are anonymous mappings** (option A). It replaces fast-tests' decision that the product's cache stays
+   as it is because `calloc` keeps an unused table free, which isn't so from a process's third translator on.
+2. **programs.rs is in (6),** beside carry.rs and flags.rs, fast-tests' lead told: their runs' clones are in it, and no
+   edit of the two alone removes them.
+3. **The span's test of (4):** the agreed fix gives back a full arena's flush, not the case that the test's name states.
