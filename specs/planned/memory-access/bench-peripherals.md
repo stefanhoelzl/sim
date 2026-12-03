@@ -111,7 +111,7 @@ Each benchmark runs on the machine of its part, which `tools/bench/build.py` nam
   the check that each named package is a member (:173-174) takes every one.
 - `tools/bench/bench.py`: `measure` (:133-147) builds each machine's example and passes `{machine: runner}`;
   `tools/gate/speed.py` calls it as it is.
-- `tools/bench/counts.py`: `measure_all` (:323-330) runs each benchmark with the runner of `build.machine(b)`.
+- `tools/bench/bench.py`: `measure_all` runs each benchmark with the runner of `build.machine(b)`.
   `WINDOW` stays `profile::window`: both runners' `window` sits in a module `profile`.
 - `tools/bench/sims/sim.py`: `build_runner` builds `sim-model-cortex-m`'s `bench` and `sim-model-bench`'s
   `bench-machine`; `command` picks one by `build.machine(elf.stem)`; `key_parts` hashes both and their libraries.
