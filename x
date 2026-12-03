@@ -10,15 +10,14 @@
   ./x check                            fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate                             every check a tree must pass to land; target/gate-summary.txt
   ./x bench [REF] [--write]            sim's deterministic numbers (tools/bench/bench.py): under callgrind, per
-                                       benchmark, the window's host instructions, failed store forwardings, and
-                                       estimated cycles, beside REF's bench/numbers.toml (the tree's without REF);
-                                       --write writes the file, which the gate checks; any load, like ./x cargo
+                                       benchmark, the window's host instructions of generated code and Rust, beside
+                                       REF's bench/numbers.toml (the tree's without REF), and an approximate realtime
+                                       factor (~) scaled from the last measured one; --write writes the file, which
+                                       the gate checks; any load, like ./x cargo
   ./x bench-reference [ARGS]           sim, QEMU, QEMU with -icount, Renode, and Unicorn in wall time, on a quiet
                                        machine: runs the entries of bench/reference/reference.json that are missing or
-                                       stale and shows the ratios (tools/bench/reference.py; commit it); sim's time,
-                                       where only its build changed, predicted from ./x bench's estimate (~); --force:
-                                       every one, sim's measured; --simulator S,..., --benchmark B,...: only these;
-                                       natively, not niced
+                                       stale and shows the ratios (tools/bench/reference.py; commit it); --force:
+                                       every one; --simulator S,..., --benchmark B,...: only these; natively, not niced
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/

@@ -8,7 +8,6 @@
 //! ```text
 //! cycles <whole run> <window>
 //! arena <first byte> <next free byte>
-//! pinned <state or context> <host register>
 //! field <name> <offset>          every word of Armv8mState, by offset_of!; R0 to R12 as r0 to r12
 //! block <start> <end> <pc> <hex bytes>
 //! ```
@@ -20,7 +19,6 @@ use std::fmt::Write as _;
 use std::mem::offset_of;
 use std::process::ExitCode;
 
-use sim::BlockOut;
 use sim::time::Instant;
 use sim_engine::__private::{blocks, code_range, stats};
 use sim_isa_armv8m::Armv8mState;
@@ -114,9 +112,6 @@ fn write_map(core: &CortexM, (cycles, window): (u64, u64), path: &str) -> Result
         "cycles {cycles} {window}\narena {:x} {:x}\n",
         arena.start, arena.end
     );
-    for (name, reg) in [("state", BlockOut::STATE), ("context", BlockOut::CONTEXT)] {
-        let _ = writeln!(map, "pinned {name} {}", format!("{reg:?}").to_lowercase());
-    }
     for (name, offset) in FIELDS {
         if name == "r" {
             for k in 0..13 {

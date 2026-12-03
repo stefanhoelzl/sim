@@ -2,8 +2,9 @@
 `./x bench` (tools/bench/bench.py) of the tree.
 
 It fails where bench/numbers.toml isn't current: of these tools and ELFs, each number within CURRENT_PERMILLE of the
-measured. Its line reports, and never fails on, the benchmarks whose estimate or window instructions rise more than
-LIMIT_PERCENT over main's file (on main's own commit, over the parent's)."""
+measured. Its line reports, and never fails on, the benchmarks whose window's instructions rise more than
+LIMIT_PERCENT over main's file (on main's own commit, over the parent's). It ends with the approximate
+realtime factors (bench.realtime), which no verdict uses."""
 import pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -16,7 +17,6 @@ from common import BENCHMARKS, BenchError, finished  # noqa: E402
 
 LIMIT_PERCENT = 2
 CURRENT_PERMILLE = 1
-FEW_FORWARDINGS = 1000  # below it, the count must be equal
 ANEW = "write it anew (./x bench --write)"
 
 
@@ -25,22 +25,19 @@ def stale(tree, measured):
     for b, numbers in measured["benchmarks"].items():
         for name, n in numbers.items():
             held = tree["benchmarks"][b][name]
-            exact = name == "forwardings" and min(n, held) < FEW_FORWARDINGS
-            if held != n and (exact or abs(held - n) * 1000 > n * CURRENT_PERMILLE):
+            if abs(held - n) * 1000 > n * CURRENT_PERMILLE:
                 return f"{b}: {name} {held} in the file, {n} measured"
     return None
 
 
 def rises(measured, base):
-    """{benchmark: (percent, text) of its larger rise over BASE, of the estimate and the window's instructions} of the
-    benchmarks over the limit."""
+    """{benchmark: (percent, text) of its rise over BASE, of the window's instructions} of the benchmarks over the
+    limit."""
     over = {}
-    for b, new in measured["benchmarks"].items():
-        old = base["benchmarks"][b]
-        percent, text = max((100 * (n - o) / o, f"{b} {name} {bench.percent(n, o)}") for name, n, o in (
-            ("estimate", new["estimate"], old["estimate"]), ("instructions", bench.window(new), bench.window(old))))
-        if percent > LIMIT_PERCENT:
-            over[b] = percent, text
+    for b, numbers in measured["benchmarks"].items():
+        new, old = bench.window(numbers), bench.window(base["benchmarks"][b])
+        if (percent := 100 * (new - old) / old) > LIMIT_PERCENT:
+            over[b] = percent, f"{b} instructions {bench.percent(new, old)}"
     return over
 
 
@@ -92,11 +89,13 @@ def check(ws, env=None):
         except BenchError as e:
             return False, str(e)
         ok, detail = judge(numbers(lambda: bench.tree_text(ROOT / bench.PATH)), measured, base)
+        factors = bench.realtime(measured)
+        detail = f"{detail}; {bench.realtime_summary(factors)}"
         reason = base if isinstance(base, str) else bench.differs(base, measured)
         with open(log, "a") as f:
             f.write(f"{detail}\n")
             if not reason:
                 f.writelines(f"over the limit: {text}\n" for _, text in rises(measured, base).values())
-            f.write(f"{bench.table(measured, None if reason else base)}\n{bench.BLIND}\n")
+            f.write(f"{bench.table(measured, None if reason else base, factors)}\n")
         return ok, detail
     return speed_check

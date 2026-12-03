@@ -497,6 +497,11 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   identical settings with `CARGO_PROFILE_*` on both sides of a wall-clock A/B. A base built from `git archive` has
   file mtimes at the commit time, which cargo's mtime fingerprints read as fresh: unpack with `tar --touch` and copy
   overlays without keeping mtimes. (A-machine-1a-β)
+- [bench] **Cycles estimated from counted instructions and failed store forwardings** (0.259 and 11 cycles, fitted on
+  one CPU). Once the code had no forwarding failures, the count was 0 on every benchmark and the estimate a constant
+  times the generated instructions, blind to Rust; the wall time predicted from it was 18.1 points off in the mean, since
+  work at equal instructions doesn't show. Count instructions, measure time, and scale only a measured time, marked as
+  approximate. (bench-prediction)
 
 ## Machine: run loop, instants, and run splits
 - [machine] **A commit phase that goes slot by slot** with lazily re-read changes let a higher slot's reaction to a

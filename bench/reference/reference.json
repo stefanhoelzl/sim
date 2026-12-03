@@ -312,24 +312,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "aha-mont64": "1380daf6e56d0ddd267fddd4e5cc91de84965a0f631ea8a0c2b88379dbd46792"
-   },
-   "estimate": 2810162,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "aha-mont64",
   "cycles": 2373030099,
   "date": "2026-12-03T13:27:54Z",
@@ -809,24 +791,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "coremark": "6769d75f56e1846e958b1dd4275b0b7c7d1400ee44d94623dc580f8c5a8a01af"
-   },
-   "estimate": 3731669,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "coremark",
   "cycles": 1306050440,
   "date": "2026-12-03T13:27:54Z",
@@ -1306,24 +1270,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "crc32": "b4940cbe1273528e318240998f735e4a6539ce6a10a02de7a80590ff7e5dd4ad"
-   },
-   "estimate": 4240588,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "crc32",
   "cycles": 2821728032,
   "date": "2026-12-03T13:27:54Z",
@@ -1803,24 +1749,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "cubic": "8d34a2b895d22209d1b2e23bc3ccd01a186d1f9bca8fd0cca16ebd2a499b033f"
-   },
-   "estimate": 4558787,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "cubic",
   "cycles": 2868654048,
   "date": "2026-12-03T13:27:54Z",
@@ -2300,24 +2228,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "edn": "dc5f9d9213af36d5946eda703c429f5bba9e4d81eec435345842560fca7caf81"
-   },
-   "estimate": 4644476,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "edn",
   "cycles": 2853460845,
   "date": "2026-12-03T13:27:54Z",
@@ -2797,24 +2707,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "huffbench": "70053e33b0b2dab0d9a77f1e644a76d049b3900d5c90f98c0eaf0de69b8ce033"
-   },
-   "estimate": 3235715,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "huffbench",
   "cycles": 2552286032,
   "date": "2026-12-03T13:27:54Z",
@@ -3294,24 +3186,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "matmult-int": "79b7e05a8f6d7cd6e66b7682af224a86827d1deb4b9f7725a36387fbe44dd1d0"
-   },
-   "estimate": 4955641,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "matmult-int",
   "cycles": 3449337632,
   "date": "2026-12-03T13:27:54Z",
@@ -3791,24 +3665,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "minver": "4c19be75374fc6a789c7972cfb92787711a31cdefc081b1a9a27227028da7fe4"
-   },
-   "estimate": 4082020,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "minver",
   "cycles": 2752911049,
   "date": "2026-12-03T13:27:54Z",
@@ -4288,24 +4144,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "nbody": "fb018ed4477b096cc248465abd06e84b91b000375e00496afd9527c17bc28151"
-   },
-   "estimate": 2889210,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "nbody",
   "cycles": 1891732961,
   "date": "2026-12-03T13:27:54Z",
@@ -4785,24 +4623,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "nettle-aes": "502b75688b80baeff6a8f5191b1ccf90e41f683bfdca328ad74ca7c3a6f5e105"
-   },
-   "estimate": 4041965,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "nettle-aes",
   "cycles": 2432289648,
   "date": "2026-12-03T13:27:54Z",
@@ -5282,24 +5102,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "nettle-sha256": "9c421f95f418ea8e8224acbc3d968d790722f194c238c3175bc8f62d7906118b"
-   },
-   "estimate": 2948976,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "nettle-sha256",
   "cycles": 2216730037,
   "date": "2026-12-03T13:27:54Z",
@@ -5779,24 +5581,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "nsichneu": "3ff859657b46aef8b917e6d93590ea3a10e163ce757e2ea4f2c825efbe326752"
-   },
-   "estimate": 4142298,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "nsichneu",
   "cycles": 2773443042,
   "date": "2026-12-03T13:27:54Z",
@@ -6276,24 +6060,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "picojpeg": "84d6ad2af8e3f9d1fb9405b55b726987be62f5578d3a06ac8b91737dc21bd81c"
-   },
-   "estimate": 4354859,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "picojpeg",
   "cycles": 2893662039,
   "date": "2026-12-03T13:27:54Z",
@@ -6773,24 +6539,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "qrduino": "a54879be4c24382c812fcddf53823c1ea803cc1bc5cca9f7a7efcdfbe018a255"
-   },
-   "estimate": 3527911,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "qrduino",
   "cycles": 2438457047,
   "date": "2026-12-03T13:27:54Z",
@@ -7270,24 +7018,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "sglib-combined": "3fd0231a60b1f95501faa2512fb023cfa63fd4f9d6103377a9b181d86bf66a0a"
-   },
-   "estimate": 3772674,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "sglib-combined",
   "cycles": 2387523650,
   "date": "2026-12-03T13:27:54Z",
@@ -7767,24 +7497,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "slre": "cf8230ebc15fd4f4bb8b64f2951e2c29d42f4cc1501e2c5612fa707de03d8643"
-   },
-   "estimate": 3709642,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "slre",
   "cycles": 2185656040,
   "date": "2026-12-03T13:27:54Z",
@@ -8264,24 +7976,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "st": "c14e980e438e32d839a75139a7c6dff40427dbb273481a1677a19d91276162c7"
-   },
-   "estimate": 3760133,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "st",
   "cycles": 2455822248,
   "date": "2026-12-03T13:27:54Z",
@@ -8761,24 +8455,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "statemate": "6c71185798194d3ef16df01e939dd1ce761fb7c945810a5fc6e6d036b3dd1832"
-   },
-   "estimate": 2560225,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "statemate",
   "cycles": 1900759233,
   "date": "2026-12-03T13:27:54Z",
@@ -9258,24 +8934,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "ud": "fcffd13daa02f65deaaa6db71a87f50ad761be004a8f1707e012951f3f8339ef"
-   },
-   "estimate": 3927249,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "ud",
   "cycles": 2739325246,
   "date": "2026-12-03T13:27:54Z",
@@ -9755,24 +9413,6 @@
   "simulator": "renode"
  },
  {
-  "basis": {
-   "elfs": {
-    "wikisort": "2b1a39eee50150d5922b51c876aaf221440bb9d94fd766d8039826c619df9af4"
-   },
-   "estimate": 2745169,
-   "tools": {
-    "counting": "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45",
-    "cpu": "AMD Ryzen 7 7840U w/ Radeon  780M Graphics",
-    "libc": "glibc 2.39",
-    "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
-    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
-    "valgrind": "valgrind-3.22.0"
-   },
-   "weights": {
-    "cycles_per_forwarding": 11,
-    "cycles_per_instruction": 0.259
-   }
-  },
   "benchmark": "wikisort",
   "cycles": 1577475672,
   "date": "2026-12-03T13:27:54Z",

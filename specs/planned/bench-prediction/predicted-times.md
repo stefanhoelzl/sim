@@ -3,6 +3,11 @@
 Status: agreed by the human (2026-12-03); the design read's seven findings folded in. Milestone: [bench-prediction](README.md). Evidence:
 [spikes/bench-estimate.md](../vectors-and-speed/spikes/bench-estimate.md).
 
+Replaced (the human, 2026-12-03): `./x bench` counts instructions and nothing else, and `./x bench-reference` only
+measures ([bench-tools.md](../vectors-and-speed/bench-tools.md#changed-after-the-feature)). Why: 0 failed forwardings on
+every benchmark, the estimate a constant times the generated instructions and blind to Rust, its wall-time prediction
+18.1 points off in the mean.
+
 ## Goal
 `./x bench-reference` ([bench-tools.md](../vectors-and-speed/bench-tools.md)) runs every stale entry. A change to sim
 changes its runner's hash, the key's `simulator` part (tools/bench/sims/sim.py:17-19), so all 20 of sim's entries go

@@ -22,4 +22,4 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [lean-code/](lean-code/README.md): leaner generated code, from the profile against QEMU, done
 - [lean/](lean/proposal.md): the lean process and tooling that replaced it
 - [lean-compiler/](lean-compiler/README.md): fewer host instructions to compile a block, done
-- [bench-prediction/](bench-prediction/README.md): sim's wall time predicted from the estimate, done
+- [bench-prediction/](bench-prediction/README.md): sim's wall time predicted from the estimate, done; the human replaced it

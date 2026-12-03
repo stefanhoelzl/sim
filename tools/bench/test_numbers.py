@@ -1,6 +1,6 @@
 """The file of `./x bench` (bench.py): each test guards numbers compared that aren't comparable, or a file that is read
 wrong silently (tooling-guidelines.md)."""
-import copy, io, pathlib, shutil, subprocess, sys, unittest
+import copy, io, json, pathlib, shutil, subprocess, sys, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -8,8 +8,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import bench  # noqa: E402
-import common  # noqa: E402
-import counts  # noqa: E402
 from common import BENCHMARKS  # noqa: E402
 
 WORK = HERE.parents[1] / "target/test-bench"
@@ -17,9 +15,8 @@ WORK = HERE.parents[1] / "target/test-bench"
 
 def numbers(**changed):
     """Numbers of every benchmark; CHANGED {benchmark: {name: number}} over them."""
-    base = {"generated": 1_000_000, "rust": 5_000, "forwardings": 2_000, "loads": 100_000, "stores": 90_000,
-            "estimate": 281_000}
-    return {"tools": {t: f"{t} 1.0" for t in bench.TOOLS}, "weights": dict(bench.WEIGHTS),
+    base = {"generated": 1_000_000, "rust": 5_000}
+    return {"tools": {t: f"{t} 1.0" for t in bench.TOOLS},
             "elfs": {b: f"{k:064x}" for k, b in enumerate(BENCHMARKS)},
             "benchmarks": {b: {**base, **changed.get(b, {})} for b in BENCHMARKS}}
 
@@ -30,22 +27,20 @@ class FileTest(unittest.TestCase):
 
     def test_an_unknown_format_or_a_missing_key_is_unusable(self):
         good = bench.text(numbers())
-        for bad in (good.replace("format = 1", "format = 2"), good.replace("format = 1\n", ""), "not toml [",
-                    good.replace("valgrind = ", "other = "), good.replace("cycles_per_forwarding", "other"),
+        for bad in (good.replace("format = 2", "format = 1"), good.replace("format = 2\n", ""), "not toml [",
+                    good.replace("valgrind = ", "other = "),
                     good.replace('"crc32" = ', '"other" = '), good.replace('[benchmarks."crc32"]', '[benchmarks."x"]'),
-                    good.replace("stores = 90000", "other = 1", 1)):
+                    good.replace("rust = 5000", "other = 1", 1)):
             with self.subTest(bad[:30]), self.assertRaises(bench.NotUsable):
                 bench.parse(bad)
 
     def test_a_count_of_zero_is_unusable(self):
-        for name in ("generated", "loads", "stores", "estimate"):
-            with self.subTest(name), self.assertRaises(bench.NotUsable):
-                bench.parse(bench.text(numbers(crc32={name: 0})))
-        bench.parse(bench.text(numbers(crc32={"forwardings": 0, "rust": 0})))
+        with self.assertRaises(bench.NotUsable):
+            bench.parse(bench.text(numbers(crc32={"generated": 0})))
+        bench.parse(bench.text(numbers(crc32={"rust": 0})))
 
-    def test_another_tool_cpu_weight_or_elf_is_not_comparable(self):
-        for part, name in (*(("tools", t) for t in bench.TOOLS), *(("weights", w) for w in bench.WEIGHTS),
-                           ("elfs", "ud")):
+    def test_another_tool_cpu_or_elf_is_not_comparable(self):
+        for part, name in (*(("tools", t) for t in bench.TOOLS), ("elfs", "ud")):
             other = copy.deepcopy(numbers())
             other[part][name] = "another"
             with self.subTest(name):
@@ -55,26 +50,54 @@ class FileTest(unittest.TestCase):
         self.assertIsNone(bench.differs(numbers(), numbers()))
 
 
-class CountingTest(unittest.TestCase):
-    """The counting code's hash (counts.py) in the numbers (bench-prediction feature 1)."""
+class RealtimeTest(unittest.TestCase):
+    """The approximate realtime factor, from reference entries in a file of their own."""
 
-    def test_the_numbers_hold_the_counting_code_s_hash(self):
-        """Guards: numbers of other counting code compared as if of the same."""
-        self.assertIn("counting", bench.TOOLS)
-        with mock.patch.object(counts.common, "run", return_value="x 1\n"), \
-                mock.patch.object(counts.common, "cpuinfo", return_value={}):
-            self.assertEqual(counts.tools()["counting"], common.sha256(counts.__file__))
+    def setUp(self):
+        self.path = WORK / self.id().rsplit(".", 1)[-1] / "reference.json"
+        shutil.rmtree(self.path.parent, ignore_errors=True)
+        self.path.parent.mkdir(parents=True)
 
-    def test_the_tree_s_file_holds_the_counting_hash(self):
-        held = bench.parse((common.ROOT / bench.PATH).read_text())
-        self.assertEqual(held["tools"]["counting"], common.sha256(counts.__file__))
+    def factors(self, *entries):
+        self.path.write_text(json.dumps(entries))
+        return bench.realtime(numbers(), self.path)
 
-    def test_a_tool_on_one_side_only_is_not_comparable(self):
-        """Guards: a stored slice of other tools (reference.py) taken as comparable, or a KeyError."""
-        without = copy.deepcopy(numbers())
-        del without["tools"]["counting"]
-        self.assertIn("counting", bench.differs(numbers(), without))
-        self.assertIn("counting", bench.differs(without, numbers()))
+    def entry(self, b="crc32", **changed):
+        """sim's entry of B, 10 s of guest time in 2 s (5.0) at 2 010 000 instructions; a None in CHANGED: no such key."""
+        e = {"simulator": "sim", "benchmark": b, "date": "2026-12-01T10:00:00Z", "cycles": 1_600_000_000,
+             "instructions": 2_010_000, "runs": [{"window_s": t} for t in (2.1, 1.0, 2.0, 1.0, 2.2, 1.0)], **changed}
+        return {k: v for k, v in e.items() if v is not None}
+
+    def test_the_measured_factor_is_scaled_by_the_window_s_instructions(self):
+        """Guards: our check runs 2, 4, and 6 (here faster), the generated code alone, or the ratio upside down."""
+        found = self.factors(self.entry(), self.entry("ud", instructions=502_500))
+        self.assertEqual(found, {"crc32": (10.0, "2026-12-01"), "ud": (2.5, "2026-12-01")})
+
+    def test_what_is_missing_is_left_out_and_shown_as_a_dash(self):
+        found = self.factors(self.entry(), self.entry("ud", instructions=None), self.entry("st", simulator="qemu"),
+                             self.entry("no such benchmark"))
+        self.assertEqual(set(found), {"crc32"})
+        rows = {line.split()[0]: line.split()[-1] for line in bench.table(numbers(), None, found).splitlines()[2:22]}
+        self.assertEqual((rows["crc32"], rows["ud"], rows["st"]), ("~10.00", "-", "-"))
+        self.assertIn("realtime -\n", bench.table(numbers(), None, {}))
+
+    def test_an_unusable_file_or_entry_gives_no_factor_and_no_error(self):
+        self.assertEqual(bench.realtime(numbers(), self.path), {})  # no file
+        for text in ("not json", "{}", "7", '["x"]', "[]"):
+            self.path.write_text(text)
+            with self.subTest(text):
+                self.assertEqual(bench.realtime(numbers(), self.path), {})
+        for changed in ({"runs": None}, {"cycles": None}, {"date": None}, {"runs": []}, {"runs": [{"window_s": 0}]}):
+            with self.subTest(changed):
+                self.assertEqual(set(self.factors(self.entry("ud", **changed), self.entry())), {"crc32"})
+
+    def test_the_summary_and_the_source(self):
+        found = self.factors(*(self.entry(b, instructions=n) for b, n in (("crc32", 402_000), ("ud", 2_010_000),
+                                                                         ("st", 804_000))))
+        self.assertEqual(bench.realtime_summary(found), "realtime median ~4.00, min ~2.00, max ~10.00 of 3 benchmarks")
+        self.assertIn("measured 2026-12-01 (", bench.realtime_source(found))
+        self.assertIn("time proportional to instructions", bench.realtime_source(found))
+        self.assertEqual(bench.realtime_summary({}), "realtime -")
 
 
 class RefTest(unittest.TestCase):
@@ -87,7 +110,7 @@ class RefTest(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.git("commit", "-q", "--allow-empty", "-m", "no file")
         self.commit("old", bench.text(numbers(crc32={"generated": 900_000})))
-        self.commit("format", bench.text(numbers()).replace("format = 1", "format = 7"))
+        self.commit("format", bench.text(numbers()).replace("format = 2", "format = 7"))
         self.commit("key", bench.text(numbers()).replace("libc = ", "other = "))
         self.commit("head", bench.text(numbers()))
 
@@ -130,15 +153,6 @@ class RefTest(unittest.TestCase):
                 self.assertEqual(len(lines), 1)
                 self.assertIn(words, lines[0])
                 self.assertNotIn("%", self.row(out))
-
-    def test_another_counting_hash_is_not_comparable(self):
-        """Guards: `./x bench` comparing numbers of other counting code."""
-        other = numbers() | {"tools": numbers()["tools"] | {"counting": "another"}}
-        out = self.bench("head", measured=other)
-        lines = [line for line in out.splitlines() if line.startswith("not comparable")]
-        self.assertEqual(len(lines), 1)
-        self.assertIn("counting", lines[0])
-        self.assertNotIn("%", self.row(out))
 
     def test_the_file_is_written_only_when_asked(self):
         path = self.root / bench.PATH

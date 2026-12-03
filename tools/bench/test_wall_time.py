@@ -1,13 +1,12 @@
 """`./x bench-reference` (core.py, reference.py) against a stub simulator, fake files, and fake runs: each test guards a
 wrong time, a stale entry reused, or a partial set stored silently (tooling-guidelines.md)."""
-import io, itertools, json, os, pathlib, shutil, sys, types, unittest
+import io, json, os, pathlib, shutil, sys, types, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
-import bench  # noqa: E402
 import common  # noqa: E402
 import core  # noqa: E402
 import reference  # noqa: E402
@@ -235,7 +234,7 @@ class CommandTest(Work):
         super().setUp()
         self.path = self.dir / "reference.json"
         self.part = {s: "1" for s in SIMS}
-        self.runs = []
+        self.runs, self.counted = [], 0
         self.fail = None
 
     def context(self):
@@ -245,10 +244,14 @@ class CommandTest(Work):
                 raise core.RunFailed(f"{b}: stops 12f, not 120")
             return run_of(2.0 if s == "sim" else 4.0)
         keys = {(s, b): {"machine": MACHINE, "simulator": self.part[s]} for b in reference.BENCHMARKS for s in SIMS}
-        return types.SimpleNamespace(keys=keys, run_one=run_one, numbers=tree_numbers)
+
+        def numbers():
+            self.counted += 1
+            return tree_numbers()
+        return types.SimpleNamespace(keys=keys, run_one=run_one, numbers=numbers)
 
     def command(self, *argv):
-        self.runs = []
+        self.runs, self.counted = [], 0
         out = io.StringIO()
         with redirect_stdout(out), mock.patch.object(core, "ROOT", self.dir):
             reference.main(list(argv), self.context, self.path)
@@ -281,6 +284,52 @@ class CommandTest(Work):
         self.command("--force", "--simulator", "unicorn", "--benchmark", "st")
         self.assertEqual(self.runs, [("unicorn", "st")] * 3)
 
+    def test_force_measures_every_entry_and_with_names_only_the_named(self):
+        self.command()
+        self.part["sim"] = "2"
+        self.command("--force", "--simulator", "sim", "--benchmark", "st")
+        self.assertEqual(self.runs, [("sim", "st")] * 6)
+        out = self.command("--force", "--simulator", "unicorn,sim", "--benchmark", "edn")
+        self.assertEqual(sorted(set(self.runs)), [("sim", "edn"), ("unicorn", "edn")])
+        self.assertIn("stale: simulator", out)  # sim's others, not selected
+        self.command("--force")
+        self.assertEqual(len(self.runs), 20 * (6 + 3 * (len(SIMS) - 1)))
+
+    def test_all_is_gone(self):
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            self.command("--all")
+
+    def test_a_stale_sim_entry_is_measured_again(self):
+        self.command()
+        self.part["sim"] = "2"
+        self.command()
+        self.assertEqual(set(self.runs), {("sim", b) for b in reference.BENCHMARKS})
+        self.assertEqual(len(self.runs), 20 * 6)
+
+    def test_a_measured_sim_entry_stores_the_window_s_instructions_and_its_key_does_not(self):
+        self.command("--simulator", "sim,qemu", "--benchmark", "crc32")
+        stored = self.stored()
+        self.assertEqual(stored["sim", "crc32"]["instructions"], 1234)
+        self.assertNotIn("instructions", stored["qemu", "crc32"])
+        self.assertNotIn("instructions", stored["sim", "crc32"]["key"])
+
+    def test_an_entry_without_instructions_stays_valid(self):
+        self.command()
+        held = json.loads(self.path.read_text())
+        for e in held:
+            e.pop("instructions", None)
+        self.path.write_text(json.dumps(held))
+        self.command()
+        self.assertEqual(self.runs, [])
+
+    def test_no_sim_entry_run_counts_no_instructions(self):
+        self.command()
+        self.assertEqual(self.counted, 1)
+        self.command()
+        self.assertEqual(self.counted, 0)  # nothing stale
+        self.command("--force", "--simulator", "renode,unicorn")
+        self.assertEqual(self.counted, 0)
+
     def test_a_failed_run_stores_nothing(self):
         self.fail = ("renode", "wikisort")
         with self.assertRaises(core.RunFailed):
@@ -311,183 +360,9 @@ class CommandTest(Work):
             reference.measured([("sim", "st")], lambda s, b: {**run_of(1.0), "stdout": ""})
 
 
-def tree_numbers(estimate=1000, **changed):
-    """Fake numbers of the tree (bench.tree_numbers): ESTIMATE for every benchmark, CHANGED {part: {name: value}} over
-    them."""
-    numbers = {"tools": {t: f"{t} 1" for t in bench.TOOLS}, "weights": dict(bench.WEIGHTS),
-               "elfs": {b: f"elf {b}" for b in reference.BENCHMARKS},
-               "benchmarks": {b: {"estimate": estimate} for b in reference.BENCHMARKS}}
-    return {part: {**value, **changed.get(part, {})} for part, value in numbers.items()}
-
-
-class PredictTest(Work):
-    """sim's time predicted from the estimate (bench-prediction feature 1), on a fake context whose keys have every
-    part and whose tree's numbers are counted."""
-
-    def setUp(self):
-        super().setUp()
-        self.path = self.dir / "reference.json"
-        self.part = {s: "1" for s in SIMS}
-        self.sim_key = {}  # sim's key parts over the others
-        self.tree = tree_numbers()
-        self.sim_times = itertools.repeat(2.0)
-        self.runs, self.counted = [], 0
-
-    def context(self):
-        def run_one(s, b):
-            self.runs.append((s, b))
-            return run_of(next(self.sim_times) if s == "sim" else 4.0)
-
-        def numbers():
-            self.counted += 1
-            return self.tree
-        keys = {(s, b): {"machine": MACHINE, "measuring": "core", "adapter": s, "simulator": self.part[s],
-                         "elf": f"elf {b}", "runs": reference.RUNS[s], **(self.sim_key if s == "sim" else {})}
-                for b in reference.BENCHMARKS for s in SIMS}
-        return types.SimpleNamespace(keys=keys, run_one=run_one, numbers=numbers)
-
-    def command(self, *argv):
-        self.runs, self.counted = [], 0
-        out = io.StringIO()
-        with redirect_stdout(out), mock.patch.object(core, "ROOT", self.dir):
-            reference.main(list(argv), self.context, self.path)
-        return out.getvalue()
-
-    def stored(self):
-        return {(e["simulator"], e["benchmark"]): e for e in json.loads(self.path.read_text())}
-
-    def row(self, out, s, b="crc32"):
-        """The fields of S's row of B after the simulator's name: ratio, time, rt, memory, date, and the note."""
-        lines = out.splitlines()
-        start = next(k for k, line in enumerate(lines) if line.startswith(f"{b} "))
-        line = next(line for line in lines[start:start + len(SIMS)] if line[16:27].strip() == s)
-        return line[27:].split(None, 5)
-
-    def sim_changed(self, estimate=800, *more):
-        """A first call that measures everything, then sim's build and the tree's estimate changed."""
-        self.command()
-        self.part["sim"] = "2"
-        self.tree = tree_numbers(estimate)
-        for s in more:
-            self.part[s] = "2"
-
-    def ours(self):
-        return {("sim", b) for b in reference.BENCHMARKS}
-
-    def test_only_sim_changed_predicts_its_time_exactly_and_runs_nothing(self):
-        self.sim_changed()
-        before = self.path.read_bytes()
-        date = self.stored()["sim", "crc32"]["date"][:10]
-        out = self.command()
-        self.assertEqual(self.runs, [])
-        self.assertEqual(self.counted, 1)
-        ratio, time_s, rt, _, measured, note = self.row(out, "sim")
-        self.assertEqual((ratio, time_s, rt, measured), ("~1.00", "~1.600", "6.25", date))  # 2.0 s times 800 / 1000
-        self.assertEqual(note, f"predicted: estimate -20.0 % since {date}; A/A +0.0%")
-        self.assertEqual(self.row(out, "qemu")[:2], ["~2.50", "4.000"])
-        self.assertNotIn("stale", out)
-        self.assertNotIn("wrote", out)  # a call that only predicts writes nothing
-        self.assertEqual(self.path.read_bytes(), before)
-
-    def test_a_doubtful_basis_marks_the_predicted_ratios(self):
-        self.sim_times = itertools.cycle([2.0, 2.4])  # runs 2, 4, and 6 20 % slower
-        self.sim_changed()
-        self.assertEqual(self.row(self.command(), "qemu")[0], "~2.50?")
-
-    def test_the_prediction_scales_the_best_of_runs_1_3_and_5(self):
-        """Guards: the basis's check runs 2, 4, and 6 (here faster, as none may be) in the predicted time."""
-        self.sim_times = itertools.cycle([2.0, 1.8])
-        self.sim_changed()
-        out = self.command()
-        self.assertEqual(self.row(out, "sim")[1], "~1.600")  # 2.0 s times 800 / 1000, not 1.8 s
-        self.assertEqual(self.row(out, "qemu")[:2], ["~2.50?", "4.000"])
-
-    def test_each_other_part_of_sims_key_measures(self):
-        for part in ("machine", "measuring", "adapter", "elf", "runs"):
-            for with_simulator in (False, True):
-                with self.subTest(part, with_simulator=with_simulator):
-                    self.path.unlink(missing_ok=True)
-                    self.part["sim"], self.sim_key = "1", {}
-                    self.sim_changed() if with_simulator else self.command()
-                    self.sim_key = {part: {**MACHINE, "cpu": "other"} if part == "machine" else "other"}
-                    self.command()
-                    self.assertEqual(set(self.runs), self.ours())
-                    self.assertEqual(len(self.runs), 20 * 6)
-
-    def test_no_stored_estimate_measures(self):
-        self.sim_changed()
-        held = json.loads(self.path.read_text())
-        for e in held:
-            e.pop("basis", None)
-        self.path.write_text(json.dumps(held))
-        self.command()
-        self.assertEqual(set(self.runs), self.ours())
-
-    def test_another_tool_weight_or_elf_hash_measures(self):
-        self.assertIn("counting", bench.TOOLS)
-        cases = [*(("tools", t) for t in bench.TOOLS), *(("weights", w) for w in bench.WEIGHTS), ("elfs", "crc32")]
-        for part, name in cases:
-            with self.subTest(name):
-                self.path.unlink(missing_ok=True)
-                self.part["sim"], self.tree = "1", tree_numbers()
-                self.sim_changed()
-                self.tree = tree_numbers(800, **{part: {name: "other"}})
-                out = self.command()
-                self.assertEqual(set(self.runs), {("sim", "crc32")} if part == "elfs" else self.ours())
-                if part == "elfs":
-                    self.assertEqual(self.row(out, "sim", "edn")[1], "~1.600")
-
-    def test_names_never_measure_a_predicted_entry(self):
-        self.sim_changed()
-        for argv in (("--simulator", "sim"), ("--simulator", "sim", "--benchmark", "crc32,edn"),
-                     ("--benchmark", "edn")):
-            with self.subTest(argv):
-                out = self.command(*argv)
-                self.assertEqual(self.runs, [])
-                self.assertEqual(self.row(out, "sim", "edn")[1], "~1.600")
-
-    def test_force_measures_every_entry_and_with_names_only_the_named(self):
-        self.sim_changed()
-        self.command("--force", "--simulator", "sim", "--benchmark", "st")
-        self.assertEqual(self.runs, [("sim", "st")] * 6)
-        out = self.command("--force", "--simulator", "unicorn,sim", "--benchmark", "edn")
-        self.assertEqual(sorted(set(self.runs)), [("sim", "edn"), ("unicorn", "edn")])
-        self.assertIn("stale: simulator", self.row(out, "sim", "crc32")[5])  # not selected: shown as before
-        self.command("--force")
-        self.assertEqual(len(self.runs), 20 * (6 + 3 * (len(SIMS) - 1)))
-
-    def test_all_is_gone(self):
-        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
-            self.command("--all")
-
-    def test_a_measured_sim_entry_stores_its_slice(self):
-        self.tree = tree_numbers(1234)
-        self.command("--simulator", "sim,qemu", "--benchmark", "crc32")
-        stored = self.stored()
-        self.assertEqual(stored["sim", "crc32"]["basis"],
-                         {"tools": self.tree["tools"], "weights": self.tree["weights"], "elfs": {"crc32": "elf crc32"},
-                          "estimate": 1234})
-        self.assertNotIn("basis", stored["qemu", "crc32"])
-
-    def test_no_sim_entry_selected_stale_or_forced_measures_no_estimate(self):
-        self.command()
-        self.assertEqual(self.counted, 1)
-        self.command()
-        self.assertEqual(self.counted, 0)  # nothing stale
-        self.part |= {"sim": "2", "qemu": "2"}
-        self.command("--simulator", "qemu")
-        self.assertEqual((self.counted, {s for s, _ in self.runs}), (0, {"qemu"}))
-        self.command("--force", "--simulator", "renode,unicorn")
-        self.assertEqual(self.counted, 0)
-        self.command("--force", "--simulator", "sim", "--benchmark", "st")
-        self.assertEqual(self.counted, 1)
-
-    def test_a_rival_run_while_sim_is_predicted_gets_the_predicted_ratio(self):
-        self.sim_changed(800, "qemu")
-        out = self.command()
-        self.assertEqual(set(self.runs), {("qemu", b) for b in reference.BENCHMARKS})
-        self.assertEqual(self.row(out, "qemu")[0], "~2.50")
-        self.assertEqual(self.stored()["sim", "crc32"]["key"]["simulator"], "1")  # sim's entry keeps its measured key
+def tree_numbers():
+    """Fake numbers of the tree (bench.tree_numbers), the same for every benchmark."""
+    return {"benchmarks": {b: {"generated": 1000, "rust": 234} for b in reference.BENCHMARKS}}
 
 
 if __name__ == "__main__":

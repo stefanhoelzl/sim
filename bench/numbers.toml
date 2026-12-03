@@ -1,18 +1,13 @@
 # The numbers of `./x bench` (specs/planned/vectors-and-speed/bench-tools.md), written by `./x bench --write`:
-# per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust,
-# the failed store forwardings and the state's loads and stores of the generated code, and the estimated
-# cycles. The gate's speed check compares them with the tree's.
-format = 1
-cycles_per_instruction = 0.259
-cycles_per_forwarding = 11
+# per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust.
+# The gate's speed check compares them with the tree's.
+format = 2
 
 [tools]
 rustc = "rustc 1.99.0 (b940084d7 2026-09-28)"
 cpu = "AMD Ryzen 7 7840U w/ Radeon  780M Graphics"
 libc = "glibc 2.39"
 valgrind = "valgrind-3.22.0"
-objdump = "GNU objdump (GNU Binutils for Ubuntu) 2.42"
-counting = "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45"
 
 [elfs]
 "coremark" = "6769d75f56e1846e958b1dd4275b0b7c7d1400ee44d94623dc580f8c5a8a01af"
@@ -39,159 +34,79 @@ counting = "627c38eaac445dc1db92b40c721e2209a97df525958ece344b8eb72048ba3a45"
 [benchmarks."coremark"]
 generated = 14407989
 rust = 2515629
-forwardings = 0
-loads = 1218794
-stores = 2349363
-estimate = 3731669
 
 [benchmarks."aha-mont64"]
 generated = 10850048
 rust = 40537
-forwardings = 0
-loads = 848167
-stores = 2197950
-estimate = 2810162
 
 [benchmarks."crc32"]
 generated = 16372925
 rust = 20508
-forwardings = 0
-loads = 1045175
-stores = 1567936
-estimate = 4240588
 
 [benchmarks."cubic"]
 generated = 17601496
 rust = 33857
-forwardings = 0
-loads = 1180502
-stores = 2418903
-estimate = 4558787
 
 [benchmarks."edn"]
 generated = 17932341
 rust = 35183
-forwardings = 0
-loads = 2084026
-stores = 2181730
-estimate = 4644476
 
 [benchmarks."huffbench"]
 generated = 12493108
 rust = 34464
-forwardings = 0
-loads = 1042670
-stores = 2421711
-estimate = 3235715
 
 [benchmarks."matmult-int"]
 generated = 19133748
 rust = 35904
-forwardings = 0
-loads = 2358525
-stores = 2268932
-estimate = 4955641
 
 [benchmarks."minver"]
 generated = 15760696
 rust = 36927
-forwardings = 0
-loads = 1464122
-stores = 2533051
-estimate = 4082020
 
 [benchmarks."nbody"]
 generated = 11155251
 rust = 17078
-forwardings = 0
-loads = 728318
-stores = 1677759
-estimate = 2889210
 
 [benchmarks."nettle-aes"]
 generated = 15606044
 rust = 39690
-forwardings = 0
-loads = 1842467
-stores = 1803550
-estimate = 4041965
 
 [benchmarks."nettle-sha256"]
 generated = 11386007
 rust = 35285
-forwardings = 0
-loads = 1438318
-stores = 1208899
-estimate = 2948976
 
 [benchmarks."nsichneu"]
 generated = 15993430
 rust = 41280
-forwardings = 0
-loads = 1231017
-stores = 3077529
-estimate = 4142298
 
 [benchmarks."picojpeg"]
 generated = 16814126
 rust = 39349
-forwardings = 0
-loads = 1922856
-stores = 1932964
-estimate = 4354859
 
 [benchmarks."qrduino"]
 generated = 13621278
 rust = 38359
-forwardings = 0
-loads = 1369061
-stores = 2160812
-estimate = 3527911
 
 [benchmarks."sglib-combined"]
 generated = 14566309
 rust = 25101
-forwardings = 0
-loads = 1439276
-stores = 2123790
-estimate = 3772674
 
 [benchmarks."slre"]
 generated = 14322941
 rust = 22058
-forwardings = 0
-loads = 1270416
-stores = 2370640
-estimate = 3709642
 
 [benchmarks."st"]
 generated = 14517888
 rust = 47782
-forwardings = 0
-loads = 1068476
-stores = 2134801
-estimate = 3760133
 
 [benchmarks."statemate"]
 generated = 9885040
 rust = 35956
-forwardings = 0
-loads = 1107709
-stores = 805264
-estimate = 2560225
 
 [benchmarks."ud"]
 generated = 15163125
 rust = 30503
-forwardings = 0
-loads = 1786935
-stores = 2212594
-estimate = 3927249
 
 [benchmarks."wikisort"]
 generated = 10599110
 rust = 28703
-forwardings = 0
-loads = 942780
-stores = 1111700
-estimate = 2745169

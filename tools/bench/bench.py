@@ -4,40 +4,139 @@ bench/numbers.toml that holds them, which the gate's speed check (tools/gate/spe
 
   tools/bench/bench.py [REF] [--write]
 
-It measures the tree (counts.py) and prints, per benchmark, the window's host instructions of the generated code and of
-Rust, the failed store forwardings, and the estimate, each beside REF's committed file, or the tree's without REF; a
-file it can't compare with gives one line and no number. --write writes the file. A failure is one line on stderr and
-exit 1. The numbers are the same under any machine load.
+It runs the runner examples/profile on each of the gate's ELFs under callgrind and counts the host instructions of the
+window only: those at the block map's addresses are the generated code's, every other one is Rust's (the engine's stubs
+too). It prints both and their sum per benchmark, each beside REF's committed file, or the tree's without REF; a file it
+can't compare with gives one line and no number. --write writes the file. A failure is one line on stderr and exit 1.
+The numbers are the same under any machine load, as long as the code and the tools are. Beside them, and not in the
+file, it prints an approximate realtime factor per benchmark (realtime), scaled from the last measured one.
 """
-import argparse, json, pathlib, sys, tomllib
+import argparse, concurrent.futures.process, json, os, pathlib, re, shutil, statistics, sys, tomllib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "gate"))
 import build  # noqa: E402
 import common  # noqa: E402
-import counts  # noqa: E402
 import workspace  # noqa: E402
 from common import BENCHMARKS, ROOT, BenchError  # noqa: E402
 
-FORMAT = 1
+FORMAT = 2
 PATH = "bench/numbers.toml"
-TOOLS = ("rustc", "cpu", "libc", "valgrind", "objdump", "counting")  # counting: counts.py's sha256
-WEIGHTS = {"cycles_per_instruction": counts.CYCLES_PER_INSTRUCTION,
-           "cycles_per_forwarding": counts.CYCLES_PER_FORWARDING}
-NUMBERS = ("generated", "rust", "forwardings", "loads", "stores", "estimate")  # of a benchmark
-MAY_BE_ZERO = ("rust", "forwardings")
-BLIND = ("Not seen by the estimate: changes of 1 to 3 % on one benchmark, caches, branch prediction, and the failed "
-         "forwardings of Rust and of the guest's own accesses.")
+TOOLS = ("rustc", "cpu", "libc", "valgrind")
+NUMBERS = ("generated", "rust")  # of a benchmark; their sum is its window
+MAY_BE_ZERO = ("rust",)
+WINDOW = "profile::window"  # the runner's function between the triggers
+RUN_TIMEOUT = 600  # seconds, of each external command of a run
+OUT = ROOT / "target/bench/counts"
 
+
+# The count
+
+def parse_callgrind(text):
+    """({address: instructions}, total) of the callgrind file TEXT."""
+    count, prev, other, total, named = {}, 0, False, None, False
+    for line in text.splitlines():
+        if line[:1].isdigit() or line[:1] in ("+", "-", "*"):
+            parts = line.split()
+            at = parts[0]
+            prev = prev if at == "*" else prev + int(at, 0) if at[0] in "+-" else int(at, 0)
+            if not other:
+                count[prev] = count.get(prev, 0) + (int(parts[2]) if len(parts) > 2 else 0)
+            other = False
+        elif line.startswith(("calls=", "jump=", "jcnd=")):
+            other = True  # the next line holds the callee's instructions, or none
+        elif line.startswith("positions:") and line.split()[1:] != ["instr", "line"]:
+            raise BenchError(f"callgrind: {line}: not by instruction")
+        elif line.startswith("events:") and line.split()[1:] != ["Ir"]:
+            raise BenchError(f"callgrind: {line}: not the instructions alone")
+        elif line.startswith("totals:"):
+            total = int(line.split()[1])
+        elif line.startswith(("fn=", "cfn=")):
+            named |= WINDOW in line
+    if not named:
+        raise BenchError(f"callgrind saw no function {WINDOW}: the runner has no such symbol, or never called it")
+    if not total:
+        raise BenchError("callgrind counted an empty window")
+    if sum(count.values()) != total:
+        raise BenchError(f"callgrind's file holds {sum(count.values())} instructions, its total is {total}")
+    return count, total
+
+
+def parse_map(text):
+    """[(start, end)] of the blocks of the block map TEXT."""
+    blocks = [(int(words[1], 16), int(words[2], 16)) for words in map(str.split, text.splitlines())
+              if words[:1] == ["block"]]
+    if not blocks:
+        raise BenchError("the block map holds no block")
+    return blocks
+
+
+def analyse(callgrind, block_map):
+    """The numbers of one run from its callgrind file's text and its block map's: {"generated", "rust"}."""
+    count, total = parse_callgrind(callgrind)
+    generated = sum(count.get(a, 0) for start, end in parse_map(block_map) for a in range(start, end))
+    if not generated:
+        raise BenchError("no instructions of generated code counted")
+    return {"generated": generated, "rust": total - generated}
+
+
+def measure_one(runner, elf, out):
+    """The numbers (analyse) of RUNNER on ELF, run under callgrind with an empty environment in OUT/<benchmark>/."""
+    work = out / elf.stem
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    valgrind = shutil.which("valgrind")
+    if valgrind is None:
+        raise BenchError("no valgrind on the PATH (env/README.md)")
+    cmd = [valgrind, "-q", "--tool=callgrind", "--smc-check=all", "--dump-instr=yes", f"--toggle-collect=*{WINDOW}*",
+           "--callgrind-out-file=callgrind.out", runner, elf, "map"]
+    r = common.finished(cmd, env={}, timeout=RUN_TIMEOUT, cwd=work, log=work / "stderr.txt")
+    stops = re.search(r"^stops (\w*)$", r.stdout, re.M)
+    try:
+        if r.returncode and not stops:
+            raise common.failure(cmd, r)
+        common.verdict(elf.stem, list(stops[1]) if stops else [], work, build.COREMARK_ITERATIONS)
+        if r.returncode:
+            raise common.failure(cmd, r)
+        return analyse((work / "callgrind.out").read_text(), (work / "map").read_text())
+    except common.RunFailed:  # it names the benchmark
+        raise
+    except BenchError as e:
+        raise BenchError(f"{elf.stem}: {e}") from None
+
+
+def jobs():
+    """The runs at once: the build jobs of the gate's scope (`x` sets CARGO_BUILD_JOBS)."""
+    return int(os.environ.get("CARGO_BUILD_JOBS") or 1)
+
+
+def measure_all(runner, elf_dir, out=OUT):
+    """{benchmark: its numbers} of RUNNER on the ELFs of ELF_DIR, jobs() at once."""
+    try:
+        with concurrent.futures.ProcessPoolExecutor(jobs()) as pool:
+            runs = {b: pool.submit(measure_one, runner, elf_dir / f"{b}.elf", out) for b in BENCHMARKS}
+            return {b: run.result() for b, run in runs.items()}
+    except concurrent.futures.process.BrokenProcessPool:
+        raise BenchError("a process of the runs died") from None
+
+
+def tools():
+    """What the numbers depend on beyond the code and the ELFs: {tool: its version}."""
+    return {"rustc": common.run(["rustc", "--version"]).strip(), "cpu": common.cpuinfo().get("model name", ""),
+            "libc": " ".join(os.confstr("CS_GNU_LIBC_VERSION").split()),
+            "valgrind": common.run(["valgrind", "--version"]).strip()}
+
+
+# The file
 
 class NotUsable(Exception):
     """A numbers file that can't be used: the reason."""
 
 
 def parse(text):
-    """The numbers of the file TEXT: {"tools", "weights", "elfs", "benchmarks"}; NotUsable for another
-    format, a missing key, or a count that isn't positive."""
+    """The numbers of the file TEXT: {"tools", "elfs", "benchmarks"}; NotUsable for another format, a missing
+    key, or a count that isn't positive."""
     try:
         table = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -45,7 +144,7 @@ def parse(text):
     if table.get("format") != FORMAT:
         raise NotUsable(f"format {table.get('format')}, not {FORMAT}")
     try:
-        found = {"tools": {t: table["tools"][t] for t in TOOLS}, "weights": {w: table[w] for w in WEIGHTS},
+        found = {"tools": {t: table["tools"][t] for t in TOOLS},
                  "elfs": {b: table["elfs"][b] for b in BENCHMARKS},
                  "benchmarks": {b: {n: table["benchmarks"][b][n] for n in NUMBERS} for b in BENCHMARKS}}
     except (KeyError, TypeError) as e:
@@ -60,10 +159,9 @@ def parse(text):
 def text(numbers):
     """The file of NUMBERS."""
     lines = ["# The numbers of `./x bench` (specs/planned/vectors-and-speed/bench-tools.md), written by `./x bench --write`:",
-             "# per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust,",
-             "# the failed store forwardings and the state's loads and stores of the generated code, and the estimated",
-             "# cycles. The gate's speed check compares them with the tree's.",
-             f"format = {FORMAT}", *(f"{w} = {v}" for w, v in numbers["weights"].items()), "", "[tools]",
+             "# per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust.",
+             "# The gate's speed check compares them with the tree's.",
+             f"format = {FORMAT}", "", "[tools]",
              *(f"{t} = {json.dumps(v)}" for t, v in numbers["tools"].items()), "", "[elfs]",
              *(f'"{b}" = "{h}"' for b, h in numbers["elfs"].items())]
     for b, n in numbers["benchmarks"].items():
@@ -72,14 +170,11 @@ def text(numbers):
 
 
 def differs(a, b):
-    """Why the numbers A and B aren't comparable (another tool, CPU, counting code, weight, or ELF; one that only one
-    of them has), or None."""
-    for part in ("tools", "weights"):
-        for name in dict.fromkeys([*a[part], *b[part]]):
-            if (value := a[part].get(name)) != b[part].get(name):
-                return f"{name}: {value} against {b[part].get(name)}"
-    return next((f"the ELF of {name} differs" for name in dict.fromkeys([*a["elfs"], *b["elfs"]])
-                 if a["elfs"].get(name) != b["elfs"].get(name)), None)
+    """Why the numbers A and B aren't comparable (another tool, CPU, or ELF), or None."""
+    for name, value in a["tools"].items():
+        if value != b["tools"][name]:
+            return f"{name}: {value} against {b['tools'][name]}"
+    return next((f"the ELF of {name} differs" for name, value in a["elfs"].items() if value != b["elfs"][name]), None)
 
 
 def committed(ref, root):
@@ -99,6 +194,7 @@ def comparable(source, measured):
 
 
 def window(n):
+    """The instructions of the window of the numbers N of a benchmark."""
     return n["generated"] + n["rust"]
 
 
@@ -111,15 +207,56 @@ def with_sum(benchmarks):
     return {**benchmarks, "all": {k: sum(n[k] for n in benchmarks.values()) for k in NUMBERS}}
 
 
-def table(measured, base):
-    """The table of the numbers MEASURED, with their change against BASE's (None: no change)."""
-    shown = ("generated", "rust", "forwardings", "estimate")
-    head = f"{'benchmark':<15}" + "".join(f"{k:>13}{'change':>10}" for k in shown)
+def realtime(measured, path=common.REFERENCE):
+    """{benchmark: (approximate realtime factor, date)} of the numbers MEASURED: sim's last measured factor of the
+    entries of the file PATH (the guest time of the window at CLOCK_HZ over common.ratio_time) times the window's
+    instructions then over MEASURED's. A benchmark without a usable entry, such as one without instructions, is
+    left out: nothing fails on the factor."""
+    try:
+        entries = [*json.loads(path.read_text())]
+    except (OSError, ValueError, TypeError):
+        entries = []
+    found = {}
+    for e in entries:
+        try:
+            if e["simulator"] == "sim" and (n := measured["benchmarks"].get(e["benchmark"])):
+                factor = e["cycles"] / common.CLOCK_HZ / common.ratio_time(e["runs"])
+                found[e["benchmark"]] = factor * e["instructions"] / window(n), e["date"][:10]
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            continue
+    return found
+
+
+def realtime_summary(factors):
+    """The median, the minimum, and the maximum of FACTORS (realtime), as text."""
+    if not factors:
+        return "realtime -"
+    f = [factor for factor, _ in factors.values()]
+    some = f" of {len(f)} benchmarks" if len(f) < len(BENCHMARKS) else ""
+    return f"realtime median ~{statistics.median(f):.2f}, min ~{min(f):.2f}, max ~{max(f):.2f}{some}"
+
+
+def realtime_source(factors):
+    """Where FACTORS (realtime) come from, as a line."""
+    if not factors:
+        return "realtime: no measurement with instructions (./x bench-reference on a quiet machine)"
+    dates = sorted({date for _, date in factors.values()})
+    return (f"realtime: measured {' to '.join(dict.fromkeys((dates[0], dates[-1])))} (./x bench-reference), scaled by the "
+            "window's instructions: it assumes time proportional to instructions")
+
+
+def table(measured, base, factors):
+    """The table of the numbers MEASURED and their window, with their change against BASE's (None: no change), and of
+    FACTORS (realtime), with their lines."""
+    head = f"{'benchmark':<15}" + "".join(f"{k:>13}{'change':>10}" for k in (*NUMBERS, "window")) + f"{'realtime':>10}"
     old = with_sum(base["benchmarks"]) if base else None
     lines = [head, "-" * len(head)]
     for b, n in with_sum(measured["benchmarks"]).items():
-        lines.append(f"{b:<15}" + "".join(f"{n[k]:>13}{percent(n[k], old[b][k]) if old else '-':>10}" for k in shown))
-    return "\n".join(lines)
+        new, was = ([*(x[k] for k in NUMBERS), window(x)] for x in (n, old[b] if old else n))
+        approx = f"~{factors[b][0]:.2f}" if b in factors else "" if b == "all" else "-"
+        lines.append(f"{b:<15}" + "".join(f"{k:>13}{percent(k, w) if old else '-':>10}" for k, w in zip(new, was))
+                     + f"{approx:>10}".rstrip())
+    return "\n".join([*lines, realtime_summary(factors), realtime_source(factors)])
 
 
 def measure(ws, env=None, log=None):
@@ -134,13 +271,12 @@ def measure(ws, env=None, log=None):
         elfs = build.elf_dir()
     except (build.BuildError, OSError) as e:
         raise BenchError(f"bench build: {e}") from None
-    return {"tools": counts.tools(), "weights": WEIGHTS,
-            "elfs": {b: common.elf_hash(elfs / f"{b}.elf") for b in BENCHMARKS},
-            "benchmarks": counts.measure_all(runner, elfs)}
+    return {"tools": tools(), "elfs": {b: common.elf_hash(elfs / f"{b}.elf") for b in BENCHMARKS},
+            "benchmarks": measure_all(runner, elfs)}
 
 
 def tree_numbers():
-    """The numbers of the tree (measure) of the workspace with speed data, its build's output to counts.OUT/build.txt;
+    """The numbers of the tree (measure) of the workspace with speed data, its build's output to OUT/build.txt;
     `./x bench` and `./x bench-reference` (reference.py) call it."""
     try:
         ws = next(w for w in (workspace.load(ROOT, d) for d in workspace.discover(ROOT)) if w.speed)
@@ -148,8 +284,8 @@ def tree_numbers():
         raise BenchError(str(e)) from None
     except StopIteration:
         raise BenchError("no workspace has speed data") from None
-    counts.OUT.mkdir(parents=True, exist_ok=True)
-    log = counts.OUT / "build.txt"
+    OUT.mkdir(parents=True, exist_ok=True)
+    log = OUT / "build.txt"
     log.write_text("")
     return measure(ws, log=log)
 
@@ -167,8 +303,7 @@ def main(argv):
         base = comparable((lambda: committed(a.ref, ROOT)) if a.ref else (lambda: tree_text(path)), measured)
     except NotUsable as e:
         print(f"not comparable with {a.ref or 'the tree'}'s {PATH}: {e}")
-    print(table(measured, base))
-    print(BLIND)
+    print(table(measured, base, realtime(measured)))
     if a.write:
         path.write_text(text(measured))
         print(f"wrote {PATH}")

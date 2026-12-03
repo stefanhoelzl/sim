@@ -2,6 +2,11 @@
 
 Status: done, merged into main (the human, 2026-12-03); feature 1 done. On `main` at 6cc3431a4. The human decides each design note's public API and architecture choices.
 
+Replaced (the human, 2026-12-03): `./x bench` counts instructions and nothing else, and `./x bench-reference` only
+measures ([bench-tools.md](../vectors-and-speed/bench-tools.md#changed-after-the-feature)). Why: 0 failed forwardings on
+every benchmark, the estimate a constant times the generated instructions and blind to Rust, its wall-time prediction
+18.1 points off in the mean.
+
 ## Goal
 Almost every change to sim makes all 20 of its `./x bench-reference` entries stale. Measuring them again takes a quiet
 machine and minutes, while the rivals' entries stay valid. `./x bench` already holds a deterministic estimate per

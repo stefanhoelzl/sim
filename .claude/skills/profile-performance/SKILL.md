@@ -6,8 +6,9 @@ description: Profile the simulator for an optimization - callgrind instruction c
 # profile-performance
 
 Instruction counts are deterministic, so they decide; cycles and wall clock are noisy and come last. `./x bench [REF]`
-shows what changed per benchmark: host instructions, failed store forwardings, and estimated cycles. The gate's speed
-check compares the same numbers. To find where they go, the tools are `valgrind --tool=callgrind`, `callgrind_annotate`,
+shows what changed per benchmark: the window's host instructions of the generated code and of Rust. The gate's speed
+check compares the same numbers. The real-time factor `./x bench` prints (`~`) assumes time proportional to instructions;
+it decides nothing. To find where the instructions go, the tools are `valgrind --tool=callgrind`, `callgrind_annotate`,
 and `./x perf`.
 
 ## Steps

@@ -5,6 +5,9 @@ Status: agreed by the human (2026-12-01); the design read's 21 findings folded i
 [spikes/bench-estimate.md](spikes/bench-estimate.md), [spikes/duet-bench](spikes/duet-bench/README.md),
 [spikes/duet-bench/estimators.py](spikes/duet-bench/estimators.py).
 
+The sections from the goal on are the record of the feature; [Changed after the feature](#changed-after-the-feature)
+says what the tools do instead.
+
 ## Goal
 Each tool answers one question. `./x bench`: what changed in our simulator, between commits, milestones, and spikes; the
 same numbers under any machine load. The gate runs the same measurement. `./x bench-reference`: how we compare with
@@ -97,3 +100,33 @@ as kept, rewritten by whom, or deleted, with its reason; the lead decides before
 - A count holds for the process as a whole while the runner is single-threaded (principles.md:49).
 - libc's dispatch follows the CPU valgrind emulates; the CPU model and valgrind's version in the file cover it. Counts
   on another machine are never equal, so only the author's host writes the file.
+
+## Changed after the feature
+Decided by the human (2026-12-03):
+- `./x bench` holds, per benchmark, the window's host instructions of the generated code (callgrind's counts at the block
+  map's addresses) and of Rust (the rest); their sum is the window. The failed forwardings, the state's loads and stores,
+  the estimate with its weights, the path count with objdump, the pinned registers of the block map, and the hash of the
+  counting code are deleted; the counting is in `tools/bench/bench.py`, and the file's `format` is 2. Why: the count found
+  0 forwardings on every benchmark, so the estimate was a constant times the generated instructions, blind to Rust, and
+  its wall-time prediction was 18.1 points off in the mean ([bench-prediction](../bench-prediction/README.md)).
+- The gate's line reports the rise of the window's instructions over `main`'s file and still fails only a stale file.
+- `./x bench-reference` only measures; a stale sim entry runs again. `--force` in place of `--all` runs every selected
+  entry.
+
+### Approximate real-time factor
+`./x bench` prints a real-time factor per benchmark, marked `~`, with its median, minimum, and maximum, which end the
+gate's speed line too. Measured runs only recalibrate it, so it needs no quiet machine:
+
+```text
+factor = last measured factor × window's instructions then / window's instructions of the tree
+```
+
+The measured factor is the one `./x bench-reference` shows for sim: the window's guest cycles at 160 MHz over the best of
+runs 1, 3, and 5. When `./x bench-reference` measures sim, it counts the tree as `./x bench` does and stores the window's
+instructions of the gate build in sim's entry, outside its key. A benchmark without an entry that has them prints "-".
+There is no global constant and no weight. No verdict uses the factor: not the gate's, and not the 2 % of the rises.
+
+It assumes time proportional to instructions, per benchmark. For the change from the old translator to the slow path,
+instructions predicted the time ratio with a median error of -37 %: the measured time grew 23 times, the instructions
+14.5 times. It also keeps the old guest cycles after a change of the timing model, and it compares different work after a
+change of a gate ELF, until sim is measured again.

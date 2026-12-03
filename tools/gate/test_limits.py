@@ -1,6 +1,7 @@
 """The gate's speed check on fake numbers and a repository of its own: each test guards a stale file that passes or a
 rise that goes unreported (tooling-guidelines.md)."""
 import copy, pathlib, shutil, subprocess, sys, unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
@@ -14,9 +15,8 @@ WORK = ROOT / "target/test-gate"
 
 
 def numbers(**changed):
-    base = {"generated": 1_000_000, "rust": 10_000, "forwardings": 2_000, "loads": 100_000, "stores": 90_000,
-            "estimate": 281_000}
-    return {"tools": {t: f"{t} 1.0" for t in bench.TOOLS}, "weights": dict(bench.WEIGHTS),
+    base = {"generated": 1_000_000, "rust": 10_000}
+    return {"tools": {t: f"{t} 1.0" for t in bench.TOOLS},
             "elfs": {b: f"{k:064x}" for k, b in enumerate(BENCHMARKS)},
             "benchmarks": {b: {**base, **changed.get(b, {})} for b in BENCHMARKS}}
 
@@ -27,24 +27,16 @@ class CurrentTest(unittest.TestCase):
 
     def test_a_current_file_passes(self):
         self.assertTrue(self.judge(numbers())[0])
-        self.assertTrue(self.judge(numbers(crc32={"generated": 1_000_900, "estimate": 281_200}))[0])  # within 0.1 %
+        self.assertTrue(self.judge(numbers(crc32={"generated": 1_000_900}))[0])  # within 0.1 %
 
     def test_a_number_more_than_a_thousandth_off_is_stale(self):
         for name, base in numbers()["benchmarks"]["crc32"].items():
             for factor in (0.9985, 1.0015):
-                if name == "forwardings":
-                    factor = 1 + (factor - 1) * 2
                 with self.subTest(name, factor=factor):
                     ok, detail = self.judge(numbers(crc32={name: round(base * factor)}))
                     self.assertFalse(ok)
                     self.assertIn("write it anew", detail)
                     self.assertIn("crc32", detail)
-
-    def test_few_forwardings_must_be_equal(self):
-        tree = numbers(crc32={"forwardings": 999})
-        self.assertTrue(self.judge(numbers(crc32={"forwardings": 999}), tree)[0])
-        self.assertFalse(self.judge(numbers(crc32={"forwardings": 1000}), tree)[0])
-        self.assertFalse(self.judge(numbers(crc32={"forwardings": 1}), numbers(crc32={"forwardings": 0}))[0])
 
     def test_another_tool_cpu_or_elf_is_stale(self):
         for part, name in (("tools", "rustc"), ("tools", "cpu"), ("tools", "valgrind"), ("elfs", "ud")):
@@ -61,43 +53,22 @@ class CurrentTest(unittest.TestCase):
         self.assertIn("format 2", detail)
 
 
-class CountingTest(unittest.TestCase):
-    """The counting code's hash (counts.py) in the numbers (bench-prediction feature 1)."""
-
-    def test_a_file_of_other_counting_code_fails(self):
-        """Guards: numbers of other counting code taken as current."""
-        self.assertIn("counting", bench.TOOLS)
-        tree = numbers() | {"tools": numbers()["tools"] | {"counting": "other"}}
-        ok, detail = speed.judge(tree, numbers(), numbers())
-        self.assertFalse(ok)
-        self.assertIn("counting", detail)
-        self.assertIn(speed.ANEW, detail)
-
-    def test_main_s_file_without_the_hash_is_not_comparable(self):
-        """Guards: rises over numbers of other counting code reported as rises."""
-        without = bench.text(numbers()).replace("counting = ", "other = ")
-        ok, detail = speed.judge(numbers(), numbers(), speed.numbers(lambda: without))
-        self.assertTrue(ok)
-        self.assertIn("not comparable", detail)
-        self.assertIn("counting", detail)
-
-
 class RiseTest(unittest.TestCase):
     def judge(self, base=None, **changed):
         """The verdict on a tree whose file and numbers are CHANGED against main's, BASE."""
         return speed.judge(numbers(**changed), numbers(**changed), base or numbers())
 
     def test_a_rise_of_more_than_2_percent_is_reported_and_passes(self):
-        for changed, worst in (({"estimate": 290_000}, "estimate +3.20 %"), ({"generated": 1_020_300}, "instructions +2.01 %"),
+        for changed, worst in (({"generated": 1_020_300}, "instructions +2.01 %"),
                                ({"rust": 31_000}, "instructions +2.08 %")):
             with self.subTest(changed):
                 self.assertEqual(self.judge(crc32=changed),
                                  (True, f"against main: 1 of 20 rise more than 2 %, the worst crc32 {worst}"))
-        _, detail = self.judge(crc32={"estimate": 290_000}, ud={"generated": 1_050_000}, st={"estimate": 288_000})
+        _, detail = self.judge(crc32={"generated": 1_030_000}, ud={"generated": 1_050_000}, st={"rust": 40_000})
         self.assertIn("3 of 20 rise more than 2 %, the worst ud instructions +4.95 %", detail)
 
     def test_a_rise_below_2_percent_and_a_fall_are_not_reported(self):
-        for changed in ({"estimate": 286_000}, {"generated": 1_019_000}, {"estimate": 1_000, "generated": 5_000}):
+        for changed in ({"generated": 1_019_000}, {"rust": 29_000}, {"generated": 5_000}):
             with self.subTest(changed):
                 self.assertEqual(self.judge(crc32=changed), (True, "against main: 0 of 20 rise more than 2 %"))
 
@@ -105,10 +76,35 @@ class RiseTest(unittest.TestCase):
         other = numbers() | {"tools": numbers()["tools"] | {"rustc": "rustc 0.9"}}
         for base, words in (("no local main", "no local main"), (other, "rustc")):
             with self.subTest(words):
-                ok, detail = self.judge(base, crc32={"estimate": 900_000})
+                ok, detail = self.judge(base, crc32={"generated": 2_000_000})
                 self.assertTrue(ok)
                 self.assertIn("not comparable", detail)
                 self.assertIn(words, detail)
+
+
+class RealtimeTest(unittest.TestCase):
+    """The approximate realtime factors in the check's line."""
+
+    def check(self, factors, tree):
+        log = WORK / self.id().rsplit(".", 1)[-1]
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("")
+        with mock.patch.object(bench, "measure", lambda *_: numbers()), \
+                mock.patch.object(bench, "realtime", lambda _: factors), \
+                mock.patch.object(bench, "tree_text", lambda _: bench.text(tree)), \
+                mock.patch.object(speed, "main_text", lambda _: bench.text(numbers())):
+            return speed.check(None)(log)
+
+    def test_the_verdict_ignores_the_factors(self):
+        """Guards: a factor, however low, or none at all, that fails the gate or passes a stale file."""
+        for factors, words in (({}, "realtime -"), ({b: (9.0, "2026-12-01") for b in BENCHMARKS}, "median ~9.00"),
+                               ({b: (0.001, "2026-12-01") for b in BENCHMARKS}, "median ~0.00, min ~0.00, max ~0.00")):
+            for tree, passes in ((numbers(), True), (numbers(ud={"rust": 1}), False)):
+                with self.subTest(words, passes=passes):
+                    ok, detail = self.check(factors, tree)
+                    self.assertEqual(ok, passes)
+                    self.assertIn(words, detail)
+                    self.assertIn("0 of 20 rise" if passes else speed.ANEW, detail)
 
 
 class MainTest(unittest.TestCase):

@@ -27,10 +27,10 @@ natively too. The pinned podman container (`./x env`) runs only the firmware cor
   its own with only the loopback (`unshare`), and GDB joins it (`nsenter`): the host must allow unprivileged user
   namespaces. `ldd` hashes the libraries the simulators link. It runs the entries of `bench/reference/reference.json` that
   are missing or whose key changed (the machine, the measuring code, the simulator, the ELF); the file is committed.
-- `./x bench` and the gate's speed check run the benchmarks under the host's valgrind (callgrind) and disassemble with the
-  host's `objdump`, in the gate's scope. Nothing pins the two; `bench/numbers.toml` records their versions, the Rust
-  compiler's, the CPU model, and the C library, and a different one fails the speed check with "write it anew"
-  (`./x bench --write`).
+- `./x bench` and the gate's speed check run the benchmarks under the host's valgrind (callgrind), in the gate's scope;
+  `./x bench-reference` counts with it too before it measures sim. Nothing pins it; `bench/numbers.toml` records its
+  version, the Rust compiler's, the CPU model, and the C library, and a different one fails the speed check with "write
+  it anew" (`./x bench --write`).
 
 ## Container
 - Mounts: only the repository, the caches, and the toolchains. No home directory, SSH, credentials, or other projects.

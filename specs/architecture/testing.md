@@ -127,11 +127,14 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 - A run split into slices with absolute ends leaves the same state as one long run; a replay of the logged host
   inputs gives the same run (determinism).
 - The gate's speed check measures the benchmarks of `./x bench` under callgrind (`tools/gate/speed.py`): the window's
-  host instructions of the generated code and of Rust, the loads that can't take their value from a pending store,
-  and the estimated cycles, the same under any machine load. The committed `bench/numbers.toml` must be current, within
-  0.1 %, else the check fails. Its line reports, and doesn't fail on, the benchmarks whose estimate or instructions rise
-  more than 2 % over `main`'s file (on `main`'s own commit, over its parent's), or why nothing is comparable (no file or
-  no `main`, other tools, another CPU, or other ELF files). `./x bench --write` writes the file.
+  host instructions of the generated code and of Rust, the same under any machine load. The committed
+  `bench/numbers.toml` must be current, within 0.1 %, else the check fails. Its line reports, and doesn't fail on, the
+  benchmarks whose window's instructions rise more than 2 % over `main`'s file (on `main`'s own commit, over its
+  parent's), or why nothing is comparable (no file or no `main`, another format, other tools, another CPU, or other ELF
+  files). It ends with the median, the minimum, and the maximum of the approximate real-time factor, which no verdict
+  uses: the last measured factor of each benchmark, scaled by its window's instructions
+  ([bench-tools.md](../planned/vectors-and-speed/bench-tools.md#approximate-real-time-factor)). `./x bench --write`
+  writes the file.
 
 ### Where each change gets its tests
 - Every code change: unit tests.

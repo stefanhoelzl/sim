@@ -1,15 +1,17 @@
 """What the two benchmark tools share: the benchmarks, the self-check of a run, the hash of an ELF's loaded segments, and
-the command helpers. No measuring code: `./x bench` (counts.py) and `./x bench-reference` (core.py) each have their own."""
+the command helpers. No measuring code: `./x bench` (bench.py) and `./x bench-reference` (core.py) each have their own."""
 import hashlib, pathlib, re, struct, subprocess, sys, tomllib
 
 import build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXPECTED = ROOT / "bench/firmware/coremark-port/expected.txt"
+REFERENCE = ROOT / "bench/reference/reference.json"  # the entries of `./x bench-reference`
 CRCFINAL = pathlib.Path(__file__).with_name("coremark-crcfinal.toml")
 BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS]
 COMMAND_TIMEOUT = 120  # seconds
 PT_LOAD = 1
+CLOCK_HZ = 160_000_000  # a window's guest time is sim's cycles at 160 MHz
 
 
 class BenchError(Exception):
@@ -86,6 +88,16 @@ def cpuinfo(root=pathlib.Path("/")):
     path = root / "proc/cpuinfo"
     first = (path.read_text() if path.exists() else "").split("\n\n")[0]
     return {k.strip(): v.strip() for k, v in (line.split(":", 1) for line in first.splitlines() if ":" in line)}
+
+
+def best(runs):
+    """The best time of the reference RUNS."""
+    return min(r["window_s"] for r in runs)
+
+
+def ratio_time(runs):
+    """sim's time of its RUNS that the ratios and the realtime factor use: the best of the runs 1, 3, and 5."""
+    return best(runs[0::2])
 
 
 # The self-check
