@@ -49,6 +49,17 @@ load (a test of 0.36 s alone took 2.58 s in a full run); CPU time barely does (t
   `./x fuzz` stays. The milestone's goal line on property tests follows. FAILED_APPROACHES: the 10 s wall-time
   limit's failures under load.
 
+## After the build (the human, 2026-12-03)
+- **The tool tests join the gate:** a `tools` check runs `./x test-tools` (the Python tool tests of tools/gate,
+  tools/bench, and tools/hw: 8.9 s of wall time, 1.9 s of CPU), as the gate did before the lean process; AGENTS.md's
+  "run them when you change a tool" follows.
+- **The 1 s kill** is a soft limit of 1 s under a hard one of 2 s (`ulimit -t 2; ulimit -S -t 1`): at the hard limit
+  Linux sends SIGKILL, and only the soft one gives SIGXCPU and exit 152.
+- **The coverage check's steps** run in `cargo llvm-cov show-env`'s environment on one set of instrumented binaries
+  (clean, build, sample, run, list, verdict, report): `cargo llvm-cov nextest --no-run` is a report, not a build.
+- **.claude/agents/reconciler.md:72** ("a sweep over many values is a property test") becomes one test per
+  combination.
+
 ## Public API
 None: the gate and its configs.
 
