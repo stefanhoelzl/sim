@@ -81,3 +81,9 @@ found only where a column or list names them.
   words rest on the same inference, with both oracles agreeing.
 - SMLAD and SMLADX: a ruling for QEMU's Q flag [§C2.4.188: `result = product1 + product2 + SInt(R[a])`].
 - The 1948 undefined words stay: a decoder that accepts too much is a fault the mutant list hardly holds.
+- The lost states of the set at ae877316c: MSP = PSP comes back as a state alternating over the rows; YIELD gets a ruling
+  (NOP-compatible, §C2.4.493; QEMU's step runs the next instruction too), PLD and PLDW too if DDI0553 says the same;
+  undefined words stay in IT blocks; fewer, chosen branch distances are accepted.
+- The last detection check is a sample of cargo-mutants on sim-isa-armv8m (a tenth of its 2892), the same on both sets;
+  the hand-made list isn't run again, and nothing of either becomes permanent.
+- Tests are grouped by instruction, then encoding, never by number: one test per encoding in place of 16 parts.
