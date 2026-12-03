@@ -2,9 +2,11 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Align, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target, Width};
 use sim::time::Cycles1;
-use sim::{BlockKey, BlockOut, HostReg, Layout, MapReg, Translate};
+use sim::{
+    AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapReg, Translate,
+};
 
 use super::effects::Writes;
 use super::{Colds, Effects, Emitter, Flags, Instance, Options, Site};
@@ -116,6 +118,18 @@ fn the_code_only_chips_are_one_window_of_even_ends() {
     }
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(
+    each_access_takes_its_route_of_2_bytes_of_code = CodeOnly::<2>::TARGETS,
+    each_access_takes_its_route_of_6_bytes_of_code = CodeOnly::<6>::TARGETS,
+    each_access_takes_its_route_of_8_bytes_of_code = CodeOnly::<8>::TARGETS,
+    each_access_takes_its_route_of_10_bytes_of_code = CodeOnly::<10>::TARGETS,
+    each_access_takes_its_route_of_12_bytes_of_code = CodeOnly::<12>::TARGETS,
+    each_access_takes_its_route_of_14_bytes_of_code = CodeOnly::<14>::TARGETS,
+    each_access_takes_its_route_of_96_bytes_of_code = CodeOnly::<96>::TARGETS,
+    each_access_takes_its_route_of_192_bytes_of_code = CodeOnly::<192>::TARGETS,
+);
+
 /// Invariants `description-sorted` and `even-ends` of the test chip.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
@@ -129,6 +143,9 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
+
 /// A layout of a context the test never runs: offsets and addresses that only have to be distinct.
 fn layout() -> Layout {
     Layout {
@@ -138,7 +155,7 @@ fn layout() -> Layout {
         table: 64,
         table_mask: 0xFF,
         exit: BASE + 0x8000,
-        access: BASE + 0x9000,
+        access: AccessTable::new(core::array::from_fn(|k| BASE + 0x9000 + 0x100 * k)),
         changed: 32,
         word: 36,
         saved: vec![
@@ -718,9 +735,10 @@ fn access_code(hw1: u16, hw2: u16) -> Vec<u8> {
 }
 
 /// Asserts that `code` starts with `head`, then the call of the engine's access: a store's value moved from edx into
-/// ecx, the layout's saved registers pushed, the address moved into esi, and into edx the access word of an access
-/// `bytes` wide, natural alignment if `aligned`, a write where the value moved, and its constant: the block's max less
-/// the cycles before the instruction, 0 at its site, the max `BlockCycles::MAX` of a block the test doesn't begin.
+/// ecx, the layout's saved registers pushed, the address moved into esi, into edx the access word, its constant: the
+/// block's max less the cycles before the instruction, 0 at its site, the max `BlockCycles::MAX` of a block the test
+/// doesn't begin; the context's base into rdi and the budget into r8; and into rax the address of the form of an access
+/// `bytes` wide, natural alignment if `aligned`, a write where the value moved.
 fn assert_access(code: &[u8], head: &[Vec<u8>], aligned: bool, bytes: u32) {
     let head = head.concat();
     assert_eq!(code.get(..head.len()), Some(&head[..]), "{code:02x?}");
@@ -748,9 +766,26 @@ fn assert_access(code: &[u8], head: &[Vec<u8>], aligned: bool, bytes: u32) {
         .get(at + 1..at + 5)
         .and_then(|w| <[u8; 4]>::try_from(w).ok())
         .map(u32::from_le_bytes);
-    let flags = bytes | u32::from(write) << 7 | u32::from(aligned) << 8;
-    let expected = flags | sim::BlockCycles::MAX.get() << 9;
-    assert_eq!(word, Some(expected), "{code:02x?}");
+    assert_eq!(word, Some(sim::BlockCycles::MAX.get()), "{code:02x?}");
+    // `lea rdi, [rsp + disp8]`, 5 bytes, and `mov r8, r15`, 3 bytes.
+    at += 5 + 5 + 3;
+    let width = [Width::W8, Width::W16, Width::W32][bytes.ilog2() as usize];
+    let direction = if write {
+        Direction::Write
+    } else {
+        Direction::Read
+    };
+    let align = if aligned { Align::Natural } else { Align::Any };
+    let address = layout()
+        .access
+        .address(AccessForm::new(width, direction, align));
+    // `mov rax, imm64`: 48 B8 and the address, little-endian.
+    let load = [&[0x48, 0xB8][..], &(address as u64).to_le_bytes()].concat();
+    assert_eq!(
+        code.get(at..at + load.len()),
+        Some(&load[..]),
+        "{code:02x?}"
+    );
 }
 
 /// Asserts that `code` writes `b + offset` back into the base's register `b` through `d`, `lea d, [b + offset]`
@@ -844,7 +879,7 @@ fn a_store_dual_with_writeback_computes_its_addresses_without_a_copy() {
     assert!(holds(&code, &second), "{code:02x?}");
 }
 
-/// `LDREX r0, [r1, #4]` (T1, §C2.4.87): the address straight into eax, its access word of natural alignment.
+/// `LDREX r0, [r1, #4]` (T1, §C2.4.87): the address straight into eax, its form of natural alignment.
 #[test]
 fn an_exclusive_load_with_an_offset_computes_its_address_in_eax() {
     let code = access_code(0xE851, 0x0F01);

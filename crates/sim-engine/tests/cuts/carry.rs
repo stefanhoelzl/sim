@@ -329,6 +329,9 @@ fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
     assert_eq!(sizes, lengths);
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
+
 /// The rows of the scope `scope`: each stops, resumes, and faults as the run at block cap 1 does.
 fn check_scope(scope: usize) {
     for (index, row) in design(&COUNTS).iter().enumerate() {

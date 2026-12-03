@@ -1,8 +1,8 @@
 # sim-test-support
 
 The support of the tests of both workspaces: the watchdog of the unit tests, the counting allocator of the allocation
-tests, and `test_each!`. Every unit-test target links it (`use sim_test_support as _;`), and with it the watchdog
-and the global allocator.
+tests, `test_each!`, and `test_routes!`. Every unit-test target links it (`use sim_test_support as _;`), and with it
+the watchdog and the global allocator.
 
 The watchdog (testing.md, "Unit tests"; Linux only) holds every test to 300 ms of its thread's CPU and 30 s of wall
 time: a constructor starts its thread before `main`, and a test past a limit aborts its binary with the test's name
@@ -30,3 +30,7 @@ watchdog are the crate's `unsafe` code, named exceptions of coding-guidelines.md
 The crate also holds [`test_each!`], which the sweeps of the engine's and the ISA's tests share: a test per value of a
 sweep's domain, or per combination of two domains, named by its values, so that the tests cover the domain by
 construction and each runs one combination's share of the sweep's time.
+
+And it holds [`test_routes!`], a test of a chip's description that each access around its windows' ends and around the
+16 MB boundaries reaches the window a linear scan finds, or none ([`routes`]). It names `sim` through its caller, so
+this crate takes no dependency on it.

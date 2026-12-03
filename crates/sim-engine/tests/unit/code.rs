@@ -47,6 +47,9 @@ fn chip(code: &[u16], at: u32) -> Soc {
     Soc::new(CHIP, Ram::new(bytes))
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
+
 /// A core at `RAM + at`, which holds `code`, in Thumb state, with the registers `regs`, on blocks of at most `cap`.
 fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Armv8m> {
     let mut state = Armv8mState {

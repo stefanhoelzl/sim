@@ -47,6 +47,9 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
     assert!(memories.sram.bytes().iter().all(|&b| b == 0));
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = BenchMachine::DESCRIPTION);
+
 /// The bench machine's chip, its flash's first word `0x4433_2211`.
 fn chip() -> Soc {
     let mut state = BenchMachine::reset();

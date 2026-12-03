@@ -1,7 +1,7 @@
 //! The default memory map, which holds without an MPU: the addresses the core doesn't execute from, the Device memory,
 //! and the core's alignment of a data access, which follows from it.
 
-use sim::memory::{Align, FaultKind, Pieces, Width};
+use sim::memory::{Align, FaultKind, Parts, Piece, Pieces, Width};
 
 /// Whether `addr` is execute-never in the default memory map: `DefaultPermissions` sets XN for address bits 31:29
 /// 0b010 (Peripheral), 0b101 and 0b110 (Device), and 0b111 (System) [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29]
@@ -23,11 +23,20 @@ const fn device(addr: u32) -> bool {
 /// to Device memory [DDI0553 rB.z §E2.1.419 p.2088 lines 40-47], and an unaligned access is made byte by byte in
 /// ascending address order, the bytes before a fault done [§E2.1.302 p.2046 lines 20-24, 39-43] [§B7.6 p.228 RWCVX].
 /// `CCR.UNALIGN_TRP` isn't modeled.
-pub(crate) fn align(addr: u32, width: Width, align: Align) -> Pieces {
-    let pieces = Pieces::split(addr, width);
+#[inline]
+pub(crate) fn align(addr: u32, width: Width, align: Align) -> Parts {
+    match Piece::new(addr, width) {
+        Some(piece) => Parts::One(piece),
+        None => Parts::Split(unaligned(addr, width, align)),
+    }
+}
+
+/// The pieces of [`align`] of an unaligned access, out of the engine's path of an aligned one.
+#[cold]
+#[inline(never)]
+fn unaligned(addr: u32, width: Width, align: Align) -> Pieces {
     match align {
-        _ if addr.is_multiple_of(width.bytes()) => pieces,
         Align::Natural => Pieces::refused(addr, FaultKind::Unaligned),
-        Align::Any => pieces.until(FaultKind::Unaligned, device),
+        Align::Any => Pieces::split(addr, width).until(FaultKind::Unaligned, device),
     }
 }

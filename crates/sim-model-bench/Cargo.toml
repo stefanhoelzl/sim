@@ -13,6 +13,8 @@ sim.workspace = true
 sim-model-cortex-m = { workspace = true, features = ["testing"] }
 
 [dev-dependencies]
+# `test_routes!`, the check of a description's routes.
+sim-test-support.workspace = true
 # The block-entry test reads the translator's seam; the runner `bench-machine-profile` its block map.
 sim-engine.workspace = true
 # The runner `bench-machine-profile` names the state's words.

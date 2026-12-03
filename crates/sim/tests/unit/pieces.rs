@@ -1,11 +1,12 @@
 //! The parts of an access and the path that takes them (specs/planned/memory-access/helper.md, "Crate interfaces" and
 //! "How it works"): `Pieces::split`, `refused`, and `until` at each part, read on a chip of the whole address space, and
 //! their equality; `Soc::read` and `Soc::write` on two adjacent recording targets, each piece routed alone, in order,
-//! until the first fault, the pieces before it taken.
+//! until the first fault, the pieces before it taken. And one `Piece` (slow-path.md): which are naturally aligned, and
+//! `Soc::read_piece` and `Soc::write_piece`.
 
 use sim::memory::{
-    Access, AccessKind, BusFault, Fault, FaultKind, MemoryMapped, Pieces, ReadResponse, Soc,
-    Target, Width, WriteResponse,
+    Access, AccessKind, BusFault, ExecutableMemory, Fault, FaultKind, MemoryMapped, Piece, Pieces,
+    Ram, ReadResponse, Soc, Target, Width, WriteResponse,
 };
 use sim::time::Instant;
 
@@ -268,6 +269,12 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
     }
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(
+    each_access_takes_its_route_to_its_half = EVERYWHERE,
+    each_access_takes_its_route_on_the_pair = PAIR,
+);
+
 /// An unaligned word across the end of the low window and the start of the high one: each piece reaches its own
 /// target, in order, and the value is their bytes, little-endian.
 #[test]
@@ -401,4 +408,160 @@ fn the_value_is_the_pieces_bytes_little_endian() {
             Seen::Write(access(4, Width::W16), 0x4433),
         ]
     );
+}
+
+/// An aligned access of each width: a read is what its target answers without the bits above the width, and a write
+/// hands its target the value without them.
+#[test]
+fn a_value_above_the_width_of_a_piece_is_masked() {
+    for (width, read, written) in [
+        (Width::W8, 0x04, 0xD4),
+        (Width::W16, 0x0504, 0xC3D4),
+        (Width::W32, 0x0706_0504, 0xA1B2_C3D4),
+    ] {
+        let mut soc = soc();
+        let pieces = Pieces::split(LOW + 4, width);
+        assert_eq!(soc.read(pieces, AT), Ok(read), "{width:?}");
+        assert_eq!(soc.write(pieces, 0xA1B2_C3D4, AT), Ok(()), "{width:?}");
+        let seen = [
+            Seen::Read(access(4, width)),
+            Seen::Write(access(4, width), written),
+        ];
+        assert_eq!(pair(&soc).low.seen, seen, "{width:?}");
+    }
+}
+
+/// The piece of `width` at `addr`.
+fn aligned(addr: u32, width: Width) -> Piece {
+    Piece::new(addr, width).unwrap()
+}
+
+/// Each width at each offset from a word boundary, at the start, in, and at the end of the address space: a piece where
+/// the offset is a multiple of the width, none elsewhere.
+#[test]
+fn a_piece_is_naturally_aligned() {
+    for base in [0, 0x2000_0100, 0xFFFF_FFFC] {
+        for (width, offsets) in [
+            (Width::W8, &[0, 1, 2, 3][..]),
+            (Width::W16, &[0, 2]),
+            (Width::W32, &[0]),
+        ] {
+            for offset in 0..4 {
+                let piece = Piece::new(base + offset, width);
+                let label = format!("{base:#x} {offset} {width:?}");
+                assert_eq!(piece.is_some(), offsets.contains(&offset), "{label}");
+            }
+        }
+    }
+    assert_eq!(aligned(4, Width::W32), aligned(4, Width::W32));
+    assert_ne!(aligned(4, Width::W32), aligned(8, Width::W32));
+    assert_ne!(aligned(4, Width::W32), aligned(4, Width::W16));
+}
+
+/// A piece at the start of the first window, at its end, at the start of the one after it, and at that one's end: each
+/// reaches its target, a read without what the target answers above the width, a write without the value's bits above
+/// it.
+#[test]
+fn a_piece_reaches_the_window_that_holds_it() {
+    for (addr, width, offset, read, written) in [
+        (LOW, Width::W32, 0x0, 0x0302_0100, 0xA1B2_C3D4),
+        (HIGH - 1, Width::W8, 0xF, 0x0F, 0xD4),
+        (HIGH, Width::W16, 0x0, 0x1110, 0xC3D4),
+        (HIGH + 0xE, Width::W16, 0xE, 0x1F1E, 0xC3D4),
+        (HIGH + 0xC, Width::W32, 0xC, 0x1F1E_1D1C, 0xA1B2_C3D4),
+    ] {
+        let mut soc = soc();
+        let piece = aligned(addr, width);
+        assert_eq!(soc.read_piece(piece, AT), Ok(read), "{addr:#x}");
+        assert_eq!(soc.write_piece(piece, 0xA1B2_C3D4, AT), Ok(()));
+        let seen = [
+            Seen::Read(access(offset, width)),
+            Seen::Write(access(offset, width), written),
+        ];
+        let (low, high) = (&pair(&soc).low.seen, &pair(&soc).high.seen);
+        let (here, there) = if addr < HIGH {
+            (low, high)
+        } else {
+            (high, low)
+        };
+        assert_eq!(here[..], seen, "{addr:#x}");
+        assert_eq!(there[..], [], "{addr:#x}");
+    }
+}
+
+/// A piece before the first window, past the last, and at the last address of all: a bus fault no target sees.
+#[test]
+fn a_piece_no_window_holds_is_a_bus_fault() {
+    let mut soc = soc();
+    for (addr, width) in [
+        (LOW - 1, Width::W8),
+        (LOW - 4, Width::W32),
+        (HIGH + 0x10, Width::W8),
+        (HIGH + 0x10, Width::W32),
+        (0, Width::W32),
+        (u32::MAX, Width::W8),
+    ] {
+        let piece = aligned(addr, width);
+        assert_eq!(soc.read_piece(piece, AT), Err(BusFault::new()));
+        assert_eq!(soc.write_piece(piece, 0, AT), Err(BusFault::new()));
+    }
+    assert_eq!(soc, self::soc());
+}
+
+/// A target's bus fault is the piece's.
+#[test]
+fn a_piece_s_target_s_bus_fault_is_the_piece_s() {
+    let mut soc = soc();
+    soc.state_mut::<Pair>().unwrap().low.faults_at = Some(4);
+    let piece = aligned(LOW + 4, Width::W16);
+    assert_eq!(soc.read_piece(piece, AT), Err(BusFault::new()));
+    assert_eq!(soc.write_piece(piece, 1, AT), Err(BusFault::new()));
+    let seen = [
+        Seen::Read(access(4, Width::W16)),
+        Seen::Write(access(4, Width::W16), 1),
+    ];
+    assert_eq!(pair(&soc).low.seen, seen);
+}
+
+/// Executable RAM of 8 bytes, zero.
+const CODE: &[Target<Ram>] = &[Target {
+    base: 0x100,
+    size: 8,
+    peek: Some(Ram::peek),
+    read: Ram::read,
+    write: Ram::write,
+}];
+
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_route_to_the_code = CODE);
+
+/// Invariants `description-sorted` and `even-ends` of the code's RAM: one window, its ends and its bytes even.
+#[test]
+fn the_code_s_window_has_even_ends() {
+    assert_eq!((CODE.len(), CODE[0].base % 2, CODE[0].size), (1, 0, 8));
+}
+
+/// A piece written over a marked halfword gives the chip another key only where it changes a byte of it.
+#[test]
+fn a_piece_written_over_a_mark_changes_the_key_for_a_changed_byte() {
+    for (addr, width, value, changes) in [
+        (0x102, Width::W8, 0, false),
+        (0x102, Width::W16, 0xFFFF_0000, false),
+        (0x100, Width::W32, 0, false),
+        (0x100, Width::W16, 1, false),
+        (0x104, Width::W32, 1, false),
+        (0x102, Width::W8, 1, true),
+        (0x103, Width::W8, 1, true),
+        (0x102, Width::W16, 0x100, true),
+        (0x100, Width::W32, 0x1_0000, true),
+    ] {
+        let mut soc = Soc::new(CODE, Ram::new(vec![0; 8]));
+        soc.fetch(0x102, Width::W16).unwrap();
+        let key = soc.code();
+        let written = soc.write_piece(aligned(addr, width), value, AT);
+        assert_eq!(written, Ok(()), "{addr:#x} {width:?} {value:#x}");
+        let changed = soc.code() != key;
+        assert_eq!(changed, changes, "{addr:#x} {width:?} {value:#x}");
+        assert_eq!(soc.marked(0x102), !changes);
+    }
 }

@@ -6,7 +6,7 @@
 
 use sim::Translate;
 use sim::memory::{
-    Access, AccessKind, Align, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped,
+    Access, AccessKind, Align, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Parts,
     ReadResponse, Soc, Target, Width, WriteResponse,
 };
 use sim::time::{Clock, CycleAt, Freq, Instant};
@@ -59,12 +59,14 @@ const EVERYWHERE: &[Target<Everywhere>] = &[
 /// saw, then its fault, which is the core's, since no target faults and every piece has one.
 fn parts(addr: u32, width: Width, align: Align) -> Vec<Part> {
     let mut soc = Soc::new(EVERYWHERE, Everywhere::default());
-    let end = soc.read(Armv8m::align(addr, width, align), Instant::from_ps(0));
+    let at = Instant::from_ps(0);
+    let end = match Armv8m::align(addr, width, align) {
+        Parts::One(piece) => soc.read_piece(piece, at).map_err(|_bus| FaultKind::Bus),
+        Parts::Split(pieces) => soc.read(pieces, at).map_err(|f| f.kind),
+    };
     let seen = &soc.state::<Everywhere>().unwrap().seen;
     let taken = seen.iter().map(|&(addr, width)| piece(addr, width));
-    taken
-        .chain(end.err().map(|f| Part::Fault(f.kind)))
-        .collect()
+    taken.chain(end.err().map(Part::Fault)).collect()
 }
 
 fn piece(addr: u32, width: Width) -> Part {
@@ -211,6 +213,12 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         0
     );
 }
+
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(
+    each_access_takes_its_half_s_route = EVERYWHERE,
+    each_access_takes_its_edge_s_route = EDGES,
+);
 
 /// A core whose pc is `pc`, on the chip of [`EDGES`], its flash `MOVS r0, #1` (T1, §C2.4.119), `B .` (T2, §C2.4.19),
 /// and `MOVS r0, #1` twice, so that a pc at a window's start or 6 past it runs a `MOVS`; its deadline cycle 1.

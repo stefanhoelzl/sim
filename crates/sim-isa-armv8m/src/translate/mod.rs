@@ -72,7 +72,7 @@ use core::num::NonZeroUsize;
 
 use arrayvec::ArrayVec;
 use sim::desc::{Decode, Decoded, Isa as _};
-use sim::memory::{AccessKind, Align, Fault, FaultKind, Pieces, Soc, Width};
+use sim::memory::{AccessKind, Align, Fault, FaultKind, Parts, Soc, Width};
 use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
@@ -615,19 +615,23 @@ unsafe impl Translate for Armv8m {
     ///
     /// ```
     /// use sim::Translate;
-    /// use sim::memory::{Align, FaultKind, Pieces, Width};
+    /// use sim::memory::{Align, FaultKind, Parts, Piece, Pieces, Width};
     /// use sim_isa_armv8m::Armv8m;
     ///
-    /// let unaligned = |addr| Pieces::refused(addr, FaultKind::Unaligned);
-    /// let normal = Pieces::split(0x2000_0002, Width::W32);
-    /// assert_eq!(Armv8m::align(0x2000_0002, Width::W16, Align::Natural), Pieces::split(0x2000_0002, Width::W16));
+    /// let one = |addr, width| Piece::new(addr, width).map(Parts::One);
+    /// let unaligned = |addr| Parts::Split(Pieces::refused(addr, FaultKind::Unaligned));
+    /// let normal = Parts::Split(Pieces::split(0x2000_0002, Width::W32));
+    /// let half = Armv8m::align(0x2000_0002, Width::W16, Align::Natural);
+    /// assert_eq!(Some(half), one(0x2000_0002, Width::W16));
     /// assert_eq!(Armv8m::align(0x2000_0002, Width::W32, Align::Natural), unaligned(0x2000_0002));
     /// assert_eq!(Armv8m::align(0x2000_0002, Width::W32, Align::Any), normal);
     /// // Device memory: an aligned access reaches its target, an unaligned one none.
-    /// assert_eq!(Armv8m::align(0x4000_0000, Width::W32, Align::Any), Pieces::split(0x4000_0000, Width::W32));
+    /// let device = Armv8m::align(0x4000_0000, Width::W32, Align::Any);
+    /// assert_eq!(Some(device), one(0x4000_0000, Width::W32));
     /// assert_eq!(Armv8m::align(0x4000_0002, Width::W32, Align::Any), unaligned(0x4000_0002));
     /// ```
-    fn align(addr: u32, width: Width, align: Align) -> Pieces {
+    #[inline]
+    fn align(addr: u32, width: Width, align: Align) -> Parts {
         memory_map::align(addr, width, align)
     }
 

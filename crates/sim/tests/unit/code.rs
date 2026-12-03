@@ -64,6 +64,12 @@ fn chip() -> Soc {
     Soc::new(CHIP, state)
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(
+    each_access_takes_its_window_s_route = CHIP,
+    each_access_takes_its_route_to_the_rom = ROM,
+);
+
 /// Writes `value` of `width` at `addr` and gives whether the chip's code key changed.
 fn changes(soc: &mut Soc, addr: u32, width: Width, value: u32) -> bool {
     let code = soc.code();

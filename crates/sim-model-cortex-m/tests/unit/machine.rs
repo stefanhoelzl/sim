@@ -31,6 +31,9 @@ fn the_cpu_only_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = CPU_ONLY);
+
 /// 48 MHz and 120 MHz have periods of 20 833.3 ps and 8 333.3 ps.
 #[test]
 fn a_core_clock_whose_period_isn_t_whole_picoseconds_is_refused() {

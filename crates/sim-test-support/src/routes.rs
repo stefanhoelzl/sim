@@ -1,0 +1,146 @@
+//! The route check of a chip's description (specs/planned/memory-access/slow-path.md, "The route tests").
+//!
+//! The accesses it makes, and the route each must take, from the windows alone, `(base, size)` each, as a linear scan
+//! finds it.
+//!
+//! The crate takes no dependency on `sim`: [`test_routes!`](crate::test_routes) builds the recording chip against the
+//! caller's.
+
+/// The bytes of 16 MB of the address space.
+const REGION: u32 = 1 << 24;
+
+/// The naturally aligned accesses of the check, `(address, bytes)`.
+///
+/// They are 1, 2, and 4 bytes, each at most 4 bytes from a window's first byte, from the byte past its last, or from a
+/// boundary of 16 MB.
+///
+/// # Examples
+///
+/// ```
+/// use sim_test_support::routes::accesses;
+///
+/// let window = [(0x2000_0000, 0x100)];
+/// assert!(accesses(&window).any(|a| a == (0x2000_00FE, 2)));
+/// assert!(accesses(&window).any(|a| a == (0x4100_0000, 4)));
+/// assert!(accesses(&window).all(|(addr, bytes)| addr % bytes == 0));
+/// ```
+pub fn accesses(windows: &[(u32, u32)]) -> impl Iterator<Item = (u32, u32)> {
+    let mut edges: Vec<u32> = windows
+        .iter()
+        .flat_map(|&(base, size)| [base, base.wrapping_add(size)])
+        .chain((0..=0xFF).map(|k| k * REGION))
+        .collect();
+    edges.sort_unstable();
+    edges.dedup();
+    edges.into_iter().flat_map(|edge| {
+        [1, 2, 4].into_iter().flat_map(move |bytes| {
+            (0..=8)
+                .map(move |k| edge.wrapping_sub(4).wrapping_add(k))
+                .filter(move |addr| addr % bytes == 0)
+                .map(move |addr| (addr, bytes))
+        })
+    })
+}
+
+/// The index of the one window that holds every byte of the access of `bytes` at `addr`, and the access's offset in it.
+///
+/// A scan of all of them, in 64 bits; `None` where no window does.
+///
+/// # Examples
+///
+/// ```
+/// use sim_test_support::routes::expected;
+///
+/// let windows = [(0x100, 0x10), (0xFFFF_FF00, 0x100)];
+/// assert_eq!(expected(&windows, 0x10C, 4), Some((0, 0xC)));
+/// assert_eq!(expected(&windows, 0x10E, 4), None);
+/// assert_eq!(expected(&windows, 0xFFFF_FFFC, 4), Some((1, 0xFC)));
+/// ```
+#[must_use]
+pub fn expected(windows: &[(u32, u32)], addr: u32, bytes: u32) -> Option<(usize, u32)> {
+    let (first, past) = (u64::from(addr), u64::from(addr) + u64::from(bytes));
+    windows
+        .iter()
+        .position(|&(base, size)| {
+            let (base, size) = (u64::from(base), u64::from(size));
+            base <= first && past <= base + size
+        })
+        .map(|index| (index, addr - windows[index].0))
+}
+
+/// A test per description, each named: every access of [`routes::accesses`](crate::routes::accesses) takes the route
+/// [`routes::expected`](crate::routes::expected) finds.
+///
+/// The test makes them on a chip of the description's windows whose targets record what they see. A description is a
+/// constant expression, a slice of the caller's `sim::memory::Target`s; its windows have bases of their own, so that
+/// the offset a target saw names its window. An access no window holds is a bus fault that no target sees.
+///
+/// ```text
+/// sim_test_support::test_routes!(each_access_reaches_its_window = CHIP);
+/// ```
+#[macro_export]
+macro_rules! test_routes {
+    ($($name:ident = $description:expr),+ $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                use ::sim::memory::{
+                    AccessKind, Fault, FaultKind, Pieces, ReadResponse, Soc, Target, Width, WriteResponse,
+                };
+
+                /// The offset and the bytes of each access the targets saw.
+                type Seen = Vec<(u32, u32)>;
+                const WINDOWS: [(u32, u32); $description.len()] = {
+                    let mut windows = [(0, 0); $description.len()];
+                    let mut k = 0;
+                    while k < windows.len() {
+                        windows[k] = ($description[k].base, $description[k].size);
+                        k += 1;
+                    }
+                    windows
+                };
+                const RECORDING: &[Target<Seen>] = &{
+                    let mut targets = [Target::<Seen> {
+                        base: 0,
+                        size: 0,
+                        peek: None,
+                        read: |seen, access| {
+                            seen.push((access.offset(), access.width().bytes()));
+                            Ok(ReadResponse::new(0))
+                        },
+                        write: |seen, access, _| {
+                            seen.push((access.offset(), access.width().bytes()));
+                            Ok(WriteResponse::new())
+                        },
+                    }; WINDOWS.len()];
+                    let mut k = 0;
+                    while k < targets.len() {
+                        (targets[k].base, targets[k].size) = WINDOWS[k];
+                        k += 1;
+                    }
+                    targets
+                };
+                let mut soc = Soc::new(RECORDING, Seen::new());
+                let at = ::sim::time::Instant::from_ps(0);
+                for (addr, bytes) in $crate::routes::accesses(&WINDOWS) {
+                    let width = match bytes {
+                        1 => Width::W8,
+                        2 => Width::W16,
+                        _ => Width::W32,
+                    };
+                    let route = $crate::routes::expected(&WINDOWS, addr, bytes);
+                    let fault = |access| Fault { kind: FaultKind::Bus, addr, access };
+                    let pieces = Pieces::split(addr, width);
+                    let read = soc.read(pieces, at);
+                    let write = soc.write(pieces, 0, at);
+                    let reads = route.map(|_| 0).ok_or(fault(AccessKind::Read));
+                    let writes = route.map(|_| ()).ok_or(fault(AccessKind::Write));
+                    assert_eq!((read, write), (reads, writes), "{addr:#x} {bytes}");
+                    let seen = soc.state_mut::<Seen>().map(core::mem::take).unwrap_or_default();
+                    let twice = route.map(|(_, offset)| [(offset, bytes); 2]);
+                    assert_eq!(seen, twice.into_iter().flatten().collect::<Seen>(), "{addr:#x} {bytes}");
+                }
+            }
+        )+
+    };
+}

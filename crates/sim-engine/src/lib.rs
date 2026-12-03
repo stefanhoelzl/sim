@@ -234,8 +234,8 @@ pub struct Translator<I: Translate> {
     resume: usize,
     /// The instructions that the run goes on with as a block for one stop, if it stopped before its deadline.
     span: Option<NonZeroUsize>,
-    /// The block every block is written into, outside a run.
-    out: Option<BlockOut>,
+    /// The block every block is written into, outside a run; boxed, so that no run moves it.
+    out: Option<Box<BlockOut>>,
     cache: TranslationCache,
     /// The blocks stops compiled, kept for the next stop at the same boundary.
     kept: TranslationCache<Span>,
@@ -311,7 +311,7 @@ impl<I: Translate> Translator<I> {
             table: native::TABLE_AT,
             table_mask: native::TABLE_MASK,
             exit: self.arena.base() + stubs.exit,
-            access: native::helper_address::<I>(),
+            access: native::helpers::<I>(),
             changed: native::CHANGED,
             word: native::WORD,
             saved: isa
@@ -350,10 +350,10 @@ impl<I: Translate> Translator<I> {
     }
 
     /// The block every block is written into, made at the first run.
-    fn out(&mut self, isa: &I, stubs: Stubs) -> BlockOut {
+    fn out(&mut self, isa: &I, stubs: Stubs) -> Box<BlockOut> {
         self.out
             .take()
-            .unwrap_or_else(|| BlockOut::new(self.layout_of(isa, stubs)))
+            .unwrap_or_else(|| Box::new(BlockOut::new(self.layout_of(isa, stubs))))
     }
 
     /// The code of the block at `key`, written into `out` at its first execution: code that runs at any address.
@@ -835,6 +835,9 @@ mod tests {
             assert_eq!(core.soc.state::<Flash>().unwrap().bytes().len() % 2, 0);
         }
     }
+
+    // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+    sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
     /// A core at the start of `code` with `cycles` to run, each instruction a cycle.
     fn core(code: &[u16], cycles: u64) -> Core<Armv8m> {

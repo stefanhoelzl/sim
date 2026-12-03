@@ -77,6 +77,8 @@ pub fn allocations(f: impl FnOnce()) -> usize {
     COUNTED.with(Cell::get).wrapping_sub(before)
 }
 
+pub mod routes;
+
 #[cfg(test)]
 mod tests;
 

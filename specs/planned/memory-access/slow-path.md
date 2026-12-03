@@ -1,7 +1,7 @@
 # Feature 8: a cheaper slow path
 
-Status: agreed by the human (2026-12-03), its two decisions taken; on memory-access rebased onto main 5e903148d, with
-features 1 to 4 of fast-tests; its design read's findings are in
+Status: built; agreed by the human (2026-12-03), its two decisions taken; on memory-access
+rebased onto main d17d639ff, with features 1 to 4 of fast-tests and fat LTO; its design read's findings are in
 ([Changes after the design read](#changes-after-the-design-read)).
 Milestone: [memory-access](README.md). It builds on feature 4's helper ([helper.md](helper.md)) and feature 5b's marks
 ([code-in-ram.md](code-in-ram.md)), takes its steps from the profile of feature 7's tip, and reuses feature 7's split
@@ -242,6 +242,23 @@ The human's, 2026-12-03:
 2. **Other authors' tests:** as in features 3 to 5, the author drafts the changed expectations, uncommitted; the lead
    commits them, and the diff read checks that no other assertion changed. Step 7 changes the access word and
    `Layout.access`, which feature 4's tests and every test `Layout` name.
+
+## Changes by the author
+Confirmed by the diff read; accepted by the lead (2026-12-03) unless it says otherwise:
+- `Parts` is `#[repr(u8)]`, and memory_map.rs's cold function returns `Pieces`: without them the compiler rereads the
+  tag and loses a constant width, which cost about 10 host instructions per access on
+  `membench-registers-poll-short`.
+- `Pieces::split` and `until` are straight-line over `Piece::widest`.
+- `Soc::read_piece` is `#[inline]` (about 6 per access on `membench-arrays-dot`) and `bisect` is `#[cold]`; `reach` and
+  `noting_change` are `#[inline(always)]`, with their measured reasons.
+- The direction of a split access is dispatched in the one non-generic `reach_pieces`, since coverage counts one copy of
+  a generic function and a match in each form's instance couldn't reach 100 %. It costs `membench-arrays-dot` 3.6 per
+  access, on split accesses. **Open: the human decides whether it stays.**
+- An out-of-range form is a compile error, through an associated constant.
+- The step 5 measurement: in the same tree the engine-side test was 0, 0, +0.6, and 0 host instructions per access from
+  the enum, and against the final tree it is never cheaper. A first form of the step was 8.5 and 9.9 dearer on
+  `embench-statemate` and `membench-arrays-dot`, from `write_piece` out of line and a slow `split`, not from the enum,
+  and the author went on.
 
 ## Changes after the design read
 The lead's, 2026-12-03, from this feature's design read; each rewrites the section it names:

@@ -15,6 +15,8 @@ object.workspace = true
 dynasmrt.workspace = true
 
 [dev-dependencies]
+# `test_routes!`, the check of a description's routes.
+sim-test-support.workspace = true
 trybuild.workspace = true
 # The unit tests' watchdog.
 sim-test-support.workspace = true

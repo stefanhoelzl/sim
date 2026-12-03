@@ -23,9 +23,9 @@ use std::os::fd::FromRawFd;
 
 use memmap2::{MmapOptions, MmapRaw};
 
-use sim::memory::{AccessKind, Align, Fault, FaultKind, Pieces, Soc, Width};
+use sim::memory::{AccessKind, BusFault, Fault, FaultKind, Parts, Piece, Pieces, Soc};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
-use sim::{SLOW_FAULT, Translate};
+use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
 
 /// The clock of a context before its first entry, which sets the core's: any whole clock.
 // compile-time: 10^12 Hz has a period of 1 ps.
@@ -390,27 +390,8 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     stub(stack.base(), code);
 }
 
-/// The bit of an access word that says a write.
-const WRITE: u32 = 1 << 7;
-
-/// The width, the alignment, and the constant of an access word: the bytes in bits 6:0, natural alignment in bit 8,
-/// and in bits 31:9 the block's max less its cycles before the instruction; bit 7, a write, is [`WRITE`].
-const fn access(word: u32) -> (Width, Align, u32) {
-    let width = match word & 0x7F {
-        1 => Width::W8,
-        2 => Width::W16,
-        _ => Width::W32,
-    };
-    let align = if word >> 8 & 1 == 1 {
-        Align::Natural
-    } else {
-        Align::Any
-    };
-    (width, align, word >> 9)
-}
-
-/// The instant of an access whose access word carries `constant`: the edge of the run's entry cycle plus the cycles
-/// since, the budget at the entry less the budget less the constant; the last instant past the instants' range.
+/// The instant of an access whose access word is `constant`: the edge of the run's entry cycle plus the cycles since,
+/// the budget at the entry less the budget less the constant; the last instant past the instants' range.
 fn instant(context: &Context, constant: u32) -> Instant {
     // Never negative: since the entry, the budget only loses the charges of the code entered, and the constant is at
     // most what the charge of the instruction's block counted after it (block.rs, `call`). Were it negative, its
@@ -422,51 +403,117 @@ fn instant(context: &Context, constant: u32) -> Instant {
         .unwrap_or(Instant::MAX)
 }
 
-/// The access of `pieces` on `soc` at `at`: a read, or, if `word` says a write, a write of `value`, which answers 0
-/// and sets `changed` where the chip's key changed in it.
+/// The form `INDEX` of [`AccessForm::ALL`], as [`Form::FORM`]: an index out of its range doesn't compile.
+struct Form<const INDEX: usize>;
+
+impl<const INDEX: usize> Form<INDEX> {
+    const FORM: AccessForm = AccessForm::ALL[INDEX];
+}
+
+/// What `write` on `soc` gives; it sets `changed` where the chip's key changed in it.
 #[expect(
     clippy::inline_always,
-    reason = "measured on CoreMark under callgrind: inline, the access saves a call per access, about 3 % of the window"
+    reason = "measured on embench-statemate under callgrind: inline, a store saves a call, 18 % of the window"
 )]
 #[inline(always)]
-fn reach(
+fn noting_change<E>(
     soc: &mut Soc,
-    pieces: Pieces,
-    (word, value): (u32, u32),
-    at: Instant,
     changed: &mut u8,
-) -> Result<u32, Fault> {
-    if word & WRITE == 0 {
-        return soc.read(pieces, at);
-    }
+    write: impl FnOnce(&mut Soc) -> Result<(), E>,
+) -> Result<u32, E> {
     let code = soc.code();
-    let written = soc.write(pieces, value, at);
+    let written = write(soc);
     if soc.code() != code {
         *changed = 1;
     }
     written.map(|()| 0)
 }
 
-/// The result of an access: the value, or the fault bit with the fault kept in the context.
-fn result(context: &mut Context, access: Result<u32, Fault>) -> u64 {
-    match access {
-        Ok(value) => u64::from(value),
-        Err(fault) => {
-            context.fault = fault;
-            SLOW_FAULT
-        }
+/// The access of one piece on `soc` at `at`: the value read, or 0 after a write of `value`, which sets `changed` where the
+/// chip's key changed in it.
+#[expect(
+    clippy::inline_always,
+    reason = "measured on CoreMark under callgrind: inline, the access saves a call and its arguments, 24 % of the window"
+)]
+#[inline(always)]
+fn reach(
+    soc: &mut Soc,
+    direction: Direction,
+    (piece, value): (Piece, u32),
+    at: Instant,
+    changed: &mut u8,
+) -> Result<u32, BusFault> {
+    match direction {
+        Direction::Read => soc.read_piece(piece, at),
+        Direction::Write => noting_change(soc, changed, |soc| soc.write_piece(piece, value, at)),
     }
 }
 
-/// The access the generated code calls for every load and store: `address` with the access word `word` taken through
-/// the core's alignment, `I::align`, and the chip, at the access's instant, which the budget `budget` of the code's
-/// register gives; a store's `value` written. Where the chip's key changed in the access, a store changed translated
-/// code: the context's `changed` is set.
+/// The result of an access that failed with `fault`: the fault bit, the fault kept in the context.
+const fn failed(context: &mut Context, fault: Fault) -> u64 {
+    context.fault = fault;
+    SLOW_FAULT
+}
+
+/// The fault of an access at `addr` in `direction` whose one piece answers a bus fault.
+const fn bus(direction: Direction, addr: u32) -> Fault {
+    let access = match direction {
+        Direction::Read => AccessKind::Read,
+        Direction::Write => AccessKind::Write,
+    };
+    let kind = FaultKind::Bus;
+    Fault { kind, addr, access }
+}
+
+/// The bus fault of the one piece of the access of the form `FORM` at `address`, out of the path of one that succeeds.
+#[cold]
+#[inline(never)]
+fn bus_fault<const FORM: usize>(context: &mut Context, address: u32) -> u64 {
+    failed(context, bus(Form::<FORM>::FORM.direction(), address))
+}
+
+/// The access of `pieces` in `direction`, as [`reach`]'s of one.
+fn reach_pieces(
+    soc: &mut Soc,
+    direction: Direction,
+    (pieces, value): (Pieces, u32),
+    at: Instant,
+    changed: &mut u8,
+) -> Result<u32, Fault> {
+    match direction {
+        Direction::Read => soc.read(pieces, at),
+        Direction::Write => noting_change(soc, changed, |soc| soc.write(pieces, value, at)),
+    }
+}
+
+/// The access of `pieces`, of the form `FORM`, out of the path of one piece: the pieces the core's alignment gave, taken
+/// as they are.
+#[cold]
+#[inline(never)]
+fn split<const FORM: usize>(
+    context: &mut Context,
+    soc: &mut Soc,
+    pieces: Pieces,
+    value: u32,
+    at: Instant,
+) -> u64 {
+    let direction = Form::<FORM>::FORM.direction();
+    let done = reach_pieces(soc, direction, (pieces, value), at, &mut context.changed);
+    match done {
+        Ok(value) => u64::from(value),
+        Err(fault) => failed(context, fault),
+    }
+}
+
+/// The access of the form `FORM` that the generated code calls for every load and store of it: `address` taken through
+/// the core's alignment, `I::align`, and the chip, at the access's instant, which the access word `word` and the budget
+/// `budget` of the code's register give; a store's `value` written. Where the chip's key changed in the access, a store
+/// changed translated code: the context's `changed` is set.
 ///
 /// # Safety
 /// `context` points to the context the generated code was entered with, which nothing else refers to during the
 /// call; and its `space` to the chip of the core being run, which the run borrows mutably.
-unsafe extern "C" fn helper<I: Translate>(
+unsafe extern "C" fn helper<I: Translate, const FORM: usize>(
     context: *mut Context,
     address: u32,
     word: u32,
@@ -478,18 +525,40 @@ unsafe extern "C" fn helper<I: Translate>(
     context.budget = budget;
     // SAFETY: the caller's contract: the chip is the core's, which nothing else refers to during the call.
     let soc = unsafe { &mut *context.space };
-    let (width, align, constant) = access(word);
-    let at = instant(context, constant);
-    let pieces = I::align(address, width, align);
-    let done = reach(soc, pieces, (word, value), at, &mut context.changed);
-    result(context, done)
+    let form = Form::<FORM>::FORM;
+    let at = instant(context, word);
+    let piece = match I::align(address, form.width(), form.align()) {
+        Parts::One(piece) => piece,
+        Parts::Split(pieces) => return split::<FORM>(context, soc, pieces, value, at),
+    };
+    let access = (piece, value);
+    let done = reach(soc, form.direction(), access, at, &mut context.changed);
+    match done {
+        Ok(value) => u64::from(value),
+        Err(_) => bus_fault::<FORM>(context, address),
+    }
 }
 
-/// The host address of [`helper`] for the ISA `I`, its provenance exposed: the generated code calls it with the context
-/// it is entered with.
-pub(crate) fn helper_address<I: Translate>() -> usize {
-    let helper: unsafe extern "C" fn(*mut Context, u32, u32, u32, i64) -> u64 = helper::<I>;
+/// The host address of `helper`, its provenance exposed: the generated code calls it with the context it is entered
+/// with.
+fn address(helper: unsafe extern "C" fn(*mut Context, u32, u32, u32, i64) -> u64) -> usize {
     (helper as *const ()).expose_provenance()
+}
+
+/// The host addresses of [`helper`] for the ISA `I`, one per form.
+pub(crate) fn helpers<I: Translate>() -> AccessTable {
+    AccessTable::new([
+        address(helper::<I, 0>),
+        address(helper::<I, 1>),
+        address(helper::<I, 2>),
+        address(helper::<I, 3>),
+        address(helper::<I, 4>),
+        address(helper::<I, 5>),
+        address(helper::<I, 6>),
+        address(helper::<I, 7>),
+        address(helper::<I, 8>),
+        address(helper::<I, 9>),
+    ])
 }
 
 #[cfg(test)]
@@ -559,16 +628,6 @@ mod tests {
         assert!(refused(|m| drop(m.code(usize::MAX).to_vec())));
     }
 
-    #[test]
-    fn an_access_word_names_its_width_and_alignment() {
-        assert_eq!(access(1), (Width::W8, Align::Any, 0));
-        assert_eq!(access(2 | 1 << 8), (Width::W16, Align::Natural, 0));
-        assert_eq!(
-            access(4 | 0x7F_FFFF << 9),
-            (Width::W32, Align::Any, 0x7F_FFFF)
-        );
-    }
-
     /// The instant of an access: the edge of the entry's cycle plus the budget at entry less the budget less the
     /// constant, 100 - 40 - 10 = 50 cycles after cycle 7 at 160 MHz; past the instants' range, the last instant.
     #[test]
@@ -603,18 +662,6 @@ mod tests {
         ] {
             let start = format!("the code stack's {name}: ");
             assert!(error.to_string().starts_with(&start), "{error}");
-        }
-    }
-
-    /// Bit 7, a write, leaves the width, the alignment, and the constant.
-    #[test]
-    fn an_access_word_s_write_bit_is_no_part_of_its_width() {
-        for (bytes, width) in [(1, Width::W8), (2, Width::W16), (4, Width::W32)] {
-            assert_eq!(access(bytes | WRITE), (width, Align::Any, 0));
-            assert_eq!(
-                access(bytes | WRITE | 1 << 8 | 5 << 9),
-                (width, Align::Natural, 5)
-            );
         }
     }
 }

@@ -320,6 +320,7 @@ dependencies = [
  "sim-engine",
  "sim-isa-armv8m",
  "sim-model-cortex-m",
+ "sim-test-support",
 ]
 
 [[package]]

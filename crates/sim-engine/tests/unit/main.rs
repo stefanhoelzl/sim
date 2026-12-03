@@ -25,6 +25,7 @@ mod allocations;
 mod code;
 mod conditions;
 mod edges;
+mod forms;
 mod helper;
 mod instants;
 mod maps;
@@ -208,6 +209,16 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         assert_eq!(lengths.map(|n| n % 2), [0, 0, 0], "{label}");
     }
 }
+
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(
+    each_access_takes_its_window_s_route_of_the_general_chip = DESCRIPTIONS[0].1,
+    each_access_takes_its_window_s_route_with_a_third_ram = DESCRIPTIONS[1].1,
+    each_access_takes_its_window_s_route_of_a_small_chip = DESCRIPTIONS[2].1,
+    each_access_takes_its_window_s_route_of_a_small_chip_of_more_ram = DESCRIPTIONS[3].1,
+    each_access_takes_its_window_s_route_of_a_long_program_s_chip = DESCRIPTIONS[4].1,
+    each_access_takes_its_window_s_route_of_a_long_program_s_chip_of_more_ram = DESCRIPTIONS[5].1,
+);
 
 /// The word at `addr` of the RAM or the third RAM at `extra`, read from the memory's bytes: no access, no time.
 fn word(soc: &Soc, extra: u32, addr: u32) -> u32 {

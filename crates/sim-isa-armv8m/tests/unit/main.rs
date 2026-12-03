@@ -160,6 +160,9 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
+
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the
 /// stack pointer at `STACK`; halting debug enabled, so that the BKPT that ends a test halts [DDI0553 rB.z §B13.4.4
 /// p.334].

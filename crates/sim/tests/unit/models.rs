@@ -84,6 +84,77 @@ fn ram_writes_the_low_bytes_of_each_width_little_endian() {
     );
 }
 
+/// Every width at its first and its last offset of 8 bytes: the value's low bytes, little-endian, and no other byte.
+#[test]
+fn ram_writes_each_width_at_its_first_and_last_offset() {
+    for (offset, width, expected) in [
+        (0, Width::W8, [0xD4, 0, 0, 0, 0, 0, 0, 0]),
+        (7, Width::W8, [0, 0, 0, 0, 0, 0, 0, 0xD4]),
+        (0, Width::W16, [0xD4, 0xC3, 0, 0, 0, 0, 0, 0]),
+        (6, Width::W16, [0, 0, 0, 0, 0, 0, 0xD4, 0xC3]),
+        (0, Width::W32, [0xD4, 0xC3, 0xB2, 0xA1, 0, 0, 0, 0]),
+        (4, Width::W32, [0, 0, 0, 0, 0xD4, 0xC3, 0xB2, 0xA1]),
+    ] {
+        let mut ram = Ram::new(vec![0; 8]);
+        let written = ram.write(access(offset, width), 0xA1B2_C3D4);
+        assert_eq!(written, Ok(WriteResponse::new()), "{offset} {width:?}");
+        assert_eq!(ram.bytes(), expected, "{offset} {width:?}");
+    }
+}
+
+/// The offsets of each width in 6 bytes, which end inside a word, around its last one, and whether the bytes hold it.
+const ENDS: [(u32, Width, bool); 8] = [
+    (5, Width::W8, true),
+    (6, Width::W8, false),
+    (4, Width::W16, true),
+    (5, Width::W16, false),
+    (6, Width::W16, false),
+    (2, Width::W32, true),
+    (3, Width::W32, false),
+    (4, Width::W32, false),
+];
+
+/// Past the RAM's bytes every answer is a bus fault, and no byte changes.
+#[test]
+fn ram_ends_at_its_last_byte() {
+    for (offset, width, held) in ENDS {
+        let mut ram = Ram::new(BYTES[..6].to_vec());
+        let at = access(offset, width);
+        let answers = [
+            ram.read(at).is_ok(),
+            ram.peek(offset, width).is_ok(),
+            ram.write(at, 0).is_ok(),
+        ];
+        assert_eq!(answers, [held; 3], "{offset} {width:?}");
+        assert_eq!(ram.bytes() == &BYTES[..6], !held, "{offset} {width:?}");
+    }
+}
+
+/// Past the flash's bytes every answer is a bus fault.
+#[test]
+fn flash_ends_at_its_last_byte() {
+    for (offset, width, held) in ENDS {
+        let mut flash = Flash::new(BYTES[..6].to_vec());
+        let at = access(offset, width);
+        let answers = [
+            flash.read(at).is_ok(),
+            flash.peek(offset, width).is_ok(),
+            flash.write(at, 0).is_ok(),
+        ];
+        assert_eq!(answers, [held; 3], "{offset} {width:?}");
+    }
+}
+
+/// No bytes answer no access.
+#[test]
+fn a_ram_of_no_bytes_answers_none() {
+    for width in [Width::W8, Width::W16, Width::W32] {
+        let mut ram = Ram::new(Vec::new());
+        assert_eq!(ram.read(access(0, width)), Err(BusFault::new()));
+        assert_eq!(ram.write(access(0, width), 0), Err(BusFault::new()));
+    }
+}
+
 /// A generic model of read-only memory: a write answers and leaves the bytes; what loads them is `bytes_mut`.
 #[test]
 fn a_write_to_flash_answers_and_keeps_its_bytes() {
@@ -269,6 +340,14 @@ fn the_test_socs_descriptions_are_sorted_and_their_ends_even() {
         ..BOARD[1]
     }]));
 }
+
+// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(
+    each_access_takes_its_route_on_the_board = BOARD,
+    each_access_takes_its_route_to_the_top = TOP,
+    each_access_takes_its_route_to_the_top_flash = TOP_FLASH,
+    each_access_takes_its_route_to_the_long_window = LONG_WINDOW,
+);
 
 /// The route: the first and the last byte of each window.
 #[test]

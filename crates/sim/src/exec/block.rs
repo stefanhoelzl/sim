@@ -29,7 +29,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssemble
 
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
-use crate::memory::{Align, Fault, Pieces, Soc, Width};
+use crate::memory::{Align, Fault, Parts, Soc, Width};
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -177,9 +177,10 @@ pub unsafe trait Translate {
     /// Sets the pc of `state`: the engine's, after each exit.
     fn set_pc(state: &mut Self::State, pc: u32);
 
-    /// The core's alignment of a data access of `width` at `addr` that an instruction asks `align` of: the pieces the
-    /// bus takes, and the core's fault at which the access stops, if any. The engine's access calls it.
-    fn align(addr: u32, width: Width, align: Align) -> Pieces;
+    /// The core's alignment of a data access of `width` at `addr` that an instruction asks `align` of: the one piece the
+    /// core makes it, or the pieces it splits it into and the core's fault at which it stops, if any. The engine's
+    /// access calls it.
+    fn align(addr: u32, width: Width, align: Align) -> Parts;
 
     /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from `soc` by
     /// [`Soc::fetch`], which marks them.
@@ -300,8 +301,8 @@ pub struct FaultExit {
 
 /// Cycles of a block: at most 2^23 - 1; more saturate there.
 ///
-/// An access carries the block's cycles after an instruction's start in the 23 bits 31:9 of its access word,
-/// and the code takes them off the budget and gives them back by a sign-extended 32-bit immediate.
+/// An access carries the block's cycles after an instruction's start as its access word, and the code takes them off
+/// the budget and gives them back by a sign-extended 32-bit immediate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlockCycles(u32);
 
@@ -429,9 +430,9 @@ pub struct Layout {
     pub table_mask: u32,
     /// The address of the exit stub.
     pub exit: usize,
-    /// The address of the engine's access, `extern "C" fn(context, address, access word, value, budget) -> u64`: every
-    /// load and store of the code.
-    pub access: usize,
+    /// The addresses of the engine's access of each form, `extern "C" fn(context, address, access word, value, budget) ->
+    /// u64`: every load and store of the code.
+    pub access: AccessTable,
     /// The offset of the `u8` the access sets where a store changed translated code.
     pub changed: i32,
     /// The offset of the `u32` boundary's word an exit after such a store leaves.
@@ -478,21 +479,117 @@ impl<I: Iterator<Item = u8>> ExactSizeIterator for Bytes<I> {}
 pub const SLOW_FAULT: u64 = 1 << 32;
 
 /// Whether an access reads or writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Direction {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Direction {
+    /// A load.
     Read,
+    /// A store.
     Write,
 }
 
-/// The word of an access: the width's bytes in bits 6:0, bit 7 for a write, bit 8 for natural alignment, and in bits
-/// 31:9 `constant`, the block's max less its cycles before the instruction, at most [`BlockCycles::MAX`]: the access's
-/// cycles since the run's entry are the budget at the entry, less the budget, less the constant.
-#[must_use]
-const fn access_word(width: Width, direction: Direction, align: Align, constant: u32) -> u32 {
-    width.bytes()
-        | (matches!(direction, Direction::Write) as u32) << 7
-        | (matches!(align, Align::Natural) as u32) << 8
-        | constant << 9
+/// The form of an access: its width, its direction, and the alignment it asks of the core, which the call site and the
+/// engine's access of that form share.
+///
+/// ```
+/// use sim::memory::{Align, Width};
+/// use sim::{AccessForm, Direction};
+///
+/// let form = AccessForm::new(Width::W16, Direction::Write, Align::Natural);
+/// assert_eq!((form.width(), form.direction(), form.align()), (Width::W16, Direction::Write, Align::Natural));
+/// // A byte is always aligned.
+/// let byte = |align| AccessForm::new(Width::W8, Direction::Read, align);
+/// assert_eq!(byte(Align::Natural), byte(Align::Any));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AccessForm {
+    width: Width,
+    direction: Direction,
+    align: Align,
+}
+
+impl AccessForm {
+    /// Every form, once, in the order of an [`AccessTable`].
+    pub const ALL: [Self; 10] = [
+        Self::new(Width::W8, Direction::Read, Align::Any),
+        Self::new(Width::W8, Direction::Write, Align::Any),
+        Self::new(Width::W16, Direction::Read, Align::Any),
+        Self::new(Width::W16, Direction::Read, Align::Natural),
+        Self::new(Width::W16, Direction::Write, Align::Any),
+        Self::new(Width::W16, Direction::Write, Align::Natural),
+        Self::new(Width::W32, Direction::Read, Align::Any),
+        Self::new(Width::W32, Direction::Read, Align::Natural),
+        Self::new(Width::W32, Direction::Write, Align::Any),
+        Self::new(Width::W32, Direction::Write, Align::Natural),
+    ];
+
+    /// The form of an access of `width` that `direction` says, and that asks `align` of the core; a byte's is
+    /// [`Align::Any`], the one alignment it has.
+    #[must_use]
+    pub const fn new(width: Width, direction: Direction, align: Align) -> Self {
+        let align = match width {
+            Width::W8 => Align::Any,
+            Width::W16 | Width::W32 => align,
+        };
+        Self {
+            width,
+            direction,
+            align,
+        }
+    }
+
+    /// The width.
+    #[must_use]
+    pub const fn width(self) -> Width {
+        self.width
+    }
+
+    /// Whether it reads or writes.
+    #[must_use]
+    pub const fn direction(self) -> Direction {
+        self.direction
+    }
+
+    /// What it asks of the core's alignment.
+    #[must_use]
+    pub const fn align(self) -> Align {
+        self.align
+    }
+
+    /// Its place in [`AccessForm::ALL`].
+    const fn index(self) -> usize {
+        let write = matches!(self.direction, Direction::Write) as usize;
+        let natural = matches!(self.align, Align::Natural) as usize;
+        match self.width {
+            Width::W8 => write,
+            Width::W16 => 2 + 2 * write + natural,
+            Width::W32 => 6 + 2 * write + natural,
+        }
+    }
+}
+
+/// The address of the engine's access of each form.
+///
+/// ```
+/// use sim::{AccessForm, AccessTable};
+///
+/// let table = AccessTable::new([0, 10, 20, 30, 40, 50, 60, 70, 80, 90]);
+/// assert_eq!(table.address(AccessForm::ALL[3]), 30);
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccessTable([usize; 10]);
+
+impl AccessTable {
+    /// The table of `addresses`, one per form of [`AccessForm::ALL`], in its order.
+    #[must_use]
+    pub const fn new(addresses: [usize; 10]) -> Self {
+        Self(addresses)
+    }
+
+    /// The address of the access of `form`.
+    #[must_use]
+    pub const fn address(&self, form: AccessForm) -> usize {
+        self.0[form.index()]
+    }
 }
 
 /// The code of a path to the exit the block writes after its hot code.
@@ -857,23 +954,23 @@ impl BlockOut {
     /// A load of `width` from the address in eax into eax, zero-extended, through the core's alignment and the chip;
     /// a fault stops the run at `fault`. Clobbers rcx, rdx, and the host flags; keeps the map.
     pub fn read(&mut self, width: Width, align: Align, fault: FaultExit) {
-        self.call(width, Direction::Read, align, fault);
+        self.call(AccessForm::new(width, Direction::Read, align), fault);
     }
 
     /// A store of the low `width` bytes of edx at the address in eax, through the core's alignment and the chip; a
     /// fault stops the run at `fault`. Clobbers rax, rcx, rdx, and the host flags; keeps the map.
     pub fn write(&mut self, width: Width, align: Align, fault: FaultExit) {
         x64!(self.asm ; mov ecx, edx);
-        self.call(width, Direction::Write, align, fault);
+        self.call(AccessForm::new(width, Direction::Write, align), fault);
     }
 
-    /// The call of the engine's access with the address in eax and the access word of `width`, `direction`, `align`,
-    /// and the constant of `fault`'s instruction, a store's value in ecx, the budget in r8, and the context's base in
-    /// rdi, the stack pointer plus the depth and the call's pushes: the map's registers a call doesn't keep saved around
-    /// it, the stack aligned to 16.
-    fn call(&mut self, width: Width, direction: Direction, align: Align, fault: FaultExit) {
-        let constant = self.less_than_max(fault.cycles);
-        let access = access_word(width, direction, align, constant);
+    /// The call of the engine's access of `form` with the address in eax, a store's value in ecx, the budget in r8, the
+    /// context's base in rdi, the stack pointer plus the depth and the call's pushes, and the access word: the block's
+    /// max less its cycles before `fault`'s instruction, so that the access's cycles since the run's entry are the budget
+    /// at the entry, less the budget, less the word. The map's registers a call doesn't keep are saved around it, the
+    /// stack aligned to 16.
+    fn call(&mut self, form: AccessForm, fault: FaultExit) {
+        let word = self.less_than_max(fault.cycles);
         let saved = self.layout.saved.len();
         for r in &self.layout.saved {
             x64!(self.asm ; push Rq(r.host().id()));
@@ -885,7 +982,7 @@ impl BlockOut {
         }
         x64!(self.asm
             ; mov esi, eax
-            ; mov edx, DWORD access.cast_signed()
+            ; mov edx, DWORD word.cast_signed()
         );
         let pushed = self.depth.0 + 8 * Self::count(saved) + pad;
         match (pushed, i8::try_from(pushed)) {
@@ -893,7 +990,8 @@ impl BlockOut {
             (_, Ok(short)) => x64!(self.asm ; lea rdi, [BYTE rsp + short]),
             (at, Err(_)) => x64!(self.asm ; lea rdi, [rsp + at]),
         }
-        let (function, budget) = (self.layout.access as u64, Self::BUDGET.id());
+        let function = self.layout.access.address(form) as u64;
+        let budget = Self::BUDGET.id();
         x64!(self.asm
             ; mov r8, Rq(budget)
             ; mov rax, QWORD function.cast_signed()
@@ -1049,7 +1147,9 @@ mod tests {
             table: 64,
             table_mask: 0xFF,
             exit: 0x8000,
-            access: 0x9000,
+            access: AccessTable::new([
+                0x9000, 0x9100, 0x9200, 0x9300, 0x9400, 0x9500, 0x9600, 0x9700, 0x9800, 0x9900,
+            ]),
             changed: 24,
             word: 28,
             saved: vec![map(HostReg::Rsi)],
@@ -1522,33 +1622,74 @@ mod tests {
         assert_eq!(write(&mut BlockOut::new(layout())), reused);
     }
 
-    /// The access word: the width's bytes in bits 6:0, a write in bit 7, natural alignment in bit 8, the constant in
-    /// bits 31:9.
-    #[test]
-    fn an_access_word_holds_its_width_direction_alignment_and_constant() {
-        let most = BlockCycles::MAX.get();
-        for (width, bytes) in [(Width::W8, 1), (Width::W16, 2), (Width::W32, 4)] {
-            assert_eq!(access_word(width, Direction::Read, Align::Any, 0), bytes);
-            let word = access_word(width, Direction::Write, Align::Natural, most);
-            assert_eq!(word, bytes | 1 << 7 | 1 << 8 | most << 9, "{width:?}");
-        }
-    }
-
     /// A read and a write each call the access with their word in edx, `mov edx, imm32` (ba); a write moves its value
     /// from edx into ecx first, `mov ecx, edx` (89 d1). Without a begun block the constant is the most cycles.
     #[test]
     fn a_read_and_a_write_pass_their_access_word() {
         let fault = FaultExit { pc: 0, cycles: 0 };
-        let constant = BlockCycles::MAX.get() << 9;
-        for (width, bytes) in [(Width::W8, 1), (Width::W16, 2), (Width::W32, 4)] {
+        let constant = BlockCycles::MAX.get();
+        for width in [Width::W8, Width::W16, Width::W32] {
             let mut out = BlockOut::new(layout());
             out.read(width, Align::Natural, fault);
             out.write(width, Align::Any, fault);
             let code: Vec<u8> = out.finish().unwrap().collect();
-            let word = |bits: u32| [&[0xBA][..], &(bits | constant).to_le_bytes()].concat();
-            assert_eq!(count(&code, &word(bytes | 1 << 8)), 1, "{code:02x?}");
-            assert_eq!(count(&code, &word(bytes | 1 << 7)), 1, "{code:02x?}");
+            let word = [&[0xBA][..], &constant.to_le_bytes()].concat();
+            assert_eq!(count(&code, &word), 2, "{code:02x?}");
             assert_eq!(count(&code, &[0x89, 0xD1]), 1, "{code:02x?}");
+        }
+    }
+
+    const WIDTHS: [Width; 3] = [Width::W8, Width::W16, Width::W32];
+    const DIRECTIONS: [Direction; 2] = [Direction::Read, Direction::Write];
+    const ALIGNS: [Align; 2] = [Align::Any, Align::Natural];
+
+    /// `ALL` holds each form once, at its place in a table.
+    #[test]
+    fn each_form_is_once_in_all_at_its_place() {
+        let table = AccessTable::new(core::array::from_fn(|k| k));
+        for (k, form) in AccessForm::ALL.into_iter().enumerate() {
+            assert_eq!(table.address(form), k);
+            let same = AccessForm::ALL.iter().filter(|&&f| f == form).count();
+            assert_eq!(same, 1, "{form:?}");
+        }
+    }
+
+    /// Every width, direction, and alignment is a form of `ALL`; a byte's two alignments are one form.
+    #[test]
+    fn each_access_has_a_form_and_a_byte_one_alignment() {
+        for (width, direction) in WIDTHS.into_iter().flat_map(|w| DIRECTIONS.map(|d| (w, d))) {
+            let [any, natural] = ALIGNS.map(|align| AccessForm::new(width, direction, align));
+            assert!(AccessForm::ALL.contains(&any) && AccessForm::ALL.contains(&natural));
+            assert_eq!(any == natural, width == Width::W8, "{width:?}");
+            assert_eq!((any.width(), any.direction()), (width, direction));
+            assert_eq!((natural.width(), natural.direction()), (width, direction));
+            assert_eq!(any.align(), Align::Any);
+        }
+        let natural = AccessForm::new(Width::W16, Direction::Read, Align::Natural);
+        assert_eq!(natural.align(), Align::Natural);
+    }
+
+    /// The call site of each form loads that form's address into rax, `mov rax, imm64` (48 b8), the others' not, and
+    /// its word into edx, `mov edx, imm32` (ba), the constant alone: the most cycles less the 3 before the instruction,
+    /// without a begun block.
+    #[test]
+    fn each_form_s_call_site_loads_its_address_and_the_constant() {
+        let word = [&[0xBA][..], &(BlockCycles::MAX.get() - 3).to_le_bytes()].concat();
+        let fault = FaultExit { pc: 0, cycles: 3 };
+        for form in AccessForm::ALL {
+            let mut out = BlockOut::new(layout());
+            match form.direction() {
+                Direction::Read => out.read(form.width(), form.align(), fault),
+                Direction::Write => out.write(form.width(), form.align(), fault),
+            }
+            let code: Vec<u8> = out.finish().unwrap().collect();
+            assert_eq!(count(&code, &word), 1, "{form:?} {code:02x?}");
+            for other in AccessForm::ALL {
+                let address = layout().access.address(other) as u64;
+                let load = [&[0x48, 0xB8][..], &address.to_le_bytes()].concat();
+                let loads = usize::from(other == form);
+                assert_eq!(count(&code, &load), loads, "{form:?} {other:?}");
+            }
         }
     }
 }

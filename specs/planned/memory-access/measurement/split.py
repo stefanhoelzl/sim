@@ -1,42 +1,56 @@
-"""The split of feature 7 (specs/planned/memory-access/measurement.md, "The split"): the host instructions of every
-access of one benchmark's window, in the parts of the path, from the product's own callgrind run.
+"""The split of features 7 and 8 (specs/planned/memory-access/measurement.md, "The split"; slow-path.md, "The split"):
+the host instructions of every access of one benchmark's window, in the parts of the path, from the product's own
+callgrind run.
 
-  uv run --no-project python -I split.py RUN RUNNER [--root ROOT]
+  uv run --no-project python -I split.py RUN RUNNER
 
 RUN holds `callgrind.out` and `map` of the runner RUNNER (`profile` or `bench-machine-profile`, built with
 CARGO_PROFILE_RELEASE_DEBUG=line-tables-only) under counts.py's callgrind command; the result is RUN/split.json.
 
 Generated code: each call site from its first flag store to its `jc`, and the code test after a store instruction and
-the stage, matched by mnemonic and operand. Rust: every instruction under `helper`'s call tree, mapped through its inline
+the stage, matched by mnemonic and operand. Rust: every instruction under the call tree of `helper`'s instances, mapped through its inline
 chain (addr2line -i) to the innermost frame inside a part's range; the target's function is every function called
-through the description's function pointer, and what it calls. An instruction no range holds is unattributed."""
+through the description's function pointer, and what it calls. An instruction no range holds is unattributed; a run with
+more than 5 % of its access cost so ends with an error, since the ranges are stale."""
 import argparse, collections, json, pathlib, re, subprocess, sys
 
 PARTS = ("saves", "call", "flags", "instant", "alignment", "lookup", "target", "code", "stage")
 GAP = b"\x90" * 16
 IMAGE = 0x10000000
 TIMEOUT = 600
+MOST_UNATTRIBUTED = 5  # percent of the access cost (measurement.md, the spike's bound)
 FLAG_FIELDS = ("n", "z", "c", "v", "itstate")
 FLASH = 0x0800_0000  # the CPU-only machine's flash base, which today's cold path checks second
 # The Rust parts at the tip's lines: (part, file, first line, last line). Within one frame the narrowest range wins.
 RANGES = [
-    ("call", "crates/sim-engine/src/native.rs", 377, 393),  # helper
-    ("call", "crates/sim-engine/src/native.rs", 307, 319),  # access
-    ("call", "crates/sim-engine/src/native.rs", 359, 368),  # result
-    ("call", "crates/sim-engine/src/native.rs", 348, 349),  # reach's branch on the direction
-    ("instant", "crates/sim-engine/src/native.rs", 323, 333),
-    ("alignment", "crates/sim-isa-armv8m/src/translate/mod.rs", 561, 563),  # Armv8m::align
-    ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 26, 33),  # align
-    ("alignment", "crates/sim/src/memory.rs", 611, 660),  # Pieces::split, until, pieces
-    ("alignment", "crates/sim/src/memory.rs", 891, 937),  # Soc::read and ::write, their loops over the pieces
-    ("lookup", "crates/sim/src/memory.rs", 956, 964),  # Soc::route
-    ("lookup", "crates/sim/src/memory.rs", 531, 542),  # Described's read and write, the function pointer's call
-    ("code", "crates/sim-engine/src/native.rs", 351, 355),  # reach's key compare
-    ("code", "crates/sim/src/memory.rs", 926, 926),  # the marks' test
-    ("code", "crates/sim/src/memory.rs", 940, 954),  # write_marked
+    ("call", "crates/sim-engine/src/native.rs", 516, 540),  # helper, with the budget's store
+    ("call", "crates/sim-engine/src/native.rs", 493, 506),  # split, the cold path of the pieces
+    ("call", "crates/sim-engine/src/native.rs", 471, 473),  # bus_fault, cold
+    ("call", "crates/sim-engine/src/native.rs", 453, 456),  # failed
+    ("call", "crates/sim-engine/src/native.rs", 439, 450),  # reach
+    ("call", "crates/sim-engine/src/native.rs", 476, 487),  # reach_pieces
+    ("instant", "crates/sim-engine/src/native.rs", 395, 404),
+    ("alignment", "crates/sim-isa-armv8m/src/translate/mod.rs", 630, 632),  # Armv8m::align
+    ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 27, 32),  # align
+    ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 37, 42),  # its cold arms
+    ("alignment", "crates/sim/src/memory.rs", 761, 808),  # Pieces::split, until, pieces
+    ("alignment", "crates/sim/src/memory.rs", 666, 693),  # Piece::new, widest
+    ("alignment", "crates/sim/src/memory.rs", 1027, 1041),  # Soc::read
+    ("alignment", "crates/sim/src/memory.rs", 1063, 1075),  # Soc::write
+    ("lookup", "crates/sim/src/memory.rs", 1049, 1055),  # Soc::read_piece
+    ("lookup", "crates/sim/src/memory.rs", 1087, 1098),  # Soc::write_piece
+    ("lookup", "crates/sim/src/memory.rs", 1121, 1130),  # Soc::route
+    ("lookup", "crates/sim/src/memory.rs", 1134, 1138),  # Soc::bisect
+    ("lookup", "crates/sim/src/memory.rs", 512, 525),  # Window::offset
+    ("lookup", "crates/sim/src/memory.rs", 542, 576),  # Slot::region
+    ("lookup", "crates/sim/src/memory.rs", 615, 628),  # Described's read and write, the function pointer's call
+    ("code", "crates/sim-engine/src/native.rs", 419, 430),  # the key compare
+    ("code", "crates/sim/src/memory.rs", 1092, 1092),  # the marks' test
+    ("code", "crates/sim/src/memory.rs", 1104, 1117),  # write_marked
 ]
-POINTER_CALL = ("crates/sim/src/memory.rs", (532, 541))  # Described's calls of the target's functions
-HELPER = "sim_engine::native::helper::<"
+POINTER_CALL = ("crates/sim/src/memory.rs", (616, 625))  # Described's calls of the target's functions
+HELPER = "sim_engine::native::helper::<"  # an instance per form of an access
+PAGE = 0x1000
 
 
 def run(cmd, stdin=None):
@@ -136,8 +150,15 @@ def disassemble(blocks, work):
     return out
 
 
-def generated_parts(code, count, fields, helper):
-    """({part: instructions}, call sites [(address of call rax, executions)]) of the generated code CODE."""
+def called(text):
+    """The address TEXT, `movabs rax,ADDRESS`, loads, or None."""
+    m = re.match(r"movabs rax,(0x[0-9a-f]+)$", text)
+    return int(m[1], 16) if m else None
+
+
+def generated_parts(code, count, fields, helpers):
+    """({part: instructions}, call sites [(address of call rax, executions)]) of the generated code CODE, whose calls
+    are of the addresses HELPERS."""
     flag_at = {fields[f] for f in FLAG_FIELDS}
     flag_store = re.compile(r"(set\w+|mov) (?:BYTE|DWORD) PTR \[r14\+0x([0-9a-f]+)\],")
     part = {}
@@ -150,12 +171,12 @@ def generated_parts(code, count, fields, helper):
     for k, (address, text) in enumerate(code):
         if text != "call rax":
             continue
-        if code[k - 1][1] != f"movabs rax,{helper:#x}":
+        if called(code[k - 1][1]) not in helpers:
             sys.exit(f"split: a call rax at {address:#x} calls no helper: {code[k - 1][1]}")
         sites.append((address, count.get(address, 0)))
         part[address] = "call"
         j = k - 1
-        for want in ("movabs rax,", "mov rdi,r15", "mov edx,", "mov esi,eax"):
+        for want in ("movabs rax,", "mov r8,r15", ("mov rdi,rsp", "lea rdi,[rsp+"), "mov edx,", "mov esi,eax"):
             if not code[j][1].startswith(want):
                 sys.exit(f"split: the call site at {address:#x} has {code[j][1]}, not {want}")
             part[code[j][0]] = "call"
@@ -211,11 +232,11 @@ def generated_parts(code, count, fields, helper):
     for k, (address, text) in enumerate(code):
         if address in part:
             continue
-        if text.startswith("cmp BYTE PTR [r15+") and text.endswith(",0x0") and k + 1 < len(code) and \
+        if re.match(r"cmp BYTE PTR \[rsp(\+0x[0-9a-f]+)?\],0x0$", text) and k + 1 < len(code) and \
                 code[k + 1][1].startswith("jne "):
             part[address] = part[code[k + 1][0]] = "code"
         elif text in ("lea rsp,[rsp+0x40]", "lea rsp,[rsp-0x40]") or \
-                re.match(r"mov \w+,DWORD PTR \[rsp(\+0x[0-9a-f]+)?\]$", text):
+                re.match(r"mov \w+,DWORD PTR \[rsp(\+0x[0-3]?[0-9a-f])?\]$", text):
             part[address] = "stage"
     sums = dict.fromkeys(PARTS, 0)
     for address, name in part.items():
@@ -270,12 +291,23 @@ def today(code, count, fields):
 
 # Rust
 
-def symbol(runner, name):
-    for line in run(["nm", "-C", "--defined-only", "-S", str(runner)]).splitlines():
-        parts = line.split(None, 3)
-        if len(parts) == 4 and parts[3].startswith(name):
-            return int(parts[0], 16), int(parts[1], 16)
-    sys.exit(f"split: no symbol {name} in {runner}")
+def symbols(runner, name):
+    """[(address, size)] of the functions of RUNNER whose names start with NAME."""
+    found = [(int(parts[0], 16), int(parts[1], 16))
+             for line in run(["nm", "-C", "--defined-only", "-S", str(runner)]).splitlines()
+             if len(parts := line.split(None, 3)) == 4 and parts[3].startswith(name)]
+    if not found:
+        sys.exit(f"split: no symbol {name} in {runner}")
+    return found
+
+
+def load_base(code, starts):
+    """The address the runner is loaded at: the one from which every call site of CODE calls one of STARTS."""
+    calls = {called(code[k - 1][1]) for k, (_, text) in enumerate(code) if text == "call rax"}
+    bases = set.intersection(*({c - s for s in starts if c is not None and (c - s) % PAGE == 0} for c in calls))
+    if len(bases) != 1:
+        sys.exit(f"split: the calls of the generated code name {len(bases)} load addresses of the helpers")
+    return bases.pop()
 
 
 def chains(runner, addresses):
@@ -302,7 +334,7 @@ def in_range(file, line):
 
 
 def prologue(runner, start, size):
-    """The addresses of helper's pushes at its entry and its pops before each ret."""
+    """The addresses of the pushes of the helper at START at its entry and its pops before each ret."""
     text = run(["objdump", "-d", "-M", "intel", f"--start-address={start:#x}", f"--stop-address={start + size:#x}",
                 str(runner)])
     code = []
@@ -325,13 +357,14 @@ def prologue(runner, start, size):
 
 
 def rust_parts(own, edges, runner):
-    """({part: instructions}, unattributed, helper's inclusive cost, {target function: instructions}, the tree's fns)."""
-    helper = next(f for f in own if f[1] and HELPER in f[1])
-    inclusive = sum(cost for _, _, callee, cost in edges if callee == helper)
+    """({part: instructions}, unattributed, the helpers' inclusive cost, {target function: instructions}, the tree's
+    fns)."""
+    helpers = {f for f in own if f[1] and HELPER in f[1]}
+    inclusive = sum(cost for _, _, callee, cost in edges if callee in helpers)
     callees = collections.defaultdict(set)
     for caller, address, callee, _ in edges:
         callees[caller].add((address, callee))
-    tree, todo = {helper}, [helper]
+    tree, todo = set(helpers), list(helpers)
     while todo:
         for _, callee in callees[todo.pop()]:
             if callee not in tree:
@@ -359,15 +392,14 @@ def rust_parts(own, edges, runner):
     # A function the tree shares with callers outside it (memcpy, which the translator calls too) counts with the
     # share of its cost its calls from the tree have; only a leaf can be shared so.
     share = {}
-    for f in tree - {helper}:
+    for f in tree - helpers:
         inside = sum(cost for caller, _, callee, cost in edges if callee == f and caller in tree)
         outside = sum(cost for caller, _, callee, cost in edges if callee == f and caller not in tree)
         if outside:
             if callees[f]:
                 sys.exit(f"split: {f[1]} is called from outside helper's tree and calls others")
             share[f] = inside / (inside + outside)
-    start, size = symbol(runner, HELPER)
-    saves = prologue(runner, start, size)
+    saves = set().union(*(prologue(runner, start, size) for start, size in symbols(runner, HELPER)))
     sums, unattributed = dict.fromkeys(PARTS, 0), 0
     unexplained = collections.Counter()
     addresses = sorted({a for f in tree - targets for a in own[f]})
@@ -378,7 +410,7 @@ def rust_parts(own, edges, runner):
             if f in targets:
                 sums["target"] += n
                 continue
-            if f == helper and address in saves:
+            if f in helpers and address in saves:
                 sums["saves"] += n
                 continue
             part = next((p for file, line in chain_of.get(address, []) if (p := in_range(file, line))), None)
@@ -412,9 +444,9 @@ def main(argv):
         print(f"{a.run.name}: {result['checks']} accesses, {result['ram']} RAM, {result['flash']} flash, "
               f"{result['instructions'] / max(result['checks'], 1):.2f} instructions each")
         return
-    start, _ = symbol(a.runner, HELPER)
-    helper_at = int(next(t for _, t in code if t.startswith("movabs rax,")).split(",")[1], 16)
-    gen, sites = generated_parts(code, count, fields, helper_at)
+    starts = [start for start, _ in symbols(a.runner, HELPER)]
+    base = load_base(code, starts)
+    gen, sites = generated_parts(code, count, fields, {base + start for start in starts})
     rust, unattributed, inclusive, roots, tree, unexplained = rust_parts(own, edges, a.runner)
     accesses = sum(n for _, n in sites)
     parts = {p: gen[p] + rust[p] for p in PARTS}
@@ -425,12 +457,14 @@ def main(argv):
         "generated_parts": gen, "rust_parts": rust, "parts": parts, "unattributed": unattributed,
         "helper_inclusive": inclusive, "access_cost": access_cost,
         "outside": total - access_cost, "target_roots": roots, "tree": tree,
-        "unexplained": dict(unexplained.most_common(20)), "helper_base": helper_at - start,
+        "unexplained": dict(unexplained.most_common(20)), "helper_base": base,
     }
     (a.run / "split.json").write_text(json.dumps(result, indent=1) + "\n")
     share = 100 * unattributed / access_cost if access_cost else 0
     print(f"{a.run.name}: {accesses} accesses, {access_cost / max(accesses, 1):.1f} instructions each, "
           f"unattributed {share:.2f} %, helper's tree {sum(rust.values()) + unattributed} of {inclusive}")
+    if share > MOST_UNATTRIBUTED:
+        sys.exit(f"split: {share:.2f} % of the access cost is in no part: the ranges are stale")
 
 
 if __name__ == "__main__":
