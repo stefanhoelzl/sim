@@ -14,8 +14,8 @@ use core::num::NonZeroUsize;
 
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
-use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
-use sim::time::{Clock, CycleAt, Cycles1, Freq};
+use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width};
+use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::{Verdict, verdict};
@@ -260,6 +260,16 @@ fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
     ];
     let sizes: Vec<usize> = CHIP.iter().map(|t| t.size as usize).collect();
     assert_eq!(sizes, lengths);
+}
+
+/// A write to the code window changes nothing: the window is a flash.
+#[test]
+fn a_write_to_the_code_window_changes_nothing() {
+    let insn = Insn::from_word(0xBF00, false);
+    let mut soc = memory(layout::CODE, insn);
+    let pieces = Pieces::split(layout::CODE, Width::W8);
+    assert!(soc.write(pieces, 1, Instant::from_ps(0)).is_ok());
+    assert_eq!(soc, memory(layout::CODE, insn));
 }
 
 /// The code window, zero but for the instruction at the pc, and the data and stack windows, each word a function of its

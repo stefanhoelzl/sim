@@ -233,11 +233,7 @@ const fn offset(offset: usize) -> i32 {
 
 /// The offset of the context's first field, which the stubs reach with an 8-bit displacement: the budget, at 0
 /// (`the_offsets_are_the_fields`).
-const fn short_offset(offset: usize) -> i8 {
-    offset.to_le_bytes()[0].cast_signed()
-}
-
-pub(crate) const BUDGET: i8 = short_offset(offset_of!(Context, budget));
+pub(crate) const BUDGET: i8 = offset_of!(Context, budget).to_le_bytes()[0].cast_signed();
 pub(crate) const PC: i32 = offset(offset_of!(Context, pc));
 pub(crate) const REASON: i32 = offset(offset_of!(Context, reason));
 pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));

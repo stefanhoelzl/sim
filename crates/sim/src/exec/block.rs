@@ -1060,6 +1060,35 @@ mod tests {
         code.windows(needle.len()).filter(|w| *w == needle).count()
     }
 
+    /// The test for a change of code reads the byte at its offset past the depth: with 8 bits up to 127
+    /// (80 7C 24), with 32 past it (80 BC 24), where 8 would read another address.
+    #[test]
+    fn the_test_for_a_change_of_code_reads_its_byte_at_the_depth() {
+        let test = |changed: i32, staged: bool| {
+            let mut out = BlockOut::new(Layout {
+                changed,
+                ..layout()
+            });
+            out.begin(0x100, BlockCycles::new(10));
+            let stage = staged.then(|| out.stage());
+            out.changed(0x102, 1, 0);
+            if let Some(stage) = stage {
+                out.unstage(stage);
+            }
+            out.finish().unwrap().collect::<Vec<u8>>()
+        };
+        // A stage is 64 bytes deep.
+        for (changed, staged) in [(127, false), (63, true)] {
+            let code = test(changed, staged);
+            assert_eq!(count(&code, &[0x80, 0x7C, 0x24, 127, 0]), 1, "{code:02x?}");
+        }
+        for (changed, staged) in [(128, false), (64, true)] {
+            let code = test(changed, staged);
+            let long = [0x80, 0xBC, 0x24, 128, 0, 0, 0, 0];
+            assert_eq!(count(&code, &long), 1, "{code:02x?}");
+        }
+    }
+
     /// An indirect exit and a raise exit to a target outside eax move it there first, `mov eax, ecx` (89 c8); one
     /// in eax stays.
     #[test]
@@ -1290,14 +1319,13 @@ mod tests {
         x64(|a| x64!(a ; lea rsp, [BYTE rsp + bytes]))
     }
 
-    /// The context each access of `code` passes in rdi, in order, as its offset from the stack pointer: `mov rdi, rsp`
-    /// (48 89 E7) is 0, `lea rdi, [rsp + at]` (48 8D 7C 24 and 8 bits, or 48 8D BC 24 and 32) is `at`.
+    /// The context each access of `code` passes in rdi, in order, as its offset from the stack pointer: `at` of
+    /// `lea rdi, [rsp + at]` (48 8D 7C 24 and 8 bits, or 48 8D BC 24 and 32).
     fn contexts(code: &[u8]) -> Vec<i32> {
         let mut found = Vec::new();
         let mut at = 0;
         while at < code.len() {
             let (context, len) = match code[at..] {
-                [0x48, 0x89, 0xE7, ..] => (Some(0), 3),
                 [0x48, 0x8D, 0x7C, 0x24, short, ..] => (Some(i32::from(short.cast_signed())), 5),
                 [0x48, 0x8D, 0xBC, 0x24, a, b, c, d, ..] => {
                     (Some(i32::from_le_bytes([a, b, c, d])), 8)
