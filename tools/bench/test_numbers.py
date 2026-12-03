@@ -18,29 +18,35 @@ def numbers(**changed):
     base = {"generated": 1_000_000, "rust": 5_000}
     return {"tools": {t: f"{t} 1.0" for t in bench.TOOLS},
             "elfs": {b: f"{k:064x}" for k, b in enumerate(BENCHMARKS)},
-            "benchmarks": {b: {**base, **changed.get(b, {})} for b in BENCHMARKS}}
+            "benchmarks": {b: {**base, **changed.get(b.replace("-", "_"), {})} for b in BENCHMARKS}}
 
 
 class FileTest(unittest.TestCase):
     def test_what_is_written_reads_back(self):
         self.assertEqual(bench.parse(bench.text(numbers())), numbers())
 
+    def test_a_file_of_the_old_names_compares(self):
+        """A file written before the Embench kernels took the prefix embench- (common.RENAMED), as main's."""
+        old = bench.text(numbers(embench_crc32={"generated": 900_000})).replace('"embench-', '"')
+        self.assertIn('[benchmarks."crc32"]', old)
+        self.assertEqual(bench.comparable(lambda: old, numbers()), numbers(embench_crc32={"generated": 900_000}))
+
     def test_an_unknown_format_or_a_missing_key_is_unusable(self):
         good = bench.text(numbers())
         for bad in (good.replace("format = 2", "format = 1"), good.replace("format = 2\n", ""), "not toml [",
                     good.replace("valgrind = ", "other = "),
-                    good.replace('"crc32" = ', '"other" = '), good.replace('[benchmarks."crc32"]', '[benchmarks."x"]'),
+                    good.replace('"embench-crc32" = ', '"other" = '), good.replace('[benchmarks."embench-crc32"]', '[benchmarks."x"]'),
                     good.replace("rust = 5000", "other = 1", 1)):
             with self.subTest(bad[:30]), self.assertRaises(bench.NotUsable):
                 bench.parse(bad)
 
     def test_a_count_of_zero_is_unusable(self):
         with self.assertRaises(bench.NotUsable):
-            bench.parse(bench.text(numbers(crc32={"generated": 0})))
-        bench.parse(bench.text(numbers(crc32={"rust": 0})))
+            bench.parse(bench.text(numbers(embench_crc32={"generated": 0})))
+        bench.parse(bench.text(numbers(embench_crc32={"rust": 0})))
 
     def test_another_tool_cpu_or_elf_is_not_comparable(self):
-        for part, name in (*(("tools", t) for t in bench.TOOLS), ("elfs", "ud")):
+        for part, name in (*(("tools", t) for t in bench.TOOLS), ("elfs", "embench-ud")):
             other = copy.deepcopy(numbers())
             other[part][name] = "another"
             with self.subTest(name):
@@ -109,7 +115,7 @@ class RefTest(unittest.TestCase):
         (self.root / "bench").mkdir(parents=True)
         self.git("init", "-q", "-b", "main")
         self.git("commit", "-q", "--allow-empty", "-m", "no file")
-        self.commit("old", bench.text(numbers(crc32={"generated": 900_000})))
+        self.commit("old", bench.text(numbers(embench_crc32={"generated": 900_000})))
         self.commit("format", bench.text(numbers()).replace("format = 2", "format = 7"))
         self.commit("key", bench.text(numbers()).replace("libc = ", "other = "))
         self.commit("head", bench.text(numbers()))
@@ -133,13 +139,13 @@ class RefTest(unittest.TestCase):
             bench.main(list(argv))
         return out.getvalue()
 
-    def row(self, out, b="crc32"):
+    def row(self, out, b="embench-crc32"):
         return next(line for line in out.splitlines() if line.startswith(b))
 
     def test_a_ref_is_compared_with_its_committed_file(self):
         self.assertIn("+11.11 %", self.row(self.bench("old")))
         self.assertIn("+0.00 %", self.row(self.bench()))
-        (self.root / bench.PATH).write_text(bench.text(numbers(crc32={"generated": 800_000})))
+        (self.root / bench.PATH).write_text(bench.text(numbers(embench_crc32={"generated": 800_000})))
         self.assertIn("+25.00 %", self.row(self.bench()))  # the tree's, with no REF
         self.assertIn("+0.00 %", self.row(self.bench("head")))  # REF's committed file, never the tree's
 
@@ -156,10 +162,10 @@ class RefTest(unittest.TestCase):
 
     def test_the_file_is_written_only_when_asked(self):
         path = self.root / bench.PATH
-        self.bench(measured=numbers(ud={"rust": 7}))
+        self.bench(measured=numbers(embench_ud={"rust": 7}))
         self.assertEqual(path.read_text(), bench.text(numbers()))
-        self.bench("--write", measured=numbers(ud={"rust": 7}))
-        self.assertEqual(bench.parse(path.read_text()), numbers(ud={"rust": 7}))
+        self.bench("--write", measured=numbers(embench_ud={"rust": 7}))
+        self.assertEqual(bench.parse(path.read_text()), numbers(embench_ud={"rust": 7}))
 
 
 if __name__ == "__main__":

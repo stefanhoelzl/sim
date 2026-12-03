@@ -11,25 +11,25 @@ valgrind = "valgrind-3.22.0"
 
 [elfs]
 "coremark" = "6769d75f56e1846e958b1dd4275b0b7c7d1400ee44d94623dc580f8c5a8a01af"
-"aha-mont64" = "1380daf6e56d0ddd267fddd4e5cc91de84965a0f631ea8a0c2b88379dbd46792"
-"crc32" = "b4940cbe1273528e318240998f735e4a6539ce6a10a02de7a80590ff7e5dd4ad"
-"cubic" = "8d34a2b895d22209d1b2e23bc3ccd01a186d1f9bca8fd0cca16ebd2a499b033f"
-"edn" = "dc5f9d9213af36d5946eda703c429f5bba9e4d81eec435345842560fca7caf81"
-"huffbench" = "70053e33b0b2dab0d9a77f1e644a76d049b3900d5c90f98c0eaf0de69b8ce033"
-"matmult-int" = "79b7e05a8f6d7cd6e66b7682af224a86827d1deb4b9f7725a36387fbe44dd1d0"
-"minver" = "4c19be75374fc6a789c7972cfb92787711a31cdefc081b1a9a27227028da7fe4"
-"nbody" = "fb018ed4477b096cc248465abd06e84b91b000375e00496afd9527c17bc28151"
-"nettle-aes" = "502b75688b80baeff6a8f5191b1ccf90e41f683bfdca328ad74ca7c3a6f5e105"
-"nettle-sha256" = "9c421f95f418ea8e8224acbc3d968d790722f194c238c3175bc8f62d7906118b"
-"nsichneu" = "3ff859657b46aef8b917e6d93590ea3a10e163ce757e2ea4f2c825efbe326752"
-"picojpeg" = "84d6ad2af8e3f9d1fb9405b55b726987be62f5578d3a06ac8b91737dc21bd81c"
-"qrduino" = "a54879be4c24382c812fcddf53823c1ea803cc1bc5cca9f7a7efcdfbe018a255"
-"sglib-combined" = "3fd0231a60b1f95501faa2512fb023cfa63fd4f9d6103377a9b181d86bf66a0a"
-"slre" = "cf8230ebc15fd4f4bb8b64f2951e2c29d42f4cc1501e2c5612fa707de03d8643"
-"st" = "c14e980e438e32d839a75139a7c6dff40427dbb273481a1677a19d91276162c7"
-"statemate" = "6c71185798194d3ef16df01e939dd1ce761fb7c945810a5fc6e6d036b3dd1832"
-"ud" = "fcffd13daa02f65deaaa6db71a87f50ad761be004a8f1707e012951f3f8339ef"
-"wikisort" = "2b1a39eee50150d5922b51c876aaf221440bb9d94fd766d8039826c619df9af4"
+"embench-aha-mont64" = "1380daf6e56d0ddd267fddd4e5cc91de84965a0f631ea8a0c2b88379dbd46792"
+"embench-crc32" = "b4940cbe1273528e318240998f735e4a6539ce6a10a02de7a80590ff7e5dd4ad"
+"embench-cubic" = "8d34a2b895d22209d1b2e23bc3ccd01a186d1f9bca8fd0cca16ebd2a499b033f"
+"embench-edn" = "dc5f9d9213af36d5946eda703c429f5bba9e4d81eec435345842560fca7caf81"
+"embench-huffbench" = "70053e33b0b2dab0d9a77f1e644a76d049b3900d5c90f98c0eaf0de69b8ce033"
+"embench-matmult-int" = "79b7e05a8f6d7cd6e66b7682af224a86827d1deb4b9f7725a36387fbe44dd1d0"
+"embench-minver" = "4c19be75374fc6a789c7972cfb92787711a31cdefc081b1a9a27227028da7fe4"
+"embench-nbody" = "fb018ed4477b096cc248465abd06e84b91b000375e00496afd9527c17bc28151"
+"embench-nettle-aes" = "502b75688b80baeff6a8f5191b1ccf90e41f683bfdca328ad74ca7c3a6f5e105"
+"embench-nettle-sha256" = "9c421f95f418ea8e8224acbc3d968d790722f194c238c3175bc8f62d7906118b"
+"embench-nsichneu" = "3ff859657b46aef8b917e6d93590ea3a10e163ce757e2ea4f2c825efbe326752"
+"embench-picojpeg" = "84d6ad2af8e3f9d1fb9405b55b726987be62f5578d3a06ac8b91737dc21bd81c"
+"embench-qrduino" = "a54879be4c24382c812fcddf53823c1ea803cc1bc5cca9f7a7efcdfbe018a255"
+"embench-sglib-combined" = "3fd0231a60b1f95501faa2512fb023cfa63fd4f9d6103377a9b181d86bf66a0a"
+"embench-slre" = "cf8230ebc15fd4f4bb8b64f2951e2c29d42f4cc1501e2c5612fa707de03d8643"
+"embench-st" = "c14e980e438e32d839a75139a7c6dff40427dbb273481a1677a19d91276162c7"
+"embench-statemate" = "6c71185798194d3ef16df01e939dd1ce761fb7c945810a5fc6e6d036b3dd1832"
+"embench-ud" = "fcffd13daa02f65deaaa6db71a87f50ad761be004a8f1707e012951f3f8339ef"
+"embench-wikisort" = "2b1a39eee50150d5922b51c876aaf221440bb9d94fd766d8039826c619df9af4"
 "membench-system-queue" = "76fb074dd118cce62d172f36d0fc6dae3dd1714adefc75df8d0a419ff29434d3"
 "membench-system-stream" = "8637a7268d0398f7639387eb51989bc0a2579efc8b6468821a7b345a45f1df95"
 "membench-system-lists" = "eab6b23d633e99b74847426f71e9f1f215b13ec951d613f9376f364906e0a315"
@@ -70,79 +70,79 @@ valgrind = "valgrind-3.22.0"
 generated = 26297310
 rust = 213021105
 
-[benchmarks."aha-mont64"]
+[benchmarks."embench-aha-mont64"]
 generated = 14899516
 rust = 24156286
 
-[benchmarks."crc32"]
+[benchmarks."embench-crc32"]
 generated = 27866974
 rust = 223635925
 
-[benchmarks."cubic"]
+[benchmarks."embench-cubic"]
 generated = 23640429
 rust = 112136461
 
-[benchmarks."edn"]
+[benchmarks."embench-edn"]
 generated = 34463927
 rust = 294697744
 
-[benchmarks."huffbench"]
+[benchmarks."embench-huffbench"]
 generated = 22674780
 rust = 176868130
 
-[benchmarks."matmult-int"]
+[benchmarks."embench-matmult-int"]
 generated = 40954295
 rust = 372127341
 
-[benchmarks."minver"]
+[benchmarks."embench-minver"]
 generated = 23091459
 rust = 126537008
 
-[benchmarks."nbody"]
+[benchmarks."embench-nbody"]
 generated = 14588801
 rust = 61212601
 
-[benchmarks."nettle-aes"]
+[benchmarks."embench-nettle-aes"]
 generated = 26887475
 rust = 241106506
 
-[benchmarks."nettle-sha256"]
+[benchmarks."embench-nettle-sha256"]
 generated = 20983578
 rust = 175178271
 
-[benchmarks."nsichneu"]
+[benchmarks."embench-nsichneu"]
 generated = 33221491
 rust = 310049630
 
-[benchmarks."picojpeg"]
+[benchmarks."embench-picojpeg"]
 generated = 32091011
 rust = 275305549
 
-[benchmarks."qrduino"]
+[benchmarks."embench-qrduino"]
 generated = 23560804
 rust = 178594480
 
-[benchmarks."sglib-combined"]
+[benchmarks."embench-sglib-combined"]
 generated = 27857350
 rust = 244409299
 
-[benchmarks."slre"]
+[benchmarks."embench-slre"]
 generated = 24077984
 rust = 193529386
 
-[benchmarks."st"]
+[benchmarks."embench-st"]
 generated = 18677971
 rust = 67712089
 
-[benchmarks."statemate"]
+[benchmarks."embench-statemate"]
 generated = 24901955
 rust = 257890754
 
-[benchmarks."ud"]
+[benchmarks."embench-ud"]
 generated = 26413971
 rust = 200771890
 
-[benchmarks."wikisort"]
+[benchmarks."embench-wikisort"]
 generated = 17559668
 rust = 129893444
 

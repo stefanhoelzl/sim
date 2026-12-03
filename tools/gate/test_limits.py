@@ -18,7 +18,7 @@ def numbers(**changed):
     base = {"generated": 1_000_000, "rust": 10_000}
     return {"tools": {t: f"{t} 1.0" for t in bench.TOOLS},
             "elfs": {b: f"{k:064x}" for k, b in enumerate(BENCHMARKS)},
-            "benchmarks": {b: {**base, **changed.get(b, {})} for b in BENCHMARKS}}
+            "benchmarks": {b: {**base, **changed.get(b.replace("-", "_"), {})} for b in BENCHMARKS}}
 
 
 class CurrentTest(unittest.TestCase):
@@ -27,19 +27,19 @@ class CurrentTest(unittest.TestCase):
 
     def test_a_current_file_passes(self):
         self.assertTrue(self.judge(numbers())[0])
-        self.assertTrue(self.judge(numbers(crc32={"generated": 1_000_900}))[0])  # within 0.1 %
+        self.assertTrue(self.judge(numbers(embench_crc32={"generated": 1_000_900}))[0])  # within 0.1 %
 
     def test_a_number_more_than_a_thousandth_off_is_stale(self):
-        for name, base in numbers()["benchmarks"]["crc32"].items():
+        for name, base in numbers()["benchmarks"]["embench-crc32"].items():
             for factor in (0.9985, 1.0015):
                 with self.subTest(name, factor=factor):
-                    ok, detail = self.judge(numbers(crc32={name: round(base * factor)}))
+                    ok, detail = self.judge(numbers(embench_crc32={name: round(base * factor)}))
                     self.assertFalse(ok)
                     self.assertIn("write it anew", detail)
-                    self.assertIn("crc32", detail)
+                    self.assertIn("embench-crc32", detail)
 
     def test_another_tool_cpu_or_elf_is_stale(self):
-        for part, name in (("tools", "rustc"), ("tools", "cpu"), ("tools", "valgrind"), ("elfs", "ud")):
+        for part, name in (("tools", "rustc"), ("tools", "cpu"), ("tools", "valgrind"), ("elfs", "embench-ud")):
             other = copy.deepcopy(numbers())
             other[part][name] = "another"
             with self.subTest(name):
@@ -62,21 +62,21 @@ class RiseTest(unittest.TestCase):
         for changed, worst in (({"generated": 1_020_300}, "instructions +2.01 %"),
                                ({"rust": 31_000}, "instructions +2.08 %")):
             with self.subTest(changed):
-                self.assertEqual(self.judge(crc32=changed),
-                                 (True, f"against main: 1 of {len(BENCHMARKS)} rise more than 2 %, the worst crc32 {worst}"))
-        _, detail = self.judge(crc32={"generated": 1_030_000}, ud={"generated": 1_050_000}, st={"rust": 40_000})
-        self.assertIn(f"3 of {len(BENCHMARKS)} rise more than 2 %, the worst ud instructions +4.95 %", detail)
+                self.assertEqual(self.judge(embench_crc32=changed),
+                                 (True, f"against main: 1 of {len(BENCHMARKS)} rise more than 2 %, the worst embench-crc32 {worst}"))
+        _, detail = self.judge(embench_crc32={"generated": 1_030_000}, embench_ud={"generated": 1_050_000}, embench_st={"rust": 40_000})
+        self.assertIn(f"3 of {len(BENCHMARKS)} rise more than 2 %, the worst embench-ud instructions +4.95 %", detail)
 
     def test_a_rise_below_2_percent_and_a_fall_are_not_reported(self):
         for changed in ({"generated": 1_019_000}, {"rust": 29_000}, {"generated": 5_000}):
             with self.subTest(changed):
-                self.assertEqual(self.judge(crc32=changed), (True, f"against main: 0 of {len(BENCHMARKS)} rise more than 2 %"))
+                self.assertEqual(self.judge(embench_crc32=changed), (True, f"against main: 0 of {len(BENCHMARKS)} rise more than 2 %"))
 
     def test_nothing_comparable_is_said_with_its_reason(self):
         other = numbers() | {"tools": numbers()["tools"] | {"rustc": "rustc 0.9"}}
         for base, words in (("no local main", "no local main"), (other, "rustc")):
             with self.subTest(words):
-                ok, detail = self.judge(base, crc32={"generated": 2_000_000})
+                ok, detail = self.judge(base, embench_crc32={"generated": 2_000_000})
                 self.assertTrue(ok)
                 self.assertIn("not comparable", detail)
                 self.assertIn(words, detail)

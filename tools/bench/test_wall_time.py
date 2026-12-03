@@ -25,7 +25,7 @@ class Work(unittest.TestCase):
 
 
 class RunTest(Work):
-    def run_stub(self, stops="120", window=0.4, *more, benchmark="crc32", **kw):
+    def run_stub(self, stops="120", window=0.4, *more, benchmark="embench-crc32", **kw):
         argv = [sys.executable, "-B", HERE / "testdata/stub_sim.py", stops, window, *more]
         return core.measure(argv, self.dir / "run", benchmark=benchmark, cpus=[os.sched_getaffinity(0).pop()],
                             iterations=10, **kw)
@@ -56,7 +56,7 @@ class RunTest(Work):
 
     def test_peak_memory_is_the_process_s_own(self):
         self.assertGreater(self.run_stub(window=0)["memory"], 1 << 20)
-        self.assertGreater(core.peak_memory(os.getpid(), "crc32"), 1 << 20)
+        self.assertGreater(core.peak_memory(os.getpid(), "embench-crc32"), 1 << 20)
 
     def test_peak_memory_is_read_at_the_window_s_end(self):
         """Guards: the peak read at the start trigger, before the window's translations and marks: the stub, run
@@ -71,7 +71,7 @@ class RunTest(Work):
                    "sys.argv = sys.argv[1:]\n"
                    "runpy.run_path(sys.argv[0], run_name='__main__')\n")
         argv = [sys.executable, "-B", "-c", wrapper, HERE / "testdata/stub_sim.py", "120", 0]
-        r = core.measure(argv, self.dir / "run", benchmark="crc32", cpus=[os.sched_getaffinity(0).pop()], iterations=10)
+        r = core.measure(argv, self.dir / "run", benchmark="embench-crc32", cpus=[os.sched_getaffinity(0).pop()], iterations=10)
         self.assertGreater(r["memory"], grow)
 
     def test_peak_memory_of_a_process_that_is_gone_or_has_none_fails(self):
@@ -81,14 +81,14 @@ class RunTest(Work):
         with self.assertRaises(core.RunFailed):  # a zombie has no memory
             while "VmHWM" in pathlib.Path(f"/proc/{gone}/status").read_text():
                 pass
-            core.peak_memory(gone, "crc32")
+            core.peak_memory(gone, "embench-crc32")
         os.waitpid(gone, 0)
         with self.assertRaises(core.RunFailed):
-            core.peak_memory(gone, "crc32")
+            core.peak_memory(gone, "embench-crc32")
         for text in ("VmHWM:\t0 kB\n", "Name:\tx\n"):
             with self.subTest(text), mock.patch.object(pathlib.Path, "read_text", return_value=text), \
                     self.assertRaises(core.RunFailed):
-                core.peak_memory(1, "crc32")
+                core.peak_memory(1, "embench-crc32")
 
 
 def run_of(window_s, memory=10 ** 7):
@@ -102,7 +102,7 @@ def entries_of(times, date="2026-12-01T10:00:00Z", key=None):
 
 
 class KeyTest(Work):
-    def keys(self, runs=3, machine=MACHINE, benchmarks=("crc32", "edn"), **changed):
+    def keys(self, runs=3, machine=MACHINE, benchmarks=("embench-crc32", "embench-edn"), **changed):
         """The keys of fake files, each holding its own name, with CHANGED {name: text} over them."""
         files = self.dir / "files"
         files.mkdir(exist_ok=True)
@@ -121,10 +121,10 @@ class KeyTest(Work):
     def test_each_part_of_the_key_makes_its_entries_stale(self):
         held = self.held()
         self.assertEqual(reference.stale(held, self.keys()), {})
-        both = lambda s: {(s, "crc32"), (s, "edn")}  # noqa: E731
+        both = lambda s: {(s, "embench-crc32"), (s, "embench-edn")}  # noqa: E731
         every = set(held)
         cases = {"measuring": ({"core.py": "!"}, every), "adapter": ({"qemu.py": "!"}, both("qemu")),
-                 "simulator": ({"renode-bin": "!"}, both("renode")), "elf": ({"edn.elf": "!"}, {(s, "edn") for s in SIMS}),
+                 "simulator": ({"renode-bin": "!"}, both("renode")), "elf": ({"embench-edn.elf": "!"}, {(s, "embench-edn") for s in SIMS}),
                  "runs": ({"runs": 4}, every)}
         cases |= {f"machine ({m})": ({"machine": {**MACHINE, m: "other"}}, every) for m in MACHINE}
         for part, (changed, expected) in cases.items():
@@ -147,18 +147,18 @@ class KeyTest(Work):
         self.assertEqual(reference.entry_key.__defaults__, (core.__file__,))  # the key hashes the measuring module
 
     def test_a_new_benchmark_is_missing_and_changes_no_other(self):
-        why = reference.stale(self.held(), self.keys(benchmarks=("crc32", "edn", "st")))
-        self.assertEqual(why, {(s, "st"): "missing" for s in SIMS})
+        why = reference.stale(self.held(), self.keys(benchmarks=("embench-crc32", "embench-edn", "embench-st")))
+        self.assertEqual(why, {(s, "embench-st"): "missing" for s in SIMS})
 
     def test_the_options_restrict_the_stale_set_and_all_forces(self):
         keys = self.keys()
         why = reference.stale(self.held(), self.keys(**{"qemu-bin": "!"}))
-        run = lambda every, s=SIMS, b=("crc32", "edn"): set(reference.to_run(why, keys, every, s, b))  # noqa: E731
-        self.assertEqual(run(False), {("qemu", "crc32"), ("qemu", "edn")})
-        self.assertEqual(run(False, b=("edn",)), {("qemu", "edn")})
+        run = lambda every, s=SIMS, b=("embench-crc32", "embench-edn"): set(reference.to_run(why, keys, every, s, b))  # noqa: E731
+        self.assertEqual(run(False), {("qemu", "embench-crc32"), ("qemu", "embench-edn")})
+        self.assertEqual(run(False, b=("embench-edn",)), {("qemu", "embench-edn")})
         self.assertEqual(run(False, s=("renode",)), set())
         self.assertEqual(run(True), set(keys))
-        self.assertEqual(run(True, s=("renode",), b=("edn",)), {("renode", "edn")})
+        self.assertEqual(run(True, s=("renode",), b=("embench-edn",)), {("renode", "embench-edn")})
 
     def test_names_are_checked(self):
         for value, known in (("gem5", SIMS), ("sim,", SIMS), ("crc33", reference.BENCHMARKS)):
@@ -178,7 +178,7 @@ class IcountTest(Work):
 
         shared = self.dir / "qemu.py"
         shutil.copy(qemu.__file__, shared)
-        entry = ("qemu-icount", "crc32")
+        entry = ("qemu-icount", "embench-crc32")
 
         def key():
             return {entry: reference.entry_key(MACHINE, icount, icount.key_parts(), "x.elf", 3)}
@@ -195,14 +195,14 @@ class IcountTest(Work):
 
 class ScheduleTest(unittest.TestCase):
     def test_ours_runs_six_times_interleaved_and_the_rivals_three_times_rotating(self):
-        order = [s for s, _ in reference.schedule([(s, "crc32") for s in SIMS])]
+        order = [s for s, _ in reference.schedule([(s, "embench-crc32") for s in SIMS])]
         rivals = [s for s in SIMS if s != "sim"]
         turns = [rivals[k:] + rivals[:k] for k in range(3)]
         self.assertEqual(order, [s for t in turns for s in ("sim", t[0], "sim", *t[1:])])
 
     def test_a_part_of_them_keeps_its_counts(self):
-        for entries in ([("sim", "crc32")], [("qemu", "crc32")], [("qemu", "crc32"), ("unicorn", "edn")],
-                        [("sim", "crc32"), ("renode", "crc32")]):
+        for entries in ([("sim", "embench-crc32")], [("qemu", "embench-crc32")], [("qemu", "embench-crc32"), ("unicorn", "embench-edn")],
+                        [("sim", "embench-crc32"), ("renode", "embench-crc32")]):
             order = reference.schedule(entries)
             self.assertEqual({e: order.count(e) for e in entries}, {e: reference.RUNS[e[0]] for e in entries})
             self.assertEqual(len(order), sum(reference.RUNS[s] for s, _ in entries))
@@ -211,12 +211,12 @@ class ScheduleTest(unittest.TestCase):
 class RatioTest(unittest.TestCase):
     def rows(self, times, why=None, **kw):
         lines = reference.table(entries_of(times, **kw), why or {}).splitlines()
-        start = next(k for k, line in enumerate(lines) if line.startswith("crc32"))
+        start = next(k for k, line in enumerate(lines) if line.startswith("embench-crc32"))
         return {line[16:27].strip(): line for line in lines[start:start + len(SIMS)]}
 
     def test_the_ratio_is_best_over_our_runs_1_3_and_5(self):
         """Guards: our check runs 2, 4, and 6 (here faster, as none may be) in the ratio, or not the best of three."""
-        times = {("sim", "crc32"): [2.0, 1.95, 2.1, 1.96, 2.2, 1.97], ("qemu", "crc32"): [5.0, 4.0, 4.5]}
+        times = {("sim", "embench-crc32"): [2.0, 1.95, 2.1, 1.96, 2.2, 1.97], ("qemu", "embench-crc32"): [5.0, 4.0, 4.5]}
         row = self.rows(times)["qemu"]
         self.assertEqual(row.split()[1], "2.00")
         self.assertEqual(row.split()[2:4], ["4.000", "2.50"])  # 10 s of guest time in 4 s
@@ -224,25 +224,25 @@ class RatioTest(unittest.TestCase):
 
     def test_a_broken_a_a_shows_a_question_mark(self):
         for second, doubt in ((2.15, False), (1.85, False), (2.17, True), (1.83, True)):
-            times = {("sim", "crc32"): [2.0, second, 2.0, second, 2.0, second], ("qemu", "crc32"): [4.0] * 3}
+            times = {("sim", "embench-crc32"): [2.0, second, 2.0, second, 2.0, second], ("qemu", "embench-crc32"): [4.0] * 3}
             with self.subTest(second):
                 self.assertEqual(self.rows(times)["qemu"].split()[1], "2.00?" if doubt else "2.00")
 
     def test_a_stale_entry_shows_its_ratio_and_the_part(self):
-        times = {("sim", "crc32"): [2.0] * 6, ("qemu", "crc32"): [4.0] * 3}
-        row = self.rows(times, {("qemu", "crc32"): "elf"})["qemu"]
+        times = {("sim", "embench-crc32"): [2.0] * 6, ("qemu", "embench-crc32"): [4.0] * 3}
+        row = self.rows(times, {("qemu", "embench-crc32"): "elf"})["qemu"]
         self.assertIn("2.00", row)
         self.assertIn("stale: elf", row)
 
     def test_a_missing_entry_shows_no_number(self):
-        self.assertIn("not measured", self.rows({("sim", "crc32"): [2.0] * 6})["renode"])
-        self.assertEqual(self.rows({("qemu", "crc32"): [4.0] * 3})["qemu"].split()[1], "-")
+        self.assertIn("not measured", self.rows({("sim", "embench-crc32"): [2.0] * 6})["renode"])
+        self.assertEqual(self.rows({("qemu", "embench-crc32"): [4.0] * 3})["qemu"].split()[1], "-")
 
     def test_rivals_older_than_ours_are_said(self):
-        held = entries_of({("qemu", "crc32"): [4.0] * 3}, "2026-11-01T10:00:00Z")
-        held |= entries_of({("sim", "crc32"): [2.0] * 6})
-        self.assertIn("older date than ours: crc32", reference.table(held, {}))
-        same = entries_of({("qemu", "crc32"): [4.0] * 3, ("sim", "crc32"): [2.0] * 6})
+        held = entries_of({("qemu", "embench-crc32"): [4.0] * 3}, "2026-11-01T10:00:00Z")
+        held |= entries_of({("sim", "embench-crc32"): [2.0] * 6})
+        self.assertIn("older date than ours: embench-crc32", reference.table(held, {}))
+        same = entries_of({("qemu", "embench-crc32"): [4.0] * 3, ("sim", "embench-crc32"): [2.0] * 6})
         self.assertNotIn("older", reference.table(same, {}))
 
 
@@ -279,6 +279,15 @@ class CommandTest(Work):
     def stored(self):
         return {(e["simulator"], e["benchmark"]): e for e in json.loads(self.path.read_text())}
 
+    def test_a_file_of_the_old_names_runs_nothing(self):
+        """A file written before the Embench kernels took the prefix embench- (common.RENAMED)."""
+        self.command()
+        old = [{**e, "benchmark": e["benchmark"].removeprefix("embench-")} for e in json.loads(self.path.read_text())]
+        self.assertIn("crc32", {e["benchmark"] for e in old})
+        self.path.write_text(json.dumps(old))
+        self.assertIn(f"0 of {len(reference.BENCHMARKS) * len(SIMS)} entries run", self.command())
+        self.assertEqual(self.runs, [])
+
     def test_a_second_run_runs_nothing_and_shows_the_table(self):
         self.command()
         self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * (6 + 3 * (len(SIMS) - 1)))
@@ -291,28 +300,28 @@ class CommandTest(Work):
         self.command()
         before = self.stored()
         self.part |= {"qemu": "2", "renode": "2"}
-        out = self.command("--simulator", "qemu", "--benchmark", "crc32,edn")
-        self.assertEqual(set(self.runs), {("qemu", "crc32"), ("qemu", "edn")})
-        self.assertIn("crc32 qemu: simulator", out)  # what runs and why, first
+        out = self.command("--simulator", "qemu", "--benchmark", "embench-crc32,embench-edn")
+        self.assertEqual(set(self.runs), {("qemu", "embench-crc32"), ("qemu", "embench-edn")})
+        self.assertIn("embench-crc32 qemu: simulator", out)  # what runs and why, first
         after = self.stored()
-        self.assertEqual({e for e in after if after[e] != before[e]}, {("qemu", "crc32"), ("qemu", "edn")})
+        self.assertEqual({e for e in after if after[e] != before[e]}, {("qemu", "embench-crc32"), ("qemu", "embench-edn")})
         self.assertIn("stale: simulator", out)  # the ones that did not run
 
     def test_force_forces_the_named(self):
         self.command()
-        self.command("--force", "--simulator", "unicorn", "--benchmark", "st")
-        self.assertEqual(self.runs, [("unicorn", "st")] * 3)
+        self.command("--force", "--simulator", "unicorn", "--benchmark", "embench-st")
+        self.assertEqual(self.runs, [("unicorn", "embench-st")] * 3)
 
     def test_force_measures_every_entry_and_with_names_only_the_named(self):
         self.command()
         self.part["sim"] = "2"
-        self.command("--force", "--simulator", "sim", "--benchmark", "st")
-        self.assertEqual(self.runs, [("sim", "st")] * 6)
-        out = self.command("--force", "--simulator", "unicorn,sim", "--benchmark", "edn")
-        self.assertEqual(sorted(set(self.runs)), [("sim", "edn"), ("unicorn", "edn")])
+        self.command("--force", "--simulator", "sim", "--benchmark", "embench-st")
+        self.assertEqual(self.runs, [("sim", "embench-st")] * 6)
+        out = self.command("--force", "--simulator", "unicorn,sim", "--benchmark", "embench-edn")
+        self.assertEqual(sorted(set(self.runs)), [("sim", "embench-edn"), ("unicorn", "embench-edn")])
         self.assertIn("stale: simulator", out)  # sim's others, not selected
         self.command("--force")
-        self.assertEqual(len(self.runs), 20 * (6 + 3 * (len(SIMS) - 1)))
+        self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * (6 + 3 * (len(SIMS) - 1)))
 
     def test_all_is_gone(self):
         with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
@@ -350,14 +359,14 @@ class CommandTest(Work):
         self.assertEqual(self.counted, 0)
 
     def test_a_failed_run_stores_nothing(self):
-        self.fail = ("renode", "wikisort")
+        self.fail = ("renode", "embench-wikisort")
         with self.assertRaises(core.RunFailed):
             self.command()
         self.assertFalse(self.path.exists())
         self.fail = None
         self.command()
         before = self.path.read_bytes()
-        self.part["renode"], self.fail = "2", ("renode", "wikisort")
+        self.part["renode"], self.fail = "2", ("renode", "embench-wikisort")
         with self.assertRaises(core.RunFailed):
             self.command()
         self.assertEqual(self.path.read_bytes(), before)
@@ -366,17 +375,17 @@ class CommandTest(Work):
         keys = self.context().keys
         for s, n in (("qemu", 2), ("sim", 3), ("sim", 5), ("qemu", 0), ("qemu", 4)):
             with self.subTest(s, n=n), self.assertRaises(common.BenchError):
-                reference.write({}, keys, {(s, "crc32"): {"runs": [run_of(1.0)] * n}}, self.path)
+                reference.write({}, keys, {(s, "embench-crc32"): {"runs": [run_of(1.0)] * n}}, self.path)
         self.assertFalse(self.path.exists())
 
     def test_our_guest_cycles_are_stored_and_must_agree(self):
-        self.command("--simulator", "sim", "--benchmark", "crc32")
-        self.assertEqual(self.stored()["sim", "crc32"]["cycles"], 1_600_000_000)
+        self.command("--simulator", "sim", "--benchmark", "embench-crc32")
+        self.assertEqual(self.stored()["sim", "embench-crc32"]["cycles"], 1_600_000_000)
         cycles = iter(range(1, 100))
         with self.assertRaises(core.RunFailed):
-            reference.measured([("sim", "st")], lambda s, b: {**run_of(1.0), "stdout": f"cycles {next(cycles)}\n"})
+            reference.measured([("sim", "embench-st")], lambda s, b: {**run_of(1.0), "stdout": f"cycles {next(cycles)}\n"})
         with self.assertRaises(core.RunFailed):
-            reference.measured([("sim", "st")], lambda s, b: {**run_of(1.0), "stdout": ""})
+            reference.measured([("sim", "embench-st")], lambda s, b: {**run_of(1.0), "stdout": ""})
 
 
 def tree_numbers():

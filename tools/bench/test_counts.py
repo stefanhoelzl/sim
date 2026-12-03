@@ -105,7 +105,7 @@ class RunTest(Work):
         stub.write_text(f"#!/bin/sh\n{script}\n")
         stub.chmod(0o755)
         with mock.patch.object(bench.shutil, "which", return_value=str(stub)):
-            return bench.measure_one(self.dir / "runner", self.dir / "crc32.elf", self.dir / "out")
+            return bench.measure_one(self.dir / "runner", self.dir / "embench-crc32.elf", self.dir / "out")
 
     def test_a_run_whose_self_check_failed_gives_no_numbers(self):
         """Guards: the numbers of a run that stopped elsewhere, failed its own verdict, or left nothing."""
@@ -123,8 +123,8 @@ class RunTest(Work):
         noise = 'case " $* " in *" -q "*) ;; *) echo "==1== Collected : 0" >&2;; esac'
         with self.assertRaises(common.BenchError) as e:
             self.run_stub(f"echo first >&2; echo 'profile: 3 flushes of the cache' >&2; {noise}; exit 1")
-        self.assertEqual(str(e.exception), "crc32: valgrind: profile: 3 flushes of the cache")
-        self.assertIn("first", (self.dir / "out/crc32/stderr.txt").read_text())
+        self.assertEqual(str(e.exception), "embench-crc32: valgrind: profile: 3 flushes of the cache")
+        self.assertIn("first", (self.dir / "out/embench-crc32/stderr.txt").read_text())
 
     def test_a_compile_error_is_named_and_kept(self):
         """Guards: cargo's progress or its last line reported in place of the error."""
@@ -137,7 +137,7 @@ class RunTest(Work):
 
     def test_a_leftover_of_an_earlier_run_is_not_read(self):
         """Guards: r0.bin, out.bin, or a callgrind file of an earlier run taken for this run's."""
-        old = self.dir / "out/crc32"
+        old = self.dir / "out/embench-crc32"
         old.mkdir(parents=True)
         (old / "r0.bin").write_bytes(b"\1\0\0\0")
         with self.assertRaises(common.BenchError):

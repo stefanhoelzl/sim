@@ -43,9 +43,10 @@ EMBENCH_DEFINES = {"CPU_MHZ": 1, "WARMUP_HEAT": 1}
 BENCH_COREMARK_ITERATIONS = 3000
 BENCH_EMBENCH_DEFINES = {"CPU_MHZ": 600, "WARMUP_HEAT": 1}
 BENCH_TARGETS = ["cpu-only", "qemu-an505", "renode-l552", "unicorn"]
-EMBENCH_KERNELS = ["aha-mont64", "crc32", "cubic", "edn", "huffbench", "matmult-int", "minver", "nbody",
-                   "nettle-aes", "nettle-sha256", "nsichneu", "picojpeg", "qrduino", "sglib-combined", "slre", "st",
-                   "statemate", "ud", "wikisort"]
+# Embench's kernels: {the benchmark's name, embench-<kernel>: the kernel's directory in Embench's src/}.
+EMBENCH_KERNELS = {f"embench-{k}": k for k in [
+    "aha-mont64", "crc32", "cubic", "edn", "huffbench", "matmult-int", "minver", "nbody", "nettle-aes", "nettle-sha256",
+    "nsichneu", "picojpeg", "qrduino", "sglib-combined", "slre", "st", "statemate", "ud", "wikisort"]}
 # membench (bench/firmware/membench/): per part, its kernels in the order of the mix's sequence, each with its calls per
 # unit of MEMBENCH_SCALE (as Embench's LOCAL_SCALE_FACTOR), which size the window of the kernel's ELF in the gate's
 # build to about 4 M guest cycles (membench-data-report.md); registers' to about 1 M accesses to the bench peripherals
@@ -194,7 +195,7 @@ def sizes(target=None):
 
 
 def build(stage, coremark, embench, build_sizes):
-    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, <kernel>.elf, membench-*.elf, code-*.elf, and for
+    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, embench-*.elf, membench-*.elf, code-*.elf, and for
     the bench build empty.elf."""
     target = build_sizes["target"]
     trigger = FW / "targets" / target / "trigger.c"
@@ -206,12 +207,12 @@ def build(stage, coremark, embench, build_sizes):
          [*common, FW / "coremark-port/core_portme.c", *(coremark / f for f in COREMARK_FILES)],
          [], [FW / "coremark-port", coremark, FW / "common"], defs)
     defs = [f"-D{k}={v}" for k, v in build_sizes["embench"].items()]
-    for kernel in EMBENCH_KERNELS:
+    for name, kernel in EMBENCH_KERNELS.items():
         kdir = embench / "src" / kernel
         incs = [kdir, embench / "support", FW / "common"]
         objs = compile_upstream([*sorted(kdir.glob("*.c")), embench / "support/beebsc.c"], defs, incs,
                                 stage / "obj" / kernel)
-        link(stage / f"{kernel}.elf", target, [*common, FW / "embench-port/port.c"], objs, incs, defs, ["-lm"])
+        link(stage / f"{name}.elf", target, [*common, FW / "embench-port/port.c"], objs, incs, defs, ["-lm"])
     shutil.rmtree(stage / "obj")
     membench = FW / "membench"
     incs, scale = [membench, FW / "common"], build_sizes["membench"]

@@ -85,25 +85,25 @@ macro_rules! embench {
 
 // Each kernel's measured cycles in all (2026-11-25).
 embench! {
-    aha_mont64: "aha-mont64", 3_971_444;
-    crc32: "crc32", 4_737_411;
-    cubic: "cubic", 5_266_872;
-    edn: "edn", 4_838_986;
-    huffbench: "huffbench", 4_668_445;
-    matmult_int: "matmult-int", 5_940_147;
-    minver: "minver", 4_606_120;
-    nbody: "nbody", 6_316_184;
-    nettle_aes: "nettle-aes", 4_120_131;
-    nettle_sha256: "nettle-sha256", 3_709_505;
-    nsichneu: "nsichneu", 4_633_231;
-    picojpeg: "picojpeg", 5_640_205;
-    qrduino: "qrduino", 4_896_586;
-    sglib_combined: "sglib-combined", 4_147_918;
-    slre: "slre", 3_682_866;
-    st: "st", 4_417_744;
-    statemate: "statemate", 3_177_682;
-    ud: "ud", 4_580_210;
-    wikisort: "wikisort", 5_347_001;
+    embench_aha_mont64: "embench-aha-mont64", 3_971_444;
+    embench_crc32: "embench-crc32", 4_737_411;
+    embench_cubic: "embench-cubic", 5_266_872;
+    embench_edn: "embench-edn", 4_838_986;
+    embench_huffbench: "embench-huffbench", 4_668_445;
+    embench_matmult_int: "embench-matmult-int", 5_940_147;
+    embench_minver: "embench-minver", 4_606_120;
+    embench_nbody: "embench-nbody", 6_316_184;
+    embench_nettle_aes: "embench-nettle-aes", 4_120_131;
+    embench_nettle_sha256: "embench-nettle-sha256", 3_709_505;
+    embench_nsichneu: "embench-nsichneu", 4_633_231;
+    embench_picojpeg: "embench-picojpeg", 5_640_205;
+    embench_qrduino: "embench-qrduino", 4_896_586;
+    embench_sglib_combined: "embench-sglib-combined", 4_147_918;
+    embench_slre: "embench-slre", 3_682_866;
+    embench_st: "embench-st", 4_417_744;
+    embench_statemate: "embench-statemate", 3_177_682;
+    embench_ud: "embench-ud", 4_580_210;
+    embench_wikisort: "embench-wikisort", 5_347_001;
 }
 
 /// One test per membench benchmark (`MEMBENCH_SCALE` 1): the kernels' own checks decide `r0`, and its output is

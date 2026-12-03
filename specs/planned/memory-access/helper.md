@@ -228,25 +228,25 @@ tests, callgrind's calls and inclusive counts):
 | Benchmark | Accesses | Per 100 generated | `generated` | `rust` | Instructions, times | `estimate` |
 |---|---|---|---|---|---|---|
 | `coremark` | 809 k | 5.5 | 14.7 M to 27.8 M | 3.1 M to 210.5 M | 13.4 | +89 % |
-| `aha-mont64` | 91 k | 0.7 | 13.6 M to 15.1 M | 48 k to 23.3 M | 2.8 | +11 % |
-| `crc32` | 875 k | 5.1 | 17.2 M to 29.3 M | 24 k to 222.1 M | 14.6 | +70 % |
-| `cubic` | 467 k | 2.5 | 18.4 M to 25.2 M | 39 k to 110.2 M | 7.4 | +37 % |
-| `edn` | 1 138 k | 6.3 | 18.2 M to 36.4 M | 40 k to 292.0 M | 18.0 | +100 % |
-| `huffbench` | 732 k | 5.8 | 12.6 M to 23.6 M | 39 k to 170.4 M | 15.4 | +88 % |
-| `matmult-int` | 1 452 k | 7.4 | 19.5 M to 42.7 M | 41 k to 360.8 M | 20.7 | +119 % |
-| `minver` | 479 k | 2.9 | 16.3 M to 24.0 M | 42 k to 122.2 M | 9.0 | +48 % |
-| `nbody` | 465 k | 4.0 | 11.7 M to 15.4 M | 19 k to 60.4 M | 6.5 | +32 % |
-| `nettle-aes` | 963 k | 6.1 | 15.8 M to 28.7 M | 46 k to 242.5 M | 17.2 | +82 % |
-| `nettle-sha256` | 670 k | 5.9 | 11.4 M to 22.0 M | 40 k to 170.3 M | 16.7 | +92 % |
-| `nsichneu` | 1 230 k | 7.7 | 16.0 M to 35.7 M | 47 k to 314.9 M | 21.9 | +123 % |
-| `picojpeg` | 1 198 k | 7.1 | 16.9 M to 33.6 M | 45 k to 263.9 M | 17.5 | +98 % |
-| `qrduino` | 836 k | 6.0 | 13.8 M to 24.8 M | 43 k to 176.6 M | 14.5 | +80 % |
-| `sglib-combined` | 969 k | 6.6 | 14.6 M to 29.7 M | 29 k to 240.2 M | 18.5 | +104 % |
-| `slre` | 745 k | 5.2 | 14.4 M to 26.0 M | 25 k to 189.7 M | 15.0 | +81 % |
-| `st` | 276 k | 1.8 | 15.4 M to 19.6 M | 57 k to 66.6 M | 5.6 | +27 % |
-| `statemate` | 955 k | 9.7 | 9.9 M to 25.7 M | 41 k to 240.4 M | 26.8 | +160 % |
-| `ud` | 769 k | 5.0 | 15.3 M to 27.8 M | 35 k to 197.0 M | 14.6 | +82 % |
-| `wikisort` | 984 k | 9.0 | 10.9 M to 18.9 M | 32 k to 126.1 M | 13.3 | +74 % |
+| `embench-aha-mont64` | 91 k | 0.7 | 13.6 M to 15.1 M | 48 k to 23.3 M | 2.8 | +11 % |
+| `embench-crc32` | 875 k | 5.1 | 17.2 M to 29.3 M | 24 k to 222.1 M | 14.6 | +70 % |
+| `embench-cubic` | 467 k | 2.5 | 18.4 M to 25.2 M | 39 k to 110.2 M | 7.4 | +37 % |
+| `embench-edn` | 1 138 k | 6.3 | 18.2 M to 36.4 M | 40 k to 292.0 M | 18.0 | +100 % |
+| `embench-huffbench` | 732 k | 5.8 | 12.6 M to 23.6 M | 39 k to 170.4 M | 15.4 | +88 % |
+| `embench-matmult-int` | 1 452 k | 7.4 | 19.5 M to 42.7 M | 41 k to 360.8 M | 20.7 | +119 % |
+| `embench-minver` | 479 k | 2.9 | 16.3 M to 24.0 M | 42 k to 122.2 M | 9.0 | +48 % |
+| `embench-nbody` | 465 k | 4.0 | 11.7 M to 15.4 M | 19 k to 60.4 M | 6.5 | +32 % |
+| `embench-nettle-aes` | 963 k | 6.1 | 15.8 M to 28.7 M | 46 k to 242.5 M | 17.2 | +82 % |
+| `embench-nettle-sha256` | 670 k | 5.9 | 11.4 M to 22.0 M | 40 k to 170.3 M | 16.7 | +92 % |
+| `embench-nsichneu` | 1 230 k | 7.7 | 16.0 M to 35.7 M | 47 k to 314.9 M | 21.9 | +123 % |
+| `embench-picojpeg` | 1 198 k | 7.1 | 16.9 M to 33.6 M | 45 k to 263.9 M | 17.5 | +98 % |
+| `embench-qrduino` | 836 k | 6.0 | 13.8 M to 24.8 M | 43 k to 176.6 M | 14.5 | +80 % |
+| `embench-sglib-combined` | 969 k | 6.6 | 14.6 M to 29.7 M | 29 k to 240.2 M | 18.5 | +104 % |
+| `embench-slre` | 745 k | 5.2 | 14.4 M to 26.0 M | 25 k to 189.7 M | 15.0 | +81 % |
+| `embench-st` | 276 k | 1.8 | 15.4 M to 19.6 M | 57 k to 66.6 M | 5.6 | +27 % |
+| `embench-statemate` | 955 k | 9.7 | 9.9 M to 25.7 M | 41 k to 240.4 M | 26.8 | +160 % |
+| `embench-ud` | 769 k | 5.0 | 15.3 M to 27.8 M | 35 k to 197.0 M | 14.6 | +82 % |
+| `embench-wikisort` | 984 k | 9.0 | 10.9 M to 18.9 M | 32 k to 126.1 M | 13.3 | +74 % |
 | `membench-system` | 3 244 k | 5.9 | 55.3 M to 105.3 M | 11.4 M to 813.4 M | 13.8 | +91 % |
 | `membench-arrays` | 5 170 k | 2.0 | 261.6 M to 342.9 M | 9.3 M to 1 343.7 M | 6.2 | +31 % |
 

@@ -138,8 +138,9 @@ class NotUsable(Exception):
 
 
 def parse(text):
-    """The numbers of the file TEXT: {"tools", "elfs", "benchmarks"}, of the benchmarks it holds; NotUsable for another
-    format, a missing key, benchmarks whose ELFs and numbers differ, or a count that isn't positive."""
+    """The numbers of the file TEXT: {"tools", "elfs", "benchmarks"}, of the benchmarks it holds, under their names of
+    today (common.RENAMED); NotUsable for another format, a missing key, benchmarks whose ELFs and numbers differ, or a
+    count that isn't positive."""
     try:
         table = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -147,7 +148,7 @@ def parse(text):
     if table.get("format") != FORMAT:
         raise NotUsable(f"format {table.get('format')}, not {FORMAT}")
     try:
-        elfs, benchmarks = table["elfs"], table["benchmarks"]
+        elfs, benchmarks = ({common.renamed(b): v for b, v in table[part].items()} for part in ("elfs", "benchmarks"))
         if odd := sorted(set(elfs) ^ set(benchmarks)):
             raise NotUsable(f"{odd[0]}: in only one of [elfs] and [benchmarks]")
         found = {"tools": {t: table["tools"][t] for t in TOOLS}, "elfs": dict(elfs),
@@ -225,9 +226,10 @@ def realtime(measured, path=common.REFERENCE):
     found = {}
     for e in entries:
         try:
-            if e["simulator"] == "sim" and (n := measured["benchmarks"].get(e["benchmark"])):
+            b = common.renamed(e["benchmark"])
+            if e["simulator"] == "sim" and (n := measured["benchmarks"].get(b)):
                 factor = e["cycles"] / common.CLOCK_HZ / common.ratio_time(e["runs"])
-                found[e["benchmark"]] = factor * e["instructions"] / window(n), e["date"][:10]
+                found[b] = factor * e["instructions"] / window(n), e["date"][:10]
         except (KeyError, TypeError, ValueError, ZeroDivisionError):
             continue
     return found

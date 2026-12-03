@@ -14,6 +14,10 @@ over sim's best of the runs 1, 3, and 5), sim's real-time factor and peak memory
 with `./x bench-reference --all --benchmark B,...`; exit 1 if any."""
 import argparse, json, os, pathlib, sys
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "tools/bench"))
+from common import renamed  # noqa: E402
+
 OTHERS = 25.0 * os.cpu_count()  # percent of one CPU: 25 % of the whole machine
 SIBLINGS = 10.0  # percent of one CPU
 AA_LIMIT = 0.08  # tools/bench/reference.py
@@ -22,7 +26,8 @@ COMPETITORS = ("qemu", "qemu-icount", "renode", "unicorn")
 
 
 def load(path):
-    return {(e["simulator"], e["benchmark"]): e for e in json.loads(pathlib.Path(path).read_text())}
+    """{(simulator, benchmark): entry} of the file PATH, each benchmark under its name of today (common.RENAMED)."""
+    return {(e["simulator"], renamed(e["benchmark"])): e for e in json.loads(pathlib.Path(path).read_text())}
 
 
 def best(runs):
