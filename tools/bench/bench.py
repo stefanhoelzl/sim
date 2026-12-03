@@ -4,9 +4,9 @@ bench/numbers.toml that holds them, which the gate's speed check (tools/gate/spe
 
   tools/bench/bench.py [REF] [--write]
 
-It runs the runner examples/profile on each of the gate's ELFs under callgrind and counts the host instructions of the
-window only: those at the block map's addresses are the generated code's, every other one is Rust's (the engine's stubs
-too). It prints both and their sum per benchmark, each beside REF's committed file, or the tree's without REF; a file it
+It runs the runner of its machine (examples/profile, or sim-model-bench's bench-machine-profile) on each of the gate's
+ELFs under callgrind and counts the host instructions of the window only: those at the block map's addresses are the
+generated code's, every other one is Rust's (the engine's stubs too). It prints both and their sum per benchmark, each beside REF's committed file, or the tree's without REF; a file it
 can't compare with gives one line and no number. The comparison is over the benchmarks both hold: one the file lacks is
 shown as new, and the sum over the common ones is `common`, not `all`. --write writes the file. A failure is one line on
 stderr and exit 1. The numbers are the same under any machine load, as long as the code and the tools are. Beside them,
@@ -27,7 +27,7 @@ PATH = "bench/numbers.toml"
 TOOLS = ("rustc", "cpu", "libc", "valgrind")
 NUMBERS = ("generated", "rust")  # of a benchmark; their sum is its window
 MAY_BE_ZERO = ("rust",)
-WINDOW = "profile::window"  # the runner's function between the triggers
+WINDOW = "profile::window"  # the runners' function between the triggers, in their module `profile`
 RUN_TIMEOUT = 600  # seconds, of each external command of a run
 OUT = ROOT / "target/bench/counts"
 
@@ -112,11 +112,13 @@ def jobs():
     return int(os.environ.get("CARGO_BUILD_JOBS") or 1)
 
 
-def measure_all(runner, elf_dir, out=OUT):
-    """{benchmark: its numbers} of RUNNER on the ELFs of ELF_DIR, jobs() at once."""
+def measure_all(runners, elf_dir, out=OUT):
+    """{benchmark: its numbers} on the ELFs of ELF_DIR, each of the runner of its machine, RUNNERS[build.machine(b)],
+    jobs() at once."""
     try:
         with concurrent.futures.ProcessPoolExecutor(jobs()) as pool:
-            runs = {b: pool.submit(measure_one, runner, elf_dir / f"{b}.elf", out) for b in BENCHMARKS}
+            runs = {b: pool.submit(measure_one, runners[build.machine(b)], elf_dir / f"{b}.elf", out)
+                    for b in BENCHMARKS}
             return {b: run.result() for b, run in runs.items()}
     except concurrent.futures.process.BrokenProcessPool:
         raise BenchError("a process of the runs died") from None
@@ -270,19 +272,20 @@ def table(measured, base, factors):
 
 
 def measure(ws, env=None, log=None):
-    """The numbers of the tree: the example of the workspace WS's speed check (its gate data `speed`), built in the
-    release profile (the build's output to LOG), measured on the gate's ELFs."""
-    speed = ws.speed
-    common.run(["cargo", "build", "--release", "-p", speed["package"], "--example", speed["example"],
-                *(["--features", ",".join(speed["features"])] if speed["features"] else [])], env=env, timeout=1800,
-               cwd=ROOT / ws.dir, log=log)
-    runner = workspace.target_dir(ROOT, ws.dir) / "release/examples" / speed["example"]
+    """The numbers of the tree: per machine, the example of the workspace WS's speed check (its gate data `speed`),
+    built in the release profile (the builds' output to LOG), measured on the gate's ELFs of that machine."""
+    runners = {}
+    for machine, speed in ws.speed.items():
+        common.run(["cargo", "build", "--release", "-p", speed["package"], "--example", speed["example"],
+                    *(["--features", ",".join(speed["features"])] if speed["features"] else [])], env=env,
+                   timeout=1800, cwd=ROOT / ws.dir, log=log)
+        runners[machine] = workspace.target_dir(ROOT, ws.dir) / "release/examples" / speed["example"]
     try:
         elfs = build.elf_dir()
     except (build.BuildError, OSError) as e:
         raise BenchError(f"bench build: {e}") from None
     return {"tools": tools(), "elfs": {b: common.elf_hash(elfs / f"{b}.elf") for b in BENCHMARKS},
-            "benchmarks": measure_all(runner, elfs)}
+            "benchmarks": measure_all(runners, elfs)}
 
 
 def tree_numbers():

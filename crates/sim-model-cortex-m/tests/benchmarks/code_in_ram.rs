@@ -6,9 +6,9 @@
 
 use sim::time::Instant;
 use sim_model_cortex_m::CortexM;
-use sim_model_cortex_m::testing::cpu_only;
+use sim_model_cortex_m::testing::{CpuOnly, machine};
 
-use crate::{PS_PER_CYCLE, elf_dir, halt_at, output};
+use crate::harness::{PS_PER_CYCLE, elf_dir, halt_at, output};
 
 /// The expected lines: `<elf> <line>` per line of its output, in output order; `#` lines are comments.
 const EXPECTED: &str = include_str!("../../../../bench/firmware/code-in-ram/expected.txt");
@@ -31,7 +31,7 @@ fn lines(name: &str) -> Vec<&'static str> {
 /// edge; the core at its end.
 fn run(name: &str, split: bool) -> CortexM {
     let elf = std::fs::read(elf_dir().join(format!("{name}.elf"))).unwrap();
-    let (mut core, image) = cpu_only(&elf).unwrap();
+    let (mut core, image) = machine::<CpuOnly>(&elf).unwrap();
     let end = Instant::from_ps(LIMIT * PS_PER_CYCLE);
     let start = halt_at(&mut core, end, 1, name);
     core.resume(core.state().pc + 2).unwrap();
@@ -46,7 +46,7 @@ fn run(name: &str, split: bool) -> CortexM {
     halt_at(&mut core, end, 2, name);
     core.resume(core.state().pc + 2).unwrap();
     halt_at(&mut core, end, 0, name);
-    let out = output(
+    let out = output::<CpuOnly>(
         &core,
         image.symbol("bench_out").unwrap(),
         image.symbol("bench_out_len").unwrap(),

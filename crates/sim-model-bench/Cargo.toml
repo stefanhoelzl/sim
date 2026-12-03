@@ -1,0 +1,32 @@
+[package]
+name = "sim-model-bench"
+description = "The bench machine of membench-registers: the CPU-only machine's flash and SRAM and the bench peripherals, one target over their window at 0x4040_0000."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The peripheral models use only sim's API (`sim::memory`).
+sim.workspace = true
+# The machine reuses the test machines' builder and the CPU-only machine's memories.
+sim-model-cortex-m = { workspace = true, features = ["testing"] }
+
+[dev-dependencies]
+# The block-entry test reads the translator's seam; the runner `bench-machine-profile` its block map.
+sim-engine.workspace = true
+# The runner `bench-machine-profile` names the state's words.
+sim-isa-armv8m.workspace = true
+# The path test writes its ELF file (no binary fixtures).
+object = { workspace = true, features = ["write_std"] }
+
+# The runner of `./x bench-reference` (tools/bench/) on the bench machine.
+[[example]]
+name = "bench-machine"
+
+# The runner of `./x bench` and of the gate's speed check (tools/gate/speed.py) on the bench machine.
+[[example]]
+name = "bench-machine-profile"
+
+[lints]
+workspace = true

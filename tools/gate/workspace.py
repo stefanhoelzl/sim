@@ -42,7 +42,7 @@ class Workspace:
     mutant_groups: dict  # {group: {"crates": [...], "test_packages": [...]}}
     coverage_exempt_files: list = dataclasses.field(default_factory=list)  # paths relative to the root
     bench: bool = False  # the test class `bench` runs, on the benchmark ELFs of tools/bench/build.py
-    speed: dict | None = None  # the speed check: {"package", "example", "features": [...]}
+    speed: dict | None = None  # the speed check: {machine: {"package", "example", "features": [...]}}
     # The directories, relative to the root, of the path dependencies of [workspace.dependencies] outside the workspace.
     outside: list = dataclasses.field(default_factory=list)
 
@@ -139,16 +139,21 @@ def member_deps(name, table, members):
 
 
 def speed_data(gate, where):
-    """The `speed` table of the gate data GATE, checked: None when there is none."""
+    """The `speed` tables of the gate data GATE, one per machine of sim (tools/bench/build.py's `machine`), checked:
+    {machine: {"package", "example", "features"}}, None when there is none."""
     if "speed" not in gate:
         return None
-    table = gate["speed"]
-    if not isinstance(table, dict) or set(table) != SPEED_KEYS:
-        raise WorkspaceError(f"{where}: must be a table of exactly {', '.join(sorted(SPEED_KEYS))}")
-    if not all(isinstance(table[k], str) and table[k] for k in ("package", "example")):
-        raise WorkspaceError(f"{where}: package and example must be names")
-    speed = {k: table[k] for k in ("package", "example")}
-    speed.update(features=strings(table, "features", where))
+    if not isinstance(gate["speed"], dict) or not gate["speed"]:
+        raise WorkspaceError(f"{where}: must be a table of a table per machine")
+    speed = {}
+    for machine, table in gate["speed"].items():
+        at = f"{where}.{machine}"
+        if not isinstance(table, dict) or set(table) != SPEED_KEYS:
+            raise WorkspaceError(f"{at}: must be a table of exactly {', '.join(sorted(SPEED_KEYS))}")
+        if not all(isinstance(table[k], str) and table[k] for k in ("package", "example")):
+            raise WorkspaceError(f"{at}: package and example must be names")
+        speed[machine] = {k: table[k] for k in ("package", "example")}
+        speed[machine].update(features=strings(table, "features", at))
     return speed
 
 
@@ -189,7 +194,7 @@ def load(root, ws_dir):
                    coverage_exempt_files=strings(gate, "coverage-exempt-files", where), bench=gate.get("bench", False),
                    speed=speed_data(gate, f"{where}.speed"), outside=outside_paths(ws_dir, table))
     named = [*ws.target_only, *ws.coverage_exempt, *(c for g in groups.values() for c in g["crates"] + g["test_packages"]),
-             *([ws.speed["package"]] if ws.speed else [])]
+             *(s["package"] for s in (ws.speed or {}).values())]
     if missing := [c for c in named if c not in dirs]:
         raise WorkspaceError(f"{where}: names {missing[0]}, no member")
     if ws.target_only and not isinstance(ws.target, str):

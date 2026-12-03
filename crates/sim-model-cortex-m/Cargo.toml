@@ -8,7 +8,8 @@ license.workspace = true
 publish = false
 
 [features]
-# The CPU-only test machine (`testing::cpu_only`): flash and SRAM. Feature 4's tests enable it.
+# The test machines (`testing`): the CPU-only machine, flash and SRAM, and the builder `machine::<M>` that the bench
+# machine of `sim-model-bench` reuses. Feature 4's tests enable it.
 testing = []
 
 [dependencies]

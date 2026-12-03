@@ -20,7 +20,8 @@ other benchmarks. Done when:
 - every `membench-registers` ELF passes its verdict on the bench machine with 6a's lines unedited, polls lines
   included, in the benchmark tests with its stored cycles, and a run split into slices ends as one run;
 - `./x bench` and `./x bench-reference` run them with the bench machine's runners, `bench/numbers.toml` holds the new
-  entries, and the other benchmarks' entries are unchanged;
+  entries, and the other benchmarks' entries are unchanged up to code generation (the Rust column within 200 to
+  3 680 instructions, at most 0.0003 %; [Changes by the author](#changes-by-the-author));
 - `./x gate` passes.
 
 ## Public API
@@ -32,13 +33,16 @@ peripherals are test hardware of the benchmarks, not an API a user writes agains
 - **`sim-model-bench`**, `crates/sim-model-bench/`, the bench machine's crate: it depends on `sim` and on
   `sim-model-cortex-m` with its feature `testing`; the peripheral models use only `sim`'s API (`sim::memory`).
   Nothing in `sim-model-cortex-m` depends on it, its feature `testing` included. Its dev-dependencies are
-  `sim-engine`, for the seam of the block-entry test, and `object`, for the guest loop's ELF.
+  `sim-engine`, for the seam of the block-entry test and the profile runner's block map, `sim-isa-armv8m`, for the
+  profile runner's names of the state's words, and `object`, for the guest loop's ELF.
   - Public: `BenchMachine`, the bench machine's state: a `CpuOnly` (the flash and the SRAM) and the
     `BenchPeripherals`, `Clone`, `Debug`, `PartialEq`, and `Eq`, with `impl TestMachine`; its fields are private,
     since a harness reads the SRAM through `TestMachine`.
   - Crate-private: `BenchPeripherals`, `impl MemoryMapped`, `Default` its reset, the five peripherals and their
     `AccessCount`; `BenchFlag`, `BenchCounter`, `BenchFifo`, and `BenchPort`, plain types, each `Clone`, `Debug`,
-    `PartialEq`, `Eq`, and `Default` (its reset state), whose register functions take the count; `AccessCount`, a
+    `PartialEq`, `Eq`, and `Default` (its reset state), whose register functions take the count where their
+    behavior depends on time, `BenchFlag`'s and `BenchCounter`'s ([Changes by the author](#changes-by-the-author));
+    `AccessCount`, a
     newtype over `u64`; `BENCH_PERIPHERALS`, `0x4040_0000`, 6a's fixed base, and the window's size, `0xE000`.
   - The block offsets (`BenchFlag` `0x1000` to the second `BenchPort` `0xD000`, bench-board.md's) are `const`s in
     `BenchPeripherals`' module, `src/peripherals.rs`, the only place in Rust that names them.
@@ -150,7 +154,9 @@ Each benchmark runs on the machine of its part, which `tools/bench/build.py` nam
 The models cost what feature 4's path costs any target, about 250 host instructions an access
 ([helper.md:216-222](helper.md#speed); CoreMark measured 267), and a `match` on the block and one on
 the offset. Only the bench machine has three windows, so only `membench-registers` pays the route's bisection over
-three; the CPU-only machine keeps its two, and the other benchmarks' numbers, every column, stay as they are.
+three; the CPU-only machine keeps its two, and the other benchmarks' numbers stay as they are up to code generation:
+measured, every column but Rust's equal, and the Rust column 200 to 3 680 instructions lower, at most 0.0003 %
+([Changes by the author](#changes-by-the-author)).
 `membench-registers`' first numbers are its baseline (README, "Goal").
 
 ## Risks
@@ -188,7 +194,9 @@ The lead's, 2026-12-03, on the models' time (6a's
 
 The human's, 2026-12-03, on the design read:
 5. **One target over the bench window**: `BenchPeripherals: MemoryMapped`, `0xE000` bytes from `0x4040_0000`; the
-   five peripherals are plain types whose register functions take the count, and an access in a gap is a `BusFault`
+   five peripherals are plain types whose register functions take the count where their behavior depends on time
+   (the author's departure, accepted by the lead; [Changes by the author](#changes-by-the-author)), and an access in a
+   gap is a `BusFault`
    that isn't counted, as 6a's C model. The bench machine has three targets, not seven.
 6. **`sim-model-bench` is the bench machine's crate**, not a peripheral crate: it holds `BenchPeripherals` and the
    machine, and depends on `sim` and `sim-model-cortex-m`; nothing in `sim-model-cortex-m` depends on it, and the
@@ -216,3 +224,24 @@ The lead's, 2026-12-03, from this feature's design read; decisions 5 and 6 are t
 - The invariants and the speed are the three windows'.
 - The architecture check of the crate layers is not built; the tooling backlog's `A-gate-layers` names machine crates
   as a layer of their own.
+
+## Changes by the author
+Accepted by the lead after the diff read, 2026-12-03:
+- **The count only where time acts.** `BenchFlag`'s and `BenchCounter`'s register functions take the count;
+  `BenchFifo`'s and `BenchPort`'s don't, since none of their behavior depends on time, and an unused argument would
+  be dead weight.
+- **The CPU-only numbers, unchanged up to code generation.** `./x bench` gives every CPU-only benchmark the same
+  generated instructions, forwardings, loads, stores, and estimate, and a Rust column 200 to 3 680 instructions lower
+  (at most 0.0003 %). A callgrind run of the CPU-only runner `profile` on `crc32`, at c1575bc6a and at this feature's
+  tip, its window only (`--toggle-collect=*profile::window*`), differs by 204 of 251 503 103 instructions, all in
+  code LLVM generates differently once the runner's body is a module generic over the machine; the guest's path
+  (`Soc::read`, the helper, `align`, the targets) is the same to the instruction:
+
+  | Function | c1575bc6a | tip | Change |
+  |---|---|---|---|
+  | `StepBy<RangeInclusive<u32>>::try_fold` (`earlier_keys`, inlined at the tip) | 2 996 | 0 | -2 996 |
+  | `Map<StepBy<..>, earlier_keys::{closure}>::fold` | 0 | 2 809 | +2 809 |
+  | `Translator::place` | 216 | 200 | -16 |
+  | `Translator::resumed` | 44 | 43 | -1 |
+  | `window`, now `profile::profile::window` | 2 | 2 | 0 |
+  | the window | 251 503 103 | 251 502 899 | -204 |

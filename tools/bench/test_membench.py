@@ -104,8 +104,8 @@ class ExpectedTest(unittest.TestCase):
             common.verdict(b, ["1", "2", "0"], work, build.BENCH_COREMARK_ITERATIONS)
 
     def test_the_benchmarks_hold_membench(self):
-        self.assertEqual(common.BENCHMARKS,
-                         ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE])
+        self.assertEqual(common.BENCHMARKS, ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE,
+                                             *build.MEMBENCH_REGISTERS])
         self.assertEqual(len(build.MEMBENCH), 18)
 
 
@@ -144,7 +144,7 @@ class MembenchCodeTest(Work):
 
 class MembenchRegistersTest(Work):
     """membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md): its kernels and its mix,
-    checked by common.verdict against their lines, polls lines included, and kept out of the benchmarks until 6b."""
+    checked by common.verdict against their lines, polls lines included, and among the benchmarks since 6b."""
 
     def test_every_kernel_of_the_part_has_its_elf(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked: the list is derived from

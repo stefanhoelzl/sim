@@ -1,7 +1,8 @@
 //! The Cortex-M33: the options of the U585's core, reset, the cost of each instruction class, and a core that runs
 //! until an instant and stops as the architecture says (specs/planned/cortex-m-core/cortex-m-model.md).
 //!
-//! With the cargo feature `testing`, [`testing`] holds the CPU-only test machine.
+//! With the cargo feature `testing`, [`testing`] holds the test machines: the CPU-only machine, and the builder that
+//! `sim-model-bench`'s bench machine reuses.
 
 #![forbid(unsafe_code)]
 
@@ -33,13 +34,13 @@ pub mod __private {
     /// The CPU-only machine of `elf` run by `translator`: the test seam of the host's error.
     ///
     /// # Errors
-    /// As `testing::cpu_only`'s, the host's that of `translator`.
+    /// As `testing::machine`'s, the host's that of `translator`.
     #[cfg(feature = "testing")]
     pub fn cpu_only_on(
         elf: &[u8],
         translator: std::io::Result<Translator<Armv8m>>,
-    ) -> Result<(CortexM, sim::elf::Image), crate::testing::CpuOnlyError> {
-        crate::testing::machine(elf, translator)
+    ) -> Result<(CortexM, sim::elf::Image), crate::testing::MachineError> {
+        crate::testing::machine_on::<crate::testing::CpuOnly>(elf, translator)
     }
 }
 

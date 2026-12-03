@@ -10,7 +10,9 @@ use sim::elf::ElfError;
 use sim::memory::Width;
 use sim::time::{CycleAt, Instant};
 
-use sim_model_cortex_m::testing::{CpuOnlyError, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, cpu_only};
+use sim_model_cortex_m::testing::{
+    CpuOnly, FLASH, FLASH_SIZE, MachineError, SRAM, SRAM_SIZE, machine,
+};
 use sim_model_cortex_m::{Stop, StopReason};
 
 use crate::{BKPT, at, word};
@@ -142,7 +144,7 @@ const CYCLES: u64 = 38;
 
 #[test]
 fn the_sum_of_an_array_in_sram_runs_to_its_bkpt_in_the_cycles_of_the_cost_table() {
-    let (mut core, _) = cpu_only(&image()).unwrap();
+    let (mut core, _) = machine::<CpuOnly>(&image()).unwrap();
     assert_eq!(core.run_until(at(1_000)), at(1_000));
     assert_eq!(
         core.stop(),
@@ -163,9 +165,9 @@ fn the_sum_of_an_array_in_sram_runs_to_its_bkpt_in_the_cycles_of_the_cost_table(
 /// the edge it reached, at or after its `t`.
 #[test]
 fn runs_split_at_every_cycle_end_as_one_run() {
-    let (mut whole, _) = cpu_only(&image()).unwrap();
+    let (mut whole, _) = machine::<CpuOnly>(&image()).unwrap();
     whole.run_until(at(1_000));
-    let (mut split, _) = cpu_only(&image()).unwrap();
+    let (mut split, _) = machine::<CpuOnly>(&image()).unwrap();
     for n in 0..=CYCLES + 2 {
         let reached = split.run_until(at(n));
         assert!(reached >= at(n), "cycle {n}: {reached:?}");
@@ -183,7 +185,7 @@ fn runs_split_at_every_cycle_end_as_one_run() {
 /// what feature 4's tests read.
 #[test]
 fn the_loaded_image_gives_the_symbols_and_the_core_the_bytes() {
-    let (core, image) = cpu_only(&image()).unwrap();
+    let (core, image) = machine::<CpuOnly>(&image()).unwrap();
     assert_eq!(image.symbol("main"), Some(MAIN));
     let array = image.symbol("array").unwrap();
     assert_eq!(array, SRAM);
@@ -195,8 +197,8 @@ fn the_loaded_image_gives_the_symbols_and_the_core_the_bytes() {
 
 /// The ELF error of the CPU-only machine of `file`, if it fails with one.
 fn elf_error(file: &[u8]) -> Option<ElfError> {
-    match cpu_only(file) {
-        Err(CpuOnlyError::Elf(e)) => Some(e),
+    match machine::<CpuOnly>(file) {
+        Err(MachineError::Elf(e)) => Some(e),
         _ => None,
     }
 }
@@ -209,7 +211,7 @@ fn the_machine_has_the_u585_s_flash_and_sram() {
     assert_eq!((SRAM, SRAM_SIZE), (0x2000_0000, 768 * 1024));
     let last = |base: u32, size: u32| (base + size - 4, vec![0xA5; 4]);
     let file = elf(&[last(FLASH, FLASH_SIZE), last(SRAM, SRAM_SIZE)], &[]);
-    let (core, _) = cpu_only(&file).unwrap();
+    let (core, _) = machine::<CpuOnly>(&file).unwrap();
     let space = core.soc();
     for addr in [FLASH + FLASH_SIZE - 4, SRAM + SRAM_SIZE - 4] {
         assert_eq!(word(&core, addr), Some(0xA5A5_A5A5));
@@ -243,7 +245,7 @@ fn the_machine_runs_at_160_mhz_with_halting_debug() {
         .flat_map(|w| w.to_le_bytes())
         .collect();
     flash.extend(BKPT.to_le_bytes());
-    let (mut core, _) = cpu_only(&elf(&[(FLASH, flash)], &[])).unwrap();
+    let (mut core, _) = machine::<CpuOnly>(&elf(&[(FLASH, flash)], &[])).unwrap();
     assert_eq!(core.run_until(at(10)), at(10));
     assert_eq!(
         core.stop(),

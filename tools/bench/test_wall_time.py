@@ -117,14 +117,17 @@ class KeyTest(Work):
                 self.assertEqual(set(why), expected)
                 self.assertEqual(set(why.values()), {part})
 
-    def test_our_key_holds_the_runner(self):
-        """Guards: a time of another build of ours taken as current."""
-        shutil.copy(shutil.which("true"), self.dir / "runner")
-        with mock.patch.object(reference.sim, "RUNNER", self.dir / "runner"):
-            before = reference.sim.key_parts()
-            with open(self.dir / "runner", "ab") as f:
-                f.write(b"another build")
-            self.assertNotEqual(reference.sim.key_parts(), before)
+    def test_our_key_holds_the_runners(self):
+        """Guards: a time of another build of ours taken as current, the runner of either machine."""
+        examples = [example for _, example, _ in reference.sim.RUNNERS.values()]
+        for example in examples:
+            shutil.copy(shutil.which("true"), self.dir / example)
+        with mock.patch.object(reference.sim, "EXAMPLES", self.dir):
+            for example in examples:
+                before = reference.sim.key_parts()
+                with open(self.dir / example, "ab") as f:
+                    f.write(b"another build")
+                self.assertNotEqual(reference.sim.key_parts(), before, example)
         self.assertEqual(reference.entry_key.__defaults__, (core.__file__,))  # the key hashes the measuring module
 
     def test_a_new_benchmark_is_missing_and_changes_no_other(self):

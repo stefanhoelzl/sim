@@ -15,9 +15,10 @@ license = "AGPL-3.0-or-later"
 # "Mutation testing").
 #
 # `bench`: the test class `bench` (the crates' `tests/benchmarks/`) runs in the gate on the ELFs of tools/bench/build.py,
-# whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) measures the example
-# under callgrind on every benchmark of tools/bench/build.py, as `./x bench` does, and compares with bench/numbers.toml
-# (specs/planned/vectors-and-speed/bench-tools.md).
+# whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) measures, per machine, the
+# example under callgrind on every benchmark of tools/bench/build.py that runs on that machine (build.machine), as
+# `./x bench` does, and compares with bench/numbers.toml (specs/planned/vectors-and-speed/bench-tools.md,
+# specs/planned/memory-access/bench-peripherals.md "The runners").
 #
 # `coverage-exempt-files`: the unit tests' watchdog's abort path, which ends its process before the process writes its
 # coverage profile (specs/architecture/testing.md "Limits"); the re-run test checks it.
@@ -25,10 +26,15 @@ license = "AGPL-3.0-or-later"
 bench = true
 coverage-exempt-files = ["crates/sim-test-support/src/watchdog/abort.rs"]
 
-[workspace.metadata.gate.speed]
+[workspace.metadata.gate.speed.cpu-only]
 package = "sim-model-cortex-m"
 example = "profile"
 features = ["testing"]
+
+[workspace.metadata.gate.speed.bench]
+package = "sim-model-bench"
+example = "bench-machine-profile"
+features = []
 
 [workspace.metadata.gate.mutant-groups.sim]
 crates = ["sim"]
@@ -41,6 +47,11 @@ test-packages = ["sim-vectors"]
 [workspace.metadata.gate.mutant-groups.sim-vectors-format]
 crates = ["sim-vectors-format"]
 test-packages = ["sim-vectors-format", "sim-vectors"]
+
+# The bench machine's crate, its own tests its test package (bench-peripherals.md, Decisions).
+[workspace.metadata.gate.mutant-groups.sim-model-bench]
+crates = ["sim-model-bench"]
+test-packages = ["sim-model-bench"]
 
 # The lint tables are hardware/fw/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root
 # clippy.toml's lists and limits apply too.
@@ -96,6 +107,7 @@ sim-macros = { path = "crates/sim-macros" }
 sim-engine = { path = "crates/sim-engine" }
 sim-isa-armv8m = { path = "crates/sim-isa-armv8m" }
 sim-model-cortex-m = { path = "crates/sim-model-cortex-m" }
+sim-model-bench = { path = "crates/sim-model-bench" }
 sim-vectors-format = { path = "crates/sim-vectors-format" }
 # The ELF loader, `sim::elf`, reused from legacy; its tests write their files with the writer.
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }

@@ -312,6 +312,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-model-bench"
+version = "0.0.0"
+dependencies = [
+ "object",
+ "sim",
+ "sim-engine",
+ "sim-isa-armv8m",
+ "sim-model-cortex-m",
+]
+
+[[package]]
 name = "sim-model-cortex-m"
 version = "0.0.0"
 dependencies = [

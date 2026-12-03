@@ -67,10 +67,23 @@ MEMBENCH_KERNELS = {f"membench-{part}-{k}": (f"{part}_{k.replace('-', '_')}", ca
 MEMBENCH_MIXES = {f"membench-{part}": [f"membench-{part}-{k}" for k in kernels]
                   for part, kernels in MEMBENCH_PARTS.items()}
 # membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md): its kernels and its mix, on the
-# bench peripherals at the fixed base 0x4040_0000. Out of MEMBENCH and so of the benchmarks until sim has the bench
-# peripherals (feature 6b); common.verdict checks their lines.
+# bench peripherals at the fixed base 0x4040_0000. Out of MEMBENCH; common.BENCHMARKS holds it after MEMBENCH_CODE
+# since sim has the bench peripherals (bench-peripherals.md), and common.verdict checks their lines.
 MEMBENCH_REGISTERS = [b for b in [*MEMBENCH_KERNELS, *MEMBENCH_MIXES] if b.startswith("membench-registers")]
 MEMBENCH = [b for b in [*MEMBENCH_KERNELS, *MEMBENCH_MIXES] if b not in MEMBENCH_REGISTERS]
+# The parts whose ELFs, kernels and mix, those outside the mix included, run on sim's bench machine
+# (crates/sim-model-bench), the CPU-only machine and the bench peripherals; every other benchmark runs on the CPU-only
+# machine (bench-peripherals.md, "The runners").
+BENCH_MACHINE_PARTS = ["registers"]
+
+
+def machine(benchmark):
+    """The machine of sim that runs BENCHMARK: "bench" for the ELFs of BENCH_MACHINE_PARTS, else "cpu-only"."""
+    part = MEMBENCH_KERNELS[benchmark][2] if benchmark in MEMBENCH_KERNELS else \
+        benchmark.removeprefix("membench-") if benchmark in MEMBENCH_MIXES else None
+    return "bench" if part in BENCH_MACHINE_PARTS else "cpu-only"
+
+
 # membench-code (specs/planned/memory-access/code-in-ram-firmware.md): each ELF of the system part, under the part name
 # code, linked with common/sections-ram.ld so that its code runs from RAM: {its name: the membench ELF it links}. Out
 # of MEMBENCH; common.BENCHMARKS holds it after MEMBENCH (code-in-ram.md).

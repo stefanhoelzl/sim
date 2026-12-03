@@ -6,7 +6,7 @@ use sim::time::{Freq, Instant, PeriodNotWhole};
 use sim_engine::Translator;
 use sim_model_cortex_m::__private::cpu_only_on;
 use sim_model_cortex_m::testing::{
-    CPU_ONLY, CpuOnly, CpuOnlyError, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE,
+    CPU_ONLY, CpuOnly, FLASH, FLASH_SIZE, MachineError, SRAM, SRAM_SIZE,
 };
 use sim_model_cortex_m::{CortexM, CortexMConfig};
 
@@ -80,5 +80,5 @@ fn the_cpu_only_flash_and_sram_answer_the_path() {
 #[test]
 fn a_host_without_the_translator_is_the_host_error() {
     let error = cpu_only_on(&[], Err(std::io::Error::other("no BMI2")));
-    assert!(matches!(error, Err(CpuOnlyError::Host(e)) if e.to_string() == "no BMI2"));
+    assert!(matches!(error, Err(MachineError::Host(e)) if e.to_string() == "no BMI2"));
 }

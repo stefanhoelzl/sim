@@ -1,6 +1,10 @@
-//! The CPU-only test machine: the U585's flash and SRAM as plain memory, a Cortex-M33 at 160 MHz with halting debug
-//! enabled, run by the translator.
+//! The test machines: the U585's flash and SRAM as plain memory, a Cortex-M33 at 160 MHz with halting debug enabled,
+//! run by the translator.
+//!
+//! [`CpuOnly`] is the CPU-only machine; a [`TestMachine`] is any machine built around its memories, such as the bench
+//! machine of `sim-model-bench` (specs/planned/memory-access/bench-peripherals.md).
 
+use core::fmt::Debug;
 use std::io;
 
 use sim::elf::{ElfError, Image, Region, load};
@@ -24,12 +28,28 @@ pub const SRAM_SIZE: u32 = 768 * 1024;
 /// `e_machine` of an Arm file, `EM_ARM` (the System V ABI's machine numbers).
 const EM_ARM: u16 = 40;
 
-/// The core clock, 160 MHz.
+/// The core clock of every test machine, 160 MHz.
 // compile-time: 160 MHz is in 1 Hz to 10^12 Hz.
 const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Ok(freq) => freq,
     Err(_) => panic!("160 MHz is a frequency"),
 };
+
+/// A test machine's state: its description, its state at reset, and the flash and the SRAM in it, which the loader
+/// fills and a harness reads.
+pub trait TestMachine: Clone + Debug + PartialEq + 'static {
+    /// The machine's targets, sorted by base, the windows apart, each base and size even.
+    const DESCRIPTION: &'static [Target<Self>];
+
+    /// The state at reset, the memories zero.
+    fn reset() -> Self;
+
+    /// The flash and the SRAM.
+    fn memories(&self) -> &CpuOnly;
+
+    /// The flash and the SRAM, to load them.
+    fn memories_mut(&mut self) -> &mut CpuOnly;
+}
 
 /// The CPU-only machine's state: its flash and its SRAM.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,9 +78,28 @@ pub const CPU_ONLY: &[Target<CpuOnly>] = &[
     },
 ];
 
-/// Why the CPU-only machine can't be made.
+impl TestMachine for CpuOnly {
+    const DESCRIPTION: &'static [Target<Self>] = CPU_ONLY;
+
+    fn reset() -> Self {
+        Self {
+            flash: Flash::new(vec![0; FLASH_SIZE as usize]),
+            sram: Ram::new(vec![0; SRAM_SIZE as usize]),
+        }
+    }
+
+    fn memories(&self) -> &CpuOnly {
+        self
+    }
+
+    fn memories_mut(&mut self) -> &mut CpuOnly {
+        self
+    }
+}
+
+/// Why a test machine can't be made.
 #[derive(Debug, thiserror::Error)]
-pub enum CpuOnlyError {
+pub enum MachineError {
     /// The ELF file doesn't load into the flash and the SRAM.
     #[error("the ELF file: {0}")]
     Elf(#[from] ElfError),
@@ -69,41 +108,39 @@ pub enum CpuOnlyError {
     Host(#[from] io::Error),
 }
 
-/// The CPU-only machine with the ELF executable `elf` loaded, after a reset, run by the translator, and the loaded
+/// The test machine `M` with the ELF executable `elf` loaded, after a reset, run by the translator, and the loaded
 /// image.
 ///
 /// # Errors
-/// [`CpuOnlyError::Elf`] for an ELF file that doesn't load into the flash and the SRAM; [`CpuOnlyError::Host`] for a
+/// [`MachineError::Elf`] for an ELF file that doesn't load into the flash and the SRAM; [`MachineError::Host`] for a
 /// host the translator can't run on.
 ///
 /// # Panics
 /// Never: the period of 160 MHz is 6250 ps, whole (invariant-not-enforced: cpu-only-clock).
-pub fn cpu_only(elf: &[u8]) -> Result<(CortexM, Image), CpuOnlyError> {
-    machine(elf, Translator::new())
+pub fn machine<M: TestMachine>(elf: &[u8]) -> Result<(CortexM, Image), MachineError> {
+    machine_on::<M>(elf, Translator::new())
 }
 
-/// The CPU-only machine of `elf`, run by `translator` if the host gave one: [`cpu_only`] with the translator's
-/// error, which a host with BMI2 never gives, reachable by a test through `__private::cpu_only_on`.
-pub(crate) fn machine(
+/// The test machine `M` of `elf`, run by `translator` if the host gave one: [`machine`] with the translator's error,
+/// which a host with BMI2 never gives, reachable by a test through `__private::cpu_only_on`.
+pub(crate) fn machine_on<M: TestMachine>(
     elf: &[u8],
     translator: io::Result<Translator<Armv8m>>,
-) -> Result<(CortexM, Image), CpuOnlyError> {
+) -> Result<(CortexM, Image), MachineError> {
     let translator = translator?;
-    let mut machine = CpuOnly {
-        flash: Flash::new(vec![0; FLASH_SIZE as usize]),
-        sram: Ram::new(vec![0; SRAM_SIZE as usize]),
-    };
+    let mut machine = M::reset();
+    let memories = machine.memories_mut();
     let image = load(
         elf,
         EM_ARM,
         &mut [
             Region {
                 base: FLASH,
-                bytes: machine.flash.bytes_mut(),
+                bytes: memories.flash.bytes_mut(),
             },
             Region {
                 base: SRAM,
-                bytes: machine.sram.bytes_mut(),
+                bytes: memories.sram.bytes_mut(),
             },
         ],
     )?;
@@ -116,7 +153,23 @@ pub(crate) fn machine(
         clippy::expect_used,
         reason = "invariant-not-enforced: cpu-only-clock (160 MHz has a whole period, 6250 ps)"
     )]
-    let core = CortexM::new(config, Soc::new(CPU_ONLY, machine), translator)
+    let core = CortexM::new(config, Soc::new(M::DESCRIPTION, machine), translator)
         .expect("160 MHz has a whole period");
     Ok((core, image))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CpuOnly, FLASH_SIZE, SRAM_SIZE, TestMachine};
+
+    /// The CPU-only machine is its own memories, zero at reset.
+    #[test]
+    fn the_cpu_only_machine_is_its_own_memories() {
+        let mut machine = CpuOnly::reset();
+        assert_eq!(machine.memories().flash.bytes().len(), FLASH_SIZE as usize);
+        assert!(machine.memories().sram.bytes().iter().all(|&b| b == 0));
+        machine.memories_mut().sram.bytes_mut()[0] = 7;
+        assert_eq!(machine.sram.bytes()[0], 7);
+        assert_eq!(machine.memories().sram.bytes().len(), SRAM_SIZE as usize);
+    }
 }
