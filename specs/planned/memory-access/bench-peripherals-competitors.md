@@ -46,7 +46,9 @@ Between the firmware, the tools, and the competitors; each is new:
   `int bp_read(struct bp *, uint32_t offset, uint32_t *value)`; and
   `int bp_write(struct bp *, uint32_t offset, uint32_t value)`. Each takes a word's offset from the fixed base, finds
   the peripheral from the offset's 4 KB block, and returns 0, or `BP_UNMAPPED` for an offset outside the five blocks,
-  which it doesn't count as an access.
+  which it doesn't count as an access. The test seam `struct bp *bp_create_at(uint64_t count)` makes the state at
+  reset with the count at `count`; `bp_create` calls it with 0, and only the C model's test calls it otherwise, as
+  6b's `BenchPeripherals::at`.
 - **An unmapped offset** is a bus error on every emulator, and the run fails at it: QEMU's device returns
   `MEMTX_DECODE_ERROR` from its `read_with_attrs` and `write_with_attrs`, which the core takes as a BusFault, escalated
   to HardFault, which the trigger handler reports as a fault; Unicorn's callback calls `uc_emu_stop` and the runner
@@ -212,7 +214,7 @@ that counts takes the next t, from 0; one that faults takes none. A read's expec
 | one count for the five | `W Flag.DELAY 2`, `W Flag.START 0`, `R Port.OUT`, `R Port2.OUT`, `R Flag.STATUS` | t2 0, t3 0, t4 `0xFF01` |
 
 The C model's test takes no `R16` case, since `bp_read` has no width (each adapter refuses a narrower access), and
-reaches the `UP` case's count by 2^32 - 1 accesses; 6b's tests reach it through their seam.
+starts the `UP` case at the count 2^32 - 1 through `bp_create_at`, as 6b's tests do through `BenchPeripherals::at`.
 
 ## The kernels at integration
 The changes this feature's author makes to the kernels of 6f5f009a0, as firmware, each from the lead's decisions after
@@ -361,3 +363,6 @@ The lead's, 2026-12-03, from feature 6b's design read
   it ([Hand-worked cases](#hand-worked-cases)); the `RX` sequence starts at 0, as the spike's.
 - An offset inside a block that names no register counts as an access with no effect
   ([Behavior the models share](#behavior-the-models-share)).
+- The C model's test starts the `UP` case at the count 2^32 - 1 through a test seam, `bp_create_at(count)`, which
+  `bp_create` calls with 0, the shape of 6b's `BenchPeripherals::at`, not through 2^32 - 1 accesses
+  ([Interfaces](#interfaces)).
