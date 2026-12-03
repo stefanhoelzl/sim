@@ -30,6 +30,25 @@ Cargo.toml, both crates, Cargo.lock); the props binaries and the workspace's `pr
   pattern, or a plain list of `#[test]` functions where the choices are few); the props binaries' code moves into
   each crate's unit tests; every shrunk failure in a proptest-regressions file, if any, becomes a named case.
 
+## The spike's cases (446435f0f; the human, 2026-12-03)
+No proptest-regressions file exists. bridge.rs is the props' fake, which the cases replace with fw-core's own `Rig`
+and fake (src/bridge/tests). Debug-built today: 15 to 337 ms a property.
+- **i2c_speed:** the edges from the formula at 144 MHz: 1, 1318, 1319, 999 999, 1 000 000, 1 000 001, 1 999 999,
+  `u32::MAX` (the low count passes 0xFFFF between 1318 and 1319 Hz; the high-count minimum and SDA hold never decide
+  at 144 MHz, as today).
+- **serial:** every byte value at each of the 8 byte positions, 0 and `u64::MAX` (2050 cases).
+- **pins:** scripted transitions (one op from empty; two ops over pin classes fixed, low, middle, high), named
+  scenarios, and long histories as a covering design (the human): 19 operation slots as columns (kind, block, pin
+  class), every pair of slot values in some sequence, the pin within its class from the row's identity hash, as the
+  ISA vectors do; each sequence against the model.
+- **streams:** the table's 147 rows, alignment, the arena's bound, and the instruction memory's bound (about 200).
+- **request, cut, response, worst-case fit:** every field's varint edges, every value of small enums, the stream's
+  pairs, every pair of adjacent op kinds (requests) and result kinds (responses), the limits' edges; every cut of
+  each single-op case; the largest instance of each result.
+- **The covering form:** one test-only module of about 25 lines shared by both crates (a seeded hash of the row's
+  identity, and a pair covering that takes, for each pair of columns and each pair of their values, one row);
+  plain `#[test]`s per rule or kind; a small `macro_rules!` for the 19 per-op-kind tests.
+
 ## Public API
 None: tests.
 
