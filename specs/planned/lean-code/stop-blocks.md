@@ -35,8 +35,8 @@ Done when the target holds, the oracle tests pass, and `./x gate` passes.
   translation cache or by `earlier_keys`.
 
 ## Mechanisms
-Adds the table of kept blocks; replaces the take-back of `once`. Deletes `Arena::take_back`, `Arena::end`, and their test
-(arena.rs:94-101, 170-179). Texts that follow: lib.rs:378-379, early-exits.md:40 ("not kept"). The seam
+Adds the table of kept blocks; replaces the take-back of `once`, which stays only for a full table (decision 1), so
+`Arena::take_back` and `Arena::end` stay with their test. Texts that follow: lib.rs:378-379, early-exits.md:40 ("not kept"). The seam
 `__private::blocks` (lib.rs:141-163, a crate interface) lists a kept block as its own block, not as the bytes of the one
 before it; examples/profile.rs:129's map follows.
 
