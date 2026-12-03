@@ -1,6 +1,6 @@
 # Feature 6b: the bench peripherals as targets in sim
 
-Status: agreed; the design read folded in, the human's two decisions taken (2026-12-03). Milestone:
+Status: built (3ac6d5b3b); agreed; the design read folded in, the human's two decisions taken (2026-12-03). Milestone:
 [memory-access](README.md). Concept: [concept.md](concept.md), whose
 [peripheral API](concept.md#the-peripheral-api) the models implement. Builds on feature 4 ([helper.md](helper.md)),
 whose helper takes every access to its target, and on feature 6a
