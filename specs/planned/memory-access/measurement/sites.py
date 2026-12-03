@@ -40,10 +40,13 @@ MIX = {"poll-short": 1223, "timebase": 168, "status": 315, "items": 71, "writes"
 
 
 def register(offset):
-    """(block, register, read class, write class) of the bench window's OFFSET."""
+    """(block, register, read class, write class) of the bench window's OFFSET; an offset no register names ends the
+    script, since it has no class."""
     block = BLOCKS.get(offset & ~0xFFF)
     found = REGISTERS.get(block, {}).get(offset & 0xFFF)
-    return (block, *found) if found else (block, f"{offset & 0xFFF:#x}", "storage", "ignored")
+    if not found:
+        sys.exit(f"sites: the bench window's offset {offset:#x} names no register")
+    return (block, *found)
 
 
 def parse(text):
@@ -149,7 +152,10 @@ def main(argv):
         if d.name.startswith("membench-registers"):
             k = kernel(d.name)
             expected = sum(MIX[m] * PER_CALL[m] for m in MIX) if k == "membench-registers" else CALLS[k] * PER_CALL[k]
-            s["check_bench"] = {"expected": expected, "measured": s["per_target"].get("bench", {}).get("accesses", 0)}
+            measured = s["per_target"].get("bench", {}).get("accesses", 0)
+            s["check_bench"] = {"expected": expected, "measured": measured}
+            if measured != expected:
+                failed.append(f"{d.name}: {measured} accesses to the bench window, 6a's count gives {expected}")
         result[d.name] = s
     a.out.write_text(json.dumps(result, indent=1) + "\n")
     for line in failed:

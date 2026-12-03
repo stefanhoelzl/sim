@@ -206,7 +206,10 @@ Nothing.
 The human's, 2026-12-03: the draft's recommendations 1 to 5 below, as written, with 1's bounds replaced by a later
 decision of the same day; and when the full rerun starts: the lead watches the machine and starts it once the CPUs
 have been less than 20 % busy for more than 30 minutes without a break (the 1-minute load average below 0.2 times
-the CPU count, 3.2 on this 16-thread machine, sampled each minute), with nothing of the repository's running.
+the CPU count, 3.2 on this 16-thread machine, sampled each minute), with nothing of the repository's running. Only
+the first pass started after that logged wait; the later passes started on the human's word that the machine was
+idle, and the human accepted the reference file on that basis (2026-12-03), since every run the ratios use passes
+`quiet.py`'s bounds.
 1. **What "quiet" is, and its check.** Recommended: the lead starts the run with nothing else of the repository's
    running, on mains power, with the machine key of the held entries (core.py:191-206); `quiet.py` then reads the
    figures `core.measure` records per run (core.py:103-167) and passes a run with the other CPUs at most 25 % of the

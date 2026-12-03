@@ -14,11 +14,12 @@ ideas ranked; the human decides the fast path from it (features 8 and on). The r
   cost unattributed (line 0 of inlined code), under the note's 5 %, so no probe was needed.
 - **The bound:** with every access free, the window is the cost outside the accesses. It is below the baseline on
   all 55 benchmarks: on the 38 that today's translator ran, by 2.8 % (`membench-arrays-biquad`) to 58.0 %
-  (`statemate`), and by 25.4 % in the sum of their windows. The bound puts no benchmark out of reach.
+  (`embench-statemate`), and by 25.4 % in the sum of their windows. The bound puts no benchmark out of reach.
 - **Every instruction per served access counts:** about 5 % of the estimate on a benchmark with 5 accesses per 100
   generated instructions, the concept's figure; CoreMark's grant at today's cost plus one load rises 7.0 %. The
-  ideas' extra instructions are estimates (a grant's slot 1, a page table's entry 2); at today's inline cost with no
-  extra instruction, 21 (grants) and 23 (the others) of the 38 stay inside 2 %, against 5 and 1 with them.
+  ideas' extra instructions are estimates (a grant's slot 1, a page table's entry 2); with both at 0, so that a served
+  access costs today's inline path (`rank.py --today-cost`; an event's record keeps its 4), 21 (grants) and 23 (the
+  others) of the 38 stay inside 2 %, against 5 and 1 with them.
 - **Unaligned accesses** dominate where they occur: `membench-arrays-dot`'s 34 128 (16 % of its accesses) put it
   about 70 % over its baseline under every idea, since each leaves them on the path; `membench-arrays-hash`'s 6 682 put
   it 25 to 35 % over.
@@ -55,10 +56,16 @@ uv run --no-project python -I $M/sites.py $S/counts $S/sites.json --twice $S/cou
 git show 865aa8648:bench/numbers.toml > $S/numbers-865.toml   # likewise 741e5e2e3 and 3ac6d5b3b
 uv run --no-project python -I $M/rank.py bench/numbers.toml $S/numbers-865.toml $S/numbers-741.toml \
     $S/numbers-6b.toml $S/split $S/src-865/target/bench/counts $S/sites.json $S/rank.json
+uv run --no-project python -I $M/rank.py bench/numbers.toml $S/numbers-865.toml $S/numbers-741.toml \
+    $S/numbers-6b.toml $S/split $S/src-865/target/bench/counts $S/sites.json $S/rank-today.json --today-cost
 ```
 
+The scripts read every benchmark name through `common.renamed`, so 865aa8648's runs and files, under the old Embench
+names, meet the tip's `embench-` names; the run directories carry the tip's names.
+
 - **The study branch** is `memory-access-f7-study`, tip 70fa52b63, local, unmerged, and unpushed
-  ([Decisions](measurement.md#decisions), 4). Its one commit, on this feature's 40bcc3f36, holds the probe
+  ([Decisions](measurement.md#decisions), 4). Its one commit sits on 40bcc3f36, this feature's first commit before
+  the squash, whose twin on the milestone branch is 71a1183e5 (the same tree); it holds the probe
   (`crates/sim/src/memory/probe.rs`), its hooks in `Soc::read` and `::write`, the site passed to the helper, and the
   runners' `counts.tsv` at the window's end.
 - **The baselines** ([milestone](README.md#goal)): 865aa8648's file for the 20 benchmarks and the two data mixes with
@@ -83,8 +90,8 @@ The table at the study branch's cut (its product lines are this tip's, which equ
 
 | Part | Generated code | Rust |
 |---|---|---|
-| the register saves | pushes and pops of `layout.saved`, `lea rsp` by 8 (exec/block.rs:748-770) | `helper`'s prologue and epilogue |
-| the call | a store's operand moves (translate/memory.rs:103-112), `mov ecx, edx` (block.rs:738), `mov esi`, `mov edx`, `mov rdi`, `mov rax`, `call rax`, `bt`, `jc` (block.rs:757-772), a load's `movsx` (memory.rs:74-77) | native.rs:377-393, :307-319, :359-368, :348-349 |
+| the register saves | pushes and pops of `layout.saved`, `lea rsp` by 8 (exec/block.rs:748-769) | `helper`'s prologue and epilogue |
+| the call | a store's operand moves (translate/memory.rs:103-112), `mov ecx, edx` (block.rs:738), `mov esi`, `mov edx`, `mov rdi`, `mov rax`, `call rax`, `bt`, `jc` (block.rs:757-763, :771), a load's `movsx` (memory.rs:74-77) | native.rs:377-393, :307-319, :359-368, :348-349 |
 | the flag stores | the stores to `n`, `z`, `c`, `v`, `itstate` before the call (memory.rs:63-68) | none |
 | the instant | none | native.rs:323-333 |
 | the alignment | none | translate/mod.rs:561-563, memory_map.rs:26-33, sim's memory.rs:611-660 and :891-937 |
@@ -101,7 +108,7 @@ caller inside a range stays unattributed: 2 per access in `helper` itself, and p
   exactly, on all 55 (`rank.py` lists any difference; it lists none).
 - **The split adds up:** per benchmark the Rust parts and the unattributed sum to the helper's inclusive cost within
   20 instructions (`memcpy`'s share, rounded), and the calls of the targets' functions equal the target part within
-  0.01 %; the unattributed share is 1.67 % (`edn`) to 2.67 % (`membench-registers-writes`).
+  0.01 %; the unattributed share is 1.67 % (`embench-edn`) to 2.67 % (`membench-registers-writes`).
 - **The counts are the product's:** the study branch's calls equal the executions of `call rax` in the product's
   run on all 55; its class `bench` passes with the stored cycles (`./x cargo nextest run -p sim-model-cortex-m -p
   sim-model-bench --no-fail-fast -P bench --cargo-profile release`, with `SIM_BENCH=$E` and the study's target
@@ -252,7 +259,7 @@ last, its first access left out. "Flash", "RAM", and "Bench" count accesses by t
 
 - **No refused access** in any window, and unaligned ones only in `membench-system-stream` and `-packets` (and their
   `membench-code` twins), `membench-arrays-dot`, `-cipher`, `-hash`, and the mixes: 2 or 3 pieces each.
-- **Flash** is 0 to 62 % of the accesses (`crc32` 60 %, `nettle-aes` 62 %); `membench-code` reads no flash in its
+- **Flash** is 0 to 62 % of the accesses (`embench-crc32` 60 %, `embench-nettle-aes` 62 %); `membench-code` reads no flash in its
   window, since its constants are in RAM with its code.
 
 ### Per target and register
@@ -358,12 +365,12 @@ if every access were free. The tip's forwardings are 0 on every benchmark, as ar
 | `membench-registers-poll-long` | 3ac6d5b3b | 286 065 527 | 9 934 897 | 286 065 527 | 19 319 890 | 19 158 478 | -93.2 % | -50.1 % |
 | `membench-registers` | 3ac6d5b3b | 434 055 652 | 13 694 278 | 434 055 652 | 24 846 118 | 23 265 684 | -94.3 % | -56.0 % |
 
-- **Today's translator** ran the 38 in 9.9 M to 270.6 M instructions; the tip runs them 2.3 (`membench-arrays-biquad`) to 28.5 (`statemate`) times longer
+- **Today's translator** ran the 38 in 9.9 M to 270.6 M instructions; the tip runs them 2.3 (`membench-arrays-biquad`) to 28.5 (`embench-statemate`) times longer
   (CoreMark 13.5 times). Outside the accesses the tip is close to today: CoreMark's generated code outside the
   accesses is 9.9 M against 10.2 M at 865aa8648 (its 14.7 M less 5.62 per access), and its Rust outside the helper
   2.8 M against 3.0 M.
 - **The bound** is below every baseline. Its smallest margins are `membench-arrays-biquad` (2.8 %),
-  `aha-mont64` (5.0 %), and `membench-arrays-strided` (6.9 %): benchmarks with few accesses per instruction, where
+  `embench-aha-mont64` (5.0 %), and `membench-arrays-strided` (6.9 %): benchmarks with few accesses per instruction, where
   a fast path has the least room per access. `membench-code` and `membench-registers` are far below their
   baselines, which are slow-path implementations.
 
@@ -381,78 +388,81 @@ an idea leaves on the path keeps its measured cost. The generated code test and 
 | register descriptions | the page table's, and the bench registers' storage reads and storage or ignored writes | the page table's | an estimate |
 | an event per access | the page table's, and every bench register write, its effect deferred as an event | the page table's, + 4 per event (its record) | an estimate |
 
-Today's inline path costs 5.0 (`nsichneu`) to 7.4 (`st`) instructions per access: the flag stores, a store's operand
+Today's inline path costs 5.0 (`embench-nsichneu`) to 7.4 (`embench-st`) instructions per access: the flag stores, a store's operand
 moves, the alignment test where the instruction asks for one, `lea`, `cmp`, `ja`, the region's base load, and the
 access (translate/memory.rs:95-200 at 865aa8648). A benchmark today's translator didn't run takes its twin's
 (`membench-code-X` that of `membench-system-X`), or the mean over the 38, 5.78 (`membench-registers`).
 
 ### Per benchmark
 The rise over the baseline, in %, the larger of the estimate's and the window's ([Decisions](measurement.md#decisions),
-6); 2.0 or less is inside the target.
+6), as `rank.py` prints it, rounded to two decimals. A benchmark is inside the target when its unrounded rise is 2 %
+or less: `embench-st`'s grant, +2.0002 %, shows +2.00 and is outside.
 
 | Benchmark | Today, per access | Grants | Pages, 4 KB | Pages, 1 KB | Register descriptions | Events | Bound |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `coremark` | 5.62 | +7.0 | +17.9 | +17.9 | +17.9 | +17.9 | -28.2 |
-| `embench-aha-mont64` | 6.50 | +1.2 | +2.5 | +2.5 | +2.5 | +2.5 | -5.0 |
-| `embench-crc32` | 5.40 | -5.0 | +5.1 | +5.1 | +5.1 | +5.1 | -39.3 |
-| `embench-cubic` | 7.35 | +2.5 | +6.5 | +6.5 | +6.5 | +6.5 | -22.2 |
-| `embench-edn` | 5.19 | +6.6 | +18.8 | +18.8 | +18.8 | +18.8 | -33.7 |
-| `embench-huffbench` | 5.61 | +9.4 | +19.9 | +19.9 | +19.9 | +19.9 | -30.4 |
-| `embench-matmult-int` | 5.40 | +12.7 | +27.3 | +27.3 | +27.3 | +27.3 | -39.2 |
-| `embench-minver` | 6.17 | +4.4 | +10.1 | +10.1 | +10.1 | +10.1 | -20.3 |
-| `embench-nbody` | 7.28 | +2.2 | +5.9 | +5.9 | +5.9 | +5.9 | -19.0 |
-| `embench-nettle-aes` | 5.17 | -7.6 | +4.1 | +4.1 | +4.1 | +4.1 | -46.4 |
-| `embench-nettle-sha256` | 5.62 | +9.1 | +18.0 | +18.0 | +18.0 | +18.0 | -36.9 |
-| `embench-nsichneu` | 5.01 | +9.4 | +23.1 | +23.1 | +23.1 | +23.1 | -38.4 |
-| `embench-picojpeg` | 5.88 | +8.9 | +20.5 | +20.5 | +20.5 | +20.5 | -39.6 |
-| `embench-qrduino` | 5.22 | +5.9 | +14.6 | +14.6 | +14.6 | +14.6 | -28.3 |
-| `embench-sglib-combined` | 5.80 | +8.5 | +20.9 | +20.9 | +20.9 | +20.9 | -41.9 |
-| `embench-slre` | 6.42 | +4.5 | +14.1 | +14.1 | +14.1 | +14.1 | -40.5 |
-| `embench-st` | 7.43 | +2.0 | +5.2 | +5.2 | +5.2 | +5.2 | -15.8 |
-| `embench-statemate` | 5.89 | +21.6 | +40.4 | +40.4 | +40.4 | +40.4 | -58.0 |
-| `embench-ud` | 5.85 | +7.5 | +17.4 | +17.4 | +17.4 | +17.4 | -31.3 |
-| `embench-wikisort` | 6.99 | +7.5 | +16.0 | +16.0 | +16.0 | +16.0 | -38.2 |
-| `membench-system-queue` | 5.66 | +9.7 | +21.2 | +21.2 | +21.2 | +21.2 | -32.3 |
-| `membench-system-stream` | 5.75 | +8.0 | +16.6 | +16.6 | +16.6 | +16.6 | -30.1 |
-| `membench-system-lists` | 6.16 | +6.6 | +18.8 | +18.8 | +18.8 | +18.8 | -42.3 |
-| `membench-system-alloc` | 5.81 | +5.7 | +14.0 | +14.0 | +14.0 | +14.0 | -24.8 |
-| `membench-system-packets` | 5.70 | +8.6 | +18.5 | +18.5 | +18.5 | +18.5 | -30.0 |
-| `membench-system-calls` | 6.76 | +6.1 | +19.9 | +19.9 | +19.9 | +19.9 | -54.4 |
-| `membench-system-copies` | 6.13 | +9.0 | +20.4 | +20.4 | +20.4 | +20.4 | -37.6 |
-| `membench-system-interpreter` | 5.69 | -0.6 | +6.2 | +6.2 | +6.2 | +6.2 | -23.6 |
-| `membench-arrays-dot` | 5.23 | +70.6 | +72.5 | +72.5 | +72.5 | +72.5 | -8.9 |
-| `membench-arrays-biquad` | 5.41 | +0.7 | +1.7 | +1.7 | +1.7 | +1.7 | -2.8 |
-| `membench-arrays-fft` | 5.54 | +5.8 | +17.4 | +17.4 | +17.4 | +17.4 | -35.3 |
-| `membench-arrays-strided` | 5.51 | +2.4 | +4.9 | +4.9 | +4.9 | +4.9 | -6.9 |
-| `membench-arrays-cipher` | 5.60 | +10.0 | +19.1 | +19.1 | +19.1 | +19.1 | -33.7 |
-| `membench-arrays-hash` | 5.63 | +25.6 | +34.7 | +34.7 | +34.7 | +34.7 | -32.7 |
-| `membench-arrays-bignum` | 5.53 | +8.7 | +19.5 | +19.5 | +19.5 | +19.5 | -30.0 |
-| `membench-arrays-pixels` | 5.95 | +4.8 | +12.0 | +12.0 | +12.0 | +12.0 | -22.5 |
-| `membench-system` | 6.16 | +6.5 | +17.7 | +17.7 | +17.7 | +17.7 | -34.9 |
-| `membench-arrays` | 5.54 | +21.2 | +24.8 | +24.8 | +24.8 | +24.8 | -12.1 |
-| `membench-code-queue` | 5.66 | -25.3 | -34.5 | -34.5 | -34.5 | -34.5 | -64.1 |
-| `membench-code-stream` | 5.75 | -23.4 | -31.9 | -31.9 | -31.9 | -31.9 | -60.6 |
-| `membench-code-lists` | 6.16 | -29.8 | -34.9 | -34.9 | -34.9 | -34.9 | -69.7 |
-| `membench-code-alloc` | 5.81 | -21.4 | -28.6 | -28.6 | -28.6 | -28.6 | -53.9 |
-| `membench-code-packets` | 5.70 | -26.5 | -34.0 | -34.0 | -34.0 | -34.0 | -63.9 |
-| `membench-code-calls` | 6.76 | -25.5 | -36.9 | -36.9 | -36.9 | -36.9 | -77.5 |
-| `membench-code-copies` | 6.13 | -24.8 | -34.4 | -34.4 | -34.4 | -34.4 | -67.1 |
-| `membench-code-interpreter` | 5.69 | -24.3 | -26.0 | -26.0 | -26.0 | -26.0 | -48.3 |
-| `membench-code` | 6.16 | -25.1 | -33.9 | -33.9 | -33.9 | -33.9 | -66.6 |
-| `membench-registers-poll-short` | 5.78 | -2.5 | -2.1 | -2.1 | -4.3 | -3.5 | -53.2 |
-| `membench-registers-timebase` | 5.78 | -12.5 | -10.5 | -10.5 | -10.5 | -10.5 | -47.7 |
-| `membench-registers-status` | 5.78 | -18.2 | -15.4 | -15.4 | -15.4 | -16.9 | -55.7 |
-| `membench-registers-items` | 5.78 | -35.1 | -29.7 | -29.7 | -34.5 | -30.7 | -67.4 |
-| `membench-registers-writes` | 5.78 | -12.5 | -10.6 | -10.6 | -10.7 | -29.6 | -74.2 |
-| `membench-registers-config` | 5.78 | -27.7 | -23.5 | -23.5 | -36.0 | -28.5 | -67.9 |
-| `membench-registers-poll-long` | 5.78 | -0.0 | -0.0 | -0.0 | -0.1 | -0.1 | -50.1 |
-| `membench-registers` | 5.78 | -11.7 | -9.8 | -9.8 | -12.2 | -11.5 | -56.0 |
+| `coremark` | 5.62 | +6.96 | +17.93 | +17.93 | +17.93 | +17.93 | -28.17 |
+| `embench-aha-mont64` | 6.50 | +1.24 | +2.48 | +2.48 | +2.48 | +2.48 | -4.96 |
+| `embench-crc32` | 5.40 | -5.02 | +5.05 | +5.05 | +5.05 | +5.05 | -39.33 |
+| `embench-cubic` | 7.35 | +2.49 | +6.53 | +6.53 | +6.53 | +6.53 | -22.23 |
+| `embench-edn` | 5.19 | +6.61 | +18.81 | +18.81 | +18.81 | +18.81 | -33.72 |
+| `embench-huffbench` | 5.61 | +9.41 | +19.92 | +19.92 | +19.92 | +19.92 | -30.40 |
+| `embench-matmult-int` | 5.40 | +12.74 | +27.28 | +27.28 | +27.28 | +27.28 | -39.24 |
+| `embench-minver` | 6.17 | +4.40 | +10.11 | +10.11 | +10.11 | +10.11 | -20.34 |
+| `embench-nbody` | 7.28 | +2.16 | +5.94 | +5.94 | +5.94 | +5.94 | -19.03 |
+| `embench-nettle-aes` | 5.17 | -7.57 | +4.12 | +4.12 | +4.12 | +4.12 | -46.41 |
+| `embench-nettle-sha256` | 5.62 | +9.11 | +18.01 | +18.01 | +18.01 | +18.01 | -36.91 |
+| `embench-nsichneu` | 5.01 | +9.36 | +23.11 | +23.11 | +23.11 | +23.11 | -38.39 |
+| `embench-picojpeg` | 5.88 | +8.94 | +20.54 | +20.54 | +20.54 | +20.54 | -39.64 |
+| `embench-qrduino` | 5.22 | +5.91 | +14.57 | +14.57 | +14.57 | +14.57 | -28.30 |
+| `embench-sglib-combined` | 5.80 | +8.48 | +20.89 | +20.89 | +20.89 | +20.89 | -41.87 |
+| `embench-slre` | 6.42 | +4.48 | +14.09 | +14.09 | +14.09 | +14.09 | -40.46 |
+| `embench-st` | 7.43 | +2.00 | +5.18 | +5.18 | +5.18 | +5.18 | -15.82 |
+| `embench-statemate` | 5.89 | +21.63 | +40.37 | +40.37 | +40.37 | +40.37 | -58.04 |
+| `embench-ud` | 5.85 | +7.47 | +17.39 | +17.39 | +17.39 | +17.39 | -31.31 |
+| `embench-wikisort` | 6.99 | +7.54 | +16.01 | +16.01 | +16.01 | +16.01 | -38.25 |
+| `membench-system-queue` | 5.66 | +9.75 | +21.16 | +21.16 | +21.16 | +21.16 | -32.32 |
+| `membench-system-stream` | 5.75 | +7.99 | +16.56 | +16.56 | +16.56 | +16.56 | -30.12 |
+| `membench-system-lists` | 6.16 | +6.60 | +18.77 | +18.77 | +18.77 | +18.77 | -42.30 |
+| `membench-system-alloc` | 5.81 | +5.66 | +13.96 | +13.96 | +13.96 | +13.96 | -24.82 |
+| `membench-system-packets` | 5.70 | +8.61 | +18.47 | +18.47 | +18.47 | +18.47 | -30.00 |
+| `membench-system-calls` | 6.76 | +6.09 | +19.89 | +19.89 | +19.89 | +19.89 | -54.40 |
+| `membench-system-copies` | 6.13 | +9.01 | +20.36 | +20.36 | +20.36 | +20.36 | -37.64 |
+| `membench-system-interpreter` | 5.69 | -0.65 | +6.16 | +6.16 | +6.16 | +6.16 | -23.61 |
+| `membench-arrays-dot` | 5.23 | +70.59 | +72.50 | +72.50 | +72.50 | +72.50 | -8.94 |
+| `membench-arrays-biquad` | 5.41 | +0.71 | +1.71 | +1.71 | +1.71 | +1.71 | -2.83 |
+| `membench-arrays-fft` | 5.54 | +5.79 | +17.36 | +17.36 | +17.36 | +17.36 | -35.30 |
+| `membench-arrays-strided` | 5.51 | +2.38 | +4.93 | +4.93 | +4.93 | +4.93 | -6.94 |
+| `membench-arrays-cipher` | 5.60 | +9.97 | +19.06 | +19.06 | +19.06 | +19.06 | -33.68 |
+| `membench-arrays-hash` | 5.63 | +25.57 | +34.67 | +34.67 | +34.67 | +34.67 | -32.67 |
+| `membench-arrays-bignum` | 5.53 | +8.74 | +19.51 | +19.51 | +19.51 | +19.51 | -29.99 |
+| `membench-arrays-pixels` | 5.95 | +4.79 | +12.02 | +12.02 | +12.02 | +12.02 | -22.48 |
+| `membench-system` | 6.16 | +6.46 | +17.74 | +17.74 | +17.74 | +17.74 | -34.94 |
+| `membench-arrays` | 5.54 | +21.20 | +24.85 | +24.85 | +24.85 | +24.85 | -12.11 |
+| `membench-code-queue` | 5.66 | -25.26 | -34.47 | -34.47 | -34.47 | -34.47 | -64.07 |
+| `membench-code-stream` | 5.75 | -23.38 | -31.94 | -31.94 | -31.94 | -31.94 | -60.58 |
+| `membench-code-lists` | 6.16 | -29.75 | -34.94 | -34.94 | -34.94 | -34.94 | -69.74 |
+| `membench-code-alloc` | 5.81 | -21.36 | -28.59 | -28.59 | -28.59 | -28.59 | -53.92 |
+| `membench-code-packets` | 5.70 | -26.49 | -34.03 | -34.03 | -34.03 | -34.03 | -63.86 |
+| `membench-code-calls` | 6.76 | -25.49 | -36.85 | -36.85 | -36.85 | -36.85 | -77.48 |
+| `membench-code-copies` | 6.13 | -24.80 | -34.39 | -34.39 | -34.39 | -34.39 | -67.06 |
+| `membench-code-interpreter` | 5.69 | -24.28 | -26.00 | -26.00 | -26.00 | -26.00 | -48.30 |
+| `membench-code` | 6.16 | -25.07 | -33.85 | -33.85 | -33.85 | -33.85 | -66.64 |
+| `membench-registers-poll-short` | 5.78 | -2.51 | -2.10 | -2.10 | -4.34 | -3.51 | -53.16 |
+| `membench-registers-timebase` | 5.78 | -12.47 | -10.49 | -10.49 | -10.49 | -10.52 | -47.72 |
+| `membench-registers-status` | 5.78 | -18.23 | -15.39 | -15.39 | -15.42 | -16.88 | -55.69 |
+| `membench-registers-items` | 5.78 | -35.14 | -29.65 | -29.65 | -34.52 | -30.68 | -67.35 |
+| `membench-registers-writes` | 5.78 | -12.46 | -10.64 | -10.64 | -10.71 | -29.57 | -74.16 |
+| `membench-registers-config` | 5.78 | -27.72 | -23.45 | -23.45 | -36.03 | -28.50 | -67.95 |
+| `membench-registers-poll-long` | 5.78 | -0.04 | -0.04 | -0.04 | -0.07 | -0.06 | -50.05 |
+| `membench-registers` | 5.78 | -11.69 | -9.84 | -9.84 | -12.22 | -11.53 | -56.00 |
 
 ### The ranking
 By the windows' sum over all 55 benchmarks against the baselines' (8 885 480 150 instructions; estimate 448 691 897),
 with the same sums over the 38 that today's translator ran (894 762 915; estimate 220 194 039), and the benchmarks
-inside 2 %. "At today's cost" repeats the idea with its estimated extra instructions (the slot, the entry, the
-event's record) set to 0, so that it shows what the estimates decide.
+inside 2 %, as `rank.py` prints them. "At today's cost" is `rank.py --today-cost`: the grant's slot and the page
+table's entry set to 0, so that a served access costs today's inline path and the column shows what those two
+estimates decide; an event's record keeps its 4 instructions (the queue pointer's load, the stores of the offset and
+the value, the bump), since today's translator has no events.
 
 | Rank | Idea | Window, all 55 | Estimate, all 55 | Inside 2 %, of 55 | Window, the 38 | Estimate, the 38 | Inside 2 %, of 38 | At today's cost: the 38's window, estimate, inside |
 |---:|---|---:|---:|---:|---:|---:|---:|---|
@@ -467,10 +477,10 @@ event's record) set to 0, so that it shows what the estimates decide.
   `membench-code`'s writes, which a per-site grant sends to the path (RAM holds code). On the 38 the order follows
   the cost per served access, since every idea serves nearly every access there.
 - **The worst benchmark** of every idea is `membench-arrays-dot` (+70.6 % to +72.5 %), its unaligned accesses on the
-  path; then `membench-arrays-hash` (+25.6 % to +34.7 %) and `statemate` (+21.6 % to +40.4 %, 9.6 accesses per 100
-  generated instructions at 865aa8648).
-- **Inside 2 % with the estimates**, grants: `crc32`, `nettle-aes`, `membench-system-interpreter`, and
-  `membench-arrays-biquad`, besides `aha-mont64` (+1.2 %); the others: `membench-arrays-biquad`. Every
+  path; then `membench-arrays-hash` (+25.6 % to +34.7 %) and `embench-statemate` (+21.6 % to +40.4 %, 9.6 accesses
+  per 100 generated instructions at 865aa8648).
+- **Inside 2 % with the estimates**, grants: `embench-aha-mont64`, `embench-crc32`, `embench-nettle-aes`,
+  `membench-system-interpreter`, and `membench-arrays-biquad`; the others: `membench-arrays-biquad`. Every
   `membench-code` and `membench-registers` benchmark is inside under every idea.
 - **The page sizes** serve the same accesses: no benchmark writes to a page that holds a mark, at 1 KB or 4 KB.
 
@@ -535,10 +545,11 @@ uv run --no-project python -I specs/planned/memory-access/measurement/quiet.py b
 ./x bench-reference                               # prints "0 of 275 entries run"
 ```
 
-**The verdict:** `quiet.py` passes all 55 benchmarks, none to run again. In the 275 runs the ratios use, the other
-CPUs were 22 % of one CPU busy at the median, 41 % at the 90th percentile, and 89 % at most (QEMU's run 1 of
-`minver`); the siblings 0.9 % at the median and 7.6 % at most (Unicorn's of `minver`). No benchmark has a "?": sim's
-two sets of runs are within `AA_LIMIT` on each. `./x bench-reference` on the live machine afterwards runs no entry.
+**The verdict:** `quiet.py` passes all 55 benchmarks, none to run again. In the 275 runs the ratios use, as
+`quiet.py` prints them, the other CPUs were 22.2 % of one CPU busy at the median, 40.5 % at the 90th percentile, and
+89.4 % at most (QEMU's run 1 of `embench-minver`); the siblings 0.9 % at the median, 2.7 % at the 90th percentile,
+and 7.6 % at most (Unicorn's run 1 of `embench-minver`). No benchmark has a "?": sim's two sets of runs are within
+`AA_LIMIT` on each. `./x bench-reference` on the live machine afterwards runs no entry.
 
 ### The ratios, the real-time factor, and peak memory
 A ratio is the competitor's best time over sim's best of the runs 1, 3, and 5, so below 1 the competitor is faster;
@@ -604,7 +615,7 @@ VmHWM over its runs, read at the window's end ([Decisions](measurement.md#decisi
 | `membench-system-queue` | 13.003 | 1.15 | 3.4 | 0.06 | 0.11 | 0.17 | 0.40 | 1.60, 3.11, 4.95, 11.72 |
 | `membench-system-stream` | 11.435 | 1.31 | 3.5 | 0.09 | 0.14 | 0.21 | 0.43 | 2.11, 3.42, 5.08, 10.45 |
 
-- **Against today's translator,** QEMU's ratio falls by 3.0 (`membench-arrays-biquad`) to 46 times (`statemate`) on
+- **Against today's translator,** QEMU's ratio falls by 3.0 (`membench-arrays-biquad`) to 46 times (`embench-statemate`) on
   the 38 benchmarks 865aa8648 ran (CoreMark: 2.00 then, 0.08 now), in the order of the 2.3 to 28.5 times the window
   instructions ([Today's translator and the bound](#todays-translator-and-the-bound)).
 - **The real-time factor** is 0.70 (`membench-system-calls`) to 9.93 (`membench-arrays-biquad`); 13 benchmarks run
@@ -619,21 +630,23 @@ The file holds runs of four passes, all on mains power, with the same machine ke
 repository's running:
 1. **Pass 1** (05:10 to 06:51), all 55 benchmarks, after the machine sat quiet for 30 minutes. It failed the draft's
    bound of 25 % of one CPU on the other CPUs, which sat below this machine's idle floor (71 % of one CPU on CPUs 0 to
-   11 with nothing running). Its entries of `membench-code`, `qrduino`, `ud`, and `wikisort` stay in the file.
+   11 with nothing running). Its entries of `membench-code`, `embench-qrduino`, `embench-ud`, and `embench-wikisort` stay in the file.
 2. **Pass 2** (08:34 to about 10:15), the other 51, failed the same bound. 47 of its benchmarks stay in the file.
 3. **Pass 3** (10:22 to 11:45), the same 51, ended at one Renode run of `membench-code-calls` that never sent its
    final stop ("stops 12, not 120"), so `reference.py` wrote nothing (backlog `A-renode-lost-stop`). Its 729 logged
    runs, against pass 2's, measure the passes' reproducibility: over 40 benchmarks and 160 ratios, a ratio changed by
    1.7 % at the mean, 1.1 % at the median, 3.9 % at the 90th percentile, and 9.6 % at worst (`membench-arrays-fft` on
-   Renode); all 11 changes over 5 % are Renode's. Sim's best times changed by 0.9 % at the mean, `minver`'s by
+   Renode); all 11 changes over 5 % are Renode's. Sim's best times changed by 0.9 % at the mean, `embench-minver`'s by
    -8.5 %, whose pass-2 runs had 130 to 170 % of one CPU busy elsewhere.
-4. **The reruns:** `matmult-int`, `membench-code-calls`, `membench-system-stream`, and `minver` with `--all
-   --benchmark` (pass 4, ending 11:56), then `matmult-int` and `minver` once more (pass 5, ending 12:01). Their
-   ratios across the passes stayed within 1.5 % (`matmult-int`) and 3 % (`minver`, from pass 3 on).
+4. **The reruns:** `embench-matmult-int`, `membench-code-calls`, `membench-system-stream`, and `embench-minver` with `--all
+   --benchmark` (pass 4, ending 11:56), then `embench-matmult-int` and `embench-minver` once more (pass 5, ending 12:01). Their
+   ratios across the passes stayed within 1.5 % (`embench-matmult-int`) and 3 % (`embench-minver`, from pass 3 on).
 
 Under the human's bounds of 2026-12-03 every benchmark of the file passes. The logs are in `target/scratch/f7/`:
 `reference-all.log` (pass 1), `reference-rerun.log` (pass 2), `reference-pass3.log`, `reference-pass4.log`, and
-`reference-pass5.log`, with pass 2's file as `reference-pass2.json`.
+`reference-pass5.log`, with pass 2's file as `reference-pass2.json`. Only pass 1 started after the logged 30-minute
+quiet wait (`quiet.log`); passes 2 to 5 started on the human's word that the machine was idle, and the human accepted
+the file on that basis (2026-12-03), since every run the ratios use passes `quiet.py`'s bounds.
 
 ## Departures from the note
 - **The site reaches the helper in `r8`**, a fifth argument, not through a context word: the call site sets

@@ -2,12 +2,15 @@
 the report hands over"): per benchmark, the tip's window, the split, the counts, and today's inline path, against the
 benchmark's baseline; each fast-path idea's estimate; and the ideas ranked by their windows over all benchmarks.
 
-  uv run --no-project python -I rank.py TIP TODAY CODE REGISTERS SPLIT TODAY_RUNS SITES OUT
+  uv run --no-project python -I rank.py TIP TODAY CODE REGISTERS SPLIT TODAY_RUNS SITES OUT [--today-cost]
 
 TIP, TODAY, CODE, REGISTERS: the numbers files of the tip, 865aa8648 (the 20 benchmarks and the two data mixes with
 their kernels), 741e5e2e3 (membench-code), and 3ac6d5b3b (membench-registers); SPLIT/<benchmark>/split.json of
 split.py; TODAY_RUNS/<benchmark>/today.json of `split.py --today` on 865aa8648's runs; SITES the JSON of sites.py.
-OUT is the JSON written; the tables go to stdout.
+Every benchmark name read goes through common.renamed, so the earlier files' old Embench names meet today's. OUT is
+the JSON written; the ranking and the per-benchmark table of the ideas' rises go to stdout. With --today-cost, the
+grant's slot and the page table's entry cost 0, so the served accesses cost today's inline path; an event's record
+keeps its EVENT instructions, since today's translator has no events.
 
 An idea's window is the tip's, less each served access's path at its measured cost (the generated call site, the
 common Rust parts per access, and its target's function per piece of its target and direction), plus the served
@@ -15,11 +18,16 @@ accesses at the idea's cost per access. Every number is host instructions; the e
 and the failed forwardings as counts.py does."""
 import json, pathlib, re, sys, tomllib
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "tools/bench"))
+from common import renamed  # noqa: E402
+
 CYCLES_PER_INSTRUCTION, CYCLES_PER_FORWARDING = 0.259, 11  # tools/bench/counts.py
-LIMIT = 2.0  # percent, tools/gate/speed.py LIMIT_PERCENT
+LIMIT = 2.0  # percent, tools/gate/speed.py LIMIT_PERCENT; a rise counts inside at 2.0 or less, unrounded
 SLOT = 1  # the per-site grant's load of its slot, an estimate
 ENTRY = 2  # the page table's entry load and test, an estimate
-EVENT = 4  # an event's record (queue pointer, two stores, the bump), an estimate
+EVENT = 4  # an event's record: the queue pointer's load, the stores of the offset and the value, its bump; an estimate
+TREE_SLACK = 20  # instructions the helper's parts and its inclusive cost may differ by: memcpy's share, rounded
 # The description's closures, in the order of their targets' functions (peek, read, write per target; the bench
 # window has no peek): closure number -> (target, direction).
 CLOSURES = {1: ("flash", "reads"), 2: ("flash", "writes"), 4: ("RAM", "reads"), 5: ("RAM", "writes"),
@@ -29,7 +37,7 @@ IDEAS = ("bound", "grants", "pages_4k", "pages_1k", "registers", "events")
 
 def numbers(path):
     t = tomllib.loads(pathlib.Path(path).read_text())
-    return t["benchmarks"], t["elfs"]
+    return ({renamed(b): n for b, n in t["benchmarks"].items()}, {renamed(b): h for b, h in t["elfs"].items()})
 
 
 def window(n):
@@ -45,13 +53,15 @@ def rise(new, old):
 
 
 def main(argv):
-    tip_path, today_path, code_path, reg_path, split_dir, today_dir, sites_path, out = argv
+    today_cost = "--today-cost" in argv
+    tip_path, today_path, code_path, reg_path, split_dir, today_dir, sites_path, out = [a for a in argv if a[:2] != "--"]
+    slot, entry = (0, 0) if today_cost else (SLOT, ENTRY)
     tip, tip_elfs = numbers(tip_path)
     today, today_elfs = numbers(today_path)
     code, _ = numbers(code_path)
     registers, _ = numbers(reg_path)
-    sites = json.loads(pathlib.Path(sites_path).read_text())
-    inline = {p.parent.name: json.loads(p.read_text()) for p in pathlib.Path(today_dir).glob("*/today.json")}
+    sites = {renamed(b): s for b, s in json.loads(pathlib.Path(sites_path).read_text()).items()}
+    inline = {renamed(p.parent.name): json.loads(p.read_text()) for p in pathlib.Path(today_dir).glob("*/today.json")}
     mean_inline = sum(v["instructions"] for v in inline.values()) / sum(v["checks"] for v in inline.values())
     result, problems = {}, []
     for b, n in tip.items():
@@ -66,7 +76,7 @@ def main(argv):
         a = s["accesses"]
         gen_parts, rust_parts = s["generated_parts"], s["rust_parts"]
         tree = sum(rust_parts.values()) + s["unattributed"]
-        if abs(tree - s["helper_inclusive"]) > 1e-4 * s["helper_inclusive"]:
+        if abs(tree - s["helper_inclusive"]) > TREE_SLACK:
             problems.append(f"{b}: the parts sum to {tree}, helper's inclusive cost is {s['helper_inclusive']}")
         if s["unattributed"] > 0.05 * s["access_cost"]:
             problems.append(f"{b}: {s['unattributed']} unattributed, over 5 % of the access cost")
@@ -103,11 +113,11 @@ def main(argv):
             return {("flash", "reads"): tp.get("flash_aligned_reads", 0),
                     ("RAM", "reads"): tp.get("RAM_aligned_reads", 0),
                     ("RAM", "writes"): tp.get("RAM_aligned_writes", 0) - tp.get(f"RAM_marked_page_{size}", 0)}
-        plans = {"grants": (grants, served_cost + SLOT, {}),
-                 "pages_4k": (pages("4k"), served_cost + SLOT + ENTRY, {}),
-                 "pages_1k": (pages("1k"), served_cost + SLOT + ENTRY, {}),
-                 "registers": ({**pages("1k"), **bench_storage}, served_cost + SLOT + ENTRY, {}),
-                 "events": ({**pages("1k"), **bench_writes}, served_cost + SLOT + ENTRY,
+        plans = {"grants": (grants, served_cost + slot, {}),
+                 "pages_4k": (pages("4k"), served_cost + slot + entry, {}),
+                 "pages_1k": (pages("1k"), served_cost + slot + entry, {}),
+                 "registers": ({**pages("1k"), **bench_storage}, served_cost + slot + entry, {}),
+                 "events": ({**pages("1k"), **bench_writes}, served_cost + slot + entry,
                             {("bench", "writes"): EVENT})}
         ideas = {"bound": {"window": outside, "generated": outside_gen, "served": a}}
         for idea, (served, cost, extra) in plans.items():
@@ -161,6 +171,14 @@ def main(argv):
               f"{len(result)}, worst {r['worst'][1]} {r['worst'][0]:+.1f} %; on today's {len(today_only)}: window "
               f"{rise(r['window_today'], r['base_window_today']):+.2f} %, estimate "
               f"{rise(r['estimate_today'], r['base_estimate_today']):+.2f} %, inside 2 % {r['inside_today']}")
+        inside = [b for b, x in result.items() if x["ideas"][i]["rise"] <= LIMIT and b in today_only]
+        print(f"{'':<10} inside 2 % of today's: {', '.join(inside) or 'none'}")
+    shown = ("grants", "pages_4k", "pages_1k", "registers", "events", "bound")
+    print("\n| Benchmark | Today, per access | Grants | Pages, 4 KB | Pages, 1 KB | Register descriptions | Events "
+          "| Bound |\n|---|---:|---:|---:|---:|---:|---:|---:|")
+    for b, x in result.items():
+        print(f"| `{b}` | {x['today_per_access']:.2f} | "
+              + " | ".join(f"{x['ideas'][i]['rise']:+.2f}" for i in shown) + " |")
     for p in problems:
         print(f"rank: {p}", file=sys.stderr)
     return 1 if problems else 0

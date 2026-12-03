@@ -17,21 +17,15 @@ import argparse, json, os, pathlib, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "tools/bench"))
 from common import renamed  # noqa: E402
+from reference import AA_LIMIT, CLOCK_HZ, COMPETITORS, aa, best  # noqa: E402
 
 OTHERS = 25.0 * os.cpu_count()  # percent of one CPU: 25 % of the whole machine
 SIBLINGS = 10.0  # percent of one CPU
-AA_LIMIT = 0.08  # tools/bench/reference.py
-CLOCK_HZ = 160_000_000
-COMPETITORS = ("qemu", "qemu-icount", "renode", "unicorn")
 
 
 def load(path):
     """{(simulator, benchmark): entry} of the file PATH, each benchmark under its name of today (common.RENAMED)."""
     return {(e["simulator"], renamed(e["benchmark"])): e for e in json.loads(pathlib.Path(path).read_text())}
-
-
-def best(runs):
-    return min(r["window_s"] for r in runs)
 
 
 def used(e, simulator):
@@ -57,8 +51,28 @@ def ratios(entries, b):
     ours = entries.get(("sim", b))
     if not ours:
         return None, {}
-    our = best(ours["runs"][0::2])
+    our, _ = aa(ours["runs"])
     return ours, {s: best(e["runs"]) / our for s in COMPETITORS if (e := entries.get((s, b)))}
+
+
+def percentile(values, share):
+    """The value of VALUES at SHARE (0 to 1) of their sorted order, the nearest rank."""
+    ranked = sorted(values)
+    return ranked[min(len(ranked) - 1, max(0, round(share * len(ranked)) - 1))]
+
+
+def busy(entries):
+    """The lines of the busy figures of the runs the ratios use: the other CPUs' and the siblings' median, 90th
+    percentile, and largest, with its run, in percent of one CPU."""
+    runs = [(s, b, k, r) for (s, b), e in entries.items() for k, r in [used(e, s)]
+            if r.get("others_percent") is not None]
+    lines = [f"{len(runs)} runs the ratios use, busy in % of one CPU:"]
+    for name, key in (("other CPUs", "others_percent"), ("siblings", "siblings_percent")):
+        values = [r[key] for *_, r in runs]
+        s, b, k, top = max(runs, key=lambda x: x[3][key])
+        lines.append(f"  {name}: median {percentile(values, 0.5):.1f}, 90th percentile {percentile(values, 0.9):.1f}, "
+                     f"largest {top[key]:.1f} ({s}'s run {k + 1} of {b})")
+    return lines
 
 
 def main(argv):
@@ -78,7 +92,7 @@ def main(argv):
                for k, r in [used(e, s)] if (w := failing(r))]
         ours, now = ratios(entries, b)
         if ours:
-            check = best(ours["runs"][1::2]) / best(ours["runs"][0::2])
+            _, check = aa(ours["runs"])
             if abs(check - 1) > AA_LIMIT:
                 why.append(f"sim's two sets apart by {abs(check - 1):.1%}")
         if why:
@@ -86,7 +100,7 @@ def main(argv):
             print(f"quiet: {b}: {'; '.join(why[:3])}", file=sys.stderr)
         if not ours:
             continue
-        our = best(ours["runs"][0::2])
+        our, _ = aa(ours["runs"])
         memory = max(r["memory"] for r in ours["runs"]) / 2 ** 20
         rt = ours["cycles"] / CLOCK_HZ / our
         _, then = ratios(before, b)
@@ -94,6 +108,7 @@ def main(argv):
         old = ", ".join(f"{then[s]:.2f}" if s in then else "-" for s in COMPETITORS)
         lines.append(f"| `{b}` | {our:.3f} | {rt:.2f} | {memory:.1f} | " + " | ".join(cells) + f" | {old} |")
     print("\n".join(lines))
+    print("\n" + "\n".join(busy(entries)))
     print(f"\n{len(benchmarks)} benchmarks, {len(again)} to run again"
           + (f": ./x bench-reference --all --benchmark {','.join(again)}" if again else ""))
     return 1 if again else 0
