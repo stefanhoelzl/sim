@@ -43,6 +43,11 @@ queue line stays, re-run on both oracles, those that now agree listed for the hu
 Removed: `windows`, `Parts`, `Prepared.seed`, `Run.rng`, `TRIES`, `CHOICES`, `ATTEMPTS`. Docs: testing.md (hash and
 regeneration), tests/vectors/README.md ("Everything else of a case", "Protected path").
 
+**The tracing oracle is a type** (the human): the generator takes one oracle that traces its accesses and the others,
+not a list whose first traces. `Oracle::accesses` is no longer optional, the check at generate.rs:158 and the empty
+fallback at :487 go, and so does sim-vectors-unicorn's test of the order. Crate interfaces; the author reports their
+signatures before building.
+
 ## Tests that decide "done"
 The detection check; each part's rule has a unit test; markers, lists, and memory words are distinct; a rule's change
 touches only its encoding; 1 and 8 threads give the same bytes; `./x vectors check`; `./x gate`.
