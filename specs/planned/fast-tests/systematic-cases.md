@@ -1,48 +1,53 @@
 # Feature 8: every part of an ISA vector's case is systematic
 
-Status: in planning; the human decided the feature and the regeneration of the vectors (2026-12-03). Spike first.
-Milestone: [fast-tests](README.md). After feature 5, before feature 6.
+Status: in planning; the human decided the feature and the regeneration (2026-12-03); the design read's thirteen
+findings folded in, four decisions open (below). Spike first. Milestone: [fast-tests](README.md). After feature 5,
+before feature 6.
 
 ## Goal
-A case's fields, operand edges, flags, and IT places are systematic (vectors-and-speed feature 17); the rest is a
-hash of the case's identity or a pseudo-random sequence seeded by it (tests/vectors/README.md, "Everything else of a
-case"). Done when a rule chooses every part, no `Rng` is left in the generator's cases, both oracles agree on every
-stored vector, the translator passes them, the new set catches what the old one did (below), and every unit test
-of `sim-vectors` is under 100 ms of CPU.
+Done when a rule chooses every part of a case and no draw is left in the generator's cases; both oracles agree on
+every stored vector and the translator passes them; the new set catches what the old one (56 298 vectors) does; and
+the generator, CLI, and parallel tests are under 100 ms of CPU.
 
-## The parts (the spike proposes each rule)
-| Part today | Rule |
+## The parts
+| Drawn today | Rule (the spike proposes the values) |
 |---|---|
-| memory words (`generate::windows`, 8 844 words of a sequence a case) | a function of the address, each word and each byte of a word distinct; only the words the trace touched are computed (`prepare` steps the first oracle without them, `reduce` reads them) |
-| R0 to R14 a row doesn't set | a marker per register, all distinct, within its role (base, index, target, value) |
-| PRIMASK, FAULTMASK (two draws), CONTROL, BASEPRI, Q, GE, the inactive SP | columns where the instruction's outcome can depend on them, else fixed |
-| three irregular values of an operand | a fixed list, each value with the fault it shows |
-| base addresses, offsets, indexes, branch targets, the pc | columns of their classes: alignment, the window's ends, the sign |
-| the word's irregular parts | levels of their fields |
-| up to 8 attempts with other values | an ordered list of alternatives a row tries, or a rule that rules the case out before an oracle runs |
-| the undefined words (64 of each width a class) | a covering of the fields that are free |
+| memory words | f(address, level): an edge fills every word, each irregular level a function of its own, the instruction's bytes last; only touched words computed; a word loaded to SP a multiple of 4, to the pc a valid target; lanes of both signs; no byte a store writes |
+| R0 to R14 not set by the row | distinct markers, both signs, varied low bits, within the register's role |
+| irregular operand values | a list per operand, distinct from each other, the markers, and the memory (or varied by the row's index: decision a) |
+| PRIMASK, FAULTMASK | levels of the rerun of a case that completed with both 0 (QEMU aborts on a lockup) |
+| NZCV, Q, GE, CONTROL.SPSEL with MSP not PSP, BASEPRI, ITSTATE and its flags | a column where the instruction reads it (DDI0553 cited); where it preserves it, both values across the encoding's rows |
+| a base's offset 0 to 3, its crossing, a base that is its own index, index sign and shift, a target's bits 0 and 1, the pc mod 4 | columns of their classes |
+| monitor of LDREX and CLREX; of a store-exclusive | presence, address, size as levels; its own address and size, as today (FAILED_APPROACHES) |
+| levels of the IT, unaligned, triple, `again`, and replacement rows; a register shift's upper bits; the word's other bits | by the row's index, as columns |
+| 8 attempts | alternatives listed per drop reason |
+| undefined words and their states | a covering of their free fields, and the state rules above |
+
+## The detection check
+Every mutant the old set catches, the new one catches, with the number of vectors that catch it. The list is committed
+before any new vector exists and not by the author (decision b): the bugs of
+vectors-and-speed/spikes/systematic-vectors/plant.py, faults on the parts replaced here (byte lanes, preserved Q, GE,
+NZ, the monitor, a crossing base, the SP bank), and mechanical ones. One translator commit, one runner, the old set
+from git. Again over all classes after the regeneration.
 
 ## The spike
-On a few classes (ADD (register), LDR (register), STM, MSR, B, STREX): the rules above, and
-- the rows and vectors a class, old and new, and the estimate for all (56 516 today);
-- the pairs and triples shown and left, old and new;
-- **detection:** a fixed list of translator mutants (flags, carries, byte order, sign extension, wrong register, wrong
-  address, writeback, IT, special registers), the same list for both sets: each mutant the old set catches, the new
-  set catches. This is the check that replaces "nothing changed"; a lost mutant is a finding, not a tolerance;
-- both oracles' agreement, and the cases dropped with their reasons;
-- the CPU of the generator, CLI, and parallel tests, and of the per-encoding ISA tests; why the two multi-threaded tests
-  take 4.1 and 3.3 s under coverage (measured, not guessed).
-The author stops and reports; the human decides each part's rule and the number of vectors.
+ADD (register), LDR (register), LDRSH (register), LDM, STM, SEL, SDIV, MLA, MSR, LDREX, STREX, B, undefined: the
+rules' values; vectors a class, old and new; the old pairs counted on both sets, new columns apart; drops and their
+reasons; the detection check; the generator tests' CPU. It stops at a lost mutant or the ceiling (decision d) and
+reports.
 
 ## Then
-All classes regenerated with Unicorn and QEMU; the old files and the pins of their lines replaced in the same commit;
-the disagreement records and the capture queue kept where their case still exists, else listed for the human; the
-README's section rewritten; `rng.rs` goes where nothing uses it (the cut cases and `./x fuzz` of `sim-engine` do).
+All classes but WFI into another root (fp_*.json and stkof.json stay); the old files and pins replaced in one commit:
+plan/tests.rs:844, :1205, :1326, generate/tests.rs:410, and the counts of generate/tests*.rs, which this note lets the
+author edit, new values from the oracles and the rules, never from a run of the generator. Disagreement records and
+queue lines: decision c; new ones get ids that can't collide (`record` skips an existing id silently).
+Removed: `windows`, `Parts`, `Prepared.seed`, `Run.rng`, `TRIES`, `CHOICES`, `ATTEMPTS`. Docs: testing.md (hash and
+regeneration), tests/vectors/README.md ("Everything else of a case", "Protected path").
 
-## Public API
-None: the generator and the vector files. The format stays A.
+## Tests that decide "done"
+The detection check; each part's rule has a unit test; markers, lists, and memory words are distinct; a rule's change
+touches only its encoding; 1 and 8 threads give the same bytes; `./x vectors check`; `./x gate`.
 
 ## Risks
-- Fixed values find only what they were chosen for; values that differ from case to case may catch faults no list
-  names. The detection comparison measures it; the human sees what it can't.
-- Regeneration is add-only's exception (testing.md, "except a regeneration the human decides"): this decision is one.
+A fixed value is one sample: value-dependent faults (lane carries, saturation against the immediate, quotients) are
+found only where a column or list names them.
