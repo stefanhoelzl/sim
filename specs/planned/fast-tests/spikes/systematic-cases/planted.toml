@@ -1,0 +1,160 @@
+# The 20 planted bugs of vectors-and-speed/spikes/systematic-vectors/plant.py, in its order (its number is the id's),
+# as exact replacements: `old` is once in `file`, a path below crates/sim-isa-armv8m/src/.
+[[m]]
+id = "P01"
+class = "planted"
+fault = "R7 read as R6 where it is read into a scratch register"
+file = "translate/emitter.rs"
+old = '''        let n = r.number();
+        match Self::mapped(n) {
+            Some(host) => mov(self, into, host),'''
+new = '''        let n = if r.number() == 7 { 6 } else { r.number() };
+        match Self::mapped(n) {
+            Some(host) => mov(self, into, host),'''
+[[m]]
+id = "P02"
+class = "planted"
+fault = "R11 read as R10"
+file = "translate/emitter.rs"
+old = '''        let n = r.number();
+        match Self::mapped(n) {
+            Some(host) => mov(self, into, host),'''
+new = '''        let n = if r.number() == 11 { 10 } else { r.number() };
+        match Self::mapped(n) {
+            Some(host) => mov(self, into, host),'''
+[[m]]
+id = "P03"
+class = "planted"
+fault = "the destination isn't kept apart from the second operand"
+file = "translate/emitter.rs"
+old = "            t if Some(t) == avoid && !Self::is_scratch(t)"
+new = "            t if false && Some(t) == avoid && !Self::is_scratch(t)"
+[[m]]
+id = "P04"
+class = "planted"
+fault = "MLA with Ra 5 and Rm 11 adds R4"
+file = "descriptions/multiply.rs"
+old = '''        let a = x.reg(self.a.into());
+        lea_index(x, lo, lo, a, Scale::One);'''
+new = '''        let a = if self.a.number() == 5 && self.m.number() == 11 { x.reg(Reg::new(4)) } else { x.reg(self.a.into()) };
+        lea_index(x, lo, lo, a, Scale::One);'''
+[[m]]
+id = "P05"
+class = "planted"
+fault = "ADC (register) ignores the carry in"
+file = "descriptions/alu.rs"
+old = "(ArithOp::Adc, Operand::Reg(r)) => x86!(f; adc "
+new = "(ArithOp::Adc, Operand::Reg(r)) => x86!(f; add "
+[[m]]
+id = "P06"
+class = "planted"
+fault = "LSRS by a register of 32 clears C"
+file = "descriptions/emit.rs"
+old = "; big: ; jne >over ; shr eax, 16 ; shr eax, 16 ; jmp >done"
+new = "; big: ; jne >over ; xor eax, eax ; jmp >done"
+[[m]]
+id = "P07"
+class = "planted"
+fault = "the carry of ASR #32 is bit 30"
+file = "descriptions/alu.rs"
+old = '''    match t {
+        SRType::Lsl => 32 - n,'''
+new = '''    match t {
+        SRType::Asr if n == 32 => 30,
+        SRType::Lsl => 32 - n,'''
+[[m]]
+id = "P08"
+class = "planted"
+fault = "a register shift takes the whole register as its amount"
+file = "descriptions/emit.rs"
+old = "    x86!(x; movzx ecx, cl);\n"
+new = ""
+[[m]]
+id = "P09"
+class = "planted"
+fault = "SDIV of the smallest by -1 saturates"
+file = "descriptions/multiply.rs"
+old = "; negate: ; neg eax ; jmp >done"
+new = "; negate: ; neg eax ; jno >done ; mov eax, i32::MAX ; jmp >done"
+[[m]]
+id = "P10"
+class = "planted"
+fault = "SDIV by 0 gives the sign of the dividend"
+file = "descriptions/multiply.rs"
+old = '''; negate: ; neg eax ; jmp >done
+                    ; zero: ; xor eax, eax'''
+new = '''; negate: ; neg eax ; jmp >done
+                    ; zero: ; sar eax, 31'''
+[[m]]
+id = "P11"
+class = "planted"
+fault = "UDIV by a divisor with the top bit gives 0"
+file = "descriptions/multiply.rs"
+old = '''                    ; test ecx, ecx ; jz >zero
+                    ; xor edx, edx ; div ecx'''
+new = '''                    ; test ecx, ecx ; jz >zero ; js >zero
+                    ; xor edx, edx ; div ecx'''
+[[m]]
+id = "P12"
+class = "planted"
+fault = "QDADD and QDSUB set no Q where the doubling saturates"
+file = "descriptions/saturate.rs"
+old = '''                FlagWord::Q.store_constant(f, 1);
+                x86!(f; doubled:);'''
+new = '''                x86!(f; doubled:);'''
+[[m]]
+id = "P13"
+class = "planted"
+fault = "QSUB and QDSUB negate, then add"
+file = "descriptions/saturate.rs"
+old = "x86!(f; sub Rd(j), Rd(i));"
+new = "x86!(f; neg Rd(i) ; add Rd(j), Rd(i));"
+[[m]]
+id = "P14"
+class = "planted"
+fault = "SSAT, USAT, SSAT16, and USAT16 set Q at the upper bound"
+file = "descriptions/saturate.rs"
+old = "; cmp Rd(i), max ; jg >high"
+new = "; cmp Rd(i), max ; jge >high"
+[[m]]
+id = "P15"
+class = "planted"
+fault = "CLZ of 0 gives 31"
+file = "descriptions/bits.rs"
+old = "x.clobbers_flags(|f| x86!(f; lzcnt Rd(r), Rd(r)));"
+new = "x.clobbers_flags(|f| x86!(f; lzcnt Rd(r), Rd(r) ; cmp Rd(r), 32 ; jne >some ; mov Rd(r), 31 ; some:));"
+[[m]]
+id = "P16"
+class = "planted"
+fault = "HI and LS ignore Z"
+file = "translate/flags.rs"
+old = "asm!(self ; xor ecx, 1 ; and eax, ecx);"
+new = "asm!(self ; test eax, eax);"
+[[m]]
+id = "P17"
+class = "planted"
+fault = "ITSTATE loses a then-else bit as it advances"
+file = "it.rs"
+old = "((self.0 << 1) & 0x1F)"
+new = "((self.0 << 1) & 0x0F)"
+[[m]]
+id = "P18"
+class = "planted"
+fault = "an instruction that sets flags outside an IT block sets them in one"
+file = "descriptions/emit.rs"
+old = "SetFlags::OutsideItBlock => !x.in_it_block(),"
+new = "SetFlags::OutsideItBlock => x.in_it_block() || !x.in_it_block(),"
+[[m]]
+id = "P19"
+class = "planted"
+fault = "an index shifted by 3 is shifted by 2"
+file = "translate/emitter.rs"
+old = "[Scale::One, Scale::Two, Scale::Four, Scale::Eight]"
+new = "[Scale::One, Scale::Two, Scale::Four, Scale::Four]"
+[[m]]
+id = "P20"
+class = "planted"
+fault = "a write of SP keeps its low bits"
+file = "translate/emitter.rs"
+old = '''                asm!(self; and Rd(host.id()), -4);'''
+new = ""

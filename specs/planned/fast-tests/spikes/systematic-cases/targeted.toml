@@ -1,0 +1,1513 @@
+# Faults on every part the design note's table replaces, as exact replacements: `old` is once in `file`, a path below
+# crates/sim-isa-armv8m/src/.
+
+# Byte lanes of loads and stores.
+[[m]]
+id = "T001"
+class = "byte-lanes"
+fault = "a halfword load swaps its bytes"
+file = "translate/memory.rs"
+old = "asm!(self; movzx eax, WORD [rdx + rcx]),"
+new = "asm!(self; movzx eax, WORD [rdx + rcx] ; xchg al, ah),"
+[[m]]
+id = "T002"
+class = "byte-lanes"
+fault = "a word load swaps its two middle bytes"
+file = "translate/memory.rs"
+old = "asm!(self; mov eax, DWORD [rdx + rcx]),"
+new = "asm!(self; mov eax, DWORD [rdx + rcx] ; ror eax, 8 ; xchg al, ah ; rol eax, 8),"
+[[m]]
+id = "T004"
+class = "byte-lanes"
+fault = "a word load drops its top byte"
+file = "translate/memory.rs"
+old = "asm!(self; mov eax, DWORD [rdx + rcx]),"
+new = "asm!(self; mov eax, DWORD [rdx + rcx] ; and eax, 0x00FF_FFFF),"
+[[m]]
+id = "T005"
+class = "byte-lanes"
+fault = "a halfword store stores its low byte twice"
+file = "translate/memory.rs"
+old = "Width::W16 => asm!(self; mov WORD [rax + rcx], dx),"
+new = "Width::W16 => asm!(self; mov BYTE [rax + rcx], dl ; mov BYTE [rax + rcx + 1], dl),"
+[[m]]
+id = "T006"
+class = "byte-lanes"
+fault = "a word store stores its low halfword only"
+file = "translate/memory.rs"
+old = "Width::W32 => asm!(self; mov DWORD [rax + rcx], edx),"
+new = "Width::W32 => asm!(self; mov WORD [rax + rcx], dx),"
+[[m]]
+id = "T007"
+class = "byte-lanes"
+fault = "a byte store writes the next byte too"
+file = "translate/memory.rs"
+old = "Width::W8 => asm!(self; mov BYTE [rax + rcx], dl),"
+new = "Width::W8 => asm!(self; mov WORD [rax + rcx], dx),"
+[[m]]
+id = "T008"
+class = "byte-lanes"
+fault = "a halfword store writes a word"
+file = "translate/memory.rs"
+old = "Width::W16 => asm!(self; mov WORD [rax + rcx], dx),"
+new = "Width::W16 => asm!(self; mov DWORD [rax + rcx], edx),"
+[[m]]
+id = "T009"
+class = "byte-lanes"
+fault = "a byte load reads a halfword"
+file = "translate/memory.rs"
+old = "asm!(self; movzx eax, BYTE [rdx + rcx]),"
+new = "asm!(self; movzx eax, WORD [rdx + rcx]),"
+
+# Sign extension of loads.
+[[m]]
+id = "T012"
+class = "sign-extension"
+fault = "LDRSB extends with zeros"
+file = "translate/memory.rs"
+old = "asm!(self; movsx eax, BYTE [rdx + rcx]),"
+new = "asm!(self; movzx eax, BYTE [rdx + rcx]),"
+[[m]]
+id = "T013"
+class = "sign-extension"
+fault = "LDRSH extends with zeros"
+file = "translate/memory.rs"
+old = "asm!(self; movsx eax, WORD [rdx + rcx]),"
+new = "asm!(self; movzx eax, WORD [rdx + rcx]),"
+[[m]]
+id = "T014"
+class = "sign-extension"
+fault = "LDRSB extends to 16 bits only"
+file = "translate/memory.rs"
+old = "asm!(self; movsx eax, BYTE [rdx + rcx]),"
+new = "asm!(self; movsx eax, BYTE [rdx + rcx] ; movzx eax, ax),"
+[[m]]
+id = "T015"
+class = "sign-extension"
+fault = "LDRSH extends from bit 7"
+file = "translate/memory.rs"
+old = "asm!(self; movsx eax, WORD [rdx + rcx]),"
+new = "asm!(self; movsx eax, BYTE [rdx + rcx]),"
+[[m]]
+id = "T016"
+class = "sign-extension"
+fault = "LDRB extends with the sign"
+file = "translate/memory.rs"
+old = "asm!(self; movzx eax, BYTE [rdx + rcx]),"
+new = "asm!(self; movsx eax, BYTE [rdx + rcx]),"
+[[m]]
+id = "T017"
+class = "sign-extension"
+fault = "LDRH extends with the sign"
+file = "translate/memory.rs"
+old = "asm!(self; movzx eax, WORD [rdx + rcx]),"
+new = "asm!(self; movsx eax, WORD [rdx + rcx]),"
+[[m]]
+id = "T018"
+class = "sign-extension"
+fault = "LDRSB on the slow path extends with zeros"
+file = "translate/memory.rs"
+old = "(Width::W8, Extend::Sign) => asm!(self; movsx eax, al),"
+new = "(Width::W8, Extend::Sign) => {}"
+[[m]]
+id = "T019"
+class = "sign-extension"
+fault = "LDRSH on the slow path extends with zeros"
+file = "translate/memory.rs"
+old = "(Width::W16, Extend::Sign) => asm!(self; movsx eax, ax),"
+new = "(Width::W16, Extend::Sign) => {}"
+[[m]]
+id = "T020"
+class = "sign-extension"
+fault = "LDRSH (register) extends with zeros"
+file = "descriptions/memory.rs"
+old = '''impl LdrshReg {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W16, Extend::Sign);'''
+new = '''impl LdrshReg {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W16, Extend::Zero);'''
+
+# The address: its sign, its carries, and what it adds to.
+[[m]]
+id = "T021"
+class = "address"
+fault = "a subtracted offset is added"
+file = "descriptions/memory.rs"
+old = "imm32.wrapping_neg().cast_signed()"
+new = "imm32.cast_signed()"
+[[m]]
+id = "T022"
+class = "address"
+fault = "a pre-indexed access goes to the base"
+file = "descriptions/memory.rs"
+old = "Offset::Imm(if index { offset } else { 0 })"
+new = "Offset::Imm(if index { 0 } else { 0 * offset })"
+[[m]]
+id = "T023"
+class = "address"
+fault = "a post-indexed access goes to the offset address"
+file = "descriptions/memory.rs"
+old = "Offset::Imm(if index { offset } else { 0 })"
+new = "Offset::Imm(if index { offset } else { offset })"
+[[m]]
+id = "T024"
+class = "address"
+fault = "a literal's base isn't Align(PC, 4)"
+file = "descriptions/memory.rs"
+old = "let address = (x.pc().wrapping_add(4) & !3).wrapping_add_signed(offset);"
+new = "let address = x.pc().wrapping_add(4).wrapping_add_signed(offset);"
+[[m]]
+id = "T025"
+class = "address"
+fault = "the base of LDRD (literal) isn't Align(PC, 4)"
+file = "descriptions/memory.rs"
+old = "let first = (x.pc().wrapping_add(4) & !3).wrapping_add_signed(self.1);"
+new = "let first = x.pc().wrapping_add(4).wrapping_add_signed(self.1);"
+[[m]]
+id = "T026"
+class = "address"
+fault = "the base of ADR isn't Align(PC, 4)"
+file = "descriptions/arith.rs"
+old = "let base = x.pc().wrapping_add(4) & !3;"
+new = "let base = x.pc().wrapping_add(4);"
+[[m]]
+id = "T027"
+class = "address"
+fault = "STRD stores its second word 8 bytes on"
+file = "descriptions/memory.rs"
+old = "for (k, t) in [(0, self.t), (4, self.t2)] {"
+new = "for (k, t) in [(0, self.t), (8, self.t2)] {"
+[[m]]
+id = "T028"
+class = "address"
+fault = "a load of several words reads downwards"
+file = "translate/memory.rs"
+old = "self.lea(Rd(Index::RAX), b, offset.wrapping_add(at));"
+new = "self.lea(Rd(Index::RAX), b, offset.wrapping_sub(at));"
+[[m]]
+id = "T029"
+class = "address"
+fault = "LDMDB and STMDB start one word too high"
+file = "descriptions/memory.rs"
+old = "            (4 * self.count).wrapping_neg().cast_signed()"
+new = "            (4 * self.count).wrapping_neg().wrapping_add(4).cast_signed()"
+[[m]]
+id = "T030"
+class = "address"
+fault = "LDREX's offset isn't scaled"
+file = "descriptions/sync.rs"
+old = "Load::new(Rt, Rn, imm8 << 2).map(Self)"
+new = "Load::new(Rt, Rn, imm8).map(Self)"
+[[m]]
+id = "T031"
+class = "address"
+fault = "STREX's offset isn't scaled"
+file = "descriptions/sync.rs"
+old = "Exclusive::new(Rd, Rt, Rn, imm8 << 2).map(Self)"
+new = "Exclusive::new(Rd, Rt, Rn, imm8).map(Self)"
+[[m]]
+id = "T032"
+class = "base-crossing"
+fault = "a base plus offset loses the carry out of bit 1"
+file = "descriptions/memory.rs"
+old = "x.address(base, Offset::Imm(if index { offset } else { 0 }))"
+new = '''{
+                    let a = x.address(base, Offset::Imm(if index { offset } else { 0 }));
+                    let s = x.scratch();
+                    x.read_into(n.into(), s);
+                    let low = offset & 3;
+                    x.clobbers_flags(|f| {
+                        x86!(f ; and Rd(s.id()), 3 ; add Rd(s.id()), low ; cmp Rd(s.id()), 4 ; jb >keep ; sub Rd(a.id()), 4 ; keep:);
+                    });
+                    x.free(s);
+                    a
+                }'''
+[[m]]
+id = "T033"
+class = "base-crossing"
+fault = "a base plus offset loses the carry out of bit 7"
+file = "descriptions/memory.rs"
+old = "x.address(base, Offset::Imm(if index { offset } else { 0 }))"
+new = '''{
+                    let a = x.address(base, Offset::Imm(if index { offset } else { 0 }));
+                    let s = x.scratch();
+                    x.read_into(n.into(), s);
+                    let low = offset & 0xFF;
+                    x.clobbers_flags(|f| {
+                        x86!(f ; and Rd(s.id()), 0xFF ; add Rd(s.id()), low ; cmp Rd(s.id()), 0x100 ; jb >keep ; sub Rd(a.id()), 0x100 ; keep:);
+                    });
+                    x.free(s);
+                    a
+                }'''
+[[m]]
+id = "T034"
+class = "base-crossing"
+fault = "a base plus offset loses the carry out of bit 11"
+file = "descriptions/memory.rs"
+old = "x.address(base, Offset::Imm(if index { offset } else { 0 }))"
+new = '''{
+                    let a = x.address(base, Offset::Imm(if index { offset } else { 0 }));
+                    let s = x.scratch();
+                    x.read_into(n.into(), s);
+                    let low = offset & 0xFFF;
+                    x.clobbers_flags(|f| {
+                        x86!(f ; and Rd(s.id()), 0xFFF ; add Rd(s.id()), low ; cmp Rd(s.id()), 0x1000 ; jb >keep ; sub Rd(a.id()), 0x1000 ; keep:);
+                    });
+                    x.free(s);
+                    a
+                }'''
+[[m]]
+id = "T036"
+class = "base-crossing"
+fault = "a word access drops the address's bits 0 and 1"
+file = "translate/memory.rs"
+old = '''        asm!(self ; lea ecx, [rax + base] ; cmp ecx, last ; ja =>label);'''
+new = '''        if width == Width::W32 {
+            asm!(self; and eax, -4);
+        }
+        asm!(self ; lea ecx, [rax + base] ; cmp ecx, last ; ja =>label);'''
+[[m]]
+id = "T037"
+class = "base-crossing"
+fault = "a halfword access drops the address's bit 0"
+file = "translate/memory.rs"
+old = '''        asm!(self ; lea ecx, [rax + base] ; cmp ecx, last ; ja =>label);'''
+new = '''        if width == Width::W16 {
+            asm!(self; and eax, -2);
+        }
+        asm!(self ; lea ecx, [rax + base] ; cmp ecx, last ; ja =>label);'''
+[[m]]
+id = "T038"
+class = "base-crossing"
+fault = "a halfword access at offset 3 of a word goes to offset 2"
+file = "translate/memory.rs"
+old = '''        asm!(self ; lea ecx, [rax + base] ; cmp ecx, last ; ja =>label);'''
+new = '''        if width == Width::W16 {
+            asm!(self ; mov ecx, eax ; and ecx, 3 ; cmp ecx, 3 ; jne >fine ; and eax, -2 ; fine:);
+        }
+        asm!(self ; lea ecx, [rax + base] ; cmp ecx, last ; ja =>label);'''
+[[m]]
+id = "T039"
+class = "base-crossing"
+fault = "an access that crosses a region's end takes the fast path"
+file = "translate/memory.rs"
+old = "(region.len - width.bytes()).cast_signed(),"
+new = "(region.len - 1 - 0 * width.bytes()).cast_signed(),"
+[[m]]
+id = "T040"
+class = "base-crossing"
+fault = "LDR, LDRH, and LDRSH fault unaligned"
+file = "descriptions/memory.rs"
+old = "let data = x.load(width, extend, Align::Any, a);"
+new = "let data = x.load(width, extend, Align::Natural, a);"
+[[m]]
+id = "T041"
+class = "base-crossing"
+fault = "STR and STRH fault unaligned"
+file = "descriptions/memory.rs"
+old = "x.store(width, Align::Any, a, value);"
+new = "x.store(width, Align::Natural, a, value);"
+[[m]]
+id = "T042"
+class = "base-crossing"
+fault = "LDM and LDRD don't fault unaligned"
+file = "translate/memory.rs"
+old = "self.load_value(Width::W32, Extend::Zero, Align::Natural);"
+new = "self.load_value(Width::W32, Extend::Zero, Align::Any);"
+[[m]]
+id = "T043"
+class = "base-crossing"
+fault = "a halfword access of natural alignment doesn't fault unaligned"
+file = "translate/memory.rs"
+old = "if align == Align::Natural && width != Width::W8 {"
+new = "if align == Align::Natural && width == Width::W32 {"
+[[m]]
+id = "T044"
+class = "base-crossing"
+fault = "a word access of natural alignment at offset 2 doesn't fault"
+file = "translate/memory.rs"
+old = "let low = bytes(width) - 1;"
+new = "let low = bytes(width).min(2) - 1;"
+[[m]]
+id = "T045"
+class = "base-crossing"
+fault = "STM doesn't fault unaligned"
+file = "descriptions/memory.rs"
+old = '''            let value = x.reg(r);
+            x.store(Width::W32, Align::Natural, a, value);'''
+new = '''            let value = x.reg(r);
+            x.store(Width::W32, Align::Any, a, value);'''
+
+# Writeback.
+[[m]]
+id = "T046"
+class = "writeback"
+fault = "a load writes no base back"
+file = "descriptions/memory.rs"
+old = '''        if let Some((n, value)) = written {
+            x.write(n, value);
+        }'''
+new = '''        if let (Some((n, value)), true) = (written, x.pc() == 1) {
+            x.write(n, value);
+        }'''
+[[m]]
+id = "T047"
+class = "writeback"
+fault = "a store writes no base back"
+file = "descriptions/memory.rs"
+old = '''        x.store(width, Align::Any, a, value);
+        if let Some((n, value)) = self.address.offset_address(x) {
+            x.write(n, value);
+        }'''
+new = '''        x.store(width, Align::Any, a, value);'''
+[[m]]
+id = "T048"
+class = "writeback"
+fault = "a writeback adds where it subtracts"
+file = "descriptions/memory.rs"
+old = "Some((n, x.address(base, Offset::Imm(offset))))"
+new = "Some((n, x.address(base, Offset::Imm(offset.wrapping_abs()))))"
+[[m]]
+id = "T049"
+class = "writeback"
+fault = "an access with a subtracted offset always writes back"
+file = "descriptions/memory.rs"
+old = "wback: wback == 1,"
+new = "wback: wback == 1 || add == 0,"
+[[m]]
+id = "T050"
+class = "writeback"
+fault = "LDM writes no base back"
+file = "descriptions/memory.rs"
+old = "} else if self.wback {"
+new = "} else if self.wback && self.count == 17 {"
+[[m]]
+id = "T051"
+class = "writeback"
+fault = "LDM with the base in the list keeps the base"
+file = "descriptions/memory.rs"
+old = "let new_base = if registers >> n & 1 == 1 {"
+new = "let new_base = if registers >> n & 1 == 2 {"
+[[m]]
+id = "T052"
+class = "writeback"
+fault = "LDM with the base in the list loads the base from the next slot"
+file = "descriptions/memory.rs"
+old = "let slot = (registers & ((1 << n) - 1)).count_ones();"
+new = "let slot = (registers & ((2 << n) - 1)).count_ones().min(self.count - 1);"
+[[m]]
+id = "T053"
+class = "writeback"
+fault = "STM and PUSH write back one word more"
+file = "descriptions/memory.rs"
+old = '''            x.lea(s, base, self.end(before));
+            x.write(self.n, s);'''
+new = '''            x.lea(s, base, self.end(before) + 4);
+            x.write(self.n, s);'''
+[[m]]
+id = "T054"
+class = "writeback"
+fault = "STM with the base lowest in the list stores the written-back base"
+file = "descriptions/memory.rs"
+old = '''            let value = x.reg(r);
+            x.store(Width::W32, Align::Natural, a, value);'''
+new = '''            let mut value = x.reg(r);
+            if self.wback && r.number() == self.n.number() {
+                let s = x.owned(value);
+                x.lea(s, s, self.end(before));
+                value = s;
+            }
+            x.store(Width::W32, Align::Natural, a, value);'''
+[[m]]
+id = "T055"
+class = "writeback"
+fault = "LDRD writes no base back"
+file = "descriptions/memory.rs"
+old = '''            x.write(n, value);
+            x.free(value);'''
+new = '''            let _ = n;
+            x.free(value);'''
+[[m]]
+id = "T056"
+class = "writeback"
+fault = "STRD writes the base back after each store"
+file = "descriptions/memory.rs"
+old = '''            x.store(Width::W32, Align::Natural, a, value);
+        }
+        if let Some((n, value)) = self.address.offset_address(x) {
+            x.write(n, value);
+        }'''
+new = '''            x.store(Width::W32, Align::Natural, a, value);
+            if let Some((n, value)) = self.address.offset_address(x) {
+                x.write(n, value);
+                x.free(value);
+            }
+        }'''
+[[m]]
+id = "T057"
+class = "writeback"
+fault = "a load that writes the pc writes no base back"
+file = "descriptions/memory.rs"
+old = '''        if let Some((n, value)) = written {
+            x.write(n, value);
+        }'''
+new = '''        if let (Some((n, value)), false) = (written, self.to_pc) {
+            x.write(n, value);
+        }'''
+
+# Preserved Q, GE, and NZCV.
+[[m]]
+id = "T058"
+class = "preserved"
+fault = "MSR APSR_nzcvq writes GE"
+file = "descriptions/system.rs"
+old = "if mask & 1 == 1 && x.dsp() {"
+new = "if x.dsp() {"
+[[m]]
+id = "T059"
+class = "preserved"
+fault = "MSR APSR_g writes NZCVQ"
+file = "descriptions/system.rs"
+old = "if mask & 2 == 2 {"
+new = "if mask != 0 {"
+[[m]]
+id = "T060"
+class = "preserved"
+fault = "SSAT, USAT, SSAT16, and USAT16 clear Q"
+file = "descriptions/saturate.rs"
+old = '''    let (i, Bounds { min, max }) = (r.id(), bounds);'''
+new = '''    let (i, Bounds { min, max }) = (r.id(), bounds);
+    FlagWord::Q.store_constant(f, 0);'''
+[[m]]
+id = "T061"
+class = "preserved"
+fault = "QADD, QSUB, QDADD, and QDSUB clear Q"
+file = "descriptions/saturate.rs"
+old = '''        let (i, j) = (a.id(), b.id());
+        x.clobbers_flags(|f| {'''
+new = '''        let (i, j) = (a.id(), b.id());
+        x.clobbers_flags(|f| {
+            FlagWord::Q.store_constant(f, 0);'''
+[[m]]
+id = "T062"
+class = "preserved"
+fault = "SMLAxy clears Q"
+file = "descriptions/dsp.rs"
+old = "x86!(f ; add Rd(r), Rd(a.id()) ; jno >kept);"
+new = "FlagWord::Q.store_constant(f, 0); x86!(f ; add Rd(r), Rd(a.id()) ; jno >kept);"
+[[m]]
+id = "T063"
+class = "preserved"
+fault = "SMLAWy, SMUAD, SMLAD, and SMLSD clear Q"
+file = "descriptions/dsp_multiply.rs"
+old = "    x86!(f ; movsxd Rq(t), Rd(w) ; cmp Rq(t), Rq(w) ; je >fits);"
+new = "    FlagWord::Q.store_constant(f, 0);\n    x86!(f ; movsxd Rq(t), Rd(w) ; cmp Rq(t), Rq(w) ; je >fits);"
+[[m]]
+id = "T064"
+class = "preserved"
+fault = "the saturating parallel instructions clear GE"
+file = "descriptions/simd.rs"
+old = '''        if form.kind == Kind::Modular {
+            FlagWord::GE.store_low(x, c);'''
+new = '''        if form.kind == Kind::Saturating {
+            FlagWord::GE.store_constant(x, 0);
+        }
+        if form.kind == Kind::Modular {
+            FlagWord::GE.store_low(x, c);'''
+[[m]]
+id = "T065"
+class = "preserved"
+fault = "the halving parallel instructions set GE"
+file = "descriptions/simd.rs"
+old = '''        if form.kind == Kind::Modular {
+            FlagWord::GE.store_low(x, c);'''
+new = '''        if form.kind == Kind::Halving {
+            FlagWord::GE.store_constant(x, 15);
+        }
+        if form.kind == Kind::Modular {
+            FlagWord::GE.store_low(x, c);'''
+[[m]]
+id = "T066"
+class = "preserved"
+fault = "the parallel instructions clear Q"
+file = "descriptions/simd.rs"
+old = '''        if form.kind == Kind::Modular {
+            FlagWord::GE.store_low(x, c);'''
+new = '''        FlagWord::Q.store_constant(x, 0);
+        if form.kind == Kind::Modular {
+            FlagWord::GE.store_low(x, c);'''
+[[m]]
+id = "T067"
+class = "preserved"
+fault = "SEL clears GE"
+file = "descriptions/simd.rs"
+old = "        x.write(p.d, s);"
+new = "        x.write(p.d, s);\n        FlagWord::GE.store_constant(x, 0);"
+[[m]]
+id = "T068"
+class = "preserved"
+fault = "a logical operation whose shifter keeps C clears it"
+file = "translate/flags.rs"
+old = '''            FlagKind::Logic { carry: Carry::Dead } => self.flags.loc[2] = Loc::Dropped,'''
+new = '''            FlagKind::Logic { carry: Carry::Dead } => self.flags.loc[2] = Loc::Dropped,
+            FlagKind::Logic { carry: Carry::Unchanged } => self.flags.loc[2] = Loc::At(Place::Const(false)),'''
+[[m]]
+id = "T069"
+class = "preserved"
+fault = "a logical operation of a rotated immediate clears V"
+file = "translate/flags.rs"
+old = '''            } => self.flags.loc[2] = Loc::At(Place::Const(c)),'''
+new = '''            } => {
+                self.flags.loc[2] = Loc::At(Place::Const(c));
+                self.flags.loc[3] = Loc::At(Place::Const(false));
+            }'''
+[[m]]
+id = "T070"
+class = "preserved"
+fault = "a logical operation of a shifted register clears V"
+file = "translate/flags.rs"
+old = '''            } => self.flags.loc[2] = Loc::At(Place::Mem),'''
+new = '''            } => {
+                self.flags.loc[2] = Loc::At(Place::Mem);
+                self.flags.loc[3] = Loc::At(Place::Const(false));
+            }'''
+[[m]]
+id = "T071"
+class = "preserved"
+fault = "a register shift by 0 clears C"
+file = "descriptions/emit.rs"
+old = '''        ; jrcxz >done
+        ; stc
+'''
+new = '''        ; jrcxz >done
+'''
+[[m]]
+id = "T072"
+class = "preserved"
+fault = "MOVS (immediate) that keeps C clears it"
+file = "descriptions/data.rs"
+old = "Carry::Unchanged => None,"
+new = "Carry::Unchanged => Some(false),"
+[[m]]
+id = "T073"
+class = "preserved"
+fault = "ADDS clears Q"
+file = "descriptions/emit.rs"
+old = "    let (start, operand) = match operand {"
+new = "    crate::translate::FlagWord::Q.store_constant(x, 0);\n    let (start, operand) = match operand {"
+[[m]]
+id = "T074"
+class = "preserved"
+fault = "CMP (register) and CMN (register) clear GE"
+file = "descriptions/alu.rs"
+old = "    let (r, m) = (first.id(), v.id());"
+new = "    FlagWord::GE.store_constant(x, 0);\n    let (r, m) = (first.id(), v.id());"
+[[m]]
+id = "T075"
+class = "preserved"
+fault = "MSR APSR_nzcvq keeps Q"
+file = "descriptions/system.rs"
+old = "let written = if live { &words[..] } else { &words[4..] };"
+new = "let written = if live { &words[..4] } else { &words[4..] };"
+[[m]]
+id = "T076"
+class = "preserved"
+fault = "MRS reads Q as 0"
+file = "descriptions/system.rs"
+old = "flags.into_iter().chain(ge.map(|ge| (ge, 16)))"
+new = "flags[..4].iter().copied().chain(ge.map(|ge| (ge, 16)))"
+[[m]]
+id = "T077"
+class = "preserved"
+fault = "MRS reads GE as 0"
+file = "descriptions/system.rs"
+old = "flags.into_iter().chain(ge.map(|ge| (ge, 16)))"
+new = "flags.into_iter().chain(ge.filter(|_| sysm == 99).map(|ge| (ge, 16)))"
+[[m]]
+id = "T078"
+class = "preserved"
+fault = "MLA clears N"
+file = "descriptions/multiply.rs"
+old = '''        lea_index(x, lo, lo, a, Scale::One);'''
+new = '''        lea_index(x, lo, lo, a, Scale::One);
+        crate::translate::FlagWord::N.store_constant(x, 0);'''
+[[m]]
+id = "T079"
+class = "preserved"
+fault = "SDIV and UDIV clear Z"
+file = "descriptions/multiply.rs"
+old = "        x.free(divisor);"
+new = "        x.free(divisor);\n        crate::translate::FlagWord::Z.store_constant(x, 0);"
+[[m]]
+id = "T080"
+class = "preserved"
+fault = "a load clears V"
+file = "descriptions/memory.rs"
+old = "let data = x.load(width, extend, Align::Any, a);"
+new = "let data = x.load(width, extend, Align::Any, a);\n        crate::translate::FlagWord::V.store_constant(x, 0);"
+[[m]]
+id = "T081"
+class = "preserved"
+fault = "STM and STMDB clear Q"
+file = "descriptions/memory.rs"
+old = "let mut offset = self.start(before);"
+new = "let mut offset = self.start(before);\n        crate::translate::FlagWord::Q.store_constant(x, 0);"
+
+# The exclusive monitor.
+[[m]]
+id = "T082"
+class = "monitor"
+fault = "the exclusive loads open no monitor"
+file = "descriptions/sync.rs"
+old = "x86!(x; mov DWORD [r14 + monitor], 1);"
+new = "x86!(x; mov DWORD [r14 + monitor], 0);"
+[[m]]
+id = "T083"
+class = "monitor"
+fault = "a store-exclusive ignores the monitor"
+file = "descriptions/sync.rs"
+old = "                    ; or Rd(i), DWORD [r14 + monitor]"
+new = "                    ; or Rd(i), 1"
+[[m]]
+id = "T084"
+class = "monitor"
+fault = "a store-exclusive always fails"
+file = "descriptions/sync.rs"
+old = "                    ; or Rd(i), DWORD [r14 + monitor]"
+new = "                    ; xor Rd(i), Rd(i)"
+[[m]]
+id = "T085"
+class = "monitor"
+fault = "a store-exclusive that stores gives status 1"
+file = "descriptions/sync.rs"
+old = "            status(x, d, 0);"
+new = "            status(x, d, 1);"
+[[m]]
+id = "T086"
+class = "monitor"
+fault = "a store-exclusive that fails gives status 0"
+file = "descriptions/sync.rs"
+old = "x.if_zero(open, true, |x| status(x, d, 1));"
+new = "x.if_zero(open, true, |x| status(x, d, 0));"
+[[m]]
+id = "T087"
+class = "monitor"
+fault = "a store-exclusive leaves the monitor open"
+file = "descriptions/sync.rs"
+old = '''            status(x, d, 0);
+            x86!(x; mov DWORD [r14 + monitor], 0);'''
+new = '''            status(x, d, 0);'''
+[[m]]
+id = "T088"
+class = "monitor"
+fault = "a store-exclusive unaligned with no monitor doesn't fault"
+file = "descriptions/sync.rs"
+old = "let low = width.bytes().cast_signed() - 1;"
+new = "let low = width.bytes().cast_signed() * 0;"
+[[m]]
+id = "T089"
+class = "monitor"
+fault = "CLREX leaves the monitor open"
+file = "descriptions/sync.rs"
+old = '''        let monitor = field!(exclusive);
+        x86!(x; mov DWORD [r14 + monitor], 0);
+    }'''
+new = '''        let _ = x;
+    }'''
+[[m]]
+id = "T090"
+class = "monitor"
+fault = "a store-exclusive that stores writes 0 to memory"
+file = "descriptions/sync.rs"
+old = '''            let value = x.reg(t.into());
+            x.store(width, Align::Natural, a, value);
+            status(x, d, 0);'''
+new = '''            let value = x.scratch();
+            x86!(x; mov Rd(value.id()), 0);
+            let _ = t;
+            x.store(width, Align::Natural, a, value);
+            status(x, d, 0);'''
+[[m]]
+id = "T091"
+class = "monitor"
+fault = "an exclusive load doesn't write its register where the monitor is open already"
+file = "descriptions/sync.rs"
+old = '''        x.write(self.t, data);
+        if exclusive {'''
+new = '''        if exclusive {
+            let monitor = field!(exclusive);
+            let s = x.scratch();
+            x.clobbers_flags(|f| x86!(f ; mov Rd(s.id()), DWORD [r14 + monitor]));
+            x.if_zero(s, true, |x| x.write(self.t, data));
+        } else {
+            x.write(self.t, data);
+        }
+        if exclusive {'''
+
+# The SP bank.
+[[m]]
+id = "T092"
+class = "sp-bank"
+fault = "MSR MSP writes the other bank"
+file = "descriptions/system.rs"
+old = "x86!(f ; mov DWORD [r14 + w.other_sp], Rd(i) ; jmp >unprivileged ; main: ; mov Rd(p), Rd(i));"
+new = "x86!(f ; mov Rd(p), Rd(i) ; jmp >unprivileged ; main: ; mov DWORD [r14 + w.other_sp], Rd(i));"
+[[m]]
+id = "T093"
+class = "sp-bank"
+fault = "MRS MSP gives the active stack pointer"
+file = "descriptions/system.rs"
+old = "x86!(f ; mov Rd(i), DWORD [r14 + w.other_sp] ; main:);"
+new = "x86!(f ; main:);"
+[[m]]
+id = "T094"
+class = "sp-bank"
+fault = "MRS PSP gives the inactive stack pointer"
+file = "descriptions/system.rs"
+old = "x86!(f ; mov Rd(i), Rd(p) ; main:);"
+new = "x86!(f ; main:);"
+[[m]]
+id = "T095"
+class = "sp-bank"
+fault = "nPRIV is read as SPSEL where the bank is chosen"
+file = "descriptions/system.rs"
+old = "test DWORD [r14 + $w.control], 2 ; jz >main"
+new = "test DWORD [r14 + $w.control], 1 ; jz >main"
+[[m]]
+id = "T096"
+class = "sp-bank"
+fault = "MSR CONTROL that changes SPSEL doesn't change the stack pointer"
+file = "descriptions/system.rs"
+old = '''            ; mov DWORD [r14 + w.other_sp], Rd(p)
+            ; mov Rd(p), Rd(k)
+            ; unprivileged:'''
+new = '''            ; unprivileged:'''
+[[m]]
+id = "T097"
+class = "sp-bank"
+fault = "MSR CONTROL changes the stack pointer where SPSEL stays"
+file = "descriptions/system.rs"
+old = "            ; test Rd(k), 2 ; jz >unprivileged\n"
+new = ""
+[[m]]
+id = "T098"
+class = "sp-bank"
+fault = "MSR MSP and PSP keep the value's low bits"
+file = "descriptions/system.rs"
+old = "        x86!(f; and Rd(i), -4);\n"
+new = ""
+[[m]]
+id = "T099"
+class = "sp-bank"
+fault = "MSR PSP of the active bank writes both"
+file = "descriptions/system.rs"
+old = "x86!(f ; mov Rd(p), Rd(i) ; jmp >unprivileged ; main: ; mov DWORD [r14 + w.other_sp], Rd(i));"
+new = "x86!(f ; mov Rd(p), Rd(i) ; main: ; mov DWORD [r14 + w.other_sp], Rd(i));"
+
+# A base that is its own index; index sign and shift.
+[[m]]
+id = "T100"
+class = "own-index"
+fault = "a base that is its own index isn't added"
+file = "descriptions/memory.rs"
+old = "            Self::Reg { n, m, shift } => {"
+new = '''            Self::Reg { n, m, .. } if n == m => {
+                let base = x.reg(n.into());
+                x.address(base, Offset::Imm(0))
+            }
+            Self::Reg { n, m, shift } => {'''
+[[m]]
+id = "T101"
+class = "own-index"
+fault = "a base that is its own index ignores the shift"
+file = "descriptions/memory.rs"
+old = "x.address(base, Offset::Index(index, shift))"
+new = "x.address(base, Offset::Index(index, if n == m { 0 } else { shift }))"
+[[m]]
+id = "T102"
+class = "own-index"
+fault = "a load whose destination is its base adds no index"
+file = "descriptions/memory.rs"
+old = '''        let a = self.address.emit(x);
+        let data = x.load(width, extend, Align::Any, a);'''
+new = '''        let a = match self.address {
+            Address::Reg { n, .. } if n == self.t => Address::offset(n, 0).emit(x),
+            address => address.emit(x),
+        };
+        let data = x.load(width, extend, Align::Any, a);'''
+[[m]]
+id = "T103"
+class = "own-index"
+fault = "a load whose destination is its index ignores the shift"
+file = "descriptions/memory.rs"
+old = '''        let a = self.address.emit(x);
+        let data = x.load(width, extend, Align::Any, a);'''
+new = '''        let a = match self.address {
+            Address::Reg { n, m, .. } if m == self.t => Address::reg(n, m, 0).emit(x),
+            address => address.emit(x),
+        };
+        let data = x.load(width, extend, Align::Any, a);'''
+[[m]]
+id = "T104"
+class = "index"
+fault = "the index isn't shifted"
+file = "translate/emitter.rs"
+old = "[usize::from(shift.min(3))]"
+new = "[usize::from(shift.min(0))]"
+[[m]]
+id = "T105"
+class = "index"
+fault = "an index shifted by 1 is shifted by 2"
+file = "translate/emitter.rs"
+old = "[Scale::One, Scale::Two, Scale::Four, Scale::Eight]"
+new = "[Scale::One, Scale::Four, Scale::Four, Scale::Eight]"
+[[m]]
+id = "T106"
+class = "index"
+fault = "the index is extended from 16 bits with zeros"
+file = "descriptions/memory.rs"
+old = "let (base, index) = (x.reg(n.into()), x.reg(m.into()));"
+new = '''let (base, index) = (x.reg(n.into()), x.reg(m.into()));
+                let index = x.owned(index);
+                x86!(x; movzx Rd(index.id()), Rw(index.id()));'''
+[[m]]
+id = "T107"
+class = "index"
+fault = "the index is extended from 16 bits with the sign"
+file = "descriptions/memory.rs"
+old = "let (base, index) = (x.reg(n.into()), x.reg(m.into()));"
+new = '''let (base, index) = (x.reg(n.into()), x.reg(m.into()));
+                let index = x.owned(index);
+                x86!(x; movsx Rd(index.id()), Rw(index.id()));'''
+[[m]]
+id = "T108"
+class = "index"
+fault = "a negative index is added as positive"
+file = "descriptions/memory.rs"
+old = "let (base, index) = (x.reg(n.into()), x.reg(m.into()));"
+new = '''let (base, index) = (x.reg(n.into()), x.reg(m.into()));
+                let index = x.owned(index);
+                x.clobbers_flags(|f| x86!(f ; test Rd(index.id()), Rd(index.id()) ; jns >plus ; neg Rd(index.id()) ; plus:));'''
+[[m]]
+id = "T109"
+class = "index"
+fault = "the index loses its top bit"
+file = "descriptions/memory.rs"
+old = "let (base, index) = (x.reg(n.into()), x.reg(m.into()));"
+new = '''let (base, index) = (x.reg(n.into()), x.reg(m.into()));
+                let index = x.owned(index);
+                x.clobbers_flags(|f| x86!(f ; and Rd(index.id()), 0x7FFF_FFFF));'''
+[[m]]
+id = "T110"
+class = "index"
+fault = "TBH doesn't shift its index"
+file = "descriptions/control.rs"
+old = "Offset::Index(index, u8::from(self.halfwords))"
+new = "Offset::Index(index, 0)"
+
+# Loads to SP and the pc; branch targets.
+[[m]]
+id = "T111"
+class = "sp-pc-loads"
+fault = "a branch to a register keeps the target's bit 0"
+file = "translate/emitter.rs"
+old = "asm!(self; and eax, -2);"
+new = ""
+[[m]]
+id = "T112"
+class = "sp-pc-loads"
+fault = "a branch to a register clears the target's bit 1"
+file = "translate/emitter.rs"
+old = "asm!(self; and eax, -2);"
+new = "asm!(self; and eax, -4);"
+[[m]]
+id = "T113"
+class = "sp-pc-loads"
+fault = "a load of the pc with bit 0 clear keeps the Thumb state"
+file = "descriptions/memory.rs"
+old = "x.branch_indirect(data, Interworking::Bx);"
+new = "x.branch_indirect(data, Interworking::No);"
+[[m]]
+id = "T114"
+class = "sp-pc-loads"
+fault = "LDM and POP of the pc with bit 0 clear keep the Thumb state"
+file = "descriptions/memory.rs"
+old = "x.branch_indirect(pc, Interworking::Bx);"
+new = "x.branch_indirect(pc, Interworking::No);"
+[[m]]
+id = "T115"
+class = "sp-pc-loads"
+fault = "LDM and POP of the pc write no base back"
+file = "descriptions/memory.rs"
+old = "if let Some(v) = new_base {"
+new = "if let (Some(v), false) = (new_base, set_pc) {"
+[[m]]
+id = "T116"
+class = "sp-pc-loads"
+fault = "LDM and POP load the pc from the slot before"
+file = "descriptions/memory.rs"
+old = "let pc = set_pc.then(|| x.staged(&stage, k));"
+new = "let pc = set_pc.then(|| x.staged(&stage, k - u32::from(k > 0)));"
+[[m]]
+id = "T117"
+class = "sp-pc-loads"
+fault = "an unaligned load of the pc isn't undefined"
+file = "translate/memory.rs"
+old = "if resolution == Resolution::Execute {"
+new = "if resolution == Resolution::Execute || resolution != Resolution::Execute {"
+[[m]]
+id = "T118"
+class = "sp-pc-loads"
+fault = "an unaligned load of the pc is checked at the base"
+file = "descriptions/memory.rs"
+old = "(Address::Imm { index: true, .. }, Some((_, offset))) => offset,"
+new = "(Address::Imm { n, index: true, .. }, Some(_)) => x.reg(n.into()),"
+[[m]]
+id = "T119"
+class = "sp-pc-loads"
+fault = "a load of SP keeps the old SP's low halfword"
+file = "descriptions/memory.rs"
+old = '''        } else {
+            x.write(self.t, data);
+        }'''
+new = '''        } else {
+            if self.t == SP {
+                let sp = x.reg(SP.into());
+                x.clobbers_flags(|f| x86!(f ; mov Rw(data.id()), Rw(sp.id())));
+            }
+            x.write(self.t, data);
+        }'''
+[[m]]
+id = "T120"
+class = "sp-pc-loads"
+fault = "BLX with bit 0 clear keeps the Thumb state"
+file = "descriptions/control.rs"
+old = "x.branch_indirect(target, Interworking::Bx);"
+new = "x.branch_indirect(target, Interworking::No);"
+[[m]]
+id = "T121"
+class = "sp-pc-loads"
+fault = "BLX LR branches to the return address"
+file = "descriptions/control.rs"
+old = "let target = x.owned(m);"
+new = "let target = m;"
+[[m]]
+id = "T122"
+class = "sp-pc-loads"
+fault = "BL keeps bit 0 of LR clear"
+file = "descriptions/branch.rs"
+old = "x86!(x; mov Rd(lr.id()), (next | 1).cast_signed());"
+new = "x86!(x; mov Rd(lr.id()), next.cast_signed());"
+[[m]]
+id = "T123"
+class = "sp-pc-loads"
+fault = "a table branch takes its entry unscaled"
+file = "descriptions/control.rs"
+old = "x86!(x; lea Rd(entry.id()), [Rq(entry.id()) * 2 + pc]);"
+new = "x86!(x; lea Rd(entry.id()), [Rq(entry.id()) + pc]);"
+[[m]]
+id = "T125"
+class = "sp-pc-loads"
+fault = "BL and B T4 extend a negative offset with zeros"
+file = "descriptions/branch.rs"
+old = "sign_extend(s << 24 | i1 << 23 | i2 << 22 | imm10 << 12 | imm11 << 1, 25)"
+new = "sign_extend(i1 << 23 | i2 << 22 | imm10 << 12 | imm11 << 1, 25)"
+[[m]]
+id = "T126"
+class = "sp-pc-loads"
+fault = "J1 of BL and B T4 isn't exclusive-ored with S"
+file = "descriptions/branch.rs"
+old = "let i1 = !(j1 ^ s) & 1;"
+new = "let i1 = j1 & 1;"
+
+# PRIMASK, FAULTMASK, BASEPRI, and CONTROL.
+[[m]]
+id = "T127"
+class = "masks"
+fault = "MSR PRIMASK keeps the value's upper bits"
+file = "descriptions/system.rs"
+old = "Special::Primask => (field!(primask), 1),"
+new = "Special::Primask => (field!(primask), -1),"
+[[m]]
+id = "T128"
+class = "masks"
+fault = "MSR FAULTMASK keeps the value's upper bits"
+file = "descriptions/system.rs"
+old = "x86!(f ; and Rd(i), 1 ; jz >write);"
+new = "x86!(f ; test Rd(i), 1 ; jz >write);"
+[[m]]
+id = "T129"
+class = "masks"
+fault = "MSR BASEPRI keeps the bits below the priority"
+file = "descriptions/system.rs"
+old = "_ => (field!(basepri), x.basepri_mask().cast_signed()),"
+new = "_ => (field!(basepri), x.basepri_mask().cast_signed() | 0xFF),"
+[[m]]
+id = "T130"
+class = "masks"
+fault = "MSR BASEPRI_MAX compares the wrong way"
+file = "descriptions/system.rs"
+old = "; cmp Rd(i), Rd(k) ; jae >unprivileged"
+new = "; cmp Rd(i), Rd(k) ; jbe >unprivileged"
+[[m]]
+id = "T131"
+class = "masks"
+fault = "MSR BASEPRI_MAX of 0 writes"
+file = "descriptions/system.rs"
+old = "; movzx Rd(i), Rb(i) ; test Rd(i), Rd(i) ; jz >unprivileged"
+new = "; movzx Rd(i), Rb(i)"
+[[m]]
+id = "T132"
+class = "masks"
+fault = "MSR BASEPRI_MAX doesn't write where BASEPRI is 0"
+file = "descriptions/system.rs"
+old = "; test Rd(k), Rd(k) ; jz >write"
+new = "; test Rd(k), Rd(k) ; jz >unprivileged"
+[[m]]
+id = "T133"
+class = "masks"
+fault = "MSR BASEPRI_MAX compares the whole register"
+file = "descriptions/system.rs"
+old = "; movzx Rd(i), Rb(i) ; test Rd(i), Rd(i) ; jz >unprivileged"
+new = "; test Rd(i), Rd(i) ; jz >unprivileged"
+[[m]]
+id = "T134"
+class = "masks"
+fault = "an unprivileged MSR, MRS, or CPS takes effect"
+file = "descriptions/system.rs"
+old = "test DWORD [r14 + $w.control], 1 ; jnz >unprivileged"
+new = "test DWORD [r14 + $w.control], 4 ; jnz >unprivileged"
+[[m]]
+id = "T135"
+class = "masks"
+fault = "MRS PRIMASK reads FAULTMASK"
+file = "descriptions/system.rs"
+old = "Special::Primask => field!(primask),"
+new = "Special::Primask => field!(faultmask),"
+[[m]]
+id = "T136"
+class = "masks"
+fault = "CPSIE sets the mask"
+file = "descriptions/system.rs"
+old = "let value = i32::from(disable);"
+new = "let value = 1;"
+[[m]]
+id = "T137"
+class = "masks"
+fault = "CPS F writes PRIMASK too"
+file = "descriptions/system.rs"
+old = '''            if i {
+                x86!(f; mov DWORD [r14 + primask], value);'''
+new = '''            if i || fm {
+                x86!(f; mov DWORD [r14 + primask], value);'''
+[[m]]
+id = "T138"
+class = "masks"
+fault = "MSR PRIMASK clears FAULTMASK"
+file = "descriptions/system.rs"
+old = "x86!(f ; and Rd(i), mask ; mov DWORD [r14 + at], Rd(i) ; unprivileged:);"
+new = '''let fm = field!(faultmask);
+        if reg == Special::Primask { x86!(f; mov DWORD [r14 + fm], 0); }
+        x86!(f ; and Rd(i), mask ; mov DWORD [r14 + at], Rd(i) ; unprivileged:);'''
+[[m]]
+id = "T139"
+class = "control"
+fault = "MRS CONTROL reads nPRIV only"
+file = "descriptions/system.rs"
+old = "mov Rd(s.id()), DWORD [r14 + control] ; and Rd(s.id()), 3"
+new = "mov Rd(s.id()), DWORD [r14 + control] ; and Rd(s.id()), 1"
+[[m]]
+id = "T140"
+class = "control"
+fault = "MSR CONTROL writes bit 2"
+file = "descriptions/system.rs"
+old = "            ; and Rd(i), 3\n"
+new = "            ; and Rd(i), 7\n"
+[[m]]
+id = "T141"
+class = "control"
+fault = "MSR CONTROL doesn't write nPRIV"
+file = "descriptions/system.rs"
+old = "            ; and Rd(i), 3\n"
+new = "            ; and Rd(i), 2\n"
+[[m]]
+id = "T142"
+class = "control"
+fault = "MSR CONTROL keeps the old SPSEL"
+file = "descriptions/system.rs"
+old = '''            ; mov Rd(k), DWORD [r14 + w.control]
+            ; mov DWORD [r14 + w.control], Rd(i)'''
+new = '''            ; mov Rd(k), DWORD [r14 + w.control]
+            ; and DWORD [r14 + w.control], 2 ; and Rd(i), 1 ; or DWORD [r14 + w.control], Rd(i)'''
+
+# IT blocks and conditions.
+[[m]]
+id = "T143"
+class = "it"
+fault = "the condition's low bit is fixed over the block"
+file = "it.rs"
+old = "Self((self.0 & 0xE0) | ((self.0 << 1) & 0x1F))"
+new = "Self((self.0 & 0xF0) | ((self.0 << 1) & 0x0F))"
+[[m]]
+id = "T144"
+class = "it"
+fault = "the last instruction of a block runs outside it"
+file = "it.rs"
+old = "self.0 & 0xF != 0"
+new = "self.0 & 0x7 != 0"
+[[m]]
+id = "T145"
+class = "it"
+fault = "ITSTATE isn't 0 after the last instruction"
+file = "it.rs"
+old = "self.0 & 0xF == 0b1000"
+new = "self.0 & 0xFF == 0b1000"
+[[m]]
+id = "T146"
+class = "it"
+fault = "an inverted condition isn't inverted"
+file = "it.rs"
+old = "self.0 & 1 == 1"
+new = "self.0 & 1 == 2"
+[[m]]
+id = "T147"
+class = "it"
+fault = "VS and VC read C"
+file = "translate/flags.rs"
+old = "[z, c, n, v][test as usize]"
+new = "[z, c, n, c][test as usize]"
+[[m]]
+id = "T148"
+class = "it"
+fault = "GT and LE ignore Z, GE and LT don't"
+file = "translate/flags.rs"
+old = "if test == Test::Gt {"
+new = "if test == Test::Ge {"
+[[m]]
+id = "T149"
+class = "it"
+fault = "GE, LT, GT, and LE ignore V"
+file = "translate/flags.rs"
+old = "                v.xor_into_al(&mut scope);\n"
+new = "                asm!(scope.0; test al, al);\n"
+[[m]]
+id = "T150"
+class = "it"
+fault = "a branch leaves ITSTATE"
+file = "translate/emitter.rs"
+old = '''        self.leave(0);
+        let cycles = self.cycles(true);
+        self.out.exit_direct(target, cycles);'''
+new = '''        let it = self.itstate.bits();
+        self.leave(it);
+        let cycles = self.cycles(true);
+        self.out.exit_direct(target, cycles);'''
+[[m]]
+id = "T151"
+class = "it"
+fault = "a load or store in an IT block ignores the condition"
+file = "translate/emitter.rs"
+old = "if instance.effects().unconditional() {"
+new = "if instance.effects().unconditional() || instance.effects().memory {"
+[[m]]
+id = "T152"
+class = "it"
+fault = "IT drops the mask's low bit"
+file = "descriptions/branch.rs"
+old = "(self.firstcond << 4 | self.mask).to_le_bytes()[0]"
+new = "(self.firstcond << 4 | self.mask & 0xE).to_le_bytes()[0]"
+
+# Value-dependent: lane carries.
+[[m]]
+id = "T153"
+class = "lane-carry"
+fault = "a byte addition carries into the next lane"
+file = "descriptions/simd.rs"
+old = "(true, false) => x86!(f; paddb Rx(out), Rx(b)),"
+new = "(true, false) => x86!(f; paddw Rx(out), Rx(b)),"
+[[m]]
+id = "T154"
+class = "lane-carry"
+fault = "a byte subtraction borrows from the next lane"
+file = "descriptions/simd.rs"
+old = "(true, true) => x86!(f; psubb Rx(out), Rx(b)),"
+new = "(true, true) => x86!(f; psubw Rx(out), Rx(b)),"
+[[m]]
+id = "T155"
+class = "lane-carry"
+fault = "a halfword addition carries into the upper lane"
+file = "descriptions/simd.rs"
+old = "(false, false) => x86!(f; paddw Rx(out), Rx(b)),"
+new = "(false, false) => x86!(f; paddd Rx(out), Rx(b)),"
+[[m]]
+id = "T156"
+class = "lane-carry"
+fault = "a halfword subtraction borrows from the upper lane"
+file = "descriptions/simd.rs"
+old = "(false, true) => x86!(f; psubw Rx(out), Rx(b)),"
+new = "(false, true) => x86!(f; psubd Rx(out), Rx(b)),"
+[[m]]
+id = "T157"
+class = "lane-carry"
+fault = "UXTAB16 and SXTAB16 carry into the upper lane"
+file = "descriptions/packing.rs"
+old = "                    ; add Rw(i), Rw(k)\n"
+new = "                    ; movzx Rd(l), Rw(k) ; add Rd(i), Rd(l)\n"
+[[m]]
+id = "T158"
+class = "lane-carry"
+fault = "GE of the signed parallel instructions is from the wrapped result"
+file = "descriptions/simd.rs"
+old = "                saturating(f, (bytes, sub, true), ge);"
+new = "                wrapping(f, (bytes, sub), ge, (N, M));"
+[[m]]
+id = "T159"
+class = "lane-carry"
+fault = "the halving addition rounds up"
+file = "descriptions/simd.rs"
+old = "pxor Rx(8), Rx(M) ; pand Rx(8), Rx(ONE));"
+new = "pxor Rx(8), Rx(M) ; pxor Rx(8), Rx(8));"
+[[m]]
+id = "T160"
+class = "lane-carry"
+fault = "the unsigned saturating byte addition saturates as signed"
+file = "descriptions/simd.rs"
+old = "(true, false, false) => x86!(f; paddusb Rx(out), Rx(M)),"
+new = "(true, false, false) => x86!(f; paddsb Rx(out), Rx(M)),"
+[[m]]
+id = "T161"
+class = "lane-carry"
+fault = "the signed saturating halfword subtraction wraps"
+file = "descriptions/simd.rs"
+old = "(false, true, true) => x86!(f; psubsw Rx(out), Rx(M)),"
+new = "(false, true, true) => x86!(f; psubw Rx(out), Rx(M)),"
+[[m]]
+id = "T162"
+class = "lane-carry"
+fault = "USAD8 drops the top lane"
+file = "descriptions/simd.rs"
+old = "x86!(f ; psadbw Rx(N), Rx(M) ; movd Rd(r), Rx(N))"
+new = "x86!(f ; pslld Rx(N), 8 ; pslld Rx(M), 8 ; psadbw Rx(N), Rx(M) ; movd Rd(r), Rx(N))"
+
+# Saturation bounds.
+[[m]]
+id = "T163"
+class = "saturation"
+fault = "the signed lower bound is one too high"
+file = "descriptions/saturate.rs"
+old = "(-(1_i64 << (bits - 1)), "
+new = "(1 - (1_i64 << (bits - 1)), "
+[[m]]
+id = "T164"
+class = "saturation"
+fault = "the signed upper bound is one too high"
+file = "descriptions/saturate.rs"
+old = "(1_i64 << (bits - 1)) - 1)"
+new = "(1_i64 << (bits - 1)))"
+[[m]]
+id = "T165"
+class = "saturation"
+fault = "the unsigned upper bound is one too high"
+file = "descriptions/saturate.rs"
+old = "(0, (1_i64 << bits) - 1)"
+new = "(0, 1_i64 << bits)"
+[[m]]
+id = "T166"
+class = "saturation"
+fault = "a value at the lower bound sets Q"
+file = "descriptions/saturate.rs"
+old = "; cmp Rd(i), min ; jge >kept"
+new = "; cmp Rd(i), min ; jg >kept"
+[[m]]
+id = "T167"
+class = "saturation"
+fault = "QADD, QSUB, QDADD, and QDSUB saturate to the wrong end"
+file = "descriptions/saturate.rs"
+old = "; sar Rd(j), 31 ; xor Rd(j), i32::MIN"
+new = "; sar Rd(j), 31 ; xor Rd(j), i32::MAX"
+[[m]]
+id = "T168"
+class = "saturation"
+fault = "the doubling of QDADD and QDSUB saturates to the wrong end"
+file = "descriptions/saturate.rs"
+old = "; sar Rd(i), 31 ; xor Rd(i), i32::MIN"
+new = "; sar Rd(i), 31 ; xor Rd(i), i32::MAX"
+[[m]]
+id = "T170"
+class = "saturation"
+fault = "SMLAxy sets Q on an unsigned carry"
+file = "descriptions/dsp.rs"
+old = "x86!(f ; add Rd(r), Rd(a.id()) ; jno >kept);"
+new = "x86!(f ; add Rd(r), Rd(a.id()) ; jnc >kept);"
+[[m]]
+id = "T171"
+class = "saturation"
+fault = "SMUAD, SMLAD, and SMLALD add their products in 32 bits"
+file = "descriptions/dsp_multiply.rs"
+old = '''            x86!(f; add Rq(i), Rq(j));
+        }
+    });
+}'''
+new = '''            x86!(f; add Rd(i), Rd(j) ; movsxd Rq(i), Rd(i));
+        }
+    });
+}'''
+
+# Division.
+[[m]]
+id = "T172"
+class = "division"
+fault = "SDIV rounds toward minus infinity"
+file = "descriptions/multiply.rs"
+old = "; cdq ; idiv ecx ; jmp >done"
+new = "; cdq ; idiv ecx ; test edx, edx ; jz >done ; xor edx, ecx ; jns >done ; dec eax ; jmp >done"
+[[m]]
+id = "T173"
+class = "division"
+fault = "SDIV of a negative dividend by a positive divisor divides as unsigned"
+file = "descriptions/multiply.rs"
+old = "; cdq ; idiv ecx ; jmp >done"
+new = "; test ecx, ecx ; js >sign ; xor edx, edx ; div ecx ; jmp >done ; sign: ; cdq ; idiv ecx ; jmp >done"
+[[m]]
+id = "T174"
+class = "division"
+fault = "UDIV divides as signed"
+file = "descriptions/multiply.rs"
+old = "; xor edx, edx ; div ecx ; jmp >done"
+new = "; cmp ecx, -1 ; je >zero ; cdq ; idiv ecx ; jmp >done"
+[[m]]
+id = "T175"
+class = "division"
+fault = "SDIV by -1 keeps the dividend"
+file = "descriptions/multiply.rs"
+old = "; negate: ; neg eax ; jmp >done"
+new = "; negate: ; jmp >done"
+
+# Multiplies.
+[[m]]
+id = "T177"
+class = "multiply"
+fault = "SMULL and SMLAL multiply as unsigned"
+file = "descriptions/multiply.rs"
+old = "x86!(x ; movsxd rdx, edx ; movsxd Rq(r), Rd(r));"
+new = ""
+[[m]]
+id = "T178"
+class = "multiply"
+fault = "SMULL and SMLAL take Rm as unsigned"
+file = "descriptions/multiply.rs"
+old = "x86!(x ; movsxd rdx, edx ; movsxd Rq(r), Rd(r));"
+new = "x86!(x ; movsxd rdx, edx);"
+[[m]]
+id = "T179"
+class = "multiply"
+fault = "UMULL and UMLAL multiply as signed, SMULL and SMLAL as unsigned"
+file = "descriptions/multiply.rs"
+old = '''        if signed {
+            x86!(x ; movsxd'''
+new = '''        if !signed {
+            x86!(x ; movsxd'''
+[[m]]
+id = "T180"
+class = "multiply"
+fault = "UMLAL and SMLAL lose the carry from the low word into the high one"
+file = "descriptions/multiply.rs"
+old = '''                ; lea Rq(r), [Rq(r) + Rq(a)]
+            );'''
+new = '''            );
+            x.clobbers_flags(|f| {
+                x86!(f
+                    ; mov Rd(d), Rd(r) ; add Rd(d), Rd(a)
+                    ; shr Rq(r), 32 ; shr Rq(a), 32 ; add Rd(r), Rd(a)
+                    ; shl Rq(r), 32 ; or Rq(r), Rq(d)
+                );
+            });'''
+[[m]]
+id = "T181"
+class = "multiply"
+fault = "UMLAL and SMLAL add the high word only"
+file = "descriptions/multiply.rs"
+old = "            x.read_into(self.lo.into(), dx);"
+new = "            x86!(x; mov Rd(d), 0);"
+[[m]]
+id = "T182"
+class = "multiply"
+fault = "UMAAL adds its first addend as signed"
+file = "descriptions/dsp_multiply.rs"
+old = "x.clobbers_flags(|f| x86!(f ; imul Rq(i), Rq(j) ; add Rq(i), Rq(k)));"
+new = "x.clobbers_flags(|f| x86!(f ; imul Rq(i), Rq(j) ; movsxd Rq(k), Rd(k) ; add Rq(i), Rq(k)));"
+[[m]]
+id = "T183"
+class = "multiply"
+fault = "UMAAL loses the carry of its second addend into the high word"
+file = "descriptions/dsp_multiply.rs"
+old = "x.clobbers_flags(|f| x86!(f; add Rq(i), Rq(k)));"
+new = "x.clobbers_flags(|f| x86!(f ; mov Rd(j), Rd(i) ; add Rd(j), Rd(k) ; shr Rq(i), 32 ; shl Rq(i), 32 ; or Rq(i), Rq(j)));"
+[[m]]
+id = "T184"
+class = "multiply"
+fault = "SMMULR, SMMLAR, and SMMLSR round by one less"
+file = "descriptions/dsp_multiply.rs"
+old = "x86!(f ; mov Rd(j), i32::MIN ; add Rq(i), Rq(j));"
+new = "x86!(f ; mov Rd(j), i32::MAX ; add Rq(i), Rq(j));"
+[[m]]
+id = "T185"
+class = "multiply"
+fault = "SMMLS subtracts the product's high word"
+file = "descriptions/dsp_multiply.rs"
+old = "x86!(f ; sub Rq(j), Rq(i) ; mov Rq(i), Rq(j));"
+new = "x86!(f ; shr Rq(i), 32 ; shl Rq(i), 32 ; sub Rq(j), Rq(i) ; mov Rq(i), Rq(j));"
+[[m]]
+id = "T186"
+class = "multiply"
+fault = "MLS subtracts one too much"
+file = "descriptions/multiply.rs"
+old = "[Rq(lo.id()) + Rq(a.id()) + 1]"
+new = "[Rq(lo.id()) + Rq(a.id())]"
+[[m]]
+id = "T187"
+class = "multiply"
+fault = "SMULWy and SMLAWy take the upper half of Rm as unsigned"
+file = "descriptions/dsp_multiply.rs"
+old = '''            if high {
+                x86!(f; sar Rd(j), 16);'''
+new = '''            if high {
+                x86!(f; shr Rd(j), 16);'''
+[[m]]
+id = "T188"
+class = "multiply"
+fault = "SMLALxy, SMLALD, and SMLSLD extend RdLo with its sign"
+file = "descriptions/dsp_multiply.rs"
+old = "; shl Rq(j), 32 ; or Rq(j), Rq(k)\n"
+new = "; shl Rq(j), 32 ; movsxd Rq(k), Rd(k) ; or Rq(j), Rq(k)\n"
+
+# GE.
+[[m]]
+id = "T189"
+class = "ge"
+fault = "SEL chooses each lane by the GE bit below"
+file = "descriptions/simd.rs"
+old = "            ; mov Rd(k), 0x0101_0101\n            ; pdep Rd(k), Rd(r), Rd(k)"
+new = "            ; mov Rd(k), 0x0101_0101\n            ; lea Rd(r), [Rq(r) * 2]\n            ; pdep Rd(k), Rd(r), Rd(k)"
+[[m]]
+id = "T190"
+class = "ge"
+fault = "SEL exchanges its operands"
+file = "descriptions/simd.rs"
+old = "                ; andn Rd(r), Rd(k), Rd(r)\n                ; and Rd(k), Rd(t)"
+new = "                ; and Rd(r), Rd(k)\n                ; andn Rd(k), Rd(k), Rd(t)"
+[[m]]
+id = "T191"
+class = "ge"
+fault = "MSR APSR_g takes GE from bits 15 to 12"
+file = "descriptions/system.rs"
+old = "x86!(x ; rorx Rd(k), Rd(i), 16);"
+new = "x86!(x ; rorx Rd(k), Rd(i), 12);"
+[[m]]
+id = "T192"
+class = "ge"
+fault = "GE of the unsigned additions is inverted"
+file = "descriptions/simd.rs"
+old = "                if !sub {"
+new = "                if sub {"

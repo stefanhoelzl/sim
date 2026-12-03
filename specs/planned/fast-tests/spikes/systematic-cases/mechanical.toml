@@ -1,0 +1,801 @@
+# Written by mechanical.py (its rule is in its head); don't edit.
+[[m]]
+id = "M001"
+class = "mechanical-operator"
+fault = "operator of `logic_op`, line 201"
+file = "descriptions/alu.rs"
+old = '''
+        (LogicOp::And | LogicOp::Bic, Operand::Reg(r)) => x86!(f; and Rd(t), Rd(r.id())),'''
+new = '''
+        (LogicOp::And | LogicOp::Bic, Operand::Reg(r)) => x86!(f; or Rd(t), Rd(r.id())),'''
+[[m]]
+id = "M002"
+class = "mechanical-register"
+fault = "register of `emit`, line 71"
+file = "descriptions/arith.rs"
+old = '''
+        arith(x, op, (self.d, self.n), self.second, self.setflags);'''
+new = '''
+        arith(x, op, (self.n, self.d), self.second, self.setflags);'''
+[[m]]
+id = "M003"
+class = "mechanical-register"
+fault = "register of `t1`, line 119"
+file = "descriptions/arith.rs"
+old = '''
+    #[encoding(0b11110, i[1], 0b0, 0b1010, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
+    fn t1(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
+        let second = Second::arithmetic(i, imm3, imm8)?;
+        Arith::wide(Rd, Rn, second, S, bad(Rn, None)).map(Self)
+    }
+}
+'''
+new = '''
+    #[encoding(0b11110, i[1], 0b0, 0b1010, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
+    fn t1(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
+        let second = Second::arithmetic(i, imm3, imm8)?;
+        Arith::wide(Rn, Rd, second, S, bad(Rd, None)).map(Self)
+    }
+}
+'''
+[[m]]
+id = "M004"
+class = "mechanical-register"
+fault = "register of `t1`, line 451"
+file = "descriptions/arith.rs"
+old = '''
+    #[encoding(0b0100001010, Rm[3], Rn[3])]
+    fn t1(Rm: u32, Rn: u32) -> Decoded<Self> {
+        Ok(Self(Compare::unshifted(Reg::new(Rn), low(Rm).into())))
+    }
+'''
+new = '''
+    #[encoding(0b0100001010, Rm[3], Rn[3])]
+    fn t1(Rm: u32, Rn: u32) -> Decoded<Self> {
+        Ok(Self(Compare::unshifted(Reg::new(Rm), low(Rn).into())))
+    }
+'''
+[[m]]
+id = "M005"
+class = "mechanical-register"
+fault = "register of `emit`, line 768"
+file = "descriptions/arith.rs"
+old = '''
+        let (m, s) = (self.m.into(), self.s.into());'''
+new = '''
+        let (m, s) = (self.s.into(), self.m.into());'''
+[[m]]
+id = "M006"
+class = "mechanical-register"
+fault = "register of `t1`, line 794"
+file = "descriptions/arith.rs"
+old = '''
+            d: low(Rdm),
+            m: low(Rdm),
+            s: low(Rs),'''
+new = '''
+            d: low(Rs),
+            m: low(Rs),
+            s: low(Rdm),'''
+[[m]]
+id = "M007"
+class = "mechanical-operator"
+fault = "operator of `emit`, line 265"
+file = "descriptions/bits.rs"
+old = '''
+            ; pext Rd(t.id()), Rd(n.id()), Rd(t.id())'''
+new = '''
+            ; pdep Rd(t.id()), Rd(n.id()), Rd(t.id())'''
+[[m]]
+id = "M008"
+class = "mechanical-register"
+fault = "register of `emit`, line 265"
+file = "descriptions/bits.rs"
+old = '''
+        let n = x.reg(e.n.into());
+        let t = x.scratch();
+        x86!(x
+            ; mov Rd(t.id()), field(e.lsb, e.width)
+            ; pext Rd(t.id()), Rd(n.id()), Rd(t.id())
+        );
+        x.write(e.d, t);'''
+new = '''
+        let n = x.reg(e.d.into());
+        let t = x.scratch();
+        x86!(x
+            ; mov Rd(t.id()), field(e.lsb, e.width)
+            ; pext Rd(t.id()), Rd(n.id()), Rd(t.id())
+        );
+        x.write(e.n, t);'''
+[[m]]
+id = "M009"
+class = "mechanical-register"
+fault = "register of `t2`, line 543"
+file = "descriptions/bits.rs"
+old = '''
+    #[encoding(0b11111010, 0b0101, 0b1111, 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
+    fn t2(Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+        let _ = z;
+        Ext::wide(Rd, None, (rotate, Rm)).map(Self)
+    }
+}
+'''
+new = '''
+    #[encoding(0b11111010, 0b0101, 0b1111, 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
+    fn t2(Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+        let _ = z;
+        Ext::wide(Rm, None, (rotate, Rd)).map(Self)
+    }
+}
+'''
+[[m]]
+id = "M010"
+class = "mechanical-operator"
+fault = "operator of `emit`, line 31"
+file = "descriptions/branch.rs"
+old = '''
+        let target = x.pc().wrapping_add(4).wrapping_add(self.imm32);'''
+new = '''
+        let target = x.pc().wrapping_sub(4).wrapping_add(self.imm32);'''
+[[m]]
+id = "M011"
+class = "mechanical-operator"
+fault = "operator of `emit`, line 107"
+file = "descriptions/control.rs"
+old = '''
+        let pc = x.pc().wrapping_add(4).cast_signed();'''
+new = '''
+        let pc = x.pc().wrapping_sub(4).cast_signed();'''
+[[m]]
+id = "M012"
+class = "mechanical-width"
+fault = "width of `emit`, line 107"
+file = "descriptions/control.rs"
+old = '''
+            Width::W16'''
+new = '''
+            Width::W8'''
+[[m]]
+id = "M013"
+class = "mechanical-register"
+fault = "register of `emit`, line 107"
+file = "descriptions/control.rs"
+old = '''
+        let (base, index) = (x.reg(self.n), x.reg(self.m.into()));'''
+new = '''
+        let (base, index) = (x.reg(self.m), x.reg(self.n.into()));'''
+[[m]]
+id = "M014"
+class = "mechanical-comparison"
+fault = "comparison of `t1`, line 135"
+file = "descriptions/control.rs"
+old = '''
+        if Rn == 13 {'''
+new = '''
+        if Rn != 13 {'''
+[[m]]
+id = "M015"
+class = "mechanical-register"
+fault = "register of `t1`, line 135"
+file = "descriptions/control.rs"
+old = '''
+        if Rn == 13 {
+            return Err(Decode::Unpredictable);
+        }
+        let [m] = not_sp_or_pc([Rm])?;
+        Ok(Self {
+            n: Reg::new(Rn),'''
+new = '''
+        if Rm == 13 {
+            return Err(Decode::Unpredictable);
+        }
+        let [m] = not_sp_or_pc([Rn])?;
+        Ok(Self {
+            n: Reg::new(Rm),'''
+[[m]]
+id = "M016"
+class = "mechanical-register"
+fault = "register of `emit`, line 268"
+file = "descriptions/data.rs"
+old = '''
+        let m = shifted(x, self.m, self.shift_t, self.shift_n);
+        let n = x.reg(self.n);'''
+new = '''
+        let m = shifted(x, self.n, self.shift_t, self.shift_n);
+        let n = x.reg(self.m);'''
+[[m]]
+id = "M017"
+class = "mechanical-comparison"
+fault = "comparison of `t3`, line 428"
+file = "descriptions/data.rs"
+old = '''
+    fn t3(i: u32, imm4: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
+        if Rd == 13 {
+            return Err(Decode::Unpredictable);'''
+new = '''
+    fn t3(i: u32, imm4: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
+        if Rd != 13 {
+            return Err(Decode::Unpredictable);'''
+[[m]]
+id = "M018"
+class = "mechanical-operator"
+fault = "operator of `t3`, line 428"
+file = "descriptions/data.rs"
+old = '''
+            imm32: imm4 << 12 | i << 11 | imm3 << 8 | imm8,'''
+new = '''
+            imm32: imm4 << 13 | i << 11 | imm3 << 8 | imm8,'''
+[[m]]
+id = "M019"
+class = "mechanical-width"
+fault = "width of `half`, line 48"
+file = "descriptions/dsp.rs"
+old = '''
+        x86!(x; movsx Rd(i), Rw(i));'''
+new = '''
+        x86!(x; movzx Rd(i), Rw(i));'''
+[[m]]
+id = "M020"
+class = "mechanical-comparison"
+fault = "comparison of `emit`, line 206"
+file = "descriptions/dsp_multiply.rs"
+old = '''
+        if a.is_some() || !sub {'''
+new = '''
+        if a.is_some() && !sub {'''
+[[m]]
+id = "M021"
+class = "mechanical-operator"
+fault = "operator of `emit`, line 206"
+file = "descriptions/dsp_multiply.rs"
+old = '''
+            x.clobbers_flags(|f| x86!(f ; movsxd Rq(j), Rd(j) ; add Rq(i), Rq(j)));'''
+new = '''
+            x.clobbers_flags(|f| x86!(f ; movsxd Rq(j), Rd(j) ; sub Rq(i), Rq(j)));'''
+[[m]]
+id = "M022"
+class = "mechanical-register"
+fault = "register of `t1`, line 255"
+file = "descriptions/dsp_multiply.rs"
+old = '''
+        #[encoding(0b111110110010, Rn[4], 0b1111, Rd[4], 0b000, M[1], Rm[4])]
+        fn t1(Rn: u32, Rd: u32, M: u32, Rm: u32) -> Decoded<Self> {
+            Dual::new(Rd, (Rn, Rm), None, M).map(Self)
+        }
+    };'''
+new = '''
+        #[encoding(0b111110110010, Rn[4], 0b1111, Rd[4], 0b000, M[1], Rm[4])]
+        fn t1(Rn: u32, Rd: u32, M: u32, Rm: u32) -> Decoded<Self> {
+            Dual::new(Rn, (Rd, Rm), None, M).map(Self)
+        }
+    };'''
+[[m]]
+id = "M023"
+class = "mechanical-operator"
+fault = "operator of `emit`, line 583"
+file = "descriptions/dsp_multiply.rs"
+old = '''
+        x.clobbers_flags(|f| x86!(f ; imul Rq(i), Rq(j) ; add Rq(i), Rq(k)));'''
+new = '''
+        x.clobbers_flags(|f| x86!(f ; imul Rq(i), Rq(j) ; sub Rq(i), Rq(k)));'''
+[[m]]
+id = "M024"
+class = "mechanical-register"
+fault = "register of `emit`, line 583"
+file = "descriptions/dsp_multiply.rs"
+old = '''
+        x.read_into(l.n.into(), p);
+        x.read_into(l.m.into(), h);'''
+new = '''
+        x.read_into(l.m.into(), p);
+        x.read_into(l.n.into(), h);'''
+[[m]]
+id = "M025"
+class = "mechanical-operator"
+fault = "operator of `rrx`, line 169"
+file = "descriptions/emit.rs"
+old = '''
+    x86!(x; shrx Rd(to), Rd(value.id()), Rd(to));'''
+new = '''
+    x86!(x; sarx Rd(to), Rd(value.id()), Rd(to));'''
+[[m]]
+id = "M026"
+class = "mechanical-register"
+fault = "register of `emit`, line 48"
+file = "descriptions/logic.rs"
+old = '''
+            (Some(self.d), Some(self.n)),'''
+new = '''
+            (Some(self.n), Some(self.d)),'''
+[[m]]
+id = "M027"
+class = "mechanical-register"
+fault = "register of `t1`, line 162"
+file = "descriptions/logic.rs"
+old = '''
+    #[encoding(0b11110, i[1], 0b0, 0b0001, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
+    fn t1(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
+        let second = Second::modified(i, imm3, imm8)?;
+        Logic::wide(Rd, Rn, second, S, bad(Rn, None)).map(Self)
+    }
+}
+'''
+new = '''
+    #[encoding(0b11110, i[1], 0b0, 0b0001, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
+    fn t1(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
+        let second = Second::modified(i, imm3, imm8)?;
+        Logic::wide(Rn, Rd, second, S, bad(Rd, None)).map(Self)
+    }
+}
+'''
+[[m]]
+id = "M028"
+class = "mechanical-register"
+fault = "register of `t2`, line 587"
+file = "descriptions/logic.rs"
+old = '''
+    fn t2(Rn: u32, z: u32, imm3: u32, imm2: u32, sr_type: u32, Rm: u32) -> Decoded<Self> {
+        let _ = z;
+        let second = Second::shifted(imm3, imm2, sr_type, Rm);
+        Test::wide(Rn, second, Some(Rm)).map(Self)
+    }
+}'''
+new = '''
+    fn t2(Rn: u32, z: u32, imm3: u32, imm2: u32, sr_type: u32, Rm: u32) -> Decoded<Self> {
+        let _ = z;
+        let second = Second::shifted(imm3, imm2, sr_type, Rn);
+        Test::wide(Rm, second, Some(Rn)).map(Self)
+    }
+}'''
+[[m]]
+id = "M029"
+class = "mechanical-width"
+fault = "width of `emit`, line 367"
+file = "descriptions/memory.rs"
+old = '''
+impl LdrReg {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W32, Extend::Zero);
+    }
+'''
+new = '''
+impl LdrReg {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W16, Extend::Zero);
+    }
+'''
+[[m]]
+id = "M030"
+class = "mechanical-width"
+fault = "width of `emit`, line 487"
+file = "descriptions/memory.rs"
+old = '''
+impl LdrhImm {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W16, Extend::Zero);
+    }
+'''
+new = '''
+impl LdrhImm {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W8, Extend::Zero);
+    }
+'''
+[[m]]
+id = "M031"
+class = "mechanical-operator"
+fault = "operator of `t1`, line 500"
+file = "descriptions/memory.rs"
+old = '''
+        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5 << 1))))'''
+new = '''
+        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5 << 2))))'''
+[[m]]
+id = "M032"
+class = "mechanical-register"
+fault = "register of `t1`, line 500"
+file = "descriptions/memory.rs"
+old = '''
+        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5 << 1))))'''
+new = '''
+        Ok(Self(Load::new(Rn, Address::offset(low(Rt), imm5 << 1))))'''
+[[m]]
+id = "M033"
+class = "mechanical-width"
+fault = "width of `emit`, line 607"
+file = "descriptions/memory.rs"
+old = '''
+impl LdrsbLit {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W8, Extend::Sign);
+    }
+'''
+new = '''
+impl LdrsbLit {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W16, Extend::Sign);
+    }
+'''
+[[m]]
+id = "M034"
+class = "mechanical-width"
+fault = "width of `emit`, line 717"
+file = "descriptions/memory.rs"
+old = '''
+impl LdrshReg {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W16, Extend::Sign);
+    }
+'''
+new = '''
+impl LdrshReg {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W8, Extend::Sign);
+    }
+'''
+[[m]]
+id = "M035"
+class = "mechanical-operator"
+fault = "operator of `t2`, line 768"
+file = "descriptions/memory.rs"
+old = '''
+        Ok(Self(Store::new(low(Rt), Address::offset(SP, imm8 << 2))))'''
+new = '''
+        Ok(Self(Store::new(low(Rt), Address::offset(SP, imm8 << 3))))'''
+[[m]]
+id = "M036"
+class = "mechanical-width"
+fault = "width of `emit`, line 859"
+file = "descriptions/memory.rs"
+old = '''
+impl StrbReg {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W8);
+    }
+'''
+new = '''
+impl StrbReg {
+    fn emit(&self, x: &mut Emitter<'_>) {
+        self.0.emit(x, Width::W16);
+    }
+'''
+[[m]]
+id = "M037"
+class = "mechanical-register"
+fault = "register of `t2`, line 945"
+file = "descriptions/memory.rs"
+old = '''
+    #[encoding(0b111110000010, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Store::narrow(Rt, Store::register(Rn, (imm2, Rm))?).map(Self)
+    }
+}'''
+new = '''
+    #[encoding(0b111110000010, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
+    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        Store::narrow(Rn, Store::register(Rt, (imm2, Rm))?).map(Self)
+    }
+}'''
+[[m]]
+id = "M038"
+class = "mechanical-width"
+fault = "width of `store`, line 1006"
+file = "descriptions/memory.rs"
+old = '''
+            let value = x.reg(t.into());
+            x.store(Width::W32, Align::Natural, a, value);
+        }'''
+new = '''
+            let value = x.reg(t.into());
+            x.store(Width::W16, Align::Natural, a, value);
+        }'''
+[[m]]
+id = "M039"
+class = "mechanical-register"
+fault = "register of `store`, line 1006"
+file = "descriptions/memory.rs"
+old = '''
+        for (k, t) in [(0, self.t), (4, self.t2)] {'''
+new = '''
+        for (k, t) in [(0, self.t2), (4, self.t)] {'''
+[[m]]
+id = "M040"
+class = "mechanical-register"
+fault = "register of `t1`, line 1603"
+file = "descriptions/memory.rs"
+old = '''
+            let _ = (W, shift);
+            hint(Rn, Some(Rm)).map(|()| Self)
+        }'''
+new = '''
+            let _ = (W, shift);
+            hint(Rm, Some(Rn)).map(|()| Self)
+        }'''
+[[m]]
+id = "M041"
+class = "mechanical-register"
+fault = "register of `emit`, line 43"
+file = "descriptions/multiply.rs"
+old = '''
+    fn emit(&self, x: &mut Emitter<'_>) {
+        let lo = x.scratch();
+        product(x, lo, self.n, self.m);
+        let a = x.reg(self.a.into());
+        lea_index(x, lo, lo, a, Scale::One);'''
+new = '''
+    fn emit(&self, x: &mut Emitter<'_>) {
+        let lo = x.scratch();
+        product(x, lo, self.m, self.n);
+        let a = x.reg(self.a.into());
+        lea_index(x, lo, lo, a, Scale::One);'''
+[[m]]
+id = "M042"
+class = "mechanical-operator"
+fault = "operator of `emit`, line 40"
+file = "descriptions/packing.rs"
+old = '''
+                    ; sar Rd(i), amount'''
+new = '''
+                    ; shr Rd(i), amount'''
+[[m]]
+id = "M043"
+class = "mechanical-width"
+fault = "width of `emit`, line 40"
+file = "descriptions/packing.rs"
+old = '''
+                    ; movzx Rd(i), Rw(i)'''
+new = '''
+                    ; movsx Rd(i), Rw(i)'''
+[[m]]
+id = "M044"
+class = "mechanical-register"
+fault = "register of `emit`, line 40"
+file = "descriptions/packing.rs"
+old = '''
+        x.read_into(self.m.into(), s);
+        x.read_into(self.n.into(), t);'''
+new = '''
+        x.read_into(self.n.into(), s);
+        x.read_into(self.m.into(), t);'''
+[[m]]
+id = "M045"
+class = "mechanical-register"
+fault = "register of `t1`, line 234"
+file = "descriptions/packing.rs"
+old = '''
+    #[encoding(0b11111010, 0b0010, Rn[4], 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
+    fn t1(Rn: u32, Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+        let _ = z;
+        Dual::new(Rd, Some(Rn), (rotate, Rm)).map(Self)
+    }
+}
+'''
+new = '''
+    #[encoding(0b11111010, 0b0010, Rn[4], 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
+    fn t1(Rn: u32, Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+        let _ = z;
+        Dual::new(Rn, Some(Rd), (rotate, Rm)).map(Self)
+    }
+}
+'''
+[[m]]
+id = "M046"
+class = "mechanical-operator"
+fault = "operator of `emit`, line 209"
+file = "descriptions/saturate.rs"
+old = '''
+            x86!(f; sar Rd(h), 16);'''
+new = '''
+            x86!(f; shr Rd(h), 16);'''
+[[m]]
+id = "M047"
+class = "mechanical-width"
+fault = "width of `emit`, line 209"
+file = "descriptions/saturate.rs"
+old = '''
+        x86!(x; movsx Rd(l), Rw(h));'''
+new = '''
+        x86!(x; movzx Rd(l), Rw(h));'''
+[[m]]
+id = "M048"
+class = "mechanical-register"
+fault = "register of `emit`, line 209"
+file = "descriptions/saturate.rs"
+old = '''
+        x.read_into(self.n.into(), high);
+        let (h, l) = (high.id(), low.id());
+        x86!(x; movsx Rd(l), Rw(h));
+        x.clobbers_flags(|f| {
+            saturate(f, low, self.bounds);
+            x86!(f; sar Rd(h), 16);
+            saturate(f, high, self.bounds);
+            x86!(f
+                ; shl Rd(h), 16
+                ; movzx Rd(l), Rw(l)
+                ; or Rd(h), Rd(l)
+            );
+        });
+        x.free(low);
+        x.write(self.d, high);'''
+new = '''
+        x.read_into(self.d.into(), high);
+        let (h, l) = (high.id(), low.id());
+        x86!(x; movsx Rd(l), Rw(h));
+        x.clobbers_flags(|f| {
+            saturate(f, low, self.bounds);
+            x86!(f; sar Rd(h), 16);
+            saturate(f, high, self.bounds);
+            x86!(f
+                ; shl Rd(h), 16
+                ; movzx Rd(l), Rw(l)
+                ; or Rd(h), Rd(l)
+            );
+        });
+        x.free(low);
+        x.write(self.n, high);'''
+[[m]]
+id = "M049"
+class = "mechanical-operator"
+fault = "operator of `lane`, line 150"
+file = "descriptions/simd.rs"
+old = '''
+                x86!(f ; pxor Rx(6), Rx(6));'''
+new = '''
+                x86!(f ; por Rx(6), Rx(6));'''
+[[m]]
+id = "M050"
+class = "mechanical-width"
+fault = "width of `emit`, line 55"
+file = "descriptions/sync.rs"
+old = '''
+        let data = x.load(width, Extend::Zero, Align::Natural, a);'''
+new = '''
+        let data = x.load(width, Extend::Sign, Align::Natural, a);'''
+[[m]]
+id = "M051"
+class = "mechanical-register"
+fault = "register of `emit`, line 55"
+file = "descriptions/sync.rs"
+old = '''
+        let a = address(x, self.n, self.imm32);
+        let data = x.load(width, Extend::Zero, Align::Natural, a);
+        x.write(self.t, data);'''
+new = '''
+        let a = address(x, self.t, self.imm32);
+        let data = x.load(width, Extend::Zero, Align::Natural, a);
+        x.write(self.n, data);'''
+[[m]]
+id = "M052"
+class = "mechanical-register"
+fault = "register of `t1`, line 288"
+file = "descriptions/sync.rs"
+old = '''
+                    Exclusive::new(Rd, Rt, Rn, 0).map(Self)'''
+new = '''
+                    Exclusive::new(Rt, Rd, Rn, 0).map(Self)'''
+[[m]]
+id = "M053"
+class = "mechanical-width"
+fault = "width of `emit`, line 312"
+file = "descriptions/sync.rs"
+old = '''
+        self.0.emit(x, Width::W32);'''
+new = '''
+        self.0.emit(x, Width::W16);'''
+[[m]]
+id = "M054"
+class = "mechanical-comparison"
+fault = "comparison of `write_apsr`, line 304"
+file = "descriptions/system.rs"
+old = '''
+    if mask & 1 == 1 && x.dsp() {'''
+new = '''
+    if mask & 1 != 1 && x.dsp() {'''
+[[m]]
+id = "M055"
+class = "mechanical-operator"
+fault = "operator of `write_apsr`, line 304"
+file = "descriptions/system.rs"
+old = '''
+        x.clobbers_flags(|f| x86!(f; and Rd(k), 0xF));'''
+new = '''
+        x.clobbers_flags(|f| x86!(f; or Rd(k), 0xF));'''
+[[m]]
+id = "M056"
+class = "mechanical-comparison"
+fault = "comparison of `write_faultmask`, line 394"
+file = "descriptions/system.rs"
+old = '''
+        x86!(f ; and Rd(i), 1 ; jz >write);'''
+new = '''
+        x86!(f ; and Rd(i), 1 ; jnz >write);'''
+[[m]]
+id = "M057"
+class = "mechanical-operator"
+fault = "operator of `write_faultmask`, line 394"
+file = "descriptions/system.rs"
+old = '''
+        x86!(f ; and Rd(i), 1 ; jz >write);'''
+new = '''
+        x86!(f ; or Rd(i), 1 ; jz >write);'''
+[[m]]
+id = "M058"
+class = "mechanical-comparison"
+fault = "comparison of `inverted`, line 50"
+file = "it.rs"
+old = '''
+        self.0 & 1 == 1'''
+new = '''
+        self.0 & 1 != 1'''
+[[m]]
+id = "M059"
+class = "mechanical-comparison"
+fault = "comparison of `at`, line 122"
+file = "translate/flags.rs"
+old = '''
+                constant => Loc::At(Place::Const(constant == 3)),'''
+new = '''
+                constant => Loc::At(Place::Const(constant != 3)),'''
+[[m]]
+id = "M060"
+class = "mechanical-comparison"
+fault = "comparison of `save_carry`, line 376"
+file = "translate/flags.rs"
+old = '''
+            .all(|(flag, loc)| (loc == Loc::HOST && keep.contains(flag)) == (flag == Flags::C));'''
+new = '''
+            .all(|(flag, loc)| (loc != Loc::HOST && keep.contains(flag)) == (flag == Flags::C));'''
+[[m]]
+id = "M061"
+class = "mechanical-width"
+fault = "width of `save_carry`, line 376"
+file = "translate/flags.rs"
+old = '''
+            Some(s) if self.flags.inverted => asm!(self; setnc Rb(s.id())),'''
+new = '''
+            Some(s) if self.flags.inverted => asm!(self; setnc Rw(s.id())),'''
+[[m]]
+id = "M062"
+class = "mechanical-comparison"
+fault = "comparison of `test_words`, line 531"
+file = "translate/flags.rs"
+old = '''
+                if test == Test::Gt {'''
+new = '''
+                if test != Test::Gt {'''
+[[m]]
+id = "M063"
+class = "mechanical-operator"
+fault = "operator of `test_words`, line 531"
+file = "translate/flags.rs"
+old = '''
+        // Each sets ZF where the test fails (one flag, HI) or holds (GE, GT).'''
+new = '''
+        // Each sets ZF where the test fails (one flag, HI) and holds (GE, GT).'''
+[[m]]
+id = "M064"
+class = "mechanical-width"
+fault = "width of `read_host`, line 112"
+file = "translate/memory.rs"
+old = '''
+            (Width::W8, Extend::Zero) => asm!(self; movzx eax, BYTE [rdx + rcx]),'''
+new = '''
+            (Width::W16, Extend::Zero) => asm!(self; movzx eax, BYTE [rdx + rcx]),'''
+[[m]]
+id = "M065"
+class = "mechanical-operator"
+fault = "operator of `load_multiple`, line 213"
+file = "translate/memory.rs"
+old = '''
+                    self.lea(Rd(Index::RAX), b, offset.wrapping_add(at));'''
+new = '''
+                    self.lea(Rd(Index::RAX), b, offset.wrapping_sub(at));'''
+[[m]]
+id = "M066"
+class = "mechanical-width"
+fault = "width of `load_multiple`, line 213"
+file = "translate/memory.rs"
+old = '''
+            self.load_value(Width::W32, Extend::Zero, Align::Natural);'''
+new = '''
+            self.load_value(Width::W16, Extend::Zero, Align::Natural);'''
