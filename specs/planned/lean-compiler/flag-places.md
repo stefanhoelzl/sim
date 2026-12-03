@@ -7,8 +7,8 @@ Milestone: [lean-compiler](README.md).
 The translator asks for the places of N, Z, C, and V at every boundary, exit, and change of EFLAGS. Each is a `Loc`, an
 enum over an enum (translate/flags.rs:40, :53), matched one flag at a time: `Tracker::word` (flags.rs:109) takes 72 host
 instructions a call over 23 476 calls, and `forget_host` (flags.rs:164) 71 over 16 042. Done when the four places are
-bytes that one `u32` operation handles, the compile instructions fall by at least 5 % of the base, 5de55440d (the prototype:
-5.8 %), every block's code is equal ([the measurement](README.md#the-measurement)), and `./x gate` passes.
+bytes that one `u32` operation handles, the compile instructions fall by at least 5 % of the base (the prototype on
+memory-access's 5de55440d: 5.8 %), every block's code is equal ([the measurement](README.md#the-measurement)), and `./x gate` passes.
 
 ## How
 The module `flags/places.rs` holds the byte `Loc` and `Places`, the four of them; their bytes are private to it. `Tracker`
