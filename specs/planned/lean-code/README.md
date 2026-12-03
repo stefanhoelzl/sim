@@ -76,6 +76,11 @@ window cycles within the A/A ([results](spikes/stop-blocks/)). Design read ten f
 gate` on the feature branch passed; on `profile`, every check passed, coverage only failing on `main`'s `sim-vectors`
 tests timing out under load (each passing alone).
 
+Variant 4's coremark loss ([spikes/placement-coremark/](spikes/placement-coremark/README.md)) is noise: 70 interleaved
+rounds, each compared with today in the same round, give variant 4 -1.03 % (95 % range -1.98 to -0.54 %), variant 2
+-0.70 %, the A/A -0.53 %; the spike's minimum of 10 rested on one fast run of today. Its real costs: +3 600 host
+instructions per compiled block (+0.038 % of coremark's window) and 310 trips to the cold area in the window.
+
 ## Decisions
 - One feature for the three prototypes of the profile (P1, P2, P4); the budget is looked at after it (the human,
   2026-12-01).

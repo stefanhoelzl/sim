@@ -1,0 +1,25 @@
+4,327,869,365 (100.0%)  PROGRAM TOTALS
+4,323,021,699 (99.89%)  ???:0x0000000004d57017 [???]
+    1,406,013 ( 0.03%)  ???:<sim_engine::Translator<sim_isa_armv8m::Armv8m>>::place
+      294,583 ( 0.01%)  ???:<sim_isa_armv8m::Armv8m>::write_block::<sim::memory::AddressSpace>
+      236,046 ( 0.01%)  ???:<sim_isa_armv8m::Armv8m>::plan
+      210,600 ( 0.00%)  ???:<sim::exec::block::BlockOut>::slow_call
+      161,361 ( 0.00%)  ???:<dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>>::drain
+      135,797 ( 0.00%)  ???:<sim::exec::block::BlockOut>::write_colds
+      123,240 ( 0.00%)  ???:<sim::memory::AddressSpace as sim::memory::Code>::fetch
+      115,179 ( 0.00%)  ???:<sim_isa_armv8m::translate::emitter::Emitter>::into_out
+      111,595 ( 0.00%)  ???:<sim_engine::arena::Arena>::place_split
+      109,893 ( 0.00%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:__memcpy_avx_unaligned_erms [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      108,072 ( 0.00%)  ???:<sim::exec::block::BlockOut>::split
+      101,268 ( 0.00%)  ???:sim_isa_armv8m::translate::write
+       85,264 ( 0.00%)  ???:<sim_isa_armv8m::translate::flags::Tracker>::word
+       78,457 ( 0.00%)  ???:<sim_isa_armv8m::translate::emitter::Emitter>::leave
+       72,460 ( 0.00%)  ???:sim_isa_armv8m::descriptions::alu::logic
+       69,920 ( 0.00%)  ???:<sim_isa_armv8m::translate::emitter::Emitter>::check
+       64,080 ( 0.00%)  ???:<sim::exec::block::BlockOut>::leave
+       59,568 ( 0.00%)  ???:<dynasmrt::relocations::RelocationSize as dynasmrt::relocations::Relocation>::write_value
+       54,000 ( 0.00%)  ???:<dynasmrt::components::LabelRegistry>::new_dynamic_label
+       53,428 ( 0.00%)  ???:sim_isa_armv8m::translate::decode
+       51,402 ( 0.00%)  ???:<sim_isa_armv8m::translate::emitter::Emitter>::write
+       47,900 ( 0.00%)  ???:<sim_isa_armv8m::translate::emitter::Emitter>::load_value
+       45,714 ( 0.00%)  ???:<sim_isa_armv8m::translate::emitter::Emitter>::test
