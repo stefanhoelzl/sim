@@ -1,6 +1,7 @@
 # Milestone: fast, deterministic tests
 
-Status: in planning; the human agreed the milestone and its order (2026-12-03). Builds on
+Status: features 1 to 4 merged into main early (the human, 2026-12-03, for memory-access), features 5 to 7 in
+progress; the human agreed the milestone and its order (2026-12-03). Builds on
 [vectors-and-speed](../vectors-and-speed/README.md). The human decides each design note's public API and
 architecture choices; there are no standing permissions.
 

@@ -15,7 +15,7 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [benchmarks.md](benchmarks.md): the benchmark list the spikes measure against
 - [memory-access/](memory-access/README.md): one access path for load, store, and fetch, in planning
 - [handler-tier/](handler-tier/README.md): the direct x86-64 translator, done
-- [fast-tests/](fast-tests/README.md): unit tests under 100 ms and deterministic tests in the gate, in planning
+- [fast-tests/](fast-tests/README.md): unit tests under 100 ms and deterministic tests in the gate, features 1 to 4 merged
 - [vectors-and-speed/](vectors-and-speed/README.md): our own ISA vectors and the translator's overhead, done
 - [cortex-m-core/](cortex-m-core/README.md): a Cortex-M core running the compute benchmarks at 160 MHz, done
 - [process-tooling/](process-tooling/): the feature plans and measurements of the process and tooling milestone
