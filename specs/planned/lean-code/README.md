@@ -33,6 +33,7 @@ that path).
 | 6 | [The carry kept across a clobbering scope](flags-in-registers.md), measured first; before feature 4, whose aha-mont64 +6.2 % it causes | done |
 | 7 | [Block placement, a spike first](placement-spike.md): variants in the deterministic cache model on all 20 benchmarks (a block aligned to the next 64-byte line only where that saves a line; the cold paths in an area of their own; both), only a variant with no benchmark worse than its A/A goes on to cycles ([the cause](spikes/nsichneu/README.md)) | done (spike, [report](spikes/placement.md)) |
 | 8 | [Blocks aligned to 64 bytes](block-alignment.md), the placement spike's variant 2 | done |
+| 9 | The mutation run's test timeout from the group's own tests: cargo-mutants' baseline runs only the mutated packages' tests (`sim`'s 85, 0.08 s, so a 20 s timeout), while each mutant runs the group's test packages (662 tests, about 15 s); `./x mutants` measures one run of the group's test packages as its mutants run them and passes a timeout from it; then the `sim` group again | in progress |
 
 ## Measured
 Feature 1 (63156ae23): cycles over all 20 benchmarks -7.74 % (A/A +0.04 %), host instructions -2.78 %; aha-mont64 -38.3 %,
@@ -129,3 +130,4 @@ comes from a baseline of `sim`'s 85 tests alone, while each mutant runs the grou
   as passed, with both results reported (the human, 2026-12-03).
 - Feature 8 is kept despite nettle-sha256 +1.20 % and nbody +0.56 % past their A/A in the quiet run, an exception to the
   placement rule "kept only without a loss beyond the A/A" (the human, 2026-12-03).
+- The mutation tool's timeout is fixed as feature 9 of this milestone (the human, 2026-12-03).
