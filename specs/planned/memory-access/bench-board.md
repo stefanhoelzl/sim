@@ -13,8 +13,10 @@ wires, and two instances of `BenchPort`. The decisions are in
 - The peripherals sit at one fixed base, `0x4040_0000`, on every platform, where no board has anything: each at its
   offset below from it (`BenchFlag` at `0x4040_1000`), and the second `BenchPort` at `0x4040_D000`. The firmware
   names the base in `bench_regs.h`.
-- `PCLK` is the bench peripherals' own count of accesses, one cycle per access to any of them; `BenchClock` isn't
-  built.
+- `PCLK` is the bench peripherals' own count of accesses, one cycle per access to any of them, `AccessCount` in sim's
+  models ([bench-peripherals.md](bench-peripherals.md)); the peripheral `BenchClock` isn't built.
+- The window, `0xE000` bytes from the base, is one target in sim, `BenchPeripherals`, as it is one state of the
+  competitors' C model; an access in a gap between the five blocks is a bus fault and doesn't count.
 - `BenchFifo` gets bit 4 `READY` of `CTRL`: while set, `RX` always has the next item of the counting sequence and
   `STATUS.NE` reads 1, with no time involved.
 

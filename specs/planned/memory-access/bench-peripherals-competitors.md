@@ -51,8 +51,8 @@ Between the firmware, the tools, and the competitors; each is new:
   `MEMTX_DECODE_ERROR` from its `read_with_attrs` and `write_with_attrs`, which the core takes as a BusFault, escalated
   to HardFault, which the trigger handler reports as a fault; Unicorn's callback calls `uc_emu_stop` and the runner
   exits with an error that names the address; Renode's peripheral takes its own error path, a `this.Log` at
-  `LogLevel.Error` and a pause of the machine, so the adapter sees no `BKPT #0` and fails the run. In sim the gaps
-  are a route miss, a BusFault too (6b). No kernel makes such an access.
+  `LogLevel.Error` and a pause of the machine, so the adapter sees no `BKPT #0` and fails the run. In sim the window
+  is one target, which answers a gap with a BusFault too (6b). No kernel makes such an access.
 - **The QEMU device.** `tools/bench/peripherals/qemu-bench-peripherals.c`, GPL-2.0-or-later as QEMU, a `TYPE_DEVICE`
   without a bus named `bench-peripherals`; its `realize` calls `bp_create` and maps one region over the whole window,
   `0xE000` bytes at the fixed base, into the system memory.
@@ -158,12 +158,12 @@ Between the firmware, the tools, and the competitors; each is new:
 ## Behavior the models share
 bench-board.md leaves these open; two implementations (the C model and 6b's Rust) must agree, so this note fixes them
 and the author moves them into bench-board.md:
-- A register is a 32-bit word; an offset inside a block that names no register reads 0 and ignores a write. An
-  offset outside the five blocks is a bus error on every emulator and in sim, and isn't counted
+- A register is a 32-bit word; an offset inside a block that names no register reads 0, ignores a write, and counts
+  as an access. An offset outside the five blocks is a bus error on every emulator and in sim, and isn't counted
   ([Interfaces](#interfaces)). A narrower access is a bus fault on QEMU, on Unicorn (the runner ends the run with an
   error), and in sim; Renode ignores it. No kernel makes one, and it doesn't count as an access.
 - Every register resets to 0: `DELAY` 0, `RELOAD` 0, `VALUE` 0 and held, every flag clear, the clock and `UP` 0, the
-  `RX` sequence at its first item.
+  `RX` sequence at its first item, 0, as the spike's.
 - Time: one clock for the five peripherals, counted in `PCLK` cycles. Each word access to any of them happens at the
   count t of the accesses before it since reset, then the count rises by one. Every rule below reads its time as t.
 - `BenchFlag`: `CTRL` keeps bit 0, `DATA` 32 bits, `DELAY` bits 24:0; `START` reads 0. A `START` at t clears `F` and
@@ -183,6 +183,36 @@ and the author moves them into bench-board.md:
   `WIRE` are stored and act on nothing ([Decisions](#decisions)).
 - `BenchPort`: `OUT` keeps bits 15:0; `SETCLR` sets, then clears, so a clear wins; `CFG0` to `CFG5` store 32 bits.
   `SETCLR` reads 0.
+
+## Hand-worked cases
+The cases both models' tests run, the C model's ([Tool tests](#tool-tests)) and 6b's Rust, worked out by hand from
+[Behavior the models share](#behavior-the-models-share). Each starts at reset. `W r v` writes v to the register r,
+`R r` reads it, `R16` reads a halfword; a register is `Flag`, `Ctr`, `Fifo`, `Port`, or `Port2` (the second
+`BenchPort`) and its name, at bench-board.md's offsets, and `+0x...` is an offset from the fixed base. Each access
+that counts takes the next t, from 0; one that faults takes none. A read's expected value is at its t.
+
+| Case | Accesses, in order | Reads |
+|---|---|---|
+| reset | `R` each register of the five blocks | 0 each, but `Ctr.UP`, which reads its t |
+| `F` at `START` plus `DELAY` | `W Flag.DELAY 3`, `W Flag.START 0`, `R Flag.STATUS` x 3 | t2 0, t3 0, t4 `0xFF01` |
+| `DELAY` 0 | `W Flag.START 0`, `R Flag.STATUS` | t1 `0xFF01` |
+| a W1C before `F` sets | `W Flag.DELAY 3`, `W Flag.START 0`, `W Flag.STATUS 1`, `R Flag.STATUS` x 2 | t3 0, t4 `0xFF01` |
+| a W1C after `F` sets | `W Flag.START 0`, `W Flag.STATUS 0x101`, `R Flag.STATUS` | t2 `0xFE00` |
+| a `START` while pending | `W Flag.DELAY 2`, `W Flag.START 0` x 2, `R Flag.STATUS` x 2 | t3 0, t4 `0xFF01` |
+| `BenchFlag`'s bits | `W Flag.CTRL 0xFFFF_FFFF`, `R Flag.CTRL`, `W Flag.DELAY 0xFFFF_FFFF`, `R Flag.DELAY`, `W Flag.DATA 0x1234_5678`, `R Flag.DATA`, `R Flag.START` | t1 1, t3 `0x01FF_FFFF`, t5 `0x1234_5678`, t6 0 |
+| a reload, `WRAP` read once | `W Ctr.RELOAD 2`, `W Ctr.CTRL 1`, `R Ctr.VALUE` x 3, `R Ctr.STATUS` x 2 | t2 1, t3 0, t4 2, t5 1, t6 0 |
+| two reloads, one `WRAP` read | `W Ctr.RELOAD 1`, `W Ctr.CTRL 1`, `R Ctr.VALUE` x 3, `R Ctr.STATUS` x 2 | t2 0, t3 1, t4 0, t5 1, t6 0 |
+| a `RELOAD` write restarts and clears `WRAP` | `W Ctr.RELOAD 1`, `W Ctr.CTRL 1`, `R Ctr.VALUE` x 2, `W Ctr.RELOAD 5`, `R Ctr.STATUS`, `R Ctr.VALUE` | t2 0, t3 1, t5 0, t6 3 |
+| `EN` held, set, and other `CTRL` writes | `W Ctr.RELOAD 5`, `W Ctr.CTRL 1`, `R Ctr.VALUE`, `W Ctr.CTRL 3`, `R Ctr.VALUE`, `W Ctr.CTRL 0`, `R Ctr.VALUE` x 2, `W Ctr.CTRL 1`, `R Ctr.VALUE`, `R Ctr.CTRL` | t2 4, t4 2, t6 1, t7 1, t9 4, t10 1 |
+| `UP` modulo 2^32 | from the count 2^32 - 1: `R Ctr.UP` x 2 | t 2^32 - 1 `0xFFFF_FFFF`, t 2^32 0 |
+| `READY` and the sequence | `R Fifo.RX`, `R Fifo.STATUS`, `W Fifo.CTRL 0x10`, `R Fifo.STATUS`, `R Fifo.RX` x 2, `W Fifo.CTRL 0x10`, `R Fifo.RX`, `W Fifo.CTRL 0`, `R Fifo.RX`, `R Fifo.STATUS`, `W Fifo.CTRL 0x10`, `R Fifo.RX` | t0 0, t1 0, t3 `0x101`, t4 0, t5 1, t7 2, t9 0, t10 0, t12 3 |
+| `BenchFifo`'s bits | `W Fifo.CTRL 0xFFFF_FFFF`, `R Fifo.CTRL`, `W Fifo.PERIOD 0xFFFF_FFFF`, `R Fifo.PERIOD`, `W Fifo.TX 7`, `W Fifo.STATUS 0xFFFF_FFFF`, `R Fifo.STATUS`, `R Fifo.RX` | t1 `0x1F`, t3 `0xFFFF_FFFF`, t6 `0x101`, t7 0 |
+| `BenchPort` | `W Port.OUT 0xFFFF_00F0`, `R Port.OUT`, `W Port.SETCLR 0x0001_0003`, `R Port.OUT`, `R Port.SETCLR`, `W Port.CFG5 0xFFFF_FFFF`, `R Port.CFG5`, `R Port2.OUT` | t1 `0xF0`, t3 `0xF2`, t4 0, t6 `0xFFFF_FFFF`, t7 0 |
+| faults and offsets with no register | `R +0x0000`, `R +0x5000`, `R16 +0x2010`, `R +0x1014`, `W +0x1FFC 5`, `R Ctr.UP` | the first three a bus error; t0 0, t2 2 |
+| one count for the five | `W Flag.DELAY 2`, `W Flag.START 0`, `R Port.OUT`, `R Port2.OUT`, `R Flag.STATUS` | t2 0, t3 0, t4 `0xFF01` |
+
+The C model's test takes no `R16` case, since `bp_read` has no width (each adapter refuses a narrower access), and
+reaches the `UP` case's count by 2^32 - 1 accesses; 6b's tests reach it through their seam.
 
 ## The kernels at integration
 The changes this feature's author makes to the kernels of 6f5f009a0, as firmware, each from the lead's decisions after
@@ -205,11 +235,12 @@ the design read ([Changes after the design read](#changes-after-the-design-read)
 
 ## Tool tests
 - **The C model's test**, new: `tools/bench/peripherals/test_bench_peripherals.c`, compiled with the host's `cc` and
-  run by a test of `./x test-tools tools/bench`. It runs 6b's hand-worked cases against `bp_create`, `bp_read`, and
-  `bp_write`: each rule of [Behavior the models share](#behavior-the-models-share), the edges the kernels don't
-  reach among them (`DELAY` 0, a read at exactly `START` plus `DELAY`, a pending W1C, two reloads without a read,
-  `UP` modulo 2^32, an offset that names no register, an offset outside the blocks, a `SETCLR` clear that wins, a
-  `READY` write within the sequence). Why: a wrong rule in the C model passes every competitor alike.
+  run by a test of `./x test-tools tools/bench`. It runs the [hand-worked cases](#hand-worked-cases) against
+  `bp_create`, `bp_read`, and `bp_write`: each rule of [Behavior the models share](#behavior-the-models-share),
+  the edges the kernels don't reach among them (`DELAY` 0, a read at exactly `START` plus `DELAY`, a pending W1C,
+  two reloads without a read, `UP` modulo 2^32, an offset that names no register, an offset outside the blocks, a
+  `SETCLR` clear that wins, a `READY` write within the sequence). Why: a wrong rule in the C model passes every
+  competitor alike.
 - **Other authors' tests**, in `tools/bench/test_membench.py`: the author drafts the edits, uncommitted, and the lead
   decides them, as in features 3 and 4. They are the line count and the `checksum:` pattern of
   `test_every_membench_benchmark_has_its_lines` (:73-79), which a polls line breaks; the mix's lines equal to its
@@ -315,7 +346,7 @@ human decides the others:
 - Each open edge of [Behavior the models share](#behavior-the-models-share) has one rule, the simplest consistent
   one: the reset values, a read at exactly `START` plus `DELAY`, the steps from a restart, which `CTRL` writes
   restart, `WRAP` after two reloads, `READY` and the sequence, and Unicorn's narrower access.
-- A tool test runs 6b's hand-worked cases against the C model ([Tool tests](#tool-tests)).
+- A tool test runs the hand-worked cases against the C model ([Tool tests](#tool-tests)).
 - Run 1 names its Zephyr build in the container, the machine argument of `runs.py`, and its window between two
   symbols; QEMU and the plugin run natively ([How it works](#how-it-works)).
 - Renode has one peripheral over the whole window, as the spike's, and the C model's API is `bp_create`, `bp_read`,
@@ -323,3 +354,10 @@ human decides the others:
   blocks is the same bus error on all three, not counted ([Interfaces](#interfaces)).
 - The kernels' stale text is the author's change at integration; bench-board.md has no `BenchMarker` and names the
   fixed base; the mix's events and each competitor's access counts name how they are read.
+
+The lead's, 2026-12-03, from feature 6b's design read
+([bench-peripherals.md](bench-peripherals.md#changes-after-the-design-read)):
+- The hand-worked cases are one table in this note, worked out from the shared behavior, and both models' tests run
+  it ([Hand-worked cases](#hand-worked-cases)); the `RX` sequence starts at 0, as the spike's.
+- An offset inside a block that names no register counts as an access with no effect
+  ([Behavior the models share](#behavior-the-models-share)).
