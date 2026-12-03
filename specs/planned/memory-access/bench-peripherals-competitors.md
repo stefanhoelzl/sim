@@ -76,8 +76,8 @@ Between the firmware, the tools, and the competitors; each is new:
 | `tools/bench/sims/qemu.py`'s `command` | adds `-device bench-peripherals`; `qemu_icount.py` inherits it |
 | `tools/bench/sims/renode.py`'s `command`, `key_parts` | `run.resc` includes `BenchPeripherals.cs` and adds the one peripheral over the window at the fixed base with `machine LoadPlatformDescriptionFromString`; the library's directory is on Renode's library path; the key hashes the `.cs` and the C model |
 | `tools/bench/unicorn/run.c` | maps the whole window at the fixed base |
-| `bench_regs.h` (710b0347e): `extern char bench_peripherals[] __attribute__((aligned(4096)))`, each block at an offset from the symbol | the constant base `0x4040_0000`, each block at an offset from it |
-| the kernels at 710b0347e | the changes of [The kernels at integration](#the-kernels-at-integration), the author's |
+| `bench_regs.h` (6f5f009a0): `extern char bench_peripherals[] __attribute__((aligned(4096)))`, each block at an offset from the symbol | the constant base `0x4040_0000`, each block at an offset from it |
+| the kernels at 6f5f009a0 | the changes of [The kernels at integration](#the-kernels-at-integration), the author's |
 | `MEMBENCH_PARTS` (build.py:46-53), `BENCH_MEMBENCH_SCALE` (build.py:60-63) | a `registers` part; the competitor build's scale per part, since Renode bounds `registers` ([Speed](#speed)) |
 | `expected.txt` | the lines of `membench-registers-*` and `membench-registers`, polls lines included |
 | `tools/bench/test_membench.py` (:73-106) | the drafts of [Tool tests](#tool-tests), uncommitted, which the lead decides |
@@ -109,7 +109,7 @@ Between the firmware, the tools, and the competitors; each is new:
   hashes the binary already, so `./x bench-reference` runs every QEMU entry again after a change. No board file of
   QEMU changes: `-device` adds the device to `mps2-an505`, and a Secure access reaches it without a PPC or MPC (the
   spike). Its `MemoryRegionOps` take 4-byte accesses only. Without `-device` the binary behaves as the archive's, so
-  the ISA vectors' QEMU oracle is unchanged. The native QEMU of `./x tools` is the only QEMU (c40a5e6fa).
+  the ISA vectors' QEMU oracle is unchanged. The native QEMU of `./x tools` is the only QEMU (612d996ff).
 - **Renode.** The `.resc` that `renode.py` writes per run includes the `.cs`, which Renode 1.17.0 compiles at each
   start: 3 s outside the window. The `.cs` loads `libbench_peripherals.so` through P/Invoke from the directory
   `renode.py` puts on the library path. The `.repl` stays the platform's, and the peripheral's one line names the
@@ -121,7 +121,7 @@ Between the firmware, the tools, and the competitors; each is new:
   a simulator's clock, the guest's or the host's, and none schedules an event. So every competitor, with `-icount`
   or without, makes the same polls, and a polls line has one exact value in `expected.txt`.
 - **The kernels** are written by a fresh agent from the report's [register kernels](study/report.md#membench-registers)
-  and bench-board.md, as feature 2's were (workloads.md, "The benchmarks"); they are at 710b0347e. This feature's
+  and bench-board.md, as feature 2's were (workloads.md, "The benchmarks"); they are at 6f5f009a0. This feature's
   author integrates them: `bench_regs.h`'s constant base, which is firmware, not a test;
   `MEMBENCH_PARTS["registers"]` with R1 to R6 (`poll`, `timebase`, `status`, `items`, `writes`, `config`); the mix
   `main_registers.c`, the tests, and the tools; and the kernel changes of
@@ -185,7 +185,7 @@ and the author moves them into bench-board.md:
   `SETCLR` reads 0.
 
 ## The kernels at integration
-The changes this feature's author makes to the kernels of 710b0347e, as firmware, each from the lead's decisions after
+The changes this feature's author makes to the kernels of 6f5f009a0, as firmware, each from the lead's decisions after
 the design read ([Changes after the design read](#changes-after-the-design-read)); no other kernel change:
 - **The fixed base** in `bench_regs.h`, and its stale text: `bench_regs.h:5-7` and `:17-19` (the symbol and its
   alignment), `membench.h:41-43`, `registers_poll.c:8` and `:11-12`, `registers_status.c`'s "its reads follow guest
@@ -258,7 +258,7 @@ speed changes.
 - Every `./x bench-reference` entry of QEMU and Renode runs again once, since the binary and the key change.
 
 ## Mechanisms added, each with what it replaces
-- The fixed base in `bench_regs.h`: the `bench_peripherals` symbol of the kernels at 710b0347e, which no
+- The fixed base in `bench_regs.h`: the `bench_peripherals` symbol of the kernels at 6f5f009a0, which no
   `memory.ld` defines yet (bench-board.md's `bench_plat.h` was never built).
 - The C model, its library, the QEMU device, Renode's peripheral over the library, Unicorn's windows: none; the
   spike's study code stays where it is.
@@ -279,7 +279,7 @@ The human's on the draft's six questions and the mechanisms they touched, 1 to 4
 2. **One C model.** QEMU's device, Unicorn's callbacks, and Renode all use it; Renode's C# peripheral calls it as a
    native library through P/Invoke, built by `x`, and the C# twin is gone. Renode's adapter key includes the model's
    hash. Why: one model of the behavior on the competitors; sim's Rust models of 6b are the independent check.
-3. **The container's QEMU** is removed (c40a5e6fa): the native QEMU of `./x tools` is the only one, and run 1 runs on
+3. **The container's QEMU** is removed (612d996ff): the native QEMU of `./x tools` is the only one, and run 1 runs on
    it with the plugin.
 4. **Time is the bench peripherals' access count**, one `PCLK` cycle per access to them, on every platform and in
    sim's models. Every emulator then makes the same polls, and the `polls: <n>` lines have exact expected values;

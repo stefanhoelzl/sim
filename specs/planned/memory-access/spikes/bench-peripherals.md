@@ -146,7 +146,7 @@ first build; the `lockless` property was added afterwards.
 - **QEMU:** the device as a `TYPE_DEVICE` that `-device` adds with its addresses as properties. The board needs no
   patch, and one device serves every machine. The adapter (`tools/bench/sims/qemu.py`) passes the addresses, so they
   and `bench_plat.h` need one source. `lockless` isn't needed.
-- **QEMU's build:** `build_qemu`, the only QEMU build since the image dropped its own (c40a5e6fa), copies the device
+- **QEMU's build:** `build_qemu`, the only QEMU build since the image dropped its own (612d996ff), copies the device
   into `hw/misc/` and adds its meson line before `configure`. The stamp has to include the device's hash. With `x`'s
   scratch build tree, every change of a model rebuilds QEMU, about 5 minutes. A kept tree rebuilds it in seconds. Feature 6 decides which.
 - **One C model** serves QEMU and Unicorn, as `bench_model.h` does here. Renode needs a C# twin. The checksum that
