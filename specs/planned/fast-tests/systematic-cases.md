@@ -61,3 +61,15 @@ found only where a column or list names them.
   Why: the 320 ISA tests take 10.4 s summed of the coverage run's 176 s, about 1 s of its 12 s of wall time. The
   spike reports, per list value and kind of row, its vectors, its new pairs, and the mutants only it catches; the human
   drops what adds nothing. Each ISA test stays under 100 ms, split by kind of row where it doesn't.
+- The spike's rules are taken (4975b690c, faede2a78), and so is the rule changed after its first detection run
+  (6936b49d8: a row without effect, as with a failed condition, shows no pair of other columns; DDI0553 §C1.3.3,
+  §C2.4.230, §C2.4.126). The spike: 13 classes, old 109 mutants caught, new 110, none lost; 3874 vectors became 5748,
+  79 332 over all classes. Its author had seen about 30 mutants' texts (P01 to P20, T001 to T009, T012) before choosing
+  the values. Nothing is dropped on the spike's numbers alone.
+- The undefined words the oracles disagree on (23, second halfword 11x0...0, like BLX immediate) are decided from
+  DDI0553 first; none is stored, and no ruling written, before the human sees that citation.
+- `items/tests.rs` and `classify_fields` stay: every committed word classifies back to its encoding and levels. The
+  spike had deleted them.
+- Why sim-vectors is slow under coverage: threads of a process share the counters, and `windows` and `next_u32` hit the
+  same few (95 % of the cycles). One test of 8 threads: 3.35 s of CPU on all CPUs, 0.53 s on one, 0.15 s uninstrumented,
+  with 25 % more instructions.
