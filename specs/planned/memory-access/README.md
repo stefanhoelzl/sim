@@ -59,7 +59,7 @@ Proposed; each design note may split or merge them.
 | 8a | Cheaper tests, before feature 8 (the human, 2026-12-03): the translation cache's memory, so that a new translator costs only the pages it uses; the filler tests, the tests that retranslate per clone, the full-arena test's check back ([note](test-cpu.md)) | none; each test within fast-tests' 300 ms of CPU, checked before the merge ([Decision 7](test-cpu.md#decisions)) | done ([note](test-cpu.md)) |
 | 8 | A cheaper slow path, before the fast path (the human, 2026-12-03, from the profile of feature 7's tip): `BlockOut` boxed so no run copies it, fat LTO in the release profile, then the candidates fat LTO doesn't cover (fixed-size copies, an aligned access as one piece, a coarse route table, a helper per access kind, cold unaligned and fault paths, `write_one` inlined); no `unsafe` in `sim`; after the rebase onto main ([note](slow-path.md)) | as 3 to 6 | done ([note](slow-path.md)) |
 | 9 | The instant of an access, exact, in fewer instructions (the human, 2026-12-03, from the studies on feature 8): one value made at the run's start, no budget store in the helper, the access word as 64 bits; the overflow check stays, so nothing new in `sim::time` | as 3 to 6 | planned ([note](instant.md)) |
-| 10 | The chip as a type, `CortexM<MyChip>`, in place of `models.md`'s "no SoC type parameter": no run-time SoC, the target's code built into the path, the time computed where a target asks for it (the human, 2026-12-03); the rare paths leave the helper for good, sharing one implementation; a limit for the register benchmarks | as 3 to 6 | not started |
+| 10 | The chip as a type, `CortexM<MyChip>`, in place of `models.md`'s "no SoC type parameter": no run-time SoC, the target's code built into the path, the time computed where a target asks for it (the human, 2026-12-03); the rare paths leave the helper for good, sharing one implementation; a limit for the register benchmarks | as 3 to 6 | planned ([note](chip-type.md)) |
 | 11 | The repeated bounds checks, without a new crate interface type, measured on 10; first the two tests the study found missing (a window based at 2 modulo 4, one past the end of the address space) | as 3 to 6 | not started |
 | 12 and on | Open: whether and how there is a fast path is the human's decision on the numbers after 11. The study's assembly stub per access form, the register map of the call site (the studies' 4a), and the ideas of feature 7's reports wait for it | | open |
 
@@ -89,6 +89,7 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
 - [test-cpu.md](test-cpu.md): feature 8a's design note, the cache's mapping and cheaper tests
 - [slow-path.md](slow-path.md): feature 8's design note, a cheaper slow path
 - [instant.md](instant.md): feature 9's design note, the instant of an access
+- [chip-type.md](chip-type.md): feature 10's design note, the chip as a type
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
