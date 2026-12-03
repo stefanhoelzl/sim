@@ -17,9 +17,12 @@ whose mean error per benchmark (1.1 to 1.7 points; byte reads 5.9) is below the 
   `./x bench-reference` both call it. `./x bench-reference` calls it once, before the wall-time runs, when a selected
   sim entry is stale or forced (about 10 s wall, 43 to 60 CPU s, at the command's normal priority). A failure of it
   fails the command, one line, as any other.
+- **The counting code in the numbers:** `tools` (bench.py:25 `TOOLS`, counts.py's `tools()`) gains `counting`, the
+  sha256 of counts.py, so `bench/numbers.toml` holds it and `differs` (bench.py:74-80) reports another one. The gate's
+  speed check then fails a file of other counting code ("write it anew"), and its rises over `main`'s file are not
+  comparable until `main`'s file has the hash (the human, 2026-12-03).
 - **The basis:** a measured sim entry also stores its benchmark's slice of the tree's numbers: `tools`, `weights`, the
-  gate ELF's hash, the estimate, and the sha256 of counts.py, the counting code. Two slices are comparable when
-  bench.py's `differs` (lines 74-80), applied to the slices, finds nothing and the counting hashes are equal.
+  gate ELF's hash, and the estimate. Two slices are comparable when `differs`, applied to the slices, finds nothing.
 - **Predicted, not run:** a selected sim entry whose key differs only in `simulator`, and whose stored slice is
   comparable with the tree's. Its time is the basis's best of runs 1, 3, and 5 times the tree's estimate over the stored
   one; the rivals that run in the same call and the table use it. Nothing is written; the entry keeps its measured key.
@@ -41,7 +44,7 @@ whose mean error per benchmark (1.1 to 1.7 points; byte reads 5.9) is below the 
 
 ## Mechanisms
 Adds the prediction; replaces the rule that every stale entry of sim runs (reference.py:66-68 `to_run`). Deletes
-`--all`. Texts that follow: reference.py's docstring (lines 1-16) and `--all`'s help (line 187), `x`'s help
+`--all`. `bench/numbers.toml` is written anew with the counting hash. Texts that follow: reference.py's docstring (lines 1-16) and `--all`'s help (line 187), `x`'s help
 (lines 16-19).
 
 ## Public API
@@ -51,11 +54,13 @@ None: `x`'s commands are tooling.
 - The author's, against the fake context: an entry stale only in `simulator` with a matching estimate runs nothing and
   shows the predicted ratio, exact; each other part of the key, a missing estimate, and another tool, weight, or ELF
   hash each measure; names without `--force` never measure a predicted entry; `--force` measures every entry, and with
-  names only the named; a measured sim entry stores its slice; another counting hash measures; a call that only
+  names only the named; a measured sim entry stores its slice; another counting hash measures; `bench/numbers.toml`
+  holds the counting hash, and another one is not comparable in `./x bench` and fails the speed check; a call that only
   predicts writes nothing; no sim entry selected and stale or forced measures no estimate; a rival run while sim is
   predicted gets its ratio from the predicted time.
 - Tests of feature 15's author that change (the lead decides each, rule 3): test_wall_time.py:278-281
-  (`--all`), 134-142 (`to_run`'s arguments, if they change), 240-247 (the fake context gains the tree's estimate).
+  (`--all`), 134-142 (`to_run`'s arguments, if they change), 240-247 (the fake context gains the tree's estimate);
+  test_numbers.py and tools/gate's speed tests where their fake numbers need `counting`.
 - **Against real runs, once, in the report, as evidence for the human (no pass criterion):** the committed sim
   entries are from a54f8e006, and six perf commits followed (444fe8ffb changed counts.py; the forwardings are 0 on both
   sides). Predicted from a54f8e006's and the tree's `bench/numbers.toml`, then measured with
@@ -81,4 +86,6 @@ None: `x`'s commands are tooling.
 1. The tree's estimate is measured by `./x bench-reference`, not read from `bench/numbers.toml`, which a dirty tree can
    leave stale. Why: about 10 s against a prediction from a wrong basis.
 2. Only `--force`, or no basis, measures sim; a large predicted change is shown, never run on its own (the human,
-   2026-12-03).
+   2026-12-03). The human accepts that a change the estimate puts at 0 keeps the old time.
+3. `./x bench`'s comparison and the speed check also see the counting code (the design read's backlog finding, taken
+   into this feature).
