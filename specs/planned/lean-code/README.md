@@ -100,3 +100,7 @@ instructions per compiled block (+0.038 % of coremark's window) and 310 trips to
   a loss beyond the A/A (the human, 2026-12-03).
 - From the placement spike: variant 2, every block aligned to 64 bytes, becomes feature 8; variant 4, the cold paths apart,
   waits until its coremark loss (+1.9 to +2.2 %) is explained (the human, 2026-12-03).
+- The cycle A/B of this milestone's remaining reports compares each variant with the base round by round (both in the
+  same round, under the same load) and reports the median and a 95 % range, in place of the minimum of each; a loss is a
+  range wholly past the A/A's. Why: one fast run of the base made variant 4 look 2 % slower (spikes/placement-coremark/;
+  the human, 2026-12-03). The spike scripts change, no tool of `x`.
