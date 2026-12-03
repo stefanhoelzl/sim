@@ -46,7 +46,8 @@ None.
 ## Tests that decide "done"
 - Oracle tests unchanged: the ISA vectors, slicing, features 1's, 4's, and 6's property and stop tests, the stored cycles,
   the benchmarks' self-checks; feature 9's stop and resume tests but three.
-- Three tests of feature 9 assert layout this feature changes (decision 2): stops.rs:579-596
+- Four tests of feature 9 assert layout this feature changes (decision 2): stops.rs:852-873 `a_resume_compiles_nothing`
+  (`blocks().len()`), stops.rs:579-596
   `a_stop_past_stale_flags_keeps_no_code` (the map, the range, five blocks), stops.rs:598-623 (a filler run never flushes,
   line 616), stops.rs:563-577 (`blocks()[0].code.len()`). They are rewritten as drafts, taken over by the lead, and checked
   by the diff read: their behavior assertions (the state against the cap-1 run) stay; their layout assertions (maps,
@@ -66,3 +67,6 @@ None.
    reports whether it filled. Why: the arena is append-only, so an LRU eviction frees no byte until a flush.
 2. Tests check behavior against the cap-1 run and cost through `stats()`, never the layout; feature 9's three tests are
    rewritten that way as drafts.
+3. Two cases under decision 2 (the human, 2026-12-03): `a_resume_compiles_nothing` is rewritten as the other three;
+   the author's `the_block_map_lists_a_kept_span_as_a_block_of_its_own` reads `blocks()`, the one test of the seam's own
+   contract (its pcs only), and stays.
