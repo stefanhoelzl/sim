@@ -45,9 +45,12 @@ and fake (src/bridge/tests). Debug-built today: 15 to 337 ms a property.
 - **request, cut, response, worst-case fit:** every field's varint edges, every value of small enums, the stream's
   pairs, every pair of adjacent op kinds (requests) and result kinds (responses), the limits' edges; every cut of
   each single-op case; the largest instance of each result.
-- **The covering form:** one test-only module of about 25 lines shared by both crates (a seeded hash of the row's
-  identity, and a pair covering that takes, for each pair of columns and each pair of their values, one row);
-  plain `#[test]`s per rule or kind; a small `macro_rules!` for the 19 per-op-kind tests.
+- **The covering form:** one test-only module shared by both crates through `#[path]` (hardware/fw/tests/cover.rs):
+  a seeded hash of the row's identity, and an orthogonal array of strength 2 over GF(q), q the smallest prime at least
+  the widest column and the column count, q^2 rows in which every pair of values of every two columns meets (a column
+  of fewer than q values takes each value mod its count); 361 pin histories (q = 19), 841 stream rows (q = 29), where
+  the per-pair form would have taken 43 776 histories. Plain `#[test]`s per rule or kind; a `macro_rules!` for the
+  per-op-kind and per-result-kind tests.
 
 ## Public API
 None: tests.
