@@ -1,12 +1,11 @@
 # Feature 9: the instant of an access
 
 Status: agreed by the human (2026-12-03; [Decisions](#decisions)); its design read's findings are in
-([Changes after the design read](#changes-after-the-design-read)), and some parts wait for the rebase
-([At the rebased tip](#at-the-rebased-tip)).
+([Changes after the design read](#changes-after-the-design-read)).
 Milestone: [memory-access](README.md). It builds on feature 8's helper ([slow-path.md](slow-path.md)). The code it cites
-is 643969e59, whose code is 142c3b848's, the base of the study's numbers.
+is eeb8c3801's, memory-access on main 1aa3b4289, the base of the numbers.
 
-Oracle tests: 643969e59 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: eeb8c3801 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/code-in-ram/`
 `crates/sim-model-cortex-m/tests/unit/end_to_end.rs`
@@ -80,8 +79,8 @@ r15 and `end` together.
   upper half (Intel SDM 325462, vol. 1 §3.4.1.1); the word is at most `BlockCycles::MAX`, 2^23 - 1, so a
   sign-extending load would give the same value. No type carries it: the call is machine code. Exit: a wrong instant;
   any 64 bits are a valid `u64`. Site: at `call`'s `mov edx`, `// invariant-not-enforced: word-zero-extended …`.
-  Tests, unedited: the two byte tests of block.rs:1628 and :1673 (`ba imm32`) and `assert_access`
-  (translate/tests.rs:729) show another encoding. This draft's `mov rdx, imm32` in its place failed all three, as
+  Tests, unedited: the two byte tests of block.rs:1628 and :1676 (`ba imm32`) and `assert_access`
+  (translate/tests.rs:739) show another encoding. This draft's `mov rdx, imm32` in its place failed all three, as
   bytes, and no instant.
 
 ## Tests that decide "done"
@@ -99,9 +98,9 @@ study's patch of the three changes; the author repeats each mutation on the fina
   accesses at cycles 1, 4, and 6 from the start. The first exit returns unchained, so the `STR` and the `STRH` lie in a
   second entry. In the run from 0 at 10^12 Hz to the line's end, `start` is clamped at both entries, and `end` moves
   with now; an unclamped `end` is the deadline less 1 at each entry, where setting it once shows nothing.
-- The extremes pass on 643969e59 too, in both forms, so the test comes first. Its first form, as one test, took 0.28 s
-  of CPU without coverage, near the 300 ms limit, and nested too deep for clippy: one test per clock and slice, by
-  `sim_test_support::test_each!`.
+- The extremes pass on today's code too, in both forms (run at 643969e59, whose `sim` and `sim-engine` are the base's),
+  so the test comes first. Its first form, as one test, took 0.28 s of CPU without coverage, near the 300 ms limit, and
+  nested too deep for clippy: one test per clock and slice, by `sim_test_support::test_each!`.
 - The study's native case (`end` `u64::MAX`, budget -3, word 2, expecting `Instant::MAX`) goes: it breaks
   `access-in-run` and gives instant 0. Budget -2 and word 3 stay.
 - `saturating_sub` in place of the last `wrapping_sub` fails no test: by `access-in-run` the two are equal.
@@ -110,18 +109,25 @@ study's patch of the three changes; the author repeats each mutation on the fina
   pass unedited.
 
 ## Speed
-Host instructions saved per access, the study's, on CoreMark / `embench-statemate` / `membench-arrays-dot` /
-`membench-registers-poll-short`; each row includes those above it:
+Host instructions saved per access, measured on the base with this draft's three steps, the typed `end` and `align(16)`
+from B1 on, in one source directory; `bench.py`'s `measure_all` on all 55 benchmarks, the accesses from `split.py`.
+CoreMark / `embench-statemate` / `membench-arrays-dot` / `membench-registers-poll-short`, 807 554 / 954 517 / 215 249 /
+1 060 801 accesses; each row includes those above it:
 
-| Step | Saved per access | Window of the four |
-|---|---:|---|
-| B1 | 4.0 / 4.0 / 3.8 / 4.0 | |
-| and B2 | 5.0 / 5.0 / 4.8 / 5.0 | |
-| and W | 6.0 / 6.0 / 5.8 / 6.0 | 92.1 M / 101.8 M / 44.6 M / 139.0 M, from 96.9 M / 107.5 M / 45.8 M / 145.3 M |
+| Step | Saved per access | Windows of the four, M | The 55 in sum |
+|---|---:|---:|---:|
+| base | | 96.51 / 107.53 / 45.62 / 145.32 | |
+| B1 | 4.0 / 4.0 / 3.8 / 4.0 | 93.28 / 103.72 / 44.79 / 141.08 | -3.18 % |
+| and B2 | 5.0 / 5.0 / 4.8 / 5.0 | 92.48 / 102.76 / 44.58 / 140.02 | -3.98 % |
+| and W | 6.0 / 6.0 / 5.8 / 6.0 | 91.67 / 101.81 / 44.36 / 138.96 | -4.77 % |
 
-Target: the last row within 0.1 per access on each, every one of the 55 windows lower (the study: -4.77 % in sum, none
-higher), `generated` equal, re-checked with the table at offset 96, and Rust lower, no guest cycle changed. A step
-more than 0.1 short goes to the lead before the next
+The base is `bench/numbers.toml`'s numbers exactly. At each step `generated` is equal on all 55, the table at offset
+96, every window is lower (after W by 2.00 %, `membench-arrays-biquad`, to 5.50 %, `embench-nsichneu`), and no
+guest cycle changes. `split.py`, its native.rs ranges moved to the draft's lines, leaves at most 2.01 % unattributed on
+the four; the instant falls from 9.0 to 5.0 per access, the call by 1.0.
+
+Target: the last row within 0.1 per access on each, every window lower, `generated` equal, and no guest cycle changed.
+A step more than 0.1 short goes to the lead before the next
 ([principles](../../architecture/principles.md#measured-not-assumed)).
 
 ## Steps
@@ -130,9 +136,9 @@ its offset check, and native.rs's test; B2; W with its docs; `split.py`, concept
 B1 on is measured on the four benchmarks.
 
 ## Risks
-- The fields between `end` and the table drop by 8: no displacement of the code changes its length (`generated` was
-  equal in the study, whose table moved too).
-- Fat LTO may allot registers otherwise than in the study: the targets per step show it.
+- The fields between `end` and the table drop by 8: no displacement of the code changes its length (`generated` is
+  equal, [Speed](#speed)).
+- Fat LTO may allot registers otherwise than in this draft: the targets per step show it.
 
 ## Mechanisms added, each with what it replaces
 `Context.end`: `Context.cycle` and `.start`. The helper's budget parameter in `instant`: the stored budget.
@@ -140,14 +146,6 @@ B1 on is measured on the four benchmarks.
 ## What it deletes
 `Context.cycle` and `Context.start`; the helper's store of the budget; `instant`'s saturating sum and its comment on a
 negative difference; the word's zero-extension in the helper.
-
-## At the rebased tip
-To be redone once memory-access is rebased onto main (the lead says when); until then the note holds 643969e59's:
-- the commit of the `Oracle tests:` line, the base, and each cited line;
-- the numbers of [Speed](#speed): the base, the windows, and the saving, recounted on the rebased code;
-- split.py's range of the ISA (`Armv8m::align`, translate/mod.rs) and its mention of counts.py;
-- the milestone's "Within 2 %" ([README](README.md#goal)): the window's instructions alone, in place of the larger rise
-  of the estimate and the window.
 
 ## Decisions
 - B1, B2, and W; not B3, B4; no lazy instant here (the human, 2026-12-03). Why: 6.0 host instructions an access without
@@ -164,8 +162,8 @@ The lead accepted every finding (2026-12-03); each rewrites the section it names
   `run_with`"; which mutations the extremes alone fail ([Tests](#tests-that-decide-done)).
 - `align(16)` in B1, with its check, and the text of the moved table gone ([What changes](#what-changes),
   [Risks](#risks)).
-- What the rebase changes, and the target `generated` equal and Rust lower ([At the rebased tip](#at-the-rebased-tip),
-  [Speed](#speed)).
+- The base, the cited lines, and the numbers at the rebased tip, and the target `generated` equal and Rust lower
+  ([Speed](#speed)).
 - The two sites' comments, the word below 2^23, and the tests that show another encoding
   ([Invariants](#invariants-not-enforced-by-types)).
 - `has_time`'s callers, the negative budget at a side exit, and the boundaries left out
