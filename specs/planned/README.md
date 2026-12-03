@@ -18,5 +18,5 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [vectors-and-speed/](vectors-and-speed/README.md): our own ISA vectors and the translator's overhead, done
 - [cortex-m-core/](cortex-m-core/README.md): a Cortex-M core running the compute benchmarks at 160 MHz, done
 - [process-tooling/](process-tooling/): the feature plans and measurements of the process and tooling milestone
-- [lean-code/](lean-code/README.md): leaner generated code, from the profile against QEMU, in planning
+- [lean-code/](lean-code/README.md): leaner generated code, from the profile against QEMU, done
 - [lean/](lean/proposal.md): the lean process and tooling that replaced it
