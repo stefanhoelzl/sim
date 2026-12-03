@@ -369,6 +369,7 @@ dependencies = [
  "sim",
  "sim-engine",
  "sim-isa-armv8m",
+ "sim-test-support",
  "thiserror",
 ]
 

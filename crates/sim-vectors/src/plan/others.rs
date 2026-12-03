@@ -6,7 +6,6 @@ use super::{Plan, Row, TRIES, count, must_align};
 use crate::cases::{Position, condition_passed};
 use crate::format::XPSR_T;
 use crate::rng::{Rng, hash};
-use crate::rules::Fields;
 
 /// The encoding whose rows hold every condition and ITSTATE.
 const CONDITIONS: (&str, &str) = ("MOV (immediate)", "T1");
@@ -60,7 +59,7 @@ impl Plan<'_> {
                 xpsr: None,
             };
             let insn = self.word(&row)?;
-            let n = Fields::new(insn.word(), self.rule.pattern).get('n');
+            let n = self.rule.fields_of(insn.word()).get('n');
             let base = self.rule.roles.base.is_some() && n != 13 && n != 15;
             (offset == 0 || base).then_some(row)
         })

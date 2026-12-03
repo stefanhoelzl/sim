@@ -335,3 +335,16 @@ fn a_records_instruction_and_bytes_read_back() {
     );
     assert!(serde_json::from_str::<Insn>("5").is_err());
 }
+
+/// The special registers an outcome names.
+#[test]
+fn an_outcome_names_each_special_register() {
+    let changes = "xpsr=1 msp=2 psp=3 primask=1 faultmask=1 basepri=40 control=3";
+    let text = TEXT.replacen("xpsr=81000000", changes, 1);
+    assert_ne!(text, TEXT);
+    let file = VectorFile::parse(&text).unwrap();
+    let end = completion(&file.tests[0].outcome).unwrap();
+    assert_eq!((end.xpsr, end.msp, end.psp), (1, 2, 3));
+    assert_eq!((end.primask, end.faultmask), (1, 1));
+    assert_eq!((end.basepri, end.control), (0x40, 3));
+}

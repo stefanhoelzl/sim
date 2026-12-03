@@ -17,10 +17,10 @@ pub fn pairs(counts: &[usize]) -> impl Iterator<Item = Pair> {
 }
 
 /// The class of each of `fields` in the word of `f`, `None` for a value in no class, which the plan never makes.
-pub(crate) fn classify_fields(
-    fields: &[Field],
-    f: Fields,
-) -> impl Iterator<Item = Option<usize>> + '_ {
+pub(crate) fn classify_fields<'a>(
+    fields: &'a [Field],
+    f: Fields<'a>,
+) -> impl Iterator<Item = Option<usize>> + 'a {
     fields.iter().map(move |&(letter, kind, bits)| {
         let amount = match kind {
             Kind::Shift(amount) => f.get(amount),

@@ -22,7 +22,7 @@
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
-  ./x vectors ARGS                     the ISA vector generator (gen, check, list) on tests/vectors, natively
+  ./x vectors ARGS                     the ISA vector generator (gen, check, list, conformance) on tests/vectors, natively
   ./x fuzz SECONDS                     random cases of the translator's cut properties for SECONDS, natively, in the
                                        props profile; a failure prints the line of its fixed case, exit 1
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
@@ -867,10 +867,15 @@ PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'env/seccomp-perf.json'}", "--s
 def vectors_code(rest):
     """`./x vectors ARGS`: the vector generator, the binary `sim-vectors` of the crate sim-vectors-unicorn, built and
     run by `./x cargo run` in the release profile in the repository's root (it reads and writes tests/vectors there),
-    with the native tools (QEMU, Unicorn) of cargo_env; its exit code."""
+    with the native tools (QEMU, Unicorn) of cargo_env; its exit code. `gen` and `check` run the cases every oracle must
+    reproduce first, and end with their exit code where an oracle doesn't."""
     os.chdir(ROOT)
-    return cargo_code(["run", "--release", "--quiet", "--locked", "-p", "sim-vectors-unicorn", "--bin", "sim-vectors",
-                       "--", *rest])
+    run = ["run", "--release", "--quiet", "--locked", "-p", "sim-vectors-unicorn", "--bin", "sim-vectors", "--"]
+    if rest[:1] in (["gen"], ["check"]):
+        code = cargo_code([*run, "conformance"])
+        if code:
+            return code
+    return cargo_code([*run, *rest])
 
 
 def fuzz_code(rest):

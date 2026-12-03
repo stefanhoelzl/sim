@@ -18,45 +18,64 @@ pub(crate) use table::RULES;
 use crate::format::{Exception, State};
 
 /// The field values of one instruction word of a pattern.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Fields {
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fields<'p> {
     word: u32,
-    pattern: &'static str,
+    letters: &'p Letters,
 }
 
-impl Fields {
-    /// The fields of `word` (a halfword, or `hw1:hw2`) in `pattern`.
-    pub(crate) const fn new(word: u32, pattern: &'static str) -> Self {
-        Self { word, pattern }
+impl<'p> Fields<'p> {
+    /// The fields of `word` (a halfword, or `hw1:hw2`) in the pattern of `letters`.
+    pub(crate) const fn new(word: u32, letters: &'p Letters) -> Self {
+        Self { word, letters }
     }
 
     /// The value of the field `name`, 0 if the pattern has none.
     pub(crate) fn get(self, name: char) -> u32 {
-        let (mut rest, mut value, mut weight) = (self.word, 0, 0);
-        // From the least significant bit, which needs no width.
-        for &c in self.pattern.as_bytes().iter().rev() {
-            if c == b' ' {
-                continue;
-            }
-            if char::from(c) == name {
-                value |= (rest & 1) << weight;
-                weight += 1;
-            }
-            rest >>= 1;
-        }
-        value
+        let bits = self.letters.0.get(name as usize);
+        bits.map_or(0, |bits| bits.extract(self.word))
     }
 }
 
-/// The characters of `pattern`'s bits, from the most significant.
-fn bytes(pattern: &str) -> impl DoubleEndedIterator<Item = u8> + '_ {
-    pattern.bytes().filter(|&c| c != b' ')
+/// The bits of each letter of a pattern, by its ASCII code: none of a character it hasn't.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Letters([Bits; 128]);
+
+impl Letters {
+    /// The fields: each letter, in the order of its first bit, with its bits.
+    pub(crate) fn fields(&self) -> Vec<(char, Bits)> {
+        let mut out: Vec<(char, Bits)> = ('A'..='z')
+            .zip(&self.0[usize::from(b'A')..])
+            .filter(|(c, bits)| c.is_ascii_alphabetic() && bits.0 != 0)
+            .map(|(c, bits)| (c, *bits))
+            .collect();
+        // No two letters share a bit, so the larger mask has the earlier first bit.
+        out.sort_by_key(|(_, bits)| std::cmp::Reverse(bits.0));
+        out
+    }
 }
 
-/// The bits of `pattern`: each bit's number and its character, from the most significant.
-fn bits(pattern: &str) -> impl Iterator<Item = (u32, char)> + '_ {
-    let width = u32::try_from(bytes(pattern).count()).unwrap_or(0);
-    (0..width).rev().zip(bytes(pattern).map(char::from))
+/// The letters of `pattern` with their bits.
+pub(crate) const fn letters(pattern: &str) -> Letters {
+    let p = pattern.as_bytes();
+    let mut out = [Bits(0); 128];
+    // From the least significant bit.
+    let (mut i, mut bit) = (p.len(), 1u32);
+    while i > 0 {
+        i -= 1;
+        if p[i].is_ascii_alphabetic() {
+            out[p[i] as usize].0 |= bit;
+        }
+        if p[i] != b' ' {
+            bit <<= 1;
+        }
+    }
+    Letters(out)
+}
+
+/// The characters of `pattern`'s bits, from the most significant.
+fn bytes(pattern: &str) -> impl Iterator<Item = u8> + '_ {
+    pattern.bytes().filter(|&c| c != b' ')
 }
 
 /// The bits of `pattern`: its width (16 or 32), the fixed bits, and their values.
@@ -90,21 +109,24 @@ impl Bits {
         }
         word
     }
-}
 
-/// The fields of `pattern`: each letter, in the order of its first bit, with its bits.
-pub(crate) fn fields(pattern: &str) -> Vec<(char, Bits)> {
-    let mut out: Vec<(char, Bits)> = Vec::new();
-    for (bit, c) in bits(pattern) {
-        if !c.is_ascii_alphabetic() {
-            continue;
+    /// The field's value in `word`: its bits there, the inverse of [`Bits::deposit`].
+    pub(crate) const fn extract(self, word: u32) -> u32 {
+        if self.0 == 0 {
+            return 0;
         }
-        match out.iter_mut().find(|(letter, _)| *letter == c) {
-            Some((_, bits)) => bits.0 |= 1 << bit,
-            None => out.push((c, Bits(1 << bit))),
+        let low = self.0 >> self.0.trailing_zeros();
+        if low & low.wrapping_add(1) == 0 {
+            return word >> self.0.trailing_zeros() & low;
         }
+        let (mut mask, mut v, mut weight) = (self.0, 0, 0);
+        while mask != 0 {
+            v |= (word >> mask.trailing_zeros() & 1) << weight;
+            mask &= mask - 1;
+            weight += 1;
+        }
+        v
     }
-    out
 }
 
 /// What a field holds, which gives its value classes: the levels of its column in an encoding's plan.
@@ -248,6 +270,8 @@ pub(crate) struct Rule {
     pub(crate) encoding: &'static str,
     /// Its bits and fields.
     pub(crate) pattern: &'static str,
+    /// The bits of each letter of the pattern, derived from it once.
+    letters: Letters,
     /// The kinds of the fields the letters don't give.
     pub(crate) kinds: &'static [(char, Kind)],
     /// UNPREDICTABLE wherever it stands.
@@ -278,6 +302,7 @@ pub(crate) const fn r(
         instruction,
         encoding,
         pattern,
+        letters: letters(pattern),
         kinds: &[],
         unpredictable: never,
         in_it: never,
@@ -341,7 +366,7 @@ impl Rule {
 
     /// The outcome DDI0553 gives the case of `word` from `state`, if a ruling sets it: the first whose case it is.
     pub(crate) fn ruling(&self, word: u32, state: &State) -> Option<Ruling> {
-        let f = Fields::new(word, self.pattern);
+        let f = self.fields_of(word);
         self.rulings.iter().copied().find(|r| (r.when)(f, state))
     }
 
@@ -364,9 +389,15 @@ impl Rule {
             .collect()
     }
 
+    /// The field values of `word`, an instance of it.
+    pub(crate) const fn fields_of(&self, word: u32) -> Fields<'_> {
+        Fields::new(word, &self.letters)
+    }
+
     /// Its fields, each with its kind and bits.
     pub(crate) fn fields(&self) -> Vec<Field> {
-        fields(self.pattern)
+        self.letters
+            .fields()
             .into_iter()
             .map(|(c, bits)| (c, Kind::of(c, self.kinds), bits))
             .collect()

@@ -35,7 +35,7 @@ fn ruled(instruction: &str, encoding: &str, word: u32, state: &State) -> Option<
 /// Whether the rule lets `word` stand outside an IT block.
 fn stands(instruction: &str, encoding: &str, word: u32) -> bool {
     let rule = rule(instruction, encoding).unwrap();
-    allowed(rule, Fields::new(word, rule.pattern), Position::Outside)
+    allowed(rule, rule.fields_of(word), Position::Outside)
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn an_undefined_puw_form_of_an_unpredictable_rt_doesnt_stand() {
         // U 0 and U 1.
         for word in [word, word | 0x200] {
             for t in 0..16 {
-                let f = Fields::new(with(word, t, 1), rule.pattern);
+                let f = rule.fields_of(with(word, t, 1));
                 let name = format!("{instruction} {word:x} t {t}");
                 let stands = allowed(rule, f, Position::Outside);
                 assert_eq!(stands, !not.contains(&t), "{name}");
@@ -292,7 +292,7 @@ fn a_value_written_to_basepri_has_no_low_bits() {
     for row in plan.design().rows {
         for attempt in 0..8 {
             let case = plan.case(&row, attempt).unwrap().case;
-            let f = Fields::new(case.insn.word(), msr.pattern);
+            let f = msr.fields_of(case.insn.word());
             let sysm = f.get('x') as usize;
             drawn[sysm] += 1;
             low[sysm] |= case.state.regs[f.get('n') as usize] & 0xFF;

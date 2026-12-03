@@ -716,7 +716,7 @@ mod tests {
     /// The rule's verdicts on `word`: UNPREDICTABLE, and its monitor.
     fn verdict(rule: &Rule, word: u32) -> (bool, Monitor) {
         (
-            (rule.unpredictable)(Fields::new(word, rule.pattern)),
+            (rule.unpredictable)(rule.fields_of(word)),
             rule.roles.monitor,
         )
     }
@@ -773,7 +773,7 @@ mod tests {
     #[test]
     fn vlldm_and_vlstm_are_another_extensions() {
         let nocp = of("NOCP", "T1");
-        let foreign = |word| (nocp.foreign)(Fields::new(word, nocp.pattern));
+        let foreign = |word| (nocp.foreign)(nocp.fields_of(word));
         assert!(foreign(0xEC31_0A00), "VLLDM r1");
         assert!(foreign(0xEC21_0A00), "VLSTM r1");
         assert!(!foreign(0xEC31_0B00), "coprocessor 11");
@@ -789,7 +789,8 @@ mod tests {
             .foreign(always)
             .roles(TARGET)
             .kinds(LIST);
-        let f = Fields::new(0, "nnnn");
+        let letters = super::super::letters("nnnn");
+        let f = Fields::new(0, &letters);
         assert!(
             (rule.unpredictable)(f) && (rule.in_it)(f) && (rule.writes_pc)(f) && (rule.foreign)(f)
         );

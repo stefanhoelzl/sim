@@ -217,14 +217,25 @@ fn parse_block(text: &str) -> Result<Block, String> {
     })
 }
 
+/// The encoding, the row, and the instruction of a vector's line.
+pub(crate) fn instruction(text: &str) -> Result<(&str, &str, Insn), String> {
+    let mut fields = text.split('|');
+    let (encoding, name) = fields
+        .next()
+        .and_then(|f| f.split_once(' '))
+        .ok_or("no encoding and row")?;
+    let insn = fields.next().unwrap_or_default();
+    let insn = insn.parse().map_err(|e: FormatError| e.to_string())?;
+    Ok((encoding, name, insn))
+}
+
 /// The vector of a line.
 fn vector(text: &str) -> Result<Vector, String> {
     let fields: Vec<&str> = text.split('|').collect();
-    let [name, insn, regs, special, mem, exclusive, end, ruled @ ..] = &fields[..] else {
+    let [_, _, regs, special, mem, exclusive, end, ruled @ ..] = &fields[..] else {
         return Err(format!("{} fields, not 7 or more", fields.len()));
     };
-    let (encoding, name) = name.split_once(' ').ok_or("no encoding and row")?;
-    let insn: Insn = insn.parse().map_err(|e: FormatError| e.to_string())?;
+    let (encoding, name, insn) = instruction(text)?;
     let [xpsr, msp, psp, primask, faultmask, basepri, control] = numbers::<7>(special)?;
     let initial = State {
         regs: numbers::<16>(regs)?,

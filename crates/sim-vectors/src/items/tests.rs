@@ -1,8 +1,9 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use super::*;
 use crate::cases::Class;
-use crate::format::VectorFile;
+use crate::format::text::instruction;
 use crate::plan::value;
 use crate::rng::Rng;
 use crate::rules::{RULES, Rule, rule};
@@ -94,18 +95,21 @@ fn every_committed_word_of_format_a_classifies() {
         if path.extension().is_none_or(|x| x != "txt") {
             continue;
         }
-        let file = VectorFile::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        if file.class == Class::Undefined.name() {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut lines = text.lines();
+        let class = lines.next().unwrap().split('|').nth(1).unwrap();
+        if class == Class::Undefined.name() {
             continue;
         }
-        for v in &file.tests {
-            let rule = rule(&file.class, &v.encoding).unwrap();
-            let f = crate::rules::Fields::new(v.insn.word(), rule.pattern);
-            assert!(
-                classify_fields(&rule.fields(), f).all(|c| c.is_some()),
-                "{}",
-                v.name
-            );
+        let mut rules = BTreeMap::new();
+        for line in lines {
+            let (encoding, name, insn) = instruction(line).unwrap();
+            let (rule, fields) = rules.entry(encoding).or_insert_with(|| {
+                let rule = rule(class, encoding).unwrap();
+                (rule, rule.fields())
+            });
+            let f = rule.fields_of(insn.word());
+            assert!(classify_fields(fields, f).all(|c| c.is_some()), "{name}");
             words += 1;
         }
     }

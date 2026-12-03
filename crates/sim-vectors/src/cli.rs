@@ -1,7 +1,8 @@
-//! The commands of `./x vectors`: `gen`, `check`, and `list`.
+//! The commands of `./x vectors`: `gen`, `check`, `list`, and `conformance`, which `./x vectors` runs before the first two.
 //!
 //! `gen` generates a class's vectors on the oracles and stores the agreeing ones, `check` runs every stored vector of
-//! this generator's format on the oracles again, and `list` lists the classes. The oracles come from the caller, so
+//! this generator's format on the oracles again, `list` lists the classes, and `conformance` runs the
+//! cases every oracle must reproduce. The oracles come from the caller, so
 //! this crate stays free of the GPL Unicorn.
 
 use std::io::Write;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use crate::cases::Class;
+use crate::conformance::failures;
 use crate::format::{Disagreement, VectorFile};
 use crate::generate::{Config, Count, Generated};
 use crate::oracle::{Oracle, OracleError};
@@ -21,10 +23,11 @@ pub type Oracles<'a> = dyn FnMut() -> Result<Vec<Box<dyn Oracle>>, OracleError> 
 /// The usage.
 pub const USAGE: &str = "usage: sim-vectors gen --class <slug|a,b|all> [--root DIR] [--out FILE] [--records N] [--jobs N]
        sim-vectors check [--root DIR]
-       sim-vectors list";
+       sim-vectors list
+       sim-vectors conformance";
 
 /// Runs the command `args` with the oracles of `oracles`, writing to `out`; the exit code: 0 done, 1 a stored vector
-/// the oracles no longer give, 2 a usage or host error.
+/// the oracles no longer give or a conformance case one gets wrong, 2 a usage or host error.
 pub fn run(args: &[String], oracles: &mut Oracles<'_>, out: &mut dyn Write) -> i32 {
     match dispatch(args, oracles, out) {
         Ok(code) => code,
@@ -109,6 +112,7 @@ fn dispatch(
         }
         "gen" => gen_cmd(&opts, oracles, out),
         "check" => check(&opts, oracles, out),
+        "conformance" => conformance(oracles, out),
         _ => Err(USAGE.into()),
     }
 }
@@ -262,6 +266,21 @@ fn write_file(path: &Path, text: &str) -> Result<(), String> {
     std::fs::create_dir_all(dir)
         .and_then(|()| std::fs::write(path, text))
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Runs the conformance cases on every oracle and prints each one it gets wrong.
+fn conformance(oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Result<i32, String> {
+    let mut wrong = 0;
+    for mut oracle in oracles().map_err(message)? {
+        let name = oracle.name();
+        for failure in failures(oracle.as_mut()) {
+            wrong += 1;
+            say(out, &format!("FAIL conformance [{name}]: {failure}"))?;
+        }
+    }
+    let verdict = if wrong == 0 { "OK" } else { "FAIL" };
+    say(out, &format!("{verdict} conformance: {wrong} failures"))?;
+    Ok(i32::from(wrong != 0))
 }
 
 /// The vector files of `dir`, format A's (`.txt`) and the legacy generator's JSON, sorted.

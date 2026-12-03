@@ -129,7 +129,7 @@ impl Plan<'_> {
             (levels[op], levels[a], levels[b]) = (level, x, y);
             levels
         };
-        let random = (0..TRIES).map(|_| {
+        let mut random = (0..TRIES).map(|_| {
             fix(self
                 .counts
                 .iter()
@@ -143,8 +143,8 @@ impl Plan<'_> {
         let base = fix(vec![0; self.counts.len()]);
         let kept = [op];
         let levels = random
-            .chain(self.standing_with(&base, &kept))
-            .find(|other| shows(other));
+            .find(|other| shows(other))
+            .or_else(|| self.standing_with(&base, &kept, shows));
         levels.map(|levels| outside(name.clone(), levels))
     }
 }

@@ -32,16 +32,16 @@ fn by_name(g: &Generated) -> BTreeMap<(String, String), Vector> {
         .collect()
 }
 
-/// ADD (register) T3 with Rd 12 UNPREDICTABLE as well: the spike's locality table, on toys. The other encodings'
-/// vectors stay byte for byte; of T3's, every design row whose word hasn't Rd 12 stays.
+/// MVN (register) T2 with Rd 12 UNPREDICTABLE as well: the spike's locality table, on toys. The other encodings'
+/// vectors stay byte for byte; of T2's, every design row whose word hasn't Rd 12 stays.
 #[test]
 fn a_change_of_one_rule_changes_only_its_encodings_rows() {
-    let class = class("add-register");
-    let rules: Vec<Option<Rule>> = (0..3).map(|e| class.rule(e).copied()).collect();
+    let class = class("mvn-register");
+    let rules: Vec<Option<Rule>> = (0..2).map(|e| class.rule(e).copied()).collect();
     let mut changed = rules.clone();
-    changed[2].as_mut().unwrap().unpredictable = |f| {
-        let t3 = rule("ADD (register)", "T3").unwrap();
-        (t3.unpredictable)(f) || f.get('d') == 12
+    changed[1].as_mut().unwrap().unpredictable = |f| {
+        let t2 = rule("MVN (register)", "T2").unwrap();
+        (t2.unpredictable)(f) || f.get('d') == 12
     };
     let before = generate_rules(class, &rules, &config(), &mut agreeing()).unwrap();
     let after = generate_rules(class, &changed, &config(), &mut agreeing()).unwrap();
@@ -49,7 +49,7 @@ fn a_change_of_one_rule_changes_only_its_encodings_rows() {
     let d12 = |v: &Vector| v.insn.word() >> 8 & 15 == 12;
     let mut kept = 0;
     for ((encoding, name), v) in &old {
-        let stays = encoding != "T3" || !name.contains('+') && !name.starts_with('e') && !d12(v);
+        let stays = encoding != "T2" || !name.contains('+') && !name.starts_with('e') && !d12(v);
         if stays {
             assert_eq!(
                 new.get(&(encoding.clone(), name.clone())),
@@ -59,8 +59,8 @@ fn a_change_of_one_rule_changes_only_its_encodings_rows() {
             kept += 1;
         }
     }
-    assert!(old.values().any(|v| v.encoding == "T3" && d12(v)));
-    assert!(!new.values().any(|v| v.encoding == "T3" && d12(v)));
+    assert!(old.values().any(|v| v.encoding == "T2" && d12(v)));
+    assert!(!new.values().any(|v| v.encoding == "T2" && d12(v)));
     let total = old.len();
     assert!(kept > total / 2, "{kept} of {total}");
 }
@@ -102,18 +102,20 @@ fn a_row_stops_at_its_first_disagreement() {
     let mut b = Toy::new("b", false);
     b.r0 = Some(0xDEAD);
     let g = generate(
-        class("udiv"),
+        class("clz"),
         &config(),
         &mut [Toy::new("a", true).boxed(), b.boxed()],
     )
     .unwrap();
     assert_eq!(g.file.tests.len(), 0);
     // A rejected case (a random register in the data window outside the memory windows) tries again.
+    assert!(g.rejected > 0);
     assert_eq!(g.attempts, g.rows + g.again + g.rejected);
     assert_eq!(g.counts.values().sum::<usize>(), g.attempts - g.rejected);
     assert_eq!(g.disagreements.len(), 2);
-    assert_eq!(g.disagreements[0].id, "udiv-T1-1");
-    assert_eq!(g.disagreements[1].id, "udiv-T1-2");
+    assert_eq!(g.disagreements[0].id, "clz-T1-1");
+    assert_eq!(g.disagreements[1].id, "clz-T1-2");
+    assert_ne!(g.left.len(), 0);
     // Each lost pair's row stopped at its first disagreement (after a rejected case, at most).
     assert!(
         g.left.iter().all(|l| l.contains(": 1 oracles disagree")),
@@ -128,7 +130,7 @@ fn a_row_dropped_for_another_reason_tries_again() {
     let mut a = Toy::new("a", true);
     a.read_at = Some(0x2000_0000);
     let g = generate(
-        class("udiv"),
+        class("cps"),
         &config(),
         &mut [a.boxed(), Toy::new("b", false).boxed()],
     )
@@ -136,6 +138,7 @@ fn a_row_dropped_for_another_reason_tries_again() {
     assert_eq!(g.file.tests.len(), 0);
     assert_eq!(g.attempts, (g.rows + g.again) * ATTEMPTS as usize);
     assert!(g.again > 0);
+    assert_ne!(g.left.len(), 0);
     // Every case of a lost pair's row dropped: its 8 attempts counted.
     assert!(
         g.left
@@ -160,7 +163,7 @@ fn the_pairs_are_shown_or_left() {
     let mut quirky = Toy::new("b", false);
     quirky.quirk = true;
     let g = generate(
-        class("mla"),
+        class("udiv"),
         &config(),
         &mut [Toy::new("a", true).boxed(), quirky.boxed()],
     )
@@ -169,7 +172,7 @@ fn the_pairs_are_shown_or_left() {
     assert!(g.pairs.left > 0);
     assert_eq!(g.pairs.shown + g.pairs.left, g.pairs.of, "{:?}", g.pairs);
     assert!(g.file.tests.iter().any(|v| v.name.starts_with("again")));
-    let agreeing = generate(class("mla"), &config(), &mut agreeing()).unwrap();
+    let agreeing = generate(class("udiv"), &config(), &mut agreeing()).unwrap();
     assert_eq!(
         agreeing.pairs.shown + agreeing.pairs.left,
         agreeing.pairs.of
@@ -310,7 +313,7 @@ impl Oracle for OddSp {
 #[test]
 fn a_case_that_leaves_sp_unaligned_is_dropped() {
     let g = generate(
-        class("rev"),
+        class("cps"),
         &config(),
         &mut [Toy::new("a", true).boxed(), Box::new(OddSp)],
     )
@@ -327,7 +330,7 @@ fn a_case_that_leaves_sp_unaligned_is_dropped() {
 /// An encoding without a word names its triples with the pairs, as no word holds both values.
 #[test]
 fn the_triples_no_word_shows_are_named() {
-    let class = class("add-register");
+    let class = class("cmp-register");
     let mut rules: Vec<Option<Rule>> = (0..3).map(|e| class.rule(e).copied()).collect();
     rules[2] = rules[2].map(|r| r.u(|_| true));
     let g = generate_rules(class, &rules, &config(), &mut agreeing()).unwrap();

@@ -11,7 +11,7 @@ use super::{Column, Meaning, Plan, Prepared, Row, meaning, must_align};
 use crate::cases::{Case, Position, condition_passed};
 use crate::format::{Exclusive, SPSEL, State, XPSR_T};
 use crate::oracle::layout;
-use crate::rng::{Rng, hash};
+use crate::rng::{Fnv, Rng};
 use crate::rules::{Fields, Monitor};
 
 /// Small index values: 0 to 32, and small negatives.
@@ -34,15 +34,27 @@ pub(super) const SMALL_INDEX: [u32; 16] = [
     0xFFFF_FFE0,
 ];
 
-/// The random numbers of one part of a case.
+/// The parts of R0 to R14.
+const REGISTERS: [&str; 15] = [
+    "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "r13", "r14",
+];
+
+/// The random numbers of one part of a case: the hash of `{identity}/{part}/{attempt}`, the identity hashed once.
 struct Parts {
-    identity: String,
-    attempt: u32,
+    /// The hash of `{identity}/`.
+    identity: Fnv,
+    /// The text `/{attempt}`.
+    attempt: String,
 }
 
 impl Parts {
+    /// The hash of the part `part`.
+    fn hash(&self, part: &str) -> u64 {
+        self.identity.add(part).add(&self.attempt).finish()
+    }
+
     fn of(&self, part: &str) -> Rng {
-        Rng::new(hash(&format!("{}/{part}/{}", self.identity, self.attempt)))
+        Rng::new(self.hash(part))
     }
 }
 
@@ -51,10 +63,10 @@ impl Plan<'_> {
     pub(crate) fn case(&self, row: &Row, attempt: u32) -> Option<Prepared> {
         let insn = self.word(row)?;
         let parts = Parts {
-            identity: self.identity(row),
-            attempt,
+            identity: Fnv::new().add(&self.identity(row)).add("/"),
+            attempt: format!("/{attempt}"),
         };
-        let f = Fields::new(insn.word(), self.rule.pattern);
+        let f = self.rule.fields_of(insn.word());
         let level = |c: Column| {
             self.columns
                 .iter()
@@ -101,15 +113,15 @@ impl Plan<'_> {
         Some(Prepared {
             case,
             fill,
-            seed: hash(&format!("{}/rest/{attempt}", parts.identity)),
+            seed: parts.hash("rest"),
         })
     }
 
     /// R0 to R14 of their parts' hashes, and the pc a halfword of the code window, a word where the rule says.
     fn registers(&self, f: Fields, parts: &Parts) -> [u32; 16] {
         let mut regs = [0u32; 16];
-        for (r, v) in (0..15).zip(regs.iter_mut()) {
-            *v = parts.of(&format!("r{r}")).next_u32();
+        for (part, v) in REGISTERS.iter().zip(&mut regs) {
+            *v = parts.of(part).next_u32();
         }
         let pc = layout::CODE + 0x2000 + 2 * parts.of("pc").below((layout::CODE_SIZE - 0x4000) / 2);
         regs[15] = if (self.rule.roles.pc_aligned)(f) {

@@ -169,13 +169,13 @@ fn word(rng: &mut Rng, (class, e): (Class, usize), rule: &Rule) -> Option<Insn> 
     }
     let insn = Insn::from_word(word, width == 32);
     let this = found(insn).map(|(i, e)| (Class::Described(i), e)) == Some((class, e));
-    (this && allowed(rule, Fields::new(word, rule.pattern), Position::Outside)).then_some(insn)
+    (this && allowed(rule, rule.fields_of(word), Position::Outside)).then_some(insn)
 }
 
 /// A state for `insn` of `rule`: random registers, a base in the data window, a small index, a target in the code
 /// window, the pc a word of the code window, R13 the main stack pointer.
 fn state(rng: &mut Rng, rule: &Rule, insn: Insn) -> State {
-    let f = Fields::new(insn.word(), rule.pattern);
+    let f = rule.fields_of(insn.word());
     let mut regs = [0; 16];
     for r in &mut regs {
         *r = rng.next_u32();
@@ -221,7 +221,7 @@ fn read_by_runs(class: Class, e: usize, rule: &Rule) -> (Vec<char>, Vec<char>) {
         .collect();
     for insn in words {
         let base = state(&mut rng, rule, insn);
-        let f = Fields::new(insn.word(), rule.pattern);
+        let f = rule.fields_of(insn.word());
         let mut runs = Runs::new();
         for &c in &letters {
             let n = f.get(c) as usize;
@@ -246,18 +246,16 @@ fn read_by_runs(class: Class, e: usize, rule: &Rule) -> (Vec<char>, Vec<char>) {
     (read, tested)
 }
 
-/// The rules of a quarter of the tables against the translator: fails with each letter the runs and the list
-/// disagree on, by encoding.
-fn the_operands_are_the_registers_the_translator_reads(quarter: usize) {
-    let encodings: Vec<(Class, usize, &'static Rule)> = Class::all()
+/// The rules of the encodings of the instruction named `instruction` against the translator: fails with each letter the
+/// runs and the list disagree on, by encoding.
+fn check(instruction: &str) {
+    let class = Class::all()
         .into_iter()
-        .flat_map(|class| {
-            (0..class.encodings().len()).filter_map(move |e| Some((class, e, class.rule(e)?)))
-        })
-        .collect();
-    let size = encodings.len().div_ceil(4);
+        .find(|c| c.name() == instruction)
+        .unwrap();
     let mut wrong = Vec::new();
-    for &(class, e, rule) in encodings.iter().skip(quarter * size).take(size) {
+    for e in 0..class.encodings().len() {
+        let rule = class.rule(e).unwrap();
         let (read, tested) = read_by_runs(class, e, rule);
         let mut listed: Vec<char> = rule
             .operands()
@@ -279,25 +277,242 @@ fn the_operands_are_the_registers_the_translator_reads(quarter: usize) {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// The list names each described instruction once, in the tables' order.
 #[test]
-fn the_operands_are_the_registers_the_translator_reads_first_quarter() {
-    the_operands_are_the_registers_the_translator_reads(0);
+fn each_instruction_has_its_test() {
+    let described: Vec<&str> = Class::all()
+        .into_iter()
+        .filter(|c| matches!(c, Class::Described(_)))
+        .map(Class::name)
+        .collect();
+    assert_eq!(INSTRUCTIONS, described);
 }
 
-#[test]
-fn the_operands_are_the_registers_the_translator_reads_second_quarter() {
-    the_operands_are_the_registers_the_translator_reads(1);
+/// The register fields each rule's operands name are those the translator reads.
+fn operands(instruction: &str, rule: fn(&str)) {
+    rule(instruction);
 }
 
-#[test]
-fn the_operands_are_the_registers_the_translator_reads_third_quarter() {
-    the_operands_are_the_registers_the_translator_reads(2);
-}
-
-#[test]
-fn the_operands_are_the_registers_the_translator_reads_fourth_quarter() {
-    the_operands_are_the_registers_the_translator_reads(3);
-}
+sim_test_support::test_each!(operands; const INSTRUCTIONS: &[&str] = [
+    add_immediate = "ADD (immediate)",
+    add_sp_plus_immediate = "ADD (SP plus immediate)",
+    add_register = "ADD (register)",
+    cmn_immediate = "CMN (immediate)",
+    cmp_immediate = "CMP (immediate)",
+    mov_immediate = "MOV (immediate)",
+    mov_register = "MOV (register)",
+    mul = "MUL",
+    and_immediate = "AND (immediate)",
+    and_register = "AND (register)",
+    bic_immediate = "BIC (immediate)",
+    bic_register = "BIC (register)",
+    orr_immediate = "ORR (immediate)",
+    orr_register = "ORR (register)",
+    orn_immediate = "ORN (immediate)",
+    orn_register = "ORN (register)",
+    eor_immediate = "EOR (immediate)",
+    eor_register = "EOR (register)",
+    mvn_immediate = "MVN (immediate)",
+    mvn_register = "MVN (register)",
+    tst_immediate = "TST (immediate)",
+    tst_register = "TST (register)",
+    teq_immediate = "TEQ (immediate)",
+    teq_register = "TEQ (register)",
+    adc_immediate = "ADC (immediate)",
+    adc_register = "ADC (register)",
+    sbc_immediate = "SBC (immediate)",
+    sbc_register = "SBC (register)",
+    sub_immediate = "SUB (immediate)",
+    sub_register = "SUB (register)",
+    rsb_immediate = "RSB (immediate)",
+    rsb_register = "RSB (register)",
+    cmp_register = "CMP (register)",
+    cmn_register = "CMN (register)",
+    add_sp_plus_register = "ADD (SP plus register)",
+    sub_sp_minus_immediate = "SUB (SP minus immediate)",
+    sub_sp_minus_register = "SUB (SP minus register)",
+    adr = "ADR",
+    movt = "MOVT",
+    mov_movs_register_shifted_register = "MOV, MOVS (register-shifted register)",
+    mla = "MLA",
+    mls = "MLS",
+    umull = "UMULL",
+    umlal = "UMLAL",
+    smull = "SMULL",
+    smlal = "SMLAL",
+    udiv = "UDIV",
+    sdiv = "SDIV",
+    clz = "CLZ",
+    rbit = "RBIT",
+    rev = "REV",
+    rev16 = "REV16",
+    revsh = "REVSH",
+    ubfx = "UBFX",
+    sbfx = "SBFX",
+    bfi = "BFI",
+    bfc = "BFC",
+    uxtb = "UXTB",
+    uxth = "UXTH",
+    sxtb = "SXTB",
+    sxth = "SXTH",
+    smulbb_smulbt_smultb_smultt = "SMULBB, SMULBT, SMULTB, SMULTT",
+    smlabb_smlabt_smlatb_smlatt = "SMLABB, SMLABT, SMLATB, SMLATT",
+    uxtab = "UXTAB",
+    uxtah = "UXTAH",
+    sxtab = "SXTAB",
+    sxtah = "SXTAH",
+    smulwb_smulwt = "SMULWB, SMULWT",
+    smlawb_smlawt = "SMLAWB, SMLAWT",
+    smuad_smuadx = "SMUAD, SMUADX",
+    smusd_smusdx = "SMUSD, SMUSDX",
+    smlad_smladx = "SMLAD, SMLADX",
+    smlsd_smlsdx = "SMLSD, SMLSDX",
+    smmul_smmulr = "SMMUL, SMMULR",
+    smmla_smmlar = "SMMLA, SMMLAR",
+    smmls_smmlsr = "SMMLS, SMMLSR",
+    smlalbb_smlalbt_smlaltb_smlaltt = "SMLALBB, SMLALBT, SMLALTB, SMLALTT",
+    smlald_smlaldx = "SMLALD, SMLALDX",
+    smlsld_smlsldx = "SMLSLD, SMLSLDX",
+    umaal = "UMAAL",
+    usad8 = "USAD8",
+    usada8 = "USADA8",
+    ssat16 = "SSAT16",
+    usat16 = "USAT16",
+    qadd = "QADD",
+    qsub = "QSUB",
+    qdadd = "QDADD",
+    qdsub = "QDSUB",
+    sadd8 = "SADD8",
+    sadd16 = "SADD16",
+    ssub8 = "SSUB8",
+    ssub16 = "SSUB16",
+    sasx = "SASX",
+    ssax = "SSAX",
+    qadd8 = "QADD8",
+    qadd16 = "QADD16",
+    qsub8 = "QSUB8",
+    qsub16 = "QSUB16",
+    qasx = "QASX",
+    qsax = "QSAX",
+    shadd8 = "SHADD8",
+    shadd16 = "SHADD16",
+    shsub8 = "SHSUB8",
+    shsub16 = "SHSUB16",
+    shasx = "SHASX",
+    shsax = "SHSAX",
+    uadd8 = "UADD8",
+    uadd16 = "UADD16",
+    usub8 = "USUB8",
+    usub16 = "USUB16",
+    uasx = "UASX",
+    usax = "USAX",
+    uqadd8 = "UQADD8",
+    uqadd16 = "UQADD16",
+    uqsub8 = "UQSUB8",
+    uqsub16 = "UQSUB16",
+    uqasx = "UQASX",
+    uqsax = "UQSAX",
+    uhadd8 = "UHADD8",
+    uhadd16 = "UHADD16",
+    uhsub8 = "UHSUB8",
+    uhsub16 = "UHSUB16",
+    uhasx = "UHASX",
+    uhsax = "UHSAX",
+    sel = "SEL",
+    pkhbt_pkhtb = "PKHBT, PKHTB",
+    sxtb16 = "SXTB16",
+    uxtb16 = "UXTB16",
+    sxtab16 = "SXTAB16",
+    uxtab16 = "UXTAB16",
+    ssat = "SSAT",
+    usat = "USAT",
+    ldrex = "LDREX",
+    ldrexb = "LDREXB",
+    ldrexh = "LDREXH",
+    strex = "STREX",
+    strexb = "STREXB",
+    strexh = "STREXH",
+    clrex = "CLREX",
+    lda = "LDA",
+    ldab = "LDAB",
+    ldah = "LDAH",
+    stl = "STL",
+    stlb = "STLB",
+    stlh = "STLH",
+    ldaex = "LDAEX",
+    ldaexb = "LDAEXB",
+    ldaexh = "LDAEXH",
+    stlex = "STLEX",
+    stlexb = "STLEXB",
+    stlexh = "STLEXH",
+    ldrt = "LDRT",
+    strt = "STRT",
+    ldrbt = "LDRBT",
+    strbt = "STRBT",
+    ldrht = "LDRHT",
+    strht = "STRHT",
+    ldrsbt = "LDRSBT",
+    ldrsht = "LDRSHT",
+    pld_literal = "PLD (literal)",
+    pld_pldw_immediate = "PLD, PLDW (immediate)",
+    pld_pldw_register = "PLD, PLDW (register)",
+    pli_immediate_literal = "PLI (immediate, literal)",
+    pli_register = "PLI (register)",
+    reserved_hint = "Reserved hint",
+    mrs = "MRS",
+    msr_register = "MSR (register)",
+    cps = "CPS",
+    dmb = "DMB",
+    dsb = "DSB",
+    isb = "ISB",
+    csdb = "CSDB",
+    ssbb = "SSBB",
+    pssbb = "PSSBB",
+    svc = "SVC",
+    yield_hint = "YIELD",
+    sev = "SEV",
+    wfe = "WFE",
+    wfi = "WFI",
+    nocp = "NOCP",
+    ldr_immediate = "LDR (immediate)",
+    ldr_literal = "LDR (literal)",
+    ldr_register = "LDR (register)",
+    ldrb_immediate = "LDRB (immediate)",
+    ldrb_literal = "LDRB (literal)",
+    ldrb_register = "LDRB (register)",
+    ldrh_immediate = "LDRH (immediate)",
+    ldrh_literal = "LDRH (literal)",
+    ldrh_register = "LDRH (register)",
+    ldrsb_immediate = "LDRSB (immediate)",
+    ldrsb_literal = "LDRSB (literal)",
+    ldrsb_register = "LDRSB (register)",
+    ldrsh_immediate = "LDRSH (immediate)",
+    ldrsh_literal = "LDRSH (literal)",
+    ldrsh_register = "LDRSH (register)",
+    str_immediate = "STR (immediate)",
+    str_register = "STR (register)",
+    strb_immediate = "STRB (immediate)",
+    strb_register = "STRB (register)",
+    strh_immediate = "STRH (immediate)",
+    strh_register = "STRH (register)",
+    ldrd_immediate = "LDRD (immediate)",
+    ldrd_literal = "LDRD (literal)",
+    strd_immediate = "STRD (immediate)",
+    ldm_ldmia_ldmfd = "LDM, LDMIA, LDMFD",
+    ldmdb_ldmea = "LDMDB, LDMEA",
+    stm_stmia_stmea = "STM, STMIA, STMEA",
+    stmdb_stmfd = "STMDB, STMFD",
+    b = "B",
+    bl = "BL",
+    bx_bxns = "BX, BXNS",
+    it = "IT",
+    blx_blxns = "BLX, BLXNS",
+    cbnz_cbz = "CBNZ, CBZ",
+    tbb_tbh = "TBB, TBH",
+    nop = "NOP",
+    bkpt = "BKPT",
+    udf = "UDF",
+]; [the_operands_are_the_registers_the_translator_reads = crate::rules::reads::check]);
 
 /// The default list: n, m, a, and s; a mark adds what DDI0553 reads besides; a role is no value.
 #[test]

@@ -276,9 +276,16 @@ impl Oracle for Unicorn {
 /// # Errors
 /// Either can't start.
 pub fn oracles() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
+    both(|| Qemu::spawn(&QemuConfig::default()))
+}
+
+/// Unicorn, then the oracle that `start` starts.
+fn both<O: Oracle + 'static>(
+    start: impl FnOnce() -> Result<O, OracleError>,
+) -> Result<Vec<Box<dyn Oracle>>, OracleError> {
     Unicorn::new().and_then(|unicorn| {
-        Qemu::spawn(&QemuConfig::default()).map(|qemu| {
-            let both: Vec<Box<dyn Oracle>> = vec![Box::new(unicorn), Box::new(qemu)];
+        start().map(|second| {
+            let both: Vec<Box<dyn Oracle>> = vec![Box::new(unicorn), Box::new(second)];
             both
         })
     })

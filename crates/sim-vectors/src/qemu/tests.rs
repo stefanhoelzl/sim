@@ -1,30 +1,42 @@
 use std::cell::RefCell;
+use std::io::{Read as _, Write as _};
+use std::os::unix::net::UnixListener;
 use std::rc::Rc;
 
 use super::*;
-use crate::conformance;
 use crate::format::{SPSEL, from_hex, to_hex};
 use crate::rsp::fake::{Stub, frame};
 
-/// The real QEMU of `./x tools`, on PATH.
-fn qemu() -> Qemu {
-    Qemu::spawn(&QemuConfig::default()).unwrap()
-}
-
 #[test]
-fn qemu_reproduces_the_conformance_cases() {
-    assert_eq!(conformance::failures(&mut qemu()), Vec::<String>::new());
-}
-
-#[test]
-fn the_default_config_runs_qemu_from_path_with_bounded_waits() {
+fn the_default_config_is_qemu_from_path_with_bounded_waits() {
     let c = QemuConfig::default();
     assert_eq!(c.binary, PathBuf::from("qemu-system-arm"));
     assert_eq!(
         (c.connect_attempts, c.timeout),
         (500, Duration::from_secs(30))
     );
-    assert_eq!(qemu().name(), "qemu");
+}
+
+/// The oracle connects to its process's socket, steps, and ends the process: the scripted target's socket and `sleep`
+/// here.
+#[test]
+fn the_oracle_connects_steps_and_ends_its_process() {
+    let name = format!("sim-vectors-test-serve-{}", std::process::id());
+    let listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).unwrap()).unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| serve(&listener));
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        let process = PathBuf::from(format!("/proc/{}", child.id()));
+        let mut qemu = Qemu::of(child, &name, &QemuConfig::default()).unwrap();
+        assert_eq!(qemu.name(), "qemu");
+        assert!(qemu.accesses().is_none());
+        let outcome = qemu.step(&initial(), Insn::Narrow(0xbf00));
+        assert!(matches!(outcome, Ok(Outcome::Final(_))), "{outcome:?}");
+        assert!(process.exists());
+        drop(qemu);
+        assert!(!process.exists());
+    });
 }
 
 #[test]
@@ -100,7 +112,6 @@ fn the_socket_gets_read_and_write_timeouts() {
 
 #[test]
 fn a_socket_name_too_long_or_a_connection_without_its_timeout_is_an_error() {
-    use std::os::unix::net::UnixListener;
     let config = |timeout| QemuConfig {
         binary: "sleep".into(),
         connect_attempts: 3,
@@ -251,6 +262,33 @@ fn target(script: Script) -> impl FnMut(&str) -> String {
         } else {
             frame(&reply)
         }
+    }
+}
+
+/// Answers one connection to `listener`, within 5 s, as the scripted target does, until it ends.
+fn serve(listener: &UnixListener) {
+    listener.set_nonblocking(true).unwrap();
+    let accepted = (0..500).find_map(|_| {
+        let socket = listener.accept().ok();
+        if socket.is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        socket
+    });
+    let (mut socket, _) = accepted.expect("a connection within 5 s");
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut stub = Stub::new(target(SCRIPT));
+    let mut buffer = [0; 4096];
+    loop {
+        let n = socket.read(&mut buffer).unwrap();
+        if n == 0 {
+            return;
+        }
+        stub.write_all(&buffer[..n]).unwrap();
+        let reply: Vec<u8> = stub.state.borrow_mut().pending.drain(..).collect();
+        socket.write_all(&reply).unwrap();
     }
 }
 
@@ -420,30 +458,24 @@ fn a_target_without_a_special_register_is_an_error() {
     }
 }
 
-#[test]
-fn every_lost_reply_surfaces() {
+fn every_lost_reply_surfaces(script: Script) {
     let closed = OracleError::Io("connection closed".into());
-    for script in [
-        SCRIPT,
-        Script {
-            after: XPSR_T | 3,
-            ..SCRIPT
-        },
-        Script {
-            control: 1,
-            ..SCRIPT
-        },
-        Script {
-            prelude_to: Some(0),
-            ..SCRIPT
-        },
-    ] {
-        let mut cut = 1;
-        while two_steps(Script { cut, ..script }).err().as_ref() == Some(&closed) {
-            cut += 1;
-        }
-        assert!(cut > 20, "{cut}");
+    let mut cut = 1;
+    while two_steps(Script { cut, ..script }).err().as_ref() == Some(&closed) {
+        cut += 1;
     }
+    assert!(cut > 20, "{cut}");
+}
+
+mod every_lost_reply_surfaces {
+    use super::{SCRIPT, Script, XPSR_T, every_lost_reply_surfaces as check};
+
+    sim_test_support::test_each!(check; [
+        of_completed_steps = SCRIPT,
+        of_an_exception = Script { after: XPSR_T | 3, ..SCRIPT },
+        of_a_dropped_privilege = Script { control: 1, ..SCRIPT },
+        of_a_prelude_elsewhere = Script { prelude_to: Some(0), ..SCRIPT },
+    ]);
 }
 
 #[test]

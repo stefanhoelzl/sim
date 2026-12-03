@@ -28,7 +28,7 @@ use crate::items::{Pair, pairs};
 use crate::oracle::{Access, Oracle, OracleError, layout};
 use crate::plan::{Plan, Prepared, Row, Triple};
 use crate::rng::{Rng, hash};
-use crate::rules::{Fields, Rule};
+use crate::rules::Rule;
 
 /// The cases a row tries before it has no vector.
 pub(crate) const ATTEMPTS: u32 = 8;
@@ -436,7 +436,7 @@ impl<'a> Run<'a> {
         let Some((mut state, trace)) = self.prepare(case, fill, oracles)? else {
             return Ok(Fate::Dropped("outside the windows"));
         };
-        if rule.is_some_and(|r| (r.writes_pc)(Fields::new(case.insn.word(), r.pattern)))
+        if rule.is_some_and(|r| (r.writes_pc)(r.fields_of(case.insn.word())))
             && unaligned_word(&trace)
         {
             return Ok(Fate::Dropped("unaligned pc load"));
@@ -573,10 +573,10 @@ fn windows(rng: &mut Rng, state: &State, insn: Insn, fill: Option<u32>) -> Vec<B
     let mut windows: Vec<Block> = spans
         .iter()
         .map(|&(addr, len)| {
-            let mut data = Vec::with_capacity(len);
-            for _ in 0..len / 4 {
+            let mut data = vec![0; len];
+            for chunk in data.as_chunks_mut::<4>().0 {
                 let word = fill.unwrap_or_else(|| rng.next_u32());
-                data.extend_from_slice(&word.to_le_bytes());
+                *chunk = word.to_le_bytes();
             }
             Block { addr, data }
         })

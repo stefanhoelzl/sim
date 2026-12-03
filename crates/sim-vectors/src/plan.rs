@@ -144,14 +144,26 @@ pub(crate) struct Plan<'r> {
     standing: Standing,
     /// The [`Shown`] of the columns some standing word has.
     reach: Reach,
+    /// The hash of the instruction and the encoding, which seeds the enumeration.
+    key_hash: u64,
+    /// The width, the fixed bits, and their values of the rule's pattern.
+    fixed: (u8, u32, u32),
 }
 
 impl<'r> Plan<'r> {
     /// The plan of `rule`, the encoding `encoding` of `class`.
     pub(crate) fn new(class: Class, encoding: usize, rule: &'r Rule) -> Self {
+        let mut plan = Self::columns(class, encoding, rule);
+        plan.standing = plan.enumerate();
+        plan.reach = plan.reach();
+        plan
+    }
+
+    /// Its columns, before any word is enumerated.
+    fn columns(class: Class, encoding: usize, rule: &'r Rule) -> Self {
         let fields = rule.fields();
         let (columns, counts) = columns(rule, &fields);
-        let mut plan = Self {
+        Self {
             class,
             encoding,
             rule,
@@ -160,10 +172,9 @@ impl<'r> Plan<'r> {
             counts,
             standing: Standing::default(),
             reach: Reach::default(),
-        };
-        plan.standing = plan.enumerate();
-        plan.reach = plan.reach();
-        plan
+            key_hash: hash(&key(rule)),
+            fixed: fixed(rule.pattern),
+        }
     }
 
     /// Its rule.
@@ -254,7 +265,7 @@ impl<'r> Plan<'r> {
     /// The word of `row`, if it stands at its place.
     pub(crate) fn word(&self, row: &Row) -> Option<Insn> {
         let insn = self.standing.get(&self.field_levels(&row.levels))?;
-        let f = Fields::new(insn.word(), self.rule.pattern);
+        let f = self.rule.fields_of(insn.word());
         allowed(self.rule, f, row.position).then_some(insn)
     }
 
@@ -343,71 +354,84 @@ impl<'r> Plan<'r> {
         let kept = [first, second];
         std::iter::once(base.clone())
             .chain(one)
-            .chain(self.standing_with(&base, &kept))
             .find(|other| shows(other))
+            .or_else(|| self.standing_with(&base, &kept, shows))
             .map(|found| outside(String::new(), found))
     }
 
-    /// `levels` with the field columns of each standing word that keeps the levels of the columns `kept`.
-    fn standing_with<'a>(
-        &'a self,
-        levels: &'a [usize],
-        kept: &'a [usize],
-    ) -> impl Iterator<Item = Vec<usize>> + 'a {
+    /// The first of `levels` with the field columns of a standing word that keeps the levels of the columns `kept`, in
+    /// the standing words' order, that `shows` takes.
+    fn standing_with(
+        &self,
+        levels: &[usize],
+        kept: &[usize],
+        shows: impl Fn(&Vec<usize>) -> bool,
+    ) -> Option<Vec<usize>> {
         let fields: Vec<usize> = (0..self.columns.len())
             .filter(|&c| matches!(self.columns[c], Column::Field(_)))
             .collect();
-        self.standing.iter().filter_map(move |(tuple, _)| {
+        self.standing.find_map(|tuple, _| {
             let keeps = |(c, v): (&usize, &usize)| !kept.contains(c) || levels[*c] == *v;
-            fields.iter().zip(&tuple).all(keeps).then(|| {
-                let mut out = levels.to_vec();
-                fields.iter().zip(&tuple).for_each(|(&c, &v)| out[c] = v);
-                out
-            })
+            if !fields.iter().zip(tuple).all(keeps) {
+                return None;
+            }
+            let mut out = levels.to_vec();
+            fields.iter().zip(tuple).for_each(|(&c, &v)| out[c] = v);
+            shows(&out).then_some(out)
         })
     }
 
     /// Which columns of a row of `levels` with the word `insn` show their level.
     fn held(&self, levels: &[usize], insn: Insn) -> Vec<bool> {
-        let f = Fields::new(insn.word(), self.rule.pattern);
-        let roles = self.role_registers(f);
-        let mut owners: Vec<u32> = Vec::new();
-        self.columns
-            .iter()
-            .zip(levels)
-            .map(|(column, &l)| match *column {
-                Column::Value(c) => {
-                    let r = f.get(c);
-                    let first = !owners.contains(&r);
-                    owners.push(r);
-                    let lost = matches!(meaning(c, l), Meaning::Edge(v) if !self.keeps(f, c, v));
-                    first && r != 13 && r != 15 && !roles.contains(&r) && !lost
-                }
-                Column::Memory => !(self.rule.writes_pc)(f),
-                _ => true,
-            })
-            .collect()
+        let mut out = Vec::new();
+        self.hold(levels, self.rule.fields_of(insn.word()), &mut out);
+        out
     }
 
-    /// Whether the register of `c` in the word of `f` keeps the value `v`: a write of SP keeps only a multiple of 4, and
-    /// the rule's fix of the registers (MSR's of the bits the oracles keep and this ISA hasn't) only what it doesn't
-    /// change.
-    fn keeps(&self, f: Fields, c: char, v: u32) -> bool {
-        let r = f.get(c) as usize;
+    /// [`Plan::held`] of the word of `f`, in `out`, whose buffer a caller of many words keeps.
+    fn hold(&self, levels: &[usize], f: Fields, out: &mut Vec<bool>) {
+        let roles = self.role_registers(f);
+        out.clear();
+        let columns = self.columns.iter().zip(levels).enumerate();
+        out.extend(columns.map(|(c, (column, &l))| match *column {
+            Column::Value(letter) => {
+                let r = f.get(letter);
+                let taken =
+                    |earlier: &Column| matches!(*earlier, Column::Value(e) if f.get(e) == r);
+                let kept = match meaning(letter, l) {
+                    Meaning::Edge(v) => self.keeps(f, self.value_register(f, letter), v),
+                    Meaning::Irregular(_) => true,
+                };
+                r != 13
+                    && r != 15
+                    && kept
+                    && !roles.contains(&Some(r))
+                    && !self.columns[..c].iter().any(taken)
+            }
+            Column::Memory => !(self.rule.writes_pc)(f),
+            _ => true,
+        }));
+    }
+
+    /// The register of the field `c` in the word of `f`, and whether a write of it to SP keeps only a multiple of 4.
+    fn value_register(&self, f: Fields, c: char) -> (usize, bool) {
+        (f.get(c) as usize, self.masked(f) == Some(c))
+    }
+
+    /// Whether the register `r` in the word of `f` keeps the value `v`: a write of SP (`masked`) keeps only a multiple of
+    /// 4, and the rule's fix of the registers (MSR's of the bits the oracles keep and this ISA hasn't) only what it
+    /// doesn't change.
+    fn keeps(&self, f: Fields, (r, masked): (usize, bool), v: u32) -> bool {
         let mut regs = [0; 16];
         regs[r] = v;
         (self.rule.roles.fix)(f, &mut regs);
-        regs[r] == v && (self.masked(f) != Some(c) || v.is_multiple_of(4))
+        regs[r] == v && (!masked || v.is_multiple_of(4))
     }
 
     /// The registers of the word of `f` that hold an address: a base, an index, a target.
-    fn role_registers(&self, f: Fields) -> Vec<u32> {
+    fn role_registers(&self, f: Fields) -> [Option<u32>; 3] {
         let r = &self.rule.roles;
-        [r.base, r.index, r.target]
-            .into_iter()
-            .flatten()
-            .map(|c| f.get(c))
-            .collect()
+        [r.base, r.index, r.target].map(|c| c.map(|c| f.get(c)))
     }
 
     /// The register whose value is a multiple of 4: one the word writes to SP.
@@ -436,7 +460,7 @@ impl<'r> Plan<'r> {
 
     /// The instruction and the encoding.
     fn key(&self) -> String {
-        format!("{} {}", self.rule.instruction, self.rule.encoding)
+        key(self.rule)
     }
 
     /// The identity of `row`: the instruction, the encoding, the row's name, and every level by its meaning.
@@ -465,9 +489,8 @@ impl<'r> Plan<'r> {
                 .zip(&levels)
                 .any(|(s, &l)| irregular(s.kind, l));
             let choices = if any { CHOICES } else { 1 };
-            if let Some(insn) =
-                (0..choices).find_map(|k| self.choice(&slots, &levels, self.seed(&levels, k)))
-            {
+            let choice = |k| self.choice(&slots, &levels, self.seed(&levels, k));
+            if let Some(insn) = (0..choices).find_map(choice) {
                 out.set(&levels, insn);
             }
             if !next(&mut levels, &counts) {
@@ -479,10 +502,9 @@ impl<'r> Plan<'r> {
     /// The seed of the irregular parts of the fields' levels `levels`, choice `k`: the levels mixed into the hash of
     /// the instruction and the encoding as FNV-1a mixes a byte, the choice above.
     fn seed(&self, levels: &[usize], k: u32) -> u64 {
-        let key = hash(&self.key());
-        let seed = levels
-            .iter()
-            .fold(key, |h, &l| (h ^ l as u64).wrapping_mul(0x0100_0000_01B3));
+        let seed = levels.iter().fold(self.key_hash, |h, &l| {
+            (h ^ l as u64).wrapping_mul(0x0100_0000_01B3)
+        });
         seed ^ u64::from(k) << 40
     }
 
@@ -506,7 +528,7 @@ impl<'r> Plan<'r> {
 
     /// The word of the fields' levels `levels` with the irregular parts the hash `seed` gives, if it stands.
     fn choice(&self, slots: &[Slot], levels: &[usize], seed: u64) -> Option<Insn> {
-        let (width, _, fixed_bits) = fixed(self.rule.pattern);
+        let (width, _, fixed_bits) = self.fixed;
         let (mut word, mut m, mut shift) = (fixed_bits, 0, 0);
         let mut column = levels.iter();
         for (i, slot) in (0u64..).zip(slots) {
@@ -528,13 +550,13 @@ impl<'r> Plan<'r> {
         let insn = Insn::from_word(word | shift, width == 32);
         let this =
             found(insn).map(|(i, e)| (Class::Described(i), e)) == Some((self.class, self.encoding));
-        let f = Fields::new(insn.word(), self.rule.pattern);
+        let f = self.rule.fields_of(insn.word());
         let back = || {
             let classes = slots.iter().zip(classify_fields(&self.fields, f));
             let counted = classes.filter(|(s, _)| s.counted).map(|(_, l)| l);
             counted.eq(levels.iter().map(|&l| Some(l)))
         };
-        (this && back() && allowed(self.rule, f, Position::Outside)).then_some(insn)
+        (this && allowed(self.rule, f, Position::Outside) && back()).then_some(insn)
     }
 
     /// What the standing words can show: each column's [`Shown`], alone and with each other column's; the columns every
@@ -556,27 +578,32 @@ impl<'r> Plan<'r> {
             .filter(|&c| matches!(self.columns[c], Column::Field(_)))
             .collect();
         let mut levels = vec![0; self.columns.len()];
-        for (t, insn) in self.standing.iter() {
-            for (&c, &l) in fields.iter().zip(&t) {
+        let (mut held, mut shown) = (Vec::new(), Vec::new());
+        self.standing.for_each(|t, insn| {
+            for (&c, &l) in fields.iter().zip(t) {
                 levels[c] = l;
             }
-            reach.add(&self.shown_by(&levels, insn));
-        }
+            shown.clear();
+            let f = self.rule.fields_of(insn.word());
+            self.hold(&levels, f, &mut held);
+            self.shown_by(&levels, f, &held, &mut shown);
+            reach.add(&shown);
+        });
         reach
     }
 
-    /// The [`Shown`] of each column the word `insn` of the field levels in `levels` shows; a value column's level is
-    /// 0 there, the edge 0, which a write of SP keeps, so `held` says whether the register holds any value.
-    fn shown_by(&self, levels: &[usize], insn: Insn) -> Vec<(usize, Shown)> {
-        let f = Fields::new(insn.word(), self.rule.pattern);
-        let held = self.held(levels, insn);
-        let mut out = Vec::new();
+    /// Adds to `out` the [`Shown`] of each column the word of `f` of the field levels in `levels` shows; a value
+    /// column's level is 0 there, the edge 0, which a write of SP keeps, so `held` says whether the register holds any
+    /// value.
+    fn shown_by(&self, levels: &[usize], f: Fields, held: &[bool], out: &mut Vec<(usize, Shown)>) {
         for (c, column) in self.columns.iter().enumerate() {
             match *column {
                 Column::Field(_) => out.push((c, Shown::Level(levels[c]))),
                 Column::Value(letter) if held[c] => {
+                    let register = self.value_register(f, letter);
+                    let keeps = |&l: &usize| matches!(meaning(letter, l), Meaning::Edge(v) if self.keeps(f, register, v));
                     let kept = (0..EDGES.len())
-                        .filter(|&l| matches!(meaning(letter, l), Meaning::Edge(v) if self.keeps(f, letter, v)))
+                        .filter(keeps)
                         .fold(0, |kept, l| kept | 1 << l);
                     out.push((c, Shown::Kept(kept)));
                 }
@@ -584,7 +611,6 @@ impl<'r> Plan<'r> {
                 _ => {}
             }
         }
-        out
     }
 }
 
@@ -663,6 +689,11 @@ fn next(levels: &mut [usize], counts: &[usize]) -> bool {
         *l = 0;
     }
     false
+}
+
+/// The instruction and the encoding of `rule`.
+fn key(rule: &Rule) -> String {
+    format!("{} {}", rule.instruction, rule.encoding)
 }
 
 /// A row outside an IT block of `levels`, named `name`.

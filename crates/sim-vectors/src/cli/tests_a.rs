@@ -147,7 +147,7 @@ fn gen_gives_the_same_bytes_on_one_and_eight_threads_and_twice() {
         .map(|(i, jobs)| {
             let root = scratch(&format!("threads{i}"));
             let args = format!(
-                "gen --class mla,udiv,adr,strt,b --jobs {jobs} --root {}",
+                "gen --class clz,udiv,adr,strt,b --jobs {jobs} --root {}",
                 root.display()
             );
             assert_eq!(cli(&args, &mut disagree).0, 0);
@@ -165,15 +165,15 @@ fn gen_gives_the_same_bytes_on_one_and_eight_threads_and_twice() {
 fn disagreements_are_recorded_and_queued_under_the_classs_name() {
     let root = scratch("records");
     let r = root.display();
-    let (code, out) = cli(&format!("gen --class mla --root {r}"), &mut disagree);
+    let (code, out) = cli(&format!("gen --class clz --root {r}"), &mut disagree);
     assert_eq!(code, 0, "{out}");
-    assert!(root.join("disagreements/mla-T1-1.json").exists());
-    let queue = std::fs::read_to_string(root.join("hw-capture-queue/mla.jsonl")).unwrap();
-    assert!(queue.contains("\"id\":\"mla-T1-1\""), "{queue}");
-    std::fs::remove_file(root.join("thumb/mla.txt")).unwrap();
-    let (code, out) = cli(&format!("gen --class mla --root {r}"), &mut disagree);
+    assert!(root.join("disagreements/clz-T1-1.json").exists());
+    let queue = std::fs::read_to_string(root.join("hw-capture-queue/clz.jsonl")).unwrap();
+    assert!(queue.contains("\"id\":\"clz-T1-1\""), "{queue}");
+    std::fs::remove_file(root.join("thumb/clz.txt")).unwrap();
+    let (code, out) = cli(&format!("gen --class clz --root {r}"), &mut disagree);
     assert_eq!(code, 2, "{out}");
-    assert!(out.contains("mla.jsonl exists"), "{out}");
+    assert!(out.contains("clz.jsonl exists"), "{out}");
 }
 
 #[test]
@@ -191,16 +191,16 @@ fn the_seed_and_the_random_cases_are_gone() {
 fn gen_prints_the_pairs_shown_and_those_left() {
     let root = scratch("summary");
     let (code, out) = cli(
-        &format!("gen --class mla --root {}", root.display()),
+        &format!("gen --class udiv --root {}", root.display()),
         &mut disagree,
     );
     assert_eq!(code, 0, "{out}");
-    let line = out.lines().find(|l| l.starts_with("gen mla: ")).unwrap();
+    let line = out.lines().find(|l| l.starts_with("gen udiv: ")).unwrap();
     for word in ["vectors", "rows", "pairs", "triples", "disagreements"] {
         assert!(line.contains(word), "{line}");
     }
     assert!(
-        out.lines().any(|l| l.starts_with("never mla T1: ")),
+        out.lines().any(|l| l.starts_with("never udiv T1: ")),
         "{out}"
     );
     // Oracles that disagree on every case: each pair is left, with its reason.
@@ -211,14 +211,14 @@ fn gen_prints_the_pairs_shown_and_those_left() {
     };
     let root = scratch("summary-left");
     let (code, out) = cli(
-        &format!("gen --class mla --root {}", root.display()),
+        &format!("gen --class udiv --root {}", root.display()),
         &mut drifted,
     );
     assert_eq!(code, 0, "{out}");
     let left: Vec<&str> = out.lines().filter(|l| l.starts_with("left ")).collect();
     assert!(left.len() > 10, "{out}");
     for l in left {
-        assert!(l.starts_with("left mla T1 ") && l.contains(": "), "{l}");
+        assert!(l.starts_with("left udiv T1 ") && l.contains(": "), "{l}");
     }
 }
 

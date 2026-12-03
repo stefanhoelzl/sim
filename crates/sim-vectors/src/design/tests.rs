@@ -1,6 +1,8 @@
 //! The tests of the covering designs.
 
 use super::*;
+use crate::items::pairs;
+use std::collections::BTreeSet;
 
 /// The pairs of `counts` that no row of `rows` holds.
 fn missing(counts: &[usize], rows: &[Vec<usize>]) -> BTreeSet<(usize, usize, usize, usize)> {
@@ -137,12 +139,19 @@ fn the_greedy_design_takes_the_best_level_first() {
 /// not chosen yet.
 #[test]
 fn a_levels_gain_counts_the_missing_pairs_it_makes() {
-    let missing: BTreeSet<Pair> = [(0, 1, 2, 0), (1, 0, 2, 0), (0, 0, 2, 1)].into();
+    let grid = |missing: &[Pair]| {
+        let mut grid = Grid::new(&[2, 2, 2, 2], false);
+        for &pair in missing {
+            *grid.at(pair) = true;
+        }
+        grid
+    };
+    let missing = grid(&[(0, 1, 2, 0), (1, 0, 2, 0), (0, 0, 2, 1)]);
     let row = [1, 0, usize::MAX, usize::MAX];
     assert_eq!(gain(&row, 2, 0, &missing), 2);
     assert_eq!(gain(&row, 2, 1, &missing), 0);
     let later = [usize::MAX, usize::MAX, 0, 1];
-    let missing: BTreeSet<Pair> = [(0, 1, 2, 0), (0, 1, 3, 1)].into();
+    let missing = grid(&[(0, 1, 2, 0), (0, 1, 3, 1)]);
     assert_eq!(gain(&later, 0, 1, &missing), 2);
     assert_eq!(gain(&later, 1, 1, &missing), 0);
 }

@@ -19,3 +19,16 @@ fn the_binary_lists_the_classes_and_exits_with_the_commands_code() {
         .unwrap();
     assert_eq!(usage.status.code(), Some(2));
 }
+
+/// The tool's oracles start `qemu-system-arm` from PATH: without it, a host error names it.
+#[test]
+fn without_qemu_on_path_the_oracles_dont_start() {
+    let conformance = Command::new(env!("CARGO_BIN_EXE_sim-vectors"))
+        .arg("conformance")
+        .env("PATH", "/nonexistent")
+        .output()
+        .unwrap();
+    assert_eq!(conformance.status.code(), Some(2));
+    let out = String::from_utf8(conformance.stdout).unwrap();
+    assert!(out.contains("qemu-system-arm: "), "{out}");
+}

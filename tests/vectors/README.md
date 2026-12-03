@@ -173,6 +173,9 @@ outcomes are format 3's JSON (`regs`, `xpsr`, `msp`, `psp`, `primask`, `faultmas
   the flags and special registers cleared, while the disagreement persists. At most `--records` (default 2)
   disagreements per encoding and run are shrunk and recorded; all are counted.
 
+`./x vectors conformance` runs the cases every oracle must reproduce (`sim_vectors::conformance`) on both oracles;
+`./x vectors gen` and `./x vectors check` run it first and end with its exit code where a case fails.
+
 `./x vectors check` runs every stored vector of format A on both oracles and reports each oracle's first mismatch per
 file (an oracle regression, after a version bump); it skips the JSON files of formats 1 and 2 with a line each. An
 oracle in a vector's `ruled` fields must give the outcome stored there, the others the vector's outcome.

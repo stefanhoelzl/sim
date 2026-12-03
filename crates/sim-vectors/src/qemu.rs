@@ -292,7 +292,7 @@ impl Qemu {
         static INSTANCE: AtomicU32 = AtomicU32::new(0);
         let n = INSTANCE.fetch_add(1, Ordering::Relaxed);
         let name = format!("sim-vectors-qemu-{}-{n}", std::process::id());
-        let mut child = Command::new(&config.binary)
+        let child = Command::new(&config.binary)
             .args([
                 "-M",
                 "mps2-an505",
@@ -311,7 +311,12 @@ impl Qemu {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| OracleError::Io(format!("{}: {e}", config.binary.display())))?;
-        match connect(&mut child, &name, config) {
+        Self::of(child, &name, config)
+    }
+
+    /// The oracle of `child`, connected to its socket `name`; a `child` that can't be is stopped.
+    fn of(mut child: Child, name: &str, config: &QemuConfig) -> Result<Self, OracleError> {
+        match connect(&mut child, name, config) {
             Ok(session) => Ok(Self { session, child }),
             Err(e) => {
                 stop(&mut child);

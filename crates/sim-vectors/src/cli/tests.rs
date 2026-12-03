@@ -70,7 +70,7 @@ fn disagreements_are_recorded_once_and_queued_for_a_capture() {
     let root = scratch("records");
     let r = root.display();
     let (code, out) = cli(
-        &format!("gen --class add-register --root {r} --records 1"),
+        &format!("gen --class cmp-register --root {r} --records 1"),
         &mut disagree,
     );
     assert_eq!(code, 0, "{out}");
@@ -78,19 +78,19 @@ fn disagreements_are_recorded_once_and_queued_for_a_capture() {
         .unwrap()
         .collect();
     assert_ne!(records.len(), 0);
-    let queue = std::fs::read_to_string(root.join("hw-capture-queue/add-register.jsonl")).unwrap();
+    let queue = std::fs::read_to_string(root.join("hw-capture-queue/cmp-register.jsonl")).unwrap();
     assert_eq!(queue.lines().count(), records.len());
     assert!(
         queue.contains("\"reason\":\"oracles disagree: a vs b\""),
         "{queue}"
     );
     // A second run with another file keeps the records it finds and writes no queue without new ones.
-    let again = format!("gen --class add-register --root {r} --records 1 --out {r}/other.json");
-    std::fs::remove_file(root.join("hw-capture-queue/add-register.jsonl")).unwrap();
+    let again = format!("gen --class cmp-register --root {r} --records 1 --out {r}/other.json");
+    std::fs::remove_file(root.join("hw-capture-queue/cmp-register.jsonl")).unwrap();
     let (code, out) = cli(&again, &mut disagree);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("0 new records"), "{out}");
-    assert!(!root.join("hw-capture-queue/add-register.jsonl").exists());
+    assert!(!root.join("hw-capture-queue/cmp-register.jsonl").exists());
 }
 
 /// Toys that raise `a` and `b` for every instruction, `a` tracing.
@@ -140,6 +140,62 @@ fn check_passes_a_rule_set_outcome_and_fails_it_where_the_agreeing_oracle_differ
         assert_eq!(fails.len(), 1, "{out}");
         assert!(fails[0].contains(failing), "{out}");
     }
+}
+
+/// An oracle that gives each conformance case its outcome, but from the case `wrong` on.
+struct Conforming {
+    wrong: usize,
+    steps: usize,
+}
+
+impl Oracle for Conforming {
+    fn name(&self) -> &'static str {
+        "conforming"
+    }
+
+    fn step(
+        &mut self,
+        initial: &crate::format::State,
+        insn: crate::format::Insn,
+    ) -> Result<crate::format::Outcome, OracleError> {
+        let case = crate::conformance::cases().swap_remove(self.steps);
+        assert_eq!((initial, insn), (&case.initial, case.insn), "{}", case.name);
+        self.steps += 1;
+        if self.steps > self.wrong {
+            return Err(OracleError::Engine("wrong".into()));
+        }
+        Ok(case.expect)
+    }
+}
+
+/// Every oracle's cases, the failures named with their oracle: none is OK, one fails, oracles that don't start and a
+/// failed write are host errors.
+#[test]
+fn conformance_runs_the_cases_on_every_oracle() {
+    let cases = crate::conformance::cases().len();
+    let oracles = |wrong| {
+        move || {
+            let conforming =
+                |wrong| -> Box<dyn Oracle> { Box::new(Conforming { wrong, steps: 0 }) };
+            Ok(vec![conforming(cases), conforming(wrong)])
+        }
+    };
+    let (code, out) = cli("conformance", &mut oracles(cases));
+    assert_eq!((code, out.as_str()), (0, "OK conformance: 0 failures\n"));
+    let (code, out) = cli("conformance", &mut oracles(cases - 1));
+    assert_eq!(code, 1, "{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    let case = "FAIL conformance [conforming]: BX to an even address clears T: Err(";
+    assert!(lines[0].starts_with(case), "{out}");
+    assert_eq!(lines[1], "FAIL conformance: 1 failures");
+    let (code, out) = cli("conformance", &mut || {
+        Err(OracleError::Io("no qemu".into()))
+    });
+    assert_eq!((code, out.contains("no qemu")), (2, true), "{out}");
+    // The failure's line, then the verdict's.
+    let failed = with_failed_writes(&|_| "conformance".into(), &mut oracles(cases - 1), 4);
+    assert_eq!(failed, [2; 4]);
 }
 
 #[test]
@@ -229,7 +285,7 @@ fn an_oracle_that_fails_or_a_file_that_cant_be_read_or_written_is_a_host_error()
     for blocked in ["disagreements", "hw-capture-queue"] {
         let sub = scratch(&format!("files-{blocked}"));
         std::fs::write(sub.join(blocked), "").unwrap();
-        let args = format!("gen --class add-register --root {}", sub.display());
+        let args = format!("gen --class adr --root {}", sub.display());
         let (code, out) = cli(&args, &mut disagree);
         assert_eq!((code, out.contains(blocked)), (2, true), "{blocked}: {out}");
     }

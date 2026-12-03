@@ -1,7 +1,7 @@
 //! What the rules let stand, known before any oracle runs: the word of each fields' levels that stands, and which
 //! levels of two columns some standing word can show together.
 
-use super::Shown;
+use super::{Shown, next};
 use crate::format::Insn;
 
 /// The word of each fields' levels that stands, by the levels as a number whose last field is the lowest digit.
@@ -31,16 +31,6 @@ impl Standing {
             .fold(0, |i, (&l, &n)| i * n + l)
     }
 
-    /// The levels of the number `i`.
-    fn levels(&self, mut i: usize) -> Vec<usize> {
-        let mut out = vec![0; self.counts.len()];
-        for (l, &n) in out.iter_mut().zip(&self.counts).rev() {
-            *l = i % n;
-            i /= n;
-        }
-        out
-    }
-
     /// Sets the word of `levels`.
     pub(super) fn set(&mut self, levels: &[usize], insn: Insn) {
         let i = self.index(levels);
@@ -52,10 +42,23 @@ impl Standing {
         self.words.get(self.index(levels)).copied().flatten()
     }
 
-    /// Each fields' levels that stand with their word, in the levels' order.
-    pub(super) fn iter(&self) -> impl Iterator<Item = (Vec<usize>, Insn)> + '_ {
-        let words = self.words.iter().enumerate();
-        words.filter_map(|(i, w)| Some((self.levels(i), (*w)?)))
+    /// The first value `f` gives of the fields' levels that stand and their word, in the levels' order; the levels in
+    /// one buffer.
+    pub(super) fn find_map<T>(&self, mut f: impl FnMut(&[usize], Insn) -> Option<T>) -> Option<T> {
+        let mut levels = vec![0; self.counts.len()];
+        self.words.iter().find_map(|word| {
+            let found = word.and_then(|insn| f(&levels, insn));
+            next(&mut levels, &self.counts);
+            found
+        })
+    }
+
+    /// Calls `f` with each fields' levels that stand and their word, in the levels' order.
+    pub(super) fn for_each(&self, mut f: impl FnMut(&[usize], Insn)) {
+        self.find_map(|levels, insn| {
+            f(levels, insn);
+            None::<()>
+        });
     }
 
     /// Whether no word stands.

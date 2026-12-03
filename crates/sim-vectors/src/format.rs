@@ -4,7 +4,7 @@
 //! with the outcome both oracles produced, or that a rule of the generator set where they disagree, as what differs
 //! from the state. The records are JSON.
 
-mod text;
+pub(crate) mod text;
 
 use std::collections::BTreeMap;
 use std::fmt;
