@@ -1,6 +1,6 @@
 # Feature 6a: the bench peripherals on the competitors, and membench-registers
 
-Status: draft for the design read. Milestone: [memory-access](README.md). Concept: [concept.md](concept.md). The
+Status: built (ad48561f0). Milestone: [memory-access](README.md). Concept: [concept.md](concept.md). The
 peripherals' behavior: [bench-board.md](bench-board.md#in-the-memory-access-milestone). The spike this note takes its
 mechanisms from: [spikes/bench-peripherals.md](spikes/bench-peripherals.md). Feature 6b,
 [bench-peripherals.md](bench-peripherals.md), builds the same peripherals in sim on top of this feature.
