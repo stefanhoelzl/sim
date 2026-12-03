@@ -1,6 +1,6 @@
 # Milestone: lean generated code
 
-Status: started by the human (2026-12-01); features 1 and 2 done, features 1 to 4 and 6 done; features 1 to 7 done (7 a spike); feature 8 in progress. On
+Status: started by the human (2026-12-01); features 1 and 2 done, features 1 to 4 and 6 done; features 1 to 8 done (7 a spike). On
 [vectors-and-speed](../vectors-and-speed/README.md), at a0f637b6e of its branch. The human decides each design note's
 public API and architecture choices.
 
@@ -32,7 +32,7 @@ that path).
 | 5 | [The blocks a stop compiles once, kept](stop-blocks.md): a repeated stop where flags were dropped compiles nothing (feature 1 raised the share of such boundaries from 5.2 to 7.3 %), measured with the spike's stop runner | done |
 | 6 | [The carry kept across a clobbering scope](flags-in-registers.md), measured first; before feature 4, whose aha-mont64 +6.2 % it causes | done |
 | 7 | [Block placement, a spike first](placement-spike.md): variants in the deterministic cache model on all 20 benchmarks (a block aligned to the next 64-byte line only where that saves a line; the cold paths in an area of their own; both), only a variant with no benchmark worse than its A/A goes on to cycles ([the cause](spikes/nsichneu/README.md)) | done (spike, [report](spikes/placement.md)) |
-| 8 | [Blocks aligned to 64 bytes](block-alignment.md), the placement spike's variant 2 | in progress |
+| 8 | [Blocks aligned to 64 bytes](block-alignment.md), the placement spike's variant 2 | done |
 
 ## Measured
 Feature 1 (63156ae23): cycles over all 20 benchmarks -7.74 % (A/A +0.04 %), host instructions -2.78 %; aha-mont64 -38.3 %,
@@ -81,6 +81,12 @@ rounds, each compared with today in the same round, give variant 4 -1.03 % (95 %
 -0.70 %, the A/A -0.53 %; the spike's minimum of 10 rested on one fast run of today. Its real costs: +3 600 host
 instructions per compiled block (+0.038 % of coremark's window) and 310 trips to the cold area in the window.
 
+Feature 8 (every block aligned to 64 bytes): on a quiet machine, 10 rounds by round against `profile` before it
+([cycles-quiet.md](spikes/block-alignment/cycles-quiet.md)): all 20 -0.14 % (-0.44 to 0.00; A/A -0.02 %), nsichneu
+-7.24 %, cubic -3.52 %; nettle-sha256 +1.20 % and nbody +0.56 % past their A/A (instruction-cache set conflicts on
+small code: aha-mont64's L1-I misses x16 without a cycle loss). The layout no longer depends on earlier blocks' lengths;
+arena bytes +4.5 %, the model -15 % L1-I misses at every shift. Design read six findings; diff read two, fixed.
+
 ## Decisions
 - One feature for the three prototypes of the profile (P1, P2, P4); the budget is looked at after it (the human,
   2026-12-01).
@@ -107,3 +113,5 @@ instructions per compiled block (+0.038 % of coremark's window) and 310 trips to
 - `main`'s `sim-vectors` tests that time out under coverage when the machine is loaded stay as they are; this milestone
   changes nothing in `sim-vectors`. A gate whose only failure is such a timeout, the test passing when rerun alone, counts
   as passed, with both results reported (the human, 2026-12-03).
+- Feature 8 is kept despite nettle-sha256 +1.20 % and nbody +0.56 % past their A/A in the quiet run, an exception to the
+  placement rule "kept only without a loss beyond the A/A" (the human, 2026-12-03).

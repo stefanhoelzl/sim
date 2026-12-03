@@ -6,8 +6,12 @@ use std::io;
 
 use crate::native::CodeMemory;
 
-/// The alignment of each placed piece of code.
-const ALIGN: usize = 16;
+/// The alignment of each placed piece of code, a 64-byte line of the host's caches: a block's hot code touches the fewest
+/// lines from a line's start, and where a block starts doesn't depend on the lengths of the blocks placed before it
+/// (specs/planned/lean-code/spikes/placement.md). Each block starts at its own multiple of it, so an arena of `bytes`
+/// holds at most `bytes / ALIGN` blocks: the translation cache and the boundary store reserve room for that many, so a
+/// block's entry never grows them.
+pub(crate) const ALIGN: usize = 64;
 
 /// The bytes of a jump with a 32-bit displacement.
 const JUMP: usize = 5;

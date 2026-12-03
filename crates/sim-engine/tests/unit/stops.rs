@@ -5,6 +5,7 @@
 //! end, the state, the memory, and the cycles are compared. Where a test states a value, it is worked out by hand from
 //! the test's cost of each class.
 
+mod aligned;
 mod flags;
 mod kept;
 

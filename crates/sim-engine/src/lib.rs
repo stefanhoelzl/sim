@@ -67,11 +67,6 @@ use stubs::Stubs;
 /// The bytes of the default arena.
 const ARENA: usize = 64 << 20;
 
-/// Fewer bytes than any block takes in the arena, aligned to 16: its check of the budget, its exit, and its partial
-/// exit. The translation cache and the boundaries reserve room for an arena of such blocks, so a block's entry never
-/// grows them.
-const SMALLEST_BLOCK: usize = 64;
-
 /// The bytes of the arena per block a stop compiles that the table of those kept has room for: 1 024 for the default
 /// arena, with half of its slots free, where the gate's 20 benchmarks keep at most 109 in a run, at a stop every 100 or
 /// 1 000 cycles (specs/planned/lean-code/spikes/stop-blocks/). A block that the full table doesn't keep is taken back
@@ -236,9 +231,9 @@ impl<I: Translate> Translator<I> {
                 resume: 0,
                 span: None,
                 out: None,
-                cache: TranslationCache::with_capacity(bytes / SMALLEST_BLOCK),
+                cache: TranslationCache::with_capacity(bytes / arena::ALIGN),
                 kept: TranslationCache::with_capacity(bytes / KEPT),
-                boundaries: Boundaries::with_capacity(bytes, SMALLEST_BLOCK),
+                boundaries: Boundaries::with_capacity(bytes),
                 stats: Stats::default(),
                 isa: PhantomData,
             })

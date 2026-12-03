@@ -1,0 +1,8 @@
+today_0 {'base': 81096704, 'ir': 9929142, 'i1': 1322, 'ir_gen': 9885341, 'i1_gen': 451, 'lines64': 1184352, 'distinct64': 268, 'lines32': 1716641, 'distinct32': 465}
+today_16 {'base': 81096704, 'ir': 9929142, 'i1': 1300, 'ir_gen': 9885341, 'i1_gen': 449, 'lines64': 1050798, 'distinct64': 262, 'lines32': 1842339, 'distinct32': 463}
+today_32 {'base': 81096704, 'ir': 9929142, 'i1': 1316, 'ir_gen': 9885341, 'i1_gen': 452, 'lines64': 921172, 'distinct64': 261, 'lines32': 1716641, 'distinct32': 465}
+today_48 {'base': 81096704, 'ir': 9929142, 'i1': 1335, 'ir_gen': 9885341, 'i1_gen': 459, 'lines64': 1184351, 'distinct64': 266, 'lines32': 1842339, 'distinct32': 463}
+64_0 {'base': 81096704, 'ir': 9929142, 'i1': 1239, 'ir_gen': 9885341, 'i1_gen': 404, 'lines64': 879931, 'distinct64': 244, 'lines32': 1687182, 'distinct32': 452}
+64_16 {'base': 81096704, 'ir': 9929142, 'i1': 1239, 'ir_gen': 9885341, 'i1_gen': 404, 'lines64': 879931, 'distinct64': 244, 'lines32': 1687182, 'distinct32': 452}
+64_32 {'base': 81096704, 'ir': 9929142, 'i1': 1211, 'ir_gen': 9885341, 'i1_gen': 396, 'lines64': 879931, 'distinct64': 244, 'lines32': 1687182, 'distinct32': 452}
+64_48 {'base': 81096704, 'ir': 9929142, 'i1': 1211, 'ir_gen': 9885341, 'i1_gen': 396, 'lines64': 879931, 'distinct64': 244, 'lines32': 1687182, 'distinct32': 452}

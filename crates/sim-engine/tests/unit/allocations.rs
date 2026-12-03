@@ -8,7 +8,7 @@ use core::num::NonZeroUsize;
 use sim::memory::{Access, AccessKind, AddressSpaceBuilder, Align, Fault, FaultKind, Width};
 use sim::time::CycleAt;
 use sim::{Core, RunEnd};
-use sim_engine::__private::{blocks, stats};
+use sim_engine::__private::stats;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{Armv8m, Exception};
@@ -134,22 +134,6 @@ fn a_run_that_faults_and_one_that_raises_allocate_nothing() {
     assert_eq!(run(&mut translator, &mut core, 1_000_000), RunEnd::Sync);
     assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
     assert_eq!(rerun(&mut translator, &mut core, RunEnd::Sync), 0);
-}
-
-/// The cache reserves room for an arena of blocks of 64 bytes: the smallest blocks take at least that, aligned to 16
-/// as the arena places them: the INVSTATE of
-/// a block entered with EPSR.T 0, an undefined first instruction (0xB650), and `B .`.
-#[test]
-fn the_smallest_blocks_take_at_least_64_bytes() {
-    for (code, t) in [(&[0x2001][..], 0), (&[0xB650][..], 1), (&[B_SELF][..], 1)] {
-        let mut translator = Translator::new().unwrap();
-        let mut core = core(code, &[(access!(t), t)]);
-        run(&mut translator, &mut core, 1);
-        let map = blocks(&translator);
-        assert_eq!(map.len(), 1);
-        let taken = map[0].code.len().next_multiple_of(16);
-        assert!(taken >= 64, "{code:04x?}: {taken}");
-    }
 }
 
 /// A block cap above 48 is refused, a block's lists being fixed arrays of that bound; 48 is taken.

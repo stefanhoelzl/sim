@@ -7,9 +7,11 @@ use core::num::NonZeroUsize;
 
 use sim::{BlockCycles, BlockOut, Boundary};
 
-/// The bytes of the arena the store has room for one boundary for: the gate's 20 benchmarks take 124 on the whole and
-/// 63.4 at the least (nettle-sha256), which this leaves a quarter of margin below
-/// (specs/planned/lean-code/spikes/encodings/results.txt). A store that fills first flushes the arena with it.
+use crate::arena::ALIGN;
+
+/// The bytes of the arena the store has room for one boundary for: the gate's 20 benchmarks take 130 on the whole and
+/// 65.0 at the least (nettle-sha256), with each block at a 64-byte line, which this leaves a quarter of margin below
+/// (specs/planned/lean-code/spikes/block-alignment/). A store that fills first flushes the arena with it.
 const BYTES: usize = 48;
 
 /// A block of the arena.
@@ -51,11 +53,12 @@ pub(crate) struct Boundaries {
 }
 
 impl Boundaries {
-    /// An empty store for an arena of `bytes`, with room for the most blocks, each at least `smallest_block` bytes.
-    pub(crate) fn with_capacity(bytes: usize, smallest_block: usize) -> Self {
+    /// An empty store for an arena of `bytes`, with room for the most blocks it holds, one at each multiple of
+    /// [`ALIGN`].
+    pub(crate) fn with_capacity(bytes: usize) -> Self {
         let room = bytes / BYTES;
         Self {
-            blocks: Vec::with_capacity(bytes / smallest_block),
+            blocks: Vec::with_capacity(bytes / ALIGN),
             records: Vec::with_capacity(room),
             room,
         }
