@@ -1,6 +1,7 @@
 # Feature 10: the chip as a type
 
-Status: draft, for the human's answers to the [questions](#questions). Milestone: [memory-access](README.md). It builds
+Status: agreed by the human (2026-12-04; [Decisions](#decisions)); for the design read.
+Milestone: [memory-access](README.md). It builds
 on feature 8's helper ([slow-path.md](slow-path.md)) and feature 9's instant ([instant.md](instant.md)), and replaces a
 decision of feature 3 ([models.md](models.md#decisions), "No SoC type parameter"). The code it cites is 643969e59.
 
@@ -20,7 +21,7 @@ Done when:
 
 ## Interfaces
 **A peripheral's author:** nothing changes. `MemoryMapped`, `ExecutableMemory`, `Access`, and the responses stay word
-for word, `access.instant()` included; `Access` stays 16 bytes ([Question 1](#questions)).
+for word, `access.instant()` included; `Access` stays 16 bytes ([Decision 1](#decisions)).
 
 **A chip's author**, in a crate interface as temporary as today's `Target`:
 
@@ -54,7 +55,7 @@ description needs no wrapper, and no impl on a foreign type.
 
 `sim::memory::Code` is the chip as the translator and reset see it: `code`, `peek`, and `fetch`, implemented by
 `Soc<C>` through its methods of those names. Its `dyn` is off the hot path: a call per halfword translated, where
-`SocState::peek` is one today, and one per key check ([Question 3](#questions)).
+`SocState::peek` is one today, and one per key check ([Decision 3](#decisions)).
 
 ## How it works
 ```text
@@ -247,22 +248,22 @@ compare around one piece. The direction's helpers: `reach`'s match.
 for one piece; the route tests' comparisons of chips of different types. For **the fast path** (12 and on) an assembly
 stub per form calls the same `read` and `write` through the `AccessTable`: the table and the stub don't know the chip.
 
-## Questions
-For the human, each with a recommendation.
+## Decisions
+The human's, 2026-12-04, each as the draft recommended:
 1. **`access.instant()`**: today's `Access` with its `Instant`, the computing removed by the compiler where a target
-   doesn't ask, or a lazy accessor as decided. Recommended: the first. Why: 16 bytes, no change to the peripheral API,
+   doesn't ask, not an accessor that computes (which replaces the earlier decision for one). Why: 16 bytes, no change to the peripheral API,
    equal where nothing asks, 12 fewer per access where every access asks; the accessor's call and meaning are the same.
-2. **The register benchmarks' limit.** Recommended: no register window above feature 9's with the same models, where
+2. **The register benchmarks' limit.** No register window above feature 9's with the same models, where
    every access reads the instant; and the merged models' windows at least 15 % below 643969e59. Measured: the worst of
    each row is -8.5 % and -19.4 %.
-3. **How far the parameter reaches.** Recommended: `Soc`, `Core` (through `S`), `Translator`, `CortexM`, and the
+3. **How far the parameter reaches.** `Soc`, `Core` (through `S`), `Translator`, `CortexM`, and the
    helpers; `Translate`, reset, and the engine stay non-generic through `&dyn Code`. Why: coverage, compile time, and
    a call rate of one per translated halfword.
-4. **The eight arms' place.** Recommended: a private list in `sim::memory`, the pointer past it. Why: no chip today has
+4. **The eight arms' place.** A private list in `sim::memory`, the pointer past it. Why: no chip today has
    more than three targets; a chip author sees no limit but speed.
-5. **The 47 call sites.** Recommended: all in step 2 by the author, drafted uncommitted for other authors' files, the
+5. **The 47 call sites.** All in step 2 by the author, drafted uncommitted for other authors' files, the
    oracle files' type lines among them; no builder macro. Why: no compatibility layer (principle 7).
-6. **A build without the parameter for tests.** Recommended: none. Why: one path; tests describe chips in types as
+6. **A build without the parameter for tests.** None. Why: one path; tests describe chips in types as
    today's constants do.
-7. **The claims that go** (chips of two types compare, a state of another type is `None`). Recommended: delete them.
+7. **The claims that go** (chips of two types compare, a state of another type is `None`). They're deleted.
    Why: the compiler holds them.
