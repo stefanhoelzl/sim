@@ -1,7 +1,6 @@
-//! The invariant `translator-runs-one-code` (specs/planned/memory-access/helper.md, "Invariants not enforced by
-//! types"): the cores one translator runs hold the same code at the same addresses. A core run in slices through one
-//! translator ends as on a fresh one; a core of other code at the same addresses runs its own code once a full arena
-//! flushed the first core's blocks. The filler here fills an arena; the tests of a flush use it.
+//! The key of the code (specs/planned/memory-access/code-in-ram.md): a core run in slices through one translator ends
+//! as on a fresh one; a core of other code at the same addresses runs its own code through the first's translator,
+//! whose cache its key flushes. The filler here fills an arena; the tests of a full arena use it.
 
 use sim::time::CycleAt;
 use sim::{Core, RunEnd};
@@ -31,13 +30,15 @@ pub(crate) fn filler() -> Core<Armv8m> {
     core
 }
 
-/// Runs the filler on `translator` a block at a time until the translator flushes its cache, a full arena, and gives
-/// it back: the block compiled last, the one that flushed the arena, is the only one the arena holds, at its first
-/// byte after the stubs, and the filler's r0 is its `MOVS`'s.
+/// Runs the filler on `translator` a block at a time until the translator flushes its cache for a full arena, and gives
+/// it back: its first block's run flushes the blocks of another core's code, by the key; the block compiled last, the
+/// one that flushed the full arena, is the only one the arena holds, at its first byte after the stubs, and the
+/// filler's r0 is its `MOVS`'s.
 pub(crate) fn fill(translator: &mut Translator<Armv8m>) -> Core<Armv8m> {
     let mut filler = filler();
+    let mut deadline = FILLER_BLOCK;
+    assert_eq!(run(translator, &mut filler, deadline), RunEnd::BudgetSpent);
     let flushes = stats(translator).flushes;
-    let mut deadline = 0;
     while stats(translator).flushes == flushes {
         assert!(
             filler.state.pc < CODE + CODE_SIZE - 2,
@@ -78,16 +79,17 @@ fn a_core_run_in_slices_ends_as_on_a_fresh_translator() {
 }
 
 /// `MOVS r0, #1`; `MOVS r1, #2` and `MOVS r0, #3`; `MOVS r1, #4` (T1, §C2.4.119), each with `B .`: two codes at
-/// [`CODE`]. After a full arena, the second core runs its own code through the first's translator.
+/// [`CODE`]. The second core runs its own code through the first's translator, whose blocks its key flushes, with no
+/// full arena.
 #[test]
-fn a_core_of_other_code_runs_its_own_after_a_full_arena() {
+fn a_core_of_other_code_runs_its_own_through_the_same_translator() {
     let mut translator = with_arena(1 << 20).unwrap();
     let mut first = core(&[0x2001, 0x2102, B_SELF], &[]);
     assert_eq!(run(&mut translator, &mut first, 3), RunEnd::BudgetSpent);
     assert_eq!((first.state.r[0], first.state.r[1]), (1, 2));
-    fill(&mut translator);
     let mut second = core(&[0x2003, 0x2104, B_SELF], &[]);
     assert_eq!(run(&mut translator, &mut second, 3), RunEnd::BudgetSpent);
     assert_eq!((second.state.r[0], second.state.r[1]), (3, 4));
     assert_eq!(second.budget.now(), CycleAt::new(122));
+    assert_eq!(stats(&translator).flushes, 1);
 }

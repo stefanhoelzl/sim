@@ -102,20 +102,21 @@ class ExpectedTest(unittest.TestCase):
             common.verdict(b, ["1", "2", "0"], work, build.BENCH_COREMARK_ITERATIONS)
 
     def test_the_benchmarks_hold_membench(self):
-        self.assertEqual(common.BENCHMARKS, ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH])
+        self.assertEqual(common.BENCHMARKS,
+                         ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE])
         self.assertEqual(len(build.MEMBENCH), 18)
 
 
 class MembenchCodeTest(Work):
     """membench-code (specs/planned/memory-access/code-in-ram-firmware.md): membench-system's nine ELFs linked to RAM,
-    checked by common.verdict against their lines and kept out of the benchmarks until feature 5b."""
+    checked by common.verdict against their lines and among the benchmarks since feature 5b."""
 
     def test_the_list_is_membench_system_s_elfs_under_the_code_names(self):
-        """Guards: a membench-code ELF that isn't built, or one that joins the benchmarks before 5b."""
+        """Guards: a membench-code ELF that isn't built or isn't a benchmark, or a test firmware that is one."""
         system = build.MEMBENCH_PARTS["system"]
         self.assertEqual(build.MEMBENCH_CODE, {**{f"membench-code-{k}": f"membench-system-{k}" for k in system},
                                                "membench-code": "membench-system"})
-        self.assertFalse(set(build.MEMBENCH_CODE) & set(common.BENCHMARKS))
+        self.assertLessEqual(set(build.MEMBENCH_CODE), set(common.BENCHMARKS))
         self.assertFalse(set(build.CODE_IN_RAM) & set(common.BENCHMARKS))
         self.assertEqual(build.CODE_IN_RAM, ["code-ram-loaded", "code-self-modifying"])
 

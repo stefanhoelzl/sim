@@ -1,12 +1,13 @@
 //! Memory: the peripheral API, RAM and flash as models of it, and the chip that leads accesses to them.
 //!
 //! Every target answers [`MemoryMapped`], and what can be executed [`ExecutableMemory`] too, with an [`Access`] and
-//! its answers; a [`Soc`] leads the core's accesses to the targets of its description
-//! (specs/planned/memory-access/concept.md).
+//! its answers; a [`Soc`] leads the core's accesses to the targets of its description, and marks the halfwords the
+//! translator fetched, so that a write that changes them gives the chip a fresh [`CodeKey`]
+//! (specs/planned/memory-access/concept.md, code-in-ram.md).
 //!
 //! ```
 //! use sim::memory::{
-//!     AccessKind, Code, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width,
+//!     AccessKind, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width,
 //! };
 //! use sim::time::Instant;
 //!
@@ -27,7 +28,7 @@
 //!     Target {
 //!         base: 0x2000_0000,
 //!         size: 4,
-//!         peek: None,
+//!         peek: Some(|c, offset, width| c.ram.peek(offset, width)),
 //!         read: |c, access| c.ram.read(access),
 //!         write: |c, access, value| c.ram.write(access, value),
 //!     },
@@ -39,19 +40,27 @@
 //! assert_eq!(soc.read(Pieces::split(0x0, Width::W32), at), Ok(0x1234_5678));
 //! assert_eq!(soc.write(Pieces::split(0x2000_0002, Width::W16), 0xBEEF, at), Ok(()));
 //! assert_eq!(soc.read(Pieces::split(0x2000_0000, Width::W32), at), Ok(0xBEEF_0000));
-//! // The flash ignores a write; the RAM isn't executable; nothing is at 0x1000.
+//! // The flash ignores a write; nothing is at 0x1000.
 //! assert_eq!(soc.write(Pieces::split(0x0, Width::W8), 1, at), Ok(()));
-//! assert_eq!(soc.fetch(0x0, Width::W8), Ok(0x78));
-//! let fetch = Fault { kind: FaultKind::NotExecutable, addr: 0x2000_0000, access: AccessKind::Fetch };
-//! assert_eq!(soc.fetch(0x2000_0000, Width::W16), Err(fetch));
+//! assert_eq!(soc.peek(0x0, Width::W8), Ok(0x78));
 //! let read = Fault { kind: FaultKind::Bus, addr: 0x1000, access: AccessKind::Read };
 //! assert_eq!(soc.read(Pieces::split(0x1000, Width::W8), at), Err(read));
-//! assert_eq!(soc.state::<Chip>().map(|c| c.ram.bytes()), Some(&[0, 0, 0xEF, 0xBE][..]));
+//! // Code in the RAM: the translator's fetch marks it, and a write that changes it changes the chip's code.
+//! let code = soc.code();
+//! assert_eq!(soc.fetch(0x2000_0002, Width::W16), Ok(0xBEEF));
+//! assert!(soc.marked(0x2000_0002) && !soc.marked(0x2000_0000));
+//! assert_eq!(soc.write(Pieces::split(0x2000_0000, Width::W16), 0x1234, at), Ok(()));
+//! assert_eq!(soc.code(), code);
+//! assert_eq!(soc.write(Pieces::split(0x2000_0002, Width::W8), 0, at), Ok(()));
+//! assert_ne!(soc.code(), code);
+//! assert!(!soc.marked(0x2000_0002));
+//! assert_eq!(soc.state::<Chip>().map(|c| c.ram.bytes()), Some(&[0x34, 0x12, 0, 0xBE][..]));
 //! ```
 
 use core::any::Any;
 use core::fmt::Debug;
 use core::ops::Range;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::time::Instant;
 
@@ -96,8 +105,6 @@ pub enum FaultKind {
     Bus,
     /// The core's alignment refused the access, or a piece of it.
     Unaligned,
-    /// A fetch from a target that isn't [`ExecutableMemory`].
-    NotExecutable,
     /// A fetch from an address the core doesn't execute from, refused before the route.
     ExecuteNever,
 }
@@ -105,7 +112,7 @@ pub enum FaultKind {
 /// What an access does: an ISA tells an instruction fault from a data fault by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AccessKind {
-    /// An instruction fetch, [`Code::fetch`].
+    /// An instruction fetch, [`Soc::fetch`], or a read of content, [`Soc::peek`].
     Fetch,
     /// A data read, [`Soc::read`].
     Read,
@@ -122,15 +129,6 @@ pub struct Fault {
     pub addr: u32,
     /// Whether the access was a fetch, a read, or a write.
     pub access: AccessKind,
-}
-
-/// The source of a block's instruction words: what an ISA's translation reads.
-pub trait Code {
-    /// The little-endian word of `width` at `addr`, zero-extended, from executable memory.
-    ///
-    /// # Errors
-    /// The [`Fault`] of the fetch.
-    fn fetch(&self, addr: u32, width: Width) -> Result<u32, Fault>;
 }
 
 /// What a target of the bus answers: a read and a write, each at an offset in its window, naturally aligned, at the
@@ -340,17 +338,18 @@ fn load(bytes: &[u8], offset: u32, width: Width) -> Result<u32, BusFault> {
     })
 }
 
-/// RAM: bytes that reads and writes reach, little-endian; past them a bus fault. It isn't executable until code runs
-/// from RAM.
+/// RAM: bytes that reads and writes reach, little-endian; past them a bus fault. It is executable: a peek gives its
+/// bytes as a read does.
 ///
 /// ```
-/// use sim::memory::{Access, MemoryMapped, Ram, ReadResponse, Width};
+/// use sim::memory::{Access, ExecutableMemory, MemoryMapped, Ram, ReadResponse, Width};
 /// use sim::time::Instant;
 ///
 /// let mut ram = Ram::new(vec![0; 4]);
 /// let at = Instant::from_ps(0);
 /// ram.write(Access::new(2, Width::W16, at), 0xBEEF)?;
 /// assert_eq!(ram.read(Access::new(0, Width::W32, at)), Ok(ReadResponse::new(0xBEEF_0000)));
+/// assert_eq!(ram.peek(2, Width::W16), Ok(0xBEEF));
 /// assert_eq!(ram.bytes(), [0, 0, 0xEF, 0xBE]);
 /// assert!(ram.read(Access::new(4, Width::W8, at)).is_err());
 /// # Ok::<(), sim::memory::BusFault>(())
@@ -390,6 +389,12 @@ impl MemoryMapped for Ram {
             self.bytes[range].copy_from_slice(&value.to_le_bytes()[..n]);
             WriteResponse::new()
         })
+    }
+}
+
+impl ExecutableMemory for Ram {
+    fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
+        load(&self.bytes, offset, width)
     }
 }
 
@@ -681,7 +686,90 @@ const fn mask(width: Width) -> u32 {
     u32::MAX >> (32 - 8 * width.bytes())
 }
 
-/// A chip: the targets of its description and its state struct, which holds their models.
+/// The next number a [`CodeKey`] takes, one counter for the process.
+static NEXT_KEY: AtomicU64 = AtomicU64::new(0);
+
+/// The key of the code a [`Soc`] holds, which it keeps while that code stays.
+///
+/// A new chip, a clone, a write that changes translated code, and [`Soc::state_mut`] take a fresh one, so no two chips
+/// hold one key; a translator keeps the key its blocks were translated for. Firmware never observes it, so the
+/// counter's values don't break determinism.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CodeKey(u64);
+
+impl CodeKey {
+    /// A key no chip held before.
+    fn fresh() -> Self {
+        Self(NEXT_KEY.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+/// The marks of one target: a bit per halfword of its window that the translator fetched, and whether any is set. A
+/// target without `peek` has no bits.
+#[derive(Clone, Debug)]
+struct Marks {
+    bits: Vec<u64>,
+    any: bool,
+}
+
+impl Marks {
+    /// No mark, for a window of `size` bytes, executable if `executable`.
+    fn new(size: u32, executable: bool) -> Self {
+        let halfwords = if executable { size.div_ceil(2) } else { 0 };
+        Self {
+            bits: vec![0; halfwords.div_ceil(64) as usize],
+            any: false,
+        }
+    }
+
+    /// The same marks, all clear.
+    fn cleared(&self) -> Self {
+        Self {
+            bits: vec![0; self.bits.len()],
+            any: false,
+        }
+    }
+
+    /// The halfwords of the access of `width` at `offset`.
+    fn halfwords(offset: u32, width: Width) -> Range<usize> {
+        (offset / 2) as usize..(offset + width.bytes()).div_ceil(2) as usize
+    }
+
+    /// Whether halfword `h` is marked.
+    fn get(&self, h: usize) -> bool {
+        self.bits
+            .get(h / 64)
+            .is_some_and(|bits| bits >> (h % 64) & 1 == 1)
+    }
+
+    /// Marks the halfwords of the access of `width` at `offset`.
+    fn mark(&mut self, offset: u32, width: Width) {
+        for h in Self::halfwords(offset, width) {
+            self.bits[h / 64] |= 1 << (h % 64);
+        }
+        self.any = true;
+    }
+
+    /// Whether a halfword of the piece of `width` at `offset` is marked. A piece is naturally aligned, so its one or two
+    /// halfwords lie in one word of the bits: one load and one mask.
+    fn covers(&self, offset: u32, width: Width) -> bool {
+        let first = (offset / 2) as usize;
+        let halfwords = width.bytes().div_ceil(2);
+        let bits = self.bits.get(first / 64).copied().unwrap_or(0);
+        bits >> (first % 64) & ((1 << halfwords) - 1) != 0
+    }
+
+    /// Clears every mark.
+    fn clear(&mut self) {
+        if self.any {
+            self.bits.fill(0);
+            self.any = false;
+        }
+    }
+}
+
+/// A chip: the targets of its description and its state struct, which holds their models; the marks of the halfwords
+/// the translator fetched, and the key of its code.
 ///
 /// It knows no chip's type: the description and the state sit behind a private trait object, and the route searches a
 /// table of the windows. A temporary crate interface, until the public API for building machines.
@@ -689,10 +777,13 @@ const fn mask(width: Width) -> u32 {
 pub struct Soc {
     windows: Vec<Window>,
     state: Box<dyn SocState>,
+    /// Per target, by its index.
+    marks: Vec<Marks>,
+    code: CodeKey,
 }
 
 impl Soc {
-    /// The chip of the description `targets` with the state `state`.
+    /// The chip of the description `targets` with the state `state`, no halfword marked, a fresh key.
     #[must_use]
     pub fn new<S: Clone + Debug + PartialEq + 'static>(
         targets: &'static [Target<S>],
@@ -705,9 +796,15 @@ impl Soc {
                 size: t.size,
             })
             .collect();
+        let marks = targets
+            .iter()
+            .map(|t| Marks::new(t.size, t.peek.is_some()))
+            .collect();
         Self {
             windows,
             state: Box::new(Described { targets, state }),
+            marks,
+            code: CodeKey::fresh(),
         }
     }
 
@@ -717,9 +814,72 @@ impl Soc {
         self.state.as_any().downcast_ref()
     }
 
-    /// The state struct, if it is an `S`.
+    /// The state struct, if it is an `S`. The chip takes a fresh key and forgets its marks: a change through it is
+    /// seen by no mark.
     pub fn state_mut<S: 'static>(&mut self) -> Option<&mut S> {
+        self.code_changed();
         self.state.as_any_mut().downcast_mut()
+    }
+
+    /// The key of the code the chip holds.
+    #[must_use]
+    pub const fn code(&self) -> CodeKey {
+        self.code
+    }
+
+    /// The content of `width` at `addr`, zero-extended, little-endian, from the target's `peek`; no mark. For reads
+    /// ahead of a run: the reset's vector table, the harnesses.
+    ///
+    /// # Errors
+    /// [`FaultKind::Bus`] of a [`AccessKind::Fetch`] where no window holds the access, its target has no `peek`, or
+    /// its `peek` answers a [`BusFault`].
+    pub fn peek(&self, addr: u32, width: Width) -> Result<u32, Fault> {
+        self.peeked(addr, width).map(|(word, _, _)| word)
+    }
+
+    /// The translator's fetch: [`Soc::peek`], and the halfwords read marked, so that a write that changes them changes
+    /// the chip's key.
+    ///
+    /// # Correctness
+    /// invariant-not-enforced: marks-cover-cache (code-in-ram.md, "Invariants not enforced by types"): every halfword
+    /// of a block a translator caches is marked in the chip whose key the translator holds; only the translator calls
+    /// this, for every halfword it translates. No type carries it: the cache and the marks live in two crates.
+    ///
+    /// # Errors
+    /// As [`Soc::peek`]'s.
+    pub fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault> {
+        let (word, index, offset) = self.peeked(addr, width)?;
+        self.marks[index].mark(offset, width);
+        Ok(word)
+    }
+
+    /// Whether the halfword at `addr` is marked: the read-only seam of the marks.
+    #[must_use]
+    pub fn marked(&self, addr: u32) -> bool {
+        self.route(addr, Width::W8)
+            .is_some_and(|(index, offset)| self.marks[index].get((offset / 2) as usize))
+    }
+
+    /// The content of `width` at `addr`, the target's index, and the offset in its window.
+    fn peeked(&self, addr: u32, width: Width) -> Result<(u32, usize, u32), Fault> {
+        let bus = Fault {
+            kind: FaultKind::Bus,
+            addr,
+            access: AccessKind::Fetch,
+        };
+        let (index, offset) = self.route(addr, width).ok_or(bus)?;
+        match self.state.peek(index, offset, width) {
+            Some(Ok(word)) => Ok((word, index, offset)),
+            Some(Err(BusFault(()))) | None => Err(bus),
+        }
+    }
+
+    /// A change of the code: a fresh key, and every mark and flag cleared, since no translation is kept.
+    fn code_changed(&mut self) {
+        self.code = CodeKey::fresh();
+        for marks in &mut self.marks {
+            marks.clear();
+        }
     }
 
     /// The little-endian value of the access of `pieces`, zero-extended, read at the instant `at`: each piece routed
@@ -747,7 +907,8 @@ impl Soc {
     }
 
     /// Writes the low bytes of `value` of the access of `pieces`, little-endian, at the instant `at`: each piece routed
-    /// alone and written, in their order, until a fault. The pieces written before a fault stay written.
+    /// alone and written, in their order, until a fault. The pieces written before a fault stay written. A piece over
+    /// a marked halfword whose bytes the write changes changes the chip's code: a fresh key, and no mark left.
     ///
     /// # Errors
     /// As [`Soc::read`]'s.
@@ -760,11 +921,35 @@ impl Soc {
         for (addr, width) in pieces.pieces() {
             let (index, offset) = self.route(addr, width).ok_or(fault(FaultKind::Bus))?;
             let bits = value >> (8 * addr.wrapping_sub(pieces.addr)) & mask(width);
-            self.state
-                .write(index, Access::new(offset, width, at), bits)
-                .map_err(|BusFault(())| fault(FaultKind::Bus))?;
+            let access = Access::new(offset, width, at);
+            let marks = &self.marks[index];
+            let written = if marks.any && marks.covers(offset, width) {
+                self.write_marked(index, access, bits)
+            } else {
+                self.state.write(index, access, bits)
+            };
+            written.map_err(|BusFault(())| fault(FaultKind::Bus))?;
         }
         pieces.fault.map_or(Ok(()), |kind| Err(fault(kind)))
+    }
+
+    /// The write of `bits` at `access` to target `index` over a marked halfword: if the write changes its bytes, a
+    /// change of the code. Out of the write's loop, which tests the target's flag, then the piece's marks.
+    #[cold]
+    #[inline(never)]
+    fn write_marked(
+        &mut self,
+        index: usize,
+        access: Access,
+        bits: u32,
+    ) -> Result<WriteResponse, BusFault> {
+        let (offset, width) = (access.offset, access.width);
+        let before = self.state.peek(index, offset, width);
+        let written = self.state.write(index, access, bits)?;
+        if before != self.state.peek(index, offset, width) {
+            self.code_changed();
+        }
+        Ok(written)
     }
 
     /// The index of the target whose window holds the whole access, and the access's offset in it.
@@ -779,37 +964,22 @@ impl Soc {
     }
 }
 
-/// A clone with a state of its own.
+/// A clone with a state of its own, a fresh key, and no mark: no translation is kept for it yet.
 impl Clone for Soc {
     fn clone(&self) -> Self {
         Self {
             windows: self.windows.clone(),
             state: self.state.clone_box(),
+            marks: self.marks.iter().map(Marks::cleared).collect(),
+            code: CodeKey::fresh(),
         }
     }
 }
 
-/// Equal windows and equal states of one type; the functions of the descriptions aren't compared.
+/// Equal windows and equal states of one type; the functions of the descriptions, the marks, and the key aren't
+/// compared.
 impl PartialEq for Soc {
     fn eq(&self, other: &Self) -> bool {
         self.windows == other.windows && self.state.eq_state(&*other.state)
-    }
-}
-
-impl Code for Soc {
-    fn fetch(&self, addr: u32, width: Width) -> Result<u32, Fault> {
-        let fault = |kind| Fault {
-            kind,
-            addr,
-            access: AccessKind::Fetch,
-        };
-        let (index, offset) = self
-            .route(addr, width)
-            .ok_or_else(|| fault(FaultKind::Bus))?;
-        match self.state.peek(index, offset, width) {
-            Some(Ok(word)) => Ok(word),
-            Some(Err(BusFault(()))) => Err(fault(FaultKind::Bus)),
-            None => Err(fault(FaultKind::NotExecutable)),
-        }
     }
 }

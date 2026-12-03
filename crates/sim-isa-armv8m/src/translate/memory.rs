@@ -103,6 +103,7 @@ impl Emitter<'_> {
     /// register is in use after it.
     pub(crate) fn store(&mut self, width: Width, align: Align, addr: Rd, value: Rd) {
         self.before_access();
+        self.observed.writes_memory = true;
         let (rax, rdx) = (Rd(Index::RAX), Rd(Index::RDX));
         if addr == rdx && value == rax {
             asm!(self; xchg eax, edx);

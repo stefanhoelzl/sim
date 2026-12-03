@@ -264,7 +264,7 @@ fn a_fetch_from_an_execute_never_address_faults_whatever_target_lies_there() {
         access: AccessKind::Fetch,
     };
     assert_eq!(
-        Armv8m::exception_for(fault),
+        Some(Armv8m::exception_for(fault)),
         Some(Exception::InstructionAccessViolation)
     );
 }

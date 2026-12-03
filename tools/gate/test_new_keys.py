@@ -12,7 +12,7 @@ import build  # noqa: E402
 import speed  # noqa: E402
 from common import BENCHMARKS  # noqa: E402
 
-OLD = [b for b in BENCHMARKS if b not in build.MEMBENCH]  # main's file's benchmarks
+OLD = [b for b in BENCHMARKS if b not in build.MEMBENCH and b not in build.MEMBENCH_CODE]  # main's file's benchmarks
 NEW = len(BENCHMARKS) - len(OLD)
 
 
@@ -31,7 +31,7 @@ def changed(**kw):
 
 class NewKeysTest(unittest.TestCase):
     def test_there_are_new_keys(self):
-        self.assertEqual(NEW, 18)
+        self.assertEqual(NEW, 27)
 
     def test_a_file_without_the_new_keys_reads_and_is_comparable(self):
         old = bench.parse(bench.text(numbers(OLD)))

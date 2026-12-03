@@ -258,3 +258,17 @@ The design read's ten findings, accepted by the lead on 2026-12-03, folded into 
     counter is a `static AtomicU64` in `sim::memory`.
 
 The lead's, 2026-12-03: the marks of one memory at two windows go to the backlog (soc-boot, `A-code-marks-aliases`).
+
+## Changes by the author
+The author's, accepted by the lead on 2026-12-03:
+1. The cache's clear rewrites only the slots it filled, which it lists (sim-engine cache.rs): with a flush at each
+   change of the key, rewriting the whole table of the default arena, 32 MiB, took the sim-vectors rules tests, a new
+   chip per run, past their time limit.
+2. No test stores into code inside a span's block run by `once`: liveness keeps every flag live before an access, so the
+   boundaries before and after a store hold every flag and no span holds a store. A test of the translator pins it
+   (translate/tests.rs, `no_span_holds_a_store`); a span's `once` would still pass the key check at the top of
+   `run_with`'s loop.
+3. The cortex-m test of a fetch from the test chip's RAM (run.rs) expects IBUSERR: that chip's RAM has no `peek`. The
+   CPU-only machine's SRAM runs code in end_to_end.rs and in the test firmware's runs.
+4. `./x bench-reference` lists membench-code; `bench/reference/reference.json` gets its entries from a run on a quiet
+   machine, which the loaded machine of this feature wasn't.

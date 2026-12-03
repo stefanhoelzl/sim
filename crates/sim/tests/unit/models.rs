@@ -3,8 +3,8 @@
 //! target, the fetch, the chip's state, and its clones and equality.
 
 use sim::memory::{
-    Access, AccessKind, BusFault, Code, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped,
-    Ram, ReadResponse, Soc, Target, Width, WriteResponse,
+    Access, AccessKind, BusFault, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Ram,
+    ReadResponse, Soc, Target, Width, WriteResponse,
 };
 use sim::time::Instant;
 
@@ -525,16 +525,16 @@ fn a_target_s_fault_after_a_written_piece_leaves_that_piece() {
 #[test]
 fn a_fetch_peeks_executable_memory() {
     let soc = soc();
-    assert_eq!(soc.fetch(FLASH + 4, Width::W32), Ok(0x8877_6655));
-    assert_eq!(soc.fetch(FLASH + 2, Width::W16), Ok(0x4433));
+    assert_eq!(soc.peek(FLASH + 4, Width::W32), Ok(0x8877_6655));
+    assert_eq!(soc.peek(FLASH + 2, Width::W16), Ok(0x4433));
     for (addr, width, kind) in [
-        (RAM, Width::W16, FaultKind::NotExecutable),
-        (RECORDER, Width::W8, FaultKind::NotExecutable),
+        (RAM, Width::W16, FaultKind::Bus),
+        (RECORDER, Width::W8, FaultKind::Bus),
         (0x50, Width::W32, FaultKind::Bus),
         (FLASH + 6, Width::W32, FaultKind::Bus),
     ] {
         assert_eq!(
-            soc.fetch(addr, width),
+            soc.peek(addr, width),
             Err(fault(kind, addr, AccessKind::Fetch)),
             "{addr:#x}"
         );
@@ -594,9 +594,9 @@ const LONG_WINDOW: &[Target<Flash>] = &[Target {
 #[test]
 fn a_peek_s_bus_fault_is_the_fetch_s() {
     let soc = Soc::new(LONG_WINDOW, Flash::new(vec![1, 2, 3, 4]));
-    assert_eq!(soc.fetch(0x102, Width::W16), Ok(0x0403));
+    assert_eq!(soc.peek(0x102, Width::W16), Ok(0x0403));
     assert_eq!(
-        soc.fetch(0x104, Width::W16),
+        soc.peek(0x104, Width::W16),
         Err(fault(FaultKind::Bus, 0x104, AccessKind::Fetch))
     );
 }

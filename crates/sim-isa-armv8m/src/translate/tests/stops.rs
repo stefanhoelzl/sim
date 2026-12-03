@@ -78,7 +78,7 @@ fn space(code: &[u16]) -> Soc {
 /// Writes the block of `code` at key word `word` into `out`, up to its finish.
 fn write(isa: &Armv8m, code: &[u16], word: u32, out: &mut BlockOut) {
     out.clear();
-    isa.translate(&space(code), BlockKey { pc: CODE, word }, out)
+    isa.translate(&mut space(code), BlockKey { pc: CODE, word }, out)
         .unwrap();
 }
 

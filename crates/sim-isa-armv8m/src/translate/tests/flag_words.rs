@@ -3,11 +3,10 @@
 
 use core::mem::offset_of;
 use core::num::NonZeroUsize;
-use std::cell::RefCell;
 use std::path::Path;
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Code, Fault, Flash, Ram, Soc, Target, Width};
+use sim::memory::{Flash, Ram, Soc, Target};
 use sim::time::{Clock, CycleAt, Freq};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
@@ -464,19 +463,6 @@ fn one_module_takes_the_offsets_of_the_flag_words() {
     assert_eq!(taken, expected);
 }
 
-/// A code memory that records the addresses of its fetches.
-struct Recorder<C> {
-    code: C,
-    fetched: RefCell<Vec<u32>>,
-}
-
-impl<C: Code> Code for Recorder<C> {
-    fn fetch(&self, addr: u32, width: Width) -> Result<u32, Fault> {
-        self.fetched.borrow_mut().push(addr);
-        self.code.fetch(addr, width)
-    }
-}
-
 /// `ADDS r0, #1` (T2, §C2.4.5), `ADD.W r0, r0, #1` (T3), `ADDS r0, #1`, `CMP r0, #0` (T1, §C2.4.40), `B .` (T2,
 /// §C2.4.19), and the offset after each.
 const PROGRAM: [u16; 6] = [0x3001, 0xF100, 0x0001, 0x3001, 0x2800, 0xE7FE];
@@ -487,24 +473,25 @@ fn capped(cap: usize) -> Armv8m {
     with_block_cap(isa(), NonZeroUsize::new(cap).unwrap()).unwrap()
 }
 
-/// The code of the block of `PROGRAM`, or of its first `count` instructions, and the bytes its translation fetched.
+/// The code of the block of `PROGRAM`, or of its first `count` instructions, and the bytes its translation fetched:
+/// the halfwords the chip marked.
 fn fetched(isa: &Armv8m, count: Option<usize>) -> (Vec<u8>, u32) {
     let bytes = PROGRAM.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let recorder = Recorder {
-        code: chip(bytes, Vec::new()),
-        fetched: RefCell::default(),
-    };
+    let mut soc = chip(bytes, Vec::new());
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
     };
     let mut out = BlockOut::new(layout());
     match count.and_then(NonZeroUsize::new) {
-        None => isa.translate(&recorder, key, &mut out),
-        Some(count) => isa.translate_first(&recorder, key, count, &mut out),
+        None => isa.translate(&mut soc, key, &mut out),
+        Some(count) => isa.translate_first(&mut soc, key, count, &mut out),
     }
     .unwrap();
-    let addresses = recorder.fetched.into_inner();
+    let addresses: Vec<u32> = (CODE..CODE + ENDS[4])
+        .step_by(2)
+        .filter(|&addr| soc.marked(addr))
+        .collect();
     let end = addresses.last().unwrap() + 2 - CODE;
     let halfwords: Vec<u32> = (0..end).step_by(2).map(|at| CODE + at).collect();
     assert_eq!(addresses, halfwords);

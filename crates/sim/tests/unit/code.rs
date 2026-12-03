@@ -1,0 +1,254 @@
+//! Code in RAM (specs/planned/memory-access/code-in-ram.md): RAM's `peek`; the marks of the halfwords the translator
+//! fetched, through the read-only seam `Soc::marked`; the writes that change the chip's code key and those that keep
+//! it; and the key of a clone, of `state_mut`, and in equality.
+
+use sim::memory::{
+    Access, AccessKind, BusFault, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Pieces,
+    Ram, ReadResponse, Soc, Target, Width,
+};
+use sim::time::Instant;
+
+/// The instant of the tests' accesses: any.
+const AT: Instant = Instant::from_ps(3);
+
+/// Eight bytes that say where they are: `0x11` at 0, `0x88` at 7.
+const BYTES: [u8; 8] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+
+/// The flash's window, executable.
+const FLASH: u32 = 0x0;
+/// The RAM's window, executable.
+const RAM: u32 = 0x100;
+/// The window of a RAM without `peek`.
+const DATA: u32 = 0x200;
+
+/// The test chip's state: a flash, a RAM, and a RAM that isn't executable, 8 bytes each.
+#[derive(Clone, Debug, PartialEq)]
+struct Chip {
+    flash: Flash,
+    ram: Ram,
+    data: Ram,
+}
+
+const CHIP: &[Target<Chip>] = &[
+    Target {
+        base: FLASH,
+        size: 8,
+        peek: Some(|c, offset, width| c.flash.peek(offset, width)),
+        read: |c, access| c.flash.read(access),
+        write: |c, access, value| c.flash.write(access, value),
+    },
+    Target {
+        base: RAM,
+        size: 8,
+        peek: Some(|c, offset, width| c.ram.peek(offset, width)),
+        read: |c, access| c.ram.read(access),
+        write: |c, access, value| c.ram.write(access, value),
+    },
+    Target {
+        base: DATA,
+        size: 8,
+        peek: None,
+        read: |c, access| c.data.read(access),
+        write: |c, access, value| c.data.write(access, value),
+    },
+];
+
+/// The chip, each memory holding [`BYTES`].
+fn chip() -> Soc {
+    let memory = || BYTES.to_vec();
+    let state = Chip {
+        flash: Flash::new(memory()),
+        ram: Ram::new(memory()),
+        data: Ram::new(memory()),
+    };
+    Soc::new(CHIP, state)
+}
+
+/// Writes `value` of `width` at `addr` and gives whether the chip's code key changed.
+fn changes(soc: &mut Soc, addr: u32, width: Width, value: u32) -> bool {
+    let code = soc.code();
+    soc.write(Pieces::split(addr, width), value, AT).unwrap();
+    soc.code() != code
+}
+
+/// The addresses of the halfwords of a window of 8 bytes at `base` that are marked.
+fn marked(soc: &Soc, base: u32) -> Vec<u32> {
+    (base..base + 8)
+        .step_by(2)
+        .filter(|&addr| soc.marked(addr))
+        .collect()
+}
+
+#[test]
+fn ram_s_peek_equals_its_read_at_each_width_at_its_first_and_last_offset() {
+    let mut ram = Ram::new(BYTES.to_vec());
+    for (offset, width, value) in [
+        (0, Width::W8, 0x11),
+        (7, Width::W8, 0x88),
+        (0, Width::W16, 0x2211),
+        (6, Width::W16, 0x8877),
+        (0, Width::W32, 0x4433_2211),
+        (4, Width::W32, 0x8877_6655),
+    ] {
+        assert_eq!(ram.peek(offset, width), Ok(value), "{offset} {width:?}");
+        let read = ram.read(Access::new(offset, width, AT));
+        assert_eq!(read, Ok(ReadResponse::new(value)), "{offset} {width:?}");
+    }
+    assert!(ram.peek(8, Width::W8).is_err());
+    assert!(ram.peek(6, Width::W32).is_err());
+}
+
+/// The fetch marks each halfword it read, a byte its halfword; the peek reads the same and marks none.
+#[test]
+fn a_fetch_marks_the_halfwords_it_read_and_a_peek_none() {
+    let mut soc = chip();
+    assert_eq!(soc.peek(RAM + 4, Width::W32), Ok(0x8877_6655));
+    assert_eq!(soc.peek(FLASH + 1, Width::W8), Ok(0x22));
+    assert_eq!((marked(&soc, RAM), marked(&soc, FLASH)), (vec![], vec![]));
+    assert_eq!(soc.fetch(RAM + 4, Width::W32), Ok(0x8877_6655));
+    assert_eq!(soc.fetch(RAM + 1, Width::W8), Ok(0x22));
+    assert_eq!(soc.fetch(FLASH + 2, Width::W16), Ok(0x4433));
+    assert_eq!(marked(&soc, RAM), [RAM, RAM + 4, RAM + 6]);
+    assert_eq!(marked(&soc, FLASH), [FLASH + 2]);
+    // A halfword's either byte names it.
+    assert!(soc.marked(RAM + 1) && soc.marked(FLASH + 3) && !soc.marked(FLASH + 1));
+}
+
+/// A fetch from a target without `peek`, outside every window, or past a model's bytes is a bus fault of a fetch, and
+/// marks nothing; neither address is marked.
+#[test]
+fn a_fetch_that_reads_nothing_is_a_bus_fault_and_marks_nothing() {
+    let mut soc = chip();
+    let bus = |addr| {
+        Err(Fault {
+            kind: FaultKind::Bus,
+            addr,
+            access: AccessKind::Fetch,
+        })
+    };
+    for (addr, width) in [
+        (DATA, Width::W16),
+        (0x80, Width::W16),
+        (RAM + 6, Width::W32),
+    ] {
+        assert_eq!(soc.fetch(addr, width), bus(addr), "{addr:#x}");
+        assert_eq!(soc.peek(addr, width), bus(addr), "{addr:#x}");
+    }
+    assert!(!soc.marked(DATA) && !soc.marked(0x80));
+    assert_eq!(marked(&soc, RAM), [] as [u32; 0]);
+}
+
+/// A write to the halfwords beside a marked one, or to a target without `peek`, keeps the code key.
+#[test]
+fn a_write_beside_a_marked_halfword_keeps_the_key() {
+    let mut soc = chip();
+    soc.fetch(RAM + 2, Width::W16).unwrap();
+    assert!(!changes(&mut soc, RAM + 1, Width::W8, 0));
+    assert!(!changes(&mut soc, RAM + 4, Width::W16, 0));
+    assert!(!changes(&mut soc, RAM, Width::W16, 0));
+    assert!(!changes(&mut soc, DATA + 2, Width::W16, 0));
+    assert_eq!(marked(&soc, RAM), [RAM + 2]);
+}
+
+/// A write over a mark that leaves its bytes keeps the code key and the mark.
+#[test]
+fn a_write_of_the_same_bytes_keeps_the_key() {
+    let mut soc = chip();
+    soc.fetch(RAM, Width::W32).unwrap();
+    assert!(!changes(&mut soc, RAM, Width::W32, 0x4433_2211));
+    assert!(!changes(&mut soc, RAM + 3, Width::W8, 0x44));
+    assert_eq!(marked(&soc, RAM), [RAM, RAM + 2]);
+}
+
+/// A byte, a halfword, and a word over a mark that change its bytes change the code key, and so does each piece of an
+/// unaligned word: its byte, its halfword, and its last byte, each over a mark alone.
+#[test]
+fn a_write_that_changes_a_marked_halfword_changes_the_key() {
+    for (mark, addr, width) in [
+        (RAM + 2, RAM + 3, Width::W8),
+        (RAM + 2, RAM + 2, Width::W16),
+        (RAM + 6, RAM + 4, Width::W32),
+        (RAM, RAM + 1, Width::W32),
+        (RAM + 2, RAM + 1, Width::W32),
+        (RAM + 4, RAM + 1, Width::W32),
+    ] {
+        let mut soc = chip();
+        soc.fetch(mark, Width::W16).unwrap();
+        assert!(
+            changes(&mut soc, addr, width, 0),
+            "{mark:#x} {addr:#x} {width:?}"
+        );
+    }
+}
+
+/// The flash ignores a write: over a mark, it keeps its bytes, the key, and the mark.
+#[test]
+fn a_write_to_the_flash_over_a_mark_keeps_the_key() {
+    let mut soc = chip();
+    soc.fetch(FLASH, Width::W32).unwrap();
+    assert!(!changes(&mut soc, FLASH, Width::W32, 0));
+    assert_eq!(marked(&soc, FLASH), [FLASH, FLASH + 2]);
+}
+
+/// A change clears every mark of every target: a later write that changes a halfword marked before keeps the key; the
+/// pieces after the change are written.
+#[test]
+fn a_change_clears_every_mark_and_every_flag() {
+    let mut soc = chip();
+    soc.fetch(FLASH, Width::W16).unwrap();
+    soc.fetch(RAM, Width::W16).unwrap();
+    soc.fetch(RAM + 4, Width::W16).unwrap();
+    // An unaligned word over both marks of the RAM: its first byte changes the code, its other pieces are written.
+    assert!(changes(&mut soc, RAM + 1, Width::W32, 0));
+    assert_eq!((marked(&soc, RAM), marked(&soc, FLASH)), (vec![], vec![]));
+    assert_eq!(soc.peek(RAM, Width::W32), Ok(0x0000_0011));
+    assert_eq!(soc.peek(RAM + 4, Width::W16), Ok(0x6600));
+    assert!(!changes(&mut soc, RAM + 4, Width::W16, 0x1234));
+    assert!(!changes(&mut soc, RAM + 6, Width::W8, 0));
+}
+
+/// A clone and `state_mut` take a fresh key, a clone no mark and `state_mut` none left; equality ignores both.
+#[test]
+fn a_clone_and_state_mut_take_a_fresh_key_and_equality_ignores_it() {
+    let mut soc = chip();
+    soc.fetch(RAM, Width::W16).unwrap();
+    let mut clone = soc.clone();
+    assert_ne!(clone.code(), soc.code());
+    assert_eq!(clone, soc);
+    assert_eq!(
+        (marked(&clone, RAM), marked(&soc, RAM)),
+        (vec![], vec![RAM])
+    );
+    // The clone's write keeps its key: it has no mark.
+    assert!(!changes(&mut clone, RAM, Width::W16, 0));
+    let code = soc.code();
+    soc.state_mut::<Chip>().unwrap().ram.bytes_mut()[..2].fill(0);
+    assert_ne!(soc.code(), code);
+    assert_eq!(marked(&soc, RAM), [] as [u32; 0]);
+    assert_eq!(clone, soc);
+    assert_ne!(chip().code(), chip().code());
+}
+
+/// A memory that refuses every write: a ROM whose writes are bus faults.
+const ROM: &[Target<Flash>] = &[Target {
+    base: 0,
+    size: 8,
+    peek: Some(Flash::peek),
+    read: Flash::read,
+    write: |_, _, _| Err(BusFault::new()),
+}];
+
+/// A write over a mark that its target refuses is the write's bus fault, and changes no code.
+#[test]
+fn a_refused_write_over_a_mark_is_a_bus_fault_and_keeps_the_key() {
+    let mut soc = Soc::new(ROM, Flash::new(BYTES.to_vec()));
+    soc.fetch(0, Width::W16).unwrap();
+    let code = soc.code();
+    let bus = Fault {
+        kind: FaultKind::Bus,
+        addr: 0,
+        access: AccessKind::Write,
+    };
+    assert_eq!(soc.write(Pieces::split(0, Width::W16), 0, AT), Err(bus));
+    assert_eq!((soc.code(), soc.marked(0)), (code, true));
+}

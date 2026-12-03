@@ -95,6 +95,10 @@ pub(crate) struct Context {
     pub(crate) start: i64,
     /// The fault of the last access that faulted.
     pub(crate) fault: Fault,
+    /// The word of the boundary an exit after a store that changed translated code leaves.
+    pub(crate) word: u32,
+    /// Not 0 once a store changed translated code, until the engine flushes its cache.
+    pub(crate) changed: u8,
     /// The indirect table.
     pub(crate) table: [Entry; TABLE],
 }
@@ -180,12 +184,14 @@ impl CodeStack {
             (&raw mut (*context).clock).write(NO_CLOCK);
             (&raw mut (*context).cycle).write(CycleAt::ZERO);
             (&raw mut (*context).start).write(0);
-            // A `let`, so that the block ends in a statement both semicolon lints accept.
-            let () = (&raw mut (*context).fault).write(Fault {
+            (&raw mut (*context).fault).write(Fault {
                 kind: FaultKind::Bus,
                 addr: 0,
                 access: AccessKind::Read,
             });
+            (&raw mut (*context).word).write(0);
+            // A `let`, so that the block ends in a statement both semicolon lints accept.
+            let () = (&raw mut (*context).changed).write(0);
         }
         stack.context_mut().empty_table(miss);
         stack
@@ -238,6 +244,8 @@ pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));
 pub(crate) const RSP: i32 = offset(offset_of!(Context, rsp));
 pub(crate) const FLAGS: i32 = offset(offset_of!(Context, flags));
 pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
+pub(crate) const WORD: i32 = offset(offset_of!(Context, word));
+pub(crate) const CHANGED: i32 = offset(offset_of!(Context, changed));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
 
 /// The name of the code's memfd, as /proc/self/maps shows it.
@@ -418,13 +426,29 @@ fn instant(context: &Context, constant: u32) -> Instant {
         .unwrap_or(Instant::MAX)
 }
 
-/// The access of `pieces` on `soc` at `at`: a read, or, if `word` says a write, a write of `value`, which answers 0.
-fn reach(soc: &mut Soc, pieces: Pieces, word: u32, value: u32, at: Instant) -> Result<u32, Fault> {
+/// The access of `pieces` on `soc` at `at`: a read, or, if `word` says a write, a write of `value`, which answers 0
+/// and sets `changed` where the chip's key changed in it.
+#[expect(
+    clippy::inline_always,
+    reason = "measured on CoreMark under callgrind: inline, the access saves a call per access, about 3 % of the window"
+)]
+#[inline(always)]
+fn reach(
+    soc: &mut Soc,
+    pieces: Pieces,
+    (word, value): (u32, u32),
+    at: Instant,
+    changed: &mut u8,
+) -> Result<u32, Fault> {
     if word & WRITE == 0 {
-        soc.read(pieces, at)
-    } else {
-        soc.write(pieces, value, at).map(|()| 0)
+        return soc.read(pieces, at);
     }
+    let code = soc.code();
+    let written = soc.write(pieces, value, at);
+    if soc.code() != code {
+        *changed = 1;
+    }
+    written.map(|()| 0)
 }
 
 /// The result of an access: the value, or the fault bit with the fault kept in the context.
@@ -440,7 +464,8 @@ fn result(context: &mut Context, access: Result<u32, Fault>) -> u64 {
 
 /// The access the generated code calls for every load and store: `address` with the access word `word` taken through
 /// the core's alignment, `I::align`, and the chip, at the access's instant, which the budget `budget` of the code's
-/// register gives; a store's `value` written.
+/// register gives; a store's `value` written. Where the chip's key changed in the access, a store changed translated
+/// code: the context's `changed` is set.
 ///
 /// # Safety
 /// `context` points to the context the generated code was entered with, which nothing else refers to during the
@@ -459,7 +484,8 @@ unsafe extern "C" fn helper<I: Translate>(
     let soc = unsafe { &mut *context.space };
     let (width, align, constant) = access(word);
     let at = instant(context, constant);
-    let done = reach(soc, I::align(address, width, align), word, value, at);
+    let pieces = I::align(address, width, align);
+    let done = reach(soc, pieces, (word, value), at, &mut context.changed);
     result(context, done)
 }
 

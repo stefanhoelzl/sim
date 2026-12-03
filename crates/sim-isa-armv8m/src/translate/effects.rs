@@ -83,6 +83,8 @@ pub(crate) struct Effects {
     pub(crate) writes: (Flags, Writes),
     /// Whether it accesses memory.
     pub(crate) memory: bool,
+    /// Whether it writes memory: after it, the block tests whether a store changed translated code.
+    pub(crate) writes_memory: bool,
     /// Whether it writes the pc.
     pub(crate) writes_pc: bool,
     /// The ITSTATE it sets, if it sets one.
@@ -121,6 +123,7 @@ impl Effects {
             reads: _,
             writes: _,
             memory: _,
+            writes_memory: _,
             writes_pc: _,
             sets_itstate: _,
             case,

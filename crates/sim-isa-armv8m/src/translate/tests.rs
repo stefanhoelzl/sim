@@ -139,6 +139,8 @@ fn layout() -> Layout {
         table_mask: 0xFF,
         exit: BASE + 0x8000,
         access: BASE + 0x9000,
+        changed: 32,
+        word: 36,
         saved: vec![
             MapReg::RSI,
             MapReg::RDI,
@@ -176,13 +178,13 @@ const fn options(resolutions: crate::Resolutions) -> Options {
 fn block(code: &[u16]) -> Vec<u8> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(0x1000, 0);
-    let space = chip(bytes, Vec::new());
+    let mut space = chip(bytes, Vec::new());
     let mut out = BlockOut::new(layout());
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
     };
-    isa().translate(&space, key, &mut out).unwrap();
+    isa().translate(&mut space, key, &mut out).unwrap();
     out.finish().unwrap().collect()
 }
 
@@ -200,20 +202,20 @@ fn a_cleared_block_out_writes_the_bytes_of_a_fresh_one() {
         let code: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
         bytes[at..at + code.len()].copy_from_slice(&code);
     }
-    let space = chip(bytes, Vec::new());
+    let mut space = chip(bytes, Vec::new());
     let key = |pc| BlockKey { pc, word: 1 << 8 };
-    let write_second = |out: &mut BlockOut| -> Vec<u8> {
+    let write_second = |space: &mut Soc, out: &mut BlockOut| -> Vec<u8> {
         out.clear();
-        isa().translate(&space, key(CODE + 0x100), out).unwrap();
+        isa().translate(space, key(CODE + 0x100), out).unwrap();
         out.finish().unwrap().collect()
     };
-    let fresh = write_second(&mut BlockOut::new(layout()));
+    let fresh = write_second(&mut space, &mut BlockOut::new(layout()));
     let mut reused = BlockOut::new(layout());
-    isa().translate(&space, key(CODE), &mut reused).unwrap();
+    isa().translate(&mut space, key(CODE), &mut reused).unwrap();
     assert_ne!(reused.finish().unwrap().collect::<Vec<u8>>(), fresh);
-    assert_eq!(write_second(&mut reused), fresh);
-    isa().translate(&space, key(CODE), &mut reused).unwrap();
-    assert_eq!(write_second(&mut reused), fresh);
+    assert_eq!(write_second(&mut space, &mut reused), fresh);
+    isa().translate(&mut space, key(CODE), &mut reused).unwrap();
+    assert_eq!(write_second(&mut space, &mut reused), fresh);
 }
 
 /// The cold paths `instance` writes.
@@ -914,4 +916,66 @@ fn a_base_or_an_index_in_a_state_word_computes_the_address_in_its_scratch() {
 fn a_load_from_the_stack_computes_its_address_in_eax() {
     let code = access_code(0x9801, 0);
     assert_access(&code, &[lea(RAX, SP, 4)], false, 4);
+}
+
+/// Every instance's emitter writes memory where its effects say it does: after such an instance the block tests
+/// whether a store changed translated code (specs/planned/memory-access/code-in-ram.md). Some instances write memory,
+/// and every one that does also accesses it.
+#[test]
+fn each_emitter_writes_memory_where_its_effects_say() {
+    let mut writers = 0;
+    for (name, instance) in instances() {
+        let (said, did) = (instance.effects(), emitted(&instance, Flags::ALL));
+        assert_eq!(
+            did.writes_memory, said.writes_memory,
+            "{name}: a write of memory"
+        );
+        assert!(
+            !said.writes_memory || said.memory,
+            "{name}: a write that isn't an access"
+        );
+        writers += usize::from(said.writes_memory);
+    }
+    assert!(writers > 0);
+}
+
+/// The test of the context's `changed` byte, `cmp BYTE [r15 + changed], 0` at the layout's offset, follows a store,
+/// `STRH r1, [r2]` (T1, §C2.4.228), in and outside an IT block, and no load, `LDRH r1, [r2]` (T1, §C2.4.82).
+#[test]
+fn a_store_and_no_load_tests_for_a_change_of_code() {
+    let changed = layout().changed;
+    let test = x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [r15 + changed], 0));
+    let (store, load) = (
+        super::decode(0x8011, 0).unwrap(),
+        super::decode(0x8811, 0).unwrap(),
+    );
+    for itstate in [0, 0x08] {
+        let (_, code) = emit_at(&store, Flags::ALL, itstate, layout());
+        assert!(holds(&code, &test), "{itstate:#x}: {code:02x?}");
+    }
+    let (_, code) = emit_at(&load, Flags::ALL, 0, layout());
+    assert!(!holds(&code, &test), "{code:02x?}");
+}
+
+/// No span of a stop holds an instruction that writes memory, so no block run by `once` changes code: liveness keeps
+/// every flag live before an access, so the boundaries before and after a store hold every flag, span 0 (code-in-ram.md,
+/// "Changes by the author"). Each program: `ADDS r0, #1` twice (T2, §C2.4.5), the first one's flags dead; a store, `STR
+/// r0, [r1]` (T1, §C2.4.224), `STRH r0, [r1]` (T1, §C2.4.228), `PUSH {r0}` (T1, §C2.4.155), or `STM r1!, {r0}` (T1,
+/// §C2.4.222); `ADDS r0, #1` twice; `B .` (T2, §C2.4.19). The boundary after the first ADDS has span 1.
+#[test]
+fn no_span_holds_a_store() {
+    for store in [0x6008, 0x8008, 0xB401, 0xC101] {
+        let program: [u16; 6] = [0x3001, 0x3001, store, 0x3001, 0x3001, 0xE7FE];
+        let bytes = program.iter().flat_map(|h| h.to_le_bytes()).collect();
+        let mut space = chip(bytes, Vec::new());
+        let mut out = BlockOut::new(layout());
+        let key = BlockKey {
+            pc: CODE,
+            word: 1 << 8,
+        };
+        isa().translate(&mut space, key, &mut out).unwrap();
+        let span = |pc: u32| out.boundaries().iter().find(|b| b.pc == pc).map(|b| b.span);
+        let spans = [span(CODE + 2), span(CODE + 4), span(CODE + 6)];
+        assert_eq!(spans, [Some(1), Some(0), Some(0)], "{store:#06x}");
+    }
 }

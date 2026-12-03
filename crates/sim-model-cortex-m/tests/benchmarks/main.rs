@@ -1,7 +1,8 @@
 //! The benchmarks on the CPU-only machine (specs/planned/cortex-m-core/benchmarks.md): `CoreMark`, the 19 kernels of
-//! Embench-IoT 1.0, and membench's data parts, 16 kernels and 2 mixes (specs/planned/memory-access/membench-data.md),
-//! built by `tools/bench/build.py` into the directory `SIM_BENCH` names, which `./x gate` sets. The test class `bench`,
-//! in the release profile, outside coverage and outside `./x check`.
+//! Embench-IoT 1.0, membench's data parts, 16 kernels and 2 mixes (specs/planned/memory-access/membench-data.md), and
+//! membench-code, the system part linked to RAM (specs/planned/memory-access/code-in-ram.md); and the test firmware of
+//! code in RAM (`code_in_ram.rs`); all built by `tools/bench/build.py` into the directory `SIM_BENCH` names, which
+//! `./x gate` sets. The test class `bench`, in the release profile, outside coverage and outside `./x check`.
 //!
 //! Each test runs its ELF to the benchmark's start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end
 //! (`BKPT #0`), resuming past each trigger as a debugger does, within twice the benchmark's measured cycles, and
@@ -18,11 +19,12 @@
     reason = "test helpers: a missing file, symbol, or stop fails its test"
 )]
 
+mod code_in_ram;
 mod cycles;
 
 use std::path::PathBuf;
 
-use sim::memory::{Code, Width};
+use sim::memory::Width;
 use sim::time::Instant;
 
 use sim_model_cortex_m::testing::{CpuOnly, SRAM, cpu_only};
@@ -66,7 +68,7 @@ fn halt_at(core: &mut CortexM, end: Instant, imm: u32, name: &str) -> u64 {
         StopReason::Halted,
         "{name}: stopped at {pc:#010x}, waiting for BKPT #{imm}"
     );
-    let insn = core.soc().fetch(pc, Width::W16).unwrap();
+    let insn = core.soc().peek(pc, Width::W16).unwrap();
     assert_eq!(
         insn,
         BKPT | imm,
@@ -235,4 +237,13 @@ membench! {
     membench_arrays_pixels: "membench-arrays-pixels";
     membench_system: "membench-system";
     membench_arrays: "membench-arrays";
+    membench_code_queue: "membench-code-queue";
+    membench_code_stream: "membench-code-stream";
+    membench_code_lists: "membench-code-lists";
+    membench_code_alloc: "membench-code-alloc";
+    membench_code_packets: "membench-code-packets";
+    membench_code_calls: "membench-code-calls";
+    membench_code_copies: "membench-code-copies";
+    membench_code_interpreter: "membench-code-interpreter";
+    membench_code: "membench-code";
 }

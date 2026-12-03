@@ -42,13 +42,13 @@ fn at(offset: usize) -> i8 {
 fn instructions(code: &[u16]) -> (Vec<Vec<u8>>, Vec<u32>) {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(0x1000, 0);
-    let space = chip(bytes, Vec::new());
+    let mut space = chip(bytes, Vec::new());
     let mut out = BlockOut::new(layout());
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
     };
-    isa().translate(&space, key, &mut out).unwrap();
+    isa().translate(&mut space, key, &mut out).unwrap();
     let spans = out.boundaries().iter().map(|b| b.span).collect();
     let mut starts = vec![out.entry() as usize];
     starts.extend(out.boundaries().iter().map(|b| b.code as usize));

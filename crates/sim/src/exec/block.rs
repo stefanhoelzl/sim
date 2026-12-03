@@ -4,7 +4,7 @@
 //! once and kept, so writing a block allocates nothing (specs/planned/vectors-and-speed/compile-buffers.md).
 //!
 //! ```text
-//!  engine ──► BlockOut::new(layout) ──► clear ──► Translate::translate(code, key, out) ──► BlockOut::finish
+//!  engine ──► BlockOut::new(layout) ──► clear ──► Translate::translate(soc, key, out) ──► BlockOut::finish
 //!                                         ▲         │ begin(), asm(), exit_*(), read/write()│ the code's bytes
 //!                                         │         ▼                                       ▼
 //!                                         └──── the next block ◄──────────────── the engine places them
@@ -29,7 +29,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssemble
 
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
-use crate::memory::{Align, Code, Fault, Pieces, Width};
+use crate::memory::{Align, Fault, Pieces, Soc, Width};
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -181,12 +181,12 @@ pub unsafe trait Translate {
     /// bus takes, and the core's fault at which the access stops, if any. The engine's access calls it.
     fn align(addr: u32, width: Width, align: Align) -> Pieces;
 
-    /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from `code`.
+    /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from `soc` by
+    /// [`Soc::fetch`], which marks them.
     ///
     /// # Errors
     /// The [`Fault`] of the fetch of the block's first instruction.
-    fn translate(&self, code: &impl Code, entry: BlockKey, out: &mut BlockOut)
-    -> Result<(), Fault>;
+    fn translate(&self, soc: &mut Soc, entry: BlockKey, out: &mut BlockOut) -> Result<(), Fault>;
 
     /// Writes the code of the first `count` instructions of the block that starts at `entry` into `out`, as a block of
     /// their own; of the whole block, if it has no more.
@@ -195,15 +195,15 @@ pub unsafe trait Translate {
     /// As [`Translate::translate`].
     fn translate_first(
         &self,
-        code: &impl Code,
+        soc: &mut Soc,
         entry: BlockKey,
         count: NonZeroUsize,
         out: &mut BlockOut,
     ) -> Result<(), Fault>;
 
     /// Completes `state` where a run stopped at a boundary inside a block: from the boundary's `word`, which the ISA gave
-    /// [`BlockOut::boundary`], and the host flags the code held there. The engine sets the pc, and the registers of the
-    /// map are in the state already.
+    /// [`BlockOut::boundary`] or [`BlockOut::changed`], and the host flags the code held there. The engine sets the pc,
+    /// and the registers of the map are in the state already.
     fn stopped(state: &mut Self::State, word: u32, flags: HostFlags);
 
     /// Makes `state` the one the code holds at a boundary of the word `word`, whose pc is the state's, and gives the host
@@ -246,6 +246,9 @@ pub enum ExitReason {
     /// A block's max doesn't fit the budget: nothing of it ran, and the engine stops inside it at the deadline, or runs
     /// it without its check.
     Partial,
+    /// A store changed translated code: the run left at the next instruction, the boundary's word in the context, from
+    /// which [`Translate::stopped`] completes the state; the engine flushes its cache and goes on.
+    CodeChanged,
 }
 
 /// A word that names no [`ExitReason`].
@@ -266,6 +269,7 @@ impl TryFrom<u32> for ExitReason {
             Self::Fault,
             Self::Breakpoint,
             Self::Partial,
+            Self::CodeChanged,
         ]
         .into_iter()
         .find(|&reason| reason as u32 == word)
@@ -428,6 +432,10 @@ pub struct Layout {
     /// The address of the engine's access, `extern "C" fn(context, address, access word, value, budget) -> u64`: every
     /// load and store of the code.
     pub access: usize,
+    /// The offset of the `u8` the access sets where a store changed translated code.
+    pub changed: i32,
+    /// The offset of the `u32` boundary's word an exit after such a store leaves.
+    pub word: i32,
     /// The host registers of the map that a call doesn't keep, which an access saves.
     pub saved: Vec<MapReg>,
 }
@@ -498,6 +506,18 @@ enum Cold {
     Miss(ColdLabel),
     /// A fault of an access, which drops its label's depth before its exit.
     Fault(ColdLabel, FaultExit),
+    /// A change of translated code: the exit to the pc after the cycles, the boundary's word in the context, after it
+    /// drops its label's depth.
+    Changed(ColdLabel, Changed),
+}
+
+/// Where a store that changed translated code leaves: the next instruction's address, the block's cycles before it,
+/// and the word of the boundary there.
+#[derive(Clone, Copy, Debug)]
+struct Changed {
+    pc: u32,
+    cycles: u32,
+    word: u32,
 }
 
 /// The bytes the code took off the stack pointer below the context's base: its open stages and an access's pushes.
@@ -900,6 +920,24 @@ impl BlockOut {
         saved as i32
     }
 
+    /// After an instruction that writes memory, at the boundary of the instruction at `pc`, `cycles` of the block before
+    /// it, of the word `word`: if a store of the instruction changed translated code, the exit to `pc` with
+    /// [`ExitReason::CodeChanged`], `word` in the context, from which [`Translate::stopped`] completes the state with no
+    /// host flag. The code holds no flag in the host flags here. It reads the context at the depth, in its shortest
+    /// form. Clobbers the host flags.
+    pub fn changed(&mut self, pc: u32, cycles: u32, word: u32) {
+        let label = self.cold_label();
+        let at = self.layout.changed + self.depth.0;
+        if let Ok(short) = i8::try_from(at) {
+            x64!(self.asm ; cmp BYTE [BYTE rsp + short], 0);
+        } else {
+            x64!(self.asm ; cmp BYTE [rsp + at], 0);
+        }
+        x64!(self.asm ; jne =>label.label);
+        self.cold
+            .push(Cold::Changed(label, Changed { pc, cycles, word }));
+    }
+
     /// Writes the cold path `cold` at its label's depth: an exit's at depth 0, a fault's after it drops its depth.
     fn write_cold(&mut self, cold: Cold) {
         let (pc, patch) = (self.layout.pc, self.layout.patch);
@@ -932,6 +970,15 @@ impl BlockOut {
                 self.at_base(|out| {
                     out.give_back(exit.cycles);
                     out.leave_at(exit.pc, ExitReason::Fault);
+                });
+            }
+            Cold::Changed(label, exit) => {
+                self.bind_cold(label);
+                self.at_base(|out| {
+                    let word = out.layout.word;
+                    x64!(out.asm ; mov DWORD [rsp + word], exit.word.cast_signed());
+                    out.give_back(exit.cycles);
+                    out.leave_at(exit.pc, ExitReason::CodeChanged);
                 });
             }
         }
@@ -1003,6 +1050,8 @@ mod tests {
             table_mask: 0xFF,
             exit: 0x8000,
             access: 0x9000,
+            changed: 24,
+            word: 28,
             saved: vec![map(HostReg::Rsi)],
         }
     }
@@ -1183,10 +1232,11 @@ mod tests {
             ExitReason::Fault,
             ExitReason::Breakpoint,
             ExitReason::Partial,
+            ExitReason::CodeChanged,
         ] {
             assert_eq!(ExitReason::try_from(reason as u32), Ok(reason));
         }
-        assert_eq!(ExitReason::try_from(8), Err(InvalidExitReason(8)));
+        assert_eq!(ExitReason::try_from(9), Err(InvalidExitReason(9)));
     }
 
     /// The map holds no scratch register, neither rsp nor the context's and the state's registers.

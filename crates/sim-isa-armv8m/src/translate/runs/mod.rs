@@ -129,7 +129,7 @@ fn run(core: &mut Core<Armv8m>, deadline: u64) -> RunEnd {
 fn first_block(core: &mut Core<Armv8m>) -> RunEnd {
     let mut items = super::Items::new();
     let key = core.isa.key(&core.state);
-    core.isa.form(&core.soc, key, &mut items).unwrap();
+    core.isa.form(&mut core.soc, key, &mut items).unwrap();
     let last = items.len() - 1;
     let before: u64 = items[..last].iter().map(|i| u64::from(i.cost)).sum();
     run(core, before + 1)

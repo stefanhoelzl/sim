@@ -61,7 +61,7 @@ MEMBENCH_MIXES = {f"membench-{part}": [f"membench-{part}-{k}" for k in kernels]
 MEMBENCH = [*MEMBENCH_KERNELS, *MEMBENCH_MIXES]
 # membench-code (specs/planned/memory-access/code-in-ram-firmware.md): each ELF of the system part, under the part name
 # code, linked with common/sections-ram.ld so that its code runs from RAM: {its name: the membench ELF it links}. Out
-# of MEMBENCH and so of the benchmarks until sim runs code from RAM (feature 5b).
+# of MEMBENCH; common.BENCHMARKS holds it after MEMBENCH (code-in-ram.md).
 MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBENCH_PARTS["system"]},
                  "membench-code": "membench-system"}
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.

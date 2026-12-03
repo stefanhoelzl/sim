@@ -9,15 +9,17 @@ mod aligned;
 mod flags;
 mod kept;
 
-use sim::memory::{AccessKind, Fault, FaultKind, Soc};
-use sim::time::{CycleAt, CycleCount, Cycles1};
+use core::cell::RefCell;
+
+use sim::memory::{AccessKind, Fault, FaultKind, Pieces, Soc, Width};
+use sim::time::{CycleAt, CycleCount, Cycles1, Instant};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_test_support::allocations;
 
-use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, CODE_SIZE, Field, RAM, chip, isa, run};
+use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, CODE_SIZE, Field, Memories, RAM, chip, isa, run};
 
 /// A region beside the code and the RAM.
 const EXTRA: u32 = 0x3000_0000;
@@ -53,10 +55,71 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
 /// What a run leaves: its end and the core.
 type Outcome = (RunEnd, Core<Armv8m>);
 
-/// `start` run to `deadline` on `translator`.
+thread_local! {
+    /// The chip each translator of the test ran last, by the translator's address: a run from a core of the same code
+    /// runs on that chip, its memory set to the core's, so that the translator keeps its blocks; a clone of the core's
+    /// chip would take a fresh key of its code and flush them (specs/planned/memory-access/code-in-ram.md).
+    static RAN: RefCell<Vec<(usize, Soc)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The memories of the test chip `soc`.
+fn memories(soc: &Soc) -> &Memories {
+    soc.state::<Memories>().unwrap()
+}
+
+/// The chip `translator` ran last with the memory of `soc`, if it holds `soc`'s code: the RAM and the extra region
+/// written byte by byte, which no mark covers, so that its key stays; else a clone of `soc`.
+fn ran_with(translator: &Translator<Armv8m>, soc: &Soc) -> Soc {
+    let at = core::ptr::from_ref(translator) as usize;
+    let ran = RAN.with_borrow_mut(|ran| {
+        ran.iter()
+            .position(|&(of, _)| of == at)
+            .map(|k| ran.swap_remove(k).1)
+    });
+    let theirs = memories(soc);
+    let Some(mut ran) = ran.filter(|ran| {
+        let ours = memories(ran);
+        (&ours.code, ours.ram.bytes().len(), ours.extra.bytes().len())
+            == (
+                &theirs.code,
+                theirs.ram.bytes().len(),
+                theirs.extra.bytes().len(),
+            )
+    }) else {
+        return soc.clone();
+    };
+    let ours = memories(&ran);
+    let differ = |base: u32, ours: &[u8], theirs: &[u8]| {
+        (base..)
+            .zip(ours.iter().zip(theirs))
+            .filter(|(_, (a, b))| a != b)
+            .map(|(addr, (_, &byte))| (addr, byte))
+            .collect::<Vec<_>>()
+    };
+    let writes = [
+        differ(RAM, ours.ram.bytes(), theirs.ram.bytes()),
+        differ(EXTRA, ours.extra.bytes(), theirs.extra.bytes()),
+    ];
+    for (addr, byte) in writes.into_iter().flatten() {
+        let pieces = Pieces::split(addr, Width::W8);
+        ran.write(pieces, u32::from(byte), Instant::from_ps(0))
+            .unwrap();
+    }
+    ran
+}
+
+/// `start` run to `deadline` on `translator`, on the chip it ran last where that holds `start`'s code
+/// ([`ran_with`]); the outcome's chip a clone.
 fn run_from(translator: &mut Translator<Armv8m>, start: &Core<Armv8m>, deadline: u64) -> Outcome {
-    let mut core = start.clone();
+    let mut core = Core {
+        soc: ran_with(translator, &start.soc),
+        ..start.clone()
+    };
     let end = run(translator, &mut core, deadline);
+    let outcome = core.soc.clone();
+    let ran = core::mem::replace(&mut core.soc, outcome);
+    let at = core::ptr::from_ref(translator) as usize;
+    RAN.with_borrow_mut(|chips| chips.push((at, ran)));
     (end, core)
 }
 
@@ -384,14 +447,14 @@ fn a_stop_leaves_the_block_s_bytes_as_they_were_and_the_block_chained() {
     // A hundred iterations of 121 cycles, the back edge chained; then the stop between ADDS and B.
     assert_eq!(run(&mut translator, &mut core, 12_100), RunEnd::BudgetSpent);
     let before = blocks(&translator);
-    let (end, stopped) = run_from(&mut translator, &core, 12_101);
+    let end = run(&mut translator, &mut core, 12_101);
     assert_eq!(
-        (end, stopped.budget.now()),
+        (end, core.budget.now()),
         (RunEnd::BudgetSpent, CycleAt::new(12_101))
     );
-    assert_eq!((stopped.state.pc, stopped.state.r[0]), (CODE + 2, 101));
+    assert_eq!((core.state.pc, core.state.r[0]), (CODE + 2, 101));
     assert_eq!(blocks(&translator), before);
-    // The run goes on from the loop's start through the chained back edge: one block, nothing compiled or patched.
+    // The run goes on from the stop through the chained back edge: one block, nothing compiled or patched.
     let warm = stats(&translator);
     assert_eq!(run(&mut translator, &mut core, 24_200), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.r[0]), (CODE, 200));
@@ -446,9 +509,10 @@ mod a_spent_budget_at_an_exit_to_an_unmapped_target_is_spent_before_the_fault {
 
 #[test]
 fn a_stop_after_a_flush_is_exact() {
-    // The first core's three blocks are flushed by a full arena (one_code.rs), their boundaries with them: the filler's
-    // last block and the second core's blocks take their places in the arena, in other sizes. ADDS r0, #1; ADDS r1, #1;
-    // B to the next; MOVS r2, #3; MOVS r3, #4; B .
+    // The first core's three blocks are flushed, their boundaries with them, by the filler's key (one_code.rs), whose
+    // blocks a full arena flushes, and whose last block the second core's key flushes: the second core's blocks take
+    // the first's places in the arena, in other sizes. ADDS r0, #1; ADDS r1, #1; B to the next; MOVS r2, #3; MOVS r3,
+    // #4; B .
     let program = [0x3001, 0x3101, 0xE7FF, 0x2203, 0x2304, B_SELF];
     let mut translator = with_arena(1 << 20).unwrap();
     let mut first = core(&CALL_LOOP, &[]);
@@ -460,7 +524,7 @@ fn a_stop_after_a_flush_is_exact() {
         let ours = run_from(&mut translator, &second, deadline);
         assert_eq!(difference(&ours, &expected), None);
     }
-    assert_eq!(stats(&translator).flushes, 1);
+    assert_eq!(stats(&translator).flushes, 3);
 }
 
 #[test]
@@ -809,8 +873,7 @@ fn a_resume_with_a_deadline_at_the_last_cycle_runs_the_rest_of_the_block() {
             stopped.budget.charge(CycleCount::new(now));
             for _ in 0..10 {
                 // The rest of the first block, 3 - first and B's 120, then 30 ADDS.
-                let mut ours = stopped.clone();
-                let end = translator.run(&mut ours);
+                let (end, ours) = run_from(&mut translator, &stopped, u64::MAX);
                 assert_eq!(end, unmapped(CODE + 68), "from {first}");
                 assert_eq!(ours.budget.now().get(), now + (3 - first) + 120 + 30);
                 assert_eq!(
@@ -866,17 +929,17 @@ fn a_resume_where_the_block_s_cycles_are_saturated_compiles() {
     start.isa = Armv8m::new(config, cost).unwrap();
     let mut translator = with_arena(1 << 20).unwrap();
     let most = (1 << 23) - 1;
-    let (end, mut stopped) = run_from(&mut translator, &start, most);
+    let (end, stopped) = run_from(&mut translator, &start, most);
     assert_eq!((end, stopped.state.pc), (RunEnd::BudgetSpent, CODE + 8));
     assert_eq!(stopped.budget.now().get(), most);
-    // The next instruction takes its cycles, from a block of its own.
-    assert_eq!(
-        run(&mut translator, &mut stopped, most + 1),
-        RunEnd::BudgetSpent
-    );
-    assert_eq!((stopped.state.pc, stopped.state.r[0]), (CODE + 12, 3));
-    assert_eq!(stopped.budget.now().get(), most + (1 << 22));
+    let flushes = stats(&translator).flushes;
+    // The next instruction takes its cycles, from a block of its own, on the chip of the first run: no flush.
+    let (end, ran) = run_from(&mut translator, &stopped, most + 1);
+    assert_eq!(end, RunEnd::BudgetSpent);
+    assert_eq!((ran.state.pc, ran.state.r[0]), (CODE + 12, 3));
+    assert_eq!(ran.budget.now().get(), most + (1 << 22));
     assert_eq!(stats(&translator).blocks, 2);
+    assert_eq!(stats(&translator).flushes, flushes);
 }
 
 #[test]

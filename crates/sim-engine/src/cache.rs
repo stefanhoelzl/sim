@@ -5,7 +5,8 @@
 //! The table is open addressing with linear probing over a power of two of slots, sized for twice the most blocks
 //! it holds. A slot holds the key and the translation, a host address; a translation of 0 marks an empty slot, since
 //! no block's code sits at host address 0. The table is allocated zeroed, so the start writes no byte of it and the OS
-//! gives each page on its first touch; it never grows.
+//! gives each page on its first touch; it never grows. It lists the slots it filled, so that a clear, at each change of
+//! the code, rewrites those alone.
 
 use core::fmt;
 use core::num::NonZeroUsize;
@@ -87,8 +88,8 @@ impl Key for Span {
     }
 }
 
-/// The translations by key. Code runs only from read-only regions, so a translation stays valid; the translator,
-/// whose translations live in an arena it can run out of, clears the cache.
+/// The translations by key, of the code of one chip's key ([`sim::memory::CodeKey`]); the translator clears the cache
+/// where it runs out of arena and where the key changes.
 pub(crate) struct TranslationCache<K: Key = BlockKey> {
     /// The key's parts and the translation of each slot; a translation of 0 marks an empty slot.
     slots: Vec<(K::Parts, usize)>,
@@ -96,8 +97,9 @@ pub(crate) struct TranslationCache<K: Key = BlockKey> {
     mask: usize,
     /// The bits of the mask.
     bits: u32,
-    /// The translations held.
-    len: usize,
+    /// The slots that hold a translation, in the order they were filled: at most `translations` between two clears, since
+    /// the arena holds no more blocks, and the kept blocks' table takes none past its room.
+    filled: Vec<usize>,
     /// The translations it holds with half of its slots free.
     room: usize,
 }
@@ -111,20 +113,21 @@ pub(crate) struct TranslationCache<K: Key = BlockKey> {
 impl<K: Key> fmt::Debug for TranslationCache<K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TranslationCache")
-            .field("translations", &self.len)
+            .field("translations", &self.filled.len())
             .finish()
     }
 }
 
 impl<K: Key> TranslationCache<K> {
-    /// An empty cache that holds `translations` with half of its slots free; it never grows.
+    /// An empty cache that holds `translations` with half of its slots free; it never grows, nor does its list of the
+    /// filled slots up to `translations`.
     pub(crate) fn with_capacity(translations: usize) -> Self {
         let slots = (2 * translations).next_power_of_two();
         Self {
             slots: vec![(K::Parts::default(), 0); slots],
             mask: slots - 1,
             bits: slots.trailing_zeros(),
-            len: 0,
+            filled: Vec::with_capacity(translations),
             room: translations,
         }
     }
@@ -159,7 +162,9 @@ impl<K: Key> TranslationCache<K> {
     /// does. A table whose every slot holds another key keeps it not: the block is compiled again at its next use.
     pub(crate) fn insert(&mut self, key: K, translation: usize) -> bool {
         self.slot(key).is_some_and(|s| {
-            self.len += usize::from(self.slots[s].1 == 0);
+            if self.slots[s].1 == 0 {
+                self.filled.push(s);
+            }
             self.slots[s] = (key.parts(), translation);
             true
         })
@@ -181,18 +186,19 @@ impl<K: Key> TranslationCache<K> {
     /// Whether the cache holds the translations it was made for, with half of its slots free: a table whose keys
     /// are not bounded by its arena keeps no more, so that a probe stays short.
     pub(crate) const fn is_full(&self) -> bool {
-        self.len >= self.room
+        self.filled.len() >= self.room
     }
 
     /// Whether the cache holds no translation.
     pub(crate) const fn is_empty(&self) -> bool {
-        self.len == 0
+        self.filled.is_empty()
     }
 
-    /// Forgets every translation: rewrites the table, which a flush does rarely.
+    /// Forgets every translation: rewrites the slots it filled.
     pub(crate) fn clear(&mut self) {
-        self.slots.fill((K::Parts::default(), 0));
-        self.len = 0;
+        for s in self.filled.drain(..) {
+            self.slots[s] = (K::Parts::default(), 0);
+        }
     }
 
     /// Each key and its translation, in the table's order, which its one caller sorts away.

@@ -68,7 +68,7 @@ fn the_kinds_read_back_from_their_words() {
 }
 
 /// UNALIGNED for an unaligned access [DDI0553 rB.z §D1.2.270 p.1898]; outside every region a `BusFault`, IBUSERR on a
-/// fetch, PRECISERR on data [DDI0553 rB.z §D1.2.7 p.1469]; a fetch from RAM, the limit of plain memory, raises none.
+/// fetch, PRECISERR on data [DDI0553 rB.z §D1.2.7 p.1469].
 #[test]
 fn a_fault_raises_its_exception() {
     let cases = [
@@ -97,7 +97,6 @@ fn a_fault_raises_its_exception() {
             AccessKind::Write,
             Some(Exception::PreciseBusError),
         ),
-        (FaultKind::NotExecutable, AccessKind::Fetch, None),
     ];
     for (kind, access, exception) in cases {
         let fault = Fault {
@@ -106,7 +105,7 @@ fn a_fault_raises_its_exception() {
             access,
         };
         assert_eq!(
-            Armv8m::exception_for(fault),
+            Some(Armv8m::exception_for(fault)),
             exception,
             "{kind:?} {access:?}"
         );
@@ -163,7 +162,7 @@ fn a_fetch_from_an_execute_never_address_raises_iaccviol() {
         access: AccessKind::Fetch,
     };
     assert_eq!(
-        Armv8m::exception_for(fault),
+        Some(Armv8m::exception_for(fault)),
         Some(Exception::InstructionAccessViolation)
     );
 }

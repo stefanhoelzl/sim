@@ -15,6 +15,9 @@
 //! boundary where the deadline falls by a jump to the stop routine over the code there
 //! (specs/planned/vectors-and-speed/early-exits.md). A full arena flushes the cache. The code reaches memory only
 //! through the engine's access, which the core's alignment and the chip lead (specs/planned/memory-access/helper.md).
+//! The cache holds the code of one key of the chip's code: every return to Rust compares the core's key with it and
+//! flushes the cache where they differ, a new core, a clone, or a store that changed translated code, which leaves
+//! the block at the next instruction (specs/planned/memory-access/code-in-ram.md).
 //!
 //! ```
 //! use core::num::NonZeroUsize;
@@ -62,7 +65,7 @@ use core::marker::PhantomData;
 use core::num::NonZeroUsize;
 use std::io;
 
-use sim::memory::Fault;
+use sim::memory::{CodeKey, Fault};
 use sim::time::CycleCount;
 use sim::{BlockKey, BlockOut, Boundary, Core, ExitReason, HostFlags, Layout, RunEnd, Translate};
 
@@ -104,7 +107,7 @@ pub mod __private {
         pub patches: u64,
         /// Indirect exits that missed the table.
         pub misses: u64,
-        /// Flushes of the cache: a full arena.
+        /// Flushes of the cache: a full arena, or another key of the code.
         pub flushes: u64,
     }
 
@@ -216,11 +219,14 @@ pub mod __private {
 ///
 /// One translator runs the cores of one ISA value: its blocks are compiled for the `Translate` value of the core it
 /// first runs (its costs, its block cap, its resolutions of the UNPREDICTABLE cases), and it runs another core's code
-/// with them. A core of another ISA value needs a translator of its own; nothing checks it.
+/// with them. A core of another ISA value needs a translator of its own; nothing checks it. It runs cores of any code:
+/// a core whose chip holds another key than its blocks' flushes them.
 #[derive(Debug)]
 pub struct Translator<I: Translate> {
     arena: Arena,
     stack: CodeStack,
+    /// The key of the code the cache holds, from the first run on.
+    code: Option<CodeKey>,
     stubs: Option<Stubs>,
     /// The offset in the arena of the stop routine, where a patched jump leads.
     stop: usize,
@@ -259,6 +265,7 @@ impl<I: Translate> Translator<I> {
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
             .map(|(arena, stack)| Self {
                 stack,
+                code: None,
                 arena,
                 stubs: None,
                 stop: 0,
@@ -303,6 +310,8 @@ impl<I: Translate> Translator<I> {
             table_mask: native::TABLE_MASK,
             exit: self.arena.base() + stubs.exit,
             access: native::helper_address::<I>(),
+            changed: native::CHANGED,
+            word: native::WORD,
             saved: isa
                 .save_map()
                 .iter()
@@ -323,6 +332,21 @@ impl<I: Translate> Translator<I> {
         self.stats.flushes += 1;
     }
 
+    /// The key check, at every return to Rust: the cache takes the key of the code of `core`'s chip, at the first run
+    /// without a flush, else after a flush where it held another, which also clears the context's `changed`.
+    fn check(&mut self, core: &Core<I>) {
+        let key = core.soc.code();
+        match self.code {
+            Some(held) if held == key => {}
+            Some(_) => {
+                self.flush();
+                self.stack.context_mut().changed = 0;
+                self.code = Some(key);
+            }
+            None => self.code = Some(key),
+        }
+    }
+
     /// The block every block is written into, made at the first run.
     fn out(&mut self, isa: &I, stubs: Stubs) -> BlockOut {
         self.out
@@ -331,7 +355,12 @@ impl<I: Translate> Translator<I> {
     }
 
     /// The code of the block at `key`, written into `out` at its first execution: code that runs at any address.
-    fn block(&mut self, core: &Core<I>, out: &mut BlockOut, key: BlockKey) -> Result<usize, Fault> {
+    fn block(
+        &mut self,
+        core: &mut Core<I>,
+        out: &mut BlockOut,
+        key: BlockKey,
+    ) -> Result<usize, Fault> {
         if let Some(at) = self.cache.get(key) {
             return Ok(at);
         }
@@ -343,15 +372,16 @@ impl<I: Translate> Translator<I> {
         Ok(at)
     }
 
-    /// Writes the block at `key` into `out`, or its first `count` instructions.
+    /// Writes the block at `key` into `out`, or its first `count` instructions; the chip marks what they were fetched
+    /// from.
     fn write(
-        core: &Core<I>,
+        core: &mut Core<I>,
         out: &mut BlockOut,
         key: BlockKey,
         count: Option<NonZeroUsize>,
     ) -> Result<(), Fault> {
         out.clear();
-        let (isa, soc) = (&core.isa, &core.soc);
+        let (isa, soc) = (&core.isa, &mut core.soc);
         match count {
             None => isa.translate(soc, key, out),
             Some(count) => isa.translate_first(soc, key, count, out),
@@ -419,7 +449,7 @@ impl<I: Translate> Translator<I> {
     /// is full, where it was placed, for the arena to take it back after its run.
     fn compile(
         &mut self,
-        core: &Core<I>,
+        core: &mut Core<I>,
         out: &mut BlockOut,
         span: Span,
         entry: *const u8,
@@ -437,8 +467,10 @@ impl<I: Translate> Translator<I> {
         })
     }
 
-    /// Runs `core` with the code written into `out`, entered through the stub at `entry`.
+    /// Runs `core` with the code written into `out`, entered through the stub at `entry`: the key check first, at the
+    /// run's entry and at each return to Rust.
     fn run_with(&mut self, core: &mut Core<I>, out: &mut BlockOut, entry: *const u8) -> RunEnd {
+        self.check(core);
         if core.budget.has_time()
             && !self.cache.is_empty()
             && self.cache.get(core.isa.key(&core.state)).is_none()
@@ -447,6 +479,7 @@ impl<I: Translate> Translator<I> {
             return end;
         }
         loop {
+            self.check(core);
             if !core.budget.has_time() {
                 return RunEnd::BudgetSpent;
             }
@@ -497,7 +530,9 @@ impl<I: Translate> Translator<I> {
     }
 
     /// Runs the code `at` from Rust until it returns; why it returned. A stop at the boundary `stop`, where the engine
-    /// diverted the code, leaves the state as it is there, the second part of `stop` the run's cycles before it.
+    /// diverted the code, leaves the state as it is there, the second part of `stop` the run's cycles before it; an exit
+    /// after a store that changed translated code leaves it as at the boundary of the word in the context, every flag in
+    /// its word.
     fn execute(&mut self, core: &mut Core<I>, at: At, stop: Option<(Boundary, u32)>) -> ExitReason {
         let start = i64::try_from(left(core) - 1).unwrap_or(i64::MAX);
         let context = self.stack.context_mut();
@@ -519,6 +554,13 @@ impl<I: Translate> Translator<I> {
             self.stack.context_mut().pc = boundary.pc;
             let flags = HostFlags::new(self.stack.context().flags);
             I::stopped(&mut core.state, boundary.word, flags);
+        }
+        if reason == ExitReason::CodeChanged {
+            I::stopped(
+                &mut core.state,
+                self.stack.context().word,
+                HostFlags::default(),
+            );
         }
         core.budget
             .charge(CycleCount::new(start.abs_diff(self.stack.context().budget)));
@@ -616,7 +658,12 @@ impl<I: Translate> Translator<I> {
     }
 
     /// What the run does after an exit for `reason`: one only Rust can take goes on to its target while there is time.
-    fn exited(&mut self, core: &Core<I>, out: &mut BlockOut, reason: ExitReason) -> Option<RunEnd> {
+    fn exited(
+        &mut self,
+        core: &mut Core<I>,
+        out: &mut BlockOut,
+        reason: ExitReason,
+    ) -> Option<RunEnd> {
         let pc = self.stack.context().pc;
         match reason {
             ExitReason::Unchained | ExitReason::Miss if !core.budget.has_time() => {
@@ -629,10 +676,11 @@ impl<I: Translate> Translator<I> {
     }
 
     /// Patches the unchained exit the context names to the block of the state, unless finding it flushed the arena.
-    fn chain(&mut self, core: &Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
+    fn chain(&mut self, core: &mut Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
         // The exit leaves the address past its jump; the displacement is the jump's last 4 bytes.
         let (field, flushes) = (self.stack.context().patch - 4, self.stats.flushes);
-        match self.block(core, out, core.isa.key(&core.state)) {
+        let key = core.isa.key(&core.state);
+        match self.block(core, out, key) {
             Ok(target) if self.stats.flushes == flushes => {
                 self.arena.patch(field, target);
                 self.stats.patches += 1;
@@ -644,9 +692,10 @@ impl<I: Translate> Translator<I> {
     }
 
     /// Fills the table's entry of `pc` with the block of the state.
-    fn fill(&mut self, core: &Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
+    fn fill(&mut self, core: &mut Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
         self.stats.misses += 1;
-        match self.block(core, out, core.isa.key(&core.state)) {
+        let key = core.isa.key(&core.state);
+        match self.block(core, out, key) {
             Ok(target) => {
                 let slot = (pc >> 1) as usize & (native::TABLE - 1);
                 self.stack.context_mut().table[slot] = Entry::new(pc, target);
@@ -700,8 +749,8 @@ fn left<I: Translate>(core: &Core<I>) -> u64 {
 }
 
 /// How the run ends after an exit for `reason` at `pc` that needs no block, `fault` the context's; `None` for a
-/// lookup, and for a stop, after which the run goes on while there is time. One function for every ISA, not one per
-/// `Translator<I>`.
+/// lookup, for a stop, and for a change of translated code, after which the run goes on, to the key check, while there
+/// is time. One function for every ISA, not one per `Translator<I>`.
 fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
     match reason {
         ExitReason::Raise => Some(RunEnd::Sync),
@@ -711,19 +760,15 @@ fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
         | ExitReason::Unchained
         | ExitReason::Miss
         | ExitReason::Partial
-        | ExitReason::Stop => None,
+        | ExitReason::Stop
+        | ExitReason::CodeChanged => None,
     }
 }
 
 impl<I: Translate> Translator<I> {
     /// Runs `core` from its pc until its budget is spent, at the first instruction boundary at or after its deadline, a
-    /// raise, a breakpoint, or a fault.
-    ///
-    /// # Correctness
-    /// invariant-not-enforced: translator-runs-one-code (helper.md, "Invariants not enforced by types"): the cores one
-    /// translator runs hold the same code at the same addresses, as a core and its clones do. A block compiled for one
-    /// core's code runs for another's at the same key until a full arena flushes the cache; no type carries the code a
-    /// block was compiled from.
+    /// raise, a breakpoint, or a fault. A core whose chip holds another key of its code than the cache flushes the
+    /// cache first.
     pub fn run(&mut self, core: &mut Core<I>) -> RunEnd {
         self.arena.memory().arm();
         let stubs = self.stubs(&core.isa);
@@ -813,7 +858,7 @@ mod tests {
         assert!(translator.arena.written());
         let mut out = translator.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        let block = translator.block(&core, &mut out, key).unwrap();
+        let block = translator.block(&mut core, &mut out, key).unwrap();
         let entry = translator.arena.at(stubs.entry);
         // The block's back edge leaves at its first use: its patch writes after the entry.
         let end = translator.enter(&mut core, &mut out, entry, block);
@@ -844,7 +889,7 @@ mod tests {
         let stubs = translator.stubs(&core.isa);
         let mut out = translator.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        let block = translator.block(&core, &mut out, key).unwrap();
+        let block = translator.block(&mut core, &mut out, key).unwrap();
         let entry = translator.arena.at(stubs.entry);
         let end = translator.enter(&mut core, &mut out, entry, block);
         assert_eq!((end, translator.stats.misses), (None, 1));
@@ -888,7 +933,7 @@ mod tests {
         let stubs = translator.stubs(&core.isa);
         let mut out = translator.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        translator.block(&core, &mut out, key).unwrap();
+        translator.block(&mut core, &mut out, key).unwrap();
         assert!(!translator.arena.written());
         assert_eq!(translator.stats, stats);
     }

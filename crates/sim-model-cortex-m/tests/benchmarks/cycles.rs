@@ -3,10 +3,12 @@
 //! CPU-only machine with the costs of `costs::m4`. The values come from the run of the class `bench` in `./x gate`
 //! on the switch's first commit, where the interpreter and the translator gave the same cycles; they are the cost
 //! oracle once the interpreter is gone. The membench benchmarks' values (specs/planned/memory-access/membench-data.md)
-//! come from today's translator on 2026-12-02: a baseline, not an oracle, since nothing else has run them.
+//! come from today's translator on 2026-12-02: a baseline, not an oracle, since nothing else has run them; those of
+//! membench-code (specs/planned/memory-access/code-in-ram.md) from feature 5b's on 2026-12-03, whose windows are
+//! membench-system's to the cycle.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-const STORED: [(&str, [u64; 3]); 38] = [
+const STORED: [(&str, [u64; 3]); 47] = [
     ("aha-mont64", [15_699, 3_970_847, 3_971_523]),
     ("coremark", [28_201, 4_381_017, 4_395_924]),
     ("crc32", [33_901, 4_736_812, 4_737_490]),
@@ -23,6 +25,15 @@ const STORED: [(&str, [u64; 3]); 38] = [
     ("membench-arrays-hash", [690_014, 4_640_560, 4_647_498]),
     ("membench-arrays-pixels", [422_995, 4_269_657, 4_270_388]),
     ("membench-arrays-strided", [50_309, 4_213_895, 5_230_204]),
+    ("membench-code", [199_129, 14_843_554, 15_692_867]),
+    ("membench-code-alloc", [31_410, 4_060_762, 4_135_763]),
+    ("membench-code-calls", [21_621, 4_041_203, 4_086_917]),
+    ("membench-code-copies", [38_586, 4_022_163, 4_175_903]),
+    ("membench-code-interpreter", [51_994, 4_093_196, 4_310_615]),
+    ("membench-code-lists", [22_991, 4_024_725, 4_086_726]),
+    ("membench-code-packets", [50_961, 4_027_433, 4_126_337]),
+    ("membench-code-queue", [35_815, 4_009_857, 4_084_441]),
+    ("membench-code-stream", [21_840, 4_008_139, 4_130_186]),
     ("membench-system", [149_969, 14_794_394, 15_643_707]),
     ("membench-system-alloc", [23_210, 4_052_562, 4_127_563]),
     ("membench-system-calls", [13_421, 4_033_003, 4_078_717]),

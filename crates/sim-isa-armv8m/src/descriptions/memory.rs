@@ -357,6 +357,7 @@ impl Store {
     fn effects(self) -> Effects {
         Effects {
             memory: true,
+            writes_memory: true,
             case: self.case,
             ..Effects::default()
         }
@@ -1481,7 +1482,10 @@ impl StrdImm {
     }
 
     fn effects(&self) -> Effects {
-        self.0.effects()
+        Effects {
+            writes_memory: true,
+            ..self.0.effects()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -1639,6 +1643,7 @@ impl Multiple {
     fn store_effects(self) -> Effects {
         Effects {
             memory: self.count > 0,
+            writes_memory: self.count > 0,
             case: self.case,
             ..Effects::default()
         }

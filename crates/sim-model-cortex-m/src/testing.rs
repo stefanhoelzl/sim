@@ -40,7 +40,7 @@ pub struct CpuOnly {
     pub sram: Ram,
 }
 
-/// The CPU-only machine's description: the flash at [`FLASH`], executable, and the SRAM at [`SRAM`].
+/// The CPU-only machine's description: the flash at [`FLASH`] and the SRAM at [`SRAM`], both executable.
 pub const CPU_ONLY: &[Target<CpuOnly>] = &[
     Target {
         base: FLASH,
@@ -52,7 +52,7 @@ pub const CPU_ONLY: &[Target<CpuOnly>] = &[
     Target {
         base: SRAM,
         size: SRAM_SIZE,
-        peek: None,
+        peek: Some(|m, offset, width| m.sram.peek(offset, width)),
         read: |m, access| m.sram.read(access),
         write: |m, access, value| m.sram.write(access, value),
     },

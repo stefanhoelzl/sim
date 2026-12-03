@@ -48,11 +48,19 @@ fn access(transfer: Transfer, (n, imm32): (RegNotPc, u32), monitor: Option<Monit
     .with_stack()
 }
 
-/// The effects of an access.
+/// The effects of a load.
 fn memory() -> Effects {
     Effects {
         memory: true,
         ..Effects::default()
+    }
+}
+
+/// The effects of a store.
+fn store() -> Effects {
+    Effects {
+        writes_memory: true,
+        ..memory()
     }
 }
 
@@ -305,7 +313,7 @@ macro_rules! releases {
                 }
 
                 fn effects(&self) -> Effects {
-                    memory()
+                    store()
                 }
 
                 fn cost(&self) -> CostClass {
@@ -350,7 +358,7 @@ macro_rules! exclusives {
                 fn effects(&self) -> Effects {
                     Effects {
                         case: self.0.case(),
-                        ..memory()
+                        ..store()
                     }
                 }
 
@@ -399,7 +407,7 @@ impl Strex {
     fn effects(&self) -> Effects {
         Effects {
             case: self.0.case(),
-            ..memory()
+            ..store()
         }
     }
 

@@ -43,7 +43,7 @@ pub mod __private {
     }
 }
 
-use sim::memory::{Fault, Soc};
+use sim::memory::Soc;
 use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
@@ -71,8 +71,6 @@ pub enum StopReason {
     Lockup,
     /// An exception this milestone can't take, as raised, before escalation.
     Exception(Exception),
-    /// A fault at the milestone's limit of memory: a fetch from RAM, which isn't executable until code runs from RAM.
-    Unsupported(Fault),
 }
 
 /// A resume of a core that isn't halted: its stop, `None` for a running core.
@@ -283,10 +281,7 @@ fn resolved(end: RunEnd, state: &mut Armv8mState) -> Option<StopReason> {
 fn stopped(end: RunEnd, state: &Armv8mState) -> Option<StopReason> {
     match end {
         RunEnd::BudgetSpent | RunEnd::Sync | RunEnd::Breakpoint { .. } => reason(state),
-        RunEnd::Fault { fault, .. } => Some(
-            Armv8m::exception_for(fault)
-                .map_or(StopReason::Unsupported(fault), StopReason::Exception),
-        ),
+        RunEnd::Fault { fault, .. } => Some(StopReason::Exception(Armv8m::exception_for(fault))),
     }
 }
 
@@ -328,7 +323,7 @@ const PRIORITY_BITS: PriorityBits = PriorityBits::Four;
 
 #[cfg(test)]
 mod tests {
-    use sim::memory::{AccessKind, FaultKind};
+    use sim::memory::{AccessKind, Fault, FaultKind};
     use sim_isa_armv8m::{Resolution as R, Unpredictable as U};
 
     use super::*;
@@ -403,9 +398,9 @@ mod tests {
     }
 
     /// Each end of a run that isn't the budget's, and what it stops the core with: the state's reason after a sync;
-    /// a fault's exception (an unaligned access: UNALIGNED [DDI0553 rB.z §B3.27 p.130]), or the fault itself where
-    /// the ISA maps none (a fetch from RAM); and UNDEFINSTR for an UNPREDICTABLE instruction, the M33's
-    /// choice [100230 r1p0-08 §C.2 p.121].
+    /// a fault's exception (an unaligned access: UNALIGNED [DDI0553 rB.z §B3.27 p.130]; a fetch's bus fault, a target
+    /// without `peek` among them: IBUSERR [DDI0553 rB.z §D1.2.7 p.1469]); and UNDEFINSTR for an UNPREDICTABLE
+    /// instruction, the M33's choice [100230 r1p0-08 §C.2 p.121].
     #[test]
     fn each_end_of_a_run_stops_the_core_as_the_m33_does() {
         let mut state = Armv8mState::default();
@@ -416,18 +411,8 @@ mod tests {
         let unaligned = fault(FaultKind::Unaligned, AccessKind::Read);
         let exception = Some(StopReason::Exception(Exception::Unaligned));
         assert_eq!(stopped(unaligned, &state), exception);
-        let from_ram = Fault {
-            kind: FaultKind::NotExecutable,
-            addr: 2,
-            access: AccessKind::Fetch,
-        };
-        let end = RunEnd::Fault {
-            pc: 0,
-            fault: from_ram,
-        };
-        assert_eq!(
-            stopped(end, &state),
-            Some(StopReason::Unsupported(from_ram))
-        );
+        let fetch = fault(FaultKind::Bus, AccessKind::Fetch);
+        let ibuserr = Some(StopReason::Exception(Exception::InstructionBusError));
+        assert_eq!(stopped(fetch, &state), ibuserr);
     }
 }

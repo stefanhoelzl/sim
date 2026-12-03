@@ -7,7 +7,7 @@ use object::elf::{EM_ARM, ET_EXEC, PF_R, PT_LOAD, STB_GLOBAL, STT_FUNC, STT_OBJE
 use object::write::StringId;
 use object::write::elf::{FileHeader, ProgramHeader, Sym, Writer};
 use sim::elf::ElfError;
-use sim::memory::{Code, FaultKind, Width};
+use sim::memory::Width;
 use sim::time::{CycleAt, Instant};
 
 use sim_model_cortex_m::testing::{CpuOnlyError, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, cpu_only};
@@ -214,14 +214,14 @@ fn the_machine_has_the_u585_s_flash_and_sram() {
     for addr in [FLASH + FLASH_SIZE - 4, SRAM + SRAM_SIZE - 4] {
         assert_eq!(word(&core, addr), Some(0xA5A5_A5A5));
     }
-    // Code runs only from the flash: a fetch from the flash reads, one from the SRAM faults.
+    // Code runs from the flash and from the SRAM: a fetch from either reads.
     assert_eq!(
-        space.fetch(FLASH + FLASH_SIZE - 4, Width::W32),
+        space.peek(FLASH + FLASH_SIZE - 4, Width::W32),
         Ok(0xA5A5_A5A5)
     );
     assert_eq!(
-        space.fetch(SRAM, Width::W16).map_err(|f| f.kind),
-        Err(FaultKind::NotExecutable)
+        space.peek(SRAM + SRAM_SIZE - 4, Width::W32),
+        Ok(0xA5A5_A5A5)
     );
     for end in [FLASH + FLASH_SIZE, SRAM + SRAM_SIZE] {
         let file = elf(&[(end, vec![0; 4])], &[]);

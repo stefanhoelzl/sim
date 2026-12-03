@@ -10,6 +10,7 @@ use sim_test_support as _;
 
 mod budget;
 mod clock;
+mod code;
 mod desc;
 mod elf;
 mod enc;

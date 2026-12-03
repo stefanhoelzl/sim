@@ -194,11 +194,16 @@ impl<'o> Emitter<'o> {
     /// Marks the boundary in front of the instruction at `pc`, `cycles` of the block before it, `span` instructions after
     /// the last one whose flags the code computed.
     pub(super) fn boundary(&mut self, pc: u32, cycles: u32, span: u32) {
+        let word = self.boundary_word();
+        self.out.boundary(pc, cycles, word, span);
+    }
+
+    /// The word of a boundary here: where the flags are, ITSTATE, and the value of its state word the code knows.
+    fn boundary_word(&self) -> u32 {
         let it_word = self.it_word.map_or(0, |known| {
             u32::from(known) << IT_WORD_AT | 1 << IT_WORD_KNOWN_AT
         });
-        let word = self.flags.word() | u32::from(self.itstate.bits()) << ITSTATE_AT | it_word;
-        self.out.boundary(pc, cycles, word, span);
+        self.flags.word() | u32::from(self.itstate.bits()) << ITSTATE_AT | it_word
     }
 
     /// Whether the code dropped a flag: a boundary here doesn't hold the state.
@@ -207,7 +212,8 @@ impl<'o> Emitter<'o> {
     }
 
     /// Writes the instance of `word` with `effects` at `site`: the condition test of an IT block, its code, which `emit`
-    /// writes, and ITSTATE after it.
+    /// writes, and ITSTATE after it; after an instance that writes memory, the exit where a store of it changed
+    /// translated code.
     pub(crate) fn instruction(&mut self, word: u32, emit: Emit, effects: &Effects, site: &Site) {
         self.begin(site);
         if effects.unconditional() || !self.itstate.in_block() {
@@ -216,6 +222,17 @@ impl<'o> Emitter<'o> {
             self.conditional(|x| emit(word, x));
         }
         self.advance();
+        if effects.writes_memory {
+            self.code_changed();
+        }
+    }
+
+    /// The exit to the next instruction where a store changed translated code: the flags only in EFLAGS to their words
+    /// first, since the test changes EFLAGS, so that the boundary's word holds none there.
+    fn code_changed(&mut self) {
+        self.clobber();
+        let (word, cycles) = (self.boundary_word(), self.cycles(false));
+        self.out.changed(self.site.next, cycles, word);
     }
 
     /// Writes the instruction at `site` as `resolution` says, other than to execute it: UNDEFINSTR whatever the

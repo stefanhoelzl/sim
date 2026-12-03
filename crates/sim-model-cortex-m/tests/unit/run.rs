@@ -3,7 +3,7 @@
 //! instruction are its class's in `costs::m4` [100166 r0p1-04 §3.3.1 Table 3-1 p.3-30 to 3-34], cited by row; a
 //! faulting instruction is charged nothing (framework-core.md, "The traits and the core").
 
-use sim::memory::{AccessKind, Code, Fault, FaultKind, Width};
+use sim::memory::Width;
 use sim::time::{CycleAt, Instant};
 
 use sim_engine::__private::blocks;
@@ -219,21 +219,17 @@ fn a_write_to_flash_is_ignored_and_the_program_runs_on() {
     run(&mut core);
     assert_eq!(core.stop(), Some(stop(StopReason::Halted, 4)));
     assert_eq!(core.state().pc, ENTRY + 4);
-    assert_eq!(core.soc().fetch(ENTRY + 4, Width::W16), Ok(u32::from(BKPT)));
+    assert_eq!(core.soc().peek(ENTRY + 4, Width::W16), Ok(u32::from(BKPT)));
 }
 
-/// Code in SRAM is the milestone's limit (README "Limits"): the fetch faults, and the core stops with the fault.
-/// `mov r0, sp` 1, `adds r0, #1` 1, `bx r0` 1+P = 3.
+/// The test chip's RAM has no `peek`: the fetch from it is a bus fault, and the core stops with IBUSERR [DDI0553 rB.z
+/// §D1.2.7 p.1469] (code-in-ram.md). `mov r0, sp` 1, `adds r0, #1` 1, `bx r0` 1+P = 3.
 #[test]
-fn code_in_sram_stops_unsupported() {
+fn code_in_a_ram_without_peek_stops_with_ibuserr() {
     let mut core = core(&[0x4668, 0x3001, 0x4700]); // mov r0, sp; adds r0, #1; bx r0
     run(&mut core);
-    let fault = Fault {
-        kind: FaultKind::NotExecutable,
-        addr: STACK,
-        access: AccessKind::Fetch,
-    };
-    assert_eq!(core.stop(), Some(stop(StopReason::Unsupported(fault), 5)));
+    let ibuserr = StopReason::Exception(Exception::InstructionBusError);
+    assert_eq!(core.stop(), Some(stop(ibuserr, 5)));
     assert_eq!(core.state().pc, STACK);
 }
 

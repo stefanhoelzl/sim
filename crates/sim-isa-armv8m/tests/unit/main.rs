@@ -23,6 +23,7 @@ use sim_test_support as _;
 
 mod align;
 mod bus;
+mod code;
 mod costs;
 mod decode;
 mod descriptions;

@@ -22,6 +22,7 @@ macro_rules! access {
 use sim_test_support as _;
 
 mod allocations;
+mod code;
 mod conditions;
 mod edges;
 mod helper;
@@ -755,8 +756,8 @@ fn the_block_map_lists_each_cached_block_in_the_arena_s_order_with_its_bytes() {
 
 /// The first core runs the program's first block, at `CODE`, to its `B .`, in which the deadline falls; the filler then
 /// fills the arena (`one_code.rs`), whose flush leaves the filler's last block at the arena's first byte after the stubs,
-/// where the first core's block was; the second core runs the same block. The map lists only the blocks compiled since
-/// the flush: the filler's, then the second core's.
+/// where the first core's block was; the second core, of another key, flushes it and runs the same block there. The map
+/// lists only the blocks compiled since the last flush: the second core's.
 #[test]
 fn the_block_map_after_a_flush_lists_only_the_blocks_compiled_since() {
     let program = [0x2001, 0x2102, 0x2203, B_SELF];
@@ -765,14 +766,17 @@ fn the_block_map_after_a_flush_lists_only_the_blocks_compiled_since() {
     assert_eq!(run(&mut translator, &mut first, 4), RunEnd::BudgetSpent);
     let before = blocks(&translator);
     crate::one_code::fill(&mut translator);
+    let filled = blocks(&translator);
+    let at = (filled.len(), filled[0].range.start);
+    assert_eq!(at, (1, before[0].range.start));
+    assert!(filled[0].pc >= crate::one_code::FILL, "{:#x}", filled[0].pc);
     let mut second = core(&program, &[]);
     assert_eq!(run(&mut translator, &mut second, 4), RunEnd::BudgetSpent);
     let after = blocks(&translator);
-    assert_eq!(stats(&translator).flushes, 1);
-    assert_eq!((before.len(), after.len()), (1, 2));
-    assert_eq!(after[0].range.start, before[0].range.start);
-    assert!(after[0].pc >= crate::one_code::FILL, "{:#x}", after[0].pc);
-    assert_eq!(after[1].pc, CODE);
+    let flushes = stats(&translator).flushes;
+    assert_eq!((flushes, before.len(), after.len()), (3, 1, 1));
+    let at = (after[0].range.start, after[0].pc);
+    assert_eq!(at, (before[0].range.start, CODE));
     for block in &after {
         assert_eq!(
             block.code,
