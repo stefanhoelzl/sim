@@ -28,3 +28,12 @@ the work (for example a set of distinct tuples, or a cheaper inner loop), with n
 - `Plan::masks` follows in this feature: what each non-field column shows is computed once per distinct input it
   depends on (the registers in their roles and the fields its rules read), not once per word; MLA's 38 416 words show 4
   distinct tuples of those columns. The inputs are shown by the code, and the regeneration proves no vector changes.
+- `Plan::masks` stays as it is (the human): at most about 12 % of a plan test, and an exact small key would depend on
+  what `fix` and `relative` read.
+- From the generator review (2026-12-04, data in the reviewer's target/review-gen): (a)+(b) the reach keeps, per pair,
+  the first standing word that shows it, filled in its own pass, and `standing_with` and `shows` start from it (one
+  search per pair instead of millions of words: the design's time -62 %); (d) `Rsp` allocates its buffer once
+  (rsp.rs:190-203 zeroes 4 KiB per read); (f) `add_named` in the enumeration's pass. Each keeps every vector
+  byte-identical, which the regeneration shows.
+- Backlog: the covering design cached by its counts (it helps one process only), QEMU's prelude to a breakpoint
+  (needs `./x vectors check`), and one helper for the four row searches (changes rows: with a regeneration).
