@@ -4,6 +4,7 @@ Concepts from the old deferred.md list (human 2026-10-30 docs-deferred-md), grou
 when the human moves it under a goal milestone.
 
 ## Topic: isa-and-machines
+- `B-vectors-tree` (hold: concept): the generator's rows as a pruned tree: fields in an order, each a function of the fields chosen before it, levels with their values, the covering design in the same walk; replaces the enumeration of every word ([design](../planned/vector-tree.md), the human, 2026-12-05).
 - `B-vectors-design-cache` (hold: concept): sim-vectors computes the covering design per plan, though it depends on the column counts alone (9 % of its lib tests); a cache by counts helps one process only, not nextest's process per test (fast-tests feature 10's generator review).
 - `B-vectors-qemu-prelude` (hold: concept): QEMU's prelude runs to a breakpoint (Z0 + c) instead of single steps, about 20 of 58 gdbstub round trips per case, inferred 30 % of `gen`'s wall time; needs `./x vectors check` for the reset quirk (STEP_POLLS) (fast-tests feature 10's generator review).
 - `B-vectors-one-row-search` (hold: concept): one helper for the four row searches of sim-vectors (`replace`, `again`, `triple_row`, `other`); their orders differ, so it changes rows: only with a regeneration and the mutant check (fast-tests feature 10's generator review).
