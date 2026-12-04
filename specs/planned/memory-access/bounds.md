@@ -1,6 +1,6 @@
 # Feature 11: the repeated bounds checks
 
-Status: agreed by the human (2026-12-04; [Decisions](#decisions)), after its design read
+Status: built, on memory-access; agreed by the human (2026-12-04; [Decisions](#decisions)), after its design read
 ([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It builds on feature 10's path
 ([chip-type.md](chip-type.md)). The code it cites is 64614ccf8's, memory-access's tip with features 1 to 10, the base
 of the numbers.
@@ -78,7 +78,7 @@ size ([Tests](#tests-that-decide-done), the window from the bottom).
 | Row 11's, existing: a window past 2^32 holds the last address and not address 0 (feature 10 wrote it; it passes before and after) | sim tests/unit/route.rs:269-307 | alone: `regions` with `wrapping_add` in place of `saturating_add`, so the window has no slot |
 | New, first: the window from the bottom, 0xFF00_0008 bytes at 0x00FF_FFFC, whose end lies past 2^32, refuses each width at 0, 4, and its base less 4, where address 0 wraps to offset 0xFF00_0004, inside its size; and holds the last address, at offset 0xFF00_0004 less the width. It passes on today's code (run) | route.rs | alone: the clamp dropped back to `size` |
 | Existing, the routes of every description at every window end, less and plus one access | route.rs:201-252, wide.rs:64-101 | C1's end summed in 32 bits (`offset.wrapping_add(width)`): 20 and more of route.rs and wide.rs |
-| Existing, the marks in each of `Wide`'s ten targets | wide.rs:164, :235; code.rs | `more_marks[index - ARMS + 1]`: wide's target 9, the two "in each target" tests, route.rs's `many`; every arm on `arm_marks[0]`: code.rs's four marks tests and wide.rs:235 |
+| Existing, the marks in each of `Wide`'s ten targets | wide.rs:164, :235; code.rs | `more_marks[index - ARMS + 1]`: wide's target 9, the two "in each target" tests, route.rs's `many`; every arm on `arm_marks[0]`: code.rs:114, whose two targets are marked at overlapping offsets (wide.rs's tests stay in one target, so they can't catch it) |
 
 - The oracle tests hold the stored cycles, the ISA vectors, and 5a's firmware at every slicing; the allocation tests
   pass unedited (an empty `Marks` allocates nothing).

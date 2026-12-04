@@ -546,10 +546,15 @@ struct Window {
 
 impl Window {
     /// The offset of the access of `width` at `addr` if the window holds every byte of it.
+    ///
+    /// One compare decides both ends. The end is compared with the bytes of the window an address reaches, its size
+    /// clamped to `2^32 - base`. An address below the base wraps to an offset of at least `2^32 - base`, past that
+    /// clamp, so it is refused, even where the window's size reaches past 2^32 and the wrapped offset lies inside it.
     fn offset(self, addr: u32, width: Width) -> Option<u32> {
-        let offset = addr.checked_sub(self.base)?;
+        let offset = addr.wrapping_sub(self.base);
+        let reach = u64::from(self.size).min((1 << 32) - u64::from(self.base));
         let end = u64::from(offset) + u64::from(width.bytes());
-        (end <= u64::from(self.size)).then_some(offset)
+        (end <= reach).then_some(offset)
     }
 
     /// The parts of 16 MB the window has a byte in, none if it is empty.
@@ -897,26 +902,48 @@ struct Routes {
     windows: Vec<Window>,
     /// Of `windows`, per 16 MB.
     slots: [Slot; 256],
-    /// Per target, by its index.
-    marks: Vec<Marks>,
+    /// Per target of an arm, by its index; no bits past the description.
+    arm_marks: [Marks; ARMS],
+    /// Per target past the arms, by its index less [`ARMS`].
+    more_marks: Vec<Marks>,
     code: CodeKey,
 }
 
 impl Routes {
     /// The routes of `windows`, with the marks `marks`, a fresh key.
     fn new(windows: Vec<Window>, marks: Vec<Marks>) -> Self {
+        let mut marks = marks.into_iter();
+        let arm_marks =
+            core::array::from_fn(|_| marks.next().unwrap_or_else(|| Marks::new(0, false)));
         Self {
             slots: Slot::table(&windows),
             windows,
-            marks,
+            arm_marks,
+            more_marks: marks.collect(),
             code: CodeKey::fresh(),
+        }
+    }
+
+    /// The marks of target `index`.
+    fn marks(&self, index: usize) -> &Marks {
+        match index.checked_sub(ARMS) {
+            None => &self.arm_marks[index],
+            Some(past) => &self.more_marks[past],
+        }
+    }
+
+    /// The marks of target `index`, to mark.
+    fn marks_mut(&mut self, index: usize) -> &mut Marks {
+        match index.checked_sub(ARMS) {
+            None => &mut self.arm_marks[index],
+            Some(past) => &mut self.more_marks[past],
         }
     }
 
     /// A change of the code: a fresh key, and every mark and flag cleared, since no translation is kept.
     fn code_changed(&mut self) {
         self.code = CodeKey::fresh();
-        for marks in &mut self.marks {
+        for marks in self.arm_marks.iter_mut().chain(&mut self.more_marks) {
             marks.clear();
         }
     }
@@ -1049,7 +1076,7 @@ impl<C: Chip> Soc<C> {
     /// As [`Soc::peek`]'s.
     pub fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault> {
         let (word, index, offset) = self.peeked(addr, width)?;
-        self.routes.marks[index].mark(offset, width);
+        self.routes.marks_mut(index).mark(offset, width);
         Ok(word)
     }
 
@@ -1058,7 +1085,7 @@ impl<C: Chip> Soc<C> {
     pub fn marked(&self, addr: u32) -> bool {
         self.routes
             .route(addr, Width::W8)
-            .is_some_and(|(index, offset)| self.routes.marks[index].get((offset / 2) as usize))
+            .is_some_and(|(index, offset)| self.routes.marks(index).get((offset / 2) as usize))
     }
 
     /// The content of `width` at `addr`, the target's index, and the offset in its window.
@@ -1282,7 +1309,7 @@ impl<C: Chip> Soc<C> {
         };
         let offset = window.offset(piece.addr, piece.width).ok_or(BusFault(()))?;
         let access = Access::new(offset, piece.width, at());
-        let marks = &self.routes.marks[index];
+        let marks = self.routes.marks(index);
         if marks.any && marks.covers(offset, piece.width) {
             self.write_marked(index, access, bits)
         } else {

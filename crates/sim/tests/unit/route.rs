@@ -304,3 +304,47 @@ fn a_window_past_the_top_holds_the_last_address_and_not_address_0() {
         );
     }
 }
+
+/// A window in the first 16 MB whose end lies past 2^32, so that region 0's slot names it too: the window from the
+/// bottom of feature 11 (specs/planned/memory-access/bounds.md).
+struct FromTheBottom;
+
+impl Chip for FromTheBottom {
+    type State = Seen;
+    const TARGETS: &'static [Target<Seen>] = &[target::<0>(0x00FF_FFFC, 0xFF00_0008)];
+}
+
+/// The window from the bottom refuses each access at 0, 4, and its base less 4, though address 0's offset modulo 2^32,
+/// `0xFF00_0004`, lies inside its size, and holds the last address, at the offset `0xFF00_0004` less the width.
+#[test]
+fn a_window_from_the_bottom_past_the_top_refuses_the_addresses_below_its_base() {
+    let mut soc = Soc::<FromTheBottom>::new(Seen::new());
+    for width in [Width::W8, Width::W16, Width::W32] {
+        for addr in [0, 4, 0x00FF_FFF8] {
+            let fault = |access| Fault {
+                kind: FaultKind::Bus,
+                addr,
+                access,
+            };
+            assert_eq!(
+                soc.read(Pieces::split(addr, width), AT),
+                Err(fault(AccessKind::Read)),
+                "{addr:#x}"
+            );
+            assert_eq!(
+                soc.write(Pieces::split(addr, width), 1, AT),
+                Err(fault(AccessKind::Write)),
+                "{addr:#x}"
+            );
+        }
+        let last = 0_u32.wrapping_sub(width.bytes());
+        assert_eq!(soc.read(Pieces::split(last, width), AT), Ok(0));
+        assert_eq!(soc.write(Pieces::split(last, width), 1, AT), Ok(()));
+        let seen = core::mem::take(soc.state_mut());
+        let offset = 0xFF00_0004 - width.bytes();
+        assert_eq!(
+            seen,
+            [(0, offset, width, None), (0, offset, width, Some(1))]
+        );
+    }
+}

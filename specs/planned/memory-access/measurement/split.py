@@ -35,26 +35,27 @@ RANGES = [
     ("alignment", "crates/sim-isa-armv8m/src/translate/mod.rs", 634, 636),  # Armv8m::align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 27, 32),  # align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 37, 42),  # its cold arms
-    ("alignment", "crates/sim/src/memory.rs", 747, 798),  # Pieces::split, refused, until, pieces
-    ("alignment", "crates/sim/src/memory.rs", 647, 674),  # Piece::new, widest, next
-    ("alignment", "crates/sim/src/memory.rs", 1083, 1097),  # Soc::read
-    ("alignment", "crates/sim/src/memory.rs", 1166, 1182),  # Soc::write
-    ("lookup", "crates/sim/src/memory.rs", 1109, 1158),  # Soc::read_piece, its arms
-    ("lookup", "crates/sim/src/memory.rs", 1189, 1243),  # Soc::write_piece, its arms
-    ("lookup", "crates/sim/src/memory.rs", 1249, 1267),  # read_rare, write_rare
-    ("lookup", "crates/sim/src/memory.rs", 966, 979),  # read_at
-    ("lookup", "crates/sim/src/memory.rs", 1272, 1291),  # write_at
-    ("lookup", "crates/sim/src/memory.rs", 926, 954),  # Routes::route, slot, index, bisect
-    ("lookup", "crates/sim/src/memory.rs", 957, 961),  # target, the pointer past the arms
-    ("lookup", "crates/sim/src/memory.rs", 547, 554),  # Window::offset
-    ("lookup", "crates/sim/src/memory.rs", 577, 629),  # Slot::region, is; At
+    ("alignment", "crates/sim/src/memory.rs", 752, 803),  # Pieces::split, refused, until, pieces
+    ("alignment", "crates/sim/src/memory.rs", 652, 679),  # Piece::new, widest, next
+    ("alignment", "crates/sim/src/memory.rs", 1110, 1124),  # Soc::read
+    ("alignment", "crates/sim/src/memory.rs", 1193, 1209),  # Soc::write
+    ("lookup", "crates/sim/src/memory.rs", 1136, 1185),  # Soc::read_piece, its arms
+    ("lookup", "crates/sim/src/memory.rs", 1216, 1270),  # Soc::write_piece, its arms
+    ("lookup", "crates/sim/src/memory.rs", 1276, 1294),  # read_rare, write_rare
+    ("lookup", "crates/sim/src/memory.rs", 993, 1006),  # read_at
+    ("lookup", "crates/sim/src/memory.rs", 1299, 1318),  # write_at
+    ("lookup", "crates/sim/src/memory.rs", 953, 981),  # Routes::route, slot, index, bisect
+    ("lookup", "crates/sim/src/memory.rs", 984, 988),  # target, the pointer past the arms
+    ("lookup", "crates/sim/src/memory.rs", 547, 559),  # Window::offset
+    ("lookup", "crates/sim/src/memory.rs", 582, 634),  # Slot::region, is; At
     ("target", "crates/sim/src/memory.rs", 326, 476),  # RAM's and flash's reads and writes, built into the arms
     ("code", "crates/sim-engine/src/native.rs", 414, 426),  # noting_change, the key compare of a split write
-    ("code", "crates/sim/src/memory.rs", 1286, 1286),  # the marks' test
-    ("code", "crates/sim/src/memory.rs", 1297, 1314),  # write_marked
+    ("code", "crates/sim/src/memory.rs", 927, 941),  # Routes::marks, marks_mut
+    ("code", "crates/sim/src/memory.rs", 1313, 1313),  # the marks' test
+    ("code", "crates/sim/src/memory.rs", 1324, 1341),  # write_marked
 ]
 # The calls of a target's function that aren't built in: read_at's, write_at's, and write_marked's.
-POINTER_CALL = ("crates/sim/src/memory.rs", (978, 1289, 1307))
+POINTER_CALL = ("crates/sim/src/memory.rs", (1005, 1316, 1334))
 HELPERS = ("sim_engine::native::read::<", "sim_engine::native::write::<")  # an instance per form of an access
 # A model's function of the peripheral API, which a call LTO left without a line reaches: a target's.
 MODEL = " as sim::memory::MemoryMapped>::"
