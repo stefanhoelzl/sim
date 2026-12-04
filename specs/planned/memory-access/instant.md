@@ -1,7 +1,7 @@
 # Feature 9: the instant of an access
 
-Status: agreed by the human (2026-12-03; [Decisions](#decisions)); its design read's findings are in
-([Changes after the design read](#changes-after-the-design-read)).
+Status: built, on memory-access; agreed by the human (2026-12-03; [Decisions](#decisions)); its design read's findings
+are in ([Changes after the design read](#changes-after-the-design-read)).
 Milestone: [memory-access](README.md). It builds on feature 8's helper ([slow-path.md](slow-path.md)). The code it cites
 is eeb8c3801's, memory-access on main 1aa3b4289, the base of the numbers.
 

@@ -206,13 +206,12 @@ them.
 - **Compile tests**, trybuild cases with their `.stderr`: sim-engine gets tests/compile/ and the dev-dependency: a core
   of another chip in `Translator::run`. sim's tests/compile/ gets `==` of two chips' `Soc`s and a state taken as another
   type, the claims that go below. The nextest filter `binary(compile)` takes both.
-- **The two tests of the [README](README.md)'s row 11**, through `Soc::read` and `::write` (sim tests/unit/route.rs): a
-  window based at 2 modulo 4, where a word's offset is 2 modulo 4; a window whose end lies past 2^32, whose accesses up
-  to the last address answer and where address 0 isn't held. Feature 11 keeps the bounds checks alone. **Unclear:** in
-  the first window, a word at an offset of 126 modulo 128 covers halfwords of two words of `Marks`' bits, and `covers`
-  tests only the first (`Marks::covers`' doc assumes an aligned offset): by reading, a store that changes only the
-  second halfword's translated code keeps the `CodeKey`. Step 1 runs that case; if it fails, the fix (two words in
-  `covers`, or every base a multiple of 4) goes to the lead.
+- **The test of the [README](README.md)'s row 11**, through `Soc::read` and `::write` (sim tests/unit/route.rs): a
+  window whose end lies past 2^32, whose accesses up to the last address answer and where address 0 isn't held. Feature
+  11 keeps the bounds checks alone. The study's other test, a window based at 2 modulo 4, is settled: such a window is
+  a description error since every window's base and size are multiples of 4, and a word at an offset of 126 modulo
+  128, over two words of `Marks`' bits, is tested in sim tests/unit/code.rs (the human, 2026-12-04; `even-ends` in
+  [helper.md](helper.md)).
 - **Mutations the author reports:** two arms swapped; an arm's index off by one; the marks' test left out of one way to
   a target; `write_rare` without the mask; the bisection's index taken as the slot.
 - **Step 3's acceptance:** an llvm-cov run of memory.rs with `Wide`'s tests alone, before sim's other tests are adapted
@@ -236,7 +235,7 @@ has 47 lines in 28 files:
 
 ## Steps
 Each compiles, passes `./x check`, and is measured on the four benchmarks; the lead squashes them.
-1. `Wide`'s tests, the one-window descriptions, and the two tests of row 11, on today's code.
+1. `Wide`'s tests, the one-window descriptions, and the test of row 11, on today's code.
 2. `Chip`, `Soc<C>`, `Code`, `Core<I, S>`, `Translator<I, C>` over `Engine<I>`, `CortexM<C>`, with every call site; the
    route stays the slot and the bisection, the call the constant's pointer. It is one step: a parameter half way isn't
    compilable without a second mechanism.
@@ -320,7 +319,7 @@ The lead accepted all 17 findings (2026-12-04); each rewrites the section it nam
   ([Tests](#tests-that-decide-done)).
 - Targets as estimates on feature 9's tip, and step 5 decided in parts ([Speed](#speed), [Steps](#steps));
   [At the rebased tip](#at-the-rebased-tip).
-- `tests/props/` among the oracle tests; the compile tests; row 11's tests in step 1; `Wide`'s place; the file list and
+- `tests/props/` among the oracle tests; the compile tests; row 11's test in step 1; `Wide`'s place; the file list and
   the unit value ([Tests](#tests-that-decide-done)).
 - `noting_change` and `Written`'s `#[must_use]`; `MyChip`'s derives; the arms' `#[expect]`
   ([Interfaces](#interfaces), [How it works](#how-it-works)).
