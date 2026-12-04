@@ -98,3 +98,9 @@ found only where a column or list names them.
   on the new set only (the human): every missed mutant is judged on its own, equivalent with a sentence, a gap closed
   by a rule, or a gap into the backlog. No comparison with the old set; the hand-made list's runs and the state
   comparison stay the evidence that nothing was lost.
+- The translator follows DDI0553 for PLDW with Rn 15 (the human: fixed in this milestone): its decode gives
+  `Unpredictable::Encoding`, which the Cortex-M33 model resolves as it does every encoding the TRM doesn't name
+  (crates/sim-model-cortex-m/src/unpredictable.rs:10-15, UNDEFINSTR after the condition); no new public item. A commit
+  of its own, before the regeneration; its rule test, translator tests, and the ISA vectors pass with it.
+- The mutation run goes in rounds of about an hour (shards of a tenth), each judged before the next, until the human
+  stops it (the human).
