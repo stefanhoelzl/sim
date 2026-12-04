@@ -1,0 +1,25 @@
+# Feature 10: a cheaper `Reach::add`
+
+Status: agreed by the human (2026-12-04): before feature 6 decides between cargo test and nextest. Milestone:
+[fast-tests](README.md).
+
+## Goal
+`Reach::add` (crates/sim-vectors/src/plan/standing.rs) records the pairs of levels one standing word shows, once per
+word of an encoding (up to 65 536). It is 78.6 % of the cycles of sim-vectors' library tests in one process under
+coverage (cycles:u, perf report), where 16 threads take 336 s of CPU against 40 s on one: the threads share the
+coverage counters of its tight double loop (LLVM's known contention; counter promotion helped little, 286 s). Done when
+a plan's reach costs a fraction of today's in the plain and the coverage build, every generated vector stays the same,
+and `./x gate` passes.
+
+## The change
+Many words show the same levels (a 4-bit register is one of few levels). The reach is built from each distinct tuple of
+levels once, not once per word; the author measures the distinct count first and chooses the simplest form that cuts
+the work (for example a set of distinct tuples, or a cheaper inner loop), with no draw and no output changed.
+
+## Tests that decide "done"
+- The regeneration of all vectors into an empty root, `--jobs 8`, compared with tests/vectors by `diff -r` of the
+  format A files: identical.
+- `Reach` keeps a unit test that a pair a word shows is reached and one no word shows isn't.
+- Measured before and after: the instructions of MLA's and SMLAL's plan tests (plain, `./x perf stat -e
+  instructions:u`), and sim-vectors' library tests in one process with 16 and 1 threads under coverage (CPU).
+- `./x gate`.
