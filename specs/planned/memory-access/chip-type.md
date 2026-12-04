@@ -163,8 +163,8 @@ step more than 2 short goes to the lead.
 
 Step 5 has no target: it is decided on numbers measured after feature 9, in its parts, the closure, the access made per
 target, and the cold paths. Feature 9 takes away most of what step 5 saves on the instant. The estimate of steps 2 to 5
-together on its tip is 40 / 45 / 47 / 24, so step 5 alone is +6 / +5 / +5 / -9. **Open, with the human:** whether step 5
-stays if, measured then, it loses on the registers what it saves elsewhere.
+together on its tip is 40 / 45 / 47 / 24, so step 5 alone is +6 / +5 / +5 / -9. Step 5 stays only if the limits of
+Decision 2 hold with it; otherwise it is dropped alone (the human, 2026-12-04).
 
 **The register benchmarks**, whose models could read the instant at every access (a variant that isn't merged), window
 against the same models on 643969e59:
@@ -298,8 +298,8 @@ The human's, 2026-12-04, each as the draft recommended:
    meaning are the same.
 2. **The register benchmarks' limit.** No register window above feature 9's with the same models, where
    every access reads the instant; and the merged models' windows at least 15 % below 643969e59. Measured: the worst of
-   each row is -8.5 % and -19.4 %. **Open, with the human:** the base of the second, 643969e59 or the rebased tip before
-   feature 9.
+   each row is -8.5 % and -19.4 %. The base of the second is the rebased tip
+   before feature 9, 36be0eef4 (the human, 2026-12-04), as the rule against the same code rebased.
 3. **How far the parameter reaches.** `Soc`, `Core` (through `S`), `Translator`, `CortexM`, and the
    helpers; `Translate`, reset, and the engine stay non-generic through `&dyn Code`. Why: coverage, compile time, and
    a call rate of one per translated halfword.
