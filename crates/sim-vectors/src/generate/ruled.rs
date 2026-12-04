@@ -8,17 +8,34 @@ static GO_ON: AtomicBool = AtomicBool::new(false);
 
 /// What a toy `a` and a toy `b` give, each raising an exception for every instruction or completing it.
 fn run(name: &str, raise: [Option<Exception>; 2]) -> Generated {
+    run_some(name, |_| true, raise)
+}
+
+/// [`run`] of the encodings `some` takes; the others have no word.
+fn run_some(name: &str, some: impl Fn(&str) -> bool, raise: [Option<Exception>; 2]) -> Generated {
     let config = Config {
         records: 1,
         stop: &GO_ON,
     };
     let [a, b] = raise;
-    let mut first = Toy::new("a", true);
+    let mut first = Toy::new("a");
     first.raises = a;
-    let mut second = Toy::new("b", false);
+    let mut second = Toy::new("b");
     second.raises = b;
     let class = Class::all().into_iter().find(|c| c.name() == name).unwrap();
-    generate(class, &config, &mut [first.boxed(), second.boxed()]).unwrap()
+    let encodings = class.encodings().into_iter().enumerate();
+    let rules: Vec<Option<Rule>> = encodings
+        .map(|(e, encoding)| {
+            let rule = *class.rule(e).unwrap();
+            Some(if some(encoding) {
+                rule
+            } else {
+                rule.u(|_| true)
+            })
+        })
+        .collect();
+    let mut oracles = Oracles::new(first, second);
+    generate_rules(class, &rules, &config, &mut oracles).unwrap()
 }
 
 /// The word's base register: 4 bits.
@@ -40,21 +57,24 @@ fn seen<T: Ord>(g: &Generated, of: impl Fn(&Vector) -> T) -> BTreeSet<T> {
     g.file.tests.iter().map(of).collect()
 }
 
-/// The tests of a store of each form: P, U, W, a 12-bit offset, a register, and unprivileged ones.
+/// The tests of a store of each form: P, U, W, a 12-bit offset, a register, and unprivileged ones; each wide encoding
+/// beside a narrow one, where there is one, whose base is no pc.
 mod a_store_with_a_pc_base {
     use super::{check_completed, check_ruled};
 
     sim_test_support::test_each!(check_ruled; [
-        str_immediate_is_ruled = "STR (immediate)",
-        strb_register_is_ruled = "STRB (register)",
-        strt_is_ruled = "STRT",
-        strht_is_ruled = "STRHT",
+        str_immediate_t3_is_ruled = ("STR (immediate)", ["T1", "T3"]),
+        str_immediate_t4_is_ruled = ("STR (immediate)", ["T2", "T4"]),
+        strb_register_is_ruled = ("STRB (register)", ["T1", "T2"]),
+        strt_is_ruled = ("STRT", ["T1", "T1"]),
+        strht_is_ruled = ("STRHT", ["T1", "T1"]),
     ]);
     sim_test_support::test_each!(check_completed; [
-        str_immediate_completed_is_listed = "STR (immediate)",
-        strb_register_completed_is_listed = "STRB (register)",
-        strt_completed_is_listed = "STRT",
-        strht_completed_is_listed = "STRHT",
+        str_immediate_t3_completed_is_listed = ("STR (immediate)", ["T1", "T3"]),
+        str_immediate_t4_completed_is_listed = ("STR (immediate)", ["T2", "T4"]),
+        strb_register_completed_is_listed = ("STRB (register)", ["T1", "T2"]),
+        strt_completed_is_listed = ("STRT", ["T1", "T1"]),
+        strht_completed_is_listed = ("STRHT", ["T1", "T1"]),
     ]);
 }
 
@@ -76,8 +96,9 @@ fn is_ruled(v: &Vector, exception: &Exception, rule: &str, other: &str) {
 /// "if Rn == '1111' then UNDEFINED" [DDI0553 rB.z §C2.4.224-236], a NOP where the condition fails [§C1.3.3 p.463
 /// RPCJZ]: the vectors of the oracles that disagree are those of the pc whose condition passes, each with its rule
 /// and the other outcome.
-fn check_ruled(name: &str) {
-    let g = run(name, [Some(Exception::UndefInstr), None]);
+fn check_ruled((name, encodings): (&str, [&str; 2])) {
+    let raise = [Some(Exception::UndefInstr), None];
+    let g = run_some(name, |e| encodings.contains(&e), raise);
     assert_ne!(g.file.tests.len(), 0, "{name}");
     assert_eq!(
         seen(&g, |v| (wide(v), base(v), passed(v))),
@@ -90,8 +111,8 @@ fn check_ruled(name: &str) {
     assert_eq!(g.unexpected, Vec::<String>::new());
 }
 
-fn check_completed(name: &str) {
-    let g = run(name, [None, None]);
+fn check_completed((name, encodings): (&str, [&str; 2])) {
+    let g = run_some(name, |e| encodings.contains(&e), [None, None]);
     assert_ne!(g.unexpected.len(), 0, "{name}");
     let reason = "not Exception(UndefInstr)";
     assert!(g.unexpected.iter().all(|l| l.ends_with(reason)), "{name}");
@@ -184,4 +205,75 @@ mod an_unaligned_multiple_access_is_ruled {
         stm = ("STM, STMIA, STMEA", &["T1", "T2"]),
         stmdb = ("STMDB, STMFD", &["T1"]),
     ]);
+}
+
+/// SMLAD's ruling sets Q: of a toy that doesn't set it and one that does (`xpsr` 1 << 27), or of two that don't, on the corner
+/// row's words alone: both products 2^30 in R1 and R2, the sum in R3's hands.
+fn smlad(xpsr: u32) -> Generated {
+    let config = Config {
+        records: 1,
+        stop: &GO_ON,
+    };
+    let mut second = Toy::new("b");
+    second.xpsr = xpsr;
+    let class = Class::find("smlad-smladx").unwrap();
+    let rule = class.rule(0).unwrap();
+    let only = rule.u(|f| [f.get('n'), f.get('m'), f.get('a'), f.get('d')] != [1, 2, 3, 0]);
+    let mut oracles = Oracles::new(Toy::new("a"), second);
+    generate_rules(class, &[Some(only)], &config, &mut oracles).unwrap()
+}
+
+/// The case is a vector with the Q of the sum, the other's outcome in it.
+#[test]
+fn smlads_q_is_the_rulings() {
+    let g = smlad(1 << 27);
+    let ruled: Vec<&Vector> = g.file.tests.iter().filter(|v| v.ruled.is_some()).collect();
+    let by = |name: &str| -> BTreeSet<&str> {
+        let of = |v: &&&Vector| v.ruled.as_ref().unwrap().others.contains_key(name);
+        ruled.iter().filter(of).map(|v| v.name.as_str()).collect()
+    };
+    assert!(!by("a").is_empty() && !by("b").is_empty());
+    for v in &ruled {
+        let q = matches!(&v.outcome, Outcome::Final(end) if end.xpsr >> 27 & 1 == 1);
+        assert_eq!(q, by("a").contains(v.name.as_str()), "{}", v.name);
+    }
+    // Two that don't set it: the cases whose sum doesn't fit are listed, the others are vectors.
+    let agreeing = smlad(0);
+    assert!(agreeing.file.tests.iter().all(|v| v.ruled.is_none()));
+    let kept: BTreeSet<&str> = agreeing
+        .file
+        .tests
+        .iter()
+        .map(|v| v.name.as_str())
+        .collect();
+    assert!(kept.is_disjoint(&by("a")) && kept.is_superset(&by("b")));
+    assert!(agreeing.unexpected[0].contains("SInt(R[a])"));
+}
+
+/// YIELD's ruling: of a toy that only moves the pc on and one that changes R0, the first's outcome is the vector's.
+#[test]
+fn yields_end_is_the_rulings() {
+    let config = Config {
+        records: 1,
+        stop: &GO_ON,
+    };
+    let mut other = Toy::new("b");
+    other.r0 = Some(0xDEAD);
+    let class = Class::find("yield").unwrap();
+    let g = generate(class, &config, &mut Oracles::new(Toy::new("a"), other)).unwrap();
+    // The toy keeps ITSTATE: outside a block the ruling takes its end.
+    let outside = |v: &&Vector| v.initial.xpsr & 0x0600_FC00 == 0;
+    assert!(g.file.tests.iter().filter(outside).count() > 0);
+    assert_eq!(
+        g.file.tests.iter().filter(outside).count(),
+        g.file.tests.len()
+    );
+    for v in &g.file.tests {
+        assert!(
+            v.ruled.as_ref().unwrap().others.contains_key("b"),
+            "{}",
+            v.name
+        );
+        assert!(matches!(&v.outcome, Outcome::Final(end) if end.regs[0] == v.initial.regs[0]));
+    }
 }

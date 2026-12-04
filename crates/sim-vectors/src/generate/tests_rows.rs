@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::format::Final;
-use crate::rules::{Ruling, rule};
+use crate::oracle::Oracle;
+use crate::plan::values::PCS;
+use crate::rules::{Ruling, Sets, rule};
 use crate::toy::Toy;
 
 static GO_ON: AtomicBool = AtomicBool::new(false);
@@ -19,8 +21,8 @@ fn class(slug: &str) -> Class {
     Class::find(slug).unwrap()
 }
 
-fn agreeing() -> Vec<Box<dyn Oracle>> {
-    vec![Toy::new("a", true).boxed(), Toy::new("b", false).boxed()]
+fn agreeing() -> Oracles {
+    Oracles::new(Toy::new("a"), Toy::new("b"))
 }
 
 /// The vectors of `g` by their encoding and name, as their lines.
@@ -85,8 +87,8 @@ fn a_vectors_name_is_its_rows() {
     let names: Vec<&str> = g.file.tests.iter().map(|v| v.name.as_str()).collect();
     assert!(names.contains(&"000"), "{names:?}");
     assert!(names.iter().any(|n| n.starts_with('e')));
-    assert!(names.contains(&"it-run-last"));
-    assert!(names.contains(&"it-skip-inner"));
+    assert!(names.contains(&"it-run-1"));
+    assert!(names.contains(&"it-skip-4"));
     let unique: std::collections::BTreeSet<(&str, &str)> = g
         .file
         .tests
@@ -99,24 +101,17 @@ fn a_vectors_name_is_its_rows() {
 /// Toys that disagree on every case: a row tries once and stops, its disagreements recorded twice per encoding.
 #[test]
 fn a_row_stops_at_its_first_disagreement() {
-    let mut b = Toy::new("b", false);
+    let mut b = Toy::new("b");
     b.r0 = Some(0xDEAD);
-    let g = generate(
-        class("clz"),
-        &config(),
-        &mut [Toy::new("a", true).boxed(), b.boxed()],
-    )
-    .unwrap();
+    let g = generate(class("clz"), &config(), &mut Oracles::new(Toy::new("a"), b)).unwrap();
     assert_eq!(g.file.tests.len(), 0);
-    // A rejected case (a random register in the data window outside the memory windows) tries again.
-    assert!(g.rejected > 0);
-    assert_eq!(g.attempts, g.rows + g.again + g.rejected);
-    assert_eq!(g.counts.values().sum::<usize>(), g.attempts - g.rejected);
+    assert_eq!(g.attempts, g.rows + g.again);
+    assert_eq!(g.counts.values().sum::<usize>(), g.attempts);
     assert_eq!(g.disagreements.len(), 2);
     assert_eq!(g.disagreements[0].id, "clz-T1-1");
     assert_eq!(g.disagreements[1].id, "clz-T1-2");
     assert_ne!(g.left.len(), 0);
-    // Each lost pair's row stopped at its first disagreement (after a rejected case, at most).
+    // Each lost pair's row stopped at its first disagreement .
     assert!(
         g.left.iter().all(|l| l.contains(": 1 oracles disagree")),
         "{:?}",
@@ -124,29 +119,85 @@ fn a_row_stops_at_its_first_disagreement() {
     );
 }
 
-/// Toys that read outside the windows: a row tries 8 times, then is left with its reason.
+/// Toys that read outside the windows: a row tries its case, for whose reason there is no other, and is left with it.
 #[test]
-fn a_row_dropped_for_another_reason_tries_again() {
-    let mut a = Toy::new("a", true);
+fn a_row_dropped_without_an_alternative_is_left() {
+    let mut a = Toy::new("a");
     a.read_at = Some(0x2000_0000);
-    let g = generate(
-        class("cps"),
-        &config(),
-        &mut [a.boxed(), Toy::new("b", false).boxed()],
-    )
-    .unwrap();
+    let g = generate(class("cps"), &config(), &mut Oracles::new(a, Toy::new("b"))).unwrap();
     assert_eq!(g.file.tests.len(), 0);
-    assert_eq!(g.attempts, (g.rows + g.again) * ATTEMPTS as usize);
+    assert_eq!(g.attempts, g.rows + g.again);
     assert!(g.again > 0);
     assert_ne!(g.left.len(), 0);
-    // Every case of a lost pair's row dropped: its 8 attempts counted.
-    assert!(
-        g.left
+    let dropped = |l: &String| l.ends_with(": 1 outside the windows");
+    assert!(g.left.iter().all(dropped), "{:?}", g.left);
+}
+
+/// A load of the pc from an address that isn't a multiple of 4 tries its alternative, once, and is left where that is
+/// dropped too.
+#[test]
+fn a_row_dropped_for_an_unaligned_pc_tries_its_alternative() {
+    let mut a = Toy::new("a");
+    a.read_at = Some(layout::DATA + 0x8002);
+    let class = class("ldr-literal");
+    let g = generate(class, &config(), &mut Oracles::new(a, Toy::new("b"))).unwrap();
+    // Each such row's two cases dropped, every other row's one a vector.
+    assert!(g.rejected > 0 && g.rejected.is_multiple_of(2));
+    assert_eq!(g.attempts, g.rows + g.again + g.rejected / 2);
+    assert_eq!(g.file.tests.len(), g.attempts - g.rejected);
+    assert_ne!(g.left.len(), 0);
+    let once = |l: &String| l.ends_with(": 2 unaligned pc load");
+    assert!(g.left.iter().all(once), "{:?}", g.left);
+}
+
+/// An alternative whose address is a multiple of 4 is a vector, under its row's name; the pairs of its row are shown.
+#[test]
+fn an_alternative_that_is_aligned_is_a_vector() {
+    let mut a = Toy::new("a");
+    a.unmasked = true;
+    let class = class("ldr-register");
+    let mut rules: Vec<Option<Rule>> = (0..2).map(|e| class.rule(e).copied()).collect();
+    rules[0] = rules[0].map(|r| r.u(|_| true));
+    // LDR PC, [Rn, R0] alone, the index 0 of two levels.
+    rules[1] = rules[1].map(|r| {
+        r.u(|f| f.get('t') != 15 || f.get('n') > 12 || f.get('m') != 0 || f.get('n') == 0)
+    });
+    let g = generate_rules(
+        class,
+        &rules,
+        &config(),
+        &mut Oracles::new(a, Toy::new("b")),
+    )
+    .unwrap();
+    let plan = Plan::new(class, 1, rules[1].as_ref().unwrap());
+    let others = plan.others();
+    let design = plan.design();
+    let (mut first, mut second) = (0, 0);
+    for row in design.rows.iter().chain(&others) {
+        let of = |attempt| plan.case(row, attempt).unwrap().case;
+        let base = |case: &Case| {
+            let n = (case.insn.word() >> 16 & 15) as usize;
+            case.state.regs[n] % 4
+        };
+        let aligned = [base(&of(0)), base(&of(1))];
+        let found = g
+            .file
+            .tests
             .iter()
-            .all(|l| l.ends_with(": 8 outside the windows")),
-        "{:?}",
-        g.left
-    );
+            .find(|v| v.name == row.name && v.encoding == "T2");
+        match aligned {
+            [0, _] => {
+                assert_eq!(found.unwrap().initial.regs, of(0).state.regs);
+                first += 1;
+            }
+            [_, 0] => {
+                assert_eq!(found.unwrap().initial.regs, of(1).state.regs);
+                second += 1;
+            }
+            _ => assert!(found.is_none()),
+        }
+    }
+    assert!(first > 0 && second > 0, "{first} {second}");
 }
 
 /// An outcome other than the one a ruling sets stops a row too.
@@ -154,18 +205,18 @@ fn a_row_dropped_for_another_reason_tries_again() {
 fn a_row_stops_at_an_unexpected_outcome() {
     let g = generate(class("strt"), &config(), &mut agreeing()).unwrap();
     assert_ne!(g.unexpected.len(), 0);
-    assert!(g.attempts < g.rows * ATTEMPTS as usize);
+    assert_eq!(g.attempts, g.rows + g.again);
 }
 
 /// Toys that disagree on some cases: every pair is shown by a vector or left with a reason, counted.
 #[test]
 fn the_pairs_are_shown_or_left() {
-    let mut quirky = Toy::new("b", false);
+    let mut quirky = Toy::new("b");
     quirky.quirk = true;
     let g = generate(
         class("udiv"),
         &config(),
-        &mut [Toy::new("a", true).boxed(), quirky.boxed()],
+        &mut Oracles::new(Toy::new("a"), quirky),
     )
     .unwrap();
     assert!(g.pairs.shown < g.pairs.of, "{:?}", g.pairs);
@@ -190,53 +241,69 @@ fn the_pairs_are_shown_or_left() {
     assert_eq!(never + g.left.len(), g.pairs.left, "{:?}", g.never);
 }
 
-/// The triples of an operation: those claimed, shown by the vectors' rows, and left, counted per class.
-#[test]
-fn the_triples_are_counted() {
-    let class = class("mov-movs-register-shifted-register");
-    let g = generate(class, &config(), &mut agreeing()).unwrap();
-    let wanted: usize = (0..class.encodings().len())
-        .map(|e| Plan::new(class, e, class.rule(e).unwrap()).wanted().len())
-        .sum();
-    assert_eq!(g.triples.of, wanted);
-    assert!(g.triples.shown > 0);
-    assert_eq!(g.triples.shown + g.triples.left, g.triples.of);
-    let mut b = Toy::new("b", false);
-    b.r0 = Some(0xDEAD);
-    let lost = generate(
-        class,
-        &config(),
-        &mut [Toy::new("a", true).boxed(), b.boxed()],
-    )
-    .unwrap();
-    assert_eq!((lost.triples.shown, lost.triples.left), (0, wanted));
+mod the_triples_are_counted {
+    use super::check_triples;
+
+    sim_test_support::test_each!(check_triples; [t1 = 0, t2 = 1]; [agreeing = true, disagreeing = false]);
 }
 
-/// 64 words of each width, one in eight last in an IT block of AL, the others outside one.
+/// The triples of an operation: those claimed, shown by the vectors' rows, and left, counted, of one encoding.
+fn check_triples(e: usize, agree: bool) {
+    let class = class("mov-movs-register-shifted-register");
+    let rules: Vec<Option<Rule>> = (0..2)
+        .map(|k| {
+            let rule = *class.rule(k).unwrap();
+            Some(if k == e { rule } else { rule.u(|_| true) })
+        })
+        .collect();
+    let wanted: usize = (0..2)
+        .map(|k| {
+            Plan::new(class, k, rules[k].as_ref().unwrap())
+                .wanted()
+                .len()
+        })
+        .sum();
+    let mut second = Toy::new("b");
+    second.r0 = (!agree).then_some(0xDEAD);
+    let mut oracles = Oracles::new(Toy::new("a"), second);
+    let g = generate_rules(class, &rules, &config(), &mut oracles).unwrap();
+    assert_eq!(g.triples.of, wanted);
+    assert_eq!(g.triples.shown + g.triples.left, g.triples.of);
+    assert_eq!(g.triples.shown > 0, agree);
+}
+
+/// The words of each width, one in eight last in an IT block of AL, the others outside one.
 #[test]
 fn the_undefined_words_stand_outside_it_blocks_or_under_al() {
     let raise = |name| {
-        let mut t = Toy::new(name, name == "a");
+        let mut t = Toy::new(name);
         t.raises = Some(Exception::UndefInstr);
-        t.boxed()
+        t
     };
-    let g = generate(Class::Undefined, &config(), &mut [raise("a"), raise("b")]).unwrap();
-    assert_eq!((g.file.tests.len(), g.rows, g.attempts), (128, 128, 128));
+    let g = generate(
+        Class::Undefined,
+        &config(),
+        &mut Oracles::new(raise("a"), raise("b")),
+    )
+    .unwrap();
+    let counts = [false, true].map(|wide| undefined(wide).len());
+    let words: usize = counts.iter().sum();
+    assert_eq!(
+        (g.file.tests.len(), g.rows, g.attempts),
+        (words, words, words)
+    );
     let al = g.file.tests.iter().filter(|v| undefined_state(v)).count();
-    assert_eq!(al, 16);
+    assert_eq!(al, counts[0] / 8 + counts[1] / 8);
     let pcs: BTreeSet<u32> = g.file.tests.iter().map(|v| v.initial.regs[15]).collect();
     let basepri: BTreeSet<u32> = g.file.tests.iter().map(|v| v.initial.basepri).collect();
-    assert!(
-        pcs.len() > 120 && pcs.last().unwrap() - pcs.first().unwrap() > 0x1_0000,
-        "{pcs:x?}"
-    );
+    assert_eq!(pcs, PCS.into(), "{pcs:x?}");
     assert!(basepri.len() > 8, "{basepri:?}");
     assert_eq!(g.file.tests[0].name, "00");
 }
 
 /// A ruling of every word: an UNDEFINED the first toy raises and the second doesn't.
 const ALWAYS: Ruling = Ruling {
-    exception: &Exception::UndefInstr,
+    sets: Sets::Raises(&Exception::UndefInstr),
     reason: "every word",
     when: |_, _| true,
 };
@@ -245,40 +312,35 @@ const ALWAYS: Ruling = Ruling {
 #[test]
 fn an_oracle_failure_surfaces_from_the_undefined_words_and_the_records() {
     for at in 1..=3 {
-        let mut a = Toy::new("a", true);
+        let mut a = Toy::new("a");
         a.raises = Some(Exception::UndefInstr);
         a.fail_at = at;
-        let mut b = Toy::new("b", false);
+        let mut b = Toy::new("b");
         b.raises = Some(Exception::UndefInstr);
-        let err = generate(Class::Undefined, &config(), &mut [a.boxed(), b.boxed()]).unwrap_err();
+        let err = generate(Class::Undefined, &config(), &mut Oracles::new(a, b)).unwrap_err();
         assert_eq!(err, OracleError::Engine("injected".into()), "{at}");
     }
     let class = class("udiv");
     let mut ruled = *class.rule(0).unwrap();
     ruled.rulings = &[ALWAYS];
-    let mut a = Toy::new("a", true);
+    let mut a = Toy::new("a");
     a.raises = Some(Exception::UndefInstr);
     let g = generate_rules(
         class,
         &[Some(ruled)],
         &config(),
-        &mut [a.boxed(), Toy::new("b", false).boxed()],
+        &mut Oracles::new(a, Toy::new("b")),
     )
     .unwrap();
     assert!(g.file.tests[0].ruled.is_some());
     assert_eq!(g.disagreements.len(), 2);
     for at in 2..=6 {
-        let mut a = Toy::new("a", true);
+        let mut a = Toy::new("a");
         a.raises = Some(Exception::UndefInstr);
-        let mut b = Toy::new("b", false);
+        let mut b = Toy::new("b");
         b.fail_at = at;
-        let err = generate_rules(
-            class,
-            &[Some(ruled)],
-            &config(),
-            &mut [a.boxed(), b.boxed()],
-        )
-        .unwrap_err();
+        let err =
+            generate_rules(class, &[Some(ruled)], &config(), &mut Oracles::new(a, b)).unwrap_err();
         assert_eq!(err, OracleError::Engine("injected".into()), "{at}");
     }
 }
@@ -315,7 +377,7 @@ fn a_case_that_leaves_sp_unaligned_is_dropped() {
     let g = generate(
         class("cps"),
         &config(),
-        &mut [Toy::new("a", true).boxed(), Box::new(OddSp)],
+        &mut Oracles::new(Toy::new("a"), OddSp),
     )
     .unwrap();
     assert_eq!(g.file.tests.len(), 0);

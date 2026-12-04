@@ -45,30 +45,9 @@ impl Rng {
 /// The FNV-1a hash of `text`, which mixes a class's name into the seed.
 #[must_use]
 pub fn hash(text: &str) -> u64 {
-    Fnv::new().add(text).finish()
-}
-
-/// [`hash`] in parts: the hash of a text continued by the next part, without building the whole text.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Fnv(u64);
-
-impl Fnv {
-    /// The hash of no text.
-    pub(crate) const fn new() -> Self {
-        Self(0xCBF2_9CE4_8422_2325)
-    }
-
-    /// The hash continued by the bytes of `text`.
-    pub(crate) fn add(self, text: &str) -> Self {
-        Self(text.bytes().fold(self.0, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
-        }))
-    }
-
-    /// The hash.
-    pub(crate) const fn finish(self) -> u64 {
-        self.0
-    }
+    text.bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
+    })
 }
 
 #[cfg(test)]

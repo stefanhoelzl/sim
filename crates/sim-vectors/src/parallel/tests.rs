@@ -3,7 +3,7 @@ use std::sync::{Arc, Barrier};
 
 use super::*;
 use crate::format::{Insn, Outcome, State};
-use crate::oracle::Access;
+use crate::oracle::{Access, Oracle, TracingOracle};
 use crate::toy::Toy;
 
 /// The class `slug`.
@@ -37,8 +37,10 @@ impl Oracle for Counted {
         }
         self.toy.step(initial, insn)
     }
+}
 
-    fn accesses(&self) -> Option<&[Access]> {
+impl TracingOracle for Counted {
+    fn accesses(&self) -> &[Access] {
         self.toy.accesses()
     }
 }
@@ -62,22 +64,20 @@ struct Toys {
 }
 
 impl Toys {
-    fn make(&self) -> Vec<Box<dyn Oracle>> {
+    fn make(&self) -> Oracles {
         self.made.fetch_add(1, Ordering::SeqCst);
-        ["a", "b"]
-            .map(|name| {
-                self.living.fetch_add(1, Ordering::SeqCst);
-                let mut toy = Toy::new(name, name == "a");
-                toy.fail_at = if name == "a" { self.fail_at } else { 0 };
-                let counted: Box<dyn Oracle> = Box::new(Counted {
-                    toy,
-                    living: Arc::clone(&self.living),
-                    meet: self.meet.clone().filter(|_| name == "a"),
-                    fails_on: self.fails_on,
-                });
-                counted
-            })
-            .into()
+        let counted = |name| {
+            self.living.fetch_add(1, Ordering::SeqCst);
+            let mut toy = Toy::new(name);
+            toy.fail_at = if name == "a" { self.fail_at } else { 0 };
+            Counted {
+                toy,
+                living: Arc::clone(&self.living),
+                meet: self.meet.clone().filter(|_| name == "a"),
+                fails_on: self.fails_on,
+            }
+        };
+        Oracles::new(counted("a"), counted("b"))
     }
 
     /// The run of `classes` on `n` threads, each with toys of its own; the classes' texts, or the error.
@@ -104,28 +104,28 @@ impl Toys {
     }
 }
 
-const CLASSES: [&str; 7] = [
-    "sdiv",
-    "adr",
-    "clrex",
-    "nop",
-    "mul",
-    "undefined",
-    "cmp-register",
-];
+const CLASSES: [&str; 7] = ["uxtb", "adr", "clrex", "nop", "rev", "cps", "tst-immediate"];
 
-#[test]
-fn several_threads_give_what_one_gives_in_the_classes_order() {
-    let one = Toys::default().run(&CLASSES, 1).unwrap();
-    assert_eq!(one.len(), CLASSES.len());
-    assert!(one[0].contains("\"SDIV\"") && one[1].contains("\"ADR\""));
-    for n in [2, 4, 20] {
-        assert_eq!(
-            Toys::default().run(&CLASSES, n).unwrap(),
-            one,
-            "{n} threads"
-        );
+mod several_threads_give_what_one_gives_in_the_classes_order {
+    use super::{CLASSES, give_what_one_gives};
+
+    sim_test_support::test_each!(give_what_one_gives; [
+        a_few_threads = (&CLASSES, 2),
+        fewer_threads_than_classes = (&CLASSES, 4),
+        more_threads_than_classes = (&CLASSES, 20),
+        undefined_words = (&["sdiv", "undefined"], 2),
+        compares_and_products = (&["cmp-register", "mul"], 2),
+    ]);
+}
+
+fn give_what_one_gives((classes, n): (&[&str], usize)) {
+    let one = Toys::default().run(classes, 1).unwrap();
+    assert_eq!(one.len(), classes.len());
+    for (text, slug) in one.iter().zip(classes) {
+        let name = class(slug).name();
+        assert!(text.contains(&format!("class: \"{name}\"")), "{name}");
     }
+    assert_eq!(Toys::default().run(classes, n).unwrap(), one, "{n} threads");
 }
 
 #[test]
@@ -177,13 +177,13 @@ fn after_a_failure_no_class_is_begun() {
             fail_at,
             ..Toys::default()
         };
-        toys.run(&["clrex", "adr", "nop"], 1)
+        toys.run(&["clrex", "nop", "sev"], 1)
     };
     let failed = (1..).step_by(17).map_while(|at| steps(at).err());
     let mut named: Vec<String> = failed.collect();
     named.dedup();
     let error = |slug| format!("{slug}: oracle engine: injected");
-    assert_eq!(named, ["clrex", "adr", "nop"].map(error));
+    assert_eq!(named, ["clrex", "nop", "sev"].map(error));
 }
 
 #[test]

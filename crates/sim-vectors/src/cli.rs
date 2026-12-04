@@ -14,21 +14,21 @@ use crate::cases::Class;
 use crate::conformance::failures;
 use crate::format::{Disagreement, VectorFile};
 use crate::generate::{Config, Count, Generated};
-use crate::oracle::{Oracle, OracleError};
+use crate::oracle::{OracleError, Oracles};
 use crate::parallel::generate_all;
 
-/// What makes the oracles to compare, for a thread that asks; the first must trace its accesses.
-pub type Oracles<'a> = dyn FnMut() -> Result<Vec<Box<dyn Oracle>>, OracleError> + Send + 'a;
+/// What makes the oracles to compare, for a thread that asks.
+pub type MakeOracles<'a> = dyn FnMut() -> Result<Oracles, OracleError> + Send + 'a;
 
 /// The usage.
-pub const USAGE: &str = "usage: sim-vectors gen --class <slug|a,b|all> [--root DIR] [--out FILE] [--records N] [--jobs N]
+pub const USAGE: &str = "usage: sim-vectors gen --class <slug|a,b|all> [--root DIR] [--known DIR] [--out FILE] [--records N] [--jobs N]
        sim-vectors check [--root DIR]
        sim-vectors list
        sim-vectors conformance";
 
 /// Runs the command `args` with the oracles of `oracles`, writing to `out`; the exit code: 0 done, 1 a stored vector
 /// the oracles no longer give or a conformance case one gets wrong, 2 a usage or host error.
-pub fn run(args: &[String], oracles: &mut Oracles<'_>, out: &mut dyn Write) -> i32 {
+pub fn run(args: &[String], oracles: &mut MakeOracles<'_>, out: &mut dyn Write) -> i32 {
     match dispatch(args, oracles, out) {
         Ok(code) => code,
         Err(message) => {
@@ -44,6 +44,7 @@ pub fn run(args: &[String], oracles: &mut Oracles<'_>, out: &mut dyn Write) -> i
 struct Opts {
     class: Option<String>,
     root: PathBuf,
+    known: Option<PathBuf>,
     out: Option<PathBuf>,
     records: usize,
     jobs: NonZeroUsize,
@@ -55,6 +56,7 @@ impl Opts {
         let mut o = Self {
             class: None,
             root: PathBuf::from("tests/vectors"),
+            known: None,
             out: None,
             records: 2,
             jobs: default_jobs(std::env::var("CARGO_BUILD_JOBS").ok().as_deref()),
@@ -65,6 +67,7 @@ impl Opts {
             match flag.as_str() {
                 "--class" => o.class = Some(value.clone()),
                 "--root" => o.root = PathBuf::from(value),
+                "--known" => o.known = Some(PathBuf::from(value)),
                 "--out" => o.out = Some(PathBuf::from(value)),
                 "--records" => o.records = number(flag, value)?,
                 "--jobs" => o.jobs = number(flag, value)?,
@@ -94,7 +97,7 @@ where
 
 fn dispatch(
     args: &[String],
-    oracles: &mut Oracles<'_>,
+    oracles: &mut MakeOracles<'_>,
     out: &mut dyn Write,
 ) -> Result<i32, String> {
     let (cmd, rest) = args.split_first().ok_or(USAGE)?;
@@ -145,7 +148,7 @@ fn classes(spec: &str) -> Result<Vec<Class>, String> {
         .collect()
 }
 
-fn gen_cmd(opts: &Opts, oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Result<i32, String> {
+fn gen_cmd(opts: &Opts, oracles: &mut MakeOracles<'_>, out: &mut dyn Write) -> Result<i32, String> {
     let selected = classes(opts.class.as_deref().ok_or("gen needs --class")?)?;
     if opts.out.is_some() && selected.len() != 1 {
         return Err("--out needs exactly one class".into());
@@ -207,7 +210,7 @@ fn write_class(
         .to_text()
         .map_err(message)
         .and_then(|text| write_file(&files.vectors, &text))?;
-    let recorded = record(&opts.root, &files.queue, &g.disagreements)?;
+    let recorded = record(opts, &files.queue, &g.disagreements)?;
     let total: usize = g.counts.values().sum();
     let by: Vec<String> = g.counts.iter().map(|(k, v)| format!("{k}:{v}")).collect();
     let slug = &files.slug;
@@ -232,19 +235,26 @@ fn write_class(
 }
 
 /// Writes each new disagreement to `<root>/disagreements/<id>.json` and lists the new ones in the capture queue file
-/// `queue`, one new file per run, none without a new record; the number of new records.
-fn record(root: &Path, queue: &Path, list: &[Disagreement]) -> Result<usize, String> {
+/// `queue`, one new file per run, none without a new record; the number of new records. Its number is the first that no
+/// other record of its class and encoding has, in the root or in `--known`, the root its files move to.
+fn record(opts: &Opts, queue: &Path, list: &[Disagreement]) -> Result<usize, String> {
+    let root = &opts.root;
+    let roots: Vec<&Path> = std::iter::once(root)
+        .chain(&opts.known)
+        .map(PathBuf::as_path)
+        .collect();
     let mut lines = String::new();
     let mut new = 0;
+    let mut written = Vec::new();
     for d in list {
-        let rel = format!("disagreements/{}.json", d.id);
-        let path = root.join(&rel);
-        if path.exists() {
+        let Some(d) = unrecorded(&roots, d, &written)? else {
             continue;
-        }
+        };
+        written.push(d.id.clone());
+        let rel = format!("disagreements/{}.json", d.id);
         d.to_json()
             .map_err(message)
-            .and_then(|text| write_file(&path, &format!("{text}\n")))?;
+            .and_then(|text| write_file(&root.join(&rel), &format!("{text}\n")))?;
         let names: Vec<&str> = d.outcomes.keys().map(String::as_str).collect();
         let entry = serde_json::json!({
             "id": d.id, "class": d.class, "encoding": d.encoding, "insn": d.insn.to_string(), "file": rel,
@@ -260,6 +270,43 @@ fn record(root: &Path, queue: &Path, list: &[Disagreement]) -> Result<usize, Str
     Ok(new)
 }
 
+/// `d` under the first number no record of `roots` has; `None` where a record is it, but one of this run's, `written`. A
+/// record that can't be read is no free number.
+fn unrecorded(
+    roots: &[&Path],
+    d: &Disagreement,
+    written: &[String],
+) -> Result<Option<Disagreement>, String> {
+    let mut d = d.clone();
+    let stem =
+        d.id.trim_end_matches(|c: char| c.is_ascii_digit())
+            .to_owned();
+    let mut number = 1;
+    loop {
+        d.id = format!("{stem}{number}");
+        let recorded = roots.iter().map(|root| recorded(root, &d.id));
+        let recorded: Vec<String> = recorded.collect::<Result<Vec<_>, _>>()?.concat();
+        if recorded.is_empty() {
+            return Ok(Some(d));
+        }
+        let same = |text: String| recorded.iter().any(|r| r.trim_end() == text);
+        if !written.contains(&d.id) && d.to_json().is_ok_and(same) {
+            return Ok(None);
+        }
+        number += 1;
+    }
+}
+
+/// The text of the record `id` of `root`, none where there is no such file.
+fn recorded(root: &Path, id: &str) -> Result<Vec<String>, String> {
+    let path = root.join(format!("disagreements/{id}.json"));
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(vec![text]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
 /// Writes `text` to `path`, its directory created.
 fn write_file(path: &Path, text: &str) -> Result<(), String> {
     let dir = path.parent().unwrap_or(Path::new(""));
@@ -269,11 +316,11 @@ fn write_file(path: &Path, text: &str) -> Result<(), String> {
 }
 
 /// Runs the conformance cases on every oracle and prints each one it gets wrong.
-fn conformance(oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Result<i32, String> {
+fn conformance(oracles: &mut MakeOracles<'_>, out: &mut dyn Write) -> Result<i32, String> {
     let mut wrong = 0;
-    for mut oracle in oracles().map_err(message)? {
+    for oracle in oracles().map_err(message)?.iter_mut() {
         let name = oracle.name();
-        for failure in failures(oracle.as_mut()) {
+        for failure in failures(oracle) {
             wrong += 1;
             say(out, &format!("FAIL conformance [{name}]: {failure}"))?;
         }
@@ -295,7 +342,7 @@ fn vector_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn check(opts: &Opts, oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Result<i32, String> {
+fn check(opts: &Opts, oracles: &mut MakeOracles<'_>, out: &mut dyn Write) -> Result<i32, String> {
     let files = vector_files(&opts.root.join("thumb"))?;
     let mut oracles = oracles().map_err(message)?;
     let (mut total, mut failed) = (0, 0);
@@ -336,10 +383,10 @@ fn check(opts: &Opts, oracles: &mut Oracles<'_>, out: &mut dyn Write) -> Result<
 fn check_file(
     slug: &str,
     file: &VectorFile,
-    oracles: &mut [Box<dyn Oracle>],
+    oracles: &mut Oracles,
     out: &mut dyn Write,
 ) -> Result<usize, String> {
-    let mut failed = vec![0; oracles.len()];
+    let mut failed = vec![0; oracles.names().len()];
     for v in &file.tests {
         for (o, failed) in oracles.iter_mut().zip(&mut failed) {
             let name = o.name();

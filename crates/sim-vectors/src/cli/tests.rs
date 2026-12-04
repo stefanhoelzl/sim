@@ -1,5 +1,6 @@
 use super::*;
 use crate::format::Exception;
+use crate::oracle::{Access, Oracle, TracingOracle};
 use crate::toy::Toy;
 
 /// A new, empty directory under target/ for the test `name`.
@@ -12,7 +13,7 @@ fn scratch(name: &str) -> PathBuf {
     d
 }
 
-fn cli(args: &str, oracles: &mut Oracles<'_>) -> (i32, String) {
+fn cli(args: &str, oracles: &mut MakeOracles<'_>) -> (i32, String) {
     let args: Vec<String> = args.split_whitespace().map(String::from).collect();
     let mut out = Vec::new();
     let code = run(&args, oracles, &mut out);
@@ -23,11 +24,8 @@ fn cli(args: &str, oracles: &mut Oracles<'_>) -> (i32, String) {
     clippy::unnecessary_wraps,
     reason = "an `Oracles` factory, which may fail"
 )]
-fn agree() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
-    Ok(vec![
-        Toy::new("a", true).boxed(),
-        Toy::new("b", false).boxed(),
-    ])
+fn agree() -> Result<Oracles, OracleError> {
+    Ok(Oracles::new(Toy::new("a"), Toy::new("b")))
 }
 
 /// The toys disagree where R1 is odd and N set.
@@ -35,10 +33,10 @@ fn agree() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
     clippy::unnecessary_wraps,
     reason = "an `Oracles` factory, which may fail"
 )]
-fn disagree() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
-    let mut quirky = Toy::new("b", false);
+fn disagree() -> Result<Oracles, OracleError> {
+    let mut quirky = Toy::new("b");
     quirky.quirk = true;
-    Ok(vec![Toy::new("a", true).boxed(), quirky.boxed()])
+    Ok(Oracles::new(Toy::new("a"), quirky))
 }
 
 #[test]
@@ -47,9 +45,9 @@ fn check_reports_the_first_vector_an_oracle_no_longer_gives() {
     let r = root.display();
     assert_eq!(cli(&format!("gen --class adr --root {r}"), &mut agree).0, 0);
     let mut drifted = || {
-        let mut b = Toy::new("b", false);
+        let mut b = Toy::new("b");
         b.r0 = Some(0xDEAD);
-        Ok(vec![Toy::new("a", true).boxed(), b.boxed()])
+        Ok(Oracles::new(Toy::new("a"), b))
     };
     let (code, out) = cli(&format!("check --root {r}"), &mut drifted);
     assert_eq!(code, 1, "{out}");
@@ -94,16 +92,13 @@ fn disagreements_are_recorded_once_and_queued_for_a_capture() {
 }
 
 /// Toys that raise `a` and `b` for every instruction, `a` tracing.
-fn raising(
-    a: Exception,
-    b: Exception,
-) -> impl FnMut() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
+fn raising(a: Exception, b: Exception) -> impl FnMut() -> Result<Oracles, OracleError> {
     move || {
-        let mut first = Toy::new("a", true);
+        let mut first = Toy::new("a");
         first.raises = Some(a.clone());
-        let mut second = Toy::new("b", false);
+        let mut second = Toy::new("b");
         second.raises = Some(b.clone());
-        Ok(vec![first.boxed(), second.boxed()])
+        Ok(Oracles::new(first, second))
     }
 }
 
@@ -168,6 +163,12 @@ impl Oracle for Conforming {
     }
 }
 
+impl TracingOracle for Conforming {
+    fn accesses(&self) -> &[Access] {
+        &[]
+    }
+}
+
 /// Every oracle's cases, the failures named with their oracle: none is OK, one fails, oracles that don't start and a
 /// failed write are host errors.
 #[test]
@@ -175,9 +176,8 @@ fn conformance_runs_the_cases_on_every_oracle() {
     let cases = crate::conformance::cases().len();
     let oracles = |wrong| {
         move || {
-            let conforming =
-                |wrong| -> Box<dyn Oracle> { Box::new(Conforming { wrong, steps: 0 }) };
-            Ok(vec![conforming(cases), conforming(wrong)])
+            let conforming = |wrong| Conforming { wrong, steps: 0 };
+            Ok(Oracles::new(conforming(cases), conforming(wrong)))
         }
     };
     let (code, out) = cli("conformance", &mut oracles(cases));
@@ -260,11 +260,11 @@ fn usage_and_host_errors_exit_2() {
 }
 
 /// Toys whose first oracle fails at its step `at`.
-fn failing_at(at: usize) -> impl FnMut() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
+fn failing_at(at: usize) -> impl FnMut() -> Result<Oracles, OracleError> {
     move || {
-        let mut a = Toy::new("a", true);
+        let mut a = Toy::new("a");
         a.fail_at = at;
-        Ok(vec![a.boxed(), Toy::new("b", false).boxed()])
+        Ok(Oracles::new(a, Toy::new("b")))
     }
 }
 
@@ -349,7 +349,7 @@ impl Write for Failing {
 /// end.
 fn with_failed_writes(
     args: &dyn Fn(usize) -> String,
-    oracles: &mut Oracles<'_>,
+    oracles: &mut MakeOracles<'_>,
     last: usize,
 ) -> Vec<i32> {
     (1..=last)
@@ -373,9 +373,9 @@ fn a_failed_write_of_the_output_is_a_host_error() {
         "{\"format\":2,\"class\":\"x\",\"isa\":\"x\",\"seed\":1,\"oracles\":[],\"tests\":[\n]}\n";
     std::fs::write(root.join("thumb/old.txt"), old).unwrap();
     let mut drifted = || {
-        let mut b = Toy::new("b", false);
+        let mut b = Toy::new("b");
         b.r0 = Some(0xDEAD);
-        Ok(vec![Toy::new("a", true).boxed(), b.boxed()])
+        Ok(Oracles::new(Toy::new("a"), b))
     };
     // adr.json's FAIL line and its line, old.json's skip, and the verdict.
     let check = |_| format!("check --root {r}");
@@ -475,12 +475,12 @@ fn the_threads_are_jobs_else_cargos_else_one() {
 }
 
 /// Toys that raise `a` and `b` for every instruction, or complete it.
-fn ruled_toys(a: Option<Exception>, b: Option<Exception>) -> Vec<Box<dyn Oracle>> {
-    let mut first = Toy::new("a", true);
+fn ruled_toys(a: Option<Exception>, b: Option<Exception>) -> Oracles {
+    let mut first = Toy::new("a");
     first.raises = a;
-    let mut second = Toy::new("b", false);
+    let mut second = Toy::new("b");
     second.raises = b;
-    vec![first.boxed(), second.boxed()]
+    Oracles::new(first, second)
 }
 
 #[test]

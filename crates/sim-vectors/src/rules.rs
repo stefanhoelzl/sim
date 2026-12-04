@@ -2,7 +2,7 @@
 //! Mainline PE with the DSP extension and without the Security Extension and the FPU: the encoding's fields and the
 //! value classes of each, when an instance is UNPREDICTABLE (anywhere, or anywhere in an IT block), when it writes the
 //! pc (in an IT block only as its last instruction), when it is an instruction of another extension the oracles
-//! implement, the roles of its registers, which the drawn state gives them, and the outcome DDI0553 gives every case of
+//! implement, the roles of its registers, which the plan's case gives them, and the outcome DDI0553 gives every case of
 //! the encoding or those of a condition (BKPT's, a store with the pc as its base, an unaligned access). They don't come from the translator's
 //! `effects()` and `case()`: a test compares the two. One case depends on the data, which the generator finds in the
 //! access trace instead: a load of the pc from an address that isn't a multiple of 4.
@@ -15,7 +15,8 @@ mod table;
 
 pub(crate) use table::RULES;
 
-use crate::format::{Exception, State};
+use crate::format::{Exception, Final, Outcome, State};
+use crate::plan::values::{GENERAL, Listed, RELATIVE};
 
 /// The field values of one instruction word of a pattern.
 #[derive(Clone, Copy, Debug)]
@@ -129,7 +130,7 @@ impl Bits {
     }
 }
 
-/// What a field holds, which gives its value classes: the levels of its column in an encoding's plan.
+/// What a field holds, which gives the levels of its column in an encoding's plan ([`crate::plan::values::levels`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     /// A register: each of its values, a level of its own.
@@ -137,24 +138,25 @@ pub(crate) enum Kind {
     /// A branch's condition: each of 0 to 13, 14 and 15 being other encodings (IT's `firstcond` takes 0 to 14, as
     /// values of its own).
     Cond,
-    /// A shift type with its amount in the field named: LSL #0, LSL, LSR #32, LSR, ASR #32, ASR, RRX, ROR.
+    /// A shift type with its amount in the field named: each type with four amounts, 0 among them (LSL #0, LSR #32, ASR #32,
+    /// RRX).
     Shift(char),
-    /// The amount of a [`Kind::Shift`], drawn with it.
+    /// The amount of a [`Kind::Shift`], whose level has it.
     Amount,
     /// A modified immediate `i:imm3:imm8`: a byte, the three replicated forms, a rotated byte.
     ModImm,
-    /// An immediate: 0, all ones, another; one bit: 0, 1.
+    /// An immediate: 0, all ones, its lowest and highest bit, and patterns that tell its bits apart; one bit: 0, 1.
     Imm,
-    /// A register list: one register, all of them, another set.
+    /// A register list: all registers, the lowest, the highest, and patterns and their complements.
     List,
     /// Each of these values.
     Values(&'static [u32]),
-    /// An IT mask: a block of 1, 2, 3, or 4 instructions.
+    /// An IT mask: each, of a block of 1, 2, 3, or 4 instructions.
     Mask,
 }
 
 impl Kind {
-    /// The kind of the field `letter` of `width` bits, given the rule's own `kinds`: a register letter, the
+    /// The kind of the field `letter` of `width` bits, given the rule's own `kinds`: a register letter (`k` CLZ's copy of Rm), the
     /// condition `c`, the amount of a shift, else an immediate.
     pub(crate) fn of(letter: char, kinds: &[(char, Kind)]) -> Self {
         if let Some(&(_, kind)) = kinds.iter().find(|(c, _)| *c == letter) {
@@ -164,25 +166,15 @@ impl Kind {
             return Self::Amount;
         }
         match letter {
-            'd' | 'n' | 'm' | 't' | 'T' | 'a' | 'l' | 'h' | 's' => Self::Reg,
+            'd' | 'n' | 'm' | 'k' | 't' | 'T' | 'a' | 'l' | 'h' | 's' => Self::Reg,
             'c' => Self::Cond,
             _ => Self::Imm,
         }
     }
 
-    /// The number of classes of a field of this kind `width` bits wide.
+    /// The number of levels of a field of this kind `width` bits wide.
     pub(crate) fn classes(self, width: usize) -> usize {
-        match self {
-            Self::Reg => 1 << width,
-            Self::Amount => 1,
-            Self::Cond => 14,
-            Self::Shift(_) => 8,
-            Self::ModImm => 5,
-            Self::Imm if width == 1 => 2,
-            Self::Imm | Self::List => 3,
-            Self::Values(values) => values.len(),
-            Self::Mask => 4,
-        }
+        crate::plan::values::levels(self, width).len()
     }
 }
 
@@ -193,12 +185,12 @@ pub(crate) const SHIFT: &[(char, Kind)] = &[('y', Kind::Shift('i'))];
 /// A register list `r`.
 pub(crate) const LIST: &[(char, Kind)] = &[('r', Kind::List)];
 
-/// How the drawn state treats the exclusive monitor.
+/// The exclusive monitor of an encoding's cases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Monitor {
     /// Open Access.
     Open,
-    /// Set for the store-exclusive's own address and size (usually), or open: the oracles tag the monitor with both,
+    /// Set for the store-exclusive's own address and size, or open: the oracles tag the monitor with both,
     /// the M33 with neither (`FAILED_APPROACHES.md:199`).
     Store {
         /// The size in bytes.
@@ -206,31 +198,28 @@ pub(crate) enum Monitor {
         /// The field of the offset in words, if any.
         imm: Option<char>,
     },
-    /// Set anywhere in the data window, or open: CLREX and the load-exclusives.
+    /// Open, or set at one of two addresses of the data window with each size: CLREX and the load-exclusives.
     Anywhere,
 }
 
-/// The roles of an encoding's register fields in the drawn state.
+/// The roles of an encoding's register fields.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Roles {
     /// A base address: into the data window (SP stays in the stack window, the pc in the code window).
     pub(crate) base: Option<char>,
     /// A small index or offset.
     pub(crate) index: Option<char>,
-    /// A branch target: into the code window, usually with the Thumb bit.
+    /// A branch target: into the code window, with each value of its low two bits.
     pub(crate) target: Option<char>,
     /// A value written to SP: a multiple of 4 (Unicorn keeps SP\[1:0\], which the M33 and QEMU 11 ignore).
     pub(crate) aligned: Option<char>,
     /// The monitor.
     pub(crate) monitor: Monitor,
-    /// UNPREDICTABLE unless the instruction's address is a multiple of 4 (LDRD (literal)): the pc is drawn so.
+    /// UNPREDICTABLE unless the instruction's address is a multiple of 4 (LDRD (literal)): the pc is one.
     pub(crate) pc_aligned: fn(Fields) -> bool,
-    /// Changes the drawn registers after the other roles: a value whose bits the oracles keep and this ISA hasn't.
-    pub(crate) fix: fn(Fields, &mut [u32; 16]),
+    /// Changes the registers after the other roles: a value whose bits the oracles keep and this ISA hasn't.
+    pub(crate) fix: Option<fn(Fields, &mut [u32; 16])>,
 }
-
-/// No change of the drawn registers.
-pub(crate) const fn unchanged(_: Fields, _: &mut [u32; 16]) {}
 
 /// No role: every register an operand.
 pub(crate) const PLAIN: Roles = Roles {
@@ -240,8 +229,42 @@ pub(crate) const PLAIN: Roles = Roles {
     aligned: None,
     monitor: Monitor::Open,
     pc_aligned: never,
-    fix: unchanged,
+    fix: None,
 };
+
+/// Four values of the first operand relative to the word's immediate.
+pub(crate) type Relative = fn(Fields) -> [u32; RELATIVE];
+
+/// A corner: three operands with a value each, which only together show a fault; a row of its own has it.
+pub(crate) type Corner = [(char, u32); 3];
+
+/// State an encoding reads besides its registers, the memory, and the flags: a column of its plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reads {
+    /// CONTROL.SPSEL, which chooses the SP a register field or an implicit base names [DDI0553 rB.z §B3.4].
+    Spsel,
+    /// GE [§C2.4.178: SEL].
+    Ge,
+    /// BASEPRI [§C2.4.126: `BASEPRI_MAX`].
+    Basepri,
+    /// The pc: a branch's, a literal's, or an operand's.
+    Pc,
+    /// PRIMASK and FAULTMASK [§C2.4.43, §C2.4.125, §C2.4.126].
+    Masks,
+    /// N, Z, C, V, Q, and GE [§C2.4.125].
+    Apsr,
+}
+
+/// What a ruling sets.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Sets {
+    /// The exception, as raised, before escalation.
+    Raises(&'static Exception),
+    /// The instruction completes with Q as this says.
+    Q(fn(Fields, &State) -> bool),
+    /// The instruction completes: the pc moves on, ITSTATE advances, and nothing else changes.
+    Completes,
+}
 
 /// The outcome DDI0553 gives the cases of an encoding that `when` names: where the oracles disagree on one and one of
 /// them gives it, the generator stores it and records the others' outcomes as the disagreement. A case the oracles
@@ -249,13 +272,58 @@ pub(crate) const PLAIN: Roles = Roles {
 /// (`cases::undefined_outcome`), which has no rule.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ruling {
-    /// The exception, as raised, before escalation.
-    pub(crate) exception: &'static Exception,
+    /// The outcome.
+    pub(crate) sets: Sets,
     /// Why, with DDI0553's section.
     pub(crate) reason: &'static str,
     /// The cases: a word the rules let stand, and its state. An instruction its condition skips raises nothing
     /// [DDI0553 rB.z §C1.3.3 p.463 RPCJZ], so it's none of them, but BKPT, which no condition skips [§C2.4.25 p.579].
     pub(crate) when: fn(Fields, &State) -> bool,
+}
+
+impl Ruling {
+    /// The exception it sets, if it sets one.
+    pub(crate) const fn exception(&self) -> Option<&'static Exception> {
+        match self.sets {
+            Sets::Raises(exception) => Some(exception),
+            Sets::Q(_) | Sets::Completes => None,
+        }
+    }
+
+    /// Whether `outcome` is the one it sets the case of `f` from `state`.
+    pub(crate) fn gives(&self, f: Fields, state: &State, outcome: &Outcome) -> bool {
+        match (self.sets, outcome) {
+            (Sets::Raises(exception), Outcome::Exception(raised)) => raised == exception,
+            (Sets::Q(q), Outcome::Final(end)) => q(f, state) == (end.xpsr >> 27 & 1 == 1),
+            (Sets::Completes, Outcome::Final(end)) => **end == moved_on(f, state),
+            _ => false,
+        }
+    }
+}
+
+/// The end of an instruction of the word of `f` that from `state` only moves the pc on, and ITSTATE in a block [DDI0553 rB.z
+/// §E2.1.268 p.2034, `ITAdvance()`].
+fn moved_on(f: Fields, state: &State) -> Final {
+    let mut regs = state.regs;
+    // A first halfword of 32 bits is 0b11101 and above in its top five bits, and no halfword is that.
+    regs[15] += if f.word >> 16 == 0 { 2 } else { 4 };
+    let it = state.xpsr >> 25 & 3 | (state.xpsr >> 10 & 0x3F) << 2;
+    let next = if it.trailing_zeros() >= 3 {
+        0
+    } else {
+        it & 0xE0 | it << 1 & 0x1F
+    };
+    Final {
+        regs,
+        xpsr: state.xpsr & !0x0600_FC00 | (next & 3) << 25 | (next >> 2) << 10,
+        msp: state.msp,
+        psp: state.psp,
+        primask: state.primask,
+        faultmask: state.faultmask,
+        basepri: state.basepri,
+        control: state.control,
+        writes: Vec::new(),
+    }
 }
 
 /// A field of an encoding: its letter, its kind, and its bits.
@@ -288,6 +356,14 @@ pub(crate) struct Rule {
     pub(crate) roles: Roles,
     /// The register fields it reads as values besides n, m, a, and s ([`Rule::operands`]).
     pub(crate) reads: &'static str,
+    /// The irregular values of those registers, of a list.
+    pub(crate) values: &'static [Listed],
+    /// The values of its first operand that depend on its immediate.
+    pub(crate) relative: Option<Relative>,
+    /// The corners of its operands.
+    pub(crate) corners: &'static [Corner],
+    /// The state it reads but SPSEL and the pc of a register field, which the words name.
+    pub(crate) state: &'static [Reads],
     /// The outcomes DDI0553 gives its cases, or those of a condition: the first whose case it is.
     pub(crate) rulings: &'static [Ruling],
 }
@@ -310,6 +386,10 @@ pub(crate) const fn r(
         foreign: never,
         roles: PLAIN,
         reads: "",
+        values: GENERAL,
+        relative: None,
+        corners: &[],
+        state: &[],
         rulings: &[],
     }
 }
@@ -356,6 +436,29 @@ impl Rule {
         Self { rulings, ..self }
     }
 
+    /// The rule, its operands' irregular values those of `values`.
+    pub(crate) const fn values(self, values: &'static [Listed]) -> Self {
+        Self { values, ..self }
+    }
+
+    /// The rule, its first operand's values also those of `relative`.
+    pub(crate) const fn relative(self, relative: Relative) -> Self {
+        Self {
+            relative: Some(relative),
+            ..self
+        }
+    }
+
+    /// The rule, with a row for each of `corners`.
+    pub(crate) const fn corners(self, corners: &'static [Corner]) -> Self {
+        Self { corners, ..self }
+    }
+
+    /// The rule, reading `state`.
+    pub(crate) const fn state(self, state: &'static [Reads]) -> Self {
+        Self { state, ..self }
+    }
+
     /// The rule, reading the register fields `letters` as values too.
     pub(crate) const fn reads(self, letters: &'static str) -> Self {
         Self {
@@ -372,7 +475,9 @@ impl Rule {
 
     /// Whether a ruling of it sets `exception`.
     pub(crate) fn rules(&self, exception: &Exception) -> bool {
-        self.rulings.iter().any(|r| r.exception == exception)
+        self.rulings
+            .iter()
+            .any(|r| r.exception() == Some(exception))
     }
 
     /// The register fields whose values it reads, in their order: n, m, a, s, and those of [`Rule::reads`], of 3 or 4

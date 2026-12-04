@@ -23,7 +23,7 @@
 mod uc;
 
 use sim_vectors::format::{Block, Exception, Final, Insn, Outcome, State, XPSR_T, changed_runs};
-use sim_vectors::oracle::{Access, Oracle, OracleError, Prelude, layout};
+use sim_vectors::oracle::{Access, Oracle, OracleError, Oracles, Prelude, TracingOracle, layout};
 use sim_vectors::qemu::{Qemu, QemuConfig};
 
 /// What the oracle needs of the emulator: a port, so the tests inject the engine's failures.
@@ -265,30 +265,27 @@ impl Oracle for Unicorn {
             writes: changed_runs(&initial.mem, &after),
         })))
     }
+}
 
-    fn accesses(&self) -> Option<&[Access]> {
-        Some(self.engine.accesses())
+impl TracingOracle for Unicorn {
+    fn accesses(&self) -> &[Access] {
+        self.engine.accesses()
     }
 }
 
-/// The oracles of the generator: Unicorn first, since it traces the accesses, then QEMU (`qemu-system-arm` on PATH).
+/// The oracles of the generator: Unicorn, which traces the accesses, and QEMU (`qemu-system-arm` on PATH).
 ///
 /// # Errors
 /// Either can't start.
-pub fn oracles() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
+pub fn oracles() -> Result<Oracles, OracleError> {
     both(|| Qemu::spawn(&QemuConfig::default()))
 }
 
-/// Unicorn, then the oracle that `start` starts.
+/// Unicorn and the oracle that `start` starts.
 fn both<O: Oracle + 'static>(
     start: impl FnOnce() -> Result<O, OracleError>,
-) -> Result<Vec<Box<dyn Oracle>>, OracleError> {
-    Unicorn::new().and_then(|unicorn| {
-        start().map(|second| {
-            let both: Vec<Box<dyn Oracle>> = vec![Box::new(unicorn), Box::new(second)];
-            both
-        })
-    })
+) -> Result<Oracles, OracleError> {
+    Unicorn::new().and_then(|unicorn| start().map(|second| Oracles::new(unicorn, second)))
 }
 
 #[cfg(test)]

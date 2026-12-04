@@ -1,7 +1,7 @@
 //! What the rules let stand, known before any oracle runs: the word of each fields' levels that stands, and which
 //! levels of two columns some standing word can show together.
 
-use super::{Shown, next};
+use super::next;
 use crate::format::Insn;
 
 /// The word of each fields' levels that stands, by the levels as a number whose last field is the lowest digit.
@@ -67,65 +67,96 @@ impl Standing {
     }
 }
 
-/// The [`Shown`] of each column some standing word has, alone and with each other column's.
+/// The levels of a column that a word shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Levels {
+    /// The one of a field, of any number.
+    One(usize),
+    /// A set of the levels below 32, a bit each.
+    Set(u32),
+}
+
+impl Levels {
+    /// The levels.
+    pub(super) fn iter(self) -> impl Iterator<Item = usize> {
+        let (first, mut left) = match self {
+            Self::One(level) => (level, 1),
+            Self::Set(set) => (0, set),
+        };
+        std::iter::from_fn(move || {
+            let place = (left != 0).then_some(first + left.trailing_zeros() as usize);
+            left &= left.wrapping_sub(1);
+            place
+        })
+    }
+
+    /// The word of 32 levels its levels are in, and their bits there.
+    const fn word(self) -> (usize, u32) {
+        match self {
+            Self::One(level) => (level / 32, 1 << (level % 32)),
+            Self::Set(set) => (0, set),
+        }
+    }
+}
+
+/// The levels of two columns some standing word shows together.
 #[derive(Debug, Default)]
 pub(super) struct Reach {
-    /// The codes of each column: a field's levels, a value's sets of edges kept, the memory's one; none of a column every
-    /// word shows.
-    sizes: Vec<usize>,
-    /// Per column, its codes some word has.
-    singles: Vec<Vec<bool>>,
-    /// Per two columns, the first before the second, their codes some word has together.
-    pairs: Vec<Vec<bool>>,
+    /// The number of columns.
+    columns: usize,
+    /// The field columns, the first.
+    fields: usize,
+    /// The levels of a column, the most of any, and the words of 32 they take.
+    levels: usize,
+    words: usize,
+    /// What the last word showed of the other columns, which many words in a row share.
+    last: Vec<Levels>,
+    /// Per two columns, the first not after the second, and level of the first: the second's levels, a bit each.
+    pairs: Vec<u32>,
 }
 
 impl Reach {
-    /// None yet, of columns with `sizes` codes.
-    pub(super) fn new(sizes: Vec<usize>) -> Self {
-        let n = sizes.len();
-        let singles = sizes.iter().map(|&s| vec![false; s]).collect();
-        let pairs = (0..n * n)
-            .map(|k| vec![false; sizes[k / n] * sizes[k % n]])
-            .collect();
+    /// None yet, of columns with `counts` levels, the first `fields` of them fields; a column that isn't has at most 32.
+    pub(super) fn new(counts: &[usize], fields: usize) -> Self {
+        let levels = counts.iter().copied().max().unwrap_or(0);
+        let words = levels.div_ceil(32);
         Self {
-            sizes,
-            singles,
-            pairs,
+            columns: counts.len(),
+            fields,
+            levels,
+            words,
+            last: Vec::new(),
+            pairs: vec![0; counts.len() * counts.len() * levels * words],
         }
     }
 
-    /// The code of `s`.
-    const fn code(s: Shown) -> usize {
-        match s {
-            Shown::Level(l) => l,
-            Shown::Any => 0,
-            Shown::Kept(kept) => kept,
-        }
+    /// The place of the columns `a` and `b` and the level `x` of `a`.
+    const fn at(&self, a: usize, b: usize, x: usize) -> usize {
+        ((a * self.columns + b) * self.levels + x) * self.words
     }
 
-    /// Adds what one word shows: its columns' [`Shown`], in their order.
-    pub(super) fn add(&mut self, shown: &[(usize, Shown)]) {
-        let n = self.sizes.len();
-        for (i, &(a, s)) in shown.iter().enumerate() {
-            self.singles[a][Self::code(s)] = true;
-            for &(b, t) in &shown[i + 1..] {
-                self.pairs[a * n + b][Self::code(s) * self.sizes[b] + Self::code(t)] = true;
+    /// Adds what one word shows: its columns' levels.
+    pub(super) fn add(&mut self, shown: &[Levels]) {
+        let others = &shown[self.fields..];
+        let firsts = if self.last == others {
+            self.fields
+        } else {
+            self.last = others.to_vec();
+            shown.len()
+        };
+        for (a, &levels) in shown[..firsts].iter().enumerate() {
+            for (b, &other) in shown.iter().enumerate().skip(a) {
+                let (word, bits) = other.word();
+                let (start, step) = (self.at(a, b, 0) + word, self.words);
+                levels
+                    .iter()
+                    .for_each(|x| self.pairs[start + x * step] |= bits);
             }
         }
     }
 
-    /// Whether some word shows the column `c` as `s`.
-    pub(super) fn single(&self, c: usize, s: Shown) -> bool {
-        self.singles[c].get(Self::code(s)).copied().unwrap_or(false)
-    }
-
-    /// Whether some word shows the column `a` as `s` and the later column `b` as `t`.
-    pub(super) fn pair(&self, a: usize, s: Shown, b: usize, t: Shown) -> bool {
-        let columns = self.sizes.len();
-        let at = Self::code(s) * self.sizes[b] + Self::code(t);
-        self.pairs[a * columns + b]
-            .get(at)
-            .copied()
-            .unwrap_or(false)
+    /// Whether some word shows the level `x` of the column `a` with the level `y` of the column `b`, not before it.
+    pub(super) fn pair(&self, a: usize, x: usize, b: usize, y: usize) -> bool {
+        self.pairs[self.at(a, b, x) + y / 32] >> (y % 32) & 1 == 1
     }
 }

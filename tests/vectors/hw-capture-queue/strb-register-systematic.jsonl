@@ -1,0 +1,2 @@
+{"class":"STRB (register)","encoding":"T2","file":"disagreements/strb-register-T2-3.json","id":"strb-register-T2-3","insn":"f80f e03c","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"STRB (register)","encoding":"T2","file":"disagreements/strb-register-T2-4.json","id":"strb-register-T2-4","insn":"f80f c03a","reason":"oracles disagree: qemu vs unicorn"}

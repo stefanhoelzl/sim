@@ -2,19 +2,21 @@
 //! length and every other register as it was, unless the script says otherwise.
 
 use crate::format::{Exception, Final, Insn, Outcome, State, changed_runs};
-use crate::oracle::{Access, Oracle, OracleError, layout};
+use crate::oracle::{Access, Oracle, OracleError, TracingOracle, layout};
 
 /// The toy.
 #[derive(Debug, Default)]
 pub(crate) struct Toy {
     /// Its name.
     pub(crate) name: &'static str,
-    /// Whether it traces: a read of a word at the first register in the data window, or at `read_at`.
-    pub(crate) traces: bool,
-    /// The address it reads instead, if any.
+    /// The address it reads instead of the word at the first register in the data window, if any.
     pub(crate) read_at: Option<u32>,
+    /// Whether it reads at that register's value itself, not at its word.
+    pub(crate) unmasked: bool,
     /// Raises `Other("quirk")` where R1 is odd and N set: a disagreement with a toy without it.
     pub(crate) quirk: bool,
+    /// Sets these bits of the xPSR.
+    pub(crate) xpsr: u32,
     /// Raises this exception for every instruction.
     pub(crate) raises: Option<Exception>,
     /// The number of the step that fails, 0 for none.
@@ -26,25 +28,19 @@ pub(crate) struct Toy {
 }
 
 impl Toy {
-    /// A toy named `name` that traces or not.
-    pub(crate) fn new(name: &'static str, traces: bool) -> Self {
+    /// A toy named `name`.
+    pub(crate) fn new(name: &'static str) -> Self {
         Self {
             name,
-            traces,
             ..Self::default()
         }
-    }
-
-    /// It, boxed.
-    pub(crate) fn boxed(self) -> Box<dyn Oracle> {
-        Box::new(self)
     }
 
     fn read(&self, initial: &State) -> Option<Access> {
         let data = layout::DATA..layout::DATA + layout::DATA_SIZE;
         let addr = self.read_at.or_else(|| {
             let base = initial.regs[..13].iter().find(|r| data.contains(r))?;
-            Some(base & !3)
+            Some(if self.unmasked { *base } else { base & !3 })
         })?;
         Some(Access {
             addr,
@@ -78,7 +74,7 @@ impl Oracle for Toy {
         }
         Ok(Outcome::Final(Box::new(Final {
             regs,
-            xpsr: initial.xpsr,
+            xpsr: initial.xpsr | self.xpsr,
             msp: initial.msp,
             psp: initial.psp,
             primask: initial.primask,
@@ -88,8 +84,10 @@ impl Oracle for Toy {
             writes: changed_runs(&initial.mem, &initial.mem),
         })))
     }
+}
 
-    fn accesses(&self) -> Option<&[Access]> {
-        self.traces.then_some(&self.trace[..])
+impl TracingOracle for Toy {
+    fn accesses(&self) -> &[Access] {
+        &self.trace
     }
 }

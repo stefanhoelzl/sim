@@ -1,6 +1,6 @@
 # Feature 8: every part of an ISA vector's case is systematic
 
-Status: agreed by the human (2026-12-03) with the regeneration; the design read's thirteen findings folded in. Spike
+Status: done (b1ed5e4f5, gate passed; landed with two citation and name fixes). Agreed by the human (2026-12-03) with the regeneration; the design read's thirteen findings folded in. Spike
 first. Milestone: [fast-tests](README.md). After feature 5, before feature 6.
 
 ## Goal

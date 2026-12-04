@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn an_oracle_that_gets_a_case_wrong_is_named_with_what_it_gave() {
         // The toy completes every instruction with its registers unchanged: ADDS sets no flag there.
-        let failures = failures(&mut Toy::new("toy", false));
+        let failures = failures(&mut Toy::new("toy"));
         assert!(failures[0].starts_with("ADDS sets N and V: Ok(Final("));
         assert!(
             failures
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn an_oracle_that_raises_on_every_case_fails_those_of_every_group() {
-        let mut toy = Toy::new("toy", false);
+        let mut toy = Toy::new("toy");
         toy.raises = Some(Exception::Other("x".into()));
         let failures = failures(&mut toy);
         for case in [

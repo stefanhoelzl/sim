@@ -77,10 +77,52 @@ pub trait Oracle {
     /// # Errors
     /// Failures on the host only.
     fn step(&mut self, initial: &State, insn: Insn) -> Result<Outcome, OracleError>;
+}
 
-    /// The memory accesses of the last [`Oracle::step`], if this oracle traces them.
-    fn accesses(&self) -> Option<&[Access]> {
-        None
+/// An instruction oracle that traces its memory accesses.
+pub trait TracingOracle: Oracle {
+    /// The memory accesses of the last [`Oracle::step`].
+    fn accesses(&self) -> &[Access];
+}
+
+/// The oracles whose outcomes are compared: one that traces its accesses, and the others.
+pub struct Oracles {
+    /// The one whose accesses give a case its memory.
+    pub tracing: Box<dyn TracingOracle>,
+    /// The others.
+    pub others: Vec<Box<dyn Oracle>>,
+}
+
+impl Oracles {
+    /// `tracing` and one `other`.
+    pub fn new(tracing: impl TracingOracle + 'static, other: impl Oracle + 'static) -> Self {
+        Self {
+            tracing: Box::new(tracing),
+            others: vec![Box::new(other)],
+        }
+    }
+
+    /// All, the tracing one first.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut dyn Oracle> {
+        let tracing: &mut dyn Oracle = &mut *self.tracing;
+        let others = self.others.iter_mut().map(|o| {
+            let other: &mut dyn Oracle = &mut **o;
+            other
+        });
+        std::iter::once(tracing).chain(others)
+    }
+
+    /// Their names, in the order of [`Oracles::iter_mut`].
+    #[must_use]
+    pub fn names(&self) -> Vec<&'static str> {
+        let others = self.others.iter().map(|o| o.name());
+        std::iter::once(self.tracing.name()).chain(others).collect()
+    }
+}
+
+impl std::fmt::Debug for Oracles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Oracles").field(&self.names()).finish()
     }
 }
 

@@ -1,43 +1,43 @@
 //! The generator: the rows of each encoding's plan ([`crate::plan`]) run on every oracle; agreeing outcomes become
 //! vectors named after their rows, disagreements are shrunk and recorded.
 //!
-//! A row's case first runs on the first oracle, which traces its accesses; the bytes it touched, widened to aligned
+//! A row's case first runs on the oracle that traces its accesses; the bytes it touched, widened to aligned
 //! words, of memory in large windows around the pc, the data window, and R13 become the vector's blocks, and every
-//! oracle then runs on that state, so a vector holds exactly what was compared. The windows hold the edge of a load's
-//! memory column in every word, else random words. A case that touches memory outside the windows is dropped, as is
+//! oracle then runs on that state, so a vector holds exactly what was compared. Their bytes are the case's
+//! ([`crate::plan::values::Memory`]), the instruction's over them. A case that touches memory outside the windows is dropped, as is
 //! one the oracles agree raises a bus, memory-management, or secure fault (the oracles' memory map, not the
 //! instruction), one that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE, which only the
 //! trace shows), and one that leaves bits 1:0 of SP set (UNPREDICTABLE [DDI0553 rB.z §C1.4.4 p.469 RDSDB]). PRIMASK
 //! and FAULTMASK are 1 only in a case that completed with them 0 on both oracles: QEMU aborts on a lockup
-//! (hw/intc/armv7m_nvic.c:665-673), and escalates an SVC that PRIMASK masks; the case then runs again with them drawn.
+//! (hw/intc/armv7m_nvic.c:665-673), and escalates an SVC that PRIMASK masks; the case then runs again with those of
+//! its row.
 //! Where DDI0553 gives a case's outcome ([`crate::rules::Ruling`]) and the oracles disagree with one of them giving it,
 //! the case is a vector with that outcome, the rule and the others' outcomes in it, and a disagreement too.
 //!
-//! A row tries [`ATTEMPTS`] cases, each with other irregular values, until one is a vector; it stops at its first
-//! known cause: a disagreement, or an agreed outcome other than DDI0553's. A pair whose rows gave no vector gets
-//! [`AGAIN`] rows of its own, each tried as often; what stays without a vector is left, with its reasons.
+//! A row has one case, and an alternative for a reason of [`ALTERNATIVES`]. A pair whose rows gave no vector gets
+//! [`AGAIN`] rows of its own; what stays without a vector is left, with its reasons.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cases::{Case, Class, undefined, undefined_outcome};
 use crate::format::{
-    Block, Disagreement, Exception, Insn, Outcome, Ruled, SPSEL, State, Vector, VectorFile, XPSR_T,
+    Block, Disagreement, Exception, Insn, Outcome, Ruled, State, Vector, VectorFile,
 };
 use crate::items::{Pair, pairs};
-use crate::oracle::{Access, Oracle, OracleError, layout};
-use crate::plan::{Plan, Prepared, Row, Triple};
-use crate::rng::{Rng, hash};
+use crate::oracle::{Access, OracleError, Oracles, layout};
+use crate::plan::values::Memory;
+use crate::plan::{Plan, Prepared, Row, Triple, masks, preserved_state};
 use crate::rules::Rule;
 
-/// The cases a row tries before it has no vector.
-pub(crate) const ATTEMPTS: u32 = 8;
+/// The other cases a row tries, by the reason its first was dropped for.
+pub(crate) const ALTERNATIVES: [(&str, u32); 1] = [(UNALIGNED_PC, 1)];
+
+/// The reason of a load of the pc from an address that isn't a multiple of 4.
+const UNALIGNED_PC: &str = "unaligned pc load";
 
 /// The rows of a pair whose rows gave no vector.
 pub(crate) const AGAIN: usize = 4;
-
-/// The undefined words of each width.
-const UNDEFINED: u32 = 64;
 
 /// The settings of a run.
 #[derive(Clone, Copy, Debug)]
@@ -101,20 +101,19 @@ enum Fate {
     Disagreement(Box<State>),
 }
 
-/// A run in progress: its settings, its class, the random numbers of the case at hand, and what it gave so far.
+/// A run in progress: its settings, its class, and what it gave so far.
 struct Run<'a> {
     config: &'a Config<'a>,
-    rng: Rng,
     class: Class,
     slug: String,
     out: Generated,
 }
 
-/// The vectors of `class`. The first oracle must trace its accesses.
+/// The vectors of `class`.
 pub(crate) fn generate(
     class: Class,
     config: &Config<'_>,
-    oracles: &mut [Box<dyn Oracle>],
+    oracles: &mut Oracles,
 ) -> Result<Generated, OracleError> {
     let rules: Vec<Option<Rule>> = (0..class.encodings().len())
         .map(|e| class.rule(e).copied())
@@ -127,9 +126,9 @@ pub(crate) fn generate_rules(
     class: Class,
     rules: &[Option<Rule>],
     config: &Config<'_>,
-    oracles: &mut [Box<dyn Oracle>],
+    oracles: &mut Oracles,
 ) -> Result<Generated, OracleError> {
-    let mut run = Run::new(class, config, oracles)?;
+    let mut run = Run::new(class, config, oracles);
     for (e, rule) in rules.iter().enumerate() {
         match rule {
             Some(rule) => run.encoding(&Plan::new(class, e, rule), oracles)?,
@@ -147,29 +146,16 @@ type Ended = Result<(), Reasons>;
 
 impl<'a> Run<'a> {
     /// The run of `class`, nothing tried yet.
-    fn new(
-        class: Class,
-        config: &'a Config<'a>,
-        oracles: &[Box<dyn Oracle>],
-    ) -> Result<Self, OracleError> {
-        let first = oracles
-            .first()
-            .ok_or_else(|| OracleError::Engine("no oracle".into()))?;
-        if first.accesses().is_none() {
-            return Err(OracleError::Engine(format!(
-                "{} traces no accesses",
-                first.name()
-            )));
-        }
-        Ok(Self {
+    fn new(class: Class, config: &'a Config<'a>, oracles: &Oracles) -> Self {
+        let names = oracles.names();
+        Self {
             config,
-            rng: Rng::new(0),
             class,
             slug: class.slug(),
             out: Generated {
                 file: VectorFile {
                     class: class.name().into(),
-                    oracles: oracles.iter().map(|o| o.name().to_owned()).collect(),
+                    oracles: names.into_iter().map(String::from).collect(),
                     tests: Vec::new(),
                 },
                 disagreements: Vec::new(),
@@ -184,15 +170,11 @@ impl<'a> Run<'a> {
                 pairs: Count::default(),
                 triples: Count::default(),
             },
-        })
+        }
     }
 
     /// The rows of `plan`: the design's, the replacements of the pairs they lost, the triples', and the others.
-    fn encoding(
-        &mut self,
-        plan: &Plan<'_>,
-        oracles: &mut [Box<dyn Oracle>],
-    ) -> Result<(), OracleError> {
+    fn encoding(&mut self, plan: &Plan<'_>, oracles: &mut Oracles) -> Result<(), OracleError> {
         let design = plan.design();
         let triples = plan.triples(&design.rows);
         let others = plan.others();
@@ -228,7 +210,7 @@ impl<'a> Run<'a> {
         plan: &Plan<'_>,
         shown: &mut BTreeSet<Pair>,
         lost: BTreeMap<Pair, Reasons>,
-        oracles: &mut [Box<dyn Oracle>],
+        oracles: &mut Oracles,
     ) -> Result<Vec<Row>, OracleError> {
         let mut rows = Vec::new();
         for (pair, reasons) in lost {
@@ -254,7 +236,7 @@ impl<'a> Run<'a> {
         &mut self,
         plan: &Plan<'_>,
         pair: Pair,
-        oracles: &mut [Box<dyn Oracle>],
+        oracles: &mut Oracles,
     ) -> Result<Option<Row>, OracleError> {
         for row in (0..AGAIN).map_while(|n| plan.again(pair, n)) {
             self.out.again += 1;
@@ -315,26 +297,29 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Runs the cases of `row` until one is a vector, at most [`ATTEMPTS`], or one stops it. Every row run stands:
-    /// the design's, the triples', the others', and the replacements are rows of standing words.
+    /// Runs the case of `row`, and where it is dropped for a reason of [`ALTERNATIVES`] the one for it. Every row run
+    /// stands: the design's, the triples', the others', and the replacements are rows of standing words.
     fn row(
         &mut self,
         plan: &Plan<'_>,
         row: &Row,
-        oracles: &mut [Box<dyn Oracle>],
+        oracles: &mut Oracles,
     ) -> Result<Ended, OracleError> {
-        let mut reasons = BTreeMap::new();
-        for prepared in (0..ATTEMPTS).map_while(|attempt| plan.case(row, attempt)) {
+        let mut reasons = Reasons::new();
+        let mut next = Some(0);
+        while let Some(prepared) = next.and_then(|attempt| plan.case(row, attempt)) {
             self.out.attempts += 1;
-            let reason = match self.prepared(&prepared, &row.name, Some(plan.rule()), oracles)? {
-                None => return Ok(Ok(())),
-                Some(stop @ ("oracles disagree" | "not DDI0553's outcome")) => {
-                    *reasons.entry(stop).or_default() += 1;
-                    break;
-                }
-                Some(reason) => reason,
+            let Some(reason) = self.prepared(&prepared, &row.name, Some(plan.rule()), oracles)?
+            else {
+                return Ok(Ok(()));
             };
+            // An alternative is one more case: none for the reason it was made for.
+            let seen = reasons.contains_key(reason);
             *reasons.entry(reason).or_default() += 1;
+            next = ALTERNATIVES
+                .iter()
+                .find(|(of, _)| *of == reason && !seen)
+                .map(|a| a.1);
         }
         Ok(Err(reasons))
     }
@@ -346,10 +331,9 @@ impl<'a> Run<'a> {
         p: &Prepared,
         name: &str,
         rule: Option<&Rule>,
-        oracles: &mut [Box<dyn Oracle>],
+        oracles: &mut Oracles,
     ) -> Result<Option<&'static str>, OracleError> {
-        self.rng = Rng::new(p.seed);
-        match self.case(&p.case, rule, p.fill, oracles)? {
+        match self.case(p, rule, oracles)? {
             Fate::Vector(mut vector) => {
                 vector.name = name.into();
                 let ruled = vector.ruled.is_some().then(|| vector.initial.clone());
@@ -375,35 +359,13 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The undefined words of the encoding `e` (`T16`, `T32`): [`UNDEFINED`] each, one in 8 last in an IT block of AL,
-    /// the others outside one, so that no condition skips them.
-    fn undefined(&mut self, e: usize, oracles: &mut [Box<dyn Oracle>]) -> Result<(), OracleError> {
-        for i in 0..UNDEFINED {
-            let id = format!("undefined {e} {i}");
-            let insn = undefined(&mut Rng::new(hash(&id)), e == 1);
-            let mut rng = Rng::new(hash(&format!("{id}/state")));
-            let mut regs = [0; 16];
-            for r in &mut regs {
-                *r = rng.next_u32();
-            }
-            let stack = |rng: &mut Rng| layout::STACK + 0x600 + 4 * rng.below(0x100);
-            let (msp, psp, control) = (stack(&mut rng), stack(&mut rng), rng.below(4));
-            regs[13] = if control & SPSEL == 0 { msp } else { psp };
-            regs[15] = layout::CODE + 0x2000 + 2 * rng.below((layout::CODE_SIZE - 0x4000) / 2);
+    /// The undefined words of the encoding `e` (`T16`, `T32`), a covering ([`undefined`]), in the states of their numbers,
+    /// one in 8 last in an IT block of AL, the others outside one, so that no condition skips them.
+    fn undefined(&mut self, e: usize, oracles: &mut Oracles) -> Result<(), OracleError> {
+        for (i, insn) in undefined(e == 1).into_iter().enumerate() {
+            let mut state = preserved_state(i);
             // ITSTATE 0xE8, AL and the last of its block: IT[7:2] at bits 15:10.
-            let it = if i % 8 == 7 { 0x3A << 10 } else { 0 };
-            let state = State {
-                regs,
-                xpsr: rng.next_u32() & 0xF80F_0000 | XPSR_T | it,
-                msp,
-                psp,
-                primask: 0,
-                faultmask: 0,
-                basepri: rng.below(16) << 4,
-                control,
-                mem: Vec::new(),
-                exclusive: None,
-            };
+            state.xpsr |= if i % 8 == 7 { 0x3A << 10 } else { 0 };
             let case = Case {
                 encoding: Class::Undefined.encodings()[e],
                 insn,
@@ -412,8 +374,9 @@ impl<'a> Run<'a> {
             };
             let prepared = Prepared {
                 case,
-                fill: None,
-                seed: hash(&format!("{id}/rest")),
+                memory: Memory::Store,
+                loads_sp: false,
+                masks: masks(i),
             };
             self.out.rows += 1;
             self.out.attempts += 1;
@@ -422,24 +385,24 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// Runs `case` of `rule` on the oracles, the windows' words `fill` where it is an edge.
+    /// Runs the case of `p`, of `rule`, on the oracles.
     fn case(
         &mut self,
-        case: &Case,
+        p: &Prepared,
         rule: Option<&Rule>,
-        fill: Option<u32>,
-        oracles: &mut [Box<dyn Oracle>],
+        oracles: &mut Oracles,
     ) -> Result<Fate, OracleError> {
         if self.config.stop.load(Ordering::Relaxed) {
             return Err(OracleError::Stopped);
         }
-        let Some((mut state, trace)) = self.prepare(case, fill, oracles)? else {
+        let case = &p.case;
+        let Some((mut state, trace)) = prepare(p, oracles)? else {
             return Ok(Fate::Dropped("outside the windows"));
         };
         if rule.is_some_and(|r| (r.writes_pc)(r.fields_of(case.insn.word())))
             && unaligned_word(&trace)
         {
-            return Ok(Fate::Dropped("unaligned pc load"));
+            return Ok(Fate::Dropped(UNALIGNED_PC));
         }
         let mut outcomes = run_all(oracles, &state, case.insn)?;
         if outcomes.iter().any(|(_, o)| unaligned_sp(o)) {
@@ -454,10 +417,7 @@ impl<'a> Run<'a> {
             return Ok(Fate::Dropped("platform fault"));
         }
         if agree(&outcomes) && matches!(outcomes[0].1, Outcome::Final(_)) {
-            let (primask, faultmask) = (
-                u32::from(self.rng.chance(50)),
-                u32::from(self.rng.chance(50)),
-            );
+            let (primask, faultmask) = p.masks;
             if primask | faultmask == 1 {
                 state = State {
                     primask,
@@ -473,38 +433,18 @@ impl<'a> Run<'a> {
         Ok(Fate::Disagreement(Box::new(state)))
     }
 
-    /// The state of `case` with the memory it touches, and the first oracle's accesses; `None` where it touched
-    /// memory outside the windows.
-    fn prepare(
-        &mut self,
-        case: &Case,
-        fill: Option<u32>,
-        oracles: &mut [Box<dyn Oracle>],
-    ) -> Result<Option<(State, Vec<Access>)>, OracleError> {
-        let windows = windows(&mut self.rng, &case.state, case.insn, fill);
-        let first = &mut oracles[0];
-        first.step(&case.state, case.insn)?;
-        let trace = first.accesses().unwrap_or_default().to_vec();
-        Ok(reduce(&windows, &trace).map(|mem| {
-            let state = State {
-                mem,
-                ..case.state.clone()
-            };
-            (state, trace)
-        }))
-    }
-
-    /// Counts the disagreement of `case` from `state` and records it, shrunk, unless its encoding has its records.
+    /// Counts the disagreement of `case` from `state` and records it, shrunk, unless its encoding has its records; an undefined
+    /// word is a question of its own, so each is recorded.
     fn disagree(
         &mut self,
         case: &Case,
         state: &State,
-        oracles: &mut [Box<dyn Oracle>],
+        oracles: &mut Oracles,
     ) -> Result<(), OracleError> {
         let seen = self.out.counts.entry(case.encoding.into()).or_insert(0);
         *seen += 1;
         let n = *seen;
-        if n > self.config.records {
+        if n > self.config.records && self.class != Class::Undefined {
             return Ok(());
         }
         let shrunk = shrink(state, case, oracles)?;
@@ -521,6 +461,24 @@ impl<'a> Run<'a> {
     }
 }
 
+/// The state of the case of `p` with the memory it touches, and the first oracle's accesses; `None` where it touched
+/// memory outside the windows.
+fn prepare(
+    p: &Prepared,
+    oracles: &mut Oracles,
+) -> Result<Option<(State, Vec<Access>)>, OracleError> {
+    let case = &p.case;
+    oracles.tracing.step(&case.state, case.insn)?;
+    let trace = oracles.tracing.accesses().to_vec();
+    Ok(touched(p, &trace).map(|mem| {
+        let state = State {
+            mem,
+            ..case.state.clone()
+        };
+        (state, trace)
+    }))
+}
+
 /// The vector of `case` of `rule` from `state` with the agreed `outcome`, or the one a rule set (`ruled`), its name
 /// the caller's. An outcome the oracles agree on that isn't the one DDI0553 gives is no vector: it is listed. Two
 /// checks give that outcome, apart: an undefined word's ([`undefined_outcome`]: an instruction the tables miss or one
@@ -531,18 +489,22 @@ fn accept(
     state: State,
     (outcome, ruled): (Outcome, Option<Ruled>),
 ) -> Fate {
-    let must = match rule {
-        None => Some(undefined_outcome(case.insn)),
+    let expected = match rule {
+        None => {
+            let expected = Outcome::Exception(undefined_outcome(case.insn));
+            (outcome != expected).then(|| format!("{expected:?}"))
+        }
         Some(rule) => rule
             .ruling(case.insn.word(), &state)
-            .map(|r| r.exception.clone()),
+            .filter(|r| !r.gives(rule.fields_of(case.insn.word()), &state, &outcome))
+            .map(|r| match r.exception() {
+                Some(exception) => format!("{:?}", Outcome::Exception(exception.clone())),
+                None => r.reason.to_owned(),
+            }),
     };
-    if let Some(expected) = must
-        .map(Outcome::Exception)
-        .filter(|expected| outcome != *expected)
-    {
+    if let Some(expected) = expected {
         return Fate::Unexpected(format!(
-            "{} {}: {outcome:?}, not {expected:?}",
+            "{} {}: {outcome:?}, not {expected}",
             case.encoding, case.insn
         ));
     }
@@ -562,64 +524,55 @@ fn unaligned_word(trace: &[Access]) -> bool {
     trace.iter().any(|a| a.size == 4 && a.addr % 4 != 0)
 }
 
-/// Memory around the pc (the instruction in place), the data window, and R13: every word `fill`, else random words.
-fn windows(rng: &mut Rng, state: &State, insn: Insn, fill: Option<u32>) -> Vec<Block> {
-    let pc = state.regs[15];
-    let spans = [
-        ((pc & !3) - 0x1010, 0x2030),
-        (layout::DATA + layout::DATA_SIZE / 2 - 0x2400, 0x4800),
-        ((state.regs[13] & !3) - 0x1100, 0x2200),
-    ];
-    let mut windows: Vec<Block> = spans
-        .iter()
-        .map(|&(addr, len)| {
-            let mut data = vec![0; len];
-            for chunk in data.as_chunks_mut::<4>().0 {
-                let word = fill.unwrap_or_else(|| rng.next_u32());
-                *chunk = word.to_le_bytes();
-            }
-            Block { addr, data }
-        })
-        .collect();
-    let at = (pc - windows[0].addr) as usize;
-    let code = insn.bytes();
-    windows[0].data[at..at + code.len()].copy_from_slice(&code);
-    windows
+/// The memory a case may touch: around the pc, the data window's middle, and around R13.
+fn windows(state: &State) -> [(u32, u32); 3] {
+    let around = |at: u32, below: u32, len: u32| ((at & !3) - below, (at & !3) - below + len);
+    [
+        around(state.regs[15], 0x1010, 0x2030),
+        around(layout::DATA + layout::DATA_SIZE / 2, 0x2400, 0x4800),
+        around(state.regs[13], 0x1100, 0x2200),
+    ]
 }
 
-/// Word-aligned blocks covering `accesses` with the bytes of `windows`; `None` if an access is outside them.
-fn reduce(windows: &[Block], accesses: &[Access]) -> Option<Vec<Block>> {
-    let mut ranges: Vec<(u64, u64)> = accesses
+/// The blocks of `accesses` of the case of `p`, the instruction in place and every other byte its memory's; `None` if an
+/// access is outside the windows.
+fn touched(p: &Prepared, accesses: &[Access]) -> Option<Vec<Block>> {
+    let (state, code) = (&p.case.state, p.case.insn.bytes());
+    let byte = |addr: u32| {
+        let at = addr.wrapping_sub(state.regs[15]) as usize;
+        let own = || p.memory.byte(addr, p.loads_sp);
+        code.get(at).copied().unwrap_or_else(own)
+    };
+    reduce(&windows(state), accesses, byte)
+}
+
+/// Word-aligned blocks covering `accesses` with the bytes `byte` gives; `None` if an access is outside `windows`.
+fn reduce(
+    windows: &[(u32, u32)],
+    accesses: &[Access],
+    byte: impl Fn(u32) -> u8,
+) -> Option<Vec<Block>> {
+    let mut ranges: Vec<(u32, u32)> = accesses
         .iter()
         .map(|a| {
-            (
-                u64::from(a.addr & !3),
-                (u64::from(a.addr) + u64::from(a.size) + 3) & !3,
-            )
+            let end = a.addr.checked_add(a.size + 3)? & !3;
+            let inside = |w: &&(u32, u32)| w.0 <= a.addr && end <= w.1;
+            windows.iter().find(inside).map(|_| (a.addr & !3, end))
         })
-        .collect();
+        .collect::<Option<_>>()?;
     ranges.sort_unstable();
-    let mut merged: Vec<(u64, u64)> = Vec::new();
+    let mut merged: Vec<(u32, u32)> = Vec::new();
     for (start, end) in ranges {
         match merged.last_mut() {
             Some(last) if start <= last.1 => last.1 = last.1.max(end),
             _ => merged.push((start, end)),
         }
     }
-    merged
-        .into_iter()
-        .map(|(start, end)| {
-            let w = windows
-                .iter()
-                .find(|w| u64::from(w.addr) <= start && end <= w.end())?;
-            // Inside a window: the offsets fit a `usize`, the start a `u32`.
-            let offset = |a: u64| usize::try_from(a - u64::from(w.addr)).unwrap_or_default();
-            Some(Block {
-                addr: u32::try_from(start).unwrap_or_default(),
-                data: w.data[offset(start)..offset(end)].to_vec(),
-            })
-        })
-        .collect()
+    let block = |(start, end): (u32, u32)| Block {
+        addr: start,
+        data: (start..end).map(&byte).collect(),
+    };
+    Some(merged.into_iter().map(block).collect())
 }
 
 /// Whether an outcome is a fault of the oracles' memory map.
@@ -637,7 +590,7 @@ fn unaligned_sp(outcome: &Outcome) -> bool {
 
 /// Each oracle's outcome of `insn` from `state`, with its name.
 fn run_all(
-    oracles: &mut [Box<dyn Oracle>],
+    oracles: &mut Oracles,
     state: &State,
     insn: Insn,
 ) -> Result<Vec<(String, Outcome)>, OracleError> {
@@ -656,14 +609,15 @@ fn ruled_outcome(
     outcomes: &[(String, Outcome)],
 ) -> Option<(Outcome, Ruled)> {
     let ruling = rule.ruling(insn.word(), state)?;
-    let set = Outcome::Exception(ruling.exception.clone());
-    let others: BTreeMap<String, Outcome> = outcomes
+    let f = rule.fields_of(insn.word());
+    let (given, others): (Vec<_>, Vec<_>) = outcomes
         .iter()
-        .filter(|(_, o)| *o != set)
         .cloned()
-        .collect();
-    (!others.is_empty() && others.len() < outcomes.len()).then(|| {
+        .partition(|(_, o)| ruling.gives(f, state, o));
+    let (_, set) = given.first()?.clone();
+    (!others.is_empty()).then(|| {
         let rule = format!("{} {}: {}", rule.instruction, rule.encoding, ruling.reason);
+        let others = others.into_iter().collect();
         (set, Ruled { rule, others })
     })
 }
@@ -674,15 +628,10 @@ fn agree(outcomes: &[(String, Outcome)]) -> bool {
 }
 
 /// Whether the oracles still disagree on `state`, with the first oracle's accesses inside its blocks.
-fn still_disagrees(
-    oracles: &mut [Box<dyn Oracle>],
-    state: &State,
-    insn: Insn,
-) -> Result<bool, OracleError> {
+fn still_disagrees(oracles: &mut Oracles, state: &State, insn: Insn) -> Result<bool, OracleError> {
     let outcomes = run_all(oracles, state, insn)?;
-    let inside = oracles[0]
-        .accesses()
-        .unwrap_or_default()
+    let accesses = oracles.tracing.accesses();
+    let inside = accesses
         .iter()
         .all(|a| state.mem.iter().any(|b| b.contains(a.addr, a.size)));
     Ok(inside && !agree(&outcomes))
@@ -693,11 +642,7 @@ const SHRINK_STEPS: usize = 64;
 
 /// `state` simplified while the oracles still disagree: the operand registers (not SP, the pc, or those `case`
 /// keeps), the flags, and the special registers.
-fn shrink(
-    state: &State,
-    case: &Case,
-    oracles: &mut [Box<dyn Oracle>],
-) -> Result<State, OracleError> {
+fn shrink(state: &State, case: &Case, oracles: &mut Oracles) -> Result<State, OracleError> {
     let mut best = state.clone();
     'simpler: for _ in 0..SHRINK_STEPS {
         for candidate in candidates(&best, &case.keep) {

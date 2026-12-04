@@ -38,7 +38,7 @@ Done when:
 | 5 | [The tests of `sim-vectors` under 100 ms of CPU](fast-vector-tests.md): the covering design faster (feature 2's rule tests too), fixture tables | built; its generator, CLI, and parallel tests with feature 8 |
 | 6 | [The 100 ms CPU rule in the gate](cpu-rule.md): the unit tests run once, under coverage (the plain run keeps only the compile tests); a nextest wrapper script kills a test process at 1 s of CPU and records its CPU time, the gate fails a unit test over 100 ms; the props class goes, feature 3's cut cases become unit tests (the human, 2026-12-03); testing.md states the rule | in planning |
 | 7 | [The driver-module firmware's property tests](firmware-cases.md) (hardware/fw: fw-core, fw-protocol) as deterministic cases, `proptest` gone from that workspace too (the human, 2026-12-03); before feature 6, which removes the props class from both workspaces | done |
-| 8 | [Every part of an ISA vector's case is systematic](systematic-cases.md), all vectors regenerated (the human, 2026-12-03); after feature 5, before feature 6 | in planning |
+| 8 | [Every part of an ISA vector's case is systematic](systematic-cases.md), all vectors regenerated (the human, 2026-12-03); after feature 5, before feature 6 | done |
 
 Feature 1 first: it removes most of the time. Feature 3 builds on feature 2's seam; its `sim-engine` tests use
 `sim-vectors` only as a test dependency, so no normal dependency cycle arises. Features 4 and 5 make the tests meet

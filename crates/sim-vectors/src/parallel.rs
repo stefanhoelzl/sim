@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::cases::Class;
-use crate::cli::Oracles;
+use crate::cli::MakeOracles;
 use crate::generate::{Config, Generated, generate};
-use crate::oracle::{Oracle, OracleError};
+use crate::oracle::{OracleError, Oracles};
 
 /// What the threads share: the classes, the next one to take, and what those done gave, by their place.
 struct Classes<'a, 'b> {
@@ -18,7 +18,7 @@ struct Classes<'a, 'b> {
     done: Mutex<BTreeMap<usize, Result<Generated, OracleError>>>,
     config: &'a Config<'a>,
     /// Held while a thread makes its oracles.
-    oracles: Mutex<&'a mut Oracles<'b>>,
+    oracles: Mutex<&'a mut MakeOracles<'b>>,
 }
 
 /// What each of `classes` gives, in their order, on `jobs` threads: what it gives on one, for a class shares nothing
@@ -28,7 +28,7 @@ pub(crate) fn generate_all(
     classes: &[Class],
     config: &Config<'_>,
     jobs: NonZeroUsize,
-    oracles: &mut Oracles<'_>,
+    oracles: &mut MakeOracles<'_>,
 ) -> Result<Vec<Generated>, String> {
     let run = Classes {
         list: classes,
@@ -59,7 +59,7 @@ pub(crate) fn generate_all(
 impl Classes<'_, '_> {
     /// Takes one class after another and generates it, until none is left or one failed.
     fn work(&self) {
-        let mut oracles = Vec::new();
+        let mut oracles = None;
         while !self.config.stop.load(Ordering::Relaxed) {
             let i = self.next.fetch_add(1, Ordering::Relaxed);
             let Some(&class) = self.list.get(i) else {
@@ -77,12 +77,13 @@ impl Classes<'_, '_> {
     fn generate(
         &self,
         class: Class,
-        oracles: &mut Vec<Box<dyn Oracle>>,
+        oracles: &mut Option<Oracles>,
     ) -> Result<Generated, OracleError> {
-        if oracles.is_empty() {
-            *oracles = (*lock(&self.oracles))()?;
-        }
-        generate(class, self.config, oracles)
+        let made = match oracles.take() {
+            Some(made) => made,
+            None => (*lock(&self.oracles))()?,
+        };
+        generate(class, self.config, oracles.insert(made))
     }
 }
 

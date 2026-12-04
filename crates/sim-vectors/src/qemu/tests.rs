@@ -30,7 +30,6 @@ fn the_oracle_connects_steps_and_ends_its_process() {
         let process = PathBuf::from(format!("/proc/{}", child.id()));
         let mut qemu = Qemu::of(child, &name, &QemuConfig::default()).unwrap();
         assert_eq!(qemu.name(), "qemu");
-        assert!(qemu.accesses().is_none());
         let outcome = qemu.step(&initial(), Insn::Narrow(0xbf00));
         assert!(matches!(outcome, Ok(Outcome::Final(_))), "{outcome:?}");
         assert!(process.exists());

@@ -1,5 +1,6 @@
 use super::*;
 use crate::format::{Exclusive, SPSEL, XPSR_T};
+use crate::toy::Toy;
 
 fn initial(exclusive: Option<Exclusive>) -> State {
     let mut regs = [0; 16];
@@ -73,19 +74,22 @@ fn an_io_error_is_an_oracle_io_error() {
     assert_eq!(e.to_string(), "oracle I/O: boom");
 }
 
+/// The tracing oracle first, then the others; each runs as an oracle.
 #[test]
-fn an_oracle_traces_no_access_unless_it_says_so() {
-    struct Silent;
-    impl Oracle for Silent {
-        fn name(&self) -> &'static str {
-            "silent"
-        }
-        fn step(&mut self, _: &State, _: Insn) -> Result<Outcome, OracleError> {
-            Err(OracleError::Engine("none".into()))
-        }
+fn the_oracles_are_the_tracing_one_and_the_others() {
+    let mut oracles = Oracles::new(Toy::new("a"), Toy::new("b"));
+    assert_eq!(oracles.names(), ["a", "b"]);
+    assert_eq!(format!("{oracles:?}"), "Oracles([\"a\", \"b\"])");
+    assert_eq!(oracles.tracing.accesses(), []);
+    let mut state = initial(None);
+    state.regs[0] = layout::DATA;
+    for oracle in oracles.iter_mut() {
+        assert!(oracle.step(&state, Insn::Narrow(0xbf00)).is_ok());
     }
-    let mut s = Silent;
-    assert_eq!(s.name(), "silent");
-    assert!(s.accesses().is_none());
-    assert!(s.step(&initial(None), Insn::Narrow(0xbf00)).is_err());
+    let read = Access {
+        addr: layout::DATA,
+        size: 4,
+        write: false,
+    };
+    assert_eq!(oracles.tracing.accesses(), [read]);
 }

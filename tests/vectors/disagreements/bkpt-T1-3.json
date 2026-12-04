@@ -1,0 +1,43 @@
+{
+  "id": "bkpt-T1-3",
+  "class": "BKPT",
+  "encoding": "T1",
+  "insn": "be00",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583296,
+      0,
+      269526444
+    ],
+    "xpsr": 16777216,
+    "msp": 271583296,
+    "psp": 271583620,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": {
+        "other": "ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0"
+      }
+    },
+    "unicorn": {
+      "exception": "bkpt"
+    }
+  }
+}

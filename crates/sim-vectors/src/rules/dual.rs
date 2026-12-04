@@ -26,7 +26,7 @@ fn state(offset: u32, skipped: bool) -> State {
 
 fn ruled(instruction: &str, word: u32, s: &State) -> Option<Exception> {
     let rule = rule(instruction, "T1").unwrap();
-    rule.ruling(word, s).map(|r| r.exception.clone())
+    rule.ruling(word, s).and_then(|r| r.exception().cloned())
 }
 
 #[test]

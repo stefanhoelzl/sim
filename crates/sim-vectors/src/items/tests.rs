@@ -1,12 +1,40 @@
+//! The classes of a word's fields, the inverse of the plan's levels, and the test that every committed word has them.
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use super::*;
 use crate::cases::Class;
 use crate::format::text::instruction;
-use crate::plan::value;
-use crate::rng::Rng;
-use crate::rules::{RULES, Rule, rule};
+use crate::plan::values::levels;
+use crate::rules::{Field, Fields, Kind, RULES, Rule, rule};
+
+/// The class of each of `fields` in the word of `f`, `None` for a value in no class, which the plan never makes.
+pub(crate) fn classify_fields<'a>(
+    fields: &'a [Field],
+    f: Fields<'a>,
+) -> impl Iterator<Item = Option<usize>> + 'a {
+    fields.iter().map(move |&(letter, kind, bits)| {
+        let amount = match kind {
+            Kind::Shift(amount) => f.get(amount),
+            _ => 0,
+        };
+        class_of(kind, bits.len(), f.get(letter), amount)
+    })
+}
+
+/// The class of the value `v` of a field of `kind` and `width` bits, a shift's with its `amount`: its place among the
+/// levels ([`levels`]).
+fn class_of(kind: Kind, width: usize, v: u32, amount: u32) -> Option<usize> {
+    let amount = match kind {
+        // Its shift type's level has it.
+        Kind::Amount => return Some(0),
+        Kind::Shift(_) => amount,
+        _ => 0,
+    };
+    levels(kind, width)
+        .iter()
+        .position(|&level| level == (v, amount))
+}
 
 /// The kinds and widths of the rules' fields.
 fn kinds() -> Vec<(Kind, usize)> {
@@ -19,24 +47,15 @@ fn kinds() -> Vec<(Kind, usize)> {
     all
 }
 
-/// A list drawn as another set has any registers, so it may be one register or all.
 #[test]
-fn a_value_classifies_to_the_class_it_was_drawn_in() {
-    let mut rng = Rng::new(31);
+fn a_value_classifies_to_the_level_it_is_of() {
     let kinds = kinds();
     assert!(kinds.len() > 20, "{kinds:?}");
     for (kind, width) in kinds {
-        for class in 0..kind.classes(width) {
-            for _ in 0..200 {
-                let (v, amount) = value(&mut rng, kind, width, class);
-                let expected = match (kind, class) {
-                    (Kind::List, 2) if v.is_power_of_two() => 0,
-                    (Kind::List, 2) if v == (1 << width) - 1 => 1,
-                    _ => class,
-                };
-                let found = class_of(kind, width, v, amount.unwrap_or(0));
-                assert_eq!(found, Some(expected), "{kind:?} {width} {class}: {v:#x}");
-            }
+        assert_eq!(kind.classes(width), levels(kind, width).len());
+        for (level, (v, amount)) in levels(kind, width).into_iter().enumerate() {
+            let found = class_of(kind, width, v, amount);
+            assert_eq!(found, Some(level), "{kind:?} {width}: {v:#x}");
         }
     }
 }
@@ -45,7 +64,7 @@ fn a_value_classifies_to_the_class_it_was_drawn_in() {
 fn a_value_has_its_class() {
     let shift = Kind::Shift('i');
     let sysm = Kind::Values(&[0, 3, 5]);
-    let classes: [(Kind, usize, u32, u32, Option<usize>); 33] = [
+    let classes: [(Kind, usize, u32, u32, Option<usize>); 36] = [
         (Kind::Reg, 4, 0, 0, Some(0)),
         (Kind::Reg, 4, 7, 0, Some(7)),
         (Kind::Reg, 4, 8, 0, Some(8)),
@@ -59,25 +78,28 @@ fn a_value_has_its_class() {
         (Kind::Cond, 4, 14, 0, None),
         (shift, 2, 0, 0, Some(0)),
         (shift, 2, 0, 1, Some(1)),
-        (shift, 2, 3, 0, Some(6)),
-        (shift, 2, 3, 31, Some(7)),
-        (Kind::ModImm, 12, 0x0FF, 0, Some(0)),
-        (Kind::ModImm, 12, 0x301, 0, Some(3)),
+        (shift, 2, 0, 2, None),
+        (shift, 2, 3, 0, Some(12)),
+        (shift, 2, 3, 31, Some(14)),
+        (Kind::ModImm, 12, 0x0FF, 0, Some(1)),
+        (Kind::ModImm, 12, 0x380, 0, Some(8)),
         (Kind::ModImm, 12, 0x300, 0, None),
-        (Kind::ModImm, 12, 0x3FF, 0, Some(3)),
-        (Kind::ModImm, 12, 0x400, 0, Some(4)),
+        (Kind::ModImm, 12, 0x355, 0, Some(9)),
+        (Kind::ModImm, 12, 0x400, 0, Some(10)),
         (Kind::Imm, 1, 0, 0, Some(0)),
         (Kind::Imm, 1, 1, 0, Some(1)),
         (Kind::Imm, 8, 0, 0, Some(0)),
         (Kind::Imm, 8, 0xFF, 0, Some(1)),
         (Kind::Imm, 8, 1, 0, Some(2)),
-        (Kind::List, 8, 0x40, 0, Some(0)),
-        (Kind::List, 8, 0xFF, 0, Some(1)),
-        (Kind::List, 8, 0x41, 0, Some(2)),
+        (Kind::Imm, 8, 2, 0, None),
+        (Kind::List, 8, 0x01, 0, Some(1)),
+        (Kind::List, 8, 0xFF, 0, Some(0)),
+        (Kind::List, 8, 0x41, 0, None),
+        (Kind::List, 8, 0xAA, 0, Some(6)),
         (sysm, 8, 5, 0, Some(2)),
         (sysm, 8, 4, 0, None),
-        (Kind::Mask, 4, 0b1000, 0, Some(0)),
-        (Kind::Mask, 4, 0b0111, 0, Some(3)),
+        (Kind::Mask, 4, 0b1000, 0, Some(7)),
+        (Kind::Mask, 4, 0b0111, 0, Some(6)),
         (Kind::Mask, 4, 0, 0, None),
     ];
     for (kind, width, v, amount, class) in classes {

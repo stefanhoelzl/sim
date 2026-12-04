@@ -13,7 +13,7 @@ use super::*;
 use crate::design::design;
 use crate::format::Insn;
 use crate::oracle::layout;
-use crate::plan::value;
+use crate::plan::values::levels;
 use crate::rng::{Rng, hash};
 
 #[test]
@@ -150,8 +150,8 @@ fn rule_finds_a_case(rule: &Rule, f: Fields, pc: u32, at: At) -> bool {
 /// The tries of a design row's word before the row gives none.
 const TRIES: usize = 200;
 
-/// A word of `rule`'s pattern with its fields at the levels of `row` (a copy of Rm, `k`, as its `m`), the irregular
-/// parts drawn; the rules don't judge it.
+/// A word of `rule`'s pattern with its fields at the levels of `row` (a copy of Rm, `k`, as its `m`), its
+/// registers drawn; the rules don't judge it.
 fn word(rng: &mut Rng, rule: &Rule, fields: &[Field], row: &[usize]) -> u32 {
     let (_, _, mut word) = fixed(rule.pattern);
     let mut shift = None;
@@ -161,7 +161,10 @@ fn word(rng: &mut Rng, rule: &Rule, fields: &[Field], row: &[usize]) -> u32 {
             (Kind::Reg, 4, 0) | (Kind::Reg, 3, _) => (rng.below(8), None),
             (Kind::Reg, 4, 1) => (8 + rng.below(5), None),
             (Kind::Reg, 4, group) => (11 + u32::try_from(group).unwrap(), None),
-            _ => value(rng, kind, bits.len(), level),
+            _ => {
+                let (v, amount) = levels(kind, bits.len())[level];
+                (v, matches!(kind, Kind::Shift(_)).then_some(amount))
+            }
         };
         let v = if c == 'k' && rule.pattern.contains('m') {
             m
@@ -602,7 +605,11 @@ sim_test_support::test_each!(check; const ENCODINGS: &[&str] = [
     bkpt_t1 = "BKPT T1",
     udf_t1 = "UDF T1",
     udf_t2 = "UDF T2",
-]; [the_rule_finds_the_translators_cases = crate::rules::tests::the_rule_finds_the_translators_cases]);
+]; [
+    the_rule_finds_the_translators_cases = crate::rules::tests::the_rule_finds_the_translators_cases,
+    its_rows_at_an_offset_are_accesses = crate::plan::tests::its_rows_at_an_offset_are_accesses,
+    its_rows_in_it_blocks_have_an_effect = crate::plan::tests::its_rows_in_it_blocks_have_an_effect,
+]);
 
 /// TST, TEQ, CMP, and CMN write no pc, whatever their `Rd`-like field: the old `writes_pc` defect
 /// (`A-vectors-it-positions`).
@@ -644,7 +651,7 @@ fn never_and_always() {
 fn bkpts_rule_sets_the_escalated_breakpoint() {
     let rulings = rule("BKPT", "T1").unwrap().rulings;
     let ruling = rulings[0];
-    assert_eq!(*ruling.exception, crate::format::Exception::Bkpt);
+    assert_eq!(ruling.exception(), Some(&crate::format::Exception::Bkpt));
     assert!(
         ruling.reason.contains("§B13.4.1 RDVCR"),
         "{}",
@@ -725,4 +732,21 @@ fn a_memory_access_has_its_base_and_its_index_register() {
         }
     }
     assert!(indexed > 10, "{indexed}");
+}
+
+/// A rule keeps the list, the relative values, and the state it is given.
+#[test]
+fn a_rule_has_its_list_its_relative_values_and_its_state() {
+    let relative: Relative = |f| [f.get('d'); RELATIVE];
+    let rule = r("X", "T1", "0000 dddd")
+        .values(&[])
+        .relative(relative)
+        .corners(&[[('d', 1); 3]])
+        .state(&[Reads::Pc]);
+    assert_eq!((rule.values, rule.state), (&[][..], &[Reads::Pc][..]));
+    assert_eq!(rule.relative.unwrap()(rule.fields_of(5)), [5; RELATIVE]);
+    assert_eq!(rule.corners, [[('d', 1); 3]]);
+    let plain = r("X", "T1", "0000 dddd");
+    assert_eq!(plain.values, GENERAL);
+    assert!(plain.relative.is_none() && plain.state.is_empty());
 }

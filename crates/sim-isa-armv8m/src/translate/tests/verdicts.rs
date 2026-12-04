@@ -126,3 +126,31 @@ fn a_plain_add_is_an_instruction() {
         Verdict::Instruction
     );
 }
+
+/// PLDW with Rn 15 is PLD (literal) with its bit 21, a (0), set: UNPREDICTABLE, in the immediate (T2) and register (T1)
+/// encodings and the literal one [DDI0553 rB.z §C2.4.139 p.787, §C2.4.140 p.788, §C2.4.141 p.790, §C1.4.1 p.467 RJMVZ];
+/// PLD (W 0) with Rn 15 stays an instruction, and so does PLDW with another base.
+#[test]
+fn pldw_of_the_pc_is_an_unpredictable_encoding() {
+    let isa = isa();
+    for (word, unpredictable) in [
+        // PLDW [pc, #-0x55], PLDW [pc, r5, LSL #2], PLDW [pc, #0x123] (the literal's U 1).
+        ([0xF83F, 0xFC55], true),
+        ([0xF83F, 0xF025], true),
+        ([0xF8BF, 0xF123], true),
+        // PLD: the same words with W 0.
+        ([0xF81F, 0xFC55], false),
+        ([0xF81F, 0xF025], false),
+        ([0xF89F, 0xF123], false),
+        // PLDW with R3.
+        ([0xF833, 0xFC55], false),
+        ([0xF833, 0xF025], false),
+    ] {
+        let expected = if unpredictable {
+            Verdict::Unpredictable(Unpredictable::Encoding)
+        } else {
+            Verdict::Instruction
+        };
+        assert_eq!(verdict(&isa, word, PC, OUTSIDE), expected, "{word:04x?}");
+    }
+}

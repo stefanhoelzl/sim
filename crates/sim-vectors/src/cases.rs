@@ -1,13 +1,16 @@
 //! The classes from the decode tables, where an instruction stands, the case that runs on the oracles, and the
 //! undefined words: those the tables don't decode, and the outcome each must have.
 
+use std::collections::BTreeSet;
+
 use sim::desc::__private::Encoding;
 use sim::desc::Isa as _;
 use sim_isa_armv8m::Armv8m;
 use sim_isa_armv8m::descriptions::TABLES;
 
+use crate::design::{design, pairs_of};
 use crate::format::{Exception, Insn, State};
-use crate::rng::Rng;
+use crate::items::Pair;
 use crate::rules::{Fields, Rule, rule};
 
 /// A class: a described instruction, one vector file, or the words the tables don't decode.
@@ -114,22 +117,59 @@ pub(crate) fn found(insn: Insn) -> Option<(usize, usize)> {
     }
 }
 
-/// A case of the encoding `encoding` of `class` at `position`, its fields in the classes of `row` (in random ones,
-/// A word the tables don't decode, 16 or 32 bits, and no instruction the oracles implement ([`foreign`]): drawn
-/// until one is, which a few draws find (most of the 32-bit space is undecoded).
-pub(crate) fn undefined(rng: &mut Rng, wide: bool) -> Insn {
-    loop {
-        let insn = if wide {
-            // A first halfword of 0b11101 to 0b11111 in its top five bits.
-            let hw1 = (0b11101 + rng.below(3)) << 11 | rng.below(0x800);
-            Insn::from_word(hw1 << 16 | rng.below(0x1_0000), true)
-        } else {
-            Insn::from_word(rng.below(0xE800), false)
-        };
-        if found(insn).is_none() && !foreign(insn) {
-            return insn;
+/// The words the tables don't decode, 16 or 32 bits, and no instruction the oracles implement ([`foreign`]): a covering of
+/// their halfwords' free fields. 16 bits: the words, in their order, that show a pair of values of two of their four
+/// nibbles that none before shows. 32 bits: the rows of the design of the first halfword's op (bits 12:11, 3 values), the
+/// 3 bits below it, and its two low nibbles, and the second halfword's nibbles; a pair no such row shows gets the
+/// first of the design's rows that is undefined once it has the pair.
+pub(crate) fn undefined(wide: bool) -> Vec<Insn> {
+    let free = |insn: &Insn| found(*insn).is_none() && !foreign(*insn);
+    let mut shown: BTreeSet<Pair> = BTreeSet::new();
+    if !wide {
+        let nibbles = |w: u32| [12, 8, 4, 0].map(|at| (w >> at & 0xF) as usize);
+        // Below the first halfword of 32 bits, 0b11101 in its top five bits.
+        let words = (0..0xE800).filter(|&w| free(&Insn::from_word(w, false)));
+        let new = words.filter(|&w| pairs_of(&nibbles(w)).filter(|p| shown.insert(*p)).count() > 0);
+        return new.map(|w| Insn::from_word(w, false)).collect();
+    }
+    let rows = design(&WIDE);
+    let mut out: Vec<Insn> = Vec::new();
+    for row in &rows {
+        if free(&wide_word(row)) {
+            shown.extend(pairs_of(row));
+            out.push(wide_word(row));
         }
     }
+    for pair in rows.iter().flat_map(|row| pairs_of(row)) {
+        if !shown.contains(&pair)
+            && let Some(other) = with(&rows, pair).find(|r| free(&wide_word(r)))
+        {
+            shown.extend(pairs_of(&other));
+            out.push(wide_word(&other));
+        }
+    }
+    out
+}
+
+/// The values of the free fields of an undefined word of 32 bits.
+const WIDE: [usize; 8] = [3, 8, 16, 16, 16, 16, 16, 16];
+
+/// The word of the values of [`WIDE`].
+fn wide_word(row: &[usize]) -> Insn {
+    let fields = row.iter().zip([27, 24, 20, 16, 12, 8, 4, 0]);
+    let word = fields.fold(0xE800_0000, |w, (&v, at)| {
+        w + (u32::try_from(v).unwrap_or(0) << at)
+    });
+    Insn::from_word(word, true)
+}
+
+/// The rows `rows` with the levels of `pair`.
+fn with(rows: &[Vec<usize>], (a, x, b, y): Pair) -> impl Iterator<Item = Vec<usize>> {
+    rows.iter().map(move |row| {
+        let mut other = row.clone();
+        (other[a], other[b]) = (x, y);
+        other
+    })
 }
 
 /// The instructions the oracles implement and the tables leave out: SG, BXNS, and BLXNS, the Security Extension's,
@@ -153,8 +193,8 @@ pub(crate) fn undefined_outcome(insn: Insn) -> Exception {
     }
 }
 
-/// The address of a store-exclusive, its offset in words in the field `imm`.
-/// §C1.3.2 p.462, §E2.1.56 p.1945-1946].
+/// Whether the condition of the IT block's instruction passes, as ITSTATE and the flags of `xpsr` say [DDI0553 rB.z §C1.3.2
+/// p.462, §E2.1.56 p.1945-1946].
 pub(crate) fn condition_passed(xpsr: u32) -> bool {
     if xpsr & 0x0600_FC00 == 0 {
         return true; // no IT block

@@ -14,7 +14,7 @@ fn scratch(name: &str) -> PathBuf {
     d
 }
 
-fn cli(args: &str, oracles: &mut Oracles<'_>) -> (i32, String) {
+fn cli(args: &str, oracles: &mut MakeOracles<'_>) -> (i32, String) {
     let args: Vec<String> = args.split_whitespace().map(String::from).collect();
     let mut out = Vec::new();
     let code = run(&args, oracles, &mut out);
@@ -25,11 +25,8 @@ fn cli(args: &str, oracles: &mut Oracles<'_>) -> (i32, String) {
     clippy::unnecessary_wraps,
     reason = "an `Oracles` factory, which may fail"
 )]
-fn agree() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
-    Ok(vec![
-        Toy::new("a", true).boxed(),
-        Toy::new("b", false).boxed(),
-    ])
+fn agree() -> Result<Oracles, OracleError> {
+    Ok(Oracles::new(Toy::new("a"), Toy::new("b")))
 }
 
 /// The toys disagree where R1 is odd and N set.
@@ -37,10 +34,10 @@ fn agree() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
     clippy::unnecessary_wraps,
     reason = "an `Oracles` factory, which may fail"
 )]
-fn disagree() -> Result<Vec<Box<dyn Oracle>>, OracleError> {
-    let mut quirky = Toy::new("b", false);
+fn disagree() -> Result<Oracles, OracleError> {
+    let mut quirky = Toy::new("b");
     quirky.quirk = true;
-    Ok(vec![Toy::new("a", true).boxed(), quirky.boxed()])
+    Ok(Oracles::new(Toy::new("a"), quirky))
 }
 
 /// Every file under `root`, with its text, sorted.
@@ -110,9 +107,9 @@ fn check_fails_where_a_named_or_an_unnamed_value_changes() {
     );
     std::fs::write(&path, &text).unwrap();
     let mut drifted = || {
-        let mut b = Toy::new("b", false);
+        let mut b = Toy::new("b");
         b.r0 = Some(0xDEAD);
-        Ok(vec![Toy::new("a", true).boxed(), b.boxed()])
+        Ok(Oracles::new(Toy::new("a"), b))
     };
     let (code, out) = cli(&format!("check --root {r}"), &mut drifted);
     assert_eq!(code, 1, "{out}");
@@ -138,16 +135,27 @@ fn check_skips_the_json_files() {
     assert!(out.contains("broken.txt"), "{out}");
 }
 
+mod gen_gives_the_same_bytes_on_one_and_eight_threads_and_twice {
+    use super::gives_the_same_bytes;
+
+    sim_test_support::test_each!(gives_the_same_bytes; [
+        clz = "clz,nop",
+        udiv = "udiv,nop",
+        strt = "strt,nop",
+        b = "b,nop",
+        adr = "adr,nop",
+    ]);
+}
+
 /// One thread, eight threads, and the same again: the same bytes, the records and queue files included.
-#[test]
-fn gen_gives_the_same_bytes_on_one_and_eight_threads_and_twice() {
+fn gives_the_same_bytes(classes: &str) {
     let runs: Vec<Vec<(PathBuf, String)>> = [1, 8, 1, 8]
         .iter()
         .enumerate()
         .map(|(i, jobs)| {
             let root = scratch(&format!("threads{i}"));
             let args = format!(
-                "gen --class clz,udiv,adr,strt,b --jobs {jobs} --root {}",
+                "gen --class {classes} --jobs {jobs} --root {}",
                 root.display()
             );
             assert_eq!(cli(&args, &mut disagree).0, 0);
@@ -174,6 +182,77 @@ fn disagreements_are_recorded_and_queued_under_the_classs_name() {
     let (code, out) = cli(&format!("gen --class clz --root {r}"), &mut disagree);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("clz.jsonl exists"), "{out}");
+}
+
+/// Every file below `root/disagreements`, by name, with its text.
+fn records(root: &Path) -> Vec<(PathBuf, String)> {
+    let all = files(root).into_iter();
+    all.filter(|(p, _)| p.starts_with("disagreements"))
+        .collect()
+}
+
+/// A record that is another than the run's keeps its bytes, and the run's gets the next number; the run's own again is no new
+/// one; a number of the root the files move to (`--known`) is taken too.
+#[test]
+fn a_record_gets_the_first_number_no_other_has() {
+    let other = "{\"id\": \"clz-T1-1\"}\n".to_owned();
+    for known in [false, true] {
+        let (root, taken) = (
+            scratch(&format!("numbers-{known}")),
+            scratch(&format!("taken-{known}")),
+        );
+        let holder = if known { &taken } else { &root };
+        write_file(&holder.join("disagreements/clz-T1-1.json"), &other).unwrap();
+        let args = format!(
+            "gen --class clz --records 1 --root {} --known {}",
+            root.display(),
+            taken.display()
+        );
+        assert_eq!(cli(&args, &mut disagree).0, 0);
+        assert_eq!(
+            files(holder)[0].1,
+            other,
+            "the record there keeps its bytes"
+        );
+        let path = root.join("disagreements/clz-T1-2.json");
+        let mine = std::fs::read_to_string(&path).unwrap();
+        assert!(mine.contains("\"id\": \"clz-T1-2\""), "{mine}");
+        let queue = std::fs::read_to_string(root.join("hw-capture-queue/clz.jsonl")).unwrap();
+        assert!(queue.contains("\"id\":\"clz-T1-2\""), "{queue}");
+        // Again: the same record, no new one.
+        std::fs::remove_dir_all(root.join("thumb")).unwrap();
+        std::fs::remove_dir_all(root.join("hw-capture-queue")).unwrap();
+        let before = records(&root);
+        let (code, out) = cli(&args, &mut disagree);
+        assert!(code == 0 && out.contains(" 0 new records"), "{out}");
+        assert_eq!(records(&root), before);
+    }
+}
+
+/// A record whose file can't be written (a link to nowhere, which can't be read either) is an error.
+#[test]
+fn a_record_that_cant_be_written_is_a_host_error() {
+    let root = scratch("unwritable");
+    std::fs::create_dir_all(root.join("disagreements")).unwrap();
+    let link = root.join("disagreements/clz-T1-1.json");
+    std::os::unix::fs::symlink(root.join("none/such.json"), &link).unwrap();
+    let (code, out) = cli(
+        &format!("gen --class clz --root {}", root.display()),
+        &mut disagree,
+    );
+    assert_eq!((code, out.contains("clz-T1-1.json")), (2, true), "{out}");
+}
+
+/// A record that is there but can't be read is an error, no free number.
+#[test]
+fn a_record_that_cant_be_read_is_a_host_error() {
+    let root = scratch("unreadable");
+    std::fs::create_dir_all(root.join("disagreements/clz-T1-1.json")).unwrap();
+    let (code, out) = cli(
+        &format!("gen --class clz --root {}", root.display()),
+        &mut disagree,
+    );
+    assert_eq!((code, out.contains("clz-T1-1.json")), (2, true), "{out}");
 }
 
 #[test]
@@ -205,9 +284,9 @@ fn gen_prints_the_pairs_shown_and_those_left() {
     );
     // Oracles that disagree on every case: each pair is left, with its reason.
     let mut drifted = || {
-        let mut b = Toy::new("b", false);
+        let mut b = Toy::new("b");
         b.r0 = Some(0xDEAD);
-        Ok(vec![Toy::new("a", true).boxed(), b.boxed()])
+        Ok(Oracles::new(Toy::new("a"), b))
     };
     let root = scratch("summary-left");
     let (code, out) = cli(

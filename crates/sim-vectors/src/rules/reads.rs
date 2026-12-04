@@ -15,7 +15,7 @@ use crate::cases::Class;
 use crate::cases::{Position, allowed, found};
 use crate::format::Insn;
 use crate::oracle::layout;
-use crate::plan::value;
+use crate::plan::values::levels;
 use crate::rng::{Rng, hash};
 
 /// The rows of a plan whose runs test a rule.
@@ -158,7 +158,7 @@ fn word(rng: &mut Rng, (class, e): (Class, usize), rule: &Rule) -> Option<Insn> 
             _ => {
                 let class =
                     rng.below(u32::try_from(kind.classes(bits.len())).unwrap_or(1)) as usize;
-                value(rng, kind, bits.len(), class).0
+                levels(kind, bits.len())[class].0
             }
         };
         rm = if c == 'm' { v } else { rm };
@@ -194,7 +194,9 @@ fn state(rng: &mut Rng, rule: &Rule, insn: Insn) -> State {
     let sp = layout::STACK + 0x800;
     regs[13] = sp;
     regs[15] = layout::CODE + 0x2000 + 4 * rng.below(0x1000);
-    (roles.fix)(f, &mut regs);
+    if let Some(fix) = roles.fix {
+        fix(f, &mut regs);
+    }
     State {
         regs,
         xpsr: rng.next_u32() & 0xF80F_0000 | crate::format::XPSR_T,

@@ -61,7 +61,7 @@ fn unicorn_traces_the_accesses_of_a_step() {
     // LDR r0, [r2]
     unicorn.step(&initial, Insn::Narrow(0x6810)).unwrap();
     assert_eq!(
-        unicorn.accesses().unwrap(),
+        unicorn.accesses(),
         [Access {
             addr: layout::DATA + 0x10,
             size: 4,
@@ -83,14 +83,13 @@ impl Oracle for StandIn {
     }
 }
 
-/// Unicorn first, which traces, then the other; one that doesn't start is the error.
+/// Unicorn, which traces, and the other; one that doesn't start is the error.
 #[test]
-fn the_oracles_are_unicorn_then_qemu() {
+fn the_oracles_are_unicorn_and_qemu() {
     let mut oracles = both(|| Ok(StandIn)).unwrap();
-    let names: Vec<&str> = oracles.iter().map(|o| o.name()).collect();
-    assert_eq!(names, ["unicorn", "qemu"]);
-    assert!(oracles[0].accesses().is_some() && oracles[1].accesses().is_none());
-    let second = oracles[1].step(&initial(), Insn::Narrow(0xbf00));
+    assert_eq!(oracles.names(), ["unicorn", "qemu"]);
+    assert_eq!(oracles.tracing.name(), "unicorn");
+    let second = oracles.others[0].step(&initial(), Insn::Narrow(0xbf00));
     assert_eq!(second, Ok(Outcome::Exception(Exception::UndefInstr)));
     let failed = both(|| Err::<StandIn, _>(OracleError::Io("no qemu".into())));
     assert_eq!(failed.err(), Some(OracleError::Io("no qemu".into())));

@@ -14,8 +14,8 @@ fn config() -> Config<'static> {
     }
 }
 
-fn agreeing() -> Vec<Box<dyn Oracle>> {
-    vec![Toy::new("a", true).boxed(), Toy::new("b", false).boxed()]
+fn agreeing() -> Oracles {
+    Oracles::new(Toy::new("a"), Toy::new("b"))
 }
 
 /// Outside an IT block, last in one, and further in.
@@ -62,9 +62,9 @@ fn a_load_gets_the_memory_it_touched_as_its_blocks() {
 
 #[test]
 fn a_case_that_touches_memory_outside_the_windows_is_dropped() {
-    let mut far = Toy::new("a", true);
+    let mut far = Toy::new("a");
     far.read_at = Some(0x2000_0000);
-    let mut oracles = vec![far.boxed(), Toy::new("b", false).boxed()];
+    let mut oracles = Oracles::new(far, Toy::new("b"));
     let g = generate(class("CPS"), &config(), &mut oracles).unwrap();
     assert_eq!(g.file.tests.len(), 0);
     assert_eq!(g.rejected, g.attempts);
@@ -78,19 +78,19 @@ fn a_platform_fault_both_oracles_agree_on_is_dropped() {
         Exception::MemManage,
         Exception::SecureFault,
     ] {
-        let mut a = Toy::new("a", true);
+        let mut a = Toy::new("a");
         a.raises = Some(kind.clone());
-        let mut b = Toy::new("b", false);
+        let mut b = Toy::new("b");
         b.raises = Some(kind);
-        let g = generate(class("CPS"), &config(), &mut [a.boxed(), b.boxed()]).unwrap();
+        let g = generate(class("CPS"), &config(), &mut Oracles::new(a, b)).unwrap();
         assert_eq!(g.file.tests.len(), 0);
         assert_eq!(g.rejected, g.attempts);
     }
-    let mut a = Toy::new("a", true);
+    let mut a = Toy::new("a");
     a.raises = Some(Exception::UndefInstr);
-    let mut b = Toy::new("b", false);
+    let mut b = Toy::new("b");
     b.raises = Some(Exception::UndefInstr);
-    let g = generate(class("CPS"), &config(), &mut [a.boxed(), b.boxed()]).unwrap();
+    let g = generate(class("CPS"), &config(), &mut Oracles::new(a, b)).unwrap();
     assert_ne!(g.file.tests.len(), 0, "an UNDEFINSTR both give is a vector");
 }
 
@@ -99,16 +99,11 @@ fn faultmask_is_set_only_where_the_case_completes() {
     let g = generate(class("CMP (register)"), &config(), &mut agreeing()).unwrap();
     assert!(g.file.tests.iter().any(|v| v.initial.faultmask == 1));
     assert!(g.file.tests.iter().any(|v| v.initial.faultmask == 0));
-    let mut a = Toy::new("a", true);
+    let mut a = Toy::new("a");
     a.raises = Some(Exception::UndefInstr);
-    let mut b = Toy::new("b", false);
+    let mut b = Toy::new("b");
     b.raises = Some(Exception::UndefInstr);
-    let raising = generate(
-        class("CMP (register)"),
-        &config(),
-        &mut [a.boxed(), b.boxed()],
-    )
-    .unwrap();
+    let raising = generate(class("CMP (register)"), &config(), &mut Oracles::new(a, b)).unwrap();
     assert!(raising.file.tests.iter().all(|v| v.initial.faultmask == 0));
 }
 
@@ -117,24 +112,19 @@ fn primask_is_set_only_where_the_case_completes() {
     let g = generate(class("CMP (register)"), &config(), &mut agreeing()).unwrap();
     assert!(g.file.tests.iter().any(|v| v.initial.primask == 1));
     assert!(g.file.tests.iter().any(|v| v.initial.primask == 0));
-    let mut a = Toy::new("a", true);
+    let mut a = Toy::new("a");
     a.raises = Some(Exception::UndefInstr);
-    let mut b = Toy::new("b", false);
+    let mut b = Toy::new("b");
     b.raises = Some(Exception::UndefInstr);
-    let raising = generate(
-        class("CMP (register)"),
-        &config(),
-        &mut [a.boxed(), b.boxed()],
-    )
-    .unwrap();
+    let raising = generate(class("CMP (register)"), &config(), &mut Oracles::new(a, b)).unwrap();
     assert!(raising.file.tests.iter().all(|v| v.initial.primask == 0));
 }
 
 #[test]
 fn a_load_of_the_pc_from_an_unaligned_address_is_dropped() {
-    let mut a = Toy::new("a", true);
+    let mut a = Toy::new("a");
     a.read_at = Some(crate::oracle::layout::DATA + 0x8002);
-    let mut oracles = vec![a.boxed(), Toy::new("b", false).boxed()];
+    let mut oracles = Oracles::new(a, Toy::new("b"));
     let g = generate(class("LDR (immediate)"), &config(), &mut oracles).unwrap();
     // Only the pc's loads: the other loads from the same address stay.
     assert_ne!(g.file.tests.len(), 0);
@@ -148,9 +138,9 @@ fn a_load_of_the_pc_from_an_unaligned_address_is_dropped() {
 
 #[test]
 fn disagreements_are_shrunk_recorded_and_capped() {
-    let mut quirky = Toy::new("b", false);
+    let mut quirky = Toy::new("b");
     quirky.quirk = true;
-    let mut oracles = vec![Toy::new("a", true).boxed(), quirky.boxed()];
+    let mut oracles = Oracles::new(Toy::new("a"), quirky);
     let g = generate(class("CMP (register)"), &config(), &mut oracles).unwrap();
     let total: usize = g.counts.values().sum();
     assert!(total > g.disagreements.len(), "{total}");
@@ -173,18 +163,19 @@ fn disagreements_are_shrunk_recorded_and_capped() {
 
 #[test]
 fn an_undefined_word_whose_outcome_isnt_its_own_is_listed() {
-    let mut a = Toy::new("a", true);
+    let mut a = Toy::new("a");
     a.raises = Some(Exception::UndefInstr);
-    let mut b = Toy::new("b", false);
+    let mut b = Toy::new("b");
     b.raises = Some(Exception::UndefInstr);
-    let g = generate(Class::Undefined, &config(), &mut [a.boxed(), b.boxed()]).unwrap();
+    let g = generate(Class::Undefined, &config(), &mut Oracles::new(a, b)).unwrap();
     assert_eq!(g.file.class, "undefined");
-    assert_eq!(g.file.tests.len(), 128);
+    let words = undefined(false).len() + undefined(true).len();
+    assert_eq!(g.file.tests.len(), words);
     assert_eq!(g.unexpected, Vec::<String>::new());
     // Oracles that complete the words: no vector, each word listed.
     let completing = generate(Class::Undefined, &config(), &mut agreeing()).unwrap();
     assert_eq!(completing.file.tests.len(), 0);
-    assert_eq!(completing.unexpected.len(), 128);
+    assert_eq!(completing.unexpected.len(), words);
     assert_eq!(completing.rejected, completing.unexpected.len());
     assert!(
         completing.unexpected[0].starts_with("T16 "),
@@ -194,30 +185,17 @@ fn an_undefined_word_whose_outcome_isnt_its_own_is_listed() {
 }
 
 #[test]
-fn the_first_oracle_must_trace_and_there_must_be_one() {
-    let mut untraced = vec![Toy::new("a", false).boxed()];
-    assert_eq!(
-        generate(class("ADD (register)"), &config(), &mut untraced).unwrap_err(),
-        OracleError::Engine("a traces no accesses".into())
-    );
-    assert_eq!(
-        generate(class("ADD (register)"), &config(), &mut []).unwrap_err(),
-        OracleError::Engine("no oracle".into())
-    );
-}
-
-#[test]
 fn every_oracle_failure_surfaces() {
     let mut k = 1;
     loop {
-        let mut failing = Toy::new("a", true);
+        let mut failing = Toy::new("a");
         failing.fail_at = k;
-        let mut quirky = Toy::new("b", false);
+        let mut quirky = Toy::new("b");
         quirky.quirk = true;
         match generate(
             class("CLREX"),
             &config(),
-            &mut [failing.boxed(), quirky.boxed()],
+            &mut Oracles::new(failing, quirky),
         ) {
             Ok(g) => {
                 assert_ne!(g.disagreements.len(), 0);
@@ -232,10 +210,7 @@ fn every_oracle_failure_surfaces() {
 
 #[test]
 fn the_touched_bytes_become_word_aligned_blocks_merged_where_they_overlap() {
-    let windows = [Block {
-        addr: 0x100,
-        data: (0..32).collect(),
-    }];
+    let windows = [(0x100, 0x120)];
     let read = |addr, size| Access {
         addr,
         size,
@@ -245,16 +220,23 @@ fn the_touched_bytes_become_word_aligned_blocks_merged_where_they_overlap() {
         addr,
         data: range.collect(),
     };
+    let byte = |addr: u32| u8::try_from(addr - 0x100).unwrap();
     assert_eq!(
-        reduce(&windows, &[read(0x105, 2), read(0x10a, 1), read(0x110, 4)]),
+        reduce(
+            &windows,
+            &[read(0x105, 2), read(0x10a, 1), read(0x110, 4)],
+            byte
+        ),
         Some(vec![block(0x104, 4..12), block(0x110, 16..20)])
     );
-    assert_eq!(
-        reduce(&windows, &[read(0x11e, 4)]),
-        None,
-        "outside the window"
-    );
-    assert_eq!(reduce(&windows, &[]), Some(vec![]));
+    for outside in [read(0x11e, 4), read(0xfe, 2), read(0xFFFF_FFFE, 4)] {
+        assert_eq!(
+            reduce(&windows, &[outside], byte),
+            None,
+            "outside the window"
+        );
+    }
+    assert_eq!(reduce(&windows, &[], byte), Some(vec![]));
 }
 
 #[test]
@@ -288,12 +270,12 @@ fn shrinking_clears_the_special_registers_and_main_stacks_control() {
 }
 
 /// Toys that raise `a` and `b` for every instruction, `a` tracing.
-fn raising(a: Exception, b: Exception) -> Vec<Box<dyn Oracle>> {
-    let mut first = Toy::new("a", true);
+fn raising(a: Exception, b: Exception) -> Oracles {
+    let mut first = Toy::new("a");
     first.raises = Some(a);
-    let mut second = Toy::new("b", false);
+    let mut second = Toy::new("b");
     second.raises = Some(b);
-    vec![first.boxed(), second.boxed()]
+    Oracles::new(first, second)
 }
 
 #[test]
@@ -407,17 +389,17 @@ fn only_a_word_read_is_an_unaligned_word() {
     assert!(!unaligned_word(&[]));
 }
 
-/// tests/vectors/README.md: ±4 KiB around the pc and R13, ±9 KiB around the data window's middle.
+/// tests/vectors/README.md: ±4 KiB around the pc and R13, ±9 KiB around the data window's middle; the instruction's bytes
+/// before the memory's.
 #[test]
 fn the_windows_have_their_reach_and_the_instruction_at_the_pc() {
-    let mut rng = Rng::new(1);
     let adr = class("ADR");
     let plan = Plan::new(adr, 1, adr.rule(1).unwrap());
-    let case = plan.case(&plan.design().rows[0], 0).unwrap().case;
-    let mut state = case.state;
+    let mut prepared = plan.case(&plan.design().rows[0], 0).unwrap();
+    let state = &mut prepared.case.state;
     state.regs[15] = layout::CODE + 0x5002;
     state.regs[13] = layout::STACK + 0x804;
-    let windows = windows(&mut rng, &state, Insn::Wide(0x1234, 0x5678), None);
+    let windows = windows(state);
     let data = layout::DATA + layout::DATA_SIZE / 2;
     for (at, reach) in [
         (state.regs[15], 0x1000),
@@ -425,13 +407,28 @@ fn the_windows_have_their_reach_and_the_instruction_at_the_pc() {
         (data, 0x2400),
     ] {
         for addr in [at - reach, at, at + reach - 4] {
-            assert!(windows.iter().any(|b| b.contains(addr, 4)), "{addr:#x}");
+            assert!(
+                windows.iter().any(|w| w.0 <= addr && addr + 4 <= w.1),
+                "{addr:#x}"
+            );
         }
     }
-    let pc = state.regs[15];
-    let code = windows.iter().find(|b| b.contains(pc, 4)).unwrap();
-    let at = (pc - code.addr) as usize;
-    assert_eq!(code.data[at..at + 4], [0x34, 0x12, 0x78, 0x56]);
+    prepared.case.insn = Insn::Wide(0x1234, 0x5678);
+    prepared.memory = Memory::Word(0xA1B2_C3D4);
+    let touched = touched(
+        &prepared,
+        &[Access {
+            addr: layout::CODE + 0x5000,
+            size: 8,
+            write: false,
+        }],
+    );
+    let data = vec![0xD4, 0xC3, 0x34, 0x12, 0x78, 0x56, 0xB2, 0xA1];
+    let block = Block {
+        addr: layout::CODE + 0x5000,
+        data,
+    };
+    assert_eq!(touched, Some(vec![block]));
 }
 
 #[test]
@@ -448,11 +445,11 @@ fn primask_and_faultmask_take_their_four_pairs() {
 
 #[test]
 fn every_case_tried_is_a_vector_a_rejected_one_or_a_disagreement() {
-    let mut unaligned = Toy::new("a", true);
+    let mut unaligned = Toy::new("a");
     unaligned.read_at = Some(layout::DATA + 0x8002);
-    let mut quirky = Toy::new("b", false);
+    let mut quirky = Toy::new("b");
     quirky.quirk = true;
-    let mut oracles = [unaligned.boxed(), quirky.boxed()];
+    let mut oracles = Oracles::new(unaligned, quirky);
     let g = generate(class("LDR (immediate)"), &config(), &mut oracles).unwrap();
     let disagreements: usize = g.counts.values().sum();
     assert!(g.rejected > 0 && disagreements > 0);
@@ -504,36 +501,4 @@ fn a_byte_a_load_exclusive_and_an_agreed_unaligned_are_vectors() {
         let unaligned = |v: &Vector| !exclusive_address(v).is_multiple_of(4);
         assert!(g.file.tests.iter().any(unaligned), "{name}");
     }
-}
-
-/// The windows' words are the stream's, one after another, but the instruction's; a fill's words draw none.
-#[test]
-fn the_windows_words_are_the_streams_in_order() {
-    let cps = class("CPS");
-    let plan = Plan::new(cps, 0, cps.rule(0).unwrap());
-    let state = plan.case(&plan.design().rows[0], 0).unwrap().case.state;
-    let insn = Insn::Narrow(0xB672);
-    let mut rng = Rng::new(7);
-    let mut stream = rng.clone();
-    let drawn = windows(&mut rng, &state, insn, None);
-    for (i, w) in drawn.iter().enumerate() {
-        for (k, word) in w.data.chunks(4).enumerate() {
-            let mut expected = stream.next_u32().to_le_bytes();
-            let at = w.addr + 4 * u32::try_from(k).unwrap();
-            if i == 0 && at == state.regs[15] & !3 {
-                let low = (state.regs[15] & 3) as usize;
-                expected[low..low + 2].copy_from_slice(&insn.bytes());
-            }
-            assert_eq!(word, expected, "{at:#x}");
-        }
-    }
-    assert_eq!(rng.next_u32(), stream.next_u32(), "each word once");
-    let filled = windows(&mut rng, &state, insn, Some(0x1234_5678));
-    assert_eq!(rng.next_u32(), stream.next_u32(), "a fill draws none");
-    assert!(
-        filled[1]
-            .data
-            .chunks(4)
-            .all(|w| w == [0x78, 0x56, 0x34, 0x12])
-    );
 }

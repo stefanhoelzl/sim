@@ -1,0 +1,73 @@
+{
+  "id": "ldm-ldmia-ldmfd-T2-3",
+  "class": "LDM, LDMIA, LDMFD",
+  "encoding": "T2",
+  "insn": "e890 1555",
+  "initial": {
+    "regs": [
+      270563930,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583296,
+      0,
+      269606908
+    ],
+    "xpsr": 16777216,
+    "msp": 271583296,
+    "psp": 271583620,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 270563928,
+        "data": "587d254aef97bce1092e5378a0c5ea92375c0429cef39bc0650d3257fca4c9ee"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "unaligned"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          2549041701,
+          0,
+          772399548,
+          0,
+          3315628115,
+          0,
+          1547145962,
+          0,
+          4090374404,
+          0,
+          224772251,
+          0,
+          2768000818,
+          271583296,
+          0,
+          269606912
+        ],
+        "xpsr": 16777216,
+        "msp": 271583296,
+        "psp": 271583620,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

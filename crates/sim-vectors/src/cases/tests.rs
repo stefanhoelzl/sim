@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use super::*;
 use crate::format::XPSR_T;
 
@@ -59,10 +57,10 @@ fn a_class_is_found_by_its_slug() {
 
 #[test]
 fn an_undefined_word_is_none_of_the_tables_nor_an_instruction_they_leave_out() {
-    let mut rng = Rng::new(9);
     for wide in [false, true] {
-        for _ in 0..20 {
-            let insn = undefined(&mut rng, wide);
+        let words = undefined(wide);
+        assert!(words.len() > 100, "{}", words.len());
+        for insn in words {
             assert_eq!(found(insn), None, "{insn}");
             assert_eq!(matches!(insn, Insn::Wide(..)), wide);
             assert!(!foreign(insn), "{insn}");
@@ -104,18 +102,39 @@ fn an_undefined_word_raises_undefinstr_but_nocp_in_the_coprocessor_space() {
     );
 }
 
-/// A 32-bit word's first halfword starts with 0b11101, 0b11110, or 0b11111 [DDI0553 rB.z §C2.1 p.478].
+/// A 32-bit word's first halfword starts with 0b11101, 0b11110, or 0b11111 [DDI0553 rB.z §C2.1 p.478]; its second one's
+/// nibbles have each value, with each value of every other's.
 #[test]
 fn an_undefined_wide_word_is_of_each_32_bit_space_with_any_second_halfword() {
-    let mut rng = Rng::new(9);
-    let (mut spaces, mut seconds) = (BTreeSet::new(), BTreeSet::new());
-    for _ in 0..200 {
-        let w = word(undefined(&mut rng, true));
-        spaces.insert(w >> 27);
-        seconds.insert(w & 0xFFFF);
-    }
+    let words: Vec<u32> = undefined(true).into_iter().map(word).collect();
+    let spaces: BTreeSet<u32> = words.iter().map(|w| w >> 27).collect();
     assert_eq!(spaces, (0b11101..=0b11111).collect());
-    assert!(seconds.len() > 100, "{}", seconds.len());
+    for (a, b) in [(12, 8), (12, 4), (12, 0), (8, 4), (8, 0), (4, 0)] {
+        let pairs: BTreeSet<(u32, u32)> =
+            words.iter().map(|w| (w >> a & 15, w >> b & 15)).collect();
+        assert_eq!(pairs.len(), 256, "{a} {b}");
+    }
+}
+
+/// Every pair of values of two nibbles that an undefined word of 16 bits has is in one of them.
+#[test]
+fn the_undefined_narrow_words_show_every_pair_of_nibbles_there_is() {
+    let nibbles = |w: u32| [12, 8, 4, 0].map(|at| (w >> at & 0xF) as usize);
+    let pairs = |words: &[u32]| -> BTreeSet<Pair> {
+        words
+            .iter()
+            .flat_map(|&w| pairs_of(&nibbles(w)).collect::<Vec<_>>())
+            .collect()
+    };
+    let all: Vec<u32> = (0..0xE800)
+        .filter(|&w| {
+            let insn = Insn::from_word(w, false);
+            found(insn).is_none() && !foreign(insn)
+        })
+        .collect();
+    let chosen: Vec<u32> = undefined(false).into_iter().map(word).collect();
+    assert_eq!(pairs(&chosen), pairs(&all));
+    assert!(chosen.len() < all.len());
 }
 
 /// `ConditionHolds()` [DDI0553 rB.z §E2.1.56 p.1945-1946]: the flags N, Z, C, V (bits 3 to 0) a condition holds with

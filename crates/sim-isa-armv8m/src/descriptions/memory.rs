@@ -1538,12 +1538,25 @@ unprivileged_stores! {
 }
 
 /// A memory hint's registers: none is accessed. With `Rn` 15 a register or negative immediate form's pattern
-/// fixes more bits than the literal form's, which `Rn` 15 is [DDI0553 rB.z §C2.4.141 p.790]: a NOP as well. Else an
-/// index `m IN {13,15}` is UNPREDICTABLE.
-fn hint(rn: u32, rm: Option<u32>) -> Decoded<()> {
+/// fixes more bits than the literal form's, which `Rn` 15 is [DDI0553 rB.z §C2.4.141 p.790]: a NOP as well, but with `W`
+/// 1, the literal form's bit 21, a (0), set: UNPREDICTABLE ([`pld_literal`]). Else an index `m IN {13,15}` is
+/// UNPREDICTABLE.
+fn hint(w: u32, rn: u32, rm: Option<u32>) -> Decoded<()> {
     match rm {
-        Some(m) if rn != 15 => not_sp_or_pc([m]).map(|_| ()),
-        _ => Ok(()),
+        _ if rn == 15 => pld_literal(w),
+        Some(m) => not_sp_or_pc([m]).map(|_| ()),
+        None => Ok(()),
+    }
+}
+
+/// PLD (literal) with its bit 21 (`W` of PLDW's encodings), a (0) of its diagram [DDI0553 rB.z §C2.4.139 p.787]: a PLDW
+/// with `Rn` 15 is "SEE "PLD (literal)"" [§C2.4.140 p.788, §C2.4.141 p.790], and a (0) that is 1 is UNPREDICTABLE [§C1.4.1
+/// p.467 RJMVZ].
+fn pld_literal(bit_21: u32) -> Decoded<()> {
+    if bit_21 == 1 {
+        Err(Decode::Unpredictable)
+    } else {
+        Ok(())
     }
 }
 
@@ -1580,8 +1593,8 @@ memory_hints! {
     PldLit, "PLD (literal) [DDI0553 rB.z §C2.4.139 p.787]", {
         #[encoding(0b11111000, U[1], 0b0, z[1], 0b11111, 0b1111, imm12[12])]
         fn t1(U: u32, z: u32, imm12: u32) -> Decoded<Self> {
-            let _ = (U, z, imm12);
-            Ok(Self)
+            let _ = (U, imm12);
+            pld_literal(z).map(|()| Self)
         }
     };
     PldImm, "PLD, PLDW (immediate) [DDI0553 rB.z §C2.4.140 p.788]", {
@@ -1594,15 +1607,15 @@ memory_hints! {
 
         #[encoding(0b1111100000, W[1], 0b1, Rn[4], 0b1111, 0b1100, imm8[8])]
         fn t2(W: u32, Rn: u32, imm8: u32) -> Decoded<Self> {
-            let _ = (W, imm8);
-            hint(Rn, None).map(|()| Self)
+            let _ = imm8;
+            hint(W, Rn, None).map(|()| Self)
         }
     };
     PldReg, "PLD, PLDW (register) [DDI0553 rB.z §C2.4.141 p.790]", {
         #[encoding(0b1111100000, W[1], 0b1, Rn[4], 0b1111, 0b000000, shift[2], Rm[4])]
         fn t1(W: u32, Rn: u32, shift: u32, Rm: u32) -> Decoded<Self> {
-            let _ = (W, shift);
-            hint(Rn, Some(Rm)).map(|()| Self)
+            let _ = shift;
+            hint(W, Rn, Some(Rm)).map(|()| Self)
         }
     };
     PliImm, "PLI (immediate, literal) [DDI0553 rB.z §C2.4.142 p.791]", {
@@ -1616,7 +1629,7 @@ memory_hints! {
         #[encoding(0b111110010001, Rn[4], 0b1111, 0b1100, imm8[8])]
         fn t2(Rn: u32, imm8: u32) -> Decoded<Self> {
             let _ = imm8;
-            hint(Rn, None).map(|()| Self)
+            hint(0, Rn, None).map(|()| Self)
         }
 
         #[encoding(0b11111001, U[1], 0b0011111, 0b1111, imm12[12])]
@@ -1629,7 +1642,7 @@ memory_hints! {
         #[encoding(0b111110010001, Rn[4], 0b1111, 0b000000, imm2[2], Rm[4])]
         fn t1(Rn: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
             let _ = imm2;
-            hint(Rn, Some(Rm)).map(|()| Self)
+            hint(0, Rn, Some(Rm)).map(|()| Self)
         }
     };
     ReservedHint, "Reserved hint [DDI0553 rB.z §C2.2.9.4 p.486, §C2.3.4.1 p.511, §C2.3.7.8 p.520]", {

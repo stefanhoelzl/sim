@@ -1,38 +1,57 @@
-//! The rows besides the design's: an aligned access's three offsets, four places in IT blocks (executed and skipped,
-//! last and not last), and for MOV (immediate) T1 each condition with each NZCV and every ITSTATE an IT instruction
-//! makes, passed and failed.
+//! The rows besides the design's: an aligned access's three offsets, the places in IT blocks (1 to 4 instructions left,
+//! executed and skipped, a store-exclusive's executed ones also with its monitor open), and for MOV (immediate) T1 each
+//! condition with each NZCV and every ITSTATE an IT instruction makes, passed and failed. Their levels are those of the
+//! design's rows: of a word that isn't UNDEFINED, at an offset one that raises UNALIGNED or accesses memory, and in an IT
+//! block one that has an effect, so that a skipped one shows. An encoding with an UNDEFINED word has it last in a block, where
+//! it raises UNDEFINSTR, and skipped, where it raises nothing [DDI0553 rB.z §C1.3.3 p.463 RPCJZ, §C1.2.6 p.458 RCRWM].
 
-use super::{Plan, Row, TRIES, count, must_align};
+use super::{Column, Plan, Row, must_align};
 use crate::cases::{Position, condition_passed};
-use crate::format::XPSR_T;
-use crate::rng::{Rng, hash};
+use crate::format::{Exception, XPSR_T};
+use crate::rules::{Fields, Monitor, RULES};
 
 /// The encoding whose rows hold every condition and ITSTATE.
 const CONDITIONS: (&str, &str) = ("MOV (immediate)", "T1");
 
+/// The word a row asks for.
+#[derive(Clone, Copy, Debug)]
+enum Word {
+    /// One that isn't UNDEFINED and has an effect.
+    Effect,
+    /// One that isn't UNDEFINED, of a base that can hold this offset (not SP or the pc).
+    Offset(u32),
+    /// An UNDEFINED one.
+    Undefined,
+}
+
+/// The rows of other kinds that a design's rows are spread over.
+const SPREAD: usize = 8;
+
 impl Plan<'_> {
     /// The other rows, in this order: the offsets, the IT blocks, the conditions.
     pub(crate) fn others(&self) -> Vec<Row> {
-        let mut out = Vec::new();
+        let mut out: Vec<Row> = Vec::new();
         if must_align(self.rule) {
             for offset in 1..4 {
-                out.extend(self.other(
-                    &format!("unaligned{offset}"),
-                    Position::Outside,
-                    true,
-                    offset,
-                ));
+                let name = format!("unaligned{offset}");
+                out.extend(self.other(&name, out.len(), Position::Outside, Word::Offset(offset)));
             }
         }
-        let inner =
-            Position::Left(2 + u8::try_from(rng_of(&self.key(), "it").below(3)).unwrap_or(0));
-        for (name, position, executes) in [
-            ("it-run-last", Position::Left(1), true),
-            ("it-skip-last", Position::Left(1), false),
-            ("it-run-inner", inner, true),
-            ("it-skip-inner", inner, false),
-        ] {
-            out.extend(self.other(name, position, executes, 0));
+        for left in 1..=4 {
+            for (name, executes, open) in self.places() {
+                let name = format!("it-{name}-{left}");
+                let row = self.other(&name, out.len(), Position::Left(left), Word::Effect);
+                out.extend(row.map(|row| Row {
+                    executes,
+                    levels: self.opened(row.levels.clone(), open),
+                    ..row
+                }));
+            }
+        }
+        for (name, executes) in [("run", true), ("skip", false)] {
+            let name = format!("it-undefined-{name}-1");
+            let row = self.other(&name, out.len(), Position::Left(1), Word::Undefined);
+            out.extend(row.map(|row| Row { executes, ..row }));
         }
         if (self.rule.instruction, self.rule.encoding) == CONDITIONS {
             out.extend(self.conditions());
@@ -40,28 +59,73 @@ impl Plan<'_> {
         out
     }
 
-    /// The row `name` at `position`, its levels from its name's hash, of a word that stands there; with an offset,
-    /// of a base that can hold it (not SP or the pc).
-    fn other(&self, name: &str, position: Position, executes: bool, offset: u32) -> Option<Row> {
-        let mut rng = rng_of(&self.key(), name);
-        (0..TRIES).find_map(|_| {
-            let levels = self
-                .counts
-                .iter()
-                .map(|&n| rng.below(count(n)) as usize)
-                .collect();
+    /// The rows of a place in an IT block: their name, whether they execute, and whether a store-exclusive's monitor is open.
+    fn places(&self) -> Vec<(&'static str, bool, bool)> {
+        let mut out = vec![("run", true, false), ("skip", false, false)];
+        if matches!(self.rule.roles.monitor, Monitor::Store { .. }) {
+            out.push(("open", true, true));
+        }
+        out
+    }
+
+    /// `levels` with the monitor open, where `open` says.
+    fn opened(&self, mut levels: Vec<usize>, open: bool) -> Vec<usize> {
+        let monitor = self.columns.iter().position(|&c| c == Column::Monitor);
+        if let Some(c) = monitor.filter(|_| open) {
+            levels[c] = 0;
+        }
+        levels
+    }
+
+    /// Whether the word of `f` is a load or store of P 0 and W 0 of the P, U, W forms: UNDEFINED, or for the dual ones another
+    /// encoding's [DDI0553 rB.z §C2.4.78, §C2.4.85, §C2.4.224, "if P == '0' && W == '0'"].
+    pub(super) fn unindexed(&self, f: Fields) -> bool {
+        let has = |c: char| self.fields.iter().any(|field| field.0 == c);
+        "PUW".chars().all(has) && f.get('P') == 0 && f.get('W') == 0
+    }
+
+    /// Its place among the encodings of the rules.
+    pub(super) fn place(&self) -> usize {
+        let this = |r: &&crate::rules::Rule| {
+            (r.instruction, r.encoding) == (self.rule.instruction, self.rule.encoding)
+        };
+        let before = RULES.iter().take_while(|r| !this(r));
+        before.count()
+    }
+
+    /// The row `name` at `position`, the `k`-th of the other rows: the levels of the first of the design's rows, from the
+    /// `k`-th eighth of them on, whose word stands there and is the one `word` asks for.
+    fn other(&self, name: &str, k: usize, position: Position, word: Word) -> Option<Row> {
+        let rows = self.base.len();
+        (0..rows).find_map(|step| {
             let row = Row {
                 name: name.into(),
-                levels,
+                number: k,
+                levels: self.base[(k * rows / SPREAD + step) % rows].clone(),
                 position,
-                executes,
-                offset,
+                executes: true,
+                offset: if let Word::Offset(offset) = word {
+                    offset
+                } else {
+                    0
+                },
                 xpsr: None,
             };
-            let insn = self.word(&row)?;
-            let n = self.rule.fields_of(insn.word()).get('n');
-            let base = self.rule.roles.base.is_some() && n != 13 && n != 15;
-            (offset == 0 || base).then_some(row)
+            let case = self.case(&row, 0)?.case;
+            let f = self.rule.fields_of(case.insn.word());
+            // CLREX names no base.
+            let named = self.fields.iter().any(|field| field.0 == 'n');
+            let base = named && !matches!(f.get('n'), 13 | 15);
+            let ruling = self.rule.ruling(case.insn.word(), &case.state);
+            let undefined = ruling.is_some_and(|r| r.exception() == Some(&Exception::UndefInstr))
+                || self.unindexed(f);
+            let wanted = match word {
+                Word::Undefined => undefined,
+                // An access that isn't UNDEFINED is the one that must be aligned.
+                Word::Offset(_) => !undefined && base,
+                Word::Effect => !undefined && self.without_effect(&row.levels, f).is_none(),
+            };
+            wanted.then_some(row)
         })
     }
 
@@ -85,27 +149,24 @@ impl Plan<'_> {
         states.dedup();
         states
             .into_iter()
-            .filter_map(|(it, nzcv)| {
+            .enumerate()
+            .filter_map(|(k, (it, nzcv))| {
                 let left = 4 - u8::try_from(it.trailing_zeros()).unwrap_or(0);
                 let xpsr = xpsr_it(it) | nzcv << 28 | XPSR_T;
                 let row = self.other(
                     &format!("it{it:02x}-{nzcv:x}"),
+                    k,
                     Position::Left(left),
-                    condition_passed(xpsr),
-                    0,
+                    Word::Effect,
                 )?;
                 Some(Row {
+                    executes: condition_passed(xpsr),
                     xpsr: Some(xpsr),
                     ..row
                 })
             })
             .collect()
     }
-}
-
-/// The random numbers of the row `name` of the encoding `key`.
-fn rng_of(key: &str, name: &str) -> Rng {
-    Rng::new(hash(&format!("{key} {name}")))
 }
 
 /// The xPSR bits of ITSTATE `it`: IT\[1:0\] at 26:25, IT\[7:2\] at 15:10.
