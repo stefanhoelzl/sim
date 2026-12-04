@@ -87,3 +87,10 @@ found only where a column or list names them.
 - The last detection check is a sample of cargo-mutants on sim-isa-armv8m (a tenth of its 2892), the same on both sets;
   the hand-made list isn't run again, and nothing of either becomes permanent.
 - Tests are grouped by instruction, then encoding, never by number: one test per encoding in place of 16 parts.
+- The author may read its own disagreement records with a read-only script (the human, after a refusal).
+- PLD and PLDW get a ruling where the oracles disagree: they complete and only the pc moves [§C2.4.140, §C2.4.141:
+  the operation writes no register, flag, or pc; the effect is the memory system's]. The 10 records read: QEMU jumps to
+  0 and leaves the Thumb state on PLDW.
+- PLDW with Rn 15 [§C1.4.1 RJMVZ: PLD (literal)'s bit 21 is (0)] and PLD, PLDW (register) with Rm 13 or 15
+  [§C2.4.141] are UNPREDICTABLE in the rules; 20 stored vectors had them. Where the translator's verdict disagrees, the
+  author reports and changes nothing in the translator.
