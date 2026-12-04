@@ -23,3 +23,8 @@ the work (for example a set of distinct tuples, or a cheaper inner loop), with n
 - Measured before and after: the instructions of MLA's and SMLAL's plan tests (plain, `./x perf stat -e
   instructions:u`), and sim-vectors' library tests in one process with 16 and 1 threads under coverage (CPU).
 - `./x gate`.
+
+## Decisions while building (the human, 2026-12-04)
+- `Plan::masks` follows in this feature: what each non-field column shows is computed once per distinct input it
+  depends on (the registers in their roles and the fields its rules read), not once per word; MLA's 38 416 words show 4
+  distinct tuples of those columns. The inputs are shown by the code, and the regeneration proves no vector changes.
