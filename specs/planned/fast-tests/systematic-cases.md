@@ -84,7 +84,7 @@ found only where a column or list names them.
 - The lost states of the set at ae877316c: MSP = PSP comes back as a state alternating over the rows; YIELD gets a ruling
   (NOP-compatible, §C2.4.493; QEMU's step runs the next instruction too), PLD and PLDW too if DDI0553 says the same;
   undefined words stay in IT blocks; fewer, chosen branch distances are accepted.
-- The last detection check is a sample of cargo-mutants on sim-isa-armv8m (a tenth of its 2892), the same on both sets;
+- (Replaced below.) A sample of cargo-mutants on sim-isa-armv8m (a tenth of its 2892), the same on both sets;
   the hand-made list isn't run again, and nothing of either becomes permanent.
 - Tests are grouped by instruction, then encoding, never by number: one test per encoding in place of 16 parts.
 - The author may read its own disagreement records with a read-only script (the human, after a refusal).
@@ -94,3 +94,7 @@ found only where a column or list names them.
 - PLDW with Rn 15 [§C1.4.1 RJMVZ: PLD (literal)'s bit 21 is (0)] and PLD, PLDW (register) with Rm 13 or 15
   [§C2.4.141] are UNPREDICTABLE in the rules; 20 stored vectors had them. Where the translator's verdict disagrees, the
   author reports and changes nothing in the translator.
+- The last detection check is a regular cargo-mutants run on sim-isa-armv8m with its own tests, a tenth of its mutants,
+  on the new set only (the human): every missed mutant is judged on its own, equivalent with a sentence, a gap closed
+  by a rule, or a gap into the backlog. No comparison with the old set; the hand-made list's runs and the state
+  comparison stay the evidence that nothing was lost.
