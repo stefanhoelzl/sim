@@ -1,7 +1,7 @@
 # Feature 12: the ISA vector generator's rows as a pruned tree
 
-Status: in planning; written with the human (2026-12-05), the next feature of fast-tests (the human). Milestone:
-[fast-tests](README.md). Feature 11's test restructuring follows it; its plan speedups (1 to 3) are dropped.
+Status: agreed by the human (2026-12-05): the tree, with a spike first; the design read's eleven findings folded in
+below. Milestone: [fast-tests](README.md). Feature 11's test restructuring follows it; its plan speedups are dropped.
 
 ## Today, and why it costs
 An encoding's rule (crates/sim-vectors/src/rules/table.rs) says when its word is UNPREDICTABLE as code on a whole word
@@ -29,9 +29,36 @@ R5, both are a low register.
 The enumeration of every word, the reach, the covering design over the counts, and the replacement search. The rules'
 `.u` closures become the field functions, rewritten from DDI0553 and checked against the manual one by one.
 
+## After the design read (the human, 2026-12-05)
+- **Why the tree and not levels alone:** group levels over today's enumeration, `.u` kept as a check on each word,
+  would give most of the speed (MLA: 6^4 against 16^4 tuples) with no rule rewritten, but keep the enumeration, the
+  reach, the covering design, and four row searches. The tree replaces them by one walk; the human chose it for that.
+  Rows don't shrink: two 16-level value columns need at least 256.
+- **A level picks a group; the value comes from the row** (as feature 8's markers do), different for two fields of one
+  group, so a register's bits keep varying. Lists and immediates keep their pattern levels; relation levels (the
+  same as a field, holds the base, below or above a field) come beside them.
+- **One per-word predicate falls out of the field functions** (run in order on a word's fields): the comparison with
+  the translator's UNPREDICTABLE verdict (feature 2's seam) stays, and so does `classify_fields`.
+- **The decode tables stay a check on each leaf** (`found`, plan.rs:617-620: SEE lines, e.g. ADD (immediate) T3 with
+  Rn 13); the walk backtracks where a leaf is another encoding's. `in_it`, `writes_pc`, `foreign` likewise.
+- **Columns in an order:** the fields in each rule's order (pattern order but MOV (register) T3 and ADD/SUB SP-register
+  T3, whose d needs y and i first), then the columns a field masks (values, memory, offsets, index, pc), then state.
+  A pair counts only where both levels are held (`masks`, `without_effect`). `left` keeps its proof by an exhaustive
+  walk over levels where a pair isn't shown.
+- **Rows of other kinds** (triples, IT, unaligned, `again`) are walks over the same tree.
+- **To decide after the spike:** `sim_vectors::design`'s users (sim-engine's cut tests, `undefined`, rules tests) and
+  format A's row names (README:44), a file format.
+
+## The spike, first
+The field functions and the walk for MLA T1, SMLALBB T1, LDM T2, STM T1, LDRD (immediate) T1, MOV (register) T3, UBFX,
+BFI, MSR (register), IT, STREX, beside today's plan, changing no vector: per encoding the rows, the plan's instructions,
+every pair a valid word shows (against today's exhaustive enumeration), the rows against today's design, and what a
+row's words look like. It stops and reports.
+
 ## Risks
-- Every vector changes (other register numbers, other rows): a regeneration, and fast-tests feature 8's checks: the
-  state comparison, the hand-made mutants, and a cargo-mutants run of the translator.
+- Every vector changes (other register numbers, other rows): a regeneration, the state comparison, the old pairs
+  counted on the new set, and the hand-made mutants (266) and the same tenth of cargo-mutants on both sets: the
+  new one loses none the old catches.
 - A rule whose answer differs within a level must give that field its own levels (lists, SYSm, immediates); each such
   field is found while rewriting its rule.
 - A walk that covers pairs greedily makes more rows than an orthogonal array where one fits; the count is measured.
