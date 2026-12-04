@@ -1,6 +1,6 @@
 # Feature 9: the translator's mutant gaps
 
-Status: agreed by the human (2026-12-04): unit tests for what a regular cargo-mutants run on sim-isa-armv8m leaves, and
+Status: done (36156a1ea, gate passed). Agreed by the human (2026-12-04): unit tests for what a regular cargo-mutants run on sim-isa-armv8m leaves, and
 its dead code. Milestone: [fast-tests](README.md).
 
 ## Goal
@@ -41,8 +41,9 @@ emitter.rs:282:21: differs only for an ITSTATE with IT[3:0] 0 and IT[7:5] not 0,
 ## Decisions while building (the human, 2026-12-04)
 - LDRD (literal)'s offset is held once by reworking `Dual` so that the literal form carries no `Address`; STRD's and
   LDRD (immediate)'s second copy (their `Base` beside the address) go the same way. No behavior changes: the ISA
-  vectors and the translator tests show it; the translator runs +0.01 % of its instructions over the 20 benchmarks
-  (aha-mont64 +0.17 %, qrduino +0.19 %), the generated code unchanged, accepted by the human, numbers rewritten.
+  vectors and the translator tests show it; the translator runs +0.10 % of its instructions over the 20 benchmarks
+  (from +0.14 % on ud to -0.10 % on qrduino) once `Indexed` is the one type of the immediate address (the diff read),
+  the generated code unchanged; the human accepted it, numbers rewritten.
 - The DSP list comes from the 69 encodings §C2.4 marks "Armv8-M DSP Extension only" (decode `if !HaveDSPExt() then
   UNDEFINED`, §C2.4.138 p.785 to §C2.4.293 p.1010); "§C1.3.3 p.463" in lib.rs:102, translate/effects.rs:104, and
   translate/mod.rs is corrected to that.

@@ -484,9 +484,9 @@ impl<'o> Emitter<'o> {
         self.site.pc
     }
 
-    /// Whether the DSP extension is present [DDI0553 rB.z §C1.3.3 p.463]: the only reader of the option on the
-    /// emitters' side, for MRS and MSR, which access GE only with it [DDI0553 rB.z §C2.4.125 p.756, §C2.4.126
-    /// p.762]. Every other instruction of the extension is resolved by its effects' `dsp` mark before it is
+    /// Whether the DSP extension is present [DDI0553 rB.z §C2.4.138 p.785 to §C2.4.293 p.1010]: the only reader of
+    /// the option on the emitters' side, for MRS and MSR, which access GE only with it [DDI0553 rB.z §C2.4.125 p.756,
+    /// §C2.4.126 p.762]. Every other instruction of the extension is resolved by its effects' `dsp` mark before it is
     /// written.
     pub(crate) const fn dsp(&self) -> bool {
         self.dsp

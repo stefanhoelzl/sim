@@ -137,8 +137,8 @@ const DSP: [[u16; 2]; 6] = [
     [0xFA01, 0xF082],
 ];
 
-/// Without the DSP extension its encodings are UNDEFINED [DDI0553 rB.z §C1.3.3 p.463]: UNDEFINSTR at the
-/// instruction, after its condition test, its cycles the exception's, the registers untouched.
+/// Without the DSP extension its encodings are UNDEFINED [DDI0553 rB.z §C2.4.138 p.785 to §C2.4.293 p.1010]:
+/// UNDEFINSTR at the instruction, after its condition test, its cycles the exception's, the registers untouched.
 #[test]
 fn a_dsp_instruction_without_the_extension_raises_undefined() {
     for code in DSP {

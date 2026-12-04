@@ -77,13 +77,16 @@ fn isa_with(dsp: bool, resolutions: Resolutions) -> Armv8m {
         .with_unpredictable(resolutions)
 }
 
-/// The code region with `code` at its start, the flash's last bytes 0xF1 to 0xFF; the RAM with each byte its offset's
-/// low byte plus 0x80, wrapping.
-fn memory(code: &[u16]) -> AddressSpace {
+/// A region beside the code and the RAM: its base, access, and bytes.
+type Region = (u32, Access, Vec<u8>);
+
+/// The code region of `code_size` bytes with `code` at its start, the flash's last bytes 0xF1 to 0xFF; the RAM with
+/// each byte its offset's low byte plus 0x80, wrapping; and the regions `more`.
+fn memory(code: &[u16], code_size: u32, more: &[Region]) -> AddressSpace {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    bytes.resize(CODE_SIZE as usize, 0);
+    bytes.resize(code_size as usize, 0);
     for (i, byte) in (0xF1..=0xFF_u8).enumerate() {
-        bytes[CODE_SIZE as usize - 15 + i] = byte;
+        bytes[code_size as usize - 15 + i] = byte;
     }
     let ram = (0..RAM_SIZE)
         .map(|i| i.to_le_bytes()[0].wrapping_add(0x80))
@@ -93,6 +96,9 @@ fn memory(code: &[u16]) -> AddressSpace {
         .region(CODE, Access::ReadOnly, bytes)
         .and_then(|b| b.region(RAM, Access::ReadWrite, ram))
         .unwrap();
+    for (base, access, bytes) in more {
+        builder.region(*base, *access, bytes.clone()).unwrap();
+    }
     builder.build()
 }
 
@@ -111,7 +117,7 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
     Core {
         isa: isa_with(true, crate::unpredictable::undefined),
         state,
-        address_space: memory(code),
+        address_space: memory(code, CODE_SIZE, &[]),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
 }

@@ -410,3 +410,59 @@ fn itstate_at_a_boundary_completes_the_state() {
         .collect();
     assert_eq!(itstates, [0x04, 0x08, 0]);
 }
+
+/// A resume takes the ITSTATE state word a boundary knows: at ITT EQ's last instruction (0x08) with the word still the
+/// first's (0x04), as the code leaves it inside an IT block, the state's word becomes 0x04; with the word unknown it
+/// stays 0x08.
+#[test]
+fn a_resume_takes_the_itstate_word_its_boundary_knows() {
+    for (known, expected) in [(Some(0x04), 0x04), (None, 0x08)] {
+        let (mut out, mut cold) = (BlockOut::new(layout()), super::Colds::new());
+        let key = BlockKey {
+            pc: CODE,
+            word: LAST,
+        };
+        let mut x = super::Emitter::new(&mut out, &mut cold, key, super::options(undefined));
+        x.it_word = known;
+        x.begin_block(CODE, 1);
+        x.boundary(CODE, 0, 0);
+        x.into_out();
+        let word = out.boundaries()[0].word;
+        let mut state = crate::Armv8mState {
+            itstate: 0x08,
+            ..crate::Armv8mState::default()
+        };
+        assert!(Armv8m::resumed(&mut state, word).is_some(), "{known:?}");
+        assert_eq!(state.itstate, expected, "{known:?}");
+    }
+}
+
+/// A block's max is the most expensive exit of its last instruction: with an exception's 1000 cycles, every other
+/// class 10, and the refill 1, `NOP; LDR r1, [r2]` (T1, §C2.4.78), a load that writes no pc, 10 + 10; `NOP; B .`, a
+/// branch that reads no memory, 10 + 10 + the refill.
+#[test]
+fn the_max_of_a_block_is_its_last_instruction_s_own_exit() {
+    let (mut out, isa) = (BlockOut::new(layout()), isa(COSTS[1], undefined));
+    for (code, max) in [(&[NOP, 0x6811][..], 20), (&[NOP, B_SELF], 21)] {
+        write(&isa, code, OUTSIDE, &mut out);
+        assert_eq!(out.max(), BlockCycles::new(max), "{code:04x?}");
+    }
+}
+
+/// A flag setter resolved as a NOP writes no flag: MSR `APSR_nzcvqg`, r0 (T1, F380 8C00) without the DSP extension,
+/// the case `GeWithoutDsp`, resolved as a NOP; CMP r0, #0; B .: the boundaries after the NOP and after CMP hold the
+/// state.
+#[test]
+fn a_flag_setter_resolved_as_a_nop_leaves_no_stale_flag() {
+    let without_dsp = Armv8mConfig {
+        dsp: false,
+        ..config()
+    };
+    let isa = Armv8m::new(without_dsp, |_| Cycles1::ONE)
+        .unwrap()
+        .with_unpredictable(RESOLUTIONS[1]);
+    let mut out = BlockOut::new(layout());
+    write(&isa, &[0xF380, 0x8C00, CMP, B_SELF], OUTSIDE, &mut out);
+    let spans: Vec<u32> = out.boundaries().iter().map(|b| b.span).collect();
+    assert_eq!(spans, [0, 0]);
+}

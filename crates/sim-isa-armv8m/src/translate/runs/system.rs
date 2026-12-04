@@ -529,6 +529,25 @@ fn wfe_with_an_event_clears_it_and_runs() {
     }
 }
 
+/// A stop ends its block, so the flags of the instruction before it reach the state though the next instruction
+/// writes them: `ADDS r0, #1` (T2) [DDI0553 rB.z §C2.4.5 p.537] of `0x7FFF_FFFF` gives `0x8000_0000`, N and V set, Z
+/// and C clear; then `CPSIE i` [DDI0553 rB.z §C2.4.43 p.606], `SEV`, `WFE` with the event register clear, or `WFI`
+/// [DDI0553 rB.z §C2.4.179 p.843, §C2.4.490 p.1435, §C2.4.491 p.1436]; then `CMP r0, #0` (T1) [DDI0553 rB.z
+/// §C2.4.40 p.600], which writes every flag, so none of ADDS's would be read in the block. The run stops after the stop
+/// with ADDS's flags.
+#[test]
+fn a_stop_ends_its_block_with_the_flags_before_it() {
+    for stop in [0xB662, 0xBF40, 0xBF20, 0xBF30] {
+        let mut regs = vec![(access!(r[0]), 0x7FFF_FFFF)];
+        regs.extend(super::with_flags([0, 1, 1, 0]));
+        let mut core = core(&[0x3001, stop, 0x2800, B_SELF], &regs);
+        assert_eq!(first_block(&mut core), RunEnd::Sync, "{stop:04x}");
+        assert_eq!(core.state.pc, CODE + 4, "{stop:04x}");
+        assert_eq!(core.state.r[0], 0x8000_0000, "{stop:04x}");
+        assert_eq!(super::flags(&core.state), [1, 0, 0, 1], "{stop:04x}");
+    }
+}
+
 /// The hints and barriers that do nothing in a single-core model: `YIELD` [DDI0553 rB.z §C2.4.493 p.1440] and
 /// `CSDB` [DDI0553 rB.z §C2.4.44 p.608], hints, 31; `DMB`, `DSB`, `ISB`, `SSBB`, `PSSBB` [DDI0553 rB.z §C2.4.58 p.632,
 /// §C2.4.59 p.633, §C2.4.65 p.643, §C2.4.212 p.890, §C2.4.146 p.797], barriers, 50; the reserved hints of both

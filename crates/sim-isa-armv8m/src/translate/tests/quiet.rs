@@ -5,6 +5,7 @@ use super::{Armv8m, Armv8mConfig, Cycles1, Effects, Flags, Instance, PriorityBit
 use super::{instances, resolved};
 use crate::__private::{Verdict, verdict};
 use crate::Unpredictable;
+use crate::it::ItState;
 use crate::translate::Mark;
 
 /// A pc at 0 mod 4.
@@ -187,4 +188,107 @@ fn a_marked_instance_is_as_its_mark_says_at_each_place() {
     });
     check(bkpt, |_| None);
     check(udf, |_| None);
+}
+
+/// MSR `APSR_nzcvq`, r0 (T1, F380 8800), writing no GE, is an instruction at each place, with and without the DSP
+/// extension: only `mask` bit 0 writes GE [DDI0553 rB.z §C2.4.126 p.760, p.762].
+#[test]
+fn msr_of_the_apsr_without_ge_is_an_instruction_at_each_place() {
+    check([0xF380, 0x8800], |_| None);
+}
+
+/// The encodings of the DSP extension: each one DDI0553 rB.z §C2.4 marks "Armv8-M DSP Extension only", whose decode
+/// begins `if !HaveDSPExt() then UNDEFINED;`, by its section's title [DDI0553 rB.z §C2.4.138 p.785 to §C2.4.293
+/// p.1010].
+const DSP: [&str; 69] = [
+    "PKHBT, PKHTB T1",
+    "QADD T1",
+    "QADD16 T1",
+    "QADD8 T1",
+    "QASX T1",
+    "QDADD T1",
+    "QDSUB T1",
+    "QSAX T1",
+    "QSUB T1",
+    "QSUB16 T1",
+    "QSUB8 T1",
+    "SADD16 T1",
+    "SADD8 T1",
+    "SASX T1",
+    "SEL T1",
+    "SHADD16 T1",
+    "SHADD8 T1",
+    "SHASX T1",
+    "SHSAX T1",
+    "SHSUB16 T1",
+    "SHSUB8 T1",
+    "SMLABB, SMLABT, SMLATB, SMLATT T1",
+    "SMLAD, SMLADX T1",
+    "SMLALBB, SMLALBT, SMLALTB, SMLALTT T1",
+    "SMLALD, SMLALDX T1",
+    "SMLAWB, SMLAWT T1",
+    "SMLSD, SMLSDX T1",
+    "SMLSLD, SMLSLDX T1",
+    "SMMLA, SMMLAR T1",
+    "SMMLS, SMMLSR T1",
+    "SMMUL, SMMULR T1",
+    "SMUAD, SMUADX T1",
+    "SMULBB, SMULBT, SMULTB, SMULTT T1",
+    "SMULWB, SMULWT T1",
+    "SMUSD, SMUSDX T1",
+    "SSAT16 T1",
+    "SSAX T1",
+    "SSUB16 T1",
+    "SSUB8 T1",
+    "SXTAB T1",
+    "SXTAB16 T1",
+    "SXTAH T1",
+    "SXTB16 T1",
+    "UADD16 T1",
+    "UADD8 T1",
+    "UASX T1",
+    "UHADD16 T1",
+    "UHADD8 T1",
+    "UHASX T1",
+    "UHSAX T1",
+    "UHSUB16 T1",
+    "UHSUB8 T1",
+    "UMAAL T1",
+    "UQADD16 T1",
+    "UQADD8 T1",
+    "UQASX T1",
+    "UQSAX T1",
+    "UQSUB16 T1",
+    "UQSUB8 T1",
+    "USAD8 T1",
+    "USADA8 T1",
+    "USAT16 T1",
+    "USAX T1",
+    "USUB16 T1",
+    "USUB8 T1",
+    "UXTAB T1",
+    "UXTAB16 T1",
+    "UXTAH T1",
+    "UXTB16 T1",
+];
+
+/// Each encoding of the DSP list is one of the descriptions'.
+#[test]
+fn each_encoding_of_the_dsp_extension_is_described() {
+    let described: Vec<String> = super::encodings(256).map(|(name, _)| name).collect();
+    let missing: Vec<&str> = DSP
+        .into_iter()
+        .filter(|name| !described.iter().any(|d| d == name))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new());
+}
+
+/// Without the DSP extension, each instance of `encoding`, at an aligned pc outside an IT block, is UNDEFINED if and
+/// only if the encoding is of the extension.
+pub(super) fn check_dsp(encoding: &str) {
+    let (isa, of_dsp) = (core(false), DSP.contains(&encoding));
+    for (name, instance) in super::instances_of(encoding) {
+        let found = isa.instance_verdict(&instance.effects(), PC, ItState::new(OUTSIDE));
+        assert_eq!(found == Verdict::Undefined, of_dsp, "{name}: {found:?}");
+    }
 }

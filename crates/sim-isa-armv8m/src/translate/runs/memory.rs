@@ -3,9 +3,9 @@
 //! the flash's last bytes 0xF1 to 0xFF (`super::memory`).
 
 use sim::RunEnd;
-use sim::memory::{AccessKind, Align, Fault, FaultKind, Width};
+use sim::memory::{Access, AccessKind, Align, Fault, FaultKind, Width};
 
-use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, first_block};
+use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, first_block, memory};
 
 /// `LDRB r0, [r1]`, `LDRH r0, [r1]` [DDI0553 rB.z §C2.4.81 p.675, §C2.4.90 p.690], `LDRSB r0, [r1, r2]`,
 /// `LDRSH r0, [r1, r2]` [DDI0553 rB.z §C2.4.96 p.702, §C2.4.100 p.709], with r2 0.
@@ -155,6 +155,48 @@ fn strd_whose_second_word_faults_keeps_its_first() {
     let memory = &core.address_space;
     assert_eq!(memory.read(at, Width::W32, Align::Any), Ok(0x1111_1111));
     assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 0));
+}
+
+/// `LDRSB r0, [r1]` and `LDRSH r0, [r1]` (T1, F991 0000 and F9B1 0000) from a second read-write region, smaller than
+/// the RAM, so the slow path loads: the byte 0x80 and the halfword 0x8000, sign-extended, `0xFFFF_FF80` and
+/// `0xFFFF_8000` [DDI0553 rB.z §C2.4.94 p.698, §C2.4.98 p.705].
+#[test]
+fn a_signed_load_from_another_read_write_region_sign_extends() {
+    const SECOND: u32 = 0x3000_0000;
+    let mut bytes = vec![0; 16];
+    (bytes[0], bytes[3]) = (0x80, 0x80);
+    for (load, at, expected) in [
+        ([0xF991, 0x0000], SECOND, 0xFFFF_FF80),
+        ([0xF9B1, 0x0000], SECOND + 2, 0xFFFF_8000),
+    ] {
+        let program = [load[0], load[1], B_SELF];
+        let mut core = core(&program, &[(access!(r[1]), at)]);
+        let second = (SECOND, Access::ReadWrite, bytes.clone());
+        core.address_space = memory(&program, CODE_SIZE, &[second]);
+        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{load:04x?}");
+        assert_eq!(core.state.r[0], expected, "{load:04x?}");
+    }
+}
+
+/// `STR r0, [r1]` (T1) [DDI0553 rB.z §C2.4.224 p.911] into a read-only region larger than every read-write one faults
+/// as a write to it, and writes nothing.
+#[test]
+fn a_store_into_a_read_only_region_larger_than_the_ram_faults() {
+    let program = [0x6008, B_SELF];
+    let at = CODE + 2 * RAM_SIZE - 0x100;
+    let mut core = core(
+        &program,
+        &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)],
+    );
+    core.address_space = memory(&program, 2 * RAM_SIZE, &[]);
+    let fault = Fault {
+        kind: FaultKind::ReadOnly,
+        addr: at,
+        access: AccessKind::Write,
+    };
+    assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
+    let memory = &core.address_space;
+    assert_eq!(memory.read(at, Width::W32, Align::Any), Ok(0));
 }
 
 /// The core of `program` with the registers `regs`, each UNPREDICTABLE case executed: the Cortex-M33's resolution of

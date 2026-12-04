@@ -28,20 +28,62 @@ const fn signed(imm32: u32, add: bool) -> i32 {
     }
 }
 
+/// An immediate form: `[Rn, #offset]`, pre-indexed `[Rn, #offset]!`, or post-indexed `[Rn], #offset`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Indexed {
+    /// The base.
+    n: RegNotPc,
+    /// `imm32`, added or subtracted.
+    offset: i32,
+    /// Whether the address is the offset one.
+    index: bool,
+    /// Whether the base takes the offset address.
+    wback: bool,
+}
+
+impl Indexed {
+    /// The form of the bits `P`, `U`, `W` (`index`, `add`, `wback`) and `imm32` on `n`.
+    const fn new(n: RegNotPc, imm32: u32, (index, add, wback): (u32, u32, u32)) -> Self {
+        Self {
+            n,
+            offset: signed(imm32, add == 1),
+            index: index == 1,
+            wback: wback == 1,
+        }
+    }
+
+    /// The case of a writeback into the transfer register `t`, which the M33 resolves [100230 r1p0-08 §C.11
+    /// p.126-127].
+    fn case(self, t: u32) -> Option<Unpredictable> {
+        (self.wback && self.n.number() == t).then_some(Unpredictable::BaseIsTransfer)
+    }
+
+    /// The address of the access into a scratch register: `index` the offset address, else the base.
+    fn emit(self, x: &mut Emitter) -> Rd {
+        let base = x.reg(self.n.into());
+        x.address(base, Offset::Imm(if self.index { self.offset } else { 0 }))
+    }
+
+    /// The address of the access as a base of several words: `index` the offset address, else the base.
+    const fn first(self) -> Base {
+        Base::Reg(self.n, if self.index { self.offset } else { 0 })
+    }
+
+    /// The base's new value of a writeback form, in a scratch register: the offset address.
+    fn offset_address(self, x: &mut Emitter) -> Option<(RegNotPc, Rd)> {
+        if !self.wback {
+            return None;
+        }
+        let base = x.reg(self.n.into());
+        Some((self.n, x.address(base, Offset::Imm(self.offset))))
+    }
+}
+
 /// Where a single access goes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Address {
-    /// `[Rn, #offset]`, pre-indexed `[Rn, #offset]!`, or post-indexed `[Rn], #offset`.
-    Imm {
-        /// The base.
-        n: RegNotPc,
-        /// `imm32`, added or subtracted.
-        offset: i32,
-        /// Whether the address is the offset one.
-        index: bool,
-        /// Whether the base takes the offset address.
-        wback: bool,
-    },
+    /// An immediate form.
+    Imm(Indexed),
     /// `[Rn, Rm, LSL #shift]`.
     Reg {
         /// The base.
@@ -60,13 +102,8 @@ pub(crate) enum Address {
 
 impl Address {
     /// The immediate forms of the bits `P`, `U`, `W` (`index`, `add`, `wback`) and `imm32` on `n`.
-    const fn imm(n: RegNotPc, imm32: u32, (index, add, wback): (u32, u32, u32)) -> Self {
-        Self::Imm {
-            n,
-            offset: signed(imm32, add == 1),
-            index: index == 1,
-            wback: wback == 1,
-        }
+    const fn imm(n: RegNotPc, imm32: u32, puw: (u32, u32, u32)) -> Self {
+        Self::Imm(Indexed::new(n, imm32, puw))
     }
 
     /// The offset form `[Rn, #imm32]`.
@@ -94,22 +131,15 @@ impl Address {
     /// p.126-127].
     fn case(self, t: u32) -> Option<Unpredictable> {
         match self {
-            Self::Imm { n, wback: true, .. } if n.number() == t => {
-                Some(Unpredictable::BaseIsTransfer)
-            }
-            _ => None,
+            Self::Imm(indexed) => indexed.case(t),
+            Self::Reg { .. } | Self::Literal { .. } => None,
         }
     }
 
-    /// The address of the access into a scratch register: `index` the offset address, else the base.
+    /// The address of the access into a scratch register.
     fn emit(self, x: &mut Emitter) -> Rd {
         match self {
-            Self::Imm {
-                n, offset, index, ..
-            } => {
-                let base = x.reg(n.into());
-                x.address(base, Offset::Imm(if index { offset } else { 0 }))
-            }
+            Self::Imm(indexed) => indexed.emit(x),
             Self::Reg { n, m, shift } => {
                 let (base, index) = (x.reg(n.into()), x.reg(m.into()));
                 x.address(base, Offset::Index(index, shift))
@@ -125,17 +155,10 @@ impl Address {
 
     /// The base's new value of a writeback form, in a scratch register: the offset address.
     fn offset_address(self, x: &mut Emitter) -> Option<(RegNotPc, Rd)> {
-        let Self::Imm {
-            n,
-            offset,
-            wback: true,
-            ..
-        } = self
-        else {
-            return None;
-        };
-        let base = x.reg(n.into());
-        Some((n, x.address(base, Offset::Imm(offset))))
+        match self {
+            Self::Imm(indexed) => indexed.offset_address(x),
+            Self::Reg { .. } | Self::Literal { .. } => None,
+        }
     }
 }
 
@@ -162,7 +185,7 @@ impl Load {
     }
 
     /// The load of a byte or a halfword into `rt`: 13 UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.675]; 15 is a memory
-    /// hint, whose pattern fixes more bits and decodes it first.
+    /// hint, whose pattern fixes more bits and decodes it first, else UNPREDICTABLE too.
     fn narrow(rt: u32, address: Address) -> Decoded<Self> {
         let [t] = not_sp_or_pc([rt])?;
         Ok(Self::new(t.number(), address))
@@ -188,7 +211,7 @@ impl Load {
         let written = self.address.offset_address(x);
         if self.to_pc {
             let at = match (self.address, written) {
-                (Address::Imm { index: true, .. }, Some((_, offset))) => offset,
+                (Address::Imm(Indexed { index: true, .. }), Some((_, offset))) => offset,
                 _ => self.address.emit(x),
             };
             x.unless_aligned_pc_load(at);
@@ -277,13 +300,9 @@ fn indexed(rn: u32, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<Address> {
 }
 
 /// The `T3` form of a narrow load (`P`, `U`, `W`): `Rt` 15 with P 1 and U, W 0 is a memory hint; `Rt` 15 with W 1
-/// UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.676].
+/// UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.676], which [`Load::narrow`] rejects.
 fn narrow_indexed(rt: u32, rn: u32, imm8: u32, puw: (u32, u32, u32)) -> Decoded<Load> {
-    let address = indexed(rn, imm8, puw)?;
-    if rt == 15 && puw.2 == 1 {
-        return Err(Decode::Unpredictable);
-    }
-    Load::narrow(rt, address)
+    Load::narrow(rt, indexed(rn, imm8, puw)?)
 }
 
 /// LDR (immediate).
@@ -947,49 +966,32 @@ impl StrhReg {
     }
 }
 
-/// The arguments of LDRD and STRD: the two transfer registers and the address of the first word.
+/// The transfer registers of LDRD and STRD.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Dual {
     t: RegNotPc,
     t2: RegNotPc,
-    address: Address,
     /// The UNPREDICTABLE case of the encoding, which the core model resolves.
     case: Option<Unpredictable>,
 }
 
 impl Dual {
-    /// The transfer registers `rt` and `rt2` of `address`: 13 or 15 UNPREDICTABLE, equal UNPREDICTABLE for a load;
-    /// writeback into either a case [DDI0553 rB.z §C2.4.85 p.683] [100230 r1p0-08 §C.11 p.126-127].
-    fn new(rt: u32, rt2: u32, address: Address, load: bool) -> Decoded<Self> {
+    /// The transfer registers `rt` and `rt2` at `indexed`, if any: 13 or 15 UNPREDICTABLE, equal UNPREDICTABLE for a
+    /// load; writeback into either a case [DDI0553 rB.z §C2.4.85 p.683] [100230 r1p0-08 §C.11 p.126-127].
+    fn new(rt: u32, rt2: u32, load: bool, indexed: Option<Indexed>) -> Decoded<Self> {
         if load && rt == rt2 {
             return Err(Decode::Unpredictable);
         }
         let [t, t2] = not_sp_or_pc([rt, rt2])?;
-        Ok(Self {
-            t,
-            t2,
-            address,
-            case: address.case(rt).or(address.case(rt2)),
-        })
+        let case = indexed.and_then(|i| i.case(rt).or(i.case(rt2)));
+        Ok(Self { t, t2, case })
     }
 
-    /// The base and the immediate forms of `P`, `U`, `W` and `imm8` times 4 on `Rn`: P and W 0 are other
-    /// instructions' patterns [DDI0553 rB.z §C2.4.85 p.683, SEE "Related encodings"], UNDEFINED until they are
-    /// described, before `Rn` 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.229 p.922] (LDRD's `Rn` 15 is its literal
-    /// form, the more specific pattern).
-    fn indexed(rn: u32, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<(RegNotPc, Address)> {
-        if p == 0 && w == 0 {
-            return Err(Decode::Undefined);
-        }
-        let n = not_pc(rn)?;
-        Ok((n, Address::imm(n, imm8 << 2, (p, u, w))))
-    }
-
-    /// LDRD from `first`, the address of the first word: both words staged, then the writeback, then the two
-    /// registers: a loaded base takes the loaded value [100230 r1p0-08 §C.11 p.126].
-    fn load(self, x: &mut Emitter, first: Base) {
+    /// LDRD from `first`, the address of the first word: both words staged, then the writeback of `indexed`, if
+    /// any, then the two registers: a loaded base takes the loaded value [100230 r1p0-08 §C.11 p.126].
+    fn load(self, x: &mut Emitter, first: Base, indexed: Option<Indexed>) {
         let stage = x.load_multiple(first, 2);
-        if let Some((n, value)) = self.address.offset_address(x) {
+        if let Some((n, value)) = indexed.and_then(|i| i.offset_address(x)) {
             x.write(n, value);
             x.free(value);
         }
@@ -1001,18 +1003,18 @@ impl Dual {
         x.unstage(stage);
     }
 
-    /// STRD: the first word, then the second, each addressed from the base, then the writeback; a stored base is
-    /// stored with its initial value [100230 r1p0-08 §C.11 p.127].
-    fn store(self, x: &mut Emitter) {
+    /// STRD at `indexed`: the first word, then the second, each addressed from the base, then the writeback; a stored
+    /// base is stored with its initial value [100230 r1p0-08 §C.11 p.127].
+    fn store(self, x: &mut Emitter, indexed: Indexed) {
         for (k, t) in [(0, self.t), (4, self.t2)] {
-            let a = self.address.emit(x);
+            let a = indexed.emit(x);
             if k != 0 {
                 x.lea(a, a, k);
             }
             let value = x.reg(t.into());
             x.store(Width::W32, Align::Natural, a, value);
         }
-        if let Some((n, value)) = self.address.offset_address(x) {
+        if let Some((n, value)) = indexed.offset_address(x) {
             x.write(n, value);
         }
     }
@@ -1026,15 +1028,26 @@ impl Dual {
     }
 }
 
+/// The immediate forms of LDRD and STRD, of `P`, `U`, `W` and `imm8` times 4 on `Rn`: P and W 0 are other
+/// instructions' patterns [DDI0553 rB.z §C2.4.85 p.683, SEE "Related encodings"], UNDEFINED until they are described,
+/// before `Rn` 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.229 p.922] (LDRD's `Rn` 15 is its literal form, the more
+/// specific pattern).
+fn dual_indexed(rn: u32, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<Indexed> {
+    if p == 0 && w == 0 {
+        return Err(Decode::Undefined);
+    }
+    Ok(Indexed::new(not_pc(rn)?, imm8 << 2, (p, u, w)))
+}
+
 /// LDRD (immediate).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct LdrdImm(Dual, Base);
+pub(crate) struct LdrdImm(Dual, Indexed);
 
 /// LDRD (immediate) [DDI0553 rB.z §C2.4.85 p.683]
 #[instruction(isa = Armv8m)]
 impl LdrdImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.load(x, self.1);
+        self.0.load(x, self.1.first(), Some(self.1));
     }
 
     fn effects(&self) -> Effects {
@@ -1048,13 +1061,12 @@ impl LdrdImm {
     /// Rn 15 is LDRD (literal), the more specific pattern.
     #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b1, Rn[4], Rt[4], Rt2[4], imm8[8])]
     fn t1(P: u32, U: u32, W: u32, Rn: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
-        let (n, address) = Dual::indexed(Rn, imm8, (P, U, W))?;
-        let first = if P == 1 { signed(imm8 << 2, U == 1) } else { 0 };
-        Dual::new(Rt, Rt2, address, true).map(|dual| Self(dual, Base::Reg(n, first)))
+        let indexed = dual_indexed(Rn, imm8, (P, U, W))?;
+        Dual::new(Rt, Rt2, true, Some(indexed)).map(|dual| Self(dual, indexed))
     }
 }
 
-/// LDRD (literal).
+/// LDRD (literal): the transfer registers and `imm32`, added or subtracted.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrdLit(Dual, i32);
 
@@ -1064,7 +1076,7 @@ impl LdrdLit {
     /// From `Align(PC, 4)` plus or minus `imm32`.
     fn emit(&self, x: &mut Emitter<'_>) {
         let first = (x.pc().wrapping_add(4) & !3).wrapping_add_signed(self.1);
-        self.0.load(x, Base::Address(first));
+        self.0.load(x, Base::Address(first), None);
     }
 
     fn effects(&self) -> Effects {
@@ -1087,20 +1099,19 @@ impl LdrdLit {
         if W == 1 {
             return Err(Decode::Unpredictable);
         }
-        let offset = signed(imm8 << 2, U == 1);
-        Dual::new(Rt, Rt2, Address::literal(U, imm8 << 2), true).map(|dual| Self(dual, offset))
+        Dual::new(Rt, Rt2, true, None).map(|dual| Self(dual, signed(imm8 << 2, U == 1)))
     }
 }
 
 /// STRD (immediate).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct StrdImm(Dual);
+pub(crate) struct StrdImm(Dual, Indexed);
 
 /// STRD (immediate) [DDI0553 rB.z §C2.4.229 p.922]
 #[instruction(isa = Armv8m)]
 impl StrdImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.store(x);
+        self.0.store(x, self.1);
     }
 
     fn effects(&self) -> Effects {
@@ -1113,8 +1124,8 @@ impl StrdImm {
 
     #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b0, Rn[4], Rt[4], Rt2[4], imm8[8])]
     fn t1(P: u32, U: u32, W: u32, Rn: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
-        let (_, address) = Dual::indexed(Rn, imm8, (P, U, W))?;
-        Dual::new(Rt, Rt2, address, false).map(Self)
+        let indexed = dual_indexed(Rn, imm8, (P, U, W))?;
+        Dual::new(Rt, Rt2, false, Some(indexed)).map(|dual| Self(dual, indexed))
     }
 }
 

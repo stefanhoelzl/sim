@@ -101,7 +101,8 @@ pub(crate) struct Effects {
 /// What the block code does for an instruction beyond its other effects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Mark {
-    /// An instruction of the DSP extension, UNDEFINED without it [DDI0553 rB.z §C1.3.3 p.463].
+    /// An instruction of the DSP extension, UNDEFINED without it: its decode begins `if !HaveDSPExt() then
+    /// UNDEFINED;` [DDI0553 rB.z §C2.4.138 p.785 to §C2.4.293 p.1010].
     Dsp,
     /// It runs whatever its condition (BKPT [DDI0553 rB.z §C2.4.25 p.579]), no condition test, and ends its block.
     Unconditional,

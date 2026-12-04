@@ -99,8 +99,8 @@ impl From<PriorityBits> for u8 {
 pub struct Armv8mConfig {
     /// The implemented priority bits, which BASEPRI keeps.
     pub priority_bits: PriorityBits,
-    /// Whether the DSP extension is present: without it, its encodings are UNDEFINED [DDI0553 rB.z §C1.3.3 p.463
-    /// RPCJZ]. The translator reads it.
+    /// Whether the DSP extension is present: without it, its encodings are UNDEFINED, each one's decode beginning
+    /// `if !HaveDSPExt() then UNDEFINED;` [DDI0553 rB.z §C2.4.138 p.785 to §C2.4.293 p.1010]. The translator reads it.
     pub dsp: bool,
 }
 

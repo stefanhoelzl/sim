@@ -118,6 +118,35 @@ fn msr_writing_ge_is_its_case_without_dsp() {
     assert_eq!(verdict(&isa(), msr, PC, OUTSIDE), Verdict::Instruction);
 }
 
+/// MOV.W sp, r0, LSL #1 (T3, EA4F 0D40): a shift, so `d` 13 is UNPREDICTABLE, an encoding without an instance
+/// [DDI0553 rB.z §C2.4.120 p.744].
+#[test]
+fn a_shifted_mov_into_sp_is_an_unpredictable_encoding() {
+    assert_eq!(
+        verdict(&isa(), [0xEA4F, 0x0D40], PC, OUTSIDE),
+        Verdict::Unpredictable(Unpredictable::Encoding)
+    );
+}
+
+/// LDR (immediate) [DDI0553 rB.z §C2.4.78 p.668] is UNPREDICTABLE only with writeback into its transfer register
+/// (`wback && n == t`): `LDR r1, [r1, #4]` (T1, 6849), its base the transfer register but no writeback, and
+/// `LDR.W r1, [r2, #4]!` (T4, F852 1F04), writeback into another base, are instructions; `LDR.W r1, [r1, #4]!` (T4,
+/// F851 1F04) is the case.
+#[test]
+fn only_a_writeback_into_the_transfer_register_is_its_case() {
+    let isa = isa();
+    for (word, expected) in [
+        ([0x6849, 0], Verdict::Instruction),
+        ([0xF852, 0x1F04], Verdict::Instruction),
+        (
+            [0xF851, 0x1F04],
+            Verdict::Unpredictable(Unpredictable::BaseIsTransfer),
+        ),
+    ] {
+        assert_eq!(verdict(&isa, word, PC, OUTSIDE), expected, "{word:04x?}");
+    }
+}
+
 /// ADDS r0, r1, r2 (T1, §C2.4.7).
 #[test]
 fn a_plain_add_is_an_instruction() {

@@ -346,4 +346,5 @@ sim_test_support::test_each!(check; const ENCODINGS: &[&str] = [
     no_jump_into_a_patch = crate::translate::tests::stops::check_no_jump_into_a_patch,
     stale_spans = crate::translate::tests::stops::check_stale_spans,
     allocations = crate::translate::tests::stops::allocations::check_encoding,
+    undefined_without_dsp = crate::translate::tests::quiet::check_dsp,
 ]);

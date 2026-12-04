@@ -77,3 +77,22 @@ fn a_low_product_is_right_whether_the_host_flags_are_free_or_live() {
         assert_eq!(flags(&live.state), [1, 0, 0, 0], "{code:04x?}");
     }
 }
+
+/// `MLA r3, r1, r8, r9` (T1, FB01 9308) behind `ADDS r0, #1` (T2) of `0xFFFF_FFFF`, whose carry `ADCS r4, r4` (T1)
+/// reads after it, so the host flags live across the MLA: R3 is R9 plus the low word of R1 times R8 [DDI0553 rB.z
+/// §C2.4.117 p.738], 10 + 3 x `0x8000_0001`, `0x8000_000D`; R4 is 5 + 5 + the carry 1, 11 [DDI0553 rB.z §C2.4.5
+/// p.537, §C2.4.2 p.530].
+#[test]
+fn mla_of_high_registers_is_right_with_the_host_flags_live() {
+    let start: [(Field, u32); 5] = [
+        (access!(r[0]), 0xFFFF_FFFF),
+        (access!(r[1]), 3),
+        (access!(r[4]), 5),
+        (access!(r[8]), 0x8000_0001),
+        (access!(r[9]), 10),
+    ];
+    let mut core = core(&[0x3001, 0xFB01, 0x9308, 0x4164, B_SELF], &start);
+    first_block(&mut core);
+    assert_eq!(core.state.r[3], 0x8000_000D);
+    assert_eq!(core.state.r[4], 11);
+}
