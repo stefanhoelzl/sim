@@ -1,0 +1,151 @@
+crates/sim-isa-armv8m/src/descriptions/alu.rs:143:9: delete match arm SRType::Rrx in carry_bit
+crates/sim-isa-armv8m/src/descriptions/alu.rs:48:40: replace | with ^ in Second::modified
+crates/sim-isa-armv8m/src/descriptions/alu.rs:48:52: replace | with ^ in Second::modified
+crates/sim-isa-armv8m/src/descriptions/alu.rs:72:58: replace | with ^ in Second::shifted
+crates/sim-isa-armv8m/src/descriptions/arith.rs:272:47: replace | with ^ in SubImm::t4
+crates/sim-isa-armv8m/src/descriptions/arith.rs:272:59: replace | with ^ in SubImm::t4
+crates/sim-isa-armv8m/src/descriptions/arith.rs:402:63: replace | with ^ in Compare::wide
+crates/sim-isa-armv8m/src/descriptions/arith.rs:458:24: replace | with ^ in CmpReg::t2
+crates/sim-isa-armv8m/src/descriptions/arith.rs:543:46: replace | with ^ in AddSpReg::t1
+crates/sim-isa-armv8m/src/descriptions/arith.rs:547:50: replace | with ^ in AddSpReg::t1
+crates/sim-isa-armv8m/src/descriptions/arith.rs:618:47: replace | with ^ in SubSpImm::t3
+crates/sim-isa-armv8m/src/descriptions/arith.rs:618:59: replace | with ^ in SubSpImm::t3
+crates/sim-isa-armv8m/src/descriptions/arith.rs:672:9: replace Adr::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/arith.rs:692:30: replace | with ^ in Adr::t2
+crates/sim-isa-armv8m/src/descriptions/arith.rs:692:42: replace | with ^ in Adr::t2
+crates/sim-isa-armv8m/src/descriptions/arith.rs:701:30: replace | with ^ in Adr::t3
+crates/sim-isa-armv8m/src/descriptions/arith.rs:701:42: replace | with ^ in Adr::t3
+crates/sim-isa-armv8m/src/descriptions/arith.rs:728:9: replace Movt::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/arith.rs:740:31: replace | with ^ in Movt::t1
+crates/sim-isa-armv8m/src/descriptions/arith.rs:740:41: replace | with ^ in Movt::t1
+crates/sim-isa-armv8m/src/descriptions/arith.rs:740:53: replace | with ^ in Movt::t1
+crates/sim-isa-armv8m/src/descriptions/arith.rs:802:49: replace | with ^ in MovRsr::t1
+crates/sim-isa-armv8m/src/descriptions/bits.rs:113:9: replace Rbit::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:138:9: replace Rev::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:172:9: replace Rev16::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:206:9: replace Revsh::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:277:9: replace Ubfx::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:314:9: replace Sbfx::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:391:9: replace Bfi::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:418:9: replace Bfc::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:530:9: replace Uxtb::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:561:9: replace Uxth::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:592:9: replace Sxtb::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:623:9: replace Sxth::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/bits.rs:73:9: replace Clz::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/branch.rs:16:25: replace | with ^ in long_offset
+crates/sim-isa-armv8m/src/descriptions/branch.rs:16:36: replace | with ^ in long_offset
+crates/sim-isa-armv8m/src/descriptions/branch.rs:16:47: replace | with ^ in long_offset
+crates/sim-isa-armv8m/src/descriptions/branch.rs:16:61: replace | with ^ in long_offset
+crates/sim-isa-armv8m/src/descriptions/branch.rs:191:30: replace | with ^ in It::itstate
+crates/sim-isa-armv8m/src/descriptions/branch.rs:89:27: replace | with ^ in B::t3
+crates/sim-isa-armv8m/src/descriptions/branch.rs:89:38: replace | with ^ in B::t3
+crates/sim-isa-armv8m/src/descriptions/branch.rs:89:49: replace | with ^ in B::t3
+crates/sim-isa-armv8m/src/descriptions/branch.rs:89:62: replace | with ^ in B::t3
+crates/sim-isa-armv8m/src/descriptions/control.rs:158:9: replace Nop::emit with ()
+crates/sim-isa-armv8m/src/descriptions/control.rs:162:9: replace Nop::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/control.rs:25:43: replace | with ^ in Blx::emit
+crates/sim-isa-armv8m/src/descriptions/control.rs:88:27: replace | with ^ in Cbz::t1
+crates/sim-isa-armv8m/src/descriptions/data.rs:145:44: replace | with ^ in AddSpImm::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:145:56: replace | with ^ in AddSpImm::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:158:28: replace | with ^ in AddSpImm::t4
+crates/sim-isa-armv8m/src/descriptions/data.rs:158:40: replace | with ^ in AddSpImm::t4
+crates/sim-isa-armv8m/src/descriptions/data.rs:197:44: replace | with ^ in CmnImm::t1
+crates/sim-isa-armv8m/src/descriptions/data.rs:197:56: replace | with ^ in CmnImm::t1
+crates/sim-isa-armv8m/src/descriptions/data.rs:245:44: replace | with ^ in CmpImm::t2
+crates/sim-isa-armv8m/src/descriptions/data.rs:245:56: replace | with ^ in CmpImm::t2
+crates/sim-isa-armv8m/src/descriptions/data.rs:314:25: replace | with ^ in AddReg::t2
+crates/sim-isa-armv8m/src/descriptions/data.rs:342:70: replace | with ^ in AddReg::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:414:38: replace | with ^ in MovImm::t2
+crates/sim-isa-armv8m/src/descriptions/data.rs:414:50: replace | with ^ in MovImm::t2
+crates/sim-isa-armv8m/src/descriptions/data.rs:435:31: replace | with ^ in MovImm::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:435:41: replace | with ^ in MovImm::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:435:53: replace | with ^ in MovImm::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:497:45: replace | with ^ in MovReg::t1
+crates/sim-isa-armv8m/src/descriptions/data.rs:531:70: replace | with ^ in MovReg::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:532:53: replace | with ^ in MovReg::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:532:60: replace << with >> in MovReg::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:532:65: replace | with ^ in MovReg::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:71:44: replace | with ^ in AddImm::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:71:56: replace | with ^ in AddImm::t3
+crates/sim-isa-armv8m/src/descriptions/data.rs:92:28: replace | with ^ in AddImm::t4
+crates/sim-isa-armv8m/src/descriptions/data.rs:92:40: replace | with ^ in AddImm::t4
+crates/sim-isa-armv8m/src/descriptions/dsp_multiply.rs:113:9: replace Smulwy::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/dsp_multiply.rs:142:9: replace Smlawy::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/dsp_multiply.rs:371:9: replace Smmla::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/dsp_multiply.rs:398:9: replace Smmls::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/helpers.rs:15:32: replace | with ^ in t32_expand_imm_c
+crates/sim-isa-armv8m/src/descriptions/helpers.rs:16:32: replace | with ^ in t32_expand_imm_c
+crates/sim-isa-armv8m/src/descriptions/helpers.rs:17:29: replace | with ^ in t32_expand_imm_c
+crates/sim-isa-armv8m/src/descriptions/helpers.rs:17:42: replace | with ^ in t32_expand_imm_c
+crates/sim-isa-armv8m/src/descriptions/helpers.rs:17:54: replace | with ^ in t32_expand_imm_c
+crates/sim-isa-armv8m/src/descriptions/helpers.rs:25:27: replace | with ^ in t32_expand_imm_c
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1091:53: replace << with >> in LdrdLit::t1
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1289:34: replace >> with << in Ldm::t1
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1301:36: replace | with ^ in Ldm::t2
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1301:46: replace | with ^ in Ldm::t2
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1307:47: replace | with ^ in Ldm::t3
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1344:36: replace | with ^ in Ldmdb::t1
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1344:46: replace | with ^ in Ldmdb::t1
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1395:36: replace | with ^ in Stm::t2
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1425:36: replace | with ^ in Stmdb::t1
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1431:47: replace | with ^ in Stmdb::t2
+crates/sim-isa-armv8m/src/descriptions/memory.rs:1447:49: replace | with ^ in unprivileged_load
+crates/sim-isa-armv8m/src/descriptions/memory.rs:176:53: replace | with ^ in Load::register
+crates/sim-isa-armv8m/src/descriptions/memory.rs:191:17: delete match arm (Address::Imm{index:true, ..}, Some((_, offset))) in Load::emit
+crates/sim-isa-armv8m/src/descriptions/memory.rs:283:26: replace == with != in narrow_indexed
+crates/sim-isa-armv8m/src/descriptions/multiply.rs:334:9: replace Udiv::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/multiply.rs:360:9: replace Sdiv::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/multiply.rs:52:9: replace Mla::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/multiply.rs:92:9: replace Mls::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/packing.rs:173:9: replace Sxtb16::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/packing.rs:18:5: replace dsp -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/packing.rs:199:9: replace Uxtb16::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/packing.rs:19:9: delete field mark from struct Effects expression in dsp
+crates/sim-isa-armv8m/src/descriptions/packing.rs:225:9: replace Sxtab16::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/packing.rs:252:9: replace Uxtab16::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/packing.rs:68:9: replace Pkh::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/packing.rs:80:30: replace | with ^ in Pkh::t1
+crates/sim-isa-armv8m/src/descriptions/saturate.rs:106:15: replace | with ^ in imm5
+crates/sim-isa-armv8m/src/descriptions/saturate.rs:121:9: replace Ssat::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/saturate.rs:162:9: replace Usat::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/saturate.rs:267:9: replace Usat16::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/simd.rs:415:9: replace Usad8::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/simd.rs:440:9: replace Usada8::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/sync.rs:348:9: replace Clrex::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/system.rs:265:34: replace && with || in Msr::effects
+crates/sim-isa-armv8m/src/descriptions/system.rs:468:13: delete field mark from struct Effects expression in Cps::effects
+crates/sim-isa-armv8m/src/descriptions/system.rs:545:9: replace Sev::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/system.rs:588:9: replace Wfe::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/descriptions/system.rs:623:9: replace Wfi::effects -> Effects with Default::default()
+crates/sim-isa-armv8m/src/it.rs:94:34: replace | with ^ in ItState::advance
+crates/sim-isa-armv8m/src/reset.rs:32:13: delete field execution_state from struct Armv8mState expression in Armv8m::reset
+crates/sim-isa-armv8m/src/reset.rs:33:13: delete field exception from struct Armv8mState expression in Armv8m::reset
+crates/sim-isa-armv8m/src/reset.rs:39:53: replace * with / in Armv8m::reset
+crates/sim-isa-armv8m/src/translate/emitter.rs:117:33: replace & with | in resumed
+crates/sim-isa-armv8m/src/translate/emitter.rs:118:30: replace >> with << in resumed
+crates/sim-isa-armv8m/src/translate/emitter.rs:198:30: replace << with >> in Emitter<'o>::boundary
+crates/sim-isa-armv8m/src/translate/emitter.rs:198:44: replace | with ^ in Emitter<'o>::boundary
+crates/sim-isa-armv8m/src/translate/emitter.rs:200:38: replace | with ^ in Emitter<'o>::boundary
+crates/sim-isa-armv8m/src/translate/emitter.rs:200:85: replace | with ^ in Emitter<'o>::boundary
+crates/sim-isa-armv8m/src/translate/emitter.rs:282:21: replace match guard self.itstate.in_block() with true in Emitter<'o>::advance
+crates/sim-isa-armv8m/src/translate/emitter.rs:308:38: replace << with >> in Emitter<'o>::rdx
+crates/sim-isa-armv8m/src/translate/emitter.rs:314:22: replace |= with &= in Emitter<'o>::rdx
+crates/sim-isa-armv8m/src/translate/emitter.rs:314:27: replace << with >> in Emitter<'o>::rdx
+crates/sim-isa-armv8m/src/translate/emitter.rs:457:27: replace match guard d.number() != 13 with true in Emitter<'o>::target
+crates/sim-isa-armv8m/src/translate/flags.rs:410:18: replace match guard written.contains(Flags::C) with true in Emitter<'_>::after_flags
+crates/sim-isa-armv8m/src/translate/flags.rs:69:25: replace | with ^ in Tracker::word
+crates/sim-isa-armv8m/src/translate/flags/places.rs:79:17: replace | with ^ in Places::word
+crates/sim-isa-armv8m/src/translate/flags/places.rs:79:31: replace | with ^ in Places::word
+crates/sim-isa-armv8m/src/translate/flags/places.rs:79:46: replace | with ^ in Places::word
+crates/sim-isa-armv8m/src/translate/flags/places.rs:89:24: replace | with ^ in Places::forget_host
+crates/sim-isa-armv8m/src/translate/memory.rs:308:21: delete match arm (Width::W8, Extend::Sign) in Emitter<'_>::write_cold
+crates/sim-isa-armv8m/src/translate/memory.rs:309:21: delete match arm (Width::W16, Extend::Sign) in Emitter<'_>::write_cold
+crates/sim-isa-armv8m/src/translate/memory.rs:80:44: replace && with || in Emitter<'_>::region
+crates/sim-isa-armv8m/src/translate/mod.rs:185:34: replace | with ^ in decode
+crates/sim-isa-armv8m/src/translate/mod.rs:429:25: replace match guard itstate.in_block() with true in Armv8m::form_first
+crates/sim-isa-armv8m/src/translate/mod.rs:476:35: replace && with || in Item::most
+crates/sim-isa-armv8m/src/translate/mod.rs:500:13: delete match arm (Plan::Resolved(_), _) in Item::written
+crates/sim-isa-armv8m/src/translate/mod.rs:637:40: replace | with ^ in <impl Translate for Armv8m>::key
+crates/sim-isa-armv8m/src/translate/mod.rs:96:44: replace - with +
+crates/sim-isa-armv8m/src/translate/mod.rs:96:44: replace - with /
