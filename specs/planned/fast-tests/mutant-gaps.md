@@ -37,3 +37,11 @@ translate's memory.rs:283-285 (Rt 15 is rejected earlier by `Load::narrow`); mem
 
 ## Backlog
 emitter.rs:282:21: differs only for an ITSTATE with IT[3:0] 0 and IT[7:5] not 0, which no instruction produces.
+
+## Decisions while building (the human, 2026-12-04)
+- LDRD (literal)'s offset is held once by reworking `Dual` so that the literal form carries no `Address`; STRD's and
+  LDRD (immediate)'s second copy (their `Base` beside the address) go the same way. No behavior changes: the ISA
+  vectors, the translator tests, and `./x bench` (no change) show it.
+- The DSP list comes from the 69 encodings §C2.4 marks "Armv8-M DSP Extension only" (decode `if !HaveDSPExt() then
+  UNDEFINED`, §C2.4.138 p.785 to §C2.4.293 p.1010); "§C1.3.3 p.463" in lib.rs:102, translate/effects.rs:104, and
+  translate/mod.rs is corrected to that.
