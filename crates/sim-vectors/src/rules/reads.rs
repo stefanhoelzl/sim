@@ -14,7 +14,7 @@ use core::num::NonZeroUsize;
 
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
-use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width};
+use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
@@ -201,7 +201,7 @@ fn architectural(mut s: Armv8mState) -> Armv8mState {
 }
 
 /// A run's end, its state and memory without the varied value, then the value it left and the one it started from.
-type Ran = ((RunEnd, Armv8mState, Soc), (u32, u32));
+type Ran = ((RunEnd, Armv8mState, Soc<Windows>), (u32, u32));
 
 /// Whether two runs from other values of one varied thing differ: in the rest, or in its value, unless both left it as
 /// it started (untouched) or both wrote the same.
@@ -243,6 +243,11 @@ const CHIP: &[Target<Windows>] = &[
     },
 ];
 
+impl Chip for Windows {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
 /// Invariants `description-sorted` and `window-is-bytes` of the chip of the oracles' memory.
 #[test]
 fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
@@ -252,7 +257,7 @@ fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
     assert!(sorted);
     let insn = Insn::from_word(0xBF00, false);
     let soc = memory(layout::CODE, insn);
-    let windows = soc.state::<Windows>().unwrap();
+    let windows = soc.state();
     let lengths = [
         windows.code.bytes().len(),
         windows.data.bytes().len(),
@@ -277,7 +282,7 @@ fn a_write_to_the_code_window_changes_nothing() {
 
 /// The code window, zero but for the instruction at the pc, and the data and stack windows, each word a function of its
 /// address, so that two stacks or two addresses load other values.
-fn memory(pc: u32, insn: Insn) -> Soc {
+fn memory(pc: u32, insn: Insn) -> Soc<Windows> {
     let mut code = vec![0; layout::CODE_SIZE as usize];
     let offset = (pc - layout::CODE) as usize;
     let bytes = insn.bytes();
@@ -295,7 +300,7 @@ fn memory(pc: u32, insn: Insn) -> Soc {
         data: patterned(layout::DATA, layout::DATA_SIZE),
         stack: patterned(layout::STACK, layout::STACK_SIZE),
     };
-    Soc::new(CHIP, windows)
+    Soc::new(windows)
 }
 
 /// The ISA the words run on: the DSP extension and four priority bits, as the vectors' board has, at a block cap of 1.
@@ -526,7 +531,7 @@ impl Encoded {
 /// A word's runs on a translator of its own.
 struct Runs<'e> {
     encoded: &'e Encoded,
-    translator: Translator<Armv8m>,
+    translator: Translator<Armv8m, Windows>,
     insn: Insn,
     base: Armv8mState,
 }

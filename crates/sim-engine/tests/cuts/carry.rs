@@ -8,7 +8,7 @@
 //! the row's hash. A test per scope runs the rows of its scope. Every class costs a cycle, so that each deadline is
 //! another boundary.
 
-use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 use sim::time::{Clock, CycleAt, Freq};
 use sim::{Core, CycleBudget};
 use sim_isa_armv8m::{Armv8m, Armv8mState};
@@ -253,7 +253,7 @@ fn case(row: &[usize], seed: u64) -> Case {
 }
 
 /// The core of `case` at its program's start.
-fn core(case: &Case) -> Core<Armv8m> {
+fn core(case: &Case) -> Core<Armv8m, Soc<Memories>> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + SIZE / 2,
@@ -299,19 +299,19 @@ const CHIP: &[Target<Memories>] = &[
 ];
 
 /// The code and the RAM.
-fn memory(code: &[u16]) -> Soc {
+fn memory(code: &[u16]) -> Soc<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     let memories = Memories {
         code: Flash::new(bytes),
         ram: Ram::new(vec![0x81; SIZE as usize]),
     };
-    Soc::new(CHIP, memories)
+    Soc::new(memories)
 }
 
 /// The windows of the chip that a program may write: the RAM.
-fn windows(soc: &Soc) -> Vec<(u32, &[u8])> {
-    let memories = soc.state::<Memories>().unwrap();
+fn windows(soc: &Soc<Memories>) -> Vec<(u32, &[u8])> {
+    let memories = soc.state();
     vec![(RAM, memories.ram.bytes())]
 }
 
@@ -323,10 +323,15 @@ fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
     assert!(sorted);
     let soc = memory(&[]);
-    let memories = soc.state::<Memories>().unwrap();
+    let memories = soc.state();
     let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
     let sizes: Vec<usize> = CHIP.iter().map(|t| t.size as usize).collect();
     assert_eq!(sizes, lengths);
+}
+
+impl Chip for Memories {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").

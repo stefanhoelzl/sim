@@ -85,7 +85,7 @@ macro_rules! test_routes {
             #[test]
             fn $name() {
                 use ::sim::memory::{
-                    AccessKind, Fault, FaultKind, Pieces, ReadResponse, Soc, Target, Width, WriteResponse,
+                    AccessKind, Chip, Fault, FaultKind, Pieces, ReadResponse, Soc, Target, Width, WriteResponse,
                 };
 
                 /// The offset and the bytes of each access the targets saw.
@@ -120,7 +120,13 @@ macro_rules! test_routes {
                     }
                     targets
                 };
-                let mut soc = Soc::new(RECORDING, Seen::new());
+                /// The chip of the recording targets.
+                struct Recording;
+                impl Chip for Recording {
+                    type State = Seen;
+                    const TARGETS: &'static [Target<Seen>] = RECORDING;
+                }
+                let mut soc = Soc::<Recording>::new(Seen::new());
                 let at = ::sim::time::Instant::from_ps(0);
                 for (addr, bytes) in $crate::routes::accesses(&WINDOWS) {
                     let width = match bytes {
@@ -136,7 +142,7 @@ macro_rules! test_routes {
                     let reads = route.map(|_| 0).ok_or(fault(AccessKind::Read));
                     let writes = route.map(|_| ()).ok_or(fault(AccessKind::Write));
                     assert_eq!((read, write), (reads, writes), "{addr:#x} {bytes}");
-                    let seen = soc.state_mut::<Seen>().map(core::mem::take).unwrap_or_default();
+                    let seen = core::mem::take(soc.state_mut());
                     let twice = route.map(|(_, offset)| [(offset, bytes); 2]);
                     assert_eq!(seen, twice.into_iter().flatten().collect::<Seen>(), "{addr:#x} {bytes}");
                 }

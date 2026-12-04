@@ -4,7 +4,7 @@
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{Pieces, Soc, Width};
+use sim::memory::{Chip, Pieces, Soc, Width};
 use sim::time::{CycleAt, Cycles1, Instant};
 use sim::{Core, RunEnd};
 use sim_engine::__private::stats;
@@ -71,19 +71,19 @@ pub(crate) fn isa(cap: usize) -> Armv8m {
 }
 
 /// The base and the bytes of each window of a chip that a program may write.
-pub(crate) type Windows = fn(&Soc) -> Vec<(u32, &[u8])>;
+pub(crate) type Windows<C> = fn(&Soc<C>) -> Vec<(u32, &[u8])>;
 
 /// A translator and the core it runs every run on, whose chip keeps the key of its code over them: a clone of a start's
 /// chip would take a fresh key and flush the translator's blocks (specs/planned/memory-access/code-in-ram.md).
-struct Side {
-    translator: Translator<Armv8m>,
-    core: Core<Armv8m>,
-    windows: Windows,
+struct Side<C: Chip> {
+    translator: Translator<Armv8m, C>,
+    core: Core<Armv8m, Soc<C>>,
+    windows: Windows<C>,
 }
 
-impl Side {
+impl<C: Chip> Side<C> {
     /// The side whose core is `start` with the ISA `isa`.
-    fn new(start: &Core<Armv8m>, isa: Armv8m, windows: Windows) -> Self {
+    fn new(start: &Core<Armv8m, Soc<C>>, isa: Armv8m, windows: Windows<C>) -> Self {
         Self {
             translator: translator(),
             core: Core {
@@ -96,7 +96,7 @@ impl Side {
 
     /// Writes the bytes of the chip's windows that differ from `start`'s, byte by byte, which no mark covers, so that its
     /// key stays; the chip's memory is then `start`'s.
-    fn write_back(&mut self, start: &Soc) {
+    fn write_back(&mut self, start: &Soc<C>) {
         let chip = &mut self.core.soc;
         let writes: Vec<(u32, u8)> = (self.windows)(chip)
             .into_iter()
@@ -115,7 +115,7 @@ impl Side {
     }
 
     /// A run of `start` to `deadline`, at this side's ISA and on its chip.
-    fn run(&mut self, start: &Core<Armv8m>, deadline: u64) -> RunEnd {
+    fn run(&mut self, start: &Core<Armv8m, Soc<C>>, deadline: u64) -> RunEnd {
         self.write_back(&start.soc);
         self.core.state = start.state;
         self.core.clock = start.clock;
@@ -126,9 +126,9 @@ impl Side {
 }
 
 /// Runs `start` on the first of the sides and, at cap 1, on the other to `deadline`, and compares their cores.
-fn compare(
-    [ours, theirs]: &mut [Side; 2],
-    start: &Core<Armv8m>,
+fn compare<C: Chip>(
+    [ours, theirs]: &mut [Side<C>; 2],
+    start: &Core<Armv8m, Soc<C>>,
     deadline: u64,
 ) -> Result<RunEnd, String> {
     let end = ours.run(start, deadline);
@@ -144,11 +144,11 @@ fn compare(
 /// Each stop of `start`, a program of `halfwords` halfwords at block cap 48 whose chip's writable windows are `windows`,
 /// and each stop after a resume at each stop, the flags there as they were or the bits of `altered`, as the run at
 /// block cap 1 stops; every run's blocks stay compiled for the next.
-pub(crate) fn stops_and_resumes(
-    start: &Core<Armv8m>,
+pub(crate) fn stops_and_resumes<C: Chip>(
+    start: &Core<Armv8m, Soc<C>>,
     halfwords: usize,
     altered: Option<u32>,
-    windows: Windows,
+    windows: Windows<C>,
 ) -> Result<(), String> {
     // Each instruction costs a cycle, and so does each refill.
     let last = u64::try_from(halfwords).unwrap() + 2;

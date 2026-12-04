@@ -44,7 +44,7 @@ fn a_core_clock_whose_period_isn_t_whole_picoseconds_is_refused() {
             vtor: FLASH,
             halting_debug: true,
         };
-        let soc = Soc::new(CPU_ONLY, cpu_only());
+        let soc = Soc::<CpuOnly>::new(cpu_only());
         let core = CortexM::new(config, soc, Translator::new().unwrap());
         assert_eq!(core.err(), Some(PeriodNotWhole(clock)), "{hz}");
     }
@@ -56,7 +56,7 @@ fn a_core_clock_whose_period_isn_t_whole_picoseconds_is_refused() {
 fn the_cpu_only_flash_and_sram_answer_the_path() {
     let mut state = cpu_only();
     state.flash.bytes_mut()[..4].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
-    let mut soc = Soc::new(CPU_ONLY, state);
+    let mut soc = Soc::<CpuOnly>::new(state);
     let at = Instant::from_ps(0);
     let flash_end = FLASH + FLASH_SIZE - 4;
     assert_eq!(

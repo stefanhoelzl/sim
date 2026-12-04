@@ -82,6 +82,11 @@ fn the_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
+impl sim::memory::Chip for Chip {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
@@ -101,7 +106,7 @@ fn chip(code: &[u16]) -> Chip {
 }
 
 /// A core at 160 MHz at the start of `code` on the chip, r2 at `base`.
-fn core(code: &[u16], base: u32) -> Core<Armv8m> {
+fn core(code: &[u16], base: u32) -> Core<Armv8m, Soc<Chip>> {
     let mut state = Armv8mState {
         t: 1,
         pc: CODE,
@@ -112,14 +117,14 @@ fn core(code: &[u16], base: u32) -> Core<Armv8m> {
     Core {
         isa: isa(48),
         state,
-        soc: Soc::new(CHIP, chip(code)),
+        soc: Soc::new(chip(code)),
         clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
 }
 
-fn state(core: &Core<Armv8m>) -> &Chip {
-    core.soc.state::<Chip>().unwrap()
+fn state(core: &Core<Armv8m, Soc<Chip>>) -> &Chip {
+    core.soc.state()
 }
 
 /// `MOVS r0, #1` (§C2.4.119), Alu 1; `LDR r1, [r2]` (T1, §C2.4.78) at cycle 1, Load 3; `STR r0, [r2, #4]` (T1,
@@ -161,13 +166,13 @@ const LOOP: [u16; 6] = [0x6811, 0x6853, 0x6091, 0x3801, 0xD1FA, B_SELF];
 /// The loops of a run of [`LOOP`].
 const LOOPS: u32 = 100;
 
-fn looping() -> Core<Armv8m> {
+fn looping() -> Core<Armv8m, Soc<Chip>> {
     let mut core = core(&LOOP, RAM);
     core.state.r[0] = LOOPS;
     core
 }
 
-fn reads_and_writes(core: &Core<Armv8m>) -> (usize, usize) {
+fn reads_and_writes(core: &Core<Armv8m, Soc<Chip>>) -> (usize, usize) {
     let seen = &state(core).ram.seen;
     let reads = seen.iter().filter(|s| matches!(s, Seen::Read(_))).count();
     (reads, seen.len() - reads)
@@ -195,7 +200,7 @@ fn a_warm_run_of_accesses_allocates_nothing() {
     let mut warm = looping();
     run(&mut translator, &mut warm, 100_000);
     let mut core = looping();
-    let chip = core.soc.state_mut::<Chip>().unwrap();
+    let chip = core.soc.state_mut();
     chip.ram.seen.reserve(3 * LOOPS as usize);
     core.budget.set_deadline(CycleAt::new(100_000));
     let mut end = None;

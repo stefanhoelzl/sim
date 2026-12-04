@@ -17,7 +17,7 @@ use crate::{BKPT, ENTRY, PS_PER_CYCLE, STACK, at, core, core_with};
 const LATE: u64 = 1_000;
 
 /// Runs `core` to `at(LATE)`, which a stopped core returns.
-fn run(core: &mut CortexM) {
+fn run<C: sim::memory::Chip>(core: &mut CortexM<C>) {
     assert_eq!(core.run_until(at(LATE)), at(LATE));
 }
 
@@ -29,7 +29,7 @@ fn stop(reason: StopReason, cycles: u64) -> Stop {
 }
 
 /// Runs `core` until `t` and checks the instant it returns, its cycles, and its pc.
-fn reaches(core: &mut CortexM, t: Instant, (edge, pc): (u64, u32)) {
+fn reaches<C: sim::memory::Chip>(core: &mut CortexM<C>, t: Instant, (edge, pc): (u64, u32)) {
     assert_eq!(core.run_until(t), at(edge), "{t:?}");
     assert_eq!((core.cycles(), core.state().pc), (CycleAt::new(edge), pc));
 }

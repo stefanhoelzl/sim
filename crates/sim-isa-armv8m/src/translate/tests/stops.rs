@@ -10,8 +10,8 @@ use sim::memory::Soc;
 use sim::{BlockCycles, Boundary, HostFlags};
 
 use super::{
-    Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, Cycles1, Instance, PriorityBits, Translate,
-    code_only, instances, instances_of, layout, undefined,
+    Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, CodeOnly, Cycles1, Instance, PriorityBits,
+    Translate, code_only, instances, instances_of, layout, undefined,
 };
 use crate::translate::decode;
 use crate::{CostClass, Resolution, Resolutions};
@@ -71,7 +71,7 @@ fn halfwords(instance: &Instance) -> Vec<u16> {
     }
 }
 
-fn space(code: &[u16]) -> Soc {
+fn space(code: &[u16]) -> Soc<CodeOnly> {
     code_only(code.iter().flat_map(|h| h.to_le_bytes()).collect())
 }
 

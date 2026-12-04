@@ -22,7 +22,7 @@
 //! ```
 //! use core::num::NonZeroUsize;
 //!
-//! use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Soc, Target};
+//! use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Soc, Target};
 //! use sim::time::{Clock, CycleAt, Cycles1, Freq};
 //! use sim::{Core, CycleBudget, RunEnd};
 //! use sim_engine::Translator;
@@ -33,14 +33,18 @@
 //! // MOVS r0, #42; ADDS r0, #1; B .
 //! let code = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
 //! // A chip of one flash at 0 that holds the code.
-//! const CHIP: &[Target<Flash>] = &[Target {
-//!     base: 0,
-//!     size: 6,
-//!     peek: Some(|flash, offset, width| flash.peek(offset, width)),
-//!     read: |flash, access| flash.read(access),
-//!     write: |flash, access, value| flash.write(access, value),
-//! }];
-//! let soc = Soc::new(CHIP, Flash::new(code));
+//! struct OneFlash;
+//! impl Chip for OneFlash {
+//!     type State = Flash;
+//!     const TARGETS: &'static [Target<Flash>] = &[Target {
+//!         base: 0,
+//!         size: 6,
+//!         peek: Some(|flash, offset, width| flash.peek(offset, width)),
+//!         read: |flash, access| flash.read(access),
+//!         write: |flash, access, value| flash.write(access, value),
+//!     }];
+//! }
+//! let soc = Soc::<OneFlash>::new(Flash::new(code));
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let budget = CycleBudget::new(CycleAt::new(2));
@@ -65,9 +69,12 @@ use core::marker::PhantomData;
 use core::num::NonZeroUsize;
 use std::io;
 
-use sim::memory::{CodeKey, Fault};
+use sim::memory::{Chip, Code, CodeKey, Fault, Soc};
 use sim::time::CycleCount;
-use sim::{BlockKey, BlockOut, Boundary, Core, ExitReason, HostFlags, Layout, RunEnd, Translate};
+use sim::{
+    AccessTable, BlockKey, BlockOut, Boundary, Core, ExitReason, HostFlags, Layout, RunEnd,
+    Translate,
+};
 
 use __private::Stats;
 use arena::Arena;
@@ -93,6 +100,7 @@ pub mod __private {
     use std::io;
 
     use sim::Translate;
+    use sim::memory::Chip;
 
     use crate::Translator;
 
@@ -115,7 +123,7 @@ pub mod __private {
     ///
     /// # Errors
     /// [`io::ErrorKind::InvalidInput`] for an arena outside those bounds; as [`Translator::new`].
-    pub fn with_arena<I: Translate>(bytes: usize) -> io::Result<Translator<I>> {
+    pub fn with_arena<I: Translate, C: Chip>(bytes: usize) -> io::Result<Translator<I, C>> {
         Translator::with_arena(bytes)
     }
 
@@ -124,38 +132,41 @@ pub mod __private {
     ///
     /// # Errors
     /// As [`with_arena`].
-    pub fn with_kept<I: Translate>(bytes: usize, kept: usize) -> io::Result<Translator<I>> {
+    pub fn with_kept<I: Translate, C: Chip>(
+        bytes: usize,
+        kept: usize,
+    ) -> io::Result<Translator<I, C>> {
         Translator::with_tables(bytes, kept)
     }
 
     /// Flushes `translator`: it forgets every block, so that a test may run other code at the same addresses on it.
-    pub fn flush<I: Translate>(translator: &mut Translator<I>) {
-        translator.flush();
+    pub fn flush<I: Translate, C: Chip>(translator: &mut Translator<I, C>) {
+        translator.engine.flush();
     }
 
     /// What `translator` did so far.
     #[must_use]
-    pub const fn stats<I: Translate>(translator: &Translator<I>) -> Stats {
-        translator.stats
+    pub const fn stats<I: Translate, C: Chip>(translator: &Translator<I, C>) -> Stats {
+        translator.engine.stats
     }
 
     /// The host addresses of the arena's code: the test seam of its protection.
     #[must_use]
-    pub fn code_range<I: Translate>(translator: &Translator<I>) -> Range<usize> {
-        translator.arena.base()..translator.arena.next()
+    pub fn code_range<I: Translate, C: Chip>(translator: &Translator<I, C>) -> Range<usize> {
+        translator.engine.arena.base()..translator.engine.arena.next()
     }
 
-    /// The host addresses of the translation cache's slots, reserved zeroed: the test seam of the pages it costs.
+    /// The host addresses of the translation cache's slots, a mapping: the test seam of the pages it costs.
     #[must_use]
-    pub fn cache_range<I: Translate>(translator: &Translator<I>) -> Range<usize> {
-        translator.cache.host_range()
+    pub fn cache_range<I: Translate, C: Chip>(translator: &Translator<I, C>) -> Range<usize> {
+        translator.engine.cache.host_range()
     }
 
     /// The host addresses of the code's stack, from its guard's first byte to the context above it: the test seam of
     /// its mapping.
     #[must_use]
-    pub fn code_stack<I: Translate>(translator: &Translator<I>) -> Range<usize> {
-        translator.stack.range()
+    pub fn code_stack<I: Translate, C: Chip>(translator: &Translator<I, C>) -> Range<usize> {
+        translator.engine.stack.range()
     }
 
     /// A block of the arena, cached or kept for a stop: its code's host addresses, its guest pc, and a copy of its code
@@ -172,10 +183,18 @@ pub mod __private {
 
     /// Each block `translator` holds, sorted by address: the profile's block map.
     #[must_use]
-    pub fn blocks<I: Translate>(translator: &Translator<I>) -> Vec<BlockInfo> {
-        let (base, code) = (translator.arena.base(), translator.arena.code());
-        let kept = translator.kept.iter().map(|(span, at)| (span.key, at));
+    pub fn blocks<I: Translate, C: Chip>(translator: &Translator<I, C>) -> Vec<BlockInfo> {
+        let (base, code) = (
+            translator.engine.arena.base(),
+            translator.engine.arena.code(),
+        );
+        let kept = translator
+            .engine
+            .kept
+            .iter()
+            .map(|(span, at)| (span.key, at));
         let mut starts: Vec<(usize, u32)> = translator
+            .engine
             .cache
             .iter()
             .chain(kept)
@@ -215,14 +234,68 @@ pub mod __private {
     }
 }
 
-/// The translator of the ISA `I`: its arena, its blocks, and the code's stack with its context.
+/// The translator of the ISA `I` for the chip type `C`: its engine, whose code calls the access of `C`.
 ///
-/// One translator runs the cores of one ISA value: its blocks are compiled for the `Translate` value of the core it
-/// first runs (its costs, its block cap, its resolutions of the UNPREDICTABLE cases), and it runs another core's code
-/// with them. A core of another ISA value needs a translator of its own; nothing checks it. It runs cores of any code:
-/// a core whose chip holds another key than its blocks' flushes them.
+/// One translator runs the cores of one ISA value and one chip type: its blocks are compiled for the `Translate` value
+/// of the core it first runs (its costs, its block cap, its resolutions of the UNPREDICTABLE cases), and it runs
+/// another core's code with them. A core of another ISA value needs a translator of its own; nothing checks it. A core
+/// of another chip type doesn't compile. It runs cores of any code: a core whose chip holds another key than its
+/// blocks' flushes them.
+pub struct Translator<I: Translate, C: Chip> {
+    engine: Engine<I>,
+    /// The chip type, invariant: no coercion makes a translator of one chip type one of another.
+    chip: PhantomData<fn(C) -> C>,
+}
+
+impl<I: Translate, C: Chip> Translator<I, C> {
+    /// A translator with an empty arena of the default size, 64 MiB.
+    ///
+    /// # Errors
+    /// [`io::ErrorKind::Unsupported`] on a host without BMI2; the error of the mapping of the arena, of the translation
+    /// cache's tables, or of the code's stack.
+    pub fn new() -> io::Result<Self> {
+        // invariant-not-enforced: space-is-the-chip (chip-type.md): the engine's code calls the access of `C` alone.
+        Self::with_arena(ARENA)
+    }
+
+    /// A translator whose arena holds `bytes`, its table of the blocks stops compile in proportion.
+    fn with_arena(bytes: usize) -> io::Result<Self> {
+        Self::with_tables(bytes, bytes / KEPT)
+    }
+
+    /// A translator whose arena holds `bytes` and whose table of the blocks stops compile keeps `kept` of them.
+    fn with_tables(bytes: usize, kept: usize) -> io::Result<Self> {
+        // invariant-not-enforced: space-is-the-chip (chip-type.md): the engine gets the helpers of `C`, and only this
+        // translator, whose cores' chips are `Soc<C>`, runs it.
+        Engine::with_tables(bytes, kept, native::helpers::<I, C>()).map(|engine| Self {
+            engine,
+            chip: PhantomData,
+        })
+    }
+
+    /// Runs `core` from its pc until its budget is spent, at the first instruction boundary at or after its deadline, a
+    /// raise, a breakpoint, or a fault. A core whose chip holds another key of its code than the cache flushes the
+    /// cache first.
+    pub fn run(&mut self, core: &mut Core<I, Soc<C>>) -> RunEnd {
+        // invariant-not-enforced: space-is-the-chip (chip-type.md): the core's chip is a `Soc<C>`, the chip of the
+        // helpers the engine's code calls.
+        self.engine.run(core)
+    }
+}
+
+/// The engine.
+impl<I: Translate + core::fmt::Debug, C: Chip> core::fmt::Debug for Translator<I, C> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Translator")
+            .field("engine", &self.engine)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The translator of the ISA `I` without the chip's type: its arena, its blocks, the code's stack with its context, and
+/// the access its code calls, of one chip type. One instance per ISA: the chip's type stops at [`Translator`].
 #[derive(Debug)]
-pub struct Translator<I: Translate> {
+struct Engine<I: Translate> {
     arena: Arena,
     stack: CodeStack,
     /// The key of the code the cache holds, from the first run on.
@@ -241,26 +314,15 @@ pub struct Translator<I: Translate> {
     kept: TranslationCache<Span>,
     boundaries: Boundaries,
     stats: Stats,
+    /// The access of each form the code calls: the helpers of the translator's chip type.
+    access: AccessTable,
     isa: PhantomData<fn() -> I>,
 }
 
-impl<I: Translate> Translator<I> {
-    /// A translator with an empty arena of the default size, 64 MiB.
-    ///
-    /// # Errors
-    /// [`io::ErrorKind::Unsupported`] on a host without BMI2; the error of the mapping of the arena, of the translation
-    /// cache's tables, or of the code's stack.
-    pub fn new() -> io::Result<Self> {
-        Self::with_arena(ARENA)
-    }
-
-    /// A translator whose arena holds `bytes`, its table of the blocks stops compile in proportion.
-    fn with_arena(bytes: usize) -> io::Result<Self> {
-        Self::with_tables(bytes, bytes / KEPT)
-    }
-
-    /// A translator whose arena holds `bytes` and whose table of the blocks stops compile keeps `kept` of them.
-    fn with_tables(bytes: usize, kept: usize) -> io::Result<Self> {
+impl<I: Translate> Engine<I> {
+    /// An engine whose arena holds `bytes`, whose table of the blocks stops compile keeps `kept` of them, and whose code
+    /// calls `access`.
+    fn with_tables(bytes: usize, kept: usize, access: AccessTable) -> io::Result<Self> {
         __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
             .and_then(|()| Arena::new(bytes))
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
@@ -278,6 +340,7 @@ impl<I: Translate> Translator<I> {
                 kept,
                 boundaries: Boundaries::with_capacity(bytes),
                 stats: Stats::default(),
+                access,
                 isa: PhantomData,
             })
     }
@@ -311,7 +374,7 @@ impl<I: Translate> Translator<I> {
             table: native::TABLE_AT,
             table_mask: native::TABLE_MASK,
             exit: self.arena.base() + stubs.exit,
-            access: native::helpers::<I>(),
+            access: self.access.clone(),
             changed: native::CHANGED,
             word: native::WORD,
             saved: isa
@@ -336,7 +399,7 @@ impl<I: Translate> Translator<I> {
 
     /// The key check, at every return to Rust: the cache takes the key of the code of `core`'s chip, at the first run
     /// without a flush, else after a flush where it held another, which also clears the context's `changed`.
-    fn check(&mut self, core: &Core<I>) {
+    fn check(&mut self, core: &Core<I, dyn Code>) {
         let key = core.soc.code();
         match self.code {
             Some(held) if held == key => {}
@@ -359,7 +422,7 @@ impl<I: Translate> Translator<I> {
     /// The code of the block at `key`, written into `out` at its first execution: code that runs at any address.
     fn block(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         key: BlockKey,
     ) -> Result<usize, Fault> {
@@ -377,7 +440,7 @@ impl<I: Translate> Translator<I> {
     /// Writes the block at `key` into `out`, or its first `count` instructions; the chip marks what they were fetched
     /// from.
     fn write(
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         key: BlockKey,
         count: Option<NonZeroUsize>,
@@ -420,7 +483,7 @@ impl<I: Translate> Translator<I> {
     /// indirect table, so that the run goes on from the state.
     fn once(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         entry: *const u8,
         count: NonZeroUsize,
@@ -451,7 +514,7 @@ impl<I: Translate> Translator<I> {
     /// is full, where it was placed, for the arena to take it back after its run.
     fn compile(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         span: Span,
         entry: *const u8,
@@ -471,7 +534,12 @@ impl<I: Translate> Translator<I> {
 
     /// Runs `core` with the code written into `out`, entered through the stub at `entry`: the key check first, at the
     /// run's entry and at each return to Rust.
-    fn run_with(&mut self, core: &mut Core<I>, out: &mut BlockOut, entry: *const u8) -> RunEnd {
+    fn run_with(
+        &mut self,
+        core: &mut Core<I, dyn Code>,
+        out: &mut BlockOut,
+        entry: *const u8,
+    ) -> RunEnd {
         self.check(core);
         if core.budget.has_time()
             && !self.cache.is_empty()
@@ -503,7 +571,7 @@ impl<I: Translate> Translator<I> {
     /// Runs the code at `block` from Rust until it returns; the end of the run, or `None` to go on.
     fn enter(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         entry: *const u8,
         block: usize,
@@ -520,7 +588,7 @@ impl<I: Translate> Translator<I> {
     /// What the run does after an exit for `reason`.
     fn left(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         entry: *const u8,
         reason: ExitReason,
@@ -535,7 +603,12 @@ impl<I: Translate> Translator<I> {
     /// diverted the code, leaves the state as it is there, the second part of `stop` the run's cycles before it; an exit
     /// after a store that changed translated code leaves it as at the boundary of the word in the context, every flag in
     /// its word.
-    fn execute(&mut self, core: &mut Core<I>, at: At, stop: Option<(Boundary, u32)>) -> ExitReason {
+    fn execute(
+        &mut self,
+        core: &mut Core<I, dyn Code>,
+        at: At,
+        stop: Option<(Boundary, u32)>,
+    ) -> ExitReason {
         let start = i64::try_from(left(core) - 1).unwrap_or(i64::MAX);
         let context = self.stack.context_mut();
         context.budget = start - i64::from(at.charged);
@@ -544,7 +617,9 @@ impl<I: Translate> Translator<I> {
         context.end = core.budget.now() + CycleCount::new(start.unsigned_abs());
         context.clock = core.clock;
         context.state = (&raw mut core.state).cast();
-        context.space = &raw mut core.soc;
+        // invariant-not-enforced: space-is-the-chip (chip-type.md): the address of the core's chip, a `Soc` of the
+        // chip type of the engine's access, without its type.
+        context.space = (&raw mut core.soc).cast();
         native::enter(self.arena.memory(), at.stub, &mut self.stack, at.code);
         self.stats.entries += 1;
         #[expect(
@@ -578,7 +653,7 @@ impl<I: Translate> Translator<I> {
     #[inline(never)]
     fn partial(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         entry: *const u8,
     ) -> Option<RunEnd> {
@@ -595,7 +670,7 @@ impl<I: Translate> Translator<I> {
 
     /// The cached block that holds the pc of the state of `core` at one of its boundaries, where it can go on from the
     /// state: its offset in the arena, the boundary's number, the state it goes on from, and the host flags.
-    fn holding(&self, core: &Core<I>) -> Option<(usize, usize, I::State, HostFlags)> {
+    fn holding(&self, core: &Core<I, dyn Code>) -> Option<(usize, usize, I::State, HostFlags)> {
         let (base, pc) = (self.arena.base(), core.isa.key(&core.state).pc);
         core.isa.earlier_keys(&core.state).find_map(|key| {
             let start = self.cache.get(key)? - base;
@@ -611,7 +686,7 @@ impl<I: Translate> Translator<I> {
     #[inline(never)]
     fn resumed(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         entry: *const u8,
     ) -> Option<RunEnd> {
@@ -631,7 +706,7 @@ impl<I: Translate> Translator<I> {
     /// it where it does, and goes on with the instructions between them.
     fn run_inside(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         stub: *const u8,
         inside: Inside,
     ) -> Option<ExitReason> {
@@ -664,7 +739,7 @@ impl<I: Translate> Translator<I> {
     /// What the run does after an exit for `reason`: one only Rust can take goes on to its target while there is time.
     fn exited(
         &mut self,
-        core: &mut Core<I>,
+        core: &mut Core<I, dyn Code>,
         out: &mut BlockOut,
         reason: ExitReason,
     ) -> Option<RunEnd> {
@@ -680,7 +755,12 @@ impl<I: Translate> Translator<I> {
     }
 
     /// Patches the unchained exit the context names to the block of the state, unless finding it flushed the arena.
-    fn chain(&mut self, core: &mut Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
+    fn chain(
+        &mut self,
+        core: &mut Core<I, dyn Code>,
+        out: &mut BlockOut,
+        pc: u32,
+    ) -> Option<RunEnd> {
         // The exit leaves the address past its jump; the displacement is the jump's last 4 bytes.
         let (field, flushes) = (self.stack.context().patch - 4, self.stats.flushes);
         let key = core.isa.key(&core.state);
@@ -696,7 +776,12 @@ impl<I: Translate> Translator<I> {
     }
 
     /// Fills the table's entry of `pc` with the block of the state.
-    fn fill(&mut self, core: &mut Core<I>, out: &mut BlockOut, pc: u32) -> Option<RunEnd> {
+    fn fill(
+        &mut self,
+        core: &mut Core<I, dyn Code>,
+        out: &mut BlockOut,
+        pc: u32,
+    ) -> Option<RunEnd> {
         self.stats.misses += 1;
         let key = core.isa.key(&core.state);
         match self.block(core, out, key) {
@@ -754,13 +839,13 @@ struct Placed {
 }
 
 /// The cycles before the deadline of `core`, which isn't reached.
-fn left<I: Translate>(core: &Core<I>) -> u64 {
+fn left<I: Translate>(core: &Core<I, dyn Code>) -> u64 {
     core.budget.deadline().get() - core.budget.now().get()
 }
 
 /// How the run ends after an exit for `reason` at `pc` that needs no block, `fault` the context's; `None` for a
 /// lookup, for a stop, and for a change of translated code, after which the run goes on, to the key check, while there
-/// is time. One function for every ISA, not one per `Translator<I>`.
+/// is time. One function for every ISA, not one per `Engine<I>`.
 fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
     match reason {
         ExitReason::Raise => Some(RunEnd::Sync),
@@ -775,11 +860,9 @@ fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
     }
 }
 
-impl<I: Translate> Translator<I> {
-    /// Runs `core` from its pc until its budget is spent, at the first instruction boundary at or after its deadline, a
-    /// raise, a breakpoint, or a fault. A core whose chip holds another key of its code than the cache flushes the
-    /// cache first.
-    pub fn run(&mut self, core: &mut Core<I>) -> RunEnd {
+impl<I: Translate> Engine<I> {
+    /// Runs `core` as [`Translator::run`] does, its chip that of the engine's access.
+    fn run(&mut self, core: &mut Core<I, dyn Code>) -> RunEnd {
         self.arena.memory().arm();
         let stubs = self.stubs(&core.isa);
         let mut out = self.out(&core.isa, stubs);
@@ -795,7 +878,7 @@ impl<I: Translate> Translator<I> {
 #[cfg(test)]
 mod tests {
     use sim::CycleBudget;
-    use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Soc, Target};
+    use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Target};
     use sim::time::{Clock, CycleAt, Cycles1, Freq};
     use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 
@@ -805,16 +888,16 @@ mod tests {
     /// before. The tests of a full table use a smaller one (`__private::with_kept`).
     #[test]
     fn the_default_table_of_kept_blocks_keeps_1024() {
-        let mut translator = Translator::<Armv8m>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
         let span = |pc: u32| Span {
             key: BlockKey { pc, word: 1 << 8 },
             count: NonZeroUsize::MIN,
         };
         for k in 0..1024 {
-            assert!(!translator.kept.is_full(), "{k}");
-            assert!(translator.kept.insert(span(2 * k), 1), "{k}");
+            assert!(!translator.engine.kept.is_full(), "{k}");
+            assert!(translator.engine.kept.insert(span(2 * k), 1), "{k}");
         }
-        assert!(translator.kept.is_full());
+        assert!(translator.engine.kept.is_full());
     }
 
     /// The chip of the codes the tests run, one halfword or two: a flash at 0, its window 4 bytes.
@@ -826,6 +909,14 @@ mod tests {
         write: Flash::write,
     }];
 
+    /// The test chip's type.
+    struct FlashChip;
+
+    impl Chip for FlashChip {
+        type State = Flash;
+        const TARGETS: &'static [Target<Flash>] = CHIP;
+    }
+
     /// Invariants `description-sorted` and `even-ends` of the test chip: one window, its base and size multiples of 4, and
     /// the flash of each code of an even length.
     #[test]
@@ -834,7 +925,7 @@ mod tests {
         assert_eq!((CHIP[0].base % 4, CHIP[0].size % 4), (0, 0));
         for code in [&[0x4770][..], &[0x3001, 0xE7FD]] {
             let core = core(code, 1);
-            assert_eq!(core.soc.state::<Flash>().unwrap().bytes().len() % 2, 0);
+            assert_eq!(core.soc.state().bytes().len() % 2, 0);
         }
     }
 
@@ -842,7 +933,7 @@ mod tests {
     sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
     /// A core at the start of `code` with `cycles` to run, each instruction a cycle.
-    fn core(code: &[u16], cycles: u64) -> Core<Armv8m> {
+    fn core(code: &[u16], cycles: u64) -> Core<Armv8m, Soc<FlashChip>> {
         let priority_bits = PriorityBits::Four;
         let config = Armv8mConfig {
             priority_bits,
@@ -856,7 +947,7 @@ mod tests {
                 t: 1,
                 ..Armv8mState::default()
             },
-            soc: Soc::new(CHIP, Flash::new(bytes)),
+            soc: Soc::new(Flash::new(bytes)),
             clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
             budget: CycleBudget::new(CycleAt::new(cycles)),
         }
@@ -866,31 +957,31 @@ mod tests {
     fn the_stubs_and_a_patch_set_the_written_flag_and_an_entry_clears_it() {
         // ADDS r0, #1 (T2, §C2.4.5) and B back to it (T2, §C2.4.19), 1 and 2 cycles: 334 loops.
         let mut core = core(&[0x3001, 0xE7FD], 1002);
-        let mut translator = Translator::new().unwrap();
-        let stubs = translator.stubs(&core.isa);
-        assert!(translator.arena.written());
-        let mut out = translator.out(&core.isa, stubs);
+        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let stubs = translator.engine.stubs(&core.isa);
+        assert!(translator.engine.arena.written());
+        let mut out = translator.engine.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        let block = translator.block(&mut core, &mut out, key).unwrap();
-        let entry = translator.arena.at(stubs.entry);
+        let block = translator.engine.block(&mut core, &mut out, key).unwrap();
+        let entry = translator.engine.arena.at(stubs.entry);
         // The block's back edge leaves at its first use: its patch writes after the entry.
-        let end = translator.enter(&mut core, &mut out, entry, block);
-        assert_eq!((end, translator.stats.patches), (None, 1));
-        assert!(translator.arena.written());
+        let end = translator.engine.enter(&mut core, &mut out, entry, block);
+        assert_eq!((end, translator.engine.stats.patches), (None, 1));
+        assert!(translator.engine.arena.written());
         // The chained loop runs to its stop at a block's end, and nothing writes.
-        let end = translator.enter(&mut core, &mut out, entry, block);
+        let end = translator.engine.enter(&mut core, &mut out, entry, block);
         assert_eq!(end, Some(RunEnd::BudgetSpent));
-        assert!(!translator.arena.written());
+        assert!(!translator.engine.arena.written());
     }
 
     #[test]
     fn a_stop_inside_a_block_leaves_the_written_flag_set() {
         // ADDS r0, #1, a cycle; B back to it, 2: the deadline falls between them, where the bytes are written back.
         let mut core = core(&[0x3001, 0xE7FD], 1000);
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
         assert_eq!((core.budget.now().get(), core.state.pc), (1000, 2));
-        assert!(translator.arena.written());
+        assert!(translator.engine.arena.written());
     }
 
     #[test]
@@ -898,40 +989,40 @@ mod tests {
         // BX lr (§C2.4.29) to itself.
         let mut core = core(&[0x4770], 1000);
         core.state.lr = 1;
-        let mut translator = Translator::new().unwrap();
-        let stubs = translator.stubs(&core.isa);
-        let mut out = translator.out(&core.isa, stubs);
+        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let stubs = translator.engine.stubs(&core.isa);
+        let mut out = translator.engine.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        let block = translator.block(&mut core, &mut out, key).unwrap();
-        let entry = translator.arena.at(stubs.entry);
-        let end = translator.enter(&mut core, &mut out, entry, block);
-        assert_eq!((end, translator.stats.misses), (None, 1));
-        assert!(!translator.arena.written());
+        let block = translator.engine.block(&mut core, &mut out, key).unwrap();
+        let entry = translator.engine.arena.at(stubs.entry);
+        let end = translator.engine.enter(&mut core, &mut out, entry, block);
+        assert_eq!((end, translator.engine.stats.misses), (None, 1));
+        assert!(!translator.engine.arena.written());
         // The next entry of the run follows no write, and the filled table leads it to the stop.
-        let end = translator.enter(&mut core, &mut out, entry, block);
+        let end = translator.engine.enter(&mut core, &mut out, entry, block);
         assert_eq!(end, Some(RunEnd::BudgetSpent));
-        assert!(!translator.arena.written());
+        assert!(!translator.engine.arena.written());
     }
 
     #[test]
     fn a_run_s_start_arms_the_flag_and_its_first_entry_clears_it() {
         // ADDS r0, #1; B back to it, 3 cycles: 334 loops, the stop at a block's end.
         let mut core = core(&[0x3001, 0xE7FD], 1002);
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-        assert!(!translator.arena.written());
+        assert!(!translator.engine.arena.written());
         // A run whose budget is spent enters nothing: the flag stays as its start left it.
-        let warm = translator.stats;
+        let warm = translator.engine.stats;
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-        assert_eq!(translator.stats, warm);
-        assert!(translator.arena.written());
+        assert_eq!(translator.engine.stats, warm);
+        assert!(translator.engine.arena.written());
         // A run over the warm cache to the end of loop 3334 writes nothing: its first entry clears the flag, and the
         // second runs the last loop, whose 3 cycles are all that is left.
         core.budget.set_deadline(CycleAt::new(10_002));
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
         let entries = warm.entries + 2;
-        assert_eq!(translator.stats, Stats { entries, ..warm });
-        assert!(!translator.arena.written());
+        assert_eq!(translator.engine.stats, Stats { entries, ..warm });
+        assert!(!translator.engine.arena.written());
     }
 
     /// Within one run: a run's start arms the flag.
@@ -939,22 +1030,23 @@ mod tests {
     fn the_steady_state_leaves_the_written_flag_clear() {
         // ADDS r0, #1; B back to it, 3 cycles: 334 loops, the stop at a block's end.
         let mut core = core(&[0x3001, 0xE7FD], 1002);
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-        let stats = translator.stats;
+        let stats = translator.engine.stats;
         // Every step of a run before an entry, over a warm cache, but its arming: none writes.
-        let stubs = translator.stubs(&core.isa);
-        let mut out = translator.out(&core.isa, stubs);
+        let stubs = translator.engine.stubs(&core.isa);
+        let mut out = translator.engine.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        translator.block(&mut core, &mut out, key).unwrap();
-        assert!(!translator.arena.written());
-        assert_eq!(translator.stats, stats);
+        translator.engine.block(&mut core, &mut out, key).unwrap();
+        assert!(!translator.engine.arena.written());
+        assert_eq!(translator.engine.stats, stats);
     }
 
     /// Whether every entry of `translator`'s table is the empty one.
-    fn table_is_empty(translator: &Translator<Armv8m>) -> bool {
-        let empty = translator.arena.base() as u64;
+    fn table_is_empty(translator: &Translator<Armv8m, FlashChip>) -> bool {
+        let empty = translator.engine.arena.base() as u64;
         translator
+            .engine
             .stack
             .context()
             .table
@@ -964,7 +1056,7 @@ mod tests {
 
     /// `BX lr` (§C2.4.29) at 0 to itself, its core with `cycles` to run: an indirect exit to pc 0, the pc of an empty
     /// entry.
-    fn branch_to_0(cycles: u64) -> Core<Armv8m> {
+    fn branch_to_0(cycles: u64) -> Core<Armv8m, Soc<FlashChip>> {
         let mut core = core(&[0x4770], cycles);
         core.state.lr = 1;
         core
@@ -972,24 +1064,24 @@ mod tests {
 
     #[test]
     fn a_new_table_is_empty_before_and_after_the_stubs_and_a_branch_to_0_misses_it() {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
         assert!(table_is_empty(&translator));
         let mut core = branch_to_0(10);
-        translator.stubs(&core.isa);
+        translator.engine.stubs(&core.isa);
         assert!(table_is_empty(&translator));
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-        assert_eq!(translator.stats.misses, 1);
+        assert_eq!(translator.engine.stats.misses, 1);
         assert!(!table_is_empty(&translator));
     }
 
     #[test]
     fn a_flush_empties_the_table_and_a_branch_to_0_misses_it_again() {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
         assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
         assert!(!table_is_empty(&translator));
-        translator.flush();
+        translator.engine.flush();
         assert!(table_is_empty(&translator));
         assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
-        assert_eq!(translator.stats.misses, 2);
+        assert_eq!(translator.engine.stats.misses, 2);
     }
 }

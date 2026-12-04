@@ -5,8 +5,8 @@
 //! `Soc::read_piece` and `Soc::write_piece`.
 
 use sim::memory::{
-    Access, AccessKind, BusFault, ExecutableMemory, Fault, FaultKind, MemoryMapped, Piece, Pieces,
-    Ram, ReadResponse, Soc, Target, Width, WriteResponse,
+    Access, AccessKind, BusFault, Chip, ExecutableMemory, Fault, FaultKind, MemoryMapped, Piece,
+    Pieces, Ram, ReadResponse, Soc, Target, Width, WriteResponse, Written,
 };
 use sim::time::Instant;
 
@@ -56,12 +56,17 @@ const EVERYWHERE: &[Target<Everywhere>] = &[
     },
 ];
 
+impl Chip for Everywhere {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = EVERYWHERE;
+}
+
 /// The parts of `pieces` as a read takes them on [`EVERYWHERE`]: the pieces its targets saw, then its fault, which is
 /// the core's, since no target faults and every piece has one.
 fn parts(pieces: Pieces) -> Vec<Part> {
-    let mut soc = Soc::new(EVERYWHERE, Everywhere::default());
+    let mut soc = Soc::<Everywhere>::new(Everywhere::default());
     let end = soc.read(pieces, AT);
-    let seen = &soc.state::<Everywhere>().unwrap().seen;
+    let seen = &soc.state().seen;
     let taken = seen.iter().map(|&(addr, width)| piece(addr, width));
     taken
         .chain(end.err().map(|f| Part::Fault(f.kind)))
@@ -235,22 +240,24 @@ const PAIR: &[Target<Pair>] = &[
     },
 ];
 
-fn soc() -> Soc {
+impl Chip for Pair {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = PAIR;
+}
+
+fn soc() -> Soc<Pair> {
     let recorder = |base| Recorder {
         base,
         ..Recorder::default()
     };
-    Soc::new(
-        PAIR,
-        Pair {
-            low: recorder(LOW),
-            high: recorder(HIGH),
-        },
-    )
+    Soc::new(Pair {
+        low: recorder(LOW),
+        high: recorder(HIGH),
+    })
 }
 
-fn pair(soc: &Soc) -> &Pair {
-    soc.state::<Pair>().unwrap()
+fn pair(soc: &Soc<Pair>) -> &Pair {
+    soc.state()
 }
 
 fn access(offset: u32, width: Width) -> Access {
@@ -327,7 +334,7 @@ fn a_later_piece_s_bus_fault_leaves_the_earlier_pieces_taken() {
 #[test]
 fn a_target_s_bus_fault_stops_the_access() {
     let mut soc = soc();
-    soc.state_mut::<Pair>().unwrap().low.faults_at = Some(4);
+    soc.state_mut().low.faults_at = Some(4);
     let word = Pieces::split(LOW + 3, Width::W32);
     let fault = Fault {
         kind: FaultKind::Bus,
@@ -472,8 +479,11 @@ fn a_piece_reaches_the_window_that_holds_it() {
     ] {
         let mut soc = soc();
         let piece = aligned(addr, width);
-        assert_eq!(soc.read_piece(piece, AT), Ok(read), "{addr:#x}");
-        assert_eq!(soc.write_piece(piece, 0xA1B2_C3D4, AT), Ok(()));
+        assert_eq!(soc.read_piece(piece, || AT), Ok(read), "{addr:#x}");
+        assert_eq!(
+            soc.write_piece(piece, 0xA1B2_C3D4, || AT),
+            Ok(Written::Same)
+        );
         let seen = [
             Seen::Read(access(offset, width)),
             Seen::Write(access(offset, width), written),
@@ -502,8 +512,8 @@ fn a_piece_no_window_holds_is_a_bus_fault() {
         (u32::MAX, Width::W8),
     ] {
         let piece = aligned(addr, width);
-        assert_eq!(soc.read_piece(piece, AT), Err(BusFault::new()));
-        assert_eq!(soc.write_piece(piece, 0, AT), Err(BusFault::new()));
+        assert_eq!(soc.read_piece(piece, || AT), Err(BusFault::new()));
+        assert_eq!(soc.write_piece(piece, 0, || AT), Err(BusFault::new()));
     }
     assert_eq!(soc, self::soc());
 }
@@ -512,10 +522,10 @@ fn a_piece_no_window_holds_is_a_bus_fault() {
 #[test]
 fn a_piece_s_target_s_bus_fault_is_the_piece_s() {
     let mut soc = soc();
-    soc.state_mut::<Pair>().unwrap().low.faults_at = Some(4);
+    soc.state_mut().low.faults_at = Some(4);
     let piece = aligned(LOW + 4, Width::W16);
-    assert_eq!(soc.read_piece(piece, AT), Err(BusFault::new()));
-    assert_eq!(soc.write_piece(piece, 1, AT), Err(BusFault::new()));
+    assert_eq!(soc.read_piece(piece, || AT), Err(BusFault::new()));
+    assert_eq!(soc.write_piece(piece, 1, || AT), Err(BusFault::new()));
     let seen = [
         Seen::Read(access(4, Width::W16)),
         Seen::Write(access(4, Width::W16), 1),
@@ -531,6 +541,14 @@ const CODE: &[Target<Ram>] = &[Target {
     read: Ram::read,
     write: Ram::write,
 }];
+
+/// The chip of the code's RAM.
+struct CodeRam;
+
+impl Chip for CodeRam {
+    type State = Ram;
+    const TARGETS: &'static [Target<Ram>] = CODE;
+}
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_route_to_the_code = CODE);
@@ -555,11 +573,15 @@ fn a_piece_written_over_a_mark_changes_the_key_for_a_changed_byte() {
         (0x102, Width::W16, 0x100, true),
         (0x100, Width::W32, 0x1_0000, true),
     ] {
-        let mut soc = Soc::new(CODE, Ram::new(vec![0; 8]));
+        let mut soc = Soc::<CodeRam>::new(Ram::new(vec![0; 8]));
         soc.fetch(0x102, Width::W16).unwrap();
         let key = soc.code();
-        let written = soc.write_piece(aligned(addr, width), value, AT);
-        assert_eq!(written, Ok(()), "{addr:#x} {width:?} {value:#x}");
+        let written = soc.write_piece(aligned(addr, width), value, || AT);
+        assert_eq!(
+            written.map(|_| ()),
+            Ok(()),
+            "{addr:#x} {width:?} {value:#x}"
+        );
         let changed = soc.code() != key;
         assert_eq!(changed, changes, "{addr:#x} {width:?} {value:#x}");
         assert_eq!(soc.marked(0x102), !changes);

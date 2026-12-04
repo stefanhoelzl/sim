@@ -7,9 +7,10 @@ use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
 use super::{FILLERS, core, long_span, run_from};
+use crate::Memories;
 
 /// The host addresses of the starts of `translator`'s blocks that aren't multiples of 64.
-fn unaligned(translator: &Translator<Armv8m>) -> Vec<usize> {
+fn unaligned(translator: &Translator<Armv8m, Memories>) -> Vec<usize> {
     blocks(translator)
         .iter()
         .map(|block| block.range.start)
@@ -18,7 +19,7 @@ fn unaligned(translator: &Translator<Armv8m>) -> Vec<usize> {
 }
 
 /// The end of the code last placed: the end of the block map's last block.
-fn end(translator: &Translator<Armv8m>) -> usize {
+fn end(translator: &Translator<Armv8m, Memories>) -> usize {
     blocks(translator).last().unwrap().range.end
 }
 

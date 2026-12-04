@@ -49,7 +49,7 @@ const fn at(n: u64) -> Instant {
 }
 
 /// A core on the translator with `code` at `ENTRY`, halting debug as given.
-fn core(code: &[u16], halting_debug: bool) -> CortexM {
+fn core(code: &[u16], halting_debug: bool) -> CortexM<Chip> {
     let mut flash: Vec<u8> = [RAM + 0x400, ENTRY | 1]
         .iter()
         .flat_map(|w| w.to_le_bytes())
@@ -65,7 +65,7 @@ fn core(code: &[u16], halting_debug: bool) -> CortexM {
         flash: Flash::new(flash),
         ram: Ram::new(vec![0; 0x800]),
     };
-    CortexM::new(config, Soc::new(CHIP, chip), Translator::new().unwrap()).unwrap()
+    CortexM::new(config, Soc::new(chip), Translator::new().unwrap()).unwrap()
 }
 
 /// `movs r0, #1`, `bkpt`, `movs r0, #2`, `adds r0, #1`, `bkpt`.
@@ -141,7 +141,7 @@ fn the_test_chip_s_flash_and_ram_answer_the_path() {
         flash: Flash::new(vec![0xA5; 0x1000]),
         ram: Ram::new(vec![0; 0x800]),
     };
-    let (mut soc, at) = (Soc::new(CHIP, chip), Instant::from_ps(0));
+    let (mut soc, at) = (Soc::<Chip>::new(chip), Instant::from_ps(0));
     assert_eq!(soc.write(Pieces::split(FLASH, Width::W8), 0, at), Ok(()));
     assert_eq!(soc.read(Pieces::split(FLASH, Width::W8), at), Ok(0xA5));
     assert_eq!(soc.write(Pieces::split(RAM, Width::W8), 0x5A, at), Ok(()));
@@ -154,12 +154,17 @@ fn the_test_chip_s_flash_and_ram_answer_the_path() {
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let core = core(&[BKPT], true);
-    let chip = core.soc().state::<Chip>().unwrap();
+    let chip = core.soc().state();
     let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
     for target in CHIP {
         assert_eq!((target.base % 4, target.size % 4), (0, 0));
     }
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
+}
+
+impl sim::memory::Chip for Chip {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").

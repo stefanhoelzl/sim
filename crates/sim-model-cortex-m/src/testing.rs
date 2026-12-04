@@ -4,11 +4,10 @@
 //! [`CpuOnly`] is the CPU-only machine; a [`TestMachine`] is any machine built around its memories, such as the bench
 //! machine of `sim-model-bench` (specs/planned/memory-access/bench-peripherals.md).
 
-use core::fmt::Debug;
 use std::io;
 
 use sim::elf::{ElfError, Image, Region, load};
-use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 use sim::time::Freq;
 use sim_engine::Translator;
 
@@ -35,12 +34,9 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Err(_) => panic!("160 MHz is a frequency"),
 };
 
-/// A test machine's state: its description, its state at reset, and the flash and the SRAM in it, which the loader
-/// fills and a harness reads.
-pub trait TestMachine: Clone + Debug + PartialEq + 'static {
-    /// The machine's targets, sorted by base, the windows apart, each base and size a multiple of 4.
-    const DESCRIPTION: &'static [Target<Self>];
-
+/// A test machine: a chip whose state is the machine, with its state at reset and the flash and the SRAM in it, which
+/// the loader fills and a harness reads.
+pub trait TestMachine: Chip<State = Self> {
     /// The state at reset, the memories zero.
     fn reset() -> Self;
 
@@ -78,9 +74,12 @@ pub const CPU_ONLY: &[Target<CpuOnly>] = &[
     },
 ];
 
-impl TestMachine for CpuOnly {
-    const DESCRIPTION: &'static [Target<Self>] = CPU_ONLY;
+impl Chip for CpuOnly {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CPU_ONLY;
+}
 
+impl TestMachine for CpuOnly {
     fn reset() -> Self {
         Self {
             flash: Flash::new(vec![0; FLASH_SIZE as usize]),
@@ -117,7 +116,7 @@ pub enum MachineError {
 ///
 /// # Panics
 /// Never: the period of 160 MHz is 6250 ps, whole (invariant-not-enforced: cpu-only-clock).
-pub fn machine<M: TestMachine>(elf: &[u8]) -> Result<(CortexM, Image), MachineError> {
+pub fn machine<M: TestMachine>(elf: &[u8]) -> Result<(CortexM<M>, Image), MachineError> {
     machine_on::<M>(elf, Translator::new())
 }
 
@@ -125,8 +124,8 @@ pub fn machine<M: TestMachine>(elf: &[u8]) -> Result<(CortexM, Image), MachineEr
 /// which a host with BMI2 never gives, reachable by a test through `__private::cpu_only_on`.
 pub(crate) fn machine_on<M: TestMachine>(
     elf: &[u8],
-    translator: io::Result<Translator<Armv8m>>,
-) -> Result<(CortexM, Image), MachineError> {
+    translator: io::Result<Translator<Armv8m, M>>,
+) -> Result<(CortexM<M>, Image), MachineError> {
     let translator = translator?;
     let mut machine = M::reset();
     let memories = machine.memories_mut();
@@ -153,8 +152,8 @@ pub(crate) fn machine_on<M: TestMachine>(
         clippy::expect_used,
         reason = "invariant-not-enforced: cpu-only-clock (160 MHz has a whole period, 6250 ps)"
     )]
-    let core = CortexM::new(config, Soc::new(M::DESCRIPTION, machine), translator)
-        .expect("160 MHz has a whole period");
+    let core =
+        CortexM::new(config, Soc::new(machine), translator).expect("160 MHz has a whole period");
     Ok((core, image))
 }
 

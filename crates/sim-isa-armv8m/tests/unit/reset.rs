@@ -7,7 +7,7 @@ use sim_isa_armv8m::{Armv8m, Armv8mState, Exception, ExecutionState};
 use crate::{CODE, RAM, RAM_SIZE, chip, raised, step};
 
 /// A vector table at `CODE`: `SP_main` `0x2000_8003`, the reset vector `start`; then `code` from `CODE + 8` on.
-fn space(start: u32, code: &[u16]) -> Soc {
+fn space(start: u32, code: &[u16]) -> Soc<crate::Memories> {
     let mut bytes: Vec<u8> = [0x2000_8003, start]
         .iter()
         .flat_map(|w: &u32| w.to_le_bytes())

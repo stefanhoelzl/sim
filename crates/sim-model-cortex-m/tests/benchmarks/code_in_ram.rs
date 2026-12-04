@@ -29,7 +29,7 @@ fn lines(name: &str) -> Vec<&'static str> {
 
 /// Runs the ELF `name` through its triggers to its end, its window in one run or, if `split`, in a run to each cycle's
 /// edge; the core at its end.
-fn run(name: &str, split: bool) -> CortexM {
+fn run(name: &str, split: bool) -> CortexM<CpuOnly> {
     let elf = std::fs::read(elf_dir().join(format!("{name}.elf"))).unwrap();
     let (mut core, image) = machine::<CpuOnly>(&elf).unwrap();
     let end = Instant::from_ps(LIMIT * PS_PER_CYCLE);

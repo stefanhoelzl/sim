@@ -20,6 +20,7 @@ pub mod unpredictable;
 /// What only the profile uses (specs/planned/vectors-and-speed/overhead-profile.md, "Public API").
 #[doc(hidden)]
 pub mod __private {
+    use sim::memory::Chip;
     use sim_engine::Translator;
     use sim_isa_armv8m::Armv8m;
 
@@ -27,7 +28,7 @@ pub mod __private {
 
     /// The translator that runs `core`: the profile's seam to its block map.
     #[must_use]
-    pub const fn translator(core: &CortexM) -> &Translator<Armv8m> {
+    pub const fn translator<C: Chip>(core: &CortexM<C>) -> &Translator<Armv8m, C> {
         &core.translator
     }
 
@@ -38,13 +39,14 @@ pub mod __private {
     #[cfg(feature = "testing")]
     pub fn cpu_only_on(
         elf: &[u8],
-        translator: std::io::Result<Translator<Armv8m>>,
-    ) -> Result<(CortexM, sim::elf::Image), crate::testing::MachineError> {
+        translator: std::io::Result<Translator<Armv8m, crate::testing::CpuOnly>>,
+    ) -> Result<(CortexM<crate::testing::CpuOnly>, sim::elf::Image), crate::testing::MachineError>
+    {
         crate::testing::machine_on::<crate::testing::CpuOnly>(elf, translator)
     }
 }
 
-use sim::memory::Soc;
+use sim::memory::{Chip, Soc};
 use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
@@ -91,38 +93,41 @@ pub struct Stop {
 /// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock, the translator that runs it, and its stop.
 ///
 /// ```
-/// use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+/// use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 /// use sim::time::{Freq, Instant};
 /// use sim_engine::Translator;
 /// use sim_model_cortex_m::{CortexM, CortexMConfig, StopReason};
 ///
 /// #[derive(Clone, Debug, PartialEq)]
-/// struct Chip {
+/// struct MyChip {
 ///     flash: Flash,
 ///     ram: Ram,
 /// }
 ///
-/// const CHIP: &[Target<Chip>] = &[
-///     Target {
-///         base: 0,
-///         size: 12,
-///         peek: Some(|c, offset, width| c.flash.peek(offset, width)),
-///         read: |c, access| c.flash.read(access),
-///         write: |c, access, value| c.flash.write(access, value),
-///     },
-///     Target {
-///         base: 0x2000_0000,
-///         size: 0x400,
-///         peek: None,
-///         read: |c, access| c.ram.read(access),
-///         write: |c, access, value| c.ram.write(access, value),
-///     },
-/// ];
+/// impl Chip for MyChip {
+///     type State = Self;
+///     const TARGETS: &'static [Target<Self>] = &[
+///         Target {
+///             base: 0,
+///             size: 12,
+///             peek: Some(|c, offset, width| c.flash.peek(offset, width)),
+///             read: |c, access| c.flash.read(access),
+///             write: |c, access, value| c.flash.write(access, value),
+///         },
+///         Target {
+///             base: 0x2000_0000,
+///             size: 0x400,
+///             peek: None,
+///             read: |c, access| c.ram.read(access),
+///             write: |c, access, value| c.ram.write(access, value),
+///         },
+///     ];
+/// }
 ///
 /// // The vector table: the stack, then the reset handler at 8, Thumb; movs r0, #42; bkpt.
 /// let mut flash: Vec<u8> = [0x2000_0400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
 /// flash.extend([0x2A, 0x20, 0x00, 0xBE]);
-/// let soc = Soc::new(CHIP, Chip { flash: Flash::new(flash), ram: Ram::new(vec![0; 0x400]) });
+/// let soc = Soc::<MyChip>::new(MyChip { flash: Flash::new(flash), ram: Ram::new(vec![0; 0x400]) });
 /// let config = CortexMConfig { clock: Freq::from_hz(160_000_000)?, vtor: 0, halting_debug: true };
 /// let mut core = CortexM::new(config, soc, Translator::new()?)?;
 /// core.run_until(Instant::from_ps(1_000_000));
@@ -131,14 +136,24 @@ pub struct Stop {
 /// assert_eq!(core.state().r[0], 42);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug)]
-pub struct CortexM {
-    core: Core<Armv8m>,
-    translator: Translator<Armv8m>,
+pub struct CortexM<C: Chip> {
+    core: Core<Armv8m, Soc<C>>,
+    translator: Translator<Armv8m, C>,
     stop: Option<Stop>,
 }
 
-impl CortexM {
+/// The core, its translator, and its stop.
+impl<C: Chip> core::fmt::Debug for CortexM<C> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("CortexM")
+            .field("core", &self.core)
+            .field("translator", &self.translator)
+            .field("stop", &self.stop)
+            .finish()
+    }
+}
+
+impl<C: Chip> CortexM<C> {
     /// The core of `config` on `soc`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) that then sets
     /// halting debug. A faulting vector read leaves the core locked up, stopped at instant 0. The translator runs the
     /// core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
@@ -150,8 +165,8 @@ impl CortexM {
     /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits).
     pub fn new(
         config: CortexMConfig,
-        soc: Soc,
-        translator: Translator<Armv8m>,
+        soc: Soc<C>,
+        translator: Translator<Armv8m, C>,
     ) -> Result<Self, PeriodNotWhole> {
         let clock = Clock::new(config.clock)?;
         let isa_config = Armv8mConfig {
@@ -247,7 +262,7 @@ impl CortexM {
 
     /// The chip the core runs on: its memory and its peripherals.
     #[must_use]
-    pub const fn soc(&self) -> &Soc {
+    pub const fn soc(&self) -> &Soc<C> {
         &self.core.soc
     }
 

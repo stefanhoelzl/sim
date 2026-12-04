@@ -1,12 +1,12 @@
 # Feature 10: the chip as a type
 
-Status: agreed by the human (2026-12-04; [Decisions](#decisions)), two points open with the human; its design read's
-findings are in ([Changes after the design read](#changes-after-the-design-read)), and some parts wait for feature 9's
-tip ([At the rebased tip](#at-the-rebased-tip)). Milestone: [memory-access](README.md). It builds on feature 8's helper
+Status: built, on memory-access; agreed by the human (2026-12-04; [Decisions](#decisions)); its design read's findings
+are in ([Changes after the design read](#changes-after-the-design-read)); measured on feature 9's tip
+([Speed](#speed), "Measured"). Milestone: [memory-access](README.md). It builds on feature 8's helper
 ([slow-path.md](slow-path.md)) and feature 9's instant ([instant.md](instant.md)), and replaces a decision of feature 3
 ([models.md](models.md#decisions), "No SoC type parameter"). The code it cites is 643969e59.
 
-Oracle tests: 643969e59 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: 82a7cdece `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/code-in-ram/`
 `crates/sim-model-cortex-m/tests/unit/end_to_end.rs` `crates/sim-engine/tests/props/`
@@ -104,6 +104,8 @@ description needs no wrapper, and no impl on a foreign type.
 - **Marks and key:** `write_at` tests the marks on every way to a target; `write_marked` peeks, writes, peeks, and
   changes the key. `state_mut` takes a fresh key. `Clone` is `Soc::new` of the cloned state: a fresh key, no mark.
 - **Equality:** `==` compares the states; the windows are the type's, and two chips don't compare.
+
+### Invariants not enforced by types
 - **`route-index`** stays: the index names a target of `C::TARGETS`, from which `Routes` is built; with no list of its
   own in `Soc`, only `Slot` can carry a wrong one. **`description-sorted`** and **`even-ends`** stay with their tests;
   a `const` check becomes possible and isn't built (it needs the human's approval).
@@ -165,6 +167,23 @@ Step 5 has no target: it is decided on numbers measured after feature 9, in its 
 target, and the cold paths. Feature 9 takes away most of what step 5 saves on the instant. The estimate of steps 2 to 5
 together on its tip is 40 / 45 / 47 / 24, so step 5 alone is +6 / +5 / +5 / -9. Step 5 stays only if the limits of
 Decision 2 hold with it; otherwise it is dropped alone (the human, 2026-12-04).
+
+**Measured** on feature 9's tip 82a7cdece, by the author, per access saved; the targets above were the prototype's and
+were not re-measured before the author started. Steps 3 and 4 fall short on `embench-statemate` and poll-short; the
+human accepted these numbers in place of the targets (2026-12-04):
+
+| Step | Saved per access |
+|---|---:|
+| 2 | 24.8 / 14.2 / 37.2 / -13.6 |
+| 3 | 32.1 / 30.3 / 41.6 / 28.4 |
+| 4 | 33.3 / 35.7 / 42.1 / 28.8 |
+| 5, the closure (the access per target was built in step 3) | 34.8 / 34.6 / 44.3 / 26.0 |
+| and `#[inline]` in place of four `#[inline(always)]`, after the diff read | 35.2 / 34.8 / 44.4 / 26.0 |
+
+Over all 55 windows -28.04 %, every one lower (-34.91 % `embench-nsichneu` to -12.00 % `membench-arrays-biquad`);
+`generated` equal. Step 5 stays: with every access reading the instant, the register windows are -11.0 % to -27.1 %
+against feature 9's, and the merged models -23.0 % to -32.6 % against 36be0eef4. The helper keeps a frame for the
+`Parts` that `Translate::align` returns; its removal is the backlog's `A-frameless-helper`.
 
 **The register benchmarks**, whose models could read the instant at every access (a variant that isn't merged), window
 against the same models on 643969e59:
@@ -281,8 +300,9 @@ piece; the route tests' comparisons of chips of different types. For **the fast 
 stub per form calls the same `read` and `write` through the `AccessTable`: the table and the stub don't know the chip.
 
 ## At the rebased tip
-memory-access is rebased onto main (417d647b2). To be redone on the tip after feature 9, before the author starts; until
-then the note holds 643969e59's:
+memory-access is rebased onto main (417d647b2). Redone on feature 9's tip 82a7cdece: the `Oracle tests:` line's commit,
+the numbers ([Speed](#speed), "Measured"), `bench/numbers.toml`, and `split.py`'s ranges (by the author). The other
+cited lines stay 643969e59's. The list as it stood:
 - the commit of the `Oracle tests:` line, and each cited line;
 - the base of [Speed](#speed) and of the register benchmarks: every number, every target, and the files' counts;
 - `bench/numbers.toml` is format 2: the window's `generated` and `rust` alone. The estimate and the store and forwarding

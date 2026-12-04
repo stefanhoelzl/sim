@@ -37,7 +37,7 @@ mod system;
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width};
+use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
@@ -132,8 +132,13 @@ const CHIP: &[Target<Memories>] = &[
     },
 ];
 
+impl Chip for Memories {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
 /// The test chip with `code` at the flash's start, zero after it.
-fn chip(mut code: Vec<u8>) -> Soc {
+fn chip(mut code: Vec<u8>) -> Soc<Memories> {
     assert!(
         code.len() <= CODE_SIZE as usize,
         "{} bytes of code",
@@ -144,7 +149,7 @@ fn chip(mut code: Vec<u8>) -> Soc {
         code: Flash::new(code),
         ram: Ram::new(vec![0; RAM_SIZE as usize]),
     };
-    Soc::new(CHIP, memories)
+    Soc::new(memories)
 }
 
 /// Invariants `description-sorted` and `even-ends` of the test chip.
@@ -152,7 +157,7 @@ fn chip(mut code: Vec<u8>) -> Soc {
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let soc = chip(Vec::new());
-    let memories = soc.state::<Memories>().unwrap();
+    let memories = soc.state();
     let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
     for target in CHIP {
         assert_eq!((target.base % 4, target.size % 4), (0, 0));
@@ -166,7 +171,7 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the
 /// stack pointer at `STACK`; halting debug enabled, so that the BKPT that ends a test halts [DDI0553 rB.z §B13.4.4
 /// p.334].
-fn core(code: &[u16]) -> Core<Armv8m> {
+fn core(code: &[u16]) -> Core<Armv8m, Soc<Memories>> {
     let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     let state = Armv8mState {
         t: 1,
@@ -185,30 +190,30 @@ fn core(code: &[u16]) -> Core<Armv8m> {
 }
 
 /// Runs `core` once, to `deadline`, on a translator of its own.
-fn run(core: &mut Core<Armv8m>, deadline: u64) -> RunEnd {
+fn run(core: &mut Core<Armv8m, Soc<Memories>>, deadline: u64) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
     Translator::new().unwrap().run(core)
 }
 
 /// Runs one instruction: the deadline one cycle after now.
-fn step(core: &mut Core<Armv8m>) -> RunEnd {
+fn step(core: &mut Core<Armv8m, Soc<Memories>>) -> RunEnd {
     let deadline = core.budget.now().get() + 1;
     run(core, deadline)
 }
 
 /// The cycles of the core so far.
-fn now(core: &Core<Armv8m>) -> u64 {
+fn now(core: &Core<Armv8m, Soc<Memories>>) -> u64 {
     core.budget.now().get()
 }
 
 /// The word at `addr`, read on a clone of the chip: the memory as the run left it.
-fn word(core: &Core<Armv8m>, addr: u32) -> u32 {
+fn word(core: &Core<Armv8m, Soc<Memories>>, addr: u32) -> u32 {
     let mut soc = core.soc.clone();
     soc.read(Pieces::split(addr, Width::W32), Instant::from_ps(0))
         .unwrap()
 }
 
-fn set_word(core: &mut Core<Armv8m>, addr: u32, value: u32) {
+fn set_word(core: &mut Core<Armv8m, Soc<Memories>>, addr: u32, value: u32) {
     core.soc
         .write(Pieces::split(addr, Width::W32), value, Instant::from_ps(0))
         .unwrap();
@@ -220,11 +225,11 @@ fn cycles(class: CostClass) -> u64 {
 }
 
 /// Whether the last instruction raised `exception`.
-fn raised(core: &Core<Armv8m>, exception: Exception) -> bool {
+fn raised(core: &Core<Armv8m, Soc<Memories>>, exception: Exception) -> bool {
     core.state.exception == u32::from(exception)
 }
 
-fn state_is(core: &Core<Armv8m>, state: ExecutionState) -> bool {
+fn state_is(core: &Core<Armv8m, Soc<Memories>>, state: ExecutionState) -> bool {
     core.state.execution_state == u32::from(state)
 }
 
@@ -262,7 +267,7 @@ const BKPT: u16 = 0xBE00;
 /// # Errors
 /// A fault, or the slices end before the BKPT.
 fn run_to_halt(
-    core: &mut Core<Armv8m>,
+    core: &mut Core<Armv8m, Soc<Memories>>,
     slices: impl IntoIterator<Item = u64>,
 ) -> Result<(), String> {
     let mut translator = Translator::new().unwrap();
@@ -283,7 +288,7 @@ fn run_to_halt(
 }
 
 /// Runs `core` to its BKPT in one run.
-fn halt(core: &mut Core<Armv8m>) {
+fn halt(core: &mut Core<Armv8m, Soc<Memories>>) {
     run_to_halt(core, [100_000]).unwrap();
 }
 

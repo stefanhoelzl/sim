@@ -3,8 +3,8 @@
 //! target, the fetch, the chip's state, and its clones and equality.
 
 use sim::memory::{
-    Access, AccessKind, BusFault, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Ram,
-    ReadResponse, Soc, Target, Width, WriteResponse,
+    Access, AccessKind, BusFault, Chip, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped,
+    Ram, ReadResponse, Soc, Target, Width, WriteResponse,
 };
 use sim::time::Instant;
 
@@ -280,6 +280,11 @@ const BOARD: &[Target<Board>] = &[
     },
 ];
 
+impl Chip for Board {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = BOARD;
+}
+
 fn board() -> Board {
     Board {
         flash: Flash::new(BYTES.to_vec()),
@@ -288,13 +293,13 @@ fn board() -> Board {
     }
 }
 
-fn soc() -> Soc {
-    Soc::new(BOARD, board())
+fn soc() -> Soc<Board> {
+    Soc::new(board())
 }
 
 /// The recorder's log.
-fn seen(soc: &Soc) -> &[Seen] {
-    &soc.state::<Board>().unwrap().recorder.seen
+fn seen(soc: &Soc<Board>) -> &[Seen] {
+    &soc.state().recorder.seen
 }
 
 fn fault(kind: FaultKind, addr: u32, access: AccessKind) -> Fault {
@@ -377,7 +382,7 @@ fn the_route_finds_each_window_from_its_first_to_its_last_byte() {
 #[test]
 fn a_piece_no_window_holds_is_a_bus_fault() {
     let mut soc = soc();
-    let read = |soc: &mut Soc, addr, width| soc.read(split(addr, width), AT);
+    let read = |soc: &mut Soc<Board>, addr, width| soc.read(split(addr, width), AT);
     for (addr, width) in [
         (0, Width::W8),
         (FLASH - 1, Width::W8),
@@ -408,7 +413,7 @@ fn a_piece_no_window_holds_is_a_bus_fault() {
             Seen::Write(access(0xE, Width::W16), 0)
         ]
     );
-    soc.state_mut::<Board>().unwrap().recorder.seen.clear();
+    soc.state_mut().recorder.seen.clear();
     assert_eq!(soc, self::soc());
 }
 
@@ -417,11 +422,11 @@ fn a_piece_no_window_holds_is_a_bus_fault() {
 #[test]
 fn an_access_across_two_adjacent_windows_reaches_both() {
     let mut soc = soc();
-    soc.state_mut::<Board>().unwrap().ram.bytes_mut()[..2].copy_from_slice(&[0xAA, 0xBB]);
+    soc.state_mut().ram.bytes_mut()[..2].copy_from_slice(&[0xAA, 0xBB]);
     assert_eq!(soc.read(split(FLASH + 6, Width::W32), AT), Ok(0xBBAA_8877));
     assert_eq!(soc.read(split(FLASH + 7, Width::W16), AT), Ok(0xAA88));
     assert_eq!(soc.write(split(FLASH + 7, Width::W16), 0x1122, AT), Ok(()));
-    let board = soc.state::<Board>().unwrap();
+    let board = soc.state();
     assert_eq!(
         (board.flash.bytes(), board.ram.bytes()[0]),
         (&BYTES[..], 0x11)
@@ -437,14 +442,22 @@ const TOP: &[Target<Ram>] = &[Target {
     write: Ram::write,
 }];
 
+/// The chip of the RAM at the top.
+struct TopRam;
+
+impl Chip for TopRam {
+    type State = Ram;
+    const TARGETS: &'static [Target<Ram>] = TOP;
+}
+
 fn top() -> Ram {
     Ram::new(vec![1, 2, 3, 4])
 }
 
 #[test]
 fn a_window_ends_at_4_gib_at_most() {
-    let mut soc = Soc::new(TOP, top());
-    let read = |soc: &mut Soc, addr, width| soc.read(split(addr, width), AT);
+    let mut soc = Soc::<TopRam>::new(top());
+    let read = |soc: &mut Soc<TopRam>, addr, width| soc.read(split(addr, width), AT);
     assert_eq!(read(&mut soc, 0xFFFF_FFFC, Width::W32), Ok(0x0403_0201));
     assert_eq!(read(&mut soc, 0xFFFF_FFFF, Width::W8), Ok(4));
     assert_eq!(
@@ -461,7 +474,7 @@ fn reads_and_writes_through_the_soc_are_little_endian_by_width() {
     soc.write(split(RAM + 4, Width::W16), 0xABCD_EF01, AT)
         .unwrap();
     soc.write(split(RAM + 7, Width::W8), 0x99, AT).unwrap();
-    let read = |soc: &mut Soc, addr, width| soc.read(split(addr, width), AT);
+    let read = |soc: &mut Soc<Board>, addr, width| soc.read(split(addr, width), AT);
     assert_eq!(read(&mut soc, RAM, Width::W8), Ok(0x78));
     assert_eq!(read(&mut soc, RAM, Width::W32), Ok(0x1234_5678));
     assert_eq!(read(&mut soc, RAM + 4, Width::W32), Ok(0x9900_EF01));
@@ -563,7 +576,7 @@ fn a_store_with_a_piece_outside_its_target_writes_the_pieces_before_it() {
             "{addr:#x}"
         );
     }
-    let board = soc.state::<Board>().unwrap();
+    let board = soc.state();
     assert_eq!(board.ram.bytes(), [0, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
     assert_eq!(
         seen(&soc),
@@ -579,7 +592,7 @@ fn a_store_with_a_piece_outside_its_target_writes_the_pieces_before_it() {
 #[test]
 fn a_target_s_fault_after_a_written_piece_leaves_that_piece() {
     let mut soc = soc();
-    soc.state_mut::<Board>().unwrap().recorder.faults_at = Some(4);
+    soc.state_mut().recorder.faults_at = Some(4);
     assert_eq!(
         soc.write(split(RECORDER + 3, Width::W32), 0x4433_2211, AT),
         Err(fault(FaultKind::Bus, RECORDER + 3, AccessKind::Write))
@@ -621,19 +634,16 @@ fn a_fetch_peeks_executable_memory() {
     assert_eq!(seen(&soc), [] as [Seen; 0]);
 }
 
-/// A chip's state is its own type's: another type's is none.
+/// A chip's state is its own type's, read and changed through the chip.
 #[test]
-fn the_state_is_reached_by_its_type_only() {
+fn the_state_is_reached_through_the_chip() {
     let mut soc = soc();
-    assert_eq!(soc.state::<Board>(), Some(&board()));
-    assert_eq!(soc.state::<Ram>(), None);
-    assert_eq!(soc.state_mut::<Ram>(), None);
-    soc.state_mut::<Board>().unwrap().ram.bytes_mut()[0] = 5;
+    assert_eq!(soc.state(), &board());
+    soc.state_mut().ram.bytes_mut()[0] = 5;
     assert_eq!(soc.read(split(RAM, Width::W8), AT), Ok(5));
 }
 
-/// A clone is equal and independent; two chips of one description with other states differ, and so do two of one
-/// window with states of other types.
+/// A clone is equal and independent; two chips of one description with other states differ.
 #[test]
 fn a_clone_is_equal_and_independent() {
     let mut soc = soc();
@@ -641,13 +651,10 @@ fn a_clone_is_equal_and_independent() {
     assert_eq!(clone, soc);
     soc.write(split(RAM, Width::W8), 1, AT).unwrap();
     assert_ne!(clone, soc);
-    assert_eq!(clone.state::<Board>().unwrap().ram.bytes(), [0; 8]);
+    assert_eq!(clone.state().ram.bytes(), [0; 8]);
     let mut other = board();
     other.recorder.faults_at = Some(0);
-    assert_ne!(Soc::new(BOARD, other), self::soc());
-    assert_ne!(Soc::new(TOP, top()), self::soc());
-    let flash = Soc::new(TOP_FLASH, Flash::new(vec![1, 2, 3, 4]));
-    assert_ne!(Soc::new(TOP, top()), flash);
+    assert_ne!(Soc::new(other), self::soc());
     assert!(format!("{soc:?}").contains("recorder"));
 }
 
@@ -670,9 +677,17 @@ const LONG_WINDOW: &[Target<Flash>] = &[Target {
     write: Flash::write,
 }];
 
+/// The chip of the long window.
+struct LongWindow;
+
+impl Chip for LongWindow {
+    type State = Flash;
+    const TARGETS: &'static [Target<Flash>] = LONG_WINDOW;
+}
+
 #[test]
 fn a_peek_s_bus_fault_is_the_fetch_s() {
-    let soc = Soc::new(LONG_WINDOW, Flash::new(vec![1, 2, 3, 4]));
+    let soc = Soc::<LongWindow>::new(Flash::new(vec![1, 2, 3, 4]));
     assert_eq!(soc.peek(0x102, Width::W16), Ok(0x0403));
     assert_eq!(
         soc.peek(0x104, Width::W16),

@@ -18,3 +18,4 @@ mod models;
 mod pieces;
 mod route;
 mod time;
+mod wide;

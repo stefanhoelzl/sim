@@ -1,6 +1,6 @@
 //! `TakeReset` [DDI0553 rB.z §E2.1.402 p.2080-2081], and the exception a fault of the chip raises.
 
-use sim::memory::{AccessKind, Fault, FaultKind, Soc, Width};
+use sim::memory::{AccessKind, Code, Fault, FaultKind, Width};
 
 use crate::Armv8m;
 use crate::state::{Armv8mState, Exception, ExecutionState};
@@ -26,7 +26,7 @@ impl Armv8m {
     ///
     /// A vector read that faults leaves the PE locked up, its pc 0xEFFFFFFE (lines 51-53) [DDI0553 rB.z §B3.33 p.146];
     /// `HardFault` becomes active, which no field records until the exception model.
-    pub fn reset(state: &mut Armv8mState, soc: &Soc, vtor: u32) {
+    pub fn reset(state: &mut Armv8mState, soc: &dyn Code, vtor: u32) {
         *state = Armv8mState {
             lr: u32::MAX,
             execution_state: ExecutionState::Running.into(),

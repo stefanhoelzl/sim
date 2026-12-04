@@ -67,7 +67,7 @@ fn the_arena_s_memfd_has_one_map_that_runs_and_one_that_writes() {
 /// and writable, up to the context, 2 MiB above the guard's first byte, which the same map holds.
 #[test]
 fn the_code_stack_is_a_guard_below_2_mib_less_it_and_the_context_above() {
-    let translator = Translator::<sim_isa_armv8m::Armv8m>::new().unwrap();
+    let translator = Translator::<sim_isa_armv8m::Armv8m, crate::Memories>::new().unwrap();
     let stack = code_stack(&translator);
     assert_eq!(stack.end - stack.start, 2 << 20);
     let maps = maps();

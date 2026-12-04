@@ -307,7 +307,8 @@ The human took the four recommendations below on 2026-12-02 ("continue with feat
    about 250 host instructions an access in all. Recommended: accept it for the slow path, as a measured decision
    against the hot-path rule, and leave the hot path to the fast path. Why: the path is the oracle of every fast path,
    and removing the `dyn` takes a type parameter for the SoC on `Translator`, `Core`, and `CortexM`, which feature 3's
-   decisions rejected.
+   decisions rejected. Replaced by feature 10 ([chip-type.md](chip-type.md)): the chip is a type, and an access calls
+   no `dyn`.
 3. **The `Code` trait.** The concept replaces it with `ExecutableMemory::peek`; this note keeps it. Recommended:
    feature 5 deletes it. Why: feature 5 rebuilds the fetch, with RAM's `peek` and the marks of translated halfwords,
    and the benchmarks' oracle test (benchmarks/main.rs:25, :69) and the translator's recording seam

@@ -6,12 +6,13 @@
 
 use core::ops::Range;
 
+use sim::memory::Soc;
 use sim::{Core, RunEnd};
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
-use crate::{B_SELF, Field, core, isa, run};
+use crate::{B_SELF, Field, Memories, core, isa, run};
 
 /// The flag setters, each one instruction: CMP, CMN, ADDS (immediate and register, both operand orders), MOVS
 /// (immediate, with and without a carry), MOVS (register) with each shift, and MULS (DDI0553 rB.z §C2.4).
@@ -71,14 +72,14 @@ fn programs(setters: &[&[u16]], cond: u16) -> Vec<Vec<u16>> {
 }
 
 /// A translator and the core it runs a program's runs on, whose chip keeps the key of its code over them.
-type Side = (Translator<Armv8m>, Core<Armv8m>);
+type Side = (Translator<Armv8m, Memories>, Core<Armv8m, Soc<Memories>>);
 
 /// The first difference of `start`'s program `code` with `values` and flags `flags` (N, Z, C, V) on the first of the
 /// sides from the run at block cap 1 on the other, each side's core taking `start`'s state and budget: its ISA and
 /// clock are `start`'s, and no program changes its chip.
 fn difference(
     [(translator, ours), (reference, theirs)]: &mut [Side; 2],
-    (start, code): (&Core<Armv8m>, &[u16]),
+    (start, code): (&Core<Armv8m, Soc<Memories>>, &[u16]),
     values: (u32, u32),
     flags: u32,
 ) -> Option<String> {

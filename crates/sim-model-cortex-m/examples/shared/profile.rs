@@ -65,14 +65,14 @@ const FIELDS: [(&str, usize); 25] = [
 
 /// The bench window: from `BKPT #1` to the next stop.
 #[inline(never)]
-fn window(core: &mut CortexM) {
+fn window<M: TestMachine>(core: &mut CortexM<M>) {
     core.run_until(BOUND);
 }
 
 /// Runs `core` to a stop other than `BKPT #1` and `#2`, through `window` after `BKPT #1`: its cycles and the
 /// window's, and its stops, one character each: `0`, `1`, `2` for `BKPT #0` to `#2`, else `f`.
 #[inline(never)]
-fn run(core: &mut CortexM) -> Result<(u64, u64, String), String> {
+fn run<M: TestMachine>(core: &mut CortexM<M>) -> Result<(u64, u64, String), String> {
     let mut start = 0;
     let mut end = 0;
     let mut stops = String::new();
@@ -102,7 +102,11 @@ fn run(core: &mut CortexM) -> Result<(u64, u64, String), String> {
 
 /// The block map of `core`'s translator, after a run of `cycles` with a window of `window` cycles.
 #[inline(never)]
-fn write_map(core: &CortexM, (cycles, window): (u64, u64), path: &str) -> Result<(), String> {
+fn write_map<M: TestMachine>(
+    core: &CortexM<M>,
+    (cycles, window): (u64, u64),
+    path: &str,
+) -> Result<(), String> {
     let translator = translator(core);
     let arena = code_range(translator);
     let mut map = format!(

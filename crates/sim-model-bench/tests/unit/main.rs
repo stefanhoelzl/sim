@@ -9,7 +9,7 @@
 
 mod path;
 
-use sim::memory::{AccessKind, Fault, FaultKind, Pieces, Soc, Width};
+use sim::memory::{AccessKind, Chip, Fault, FaultKind, Pieces, Soc, Width};
 use sim::time::Instant;
 use sim_model_bench::BenchMachine;
 use sim_model_cortex_m::testing::{FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
@@ -25,7 +25,7 @@ const DATA: u32 = BENCH + 0x1010;
 /// bench peripherals', sorted by base, apart, each base and size even; only the memories executable.
 #[test]
 fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
-    let description = BenchMachine::DESCRIPTION;
+    let description = BenchMachine::TARGETS;
     let windows: Vec<(u32, u32)> = description.iter().map(|t| (t.base, t.size)).collect();
     assert_eq!(
         windows,
@@ -48,13 +48,13 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
-sim_test_support::test_routes!(each_access_takes_its_window_s_route = BenchMachine::DESCRIPTION);
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = BenchMachine::TARGETS);
 
 /// The bench machine's chip, its flash's first word `0x4433_2211`.
-fn chip() -> Soc {
+fn chip() -> Soc<BenchMachine> {
     let mut state = BenchMachine::reset();
     state.memories_mut().flash.bytes_mut()[..4].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
-    Soc::new(BenchMachine::DESCRIPTION, state)
+    Soc::new(state)
 }
 
 /// A word at `addr`.
@@ -77,10 +77,8 @@ fn the_bench_machine_s_memories_answer_the_path() {
     assert_eq!(soc.write(word(last), 0xCAFE, AT), Ok(()));
     assert_eq!(soc.read(word(last), AT), Ok(0xCAFE));
     assert_eq!(soc.peek(last, Width::W32), Ok(0xCAFE));
-    let sram = soc
-        .state::<BenchMachine>()
-        .map(|m| m.memories().sram.bytes()[(last - SRAM) as usize]);
-    assert_eq!(sram, Some(0xFE));
+    let sram = soc.state().memories().sram.bytes()[(last - SRAM) as usize];
+    assert_eq!(sram, 0xFE);
 }
 
 /// The bench peripherals through the chip's path: a word reads and writes and counts; a halfword and a gap are bus

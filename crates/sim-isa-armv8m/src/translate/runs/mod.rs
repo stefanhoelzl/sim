@@ -30,6 +30,7 @@ use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Core, CycleBudget, RunEnd, Translate as _};
 use sim_engine::Translator;
 
+use super::tests::Memories;
 use crate::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits, Resolutions};
 
 /// A field of the state, by its accessor.
@@ -79,7 +80,7 @@ fn isa_with(dsp: bool, resolutions: Resolutions) -> Armv8m {
 
 /// The code region with `code` at its start, the flash's last bytes 0xF1 to 0xFF; the RAM with each byte its offset's
 /// low byte plus 0x80, wrapping.
-fn memory(code: &[u16]) -> Soc {
+fn memory(code: &[u16]) -> Soc<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     for (i, byte) in (0xF1..=0xFF_u8).enumerate() {
@@ -92,14 +93,14 @@ fn memory(code: &[u16]) -> Soc {
 }
 
 /// The little-endian word of `width` at `addr` of `soc`, read on a clone: the test's memory as the run left it.
-fn read(soc: &Soc, addr: u32, width: Width) -> Result<u32, Fault> {
+fn read(soc: &Soc<Memories>, addr: u32, width: Width) -> Result<u32, Fault> {
     soc.clone()
         .read(Pieces::split(addr, width), Instant::from_ps(0))
 }
 
 /// A core at the start of `code`, in Thumb state, the stack in the middle of the RAM, the registers `regs` set; the
 /// DSP extension present, every UNPREDICTABLE case UNDEFINSTR after its condition test.
-fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
+fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + RAM_SIZE / 2,
@@ -119,14 +120,14 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
 }
 
 /// Runs `core` on a new translator until the cycle `deadline`.
-fn run(core: &mut Core<Armv8m>, deadline: u64) -> RunEnd {
+fn run(core: &mut Core<Armv8m, Soc<Memories>>, deadline: u64) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
     Translator::new().unwrap().run(core)
 }
 
 /// Runs the first block of `core`, which a program ends with `B .`, to its end: the deadline falls in its last
 /// instruction, a cycle after the cycles of those before it.
-fn first_block(core: &mut Core<Armv8m>) -> RunEnd {
+fn first_block(core: &mut Core<Armv8m, Soc<Memories>>) -> RunEnd {
     let mut items = super::Items::new();
     let key = core.isa.key(&core.state);
     core.isa.form(&mut core.soc, key, &mut items).unwrap();

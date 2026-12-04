@@ -34,7 +34,12 @@ pub(crate) struct Run {
 }
 
 /// Runs to the next stop within `end`, which must be a halt at `BKPT #imm`; returns its cycle count.
-pub(crate) fn halt_at(core: &mut CortexM, end: Instant, imm: u32, name: &str) -> u64 {
+pub(crate) fn halt_at<M: TestMachine>(
+    core: &mut CortexM<M>,
+    end: Instant,
+    imm: u32,
+    name: &str,
+) -> u64 {
     core.run_until(end);
     let stop = core
         .stop()
@@ -56,8 +61,8 @@ pub(crate) fn halt_at(core: &mut CortexM, end: Instant, imm: u32, name: &str) ->
 
 /// The output buffer `bench_out` of the image's symbols `base` and `len_at`, read from the SRAM's bytes of the
 /// machine `M`: no access, no time.
-pub(crate) fn output<M: TestMachine>(core: &CortexM, base: u32, len_at: u32) -> String {
-    let sram = core.soc().state::<M>().unwrap().memories().sram.bytes();
+pub(crate) fn output<M: TestMachine>(core: &CortexM<M>, base: u32, len_at: u32) -> String {
+    let sram = core.soc().state().memories().sram.bytes();
     let at = |addr: u32| (addr - SRAM) as usize;
     let len = u32::from_le_bytes(sram[at(len_at)..at(len_at) + 4].try_into().unwrap());
     let bytes = sram[at(base)..at(base) + len as usize].to_vec();

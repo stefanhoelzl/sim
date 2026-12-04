@@ -24,7 +24,7 @@ struct Sequence {
 }
 
 impl Sequence {
-    fn start(&self) -> sim::Core<sim_isa_armv8m::Armv8m> {
+    fn start(&self) -> sim::Core<sim_isa_armv8m::Armv8m, sim::memory::Soc<crate::Memories>> {
         let mut core = core(self.code);
         for &(field, value) in self.initial {
             *field(&mut core.state) = value;

@@ -4,7 +4,7 @@
 //! its index, so that a wrong target shows.
 
 use sim::memory::{
-    AccessKind, Fault, FaultKind, Pieces, ReadResponse, Soc, Target, Width, WriteResponse,
+    AccessKind, Chip, Fault, FaultKind, Pieces, ReadResponse, Soc, Target, Width, WriteResponse,
 };
 use sim::time::Instant;
 use sim_test_support::routes::{accesses, expected};
@@ -140,6 +140,35 @@ const MANY: &[Target<Seen>] = &{
     targets
 };
 
+/// A chip per description, a unit struct, which the tests pass in the description's place.
+macro_rules! chips {
+    ($($chip:ident = $description:expr),+ $(,)?) => {
+        $(
+            /// The chip of the description of its name.
+            struct $chip;
+
+            impl Chip for $chip {
+                type State = Seen;
+                const TARGETS: &'static [Target<Seen>] = $description;
+            }
+        )+
+    };
+}
+
+chips!(
+    One = ONE,
+    Several = SEVERAL,
+    Across = ACROSS,
+    OverMany = OVER_MANY,
+    Adjacent = ADJACENT,
+    AtABoundary = AT_A_BOUNDARY,
+    Top = TOP,
+    Empty = EMPTY,
+    EmptyBeside = EMPTY_BESIDE,
+    NoWindow = NONE,
+    Many = MANY,
+);
+
 /// Invariants `description-sorted` and `even-ends` of the descriptions.
 #[test]
 fn the_descriptions_are_sorted_and_their_ends_are_even() {
@@ -167,11 +196,11 @@ fn the_descriptions_are_sorted_and_their_ends_are_even() {
     }
 }
 
-/// Each access of `width` around the ends of `description`'s windows and the 16 MB boundaries, read and written: the
+/// Each access of `width` around the ends of the windows of the chip `C` and the 16 MB boundaries, read and written: the
 /// target the scan finds sees it, at the offset and with the width and the value, or none does and it is a bus fault.
-fn check(description: &'static [Target<Seen>], width: Width) {
-    let windows: Vec<(u32, u32)> = description.iter().map(|t| (t.base, t.size)).collect();
-    let mut soc = Soc::new(description, Seen::new());
+fn check<C: Chip<State = Seen>>(_: C, width: Width) {
+    let windows: Vec<(u32, u32)> = C::TARGETS.iter().map(|t| (t.base, t.size)).collect();
+    let mut soc = Soc::<C>::new(Seen::new());
     let mask = u32::MAX >> (32 - 8 * width.bytes());
     let mut held = 0;
     for (addr, _) in accesses(&windows).filter(|&(_, bytes)| bytes == width.bytes()) {
@@ -190,7 +219,7 @@ fn check(description: &'static [Target<Seen>], width: Width) {
             soc.write(pieces, addr & mask, AT),
             written.ok_or(fault(AccessKind::Write))
         );
-        let seen = core::mem::take(soc.state_mut::<Seen>().unwrap());
+        let seen = core::mem::take(soc.state_mut());
         let both = route.map(|(index, offset)| {
             [None, Some(addr & mask)].map(|value| (index, offset, width, value))
         });
@@ -207,27 +236,27 @@ fn check(description: &'static [Target<Seen>], width: Width) {
 }
 
 sim_test_support::test_each!(check; [
-    one = crate::route::ONE,
-    several = crate::route::SEVERAL,
-    across = crate::route::ACROSS,
-    over_many = crate::route::OVER_MANY,
-    adjacent = crate::route::ADJACENT,
-    at_a_boundary = crate::route::AT_A_BOUNDARY,
-    top = crate::route::TOP,
-    empty = crate::route::EMPTY,
-    empty_beside = crate::route::EMPTY_BESIDE,
-    none = crate::route::NONE,
-    many = crate::route::MANY,
+    one = crate::route::One,
+    several = crate::route::Several,
+    across = crate::route::Across,
+    over_many = crate::route::OverMany,
+    adjacent = crate::route::Adjacent,
+    at_a_boundary = crate::route::AtABoundary,
+    top = crate::route::Top,
+    empty = crate::route::Empty,
+    empty_beside = crate::route::EmptyBeside,
+    none = crate::route::NoWindow,
+    many = crate::route::Many,
 ]; [
     byte = sim::memory::Width::W8,
     halfword = sim::memory::Width::W16,
     word = sim::memory::Width::W32,
 ]);
 
-/// A clone takes the same routes; chips of equal windows and states are equal, and of other windows not.
+/// A clone takes the same routes; chips of equal states are equal, and of other states not.
 #[test]
-fn a_clone_takes_the_same_routes_and_the_windows_are_compared() {
-    let soc = Soc::new(SEVERAL, Seen::new());
+fn a_clone_takes_the_same_routes_and_the_states_are_compared() {
+    let soc = Soc::<Several>::new(Seen::new());
     let mut clone = soc.clone();
     assert_eq!(clone, soc);
     let word = |addr| Pieces::split(addr, Width::W32);
@@ -235,6 +264,43 @@ fn a_clone_takes_the_same_routes_and_the_windows_are_compared() {
     assert_eq!(clone.read(word(0x20FF_FF00), AT), Ok(2));
     assert!(clone.read(word(0x2100_0000), AT).is_err());
     assert_ne!(clone, soc);
-    assert_ne!(Soc::new(ADJACENT, Seen::new()), soc);
-    assert_ne!(Soc::new(EMPTY, Seen::new()), Soc::new(NONE, Seen::new()));
+}
+
+/// A window whose end lies past 2^32: the milestone's row 11 (README.md), whose bounds checks feature 11 changes.
+struct PastTheTop;
+
+impl Chip for PastTheTop {
+    type State = Seen;
+    const TARGETS: &'static [Target<Seen>] = &[target::<0>(0xFFFF_FF00, 0x200)];
+}
+
+/// The window past 2^32 holds each access up to the last address, and its target sees it there; address 0, which its
+/// end would reach modulo 2^32, it doesn't hold.
+#[test]
+fn a_window_past_the_top_holds_the_last_address_and_not_address_0() {
+    let mut soc = Soc::<PastTheTop>::new(Seen::new());
+    for width in [Width::W8, Width::W16, Width::W32] {
+        let last = 0_u32.wrapping_sub(width.bytes());
+        assert_eq!(soc.read(Pieces::split(last, width), AT), Ok(0));
+        assert_eq!(soc.write(Pieces::split(last, width), 1, AT), Ok(()));
+        let fault = |access| Fault {
+            kind: FaultKind::Bus,
+            addr: 0,
+            access,
+        };
+        assert_eq!(
+            soc.read(Pieces::split(0, width), AT),
+            Err(fault(AccessKind::Read))
+        );
+        assert_eq!(
+            soc.write(Pieces::split(0, width), 1, AT),
+            Err(fault(AccessKind::Write))
+        );
+        let seen = core::mem::take(soc.state_mut());
+        let offset = 0x100 - width.bytes();
+        assert_eq!(
+            seen,
+            [(0, offset, width, None), (0, offset, width, Some(1))]
+        );
+    }
 }

@@ -78,6 +78,7 @@ pub fn allocations(f: impl FnOnce()) -> usize {
 }
 
 pub mod routes;
+pub mod wide;
 
 #[cfg(test)]
 mod tests;

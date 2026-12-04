@@ -3,8 +3,8 @@
 //! it; and the key of a clone, of `state_mut`, and in equality.
 
 use sim::memory::{
-    Access, AccessKind, BusFault, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Pieces,
-    Ram, ReadResponse, Soc, Target, Width,
+    Access, AccessKind, BusFault, Chip as ChipType, ExecutableMemory, Fault, FaultKind, Flash,
+    MemoryMapped, Pieces, Ram, ReadResponse, Soc, Target, Width,
 };
 use sim::time::Instant;
 
@@ -53,15 +53,20 @@ const CHIP: &[Target<Chip>] = &[
     },
 ];
 
+impl ChipType for Chip {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
 /// The chip, each memory holding [`BYTES`].
-fn chip() -> Soc {
+fn chip() -> Soc<Chip> {
     let memory = || BYTES.to_vec();
     let state = Chip {
         flash: Flash::new(memory()),
         ram: Ram::new(memory()),
         data: Ram::new(memory()),
     };
-    Soc::new(CHIP, state)
+    Soc::new(state)
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
@@ -71,14 +76,14 @@ sim_test_support::test_routes!(
 );
 
 /// Writes `value` of `width` at `addr` and gives whether the chip's code key changed.
-fn changes(soc: &mut Soc, addr: u32, width: Width, value: u32) -> bool {
+fn changes<C: ChipType>(soc: &mut Soc<C>, addr: u32, width: Width, value: u32) -> bool {
     let code = soc.code();
     soc.write(Pieces::split(addr, width), value, AT).unwrap();
     soc.code() != code
 }
 
 /// The addresses of the halfwords of a window of 8 bytes at `base` that are marked.
-fn marked(soc: &Soc, base: u32) -> Vec<u32> {
+fn marked<C: ChipType>(soc: &Soc<C>, base: u32) -> Vec<u32> {
     (base..base + 8)
         .step_by(2)
         .filter(|&addr| soc.marked(addr))
@@ -228,7 +233,7 @@ fn a_clone_and_state_mut_take_a_fresh_key_and_equality_ignores_it() {
     // The clone's write keeps its key: it has no mark.
     assert!(!changes(&mut clone, RAM, Width::W16, 0));
     let code = soc.code();
-    soc.state_mut::<Chip>().unwrap().ram.bytes_mut()[..2].fill(0);
+    soc.state_mut().ram.bytes_mut()[..2].fill(0);
     assert_ne!(soc.code(), code);
     assert_eq!(marked(&soc, RAM), [] as [u32; 0]);
     assert_eq!(clone, soc);
@@ -244,10 +249,18 @@ const ROM: &[Target<Flash>] = &[Target {
     write: |_, _, _| Err(BusFault::new()),
 }];
 
+/// The chip of the ROM.
+struct Rom;
+
+impl ChipType for Rom {
+    type State = Flash;
+    const TARGETS: &'static [Target<Flash>] = ROM;
+}
+
 /// A write over a mark that its target refuses is the write's bus fault, and changes no code.
 #[test]
 fn a_refused_write_over_a_mark_is_a_bus_fault_and_keeps_the_key() {
-    let mut soc = Soc::new(ROM, Flash::new(BYTES.to_vec()));
+    let mut soc = Soc::<Rom>::new(Flash::new(BYTES.to_vec()));
     soc.fetch(0, Width::W16).unwrap();
     let code = soc.code();
     let bus = Fault {
@@ -276,6 +289,14 @@ const AT_2_MOD_4: &[Target<Ram>] = &[ram_at(0x1000_0002)];
 
 /// A RAM's window based at a multiple of 4.
 const AT_0_MOD_4: &[Target<Ram>] = &[ram_at(0x1000_0000)];
+
+/// The chip of the RAM based at a multiple of 4.
+struct OnWords;
+
+impl ChipType for OnWords {
+    type State = Ram;
+    const TARGETS: &'static [Target<Ram>] = AT_0_MOD_4;
+}
 
 /// Whether every window of `targets` has a base and a size that are multiples of 4 (invariant `even-ends`).
 fn on_words<S>(targets: &[Target<S>]) -> bool {
@@ -313,7 +334,7 @@ fn a_word_beside_a_word_of_the_marks_changes_the_key_where_it_changes_a_marked_h
         (126, 124, 0xFFFF_0000, true),
         (128, 128, 0x0000_FFFF, true),
     ] {
-        let mut soc = Soc::new(AT_0_MOD_4, Ram::new(vec![0; 0x200]));
+        let mut soc = Soc::<OnWords>::new(Ram::new(vec![0; 0x200]));
         soc.fetch(base + mark, Width::W16).unwrap();
         assert_eq!(
             changes(&mut soc, base + offset, Width::W32, value),

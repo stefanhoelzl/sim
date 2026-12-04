@@ -8,9 +8,10 @@ RUN holds `callgrind.out` and `map` of the runner RUNNER (`profile` or `bench-ma
 CARGO_PROFILE_RELEASE_DEBUG=line-tables-only) under bench.py's callgrind command; the result is RUN/split.json.
 
 Generated code: each call site from its first flag store to its `jc`, and the code test after a store instruction and
-the stage, matched by mnemonic and operand. Rust: every instruction under the call tree of `helper`'s instances, mapped through its inline
-chain (addr2line -i) to the innermost frame inside a part's range; the target's function is every function called
-through the description's function pointer, and what it calls. An instruction no range holds is unattributed; a run with
+the stage, matched by mnemonic and operand. Rust: every instruction under the call tree of the helpers' instances,
+`read` and `write`, mapped through its inline chain (addr2line -i) to the innermost frame inside a part's range; the
+target's code is the RAM's and the flash's built into the arms, and every function called through a target's
+function pointer or of the peripheral API, and what it calls. An instruction no range holds is unattributed; a run with
 more than 5 % of its access cost so ends with an error, since the ranges are stale."""
 import argparse, collections, json, pathlib, re, subprocess, sys
 
@@ -23,33 +24,40 @@ FLAG_FIELDS = ("n", "z", "c", "v", "itstate")
 FLASH = 0x0800_0000  # the CPU-only machine's flash base, which today's cold path checks second
 # The Rust parts at the tip's lines: (part, file, first line, last line). Within one frame the narrowest range wins.
 RANGES = [
-    ("call", "crates/sim-engine/src/native.rs", 513, 536),  # helper
-    ("call", "crates/sim-engine/src/native.rs", 490, 503),  # split, the cold path of the pieces
-    ("call", "crates/sim-engine/src/native.rs", 468, 470),  # bus_fault, cold
-    ("call", "crates/sim-engine/src/native.rs", 450, 453),  # failed
-    ("call", "crates/sim-engine/src/native.rs", 436, 447),  # reach
-    ("call", "crates/sim-engine/src/native.rs", 473, 484),  # reach_pieces
-    ("instant", "crates/sim-engine/src/native.rs", 395, 401),
+    ("call", "crates/sim-engine/src/native.rs", 506, 532),  # read, the helper of a load
+    ("call", "crates/sim-engine/src/native.rs", 535, 562),  # write, the helper of a store
+    ("call", "crates/sim-engine/src/native.rs", 483, 497),  # entered
+    ("call", "crates/sim-engine/src/native.rs", 468, 481),  # split, the cold path of the pieces
+    ("call", "crates/sim-engine/src/native.rs", 446, 448),  # bus_fault, cold
+    ("call", "crates/sim-engine/src/native.rs", 428, 431),  # failed
+    ("call", "crates/sim-engine/src/native.rs", 451, 463),  # reach_pieces
+    ("instant", "crates/sim-engine/src/native.rs", 397, 403),
     ("alignment", "crates/sim-isa-armv8m/src/translate/mod.rs", 634, 636),  # Armv8m::align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 27, 32),  # align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 37, 42),  # its cold arms
-    ("alignment", "crates/sim/src/memory.rs", 761, 808),  # Pieces::split, until, pieces
-    ("alignment", "crates/sim/src/memory.rs", 666, 693),  # Piece::new, widest
-    ("alignment", "crates/sim/src/memory.rs", 1027, 1041),  # Soc::read
-    ("alignment", "crates/sim/src/memory.rs", 1063, 1075),  # Soc::write
-    ("lookup", "crates/sim/src/memory.rs", 1049, 1055),  # Soc::read_piece
-    ("lookup", "crates/sim/src/memory.rs", 1087, 1098),  # Soc::write_piece
-    ("lookup", "crates/sim/src/memory.rs", 1121, 1130),  # Soc::route
-    ("lookup", "crates/sim/src/memory.rs", 1134, 1138),  # Soc::bisect
-    ("lookup", "crates/sim/src/memory.rs", 512, 525),  # Window::offset
-    ("lookup", "crates/sim/src/memory.rs", 542, 576),  # Slot::region
-    ("lookup", "crates/sim/src/memory.rs", 615, 628),  # Described's read and write, the function pointer's call
-    ("code", "crates/sim-engine/src/native.rs", 416, 427),  # the key compare
-    ("code", "crates/sim/src/memory.rs", 1092, 1092),  # the marks' test
-    ("code", "crates/sim/src/memory.rs", 1104, 1117),  # write_marked
+    ("alignment", "crates/sim/src/memory.rs", 747, 798),  # Pieces::split, refused, until, pieces
+    ("alignment", "crates/sim/src/memory.rs", 647, 674),  # Piece::new, widest, next
+    ("alignment", "crates/sim/src/memory.rs", 1083, 1097),  # Soc::read
+    ("alignment", "crates/sim/src/memory.rs", 1166, 1182),  # Soc::write
+    ("lookup", "crates/sim/src/memory.rs", 1109, 1158),  # Soc::read_piece, its arms
+    ("lookup", "crates/sim/src/memory.rs", 1189, 1243),  # Soc::write_piece, its arms
+    ("lookup", "crates/sim/src/memory.rs", 1249, 1267),  # read_rare, write_rare
+    ("lookup", "crates/sim/src/memory.rs", 966, 979),  # read_at
+    ("lookup", "crates/sim/src/memory.rs", 1272, 1291),  # write_at
+    ("lookup", "crates/sim/src/memory.rs", 926, 954),  # Routes::route, slot, index, bisect
+    ("lookup", "crates/sim/src/memory.rs", 957, 961),  # target, the pointer past the arms
+    ("lookup", "crates/sim/src/memory.rs", 547, 554),  # Window::offset
+    ("lookup", "crates/sim/src/memory.rs", 577, 629),  # Slot::region, is; At
+    ("target", "crates/sim/src/memory.rs", 326, 476),  # RAM's and flash's reads and writes, built into the arms
+    ("code", "crates/sim-engine/src/native.rs", 414, 426),  # noting_change, the key compare of a split write
+    ("code", "crates/sim/src/memory.rs", 1286, 1286),  # the marks' test
+    ("code", "crates/sim/src/memory.rs", 1297, 1314),  # write_marked
 ]
-POINTER_CALL = ("crates/sim/src/memory.rs", (616, 625))  # Described's calls of the target's functions
-HELPER = "sim_engine::native::helper::<"  # an instance per form of an access
+# The calls of a target's function that aren't built in: read_at's, write_at's, and write_marked's.
+POINTER_CALL = ("crates/sim/src/memory.rs", (978, 1289, 1307))
+HELPERS = ("sim_engine::native::read::<", "sim_engine::native::write::<")  # an instance per form of an access
+# A model's function of the peripheral API, which a call LTO left without a line reaches: a target's.
+MODEL = " as sim::memory::MemoryMapped>::"
 SPLIT = ("sim_engine::native::split::<", "sim_isa_armv8m::memory_map::unaligned")  # the split accesses' cold functions
 PAGE = 0x1000
 
@@ -362,7 +370,7 @@ def prologue(runner, start, size):
 def rust_parts(own, edges, runner):
     """({part: instructions}, unattributed, the helpers' inclusive cost, {target function: instructions}, the tree's
     fns)."""
-    helpers = {f for f in own if f[1] and HELPER in f[1]}
+    helpers = {f for f in own if f[1] and any(h in f[1] for h in HELPERS)}
     inclusive = sum(cost for _, _, callee, cost in edges if callee in helpers)
     callees = collections.defaultdict(set)
     for caller, address, callee, _ in edges:
@@ -381,11 +389,11 @@ def rust_parts(own, edges, runner):
                      if any(file.endswith(POINTER_CALL[0]) and line in POINTER_CALL[1] for file, line in chain)}
     for f in tree:
         for address, callee in callees[f]:
-            if address in pointer_calls and callee not in targets:
+            if (address in pointer_calls or MODEL in (callee[1] or "")) and callee not in targets:
                 targets.add(callee)
                 todo.append(callee)
     for caller, address, callee, cost in edges:
-        if caller in tree and address in pointer_calls:
+        if caller in tree and (address in pointer_calls or MODEL in (callee[1] or "")):
             roots[callee[1]] += cost
     while todo:
         for _, callee in callees[todo.pop()]:
@@ -402,7 +410,7 @@ def rust_parts(own, edges, runner):
             if callees[f]:
                 sys.exit(f"split: {f[1]} is called from outside helper's tree and calls others")
             share[f] = inside / (inside + outside)
-    saves = set().union(*(prologue(runner, start, size) for start, size in symbols(runner, HELPER)))
+    saves = set().union(*(prologue(runner, start, size) for start, size in symbols(runner, HELPERS)))
     sums, unattributed = dict.fromkeys(PARTS, 0), 0
     unexplained = collections.Counter()
     addresses = sorted({a for f in tree - targets for a in own[f]})
@@ -451,7 +459,7 @@ def main(argv):
         print(f"{a.run.name}: {result['checks']} accesses, {result['ram']} RAM, {result['flash']} flash, "
               f"{result['instructions'] / max(result['checks'], 1):.2f} instructions each")
         return
-    starts = [start for start, _ in symbols(a.runner, HELPER)]
+    starts = [start for start, _ in symbols(a.runner, HELPERS)]
     base = load_base(code, starts)
     gen, sites = generated_parts(code, count, fields, {base + start for start in starts})
     rust, unattributed, inclusive, roots, tree, unexplained, functions, cold = rust_parts(own, edges, a.runner)

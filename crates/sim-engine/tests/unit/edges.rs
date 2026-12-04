@@ -2,14 +2,14 @@
 //! access outside the RAM and the flash, and its faults; and the UNPREDICTABLE instructions of an IT
 //! block. Every expected value is worked out by hand from the program and the test's cost of each class.
 
-use sim::memory::{AccessKind, Fault, FaultKind};
+use sim::memory::{AccessKind, Fault, FaultKind, Soc};
 use sim::time::CycleAt;
 use sim::{Core, RunEnd};
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Exception};
 
-use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, chip, core, run, word};
+use crate::{B_SELF, CODE, CODE_SIZE, Field, Memories, RAM, RAM_SIZE, chip, core, run, word};
 
 /// A region beside the code and the RAM.
 const EXTRA: u32 = 0x3000_0000;
@@ -25,11 +25,11 @@ fn fetch(addr: u32) -> Fault {
 #[test]
 fn an_arena_below_256_kib_or_of_2_gib_or_more_is_an_error() {
     for bytes in [(256 << 10) - 1, 1 << 31, usize::MAX] {
-        let error = with_arena::<Armv8m>(bytes).unwrap_err();
+        let error = with_arena::<Armv8m, Memories>(bytes).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{bytes}");
     }
-    assert!(with_arena::<Armv8m>(256 << 10).is_ok());
-    assert!(with_arena::<Armv8m>((1 << 31) - 1).is_ok());
+    assert!(with_arena::<Armv8m, Memories>(256 << 10).is_ok());
+    assert!(with_arena::<Armv8m, Memories>((1 << 31) - 1).is_ok());
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn a_block_ends_before_an_instruction_whose_fetch_faults() {
 }
 
 /// The core of `program` with a third region, read-write, at [`EXTRA`].
-fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
+fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
     let mut core = core(program, regs);
     let mut bytes: Vec<u8> = program.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
@@ -157,7 +157,7 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
     assert_eq!(run(&mut translator, &mut core, 14), RunEnd::BudgetSpent);
     assert_eq!((core.state.r[1], core.state.r[6]), (0x100, 0x6019_6811));
     assert_eq!(word(&core.soc, EXTRA, EXTRA + 4), 0x100);
-    let flash = &core.soc.state::<crate::Memories>().unwrap().code;
+    let flash = &core.soc.state().code;
     assert_eq!(flash.bytes()[..4], [0x11, 0x68, 0x19, 0x60]);
     // LDR 3, STR 4, LDR 3, STR 4.
     assert_eq!(

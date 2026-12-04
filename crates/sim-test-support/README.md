@@ -34,3 +34,7 @@ construction and each runs one combination's share of the sweep's time.
 And it holds [`test_routes!`], a test of a chip's description that each access around its windows' ends and around the
 16 MB boundaries reaches the window a linear scan finds, or none ([`routes`]). It names `sim` through its caller, so
 this crate takes no dependency on it.
+
+And it holds [`wide_chip!`], the chip `Wide` of the tests of the chip's access: ten targets, each a RAM that records the
+accesses it sees, whose windows reach every way the route leads an access ([`wide`]). It names `sim` through its
+caller too.

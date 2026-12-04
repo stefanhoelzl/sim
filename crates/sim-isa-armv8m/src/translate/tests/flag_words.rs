@@ -6,7 +6,7 @@ use core::num::NonZeroUsize;
 use std::path::Path;
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Flash, Ram, Soc, Target};
+use sim::memory::{Chip, Flash, Ram, Soc, Target};
 use sim::time::{Clock, CycleAt, Freq};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
@@ -276,6 +276,14 @@ const SAMPLES_CHIP: &[Target<Memories>] = &[
     CHIP[1],
 ];
 
+/// The samples' chip.
+struct Samples;
+
+impl Chip for Samples {
+    type State = Memories;
+    const TARGETS: &'static [Target<Memories>] = SAMPLES_CHIP;
+}
+
 /// Invariants `description-sorted` and `window-is-bytes` of the samples' chip.
 #[test]
 fn the_samples_chip_is_sorted_and_its_windows_are_its_models_bytes() {
@@ -284,7 +292,7 @@ fn the_samples_chip_is_sorted_and_its_windows_are_its_models_bytes() {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
     assert!(sorted);
     let core = core_of(&[]);
-    let memories = core.soc.state::<Memories>().unwrap();
+    let memories = core.soc.state();
     let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
     let sizes: Vec<usize> = SAMPLES_CHIP.iter().map(|t| t.size as usize).collect();
     assert_eq!(sizes, lengths);
@@ -294,7 +302,7 @@ fn the_samples_chip_is_sorted_and_its_windows_are_its_models_bytes() {
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = SAMPLES_CHIP);
 
 /// A core with the samples `code`, 8 bytes each, which runs blocks of one instruction.
-fn core_of(code: &[[u16; 4]]) -> Core<Armv8m> {
+fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Soc<Samples>> {
     let mut bytes: Vec<u8> = code
         .iter()
         .flatten()
@@ -309,7 +317,7 @@ fn core_of(code: &[[u16; 4]]) -> Core<Armv8m> {
     Core {
         isa: capped(1),
         state: Armv8mState::default(),
-        soc: Soc::new(SAMPLES_CHIP, memories),
+        soc: Soc::new(memories),
         clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
@@ -318,8 +326,8 @@ fn core_of(code: &[[u16; 4]]) -> Core<Armv8m> {
 /// Runs the sample at `pc` on `core` at ITSTATE `itstate` from the flag words `flags`, R0 to R12 from `base` on and the
 /// monitor `exclusive`: how the run ends, the state after it with the flag words 0, and those words.
 fn run_sample(
-    translator: &mut Translator<Armv8m>,
-    core: &mut Core<Armv8m>,
+    translator: &mut Translator<Armv8m, Samples>,
+    core: &mut Core<Armv8m, Soc<Samples>>,
     ((pc, itstate), (base, exclusive)): ((u32, u8), (u32, u32)),
     flags: [u32; 6],
 ) -> (RunEnd, Armv8mState, [u32; 6]) {

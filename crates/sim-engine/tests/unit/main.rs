@@ -31,6 +31,7 @@ mod instants;
 mod maps;
 mod one_code;
 mod stops;
+mod wide;
 
 use core::hint::black_box;
 use core::num::NonZeroUsize;
@@ -38,7 +39,7 @@ use core::ops::Range;
 use std::os::unix::fs::FileExt;
 
 use sim::memory::{
-    AccessKind, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Ram, Soc, Target,
+    AccessKind, Chip, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Ram, Soc, Target,
 };
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{Core, CycleBudget, RunEnd};
@@ -114,115 +115,100 @@ struct Memories {
 /// The base of the third RAM some tests add, beside the RAM.
 const EXTRA: u32 = 0x3000_0000;
 
-/// The three targets of a test chip whose flash, RAM, and third RAM hold `code`, `ram`, and `extra` bytes.
-const fn targets(code: u32, ram: u32, extra: u32) -> [Target<Memories>; 3] {
-    [
-        Target {
-            base: CODE,
-            size: code,
-            peek: Some(|m, offset, width| m.code.peek(offset, width)),
-            read: |m, access| m.code.read(access),
-            write: |m, access, value| m.code.write(access, value),
-        },
-        Target {
-            base: RAM,
-            size: ram,
-            peek: None,
-            read: |m, access| m.ram.read(access),
-            write: |m, access, value| m.ram.write(access, value),
-        },
-        Target {
-            base: EXTRA,
-            size: extra,
-            peek: None,
-            read: |m, access| m.extra.read(access),
-            write: |m, access, value| m.extra.write(access, value),
-        },
-    ]
-}
+/// The test chip: the flash at [`CODE`], the RAM at [`RAM`], and the third RAM at [`EXTRA`], each window of the
+/// largest size a test gives its memory; past a shorter memory's bytes the memory faults as no window would.
+const DESCRIPTION: &[Target<Memories>] = &[
+    Target {
+        base: CODE,
+        size: CODE_SIZE,
+        peek: Some(|m, offset, width| m.code.peek(offset, width)),
+        read: |m, access| m.code.read(access),
+        write: |m, access, value| m.code.write(access, value),
+    },
+    Target {
+        base: RAM,
+        size: RAM_SIZE,
+        peek: None,
+        read: |m, access| m.ram.read(access),
+        write: |m, access, value| m.ram.write(access, value),
+    },
+    Target {
+        base: EXTRA,
+        size: 0x100,
+        peek: None,
+        read: |m, access| m.extra.read(access),
+        write: |m, access, value| m.extra.write(access, value),
+    },
+];
 
-/// The descriptions of the sizes the tests use, `(code, RAM, third RAM)`, a third RAM of 0 bytes left out: the
-/// general tests', the third RAM of the tests of an access beside the RAM, and the stop tests' small
-/// memories (stops.rs), whose code is at least 0x100 bytes and at most `CODE_SIZE`.
-/// The flash and the RAM of [`targets`], without the third RAM.
-const fn two(targets: [Target<Memories>; 3]) -> [Target<Memories>; 2] {
-    [targets[0], targets[1]]
+impl Chip for Memories {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = DESCRIPTION;
 }
 
 /// The bytes of a test chip's flash, RAM, and third RAM.
 type Sizes = (u32, u32, u32);
 
-/// The sizes the tests use, `(code, RAM, third RAM)`, each with its description, a third RAM of 0 bytes left out: the
-/// general tests', the third RAM of the tests of an access beside the RAM, and the stop tests' small
-/// memories (stops.rs), whose code is 0x100 bytes or, for a longer program, `CODE_SIZE`.
-const DESCRIPTIONS: [(Sizes, &[Target<Memories>]); 6] = [
-    (
-        (CODE_SIZE, RAM_SIZE, 0),
-        &two(targets(CODE_SIZE, RAM_SIZE, 0)),
-    ),
-    (
-        (CODE_SIZE, RAM_SIZE, 0x100),
-        &targets(CODE_SIZE, RAM_SIZE, 0x100),
-    ),
-    ((0x100, 0x80, 0x40), &targets(0x100, 0x80, 0x40)),
-    ((0x100, 0x100, 0x40), &targets(0x100, 0x100, 0x40)),
-    ((CODE_SIZE, 0x80, 0x40), &targets(CODE_SIZE, 0x80, 0x40)),
-    ((CODE_SIZE, 0x100, 0x40), &targets(CODE_SIZE, 0x100, 0x40)),
+/// The sizes the tests use, `(code, RAM, third RAM)`: the general tests', the third RAM of the tests of an access
+/// beside the RAM, and the stop tests' small memories (stops.rs), whose code is 0x100 bytes or, for a longer program,
+/// `CODE_SIZE`.
+const SIZES: [Sizes; 6] = [
+    (CODE_SIZE, RAM_SIZE, 0),
+    (CODE_SIZE, RAM_SIZE, 0x100),
+    (0x100, 0x80, 0x40),
+    (0x100, 0x100, 0x40),
+    (CODE_SIZE, 0x80, 0x40),
+    (CODE_SIZE, 0x100, 0x40),
 ];
 
-/// The test chip of `code`, `ram`, and `extra`: the flash at [`CODE`], the RAM at [`RAM`], and, with bytes, the third
-/// RAM at [`EXTRA`]; the description of their sizes, each window its memory's bytes.
-fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Soc {
-    let size = |bytes: &[u8]| u32::try_from(bytes.len()).unwrap();
-    let sizes = (size(&code), size(&ram), size(&extra));
-    let (_, description) = DESCRIPTIONS.iter().find(|(s, _)| *s == sizes).unwrap();
+/// The test chip of `code`, `ram`, and `extra`: the flash at [`CODE`], the RAM at [`RAM`], and the third RAM at
+/// [`EXTRA`].
+fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Soc<Memories> {
     let memories = Memories {
         code: Flash::new(code),
         ram: Ram::new(ram),
         extra: Ram::new(extra),
     };
-    Soc::new(description, memories)
+    Soc::new(memories)
 }
 
-/// Invariants `description-sorted` and `even-ends` of the test chips: each description's windows in order, and each
-/// window's ends and each model's length of the chip built with its sizes even.
+/// Invariants `description-sorted` and `even-ends` of the test chip: its windows in order, each window's ends even,
+/// and each model's length of the chip built with each test's sizes even and no longer than its window.
 #[test]
-fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
-    for ((code, ram, extra), description) in DESCRIPTIONS {
-        let sorted = description
-            .windows(2)
-            .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
-        assert!(sorted, "{code:#x} {ram:#x} {extra:#x}");
+fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
+    let sorted = DESCRIPTION
+        .windows(2)
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+    assert!(sorted);
+    let even = DESCRIPTION
+        .iter()
+        .all(|t| t.base % 4 == 0 && t.size % 4 == 0);
+    assert!(even);
+    for (code, ram, extra) in SIZES {
         let bytes = |n: u32| vec![0; n as usize];
         let soc = chip(bytes(code), bytes(ram), bytes(extra));
-        let memories = soc.state::<Memories>().unwrap();
+        let memories = soc.state();
         let lengths = [
             memories.code.bytes().len(),
             memories.ram.bytes().len(),
             memories.extra.bytes().len(),
         ];
         let label = format!("{code:#x} {ram:#x} {extra:#x}");
-        let even = description
-            .iter()
-            .all(|t| t.base % 4 == 0 && t.size % 4 == 0);
-        assert!(even, "{label}");
         assert_eq!(lengths.map(|n| n % 2), [0, 0, 0], "{label}");
+        let windows = DESCRIPTION.iter().map(|t| t.size as usize);
+        assert!(
+            lengths.into_iter().zip(windows).all(|(n, size)| n <= size),
+            "{label}"
+        );
     }
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
-sim_test_support::test_routes!(
-    each_access_takes_its_window_s_route_of_the_general_chip = DESCRIPTIONS[0].1,
-    each_access_takes_its_window_s_route_with_a_third_ram = DESCRIPTIONS[1].1,
-    each_access_takes_its_window_s_route_of_a_small_chip = DESCRIPTIONS[2].1,
-    each_access_takes_its_window_s_route_of_a_small_chip_of_more_ram = DESCRIPTIONS[3].1,
-    each_access_takes_its_window_s_route_of_a_long_program_s_chip = DESCRIPTIONS[4].1,
-    each_access_takes_its_window_s_route_of_a_long_program_s_chip_of_more_ram = DESCRIPTIONS[5].1,
-);
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
 
 /// The word at `addr` of the RAM or the third RAM at `extra`, read from the memory's bytes: no access, no time.
-fn word(soc: &Soc, extra: u32, addr: u32) -> u32 {
-    let memories = soc.state::<Memories>().unwrap();
+fn word(soc: &Soc<Memories>, extra: u32, addr: u32) -> u32 {
+    let memories = soc.state();
     let (base, bytes) = if addr >= extra {
         (extra, memories.extra.bytes())
     } else {
@@ -233,7 +219,7 @@ fn word(soc: &Soc, extra: u32, addr: u32) -> u32 {
 }
 
 /// The code region with `code` at its start, and the RAM of `ram_size` bytes with `data` at its start.
-fn memory(code: &[u16], ram_size: u32, data: &[(u32, u32)]) -> Soc {
+fn memory(code: &[u16], ram_size: u32, data: &[(u32, u32)]) -> Soc<Memories> {
     let mut bytes = vec![0; CODE_SIZE as usize];
     assert!(
         2 * code.len() <= bytes.len(),
@@ -256,7 +242,7 @@ fn clock() -> Clock {
 }
 
 /// A core at the start of `code`, in Thumb state, with the registers `regs` set.
-fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
+fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + RAM_SIZE / 2,
@@ -276,7 +262,11 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
 }
 
 /// Runs `core` on `translator` until the cycle `deadline`.
-fn run(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>, deadline: u64) -> RunEnd {
+fn run<C: Chip>(
+    translator: &mut Translator<Armv8m, C>,
+    core: &mut Core<Armv8m, Soc<C>>,
+    deadline: u64,
+) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
     translator.run(core)
 }
@@ -566,7 +556,7 @@ fn an_instruction_misplaced_in_an_it_block_raises_whatever_the_condition_where_a
 
 /// `LDR.W pc, [r0]` (T3, §C2.4.78), r0 2 past a word of the RAM that holds `CODE + 9`: the address of `MOVS r1, #7`
 /// with bit 0 set; `MOVS r1, #7; B .` there.
-fn unaligned_pc_load(resolutions: Resolutions) -> Core<Armv8m> {
+fn unaligned_pc_load(resolutions: Resolutions) -> Core<Armv8m, Soc<Memories>> {
     let program = [0xF8D0, 0xF000, B_SELF, B_SELF, 0x2107, B_SELF];
     let mut core = core(&program, &[(access!(r[0]), RAM + 2)]);
     core.soc = memory(&program, RAM_SIZE, &[(RAM + 2, CODE + 9)]);
@@ -847,7 +837,7 @@ fn a_translator_costs_only_the_pages_it_uses() {
 
 /// The bytes of the pages in memory of the mappings of `translator`: its cache's, its arena's code, and its code's
 /// stack.
-fn used_by(translator: &Translator<Armv8m>) -> usize {
+fn used_by(translator: &Translator<Armv8m, Memories>) -> usize {
     resident(cache_range(translator))
         + resident(code_range(translator))
         + resident(code_stack(translator))
@@ -855,7 +845,10 @@ fn used_by(translator: &Translator<Armv8m>) -> usize {
 
 /// The bytes of the pages in memory of a translator's mappings ([`used_by`]) after it runs the small program of
 /// `core`.
-fn used_by_a_run(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>) -> usize {
+fn used_by_a_run(
+    translator: &mut Translator<Armv8m, Memories>,
+    core: &mut Core<Armv8m, Soc<Memories>>,
+) -> usize {
     assert_eq!(run(translator, core, 1_000), RunEnd::BudgetSpent);
     // Nine iterations of 121 cycles, as in the first test.
     assert_eq!(core.state.r[0], 9);

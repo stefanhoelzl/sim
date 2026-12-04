@@ -8,7 +8,8 @@
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
 use sim::memory::{
-    AccessKind, ExecutableMemory, Fault, FaultKind, MemoryMapped, Pieces, Ram, Soc, Target, Width,
+    AccessKind, Chip, ExecutableMemory, Fault, FaultKind, MemoryMapped, Pieces, Ram, Soc, Target,
+    Width,
 };
 use sim::time::{CycleAt, Instant};
 use sim::{Core, CycleBudget, RunEnd};
@@ -31,6 +32,14 @@ const CHIP: &[Target<Ram>] = &[Target {
     write: Ram::write,
 }];
 
+/// The test chip's type.
+struct RamChip;
+
+impl Chip for RamChip {
+    type State = Ram;
+    const TARGETS: &'static [Target<Ram>] = CHIP;
+}
+
 /// `BKPT #0` (§C2.4.25): the run ends at it.
 const BKPT: u16 = 0xBE00;
 
@@ -38,20 +47,20 @@ const BKPT: u16 = 0xBE00;
 const STRH: u16 = 0x8011;
 
 /// The RAM with `code` at `at`, zero elsewhere.
-fn chip(code: &[u16], at: u32) -> Soc {
+fn chip(code: &[u16], at: u32) -> Soc<RamChip> {
     let mut bytes = vec![0; SIZE as usize];
     for (k, halfword) in code.iter().enumerate() {
         let offset = at as usize + 2 * k;
         bytes[offset..offset + 2].copy_from_slice(&halfword.to_le_bytes());
     }
-    Soc::new(CHIP, Ram::new(bytes))
+    Soc::new(Ram::new(bytes))
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// A core at `RAM + at`, which holds `code`, in Thumb state, with the registers `regs`, on blocks of at most `cap`.
-fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Armv8m> {
+fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Armv8m, Soc<RamChip>> {
     let mut state = Armv8mState {
         t: 1,
         pc: RAM + at,
@@ -70,14 +79,14 @@ fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Arm
 }
 
 /// [`core_at`] the RAM's start.
-fn core(code: &[u16], regs: &[(Field, u32)], cap: usize) -> Core<Armv8m> {
+fn core(code: &[u16], regs: &[(Field, u32)], cap: usize) -> Core<Armv8m, Soc<RamChip>> {
     core_at(code, 0, regs, cap)
 }
 
 /// Runs `core` on `translator` to its BKPT, one run per deadline of `slices`; the last end.
 fn run_to_bkpt(
-    translator: &mut Translator<Armv8m>,
-    core: &mut Core<Armv8m>,
+    translator: &mut Translator<Armv8m, RamChip>,
+    core: &mut Core<Armv8m, Soc<RamChip>>,
     slices: impl IntoIterator<Item = u64>,
 ) -> RunEnd {
     let mut end = RunEnd::BudgetSpent;
@@ -93,7 +102,7 @@ fn run_to_bkpt(
 
 /// `start` run to its BKPT in one run and in a run split at every cycle, at block caps 48 and 1: each run ends at the
 /// BKPT with the same state, cycles, and memory. The run of cap 48 in one run.
-fn check(start: &Core<Armv8m>) -> Core<Armv8m> {
+fn check(start: &Core<Armv8m, Soc<RamChip>>) -> Core<Armv8m, Soc<RamChip>> {
     let mut one = start.clone();
     let end = run_to_bkpt(&mut Translator::new().unwrap(), &mut one, [10_000]);
     assert!(matches!(end, RunEnd::Breakpoint { .. }), "{end:?}");
@@ -205,8 +214,8 @@ const SECOND: [u16; 3] = [0x2003, 0x2104, B_SELF];
 
 /// Runs `core` on `translator` to `deadline`, the budget's end; its r0 and r1, and the translator's flushes.
 fn ran(
-    translator: &mut Translator<Armv8m>,
-    core: &mut Core<Armv8m>,
+    translator: &mut Translator<Armv8m, RamChip>,
+    core: &mut Core<Armv8m, Soc<RamChip>>,
     deadline: u64,
 ) -> (u32, u32, u64) {
     let end = run_to_bkpt(translator, core, [deadline]);
@@ -254,7 +263,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     );
     assert_eq!(stats(&translator).flushes, 0);
     // The byte written, r1's 0: `MOVS r0, #1` became 0x0001.
-    let ram = core.soc.state::<Ram>().unwrap().bytes();
+    let ram = core.soc.state().bytes();
     assert_eq!(ram[(SIZE - 2) as usize..], [0x01, 0x00]);
     // A loop at the start, where no mark is: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
     // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once and clears the changed

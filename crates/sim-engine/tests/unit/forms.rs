@@ -194,6 +194,19 @@ fn the_chips_descriptions_are_sorted_and_their_ends_are_even() {
     }
 }
 
+impl sim::memory::Chip for Chip {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
+/// The chip of the code's RAM.
+struct CodeInRam;
+
+impl sim::memory::Chip for CodeInRam {
+    type State = Ram;
+    const TARGETS: &'static [Target<Ram>] = CODE_IN_RAM;
+}
+
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(
     each_access_takes_its_window_s_route = CHIP,
@@ -208,7 +221,7 @@ fn bytes(code: &[u16], size: u32) -> Vec<u8> {
 }
 
 /// A core in Thumb state at `pc` of `soc`, r1 `value` and r2 `addr`.
-fn core(soc: Soc, pc: u32, value: u32, addr: u32) -> Core<Armv8m> {
+fn core<C: sim::memory::Chip>(soc: Soc<C>, pc: u32, value: u32, addr: u32) -> Core<Armv8m, Soc<C>> {
     let mut state = Armv8mState {
         t: 1,
         pc,
@@ -293,7 +306,7 @@ const VALUE: u32 = 0xA1B2_C3D4;
 /// The run of `form` at `addr`, with a recorder that faults at `faults_at`: the pieces at cycle 1's edge, each with its
 /// bytes of the value, the value loaded, zero-extended, or the fault at the access's address.
 fn check_access(
-    translator: &mut Translator<Armv8m>,
+    translator: &mut Translator<Armv8m, Chip>,
     form: Form,
     addr: u32,
     faults_at: Option<u32>,
@@ -304,7 +317,7 @@ fn check_access(
         seen: Vec::new(),
         faults_at,
     };
-    let mut core = core(Soc::new(CHIP, chip), CODE, VALUE, addr);
+    let mut core = core(Soc::new(chip), CODE, VALUE, addr);
     let end = run(translator, &mut core, 200);
     let (pieces, fault) = expected(form, addr, faults_at);
     let write = form.access == AccessKind::Write;
@@ -316,7 +329,7 @@ fn check_access(
             (at, width, instant, write.then_some(bits))
         })
         .collect();
-    assert_eq!(core.soc.state::<Chip>().unwrap().seen, seen, "{label}");
+    assert_eq!(core.soc.state().seen, seen, "{label}");
     let expected_end = fault.map_or(RunEnd::BudgetSpent, |kind| RunEnd::Fault {
         pc: CODE + 2,
         fault: Fault {
@@ -336,28 +349,28 @@ fn check_access(
 }
 
 /// At every offset from a word boundary in Normal memory: aligned, and each misalignment.
-fn check_normal(translator: &mut Translator<Armv8m>, form: Form) {
+fn check_normal(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     for offset in 0..4 {
         check_access(translator, form, NORMAL + 0x20 + offset, None);
     }
 }
 
 /// At every offset from a word boundary in Device memory.
-fn check_device(translator: &mut Translator<Armv8m>, form: Form) {
+fn check_device(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     for offset in 0..4 {
         check_access(translator, form, DEVICE + 0x20 + offset, None);
     }
 }
 
 /// At every offset of the last word before Device memory, into it or not.
-fn check_into_device(translator: &mut Translator<Armv8m>, form: Form) {
+fn check_into_device(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     for addr in DEVICE - 4..DEVICE {
         check_access(translator, form, addr, None);
     }
 }
 
 /// At every address around the end of a window that no other follows: the route's bus fault, the pieces before it done.
-fn check_route_fault(translator: &mut Translator<Armv8m>, form: Form) {
+fn check_route_fault(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     for base in [NORMAL, DEVICE] {
         for addr in base + WINDOW - 4..=base + WINDOW {
             check_access(translator, form, addr, None);
@@ -366,7 +379,7 @@ fn check_route_fault(translator: &mut Translator<Armv8m>, form: Form) {
 }
 
 /// A target's bus fault at the first piece, and at the last, the pieces before it done.
-fn check_target_fault(translator: &mut Translator<Armv8m>, form: Form) {
+fn check_target_fault(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     for offset in 0..4 {
         let addr = NORMAL + 0x10 + offset;
         for (at, _) in split(addr, form.width) {
@@ -389,7 +402,7 @@ fn check_code_change(form: Form) {
     for offset in (9 - size..=8).filter(|offset| !form.natural || offset % size == 0) {
         let at = offset as usize;
         let value = u32::from_le_bytes(changed[at..at + 4].try_into().unwrap());
-        let soc = Soc::new(CODE_IN_RAM, Ram::new(bytes(&program, WINDOW)));
+        let soc = Soc::<CodeInRam>::new(Ram::new(bytes(&program, WINDOW)));
         let mut core = core(soc, RAM, value, RAM + offset);
         let key = core.soc.code();
         let end = run(&mut translator, &mut core, 1000);
@@ -397,13 +410,13 @@ fn check_code_change(form: Form) {
         assert_eq!(end, RunEnd::Breakpoint { pc: RAM + 10 }, "{label}");
         assert_eq!(core.state.r[0], 2, "{label}");
         assert_ne!(core.soc.code(), key, "{label}");
-        let ram = core.soc.state::<Ram>().map(Ram::bytes);
+        let ram = Some(core.soc.state().bytes());
         assert_eq!(ram, Some(&changed[..]), "{label}");
     }
 }
 
 /// The check of a form in one setting.
-type Check = fn(&mut Translator<Armv8m>, Form);
+type Check = fn(&mut Translator<Armv8m, Chip>, Form);
 
 fn check(check: Check, form: Form) {
     check(&mut Translator::new().unwrap(), form);

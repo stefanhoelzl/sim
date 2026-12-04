@@ -299,7 +299,8 @@ The human's, 2026-12-02, on the draft's questions and on the design read.
 - No SoC type parameter on `Translator`, `Core`, or `CortexM`, and no unsafe code: the `Soc` holds its description and
   state behind a private trait object, its route is a non-generic bisection, and its call goes through the trait
   object to the target's function. Why: the route and the slow paths stay non-generic, and the coding guidelines'
-  unsafe rule stays as it is; the `dyn` per slow-path access is measured in feature 4.
+  unsafe rule stays as it is; the `dyn` per slow-path access is measured in feature 4. Replaced by feature 10
+  ([chip-type.md](chip-type.md)): the chip is a type, `Soc<C>`, on `Core`, `Translator`, and `CortexM`.
 - The descriptions are sorted by base and searched by bisection, with a unit test per description for order and
   overlap. Why: today's `locate` does so, and a description with an overlap is a bug its test finds.
 - The `rust` column of `bench/numbers.toml` is written anew in this feature, the other columns equal. Why: the fetch

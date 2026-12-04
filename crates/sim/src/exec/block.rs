@@ -29,7 +29,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssemble
 
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
-use crate::memory::{Align, Fault, Parts, Soc, Width};
+use crate::memory::{Align, Code, Fault, Parts, Width};
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -182,12 +182,17 @@ pub unsafe trait Translate {
     /// access calls it.
     fn align(addr: u32, width: Width, align: Align) -> Parts;
 
-    /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from `soc` by
-    /// [`Soc::fetch`], which marks them.
+    /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from the chip `soc` by
+    /// [`Code::fetch`], which marks them.
     ///
     /// # Errors
     /// The [`Fault`] of the fetch of the block's first instruction.
-    fn translate(&self, soc: &mut Soc, entry: BlockKey, out: &mut BlockOut) -> Result<(), Fault>;
+    fn translate(
+        &self,
+        soc: &mut dyn Code,
+        entry: BlockKey,
+        out: &mut BlockOut,
+    ) -> Result<(), Fault>;
 
     /// Writes the code of the first `count` instructions of the block that starts at `entry` into `out`, as a block of
     /// their own; of the whole block, if it has no more.
@@ -196,7 +201,7 @@ pub unsafe trait Translate {
     /// As [`Translate::translate`].
     fn translate_first(
         &self,
-        soc: &mut Soc,
+        soc: &mut dyn Code,
         entry: BlockKey,
         count: NonZeroUsize,
         out: &mut BlockOut,

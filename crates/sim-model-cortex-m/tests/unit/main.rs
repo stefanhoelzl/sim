@@ -12,6 +12,7 @@
 use sim_test_support as _;
 
 mod allocations;
+mod chip;
 mod costs;
 mod debug;
 mod end_to_end;
@@ -82,12 +83,12 @@ impl Flash {
     }
 
     /// The chip of the flash and a zeroed RAM.
-    fn space(self) -> Soc {
+    fn space(self) -> Soc<Chip> {
         let chip = Chip {
             flash: sim::memory::Flash::new(self.0),
             ram: Ram::new(vec![0; RAM_SIZE]),
         };
-        Soc::new(CHIP, chip)
+        Soc::new(chip)
     }
 }
 
@@ -121,7 +122,7 @@ const CHIP: &[Target<Chip>] = &[
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let soc = Flash::new().space();
-    let chip = soc.state::<Chip>().unwrap();
+    let chip = soc.state();
     for target in CHIP {
         assert_eq!((target.base % 4, target.size % 4), (0, 0));
     }
@@ -129,14 +130,19 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
+impl sim::memory::Chip for Chip {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// The word at `addr` of the CPU-only machine's flash or SRAM, from the models' bytes: no access, no time; `None`
 /// outside them.
-fn word(core: &CortexM, addr: u32) -> Option<u32> {
-    use sim_model_cortex_m::testing::{CpuOnly, FLASH as CPU_FLASH, SRAM};
-    let machine = core.soc().state::<CpuOnly>()?;
+fn word(core: &CortexM<sim_model_cortex_m::testing::CpuOnly>, addr: u32) -> Option<u32> {
+    use sim_model_cortex_m::testing::{FLASH as CPU_FLASH, SRAM};
+    let machine = core.soc().state();
     let (base, bytes) = if addr >= SRAM {
         (SRAM, machine.sram.bytes())
     } else {
@@ -148,12 +154,12 @@ fn word(core: &CortexM, addr: u32) -> Option<u32> {
 }
 
 /// A core whose flash holds `flash`, after a reset.
-fn core_on(flash: Flash, config: CortexMConfig) -> CortexM {
+fn core_on(flash: Flash, config: CortexMConfig) -> CortexM<Chip> {
     CortexM::new(config, flash.space(), Translator::new().unwrap()).unwrap()
 }
 
 /// A core with `code` at `ENTRY`, the vector table at `FLASH`, halting debug as given.
-fn core_with(code: &[u16], halting_debug: bool) -> CortexM {
+fn core_with(code: &[u16], halting_debug: bool) -> CortexM<Chip> {
     core_on(
         Flash::table().code(ENTRY, code),
         config(FLASH, halting_debug),
@@ -161,6 +167,6 @@ fn core_with(code: &[u16], halting_debug: bool) -> CortexM {
 }
 
 /// A core with `code` at `ENTRY`, halting debug enabled.
-fn core(code: &[u16]) -> CortexM {
+fn core(code: &[u16]) -> CortexM<Chip> {
     core_with(code, true)
 }

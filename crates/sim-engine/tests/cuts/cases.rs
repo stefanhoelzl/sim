@@ -19,7 +19,7 @@ use std::borrow::Cow;
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::__private::with_arena;
@@ -368,7 +368,7 @@ fn schedule(levels: &Levels, last: u64, rng: &mut Rng) -> Cuts {
 
 /// The memories: the code's flash, the RAM, and the extra region.
 #[derive(Clone, Debug, PartialEq)]
-struct Memories {
+pub(crate) struct Memories {
     code: Flash,
     ram: Ram,
     extra: Ram,
@@ -407,7 +407,7 @@ fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
     assert!(sorted);
     let soc = memory(&[]);
-    let memories = soc.state::<Memories>().unwrap();
+    let memories = soc.state();
     let lengths = [
         memories.code.bytes().len(),
         memories.ram.bytes().len(),
@@ -417,11 +417,16 @@ fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
     assert_eq!(sizes, lengths);
 }
 
+impl Chip for Memories {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// The memory: the code, the RAM and the extra region with a pattern of words.
-fn memory(code: &[u16]) -> Soc {
+fn memory(code: &[u16]) -> Soc<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     let pattern = |base: u32, size: u32| -> Vec<u8> {
@@ -434,12 +439,12 @@ fn memory(code: &[u16]) -> Soc {
         ram: Ram::new(pattern(RAM, RAM_SIZE)),
         extra: Ram::new(pattern(EXTRA, EXTRA_SIZE)),
     };
-    Soc::new(CHIP, memories)
+    Soc::new(memories)
 }
 
 /// The core of `case` at its code's start, in Thumb state, the SP in the middle of the RAM, the inactive one in its
 /// last quarter, its ISA with the case's DSP option and block cap.
-pub(crate) fn core(case: &Case) -> Core<Armv8m> {
+pub(crate) fn core(case: &Case) -> Core<Armv8m, Soc<Memories>> {
     let mut state = Armv8mState::default();
     for (r, &value) in state
         .r
@@ -477,7 +482,10 @@ fn set_flags(state: &mut Armv8mState, flags: [bool; 4]) {
 
 /// Runs `core` on `translator` one instruction further, by a deadline one cycle on: each instruction is a block at
 /// block cap 1.
-pub(crate) fn step(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>) -> RunEnd {
+pub(crate) fn step(
+    translator: &mut Translator<Armv8m, Memories>,
+    core: &mut Core<Armv8m, Soc<Memories>>,
+) -> RunEnd {
     core.budget
         .set_deadline(CycleAt::new(core.budget.now().get() + 1));
     translator.run(core)
@@ -506,7 +514,7 @@ fn block_end(case: &Case, at: u32) -> (u64, bool) {
 }
 
 /// A fresh translator with the test's arena.
-pub(crate) fn translator() -> Translator<Armv8m> {
+pub(crate) fn translator<C: Chip>() -> Translator<Armv8m, C> {
     with_arena(ARENA).unwrap()
 }
 
@@ -530,7 +538,10 @@ fn differing_field(a: &Armv8mState, b: &Armv8mState) -> Option<String> {
 }
 
 /// The first difference between the core `ours` and the reference's.
-pub(crate) fn difference(ours: &Core<Armv8m>, reference: &Core<Armv8m>) -> Option<String> {
+pub(crate) fn difference<C: Chip>(
+    ours: &Core<Armv8m, Soc<C>>,
+    reference: &Core<Armv8m, Soc<C>>,
+) -> Option<String> {
     let (a, b) = (&ours.state, &reference.state);
     if a.pc != b.pc {
         return Some(format!("pc {:#x}, the reference's {:#x}", a.pc, b.pc));
@@ -552,9 +563,9 @@ pub(crate) fn difference(ours: &Core<Armv8m>, reference: &Core<Armv8m>) -> Optio
 /// Runs `core` on a fresh translator to each of `deadlines` after its now in turn, until one run ends otherwise than
 /// by the budget; a run that ends by the budget ends at or after its deadline.
 fn sliced(
-    mut core: Core<Armv8m>,
+    mut core: Core<Armv8m, Soc<Memories>>,
     deadlines: impl Iterator<Item = CycleAt>,
-) -> Result<(Core<Armv8m>, RunEnd), String> {
+) -> Result<(Core<Armv8m, Soc<Memories>>, RunEnd), String> {
     let mut translator = translator();
     let mut end = RunEnd::BudgetSpent;
     for deadline in deadlines {

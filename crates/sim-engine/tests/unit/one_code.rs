@@ -2,13 +2,14 @@
 //! as on a fresh one; a core of other code at the same addresses runs its own code through the first's translator,
 //! whose cache its key flushes. The filler here fills an arena; the tests of a full arena use it.
 
+use sim::memory::Soc;
 use sim::time::CycleAt;
 use sim::{Core, RunEnd};
 use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
-use crate::{ADDS_LOOP, B_SELF, CODE, CODE_SIZE, RAM_SIZE, core, memory, run};
+use crate::{ADDS_LOOP, B_SELF, CODE, CODE_SIZE, Memories, RAM_SIZE, core, memory, run};
 
 /// Where the filler's code starts: past every other test's code.
 pub(crate) const FILL: u32 = CODE + 0x1000;
@@ -18,7 +19,7 @@ const FILLER_BLOCK: u64 = 121;
 
 /// The filler: from [`FILL`] to the end of the code region, blocks of `MOVS r0, #k` (T1, §C2.4.119) and `B` to the
 /// next (T2, §C2.4.19, -2: the next halfword pair), then `B .`: more blocks than the smallest arena, 256 KiB, holds.
-pub(crate) fn filler() -> Core<Armv8m> {
+pub(crate) fn filler() -> Core<Armv8m, Soc<Memories>> {
     let blocks = (CODE + CODE_SIZE - FILL - 2) / 4;
     let movs = |k: u32| 0x2000 | u16::try_from(k % 256).unwrap();
     let mut program = vec![0; ((FILL - CODE) / 2) as usize];
@@ -34,7 +35,7 @@ pub(crate) fn filler() -> Core<Armv8m> {
 /// it back: its first block's run flushes the blocks of another core's code, by the key; the block compiled last, the
 /// one that flushed the full arena, is the only one the arena holds, at its first byte after the stubs, and the
 /// filler's r0 is its `MOVS`'s.
-pub(crate) fn fill(translator: &mut Translator<Armv8m>) -> Core<Armv8m> {
+pub(crate) fn fill(translator: &mut Translator<Armv8m, Memories>) -> Core<Armv8m, Soc<Memories>> {
     let mut filler = filler();
     let mut deadline = FILLER_BLOCK;
     assert_eq!(run(translator, &mut filler, deadline), RunEnd::BudgetSpent);

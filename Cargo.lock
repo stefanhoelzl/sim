@@ -282,6 +282,7 @@ dependencies = [
  "sim-model-cortex-m",
  "sim-test-support",
  "sim-vectors",
+ "trybuild",
 ]
 
 [[package]]

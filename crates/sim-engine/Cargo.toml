@@ -22,6 +22,8 @@ sim-model-cortex-m.workspace = true
 sim-test-support.workspace = true
 # The covering designs and the seeded random numbers of the systematic cases (tests/cuts/cases.rs).
 sim-vectors = { path = "../sim-vectors" }
+# The compile test of a core of another chip type, tests/compile.
+trybuild.workspace = true
 
 [lints]
 workspace = true

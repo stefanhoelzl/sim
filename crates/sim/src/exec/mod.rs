@@ -12,22 +12,25 @@ pub use block::{
 };
 
 use crate::budget::CycleBudget;
-use crate::memory::{Fault, Soc};
+use crate::memory::Fault;
 use crate::time::Clock;
 
-/// A core: its ISA, state, chip, clock, and cycle budget.
+/// A core: its ISA, state, clock, cycle budget, and chip `S`, a [`Soc`](crate::memory::Soc) of a chip type.
+///
+/// The chip is the last field, so that a core coerces to one of `dyn` [`Code`](crate::memory::Code), as the engine
+/// runs it.
 #[derive(Clone, Debug)]
-pub struct Core<I: Translate> {
+pub struct Core<I: Translate, S: ?Sized> {
     /// The instruction set and the cost of its classes.
     pub isa: I,
     /// The state: the pc and the registers.
     pub state: I::State,
-    /// The chip it runs on: its memory and its peripherals.
-    pub soc: Soc,
     /// The core clock: the edge of each cycle.
     pub clock: Clock,
     /// The core's now and the deadline of its run.
     pub budget: CycleBudget,
+    /// The chip it runs on: its memory and its peripherals.
+    pub soc: S,
 }
 
 /// Why a run ended.

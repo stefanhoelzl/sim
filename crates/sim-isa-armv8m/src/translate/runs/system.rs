@@ -10,6 +10,9 @@
 
 use sim::RunEnd;
 
+use sim::memory::Soc;
+
+use crate::translate::tests::Memories;
 use crate::{Armv8mState, Exception, ExecutionState, Resolution, Unpredictable};
 
 use super::{B_SELF, CODE, Field, core, first_block, isa_with};
@@ -100,7 +103,11 @@ const READS: [(&str, u16, [u32; 3]); 16] = [
 ];
 
 /// A core of `code` and `B .` in `mode` with the special registers of [`SPECIAL`] and `regs`.
-fn core_in(code: &[u16], mode: Mode, regs: &[(Field, u32)]) -> sim::Core<crate::Armv8m> {
+fn core_in(
+    code: &[u16],
+    mode: Mode,
+    regs: &[(Field, u32)],
+) -> sim::Core<crate::Armv8m, Soc<Memories>> {
     let mut program = code.to_vec();
     program.push(B_SELF);
     let mut all: Vec<(Field, u32)> = SPECIAL.to_vec();
@@ -273,7 +280,7 @@ fn msr_start(mode: Mode) -> Armv8mState {
 }
 
 /// A core of `program` with the state `state`, at the start of `program`.
-fn started(program: &[u16], state: Armv8mState) -> sim::Core<crate::Armv8m> {
+fn started(program: &[u16], state: Armv8mState) -> sim::Core<crate::Armv8m, Soc<Memories>> {
     let mut core = core(program, &[]);
     core.state = Armv8mState {
         pc: core.state.pc,

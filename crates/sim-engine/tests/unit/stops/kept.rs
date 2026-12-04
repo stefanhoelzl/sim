@@ -3,26 +3,28 @@
 //! the same deadline; what the translator compiles and flushes is read through its counters only.
 
 use sim::Core;
+use sim::memory::Soc;
 use sim_engine::__private::{blocks, stats, with_kept};
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
 use super::{FILLERS, at_cap_1, core, difference, long_span, memory, run_from};
+use crate::Memories;
 
 /// The deadlines of [`long_span`]'s stale boundaries: those after the ADDS, whose flags only the CMP after the 46 fillers
 /// overwrites, to the one before the CMP; each fillers a cycle, the ADDS one.
 const STALE: core::ops::RangeInclusive<u64> = 1..=47;
 
 /// The blocks `translator` compiled so far.
-fn compiled(translator: &Translator<Armv8m>) -> u64 {
+fn compiled(translator: &Translator<Armv8m, Memories>) -> u64 {
     stats(translator).blocks
 }
 
 /// `start` run on `translator` to each deadline of `deadlines`, each run equal to `expected`'s at its deadline: the
 /// blocks the runs compiled.
 fn stops(
-    translator: &mut Translator<Armv8m>,
-    start: &Core<Armv8m>,
+    translator: &mut Translator<Armv8m, Memories>,
+    start: &Core<Armv8m, Soc<Memories>>,
     deadlines: impl Iterator<Item = u64>,
     expected: &[super::Outcome],
 ) -> u64 {
@@ -163,7 +165,7 @@ fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
     let mut translator = with_kept(1 << 20, 64).unwrap();
     // One chip for every pass: a clone takes a fresh code key, which flushes the cache.
     let mut soc = Some(start.soc.clone());
-    let mut pass = |translator: &mut Translator<Armv8m>| {
+    let mut pass = |translator: &mut Translator<Armv8m, Memories>| {
         let mut core = Core {
             soc: soc.take().unwrap(),
             ..start.clone()

@@ -2,7 +2,7 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Align, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target, Width};
+use sim::memory::{Align, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target, Width};
 use sim::time::Cycles1;
 use sim::{
     AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapReg, Translate,
@@ -55,8 +55,13 @@ const CHIP: &[Target<Memories>] = &[
     },
 ];
 
+impl Chip for Memories {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
 /// The test chip with `code` and `ram` at the starts of its flash and its RAM, zero after them.
-pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Soc {
+pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Soc<Memories> {
     for bytes in [&mut code, &mut ram] {
         assert!(bytes.len() <= SIZE as usize, "{} bytes", bytes.len());
         bytes.resize(SIZE as usize, 0);
@@ -65,78 +70,65 @@ pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Soc {
         code: Flash::new(code),
         ram: Ram::new(ram),
     };
-    Soc::new(CHIP, memories)
+    Soc::new(memories)
 }
 
 /// The chip of a flash that holds `code` and no more, whose end ends a block: the stop tests' samples (stops.rs).
-pub(super) fn code_only(code: Vec<u8>) -> Soc {
-    let len = code.len();
-    let Some(&(_, description)) = CODE_ONLY.iter().find(|(size, _)| *size as usize == len) else {
-        panic!("no code-only chip of {len} bytes");
-    };
+pub(super) fn code_only(code: Vec<u8>) -> Soc<CodeOnly> {
+    assert!(
+        code.len() <= CODE_ONLY[0].size as usize,
+        "{} bytes",
+        code.len()
+    );
     let memories = Memories {
         code: Flash::new(code),
         ram: Ram::new(Vec::new()),
     };
-    Soc::new(description, memories)
+    Soc::new(memories)
 }
 
-/// The description of a flash of `LEN` bytes at [`CODE`], its window the next multiple of 4 bytes: past them the flash
-/// faults as no window would.
-struct CodeOnly<const LEN: u32>;
+/// The code-only chip: a flash at [`CODE`], its window that of the longest sample; past a shorter flash's bytes the
+/// flash faults as no window would.
+const CODE_ONLY: &[Target<Memories>] = &[Target {
+    size: 192,
+    ..CHIP[0]
+}];
 
-impl<const LEN: u32> CodeOnly<LEN> {
-    const TARGETS: &'static [Target<Memories>] = &[Target {
-        size: LEN.next_multiple_of(4),
-        ..CHIP[0]
-    }];
+/// The code-only chip's type.
+pub(super) struct CodeOnly;
+
+impl Chip for CodeOnly {
+    type State = Memories;
+    const TARGETS: &'static [Target<Memories>] = CODE_ONLY;
 }
 
-/// The code-only chips of the samples' lengths in bytes: an instruction of one or two halfwords alone, with the
-/// instructions around it (stops.rs `programs`, stops/native.rs, and the flag tests), or 48 times (stops/allocations.rs).
-const CODE_ONLY: [(u32, &[Target<Memories>]); 8] = [
-    (2, CodeOnly::<2>::TARGETS),
-    (6, CodeOnly::<6>::TARGETS),
-    (8, CodeOnly::<8>::TARGETS),
-    (10, CodeOnly::<10>::TARGETS),
-    (12, CodeOnly::<12>::TARGETS),
-    (14, CodeOnly::<14>::TARGETS),
-    (96, CodeOnly::<96>::TARGETS),
-    (192, CodeOnly::<192>::TARGETS),
-];
+/// The samples' lengths in bytes: an instruction of one or two halfwords alone, with the instructions around it
+/// (stops.rs `programs`, stops/native.rs, and the flag tests), or 48 times (stops/allocations.rs).
+const LENGTHS: [u32; 8] = [2, 6, 8, 10, 12, 14, 96, 192];
 
-/// Invariants `description-sorted` and `even-ends` of the code-only chips: one window each, its base and
-/// size multiples of 4, its flash's bytes even and no more than the window.
+/// Invariants `description-sorted` and `even-ends` of the code-only chip: one window, its base and size multiples of
+/// 4, the flash of each sample's length even and no longer than the window.
 #[test]
-fn the_code_only_chips_are_one_window_of_even_ends() {
-    for (size, description) in CODE_ONLY {
-        assert_eq!(description.len(), 1);
-        assert_eq!(description[0].size, size.next_multiple_of(4));
-        assert_eq!((description[0].base % 4, size % 2), (0, 0));
+fn the_code_only_chip_is_one_window_of_even_ends() {
+    assert_eq!(CODE_ONLY.len(), 1);
+    assert_eq!((CODE_ONLY[0].base % 4, CODE_ONLY[0].size % 4), (0, 0));
+    for size in LENGTHS {
+        assert!(size <= CODE_ONLY[0].size && size % 2 == 0, "{size}");
         let soc = code_only(vec![0; size as usize]);
-        let memories = soc.state::<Memories>().unwrap();
+        let memories = soc.state();
         assert_eq!(memories.code.bytes().len(), size as usize);
     }
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
-sim_test_support::test_routes!(
-    each_access_takes_its_route_of_2_bytes_of_code = CodeOnly::<2>::TARGETS,
-    each_access_takes_its_route_of_6_bytes_of_code = CodeOnly::<6>::TARGETS,
-    each_access_takes_its_route_of_8_bytes_of_code = CodeOnly::<8>::TARGETS,
-    each_access_takes_its_route_of_10_bytes_of_code = CodeOnly::<10>::TARGETS,
-    each_access_takes_its_route_of_12_bytes_of_code = CodeOnly::<12>::TARGETS,
-    each_access_takes_its_route_of_14_bytes_of_code = CodeOnly::<14>::TARGETS,
-    each_access_takes_its_route_of_96_bytes_of_code = CodeOnly::<96>::TARGETS,
-    each_access_takes_its_route_of_192_bytes_of_code = CodeOnly::<192>::TARGETS,
-);
+// The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_route_of_the_code_only_chip = CODE_ONLY);
 
 /// Invariants `description-sorted` and `even-ends` of the test chip.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let soc = chip(Vec::new(), Vec::new());
-    let memories = soc.state::<Memories>().unwrap();
+    let memories = soc.state();
     let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
     for target in CHIP {
         assert_eq!((target.base % 4, target.size % 4), (0, 0));
@@ -222,7 +214,7 @@ fn a_cleared_block_out_writes_the_bytes_of_a_fresh_one() {
     }
     let mut space = chip(bytes, Vec::new());
     let key = |pc| BlockKey { pc, word: 1 << 8 };
-    let write_second = |space: &mut Soc, out: &mut BlockOut| -> Vec<u8> {
+    let write_second = |space: &mut Soc<Memories>, out: &mut BlockOut| -> Vec<u8> {
         out.clear();
         isa().translate(space, key(CODE + 0x100), out).unwrap();
         out.finish().unwrap().collect()

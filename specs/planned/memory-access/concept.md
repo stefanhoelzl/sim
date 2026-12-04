@@ -68,7 +68,7 @@ environments connect inputs and outputs and never enter the access path.
 - Every target is of one type: a description with its window and its functions. Models differ only in the
   description.
 - The descriptions are constant data, which the instances of an SoC share; an instance is the SoC's state struct.
-- The route from an address to a target is a search of the descriptions.
+- The route from an address to a target is a search of the chip's windows.
 
 ```rust
 struct Target<S> {                                    // a temporary crate interface
@@ -80,8 +80,8 @@ struct Target<S> {                                    // a temporary crate inter
 }
 ```
 
-It is as simple as possible: a slice of them, no builder, no macro, no trait. The public API for building machines comes
-later.
+It is as simple as possible: a slice of them, no builder, no macro, and one trait, `Chip`, which names the slice and the
+state struct as a type ([chip-type.md](chip-type.md)). The public API for building machines comes later.
 - **Loading and inspecting:** the ELF loader and the harnesses (the bench runner's results, the ISA tests) reach the
   models through the SoC state struct's fields, with the models' own methods: no access, no master, no time. A
   debugger's read is a master's read ([Executable memory](#executable-memory)); a harness's is not.
@@ -150,10 +150,10 @@ pub trait ExecutableMemory {
 - The call site passes the address, a store's value, and the access word: width, direction, alignment, and the
   constant of its instant ([Time](#time)).
 - The path without a shortcut stays available: it is the oracle for every fast path.
-- Only the lookup and the call of a target's function are generic over the SoC; alignment, faults, and "code changed"
-  are in code that isn't, since llvm-cov counts a generic function's best instantiation, not their union
-  (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation"). The translated code holds only the
-  helper's address.
+- The access is generic over the chip and the form: the lookup, the target's code, and the cold paths. Alignment, the
+  tables, and the engine aren't; one test chip runs every region of the generic code, since llvm-cov counts a
+  function's best instance (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation")
+  ([chip-type.md](chip-type.md)). The translated code holds only the helpers' addresses.
 - The answer to the translated code is a value, a fault, or "code changed" ([Code that changes](#code-that-changes)).
   A fault leaves the core's registers as before the instruction, as today; what the instruction wrote to memory
   before the fault stays written: the stores of an `STM` before it, and the pieces of a split access before it

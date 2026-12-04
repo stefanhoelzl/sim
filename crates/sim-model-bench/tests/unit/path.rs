@@ -87,17 +87,11 @@ fn image(read: u32) -> Vec<u8> {
 }
 
 /// Runs the loop that reads `read` on the bench machine to its `BKPT`: the core, and the words it stored.
-fn run(read: u32) -> (CortexM, Vec<u32>) {
+fn run(read: u32) -> (CortexM<BenchMachine>, Vec<u32>) {
     let (mut core, _) = machine::<BenchMachine>(&image(read)).unwrap();
     core.run_until(Instant::from_ps(1_000_000_000));
     assert_eq!(core.stop().map(|s| s.reason), Some(StopReason::Halted));
-    let sram = core
-        .soc()
-        .state::<BenchMachine>()
-        .unwrap()
-        .memories()
-        .sram
-        .bytes();
+    let sram = core.soc().state().memories().sram.bytes();
     let at = (BUFFER - SRAM) as usize;
     let words = sram[at..at + 4 * N as usize]
         .as_chunks::<4>()
@@ -116,7 +110,7 @@ fn reads_of_up_give_consecutive_counts_and_end_no_block() {
     assert_eq!(counts, (0..N).collect::<Vec<_>>());
     let (memory, words) = run(WORD);
     assert_eq!(words, vec![0; N as usize]);
-    let entries = |core: &CortexM| stats(translator(core)).entries;
+    let entries = |core: &CortexM<BenchMachine>| stats(translator(core)).entries;
     assert_eq!(entries(&bench), entries(&memory));
     assert!(entries(&bench) < u64::from(N));
     assert_eq!(bench.cycles(), memory.cycles());

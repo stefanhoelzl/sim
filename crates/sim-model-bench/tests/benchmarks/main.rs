@@ -74,7 +74,7 @@ const REGISTERS: [&str; 8] = [
 /// The end of a run: its output, and the core.
 struct End {
     out: String,
-    core: CortexM,
+    core: CortexM<BenchMachine>,
 }
 
 /// Runs `name` on a fresh bench machine to its end, each run of the core to the next deadline of `deadlines` (in

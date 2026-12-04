@@ -5,7 +5,7 @@
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{AccessKind, Fault, FaultKind};
+use sim::memory::{AccessKind, Fault, FaultKind, Soc};
 use sim::time::CycleAt;
 use sim::{Core, RunEnd};
 use sim_engine::__private::stats;
@@ -14,13 +14,13 @@ use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{Armv8m, Exception};
 use sim_test_support::allocations;
 
-use crate::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, chip, core, isa, run, word};
+use crate::{B_SELF, CODE, CODE_SIZE, Field, Memories, RAM, RAM_SIZE, chip, core, isa, run, word};
 
 /// A small read-write region beside the RAM.
 const EXTRA: u32 = 0x3000_0000;
 
 /// The core of `program` with a third region at [`EXTRA`], whose first word is 0x100.
-fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m> {
+fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
     let mut core = core(program, regs);
     let mut bytes: Vec<u8> = program.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
@@ -94,7 +94,11 @@ fn a_slow_path_load_and_store_allocate_nothing() {
 }
 
 /// Runs `core` from `CODE` again, 100 times, each to `end`; the allocations counted.
-fn rerun(translator: &mut Translator<Armv8m>, core: &mut Core<Armv8m>, end: RunEnd) -> usize {
+fn rerun(
+    translator: &mut Translator<Armv8m, Memories>,
+    core: &mut Core<Armv8m, Soc<Memories>>,
+    end: RunEnd,
+) -> usize {
     let mut ends = Vec::with_capacity(100);
     let counted = allocations(|| {
         for _ in 0..100 {

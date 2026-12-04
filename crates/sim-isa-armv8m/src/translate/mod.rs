@@ -72,7 +72,7 @@ use core::num::NonZeroUsize;
 
 use arrayvec::ArrayVec;
 use sim::desc::{Decode, Decoded, Isa as _};
-use sim::memory::{AccessKind, Align, Fault, FaultKind, Parts, Soc, Width};
+use sim::memory::{AccessKind, Align, Code, Fault, FaultKind, Parts, Width};
 use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
@@ -335,7 +335,7 @@ impl Armv8m {
     /// Writes the block that starts at `entry` into `out`, or its first `count` instructions.
     fn write_block(
         &self,
-        soc: &mut Soc,
+        soc: &mut dyn Code,
         entry: BlockKey,
         count: Option<NonZeroUsize>,
         out: &mut BlockOut,
@@ -383,14 +383,14 @@ impl Armv8m {
 
     /// The instructions from `key` on into `items`: up to and including a pc write or a raise, before a fetch that
     /// faults, at most the cap; the address after the last one.
-    fn form(&self, soc: &mut Soc, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
+    fn form(&self, soc: &mut dyn Code, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
         self.form_first(soc, key, self.cap, items)
     }
 
     /// [`Self::form`] of no more than the first `count` instructions.
     fn form_first(
         &self,
-        soc: &mut Soc,
+        soc: &mut dyn Code,
         key: BlockKey,
         count: usize,
         items: &mut Items,
@@ -441,7 +441,7 @@ impl Armv8m {
 /// The halfwords of the instruction at `pc` and its length in bytes; the second halfword 0 for a 16-bit one. A
 /// halfword at an execute-never address faults before any lookup, whatever target lies there: the permission check
 /// comes before the bus [DDI0553 rB.z §E2.1.48 p.1942 lines 8, 26]. The chip marks each halfword it gives.
-fn fetch(soc: &mut Soc, pc: u32) -> Result<(u16, u16, u32), Fault> {
+fn fetch(soc: &mut dyn Code, pc: u32) -> Result<(u16, u16, u32), Fault> {
     let mut halfword = |addr: u32| {
         executable(addr)
             .and_then(|()| soc.fetch(addr, Width::W16))
@@ -637,13 +637,18 @@ unsafe impl Translate for Armv8m {
 
     /// The instructions from the key's pc on, up to and including a branch or a write of the pc, at most the cap; an
     /// IT block stays inside it. With EPSR.T 0 the block is the INVSTATE of its first instruction.
-    fn translate(&self, soc: &mut Soc, entry: BlockKey, out: &mut BlockOut) -> Result<(), Fault> {
+    fn translate(
+        &self,
+        soc: &mut dyn Code,
+        entry: BlockKey,
+        out: &mut BlockOut,
+    ) -> Result<(), Fault> {
         self.write_block(soc, entry, None, out)
     }
 
     fn translate_first(
         &self,
-        soc: &mut Soc,
+        soc: &mut dyn Code,
         entry: BlockKey,
         count: NonZeroUsize,
         out: &mut BlockOut,

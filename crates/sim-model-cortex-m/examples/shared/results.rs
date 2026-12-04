@@ -6,18 +6,15 @@ use sim_model_cortex_m::testing::{SRAM, TestMachine};
 
 /// Writes the output buffer `bench_out` to `out.bin` and `r0` to `r0.bin` (4 bytes, little-endian) in the working
 /// directory; the buffer read from the SRAM's bytes of the machine `M`, with no access and no time.
-pub(crate) fn write_results<M: TestMachine>(core: &CortexM, image: &Image) -> Result<(), String> {
+pub(crate) fn write_results<M: TestMachine>(
+    core: &CortexM<M>,
+    image: &Image,
+) -> Result<(), String> {
     let (Some(base), Some(len_at)) = (image.symbol("bench_out"), image.symbol("bench_out_len"))
     else {
         return Err("no symbol bench_out or bench_out_len".to_owned());
     };
-    let sram = core
-        .soc()
-        .state::<M>()
-        .ok_or("not the runner's machine")?
-        .memories()
-        .sram
-        .bytes();
+    let sram = core.soc().state().memories().sram.bytes();
     let read = |addr: u32, len: usize| {
         addr.checked_sub(SRAM)
             .and_then(|offset| usize::try_from(offset).ok())

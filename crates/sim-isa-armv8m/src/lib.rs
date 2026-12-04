@@ -5,7 +5,7 @@
 //! (specs/planned/handler-tier/translator.md).
 //!
 //! ```
-//! use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Soc, Target};
+//! use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Soc, Target};
 //! use sim::time::{Clock, CycleAt, Cycles1, Freq};
 //! use sim::{Core, CycleBudget, RunEnd};
 //! use sim_engine::Translator;
@@ -16,14 +16,18 @@
 //! // MOVS r0, #42; ADDS r0, #1; B .
 //! let code = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
 //! // A chip of one flash at 0 that holds the code.
-//! const CHIP: &[Target<Flash>] = &[Target {
-//!     base: 0,
-//!     size: 6,
-//!     peek: Some(|flash, offset, width| flash.peek(offset, width)),
-//!     read: |flash, access| flash.read(access),
-//!     write: |flash, access, value| flash.write(access, value),
-//! }];
-//! let soc = Soc::new(CHIP, Flash::new(code));
+//! struct OneFlash;
+//! impl Chip for OneFlash {
+//!     type State = Flash;
+//!     const TARGETS: &'static [Target<Flash>] = &[Target {
+//!         base: 0,
+//!         size: 6,
+//!         peek: Some(|flash, offset, width| flash.peek(offset, width)),
+//!         read: |flash, access| flash.read(access),
+//!         write: |flash, access, value| flash.write(access, value),
+//!     }];
+//! }
+//! let soc = Soc::<OneFlash>::new(Flash::new(code));
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let mut core = Core { isa, state, soc, clock, budget: CycleBudget::new(CycleAt::new(2)) };

@@ -40,7 +40,7 @@ impl Harness {
 }
 
 /// The stop byte of the core's stop: `0`, `1`, `2` at a halt on `BKPT #0` to `#2`, else `f`.
-fn stop_byte(core: &CortexM) -> u8 {
+fn stop_byte<M: TestMachine>(core: &CortexM<M>) -> u8 {
     match halted_at(core) {
         Some(imm) if imm <= 2 => b"012"[imm as usize],
         _ => b'f',

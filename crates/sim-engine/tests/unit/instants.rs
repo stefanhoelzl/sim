@@ -87,6 +87,11 @@ fn the_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
+impl sim::memory::Chip for Chip {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
@@ -101,7 +106,7 @@ fn chip(code: &[u16]) -> Chip {
 }
 
 /// A core at 160 MHz on the chip, at the start of `code`, r2 the recorder's base, with the ISA `isa`.
-fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m> {
+fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m, Soc<Chip>> {
     let mut state = Armv8mState {
         t: 1,
         pc: CODE,
@@ -112,19 +117,19 @@ fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m> {
     Core {
         isa,
         state,
-        soc: Soc::new(CHIP, chip(code)),
+        soc: Soc::new(chip(code)),
         clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
     }
 }
 
-fn core(code: &[u16]) -> Core<Armv8m> {
+fn core(code: &[u16]) -> Core<Armv8m, Soc<Chip>> {
     core_with(code, isa(48))
 }
 
 /// What the recorder saw: each access's offset, width, and instant in ps.
-fn seen(core: &Core<Armv8m>) -> Vec<(u32, Width, u64)> {
-    let chip = core.soc.state::<Chip>().unwrap();
+fn seen(core: &Core<Armv8m, Soc<Chip>>) -> Vec<(u32, Width, u64)> {
+    let chip = core.soc.state();
     chip.device
         .seen
         .iter()
