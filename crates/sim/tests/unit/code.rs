@@ -258,3 +258,67 @@ fn a_refused_write_over_a_mark_is_a_bus_fault_and_keeps_the_key() {
     assert_eq!(soc.write(Pieces::split(0, Width::W16), 0, AT), Err(bus));
     assert_eq!((soc.code(), soc.marked(0)), (code, true));
 }
+
+/// A RAM's window of 0x200 bytes at `base`.
+const fn ram_at(base: u32) -> Target<Ram> {
+    Target {
+        base,
+        size: 0x200,
+        peek: Some(Ram::peek),
+        read: Ram::read,
+        write: Ram::write,
+    }
+}
+
+/// A RAM's window based at 2 modulo 4, where an aligned word's offset is 2 modulo 4: the halfwords of the word at
+/// offset 126, 63 and 64, would lie in two words of the marks' bits.
+const AT_2_MOD_4: &[Target<Ram>] = &[ram_at(0x1000_0002)];
+
+/// A RAM's window based at a multiple of 4.
+const AT_0_MOD_4: &[Target<Ram>] = &[ram_at(0x1000_0000)];
+
+/// Whether every window of `targets` has a base and a size that are multiples of 4 (invariant `even-ends`).
+fn on_words<S>(targets: &[Target<S>]) -> bool {
+    targets
+        .iter()
+        .all(|t| t.base.is_multiple_of(4) && t.size.is_multiple_of(4))
+}
+
+// The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_route_to_the_ram_on_words = AT_0_MOD_4);
+
+/// Invariant `even-ends` (the human, 2026-12-04): a window based at 2 modulo 4, or of a size that is, is a description
+/// error; one based at a multiple of 4, of a size that is one, isn't.
+#[test]
+fn a_window_based_at_2_modulo_4_breaks_even_ends() {
+    assert!(!on_words(AT_2_MOD_4));
+    assert!(!on_words(&[Target {
+        size: 0x1FE,
+        ..AT_0_MOD_4[0]
+    }]));
+    assert!(on_words(AT_0_MOD_4));
+}
+
+/// In a window based at a multiple of 4, a word over halfword 63 or 64, the last of a word of the marks' bits and the
+/// first of the next, changes the key where it changes a marked halfword's bytes and keeps it where it changes only the
+/// other's: the unaligned word at offset 126 over both, and the aligned word over each.
+#[test]
+fn a_word_beside_a_word_of_the_marks_changes_the_key_where_it_changes_a_marked_halfword() {
+    let base = AT_0_MOD_4[0].base;
+    for (mark, offset, value, changed) in [
+        (128, 126, 0xFFFF_0000, true),
+        (126, 126, 0x0000_FFFF, true),
+        (128, 126, 0x0000_FFFF, false),
+        (126, 126, 0xFFFF_0000, false),
+        (126, 124, 0xFFFF_0000, true),
+        (128, 128, 0x0000_FFFF, true),
+    ] {
+        let mut soc = Soc::new(AT_0_MOD_4, Ram::new(vec![0; 0x200]));
+        soc.fetch(base + mark, Width::W16).unwrap();
+        assert_eq!(
+            changes(&mut soc, base + offset, Width::W32, value),
+            changed,
+            "{mark} {offset} {value:#x}"
+        );
+    }
+}

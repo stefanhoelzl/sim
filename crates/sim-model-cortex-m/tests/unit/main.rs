@@ -123,7 +123,7 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     let soc = Flash::new().space();
     let chip = soc.state::<Chip>().unwrap();
     for target in CHIP {
-        assert_eq!((target.base % 2, target.size % 2), (0, 0));
+        assert_eq!((target.base % 4, target.size % 4), (0, 0));
     }
     let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);

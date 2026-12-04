@@ -38,7 +38,7 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
 /// A test machine's state: its description, its state at reset, and the flash and the SRAM in it, which the loader
 /// fills and a harness reads.
 pub trait TestMachine: Clone + Debug + PartialEq + 'static {
-    /// The machine's targets, sorted by base, the windows apart, each base and size even.
+    /// The machine's targets, sorted by base, the windows apart, each base and size a multiple of 4.
     const DESCRIPTION: &'static [Target<Self>];
 
     /// The state at reset, the memories zero.

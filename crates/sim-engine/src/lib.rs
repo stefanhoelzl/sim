@@ -826,12 +826,12 @@ mod tests {
         write: Flash::write,
     }];
 
-    /// Invariants `description-sorted` and `even-ends` of the test chip: one window, its base and size even, and the
-    /// flash of each code of an even length.
+    /// Invariants `description-sorted` and `even-ends` of the test chip: one window, its base and size multiples of 4, and
+    /// the flash of each code of an even length.
     #[test]
     fn the_test_chip_s_window_and_flashes_have_even_ends() {
         assert_eq!(CHIP.len(), 1);
-        assert_eq!((CHIP[0].base % 2, CHIP[0].size % 2), (0, 0));
+        assert_eq!((CHIP[0].base % 4, CHIP[0].size % 4), (0, 0));
         for code in [&[0x4770][..], &[0x3001, 0xE7FD]] {
             let core = core(code, 1);
             assert_eq!(core.soc.state::<Flash>().unwrap().bytes().len() % 2, 0);

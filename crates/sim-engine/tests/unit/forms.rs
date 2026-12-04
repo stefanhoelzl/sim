@@ -190,7 +190,7 @@ fn the_chips_descriptions_are_sorted_and_their_ends_are_even() {
     assert!(sorted);
     let windows = CHIP.iter().map(|t| (t.base, t.size));
     for (base, size) in windows.chain(CODE_IN_RAM.iter().map(|t| (t.base, t.size))) {
-        assert_eq!((base % 2, size % 2), (0, 0));
+        assert_eq!((base % 4, size % 4), (0, 0));
     }
 }
 

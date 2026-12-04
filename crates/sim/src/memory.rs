@@ -474,9 +474,9 @@ impl ExecutableMemory for Flash {
 /// A target of a chip as its author describes it: its window, and the functions of the chip's state `S` that reach its
 /// model.
 ///
-/// A description is a slice of them, constant data, sorted by base, the windows apart, each window's base and size
-/// even (models.md and helper.md, "Invariants not enforced by types"). A temporary crate interface, until the public
-/// API for building machines.
+/// A description is a slice of them, constant data, sorted by base, the windows apart, each window's base and size a
+/// multiple of 4 (models.md and helper.md, "Invariants not enforced by types"). A temporary crate interface, until the
+/// public API for building machines.
 #[derive(Debug)]
 pub struct Target<S> {
     /// The address of the window's first byte.
@@ -882,8 +882,9 @@ impl Marks {
         self.any = true;
     }
 
-    /// Whether a halfword of the piece of `width` at `offset` is marked. A piece is naturally aligned, so its one or two
-    /// halfwords lie in one word of the bits: one load and one mask.
+    /// Whether a halfword of the piece of `width` at `offset` is marked. A piece is naturally aligned and its window's
+    /// base a multiple of 4 (invariant `even-ends`, helper.md, "Invariants not enforced by types"), so its offset is
+    /// aligned too and its one or two halfwords lie in one word of the bits: one load and one mask.
     fn covers(&self, offset: u32, width: Width) -> bool {
         let first = (offset / 2) as usize;
         let halfwords = width.bytes().div_ceil(2);

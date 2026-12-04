@@ -308,11 +308,11 @@ fn sorted<S>(targets: &[Target<S>]) -> bool {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base))
 }
 
-/// Whether every window of `targets` has an even base and an even size (invariant `even-ends`).
+/// Whether every window of `targets` has a base and a size that are multiples of 4 (invariant `even-ends`).
 fn even<S>(targets: &[Target<S>]) -> bool {
     targets
         .iter()
-        .all(|t| t.base.is_multiple_of(2) && t.size.is_multiple_of(2))
+        .all(|t| t.base.is_multiple_of(4) && t.size.is_multiple_of(4))
 }
 
 /// Invariants `description-sorted` and `even-ends` of the test chips: their windows, and the lengths of their RAMs and

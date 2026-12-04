@@ -162,7 +162,7 @@ fn the_descriptions_are_sorted_and_their_ends_are_even() {
         assert!(sorted);
         let even = description
             .iter()
-            .all(|t| t.base.is_multiple_of(2) && t.size.is_multiple_of(2));
+            .all(|t| t.base.is_multiple_of(4) && t.size.is_multiple_of(4));
         assert!(even);
     }
 }

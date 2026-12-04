@@ -24,7 +24,7 @@ fn the_cpu_only_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(windows, [(FLASH, FLASH_SIZE), (SRAM, SRAM_SIZE)]);
     assert!(u64::from(FLASH) + u64::from(FLASH_SIZE) <= u64::from(SRAM));
     for (base, size) in windows {
-        assert_eq!((base % 2, size % 2), (0, 0));
+        assert_eq!((base % 4, size % 4), (0, 0));
     }
     let state = cpu_only();
     let lengths = [state.flash.bytes().len(), state.sram.bytes().len()];

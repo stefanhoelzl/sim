@@ -36,7 +36,7 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
         assert!(u64::from(base) + u64::from(size) <= u64::from(next));
     }
     for (base, size) in windows {
-        assert_eq!((base % 2, size % 2), (0, 0));
+        assert_eq!((base % 4, size % 4), (0, 0));
     }
     let executable: Vec<bool> = description.iter().map(|t| t.peek.is_some()).collect();
     assert_eq!(executable, [true, true, false]);

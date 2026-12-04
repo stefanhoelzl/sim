@@ -81,12 +81,13 @@ pub(super) fn code_only(code: Vec<u8>) -> Soc {
     Soc::new(description, memories)
 }
 
-/// The description of a flash of `LEN` bytes at [`CODE`] and no more.
+/// The description of a flash of `LEN` bytes at [`CODE`], its window the next multiple of 4 bytes: past them the flash
+/// faults as no window would.
 struct CodeOnly<const LEN: u32>;
 
 impl<const LEN: u32> CodeOnly<LEN> {
     const TARGETS: &'static [Target<Memories>] = &[Target {
-        size: LEN,
+        size: LEN.next_multiple_of(4),
         ..CHIP[0]
     }];
 }
@@ -104,14 +105,14 @@ const CODE_ONLY: [(u32, &[Target<Memories>]); 8] = [
     (192, CodeOnly::<192>::TARGETS),
 ];
 
-/// Invariants `description-sorted` and `even-ends` of the code-only chips: one window each, the size of its flash's
-/// bytes, both even.
+/// Invariants `description-sorted` and `even-ends` of the code-only chips: one window each, its base and
+/// size multiples of 4, its flash's bytes even and no more than the window.
 #[test]
 fn the_code_only_chips_are_one_window_of_even_ends() {
     for (size, description) in CODE_ONLY {
         assert_eq!(description.len(), 1);
-        assert_eq!(description[0].size, size);
-        assert_eq!((description[0].base % 2, size % 2), (0, 0));
+        assert_eq!(description[0].size, size.next_multiple_of(4));
+        assert_eq!((description[0].base % 4, size % 2), (0, 0));
         let soc = code_only(vec![0; size as usize]);
         let memories = soc.state::<Memories>().unwrap();
         assert_eq!(memories.code.bytes().len(), size as usize);
@@ -138,7 +139,7 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     let memories = soc.state::<Memories>().unwrap();
     let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
     for target in CHIP {
-        assert_eq!((target.base % 2, target.size % 2), (0, 0));
+        assert_eq!((target.base % 4, target.size % 4), (0, 0));
     }
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }

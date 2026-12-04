@@ -204,7 +204,7 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         assert!(sorted, "{chip:x?}");
         assert!(
             chip.iter()
-                .all(|&(base, size)| base % 2 == 0 && size % 2 == 0)
+                .all(|&(base, size)| base % 4 == 0 && size % 4 == 0)
         );
     }
     let edges = core(0x6000_0000);

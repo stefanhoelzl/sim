@@ -204,7 +204,7 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         let label = format!("{code:#x} {ram:#x} {extra:#x}");
         let even = description
             .iter()
-            .all(|t| t.base % 2 == 0 && t.size % 2 == 0);
+            .all(|t| t.base % 4 == 0 && t.size % 4 == 0);
         assert!(even, "{label}");
         assert_eq!(lengths.map(|n| n % 2), [0, 0, 0], "{label}");
     }

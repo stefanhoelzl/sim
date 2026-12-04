@@ -265,7 +265,7 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
     assert!(EVERYWHERE[0].base + EVERYWHERE[0].size <= EVERYWHERE[1].base);
     let windows = PAIR.iter().map(|t| (t.base, t.size));
     for (base, size) in windows.chain(EVERYWHERE.iter().map(|t| (t.base, t.size))) {
-        assert_eq!((base % 2, size % 2), (0, 0));
+        assert_eq!((base % 4, size % 4), (0, 0));
     }
 }
 
@@ -538,7 +538,7 @@ sim_test_support::test_routes!(each_access_takes_its_route_to_the_code = CODE);
 /// Invariants `description-sorted` and `even-ends` of the code's RAM: one window, its ends and its bytes even.
 #[test]
 fn the_code_s_window_has_even_ends() {
-    assert_eq!((CODE.len(), CODE[0].base % 2, CODE[0].size), (1, 0, 8));
+    assert_eq!((CODE.len(), CODE[0].base % 4, CODE[0].size), (1, 0, 8));
 }
 
 /// A piece written over a marked halfword gives the chip another key only where it changes a byte of it.

@@ -146,6 +146,9 @@ None. The peripheral API of feature 3 stays word for word; what changes is crate
   halfword piece crosses an end ([How it works](#how-it-works)). Why no type: the descriptions are slices of constant
   data and the lengths are chosen at run time, as for `description-sorted`. Its site: `Pieces::split`'s doc. Exit: the
   public API for building machines. Tests: one assertion in each description's test, next to `description-sorted`'s.
+  Restated by the human on 2026-12-04, after feature 5b's marks: every window's base and size are multiples of 4, the
+  lengths stay even, so that an aligned piece's halfwords lie in one word of `Marks`' bits, which count halfwords from
+  the window's base; a second site, `Marks::covers`' doc; its test, sim tests/unit/code.rs.
 - **`cold-paths-bounded`** (translate/memory.rs:278-285) keeps its site with a bound of 1 an instruction.
 - **`description-sorted`** and **`route-index`** (models.md) stay. **`window-is-bytes`** goes as a product invariant
   ([What each item becomes](#what-each-item-becomes)); the two oracle files keep their assertions of it
