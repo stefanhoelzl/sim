@@ -1,6 +1,6 @@
 # Feature 10: a cheaper `Reach::add`
 
-Status: agreed by the human (2026-12-04): before feature 6 decides between cargo test and nextest. Milestone:
+Status: done (4c741e493, gate passed). Agreed by the human (2026-12-04): before feature 6 decides between cargo test and nextest. Milestone:
 [fast-tests](README.md).
 
 ## Goal

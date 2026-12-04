@@ -173,6 +173,121 @@ fn what_can_be_shown_and_why_not() {
     assert!(plan("NOP", "T1").can_show((0, 1, 0, 1)));
 }
 
+/// A pair some word shows is reached, of two fields, a field and another column, and two other columns, a field's
+/// level past 32 too, and another column of one level, with the first word that shows it; a pair no word shows isn't,
+/// though each of its levels is shown.
+#[test]
+fn the_reach_is_the_pairs_some_word_shows() {
+    let mut reach = Reach::new(&[3, 40, 4, 2], 2);
+    let (first, second) = (
+        [Levels::Set(0b0101), Levels::Set(0b01)],
+        [Levels::Set(0b1000), Levels::One(1)],
+    );
+    reach.add(0, &[0, 35], &first);
+    reach.add(1, &[2, 1], &first);
+    reach.add(2, &[0, 1], &second);
+    reach.add(3, &[0, 35], &first);
+    let reached = [
+        ((0, 0, 1, 35), 0),
+        ((0, 2, 1, 1), 1),
+        ((0, 0, 1, 1), 2),
+        ((0, 0, 0, 0), 0),
+        ((1, 35, 2, 2), 0),
+        ((1, 1, 3, 0), 1),
+        ((0, 2, 2, 0), 1),
+        ((0, 0, 2, 3), 2),
+        ((2, 0, 2, 2), 0),
+        ((2, 3, 3, 1), 2),
+        ((3, 0, 3, 0), 0),
+    ];
+    for ((a, x, b, y), word) in reached {
+        assert!(reach.pair(a, x, b, y), "{a} {x} {b} {y}");
+        assert_eq!(reach.first(a, x, b, y), Some(word), "{a} {x} {b} {y}");
+    }
+    let not = [
+        (0, 2, 1, 35),
+        (0, 0, 0, 2),
+        (1, 35, 2, 3),
+        (0, 2, 2, 3),
+        (2, 0, 2, 3),
+        (2, 3, 3, 0),
+        (3, 0, 3, 1),
+    ];
+    for (a, x, b, y) in not {
+        assert!(!reach.pair(a, x, b, y), "{a} {x} {b} {y}");
+    }
+}
+
+mod a_pairs_first_word_shows_it_and_the_search_from_it_finds_the_same_row {
+    use super::a_pairs_first_word_shows_it_and_the_search_from_it_finds_the_same_row as check;
+
+    sim_test_support::test_each!(check; [
+        udiv_t1 = ("UDIV", "T1"),
+        cmp_register_t3 = ("CMP (register)", "T3"),
+        str_immediate_t4 = ("STR (immediate)", "T4"),
+        msr_register_t1 = ("MSR (register)", "T1"),
+    ]);
+}
+
+/// The first word the reach names for each two levels of two columns is the first standing word that shows them, by
+/// its levels; and the search for a row of a standing word that shows the pair, begun there, finds the row the search
+/// from the first word finds.
+fn a_pairs_first_word_shows_it_and_the_search_from_it_finds_the_same_row(
+    (instruction, encoding): (&str, &str),
+) {
+    let plan = plan(instruction, encoding);
+    let first = first_words(&plan);
+    for pair in every_two_levels(plan.counts()) {
+        let (c1, l1, c2, l2) = pair;
+        let start = plan.reach.first(c1, l1, c2, l2);
+        assert_eq!(start, first.get(&pair).copied(), "{instruction} {pair:?}");
+        let Some(start) = start.filter(|_| c1 < c2) else {
+            continue;
+        };
+        let mut base = plan.base[0].clone();
+        (base[c1], base[c2]) = (l1, l2);
+        let shows =
+            |other: &Vec<usize>| plan.shows_pair(&outside(String::new(), 0, other.clone()), pair);
+        let found = plan.standing_with(&base, &[c1, c2], start, shows);
+        assert_eq!(
+            found,
+            plan.standing_with(&base, &[c1, c2], 0, shows),
+            "{instruction} {pair:?}"
+        );
+    }
+}
+
+/// The number of the first standing word of `p` that shows each two levels of two columns, the first not after the
+/// second, by its levels: a scan of every word.
+fn first_words(p: &Plan<'_>) -> BTreeMap<Pair, usize> {
+    let mut first = BTreeMap::new();
+    let mut levels = vec![0; p.columns.len()];
+    let mut masks = Vec::new();
+    p.standing.for_each(|number, fields, insn| {
+        levels[..fields.len()].copy_from_slice(fields);
+        p.masks(&levels, p.rule.fields_of(insn.word()), &mut masks);
+        for (a, b) in (0..masks.len()).flat_map(|a| (a..masks.len()).map(move |b| (a, b))) {
+            let shown = masks[a]
+                .iter()
+                .flat_map(|x| masks[b].iter().map(move |y| (a, x, b, y)));
+            for pair in shown {
+                first.entry(pair).or_insert(number);
+            }
+        }
+    });
+    first
+}
+
+/// Every two levels of two columns of `counts` levels, the first not after the second.
+fn every_two_levels(counts: &[usize]) -> Vec<Pair> {
+    let columns = (0..counts.len()).flat_map(|a| (a..counts.len()).map(move |b| (a, b)));
+    columns
+        .flat_map(|(a, b)| {
+            (0..counts[a]).flat_map(move |x| (0..counts[b]).map(move |y| (a, x, b, y)))
+        })
+        .collect()
+}
+
 /// SP's value holds no level, a write of SP only its levels that are multiples of 4: named with the reason "no
 /// register".
 #[test]

@@ -152,3 +152,20 @@ fn a_g_reply_of_fewer_registers_than_asked_for_is_a_protocol_error() {
     assert!(matches!(read(64), Err(OracleError::Protocol(_))));
     assert_eq!(read(68), Ok(vec![0; 17]));
 }
+
+/// A packet longer than one read takes several; one read takes several packets, and what it took past a reply is the
+/// next command's.
+#[test]
+fn a_read_takes_several_packets_and_a_packet_several_reads() {
+    let long = "ab".repeat(5000);
+    let reply = long.clone();
+    let (mut r, _) = rsp(move |p| match p {
+        "long" => frame(&reply),
+        "two" => format!("{}{}", frame("one"), frame("two")),
+        _ => frame("three"),
+    });
+    assert_eq!(r.command("long").unwrap(), long);
+    assert_eq!(r.command("two").unwrap(), "one");
+    assert_eq!(r.command("next").unwrap(), "two");
+    assert_eq!(r.command("next").unwrap(), "three");
+}

@@ -143,9 +143,10 @@ impl<'r> Plan<'r> {
     /// The plan of `rule`, the encoding `encoding` of `class`.
     pub(crate) fn new(class: Class, encoding: usize, rule: &'r Rule) -> Self {
         let mut plan = Self::columns(class, encoding, rule);
-        plan.standing = plan.enumerate();
-        plan.add_named(13, Column::Spsel, STACKS);
-        plan.add_named(15, Column::Pc, PCS.len());
+        let [sp, pc];
+        (plan.standing, [sp, pc]) = plan.enumerate();
+        plan.add_named(sp, Column::Spsel, STACKS);
+        plan.add_named(pc, Column::Pc, PCS.len());
         plan.reach = plan.reach();
         plan.base = rows(&plan.counts);
         plan
@@ -169,24 +170,21 @@ impl<'r> Plan<'r> {
         }
     }
 
-    /// Adds the column `column` of `levels`, if it has none, where a standing word names the register `n` in a field of 4
-    /// bits: SP, which SPSEL chooses, or the pc, as an operand (its Rd is written).
-    fn add_named(&mut self, n: u32, column: Column, levels: usize) {
-        if self.columns.contains(&column) {
-            return;
-        }
-        let operand = |&&(c, kind, bits): &&Field| {
-            kind == Kind::Reg && bits.len() == 4 && (n == 13 || "nmtT".contains(c))
-        };
-        let letters: Vec<char> = self.fields.iter().filter(operand).map(|f| f.0).collect();
-        let found = self.standing.find_map(|_, insn| {
-            let f = self.rule.fields_of(insn.word());
-            letters.iter().any(|&c| f.get(c) == n).then_some(())
-        });
-        if found.is_some() {
+    /// Adds the column `column` of `levels`, if it has none, where a standing word names its register (`named`).
+    fn add_named(&mut self, named: bool, column: Column, levels: usize) {
+        if named && !self.columns.contains(&column) {
             self.columns.push(column);
             self.counts.push(levels);
         }
+    }
+
+    /// The fields of 4 bits that name the register `n` of [`NAMED`] where a word names it: SP, which SPSEL chooses, in any
+    /// register field, the pc as an operand (its Rd is written).
+    fn naming(&self, n: u32) -> Vec<char> {
+        let operand = |&&(c, kind, bits): &&Field| {
+            kind == Kind::Reg && bits.len() == 4 && (n == 13 || "nmtT".contains(c))
+        };
+        self.fields.iter().filter(operand).map(|f| f.0).collect()
     }
 
     /// Its rule.
@@ -255,21 +253,30 @@ impl<'r> Plan<'r> {
             let mut levels = levels.clone();
             (levels[first], levels[second]) = (at_first, at_second);
             let row = outside(name.clone(), i, levels);
-            self.shows(&row)?.contains(&pair).then_some(row)
+            self.shows_pair(&row, pair).then_some(row)
         });
         rows.nth(n)
     }
 
     /// The pairs `row` shows, `None` if it doesn't stand.
     pub(crate) fn shows(&self, row: &Row) -> Option<Vec<Pair>> {
+        let shown = self.showing(row)?;
+        Some(row_pairs(&row.levels).into_iter().filter(shown).collect())
+    }
+
+    /// Whether `row` shows `pair`.
+    fn shows_pair(&self, row: &Row, pair: Pair) -> bool {
+        row_pairs(&row.levels).contains(&pair)
+            && self.showing(row).is_some_and(|shown| shown(&pair))
+    }
+
+    /// Which of the pairs `row` holds it shows, `None` if it doesn't stand.
+    fn showing(&self, row: &Row) -> Option<impl Fn(&Pair) -> bool> {
         let insn = self.word(row)?;
         let held = self.held(&row.levels, insn);
-        let pairs = row_pairs(&row.levels);
         let f = self.rule.fields_of(insn.word());
         let why = self.without_effect(&row.levels, f);
-        let both =
-            |&&(a, _, b, _): &&Pair| held[a] && held[b] && why.is_none_or(|c| a == c || b == c);
-        Some(pairs.iter().filter(both).copied().collect())
+        Some(move |&(a, _, b, _): &Pair| held[a] && held[b] && why.is_none_or(|c| a == c || b == c))
     }
 
     /// The column whose level keeps the word of `f` in a row of `levels` from doing anything, so that the row shows no pair
@@ -305,7 +312,7 @@ impl<'r> Plan<'r> {
     /// Why no row shows `pair`: no word stands with its fields' levels, or no register holds its value.
     fn why(&self, (a, x, b, y): Pair) -> &'static str {
         let field = |c: usize, l: usize| match self.columns[c] {
-            Column::Field(_) => self.reach.pair(c, l, c, l),
+            Column::Field(_) => self.can_show((c, l, c, l)),
             _ => !self.standing.is_empty(),
         };
         if field(a, x) && field(b, y) {
@@ -328,10 +335,8 @@ impl<'r> Plan<'r> {
     /// Levels like `levels`, the design row `i`'s, that show `pair`: one other column changed, by the row's number, else the
     /// first standing word with the pair.
     fn replace(&self, i: usize, levels: &[usize], pair: Pair) -> Option<Vec<usize>> {
-        if !self.can_show(pair) {
-            return None;
-        }
         let (first, at_first, second, at_second) = pair;
+        let start = self.reach.first(first, at_first, second, at_second)?;
         let mut base = levels.to_vec();
         // With its effect, where the pair isn't about what takes it away.
         for (c, column) in self.columns.iter().enumerate() {
@@ -354,28 +359,29 @@ impl<'r> Plan<'r> {
         });
         let shows = |other: &Vec<usize>| {
             let row = outside(String::new(), 0, other.clone());
-            self.shows(&row).is_some_and(|shown| shown.contains(&pair))
+            self.shows_pair(&row, pair)
         };
-        // Where some row can show the pair, a standing word does: the reach is that of the standing words.
-        let kept = [first, second];
+        // Where some row can show the pair, a standing word does: the reach is that of the standing words. None before
+        // the first word that shows the pair does: a row of an earlier word doesn't hold both its levels.
         std::iter::once(base.clone())
             .chain(one)
             .find(|other| shows(other))
-            .or_else(|| self.standing_with(&base, &kept, shows))
+            .or_else(|| self.standing_with(&base, &[first, second], start, shows))
     }
 
     /// The first of `levels` with the field columns of a standing word that keeps the levels of the columns `kept`, in
-    /// the standing words' order, that `shows` takes.
+    /// the standing words' order from the number `start` on, that `shows` takes.
     fn standing_with(
         &self,
         levels: &[usize],
         kept: &[usize],
+        start: usize,
         shows: impl Fn(&Vec<usize>) -> bool,
     ) -> Option<Vec<usize>> {
         let fields: Vec<usize> = (0..self.columns.len())
             .filter(|&c| matches!(self.columns[c], Column::Field(_)))
             .collect();
-        self.standing.find_map(|tuple, _| {
+        self.standing.find_map(start, |tuple, _| {
             let keeps = |(c, v): (&usize, &usize)| !kept.contains(c) || levels[*c] == *v;
             if !fields.iter().zip(tuple).all(keeps) {
                 return None;
@@ -543,21 +549,24 @@ impl<'r> Plan<'r> {
     }
 
     /// Every fields' levels with a word that stands outside an IT block: one the tables find for this encoding and the
-    /// rules let stand.
-    fn enumerate(&self) -> Standing {
+    /// rules let stand; and whether one of them names each register of [`NAMED`] ([`Plan::naming`]).
+    fn enumerate(&self) -> (Standing, [bool; 2]) {
         let slots = self.slots();
         let counts: Vec<usize> = (0..self.columns.len())
             .filter(|&c| matches!(self.columns[c], Column::Field(_)))
             .map(|c| self.counts[c])
             .collect();
+        let naming = NAMED.map(|n| (n, self.naming(n)));
+        let mut named = [false; 2];
         let mut out = Standing::new(counts.clone());
         let mut levels = vec![0; counts.len()];
         loop {
             if let Some(insn) = self.word_of(&slots, &levels) {
                 out.set(&levels, insn);
+                named = names(named, &naming, self.rule.fields_of(insn.word()));
             }
             if !next(&mut levels, &counts) {
-                return out;
+                return (out, named);
             }
         }
     }
@@ -621,12 +630,12 @@ impl<'r> Plan<'r> {
         let mut reach = Reach::new(&self.counts, fields.len());
         let mut levels = vec![0; self.columns.len()];
         let mut masks = Vec::new();
-        self.standing.for_each(|t, insn| {
+        self.standing.for_each(|number, t, insn| {
             for (&c, &l) in fields.iter().zip(t) {
                 levels[c] = l;
             }
             self.masks(&levels, self.rule.fields_of(insn.word()), &mut masks);
-            reach.add(&masks);
+            reach.add(number, t, &masks[fields.len()..]);
         });
         reach
     }
@@ -720,6 +729,19 @@ fn rows(counts: &[usize]) -> Vec<Vec<usize>> {
 
 /// The levels of [`Column::Spsel`].
 const STACKS: usize = 3;
+
+/// The registers that add a column where a standing word names them: SP ([`Column::Spsel`]) and the pc
+/// ([`Column::Pc`]).
+const NAMED: [u32; 2] = [13, 15];
+
+/// Whether a word named each register of [`NAMED`] (`named`) once the word of `f` is seen too, by the fields that name
+/// each (`naming`).
+fn names(named: [bool; 2], naming: &[(u32, Vec<char>); 2], f: Fields) -> [bool; 2] {
+    std::array::from_fn(|i| {
+        let (n, letters) = &naming[i];
+        named[i] || letters.iter().any(|&c| f.get(c) == *n)
+    })
+}
 
 /// The combinations of levels of an encoding that all get a row: CPS's have an effect only together.
 const EVERY: usize = 256;

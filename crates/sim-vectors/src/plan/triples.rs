@@ -202,7 +202,7 @@ impl Plan<'_> {
         let kept = [op];
         let levels = designs
             .find(|other| shows(other))
-            .or_else(|| self.standing_with(&base, &kept, shows));
+            .or_else(|| self.standing_with(&base, &kept, 0, shows));
         levels.map(|levels| outside(name.clone(), number, levels))
     }
 }

@@ -14,14 +14,16 @@ impl<T: Read + Write> Transport for T {}
 /// A connection.
 pub(crate) struct Rsp {
     stream: Box<dyn Transport>,
-    buf: Vec<u8>,
+    /// The bytes read and not yet taken: `buf[pos..len]`.
+    buf: Box<[u8]>,
+    len: usize,
     pos: usize,
 }
 
 impl std::fmt::Debug for Rsp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Rsp")
-            .field("buffered", &(self.buf.len() - self.pos))
+            .field("buffered", &(self.len - self.pos))
             .finish_non_exhaustive()
     }
 }
@@ -31,7 +33,8 @@ impl Rsp {
     pub(crate) fn new(stream: impl Transport + 'static) -> Self {
         Self {
             stream: Box::new(stream),
-            buf: Vec::new(),
+            buf: vec![0; READ].into_boxed_slice(),
+            len: 0,
             pos: 0,
         }
     }
@@ -188,11 +191,9 @@ impl Rsp {
 
     /// The next byte of the stream; its end is an error.
     fn byte(&mut self) -> Result<u8, OracleError> {
-        if self.pos == self.buf.len() {
-            self.buf.resize(4096, 0);
+        if self.pos == self.len {
             let n = self.stream.read(&mut self.buf)?;
-            self.buf.truncate(n);
-            self.pos = 0;
+            (self.len, self.pos) = (n, 0);
             if n == 0 {
                 return Err(OracleError::Io("connection closed".into()));
             }
@@ -202,6 +203,9 @@ impl Rsp {
         Ok(b)
     }
 }
+
+/// The most bytes one read of the stream takes.
+const READ: usize = 4096;
 
 /// The largest memory chunk of an `m` or `M` packet.
 const CHUNK: usize = 1024;
