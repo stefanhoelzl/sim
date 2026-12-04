@@ -1,7 +1,7 @@
-# Design: the ISA vector generator's rows as a pruned tree
+# Feature 12: the ISA vector generator's rows as a pruned tree
 
-Status: in planning; written with the human (2026-12-05) during fast-tests, for a later milestone. No feature builds it
-yet; the backlog item is `B-vectors-tree`.
+Status: in planning; written with the human (2026-12-05), the next feature of fast-tests (the human). Milestone:
+[fast-tests](README.md). Feature 11's test restructuring follows it; its plan speedups (1 to 3) are dropped.
 
 ## Today, and why it costs
 An encoding's rule (crates/sim-vectors/src/rules/table.rs) says when its word is UNPREDICTABLE as code on a whole word

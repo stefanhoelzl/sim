@@ -28,3 +28,9 @@ passes.
 - Before and after: the summed CPU of sim-vectors' tests under nextest, plain and coverage; the slowest test; the
   per-encoding tests each under 100 ms alone.
 - `./x gate`.
+
+## Decisions while building (the human, 2026-12-05)
+- Step 1 (which tests build real plans, the design of the one per-encoding test, the toys) is done; the data is in the
+  author's target/plan-once. The plan speedups the human first agreed (a pair-only replacement search, a cheaper
+  reach, the masks key) are dropped: feature 12's tree replaces the parts they speed up. This feature follows feature
+  12, its toys written in the tree's rule form.
