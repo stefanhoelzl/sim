@@ -33,12 +33,13 @@ path without it stays as its oracle.
 The world clock, in ticks of 1 ps, is the one source of time; every other clock is derived from it, the core's cycles
 included.
 - The translated code counts the core's cycles in its budget. A block takes the cycles of its most expensive exit off
-  the budget at its entry ([early-exits.md](../vectors-and-speed/early-exits.md)), so an access's cycle since the run's
-  entry is the budget at entry, less the budget, less a constant of the instruction.
-- The engine keeps the run's entry in the context, as an instant and as the budget at entry. The deadline isn't
-  enough: the engine clamps the budget at entry when the deadline is far (`crates/sim-engine/src/lib.rs:453`).
-- The instant is the run's entry instant plus the cycles since, times the core clock's period: one multiplication for
-  a period of whole ticks (6 250 ticks at 160 MHz). A period that is no whole number of ticks (48 MHz, 120 MHz) waits
+  the budget at its entry ([early-exits.md](../vectors-and-speed/early-exits.md)), so the cycle at which an access's
+  instruction starts is the cycle at which the budget is 0, `end`, less the budget, less a constant of the instruction
+  ([instant.md](instant.md#why-the-cycle-is-right)).
+- The engine keeps `end` in the context: the cycle of the run's entry plus the budget at entry. The deadline isn't
+  enough: the engine clamps the budget at entry when the deadline is far (`crates/sim-engine/src/lib.rs:529`).
+- The instant is the edge of that cycle, the cycle times the core clock's period: one multiplication for a period of
+  whole ticks (6 250 ticks at 160 MHz). A period that is no whole number of ticks (48 MHz, 120 MHz) waits
   for backlog `A-clock-definitions`; until then the machine refuses such a core clock.
 - A run split at any boundary gives every access the same instant.
 

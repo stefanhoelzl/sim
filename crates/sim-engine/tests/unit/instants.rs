@@ -2,14 +2,15 @@
 //! the flash and the RAM gets the edge of the first cycle of the accessing instruction, in one run, in a run entered at a
 //! boundary, and in a run split at every cycle; every access of an `STM` gets the same; and a block whose cycles
 //! saturate gives the instant of the saturated count. Each instant is worked out by hand from the test's costs (main.rs,
-//! `cost`) at 160 MHz, 6 250 ps a cycle.
+//! `cost`) at 160 MHz, 6 250 ps a cycle. At the extremes of the clocks and the cycle line, with every class 1 cycle,
+//! each instant is the edge of its cycle (instant.md, "Tests that decide done").
 
 use sim::memory::{
     Access, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Soc, Target, Width,
     WriteResponse,
 };
-use sim::time::{Clock, CycleAt, Cycles1, Freq};
-use sim::{Core, CycleBudget};
+use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq};
+use sim::{Core, CycleBudget, RunEnd};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 
@@ -212,3 +213,77 @@ fn a_block_whose_cycles_saturate_gives_the_instant_of_the_saturated_count() {
     let saturated = (1 << 23) - 1;
     assert_eq!(seen(&core), [(0, Width::W32, saturated * PERIOD)]);
 }
+
+/// `MOVS r0, #1` at cycle 0; `LDR r1, [r2]` at 1; `B` past the `BKPT` (T2, §C2.4.19: 0 from the pc of 4 past it) at 2,
+/// with its refill 2 cycles; `BKPT` (§C2.4.25); `STR r0, [r2, #4]` at 4; `MOVS r3, #2` at 5; `STRH r3, [r2, #8]` at
+/// 6; `BKPT`, where the run ends. Every class costs 1 cycle. The `B`'s exit returns to Rust at its first use, so the
+/// `STR` and the `STRH` lie in a second entry.
+const BRANCHED: [u16; 8] = [
+    0x2001, 0x6811, 0xE000, 0xBE00, 0x6050, 0x2302, 0x8113, 0xBE00,
+];
+
+/// The cycles of [`BRANCHED`]'s accesses after its start.
+const BRANCHED_ACCESSES: [u64; 3] = [1, 4, 6];
+
+/// The ISA whose classes cost 1 cycle each.
+fn isa_of_ones() -> Armv8m {
+    let config = Armv8mConfig {
+        priority_bits: PriorityBits::Four,
+        dsp: true,
+    };
+    Armv8m::new(config, |_| Cycles1::new(1).unwrap()).unwrap()
+}
+
+/// The cycles [`check_extremes`] starts [`BRANCHED`] at, for the last cycle `last` whose edge is an instant: around 0,
+/// 2^63, `last`, `u64::MAX`, and `last` less `i64::MAX`, where a run's budget is clamped.
+fn extreme_starts(last: u64) -> Vec<u64> {
+    let half = 1_u64 << 63;
+    let mut starts: Vec<u64> = (0..25).map(|k| last - k).collect();
+    starts.extend((1..12).map(|k| last.saturating_add(k)));
+    starts.extend([0, 1, half - 5, half - 1, half, half + 1]);
+    starts.extend((0..3).chain(10..20).map(|k| u64::MAX - k));
+    let clamped = last.saturating_sub(i64::MAX.cast_unsigned());
+    starts.extend((-3..4_i64).map(|k| clamped.saturating_add_signed(k)));
+    starts
+}
+
+/// Every instant of [`BRANCHED`] at `hz` is the edge of its cycle, and the last instant past the instants' range: from
+/// each of the [`extreme_starts`], in runs of `slice` cycles up to the line's end. An instruction runs only if it
+/// starts before cycle `u64::MAX`, the latest deadline; an access past it isn't seen.
+fn check_extremes(hz: u64, slice: u64) {
+    let clock = Clock::new(Freq::from_hz(hz).unwrap()).unwrap();
+    let period = 1_000_000_000_000 / hz;
+    for start in extreme_starts(u64::MAX / period) {
+        let edge = |k: u64| {
+            let cycle = start.checked_add(k).filter(|&c| c < u64::MAX)?;
+            let ps = u128::from(cycle) * u128::from(period);
+            Some(u64::try_from(ps).unwrap_or(u64::MAX))
+        };
+        let want: Vec<u64> = BRANCHED_ACCESSES.into_iter().map_while(edge).collect();
+        let mut translator = Translator::new().unwrap();
+        let mut core = core_with(&BRANCHED, isa_of_ones());
+        core.clock = clock;
+        core.budget.charge(CycleCount::new(start));
+        for _ in 0..20 {
+            let now = core.budget.now().get();
+            if run(&mut translator, &mut core, now.saturating_add(slice)) != RunEnd::BudgetSpent {
+                break;
+            }
+        }
+        let got: Vec<u64> = seen(&core).iter().map(|access| access.2).collect();
+        assert_eq!(got, want, "{hz} Hz from cycle {start} in slices of {slice}");
+    }
+}
+
+// At 1 Hz, 3 200 Hz, 160 MHz, and 10^12 Hz, in slices of 1, 3, and 200 cycles, and in one to the line's end.
+sim_test_support::test_each!(check_extremes; [
+    hz_1 = 1,
+    hz_3200 = 3_200,
+    mhz_160 = 160_000_000,
+    thz_1 = 1_000_000_000_000,
+]; [
+    slices_of_1 = 1,
+    slices_of_3 = 3,
+    slices_of_200 = 200,
+    to_the_end = u64::MAX,
+]);

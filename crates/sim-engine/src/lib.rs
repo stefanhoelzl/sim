@@ -539,8 +539,10 @@ impl<I: Translate> Translator<I> {
         let start = i64::try_from(left(core) - 1).unwrap_or(i64::MAX);
         let context = self.stack.context_mut();
         context.budget = start - i64::from(at.charged);
-        // The run's entry: the instant of an access counts from it (models.md, "How it works").
-        (context.start, context.cycle, context.clock) = (start, core.budget.now(), core.clock);
+        // The cycle at which the budget is 0: an access's cycle is it less the budget less the access word
+        // (specs/planned/memory-access/instant.md, "Why the cycle is right").
+        context.end = core.budget.now() + CycleCount::new(start.unsigned_abs());
+        context.clock = core.clock;
         context.state = (&raw mut core.state).cast();
         context.space = &raw mut core.soc;
         native::enter(self.arena.memory(), at.stub, &mut self.stack, at.code);

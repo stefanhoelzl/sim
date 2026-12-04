@@ -24,7 +24,7 @@ use std::os::fd::FromRawFd;
 use memmap2::{MmapOptions, MmapRaw};
 
 use sim::memory::{AccessKind, BusFault, Fault, FaultKind, Parts, Piece, Pieces, Soc};
-use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
+use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
 
 /// The clock of a context before its first entry, which sets the core's: any whole clock.
@@ -39,8 +39,9 @@ pub(crate) const TABLE: usize = 4096;
 /// The mask of a table index.
 pub(crate) const TABLE_MASK: u32 = 4095;
 
-/// An entry of the indirect table: a pc and the host address of its block.
-#[repr(C)]
+/// An entry of the indirect table: a pc and the host address of its block. Aligned to its 16 bytes, which keeps the
+/// table, the context's last field, at offset 96.
+#[repr(C, align(16))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Entry {
     pub(crate) pc: u32,
@@ -70,8 +71,9 @@ impl Entry {
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct Context {
-    /// The cycles left before the deadline, less one, and less the max of the block that runs; between an entry and
-    /// an exit, the code holds it in [`sim::BlockOut::BUDGET`], and the access's call passes it to be written here.
+    /// The cycles left before the deadline, less one, and less the max of the block that runs, at an entry and at an
+    /// exit: the entry stub loads it into [`sim::BlockOut::BUDGET`], where the code holds it, and the exit stub stores
+    /// it back. In between it keeps the entry's; an access's call passes the register's to the access.
     pub(crate) budget: i64,
     /// The pc an exit leaves.
     pub(crate) pc: u32,
@@ -89,10 +91,8 @@ pub(crate) struct Context {
     pub(crate) space: *mut Soc,
     /// The clock of the core being run, copied at each entry.
     pub(crate) clock: Clock,
-    /// The core's cycle at the run's entry into the code.
-    pub(crate) cycle: CycleAt,
-    /// The budget the run's entry starts with, before the cycles of the code it enters already taken off it.
-    pub(crate) start: i64,
+    /// The core's cycle at which the budget is 0: its cycle at the run's entry plus the budget it starts with.
+    pub(crate) end: CycleAt,
     /// The fault of the last access that faulted.
     pub(crate) fault: Fault,
     /// The word of the boundary an exit after a store that changed translated code leaves.
@@ -182,8 +182,7 @@ impl CodeStack {
             (&raw mut (*context).state).write(core::ptr::null_mut());
             (&raw mut (*context).space).write(core::ptr::null_mut());
             (&raw mut (*context).clock).write(NO_CLOCK);
-            (&raw mut (*context).cycle).write(CycleAt::ZERO);
-            (&raw mut (*context).start).write(0);
+            (&raw mut (*context).end).write(CycleAt::ZERO);
             (&raw mut (*context).fault).write(Fault {
                 kind: FaultKind::Bus,
                 addr: 0,
@@ -390,17 +389,15 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     stub(stack.base(), code);
 }
 
-/// The instant of an access whose access word is `constant`: the edge of the run's entry cycle plus the cycles since,
-/// the budget at the entry less the budget less the constant; the last instant past the instants' range.
-fn instant(context: &Context, constant: u32) -> Instant {
-    // Never negative: since the entry, the budget only loses the charges of the code entered, and the constant is at
-    // most what the charge of the instruction's block counted after it (block.rs, `call`). Were it negative, its
-    // cast would be past every edge: the last instant, no plausible one.
-    let since = (context.start - context.budget - i64::from(constant)).cast_unsigned();
-    context
-        .clock
-        .edge(context.cycle + CycleCount::new(since))
-        .unwrap_or(Instant::MAX)
+/// The instant of an access whose access word is `word`, at the code's budget `budget`: the edge of the cycle at which
+/// its instruction starts, the context's `end` less the budget, less the word; the last instant past the instants'
+/// range.
+fn instant(context: &Context, budget: i64, word: u64) -> Instant {
+    // invariant-not-enforced: access-in-run (instant.md): the cycle lies from the run's entry to `end`, so the
+    // operations modulo 2^64 are exact.
+    let before = budget.cast_unsigned().wrapping_add(word);
+    let cycle = CycleAt::new(context.end.get().wrapping_sub(before));
+    context.clock.edge(cycle).unwrap_or(Instant::MAX)
 }
 
 /// The form `INDEX` of [`AccessForm::ALL`], as [`Form::FORM`]: an index out of its range doesn't compile.
@@ -516,17 +513,16 @@ fn split<const FORM: usize>(
 unsafe extern "C" fn helper<I: Translate, const FORM: usize>(
     context: *mut Context,
     address: u32,
-    word: u32,
+    word: u64,
     value: u32,
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract: the context is the entered one, unreferenced during the call.
     let context = unsafe { &mut *context };
-    context.budget = budget;
     // SAFETY: the caller's contract: the chip is the core's, which nothing else refers to during the call.
     let soc = unsafe { &mut *context.space };
     let form = Form::<FORM>::FORM;
-    let at = instant(context, word);
+    let at = instant(context, budget, word);
     let piece = match I::align(address, form.width(), form.align()) {
         Parts::One(piece) => piece,
         Parts::Split(pieces) => return split::<FORM>(context, soc, pieces, value, at),
@@ -541,7 +537,7 @@ unsafe extern "C" fn helper<I: Translate, const FORM: usize>(
 
 /// The host address of `helper`, its provenance exposed: the generated code calls it with the context it is entered
 /// with.
-fn address(helper: unsafe extern "C" fn(*mut Context, u32, u32, u32, i64) -> u64) -> usize {
+fn address(helper: unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64) -> usize {
     (helper as *const ()).expose_provenance()
 }
 
@@ -628,18 +624,24 @@ mod tests {
         assert!(refused(|m| drop(m.code(usize::MAX).to_vec())));
     }
 
-    /// The instant of an access: the edge of the entry's cycle plus the budget at entry less the budget less the
-    /// constant, 100 - 40 - 10 = 50 cycles after cycle 7 at 160 MHz; past the instants' range, the last instant.
+    /// The instant of an access: the edge of `end` less the budget, less the word, 107 - (40 + 10) = 57 cycles at
+    /// 160 MHz; past the instants' range, the last instant, and at the last edge, that edge; a negative budget, as in a
+    /// run that ends inside a block, gives back its cycles.
     #[test]
     fn an_access_is_at_the_edge_of_its_cycle_and_past_the_range_at_the_last_instant() {
         let mut stack = CodeStack::new(0).unwrap();
         let context = stack.context_mut();
         context.clock = Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap();
-        (context.start, context.budget, context.cycle) = (100, 40, CycleAt::new(7));
-        assert_eq!(instant(context, 10), Instant::from_ps(57 * 6_250));
-        context.cycle = CycleAt::new(u64::MAX / 6_250 + 1);
-        (context.start, context.budget) = (0, 0);
-        assert_eq!(instant(context, 0), Instant::MAX);
+        context.end = CycleAt::new(107);
+        assert_eq!(instant(context, 40, 10), Instant::from_ps(57 * 6_250));
+        context.end = CycleAt::new(u64::MAX / 6_250 + 1);
+        assert_eq!(instant(context, 0, 0), Instant::MAX);
+        assert_eq!(
+            instant(context, 1, 0),
+            Instant::from_ps(u64::MAX / 6_250 * 6_250)
+        );
+        context.end = CycleAt::new(1);
+        assert_eq!(instant(context, -2, 3), Instant::from_ps(0));
     }
 
     /// An offset that isn't its field's, as an 8-bit one of a field past byte 127, is another address.
@@ -649,6 +651,16 @@ mod tests {
         for field in [offset_of!(Context, pc), offset_of!(Context, table)] {
             assert_eq!(usize::try_from(offset(field)), Ok(field));
         }
+    }
+
+    /// The indirect table lies at offset 96, a multiple of 16, the size of its entries, so that the code's displacements
+    /// of the context's fields keep their lengths and each entry lies in one 16-byte line; the context holds 65 632
+    /// bytes (specs/planned/memory-access/instant.md, "What changes").
+    #[test]
+    fn the_table_lies_at_offset_96_a_multiple_of_its_entries() {
+        let table = offset_of!(Context, table);
+        assert_eq!((table, table % 16), (96, 0));
+        assert_eq!(size_of::<Context>(), 65_632);
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

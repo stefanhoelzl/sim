@@ -28,7 +28,7 @@ None. One crate interface changes: the access word in `Layout.access` (block.rs:
 | B1 | sim-engine native.rs:92-95, :185-186 | `Context.end: CycleAt` replaces `cycle` and `start`: the cycle of the run's entry plus the budget it starts with, so the cycle at which the budget is 0 |
 | B1 | sim-engine lib.rs:532-533 | `execute` sets `end` to `core.budget.now() + CycleCount::new(start.unsigned_abs())`, beside the clock: typed, and no new import (the study's untyped form imports `CycleAt`, which breaks the test build) |
 | B1 | native.rs:393-404 | `instant(context, budget, word)`: the edge of `end` less (budget plus word), both `wrapping`, `Instant::MAX` where `edge` gives `None` |
-| B1 | native.rs:43-45, :648-652 | `Entry` is `#[repr(C, align(16))]`, so the indirect table stays at offset 96 and the context keeps its size (both measured: 65 632 bytes); `the_offsets_are_the_fields` also checks that the table's offset is a multiple of 16 |
+| B1 | native.rs:43-45, :648-652 | `Entry` is `#[repr(C, align(16))]`, so the indirect table stays at offset 96 and the context keeps its size (both measured: 65 632 bytes); a test of its own, `the_table_lies_at_offset_96_a_multiple_of_its_entries`, checks the offset, that it is a multiple of 16, and the size (the author, since `the_offsets_are_the_fields` is another feature's test) |
 | B2 | native.rs:525, :73-75 | the helper doesn't store the budget and passes it to `instant`; the field's doc says what it holds |
 | W | native.rs:516-523, :544 | the helper's parameter `word: u64`, and `address`'s type |
 | W | sim block.rs:433, :967-971 | the docs of `Layout.access` and `call` state the [contract](#invariants-not-enforced-by-types); the generated code stays |

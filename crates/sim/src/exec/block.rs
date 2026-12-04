@@ -430,8 +430,9 @@ pub struct Layout {
     pub table_mask: u32,
     /// The address of the exit stub.
     pub exit: usize,
-    /// The addresses of the engine's access of each form, `extern "C" fn(context, address, access word, value, budget) ->
-    /// u64`: every load and store of the code.
+    /// The addresses of the engine's access of each form, `extern "C" fn(context, address: u32, access word: u64, value:
+    /// u32, budget: i64) -> u64`: every load and store of the code. The access word is a `u64`, which the code passes
+    /// zero-extended in rdx.
     pub access: AccessTable,
     /// The offset of the `u8` the access sets where a store changed translated code.
     pub changed: i32,
@@ -965,10 +966,10 @@ impl BlockOut {
     }
 
     /// The call of the engine's access of `form` with the address in eax, a store's value in ecx, the budget in r8, the
-    /// context's base in rdi, the stack pointer plus the depth and the call's pushes, and the access word: the block's
-    /// max less its cycles before `fault`'s instruction, so that the access's cycles since the run's entry are the budget
-    /// at the entry, less the budget, less the word. The map's registers a call doesn't keep are saved around it, the
-    /// stack aligned to 16.
+    /// context's base in rdi, the stack pointer plus the depth and the call's pushes, and the access word in rdx as 64
+    /// bits: the block's max less its cycles before `fault`'s instruction, so that the cycle at which the instruction
+    /// starts is the cycle at which the budget is 0, less the budget, less the word. The map's registers a call doesn't
+    /// keep are saved around it, the stack aligned to 16.
     fn call(&mut self, form: AccessForm, fault: FaultExit) {
         let word = self.less_than_max(fault.cycles);
         let saved = self.layout.saved.len();
@@ -980,6 +981,8 @@ impl BlockOut {
         if pad != 0 {
             x64!(self.asm ; lea rsp, [rsp - 8]);
         }
+        // invariant-not-enforced: word-zero-extended (instant.md): a 32-bit `mov` clears rdx's upper half (Intel SDM
+        // 325462, vol. 1 §3.4.1.1), so the access's `u64` word is the word.
         x64!(self.asm
             ; mov esi, eax
             ; mov edx, DWORD word.cast_signed()

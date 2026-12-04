@@ -23,13 +23,13 @@ FLAG_FIELDS = ("n", "z", "c", "v", "itstate")
 FLASH = 0x0800_0000  # the CPU-only machine's flash base, which today's cold path checks second
 # The Rust parts at the tip's lines: (part, file, first line, last line). Within one frame the narrowest range wins.
 RANGES = [
-    ("call", "crates/sim-engine/src/native.rs", 516, 540),  # helper, with the budget's store
-    ("call", "crates/sim-engine/src/native.rs", 493, 506),  # split, the cold path of the pieces
-    ("call", "crates/sim-engine/src/native.rs", 471, 473),  # bus_fault, cold
-    ("call", "crates/sim-engine/src/native.rs", 453, 456),  # failed
-    ("call", "crates/sim-engine/src/native.rs", 439, 450),  # reach
-    ("call", "crates/sim-engine/src/native.rs", 476, 487),  # reach_pieces
-    ("instant", "crates/sim-engine/src/native.rs", 395, 404),
+    ("call", "crates/sim-engine/src/native.rs", 513, 536),  # helper
+    ("call", "crates/sim-engine/src/native.rs", 490, 503),  # split, the cold path of the pieces
+    ("call", "crates/sim-engine/src/native.rs", 468, 470),  # bus_fault, cold
+    ("call", "crates/sim-engine/src/native.rs", 450, 453),  # failed
+    ("call", "crates/sim-engine/src/native.rs", 436, 447),  # reach
+    ("call", "crates/sim-engine/src/native.rs", 473, 484),  # reach_pieces
+    ("instant", "crates/sim-engine/src/native.rs", 395, 401),
     ("alignment", "crates/sim-isa-armv8m/src/translate/mod.rs", 634, 636),  # Armv8m::align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 27, 32),  # align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 37, 42),  # its cold arms
@@ -44,7 +44,7 @@ RANGES = [
     ("lookup", "crates/sim/src/memory.rs", 512, 525),  # Window::offset
     ("lookup", "crates/sim/src/memory.rs", 542, 576),  # Slot::region
     ("lookup", "crates/sim/src/memory.rs", 615, 628),  # Described's read and write, the function pointer's call
-    ("code", "crates/sim-engine/src/native.rs", 419, 430),  # the key compare
+    ("code", "crates/sim-engine/src/native.rs", 416, 427),  # the key compare
     ("code", "crates/sim/src/memory.rs", 1092, 1092),  # the marks' test
     ("code", "crates/sim/src/memory.rs", 1104, 1117),  # write_marked
 ]
