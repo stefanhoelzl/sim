@@ -1,8 +1,9 @@
 # Feature 11: the repeated bounds checks
 
-Status: draft, after its design read ([Changes](#changes-after-the-design-read)); its [Decisions](#decisions) wait for
-the human. Milestone: [memory-access](README.md). It builds on feature 10's path ([chip-type.md](chip-type.md)). The
-code it cites is 64614ccf8's, memory-access's tip with features 1 to 10, the base of the numbers.
+Status: agreed by the human (2026-12-04; [Decisions](#decisions)), after its design read
+([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It builds on feature 10's path
+([chip-type.md](chip-type.md)). The code it cites is 64614ccf8's, memory-access's tip with features 1 to 10, the base
+of the numbers.
 
 Oracle tests: 64614ccf8 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
@@ -148,7 +149,7 @@ The wrapped offset against the clamp: the window's two compares. `arm_marks` and
 `Window::offset`'s `checked_sub`; `Routes.marks` and its three index expressions.
 
 ## Decisions
-For the human; each with the draft's recommendation:
+The human's, 2026-12-04, each as the draft recommended; on 3, no `unsafe`, whatever it saves:
 1. **C1 with the clamp, or no C1.** Recommended: C1 with the clamp. Why: 1.9 to 2.9 per access, every window lower,
    exact for every window with no new invariant.
 2. **C3, the marks of the arms in an array of eight.** Recommended: yes. Why: 0.3 to 2.6 per access, private to
