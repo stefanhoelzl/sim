@@ -1,6 +1,7 @@
 # Feature 14: code tracking by the target's answer
 
-Status: agreed by the human (2026-12-05, [Decisions](#decisions)); design read pending. Milestone:
+Status: agreed by the human (2026-12-05, [Decisions](#decisions)); its design read's findings are in
+([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 13's route ([route.md](route.md)) and replaces the code tracking that
 feature 5b built ([code-in-ram.md](code-in-ram.md)) and feature 12 moved into the core ([bus.md](bus.md)). The code it
 cites is c2b35af76's with feature 13 as route.md describes it. Evidence, none of it merged:
@@ -20,21 +21,23 @@ A write's answer says what the core needs to know of code: a target either accep
 ignores it, leaving its content as it was. The core keeps, per target, the range of the bytes the translator read code
 from, and an accepted write into that range discards the translated code. No marks by address, no 16 MB flag, no test
 before the write, no peek before and after it. Whether code may run at an address is the ISA's, by region; `peek` only
-says that content can be read ahead. RAM and flash leave sim: each chip's crate keeps its own models, and the ELF
-loader only parses. Done when:
+says that content can be read ahead. RAM and flash leave sim for sim-model-bench, with the CPU-only machine, and the
+ELF loader only parses. Done when:
 - `WriteResponse` is the enum and `ExecutableMemory` is `Peek`, their docs word for word as agreed
   ([Public API](#public-api));
 - `Bus::write` answers `Result<Option<TargetId>, BusFault>`, one `u16` (a `const` assertion), `Some` where a target
   with `peek` accepted the write;
 - the core's marks, their 16 MB flag and areas, `parts`, `Code::covers`, the cold compare, and the rule "a write of the
   same bytes changes no code" are gone ([What it deletes](#what-it-deletes));
-- `Ram` and `Flash` are no longer items of sim, `sim::elf` parses and hands out segments, and the chips' constructors
-  fill their own models ([RAM, flash, and the loader](#ram-flash-and-the-loader));
+- `Ram` and `Flash` are items of sim-model-bench, not of sim; the CPU-only machine and its runners live there too;
+  `sim::elf` parses and hands out segments, and the machine's constructor fills its own models
+  ([RAM, flash, and the loader](#ram-flash-and-the-loader));
 - `specs/hardware/cortex-m33/ref/memory-map.md` holds the default map's XN regions and the faults of a fetch;
 - the [targets](#speed) hold, `generated` and the guest cycles are equal, and `./x bench --write` wrote
   `bench/numbers.toml` anew;
-- the oracle tests pass with their data and assertions unedited; only lines that name `ExecutableMemory`, `Ram`, or
-  `Flash` change;
+- the oracle tests pass with their data and assertions unedited; only lines that name `ExecutableMemory`, `Ram`,
+  `Flash`, or the CPU-only machine's path change, and the one assertion the human approved
+  ([Decisions](#decisions), 11);
 - `./x gate` passes, and the engine's tests pass under memcheck with `--smc-check=all`, since `native.rs` changes.
 
 Out: a flash controller that programs, and a "these bytes changed" path for a change made without a write to the
@@ -95,22 +98,32 @@ stays as it was." The `# Errors` line stays; the trait's example: the timer's co
 `Accepted`.
 
 **The byte lanes** (Decision 10): every text that says "little-endian" of a value on the bus says the lanes instead:
-`MemoryMapped::read` and `::write`, `Access`, `Bus::read` and `::write`, and `Peek::peek`, each "the byte at offset
+`MemoryMapped::read` and `::write`, `Access`, `Bus::read` and `::write`, `Transfers::read` and `::write`
+(exec/access.rs:208), and `Peek::peek`, each "the byte at offset
 `k` of the access is the value's bits 8k to 8k + 7". The convention is the bus's; a big-endian core swaps the bytes in
 its own load and store.
 
 **`Ram` and `Flash` leave the public API** (Decision 8): sim's examples that build one (the module example of
-`sim::memory`, the `MemoryMapped` and `Peek` examples) define a small model of their own.
+`sim::memory`, the `MemoryMapped` and `Peek` examples) define a small model of their own. **`WriteResponse`'s
+`#[non_exhaustive]`** means a model's author constructs one of the two answers and a match outside sim needs a wildcard
+arm; the core matches it inside sim.
 
 ## Interfaces
 Crate interfaces (sim, `sim::memory`):
 
 ```rust
+/// The most targets a chip's description has: the length of the bus's tree, of the ids, and of the core's ranges.
+pub const MAX_TARGETS: usize = 512;
+
 /// A target of a chip's description, by its index there: what the bus answers for a write that a target with `peek`
-/// accepted. Only the bus makes one; a description has at most 512 targets (route.md).
+/// accepted, and what a fetch's address names. Only sim makes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TargetId(Index);                       // Index: a private #[repr(u16)] enum of the values 0 to 511
 impl From<TargetId> for usize { /* the index */ }
+impl TargetId {
+    /// The target of `C` whose window holds `addr`, by the bus's tree; none outside every window.
+    pub fn holding<C: Chip>(addr: u32) -> Option<Self>;
+}
 
 // compile-time: the whole answer is one u16, its None and Err in Index's niches (512, 513)
 const _: () = assert!(size_of::<Result<Option<TargetId>, BusFault>>() == 2);
@@ -128,34 +141,75 @@ impl<C: Chip> Bus<C> {
 // generic over the answer, so host code's `|t, v| bus.write(t, v, || at)` stays as it is.
 ```
 
-`Index`'s 512 variants are a generated file or a `macro_rules!` that builds them (the spike's is generated, 523
-lines). `TargetId::new(index)` reads a `const` table of the values, `ALL[index]`, since sim forbids `unsafe`; the leaf
-takes its id as a constant of its node, `Leaf::<C, N>::ID`, as it takes its target (route.md), so no run-time index
-is made.
+`Index` and its table `ALL: [Index; MAX_TARGETS]` are a generated file, `crates/sim/src/memory/index.rs` (the
+spike's has 523 lines). A test in sim's tests/unit, `the_index_file_is_current`, builds its text and compares it with
+the
+file; `SIM_WRITE_INDEX=1 ./x cargo nextest run -p sim the_index_file_is_current` writes it. A `macro_rules!` can't
+name 512 variants without writing them out, and a new tool would be a command of `./x` for one file. There is no
+`TargetId::new`: the leaf's id is the constant `Leaf::<C, N>::ID = TargetId(ALL[INDEX])`, written in the `const` item
+beside its target (route.md), so no `const fn` runs only in constants. `TargetId::holding` is not a method of `Bus`: it
+is a function of the chip's type, the tree with a visitor that answers `Leaf::<C, N>::ID`, and it reads no state.
+`MAX_TARGETS` replaces route.md's 512 in its assertion; the author of this feature makes that edit.
 
 `Target.peek`'s doc: "The content at an offset read ahead without side effects, if the target gives it: what a fetch
 reads." The type alias `Peek<S>` (memory.rs:467), a crate interface, would share the trait's name: the field's type is
 written out as `read`'s and `write`'s are, and the alias goes. `parts` goes.
 
-Private (sim-engine): `Code { key, ranges: [Range; 512], windows: Box<[(u32, u32)]> }`; `Range { lo, len }`, `lo`
-rounded down to a word; `Code::inside(id, transfer)`, `Code::widen(addr, width)`; `wiped`, the tail-called end of a
-write that discards code.
+Private (sim-engine): `Code { key, ranges: [Range; MAX_TARGETS] }`; `Range { lo, len }`, `lo` rounded down to a word,
+and `Range::holds(addr)`; `Code::holds(id, addr)`, `Code::widen(id, addr, width)`; `wiped`, the tail-called end of a
+write that discards code. `Fetching` gets `TargetId::holding::<C>` from the generic `Core` as a
+`fn(u32) -> Option<TargetId>`, called at translation time only.
 
 ### RAM, flash, and the loader
 RAM and flash are concepts every chip has, but their behavior differs per chip: the U585's flash ignores a store,
-another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped` and `Peek`, and no model:
-- **The models move to the crates that build chips.** Today's `Ram` and `Flash` (memory.rs:317-430), with their
-  `load` and `store` of bytes, go to sim-test-support, `sim_test_support::memory::{Ram, Flash}`, for the test chips of
-  sim, sim-engine, sim-isa-armv8m, and sim-vectors, and for the CPU-only machine of sim-model-cortex-m's `testing`,
-  which the bench machine reuses; `testing` then depends on sim-test-support. A real chip's crate, the U585's later,
-  writes its own. Their answers: `Ram` accepts every write it holds, `Flash` ignores one, as the study built them.
-- **The loader parses.** `sim::elf::load(elf, machine, &mut [Region]) -> Result<Image, ElfError>` (elf.rs:96) becomes
-  `sim::elf::parse(elf, machine) -> Result<Firmware, ElfError>`: `Firmware::segments()` gives each `PT_LOAD`
-  segment's physical address and file bytes, and `Firmware::symbol(name)` what `Image::symbol` gives today. `Region`
-  and `ElfError::OutsideRegions` leave sim. The chip's constructor, the CPU-only machine's `machine::<M>`
-  (sim-model-cortex-m testing.rs:136-145), copies each segment into the model that holds it and answers an error of
-  its own for a segment no model holds, with every place checked before the first byte, as the loader does today.
-- **No byte-store helper and no `Poke`**: the constructor writes the model's bytes, which it owns.
+another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped` and `Peek`, and no model. The human
+put the models in sim-model-bench (Decision 8, after the design read).
+
+**The structure.** sim-model-bench depends on sim-model-cortex-m's `testing` CPU-only machine today, and that machine
+needs the models: with the models in sim-model-bench, that is a cycle of normal dependencies. So the CPU-only machine
+moves into sim-model-bench too, and the `testing` feature of sim-model-cortex-m goes:
+
+```text
+ sim ◄── sim-engine ◄── sim-isa-armv8m ◄── sim-model-cortex-m ◄── sim-model-bench
+  ▲                                                                memory: Ram, Flash, range, array, set, load, store
+  │                                                                cpu_only: CpuOnly, TestMachine, machine, MachineError
+  │                                                                machine: BenchMachine; examples profile, bench,
+  │                                                                          bench-machine-profile, bench-machine
+  └── dev-dependency on sim-model-bench: sim, sim-engine, sim-isa-armv8m, sim-model-cortex-m, sim-vectors
+```
+
+- **Normal dependencies**: sim-model-bench on sim, sim-engine, sim-isa-armv8m, and sim-model-cortex-m without a
+  feature; nothing depends on sim-model-bench. sim-test-support stays a dev-dependency only, so its
+  `#[global_allocator]` reaches no benchmark binary.
+- **Dev-dependencies on sim-model-bench**, each a dev cycle, which Cargo allows: sim, sim-engine, sim-isa-armv8m,
+  sim-model-cortex-m, and sim-vectors, for the tests that build a `Ram` or a `Flash` or run the CPU-only machine.
+- **Which tests see a second copy.** An integration test (a crate's `tests/`) links the crate's library, the same copy
+  sim-model-bench links: one copy. A unit test in a crate's own `src/` is built from a test copy of the crate, and
+  sim-model-bench links the library copy beside it. Three such modules use the models: sim-isa-armv8m's
+  src/translate/tests.rs and tests/flag_words.rs, sim-model-cortex-m's src/breakpoints.rs, and sim-vectors'
+  src/rules/reads.rs (no cycle there). They use `Ram` and `Flash` only through sim's traits, and sim is one copy, so
+  no type of the crate under test crosses: they compile. sim-isa-armv8m and sim-model-cortex-m already dev-depend on
+  crates that depend on them (sim-engine, sim-model-cortex-m), so the second copy is no new kind of build.
+- **`test_routes!` and `Wide`** (sim-test-support) are macros that name `::sim::memory::Ram` in their caller; they name
+  `::sim_model_bench::memory::Ram`, so each caller, sim's and sim-engine's tests, has that dev-dependency.
+- **The models**: today's `Ram`, `Flash`, and their helpers `range`, `array`, `set`, `load`, and `store`
+  (memory.rs:271-427) move to `sim_model_bench::memory` unchanged but for their answers: `Ram` accepts every write it
+  holds, `Flash` ignores one. Their tests in sim's tests/unit/models.rs move with them.
+- **The CPU-only machine**: sim-model-cortex-m's src/testing.rs moves to `sim_model_bench::cpu_only`, with
+  `CortexM::cpu_only_on` (sim-model-cortex-m lib.rs:27-39, the host's test seam), which becomes the free function
+  `cpu_only::machine_on`. The examples `profile` and `bench` of sim-model-cortex-m, with examples/shared, move to
+  sim-model-bench; tools/bench/sims/sim.py's `RUNNERS` names them there, and route.md's listing check builds
+  `-p sim-model-bench --example profile`.
+
+**The loader parses.** `sim::elf::load(elf, machine, &mut [Region]) -> Result<Image, ElfError>` (elf.rs:96) becomes
+`sim::elf::parse(elf, machine) -> Result<Firmware<'_>, ElfError>`. `Firmware<'a>` borrows the ELF bytes: its
+`segments()` gives each `PT_LOAD` segment's physical address and file bytes as `&'a [u8]`, with no copy; it owns the
+`Image` of symbols, which `Firmware::image()` gives, so `Image` (lib.rs:39, examples/shared/results.rs:3) stays.
+`Region` and `ElfError::OutsideRegions` leave sim. The CPU-only machine's constructor copies each segment into the model
+that holds it, with every place checked before the first byte as the loader does today, and answers
+`MachineError::OutsideMemories { index, addr }` for a segment that no memory holds whole: the segment's program header
+index and physical address, the claim `ElfError::OutsideRegions` made. No byte-store helper and no `Poke`: the
+constructor writes its own models' bytes.
 
 ## How it works
 ```text
@@ -168,13 +222,13 @@ another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped`
            Some(id) and ranges[id] holds t.addr()? ──yes──► jmp wiped: changed = 1, fresh key, every range empty
  fetch ──► ISA: execute_never(addr)? ──yes──► FaultKind::ExecuteNever ──► IACCVIOL     (as today)
               └► the engine's Fetching: Bus::peek ──► no window, no peek ──► FaultKind::Bus ──► IBUSERR (as today)
-                                                 └► ok: ranges[index of the window] widened
+                                                 └► ok: ranges[TargetId::holding::<C>(addr)] widened
  Core::new, a clone, bus_mut ──► fresh key, every range empty
 ```
 - **The answer, one value.** The tree's leaf knows its target's id and whether it has `peek` as constants. Where it
   has none, the leaf answers `None` whatever the model said: nothing is fetched from it, so nothing is translated from
   it. `Result<Option<TargetId>, BusFault>` is one `u16`, so each leaf's answer is a constant and LLVM jump-threads the
-  join of the tree's leaves: the core's test `Some(id) if inside` folds into each leaf. RAM's leaf tests its range at a
+  join of the tree's leaves: the core's test `Some(id) if holds` folds into each leaf. RAM's leaf tests its range at a
   constant offset right after the store (`sub -0x10a8(%r8),%esi; cmp -0x10a4(%r8),%esi; jb`), the peekless leaves
   return directly, and every model stays inlined: no frame. With the answer as two values, a tag and an index, the
   join stays, the test runs after it with a variable index, and LLVM tail-merges the bench blocks' leaves into one
@@ -183,11 +237,14 @@ another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped`
   a word, so that a naturally aligned transfer touches the range exactly when its first byte lies in it: one
   subtraction and one compare. It is a hull: a write between two translated pieces of one target discards the code.
   The table is inline in `Code`, 512 entries of 8 bytes, so the id indexes it with no pointer load.
-- **The fetch's index.** `Code` keeps every target's window, from `C::TARGETS` in `Core::new`, and finds the fetch's
-  window by `partition_point` on the bases, at translation time only; no bus method. Both indices are positions in
-  `C::TARGETS`, so the range a fetch widens is the one a write's id names.
-- **The wipe.** A write that lands inside its target's range tail-calls `wiped` with the helper's arguments: the
-  context's `changed`, a fresh key, every range emptied. `wiped` returns `black_box(0)`, so that LLVM can't fold the
+- **The fetch's id.** `Fetching` asks `TargetId::holding::<C>`, which `Core::new` hands it as a function pointer,
+  for the id of the fetch's address: the same tree as the bus's route, with a visitor that answers the leaf's constant
+  id, at translation time only. So the range a fetch widens is the one a write's id names, by construction: one tree,
+  one constant per leaf. `Code` keeps no windows and searches nothing.
+- **The wipe.** A write that lands inside its target's range tail-calls `wiped` with the helper's arguments, after
+  `Bus::write` made the write, so `rare-from-scratch` (route.md) doesn't cover it: `wiped` redoes nothing; it sets the
+  context's `changed`, takes a fresh key, and empties every range. `wiped` returns `black_box(0)`, so that LLVM can't
+  fold the
   constant into the helper and turn the jump into a call (the study's first build kept a push on every write form).
 - **No rule of the same bytes.** An accepted write into the range discards the code whether or not its bytes changed:
   the core needs no content before the write. The study counted the cost: no wipe in any of the 55 benchmarks, and 3
@@ -206,15 +263,17 @@ another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped`
 | `WriteResponse(())`, `new()`, `Default` (memory.rs:245-254) | `enum WriteResponse { Accepted, Ignored }`, `#[non_exhaustive]` | sim, public |
 | `ExecutableMemory` (:154-160) | `Peek`, its doc | sim, public |
 | "little-endian" in the docs of the bus's values (:155, :779, :840, and the trait docs) | the byte lanes | sim, public |
-| `Ram`, `Flash`, `load`, `store` (:298-430) | `sim_test_support::memory`; each chip's crate its own | sim-test-support |
+| `Ram`, `Flash`, `range`, `array`, `set`, `load`, `store` (:271-427) | `sim_model_bench::memory` | sim-model-bench |
+| sim-model-cortex-m's `testing`: `CpuOnly`, `machine`, `MachineError` (testing.rs), `CortexM::cpu_only_on` (lib.rs:27-39), examples `profile` and `bench` | `sim_model_bench::cpu_only`, its examples | sim-model-bench |
 | `Peek<S>`, the alias (:467) | the field's type written out | sim |
 | `Bus::write -> Result<(), BusFault>` | `-> Result<Option<TargetId>, BusFault>`, one `u16` | sim |
 | `write_at` maps the answer to `()` (:722-743) | answers the `WriteResponse`; the leaf makes the id | sim |
 | `parts` (:503) | deleted | sim |
-| `elf::load` into `Region`s, `ElfError::OutsideRegions` (elf.rs:9-24, :76-130) | `elf::parse`, `Firmware::segments`; the placement in the chip's constructor | sim; sim-model-cortex-m |
-| `Code`: `marked[256]`, `area[256]`, `areas` (sim-engine code.rs:43-101) | `ranges: [Range; 512]`, `windows` | sim-engine |
-| `Code::covers`, `covers_bits`, `mark`, `executable` (:108-169) | `inside`, `widen` | sim-engine |
-| the core's write: `covers`, then the cold compare (:181-216) | `Bus::write`, then `inside`, then `wiped` | sim-engine |
+| `elf::load` into `Region`s, `ElfError::OutsideRegions` (elf.rs:9-24, :76-130) | `elf::parse`, `Firmware::segments`; the placement in the CPU-only machine's constructor, `MachineError::OutsideMemories` | sim; sim-model-bench |
+| `Code`: `marked[256]`, `area[256]`, `areas` (sim-engine code.rs:43-101) | `ranges: [Range; MAX_TARGETS]` | sim-engine |
+| `Code::covers`, `covers_bits`, `mark`, `executable` (:108-169) | `holds`, `widen` | sim-engine |
+| the core's write: `covers`, then the cold compare (:181-216) | `Bus::write`, then `holds`, then `wiped` | sim-engine |
+| `__private::write`'s doc, "the test of the marks, then the bus's write" (lib.rs:181-186) | "the bus's write, then the test of the target's range" | sim-engine |
 | `__private::marked` | the same seam: "inside a translated range" | sim-engine |
 | the bench peripherals' and the test chips' writes answer `new()` | `Accepted` | sim-model-bench, sim-test-support |
 
@@ -224,7 +283,8 @@ another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped`
   firmware.
 - **Code and its ranges:** every write of the core passes `Bus::write`, whose answer the core tests; the ranges cover
   every byte translated, since the one `Fetch`, private to sim-engine, widens them; `Core::new`, a clone, `bus_mut`, and
-  a wipe take a fresh key and empty them. A `TargetId` is made only by the bus's leaf, a constant of its node.
+  a wipe take a fresh key and empty them. A `TargetId` is made only in sim, a constant of a leaf of the tree that
+  both the write and the fetch take, so a write's id and a fetch's name the same target.
 - **The answer is one scalar**: the `const` assertion on its size; a field added to the answer fails to compile, and
   the listing check (no push before the route on a write form) shows a lost threading.
 
@@ -232,29 +292,28 @@ another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped`
 - **`ignored-keeps-content`**, new: a write a target answers `Ignored` leaves every byte its `peek` gives as it was.
   No type carries it: the answer is the model's word about its own state. Exit: a model that changes its peeked bytes
   and answers `Ignored` leaves stale code running, observable. It is public API text (`WriteResponse`'s doc), so the
-  model's author keeps it; site: sim-test-support's `Flash::write`, the one model that answers `Ignored`. Tests from
-  outside: code-in-RAM's firmware at every slicing (oracle), and a test per model that a write answered `Ignored`
-  leaves `peek`'s bytes.
-- **`target-id-is-the-index`**, new: a `TargetId`'s value and the fetch's `partition_point` both name a position in
-  `C::TARGETS`. Both are computed from the one description, the bus's in its constant keys, the core's in `Core::new`;
-  no type ties two computations. Exit: a write into code fetched from another target goes unseen. Sites: the leaf's
-  id and `Code::widen`. Tests from outside: the wide.rs test of a change of code in each of `Wide`'s executable targets.
-- **`marks-cover-cache`** stays gone; `space-is-the-core`, `rare-from-scratch`, and `even-ends` stay; `route-index`
-  and `description-sorted` went with feature 13. `even-ends` keeps a range's start on a word inside its window.
+  model's author keeps it. Sites: the `Ignored` arm of `answer`, where the bus relies on it, and sim-model-bench's
+  `Flash::write`, the one model that answers `Ignored`. Tests from outside: code-in-RAM's firmware at every slicing
+  (oracle), and a test per model that a write answered `Ignored` leaves `peek`'s bytes.
+- **`space-is-the-core`** (bus.md) stays, with `wiped` as one more site: it calls `entered` under the helper's contract
+  after `Bus::write`, and `write`'s references aren't used past the jump.
+- **`marks-cover-cache`** stays gone; `rare-from-scratch` and `even-ends` stay; `route-index` and `description-sorted`
+  went with feature 13. `even-ends` keeps a range's start on a word inside its window.
 
 ## Coverage
-- `Code`, `Range`, `inside`, and `widen` aren't generic; their unit tests and sim-engine's code.rs reach every region.
-- The leaf's answer is a branch on a constant, the target's `peek`: one instance runs one side. It goes into a function
-  generic over the state alone, `answer(response, executable: bool, id)`, that both sides of `Wide`'s targets reach
-  in one instance; the leaf passes the constants.
-- `TargetId::new` and `From<TargetId> for usize` aren't generic; `Index`'s variants are data. A test turns the ids
-  0, 1, 511 into `usize` and back through `Wide`.
+- `Code`, `Range`, `holds`, and `widen` aren't generic; their unit tests and sim-engine's code.rs reach every region.
+- **`answer(response: WriteResponse, executable: bool, id: TargetId) -> Option<TargetId>`** is not generic: it takes
+  no state. The leaf passes its constants. Its arms run through sim's `Peeks` chip (tests/unit/wide.rs:209-228), a RAM
+  with `peek` and one without, and a third target of that test chip that answers `Ignored`, all in sim's integration
+  tests: `Accepted` with and without `peek`, and `Ignored`. `Wide`, ten RAMs with `peek`, reaches only one side.
+- **`TargetId`**: no `TargetId::new`; the ids are constants. `From<TargetId> for usize` runs in tree.rs's chip of 512
+  targets with `peek`, by writes to its targets 0, 1, and 511, each answering `Some` of the id that
+  `TargetId::holding` gives for the same address, which runs there too.
 - `write`, `write_cold`, and `wiped` are generic over the chip and the form; one instance of `write` takes a wipe, a
   write outside the range, an ignored write, and a bus fault: forms.rs's per-form tests of feature 13 already store into
   translated code and past it; a store that a target answers `Ignored` joins them.
-- `WriteResponse`'s match in `answer` covers both arms through `Ram` and `Flash` in `Wide`.
 - `elf::parse` and `Firmware` aren't generic; sim's tests/unit/elf.rs reaches them, the CPU-only machine's tests the
-  placement.
+  placement and `MachineError::OutsideMemories`.
 
 ## Tests that decide "done"
 - **Oracle tests:** as listed; no data, count, or assertion changes; the code-in-RAM firmware (both, one run and split
@@ -265,6 +324,16 @@ another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped`
   above, and across a gap; a write between two translated pieces of one target wipes (the hull); a fetch into each of
   two targets in one 16 MB widens only its own range; a segment no model of the CPU-only machine holds is its
   constructor's error, and leaves its models as they were; the reference note's citations, checked by the reviewer.
+- **The flushes of code in RAM**, new, in sim-model-bench's tests: each code-in-RAM firmware run once asserts
+  `__private::Stats::flushes`, the count derived in the test's doc from the stores into translated code in
+  `bench/firmware/code-in-ram/ram_loaded.c` and `self_modifying.c`, each copy or patch into a RAM range that code was
+  fetched from since the last wipe one flush. The study counted 2 per run of `code-ram-loaded` and 79 of
+  `code-self-modifying` (4 and 158 over a run and its split run); the author's derivation must give them, else the
+  difference goes to the lead.
+- **The oracle edit the human approved** (Decision 11): sim-model-cortex-m tests/unit/end_to_end.rs:229-236, the
+  segment at each memory's end: `Some(ElfError::OutsideRegions { index: 0, addr: end })` becomes the CPU-only machine's
+  `MachineError::OutsideMemories { index: 0, addr: end }`, the same claim, a segment no memory holds is an error with
+  its address.
 - **Other authors' tests this feature edits** (the study's drafts in 563944bea, adapted to the enum; the author drafts
   them uncommitted, the lead commits them):
   - mechanical, `WriteResponse::new()` to `WriteResponse::Accepted`: sim tests/unit bus.rs (3), route.rs (1),
@@ -273,22 +342,28 @@ another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped`
   - mechanical, `ExecutableMemory` to `Peek` in imports and bounds, about 30 test files, oracle files among them
     (sim-isa-armv8m tests/isa/main.rs, sim-model-cortex-m end_to_end.rs and benchmarks/harness.rs, sim-engine
     tests/props): type lines only;
-  - mechanical, `Ram` and `Flash` imported from `sim_test_support::memory` in place of `sim::memory`: sim tests/unit
+  - mechanical, `Ram` and `Flash` imported from `sim_model_bench::memory` in place of `sim::memory`: sim tests/unit
     code.rs, models.rs, wide.rs, and tests/compile/fail chip_compare_two_chips.rs and chip_state_of_another_type.rs
     (with their `.stderr`); sim-engine tests/unit code.rs, forms.rs, helper.rs, instants.rs, main.rs, marks.rs,
     wide.rs, tests/props carry.rs, cases.rs, flags.rs (oracle, import lines only), and tests/compile/fail
     core_bus_assigned.rs, core_literal.rs, core_of_another_chip.rs (with their `.stderr`); sim-isa-armv8m
     tests/isa/main.rs (oracle, import lines only), tests/unit align.rs and main.rs, and src/translate/tests.rs and
     tests/flag_words.rs; sim-model-cortex-m src/breakpoints.rs's test chip, tests/unit machine.rs, main.rs, and
-    reset.rs; sim-vectors src/rules/reads.rs; sim-test-support wide.rs; the doctests of sim-engine's and
-    sim-isa-armv8m's lib.rs;
-  - sim tests/unit models.rs, `Ram`'s and `Flash`'s own tests: they move to sim-test-support's tests with their
+    reset.rs; sim-vectors src/rules/reads.rs; sim-test-support wide.rs and routes.rs (the macros' paths); the doctests
+    of sim-engine's lib.rs, sim-isa-armv8m's lib.rs, and sim-model-cortex-m's lib.rs:92-126;
+  - mechanical, `sim_model_cortex_m::testing` to `sim_model_bench::cpu_only`: sim-model-cortex-m tests/benchmarks
+    harness.rs, code_in_ram.rs, and main.rs (oracle, import lines only), tests/unit end_to_end.rs (oracle, import
+    lines, and the approved assertion), machine.rs, and main.rs; sim-model-bench src/machine.rs, tests/benchmarks
+    main.rs, tests/unit main.rs and path.rs; the moved examples;
+  - sim tests/unit models.rs, `Ram`'s and `Flash`'s own tests: they move to sim-model-bench's tests with their
     models, their assertions unedited but for the claim below;
-  - sim tests/unit elf.rs (15 tests): `load_into` becomes `parse` and the segments;
-  `a_segment_across_two_regions_is_an_error`
-    and `a_segment_outside_every_region_is_an_error` move to the CPU-only machine's tests in sim-model-cortex-m, as
-    its constructor's errors;
-  - sim tests/unit bus.rs:535, `Ok(())` of a RAM write: `Ok(Some(_))`, matched, since a test makes no `TargetId`;
+  - sim tests/unit elf.rs (15 tests): `load_into` becomes `parse` and the segments.
+  `a_segment_outside_every_region_is_an_error`
+    moves to the CPU-only machine's tests as `MachineError::OutsideMemories`. `a_segment_across_two_regions_is_an_error`
+    can't exist there: its two regions are adjacent, and the CPU-only machine's flash and SRAM are 384 MB apart; it
+    becomes a segment from the flash's last word past its end, `OutsideMemories`, beside the oracle's case of a
+    segment at each memory's end;
+  - sim tests/unit bus.rs:535, `Ok(())` of a RAM write: `Ok(TargetId::holding::<C>(addr))`;
   - sim tests/unit transfers.rs, the four tests of `parts` (`a_window_inside_one_16_mb_is_one_part` and the next
     three): deleted with `parts`;
   - claims that change:
@@ -307,7 +382,8 @@ another chip's may fault or program. So sim keeps the interfaces, `MemoryMapped`
 
   Kept unedited and passing in the study: `a_change_clears_every_mark_and_every_flag`, the clone and `bus_mut`
   flushes, the refused write, and the window across two 16 MB. The names that say "mark" are the lead's to rename.
-- **Mutants:** `inside` replaced by `false` fails the code tests and the self-modifying firmware; the leaf's `peek` test
+- **Mutants:** `Code::holds` replaced by `false` fails the code tests and the self-modifying firmware; the leaf's `peek`
+  test
   replaced by `true` changes only speed: an expected survivor.
 
 ## Speed
@@ -335,9 +411,13 @@ identical SRAM leaves with the index in a register, 0.0 to 1.0 per write. Agains
 of feature 15's. The read forms keep 3 pushes on the word reads in every scheme, the model's call that feature 15
 inlines.
 
-Targets: every window at or below feature 13's tip, `generated` equal; on each of the six benchmarks of the table at
-most 0.3 per access above `x1b`'s; no push before the route on any write form, on every map; the seven maps' worst
-regret against the closure's numbers at most 0.5 %. A step that misses goes to the lead.
+Targets, against feature 13's tip, which the author measures at step 1 on the CPU-only machine and the seven maps
+with the route maps' scripts: every benchmark window at or below it, `generated` equal; the saving per access on the
+benchmarks of the table at least `x1b`'s against `proto-f13-covers` less 0.3: CoreMark 0.84, `statemate` 2.02,
+`membench-code` 6.23, `poll-short` 0.6, `writes` 4.4 (`arrays-dot`'s 0.16 is inside the tolerance: at or below); no
+push before the route on any write form, on every map. The closure's and `x1b`'s numbers are from `route-maps-c`,
+whose leaf took a run-time index; where a target misses on feature 13's tip, the author measures the closure there
+before the step goes to the lead.
 
 ## Wipes
 The study's counts (`CODETRACK_COUNT=1`, a study build that peeks before and after each write; whole runs):
@@ -354,10 +434,12 @@ The study's counts (`CODETRACK_COUNT=1`, a study build that peeks before and aft
 Commits in the author's worktree, which the lead squashes; each compiles, passes `./x check`, and is measured with
 `./x bench` and route.md's listing check.
 1. The reference note `memory-map.md` (on this branch already), and the new tests that compile against today's code.
-2. `Ram` and `Flash` to sim-test-support, `elf::parse`, the CPU-only machine's placement; every import.
+2. `Ram`, `Flash`, and the CPU-only machine with its examples to sim-model-bench, the dev-dependencies,
+   tools/bench/sims/sim.py; `elf::parse` and the machine's placement; every import.
 3. `WriteResponse` as the enum, each model's answer, `ExecutableMemory` as `Peek`, the alias written out; the docs and
    their byte lanes.
-4. `TargetId` and its `Index`, the size's assertion, `Bus::write`'s answer, `Transfers::write` over any answer;
+4. `MAX_TARGETS`, `TargetId` and its generated `Index` with the currency test, `TargetId::holding`, the size's
+   assertion, `Bus::write`'s answer, `Transfers::write` over any answer;
    `Code`'s ranges; the core's write, `wiped`, the split's writes; the marks, their flag and areas, the cold compare,
    and `parts` deleted; every call site.
 5. The llvm-cov run, memcheck, the seven maps, `bench/numbers.toml`, the docs.
@@ -383,13 +465,23 @@ The answer spike's and this note's numbers, worst regret over the seven maps aga
   than the range on CoreMark, `statemate`, and `arrays-dot`, and 11.4 on `membench-code`.
 - **C+M**, marks per executable window without 16 MB: a compare per executable window on every write and one push on
   every write form; 3.3 % to 7.8 % regret against C.
-- **The fetch's index from a bus method**: an engine-only method of the bus; the bisection runs at translation time.
+- **The fetch's id from a bus method**: an engine-only method of the bus; `TargetId::holding` is a function of the
+  chip's type and reads no state.
 - **The rule of the same bytes kept**: it needs the content before the write, so a peek on every write into a range;
   dropping it costs 3 wipes per run of the self-modifying firmware and nothing on any benchmark.
 - **`WriteResponse` as a struct with two constructors** (the study's build): the human chose the enum, so a model's
-  author matches it exhaustively; `#[non_exhaustive]` keeps room for a later answer.
+  author constructs one of two named answers; `#[non_exhaustive]` keeps room for a later answer.
 - **`Ram` and `Flash` kept in sim**: one model of each for every chip, where chips differ (a flash that ignores a
   store, one that faults, one that programs).
+- **The models in sim-test-support**: its `#[global_allocator]` would reach the benchmark binaries, and it is a
+  test-only crate; the human chose sim-model-bench.
+- **The CPU-only machine kept in sim-model-cortex-m, its memories a type parameter of `testing`**: it breaks the
+  cycle, but a machine generic over its own memories for one user is type gymnastics; moving the machine is smaller.
+- **`answer` generic over the state**: one instance reaches one side of its branch; it takes no state, so it isn't.
+- **The fetch's index by `partition_point` in `Code`** (the study's): a second search of the description beside the
+  tree, and an invariant between them; the tree's own visitor gives the same id by construction.
+- **`Index` by `macro_rules!`**: it can't name 512 variants without writing them out; a generated file with its test
+  is the smaller form.
 - **A byte-store helper or a `Poke` for the loader**: the chip's constructor owns its models and writes their bytes;
   a helper may come after the access optimizations, which may change how RAM and flash are defined.
 
@@ -405,32 +497,40 @@ The answer spike's and this note's numbers, worst regret over the seven maps aga
   assertion keeps the answer one value; byte-identical leaves can still merge (the 1b map's 0.12 %); the listing check
   shows a lost threading.
 - The tail-called `wiped` rests on `black_box`; the listing check shows a lost jump.
-- The test-file edits are wide (about 50 files, mostly the trait's name and the models' import); the diff read checks
-  assertions by `git diff -w`.
+- The test-file edits are wide (about 60 files, mostly the trait's name and the models' and machine's paths); the
+  diff read checks assertions by `git diff -w`.
+- sim's, sim-engine's, and the ISA's tests dev-depend on sim-model-bench, the top of the stack: building their tests
+  builds every crate. Three in-crate unit modules see sim-model-bench's copy of their crate beside their test copy;
+  no type crosses between them today, and one that did would fail to compile, not pass wrongly.
 
 ## Mechanisms added, each with what it replaces
 `WriteResponse`'s two answers: the answer without content. `TargetId` and `Bus::write`'s answer: the core's test of the
 marks before the write. The ranges per target: the marks, their 16 MB flag and areas, and `parts`. `wiped`: the cold
 compare and `write_marked`. `Peek`: `ExecutableMemory`, its meaning narrowed. `elf::parse` and the constructor's
-placement: `elf::load` into `Region`s. `memory-map.md`: none, a reference note.
+placement: `elf::load` into `Region`s. `TargetId::holding`: the core's own search of the windows. `memory-map.md`: none,
+a reference note.
 
 ## What it deletes
-`WriteResponse::new()` and its `Default`; the alias `Peek<S>`; `parts`; `Ram`, `Flash`, `load`, and `store` from sim
-(they move); `Region`, `elf::load`, and `ElfError::OutsideRegions`; `Code`'s `marked`, `area`, `areas`, `Area`,
+`WriteResponse::new()` and its `Default`; the alias `Peek<S>`; `parts`; `Ram`, `Flash`, and their helpers from sim,
+and sim-model-cortex-m's `testing` feature (they move); `Region`, `elf::load`, and `ElfError::OutsideRegions`; `Code`'s
+`marked`, `area`, `areas`, `Area`,
 `covers`, `covers_bits`, `mark`, and `code::executable`; `write_marked` and the peeks around a write; the rule "a
 write of the same bytes changes no code".
 
 For the lead: code-in-ram.md and bus.md are records of built features: a line "replaced by feature 14" at their marks,
 code-in-ram's Decision 1, and bus.md's Decisions 1 and 3. [concept.md](concept.md), "Code that changes" and "Executable
 memory", say the answer and the ranges, and drop the rule of the same bytes; models.md's `Ram` and `Flash` say "moved
-by feature 14". memory.rs's, elf.rs's, code.rs's, native.rs's, and reset.rs's docs change with the code.
+by feature 14"; the docs that name `--features testing` or the CPU-only runner's crate (tools/bench, route.md's listing
+check, bench-peripherals.md) name sim-model-bench. memory.rs's, elf.rs's, code.rs's, native.rs's, and reset.rs's docs
+change with the code.
 
 ## Open points
 1. **Interleaved code and data** in one target: one hull per target; a pair of ranges, or `lo` on a halfword with a
    second compare, if a workload shows it.
 2. **A flash erase without a write** to the flash (a controller register, a controller's DMA): not seen, as today; it
    needs a way to say "these bytes changed" when a flash controller is modeled.
-3. **The 4 KB range table**: `[Range; 512]` inline makes `Core` 4 KB larger and a wipe writes 4 KB; a table sized to
+3. **The 4 KB range table**: `[Range; MAX_TARGETS]` inline makes `Core` 4 KB larger and a wipe writes 4 KB; a table
+   sized to
    the description costs a pointer load and a bounds compare per accepted write. Not measured.
 4. **`membench-arrays-dot` +0.03 %** against C in the study, off the helpers' path; not chased.
 5. **What a peripheral answers**: whether the guideline is "accepted where any state changed", so that a later
@@ -451,8 +551,9 @@ The human's, 2026-12-05, recorded as taken; they replace [code-in-ram.md's](code
 7. **Executability is the ISA's by region**: the Armv8-M default map's execute-never regions give IACCVIOL, a fetch
    from nothing that peeks IBUSERR; firmware sees no change.
 8. **The texts of `Peek` and `MemoryMapped::write`** as drafted; **`Ram` and `Flash` leave sim's public API**: RAM
-   and flash are concepts every chip has, but their implementations differ per chip; each chip's crate, and the test
-   and bench machines' crates or sim-test-support, keep their own models, and today's code moves with them. No
+   and flash are concepts every chip has, but their implementations differ per chip; each chip's crate keeps its own
+   models, and today's code moves to sim-model-bench (the human, after the design read: not sim-test-support, whose
+   `#[global_allocator]` would land in the benchmark binaries and which is test-only). No
    byte-store helper now, maybe after the access optimizations, since they may change how flash and RAM are defined.
    No `Poke`: the ELF loader only parses and hands out segments, and each chip's constructor fills its own models.
    GDB is out of scope.
@@ -464,3 +565,29 @@ The human's, 2026-12-05, recorded as taken; they replace [code-in-ram.md's](code
 10. **The byte order is the bus's lane convention**, "the byte at offset k is the value's bits 8k to 8k + 7", not
     "little-endian", in `Peek::peek`, `Access`, `MemoryMapped`, and the bus's docs; a big-endian core swaps in its own
     load and store.
+11. **The oracle edit of end_to_end.rs:229-236** (the human, after the design read): `ElfError::OutsideRegions` becomes
+    the CPU-only machine's `MachineError::OutsideMemories { index, addr }`, the same claim.
+
+## Changes after the design read
+The design read's findings (2026-12-05), each rewriting the section it names; 1 and 2 the human's, 4 the lead's call:
+1. `Ram`, `Flash`, and the CPU-only machine move to sim-model-bench; the dependency edges, the dev cycles, and the
+   unit tests that see a second copy are stated ([RAM, flash, and the loader](#ram-flash-and-the-loader)).
+2. The oracle assertion of end_to_end.rs:229-236 names `MachineError::OutsideMemories`
+   ([Tests](#tests-that-decide-done),
+   Decision 11).
+3. `answer` isn't generic, its arms through sim's `Peeks` chip and a target that answers `Ignored`; no
+   `TargetId::new`, the ids constants; `From<TargetId> for usize` through tree.rs's chip of 512 targets
+   ([Coverage](#coverage)).
+4. The fetch's id comes from the same tree, `TargetId::holding::<C>`, handed to `Fetching` as a function pointer;
+   `Code`'s windows, the `partition_point`, and `target-id-is-the-index` go ([How it works](#how-it-works)).
+5. `Index` is a generated file with its currency test; `MAX_TARGETS` is the one limit ([Interfaces](#interfaces)).
+6. A test asserts the flushes of both code-in-RAM firmwares ([Tests](#tests-that-decide-done)).
+7. The speed targets are against feature 13's tip on the seven maps ([Speed](#speed)).
+8. `wiped` is a site of `space-is-the-core` and outside `rare-from-scratch`, whose wording in route.md is narrowed to
+   the cold functions ([Invariants](#invariants-not-enforced-by-types)).
+9. `answer`'s `Ignored` arm is a site of `ignored-keeps-content`.
+10. The edit and doc lists name cortex-m's doctest, `Image`, `__private::write`'s doc, `Transfers`' docs, and the
+    models' helpers; the models' lines are cited once, memory.rs:271-427.
+11. `a_segment_across_two_regions_is_an_error` becomes a segment past the flash's end; `Firmware` borrows the ELF bytes
+    ([RAM, flash, and the loader](#ram-flash-and-the-loader)).
+12. One name, `holds`, for `Code` and `Range`; `#[non_exhaustive]` is said of model authors constructing the answer.
