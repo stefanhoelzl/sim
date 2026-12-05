@@ -15,7 +15,8 @@ covering design, the replacement search, and the row searches (triples.rs:181-20
    chosen (12a's verdicts), through shared helpers: a register field one value per group (low, high, SP, LR, pc, where
    allowed) and "the same as" each earlier register field; a list or an immediate its pattern values and its
    condition's edges (STM T1: for this base, the base alone and a list without it). A chosen value names its class (the
-   group, the relation, the pattern), and pairs count over classes. There are no levels apart from the rules, and no
+   group, the relation, the pattern, the edge), every class it belongs to (the human: list 0x01 with base R0 is both
+   the base alone and the pattern 0x01), and pairs count over classes. There are no levels apart from the rules, and no
    retry: a function sees the exact earlier values. `classify_fields` maps a word to the classes.
 2. **The tree, once.** One pass over each field's chosen values, given the values before it, builds every valid
    combination; the decode tables (`found`, SEE lines such as ADD (immediate) T3 with Rn 13) and `foreign` check each
