@@ -9,7 +9,7 @@ use core::mem::offset_of;
 use dynasmrt::{DynasmApi as _, DynasmLabelApi as _, dynasm};
 use sim::{BlockKey, BlockOut, HostReg, Translate as _};
 
-use super::{CODE, RAX, RCX, RDX, chip, holds, isa, layout, x64};
+use super::{CODE, RAX, RCX, RDX, Recorder, chip, holds, isa, layout, x64};
 use crate::Armv8mState;
 
 /// `B .` (T2, §C2.4.19), which ends each program.
@@ -44,13 +44,15 @@ const R4: HostReg = HostReg::R10;
 fn instructions(code: &[u16]) -> Vec<Vec<u8>> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(0x1000, 0);
-    let mut space = chip(bytes, Vec::new());
+    let space = chip(bytes, Vec::new());
     let mut out = BlockOut::new(layout());
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
     };
-    isa().translate(&mut space, key, &mut out).unwrap();
+    isa()
+        .translate(&mut Recorder::new(&space), key, &mut out)
+        .unwrap();
     let mut starts = vec![out.entry() as usize];
     starts.extend(out.boundaries().iter().map(|b| b.code as usize));
     let code: Vec<u8> = out.finish().unwrap().collect();

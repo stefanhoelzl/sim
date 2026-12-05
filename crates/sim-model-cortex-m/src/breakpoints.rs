@@ -4,7 +4,8 @@
 //! is unconditional [DDI0553 rB.z §C2.4.25 p.579]. Cycles from the M4 table (costs.rs): MOV, ADD, IT, and BKPT 1
 //! each.
 
-use sim::memory::{ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::Transfers;
+use sim::memory::{Bus, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
 use sim::time::{CycleAt, Freq, Instant};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Exception, ExecutionState};
@@ -65,7 +66,7 @@ fn core(code: &[u16], halting_debug: bool) -> CortexM<Chip> {
         flash: Flash::new(flash),
         ram: Ram::new(vec![0; 0x800]),
     };
-    CortexM::new(config, Soc::new(chip), Translator::new().unwrap()).unwrap()
+    CortexM::new(config, Bus::new(chip), Translator::new().unwrap()).unwrap()
 }
 
 /// `movs r0, #1`, `bkpt`, `movs r0, #2`, `adds r0, #1`, `bkpt`.
@@ -136,16 +137,28 @@ fn a_raise_is_no_breakpoint() {
 /// what was written.
 #[test]
 fn the_test_chip_s_flash_and_ram_answer_the_path() {
-    use sim::memory::{Pieces, Width};
+    use sim::memory::Width;
     let chip = Chip {
         flash: Flash::new(vec![0xA5; 0x1000]),
         ram: Ram::new(vec![0; 0x800]),
     };
-    let (mut soc, at) = (Soc::<Chip>::new(chip), Instant::from_ps(0));
-    assert_eq!(soc.write(Pieces::split(FLASH, Width::W8), 0, at), Ok(()));
-    assert_eq!(soc.read(Pieces::split(FLASH, Width::W8), at), Ok(0xA5));
-    assert_eq!(soc.write(Pieces::split(RAM, Width::W8), 0x5A, at), Ok(()));
-    assert_eq!(soc.read(Pieces::split(RAM, Width::W8), at), Ok(0x5A));
+    let (mut soc, at) = (Bus::<Chip>::new(chip), Instant::from_ps(0));
+    assert_eq!(
+        Transfers::split(FLASH, Width::W8).write(0, &mut |t, v| soc.write(t, v, || at)),
+        Ok(())
+    );
+    assert_eq!(
+        Transfers::split(FLASH, Width::W8).read(&mut |t| soc.read(t, || at)),
+        Ok(0xA5)
+    );
+    assert_eq!(
+        Transfers::split(RAM, Width::W8).write(0x5A, &mut |t, v| soc.write(t, v, || at)),
+        Ok(())
+    );
+    assert_eq!(
+        Transfers::split(RAM, Width::W8).read(&mut |t| soc.read(t, || at)),
+        Ok(0x5A)
+    );
 }
 
 /// Invariants `description-sorted` and `even-ends` of the test chip: the flash below the RAM, each window's ends and
@@ -154,7 +167,7 @@ fn the_test_chip_s_flash_and_ram_answer_the_path() {
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
     let core = core(&[BKPT], true);
-    let chip = core.soc().state();
+    let chip = core.bus().state();
     let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
     for target in CHIP {
         assert_eq!((target.base % 4, target.size % 4), (0, 0));

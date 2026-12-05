@@ -1,8 +1,9 @@
 //! Branches beside feature 1's B, BL, BX, and IT: BLX (register), CBZ and CBNZ, TBB and TBH; and the hints and
 //! others: NOP, BKPT, UDF. Without the Security Extension the PE is never Secure, so BLXNS is UNDEFINED.
 
+use sim::Align;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
-use sim::memory::{Align, Width};
+use sim::memory::Width;
 
 use super::helpers::LR;
 use crate::facts::{self, Access, Facts, PcRelative, Transfer};

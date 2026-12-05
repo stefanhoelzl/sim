@@ -2,7 +2,7 @@
 //! executable memory, so the fetch is a bus fault of the fetch, which raises IBUSERR [DDI0553 rB.z §D1.2.7 p.1469].
 
 use sim::RunEnd;
-use sim::memory::{AccessKind, Fault, FaultKind};
+use sim::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{Armv8m, Exception};
 
 use crate::{RAM, core, run};

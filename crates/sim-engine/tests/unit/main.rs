@@ -29,6 +29,7 @@ mod forms;
 mod helper;
 mod instants;
 mod maps;
+mod marks;
 mod one_code;
 mod stops;
 mod wide;
@@ -38,14 +39,14 @@ use core::num::NonZeroUsize;
 use core::ops::Range;
 use std::os::unix::fs::FileExt;
 
-use sim::memory::{
-    AccessKind, Chip, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Ram, Soc, Target,
-};
+use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{AccessKind, Fault, FaultKind};
+use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::{
     Stats, blocks, cache_range, code_range, code_stack, flush, require_bmi2, stats, with_arena,
 };
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Resolution, Resolutions,
@@ -163,13 +164,13 @@ const SIZES: [Sizes; 6] = [
 
 /// The test chip of `code`, `ram`, and `extra`: the flash at [`CODE`], the RAM at [`RAM`], and the third RAM at
 /// [`EXTRA`].
-fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Soc<Memories> {
+fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Bus<Memories> {
     let memories = Memories {
         code: Flash::new(code),
         ram: Ram::new(ram),
         extra: Ram::new(extra),
     };
-    Soc::new(memories)
+    Bus::new(memories)
 }
 
 /// Invariants `description-sorted` and `even-ends` of the test chip: its windows in order, each window's ends even,
@@ -207,7 +208,7 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
 
 /// The word at `addr` of the RAM or the third RAM at `extra`, read from the memory's bytes: no access, no time.
-fn word(soc: &Soc<Memories>, extra: u32, addr: u32) -> u32 {
+fn word(soc: &Bus<Memories>, extra: u32, addr: u32) -> u32 {
     let memories = soc.state();
     let (base, bytes) = if addr >= extra {
         (extra, memories.extra.bytes())
@@ -219,7 +220,7 @@ fn word(soc: &Soc<Memories>, extra: u32, addr: u32) -> u32 {
 }
 
 /// The code region with `code` at its start, and the RAM of `ram_size` bytes with `data` at its start.
-fn memory(code: &[u16], ram_size: u32, data: &[(u32, u32)]) -> Soc<Memories> {
+fn memory(code: &[u16], ram_size: u32, data: &[(u32, u32)]) -> Bus<Memories> {
     let mut bytes = vec![0; CODE_SIZE as usize];
     assert!(
         2 * code.len() <= bytes.len(),
@@ -242,7 +243,7 @@ fn clock() -> Clock {
 }
 
 /// A core at the start of `code`, in Thumb state, with the registers `regs` set.
-fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
+fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + RAM_SIZE / 2,
@@ -252,19 +253,19 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
         *slot(&mut state) = value;
     }
     state.pc = CODE;
-    Core {
-        isa: isa(48),
+    Core::new(
+        isa(48),
         state,
-        soc: memory(code, RAM_SIZE, &[]),
-        clock: clock(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        clock(),
+        CycleBudget::new(CycleAt::ZERO),
+        memory(code, RAM_SIZE, &[]),
+    )
 }
 
 /// Runs `core` on `translator` until the cycle `deadline`.
 fn run<C: Chip>(
     translator: &mut Translator<Armv8m, C>,
-    core: &mut Core<Armv8m, Soc<C>>,
+    core: &mut Core<Armv8m, Bus<C>>,
     deadline: u64,
 ) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
@@ -381,7 +382,7 @@ fn a_fault_mid_ldm_leaves_every_register_and_the_base() {
         (access!(r[3]), 0x33),
     ];
     let mut core = core(&[0x2407, 0xC80E], &regs);
-    core.soc = memory(
+    *core.bus_mut() = memory(
         &[0x2407, 0xC80E],
         RAM_SIZE,
         &[(base, 0xAAAA_AAAA), (base + 4, 0xBBBB_BBBB)],
@@ -525,11 +526,11 @@ fn a_32_bit_load_or_store_multiple_of_one_register_transfers_it_on_the_m33() {
     let program = [0xE890, 0x0002, 0xE900, 0x0004, B_SELF];
     let base = RAM + 0x100;
     let mut core = core(&program, &[(access!(r[0]), base), (access!(r[2]), 0x2222)]);
-    core.soc = memory(&program, RAM_SIZE, &[(base, 0x1111)]);
+    *core.bus_mut() = memory(&program, RAM_SIZE, &[(base, 0x1111)]);
     let mut translator = Translator::new().unwrap();
     assert_eq!(run(&mut translator, &mut core, 18), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.r[1]), (CODE + 8, 0x1111));
-    assert_eq!(word(&core.soc, u32::MAX, base - 4), 0x2222);
+    assert_eq!(word(core.bus(), u32::MAX, base - 4), 0x2222);
     assert_eq!(core.budget.now(), CycleAt::new(137));
 }
 
@@ -556,10 +557,10 @@ fn an_instruction_misplaced_in_an_it_block_raises_whatever_the_condition_where_a
 
 /// `LDR.W pc, [r0]` (T3, §C2.4.78), r0 2 past a word of the RAM that holds `CODE + 9`: the address of `MOVS r1, #7`
 /// with bit 0 set; `MOVS r1, #7; B .` there.
-fn unaligned_pc_load(resolutions: Resolutions) -> Core<Armv8m, Soc<Memories>> {
+fn unaligned_pc_load(resolutions: Resolutions) -> Core<Armv8m, Bus<Memories>> {
     let program = [0xF8D0, 0xF000, B_SELF, B_SELF, 0x2107, B_SELF];
     let mut core = core(&program, &[(access!(r[0]), RAM + 2)]);
-    core.soc = memory(&program, RAM_SIZE, &[(RAM + 2, CODE + 9)]);
+    *core.bus_mut() = memory(&program, RAM_SIZE, &[(RAM + 2, CODE + 9)]);
     core.isa = isa_resolving(48, resolutions);
     core
 }
@@ -847,7 +848,7 @@ fn used_by(translator: &Translator<Armv8m, Memories>) -> usize {
 /// `core`.
 fn used_by_a_run(
     translator: &mut Translator<Armv8m, Memories>,
-    core: &mut Core<Armv8m, Soc<Memories>>,
+    core: &mut Core<Armv8m, Bus<Memories>>,
 ) -> usize {
     assert_eq!(run(translator, core, 1_000), RunEnd::BudgetSpent);
     // Nine iterations of 121 cycles, as in the first test.

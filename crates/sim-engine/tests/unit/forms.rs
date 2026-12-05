@@ -1,20 +1,23 @@
-//! Every form of an access (specs/planned/memory-access/slow-path.md, "Tests that decide done"), its width, its direction,
-//! and its alignment, by guest code on recording targets: the pieces a target sees and their instant, the value, and the
-//! fault, aligned and at each misalignment, in Normal memory, in Device memory, and from Normal into Device memory; the
-//! faults of the route and of a target; and a store that changes translated code.
+//! Every form of an access (specs/planned/memory-access/slow-path.md, "Tests that decide done"), its width, its
+//! direction, and its alignment, by guest code on recording targets: the transfers a target sees and their instant, the
+//! value, and the fault, aligned and at each misalignment, in Normal memory, in Device memory, and from Normal into
+//! Device memory; the faults of the route and of a target; and a store that changes translated code.
 //!
-//! The pieces and the faults follow DDI0553 rB.z: an aligned access is one; an unaligned one to Device memory, and one
-//! that must be aligned, is UNALIGNED [§E2.1.419 p.2088 lines 40-47]; another is made in ascending address order, what
-//! comes before a fault done [§E2.1.302 p.2046 lines 20-24, 39-43] [§B7.6 p.228 RWCVX]. Device memory is address bits
-//! 31:29 0b010 [§E2.1.101 p.1960-1961]. The instants are worked out by hand from the test's costs (main.rs, `cost`) at
-//! 160 MHz, 6 250 ps a cycle.
+//! The transfers and the faults follow DDI0553 rB.z: an aligned access is one; an unaligned one to Device memory, and
+//! one that must be aligned, is UNALIGNED [§E2.1.419 p.2088 lines 40-47]; another is made in ascending address order,
+//! what comes before a fault done [§E2.1.302 p.2046 lines 20-24, 39-43] [§B7.6 p.228 RWCVX]. Device memory is address
+//! bits 31:29 0b010 [§E2.1.101 p.1960-1961]. The instants are worked out by hand from the test's costs (main.rs,
+//! `cost`) at 160 MHz, 6 250 ps a cycle.
 
 use sim::memory::{
-    Access, AccessKind, BusFault, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Ram,
-    ReadResponse, Soc, Target, Width, WriteResponse,
+    Access, Bus, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Target, Width,
+    WriteResponse,
 };
 use sim::time::{CycleAt, Instant};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{AccessKind, Fault, FaultKind};
+use sim::{CycleBudget, RunEnd};
+use sim_engine::__private::stats;
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 
@@ -220,21 +223,21 @@ fn bytes(code: &[u16], size: u32) -> Vec<u8> {
     bytes
 }
 
-/// A core in Thumb state at `pc` of `soc`, r1 `value` and r2 `addr`.
-fn core<C: sim::memory::Chip>(soc: Soc<C>, pc: u32, value: u32, addr: u32) -> Core<Armv8m, Soc<C>> {
+/// A core in Thumb state at `pc` of `bus`, r1 `value` and r2 `addr`.
+fn core<C: sim::memory::Chip>(bus: Bus<C>, pc: u32, value: u32, addr: u32) -> Core<Armv8m, Bus<C>> {
     let mut state = Armv8mState {
         t: 1,
         pc,
         ..Armv8mState::default()
     };
     (state.r[1], state.r[2]) = (value, addr);
-    Core {
-        isa: isa(48),
+    Core::new(
+        isa(48),
         state,
-        soc,
-        clock: clock(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        clock(),
+        CycleBudget::new(CycleAt::ZERO),
+        bus,
+    )
 }
 
 /// The halfwords of `form`'s instruction.
@@ -251,8 +254,8 @@ fn program(form: Form) -> Vec<u16> {
         .collect()
 }
 
-/// The naturally aligned pieces of the access of `width` at `addr`, in ascending order: one of an aligned access, else
-/// its bytes and halfwords.
+/// The naturally aligned transfers of the access of `width` at `addr`, in ascending order: one of an aligned access,
+/// else its bytes and halfwords.
 fn split(addr: u32, width: Width) -> Vec<(u32, Width)> {
     match (width, addr % 4) {
         (Width::W8, _) | (Width::W16, 0 | 2) | (Width::W32, 0) => vec![(addr, width)],
@@ -266,14 +269,14 @@ fn split(addr: u32, width: Width) -> Vec<(u32, Width)> {
     }
 }
 
-/// Whether one recorder holds the piece of `width` at `addr`.
+/// Whether one recorder holds the transfer of `width` at `addr`.
 fn held(addr: u32, width: Width) -> bool {
     BASES
         .iter()
         .any(|&base| base <= addr && addr + width.bytes() <= base + WINDOW)
 }
 
-/// What the access of `form` at `addr` gives: the pieces the recorders see, and the fault that ends it, if any.
+/// What the access of `form` at `addr` gives: the transfers the recorders see, and the fault that ends it, if any.
 /// `faults_at` is the address at which a recorder answers a bus fault.
 fn expected(
     form: Form,
@@ -303,8 +306,8 @@ fn expected(
 /// r1 before the access, and what a store writes of it.
 const VALUE: u32 = 0xA1B2_C3D4;
 
-/// The run of `form` at `addr`, with a recorder that faults at `faults_at`: the pieces at cycle 1's edge, each with its
-/// bytes of the value, the value loaded, zero-extended, or the fault at the access's address.
+/// The run of `form` at `addr`, with a recorder that faults at `faults_at`: the transfers at cycle 1's edge, each with
+/// its bytes of the value, the value loaded, zero-extended, or the fault at the access's address.
 fn check_access(
     translator: &mut Translator<Armv8m, Chip>,
     form: Form,
@@ -317,11 +320,11 @@ fn check_access(
         seen: Vec::new(),
         faults_at,
     };
-    let mut core = core(Soc::new(chip), CODE, VALUE, addr);
+    let mut core = core(Bus::new(chip), CODE, VALUE, addr);
     let end = run(translator, &mut core, 200);
-    let (pieces, fault) = expected(form, addr, faults_at);
+    let (transfers, fault) = expected(form, addr, faults_at);
     let write = form.access == AccessKind::Write;
-    let seen: Vec<Seen> = pieces
+    let seen: Vec<Seen> = transfers
         .iter()
         .map(|&(at, width)| {
             let bits = VALUE >> (8 * (at - addr)) & u32::MAX >> (32 - 8 * width.bytes());
@@ -329,7 +332,7 @@ fn check_access(
             (at, width, instant, write.then_some(bits))
         })
         .collect();
-    assert_eq!(core.soc.state().seen, seen, "{label}");
+    assert_eq!(core.bus().state().seen, seen, "{label}");
     let expected_end = fault.map_or(RunEnd::BudgetSpent, |kind| RunEnd::Fault {
         pc: CODE + 2,
         fault: Fault {
@@ -369,7 +372,8 @@ fn check_into_device(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     }
 }
 
-/// At every address around the end of a window that no other follows: the route's bus fault, the pieces before it done.
+/// At every address around the end of a window that no other follows: the route's bus fault, the transfers before it
+/// done.
 fn check_route_fault(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     for base in [NORMAL, DEVICE] {
         for addr in base + WINDOW - 4..=base + WINDOW {
@@ -378,7 +382,7 @@ fn check_route_fault(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     }
 }
 
-/// A target's bus fault at the first piece, and at the last, the pieces before it done.
+/// A target's bus fault at the first transfer, and at the last, the transfers before it done.
 fn check_target_fault(translator: &mut Translator<Armv8m, Chip>, form: Form) {
     for offset in 0..4 {
         let addr = NORMAL + 0x10 + offset;
@@ -402,15 +406,17 @@ fn check_code_change(form: Form) {
     for offset in (9 - size..=8).filter(|offset| !form.natural || offset % size == 0) {
         let at = offset as usize;
         let value = u32::from_le_bytes(changed[at..at + 4].try_into().unwrap());
-        let soc = Soc::<CodeInRam>::new(Ram::new(bytes(&program, WINDOW)));
-        let mut core = core(soc, RAM, value, RAM + offset);
-        let key = core.soc.code();
+        let bus = Bus::<CodeInRam>::new(Ram::new(bytes(&program, WINDOW)));
+        let mut core = core(bus, RAM, value, RAM + offset);
+        // A run with no time takes the core's key, so that a flush of the next run is a change of code.
+        assert_eq!(run(&mut translator, &mut core, 0), RunEnd::BudgetSpent);
+        let flushes = stats(&translator).flushes;
         let end = run(&mut translator, &mut core, 1000);
         let label = format!("{form:?} at {offset}");
         assert_eq!(end, RunEnd::Breakpoint { pc: RAM + 10 }, "{label}");
         assert_eq!(core.state.r[0], 2, "{label}");
-        assert_ne!(core.soc.code(), key, "{label}");
-        let ram = Some(core.soc.state().bytes());
+        assert!(stats(&translator).flushes > flushes, "{label}");
+        let ram = Some(core.bus().state().bytes());
         assert_eq!(ram, Some(&changed[..]), "{label}");
     }
 }
@@ -422,7 +428,7 @@ fn check(check: Check, form: Form) {
     check(&mut Translator::new().unwrap(), form);
 }
 
-mod pieces {
+mod transfers {
     use super::check;
 
     sim_test_support::test_each!(check; [

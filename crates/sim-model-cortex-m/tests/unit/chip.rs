@@ -7,7 +7,7 @@ use crate::{BKPT, core};
 fn a_core_s_debug_shows_its_parts() {
     let shown = format!("{:?}", core(&[BKPT]));
     assert!(shown.starts_with("CortexM { core: Core {"), "{shown}");
-    for part in ["soc: Soc {", "translator: Translator {", "stop: "] {
+    for part in ["bus: Bus {", "translator: Translator {", "stop: "] {
         assert!(shown.contains(part), "{part}");
     }
 }

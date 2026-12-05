@@ -1,7 +1,8 @@
 # Feature 10: the chip as a type
 
-Status: built, on memory-access; agreed by the human (2026-12-04; [Decisions](#decisions)); its design read's findings
-are in ([Changes after the design read](#changes-after-the-design-read)); measured on feature 9's tip
+Status: built, on memory-access, its `Soc` and `Written` reshaped by feature 12 ([bus.md](bus.md)); agreed by the human
+(2026-12-04; [Decisions](#decisions)); its design read's findings are in
+([Changes after the design read](#changes-after-the-design-read)); measured on feature 9's tip
 ([Speed](#speed), "Measured"). Milestone: [memory-access](README.md). It builds on feature 8's helper
 ([slow-path.md](slow-path.md)) and feature 9's instant ([instant.md](instant.md)), and replaces a decision of feature 3
 ([models.md](models.md#decisions), "No SoC type parameter"). The code it cites is 643969e59.
@@ -109,9 +110,10 @@ description needs no wrapper, and no impl on a foreign type.
 - **`route-index`** stays: the index names a target of `C::TARGETS`, from which `Routes` is built; with no list of its
   own in `Soc`, only `Slot` can carry a wrong one. **`description-sorted`** and **`even-ends`** stay with their tests;
   a `const` check becomes possible and isn't built (it needs the human's approval).
-- **`space-is-the-chip`**, new: `Context.space` points to a `Soc<C>` of the helpers' `C`. No type carries it: the
-  pointer crosses generated code. Exit: memory unsafety. Sites: the helpers' SAFETY comments, and a comment `//
-  invariant-not-enforced: space-is-the-chip …` at `Translator::new` and `::run`, `with_tables`, and `execute`. Tests:
+- **`space-is-the-chip`**, new (reshaped by feature 12 as `space-is-the-core`,
+  [bus.md](bus.md#invariants-not-enforced-by-types)): `Context.space` points to a `Soc<C>` of the helpers' `C`. No type
+  carries it: the pointer crosses generated code. Exit: memory unsafety. Sites: the helpers' SAFETY comments, and a
+  comment `// invariant-not-enforced: space-is-the-chip …` at `Translator::new` and `::run`, `with_tables`, and `execute`. Tests:
   two chips of different layouts run interleaved by their own translators, under memcheck, each judged by the values its
   loads give and its state struct holds; the compile test of a core of another chip.
 

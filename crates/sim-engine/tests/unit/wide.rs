@@ -1,16 +1,17 @@
 //! The engine's access on `Wide` (specs/planned/memory-access/chip-type.md, "Coverage"): guest code reaches each of the
-//! ten targets with a load and a store of any alignment, `LDR` and `STR`, of one piece and split; a bus fault, a store
-//! that changes translated code, of one piece and split, and a split that faults; and two chips of different layouts
-//! run in turns on translators of their own. Each instant is worked out from the test's costs (main.rs, `cost`): the
-//! `LDR` at cycle 0, the `STR` at cycle 3, 6 250 ps a cycle at 160 MHz.
+//! ten targets with a load and a store of any alignment, `LDR` and `STR`, of one transfer and split; a bus fault, a
+//! store that changes translated code, of one transfer and split, and a split that faults; the core's write over a mark
+//! in each target and one its target refuses; and two chips of different layouts run in turns on translators of their
+//! own. Each instant is worked out from the test's costs (main.rs, `cost`): the `LDR` at cycle 0, the `STR` at cycle 3,
+//! 6 250 ps a cycle at 160 MHz.
 
-use sim::memory::{
-    Access, AccessKind, Chip, ExecutableMemory, Fault, FaultKind, MemoryMapped, Ram, Soc, Target,
-    Width,
-};
+use sim::Transfers;
+use sim::memory::{Access, Bus, Chip, ExecutableMemory, MemoryMapped, Ram, Target, Width};
 use sim::time::{CycleAt, Instant};
-use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::__private::stats;
+use sim::{AccessKind, Fault, FaultKind};
+use sim::{CycleBudget, RunEnd};
+use sim_engine::__private::{marked, stats, write};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_test_support::wide::{WINDOWS, byte};
@@ -37,7 +38,7 @@ fn value(index: usize, offset: u32, width: Width) -> u32 {
 }
 
 /// A core at 0 of the chip `Wide` whose target 0 holds [`PROGRAM`], r0 and r2 at `load` and `store`.
-fn core(load: u32, store: u32) -> Core<Armv8m, Soc<Wide>> {
+fn core(load: u32, store: u32) -> Core<Armv8m, Bus<Wide>> {
     let mut wide = Wide::new();
     let code = PROGRAM.iter().flat_map(|h| h.to_le_bytes());
     for (at, byte) in wide.rams[0].bytes_mut().iter_mut().zip(code) {
@@ -48,30 +49,30 @@ fn core(load: u32, store: u32) -> Core<Armv8m, Soc<Wide>> {
         ..Armv8mState::default()
     };
     (state.r[0], state.r[2]) = (load, store);
-    Core {
-        isa: isa(48),
+    Core::new(
+        isa(48),
         state,
-        soc: Soc::new(wide),
-        clock: clock(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        clock(),
+        CycleBudget::new(CycleAt::ZERO),
+        Bus::new(wide),
+    )
 }
 
 /// The state of `core`'s chip.
-fn wide(core: &Core<Armv8m, Soc<Wide>>) -> &Wide {
-    core.soc.state()
+fn wide(core: &Core<Armv8m, Bus<Wide>>) -> &Wide {
+    core.bus().state()
 }
 
 /// The word at `offset` of target `index`'s RAM.
-fn word(core: &Core<Armv8m, Soc<Wide>>, index: usize, offset: usize) -> u32 {
+fn word(core: &Core<Armv8m, Bus<Wide>>, index: usize, offset: usize) -> u32 {
     let bytes = wide(core).rams[index].bytes();
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
 /// Each target, from guest code: the `LDR` reads its word at its offset, the `STR` writes it 0x20 bytes on, each one
-/// piece at its instant.
+/// transfer at its instant.
 #[test]
-fn a_load_and_a_store_of_one_piece_reach_each_target() {
+fn a_load_and_a_store_of_one_transfer_reach_each_target() {
     let mut translator = Translator::new().unwrap();
     for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
         let mut core = core(base + 0x20, base + 0x40);
@@ -90,10 +91,10 @@ fn a_load_and_a_store_of_one_piece_reach_each_target() {
     }
 }
 
-/// An unaligned word, loaded and stored in each target: a byte, a halfword, and a byte, each piece at the
+/// An unaligned word, loaded and stored in each target: a byte, a halfword, and a byte, each transfer at the
 /// instruction's instant.
 #[test]
-fn an_unaligned_load_and_store_take_their_pieces_in_each_target() {
+fn an_unaligned_load_and_store_take_their_transfers_in_each_target() {
     let mut translator = Translator::new().unwrap();
     for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
         let mut core = core(base + 0x21, base + 0x43);
@@ -102,14 +103,14 @@ fn an_unaligned_load_and_store_take_their_pieces_in_each_target() {
         let loaded = value(index, 0x21, Width::W32);
         let stored = (word(&core, index, 0x40) >> 24) | (word(&core, index, 0x44) << 8);
         assert_eq!((core.state.r[1], stored), (loaded, loaded));
-        let piece = |offset, width, at, value| (index, Access::new(offset, width, at), value);
+        let transfer = |offset, width, at, value| (index, Access::new(offset, width, at), value);
         let seen = [
-            piece(0x21, Width::W8, LOAD_AT, None),
-            piece(0x22, Width::W16, LOAD_AT, None),
-            piece(0x24, Width::W8, LOAD_AT, None),
-            piece(0x43, Width::W8, STORE_AT, Some(loaded & 0xFF)),
-            piece(0x44, Width::W16, STORE_AT, Some(loaded >> 8 & 0xFFFF)),
-            piece(0x46, Width::W8, STORE_AT, Some(loaded >> 24)),
+            transfer(0x21, Width::W8, LOAD_AT, None),
+            transfer(0x22, Width::W16, LOAD_AT, None),
+            transfer(0x24, Width::W8, LOAD_AT, None),
+            transfer(0x43, Width::W8, STORE_AT, Some(loaded & 0xFF)),
+            transfer(0x44, Width::W16, STORE_AT, Some(loaded >> 8 & 0xFFFF)),
+            transfer(0x46, Width::W8, STORE_AT, Some(loaded >> 24)),
         ];
         assert_eq!(wide(&core).seen, seen, "{index}");
     }
@@ -141,10 +142,10 @@ fn a_load_and_a_store_past_the_windows_fault_on_the_bus() {
     assert_eq!(wide(&store).seen.len(), 1);
 }
 
-/// An unaligned load whose second piece lies past target 9's window faults at its address after its first piece; a
-/// store there writes its first piece and faults.
+/// An unaligned load whose second transfer lies past target 9's window faults at its address after its first transfer;
+/// a store there writes its first transfer and faults.
 #[test]
-fn a_split_access_past_a_window_faults_after_its_first_piece() {
+fn a_split_access_past_a_window_faults_after_its_first_transfer() {
     let (base, size) = WINDOWS[9];
     let last = base + size - 2;
     let mut translator = Translator::new().unwrap();
@@ -177,17 +178,17 @@ fn a_split_access_past_a_window_faults_after_its_first_piece() {
 }
 
 /// The core of [`core`] whose `LDR` loads `code` from target 0 at 0x20.
-fn changing(store: u32, code: u32) -> Core<Armv8m, Soc<Wide>> {
+fn changing(store: u32, code: u32) -> Core<Armv8m, Bus<Wide>> {
     let mut changing = core(0x20, store);
-    let ram = &mut changing.soc.state_mut().rams[0];
+    let ram = &mut changing.bus_mut().state_mut().rams[0];
     ram.bytes_mut()[0x20..0x24].copy_from_slice(&code.to_le_bytes());
     changing
 }
 
-/// A store of one piece over the `BKPT`, which the translator fetched, writes `MOVS r3, #1` (T1, §C2.4.119) and a
+/// A store of one transfer over the `BKPT`, which the translator fetched, writes `MOVS r3, #1` (T1, §C2.4.119) and a
 /// `BKPT` in its place: the run goes on with the new code at the next instruction, after a flush.
 #[test]
-fn a_store_of_one_piece_over_the_code_changes_it_at_the_next_instruction() {
+fn a_store_of_one_transfer_over_the_code_changes_it_at_the_next_instruction() {
     let mut translator = Translator::new().unwrap();
     let mut core = changing(4, 0xBE00_2301);
     let end = run(&mut translator, &mut core, 1000);
@@ -237,21 +238,21 @@ fn a_translator_s_debug_shows_its_engine() {
 /// cycles a loop, which adds 1 to the word at r0.
 const COUNT: [u16; 4] = [0x6801, 0x3101, 0x6001, 0xE7FB];
 
-/// A core of `soc` at `pc` running [`COUNT`] on the word at `counter`.
-fn counting<C: Chip>(soc: Soc<C>, pc: u32, counter: u32) -> Core<Armv8m, Soc<C>> {
+/// A core of `bus` at `pc` running [`COUNT`] on the word at `counter`.
+fn counting<C: Chip>(bus: Bus<C>, pc: u32, counter: u32) -> Core<Armv8m, Bus<C>> {
     let mut state = Armv8mState {
         t: 1,
         pc,
         ..Armv8mState::default()
     };
     state.r[0] = counter;
-    Core {
-        isa: isa(48),
+    Core::new(
+        isa(48),
         state,
-        soc,
-        clock: clock(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        clock(),
+        CycleBudget::new(CycleAt::ZERO),
+        bus,
+    )
 }
 
 /// `Wide` with [`COUNT`] at 0 and its counter in target 3, and the second chip with it at its base and its counter
@@ -263,11 +264,11 @@ fn two_chips_of_other_layouts_run_in_turns_on_translators_of_their_own() {
     let mut state = Wide::new();
     state.rams[0].bytes_mut()[..8].copy_from_slice(&code);
     let counter = WINDOWS[3].0 + 0x80;
-    let mut big = counting(Soc::<Wide>::new(state), 0, counter);
+    let mut big = counting(Bus::<Wide>::new(state), 0, counter);
     let mut bytes = vec![0; 0x100];
     bytes[..8].copy_from_slice(&code);
     let mut small = counting(
-        Soc::<Narrow>::new(Ram::new(bytes)),
+        Bus::<Narrow>::new(Ram::new(bytes)),
         0x2000_0000,
         0x2000_0080,
     );
@@ -284,8 +285,102 @@ fn two_chips_of_other_layouts_run_in_turns_on_translators_of_their_own() {
         (word(&big, 3, 0x80), big.state.r[1]),
         (start + 10, start + 10)
     );
-    let ram = small.soc.state();
+    let ram = small.bus().state();
     let count = u32::from_le_bytes(ram.bytes()[0x80..0x84].try_into().unwrap());
     assert_eq!((count, small.state.r[1]), (10, 10));
     assert_eq!(wide(&big).seen.len(), 20);
+}
+
+/// `BKPT #0` (§C2.4.25), little-endian.
+const BKPT: [u8; 2] = [0x00, 0xBE];
+
+/// The probe: a BKPT in target 0 at 0xF0, never written, which a test runs to read the key.
+const PROBE: u32 = 0xF0;
+
+/// A core on `wide` with the probe's BKPT, and the BKPT at each offset of `marks` in target `index`.
+fn marking(mut wide: Wide, index: usize, marks: &[u32]) -> Core<Armv8m, Bus<Wide>> {
+    wide.rams[0].bytes_mut()[PROBE as usize..][..2].copy_from_slice(&BKPT);
+    for &offset in marks {
+        wide.rams[index].bytes_mut()[offset as usize..][..2].copy_from_slice(&BKPT);
+    }
+    let state = Armv8mState {
+        t: 1,
+        ..Armv8mState::default()
+    };
+    Core::new(
+        isa(48),
+        state,
+        clock(),
+        CycleBudget::new(CycleAt::ZERO),
+        Bus::new(wide),
+    )
+}
+
+/// Runs the BKPT at `pc`, which marks its halfword.
+fn translate(
+    translator: &mut Translator<Armv8m, Wide>,
+    core: &mut Core<Armv8m, Bus<Wide>>,
+    pc: u32,
+) {
+    core.state.pc = pc;
+    let deadline = core.budget.now().get() + 100;
+    assert_eq!(run(translator, core, deadline), RunEnd::Breakpoint { pc });
+}
+
+/// Writes `value` of `width` at `addr` through the core's write, each transfer, and gives whether the code changed:
+/// whether the probe's run flushes `translator`. The write's fault, if any.
+fn written(
+    translator: &mut Translator<Armv8m, Wide>,
+    core: &mut Core<Armv8m, Bus<Wide>>,
+    (addr, width, value): (u32, Width, u32),
+) -> (Result<(), Fault>, bool) {
+    let done = Transfers::split(addr, width).write(value, |t, v| write(core, t, v));
+    let flushes = stats(translator).flushes;
+    translate(translator, core, PROBE);
+    (done, stats(translator).flushes != flushes)
+}
+
+/// Over a halfword a block fetched, in each target, by each way the route takes there: a write that leaves its bytes as
+/// they are keeps the code, as one beside it does; one that changes them changes it and clears the mark (moved from
+/// sim's tests/unit/wide.rs, the core's write in place of the chip's).
+#[test]
+fn a_write_that_changes_a_marked_halfword_changes_the_code_in_each_target() {
+    for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = marking(Wide::new(), index, &[0x10]);
+        let addr = base + 0x10;
+        translate(&mut translator, &mut core, addr);
+        let halfword = 0xBE00;
+        for (write, changed) in [
+            ((addr, Width::W16, halfword), false),
+            ((addr + 1, Width::W8, halfword >> 8), false),
+            ((addr + 2, Width::W16, !halfword), false),
+            ((addr + 1, Width::W8, !halfword >> 8), true),
+        ] {
+            let ran = written(&mut translator, &mut core, write);
+            assert_eq!(ran, (Ok(()), changed), "{index} {write:x?}");
+        }
+        assert!(!marked(&core, addr), "{index}");
+        assert_eq!(wide(&core).rams[index].bytes()[0x11], 0x41, "{index}");
+    }
+}
+
+/// A write over a marked halfword that its target refuses, past the RAM's bytes, is the write's bus fault, and the code
+/// and the mark stay (moved from sim's tests/unit/wide.rs).
+#[test]
+fn a_refused_write_over_a_mark_is_a_bus_fault_and_keeps_the_code() {
+    let mut wide = Wide::new();
+    wide.rams[5] = Ram::new(vec![0; 0x82]);
+    let mut core = marking(wide, 5, &[0x80]);
+    let mut translator = Translator::new().unwrap();
+    let addr = WINDOWS[5].0 + 0x80;
+    translate(&mut translator, &mut core, addr);
+    let bus = Fault {
+        kind: FaultKind::Bus,
+        addr,
+        access: AccessKind::Write,
+    };
+    let ran = written(&mut translator, &mut core, (addr, Width::W32, 1));
+    assert_eq!(ran, (Err(bus), false));
+    assert!(marked(&core, addr));
 }

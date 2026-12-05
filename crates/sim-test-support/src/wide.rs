@@ -56,7 +56,7 @@ pub const fn byte(index: usize, offset: u32) -> u8 {
 ///
 /// ```text
 /// sim_test_support::wide_chip!();
-/// let soc = Soc::<Wide>::new(Wide::new());
+/// let soc = Bus::<Wide>::new(Wide::new());
 /// ```
 ///
 /// [`byte`]: crate::wide::byte

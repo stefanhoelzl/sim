@@ -1,5 +1,5 @@
 //! The simulator's framework core: time, memory and the chip, the translator's side of an ISA ([`Translate`],
-//! [`BlockOut`]), the core and its cycle budget, and the ELF loader. It knows no ISA and no core.
+//! [`BlockOut`], [`Fetch`]), the core's side of an access, its cycle budget, and the ELF loader. It knows no ISA and no core.
 //!
 //! [`desc`] is the language an ISA describes its instructions in, once each: their encodings, the decode tables
 //! computed at compile time, and the translation each instance gives the translator.
@@ -21,7 +21,8 @@ pub use budget::CycleBudget;
 #[doc(hidden)]
 pub use exec::__private;
 pub use exec::{
-    AccessForm, AccessTable, Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel, Core,
-    Direction, ExitReason, FaultExit, HostFlags, HostReg, InvalidExitReason, Layout, MapReg, Raise,
-    RunEnd, SLOW_FAULT, Stage, Translate,
+    AccessForm, AccessKind, AccessTable, Align, Alignment, Assembler, BlockCycles, BlockKey,
+    BlockOut, Boundary, ColdLabel, Direction, ExitReason, Fault, FaultExit, FaultKind, Fetch,
+    HostFlags, HostReg, InvalidExitReason, Layout, MapReg, Raise, RunEnd, SLOW_FAULT, Stage,
+    Transfers, Translate,
 };

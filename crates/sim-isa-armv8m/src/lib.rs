@@ -5,10 +5,10 @@
 //! (specs/planned/handler-tier/translator.md).
 //!
 //! ```
-//! use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Soc, Target};
+//! use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Target};
 //! use sim::time::{Clock, CycleAt, Cycles1, Freq};
-//! use sim::{Core, CycleBudget, RunEnd};
-//! use sim_engine::Translator;
+//! use sim::{CycleBudget, RunEnd};
+//! use sim_engine::{Core, Translator};
 //! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 //!
 //! let priority_bits = PriorityBits::Four;
@@ -27,10 +27,10 @@
 //!         write: |flash, access, value| flash.write(access, value),
 //!     }];
 //! }
-//! let soc = Soc::<OneFlash>::new(Flash::new(code));
+//! let bus = Bus::<OneFlash>::new(Flash::new(code));
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
-//! let mut core = Core { isa, state, soc, clock, budget: CycleBudget::new(CycleAt::new(2)) };
+//! let mut core = Core::new(isa, state, clock, CycleBudget::new(CycleAt::new(2)), bus);
 //! assert_eq!(Translator::new()?.run(&mut core), RunEnd::BudgetSpent);
 //! assert_eq!((core.state.pc, core.state.r[0]), (4, 43));
 //! # Ok::<(), Box<dyn std::error::Error>>(())

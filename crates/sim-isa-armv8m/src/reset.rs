@@ -1,6 +1,7 @@
 //! `TakeReset` [DDI0553 rB.z §E2.1.402 p.2080-2081], and the exception a fault of the chip raises.
 
-use sim::memory::{AccessKind, Code, Fault, FaultKind, Width};
+use sim::memory::{ExecutableMemory, Width};
+use sim::{AccessKind, Fault, FaultKind};
 
 use crate::Armv8m;
 use crate::state::{Armv8mState, Exception, ExecutionState};
@@ -14,7 +15,7 @@ const LOCKUP_PC: u32 = 0xEFFF_FFFE;
 
 impl Armv8m {
     /// `TakeReset()` without the Security Extension: the state after a warm reset, the vector table at `vtor`,
-    /// read from `soc` by its `peek`, which marks nothing.
+    /// read from `memory` by its `peek`, which marks nothing: on a bus, the content at an address.
     ///
     /// R0 to R12, PSP, and the APSR flags are UNKNOWN after reset [DDI0553 rB.z §E2.1.402 p.2081 lines 36-37, 62]
     /// [DDI0553 rB.z §D1.2.4 p.1463]: the simulator's choice is 0. LR is all ones and ITSTATE 0 (lines 13-15); the
@@ -26,7 +27,7 @@ impl Armv8m {
     ///
     /// A vector read that faults leaves the PE locked up, its pc 0xEFFFFFFE (lines 51-53) [DDI0553 rB.z §B3.33 p.146];
     /// `HardFault` becomes active, which no field records until the exception model.
-    pub fn reset(state: &mut Armv8mState, soc: &dyn Code, vtor: u32) {
+    pub fn reset(state: &mut Armv8mState, memory: &dyn ExecutableMemory, vtor: u32) {
         *state = Armv8mState {
             lr: u32::MAX,
             execution_state: ExecutionState::Running.into(),
@@ -35,8 +36,8 @@ impl Armv8m {
             ..Armv8mState::default()
         };
         let table = vtor & TBLOFF;
-        let sp = soc.peek(table, Width::W32);
-        let start = soc.peek(table.wrapping_add(4 * RESET), Width::W32);
+        let sp = memory.peek(table, Width::W32);
+        let start = memory.peek(table.wrapping_add(4 * RESET), Width::W32);
         if let (Ok(sp), Ok(start)) = (sp, start) {
             state.sp = sp & !3;
             state.t = start & 1;

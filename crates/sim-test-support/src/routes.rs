@@ -84,9 +84,8 @@ macro_rules! test_routes {
         $(
             #[test]
             fn $name() {
-                use ::sim::memory::{
-                    AccessKind, Chip, Fault, FaultKind, Pieces, ReadResponse, Soc, Target, Width, WriteResponse,
-                };
+                use ::sim::memory::{Chip, ReadResponse, Bus, Target, Width, WriteResponse};
+                use ::sim::{AccessKind, Fault, FaultKind, Transfers};
 
                 /// The offset and the bytes of each access the targets saw.
                 type Seen = Vec<(u32, u32)>;
@@ -126,7 +125,7 @@ macro_rules! test_routes {
                     type State = Seen;
                     const TARGETS: &'static [Target<Seen>] = RECORDING;
                 }
-                let mut soc = Soc::<Recording>::new(Seen::new());
+                let mut soc = Bus::<Recording>::new(Seen::new());
                 let at = ::sim::time::Instant::from_ps(0);
                 for (addr, bytes) in $crate::routes::accesses(&WINDOWS) {
                     let width = match bytes {
@@ -136,9 +135,9 @@ macro_rules! test_routes {
                     };
                     let route = $crate::routes::expected(&WINDOWS, addr, bytes);
                     let fault = |access| Fault { kind: FaultKind::Bus, addr, access };
-                    let pieces = Pieces::split(addr, width);
-                    let read = soc.read(pieces, at);
-                    let write = soc.write(pieces, 0, at);
+                    let transfers = Transfers::split(addr, width);
+                    let read = transfers.read(&mut |t| soc.read(t, || at));
+                    let write = transfers.write(0, &mut |t, v| soc.write(t, v, || at));
                     let reads = route.map(|_| 0).ok_or(fault(AccessKind::Read));
                     let writes = route.map(|_| ()).ok_or(fault(AccessKind::Write));
                     assert_eq!((read, write), (reads, writes), "{addr:#x} {bytes}");

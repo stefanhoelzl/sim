@@ -2,8 +2,8 @@
 //! charge must hold.
 
 use sim::RunEnd;
-use sim::memory::{AccessKind, Fault, FaultKind};
 use sim::time::Cycles1;
+use sim::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, CostClass, Exception, ExecutionState, InvalidStateValue, PriorityBits,
     RefillTooLarge, StatusRegister as R, Syndrome,

@@ -1,7 +1,8 @@
 //! The CPU-only machine's description and the core's clock (specs/planned/memory-access/models.md): the description
 //! sorted, its ends even, and a core clock whose period isn't whole picoseconds refused.
 
-use sim::memory::{Flash, Pieces, Ram, Soc, Width};
+use sim::Transfers;
+use sim::memory::{Bus, Flash, Ram, Width};
 use sim::time::{Freq, Instant, PeriodNotWhole};
 use sim_engine::Translator;
 use sim_model_cortex_m::__private::cpu_only_on;
@@ -44,7 +45,7 @@ fn a_core_clock_whose_period_isn_t_whole_picoseconds_is_refused() {
             vtor: FLASH,
             halting_debug: true,
         };
-        let soc = Soc::<CpuOnly>::new(cpu_only());
+        let soc = Bus::<CpuOnly>::new(cpu_only());
         let core = CortexM::new(config, soc, Translator::new().unwrap());
         assert_eq!(core.err(), Some(PeriodNotWhole(clock)), "{hz}");
     }
@@ -56,26 +57,38 @@ fn a_core_clock_whose_period_isn_t_whole_picoseconds_is_refused() {
 fn the_cpu_only_flash_and_sram_answer_the_path() {
     let mut state = cpu_only();
     state.flash.bytes_mut()[..4].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
-    let mut soc = Soc::<CpuOnly>::new(state);
+    let mut soc = Bus::<CpuOnly>::new(state);
     let at = Instant::from_ps(0);
     let flash_end = FLASH + FLASH_SIZE - 4;
     assert_eq!(
-        soc.read(Pieces::split(FLASH, Width::W32), at),
+        Transfers::split(FLASH, Width::W32).read(&mut |t| soc.read(t, || at)),
         Ok(0x4433_2211)
     );
-    assert_eq!(soc.write(Pieces::split(FLASH, Width::W32), 0, at), Ok(()));
     assert_eq!(
-        soc.write(Pieces::split(flash_end, Width::W32), 7, at),
+        Transfers::split(FLASH, Width::W32).write(0, &mut |t, v| soc.write(t, v, || at)),
         Ok(())
     );
     assert_eq!(
-        soc.read(Pieces::split(FLASH, Width::W32), at),
+        Transfers::split(flash_end, Width::W32).write(7, &mut |t, v| soc.write(t, v, || at)),
+        Ok(())
+    );
+    assert_eq!(
+        Transfers::split(FLASH, Width::W32).read(&mut |t| soc.read(t, || at)),
         Ok(0x4433_2211)
     );
-    assert_eq!(soc.read(Pieces::split(flash_end, Width::W32), at), Ok(0));
+    assert_eq!(
+        Transfers::split(flash_end, Width::W32).read(&mut |t| soc.read(t, || at)),
+        Ok(0)
+    );
     for addr in [SRAM, SRAM + SRAM_SIZE - 4] {
-        assert_eq!(soc.write(Pieces::split(addr, Width::W32), addr, at), Ok(()));
-        assert_eq!(soc.read(Pieces::split(addr, Width::W32), at), Ok(addr));
+        assert_eq!(
+            Transfers::split(addr, Width::W32).write(addr, &mut |t, v| soc.write(t, v, || at)),
+            Ok(())
+        );
+        assert_eq!(
+            Transfers::split(addr, Width::W32).read(&mut |t| soc.read(t, || at)),
+            Ok(addr)
+        );
     }
 }
 

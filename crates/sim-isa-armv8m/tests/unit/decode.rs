@@ -2,7 +2,7 @@
 //! of the state writes against a memory fault, and the exclusive monitor's alignment check and granule.
 
 use sim::RunEnd;
-use sim::memory::{AccessKind, Fault, FaultKind};
+use sim::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{CostClass, Exception};
 
 use crate::{

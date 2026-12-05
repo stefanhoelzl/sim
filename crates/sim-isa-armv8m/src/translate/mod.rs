@@ -71,8 +71,10 @@ use core::mem::offset_of;
 use core::num::NonZeroUsize;
 
 use arrayvec::ArrayVec;
+use sim::Fetch;
 use sim::desc::{Decode, Decoded, Isa as _};
-use sim::memory::{AccessKind, Align, Code, Fault, FaultKind, Parts, Width};
+use sim::memory::Width;
+use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
 use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
@@ -335,7 +337,7 @@ impl Armv8m {
     /// Writes the block that starts at `entry` into `out`, or its first `count` instructions.
     fn write_block(
         &self,
-        soc: &mut dyn Code,
+        code: &mut dyn Fetch,
         entry: BlockKey,
         count: Option<NonZeroUsize>,
         out: &mut BlockOut,
@@ -362,8 +364,8 @@ impl Armv8m {
         }
         let mut items = Items::new();
         let next = match count {
-            None => self.form(soc, entry, &mut items),
-            Some(count) => self.form_first(soc, entry, count.get(), &mut items),
+            None => self.form(code, entry, &mut items),
+            Some(count) => self.form_first(code, entry, count.get(), &mut items),
         }?;
         liveness(&mut items);
         x.begin_block(entry.pc, max(&items, &site));
@@ -383,14 +385,14 @@ impl Armv8m {
 
     /// The instructions from `key` on into `items`: up to and including a pc write or a raise, before a fetch that
     /// faults, at most the cap; the address after the last one.
-    fn form(&self, soc: &mut dyn Code, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
-        self.form_first(soc, key, self.cap, items)
+    fn form(&self, code: &mut dyn Fetch, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
+        self.form_first(code, key, self.cap, items)
     }
 
     /// [`Self::form`] of no more than the first `count` instructions.
     fn form_first(
         &self,
-        soc: &mut dyn Code,
+        code: &mut dyn Fetch,
         key: BlockKey,
         count: usize,
         items: &mut Items,
@@ -398,7 +400,7 @@ impl Armv8m {
         let (mut pc, mut itstate) = (key.pc, ItState::new(key.word.to_le_bytes()[0]));
         let most = self.cap.min(count);
         while items.len() < most {
-            let (hw1, hw2, len) = match fetch(soc, pc) {
+            let (hw1, hw2, len) = match fetch(code, pc) {
                 Ok(halfwords) => halfwords,
                 Err(fault) if items.is_empty() => return Err(fault),
                 Err(_) => break,
@@ -440,11 +442,11 @@ impl Armv8m {
 
 /// The halfwords of the instruction at `pc` and its length in bytes; the second halfword 0 for a 16-bit one. A
 /// halfword at an execute-never address faults before any lookup, whatever target lies there: the permission check
-/// comes before the bus [DDI0553 rB.z §E2.1.48 p.1942 lines 8, 26]. The chip marks each halfword it gives.
-fn fetch(soc: &mut dyn Code, pc: u32) -> Result<(u16, u16, u32), Fault> {
+/// comes before the bus [DDI0553 rB.z §E2.1.48 p.1942 lines 8, 26]. The core's fetch marks each halfword it gives.
+fn fetch(code: &mut dyn Fetch, pc: u32) -> Result<(u16, u16, u32), Fault> {
     let mut halfword = |addr: u32| {
         executable(addr)
-            .and_then(|()| soc.fetch(addr, Width::W16))
+            .and_then(|()| code.fetch(addr, Width::W16))
             .map(|h| u16::from_le_bytes([h.to_le_bytes()[0], h.to_le_bytes()[1]]))
     };
     let hw1 = halfword(pc)?;
@@ -609,29 +611,30 @@ unsafe impl Translate for Armv8m {
         state.pc = pc;
     }
 
-    /// The core's alignment with the default memory map: an aligned access is one piece; an unaligned one under
-    /// `Align::Natural` is refused, and one under `Align::Any` stops at its first piece in Device memory, both as
+    /// The core's alignment with the default memory map: an aligned access is one transfer; an unaligned one under
+    /// `Align::Natural` is refused, and one under `Align::Any` stops at its first transfer in Device memory, both as
     /// UNALIGNED [DDI0553 rB.z §E2.1.419 p.2088 lines 40-47].
     ///
     /// ```
-    /// use sim::Translate;
-    /// use sim::memory::{Align, FaultKind, Parts, Piece, Pieces, Width};
+    /// use sim::memory::{Transfer, Width};
+    /// use sim::{Align, Alignment, FaultKind, Transfers, Translate};
     /// use sim_isa_armv8m::Armv8m;
     ///
-    /// let one = |addr, width| Piece::new(addr, width).map(Parts::One);
-    /// let unaligned = |addr| Parts::Split(Pieces::refused(addr, FaultKind::Unaligned));
-    /// let normal = Parts::Split(Pieces::split(0x2000_0002, Width::W32));
+    /// let aligned = |addr, width| Transfer::new(addr, width).map(Alignment::Aligned);
+    /// let unaligned = Alignment::Refused(FaultKind::Unaligned);
+    /// let transfers = Transfers::split(0x2000_0002, Width::W32);
     /// let half = Armv8m::align(0x2000_0002, Width::W16, Align::Natural);
-    /// assert_eq!(Some(half), one(0x2000_0002, Width::W16));
-    /// assert_eq!(Armv8m::align(0x2000_0002, Width::W32, Align::Natural), unaligned(0x2000_0002));
-    /// assert_eq!(Armv8m::align(0x2000_0002, Width::W32, Align::Any), normal);
+    /// assert_eq!(Some(half), aligned(0x2000_0002, Width::W16));
+    /// assert_eq!(Armv8m::align(0x2000_0002, Width::W32, Align::Natural), unaligned);
+    /// let normal = Armv8m::align(0x2000_0002, Width::W32, Align::Any);
+    /// assert_eq!(normal, Alignment::Split { transfers, then: None });
     /// // Device memory: an aligned access reaches its target, an unaligned one none.
     /// let device = Armv8m::align(0x4000_0000, Width::W32, Align::Any);
-    /// assert_eq!(Some(device), one(0x4000_0000, Width::W32));
-    /// assert_eq!(Armv8m::align(0x4000_0002, Width::W32, Align::Any), unaligned(0x4000_0002));
+    /// assert_eq!(Some(device), aligned(0x4000_0000, Width::W32));
+    /// assert_eq!(Armv8m::align(0x4000_0002, Width::W32, Align::Any), unaligned);
     /// ```
     #[inline]
-    fn align(addr: u32, width: Width, align: Align) -> Parts {
+    fn align(addr: u32, width: Width, align: Align) -> Alignment {
         memory_map::align(addr, width, align)
     }
 
@@ -639,21 +642,21 @@ unsafe impl Translate for Armv8m {
     /// IT block stays inside it. With EPSR.T 0 the block is the INVSTATE of its first instruction.
     fn translate(
         &self,
-        soc: &mut dyn Code,
+        code: &mut dyn Fetch,
         entry: BlockKey,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
-        self.write_block(soc, entry, None, out)
+        self.write_block(code, entry, None, out)
     }
 
     fn translate_first(
         &self,
-        soc: &mut dyn Code,
+        code: &mut dyn Fetch,
         entry: BlockKey,
         count: NonZeroUsize,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
-        self.write_block(soc, entry, Some(count), out)
+        self.write_block(code, entry, Some(count), out)
     }
 
     fn stopped(state: &mut Armv8mState, word: u32, flags: HostFlags) {

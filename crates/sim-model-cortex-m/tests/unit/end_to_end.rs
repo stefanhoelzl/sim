@@ -7,7 +7,7 @@ use object::elf::{EM_ARM, ET_EXEC, PF_R, PT_LOAD, STB_GLOBAL, STT_FUNC, STT_OBJE
 use object::write::StringId;
 use object::write::elf::{FileHeader, ProgramHeader, Sym, Writer};
 use sim::elf::ElfError;
-use sim::memory::Width;
+use sim::memory::{ExecutableMemory, Width};
 use sim::time::{CycleAt, Instant};
 
 use sim_model_cortex_m::testing::{
@@ -178,7 +178,7 @@ fn runs_split_at_every_cycle_end_as_one_run() {
     assert_eq!(split.stop(), whole.stop());
     assert_eq!(split.cycles(), whole.cycles());
     assert_eq!(split.state(), whole.state());
-    assert_eq!(split.soc(), whole.soc());
+    assert_eq!(split.bus(), whole.bus());
 }
 
 /// The image's symbols, a function's with its Thumb bit clear, and the bytes behind one through the chip's models:
@@ -212,7 +212,7 @@ fn the_machine_has_the_u585_s_flash_and_sram() {
     let last = |base: u32, size: u32| (base + size - 4, vec![0xA5; 4]);
     let file = elf(&[last(FLASH, FLASH_SIZE), last(SRAM, SRAM_SIZE)], &[]);
     let (core, _) = machine::<CpuOnly>(&file).unwrap();
-    let space = core.soc();
+    let space = core.bus();
     for addr in [FLASH + FLASH_SIZE - 4, SRAM + SRAM_SIZE - 4] {
         assert_eq!(word(&core, addr), Some(0xA5A5_A5A5));
     }

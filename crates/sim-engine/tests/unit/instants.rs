@@ -6,11 +6,12 @@
 //! each instant is the edge of its cycle (instant.md, "Tests that decide done").
 
 use sim::memory::{
-    Access, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Soc, Target, Width,
+    Access, Bus, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Target, Width,
     WriteResponse,
 };
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{CycleBudget, RunEnd};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 
@@ -106,7 +107,7 @@ fn chip(code: &[u16]) -> Chip {
 }
 
 /// A core at 160 MHz on the chip, at the start of `code`, r2 the recorder's base, with the ISA `isa`.
-fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m, Soc<Chip>> {
+fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m, Bus<Chip>> {
     let mut state = Armv8mState {
         t: 1,
         pc: CODE,
@@ -114,22 +115,22 @@ fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m, Soc<Chip>> {
         ..Armv8mState::default()
     };
     state.r[2] = DEVICE;
-    Core {
+    Core::new(
         isa,
         state,
-        soc: Soc::new(chip(code)),
-        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        CycleBudget::new(CycleAt::ZERO),
+        Bus::new(chip(code)),
+    )
 }
 
-fn core(code: &[u16]) -> Core<Armv8m, Soc<Chip>> {
+fn core(code: &[u16]) -> Core<Armv8m, Bus<Chip>> {
     core_with(code, isa(48))
 }
 
 /// What the recorder saw: each access's offset, width, and instant in ps.
-fn seen(core: &Core<Armv8m, Soc<Chip>>) -> Vec<(u32, Width, u64)> {
-    let chip = core.soc.state();
+fn seen(core: &Core<Armv8m, Bus<Chip>>) -> Vec<(u32, Width, u64)> {
+    let chip = core.bus().state();
     chip.device
         .seen
         .iter()

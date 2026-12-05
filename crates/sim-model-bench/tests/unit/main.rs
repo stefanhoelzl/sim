@@ -9,8 +9,10 @@
 
 mod path;
 
-use sim::memory::{AccessKind, Chip, Fault, FaultKind, Pieces, Soc, Width};
+use sim::Transfers;
+use sim::memory::{Bus, Chip, ExecutableMemory, Width};
 use sim::time::Instant;
+use sim::{AccessKind, Fault, FaultKind};
 use sim_model_bench::BenchMachine;
 use sim_model_cortex_m::testing::{FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 
@@ -51,15 +53,15 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = BenchMachine::TARGETS);
 
 /// The bench machine's chip, its flash's first word `0x4433_2211`.
-fn chip() -> Soc<BenchMachine> {
+fn chip() -> Bus<BenchMachine> {
     let mut state = BenchMachine::reset();
     state.memories_mut().flash.bytes_mut()[..4].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
-    Soc::new(state)
+    Bus::new(state)
 }
 
 /// A word at `addr`.
-fn word(addr: u32) -> Pieces {
-    Pieces::split(addr, Width::W32)
+fn word(addr: u32) -> Transfers {
+    Transfers::split(addr, Width::W32)
 }
 
 /// The instant of the accesses: none of the targets reads it.
@@ -70,12 +72,21 @@ const AT: Instant = Instant::from_ps(0);
 #[test]
 fn the_bench_machine_s_memories_answer_the_path() {
     let mut soc = chip();
-    assert_eq!(soc.write(word(FLASH), 0, AT), Ok(()));
-    assert_eq!(soc.read(word(FLASH), AT), Ok(0x4433_2211));
+    assert_eq!(
+        word(FLASH).write(0, &mut |t, v| soc.write(t, v, || AT)),
+        Ok(())
+    );
+    assert_eq!(
+        word(FLASH).read(&mut |t| soc.read(t, || AT)),
+        Ok(0x4433_2211)
+    );
     assert_eq!(soc.peek(FLASH, Width::W32), Ok(0x4433_2211));
     let last = SRAM + SRAM_SIZE - 4;
-    assert_eq!(soc.write(word(last), 0xCAFE, AT), Ok(()));
-    assert_eq!(soc.read(word(last), AT), Ok(0xCAFE));
+    assert_eq!(
+        word(last).write(0xCAFE, &mut |t, v| soc.write(t, v, || AT)),
+        Ok(())
+    );
+    assert_eq!(word(last).read(&mut |t| soc.read(t, || AT)), Ok(0xCAFE));
     assert_eq!(soc.peek(last, Width::W32), Ok(0xCAFE));
     let sram = soc.state().memories().sram.bytes()[(last - SRAM) as usize];
     assert_eq!(sram, 0xFE);
@@ -86,18 +97,33 @@ fn the_bench_machine_s_memories_answer_the_path() {
 #[test]
 fn the_bench_peripherals_answer_the_path() {
     let mut soc = chip();
-    assert_eq!(soc.read(word(UP), AT), Ok(0));
-    assert_eq!(soc.write(word(DATA), 0x1234_5678, AT), Ok(()));
-    assert_eq!(soc.read(word(DATA), AT), Ok(0x1234_5678));
+    assert_eq!(word(UP).read(&mut |t| soc.read(t, || AT)), Ok(0));
+    assert_eq!(
+        word(DATA).write(0x1234_5678, &mut |t, v| soc.write(t, v, || AT)),
+        Ok(())
+    );
+    assert_eq!(
+        word(DATA).read(&mut |t| soc.read(t, || AT)),
+        Ok(0x1234_5678)
+    );
     let bus = |addr, access| Fault {
         kind: FaultKind::Bus,
         addr,
         access,
     };
-    let half = Pieces::split(UP, Width::W16);
-    assert_eq!(soc.read(half, AT), Err(bus(UP, AccessKind::Read)));
-    assert_eq!(soc.write(half, 0, AT), Err(bus(UP, AccessKind::Write)));
-    assert_eq!(soc.read(word(BENCH), AT), Err(bus(BENCH, AccessKind::Read)));
-    assert_eq!(soc.read(word(UP), AT), Ok(3));
+    let half = Transfers::split(UP, Width::W16);
+    assert_eq!(
+        half.read(&mut |t| soc.read(t, || AT)),
+        Err(bus(UP, AccessKind::Read))
+    );
+    assert_eq!(
+        half.write(0, &mut |t, v| soc.write(t, v, || AT)),
+        Err(bus(UP, AccessKind::Write))
+    );
+    assert_eq!(
+        word(BENCH).read(&mut |t| soc.read(t, || AT)),
+        Err(bus(BENCH, AccessKind::Read))
+    );
+    assert_eq!(word(UP).read(&mut |t| soc.read(t, || AT)), Ok(3));
     assert_ne!(soc, chip());
 }

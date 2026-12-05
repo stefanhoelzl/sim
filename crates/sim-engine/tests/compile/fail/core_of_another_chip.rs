@@ -1,8 +1,9 @@
 // A translator of one chip type doesn't run a core of another, whose chip its code's access would take for its own
-// (specs/planned/memory-access/chip-type.md, invariant `space-is-the-chip`).
-use sim::memory::{Chip, Flash, MemoryMapped, Ram, Soc, Target};
+// (specs/planned/memory-access/chip-type.md, invariant `space-is-the-core`, bus.md).
+use sim::memory::{Chip, Flash, MemoryMapped, Ram, Bus, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
-use sim::{Core, CycleBudget};
+use sim::CycleBudget;
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 
@@ -22,13 +23,13 @@ impl Chip for Data {
 
 fn main() {
     let config = Armv8mConfig { priority_bits: PriorityBits::Four, dsp: true };
-    let mut core = Core {
-        isa: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
-        state: Armv8mState::default(),
-        clock: Clock::new(Freq::from_hz(1).unwrap()).unwrap(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-        soc: Soc::<Data>::new(Ram::new(vec![0; 4])),
-    };
+    let mut core = Core::new(
+        Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
+        Armv8mState::default(),
+        Clock::new(Freq::from_hz(1).unwrap()).unwrap(),
+        CycleBudget::new(CycleAt::ZERO),
+        Bus::<Data>::new(Ram::new(vec![0; 4])),
+    );
     let mut translator = Translator::<Armv8m, Rom>::new().unwrap();
     translator.run(&mut core);
 }

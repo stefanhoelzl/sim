@@ -3,7 +3,8 @@
 //! memory hints as NOPs. The RAM's byte at offset i is `i + 0x80`, so its word at 0x10 is `0x9392_9190`.
 
 use sim::RunEnd;
-use sim::memory::{AccessKind, Fault, FaultKind, Width};
+use sim::memory::Width;
+use sim::{AccessKind, Fault, FaultKind};
 
 use super::{B_SELF, CODE, RAM, core, first_block, read};
 
@@ -40,7 +41,7 @@ fn exclusive(program: &[[u16; 2]], monitor: u32) -> [u64; 6] {
         RunEnd::BudgetSpent,
         "{program:04x?}"
     );
-    let word = |addr| read(&core.soc, addr, Width::W32).unwrap();
+    let word = |addr| read(core.bus(), addr, Width::W32).unwrap();
     [
         core.state.r[0].into(),
         core.state.r[1].into(),
@@ -101,7 +102,7 @@ fn an_unaligned_strex_faults_whatever_the_monitor_holds() {
         assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
         assert_eq!(core.state.r[0], 0xDEAD_BEEF);
         assert_eq!(core.state.exclusive, monitor);
-        let word = read(&core.soc, RAM + 0x10, Width::W32);
+        let word = read(core.bus(), RAM + 0x10, Width::W32);
         assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
     }
 }
@@ -137,7 +138,7 @@ fn an_unaligned_stlex_strexh_or_stlexh_faults_whatever_the_monitor_holds() {
                 (core.state.r[0], core.state.exclusive),
                 (0xDEAD_BEEF, monitor)
             );
-            let word = read(&core.soc, RAM + 0x10, Width::W32);
+            let word = read(core.bus(), RAM + 0x10, Width::W32);
             assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
         }
     }
@@ -197,7 +198,7 @@ fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
         ],
     );
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    let word = read(&core.soc, AT, Width::W32);
+    let word = read(core.bus(), AT, Width::W32);
     assert_eq!((word, core.budget.now().get()), (Ok(STORED), 128));
     for (insn, access) in [(LDRT, AccessKind::Read), (STRT, AccessKind::Write)] {
         let below = RAM - 0x100;

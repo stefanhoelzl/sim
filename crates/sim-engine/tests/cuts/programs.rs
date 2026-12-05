@@ -4,10 +4,11 @@
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{Chip, Pieces, Soc, Width};
-use sim::time::{CycleAt, Cycles1, Instant};
-use sim::{Core, RunEnd};
-use sim_engine::__private::stats;
+use sim::RunEnd;
+use sim::memory::{Bus, Chip, Transfer, Width};
+use sim::time::{CycleAt, Cycles1};
+use sim_engine::__private::{stats, write};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
@@ -71,34 +72,32 @@ pub(crate) fn isa(cap: usize) -> Armv8m {
 }
 
 /// The base and the bytes of each window of a chip that a program may write.
-pub(crate) type Windows<C> = fn(&Soc<C>) -> Vec<(u32, &[u8])>;
+pub(crate) type Windows<C> = fn(&Bus<C>) -> Vec<(u32, &[u8])>;
 
 /// A translator and the core it runs every run on, whose chip keeps the key of its code over them: a clone of a start's
 /// chip would take a fresh key and flush the translator's blocks (specs/planned/memory-access/code-in-ram.md).
 struct Side<C: Chip> {
     translator: Translator<Armv8m, C>,
-    core: Core<Armv8m, Soc<C>>,
+    core: Core<Armv8m, Bus<C>>,
     windows: Windows<C>,
 }
 
 impl<C: Chip> Side<C> {
     /// The side whose core is `start` with the ISA `isa`.
-    fn new(start: &Core<Armv8m, Soc<C>>, isa: Armv8m, windows: Windows<C>) -> Self {
+    fn new(start: &Core<Armv8m, Bus<C>>, isa: Armv8m, windows: Windows<C>) -> Self {
+        let mut core = start.clone();
+        core.isa = isa;
         Self {
             translator: translator(),
-            core: Core {
-                isa,
-                ..start.clone()
-            },
+            core,
             windows,
         }
     }
 
     /// Writes the bytes of the chip's windows that differ from `start`'s, byte by byte, which no mark covers, so that its
     /// key stays; the chip's memory is then `start`'s.
-    fn write_back(&mut self, start: &Soc<C>) {
-        let chip = &mut self.core.soc;
-        let writes: Vec<(u32, u8)> = (self.windows)(chip)
+    fn write_back(&mut self, start: &Bus<C>) {
+        let writes: Vec<(u32, u8)> = (self.windows)(self.core.bus())
             .into_iter()
             .zip((self.windows)(start))
             .filter(|((_, ours), (_, theirs))| ours != theirs)
@@ -107,16 +106,15 @@ impl<C: Chip> Side<C> {
             .map(|(addr, (_, &byte))| (addr, byte))
             .collect();
         for (addr, byte) in writes {
-            let pieces = Pieces::split(addr, Width::W8);
-            chip.write(pieces, u32::from(byte), Instant::from_ps(0))
-                .unwrap();
+            let transfer = Transfer::new(addr, Width::W8).unwrap();
+            write(&mut self.core, transfer, u32::from(byte)).unwrap();
         }
-        assert!(chip == start, "the chip's memory is the start's");
+        assert!(self.core.bus() == start, "the chip's memory is the start's");
     }
 
     /// A run of `start` to `deadline`, at this side's ISA and on its chip.
-    fn run(&mut self, start: &Core<Armv8m, Soc<C>>, deadline: u64) -> RunEnd {
-        self.write_back(&start.soc);
+    fn run(&mut self, start: &Core<Armv8m, Bus<C>>, deadline: u64) -> RunEnd {
+        self.write_back(start.bus());
         self.core.state = start.state;
         self.core.clock = start.clock;
         self.core.budget = start.budget;
@@ -128,7 +126,7 @@ impl<C: Chip> Side<C> {
 /// Runs `start` on the first of the sides and, at cap 1, on the other to `deadline`, and compares their cores.
 fn compare<C: Chip>(
     [ours, theirs]: &mut [Side<C>; 2],
-    start: &Core<Armv8m, Soc<C>>,
+    start: &Core<Armv8m, Bus<C>>,
     deadline: u64,
 ) -> Result<RunEnd, String> {
     let end = ours.run(start, deadline);
@@ -145,7 +143,7 @@ fn compare<C: Chip>(
 /// and each stop after a resume at each stop, the flags there as they were or the bits of `altered`, as the run at
 /// block cap 1 stops; every run's blocks stay compiled for the next.
 pub(crate) fn stops_and_resumes<C: Chip>(
-    start: &Core<Armv8m, Soc<C>>,
+    start: &Core<Armv8m, Bus<C>>,
     halfwords: usize,
     altered: Option<u32>,
     windows: Windows<C>,

@@ -8,9 +8,10 @@
 //! instructions and the bits within a form come from the row's hash. A test per form of the first instruction runs the
 //! rows of its form. Every class costs a cycle, so that each deadline is another boundary.
 
-use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::CycleBudget;
+use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
 use sim::time::{Clock, CycleAt, Freq};
-use sim::{Core, CycleBudget};
+use sim_engine::Core;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_vectors::design::design;
 use sim_vectors::rng::{Rng, hash};
@@ -214,7 +215,7 @@ fn case(row: &[usize], seed: u64) -> Case {
 }
 
 /// The core of `case` at its program's start.
-fn core(case: &Case) -> Core<Armv8m, Soc<Memories>> {
+fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + SIZE / 2,
@@ -225,13 +226,13 @@ fn core(case: &Case) -> Core<Armv8m, Soc<Memories>> {
     state.r[..6].copy_from_slice(&case.values);
     state.r[6..8].copy_from_slice(&case.addresses);
     set_flags(&mut state, case.flags);
-    Core {
-        isa: isa(48),
+    Core::new(
+        isa(48),
         state,
-        soc: memory(&case.code),
-        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        CycleBudget::new(CycleAt::ZERO),
+        memory(&case.code),
+    )
 }
 
 /// The memories: the code's flash, the RAM, and the region beside it.
@@ -268,7 +269,7 @@ const CHIP: &[Target<Memories>] = &[
 ];
 
 /// The code, the RAM, and the region beside it, whose accesses take the slow path.
-fn memory(code: &[u16]) -> Soc<Memories> {
+fn memory(code: &[u16]) -> Bus<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     let memories = Memories {
@@ -276,11 +277,11 @@ fn memory(code: &[u16]) -> Soc<Memories> {
         ram: Ram::new(vec![0x81; SIZE as usize]),
         extra: Ram::new(vec![0x7F; SIZE as usize]),
     };
-    Soc::new(memories)
+    Bus::new(memories)
 }
 
 /// The windows of the chip that a program may write: the RAM and the region beside it.
-fn windows(soc: &Soc<Memories>) -> Vec<(u32, &[u8])> {
+fn windows(soc: &Bus<Memories>) -> Vec<(u32, &[u8])> {
     let memories = soc.state();
     vec![(RAM, memories.ram.bytes()), (EXTRA, memories.extra.bytes())]
 }

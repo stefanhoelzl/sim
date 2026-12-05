@@ -1,8 +1,8 @@
 //! The engine's one unsafe module (coding-guidelines.md, "unsafe"): the memory of the generated code, mapped twice
 //! (specs/planned/vectors-and-speed/two-maps.md), the code's stack and the context above it, the entry into the
-//! generated code, and the `extern "C"` access it calls, a read and a write per form for the chip type of the
-//! translator. Valgrind's memcheck with `--smc-check=all` runs the engine's tests (translator.md, "Tests that decide
-//! done").
+//! generated code, and the `extern "C"` access it calls, a read and a write per form for the ISA and the chip type of
+//! the translator. Valgrind's memcheck with `--smc-check=all` runs the engine's tests (translator.md, "Tests that
+//! decide done").
 
 #![expect(
     unsafe_code,
@@ -24,9 +24,13 @@ use std::os::fd::FromRawFd;
 
 use memmap2::{MmapOptions, MmapRaw};
 
-use sim::memory::{AccessKind, BusFault, Chip, Fault, FaultKind, Parts, Pieces, Soc, Written};
+use sim::memory::{Bus, BusFault, Chip, ExecutableMemory};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
+
+use crate::Core;
+use crate::code::{self, Code};
+use sim::{AccessKind, Alignment, Fault, FaultKind, Transfers};
 
 /// The clock of a context before its first entry, which sets the core's: any whole clock.
 // compile-time: 10^12 Hz has a period of 1 ps.
@@ -88,8 +92,8 @@ pub(crate) struct Context {
     pub(crate) flags: u64,
     /// The state of the core being run.
     pub(crate) state: *mut u8,
-    /// The chip of the core being run, a [`Soc`] of the chip type of the helpers the code calls: its address, without
-    /// its type (invariant `space-is-the-chip`, chip-type.md).
+    /// The core being run, a `Core<I, Bus<C>>` of the ISA and the chip type of the helpers the code calls: its address,
+    /// without its type (invariant `space-is-the-core`, bus.md).
     pub(crate) space: *mut (),
     /// The clock of the core being run, copied at each entry.
     pub(crate) clock: Clock,
@@ -395,11 +399,17 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
 /// its instruction starts, the context's `end` less the budget, less the word; the last instant past the instants'
 /// range.
 fn instant(context: &Context, budget: i64, word: u64) -> Instant {
+    edge((context.end, context.clock), budget, word)
+}
+
+/// The instant of [`instant`] from the context's `end` and `clock` alone, so that a closure of it leaves the context's
+/// other fields free.
+fn edge((end, clock): (CycleAt, Clock), budget: i64, word: u64) -> Instant {
     // invariant-not-enforced: access-in-run (instant.md): the cycle lies from the run's entry to `end`, so the
     // operations modulo 2^64 are exact.
     let before = budget.cast_unsigned().wrapping_add(word);
-    let cycle = CycleAt::new(context.end.get().wrapping_sub(before));
-    context.clock.edge(cycle).unwrap_or(Instant::MAX)
+    let cycle = CycleAt::new(end.get().wrapping_sub(before));
+    clock.edge(cycle).unwrap_or(Instant::MAX)
 }
 
 /// The form `INDEX` of [`AccessForm::ALL`], as [`Form::FORM`]: an index out of its range doesn't compile.
@@ -409,97 +419,138 @@ impl<const INDEX: usize> Form<INDEX> {
     const FORM: AccessForm = AccessForm::ALL[INDEX];
 }
 
-/// What `write` on `soc` gives; it sets `changed` where the chip's key changed in it: the write of a split access,
-/// which answers no [`Written`].
-fn noting_change<C: Chip>(
-    soc: &mut Soc<C>,
-    changed: &mut u8,
-    write: impl FnOnce(&mut Soc<C>) -> Result<(), Fault>,
-) -> Result<u32, Fault> {
-    let code = soc.code();
-    let written = write(soc);
-    if soc.code() != code {
-        *changed = 1;
-    }
-    written.map(|()| 0)
-}
-
 /// The result of an access that failed with `fault`: the fault bit, the fault kept in the context.
 const fn failed(context: &mut Context, fault: Fault) -> u64 {
     context.fault = fault;
     SLOW_FAULT
 }
 
-/// The fault of an access at `addr` in `direction` whose one piece answers a bus fault.
-const fn bus(direction: Direction, addr: u32) -> Fault {
+/// The fault `kind` of an access at `addr` in `direction`.
+const fn fault(direction: Direction, kind: FaultKind, addr: u32) -> Fault {
     let access = match direction {
         Direction::Read => AccessKind::Read,
         Direction::Write => AccessKind::Write,
     };
-    let kind = FaultKind::Bus;
     Fault { kind, addr, access }
 }
 
-/// The bus fault of the one piece of the access of the form `FORM` at `address`, out of the path of one that succeeds.
+/// The fault `kind` of the access of the form `FORM` at `address`, out of the path of one that succeeds: its one
+/// transfer's bus fault, or the core's refusal.
 #[cold]
 #[inline(never)]
-fn bus_fault<const FORM: usize>(context: &mut Context, address: u32) -> u64 {
-    failed(context, bus(Form::<FORM>::FORM.direction(), address))
+fn faulted<const FORM: usize>(context: &mut Context, kind: FaultKind, address: u32) -> u64 {
+    failed(
+        context,
+        fault(Form::<FORM>::FORM.direction(), kind, address),
+    )
 }
 
-/// The access of `pieces` in `direction`, as [`reach`]'s of one.
-fn reach_pieces<C: Chip>(
-    soc: &mut Soc<C>,
-    direction: Direction,
-    (pieces, value): (Pieces, u32),
-    at: Instant,
-    changed: &mut u8,
-) -> Result<u32, Fault> {
-    match direction {
-        Direction::Read => soc.read(pieces, at),
-        Direction::Write => noting_change(soc, changed, |soc| soc.write(pieces, value, at)),
-    }
-}
-
-/// The access of `pieces`, of the form `FORM`, out of the path of one piece: the pieces the core's alignment gave, taken
-/// as they are.
+/// The load at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
+/// one transfer: each transfer read in order until a bus fault. Generic over the chip alone, as [`split_write`].
 #[cold]
 #[inline(never)]
-fn split<C: Chip, const FORM: usize>(
+fn split_read<C: Chip>(
     context: &mut Context,
-    soc: &mut Soc<C>,
-    pieces: Pieces,
-    value: u32,
+    bus: &mut Bus<C>,
+    transfers: &Transfers,
+    (then, address): (Option<FaultKind>, u32),
     at: Instant,
 ) -> u64 {
-    let direction = Form::<FORM>::FORM.direction();
-    let done = reach_pieces(soc, direction, (pieces, value), at, &mut context.changed);
-    match done {
-        Ok(value) => u64::from(value),
-        Err(fault) => failed(context, fault),
+    let done = transfers.read(|t| bus.read(t, || at));
+    ended(context, done, (Direction::Read, then, address))
+}
+
+/// The store at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
+/// one transfer: each transfer of `value` written in order through the core's write until a bus fault, which sets the
+/// context's `changed` where a transfer changed translated code.
+///
+/// Generic over the chip alone, a function per direction, so that one chip's tests run every arm in one instance
+/// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").
+#[cold]
+#[inline(never)]
+fn split_write<C: Chip>(
+    context: &mut Context,
+    space: Space<'_, C>,
+    transfers: &Transfers,
+    (then, address, value): (Option<FaultKind>, u32, u32),
+    at: Instant,
+) -> u64 {
+    let Space { code, bus } = space;
+    let changed = &mut context.changed;
+    let write = |t, bits| code::write((&mut *code, &mut *bus), (t, bits), || at, changed);
+    let done = transfers.write(value, write).map(|()| 0);
+    ended(context, done, (Direction::Write, then, address))
+}
+
+/// The result of a split access in `direction` at `address` that ended as `done`, then the core's fault `then`: the
+/// value read, 0, or the fault bit.
+fn ended(
+    context: &mut Context,
+    done: Result<u32, Fault>,
+    (direction, then, address): (Direction, Option<FaultKind>, u32),
+) -> u64 {
+    match (done, then) {
+        (Ok(value), None) => u64::from(value),
+        (Ok(_), Some(kind)) => failed(context, fault(direction, kind, address)),
+        (Err(fault), _) => failed(context, fault),
     }
 }
 
-/// The context the generated code was entered with and the chip of the type `C` it runs on.
+/// The context's `space` of `core`: the address of its bus, with the provenance of the whole core, so that a helper
+/// reaches the bus at no offset and the core's code tracking from it. The bus at the space keeps the common load's path
+/// one instruction shorter than the core at it (bus.md, "Changes by the author").
+///
+/// It takes the core as a raw pointer, which `execute` makes from its reference with no reborrow, so that the
+/// context's `state`, made from the same reference, stays valid.
+pub(crate) const fn bus_of<I: Translate>(core: *mut Core<I, dyn ExecutableMemory>) -> *mut () {
+    // SAFETY: `execute` makes `core` from the reference to the core it runs, so it points to a live core; the projection
+    // computes the field's address from the bus's vtable, which the pointer carries, and reads and writes no memory of
+    // the core.
+    unsafe { (&raw mut (*core).bus).cast() }
+}
+
+/// What a helper reaches of the core being run: its code tracking and its bus, the fields of the core beside its state,
+/// which the context reaches.
+struct Space<'a, C: Chip> {
+    code: &'a mut Code,
+    bus: &'a mut Bus<C>,
+}
+
+/// The context the generated code was entered with, and the code tracking and the bus of the core of the ISA `I` and
+/// the chip type `C` it runs.
 ///
 /// # Safety
 /// `context` points to the context the generated code was entered with, which nothing else refers to during the call;
-/// and its `space` to the chip of the core being run, a `Soc<C>`, which the run borrows mutably.
+/// and its `space` to the core being run, a `Core<I, Bus<C>>`, which the run borrows mutably, and of which nothing
+/// refers to the code tracking or the bus during the call.
 #[inline]
-unsafe fn entered<'a, C: Chip>(context: *mut Context) -> (&'a mut Context, &'a mut Soc<C>) {
+unsafe fn entered<'a, I: Translate, C: Chip>(
+    context: *mut Context,
+) -> (&'a mut Context, Space<'a, C>) {
     // SAFETY: the caller's contract: the context is the entered one, unreferenced during the call.
     let context = unsafe { &mut *context };
-    // SAFETY: the caller's contract, invariant `space-is-the-chip` (chip-type.md): `execute` writes the address of the
-    // core's chip at each entry; the code holds only the helpers of the table its engine was made with; only
-    // `Translator<I, C>` makes and runs an engine, with the table of `C` and a core whose chip is a `Soc<C>`, and no
-    // coercion turns it into another chip's translator. Nothing else refers to the chip during the call.
-    let soc = unsafe { &mut *context.space.cast::<Soc<C>>() };
-    (context, soc)
+    // invariant-not-enforced: space-is-the-core (bus.md): `execute` writes the address of the core's bus, with the
+    // provenance of the whole core, at each entry; the code holds only the helpers of the table its engine was made
+    // with; only `Translator<I, C>` makes and runs an engine, with the table of `I` and `C` and a core that is a
+    // `Core<I, Bus<C>>`, and no coercion turns it into another chip's translator. The bus lies at its offset in it.
+    let core = (context.space)
+        .wrapping_byte_sub(offset_of!(Core<I, Bus<C>>, bus))
+        .cast::<Core<I, Bus<C>>>();
+    // SAFETY: the caller's contract and the invariant above: `core` is the run's core, borrowed mutably by the run; the
+    // projections reach its fields `code` and `bus` alone, never its state, which the context's `state` points to and
+    // the generated code writes, and nothing else refers to them during the call.
+    let space = unsafe {
+        Space {
+            code: &mut (*core).code,
+            bus: &mut (*core).bus,
+        }
+    };
+    (context, space)
 }
 
 /// The load of the form `FORM` that the generated code calls for every load of it: `address` taken through the core's
-/// alignment, `I::align`, and the chip of the type `C`, at the access's instant, which the access word `word` and the
-/// budget `budget` of the code's register give; the value read, or the fault bit.
+/// alignment, `I::align`, and the bus of the chip type `C`, at the access's instant, which the access word `word` and
+/// the budget `budget` of the code's register give; the value read, or the fault bit.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -511,24 +562,26 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, soc) = unsafe { entered::<C>(context) };
+    let (context, space) = unsafe { entered::<I, C>(context) };
     let form = Form::<FORM>::FORM;
     let at = || instant(context, budget, word);
-    let piece = match I::align(address, form.width(), form.align()) {
-        Parts::One(piece) => piece,
-        Parts::Split(pieces) => {
+    let transfer = match &I::align(address, form.width(), form.align()) {
+        Alignment::Aligned(transfer) => *transfer,
+        Alignment::Split { transfers, then } => {
             let at = at();
-            return split::<C, FORM>(context, soc, pieces, 0, at);
+            return split_read::<C>(context, space.bus, transfers, (*then, address), at);
         }
+        Alignment::Refused(kind) => return faulted::<FORM>(context, *kind, address),
     };
-    match soc.read_piece(piece, at) {
+    match space.bus.read(transfer, at) {
         Ok(value) => u64::from(value),
-        Err(BusFault { .. }) => bus_fault::<FORM>(context, address),
+        Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
     }
 }
 
-/// The store of the form `FORM` that the generated code calls for every store of it, as [`read`]'s: `value` written,
-/// 0 or the fault bit. Where the store changed translated code, the context's `changed` is set.
+/// The store of the form `FORM` that the generated code calls for every store of it, as [`read`]'s, through the core's
+/// write: `value` written, 0 or the fault bit. Where the store changed translated code, the context's `changed` is
+/// set.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -540,23 +593,26 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, soc) = unsafe { entered::<C>(context) };
+    let (context, space) = unsafe { entered::<I, C>(context) };
     let form = Form::<FORM>::FORM;
-    let at = || instant(context, budget, word);
-    let piece = match I::align(address, form.width(), form.align()) {
-        Parts::One(piece) => piece,
-        Parts::Split(pieces) => {
-            let at = at();
-            return split::<C, FORM>(context, soc, pieces, value, at);
+    let transfer = match &I::align(address, form.width(), form.align()) {
+        Alignment::Aligned(transfer) => *transfer,
+        Alignment::Split { transfers, then } => {
+            let at = instant(context, budget, word);
+            return split_write::<C>(context, space, transfers, (*then, address, value), at);
         }
+        Alignment::Refused(kind) => return faulted::<FORM>(context, *kind, address),
     };
-    match soc.write_piece(piece, value, at) {
-        Ok(Written::Same) => 0,
-        Ok(Written::CodeChanged) => {
-            context.changed = 1;
-            0
-        }
-        Err(BusFault { .. }) => bus_fault::<FORM>(context, address),
+    let at = || edge((context.end, context.clock), budget, word);
+    let written = code::write(
+        (space.code, space.bus),
+        (transfer, value),
+        at,
+        &mut context.changed,
+    );
+    match written {
+        Ok(()) => 0,
+        Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
     }
 }
 

@@ -239,10 +239,10 @@ fn check_neighbor(name: &str, words: &[u16], prefix: &[u16], quiet: bool) {
     }
     let past = CODE + 2 * u32::try_from(prefix.len() + words.len()).unwrap();
     assert_eq!(stepped.state.pc, past, "{name}");
-    let registers = |c: &sim::Core<Armv8m, _>| (c.state.r, c.state.sp, c.state.lr);
+    let registers = |c: &sim_engine::Core<Armv8m, _>| (c.state.r, c.state.sp, c.state.lr);
     assert_eq!(registers(&stepped), registers(&start), "{name}");
-    assert!(stepped.soc == start.soc, "{name}");
-    let flags = |c: &sim::Core<Armv8m, _>| [c.state.n, c.state.z, c.state.c, c.state.v];
+    assert!(stepped.bus() == start.bus(), "{name}");
+    let flags = |c: &sim_engine::Core<Armv8m, _>| [c.state.n, c.state.z, c.state.c, c.state.v];
     let kept = flags(&stepped) == flags(&start);
     assert_eq!(kept, quiet, "{name}: flags {:?}", flags(&stepped));
 }

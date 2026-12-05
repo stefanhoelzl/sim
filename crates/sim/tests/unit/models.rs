@@ -1,12 +1,13 @@
 //! The models and the chip (specs/planned/memory-access/models.md, helper.md): RAM and flash at each width and at their
-//! ends, the public types of an access, the test chip's description, the route of each piece, the split on a recording
-//! target, the fetch, the chip's state, and its clones and equality.
+//! ends, the public types of an access, the test chip's description, the route of each transfer, the split on a
+//! recording target, the fetch, the chip's state, and its clones and equality.
 
 use sim::memory::{
-    Access, AccessKind, BusFault, Chip, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped,
-    Ram, ReadResponse, Soc, Target, Width, WriteResponse,
+    Access, Bus, BusFault, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Target,
+    Width, WriteResponse,
 };
 use sim::time::Instant;
+use sim::{AccessKind, Fault, FaultKind};
 
 /// The instant of the tests' accesses: any, as long as it reaches the target.
 const AT: Instant = Instant::from_ps(7);
@@ -18,9 +19,9 @@ fn access(offset: u32, width: Width) -> Access {
     Access::new(offset, width, AT)
 }
 
-/// The pieces of the access of `width` at `addr`, as the bus takes them.
-fn split(addr: u32, width: Width) -> sim::memory::Pieces {
-    sim::memory::Pieces::split(addr, width)
+/// The transfers of the access of `width` at `addr`, as the bus takes them.
+fn split(addr: u32, width: Width) -> sim::Transfers {
+    sim::Transfers::split(addr, width)
 }
 
 #[test]
@@ -293,13 +294,13 @@ fn board() -> Board {
     }
 }
 
-fn soc() -> Soc<Board> {
-    Soc::new(board())
+fn bus() -> Bus<Board> {
+    Bus::new(board())
 }
 
 /// The recorder's log.
-fn seen(soc: &Soc<Board>) -> &[Seen] {
-    &soc.state().recorder.seen
+fn seen(bus: &Bus<Board>) -> &[Seen] {
+    &bus.state().recorder.seen
 }
 
 fn fault(kind: FaultKind, addr: u32, access: AccessKind) -> Fault {
@@ -357,7 +358,7 @@ sim_test_support::test_routes!(
 /// The route: the first and the last byte of each window.
 #[test]
 fn the_route_finds_each_window_from_its_first_to_its_last_byte() {
-    let mut soc = soc();
+    let mut bus = bus();
     for (addr, value) in [
         (FLASH, 0x11),
         (FLASH + 7, 0x88),
@@ -366,10 +367,14 @@ fn the_route_finds_each_window_from_its_first_to_its_last_byte() {
         (RECORDER, 0xA0),
         (RECORDER + 0xF, 0xAF),
     ] {
-        assert_eq!(soc.read(split(addr, Width::W8), AT), Ok(value), "{addr:#x}");
+        assert_eq!(
+            split(addr, Width::W8).read(&mut |t| bus.read(t, || AT)),
+            Ok(value),
+            "{addr:#x}"
+        );
     }
     assert_eq!(
-        seen(&soc),
+        seen(&bus),
         [
             Seen::Read(access(0, Width::W8)),
             Seen::Read(access(0xF, Width::W8))
@@ -377,12 +382,13 @@ fn the_route_finds_each_window_from_its_first_to_its_last_byte() {
     );
 }
 
-/// The route's misses: below, between, and above the windows, and past a window's end, each a bus fault; a piece
+/// The route's misses: below, between, and above the windows, and past a window's end, each a bus fault; a transfer
 /// before the one no window holds reaches its target.
 #[test]
-fn a_piece_no_window_holds_is_a_bus_fault() {
-    let mut soc = soc();
-    let read = |soc: &mut Soc<Board>, addr, width| soc.read(split(addr, width), AT);
+fn a_transfer_no_window_holds_is_a_bus_fault() {
+    let mut bus = bus();
+    let read =
+        |bus: &mut Bus<Board>, addr, width| split(addr, width).read(&mut |t| bus.read(t, || AT));
     for (addr, width) in [
         (0, Width::W8),
         (FLASH - 1, Width::W8),
@@ -395,38 +401,47 @@ fn a_piece_no_window_holds_is_a_bus_fault() {
         (RECORDER + 0xE, Width::W32),
     ] {
         assert_eq!(
-            read(&mut soc, addr, width),
+            read(&mut bus, addr, width),
             Err(fault(FaultKind::Bus, addr, AccessKind::Read)),
             "{addr:#x} {width:?}"
         );
         assert_eq!(
-            soc.write(split(addr, width), 0, AT),
+            split(addr, width).write(0, &mut |t, v| bus.write(t, v, || AT)),
             Err(fault(FaultKind::Bus, addr, AccessKind::Write)),
             "{addr:#x} {width:?}"
         );
     }
-    // The first piece of the last case, the recorder's, before its second past the window's end.
+    // The first transfer of the last case, the recorder's, before its second past the window's end.
     assert_eq!(
-        seen(&soc),
+        seen(&bus),
         [
             Seen::Read(access(0xE, Width::W16)),
             Seen::Write(access(0xE, Width::W16), 0)
         ]
     );
-    soc.state_mut().recorder.seen.clear();
-    assert_eq!(soc, self::soc());
+    bus.state_mut().recorder.seen.clear();
+    assert_eq!(bus, self::bus());
 }
 
-/// An access across two adjacent windows, the flash's and the RAM's: each piece reaches its own target, and the read
+/// An access across two adjacent windows, the flash's and the RAM's: each transfer reaches its own target, and the read
 /// answers their bytes.
 #[test]
 fn an_access_across_two_adjacent_windows_reaches_both() {
-    let mut soc = soc();
-    soc.state_mut().ram.bytes_mut()[..2].copy_from_slice(&[0xAA, 0xBB]);
-    assert_eq!(soc.read(split(FLASH + 6, Width::W32), AT), Ok(0xBBAA_8877));
-    assert_eq!(soc.read(split(FLASH + 7, Width::W16), AT), Ok(0xAA88));
-    assert_eq!(soc.write(split(FLASH + 7, Width::W16), 0x1122, AT), Ok(()));
-    let board = soc.state();
+    let mut bus = bus();
+    bus.state_mut().ram.bytes_mut()[..2].copy_from_slice(&[0xAA, 0xBB]);
+    assert_eq!(
+        split(FLASH + 6, Width::W32).read(&mut |t| bus.read(t, || AT)),
+        Ok(0xBBAA_8877)
+    );
+    assert_eq!(
+        split(FLASH + 7, Width::W16).read(&mut |t| bus.read(t, || AT)),
+        Ok(0xAA88)
+    );
+    assert_eq!(
+        split(FLASH + 7, Width::W16).write(0x1122, &mut |t, v| bus.write(t, v, || AT)),
+        Ok(())
+    );
+    let board = bus.state();
     assert_eq!(
         (board.flash.bytes(), board.ram.bytes()[0]),
         (&BYTES[..], 0x11)
@@ -456,49 +471,64 @@ fn top() -> Ram {
 
 #[test]
 fn a_window_ends_at_4_gib_at_most() {
-    let mut soc = Soc::<TopRam>::new(top());
-    let read = |soc: &mut Soc<TopRam>, addr, width| soc.read(split(addr, width), AT);
-    assert_eq!(read(&mut soc, 0xFFFF_FFFC, Width::W32), Ok(0x0403_0201));
-    assert_eq!(read(&mut soc, 0xFFFF_FFFF, Width::W8), Ok(4));
+    let mut bus = Bus::<TopRam>::new(top());
+    let read =
+        |bus: &mut Bus<TopRam>, addr, width| split(addr, width).read(&mut |t| bus.read(t, || AT));
+    assert_eq!(read(&mut bus, 0xFFFF_FFFC, Width::W32), Ok(0x0403_0201));
+    assert_eq!(read(&mut bus, 0xFFFF_FFFF, Width::W8), Ok(4));
     assert_eq!(
-        read(&mut soc, 0xFFFF_FFFE, Width::W32),
+        read(&mut bus, 0xFFFF_FFFE, Width::W32),
         Err(fault(FaultKind::Bus, 0xFFFF_FFFE, AccessKind::Read))
     );
 }
 
-/// Reads and writes through the chip are little-endian by width, an unaligned one in its pieces.
+/// Reads and writes through the chip are little-endian by width, an unaligned one in its transfers.
 #[test]
 fn reads_and_writes_through_the_soc_are_little_endian_by_width() {
-    let mut soc = soc();
-    soc.write(split(RAM, Width::W32), 0x1234_5678, AT).unwrap();
-    soc.write(split(RAM + 4, Width::W16), 0xABCD_EF01, AT)
+    let mut bus = bus();
+    split(RAM, Width::W32)
+        .write(0x1234_5678, &mut |t, v| bus.write(t, v, || AT))
         .unwrap();
-    soc.write(split(RAM + 7, Width::W8), 0x99, AT).unwrap();
-    let read = |soc: &mut Soc<Board>, addr, width| soc.read(split(addr, width), AT);
-    assert_eq!(read(&mut soc, RAM, Width::W8), Ok(0x78));
-    assert_eq!(read(&mut soc, RAM, Width::W32), Ok(0x1234_5678));
-    assert_eq!(read(&mut soc, RAM + 4, Width::W32), Ok(0x9900_EF01));
-    soc.write(split(RAM + 1, Width::W16), 0xBEEF, AT).unwrap();
-    assert_eq!(read(&mut soc, RAM, Width::W32), Ok(0x12BE_EF78));
-    assert_eq!(read(&mut soc, FLASH + 1, Width::W32), Ok(0x5544_3322));
-    assert_eq!(read(&mut soc, FLASH + 2, Width::W16), Ok(0x4433));
+    split(RAM + 4, Width::W16)
+        .write(0xABCD_EF01, &mut |t, v| bus.write(t, v, || AT))
+        .unwrap();
+    split(RAM + 7, Width::W8)
+        .write(0x99, &mut |t, v| bus.write(t, v, || AT))
+        .unwrap();
+    let read =
+        |bus: &mut Bus<Board>, addr, width| split(addr, width).read(&mut |t| bus.read(t, || AT));
+    assert_eq!(read(&mut bus, RAM, Width::W8), Ok(0x78));
+    assert_eq!(read(&mut bus, RAM, Width::W32), Ok(0x1234_5678));
+    assert_eq!(read(&mut bus, RAM + 4, Width::W32), Ok(0x9900_EF01));
+    split(RAM + 1, Width::W16)
+        .write(0xBEEF, &mut |t, v| bus.write(t, v, || AT))
+        .unwrap();
+    assert_eq!(read(&mut bus, RAM, Width::W32), Ok(0x12BE_EF78));
+    assert_eq!(read(&mut bus, FLASH + 1, Width::W32), Ok(0x5544_3322));
+    assert_eq!(read(&mut bus, FLASH + 2, Width::W16), Ok(0x4433));
 }
 
 /// A write to the flash is the model's: it answers, so the access doesn't fault, and the bytes stay.
 #[test]
 fn a_write_to_the_flash_through_the_soc_is_ignored() {
-    let mut soc = soc();
-    assert_eq!(soc.write(split(FLASH, Width::W32), 0, AT), Ok(()));
-    assert_eq!(soc.write(split(FLASH + 7, Width::W8), 0, AT), Ok(()));
-    assert_eq!(soc, self::soc());
+    let mut bus = bus();
+    assert_eq!(
+        split(FLASH, Width::W32).write(0, &mut |t, v| bus.write(t, v, || AT)),
+        Ok(())
+    );
+    assert_eq!(
+        split(FLASH + 7, Width::W8).write(0, &mut |t, v| bus.write(t, v, || AT)),
+        Ok(())
+    );
+    assert_eq!(bus, self::bus());
 }
 
-/// The pieces of an access to the recorder: their offsets and widths.
-type Pieces = &'static [(u32, Width)];
+/// The transfers of an access to the recorder: their offsets and widths.
+type Expected = &'static [(u32, Width)];
 
-/// Each case of each width: an aligned access is one piece, an unaligned one its largest naturally aligned pieces in
-/// ascending address order.
-const CASES: [(u32, Width, Pieces); 9] = [
+/// Each case of each width: an aligned access is one transfer, an unaligned one its largest naturally aligned transfers
+/// in ascending address order.
+const CASES: [(u32, Width, Expected); 9] = [
     (1, Width::W8, &[(1, Width::W8)]),
     (2, Width::W16, &[(2, Width::W16)]),
     (1, Width::W16, &[(1, Width::W8), (2, Width::W8)]),
@@ -522,36 +552,36 @@ const CASES: [(u32, Width, Pieces); 9] = [
     ),
 ];
 
-/// A read sees offsets, never addresses, and only aligned pieces, each at the access's instant; its value is the
-/// pieces' bytes, little-endian, without what a piece answers above its width.
+/// A read sees offsets, never addresses, and only aligned transfers, each at the access's instant; its value is the
+/// transfers' bytes, little-endian, without what a transfer answers above its width.
 #[test]
-fn an_unaligned_read_is_split_into_aligned_pieces() {
-    for (offset, width, pieces) in CASES {
-        let mut soc = soc();
-        let value = soc.read(split(RECORDER + offset, width), AT);
+fn an_unaligned_read_is_split_into_aligned_transfers() {
+    for (offset, width, transfers) in CASES {
+        let mut bus = bus();
+        let value = split(RECORDER + offset, width).read(&mut |t| bus.read(t, || AT));
         let bytes = 0..width.bytes();
         let expected = bytes.fold(0, |value, k| value | (0xA0 + offset + k) << (8 * k));
         assert_eq!(value, Ok(expected), "{offset} {width:?}");
-        let reads: Vec<Seen> = pieces
+        let reads: Vec<Seen> = transfers
             .iter()
             .map(|&(at, w)| Seen::Read(access(at, w)))
             .collect();
-        assert_eq!(seen(&soc), reads, "{offset} {width:?}");
+        assert_eq!(seen(&bus), reads, "{offset} {width:?}");
     }
 }
 
-/// A write gives each piece its bytes of the value, and nothing above its width.
+/// A write gives each transfer its bytes of the value, and nothing above its width.
 #[test]
-fn an_unaligned_write_is_split_into_aligned_pieces() {
-    for (offset, width, pieces) in CASES {
-        let mut soc = soc();
+fn an_unaligned_write_is_split_into_aligned_transfers() {
+    for (offset, width, transfers) in CASES {
+        let mut bus = bus();
         let value = 0x4433_2211;
         assert_eq!(
-            soc.write(split(RECORDER + offset, width), value, AT),
+            split(RECORDER + offset, width).write(value, &mut |t, v| bus.write(t, v, || AT)),
             Ok(()),
             "{offset} {width:?}"
         );
-        let writes: Vec<Seen> = pieces
+        let writes: Vec<Seen> = transfers
             .iter()
             .map(|&(at, w)| {
                 let shifted = value >> (8 * (at - offset));
@@ -559,27 +589,27 @@ fn an_unaligned_write_is_split_into_aligned_pieces() {
                 Seen::Write(access(at, w), shifted & mask)
             })
             .collect();
-        assert_eq!(seen(&soc), writes, "{offset} {width:?}");
+        assert_eq!(seen(&bus), writes, "{offset} {width:?}");
     }
 }
 
-/// A store with a piece outside its target writes the pieces before it, then faults, as the architecture's byte by
-/// byte access does [DDI0553 rB.z §E2.1.302 p.2046 lines 39-43]: the RAM's last two bytes and the recorder's pieces
-/// below its end are written.
+/// A store with a transfer outside its target writes the transfers before it, then faults, as the architecture's byte
+/// by byte access does [DDI0553 rB.z §E2.1.302 p.2046 lines 39-43]: the RAM's last two bytes and the recorder's
+/// transfers below its end are written.
 #[test]
-fn a_store_with_a_piece_outside_its_target_writes_the_pieces_before_it() {
-    let mut soc = soc();
+fn a_store_with_a_transfer_outside_its_target_writes_the_transfers_before_it() {
+    let mut bus = bus();
     for addr in [RAM + 6, RAM + 7, RECORDER + 0xD, RECORDER + 0xF] {
         assert_eq!(
-            soc.write(split(addr, Width::W32), u32::MAX, AT),
+            split(addr, Width::W32).write(u32::MAX, &mut |t, v| bus.write(t, v, || AT)),
             Err(fault(FaultKind::Bus, addr, AccessKind::Write)),
             "{addr:#x}"
         );
     }
-    let board = soc.state();
+    let board = bus.state();
     assert_eq!(board.ram.bytes(), [0, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
     assert_eq!(
-        seen(&soc),
+        seen(&bus),
         [
             Seen::Write(access(0xD, Width::W8), 0xFF),
             Seen::Write(access(0xE, Width::W16), 0xFFFF),
@@ -588,21 +618,21 @@ fn a_store_with_a_piece_outside_its_target_writes_the_pieces_before_it() {
     );
 }
 
-/// A target's own fault is a bus fault at the access's address; a piece written before it stays written.
+/// A target's own fault is a bus fault at the access's address; a transfer written before it stays written.
 #[test]
-fn a_target_s_fault_after_a_written_piece_leaves_that_piece() {
-    let mut soc = soc();
-    soc.state_mut().recorder.faults_at = Some(4);
+fn a_target_s_fault_after_a_written_transfer_leaves_that_transfer() {
+    let mut bus = bus();
+    bus.state_mut().recorder.faults_at = Some(4);
     assert_eq!(
-        soc.write(split(RECORDER + 3, Width::W32), 0x4433_2211, AT),
+        split(RECORDER + 3, Width::W32).write(0x4433_2211, &mut |t, v| bus.write(t, v, || AT)),
         Err(fault(FaultKind::Bus, RECORDER + 3, AccessKind::Write))
     );
     assert_eq!(
-        soc.read(split(RECORDER + 2, Width::W32), AT),
+        split(RECORDER + 2, Width::W32).read(&mut |t| bus.read(t, || AT)),
         Err(fault(FaultKind::Bus, RECORDER + 2, AccessKind::Read))
     );
     assert_eq!(
-        seen(&soc),
+        seen(&bus),
         [
             Seen::Write(access(3, Width::W8), 0x11),
             Seen::Write(access(4, Width::W16), 0x3322),
@@ -612,50 +642,51 @@ fn a_target_s_fault_after_a_written_piece_leaves_that_piece() {
     );
 }
 
-/// The fetch peeks: the flash's bytes; a target without `peek` is not executable; a miss, or a fetch across two
+/// The bus's peek: the flash's bytes; a target without `peek` is not executable; a miss, or a peek across two
 /// windows, a bus fault. No fetch reaches a target's `read`.
 #[test]
 fn a_fetch_peeks_executable_memory() {
-    let soc = soc();
-    assert_eq!(soc.peek(FLASH + 4, Width::W32), Ok(0x8877_6655));
-    assert_eq!(soc.peek(FLASH + 2, Width::W16), Ok(0x4433));
-    for (addr, width, kind) in [
-        (RAM, Width::W16, FaultKind::Bus),
-        (RECORDER, Width::W8, FaultKind::Bus),
-        (0x50, Width::W32, FaultKind::Bus),
-        (FLASH + 6, Width::W32, FaultKind::Bus),
+    let bus = bus();
+    assert_eq!(bus.peek(FLASH + 4, Width::W32), Ok(0x8877_6655));
+    assert_eq!(bus.peek(FLASH + 2, Width::W16), Ok(0x4433));
+    for (addr, width) in [
+        (RAM, Width::W16),
+        (RECORDER, Width::W8),
+        (0x50, Width::W32),
+        (FLASH + 6, Width::W32),
     ] {
-        assert_eq!(
-            soc.peek(addr, width),
-            Err(fault(kind, addr, AccessKind::Fetch)),
-            "{addr:#x}"
-        );
+        assert_eq!(bus.peek(addr, width), Err(BusFault::new()), "{addr:#x}");
     }
-    assert_eq!(seen(&soc), [] as [Seen; 0]);
+    assert_eq!(seen(&bus), [] as [Seen; 0]);
 }
 
 /// A chip's state is its own type's, read and changed through the chip.
 #[test]
 fn the_state_is_reached_through_the_chip() {
-    let mut soc = soc();
-    assert_eq!(soc.state(), &board());
-    soc.state_mut().ram.bytes_mut()[0] = 5;
-    assert_eq!(soc.read(split(RAM, Width::W8), AT), Ok(5));
+    let mut bus = bus();
+    assert_eq!(bus.state(), &board());
+    bus.state_mut().ram.bytes_mut()[0] = 5;
+    assert_eq!(
+        split(RAM, Width::W8).read(&mut |t| bus.read(t, || AT)),
+        Ok(5)
+    );
 }
 
 /// A clone is equal and independent; two chips of one description with other states differ.
 #[test]
 fn a_clone_is_equal_and_independent() {
-    let mut soc = soc();
-    let clone = soc.clone();
-    assert_eq!(clone, soc);
-    soc.write(split(RAM, Width::W8), 1, AT).unwrap();
-    assert_ne!(clone, soc);
+    let mut bus = bus();
+    let clone = bus.clone();
+    assert_eq!(clone, bus);
+    split(RAM, Width::W8)
+        .write(1, &mut |t, v| bus.write(t, v, || AT))
+        .unwrap();
+    assert_ne!(clone, bus);
     assert_eq!(clone.state().ram.bytes(), [0; 8]);
     let mut other = board();
     other.recorder.faults_at = Some(0);
-    assert_ne!(Soc::new(other), self::soc());
-    assert!(format!("{soc:?}").contains("recorder"));
+    assert_ne!(Bus::new(other), self::bus());
+    assert!(format!("{bus:?}").contains("recorder"));
 }
 
 /// [`TOP`]'s window with a flash for its state.
@@ -687,12 +718,9 @@ impl Chip for LongWindow {
 
 #[test]
 fn a_peek_s_bus_fault_is_the_fetch_s() {
-    let soc = Soc::<LongWindow>::new(Flash::new(vec![1, 2, 3, 4]));
-    assert_eq!(soc.peek(0x102, Width::W16), Ok(0x0403));
-    assert_eq!(
-        soc.peek(0x104, Width::W16),
-        Err(fault(FaultKind::Bus, 0x104, AccessKind::Fetch))
-    );
+    let bus = Bus::<LongWindow>::new(Flash::new(vec![1, 2, 3, 4]));
+    assert_eq!(bus.peek(0x102, Width::W16), Ok(0x0403));
+    assert_eq!(bus.peek(0x104, Width::W16), Err(BusFault::new()));
 }
 
 /// A clone of a target is the same target: the same window, the same calls.

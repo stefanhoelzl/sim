@@ -6,12 +6,12 @@ pub(super) mod allocations;
 mod native;
 
 use dynasmrt::components::{LabelRegistry, StaticLabel};
-use sim::memory::Soc;
+use sim::memory::Bus;
 use sim::{BlockCycles, Boundary, HostFlags};
 
 use super::{
     Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, CodeOnly, Cycles1, Instance, PriorityBits,
-    Translate, code_only, instances, instances_of, layout, undefined,
+    Recorder, Translate, code_only, instances, instances_of, layout, undefined,
 };
 use crate::translate::decode;
 use crate::{CostClass, Resolution, Resolutions};
@@ -71,15 +71,19 @@ fn halfwords(instance: &Instance) -> Vec<u16> {
     }
 }
 
-fn space(code: &[u16]) -> Soc<CodeOnly> {
+fn space(code: &[u16]) -> Bus<CodeOnly> {
     code_only(code.iter().flat_map(|h| h.to_le_bytes()).collect())
 }
 
 /// Writes the block of `code` at key word `word` into `out`, up to its finish.
 fn write(isa: &Armv8m, code: &[u16], word: u32, out: &mut BlockOut) {
     out.clear();
-    isa.translate(&mut space(code), BlockKey { pc: CODE, word }, out)
-        .unwrap();
+    isa.translate(
+        &mut Recorder::new(&space(code)),
+        BlockKey { pc: CODE, word },
+        out,
+    )
+    .unwrap();
 }
 
 /// One in 32 of the samples of `encoding`, each its word's instance: the tables may decode a sample as a more specific

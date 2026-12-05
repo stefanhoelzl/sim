@@ -1,7 +1,8 @@
 //! The default memory map, which holds without an MPU: the addresses the core doesn't execute from, the Device memory,
 //! and the core's alignment of a data access, which follows from it.
 
-use sim::memory::{Align, FaultKind, Parts, Piece, Pieces, Width};
+use sim::memory::{Transfer, Width};
+use sim::{Align, Alignment, FaultKind, Transfers};
 
 /// Whether `addr` is execute-never in the default memory map: `DefaultPermissions` sets XN for address bits 31:29
 /// 0b010 (Peripheral), 0b101 and 0b110 (Device), and 0b111 (System) [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29]
@@ -17,26 +18,34 @@ const fn device(addr: u32) -> bool {
     matches!(addr >> 29, 0b010 | 0b101 | 0b110 | 0b111)
 }
 
-/// The core's alignment of a data access of `width` at `addr`: an aligned access is one piece; an unaligned one under
-/// [`Align::Natural`] is refused as UNALIGNED before any piece; one under [`Align::Any`] is split, its pieces kept up to
-/// the first in Device memory, where it stops as UNALIGNED. `ValidateAddress` raises UNALIGNED for an unaligned access
-/// to Device memory [DDI0553 rB.z §E2.1.419 p.2088 lines 40-47], and an unaligned access is made byte by byte in
-/// ascending address order, the bytes before a fault done [§E2.1.302 p.2046 lines 20-24, 39-43] [§B7.6 p.228 RWCVX].
-/// `CCR.UNALIGN_TRP` isn't modeled.
+/// The core's alignment of a data access of `width` at `addr`: an aligned access is one transfer; an unaligned one under
+/// [`Align::Natural`] is refused as UNALIGNED before any transfer; one under [`Align::Any`] is split, its transfers kept
+/// up to the first in Device memory, where it stops as UNALIGNED, refused if that is the first. `ValidateAddress` raises
+/// UNALIGNED for an unaligned access to Device memory [DDI0553 rB.z §E2.1.419 p.2088 lines 40-47], and an unaligned
+/// access is made byte by byte in ascending address order, the bytes before a fault done [§E2.1.302 p.2046 lines 20-24,
+/// 39-43] [§B7.6 p.228 RWCVX]. `CCR.UNALIGN_TRP` isn't modeled.
 #[inline]
-pub(crate) fn align(addr: u32, width: Width, align: Align) -> Parts {
-    match Piece::new(addr, width) {
-        Some(piece) => Parts::One(piece),
-        None => Parts::Split(unaligned(addr, width, align)),
+pub(crate) fn align(addr: u32, width: Width, align: Align) -> Alignment {
+    match Transfer::new(addr, width) {
+        Some(transfer) => Alignment::Aligned(transfer),
+        None => match unaligned(addr, width, align) {
+            Ok((transfers, then)) => Alignment::Split { transfers, then },
+            Err(kind) => Alignment::Refused(kind),
+        },
     }
 }
 
-/// The pieces of [`align`] of an unaligned access, out of the engine's path of an aligned one.
+/// The transfers and the fault after them of [`align`] of an unaligned access, or its refusal, out of the engine's path
+/// of an aligned one: no [`Alignment`], so that the compiler keeps the aligned path's transfer a constant.
 #[cold]
 #[inline(never)]
-fn unaligned(addr: u32, width: Width, align: Align) -> Pieces {
+fn unaligned(
+    addr: u32,
+    width: Width,
+    align: Align,
+) -> Result<(Transfers, Option<FaultKind>), FaultKind> {
     match align {
-        Align::Natural => Pieces::refused(addr, FaultKind::Unaligned),
-        Align::Any => Pieces::split(addr, width).until(FaultKind::Unaligned, device),
+        Align::Natural => Err(FaultKind::Unaligned),
+        Align::Any => Transfers::split(addr, width).until(FaultKind::Unaligned, device),
     }
 }

@@ -3,7 +3,7 @@
 //! execute-never address, refused by the fetch as `ExecuteNever`, IACCVIOL [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29];
 //! a fetch from a target without `peek` is a bus fault (code-in-ram.md).
 
-use sim::memory::{AccessKind, Fault, FaultKind};
+use sim::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{Armv8m, Exception};
 
 fn exception(kind: FaultKind, addr: u32, access: AccessKind) -> Exception {

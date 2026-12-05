@@ -1,7 +1,8 @@
 # Feature 12: the bus and its master
 
-Status: agreed by the human (2026-12-05; [Decisions](#decisions)); its prototype is measured ([Speed](#speed)); its
-design read's findings are in ([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It
+Status: built, on memory-access, measured ([Changes by the author](#changes-by-the-author)); agreed by the human
+(2026-12-05; [Decisions](#decisions)); its prototype is measured ([Speed](#speed)); its design read's findings are in
+([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It
 reshapes the path of features 8 to 11 ([slow-path.md](slow-path.md), [chip-type.md](chip-type.md),
 [bounds.md](bounds.md)) and moves the code tracking of feature 5b ([code-in-ram.md](code-in-ram.md)) from the chip to
 the core. The code it cites is 3386e0c41's, memory-access's tip with features 1 to 11, the base of the numbers.
@@ -80,25 +81,31 @@ pub fn parts(base: u32, size: u32) -> impl Iterator<Item = RangeInclusive<u32>>;
 without its fault. The free splitting function and its loop serve the engine's split and host code alike:
 
 ```rust
+pub enum Alignment {                                   // decision 6, option A: the fault beside the transfers
+    Aligned(Transfer),
+    Split { transfers: Transfers, then: Option<FaultKind> },
+    Refused(FaultKind),
+}
 impl Transfers {
-    pub const fn split(addr: u32, width: Width) -> Self;                     // today's Pieces::split
-    pub const fn refused(addr: u32, kind: FaultKind) -> Self;
-    pub fn until(self, kind: FaultKind, stop: fn(u32) -> bool) -> Self;
-    /// Each transfer in order until a fault; the value assembled, the fault at the access's address. Not generic: one
-    /// instance for host code and the engine's cold split, whose tests run every arm (FAILED_APPROACHES.md, "llvm-cov
-    /// counts the best single instantiation").
-    pub fn read(self, read: &mut dyn FnMut(Transfer) -> Result<u32, BusFault>) -> Result<u32, Fault>;
-    pub fn write(self, value: u32, write: &mut dyn FnMut(Transfer, u32) -> Result<(), BusFault>) -> Result<(), Fault>;
+    pub const fn split(addr: u32, width: Width) -> Self;                     // today's Pieces::split, no fault
+    /// The transfers before the first whose address `stop` holds, and `kind` after them; `Err(kind)` at the first.
+    pub fn until(self, kind: FaultKind, stop: fn(u32) -> bool)
+        -> Result<(Self, Option<FaultKind>), FaultKind>;
+    /// Each transfer in order until a bus fault; the value assembled, each transfer masked, the fault at the access's
+    /// address. Generic and inlined; one instance in sim's unit tests, `transfers::taken` and `given`, runs every arm
+    /// (FAILED_APPROACHES.md, "llvm-cov counts the best single instantiation").
+    pub fn read(self, read: impl FnMut(Transfer) -> Result<u32, BusFault>) -> Result<u32, Fault>;
+    pub fn write(self, value: u32, write: impl FnMut(Transfer, u32) -> Result<(), BusFault>) -> Result<(), Fault>;
 }
 pub trait Fetch {                                    // what the translator reads code through: today's Code::fetch
     fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault>;
 }
 // Translate::translate and ::translate_first take `&mut dyn Fetch`; Armv8m::reset takes `&dyn ExecutableMemory`.
-let word = Transfers::split(addr, Width::W32).read(&mut |t| bus.read(t, || at))?;   // host code
+let word = Transfers::split(addr, Width::W32).read(|t| bus.read(t, || at))?;   // host code
 ```
 
-The `dyn` call per transfer lies on the split path only, which is cold; the one-transfer path calls `Bus::read` and
-`::write` directly.
+The split path takes its transfers through the same `read` and `write`, inlined; the one-transfer path calls
+`Bus::read` and `::write` directly ([Changes by the author](#changes-by-the-author)).
 
 **The core** (sim-engine): `Core` moves here from `sim::exec` with the code tracking as a private field:
 
@@ -125,9 +132,9 @@ impl<I: Translate + Clone, C: Chip> Clone for Core<I, Bus<C>>;
 // Translator::run(&mut self, core: &mut Core<I, Bus<C>>), as today.
 ```
 
-`Code`, its `Marks`, and `CodeKey` are private to sim-engine. Two read-only seams in `__private` serve the tests:
-`marked(&core, addr)`, in place of `Soc::marked`, and `write(&mut core, transfer, value)`, the core's write of one
-transfer from Rust, the function the helpers call ([The core's own writes from Rust](#the-cores-own-writes-from-rust)).
+`Code`, its `Marks`, and `CodeKey` are private to sim-engine. Two seams in `__private` serve the tests: `marked(&core,
+addr)`, read-only, in place of `Soc::marked`, and `write(&mut core, transfer, value)`, the core's write of one transfer
+from Rust, the function the helpers call ([The core's own writes from Rust](#the-cores-own-writes-from-rust)).
 
 ### The core's own writes from Rust
 [code-in-ram.md's Decision 1](code-in-ram.md#decisions) (the human, 2026-12-02) put the marks in the `Soc` so that a
@@ -187,9 +194,10 @@ before it writes, by address, and only over a mark peeks before and after.
   path writes each transfer through the same function: `noting_change` and `Written` go.
 - **The key.** `Core::new`, a clone, `bus_mut`, and a change of code take a fresh one. The engine compares the field
   at each return to Rust, with no `dyn` call; the rest is code-in-ram.md's key check.
-- **The helper's pointer.** `Context.space` points to the core, `Core<I, Bus<C>>`, in place of its chip; the helper
-  projects its fields `code` and `bus`, both disjoint from `state`, which `Context.state` points to. `code` sits at a
-  constant offset from it, as the marks sit beside the routes today.
+- **The helper's pointer.** `Context.space` points to the bus of the core, `Core<I, Bus<C>>`, with the provenance of
+  the whole core, in place of its chip; the helper steps back by the bus's offset in the core and projects its fields
+  `code` and `bus`, both disjoint from `state`, which `Context.state` points to. The bus at the pointer keeps a load's
+  path free of the offset ([Changes by the author](#changes-by-the-author)).
 - **The fetch.** The engine's `write()` (lib.rs:433-444) hands the ISA a private `Fetching { code, bus }`, whose
   `fetch` peeks through `dyn ExecutableMemory` and marks: the ISA reaches code only through it.
 - **The rare paths** of the core's side, the split, the write over a mark, and the bus fault, stay cold functions of
@@ -252,9 +260,9 @@ At 3386e0c41; "tests" lists other authors' files, which the author drafts uncomm
 ### Invariants not enforced by types
 - **`marks-cover-cache`** goes: the ISA reaches code only through `&mut dyn Fetch`, whose one implementation, private
   to sim-engine, marks what it reads into the core whose key the cache takes; cache, marks, and key share one crate.
-- **`space-is-the-chip`** becomes **`space-is-the-core`**: `Context.space` points to the `Core<I, Bus<C>>` being run,
-  of the helpers' `I` and `C`. Same sites, same reason, same tests (two chips interleaved under memcheck, the compile
-  test).
+- **`space-is-the-chip`** becomes **`space-is-the-core`**: `Context.space` points to the bus of the `Core<I, Bus<C>>`
+  being run, of the helpers' `I` and `C`, with the core's provenance. Same sites, same reason, same tests (two chips
+  interleaved under memcheck, the compile test).
 - **`route-index`**, **`description-sorted`**, and **`even-ends`** stay with the bus; `even-ends` also keeps one
   transfer's halfwords in one word of the core's bits.
 
@@ -414,7 +422,10 @@ The human's, 2026-12-05: 1 to 5 as the draft recommended; 6 with the name and th
    transfers; `Refused(FaultKind)`, the ISA's fault (`UNALIGN_TRP`, an unaligned `LDRD`, `LDREX`, or `LDM`), so
    `Transfers` carries no fault. It exists for feature 8's one-transfer path ([slow-path.md](slow-path.md#decisions),
    1), but it is the ISA's verdict a load/store unit makes too, and its other form, the engine's own test, puts the
-   ISA's knowledge into the engine at equal cost (0 / 0 / +0.6 / 0 per access, feature 8).
+   ISA's knowledge into the engine at equal cost (0 / 0 / +0.6 / 0 per access, feature 8). The shape of a split that
+   the ISA stops after some transfers (Device memory) is the human's, 2026-12-05, option A of the author's question:
+   `Split { transfers, then: Option<FaultKind> }`, the fault beside the transfers; a stop at the first transfer is
+   `Refused`. The other option was a fourth case, `Stopped(Transfers, FaultKind)`.
 
 ## Changes after the design read
 The lead's findings (2026-12-05), each rewriting the section it names:
@@ -433,3 +444,33 @@ The lead's findings (2026-12-05), each rewriting the section it names:
   6 are dropped; this feature adds no engine-only method of the bus ([The frameless helper](#the-frameless-helper)).
 - The four benchmarks of the target named; `membench-code`'s number an estimate ([Speed](#speed)).
 - `Core`'s derives and `bus_mut`'s doc ([Interfaces](#interfaces)); the Decision on `Parts`.
+
+## Changes by the author
+The author's departures, each measured with `./x bench` against 3386e0c41 on the four benchmarks of the
+[targets](#speed); the lead accepted the first two (2026-12-05), the others are for the diff read.
+- **`until` answers a `Result`**, `Ok((transfers, then))` or `Err(kind)`, and the ISA's `align` makes the `Alignment`
+  of it inline. With an `Alignment` from its cold call, the compiler merged that call's possible `Aligned` into the
+  aligned path and lost the transfer's width as a constant: +26 % Rust over the 55. The cases stay option A's.
+- **`Transfers::read` and `::write` generic and inlined**, in place of `&mut dyn FnMut`: `membench-arrays-dot` reads
+  unaligned data, 33 903 split reads of its 215 249 accesses, so the split path is hot there. Its window: `dyn` 35.92 M,
+  generic 34.83 M, the split's transfers handed by reference 34.59 M; 3386e0c41's 34.12 M.
+- **`Context.space` points to the core's bus**, with the core's provenance, in place of the core: with the core at the
+  pointer, each load computed the bus's offset, one instruction per load (`membench-registers-poll-short` +0.9 M).
+- **The core's cold write takes the transfer and the value apart**: as a tuple they went by memory, three stores on
+  every write's path.
+- **The split is a function per direction, generic over the chip alone** (`split_read`, `split_write`), and the core's
+  write sets the context's `changed` itself: a branch in code generic over the form ran only in some forms' instances,
+  which the coverage's best single instantiation counts as uncovered. `membench-arrays-dot`'s window 34.43 M, in place
+  of 34.36 M with the split per form.
+
+Measured at the feature's tip, host instructions saved per access against 3386e0c41:
+
+| CoreMark | `embench-statemate` | `membench-arrays-dot` | `membench-registers-poll-short` | `membench-code` |
+|---:|---:|---:|---:|---:|
+| 2.39 | 9.64 | -1.42 | 0.93 | 1.45, information |
+
+Over all 55 windows -3.78 % (Rust -6.82 %), `generated` equal on all 55; every window at or below 3386e0c41's but
+`membench-arrays-dot`'s, +0.90 %, which misses its target (at most 1 per access short of the prototype's 1.05): its
+split reads cost more than today's `Soc::read` over pieces, the `Alignment` of the cold path copied into the helper and
+the core's fault after the transfers. The human accepted it (2026-12-05), and approved the six `draft:` commits of the
+other authors' tests.

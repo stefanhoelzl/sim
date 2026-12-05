@@ -2,11 +2,12 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Align, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target, Width};
+use sim::memory::{Bus, BusFault, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Width};
 use sim::time::Cycles1;
 use sim::{
     AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapReg, Translate,
 };
+use sim::{AccessKind, Align, Fault, FaultKind, Fetch};
 
 use super::effects::Writes;
 use super::{Colds, Effects, Emitter, Flags, Instance, Options, Site};
@@ -61,7 +62,7 @@ impl Chip for Memories {
 }
 
 /// The test chip with `code` and `ram` at the starts of its flash and its RAM, zero after them.
-pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Soc<Memories> {
+pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Bus<Memories> {
     for bytes in [&mut code, &mut ram] {
         assert!(bytes.len() <= SIZE as usize, "{} bytes", bytes.len());
         bytes.resize(SIZE as usize, 0);
@@ -70,11 +71,44 @@ pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Soc<Memories> {
         code: Flash::new(code),
         ram: Ram::new(ram),
     };
-    Soc::new(memories)
+    Bus::new(memories)
+}
+
+/// The tests' `Fetch`: it peeks `memory`, a bus, and records the address of each halfword it fetched, in place of the
+/// engine's fetch, which marks them in a core. Its list holds a block of the cap without an allocation.
+pub(crate) struct Recorder<'a> {
+    memory: &'a dyn ExecutableMemory,
+    /// The address of each fetch, in order.
+    pub(crate) fetched: Vec<u32>,
+}
+
+impl<'a> Recorder<'a> {
+    /// A recorder of `memory` that fetched nothing yet.
+    pub(crate) fn new(memory: &'a dyn ExecutableMemory) -> Self {
+        Self {
+            memory,
+            fetched: Vec::with_capacity(256),
+        }
+    }
+}
+
+impl Fetch for Recorder<'_> {
+    fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault> {
+        let word = self
+            .memory
+            .peek(addr, width)
+            .map_err(|BusFault { .. }| Fault {
+                kind: FaultKind::Bus,
+                addr,
+                access: AccessKind::Fetch,
+            })?;
+        self.fetched.push(addr);
+        Ok(word)
+    }
 }
 
 /// The chip of a flash that holds `code` and no more, whose end ends a block: the stop tests' samples (stops.rs).
-pub(super) fn code_only(code: Vec<u8>) -> Soc<CodeOnly> {
+pub(super) fn code_only(code: Vec<u8>) -> Bus<CodeOnly> {
     assert!(
         code.len() <= CODE_ONLY[0].size as usize,
         "{} bytes",
@@ -84,7 +118,7 @@ pub(super) fn code_only(code: Vec<u8>) -> Soc<CodeOnly> {
         code: Flash::new(code),
         ram: Ram::new(Vec::new()),
     };
-    Soc::new(memories)
+    Bus::new(memories)
 }
 
 /// The code-only chip: a flash at [`CODE`], its window that of the longest sample; past a shorter flash's bytes the
@@ -188,13 +222,15 @@ const fn options(resolutions: crate::Resolutions) -> Options {
 fn block(code: &[u16]) -> Vec<u8> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(0x1000, 0);
-    let mut space = chip(bytes, Vec::new());
+    let space = chip(bytes, Vec::new());
     let mut out = BlockOut::new(layout());
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
     };
-    isa().translate(&mut space, key, &mut out).unwrap();
+    isa()
+        .translate(&mut Recorder::new(&space), key, &mut out)
+        .unwrap();
     out.finish().unwrap().collect()
 }
 
@@ -214,17 +250,23 @@ fn a_cleared_block_out_writes_the_bytes_of_a_fresh_one() {
     }
     let mut space = chip(bytes, Vec::new());
     let key = |pc| BlockKey { pc, word: 1 << 8 };
-    let write_second = |space: &mut Soc<Memories>, out: &mut BlockOut| -> Vec<u8> {
+    let write_second = |space: &mut Bus<Memories>, out: &mut BlockOut| -> Vec<u8> {
         out.clear();
-        isa().translate(space, key(CODE + 0x100), out).unwrap();
+        isa()
+            .translate(&mut Recorder::new(space), key(CODE + 0x100), out)
+            .unwrap();
         out.finish().unwrap().collect()
     };
     let fresh = write_second(&mut space, &mut BlockOut::new(layout()));
     let mut reused = BlockOut::new(layout());
-    isa().translate(&mut space, key(CODE), &mut reused).unwrap();
+    isa()
+        .translate(&mut Recorder::new(&space), key(CODE), &mut reused)
+        .unwrap();
     assert_ne!(reused.finish().unwrap().collect::<Vec<u8>>(), fresh);
     assert_eq!(write_second(&mut space, &mut reused), fresh);
-    isa().translate(&mut space, key(CODE), &mut reused).unwrap();
+    isa()
+        .translate(&mut Recorder::new(&space), key(CODE), &mut reused)
+        .unwrap();
     assert_eq!(write_second(&mut space, &mut reused), fresh);
 }
 
@@ -600,7 +642,7 @@ fn a_store_of_rax_at_rdx_swaps_them() {
     let mut cold = Colds::new();
     let mut x = emitter_in(&mut out, &mut cold);
     let (rax, _, rdx) = (x.scratch(), x.scratch(), x.scratch());
-    x.store(sim::memory::Width::W32, sim::memory::Align::Any, rdx, rax);
+    x.store(sim::memory::Width::W32, sim::Align::Any, rdx, rax);
     let code: Vec<u8> = x.into_out().finish().unwrap().collect();
     let swap = x64(|a| dynasm!(a ; .arch x64 ; xchg eax, edx));
     assert_access(&code, &[swap], false, 4);
@@ -965,13 +1007,15 @@ fn no_span_holds_a_store() {
     for store in [0x6008, 0x8008, 0xB401, 0xC101] {
         let program: [u16; 6] = [0x3001, 0x3001, store, 0x3001, 0x3001, 0xE7FE];
         let bytes = program.iter().flat_map(|h| h.to_le_bytes()).collect();
-        let mut space = chip(bytes, Vec::new());
+        let space = chip(bytes, Vec::new());
         let mut out = BlockOut::new(layout());
         let key = BlockKey {
             pc: CODE,
             word: 1 << 8,
         };
-        isa().translate(&mut space, key, &mut out).unwrap();
+        isa()
+            .translate(&mut Recorder::new(&space), key, &mut out)
+            .unwrap();
         let span = |pc: u32| out.boundaries().iter().find(|b| b.pc == pc).map(|b| b.span);
         let spans = [span(CODE + 2), span(CODE + 4), span(CODE + 6)];
         assert_eq!(spans, [Some(1), Some(0), Some(0)], "{store:#06x}");

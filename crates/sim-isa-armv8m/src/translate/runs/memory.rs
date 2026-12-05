@@ -3,7 +3,8 @@
 //! the flash's last bytes 0xF1 to 0xFF (`super::memory`).
 
 use sim::RunEnd;
-use sim::memory::{AccessKind, Fault, FaultKind, Soc, Width};
+use sim::memory::{Bus, Width};
+use sim::{AccessKind, Fault, FaultKind};
 
 use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, first_block, read};
 use crate::translate::tests::Memories;
@@ -85,7 +86,7 @@ fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() 
             &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)],
         );
         assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-        let memory = &core.soc;
+        let memory = core.bus();
         assert_eq!(read(memory, at, width), Ok(stored));
         assert_eq!(
             read(memory, at - 1, Width::W8),
@@ -104,7 +105,7 @@ fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() 
     };
     assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
     // The first byte of the halfword is the RAM's last, stored before the second faults.
-    assert_eq!(read(&core.soc, at, Width::W8), Ok(0x78));
+    assert_eq!(read(core.bus(), at, Width::W8), Ok(0x78));
 }
 
 /// `LDRD r0, r1, [r2]` and `STRD r0, r1, [r2]` [DDI0553 rB.z §C2.4.85 p.683, §C2.4.229 p.922].
@@ -154,7 +155,7 @@ fn strd_whose_second_word_faults_keeps_its_first() {
         access: AccessKind::Write,
     };
     assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-    let memory = &core.soc;
+    let memory = core.bus();
     assert_eq!(read(memory, at, Width::W32), Ok(0x1111_1111));
     assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 0));
 }
@@ -203,7 +204,10 @@ fn a_store_into_a_read_only_region_larger_than_the_ram_faults() {
 
 /// The core of `program` with the registers `regs`, each UNPREDICTABLE case executed: the Cortex-M33's resolution of
 /// a writeback into a transfer register [100230 r1p0-08 §C.11 p.126-127].
-fn executing(program: &[u16], regs: &[(Field, u32)]) -> sim::Core<crate::Armv8m, Soc<Memories>> {
+fn executing(
+    program: &[u16],
+    regs: &[(Field, u32)],
+) -> sim_engine::Core<crate::Armv8m, Bus<Memories>> {
     let mut core = core(program, regs);
     core.isa = super::isa_with(true, |_| crate::Resolution::Execute);
     core
@@ -235,7 +239,7 @@ fn strd_with_writeback_into_a_transfer_register_stores_its_initial_value() {
     let regs = [(access!(r[2]), RAM + 0x100), (access!(r[3]), 0x3333_3333)];
     let mut core = executing(&[0xE9E2, 0x2302, B_SELF], &regs);
     assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    let memory = &core.soc;
+    let memory = core.bus();
     assert_eq!(read(memory, RAM + 0x108, Width::W32), Ok(RAM + 0x100));
     assert_eq!(read(memory, RAM + 0x10C, Width::W32), Ok(0x3333_3333));
     assert_eq!(core.state.r[2], RAM + 0x108);

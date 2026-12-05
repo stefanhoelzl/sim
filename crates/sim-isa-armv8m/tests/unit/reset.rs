@@ -1,13 +1,13 @@
 //! `Armv8m::reset`: `TakeReset()` [DDI0553 rB.z §E2.1.402 p.2080-2081], each value cited.
 
 use sim::RunEnd;
-use sim::memory::Soc;
+use sim::memory::Bus;
 use sim_isa_armv8m::{Armv8m, Armv8mState, Exception, ExecutionState};
 
 use crate::{CODE, RAM, RAM_SIZE, chip, raised, step};
 
 /// A vector table at `CODE`: `SP_main` `0x2000_8003`, the reset vector `start`; then `code` from `CODE + 8` on.
-fn space(start: u32, code: &[u16]) -> Soc<crate::Memories> {
+fn space(start: u32, code: &[u16]) -> Bus<crate::Memories> {
     let mut bytes: Vec<u8> = [0x2000_8003, start]
         .iter()
         .flat_map(|w: &u32| w.to_le_bytes())
@@ -88,8 +88,9 @@ fn reset_uses_only_the_tbloff_bits_of_vtor() {
 #[test]
 fn a_reset_vector_with_bit_0_clear_gives_t_0_and_inv_state() {
     let mut core = crate::core(&[0]);
-    core.soc = space(CODE + 8, &[0x2001]);
-    Armv8m::reset(&mut core.state, &core.soc, CODE);
+    *core.bus_mut() = space(CODE + 8, &[0x2001]);
+    let bus = core.bus().clone();
+    Armv8m::reset(&mut core.state, &bus, CODE);
     assert_eq!((core.state.pc, core.state.t), (CODE + 8, 0));
     assert_eq!(step(&mut core), RunEnd::Sync);
     assert!(raised(&core, Exception::InvState));

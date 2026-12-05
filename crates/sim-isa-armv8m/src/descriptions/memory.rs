@@ -6,8 +6,9 @@
 //! privilege changes no access, which the backlog item `A-mpu-enforce` takes; they are unprivileged in every mode
 //! [DDI0553 rB.z §E2.1.301 p.2045]. The memory hints (PLD, PLI, and the reserved ones) are NOPs.
 
+use sim::Align;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
-use sim::memory::{Align, Width};
+use sim::memory::Width;
 
 use super::helpers::SP;
 use crate::facts::{self, Access, Facts, Size, SpSource, Transfer};

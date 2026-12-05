@@ -2,9 +2,9 @@
 //! run again by a later stop there, so that a repeated stop compiles nothing. Every stop equals the run at block cap 1 to
 //! the same deadline; what the translator compiles and flushes is read through its counters only.
 
-use sim::Core;
-use sim::memory::Soc;
+use sim::memory::Bus;
 use sim_engine::__private::{blocks, stats, with_kept};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
@@ -24,7 +24,7 @@ fn compiled(translator: &Translator<Armv8m, Memories>) -> u64 {
 /// blocks the runs compiled.
 fn stops(
     translator: &mut Translator<Armv8m, Memories>,
-    start: &Core<Armv8m, Soc<Memories>>,
+    start: &Core<Armv8m, Bus<Memories>>,
     deadlines: impl Iterator<Item = u64>,
     expected: &[super::Outcome],
 ) -> u64 {
@@ -61,10 +61,8 @@ fn a_stop_past_stale_flags_after_another_region_layout_is_exact() {
     // change of the layout flushes the cache, so that each core's stops run its own code. The table keeps the 47 spans.
     let first = core(&long_span(FILLERS[0]), &[]);
     let program = long_span(FILLERS[1]);
-    let second = Core {
-        soc: memory(&program, 0x100),
-        ..core(&program, &[])
-    };
+    let mut second = core(&program, &[]);
+    *second.bus_mut() = memory(&program, 0x100);
     let expected = [at_cap_1(&first, 50), at_cap_1(&second, 50)];
     let mut translator = with_kept(1 << 20, 64).unwrap();
     for round in 0..2_u64 {
@@ -164,12 +162,11 @@ fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
     let expected = at_cap_1(&start, last);
     let mut translator = with_kept(1 << 20, 64).unwrap();
     // One chip for every pass: a clone takes a fresh code key, which flushes the cache.
-    let mut soc = Some(start.soc.clone());
+    let mut kept = Some(start.clone());
     let mut pass = |translator: &mut Translator<Armv8m, Memories>| {
-        let mut core = Core {
-            soc: soc.take().unwrap(),
-            ..start.clone()
-        };
+        let mut core = kept.take().unwrap();
+        core.isa = start.isa.clone();
+        (core.state, core.clock, core.budget) = (start.state, start.clock, start.budget);
         let before = compiled(translator);
         for deadline in 1..=last {
             let end = super::run(translator, &mut core, deadline);
@@ -180,7 +177,7 @@ fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
                 "at {deadline}"
             );
         }
-        soc = Some(core.soc);
+        kept = Some(core);
         compiled(translator) - before
     };
     // The first pass: the 2 blocks and the 94 spans.

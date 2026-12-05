@@ -9,13 +9,14 @@
 use sim_test_support as _;
 
 mod budget;
+mod bus;
 mod clock;
 mod code;
 mod desc;
 mod elf;
 mod enc;
 mod models;
-mod pieces;
 mod route;
 mod time;
+mod transfers;
 mod wide;

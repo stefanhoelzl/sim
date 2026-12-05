@@ -6,11 +6,13 @@
 
 use sim::Translate;
 use sim::memory::{
-    Access, AccessKind, Align, Chip, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped,
-    Parts, ReadResponse, Soc, Target, Width, WriteResponse,
+    Access, Bus, Chip, ExecutableMemory, Flash, MemoryMapped, ReadResponse, Target, Width,
+    WriteResponse,
 };
 use sim::time::{Clock, CycleAt, Freq, Instant};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
+use sim::{CycleBudget, RunEnd};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState, Exception};
 
@@ -58,11 +60,15 @@ const EVERYWHERE: &[Target<Everywhere>] = &[
 /// The parts of the core's alignment of the access as a read takes them on [`EVERYWHERE`]: the pieces its targets
 /// saw, then its fault, which is the core's, since no target faults and every piece has one.
 fn parts(addr: u32, width: Width, align: Align) -> Vec<Part> {
-    let mut soc = Soc::<Everywhere>::new(Everywhere::default());
+    let mut soc = Bus::<Everywhere>::new(Everywhere::default());
     let at = Instant::from_ps(0);
     let end = match Armv8m::align(addr, width, align) {
-        Parts::One(piece) => soc.read_piece(piece, || at).map_err(|_bus| FaultKind::Bus),
-        Parts::Split(pieces) => soc.read(pieces, at).map_err(|f| f.kind),
+        Alignment::Aligned(transfer) => soc.read(transfer, || at).map_err(|_bus| FaultKind::Bus),
+        Alignment::Split { transfers, then } => transfers
+            .read(&mut |t| soc.read(t, || at))
+            .map_err(|f| f.kind)
+            .and_then(|value| then.map_or(Ok(value), Err)),
+        Alignment::Refused(kind) => Err(kind),
     };
     let seen = &soc.state().seen;
     let taken = seen.iter().map(|&(addr, width)| piece(addr, width));
@@ -208,7 +214,7 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         );
     }
     let edges = core(0x6000_0000);
-    assert_eq!(edges.soc.state().code.bytes().len() % 2, 0);
+    assert_eq!(edges.bus().state().code.bytes().len() % 2, 0);
 }
 
 impl Chip for Everywhere {
@@ -229,20 +235,20 @@ sim_test_support::test_routes!(
 
 /// A core whose pc is `pc`, on the chip of [`EDGES`], its flash `MOVS r0, #1` (T1, §C2.4.119), `B .` (T2, §C2.4.19),
 /// and `MOVS r0, #1` twice, so that a pc at a window's start or 6 past it runs a `MOVS`; its deadline cycle 1.
-fn core(pc: u32) -> Core<Armv8m, Soc<Edges>> {
+fn core(pc: u32) -> Core<Armv8m, Bus<Edges>> {
     let code = [0x2001_u16, 0xE7FE, 0x2001, 0x2001];
     let code = Flash::new(code.iter().flat_map(|h| h.to_le_bytes()).collect());
-    Core {
-        isa: isa(),
-        state: Armv8mState {
+    Core::new(
+        isa(),
+        Armv8mState {
             t: 1,
             pc,
             ..Armv8mState::default()
         },
-        soc: Soc::new(Edges { code }),
-        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
-        budget: CycleBudget::new(CycleAt::new(1)),
-    }
+        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        CycleBudget::new(CycleAt::new(1)),
+        Bus::new(Edges { code }),
+    )
 }
 
 /// A fetch at the first and the last halfwords of the execute-never ranges faults `ExecuteNever` before the route,

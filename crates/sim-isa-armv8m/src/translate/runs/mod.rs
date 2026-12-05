@@ -25,12 +25,15 @@ mod rest;
 mod shifts;
 mod system;
 
-use sim::memory::{Fault, Pieces, Soc, Width};
+use sim::Fault;
+use sim::Transfers;
+use sim::memory::{Bus, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
-use sim::{Core, CycleBudget, RunEnd, Translate as _};
+use sim::{CycleBudget, RunEnd, Translate as _};
+use sim_engine::Core;
 use sim_engine::Translator;
 
-use super::tests::Memories;
+use super::tests::{Memories, Recorder};
 use crate::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits, Resolutions};
 
 /// A field of the state, by its accessor.
@@ -80,7 +83,7 @@ fn isa_with(dsp: bool, resolutions: Resolutions) -> Armv8m {
 
 /// The code region with `code` at its start, the flash's last bytes 0xF1 to 0xFF; the RAM with each byte its offset's
 /// low byte plus 0x80, wrapping.
-fn memory(code: &[u16]) -> Soc<Memories> {
+fn memory(code: &[u16]) -> Bus<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     for (i, byte) in (0xF1..=0xFF_u8).enumerate() {
@@ -93,14 +96,14 @@ fn memory(code: &[u16]) -> Soc<Memories> {
 }
 
 /// The little-endian word of `width` at `addr` of `soc`, read on a clone: the test's memory as the run left it.
-fn read(soc: &Soc<Memories>, addr: u32, width: Width) -> Result<u32, Fault> {
-    soc.clone()
-        .read(Pieces::split(addr, width), Instant::from_ps(0))
+fn read(soc: &Bus<Memories>, addr: u32, width: Width) -> Result<u32, Fault> {
+    let mut soc = soc.clone();
+    Transfers::split(addr, width).read(&mut |t| soc.read(t, || Instant::from_ps(0)))
 }
 
 /// A core at the start of `code`, in Thumb state, the stack in the middle of the RAM, the registers `regs` set; the
 /// DSP extension present, every UNPREDICTABLE case UNDEFINSTR after its condition test.
-fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
+fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + RAM_SIZE / 2,
@@ -110,27 +113,29 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
         *field(&mut state) = value;
     }
     state.pc = CODE;
-    Core {
-        isa: isa_with(true, crate::unpredictable::undefined),
+    Core::new(
+        isa_with(true, crate::unpredictable::undefined),
         state,
-        soc: memory(code),
-        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        CycleBudget::new(CycleAt::ZERO),
+        memory(code),
+    )
 }
 
 /// Runs `core` on a new translator until the cycle `deadline`.
-fn run(core: &mut Core<Armv8m, Soc<Memories>>, deadline: u64) -> RunEnd {
+fn run(core: &mut Core<Armv8m, Bus<Memories>>, deadline: u64) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
     Translator::new().unwrap().run(core)
 }
 
 /// Runs the first block of `core`, which a program ends with `B .`, to its end: the deadline falls in its last
 /// instruction, a cycle after the cycles of those before it.
-fn first_block(core: &mut Core<Armv8m, Soc<Memories>>) -> RunEnd {
+fn first_block(core: &mut Core<Armv8m, Bus<Memories>>) -> RunEnd {
     let mut items = super::Items::new();
     let key = core.isa.key(&core.state);
-    core.isa.form(&mut core.soc, key, &mut items).unwrap();
+    core.isa
+        .form(&mut Recorder::new(core.bus()), key, &mut items)
+        .unwrap();
     let last = items.len() - 1;
     let before: u64 = items[..last].iter().map(|i| u64::from(i.cost)).sum();
     run(core, before + 1)

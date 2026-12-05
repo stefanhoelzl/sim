@@ -1,9 +1,10 @@
 # Feature 5b: code in RAM
 
-Status: built (741e5e2e3); agreed by the human; the design read's ten findings folded in, accepted by the lead
-(2026-12-03). Milestone: [memory-access](README.md). Concept: [concept.md](concept.md), whose sections "Executable
-memory", "The helper", and "Code that changes" this note builds without repeating them. It builds on feature 4's helper
-([helper.md](helper.md), built in a8f587371) and runs feature 5a's firmware
+Status: built (741e5e2e3), its marks and key reshaped by feature 12 ([bus.md](bus.md)); agreed by the human; the
+design read's ten findings folded in, accepted by the lead (2026-12-03). Milestone: [memory-access](README.md).
+Concept: [concept.md](concept.md), whose sections "Executable memory", "The helper", and "Code that changes" this note
+builds without repeating them. It builds on feature 4's helper ([helper.md](helper.md), built in a8f587371) and runs
+feature 5a's firmware
 ([code-in-ram-firmware.md](code-in-ram-firmware.md), built in e94386c48). The code it cites is f8faf8e14's.
 
 Oracle tests: e94386c48 `bench/firmware/code-in-ram/` `bench/firmware/membench/expected.txt`
@@ -198,9 +199,11 @@ more than 0.5 %; this feature writes `bench/numbers.toml` anew.
 - The test edits again span the ISA tests, the model tests, and the engine's, about ten files.
 
 ## Invariants not enforced by types
-- **`marks-cover-cache`**: every halfword of a cached block is marked in the `Soc` whose `CodeKey` the cache holds.
-  Why no type: the cache and the marks live in two crates. Its site: `Soc::fetch`'s doc, under `# Correctness`.
-  Tests: through `Soc::marked`, a block's every halfword is marked after its translation; the write tests above.
+- **`marks-cover-cache`** (reshaped by feature 12, [bus.md](bus.md#invariants-not-enforced-by-types): gone, the ISA
+  reaches code only through the core's `Fetch`): every halfword of a cached block is marked in the `Soc` whose
+  `CodeKey` the cache holds. Why no type: the cache and the marks live in two crates. Its site: `Soc::fetch`'s doc,
+  under `# Correctness`. Tests: through `Soc::marked`, a block's every halfword is marked after its translation; the
+  write tests above.
 - **`translator-runs-one-code`** goes ([What each item becomes](#what-each-item-becomes)).
 
 ## Mechanisms added, each with what it replaces
@@ -217,9 +220,10 @@ The `Code` trait and its implementation, `FaultKind::NotExecutable`, `StopReason
 
 ## Decisions
 The human's, 2026-12-02, each as the draft recommended:
-1. **The marks live in the `Soc`**, beside its windows, not in the translator. Why: the concept puts the test where a
-   write by the translated code and one by the core in Rust meet, which is `Soc::write`; the translator's marks would
-   miss the core's own writes, such as exception stacking later.
+1. **The marks live in the `Soc`**, beside its windows, not in the translator (reshaped by feature 12: the marks are
+   the core's, which tests them before every write it makes, [bus.md](bus.md#decisions), 2). Why: the concept puts the
+   test where a write by the translated code and one by the core in Rust meet, which is `Soc::write`; the translator's
+   marks would miss the core's own writes, such as exception stacking later.
 2. **`CodeKey` replaces the invariant `translator-runs-one-code`**: a key taken fresh by a new `Soc`, a clone, a
    change, and `state_mut`, compared at each run's entry. Why: with code that changes, a core and its clone through
    one translator no longer hold the same code, and the invariant would be false in the tests that share a translator;

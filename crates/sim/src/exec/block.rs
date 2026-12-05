@@ -4,7 +4,7 @@
 //! once and kept, so writing a block allocates nothing (specs/planned/vectors-and-speed/compile-buffers.md).
 //!
 //! ```text
-//!  engine ──► BlockOut::new(layout) ──► clear ──► Translate::translate(soc, key, out) ──► BlockOut::finish
+//!  engine ──► BlockOut::new(layout) ──► clear ──► Translate::translate(code, key, out) ──► BlockOut::finish
 //!                                         ▲         │ begin(), asm(), exit_*(), read/write()│ the code's bytes
 //!                                         │         ▼                                       ▼
 //!                                         └──── the next block ◄──────────────── the engine places them
@@ -29,7 +29,8 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssemble
 
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
-use crate::memory::{Align, Code, Fault, Parts, Width};
+use super::{Align, Alignment, Fault};
+use crate::memory::Width;
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -147,6 +148,20 @@ impl MapReg {
     }
 }
 
+/// What a translator reads code through: the core's fetch.
+///
+/// It reads the content at an address from the core's bus and marks the halfwords it read, so that a write of the core
+/// that changes them changes the core's code. The engine implements it; an ISA reaches code only through it. A call
+/// through `dyn` happens at a translated halfword, never at an access.
+pub trait Fetch {
+    /// The little-endian value of `width` at `addr`, zero-extended, its halfwords marked.
+    ///
+    /// # Errors
+    /// [`FaultKind::Bus`](super::FaultKind::Bus) of a [`AccessKind::Fetch`](super::AccessKind::Fetch) at `addr` where
+    /// the bus has no content there.
+    fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault>;
+}
+
 /// An ISA the translator runs: it writes the code of a block into a [`BlockOut`].
 ///
 /// # Safety
@@ -177,19 +192,19 @@ pub unsafe trait Translate {
     /// Sets the pc of `state`: the engine's, after each exit.
     fn set_pc(state: &mut Self::State, pc: u32);
 
-    /// The core's alignment of a data access of `width` at `addr` that an instruction asks `align` of: the one piece the
-    /// core makes it, or the pieces it splits it into and the core's fault at which it stops, if any. The engine's
-    /// access calls it.
-    fn align(addr: u32, width: Width, align: Align) -> Parts;
+    /// The core's alignment of a data access of `width` at `addr` that an instruction asks `align` of: the one transfer
+    /// the core makes it, the transfers it splits it into and the core's fault at which it stops, if any, or the core's
+    /// refusal. The engine's access calls it.
+    fn align(addr: u32, width: Width, align: Align) -> Alignment;
 
-    /// Writes the code of the block that starts at `entry` into `out`, its instructions fetched from the chip `soc` by
-    /// [`Code::fetch`], which marks them.
+    /// Writes the code of the block that starts at `entry` into `out`, its instructions read by `code`'s [`Fetch::fetch`],
+    /// the core's, which marks them.
     ///
     /// # Errors
     /// The [`Fault`] of the fetch of the block's first instruction.
     fn translate(
         &self,
-        soc: &mut dyn Code,
+        code: &mut dyn Fetch,
         entry: BlockKey,
         out: &mut BlockOut,
     ) -> Result<(), Fault>;
@@ -201,7 +216,7 @@ pub unsafe trait Translate {
     /// As [`Translate::translate`].
     fn translate_first(
         &self,
-        soc: &mut dyn Code,
+        code: &mut dyn Fetch,
         entry: BlockKey,
         count: NonZeroUsize,
         out: &mut BlockOut,
@@ -497,7 +512,8 @@ pub enum Direction {
 /// engine's access of that form share.
 ///
 /// ```
-/// use sim::memory::{Align, Width};
+/// use sim::Align;
+/// use sim::memory::Width;
 /// use sim::{AccessForm, Direction};
 ///
 /// let form = AccessForm::new(Width::W16, Direction::Write, Align::Natural);

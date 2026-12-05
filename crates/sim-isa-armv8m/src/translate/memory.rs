@@ -7,8 +7,9 @@
 
 use dynasmrt::{DynasmApi, DynasmLabelApi};
 use sim::__private::enc::{self, Index, Mem, Size};
+use sim::Align;
 use sim::desc::RegNotPc;
-use sim::memory::{Align, Width};
+use sim::memory::Width;
 use sim::{BlockOut, ColdLabel, FaultExit, HostReg, Raise, Stage};
 
 use super::Site;

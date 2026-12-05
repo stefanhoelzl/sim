@@ -14,7 +14,7 @@ pub(crate) fn write_results<M: TestMachine>(
     else {
         return Err("no symbol bench_out or bench_out_len".to_owned());
     };
-    let sram = core.soc().state().memories().sram.bytes();
+    let sram = core.bus().state().memories().sram.bytes();
     let read = |addr: u32, len: usize| {
         addr.checked_sub(SRAM)
             .and_then(|offset| usize::try_from(offset).ok())

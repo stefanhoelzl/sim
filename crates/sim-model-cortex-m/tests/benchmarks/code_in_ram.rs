@@ -62,7 +62,7 @@ fn check(name: &str) {
     let (one, split) = (run(name, false), run(name, true));
     assert_eq!(split.cycles(), one.cycles(), "{name}");
     assert_eq!(split.state(), one.state(), "{name}");
-    assert!(split.soc() == one.soc(), "{name}: the memory");
+    assert!(split.bus() == one.bus(), "{name}: the memory");
 }
 
 /// Code copied from flash to RAM and called: a loop, an IT block, a `TBB` table, a 32-bit instruction at an odd

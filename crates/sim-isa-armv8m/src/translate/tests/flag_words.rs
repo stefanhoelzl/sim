@@ -6,14 +6,15 @@ use core::num::NonZeroUsize;
 use std::path::Path;
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Chip, Flash, Ram, Soc, Target};
+use sim::memory::{Bus, Chip, Flash, Ram, Target};
 use sim::time::{Clock, CycleAt, Freq};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{CycleBudget, RunEnd};
+use sim_engine::Core;
 use sim_engine::Translator;
 
 use super::{
-    BlockKey, BlockOut, CHIP, CODE, Colds, Flags, HostReg, Instance, Memories, RAX, RCX, Translate,
-    X64, chip, emit_at, emitter_in, holds, instances_of, isa, layout, x64,
+    BlockKey, BlockOut, CHIP, CODE, Colds, Flags, HostReg, Instance, Memories, RAX, RCX, Recorder,
+    Translate, X64, chip, emit_at, emitter_in, holds, instances_of, isa, layout, x64,
 };
 use crate::__private::with_block_cap;
 use crate::translate::decode;
@@ -292,7 +293,7 @@ fn the_samples_chip_is_sorted_and_its_windows_are_its_models_bytes() {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
     assert!(sorted);
     let core = core_of(&[]);
-    let memories = core.soc.state();
+    let memories = core.bus().state();
     let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
     let sizes: Vec<usize> = SAMPLES_CHIP.iter().map(|t| t.size as usize).collect();
     assert_eq!(sizes, lengths);
@@ -302,7 +303,7 @@ fn the_samples_chip_is_sorted_and_its_windows_are_its_models_bytes() {
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = SAMPLES_CHIP);
 
 /// A core with the samples `code`, 8 bytes each, which runs blocks of one instruction.
-fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Soc<Samples>> {
+fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Bus<Samples>> {
     let mut bytes: Vec<u8> = code
         .iter()
         .flatten()
@@ -314,20 +315,20 @@ fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Soc<Samples>> {
         code: Flash::new(bytes),
         ram: Ram::new(vec![0x81; CHIP[1].size as usize]),
     };
-    Core {
-        isa: capped(1),
-        state: Armv8mState::default(),
-        soc: Soc::new(memories),
-        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+    Core::new(
+        capped(1),
+        Armv8mState::default(),
+        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        CycleBudget::new(CycleAt::ZERO),
+        Bus::new(memories),
+    )
 }
 
 /// Runs the sample at `pc` on `core` at ITSTATE `itstate` from the flag words `flags`, R0 to R12 from `base` on and the
 /// monitor `exclusive`: how the run ends, the state after it with the flag words 0, and those words.
 fn run_sample(
     translator: &mut Translator<Armv8m, Samples>,
-    core: &mut Core<Armv8m, Soc<Samples>>,
+    core: &mut Core<Armv8m, Bus<Samples>>,
     ((pc, itstate), (base, exclusive)): ((u32, u8), (u32, u32)),
     flags: [u32; 6],
 ) -> (RunEnd, Armv8mState, [u32; 6]) {
@@ -406,7 +407,7 @@ fn runs_of(samples: &[(String, Instance)]) -> ([bool; 6], [bool; 6]) {
             }
         }
     }
-    assert_eq!(clear.soc, set.soc);
+    assert_eq!(clear.bus(), set.bus());
     (read, written)
 }
 
@@ -487,23 +488,24 @@ fn capped(cap: usize) -> Armv8m {
 }
 
 /// The code of the block of `PROGRAM`, or of its first `count` instructions, and the bytes its translation fetched:
-/// the halfwords the chip marked.
+/// the halfwords its fetch read.
 fn fetched(isa: &Armv8m, count: Option<usize>) -> (Vec<u8>, u32) {
     let bytes = PROGRAM.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let mut soc = chip(bytes, Vec::new());
+    let soc = chip(bytes, Vec::new());
+    let mut fetch = Recorder::new(&soc);
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
     };
     let mut out = BlockOut::new(layout());
     match count.and_then(NonZeroUsize::new) {
-        None => isa.translate(&mut soc, key, &mut out),
-        Some(count) => isa.translate_first(&mut soc, key, count, &mut out),
+        None => isa.translate(&mut fetch, key, &mut out),
+        Some(count) => isa.translate_first(&mut fetch, key, count, &mut out),
     }
     .unwrap();
     let addresses: Vec<u32> = (CODE..CODE + ENDS[4])
         .step_by(2)
-        .filter(|&addr| soc.marked(addr))
+        .filter(|addr| fetch.fetched.contains(addr))
         .collect();
     let end = addresses.last().unwrap() + 2 - CODE;
     let halfwords: Vec<u32> = (0..end).step_by(2).map(|at| CODE + at).collect();

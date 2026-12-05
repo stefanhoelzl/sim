@@ -6,9 +6,10 @@
 
 use core::ops::Range;
 
-use sim::memory::Soc;
-use sim::{Core, RunEnd};
+use sim::RunEnd;
+use sim::memory::Bus;
 use sim_engine::__private::{stats, with_arena};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
@@ -72,14 +73,14 @@ fn programs(setters: &[&[u16]], cond: u16) -> Vec<Vec<u16>> {
 }
 
 /// A translator and the core it runs a program's runs on, whose chip keeps the key of its code over them.
-type Side = (Translator<Armv8m, Memories>, Core<Armv8m, Soc<Memories>>);
+type Side = (Translator<Armv8m, Memories>, Core<Armv8m, Bus<Memories>>);
 
 /// The first difference of `start`'s program `code` with `values` and flags `flags` (N, Z, C, V) on the first of the
 /// sides from the run at block cap 1 on the other, each side's core taking `start`'s state and budget: its ISA and
 /// clock are `start`'s, and no program changes its chip.
 fn difference(
     [(translator, ours), (reference, theirs)]: &mut [Side; 2],
-    (start, code): (&Core<Armv8m, Soc<Memories>>, &[u16]),
+    (start, code): (&Core<Armv8m, Bus<Memories>>, &[u16]),
     values: (u32, u32),
     flags: u32,
 ) -> Option<String> {
@@ -100,7 +101,7 @@ fn difference(
     let end = run(translator, ours, 1000);
     theirs.budget.set_deadline(ours.budget.now());
     let expected = reference.run(theirs);
-    let unchanged = ours.soc == start.soc && theirs.soc == start.soc;
+    let unchanged = ours.bus() == start.bus() && theirs.bus() == start.bus();
     assert!(unchanged, "{code:04x?} changes the memory");
     let same =
         (end, &ours.state, ours.budget.now()) == (expected, &theirs.state, theirs.budget.now());
@@ -122,10 +123,8 @@ fn check(class: Range<usize>, cond: u16) {
     for code in programs(&SETTERS[class], cond) {
         let start = core(&code, &[]);
         let mut sides = [start.isa.clone(), isa(1)].map(|isa| {
-            let core = Core {
-                isa,
-                ..start.clone()
-            };
+            let mut core = start.clone();
+            core.isa = isa;
             (with_arena(1 << 20).unwrap(), core)
         });
         for values in VALUES {

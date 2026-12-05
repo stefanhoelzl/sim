@@ -46,10 +46,10 @@ pub mod __private {
     }
 }
 
-use sim::memory::{Chip, Soc};
+use sim::memory::{Bus, Chip};
 use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
-use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::Translator;
+use sim::{CycleBudget, RunEnd};
+use sim_engine::{Core, Translator};
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits};
 
 /// The options of a Cortex-M33.
@@ -93,7 +93,7 @@ pub struct Stop {
 /// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock, the translator that runs it, and its stop.
 ///
 /// ```
-/// use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+/// use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
 /// use sim::time::{Freq, Instant};
 /// use sim_engine::Translator;
 /// use sim_model_cortex_m::{CortexM, CortexMConfig, StopReason};
@@ -127,9 +127,9 @@ pub struct Stop {
 /// // The vector table: the stack, then the reset handler at 8, Thumb; movs r0, #42; bkpt.
 /// let mut flash: Vec<u8> = [0x2000_0400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
 /// flash.extend([0x2A, 0x20, 0x00, 0xBE]);
-/// let soc = Soc::<MyChip>::new(MyChip { flash: Flash::new(flash), ram: Ram::new(vec![0; 0x400]) });
+/// let bus = Bus::<MyChip>::new(MyChip { flash: Flash::new(flash), ram: Ram::new(vec![0; 0x400]) });
 /// let config = CortexMConfig { clock: Freq::from_hz(160_000_000)?, vtor: 0, halting_debug: true };
-/// let mut core = CortexM::new(config, soc, Translator::new()?)?;
+/// let mut core = CortexM::new(config, bus, Translator::new()?)?;
 /// core.run_until(Instant::from_ps(1_000_000));
 /// let stop = core.stop().ok_or("stopped")?;
 /// assert_eq!((stop.reason, stop.at), (StopReason::Halted, Instant::from_ps(12_500)));
@@ -137,7 +137,7 @@ pub struct Stop {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct CortexM<C: Chip> {
-    core: Core<Armv8m, Soc<C>>,
+    core: Core<Armv8m, Bus<C>>,
     translator: Translator<Armv8m, C>,
     stop: Option<Stop>,
 }
@@ -154,7 +154,7 @@ impl<C: Chip> core::fmt::Debug for CortexM<C> {
 }
 
 impl<C: Chip> CortexM<C> {
-    /// The core of `config` on `soc`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) that then sets
+    /// The core of `config` on `bus`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) that then sets
     /// halting debug. A faulting vector read leaves the core locked up, stopped at instant 0. The translator runs the
     /// core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
     ///
@@ -165,7 +165,7 @@ impl<C: Chip> CortexM<C> {
     /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits).
     pub fn new(
         config: CortexMConfig,
-        soc: Soc<C>,
+        bus: Bus<C>,
         translator: Translator<Armv8m, C>,
     ) -> Result<Self, PeriodNotWhole> {
         let clock = Clock::new(config.clock)?;
@@ -183,16 +183,10 @@ impl<C: Chip> CortexM<C> {
             .expect("the m4 refill fits a u32")
             .with_unpredictable(unpredictable::m33);
         let mut state = Armv8mState::default();
-        Armv8m::reset(&mut state, &soc, config.vtor);
+        Armv8m::reset(&mut state, &bus, config.vtor);
         state.halting_debug = u32::from(config.halting_debug);
         let mut cortex = Self {
-            core: Core {
-                isa,
-                state,
-                soc,
-                clock,
-                budget: CycleBudget::new(CycleAt::ZERO),
-            },
+            core: Core::new(isa, state, clock, CycleBudget::new(CycleAt::ZERO), bus),
             translator,
             stop: None,
         };
@@ -260,10 +254,10 @@ impl<C: Chip> CortexM<C> {
         &self.core.state
     }
 
-    /// The chip the core runs on: its memory and its peripherals.
+    /// The bus the core runs on: its memory and its peripherals.
     #[must_use]
-    pub const fn soc(&self) -> &Soc<C> {
-        &self.core.soc
+    pub const fn bus(&self) -> &Bus<C> {
+        self.core.bus()
     }
 
     /// The edge of the core's cycle count; past the instants' range, the last instant.
@@ -339,7 +333,7 @@ const PRIORITY_BITS: PriorityBits = PriorityBits::Four;
 
 #[cfg(test)]
 mod tests {
-    use sim::memory::{AccessKind, Fault, FaultKind};
+    use sim::{AccessKind, Fault, FaultKind};
     use sim_isa_armv8m::{Resolution as R, Unpredictable as U};
 
     use super::*;

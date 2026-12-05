@@ -7,13 +7,13 @@
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
-use sim::memory::{
-    AccessKind, Chip, ExecutableMemory, Fault, FaultKind, MemoryMapped, Pieces, Ram, Soc, Target,
-    Width,
-};
+use sim::Transfers;
+use sim::memory::{Bus, Chip, ExecutableMemory, MemoryMapped, Ram, Target, Width};
 use sim::time::{CycleAt, Instant};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{AccessKind, Fault, FaultKind};
+use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::{stats, with_arena};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_test_support::allocations;
@@ -47,20 +47,20 @@ const BKPT: u16 = 0xBE00;
 const STRH: u16 = 0x8011;
 
 /// The RAM with `code` at `at`, zero elsewhere.
-fn chip(code: &[u16], at: u32) -> Soc<RamChip> {
+fn chip(code: &[u16], at: u32) -> Bus<RamChip> {
     let mut bytes = vec![0; SIZE as usize];
     for (k, halfword) in code.iter().enumerate() {
         let offset = at as usize + 2 * k;
         bytes[offset..offset + 2].copy_from_slice(&halfword.to_le_bytes());
     }
-    Soc::new(Ram::new(bytes))
+    Bus::new(Ram::new(bytes))
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// A core at `RAM + at`, which holds `code`, in Thumb state, with the registers `regs`, on blocks of at most `cap`.
-fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Armv8m, Soc<RamChip>> {
+fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Armv8m, Bus<RamChip>> {
     let mut state = Armv8mState {
         t: 1,
         pc: RAM + at,
@@ -69,24 +69,24 @@ fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Arm
     for &(slot, value) in regs {
         *slot(&mut state) = value;
     }
-    Core {
-        isa: isa(cap),
+    Core::new(
+        isa(cap),
         state,
-        soc: chip(code, at),
-        clock: clock(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        clock(),
+        CycleBudget::new(CycleAt::ZERO),
+        chip(code, at),
+    )
 }
 
 /// [`core_at`] the RAM's start.
-fn core(code: &[u16], regs: &[(Field, u32)], cap: usize) -> Core<Armv8m, Soc<RamChip>> {
+fn core(code: &[u16], regs: &[(Field, u32)], cap: usize) -> Core<Armv8m, Bus<RamChip>> {
     core_at(code, 0, regs, cap)
 }
 
 /// Runs `core` on `translator` to its BKPT, one run per deadline of `slices`; the last end.
 fn run_to_bkpt(
     translator: &mut Translator<Armv8m, RamChip>,
-    core: &mut Core<Armv8m, Soc<RamChip>>,
+    core: &mut Core<Armv8m, Bus<RamChip>>,
     slices: impl IntoIterator<Item = u64>,
 ) -> RunEnd {
     let mut end = RunEnd::BudgetSpent;
@@ -102,7 +102,7 @@ fn run_to_bkpt(
 
 /// `start` run to its BKPT in one run and in a run split at every cycle, at block caps 48 and 1: each run ends at the
 /// BKPT with the same state, cycles, and memory. The run of cap 48 in one run.
-fn check(start: &Core<Armv8m, Soc<RamChip>>) -> Core<Armv8m, Soc<RamChip>> {
+fn check(start: &Core<Armv8m, Bus<RamChip>>) -> Core<Armv8m, Bus<RamChip>> {
     let mut one = start.clone();
     let end = run_to_bkpt(&mut Translator::new().unwrap(), &mut one, [10_000]);
     assert!(matches!(end, RunEnd::Breakpoint { .. }), "{end:?}");
@@ -118,7 +118,7 @@ fn check(start: &Core<Armv8m, Soc<RamChip>>) -> Core<Armv8m, Soc<RamChip>> {
         for (run, name) in [(&whole, "one run"), (&split, "split")] {
             assert_eq!(run.state, one.state, "cap {cap}, {name}");
             assert_eq!(run.budget.now(), one.budget.now(), "cap {cap}, {name}");
-            assert_eq!(run.soc, one.soc, "cap {cap}, {name}");
+            assert_eq!(run.bus(), one.bus(), "cap {cap}, {name}");
         }
     }
     one
@@ -215,7 +215,7 @@ const SECOND: [u16; 3] = [0x2003, 0x2104, B_SELF];
 /// Runs `core` on `translator` to `deadline`, the budget's end; its r0 and r1, and the translator's flushes.
 fn ran(
     translator: &mut Translator<Armv8m, RamChip>,
-    core: &mut Core<Armv8m, Soc<RamChip>>,
+    core: &mut Core<Armv8m, Bus<RamChip>>,
     deadline: u64,
 ) -> (u32, u32, u64) {
     let end = run_to_bkpt(translator, core, [deadline]);
@@ -263,15 +263,15 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     );
     assert_eq!(stats(&translator).flushes, 0);
     // The byte written, r1's 0: `MOVS r0, #1` became 0x0001.
-    let ram = core.soc.state().bytes();
+    let ram = core.bus().state().bytes();
     assert_eq!(ram[(SIZE - 2) as usize..], [0x01, 0x00]);
     // A loop at the start, where no mark is: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
     // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once and clears the changed
     // byte, so that the loop's store exits no block: a warm run of eight passes enters the code twice, from the stop
     // inside the loop and where the last pass doesn't fit the budget.
     let at = Instant::from_ps(0);
-    core.soc
-        .write(Pieces::split(RAM, Width::W32), 0xE7FD_6011, at)
+    Transfers::split(RAM, Width::W32)
+        .write(0xE7FD_6011, &mut |t, v| core.bus_mut().write(t, v, || at))
         .unwrap();
     core.state.pc = RAM;
     core.state.r[2] = RAM + 0x80;
@@ -309,4 +309,455 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
     assert_eq!(end, Some(RunEnd::Breakpoint { pc: RAM + 14 }));
     assert!(stats(&translator).flushes > before + 100);
     assert_eq!(counted, 0);
+}
+
+/// The core's code tracking, moved from sim's tests/unit/code.rs (specs/planned/memory-access/bus.md, "Tests that decide
+/// done"): the marks of the halfwords a translated block fetched, through the read-only seam `__private::marked`; the
+/// core's writes, through `__private::write`, the function the helpers call, that change its code, read as the flush of
+/// the next run, and those that keep it; a clone and `bus_mut`.
+mod tracking {
+    use sim::memory::{
+        Bus, BusFault, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Transfer, Width,
+    };
+    use sim::time::CycleAt;
+    use sim::{AccessKind, CycleBudget, Fault, FaultKind, RunEnd, Transfers};
+    use sim_engine::__private::{marked, stats, write};
+    use sim_engine::Core;
+    use sim_engine::Translator;
+    use sim_isa_armv8m::{Armv8m, Armv8mState};
+
+    use super::BKPT;
+    use crate::{clock, isa};
+
+    /// The flash's window, executable: the 8 bytes of the tests and, past them, the probe's BKPT.
+    const FLASH: u32 = 0x0;
+    /// The halfword of the probe, a BKPT the tests run to read the key: never written, never one they mark.
+    const PROBE: u32 = FLASH + 8;
+    /// The RAM's window, executable.
+    const RAM: u32 = 0x100;
+    /// The window of a RAM without `peek`.
+    const DATA: u32 = 0x200;
+
+    /// The test chip's state: a flash, a RAM, and a RAM that isn't executable.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Memories {
+        flash: Flash,
+        ram: Ram,
+        data: Ram,
+    }
+
+    const DESCRIPTION: &[Target<Memories>] = &[
+        Target {
+            base: FLASH,
+            size: 12,
+            peek: Some(|c, offset, width| c.flash.peek(offset, width)),
+            read: |c, access| c.flash.read(access),
+            write: |c, access, value| c.flash.write(access, value),
+        },
+        Target {
+            base: RAM,
+            size: 8,
+            peek: Some(|c, offset, width| c.ram.peek(offset, width)),
+            read: |c, access| c.ram.read(access),
+            write: |c, access, value| c.ram.write(access, value),
+        },
+        Target {
+            base: DATA,
+            size: 8,
+            peek: None,
+            read: |c, access| c.data.read(access),
+            write: |c, access, value| c.data.write(access, value),
+        },
+    ];
+
+    /// The test chip's type.
+    struct Three;
+
+    impl Chip for Three {
+        type State = Memories;
+        const TARGETS: &'static [Target<Memories>] = DESCRIPTION;
+    }
+
+    // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+    sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
+
+    /// Invariants `description-sorted` and `even-ends` of the test chips.
+    #[test]
+    fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
+        for description in [DESCRIPTION
+            .iter()
+            .map(|t| (t.base, t.size))
+            .collect::<Vec<_>>()]
+        .into_iter()
+        .chain([ON_WORDS, BELOW].map(|d| d.iter().map(|t| (t.base, t.size)).collect()))
+        {
+            let sorted = description.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0);
+            let even = description
+                .iter()
+                .all(|&(base, size)| base % 4 == 0 && size % 4 == 0);
+            assert!(sorted && even, "{description:x?}");
+        }
+    }
+
+    /// `n` bytes of BKPTs.
+    fn bkpts(n: usize) -> Vec<u8> {
+        BKPT.to_le_bytes().repeat(n / 2)
+    }
+
+    /// A core on `bus`.
+    fn core_on<C: Chip>(bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
+        let state = Armv8mState {
+            t: 1,
+            ..Armv8mState::default()
+        };
+        Core::new(
+            isa(48),
+            state,
+            clock(),
+            CycleBudget::new(CycleAt::ZERO),
+            bus,
+        )
+    }
+
+    /// A core on the test chip, its flash and its RAM all BKPTs.
+    fn core() -> Core<Armv8m, Bus<Three>> {
+        core_on(Bus::new(Memories {
+            flash: Flash::new(bkpts(12)),
+            ram: Ram::new(bkpts(8)),
+            data: Ram::new(vec![0; 8]),
+        }))
+    }
+
+    /// Runs the BKPT at `pc` on `translator`, which compiles its block and marks its halfword, unless cached.
+    fn translate<C: Chip>(
+        translator: &mut Translator<Armv8m, C>,
+        core: &mut Core<Armv8m, Bus<C>>,
+        pc: u32,
+    ) {
+        core.state.pc = pc;
+        core.budget
+            .set_deadline(CycleAt::new(core.budget.now().get() + 100));
+        assert_eq!(translator.run(core), RunEnd::Breakpoint { pc });
+    }
+
+    /// Writes `value` of `width` at `addr` as the core does, each transfer through its write, and gives whether the
+    /// code changed: whether the next run, the probe's at `probe`, flushes `translator`.
+    fn changes<C: Chip>(
+        translator: &mut Translator<Armv8m, C>,
+        core: &mut Core<Armv8m, Bus<C>>,
+        (addr, width, value): (u32, Width, u32),
+        probe: u32,
+    ) -> bool {
+        Transfers::split(addr, width)
+            .write(value, |t, v| write(core, t, v))
+            .unwrap();
+        let flushes = stats(translator).flushes;
+        translate(translator, core, probe);
+        stats(translator).flushes != flushes
+    }
+
+    /// The addresses of the halfwords of a window of 8 bytes at `base` that are marked.
+    fn marks<B: ?Sized>(core: &Core<Armv8m, B>, base: u32) -> Vec<u32> {
+        (base..base + 8)
+            .step_by(2)
+            .filter(|&addr| marked(core, addr))
+            .collect()
+    }
+
+    /// A translated block marks each halfword it fetched; the bus's peek reads the same and marks none.
+    #[test]
+    fn a_fetch_marks_the_halfwords_it_read_and_a_peek_none() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core();
+        assert_eq!(core.bus().peek(RAM + 4, Width::W32), Ok(0xBE00_BE00));
+        assert_eq!(core.bus().peek(FLASH + 1, Width::W8), Ok(0xBE));
+        assert_eq!((marks(&core, RAM), marks(&core, FLASH)), (vec![], vec![]));
+        for pc in [RAM + 4, RAM + 6, RAM, FLASH + 2] {
+            translate(&mut translator, &mut core, pc);
+        }
+        assert_eq!(marks(&core, RAM), [RAM, RAM + 4, RAM + 6]);
+        assert_eq!(marks(&core, FLASH), [FLASH + 2]);
+        // A halfword's either byte names it.
+        assert!(marked(&core, RAM + 1) && marked(&core, FLASH + 3) && !marked(&core, FLASH + 1));
+    }
+
+    /// A run whose pc lies in a target without `peek` or outside every window ends in its fetch's bus fault and marks
+    /// nothing; the bus's peek there is a bus fault.
+    #[test]
+    fn a_fetch_that_reads_nothing_is_a_bus_fault_and_marks_nothing() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core();
+        for addr in [DATA, 0x80] {
+            core.state.pc = addr;
+            core.budget.set_deadline(CycleAt::new(100));
+            let fault = Fault {
+                kind: FaultKind::Bus,
+                addr,
+                access: AccessKind::Fetch,
+            };
+            assert_eq!(
+                translator.run(&mut core),
+                RunEnd::Fault { pc: addr, fault },
+                "{addr:#x}"
+            );
+            assert_eq!(
+                core.bus().peek(addr, Width::W16),
+                Err(BusFault::new()),
+                "{addr:#x}"
+            );
+        }
+        assert!(!marked(&core, DATA) && !marked(&core, 0x80));
+        assert_eq!(marks(&core, RAM), [] as [u32; 0]);
+    }
+
+    /// A write to the halfwords beside a marked one, or to a target without `peek`, keeps the code.
+    #[test]
+    fn a_write_beside_a_marked_halfword_keeps_the_key() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core();
+        translate(&mut translator, &mut core, RAM + 2);
+        for write in [
+            (RAM + 1, Width::W8, 0),
+            (RAM + 4, Width::W16, 0),
+            (RAM, Width::W16, 0),
+            (DATA + 2, Width::W16, 0),
+        ] {
+            assert!(
+                !changes(&mut translator, &mut core, write, PROBE),
+                "{write:x?}"
+            );
+        }
+        assert_eq!(marks(&core, RAM), [RAM + 2]);
+    }
+
+    /// A write over a mark that leaves its bytes keeps the code and the mark.
+    #[test]
+    fn a_write_of_the_same_bytes_keeps_the_key() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core();
+        translate(&mut translator, &mut core, RAM);
+        translate(&mut translator, &mut core, RAM + 2);
+        let same = [(RAM, Width::W32, 0xBE00_BE00), (RAM + 3, Width::W8, 0xBE)];
+        for write in same {
+            assert!(
+                !changes(&mut translator, &mut core, write, PROBE),
+                "{write:x?}"
+            );
+        }
+        assert_eq!(marks(&core, RAM), [RAM, RAM + 2]);
+    }
+
+    /// A byte, a halfword, and a word over a mark that change its bytes change the code, and so does each transfer of
+    /// an unaligned word: its byte, its halfword, and its last byte, each over a mark alone.
+    #[test]
+    fn a_write_that_changes_a_marked_halfword_changes_the_key() {
+        for (mark, addr, width) in [
+            (RAM + 2, RAM + 3, Width::W8),
+            (RAM + 2, RAM + 2, Width::W16),
+            (RAM + 6, RAM + 4, Width::W32),
+            (RAM, RAM + 1, Width::W32),
+            (RAM + 2, RAM + 1, Width::W32),
+            (RAM + 4, RAM + 1, Width::W32),
+        ] {
+            let mut translator = Translator::new().unwrap();
+            let mut core = core();
+            translate(&mut translator, &mut core, mark);
+            let label = format!("{mark:#x} {addr:#x} {width:?}");
+            assert!(
+                changes(&mut translator, &mut core, (addr, width, u32::MAX), PROBE),
+                "{label}"
+            );
+        }
+    }
+
+    /// The flash ignores a write: over a mark, it keeps its bytes, the code, and the mark.
+    #[test]
+    fn a_write_to_the_flash_over_a_mark_keeps_the_key() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core();
+        translate(&mut translator, &mut core, FLASH);
+        translate(&mut translator, &mut core, FLASH + 2);
+        assert!(!changes(
+            &mut translator,
+            &mut core,
+            (FLASH, Width::W32, 0),
+            PROBE
+        ));
+        assert_eq!(marks(&core, FLASH), [FLASH, FLASH + 2]);
+    }
+
+    /// A change clears every mark of every window: a later write that changes a halfword marked before keeps the code;
+    /// the transfers after the change are written.
+    #[test]
+    fn a_change_clears_every_mark_and_every_flag() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core();
+        for pc in [FLASH, RAM, RAM + 4] {
+            translate(&mut translator, &mut core, pc);
+        }
+        // An unaligned word over both marks of the RAM: its first byte changes the code, its other transfers are
+        // written.
+        assert!(changes(
+            &mut translator,
+            &mut core,
+            (RAM + 1, Width::W32, 0),
+            PROBE
+        ));
+        assert_eq!((marks(&core, RAM), marks(&core, FLASH)), (vec![], vec![]));
+        assert_eq!(core.bus().peek(RAM, Width::W32), Ok(0));
+        assert_eq!(core.bus().peek(RAM + 4, Width::W16), Ok(0xBE00));
+        assert!(!changes(
+            &mut translator,
+            &mut core,
+            (RAM + 4, Width::W16, 0x1234),
+            PROBE
+        ));
+        assert!(!changes(
+            &mut translator,
+            &mut core,
+            (RAM + 6, Width::W8, 0),
+            PROBE
+        ));
+    }
+
+    /// A clone has no mark and a key of its own: its first run on a translator shared with its original flushes it
+    /// once; `bus_mut` clears every mark and takes a fresh key, which the next run flushes once.
+    #[test]
+    fn a_clone_and_bus_mut_flush_a_shared_translator_once() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core();
+        translate(&mut translator, &mut core, RAM);
+        let mut clone = core.clone();
+        assert_eq!((marks(&clone, RAM), marks(&core, RAM)), (vec![], vec![RAM]));
+        assert_eq!(clone.bus(), core.bus());
+        translate(&mut translator, &mut clone, RAM);
+        assert_eq!(stats(&translator).flushes, 1);
+        translate(&mut translator, &mut core, RAM);
+        assert_eq!(stats(&translator).flushes, 2);
+        // The translator holds the original's key: a change through `bus_mut` is seen by no mark, and its next run
+        // flushes once.
+        core.bus_mut().state_mut().ram.bytes_mut()[..2].fill(0);
+        assert_eq!(marks(&core, RAM), [] as [u32; 0]);
+        translate(&mut translator, &mut core, PROBE);
+        translate(&mut translator, &mut core, PROBE);
+        assert_eq!(stats(&translator).flushes, 3);
+        assert_ne!(clone.bus(), core.bus());
+    }
+
+    /// A ROM whose writes are bus faults, of 8 bytes of BKPTs at 0.
+    const ROM: &[Target<Flash>] = &[Target {
+        base: 0,
+        size: 8,
+        peek: Some(Flash::peek),
+        read: Flash::read,
+        write: |_, _, _| Err(BusFault::new()),
+    }];
+
+    /// The chip of the ROM.
+    struct Rom;
+
+    impl Chip for Rom {
+        type State = Flash;
+        const TARGETS: &'static [Target<Flash>] = ROM;
+    }
+
+    // The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
+    sim_test_support::test_routes!(each_access_takes_its_route_to_the_rom = ROM);
+
+    /// A write over a mark that its target refuses is the write's bus fault, and changes no code.
+    #[test]
+    fn a_refused_write_over_a_mark_is_a_bus_fault_and_keeps_the_key() {
+        let mut translator = Translator::new().unwrap();
+        let mut core = core_on(Bus::<Rom>::new(Flash::new(bkpts(8))));
+        translate(&mut translator, &mut core, 0);
+        let halfword = Transfer::new(0, Width::W16).unwrap();
+        assert_eq!(write(&mut core, halfword, 0), Err(BusFault::new()));
+        translate(&mut translator, &mut core, 4);
+        assert_eq!((stats(&translator).flushes, marked(&core, 0)), (0, true));
+    }
+
+    /// A RAM's window of 0x200 bytes at `base`.
+    const fn ram_at(base: u32) -> Target<Ram> {
+        Target {
+            base,
+            size: 0x200,
+            peek: Some(Ram::peek),
+            read: Ram::read,
+            write: Ram::write,
+        }
+    }
+
+    /// A RAM's window based at a multiple of 4, alone in its 16 MB: the area of its marks starts at its base.
+    const ON_WORDS: &[Target<Ram>] = &[ram_at(0x1000_0000)];
+
+    /// The window of [`ON_WORDS`] 0x10 bytes higher, a second window below it in its 16 MB: the area of the marks
+    /// starts at the lower window's base, 0x10 bytes below the higher window's.
+    const BELOW: &[Target<Ram>] = &[
+        Target {
+            size: 0x10,
+            ..ram_at(0x1000_0000)
+        },
+        ram_at(0x1000_0010),
+    ];
+
+    /// The chip of the RAM based at a multiple of 4.
+    struct OnWords;
+
+    impl Chip for OnWords {
+        type State = Ram;
+        const TARGETS: &'static [Target<Ram>] = ON_WORDS;
+    }
+
+    /// The chip of the RAM with a window below it.
+    struct Below;
+
+    impl Chip for Below {
+        type State = Ram;
+        const TARGETS: &'static [Target<Ram>] = BELOW;
+    }
+
+    // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+    sim_test_support::test_routes!(
+        each_access_takes_its_route_to_the_ram_on_words = ON_WORDS,
+        each_access_takes_its_route_to_the_ram_above_another = BELOW,
+    );
+
+    /// The cases of a word over halfword 63 or 64 of an area, the last of a word of the marks' bits and the first of
+    /// the next: the marked halfword's offset in the area, the word's, its value, and whether it changes the code. The
+    /// halfwords are BKPTs, 0xBE00: the value changes only the halfwords where it holds another.
+    const BESIDE: [(u32, u32, u32, bool); 6] = [
+        (128, 126, 0xFFFF_BE00, true),
+        (126, 126, 0xBE00_FFFF, true),
+        (128, 126, 0xBE00_FFFF, false),
+        (126, 126, 0xFFFF_BE00, false),
+        (126, 124, 0xFFFF_BE00, true),
+        (128, 128, 0xBE00_FFFF, true),
+    ];
+
+    /// Each case of [`BESIDE`] on a core of `bus`, whose area of marks starts at `area`; its probe a BKPT at `probe`.
+    fn word_beside<C: Chip>(bus: impl Fn() -> Bus<C>, area: u32, probe: u32) {
+        for (mark, offset, value, changed) in BESIDE {
+            let mut translator = Translator::new().unwrap();
+            let mut core = core_on(bus());
+            translate(&mut translator, &mut core, area + mark);
+            let write = (area + offset, Width::W32, value);
+            let label = format!("{area:#x} {mark} {offset} {value:#x}");
+            assert_eq!(
+                changes(&mut translator, &mut core, write, probe),
+                changed,
+                "{label}"
+            );
+        }
+    }
+
+    /// In an area based at a multiple of 4, a word over halfword 63 or 64 changes the code where it changes a marked
+    /// halfword's bytes and keeps it where it changes only the other's: the unaligned word at offset 126 over both,
+    /// and the aligned word over each; in a window whose area starts at its base, and in one whose area starts at a
+    /// window below it in the same 16 MB.
+    #[test]
+    fn a_word_beside_a_word_of_the_marks_changes_the_key_where_it_changes_a_marked_halfword() {
+        let ram = || Ram::new(bkpts(0x200));
+        word_beside(|| Bus::<OnWords>::new(ram()), 0x1000_0000, 0x1000_0100);
+        word_beside(|| Bus::<Below>::new(ram()), 0x1000_0000, 0x1000_0100);
+    }
 }

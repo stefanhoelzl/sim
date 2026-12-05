@@ -19,10 +19,11 @@ use std::borrow::Cow;
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::with_arena;
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::descriptions::TABLES;
@@ -426,7 +427,7 @@ impl Chip for Memories {
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// The memory: the code, the RAM and the extra region with a pattern of words.
-fn memory(code: &[u16]) -> Soc<Memories> {
+fn memory(code: &[u16]) -> Bus<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     let pattern = |base: u32, size: u32| -> Vec<u8> {
@@ -439,12 +440,12 @@ fn memory(code: &[u16]) -> Soc<Memories> {
         ram: Ram::new(pattern(RAM, RAM_SIZE)),
         extra: Ram::new(pattern(EXTRA, EXTRA_SIZE)),
     };
-    Soc::new(memories)
+    Bus::new(memories)
 }
 
 /// The core of `case` at its code's start, in Thumb state, the SP in the middle of the RAM, the inactive one in its
 /// last quarter, its ISA with the case's DSP option and block cap.
-pub(crate) fn core(case: &Case) -> Core<Armv8m, Soc<Memories>> {
+pub(crate) fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
     let mut state = Armv8mState::default();
     for (r, &value) in state
         .r
@@ -464,13 +465,13 @@ pub(crate) fn core(case: &Case) -> Core<Armv8m, Soc<Memories>> {
     (state.control, state.ipsr) = (s.control, s.ipsr);
     (state.primask, state.basepri, state.faultmask) = (s.primask, s.basepri, s.faultmask);
     let cap = NonZeroUsize::new(case.cap).unwrap();
-    Core {
-        isa: with_block_cap(isa_with(case.dsp), cap).unwrap(),
+    Core::new(
+        with_block_cap(isa_with(case.dsp), cap).unwrap(),
         state,
-        soc: memory(&case.code),
-        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        CycleBudget::new(CycleAt::ZERO),
+        memory(&case.code),
+    )
 }
 
 fn set_flags(state: &mut Armv8mState, flags: [bool; 4]) {
@@ -484,7 +485,7 @@ fn set_flags(state: &mut Armv8mState, flags: [bool; 4]) {
 /// block cap 1.
 pub(crate) fn step(
     translator: &mut Translator<Armv8m, Memories>,
-    core: &mut Core<Armv8m, Soc<Memories>>,
+    core: &mut Core<Armv8m, Bus<Memories>>,
 ) -> RunEnd {
     core.budget
         .set_deadline(CycleAt::new(core.budget.now().get() + 1));
@@ -539,8 +540,8 @@ fn differing_field(a: &Armv8mState, b: &Armv8mState) -> Option<String> {
 
 /// The first difference between the core `ours` and the reference's.
 pub(crate) fn difference<C: Chip>(
-    ours: &Core<Armv8m, Soc<C>>,
-    reference: &Core<Armv8m, Soc<C>>,
+    ours: &Core<Armv8m, Bus<C>>,
+    reference: &Core<Armv8m, Bus<C>>,
 ) -> Option<String> {
     let (a, b) = (&ours.state, &reference.state);
     if a.pc != b.pc {
@@ -557,15 +558,15 @@ pub(crate) fn difference<C: Chip>(
             reference.budget.now()
         ));
     }
-    (ours.soc != reference.soc).then(|| format!("at {:#x}: the memory differs", a.pc))
+    (ours.bus() != reference.bus()).then(|| format!("at {:#x}: the memory differs", a.pc))
 }
 
 /// Runs `core` on a fresh translator to each of `deadlines` after its now in turn, until one run ends otherwise than
 /// by the budget; a run that ends by the budget ends at or after its deadline.
 fn sliced(
-    mut core: Core<Armv8m, Soc<Memories>>,
+    mut core: Core<Armv8m, Bus<Memories>>,
     deadlines: impl Iterator<Item = CycleAt>,
-) -> Result<(Core<Armv8m, Soc<Memories>>, RunEnd), String> {
+) -> Result<(Core<Armv8m, Bus<Memories>>, RunEnd), String> {
     let mut translator = translator();
     let mut end = RunEnd::BudgetSpent;
     for deadline in deadlines {

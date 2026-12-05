@@ -20,7 +20,7 @@ mod machine;
 mod reset;
 mod run;
 
-use sim::memory::{ExecutableMemory, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Bus, ExecutableMemory, MemoryMapped, Ram, Target};
 use sim::time::{Freq, Instant};
 use sim_engine::Translator;
 use sim_model_cortex_m::{CortexM, CortexMConfig};
@@ -83,12 +83,12 @@ impl Flash {
     }
 
     /// The chip of the flash and a zeroed RAM.
-    fn space(self) -> Soc<Chip> {
+    fn space(self) -> Bus<Chip> {
         let chip = Chip {
             flash: sim::memory::Flash::new(self.0),
             ram: Ram::new(vec![0; RAM_SIZE]),
         };
-        Soc::new(chip)
+        Bus::new(chip)
     }
 }
 
@@ -142,7 +142,7 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 /// outside them.
 fn word(core: &CortexM<sim_model_cortex_m::testing::CpuOnly>, addr: u32) -> Option<u32> {
     use sim_model_cortex_m::testing::{FLASH as CPU_FLASH, SRAM};
-    let machine = core.soc().state();
+    let machine = core.bus().state();
     let (base, bytes) = if addr >= SRAM {
         (SRAM, machine.sram.bytes())
     } else {

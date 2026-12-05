@@ -2,10 +2,11 @@
 //! as on a fresh one; a core of other code at the same addresses runs its own code through the first's translator,
 //! whose cache its key flushes. The filler here fills an arena; the tests of a full arena use it.
 
-use sim::memory::Soc;
+use sim::RunEnd;
+use sim::memory::Bus;
 use sim::time::CycleAt;
-use sim::{Core, RunEnd};
 use sim_engine::__private::{blocks, stats, with_arena};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
@@ -19,14 +20,14 @@ const FILLER_BLOCK: u64 = 121;
 
 /// The filler: from [`FILL`] to the end of the code region, blocks of `MOVS r0, #k` (T1, §C2.4.119) and `B` to the
 /// next (T2, §C2.4.19, -2: the next halfword pair), then `B .`: more blocks than the smallest arena, 256 KiB, holds.
-pub(crate) fn filler() -> Core<Armv8m, Soc<Memories>> {
+pub(crate) fn filler() -> Core<Armv8m, Bus<Memories>> {
     let blocks = (CODE + CODE_SIZE - FILL - 2) / 4;
     let movs = |k: u32| 0x2000 | u16::try_from(k % 256).unwrap();
     let mut program = vec![0; ((FILL - CODE) / 2) as usize];
     program.extend((0..blocks).flat_map(|k| [movs(k), 0xE7FF]));
     program.push(B_SELF);
     let mut core = core(&[], &[]);
-    core.soc = memory(&program, RAM_SIZE, &[]);
+    *core.bus_mut() = memory(&program, RAM_SIZE, &[]);
     core.state.pc = FILL;
     core
 }
@@ -35,7 +36,7 @@ pub(crate) fn filler() -> Core<Armv8m, Soc<Memories>> {
 /// it back: its first block's run flushes the blocks of another core's code, by the key; the block compiled last, the
 /// one that flushed the full arena, is the only one the arena holds, at its first byte after the stubs, and the
 /// filler's r0 is its `MOVS`'s.
-pub(crate) fn fill(translator: &mut Translator<Armv8m, Memories>) -> Core<Armv8m, Soc<Memories>> {
+pub(crate) fn fill(translator: &mut Translator<Armv8m, Memories>) -> Core<Armv8m, Bus<Memories>> {
     let mut filler = filler();
     let mut deadline = FILLER_BLOCK;
     assert_eq!(run(translator, &mut filler, deadline), RunEnd::BudgetSpent);
@@ -76,7 +77,7 @@ fn a_core_run_in_slices_ends_as_on_a_fresh_translator() {
     run(&mut Translator::new().unwrap(), &mut whole, 1000);
     assert_eq!(sliced.state, whole.state);
     assert_eq!(sliced.budget.now(), whole.budget.now());
-    assert_eq!(sliced.soc, whole.soc);
+    assert_eq!(sliced.bus(), whole.bus());
 }
 
 /// `MOVS r0, #1`; `MOVS r1, #2` and `MOVS r0, #3`; `MOVS r1, #4` (T1, §C2.4.119), each with `B .`: two codes at

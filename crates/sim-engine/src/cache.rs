@@ -137,7 +137,7 @@ fn map_table(bytes: usize) -> io::Result<MmapMut> {
     MmapMut::map_anon(bytes).map_err(named(MAPPING))
 }
 
-/// The translations by key, of the code of one chip's key ([`sim::memory::CodeKey`]); the translator clears the cache
+/// The translations by key, of the code of one key of a core's code (`code::CodeKey`); the translator clears the cache
 /// where it runs out of arena and where the key changes.
 pub(crate) struct TranslationCache<K: Key = BlockKey> {
     /// The bytes of the slots ([`Key::Slot`]); a translation of 0 marks an empty slot.

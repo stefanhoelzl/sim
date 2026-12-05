@@ -1,5 +1,5 @@
 // A chip's state is its type's: no other type is taken from it (specs/planned/memory-access/chip-type.md, Decision 7).
-use sim::memory::{Chip, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Chip, Flash, MemoryMapped, Ram, Bus, Target};
 
 struct Rom;
 impl Chip for Rom {
@@ -9,6 +9,6 @@ impl Chip for Rom {
 }
 
 fn main() {
-    let soc = Soc::<Rom>::new(Flash::new(vec![0; 4]));
+    let soc = Bus::<Rom>::new(Flash::new(vec![0; 4]));
     let _: &Ram = soc.state();
 }

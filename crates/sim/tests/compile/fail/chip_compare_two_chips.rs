@@ -1,6 +1,6 @@
 // Chips of two types don't compare, even of one state and one window: the windows are the type's
 // (specs/planned/memory-access/chip-type.md, Decision 7).
-use sim::memory::{Chip, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Chip, MemoryMapped, Ram, Bus, Target};
 
 const WINDOW: &[Target<Ram>] = &[Target { base: 0, size: 4, peek: None, read: Ram::read, write: Ram::write }];
 
@@ -17,7 +17,7 @@ impl Chip for Second {
 }
 
 fn main() {
-    let first = Soc::<First>::new(Ram::new(vec![0; 4]));
-    let second = Soc::<Second>::new(Ram::new(vec![0; 4]));
+    let first = Bus::<First>::new(Ram::new(vec![0; 4]));
+    let second = Bus::<Second>::new(Ram::new(vec![0; 4]));
     let _ = first == second;
 }

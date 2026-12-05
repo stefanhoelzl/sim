@@ -2,10 +2,12 @@
 //! access outside the RAM and the flash, and its faults; and the UNPREDICTABLE instructions of an IT
 //! block. Every expected value is worked out by hand from the program and the test's cost of each class.
 
-use sim::memory::{AccessKind, Fault, FaultKind, Soc};
+use sim::RunEnd;
+use sim::memory::Bus;
 use sim::time::CycleAt;
-use sim::{Core, RunEnd};
+use sim::{AccessKind, Fault, FaultKind};
 use sim_engine::__private::{stats, with_arena};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Exception};
 
@@ -130,14 +132,14 @@ fn a_block_ends_before_an_instruction_whose_fetch_faults() {
 }
 
 /// The core of `program` with a third region, read-write, at [`EXTRA`].
-fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Soc<Memories>> {
+fn with_extra(program: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
     let mut core = core(program, regs);
     let mut bytes: Vec<u8> = program.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     let extra = (0..64_u32)
         .flat_map(|i| (0x100 + i).to_le_bytes())
         .collect();
-    core.soc = chip(bytes, vec![0; RAM_SIZE as usize], extra);
+    *core.bus_mut() = chip(bytes, vec![0; RAM_SIZE as usize], extra);
     core
 }
 
@@ -156,8 +158,8 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
     // The flash ignores the write: the program runs on to the deadline after the last STR, and the flash keeps its bytes.
     assert_eq!(run(&mut translator, &mut core, 14), RunEnd::BudgetSpent);
     assert_eq!((core.state.r[1], core.state.r[6]), (0x100, 0x6019_6811));
-    assert_eq!(word(&core.soc, EXTRA, EXTRA + 4), 0x100);
-    let flash = &core.soc.state().code;
+    assert_eq!(word(core.bus(), EXTRA, EXTRA + 4), 0x100);
+    let flash = &core.bus().state().code;
     assert_eq!(flash.bytes()[..4], [0x11, 0x68, 0x19, 0x60]);
     // LDR 3, STR 4, LDR 3, STR 4.
     assert_eq!(

@@ -91,7 +91,7 @@ fn run(read: u32) -> (CortexM<BenchMachine>, Vec<u32>) {
     let (mut core, _) = machine::<BenchMachine>(&image(read)).unwrap();
     core.run_until(Instant::from_ps(1_000_000_000));
     assert_eq!(core.stop().map(|s| s.reason), Some(StopReason::Halted));
-    let sram = core.soc().state().memories().sram.bytes();
+    let sram = core.bus().state().memories().sram.bytes();
     let at = (BUFFER - SRAM) as usize;
     let words = sram[at..at + 4 * N as usize]
         .as_chunks::<4>()

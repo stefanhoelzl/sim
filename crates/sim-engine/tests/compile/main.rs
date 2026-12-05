@@ -3,7 +3,8 @@
 //! change with `TRYBUILD=overwrite`.
 
 /// A translator of one chip type doesn't run a core of another (specs/planned/memory-access/chip-type.md, "How it
-/// works"): its code calls the access of its own chip type alone.
+/// works"): its code calls the access of its own chip type alone. A core is made only by `Core::new`, and its bus
+/// changes only through `Core::bus_mut` (bus.md, "Interfaces").
 #[test]
 fn compile_rules() {
     let t = trybuild::TestCases::new();

@@ -9,8 +9,9 @@
     reason = "the registers are the pseudocode's d, n, t; the emitter is x"
 )]
 
+use sim::Align;
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
-use sim::memory::{Align, Width};
+use sim::memory::Width;
 
 use crate::facts::{self, Access, Facts, Monitor, Transfer};
 use crate::fields::{Base, Dst, Imm, Register, ShouldBe, Src};

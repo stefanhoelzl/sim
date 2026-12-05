@@ -3,10 +3,10 @@
 //! as a linear scan of the description finds it, or is a bus fault. Each target has functions of its own, which record
 //! its index, so that a wrong target shows.
 
-use sim::memory::{
-    AccessKind, Chip, Fault, FaultKind, Pieces, ReadResponse, Soc, Target, Width, WriteResponse,
-};
+use sim::Transfers;
+use sim::memory::{Bus, Chip, ReadResponse, Target, Width, WriteResponse};
 use sim::time::Instant;
+use sim::{AccessKind, Fault, FaultKind};
 use sim_test_support::routes::{accesses, expected};
 
 /// The instant of the tests' accesses.
@@ -200,11 +200,11 @@ fn the_descriptions_are_sorted_and_their_ends_are_even() {
 /// target the scan finds sees it, at the offset and with the width and the value, or none does and it is a bus fault.
 fn check<C: Chip<State = Seen>>(_: C, width: Width) {
     let windows: Vec<(u32, u32)> = C::TARGETS.iter().map(|t| (t.base, t.size)).collect();
-    let mut soc = Soc::<C>::new(Seen::new());
+    let mut soc = Bus::<C>::new(Seen::new());
     let mask = u32::MAX >> (32 - 8 * width.bytes());
     let mut held = 0;
     for (addr, _) in accesses(&windows).filter(|&(_, bytes)| bytes == width.bytes()) {
-        let pieces = Pieces::split(addr, width);
+        let pieces = Transfers::split(addr, width);
         let fault = |access| Fault {
             kind: FaultKind::Bus,
             addr,
@@ -214,9 +214,12 @@ fn check<C: Chip<State = Seen>>(_: C, width: Width) {
             .map(|(index, offset)| (u32::try_from(index).unwrap(), offset));
         let read = route.map(|(index, _)| index & mask);
         let written = route.map(|_| ());
-        assert_eq!(soc.read(pieces, AT), read.ok_or(fault(AccessKind::Read)));
         assert_eq!(
-            soc.write(pieces, addr & mask, AT),
+            pieces.read(&mut |t| soc.read(t, || AT)),
+            read.ok_or(fault(AccessKind::Read))
+        );
+        assert_eq!(
+            pieces.write(addr & mask, &mut |t, v| soc.write(t, v, || AT)),
             written.ok_or(fault(AccessKind::Write))
         );
         let seen = core::mem::take(soc.state_mut());
@@ -256,13 +259,17 @@ sim_test_support::test_each!(check; [
 /// A clone takes the same routes; chips of equal states are equal, and of other states not.
 #[test]
 fn a_clone_takes_the_same_routes_and_the_states_are_compared() {
-    let soc = Soc::<Several>::new(Seen::new());
+    let soc = Bus::<Several>::new(Seen::new());
     let mut clone = soc.clone();
     assert_eq!(clone, soc);
-    let word = |addr| Pieces::split(addr, Width::W32);
-    assert_eq!(clone.read(word(0x2000_1000), AT), Ok(1));
-    assert_eq!(clone.read(word(0x20FF_FF00), AT), Ok(2));
-    assert!(clone.read(word(0x2100_0000), AT).is_err());
+    let word = |addr| Transfers::split(addr, Width::W32);
+    assert_eq!(word(0x2000_1000).read(&mut |t| clone.read(t, || AT)), Ok(1));
+    assert_eq!(word(0x20FF_FF00).read(&mut |t| clone.read(t, || AT)), Ok(2));
+    assert!(
+        word(0x2100_0000)
+            .read(&mut |t| clone.read(t, || AT))
+            .is_err()
+    );
     assert_ne!(clone, soc);
 }
 
@@ -278,22 +285,28 @@ impl Chip for PastTheTop {
 /// end would reach modulo 2^32, it doesn't hold.
 #[test]
 fn a_window_past_the_top_holds_the_last_address_and_not_address_0() {
-    let mut soc = Soc::<PastTheTop>::new(Seen::new());
+    let mut soc = Bus::<PastTheTop>::new(Seen::new());
     for width in [Width::W8, Width::W16, Width::W32] {
         let last = 0_u32.wrapping_sub(width.bytes());
-        assert_eq!(soc.read(Pieces::split(last, width), AT), Ok(0));
-        assert_eq!(soc.write(Pieces::split(last, width), 1, AT), Ok(()));
+        assert_eq!(
+            Transfers::split(last, width).read(&mut |t| soc.read(t, || AT)),
+            Ok(0)
+        );
+        assert_eq!(
+            Transfers::split(last, width).write(1, &mut |t, v| soc.write(t, v, || AT)),
+            Ok(())
+        );
         let fault = |access| Fault {
             kind: FaultKind::Bus,
             addr: 0,
             access,
         };
         assert_eq!(
-            soc.read(Pieces::split(0, width), AT),
+            Transfers::split(0, width).read(&mut |t| soc.read(t, || AT)),
             Err(fault(AccessKind::Read))
         );
         assert_eq!(
-            soc.write(Pieces::split(0, width), 1, AT),
+            Transfers::split(0, width).write(1, &mut |t, v| soc.write(t, v, || AT)),
             Err(fault(AccessKind::Write))
         );
         let seen = core::mem::take(soc.state_mut());
@@ -318,7 +331,7 @@ impl Chip for FromTheBottom {
 /// `0xFF00_0004`, lies inside its size, and holds the last address, at the offset `0xFF00_0004` less the width.
 #[test]
 fn a_window_from_the_bottom_past_the_top_refuses_the_addresses_below_its_base() {
-    let mut soc = Soc::<FromTheBottom>::new(Seen::new());
+    let mut soc = Bus::<FromTheBottom>::new(Seen::new());
     for width in [Width::W8, Width::W16, Width::W32] {
         for addr in [0, 4, 0x00FF_FFF8] {
             let fault = |access| Fault {
@@ -327,19 +340,25 @@ fn a_window_from_the_bottom_past_the_top_refuses_the_addresses_below_its_base() 
                 access,
             };
             assert_eq!(
-                soc.read(Pieces::split(addr, width), AT),
+                Transfers::split(addr, width).read(&mut |t| soc.read(t, || AT)),
                 Err(fault(AccessKind::Read)),
                 "{addr:#x}"
             );
             assert_eq!(
-                soc.write(Pieces::split(addr, width), 1, AT),
+                Transfers::split(addr, width).write(1, &mut |t, v| soc.write(t, v, || AT)),
                 Err(fault(AccessKind::Write)),
                 "{addr:#x}"
             );
         }
         let last = 0_u32.wrapping_sub(width.bytes());
-        assert_eq!(soc.read(Pieces::split(last, width), AT), Ok(0));
-        assert_eq!(soc.write(Pieces::split(last, width), 1, AT), Ok(()));
+        assert_eq!(
+            Transfers::split(last, width).read(&mut |t| soc.read(t, || AT)),
+            Ok(0)
+        );
+        assert_eq!(
+            Transfers::split(last, width).write(1, &mut |t, v| soc.write(t, v, || AT)),
+            Ok(())
+        );
         let seen = core::mem::take(soc.state_mut());
         let offset = 0xFF00_0004 - width.bytes();
         assert_eq!(

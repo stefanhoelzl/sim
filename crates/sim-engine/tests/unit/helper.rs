@@ -4,11 +4,12 @@
 //! Each count and instant is worked out by hand from the test's costs (main.rs, `cost`) at 160 MHz, 6 250 ps a cycle.
 
 use sim::memory::{
-    Access, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Soc, Target, Width,
+    Access, Bus, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Target, Width,
     WriteResponse,
 };
 use sim::time::{Clock, CycleAt, Freq, Instant};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{CycleBudget, RunEnd};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_test_support::allocations;
@@ -106,7 +107,7 @@ fn chip(code: &[u16]) -> Chip {
 }
 
 /// A core at 160 MHz at the start of `code` on the chip, r2 at `base`.
-fn core(code: &[u16], base: u32) -> Core<Armv8m, Soc<Chip>> {
+fn core(code: &[u16], base: u32) -> Core<Armv8m, Bus<Chip>> {
     let mut state = Armv8mState {
         t: 1,
         pc: CODE,
@@ -114,17 +115,17 @@ fn core(code: &[u16], base: u32) -> Core<Armv8m, Soc<Chip>> {
         ..Armv8mState::default()
     };
     state.r[2] = base;
-    Core {
-        isa: isa(48),
+    Core::new(
+        isa(48),
         state,
-        soc: Soc::new(chip(code)),
-        clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
-        budget: CycleBudget::new(CycleAt::ZERO),
-    }
+        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        CycleBudget::new(CycleAt::ZERO),
+        Bus::new(chip(code)),
+    )
 }
 
-fn state(core: &Core<Armv8m, Soc<Chip>>) -> &Chip {
-    core.soc.state()
+fn state(core: &Core<Armv8m, Bus<Chip>>) -> &Chip {
+    core.bus().state()
 }
 
 /// `MOVS r0, #1` (§C2.4.119), Alu 1; `LDR r1, [r2]` (T1, §C2.4.78) at cycle 1, Load 3; `STR r0, [r2, #4]` (T1,
@@ -166,13 +167,13 @@ const LOOP: [u16; 6] = [0x6811, 0x6853, 0x6091, 0x3801, 0xD1FA, B_SELF];
 /// The loops of a run of [`LOOP`].
 const LOOPS: u32 = 100;
 
-fn looping() -> Core<Armv8m, Soc<Chip>> {
+fn looping() -> Core<Armv8m, Bus<Chip>> {
     let mut core = core(&LOOP, RAM);
     core.state.r[0] = LOOPS;
     core
 }
 
-fn reads_and_writes(core: &Core<Armv8m, Soc<Chip>>) -> (usize, usize) {
+fn reads_and_writes(core: &Core<Armv8m, Bus<Chip>>) -> (usize, usize) {
     let seen = &state(core).ram.seen;
     let reads = seen.iter().filter(|s| matches!(s, Seen::Read(_))).count();
     (reads, seen.len() - reads)
@@ -200,7 +201,7 @@ fn a_warm_run_of_accesses_allocates_nothing() {
     let mut warm = looping();
     run(&mut translator, &mut warm, 100_000);
     let mut core = looping();
-    let chip = core.soc.state_mut();
+    let chip = core.bus_mut().state_mut();
     chip.ram.seen.reserve(3 * LOOPS as usize);
     core.budget.set_deadline(CycleAt::new(100_000));
     let mut end = None;

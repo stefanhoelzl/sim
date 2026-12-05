@@ -3,7 +3,7 @@
 
 use sim_test_support::allocations;
 
-use super::super::{BlockKey, BlockOut, CODE, Instance, Translate, layout};
+use super::super::{BlockKey, BlockOut, CODE, Instance, Recorder, Translate, layout};
 use super::{OUTSIDE, halfwords, isa, samples, space};
 use crate::Resolution;
 use crate::translate::decode;
@@ -24,14 +24,15 @@ fn check_no_allocation(instances: &[(String, Instance)]) {
     let isa = isa(|_| 1, |_| Resolution::Execute);
     let mut out = BlockOut::new(layout());
     for (name, instance) in instances {
-        let mut space = space(&halfwords(instance).repeat(48));
+        let space = space(&halfwords(instance).repeat(48));
+        let mut fetch = Recorder::new(&space);
         let key = BlockKey {
             pc: CODE,
             word: OUTSIDE,
         };
         let counted = allocations(|| {
             out.clear();
-            let written = isa.translate(&mut space, key, &mut out);
+            let written = isa.translate(&mut fetch, key, &mut out);
             assert!(written.is_ok() && out.finish().is_ok());
         });
         assert_eq!(counted, 0, "{name}");

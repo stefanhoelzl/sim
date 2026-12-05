@@ -12,11 +12,13 @@
 
 use core::num::NonZeroUsize;
 
+use sim::Transfers;
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
-use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Pieces, Ram, Soc, Target, Width};
+use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::{CycleBudget, RunEnd};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::facts::State;
@@ -201,7 +203,7 @@ fn architectural(mut s: Armv8mState) -> Armv8mState {
 }
 
 /// A run's end, its state and memory without the varied value, then the value it left and the one it started from.
-type Ran = ((RunEnd, Armv8mState, Soc<Windows>), (u32, u32));
+type Ran = ((RunEnd, Armv8mState, Bus<Windows>), (u32, u32));
 
 /// Whether two runs from other values of one varied thing differ: in the rest, or in its value, unless both left it as
 /// it started (untouched) or both wrote the same.
@@ -275,14 +277,18 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 fn a_write_to_the_code_window_changes_nothing() {
     let insn = Insn::from_word(0xBF00, false);
     let mut soc = memory(layout::CODE, insn);
-    let pieces = Pieces::split(layout::CODE, Width::W8);
-    assert!(soc.write(pieces, 1, Instant::from_ps(0)).is_ok());
+    let pieces = Transfers::split(layout::CODE, Width::W8);
+    assert!(
+        pieces
+            .write(1, &mut |t, v| soc.write(t, v, || Instant::from_ps(0)))
+            .is_ok()
+    );
     assert_eq!(soc, memory(layout::CODE, insn));
 }
 
 /// The code window, zero but for the instruction at the pc, and the data and stack windows, each word a function of its
 /// address, so that two stacks or two addresses load other values.
-fn memory(pc: u32, insn: Insn) -> Soc<Windows> {
+fn memory(pc: u32, insn: Insn) -> Bus<Windows> {
     let mut code = vec![0; layout::CODE_SIZE as usize];
     let offset = (pc - layout::CODE) as usize;
     let bytes = insn.bytes();
@@ -300,7 +306,7 @@ fn memory(pc: u32, insn: Insn) -> Soc<Windows> {
         data: patterned(layout::DATA, layout::DATA_SIZE),
         stack: patterned(layout::STACK, layout::STACK_SIZE),
     };
-    Soc::new(windows)
+    Bus::new(windows)
 }
 
 /// The ISA the words run on: the DSP extension and four priority bits, as the vectors' board has, at a block cap of 1.
@@ -542,19 +548,19 @@ impl Runs<'_> {
         let mut state = self.base;
         let v = varied.value(k);
         varied.set(&mut state, v);
-        let mut core = Core {
-            isa: self.encoded.isa.clone(),
+        let mut core = Core::new(
+            self.encoded.isa.clone(),
             state,
-            soc: memory(state.pc, self.insn),
-            clock: Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
-            budget: CycleBudget::new(CycleAt::new(1)),
-        };
+            Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+            CycleBudget::new(CycleAt::new(1)),
+            memory(state.pc, self.insn),
+        );
         let end = self.translator.run(&mut core);
         let mut after = architectural(core.state);
         let last = varied.take(&mut after);
         let mut first = architectural(state);
         let started = varied.take(&mut first);
-        ((end, after, core.soc), (last, started))
+        ((end, after, core.bus().clone()), (last, started))
     }
 
     /// Whether a change of `varied` alone changes the run.

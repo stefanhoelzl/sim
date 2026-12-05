@@ -1,37 +1,18 @@
-//! The translator's side of an ISA, [`Translate`], the block it writes, [`BlockOut`], and the core they run.
+//! The translator's side of an ISA, [`Translate`], the block it writes, [`BlockOut`], and the fetch it reads code
+//! through, [`Fetch`]; the core's side of an access: its alignment, its transfers, and its faults.
 
+mod access;
 mod block;
 pub mod enc;
 
+pub use access::{AccessKind, Align, Alignment, Fault, FaultKind, Transfers};
 #[doc(hidden)]
 pub use block::__private;
 pub use block::{
     AccessForm, AccessTable, Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel,
-    Direction, ExitReason, FaultExit, HostFlags, HostReg, InvalidExitReason, Layout, MapReg, Raise,
-    SLOW_FAULT, Stage, Translate,
+    Direction, ExitReason, FaultExit, Fetch, HostFlags, HostReg, InvalidExitReason, Layout, MapReg,
+    Raise, SLOW_FAULT, Stage, Translate,
 };
-
-use crate::budget::CycleBudget;
-use crate::memory::Fault;
-use crate::time::Clock;
-
-/// A core: its ISA, state, clock, cycle budget, and chip `S`, a [`Soc`](crate::memory::Soc) of a chip type.
-///
-/// The chip is the last field, so that a core coerces to one of `dyn` [`Code`](crate::memory::Code), as the engine
-/// runs it.
-#[derive(Clone, Debug)]
-pub struct Core<I: Translate, S: ?Sized> {
-    /// The instruction set and the cost of its classes.
-    pub isa: I,
-    /// The state: the pc and the registers.
-    pub state: I::State,
-    /// The core clock: the edge of each cycle.
-    pub clock: Clock,
-    /// The core's now and the deadline of its run.
-    pub budget: CycleBudget,
-    /// The chip it runs on: its memory and its peripherals.
-    pub soc: S,
-}
 
 /// Why a run ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -7,7 +7,7 @@
 use std::io;
 
 use sim::elf::{ElfError, Image, Region, load};
-use sim::memory::{Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Soc, Target};
+use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
 use sim::time::Freq;
 use sim_engine::Translator;
 
@@ -153,7 +153,7 @@ pub(crate) fn machine_on<M: TestMachine>(
         reason = "invariant-not-enforced: cpu-only-clock (160 MHz has a whole period, 6250 ps)"
     )]
     let core =
-        CortexM::new(config, Soc::new(machine), translator).expect("160 MHz has a whole period");
+        CortexM::new(config, Bus::new(machine), translator).expect("160 MHz has a whole period");
     Ok((core, image))
 }
 

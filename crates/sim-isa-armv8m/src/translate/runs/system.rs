@@ -10,7 +10,7 @@
 
 use sim::RunEnd;
 
-use sim::memory::Soc;
+use sim::memory::Bus;
 
 use crate::translate::tests::Memories;
 use crate::{Armv8mState, Exception, ExecutionState, Resolution, Unpredictable};
@@ -107,7 +107,7 @@ fn core_in(
     code: &[u16],
     mode: Mode,
     regs: &[(Field, u32)],
-) -> sim::Core<crate::Armv8m, Soc<Memories>> {
+) -> sim_engine::Core<crate::Armv8m, Bus<Memories>> {
     let mut program = code.to_vec();
     program.push(B_SELF);
     let mut all: Vec<(Field, u32)> = SPECIAL.to_vec();
@@ -280,7 +280,7 @@ fn msr_start(mode: Mode) -> Armv8mState {
 }
 
 /// A core of `program` with the state `state`, at the start of `program`.
-fn started(program: &[u16], state: Armv8mState) -> sim::Core<crate::Armv8m, Soc<Memories>> {
+fn started(program: &[u16], state: Armv8mState) -> sim_engine::Core<crate::Armv8m, Bus<Memories>> {
     let mut core = core(program, &[]);
     core.state = Armv8mState {
         pc: core.state.pc,

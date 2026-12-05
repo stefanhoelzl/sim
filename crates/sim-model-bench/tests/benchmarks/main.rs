@@ -144,7 +144,7 @@ fn a_run_split_into_slices_ends_as_one_run() {
             assert_eq!(split.out, whole.out, "{name}, {how}: the output");
             assert_eq!(split.core.state(), whole.core.state(), "{name}, {how}");
             assert!(
-                split.core.soc() == whole.core.soc(),
+                split.core.bus() == whole.core.bus(),
                 "{name}, {how}: the chip"
             );
             assert_eq!(split.core.cycles(), whole.core.cycles(), "{name}, {how}");

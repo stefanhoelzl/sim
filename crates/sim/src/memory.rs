@@ -1,17 +1,16 @@
-//! Memory: the peripheral API, RAM and flash as models of it, and the chip that leads accesses to them.
+//! Memory: the peripheral API, RAM and flash as models of it, and the bus that leads transfers to them.
 //!
 //! Every target answers [`MemoryMapped`], and what can be executed [`ExecutableMemory`] too, with an [`Access`] and
-//! its answers; a [`Soc`] of a [`Chip`] type leads the core's accesses to the targets of the chip's description, each
-//! of the first eight by an arm the compiler builds it into, and marks the halfwords the translator fetched, so that a
-//! write that changes them gives the chip a fresh [`CodeKey`] (specs/planned/memory-access/concept.md, code-in-ram.md,
-//! chip-type.md).
+//! its answers; the [`Bus`] of a [`Chip`] type leads each naturally aligned [`Transfer`] by its address to a target of
+//! the chip's description, each of the first eight by an arm the compiler builds it into, and gives the content at an
+//! address by its target's `peek`. A route miss or a target's refusal is a bus fault. The core that issues the transfers
+//! keeps the alignment, the split into transfers ([`Transfers`](crate::Transfers)), and the tracking of translated code
+//! (specs/planned/memory-access/bus.md, concept.md, chip-type.md).
 //!
 //! ```
-//! use sim::memory::{
-//!     AccessKind, Chip, ExecutableMemory, Fault, FaultKind, Flash, MemoryMapped, Pieces, Ram, Soc, Target,
-//!     Width,
-//! };
+//! use sim::memory::{Bus, BusFault, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Transfer, Width};
 //! use sim::time::Instant;
+//! use sim::{AccessKind, Fault, FaultKind, Transfers};
 //!
 //! #[derive(Clone, Debug, PartialEq)]
 //! struct MyChip {
@@ -40,31 +39,25 @@
 //! }
 //!
 //! let chip = MyChip { flash: Flash::new(vec![0x78, 0x56, 0x34, 0x12]), ram: Ram::new(vec![0; 4]) };
-//! let mut soc = Soc::<MyChip>::new(chip);
+//! let mut bus = Bus::<MyChip>::new(chip);
 //! let at = Instant::from_ps(0);
-//! assert_eq!(soc.read(Pieces::split(0x0, Width::W32), at), Ok(0x1234_5678));
-//! assert_eq!(soc.write(Pieces::split(0x2000_0002, Width::W16), 0xBEEF, at), Ok(()));
-//! assert_eq!(soc.read(Pieces::split(0x2000_0000, Width::W32), at), Ok(0xBEEF_0000));
+//! let word = |addr| Transfer::new(addr, Width::W32).unwrap();
+//! assert_eq!(bus.read(word(0x0), || at), Ok(0x1234_5678));
+//! // Host code splits an access as the core does: a halfword in the RAM.
+//! let split = Transfers::split(0x2000_0002, Width::W16);
+//! assert_eq!(split.write(0xBEEF, |t, value| bus.write(t, value, || at)), Ok(()));
+//! assert_eq!(bus.read(word(0x2000_0000), || at), Ok(0xBEEF_0000));
 //! // The flash ignores a write; nothing is at 0x1000.
-//! assert_eq!(soc.write(Pieces::split(0x0, Width::W8), 1, at), Ok(()));
-//! assert_eq!(soc.peek(0x0, Width::W8), Ok(0x78));
-//! let read = Fault { kind: FaultKind::Bus, addr: 0x1000, access: AccessKind::Read };
-//! assert_eq!(soc.read(Pieces::split(0x1000, Width::W8), at), Err(read));
-//! // Code in the RAM: the translator's fetch marks it, and a write that changes it changes the chip's code.
-//! let code = soc.code();
-//! assert_eq!(soc.fetch(0x2000_0002, Width::W16), Ok(0xBEEF));
-//! assert!(soc.marked(0x2000_0002) && !soc.marked(0x2000_0000));
-//! assert_eq!(soc.write(Pieces::split(0x2000_0000, Width::W16), 0x1234, at), Ok(()));
-//! assert_eq!(soc.code(), code);
-//! assert_eq!(soc.write(Pieces::split(0x2000_0002, Width::W8), 0, at), Ok(()));
-//! assert_ne!(soc.code(), code);
-//! assert!(!soc.marked(0x2000_0002));
-//! assert_eq!(soc.state().ram.bytes(), [0x34, 0x12, 0, 0xBE]);
+//! assert_eq!(bus.write(word(0x0), 1, || at), Ok(()));
+//! assert_eq!(bus.peek(0x0, Width::W8), Ok(0x78));
+//! assert_eq!(bus.peek(0x1000, Width::W8), Err(BusFault::new()));
+//! let read = Fault { kind: FaultKind::Bus, addr: 0x1001, access: AccessKind::Read };
+//! assert_eq!(Transfers::split(0x1001, Width::W16).read(|t| bus.read(t, || at)), Err(read));
+//! assert_eq!(bus.state().ram.bytes(), [0, 0, 0xEF, 0xBE]);
 //! ```
 
 use core::fmt::Debug;
 use core::ops::{Range, RangeInclusive};
-use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::time::Instant;
 
@@ -90,49 +83,6 @@ impl Width {
             Self::W32 => 4,
         }
     }
-}
-
-/// Whether an access checks its alignment: what an instruction asks of the core's alignment
-/// ([`Translate::align`](crate::Translate::align)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Align {
-    /// Any address: an unaligned access is split into aligned pieces.
-    Any,
-    /// The address is a multiple of the width, else the access faults with [`FaultKind::Unaligned`].
-    Natural,
-}
-
-/// Why an access failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FaultKind {
-    /// A piece of the access that no window holds, or that its target answered a [`BusFault`].
-    Bus,
-    /// The core's alignment refused the access, or a piece of it.
-    Unaligned,
-    /// A fetch from an address the core doesn't execute from, refused before the route.
-    ExecuteNever,
-}
-
-/// What an access does: an ISA tells an instruction fault from a data fault by it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum AccessKind {
-    /// An instruction fetch, [`Soc::fetch`], or a read of content, [`Soc::peek`].
-    Fetch,
-    /// A data read, [`Soc::read`].
-    Read,
-    /// A data write, [`Soc::write`].
-    Write,
-}
-
-/// A failed access: its kind, its address, and what the access did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Fault {
-    /// Why the access failed.
-    pub kind: FaultKind,
-    /// The address of the access.
-    pub addr: u32,
-    /// Whether the access was a fetch, a read, or a write.
-    pub access: AccessKind,
 }
 
 /// What a target of the bus answers: a read and a write, each at an offset in its window, naturally aligned, at the
@@ -480,34 +430,13 @@ impl ExecutableMemory for Flash {
 ///
 /// The description is constant data, sorted by base, the windows apart, each window's base and size a multiple of 4
 /// (models.md and helper.md, "Invariants not enforced by types"). The compiler builds each target's functions into the
-/// chip's access ([`Soc`]). `State` is a type of its own, so that a marker type describes a `Ram`, a `Flash`, or any
+/// chip's bus ([`Bus`]). `State` is a type of its own, so that a marker type describes a `Ram`, a `Flash`, or any
 /// other state without a wrapper. A temporary crate interface, until the public API for building machines.
 pub trait Chip: 'static {
     /// The state struct, which holds the models.
     type State: Clone + Debug + PartialEq + 'static;
     /// The targets.
     const TARGETS: &'static [Target<Self::State>];
-}
-
-/// The chip as the translator and the reset see it: the key of its code, its content, and the translator's fetch.
-///
-/// [`Soc`] implements it by its methods of these names, which mark what a fetch reads. A call through `dyn` happens
-/// at a translated halfword and at each return of a run to Rust, never at an access.
-pub trait Code {
-    /// The key of the code the chip holds: [`Soc::code`].
-    fn code(&self) -> CodeKey;
-
-    /// The content of `width` at `addr`: [`Soc::peek`].
-    ///
-    /// # Errors
-    /// As [`Soc::peek`]'s.
-    fn peek(&self, addr: u32, width: Width) -> Result<u32, Fault>;
-
-    /// The translator's fetch: [`Soc::fetch`].
-    ///
-    /// # Errors
-    /// As [`Soc::fetch`]'s.
-    fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault>;
 }
 
 /// A target of a chip as its author describes it: its window, and the functions of the chip's state `S` that reach its
@@ -556,12 +485,25 @@ impl Window {
         let end = u64::from(offset) + u64::from(width.bytes());
         (end <= reach).then_some(offset)
     }
+}
 
-    /// The parts of 16 MB the window has a byte in, none if it is empty.
-    fn regions(self) -> Option<RangeInclusive<usize>> {
-        let last = self.base.saturating_add(self.size.checked_sub(1)?);
-        Some((self.base >> 24) as usize..=(last >> 24) as usize)
-    }
+/// The bytes of the window of `size` bytes at `base` in each 16 MB it touches, in ascending order.
+///
+/// Each part runs from its first byte to its last, inclusive, its 16 MB the first byte's top 8 bits; an empty window
+/// has none. A window that reaches past 2^32 ends at its last address (the clamp of bounds.md). It cuts a window for the bus's route and for the core's marks of translated code alike.
+///
+/// ```
+/// use sim::memory::parts;
+///
+/// let across: Vec<_> = parts(0x01FF_FFF0, 0x20).collect();
+/// assert_eq!(across, [0x01FF_FFF0..=0x01FF_FFFF, 0x0200_0000..=0x0200_000F]);
+/// assert_eq!(parts(0xFFFF_FFFC, 8).collect::<Vec<_>>(), [0xFFFF_FFFC..=0xFFFF_FFFF]);
+/// assert_eq!(parts(0x100, 0).count(), 0);
+/// ```
+pub fn parts(base: u32, size: u32) -> impl Iterator<Item = RangeInclusive<u32>> {
+    let last = base.saturating_add(size.saturating_sub(1));
+    let regions = (base >> 24..=last >> 24).take(if size == 0 { 0 } else { 256 });
+    regions.map(move |region| (region << 24).max(base)..=(region << 24 | 0x00FF_FFFF).min(last))
 }
 
 /// The windows that have a byte in 16 MB of the address space.
@@ -595,7 +537,8 @@ impl Slot {
     fn table(windows: &[Window]) -> [Self; 256] {
         let mut slots = [Self::NONE; 256];
         for (index, window) in windows.iter().enumerate() {
-            for region in window.regions().into_iter().flatten() {
+            for part in parts(window.base, window.size) {
+                let region = (part.start() >> 24) as usize;
                 slots[region] = match slots[region].region() {
                     Region::None => Self::one(index),
                     Region::One(_) | Region::Several => Self::SEVERAL,
@@ -635,22 +578,24 @@ impl<C: Chip, const I: usize> At<C, I> {
     };
 }
 
-/// One naturally aligned piece of an access, its address a multiple of its width: what one access of a target takes.
+/// One naturally aligned transfer, its address a multiple of its width: what one access of a target takes, and what the
+/// bus leads to it.
 ///
 /// ```
-/// use sim::memory::{Piece, Width};
+/// use sim::memory::{Transfer, Width};
 ///
-/// assert!(Piece::new(0x1002, Width::W16).is_some());
-/// assert!(Piece::new(0x1002, Width::W32).is_none());
+/// let halfword = Transfer::new(0x1002, Width::W16);
+/// assert_eq!(halfword.map(|t| (t.addr(), t.width())), Some((0x1002, Width::W16)));
+/// assert!(Transfer::new(0x1002, Width::W32).is_none());
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Piece {
+pub struct Transfer {
     addr: u32,
     width: Width,
 }
 
-impl Piece {
-    /// The piece of `width` at `addr`, `None` if it isn't naturally aligned.
+impl Transfer {
+    /// The transfer of `width` at `addr`, `None` if it isn't naturally aligned.
     #[must_use]
     pub const fn new(addr: u32, width: Width) -> Option<Self> {
         if addr.is_multiple_of(width.bytes()) {
@@ -660,8 +605,20 @@ impl Piece {
         }
     }
 
-    /// The widest piece at `addr` of at most `left` bytes, which is a byte, if no wider one.
-    const fn widest(addr: u32, left: u32) -> Self {
+    /// The address of its first byte.
+    #[must_use]
+    pub const fn addr(self) -> u32 {
+        self.addr
+    }
+
+    /// The width.
+    #[must_use]
+    pub const fn width(self) -> Width {
+        self.width
+    }
+
+    /// The widest transfer at `addr` of at most `left` bytes, which is a byte, if no wider one.
+    pub(crate) const fn widest(addr: u32, left: u32) -> Self {
         let width = if addr.is_multiple_of(4) && left >= 4 {
             Width::W32
         } else if addr.is_multiple_of(2) && left >= 2 {
@@ -672,279 +629,32 @@ impl Piece {
         Self { addr, width }
     }
 
-    /// The widest piece after this one of at most `left` bytes.
-    const fn next(self, left: u32) -> Self {
+    /// The widest transfer after this one of at most `left` bytes.
+    pub(crate) const fn next(self, left: u32) -> Self {
         Self::widest(self.addr.wrapping_add(self.width.bytes()), left)
     }
 }
 
-/// What the core's alignment gives of an access ([`Translate::align`](crate::Translate::align)): the one piece it makes,
-/// or every other access.
-///
-/// Its tag is a byte of its own, so that the engine's access branches on it once: in a niche of `Pieces`, it would be
-/// read back from the pieces the core's cold path wrote.
-///
-/// ```
-/// use sim::memory::{FaultKind, Parts, Piece, Pieces, Width};
-///
-/// let one = Piece::new(0x1000, Width::W32).map(Parts::One);
-/// assert_ne!(one, Some(Parts::Split(Pieces::split(0x1000, Width::W32))));
-/// let refused = Parts::Split(Pieces::refused(0x1001, FaultKind::Unaligned));
-/// assert_ne!(refused, Parts::Split(Pieces::split(0x1001, Width::W32)));
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Parts {
-    /// An access the core makes one piece.
-    One(Piece),
-    /// The pieces of a split one, or a refused one, [`Pieces::refused`].
-    Split(Pieces),
-}
-
-/// The pieces of one access in the order the bus takes them.
-///
-/// At most three naturally aligned pieces in ascending address order, then the core's fault at which the access stops,
-/// if any. The pieces of an access the core splits, or of a host's access, [`Pieces::split`], and the core's fault;
-/// what the core gives is [`Parts`]. [`Soc::read`] and [`Soc::write`] take them. Two are equal when their parts are.
-///
-/// ```
-/// use sim::memory::{AccessKind, Chip, Fault, FaultKind, MemoryMapped, Pieces, Ram, Soc, Target, Width};
-/// use sim::time::Instant;
-///
-/// struct OneRam;
-/// impl Chip for OneRam {
-///     type State = Ram;
-///     const TARGETS: &'static [Target<Ram>] =
-///         &[Target { base: 0x1000, size: 8, peek: None, read: Ram::read, write: Ram::write }];
-/// }
-/// let mut soc = Soc::<OneRam>::new(Ram::new(vec![0; 8]));
-/// let at = Instant::from_ps(0);
-/// // A byte, a halfword, and a byte.
-/// let word = Pieces::split(0x1001, Width::W32);
-/// assert_eq!(soc.write(word, 0x4433_2211, at), Ok(()));
-/// // Kept up to the first piece at 0x1004 or above, then the fault: the byte and the halfword written.
-/// let stopped = word.until(FaultKind::Unaligned, |addr| addr >= 0x1004);
-/// let unaligned = Fault { kind: FaultKind::Unaligned, addr: 0x1001, access: AccessKind::Write };
-/// assert_eq!(soc.write(stopped, 0x8877_6655, at), Err(unaligned));
-/// assert_eq!(soc.state().bytes(), [0, 0x55, 0x66, 0x77, 0x44, 0, 0, 0]);
-/// // Stopped at its first piece, it is refused.
-/// let refused = Pieces::refused(0x1001, FaultKind::Unaligned);
-/// assert_eq!(word.until(FaultKind::Unaligned, |_| true), refused);
-/// ```
-#[derive(Clone, Copy, Debug)]
-pub struct Pieces {
-    /// The address of the access, its first piece's.
-    addr: u32,
-    /// The pieces, the first `len` of them.
-    list: [Piece; 3],
-    len: usize,
-    fault: Option<FaultKind>,
-}
-
-impl Pieces {
-    /// The largest naturally aligned pieces of the access of `width` at `addr`, in ascending address order: one piece
-    /// for an aligned access; for an unaligned one, bytes and halfwords.
-    ///
-    /// A halfword piece crosses no end of a window or of a model, `Ram`'s or `Flash`'s, since every one is even: the
-    /// invariant `even-ends` (helper.md, "Invariants not enforced by types"), which each description's test checks.
-    /// Were one odd, the model would fault the whole halfword where the architecture accesses its first byte.
-    #[must_use]
-    pub const fn split(addr: u32, width: Width) -> Self {
-        // What each piece leaves; a piece made of none is past the first `len`.
-        let first = Piece::widest(addr, width.bytes());
-        let left = width.bytes() - first.width.bytes();
-        let second = first.next(left);
-        let last = left.saturating_sub(second.width.bytes());
-        Self {
-            addr,
-            list: [first, second, second.next(last)],
-            len: 1 + (left > 0) as usize + (last > 0) as usize,
-            fault: None,
-        }
-    }
-
-    /// No piece of the access at `addr`: the core refuses it with `kind`.
-    #[must_use]
-    pub const fn refused(addr: u32, kind: FaultKind) -> Self {
-        Self {
-            addr,
-            list: [Piece::widest(addr, 1); 3],
-            len: 0,
-            fault: Some(kind),
-        }
-    }
-
-    /// The pieces before the first whose address `stop` holds, then the fault `kind`; all of them as they are if
-    /// `stop` holds for none.
-    #[must_use]
-    pub fn until(self, kind: FaultKind, stop: fn(u32) -> bool) -> Self {
-        let mut pieces = self;
-        for (len, piece) in self.pieces().enumerate() {
-            if stop(piece.addr) {
-                pieces.len = len;
-                pieces.fault = Some(kind);
-                break;
-            }
-        }
-        pieces
-    }
-
-    /// Each piece.
-    fn pieces(&self) -> impl Iterator<Item = Piece> {
-        self.list.iter().take(self.len).copied()
-    }
-}
-
-/// Equal parts: the address, the pieces, and the fault; what is past the pieces isn't compared.
-impl PartialEq for Pieces {
-    fn eq(&self, other: &Self) -> bool {
-        self.addr == other.addr && self.fault == other.fault && self.pieces().eq(other.pieces())
-    }
-}
-
-impl Eq for Pieces {}
-
 /// The bits of a value of `width`.
-const fn mask(width: Width) -> u32 {
+pub(crate) const fn mask(width: Width) -> u32 {
     u32::MAX >> (32 - 8 * width.bytes())
 }
 
-/// The next number a [`CodeKey`] takes, one counter for the process.
-static NEXT_KEY: AtomicU64 = AtomicU64::new(0);
-
-/// The key of the code a [`Soc`] holds, which it keeps while that code stays.
-///
-/// A new chip, a clone, a write that changes translated code, and [`Soc::state_mut`] take a fresh one, so no two chips
-/// hold one key; a translator keeps the key its blocks were translated for. Firmware never observes it, so the
-/// counter's values don't break determinism.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CodeKey(u64);
-
-impl CodeKey {
-    /// A key no chip held before.
-    fn fresh() -> Self {
-        Self(NEXT_KEY.fetch_add(1, Ordering::Relaxed))
-    }
-}
-
-/// What a write of one piece, [`Soc::write_piece`], did to the chip's code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[must_use]
-pub enum Written {
-    /// The code stays: the piece covers no marked halfword, or leaves its bytes as they were.
-    Same,
-    /// The piece changed a marked halfword's bytes: the chip took a fresh [`CodeKey`].
-    CodeChanged,
-}
-
-/// The marks of one target: a bit per halfword of its window that the translator fetched, and whether any is set. A
-/// target without `peek` has no bits.
-#[derive(Debug)]
-struct Marks {
-    bits: Vec<u64>,
-    any: bool,
-}
-
-impl Marks {
-    /// No mark, for a window of `size` bytes, executable if `executable`.
-    fn new(size: u32, executable: bool) -> Self {
-        let halfwords = if executable { size.div_ceil(2) } else { 0 };
-        Self {
-            bits: vec![0; halfwords.div_ceil(64) as usize],
-            any: false,
-        }
-    }
-
-    /// The halfwords of the access of `width` at `offset`.
-    fn halfwords(offset: u32, width: Width) -> Range<usize> {
-        (offset / 2) as usize..(offset + width.bytes()).div_ceil(2) as usize
-    }
-
-    /// Whether halfword `h` is marked.
-    fn get(&self, h: usize) -> bool {
-        self.bits
-            .get(h / 64)
-            .is_some_and(|bits| bits >> (h % 64) & 1 == 1)
-    }
-
-    /// Marks the halfwords of the access of `width` at `offset`.
-    fn mark(&mut self, offset: u32, width: Width) {
-        for h in Self::halfwords(offset, width) {
-            self.bits[h / 64] |= 1 << (h % 64);
-        }
-        self.any = true;
-    }
-
-    /// Whether a halfword of the piece of `width` at `offset` is marked. A piece is naturally aligned and its window's
-    /// base a multiple of 4 (invariant `even-ends`, helper.md, "Invariants not enforced by types"), so its offset is
-    /// aligned too and its one or two halfwords lie in one word of the bits: one load and one mask.
-    fn covers(&self, offset: u32, width: Width) -> bool {
-        let first = (offset / 2) as usize;
-        let halfwords = width.bytes().div_ceil(2);
-        let bits = self.bits.get(first / 64).copied().unwrap_or(0);
-        bits >> (first % 64) & ((1 << halfwords) - 1) != 0
-    }
-
-    /// Clears every mark.
-    fn clear(&mut self) {
-        if self.any {
-            self.bits.fill(0);
-            self.any = false;
-        }
-    }
-}
-
 /// The route of a chip without its type: a table of the windows, by a slot per 16 MB of the address space where one
-/// window alone has bytes there; the marks of the halfwords the translator fetched, per target; and the key of the
-/// chip's code. [`Soc::new`] builds it from the chip's description.
+/// window alone has bytes there. [`Bus::new`] builds it from the chip's description.
 #[derive(Debug)]
 struct Routes {
     windows: Vec<Window>,
     /// Of `windows`, per 16 MB.
     slots: [Slot; 256],
-    /// Per target of an arm, by its index; no bits past the description.
-    arm_marks: [Marks; ARMS],
-    /// Per target past the arms, by its index less [`ARMS`].
-    more_marks: Vec<Marks>,
-    code: CodeKey,
 }
 
 impl Routes {
-    /// The routes of `windows`, with the marks `marks`, a fresh key.
-    fn new(windows: Vec<Window>, marks: Vec<Marks>) -> Self {
-        let mut marks = marks.into_iter();
-        let arm_marks =
-            core::array::from_fn(|_| marks.next().unwrap_or_else(|| Marks::new(0, false)));
+    /// The routes of `windows`.
+    fn new(windows: Vec<Window>) -> Self {
         Self {
             slots: Slot::table(&windows),
             windows,
-            arm_marks,
-            more_marks: marks.collect(),
-            code: CodeKey::fresh(),
-        }
-    }
-
-    /// The marks of target `index`.
-    fn marks(&self, index: usize) -> &Marks {
-        match index.checked_sub(ARMS) {
-            None => &self.arm_marks[index],
-            Some(past) => &self.more_marks[past],
-        }
-    }
-
-    /// The marks of target `index`, to mark.
-    fn marks_mut(&mut self, index: usize) -> &mut Marks {
-        match index.checked_sub(ARMS) {
-            None => &mut self.arm_marks[index],
-            Some(past) => &mut self.more_marks[past],
-        }
-    }
-
-    /// A change of the code: a fresh key, and every mark and flag cleared, since no translation is kept.
-    fn code_changed(&mut self) {
-        self.code = CodeKey::fresh();
-        for marks in self.arm_marks.iter_mut().chain(&mut self.more_marks) {
-            marks.clear();
         }
     }
 
@@ -982,41 +692,64 @@ impl Routes {
 
 /// Target `index` of the chip `C`.
 fn target<C: Chip>(index: usize) -> &'static Target<C::State> {
-    // invariant-not-enforced: route-index (the route's index names a target of the chip's description: `Soc::new`
+    // invariant-not-enforced: route-index (the route's index names a target of the chip's description: `Bus::new`
     // builds the routes from it)
     &C::TARGETS[index]
 }
 
-/// The read of `piece` at `at` from `target` of the state `state`: the window's check, the access, and the value masked
-/// to the piece's width. Every way to a target reads through it.
+/// The read of `transfer` at `at` from `target` of the state `state`: the window's check, the access, and the value
+/// masked to the transfer's width. Every way to a target reads through it.
 #[inline]
 fn read_at<S>(
     state: &mut S,
     target: &Target<S>,
-    piece: Piece,
+    transfer: Transfer,
     at: &impl Fn() -> Instant,
 ) -> Result<u32, BusFault> {
     let window = Window {
         base: target.base,
         size: target.size,
     };
-    let offset = window.offset(piece.addr, piece.width).ok_or(BusFault(()))?;
-    let access = Access::new(offset, piece.width, at());
-    (target.read)(state, access).map(|read| read.value() & mask(piece.width))
+    let offset = window
+        .offset(transfer.addr, transfer.width)
+        .ok_or(BusFault(()))?;
+    let access = Access::new(offset, transfer.width, at());
+    (target.read)(state, access).map(|read| read.value() & mask(transfer.width))
 }
 
-/// A chip of the type `C`: its state struct, which holds the models of its targets; the marks of the halfwords the
-/// translator fetched, and the key of its code.
+/// The write of the masked `bits` of `transfer` at `at` to `target` of the state `state`: the window's check and the
+/// access. Every way to a target writes through it.
+#[inline]
+fn write_at<S>(
+    state: &mut S,
+    target: &Target<S>,
+    (transfer, bits): (Transfer, u32),
+    at: &impl Fn() -> Instant,
+) -> Result<(), BusFault> {
+    let window = Window {
+        base: target.base,
+        size: target.size,
+    };
+    let offset = window
+        .offset(transfer.addr, transfer.width)
+        .ok_or(BusFault(()))?;
+    let access = Access::new(offset, transfer.width, at());
+    (target.write)(state, access, bits).map(|WriteResponse(())| ())
+}
+
+/// The bus of a chip of the type `C`: it leads each transfer by its address to a target of `C`'s description, and holds
+/// the chip's state struct, which holds the models of its targets.
 ///
 /// The route searches a table of the windows of `C`'s description, and calls the target's functions, which the
-/// compiler knows. A temporary crate interface, until the public API for building machines.
-pub struct Soc<C: Chip> {
+/// compiler knows. A route miss or a target's refusal is a bus fault. It holds nothing of the core that issues the
+/// transfers. A temporary crate interface, until the public API for building machines.
+pub struct Bus<C: Chip> {
     routes: Routes,
     state: C::State,
 }
 
-impl<C: Chip> Soc<C> {
-    /// The chip with the state `state`, no halfword marked, a fresh key.
+impl<C: Chip> Bus<C> {
+    /// The bus of the chip with the state `state`.
     #[must_use]
     pub fn new(state: C::State) -> Self {
         let windows = C::TARGETS
@@ -1026,12 +759,8 @@ impl<C: Chip> Soc<C> {
                 size: t.size,
             })
             .collect();
-        let marks = C::TARGETS
-            .iter()
-            .map(|t| Marks::new(t.size, t.peek.is_some()))
-            .collect();
         Self {
-            routes: Routes::new(windows, marks),
+            routes: Routes::new(windows),
             state,
         }
     }
@@ -1042,336 +771,195 @@ impl<C: Chip> Soc<C> {
         &self.state
     }
 
-    /// The state struct. The chip takes a fresh key and forgets its marks: a change through it is seen by no mark.
-    pub fn state_mut(&mut self) -> &mut C::State {
-        self.routes.code_changed();
+    /// The state struct, to change it without a transfer.
+    pub const fn state_mut(&mut self) -> &mut C::State {
         &mut self.state
     }
 
-    /// The key of the code the chip holds.
-    #[must_use]
-    pub const fn code(&self) -> CodeKey {
-        self.routes.code
-    }
-
-    /// The content of `width` at `addr`, zero-extended, little-endian, from the target's `peek`; no mark. For reads
-    /// ahead of a run: the reset's vector table, the harnesses.
+    /// The little-endian value of `transfer`, zero-extended, read at the instant `at`; what its target answers above
+    /// its width is dropped.
     ///
-    /// # Errors
-    /// [`FaultKind::Bus`] of a [`AccessKind::Fetch`] where no window holds the access, its target has no `peek`, or
-    /// its `peek` answers a [`BusFault`].
-    pub fn peek(&self, addr: u32, width: Width) -> Result<u32, Fault> {
-        self.peeked(addr, width).map(|(word, _, _)| word)
-    }
-
-    /// The translator's fetch: [`Soc::peek`], and the halfwords read marked, so that a write that changes them changes
-    /// the chip's key.
-    ///
-    /// # Correctness
-    /// invariant-not-enforced: marks-cover-cache (code-in-ram.md, "Invariants not enforced by types"): every halfword
-    /// of a block a translator caches is marked in the chip whose key the translator holds; only the translator calls
-    /// this, for every halfword it translates. No type carries it: the cache and the marks live in two crates.
-    ///
-    /// # Errors
-    /// As [`Soc::peek`]'s.
-    pub fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault> {
-        let (word, index, offset) = self.peeked(addr, width)?;
-        self.routes.marks_mut(index).mark(offset, width);
-        Ok(word)
-    }
-
-    /// Whether the halfword at `addr` is marked: the read-only seam of the marks.
-    #[must_use]
-    pub fn marked(&self, addr: u32) -> bool {
-        self.routes
-            .route(addr, Width::W8)
-            .is_some_and(|(index, offset)| self.routes.marks(index).get((offset / 2) as usize))
-    }
-
-    /// The content of `width` at `addr`, the target's index, and the offset in its window.
-    fn peeked(&self, addr: u32, width: Width) -> Result<(u32, usize, u32), Fault> {
-        let bus = Fault {
-            kind: FaultKind::Bus,
-            addr,
-            access: AccessKind::Fetch,
-        };
-        let (index, offset) = self.routes.route(addr, width).ok_or(bus)?;
-        let peek = target::<C>(index).peek.ok_or(bus)?;
-        let word = peek(&self.state, offset, width).map_err(|BusFault(())| bus)?;
-        Ok((word, index, offset))
-    }
-
-    /// The little-endian value of the access of `pieces`, zero-extended, read at the instant `at`: each piece routed
-    /// alone and read, in their order, until a fault.
-    ///
-    /// # Errors
-    /// The fault of the first part that fails, at the access's address: [`FaultKind::Bus`] for a piece that answers a
-    /// [`BusFault`]; the core's fault of `pieces`.
-    pub fn read(&mut self, pieces: Pieces, at: Instant) -> Result<u32, Fault> {
-        let fault = |kind| Fault {
-            kind,
-            addr: pieces.addr,
-            access: AccessKind::Read,
-        };
-        let mut value = 0;
-        for piece in pieces.pieces() {
-            let read = self
-                .read_piece(piece, || at)
-                .map_err(|BusFault(())| fault(FaultKind::Bus))?;
-            value |= read << (8 * piece.addr.wrapping_sub(pieces.addr));
-        }
-        pieces.fault.map_or(Ok(value), |kind| Err(fault(kind)))
-    }
-
-    /// The little-endian value of `piece`, zero-extended, read at the instant `at`; what its target answers above its
-    /// width is dropped.
-    ///
-    /// The slot of the piece's 16 MB names its target: one of the first eight by an arm of its own, whose window and
+    /// The slot of the transfer's 16 MB names its target: one of the first eight by an arm of its own, whose window and
     /// functions are constants the compiler builds in; another, in a chip of more than eight targets, by its function
     /// pointer; none or several, out of this path.
     ///
     /// # Errors
-    /// A [`BusFault`] where no window holds the piece or its target answers one.
+    /// A [`BusFault`] where no window holds the transfer or its target answers one.
     #[inline]
-    pub fn read_piece(&mut self, piece: Piece, at: impl Fn() -> Instant) -> Result<u32, BusFault> {
-        let slot = self.routes.slot(piece.addr);
+    pub fn read(&mut self, transfer: Transfer, at: impl Fn() -> Instant) -> Result<u32, BusFault> {
+        let slot = self.routes.slot(transfer.addr);
         let state = &mut self.state;
         if let Some(target) = At::<C, 0>::TARGET
             && slot.is(0)
         {
-            return read_at(state, &target, piece, &at);
+            return read_at(state, &target, transfer, &at);
         }
         if let Some(target) = At::<C, 1>::TARGET
             && slot.is(1)
         {
-            return read_at(state, &target, piece, &at);
+            return read_at(state, &target, transfer, &at);
         }
         if let Some(target) = At::<C, 2>::TARGET
             && slot.is(2)
         {
-            return read_at(state, &target, piece, &at);
+            return read_at(state, &target, transfer, &at);
         }
         if let Some(target) = At::<C, 3>::TARGET
             && slot.is(3)
         {
-            return read_at(state, &target, piece, &at);
+            return read_at(state, &target, transfer, &at);
         }
         if let Some(target) = At::<C, 4>::TARGET
             && slot.is(4)
         {
-            return read_at(state, &target, piece, &at);
+            return read_at(state, &target, transfer, &at);
         }
         if let Some(target) = At::<C, 5>::TARGET
             && slot.is(5)
         {
-            return read_at(state, &target, piece, &at);
+            return read_at(state, &target, transfer, &at);
         }
         if let Some(target) = At::<C, 6>::TARGET
             && slot.is(6)
         {
-            return read_at(state, &target, piece, &at);
+            return read_at(state, &target, transfer, &at);
         }
         if let Some(target) = At::<C, 7>::TARGET
             && slot.is(7)
         {
-            return read_at(state, &target, piece, &at);
+            return read_at(state, &target, transfer, &at);
         }
         if At::<C, ARMS>::TARGET.is_some()
             && let Region::One(index) = slot.region()
         {
-            return read_at(state, target::<C>(index), piece, &at);
+            return read_at(state, target::<C>(index), transfer, &at);
         }
-        self.read_rare(slot, piece, at())
+        self.read_rare(slot, transfer, at())
     }
 
-    /// Writes the low bytes of `value` of the access of `pieces`, little-endian, at the instant `at`: each piece routed
-    /// alone and written, in their order, until a fault. The pieces written before a fault stay written. A piece over
-    /// a marked halfword whose bytes the write changes changes the chip's code: a fresh key, and no mark left.
+    /// Writes the low bytes of `value`, of `transfer`'s width, little-endian, at the instant `at`; its target sees
+    /// nothing above them.
+    ///
+    /// The slot of the transfer's 16 MB names its target as for [`Bus::read`].
     ///
     /// # Errors
-    /// As [`Soc::read`]'s.
-    pub fn write(&mut self, pieces: Pieces, value: u32, at: Instant) -> Result<(), Fault> {
-        let fault = |kind| Fault {
-            kind,
-            addr: pieces.addr,
-            access: AccessKind::Write,
-        };
-        for piece in pieces.pieces() {
-            let bits = value >> (8 * piece.addr.wrapping_sub(pieces.addr));
-            let _: Written = self
-                .write_piece(piece, bits, || at)
-                .map_err(|BusFault(())| fault(FaultKind::Bus))?;
-        }
-        pieces.fault.map_or(Ok(()), |kind| Err(fault(kind)))
-    }
-
-    /// Writes the low bytes of `value`, of `piece`'s width, little-endian, at the instant `at`; its target sees nothing
-    /// above them. Over a marked halfword whose bytes the write changes, a change of the chip's code, which it answers.
-    ///
-    /// The slot of the piece's 16 MB names its target as for [`Soc::read_piece`].
-    ///
-    /// # Errors
-    /// As [`Soc::read_piece`]'s.
+    /// As [`Bus::read`]'s.
     #[inline]
-    pub fn write_piece(
+    pub fn write(
         &mut self,
-        piece: Piece,
+        transfer: Transfer,
         value: u32,
         at: impl Fn() -> Instant,
-    ) -> Result<Written, BusFault> {
-        let slot = self.routes.slot(piece.addr);
-        let bits = value & mask(piece.width);
+    ) -> Result<(), BusFault> {
+        let slot = self.routes.slot(transfer.addr);
+        let bits = value & mask(transfer.width);
+        let state = &mut self.state;
         if let Some(target) = At::<C, 0>::TARGET
             && slot.is(0)
         {
-            return self.write_at(0, &target, (piece, bits), &at);
+            return write_at(state, &target, (transfer, bits), &at);
         }
         if let Some(target) = At::<C, 1>::TARGET
             && slot.is(1)
         {
-            return self.write_at(1, &target, (piece, bits), &at);
+            return write_at(state, &target, (transfer, bits), &at);
         }
         if let Some(target) = At::<C, 2>::TARGET
             && slot.is(2)
         {
-            return self.write_at(2, &target, (piece, bits), &at);
+            return write_at(state, &target, (transfer, bits), &at);
         }
         if let Some(target) = At::<C, 3>::TARGET
             && slot.is(3)
         {
-            return self.write_at(3, &target, (piece, bits), &at);
+            return write_at(state, &target, (transfer, bits), &at);
         }
         if let Some(target) = At::<C, 4>::TARGET
             && slot.is(4)
         {
-            return self.write_at(4, &target, (piece, bits), &at);
+            return write_at(state, &target, (transfer, bits), &at);
         }
         if let Some(target) = At::<C, 5>::TARGET
             && slot.is(5)
         {
-            return self.write_at(5, &target, (piece, bits), &at);
+            return write_at(state, &target, (transfer, bits), &at);
         }
         if let Some(target) = At::<C, 6>::TARGET
             && slot.is(6)
         {
-            return self.write_at(6, &target, (piece, bits), &at);
+            return write_at(state, &target, (transfer, bits), &at);
         }
         if let Some(target) = At::<C, 7>::TARGET
             && slot.is(7)
         {
-            return self.write_at(7, &target, (piece, bits), &at);
+            return write_at(state, &target, (transfer, bits), &at);
         }
         if At::<C, ARMS>::TARGET.is_some()
             && let Region::One(index) = slot.region()
         {
-            return self.write_at(index, target::<C>(index), (piece, bits), &at);
+            return write_at(state, target::<C>(index), (transfer, bits), &at);
         }
-        self.write_rare(slot, piece, bits, at())
+        self.write_rare(slot, transfer, bits, at())
     }
 
-    /// The read of `piece` at `at` whose slot `slot` names no arm's target: no window, or several in its 16 MB, which
+    /// The read of `transfer` at `at` whose slot `slot` names no arm's target: no window, or several in its 16 MB, which
     /// the bisection decides.
     #[cold]
     #[inline(never)]
-    fn read_rare(&mut self, slot: Slot, piece: Piece, at: Instant) -> Result<u32, BusFault> {
-        let index = self.routes.index(slot, piece.addr).ok_or(BusFault(()))?;
-        read_at(&mut self.state, target::<C>(index), piece, &|| at)
+    fn read_rare(&mut self, slot: Slot, transfer: Transfer, at: Instant) -> Result<u32, BusFault> {
+        let index = self.routes.index(slot, transfer.addr).ok_or(BusFault(()))?;
+        read_at(&mut self.state, target::<C>(index), transfer, &|| at)
     }
 
-    /// The write of the masked `bits` of `piece` at `at` whose slot `slot` names no arm's target, as
-    /// [`Soc::read_rare`]'s.
+    /// The write of the masked `bits` of `transfer` at `at` whose slot `slot` names no arm's target, as
+    /// [`Bus::read_rare`]'s.
     #[cold]
     #[inline(never)]
     fn write_rare(
         &mut self,
         slot: Slot,
-        piece: Piece,
+        transfer: Transfer,
         bits: u32,
         at: Instant,
-    ) -> Result<Written, BusFault> {
-        let index = self.routes.index(slot, piece.addr).ok_or(BusFault(()))?;
-        self.write_at(index, target::<C>(index), (piece, bits), &|| at)
-    }
-
-    /// The write of the masked `bits` of `piece` at `at` to `target`, of index `index`: the window's check, the access,
-    /// and the test of the target's marks. Every way to a target writes through it.
-    #[inline]
-    fn write_at(
-        &mut self,
-        index: usize,
-        target: &Target<C::State>,
-        (piece, bits): (Piece, u32),
-        at: &impl Fn() -> Instant,
-    ) -> Result<Written, BusFault> {
-        let window = Window {
-            base: target.base,
-            size: target.size,
-        };
-        let offset = window.offset(piece.addr, piece.width).ok_or(BusFault(()))?;
-        let access = Access::new(offset, piece.width, at());
-        let marks = self.routes.marks(index);
-        if marks.any && marks.covers(offset, piece.width) {
-            self.write_marked(index, access, bits)
-        } else {
-            (target.write)(&mut self.state, access, bits).map(|WriteResponse(())| Written::Same)
-        }
-    }
-
-    /// The write of `bits` at `access` to target `index` over a marked halfword: if the write changes its bytes, a
-    /// change of the code. Out of [`Soc::write_piece`], which tests the target's flag, then the piece's marks.
-    #[cold]
-    #[inline(never)]
-    fn write_marked(
-        &mut self,
-        index: usize,
-        access: Access,
-        bits: u32,
-    ) -> Result<Written, BusFault> {
-        let target = target::<C>(index);
-        let (offset, width) = (access.offset, access.width);
-        let peek = |state: &C::State| target.peek.map(|peek| peek(state, offset, width));
-        let before = peek(&self.state);
-        let WriteResponse(()) = (target.write)(&mut self.state, access, bits)?;
-        if before == peek(&self.state) {
-            return Ok(Written::Same);
-        }
-        self.routes.code_changed();
-        Ok(Written::CodeChanged)
+    ) -> Result<(), BusFault> {
+        let index = self.routes.index(slot, transfer.addr).ok_or(BusFault(()))?;
+        write_at(
+            &mut self.state,
+            target::<C>(index),
+            (transfer, bits),
+            &|| at,
+        )
     }
 }
 
-impl<C: Chip> Code for Soc<C> {
-    fn code(&self) -> CodeKey {
-        self.code()
-    }
-
-    fn peek(&self, addr: u32, width: Width) -> Result<u32, Fault> {
-        self.peek(addr, width)
-    }
-
-    fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault> {
-        self.fetch(addr, width)
+/// The content at an address: the route of the address, then its target's `peek`; an offset on the bus is an address.
+/// No window that holds the access, a target without `peek`, and a `peek` that answers one are a [`BusFault`].
+impl<C: Chip> ExecutableMemory for Bus<C> {
+    fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
+        let (index, offset) = self.routes.route(offset, width).ok_or(BusFault(()))?;
+        let peek = target::<C>(index).peek.ok_or(BusFault(()))?;
+        peek(&self.state, offset, width)
     }
 }
 
-/// A clone with a state of its own, a fresh key, and no mark: no translation is kept for it yet.
-impl<C: Chip> Clone for Soc<C> {
+/// A clone with a state of its own.
+impl<C: Chip> Clone for Bus<C> {
     fn clone(&self) -> Self {
         Self::new(self.state.clone())
     }
 }
 
-/// Equal states; the windows are the type's, and the marks and the key aren't compared.
-impl<C: Chip> PartialEq for Soc<C> {
+/// Equal states; the windows are the type's.
+impl<C: Chip> PartialEq for Bus<C> {
     fn eq(&self, other: &Self) -> bool {
         self.state == other.state
     }
 }
 
 /// The routes and the state.
-impl<C: Chip> Debug for Soc<C> {
+impl<C: Chip> Debug for Bus<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Soc")
+        f.debug_struct("Bus")
             .field("routes", &self.routes)
             .field("state", &self.state)
             .finish()
