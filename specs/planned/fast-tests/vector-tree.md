@@ -25,7 +25,8 @@ covering design, the replacement search, and the row searches (triples.rs:181-20
    classes no combination shows.
    **Every register number once per field:** the concrete register of a group's class varies over the rows, so that
    each allowed number appears in each register field at least once (a field's bits, and the translator's handling of
-   each register); this adds no rows.
+   each register); this adds no rows. A number field (the reserved hints' `h`, the human) is one class whose value
+   rotates the same way, so every allowed number appears.
 3. **Rows: the hybrid.** The large columns (the most levels, 8 or more, held by at least two) take their levels from
    `design`'s orthogonal array by row. Each array row takes, from the tree's combinations, one that holds its pinned
    levels and covers the most missing pairs, then the small and masked columns greedily (one candidate; `masks`,
@@ -43,7 +44,8 @@ Goes: the enumeration of every word, `Standing`, `standing_with`, the reach, the
 (standing.rs) moves to `masks`. Stays: `design` (sim-engine tests/props, cases.rs:135, rules/tests.rs:13), cases,
 values, state, generation, oracles, records. Tests the author may change, with expectations from DDI0553 or the
 oracles, never from a run of the generator: plan/tests.rs:126, :304, :321, :345, :375, items/tests.rs:12, the
-generate/tests*.rs counts. Docs: tests/vectors/README.md:8-13, :44-46, :145-152, :172-175; testing.md:90-92; plan.rs's
+generate/tests*.rs counts, and (the human, 2026-12-05) every test of the old levels, level names, row names, or
+committed lines, with the tests of deleted mechanisms deleted with them. Docs: tests/vectors/README.md:8-13, :44-46, :145-152, :172-175; testing.md:90-92; plan.rs's
 module doc.
 
 ## The spike's numbers
