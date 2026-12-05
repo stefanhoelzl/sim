@@ -1,50 +1,57 @@
 # Feature 6: the CPU limit per unit test
 
-Status: agreed by the human (2026-12-05) after its Linux spike (worktree-agent-a28efbe2ff63fb24e, 484f3d73e): a
-watchdog thread in each test binary, plain `cargo test`. The earlier wrapper-script design (branch
-worktree-agent-a5fb0b3c63a157ffb) is replaced. Milestone: [fast-tests](README.md).
+Status: agreed by the human (2026-12-05) after its Linux spike (worktree-agent-a28efbe2ff63fb24e, 484f3d73e) and its
+design read: a watchdog thread in each unit-test binary, plain `cargo test`. The earlier wrapper-script design
+(worktree-agent-a5fb0b3c63a157ffb) is replaced. Milestone: [fast-tests](README.md).
 
 ## Goal
-Every unit test is limited to 300 ms of its own CPU time, and to 30 s of wall time. Tests target under 100 ms; the
-300 ms limit only avoids failures under load (the human). The measure doesn't depend on the host's load and works on
-every platform the tooling supports. Done when a test over either limit fails with its name, the testing guidelines
+Every unit test is limited to 300 ms of its thread's CPU and 30 s of wall time; tests target under 100 ms, and the
+300 ms limit only avoids failures under load (the human). Done when a test over a limit fails with its name, every
+unit-test binary of both workspaces runs the watchdog (the gate fails one that doesn't), nextest is gone, the docs
 say so, and `./x gate` passes.
 
 ## The change
-- **A watchdog thread, no change to the tests (the human).** libtest has no per-test hook, but runs each test in a
-  thread named after the test. The test-support crate starts one thread when a test binary loads (`ctor`); every few
-  milliseconds it reads each thread's CPU time in the process, and aborts the process with the thread's name (the
-  test) and its time where a test thread passes 300 ms of CPU or 30 s of wall time. Every test binary links the
-  crate (one line per crate); plain `#[test]` stays. CPU a test spends in threads it starts itself isn't counted.
-- **Per platform:** Linux reads `/proc/self/task/*/stat`; a limit signals the thread (`tgkill`), whose handler writes
-  its own full name (`thread::current().name()`; `comm` keeps 15 bytes) and aborts, or the watchdog aborts with the
-  `comm` after 1 s. The same handler names a test that aborts or faults (SIGABRT, SIGSEGV). Windows (`GetThreadTimes`)
-  and macOS (`thread_info`) follow.
-- **`unsafe` (the human, 2026-12-05):** a named exception in coding-guidelines.md "unsafe" for sim-test-support's
-  watchdog: the signal handler and `tgkill`, `gettid`, `ctor` (`=1.0.13`, no default features); each block with its
-  `// SAFETY:`, the handler async-signal-safe (no allocation). Wall time by `Instant`, under an `#[expect]` with its
-  reason (test support, not simulated time).
-- **The runner: plain `cargo test` (the human, 2026-12-05).** The spike: 41.5 s of CPU against nextest's 85 to 88 s
-  for sim-vectors' and sim-isa-armv8m's tests, the watchdog +1.2 % at a 2 ms poll. nextest goes: the gate's unit,
-  coverage (`cargo llvm-cov test`), and class runs, `./x check`, `./x mutants` (`--test-tool cargo`), the test classes
-  by test target instead of nextest filters (tools/gate/workspace.py), and .config/nextest.toml, in both workspaces.
-- **Shared state** a shared process shows, each fixed so the test holds in any process: `cli::tests_a`'s and
-  `cli::tests`' scratch folders (`threads{i}`), one per test; `sim-engine` tests/unit
-  `a_translator_costs_only_the_pages_it_uses`, which reads the whole process's resident memory.
-- **Decided earlier, kept:** the props class goes from both workspaces (`sim-engine`'s tests/props become unit tests
-  split by `test_each!`; the cargo profile `props` becomes `fuzz`); the tool tests join the gate (`./x test-tools`);
-  testing.md states the rule; .claude/agents/reconciler.md:72 ("a sweep over many values is a property test") becomes
-  one test per combination.
+- **The watchdog** (sim-test-support, Linux): a `ctor` (`=1.0.13`, `features = ["std"]`) starts one thread per test
+  binary; every 2 ms it reads `/proc/self/task/*/stat`. libtest runs each test on a thread named after it (the
+  spike: under `cargo test` and `--test-threads=1`). A thread past 300 ms of CPU or 30 s of wall time gets
+  `tgkill(SIGRTMIN)`; the handler writes its name with `libc::write(2, ..)` (the name read through `Thread::name`
+  of a handle libtest created, which allocates nothing) and aborts; without an answer in 1 s the watchdog aborts with
+  `comm` (15 bytes). Every thread but the main one and the watchdog is held to the limits under its own name: a test's
+  worker threads (sim-vectors parallel.rs:40, qemu/tests.rs:27) included. Crashes keep std's own messages (panics,
+  stack overflow); no SIGABRT or SIGSEGV handler.
+- **The watch step is pure:** a function of the threads' readings and the limits returns the thread to stop; unit
+  tests cover it with injected readings. One test re-runs its own binary on an ignored test of 350 ms and checks the
+  abort and the full name on stderr; the abort path's lines leave no profraw, a Limits entry in testing.md.
+- **Every binary, checked:** each unit-test target links the crate (`use sim_test_support as _;`, one line per test
+  target; hardware/fw's host crates take it as a path dependency). Where `SIM_WATCHDOG_MARKS` names a directory, the
+  watchdog writes its binary's name there; the gate lists the test executables it ran (`--message-format json`) and
+  fails one without a mark. Compile (trybuild) and bench binaries don't link it; each runs under a wall bound of the
+  gate's own (180 s, as nextest's today).
+- **Other platforms (the human):** on a host other than Linux the watchdog prints once that the limits aren't
+  enforced; the gate runs on Linux. Backlog `B-watchdog-platforms`: Windows (`GetThreadTimes`) and macOS
+  (`thread_info`).
+- **`unsafe` (the human):** a named exception in coding-guidelines.md "unsafe": the watchdog's handler, `tgkill`,
+  `gettid`, `write`, and `ctor`; each block with its `// SAFETY:`; the section's "no other `unsafe`" sentence of
+  sim-test-support follows; its sanitizer run is ThreadSanitizer on the watch thread's test. `Instant` for the wall
+  bound under an `#[expect]` with its reason.
+- **Plain `cargo test` (the human):** nextest goes from tools/gate (gate.py's unit, coverage as `cargo llvm-cov test`,
+  and class runs; workspace.py's classes by test target instead of filtersets; mutants.py as `--test-tool cargo`
+  with `-- --test-threads=N`), `./x check`, `x`'s NATIVE_TOOLS, env/versions.toml:69-71, env/Containerfile:24-29,
+  env/README.md:18, .config/nextest.toml in both workspaces, Cargo.toml:122-123, the compile tests' headers
+  (crates/sim and sim-isa-armv8m tests/compile/main.rs:1, hardware/fw's two, fw-core build_id.rs:16), AGENTS.md:63,
+  specs/process/README.md:96 and :103, testing.md:58-68, implement-peripheral's SKILL.md:25, sim-engine
+  tests/unit/main.rs:690, the Vale vocabulary, and FAILED_APPROACHES.md:188, :203-205 (trybuild's lock covers one
+  process: one compile binary), :218, :258, :860, each rewritten or marked superseded.
+- **Shared state a process shows,** fixed: `cli::tests_a`'s and `cli::tests`' scratch folders, one per test;
+  `a_translator_costs_only_the_pages_it_uses` (sim-engine tests/unit/main.rs:681-701) measures the resident pages of
+  the translator's own mapping, not the process's; counting-allocator.md:69-72's one-process assumption follows.
+- **Kept:** the props class goes from both workspaces (tests/props become unit tests by `test_each!`; the profile
+  `props` becomes `fuzz`); the tool tests join the gate; reconciler.md:72 becomes one test per combination.
 
-## The spike (Linux only, the human): done
-The watchdog in sim-test-support, linked into sim-vectors' and sim-isa-armv8m's test binaries: libtest's thread names
-under `cargo test` and nextest, and with `--test-threads=1`; the CPU read against a test of known cost (a busy loop of
-200 and 400 ms); the overhead on a full test run; a deliberate 350 ms test failing with its full name (Linux keeps
-only 15 bytes of a thread's name in `comm`: how the watchdog names the test); under coverage. It stops and reports.
-
-## Public API
-None: test support and the gate.
+## Risks
+An abort ends its binary: a run shows the first test over a limit only. The gate's wall time under `cargo test` (one
+binary after another) is measured before the switch and reported.
 
 ## Tests that decide "done"
-A busy test over 300 ms fails with its name, one under passes; a test blocking past 30 s fails; the watchdog's
-reading of a thread's CPU against a known loop; `./x gate` with every unit test under the limit.
+The watch step's unit tests (300 ms fails, 299 passes, 30 s, the main and watchdog threads skipped); the re-run test;
+the mark check fails a binary without the watchdog; `./x gate`, no unit test over its limit.

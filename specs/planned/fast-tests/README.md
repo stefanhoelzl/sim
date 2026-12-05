@@ -6,10 +6,10 @@ progress; the human agreed the milestone and its order (2026-12-03). Builds on
 architecture choices; there are no standing permissions.
 
 ## Goal
-A unit test takes at most 100 ms, also under the load of the gate's parallel run, and every test the gate runs is
-deterministic. Measured at a522d3f8f (dev profile, nextest, 16 threads, no time limit): of 916 unit tests, 417 take
-over 100 ms, 177 over 500 ms, and 31 over 2 s, 321 s summed; a test that takes 0.36 s alone takes 2.58 s in the
-full run.
+A unit test targets under 100 ms of CPU and never passes 300 ms, also under the gate's load, and every test the gate
+runs is deterministic. Measured at a522d3f8f (dev profile, nextest, 16 threads, no time limit): of 916 unit tests,
+417 take over 100 ms, 177 over 500 ms, and 31 over 2 s, 321 s summed; a test that takes 0.36 s alone takes 2.58 s in
+the full run.
 
 Done when:
 - a test binary's counting allocator passes zeroed allocations and reallocations through, so a translator's
@@ -20,11 +20,10 @@ Done when:
 - the `sim` property tests are gone; the `sim-engine` property tests are systematic cases that cover every pair of
   levels of their dimensions, one test per encoding; `./x fuzz` runs random cases outside the gate, and a failure
   becomes a fixed case;
-- a unit test uses at most 100 ms of CPU time in its own process, which the gate measures in its parallel run; a
-  test process is killed at 1 s of CPU, and nextest's wall-time bound only catches a test that blocks (the human,
-  2026-12-03: CPU time, since wall time follows the host's load); no unit test fails it;
-- the testing guidelines state the 100 ms rule, what makes a test a property test (its kind, never its time), and
-  `./x fuzz`;
+- every unit test is limited to 300 ms of CPU and 30 s of wall time by a watchdog in each test binary, under plain
+  `cargo test`; tests target under 100 ms, and the 300 ms limit only avoids failures under load (the human,
+  2026-12-05); no unit test fails it;
+- the testing guidelines state the rule and `./x fuzz`; the property tests are deterministic unit tests;
 - `./x gate` passes on the tip.
 
 ## Features
@@ -36,7 +35,7 @@ Done when:
 | 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | done |
 | 4 | [The tests of `sim-engine` and `sim-isa-armv8m` under 100 ms of CPU](fast-engine-tests.md): ISA vectors per instruction and encoding, sweeps per combination, cheaper setup | done |
 | 5 | [The tests of `sim-vectors` under 100 ms of CPU](fast-vector-tests.md): the covering design faster (feature 2's rule tests too), fixture tables | built; its generator, CLI, and parallel tests with feature 8 |
-| 6 | [The CPU limit per unit test](cpu-rule.md): 300 ms of CPU and 30 s of wall time per test, target 100 ms, by a watchdog thread in each test binary under plain `cargo test` (nextest goes); the props class goes (the human, 2026-12-05) | agreed, design read |
+| 6 | [The CPU limit per unit test](cpu-rule.md): 300 ms of CPU and 30 s of wall time per test, target 100 ms, by a watchdog thread in each test binary under plain `cargo test` (nextest goes); the props class goes (the human, 2026-12-05) | agreed, building |
 | 7 | [The driver-module firmware's property tests](firmware-cases.md) (hardware/fw: fw-core, fw-protocol) as deterministic cases, `proptest` gone from that workspace too (the human, 2026-12-03); before feature 6, which removes the props class from both workspaces | done |
 | 8 | [Every part of an ISA vector's case is systematic](systematic-cases.md), all vectors regenerated (the human, 2026-12-03); after feature 5, before feature 6 | done |
 | 9 | [The translator's mutant gaps](mutant-gaps.md): unit tests for what cargo-mutants leaves, and dead code (the human, 2026-12-04) | done |
