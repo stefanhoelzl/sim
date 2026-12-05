@@ -167,7 +167,9 @@ numbers into `bench/numbers.toml`: they are `membench-registers`' baseline from 
   computed from `C::TARGETS` for the route and the peek alike, so no table can disagree with the description.
 
 ### Invariants not enforced by types
-- **`rare-from-scratch`**, new: up to its tail call, a helper does nothing with an effect. Its path to the jump is
+- **`rare-from-scratch`**, new: up to its tail call to a cold function, `read_unaligned` or `write_cold`, a helper does
+  nothing with an effect; a tail call after the access, such as feature 14's `wiped`, is outside it. Its path to the
+  jump is
   `I::align`, `entered` (pointer arithmetic), and `Code::covers` (loads); the cold function, total over every
   alignment, redoes them from the same five arguments and makes the access once. No type carries it: Rust has no
   effect in a signature. Exit: a transfer made twice, a peripheral's register read twice, observable. The entry's
