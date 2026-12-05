@@ -45,8 +45,8 @@ Goes: the enumeration of every word, `Standing`, `standing_with`, the reach, the
 values, state, generation, oracles, records. Tests the author may change, with expectations from DDI0553 or the
 oracles, never from a run of the generator: plan/tests.rs:126, :304, :321, :345, :375, items/tests.rs:12, the
 generate/tests*.rs counts, and (the human, 2026-12-05) every test of the old levels, level names, row names, or
-committed lines, with the tests of deleted mechanisms deleted with them. Docs: tests/vectors/README.md:8-13, :44-46, :145-152, :172-175; testing.md:90-92; plan.rs's
-module doc.
+committed lines, with the tests of deleted mechanisms deleted with them. Docs: tests/vectors/README.md:8-13, :44-46,
+:145-152, :172-175; testing.md:90-92; plan.rs's module doc.
 
 ## The spike's numbers
 Plain debug instructions of `Plan::new` plus `design()`, and coverage CPU per test on one thread: MLA 324 rows (today
