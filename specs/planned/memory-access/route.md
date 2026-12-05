@@ -1,9 +1,9 @@
 # Feature 13: the bus's route and the frameless helper
 
-Status: draft; its design read's findings are in ([Changes](#changes-after-the-design-read)); its route and its
-benchmark description are the human's (2026-12-05, [Decisions](#decisions)). Milestone: [memory-access](README.md). It
-reshapes feature 12's bus ([bus.md](bus.md)) and
-takes the backlog's `A-frameless-helper` ([ideas](../../backlog/ideas.md)). The code it cites is c2b35af76's, which is
+Status: agreed by the human (2026-12-05, [Decisions](#decisions)); its design read's findings are in
+([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It reshapes feature 12's bus
+([bus.md](bus.md)) and takes the backlog's `A-frameless-helper` ([ideas](../../backlog/ideas.md)). The code it cites is
+c2b35af76's, which is
 memory-access's code at ca13adc23, the base of the numbers. Evidence, none of it merged:
 - the earlier draft of this feature, `frameless-helper.md` on branch `feature-13-draft` (eebbb13ec), and its prototype
   `feature-13-proto` (e47ec2bb5); superseded by this note: its `Several`, the invariant `several-of-the-description`,
@@ -51,6 +51,9 @@ No public API changes. The crate interfaces keep their signatures; their docs ch
 - `Chip`: "The description has at most 512 targets; a chip of more doesn't compile." A `const` assertion with a
   `// compile-time:` comment carries it, approved by the human ([Decisions](#decisions), 4). The limit counts targets,
   empty windows included, as feature 14's `TargetId` does.
+- `Chip`: "The description is sorted by base and its windows lie apart; a description that isn't doesn't compile." A
+  second `const` assertion in `All::KEYS`, approved by the human ([Decisions](#decisions), 7), in place of the sentence
+  that names the invariant `description-sorted`.
 - `Bus`: "The route is a comparison tree over the windows of `C`'s description, built by the compiler; it holds no
   table." in place of "The route searches a table of the windows".
 - `Bus::read` (:782-784): "The tree of `C`'s windows leads the transfer to its target, whose window and functions are
@@ -106,7 +109,7 @@ numbers into `bench/numbers.toml`: they are `membench-registers`' baseline from 
  fetch ──► Fetching ──► Bus::peek ──► the same tree ──► leaf i: peek of target i, or a bus fault
 ```
 - **The tree.** `All<C>::KEYS` is a constant the compiler computes from `C::TARGETS`: the bases of the non-empty
-  windows in description order, which is ascending (invariant `description-sorted`), and each window's index. A node of
+  windows in description order, which the same constant asserts ascending and apart, and each window's index. A node of
   the tree is a type (`Whole`, then `Below` and `Above` of a node); each node's function is a constant, a leaf's or a
   split's, so the compiler instantiates no node below a leaf and each split compares the address with an immediate, its
   pivot, `KEYS`' base at the split point `LO + (HI - LO) / 2`, written in `Below`'s and `Above`'s constants. The leaf
@@ -176,9 +179,12 @@ numbers into `bench/numbers.toml`: they are `membench-registers`' baseline from 
   made once.
 - **`route-index`** goes: the leaf's target is the constant `Leaf::<C, N>::TARGET`, so no run-time index into the
   description remains, and an index past it fails to compile.
-- **`description-sorted`** gets a reader: `All::KEYS` takes the windows in description order as ascending bases. Its
-  tests stay (route.rs:174, the bench machine's in sim-model-bench tests/unit/main.rs). Checked at compile time in
-  `All::KEYS` instead, it would leave the list of named exceptions ([Decisions](#decisions), 7).
+- **`description-sorted`** goes: `All::KEYS` asserts at compile time that each window's base lies at or past the
+  previous window's end, so an unsorted description or two windows that overlap don't compile
+  ([Decisions](#decisions), 7). The description tests stay as they are, since they assert `even-ends` too, which stays
+  a named exception: route.rs:174 `the_descriptions_are_sorted_and_their_ends_are_even` and sim-model-bench
+  tests/unit/main.rs's `the_bench_machine_description_is_sorted_and_its_ends_are_even`; their order checks then pass
+  by construction. A new compile test shows the error.
 - **`space-is-the-core`** (bus.md) stays, with two more sites: `read_unaligned` and `write_cold` call `entered` under
   the helper's contract; in `write`, `entered`'s references are not used past the jump. **`even-ends`** stays.
 
@@ -209,6 +215,8 @@ fns evaluated only inside `const` items").
   - sim, tests/unit/tree.rs: chips of 1 to 9 windows and of 512, each read, written, and peeked through `Bus` at every
     base, base - 1, the last byte, and a gap between, against a linear scan of the description (through
     `sim_test_support::routes`); the peek of a chip without a window, a bus fault.
+  - sim, tests/compile: a chip whose two windows are out of order, and one whose two windows overlap, each whose bus
+    a function reads, `.stderr` naming the order; built as the next.
   - sim, tests/compile: a chip of 513 targets whose bus a function reads, `.stderr` naming the limit. The error comes
     at monomorphization, so the test makes a `Bus` access in code that is built; `trybuild`'s compile-fail runs
     `cargo check`, which doesn't monomorphize: the author confirms that the error shows there, or makes the test one
@@ -364,7 +372,8 @@ The human's, 2026-12-05, recorded as taken:
 2. **No optimizing against one machine**: a scheme is judged across the seven maps, the least worst regret. Why: a
    scheme fit to one map encodes its layout (the route maps, "Layout assumptions").
 3. **Route C**: one comparison tree over all windows, built at compile time from `C::TARGETS`; `Bus::peek` moves onto
-   it; the slot table, `Slot`, `Several`, the bisection, the arms, and `Bus::read_rare` and `Bus::write_rare` go; no 16 MB
+   it; the slot table, `Slot`, `Several`, the bisection, the arms, and `Bus::read_rare` and `Bus::write_rare` go; no 16
+   MB
    structure remains anywhere at the milestone's end. Why: worst regret 5.6 % against A's 17.2 %, C-x's 9.4 %, and
    C+M's 11.6 %; no layout assumption.
 4. **At most 512 targets**, a compile error beyond (with feature 14's `TargetId`). Why: the tree's keys and the core's
@@ -377,13 +386,11 @@ The human's, 2026-12-05, on the draft's recommendation:
    ([process](../../process/README.md#principles), 7); measured, it costs one push per write form and 2.2 to 3.0 per
    write, and its worst regret over the seven maps is 4.40 %, below C with the flag's 5.61 %.
 
-New, for the human, with a recommendation:
-7. **`description-sorted` checked at compile time** in `All::KEYS`: a `const` assertion, `// compile-time:`, that each
-   target's base lies past the previous window's end. Recommended. Why: the tree already reads the description in
-   order inside that constant, so the check costs nothing at run time and turns the named exception
-   `description-sorted` (models.md, helper.md) into a compile error for every chip; the route tests and the bench
-   machine's test of the order then check only what the compiler already refuses. Each new `const` assertion needs the
-   human's approval (coding guidelines).
+The human's, 2026-12-05, on the design read's recommendation:
+7. **`description-sorted` checked at compile time** in `All::KEYS`: a `const` assertion, `// compile-time:`, that the
+   description is sorted by base and its windows lie apart. The named exception `description-sorted` (models.md,
+   helper.md) goes, replaced by the compile error. Why: the tree already reads the description in order inside that
+   constant, so the check costs nothing at run time and holds for every chip.
 
 ## Changes after the design read
 The design read's findings (2026-12-05), each rewriting the section it names:
