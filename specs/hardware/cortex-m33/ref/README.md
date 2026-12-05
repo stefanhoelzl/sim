@@ -14,6 +14,7 @@ Scope v1: Armv8-M Mainline (Main Extension) + DSP + FPv5 single precision; Secur
 | [instruction-set.md](instruction-set.md) | T32 encoding structure, instruction groups (Mainline/DSP/FPv5), UNPREDICTABLE notes for differential testing |
 | [timing-notes.md](timing-notes.md) | What Arm publishes on M33 timing (no cycle tables), pipeline facts, measurement plan |
 | [debug.md](debug.md) | Debug Control Block (DHCSR, DCRSR/DCRDR + REGSEL map, DEMCR, DSCSR, DAUTHCTRL), DFSR, debug events (halt, step, BKPT, vector catch, DebugMonitor, lockup), FPB v2, ROM table, debugger sequences, reset table |
+| [memory-map.md](memory-map.md) | The default system address map's regions and their XN, the faults of an instruction fetch (IACCVIOL, IBUSERR), when they are recorded, their CFSR bits, escalation |
 | [tzen0.md](tzen0.md) | STM32U585 with TZEN = 0: core behaves as without the Security Extension |
 | [u585-core-config.md](u585-core-config.md) | M33 as integrated in the U585: BKPT without debugger, SysTick clock/CALIB, CPUID revision, FPCCR reset, MPU size and firmware use, ID register values, debug configuration (FPB/DWT counts, ROM tables, dbgen per RDP), the sampling of the core's inputs |
 

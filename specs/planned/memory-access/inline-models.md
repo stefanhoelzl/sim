@@ -1,4 +1,4 @@
-# Feature 14: models inlined into the access
+# Feature 15: models inlined into the access
 
 Status: its public API text agreed by the human (2026-12-05); the rest of the design note follows feature 13.
 Milestone: [memory-access](README.md). It builds on feature 13's frameless helper; the measurement is the study on

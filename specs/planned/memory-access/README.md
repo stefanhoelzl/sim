@@ -33,7 +33,8 @@ benchmark; the human decides on the measurements. The baseline is `main`'s trans
 20 benchmarks, `membench-system`, `membench-arrays`; the human, 2026-12-03, in place of 865aa8648, whose numbers
 `./x bench` no longer compares; `main`'s file holds the 20, and the membench ones are counted on its translator
 before they're judged), and otherwise the first slow-path implementation that runs it
-(`membench-code` from feature 5, `membench-registers` from feature 6). Within 2 % holds for the window's
+(`membench-code` from feature 5, `membench-registers` from feature 13's first step, the realistic bench machine on
+feature 12's route, in place of feature 6's; the human, 2026-12-05). Within 2 % holds for the window's
 instructions, as the gate's speed check judges (the human, 2026-12-03).
 
 Out of scope: boards and environments; access attributes; any stage; invalidation finer than the whole translation
@@ -62,7 +63,10 @@ Proposed; each design note may split or merge them.
 | 10 | The chip as a type, `CortexM<MyChip>`, in place of `models.md`'s "no SoC type parameter": no run-time SoC, the target's code built into the path, the time computed where a target asks for it (the human, 2026-12-03); the rare paths leave the helper for good, sharing one implementation; a limit for the register benchmarks | as 3 to 6 | done ([note](chip-type.md)) |
 | 11 | The repeated bounds checks, without a new crate interface type, measured on 10; first the test the study found missing (one past the end of the address space; its other, a window based at 2 modulo 4, is settled by every window's base being a multiple of 4, the human, 2026-12-04) | as 3 to 6 | done ([note](bounds.md)) |
 | 12 | The bus and its master (the human, 2026-12-05): a chip's bus leads one naturally aligned transfer by address to a target, one `read` and one `write`, and `peek`; the core, the only master, keeps the alignment, the split into transfers, and the code tracking, its marks and key moved out of the bus into sim-engine; no debug port, host code through the one splitting function ([note](bus.md)) | as 3 to 6 | done |
-| 13 and on | Open: the frameless helper (`A-frameless-helper`, [ideas](../../backlog/ideas.md)), then models inlined into the compiled code; whether and how there is a fast path is the human's decision on the numbers after 12. The study's assembly stub per access form, the register map of the call site (the studies' 4a), and the ideas of feature 7's reports wait for it | | open |
+| 13 | The bus's route and the frameless helper (the human, 2026-12-05): the realistic bench machine and its baseline, then one comparison tree over all windows built at compile time from the description, for `read`, `write`, and `peek`, the slot table and every 16 MB structure of the bus deleted, then the helper without a frame (`A-frameless-helper`, [ideas](../../backlog/ideas.md)) ([note](route.md)) | as 3 to 6 | draft |
+| 14 | Code tracking by the target's answer (the human, 2026-12-05): `WriteResponse` accepted or ignored, a translated range per target discarded by an accepted write into it, `TargetId`, `ExecutableMemory` renamed `Peek`, executability the ISA's by region; the core's marks and their 16 MB flag deleted; after 13 ([note](code-tracking.md)) | as 3 to 6 | draft |
+| 15 | Models inlined into the access: the public API text of `MemoryMapped`'s speed section agreed (the human, 2026-12-05); after 13 ([note](inline-models.md)) | as 3 to 6 | public API agreed |
+| 16 and on | Open: whether and how there is a fast path is the human's decision on the numbers after 15. The study's assembly stub per access form, the register map of the call site (the studies' 4a), and the ideas of feature 7's reports wait for it | | open |
 
 Feature 1 may reshuffle the benchmarks' parts, and features 2, 5, and 6 follow it. Features 5a and 6a need no code of
 sim and run beside feature 4; 5b and 6b build on 4 and on them (the human, 2026-12-02,
@@ -93,6 +97,10 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
 - [chip-type.md](chip-type.md): feature 10's design note, the chip as a type
 - [bounds.md](bounds.md): feature 11's design note, the repeated bounds checks
 - [bus.md](bus.md): feature 12's design note, the bus and its master
+- [route.md](route.md): feature 13's design note, the bus's route and the frameless helper; it supersedes the draft
+  `frameless-helper.md`, which stays on its branch `feature-13-draft` as evidence
+- [code-tracking.md](code-tracking.md): feature 14's design note, code tracking by the target's answer
+- [inline-models.md](inline-models.md): feature 15's design note, models inlined into the access; its public API text
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
