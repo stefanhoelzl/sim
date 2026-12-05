@@ -330,8 +330,8 @@ The human's, 2026-12-05, recorded as taken:
    ranges are fixed arrays.
 5. **The frameless helper**: tail calls to the cold rare paths, `unaligned` inline, no engine-only `Bus` method.
 
-New, for the human, with a recommendation:
-6. **The write's hot test in this feature is today's `Code::covers`**, not the draft's flag alone. Recommended. Why: the
+The human's, 2026-12-05, on the draft's recommendation:
+6. **The write's hot test in this feature is today's `Code::covers`**, not the draft's flag alone. Why: the
    flag alone is a mechanism feature 14 deletes, against "nothing carried for a later feature to delete"
    ([process](../../process/README.md#principles), 7); measured, it costs one push per write form and 2.2 to 3.0 per
    write, and its worst regret over the seven maps is 4.40 %, below C with the flag's 5.61 %.
