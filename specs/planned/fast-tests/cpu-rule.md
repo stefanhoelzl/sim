@@ -64,3 +64,8 @@ the mark check fails a binary without the watchdog; `./x gate`, no unit test ove
   state shared within a process. The watchdog, the marks, the shared-state fixes, and the props class's removal stay.
 - Tests over 300 ms under coverage are split by `test_each!`; the lead allows it for tests of other authors (only how
   a test is built changes).
+- **`coverage-exempt-files` (the human):** a gate key that leaves one file out of the coverage check, because an
+  aborting process writes no profile; it holds only the watchdog's system calls (the handler's entry, the `write` of
+  a prepared message, the abort): the message, the name's choice, and the formatting are pure functions covered by
+  unit tests. Stable Rust can't exclude single statements (`#[coverage(off)]` is unstable). testing.md's Limits
+  names it.
