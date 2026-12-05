@@ -1,10 +1,11 @@
 # Feature 14: code tracking by the target's answer
 
 Status: draft, for the design read; its mechanism and its public API names are the human's (2026-12-05,
-[Decisions](#decisions)), `WriteResponse`'s text agreed; one measurement of the agreed bus interface goes back to the
-human first ([Decisions](#decisions), 9). Milestone: [memory-access](README.md). It builds on feature 13's route
-([route.md](route.md)) and replaces the code tracking that feature 5b built ([code-in-ram.md](code-in-ram.md)) and
-feature 12 moved into the core ([bus.md](bus.md)). The code it cites is c2b35af76's with feature 13 as route.md
+[Decisions](#decisions)), `WriteResponse`'s text agreed; the shape of the write's answer goes back to the human
+first, with the spikes of its returned shapes ([Decisions](#decisions), 9). Milestone: [memory-access](README.md).
+It builds on feature 13's route ([route.md](route.md)) and replaces the code tracking that feature 5b built
+([code-in-ram.md](code-in-ram.md)) and feature 12 moved into the core ([bus.md](bus.md)).
+The code it cites is c2b35af76's with feature 13 as route.md
 describes it. Evidence, none of it merged:
 - the code tracking study, `target/scratch/codetrack/codetrack.md` of worktree `agent-a0e9cac6f28a2731b`: branch
   `codetrack` (66ce55e4a) on `route-maps-c`, with the write's answer handed to a closure (`Bus::write_seen`), the drafts
@@ -12,6 +13,7 @@ describes it. Evidence, none of it merged:
 - this note's prototype, `proto-f14-answer` (823dc0eb3): `codetrack` with the write's answer returned,
   `Result<Option<u16>, BusFault>`, as the human decided; measured on the seven maps, its tables in
   `target/scratch/n1314/` of worktree `agent-a897bb82fa97421c6`; sim-engine's tests pass on it.
+- three spikes of returned shapes on it, `spike-f14-s1`, `-s2`, and `-s3`, measured the same way ([Speed](#speed)).
 
 Oracle tests: as [feature 13's](route.md), at feature 13's commit.
 
@@ -156,8 +158,9 @@ write that discards code.
 - **Executability is the ISA's, by region.** The Armv8-M default map makes 0x4000_0000 to 0x5FFF_FFFF and 0xA000_0000
   to 0xFFFF_FFFF execute-never; a fetch there faults in the permission check before any memory access, IACCVIOL; a
   fetch whose read errs, no window or a target without `peek`, is IBUSERR
-  ([memory-map.md](../../hardware/cortex-m33/ref/memory-map.md)). c2b35af76 already does exactly this (memory_map.rs:10, reset.rs:58-60, translate/mod.rs:459-463): firmware sees no
-  change. What changes is what `peek` means: content read ahead, no longer "executable"; the core no longer lists
+  ([memory-map.md](../../hardware/cortex-m33/ref/memory-map.md)). c2b35af76 already does exactly this (memory_map.rs:10,
+  reset.rs:58-60, translate/mod.rs:459-463): firmware sees no change. What changes is what `peek` means: content
+  read ahead, no longer "executable"; the core no longer lists
   executable windows (`code::executable` goes).
 
 ## Today, and what it becomes
@@ -254,24 +257,37 @@ machine.
 | Scheme | CoreMark | `statemate` | `arrays-dot` | `membench-code` | `poll-short` | `writes` | frame |
 |---|---:|---:|---:|---:|---:|---:|---|
 | feature 13 (`proto-f13-covers`) | -19.63 | -13.05 | -24.83 | -12.63 | -126.8 | -117.6 | 0 0 0 3 3 / 1 1 1 1 1 |
-| the answer to a closure (`codetrack`) | -20.47 | -15.07 | -24.99 | -18.86 | -127.4 | -122.0 | 0 0 0 3 3 / 0 0 0 0 0 |
-| the answer returned (`proto-f14-answer`) | -20.47 | -15.07 | -24.99 | -18.86 | -124.2 | -94.9 | 0 0 0 3 3 / 0 0 0 3 3 |
+| the answer to a closure (`codetrack`, rejected) | -20.47 | -15.07 | -24.99 | -18.86 | -127.4 | -122.0 | 0 0 0 3 3 / 0 0 0 0 0 |
+| `Option<TargetId>` returned (`proto-f14-answer`) | -20.47 | -15.07 | -24.99 | -18.86 | -124.2 | -94.9 | 0 0 0 3 3 / 0 0 0 3 3 |
+| shape 1: the same, the range test in a cold tail call | -18.85 | -10.58 | -24.48 | -17.01 | -124.1 | -94.8 | 0 0 0 3 3 / 0 0 0 3 3 |
+| shape 2: watched ranges in the bus, a bool returned | -20.44 | -15.07 | -24.93 | -18.84 | -127.4 | -122.0 | 0 0 0 3 3 / 0 0 0 0 0 |
+| shape 3: the core's ranges as an argument, a bool returned | -20.44 | -15.07 | -24.92 | -18.83 | -127.2 | -122.0 | 0 0 0 3 3 / 0 0 0 0 0 |
 
-- On the CPU-only machine both forms compile to the same code: equal windows, no push on any form.
-- With many windows the returned answer costs 12 to 39 host instructions per write against the closure on every map,
-  three pushes on the word writes, and windows above feature 13's on every register benchmark (`writes` 94.9 against
-  117.6 saved per access) and on CoreMark, `statemate`, and `arrays-dot` run on the bench machine. The tree's leaves
-  merge into one return, so the id becomes a value chosen after the route, not a constant at the RAM leaf, as the
-  study predicted. Worst regret over the seven maps: the closure 0.01 %, the returned answer 10.10 %; against feature
-  13, the closure is at or below it on every map (feature 13's regret 2.68 % to 3.11 %), the returned answer above it
-  (7.26 % worst).
-- The closure, against C with the flag alone: -3.88 % over the 55; every window at or below but `membench-arrays-dot`,
-  +0.03 %, off the helpers' path (identical read listings).
+The CPU-only machine's frames: 0 on every form but shape 1's writes, 1 push each.
 
-Targets: every window at or below feature 13's tip, `generated` equal; on each of the five benchmarks of the table
-within 0.3 per access of the closure's; no push before the route on any write form; the seven maps' worst regret
-against feature 13 at most 0.1 %. With the returned answer as prototyped these targets fail; the human decides before
-the design read ([Decisions](#decisions), 9). A step that misses goes to the lead.
+**Why the returned `Option<TargetId>` costs** (the bench machine's word write, `write::<…, 9>`): every leaf of the tree
+returns into one join, carrying a tag (`Ok(None)`, `Ok(Some)`, `Err`) and the index in two registers; the range test
+runs after the join with the index as a variable (`movzwl %dx,%eax; sub -0x10b0(%rbx,%rax,8),%esi; cmp …`). The join
+also changes LLVM's inlining: one bench block's model write stays a call whose result flows into the join, so the
+context and the address live across it in callee-saved registers, pushed at the helper's entry on every path, RAM's
+too: three pushes on the word writes. With the closure each leaf tests its own range at a constant offset and returns
+on its own; every model is inlined and nothing is live across a call. Shape 1 moves the test to a cold function
+reached by a tail call with the index in the fourth argument: the join and the pushes stay, and every accepted RAM
+write pays the jump, so it is worse still (12.43 % worst regret). Shapes 2 and 3 keep the test at the leaf, against
+the leaf's constant index, and return only a bool: the closure's code, without a closure.
+
+Worst regret over the seven maps against the closure: shape 2 0.01 %, shape 3 0.38 % (the bench map; the argument's
+pointer costs a register), `Option<TargetId>` 10.10 %, shape 1 12.43 %. Against feature 13, shape 2 is lower on every
+map (feature 13's regret 2.67 % to 3.10 %, shape 2's at most 0.01 %), 3.0 to 11.4 host instructions less per write on
+the CPU-only benchmarks and 4 to 8 less on the register benchmarks; `membench-arrays-dot` alone pays up to 2.5 more
+per write on the maps, its 18 585 writes against 231 267 reads, and its window stays below feature 13's on the CPU-only
+machine. Tables: `target/scratch/n1314/tables.md` of worktree `agent-a897bb82fa97421c6`; the shapes are the branches
+`spike-f14-s1` (088ba3da9), `spike-f14-s2` (e1a6010b8), and `spike-f14-s3` (e59dc13f4), each on `proto-f14-answer`.
+
+Targets, for the shape the human picks in [Decision 9](#decisions): every window at or below feature 13's tip,
+`generated` equal; on each of the five benchmarks of the table at most 0.3 per access above shape 2's; no push before
+the route on any write form; the seven maps' worst regret against shape 2 at most 0.5 %. `Option<TargetId>` as
+decided misses all of them. A step that misses goes to the lead.
 
 ## Wipes
 The study's counts (`CODETRACK_COUNT=1`, a study build that peeks before and after each write; whole runs):
@@ -294,8 +310,8 @@ Commits in the author's worktree, which the lead squashes; each compiles, passes
 4. The llvm-cov run, memcheck, the seven maps, `bench/numbers.toml`, the docs.
 
 ## Alternatives rejected
-- **The closure hook** (`Bus::write_seen(…, accepted: impl FnOnce(usize))`, the study's): the human chose the answer
-  returned ([Decisions](#decisions), 4); measured the faster of the two ([Speed](#speed)).
+- **The closure hook** (`Bus::write_seen(…, accepted: impl FnOnce(usize))`, the study's): the human rejected a
+  closure on `Bus::write` (2026-12-05); shapes 2 and 3 measure as it does ([Speed](#speed)).
 - **The marks by address with the 16 MB flag** (features 5b and 12, feature 13's hot test): a test before every write,
   a peek before and after over a mark, one push on every write form; on the CPU-only machine 2.2 to 3.6 per write more
   than the range on CoreMark, `statemate`, and `arrays-dot`, and 11.4 on `membench-code`.
@@ -365,9 +381,22 @@ New, for the human, each with a recommendation:
 8. **The texts of `Peek`, `MemoryMapped::write`, `Ram`, and `Flash`** as drafted in [Public API](#public-api), and the
    alias `Peek<S>` written out. Recommended. Why: the study's texts, adapted to the enum; the alias would share the
    trait's name.
-9. **The form of the write's answer, measured.** Returned as decided, the id costs 12 to 39 host instructions per
-   write on every map with many windows and puts windows above feature 13's (10.10 % worst regret against the closure,
-   7.26 % against feature 13); handed to a closure at the leaf, it costs nothing measurable. Recommended: the closure,
-   `Bus::write(…, accepted: impl FnOnce(TargetId)) -> Result<(), BusFault>`, host code passing `|_| ()`, or a spike by
-   the author for a returned form that keeps the closure's code before the design read. Why: principles, "Measured,
-   not assumed"; the decided form misses every speed target of this note.
+9. **The shape of the write's answer, measured** (the human, 2026-12-05: no closure on `Bus::write`; spike the
+   returned shapes). Returned as decided, `Option<TargetId>` costs 12 to 39 host instructions per write on every map
+   with many windows, three pushes on the word writes, and windows above feature 13's (10.10 % worst regret against the
+   closure); a cold tail call for `Some` makes it worse (12.43 %). The cost is the join of the tree's leaves, not the
+   type: an answer that carries an index out of the leaf leaves the range test after the join and changes LLVM's
+   inlining there ([Speed](#speed)). A bool tested at the leaf, against the leaf's constant index, costs what the
+   closure costs: the ranges in the bus (shape 2, 0.01 %) or passed to the write (shape 3, 0.38 %).
+   Recommended: **shape 2, watched ranges owned by the bus**:
+   `Bus::write(…) -> Result<Written, BusFault>`, `enum Written { Plain, Watched }`; `Bus::watch(addr, bytes)` widens
+   the watched range of the target whose window holds the bytes, found by the same tree at translation time, and
+   `Bus::unwatch_all()` empties them; the core keeps the key and calls `watch` at each fetch and `unwatch_all` at a
+   wipe, `bus_mut`, and a clone. Why the bus should own it: a watched range is a debugger's data watchpoint, a fact
+   about where writes land, not an item of translation; the bus holds plain data, no key and nothing of the
+   translator; a GDB watchpoint or a second master's writes meet the same test with no hook; one copy of the ranges,
+   so no invariant between the core's and the bus's. Its costs: two crate-interface methods that only the engine
+   calls until a debugger does, and 4 KB of state in the bus that a clone starts empty and `==` ignores. With it,
+   `TargetId` (Decision 5) and the invariant `target-id-is-the-index` are not needed: nothing leaves the bus by index.
+   Shape 3 keeps the bus stateless but puts an argument on every write, host code's too, and costs 0.38 %. The
+   spike set the bus's ranges by the core's index; `watch` by address differs only at translation time.
