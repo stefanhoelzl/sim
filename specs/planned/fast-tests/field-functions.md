@@ -55,3 +55,9 @@ None: `sim_vectors::rules` is crate-internal; `sim_vectors::design` (lib.rs:29) 
   their levels, SYSm outside its list, words `foreign` drops): the predicate equals `.u` but on the words listed above;
   and each function, given the word with every later field cleared, gives the same verdict.
 - The rule tests keep their expectations; the translator comparison (rules/tests.rs:230-283) passes; `./x gate`.
+
+## Decisions while building (the human, 2026-12-05)
+- Tests that change only how they build or call a rule are the lead's to allow (AGENTS rule 3 asks the lead, not the
+  human); the lead lists them here and tells the human.
+- The fields' verdicts and chosen values stay though only tests read them until 12b, under
+  `#[cfg_attr(not(test), expect(dead_code, reason))]` (the human, against the dead-code rule): 12b's tree reads them.
