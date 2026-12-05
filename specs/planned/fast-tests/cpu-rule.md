@@ -1,8 +1,8 @@
 # Feature 6: the CPU limit per unit test
 
 Status: agreed by the human (2026-12-05) after its Linux spike (worktree-agent-a28efbe2ff63fb24e, 484f3d73e) and its
-design read: a watchdog thread in each unit-test binary, plain `cargo test`. The earlier wrapper-script design
-(worktree-agent-a5fb0b3c63a157ffb) is replaced. Milestone: [fast-tests](README.md).
+design read: a watchdog thread in each unit-test binary, nextest in the gate, plain `cargo test` in `./x check`. The
+earlier wrapper-script design (worktree-agent-a5fb0b3c63a157ffb) is replaced. Milestone: [fast-tests](README.md).
 
 ## Goal
 Every unit test is limited to 300 ms of its thread's CPU and 30 s of wall time; tests target under 100 ms, and the
@@ -55,3 +55,12 @@ binary after another) is measured before the switch and reported.
 ## Tests that decide "done"
 The watch step's unit tests (300 ms fails, 299 passes, 30 s, the main and watchdog threads skipped); the re-run test;
 the mark check fails a binary without the watchdog; `./x gate`, no unit test over its limit.
+
+## Decisions while building (the human, 2026-12-05)
+- **The gate keeps nextest; `./x check` runs plain `cargo test`** (replacing "plain `cargo test`" above). Under
+  `cargo test` a binary's test threads share its coverage counters, which inflates each thread's CPU (`top_a`: 20 ms
+  alone, over 300 ms in the parallel coverage run); nextest's process per test doesn't. The gate runs the unit tests
+  once, under coverage (`cargo llvm-cov nextest`), with the watchdog's limits; `./x check`'s plain run keeps finding
+  state shared within a process. The watchdog, the marks, the shared-state fixes, and the props class's removal stay.
+- Tests over 300 ms under coverage are split by `test_each!`; the lead allows it for tests of other authors (only how
+  a test is built changes).
