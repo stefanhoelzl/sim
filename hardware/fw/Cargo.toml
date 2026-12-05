@@ -14,10 +14,8 @@ rust-version = "1.99"
 # The data `./x gate`, `./x check`, and `./x mutants` read of this workspace (tools/gate/workspace.py).
 # The firmware binaries build for thumbv8m.main-none-eabihf only. They and the host binary are outside coverage (the
 # README's "Limits"): the firmware binaries run only on hardware, and the host binary holds only the nusb adapter, the
-# probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests. The workspace has
-# no property tests: its systematic cases are unit tests.
+# probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests.
 [workspace.metadata.gate]
-props = false
 target = "thumbv8m.main-none-eabihf"
 target-only = ["fw", "fw-target-test"]
 coverage-exempt = ["fw", "fw-target-test", "fw-host-cli"]
@@ -94,6 +92,8 @@ thiserror = { version = "=2.0.21", default-features = false }
 embedded-hal-async = "=1.0.0"
 embassy-futures = "=0.1.2"
 trybuild = "1"
+# The unit tests' watchdog, the simulator's test support (specs/architecture/testing.md).
+sim-test-support = { path = "../../crates/sim-test-support" }
 probe-rs = { version = "=0.32.0", default-features = false, features = ["builtin-targets", "builtin-formats"] }
 
 # The firmware image: optimized, with symbols for the debugger.

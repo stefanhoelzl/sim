@@ -1,10 +1,16 @@
 # sim-test-support
 
-The support of the workspace's tests: the counting allocator of the allocation tests, and `test_each!`.
+The support of the tests of both workspaces: the watchdog of the unit tests, the counting allocator of the allocation
+tests, and `test_each!`. Every unit-test target links it (`use sim_test_support as _;`), and with it the watchdog
+and the global allocator.
 
-The counting allocator (coding-guidelines.md, "Runtime hygiene"): a test binary that calls
-[`allocations`] links this crate, and with it its global allocator, the system allocator counted per thread. A test
-binary that doesn't call it keeps the system allocator.
+The watchdog (testing.md, "Unit tests"; Linux only) holds every test to 300 ms of its thread's CPU and 30 s of wall
+time: a constructor starts its thread before `main`, and a test past a limit aborts its binary with the test's name
+on the standard error. Its design is the rustdoc of its module, `watchdog`. On another host the binary says once that
+its tests run without their limits.
+
+The counting allocator (coding-guidelines.md, "Runtime hygiene") is the process's global allocator: the system
+allocator counted per thread, which [`allocations`] reads.
 
 The allocator passes `alloc`, `dealloc`, `alloc_zeroed`, and `realloc` to the system allocator, and counts each
 `alloc`, `alloc_zeroed`, and `realloc` in a counter of the calling thread. A zeroed allocation stays a `calloc`, whose
@@ -18,8 +24,8 @@ uses, as in the product; the `memory-stats` crate reads the resident memory that
 ```
 
 `allocations` reads the calling thread's counter around `f`, so another thread's allocations don't count: libtest's
-main thread, which allocates while a test runs on the thread it spawned, leaves a measure exact. The allocator is
-the crate's one `unsafe` code, a named exception of coding-guidelines.md, "unsafe".
+main thread, which allocates while a test runs on the thread it spawned, leaves a measure exact. The allocator and the
+watchdog are the crate's `unsafe` code, named exceptions of coding-guidelines.md, "unsafe".
 
 The crate also holds [`test_each!`], which the sweeps of the engine's and the ISA's tests share: a test per value of a
 sweep's domain, or per combination of two domains, named by its values, so that the tests cover the domain by

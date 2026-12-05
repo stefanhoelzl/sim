@@ -14,5 +14,9 @@ fw-protocol.workspace = true
 nusb = "=0.2.9"
 probe-rs.workspace = true
 
+[dev-dependencies]
+# The unit tests' watchdog.
+sim-test-support.workspace = true
+
 [lints]
 workspace = true

@@ -4,23 +4,25 @@
 `discover(root)` finds every workspace under ROOT (legacy/ left out) and fails on a package that belongs to none;
 `load(root, ws_dir)` reads one from the working tree: its members (the root package too, if it has one) and the members
 each depends on, from the manifests (no `cargo metadata`), and its gate data
-(`target`, `target-only`, `coverage-exempt`, `mutant-groups`, `props`, `bench`, `speed`). `unit_filter` reads the
-workspace's nextest config.
+(`target`, `target-only`, `coverage-exempt`, `coverage-exempt-files`, `mutant-groups`, `bench`, `speed`). The unit
+tests are every test target `cargo test --tests` selects (UNIT_ARGS); a test class is a test target of its own name in
+each crate that has one, `test = false` in its manifest, so that `cargo test` runs it only by name (`class_args`).
 Every error is a WorkspaceError of one line naming the file. Standard library only."""
 import dataclasses, os, pathlib, posixpath, tomllib
 
 MANIFEST = "Cargo.toml"
 LEFT_OUT = {"testdata", "target", ".git", "legacy"}  # directories discover skips at any depth
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
-GATE_KEYS = {"target", "target-only", "coverage-exempt", "mutant-groups", "props", "bench", "speed"}
+GATE_KEYS = {"target", "target-only", "coverage-exempt", "coverage-exempt-files", "mutant-groups", "bench", "speed"}
 SPEED_KEYS = {"package", "example", "features"}
-NEXTEST_CONFIG = ".config/nextest.toml"  # in the directory of each workspace
-# The nextest profiles whose filters select a test class in every workspace; the unit tests are the rest.
-TEST_CLASSES = ("compile",)
-# The class of the property tests: a class of the workspaces whose gate data doesn't set `props = false`.
-PROPS_CLASS = "props"
+# The test classes of every workspace, each with the name of its test target (`tests/<name>/`); the unit tests are
+# the rest.
+TEST_CLASSES = {"compile": "compile"}
 # The class of the compute benchmarks: a class of the workspaces whose gate data sets `bench` (gate.py's bench check).
 BENCH_CLASS = "bench"
+BENCH_TARGET = "benchmarks"
+# The arguments of `cargo test` that select the unit tests: every class target is `test = false`.
+UNIT_ARGS = ["--tests"]
 
 
 class WorkspaceError(Exception):
@@ -38,13 +40,14 @@ class Workspace:
     target_only: list
     coverage_exempt: list
     mutant_groups: dict  # {group: {"crates": [...], "test_packages": [...]}}
-    props: bool = True  # the test class `props` runs
+    coverage_exempt_files: list = dataclasses.field(default_factory=list)  # paths relative to the root
     bench: bool = False  # the test class `bench` runs, on the benchmark ELFs of tools/bench/build.py
     speed: dict | None = None  # the speed check: {"package", "example", "features": [...]}
 
     @property
     def test_classes(self):
-        return ((PROPS_CLASS,) if self.props else ()) + TEST_CLASSES + ((BENCH_CLASS,) if self.bench else ())
+        """{class: its test target} of the workspace."""
+        return {**TEST_CLASSES, **({BENCH_CLASS: BENCH_TARGET} if self.bench else {})}
 
     @property
     def host_crates(self):
@@ -167,13 +170,12 @@ def load(root, ws_dir):
     for group, spec in gate.get("mutant-groups", {}).items():
         groups[group] = {"crates": strings(spec, "crates", f"{where}.mutant-groups.{group}"),
                          "test_packages": strings(spec, "test-packages", f"{where}.mutant-groups.{group}")}
-    for key, default in (("props", True), ("bench", False)):
-        if not isinstance(gate.get(key, default), bool):
-            raise WorkspaceError(f"{where}: {key} must be true or false")
+    if not isinstance(gate.get("bench", False), bool):
+        raise WorkspaceError(f"{where}: bench must be true or false")
     ws = Workspace(dir=ws_dir, members=dirs, deps={n: member_deps(n, m, dirs) for n, m in tables.items()},
                    target=gate.get("target"), target_only=strings(gate, "target-only", where),
                    coverage_exempt=strings(gate, "coverage-exempt", where), mutant_groups=groups,
-                   props=gate.get("props", True), bench=gate.get("bench", False),
+                   coverage_exempt_files=strings(gate, "coverage-exempt-files", where), bench=gate.get("bench", False),
                    speed=speed_data(gate, f"{where}.speed"))
     named = [*ws.target_only, *ws.coverage_exempt, *(c for g in groups.values() for c in g["crates"] + g["test_packages"]),
              *([ws.speed["package"]] if ws.speed else [])]
@@ -181,19 +183,12 @@ def load(root, ws_dir):
         raise WorkspaceError(f"{where}: names {missing[0]}, no member")
     if ws.target_only and not isinstance(ws.target, str):
         raise WorkspaceError(f"{where}: target-only needs a target triple")
+    if missing := [f for f in ws.coverage_exempt_files if not (pathlib.Path(root) / f).is_file()]:
+        raise WorkspaceError(f"{where}: coverage-exempt-files names {missing[0]}, no file")
     return ws
 
 
-def unit_filter(root, ws):
-    """The nextest filterset of the unit tests of the workspace WS: everything outside its test classes
-    (Workspace.test_classes), whose `default-filter` its nextest config names. One rule for the gate's coverage run
-    and `./x mutants`."""
-    config = rel(ws.dir, NEXTEST_CONFIG)
-    profiles = read_toml(root, config).get("profile", {})
-    filters = []
-    for test_class in ws.test_classes:
-        expression = profiles.get(test_class, {}).get("default-filter")
-        if not isinstance(expression, str):
-            raise WorkspaceError(f"{config}: [profile.{test_class}] has no default-filter")
-        filters.append(f"not ({' '.join(expression.split())})")
-    return " and ".join(filters)
+def class_args(ws, test_class):
+    """The arguments of `cargo test` that select the test class TEST_CLASS of the workspace WS: its test target by name,
+    in every crate that has one."""
+    return ["--test", ws.test_classes[test_class]]

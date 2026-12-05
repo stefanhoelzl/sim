@@ -13,8 +13,8 @@ same. The tests belong to the development harness, not to the product.
 ```text
  layer                what runs                              oracle                     in ./x gate
  ─────────────────────────────────────────────────────────────────────────────────────────────
- unit tests           Rust tests per module, property and    the test's own assertions  yes
-                      compile tests, doctests
+ unit tests           Rust tests per module, compile         the test's own assertions  yes
+                      tests, doctests
  ISA tests            one instruction from a given state     two instruction oracles;   yes
                       (stored vectors, replayed)             hardware where they differ
  model tests          core and machine tests                 the architecture           yes
@@ -53,34 +53,41 @@ A check marked "later" in the table joins the gate with the first code it checks
 - **Reference configuration**: the engine configuration the tests compare every other engine configuration with.
 - **Determinism**: the same firmware and the same host inputs give the same run, observation for observation.
 
-- **Unit test**: small, fast (milliseconds), one rule each; next to the code (`#[cfg(test)]`) or in a crate's
-  `tests/`. Only unit tests count for coverage. ISA vector replays count as unit tests.
-- **Property or differential test**: a property checked on many systematic cases, an evaluator-against-JIT diff,
-  or an edge sweep, the same cases on every run: no random seed. Each one goes into the crate's `tests/props/`
-  binary, built in the optimized `props` profile; the `props` profile of `.config/nextest.toml` selects them with
-  the filter `binary(props)`. Not counted for coverage.
+- **Unit test**: small and fast, one rule each; next to the code (`#[cfg(test)]`) or in a crate's `tests/`. A unit
+  test targets under 100 ms of CPU and never takes 300 ms of its thread's CPU or 30 s of wall time: the watchdog
+  aborts its binary (see [Unit tests](#unit-tests)). A check of many systematic cases, an evaluator-against-JIT diff,
+  or an edge sweep is unit tests too, one per case or combination (`test_each!`), the same cases on every run: no
+  random seed. Only unit tests count for coverage. ISA vector replays count as unit tests.
 - **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
-  fixture builds in the crate's `tests/compile/` binary. Not counted for coverage.
+  fixture builds in the crate's `tests/compile/` binary, the test target `compile`, which is `test = false`, so that
+  `cargo test` runs it only by name (`--test compile`). Not counted for coverage.
 - **Benchmark test**: a compute benchmark (CoreMark, an Embench kernel) run to its end on a model, checked by its own
-  verdict, in the crate's `tests/benchmarks/` binary: the class `bench`, which the `bench` profile of
-  `.config/nextest.toml` selects with the filter `binary(benchmarks)`. A class only of the workspaces whose gate data
-  sets `bench`; the gate runs it in the `release` profile on the ELF files of `tools/bench/build.py`. Not counted for
-  coverage and not in `./x check`.
+  verdict, in the crate's `tests/benchmarks/` binary: the class `bench`, the test target `benchmarks`, `test = false`
+  like the compile tests. A class only of the workspaces whose gate data sets `bench`; the gate runs it in the
+  `release` profile on the ELF files of `tools/bench/build.py`. Not counted for coverage and not in `./x check`.
 - **Mutant**: a small change to the code, such as a flipped condition or a replaced return value, that the tests
   should catch. A mutant no test catches survives.
 
 ## How it works
 ### Unit tests
-Rust tests per module. The gate runs the unit tests once, under coverage, then the property and compile tests and the
-doctests. See [the gate](../process/README.md#the-gate).
-- Every rule has a test of its class: a runtime rule a unit test, a compile-time rule a compile test. Property
-  tests are additional, never a substitute; code reached only by a property test counts as uncovered.
-- The JIT backend and generated code are also covered by differential (ISA) and property tests.
-- The property tests of `sim-engine` run every encoding of the decode tables in the rows of a covering design
-  (`sim_vectors::design`) and check that a run cut at every cycle, every second, every fifth, or once ends as one run
-  and stops where the run at block cap 1 does; earlier failures stay as fixed cases. Programs of flag setters,
-  flag-clobbering scopes, and readers of the carry stand in the rows of their own designs and stop and resume as the
-  run at block cap 1 does.
+Rust tests per module. The Rust test harness runs each test on a thread named after it. `./x check` runs them with
+plain `cargo test`, the tests of a binary in one process, which shows state they share; the gate runs them once, under
+coverage with nextest, a process per test, so that no two tests share the coverage counters, whose contention inflates
+a thread's CPU. The gate also runs the compile tests and the doctests. See [the gate](../process/README.md#the-gate).
+- Every rule has a test of its class: a runtime rule a unit test, a compile-time rule a compile test.
+- The watchdog (`sim-test-support`) holds every unit test to its limits. Each unit-test target links the crate
+  (`use sim_test_support as _;`), and a constructor starts one thread in its binary that reads each thread's CPU time
+  every 2 ms. A thread other than the main thread and the watchdog's at 300 ms of CPU or 30 s of wall time gets a
+  signal, whose handler writes the thread's name, the test's, to the standard error and aborts the binary; a thread
+  a test starts meets the same limits on its own. Where `SIM_WATCHDOG_MARKS` names a directory, each binary leaves
+  its mark there, and the gate fails a unit-test binary without one. The compile and benchmark binaries don't link
+  it; the gate bounds each to 180 s of wall time.
+- The JIT backend and generated code are also covered by differential (ISA) tests and the cut tests.
+- The cut tests of `sim-engine` (`tests/cuts/`) run every encoding of the decode tables in the rows of a covering
+  design (`sim_vectors::design`), a test per encoding, and check that a run cut at every cycle, every second, every
+  fifth, or once ends as one run and stops where the run at block cap 1 does; earlier failures stay as fixed cases, a
+  test each. Programs of flag setters, flag-clobbering scopes, and readers of the carry stand in the rows of their own
+  designs and stop and resume as the run at block cap 1 does.
 - `./x fuzz SECONDS` runs random cases of the same generator outside the gate and prints a failure as the line that
   adds it to the fixed cases.
 - Tests come first: for the core as for a peripheral, whose tests the reconciler writes before the implementation.
@@ -193,6 +200,15 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 - Not built: assembly tests in the style of QEMU, transcribed Renode robot tests, the firmware tests that need an RTT reader
   and a defmt decoder, and Tarmac and JSONL traces.
 - The Python tools have no mutation testing.
+- The system calls of the watchdog's path that ends a binary over a limit
+  (`crates/sim-test-support/src/watchdog/abort.rs`: the signal, the handler's entry, and the aborts) are outside the
+  coverage guarantee: a process that ends by `abort()` writes no coverage profile, so the gate leaves the file out
+  (`coverage-exempt-files`). The message they write is pure functions, which unit tests cover, and the re-run test
+  checks the path. The first test over a limit ends its binary, so a run shows that test only. Outside Linux the
+  watchdog doesn't run, and its binary says so once.
+- The handler reads the name of a thread std spawned, whose handle std made, without allocating. A thread std didn't
+  create, or one that has dropped its thread-locals, has no such handle: reading its name can allocate inside the signal
+  handler, so its message can fail, and the watchdog's own message with the thread's `comm` follows after 1 s.
 - The Arm FVP isn't an oracle: its license terms need armlm activation, require an Arm architecture license for
   building or testing software models of Arm IP, and ban disclosing performance or quality data and
   redistribution. This is the project's reading of the terms, not legal advice; it's revisited only with
@@ -205,10 +221,14 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   model.
 - The Arm FVP stays out. Why: its license forbids this use.
 - Coverage counts regions, not branches. Why: branch coverage needs a nightly toolchain.
-- Only unit tests count for coverage; property tests run in an optimized profile, outside the coverage
-  run. Why: under instrumentation, the slowest tests are property tests, evaluator-against-JIT diffs, and edge sweeps.
-- Property tests run systematic cases, and random cases run only in `./x fuzz`. Why: the gate runs the same cases
-  every time, so a red gate is the change's.
+- Only unit tests count for coverage. Why: a compile test checks the compiler's verdict, and a benchmark runs in the
+  release profile.
+- A check of many cases is a unit test per case or combination, under the unit tests' limits; random cases run only in
+  `./x fuzz`. Why: the gate runs the same cases every time, so a red gate is the change's, and names its case.
+- A watchdog thread in each test binary limits the unit tests, under any runner. `./x check` runs plain
+  `cargo test`, the gate nextest. Why: a binary's tests in one process show the state they share, at about half
+  nextest's CPU; under coverage they would share the counters, and nextest's process per test keeps each test's CPU
+  its own.
 - Mutation testing is review input, not a gate. Why: whether a surviving mutant is equivalent needs judgment.
 - A test may build and run a pinned, well-known source on the host to obtain an oracle value (CoreMark's `crcfinal`
   from a host build of its pinned commit).

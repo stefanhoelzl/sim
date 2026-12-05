@@ -17,8 +17,12 @@ rust-version = "1.99"
 # whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) measures the example
 # under callgrind on every benchmark of tools/bench/build.py, as `./x bench` does, and compares with bench/numbers.toml
 # (specs/planned/vectors-and-speed/bench-tools.md).
+#
+# `coverage-exempt-files`: the unit tests' watchdog's abort path, which ends its process before the process writes its
+# coverage profile (specs/architecture/testing.md "Limits"); the re-run test checks it.
 [workspace.metadata.gate]
 bench = true
+coverage-exempt-files = ["crates/sim-test-support/src/watchdog/abort.rs"]
 
 [workspace.metadata.gate.speed]
 package = "sim-model-cortex-m"
@@ -93,11 +97,15 @@ thiserror = "=2.0.21"
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 trybuild = "1"
-# The tests' support: the counting allocator of the allocation tests, which counts per thread and passes zeroed
-# allocations and reallocations through to the system allocator (specs/planned/fast-tests/thread-counter.md), and
+# The tests' support: the unit tests' watchdog (specs/planned/fast-tests/cpu-rule.md), the counting allocator of the
+# allocation tests, which counts per thread and passes zeroed allocations and reallocations through to the system
+# allocator (specs/planned/fast-tests/thread-counter.md), and
 # `test_each!` (specs/planned/fast-tests/fast-engine-tests.md).
 sim-test-support = { path = "crates/sim-test-support" }
-# The resident memory of the tests of a translator's pages (the human, 2026-12-03).
+# The constructor that starts the unit tests' watchdog before `main` (specs/planned/fast-tests/cpu-rule.md): its
+# declarative `ctor!` only, without the proc macro.
+ctor = { version = "=1.0.13", default-features = false, features = ["std"] }
+# The resident memory of sim-test-support's test of a zeroed allocation (the human, 2026-12-03).
 memory-stats = "=1.2.0"
 # The x86-64 assembler of the translator (specs/planned/handler-tier/translator.md): `x86!` wraps its `dynasm!`.
 dynasmrt = "=3.2.1"
@@ -111,17 +119,16 @@ arrayvec = { version = "0.7", default-features = false }
 
 # The vector generator's plans, optimized in the test and coverage builds too (vectors-and-speed feature 17, the human,
 # 2026-12-02): the enumeration of an encoding's fields' levels, up to 262 144 tuples (SMLAxy), takes about 0.25 s
-# optimized and about 3 s without, against the unit tests' 10 s.
+# optimized and about 3 s without, against a unit test's 300 ms of CPU.
 [profile.dev.package.sim-vectors]
 opt-level = 2
 
-# The translator's and the bus's small functions inline across crates. `bench` inherits it; `props` sets `lto = false`.
+# The translator's and the bus's small functions inline across crates. `bench` inherits it; `fuzz` sets `lto = false`.
 [profile.release]
 lto = "fat"
 
-# Property tests: optimized, with the invariant checks active. The gate builds them with
-# `cargo nextest run -P props --cargo-profile props`.
-[profile.props]
+# The fuzzer of the translator's cut properties, `./x fuzz`: optimized, with the invariant checks active.
+[profile.fuzz]
 inherits = "release"
 debug = false
 lto = false

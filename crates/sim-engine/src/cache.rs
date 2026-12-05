@@ -9,6 +9,7 @@
 
 use core::fmt;
 use core::num::NonZeroUsize;
+use core::ops::Range;
 
 use sim::BlockKey;
 
@@ -162,6 +163,12 @@ impl<K: Key> TranslationCache<K> {
             self.slots[s] = (key.parts(), translation);
             true
         })
+    }
+
+    /// The host addresses of the slots: the test seam of the pages the cache costs.
+    pub(crate) fn host_range(&self) -> Range<usize> {
+        let slots = self.slots.as_ptr_range();
+        slots.start.addr()..slots.end.addr()
     }
 
     /// The translation of `key`, if the cache holds one.

@@ -70,7 +70,8 @@ None: test code and dev-only crates. `sim-test-alloc`'s `allocations` is a crate
   `./x mutants`, tools/gate/mutants.py:108); the helper's doc comment says so. A plain `cargo test` could fail a
   measuring test spuriously; it never passes a wrong one, since the counters only grow. The RSS test is sound only
   with one process per test: under a plain `cargo test`, another test that drops a translator lowers the resident
-  memory and could let it pass.
+  memory and could let it pass. Superseded by feature 6: `./x check` runs plain `cargo test`, the counter counts
+  per thread (feature 1b), and the RSS test reads the translation cache's own pages.
 - What stays: a flush still writes the whole table (`TranslationCache::clear`, cache.rs:99-101, from `flush`,
   lib.rs:293-298), and `iter` (cache.rs:105, the profile's block map) reads every slot. Tests that flush keep that
   cost; feature 4's measurement expects it (the milestone's decisions keep the product's cache as it is).

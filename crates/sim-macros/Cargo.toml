@@ -14,5 +14,9 @@ proc-macro2 = "1"
 quote = "1"
 syn = { version = "3", features = ["full"] }
 
+[dev-dependencies]
+# The unit tests' watchdog.
+sim-test-support.workspace = true
+
 [lints]
 workspace = true

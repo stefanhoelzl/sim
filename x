@@ -24,7 +24,7 @@
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors ARGS                     the ISA vector generator (gen, check, list, conformance) on tests/vectors, natively
   ./x fuzz SECONDS                     random cases of the translator's cut properties for SECONDS, natively, in the
-                                       props profile; a failure prints the line of its fixed case, exit 1
+                                       fuzz profile; a failure prints the line of its fixed case, exit 1
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
 
 The image tag is a content hash of the environment definition (env/Containerfile, env/versions.toml,
@@ -880,9 +880,9 @@ def vectors_code(rest):
 
 def fuzz_code(rest):
     """`./x fuzz SECONDS`: the fuzzer of the translator's cut properties, the example `fuzz` of sim-engine, built and
-    run by `./x cargo run` in the props profile; its exit code. The fuzzer checks the arguments."""
+    run by `./x cargo run` in the fuzz profile; its exit code. The fuzzer checks the arguments."""
     os.chdir(ROOT)
-    return cargo_code(["run", "--profile", "props", "--quiet", "--locked", "-p", "sim-engine", "--example", "fuzz",
+    return cargo_code(["run", "--profile", "fuzz", "--quiet", "--locked", "-p", "sim-engine", "--example", "fuzz",
                        "--", *rest])
 
 

@@ -1,6 +1,6 @@
 """The coverage verdict of `./x gate`: a file below 100 % regions fails and its uncovered regions are reported; a report
-without a file of the measured crates fails."""
-import pathlib, sys, unittest
+without a file of the measured crates fails. The marks of the unit tests' watchdog: a test binary without one fails."""
+import json, pathlib, sys, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import gate  # noqa: E402
@@ -48,6 +48,28 @@ class CoverageVerdictTest(unittest.TestCase):
     def test_a_report_without_a_measured_file_fails(self):
         ok, _, _ = gate.coverage_verdict(summary(("crates/b/src/lib.rs", 1, 1)), lambda: {}, ROOT, counted)
         self.assertFalse(ok)
+
+
+def artifact(executable, test=True):
+    """A `compiler-artifact` message of `cargo test --no-run --message-format json`."""
+    return json.dumps({"reason": "compiler-artifact", "profile": {"test": test}, "executable": executable})
+
+
+class MarkTest(unittest.TestCase):
+    """The unit tests' marks: a test binary that ran without the watchdog fails the check, so that its tests ran
+    without their limits."""
+
+    MESSAGES = "\n".join([artifact("/t/deps/unit-1a"), artifact("/t/deps/sim-2b"), artifact(None),
+                          artifact("/t/build/build-script-build", test=False),
+                          json.dumps({"reason": "build-finished", "success": True}), "   Compiling sim v0.0.0"])
+
+    def test_the_test_executables_are_those_of_test_artifacts(self):
+        self.assertEqual(gate.test_executables(self.MESSAGES), ["/t/deps/unit-1a", "/t/deps/sim-2b"])
+
+    def test_a_binary_without_its_mark_fails(self):
+        executables = gate.test_executables(self.MESSAGES)
+        self.assertEqual(gate.unmarked(executables, {"unit-1a"}), ["/t/deps/sim-2b"])
+        self.assertEqual(gate.unmarked(executables, {"unit-1a", "sim-2b"}), [])
 
 
 if __name__ == "__main__":

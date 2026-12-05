@@ -13,7 +13,7 @@ use std::time::Duration;
 /// How often the test looks whether the check ended.
 const POLL: Duration = Duration::from_millis(100);
 
-/// The polls before the test ends a check: 150 s, below the 180 s after which nextest ends a compile test; the first
+/// The polls before the test ends a check: 150 s, below the gate's wall bound of 180 s on a compile binary; the first
 /// check builds the dependencies.
 const POLLS: u32 = 1_500;
 

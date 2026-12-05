@@ -43,6 +43,7 @@ when the human moves it under a goal milestone.
 ## Topic: ci
 - `CI-requirements`: gather every requirement for introducing CI: native runners for the 6 hosts (Linux, Windows, macOS on x86-64 and aarch64; aarch64-pc-windows-msvc is Cranelift Tier 3, risk accepted), A-bench-portable, the platform adapters of the JIT runtime, the aarch64 membarrier-per-install cost; macOS signing and notarization are out of scope; oracles stay Linux dev-env tools (human 2026-10-30); the gate's speed check compares with numbers of one CPU model and toolchain, so CI needs that machine or numbers of its own (human 2026-12-01)
 - `A-bench-portable` (hold: parked): the benchmark keeps its precise Linux mode and gets a portable mode elsewhere (wall and process CPU time, peak RSS via psutil, the mode marked in results, competitors only where installed), ./x bench without podman on Windows and macOS, tests with the mode forced on Linux, benchmarking docs; parked: bench stays Linux-only until multi-platform CI exists (human 2026-10-29, 2026-10-30)
+- `B-watchdog-platforms` (hold: concept): the unit tests' watchdog (`sim-test-support`) enforces its limits on Linux only, and elsewhere its binaries say so; Windows reads a thread's CPU time with `GetThreadTimes`, macOS with `thread_info` (fast-tests feature 6, the human 2026-12-05)
 
 ## Topic: speed-ideas
 Speed ideas no milestone has planned; each is measured when a milestone needs it.

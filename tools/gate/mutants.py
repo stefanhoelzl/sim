@@ -3,14 +3,15 @@ last feature.
 
 For each mutant group of each workspace's data (workspace.py), one run of the cargo-mutants of `./x tools` in the
 workspace's directory: `--in-diff` the workspace's `git diff REF` (the working tree against REF), `--package` the
-group's crates, `--test-package` its test packages, the unit tests through nextest, `jobs()` mutants at a time,
+group's crates, `--test-package` its test packages, the unit tests through nextest (the test classes' targets are
+`test = false`, so nextest doesn't build them), `jobs()` mutants at a time,
 each in its own copy of the tree with its own target directory and its share of the cores as nextest's test threads,
 a build that runs past `BUILD_TIMEOUT` seconds a timeout.
 The test timeout comes from the group's own tests. cargo-mutants' baseline runs only the tests of the mutated crates
 and sets its timeout from them, while each mutant runs every test package of the group, which takes far longer (the
 `sim` group: 85 tests in 0.08 s against 662 in about 15 s, so every mutant that kept the tests passing timed out at
 20 s, as a hang does; lean-code feature 9). So before each group the command builds the group's test packages in
-the source tree and times one run of them with the mutants' packages, unit filter, and test threads, the timed run.
+the source tree and times one run of them with the mutants' packages, unit tests, and test threads, the timed run.
 It passes `--timeout`, cargo-mutants' explicit test timeout, of `test_timeout()` of the timed run: 5 times it, at
 least 20 s, the multiplier and minimum of cargo-mutants' auto timeout. `--timeout`, not `--minimum-test-timeout`, so
 that no auto timeout enters; the build keeps `--build-timeout`.
@@ -115,13 +116,12 @@ def main(argv):
         if diff.returncode:
             print(f"mutants: git diff {argv[1]} failed: {diff.stderr.strip()}", file=sys.stderr)
             return 1
-        unit_filter = workspace.unit_filter(ROOT, ws)
         for group, spec in ws.mutant_groups.items():
             out = OUT / group
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir(parents=True)
             (out / "diff").write_text(diff.stdout)
-            # The group's test packages in the source tree with the mutants' filter and test threads: built, then
+            # The group's test packages in the source tree with the mutants' unit tests and test threads: built, then
             # the timed run.
             packages = [a for c in spec["test_packages"] for a in ("--package", c)]
             with open(out / "timing.log", "w") as log:
@@ -130,7 +130,7 @@ def main(argv):
                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                           timeout=TIMING_BUILD_TIMEOUT).returncode
                     start = time.monotonic()
-                    code = code or subprocess.run(["cargo", "nextest", "run", *packages, "-E", unit_filter,
+                    code = code or subprocess.run(["cargo", "nextest", "run", *packages,
                                                    f"--test-threads={threads}"], cwd=cwd, env=env,
                                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                                   timeout=TIMING_TEST_TIMEOUT).returncode
@@ -149,8 +149,7 @@ def main(argv):
                          "--build-timeout", str(BUILD_TIMEOUT), "--timeout", str(timeout),
                          *(a for c in spec["crates"] for a in ("--package", c)),
                          *(a for c in spec["test_packages"] for a in ("--test-package", c)),
-                         "--test-tool", "nextest", "--cargo-test-arg=-E", f"--cargo-test-arg={unit_filter}",
-                         f"--cargo-test-arg=--test-threads={threads}"]
+                         "--test-tool", "nextest", f"--cargo-test-arg=--test-threads={threads}"]
             with open(out / "console.log", "w") as log:
                 code = subprocess.run(argv_tool, cwd=cwd, env=env,
                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode

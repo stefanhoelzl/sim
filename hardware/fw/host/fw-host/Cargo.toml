@@ -13,5 +13,9 @@ pio = "=0.3.0"
 probe-rs.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 
+[dev-dependencies]
+# The unit tests' watchdog.
+sim-test-support.workspace = true
+
 [lints]
 workspace = true

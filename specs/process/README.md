@@ -17,7 +17,7 @@ and `./x gate` is what a machine guarantees. The evidence behind it is in [the f
    brief, a context load, a gate run, and commits.
 3. **Two reads, one round each.** A fresh reviewer reads the design note before code and the diff after it.
 4. **Machines check once.** `./x check` while working, `./x gate` once on the finished tree. The gate checks the
-   product, not the tools.
+   product, and of the tools only their few tests.
 5. **One commit per feature** on the milestone branch.
 6. **Thin tools.** A tool is a short list of external commands. A tool test exists only where a tool bug would pass
    something wrong silently, and runs in seconds.
@@ -93,14 +93,15 @@ A feature that measures its own cycles runs `./x bench-reference --simulator sim
 
 ## The gate
 `./x gate` takes no arguments. For each Cargo workspace (the root one and `hardware/fw/`, by its
-`[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, nextest, the doctests, `llvm-cov` at 100 % regions
-outside `coverage-exempt`, `cargo deny`, and `cargo machete`; where the workspace sets them, the benchmark tests
+`[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, the compile tests, the doctests, the unit tests once
+under `llvm-cov` with nextest (each test binary under the [watchdog](../architecture/testing.md#unit-tests)) at 100 %
+regions outside `coverage-exempt`, `cargo deny`, and `cargo machete`; where the workspace sets them, the benchmark tests
 (`bench`, in the release profile) and the speed check (the numbers of `./x bench` against `bench/numbers.toml`, which must
 be current; the summary reports the rises over 2 % against `main`'s; see
 [System tests](../architecture/testing.md#system-tests-the-engine-configurations-and-the-system));
-for the Markdown outside `legacy/`, the link check and Vale. The summary is
+then the tool tests, and for the Markdown outside `legacy/`, the link check and Vale. The summary is
 `target/gate-summary.txt`, the logs are in `target/gate-logs/`. A check joins the gate in the change that adds the
-first code it checks. `./x check` is the fast subset: formatting, clippy, and nextest.
+first code it checks. `./x check` is the fast subset: formatting, clippy, and the unit tests under plain `cargo test`.
 
 ## Public API
 Public API is everything users of the framework use: CLI options, GDB features, file formats, and whatever a

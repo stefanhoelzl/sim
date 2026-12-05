@@ -441,6 +441,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctor"
+version = "1.0.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "914a755b7c2d4af2bdcff7ce1739e2db9a1b81a9b07123d8015786ae03c0980d"
+
+[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -951,6 +957,7 @@ dependencies = [
  "embassy-futures",
  "embedded-hal-async",
  "fw-protocol",
+ "sim-test-support",
  "trybuild",
 ]
 
@@ -962,6 +969,7 @@ dependencies = [
  "heapless",
  "pio",
  "probe-rs",
+ "sim-test-support",
  "thiserror",
 ]
 
@@ -975,6 +983,7 @@ dependencies = [
  "fw-protocol",
  "nusb",
  "probe-rs",
+ "sim-test-support",
 ]
 
 [[package]]
@@ -984,6 +993,7 @@ dependencies = [
  "heapless",
  "postcard",
  "serde",
+ "sim-test-support",
  "thiserror",
  "trybuild",
 ]
@@ -1935,6 +1945,14 @@ checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
 dependencies = [
  "digest",
  "keccak",
+]
+
+[[package]]
+name = "sim-test-support"
+version = "0.0.0"
+dependencies = [
+ "ctor",
+ "libc",
 ]
 
 [[package]]

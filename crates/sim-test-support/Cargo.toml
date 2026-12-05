@@ -1,6 +1,6 @@
 [package]
 name = "sim-test-support"
-description = "The tests' support: the counting allocator of the allocation tests, the system allocator, counted per thread, which passes zeroed allocations and reallocations through; and `test_each!`, the tests of a sweep, one per combination of its domains. Dev-only."
+description = "The tests' support: the unit tests' watchdog, 300 ms of CPU and 30 s of wall time per test, Linux only; the counting allocator of the allocation tests, the system allocator, counted per thread, which passes zeroed allocations and reallocations through; and `test_each!`, the tests of a sweep, one per combination of its domains. Dev-only."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,14 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+# The constructor that starts the watchdog of the unit tests before `main` (src/watchdog.rs).
+ctor.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The watchdog's thread ids, its signal, and its write.
+libc.workspace = true
 
 [dev-dependencies]
 # The resident memory of the test of a zeroed allocation.

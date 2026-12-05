@@ -4,3 +4,5 @@
 /.cache/
 /.claude/worktrees/
 __pycache__/
+# Coverage profiles an instrumented test binary writes where it runs without LLVM_PROFILE_FILE
+*.profraw

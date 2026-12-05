@@ -15,8 +15,16 @@ dynasmrt.workspace = true
 
 [dev-dependencies]
 trybuild.workspace = true
+# The unit tests' watchdog.
+sim-test-support.workspace = true
 # The ELF loader's tests write their files (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
+
+# The compile tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
+[[test]]
+name = "compile"
+path = "tests/compile/main.rs"
+test = false
 
 [lints]
 workspace = true

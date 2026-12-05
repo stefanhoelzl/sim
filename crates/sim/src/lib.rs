@@ -6,6 +6,10 @@
 
 #![deny(unsafe_code)]
 
+// The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
+#[cfg(test)]
+use sim_test_support as _;
+
 mod budget;
 pub mod desc;
 pub mod elf;

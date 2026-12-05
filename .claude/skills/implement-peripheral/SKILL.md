@@ -22,7 +22,7 @@ Read first:
 - the matching entries of `FAILED_APPROACHES.md`.
 
 ## Steps
-1. Run the requirement tests to see the starting failures: `./x cargo nextest run -p <crate> [<filter>]`.
+1. Run the requirement tests to see the starting failures: `./x cargo test -p <crate> --tests [<filter>]`.
 2. Build the model with the feature design's model API, requirement by requirement, and run the tests after each.
 3. On each failure, use `triage-divergence`. Fix the model, never the test: the requirement tests are oracle tests,
    and the diff read rejects a change to them.

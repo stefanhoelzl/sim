@@ -55,6 +55,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctor"
+version = "1.0.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "914a755b7c2d4af2bdcff7ce1739e2db9a1b81a9b07123d8015786ae03c0980d"
+
+[[package]]
 name = "dynasm"
 version = "3.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -296,6 +302,7 @@ dependencies = [
  "dynasmrt",
  "object",
  "sim-macros",
+ "sim-test-support",
  "thiserror",
  "trybuild",
 ]
@@ -307,7 +314,6 @@ dependencies = [
  "dynasmrt",
  "libc",
  "memmap2",
- "memory-stats",
  "sim",
  "sim-isa-armv8m",
  "sim-model-cortex-m",
@@ -337,6 +343,7 @@ version = "0.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
+ "sim-test-support",
  "syn 3.0.10",
 ]
 
@@ -357,6 +364,8 @@ dependencies = [
 name = "sim-test-support"
 version = "0.0.0"
 dependencies = [
+ "ctor",
+ "libc",
  "memory-stats",
 ]
 
@@ -377,6 +386,7 @@ dependencies = [
 name = "sim-vectors-unicorn"
 version = "0.0.0"
 dependencies = [
+ "sim-test-support",
  "sim-vectors",
  "unicorn-engine",
 ]

@@ -1,5 +1,5 @@
-//! The cases of the translator's cut properties (specs/planned/fast-tests/systematic-cuts.md), shared by the props
-//! tests and the fuzzer (examples/fuzz.rs).
+//! The cases of the translator's cut properties (specs/planned/fast-tests/systematic-cuts.md), shared by the cut
+//! tests (tests/cuts) and the fuzzer (examples/fuzz.rs).
 //!
 //! A systematic case is an encoding of the tables, a level of each column, and a seed. The seed's hash gives the rest:
 //! the word's other bits, the neighbors, each register's value in its class, the system registers, and the flags each

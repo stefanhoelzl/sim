@@ -1,5 +1,8 @@
 //! The binary `sim-vectors`, run (specs/planned/vectors-and-speed/vector-generator.md "The gate").
 
+// The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
+use sim_test_support as _;
+
 use std::process::Command;
 
 #[test]

@@ -18,6 +18,9 @@ macro_rules! access {
     }};
 }
 
+// The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
+use sim_test_support as _;
+
 mod allocations;
 mod conditions;
 mod edges;
@@ -31,7 +34,9 @@ use std::os::unix::fs::FileExt;
 use sim::memory::{Access, AccessKind, AddressSpace, AddressSpaceBuilder, Fault, FaultKind};
 use sim::time::{CycleAt, Cycles1};
 use sim::{Core, CycleBudget, RunEnd};
-use sim_engine::__private::{Stats, blocks, code_range, flush, require_bmi2, stats, with_arena};
+use sim_engine::__private::{
+    Stats, blocks, cache_range, code_range, code_stack, flush, require_bmi2, stats, with_arena,
+};
 use sim_engine::Translator;
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Resolution, Resolutions,
@@ -679,23 +684,39 @@ fn the_steady_state_allocates_nothing() {
     assert_eq!(counted, 0);
 }
 
-/// The process's resident memory in bytes.
-fn resident() -> usize {
-    memory_stats::memory_stats().unwrap().physical_mem
+/// The bytes of the pages of `range` in memory: their entries of `/proc/self/pagemap`, 8 bytes a page of 4 KiB, whose
+/// bit 63 is set for a page in memory.
+fn resident(range: Range<usize>) -> usize {
+    const PAGE: usize = 4096;
+    let (first, end) = (range.start / PAGE, range.end.div_ceil(PAGE));
+    let mut entries = vec![0_u8; (end - first) * 8];
+    let pagemap = std::fs::File::open("/proc/self/pagemap").unwrap();
+    pagemap
+        .read_exact_at(&mut entries, u64::try_from(first * 8).unwrap())
+        .unwrap();
+    let present = entries
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .filter(|entry| entry[7] & 0x80 != 0)
+        .count();
+    present * PAGE
 }
 
 /// A translator's translation cache is reserved zeroed (32 MiB for the default arena) and costs only the pages it uses:
-/// a translator that runs a small program leaves the resident memory under 4 MiB above where it was before
-/// `Translator::new()`, the core and its memory built before. A counting allocator that writes its zeroed allocations
-/// puts it about 32 MiB above. Sound with one process per test, as nextest runs them.
+/// after a translator runs a small program, under 4 MiB of the pages it touches are in memory: its cache's, its
+/// arena's code, and its code's stack. A counting allocator that writes its zeroed allocations puts all 32 MiB of the
+/// cache there. The pages are the translator's own mappings, so the other tests of the process don't count.
 #[test]
 fn a_translator_costs_only_the_pages_it_uses() {
     let mut core = core(&ADDS_LOOP, &[]);
-    let before = resident();
     let mut translator = Translator::new().unwrap();
     assert_eq!(run(&mut translator, &mut core, 1_000), RunEnd::BudgetSpent);
     // Nine iterations of 121 cycles, as in the first test.
     assert_eq!(core.state.r[0], 9);
-    let grown = resident().saturating_sub(before);
-    assert!(grown < 4 << 20, "{grown} bytes");
+    let cache = cache_range(&translator);
+    assert_eq!(cache.len(), 32 << 20);
+    let used =
+        resident(cache) + resident(code_range(&translator)) + resident(code_stack(&translator));
+    assert!(used < 4 << 20, "{used} bytes");
 }

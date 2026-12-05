@@ -10,6 +10,10 @@
 #[cfg(test)]
 extern crate std;
 
+// The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
+#[cfg(test)]
+use sim_test_support as _;
+
 pub mod bridge;
 pub mod clocks;
 pub mod led;

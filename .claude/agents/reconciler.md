@@ -69,7 +69,8 @@ Never drop a requirement because it's hard to test; flag it. Timing follows the
   - it pins nothing the spec doesn't require;
   - it builds framework structs with `..Default` or named constants, never full literals, so it survives added fields.
 
-  A requirement test is a unit test. A sweep over many values is a property test, in addition.
+  A requirement test is a unit test, under the unit tests' limits (testing.md, "Concepts"). A sweep over many
+  values is a unit test per value or combination (`sim_test_support::test_each!`).
 - Run the tests with `./x cargo`. Each must compile and fail on the skeleton; strengthen one that
   passes, or report why it can't fail. Every requirement has a test, and every test has a requirement.
 - Commit the spec, the skeleton, and the tests together in the feature's worktree before the author starts. The

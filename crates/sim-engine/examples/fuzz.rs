@@ -1,13 +1,13 @@
 //! The fuzzer of the translator's cut properties, `./x fuzz SECONDS` (specs/architecture/testing.md "Concepts"):
-//! random encodings, levels, and seeds of the props tests' generator until SECONDS pass. A failure prints the line that
-//! adds it to the fixed cases of tests/props/main.rs and exits with 1.
+//! random encodings, levels, and seeds of the cut tests' generator until SECONDS pass. A failure prints the line that
+//! adds it to the fixed cases of tests/cuts/main.rs and exits with 1.
 
 #![expect(
     clippy::unwrap_used,
     reason = "the generator's helpers: each raw value is first reduced into its type's range, so its conversion can't fail"
 )]
 
-#[path = "../tests/props/cases.rs"]
+#[path = "../tests/cuts/cases.rs"]
 mod cases;
 
 use std::process::ExitCode;
@@ -66,7 +66,7 @@ fn seconds(args: &[String]) -> Option<u64> {
     }
 }
 
-/// The entry of `FIXED` in tests/props/main.rs that runs `case` at `cuts` under the name `name`.
+/// The entry of `FIXED` in tests/cuts/main.rs that runs `case` at `cuts` under the name `name`.
 fn line(name: &str, case: &Case, cuts: Cuts) -> String {
     let hex = |values: &mut dyn Iterator<Item = String>| values.collect::<Vec<_>>().join(", ");
     let code = hex(&mut case.code.iter().map(|h| format!("{h:#06x}")));

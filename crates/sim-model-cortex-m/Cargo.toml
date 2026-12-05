@@ -36,5 +36,11 @@ required-features = ["testing"]
 name = "profile"
 required-features = ["testing"]
 
+# The benchmark tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
+[[test]]
+name = "benchmarks"
+path = "tests/benchmarks/main.rs"
+test = false
+
 [lints]
 workspace = true

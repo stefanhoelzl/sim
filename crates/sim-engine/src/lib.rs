@@ -40,6 +40,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+// The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
+#[cfg(test)]
+use sim_test_support as _;
+
 mod arena;
 mod boundaries;
 mod cache;
@@ -131,6 +135,12 @@ pub mod __private {
     #[must_use]
     pub fn code_range<I: Translate>(translator: &Translator<I>) -> Range<usize> {
         translator.arena.base()..translator.arena.next()
+    }
+
+    /// The host addresses of the translation cache's slots, reserved zeroed: the test seam of the pages it costs.
+    #[must_use]
+    pub fn cache_range<I: Translate>(translator: &Translator<I>) -> Range<usize> {
+        translator.cache.host_range()
     }
 
     /// The host addresses of the code's stack, from its guard's first byte to the context above it: the test seam of

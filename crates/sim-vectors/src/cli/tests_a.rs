@@ -4,11 +4,13 @@
 use super::*;
 use crate::toy::Toy;
 
-/// A new, empty directory under target/ for the test `name`.
+/// A new, empty directory under target/ for the scratch `name` of the calling test: one per test, also where tests share
+/// a process.
 fn scratch(name: &str) -> PathBuf {
+    let test = std::thread::current().name().unwrap().to_owned();
     let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/sim-vectors-tests")
-        .join(format!("{}-a-{name}", std::process::id()));
+        .join(format!("{}-{test}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

@@ -126,12 +126,21 @@ Tests and coverage: see [testing](testing.md).
   code an ISA writes keeps (registers, stack, memory, exits), and its one `unsafe impl` in `sim-isa-armv8m`, whose
   `// SAFETY:` says how its emitter keeps them. Neither crate has other `unsafe`: each denies `unsafe_code` and expects it at the trait or the impl.
 - Named exception: the one `unsafe impl GlobalAlloc` of the test-only crate `sim-test-support`, the counting allocator
-  of the allocation tests, which only forwards each method to `System`. The crate has no other `unsafe`: it denies
-  `unsafe_code` and expects it at the impl.
+  of the allocation tests, which only forwards each method to `System`.
+- Named exception: the unit tests' watchdog of `sim-test-support` (testing.md, "Unit tests"), Linux only: its signal
+  handler and its installation, `tgkill`, `gettid`, `write`, and the constructor of `ctor` that starts it. The
+  handler is async-signal-safe: it allocates nothing, takes no lock, writes with `write`, and aborts. The crate has no
+  other `unsafe`: it denies `unsafe_code` and expects it at the impl and at each of the watchdog's blocks; each
+  `ctor!` use carries a `// SAFETY:` comment, and the macro allows the `unsafe` of its own expansion.
 - Everything else: `#![forbid(unsafe_code)]` (peripherals, models, builder, time model, decoders).
 - No checking mode: tests check generated code through read-only inspection seams.
 - A design that adds `unsafe` names its sanitizer or Miri run. The allocator of `sim-test-support` has none: both need a
-  nightly toolchain, which the project doesn't use; its unit tests cover each of its methods.
+  nightly toolchain, which the project doesn't use; its unit tests cover each of its methods. The watchdog's run is
+  ThreadSanitizer, by hand on the nightly toolchain with its `rust-src`, on the tests of `sim-test-support`, among
+  them the re-run test, whose child takes the watchdog's signal; the run skips the test of a zeroed allocation, since
+  ThreadSanitizer's own `calloc` writes its pages:
+  `RUSTFLAGS=-Zsanitizer=thread ./x cargo +nightly test --ignore-rust-version -Zbuild-std --target
+  x86_64-unknown-linux-gnu -p sim-test-support --lib -- --skip a_zeroed_allocation`.
 
 ## Determinism hygiene (enforced via the root `clippy.toml`'s `disallowed-types` and `disallowed-methods`)
 - In models: no `HashMap`/`HashSet` iteration (use `BTreeMap` / `IndexMap`), no wall clock, no `thread_rng`,

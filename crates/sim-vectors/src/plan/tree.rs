@@ -35,6 +35,51 @@ struct State {
     levels: Vec<u32>,
 }
 
+#[cfg(test)]
+impl<'l> Memo<'l> {
+    /// The word after the field `k` of the classes `set` at `rotation`, after `word`, of the key `(k, word, set,
+    /// rotation)`, set once.
+    fn field(&mut self, plan: &Plan<'_>, key: (usize, u32, u32, usize)) -> Option<u32> {
+        let (k, word, set, rotation) = key;
+        let choices = &mut self.choices;
+        *self
+            .fields
+            .entry(key)
+            .or_insert_with(|| plan.field_word(word, (k, set), rotation, choices))
+    }
+
+    /// The word after the fields of `levels` past `k`, after `word`, set once per word and later classes.
+    fn rest(&mut self, plan: &Plan<'_>, levels: &'l [u32], (k, word): (usize, u32)) -> Option<u32> {
+        let choices = &mut self.choices;
+        *self
+            .rests
+            .entry((k, word, &levels[k + 1..]))
+            .or_insert_with(|| plan.rest(&mut State::at(word), levels, k + 1, choices))
+    }
+}
+
+#[cfg(test)]
+impl State {
+    /// The state of the word `word`: no field's classes kept, which setting a field doesn't read.
+    fn at(word: u32) -> Self {
+        Self {
+            word,
+            levels: Vec::new(),
+        }
+    }
+}
+
+/// What [`Plan::allowed_words`] keeps across the combinations: the word after a rotated field, by the field, the word
+/// before it, its classes, and its rotation; the word after the rest, by the field, the word so far, and the later
+/// fields' classes; and the choices' scratch.
+#[cfg(test)]
+#[derive(Default)]
+struct Memo<'l> {
+    fields: std::collections::BTreeMap<(usize, u32, u32, usize), Option<u32>>,
+    rests: std::collections::BTreeMap<(usize, u32, &'l [u32]), Option<u32>>,
+    choices: Vec<Choice>,
+}
+
 /// A combination of the fields' classes that a standing word shows.
 #[derive(Clone, Debug)]
 pub(super) struct Combo {
@@ -184,17 +229,29 @@ impl Plan<'_> {
         };
         let mut choices = Vec::new();
         for (k, &set) in levels.iter().enumerate() {
-            let slot = &self.slots[k];
-            self.rule
-                .choices(&slot.chooser, s.word, rotations[k], &mut choices);
-            let first = slot.classes[set.trailing_zeros() as usize];
-            let choice = choices.iter().find(|c| c.class == first)?;
-            if self.set_of(k, choice, &choices) != set {
-                return None;
-            }
-            self.push(&mut s, k, set, choice);
+            self.set_field(&mut s, (k, set), rotations[k], &mut choices)?;
         }
         Some(self.fixed.2 | s.word)
+    }
+
+    /// Sets the field `k` of `s` to the value of the classes `set` that `rotation` names, with `choices` as scratch; none
+    /// if the field chooses no value of exactly those classes.
+    fn set_field(
+        &self,
+        s: &mut State,
+        (k, set): (usize, u32),
+        rotation: usize,
+        choices: &mut Vec<Choice>,
+    ) -> Option<()> {
+        let slot = &self.slots[k];
+        self.rule.choices(&slot.chooser, s.word, rotation, choices);
+        let first = slot.classes[set.trailing_zeros() as usize];
+        let choice = choices.iter().find(|c| c.class == first)?;
+        if self.set_of(k, choice, choices) != set {
+            return None;
+        }
+        self.push(s, k, set, choice);
+        Some(())
     }
 
     /// Whether `word` stands: the tables find this encoding, and the rules let it stand outside an IT block.
@@ -360,7 +417,8 @@ impl Plan<'_> {
         registers.map(|s| (s.letter, s.bits)).collect()
     }
 
-    /// The words of every combination, each register or number field rotated over its values alone.
+    /// The words of every combination, each register or number field rotated over its values alone; whether a word
+    /// stands is decided once per word.
     #[cfg(test)]
     pub(crate) fn allowed_words(&self) -> Vec<u32> {
         let rotating =
@@ -369,16 +427,86 @@ impl Plan<'_> {
             rotating.flat_map(|k| (0..1usize << self.slots[k].bits.len()).map(move |r| (k, r)));
         let each: Vec<(usize, usize)> = each.collect();
         let mut out = Vec::new();
+        let mut stands = std::collections::BTreeMap::new();
+        let mut memo = Memo::default();
         for combo in &self.combos {
             out.push(combo.word);
-            for &(k, rotation) in &each {
-                let mut rotations = vec![0; self.slots.len()];
-                rotations[k] = rotation;
-                let word = self.instantiate(&combo.levels, &rotations);
-                out.extend(word.filter(|&w| self.stands(w)));
-            }
+            let words = self.rotated(&combo.levels, &each, &mut memo);
+            out.extend(
+                words
+                    .into_iter()
+                    .flatten()
+                    .filter(|&w| *stands.entry(w).or_insert_with(|| self.stands(w))),
+            );
         }
         out
+    }
+
+    /// [`Self::instantiate`] of `levels` at each rotation of `each`, a field's alone, in that order. The fields before
+    /// the rotated one are the unrotated word's. A field's value depends only on the word so far, its classes, and its
+    /// rotation, so `memo` keeps the rotated field's word by those, and the rest's by the word so far and the later
+    /// fields' classes, across the combinations.
+    #[cfg(test)]
+    fn rotated<'l>(
+        &self,
+        levels: &'l [u32],
+        each: &[(usize, usize)],
+        memo: &mut Memo<'l>,
+    ) -> Vec<Option<u32>> {
+        let prefixes = self.prefixes(levels, &mut memo.choices);
+        let mut words = Vec::with_capacity(each.len());
+        for &(k, rotation) in each {
+            let at = prefixes
+                .get(k)
+                .map(|prefix| (k, prefix.word, levels[k], rotation));
+            let field = at.and_then(|key| memo.field(self, key));
+            words.push(field.and_then(|word| memo.rest(self, levels, (k, word))));
+        }
+        words
+    }
+
+    /// The word after the field `k` of the classes `set` at `rotation`, after the word `word`; none where the field
+    /// chooses no value of exactly those classes.
+    #[cfg(test)]
+    fn field_word(
+        &self,
+        word: u32,
+        field: (usize, u32),
+        rotation: usize,
+        choices: &mut Vec<Choice>,
+    ) -> Option<u32> {
+        let mut s = State::at(word);
+        self.set_field(&mut s, field, rotation, choices)
+            .map(|()| s.word)
+    }
+
+    /// The states of [`Self::instantiate`] at no rotation before each field of `levels`, as far as it sets them.
+    #[cfg(test)]
+    fn prefixes(&self, levels: &[u32], choices: &mut Vec<Choice>) -> Vec<State> {
+        let mut s = State {
+            word: 0,
+            levels: Vec::with_capacity(levels.len()),
+        };
+        let first = s.clone();
+        let rest = levels.iter().enumerate().map_while(|(k, &set)| {
+            self.set_field(&mut s, (k, set), 0, choices)
+                .map(|()| s.clone())
+        });
+        std::iter::once(first).chain(rest).collect()
+    }
+
+    /// The word of [`Self::instantiate`] at no rotation from the field `from` of `levels` on, after `s`.
+    #[cfg(test)]
+    fn rest(
+        &self,
+        s: &mut State,
+        levels: &[u32],
+        from: usize,
+        choices: &mut Vec<Choice>,
+    ) -> Option<u32> {
+        let mut rest = levels.iter().enumerate().skip(from);
+        rest.try_for_each(|(j, &set)| self.set_field(s, (j, set), 0, choices))?;
+        Some(self.fixed.2 | s.word)
     }
 
     /// The plan's levels of the word of `f` that leave its effect: a condition's that pass, a store-exclusive's monitor

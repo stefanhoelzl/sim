@@ -43,9 +43,27 @@ const ELEVEN: [(&str, &str); 11] = [
 /// number field every value a combination's word can have.
 fn complete(plan: &Plan<'_>) -> (bool, String) {
     let rows = plan.design().rows;
-    let shown: BTreeSet<Pair> = rows.iter().flat_map(|r| plan.shows(r).unwrap()).collect();
-    let reached: BTreeSet<Pair> = plan.all_pairs().filter(|&p| plan.can_show(p)).collect();
-    let mut ok = shown == reached;
+    let parts = [Part::Pairs, Part::Registers, Part::Cases].map(|part| part.check(plan, &rows));
+    let lines: Vec<&str> = parts.iter().map(|(_, line)| line.as_str()).collect();
+    let line = format!("rows {}; {}", rows.len(), lines.join("; "));
+    (parts.iter().all(|(ok, _)| *ok), line)
+}
+
+/// A part of [`complete`]: each is a test of its own per encoding, so that a test takes one part's time.
+#[derive(Clone, Copy)]
+enum Part {
+    /// The rows show every pair a combination shows.
+    Pairs,
+    /// Each register and number field has every value a combination's word can have.
+    Registers,
+    /// Every case shows its row.
+    Cases,
+}
+
+/// Whether each register and number field of the rows `rows` of `plan` has every value a combination's word can have,
+/// and the line of [`Part::Registers`].
+fn registers(plan: &Plan<'_>, rows: &[crate::plan::Row]) -> (bool, String) {
+    let mut ok = true;
     let mut fields = Vec::new();
     let allowed_words = plan.allowed_words();
     for (letter, bits) in plan.registers() {
@@ -57,16 +75,31 @@ fn complete(plan: &Plan<'_>) -> (bool, String) {
         ok &= of_rows == allowed;
         fields.push(format!("{letter} {}/{}", of_rows.len(), allowed.len()));
     }
-    let broken = cases_show_their_rows(plan, &rows);
-    ok &= broken.is_empty();
-    let line = format!(
-        "rows {}; pairs {} of {}; registers {}; cases not of their rows {broken:?}",
-        rows.len(),
-        shown.len(),
-        reached.len(),
-        fields.join(" ")
-    );
-    (ok, line)
+    (ok, format!("registers {}", fields.join(" ")))
+}
+
+impl Part {
+    /// Whether the rows `rows` of `plan` hold the part, and its line.
+    fn check(self, plan: &Plan<'_>, rows: &[crate::plan::Row]) -> (bool, String) {
+        match self {
+            Self::Pairs => {
+                let shown: BTreeSet<Pair> =
+                    rows.iter().flat_map(|r| plan.shows(r).unwrap()).collect();
+                let reached: BTreeSet<Pair> =
+                    plan.all_pairs().filter(|&p| plan.can_show(p)).collect();
+                let line = format!("pairs {} of {}", shown.len(), reached.len());
+                (shown == reached, line)
+            }
+            Self::Registers => registers(plan, rows),
+            Self::Cases => {
+                let broken = cases_show_their_rows(plan, rows);
+                (
+                    broken.is_empty(),
+                    format!("cases not of their rows {broken:?}"),
+                )
+            }
+        }
+    }
 }
 
 /// The pairs of register numbers of two register fields the rows of `plan` have, of those a combination's word can
@@ -251,29 +284,40 @@ fn addressed_sets(plan: &Plan<'_>, prepared: &crate::plan::Prepared, sets: &mut 
     }
 }
 
-/// Every pair a combination shows is a row's, every case shows its row, and each register and number field has every value
-/// a combination's word can have (the release run checks every encoding).
-fn the_rows_show_the_combinations((instruction, encoding): (&str, &str)) {
+/// A part of [`complete`] for `instruction`'s `encoding`: every pair a combination shows is a row's, each register and
+/// number field has every value a combination's word can have, or every case shows its row (the release run checks
+/// every encoding).
+fn the_rows_show_the_combinations((instruction, encoding): (&str, &str), part: Part) {
     let (class, e, rule) = place(instruction, encoding);
-    let (ok, line) = complete(&Plan::new(class, e, rule));
+    let plan = Plan::new(class, e, rule);
+    let (ok, line) = part.check(&plan, &plan.design().rows);
     assert!(ok, "{instruction} {encoding}: {line}");
 }
 
-sim_test_support::test_each!(the_rows_show_the_combinations; [
-    mla = ELEVEN[0],
-    smlal = ELEVEN[1],
-    ldm = ELEVEN[2],
-    stm = ELEVEN[3],
-    ldrd = ELEVEN[4],
-    mov = ELEVEN[5],
-    ubfx = ELEVEN[6],
-    bfi = ELEVEN[7],
-    msr = ELEVEN[8],
-    it = ELEVEN[9],
-    strex = ELEVEN[10],
-    reserved_hint_t1 = ("Reserved hint", "T1"),
-    reserved_hint_t2 = ("Reserved hint", "T2"),
-]);
+/// A test per encoding and part: `mla::pairs` checks the pairs of MLA T1's rows.
+mod combinations {
+    use super::the_rows_show_the_combinations;
+
+    sim_test_support::test_each!(the_rows_show_the_combinations; [
+        mla = crate::plan::tree::tests::ELEVEN[0],
+        smlal = crate::plan::tree::tests::ELEVEN[1],
+        ldm = crate::plan::tree::tests::ELEVEN[2],
+        stm = crate::plan::tree::tests::ELEVEN[3],
+        ldrd = crate::plan::tree::tests::ELEVEN[4],
+        mov = crate::plan::tree::tests::ELEVEN[5],
+        ubfx = crate::plan::tree::tests::ELEVEN[6],
+        bfi = crate::plan::tree::tests::ELEVEN[7],
+        msr = crate::plan::tree::tests::ELEVEN[8],
+        it = crate::plan::tree::tests::ELEVEN[9],
+        strex = crate::plan::tree::tests::ELEVEN[10],
+        reserved_hint_t1 = ("Reserved hint", "T1"),
+        reserved_hint_t2 = ("Reserved hint", "T2"),
+    ]; [
+        pairs = crate::plan::tree::tests::Part::Pairs,
+        registers = crate::plan::tree::tests::Part::Registers,
+        cases = crate::plan::tree::tests::Part::Cases,
+    ]);
+}
 
 #[test]
 #[ignore = "every encoding, a release run by hand"]

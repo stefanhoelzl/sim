@@ -185,8 +185,8 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   runs retranslate everything (about 100 ms per split in debug): keep per-cycle parts short and parallel.
   (A-machine-1a-β)
 - [tests] **A stale clock cache hangs instead of failing.** A mutant that never invalidated the CPU clock cache made
-  the tests hang for over 10 minutes: run manual mutation checks under nextest's terminate-after or `timeout`, not
-  plain `cargo test` (`./x mutants` has its own limit). (A-clock-machine-tests)
+  the tests hang for over 10 minutes: run manual mutation checks on the unit tests, whose watchdog ends a test at 30 s
+  of wall time, or under `timeout` (`./x mutants` has its own limit). (A-clock-machine-tests)
 - [tests] **Equivalence rigs with an infinite deadline** (`begin_run(Instant::MAX, ..)`) can't test a rule that
   compares against the run's deadline (a mutated `wake < deadline` survived 229 tests): every deadline-dependent
   rule needs a rig with a finite deadline. (A-mmio-fuse)
@@ -203,7 +203,8 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
 - [tests] **trybuild compile tests in parallel nextest processes.** trybuild 1.0.122 builds all compile tests of a
   crate in one project and treats its lock as stale after 1.5 s; under load a waiting test took the project over and
   a case that must fail compiled another test's file (4 of 6 runs). Fix: a nextest test group with max-threads 1 for
-  `binary(compile)` (0 of 10). (reactive-state phase 2)
+  `binary(compile)` (0 of 10). (reactive-state phase 2) Superseded: under plain `cargo test` a crate's compile tests
+  are one binary, one process, and trybuild's lock holds within it. (fast-tests feature 6)
 - [tests] **An allocation test on a tight loop** needs about 5 ms of warm-up before its measured steady state.
   (reactive-state phase 1b)
 - [tests] **A counting allocator without `alloc_zeroed`.** `allocation-counter` 0.8.1 implements only `alloc` and
@@ -219,10 +220,14 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   stops::compiling_a_block_with_local_labels_allocates_nothing` counted 4 allocations in about 1 of 13 runs at a load
   average of 25. `allocation-counter`, `alloc_counter` 0.0.4, and `assert_no_alloc` 1.1.2 count per thread but lack
   `alloc_zeroed`. A counting allocator counts per thread (`sim-test-support`'s own). (fast-tests feature 1b)
+- [tests] [gate] **Plain `cargo test` under coverage.** A binary's test threads share its coverage counters, and their
+  contention inflates each thread's CPU: `descriptions::the_16_bit_table_is_the_linear_match_on_every_halfword::top_a`
+  took 20 ms alone and over 300 ms in the parallel coverage run, so the watchdog failed it. The gate keeps nextest,
+  a process per test, under coverage; `./x check` runs plain `cargo test`. (fast-tests feature 6)
 - [tests] **A whole-bus tap as the `Harness` access log** makes every deferred writer exact, so the batched path is
   never tested: the log is a routed test memory that records each access. (reactive-state phase 3)
 - [tests] **Per-slice `Machine::snapshot` comparisons** cost about 10 ms per snapshot in debug, too slow for a unit
-  test: differential snapshot tests run in the props class. (reactive-state phase 3)
+  test. (reactive-state phase 3)
 - [tests] [jit] **Background compiler tests that assume a queued job stays uncompiled** are racy: a fast worker
   finishes it during the next interpreted block. Gate the worker per job (a compile function blocking on a channel)
   and release it where the test waits for a result; gating only "later" jobs still races. Heavy oversubscription
@@ -859,7 +864,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
 ## Driver-module firmware and hardware tests
 - [hw] [tests] [gate] **nextest filters for a binary that doesn't exist yet** (`binary(props)`) fail with "no binary
   names matched": add a profile only together with its test binary (hardware/fw/.config/nextest.toml).
-  (hardware-capture-fw)
+  (hardware-capture-fw) Superseded: a test class is its test target, `test = false`, and nextest needs no filter. (fast-tests feature 6)
 - [hw] [tests] [env] **Liveness flakes in tools/hw/test_hw.py** were not unreaped zombies (the container's `--init`
   reaps orphans) but a 5 s poll deadline under load: wait for the process (a child subreaper and a blocking
   `waitpid`, or a status file the parent writes) and assert how it ended; never a longer deadline.

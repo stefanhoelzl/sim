@@ -2,17 +2,19 @@
 """`./x gate` and `./x check`: a list of external commands, run natively in the scope of `./x cargo`.
 
 The gate, for every Cargo workspace (workspace.discover; legacy/ left out) with its `[workspace.metadata.gate]`:
-`cargo fmt --check`; clippy on the host crates and on the target-only crates for the target; nextest on the host
-crates, the unit tests and the test classes `props` (in the props cargo profile, unless the gate data sets `props` to
-false) and `compile`; where the gate data sets `bench`, the class `bench` in the release profile on the benchmark ELFs
-(tools/bench/build.py, SIM_BENCH); where it has `speed`, the speed check, the numbers of `./x bench` (speed.py);
-`cargo test --doc`; llvm-cov over the unit tests of the crates outside `coverage-exempt`, each of their files at
-100 % regions;
-`cargo deny check licenses bans`; `cargo machete`. Then over the repository's Markdown (docs.py): the link check and
-Vale. Every check runs; a line per check with its time goes to target/gate-summary.txt, its output to
-target/gate-logs/<check>.log; exit 1 when one failed.
+`cargo fmt --check`; clippy on the host crates and on the target-only crates for the target; `cargo test` on the host
+crates of the test class `compile`, each of its binaries under WALL_BOUND; where the gate data sets `bench`, the class
+`bench` in the release profile on the benchmark ELFs (tools/bench/build.py, SIM_BENCH), under the same bound; where it
+has `speed`, the speed check, the numbers of `./x bench` (speed.py); `cargo test --doc`; the unit tests of the host
+crates once, by `cargo llvm-cov nextest` (a process per test, so that no two tests share coverage counters), each test
+binary's watchdog checked by its mark (SIM_WATCHDOG_MARKS), the files of the crates outside `coverage-exempt` at
+100 % regions but the `coverage-exempt-files`;
+`cargo deny check licenses bans`; `cargo machete`. Then the tool tests (`./x test-tools`), and over the repository's
+Markdown (docs.py): the link check and Vale. Every check runs; a line per check with its time goes to
+target/gate-summary.txt, its output to target/gate-logs/<check>.log; exit 1 when one failed.
 
-The check (`gate.py check`): fmt, clippy on the host crates, and the unit tests of the host crates; its logs in
+The check (`gate.py check`): fmt, clippy on the host crates, and the unit tests of the host crates by plain
+`cargo test`, a binary's tests in one process, which shows state they share, with their marks; its logs in
 target/check-logs/."""
 import json, os, pathlib, re, shutil, subprocess, sys, time
 
@@ -25,21 +27,26 @@ import build as bench_build, docs, speed, workspace  # noqa: E402
 TARGET = ROOT / "target"
 COMMAND_TIMEOUT = 3600  # seconds, of each command
 DENY_WARNINGS = ["--", "-D", "warnings"]
-ERROR_LINE = re.compile(r"^(error(\[\w+\])?:|\s*FAIL |Diff in |\s*TIMEOUT )")
-# The cargo profile of each test class built in one of its own: props optimized with its checks, the benchmarks in the
-# release profile.
-CARGO_PROFILES = {"props": "props", "bench": "release"}
+ERROR_LINE = re.compile(r"^(error(\[\w+\])?:|sim-test-support watchdog:|test \S+ \.\.\. FAILED|\s*(FAIL|SIGABRT) "
+                        r"|Diff in )")
+# The wall bound of each binary of a test class, whose tests the watchdog doesn't limit: cargo runs each test binary
+# through the host's runner.
+WALL_BOUND = 180  # seconds
+RUNNER = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER"
+MARKS = "SIM_WATCHDOG_MARKS"  # the directory where each test binary's watchdog leaves its mark (sim-test-support)
 
 
-def run(log, argv, env=None, cwd=ROOT):
-    """(exit code, its first error line) of ARGV, its output appended to the file LOG; 124 after COMMAND_TIMEOUT."""
-    with open(log, "a") as f:
+def run(log, argv, env=None, cwd=ROOT, stdout=None):
+    """(exit code, its first error line) of ARGV, its output appended to the file LOG, its standard output to the file
+    STDOUT instead where given; 124 after COMMAND_TIMEOUT."""
+    with open(log, "a") as f, open(stdout or os.devnull, "w") as out:
         f.write(f"$ {' '.join(map(str, argv))}\n")
         f.flush()
         start = f.tell()
         try:
-            code = subprocess.run(list(map(str, argv)), cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f,
-                                  stderr=subprocess.STDOUT, timeout=COMMAND_TIMEOUT).returncode
+            code = subprocess.run(list(map(str, argv)), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                  stdout=out if stdout else f, stderr=f if stdout else subprocess.STDOUT,
+                                  timeout=COMMAND_TIMEOUT).returncode
         except subprocess.TimeoutExpired:
             f.write(f"timeout after {COMMAND_TIMEOUT} s\n")
             return 124, f"timeout after {COMMAND_TIMEOUT} s"
@@ -105,22 +112,28 @@ def coverage_verdict(summary, export, root, counted):
     return False, f"{len(below)} files below 100 % regions: {min(below)}", lines
 
 
-def coverage(ws, cargo, env, cwd):
-    """The check of the coverage of WS's tested crates."""
+def coverage(ws, cargo, env, cwd, marks):
+    """The check of the unit tests, run once: under nextest, a process per test, with the directory MARKS in
+    SIM_WATCHDOG_MARKS, a test binary without its mark failing it; and under llvm-cov, the coverage of WS's tested
+    crates."""
     def check(log):
         out, full = (log.with_name(f"{log.stem}{s}.json") for s in ("", "-full"))
         out.unlink(missing_ok=True)
-        code, detail = run(log, cargo("llvm-cov nextest", *packages(ws.tested_crates), "--no-fail-fast",
-                                      "-E", workspace.unit_filter(ROOT, ws), "--json", "--summary-only",
-                                      "--output-path", out), env, cwd)
-        if code:
-            return False, detail
+        new_marks(marks)
+        listing = log.with_name(f"{log.stem}-build.json")
+        code, detail = run(log, cargo("llvm-cov nextest", *packages(ws.host_crates), "--no-fail-fast",
+                                      "--cargo-message-format", "json", "--json", "--summary-only",
+                                      "--output-path", out), {**env, MARKS: str(marks)}, cwd, stdout=listing)
+        missing = missing_marks(log, listing, marks)
+        if code or missing:
+            return False, detail or f"{len(missing)} test binaries without the watchdog: {missing[0]}"
 
         def export():
             run(log, cargo("llvm-cov report", "--json", "--output-path", full), env, cwd)
             return json.loads(full.read_text())
         ok, detail, lines = coverage_verdict(json.loads(out.read_text()), export, ROOT,
-                                             lambda p: any(p.startswith(ws.members[c] + "/") for c in ws.tested_crates))
+                                             lambda p: any(p.startswith(ws.members[c] + "/") for c in ws.tested_crates)
+                                             and p not in ws.coverage_exempt_files)
         if lines:
             print("\n".join(lines), flush=True)
             with open(log, "a") as f:
@@ -135,15 +148,65 @@ def packages(crates):
     return [a for c in crates for a in ("-p", c)]
 
 
-def bench_check(nextest, env, cwd):
-    """The check of the test class `bench`: the benchmark ELFs (tools/bench/build.py), then NEXTEST with their
-    directory in SIM_BENCH."""
+def bench_check(argv, env, cwd):
+    """The check of the test class `bench`: the benchmark ELFs (tools/bench/build.py), then ARGV with their directory
+    in SIM_BENCH."""
     def check(log):
         try:
             elfs = bench_build.elf_dir()
         except (bench_build.BuildError, OSError) as e:
             return False, f"bench build: {e}"
-        return commands(nextest, env={**env, "SIM_BENCH": str(elfs)}, cwd=cwd)(log)
+        return commands(argv, env={**env, "SIM_BENCH": str(elfs)}, cwd=cwd)(log)
+    return check
+
+
+def test_executables(messages):
+    """The test executables in the text MESSAGES of `cargo test --no-run --message-format json`, one JSON message a
+    line."""
+    found = []
+    for line in messages.splitlines():
+        message = json.loads(line) if line.startswith("{") else {}
+        if message.get("reason") == "compiler-artifact" and message.get("profile", {}).get("test") \
+                and message.get("executable"):
+            found.append(message["executable"])
+    return found
+
+
+def unmarked(executables, marks):
+    """The EXECUTABLES whose file name isn't among the names MARKS: the test binaries that ran without the watchdog."""
+    return [e for e in executables if pathlib.Path(e).name not in marks]
+
+
+def new_marks(marks):
+    """The directory MARKS, emptied."""
+    shutil.rmtree(marks, ignore_errors=True)
+    marks.mkdir(parents=True)
+
+
+def missing_marks(log, listing, marks):
+    """The test executables of the build messages in the file LISTING without their mark in MARKS, each named in LOG."""
+    missing = unmarked(test_executables(listing.read_text()), {p.name for p in marks.iterdir()})
+    with open(log, "a") as f:
+        f.write("".join(f"no watchdog: {e}\n" for e in missing))
+    return missing
+
+
+def unit_check(argv, marks, env, cwd):
+    """The check's run of the unit tests: ARGV (`cargo test` and its selection) builds them, listing each test
+    executable, then runs them with the directory MARKS in SIM_WATCHDOG_MARKS; a test binary without its mark fails
+    it."""
+    def check(log):
+        new_marks(marks)
+        listing = log.with_name(f"{log.stem}-build.json")
+        code, detail = run(log, [*argv, "--no-run", "--message-format", "json-render-diagnostics"], env, cwd,
+                           stdout=listing)
+        if code:
+            return False, detail
+        code, detail = run(log, [*argv, "--no-fail-fast"], {**env, MARKS: str(marks)}, cwd)
+        missing = missing_marks(log, listing, marks)
+        if missing and not detail:
+            detail = f"{len(missing)} test binaries without the watchdog: {missing[0]}"
+        return not code and not missing, detail
     return check
 
 
@@ -156,27 +219,31 @@ def workspace_checks(ws, full):
     def cargo(command, *args):
         return ["cargo", *command.split(), "--manifest-path", manifest, *args]
 
-    host, unit = ws.host_crates, ["-E", workspace.unit_filter(ROOT, ws)]
-    clippy = [cargo("clippy", *packages(host), "--all-targets", *DENY_WARNINGS)] if host else []
+    host = ws.host_crates
+    # `--all-targets` leaves out the `test = false` targets of the test classes: each is named.
+    classes = [a for name in ws.test_classes for a in workspace.class_args(ws, name)]
+    clippy = [cargo("clippy", *packages(host), "--all-targets", *classes, *DENY_WARNINGS)] if host else []
     if full and ws.target_only:
         clippy.append(cargo("clippy", "--target", ws.target, *packages(ws.target_only), "--all-targets", *DENY_WARNINGS))
-    nextest = [cargo("nextest run", *packages(host), "--no-fail-fast", *unit)]
+    bounded = {**env, RUNNER: f"timeout --kill-after=10 {WALL_BOUND}"}
 
-    def test_class(name):
-        return cargo("nextest run", *packages(host), "--no-fail-fast", "-P", name,
-                     *(["--cargo-profile", CARGO_PROFILES[name]] if name in CARGO_PROFILES else []))
-    if full:
-        nextest += [test_class(name) for name in ws.test_classes if name != workspace.BENCH_CLASS]
+    def test_class(name, *profile):
+        return cargo("test", *packages(host), *profile, "--no-fail-fast", *workspace.class_args(ws, name))
+    marks = workspace.target_dir(ROOT, ws.dir) / "watchdog-marks"
     checks = [("fmt", commands(cargo("fmt", "--all", "--check"), env=env, cwd=cwd)),
-              ("clippy", commands(*clippy, env=env, cwd=cwd)),
-              ("nextest", commands(*nextest, env=env, cwd=cwd))]
+              ("clippy", commands(*clippy, env=env, cwd=cwd))]
+    if not full:
+        checks.append(("tests", unit_check(cargo("test", *packages(host), *workspace.UNIT_ARGS), marks, env, cwd)))
+    if full:
+        checks += [(name, commands(test_class(name), env=bounded, cwd=cwd))
+                   for name in ws.test_classes if name != workspace.BENCH_CLASS]
     if full and ws.bench:
-        checks.append(("bench", bench_check(test_class(workspace.BENCH_CLASS), env, cwd)))
+        checks.append(("bench", bench_check(test_class(workspace.BENCH_CLASS, "--release"), bounded, cwd)))
     if full and ws.speed:
         checks.append(("speed", speed.check(ws, env)))
     if full:
         checks += [("doctests", commands(cargo("test", *packages(ws.tested_crates), "--doc"), env=env, cwd=cwd)),
-                   ("coverage", coverage(ws, cargo, env, cwd)),
+                   ("coverage", coverage(ws, cargo, env, cwd, marks)),
                    ("deny", commands(cargo("deny", "check", "licenses", "bans"), env=env, cwd=cwd)),
                    ("machete", commands(["cargo", "machete", "--skip-target-dir",
                                          *(ROOT / d for d in sorted(ws.members.values()))], env=env, cwd=cwd))]
@@ -198,7 +265,8 @@ def all_checks(full):
         sys.exit(f"gate: {e}")
     checks = [c for ws in wss for c in workspace_checks(ws, full)]
     if full:
-        checks += [("links", docs_check(docs.links_check)), ("vale", docs_check(docs.vale_check))]
+        checks += [("tool tests", commands([ROOT / "x", "test-tools"])),
+                   ("links", docs_check(docs.links_check)), ("vale", docs_check(docs.vale_check))]
     return checks
 
 

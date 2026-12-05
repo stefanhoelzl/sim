@@ -80,6 +80,20 @@ pub fn allocations(f: impl FnOnce()) -> usize {
 #[cfg(test)]
 mod tests;
 
+#[cfg(target_os = "linux")]
+mod watchdog;
+
+// On a host other than Linux the limits of the unit tests aren't enforced, and the binary says so once.
+// SAFETY: the constructor runs once, before `main`, and only writes a line to the standard error, which std allows
+// before `main`. `ctor!` allows the `unsafe` of its own expansion.
+#[cfg(not(target_os = "linux"))]
+ctor::declarative::ctor! {
+    #[ctor(unsafe)]
+    fn before_main() {
+        eprintln!("sim-test-support: the watchdog runs on Linux only; this binary's tests run without their limits");
+    }
+}
+
 /// One test per value of a sweep's domain, or per combination of two domains, each named by its values.
 ///
 /// Each test calls the sweep's check with its values: `test_each!(check; [a = 0, b = 1])` gives the tests `a` and `b`,

@@ -1,8 +1,9 @@
 # Feature 6: the CPU limit per unit test
 
-Status: agreed by the human (2026-12-05) after its Linux spike (worktree-agent-a28efbe2ff63fb24e, 484f3d73e) and its
-design read: a watchdog thread in each unit-test binary, nextest in the gate, plain `cargo test` in `./x check`. The
-earlier wrapper-script design (worktree-agent-a5fb0b3c63a157ffb) is replaced. Milestone: [fast-tests](README.md).
+Status: done (gate passed on 1290681e3). Agreed by the human (2026-12-05) after its Linux spike
+(worktree-agent-a28efbe2ff63fb24e, 484f3d73e) and its design read: a watchdog thread in each unit-test binary, nextest
+in the gate, plain `cargo test` in `./x check`. The earlier wrapper-script design (worktree-agent-a5fb0b3c63a157ffb)
+is replaced. Milestone: [fast-tests](README.md).
 
 ## Goal
 Every unit test is limited to 300 ms of its thread's CPU and 30 s of wall time; tests target under 100 ms, and the
@@ -15,10 +16,10 @@ say so, and `./x gate` passes.
   binary; every 2 ms it reads `/proc/self/task/*/stat`. libtest runs each test on a thread named after it (the
   spike: under `cargo test` and `--test-threads=1`). A thread past 300 ms of CPU or 30 s of wall time gets
   `tgkill(SIGRTMIN)`; the handler writes its name with `libc::write(2, ..)` (the name read through `Thread::name`
-  of a handle libtest created, which allocates nothing) and aborts; without an answer in 1 s the watchdog aborts with
-  `comm` (15 bytes). Every thread but the main one and the watchdog is held to the limits under its own name: a test's
-  worker threads (sim-vectors parallel.rs:40, qemu/tests.rs:27) included. Crashes keep std's own messages (panics,
-  stack overflow); no SIGABRT or SIGSEGV handler.
+  of the handle std made for a thread it spawned, which allocates nothing) and aborts; without an answer in 1 s the
+  watchdog aborts with `comm` (15 bytes). Every thread but the main one and the watchdog is held to the limits
+  under its own name: a test's worker threads (sim-vectors parallel.rs:40, qemu/tests.rs:27) included. Crashes keep
+  std's own messages (panics, stack overflow); no SIGABRT or SIGSEGV handler.
 - **The watch step is pure:** a function of the threads' readings and the limits returns the thread to stop; unit
   tests cover it with injected readings. One test re-runs its own binary on an ignored test of 350 ms and checks the
   abort and the full name on stderr; the abort path's lines leave no profraw, a Limits entry in testing.md.

@@ -1,5 +1,5 @@
 //! Time: the point and amount arithmetic, its saturation, the frequency range, and the clock's conversions at the
-//! ends of the ranges (the property tests compare them with a big-integer reference).
+//! ends of the ranges.
 
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, FreqOutOfRange, Instant, SimDuration};
 

@@ -27,5 +27,11 @@ serde_json.workspace = true
 # The compile test of `x86!`, tests/compile.
 trybuild.workspace = true
 
+# The compile tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
+[[test]]
+name = "compile"
+path = "tests/compile/main.rs"
+test = false
+
 [lints]
 workspace = true

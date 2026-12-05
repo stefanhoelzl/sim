@@ -1,8 +1,9 @@
-//! The translator's cut properties (specs/architecture/testing.md "Concepts"): one binary, built only in the props
-//! profile and not counted for coverage. Every encoding of the described instructions stands in the rows of a covering
-//! design over the columns of cases.rs; each row's run, cut as its row says up to the end of the word's block, ends as
-//! one run and stops where the run at block cap 1 does. The fixed cases are earlier failures, each a raw case with
-//! its cuts; `./x fuzz SECONDS` draws random cases and prints a failure as the line that adds it to [`FIXED`].
+//! The translator's cut properties (specs/architecture/testing.md "Concepts"): unit tests, one binary, counted for
+//! coverage, a test per encoding and per fixed case. Every encoding of the described instructions stands in the rows
+//! of a covering design over the columns of cases.rs; each row's run, cut as its row says up to the end of the word's
+//! block, ends as one run and stops where the run at block cap 1 does. The fixed cases are earlier failures, each a
+//! raw case with its cuts; `./x fuzz SECONDS` draws random cases and prints a failure as the line that adds it to
+//! [`FIXED`], which then takes a test of its own in [`fixed`].
 //!
 //! carry.rs and flags.rs run programs of flag setters, scopes, and readers the same way, each its own design, and check
 //! that each stop and each resume after it is the run at block cap 1's.
@@ -11,6 +12,9 @@
     clippy::unwrap_used,
     reason = "test helpers: each raw value is first reduced into its type's range, so its conversion can't fail"
 )]
+
+// The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
+use sim_test_support as _;
 
 mod carry;
 mod cases;
@@ -162,11 +166,31 @@ const FIXED: &[Fixed] = &[
     },
 ];
 
-#[test]
-fn the_fixed_cases_hold_both_properties() {
-    for fixed in FIXED {
-        let verdict = cases::check(&fixed.case, fixed.cuts);
-        assert_eq!(verdict, Ok(()), "{}", fixed.name);
+/// The fixed case `FIXED[index]` holds both properties.
+fn the_fixed_case_holds_both_properties(index: usize) {
+    let fixed = &FIXED[index];
+    let verdict = cases::check(&fixed.case, fixed.cuts);
+    assert_eq!(verdict, Ok(()), "{}", fixed.name);
+}
+
+/// A test per fixed case, by its index in [`FIXED`].
+mod fixed {
+    use super::the_fixed_case_holds_both_properties;
+
+    sim_test_support::test_each!(the_fixed_case_holds_both_properties; [
+        c1c00_at_block_cap_1_one_run = 0,
+        c1c00_at_block_cap_1 = 1,
+        bf01_e8bb_8800_4600_4600_4600_at_block_cap_1 = 2,
+        e843_2400_at_block_cap_1_r3_0 = 3,
+        e8cb_0141_fb15_f030_at_block_cap_2_r11_0 = 4,
+        cf00_at_block_cap_7 = 5,
+        e843_4500_at_block_cap_1_r3_0xd9 = 6,
+    ]);
+
+    /// The tests above take every fixed case: a new one needs its own test.
+    #[test]
+    fn every_fixed_case_has_a_test() {
+        assert_eq!(super::FIXED.len(), 7);
     }
 }
 
