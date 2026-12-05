@@ -307,7 +307,7 @@ fn fault(kind: FaultKind, addr: u32, access: AccessKind) -> Fault {
     Fault { kind, addr, access }
 }
 
-/// Whether the windows of `targets` are sorted by base and don't overlap (invariant `description-sorted`).
+/// Whether the windows of `targets` are sorted by base and don't overlap, which the bus checks at compile time.
 fn sorted<S>(targets: &[Target<S>]) -> bool {
     targets
         .windows(2)
@@ -321,8 +321,8 @@ fn even<S>(targets: &[Target<S>]) -> bool {
         .all(|t| t.base.is_multiple_of(4) && t.size.is_multiple_of(4))
 }
 
-/// Invariants `description-sorted` and `even-ends` of the test chips: their windows, and the lengths of their RAMs and
-/// flashes.
+/// Sorted and apart, checked at compile time; `even-ends` of the test chips: their windows, and the lengths of their
+/// RAMs and flashes.
 #[test]
 fn the_test_socs_descriptions_are_sorted_and_their_ends_even() {
     assert!(sorted(BOARD) && even(BOARD));

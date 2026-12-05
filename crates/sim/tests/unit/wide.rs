@@ -113,7 +113,7 @@ sim_test_support::test_each!(check; [
 ]);
 
 /// The windows are those of `sim_test_support::wide`, sorted and apart, their bases and sizes multiples of 4
-/// (invariants `description-sorted` and `even-ends`), and each RAM fills its window.
+/// (sorted and apart, checked at compile time; invariant `even-ends`), and each RAM fills its window.
 #[test]
 fn the_description_is_the_windows_sorted_and_even() {
     let windows: Vec<(u32, u32)> = Wide::TARGETS.iter().map(|t| (t.base, t.size)).collect();
@@ -134,8 +134,8 @@ fn the_description_is_the_windows_sorted_and_even() {
     }
 }
 
-/// No window holds the access: past the last window, the top of memory, the gap the bisection finds between targets 8
-/// and 9, and the bytes before target 1 in its 16 MB. A bus fault, and no target sees it.
+/// No window holds the access: past the last window, the top of memory, the gap between targets 8 and 9 in one 16 MB,
+/// and the bytes before target 1 in its 16 MB. A bus fault, and no target sees it.
 #[test]
 fn an_access_no_window_holds_is_a_bus_fault_no_target_sees() {
     let mut bus = chip();

@@ -173,8 +173,8 @@ fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Bus<Memories> {
     Bus::new(memories)
 }
 
-/// Invariants `description-sorted` and `even-ends` of the test chip: its windows in order, each window's ends even,
-/// and each model's length of the chip built with each test's sizes even and no longer than its window.
+/// Sorted and apart, checked at compile time; `even-ends` of the test chip: its windows in order, each window's ends
+/// even, and each model's length of the chip built with each test's sizes even and no longer than its window.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     let sorted = DESCRIPTION

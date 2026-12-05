@@ -70,7 +70,8 @@ window in the first 16 MB whose end lies past 2^32 gets region 0's slot, and an 
 size ([Tests](#tests-that-decide-done), the window from the bottom).
 
 ## Invariants not enforced by types
-- **`route-index`** stays: `more_marks` holds the targets past the arms, by the same index. Nothing new.
+- **`route-index`** stays: `more_marks` holds the targets past the arms, by the same index. Nothing new. Reshaped by
+  feature 13: the arms and the slots gave way to a comparison tree, and `route-index` went ([route.md](route.md)).
 
 ## Tests that decide "done"
 | Test | File | Mutations that fail it (run on the prototype) |

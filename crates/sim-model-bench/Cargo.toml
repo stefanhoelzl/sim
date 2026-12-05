@@ -1,6 +1,6 @@
 [package]
 name = "sim-model-bench"
-description = "The bench machine of membench-registers: the CPU-only machine's flash and SRAM and the bench peripherals, one target over their window at 0x4040_0000."
+description = "The bench machine of membench-registers: the CPU-only machine's flash and SRAM and the bench peripherals, five targets at 0x4040_0000 among the dummy windows of the STM32U585's peripherals."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

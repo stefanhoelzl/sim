@@ -117,7 +117,7 @@ const CHIP: &[Target<Chip>] = &[
     },
 ];
 
-/// Invariants `description-sorted` and `even-ends` of the test chip.
+/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);

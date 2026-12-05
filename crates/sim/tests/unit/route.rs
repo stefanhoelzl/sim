@@ -1,7 +1,7 @@
-//! The route of an access (specs/planned/memory-access/slow-path.md, "The route tests"): on descriptions made for each
-//! case, each access around a window's ends and the 16 MB boundaries reaches the one window that holds every byte of it,
-//! as a linear scan of the description finds it, or is a bus fault. Each target has functions of its own, which record
-//! its index, so that a wrong target shows.
+//! The route of an access (specs/planned/memory-access/slow-path.md, "The route tests"; route.md, the bus's tree): on
+//! descriptions made for each case, each access around a window's ends and the 16 MB boundaries reaches the one window
+//! that holds every byte of it, as a linear scan of the description finds it, or is a bus fault. Each target has
+//! functions of its own, which record its index, so that a wrong target shows.
 
 use sim::Transfers;
 use sim::memory::{Bus, Chip, ReadResponse, Target, Width, WriteResponse};
@@ -111,7 +111,7 @@ macro_rules! sixteen {
 }
 
 /// 257 windows: 253 in one 16 MB, the indices 0 to 252, and the last four, 253 to 256, alone in 16 MB each. They cross
-/// the first index a slot of the route table doesn't hold, 254, and the first a `u8` truncates, 256.
+/// the indices 254 and 256, where a description's index in a byte would end, and crowd one 16 MB of the tree.
 const MANY: &[Target<Seen>] = &{
     let rows: [[Target<Seen>; 16]; 16] = [
         sixteen!(0x00),
@@ -169,7 +169,7 @@ chips!(
     Many = MANY,
 );
 
-/// Invariants `description-sorted` and `even-ends` of the descriptions.
+/// Sorted and apart, checked at compile time; `even-ends` of the descriptions.
 #[test]
 fn the_descriptions_are_sorted_and_their_ends_are_even() {
     for description in [
@@ -318,8 +318,8 @@ fn a_window_past_the_top_holds_the_last_address_and_not_address_0() {
     }
 }
 
-/// A window in the first 16 MB whose end lies past 2^32, so that region 0's slot names it too: the window from the
-/// bottom of feature 11 (specs/planned/memory-access/bounds.md).
+/// A window in the first 16 MB whose end lies past 2^32, so that the tree finds it for every address: the window from
+/// the bottom of feature 11 (specs/planned/memory-access/bounds.md).
 struct FromTheBottom;
 
 impl Chip for FromTheBottom {

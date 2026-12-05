@@ -381,7 +381,7 @@ mod tracking {
     // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
     sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
 
-    /// Invariants `description-sorted` and `even-ends` of the test chips.
+    /// Sorted and apart, checked at compile time; `even-ends` of the test chips.
     #[test]
     fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         for description in [DESCRIPTION

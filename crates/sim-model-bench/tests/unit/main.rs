@@ -1,4 +1,4 @@
-//! The bench machine (specs/planned/memory-access/bench-peripherals.md): its description of three windows, each target
+//! The bench machine (specs/planned/memory-access/bench-peripherals.md): its description of 53 windows, each target
 //! through the chip's path, and the bench peripherals reached by translated code through feature 4's helper, which
 //! doesn't end the block.
 
@@ -16,32 +16,33 @@ use sim::{AccessKind, Fault, FaultKind};
 use sim_model_bench::BenchMachine;
 use sim_model_cortex_m::testing::{FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 
-/// The bench peripherals' window: 6a's fixed base, and the five blocks' span.
+/// The bench peripherals' base, 6a's fixed base.
 const BENCH: u32 = 0x4040_0000;
-const BENCH_SIZE: u32 = 0xE000;
 /// `BenchCounter.UP` and `BenchFlag.DATA` (bench-board.md).
 const UP: u32 = BENCH + 0x2010;
 const DATA: u32 = BENCH + 0x1010;
 
-/// Invariants `description-sorted` and `even-ends` of the bench machine: the CPU-only machine's two windows and the
-/// bench peripherals', sorted by base, apart, each base and size even; only the memories executable.
+/// Sorted and apart, checked at compile time; `even-ends` of the bench machine: the CPU-only machine's two windows
+/// first, the U585's dummy windows, and the five blocks last, sorted by base, apart, each base and size even; only the
+/// memories executable.
 #[test]
 fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
     let description = BenchMachine::TARGETS;
     let windows: Vec<(u32, u32)> = description.iter().map(|t| (t.base, t.size)).collect();
-    assert_eq!(
-        windows,
-        [(FLASH, FLASH_SIZE), (SRAM, SRAM_SIZE), (BENCH, BENCH_SIZE)]
-    );
+    assert_eq!(windows[..2], [(FLASH, FLASH_SIZE), (SRAM, SRAM_SIZE)]);
+    let blocks = BLOCKS.map(|base| (base, 0x1000));
+    assert_eq!(windows[windows.len() - 5..], blocks);
     for pair in windows.windows(2) {
         let ((base, size), (next, _)) = (pair[0], pair[1]);
         assert!(u64::from(base) + u64::from(size) <= u64::from(next));
     }
-    for (base, size) in windows {
+    for &(base, size) in &windows {
         assert_eq!((base % 4, size % 4), (0, 0));
     }
     let executable: Vec<bool> = description.iter().map(|t| t.peek.is_some()).collect();
-    assert_eq!(executable, [true, true, false]);
+    let mut memories_only = vec![false; windows.len()];
+    memories_only[..2].fill(true);
+    assert_eq!(executable, memories_only);
     let state = BenchMachine::reset();
     let memories = state.memories();
     let lengths = [memories.flash.bytes().len(), memories.sram.bytes().len()];
@@ -126,4 +127,51 @@ fn the_bench_peripherals_answer_the_path() {
     );
     assert_eq!(word(UP).read(&mut |t| soc.read(t, || AT)), Ok(3));
     assert_ne!(soc, chip());
+}
+
+/// The five bench blocks' bases (bench-board.md).
+const BLOCKS: [u32; 5] = [
+    BENCH + 0x1000,
+    BENCH + 0x2000,
+    BENCH + 0x3000,
+    BENCH + 0x4000,
+    BENCH + 0xD000,
+];
+
+/// The U585's 46 peripheral windows refuse a read at their base and a write at their last word, as bus faults that
+/// don't count; each of the five blocks answers a write and a read at its base, and the blocks share one count, which
+/// `BenchCounter.UP` reads (route.md, "The bench machine").
+#[test]
+fn each_dummy_window_refuses_and_the_blocks_answer_with_one_count() {
+    let mut soc = chip();
+    let dummies: Vec<(u32, u32)> = BenchMachine::TARGETS
+        .iter()
+        .filter(|t| t.peek.is_none() && !BLOCKS.contains(&t.base))
+        .map(|t| (t.base, t.size))
+        .collect();
+    assert_eq!(dummies.len(), 46);
+    for (base, size) in dummies {
+        let bus = |addr, access| Fault {
+            kind: FaultKind::Bus,
+            addr,
+            access,
+        };
+        let last = base + size - 4;
+        assert_eq!(
+            word(base).read(&mut |t| soc.read(t, || AT)),
+            Err(bus(base, AccessKind::Read))
+        );
+        assert_eq!(
+            word(last).write(1, &mut |t, v| soc.write(t, v, || AT)),
+            Err(bus(last, AccessKind::Write))
+        );
+    }
+    for base in BLOCKS {
+        assert_eq!(
+            word(base).write(0, &mut |t, v| soc.write(t, v, || AT)),
+            Ok(())
+        );
+        assert_eq!(word(base).read(&mut |t| soc.read(t, || AT)), Ok(0));
+    }
+    assert_eq!(word(UP).read(&mut |t| soc.read(t, || AT)), Ok(10));
 }

@@ -1024,8 +1024,8 @@ mod tests {
         const TARGETS: &'static [Target<Flash>] = CHIP;
     }
 
-    /// Invariants `description-sorted` and `even-ends` of the test chip: one window, its base and size multiples of 4, and
-    /// the flash of each code of an even length.
+    /// Sorted and apart, checked at compile time; `even-ends` of the test chip: one window, its base and size
+    /// multiples of 4, and the flash of each code of an even length.
     #[test]
     fn the_test_chip_s_window_and_flashes_have_even_ends() {
         assert_eq!(CHIP.len(), 1);

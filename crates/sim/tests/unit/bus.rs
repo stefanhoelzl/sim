@@ -296,7 +296,7 @@ fn access(offset: u32, width: Width) -> Access {
     Access::new(offset, width, AT)
 }
 
-/// Invariants `description-sorted` and `even-ends` of the test chips, the pair and the whole address space.
+/// Sorted and apart, checked at compile time; `even-ends` of the test chips, the pair and the whole address space.
 #[test]
 fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
     let sorted = PAIR.windows(2).all(|w| w[0].base + w[0].size <= w[1].base);

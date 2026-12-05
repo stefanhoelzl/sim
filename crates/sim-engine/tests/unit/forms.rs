@@ -186,7 +186,7 @@ const CODE_IN_RAM: &[Target<Ram>] = &[Target {
     write: Ram::write,
 }];
 
-/// Invariants `description-sorted` and `even-ends` of the test chips.
+/// Sorted and apart, checked at compile time; `even-ends` of the test chips.
 #[test]
 fn the_chips_descriptions_are_sorted_and_their_ends_are_even() {
     let sorted = CHIP.windows(2).all(|w| w[0].base + w[0].size <= w[1].base);
@@ -448,6 +448,39 @@ mod transfers {
         stlh = crate::forms::STLH,
         lda = crate::forms::LDA,
         stl = crate::forms::STL,
+    ]);
+}
+
+/// The store `form` into the chip's flash at the first instruction of its own program, translated so marked: the
+/// flash answers and keeps its bytes, so the store ends with no fault, the code is unchanged, and the translator
+/// flushes nothing (route.md, "Coverage": the covered store of the helper).
+fn check_store_over_code_in_flash(form: Form) {
+    let mut translator = Translator::new().unwrap();
+    let program = bytes(&program(form), CHIP_CODE);
+    let chip = Chip {
+        code: Flash::new(program.clone()),
+        seen: Vec::new(),
+        faults_at: None,
+    };
+    let mut core = core(Bus::<Chip>::new(chip), CODE, VALUE, CODE);
+    // A run with no time takes the core's key, so that a flush of the next run is a change of code.
+    assert_eq!(run(&mut translator, &mut core, 0), RunEnd::BudgetSpent);
+    let flushes = stats(&translator).flushes;
+    assert_eq!(run(&mut translator, &mut core, 200), RunEnd::BudgetSpent);
+    assert_eq!(stats(&translator).flushes, flushes, "{form:?}");
+    assert_eq!(core.bus().state().code.bytes(), &program[..], "{form:?}");
+    assert_eq!(core.bus().state().seen, [], "{form:?}");
+}
+
+mod store_over_code_in_flash {
+    use super::{STL, STLH, STR, STRB, STRH, check_store_over_code_in_flash};
+
+    sim_test_support::test_each!(check_store_over_code_in_flash; [
+        strb = STRB,
+        strh = STRH,
+        str = STR,
+        stlh = STLH,
+        stl = STL,
     ]);
 }
 

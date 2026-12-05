@@ -2,10 +2,10 @@
 //!
 //! Every target answers [`MemoryMapped`], and what can be executed [`ExecutableMemory`] too, with an [`Access`] and
 //! its answers; the [`Bus`] of a [`Chip`] type leads each naturally aligned [`Transfer`] by its address to a target of
-//! the chip's description, each of the first eight by an arm the compiler builds it into, and gives the content at an
+//! the chip's description, by a comparison tree over its windows that the compiler builds, and gives the content at an
 //! address by its target's `peek`. A route miss or a target's refusal is a bus fault. The core that issues the transfers
 //! keeps the alignment, the split into transfers ([`Transfers`](crate::Transfers)), and the tracking of translated code
-//! (specs/planned/memory-access/bus.md, concept.md, chip-type.md).
+//! (specs/planned/memory-access/bus.md, concept.md, chip-type.md, route.md).
 //!
 //! ```
 //! use sim::memory::{Bus, BusFault, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Transfer, Width};
@@ -57,9 +57,12 @@
 //! ```
 
 use core::fmt::Debug;
+use core::marker::PhantomData;
 use core::ops::{Range, RangeInclusive};
 
 use crate::time::Instant;
+
+mod tree;
 
 /// The width of an access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -428,10 +431,11 @@ impl ExecutableMemory for Flash {
 /// A chip as a type: its state struct, which holds the models, and its description, the targets that lead accesses to
 /// them.
 ///
-/// The description is constant data, sorted by base, the windows apart, each window's base and size a multiple of 4
-/// (models.md and helper.md, "Invariants not enforced by types"). The compiler builds each target's functions into the
-/// chip's bus ([`Bus`]). `State` is a type of its own, so that a marker type describes a `Ram`, a `Flash`, or any
-/// other state without a wrapper. A temporary crate interface, until the public API for building machines.
+/// The description is constant data. It has at most 512 targets; a chip of more doesn't compile. It is sorted by base
+/// and its windows lie apart; a description that isn't doesn't compile. Each window's base and size are a multiple of 4
+/// (invariant `even-ends`, helper.md, "Invariants not enforced by types"). The compiler builds each target's functions
+/// into the chip's bus ([`Bus`]). `State` is a type of its own, so that a marker type describes a `Ram`, a `Flash`, or
+/// any other state without a wrapper. A temporary crate interface, until the public API for building machines.
 pub trait Chip: 'static {
     /// The state struct, which holds the models.
     type State: Clone + Debug + PartialEq + 'static;
@@ -466,7 +470,7 @@ impl<S> Copy for Target<S> {}
 /// A target's content at an offset, of a width, in the chip's state `S`: its [`ExecutableMemory::peek`].
 pub type Peek<S> = fn(&S, u32, Width) -> Result<u32, BusFault>;
 
-/// The window of a target, as the route searches it.
+/// The window of a target, as its check sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Window {
     base: u32,
@@ -474,6 +478,14 @@ struct Window {
 }
 
 impl Window {
+    /// The window of `target`.
+    const fn of<S>(target: &Target<S>) -> Self {
+        Self {
+            base: target.base,
+            size: target.size,
+        }
+    }
+
     /// The offset of the access of `width` at `addr` if the window holds every byte of it.
     ///
     /// One compare decides both ends. The end is compared with the bytes of the window an address reaches, its size
@@ -490,7 +502,8 @@ impl Window {
 /// The bytes of the window of `size` bytes at `base` in each 16 MB it touches, in ascending order.
 ///
 /// Each part runs from its first byte to its last, inclusive, its 16 MB the first byte's top 8 bits; an empty window
-/// has none. A window that reaches past 2^32 ends at its last address (the clamp of bounds.md). It cuts a window for the bus's route and for the core's marks of translated code alike.
+/// has none. A window that reaches past 2^32 ends at its last address (the clamp of bounds.md). It cuts a window for
+/// the core's marks of translated code.
 ///
 /// ```
 /// use sim::memory::parts;
@@ -504,78 +517,6 @@ pub fn parts(base: u32, size: u32) -> impl Iterator<Item = RangeInclusive<u32>> 
     let last = base.saturating_add(size.saturating_sub(1));
     let regions = (base >> 24..=last >> 24).take(if size == 0 { 0 } else { 256 });
     regions.map(move |region| (region << 24).max(base)..=(region << 24 | 0x00FF_FFFF).min(last))
-}
-
-/// The windows that have a byte in 16 MB of the address space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Region {
-    /// One, of this index.
-    One(usize),
-    /// None.
-    None,
-    /// Several, or one whose index a [`Slot`] doesn't hold: the bisection decides.
-    Several,
-}
-
-/// A [`Region`] in a byte: the index of one window, 0 to 253, or one of the two other cases.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Slot(u8);
-
-impl Slot {
-    const NONE: Self = Self(254);
-    const SEVERAL: Self = Self(255);
-
-    /// One window, of `index`: [`Slot::SEVERAL`] past what a slot holds, never another index.
-    fn one(index: usize) -> Self {
-        match u8::try_from(index) {
-            Ok(index) if index < Self::NONE.0 => Self(index),
-            _ => Self::SEVERAL,
-        }
-    }
-
-    /// The slots of `windows`, one per 16 MB of the address space.
-    fn table(windows: &[Window]) -> [Self; 256] {
-        let mut slots = [Self::NONE; 256];
-        for (index, window) in windows.iter().enumerate() {
-            for part in parts(window.base, window.size) {
-                let region = (part.start() >> 24) as usize;
-                slots[region] = match slots[region].region() {
-                    Region::None => Self::one(index),
-                    Region::One(_) | Region::Several => Self::SEVERAL,
-                };
-            }
-        }
-        slots
-    }
-
-    /// The region.
-    fn region(self) -> Region {
-        match self {
-            Self::NONE => Region::None,
-            Self::SEVERAL => Region::Several,
-            Self(index) => Region::One(usize::from(index)),
-        }
-    }
-
-    /// Whether the slot names the one window of `index`, an index of an arm.
-    const fn is(self, index: u8) -> bool {
-        self.0 == index
-    }
-}
-
-/// The targets the chip's access reaches by an arm of their own, each built in; the targets past them by their function
-/// pointer.
-const ARMS: usize = 8;
-
-/// The target `I` of the chip `C`, as a constant: `None` past its description, so that the arm of `I` is no code.
-struct At<C, const I: usize>(core::marker::PhantomData<C>);
-
-impl<C: Chip, const I: usize> At<C, I> {
-    const TARGET: Option<Target<C::State>> = if I < C::TARGETS.len() {
-        Some(C::TARGETS[I])
-    } else {
-        None
-    };
 }
 
 /// One naturally aligned transfer, its address a multiple of its width: what one access of a target takes, and what the
@@ -640,61 +581,137 @@ pub(crate) const fn mask(width: Width) -> u32 {
     u32::MAX >> (32 - 8 * width.bytes())
 }
 
-/// The route of a chip without its type: a table of the windows, by a slot per 16 MB of the address space where one
-/// window alone has bytes there. [`Bus::new`] builds it from the chip's description.
-#[derive(Debug)]
-struct Routes {
-    windows: Vec<Window>,
-    /// Of `windows`, per 16 MB.
-    slots: [Slot; 256],
+/// Every non-empty window of the chip `C`, sorted by base: the list of its bus's tree.
+struct All<C>(PhantomData<C>);
+
+impl<C: Chip> tree::List for All<C> {
+    /// The bases of the non-empty windows in description order and their indices, computed by the compiler from the
+    /// description, which it checks: at most [`tree::MOST`] targets, sorted by base, the windows apart.
+    const KEYS: tree::Keys = {
+        let targets = C::TARGETS;
+        // compile-time: the description has at most 512 targets, empty windows included, so that the keys hold them.
+        assert!(
+            targets.len() <= tree::MOST,
+            "a chip's description has at most 512 targets"
+        );
+        let mut keys = tree::Keys {
+            bases: [0; tree::MOST],
+            indices: [0; tree::MOST],
+            len: 0,
+        };
+        let mut end = 0;
+        let mut index = 0;
+        while index < targets.len() {
+            let Target { base, size, .. } = targets[index];
+            // compile-time: the description is sorted by base and its windows lie apart, so that the last window whose
+            // base is at or below an address is the one window that can hold it.
+            assert!(
+                end <= base as u64,
+                "a chip's description is sorted by base and its windows lie apart"
+            );
+            end = base as u64 + size as u64;
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "below tree::MOST, asserted above, so it fits 16 bits"
+            )]
+            let packed = index as u16;
+            // An empty window's key is written over by the next window's.
+            (keys.bases[keys.len], keys.indices[keys.len]) = (base, packed);
+            keys.len += (size > 0) as usize;
+            index += 1;
+        }
+        keys
+    };
 }
 
-impl Routes {
-    /// The routes of `windows`.
-    fn new(windows: Vec<Window>) -> Self {
-        Self {
-            slots: Slot::table(&windows),
-            windows,
-        }
+/// The target of the leaf `N` of the tree of the chip `C`, a constant: an index past the description doesn't compile.
+struct Leaf<C, N>(PhantomData<(C, N)>);
+
+impl<C: Chip, N: tree::Span> Leaf<C, N> {
+    const TARGET: Target<C::State> =
+        C::TARGETS[<N::Of as tree::List>::KEYS.indices[N::LO] as usize];
+}
+
+/// A read of `transfer` at the instant `at` of the state `state`, at a leaf of the tree: its target's.
+struct ReadLeaf<'a, C: Chip, A> {
+    state: &'a mut C::State,
+    transfer: Transfer,
+    at: A,
+}
+
+impl<C: Chip, A: Fn() -> Instant> tree::Visit for ReadLeaf<'_, C, A> {
+    type Out = Result<u32, BusFault>;
+
+    #[inline]
+    fn leaf<N: tree::Span>(self) -> Self::Out {
+        read_at(self.state, &Leaf::<C, N>::TARGET, self.transfer, &self.at)
     }
 
-    /// The index of the target whose window holds the whole access, and the access's offset in it. A window that holds
-    /// the access holds its first byte, so the slot of `addr` names it, or leaves it to the bisection.
-    fn route(&self, addr: u32, width: Width) -> Option<(usize, u32)> {
-        let index = self.index(self.slot(addr), addr)?;
-        self.windows[index]
-            .offset(addr, width)
-            .map(|offset| (index, offset))
-    }
-
-    /// The slot of the 16 MB that holds `addr`.
-    fn slot(&self, addr: u32) -> Slot {
-        self.slots[(addr >> 24) as usize]
-    }
-
-    /// The index of the window that the slot `slot` of `addr` names, or that the bisection finds; none for no window.
-    fn index(&self, slot: Slot, addr: u32) -> Option<usize> {
-        match slot.region() {
-            Region::One(index) => Some(index),
-            Region::None => None,
-            Region::Several => self.bisect(addr),
-        }
-    }
-
-    /// The index of the last window that starts at `addr` or below.
-    #[cold]
-    fn bisect(&self, addr: u32) -> Option<usize> {
-        self.windows
-            .partition_point(|w| w.base <= addr)
-            .checked_sub(1)
+    fn none(self) -> Self::Out {
+        Err(BusFault(()))
     }
 }
 
-/// Target `index` of the chip `C`.
-fn target<C: Chip>(index: usize) -> &'static Target<C::State> {
-    // invariant-not-enforced: route-index (the route's index names a target of the chip's description: `Bus::new`
-    // builds the routes from it)
-    &C::TARGETS[index]
+/// A write of the masked `bits` of `transfer` at the instant `at` to the state `state`, as [`ReadLeaf`]'s.
+struct WriteLeaf<'a, C: Chip, A> {
+    state: &'a mut C::State,
+    transfer: Transfer,
+    bits: u32,
+    at: A,
+}
+
+impl<C: Chip, A: Fn() -> Instant> tree::Visit for WriteLeaf<'_, C, A> {
+    type Out = Result<(), BusFault>;
+
+    #[inline]
+    fn leaf<N: tree::Span>(self) -> Self::Out {
+        let target = &Leaf::<C, N>::TARGET;
+        write_at(self.state, target, (self.transfer, self.bits), &self.at)
+    }
+
+    fn none(self) -> Self::Out {
+        Err(BusFault(()))
+    }
+}
+
+/// The content of `width` at `addr` in the state `state`, at a leaf of the tree: its target's peek.
+struct PeekLeaf<'a, C: Chip> {
+    state: &'a C::State,
+    addr: u32,
+    width: Width,
+}
+
+impl<C: Chip> tree::Visit for PeekLeaf<'_, C> {
+    type Out = Result<u32, BusFault>;
+
+    fn leaf<N: tree::Span>(self) -> Self::Out {
+        let target = &Leaf::<C, N>::TARGET;
+        peek_at(
+            target.peek,
+            Window::of(target),
+            self.state,
+            (self.addr, self.width),
+        )
+    }
+
+    fn none(self) -> Self::Out {
+        Err(BusFault(()))
+    }
+}
+
+/// The content of `width` at `addr` of the state `state` by `peek`, the peek of the target of `window`: a bus fault
+/// where the target has none or its window doesn't hold the access. Generic over the state alone, so that one chip's
+/// tests take both arms.
+fn peek_at<S>(
+    peek: Option<Peek<S>>,
+    window: Window,
+    state: &S,
+    (addr, width): (u32, Width),
+) -> Result<u32, BusFault> {
+    match (peek, window.offset(addr, width)) {
+        (Some(peek), Some(offset)) => peek(state, offset, width),
+        _ => Err(BusFault(())),
+    }
 }
 
 /// The read of `transfer` at `at` from `target` of the state `state`: the window's check, the access, and the value
@@ -706,11 +723,7 @@ fn read_at<S>(
     transfer: Transfer,
     at: &impl Fn() -> Instant,
 ) -> Result<u32, BusFault> {
-    let window = Window {
-        base: target.base,
-        size: target.size,
-    };
-    let offset = window
+    let offset = Window::of(target)
         .offset(transfer.addr, transfer.width)
         .ok_or(BusFault(()))?;
     let access = Access::new(offset, transfer.width, at());
@@ -726,11 +739,7 @@ fn write_at<S>(
     (transfer, bits): (Transfer, u32),
     at: &impl Fn() -> Instant,
 ) -> Result<(), BusFault> {
-    let window = Window {
-        base: target.base,
-        size: target.size,
-    };
-    let offset = window
+    let offset = Window::of(target)
         .offset(transfer.addr, transfer.width)
         .ok_or(BusFault(()))?;
     let access = Access::new(offset, transfer.width, at());
@@ -740,11 +749,10 @@ fn write_at<S>(
 /// The bus of a chip of the type `C`: it leads each transfer by its address to a target of `C`'s description, and holds
 /// the chip's state struct, which holds the models of its targets.
 ///
-/// The route searches a table of the windows of `C`'s description, and calls the target's functions, which the
-/// compiler knows. A route miss or a target's refusal is a bus fault. It holds nothing of the core that issues the
+/// The route is a comparison tree over the windows of `C`'s description, built by the compiler; it holds no table. A
+/// transfer no window holds, or its target's refusal, is a bus fault. It holds nothing of the core that issues the
 /// transfers. A temporary crate interface, until the public API for building machines.
 pub struct Bus<C: Chip> {
-    routes: Routes,
     state: C::State,
 }
 
@@ -752,17 +760,7 @@ impl<C: Chip> Bus<C> {
     /// The bus of the chip with the state `state`.
     #[must_use]
     pub fn new(state: C::State) -> Self {
-        let windows = C::TARGETS
-            .iter()
-            .map(|t| Window {
-                base: t.base,
-                size: t.size,
-            })
-            .collect();
-        Self {
-            routes: Routes::new(windows),
-            state,
-        }
+        Self { state }
     }
 
     /// The state struct.
@@ -779,68 +777,25 @@ impl<C: Chip> Bus<C> {
     /// The little-endian value of `transfer`, zero-extended, read at the instant `at`; what its target answers above
     /// its width is dropped.
     ///
-    /// The slot of the transfer's 16 MB names its target: one of the first eight by an arm of its own, whose window and
-    /// functions are constants the compiler builds in; another, in a chip of more than eight targets, by its function
-    /// pointer; none or several, out of this path.
+    /// The tree of `C`'s windows leads the transfer to its target, whose window and functions are constants the
+    /// compiler builds in.
     ///
     /// # Errors
     /// A [`BusFault`] where no window holds the transfer or its target answers one.
     #[inline]
     pub fn read(&mut self, transfer: Transfer, at: impl Fn() -> Instant) -> Result<u32, BusFault> {
-        let slot = self.routes.slot(transfer.addr);
-        let state = &mut self.state;
-        if let Some(target) = At::<C, 0>::TARGET
-            && slot.is(0)
-        {
-            return read_at(state, &target, transfer, &at);
-        }
-        if let Some(target) = At::<C, 1>::TARGET
-            && slot.is(1)
-        {
-            return read_at(state, &target, transfer, &at);
-        }
-        if let Some(target) = At::<C, 2>::TARGET
-            && slot.is(2)
-        {
-            return read_at(state, &target, transfer, &at);
-        }
-        if let Some(target) = At::<C, 3>::TARGET
-            && slot.is(3)
-        {
-            return read_at(state, &target, transfer, &at);
-        }
-        if let Some(target) = At::<C, 4>::TARGET
-            && slot.is(4)
-        {
-            return read_at(state, &target, transfer, &at);
-        }
-        if let Some(target) = At::<C, 5>::TARGET
-            && slot.is(5)
-        {
-            return read_at(state, &target, transfer, &at);
-        }
-        if let Some(target) = At::<C, 6>::TARGET
-            && slot.is(6)
-        {
-            return read_at(state, &target, transfer, &at);
-        }
-        if let Some(target) = At::<C, 7>::TARGET
-            && slot.is(7)
-        {
-            return read_at(state, &target, transfer, &at);
-        }
-        if At::<C, ARMS>::TARGET.is_some()
-            && let Region::One(index) = slot.region()
-        {
-            return read_at(state, target::<C>(index), transfer, &at);
-        }
-        self.read_rare(slot, transfer, at())
+        let leaf = ReadLeaf::<C, _> {
+            state: &mut self.state,
+            transfer,
+            at,
+        };
+        tree::find::<All<C>, _>(transfer.addr, leaf)
     }
 
     /// Writes the low bytes of `value`, of `transfer`'s width, little-endian, at the instant `at`; its target sees
     /// nothing above them.
     ///
-    /// The slot of the transfer's 16 MB names its target as for [`Bus::read`].
+    /// The tree leads the transfer as for [`Bus::read`].
     ///
     /// # Errors
     /// As [`Bus::read`]'s.
@@ -851,94 +806,27 @@ impl<C: Chip> Bus<C> {
         value: u32,
         at: impl Fn() -> Instant,
     ) -> Result<(), BusFault> {
-        let slot = self.routes.slot(transfer.addr);
-        let bits = value & mask(transfer.width);
-        let state = &mut self.state;
-        if let Some(target) = At::<C, 0>::TARGET
-            && slot.is(0)
-        {
-            return write_at(state, &target, (transfer, bits), &at);
-        }
-        if let Some(target) = At::<C, 1>::TARGET
-            && slot.is(1)
-        {
-            return write_at(state, &target, (transfer, bits), &at);
-        }
-        if let Some(target) = At::<C, 2>::TARGET
-            && slot.is(2)
-        {
-            return write_at(state, &target, (transfer, bits), &at);
-        }
-        if let Some(target) = At::<C, 3>::TARGET
-            && slot.is(3)
-        {
-            return write_at(state, &target, (transfer, bits), &at);
-        }
-        if let Some(target) = At::<C, 4>::TARGET
-            && slot.is(4)
-        {
-            return write_at(state, &target, (transfer, bits), &at);
-        }
-        if let Some(target) = At::<C, 5>::TARGET
-            && slot.is(5)
-        {
-            return write_at(state, &target, (transfer, bits), &at);
-        }
-        if let Some(target) = At::<C, 6>::TARGET
-            && slot.is(6)
-        {
-            return write_at(state, &target, (transfer, bits), &at);
-        }
-        if let Some(target) = At::<C, 7>::TARGET
-            && slot.is(7)
-        {
-            return write_at(state, &target, (transfer, bits), &at);
-        }
-        if At::<C, ARMS>::TARGET.is_some()
-            && let Region::One(index) = slot.region()
-        {
-            return write_at(state, target::<C>(index), (transfer, bits), &at);
-        }
-        self.write_rare(slot, transfer, bits, at())
-    }
-
-    /// The read of `transfer` at `at` whose slot `slot` names no arm's target: no window, or several in its 16 MB, which
-    /// the bisection decides.
-    #[cold]
-    #[inline(never)]
-    fn read_rare(&mut self, slot: Slot, transfer: Transfer, at: Instant) -> Result<u32, BusFault> {
-        let index = self.routes.index(slot, transfer.addr).ok_or(BusFault(()))?;
-        read_at(&mut self.state, target::<C>(index), transfer, &|| at)
-    }
-
-    /// The write of the masked `bits` of `transfer` at `at` whose slot `slot` names no arm's target, as
-    /// [`Bus::read_rare`]'s.
-    #[cold]
-    #[inline(never)]
-    fn write_rare(
-        &mut self,
-        slot: Slot,
-        transfer: Transfer,
-        bits: u32,
-        at: Instant,
-    ) -> Result<(), BusFault> {
-        let index = self.routes.index(slot, transfer.addr).ok_or(BusFault(()))?;
-        write_at(
-            &mut self.state,
-            target::<C>(index),
-            (transfer, bits),
-            &|| at,
-        )
+        let leaf = WriteLeaf::<C, _> {
+            state: &mut self.state,
+            transfer,
+            bits: value & mask(transfer.width),
+            at,
+        };
+        tree::find::<All<C>, _>(transfer.addr, leaf)
     }
 }
 
-/// The content at an address: the route of the address, then its target's `peek`; an offset on the bus is an address.
-/// No window that holds the access, a target without `peek`, and a `peek` that answers one are a [`BusFault`].
+/// The content at an address: the tree's window of the address, then its target's `peek`; an offset on the bus is an
+/// address. No window that holds the access, a target without `peek`, and a `peek` that answers one are a
+/// [`BusFault`].
 impl<C: Chip> ExecutableMemory for Bus<C> {
     fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
-        let (index, offset) = self.routes.route(offset, width).ok_or(BusFault(()))?;
-        let peek = target::<C>(index).peek.ok_or(BusFault(()))?;
-        peek(&self.state, offset, width)
+        let leaf = PeekLeaf::<C> {
+            state: &self.state,
+            addr: offset,
+            width,
+        };
+        tree::find::<All<C>, _>(offset, leaf)
     }
 }
 
@@ -956,53 +844,9 @@ impl<C: Chip> PartialEq for Bus<C> {
     }
 }
 
-/// The routes and the state.
+/// The state.
 impl<C: Chip> Debug for Bus<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Bus")
-            .field("routes", &self.routes)
-            .field("state", &self.state)
-            .finish()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A slot holds the indices 0 to 253; 254 and any above, which a byte doesn't hold, are several windows, never
-    /// another index.
-    #[test]
-    fn a_slot_holds_the_indices_below_254() {
-        for index in 0..=253 {
-            assert_eq!(Slot::one(index).region(), Region::One(index));
-        }
-        for index in [254, 255, 256, 257, 510, 512, usize::MAX] {
-            assert_eq!(Slot::one(index).region(), Region::Several, "{index}");
-        }
-        assert_eq!(Slot::NONE.region(), Region::None);
-        assert_eq!(Slot::SEVERAL.region(), Region::Several);
-    }
-
-    /// The slots of two windows in one 16 MB, one over the next two, an empty one, and one that ends at 2^32.
-    #[test]
-    fn the_table_names_the_one_window_of_each_16_mb() {
-        let window = |base, size| Window { base, size };
-        let slots = Slot::table(&[
-            window(0x10, 0x10),
-            window(0x20, 0x10),
-            window(0x01FF_FFFE, 0x100_0004),
-            window(0x2000_0010, 0),
-            window(0xFFFF_FFFE, 2),
-        ]);
-        for (k, slot) in slots.into_iter().enumerate() {
-            let expected = match k {
-                0 => Region::Several,
-                1..=3 => Region::One(2),
-                0xFF => Region::One(4),
-                _ => Region::None,
-            };
-            assert_eq!(slot.region(), expected, "{k}");
-        }
+        f.debug_struct("Bus").field("state", &self.state).finish()
     }
 }

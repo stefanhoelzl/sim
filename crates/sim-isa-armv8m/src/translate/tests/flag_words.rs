@@ -285,7 +285,7 @@ impl Chip for Samples {
     const TARGETS: &'static [Target<Memories>] = SAMPLES_CHIP;
 }
 
-/// Invariants `description-sorted` and `window-is-bytes` of the samples' chip.
+/// Sorted and apart, checked at compile time; `window-is-bytes` of the samples' chip.
 #[test]
 fn the_samples_chip_is_sorted_and_its_windows_are_its_models_bytes() {
     let sorted = SAMPLES_CHIP

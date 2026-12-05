@@ -264,7 +264,8 @@ At 3386e0c41; "tests" lists other authors' files, which the author drafts uncomm
   being run, of the helpers' `I` and `C`, with the core's provenance. Same sites, same reason, same tests (two chips
   interleaved under memcheck, the compile test).
 - **`route-index`**, **`description-sorted`**, and **`even-ends`** stay with the bus; `even-ends` also keeps one
-  transfer's halfwords in one word of the core's bits.
+  transfer's halfwords in one word of the core's bits. Feature 13 retires `route-index` and `description-sorted`
+  ([route.md](route.md#invariants-not-enforced-by-types)).
 
 ## Tests that decide "done"
 - **Oracle tests:** as listed; no data, count, or assertion changes.
@@ -329,6 +330,9 @@ Unmeasured: the key compared without a `dyn` call (saves), `Core`'s layout, and 
 prototype's; a step that misses goes to the lead. `embench-statemate`'s 9.7 is likely layout ([Risks](#risks)).
 
 ## The frameless helper
+Done by feature 13 ([route.md](route.md#how-it-works)): the tail calls to `read_unaligned` and `write_cold`, and the
+route a comparison tree with no rare path in the bus. The rest of this section is the plan it started from.
+
 The next feature (`A-frameless-helper`, [ideas](../../backlog/ideas.md)) takes the helper's frame away: today the
 `Alignment` that `I::align` returns by memory keeps 0x50 bytes and five pushes. It reshapes the rare paths and measures
 them (the lead, 2026-12-05); this feature only adds no engine-only method of the bus, so that every rare path of the

@@ -69,7 +69,7 @@ impl Chip for Three {
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
 
-/// Invariants `description-sorted` and `even-ends` of the test chip.
+/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     let sorted = DESCRIPTION

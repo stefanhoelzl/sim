@@ -109,7 +109,9 @@ description needs no wrapper, and no impl on a foreign type.
 ### Invariants not enforced by types
 - **`route-index`** stays: the index names a target of `C::TARGETS`, from which `Routes` is built; with no list of its
   own in `Soc`, only `Slot` can carry a wrong one. **`description-sorted`** and **`even-ends`** stay with their tests;
-  a `const` check becomes possible and isn't built (it needs the human's approval).
+  a `const` check becomes possible and isn't built (it needs the human's approval). Reshaped by feature 13: the
+  arms, the slots, and `Routes` gave way to a comparison tree, `route-index` and `description-sorted` with them
+  ([route.md](route.md)).
 - **`space-is-the-chip`**, new (reshaped by feature 12 as `space-is-the-core`,
   [bus.md](bus.md#invariants-not-enforced-by-types)): `Context.space` points to a `Soc<C>` of the helpers' `C`. No type
   carries it: the pointer crosses generated code. Exit: memory unsafety. Sites: the helpers' SAFETY comments, and a

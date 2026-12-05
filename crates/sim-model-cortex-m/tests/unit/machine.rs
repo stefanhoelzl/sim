@@ -18,7 +18,7 @@ fn cpu_only() -> CpuOnly {
     }
 }
 
-/// Invariants `description-sorted` and `even-ends` of the CPU-only machine.
+/// Sorted and apart, checked at compile time; `even-ends` of the CPU-only machine.
 #[test]
 fn the_cpu_only_description_is_sorted_and_its_ends_are_even() {
     let windows: Vec<(u32, u32)> = CPU_ONLY.iter().map(|t| (t.base, t.size)).collect();

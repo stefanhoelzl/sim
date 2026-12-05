@@ -35,10 +35,11 @@ pub(crate) fn align(addr: u32, width: Width, align: Align) -> Alignment {
     }
 }
 
-/// The transfers and the fault after them of [`align`] of an unaligned access, or its refusal, out of the engine's path
-/// of an aligned one: no [`Alignment`], so that the compiler keeps the aligned path's transfer a constant.
-#[cold]
-#[inline(never)]
+/// The transfers and the fault after them of [`align`] of an unaligned access, or its refusal: no [`Alignment`], so that
+/// the compiler keeps the aligned path's transfer a constant. Inlined, so that an engine's path that answers only the
+/// aligned case drops it as dead code; out of line, its call stays there, since its loop may not return, and keeps a
+/// frame (specs/planned/memory-access/route.md, "How it works").
+#[inline]
 fn unaligned(
     addr: u32,
     width: Width,

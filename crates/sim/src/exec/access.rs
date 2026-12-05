@@ -155,7 +155,9 @@ impl Transfers {
         kind: FaultKind,
         stop: fn(u32) -> bool,
     ) -> Result<(Self, Option<FaultKind>), FaultKind> {
-        for (len, transfer) in self.transfers().enumerate() {
+        // By count over the array's values, not by a pointer into it: in an engine's helper that drops this split as
+        // dead code, a pointer to it would count as escaping and keep LLVM from making the tail call (route.md).
+        for (len, transfer) in (0..self.len).zip(self.list) {
             if stop(transfer.addr()) {
                 return self.stopped(len, kind);
             }

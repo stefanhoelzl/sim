@@ -1,5 +1,5 @@
-//! The bench peripherals as one target over their window: the five blocks at bench-board.md's offsets from the fixed
-//! base, and their clock, the count of the accesses to them. The rules are bench-board.md's "The behavior the models
+//! The bench peripherals: the five blocks at bench-board.md's offsets from the fixed base, each a target of the bench
+//! machine, and their clock, the count of the accesses to them. The rules are bench-board.md's "The behavior the models
 //! share"; each lives at the register function that keeps it.
 
 mod counter;
@@ -16,19 +16,19 @@ use fifo::BenchFifo;
 use flag::BenchFlag;
 use port::BenchPort;
 
-/// The window's base, feature 6a's fixed base, which `bench/firmware/membench/bench_regs.h` names too.
+/// The blocks' base, feature 6a's fixed base, which `bench/firmware/membench/bench_regs.h` names too.
 pub(crate) const BENCH_PERIPHERALS: u32 = 0x4040_0000;
-/// The window's size: up to the second `BenchPort`'s block's end.
-pub(crate) const SIZE: u32 = 0xE000;
 
 /// The blocks' offsets from the base, each 4 KB.
-const FLAG: u32 = 0x1000;
-const COUNTER: u32 = 0x2000;
-const FIFO: u32 = 0x3000;
-const PORT: u32 = 0x4000;
-const PORT2: u32 = 0xD000;
+pub(crate) const FLAG: u32 = 0x1000;
+pub(crate) const COUNTER: u32 = 0x2000;
+pub(crate) const FIFO: u32 = 0x3000;
+pub(crate) const PORT: u32 = 0x4000;
+pub(crate) const PORT2: u32 = 0xD000;
+/// The bytes of a block.
+pub(crate) const BLOCK: u32 = 0x1000;
 /// The bits of an offset in its block.
-const IN_BLOCK: u32 = 0xFFF;
+const IN_BLOCK: u32 = BLOCK - 1;
 
 /// The bench peripherals' clock: the accesses to them since reset, in `PCLK` cycles. An access happens at the count of
 /// the accesses before it.
@@ -79,9 +79,9 @@ pub(crate) struct BenchPeripherals {
     port2: BenchPort,
 }
 
-/// The peripheral an offset's block names.
+/// The peripheral of a block.
 #[derive(Clone, Copy, Debug)]
-enum Block {
+pub(crate) enum Block {
     Flag,
     Counter,
     Fifo,
@@ -102,21 +102,25 @@ impl BenchPeripherals {
         }
     }
 
-    /// The block of a word access and the register's offset in it; a narrower access and a gap between the blocks
-    /// are a bus fault.
-    fn decode(access: Access) -> Result<(Block, u32), BusFault> {
-        if access.width() != Width::W32 {
-            return Err(BusFault::new());
+    /// The block of an access at `offset` from the base; a gap between the blocks is a bus fault.
+    fn decode(offset: u32) -> Result<Block, BusFault> {
+        match offset & !IN_BLOCK {
+            FLAG => Ok(Block::Flag),
+            COUNTER => Ok(Block::Counter),
+            FIFO => Ok(Block::Fifo),
+            PORT => Ok(Block::Port),
+            PORT2 => Ok(Block::Port2),
+            _ => Err(BusFault::new()),
         }
-        let block = match access.offset() & !IN_BLOCK {
-            FLAG => Block::Flag,
-            COUNTER => Block::Counter,
-            FIFO => Block::Fifo,
-            PORT => Block::Port,
-            PORT2 => Block::Port2,
-            _ => return Err(BusFault::new()),
-        };
-        Ok((block, access.offset() & IN_BLOCK))
+    }
+
+    /// The register's offset in its block of a word access; a narrower access is a bus fault.
+    fn register(access: Access) -> Result<u32, BusFault> {
+        if access.width() == Width::W32 {
+            Ok(access.offset() & IN_BLOCK)
+        } else {
+            Err(BusFault::new())
+        }
     }
 
     /// The count of this access, the count then one higher.
@@ -125,17 +129,15 @@ impl BenchPeripherals {
         self.count = t.after(1);
         t
     }
-}
 
-impl Default for BenchPeripherals {
-    fn default() -> Self {
-        Self::at(AccessCount::default())
-    }
-}
-
-impl MemoryMapped for BenchPeripherals {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
-        let (block, register) = Self::decode(access)?;
+    /// The read of `access` in the block `block`, at its offset in the block: the bench machine's target of the
+    /// block.
+    pub(crate) fn read_block(
+        &mut self,
+        block: Block,
+        access: Access,
+    ) -> Result<ReadResponse, BusFault> {
+        let register = Self::register(access)?;
         let t = self.tick();
         let value = match block {
             Block::Flag => self.flag.read(register, t),
@@ -147,8 +149,14 @@ impl MemoryMapped for BenchPeripherals {
         Ok(ReadResponse::new(value))
     }
 
-    fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
-        let (block, register) = Self::decode(access)?;
+    /// The write of `access` in the block `block`, as [`BenchPeripherals::read_block`]'s.
+    pub(crate) fn write_block(
+        &mut self,
+        block: Block,
+        access: Access,
+        value: u32,
+    ) -> Result<WriteResponse, BusFault> {
+        let register = Self::register(access)?;
         let t = self.tick();
         match block {
             Block::Flag => self.flag.write(register, value, t),
@@ -158,5 +166,22 @@ impl MemoryMapped for BenchPeripherals {
             Block::Port2 => self.port2.write(register, value),
         }
         Ok(WriteResponse::new())
+    }
+}
+
+impl Default for BenchPeripherals {
+    fn default() -> Self {
+        Self::at(AccessCount::default())
+    }
+}
+
+/// The five blocks as one window from the base: the block an offset names, then its block's access.
+impl MemoryMapped for BenchPeripherals {
+    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
+        self.read_block(Self::decode(access.offset())?, access)
+    }
+
+    fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
+        self.write_block(Self::decode(access.offset())?, access, value)
     }
 }

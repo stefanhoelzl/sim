@@ -250,7 +250,7 @@ impl Chip for Windows {
     const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
-/// Invariants `description-sorted` and `window-is-bytes` of the chip of the oracles' memory.
+/// Sorted and apart, checked at compile time; `window-is-bytes` of the chip of the oracles' memory.
 #[test]
 fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
     let sorted = CHIP

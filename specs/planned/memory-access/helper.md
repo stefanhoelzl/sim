@@ -150,7 +150,9 @@ None. The peripheral API of feature 3 stays word for word; what changes is crate
   lengths stay even, so that an aligned piece's halfwords lie in one word of `Marks`' bits, which count halfwords from
   the window's base; a second site, `Marks::covers`' doc; its test, sim tests/unit/code.rs.
 - **`cold-paths-bounded`** (translate/memory.rs:278-285) keeps its site with a bound of 1 an instruction.
-- **`description-sorted`** and **`route-index`** (models.md) stay. **`window-is-bytes`** goes as a product invariant
+- **`description-sorted`** and **`route-index`** (models.md) stay; both gone with feature 13: a `const` assertion in
+  the bus's tree checks the order, and each leaf takes its target as a constant
+  ([route.md](route.md#invariants-not-enforced-by-types)). **`window-is-bytes`** goes as a product invariant
   ([What each item becomes](#what-each-item-becomes)); the two oracle files keep their assertions of it
   (isa/main.rs:922-938, props/main.rs:441-456) as a fact of those harnesses' descriptions, unedited, since an oracle
   file changes only its description lines. The other tests that assert it (models.rs:245-253, sim-engine

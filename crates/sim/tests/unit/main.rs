@@ -19,4 +19,5 @@ mod models;
 mod route;
 mod time;
 mod transfers;
+mod tree;
 mod wide;

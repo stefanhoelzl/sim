@@ -196,8 +196,8 @@ const EDGES: &[Target<Edges>] = &[
     window(0xFFFF_FFF8),
 ];
 
-/// Invariants `description-sorted` and `even-ends` of the test chips: the edges' windows and their flash, and the two
-/// halves of the address space.
+/// Sorted and apart, checked at compile time; `even-ends` of the test chips: the edges' windows and their flash, and
+/// the two halves of the address space.
 #[test]
 fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
     for chip in [

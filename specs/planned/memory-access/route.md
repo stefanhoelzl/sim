@@ -1,7 +1,8 @@
 # Feature 13: the bus's route and the frameless helper
 
-Status: agreed by the human (2026-12-05, [Decisions](#decisions)); its design read's findings are in
-([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It reshapes feature 12's bus
+Status: built, on memory-access; agreed by the human (2026-12-05, [Decisions](#decisions)); its design read's
+findings are in ([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It reshapes feature
+12's bus
 ([bus.md](bus.md)) and takes the backlog's `A-frameless-helper` ([ideas](../../backlog/ideas.md)). The code it cites is
 c2b35af76's, which is
 memory-access's code at ca13adc23, the base of the numbers. Evidence, none of it merged:
@@ -365,6 +366,31 @@ For the lead: bus.md's [The frameless helper](bus.md#the-frameless-helper) and t
 done by this feature; the draft `frameless-helper.md` is superseded and stays on its branch. chip-type.md's and
 bounds.md's arms and slots are records of built features: a line "reshaped by feature 13". bench-board.md's "In the
 memory-access milestone" says five targets. memory.rs's and native.rs's docs change with the code.
+
+## Changes by the author
+The author's departures, for the diff read, each measured with `./x bench` and the listing check:
+- **`#[inline]`, not `#[inline(always)]`**, on the tree's functions, the visitors' leaves, `read_at`, and `write_at`:
+  against `#[inline(always)]` on all of them, the CPU-only machine's windows are equal, the bench machine's sum over
+  the 55 is 7.0 M lower (`membench-registers-poll-short` 3.4 M), and the seven maps' worst regret is 4.28 % (the
+  nRF53 shape) against 4.41 % (the full U585), the prototype's 4.40 %. The helpers shrink: 5.0 KB on the full U585, in
+  place of 17.1 KB. No `#[expect(clippy::inline_always)]` remains.
+- **`Transfers::until` counts over its array's values**, `(0..len).zip(list)`, in place of a pointer into it. With the
+  pointer, the split that `I::align` computes and the helper drops as dead code still held a pointer to its stack
+  copy when LLVM's tail-call pass ran, which took it as escaping: `read_unaligned`'s call on forms 2 and 6 stayed a
+  call, with a push on the aligned path. The prototype's build missed the pointer by the passes' order alone.
+- **The compile tests build**: trybuild checks a compile-fail case unless the binary has a case that passes, and the
+  limit's and the order's errors come at monomorphization, which `cargo check` doesn't reach. A case that passes, a
+  chip of 512 targets whose bus writes and reads, makes trybuild build every case.
+- **The step-2 tests came first**, in one commit with the bench machine's new test, before step 1.
+
+Measured at the feature's tip, host instructions per access against c2b35af76 (CPU-only) and step 1's baseline:
+
+| CoreMark | `statemate` | `arrays-dot` | `poll-short` | `membench-code` | frame, CPU-only | frame, bench |
+|---:|---:|---:|---:|---:|---|---|
+| -19.73 | -13.05 | -24.56 | -129.90 | -12.69 | 0 / 1 1 1 1 1 | 0 0 0 3 3 / 1 1 1 1 1 |
+
+Over the 55 windows 3 876.0 M against step 1's 5 914.0 M (-34.5 %), `generated` equal on all 55, every window below
+step 1's; the guest cycles and checksums unchanged.
 
 ## Decisions
 The human's, 2026-12-05, recorded as taken:

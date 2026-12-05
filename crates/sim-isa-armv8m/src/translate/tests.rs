@@ -140,8 +140,8 @@ impl Chip for CodeOnly {
 /// (stops.rs `programs`, stops/native.rs, and the flag tests), or 48 times (stops/allocations.rs).
 const LENGTHS: [u32; 8] = [2, 6, 8, 10, 12, 14, 96, 192];
 
-/// Invariants `description-sorted` and `even-ends` of the code-only chip: one window, its base and size multiples of
-/// 4, the flash of each sample's length even and no longer than the window.
+/// Sorted and apart, checked at compile time; `even-ends` of the code-only chip: one window, its base and size
+/// multiples of 4, the flash of each sample's length even and no longer than the window.
 #[test]
 fn the_code_only_chip_is_one_window_of_even_ends() {
     assert_eq!(CODE_ONLY.len(), 1);
@@ -157,7 +157,7 @@ fn the_code_only_chip_is_one_window_of_even_ends() {
 // The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_route_of_the_code_only_chip = CODE_ONLY);
 
-/// Invariants `description-sorted` and `even-ends` of the test chip.
+/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);

@@ -9,8 +9,8 @@
 //!   peek, Bus::write, peek: changed? ──► fresh key, no mark
 //! ```
 //!
-//! The marks are a second view of the chip's description beside the bus's route: its executable windows cut at each
-//! 16 MB line by [`parts`]. Per 16 MB with an executable part, one area of bits, a bit per halfword, spans from the
+//! The marks are a view of the chip's description of their own, beside the bus's tree: its executable windows cut at
+//! each 16 MB line by [`parts`]. Per 16 MB with an executable part, one area of bits, a bit per halfword, spans from the
 //! lowest first byte of those parts to the highest last byte; per 16 MB, a flag says whether a halfword there is
 //! marked, and an index names its area.
 

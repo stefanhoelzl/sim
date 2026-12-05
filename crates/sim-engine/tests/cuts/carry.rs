@@ -316,7 +316,7 @@ fn windows(soc: &Bus<Memories>) -> Vec<(u32, &[u8])> {
     vec![(RAM, memories.ram.bytes())]
 }
 
-/// Invariants `description-sorted` and `window-is-bytes` of the chip.
+/// Sorted and apart, checked at compile time; `window-is-bytes` of the chip.
 #[test]
 fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
     let sorted = CHIP

@@ -175,13 +175,15 @@ Temporary, as the concept says: the public API for building machines comes later
 - **`description-sorted`**: a description's windows are sorted by base and don't overlap, or the bisection misses a
   target. Why no type: the descriptions are slices of constant data, and a `const` check needs the human's approval.
   Exit: the public API for building machines. Tests: one per description, the CPU-only machine's, the vectors', and
-  each test SoC's.
+  each test SoC's. Gone with feature 13: a `const` assertion in the bus's tree makes such a description a compile
+  error ([route.md](route.md#invariants-not-enforced-by-types)).
 - **`window-is-bytes`**: a `Ram`'s or a `Flash`'s window equals its bytes, or an access past them faults in the model
   after a split piece was written. Why no type: the bytes' length is chosen at run time. Exit: as above. Tests: the
   same tests per description.
 - **`route-index`**: the route's index names a target of the same `Soc`'s description; `Soc::new` builds the table
   and the boxed description from one slice, and its index into the description is the site. Exit: as above. Tests:
-  the route's tests reach every target of the test SoC.
+  the route's tests reach every target of the test SoC. Gone with feature 13: each leaf of the bus's tree takes its
+  target as a constant, so no run-time index remains ([route.md](route.md#invariants-not-enforced-by-types)).
 - **`cpu-only-clock`**: `cpu_only`'s 160 MHz has a whole period, 6 250 ps, so its `Clock::new` can't fail; the
   machine's tests build it.
 

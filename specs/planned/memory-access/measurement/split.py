@@ -10,7 +10,7 @@ CARGO_PROFILE_RELEASE_DEBUG=line-tables-only) under bench.py's callgrind command
 Generated code: each call site from its first flag store to its `jc`, and the code test after a store instruction and
 the stage, matched by mnemonic and operand. Rust: every instruction under the call tree of the helpers' instances,
 `read` and `write`, mapped through its inline chain (addr2line -i) to the innermost frame inside a part's range; the
-target's code is the RAM's and the flash's built into the arms, and every function called through a target's
+target's code is the RAM's and the flash's built into the tree's leaves, and every function called through a target's
 function pointer or of the peripheral API, and what it calls. An instruction no range holds is unattributed; a run with
 more than 5 % of its access cost so ends with an error, since the ranges are stale."""
 import argparse, collections, json, pathlib, re, subprocess, sys
@@ -24,8 +24,10 @@ FLAG_FIELDS = ("n", "z", "c", "v", "itstate")
 FLASH = 0x0800_0000  # the CPU-only machine's flash base, which today's cold path checks second
 # The Rust parts at the tip's lines: (part, file, first line, last line). Within one frame the narrowest range wins.
 RANGES = [
-    ("call", "crates/sim-engine/src/native.rs", 557, 580),  # read, the helper of a load
-    ("call", "crates/sim-engine/src/native.rs", 588, 617),  # write, the helper of a store
+    ("call", "crates/sim-engine/src/native.rs", 560, 580),  # read, the helper of a load
+    ("call", "crates/sim-engine/src/native.rs", 617, 646),  # write, the helper of a store
+    ("call", "crates/sim-engine/src/native.rs", 589, 606),  # read_unaligned, the load's cold path
+    ("call", "crates/sim-engine/src/native.rs", 656, 685),  # write_cold, transfers: the store's cold path
     ("call", "crates/sim-engine/src/native.rs", 527, 549),  # entered
     ("call", "crates/sim-engine/src/native.rs", 452, 497),  # split_read, split_write, ended: the split's cold path
     ("call", "crates/sim-engine/src/native.rs", 441, 446),  # faulted, cold
@@ -33,31 +35,31 @@ RANGES = [
     ("instant", "crates/sim-engine/src/native.rs", 401, 413),
     ("alignment", "crates/sim-isa-armv8m/src/translate/mod.rs", 637, 639),  # Armv8m::align
     ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 28, 36),  # align
-    ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 42, 51),  # its cold arms
-    ("alignment", "crates/sim/src/exec/access.rs", 123, 243),  # Transfers: split, until, read, write
-    ("alignment", "crates/sim/src/memory.rs", 597, 637),  # Transfer::new, widest, next
-    ("lookup", "crates/sim/src/memory.rs", 789, 846),  # Bus::read, its arms
-    ("lookup", "crates/sim/src/memory.rs", 848, 906),  # Bus::write, its arms
-    ("lookup", "crates/sim/src/memory.rs", 909, 934),  # read_rare, write_rare
-    ("lookup", "crates/sim/src/memory.rs", 703, 721),  # read_at
-    ("lookup", "crates/sim/src/memory.rs", 723, 738),  # write_at
-    ("lookup", "crates/sim/src/memory.rs", 663, 691),  # Routes::route, slot, index, bisect
-    ("lookup", "crates/sim/src/memory.rs", 694, 698),  # target, the pointer past the arms
-    ("lookup", "crates/sim/src/memory.rs", 482, 488),  # Window::offset
-    ("lookup", "crates/sim/src/memory.rs", 552, 580),  # Slot::region, is; At
-    ("target", "crates/sim/src/memory.rs", 276, 426),  # RAM's and flash's reads and writes, built into the arms
+    ("alignment", "crates/sim-isa-armv8m/src/memory_map.rs", 43, 52),  # unaligned, inlined
+    ("alignment", "crates/sim/src/exec/access.rs", 123, 244),  # Transfers: split, until, read, write
+    ("alignment", "crates/sim/src/memory.rs", 538, 577),  # Transfer::new, widest, next
+    ("lookup", "crates/sim/src/memory.rs", 786, 816),  # Bus::read, Bus::write
+    ("lookup", "crates/sim/src/memory/tree.rs", 83, 125),  # the tree: Node, leaf, none, split, find
+    ("lookup", "crates/sim/src/memory.rs", 628, 700),  # Leaf, ReadLeaf, WriteLeaf, PeekLeaf
+    ("lookup", "crates/sim/src/memory.rs", 720, 731),  # read_at
+    ("lookup", "crates/sim/src/memory.rs", 736, 747),  # write_at
+    ("lookup", "crates/sim/src/memory.rs", 482, 499),  # Window::of, offset
+    ("target", "crates/sim/src/memory.rs", 279, 429),  # RAM's and flash's reads and writes, built into the leaves
     ("code", "crates/sim-engine/src/code.rs", 51, 54),  # Area::bit
     ("code", "crates/sim-engine/src/code.rs", 108, 129),  # Code::area, covers, the bits' test
     ("code", "crates/sim-engine/src/code.rs", 151, 159),  # Code::changed
     ("code", "crates/sim-engine/src/code.rs", 181, 215),  # the core's write, write_marked
-    ("code", "crates/sim/src/memory.rs", 937, 944),  # the bus's peek, which write_marked calls
+    ("code", "crates/sim/src/memory.rs", 705, 715),  # peek_at, which the bus's peek in write_marked reaches
+    ("code", "crates/sim/src/memory.rs", 822, 831),  # the bus's peek, which write_marked calls
 ]
 # The calls of a target's function that aren't built in: read_at's and write_at's.
-POINTER_CALL = ("crates/sim/src/memory.rs", (717, 737))
+POINTER_CALL = ("crates/sim/src/memory.rs", (730, 746))
 HELPERS = ("sim_engine::native::read::<", "sim_engine::native::write::<")  # an instance per form of an access
 # A model's function of the peripheral API, which a call LTO left without a line reaches: a target's.
 MODEL = " as sim::memory::MemoryMapped>::"
 SPLIT = (
+    "sim_engine::native::read_unaligned::<",
+    "sim_engine::native::write_cold::<",
     "sim_engine::native::split_read::<",
     "sim_engine::native::split_write::<",
     "sim_isa_armv8m::memory_map::unaligned",

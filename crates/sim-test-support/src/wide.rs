@@ -3,7 +3,7 @@
 //!
 //! Each target is a RAM that records what it sees (specs/planned/memory-access/chip-type.md, "Coverage"). Targets 0 to
 //! 7 are alone in their 16 MB each; target 8 crosses a boundary of 16 MB, alone in the first and beside target 9 in the
-//! second, so that the route bisects there; no window holds the addresses from `0x1000_0000` on, nor the gaps beside
+//! second, so that two windows share that 16 MB; no window holds the addresses from `0x1000_0000` on, nor the gaps beside
 //! the windows. Each window's base and size are multiples of 4, and the windows are sorted and apart.
 //!
 //! The crate takes no dependency on `sim`: [`wide_chip!`](crate::wide_chip) defines the chip against the caller's.

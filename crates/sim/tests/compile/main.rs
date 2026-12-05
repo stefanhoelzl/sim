@@ -5,10 +5,14 @@
 /// A point plus a point and an instant plus a cycle count don't compile. A description (`desc_*`): a missing
 /// struct field, a 31-bit pattern, parameters that differ from the fields, a field whose first part has no type or
 /// whose later part has one, a parameter of another type than its field's, a field type that isn't a `Field` of the
-/// ISA, and an `Imm<N>` of another width than its field's don't compile. The encoder's forms that
-/// change the host flags (`enc_*`) don't compile outside a scope that may change them.
+/// ISA, and an `Imm<N>` of another width than its field's don't compile. The encoder's forms that change the host
+/// flags (`enc_*`) don't compile outside a scope that may change them. A chip's description (`chip_*`) of more than
+/// 512 targets, or whose windows are out of order or overlap, doesn't compile once a bus reads it; one of 512 builds.
+/// The case that passes makes trybuild build every case, not only check it, so that the errors that come at
+/// monomorphization show.
 #[test]
 fn compile_rules() {
     let t = trybuild::TestCases::new();
+    t.pass("tests/compile/pass/*.rs");
     t.compile_fail("tests/compile/fail/*.rs");
 }

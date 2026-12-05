@@ -552,30 +552,56 @@ unsafe fn entered<'a, I: Translate, C: Chip>(
 /// alignment, `I::align`, and the bus of the chip type `C`, at the access's instant, which the access word `word` and
 /// the budget `budget` of the code's register give; the value read, or the fault bit.
 ///
+/// Its path is an aligned load's: any other leaves it by a tail call of [`read_unaligned`] with its own arguments, so
+/// that no call returns into it there and it keeps no frame (route.md, "How it works").
+///
 /// # Safety
 /// As [`entered`]'s.
 unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
-    context: *mut Context,
+    entry: *mut Context,
+    address: u32,
+    word: u64,
+    other: u32,
+    budget: i64,
+) -> u64 {
+    let form = Form::<FORM>::FORM;
+    let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
+        // invariant-not-enforced: rare-from-scratch (route.md): up to here the load made no transfer and changed
+        // nothing, so `read_unaligned` redoes it from the same arguments and makes it once.
+        // SAFETY: the caller's contract, which is `read_unaligned`'s.
+        return unsafe { read_unaligned::<I, C, FORM>(entry, address, word, other, budget) };
+    };
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    match space.bus.read(transfer, || instant(context, budget, word)) {
+        Ok(value) => u64::from(value),
+        Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
+    }
+}
+
+/// The load of [`read`] that the core's alignment doesn't answer with one transfer, split or refused, from the start:
+/// out of the aligned path, with the helper's arguments, so that [`read`] reaches it by a tail call.
+///
+/// # Safety
+/// As [`entered`]'s.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
+    entry: *mut Context,
     address: u32,
     word: u64,
     _: u32,
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(context) };
+    let (context, space) = unsafe { entered::<I, C>(entry) };
     let form = Form::<FORM>::FORM;
-    let at = || instant(context, budget, word);
-    let transfer = match &I::align(address, form.width(), form.align()) {
-        Alignment::Aligned(transfer) => *transfer,
-        Alignment::Split { transfers, then } => {
-            let at = at();
-            return split_read::<C>(context, space.bus, transfers, (*then, address), at);
+    match transfers(I::align(address, form.width(), form.align())) {
+        Ok((transfers, then)) => {
+            let at = instant(context, budget, word);
+            split_read::<C>(context, space.bus, &transfers, (then, address), at)
         }
-        Alignment::Refused(kind) => return faulted::<FORM>(context, *kind, address),
-    };
-    match space.bus.read(transfer, at) {
-        Ok(value) => u64::from(value),
-        Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
+        Err(kind) => faulted::<FORM>(context, kind, address),
     }
 }
 
@@ -583,36 +609,78 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
 /// write: `value` written, 0 or the fault bit. Where the store changed translated code, the context's `changed` is
 /// set.
 ///
+/// Its path is an aligned store's over no marked halfword: any other leaves it by a tail call of [`write_cold`] with its
+/// own arguments, as [`read`]'s.
+///
 /// # Safety
 /// As [`entered`]'s.
 unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
-    context: *mut Context,
+    entry: *mut Context,
+    address: u32,
+    word: u64,
+    value: u32,
+    budget: i64,
+) -> u64 {
+    let form = Form::<FORM>::FORM;
+    let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
+        // invariant-not-enforced: rare-from-scratch (route.md): up to here the store made no transfer and changed
+        // nothing, so `write_cold` redoes it from the same arguments and makes it once.
+        // SAFETY: the caller's contract, which is `write_cold`'s.
+        return unsafe { write_cold::<I, C, FORM>(entry, address, word, value, budget) };
+    };
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    if space.code.covers(transfer) {
+        // invariant-not-enforced: rare-from-scratch (route.md): up to here the store only read the marks, so
+        // `write_cold` redoes it from the same arguments and makes it once.
+        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
+        // takes them anew from `entry`.
+        // SAFETY: the caller's contract, which is `write_cold`'s.
+        return unsafe { write_cold::<I, C, FORM>(entry, address, word, value, budget) };
+    }
+    let at = || edge((context.end, context.clock), budget, word);
+    match space.bus.write(transfer, value, at) {
+        Ok(()) => 0,
+        Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
+    }
+}
+
+/// The store of [`write`] off its path, split, refused, or over a marked halfword, from the start, through the core's
+/// write: out of the aligned path, with the helper's arguments, so that [`write`] reaches it by a tail call. A store
+/// over a marked halfword is the core's write of its one transfer.
+///
+/// # Safety
+/// As [`entered`]'s.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn write_cold<I: Translate, C: Chip, const FORM: usize>(
+    entry: *mut Context,
     address: u32,
     word: u64,
     value: u32,
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(context) };
+    let (context, space) = unsafe { entered::<I, C>(entry) };
     let form = Form::<FORM>::FORM;
-    let transfer = match &I::align(address, form.width(), form.align()) {
-        Alignment::Aligned(transfer) => *transfer,
-        Alignment::Split { transfers, then } => {
+    match transfers(I::align(address, form.width(), form.align())) {
+        Ok((transfers, then)) => {
             let at = instant(context, budget, word);
-            return split_write::<C>(context, space, transfers, (*then, address, value), at);
+            split_write::<C>(context, space, &transfers, (then, address, value), at)
         }
-        Alignment::Refused(kind) => return faulted::<FORM>(context, *kind, address),
-    };
-    let at = || edge((context.end, context.clock), budget, word);
-    let written = code::write(
-        (space.code, space.bus),
-        (transfer, value),
-        at,
-        &mut context.changed,
-    );
-    match written {
-        Ok(()) => 0,
-        Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
+        Err(kind) => faulted::<FORM>(context, kind, address),
+    }
+}
+
+/// The core's alignment `alignment` as transfers and the fault after them, or its refusal: an aligned access is one
+/// transfer. Not generic, so that its three cases are one function's, whatever chip and form reach them.
+fn transfers(alignment: Alignment) -> Result<(Transfers, Option<FaultKind>), FaultKind> {
+    match alignment {
+        Alignment::Aligned(transfer) => {
+            Ok((Transfers::split(transfer.addr(), transfer.width()), None))
+        }
+        Alignment::Split { transfers, then } => Ok((transfers, then)),
+        Alignment::Refused(kind) => Err(kind),
     }
 }
 
