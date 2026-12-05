@@ -53,8 +53,8 @@ depth-first pass.
 
 ## Tests that decide "done"
 - The tree is complete: on every encoding, every pair a standing word shows under today's enumeration (mapped to the
-  chosen classes: a register's value to its group, equal registers to "the same as") is in the tree; a release run outside
-  the gate, before the enumeration goes, its log to the diff read. The rows show every pair the tree shows.
+  chosen classes: a register's value to its group, equal registers to "the same as") is in the tree; a release run
+  outside the gate, before the enumeration goes, its log to the diff read. The rows show every pair the tree shows.
 - Every generator test under 100 ms of CPU under coverage.
 - Detection, which reverses feature 8's last decision (no comparison with the old set) for a change that drops
   levels: the state comparison; the old pairs, mapped as above, counted on the new set; the hand-made mutants (266;
