@@ -76,3 +76,7 @@ depth-first pass.
 - `cli::tests_a::gen_gives_the_same_bytes…::b` takes 311 ms of coverage CPU against 155 ms at the base (B's 6272
   combinations, generated four times); accepted here, its cut is feature 11's (one plan per encoding) with feature 6's
   scratch-folder fix. The other two slow tests are at or below the base.
+- Register-number pairs (the diff read's finding 2; the human chose one bounded attempt): an orthogonal array within
+  each combination of register classes met 60 015 of a bound of 67 568 pairs against greedy's 59 889 (88.8 % against
+  88.6 %; MLA, SMLALBB, LDRD unchanged), at a regeneration of 54 encodings and 39 ms more on a parallel test; not kept,
+  greedy stays as best effort (the lead, as the human's "if it doesn't clearly help").
