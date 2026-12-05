@@ -26,7 +26,8 @@ covering design, the replacement search, and the row searches (triples.rs:181-20
    **Every register number once per field:** the concrete register of a group's class varies over the rows, so that
    each allowed number appears in each register field at least once (a field's bits, and the translator's handling of
    each register); this adds no rows. A number field (the reserved hints' `h`, the human) is one class whose value
-   rotates the same way, so every allowed number appears.
+   rotates the same way, so every allowed number appears; where a number field has more numbers than rows (Reserved
+   hint T2: 250), it gets one row per number (the lead, from the human's "every number appears").
 3. **Rows: the hybrid.** The large columns (the most levels, 8 or more, held by at least two) take their levels from
    `design`'s orthogonal array by row. Each array row takes, from the tree's combinations, one that holds its pinned
    levels and covers the most missing pairs, then the small and masked columns greedily (one candidate; `masks`,
