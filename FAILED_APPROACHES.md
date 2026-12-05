@@ -232,6 +232,11 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   missed a signed-halfword bug that 30 000 cases found; the 44-image oracle missed a flag-sink bug that only the
   30 000-case fuzzers found. Run backend fuzzers at 30 000 cases for a lowering change. Source:
   spikes/backend.md:86-90, :304; spikes/flags.md:228-237.
+- [tests] **The ISA vector rows as one depth-first pass over a tree of levels, or as a greedy walk alone** made too
+  many rows or cost more than today: a depth-first pass gave MLA T1 1441 rows against 349 (siblings share their
+  prefix, so a leaf adds one or two pairs); the greedy walk with one candidate gave 491, with eight cost more than
+  today on five of eleven encodings. Large columns from an orthogonal array, the rest greedy, gave 324. Source:
+  fast-tests feature 12b's spike, worktree-agent-a1e9f4e1a5ed2230a bf2c1b4e4. (fast-tests)
 
 ## Coverage (llvm-cov)
 - [coverage] **llvm-cov counts the best single instantiation per function and per test binary, not their union.**
