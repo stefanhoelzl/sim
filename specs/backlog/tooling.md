@@ -10,6 +10,3 @@ the items it touches.
 ## Topic: build
 - `A-container-cut-down`: the container image keeps its Rust and cargo tools only for the corpus build and `./x hw` (its tag is the corpus key, human 2026-11-24); when the last Rust user leaves it, cut the image down to what remains (milestone-process-tooling.md feature 3)
 - `A-cargo-incremental`: decide whether `./x cargo` sets `CARGO_INCREMENTAL=0`: the native dev build's target was 20 GB against the spike's 14 GB, most likely from the incremental data; measure it, about 6 GB per worktree (specs/planned/process-tooling/measurements.md "What stayed open")
-
-## Topic: vectors
-- `A-vectors-qemu-batch`: run QEMU once for many vector cases, from one ELF with a harness that loads each case's state and memory, runs its instruction at its pc, saves the result, and catches exceptions; spike it if `gen` is still too slow after vectors-and-speed feature 17 (QEMU's debugger round trips are about two thirds of `gen`'s CPU time; the human, 2026-12-02)
