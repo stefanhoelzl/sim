@@ -41,7 +41,9 @@ functions; `not_dual` stays (rulings use it). Docs: rules.rs:1-11, `Rule::unpred
 Only how a rule is built or called, never an asserted value: rules/tests.rs:144 and :706; dual.rs:91; rulings.rs:428;
 table.rs:844, :850 (`the_helpers_build_their_rules`), :920 (`a_rule_takes_each_of_its_parts`); generate/tests_rows.rs:44
 and :46, where "d == 12 is UNPREDICTABLE" is added to d's function and the test's expectations stay; and, for
-`.relative`'s move (the human, 2026-12-05), plan/tests.rs:1462 and :1485 and rules/tests.rs:737-752.
+`.relative`'s move (the human, 2026-12-05), plan/tests.rs:1462 and :1485 and rules/tests.rs:737-752; and, so that no
+whole-word condition is left anywhere (the human), every other test rule built with `.u`: generate/ruled.rs:33 and
+:221, generate/tests_rows.rs:158, :161, :254 and :395, plan/tests.rs:1022, :1043 and :1051.
 
 ## Public API
 None: `sim_vectors::rules` is crate-internal; `sim_vectors::design` (lib.rs:29) is untouched.
