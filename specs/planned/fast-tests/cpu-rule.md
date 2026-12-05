@@ -31,8 +31,8 @@ say so, and `./x gate` passes.
 ## The spike, first (Linux only, the human)
 The watchdog in sim-test-support, linked into sim-vectors' and sim-isa-armv8m's test binaries: libtest's thread names
 under `cargo test` and nextest, and with `--test-threads=1`; the CPU read against a test of known cost (a busy loop of
-200 and 400 ms); the overhead on a full test run; a deliberate 350 ms test failing with its name; under coverage. It
-stops and reports.
+200 and 400 ms); the overhead on a full test run; a deliberate 350 ms test failing with its full name (Linux keeps
+only 15 bytes of a thread's name in `comm`: how the watchdog names the test); under coverage. It stops and reports.
 
 ## Public API
 None: test support and the gate.
