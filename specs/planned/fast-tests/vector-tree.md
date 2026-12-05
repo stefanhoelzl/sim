@@ -71,3 +71,8 @@ depth-first pass.
   combination of their value columns, the hand-made mutants and cargo-mutants of the multiply and DSP translator code
   on both: a mutant only all combinations catch is reported to the human; nothing changes the default by itself.
 - `./x vectors check`; `./x gate`.
+
+## Decisions while building (the lead, 2026-12-05)
+- `cli::tests_a::gen_gives_the_same_bytes…::b` takes 311 ms of coverage CPU against 155 ms at the base (B's 6272
+  combinations, generated four times); accepted here, its cut is feature 11's (one plan per encoding) with feature 6's
+  scratch-folder fix. The other two slow tests are at or below the base.
