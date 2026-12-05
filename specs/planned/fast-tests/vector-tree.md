@@ -28,6 +28,9 @@ covering design, the replacement search, and the row searches (triples.rs:181-20
    each register); this adds no rows. A number field (the reserved hints' `h`, the human) is one class whose value
    rotates the same way, so every allowed number appears; where a number field has more numbers than rows (Reserved
    hint T2: 250), it gets one row per number (the lead, from the human's "every number appears").
+   **Pairs of register numbers** (the human, after the detection run lost P04, MLA with Ra 5 and Rm 11): the concrete
+   registers rotate so that every pair of allowed numbers of two register fields meets, where the rows suffice and no
+   row is added; where they don't, best effort, and the loss is accepted.
 3. **Rows: the hybrid.** The large columns (the most levels, 8 or more, held by at least two) take their levels from
    `design`'s orthogonal array by row. Each array row takes, from the tree's combinations, one that holds its pinned
    levels and covers the most missing pairs, then the small and masked columns greedily (one candidate; `masks`,
