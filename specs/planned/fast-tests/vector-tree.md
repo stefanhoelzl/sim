@@ -11,15 +11,20 @@ covering design, the replacement search, and the row searches (triples.rs:181-20
 `again`) then search words again.
 
 ## The change
-1. **Levels**, grouped outside 12a's field functions from their verdicts per value, so no rule changes: a register's
-   groups (low, high, SP, LR, pc) and "the same as an earlier field"; lists and immediates keep their pattern levels,
-   with relation levels beside them from the functions' chosen values (holds the base, msb at its bound). The register
-   comes from the row (as feature 8's markers), different for two fields of a group. `classify_fields` maps a word to these levels.
-2. **The tree, once.** One pass over the field levels, every value of a level tried where its verdict differs by value
-   (STM T1's base), builds every valid combination: the field functions, then the decode tables (`found`, SEE lines
-   such as ADD (immediate) T3 with Rn 13) and `foreign`. `in_it` and `writes_pc` are not filters here: they apply per
-   position of an IT row (cases.rs:89-97). The pass gives the pairs a valid word can show, the SP and pc columns, and
-   `left`, with today's reasons (plan.rs:312-322): a pair no combination shows.
+1. **The rules choose (the human).** A field function, given the earlier fields' values, marks the values to test as
+   chosen (12a's verdicts), through shared helpers: a register field one value per group (low, high, SP, LR, pc, where
+   allowed) and "the same as" each earlier register field; a list or an immediate its pattern values and its
+   condition's edges (STM T1: for this base, the base alone and a list without it). A chosen value names its class (the
+   group, the relation, the pattern), and pairs count over classes. There are no levels apart from the rules, and no
+   retry: a function sees the exact earlier values. `classify_fields` maps a word to the classes.
+2. **The tree, once.** One pass over each field's chosen values, given the values before it, builds every valid
+   combination; the decode tables (`found`, SEE lines such as ADD (immediate) T3 with Rn 13) and `foreign` check each
+   leaf. `in_it` and `writes_pc` are not filters here: they apply per position of an IT row (cases.rs:89-97). The pass
+   gives the pairs a valid word can show, the SP and pc columns, and `left` (plan.rs:312-322): a pair of chosen
+   classes no combination shows.
+   **Every register number once per field:** the concrete register of a group's class varies over the rows, so that
+   each allowed number appears in each register field at least once (a field's bits, and the translator's handling of
+   each register); this adds no rows.
 3. **Rows: the hybrid.** The large columns (the most levels, 8 or more, held by at least two) take their levels from
    `design`'s orthogonal array by row. Each array row takes, from the tree's combinations, one that holds its pinned
    levels and covers the most missing pairs, then the small and masked columns greedily (one candidate; `masks`,
@@ -48,10 +53,14 @@ depth-first pass.
 
 ## Tests that decide "done"
 - The tree is complete: on every encoding, every pair a standing word shows under today's enumeration (mapped to the
-  new levels: a register's value to its group, equal registers to "the same as") is in the tree; a release run outside
+  chosen classes: a register's value to its group, equal registers to "the same as") is in the tree; a release run outside
   the gate, before the enumeration goes, its log to the diff read. The rows show every pair the tree shows.
 - Every generator test under 100 ms of CPU under coverage.
 - Detection, which reverses feature 8's last decision (no comparison with the old set) for a change that drops
   levels: the state comparison; the old pairs, mapped as above, counted on the new set; the hand-made mutants (266;
   baseline 246 at 73b5a14a2) and the same tenth of cargo-mutants on both sets: the new set loses none the old catches.
+- Every allowed register number appears in each register field of each encoding.
+- All combinations measured (the human, 2026-12-05): MLA, SMLALBB, and a few DSP encodings generated with every
+  combination of their value columns, the hand-made mutants and cargo-mutants of the multiply and DSP translator code
+  on both: a mutant only all combinations catch is reported to the human; nothing changes the default by itself.
 - `./x vectors check`; `./x gate`.
