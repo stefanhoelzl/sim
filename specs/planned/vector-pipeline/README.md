@@ -65,7 +65,7 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
-| 1 | Spikes: how the harness stops after exactly one instruction, (a) traps at every possible next pc that the inputs list, against (b) a QEMU TCG plugin with the DebugMonitor step on hardware; the common layout's addresses (QEMU's mps2-tz map, the STM32U585's SRAM); how QEMU returns the results (semihosting or one memory dump) | the spike reports | not started |
+| 1 | [Spikes](spikes.md): how the harness stops after exactly one instruction, (a) traps at every possible next pc that the inputs list, against (b) a QEMU TCG plugin with the DebugMonitor step on hardware; the common layout's addresses (QEMU's mps2-tz map, the STM32U585's SRAM); how QEMU returns the results (semihosting or one memory dump) | the spike reports | not started |
 | 2 | The three steps and their files: `inputs`, `record`, `expect`, the common layout, the memory pattern, the mask probe in each oracle, the ISA tests' reader; `check`, the `again` rows, shrinking, the alternatives, and `hw-capture-queue/` gone; every vector regenerated | Unicorn and QEMU, still one case at a time | not started |
 | 3 | The guest harness on QEMU: one QEMU process per class; the gdbstub oracle gone | `results/qemu/` byte-identical to feature 2's | not started |
 | 4 | Unicorn on the harness: the hook does what a handler would | `results/unicorn/` byte-identical to feature 2's | not started |
