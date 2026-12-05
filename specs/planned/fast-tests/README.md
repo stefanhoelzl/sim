@@ -36,7 +36,7 @@ Done when:
 | 3 | [Systematic cuts instead of property tests](systematic-cuts.md): the `sim` ones deleted, the `sim-engine` ones as cases of `sim-vectors`' covering design, `./x fuzz` outside the gate | done |
 | 4 | [The tests of `sim-engine` and `sim-isa-armv8m` under 100 ms of CPU](fast-engine-tests.md): ISA vectors per instruction and encoding, sweeps per combination, cheaper setup | done |
 | 5 | [The tests of `sim-vectors` under 100 ms of CPU](fast-vector-tests.md): the covering design faster (feature 2's rule tests too), fixture tables | built; its generator, CLI, and parallel tests with feature 8 |
-| 6 | [The CPU limit per unit test](cpu-rule.md): 300 ms of CPU and 30 s of wall time per test, target 100 ms, by a watchdog thread in each test binary; the runner decided after a Linux spike; the props class goes (the human, 2026-12-05) | in planning, spike first |
+| 6 | [The CPU limit per unit test](cpu-rule.md): 300 ms of CPU and 30 s of wall time per test, target 100 ms, by a watchdog thread in each test binary under plain `cargo test` (nextest goes); the props class goes (the human, 2026-12-05) | agreed, design read |
 | 7 | [The driver-module firmware's property tests](firmware-cases.md) (hardware/fw: fw-core, fw-protocol) as deterministic cases, `proptest` gone from that workspace too (the human, 2026-12-03); before feature 6, which removes the props class from both workspaces | done |
 | 8 | [Every part of an ISA vector's case is systematic](systematic-cases.md), all vectors regenerated (the human, 2026-12-03); after feature 5, before feature 6 | done |
 | 9 | [The translator's mutant gaps](mutant-gaps.md): unit tests for what cargo-mutants leaves, and dead code (the human, 2026-12-04) | done |
