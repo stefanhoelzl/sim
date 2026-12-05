@@ -11,10 +11,10 @@ covering design, the replacement search, and the row searches (triples.rs:181-20
 `again`) then search words again.
 
 ## The change
-1. **Levels.** The field functions (12a) also return levels: a register's groups (low, high, SP, LR, pc) and "the
-   same as an earlier field"; lists and immediates keep their pattern levels, with relation levels beside them (holds
-   the base, msb at its bound). The register comes from the row (as feature 8's markers), different for two fields of
-   a group. `classify_fields` maps a word to these levels.
+1. **Levels**, grouped outside 12a's field functions from their verdicts per value, so no rule changes: a register's
+   groups (low, high, SP, LR, pc) and "the same as an earlier field"; lists and immediates keep their pattern levels,
+   with relation levels beside them from the functions' chosen values (holds the base, msb at its bound). The register
+   comes from the row (as feature 8's markers), different for two fields of a group. `classify_fields` maps a word to these levels.
 2. **The tree, once.** One pass over the field levels, every value of a level tried where its verdict differs by value
    (STM T1's base), builds every valid combination: the field functions, then the decode tables (`found`, SEE lines
    such as ADD (immediate) T3 with Rn 13) and `foreign`. `in_it` and `writes_pc` are not filters here: they apply per
