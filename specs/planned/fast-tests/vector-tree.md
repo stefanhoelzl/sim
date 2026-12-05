@@ -1,69 +1,56 @@
-# Feature 12: the ISA vector generator's rows as a pruned tree
+# Feature 12: the ISA vector generator's rows from a tree of field levels
 
-Status: agreed by the human (2026-12-05): the tree, with a spike first; the design read's eleven findings folded in
-below. Milestone: [fast-tests](README.md). Feature 11's test restructuring follows it; its plan speedups are dropped.
+Status: agreed by the human (2026-12-05): the hybrid, after the spike (worktree-agent-a1e9f4e1a5ed2230a, e7a3e5e85 to
+bf2c1b4e4). Milestone: [fast-tests](README.md). Feature 11's test restructuring follows it; its plan speedups are
+dropped.
 
 ## Today, and why it costs
-An encoding's rule (crates/sim-vectors/src/rules/table.rs) says when its word is UNPREDICTABLE as code on a whole word
-(`.u(|f| ...)`). So the plan learns which pairs of levels a valid word can show by enumerating every word of every
-field value and asking the rule each time: SMLALBB T1 looks up about 170 000 words, 154 000 stand, about 3600
-instructions a word, 559 M for its plan (fast-tests feature 11's profile). A covering design then picks the rows from
-the levels, and a search finds a word for each row. Almost all words repeat what others showed: whether RdLo is R2 or
-R5, both are a low register.
+A rule (crates/sim-vectors/src/rules/table.rs) says when a word is UNPREDICTABLE as code on a whole word (`.u`), so
+the plan enumerates every value of every field (values.rs:320, plan.rs:553-570) and asks the rule each time: SMLALBB
+T1 looks up about 170 000 words, 559 M instructions for its plan. Then the reach, the covering design, the replacement
+search, and the row searches (triples.rs, others.rs, generate.rs `again`) each search words again.
 
 ## The change
-1. **Fields in an order, each with a function.** For each field of an encoding, in a fixed order, a function that gets
-   the fields chosen before it and returns the levels it may take. Today's helpers (`bad`, `pc`, `count`, `listed`)
-   stay. MLA's Rd, Rn, Rm: not SP or the pc; Ra: not SP. SMLAL's RdHi: not "the same as RdLo". LDM's list: not
-   "contains Rn" where W is 1. BFI's msb: from lsb up. MOV (register) T3's Rd: from S and the shift chosen before it.
-2. **Levels and their values.** A register field's levels are its groups (low, high, SP, LR, pc) and "the same as an
-   earlier field"; a list's are properties (its count, whether it holds the base or the pc); an immediate's are its
-   edges and the relations a rule needs (below, at, above another field). Each level names the one value its word
-   takes (a low register: one fixed register; "the same as Rd": Rd's number).
-3. **One walk builds the rows.** The tree grows a row field by field. A branch exists only where the field's function
-   allows it, so no word that fails a rule is built. At each node it takes only the levels that still cover a pair of
-   levels missing so far, so the covering design comes out of the same walk (an in-parameter-order construction). The
-   values, the state, and the memory of a row stay as feature 8 makes them.
+1. **Field functions.** Per encoding, its fields in an order, each a function of the fields chosen before it that
+   returns the levels it may take, written from DDI0553 (cited) with today's helpers. Order is pattern order but MOV
+   (register) T3 and ADD/SUB (SP plus register) T3, whose d needs y and i first. The per-word predicate is the same
+   functions run in order on a word's fields; it replaces `.u` and states what kinds now keep out (MSR mask '00',
+   IT firstcond 1111).
+2. **Levels.** A register field's are its groups (low, high, SP, LR, pc) and "the same as an earlier field"; lists and
+   immediates keep their pattern levels, with relation levels beside them (holds the base, msb at its bound). A
+   level picks a group; the register comes from the row (as feature 8's markers), different for two fields of a group.
+   A level whose verdict differs by value (STM T1's base) is retried over its values.
+3. **The tree, once.** One pass over the field levels builds every valid combination: field functions, then the
+   decode tables (`found`: SEE lines such as ADD (immediate) T3 with Rn 13), `in_it`, `writes_pc`, `foreign`. It
+   gives the pairs that can be shown, the SP and pc columns, and `left` (a pair no combination shows).
+4. **Rows: the hybrid.** The large columns (the most levels, 8 or more, held by at least two) take their levels from
+   `design`'s orthogonal array by row; each array row chooses, from the tree's combinations, one that holds its pinned
+   levels and covers the most missing pairs, then the small and masked columns greedily (one candidate; `masks`,
+   `without_effect`); an array row no combination holds is dropped. Then seeded rows cover every pair still missing.
+   No row searches words. Encodings with no large columns take only the second step.
+5. **Rows of other kinds** (triples, IT, unaligned, `again`) choose from the same combinations.
 
-## What it replaces
-The enumeration of every word, the reach, the covering design over the counts, and the replacement search. The rules'
-`.u` closures become the field functions, rewritten from DDI0553 and checked against the manual one by one.
+## What goes, what stays
+Goes: the enumeration of every word, `Standing`, the reach, the replacement search, `.u`. Stays: `design` (its users:
+sim-engine tests/props, cases.rs:135 `undefined`, rules/tests.rs:13), cases, values, state, generation, oracles,
+records, `classify_fields` (in the new levels), and the comparison of the predicate with the translator's verdict on
+drawn words (rules/tests.rs:230-283). Format A's row names change where replacements go (README:44): the author
+proposes the scheme for the human before building.
 
-## After the design read (the human, 2026-12-05)
-- **Why the tree and not levels alone:** group levels over today's enumeration, `.u` kept as a check on each word,
-  would give most of the speed (MLA: 6^4 against 16^4 tuples) with no rule rewritten, but keep the enumeration, the
-  reach, the covering design, and four row searches. The tree replaces them by one walk; the human chose it for that.
-  Rows don't shrink: two 16-level value columns need at least 256.
-- **A level picks a group; the value comes from the row** (as feature 8's markers do), different for two fields of one
-  group, so a register's bits keep varying. Lists and immediates keep their pattern levels; relation levels (the
-  same as a field, holds the base, below or above a field) come beside them.
-- **One per-word predicate falls out of the field functions** (run in order on a word's fields): the comparison with
-  the translator's UNPREDICTABLE verdict (feature 2's seam) stays, and so does `classify_fields`.
-- **The decode tables stay a check on each leaf** (`found`, plan.rs:617-620: SEE lines, e.g. ADD (immediate) T3 with
-  Rn 13); the walk backtracks where a leaf is another encoding's. `in_it`, `writes_pc`, `foreign` likewise.
-- **Columns in an order:** the fields in each rule's order (pattern order but MOV (register) T3 and ADD/SUB SP-register
-  T3, whose d needs y and i first), then the columns a field masks (values, memory, offsets, index, pc), then state.
-  A pair counts only where both levels are held (`masks`, `without_effect`). `left` keeps its proof by an exhaustive
-  walk over levels where a pair isn't shown.
-- **Rows of other kinds** (triples, IT, unaligned, `again`) are walks over the same tree.
-- **To decide after the spike:** `sim_vectors::design`'s users (sim-engine's cut tests, `undefined`, rules tests) and
-  format A's row names (README:44), a file format.
-
-## The spike, first
-The field functions and the walk for MLA T1, SMLALBB T1, LDM T2, STM T1, LDRD (immediate) T1, MOV (register) T3, UBFX,
-BFI, MSR (register), IT, STREX, beside today's plan, changing no vector: per encoding the rows, the plan's instructions,
-every pair a valid word shows (against today's exhaustive enumeration), the rows against today's design, and what a
-row's words look like. It stops and reports.
+## The spike's numbers (plain debug instructions; coverage CPU per test, one thread)
+MLA 324 rows (today 349), 191 M to 50 M, 31.3 to 12.8 ms; SMLALBB 366 (407), 742 M to 173 M, 122 to 34.9 ms; LDRD
+(immediate) 100 (352), 502 M to 74 M; median of 11: 0.34 of today. Every pair today shows is shown. Rejected: the
+greedy walk alone (8 candidates: median 0.89, four slower; 1 candidate: MLA 491 rows) and one depth-first pass (MLA
+1441 rows: siblings share their prefix, so a leaf adds one or two pairs).
 
 ## Risks
-- Every vector changes (other register numbers, other rows): a regeneration, the state comparison, the old pairs
-  counted on the new set, and the hand-made mutants (266) and the same tenth of cargo-mutants on both sets: the
-  new one loses none the old catches.
-- A rule whose answer differs within a level must give that field its own levels (lists, SYSm, immediates); each such
-  field is found while rewriting its rule.
-- A walk that covers pairs greedily makes more rows than an orthogonal array where one fits; the count is measured.
+- Every vector changes: a regeneration, the state comparison, the old pairs counted on the new set, and the hand-made
+  mutants (266) and the same tenth of cargo-mutants on both sets; the new set loses none the old catches.
+- 216 rules rewritten: a mistake in one is a wrong set of vectors; the predicate's comparison with `.u` on every word
+  (before `.u` goes) and with the translator catch it.
 
 ## Tests that decide "done"
-Each field function's rule has a unit test from DDI0553; the walk covers every pair a valid word can show (against a
-brute-force check on small encodings); the regenerated set passes the translator, loses no state kind and no mutant
-the old set catches; `./x gate`.
+Each field function from DDI0553; the predicate agrees with `.u` on every word of every encoding but the cited
+differences; the rows show every pair the tree shows (a brute-force check on small encodings); each generator test
+under 100 ms of CPU under coverage; the regenerated set passes the translator and loses no state kind and no mutant;
+`./x gate`.

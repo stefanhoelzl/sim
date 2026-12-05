@@ -42,7 +42,7 @@ Done when:
 | 9 | [The translator's mutant gaps](mutant-gaps.md): unit tests for what cargo-mutants leaves, and dead code (the human, 2026-12-04) | done |
 | 10 | [A cheaper `Reach::add`](cheaper-reach.md): the generator's hot loop under coverage (the human, 2026-12-04) | done |
 | 11 | [Each encoding's plan built once](plan-once.md): one test per encoding, mechanisms on toy encodings (the human, 2026-12-04) | waits for feature 12 |
-| 12 | [The ISA vector generator's rows as a pruned tree](vector-tree.md): field functions, levels with values, the covering design in the same walk, every vector regenerated (the human, 2026-12-05) | agreed, spike first |
+| 12 | [The ISA vector generator's rows from a tree of field levels](vector-tree.md): field functions, the tree of valid field combinations built once, rows from an orthogonal array and a greedy choice, every vector regenerated (the human, 2026-12-05) | agreed, design read |
 
 Feature 1 first: it removes most of the time. Feature 3 builds on feature 2's seam; its `sim-engine` tests use
 `sim-vectors` only as a test dependency, so no normal dependency cycle arises. Features 4 and 5 make the tests meet
