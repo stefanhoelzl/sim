@@ -140,12 +140,11 @@ impl<C: Chip> Bus<C> {
 // Transfers::write<T>(self, value, write: impl FnMut(Transfer, u32) -> Result<T, BusFault>) -> Result<(), Fault>:
 // generic over the answer, so host code's `|t, v| bus.write(t, v, || at)` stays as it is.
 ```
-
-`Index` and its table `ALL: [Index; MAX_TARGETS]` are a generated file, `crates/sim/src/memory/index.rs` (the
-spike's has 523 lines). A test in sim's tests/unit, `the_index_file_is_current`, builds its text and compares it with
-the
-file; `SIM_WRITE_INDEX=1 ./x cargo nextest run -p sim the_index_file_is_current` writes it. A `macro_rules!` can't
-name 512 variants without writing them out, and a new tool would be a command of `./x` for one file. There is no
+`Index` and its table `ALL: [Index; MAX_TARGETS]` are a source file generated once and committed,
+`crates/sim/src/memory/index.rs` (the spike's has 523 lines), with no currency test (the human, 2026-12-05): a
+`const` assertion beside it, `Index::I511 as usize + 1 == MAX_TARGETS`, fails the build until the file and the limit
+agree. The file's first comment says how it was generated, so a change of the limit regenerates it once. A
+`macro_rules!` can't name 512 variants without writing them out. There is no
 `TargetId::new`: the leaf's id is the constant `Leaf::<C, N>::ID = TargetId(ALL[INDEX])`, written in the `const` item
 beside its target (route.md), so no `const fn` runs only in constants. `TargetId::holding` is not a method of `Bus`: it
 is a function of the chip's type, the tree with a visitor that answers `Leaf::<C, N>::ID`, and it reads no state.
@@ -480,8 +479,9 @@ The answer spike's and this note's numbers, worst regret over the seven maps aga
 - **`answer` generic over the state**: one instance reaches one side of its branch; it takes no state, so it isn't.
 - **The fetch's index by `partition_point` in `Code`** (the study's): a second search of the description beside the
   tree, and an invariant between them; the tree's own visitor gives the same id by construction.
-- **`Index` by `macro_rules!`**: it can't name 512 variants without writing them out; a generated file with its test
-  is the smaller form.
+- **`Index` by `macro_rules!`**, a proc macro, or a file with a currency test that writes it: the first can't name
+  512 variants without writing them out; the human chose a file generated once and committed, checked by a `const`
+  assertion.
 - **A byte-store helper or a `Poke` for the loader**: the chip's constructor owns its models and writes their bytes;
   a helper may come after the access optimizations, which may change how RAM and flash are defined.
 
@@ -556,7 +556,8 @@ The human's, 2026-12-05, recorded as taken; they replace [code-in-ram.md's](code
    `#[global_allocator]` would land in the benchmark binaries and which is test-only). No
    byte-store helper now, maybe after the access optimizations, since they may change how flash and RAM are defined.
    No `Poke`: the ELF loader only parses and hands out segments, and each chip's constructor fills its own models.
-   GDB is out of scope.
+   GDB is out of scope. sim's, sim-engine's, the ISA's, cortex-m's, and sim-vectors' tests dev-depend on sim-model-bench
+   (the human, 2026-12-06, accepting that building their tests builds every crate).
 9. **The answer is one value**: `TargetId` wraps a `#[repr(u16)]` enum of the 512 indices, so that
    `Result<Option<TargetId>, BusFault>` is one `u16` (a `const` assertion), the index from a `const` table, no
    `unsafe`, as `spike-f14-x1b` (566179fa1) built it. Why: one value lets LLVM fold the core's test into each leaf;
@@ -580,7 +581,8 @@ The design read's findings (2026-12-05), each rewriting the section it names; 1 
    ([Coverage](#coverage)).
 4. The fetch's id comes from the same tree, `TargetId::holding::<C>`, handed to `Fetching` as a function pointer;
    `Code`'s windows, the `partition_point`, and `target-id-is-the-index` go ([How it works](#how-it-works)).
-5. `Index` is a generated file with its currency test; `MAX_TARGETS` is the one limit ([Interfaces](#interfaces)).
+5. `Index` is a file generated once and committed, checked against `MAX_TARGETS` by a `const` assertion (the
+   human); `MAX_TARGETS` is the one limit ([Interfaces](#interfaces)).
 6. A test asserts the flushes of both code-in-RAM firmwares ([Tests](#tests-that-decide-done)).
 7. The speed targets are against feature 13's tip on the seven maps ([Speed](#speed)).
 8. `wiped` is a site of `space-is-the-core` and outside `rare-from-scratch`, whose wording in route.md is narrowed to
