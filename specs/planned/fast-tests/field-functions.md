@@ -1,8 +1,8 @@
 # Feature 12a: the vector rules as field functions
 
-Status: done (gate passed on 1b7c6db0a); agreed by the human (2026-12-05), split from feature 12 after its second design read; its design read's eight
-findings folded in, the function's form decided by the human. Milestone: [fast-tests](README.md). Before
-[feature 12b](vector-tree.md), which builds on it; feature 11 follows both.
+Status: done (ed95568ac; gate passed on 1b7c6db0a). Agreed by the human (2026-12-05), split from feature 12 after
+its second design read; its design read's eight findings folded in, the function's form decided by the human.
+Milestone: [fast-tests](README.md). Before [feature 12b](vector-tree.md), which builds on it; feature 11 follows both.
 
 ## Goal
 Done when every rule of crates/sim-vectors/src/rules/table.rs (309 encodings, about 216 with `.u`: 130 direct, 86
