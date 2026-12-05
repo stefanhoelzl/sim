@@ -69,3 +69,5 @@ the mark check fails a binary without the watchdog; `./x gate`, no unit test ove
   a prepared message, the abort): the message, the name's choice, and the formatting are pure functions covered by
   unit tests. Stable Rust can't exclude single statements (`#[coverage(off)]` is unstable). testing.md's Limits
   names it.
+- The pages test reads the translator's own mappings through crate interfaces of sim-engine (`#[doc(hidden)]`
+  `__private::cache_range` beside `code_range` and `code_stack`), not public API (the lead, after the diff read).
