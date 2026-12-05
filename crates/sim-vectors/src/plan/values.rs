@@ -69,9 +69,6 @@ pub(crate) const GENERAL: &[Listed] = &[
     v(0x1273_E8D4, "the same, lanes of signs + + - -"),
 ];
 
-/// The values relative to a word's immediate ([`crate::rules::Rule::relative`]).
-pub(crate) const RELATIVE: usize = 4;
-
 /// The irregular values of an operand of an instruction with an immediate, beside those relative to it.
 pub(crate) const IMMEDIATE: &[Listed] = &[
     v(

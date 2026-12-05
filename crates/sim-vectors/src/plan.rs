@@ -37,7 +37,7 @@ use standing::{Levels, Reach, Standing};
 pub(crate) use triples::{Triple, Triples};
 use values::{
     AMOUNT, AMOUNTS, APSRS, EDGES, FUNCTIONS, INDEXES, LOADED_TARGETS, Listed, Memory, PCS,
-    PRIORITIES, RELATIVE, TARGET_BITS, TARGETS, levels,
+    PRIORITIES, TARGET_BITS, TARGETS, levels,
 };
 
 /// A column of an encoding's plan.
@@ -478,12 +478,15 @@ impl<'r> Plan<'r> {
     }
 
     /// The value of the level `l` of the register of `letter` in the word of `f`: an edge, one of its list, one relative to
-    /// the word's immediate ([`Rule::relative`]).
+    /// the word's immediate, chosen by the rule ([`Rule::chosen`]).
     fn value_at(&self, f: Fields, letter: char, l: usize) -> u32 {
         let listed = listed(self.rule, letter);
         match listed.get(l) {
             Some(v) => v.value,
-            None => self.rule.relative.map_or(0, |of| of(f)[l - listed.len()]),
+            None => self
+                .rule
+                .chosen
+                .map_or(0, |(_, picks)| picks[l - listed.len()](f)),
         }
     }
 
@@ -658,11 +661,9 @@ fn columns(rule: &Rule, fields: &[Field]) -> (Vec<Column>, Vec<usize>) {
         .map(|&(c, kind, bits)| (Column::Field(c), field_count(rule, c, kind, bits.len())))
         .collect();
     out.extend(rule.operands().into_iter().map(|c| {
-        let relative = rule.relative.filter(|_| rule.operands()[0] == c);
-        (
-            Column::Value(c),
-            listed(rule, c).len() + relative.map_or(0, |_| RELATIVE),
-        )
+        let chosen = rule.chosen.filter(|(v, _)| *v == c);
+        let count = chosen.map_or(0, |(_, picks)| picks.len());
+        (Column::Value(c), listed(rule, c).len() + count)
     }));
     // A load's, and a table branch's table.
     if ["LD", "TB"].iter().any(|i| rule.instruction.starts_with(i)) {

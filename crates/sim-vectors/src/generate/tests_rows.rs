@@ -5,7 +5,7 @@ use super::*;
 use crate::format::Final;
 use crate::oracle::Oracle;
 use crate::plan::values::PCS;
-use crate::rules::{Ruling, Sets, rule};
+use crate::rules::{Function, NEVER, NO_SP_PC, Ruling, Sets};
 use crate::toy::Toy;
 
 static GO_ON: AtomicBool = AtomicBool::new(false);
@@ -38,13 +38,11 @@ fn by_name(g: &Generated) -> BTreeMap<(String, String), Vector> {
 /// vectors stay byte for byte; of T2's, every design row whose word hasn't Rd 12 stays.
 #[test]
 fn a_change_of_one_rule_changes_only_its_encodings_rows() {
+    const D12: Function = Function::forbid(|_, d| matches!(d, 12 | 13 | 15));
     let class = class("mvn-register");
     let rules: Vec<Option<Rule>> = (0..2).map(|e| class.rule(e).copied()).collect();
     let mut changed = rules.clone();
-    changed[1].as_mut().unwrap().unpredictable = |f| {
-        let t2 = rule("MVN (register)", "T2").unwrap();
-        (t2.unpredictable)(f) || f.get('d') == 12
-    };
+    changed[1] = changed[1].map(|r| r.functions(&[("d", D12), ("m", NO_SP_PC)]));
     let before = generate_rules(class, &rules, &config(), &mut agreeing()).unwrap();
     let after = generate_rules(class, &changed, &config(), &mut agreeing()).unwrap();
     let (old, new) = (by_name(&before), by_name(&after));
@@ -153,15 +151,15 @@ fn a_row_dropped_for_an_unaligned_pc_tries_its_alternative() {
 /// An alternative whose address is a multiple of 4 is a vector, under its row's name; the pairs of its row are shown.
 #[test]
 fn an_alternative_that_is_aligned_is_a_vector() {
+    // LDR PC, [Rn, R0] alone, the index 0 of two levels.
+    const PC_ALONE: Function =
+        Function::forbid(|f, m| f.get('t') != 15 || f.get('n') > 12 || m != 0 || f.get('n') == 0);
     let mut a = Toy::new("a");
     a.unmasked = true;
     let class = class("ldr-register");
     let mut rules: Vec<Option<Rule>> = (0..2).map(|e| class.rule(e).copied()).collect();
-    rules[0] = rules[0].map(|r| r.u(|_| true));
-    // LDR PC, [Rn, R0] alone, the index 0 of two levels.
-    rules[1] = rules[1].map(|r| {
-        r.u(|f| f.get('t') != 15 || f.get('n') > 12 || f.get('m') != 0 || f.get('n') == 0)
-    });
+    rules[0] = rules[0].map(|r| r.functions(&[("t", NEVER)]));
+    rules[1] = rules[1].map(|r| r.functions(&[("m", PC_ALONE)]));
     let g = generate_rules(
         class,
         &rules,
@@ -253,7 +251,11 @@ fn check_triples(e: usize, agree: bool) {
     let rules: Vec<Option<Rule>> = (0..2)
         .map(|k| {
             let rule = *class.rule(k).unwrap();
-            Some(if k == e { rule } else { rule.u(|_| true) })
+            Some(if k == e {
+                rule
+            } else {
+                rule.functions(&[("d", NEVER)])
+            })
         })
         .collect();
     let wanted: usize = (0..2)
@@ -394,7 +396,7 @@ fn a_case_that_leaves_sp_unaligned_is_dropped() {
 fn the_triples_no_word_shows_are_named() {
     let class = class("cmp-register");
     let mut rules: Vec<Option<Rule>> = (0..3).map(|e| class.rule(e).copied()).collect();
-    rules[2] = rules[2].map(|r| r.u(|_| true));
+    rules[2] = rules[2].map(|r| r.functions(&[("n", NEVER)]));
     let g = generate_rules(class, &rules, &config(), &mut agreeing()).unwrap();
     let t3 = g.never.iter().find(|l| l.starts_with("T3: ")).unwrap();
     assert!(t3.contains(" triples: no word holds both values"), "{t3}");

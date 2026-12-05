@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::cases::condition_passed;
+use crate::rules::{Function, NEVER};
 use crate::toy::Toy;
 
 static GO_ON: AtomicBool = AtomicBool::new(false);
@@ -30,7 +31,7 @@ fn run_some(name: &str, some: impl Fn(&str) -> bool, raise: [Option<Exception>; 
             Some(if some(encoding) {
                 rule
             } else {
-                rule.u(|_| true)
+                rule.functions(&[("t", NEVER)])
             })
         })
         .collect();
@@ -210,6 +211,8 @@ mod an_unaligned_multiple_access_is_ruled {
 /// SMLAD's ruling sets Q: of a toy that doesn't set it and one that does (`xpsr` 1 << 27), or of two that don't, on the corner
 /// row's words alone: both products 2^30 in R1 and R2, the sum in R3's hands.
 fn smlad(xpsr: u32) -> Generated {
+    const ONLY: Function =
+        Function::forbid(|f, m| [f.get('n'), m, f.get('a'), f.get('d')] != [1, 2, 3, 0]);
     let config = Config {
         records: 1,
         stop: &GO_ON,
@@ -218,7 +221,7 @@ fn smlad(xpsr: u32) -> Generated {
     second.xpsr = xpsr;
     let class = Class::find("smlad-smladx").unwrap();
     let rule = class.rule(0).unwrap();
-    let only = rule.u(|f| [f.get('n'), f.get('m'), f.get('a'), f.get('d')] != [1, 2, 3, 0]);
+    let only = rule.functions(&[("m", ONLY)]);
     let mut oracles = Oracles::new(Toy::new("a"), second);
     generate_rules(class, &[Some(only)], &config, &mut oracles).unwrap()
 }

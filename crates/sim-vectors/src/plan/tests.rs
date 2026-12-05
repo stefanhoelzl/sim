@@ -8,7 +8,7 @@ use crate::items::pairs;
 use crate::items::tests::classify_fields;
 use crate::oracle::layout;
 use crate::plan::values::{DIVISION, MARKERS};
-use crate::rules::rule;
+use crate::rules::{NEVER, rule};
 use std::collections::BTreeMap;
 
 /// The plan of `instruction`'s `encoding`.
@@ -1019,7 +1019,7 @@ fn an_edge_the_rules_fix_changes_isnt_shown() {
 #[test]
 fn a_rule_without_a_word_names_every_pair() {
     let class = Class::find("strexb").unwrap();
-    let never = class.rule(0).unwrap().u(|_| true);
+    let never = class.rule(0).unwrap().functions(&[("n", NEVER)]);
     let p = Plan::new(class, 0, &never);
     let design = p.design();
     assert!(design.rows.is_empty() && p.others().is_empty());
@@ -1040,7 +1040,7 @@ fn a_rule_without_a_word_names_every_pair() {
 #[test]
 fn a_rule_without_a_word_has_no_row_in_an_it_block() {
     let class = Class::find("mov-immediate").unwrap();
-    let never = class.rule(0).unwrap().u(|_| true);
+    let never = class.rule(0).unwrap().functions(&[("d", NEVER)]);
     assert_eq!(Plan::new(class, 0, &never).others().len(), 0);
 }
 
@@ -1048,7 +1048,7 @@ fn a_rule_without_a_word_has_no_row_in_an_it_block() {
 #[test]
 fn a_rule_without_a_word_has_no_triples_row() {
     let class = Class::find("cmp-register").unwrap();
-    let never = class.rule(2).unwrap().u(|_| true);
+    let never = class.rule(2).unwrap().functions(&[("n", NEVER)]);
     let p = Plan::new(class, 2, &never);
     let triples = p.triples(&[]);
     assert_eq!(triples.rows.len(), 0);
@@ -1459,7 +1459,7 @@ fn ge_and_the_relative_values_are_their_columns() {
         let f = p.rule().fields_of(case.insn.word());
         let l = level_of(&p, &row, Column::Value('n')).unwrap();
         if let Some(k) = l.checked_sub(12) {
-            let expected = p.rule().relative.unwrap()(f)[k];
+            let expected = p.rule().chosen.unwrap().1[k](f);
             assert_eq!(case.state.regs[f.get('n') as usize], expected);
             seen.insert(k);
         }
@@ -1482,7 +1482,7 @@ fn ge_and_the_relative_values_are_their_columns() {
 /// The values relative to the immediate of `word` of `instruction` `encoding`.
 fn relative(instruction: &str, encoding: &str, word: u32) -> [u32; 4] {
     let rule = rule(instruction, encoding).unwrap();
-    rule.relative.unwrap()(rule.fields_of(word))
+    std::array::from_fn(|k| rule.chosen.unwrap().1[k](rule.fields_of(word)))
 }
 
 /// An operand at its immediate: equal, one below, its negative, its complement; a modified one's expanded: 0x00AB00AB,

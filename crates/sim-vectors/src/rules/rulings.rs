@@ -425,7 +425,7 @@ fn pldw_of_the_pc_and_a_register_preload_of_sp_or_the_pc_are_unpredictable() {
         let (instruction, encoding) = encoding.rsplit_once(' ').unwrap();
         let rule = rule(instruction, encoding).unwrap();
         assert_eq!(
-            (rule.unpredictable)(rule.fields_of(word)),
+            rule.forbids(rule.fields_of(word)),
             unpredictable,
             "{word:08x}"
         );

@@ -91,7 +91,7 @@ pub(crate) fn allowed(rule: &Rule, f: Fields, position: Position) -> bool {
     let inside = position != Position::Outside;
     let not_last = matches!(position, Position::Left(2..));
     !((rule.foreign)(f)
-        || (rule.unpredictable)(f)
+        || rule.forbids(f)
         || inside && (rule.in_it)(f)
         || not_last && (rule.writes_pc)(f))
 }

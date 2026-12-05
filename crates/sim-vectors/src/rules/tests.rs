@@ -141,7 +141,7 @@ fn undefined(rule: &Rule, f: Fields) -> bool {
 fn rule_finds_a_case(rule: &Rule, f: Fields, pc: u32, at: At) -> bool {
     let inside = matches!(at, At::Left(_));
     let not_last = matches!(at, At::Left(k) if k > 1);
-    (rule.unpredictable)(f)
+    rule.forbids(f)
         || (rule.roles.pc_aligned)(f) && !pc.is_multiple_of(4)
         || inside && (rule.in_it)(f)
         || not_last && (rule.writes_pc)(f)
@@ -703,7 +703,7 @@ fn the_rules_limits_are_ddi0553s() {
     ];
     for (instruction, encoding, word, unpredictable) in words {
         let rule = rule(instruction, encoding).unwrap();
-        let found = (rule.unpredictable)(rule.fields_of(word));
+        let found = rule.forbids(rule.fields_of(word));
         assert_eq!(found, unpredictable, "{instruction} {word:x}");
     }
 }
@@ -737,16 +737,18 @@ fn a_memory_access_has_its_base_and_its_index_register() {
 /// A rule keeps the list, the relative values, and the state it is given.
 #[test]
 fn a_rule_has_its_list_its_relative_values_and_its_state() {
-    let relative: Relative = |f| [f.get('d'); RELATIVE];
+    const RELATIVE_D: &[Pick] = &[(|f| f.get('d')) as Pick; 4];
     let rule = r("X", "T1", "0000 dddd")
         .values(&[])
-        .relative(relative)
+        .chosen('d', RELATIVE_D)
         .corners(&[[('d', 1); 3]])
         .state(&[Reads::Pc]);
     assert_eq!((rule.values, rule.state), (&[][..], &[Reads::Pc][..]));
-    assert_eq!(rule.relative.unwrap()(rule.fields_of(5)), [5; RELATIVE]);
+    let picks = rule.chosen.unwrap().1.iter();
+    let relative: Vec<u32> = picks.map(|pick| pick(rule.fields_of(5))).collect();
+    assert_eq!(relative, [5; 4]);
     assert_eq!(rule.corners, [[('d', 1); 3]]);
     let plain = r("X", "T1", "0000 dddd");
     assert_eq!(plain.values, GENERAL);
-    assert!(plain.relative.is_none() && plain.state.is_empty());
+    assert!(plain.chosen.is_none() && plain.state.is_empty());
 }

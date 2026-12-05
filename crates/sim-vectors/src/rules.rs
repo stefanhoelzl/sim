@@ -2,21 +2,29 @@
 //! Mainline PE with the DSP extension and without the Security Extension and the FPU: the encoding's fields and the
 //! value classes of each, when an instance is UNPREDICTABLE (anywhere, or anywhere in an IT block), when it writes the
 //! pc (in an IT block only as its last instruction), when it is an instruction of another extension the oracles
-//! implement, the roles of its registers, which the plan's case gives them, and the outcome DDI0553 gives every case of
-//! the encoding or those of a condition (BKPT's, a store with the pc as its base, an unaligned access). They don't come from the translator's
-//! `effects()` and `case()`: a test compares the two. One case depends on the data, which the generator finds in the
-//! access trace instead: a load of the pc from an address that isn't a multiple of 4.
+//! implement, the roles of its registers, which the plan's case gives them, the chosen values of its first operand, and
+//! the outcome DDI0553 gives every case of the encoding or those of a condition (BKPT's, a store with the pc as its
+//! base, an unaligned access). They don't come from the translator's `effects()` and `case()`: a test compares the two.
+//! One case depends on the data, which the generator finds in the access trace instead: a load of the pc from an
+//! address that isn't a multiple of 4.
 //!
 //! A pattern lists the encoding's bits, first halfword first; spaces are ignored. `0` and `1` are fixed bits, the
 //! should-be bits `(0)` and `(1)` included at their value; a letter is a field's bit, and the bits of one letter
 //! concatenate in order, so `i` in `11110 i 0 1000 S nnnn 0 iii dddd iiiiiiii` is `i:imm3:imm8`.
+//!
+//! Where an instance is UNPREDICTABLE anywhere is a [`Function`] per field: the fields in pattern order, by first bit,
+//! each function given the fields before it, a value of its own field forbidden (UNPREDICTABLE), chosen (allowed, and
+//! an edge of the rule's own condition that a test must show), or not chosen (allowed; the generator decides). A
+//! condition that joins fields belongs to the last of them. A word is UNPREDICTABLE where one field's function forbids
+//! its value ([`Rule::forbids`]). Where a kind keeps values out of the levels (MSR's mask '00', IT's firstcond
+//! '1111'), the function forbids them too; a `SEE` line is the decode tables'.
 
 mod table;
 
 pub(crate) use table::RULES;
 
 use crate::format::{Exception, Final, Outcome, State};
-use crate::plan::values::{GENERAL, Listed, RELATIVE};
+use crate::plan::values::{GENERAL, Listed};
 
 /// The field values of one instruction word of a pattern.
 #[derive(Clone, Copy, Debug)]
@@ -33,45 +41,75 @@ impl<'p> Fields<'p> {
 
     /// The value of the field `name`, 0 if the pattern has none.
     pub(crate) fn get(self, name: char) -> u32 {
-        let bits = self.letters.0.get(name as usize);
+        let bits = self.letters.bits.get(name as usize);
         bits.map_or(0, |bits| bits.extract(self.word))
     }
 }
 
-/// The bits of each letter of a pattern, by its ASCII code: none of a character it hasn't.
+/// The bits of each letter of a pattern, by its ASCII code (none of a character it hasn't), and its letters in pattern
+/// order, by first bit, derived once.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Letters([Bits; 128]);
+pub(crate) struct Letters {
+    bits: [Bits; 128],
+    /// The letters by first bit: the first `count` of them. A pattern has at most the 52 letters.
+    order: [u8; 52],
+    count: usize,
+}
 
 impl Letters {
     /// The fields: each letter, in the order of its first bit, with its bits.
     pub(crate) fn fields(&self) -> Vec<(char, Bits)> {
-        let mut out: Vec<(char, Bits)> = ('A'..='z')
-            .zip(&self.0[usize::from(b'A')..])
-            .filter(|(c, bits)| c.is_ascii_alphabetic() && bits.0 != 0)
-            .map(|(c, bits)| (c, *bits))
-            .collect();
-        // No two letters share a bit, so the larger mask has the earlier first bit.
-        out.sort_by_key(|(_, bits)| std::cmp::Reverse(bits.0));
-        out
+        self.in_order().map(|(c, bits, _)| (c, bits)).collect()
+    }
+
+    /// The fields in the order of their first bits: each letter with its bits and the bits of the fields before it.
+    fn in_order(&self) -> impl Iterator<Item = (char, Bits, u32)> + '_ {
+        let letters = self.order[..self.count].iter();
+        letters.scan(0, |before, &c| {
+            let (bits, earlier) = (self.bits[usize::from(c)], *before);
+            *before |= bits.0;
+            Some((char::from(c), bits, earlier))
+        })
     }
 }
 
 /// The letters of `pattern` with their bits.
 pub(crate) const fn letters(pattern: &str) -> Letters {
     let p = pattern.as_bytes();
-    let mut out = [Bits(0); 128];
+    let mut bits = [Bits(0); 128];
     // From the least significant bit.
     let (mut i, mut bit) = (p.len(), 1u32);
     while i > 0 {
         i -= 1;
         if p[i].is_ascii_alphabetic() {
-            out[p[i] as usize].0 |= bit;
+            bits[p[i] as usize].0 |= bit;
         }
         if p[i] != b' ' {
             bit <<= 1;
         }
     }
-    Letters(out)
+    // From the most significant bit, each letter where it first stands.
+    let (mut order, mut count) = ([0; 52], 0);
+    while i < p.len() {
+        if p[i].is_ascii_alphabetic() && !listed(&order, count, p[i]) {
+            order[count] = p[i];
+            count += 1;
+        }
+        i += 1;
+    }
+    Letters { bits, order, count }
+}
+
+/// Whether `c` is one of the first `count` of `order`.
+const fn listed(order: &[u8; 52], count: usize, c: u8) -> bool {
+    let mut k = 0;
+    while k < count {
+        if order[k] == c {
+            return true;
+        }
+        k += 1;
+    }
+    false
 }
 
 /// The characters of `pattern`'s bits, from the most significant.
@@ -232,8 +270,91 @@ pub(crate) const PLAIN: Roles = Roles {
     fix: None,
 };
 
-/// Four values of the first operand relative to the word's immediate.
-pub(crate) type Relative = fn(Fields) -> [u32; RELATIVE];
+/// A field's verdict on one of its values, given the fields before it.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the verdicts and the chosen values are feature 12b's tree's; only the tests read them here"
+    )
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// UNPREDICTABLE.
+    Forbidden,
+    /// Allowed, and an edge of the rule's own condition that a test must show.
+    Chosen,
+    /// Allowed; the generator decides.
+    NotChosen,
+}
+
+/// A chosen value: of a field, given the fields before it in pattern order; of a value column ([`Rule::chosen`]),
+/// given every field.
+pub(crate) type Pick = fn(Fields) -> u32;
+
+/// A field's function: given a [`Fields`] that holds only the fields before it in pattern order, its verdict on each of
+/// its values, as a function of the value plus a list of its chosen values. A pick of a value the function forbids
+/// chooses nothing.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Function {
+    /// Whether a value is UNPREDICTABLE.
+    forbidden: fn(Fields, u32) -> bool,
+    /// The chosen values.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the verdicts and the chosen values are feature 12b's tree's; only the tests read them here"
+        )
+    )]
+    chosen: &'static [Pick],
+}
+
+impl Function {
+    /// The function that forbids where `forbidden` says and chooses nothing.
+    pub(crate) const fn forbid(forbidden: fn(Fields, u32) -> bool) -> Self {
+        Self {
+            forbidden,
+            chosen: &[],
+        }
+    }
+
+    /// The function, choosing the values of `chosen`.
+    pub(crate) const fn choose(self, chosen: &'static [Pick]) -> Self {
+        Self { chosen, ..self }
+    }
+
+    /// The verdict on `v`, given the fields `before` it.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the verdicts and the chosen values are feature 12b's tree's; only the tests read them here"
+        )
+    )]
+    pub(crate) fn verdict(&self, before: Fields, v: u32) -> Verdict {
+        if (self.forbidden)(before, v) {
+            Verdict::Forbidden
+        } else if self.chosen.iter().any(|pick| pick(before) == v) {
+            Verdict::Chosen
+        } else {
+            Verdict::NotChosen
+        }
+    }
+}
+
+/// A register field that is neither SP nor the pc.
+pub(crate) const NO_SP_PC: Function = Function::forbid(|_, r| matches!(r, 13 | 15));
+
+/// A register field that isn't SP.
+pub(crate) const NO_SP: Function = Function::forbid(|_, r| r == 13);
+
+/// A field that forbids every value: a rule of it has no word.
+#[cfg(test)]
+pub(crate) const NEVER: Function = Function::forbid(|_, _| true);
+
+/// A register field that isn't the pc.
+pub(crate) const NO_PC: Function = Function::forbid(|_, r| r == 15);
 
 /// A corner: three operands with a value each, which only together show a fault; a row of its own has it.
 pub(crate) type Corner = [(char, u32); 3];
@@ -342,8 +463,9 @@ pub(crate) struct Rule {
     letters: Letters,
     /// The kinds of the fields the letters don't give.
     pub(crate) kinds: &'static [(char, Kind)],
-    /// UNPREDICTABLE wherever it stands.
-    pub(crate) unpredictable: fn(Fields) -> bool,
+    /// The functions of its fields, each of the fields whose letters it names, which say where it is UNPREDICTABLE
+    /// wherever it stands ([`Rule::forbids`]); a field without one allows every value and chooses none.
+    functions: &'static [(&'static str, Function)],
     /// UNPREDICTABLE anywhere in an IT block.
     pub(crate) in_it: fn(Fields) -> bool,
     /// It writes the pc: UNPREDICTABLE in an IT block but as its last instruction.
@@ -358,8 +480,9 @@ pub(crate) struct Rule {
     pub(crate) reads: &'static str,
     /// The irregular values of those registers, of a list.
     pub(crate) values: &'static [Listed],
-    /// The values of its first operand that depend on its immediate.
-    pub(crate) relative: Option<Relative>,
+    /// The chosen values of the value column of a register field, given every field: its first operand's at the bounds
+    /// of its operation with the immediate.
+    pub(crate) chosen: Option<(char, &'static [Pick])>,
     /// The corners of its operands.
     pub(crate) corners: &'static [Corner],
     /// The state it reads but SPSEL and the pc of a register field, which the words name.
@@ -380,14 +503,14 @@ pub(crate) const fn r(
         pattern,
         letters: letters(pattern),
         kinds: &[],
-        unpredictable: never,
+        functions: &[],
         in_it: never,
         writes_pc: never,
         foreign: never,
         roles: PLAIN,
         reads: "",
         values: GENERAL,
-        relative: None,
+        chosen: None,
         corners: &[],
         state: &[],
         rulings: &[],
@@ -395,12 +518,40 @@ pub(crate) const fn r(
 }
 
 impl Rule {
-    /// The rule, UNPREDICTABLE where `f` says.
-    pub(crate) const fn u(self, f: fn(Fields) -> bool) -> Self {
+    /// The rule with the functions of its fields `functions`, each of the fields whose letters it names.
+    pub(crate) const fn functions(self, functions: &'static [(&'static str, Function)]) -> Self {
+        Self { functions, ..self }
+    }
+
+    /// The function of the field `letter`, if it has one.
+    fn function(&self, letter: char) -> Option<&Function> {
+        let named = self.functions.iter().find(|(l, _)| l.contains(letter));
+        named.map(|(_, function)| function)
+    }
+
+    /// The rule, the value column of the register field `letter` with the chosen values `picks`.
+    pub(crate) const fn chosen(self, letter: char, picks: &'static [Pick]) -> Self {
         Self {
-            unpredictable: f,
+            chosen: Some((letter, picks)),
             ..self
         }
+    }
+
+    /// Whether the word of `f` is UNPREDICTABLE: a field's function, given the fields before it in pattern order,
+    /// forbids its value.
+    pub(crate) fn forbids(&self, f: Fields) -> bool {
+        !self.functions.is_empty()
+            && self.in_order().any(|(c, bits, before)| {
+                self.function(c).is_some_and(|function| {
+                    let earlier = Fields::new(f.word & before, &self.letters);
+                    (function.forbidden)(earlier, bits.extract(f.word))
+                })
+            })
+    }
+
+    /// Its fields in pattern order, by first bit: each letter with its bits and the bits of the fields before it.
+    fn in_order(&self) -> impl Iterator<Item = (char, Bits, u32)> + '_ {
+        self.letters.in_order()
     }
 
     /// The rule, UNPREDICTABLE in an IT block where `f` says.
@@ -439,14 +590,6 @@ impl Rule {
     /// The rule, its operands' irregular values those of `values`.
     pub(crate) const fn values(self, values: &'static [Listed]) -> Self {
         Self { values, ..self }
-    }
-
-    /// The rule, its first operand's values also those of `relative`.
-    pub(crate) const fn relative(self, relative: Relative) -> Self {
-        Self {
-            relative: Some(relative),
-            ..self
-        }
     }
 
     /// The rule, with a row for each of `corners`.
@@ -529,24 +672,9 @@ pub(crate) fn is(f: Fields, c: char, v: u32) -> bool {
     f.get(c) == v
 }
 
-/// Whether one of the register fields `names` is SP or the pc.
-pub(crate) fn bad(f: Fields, names: &str) -> bool {
-    names.chars().any(|c| matches!(f.get(c), 13 | 15))
-}
-
 /// Whether one of the register fields `names` is the pc.
 pub(crate) fn pc(f: Fields, names: &str) -> bool {
     names.chars().any(|c| f.get(c) == 15)
-}
-
-/// Whether one of the register fields `names` is SP.
-pub(crate) fn sp(f: Fields, names: &str) -> bool {
-    names.chars().any(|c| f.get(c) == 13)
-}
-
-/// The registers of a list: the bits of `r`, and `P` (the pc) and `M` (LR) where the encoding has them.
-pub(crate) fn count(f: Fields) -> u32 {
-    f.get('r').count_ones() + f.get('P') + f.get('M')
 }
 
 /// The rule of the encoding `encoding` of the instruction `instruction`.
@@ -558,6 +686,8 @@ pub(crate) fn rule(instruction: &str, encoding: &str) -> Option<&'static Rule> {
 
 #[cfg(test)]
 mod dual;
+#[cfg(test)]
+mod functions;
 #[cfg(test)]
 mod reads;
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # Feature 12a: the vector rules as field functions
 
-Status: agreed by the human (2026-12-05), split from feature 12 after its second design read; its design read's eight
+Status: done (gate passed on 1b7c6db0a); agreed by the human (2026-12-05), split from feature 12 after its second design read; its design read's eight
 findings folded in, the function's form decided by the human. Milestone: [fast-tests](README.md). Before
 [feature 12b](vector-tree.md), which builds on it; feature 11 follows both.
 

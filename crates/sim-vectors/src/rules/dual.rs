@@ -88,7 +88,7 @@ fn stm_t1_is_unpredictable_for_an_empty_list_and_rn_not_lowest() {
         (7, 0b1000_0001, true),
     ] {
         let word = 0xC000 | n << 8 | list;
-        let found = (stm.unpredictable)(stm.fields_of(word));
+        let found = stm.forbids(stm.fields_of(word));
         assert_eq!(found, unpredictable, "n {n} list {list:08b}");
     }
 }
