@@ -1,10 +1,10 @@
 # Feature 12: the bus and its master
 
-Status: draft, for the human (2026-12-05); its prototype is measured ([Speed](#speed)); its design read's findings are
-in ([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It reshapes the path of
-features 8 to 11 ([slow-path.md](slow-path.md), [chip-type.md](chip-type.md), [bounds.md](bounds.md)) and moves the code tracking of feature 5b
-([code-in-ram.md](code-in-ram.md)) from the chip to the core. The code it cites is 3386e0c41's, memory-access's tip with
-features 1 to 11, the base of the numbers.
+Status: agreed by the human (2026-12-05; [Decisions](#decisions)); its prototype is measured ([Speed](#speed)); its
+design read's findings are in ([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It
+reshapes the path of features 8 to 11 ([slow-path.md](slow-path.md), [chip-type.md](chip-type.md),
+[bounds.md](bounds.md)) and moves the code tracking of feature 5b ([code-in-ram.md](code-in-ram.md)) from the chip to
+the core. The code it cites is 3386e0c41's, memory-access's tip with features 1 to 11, the base of the numbers.
 
 Oracle tests: 3386e0c41 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
@@ -76,8 +76,8 @@ pub fn parts(base: u32, size: u32) -> impl Iterator<Item = RangeInclusive<u32>>;
 ```
 
 **The core's side in sim** (`sim::exec`, re-exported at sim's root as its other items are): `Align`, `Fault`,
-`FaultKind`, `AccessKind`, `Parts`, and `Pieces` move there from `sim::memory`, `Pieces` as `Transfers`, unchanged
-otherwise. The free splitting function and its loop serve the engine's split and host code alike:
+`FaultKind`, `AccessKind`, `Parts` as `Alignment`, and `Pieces` move there from `sim::memory`, `Pieces` as `Transfers`
+without its fault. The free splitting function and its loop serve the engine's split and host code alike:
 
 ```rust
 impl Transfers {
@@ -162,8 +162,8 @@ before it writes, by address, and only over a mark peeks before and after.
 
 ## How it works
 ```text
- load ──► read<I, C, FORM> ──► I::align ──► Parts::One(t) ──────────────► Bus::read(t) ──► arm ──► target
-                                         └► Parts::Split ──► cold: Transfers::read, each t ──┘
+ load ──► read<I, C, FORM> ──► I::align ──► Alignment::Aligned(t) ────────► Bus::read(t) ──► arm ──► target
+                                         └► Alignment::Split ──► cold: Transfers::read, each t ──┘
  store ──► write<I, C, FORM> ──► I::align ──► One(t) ──► Code::covers(t)? ──no──► Bus::write(t) ──► arm ──► target
                                                             │ yes, cold
                                           peek, Bus::write, peek: changed? ──► fresh key, no mark, changed byte
@@ -209,7 +209,7 @@ before it writes, by address, and only over a mark peeks before and after.
 | `write_at`'s marks test, `write_marked` (:1299-1340) | the core's test before `Bus::write`, and its cold write | sim-engine |
 | `Piece` (:646-679) | `Transfer`, accessors `addr`, `width` | sim (`memory`) |
 | `Pieces` (:734-805) | `Transfers`, plus `read` and `write`, in `sim::exec` | sim |
-| `Parts`, `Align`, `Fault`, `FaultKind`, `AccessKind` | the same, in `sim::exec` | sim |
+| `Parts`, `Align`, `Fault`, `FaultKind`, `AccessKind` | `Alignment::{Aligned, Split, Refused}` (decision 6), and the others the same, in `sim::exec` | sim |
 | `Written` (:830-838) | deleted | |
 | `Code` trait (:496-511), `impl Code for Soc` (:1343-1355) | deleted: `Fetch` for the translator, `ExecutableMemory` for reset and the engine's `dyn` | sim |
 | `Marks` per target, `Routes.arm_marks`, `.more_marks`, `.code` (:840-949) | `Marks` by address in the core's `Code`; `Routes` keeps windows and slots | sim-engine; sim |
@@ -225,7 +225,7 @@ At 3386e0c41; "tests" lists other authors' files, which the author drafts uncomm
 |---|---|---|
 | the helpers | native.rs:505-560 (`read_piece` :524, `write_piece` :553), `split` :466-482, `entered` :490-498 | `Bus::read`, the core's write, cold paths of the helper's arguments; `entered` gives `(context, code, bus)` |
 | the engine | lib.rs:269 `run`, :392-403 `check` (`core.soc.code()`), :433-444 `write`, :612 `space`, `dyn Code` at 18 signatures | `Core<I, Bus<C>>`; `core.code` direct; `Fetching`; `&raw mut *core`; `Core<I, dyn ExecutableMemory>` |
-| the ISA | memory_map.rs:4, :29-40; translate/mod.rs:75, :338-447 (`fetch` :444-447), :618-651; reset.rs:3, :29-39; lib.rs:30 | `sim::{Parts, Transfers, …}`; `&mut dyn Fetch`; reset on `&dyn ExecutableMemory` |
+| the ISA | memory_map.rs:4, :29-40; translate/mod.rs:75, :338-447 (`fetch` :444-447), :618-651; reset.rs:3, :29-39; lib.rs:30 | `sim::{Alignment, Transfers, …}`; `&mut dyn Fetch`; reset on `&dyn ExecutableMemory` |
 | the `Translate` trait | sim exec/block.rs:32, :183-204 (`align`, `translate`, `translate_first` and their docs naming `Code::fetch`) | `&mut dyn Fetch` |
 | the engine's docs | cache.rs:139 (`sim::memory::CodeKey`); lib.rs:16-20 | the core's key, private |
 | ISA tests that translate directly | translate/tests.rs:197, :219, :224, :227, :971; tests/carry.rs:53; tests/stops.rs:81; tests/stops/allocations.rs:38; tests/less_code.rs:51; tests/flag_words.rs:500-501; runs/mod.rs:133 (`form`) | a test `Fetch` of the ISA crate's tests, `Recorder`: it peeks a `&Bus` and records each address it fetched, no mark |
@@ -322,11 +322,11 @@ prototype's; a step that misses goes to the lead. `embench-statemate`'s 9.7 is l
 
 ## The frameless helper
 The next feature (`A-frameless-helper`, [ideas](../../backlog/ideas.md)) takes the helper's frame away: today the
-`Parts` that `I::align` returns by memory keeps 0x50 bytes and five pushes. It reshapes the rare paths and measures
+`Alignment` that `I::align` returns by memory keeps 0x50 bytes and five pushes. It reshapes the rare paths and measures
 them (the lead, 2026-12-05); this feature only adds no engine-only method of the bus, so that every rare path of the
 core's side can call `Bus::read`, `::write`, and `peek` alone. The bus's own rare path, no arm's target (the bisection,
-no window), stays one cold call inside `Bus::read` and `::write`; whether it costs a frame once `Parts` is gone is that
-feature's measurement.
+no window), stays one cold call inside `Bus::read` and `::write`; whether it costs a frame once its shape changes is
+that feature's measurement.
 
 ## A second master
 Designed for, not built. A DMA issues transfers through the same `Bus::read` and `::write`. Two things change then:
@@ -341,8 +341,8 @@ Designed for, not built. A DMA issues transfers through the same `Bus::read` and
 ## Steps
 Each compiles, passes `./x check`, and is measured on the four benchmarks; the lead squashes them.
 1. The new tests that compile against today's interfaces (two windows in one 16 MB, a window across two).
-2. `parts`, `Transfer`, `Transfers` with `read` and `write`, and the move of `Parts`, `Align`, `Fault`, `FaultKind`, and
-   `AccessKind` to `sim::exec`; the host callers on `Transfers`.
+2. `parts`, `Transfer`, `Transfers` with `read` and `write`, and the move of `Parts` as `Alignment`, `Align`, `Fault`,
+   `FaultKind`, and `AccessKind` to `sim::exec`; the host callers on `Transfers`.
 3. `Bus<C>` with `read`, `write`, and `ExecutableMemory`; `Core` in sim-engine with `Code`, `new`, `bus`, `bus_mut`;
    `Fetch`, the ISA tests' `Recorder`; the core's write; every call site. One step: a core without its marks or a bus
    with them half way isn't compilable without a second mechanism.
@@ -393,7 +393,7 @@ the `Soc` for the marks; the diagram's "lookup" is the bus. [code-in-ram.md](cod
 Decision 1 of code-in-ram, and `Written`. memory.rs's, native.rs's, and sim-engine's lib.rs's docs change with the code.
 
 ## Decisions
-For the human, each with the draft's recommendation:
+The human's, 2026-12-05: 1 to 5 as the draft recommended; 6 with the name and the third case the human chose.
 1. **No hook, no answer.** The core tests its own marks before its write; the bus calls nothing of the core.
    Recommended. Why: one writer, no route needed by address, -4.38 % over the 55 in the prototype; the hook waits for a
    second master.
@@ -405,18 +405,16 @@ For the human, each with the draft's recommendation:
 3. **The marks by address**, a second view of the description beside the route's, cut by the one function `parts`: a
    flag and an area per 16 MB, the bits of each area's executable parts. Recommended. Why: no route from the bus;
    equal memory and cost for every chip today; no design without the table found at equal cost.
-4. **The names**: `Bus`, `Transfer`, `Transfers`, `Fetch`, `parts`; `Parts`, `Transfers`, `Align`, and the faults in
+4. **The names**: `Bus`, `Transfer`, `Transfers`, `Fetch`, `parts`; `Alignment`, `Transfers`, `Align`, and the faults in
    `sim::exec`. Recommended. Why: the human's terms, one term per concept, the core's items beside `Translate::align`.
 5. **The instant as a closure** in the one `read` and `write`, for host code too. Recommended. Why: feature 10's
    measured form; host code writes `|| at`.
-6. **`Parts` stays** in the crate interface, as `Translate::align`'s answer, although it exists for an optimization:
-   feature 8's one-transfer path ([slow-path.md](slow-path.md#decisions), 1). Dropping it means every access takes the
-   split's loop: step 5 of feature 8 estimated the one-piece path at 40.2 / 43.1 / 29.9 / 37.6 per access on CoreMark /
-   `embench-statemate` / `membench-arrays-dot` / poll-short (an estimate on a prototype with the engine's test, not
-   measured alone); its measurement against the engine-side test found the enum 0 / 0 / +0.6 / 0 dearer. Recommended:
-   keep it. Why: the alignment rule is the core's, which `Parts` says in a type, and its other form, the engine's own
-   test, puts the ISA's knowledge into the engine at equal cost; the frameless helper may change its shape, the
-   human's call then.
+6. **`Parts` stays, as `Alignment`** (the human, 2026-12-05, in place of the name `Parts`), `Translate::align`'s answer:
+   `Aligned(Transfer)`, one bus transfer; `Split(Transfers)`, an unaligned access the ISA allows, two or three aligned
+   transfers; `Refused(FaultKind)`, the ISA's fault (`UNALIGN_TRP`, an unaligned `LDRD`, `LDREX`, or `LDM`), so
+   `Transfers` carries no fault. It exists for feature 8's one-transfer path ([slow-path.md](slow-path.md#decisions),
+   1), but it is the ISA's verdict a load/store unit makes too, and its other form, the engine's own test, puts the
+   ISA's knowledge into the engine at equal cost (0 / 0 / +0.6 / 0 per access, feature 8).
 
 ## Changes after the design read
 The lead's findings (2026-12-05), each rewriting the section it names:
