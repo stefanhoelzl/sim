@@ -335,6 +335,10 @@ pub(crate) fn levels(kind: Kind, width: usize) -> Vec<(u32, u32)> {
             .collect(),
         Kind::Values(values) => values.iter().copied().map(plain).collect(),
         Kind::Mask => (1..=ones).map(plain).collect(),
+        Kind::Number(taken) => (0..=ones)
+            .filter(|v| !taken.contains(v))
+            .map(plain)
+            .collect(),
     };
     let mut seen = Vec::new();
     out.retain(|level| {

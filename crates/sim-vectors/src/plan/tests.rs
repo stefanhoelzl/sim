@@ -1,26 +1,19 @@
 //! The tests of an encoding's plan: its columns, the rows that show every pair, the rows of the triples, the other
 //! rows, and the cases calculated from a row.
 
+use super::values::{Memory, levels};
 use super::*;
-use crate::cases::condition_passed;
+use crate::cases::{condition_passed, found};
 use crate::format::{SPSEL, State, Vector, VectorFile};
-use crate::items::pairs;
-use crate::items::tests::classify_fields;
 use crate::oracle::layout;
 use crate::plan::values::{DIVISION, MARKERS};
-use crate::rules::{NEVER, rule};
-use std::collections::BTreeMap;
+use crate::rules::{self, Group, NEVER, rule};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The plan of `instruction`'s `encoding`.
 fn plan(instruction: &str, encoding: &str) -> Plan<'static> {
     let (class, e) = place(instruction, encoding);
     Plan::new(class, e, rule(instruction, encoding).unwrap())
-}
-
-/// The columns of the plan of `instruction`'s `encoding`, without its words.
-fn columns_of(instruction: &str, encoding: &str) -> Plan<'static> {
-    let (class, e) = place(instruction, encoding);
-    Plan::columns(class, e, rule(instruction, encoding).unwrap())
 }
 
 /// The class of `instruction`, and the number of its `encoding`.
@@ -35,6 +28,22 @@ fn place(instruction: &str, encoding: &str) -> (Class, usize) {
         .position(|n| *n == encoding)
         .unwrap();
     (class, e)
+}
+
+/// The place of the column `c` of `p`.
+fn col(p: &Plan<'_>, c: Column) -> usize {
+    p.columns.iter().position(|x| *x == c).unwrap()
+}
+
+/// The level of the class `class` of the field column of `letter` of `p`, if the column has it.
+fn class_level(p: &Plan<'_>, letter: char, class: rules::Class) -> Option<usize> {
+    let c = col(p, Column::Field(letter));
+    p.column_classes(c).iter().position(|x| *x == class)
+}
+
+/// The level of the group `g` of the register field of `letter` of `p`.
+fn group(p: &Plan<'_>, letter: char, g: Group) -> usize {
+    class_level(p, letter, rules::Class::Group(g)).unwrap()
 }
 
 // Encodings of every kind of column: three and four registers, a shift without and with a destination and S, a
@@ -71,9 +80,12 @@ fn check((instruction, encoding): (&str, &str), rule: fn(&str, &str)) {
     rule(instruction, encoding);
 }
 
+/// A register field's levels are its groups the rule allows and the same register as each earlier register field
+/// [DDI0553 rB.z §C2.4.7 p.543, ADD (register) T3: "if d == 13 || (d == 15 && S == '0') || n == 15 || m IN {13,15}
+/// then UNPREDICTABLE"; Rd 15 with S 1 is CMN, Rn 13 ADD (SP plus register)]; each operand has a value column.
 #[test]
-fn registers_are_single_values_and_each_operand_has_a_value_column() {
-    let p = columns_of("ADD (register)", "T3");
+fn registers_are_classes_and_each_operand_has_a_value_column() {
+    let p = plan("ADD (register)", "T3");
     let columns: Vec<(Column, usize)> = p
         .columns
         .iter()
@@ -84,35 +96,35 @@ fn registers_are_single_values_and_each_operand_has_a_value_column() {
         columns,
         [
             (Column::Field('S'), 2),
-            (Column::Field('n'), 16),
-            (Column::Field('d'), 16),
+            // Low, high, LR.
+            (Column::Field('n'), 3),
+            // Low, high, LR, the same as Rn.
+            (Column::Field('d'), 4),
+            // Each type with four amounts.
             (Column::Field('y'), 16),
-            (Column::Field('m'), 16),
+            // Low, high, LR, the same as Rn, the same as Rd.
+            (Column::Field('m'), 5),
             (Column::Value('n'), 16),
             (Column::Value('m'), 16),
             (Column::Carry, 2),
         ]
     );
-    let load = columns_of("LDR (register)", "T2");
+    let load = plan("LDR (register)", "T2");
     assert!(load.columns.contains(&Column::Memory));
     // A base and an index hold addresses, no values.
     assert!(!load.columns.iter().any(|c| matches!(c, Column::Value(_))));
-    assert!(columns_of("B", "T1").columns.contains(&Column::Flags));
-    assert!(columns_of("STREX", "T1").columns.contains(&Column::Monitor));
-    assert!(
-        columns_of("CPS", "T1")
-            .columns
-            .contains(&Column::Unprivileged)
-    );
-    assert_eq!(columns_of("NOP", "T1").counts(), [2]);
+    assert!(plan("B", "T1").columns.contains(&Column::Flags));
+    assert!(plan("STREX", "T1").columns.contains(&Column::Monitor));
+    assert!(plan("CPS", "T1").columns.contains(&Column::Unprivileged));
+    assert_eq!(plan("NOP", "T1").counts(), [2]);
 }
 
 /// An Rdn field is read: its value has a column.
 #[test]
 fn a_read_destination_has_a_value_column() {
-    let p = columns_of("ADD (register)", "T2");
+    let p = plan("ADD (register)", "T2");
     assert!(p.columns.contains(&Column::Value('d')), "{:?}", p.columns);
-    let mla = columns_of("MLA", "T1");
+    let mla = plan("MLA", "T1");
     for c in ['n', 'm', 'a'] {
         assert!(mla.columns.contains(&Column::Value(c)), "{c}");
     }
@@ -120,7 +132,7 @@ fn a_read_destination_has_a_value_column() {
 }
 
 /// Every pair of every two columns is shown by a row that stands, or named with its reason, and no named pair has a
-/// word that shows it.
+/// combination that shows it.
 fn every_pair_is_shown_by_a_row_that_stands_or_named(instruction: &str, encoding: &str) {
     let p = plan(instruction, encoding);
     let design = p.design();
@@ -133,11 +145,7 @@ fn every_pair_is_shown_by_a_row_that_stands_or_named(instruction: &str, encoding
     }
     let named: BTreeSet<Pair> = design.left.iter().map(|(pair, _)| *pair).collect();
     assert!(shown.is_disjoint(&named), "{instruction} {encoding}");
-    let all: BTreeSet<Pair> = if p.counts().len() < 2 {
-        (0..p.counts()[0]).map(|l| (0, l, 0, l)).collect()
-    } else {
-        pairs(p.counts()).collect()
-    };
+    let all: BTreeSet<Pair> = p.all_pairs().collect();
     let both: BTreeSet<Pair> = shown.union(&named).copied().collect();
     assert_eq!(both, all, "{instruction} {encoding}");
     for (pair, reason) in &design.left {
@@ -149,20 +157,24 @@ fn every_pair_is_shown_by_a_row_that_stands_or_named(instruction: &str, encoding
     }
 }
 
-/// A pair with a column every word shows (the carry, the monitor) can be shown where the other level can; two such
-/// columns where any word stands; a named pair has its reason: no word, or no register for the value.
+/// A pair with a column every word shows (the carry, the monitor) can be shown where the other class can; a class the
+/// rules forbid is none [DDI0553 rB.z §C2.4.260 p.972, UDIV: "if d IN {13,15} || n IN {13,15} || m IN {13,15} then
+/// UNPREDICTABLE"].
 #[test]
 fn what_can_be_shown_and_why_not() {
-    let col = |p: &Plan<'_>, c: Column| p.columns.iter().position(|x| *x == c).unwrap();
     let udiv = plan("UDIV", "T1");
-    let (d, n, carry) = (
-        col(&udiv, Column::Field('d')),
-        col(&udiv, Column::Field('n')),
-        col(&udiv, Column::Carry),
-    );
-    assert!(udiv.can_show((d, 3, carry, 1)));
-    assert!(!udiv.can_show((d, 15, carry, 1)));
-    assert_eq!(udiv.why((d, 15, n, 3)), "no word the rules let stand");
+    let (d, carry) = (col(&udiv, Column::Field('d')), col(&udiv, Column::Carry));
+    assert!(udiv.can_show((d, group(&udiv, 'd', Group::Low), carry, 1)));
+    for g in [Group::Sp, Group::Pc] {
+        for letter in ['n', 'd', 'm'] {
+            assert_eq!(class_level(&udiv, letter, rules::Class::Group(g)), None);
+        }
+    }
+    // LR is one register: Rn LR and Rd another LR can't be, the same register is the class "same as Rn".
+    let n = col(&udiv, Column::Field('n'));
+    let lr = (group(&udiv, 'n', Group::Lr), group(&udiv, 'd', Group::Lr));
+    assert!(!udiv.can_show((n, lr.0, d, lr.1)));
+    assert_eq!(udiv.why((n, lr.0, d, lr.1)), "no word the rules let stand");
     let strex = plan("STREX", "T1");
     assert!(strex.can_show((
         col(&strex, Column::Carry),
@@ -173,151 +185,32 @@ fn what_can_be_shown_and_why_not() {
     assert!(plan("NOP", "T1").can_show((0, 1, 0, 1)));
 }
 
-/// A pair some word shows is reached, of two fields, a field and another column, and two other columns, a field's
-/// level past 32 too, and another column of one level, with the first word that shows it; a pair no word shows isn't,
-/// though each of its levels is shown.
-#[test]
-fn the_reach_is_the_pairs_some_word_shows() {
-    let mut reach = Reach::new(&[3, 40, 4, 2], 2);
-    let (first, second) = (
-        [Levels::Set(0b0101), Levels::Set(0b01)],
-        [Levels::Set(0b1000), Levels::One(1)],
-    );
-    reach.add(0, &[0, 35], &first);
-    reach.add(1, &[2, 1], &first);
-    reach.add(2, &[0, 1], &second);
-    reach.add(3, &[0, 35], &first);
-    let reached = [
-        ((0, 0, 1, 35), 0),
-        ((0, 2, 1, 1), 1),
-        ((0, 0, 1, 1), 2),
-        ((0, 0, 0, 0), 0),
-        ((1, 35, 2, 2), 0),
-        ((1, 1, 3, 0), 1),
-        ((0, 2, 2, 0), 1),
-        ((0, 0, 2, 3), 2),
-        ((2, 0, 2, 2), 0),
-        ((2, 3, 3, 1), 2),
-        ((3, 0, 3, 0), 0),
-    ];
-    for ((a, x, b, y), word) in reached {
-        assert!(reach.pair(a, x, b, y), "{a} {x} {b} {y}");
-        assert_eq!(reach.first(a, x, b, y), Some(word), "{a} {x} {b} {y}");
-    }
-    let not = [
-        (0, 2, 1, 35),
-        (0, 0, 0, 2),
-        (1, 35, 2, 3),
-        (0, 2, 2, 3),
-        (2, 0, 2, 3),
-        (2, 3, 3, 0),
-        (3, 0, 3, 1),
-    ];
-    for (a, x, b, y) in not {
-        assert!(!reach.pair(a, x, b, y), "{a} {x} {b} {y}");
-    }
-}
-
-mod a_pairs_first_word_shows_it_and_the_search_from_it_finds_the_same_row {
-    use super::a_pairs_first_word_shows_it_and_the_search_from_it_finds_the_same_row as check;
-
-    sim_test_support::test_each!(check; [
-        udiv_t1 = ("UDIV", "T1"),
-        cmp_register_t3 = ("CMP (register)", "T3"),
-        str_immediate_t4 = ("STR (immediate)", "T4"),
-        msr_register_t1 = ("MSR (register)", "T1"),
-    ]);
-}
-
-/// The first word the reach names for each two levels of two columns is the first standing word that shows them, by
-/// its levels; and the search for a row of a standing word that shows the pair, begun there, finds the row the search
-/// from the first word finds.
-fn a_pairs_first_word_shows_it_and_the_search_from_it_finds_the_same_row(
-    (instruction, encoding): (&str, &str),
-) {
-    let plan = plan(instruction, encoding);
-    let first = first_words(&plan);
-    for pair in every_two_levels(plan.counts()) {
-        let (c1, l1, c2, l2) = pair;
-        let start = plan.reach.first(c1, l1, c2, l2);
-        assert_eq!(start, first.get(&pair).copied(), "{instruction} {pair:?}");
-        let Some(start) = start.filter(|_| c1 < c2) else {
-            continue;
-        };
-        let mut base = plan.base[0].clone();
-        (base[c1], base[c2]) = (l1, l2);
-        let shows =
-            |other: &Vec<usize>| plan.shows_pair(&outside(String::new(), 0, other.clone()), pair);
-        let found = plan.standing_with(&base, &[c1, c2], start, shows);
-        assert_eq!(
-            found,
-            plan.standing_with(&base, &[c1, c2], 0, shows),
-            "{instruction} {pair:?}"
-        );
-    }
-}
-
-/// The number of the first standing word of `p` that shows each two levels of two columns, the first not after the
-/// second, by its levels: a scan of every word.
-fn first_words(p: &Plan<'_>) -> BTreeMap<Pair, usize> {
-    let mut first = BTreeMap::new();
-    let mut levels = vec![0; p.columns.len()];
-    let mut masks = Vec::new();
-    p.standing.for_each(|number, fields, insn| {
-        levels[..fields.len()].copy_from_slice(fields);
-        p.masks(&levels, p.rule.fields_of(insn.word()), &mut masks);
-        for (a, b) in (0..masks.len()).flat_map(|a| (a..masks.len()).map(move |b| (a, b))) {
-            let shown = masks[a]
-                .iter()
-                .flat_map(|x| masks[b].iter().map(move |y| (a, x, b, y)));
-            for pair in shown {
-                first.entry(pair).or_insert(number);
-            }
-        }
-    });
-    first
-}
-
-/// Every two levels of two columns of `counts` levels, the first not after the second.
-fn every_two_levels(counts: &[usize]) -> Vec<Pair> {
-    let columns = (0..counts.len()).flat_map(|a| (a..counts.len()).map(move |b| (a, b)));
-    columns
-        .flat_map(|(a, b)| {
-            (0..counts[a]).flat_map(move |x| (0..counts[b]).map(move |y| (a, x, b, y)))
-        })
-        .collect()
-}
-
 /// SP's value holds no level, a write of SP only its levels that are multiples of 4: named with the reason "no
 /// register".
 #[test]
 fn a_value_in_sp_or_written_to_it_can_be_shown_only_where_held() {
-    let col = |p: &Plan<'_>, c: Column| p.columns.iter().position(|x| *x == c).unwrap();
     let mov = plan("MOV (register)", "T1");
     let (m, value) = (col(&mov, Column::Field('m')), col(&mov, Column::Value('m')));
-    assert!(!mov.can_show((m, 13, value, 0)));
+    let (m_sp, d_sp) = (group(&mov, 'm', Group::Sp), group(&mov, 'd', Group::Sp));
+    assert!(!mov.can_show((m, m_sp, value, 0)));
     // A write of SP keeps the edge 0 and changes the edge 1.
     let d = col(&mov, Column::Field('d'));
-    assert!(mov.can_show((d, 13, value, 0)));
-    assert!(!mov.can_show((d, 13, value, 1)));
-    assert_eq!(mov.why((m, 13, value, 0)), "no register holds the value");
+    assert!(mov.can_show((d, d_sp, value, 0)));
+    assert!(!mov.can_show((d, d_sp, value, 1)));
+    assert_eq!(mov.why((m, m_sp, value, 0)), "no register holds the value");
     let named = mov.design().left;
     assert!(
-        named.contains(&((m, 13, value, 0), "no register holds the value")),
+        named.contains(&((m, m_sp, value, 0), "no register holds the value")),
         "{named:?}"
     );
 }
 
 /// Every shift type stands with an amount of 0 and with another, whatever the other fields: no pair of the shift's
-/// column is named (its words classify back, an amount included).
+/// column is named.
 #[test]
 fn every_shift_stands_with_and_without_an_amount() {
     let p = plan("CMP (register)", "T3");
-    let y = p
-        .columns
-        .iter()
-        .position(|c| *c == Column::Field('y'))
-        .unwrap();
+    let y = col(&p, Column::Field('y'));
     let design = p.design();
     let named: Vec<_> = design
         .left
@@ -326,63 +219,44 @@ fn every_shift_stands_with_and_without_an_amount() {
         .collect();
     let levels: BTreeSet<usize> = design.rows.iter().map(|r| r.levels[y]).collect();
     assert_eq!(levels, (0..16).collect());
-    assert!(named.iter().all(|((a, la, b, lb), _)| {
-        let other = if *a == y { (*b, *lb) } else { (*a, *la) };
-        matches!(p.columns[other.0], Column::Field('d' | 'n' | 'm' | 'S'))
-    }));
+    assert!(named.is_empty(), "{named:?}");
 }
 
-/// UDIV with a register SP or PC is UNPREDICTABLE: its pairs with Rd 15 are named, and a pair with Rd 3 only where
-/// the other register is SP or PC.
+/// UDIV with a register SP or the pc is UNPREDICTABLE [DDI0553 rB.z §C2.4.260 p.972]: those values are no class, so no
+/// row has them and no pair is named for them.
 #[test]
-fn a_pair_the_rules_forbid_is_named() {
+fn a_value_the_rules_forbid_is_no_class() {
     let p = plan("UDIV", "T1");
-    let d = p
-        .columns
-        .iter()
-        .position(|c| *c == Column::Field('d'))
-        .unwrap();
-    let left = p.design().left;
-    assert!(
-        left.iter()
-            .any(|((a, x, b, y), _)| (*a == d && *x == 15) || (*b == d && *y == 15))
-    );
-    for &((a, x, b, y), _) in &left {
-        let other = match (a == d && x == 3, b == d && y == 3) {
-            (true, _) => (b, y),
-            (_, true) => (a, x),
-            _ => continue,
-        };
-        let field = matches!(p.columns[other.0], Column::Field(_));
-        assert!(field && matches!(other.1, 13 | 15), "{other:?}");
+    for row in p.design().rows {
+        let f = p.rule().fields_of(row.word.word());
+        for letter in ['n', 'd', 'm'] {
+            assert!(!matches!(f.get(letter), 13 | 15), "{}", row.name);
+        }
     }
+    let d = col(&p, Column::Field('d'));
+    let classes = p.column_classes(d);
+    assert_eq!(
+        classes,
+        [
+            rules::Class::Group(Group::Low),
+            rules::Class::Group(Group::High),
+            rules::Class::Group(Group::Lr),
+            rules::Class::Same('n'),
+        ]
+    );
 }
 
-/// A row's word has the row's levels: the classifier gives them back.
+/// A row's word has the row's classes: the classifier gives them back.
 fn a_rows_word_classifies_to_its_levels(instruction: &str, encoding: &str) {
     let p = plan(instruction, encoding);
-    let rule = rule(instruction, encoding).unwrap();
-    // Each field column's place among the rule's fields.
-    let fields: Vec<(usize, usize)> = p
-        .columns
-        .iter()
-        .enumerate()
-        .filter_map(|(i, column)| match column {
-            Column::Field(letter) => Some((i, rule.fields().iter().position(|f| f.0 == *letter)?)),
-            _ => None,
-        })
-        .collect();
     for row in p.design().rows {
-        let word = rule.fields_of(p.word(&row).unwrap().word());
-        let classes: Vec<Option<usize>> = classify_fields(&rule.fields(), word).collect();
-        for &(i, f) in &fields {
-            assert_eq!(
-                classes[f],
-                Some(row.levels[i]),
-                "{instruction} {}",
-                row.name
-            );
-        }
+        let classes = p.classify(row.word.word()).unwrap();
+        assert_eq!(
+            p.column_sets(&classes),
+            row.classes,
+            "{instruction} {}",
+            row.name
+        );
     }
 }
 
@@ -753,7 +627,7 @@ fn a_monitor_is_the_stores_own_or_anywhere_aligned_or_open() {
 #[test]
 fn the_operations_are_the_columns_that_choose_the_operation() {
     let ops = |instruction: &str, encoding: &str| {
-        let p = columns_of(instruction, encoding);
+        let p = plan(instruction, encoding);
         p.operations()
             .into_iter()
             .map(|c| p.columns[c])
@@ -921,28 +795,34 @@ fn a_pc_write_stands_only_last_in_an_it_block_and_a_compare_anywhere() {
     }
 }
 
-/// A tuple of fields' levels has one word, each field the level's value, or none: UBFX's lsb and width over 31 don't stand.
+/// A row whose word doesn't stand at its place shows no pair and no triple: BX writes the pc, so not with two
+/// instructions of its block left (the rule's `writes_pc`).
 #[test]
-fn a_tuple_of_levels_has_the_word_of_their_values_or_none() {
+fn a_row_that_doesnt_stand_shows_nothing() {
+    let p = plan("BX, BXNS", "T1");
+    let row = Row {
+        position: Position::Left(2),
+        ..p.design().rows[0].clone()
+    };
+    assert_eq!(p.shows(&row), None);
+    assert_eq!(p.triples_of(&row), Vec::new());
+}
+
+/// A combination's word stands: UBFX's lsb and width over 31 don't [DDI0553 rB.z §C2.4.258 p.969, "msbit = lsbit +
+/// widthminus1; if msbit > 31 then UNPREDICTABLE"]; each lsb has its width at the bound, the edge.
+#[test]
+fn a_combination_has_a_word_that_stands() {
     let p = plan("UBFX", "T1");
-    let value = |width: usize, l: usize| levels(Kind::Imm, width)[l].0;
-    let (mut stand, mut none) = (0, 0);
-    for (i, w) in (0..levels(Kind::Imm, 5).len()).flat_map(|i| (0..7).map(move |w| (i, w))) {
-        let word = p.standing.get(&[3, i, 2, w]);
-        let expected = value(5, i) + value(5, w) <= 31;
-        assert_eq!(word.is_some(), expected, "{i} {w}");
-        if let Some(insn) = word {
-            let f = p.rule().fields_of(insn.word());
-            assert_eq!(
-                (f.get('n'), f.get('i'), f.get('d'), f.get('w')),
-                (3, value(5, i), 2, value(5, w))
-            );
-            stand += 1;
-        } else {
-            none += 1;
+    let mut bounds = BTreeSet::new();
+    for combo in &p.combos {
+        let f = p.rule().fields_of(combo.word);
+        assert!(f.get('i') + f.get('w') <= 31, "{:08x}", combo.word);
+        if f.get('i') + f.get('w') == 31 {
+            bounds.insert(f.get('i'));
         }
     }
-    assert!(stand > 0 && none > 0);
+    let lsbs: BTreeSet<u32> = levels(Kind::Imm, 5).into_iter().map(|l| l.0).collect();
+    assert_eq!(bounds, lsbs);
 }
 
 /// Columns every word shows, before another column and after it: their pairs can be shown where the other's level can.
@@ -951,7 +831,9 @@ fn a_column_every_word_shows_pairs_in_any_order() {
     let p = plan("MSR (register)", "T1");
     let col = |c: Column| p.columns.iter().position(|x| *x == c).unwrap();
     let (n, priority) = (col(Column::Field('n')), col(Column::Basepri));
-    assert!(p.can_show((n, 3, priority, 2)) && !p.can_show((n, 13, priority, 2)));
+    assert!(p.can_show((n, group(&p, 'n', Group::Low), priority, 2)));
+    // MSR's Rn SP is UNPREDICTABLE [DDI0553 rB.z §C2.4.126 p.760]: no class.
+    assert_eq!(class_level(&p, 'n', rules::Class::Group(Group::Sp)), None);
     let spsel = col(Column::Spsel);
     let (first, second) = (spsel.min(priority), spsel.max(priority));
     assert!(p.can_show((first, 1, second, 1)));
@@ -977,7 +859,7 @@ fn a_table_branchs_base_that_is_its_own_index_addresses_the_data_window() {
     assert!(seen > 0);
 }
 
-/// A row shows a value's edge only where its register holds it in the case: MSR's fix of the bits of MSP, PSP,
+/// A row takes a value's edge only where its register holds it in the case: MSR's fix of the bits of MSP, PSP,
 /// BASEPRI, and CONTROL that this ISA hasn't makes those edges held by no register, and their pairs say so.
 #[test]
 fn an_edge_the_rules_fix_changes_isnt_shown() {
@@ -999,7 +881,8 @@ fn an_edge_the_rules_fix_changes_isnt_shown() {
         shown += usize::from(held && holds == Some(true));
         lost += usize::from(holds == Some(false));
     }
-    assert!(shown > 0 && lost > 0, "{shown} {lost}");
+    // A row's other columns take only levels its word holds (the note: masks).
+    assert!(shown > 0 && lost == 0, "{shown} {lost}");
     // The edge 1 isn't held where the word writes MSP: a pair of it with that SYSm is named.
     let one = (0..p.counts[n])
         .find(|&l| p.level_name(n, l) == "n:1")
@@ -1032,7 +915,17 @@ fn a_rule_without_a_word_names_every_pair() {
     );
     let col = |c: Column| p.columns.iter().position(|x| *x == c).unwrap();
     assert!(!p.can_show((col(Column::Carry), 1, col(Column::Monitor), 1)));
-    let row = outside("x".into(), 0, vec![0; p.counts.len()]);
+    let row = Row {
+        name: "x".into(),
+        number: 0,
+        word: p.insn(p.fixed.2),
+        levels: vec![0; p.counts.len()],
+        classes: Vec::new(),
+        position: Position::Outside,
+        executes: true,
+        offset: 0,
+        xpsr: None,
+    };
     assert!(p.case(&row, 0).is_none());
 }
 
@@ -1066,9 +959,12 @@ fn a_rule_without_a_word_has_no_triples_row() {
 fn each_list_is_a_word_of_its_own() {
     let p = plan("LDM, LDMIA, LDMFD", "T1");
     let lists: Vec<u32> = levels(Kind::List, 8).into_iter().map(|l| l.0).collect();
-    for (l, list) in lists.iter().enumerate() {
-        let insn = p.standing.get(&[1, l]).unwrap();
-        assert_eq!(p.rule().fields_of(insn.word()).get('r'), *list);
+    // DDI0553 rB.z §C2.4.76 p.659: "if BitCount(registers) < 1 then UNPREDICTABLE": every pattern stands.
+    for list in &lists {
+        let class = rules::Class::Pattern(*list, 0);
+        assert!(class_level(&p, 'r', class).is_some(), "{list:#x}");
+        let has = |c: &Combo| p.rule().fields_of(c.word).get('r') == *list;
+        assert!(p.combos.iter().any(has), "{list:#x}");
     }
     let ones: BTreeSet<u32> = lists.iter().map(|l| l.count_ones()).collect();
     assert!(
@@ -1102,42 +998,6 @@ fn a_value_in_a_role_register_is_not_held() {
         );
     }
     assert!(seen > 0);
-}
-
-/// A replacement is the design row it replaces with the pair's levels and one other column changed, where such a row
-/// shows the pair.
-fn a_replacement_changes_one_other_column((instruction, encoding): (&str, &str)) {
-    let p = plan(instruction, encoding);
-    let base = &p.base;
-    let rows = p.design().rows;
-    let replacements: Vec<&Row> = rows.iter().filter(|r| r.name.contains('+')).collect();
-    assert!(!replacements.is_empty(), "{instruction}");
-    let mut one = 0;
-    for row in &replacements {
-        let i = usize::from_str_radix(row.name.split('+').next().unwrap(), 16).unwrap();
-        let changed = row
-            .levels
-            .iter()
-            .zip(&base[i])
-            .filter(|(a, b)| a != b)
-            .count();
-        one += usize::from(changed <= 3);
-    }
-    assert!(
-        one * 10 >= replacements.len() * 9,
-        "{instruction}: {one} of {}",
-        replacements.len()
-    );
-}
-
-mod a_replacement_changes_one_other_column {
-    use super::a_replacement_changes_one_other_column as check;
-
-    sim_test_support::test_each!(check; [
-        udiv_t1 = ("UDIV", "T1"),
-        cmp_register_t3 = ("CMP (register)", "T3"),
-        mla_t1 = ("MLA", "T1"),
-    ]);
 }
 
 /// No part of a field is drawn: each level is one value, the same every time.
@@ -1250,11 +1110,7 @@ fn a_loads_memory_is_its_columns_edge_or_function() {
     let row = &store.design().rows[0];
     assert_eq!(store.case(row, 0).unwrap().memory, Memory::Store);
     // A table branch reads its table.
-    assert!(
-        columns_of("TBB, TBH", "T1")
-            .columns
-            .contains(&Column::Memory)
-    );
+    assert!(plan("TBB, TBH", "T1").columns.contains(&Column::Memory));
 }
 
 /// The nPRIV column of CPS, MRS, and MSR is CONTROL's bit 0; SPSEL stays the hash's, both values seen.
@@ -1288,7 +1144,6 @@ fn a_copy_of_rm_holds_rms_register() {
     let p = plan("CLZ", "T1");
     assert!(!p.columns.contains(&Column::Field('k')));
     let rows = p.design().rows;
-    assert!(rows.len() > 100, "{}", rows.len());
     let mut others = 0;
     for row in rows {
         let f = p.rule().fields_of(p.word(&row).unwrap().word());
@@ -1296,7 +1151,7 @@ fn a_copy_of_rm_holds_rms_register() {
         others += usize::from(f.get('d') != f.get('m'));
     }
     // Rm's own register, not the destination's.
-    assert!(others > 100, "{others}");
+    assert!(others > 0, "{others}");
 }
 
 /// A load of the pc shows the memory column's first eight levels: a target's low two bits each, and each kind of target.
@@ -1373,11 +1228,18 @@ fn the_other_registers_hold_their_markers_and_the_state_both_values() {
 fn every_combination_of_few_levels_has_a_row() {
     let p = plan("CPS", "T1");
     let product: usize = p.counts.iter().product();
-    let distinct: BTreeSet<&Vec<usize>> = p.base.iter().collect();
-    assert_eq!((p.base.len(), distinct.len()), (product, product));
+    let rows = p.design().rows;
+    let distinct: BTreeSet<&Vec<usize>> = rows.iter().map(|r| &r.levels).collect();
+    // I and F both 0 is UNPREDICTABLE [DDI0553 rB.z §C2.4.43 p.606]: a quarter of the combinations.
+    assert_eq!(
+        (rows.len(), distinct.len()),
+        (product * 3 / 4, product * 3 / 4)
+    );
     assert!(p.columns.contains(&Column::Masks));
+    // CPSIE and CPSID: `im`, one bit, a column of its own, not a register's group [DDI0553 rB.z §C2.4.43 p.606].
+    assert_eq!(p.counts[col(&p, Column::Field('m'))], 2);
     // Fewer than the preserved state's rows: they repeat.
-    assert_eq!(plan("NOP", "T1").base.len(), 32);
+    assert_eq!(plan("NOP", "T1").design().rows.len(), 32);
 }
 
 /// MSR: a value with each state its register's write reads, in a row that is privileged.
@@ -1465,7 +1327,7 @@ fn ge_and_the_relative_values_are_their_columns() {
         }
     }
     assert_eq!(seen, (0..4).collect());
-    let memory = columns_of("LDR (immediate)", "T3");
+    let memory = plan("LDR (immediate)", "T3");
     let (c, sel) = (
         memory
             .columns
@@ -1505,7 +1367,7 @@ fn the_values_relative_to_an_immediate_are_at_it() {
             "{word:x}"
         );
     }
-    let p = columns_of("SSAT", "T1");
+    let p = plan("SSAT", "T1");
     let n = p.columns.iter().position(|c| *c == Column::Value('n'));
     assert_eq!(p.counts[n.unwrap()], 16);
     assert_eq!(p.level_name(n.unwrap(), 15), "n:rel3");
@@ -1544,7 +1406,7 @@ fn the_values_relative_to_a_saturations_width_are_at_its_bounds() {
 #[test]
 fn a_row_without_effect_shows_no_pair_of_other_columns() {
     let check = |instruction: &str, word: u32, column: Column, level: usize, without: bool| {
-        let p = columns_of(instruction, "T1");
+        let p = plan(instruction, "T1");
         let c = p.columns.iter().position(|x| *x == column).unwrap();
         let mut levels = vec![0; p.columns.len()];
         levels[c] = level;
@@ -1603,8 +1465,8 @@ fn the_cases_of_the_committed_files_never_change() {
     let rows = p.design().rows;
     let row = rows.iter().find(|r| r.name == "000").unwrap();
     let s = p.case(row, 0).unwrap().case;
-    // The byte 1, S 0, R0 = 0 + 1.
-    assert_eq!(s.insn, Insn::Wide(0xF100, 0x0001));
+    // The first combination: the byte 1, S 0, Rn the low group's first (R0), Rd its first free one (R1) = 0 + 1.
+    assert_eq!(s.insn, Insn::Wide(0xF100, 0x0101));
     let st = &s.state;
     assert_eq!(
         (st.regs[0], st.regs[1], st.regs[14], st.regs[15]),
@@ -1621,11 +1483,13 @@ fn the_cases_of_the_committed_files_never_change() {
         .find(|r| r.name == "it-run-1")
         .unwrap();
     let s = p.case(&row, 0).unwrap().case;
-    // The first place, the last of its block: the second ITSTATE, NE, and the second of the flags it passes with, V alone.
-    assert_eq!(s.insn, Insn::Narrow(0x1C00));
+    // The first place, the last of its block: the second ITSTATE, NE, and the second of the flags it passes with, V alone;
+    // the first combination (imm3 0, Rn R0, Rd R1), Rn's value its column's level from the row's number 0 on, the
+    // column's place 2: the largest.
+    assert_eq!(s.insn, Insn::Narrow(0x1C01));
     assert_eq!(
         (s.state.regs[0], s.state.regs[6], s.state.xpsr),
-        (0, 0xD19C_6732, 0x1100_1800)
+        (0x7FFF_FFFF, 0xD19C_6732, 0x1100_1800)
     );
 }
 
@@ -1707,29 +1571,14 @@ fn level_of(p: &Plan<'_>, row: &Row, c: Column) -> Option<usize> {
 }
 
 /// The committed lines of each kind of row and role, word and state, so that each part's rule is pinned: a base
-/// with an index, a replacement row, a branch target, a store-exclusive's monitor, a triple's row, a greedy design, the
+/// with an index, a branch target, a store-exclusive's monitor, a triple's row, a greedy design, the
 /// levels of a list and of an immediate.
 mod the_committed_lines_of_each_kind_of_row_never_change {
     use super::{Column, Plan, Row, level_of, pin};
 
     #[test]
     fn a_base_with_an_index() {
-        pin(
-            ("LDR (register)", "T2"),
-            "ldr-register.txt",
-            |_, r| !r.name.contains('+'),
-            2,
-        );
-    }
-
-    #[test]
-    fn a_replacement() {
-        pin(
-            ("LDR (register)", "T2"),
-            "ldr-register.txt",
-            |_, r| r.name.contains('+'),
-            2,
-        );
+        pin(("LDR (register)", "T2"), "ldr-register.txt", |_, _| true, 2);
     }
 
     #[test]
@@ -1929,7 +1778,7 @@ fn a_word_of_p_0_and_w_0_is_unindexed() {
         ("LDM, LDMIA, LDMFD", "T2", 0xE892_0003, false),
         ("LDR (immediate)", "T3", 0xF8D2_1020, false),
     ] {
-        let p = columns_of(instruction, encoding);
+        let p = plan(instruction, encoding);
         let f = p.rule.fields_of(word);
         assert_eq!(p.unindexed(f), expected, "{word:x}");
     }
@@ -1967,7 +1816,7 @@ fn every_level_has_its_name() {
         ("LDREX", "T1"),
         ("SEL", "T1"),
     ] {
-        let p = columns_of(instruction, encoding);
+        let p = plan(instruction, encoding);
         let names = (0..p.columns.len())
             .flat_map(|c| (0..p.counts[c]).map(move |l| (c, l)))
             .map(|(c, l)| p.level_name(c, l));

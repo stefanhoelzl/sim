@@ -209,10 +209,13 @@ mod an_unaligned_multiple_access_is_ruled {
 }
 
 /// SMLAD's ruling sets Q: of a toy that doesn't set it and one that does (`xpsr` 1 << 27), or of two that don't, on the corner
-/// row's words alone: both products 2^30 in R1 and R2, the sum in R3's hands.
+/// row's words alone, four different low registers: both products 2^30 in Rn and Rm, the sum in Ra's hands.
 fn smlad(xpsr: u32) -> Generated {
-    const ONLY: Function =
-        Function::forbid(|f, m| [f.get('n'), m, f.get('a'), f.get('d')] != [1, 2, 3, 0]);
+    const ONLY: Function = Function::forbid(|f, m| {
+        let regs = [f.get('n'), m, f.get('a'), f.get('d')];
+        let distinct = (0..4).all(|i| !regs[..i].contains(&regs[i]));
+        !(distinct && regs.iter().all(|&r| r < 8))
+    });
     let config = Config {
         records: 1,
         stop: &GO_ON,

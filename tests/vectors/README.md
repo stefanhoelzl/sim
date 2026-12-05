@@ -5,15 +5,16 @@ Each vector is one T32 instruction (Armv8-M Mainline with the DSP extension) run
 outcome was produced identically by **both** oracles, Unicorn and QEMU 11, except where a rule of the generator sets
 it from DDI0553 (`ruled`): one oracle gives it, the other's outcome is in the vector and recorded as a disagreement.
 
-Each encoding has rows that show every pair of levels of every two of its columns (its fields, the values of the
-registers it reads, its memory, the address's offset, page, index, and target, the flags, the monitor, and the state it
-reads), registers as single values, where a word the rules let stand shows the pair and the oracles keep a case of it;
-the triples of an operation with two values' edges; and rows in IT blocks. Every part of a case is a level, a marker,
-or a function of its row's number, each value written down with the fault it shows (`sim_vectors::plan::values`).
+Each encoding has rows that show every pair of levels of every two of its columns (the classes of the values its rules
+choose for its fields, the values of the registers it reads, its memory, the address's offset, page, index, and
+target, the flags, the monitor, and the state it reads), where a word the rules let stand shows the pair and the oracles
+keep a case of it; every allowed register number in each register field; the triples of an operation with two values'
+edges; and rows in IT blocks. Every part of a case is a level, a marker, or a function of its row's number, each value
+written down with the fault it shows (`sim_vectors::plan::values`).
 `gen` counts the pairs and triples shown and names the others with their reasons.
 
 Protected path: add-only, except a regeneration the human decides (the integer vectors, vectors-and-speed features 3
-and 17 and fast-tests feature 8; BKPT's, in place, vectors-and-speed feature 4). New vectors go into new files (`./x vectors gen ... --out <new
+and 17 and fast-tests features 8 and 12b; BKPT's, in place, vectors-and-speed feature 4). New vectors go into new files (`./x vectors gen ... --out <new
 file>`, or another `--root`); `gen` never overwrites a file.
 
 ## Layout
@@ -23,7 +24,7 @@ file>`, or another `--root`); `gen` never overwrites a file.
 | `thumb/<class>.txt` | format A: the agreeing vectors of one class, a described instruction (`add-immediate.txt` for `ADD (immediate)`) or `undefined`; the generator writes them |
 | `thumb/fp_*.json`, `thumb/stkof.json` | format 2: the vectors of the FP and stack-limit classes of the legacy generator, kept until a feature that describes those instructions regenerates them |
 | `disagreements/<id>.json` | the cases where the oracles disagree (shrunk), one file each |
-| `hw-capture-queue/<class>.jsonl` | one file per class with new disagreements, a line per disagreement: input for a hardware capture; never appended to, `gen` refuses to overwrite it; the lines of a regeneration that found a class's file there go into `<class>-systematic.jsonl` |
+| `hw-capture-queue/<class>.jsonl` | one file per class with new disagreements, a line per disagreement: input for a hardware capture; never appended to, `gen` refuses to overwrite it; the lines of a regeneration that found a class's file there go into `<class>-systematic.jsonl` (fast-tests feature 8) and `<class>-tree.jsonl` (feature 12b) |
 
 The records and queue files of earlier generators (`<class>-s<seed>-...`, `<class>-seed<N>.jsonl`, and `<class>`
 with `_`, the legacy generator's) stay with their earlier state format.
@@ -41,8 +42,7 @@ T1 0fc|f80f 3eff|5d5372ea a863e463 ff287720 0 baa9d77e bc7ea7c5 96653f9a eef94a 
 - The header: `A`, the class's name, the ISA, and the oracles that agreed on every outcome but a ruled one.
 - The vector's fields, in order:
   1. the encoding's name in the decode tables (`T3`, or `T16` and `T32` for an undefined word) and the row's name: a
-     design row's number (`0c5`), a replacement of a pair no design row shows (`0c5+n=3,m:80000000`), a row of a
-     pair whose rows gave no vector (`again0+...`), a triple's (`e...`), an offset of an unaligned base
+     design row's number (`0c5`), a row of a pair whose rows gave no vector (`again0+...`), a triple's (`e...`), an offset of an unaligned base
      (`unaligned1`), a place in an IT block (`it-run-last`, `it-skip-inner`), a condition with its NZCV
      (`it08-4`), an undefined word's number (`00`); unique per encoding;
   2. `insn`: the halfwords, the first first (`4408`, `f102 0301`); in memory each halfword is little-endian, the first
@@ -132,21 +132,28 @@ outcomes are format 3's JSON (`regs`, `xpsr`, `msp`, `psp`, `primask`, `faultmas
   - PLD and PLDW (immediate, register) complete and only the pc moves [§C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw
     then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"], which Unicorn gives; QEMU's PLDW jumps
     to 0 and leaves the Thumb state.
-- An encoding's plan (`sim_vectors::plan`): its columns are its fields, each value of a field a level (`levels`: an
-  immediate's 0, all ones, lowest and highest bit, and patterns that tell its bits apart; a list's all, lowest,
-  highest, patterns, and their complements; a modified immediate's forms and rotations; a shift's types with four
-  amounts), a value for each register it reads (no base, index, or target), the memory's words for a load or a table
+- An encoding's plan (`sim_vectors::plan`): its columns are its fields, each level a class of the values the rules
+  choose for the field given the exact values of the fields before it (a register's group, low, high, SP, LR, or the
+  pc, where allowed, and the same register as an earlier field; an immediate's or a list's patterns, `levels`: an
+  immediate's 0, all ones, lowest and highest bit, and patterns that tell its bits apart, a list's all, lowest,
+  highest, patterns, and their complements, a modified immediate's forms and rotations, a shift's types with four
+  amounts; the edges of the field's condition, such as a list of only the base; a hint's number, one class), a value
+  having every class it belongs to; a value for each register it reads (no base, index, or target), the memory's words for a load or a table
   branch, a base's offset 0 to 3 where it needn't be aligned and whether the access lies at a page's end, an index, a
   branch target (near, the window's ends, far, with each value of its low two bits), the carry (the whole NZCV for a
   condition), the monitor of an exclusive, nPRIV for CPS, MRS, and MSR, and the state it reads: SPSEL (MSP, PSP, and
   both the same) and the pc where a word names SP or the pc, GE (SEL), BASEPRI, PRIMASK and FAULTMASK, and the APSR
   (MRS, MSR, CPS). A value's levels are 5 edges (0, 1, the largest, the smallest, -1; a shift amount in a register 0,
   1, 31, 32, 33) and its list's values, each with the fault it shows, and for an operand of an immediate those
-  relative to it (equal, one below, its negative, its complement; a saturation's bounds). The design's rows are every
-  combination where an encoding has at most 256, else the orthogonal array of GF(q) or a greedy design, whichever is
-  smaller, of the level counts alone, repeated to 32 rows. Which fields' levels have a word the tables find for the
-  encoding and the rules let stand is known before any oracle runs; a row stands where its levels have one, and a pair
-  that no row shows gets a replacement row where a word can show it. A value counts only where its register holds it:
+  relative to it (equal, one below, its negative, its complement; a saturation's bounds). One pass over each field's
+  choices builds every combination of classes whose word the tables find for the encoding and the rules let stand,
+  before any oracle runs, and so the pairs a row can show. The rows: every combination of levels a combination holds
+  where an encoding has at most 256; else the columns of the most levels (8 or more, held by two at least) take theirs
+  from the orthogonal array of GF(q) or a greedy design, whichever is smaller, each such row the combination that holds
+  them and shows the most pairs no row shows yet, its other columns chosen one by one; then a row for each pair still
+  missing; at least 32 rows. A group's register varies over the rows, so that each allowed register number appears in
+  each register field, and a hint's number, with a row each where they are more than the rows. A value counts only
+  where its register holds it:
   not SP or the pc, no base, index, or target, the first column of its register, and not one a write of SP would
   change; a row whose word has no effect (a failed condition, a store-exclusive without its monitor, an unprivileged
   MSR, MRS, or CPS of what it can't reach) shows no pair of other columns. Then the triples of each operation column
@@ -171,8 +178,9 @@ outcomes are format 3's JSON (`regs`, `xpsr`, `msp`, `psp`, `primask`, `faultmas
   isn't a multiple of 4 tries the address made one. It stops at its first known cause: a disagreement or an agreed
   outcome other than DDI0553's. A pair whose rows gave no vector gets up to 4 rows of its own. `gen` prints per class
   the vectors, the rows, the cases, the pairs and triples shown of those claimed, a `left` line per pair whose rows
-  gave no vector with its cases' reasons, and a `never` line per encoding with the pairs and triples no word or
-  register can show, by reason.
+  gave no vector with its cases' reasons, and a `never` line per encoding with the pairs of chosen classes and the
+  triples no combination or register can show, by reason; a value the rules forbid is no class, its citation in the
+  rule.
 - The undefined words: of 16 bits, those that show a pair of values of two nibbles that none before shows; of 32
   bits, a covering of the first halfword's op, the 3 bits below it, its two low nibbles, and the second halfword's
   nibbles. One in 8 stands last in an IT block of AL, the others outside one, so that no condition skips them.

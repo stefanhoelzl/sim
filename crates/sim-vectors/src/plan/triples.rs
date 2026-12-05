@@ -4,9 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use super::values::levels;
-use super::{Column, EDGES, Plan, Row, listed, outside};
-use crate::rules::Kind;
+use super::{Column, EDGES, Plan, Row, listed};
+use crate::cases::Position;
+use crate::rules::{self, Kind};
 
 /// A triple: the operation column and its level, then two value columns, each with an edge.
 pub(crate) type Triple = (usize, usize, usize, usize, usize, usize);
@@ -100,17 +100,15 @@ impl Plan<'_> {
         let Some((sysm, value)) = at(Column::Field('x')).zip(at(Column::Value('n'))) else {
             return Vec::new();
         };
-        let registers = self.fields.iter().filter(|f| f.0 == 'x');
-        let registers = registers.flat_map(|f| levels(f.1, f.2.len()));
-        let state = |register: u32| match register {
-            8 | 9 | 20 => at(Column::Spsel),
-            17 | 18 => at(Column::Basepri),
-            16 | 19 => at(Column::Masks),
+        let state = |class: rules::Class| match class {
+            rules::Class::Pattern(8 | 9 | 20, _) => at(Column::Spsel),
+            rules::Class::Pattern(17 | 18, _) => at(Column::Basepri),
+            rules::Class::Pattern(16 | 19, _) => at(Column::Masks),
             _ => None,
         };
+        let registers = self.column_classes(sysm).into_iter().enumerate();
         registers
-            .enumerate()
-            .filter_map(|(level, (r, _))| Some((sysm, level, value, state(r)?)))
+            .filter_map(|(level, class)| Some((sysm, level, value, state(class)?)))
             .collect()
     }
 
@@ -162,7 +160,7 @@ impl Plan<'_> {
         }
         let (mut out, mut none) = (Vec::new(), Vec::new());
         while let Some(t) = left.pop_first() {
-            let number = 2 * self.base.len() + out.len();
+            let number = 2 * rows.len() + out.len();
             let Some(row) = self.triple_row(t, number) else {
                 none.push((t, "no word holds both values"));
                 continue;
@@ -178,8 +176,8 @@ impl Plan<'_> {
         }
     }
 
-    /// The row `number` of the triple `t`: the first of the design's rows, from the row's number on, that shows it once its
-    /// levels are set, else the first standing word that does.
+    /// The row `number` of the triple `t`: of the first combination, from the row's number on, whose row with the
+    /// triple's levels shows it.
     fn triple_row(&self, triple: Triple, number: usize) -> Option<Row> {
         let (op, level, a, x, b, y) = triple;
         let name = format!(
@@ -188,22 +186,10 @@ impl Plan<'_> {
             self.level_name(a, x),
             self.level_name(b, y)
         );
-        let fix = |mut levels: Vec<usize>| {
-            (levels[op], levels[a], levels[b]) = (level, x, y);
-            levels
-        };
-        let rows = self.base.len();
-        let mut designs = (0..rows).map(|k| fix(self.base[(number + k) % rows].clone()));
-        let shows = |levels: &Vec<usize>| {
-            let row = outside(name.clone(), number, levels.clone());
-            self.triples_of(&row).contains(&triple)
-        };
-        let base = fix(vec![0; self.counts.len()]);
-        let kept = [op];
-        let levels = designs
-            .find(|other| shows(other))
-            .or_else(|| self.standing_with(&base, &kept, 0, shows));
-        levels.map(|levels| outside(name.clone(), number, levels))
+        let mut pins = vec![None; self.counts.len()];
+        (pins[op], pins[a], pins[b]) = (Some(level), Some(x), Some(y));
+        let shows = |row: &Row| self.triples_of(row).contains(&triple);
+        self.chosen_row((&name, number), &pins, Position::Outside, shows)
     }
 }
 

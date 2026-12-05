@@ -18,9 +18,15 @@
 //! condition that joins fields belongs to the last of them. A word is UNPREDICTABLE where one field's function forbids
 //! its value ([`Rule::forbids`]). Where a kind keeps values out of the levels (MSR's mask '00', IT's firstcond
 //! '1111'), the function forbids them too; a `SEE` line is the decode tables'.
+//!
+//! The values to test are the rules' too ([`Rule::choices`]): each field, given the exact values of the fields before
+//! it, chooses values that its function allows, each naming its class ([`Class`]), through shared helpers by the
+//! field's kind.
 
+mod choose;
 mod table;
 
+pub(crate) use choose::{Choice, Chooser, Class, Group};
 pub(crate) use table::RULES;
 
 use crate::format::{Exception, Final, Outcome, State};
@@ -133,6 +139,9 @@ pub(crate) fn fixed(pattern: &str) -> (u8, u32, u32) {
 pub(crate) struct Bits(u32);
 
 impl Bits {
+    /// No bit: a field the pattern hasn't.
+    pub(crate) const NONE: Self = Self(0);
+
     /// The number of them.
     pub(crate) const fn len(self) -> usize {
         self.0.count_ones() as usize
@@ -191,6 +200,9 @@ pub(crate) enum Kind {
     Values(&'static [u32]),
     /// An IT mask: each, of a block of 1, 2, 3, or 4 instructions.
     Mask,
+    /// A number of its own, every value but these, which are other instructions': one class, whose value rotates over the
+    /// rows (the reserved hints' `h`).
+    Number(&'static [u32]),
 }
 
 impl Kind {
@@ -210,7 +222,8 @@ impl Kind {
         }
     }
 
-    /// The number of levels of a field of this kind `width` bits wide.
+    /// The number of patterns of a field of this kind `width` bits wide ([`crate::plan::values::levels`]).
+    #[cfg(test)]
     pub(crate) fn classes(self, width: usize) -> usize {
         crate::plan::values::levels(self, width).len()
     }
@@ -271,13 +284,6 @@ pub(crate) const PLAIN: Roles = Roles {
 };
 
 /// A field's verdict on one of its values, given the fields before it.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the verdicts and the chosen values are feature 12b's tree's; only the tests read them here"
-    )
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
     /// UNPREDICTABLE.
@@ -300,13 +306,6 @@ pub(crate) struct Function {
     /// Whether a value is UNPREDICTABLE.
     forbidden: fn(Fields, u32) -> bool,
     /// The chosen values.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the verdicts and the chosen values are feature 12b's tree's; only the tests read them here"
-        )
-    )]
     chosen: &'static [Pick],
 }
 
@@ -324,14 +323,12 @@ impl Function {
         Self { chosen, ..self }
     }
 
+    /// The chosen values.
+    pub(crate) const fn picks(&self) -> &'static [Pick] {
+        self.chosen
+    }
+
     /// The verdict on `v`, given the fields `before` it.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the verdicts and the chosen values are feature 12b's tree's; only the tests read them here"
-        )
-    )]
     pub(crate) fn verdict(&self, before: Fields, v: u32) -> Verdict {
         if (self.forbidden)(before, v) {
             Verdict::Forbidden
@@ -524,7 +521,7 @@ impl Rule {
     }
 
     /// The function of the field `letter`, if it has one.
-    fn function(&self, letter: char) -> Option<&Function> {
+    pub(crate) fn function(&self, letter: char) -> Option<&Function> {
         let named = self.functions.iter().find(|(l, _)| l.contains(letter));
         named.map(|(_, function)| function)
     }

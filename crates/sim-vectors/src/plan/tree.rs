@@ -1,0 +1,506 @@
+//! The combinations of an encoding's chosen classes: one pass over each field's choices ([`Rule::choices`]), given the
+//! exact values of the fields before it, builds every combination whose word the tables find for the encoding and the
+//! rules let stand. A value of several classes has each. A field's levels are the classes its combinations have; the
+//! pairs the combinations show are those a row can show.
+
+use super::values::PCS;
+use super::{Column, NAMED, Plan, Row, STACKS, holds, names, pairs_of_sets};
+use crate::cases::{Class, Position, allowed, found};
+use crate::format::Insn;
+use crate::items::Pair;
+use crate::rules::{self, Bits, Choice, Field, Kind, Monitor, Rule};
+
+/// A field of the pass: an amount is its shift's.
+#[derive(Clone, Debug)]
+pub(super) struct Slot {
+    /// Its letter.
+    pub(super) letter: char,
+    pub(super) bits: Bits,
+    /// The bits of a shift's amount.
+    amount: Bits,
+    /// Whether it names a register.
+    pub(super) register: bool,
+    /// Whether it is a number of its own kind, whose value rotates over the rows.
+    pub(super) number: bool,
+    /// Its chooser.
+    pub(super) chooser: rules::Chooser,
+    /// The classes its choices named, in the order the pass met them.
+    pub(super) classes: Vec<rules::Class>,
+}
+
+/// The word being built and each field's classes so far.
+#[derive(Clone, Debug, Default)]
+struct State {
+    word: u32,
+    levels: Vec<u32>,
+}
+
+/// A combination of the fields' classes that a standing word shows.
+#[derive(Clone, Debug)]
+pub(super) struct Combo {
+    /// The classes of each field, a bit each.
+    pub(super) levels: Vec<u32>,
+    /// The word.
+    pub(super) word: u32,
+    /// The levels of each field column, a bit each.
+    pub(super) columns: Vec<u32>,
+    /// The levels each other column holds, a bit each.
+    pub(super) held: Vec<u32>,
+    /// The indexes of its pairs of two field columns.
+    pub(super) pairs: Vec<usize>,
+}
+
+impl Combo {
+    /// The levels of the column `c` it has (a bit each), the first `fields` columns being fields.
+    pub(super) fn set(&self, c: usize, fields: usize) -> u32 {
+        if c < fields {
+            self.columns[c]
+        } else {
+            self.held[c - fields]
+        }
+    }
+}
+
+/// A field column: the field, and its classes of the combinations.
+#[derive(Clone, Debug)]
+pub(super) struct FieldColumn {
+    slot: usize,
+    /// The field's class of each of the column's levels.
+    levels: Vec<usize>,
+}
+
+/// The fields `fields` but the amounts, which their shifts set.
+pub(super) fn slots(rule: &Rule, fields: &[Field]) -> Vec<Slot> {
+    let bits_of = |a: char| fields.iter().find(|f| f.0 == a).map(|f| f.2);
+    let slots = fields.iter().zip(rule.choosers());
+    let slots = slots.filter(|(f, _)| f.1 != Kind::Amount);
+    slots
+        .map(|(&(letter, kind, bits), chooser)| Slot {
+            letter,
+            bits,
+            amount: match kind {
+                Kind::Shift(a) => bits_of(a).unwrap_or(Bits::NONE),
+                _ => Bits::NONE,
+            },
+            register: kind == Kind::Reg,
+            number: matches!(kind, Kind::Number(_)),
+            chooser,
+            classes: Vec::new(),
+        })
+        .collect()
+}
+
+impl Plan<'_> {
+    /// The combinations, then the columns: SPSEL's and the pc's where a combination names SP or the pc, and the fields of
+    /// more than one class first; the pairs the combinations show.
+    pub(super) fn combinations(&mut self) {
+        let mut buffers = vec![Vec::new(); self.slots.len()];
+        self.grow(0, &mut State::default(), &mut buffers);
+        let naming = NAMED.map(|n| (n, self.naming(n)));
+        let named = self.combos.iter().fold([false; 2], |named, c| {
+            names(named, &naming, self.rule.fields_of(c.word))
+        });
+        self.add_named(named[0], Column::Spsel, STACKS);
+        self.add_named(named[1], Column::Pc, PCS.len());
+        for k in 0..self.slots.len() {
+            let all = self.combos.iter().fold(0, |all, c| all | c.levels[k]);
+            let used: Vec<usize> = bits(all).collect();
+            if used.len() > 1 {
+                let field = FieldColumn {
+                    slot: k,
+                    levels: used,
+                };
+                let at = self.field_columns.len();
+                self.columns.insert(at, Column::Field(self.slots[k].letter));
+                self.counts.insert(at, field.levels.len());
+                self.field_columns.push(field);
+            }
+        }
+        self.index_space();
+        self.reach();
+    }
+
+    /// The combinations from the field `k` on, the earlier ones in `s`: each distinct value the field chooses, with its
+    /// classes.
+    fn grow(&mut self, k: usize, s: &mut State, buffers: &mut [Vec<Choice>]) {
+        if k == self.slots.len() {
+            let word = self.fixed.2 | s.word;
+            if self.stands(word) {
+                self.combos.push(Combo {
+                    levels: s.levels.clone(),
+                    word,
+                    columns: Vec::new(),
+                    held: Vec::new(),
+                    pairs: Vec::new(),
+                });
+            }
+            return;
+        }
+        let mut choices = std::mem::take(&mut buffers[k]);
+        self.rule
+            .choices(&self.slots[k].chooser, s.word, 0, &mut choices);
+        for (i, choice) in choices.iter().enumerate() {
+            let value = (choice.value, choice.amount);
+            if choices[..i].iter().any(|c| (c.value, c.amount) == value) {
+                continue;
+            }
+            let same = choices.iter().filter(|c| (c.value, c.amount) == value);
+            let classes: Vec<rules::Class> = same.map(|c| c.class).collect();
+            let set = classes
+                .into_iter()
+                .fold(0, |set, class| set | 1 << self.class_index(k, class));
+            self.push(s, k, set, choice);
+            self.grow(k + 1, s, buffers);
+            self.pop(s, k);
+        }
+        buffers[k] = choices;
+    }
+
+    /// The number of `class` among the field `k`'s, added where it is new.
+    fn class_index(&mut self, k: usize, class: rules::Class) -> usize {
+        let classes = &mut self.slots[k].classes;
+        classes.iter().position(|c| *c == class).unwrap_or_else(|| {
+            classes.push(class);
+            classes.len() - 1
+        })
+    }
+
+    /// The classes, a bit each, of the value of `choice` among `choices`; a class the field `k` has none of, bit 31,
+    /// above any of its classes'.
+    fn set_of(&self, k: usize, choice: &Choice, choices: &[Choice]) -> u32 {
+        let classes = &self.slots[k].classes;
+        let value = (choice.value, choice.amount);
+        let same = choices.iter().filter(|c| (c.value, c.amount) == value);
+        let at = same.map(|c| classes.iter().position(|x| *x == c.class));
+        at.fold(0, |set, l| set | l.map_or(1 << 31, |l| 1 << l))
+    }
+
+    /// The word of the fields' classes `levels`, each group's register and each number the one of `rotations` (per
+    /// field), if each field chooses a value of exactly its classes.
+    pub(super) fn instantiate(&self, levels: &[u32], rotations: &[usize]) -> Option<u32> {
+        let mut s = State {
+            word: 0,
+            levels: Vec::with_capacity(levels.len()),
+        };
+        let mut choices = Vec::new();
+        for (k, &set) in levels.iter().enumerate() {
+            let slot = &self.slots[k];
+            self.rule
+                .choices(&slot.chooser, s.word, rotations[k], &mut choices);
+            let first = slot.classes[set.trailing_zeros() as usize];
+            let choice = choices.iter().find(|c| c.class == first)?;
+            if self.set_of(k, choice, &choices) != set {
+                return None;
+            }
+            self.push(&mut s, k, set, choice);
+        }
+        Some(self.fixed.2 | s.word)
+    }
+
+    /// Whether `word` stands: the tables find this encoding, and the rules let it stand outside an IT block.
+    pub(super) fn stands(&self, word: u32) -> bool {
+        let insn = self.insn(word);
+        let this = found(insn)
+            .is_some_and(|(i, e)| (Class::Described(i), e) == (self.class, self.encoding));
+        this && allowed(self.rule, self.rule.fields_of(word), Position::Outside)
+    }
+
+    /// The instruction of `word`.
+    pub(super) fn insn(&self, word: u32) -> Insn {
+        Insn::from_word(word, self.fixed.0 == 32)
+    }
+
+    /// Sets the field `k` to `choice`, of the classes `set` (a bit each).
+    fn push(&self, s: &mut State, k: usize, set: u32, choice: &Choice) {
+        let slot = &self.slots[k];
+        s.word |= slot.bits.deposit(choice.value) | slot.amount.deposit(choice.amount);
+        s.levels.push(set);
+    }
+
+    /// Clears the field `k`, the last set.
+    fn pop(&self, s: &mut State, k: usize) {
+        let slot = &self.slots[k];
+        s.word &= !(slot.bits.deposit(u32::MAX) | slot.amount.deposit(u32::MAX));
+        s.levels.pop();
+    }
+
+    /// The classes of `word`'s fields, a bit each, `None` where one is forbidden or no class the pass met.
+    pub(crate) fn classify(&self, word: u32) -> Option<Vec<u32>> {
+        let mut classes = Vec::new();
+        let sets = self.slots.iter().map(|slot| {
+            self.rule.classes_of(&slot.chooser, word, &mut classes);
+            let at = classes
+                .iter()
+                .map(|class| slot.classes.iter().position(|c| c == class));
+            let known = at.clone().all(|l| l.is_some());
+            let set = at.flatten().fold(0, |set, l| set | 1 << l);
+            (known && set != 0).then_some(set)
+        });
+        sets.collect()
+    }
+
+    /// The levels of each field column (a bit each) of the fields' classes `levels`.
+    pub(super) fn column_sets(&self, levels: &[u32]) -> Vec<u32> {
+        let column = |f: &FieldColumn| {
+            let held = f.levels.iter().enumerate();
+            let held = held.filter(|(_, l)| levels[f.slot] >> **l & 1 == 1);
+            held.fold(0, |set, (i, _)| set | 1 << i)
+        };
+        self.field_columns.iter().map(column).collect()
+    }
+
+    /// The index of each pair of levels of two columns, the first column before the second; of the one column there is,
+    /// each level with itself.
+    fn index_space(&mut self) {
+        let n = self.counts.len();
+        self.offsets = vec![0; n * n];
+        let mut at = if n == 1 {
+            self.counts[0] * self.counts[0]
+        } else {
+            0
+        };
+        for a in 0..n {
+            for b in a + 1..n {
+                self.offsets[a * n + b] = at;
+                at += self.counts[a] * self.counts[b];
+            }
+        }
+        self.reach = vec![false; at];
+    }
+
+    /// Each combination's levels of the field columns, the levels its word holds of the others, and the indexes of its
+    /// pairs of two fields; the pairs they show. The pairs of the other columns are marked once per tuple of their
+    /// levels, those of a field's level with them once per tuple.
+    fn reach(&mut self) {
+        let fields = self.field_count();
+        let mut tuples: Vec<Vec<u32>> = Vec::new();
+        let mut seen: Vec<bool> = Vec::new();
+        let levels: usize = self.counts[..fields].iter().sum();
+        let starts: Vec<usize> = self.counts[..fields]
+            .iter()
+            .scan(0, |at, &n| Some(std::mem::replace(at, *at + n)))
+            .collect();
+        let mut combos = std::mem::take(&mut self.combos);
+        for combo in &mut combos {
+            combo.columns = self.column_sets(&combo.levels);
+            let masks = self.masks(&[], self.rule.fields_of(combo.word));
+            combo.held = masks[fields..].to_vec();
+            combo.pairs = self.field_pairs(&combo.columns);
+            for &i in &combo.pairs {
+                self.reach[i] = true;
+            }
+            let tuple = tuples
+                .iter()
+                .position(|t| *t == combo.held)
+                .unwrap_or_else(|| {
+                    let sets: Vec<u32> = vec![0; fields]
+                        .into_iter()
+                        .chain(combo.held.iter().copied())
+                        .collect();
+                    self.mark(&sets);
+                    tuples.push(combo.held.clone());
+                    seen.resize(tuples.len() * levels, false);
+                    tuples.len() - 1
+                });
+            let levels_of = combo.columns.iter().enumerate();
+            let each = levels_of.flat_map(|(a, &set)| bits(set).map(move |x| (a, x)));
+            let new = each.filter(|&(a, x)| {
+                !std::mem::replace(&mut seen[tuple * levels + starts[a] + x], true)
+            });
+            for (a, x) in new.collect::<Vec<_>>() {
+                let mut sets = vec![0; fields];
+                sets[a] = 1 << x;
+                sets.extend(&combo.held);
+                self.mark(&sets);
+            }
+        }
+        self.combos = combos;
+    }
+
+    /// Marks every pair of the levels of `sets` (a bit each) as reached.
+    fn mark(&mut self, sets: &[u32]) {
+        let marked: Vec<usize> = pairs_of_sets(sets).map(|p| self.index(p)).collect();
+        for i in marked {
+            self.reach[i] = true;
+        }
+    }
+
+    /// The indexes of the pairs of two field columns of the field columns' levels `sets` (a bit each).
+    fn field_pairs(&self, sets: &[u32]) -> Vec<usize> {
+        let fields = &sets[..self.field_count()];
+        if fields.len() == 1 && self.counts.len() > 1 {
+            return Vec::new();
+        }
+        let pairs = pairs_of_sets(fields).map(|p| self.index(p));
+        pairs.collect()
+    }
+
+    /// The index of `pair`, its first column before its second.
+    pub(super) fn index(&self, (a, x, b, y): Pair) -> usize {
+        self.offsets[a * self.counts.len() + b] + x * self.counts[b] + y
+    }
+
+    /// The name of the class `l` of the field column `c`.
+    pub(super) fn class_name(&self, c: usize, l: usize) -> String {
+        let column = &self.field_columns[c];
+        self.slots[column.slot].classes[column.levels[l]].name()
+    }
+
+    /// The classes of the field column `c`'s levels.
+    pub(super) fn column_classes(&self, c: usize) -> Vec<rules::Class> {
+        let column = &self.field_columns[c];
+        let classes = &self.slots[column.slot].classes;
+        column.levels.iter().map(|&l| classes[l]).collect()
+    }
+
+    /// The register and number fields' letters and bits.
+    #[cfg(test)]
+    pub(crate) fn registers(&self) -> Vec<(char, Bits)> {
+        let registers = self.slots.iter().filter(|s| s.register || s.number);
+        registers.map(|s| (s.letter, s.bits)).collect()
+    }
+
+    /// The words of every combination, each register or number field rotated over its values alone.
+    #[cfg(test)]
+    pub(crate) fn allowed_words(&self) -> Vec<u32> {
+        let rotating =
+            (0..self.slots.len()).filter(|&k| self.slots[k].register || self.slots[k].number);
+        let each =
+            rotating.flat_map(|k| (0..1usize << self.slots[k].bits.len()).map(move |r| (k, r)));
+        let each: Vec<(usize, usize)> = each.collect();
+        let mut out = Vec::new();
+        for combo in &self.combos {
+            out.push(combo.word);
+            for &(k, rotation) in &each {
+                let mut rotations = vec![0; self.slots.len()];
+                rotations[k] = rotation;
+                let word = self.instantiate(&combo.levels, &rotations);
+                out.extend(word.filter(|&w| self.stands(w)));
+            }
+        }
+        out
+    }
+
+    /// The plan's levels of the word of `f` that leave its effect: a condition's that pass, a store-exclusive's monitor
+    /// set, privileged.
+    pub(super) fn keeping(&self, f: rules::Fields) -> Vec<usize> {
+        let monitor = matches!(self.rule.roles.monitor, Monitor::Store { .. });
+        self.columns
+            .iter()
+            .map(|column| match column {
+                Column::Flags => (0..16).find(|&l| holds(f.get('c'), l)).unwrap_or(0),
+                Column::Monitor => usize::from(monitor),
+                _ => 0,
+            })
+            .collect()
+    }
+
+    /// Whether the level of the column `c` can take an instruction's effect away.
+    pub(super) fn effects(&self, c: usize) -> bool {
+        matches!(
+            self.columns[c],
+            Column::Flags | Column::Monitor | Column::Unprivileged
+        )
+    }
+
+    /// The row `name`, number `number`, at `position`, of the first combination from the `start`-th on that holds `pins`
+    /// and that `accept` takes: the field columns its classes, another column its pin, else, of the levels its word holds,
+    /// the first from the row's number on, one that leaves the word its effect.
+    pub(super) fn chosen_row(
+        &self,
+        (name, number): (&str, usize),
+        pins: &[Option<usize>],
+        position: Position,
+        mut accept: impl FnMut(&Row) -> bool,
+    ) -> Option<Row> {
+        let n = self.combos.len();
+        let start = self.start_of(number);
+        let fields = self.field_count();
+        // A row whose word doesn't stand at its place shows nothing and has no case: no `accept` takes it.
+        let holds = |combo: &Combo| {
+            let mut pinned = pins.iter().enumerate();
+            pinned.all(|(c, pin)| pin.is_none_or(|l| combo.set(c, fields) >> l & 1 == 1))
+                && allowed(self.rule, self.rule.fields_of(combo.word), position)
+        };
+        (0..n).find_map(|i| {
+            let combo = &self.combos[(start + i) % n];
+            // Only a combination that holds the pins has a row.
+            let row = holds(combo).then(|| self.build((name, number), combo, pins, position))?;
+            accept(&row).then_some(row)
+        })
+    }
+
+    /// The first combination of the row `number`'s choices: the combinations spread over the numbers.
+    fn start_of(&self, number: usize) -> usize {
+        number.wrapping_mul(7) % self.combos.len().max(1)
+    }
+
+    /// The row of `combo`, which holds `pins`, with them.
+    fn build(
+        &self,
+        (name, number): (&str, usize),
+        combo: &Combo,
+        pins: &[Option<usize>],
+        position: Position,
+    ) -> Row {
+        let fields = self.field_count();
+        let f = self.rule.fields_of(combo.word);
+        let keeping = self.keeping(f);
+        let mut levels = Vec::with_capacity(self.counts.len());
+        for (c, pin) in pins.iter().enumerate() {
+            let set = combo.set(c, fields);
+            // The combination holds the pins.
+            let level = match pin {
+                Some(l) => *l,
+                None if c < fields => set.trailing_zeros() as usize,
+                None if self.effects(c) => keeping[c],
+                None => first_from(set, number + c, self.counts[c]),
+            };
+            levels.push(level);
+        }
+        Row {
+            name: name.into(),
+            number,
+            word: self.insn(combo.word),
+            levels,
+            classes: combo.columns.clone(),
+            position,
+            executes: true,
+            offset: 0,
+            xpsr: None,
+        }
+    }
+}
+
+/// Of the levels of `set` (a bit each) of a column of `count`, the first from `from` on, cyclically; 0 of none.
+fn first_from(set: u32, from: usize, count: usize) -> usize {
+    (0..count)
+        .map(|i| (from + i) % count)
+        .find(|&l| set >> l & 1 == 1)
+        .unwrap_or(0)
+}
+
+/// The bits set in `set`.
+pub(super) fn bits(set: u32) -> impl Iterator<Item = usize> {
+    let mut left = set;
+    std::iter::from_fn(move || {
+        (left != 0).then(|| {
+            let b = left.trailing_zeros() as usize;
+            left &= left - 1;
+            b
+        })
+    })
+}
+
+/// Every pair of the levels of `sets` (a bit each): the columns a before b, then their levels.
+pub(super) fn each_pair(sets: &[u32]) -> impl Iterator<Item = (usize, usize, usize, usize)> + '_ {
+    let n = sets.len();
+    (0..n).flat_map(move |a| {
+        (a + 1..n).flat_map(move |b| {
+            bits(sets[a]).flat_map(move |x| bits(sets[b]).map(move |y| (a, b, x, y)))
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests;

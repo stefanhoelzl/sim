@@ -18,10 +18,10 @@ use crate::oracle::layout;
 use crate::rules::{Fields, Monitor, Rule};
 
 /// The address of an access that crosses no page: a multiple of 8, two bits of its low byte set.
-const MIDDLE: u32 = layout::DATA + 0x7A58;
+pub(super) const MIDDLE: u32 = layout::DATA + 0x7A58;
 
 /// The last word of a page of 4 KiB.
-const PAGE_END: u32 = layout::DATA + 0x7FFC;
+pub(super) const PAGE_END: u32 = layout::DATA + 0x7FFC;
 
 /// MSP and PSP, different in many bits, a multiple of 8 and one of 4: the stack window's middle, which a load or store at
 /// an offset of SP stays around.
@@ -29,7 +29,7 @@ const MSP: u32 = layout::STACK + 0x840;
 const PSP: u32 = layout::STACK + 0x984;
 
 /// The address of a monitor that no access of its case has.
-const ELSEWHERE: u32 = layout::DATA + 0x100;
+pub(super) const ELSEWHERE: u32 = layout::DATA + 0x100;
 
 /// R0 to R14 but SP hold their markers, the state what the row `number` gives it ([`preserved`]): N, Z, C, V, Q, GE, SPSEL,
 /// nPRIV, BASEPRI, whether MSP and PSP are the same, and the pc, each two bits of which take all four pairs of values in 32 rows, and each register's bits
@@ -171,7 +171,7 @@ impl Plan<'_> {
 
     /// What the first word of the access of the word of `f` adds to its base: the index shifted, the immediate
     /// ([`immediate_offset`]), or for LDMDB and STMDB what makes their last but one word a page's last.
-    fn added(&self, f: Fields, index: Option<u32>) -> u32 {
+    pub(super) fn added(&self, f: Fields, index: Option<u32>) -> u32 {
         if self.rule.instruction.contains("MDB") {
             return 0u32.wrapping_sub(8);
         }

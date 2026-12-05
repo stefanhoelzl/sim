@@ -291,7 +291,20 @@ fn a_value_written_to_basepri_has_no_low_bits() {
     let plan = Plan::new(class, 0, msr);
     let mut low = [0; 256];
     let mut drawn = [0; 256];
-    for row in plan.design().rows {
+    // A design row takes only the values its register keeps; the rows again with each level of Rn's value, the ones the
+    // fix changes too, show what the fix leaves.
+    let counts = plan.counts();
+    let c = (0..counts.len())
+        .position(|c| plan.level_name(c, 0).starts_with("n:"))
+        .unwrap();
+    let rows = plan.design().rows.into_iter().flat_map(|row| {
+        (0..counts[c]).map(move |l| {
+            let mut row = row.clone();
+            row.levels[c] = l;
+            row
+        })
+    });
+    for row in rows {
         for attempt in 0..8 {
             let case = plan.case(&row, attempt).unwrap().case;
             let f = msr.fields_of(case.insn.word());

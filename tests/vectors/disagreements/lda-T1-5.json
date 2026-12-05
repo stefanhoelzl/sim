@@ -1,0 +1,73 @@
+{
+  "id": "lda-T1-5",
+  "class": "LDA",
+  "encoding": "T1",
+  "insn": "e8d0 1faf",
+  "initial": {
+    "regs": [
+      270563929,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      271583296,
+      0,
+      269526444
+    ],
+    "xpsr": 16777216,
+    "msp": 271583296,
+    "psp": 271583620,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 270563928,
+        "data": "ffffff7fffffff7f"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "unaligned"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          270563929,
+          4286578687,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          271583296,
+          0,
+          269526448
+        ],
+        "xpsr": 16777216,
+        "msp": 271583296,
+        "psp": 271583620,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

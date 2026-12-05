@@ -1,0 +1,2 @@
+{"class":"STRD (immediate)","encoding":"T1","file":"disagreements/strd-immediate-T1-5.json","id":"strd-immediate-T1-5","insn":"e860 1200","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"STRD (immediate)","encoding":"T1","file":"disagreements/strd-immediate-T1-6.json","id":"strd-immediate-T1-6","insn":"e860 1800","reason":"oracles disagree: qemu vs unicorn"}

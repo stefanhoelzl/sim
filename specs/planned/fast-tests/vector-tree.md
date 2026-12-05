@@ -1,8 +1,9 @@
 # Feature 12b: the ISA vector generator's rows from a tree of field levels
 
-Status: agreed by the human (2026-12-05): the hybrid, after the spike (worktree-agent-a1e9f4e1a5ed2230a, e7a3e5e85 to
-bf2c1b4e4) and two design reads. Milestone: [fast-tests](README.md). After [feature 12a](field-functions.md)'s field
-functions; feature 11's test restructuring follows; its plan speedups are dropped.
+Status: done (gate passed on 016422a74). Agreed by the human (2026-12-05): the hybrid, after the spike
+(worktree-agent-a1e9f4e1a5ed2230a, e7a3e5e85 to bf2c1b4e4) and two design reads. Milestone: [fast-tests](README.md).
+After [feature 12a](field-functions.md)'s field functions; feature 11's test restructuring follows; its plan speedups
+are dropped.
 
 ## Today, and why it costs
 The plan enumerates every value of every field (values.rs:320, plan.rs:553-570) and asks the rule for each word:

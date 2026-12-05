@@ -1,0 +1,2 @@
+{"class":"STR (register)","encoding":"T2","file":"disagreements/str-register-T2-5.json","id":"str-register-T2-5","insn":"f84f 4008","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"STR (register)","encoding":"T2","file":"disagreements/str-register-T2-6.json","id":"str-register-T2-6","insn":"f84f c03c","reason":"oracles disagree: qemu vs unicorn"}

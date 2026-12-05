@@ -335,10 +335,11 @@ const LR_LISTED: Function =
     Function::forbid(|f, m| m == 1 && (is(f, 'P', 1) || is(f, 'W', 1) && is(f, 'n', 14)));
 
 /// STM T1's list: "if BitCount(registers) < 1 then UNPREDICTABLE", and a base listed but the lowest, which stores an
-/// UNKNOWN value [DDI0553 rB.z §C2.4.222 p.907]. Chosen: the base alone, the lowest.
+/// UNKNOWN value [DDI0553 rB.z §C2.4.222 p.907]. Chosen: the base alone, the lowest; and a list without it, every other
+/// register.
 const BASE_LOWEST: Function =
     Function::forbid(|f, r| r == 0 || r >> f.get('n') & 1 == 1 && r.trailing_zeros() != f.get('n'))
-        .choose(&[|f| 1 << f.get('n')]);
+        .choose(&[|f| 1 << f.get('n'), |f| 0xFF & !(1 << f.get('n'))]);
 
 /// A PLDW with Rn 15: PLD (literal)'s encoding with its bit 21, a (0), set.
 const PLDW_LITERAL: Function = Function::forbid(|f, n| n == 15 && is(f, 'W', 1));
@@ -845,9 +846,12 @@ pub(crate) static RULES: [Rule; 309] = [
     // p.793: "if Rn == '1111' then SEE "PLI (immediate, literal)""; "if m IN {13,15} then UNPREDICTABLE".
     r("PLI (register)", "T1", "111110010001 nnnn 1111 000000 ii mmmm")
         .functions(&[("m", INDEX)]).roles(INDEXED),
-    // The reserved hints [§C2.2.9.4, §C2.3.4.1, §C2.3.7.8-14]: NOPs.
-    r("Reserved hint", "T1", "10111111 hhhh 0000"),
-    r("Reserved hint", "T2", "111100111010 1111 10 0 0 0 000 hhhhhhhh"),
+    // The reserved hints [§C2.2.9.4, §C2.3.4.1, §C2.3.7.8-14]: NOPs. A hint's number is other than NOP's, YIELD's, WFE's,
+    // WFI's, and SEV's (0 to 4), and of 32 bits CSDB's (0x14). The 32-bit numbers of PACBTI's hints (PAC, AUT, BTI,
+    // PACBTI), RAS's ESB, and DBG [§C2.3.4.1 p.511] are reserved hints here too: the M33 has neither extension, and the
+    // translator decodes those numbers, DBG's with them, as NOPs (its `ReservedHint` T2), so their rows test a NOP.
+    r("Reserved hint", "T1", "10111111 hhhh 0000").kinds(&[('h', Kind::Number(&[0, 1, 2, 3, 4]))]),
+    r("Reserved hint", "T2", "111100111010 1111 10 0 0 0 000 hhhhhhhh").kinds(&[('h', Kind::Number(&[0, 1, 2, 3, 4, 0x14]))]),
     r("Reserved hint", "REGISTER", "111110010011 nnnn 1111 000000 ii mmmm").roles(INDEXED),
     r("Reserved hint", "NEGATIVE", "111110010011 nnnn 1111 1100 iiiiiiii").roles(LOAD),
     r("Reserved hint", "POSITIVE", "111110011011 nnnn 1111 iiiiiiiiiiii").roles(LOAD),
@@ -867,7 +871,7 @@ pub(crate) static RULES: [Rule; 309] = [
         ])
         .roles(Roles { fix: Some(msr_value), ..PLAIN }).values(STATUS).state(&[Reads::Spsel, Reads::Basepri, Reads::Masks]),
     // CPS [§C2.4.43] p.606: "if (I == '0' && F =='0') then UNPREDICTABLE".
-    r("CPS", "T1", "10110110011 m 0 0 I F")
+    r("CPS", "T1", "10110110011 m 0 0 I F").kinds(&[('m', Kind::Imm)])
         .functions(&[("F", Function::forbid(|f, flag| is(f, 'I', 0) && flag == 0))]).it(always).state(&[Reads::Masks]),
     // The barriers [§C2.4.58, §C2.4.59, §C2.4.65, §C2.4.44, §C2.4.212, §C2.4.146]
     r("DMB", "T1", "111100111011 1111 10 0 0 1111 0101 oooo"),

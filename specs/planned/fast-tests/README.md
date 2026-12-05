@@ -43,7 +43,7 @@ Done when:
 | 10 | [A cheaper `Reach::add`](cheaper-reach.md): the generator's hot loop under coverage (the human, 2026-12-04) | done |
 | 11 | [Each encoding's plan built once](plan-once.md): one test per encoding, mechanisms on toy encodings (the human, 2026-12-04) | waits for features 12a and 12b |
 | 12a | [The vector rules as field functions](field-functions.md): every rule's UNPREDICTABLE condition per field, `.u` gone, vectors byte-identical (the human, 2026-12-05) | done (gate passed on 1b7c6db0a) |
-| 12b | [The ISA vector generator's rows from a tree of field levels](vector-tree.md): the tree of valid field combinations built once, rows from an orthogonal array and a greedy choice, every vector regenerated (the human, 2026-12-05) | agreed, after 12a |
+| 12b | [The ISA vector generator's rows from a tree of field levels](vector-tree.md): the tree of valid field combinations built once, rows from an orthogonal array and a greedy choice, every vector regenerated (the human, 2026-12-05) | done (gate passed on 016422a74) |
 
 Feature 1 first: it removes most of the time. Feature 3 builds on feature 2's seam; its `sim-engine` tests use
 `sim-vectors` only as a test dependency, so no normal dependency cycle arises. Features 4 and 5 make the tests meet

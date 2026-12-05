@@ -24,9 +24,6 @@ enum Word {
     Undefined,
 }
 
-/// The rows of other kinds that a design's rows are spread over.
-const SPREAD: usize = 8;
-
 impl Plan<'_> {
     /// The other rows, in this order: the offsets, the IT blocks, the conditions.
     pub(crate) fn others(&self) -> Vec<Row> {
@@ -93,40 +90,46 @@ impl Plan<'_> {
         before.count()
     }
 
-    /// The row `name` at `position`, the `k`-th of the other rows: the levels of the first of the design's rows, from the
-    /// `k`-th eighth of them on, whose word stands there and is the one `word` asks for.
+    /// The row `name` at `position`, the `k`-th of the other rows: of the first combination, from the row's number on,
+    /// whose word stands there and is the one `word` asks for.
     fn other(&self, name: &str, k: usize, position: Position, word: Word) -> Option<Row> {
-        let rows = self.base.len();
-        (0..rows).find_map(|step| {
+        let offset = if let Word::Offset(offset) = word {
+            offset
+        } else {
+            0
+        };
+        let pins = vec![None; self.counts.len()];
+        let row = self.chosen_row((name, k), &pins, position, |row| {
             let row = Row {
-                name: name.into(),
-                number: k,
-                levels: self.base[(k * rows / SPREAD + step) % rows].clone(),
-                position,
-                executes: true,
-                offset: if let Word::Offset(offset) = word {
-                    offset
-                } else {
-                    0
-                },
-                xpsr: None,
+                offset,
+                ..row.clone()
             };
-            let case = self.case(&row, 0)?.case;
-            let f = self.rule.fields_of(case.insn.word());
-            // CLREX names no base.
-            let named = self.fields.iter().any(|field| field.0 == 'n');
-            let base = named && !matches!(f.get('n'), 13 | 15);
-            let ruling = self.rule.ruling(case.insn.word(), &case.state);
-            let undefined = ruling.is_some_and(|r| r.exception() == Some(&Exception::UndefInstr))
-                || self.unindexed(f);
-            let wanted = match word {
-                Word::Undefined => undefined,
-                // An access that isn't UNDEFINED is the one that must be aligned.
-                Word::Offset(_) => !undefined && base,
-                Word::Effect => !undefined && self.without_effect(&row.levels, f).is_none(),
-            };
-            wanted.then_some(row)
-        })
+            self.asked(&row, word)
+        });
+        row.map(|row| Row { offset, ..row })
+    }
+
+    /// Whether the word of `row` stands at its place and is the one `word` asks for.
+    fn asked(&self, row: &Row, word: Word) -> bool {
+        self.case(row, 0)
+            .is_some_and(|prepared| self.asks(row, &prepared.case, word))
+    }
+
+    /// Whether the case `case` of `row` is of the word `word` asks for.
+    fn asks(&self, row: &Row, case: &crate::cases::Case, word: Word) -> bool {
+        let f = self.rule.fields_of(case.insn.word());
+        // CLREX names no base.
+        let named = self.fields.iter().any(|field| field.0 == 'n');
+        let base = named && !matches!(f.get('n'), 13 | 15);
+        let ruling = self.rule.ruling(case.insn.word(), &case.state);
+        let undefined = ruling.is_some_and(|r| r.exception() == Some(&Exception::UndefInstr))
+            || self.unindexed(f);
+        match word {
+            Word::Undefined => undefined,
+            // An access that isn't UNDEFINED is the one that must be aligned.
+            Word::Offset(_) => !undefined && base,
+            Word::Effect => !undefined && self.without_effect(&row.levels, f).is_none(),
+        }
     }
 
     /// The rows of each condition with each NZCV, last in a block, and of every ITSTATE an IT instruction makes,

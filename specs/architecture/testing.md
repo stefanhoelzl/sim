@@ -87,15 +87,16 @@ doctests. See [the gate](../process/README.md#the-gate).
 
 ### ISA tests: an instruction set and a core
 - The vector generator (`crates/sim-vectors`, `./x vectors`) takes its cases from the instruction set's decode
-  tables: for every encoding the rows of a covering design over its columns (its fields, registers as single values,
-  the values of the registers it reads with five edges and a list each, the flags, the state it reads), so that a
-  row shows every pair of levels of every two columns that a word can show, the triples of an operation with two
-  edges, and places in IT blocks; a rule fixes every other part of a case: each value of a list with the fault
+  tables: for every encoding the rows of a covering design over its columns (the classes of the values its rules
+  choose for its fields, a register's group or the same register as an earlier field among them, the values of the
+  registers it reads with five edges and a list each, the flags, the state it reads), so that a row shows every pair
+  of levels of every two columns that a word can show and each register field every allowed register, the triples of
+  an operation with two edges, and places in IT blocks; a rule fixes every other part of a case: each value of a list with the fault
   it shows, a marker, or a function of the row's number, no random draw. It runs each single-step against the two
   instruction oracles, Unicorn (in-process) and QEMU (over its gdbstub), compares the registers, the flags, the
   special registers and both stack pointers, and the memory writes, and shrinks a disagreeing case.
 - Agreeing outcomes become vectors, a line each with the complete inputs (format A), add-only, except a
-  regeneration the human decides (the integer vectors, vectors-and-speed features 3 and 17, fast-tests feature 8). The ISA tests replay
+  regeneration the human decides (the integer vectors, vectors-and-speed features 3 and 17, fast-tests features 8 and 12b). The ISA tests replay
   them.
 - The vector generator stores a disagreement on its own and queues it for a hardware capture; a hardware capture decides.
 

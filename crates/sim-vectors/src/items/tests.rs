@@ -1,4 +1,4 @@
-//! The classes of a word's fields, the inverse of the plan's levels, and the test that every committed word has them.
+//! The classes of a word's fields, the inverse of the rules' choices, and the test that every committed word has them.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -6,20 +6,24 @@ use std::path::PathBuf;
 use crate::cases::Class;
 use crate::format::text::instruction;
 use crate::plan::values::levels;
-use crate::rules::{Field, Fields, Kind, RULES, Rule, rule};
+use crate::rules::{self, Chooser, Kind, RULES, Rule, rule};
 
-/// The class of each of `fields` in the word of `f`, `None` for a value in no class, which the plan never makes.
-pub(crate) fn classify_fields<'a>(
-    fields: &'a [Field],
-    f: Fields<'a>,
-) -> impl Iterator<Item = Option<usize>> + 'a {
-    fields.iter().map(move |&(letter, kind, bits)| {
-        let amount = match kind {
-            Kind::Shift(amount) => f.get(amount),
-            _ => 0,
-        };
-        class_of(kind, bits.len(), f.get(letter), amount)
-    })
+/// The classes of each field of `rule` but the amounts (which their shifts' classes have) in `word`, by the rule's
+/// `choosers`: none for a value the rules forbid or don't choose, which the plan never makes.
+pub(crate) fn classify_fields(
+    rule: &Rule,
+    choosers: &[Chooser],
+    word: u32,
+) -> Vec<Vec<rules::Class>> {
+    let fields = rule.fields().into_iter().zip(choosers);
+    fields
+        .filter(|(f, _)| f.1 != Kind::Amount)
+        .map(|(_, chooser)| {
+            let mut classes = Vec::new();
+            rule.classes_of(chooser, word, &mut classes);
+            classes
+        })
+        .collect()
 }
 
 /// The class of the value `v` of a field of `kind` and `width` bits, a shift's with its `amount`: its place among the
@@ -126,12 +130,12 @@ fn every_committed_word_of_format_a_classifies() {
         let mut rules = BTreeMap::new();
         for line in lines {
             let (encoding, name, insn) = instruction(line).unwrap();
-            let (rule, fields) = rules.entry(encoding).or_insert_with(|| {
+            let (rule, choosers) = rules.entry(encoding).or_insert_with(|| {
                 let rule = rule(class, encoding).unwrap();
-                (rule, rule.fields())
+                (rule, rule.choosers())
             });
-            let f = rule.fields_of(insn.word());
-            assert!(classify_fields(fields, f).all(|c| c.is_some()), "{name}");
+            let classes = classify_fields(rule, choosers, insn.word());
+            assert!(classes.iter().all(|c| !c.is_empty()), "{name}");
             words += 1;
         }
     }
