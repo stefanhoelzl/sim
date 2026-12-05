@@ -63,9 +63,9 @@ depth-first pass.
   chosen classes: a register's value to its group, equal registers to "the same as") is in the tree; a release run
   outside the gate, before the enumeration goes, its log to the diff read. The rows show every pair the tree shows.
 - Every generator test under 100 ms of CPU under coverage.
-- Detection, which reverses feature 8's last decision (no comparison with the old set) for a change that drops
-  levels: the state comparison; the old pairs, mapped as above, counted on the new set; the hand-made mutants (266;
-  baseline 246 at 73b5a14a2) and the same tenth of cargo-mutants on both sets: the new set loses none the old catches.
+- Detection: the state comparison; the old pairs, mapped as above, counted on the new set; the hand-made mutants (266;
+  baseline 246 at 73b5a14a2), the new set losing none the old catches; a tenth of cargo-mutants on the new set only,
+  each missed mutant judged on its own (the human, 2026-12-05, as in feature 8's last decision).
 - Every allowed register number appears in each register field of each encoding.
 - All combinations measured (the human, 2026-12-05): MLA, SMLALBB, and a few DSP encodings generated with every
   combination of their value columns, the hand-made mutants and cargo-mutants of the multiply and DSP translator code
