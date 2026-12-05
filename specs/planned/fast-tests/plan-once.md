@@ -1,7 +1,8 @@
 # Feature 11: each encoding's plan built once, mechanisms on toy encodings
 
-Status: agreed by the human (2026-12-04), before feature 6 decides between cargo test and nextest. Milestone:
-[fast-tests](README.md).
+Status: dropped (the human, 2026-12-06): after feature 12b, sim-vectors' 1536 tests take 1.8 s of wall time under
+nextest, the slowest 0.40 s; a plan costs milliseconds. The toy encodings are backlog `B-vectors-toy-encodings`.
+Milestone: [fast-tests](README.md).
 
 ## Goal
 sim-vectors' tests build an encoding's whole plan (every standing word, the reach, the design) in each test that

@@ -1,8 +1,8 @@
 # Milestone: fast, deterministic tests
 
-Status: features 1 to 4 merged into main early (the human, 2026-12-03, for memory-access), features 5 to 7 in
-progress; the human agreed the milestone and its order (2026-12-03). Builds on
-[vectors-and-speed](../vectors-and-speed/README.md). The human decides each design note's public API and
+Status: done (the human, 2026-12-06): features 1 to 4 merged into main early (2026-12-03, for memory-access), the
+rest on fast-tests, feature 11 dropped; merged into main. The human agreed the milestone and its order (2026-12-03).
+Builds on [vectors-and-speed](../vectors-and-speed/README.md). The human decides each design note's public API and
 architecture choices; there are no standing permissions.
 
 ## Goal
@@ -40,7 +40,7 @@ Done when:
 | 8 | [Every part of an ISA vector's case is systematic](systematic-cases.md), all vectors regenerated (the human, 2026-12-03); after feature 5, before feature 6 | done |
 | 9 | [The translator's mutant gaps](mutant-gaps.md): unit tests for what cargo-mutants leaves, and dead code (the human, 2026-12-04) | done |
 | 10 | [A cheaper `Reach::add`](cheaper-reach.md): the generator's hot loop under coverage (the human, 2026-12-04) | done |
-| 11 | [Each encoding's plan built once](plan-once.md): one test per encoding, mechanisms on toy encodings (the human, 2026-12-04) | waits for features 12a and 12b |
+| 11 | [Each encoding's plan built once](plan-once.md): one test per encoding, mechanisms on toy encodings (the human, 2026-12-04) | dropped: 12b made it moot (the human, 2026-12-06) |
 | 12a | [The vector rules as field functions](field-functions.md): every rule's UNPREDICTABLE condition per field, `.u` gone, vectors byte-identical (the human, 2026-12-05) | done (gate passed on 1b7c6db0a) |
 | 12b | [The ISA vector generator's rows from a tree of field levels](vector-tree.md): the tree of valid field combinations built once, rows from an orthogonal array and a greedy choice, every vector regenerated (the human, 2026-12-05) | done (gate passed on 016422a74) |
 
