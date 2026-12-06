@@ -1,6 +1,7 @@
 # Feature 3: the plan from the decoder
 
-Status: agreed by the human (2026-12-06): typed fields, the translator's facts, no random rows.
+Status: agreed by the human (2026-12-06); after its design read it splits into [3a](typed-fields.md), 3b (the
+translator's facts), and 3c, this note, whose design 3a and 3b update before 3c starts.
 Milestone: [hw-oracle](README.md).
 
 ## Goal
