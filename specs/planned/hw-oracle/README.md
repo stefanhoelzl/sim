@@ -72,11 +72,15 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
-| 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | in progress |
+| 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
 | 2 | The layout and the plan: the windows in the U575's SRAM, every access of every case inside them (today's 94 `-platform` cases: immediate offsets past SRAM4); QEMU goes | Unicorn's access lists show no access outside the windows | proposed |
 | 3 | The hardware oracle, after a spike of the runner (target: under 2 ms per run): `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, the rulings, and `disagreements/` go; every vector regenerated on the board | the board | proposed |
 | 4 | The format-2 files as inputs, results, and expected files, recorded on the board | the board | proposed |
 | 5 | The capture-queue items the vectors don't answer: 9 without a debugger (a capture image in flash), and the rest of 1, 4, 5, 6, 10, 11, and 23 | the board | proposed |
+
+## Measured
+Feature 1 (`tools/session-timing.py` from the milestone's start): the lead 1.5 h of wall time, the
+agents 1.7 h in all: the author 1.2 h, the verification and others 0.3 h, the two reads 0.2 h (12 % of agent time).
 
 ## Risks
 - The runner's cost is an estimate from the cost spike's transaction times; feature 3's spike measures it.
