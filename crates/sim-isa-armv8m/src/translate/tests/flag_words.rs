@@ -274,7 +274,7 @@ const SETUPS: [(u32, u32); 4] = [(RAM, 0), (RAM, 1), (0x4000_0000, 1), (RAM + 1,
 const SAMPLES: u32 = 0x1_0000;
 
 /// The chip of the samples: a flash of [`SAMPLES`] bytes at [`CODE`], the test chip's RAM after it.
-const SAMPLES_CHIP: &[Target<Memories<SAMPLES>>] = &[flash::<SAMPLES>(), ram::<SAMPLES>()];
+const SAMPLES_CHIP: &[Target<Memories<SAMPLES>>] = &[flash::<SAMPLES, 0>(), ram::<SAMPLES, 0>()];
 
 /// The samples' chip.
 struct Samples;
@@ -315,6 +315,7 @@ fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Bus<Samples>> {
     let mut bus = Bus::new(Memories {
         code: Flash,
         ram: Ram,
+        second: Ram,
     });
     bus.view_mut(CODE).expect("the code window has a view")[..bytes.len()].copy_from_slice(&bytes);
     bus.view_mut(RAM)

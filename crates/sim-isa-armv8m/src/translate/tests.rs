@@ -2,7 +2,7 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Bus, BusFault, Chip, Code, Shape, Target, Width};
+use sim::memory::{Bus, BusFault, Chip, Code, MemoryView, Shape, Target, Width};
 use sim::time::Cycles1;
 use sim::{
     AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapReg, Translate,
@@ -29,18 +29,42 @@ const CODE: u32 = 0x0800_0000;
 /// Where the test's block is written.
 const BASE: usize = 0x10_0000;
 
-/// The memories of a test's chip: the flash of `N` bytes that holds the code and the RAM.
+/// The memories of a test's chip: the flash of `N` bytes that holds the code, the RAM, and a second RAM of `S` bytes,
+/// which only a chip with a window for it reaches.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Memories<const N: u32 = SIZE> {
+pub(super) struct Memories<const N: u32 = SIZE, const S: u32 = 0> {
     pub(super) code: Flash<N>,
     pub(super) ram: Ram<SIZE>,
+    pub(super) second: Ram<S>,
 }
 
 /// The bytes of the test chip's flash and of its RAM: every test's code, zero after it.
 const SIZE: u32 = 0x1000;
 
-/// The flash of `N` bytes at [`CODE`]: the target of a chip whose state is `Memories<N>`.
-pub(super) const fn flash<const N: u32>() -> Target<Memories<N>> {
+/// The RAM `K` of a test chip's state: 0 the RAM, 1 the second RAM.
+pub(super) trait RamOf<const K: usize> {
+    /// The RAM's model.
+    type Model: MemoryView;
+    /// The RAM.
+    fn ram_of(&mut self) -> &mut Self::Model;
+}
+
+impl<const N: u32, const S: u32> RamOf<0> for Memories<N, S> {
+    type Model = Ram<SIZE>;
+    fn ram_of(&mut self) -> &mut Ram<SIZE> {
+        &mut self.ram
+    }
+}
+
+impl<const N: u32, const S: u32> RamOf<1> for Memories<N, S> {
+    type Model = Ram<S>;
+    fn ram_of(&mut self) -> &mut Ram<S> {
+        &mut self.second
+    }
+}
+
+/// The flash of `N` bytes at [`CODE`]: the target of a chip whose state is `Memories<N, S>`.
+pub(super) const fn flash<const N: u32, const S: u32>() -> Target<Memories<N, S>> {
     Target {
         base: CODE,
         shape: Shape::of::<Flash<N>>(),
@@ -49,18 +73,31 @@ pub(super) const fn flash<const N: u32>() -> Target<Memories<N>> {
     }
 }
 
-/// The RAM at `0x2000_0000`, [`SIZE`] bytes: the target of a chip whose state is `Memories<N>`.
-pub(super) const fn ram<const N: u32>() -> Target<Memories<N>> {
+/// The RAM at `0x2000_0000`, [`SIZE`] bytes: the target of a chip whose state is `Memories<N, S>`.
+pub(super) const fn ram<const N: u32, const S: u32>() -> Target<Memories<N, S>> {
+    ram_at::<N, S, 0>(0x2000_0000)
+}
+
+/// The RAM `K` of `Memories<N, S>` ([`RamOf`]) at `base`: every RAM's target shares these functions, so that an access
+/// to one covers them for all.
+pub(super) const fn ram_at<const N: u32, const S: u32, const K: usize>(
+    base: u32,
+) -> Target<Memories<N, S>>
+where
+    Memories<N, S>: RamOf<K>,
+{
     Target {
-        base: 0x2000_0000,
-        shape: Shape::of::<Ram<SIZE>>(),
-        read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
-        write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
+        base,
+        shape: Shape::of::<<Memories<N, S> as RamOf<K>>::Model>(),
+        read: |m, view, access| sim::memory::read(RamOf::<K>::ram_of(m), view, access),
+        write: |m, view, access, value| {
+            sim::memory::write(RamOf::<K>::ram_of(m), view, access, value)
+        },
     }
 }
 
 /// The test chip: the flash at [`CODE`] and the RAM at `0x2000_0000`, [`SIZE`] bytes each.
-const CHIP: &[Target<Memories>] = &[flash::<SIZE>(), ram::<SIZE>()];
+const CHIP: &[Target<Memories>] = &[flash::<SIZE, 0>(), ram::<SIZE, 0>()];
 
 impl Chip for Memories {
     type State = Self;
@@ -72,6 +109,7 @@ pub(super) fn chip(code: Vec<u8>, ram: Vec<u8>) -> Bus<Memories> {
     let mut bus = Bus::new(Memories {
         code: Flash,
         ram: Ram,
+        second: Ram,
     });
     for (base, bytes) in [(CODE, code), (0x2000_0000, ram)] {
         assert!(bytes.len() <= SIZE as usize, "{} bytes", bytes.len());
@@ -125,13 +163,14 @@ pub(super) fn code_only(code: &[u8]) -> Bus<CodeOnly> {
     let mut bus = Bus::new(Memories {
         code: Flash,
         ram: Ram,
+        second: Ram,
     });
     bus.view_mut(CODE).expect("the code window has a view")[..code.len()].copy_from_slice(code);
     bus
 }
 
 /// The code-only chip: a flash at [`CODE`], its window that of the longest sample.
-const CODE_ONLY: &[Target<Memories<192>>] = &[flash::<192>()];
+const CODE_ONLY: &[Target<Memories<192>>] = &[flash::<192, 0>()];
 
 /// The code-only chip's type.
 pub(super) struct CodeOnly;

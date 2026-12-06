@@ -3,12 +3,12 @@
 //! the flash's last bytes 0xF1 to 0xFF (`super::memory`).
 
 use sim::RunEnd;
-use sim::memory::{Bus, Chip, Shape, Target, Width};
+use sim::memory::{Bus, Chip, Target, Width};
 use sim::{AccessKind, Fault, FaultKind};
 use sim_model_bench::memory::{Flash, Ram};
 
 use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, core_on, first_block, read};
-use crate::translate::tests::{Memories, flash, ram};
+use crate::translate::tests::{Memories, flash, ram, ram_at};
 
 /// `LDRB r0, [r1]`, `LDRH r0, [r1]` [DDI0553 rB.z §C2.4.81 p.675, §C2.4.90 p.690], `LDRSB r0, [r1, r2]`,
 /// `LDRSH r0, [r1, r2]` [DDI0553 rB.z §C2.4.96 p.702, §C2.4.100 p.709], with r2 0.
@@ -164,35 +164,15 @@ fn strd_whose_second_word_faults_keeps_its_first() {
 /// The base of the second RAM of [`WithSecond`]: a window beside the flash and the RAM.
 const SECOND: u32 = 0x3000_0000;
 
-/// The test chip with a second RAM of 16 bytes, smaller than the RAM, at [`SECOND`].
-#[derive(Clone, Debug, PartialEq)]
-struct WithSecond {
-    code: Flash<CODE_SIZE>,
-    ram: Ram<RAM_SIZE>,
-    second: Ram<16>,
-}
+/// The test chip with a second RAM of 16 bytes, smaller than the RAM, at [`SECOND`]: the targets the tests' chips share.
+struct WithSecond;
 
 impl Chip for WithSecond {
-    type State = Self;
-    const TARGETS: &'static [Target<Self>] = &[
-        Target {
-            base: CODE,
-            shape: Shape::of::<Flash<CODE_SIZE>>(),
-            read: |m, view, access| sim::memory::read(&mut m.code, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
-        },
-        Target {
-            base: RAM,
-            shape: Shape::of::<Ram<RAM_SIZE>>(),
-            read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
-        },
-        Target {
-            base: SECOND,
-            shape: Shape::of::<Ram<16>>(),
-            read: |m, view, access| sim::memory::read(&mut m.second, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.second, view, access, value),
-        },
+    type State = Memories<CODE_SIZE, 16>;
+    const TARGETS: &'static [Target<Memories<CODE_SIZE, 16>>] = &[
+        flash::<CODE_SIZE, 16>(),
+        ram::<CODE_SIZE, 16>(),
+        ram_at::<CODE_SIZE, 16, 1>(SECOND),
     ];
 }
 
@@ -202,7 +182,7 @@ struct BigFlash;
 impl Chip for BigFlash {
     type State = Memories<{ 2 * RAM_SIZE }>;
     const TARGETS: &'static [Target<Memories<{ 2 * RAM_SIZE }>>] =
-        &[flash::<{ 2 * RAM_SIZE }>(), ram::<{ 2 * RAM_SIZE }>()];
+        &[flash::<{ 2 * RAM_SIZE }, 0>(), ram::<{ 2 * RAM_SIZE }, 0>()];
 }
 
 /// `bus` with `program` at the flash's start.
@@ -224,7 +204,7 @@ fn a_signed_load_from_another_read_write_region_sign_extends() {
         ([0xF9B1, 0x0000], SECOND + 2, 0xFFFF_8000),
     ] {
         let program = [load[0], load[1], B_SELF];
-        let state = WithSecond {
+        let state = Memories {
             code: Flash,
             ram: Ram,
             second: Ram,
@@ -248,6 +228,7 @@ fn a_store_into_a_flash_larger_than_the_ram_writes_nothing() {
     let state = Memories {
         code: Flash,
         ram: Ram,
+        second: Ram,
     };
     let bus = with_program(Bus::<BigFlash>::new(state), &program);
     let mut core = core_on(bus, &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)]);
