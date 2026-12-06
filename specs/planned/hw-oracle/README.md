@@ -22,7 +22,7 @@ go, and with them the rulings, the disagreements, and every reason a case goes u
 Every ISA vector's expected outcome comes from an STM32U575, and every input has one.
 
 Done when:
-- `./x hw ./x vectors record --oracle stm32u575` (the exact form is feature 2's) steps a class's inputs on the board
+- `./x vectors record` (under `./x hw`, [feature 2](oracle.md)) steps a class's inputs on the board
   that have no result yet, each twice from a fully defined state, and writes `tests/vectors/results/<class>.txt`; a
   difference between the two steps, or an access outside the windows, fails the call with the case's id;
 - `./x vectors expect` writes `tests/vectors/expected/<class>.txt` from the inputs and the hardware results alone,
@@ -53,18 +53,19 @@ which need a capture design of their own; the capture board; an emulator oracle 
   one instruction stays the debugger's halting step, which masks don't block. The host moves inputs and outcomes in
   batches ([the cost spike](spikes/cost.md): 370 ms per input when the debugger moves every byte, about 1 ms with
   the runner).
-- Setup instructions, stepped before the case, set the state the debugger can't write: an LDREX for an open monitor.
-- Each case starts from a fully defined state: every register, the windows, fixed clocks, no interrupt or timer
+- The runner sets the state the debugger can't write: an LDREX of its own for an open monitor.
+- Each case starts from a fully defined state: every register, the windows, a fixed clock, no interrupt or timer
   running, the caches in a fixed state. The silicon is deterministic from such a state, so two steps that differ are
   the oracle's defect, never a result.
 - The MPU confines the case to the windows (the background region off, MemManage on, the regions with the default
   map's attributes). An access outside them faults, and the call fails: the plan or the layout has a defect. Stores
-  into the system control space pass the MPU; the oracle reads back the MPU and SCB setup after each case and resets
-  the core when a case changed it.
+  into the system control space pass the MPU; the runner reads back the MPU and SCB setup after each case, and the
+  oracle resets the core when a case changed it. The runner's own handlers take a fault or an SVC
+  ([feature 2](oracle.md)).
 - After each step the oracle checks for the lockup address 0xEFFF_FFFE in the pc: a halting step ends a lockup, so
   DHCSR.S_LOCKUP reads 0 (DDI0553 rB.z §D1.2.39 p.1534).
-- `record` is incremental: it steps only inputs that have no result, so a plan edit costs seconds. A full run follows
-  a change of the oracle's setup: under 8 minutes at feature 2's target of 2 ms per run, about 3.5 runs per input
+- `record` is incremental: it steps only inputs without a result line of their hash, so a plan edit costs seconds. A
+  full run follows a change of the oracle's setup: under 8 minutes at feature 2's target of 2 ms per run, about 3.5 runs per input
   over 64 305 inputs.
 
 ## Features
@@ -83,8 +84,8 @@ agents 1.7 h in all: the author 1.2 h, the verification and others 0.3 h, the tw
 
 ## Risks
 - The runner's cost is an estimate from the cost spike's transaction times; feature 2's spike measures it.
-- A slow HCLK breaks the probe's memory access at 24 MHz SWD ([the board spike](spikes/board.md)); the oracle keeps the
-  reset clock.
+- A slow HCLK breaks the probe's memory access at 24 MHz SWD ([the board spike](spikes/board.md)); the runner's clock
+  never goes below the reset clock.
 - The format-2 classes have no plan rows today (tests/vectors/README.md:31); feature 3 may need plan work for the FP
   and stack-limit encodings.
 
@@ -99,7 +100,8 @@ The human's, 2026-12-06, each with its reason where one was given.
   Why: debugger stepping alone costs 370 ms per input, 6.6 hours a run ([the cost spike](spikes/cost.md)); the
   halting step keeps the stop that masks can't block, which the guest harness of vector-pipeline lacked (the human,
   2026-12-06, after feature 1).
-- `record` steps only inputs without a result. Why: a plan edit then costs seconds on the board.
+- `record` steps only inputs without a result line of their hash. Why: a plan edit then costs seconds on the board,
+  and a changed input keeps no stale result (the human, 2026-12-06, feature 2's design read).
 - Each case runs twice from a fully defined state; a difference fails `record`. Why: the MCU is deterministic, so a
   difference is the oracle's defect.
 - The MPU confines each case to the windows; the plan and the layout keep every access inside them. Why: an access

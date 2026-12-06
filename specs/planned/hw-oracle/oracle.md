@@ -1,6 +1,7 @@
 # Feature 2: the hardware oracle on the new layout
 
-Status: agreed by the human (2026-12-06), its crates, the run on the board, and its public API.
+Status: agreed by the human (2026-12-06); the design read's findings are folded in with the human's decisions on
+them.
 Milestone: [hw-oracle](README.md). Its layout part: [layout.md](layout.md).
 
 ## Goal
@@ -9,63 +10,91 @@ The NUCLEO-U575ZI-Q records every class, and the expected outcomes come from it 
 outside the windows and no two runs of a case that differ, `expected/` has an outcome for every input, the ISA tests
 of `sim-isa-armv8m` pass on them, and `./x gate` passes.
 
-## Crates
-- `sim-vectors-format` (new, `no_std` with `alloc`): the inputs, results, and expected formats, `State`, `Outcome`,
-  the pattern and `Memory::byte`, and `oracle::layout`'s windows, moved from crates/sim-vectors/src/format*.rs and
-  oracle.rs:18-56, 117-127 (no `sim` or `sim-isa-armv8m` import there today). The runner uses its `core` part only:
-  the windows and the pattern's bytes.
-- `sim-vectors`: the plan, `inputs`, `expect`, and the binary `sim-vectors`, which moves out of
-  crates/sim-vectors-unicorn/src/main.rs. The ISA tests take the format crate as a dev-dependency and drop their
-  copies (crates/sim-isa-armv8m/tests/isa/main.rs:50-55, 413-478).
-- In `hardware/fw/`: `vectors-oracle`, the host side, a library tested against a fake core as `fw-host` tests its
-  bridge client, and a thin probe-rs adapter on the STLINK-V3E outside coverage, as `fw-host-cli` is
-  (hardware/fw/Cargo.toml:17-20); `vectors-runner`, the target binary in SRAM2 at 0x2003_0000, built like
-  `fw-target-test` with its own `memory.x` and loaded into RAM, never flash. Both take the format crate by path,
-  which pulls no JIT ([the cost spike](spikes/cost.md)).
+## Crates and commands
+- `sim-vectors-format` (new, `no_std`): the windows (oracle.rs:18-56, 117-127) and the pattern's bytes
+  (format.rs:275-311) in `core`; behind its `alloc` feature, on by default, the inputs, results, and expected formats,
+  `State`, and `Outcome` (format.rs, format/text.rs, format/files.rs, which import no `sim` crate today). It declares
+  `thiserror` with `default-features = false`. The ISA tests take it as a dev-dependency and drop their copies
+  (crates/sim-isa-armv8m/tests/isa/main.rs:50-55, 413-478, 520-581).
+- `sim-vectors`: the plan, `inputs`, `expect`, and the binary `sim-vectors`, moved out of
+  crates/sim-vectors-unicorn/src/main.rs. The `Oracle` trait, `MakeOracle`, record.rs, the oracle slots of
+  parallel.rs, toy.rs, and conformance.rs leave it.
+- In `hardware/fw/`, each taking the format crate by path:
+  - `vectors-protocol` (`no_std`, tested on the host, as `fw-protocol` and `fw-core` are): the batch and outcome
+    records in SRAM, the fill, and the compare that yields the changed bytes.
+  - `vectors-oracle`: the library behind `fw-host`'s `Debugger` and `Target` ports (host/fw-host/src/hardware_test/
+    swd.rs:65-110), tested against their fakes, and the binary `vectors-oracle record|selftest`, whose probe-rs adapter
+    on the STLINK-V3E sits outside coverage beside `fw-host-cli`'s (hardware/fw/Cargo.toml:14-21). It drives the core
+    by raw DHCSR, DCRSR, and DFSR accesses, never probe-rs's `Core::step` or `run` (armv8m.rs:236-239, 315-375).
+  - `vectors-runner`: the target binary, linked into SRAM2 at 0x2003_0000 by its own `memory.x`, written into RAM
+    and started by the debugger, never flashed; target-only and outside coverage, as `fw-target-test`.
+- `./x vectors record` and `gen` run `vectors-oracle` under `./x hw`; `inputs` and `expect` run natively as today.
 
-## A batch on the board
-The host writes a batch of inputs, each its registers, pattern token, and monitor, into SRAM3 and starts the runner.
-Per run the runner fills the windows from the pattern, sets the registers it can, and stops at a BKPT written at the
-case's pc. The debugger writes the instruction, the xPSR (IT bits included), and CONTROL, steps once with halting
-debug, reads the pc, xPSR, and CONTROL, restores Thread mode, privilege, and the MPU where the case changed them,
-and resumes the runner at its collect entry. The runner saves the registers, compares the windows with the pattern,
-and appends the outcome; a fault's entry halts by vector catch and goes to the same entry with the fault's
-registers. The host reads the outcomes of the batch at once. Each input runs with masks 0, then with its own where
-the first completed; each run twice. The MPU guard, the lockup check, and the LDREX setup are
-[the milestone's](README.md#a-case-on-the-board).
+## A run on the board
+- The runner raises the core clock (the spike picks it; the probe failed only below the reset clock,
+  [board.md](spikes/board.md)), reads the batch from SRAM3, and per run fills the windows' changed bytes from the
+  pattern, sets the monitor with its own LDREX, sets the registers and CONTROL, and stops at a BKPT at the case's pc.
+- The debugger writes the instruction and the xPSR (IT bits included), steps once with halting debug, reads DFSR,
+  and resumes the runner at its collect entry with the pc it read. The runner saves the registers and the changed
+  bytes, reads back the MPU and SCB, and appends the outcome.
+- A fault or an SVC is the runner's: its vector table's handlers record the exception number, CFSR, HFSR, and the
+  stacked frame, clear the sticky bits, and return into the runner. A lockup, pc 0xEFFF_FFFE after the step, records
+  the outcome a lockup is in the files and resets the core, the runner and the MPU written again.
+- The MPU confines the case to the windows while it runs; how the runner's area and the batch are closed to the case
+  during the step, MPU regions the debugger turns off or a DWT watchpoint over them, the spike decides by cost.
+- Each input runs with PRIMASK and FAULTMASK 0, then with its own where the first completed; each run twice.
+
+## Incremental record
+A results line carries a hash of its input line: `<id>|<hash>|<outcome>|<outcome with the case's own>`. `record`
+steps every input without a line of its id and hash, keeps the others, and writes the file in the inputs' order; a
+line of a removed id goes.
 
 ## Spike first
-The author measures the runner on two classes before building the rest: the debugger's transactions per run, the
-time per run against the target under 2 ms, the core clock the window fill and compare need (MSIS at 4 MHz takes
-milliseconds for 28 KB), and the restore after a case that leaves Handler mode, nPRIV, or a changed MPU. Far above
-the target, the note goes back to the human.
+On two classes, before the rest: the time per run against under 2 ms (go), above 5 ms back to the human; the core
+clock; the cost of closing the runner's area; the restore after a case leaves nPRIV, PSP, or a changed MPU; whether a
+stepped WFI retires, so that `wfi` is recorded or stays out; and every class on the board against today's
+`expected/` and the ISA tests, so the human sees how many model changes "the ISA tests pass" needs and decides
+whether they are this feature or one before it.
 
 ## Public API, for the human word for word
-- `./x vectors record [--class C]`: the inputs without a result, on the board under `./x hw`; `--all` records every
-  input again. `--oracle` goes. `./x vectors gen`: inputs, conformance on the board, record, expect.
-- `tests/vectors/results/<class>.txt`: header `R|<class name>|stm32u575`; a line
-  `<id>|<outcome with PRIMASK and FAULTMASK 0>|<outcome with the case's own>`; the accesses field goes.
-- `tests/vectors/expected/<class>.txt`: header `E|<class name>|stm32u575`; a line `<id>|<primask faultmask>|<outcome>`;
-  the `<rule>|<others>` fields and the `-<reason>` lines go; `disagreements/` goes.
-- tests/vectors/README.md, "Fixed context": "Thread mode, Non-secure state (an STM32U575 with TZEN = 0), …; Memory
-  map (RAM on the STM32U575): code window `0x2000_0000 + 64K`, data window `0x2001_8000 + 12K`, stack window
-  `0x2001_B000 + 8K`; the oracle's runner and vector table lie outside them (`sim_vectors_format::layout`)."
+- `./x vectors record [--class C]`: the inputs of the classes (all but none left out, without `--class`) without a
+  result line of their hash, on the board under `./x hw`; `--all` records every input again. `--oracle` goes, and so
+  do `conformance` and `list`'s oracle column. `./x vectors gen [--class C]`: inputs, the board's self-test, record,
+  expect. The usage text (cli.rs:27-32) and x's help (x:25-26) say the same.
+- `results/<class>.txt`: header `R|<class name>|stm32u575`; a line `<id>|<hash>|<outcome with PRIMASK and FAULTMASK
+  0>|<outcome with the case's own, or ->`. The accesses field goes.
+- `expected/<class>.txt`: header `E|<class name>|stm32u575`; a line `<id>|<primask faultmask>|<outcome>`: the case's
+  masks where its masked run completed, else 0 0. The `<rule>|<others>` fields, the `-<reason>` lines, and
+  `disagreements/` go.
+- tests/vectors/README.md, "Fixed context": "Thread mode, Non-secure state (an STM32U575 with TZEN = 0), the event
+  register set, …; Memory map (RAM on the STM32U575): code window `0x2000_0000 + 64K`, data window `0x2001_8000 +
+  12K`, stack window `0x2001_B000 + 8K`; the oracle's runner and vector table lie outside them
+  (`sim_vectors_format::layout`)." Its sections on the oracles, the rulings, the decision order, conformance, and
+  the known disagreements (:6-7, :28-30, :47-53, :112-160, :205-276) give way to one on the board.
 
 ## Tests that decide "done"
-- Oracle tests: the board's results of every class, and the ISA tests on them; the conformance cases
-  (crates/sim-vectors/src/conformance.rs) pass on the board first.
-- Unit tests: the format crate's round trips (moved from format/tests.rs), the layout's headroom test
-  ([layout.md](layout.md)), and `vectors-oracle` against a fake core: a batch, a fault, a lockup, a run that differs,
-  an escape, a restore.
+- Oracle tests: the board's results of every class, and the ISA tests on them.
+- `vectors-oracle selftest` on the board before `record`: a pattern-based case per conformance group of today
+  (conformance.rs:124-285), its expected lines in the format crate's files.
+- Unit tests: the format crate's round trips (moved), the layout's headroom test ([layout.md](layout.md)),
+  `vectors-protocol`'s fill and compare, and `vectors-oracle` against the fakes: a batch, a fault, an SVC, a BKPT
+  case, a `b .` case, an IT state, a lockup, a run that differs, an escape, a stale input, a refused board (TZEN 1,
+  RDP not 0xAA), and `expect` failing on a missing result.
 
 ## What it deletes
-`crates/sim-vectors-unicorn/`; qemu.rs, rsp.rs, and their tests; the prelude and SSRAM items of oracle.rs; `ORACLES`;
-`expect`'s agreement, `ruled_outcome`, `Ruled`, `Reason`, `DisagreementFile`, and the accesses checks
-(expect.rs:295-341); `results/{unicorn,qemu}/` and `disagreements/`; the docs' two-oracle text (testing.md, the
-process README's oracle tests, the triage skill). The plan keeps the rulings' data it uses (plan.rs:580-582,
-others.rs:124-126). `./x bench-reference` keeps its own Unicorn and QEMU builds (x:553-576, x:480-501).
+`crates/sim-vectors-unicorn/`; qemu.rs, rsp.rs, conformance.rs, record.rs, toy.rs, and their tests; the prelude and
+SSRAM items of oracle.rs; `ORACLES` and `LEFT_OUT`; in `expect`, the agreement, `ruled_outcome`, `Ruled`, `Reason`,
+`DisagreementFile`, `inside`, `unaligned_word`, `unaligned_sp`, `platform_fault`, `Access`, the `unexpected`,
+`counts`, and `left` of `Expectation`, and `reasons_text`; `Ruling::gives` (rules.rs:412) and `undefined_outcome`
+(cases.rs:187) where nothing else uses them, while the plan keeps the rulings' data it uses (plan.rs:580-582,
+others.rs:124-126); `results/{unicorn,qemu}/` and `disagreements/`; deny.toml:20-21, 42-44; x:629-634, 868-877;
+env/Containerfile:57-61 and env/versions.toml:48-49 where only the vectors used them; the two-oracle text of
+testing.md (:7-8, 18-19, 31-36, 45-46, 103, 169, 221-222), the process README (:37), coding-guidelines.md:64,
+unpredictable.rs:25, and the triage skill. `./x bench-reference` keeps its own Unicorn and QEMU builds
+(x:319-350, 480-501, 553-576). New: mutant groups for the format crate and `vectors-oracle`; Limits entries for the
+runner and the adapter in testing.md and hardware/fw/README.md.
 
 ## Risks
-- The per-run cost rests on the cost spike's transaction times; the runner spike measures it.
-- A case that writes the runner's state through the system control space: the oracle reads back the MPU and SCB
-  after each case and reloads the runner when a case changed them.
+- The per-run cost rests on the cost spike's transaction times; the spike measures it.
+- A case that writes the runner's state through the system control space: the runner's readback finds it, and the
+  oracle resets the core, as the milestone states.
