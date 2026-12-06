@@ -80,7 +80,8 @@ Proposed; each design note may split or merge them.
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
 | 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | done (gate passed on 69198874e's tree, 67442a300) |
-| 3 | [Item 4 and item 10](item4.md): the encodings of capture-queue item 4 the plan lacks (an IT with firstcond 1111, MRS and MSR with an invalid SYSm, set should-be bits) as plan rows, a misaligned STREX with the monitor in Exclusive state, the WFI route by decode with the should-be bits masked; items 4, 5, and 10 marked answered | the board | in progress |
+| 3 | The plan from the decoder: the generator takes the encodings and their fields from `sim-isa-armv8m`'s decode tables; `rules/table.rs` shrinks to test-selection hints per field kind; a random sample over the instruction space; every class, condition, pair, and triple today's plan shows stays covered | the board | proposed |
+| 4 | [The UNPREDICTABLE table against silicon](item4.md): every value class a field forbids, for every encoding, and the should-be fields of the decode tables at their other value, as rows of the new plan; a misaligned STREX with the monitor in Exclusive state (item 10); the WFI route by decode; items 4, 5, and 10 marked answered | the board | proposed |
 
 ## Measured
 Feature 1 (`tools/session-timing.py` from the milestone's start): the lead 1.5 h of wall time, the
@@ -136,6 +137,11 @@ The human's, 2026-12-06, each with its reason where one was given.
   `A-thumb-fp-move` and `A-stack-limit-check`, which bring their classes into the pipeline and record them on the
   board. Why: the simulator has no FPU and no stack-limit check yet, and the format, the plan, and the runner hold no
   FP state and no limits, so their expected outcomes would test nothing (the human, 2026-12-06, before feature 3).
+- The plan takes the ISA from the decoder, and the board checks it; the rules shrink to test selection. Why: with
+  silicon as the oracle, a second description of the ISA no longer decides outcomes, and the board catches a wrong
+  decode (the human, 2026-12-06, before feature 3).
+- Feature 4 tests the whole UNPREDICTABLE table, every forbidden value of every field, against silicon; the
+  should-be bits come from the decoder's fields (the human, 2026-12-06).
 - BKPT runs on the runner with halting debug and DebugMonitor off, so it escalates as on a device with no debugger
   (DDI0553 rB.z §B13.4.1 RDVCR), and the oracle's self-test runs a BKPT inside the HardFault handler; items 9 and 11
   need no flash image. Why: C_DEBUGEN and MON_EN decide a BKPT's behavior, not the attached probe (the human,
