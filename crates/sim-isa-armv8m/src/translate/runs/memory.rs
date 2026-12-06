@@ -3,11 +3,12 @@
 //! the flash's last bytes 0xF1 to 0xFF (`super::memory`).
 
 use sim::RunEnd;
-use sim::memory::{Bus, Width};
+use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::{AccessKind, Fault, FaultKind};
+use sim_model_bench::memory::{Flash, Ram};
 
-use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, first_block, read};
-use crate::translate::tests::Memories;
+use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, core_on, first_block, read};
+use crate::translate::tests::{Memories, flash, ram};
 
 /// `LDRB r0, [r1]`, `LDRH r0, [r1]` [DDI0553 rB.z §C2.4.81 p.675, §C2.4.90 p.690], `LDRSB r0, [r1, r2]`,
 /// `LDRSH r0, [r1, r2]` [DDI0553 rB.z §C2.4.96 p.702, §C2.4.100 p.709], with r2 0.
@@ -160,46 +161,98 @@ fn strd_whose_second_word_faults_keeps_its_first() {
     assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 0));
 }
 
-/// `LDRSB r0, [r1]` and `LDRSH r0, [r1]` (T1, F991 0000 and F9B1 0000) from a second read-write region, smaller than
-/// the RAM, so the slow path loads: the byte 0x80 and the halfword 0x8000, sign-extended, `0xFFFF_FF80` and
-/// `0xFFFF_8000` [DDI0553 rB.z §C2.4.94 p.698, §C2.4.98 p.705].
+/// The base of the second RAM of [`WithSecond`]: a window beside the flash and the RAM.
+const SECOND: u32 = 0x3000_0000;
+
+/// The test chip with a second RAM of 16 bytes, smaller than the RAM, at [`SECOND`].
+#[derive(Clone, Debug, PartialEq)]
+struct WithSecond {
+    code: Flash<CODE_SIZE>,
+    ram: Ram<RAM_SIZE>,
+    second: Ram<16>,
+}
+
+impl Chip for WithSecond {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = &[
+        Target {
+            base: CODE,
+            shape: Shape::of::<Flash<CODE_SIZE>>(),
+            read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
+        },
+        Target {
+            base: RAM,
+            shape: Shape::of::<Ram<RAM_SIZE>>(),
+            read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
+        },
+        Target {
+            base: SECOND,
+            shape: Shape::of::<Ram<16>>(),
+            read: |m, view, access| sim::memory::read(&mut m.second, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.second, view, access, value),
+        },
+    ];
+}
+
+/// The test chip with a flash of twice the RAM's size, larger than every RAM.
+struct BigFlash;
+
+impl Chip for BigFlash {
+    type State = Memories<{ 2 * RAM_SIZE }>;
+    const TARGETS: &'static [Target<Memories<{ 2 * RAM_SIZE }>>] =
+        &[flash::<{ 2 * RAM_SIZE }>(), ram::<{ 2 * RAM_SIZE }>()];
+}
+
+/// `bus` with `program` at the flash's start.
+fn with_program<C: Chip>(mut bus: Bus<C>, program: &[u16]) -> Bus<C> {
+    let bytes: Vec<u8> = program.iter().flat_map(|h| h.to_le_bytes()).collect();
+    bus.view_mut(CODE).expect("the flash has a view")[..bytes.len()].copy_from_slice(&bytes);
+    bus
+}
+
+/// `LDRSB r0, [r1]` and `LDRSH r0, [r1]` (T1, F991 0000 and F9B1 0000) from a second RAM, smaller than the first: the
+/// byte 0x80 and the halfword 0x8000, sign-extended, `0xFFFF_FF80` and `0xFFFF_8000` [DDI0553 rB.z §C2.4.94 p.698,
+/// §C2.4.98 p.705].
 #[test]
 fn a_signed_load_from_another_read_write_region_sign_extends() {
-    const SECOND: u32 = 0x3000_0000;
-    let mut bytes = vec![0; 16];
+    let mut bytes = [0; 16];
     (bytes[0], bytes[3]) = (0x80, 0x80);
     for (load, at, expected) in [
         ([0xF991, 0x0000], SECOND, 0xFFFF_FF80),
         ([0xF9B1, 0x0000], SECOND + 2, 0xFFFF_8000),
     ] {
         let program = [load[0], load[1], B_SELF];
-        let mut core = core(&program, &[(access!(r[1]), at)]);
-        let second = (SECOND, Access::ReadWrite, bytes.clone());
-        core.address_space = memory(&program, CODE_SIZE, &[second]);
+        let state = WithSecond {
+            code: Flash,
+            ram: Ram,
+            second: Ram,
+        };
+        let mut bus = with_program(Bus::<WithSecond>::new(state), &program);
+        bus.view_mut(SECOND)
+            .expect("the second RAM has a view")
+            .copy_from_slice(&bytes);
+        let mut core = core_on(bus, &[(access!(r[1]), at)]);
         assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{load:04x?}");
         assert_eq!(core.state.r[0], expected, "{load:04x?}");
     }
 }
 
-/// `STR r0, [r1]` (T1) [DDI0553 rB.z §C2.4.224 p.911] into a read-only region larger than every read-write one faults
-/// as a write to it, and writes nothing.
+/// `STR r0, [r1]` (T1) [DDI0553 rB.z §C2.4.224 p.911] into a flash larger than every RAM completes and writes nothing:
+/// the flash keeps its bytes under a write (sim-model-bench's `Flash`).
 #[test]
-fn a_store_into_a_read_only_region_larger_than_the_ram_faults() {
+fn a_store_into_a_flash_larger_than_the_ram_writes_nothing() {
     let program = [0x6008, B_SELF];
     let at = CODE + 2 * RAM_SIZE - 0x100;
-    let mut core = core(
-        &program,
-        &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)],
-    );
-    core.address_space = memory(&program, 2 * RAM_SIZE, &[]);
-    let fault = Fault {
-        kind: FaultKind::ReadOnly,
-        addr: at,
-        access: AccessKind::Write,
+    let state = Memories {
+        code: Flash,
+        ram: Ram,
     };
-    assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-    let memory = &core.address_space;
-    assert_eq!(memory.read(at, Width::W32, Align::Any), Ok(0));
+    let bus = with_program(Bus::<BigFlash>::new(state), &program);
+    let mut core = core_on(bus, &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)]);
+    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!(read(core.bus(), at, Width::W32), Ok(0));
 }
 
 /// The core of `program` with the registers `regs`, each UNPREDICTABLE case executed: the Cortex-M33's resolution of

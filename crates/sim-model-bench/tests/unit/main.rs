@@ -7,6 +7,9 @@
     reason = "test helpers: a wrong value fails its test"
 )]
 
+// The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
+use sim_test_support as _;
+
 mod answers;
 mod cpu_only;
 mod models;

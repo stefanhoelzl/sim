@@ -40,7 +40,7 @@ pub(super) struct Memories<const N: u32 = SIZE> {
 const SIZE: u32 = 0x1000;
 
 /// The flash of `N` bytes at [`CODE`]: the target of a chip whose state is `Memories<N>`.
-const fn flash<const N: u32>() -> Target<Memories<N>> {
+pub(super) const fn flash<const N: u32>() -> Target<Memories<N>> {
     Target {
         base: CODE,
         shape: Shape::of::<Flash<N>>(),
@@ -50,7 +50,7 @@ const fn flash<const N: u32>() -> Target<Memories<N>> {
 }
 
 /// The RAM at `0x2000_0000`, [`SIZE`] bytes: the target of a chip whose state is `Memories<N>`.
-const fn ram<const N: u32>() -> Target<Memories<N>> {
+pub(super) const fn ram<const N: u32>() -> Target<Memories<N>> {
     Target {
         base: 0x2000_0000,
         shape: Shape::of::<Ram<SIZE>>(),

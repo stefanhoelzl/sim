@@ -17,7 +17,7 @@ sim-model-cortex-m.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-# `test_routes!`, the check of a description's routes.
+# The unit tests' watchdog, and `test_routes!`, the check of a description's routes.
 sim-test-support.workspace = true
 # The path test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
@@ -38,6 +38,12 @@ name = "bench-machine"
 # The runner of `./x bench` and of the gate's speed check (tools/gate/speed.py) on the bench machine.
 [[example]]
 name = "bench-machine-profile"
+
+# The benchmark tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
+[[test]]
+name = "benchmarks"
+path = "tests/benchmarks/main.rs"
+test = false
 
 [lints]
 workspace = true

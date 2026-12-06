@@ -449,10 +449,15 @@ fn a_resume_takes_the_itstate_word_its_boundary_knows() {
 
 /// A block's max is the most expensive exit of its last instruction: with an exception's 1000 cycles, every other
 /// class 10, and the refill 1, `NOP; LDR r1, [r2]` (T1, §C2.4.78), a load that writes no pc, 10 + 10; `NOP; B .`, a
-/// branch that reads no memory, 10 + 10 + the refill.
+/// branch that reads no memory, 10 + 10 + the refill. A cap of two instructions ends each block at its second: the
+/// code-only chip's flash goes on past the sample.
 #[test]
 fn the_max_of_a_block_is_its_last_instruction_s_own_exit() {
-    let (mut out, isa) = (BlockOut::new(layout()), isa(COSTS[1], undefined));
+    let isa = crate::Armv8m {
+        cap: 2,
+        ..isa(COSTS[1], undefined)
+    };
+    let mut out = BlockOut::new(layout());
     for (code, max) in [(&[NOP, 0x6811][..], 20), (&[NOP, B_SELF], 21)] {
         write(&isa, code, OUTSIDE, &mut out);
         assert_eq!(out.max(), BlockCycles::new(max), "{code:04x?}");
@@ -469,7 +474,7 @@ fn a_flag_setter_resolved_as_a_nop_leaves_no_stale_flag() {
         ..config()
     };
     let isa = Armv8m::new(without_dsp, |_| Cycles1::ONE)
-        .unwrap()
+        .expect("the configuration without DSP is valid")
         .with_unpredictable(RESOLUTIONS[1]);
     let mut out = BlockOut::new(layout());
     write(&isa, &[0xF380, 0x8C00, CMP, B_SELF], OUTSIDE, &mut out);

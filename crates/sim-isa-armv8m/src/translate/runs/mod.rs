@@ -27,7 +27,7 @@ mod system;
 
 use sim::Fault;
 use sim::Transfers;
-use sim::memory::{Bus, Width};
+use sim::memory::{Bus, Chip, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{CycleBudget, RunEnd, Translate as _};
 use sim_engine::Core;
@@ -96,14 +96,19 @@ fn memory(code: &[u16]) -> Bus<Memories> {
 }
 
 /// The little-endian word of `width` at `addr` of `soc`, read on a clone: the test's memory as the run left it.
-fn read(soc: &Bus<Memories>, addr: u32, width: Width) -> Result<u32, Fault> {
+fn read<C: Chip>(soc: &Bus<C>, addr: u32, width: Width) -> Result<u32, Fault> {
     let mut soc = soc.clone();
     Transfers::split(addr, width).read(&mut |t| soc.read(t, || Instant::from_ps(0)).map(|(v, _)| v))
 }
 
-/// A core at the start of `code`, in Thumb state, the stack in the middle of the RAM, the registers `regs` set; the
-/// DSP extension present, every UNPREDICTABLE case UNDEFINSTR after its condition test.
+/// A core at the start of `code` on the test chip ([`memory`]), as [`core_on`] makes it.
 fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
+    core_on(memory(code), regs)
+}
+
+/// A core on `bus` at the flash's start, in Thumb state, the stack in the middle of the RAM, the registers `regs` set;
+/// the DSP extension present, every UNPREDICTABLE case UNDEFINSTR after its condition test.
+fn core_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<C>> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + RAM_SIZE / 2,
@@ -119,19 +124,19 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
         Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
             .expect("a clock at 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
-        memory(code),
+        bus,
     )
 }
 
 /// Runs `core` on a new translator until the cycle `deadline`.
-fn run(core: &mut Core<Armv8m, Bus<Memories>>, deadline: u64) -> RunEnd {
+fn run<C: Chip>(core: &mut Core<Armv8m, Bus<C>>, deadline: u64) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
     Translator::new().expect("the translator builds").run(core)
 }
 
 /// Runs the first block of `core`, which a program ends with `B .`, to its end: the deadline falls in its last
 /// instruction, a cycle after the cycles of those before it.
-fn first_block(core: &mut Core<Armv8m, Bus<Memories>>) -> RunEnd {
+fn first_block<C: Chip>(core: &mut Core<Armv8m, Bus<C>>) -> RunEnd {
     let mut items = super::Items::new();
     let key = core.isa.key(&core.state);
     core.isa

@@ -24,7 +24,7 @@
 //! (specs/planned/hw-oracle/item4.md). A WFI that sleeps on the board is `!sleep`, which a sleeping PE matches.
 
 #![expect(
-    clippy::unwrap_used,
+    clippy::expect_used,
     reason = "test helpers: a vector file that fails to read or parse fails its test"
 )]
 
@@ -38,12 +38,14 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use sim::desc::Isa as _;
-use sim::memory::{Access, AddressSpace, AddressSpaceBuilder, Align, FaultKind, Width};
-use sim::time::{CycleAt, Cycles1};
-use sim::{Core, CycleBudget, RunEnd};
+use sim::memory::{Bus, Chip, Shape, Target, Width};
+use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
+use sim::{CycleBudget, FaultKind, RunEnd, Transfers};
+use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::descriptions::TABLES;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits};
+use sim_model_bench::memory::{Flash, Ram};
 
 mod old;
 
@@ -485,106 +487,189 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
 fn hex(data: &str) -> Vec<u8> {
     (0..data.len())
         .step_by(2)
-        .map(|i| u8::from_str_radix(&data[i..i + 2], 16).unwrap())
+        .map(|i| u8::from_str_radix(&data[i..i + 2], 16).expect("a hex byte"))
         .collect()
 }
 
 /// The instruction's bytes: its halfwords, each little-endian, the first at the lower address.
 fn instruction(insn: &str) -> Vec<u8> {
     insn.split(' ')
-        .flat_map(|h| u16::from_str_radix(h, 16).unwrap().to_le_bytes())
+        .flat_map(|h| {
+            u16::from_str_radix(h, 16)
+                .expect("a hex halfword")
+                .to_le_bytes()
+        })
         .collect()
 }
 
 /// The memory is the windows to the byte (`sim_vectors_format::layout`): the code window's 64 KiB from `0x2000_0000`,
-/// read-only, the data window's 12 KiB from `0x2001_8000` and the stack window's 8 KiB after it, read-write; nothing
-/// mapped around them, 32 KiB unmapped after the code window. Format 2 keeps the AN505 map: the RAM's 4 MiB from
-/// `0x1000_0000`, read-write but the code window's 128 KiB from `0x1010_0000`, read-only; nothing mapped on either side.
+/// a flash, which keeps its bytes under a write, the data window's 12 KiB from `0x2001_8000` and the stack window's
+/// 8 KiB after it, RAMs; nothing mapped around them, 32 KiB unmapped after the code window. Format 2 keeps the AN505
+/// map: the RAM's 4 MiB from `0x1000_0000`, a RAM but the code window's 128 KiB from `0x1010_0000`, a flash; nothing
+/// mapped on either side.
 #[test]
 fn the_memory_is_the_windows_layout() {
-    let check = |mut space: AddressSpace, cases: &[(u32, Result<(), FaultKind>)]| {
-        for &(addr, access) in cases {
-            let wrote = space
-                .write(addr, Width::W8, 1, Align::Any)
-                .map_err(|f| f.kind);
-            assert_eq!(wrote, access, "{addr:#010x}");
+    fn check<C: Format>(cases: &[(u32, Result<(), FaultKind>, Option<u8>)]) {
+        let mut bus = C::zeros();
+        for &(addr, access, byte) in cases {
+            let written = Transfers::split(addr, Width::W8)
+                .write(1, &mut |t, v| bus.write(t, v, || Instant::from_ps(0)));
+            assert_eq!(written.map_err(|f| f.kind), access, "{addr:#010x}");
+            assert_eq!(byte_at(&bus, addr), byte, "{addr:#010x}");
         }
-    };
-    check(
-        zeros(),
-        &[
-            (0x1FFF_FFFF, Err(FaultKind::Unmapped)),
-            (0x2000_0000, Err(FaultKind::ReadOnly)),
-            (0x2000_FFFF, Err(FaultKind::ReadOnly)),
-            (0x2001_0000, Err(FaultKind::Unmapped)),
-            (0x2001_7FFF, Err(FaultKind::Unmapped)),
-            (0x2001_8000, Ok(())),
-            (0x2001_AFFF, Ok(())),
-            (0x2001_B000, Ok(())),
-            (0x2001_CFFF, Ok(())),
-            (0x2001_D000, Err(FaultKind::Unmapped)),
-        ],
-    );
-    check(
-        an505_zeros(),
-        &[
-            (0x0FFF_FFFF, Err(FaultKind::Unmapped)),
-            (0x1000_0000, Ok(())),
-            (0x100F_FFFF, Ok(())),
-            (0x1010_0000, Err(FaultKind::ReadOnly)),
-            (0x1011_FFFF, Err(FaultKind::ReadOnly)),
-            (0x1012_0000, Ok(())),
-            (0x103F_FFFF, Ok(())),
-            (0x1040_0000, Err(FaultKind::Unmapped)),
-        ],
-    );
-}
-
-/// The oracles' windows, all zero.
-fn zeros() -> AddressSpace {
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(CODE, Access::ReadOnly, vec![0; CODE_SIZE as usize])
-        .and_then(|b| b.region(DATA, Access::ReadWrite, vec![0; DATA_SIZE as usize]))
-        .and_then(|b| b.region(STACK, Access::ReadWrite, vec![0; STACK_SIZE as usize]))
-        .unwrap();
-    builder.build()
-}
-
-/// The three regions of the AN505 RAM of format 2, all zero.
-fn an505_zeros() -> AddressSpace {
-    let mut builder = AddressSpaceBuilder::new();
-    builder
-        .region(
-            AN505_RAM,
-            Access::ReadWrite,
-            vec![0; (AN505_CODE - AN505_RAM) as usize],
-        )
-        .and_then(|b| {
-            b.region(
-                AN505_CODE,
-                Access::ReadOnly,
-                vec![0; (AN505_CODE_END - AN505_CODE) as usize],
-            )
-        })
-        .and_then(|b| {
-            b.region(
-                AN505_CODE_END,
-                Access::ReadWrite,
-                vec![0; (AN505_RAM_END - AN505_CODE_END) as usize],
-            )
-        })
-        .unwrap();
-    builder.build()
-}
-
-/// The memory of `vector`'s format, all zero: an input's carries a pattern, format 2's doesn't.
-fn zeros_of(vector: &Vector) -> AddressSpace {
-    if vector.pattern.is_some() {
-        zeros()
-    } else {
-        an505_zeros()
     }
+    check::<Windows>(&[
+        (0x1FFF_FFFF, Err(FaultKind::Bus), None),
+        (0x2000_0000, Ok(()), Some(0)),
+        (0x2000_FFFF, Ok(()), Some(0)),
+        (0x2001_0000, Err(FaultKind::Bus), None),
+        (0x2001_7FFF, Err(FaultKind::Bus), None),
+        (0x2001_8000, Ok(()), Some(1)),
+        (0x2001_AFFF, Ok(()), Some(1)),
+        (0x2001_B000, Ok(()), Some(1)),
+        (0x2001_CFFF, Ok(()), Some(1)),
+        (0x2001_D000, Err(FaultKind::Bus), None),
+    ]);
+    check::<An505>(&[
+        (0x0FFF_FFFF, Err(FaultKind::Bus), None),
+        (0x1000_0000, Ok(()), Some(1)),
+        (0x100F_FFFF, Ok(()), Some(1)),
+        (0x1010_0000, Ok(()), Some(0)),
+        (0x1011_FFFF, Ok(()), Some(0)),
+        (0x1012_0000, Ok(()), Some(1)),
+        (0x103F_FFFF, Ok(()), Some(1)),
+        (0x1040_0000, Err(FaultKind::Bus), None),
+    ]);
+}
+
+/// The memory of a format as a chip: its windows, all zero on a new bus.
+trait Format: Chip + Sized {
+    /// The chip's bus, every window all zero.
+    fn zeros() -> Bus<Self>;
+}
+
+/// The oracles' windows as a chip's state: the code window's flash, the data window's RAM, and the stack window's.
+#[derive(Clone, Debug, PartialEq)]
+struct Windows {
+    code: Flash<CODE_SIZE>,
+    data: Ram<DATA_SIZE>,
+    stack: Ram<STACK_SIZE>,
+}
+
+impl Chip for Windows {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = &[
+        Target {
+            base: CODE,
+            shape: Shape::of::<Flash<CODE_SIZE>>(),
+            read: |w, view, access| sim::memory::read(&mut w.code, view, access),
+            write: |w, view, access, value| sim::memory::write(&mut w.code, view, access, value),
+        },
+        Target {
+            base: DATA,
+            shape: Shape::of::<Ram<DATA_SIZE>>(),
+            read: |w, view, access| sim::memory::read(&mut w.data, view, access),
+            write: |w, view, access, value| sim::memory::write(&mut w.data, view, access, value),
+        },
+        Target {
+            base: STACK,
+            shape: Shape::of::<Ram<STACK_SIZE>>(),
+            read: |w, view, access| sim::memory::read(&mut w.stack, view, access),
+            write: |w, view, access, value| sim::memory::write(&mut w.stack, view, access, value),
+        },
+    ];
+}
+
+impl Format for Windows {
+    fn zeros() -> Bus<Self> {
+        Bus::new(Self {
+            code: Flash,
+            data: Ram,
+            stack: Ram,
+        })
+    }
+}
+
+/// The AN505 map of format 2 as a chip's state: the RAM below the code window, the code window's flash, and the RAM
+/// above.
+#[derive(Clone, Debug, PartialEq)]
+struct An505 {
+    below: Ram<{ AN505_CODE - AN505_RAM }>,
+    code: Flash<{ AN505_CODE_END - AN505_CODE }>,
+    above: Ram<{ AN505_RAM_END - AN505_CODE_END }>,
+}
+
+impl Chip for An505 {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = &[
+        Target {
+            base: AN505_RAM,
+            shape: Shape::of::<Ram<{ AN505_CODE - AN505_RAM }>>(),
+            read: |m, view, access| sim::memory::read(&mut m.below, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.below, view, access, value),
+        },
+        Target {
+            base: AN505_CODE,
+            shape: Shape::of::<Flash<{ AN505_CODE_END - AN505_CODE }>>(),
+            read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
+        },
+        Target {
+            base: AN505_CODE_END,
+            shape: Shape::of::<Ram<{ AN505_RAM_END - AN505_CODE_END }>>(),
+            read: |m, view, access| sim::memory::read(&mut m.above, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.above, view, access, value),
+        },
+    ];
+}
+
+impl Format for An505 {
+    fn zeros() -> Bus<Self> {
+        Bus::new(Self {
+            below: Ram,
+            code: Flash,
+            above: Ram,
+        })
+    }
+}
+
+/// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of both formats' chips.
+#[test]
+fn each_format_s_bus_holds_each_window_s_bytes() {
+    fn lengths_and_sizes<C: Format>() -> (Vec<usize>, Vec<usize>) {
+        let bus = C::zeros();
+        let lengths = C::TARGETS.iter().map(|t| {
+            let view = bus.view(t.base).expect("each window has a view");
+            view.len()
+        });
+        let sizes = C::TARGETS.iter().map(|t| t.shape.size() as usize);
+        (lengths.collect(), sizes.collect())
+    }
+    let (lengths, sizes) = lengths_and_sizes::<Windows>();
+    assert_eq!(lengths, sizes);
+    let (lengths, sizes) = lengths_and_sizes::<An505>();
+    assert_eq!(lengths, sizes);
+}
+
+/// The base of the window of `C` that holds `addr`, if one does.
+fn window_of<C: Chip>(addr: u32) -> Option<u32> {
+    let target = C::TARGETS
+        .iter()
+        .find(|t| addr >= t.base && addr - t.base < t.shape.size())?;
+    Some(target.base)
+}
+
+/// The byte at `addr` of `bus`, read from the bus's bytes: no access, no time; `None` outside its windows.
+fn byte_at<C: Chip>(bus: &Bus<C>, addr: u32) -> Option<u8> {
+    let base = window_of::<C>(addr)?;
+    bus.view(addr)?.get((addr - base) as usize).copied()
+}
+
+/// Writes `bytes` from `addr` on into the bus's bytes, inside one window: no access, no time.
+fn poke<C: Chip>(bus: &mut Bus<C>, addr: u32, bytes: &[u8]) {
+    let base = window_of::<C>(addr).expect("a vector's bytes lie in a window");
+    let view = bus.view_mut(addr).expect("each window has a view");
+    view[(addr - base) as usize..][..bytes.len()].copy_from_slice(bytes);
 }
 
 /// A region an input's pattern fills: its start, its end, and the pattern.
@@ -611,7 +696,7 @@ impl Memory {
 
     /// The memory of `vector` made from zero, from the bytes of the regions kept: what [`Memory::before`] makes from
     /// the last run's must be it.
-    fn fresh(&mut self, vector: &Vector) -> AddressSpace {
+    fn fresh<C: Format>(&mut self, vector: &Vector) -> Bus<C> {
         let kept = (
             std::mem::take(&mut self.regions),
             std::mem::take(&mut self.points),
@@ -624,10 +709,10 @@ impl Memory {
     /// The memory of `vector` before its run from `space`, the memory the last vector's run left (none for the first:
     /// all zero): the last vector's instruction and writes put back, then only the regions that differ from the last
     /// vector's written, a region it no longer has zeroed, and the vector's blocks (format 2) and instruction.
-    fn before(&mut self, space: Option<AddressSpace>, vector: &Vector) -> AddressSpace {
-        let mut b = AddressSpaceBuilder::from(space.unwrap_or_else(|| zeros_of(vector)));
+    fn before<C: Format>(&mut self, space: Option<Bus<C>>, vector: &Vector) -> Bus<C> {
+        let mut b = space.unwrap_or_else(C::zeros);
         for (addr, byte) in std::mem::take(&mut self.points).into_iter().rev() {
-            b.write(addr, &[byte]).unwrap();
+            poke(&mut b, addr, &[byte]);
         }
         let pc = vector.initial.regs[15];
         let filled: Vec<Filled> = vector.pattern.map_or_else(Vec::new, |p| {
@@ -636,14 +721,14 @@ impl Memory {
         });
         let last = std::mem::take(&mut self.regions);
         for &(start, end, _) in last.iter().filter(|r| !filled.contains(r)) {
-            b.write(start, &vec![0; (end - start) as usize]).unwrap();
+            poke(&mut b, start, &vec![0; (end - start) as usize]);
         }
         for &region in filled.iter().filter(|r| !last.contains(r)) {
-            b.write(region.0, self.region(region)).unwrap();
+            poke(&mut b, region.0, self.region(region));
         }
         let mut points = Vec::new();
         for (addr, byte) in bytes_of(&vector.initial.mem) {
-            b.write(addr, &[byte]).unwrap();
+            poke(&mut b, addr, &[byte]);
             points.push((addr, 0));
         }
         let blocks: BTreeMap<u32, u8> = bytes_of(&vector.initial.mem).collect();
@@ -658,14 +743,14 @@ impl Memory {
         };
         for (addr, byte) in (pc..).zip(instruction(&vector.insn)) {
             points.push((addr, fill(self, addr)));
-            b.write(addr, &[byte]).unwrap();
+            poke(&mut b, addr, &[byte]);
         }
         for addr in writes_of(vector).into_keys() {
             points.push((addr, fill(self, addr)));
         }
         self.regions = filled;
         self.points = points;
-        b.build()
+        b
     }
 }
 
@@ -686,13 +771,13 @@ const fn itstate(xpsr: u32) -> u32 {
     ((xpsr >> 25) & 0b11) | (((xpsr >> 10) & 0x3F) << 2)
 }
 
-/// The core of `vector`, its memory all zero but the vector's bytes.
-fn core(vector: &Vector) -> Core<Armv8m> {
+/// The core of `vector`, an input's, its memory all zero but the vector's bytes.
+fn core(vector: &Vector) -> Core<Armv8m, Bus<Windows>> {
     core_on(vector, Memory::default().before(None, vector))
 }
 
-/// The core of `vector` on `address_space`, which holds the vector's bytes.
-fn core_on(vector: &Vector, address_space: AddressSpace) -> Core<Armv8m> {
+/// The core of `vector` on `bus`, which holds the vector's bytes.
+fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
     let initial = &vector.initial;
     let pc = initial.regs[15];
     let (regs, xpsr) = (&initial.regs, initial.xpsr);
@@ -723,20 +808,22 @@ fn core_on(vector: &Vector, address_space: AddressSpace) -> Core<Armv8m> {
     // The oracles' prelude starts with a SEV.
     state.event = 1;
     state.pc = pc;
-    let priority_bits = PriorityBits::new(4).unwrap();
-    Core {
-        isa: Armv8m::new(
+    let priority_bits = PriorityBits::new(4).expect("4 priority bits are valid");
+    Core::new(
+        Armv8m::new(
             Armv8mConfig {
                 priority_bits,
                 dsp: true,
             },
             |_| Cycles1::ONE,
         )
-        .unwrap(),
+        .expect("a valid Armv8-M configuration"),
         state,
-        address_space,
-        budget: CycleBudget::new(CycleAt::new(1)),
-    }
+        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+            .expect("a clock at 160 MHz"),
+        CycleBudget::new(CycleAt::new(1)),
+        bus,
+    )
 }
 
 /// The xPSR of the state: APSR, EPSR (T and ITSTATE), and IPSR.
@@ -780,9 +867,9 @@ enum Ran {
 }
 
 /// A vector's run: what it gave, and the memory it left.
-struct Run {
+struct Run<C: Chip = Windows> {
     ran: Ran,
-    memory: AddressSpace,
+    memory: Bus<C>,
 }
 
 /// The special registers and both stack pointers of `state`, in Thread mode.
@@ -810,33 +897,35 @@ fn translator(vector: &Vector) -> Run {
 
 /// The translator of a test's vectors, of the smallest arena, since a vector is one block of one instruction, and the
 /// pcs of the blocks it holds.
-struct Runner {
-    translator: Translator<Armv8m>,
+struct Runner<C: Chip = Windows> {
+    translator: Translator<Armv8m, C>,
     pcs: BTreeSet<u32>,
 }
 
-impl Runner {
+impl<C: Chip> Runner<C> {
     fn new() -> Self {
         Self {
-            translator: sim_engine::__private::with_arena(256 << 10).unwrap(),
+            translator: sim_engine::__private::with_arena(256 << 10)
+                .expect("a translator with an arena of 256 KiB"),
             pcs: BTreeSet::new(),
         }
     }
 }
 
 /// The run of `core` on a translator of its own, as [`translator`].
-fn ran(core: Core<Armv8m>) -> Run {
+fn ran(core: Core<Armv8m, Bus<Windows>>) -> Run {
     ran_on(&mut Runner::new(), core)
 }
 
 /// The run of `core` on `runner`'s translator, flushed first where it holds a block at the core's pc: no block of
 /// another vector at the same pc runs in its place. A block is translated where it runs, one instruction at its pc, so
 /// one at another pc never runs.
-fn ran_on(runner: &mut Runner, mut core: Core<Armv8m>) -> Run {
+fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Run<C> {
     let isa = core
         .isa
         .with_unpredictable(sim_model_cortex_m::unpredictable::m33);
-    core.isa = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN).unwrap();
+    core.isa = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN)
+        .expect("the ISA with blocks of one instruction");
     if !runner.pcs.insert(core.state.pc) {
         sim_engine::__private::flush(&mut runner.translator);
         runner.pcs = BTreeSet::from([core.state.pc]);
@@ -859,19 +948,19 @@ fn ran_on(runner: &mut Runner, mut core: Core<Armv8m>) -> Run {
     };
     Run {
         ran,
-        memory: core.address_space,
+        memory: core.bus().clone(),
     }
 }
 
 /// The instruction's halfwords, the first at the lower address.
 fn halfwords(insn: &str) -> Vec<u16> {
     insn.split(' ')
-        .map(|h| u16::from_str_radix(h, 16).unwrap())
+        .map(|h| u16::from_str_radix(h, 16).expect("a hex halfword"))
         .collect()
 }
 
 /// The first difference of `run`, a run of `vector`, from `outcome`.
-fn verdict(vector: &Vector, outcome: &Outcome, run: &Run) -> Result<(), String> {
+fn verdict<C: Chip>(vector: &Vector, outcome: &Outcome, run: &Run<C>) -> Result<(), String> {
     match (outcome, &run.ran) {
         (Outcome::Exception(kind), Ran::Sleeping) if kind.as_str() == Some("sleep") => Ok(()),
         (Outcome::Exception(kind), Ran::Sleeping) => {
@@ -908,10 +997,10 @@ fn verdict(vector: &Vector, outcome: &Outcome, run: &Run) -> Result<(), String> 
 
 /// The registers, the xPSR, and the memory a completed run left against `expected`: each byte of the outcome's writes,
 /// and each byte of format 2's blocks the outcome doesn't write, as before the run.
-fn compare(
+fn compare<C: Chip>(
     vector: &Vector,
     expected: &Final,
-    (regs, xpsr, memory): (&[u32; 16], u32, &AddressSpace),
+    (regs, xpsr, memory): (&[u32; 16], u32, &Bus<C>),
 ) -> Result<(), String> {
     if let Some(r) = (0..16).find(|&r| regs[r] != expected.regs[r]) {
         return Err(format!(
@@ -929,8 +1018,8 @@ fn compare(
     let mut bytes: BTreeMap<u32, u8> = blocks;
     bytes.extend(bytes_of(&expected.writes));
     bytes.into_iter().try_for_each(|(addr, byte)| {
-        let actual = memory.read(addr, Width::W8, Align::Any);
-        if actual == Ok(u32::from(byte)) {
+        let actual = byte_at(memory, addr);
+        if actual == Some(byte) {
             Ok(())
         } else {
             Err(format!(
@@ -947,7 +1036,7 @@ fn root() -> PathBuf {
 
 /// The text of the file `name` of the directory `dir` of the root.
 fn read(dir: &str, name: &str) -> String {
-    std::fs::read_to_string(root().join(dir).join(name)).unwrap()
+    std::fs::read_to_string(root().join(dir).join(name)).expect("the vector file reads")
 }
 
 /// Whether `file` is a JSON file of format 2.
@@ -961,7 +1050,7 @@ fn json(file: &str) -> bool {
 fn load(file: &str, encoding: Option<&str>) -> Vec<Vector> {
     if json(file) {
         return serde_json::from_str::<File>(&read("thumb", file))
-            .unwrap()
+            .expect("the JSON vector file parses")
             .tests;
     }
     let name = format!("{file}.txt");
@@ -971,7 +1060,7 @@ fn load(file: &str, encoding: Option<&str>) -> Vec<Vector> {
         &read("expected", &name),
         |id| encoding.is_none_or(|e| self::encoding(id) == e),
     )
-    .unwrap()
+    .expect("the vector files parse")
 }
 
 /// The vectors of the class `slug` of the texts of its inputs and its expected file, the lines whose id `keep` takes:
@@ -1008,12 +1097,16 @@ const EXPECTED: &str = "E|ADD (immediate)|stm32u575\n\
 /// An input and its expected line give the state and the outcome their fields hold.
 #[test]
 fn an_input_and_its_expected_line_are_read_as_the_readme_says() {
-    let vectors = parse("add-immediate", INPUTS, EXPECTED, |_| true).unwrap();
+    let vectors =
+        parse("add-immediate", INPUTS, EXPECTED, |_| true).expect("the example vectors parse");
     assert_eq!(vectors.len(), 3);
     let v = &vectors[0];
     assert_eq!(v.name, "add-immediate/T3 0c5");
     assert_eq!(v.initial.regs[13], 0x2001_B840);
-    let special = v.initial.special.unwrap();
+    let special = v
+        .initial
+        .special
+        .expect("the input sets the special registers");
     assert_eq!(
         (special.basepri, special.primask, special.faultmask),
         (0x20, 1, 0)
@@ -1027,14 +1120,20 @@ fn an_input_and_its_expected_line_are_read_as_the_readme_says() {
 /// An expected line's outcome holds with its masks; a line of an id `keep` leaves out isn't read.
 #[test]
 fn an_expected_lines_outcome_is_read_as_the_readme_says() {
-    let vectors = parse("add-immediate", INPUTS, EXPECTED, |_| true).unwrap();
+    let vectors =
+        parse("add-immediate", INPUTS, EXPECTED, |_| true).expect("the example vectors parse");
     let v = &vectors[0];
     let Outcome::Final(end) = &v.outcome else {
         panic!("a completion")
     };
     assert_eq!((end.regs[3], end.regs[15]), (2, 0x2000_a5b0));
     assert_eq!(
-        (end.xpsr, end.special.unwrap().basepri),
+        (
+            end.xpsr,
+            end.special
+                .expect("the outcome has the special registers")
+                .basepri
+        ),
         (0x8100_0000, 0x40)
     );
     assert_eq!(
@@ -1049,7 +1148,8 @@ fn an_expected_lines_outcome_is_read_as_the_readme_says() {
         panic!("a lockup")
     };
     assert_eq!(kind.as_str(), Some("lockup"));
-    let only = parse("add-immediate", INPUTS, EXPECTED, |id| id.ends_with("0c6")).unwrap();
+    let only = parse("add-immediate", INPUTS, EXPECTED, |id| id.ends_with("0c6"))
+        .expect("the kept vector parses");
     assert_eq!(only.len(), 1);
 }
 
@@ -1098,13 +1198,21 @@ fn a_malformed_line_is_an_error() {
         &EXPECTED.replacen("r3=2", "r3=x", 1),
         |_| true,
     );
-    assert!(err.err().unwrap().contains("line 2"));
+    assert!(
+        err.err()
+            .expect("a malformed value is an error")
+            .contains("line 2")
+    );
 }
 
 /// tests/vectors/README.md's patterns, a byte of each written out, and the regions around a pc.
 #[test]
 fn a_pattern_fills_its_bytes_as_the_readme_writes_them() {
-    let p = |token: &str| token.parse::<Pattern>().unwrap();
+    let p = |token: &str| {
+        token
+            .parse::<Pattern>()
+            .expect("the token is a memory pattern")
+    };
     assert_eq!(
         [0, 1, 2, 3].map(|a| p("w12345678").byte(DATA + a)),
         [0x78, 0x56, 0x34, 0x12]
@@ -1153,7 +1261,7 @@ fn run(file: &str, encoding: Option<&str>) {
     let failures = divergences(vectors.iter());
     let mut report = String::new();
     for failure in failures.iter().take(10) {
-        writeln!(report, "{failure}").unwrap();
+        writeln!(report, "{failure}").expect("writing to a String succeeds");
     }
     assert!(
         failures.is_empty(),
@@ -1166,10 +1274,19 @@ fn run(file: &str, encoding: Option<&str>) {
 /// The first difference of each of `vectors` from its outcome, run in order on one memory of their format, each
 /// vector's bytes written where they differ from what the last run left, and on one translator, flushed between them.
 fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>) -> Vec<String> {
+    let vectors: Vec<&Vector> = vectors.collect();
+    match vectors.first() {
+        Some(v) if v.pattern.is_none() => divergences_on::<An505>(&vectors),
+        _ => divergences_on::<Windows>(&vectors),
+    }
+}
+
+/// The same, on the chip `C` of the vectors' format.
+fn divergences_on<C: Format>(vectors: &[&Vector]) -> Vec<String> {
     let mut memory = Memory::default();
     let mut space = None;
     let mut failures = Vec::new();
-    let mut runner = Runner::new();
+    let mut runner = Runner::<C>::new();
     for v in vectors {
         let before = memory.before(space.take(), v);
         let expected = after(&before, v);
@@ -1185,24 +1302,24 @@ fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>) -> Vec<String> {
 
 /// The memory a completed run of `vector` from `before` must leave: `before` with the outcome's writes; none for an
 /// exception, whose state after the entry isn't compared.
-fn after(before: &AddressSpace, vector: &Vector) -> Option<AddressSpace> {
+fn after<C: Chip>(before: &Bus<C>, vector: &Vector) -> Option<Bus<C>> {
     let Outcome::Final(end) = &vector.outcome else {
         return None;
     };
-    let mut b = AddressSpaceBuilder::from(before.clone());
+    let mut b = before.clone();
     for (addr, byte) in bytes_of(&end.writes) {
-        b.write(addr, &[byte]).unwrap();
+        poke(&mut b, addr, &[byte]);
     }
-    Some(b.build())
+    Some(b)
 }
 
 /// Fails where `run` left another memory than `expected`, the memory before it with its outcome's writes: a store the
 /// outcome doesn't name, at the first such byte of the data and stack windows.
-fn strays(expected: Option<&AddressSpace>, run: &Run) -> Result<(), String> {
+fn strays<C: Chip>(expected: Option<&Bus<C>>, run: &Run<C>) -> Result<(), String> {
     match expected {
         Some(e) if *e != run.memory => {
-            let byte = |m: &AddressSpace, a| m.read(a, Width::W8, Align::Any);
-            let first = (DATA..STACK + STACK_SIZE).find(|&a| byte(e, a) != byte(&run.memory, a));
+            let first =
+                (DATA..STACK + STACK_SIZE).find(|&a| byte_at(e, a) != byte_at(&run.memory, a));
             Err(match first {
                 Some(a) => format!("a store the outcome doesn't name at {a:#010x}"),
                 None => "a store the outcome doesn't name".to_owned(),
@@ -1222,10 +1339,14 @@ fn a_classs_vectors_give_their_outcomes_in_reverse_order_on_one_memory() {
         assert!(vectors.len() > 50, "{slug}");
         let mut memory = Memory::default();
         let mut space = None;
-        let mut runner = Runner::new();
+        let mut runner = Runner::<Windows>::new();
         for v in vectors.iter().rev() {
             let before = memory.before(space.take(), v);
-            assert!(before == memory.fresh(v), "{}: not its memory", v.name);
+            assert!(
+                before == memory.fresh::<Windows>(v),
+                "{}: not its memory",
+                v.name
+            );
             let expected = after(&before, v);
             let run = ran_on(&mut runner, core_on(v, before));
             assert_eq!(verdict(v, &v.outcome, &run), Ok(()), "{}", v.name);
@@ -1241,23 +1362,20 @@ fn a_store_the_outcome_does_not_name_diverges() {
     let v = load("str-immediate", None)
         .into_iter()
         .find(|v| matches!(v.outcome, Outcome::Final(_)))
-        .unwrap();
-    let before = Memory::default().before(None, &v);
+        .expect("str-immediate has a vector that completes");
+    let before = Memory::default().before::<Windows>(None, &v);
     let expected = after(&before, &v);
     let mut run = ran(core_on(&v, before));
     assert_eq!(strays(expected.as_ref(), &run), Ok(()));
     let at = STACK + 4;
-    let was = run.memory.read(at, Width::W8, Align::Any).unwrap();
-    run.memory
-        .write(at, Width::W8, was ^ 1, Align::Any)
-        .unwrap();
-    let stray = strays(expected.as_ref(), &run).unwrap_err();
+    let was = byte_at(&run.memory, at).expect("the stack window holds the byte");
+    poke(&mut run.memory, at, &[was ^ 1]);
+    let stray = strays(expected.as_ref(), &run).expect_err("a changed stack byte is a stray store");
     assert_eq!(stray, "a store the outcome doesn't name at 0x2001b004");
-    run.memory.write(at, Width::W8, was, Align::Any).unwrap();
-    let mut b = AddressSpaceBuilder::from(run.memory);
-    b.write(CODE, &[1]).unwrap();
-    run.memory = b.build();
-    let elsewhere = strays(expected.as_ref(), &run).unwrap_err();
+    poke(&mut run.memory, at, &[was]);
+    poke(&mut run.memory, CODE, &[1]);
+    let elsewhere =
+        strays(expected.as_ref(), &run).expect_err("a changed code byte is a stray store");
     assert_eq!(elsewhere, "a store the outcome doesn't name");
     assert_eq!(strays(None, &run), Ok(()));
 }
@@ -1268,18 +1386,17 @@ fn a_write_the_run_does_not_make_diverges() {
     let v = load("str-immediate", None)
         .into_iter()
         .find(|v| matches!(&v.outcome, Outcome::Final(end) if !end.writes.is_empty()))
-        .unwrap();
+        .expect("str-immediate has a vector that writes");
     let mut run = translator(&v);
     assert_eq!(verdict(&v, &v.outcome, &run), Ok(()));
     let Outcome::Final(end) = &v.outcome else {
         panic!("a completion")
     };
     let at = end.writes[0].addr;
-    let was = run.memory.read(at, Width::W8, Align::Any).unwrap();
-    run.memory
-        .write(at, Width::W8, was ^ 1, Align::Any)
-        .unwrap();
-    let diverged = verdict(&v, &v.outcome, &run).unwrap_err();
+    let was = byte_at(&run.memory, at).expect("a window holds the written byte");
+    poke(&mut run.memory, at, &[was ^ 1]);
+    let diverged =
+        verdict(&v, &v.outcome, &run).expect_err("a byte other than the outcome's diverges");
     assert!(
         diverged.starts_with(&format!("byte at {at:#010x}")),
         "{diverged}"
@@ -1311,7 +1428,7 @@ fn each_encoding_of_a_class_has_its_test() {
         let expected = read("expected", &format!("{slug}.txt"));
         let with_outcome = expected.lines().skip(1).filter(|l| !l.contains("|-"));
         let found: BTreeSet<String> = with_outcome
-            .map(|l| encoding(l.split('|').next().unwrap()))
+            .map(|l| encoding(l.split('|').next().expect("a line has an id")))
             .collect();
         let listed: BTreeSet<String> = listed.iter().map(|e| (*e).to_owned()).collect();
         assert_eq!(found, listed, "{slug}");
@@ -1332,7 +1449,7 @@ fn a_run_that_ends_sleeping_has_not_completed() {
     let v = load("wfe", None)
         .into_iter()
         .find(|v| itstate(v.initial.xpsr) == 0)
-        .unwrap();
+        .expect("a WFE vector outside an IT block");
     assert_eq!(verdict(&v, &v.outcome, &translator(&v)), Ok(()));
     let mut asleep = core(&v);
     asleep.state.event = 0;
@@ -1357,15 +1474,24 @@ fn a_breakpoint_end_reports_bkpt() {
         exception(RunEnd::Breakpoint { pc: CODE }, &state),
         Some("bkpt")
     );
-    let v = load("bkpt", None).into_iter().next().unwrap();
+    let v = load("bkpt", None)
+        .into_iter()
+        .next()
+        .expect("a BKPT vector");
     assert!(matches!(translator(&v).ran, Ran::Exception("bkpt")));
 }
 
 /// The names of the files of the directory `dir` of the root, sorted.
 fn names(dir: &str) -> Vec<String> {
     let mut found: Vec<String> = std::fs::read_dir(root().join(dir))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .expect("the vector directory reads")
+        .map(|entry| {
+            entry
+                .expect("each directory entry reads")
+                .file_name()
+                .into_string()
+                .expect("a file name is UTF-8")
+        })
         .collect();
     found.sort();
     found
