@@ -46,7 +46,7 @@ fn check(name: &str, id: &str) -> io::Result<Option<(ExitStatus, String)>> {
 #[test]
 fn a_build_id_of_max_build_id_bytes_builds() {
     let (status, output) = check("longest", &"0".repeat(MAX_BUILD_ID))
-        .unwrap()
+        .expect("the check of the longest build ID runs")
         .expect("the check ended in time");
     assert!(status.success(), "{output}");
 }
@@ -54,7 +54,7 @@ fn a_build_id_of_max_build_id_bytes_builds() {
 #[test]
 fn a_build_id_one_byte_longer_fails_the_build() {
     let (status, output) = check("too-long", &"0".repeat(MAX_BUILD_ID + 1))
-        .unwrap()
+        .expect("the check of the too-long build ID runs")
         .expect("the check ended in time");
     assert!(!status.success());
     assert!(

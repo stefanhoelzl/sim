@@ -269,7 +269,7 @@ pub(super) fn instruction(word: u16) -> Instr {
         .into_iter()
         .chain(listing())
         .find(|instr| instr.encode() == word)
-        .unwrap()
+        .expect("a forced or listed instruction encodes to the word")
 }
 
 /// `n` low bits set, 0 to 32.
@@ -279,7 +279,7 @@ fn low(n: u32) -> u32 {
 
 /// The 5-bit field of `value` from bit `shift` on: a slot or a delay.
 fn slot(value: u32, shift: u32) -> u8 {
-    u8::try_from(value >> shift & 0x1F).unwrap()
+    u8::try_from(value >> shift & 0x1F).expect("a 5-bit field fits a byte")
 }
 
 /// What an instruction did.

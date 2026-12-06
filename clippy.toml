@@ -18,7 +18,7 @@ disallowed-methods = [
   { path = "std::boxed::Box::leak", reason = "a leak skips the drop too, and code that relies on a drop breaks silently; own or borrow the value" },
   { path = "std::vec::Vec::leak", reason = "a leak skips the drop too, and code that relies on a drop breaks silently; own or borrow the value" },
 ]
-allow-unwrap-in-tests = true
+allow-unwrap-in-tests = false
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 

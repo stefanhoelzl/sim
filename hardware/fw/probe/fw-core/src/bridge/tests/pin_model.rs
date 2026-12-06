@@ -265,7 +265,7 @@ fn histories(rows: core::ops::Range<usize>) {
             .map(|(slot, &v)| {
                 let pins = &classes[v % 4];
                 let pick = hash(&[0x9175, r as u64, slot as u64]) % pins.len() as u64;
-                let pick = usize::try_from(pick).unwrap();
+                let pick = usize::try_from(pick).expect("the pick fits a usize");
                 let n = std::vec![pins[pick]];
                 if v / 4 == 3 {
                     Release(n)

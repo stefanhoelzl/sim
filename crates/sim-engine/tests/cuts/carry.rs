@@ -230,7 +230,7 @@ struct Case {
 
 /// The case of the levels `row` and the seed `seed`: the first group of the row's kinds, the others drawn.
 fn case(row: &[usize], seed: u64) -> Case {
-    let level = |c: usize| u32::try_from(row[c]).unwrap();
+    let level = |c: usize| u32::try_from(row[c]).expect("a level fits a u32");
     let mut draws = Draws {
         rng: Rng::new(seed),
         scope: level(0),
@@ -269,7 +269,8 @@ fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
     Core::new(
         isa(48),
         state,
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+            .expect("a clock of 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
         memory(&case.code),
     )
@@ -307,14 +308,14 @@ fn memory(code: &[u16]) -> Bus<Memories> {
         ram: Ram,
     };
     let mut bus = Bus::new(memories);
-    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
-    bus.view_mut(RAM).unwrap().fill(0x81);
+    bus.view_mut(CODE).expect("the code has a view")[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(RAM).expect("the RAM has a view").fill(0x81);
     bus
 }
 
 /// The windows of the chip that a program may write: the RAM.
 fn windows(soc: &Bus<Memories>) -> Vec<(u32, &[u8])> {
-    vec![(RAM, soc.view(RAM).unwrap())]
+    vec![(RAM, soc.view(RAM).expect("the RAM has a view"))]
 }
 
 /// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of the chip.
@@ -325,7 +326,7 @@ fn the_chip_s_description_is_sorted_and_the_bus_holds_each_window_s_bytes() {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let soc = memory(&[]);
-    let lengths = [CODE, RAM].map(|base| soc.view(base).unwrap().len());
+    let lengths = [CODE, RAM].map(|base| soc.view(base).expect("each window has a view").len());
     let sizes: Vec<usize> = CHIP.iter().map(|t| t.shape.size() as usize).collect();
     assert_eq!(sizes, lengths);
 }

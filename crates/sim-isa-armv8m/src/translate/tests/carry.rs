@@ -52,10 +52,10 @@ fn instructions(code: &[u16]) -> Vec<Vec<u8>> {
     };
     isa()
         .translate(&mut Recorder::new(&space), key, &mut out)
-        .unwrap();
+        .expect("the block translates");
     let mut starts = vec![out.entry() as usize];
     starts.extend(out.boundaries().iter().map(|b| b.code as usize));
-    let code: Vec<u8> = out.finish().unwrap().collect();
+    let code: Vec<u8> = out.finish().expect("the block's code assembles").collect();
     starts.push(code.len());
     starts
         .windows(2)
@@ -65,7 +65,7 @@ fn instructions(code: &[u16]) -> Vec<Vec<u8>> {
 
 /// The displacement of C's state word.
 fn c_word() -> i8 {
-    i8::try_from(offset_of!(Armv8mState, c)).unwrap()
+    i8::try_from(offset_of!(Armv8mState, c)).expect("C's offset fits 8 bits")
 }
 
 /// `setc BYTE [r14 + c]`: C, normal in CF, into its word.
@@ -119,7 +119,8 @@ fn a_carry_across_a_logic_instruction_stays_in_a_scratch_byte() {
 #[test]
 fn the_save_takes_a_scratch_register_the_scope_does_not_hold() {
     let parts = instructions(&[ADDS, ORR_R8[0], ORR_R8[1], ADCS, CMP, B_SELF]);
-    let r8_word = i8::try_from(offset_of!(Armv8mState, r) + 4 * 8).unwrap();
+    let r8_word =
+        i8::try_from(offset_of!(Armv8mState, r) + 4 * 8).expect("R8's offset fits 8 bits");
     let body = x64(|a| {
         dynasm!(a ; .arch x64
             ; mov Rd(RAX.id()), DWORD [BYTE r14 + r8_word]
@@ -156,7 +157,7 @@ fn a_scope_with_no_free_scratch_register_stores_the_carry() {
 fn a_scope_that_keeps_another_flag_stores_them_all() {
     let parts = instructions(&[ADDS, ORR[0], ORR[1], B_SELF]);
     let stores = x64(|a| {
-        let at = |offset: usize| i8::try_from(offset).unwrap();
+        let at = |offset: usize| i8::try_from(offset).expect("a flag's offset fits 8 bits");
         let (n, z, c, v) = (
             at(offset_of!(Armv8mState, n)),
             at(offset_of!(Armv8mState, z)),

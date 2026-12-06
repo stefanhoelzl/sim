@@ -289,8 +289,15 @@ fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
         status: Status,
     });
     let flash = Flash::table().code(ENTRY, &program);
-    bus.view_mut(FLASH).unwrap().copy_from_slice(&flash.0);
-    let mut core = CortexM::new(config(FLASH, true), bus, Translator::new().unwrap()).unwrap();
+    bus.view_mut(FLASH)
+        .expect("the flash has a view")
+        .copy_from_slice(&flash.0);
+    let mut core = CortexM::new(
+        config(FLASH, true),
+        bus,
+        Translator::new().expect("the translator builds"),
+    )
+    .expect("the core builds");
     run(&mut core);
     assert_eq!(
         core.stop(),
@@ -301,7 +308,7 @@ fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
     );
     assert_eq!((core.state().pc, core.state().r[1]), (RAM, STATUS_READ));
     assert_eq!(
-        core.bus().view(RAM).unwrap()[..4],
+        core.bus().view(RAM).expect("the RAM has a view")[..4],
         STATUS_READ.to_le_bytes()
     );
 }
@@ -341,8 +348,14 @@ fn code_in_the_test_chip_s_ram_runs_to_its_bkpt() {
         .code(ENTRY, &[0x4668, 0x3001, 0x4700])
         .space();
     let offset = (STACK - RAM) as usize;
-    soc.view_mut(RAM).unwrap()[offset..offset + 2].copy_from_slice(&BKPT.to_le_bytes());
-    let mut core = CortexM::new(config(FLASH, true), soc, Translator::new().unwrap()).unwrap();
+    soc.view_mut(RAM).expect("the RAM has a view")[offset..offset + 2]
+        .copy_from_slice(&BKPT.to_le_bytes());
+    let mut core = CortexM::new(
+        config(FLASH, true),
+        soc,
+        Translator::new().expect("the translator builds"),
+    )
+    .expect("the core builds");
     run(&mut core);
     assert_eq!(core.stop(), Some(stop(StopReason::Halted, 6)));
     assert_eq!(core.state().pc, STACK);

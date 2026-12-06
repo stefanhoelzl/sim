@@ -30,11 +30,13 @@ fn lines(name: &str) -> Vec<&'static str> {
 /// Runs the ELF `name` through its triggers to its end, its window in one run or, if `split`, in a run to each cycle's
 /// edge; the core at its end.
 fn run(name: &str, split: bool) -> CortexM<CpuOnly> {
-    let elf = std::fs::read(elf_dir().join(format!("{name}.elf"))).unwrap();
-    let (mut core, image) = machine::<CpuOnly>(&elf).unwrap();
+    let elf =
+        std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
+    let (mut core, image) = machine::<CpuOnly>(&elf).expect("the benchmark ELF builds a machine");
     let end = Instant::from_ps(LIMIT * PS_PER_CYCLE);
     let start = halt_at(&mut core, end, 1, name);
-    core.resume(core.state().pc + 2).unwrap();
+    core.resume(core.state().pc + 2)
+        .expect("the core resumes past BKPT #1");
     if split {
         let mut cycle = start;
         while core.stop().is_none() {
@@ -44,12 +46,17 @@ fn run(name: &str, split: bool) -> CortexM<CpuOnly> {
         }
     }
     halt_at(&mut core, end, 2, name);
-    core.resume(core.state().pc + 2).unwrap();
+    core.resume(core.state().pc + 2)
+        .expect("the core resumes past BKPT #2");
     halt_at(&mut core, end, 0, name);
     let out = output::<CpuOnly>(
         &core,
-        image.symbol("bench_out").unwrap(),
-        image.symbol("bench_out_len").unwrap(),
+        image
+            .symbol("bench_out")
+            .expect("the image has the symbol bench_out"),
+        image
+            .symbol("bench_out_len")
+            .expect("the image has the symbol bench_out_len"),
     );
     assert_eq!(core.state().r[0], 1, "{name}: r0; its output:\n{out}");
     assert_eq!(out.lines().collect::<Vec<_>>(), lines(name), "{name}");

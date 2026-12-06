@@ -18,7 +18,7 @@ fn elf(segments: &[(u32, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut w = Writer::new(Endianness::Little, false, &mut out);
     w.reserve_file_header();
-    w.reserve_program_headers(u32::try_from(segments.len()).unwrap());
+    w.reserve_program_headers(u32::try_from(segments.len()).expect("the segment count fits a u32"));
     let offsets: Vec<usize> = segments
         .iter()
         .map(|(_, bytes)| w.reserve(bytes.len(), 4))
@@ -31,7 +31,7 @@ fn elf(segments: &[(u32, &[u8])]) -> Vec<u8> {
         e_entry: 0,
         e_flags: 0,
     })
-    .unwrap();
+    .expect("the ELF file header writes");
     w.write_align_program_headers();
     for (&(addr, bytes), &offset) in segments.iter().zip(&offsets) {
         w.write_program_header(&ProgramHeader {
@@ -55,7 +55,7 @@ fn elf(segments: &[(u32, &[u8])]) -> Vec<u8> {
 /// The memories at reset with the segments of `file` loaded, the bus that holds their bytes, or the constructor's
 /// placement error.
 fn loaded(file: &[u8]) -> Result<Bus<CpuOnly>, MachineError> {
-    let firmware = parse(file, EM_ARM).unwrap();
+    let firmware = parse(file, EM_ARM).expect("the ELF parses");
     let mut memories = Bus::new(CpuOnly::reset());
     load(&mut memories, &firmware).map(|()| memories)
 }
@@ -72,10 +72,13 @@ fn outside(file: &[u8]) -> Option<(usize, u32)> {
 #[test]
 fn each_segment_goes_into_the_memory_that_holds_it() {
     let file = elf(&[(FLASH + 4, &[1, 2, 3]), (SRAM + SRAM_SIZE - 2, &[9, 9])]);
-    let memories = loaded(&file).unwrap();
-    assert_eq!(memories.view(FLASH).unwrap()[..8], [0, 0, 0, 0, 1, 2, 3, 0]);
+    let memories = loaded(&file).expect("the ELF loads into the memories");
     assert_eq!(
-        memories.view(SRAM).unwrap()[SRAM_SIZE as usize - 3..],
+        memories.view(FLASH).expect("the flash has a view")[..8],
+        [0, 0, 0, 0, 1, 2, 3, 0]
+    );
+    assert_eq!(
+        memories.view(SRAM).expect("SRAM has a view")[SRAM_SIZE as usize - 3..],
         [0, 9, 9]
     );
 }
@@ -103,7 +106,7 @@ fn an_error_leaves_the_memories_as_they_were() {
         (SRAM, &[5, 6, 7, 8]),
         (0x1000_0000, &[9]),
     ]);
-    let firmware = parse(&file, EM_ARM).unwrap();
+    let firmware = parse(&file, EM_ARM).expect("the ELF parses");
     let mut memories = Bus::<CpuOnly>::new(CpuOnly::reset());
     assert!(matches!(
         load(&mut memories, &firmware),
@@ -127,19 +130,19 @@ fn the_machine_s_errors_say_what_is_wrong() {
         "the segment of program header 2 at 0x00000010 isn't inside one memory"
     );
     let error = machine::<CpuOnly>(&elf(&[(0x1000_0000, &[1])]))
-        .err()
-        .unwrap();
+        .expect_err("a segment outside every memory is refused");
     assert_eq!(
         error.to_string(),
         "the segment of program header 0 at 0x10000000 isn't inside one memory"
     );
-    let error = machine::<CpuOnly>(b"no").err().unwrap();
+    let error = machine::<CpuOnly>(b"no").expect_err("a file that isn't an ELF is refused");
     assert!(error.to_string().starts_with("the ELF file: "), "{error}");
     // The same instance builds a machine of a file that loads, so that it takes every path of the constructor.
-    let (core, _) = machine::<CpuOnly>(&elf(&[(SRAM, &[7])])).unwrap();
-    assert_eq!(core.bus().view(SRAM).unwrap()[0], 7);
+    let (core, _) =
+        machine::<CpuOnly>(&elf(&[(SRAM, &[7])])).expect("the SRAM ELF builds a machine");
+    assert_eq!(core.bus().view(SRAM).expect("SRAM has a view")[0], 7);
     let host = machine_on::<CpuOnly>(&[], Err(std::io::Error::other("no BMI2")));
-    let error = host.err().unwrap();
+    let error = host.expect_err("a host without BMI2 is refused");
     assert_eq!(error.to_string(), "the translator: no BMI2");
 }
 

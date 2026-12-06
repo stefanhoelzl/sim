@@ -19,6 +19,6 @@ impl Chip for Crowded {
 
 fn main() {
     let mut bus = Bus::<Crowded>::new(Ram);
-    let word = Transfer::new(0, Width::W32).unwrap();
+    let word = Transfer::new(0, Width::W32).expect("an aligned word transfer at 0");
     let _ = bus.read(word, || Instant::from_ps(0));
 }

@@ -32,12 +32,12 @@ const PIN_ASSIGN: usize = 37;
 fn info(channels: u16, timers: u8, arena_bytes: u32, max_request: u16) -> OpResult<'static> {
     OpResult::Session(SessionInfo {
         protocol: PROTOCOL,
-        build_id: BuildId::new("tree").unwrap(),
+        build_id: BuildId::new("tree").expect("tree is a build ID"),
         arena_bytes,
         max_request,
         max_response: MAX_RESPONSE,
         channels: Channels::from(channels),
-        timers: Timers::try_from(timers).unwrap(),
+        timers: Timers::try_from(timers).expect("the timers are a timer set"),
     })
 }
 
@@ -65,7 +65,8 @@ fn module_with(session: OpResult<'static>, pin_assign: OpResult<'static>) -> Sha
 /// The driver, open, and its module with no request recorded yet.
 fn opened(settings: SwdSettings) -> (SwdProbe<Shared>, Shared) {
     let module = module_with(session(), OpResult::GpioBase(GpioBase::Gpio0));
-    let probe = SwdProbe::connect(module.handle(), settings).unwrap();
+    let probe = SwdProbe::connect(module.handle(), settings)
+        .expect("the driver connects to the fake module");
     module.fake().requests.clear();
     (probe, module)
 }
@@ -149,8 +150,9 @@ fn describe(op: &Op<'_>, arena: &mut (u32, Vec<u8>)) -> String {
             pace: paced,
             ..
         } => {
-            let at = usize::try_from(offset - arena.0).unwrap();
-            let len = usize::try_from(count.get()).unwrap() * 4;
+            let at = usize::try_from(offset - arena.0)
+                .expect("the stream starts within the written arena");
+            let len = usize::try_from(count.get()).expect("a stream's word count fits a usize") * 4;
             let words = arena.1[at..at + len]
                 .as_chunks::<4>()
                 .0
@@ -174,7 +176,7 @@ fn requests(module: &Shared) -> Vec<Vec<String>> {
         .requests
         .iter()
         .map(|bytes| {
-            let request = decode_request(bytes).unwrap();
+            let request = decode_request(bytes).expect("each sent request decodes");
             request
                 .ops
                 .iter()
@@ -246,7 +248,7 @@ fn resubmitted(module: &Shared, rx: &[u32]) {
 
 /// The idle packet of d cycles.
 fn idle(d: u32) -> Packet {
-    Packet::Idle(Idle::within(d).unwrap())
+    Packet::Idle(Idle::within(d).expect("d cycles fit one idle packet"))
 }
 
 /// The trailing idle packet.
@@ -287,7 +289,8 @@ fn learn(probe: &mut SwdProbe<Shared>, module: &Shared, waits: u32, limit: u32) 
 #[test]
 fn open_sends_the_setup_in_its_order_in_two_requests_after_the_session() {
     let module = module_with(session(), OpResult::GpioBase(GpioBase::Gpio0));
-    let _probe = SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap();
+    let _probe = SwdProbe::connect(module.handle(), SwdSettings::default())
+        .expect("the driver connects to the fake module");
     let requests = requests(&module);
     assert_eq!(
         requests.iter().map(Vec::len).collect::<Vec<_>>(),
@@ -364,7 +367,8 @@ fn open_resets_the_usb_port_once_where_a_response_an_earlier_host_left_answers_s
 #[test]
 fn open_answers_a_probe_rs_probe_on_the_driver() {
     let module = module_with(session(), OpResult::GpioBase(GpioBase::Gpio0));
-    let probe = SwdProbe::open(module.handle(), SwdSettings::default()).unwrap();
+    let probe = SwdProbe::open(module.handle(), SwdSettings::default())
+        .expect("the driver opens on the fake module");
     assert_eq!(probe.get_name(), "fw-host SWD");
 }
 
@@ -376,7 +380,7 @@ fn open_refuses_a_clock_below_2_khz_before_any_request() {
         ..SwdSettings::default()
     };
     assert_eq!(
-        SwdProbe::connect(module.handle(), settings).unwrap_err(),
+        SwdProbe::connect(module.handle(), settings).expect_err("a 1 kHz clock fails the connect"),
         SwdError::Speed(1)
     );
     assert_eq!(module.fake().requests, [] as [Vec<u8>; 0]);
@@ -395,20 +399,23 @@ fn open_fails_on_a_failed_reset_or_transfer_in_the_session_or_the_setup() {
         .push_back(crate::fake::response(2025, &[OpResult::Done]));
     module.fake().fail_reset = Some(TransportError::Failed("gone".to_owned()));
     assert_eq!(
-        SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err(),
+        SwdProbe::connect(module.handle(), SwdSettings::default())
+            .expect_err("a failed reset fails the connect"),
         SwdError::Transport("the USB transfer failed: gone".to_owned())
     );
     assert_eq!(module.fake().requests.len(), 2, "the first opening only");
     let module = module_with(session(), OpResult::Done);
     module.fake().fail_send = Some(TransportError::Disconnected);
     assert_eq!(
-        SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err(),
+        SwdProbe::connect(module.handle(), SwdSettings::default())
+            .expect_err("a module that left the USB fails the connect"),
         SwdError::Transport("the module left the USB".to_owned())
     );
     let module = module_with(session(), OpResult::GpioBase(GpioBase::Gpio0));
     module.fake().fail_receive_at = Some((2, TransportError::Timeout));
     assert_eq!(
-        SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err(),
+        SwdProbe::connect(module.handle(), SwdSettings::default())
+            .expect_err("a timed-out receive fails the connect"),
         SwdError::Transport("the USB transfer timed out".to_owned())
     );
 }
@@ -422,7 +429,8 @@ fn open_needs_two_channels_a_timer_the_arena_and_a_request_that_carries_a_transf
         info(0b11, 0b1, arena - 1, MAX_REQUEST),
     ] {
         let module = module_with(session, OpResult::Done);
-        let error = SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err();
+        let error = SwdProbe::connect(module.handle(), SwdSettings::default())
+            .expect_err("a session short of a channel, the timer, or arena fails the connect");
         assert!(matches!(error, SwdError::Limits(_)), "{error}");
         assert_eq!(
             requests(&module)[2..],
@@ -442,7 +450,7 @@ fn open_needs_two_channels_a_timer_the_arena_and_a_request_that_carries_a_transf
     );
     let module = module_with(info(0b11, 0b1, arena, 32), OpResult::Done);
     assert_eq!(
-        SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err(),
+        SwdProbe::connect(module.handle(), SwdSettings::default()).expect_err("a 32-byte request fails the connect"),
         SwdError::Limits(
             "a request of 32 bytes and a response of 4096 bytes carry no SWD transfer with its trailing idle \
              packet"
@@ -454,7 +462,8 @@ fn open_needs_two_channels_a_timer_the_arena_and_a_request_that_carries_a_transf
 #[test]
 fn open_fails_on_a_refused_pin_assign_and_on_the_other_window() {
     let module = module_with(session(), OpResult::PinTaken);
-    let error = SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err();
+    let error = SwdProbe::connect(module.handle(), SwdSettings::default())
+        .expect_err("a refused pin assign fails the connect");
     let op = format!(
         "{:?}",
         Op::PinAssign {
@@ -480,7 +489,8 @@ fn open_fails_on_a_refused_pin_assign_and_on_the_other_window() {
     );
     let module = module_with(session(), OpResult::GpioBase(GpioBase::Gpio16));
     assert_eq!(
-        SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err(),
+        SwdProbe::connect(module.handle(), SwdSettings::default())
+            .expect_err("the other GPIO window fails the connect"),
         SwdError::WrongBase(GpioBase::Gpio16)
     );
 }
@@ -488,7 +498,9 @@ fn open_fails_on_a_refused_pin_assign_and_on_the_other_window() {
 #[test]
 fn a_frame_without_words_fails_before_it_is_sent() {
     let (mut probe, module) = open();
-    let stop = probe.exchange(&Frame::new()).unwrap_err();
+    let stop = probe
+        .exchange(&Frame::new())
+        .expect_err("a frame without words fails");
     assert!(matches!(stop.into_error(), SwdError::Limits(_)));
     assert_eq!(module.fake().requests, [] as [Vec<u8>; 0]);
 }
@@ -496,11 +508,17 @@ fn a_frame_without_words_fails_before_it_is_sent() {
 #[test]
 fn writes_queue_until_a_flush_and_a_read_sends_them_in_its_batch() {
     let (mut probe, module) = open();
-    probe.raw_write_register(SELECT, 1).unwrap();
-    probe.raw_write_block(SELECT, &[2, 3]).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("the write of SELECT queues");
+    probe
+        .raw_write_block(SELECT, &[2, 3])
+        .expect("the block write of SELECT queues");
     assert_eq!(module.fake().requests, [] as [Vec<u8>; 0]);
     batch(&module, &[ran(1), ran(2), ran(3)].concat());
-    probe.raw_flush().unwrap();
+    probe
+        .raw_flush()
+        .expect("the flush sends the queued writes");
     let writes = [
         Packet::write(SELECT, 1),
         Packet::write(SELECT, 2),
@@ -508,7 +526,9 @@ fn writes_queue_until_a_flush_and_a_read_sends_them_in_its_batch() {
     ];
     assert_eq!(requests(&module), [batch_ops(&tx(&writes))]);
     module.fake().requests.clear();
-    probe.raw_write_register(SELECT, 4).unwrap();
+    probe
+        .raw_write_register(SELECT, 4)
+        .expect("the write of SELECT queues");
     batch(&module, &[ran(4), ran(ID)].concat());
     assert_eq!(text(probe.raw_read_register(DPIDR_ADDRESS)), Ok(ID));
     assert_eq!(
@@ -525,7 +545,9 @@ fn ap_reads_end_with_rdbuff_and_answer_the_reads_after_the_first() {
     let (mut probe, module) = open();
     batch(&module, &[ran(0xBAD), ran(1), ran(2), ran(3)].concat());
     let mut values = [0; 3];
-    probe.raw_read_block(DRW, &mut values).unwrap();
+    probe
+        .raw_read_block(DRW, &mut values)
+        .expect("the block read of DRW runs");
     assert_eq!(values, [1, 2, 3]);
     let rdbuff = Packet::read(RdBuff::ADDRESS.into());
     let packets = [
@@ -651,7 +673,9 @@ fn a_wait_after_packets_that_ran_counts_from_one_and_resubmits_only_the_rest() {
         ..SwdSettings::default()
     };
     let (mut probe, module) = opened(settings);
-    probe.raw_write_register(SELECT, 1).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("the write of SELECT queues");
     batch(&module, &[1, 1 << 31, 0b010 << 29, u32::MAX]);
     resubmitted(&module, &[[0].as_slice(), &ran(ID)].concat());
     assert_eq!(text(probe.raw_read_register(DPIDR_ADDRESS)), Ok(ID));
@@ -662,7 +686,9 @@ fn a_wait_after_packets_that_ran_counts_from_one_and_resubmits_only_the_rest() {
     batch(&module, &[1, 1 << 31, 0b010 << 29, u32::MAX]);
     resubmitted(&module, &waiting(idle(64).len()));
     done(&module, RESUME_OPS);
-    probe.raw_write_register(SELECT, 1).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("the write of SELECT queues");
     assert_eq!(
         text(probe.raw_read_register(DPIDR_ADDRESS)),
         dap(DapError::WaitResponse),
@@ -707,7 +733,10 @@ fn a_wait_after_a_resubmitted_packet_ran_counts_from_one_again() {
 #[test]
 fn the_levels_are_the_last_value_of_a_run_and_an_empty_run_answers_an_error() {
     assert_eq!(text(levels(&[1, 2, 1 << 22])), Ok(1 << 22));
-    assert!(mentions(&levels(&[]).unwrap_err(), "no pins packet"));
+    assert!(mentions(
+        &levels(&[]).expect_err("a run without a pins packet has no levels"),
+        "no pins packet"
+    ));
 }
 
 #[test]
@@ -719,7 +748,9 @@ fn d_carries_over_and_each_ap_access_or_dp_write_after_an_ap_access_gets_an_idle
         &[&ran(0xBAD)[..], &[0], &ran(1), &[0], &ran(2), &[0], &ran(3)].concat(),
     );
     let mut values = [0; 3];
-    probe.raw_read_block(DRW, &mut values).unwrap();
+    probe
+        .raw_read_block(DRW, &mut values)
+        .expect("the block read of DRW runs");
     assert_eq!(values, [1, 2, 3]);
     let (read, rdbuff) = (Packet::read(DRW), Packet::read(RdBuff::ADDRESS.into()));
     let packets = [read, idle(32), read, idle(32), read, idle(32), rdbuff];
@@ -729,8 +760,12 @@ fn d_carries_over_and_each_ap_access_or_dp_write_after_an_ap_access_gets_an_idle
         "none before the first AP read, one before each AP read and the read of RDBUFF after it"
     );
     module.fake().requests.clear();
-    probe.raw_write_block(DRW, &[1, 2]).unwrap();
-    probe.raw_write_register(SELECT, 0).unwrap();
+    probe
+        .raw_write_block(DRW, &[1, 2])
+        .expect("the block write of DRW queues");
+    probe
+        .raw_write_register(SELECT, 0)
+        .expect("the write of SELECT queues");
     batch(
         &module,
         &[&ran(1)[..], &[0], &ran(2), &[0], &ran(0), &ran(ID)].concat(),
@@ -762,8 +797,12 @@ fn ap_writes_after_ap_writes_fill_one_request_with_their_idle_packets_and_one_mo
     module.fake().requests.clear();
     batch(&module, &vec![0; 2 + pair * (writes - 1) + 1]);
     batch(&module, &[0, 0, 0, 0]);
-    probe.raw_write_block(DRW, &vec![0; writes + 1]).unwrap();
-    probe.raw_flush().unwrap();
+    probe
+        .raw_write_block(DRW, &vec![0; writes + 1])
+        .expect("the block write of DRW queues");
+    probe
+        .raw_flush()
+        .expect("the flush sends the queued writes");
     let fake = module.fake();
     assert_eq!(fake.requests.len(), 2);
     assert!(fake.requests[0].len() <= usize::from(MAX_REQUEST));
@@ -794,8 +833,12 @@ fn at_2_khz_an_ap_write_and_its_idle_packet_after_an_ap_write_take_a_batch_of_th
     learn(&mut probe, &module, 6, 404);
     batch(&module, &[0, 0, 0]);
     batch(&module, &[0, 0, 0, 0]);
-    probe.raw_write_block(DRW, &[1, 2]).unwrap();
-    probe.raw_flush().unwrap();
+    probe
+        .raw_write_block(DRW, &[1, 2])
+        .expect("the block write of DRW queues");
+    probe
+        .raw_flush()
+        .expect("the flush sends the queued writes");
     assert_eq!(
         requests(&module),
         [
@@ -817,9 +860,11 @@ fn d_carries_an_ap_access_over_to_the_first_packet_of_the_next_run() {
         (SELECT, 0, [&[0][..], &ran(0)].concat()),
         (SELECT, 1, ran(1).to_vec()),
     ] {
-        probe.raw_write_register(address, value).unwrap();
+        probe
+            .raw_write_register(address, value)
+            .expect("the register write queues");
         batch(&module, &rx);
-        probe.raw_flush().unwrap();
+        probe.raw_flush().expect("the flush sends the queued write");
     }
     assert_eq!(
         requests(&module),
@@ -841,9 +886,11 @@ fn forgets_the_ap_access(
 ) {
     let (mut probe, module) = open();
     learn(&mut probe, &module, 1, 2048);
-    probe.raw_write_register(DRW, 1).unwrap();
+    probe
+        .raw_write_register(DRW, 1)
+        .expect("the write of DRW queues");
     batch(&module, &[&ran(1)[..], &[0]].concat());
-    probe.raw_flush().unwrap();
+    probe.raw_flush().expect("the flush sends the queued write");
     frame(&mut probe, &module);
     assert!(module.fake().results.is_empty());
     module.fake().requests.clear();
@@ -854,8 +901,10 @@ fn forgets_the_ap_access(
     ]
     .concat();
     batch(&module, &rx);
-    probe.raw_write_register(address, 1).unwrap();
-    probe.raw_flush().unwrap();
+    probe
+        .raw_write_register(address, 1)
+        .expect("the register write queues");
+    probe.raw_flush().expect("the flush sends the queued write");
     let packets = [after].into_iter().chain(after.trailing_idle());
     assert_eq!(
         requests(&module),
@@ -869,7 +918,9 @@ fn an_swj_sequence_or_line_reset_forgets_the_ap_access_before_it() {
     forgets_the_ap_access(
         |probe, module| {
             done(module, RESUME_OPS);
-            probe.swj_sequence(51, u64::MAX).unwrap();
+            probe
+                .swj_sequence(51, u64::MAX)
+                .expect("the SWJ sequence of 51 ones runs");
         },
         SELECT,
     );
@@ -880,7 +931,7 @@ fn the_attach_restart_forgets_the_ap_access_before_it() {
     forgets_the_ap_access(
         |probe, module| {
             done(module, 7);
-            probe.attach().unwrap();
+            probe.attach().expect("the attach runs");
         },
         DRW,
     );
@@ -933,14 +984,20 @@ fn the_resume_alone_forgets_the_ap_access_before_it() {
 fn a_resubmitted_dp_write_after_an_ap_access_gets_one_idle_packet_not_two() {
     let (mut probe, module) = open();
     learn(&mut probe, &module, 1, 2048);
-    probe.raw_write_register(DRW, 7).unwrap();
-    probe.raw_write_register(SELECT, 0).unwrap();
+    probe
+        .raw_write_register(DRW, 7)
+        .expect("the write of DRW queues");
+    probe
+        .raw_write_register(SELECT, 0)
+        .expect("the write of SELECT queues");
     batch(
         &module,
         &[&ran(7)[..], &[0, 0b010 << 29, u32::MAX]].concat(),
     );
     resubmitted(&module, &[&[0][..], &ran(0)].concat());
-    probe.raw_flush().unwrap();
+    probe
+        .raw_flush()
+        .expect("the flush sends the queued writes");
     let requests = requests(&module);
     assert_eq!(
         requests[0],
@@ -966,7 +1023,9 @@ fn a_resubmitted_rdbuff_gets_one_idle_packet_not_two() {
     );
     resubmitted(&module, &[&[0][..], &ran(9)].concat());
     let mut values = [0];
-    probe.raw_read_block(DRW, &mut values).unwrap();
+    probe
+        .raw_read_block(DRW, &mut values)
+        .expect("the read of DRW runs");
     assert_eq!(values, [9]);
     let rdbuff = Packet::read(RdBuff::ADDRESS.into());
     let requests = requests(&module);
@@ -985,25 +1044,35 @@ fn a_resubmitted_rdbuff_gets_one_idle_packet_not_two() {
 fn d_halves_after_64_clean_transfer_packets_down_to_32_and_idle_packets_dont_count() {
     let (mut probe, module) = open();
     learn(&mut probe, &module, 2, 2048);
-    probe.raw_write_block(SELECT, &[0; 62]).unwrap();
+    probe
+        .raw_write_block(SELECT, &[0; 62])
+        .expect("the 62 writes of SELECT queue");
     batch(&module, &[0; 124]);
-    probe.raw_flush().unwrap();
+    probe
+        .raw_flush()
+        .expect("the flush sends the queued writes");
     assert_eq!(
         probe.backoff.idle().map(Packet::Idle),
         Some(idle(64)),
         "63 transfers so far"
     );
-    probe.raw_write_register(SELECT, 0).unwrap();
+    probe
+        .raw_write_register(SELECT, 0)
+        .expect("the write of SELECT queues");
     batch(&module, &[0; 2]);
-    probe.raw_flush().unwrap();
+    probe.raw_flush().expect("the flush sends the queued write");
     assert_eq!(
         probe.backoff.idle().map(Packet::Idle),
         Some(idle(32)),
         "the 64th: d halves to 32"
     );
-    probe.raw_write_block(SELECT, &[0; 64]).unwrap();
+    probe
+        .raw_write_block(SELECT, &[0; 64])
+        .expect("the 64 writes of SELECT queue");
     batch(&module, &[0; 128]);
-    probe.raw_flush().unwrap();
+    probe
+        .raw_flush()
+        .expect("the flush sends the queued writes");
     assert_eq!(
         probe.backoff.idle().map(Packet::Idle),
         Some(idle(32)),
@@ -1016,12 +1085,16 @@ fn a_resubmission_carries_the_resume_first_and_its_batch_to_the_max_request_edge
     let (mut probe, module) = open();
     let writes = (probe.resumed_words - idle(32).len()) / 2;
     assert!(writes < probe.lone_words / 2);
-    probe.raw_write_block(SELECT, &vec![0; writes]).unwrap();
+    probe
+        .raw_write_block(SELECT, &vec![0; writes])
+        .expect("the writes of SELECT queue");
     let mut rx = vec![u32::MAX; 2 * writes];
     rx[0] = 0b010 << 29;
     batch(&module, &rx);
     resubmitted(&module, &vec![0; idle(32).len() + 2 * writes]);
-    probe.raw_flush().unwrap();
+    probe
+        .raw_flush()
+        .expect("the flush sends the queued writes");
     let ops = requests(&module);
     assert_eq!(ops.len(), 2);
     assert_eq!(ops[1][1..11], resume_ops()[1..], "the resume first");
@@ -1052,7 +1125,9 @@ fn read_drw_at_2_khz(probe: &mut SwdProbe<Shared>, module: &Shared) {
     batch(module, &[&ran(5)[..], &[0]].concat());
     batch(module, &[&[0][..], &ran(6)].concat());
     let mut values = [0];
-    probe.raw_read_block(DRW, &mut values).unwrap();
+    probe
+        .raw_read_block(DRW, &mut values)
+        .expect("the read of DRW runs");
     assert_eq!(values, [6]);
     let rdbuff = Packet::read(RdBuff::ADDRESS.into());
     assert_eq!(
@@ -1118,7 +1193,8 @@ fn open_refuses_max_wait_idle_above_2_to_the_27_before_any_request() {
             ..SwdSettings::default()
         };
         assert_eq!(
-            SwdProbe::connect(module.handle(), settings).unwrap_err(),
+            SwdProbe::connect(module.handle(), settings)
+                .expect_err("a max_wait_idle above 2 to the 27 fails the connect"),
             SwdError::WaitIdle(max_wait_idle)
         );
         assert_eq!(module.fake().requests, [] as [Vec<u8>; 0]);
@@ -1153,7 +1229,8 @@ fn open_takes_max_wait_idle_and_refuses_a_request_without_a_resubmission_with_it
     );
     let module = module_with(info(0b11, 0b1, arena, TOO_SMALL), OpResult::Done);
     assert_eq!(
-        SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err(),
+        SwdProbe::connect(module.handle(), SwdSettings::default())
+            .expect_err("a request too small for the resume fails the connect"),
         SwdError::Limits(format!(
             "a request of {TOO_SMALL} bytes and a response of 4096 bytes carry no resume with an idle packet and an \
              SWD transfer with its trailing idle packet"
@@ -1169,7 +1246,8 @@ fn open_takes_max_wait_idle_and_refuses_a_request_without_a_resubmission_with_it
         OpResult::GpioBase(GpioBase::Gpio0),
     );
     assert_eq!(
-        SwdProbe::connect(module.handle(), SwdSettings::default()).unwrap_err(),
+        SwdProbe::connect(module.handle(), SwdSettings::default())
+            .expect_err("a request too small for the setup fails the connect"),
         SwdError::Limits(format!(
             "a request of {} bytes and a response of 4096 bytes carry no BufWrite of the setup with the program",
             TOO_SMALL + 1
@@ -1188,7 +1266,9 @@ fn a_failed_resume_fails_the_transfer() {
     let (mut probe, module) = open();
     batch(&module, &[0b100 << 29, u32::MAX]);
     module.fake().results.push_back(OpResult::OutOfArena);
-    let error = probe.raw_read_register(DPIDR_ADDRESS).unwrap_err();
+    let error = probe
+        .raw_read_register(DPIDR_ADDRESS)
+        .expect_err("a failed resume fails the read");
     assert!(mentions(&error, "OutOfArena"), "{error:?}");
 }
 
@@ -1196,7 +1276,9 @@ fn a_failed_resume_fails_the_transfer() {
 fn a_batch_whose_answers_are_short_fails() {
     let (mut probe, module) = open();
     batch(&module, &[ID]);
-    let error = probe.raw_read_register(DPIDR_ADDRESS).unwrap_err();
+    let error = probe
+        .raw_read_register(DPIDR_ADDRESS)
+        .expect_err("short answers fail the read");
     assert!(matches!(
         error,
         ArmError::Probe(DebugProbeError::ProbeSpecific(_))
@@ -1242,7 +1324,9 @@ fn a_failed_recovery_fails_the_transfer() {
         remaining: heapless::Vec::new(),
     });
     module.fake().results.push_back(OpResult::NoSuchChannel);
-    let error = probe.raw_read_register(DPIDR_ADDRESS).unwrap_err();
+    let error = probe
+        .raw_read_register(DPIDR_ADDRESS)
+        .expect_err("a failed recovery fails the read");
     assert!(mentions(&error, "NoSuchChannel"), "{error:?}");
 }
 
@@ -1261,8 +1345,10 @@ fn a_block_fills_one_request_and_one_packet_more_takes_a_second_at_10_mhz() {
         }
         probe
             .raw_write_block(SELECT, &vec![0; packets + extra])
-            .unwrap();
-        probe.raw_flush().unwrap();
+            .expect("the block write of SELECT queues");
+        probe
+            .raw_flush()
+            .expect("the flush sends the queued writes");
         let fake = module.fake();
         assert_eq!(fake.requests.len(), 1 + extra);
         let len = fake.requests[0].len();
@@ -1289,8 +1375,12 @@ fn a_batch_runs_ten_packets_at_2_khz() {
         if writes == 11 {
             batch(&module, &[0, 0]);
         }
-        probe.raw_write_block(SELECT, &vec![0; writes]).unwrap();
-        probe.raw_flush().unwrap();
+        probe
+            .raw_write_block(SELECT, &vec![0; writes])
+            .expect("the block write of SELECT queues");
+        probe
+            .raw_flush()
+            .expect("the flush sends the queued writes");
         assert_eq!(module.fake().requests.len(), writes - 9);
     }
 }
@@ -1356,9 +1446,11 @@ fn swj_pins_supports_only_nreset() {
 fn swj_pins_works_before_attach_and_attach_keeps_nrst_asserted() {
     let (mut probe, module) = open();
     batch(&module, &[0]);
-    probe.swj_pins(0, NRESET, 0).unwrap();
+    probe
+        .swj_pins(0, NRESET, 0)
+        .expect("swj_pins asserts nRESET before the attach");
     done(&module, 7);
-    probe.attach().unwrap();
+    probe.attach().expect("the attach runs");
     let requests = requests(&module);
     assert_eq!(
         requests[1],
@@ -1377,13 +1469,15 @@ fn swj_pins_works_before_attach_and_attach_keeps_nrst_asserted() {
 fn target_reset_pulses_nrst_low_and_releases_it() {
     let (mut probe, module) = open();
     batch(&module, &[0]);
-    probe.target_reset_assert().unwrap();
+    probe.target_reset_assert().expect("the reset assert runs");
     batch(&module, &[1 << 5]);
-    probe.target_reset_deassert().unwrap();
+    probe
+        .target_reset_deassert()
+        .expect("the reset deassert runs");
     batch(&module, &[0]);
     batch(&module, &[1 << 5]);
     let start = std::time::Instant::now();
-    probe.target_reset().unwrap();
+    probe.target_reset().expect("the reset pulse runs");
     assert!(start.elapsed() >= RESET_PULSE, "NRST low for 100 ms");
     let assert = batch_ops(&tx(&[Packet::Pins(Nrst::Asserted)]));
     let release = batch_ops(&tx(&[Packet::Pins(Nrst::Released)]));
@@ -1398,16 +1492,20 @@ fn target_reset_pulses_nrst_low_and_releases_it() {
 #[test]
 fn detach_flushes_disables_the_state_machine_and_stops_the_session() {
     let (mut probe, module) = open();
-    probe.raw_write_register(SELECT, 1).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("the write of SELECT queues");
     batch(&module, &[1, 1 << 31]);
     done(&module, 5);
-    probe.detach().unwrap();
+    probe
+        .detach()
+        .expect("the detach flushes and stops the session");
     assert_eq!(
         requests(&module),
         [batch_ops(&tx(&[Packet::write(SELECT, 1)])), stop_ops()]
     );
     module.fake().requests.clear();
-    probe.detach().unwrap();
+    probe.detach().expect("a second detach does nothing");
     drop(probe);
     assert_eq!(
         module.fake().requests,
@@ -1420,7 +1518,7 @@ fn detach_flushes_disables_the_state_machine_and_stops_the_session() {
 fn after_detach_the_driver_sends_nothing() {
     let (mut probe, module) = open();
     done(&module, 5);
-    probe.detach().unwrap();
+    probe.detach().expect("the detach stops the session");
     module.fake().requests.clear();
     let closed = format!("{:?}", ArmError::from(DebugProbeError::NotAttached));
     assert_eq!(text(probe.raw_read_register(DPIDR_ADDRESS)), Err(closed));
@@ -1429,7 +1527,9 @@ fn after_detach_the_driver_sends_nothing() {
         probe.set_speed(1000),
         Err(DebugProbeError::NotAttached)
     ));
-    probe.raw_write_register(SELECT, 1).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("a write after the detach queues");
     assert!(matches!(
         probe.swj_sequence(8, 0xFF),
         Err(DebugProbeError::NotAttached)
@@ -1452,7 +1552,9 @@ fn a_failed_detach_fails_and_the_drop_closes_the_session() {
 #[test]
 fn a_detach_whose_queued_write_fails_fails_before_the_close_and_the_drop_closes_the_session() {
     let (mut probe, module) = open();
-    probe.raw_write_register(SELECT, 1).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("the write of SELECT queues");
     failed(&module, 0b100, 2);
     assert!(matches!(probe.detach(), Err(probe_rs::Error::Arm(_))));
     assert_eq!(requests(&module).len(), 2, "the write and its resume");
@@ -1467,7 +1569,9 @@ fn a_detach_whose_queued_write_fails_fails_before_the_close_and_the_drop_closes_
 #[test]
 fn the_drop_runs_the_queued_writes_and_closes_the_session() {
     let (mut probe, module) = open();
-    probe.raw_write_register(SELECT, 1).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("the write of SELECT queues");
     batch(&module, &ran(1));
     done(&module, 5);
     drop(probe);
@@ -1481,7 +1585,9 @@ fn the_drop_runs_the_queued_writes_and_closes_the_session() {
 #[test]
 fn the_drop_ignores_a_failed_write_and_a_module_that_left_the_usb() {
     let (mut probe, module) = open();
-    probe.raw_write_register(SELECT, 1).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("the write of SELECT queues");
     failed(&module, 0b100, 2);
     drop(probe);
     let requests = requests(&module);
@@ -1501,18 +1607,25 @@ fn swj_sequence_sends_up_to_64_bits_at_half_bit_pace() {
         Ok(())
     );
     assert_eq!(module.fake().requests, [] as [Vec<u8>; 0]);
-    let error = probe.swj_sequence(65, 0).unwrap_err();
+    let error = probe
+        .swj_sequence(65, 0)
+        .expect_err("65 bits fail the SWJ sequence");
     assert!(matches!(error, DebugProbeError::ProbeSpecific(_)));
     assert_eq!(
         std::error::Error::source(&error).map(ToString::to_string),
         Some("an SWJ sequence of 65 bits is longer than the 64 bits it carries".to_owned())
     );
     done(&module, RESUME_OPS);
-    probe.swj_sequence(64, 0xE79E).unwrap();
-    let words = sequence(SequenceLen::try_from(64).unwrap(), 0xE79E)
-        .iter()
-        .map(|&w| u32::from(w))
-        .collect::<Vec<_>>();
+    probe
+        .swj_sequence(64, 0xE79E)
+        .expect("the SWJ sequence of 64 bits runs");
+    let words = sequence(
+        SequenceLen::try_from(64).expect("64 is a sequence length"),
+        0xE79E,
+    )
+    .iter()
+    .map(|&w| u32::from(w))
+    .collect::<Vec<_>>();
     let mut ops = vec![format!("BufWrite 0 {}", 4 * (words.len() + 2))];
     ops.extend(triple("Ctrl [0]"));
     ops.push("PaceTimer { timer: Timer(2), x: 1, y: 72 }".to_owned());
@@ -1524,9 +1637,13 @@ fn swj_sequence_sends_up_to_64_bits_at_half_bit_pace() {
 #[test]
 fn swj_sequence_after_a_failed_queued_write_or_a_timeout_fails() {
     let (mut probe, module) = open();
-    probe.raw_write_register(SELECT, 1).unwrap();
+    probe
+        .raw_write_register(SELECT, 1)
+        .expect("the write of SELECT queues");
     failed(&module, 0b100, 2);
-    let error = probe.swj_sequence(8, 0).unwrap_err();
+    let error = probe
+        .swj_sequence(8, 0)
+        .expect_err("a failed queued write fails the SWJ sequence");
     assert!(matches!(error, DebugProbeError::Other(_)), "{error:?}");
     // The `Wait` of the frame's first write, `Ctrl` disabled, times out.
     done(&module, 3);

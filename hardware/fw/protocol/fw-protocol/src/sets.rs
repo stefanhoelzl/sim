@@ -173,7 +173,7 @@ mod tests {
     use std::vec::Vec;
 
     fn pin(n: u8) -> Pin {
-        Pin::try_from(n).unwrap()
+        Pin::try_from(n).expect("pin n exists")
     }
 
     #[test]

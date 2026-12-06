@@ -22,7 +22,10 @@ fn the_classes_are_the_described_instructions_and_the_undefined_words() {
     let all = Class::all();
     assert_eq!(all.len(), Armv8m::INSTRUCTIONS.len() + 1);
     assert_eq!(all[0], Class::Described(0));
-    assert_eq!(*all.last().unwrap(), Class::Undefined);
+    assert_eq!(
+        *all.last().expect("the classes are not empty"),
+        Class::Undefined
+    );
     for (class, entry) in all.iter().zip(Armv8m::INSTRUCTIONS) {
         assert_eq!(class.name(), entry.name());
         let names: Vec<&str> = entry.encodings().iter().map(Encoding::name).collect();
@@ -35,7 +38,10 @@ fn the_classes_are_the_described_instructions_and_the_undefined_words() {
 #[test]
 fn a_class_is_found_by_its_slug() {
     let slug = |name: &str| {
-        let class = Class::all().into_iter().find(|c| c.name() == name).unwrap();
+        let class = Class::all()
+            .into_iter()
+            .find(|c| c.name() == name)
+            .expect("a class of the name exists");
         class.slug()
     };
     assert_eq!(slug("ADD (immediate)"), "add-immediate");

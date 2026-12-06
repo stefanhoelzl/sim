@@ -3,10 +3,10 @@ use super::*;
 fn lab() -> Lab {
     Lab {
         block: Block::Pio1,
-        sm: Sm::try_from(2).unwrap(),
-        tx: Channel::try_from(3).unwrap(),
-        rx: Channel::try_from(5).unwrap(),
-        timer: Timer::try_from(1).unwrap(),
+        sm: Sm::try_from(2).expect("sm 2 exists"),
+        tx: Channel::try_from(3).expect("channel 3 exists"),
+        rx: Channel::try_from(5).expect("channel 5 exists"),
+        timer: Timer::try_from(1).expect("timer 1 exists"),
         rx_at: 0x2000,
     }
 }
@@ -17,7 +17,7 @@ fn ops<'b>(frame: &Frame, bytes: &'b [u8]) -> Result<Vec<Op<'b>>, OutOfRange> {
 }
 
 fn word(n: u32) -> Count {
-    Count::try_from(n).unwrap()
+    Count::try_from(n).expect("n words are a count")
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn each_write_is_its_own_stream_start_and_wait_after_one_buf_write() {
         timeout: WAIT,
     };
     let bytes = frame.bytes();
-    let ops = ops(&frame, &bytes).unwrap();
+    let ops = ops(&frame, &bytes).expect("the frame's ops are in range");
     assert_eq!(ops[0], Op::StopAll, "a lead op runs before the BufWrite");
     assert!(
         matches!(ops[1], Op::BufWrite { offset: FRAME_AT, bytes } if bytes.get().len() == 4 * 5)
@@ -114,7 +114,10 @@ fn a_program_loads_from_slot_0_out_of_the_frames_words() {
         slot: Slot::MIN,
     };
     let load = stream(lab.tx, arena(4, Step::Increment), to, word(2), Pace::None);
-    assert_eq!(ops(&frame, &frame.bytes()).unwrap()[4], load);
+    assert_eq!(
+        ops(&frame, &frame.bytes()).expect("the frame's ops are in range")[4],
+        load
+    );
 }
 
 #[test]
@@ -123,7 +126,7 @@ fn a_batch_streams_its_words_to_the_tx_fifo_and_its_answers_to_the_arena() {
     let both = Channels::from_iter([lab.tx, lab.rx]);
     let frame = Frame::batch(vec![1, 2, 3]);
     let bytes = frame.bytes();
-    let ops = ops(&frame, &bytes).unwrap();
+    let ops = ops(&frame, &bytes).expect("the batch's ops are in range");
     let dreq = |fifo| Pace::Dreq(Block::Pio1, lab.sm, fifo);
     assert!(
         matches!(ops[0], Op::BufWrite { offset: FRAME_AT, bytes } if bytes.get()[..4] == [1, 0, 0, 0])
@@ -158,7 +161,7 @@ fn a_batch_streams_its_words_to_the_tx_fifo_and_its_answers_to_the_arena() {
             },
             Op::BufRead {
                 offset: 0x2000,
-                len: Len::try_from(12).unwrap()
+                len: Len::try_from(12).expect("12 is a length")
             },
         ]
     );
@@ -171,7 +174,7 @@ fn a_batch_after_other_steps_streams_only_its_own_words() {
     frame.write(&lab, &Write::Reg(Reg::Ctrl, vec![0, 1]));
     frame.add_batch(vec![7, 8, 9]);
     let bytes = frame.bytes();
-    let ops = ops(&frame, &bytes).unwrap();
+    let ops = ops(&frame, &bytes).expect("the two batches' ops are in range");
     assert!(
         matches!(ops[0], Op::BufWrite { offset: FRAME_AT, bytes } if bytes.get().len() == 4 * 5)
     );
@@ -192,7 +195,7 @@ fn a_batch_after_other_steps_streams_only_its_own_words() {
         ops[8],
         Op::BufRead {
             offset: 0x2000,
-            len: Len::try_from(12).unwrap()
+            len: Len::try_from(12).expect("12 is a length")
         }
     );
     assert_eq!(ops.len(), 1 + 3 + 5);

@@ -76,9 +76,9 @@
 //! }
 //!
 //! let mut bus = Bus::<MyChip>::new(MyChip { flash: Rom, ram: Ram });
-//! bus.view_mut(0x0).unwrap().copy_from_slice(&[0x78, 0x56, 0x34, 0x12]);
+//! bus.view_mut(0x0).expect("address 0 has a view").copy_from_slice(&[0x78, 0x56, 0x34, 0x12]);
 //! let at = Instant::from_ps(0);
-//! let word = |addr| Transfer::new(addr, Width::W32).unwrap();
+//! let word = |addr| Transfer::new(addr, Width::W32).expect("an aligned word transfer");
 //! assert_eq!(bus.read(word(0x0), || at), Ok((0x1234_5678, None)));
 //! // Host code splits an access as the core does: a halfword in the RAM.
 //! let split = Transfers::split(0x2000_0002, Width::W16);
@@ -1121,14 +1121,18 @@ mod tests {
 
     /// The word transfer at `addr`.
     fn word(addr: u32) -> Transfer {
-        Transfer::new(addr, Width::W32).unwrap()
+        Transfer::new(addr, Width::W32).expect("an aligned word transfer")
     }
 
     /// Each way a leaf answers, on one target: its bytes, its callback's refusal, and an access past its window.
     #[test]
     fn a_leaf_answers_the_bytes_a_refusal_and_faults() {
         let mut bus = Bus::<One>::new(Word);
-        assert!(bus.write(word(0), 7, at).unwrap().is_some());
+        assert!(
+            bus.write(word(0), 7, at)
+                .expect("the write at 0 is in the window")
+                .is_some()
+        );
         assert_eq!(bus.read(word(0), at), Ok((7, None)));
         assert_eq!(bus.read(word(4), at), Err(BusFault::new()));
         assert_eq!(bus.write(word(4), 7, at), Err(BusFault::new()));
@@ -1141,7 +1145,8 @@ mod tests {
     #[test]
     fn a_fetch_that_reaches_into_a_read_callback_s_range_faults() {
         let mut bus = Bus::<One>::new(Word);
-        bus.view_mut(0).unwrap()[..4].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
+        bus.view_mut(0).expect("address 0 has a view")[..4]
+            .copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
         assert_eq!(bus.fetch(2, Width::W32), Err(BusFault::new()));
         assert_eq!(bus.fetch(0, Width::W32), Ok(0x4433_2211));
         assert_eq!(bus.fetch(2, Width::W16), Ok(0x4433));
@@ -1282,7 +1287,10 @@ mod tests {
     fn a_callback_s_change_names_its_target_and_the_addresses_it_stored() {
         let mut bus = Bus::<Two>::new(());
         let at = || Instant::from_ps(0);
-        let change = bus.write(word(0x200), 7, at).unwrap().unwrap();
+        let change = bus
+            .write(word(0x200), 7, at)
+            .expect("the write at 0x200 is in the window")
+            .expect("the callback's write changes its target");
         assert_eq!((usize::from(change.target()), change.recorded()), (1, true));
         assert_eq!(*bus.changed(), 0x204..0x208);
         assert_eq!(bus.read(word(0x204), at), Ok((7, None)));

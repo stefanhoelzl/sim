@@ -73,8 +73,12 @@ impl<'c> Rig<'c> {
 
     /// The first result of the last response.
     fn last(&self) -> OpResult<'_> {
-        let response = decode_response(&self.tx[..self.len]).unwrap();
-        response.results.into_iter().next().unwrap()
+        let response = decode_response(&self.tx[..self.len]).expect("the last response decodes");
+        response
+            .results
+            .into_iter()
+            .next()
+            .expect("the last response has a result")
     }
 
     /// The response to a request of `ops` with the sequence number 1.
@@ -84,8 +88,10 @@ impl<'c> Rig<'c> {
             ops: ops.iter().copied().collect(),
         };
         let mut buf = std::vec![0; 8192];
-        let bytes = encode_request(&request, &mut buf).unwrap().to_vec();
-        decode_response(self.serve_bytes(&bytes)).unwrap()
+        let bytes = encode_request(&request, &mut buf)
+            .expect("the request fits 8192 bytes")
+            .to_vec();
+        decode_response(self.serve_bytes(&bytes)).expect("the response decodes")
     }
 
     /// The results of a request of `ops`.
@@ -101,12 +107,13 @@ impl<'c> Rig<'c> {
 
 /// The bridge channel `n`.
 fn bch(n: u8) -> super::BridgeChannel {
-    super::BridgeChannel::try_from(fw_protocol::Channel::try_from(n).unwrap()).unwrap()
+    super::BridgeChannel::try_from(fw_protocol::Channel::try_from(n).expect("channel n exists"))
+        .expect("channel n is a bridge channel")
 }
 
 /// The pin `n`.
 fn pin(n: u8) -> fw_protocol::Pin {
-    fw_protocol::Pin::try_from(n).unwrap()
+    fw_protocol::Pin::try_from(n).expect("pin n exists")
 }
 
 /// The set of the pins `ns`.

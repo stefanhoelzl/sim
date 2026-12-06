@@ -110,7 +110,7 @@ pub struct Stop {
 /// let mut flash: Vec<u8> = [0x2000_0400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
 /// flash.extend([0x2A, 0x20, 0x00, 0xBE]);
 /// let mut bus = Bus::<MyChip>::new(MyChip { flash: Flash, ram: Ram });
-/// bus.view_mut(0).unwrap().copy_from_slice(&flash);
+/// bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
 /// let config = CortexMConfig { clock: Freq::from_hz(160_000_000)?, vtor: 0, halting_debug: true };
 /// let mut core = CortexM::new(config, bus, Translator::new()?)?;
 /// core.run_until(Instant::from_ps(1_000_000));
@@ -373,7 +373,8 @@ mod tests {
     /// last instant (the note's "past its range, `Instant::MAX`"); cycle 2's edge is at 12 500 ps.
     #[test]
     fn a_cycle_count_past_the_range_of_instants_gives_the_last_instant() {
-        let clock = Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap();
+        let clock = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+            .expect("160 MHz has a whole period in picoseconds");
         assert_eq!(edge_or_last(clock, CycleAt::new(u64::MAX)), Instant::MAX);
         assert_eq!(
             edge_or_last(clock, CycleAt::new(2)),

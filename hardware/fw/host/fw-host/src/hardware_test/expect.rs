@@ -116,7 +116,10 @@ mod tests {
 
     /// The channels of `numbers`.
     fn channels(numbers: &[u8]) -> Channels {
-        numbers.iter().map(|&n| n.try_into().unwrap()).collect()
+        numbers
+            .iter()
+            .map(|&n| n.try_into().expect("channel n exists"))
+            .collect()
     }
 
     #[test]
@@ -125,7 +128,7 @@ mod tests {
             remaining: counts
                 .iter()
                 .map(|&(channel, remaining)| ChannelCount {
-                    channel: channel.try_into().unwrap(),
+                    channel: channel.try_into().expect("channel n exists"),
                     remaining,
                 })
                 .collect(),
@@ -152,7 +155,7 @@ mod tests {
         assert!(Expect::Stopped.holds(&status(&[])));
         assert!(!Expect::Stopped.holds(&status(&[(1, 0)])));
         let channel = |(channel, state): (u8, ChannelState)| ChannelStatus {
-            channel: channel.try_into().unwrap(),
+            channel: channel.try_into().expect("channel n exists"),
             state,
             remaining: 0,
             read_error: ErrorFlag::Clear,

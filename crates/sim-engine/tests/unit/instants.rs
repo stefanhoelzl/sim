@@ -113,7 +113,11 @@ fn the_chip_s_description_is_sorted_and_its_ends_are_even() {
     for target in CHIP {
         assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
-    let lengths = [CODE, RAM].map(|base| chip.view(base).unwrap().len());
+    let lengths = [CODE, RAM].map(|base| {
+        chip.view(base)
+            .expect("the code and the RAM have a view")
+            .len()
+    });
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
@@ -133,7 +137,7 @@ fn chip(code: &[u16]) -> Bus<Chip> {
         ram: Ram,
         seen: Vec::new(),
     });
-    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(CODE).expect("the code region has a view")[..bytes.len()].copy_from_slice(&bytes);
     bus
 }
 
@@ -149,7 +153,8 @@ fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m, Bus<Chip>> {
     Core::new(
         isa,
         state,
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+            .expect("a clock at 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
         chip(code),
     )
@@ -181,7 +186,7 @@ const EXPECTED: [(u32, Width, u64); 3] = [
 
 #[test]
 fn each_slow_access_reaches_its_target_at_its_instruction_s_first_edge() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&PROGRAM);
     run(&mut translator, &mut core, 200);
     assert_eq!(seen(&core), EXPECTED);
@@ -190,7 +195,7 @@ fn each_slow_access_reaches_its_target_at_its_instruction_s_first_edge() {
 /// The second run enters the cached block at the boundary of the `STR`, past the block's start and its check.
 #[test]
 fn a_run_entered_at_a_boundary_gives_the_same_instants() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut whole = core(&PROGRAM);
     run(&mut translator, &mut whole, 200);
     let mut split = core(&PROGRAM);
@@ -205,7 +210,7 @@ fn a_run_entered_at_a_boundary_gives_the_same_instants() {
 
 #[test]
 fn a_run_split_at_every_cycle_gives_the_same_instants() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&PROGRAM);
     for deadline in 1..=200 {
         run(&mut translator, &mut core, deadline);
@@ -216,7 +221,7 @@ fn a_run_split_at_every_cycle_gives_the_same_instants() {
 /// `MOVS r0, #1`, Alu 1; `STM r2!, {r0, r1, r3}` (T1, §C2.4.181) at cycle 1: its three writes at one instant.
 #[test]
 fn every_access_of_one_stm_has_the_same_instant() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x2001, 0xC20B, B_SELF]);
     run(&mut translator, &mut core, 200);
     assert_eq!(
@@ -239,10 +244,10 @@ fn a_block_whose_cycles_saturate_gives_the_instant_of_the_saturated_count() {
     };
     let cost = |class| {
         let cycles = if class == CostClass::Alu { 1 << 24 } else { 1 };
-        Cycles1::new(cycles).unwrap()
+        Cycles1::new(cycles).expect("a cost above 0")
     };
-    let isa = Armv8m::new(config, cost).unwrap();
-    let mut translator = Translator::new().unwrap();
+    let isa = Armv8m::new(config, cost).expect("the ISA takes the configuration");
+    let mut translator = Translator::new().expect("the translator builds");
     // MOVS r0, #1; LDR r1, [r2]; B .
     let mut core = core_with(&[0x2001, 0x6811, B_SELF], isa);
     run(&mut translator, &mut core, 1 << 26);
@@ -267,7 +272,8 @@ fn isa_of_ones() -> Armv8m {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    Armv8m::new(config, |_| Cycles1::new(1).unwrap()).unwrap()
+    Armv8m::new(config, |_| Cycles1::new(1).expect("1 cycle is a cost"))
+        .expect("the ISA takes the configuration")
 }
 
 /// The cycles [`check_extremes`] starts [`BRANCHED`] at, for the last cycle `last` whose edge is an instant: around 0,
@@ -287,7 +293,7 @@ fn extreme_starts(last: u64) -> Vec<u64> {
 /// each of the [`extreme_starts`], in runs of `slice` cycles up to the line's end. An instruction runs only if it
 /// starts before cycle `u64::MAX`, the latest deadline; an access past it isn't seen.
 fn check_extremes(hz: u64, slice: u64) {
-    let clock = Clock::new(Freq::from_hz(hz).unwrap()).unwrap();
+    let clock = Clock::new(Freq::from_hz(hz).expect("hz is a frequency")).expect("a clock at hz");
     let period = 1_000_000_000_000 / hz;
     for start in extreme_starts(u64::MAX / period) {
         let edge = |k: u64| {
@@ -296,7 +302,7 @@ fn check_extremes(hz: u64, slice: u64) {
             Some(u64::try_from(ps).unwrap_or(u64::MAX))
         };
         let want: Vec<u64> = BRANCHED_ACCESSES.into_iter().map_while(edge).collect();
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core_with(&BRANCHED, isa_of_ones());
         core.clock = clock;
         core.budget.charge(CycleCount::new(start));

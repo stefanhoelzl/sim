@@ -9,7 +9,7 @@ use core::mem::discriminant;
 /// The bytes of `request`.
 fn encoded(request: &Request<'_>) -> StdVec<u8> {
     encode_request(request, &mut std::vec![0; 64 * 1024])
-        .unwrap()
+        .expect("the request encodes")
         .to_vec()
 }
 

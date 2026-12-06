@@ -18,7 +18,7 @@ fn scratch(name: &str) -> PathBuf {
         .join("../../target/sim-test-support-tests")
         .join(format!("{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).expect("the scratch directory is created");
     dir
 }
 
@@ -87,7 +87,7 @@ const STAT: &str = "4242 (a) b(c) R 1 2 3 4 5 6 7 8 9 10 120 31 11 12 13 14 15 1
 
 #[test]
 fn a_stat_line_gives_the_name_the_cpu_and_the_start() {
-    let stat = parse_stat(STAT).unwrap();
+    let stat = parse_stat(STAT).expect("the stat line parses");
     assert_eq!(stat.comm, "a) b(c");
     assert_eq!(stat.cpu, Duration::from_millis(1510));
     assert_eq!(stat.start, 7777);
@@ -96,7 +96,7 @@ fn a_stat_line_gives_the_name_the_cpu_and_the_start() {
 #[test]
 fn a_malformed_stat_line_gives_nothing() {
     let cut = |fields: usize| -> String {
-        let (head, tail) = STAT.split_at(STAT.rfind(')').unwrap() + 1);
+        let (head, tail) = STAT.split_at(STAT.rfind(')').expect("the line has a ')'") + 1);
         let kept: Vec<&str> = tail.split_whitespace().take(fields).collect();
         format!("{head} {}", kept.join(" "))
     };
@@ -116,17 +116,17 @@ fn a_malformed_stat_line_gives_nothing() {
 fn write_all_writes_every_part_and_stops_on_an_error() {
     let dir = scratch("write");
     let path = dir.join("out");
-    let file = File::create(&path).unwrap();
+    let file = File::create(&path).expect("the output file is created");
     write_all(file.as_raw_fd(), &[b"one, ", b"", b"two"]);
     drop(file);
     let mut text = String::new();
     File::open(&path)
-        .unwrap()
+        .expect("the output file opens")
         .read_to_string(&mut text)
-        .unwrap();
+        .expect("the output file reads as text");
     assert_eq!(text, "one, two");
     write_all(-1, &[b"nowhere"]);
-    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&dir).expect("the scratch directory is removed");
 }
 
 #[test]
@@ -134,13 +134,16 @@ fn the_mark_is_the_binarys_file_name_in_the_marks_directory() {
     let dir = scratch("marks");
     mark(Some(dir.as_os_str()));
     mark(None);
-    let name = std::env::current_exe().unwrap();
+    let name = std::env::current_exe().expect("the test binary has a path");
     let marks: Vec<_> = fs::read_dir(&dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
+        .expect("the marks directory reads")
+        .map(|entry| entry.expect("each mark reads").file_name())
         .collect();
-    assert_eq!(marks, [name.file_name().unwrap()]);
-    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        marks,
+        [name.file_name().expect("the test binary has a file name")]
+    );
+    fs::remove_dir_all(&dir).expect("the scratch directory is removed");
 }
 
 #[test]
@@ -148,8 +151,10 @@ fn the_watchdog_runs_in_this_binary() {
     // The thread names itself once it runs, which can be after this test starts: it has a second to.
     let names = || -> Vec<String> {
         fs::read_dir("/proc/self/task")
-            .unwrap()
-            .filter_map(|entry| fs::read_to_string(entry.unwrap().path().join("comm")).ok())
+            .expect("the task directory reads")
+            .filter_map(|entry| {
+                fs::read_to_string(entry.expect("each task entry reads").path().join("comm")).ok()
+            })
             .collect()
     };
     let has_watchdog = |names: &[String]| names.iter().any(|name| name.trim() == "sim-watchdog");
@@ -162,8 +167,14 @@ fn the_watchdog_runs_in_this_binary() {
 
 /// The calling thread's CPU time, to the nanosecond: the first field of its `schedstat`.
 fn cpu() -> Duration {
-    let text = fs::read_to_string("/proc/thread-self/schedstat").unwrap();
-    Duration::from_nanos(text.split_whitespace().next().unwrap().parse().unwrap())
+    let text = fs::read_to_string("/proc/thread-self/schedstat").expect("the schedstat file reads");
+    Duration::from_nanos(
+        text.split_whitespace()
+            .next()
+            .expect("the schedstat has a first field")
+            .parse()
+            .expect("the CPU time is a number"),
+    )
 }
 
 /// The test the re-run below runs: 350 ms of CPU, a name longer than the 15 bytes the kernel keeps.
@@ -182,7 +193,7 @@ fn a_test_of_350_ms_of_cpu_with_a_long_name() {
 #[test]
 fn a_test_past_300_ms_of_cpu_aborts_its_binary_with_its_full_name() {
     let name = "watchdog::tests::a_test_of_350_ms_of_cpu_with_a_long_name";
-    let output = Command::new(std::env::current_exe().unwrap())
+    let output = Command::new(std::env::current_exe().expect("the test binary has a path"))
         .args([
             "--ignored",
             "--exact",
@@ -192,7 +203,7 @@ fn a_test_past_300_ms_of_cpu_aborts_its_binary_with_its_full_name() {
         ])
         .env_remove(MARKS)
         .output()
-        .unwrap();
+        .expect("the test binary runs again");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.signal(), Some(libc::SIGABRT), "{stderr}");
     assert!(
@@ -269,15 +280,15 @@ fn the_held_thread_is_the_one_found_and_its_report_names_it() {
     prepare(Some((3, Over::Cpu)), &readings, &threads);
     let dir = scratch("report");
     let path = dir.join("out");
-    let file = File::create(&path).unwrap();
+    let file = File::create(&path).expect("the output file is created");
     report(file.as_raw_fd(), Some("a::test_of_three"), true);
     report(file.as_raw_fd(), Some("a::test_of_three"), false);
     drop(file);
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        fs::read_to_string(&path).expect("the report file reads"),
         "sim-test-support watchdog: the test `a::test_of_three` passed its 300 ms of CPU: 320 ms\n\
          sim-test-support watchdog: the thread `a::test_of_thre` passed its 300 ms of CPU: 320 ms; it didn't answer \
          the watchdog's signal\n"
     );
-    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&dir).expect("the scratch directory is removed");
 }

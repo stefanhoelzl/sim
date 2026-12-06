@@ -32,7 +32,11 @@ pub(crate) fn written(lines: &[&Line], offset: u32) -> Vec<Vec<u32>> {
             Planned::Write { offset: at, bytes } if *at == offset => Some(
                 bytes
                     .chunks(4)
-                    .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+                    .map(|word| {
+                        u32::from_le_bytes(
+                            word.try_into().expect("a write's bytes are whole words"),
+                        )
+                    })
                     .collect(),
             ),
             _ => None,
@@ -47,7 +51,7 @@ pub(crate) fn lab() -> Lab {
             .iter()
             .collect::<Vec<_>>()
             .try_into()
-            .unwrap(),
+            .expect("the session has 8 channels"),
         timer: Timer::MIN,
         arena_bytes: 1 << 16,
     }
@@ -56,12 +60,12 @@ pub(crate) fn lab() -> Lab {
 fn info(channels: u16, timers: u8, arena_bytes: u32) -> SessionInfo<'static> {
     SessionInfo {
         protocol: PROTOCOL,
-        build_id: BuildId::new("tree").unwrap(),
+        build_id: BuildId::new("tree").expect("tree is a build ID"),
         arena_bytes,
         max_request: MAX_REQUEST,
         max_response: MAX_RESPONSE,
         channels: Channels::from(channels),
-        timers: Timers::try_from(timers).unwrap(),
+        timers: Timers::try_from(timers).expect("the timers are a timer set"),
     }
 }
 
@@ -161,7 +165,10 @@ fn replaced(
     pick: impl Fn(&OpResult<'_>) -> bool,
     with: OpResult<'static>,
 ) -> Results {
-    let at = results.iter().position(|result| pick(&result)).unwrap();
+    let at = results
+        .iter()
+        .position(|result| pick(&result))
+        .expect("the passing results have one that pick selects");
     results.set(at, with);
     results
 }
@@ -172,7 +179,7 @@ fn a_module_that_answers_as_expected_passes_with_one_line_per_step() {
     let (result, fake) = run_on(module(passing()), &mut out);
     assert_eq!(result, Ok(()));
     assert_eq!(
-        String::from_utf8(out).unwrap(),
+        String::from_utf8(out).expect("the output is UTF-8"),
         "session: build ID tree, protocol 1, arena 65536 bytes\n\
          step 1, the I2C loopback at 10 kHz: passed\n\
          step 2, the DMA checks: passed\n"
@@ -190,7 +197,7 @@ fn the_first_divergence_ends_the_test_with_its_check_op_and_results() {
         OpResult::Data(&[0; 8]),
     );
     let (result, _) = run_on(module(results), &mut Vec::new());
-    let failure = result.unwrap_err();
+    let failure = result.expect_err("a wrong read of the I2C loopback fails the test");
     assert!(
         failure.starts_with(
             "step 1, the I2C loopback at 10 kHz: a write to the register file and a read of it: op 20, \
@@ -205,7 +212,7 @@ fn the_first_divergence_ends_the_test_with_its_check_op_and_results() {
         OpResult::Data(&[0xA5, 0x3C, 0x00, 0xFE]),
     );
     let (result, _) = run_on(module(results), &mut Vec::new());
-    let failure = result.unwrap_err();
+    let failure = result.expect_err("a wrong byte of the register file fails the test");
     assert!(
         failure.starts_with(
             "step 1, the I2C loopback at 10 kHz: a write to the register file and a read of it: op 12, \
@@ -220,7 +227,7 @@ fn the_first_divergence_ends_the_test_with_its_check_op_and_results() {
         OpResult::Done,
     );
     let (result, _) = run_on(module(results), &mut Vec::new());
-    assert!(result.unwrap_err().starts_with(
+    assert!(result.expect_err("Done in place of Timeout fails the test").starts_with(
         "step 2, the DMA checks: an abort midway, and Busy: op 4, Wait { channels: Channels(1), timeout: Micros(5000) }, \
          answered Done; expected Timeout"
     ));
@@ -245,7 +252,7 @@ fn a_session_that_fails_or_offers_too_little_ends_the_test_at_the_session() {
     );
     assert!(
         String::from_utf8(out)
-            .unwrap()
+            .expect("the output is UTF-8")
             .starts_with("session: build ID tree")
     );
 }
@@ -259,7 +266,7 @@ fn the_checks_need_eight_channels_a_timer_and_16_kib_of_arena() {
         max_request: MAX_REQUEST,
         max_response: MAX_RESPONSE,
         channels: Channels::from(channels),
-        timers: Timers::try_from(timers).unwrap(),
+        timers: Timers::try_from(timers).expect("the timers are a timer set"),
     };
     assert!(Lab::new(&session(0xFF, 0b1000, MIN_ARENA)).is_ok());
     assert!(Lab::new(&session(0x7F, 0b1000, MIN_ARENA)).is_err());
@@ -321,7 +328,7 @@ fn a_failing_transfer_reset_or_new_session_ends_the_test_in_its_step() {
     let second = results
         .iter()
         .rposition(|r| matches!(r, OpResult::Session(_)))
-        .unwrap();
+        .expect("the passing results have a second session");
     results.set(second, OpResult::ProtocolMismatch { firmware: 9 });
     assert_eq!(
         run_on(module(results), &mut Vec::new()).0,

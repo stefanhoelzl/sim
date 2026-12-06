@@ -9,14 +9,14 @@ use fw_protocol::{
 fn write(offset: u32, bytes: &[u8]) -> Op<'_> {
     Op::BufWrite {
         offset,
-        bytes: Bytes::try_from(bytes).unwrap(),
+        bytes: Bytes::try_from(bytes).expect("the bytes fit a Bytes"),
     }
 }
 
 fn read(offset: u32, len: u16) -> Op<'static> {
     Op::BufRead {
         offset,
-        len: Len::try_from(len).unwrap(),
+        len: Len::try_from(len).expect("the length is in range"),
     }
 }
 
@@ -62,7 +62,7 @@ fn the_buffer_ops_answer_busy_while_any_bridge_channel_runs() {
     let clock = Clock::default();
     let mut rig = Rig::open(&clock);
     rig.hw.stream_ns = 1_000_000;
-    let ch = Channel::try_from(7).unwrap();
+    let ch = Channel::try_from(7).expect("channel 7 exists");
     let sm = Sm::MIN;
     let stream = Op::Stream {
         ch,

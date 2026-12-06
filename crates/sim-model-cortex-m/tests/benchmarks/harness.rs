@@ -50,7 +50,10 @@ pub(crate) fn halt_at<M: TestMachine>(
         StopReason::Halted,
         "{name}: stopped at {pc:#010x}, waiting for BKPT #{imm}"
     );
-    let insn = core.bus().fetch(pc, Width::W16).unwrap();
+    let insn = core
+        .bus()
+        .fetch(pc, Width::W16)
+        .expect("a halfword at the halt's pc");
     assert_eq!(
         insn,
         BKPT | imm,
@@ -62,26 +65,41 @@ pub(crate) fn halt_at<M: TestMachine>(
 /// The output buffer `bench_out` of the image's symbols `base` and `len_at`, read from the SRAM's bytes of the
 /// machine `M`: no access, no time.
 pub(crate) fn output<M: TestMachine>(core: &CortexM<M>, base: u32, len_at: u32) -> String {
-    let sram = core.bus().view(SRAM).unwrap();
+    let sram = core.bus().view(SRAM).expect("SRAM has a view");
     let at = |addr: u32| (addr - SRAM) as usize;
-    let len = u32::from_le_bytes(sram[at(len_at)..at(len_at) + 4].try_into().unwrap());
+    let len = u32::from_le_bytes(
+        sram[at(len_at)..at(len_at) + 4]
+            .try_into()
+            .expect("the length is 4 bytes"),
+    );
     let bytes = sram[at(base)..at(base) + len as usize].to_vec();
-    String::from_utf8(bytes).unwrap()
+    String::from_utf8(bytes).expect("the output is UTF-8")
 }
 
 /// Runs the benchmark `name` on the machine `M` to its end within twice `measured` cycles, through its two triggers;
 /// checks `r0` = 1 and the cycles at each trigger and at the end against `stored`.
 pub(crate) fn run<M: TestMachine>(name: &str, measured: u64, stored: [u64; 3]) -> Run {
-    let elf = std::fs::read(elf_dir().join(format!("{name}.elf"))).unwrap();
-    let (mut core, image) = machine::<M>(&elf).unwrap();
+    let elf =
+        std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
+    let (mut core, image) = machine::<M>(&elf).expect("the benchmark ELF builds a machine");
     let end = Instant::from_ps(2 * measured * PS_PER_CYCLE);
     let start = halt_at(&mut core, end, 1, name);
-    core.resume(core.state().pc + 2).unwrap();
+    core.resume(core.state().pc + 2)
+        .expect("the core resumes past BKPT #1");
     let stop = halt_at(&mut core, end, 2, name);
-    core.resume(core.state().pc + 2).unwrap();
+    core.resume(core.state().pc + 2)
+        .expect("the core resumes past BKPT #2");
     let last = halt_at(&mut core, end, 0, name);
-    let base = image.symbol("bench_out").unwrap();
-    let out = output::<M>(&core, base, image.symbol("bench_out_len").unwrap());
+    let base = image
+        .symbol("bench_out")
+        .expect("the image has the symbol bench_out");
+    let out = output::<M>(
+        &core,
+        base,
+        image
+            .symbol("bench_out_len")
+            .expect("the image has the symbol bench_out_len"),
+    );
     let between_triggers = stop - start;
     println!("{name}: {between_triggers} cycles between the triggers, {last} in all");
     assert_eq!(

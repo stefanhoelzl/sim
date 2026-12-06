@@ -9,12 +9,15 @@ fn client() -> Client<Fake> {
 fn info(max_request: u16, max_response: u16) -> OpResult<'static> {
     OpResult::Session(SessionInfo {
         protocol: PROTOCOL,
-        build_id: BuildId::new("tree").unwrap(),
+        build_id: BuildId::new("tree").expect("tree is a build ID"),
         arena_bytes: 1024,
         max_request,
         max_response,
         channels: Channels::from(0xFF),
-        timers: [0, 1].into_iter().map(|t| t.try_into().unwrap()).collect(),
+        timers: [0, 1]
+            .into_iter()
+            .map(|t| t.try_into().expect("timers 0 and 1 exist"))
+            .collect(),
     })
 }
 
@@ -24,14 +27,14 @@ static SEVENS: [u8; fw_protocol::MAX_REQUEST as usize] = [7; fw_protocol::MAX_RE
 fn write(len: usize) -> Op<'static> {
     Op::BufWrite {
         offset: 0,
-        bytes: Bytes::try_from(&SEVENS[..len]).unwrap(),
+        bytes: Bytes::try_from(&SEVENS[..len]).expect("the sevens fit a Bytes"),
     }
 }
 
 fn read(len: u16) -> Op<'static> {
     Op::BufRead {
         offset: 0,
-        len: Len::try_from(len).unwrap(),
+        len: Len::try_from(len).expect("the length is in range"),
     }
 }
 
@@ -41,7 +44,12 @@ fn requests(client: &Client<Fake>) -> Vec<usize> {
         .transport
         .requests
         .iter()
-        .map(|r| decode_request(r).unwrap().ops.len())
+        .map(|r| {
+            decode_request(r)
+                .expect("each sent request decodes")
+                .ops
+                .len()
+        })
         .collect()
 }
 
@@ -59,7 +67,7 @@ fn done(n: usize) -> Vec<String> {
 fn a_session_reports_the_firmware_and_its_limits_hold_for_the_batches_after_it() {
     let mut client = client();
     client.transport.results.push_back(info(64, 200));
-    let session = client.start_session().unwrap();
+    let session = client.start_session().expect("the session starts");
     assert_eq!(
         session,
         Session {
@@ -69,11 +77,14 @@ fn a_session_reports_the_firmware_and_its_limits_hold_for_the_batches_after_it()
             max_request: 64,
             max_response: 200,
             channels: Channels::from(0xFF),
-            timers: [0, 1].into_iter().map(|t| t.try_into().unwrap()).collect(),
+            timers: [0, 1]
+                .into_iter()
+                .map(|t| t.try_into().expect("timers 0 and 1 exist"))
+                .collect(),
         }
     );
     let start = decode_request(&client.transport.requests[0])
-        .unwrap()
+        .expect("the session start request decodes")
         .ops
         .to_vec();
     assert_eq!(start, [Op::SessionStart { protocol: PROTOCOL }]);
@@ -95,7 +106,7 @@ fn the_session_max_response_splits_batches_and_sizes_the_receive_buffer() {
     // bytes), and the bytes. So read(9) needs 14 bytes, and read(1) 4 more, past max_response 16.
     let mut client = client();
     client.transport.results.push_back(info(MAX_REQUEST, 16));
-    client.start_session().unwrap();
+    client.start_session().expect("the session starts");
     client
         .transport
         .results
@@ -246,7 +257,8 @@ fn no_ops_send_nothing() {
 fn a_failing_op_skips_the_rest_and_the_requests_after_it_are_not_sent() {
     let mut client = client();
     client.transport.results.push_back(OpResult::NoSession);
-    let results = run(&mut client, &[Op::StopAll; MAX_OPS + 1]).unwrap();
+    let results = run(&mut client, &[Op::StopAll; MAX_OPS + 1])
+        .expect("a failing op still answers each request");
     assert_eq!(results[0], "NoSession");
     assert_eq!(results[1..], vec!["Skipped".to_owned(); MAX_OPS]);
     assert_eq!(requests(&client), [MAX_OPS]);
@@ -295,7 +307,7 @@ fn the_sequence_number_counts_up_and_wraps() {
         .transport
         .requests
         .iter()
-        .map(|r| decode_request(r).unwrap().seq)
+        .map(|r| decode_request(r).expect("each sent request decodes").seq)
         .collect();
     assert_eq!(seqs, [u16::MAX, 0]);
 }
@@ -349,7 +361,7 @@ fn a_receive_timeout_and_a_module_gone_at_the_send_are_errors() {
 fn a_reset_closes_the_session_and_restores_the_protocol_limits() {
     let mut client = client();
     client.transport.results.push_back(info(64, 64));
-    client.start_session().unwrap();
+    client.start_session().expect("the session starts");
     assert_eq!(client.reset(), Ok(()));
     assert_eq!(
         (client.transport.resets, client.limits),
@@ -384,7 +396,7 @@ fn a_clean_open_skips_the_answer_to_a_request_without_ops_and_starts_the_session
     assert_eq!(client.open_session().map(|s| s.max_request), Ok(64));
     assert_eq!(client.transport.resets, 0);
     assert_eq!(opening(&client), CLEAN);
-    let start = decode_request(&client.transport.requests[1]).unwrap();
+    let start = decode_request(&client.transport.requests[1]).expect("the second request decodes");
     assert_eq!(start.ops[..], [Op::SessionStart { protocol: PROTOCOL }]);
     assert_eq!(
         client.transport.buffers,
@@ -450,7 +462,10 @@ fn a_half_request_an_earlier_host_left_joins_the_request_without_ops_and_needs_n
     // The module takes the half request and the request without ops as one request, and answers it as malformed
     // with the half request's sequence number.
     let mut client = client();
-    client.transport.send(&[0xAA; 64]).unwrap();
+    client
+        .transport
+        .send(&[0xAA; 64])
+        .expect("the fake transport takes the half request");
     client.transport.raw.push_back(response(
         0xAAAA,
         &[OpResult::Malformed(MalformedReason::TooLong)],

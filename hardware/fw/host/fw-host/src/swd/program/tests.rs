@@ -127,7 +127,7 @@ fn register_values_follow_the_datasheet_tables() {
 
 #[test]
 fn the_setup_writes_the_registers_before_any_forced_instruction() {
-    let divider = Divider::new(1000).unwrap();
+    let divider = Divider::new(1000).expect("1000 kHz is a divider");
     assert_eq!(
         setup(divider, 1),
         [
@@ -154,14 +154,14 @@ fn the_divider_rounds_to_the_next_slower_clock_and_refuses_below_2_khz() {
         None,
         "a half bit would be 36000 x 2 system clocks, past a u16"
     );
-    let slowest = Divider::new(2).unwrap();
+    let slowest = Divider::new(2).expect("2 kHz is a divider");
     assert_eq!(
         (slowest, slowest.khz(), slowest.half_bit()),
         (Divider(18_000), 2, 36_000)
     );
     assert_eq!(Divider::new(1000).map(Divider::khz), Some(1000));
     assert_eq!(Divider::new(1000).map(Divider::clkdiv), Some(36 << 16));
-    let ten = Divider::new(10_000).unwrap();
+    let ten = Divider::new(10_000).expect("10000 kHz is a divider");
     assert_eq!(
         (ten, ten.khz()),
         (Divider(4), 9000),
@@ -174,20 +174,39 @@ fn the_divider_rounds_to_the_next_slower_clock_and_refuses_below_2_khz() {
 #[test]
 fn a_batch_runs_within_250_ms_at_its_clock() {
     // 2000 PIO cycles at 125 us a cycle take 250 ms: 10 writes of 196 cycles.
-    assert_eq!(Divider::new(2).unwrap().batch_cycles(), 2000);
-    assert_eq!(Divider::SLOWEST, Divider::new(2).unwrap());
-    assert_eq!(Divider::new(1000).unwrap().batch_cycles(), 1_000_000);
-    assert_eq!(Divider::new(36_000).unwrap().batch_cycles(), 36_000_000);
+    assert_eq!(
+        Divider::new(2).expect("2 kHz is a divider").batch_cycles(),
+        2000
+    );
+    assert_eq!(
+        Divider::SLOWEST,
+        Divider::new(2).expect("2 kHz is a divider")
+    );
+    assert_eq!(
+        Divider::new(1000)
+            .expect("1000 kHz is a divider")
+            .batch_cycles(),
+        1_000_000
+    );
+    assert_eq!(
+        Divider::new(36_000)
+            .expect("36000 kHz is a divider")
+            .batch_cycles(),
+        36_000_000
+    );
 }
 
 #[test]
 fn a_sequence_drives_swdio_clocks_each_bit_from_bit_0_and_jumps_to_the_entry() {
     assert_eq!(
-        sequence(SequenceLen::try_from(1).unwrap(), 1),
+        sequence(SequenceLen::try_from(1).expect("1 is a sequence length"), 1),
         [SET_PINDIRS_OUT, set_low(true), NOP_HIGH, JMP_ENTRY]
     );
     let bits = 0x8000_0001_u64 | 0x1234 << 40;
-    let words = sequence(SequenceLen::try_from(32).unwrap(), bits);
+    let words = sequence(
+        SequenceLen::try_from(32).expect("32 is a sequence length"),
+        bits,
+    );
     assert_eq!(words.len(), 2 + 2 * 32);
     assert_eq!(words[1..3], [set_low(true), NOP_HIGH]);
     assert_eq!(words[3..5], [set_low(false), NOP_HIGH]);
@@ -196,7 +215,10 @@ fn a_sequence_drives_swdio_clocks_each_bit_from_bit_0_and_jumps_to_the_entry() {
         [set_low(true), NOP_HIGH],
         "bit 31; bits from 32 on stay out"
     );
-    let all = sequence(SequenceLen::try_from(64).unwrap(), u64::MAX << 63);
+    let all = sequence(
+        SequenceLen::try_from(64).expect("64 is a sequence length"),
+        u64::MAX << 63,
+    );
     assert_eq!(all.len(), 130);
     assert_eq!(all[127..], [set_low(true), NOP_HIGH, JMP_ENTRY], "bit 63");
     assert!(

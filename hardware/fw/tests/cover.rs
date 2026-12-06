@@ -15,7 +15,7 @@ pub(crate) fn pairs(levels: &[usize]) -> Vec<Vec<usize>> {
     // Bertrand: a prime lies between n and 2n.
     let q = (widest.max(2)..=2 * widest.max(2))
         .find(|&p| (2..p).all(|d| p % d != 0))
-        .unwrap();
+        .expect("a prime lies between n and 2n");
     let row = |(x, y): (usize, usize)| {
         levels
             .iter()

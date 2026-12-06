@@ -748,7 +748,7 @@ mod tests {
 
     #[test]
     fn a_write_shows_at_the_address_the_code_runs_at_and_sets_the_flag() {
-        let mut memory = CodeMemory::new(SIZE).unwrap();
+        let mut memory = CodeMemory::new(SIZE).expect("a code memory of SIZE bytes maps");
         assert_eq!((memory.code(4), memory.written()), (&[0; 4][..], false));
         memory.write(1, [0xAA, 0xBB].into_iter());
         assert_eq!(memory.code(4), [0, 0xAA, 0xBB, 0]);
@@ -758,7 +758,7 @@ mod tests {
 
     #[test]
     fn a_write_and_a_code_up_to_the_end_are_allowed() {
-        let mut memory = CodeMemory::new(SIZE).unwrap();
+        let mut memory = CodeMemory::new(SIZE).expect("a code memory of SIZE bytes maps");
         memory.write(SIZE - 2, [0xAA, 0xBB].into_iter());
         assert_eq!(memory.code(SIZE).len(), SIZE);
         assert_eq!(memory.code(SIZE)[SIZE - 2..], [0xAA, 0xBB]);
@@ -766,7 +766,7 @@ mod tests {
 
     /// Whether `access` of a memory of `SIZE` bytes panics.
     fn refused(access: impl FnOnce(&mut CodeMemory)) -> bool {
-        let mut memory = CodeMemory::new(SIZE).unwrap();
+        let mut memory = CodeMemory::new(SIZE).expect("a code memory of SIZE bytes maps");
         let access = core::panic::AssertUnwindSafe(|| access(&mut memory));
         std::panic::catch_unwind(access).is_err()
     }
@@ -774,19 +774,28 @@ mod tests {
     #[test]
     fn a_memory_file_the_host_refuses_is_an_error() {
         // memfd_create(2): EINVAL for a name longer than 249 bytes.
-        let name = std::ffi::CString::new([b'a'; 250]).unwrap();
-        let error = memfd(&name).unwrap_err();
+        let name = std::ffi::CString::new([b'a'; 250]).expect("a name without a nul byte");
+        let error = memfd(&name).expect_err("memfd_create refuses a name of 250 bytes");
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]
     fn an_error_names_the_file_or_the_mapping_it_is_about() {
         // A length past the largest file offset has no memory file; /dev/null can't be mapped (mmap(2): ENODEV).
-        let null = File::open("/dev/null").unwrap();
+        let null = File::open("/dev/null").expect("/dev/null opens");
         for (error, name) in [
-            (CodeMemory::new(usize::MAX).unwrap_err(), "memory file"),
-            (map_run(&null, SIZE).unwrap_err(), "executable mapping"),
-            (map_write(&null, SIZE).unwrap_err(), "writable mapping"),
+            (
+                CodeMemory::new(usize::MAX).expect_err("no memory file of usize::MAX bytes"),
+                "memory file",
+            ),
+            (
+                map_run(&null, SIZE).expect_err("/dev/null has no executable mapping"),
+                "executable mapping",
+            ),
+            (
+                map_write(&null, SIZE).expect_err("/dev/null has no writable mapping"),
+                "writable mapping",
+            ),
         ] {
             let start = format!("the arena's {name}: ");
             assert!(error.to_string().starts_with(&start), "{error}");
@@ -811,9 +820,10 @@ mod tests {
     /// run that ends inside a block, gives back its cycles.
     #[test]
     fn an_access_is_at_the_edge_of_its_cycle_and_past_the_range_at_the_last_instant() {
-        let mut stack = CodeStack::new(0).unwrap();
+        let mut stack = CodeStack::new(0).expect("a code stack maps");
         let context = stack.context_mut();
-        context.clock = Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap();
+        context.clock = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+            .expect("a clock of 160 MHz");
         context.end = CycleAt::new(107);
         assert_eq!(instant(context, 40, 10), Instant::from_ps(57 * 6_250));
         context.end = CycleAt::new(u64::MAX / 6_250 + 1);
@@ -849,10 +859,16 @@ mod tests {
     /// the address space; a protection mprotect(2) refuses, a bit x86-64 doesn't know (EINVAL).
     #[test]
     fn an_error_of_the_code_stack_names_its_mapping_or_its_guard() {
-        let map = map_stack(GUARD).unwrap();
+        let map = map_stack(GUARD).expect("a code stack with its guard maps");
         for (error, name) in [
-            (map_stack(usize::MAX).unwrap_err(), "mapping"),
-            (protect(&map, 0x10).unwrap_err(), "guard"),
+            (
+                map_stack(usize::MAX).expect_err("no code stack of usize::MAX bytes"),
+                "mapping",
+            ),
+            (
+                protect(&map, 0x10).expect_err("mprotect refuses the protection 0x10"),
+                "guard",
+            ),
         ] {
             let start = format!("the code stack's {name}: ");
             assert!(error.to_string().starts_with(&start), "{error}");

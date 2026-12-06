@@ -90,7 +90,7 @@ fn access(offset: u32, width: Width) -> Access {
 
 /// The bytes 0 to 27, each its offset.
 fn counting() -> [u8; BYTES] {
-    core::array::from_fn(|k| u8::try_from(k).unwrap())
+    core::array::from_fn(|k| u8::try_from(k).expect("an offset below 28 fits a byte"))
 }
 
 /// A read and a write outside every callback range reach the bytes and run no callback: before the first range, between
@@ -162,7 +162,7 @@ fn a_write_callback_writes_through_the_view() {
     );
     assert_eq!(view.load(0, Width::W32), Ok(0xCAFE_F00D));
     assert_eq!(view.load(8, Width::W32), Ok(0x0B0A_0908));
-    let before: [u8; BYTES] = view.bytes().try_into().unwrap();
+    let before: [u8; BYTES] = view.bytes().try_into().expect("the view holds BYTES bytes");
     assert_eq!(
         sim::memory::write(&mut regs, &mut view, access(12, Width::W32), u32::MAX),
         Ok(())
@@ -195,7 +195,7 @@ fn an_access_past_the_bytes_faults() {
     let mut regs = Regs::default();
     let mut bytes = counting();
     let mut view = View::of(&mut bytes);
-    let past = access(u32::try_from(BYTES).unwrap(), Width::W8);
+    let past = access(u32::try_from(BYTES).expect("BYTES fits a u32"), Width::W8);
     assert_eq!(
         sim::memory::read(&mut regs, &mut view, past),
         Err(BusFault::new())
@@ -214,9 +214,12 @@ fn an_access_past_the_bytes_faults() {
 fn a_view_loads_and_stores_each_width() {
     let mut bytes = [0; 8];
     let mut view = View::of(&mut bytes);
-    view.store(0, Width::W32, 0x4433_2211).unwrap();
-    view.store(4, Width::W16, 0x6655).unwrap();
-    view.store(6, Width::W8, 0x77).unwrap();
+    view.store(0, Width::W32, 0x4433_2211)
+        .expect("a word store at 0 fits the view");
+    view.store(4, Width::W16, 0x6655)
+        .expect("a halfword store at 4 fits the view");
+    view.store(6, Width::W8, 0x77)
+        .expect("a byte store at 6 fits the view");
     assert_eq!(view.bytes(), [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0]);
     assert_eq!(
         [Width::W8, Width::W16, Width::W32].map(|w| view.load(4, w)),

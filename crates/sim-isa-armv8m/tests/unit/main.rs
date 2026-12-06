@@ -4,7 +4,7 @@
 //! checked with the pinned `arm-none-eabi-as`.
 
 #![expect(
-    clippy::unwrap_used,
+    clippy::expect_used,
     reason = "test helpers: a fixture that fails to build fails its test"
 )]
 
@@ -87,14 +87,14 @@ fn cost(class: CostClass) -> Cycles1 {
         CostClass::Exception => 59,
         CostClass::Refill => 60,
     };
-    Cycles1::new(cycles).unwrap()
+    Cycles1::new(cycles).expect("a nonzero cost")
 }
 
 /// The ISA of the U585's M33: 4 priority bits, the UNPREDICTABLE cases resolved as the Cortex-M33 does; translated
 /// blocks of one instruction, so that a run stops at every instruction boundary at or after its deadline, and a step
 /// is a run to one cycle after now.
 fn isa() -> Armv8m {
-    let priority_bits = PriorityBits::new(4).unwrap();
+    let priority_bits = PriorityBits::new(4).expect("4 priority bits are valid");
     let isa = Armv8m::new(
         Armv8mConfig {
             priority_bits,
@@ -102,9 +102,9 @@ fn isa() -> Armv8m {
         },
         cost,
     )
-    .unwrap()
+    .expect("the test's costs fit a charge")
     .with_unpredictable(m33);
-    with_block_cap(isa, NonZeroUsize::MIN).unwrap()
+    with_block_cap(isa, NonZeroUsize::MIN).expect("the ISA with blocks of one instruction")
 }
 
 /// The memories of a test's chip: the flash that holds the code and the RAM.
@@ -151,7 +151,9 @@ fn chip(mut code: Vec<u8>) -> Bus<Memories> {
         ram: Ram,
     };
     let mut bus = Bus::new(memories);
-    bus.view_mut(CODE).unwrap().copy_from_slice(&code);
+    bus.view_mut(CODE)
+        .expect("the code window has a view")
+        .copy_from_slice(&code);
     bus
 }
 
@@ -161,7 +163,10 @@ fn chip(mut code: Vec<u8>) -> Bus<Memories> {
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let soc = chip(Vec::new());
-    let lengths = [soc.view(CODE).unwrap().len(), soc.view(RAM).unwrap().len()];
+    let lengths = [
+        soc.view(CODE).expect("the code window has a view").len(),
+        soc.view(RAM).expect("the RAM window has a view").len(),
+    ];
     for target in CHIP {
         assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
@@ -186,7 +191,8 @@ fn core(code: &[u16]) -> Core<Armv8m, Bus<Memories>> {
     Core::new(
         isa(),
         state,
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+            .expect("a clock at 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
         chip(bytes),
     )
@@ -195,7 +201,7 @@ fn core(code: &[u16]) -> Core<Armv8m, Bus<Memories>> {
 /// Runs `core` once, to `deadline`, on a translator of its own.
 fn run(core: &mut Core<Armv8m, Bus<Memories>>, deadline: u64) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
-    Translator::new().unwrap().run(core)
+    Translator::new().expect("the translator builds").run(core)
 }
 
 /// Runs one instruction: the deadline one cycle after now.
@@ -214,7 +220,7 @@ fn word(core: &Core<Armv8m, Bus<Memories>>, addr: u32) -> u32 {
     let mut soc = core.bus().clone();
     Transfers::split(addr, Width::W32)
         .read(&mut |t| soc.read(t, || Instant::from_ps(0)).map(|(v, _)| v))
-        .unwrap()
+        .expect("the word at the address reads")
 }
 
 fn set_word(core: &mut Core<Armv8m, Bus<Memories>>, addr: u32, value: u32) {
@@ -222,7 +228,7 @@ fn set_word(core: &mut Core<Armv8m, Bus<Memories>>, addr: u32, value: u32) {
         .write(value, &mut |t, v| {
             core.bus_mut().write(t, v, || Instant::from_ps(0))
         })
-        .unwrap();
+        .expect("the word at the address writes");
 }
 
 /// The cycles of `class`.
@@ -276,7 +282,7 @@ fn run_to_halt(
     core: &mut Core<Armv8m, Bus<Memories>>,
     slices: impl IntoIterator<Item = u64>,
 ) -> Result<(), String> {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     for deadline in slices {
         core.budget.set_deadline(CycleAt::new(deadline));
         loop {
@@ -295,7 +301,7 @@ fn run_to_halt(
 
 /// Runs `core` to its BKPT in one run.
 fn halt(core: &mut Core<Armv8m, Bus<Memories>>) {
-    run_to_halt(core, [100_000]).unwrap();
+    run_to_halt(core, [100_000]).expect("the core halts at its BKPT");
 }
 
 /// The halfwords of `parts`, then BKPT.

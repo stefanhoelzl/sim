@@ -15,7 +15,7 @@ fn a_bench_block_accepts_a_write() {
         let target = BenchMachine::TARGETS
             .iter()
             .find(|t| t.base == base)
-            .unwrap();
+            .expect("each block is a target of the bench machine");
         let access = Access::new(0, Width::W32, AT);
         let written = (target.write)(&mut machine, &mut View::of(&mut []), access, 1);
         assert_eq!(written, Ok(()), "{base:#x}");
@@ -28,9 +28,9 @@ fn a_bench_block_accepts_a_write() {
 fn a_bench_block_s_write_through_the_bus_answers_none() {
     let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset());
     for base in BLOCKS {
-        let transfer = Transfer::new(base, Width::W32).unwrap();
+        let transfer = Transfer::new(base, Width::W32).expect("the block's base is word-aligned");
         assert_eq!(bus.write(transfer, 1, || AT), Ok(None), "{base:#x}");
-        let (_, change) = bus.read(transfer, || AT).unwrap();
+        let (_, change) = bus.read(transfer, || AT).expect("the block answers a read");
         assert_eq!(change, None, "{base:#x}");
     }
 }

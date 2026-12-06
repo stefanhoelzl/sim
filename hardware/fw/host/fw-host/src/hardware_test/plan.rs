@@ -457,7 +457,7 @@ mod tests {
             len: 70_000,
         };
         assert_eq!(read.op(), Err(OutOfRange), "past u16");
-        let past_u32 = usize::try_from(u64::from(u32::MAX) + 1).unwrap();
+        let past_u32 = usize::try_from(u64::from(u32::MAX) + 1).expect("2 to the 32 fits a usize");
         let stream = Planned::Stream(Spec::words(Channel::MIN, arena(0), arena(0), past_u32));
         assert_eq!(stream.op(), Err(OutOfRange), "past u32");
     }
@@ -524,7 +524,7 @@ mod tests {
             block: Block::Pio1,
             sm: Sm::MAX,
             program: loopback(),
-            slot: Slot::try_from(3).unwrap(),
+            slot: Slot::try_from(3).expect("slot 3 exists"),
             clkdiv: 0x11,
             jmp_pin: 7,
             shiftctrl: 0x33,
@@ -533,7 +533,7 @@ mod tests {
         };
         let mut batch = Batch::new(&lab);
         batch.configure(&setup);
-        let placed = Placed::new(&loopback(), setup.slot).unwrap();
+        let placed = Placed::new(&loopback(), setup.slot).expect("the loopback fits from slot 3");
         let code: Vec<u32> = placed.code.iter().map(|&i| u32::from(i)).collect();
         let config = [0x11, placed.execctrl(7), 0x33 ^ FJOIN_RX, 0x33, 0x44];
         let sm = Sm::MAX;

@@ -90,7 +90,7 @@ impl File {
         let mut out = Vec::new();
         let mut w = Writer::new(self.endian, self.is_64, &mut out);
         w.reserve_file_header();
-        w.reserve_program_headers(u32::try_from(self.segments.len()).unwrap());
+        w.reserve_program_headers(u32::try_from(self.segments.len()).expect("segments fit a u32"));
         let offsets: Vec<usize> = self
             .segments
             .iter()
@@ -124,7 +124,7 @@ impl File {
             e_entry: 0,
             e_flags: 0,
         })
-        .unwrap();
+        .expect("the file header writes");
         self.write_segments(&mut w, &offsets);
         self.write_symbols(&mut w, &names);
         w.write_strtab();
@@ -144,7 +144,7 @@ impl File {
         });
         // sh_info: one past the last local symbol, the null symbol counted.
         let locals = self.symbols.iter().filter(|s| s.bind == STB_LOCAL).count();
-        w.write_symtab_section_header(1 + u32::try_from(locals).unwrap());
+        w.write_symtab_section_header(1 + u32::try_from(locals).expect("locals fit a u32"));
         w.write_strtab_section_header();
         w.write_shstrtab_section_header();
         out
@@ -203,12 +203,12 @@ fn parse_into(elf: &[u8], machine: u16) -> Result<Vec<(usize, u32, Vec<u8>)>, El
 
 /// The segments of `file`.
 fn loaded(file: &File) -> Vec<(usize, u32, Vec<u8>)> {
-    parse_into(&file.write(), EM_ARM).unwrap()
+    parse_into(&file.write(), EM_ARM).expect("the ELF parses")
 }
 
 /// The error of parsing `file`.
 fn error(file: &File) -> ElfError {
-    parse_into(&file.write(), EM_ARM).unwrap_err()
+    parse_into(&file.write(), EM_ARM).expect_err("the ELF fails to parse")
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn symbols_give_their_value_and_a_function_its_address() {
         Symbol::global("puts", 0, STT_FUNC, SHN_UNDEF),
     ];
     let elf = file.write();
-    let image = parse(&elf, EM_ARM).unwrap().image().clone();
+    let image = parse(&elf, EM_ARM).expect("the ELF parses").image().clone();
     assert_eq!(image.symbol("main"), Some(FLASH + 0x100));
     assert_eq!(image.symbol("table"), Some(RAM + 1));
     assert_eq!(image.symbol("_estack"), Some(RAM + 0x8000));
@@ -360,7 +360,7 @@ fn a_global_or_weak_symbol_wins_over_a_local_one_of_its_name() {
         },
     ];
     let elf = file.write();
-    let image: Image = parse(&elf, EM_ARM).unwrap().image().clone();
+    let image: Image = parse(&elf, EM_ARM).expect("the ELF parses").image().clone();
     assert_eq!(image.symbol("counter"), Some(RAM + 4));
     assert_eq!(image.symbol("handler"), Some(FLASH + 0x20));
     assert_eq!(image.symbol("only_local"), Some(RAM + 8));
@@ -390,7 +390,7 @@ fn errors_say_what_is_wrong() {
     for (error, text) in cases {
         assert_eq!(error.to_string(), text);
     }
-    let not_elf = parse_into(b"no", EM_ARM).unwrap_err();
+    let not_elf = parse_into(b"no", EM_ARM).expect_err("two bytes aren't an ELF");
     assert!(
         not_elf.to_string().starts_with("malformed ELF32 file: "),
         "{not_elf}"

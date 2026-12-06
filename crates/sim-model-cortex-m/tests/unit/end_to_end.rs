@@ -22,7 +22,7 @@ fn elf(segments: &[(u32, Vec<u8>)], symbols: &[(&str, u32, u8)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut w = Writer::new(Endianness::Little, false, &mut out);
     w.reserve_file_header();
-    w.reserve_program_headers(u32::try_from(segments.len()).unwrap());
+    w.reserve_program_headers(u32::try_from(segments.len()).expect("the segment count fits a u32"));
     let offsets: Vec<usize> = segments
         .iter()
         .map(|(_, bytes)| w.reserve(bytes.len(), 4))
@@ -51,7 +51,7 @@ fn elf(segments: &[(u32, Vec<u8>)], symbols: &[(&str, u32, u8)]) -> Vec<u8> {
         e_entry: 0,
         e_flags: 0,
     })
-    .unwrap();
+    .expect("the ELF file header writes");
     write_segments(&mut w, segments, &offsets);
     write_symbols(&mut w, symbols, &names);
     w.write_strtab();
@@ -143,7 +143,7 @@ const CYCLES: u64 = 38;
 
 #[test]
 fn the_sum_of_an_array_in_sram_runs_to_its_bkpt_in_the_cycles_of_the_cost_table() {
-    let (mut core, _) = machine::<CpuOnly>(&image()).unwrap();
+    let (mut core, _) = machine::<CpuOnly>(&image()).expect("the image builds a machine");
     assert_eq!(core.run_until(at(1_000)), at(1_000));
     assert_eq!(
         core.stop(),
@@ -164,9 +164,9 @@ fn the_sum_of_an_array_in_sram_runs_to_its_bkpt_in_the_cycles_of_the_cost_table(
 /// the edge it reached, at or after its `t`.
 #[test]
 fn runs_split_at_every_cycle_end_as_one_run() {
-    let (mut whole, _) = machine::<CpuOnly>(&image()).unwrap();
+    let (mut whole, _) = machine::<CpuOnly>(&image()).expect("the image builds a machine");
     whole.run_until(at(1_000));
-    let (mut split, _) = machine::<CpuOnly>(&image()).unwrap();
+    let (mut split, _) = machine::<CpuOnly>(&image()).expect("the image builds a machine");
     for n in 0..=CYCLES + 2 {
         let reached = split.run_until(at(n));
         assert!(reached >= at(n), "cycle {n}: {reached:?}");
@@ -184,12 +184,14 @@ fn runs_split_at_every_cycle_end_as_one_run() {
 /// what feature 4's tests read.
 #[test]
 fn the_loaded_image_gives_the_symbols_and_the_core_the_bytes() {
-    let (core, image) = machine::<CpuOnly>(&image()).unwrap();
+    let (core, image) = machine::<CpuOnly>(&image()).expect("the image builds a machine");
     assert_eq!(image.symbol("main"), Some(MAIN));
-    let array = image.symbol("array").unwrap();
+    let array = image
+        .symbol("array")
+        .expect("the image has the symbol array");
     assert_eq!(array, SRAM);
     let words: Vec<u32> = (0..5)
-        .map(|i| word(&core, array + 4 * i).unwrap())
+        .map(|i| word(&core, array + 4 * i).expect("a word of the array in SRAM"))
         .collect();
     assert_eq!(words, ARRAY);
 }
@@ -210,7 +212,8 @@ fn the_machine_has_the_u585_s_flash_and_sram() {
     assert_eq!((SRAM, SRAM_SIZE), (0x2000_0000, 768 * 1024));
     let last = |base: u32, size: u32| (base + size - 4, vec![0xA5; 4]);
     let file = elf(&[last(FLASH, FLASH_SIZE), last(SRAM, SRAM_SIZE)], &[]);
-    let (core, _) = machine::<CpuOnly>(&file).unwrap();
+    let (core, _) =
+        machine::<CpuOnly>(&file).expect("segments in the last words of flash and SRAM load");
     let space = core.bus();
     for addr in [FLASH + FLASH_SIZE - 4, SRAM + SRAM_SIZE - 4] {
         assert_eq!(word(&core, addr), Some(0xA5A5_A5A5));
@@ -238,7 +241,8 @@ fn the_machine_runs_at_160_mhz_with_halting_debug() {
         .flat_map(|w| w.to_le_bytes())
         .collect();
     flash.extend(BKPT.to_le_bytes());
-    let (mut core, _) = machine::<CpuOnly>(&elf(&[(FLASH, flash)], &[])).unwrap();
+    let (mut core, _) =
+        machine::<CpuOnly>(&elf(&[(FLASH, flash)], &[])).expect("the flash ELF builds a machine");
     assert_eq!(core.run_until(at(10)), at(10));
     assert_eq!(
         core.stop(),

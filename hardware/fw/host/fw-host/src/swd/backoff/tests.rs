@@ -3,15 +3,18 @@ use crate::swd::program::Divider;
 
 /// The idle packet of exactly `cycles` idle cycles.
 fn idle(cycles: u32) -> Idle {
-    let idle = Idle::within(cycles).unwrap();
+    let idle = Idle::within(cycles).expect("the cycles fit one idle packet");
     assert_eq!(idle.cycles(), cycles);
     idle
 }
 
 /// d with the default setting at 9 MHz, whose clock limit is above it.
 fn backoff() -> Backoff {
-    let clock = Idle::clock_limit(Divider::new(9000).unwrap());
-    Backoff::new(setting(2048).unwrap(), clock)
+    let clock = Idle::clock_limit(Divider::new(9000).expect("9000 kHz is a divider"));
+    Backoff::new(
+        setting(2048).expect("2048 idle cycles are a setting"),
+        clock,
+    )
 }
 
 /// d after `n` WAITs in a row.
@@ -43,11 +46,11 @@ fn the_clock_limit_fits_an_idle_packet_a_write_and_its_trailing_idle_packet_in_2
     // and an idle packet of 404 takes 1620.
     assert_eq!(Idle::clock_limit(Divider::SLOWEST).cycles(), 404);
     assert_eq!(
-        Idle::clock_limit(Divider::new(1000).unwrap()).cycles(),
+        Idle::clock_limit(Divider::new(1000).expect("1000 kHz is a divider")).cycles(),
         249_904
     );
     assert_eq!(
-        Idle::clock_limit(Divider::new(36_000).unwrap()).cycles(),
+        Idle::clock_limit(Divider::new(36_000).expect("36000 kHz is a divider")).cycles(),
         8_999_904,
         "below the longest idle packet even at the fastest clock"
     );
@@ -129,14 +132,16 @@ fn set_clock_lowers_d_to_the_new_limit() {
     assert_eq!(backoff.d, 404);
     backoff.waited();
     assert_eq!(backoff.d, 404, "the limit holds");
-    backoff.set_clock(Idle::clock_limit(Divider::new(9000).unwrap()));
+    backoff.set_clock(Idle::clock_limit(
+        Divider::new(9000).expect("9000 kHz is a divider"),
+    ));
     assert_eq!(backoff.d, 404, "a faster clock doesn't raise d");
 }
 
 #[test]
 fn the_smaller_limit_holds() {
-    let clock = Idle::clock_limit(Divider::new(9000).unwrap());
-    let mut backoff = Backoff::new(setting(14).unwrap(), clock);
+    let clock = Idle::clock_limit(Divider::new(9000).expect("9000 kHz is a divider"));
+    let mut backoff = Backoff::new(setting(14).expect("14 idle cycles are a setting"), clock);
     backoff.waited();
     assert_eq!(backoff.d, 14, "the setting, below the first WAIT's 32");
     assert_eq!(backoff.idle(), Some(idle(14)));
@@ -145,7 +150,7 @@ fn the_smaller_limit_holds() {
     backoff.ran(1);
     assert_eq!(backoff.d, 14, "the setting caps the floor too");
     let mut backoff = Backoff::new(
-        setting(LONGEST_IDLE).unwrap(),
+        setting(LONGEST_IDLE).expect("the longest idle is a setting"),
         Idle::clock_limit(Divider::SLOWEST),
     );
     for _ in 0..5 {

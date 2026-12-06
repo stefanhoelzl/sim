@@ -28,7 +28,7 @@ fn elf(addr: u32, bytes: &[u8]) -> Vec<u8> {
         e_entry: 0,
         e_flags: 0,
     })
-    .unwrap();
+    .expect("the ELF file header writes");
     w.write_align_program_headers();
     w.write_program_header(&ProgramHeader {
         p_type: PT_LOAD,
@@ -70,7 +70,7 @@ fn image(read: u32) -> Vec<u8> {
     let code: [u16; 8] = [
         0x4903,
         0x4A04,
-        0x2300 | u16::try_from(N).unwrap(),
+        0x2300 | u16::try_from(N).expect("N fits a halfword"),
         0x6808,
         0xC201,
         0x3B01,
@@ -88,10 +88,11 @@ fn image(read: u32) -> Vec<u8> {
 
 /// Runs the loop that reads `read` on the bench machine to its `BKPT`: the core, and the words it stored.
 fn run(read: u32) -> (CortexM<BenchMachine>, Vec<u32>) {
-    let (mut core, _) = machine::<BenchMachine>(&image(read)).unwrap();
+    let (mut core, _) =
+        machine::<BenchMachine>(&image(read)).expect("the path image builds a machine");
     core.run_until(Instant::from_ps(1_000_000_000));
     assert_eq!(core.stop().map(|s| s.reason), Some(StopReason::Halted));
-    let sram = core.bus().view(SRAM).unwrap();
+    let sram = core.bus().view(SRAM).expect("SRAM has a view");
     let at = (BUFFER - SRAM) as usize;
     let words = sram[at..at + 4 * N as usize]
         .as_chunks::<4>()

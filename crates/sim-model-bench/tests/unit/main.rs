@@ -3,7 +3,7 @@
 //! doesn't end the block.
 
 #![expect(
-    clippy::unwrap_used,
+    clippy::expect_used,
     reason = "test helpers: a wrong value fails its test"
 )]
 
@@ -58,7 +58,12 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
         lengths,
         [Some(FLASH_SIZE as usize), Some(SRAM_SIZE as usize)]
     );
-    assert!(bus.view(SRAM).unwrap().iter().all(|&b| b == 0));
+    assert!(
+        bus.view(SRAM)
+            .expect("SRAM has a view")
+            .iter()
+            .all(|&b| b == 0)
+    );
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
@@ -67,7 +72,8 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = BenchMachi
 /// The bench machine's chip, its flash's first word `0x4433_2211`.
 fn chip() -> Bus<BenchMachine> {
     let mut bus = Bus::new(BenchMachine::reset());
-    bus.view_mut(FLASH).unwrap()[..4].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
+    bus.view_mut(FLASH).expect("the flash has a view")[..4]
+        .copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
     bus
 }
 
@@ -108,7 +114,7 @@ fn the_bench_machine_s_memories_answer_the_path() {
         Ok(0xCAFE)
     );
     assert_eq!(soc.fetch(last, Width::W32), Ok(0xCAFE));
-    let sram = soc.view(SRAM).unwrap()[(last - SRAM) as usize];
+    let sram = soc.view(SRAM).expect("SRAM has a view")[(last - SRAM) as usize];
     assert_eq!(sram, 0xFE);
 }
 

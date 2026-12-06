@@ -44,7 +44,7 @@ use std::mem::take;
 ///     }
 /// }
 ///
-/// let error = SwdProbe::open(Gone, SwdSettings::default()).unwrap_err();
+/// let error = SwdProbe::open(Gone, SwdSettings::default()).expect_err("a module that left the USB fails the open");
 /// assert_eq!(error, SwdError::Transport("the module left the USB".to_owned()));
 /// ```
 #[derive(Debug)]

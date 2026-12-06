@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn the_cache_keeps_each_key_s_last_translation() {
-        let mut cache = TranslationCache::with_capacity(2).unwrap();
+        let mut cache = TranslationCache::with_capacity(2).expect("a cache of 2 translations maps");
         assert_eq!(cache.get(key(1, 0)), None);
         cache.insert(key(1, 0), 10);
         cache.insert(key(2, 0), 20);
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_cleared_cache_forgets_every_translation() {
-        let mut cache = TranslationCache::with_capacity(2).unwrap();
+        let mut cache = TranslationCache::with_capacity(2).expect("a cache of 2 translations maps");
         cache.insert(key(7, 0), 7);
         cache.clear();
         assert_eq!(cache.get(key(7, 0)), None);
@@ -320,7 +320,7 @@ mod tests {
     /// cleared cache lists no translation.
     #[test]
     fn the_word_tells_keys_at_one_pc_apart_and_a_clear_empties_the_list() {
-        let mut cache = TranslationCache::with_capacity(4).unwrap();
+        let mut cache = TranslationCache::with_capacity(4).expect("a cache of 4 translations maps");
         cache.insert(key(0, 0), 5);
         assert_eq!(cache.get(key(0, 0)), Some(5));
         cache.insert(key(1, 0), 10);
@@ -337,7 +337,7 @@ mod tests {
     /// lists each key with its translation.
     #[test]
     fn colliding_keys_each_keep_their_translation() {
-        let mut cache = TranslationCache::with_capacity(8).unwrap();
+        let mut cache = TranslationCache::with_capacity(8).expect("a cache of 8 translations maps");
         let start = |k: BlockKey| cache.slot(k);
         let first = start(key(0, 0));
         let colliding: Vec<BlockKey> = (1..100_000)
@@ -362,14 +362,15 @@ mod tests {
     #[test]
     fn a_full_arena_s_worth_of_entries_fits_and_a_full_table_keeps_what_it_holds() {
         let most = (256 << 10) / 64;
-        let mut cache = TranslationCache::with_capacity(most).unwrap();
+        let mut cache = TranslationCache::with_capacity(most)
+            .expect("a cache of an arena's worth of entries maps");
         // A block starts at a halfword.
         let at = |k: usize| key(u32::try_from(2 * k).unwrap_or(u32::MAX), 1);
         for k in 0..most {
             cache.insert(at(k), k + 1);
         }
         assert!((0..most).all(|k| cache.get(at(k)) == Some(k + 1)));
-        let mut full = TranslationCache::with_capacity(1).unwrap();
+        let mut full = TranslationCache::with_capacity(1).expect("a cache of 1 translation maps");
         full.insert(key(1, 0), 1);
         full.insert(key(2, 0), 2);
         full.insert(key(3, 0), 3);
@@ -392,7 +393,8 @@ mod tests {
     /// piece of the table.
     #[test]
     fn a_dense_run_of_blocks_takes_neighbouring_slots() {
-        let mut cache = TranslationCache::with_capacity(1 << 20).unwrap();
+        let mut cache =
+            TranslationCache::with_capacity(1 << 20).expect("a cache of 2^20 translations maps");
         let pcs = || (0..4096).map(|k| key(0x0800_0000 + 2 * k, 0x100));
         for (k, at) in pcs().zip(1..) {
             cache.insert(k, at);
@@ -409,7 +411,8 @@ mod tests {
     /// and keys at one pc whose words differ don't share their runs.
     #[test]
     fn images_4_mib_apart_and_the_words_of_a_pc_take_runs_of_their_own() {
-        let mut cache = TranslationCache::with_capacity(1 << 20).unwrap();
+        let mut cache =
+            TranslationCache::with_capacity(1 << 20).expect("a cache of 2^20 translations maps");
         let bases = [
             0x0800_0000,
             0x0840_0000,
@@ -440,9 +443,9 @@ mod tests {
     fn a_table_of_spans_tells_their_counts_apart_and_lists_each() {
         let span = |count| Span {
             key: key(0x0800_0000, 0x100),
-            count: core::num::NonZeroUsize::new(count).unwrap(),
+            count: core::num::NonZeroUsize::new(count).expect("a span of at least one block"),
         };
-        let mut table = TranslationCache::with_capacity(4).unwrap();
+        let mut table = TranslationCache::with_capacity(4).expect("a cache of 4 translations maps");
         assert!(table.insert(span(1), 10));
         assert!(table.insert(span(48), 20));
         assert_eq!((table.get(span(1)), table.get(span(2))), (Some(10), None));
@@ -455,9 +458,11 @@ mod tests {
     /// than a `usize` counts, for which there's no mapping to fail.
     #[test]
     fn an_error_of_a_table_names_its_mapping() {
-        let mapping = map_table(usize::MAX).unwrap_err();
+        let mapping =
+            map_table(usize::MAX).expect_err("a table of usize::MAX translations fails to map");
         let errors = [usize::MAX, usize::MAX / 2, usize::MAX / 32].map(|translations| {
-            TranslationCache::<BlockKey>::with_capacity(translations).unwrap_err()
+            TranslationCache::<BlockKey>::with_capacity(translations)
+                .expect_err("a cache of that many translations fails to map")
         });
         let kinds = errors.each_ref().map(io::Error::kind);
         assert_eq!(kinds, [io::ErrorKind::InvalidInput; 3]);

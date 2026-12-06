@@ -96,7 +96,7 @@ fn cost(class: CostClass) -> Cycles1 {
         CostClass::Refill => 100,
         _ => 50,
     };
-    Cycles1::new(cycles).unwrap()
+    Cycles1::new(cycles).expect("each class costs at least a cycle")
 }
 
 /// The ISA with the test's costs, the DSP extension present if `dsp`, the UNPREDICTABLE cases resolved as the
@@ -104,7 +104,7 @@ fn cost(class: CostClass) -> Cycles1 {
 pub(crate) fn isa_with(dsp: bool) -> Armv8m {
     let priority_bits = PriorityBits::Four;
     Armv8m::new(Armv8mConfig { priority_bits, dsp }, cost)
-        .unwrap()
+        .expect("the Armv8m configuration is valid")
         .with_unpredictable(m33)
 }
 
@@ -185,7 +185,7 @@ pub(crate) struct Cuts {
 
 impl Cuts {
     fn deadlines(self) -> impl Iterator<Item = CycleAt> {
-        let every = usize::try_from(self.every).unwrap();
+        let every = usize::try_from(self.every).expect("the step between cuts fits a usize");
         (self.first..=self.last)
             .step_by(every)
             .chain([self.end])
@@ -260,7 +260,7 @@ fn program(levels: &Levels, word: &[u16], rng: &mut Rng) -> (Vec<u16>, [bool; 4]
     let flags = if levels.place == 0 {
         flags_of(if levels.passes { 0 } else { 0xF })
     } else {
-        let cond = u16::try_from(rng.below(14)).unwrap();
+        let cond = u16::try_from(rng.below(14)).expect("a condition below 14 fits a u16");
         // ITTTT: every mask bit the condition's low bit, then the end bit.
         let mask = if cond & 1 == 1 { 0xF } else { 0x1 };
         code.push(0xBF00 | cond << 4 | mask);
@@ -272,7 +272,7 @@ fn program(levels: &Levels, word: &[u16], rng: &mut Rng) -> (Vec<u16>, [bool; 4]
             .collect();
         flags_of(rng.pick(&settings))
     };
-    let at = CODE + 2 * u32::try_from(code.len()).unwrap();
+    let at = CODE + 2 * u32::try_from(code.len()).expect("the code's length fits a u32");
     code.extend(word);
     for _ in 0..3 {
         let list: &[Neighbor] = if rng.chance(50) { &SETTING } else { &QUIET };
@@ -355,7 +355,9 @@ fn schedule(levels: &Levels, last: u64, rng: &mut Rng) -> Cuts {
         1 => (2, 2, last),
         2 => (5, 5, last),
         _ => {
-            let once = 1 + u64::from(rng.below(u32::try_from(last).unwrap()));
+            let once = 1 + u64::from(
+                rng.below(u32::try_from(last).expect("the last cycle of the block fits a u32")),
+            );
             (once, 1, once)
         }
     };
@@ -406,7 +408,8 @@ fn the_chip_s_description_is_sorted_and_the_bus_holds_each_window_s_bytes() {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let soc = memory(&[]);
-    let lengths = [CODE, RAM, EXTRA].map(|base| soc.view(base).unwrap().len());
+    let lengths =
+        [CODE, RAM, EXTRA].map(|base| soc.view(base).expect("each window has a view").len());
     let sizes: Vec<usize> = CHIP.iter().map(|t| t.shape.size() as usize).collect();
     assert_eq!(sizes, lengths);
 }
@@ -434,12 +437,12 @@ fn memory(code: &[u16]) -> Bus<Memories> {
         extra: Ram,
     };
     let mut bus = Bus::new(memories);
-    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(CODE).expect("the code has a view")[..bytes.len()].copy_from_slice(&bytes);
     bus.view_mut(RAM)
-        .unwrap()
+        .expect("the RAM has a view")
         .copy_from_slice(&pattern(RAM, RAM_SIZE));
     bus.view_mut(EXTRA)
-        .unwrap()
+        .expect("the extra RAM has a view")
         .copy_from_slice(&pattern(EXTRA, EXTRA_SIZE));
     bus
 }
@@ -465,11 +468,12 @@ pub(crate) fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
     (state.q, state.ge, state.exclusive, state.event) = (s.q, s.ge, s.exclusive, s.event);
     (state.control, state.ipsr) = (s.control, s.ipsr);
     (state.primask, state.basepri, state.faultmask) = (s.primask, s.basepri, s.faultmask);
-    let cap = NonZeroUsize::new(case.cap).unwrap();
+    let cap = NonZeroUsize::new(case.cap).expect("a block cap of at least 1");
     Core::new(
-        with_block_cap(isa_with(case.dsp), cap).unwrap(),
+        with_block_cap(isa_with(case.dsp), cap).expect("the block cap is valid"),
         state,
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+            .expect("a clock of 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
         memory(&case.code),
     )
@@ -502,7 +506,7 @@ fn block_end(case: &Case, at: u32) -> (u64, bool) {
         cap: 1,
         ..case.clone()
     });
-    let last = CODE + 2 * u32::try_from(case.code.len() - 1).unwrap();
+    let last = CODE + 2 * u32::try_from(case.code.len() - 1).expect("the code's length fits a u32");
     let mut retired = false;
     for _ in 0..WALK {
         let from = core.state.pc;
@@ -517,7 +521,7 @@ fn block_end(case: &Case, at: u32) -> (u64, bool) {
 
 /// A fresh translator with the test's arena.
 pub(crate) fn translator<C: Chip>() -> Translator<Armv8m, C> {
-    with_arena(ARENA).unwrap()
+    with_arena(ARENA).expect("the translator with the test's arena builds")
 }
 
 /// The first field, by name, in which the state `a` differs from `b`, with both values: an element of R0 to R12 by

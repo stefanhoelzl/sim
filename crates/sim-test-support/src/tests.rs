@@ -8,7 +8,11 @@ use super::allocations;
 /// under 1 MiB above where it was.
 #[test]
 fn a_zeroed_allocation_counts_one_and_leaves_its_pages_untouched() {
-    let resident = || memory_stats::memory_stats().unwrap().physical_mem;
+    let resident = || {
+        memory_stats::memory_stats()
+            .expect("the host reports its memory")
+            .physical_mem
+    };
     let before = resident();
     let mut zeroed = Vec::new();
     let counted = allocations(|| zeroed = black_box(vec![0_u8; 32 << 20]));

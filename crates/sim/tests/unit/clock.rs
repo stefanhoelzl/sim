@@ -4,12 +4,12 @@
 use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
 
 fn hz(hz: u64) -> Freq {
-    Freq::from_hz(hz).unwrap()
+    Freq::from_hz(hz).expect("a frequency above 0 Hz")
 }
 
 #[test]
 fn a_clock_of_160_mhz_has_its_edges_6_250_ps_apart() {
-    let clock = Clock::new(hz(160_000_000)).unwrap();
+    let clock = Clock::new(hz(160_000_000)).expect("a clock of 160 MHz");
     for (cycle, ps) in [(0, 0), (1, 6_250), (2, 12_500), (1_000, 6_250_000)] {
         assert_eq!(
             clock.edge(CycleAt::new(cycle)),
@@ -44,7 +44,7 @@ fn a_frequency_whose_period_isn_t_whole_picoseconds_is_refused() {
 /// At 160 MHz the last cycle with an edge is `u64::MAX / 6 250`.
 #[test]
 fn an_edge_past_the_last_instant_is_none() {
-    let clock = Clock::new(hz(160_000_000)).unwrap();
+    let clock = Clock::new(hz(160_000_000)).expect("a clock of 160 MHz");
     let last = u64::MAX / 6_250;
     assert_eq!(
         clock.edge(CycleAt::new(last)),

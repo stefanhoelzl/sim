@@ -9,7 +9,7 @@
 //! that each stop and each resume after it is the run at block cap 1's.
 
 #![expect(
-    clippy::unwrap_used,
+    clippy::expect_used,
     reason = "test helpers: each raw value is first reduced into its type's range, so its conversion can't fail"
 )]
 
@@ -225,7 +225,9 @@ fn check_neighbor(name: &str, words: &[u16], prefix: &[u16], quiet: bool) {
     code.extend([NOP, NOP, NOP, B_SELF]);
     let case = Case {
         code: Cow::Owned(code),
-        registers: core::array::from_fn(|i| RAM + 4 * u32::try_from(i).unwrap()),
+        registers: core::array::from_fn(|i| {
+            RAM + 4 * u32::try_from(i).expect("a register index fits a u32")
+        }),
         flags: [true; 4],
         cap: 1,
         dsp: true,
@@ -237,7 +239,8 @@ fn check_neighbor(name: &str, words: &[u16], prefix: &[u16], quiet: bool) {
         let end = cases::step(&mut translator, &mut stepped);
         assert_eq!(end, RunEnd::BudgetSpent, "{name}");
     }
-    let past = CODE + 2 * u32::try_from(prefix.len() + words.len()).unwrap();
+    let past = CODE
+        + 2 * u32::try_from(prefix.len() + words.len()).expect("the program's length fits a u32");
     assert_eq!(stepped.state.pc, past, "{name}");
     let registers = |c: &sim_engine::Core<Armv8m, _>| (c.state.r, c.state.sp, c.state.lr);
     assert_eq!(registers(&stepped), registers(&start), "{name}");
@@ -285,7 +288,7 @@ fn check_encoding(name: &str, encoding: &str) {
     let form = cases::forms()
         .into_iter()
         .find(|f| f.name == name && f.encoding == encoding)
-        .unwrap();
+        .expect("the form of the instruction and encoding exists");
     let mut retired = 0;
     for (index, row) in rows().iter().enumerate() {
         let planned = cases::systematic(&form, row, seed(&form, index));

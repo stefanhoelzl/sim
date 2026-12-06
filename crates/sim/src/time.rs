@@ -9,7 +9,7 @@
 //!
 //! let start = CycleAt::new(10);
 //! assert_eq!(start + CycleCount::new(5) - start, CycleCount::new(5));
-//! let clock = Clock::new(Freq::from_hz(4).unwrap()).unwrap();
+//! let clock = Clock::new(Freq::from_hz(4).expect("4 Hz is a frequency")).expect("a clock of 4 Hz");
 //! assert_eq!(clock.edge(CycleAt::new(1)), Some(Instant::from_ps(250_000_000_000)));
 //! assert_eq!(clock.cycle_at_or_after(Instant::from_ps(1)), CycleAt::new(1));
 //! ```

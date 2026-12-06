@@ -142,7 +142,11 @@ fn each_target_s_shape_is_its_model_s() {
 fn the_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let chip = chip(&[]);
-    let lengths = [CODE, RAM].map(|base| chip.view(base).unwrap().len());
+    let lengths = [CODE, RAM].map(|base| {
+        chip.view(base)
+            .expect("the code and the RAM have a view")
+            .len()
+    });
     for target in CHIP {
         assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
@@ -164,7 +168,7 @@ fn chip(code: &[u16]) -> Bus<Chip> {
         flash: Record::default(),
         ram: Record::default(),
     });
-    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(CODE).expect("the code region has a view")[..bytes.len()].copy_from_slice(&bytes);
     bus
 }
 
@@ -180,7 +184,8 @@ fn core(code: &[u16], base: u32) -> Core<Armv8m, Bus<Chip>> {
     Core::new(
         isa(48),
         state,
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+            .expect("a clock at 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
         chip(code),
     )
@@ -209,12 +214,12 @@ fn expected(offset: u32) -> [Seen; 3] {
 /// its value.
 #[test]
 fn a_read_and_a_write_reach_the_ram_and_the_flash_at_their_instants() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut ram = core(&PROGRAM, RAM + 0x10);
     assert_eq!(run(&mut translator, &mut ram, 200), RunEnd::BudgetSpent);
     assert_eq!(state(&ram).ram.seen, expected(0x10));
     assert_eq!(state(&ram).flash.seen, []);
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut flash = core(&PROGRAM, CODE + 0x40);
     assert_eq!(run(&mut translator, &mut flash, 200), RunEnd::BudgetSpent);
     assert_eq!(state(&flash).flash.seen, expected(0x40));
@@ -244,7 +249,7 @@ fn reads_and_writes(core: &Core<Armv8m, Bus<Chip>>) -> (usize, usize) {
 /// A guest loop of N loads and M stores on a recording RAM gives N reads and M writes: no access passes the RAM by.
 #[test]
 fn every_load_and_store_of_the_generated_code_reaches_the_ram() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = looping();
     assert_eq!(
         run(&mut translator, &mut core, 100_000),
@@ -259,7 +264,7 @@ fn every_load_and_store_of_the_generated_code_reaches_the_ram() {
 /// before it.
 #[test]
 fn a_warm_run_of_accesses_allocates_nothing() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut warm = looping();
     run(&mut translator, &mut warm, 100_000);
     let mut core = looping();

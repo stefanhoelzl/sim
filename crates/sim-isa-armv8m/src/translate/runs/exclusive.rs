@@ -41,7 +41,7 @@ fn exclusive(program: &[[u16; 2]], monitor: u32) -> [u64; 6] {
         RunEnd::BudgetSpent,
         "{program:04x?}"
     );
-    let word = |addr| read(core.bus(), addr, Width::W32).unwrap();
+    let word = |addr| read(core.bus(), addr, Width::W32).expect("a word read at the address");
     [
         core.state.r[0].into(),
         core.state.r[1].into(),

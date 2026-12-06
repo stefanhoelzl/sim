@@ -31,7 +31,7 @@ fn stops(
     let before = compiled(translator);
     for deadline in deadlines {
         let ours = run_from(translator, start, deadline);
-        let theirs = &expected[usize::try_from(deadline).unwrap()];
+        let theirs = &expected[usize::try_from(deadline).expect("a deadline fits a usize")];
         assert_eq!(difference(&ours, theirs), None, "at {deadline}");
     }
     compiled(translator) - before
@@ -42,7 +42,7 @@ fn a_repeated_stop_past_stale_flags_compiles_nothing() {
     for filler in FILLERS {
         let start = core(&long_span(filler), &[]);
         let expected = at_cap_1(&start, 50);
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         // The first stops compile the two blocks of the program, the first cut at the cap of 48 after the CMP, and the
         // span of each stale boundary, from the program's start.
         let first = stops(&mut translator, &start, 0..=50, &expected);
@@ -64,7 +64,8 @@ fn a_stop_past_stale_flags_after_another_region_layout_is_exact() {
     let mut second = core(&program, &[]);
     *second.bus_mut() = memory(&program, 0x100);
     let expected = [at_cap_1(&first, 50), at_cap_1(&second, 50)];
-    let mut translator = with_kept(1 << 20, 64).unwrap();
+    let mut translator =
+        with_kept(1 << 20, 64).expect("the translator with a small table of kept blocks builds");
     for round in 0..2_u64 {
         for (start, expected) in [&first, &second].into_iter().zip(&expected) {
             let compiled = stops(&mut translator, start, STALE, expected);
@@ -84,15 +85,17 @@ fn a_stop_past_stale_flags_after_a_full_arena_s_flush_is_exact() {
     // more than the stops' 10 spans. After the fillers, the span's program.
     let fillers = 160_usize;
     let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers);
-    let span_at = super::CODE + u32::try_from(2 * program.len()).unwrap();
+    let span_at =
+        super::CODE + u32::try_from(2 * program.len()).expect("the program's length fits a u32");
     program.extend(long_span(FILLERS[0]));
     let start = core(&program, &[(access!(r[0]), super::RAM + 0x40)]);
     let mut spanning = start.clone();
     spanning.state.pc = span_at;
     let expected = at_cap_1(&spanning, 50);
-    let mut translator = with_kept(256 << 10, 16).unwrap();
+    let mut translator =
+        with_kept(256 << 10, 16).expect("the translator with a small table of kept blocks builds");
     let deadlines = || STALE.step_by(5);
-    for k in 0..u32::try_from(fillers).unwrap() {
+    for k in 0..u32::try_from(fillers).expect("the count of fillers fits a u32") {
         let mut filling = start.clone();
         filling.state.pc = super::CODE + 6 * k;
         run_from(&mut translator, &filling, 25);
@@ -114,7 +117,8 @@ fn a_full_table_takes_the_block_back_and_its_stop_is_exact() {
     // it.
     let start = core(&long_span(FILLERS[0]), &[]);
     let expected = at_cap_1(&start, 50);
-    let mut translator = with_kept(256 << 10, 8).unwrap();
+    let mut translator =
+        with_kept(256 << 10, 8).expect("the translator with a small table of kept blocks builds");
     stops(&mut translator, &start, STALE, &expected);
     let full: Vec<u64> = STALE
         .filter(|&deadline| stops(&mut translator, &start, [deadline].into_iter(), &expected) == 1)
@@ -139,7 +143,7 @@ fn a_full_table_takes_the_block_back_and_its_stop_is_exact() {
 #[test]
 fn the_block_map_lists_a_kept_span_as_a_block_of_its_own() {
     let start = core(&long_span(FILLERS[0]), &[]);
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     run_from(&mut translator, &start, 40);
     // The block at the program's start, and the span of its first 40 instructions, which starts there too.
     let pcs: Vec<u32> = blocks(&translator).iter().map(|b| b.pc).collect();
@@ -160,17 +164,18 @@ fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
     let start = core(&program, &[]);
     let last = 2 * 48;
     let expected = at_cap_1(&start, last);
-    let mut translator = with_kept(1 << 20, 64).unwrap();
+    let mut translator =
+        with_kept(1 << 20, 64).expect("the translator with a small table of kept blocks builds");
     // One chip for every pass: a clone takes a fresh code key, which flushes the cache.
     let mut kept = Some(start.clone());
     let mut pass = |translator: &mut Translator<Armv8m, Memories>| {
-        let mut core = kept.take().unwrap();
+        let mut core = kept.take().expect("the core of the last pass");
         core.isa = start.isa.clone();
         (core.state, core.clock, core.budget) = (start.state, start.clock, start.budget);
         let before = compiled(translator);
         for deadline in 1..=last {
             let end = super::run(translator, &mut core, deadline);
-            let theirs = &expected[usize::try_from(deadline).unwrap()];
+            let theirs = &expected[usize::try_from(deadline).expect("a deadline fits a usize")];
             assert_eq!(
                 difference(&(end, core.clone()), theirs),
                 None,

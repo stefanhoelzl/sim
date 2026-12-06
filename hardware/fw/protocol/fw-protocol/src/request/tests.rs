@@ -14,7 +14,9 @@ fn request<'a>(seq: u16, ops: &[Op<'a>]) -> Request<'a> {
 
 /// The encoding of `request`.
 fn encoded(request: &Request<'_>) -> StdVec<u8> {
-    encode_request(request, &mut [0; 8192]).unwrap().to_vec()
+    encode_request(request, &mut [0; 8192])
+        .expect("the request fits 8192 bytes")
+        .to_vec()
 }
 
 fn malformed(seq: u16, reason: MalformedReason) -> Result<Request<'static>, Malformed> {
@@ -183,7 +185,8 @@ fn the_worst_case_response_counts_the_header_and_each_op() {
 
 #[test]
 fn a_request_that_does_not_fit_its_buffer_is_an_encode_error() {
-    let error = encode_request(&request(1, &[Op::StopAll]), &mut [0; 2]).unwrap_err();
+    let error = encode_request(&request(1, &[Op::StopAll]), &mut [0; 2])
+        .expect_err("a 2-byte buffer is too small for the request");
     assert_eq!(error, EncodeError(postcard::Error::SerializeBufferFull));
     assert!(
         error

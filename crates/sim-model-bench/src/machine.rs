@@ -23,7 +23,7 @@ use crate::peripherals::{
 /// let bases: Vec<u32> = BenchMachine::TARGETS.iter().map(|t| t.base).collect();
 /// assert_eq!(bases[..2], [0x0800_0000, 0x2000_0000]);
 /// let bus = Bus::<BenchMachine>::new(BenchMachine::reset());
-/// assert!(bus.view(0x2000_0000).unwrap().iter().all(|&b| b == 0));
+/// assert!(bus.view(0x2000_0000).expect("SRAM has a view").iter().all(|&b| b == 0));
 /// // An ELF file builds the machine as it builds the CPU-only one.
 /// assert!(machine::<BenchMachine>(&[]).is_err());
 /// ```

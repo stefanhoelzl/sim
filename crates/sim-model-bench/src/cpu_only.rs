@@ -188,9 +188,14 @@ mod tests {
     fn the_cpu_only_machine_s_memories_are_its_bus_s_bytes() {
         let mut bus = Bus::<CpuOnly>::new(CpuOnly::reset());
         assert_eq!(bus.view(FLASH).map(<[u8]>::len), Some(FLASH_SIZE as usize));
-        assert!(bus.view(SRAM).unwrap().iter().all(|&b| b == 0));
-        bus.view_mut(SRAM).unwrap()[0] = 7;
-        assert_eq!(bus.view(SRAM).unwrap()[0], 7);
+        assert!(
+            bus.view(SRAM)
+                .expect("SRAM has a view")
+                .iter()
+                .all(|&b| b == 0)
+        );
+        bus.view_mut(SRAM).expect("SRAM has a view")[0] = 7;
+        assert_eq!(bus.view(SRAM).expect("SRAM has a view")[0], 7);
         assert_eq!(bus.view(SRAM).map(<[u8]>::len), Some(SRAM_SIZE as usize));
     }
 }

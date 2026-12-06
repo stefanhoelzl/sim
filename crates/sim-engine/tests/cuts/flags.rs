@@ -171,7 +171,9 @@ fn program(row: &[usize], rng: &mut Rng) -> Vec<u16> {
     code.extend((0..left).map(|_| FILLER));
     if row[4] == 1 {
         // B of a condition (T1) to the instruction behind it: -2 from the pc of 4 past it.
-        code.push(0xD0FF | u16::try_from(rng.below(14)).unwrap() << 8);
+        code.push(
+            0xD0FF | u16::try_from(rng.below(14)).expect("a condition below 14 fits a u16") << 8,
+        );
     }
     code.push(B_SELF);
     code
@@ -210,7 +212,7 @@ fn case(row: &[usize], seed: u64) -> Case {
         values: core::array::from_fn(|_| value(&mut rng)),
         addresses: [rng.pick(&ADDRESSES), rng.pick(&ADDRESSES)],
         flags: rng.below(16),
-        exclusive: u32::try_from(row[6]).unwrap(),
+        exclusive: u32::try_from(row[6]).expect("the level of the exclusive column fits a u32"),
         altered: (row[5] == 1).then(|| rng.below(16)),
     }
 }
@@ -230,7 +232,8 @@ fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
     Core::new(
         isa(48),
         state,
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+            .expect("a clock of 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
         memory(&case.code),
     )
@@ -276,17 +279,19 @@ fn memory(code: &[u16]) -> Bus<Memories> {
         extra: Ram,
     };
     let mut bus = Bus::new(memories);
-    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
-    bus.view_mut(RAM).unwrap().fill(0x81);
-    bus.view_mut(EXTRA).unwrap().fill(0x7F);
+    bus.view_mut(CODE).expect("the code has a view")[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(RAM).expect("the RAM has a view").fill(0x81);
+    bus.view_mut(EXTRA)
+        .expect("the extra RAM has a view")
+        .fill(0x7F);
     bus
 }
 
 /// The windows of the chip that a program may write: the RAM and the region beside it.
 fn windows(soc: &Bus<Memories>) -> Vec<(u32, &[u8])> {
     vec![
-        (RAM, soc.view(RAM).unwrap()),
-        (EXTRA, soc.view(EXTRA).unwrap()),
+        (RAM, soc.view(RAM).expect("the RAM has a view")),
+        (EXTRA, soc.view(EXTRA).expect("the extra RAM has a view")),
     ]
 }
 
@@ -298,7 +303,8 @@ fn the_chip_s_description_is_sorted_and_the_bus_holds_each_window_s_bytes() {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let soc = memory(&[]);
-    let lengths = [CODE, RAM, EXTRA].map(|base| soc.view(base).unwrap().len());
+    let lengths =
+        [CODE, RAM, EXTRA].map(|base| soc.view(base).expect("each window has a view").len());
     let sizes: Vec<usize> = CHIP.iter().map(|t| t.shape.size() as usize).collect();
     assert_eq!(sizes, lengths);
 }

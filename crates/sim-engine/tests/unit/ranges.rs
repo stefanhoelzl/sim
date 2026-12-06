@@ -71,7 +71,7 @@ fn machine() -> (Translator<Armv8m, Two>, Core<Armv8m, Bus<Two>>) {
     });
     for base in [LOW, HIGH] {
         bus.view_mut(base)
-            .unwrap()
+            .expect("each window has a view")
             .copy_from_slice(&BKPT.to_le_bytes().repeat(SIZE as usize / 2));
     }
     let core = Core::new(
@@ -84,7 +84,7 @@ fn machine() -> (Translator<Armv8m, Two>, Core<Armv8m, Bus<Two>>) {
         CycleBudget::new(CycleAt::ZERO),
         bus,
     );
-    (Translator::new().unwrap(), core)
+    (Translator::new().expect("the translator builds"), core)
 }
 
 /// Runs the BKPT at `pc`: its block's fetch widens its target's range over its halfword.
@@ -110,8 +110,8 @@ fn a_fetch_into_each_of_two_targets_in_one_16_mb_widens_only_its_own_range() {
     }
     let flushes = stats(&translator).flushes;
     for addr in [LOW, HIGH, HIGH + 0x3C] {
-        let transfer = Transfer::new(addr, Width::W16).unwrap();
-        write(&mut core, transfer, 0x2001).unwrap();
+        let transfer = Transfer::new(addr, Width::W16).expect("an aligned halfword transfer");
+        write(&mut core, transfer, 0x2001).expect("the bus accepts the write");
     }
     translate(&mut translator, &mut core, low);
     assert_eq!(stats(&translator).flushes, flushes);
@@ -131,8 +131,8 @@ fn a_write_between_two_translated_pieces_of_one_target_discards_the_code() {
         translate(&mut translator, &mut core, LOW + 0x12);
         translate(&mut translator, &mut core, LOW + 0x40);
         let flushes = stats(&translator).flushes;
-        let transfer = Transfer::new(addr, Width::W16).unwrap();
-        write(&mut core, transfer, u32::from(BKPT)).unwrap();
+        let transfer = Transfer::new(addr, Width::W16).expect("an aligned halfword transfer");
+        write(&mut core, transfer, u32::from(BKPT)).expect("the bus accepts the write");
         translate(&mut translator, &mut core, LOW + 0x40);
         let label = format!("{addr:#x}");
         assert_eq!(stats(&translator).flushes != flushes, flushed, "{label}");

@@ -159,7 +159,9 @@ fn board() -> Board {
 /// The bus of `board`, the flash holding [`BYTES`].
 fn bus_of(board: Board) -> Bus<Board> {
     let mut bus = Bus::new(board);
-    bus.view_mut(FLASH).unwrap().copy_from_slice(&BYTES);
+    bus.view_mut(FLASH)
+        .expect("the flash has a view")
+        .copy_from_slice(&BYTES);
     bus
 }
 
@@ -197,11 +199,22 @@ fn the_test_socs_descriptions_are_sorted_and_their_ends_even() {
     assert!(sorted(BOARD) && even(BOARD));
     let bus = bus();
     assert_eq!(
-        [bus.view(FLASH).unwrap().len(), bus.view(RAM).unwrap().len()].map(|n| n % 2),
+        [
+            bus.view(FLASH).expect("the flash has a view").len(),
+            bus.view(RAM).expect("RAM has a view").len()
+        ]
+        .map(|n| n % 2),
         [0, 0]
     );
     assert!(sorted(TOP) && even(TOP) && even(TOP_FLASH) && even(LONG_WINDOW));
-    assert_eq!(top().view(0xFFFF_FFFC).unwrap().len() % 2, 0);
+    assert_eq!(
+        top()
+            .view(0xFFFF_FFFC)
+            .expect("the RAM at the top has a view")
+            .len()
+            % 2,
+        0
+    );
     // The checks themselves: windows that overlap, or that aren't in order, aren't sorted; an odd end isn't even.
     assert!(!sorted(&[BOARD[1], BOARD[0]]));
     let overlapping = Target {
@@ -321,7 +334,7 @@ fn a_transfer_no_window_holds_is_a_bus_fault() {
 #[test]
 fn an_access_across_two_adjacent_windows_reaches_both() {
     let mut bus = bus();
-    bus.view_mut(RAM).unwrap()[..2].copy_from_slice(&[0xAA, 0xBB]);
+    bus.view_mut(RAM).expect("RAM has a view")[..2].copy_from_slice(&[0xAA, 0xBB]);
     assert_eq!(
         split(FLASH + 6, Width::W32).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(0xBBAA_8877)
@@ -335,7 +348,10 @@ fn an_access_across_two_adjacent_windows_reaches_both() {
         Ok(())
     );
     assert_eq!(
-        (bus.view(FLASH).unwrap(), bus.view(RAM).unwrap()[0]),
+        (
+            bus.view(FLASH).expect("the flash has a view"),
+            bus.view(RAM).expect("RAM has a view")[0]
+        ),
         (&BYTES[..], 0x11)
     );
 }
@@ -360,7 +376,7 @@ impl Chip for TopRam {
 fn top() -> Bus<TopRam> {
     let mut bus = Bus::<TopRam>::new(Ram);
     bus.view_mut(0xFFFF_FFFC)
-        .unwrap()
+        .expect("the RAM at the top has a view")
         .copy_from_slice(&[1, 2, 3, 4]);
     bus
 }
@@ -385,13 +401,13 @@ fn reads_and_writes_through_the_soc_are_little_endian_by_width() {
     let mut bus = bus();
     split(RAM, Width::W32)
         .write(0x1234_5678, &mut |t, v| bus.write(t, v, || AT))
-        .unwrap();
+        .expect("the word write to RAM succeeds");
     split(RAM + 4, Width::W16)
         .write(0xABCD_EF01, &mut |t, v| bus.write(t, v, || AT))
-        .unwrap();
+        .expect("the halfword write to RAM + 4 succeeds");
     split(RAM + 7, Width::W8)
         .write(0x99, &mut |t, v| bus.write(t, v, || AT))
-        .unwrap();
+        .expect("the byte write to RAM + 7 succeeds");
     let read = |bus: &mut Bus<Board>, addr, width| {
         split(addr, width).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value))
     };
@@ -400,7 +416,7 @@ fn reads_and_writes_through_the_soc_are_little_endian_by_width() {
     assert_eq!(read(&mut bus, RAM + 4, Width::W32), Ok(0x9900_EF01));
     split(RAM + 1, Width::W16)
         .write(0xBEEF, &mut |t, v| bus.write(t, v, || AT))
-        .unwrap();
+        .expect("the unaligned halfword write to RAM + 1 succeeds");
     assert_eq!(read(&mut bus, RAM, Width::W32), Ok(0x12BE_EF78));
     assert_eq!(read(&mut bus, FLASH + 1, Width::W32), Ok(0x5544_3322));
     assert_eq!(read(&mut bus, FLASH + 2, Width::W16), Ok(0x4433));
@@ -505,7 +521,10 @@ fn a_store_with_a_transfer_outside_its_target_writes_the_transfers_before_it() {
             "{addr:#x}"
         );
     }
-    assert_eq!(bus.view(RAM).unwrap(), [0, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
+    assert_eq!(
+        bus.view(RAM).expect("RAM has a view"),
+        [0, 0, 0, 0, 0, 0, 0xFF, 0xFF]
+    );
     assert_eq!(
         seen(&bus),
         [
@@ -563,7 +582,7 @@ fn a_fetch_reads_executable_memory() {
 fn the_state_is_reached_through_the_chip() {
     let mut bus = bus();
     assert_eq!(bus.state(), &board());
-    bus.view_mut(RAM).unwrap()[0] = 5;
+    bus.view_mut(RAM).expect("RAM has a view")[0] = 5;
     assert_eq!(
         split(RAM, Width::W8).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(5)
@@ -578,9 +597,9 @@ fn a_clone_is_equal_and_independent() {
     assert_eq!(clone, bus);
     split(RAM, Width::W8)
         .write(1, &mut |t, v| bus.write(t, v, || AT))
-        .unwrap();
+        .expect("the byte write to RAM succeeds");
     assert_ne!(clone, bus);
-    assert_eq!(clone.view(RAM).unwrap(), [0; 8]);
+    assert_eq!(clone.view(RAM).expect("the clone's RAM has a view"), [0; 8]);
     let mut other = board();
     other.recorder.faults_at = Some(0);
     assert_ne!(bus_of(other), self::bus());
@@ -624,10 +643,12 @@ impl Chip for LongWindow {
 #[test]
 fn a_fetch_past_a_flash_s_bytes_is_a_bus_fault() {
     let mut bus = Bus::<LongWindow>::new(Flash);
-    bus.view_mut(0x100).unwrap().copy_from_slice(&[1, 2, 3, 4]);
+    bus.view_mut(0x100)
+        .expect("the flash has a view at 0x100")
+        .copy_from_slice(&[1, 2, 3, 4]);
     assert_eq!(bus.fetch(0x102, Width::W16), Ok(0x0403));
     assert_eq!(bus.fetch(0x104, Width::W16), Err(BusFault::new()));
-    let past = Transfer::new(0x104, Width::W16).unwrap();
+    let past = Transfer::new(0x104, Width::W16).expect("an aligned halfword transfer at 0x104");
     assert_eq!(bus.read(past, || AT), Err(BusFault::new()));
     assert_eq!(bus.write(past, 0, || AT), Err(BusFault::new()));
 }

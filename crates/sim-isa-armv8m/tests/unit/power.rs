@@ -11,7 +11,7 @@ const WFE: [&[u16]; 2] = [&[0xBF20], &[0xF3AF, 0x8002]];
 const SEV: [&[u16]; 2] = [&[0xBF40], &[0xF3AF, 0x8004]];
 
 fn len(code: &[u16]) -> u32 {
-    2 * u32::try_from(code.len()).unwrap()
+    2 * u32::try_from(code.len()).expect("a code length that fits u32")
 }
 
 /// WFI suspends execution [DDI0553 rB.z §B2.1.2 p.64]: the core sleeps, and the instruction syncs at the next one.

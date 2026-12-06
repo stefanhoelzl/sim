@@ -88,7 +88,7 @@ fn core(dsp: bool) -> Armv8m {
         priority_bits: PriorityBits::Four,
         dsp,
     };
-    Armv8m::new(config, |_| Cycles1::ONE).unwrap()
+    Armv8m::new(config, |_| Cycles1::ONE).expect("a valid Armv8-M configuration")
 }
 
 /// Where a word stands: its pc, ITSTATE, and whether the core has the DSP extension.

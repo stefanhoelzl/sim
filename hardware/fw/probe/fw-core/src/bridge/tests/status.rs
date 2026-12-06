@@ -13,7 +13,7 @@ fn a_pio_status_reports_the_blocks_registers() {
     let clock = Clock::default();
     let mut rig = Rig::open(&clock);
     rig.hw.pio_ctrl[1] = 0b1010 | 0xF00;
-    let sm_n = |n| fw_protocol::Sm::try_from(n).unwrap();
+    let sm_n = |n| fw_protocol::Sm::try_from(n).expect("sm n exists");
     rig.hw.regs = std::vec![
         (ReadReg::PioFlevel(Block::Pio1), 0x1234_5678),
         (ReadReg::PioFdebug(Block::Pio1), 0x0F00_0F00),
@@ -52,11 +52,11 @@ fn a_dma_status_reports_each_channels_state_count_and_error_flags() {
     rig.hw.channels[5].busy_until = Some(u64::MAX);
     rig.hw.channels[5].remaining = 17;
     let channels = [2, 5]
-        .map(|n| Channel::try_from(n).unwrap())
+        .map(|n| Channel::try_from(n).expect("channels 2 and 5 exist"))
         .into_iter()
         .collect();
     let status = |n, state, remaining, read_error, write_error| ChannelStatus {
-        channel: Channel::try_from(n).unwrap(),
+        channel: Channel::try_from(n).expect("channel n exists"),
         state,
         remaining,
         read_error,

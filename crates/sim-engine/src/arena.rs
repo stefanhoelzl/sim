@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_place_sets_the_written_flag() {
-        let mut arena = Arena::new(MIN).unwrap();
+        let mut arena = Arena::new(MIN).expect("an arena of the least size maps");
         assert!(!arena.written());
         arena.place([0xC3].into_iter());
         assert!(arena.written());
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn a_patch_sets_the_written_flag() {
-        let mut arena = Arena::new(MIN).unwrap();
+        let mut arena = Arena::new(MIN).expect("an arena of the least size maps");
         let base = arena.base();
         arena.patch(base, base + 4);
         assert!(arena.written());
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn code_taken_back_leaves_its_place_to_the_next_code() {
-        let mut arena = Arena::new(MIN).unwrap();
+        let mut arena = Arena::new(MIN).expect("an arena of the least size maps");
         arena.place([1, 2, 3].into_iter());
         let end = arena.end();
         let at = arena.place([4; 100].into_iter());
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_diverted_jump_leads_to_its_target_and_is_written_back() {
-        let mut arena = Arena::new(MIN).unwrap();
+        let mut arena = Arena::new(MIN).expect("an arena of the least size maps");
         arena.place(0..32_u8);
         // jmp rel32 (E9) at 2 to 24 and to 0: from its end at 7.
         for (target, rel) in [(24, 17_i32), (0, -7)] {
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn the_code_ends_at_the_last_byte_placed_before_its_alignment() {
-        let mut arena = Arena::new(MIN).unwrap();
+        let mut arena = Arena::new(MIN).expect("an arena of the least size maps");
         arena.place([1, 2, 3].into_iter());
         assert_eq!(arena.code(), [1, 2, 3]);
         assert_eq!(arena.place([4, 5].into_iter()), ALIGN);

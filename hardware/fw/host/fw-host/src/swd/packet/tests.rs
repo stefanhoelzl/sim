@@ -10,7 +10,7 @@ const DRW: RegisterAddress = RegisterAddress::ApRegister(0x0C);
 
 /// The two TX words of a transfer packet.
 fn two(packet: Packet) -> [u32; 2] {
-    <[u32; 2]>::try_from(packet.words()).unwrap()
+    <[u32; 2]>::try_from(packet.words()).expect("a transfer packet has two words")
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn a_pins_packet_is_one_word_of_pc_and_directions() {
 
 /// The idle packet of exactly `cycles` idle cycles.
 fn idle(cycles: u32) -> Packet {
-    let idle = Idle::within(cycles).unwrap();
+    let idle = Idle::within(cycles).expect("the cycles fit one idle packet");
     assert_eq!(idle.cycles(), cycles);
     Packet::Idle(idle)
 }

@@ -203,7 +203,7 @@ fn basepri_keeps_the_implemented_priority_bits() {
     let text = program(&[&msr(BASEPRI, 0), &mrs(1, BASEPRI), &mrs(2, BASEPRI_MAX)]);
     for (bits, written, kept) in [(4, 0x1234_56FF, 0xF0), (3, 0xFF, 0xE0), (8, 0x1F, 0x1F)] {
         let mut core = core(&text);
-        let priority_bits = PriorityBits::new(bits).unwrap();
+        let priority_bits = PriorityBits::new(bits).expect("a valid count of priority bits");
         core.isa = Armv8m::new(
             Armv8mConfig {
                 priority_bits,
@@ -211,7 +211,7 @@ fn basepri_keeps_the_implemented_priority_bits() {
             },
             cost,
         )
-        .unwrap();
+        .expect("a valid Armv8-M configuration");
         core.state.r[0] = written;
         halt(&mut core);
         let values = [core.state.basepri, core.state.r[1], core.state.r[2]];
@@ -334,7 +334,7 @@ fn a_write_that_can_unmask_an_interrupt_ends_in_a_sync() {
     for write in writes {
         let mut core = core(&program(&[write, &[0xBF00]]));
         assert_eq!(run(&mut core, 100_000), RunEnd::Sync, "{write:x?}");
-        let len = 2 * u32::try_from(write.len()).unwrap();
+        let len = 2 * u32::try_from(write.len()).expect("a write length that fits u32");
         assert_eq!(core.state.pc, CODE + len, "{write:x?}");
         assert!(state_is(&core, ExecutionState::Running));
         assert_eq!(now(&core), cycles(CostClass::System));
@@ -354,7 +354,7 @@ fn a_write_that_cannot_unmask_runs_on() {
         let mut core = core(&program(&[write]));
         core.state.r[0] = 0x40;
         core.state.r[1] = 0;
-        let len = 2 * u32::try_from(write.len()).unwrap();
+        let len = 2 * u32::try_from(write.len()).expect("a write length that fits u32");
         let end = run(&mut core, 100_000);
         assert_eq!(end, RunEnd::Breakpoint { pc: CODE + len }, "{write:x?}");
         assert_eq!(core.state.pc, CODE + len, "{write:x?}");

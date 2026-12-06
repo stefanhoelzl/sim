@@ -4,7 +4,7 @@
 //! encodings were checked with the pinned `arm-none-eabi-as` (`./x env`).
 
 #![expect(
-    clippy::unwrap_used,
+    clippy::expect_used,
     reason = "test helpers: a fixture that fails to build fails its test"
 )]
 
@@ -50,7 +50,7 @@ fn at(n: u64) -> Instant {
 /// 160 MHz, the vector table at `vtor`.
 fn config(vtor: u32, halting_debug: bool) -> CortexMConfig {
     CortexMConfig {
-        clock: Freq::from_hz(160_000_000).unwrap(),
+        clock: Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
         vtor,
         halting_debug,
     }
@@ -90,7 +90,9 @@ impl Flash {
             ram: Ram,
         };
         let mut bus = Bus::new(chip);
-        bus.view_mut(FLASH).unwrap().copy_from_slice(&self.0);
+        bus.view_mut(FLASH)
+            .expect("the flash has a view")
+            .copy_from_slice(&self.0);
         bus
     }
 }
@@ -129,7 +131,7 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     for target in CHIP {
         assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
-    let lengths = [FLASH, RAM].map(|base| soc.view(base).unwrap().len());
+    let lengths = [FLASH, RAM].map(|base| soc.view(base).expect("each memory has a view").len());
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
@@ -165,7 +167,12 @@ fn word(core: &CortexM<sim_model_bench::cpu_only::CpuOnly>, addr: u32) -> Option
 
 /// A core whose flash holds `flash`, after a reset.
 fn core_on(flash: Flash, config: CortexMConfig) -> CortexM<Chip> {
-    CortexM::new(config, flash.space(), Translator::new().unwrap()).unwrap()
+    CortexM::new(
+        config,
+        flash.space(),
+        Translator::new().expect("the translator builds"),
+    )
+    .expect("the core builds")
 }
 
 /// A core with `code` at `ENTRY`, the vector table at `FLASH`, halting debug as given.

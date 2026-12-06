@@ -81,8 +81,10 @@ impl Case {
     /// the answer.
     fn endpoint(&self, kind: Kind, side: u64) -> Endpoint {
         let h = hash(&[0x5743, u64::from(self.offset), u64::from(self.count), side]);
-        let block = [Block::Pio0, Block::Pio1, Block::Pio2][usize::try_from(h % 3).unwrap()];
-        let sm = Sm::try_from(u8::try_from(h / 3 % 4).unwrap()).unwrap();
+        let block = [Block::Pio0, Block::Pio1, Block::Pio2]
+            [usize::try_from(h % 3).expect("a block index below 3")];
+        let sm = Sm::try_from(u8::try_from(h / 3 % 4).expect("a state machine below 4"))
+            .expect("a state machine below 4");
         match kind {
             Kind::Arena(step) => Endpoint::Arena {
                 offset: self.offset,
@@ -92,7 +94,7 @@ impl Case {
             Kind::Rx => Endpoint::RxFifo { block, sm },
             Kind::InstrMem => Endpoint::InstrMem {
                 block,
-                slot: Slot::try_from(self.slot).unwrap(),
+                slot: Slot::try_from(self.slot).expect("the case's slot is a valid slot"),
             },
             Kind::SmInstr => Endpoint::SmInstr { block, sm },
             Kind::PioReg => Endpoint::PioReg {
@@ -139,7 +141,7 @@ impl Case {
             ch: Channel::MIN,
             from: self.endpoint(self.from, 0),
             to: self.endpoint(self.to, 1),
-            count: Count::try_from(self.count).unwrap(),
+            count: Count::try_from(self.count).expect("the case's count is a valid count"),
             size: self.size,
             pace: Pace::None,
             chain_to: None,

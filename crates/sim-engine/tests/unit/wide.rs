@@ -36,7 +36,12 @@ fn value(index: usize, offset: u32, width: Width) -> u32 {
 fn core(load: u32, store: u32) -> Core<Armv8m, Bus<WideCode>> {
     let mut wide = WideCode::bus();
     let code = PROGRAM.iter().flat_map(|h| h.to_le_bytes());
-    for (at, byte) in wide.view_mut(0).unwrap().iter_mut().zip(code) {
+    for (at, byte) in wide
+        .view_mut(0)
+        .expect("target 0 has a view")
+        .iter_mut()
+        .zip(code)
+    {
         *at = byte;
     }
     let mut state = Armv8mState {
@@ -55,20 +60,26 @@ fn core(load: u32, store: u32) -> Core<Armv8m, Bus<WideCode>> {
 
 /// The bytes of target `index` of `core`'s chip.
 fn bytes(core: &Core<Armv8m, Bus<WideCode>>, index: usize) -> &[u8] {
-    core.bus().view(WINDOWS[index].0).unwrap()
+    core.bus()
+        .view(WINDOWS[index].0)
+        .expect("each window has a view")
 }
 
 /// The word at `offset` of target `index`'s RAM.
 fn word(core: &Core<Armv8m, Bus<WideCode>>, index: usize, offset: usize) -> u32 {
     let bytes = bytes(core, index);
-    u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+    u32::from_le_bytes(
+        bytes[offset..offset + 4]
+            .try_into()
+            .expect("four bytes at the offset"),
+    )
 }
 
 /// Each target, from guest code: the `LDR` reads its word at its offset, the `STR` writes it 0x20 bytes on, each one
 /// transfer.
 #[test]
 fn a_load_and_a_store_of_one_transfer_reach_each_target() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
         let mut core = core(base + 0x20, base + 0x40);
         let end = run(&mut translator, &mut core, 1000);
@@ -85,7 +96,7 @@ fn a_load_and_a_store_of_one_transfer_reach_each_target() {
 /// stored.
 #[test]
 fn an_unaligned_load_and_store_take_their_transfers_in_each_target() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
         let mut core = core(base + 0x21, base + 0x43);
         let end = run(&mut translator, &mut core, 1000);
@@ -99,7 +110,7 @@ fn an_unaligned_load_and_store_take_their_transfers_in_each_target() {
 /// A load and a store no window holds fault on the bus at their address; nothing is written.
 #[test]
 fn a_load_and_a_store_past_the_windows_fault_on_the_bus() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut load = core(0x1000_0000, 0x40);
     let read = Fault {
         kind: FaultKind::Bus,
@@ -128,7 +139,7 @@ fn a_load_and_a_store_past_the_windows_fault_on_the_bus() {
 fn a_split_access_past_a_window_faults_after_its_first_transfer() {
     let (base, size) = WINDOWS[9];
     let last = base + size - 2;
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut load = core(last, 0x40);
     let read = Fault {
         kind: FaultKind::Bus,
@@ -156,7 +167,7 @@ fn a_split_access_past_a_window_faults_after_its_first_transfer() {
 /// The core of [`core`] whose `LDR` loads `code` from target 0 at 0x20.
 fn changing(store: u32, code: u32) -> Core<Armv8m, Bus<WideCode>> {
     let mut changing = core(0x20, store);
-    let ram = changing.bus_mut().view_mut(0).unwrap();
+    let ram = changing.bus_mut().view_mut(0).expect("target 0 has a view");
     ram[0x20..0x24].copy_from_slice(&code.to_le_bytes());
     changing
 }
@@ -165,7 +176,7 @@ fn changing(store: u32, code: u32) -> Core<Armv8m, Bus<WideCode>> {
 /// `BKPT` in its place: the run goes on with the new code at the next instruction, after a flush.
 #[test]
 fn a_store_of_one_transfer_over_the_code_changes_it_at_the_next_instruction() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = changing(4, 0xBE00_2301);
     let end = run(&mut translator, &mut core, 1000);
     assert_eq!((end, core.state.r[3]), (RunEnd::Breakpoint { pc: 6 }, 1));
@@ -176,7 +187,7 @@ fn a_store_of_one_transfer_over_the_code_changes_it_at_the_next_instruction() {
 /// `MOVS r3, #0` (T1, §C2.4.119) and `BKPT`: the run goes on with them at the next instruction, after a flush.
 #[test]
 fn a_split_store_over_the_code_changes_it_at_the_next_instruction() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = changing(5, 0x00BE_0023);
     core.state.r[3] = 5;
     let end = run(&mut translator, &mut core, 1000);
@@ -223,7 +234,7 @@ fn each_target_s_shape_is_its_model_s() {
 /// A translator shows its engine, whatever its chip type.
 #[test]
 fn a_translator_s_debug_shows_its_engine() {
-    let translator = Translator::<Armv8m, Narrow>::new().unwrap();
+    let translator = Translator::<Armv8m, Narrow>::new().expect("the translator builds");
     let shown = format!("{translator:?}");
     assert!(
         shown.starts_with("Translator { engine: Engine {"),
@@ -260,13 +271,19 @@ fn counting<C: Chip>(bus: Bus<C>, pc: u32, counter: u32) -> Core<Armv8m, Bus<C>>
 fn two_chips_of_other_layouts_run_in_turns_on_translators_of_their_own() {
     let code: Vec<u8> = COUNT.iter().flat_map(|h| h.to_le_bytes()).collect();
     let mut chip = WideCode::bus();
-    chip.view_mut(0).unwrap()[..8].copy_from_slice(&code);
+    chip.view_mut(0).expect("target 0 has a view")[..8].copy_from_slice(&code);
     let counter = WINDOWS[3].0 + 0x80;
     let mut big = counting(chip, 0, counter);
     let mut narrow = Bus::<Narrow>::new(Ram);
-    narrow.view_mut(0x2000_0000).unwrap()[..8].copy_from_slice(&code);
+    narrow
+        .view_mut(0x2000_0000)
+        .expect("the narrow chip's RAM has a view")[..8]
+        .copy_from_slice(&code);
     let mut small = counting(narrow, 0x2000_0000, 0x2000_0080);
-    let (mut on_big, mut on_small) = (Translator::new().unwrap(), Translator::new().unwrap());
+    let (mut on_big, mut on_small) = (
+        Translator::new().expect("the translator builds"),
+        Translator::new().expect("the translator builds"),
+    );
     for turn in 1..=10 {
         assert_eq!(run(&mut on_big, &mut big, 128 * turn), RunEnd::BudgetSpent);
         assert_eq!(
@@ -279,8 +296,15 @@ fn two_chips_of_other_layouts_run_in_turns_on_translators_of_their_own() {
         (word(&big, 3, 0x80), big.state.r[1]),
         (start + 10, start + 10)
     );
-    let ram = small.bus().view(0x2000_0000).unwrap();
-    let count = u32::from_le_bytes(ram[0x80..0x84].try_into().unwrap());
+    let ram = small
+        .bus()
+        .view(0x2000_0000)
+        .expect("the narrow chip's RAM has a view");
+    let count = u32::from_le_bytes(
+        ram[0x80..0x84]
+            .try_into()
+            .expect("the counter's four bytes"),
+    );
     assert_eq!((count, small.state.r[1]), (10, 10));
 }
 
@@ -292,9 +316,11 @@ const PROBE: u32 = 0xF0;
 
 /// A core on `wide` with the probe's BKPT, and the BKPT at each offset of `marks` in target `index`.
 fn marking(mut wide: Bus<WideCode>, index: usize, marks: &[u32]) -> Core<Armv8m, Bus<WideCode>> {
-    wide.view_mut(0).unwrap()[PROBE as usize..][..2].copy_from_slice(&BKPT);
+    wide.view_mut(0).expect("target 0 has a view")[PROBE as usize..][..2].copy_from_slice(&BKPT);
     for &offset in marks {
-        let bytes = wide.view_mut(WINDOWS[index].0).unwrap();
+        let bytes = wide
+            .view_mut(WINDOWS[index].0)
+            .expect("each window has a view");
         bytes[offset as usize..][..2].copy_from_slice(&BKPT);
     }
     let state = Armv8mState {
@@ -342,7 +368,7 @@ fn a_write_that_changes_a_marked_halfword_changes_the_code_in_each_target() {
     for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
         let addr = base + 0x10;
         let halfword = 0xBE00;
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = marking(WideCode::bus(), index, &[0x10]);
         for (write, changed) in [
             ((addr, Width::W16, halfword), true),

@@ -220,7 +220,7 @@ pub struct Image<'p> {
 /// # }
 ///
 /// let image = Image { elf: Path::new("fw-target-test"), counter: 0x2000_0000, reset: 0x0800_0400 };
-/// let failure = swd::run(&mut Gone, &image, &mut Vec::new()).unwrap_err();
+/// let failure = swd::run(&mut Gone, &image, &mut Vec::new()).expect_err("a module that left the USB fails step 3");
 /// assert_eq!(failure.to_string(), "step 3, the DPIDR: attaching at 1000 kHz failed: the module left the USB");
 /// ```
 pub fn run<D: Debugger>(

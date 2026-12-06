@@ -4,6 +4,7 @@
 
 #![expect(
     clippy::unwrap_used,
+    clippy::expect_used,
     reason = "the generator's helpers: each raw value is first reduced into its type's range, so its conversion can't fail"
 )]
 

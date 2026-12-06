@@ -23,6 +23,12 @@ fn new_lines(name: &str) -> BTreeMap<String, (String, String)> {
         .collect()
 }
 
+/// The pc of an input's registers field: its sixteenth register, in hex.
+fn pc_of(regs: &str) -> u32 {
+    let pc = regs.split(' ').nth(15).expect("the input has 16 registers");
+    u32::from_str_radix(pc, 16).expect("the pc is hex")
+}
+
 /// What differs between the old vector `line` and its new input and expected line, if anything; the bytes checked.
 fn differs(line: &str, new: &BTreeMap<String, (String, String)>) -> (Option<String>, usize) {
     let old = fields(line);
@@ -66,13 +72,14 @@ fn differs(line: &str, new: &BTreeMap<String, (String, String)>) -> (Option<Stri
             0,
         );
     }
-    let pattern = i[4].parse::<Pattern>().unwrap();
-    let pc = u32::from_str_radix(i[2].split(' ').nth(15).unwrap(), 16).unwrap();
-    let insn = pc..pc + u32::try_from(instruction(i[1]).len()).unwrap();
+    let pattern = i[4].parse::<Pattern>().expect("the input has a memory pattern");
+    let pc = pc_of(i[2]);
+    let insn =
+        pc..pc + u32::try_from(instruction(i[1]).len()).expect("the instruction size fits a u32");
     let mut checked = 0;
     for block in old[4].split(' ').filter(|b| !b.is_empty()) {
-        let (addr, data) = block.split_once(':').unwrap();
-        let addr = u32::from_str_radix(addr, 16).unwrap();
+        let (addr, data) = block.split_once(':').expect("a write block is addr:data");
+        let addr = u32::from_str_radix(addr, 16).expect("a write address is hex");
         for (at, byte) in (addr..).zip(hex(data)) {
             if insn.contains(&at) {
                 continue;
@@ -89,10 +96,15 @@ fn differs(line: &str, new: &BTreeMap<String, (String, String)>) -> (Option<Stri
 #[test]
 #[ignore = "the one-time check against feature 2's vectors, by hand: SIM_OLD is feature 2's tests/vectors/thumb"]
 fn feature_2s_vectors_are_unchanged_but_the_again_rows() {
-    let old = PathBuf::from(std::env::var("SIM_OLD").unwrap());
+    let old = PathBuf::from(std::env::var("SIM_OLD").expect("SIM_OLD names the old vectors"));
     let mut names: Vec<String> = std::fs::read_dir(&old)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .expect("the old vector directory reads")
+        .map(|e| {
+            e.expect("each directory entry reads")
+                .file_name()
+                .into_string()
+                .expect("a file name is UTF-8")
+        })
         .filter(|n| {
             std::path::Path::new(n)
                 .extension()
@@ -104,17 +116,23 @@ fn feature_2s_vectors_are_unchanged_but_the_again_rows() {
     let mut changed = Vec::new();
     for name in &names {
         let new = new_lines(name);
-        let text = std::fs::read_to_string(old.join(name)).unwrap();
+        let text = std::fs::read_to_string(old.join(name)).expect("the old vector file reads");
         for line in text.lines().skip(1) {
             vectors += 1;
-            let row = line.split('|').next().unwrap().split_once(' ').unwrap().1;
+            let row = line
+                .split('|')
+                .next()
+                .expect("a line has an id")
+                .split_once(' ')
+                .expect("an id is an encoding and a row")
+                .1;
             if row.starts_with("again") {
                 again += 1;
                 continue;
             }
             let (differs, checked) = differs(line, &new);
             bytes += checked;
-            let id = line.split('|').next().unwrap();
+            let id = line.split('|').next().expect("a line has an id");
             let others_now = new
                 .get(id)
                 .map(|(_, e)| fields(e).get(4..).map(<[&str]>::to_vec));

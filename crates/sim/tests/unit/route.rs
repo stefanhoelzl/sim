@@ -284,8 +284,12 @@ fn check<C: Chip<State = Seen>>(_: C, width: Width) {
             addr,
             access,
         };
-        let route = expected(&windows, addr, width.bytes())
-            .map(|(index, offset)| (u32::try_from(index).unwrap(), offset));
+        let route = expected(&windows, addr, width.bytes()).map(|(index, offset)| {
+            (
+                u32::try_from(index).expect("a window index fits a u32"),
+                offset,
+            )
+        });
         let read = route.map(|(index, _)| index & mask);
         let written = route.map(|_| ());
         assert_eq!(

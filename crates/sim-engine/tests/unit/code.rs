@@ -54,7 +54,9 @@ fn chip(code: &[u16], at: u32) -> Bus<RamChip> {
         bytes[offset..offset + 2].copy_from_slice(&halfword.to_le_bytes());
     }
     let mut bus = Bus::new(Ram);
-    bus.view_mut(RAM).unwrap().copy_from_slice(&bytes);
+    bus.view_mut(RAM)
+        .expect("the RAM has a view")
+        .copy_from_slice(&bytes);
     bus
 }
 
@@ -106,16 +108,28 @@ fn run_to_bkpt(
 /// BKPT with the same state, cycles, and memory. The run of cap 48 in one run.
 fn check(start: &Core<Armv8m, Bus<RamChip>>) -> Core<Armv8m, Bus<RamChip>> {
     let mut one = start.clone();
-    let end = run_to_bkpt(&mut Translator::new().unwrap(), &mut one, [10_000]);
+    let end = run_to_bkpt(
+        &mut Translator::new().expect("the translator builds"),
+        &mut one,
+        [10_000],
+    );
     assert!(matches!(end, RunEnd::Breakpoint { .. }), "{end:?}");
     let cycles = one.budget.now().get();
     for cap in [48, 1] {
         let mut whole = start.clone();
         whole.isa = isa(cap);
         let mut split = whole.clone();
-        let end = run_to_bkpt(&mut Translator::new().unwrap(), &mut whole, [10_000]);
+        let end = run_to_bkpt(
+            &mut Translator::new().expect("the translator builds"),
+            &mut whole,
+            [10_000],
+        );
         assert_eq!(end, RunEnd::Breakpoint { pc: one.state.pc }, "cap {cap}");
-        let split_end = run_to_bkpt(&mut Translator::new().unwrap(), &mut split, 1..=cycles);
+        let split_end = run_to_bkpt(
+            &mut Translator::new().expect("the translator builds"),
+            &mut split,
+            1..=cycles,
+        );
         assert_eq!(split_end, end, "cap {cap}, split");
         for (run, name) in [(&whole, "one run"), (&split, "split")] {
             assert_eq!(run.state, one.state, "cap {cap}, {name}");
@@ -196,7 +210,7 @@ fn an_stm_whose_first_store_changes_code_writes_all_its_registers_first() {
 /// pass that writes the bytes there too: the core keeps no rule of the same bytes (study codetrack).
 #[test]
 fn each_write_into_translated_code_flushes_once_whatever_its_bytes() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&NEXT, &next_regs(2), 48);
     // The first pass: STRH 4, MOVS, ADDS, EORS, ADDS, CMP 1 each, BNE 20 and its refill 100.
     assert_eq!(
@@ -229,7 +243,7 @@ fn ran(
 /// core's blocks, with no full arena; so does a clone's, while a core run on takes none.
 #[test]
 fn a_core_of_other_code_or_a_clone_flushes_the_cache_once() {
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(1 << 20).expect("a translator with a 1 MiB arena builds");
     let mut first = core(&FIRST, &[], 48);
     assert_eq!(ran(&mut translator, &mut first, 3), (1, 2, 0));
     assert_eq!(ran(&mut translator, &mut first, 500), (1, 2, 0));
@@ -237,7 +251,11 @@ fn a_core_of_other_code_or_a_clone_flushes_the_cache_once() {
     assert_eq!(ran(&mut translator, &mut second, 3), (3, 4, 1));
     let (mut clone, mut alone) = (second.clone(), second.clone());
     assert_eq!(ran(&mut translator, &mut clone, 500), (3, 4, 2));
-    ran(&mut Translator::new().unwrap(), &mut alone, 500);
+    ran(
+        &mut Translator::new().expect("the translator builds"),
+        &mut alone,
+        500,
+    );
     assert_eq!(clone.state, alone.state);
 }
 
@@ -246,7 +264,7 @@ fn a_core_of_other_code_or_a_clone_flushes_the_cache_once() {
 /// ends with the fault, and the next run flushes once and clears the changed byte.
 #[test]
 fn a_store_that_changes_code_then_faults_flushes_once() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core_at(
         &[0x6001, 0x2001],
         SIZE - 4,
@@ -265,7 +283,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     );
     assert_eq!(stats(&translator).flushes, 0);
     // The byte written, r1's 0: `MOVS r0, #1` became 0x0001.
-    let ram = core.bus().view(RAM).unwrap();
+    let ram = core.bus().view(RAM).expect("the RAM has a view");
     assert_eq!(ram[(SIZE - 2) as usize..], [0x01, 0x00]);
     // A loop at the start, outside the translated range: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
     // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once and clears the changed
@@ -274,7 +292,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     let at = Instant::from_ps(0);
     Transfers::split(RAM, Width::W32)
         .write(0xE7FD_6011, &mut |t, v| core.bus_mut().write(t, v, || at))
-        .unwrap();
+        .expect("the RAM takes the loop's word");
     core.state.pc = RAM;
     core.state.r[2] = RAM + 0x80;
     assert_eq!(
@@ -298,7 +316,7 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
     // NEXT with CMP r4, #200 (0x2CC8).
     let mut program = NEXT;
     program[5] = 0x2CC8;
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&program, &next_regs(2), 48);
     assert_eq!(
         run_to_bkpt(&mut translator, &mut core, [2_000]),
@@ -479,8 +497,12 @@ mod tracking {
             ram: Ram,
             data: Registers,
         });
-        bus.view_mut(FLASH).unwrap().copy_from_slice(&bkpts(12));
-        bus.view_mut(RAM).unwrap().copy_from_slice(&bkpts(8));
+        bus.view_mut(FLASH)
+            .expect("the flash has a view")
+            .copy_from_slice(&bkpts(12));
+        bus.view_mut(RAM)
+            .expect("the RAM has a view")
+            .copy_from_slice(&bkpts(8));
         core_on(bus)
     }
 
@@ -506,7 +528,7 @@ mod tracking {
     ) -> bool {
         Transfers::split(addr, width)
             .write(value, |t, v| write(core, t, v))
-            .unwrap();
+            .expect("the bus accepts the write");
         let flushes = stats(translator).flushes;
         translate(translator, core, probe);
         stats(translator).flushes != flushes
@@ -525,7 +547,7 @@ mod tracking {
     /// target).
     #[test]
     fn a_fetch_widens_its_target_s_range_and_the_bus_s_fetch_none() {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
         assert_eq!(core.bus().fetch(RAM + 4, Width::W32), Ok(0xBE00_BE00));
         assert_eq!(core.bus().fetch(FLASH + 1, Width::W8), Ok(0xBE));
@@ -546,7 +568,7 @@ mod tracking {
     /// range; the bus's fetch there is a bus fault, and a read of the registers answers 0.
     #[test]
     fn a_fetch_that_reads_nothing_is_a_bus_fault_and_widens_no_range() {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
         for addr in [DATA, 0x80] {
             core.state.pc = addr;
@@ -569,7 +591,7 @@ mod tracking {
         }
         assert!(!marked(&core, DATA) && !marked(&core, 0x80));
         assert_eq!(in_range(&core, RAM), [] as [u32; 0]);
-        let word = Transfer::new(DATA, Width::W32).unwrap();
+        let word = Transfer::new(DATA, Width::W32).expect("an aligned word transfer");
         let read = core.bus_mut().read(word, || Instant::from_ps(0));
         assert_eq!(read, Ok((0, None)));
     }
@@ -584,7 +606,7 @@ mod tracking {
             ((RAM + 1, Width::W8, 0), true),
             ((RAM, Width::W16, 0), true),
         ] {
-            let mut translator = Translator::new().unwrap();
+            let mut translator = Translator::new().expect("the translator builds");
             let mut core = core();
             translate(&mut translator, &mut core, RAM + 2);
             assert_eq!(
@@ -600,7 +622,7 @@ mod tracking {
     #[test]
     fn a_write_of_the_same_bytes_inside_the_range_wipes() {
         for write in [(RAM, Width::W32, 0xBE00_BE00), (RAM + 3, Width::W8, 0xBE)] {
-            let mut translator = Translator::new().unwrap();
+            let mut translator = Translator::new().expect("the translator builds");
             let mut core = core();
             translate(&mut translator, &mut core, RAM);
             translate(&mut translator, &mut core, RAM + 2);
@@ -624,7 +646,7 @@ mod tracking {
             (RAM + 2, RAM + 1, Width::W32),
             (RAM + 4, RAM + 1, Width::W32),
         ] {
-            let mut translator = Translator::new().unwrap();
+            let mut translator = Translator::new().expect("the translator builds");
             let mut core = core();
             translate(&mut translator, &mut core, fetched);
             let label = format!("{fetched:#x} {addr:#x} {width:?}");
@@ -638,7 +660,7 @@ mod tracking {
     /// The flash ignores a write: over translated code, it keeps its bytes, the code, and the range.
     #[test]
     fn a_write_to_the_flash_over_translated_code_keeps_the_key() {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
         translate(&mut translator, &mut core, FLASH);
         translate(&mut translator, &mut core, FLASH + 2);
@@ -659,7 +681,7 @@ mod tracking {
     /// the transfers after the change are written.
     #[test]
     fn a_change_empties_every_range() {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
         for pc in [FLASH, RAM, RAM + 4] {
             translate(&mut translator, &mut core, pc);
@@ -696,7 +718,7 @@ mod tracking {
     /// once; `bus_mut` empties every range and takes a fresh key, which the next run flushes once.
     #[test]
     fn a_clone_and_bus_mut_flush_a_shared_translator_once() {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
         translate(&mut translator, &mut core, RAM);
         let mut clone = core.clone();
@@ -711,7 +733,7 @@ mod tracking {
         assert_eq!(stats(&translator).flushes, 2);
         // The translator holds the original's key: a change through `bus_mut` is seen by no write, and its next run
         // flushes once.
-        core.bus_mut().view_mut(RAM).unwrap()[..2].fill(0);
+        core.bus_mut().view_mut(RAM).expect("the RAM has a view")[..2].fill(0);
         assert_eq!(in_range(&core, RAM), [] as [u32; 0]);
         translate(&mut translator, &mut core, PROBE);
         translate(&mut translator, &mut core, PROBE);
@@ -778,12 +800,14 @@ mod tracking {
     /// A write over translated code that its target refuses is the write's bus fault, and changes no code.
     #[test]
     fn a_refused_write_over_translated_code_is_a_bus_fault_and_keeps_the_key() {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut bus = Bus::<Rom>::new(Refusing);
-        bus.view_mut(0).unwrap().copy_from_slice(&bkpts(8));
+        bus.view_mut(0)
+            .expect("the ROM has a view")
+            .copy_from_slice(&bkpts(8));
         let mut core = core_on(bus);
         translate(&mut translator, &mut core, 0);
-        let halfword = Transfer::new(0, Width::W16).unwrap();
+        let halfword = Transfer::new(0, Width::W16).expect("an aligned halfword transfer");
         assert_eq!(write(&mut core, halfword, 0), Err(BusFault::new()));
         translate(&mut translator, &mut core, 4);
         assert_eq!((stats(&translator).flushes, marked(&core, 0)), (0, true));
@@ -848,7 +872,7 @@ mod tracking {
     /// Each case of [`BESIDE`] on a core of `bus`, whose window starts at `base`; its probe a BKPT at `probe`.
     fn word_beside<C: Chip>(bus: impl Fn() -> Bus<C>, base: u32, probe: u32) {
         for (fetched, offset, value, changed) in BESIDE {
-            let mut translator = Translator::new().unwrap();
+            let mut translator = Translator::new().expect("the translator builds");
             let mut core = core_on(bus());
             translate(&mut translator, &mut core, base + fetched);
             let write = (base + offset, Width::W32, value);
@@ -877,7 +901,7 @@ mod tracking {
     /// `bus` with every byte of each of its targets' a BKPT's.
     fn bkpts_on<C: Chip>(mut bus: Bus<C>) -> Bus<C> {
         for target in C::TARGETS {
-            let bytes = bus.view_mut(target.base).unwrap();
+            let bytes = bus.view_mut(target.base).expect("each target has a view");
             bytes.copy_from_slice(&bkpts(bytes.len()));
         }
         bus

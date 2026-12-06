@@ -18,9 +18,9 @@ struct Map {
 
 /// The maps of this process.
 fn maps() -> Vec<Map> {
-    let hex = |s: &str| usize::from_str_radix(s, 16).unwrap();
+    let hex = |s: &str| usize::from_str_radix(s, 16).expect("an address of the maps is hex");
     std::fs::read_to_string("/proc/self/maps")
-        .unwrap()
+        .expect("/proc/self/maps reads")
         .lines()
         .map(|line| {
             // `start-end protection offset device inode path`
@@ -28,7 +28,7 @@ fn maps() -> Vec<Map> {
             let mut next = || words.next().unwrap_or_default().to_owned();
             let (range, protection, _offset) = (next(), next(), next());
             let file = (next(), next());
-            let (start, end) = range.split_once('-').unwrap();
+            let (start, end) = range.split_once('-').expect("a map's range is start-end");
             Map {
                 start: hex(start),
                 end: hex(end),
@@ -42,7 +42,7 @@ fn maps() -> Vec<Map> {
 
 #[test]
 fn the_arena_s_memfd_has_one_map_that_runs_and_one_that_writes() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
     let start = code_range(&translator).start;
@@ -50,7 +50,7 @@ fn the_arena_s_memfd_has_one_map_that_runs_and_one_that_writes() {
     let runs = maps
         .iter()
         .find(|m| (m.start..m.end).contains(&start))
-        .unwrap();
+        .expect("a map holds the arena's code");
     assert_eq!(runs.path, "/memfd:sim-arena");
     assert_eq!((runs.start, runs.protection.as_str()), (start, "r-xs"));
     // By device and inode: the name is that of every arena of the process.
@@ -67,14 +67,21 @@ fn the_arena_s_memfd_has_one_map_that_runs_and_one_that_writes() {
 /// and writable, up to the context, 2 MiB above the guard's first byte, which the same map holds.
 #[test]
 fn the_code_stack_is_a_guard_below_2_mib_less_it_and_the_context_above() {
-    let translator = Translator::<sim_isa_armv8m::Armv8m, crate::Memories>::new().unwrap();
+    let translator = Translator::<sim_isa_armv8m::Armv8m, crate::Memories>::new()
+        .expect("the translator builds");
     let stack = code_stack(&translator);
     assert_eq!(stack.end - stack.start, 2 << 20);
     let maps = maps();
-    let guard = maps.iter().find(|m| m.start == stack.start).unwrap();
+    let guard = maps
+        .iter()
+        .find(|m| m.start == stack.start)
+        .expect("a map starts at the code stack");
     let of = |m: &Map| (m.protection.clone(), m.end - m.start, m.path.clone());
     assert_eq!(of(guard), ("---p".to_owned(), 64 << 10, String::new()));
-    let rest = maps.iter().find(|m| m.start == guard.end).unwrap();
+    let rest = maps
+        .iter()
+        .find(|m| m.start == guard.end)
+        .expect("a map starts above the guard");
     assert_eq!((rest.protection.as_str(), rest.path.as_str()), ("rw-p", ""));
     assert!(rest.end > stack.end, "{:x} {:x}", rest.end, stack.end);
 }
@@ -83,7 +90,8 @@ fn the_code_stack_is_a_guard_below_2_mib_less_it_and_the_context_above() {
 fn a_flushed_block_s_address_runs_the_different_code_placed_there() {
     // MOVS r0, #1; MOVS r1, #2 and MOVS r0, #3; MOVS r1, #4 (T1, §C2.4.119), a cycle each, each with B ., in which the
     // deadline falls.
-    let mut translator = with_arena(256 << 10).unwrap();
+    let mut translator =
+        with_arena(256 << 10).expect("a translator with the smallest arena builds");
     let first = [0x2001, 0x2102, B_SELF];
     let mut core_one = core(&first, &[]);
     assert_eq!(run(&mut translator, &mut core_one, 3), RunEnd::BudgetSpent);

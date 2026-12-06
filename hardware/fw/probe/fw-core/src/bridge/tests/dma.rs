@@ -26,7 +26,7 @@ const SIZES: [(Size, u32); 3] = [
 ];
 
 fn ch(n: u8) -> Channel {
-    Channel::try_from(n).unwrap()
+    Channel::try_from(n).expect("channel n exists")
 }
 
 fn set(ns: &[u8]) -> Channels {
@@ -34,7 +34,7 @@ fn set(ns: &[u8]) -> Channels {
 }
 
 fn sm(n: u8) -> Sm {
-    Sm::try_from(n).unwrap()
+    Sm::try_from(n).expect("sm n exists")
 }
 
 fn arena(offset: u32) -> Endpoint {
@@ -58,7 +58,7 @@ fn stream(n: u8, from: Endpoint, to: Endpoint, count: u32, size: Size) -> Op<'st
         ch: ch(n),
         from,
         to,
-        count: Count::try_from(count).unwrap(),
+        count: Count::try_from(count).expect("the count is in range"),
         size,
         pace: Pace::None,
         chain_to: None,
@@ -103,7 +103,7 @@ fn configured(rig: &mut Rig<'_>) -> ChannelConfig {
             Event::DmaConfigure(_, config) => Some(config),
             _ => None,
         })
-        .unwrap()
+        .expect("the stream configured a channel")
 }
 
 /// `Stream`'s answer to `op` and, when it's done, the programming it wrote.
@@ -119,7 +119,7 @@ fn config(read: Address, write: Address, count: u32, ctrl: u32) -> ChannelConfig
     ChannelConfig {
         read,
         write,
-        count: Count::try_from(count).unwrap(),
+        count: Count::try_from(count).expect("the count is in range"),
         ctrl,
     }
 }
@@ -170,7 +170,7 @@ fn arena_to_instr_mem_moves_words_with_both_addresses_incrementing() {
     let mut rig = Rig::open(&clock);
     let to = Endpoint::InstrMem {
         block: Block::Pio2,
-        slot: Slot::try_from(5).unwrap(),
+        slot: Slot::try_from(5).expect("slot 5 exists"),
     };
     let ctrl = UNPACED | WORD | INCR_READ | INCR_WRITE | 1 << 13;
     let expected = config(Address::Arena(0), Address::Bus(0x5040_005C), 3, ctrl);
@@ -392,7 +392,7 @@ fn a_program_reaches_the_last_instruction_slot_and_not_one_past_it() {
     let mut rig = Rig::open(&clock);
     let to = Endpoint::InstrMem {
         block: Block::Pio0,
-        slot: Slot::try_from(30).unwrap(),
+        slot: Slot::try_from(30).expect("slot 30 exists"),
     };
     assert_eq!(
         rig.one(stream(0, arena(0), to, 2, Size::Word)),
@@ -790,7 +790,7 @@ fn stop_all_leaves_no_channel_configured() {
 fn a_pace_timer_needs_y_at_least_1_and_x_at_most_y() {
     let clock = Clock::default();
     let mut rig = Rig::open(&clock);
-    let timer = Timer::try_from(2).unwrap();
+    let timer = Timer::try_from(2).expect("timer 2 exists");
     let pace = |x, y| Op::PaceTimer { timer, x, y };
     assert_eq!(rig.one(pace(0, 0)), OpResult::InvalidTimer);
     assert_eq!(rig.one(pace(7, 7)), OpResult::Done);

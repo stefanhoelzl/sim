@@ -134,7 +134,10 @@ fn the_description_is_the_windows_sorted_and_even() {
     );
     let bus = chip();
     for (base, size) in WINDOWS {
-        assert_eq!(bus.view(base).unwrap().len(), size as usize);
+        assert_eq!(
+            bus.view(base).expect("each window has a view").len(),
+            size as usize
+        );
     }
 }
 
@@ -202,7 +205,9 @@ fn the_core_s_fault_ends_the_access_after_its_transfers() {
     let word = Transfers::split(base + 1, Width::W32);
     let refused = word.until(FaultKind::Unaligned, |_| true);
     assert_eq!(refused, Err(FaultKind::Unaligned));
-    let (transfers, then) = word.until(FaultKind::Unaligned, |a| a % 4 == 0).unwrap();
+    let (transfers, then) = word
+        .until(FaultKind::Unaligned, |a| a % 4 == 0)
+        .expect("the word splits up to its first aligned address");
     assert_eq!(then, Some(FaultKind::Unaligned));
     assert_eq!(
         transfers.write(0x4433_2211, &mut |t, v| bus.write(t, v, || AT)),
@@ -250,7 +255,7 @@ impl Chip for Fetches {
 #[test]
 fn a_fetch_reads_content_and_faults_without_window_or_bytes() {
     let mut bus = Bus::<Fetches>::new(());
-    bus.view_mut(0).unwrap().fill(7);
+    bus.view_mut(0).expect("address 0 has a view").fill(7);
     assert_eq!(bus.fetch(4, Width::W32), Ok(0x0707_0707));
     assert_eq!(bus.fetch(0x100, Width::W32), Ok(0));
     for addr in [0x50, 8] {

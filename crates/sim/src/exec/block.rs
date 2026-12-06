@@ -1172,7 +1172,7 @@ mod tests {
     use super::*;
 
     fn map(reg: HostReg) -> MapReg {
-        MapReg::new(reg).unwrap()
+        MapReg::new(reg).expect("a register the map holds")
     }
 
     fn layout() -> Layout {
@@ -1212,7 +1212,9 @@ mod tests {
             if let Some(stage) = stage {
                 out.unstage(stage);
             }
-            out.finish().unwrap().collect::<Vec<u8>>()
+            out.finish()
+                .expect("the block of one change finishes")
+                .collect::<Vec<u8>>()
         };
         // A stage is 64 bytes deep.
         for (changed, staged) in [(127, false), (63, true)] {
@@ -1265,7 +1267,10 @@ mod tests {
             cycles: 996,
         };
         out.read(Width::W32, Align::Natural, fault);
-        let code: Vec<u8> = out.finish().unwrap().collect();
+        let code: Vec<u8> = out
+            .finish()
+            .expect("the block with a raise and a read finishes")
+            .collect();
         for back in [1, 2, 3, 4, 1000] {
             assert_eq!(count(&code, &give_back(back)), 1, "{back}: {code:02x?}");
         }
@@ -1284,9 +1289,12 @@ mod tests {
         let mut check = Assembler::new(0);
         let max = BlockCycles::MAX.get().cast_signed();
         x64!(check ; sub r15, max);
-        let check = check.finalize().unwrap();
+        let check = check.finalize().expect("the budget check assembles");
         let entry = out.entry();
-        let code: Vec<u8> = out.finish().unwrap().collect();
+        let code: Vec<u8> = out
+            .finish()
+            .expect("the block with a direct exit finishes")
+            .collect();
         assert_eq!(code[..check.len()], check[..]);
         assert_eq!(code[check.len()..check.len() + 2], [0x0F, 0x88]);
         assert_eq!(entry as usize, check.len() + 6);
@@ -1321,7 +1329,10 @@ mod tests {
             out.begin(0x100, BlockCycles::new(max));
             out.exit_direct(0x200, max - back);
             let entry = out.entry() as usize;
-            let code: Vec<u8> = out.finish().unwrap().collect();
+            let code: Vec<u8> = out
+                .finish()
+                .expect("the block with its give-back finishes")
+                .collect();
             assert_eq!(code[..sub.len()], *sub, "{max}");
             assert_eq!(code[entry..entry + add.len()], *add, "{back}");
         }
@@ -1448,7 +1459,7 @@ mod tests {
     fn x64(write: impl FnOnce(&mut Assembler)) -> Vec<u8> {
         let mut asm = Assembler::new(0);
         write(&mut asm);
-        asm.finalize().unwrap()
+        asm.finalize().expect("the instructions assemble")
     }
 
     /// `lea rsp, [rsp + bytes]`.
@@ -1483,7 +1494,7 @@ mod tests {
 
     /// The bytes of `out`'s block.
     fn code(out: &mut BlockOut) -> Vec<u8> {
-        out.finish().unwrap().collect()
+        out.finish().expect("the block finishes").collect()
     }
 
     /// A cold path is written at the depth of the code its label was made in, wherever it is written: an access in it
@@ -1635,7 +1646,7 @@ mod tests {
         let write = |out: &mut BlockOut| {
             out.exit_indirect(HostReg::Rcx, 1);
             out.exit_direct(0x100, 2);
-            let mut code = out.finish().unwrap();
+            let mut code = out.finish().expect("the block with two exits finishes");
             let len = code.len();
             let mut bytes = Vec::new();
             while let Some(byte) = code.next() {
@@ -1669,7 +1680,10 @@ mod tests {
             let mut out = BlockOut::new(layout());
             out.read(width, Align::Natural, fault);
             out.write(width, Align::Any, fault);
-            let code: Vec<u8> = out.finish().unwrap().collect();
+            let code: Vec<u8> = out
+                .finish()
+                .expect("the block with a read and a write finishes")
+                .collect();
             let word = [&[0xBA][..], &constant.to_le_bytes()].concat();
             assert_eq!(count(&code, &word), 2, "{code:02x?}");
             assert_eq!(count(&code, &[0x89, 0xD1]), 1, "{code:02x?}");
@@ -1719,7 +1733,10 @@ mod tests {
                 Direction::Read => out.read(form.width(), form.align(), fault),
                 Direction::Write => out.write(form.width(), form.align(), fault),
             }
-            let code: Vec<u8> = out.finish().unwrap().collect();
+            let code: Vec<u8> = out
+                .finish()
+                .expect("the block with one access finishes")
+                .collect();
             assert_eq!(count(&code, &word), 1, "{form:?} {code:02x?}");
             for other in AccessForm::ALL {
                 let address = layout().access.address(other) as u64;

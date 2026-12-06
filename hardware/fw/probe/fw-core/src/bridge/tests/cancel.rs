@@ -98,7 +98,7 @@ fn a_usb_loss_in_the_middle_of_an_i2c_op_runs_stop_all_and_resets_i2c1_at_100_kh
     });
     let write = Op::I2cWrite {
         addr: I2cAddr::MIN,
-        bytes: Bytes::try_from(&[1][..]).unwrap(),
+        bytes: Bytes::try_from(&[1][..]).expect("one byte fits a Bytes"),
     };
     let config = Op::I2cConfig {
         speed: Hz::new(400_000),

@@ -111,7 +111,7 @@ const PROBE: u32 = BASE + 0x10;
 /// A core on the device whose bytes below its registers are BKPTs, but for `code` at its start.
 fn core(code: &[u16]) -> Core<Armv8m, Bus<OneDevice>> {
     let mut bus = Bus::<OneDevice>::new(Device);
-    let bytes = bus.view_mut(BASE).unwrap();
+    let bytes = bus.view_mut(BASE).expect("the device has a view");
     for (at, halfword) in bytes[..INTO_CODE as usize]
         .as_chunks_mut::<2>()
         .0
@@ -151,18 +151,19 @@ fn translate(
 #[test]
 fn a_write_callback_changes_the_code_only_where_it_stores_into_translated_bytes() {
     for (register, changed) in [(INTO_CODE, true), (NOTHING, false), (BESIDE, false)] {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core(&[]);
         translate(&mut translator, &mut core, BASE);
         assert!(marked(&core, BASE) && !marked(&core, BASE + 0x20));
         let flushes = stats(&translator).flushes;
-        let transfer = Transfer::new(BASE + register, Width::W32).unwrap();
-        write(&mut core, transfer, 0x0000_2001).unwrap();
+        let transfer =
+            Transfer::new(BASE + register, Width::W32).expect("an aligned word transfer");
+        write(&mut core, transfer, 0x0000_2001).expect("the bus accepts the write");
         let label = format!("{register:#x}");
         assert_eq!(marked(&core, BASE), !changed, "{label}");
         translate(&mut translator, &mut core, PROBE);
         assert_eq!(stats(&translator).flushes != flushes, changed, "{label}");
-        let bytes = core.bus().view(BASE).unwrap();
+        let bytes = core.bus().view(BASE).expect("the device has a view");
         let halfword = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
         let stored = [halfword(0), halfword(0x20)];
         let expected = match register {
@@ -180,7 +181,7 @@ fn a_write_callback_changes_the_code_only_where_it_stores_into_translated_bytes(
 #[test]
 fn a_read_callback_that_changes_translated_bytes_discards_the_code() {
     const { assert!(Bus::<OneDevice>::READS_CHANGE) };
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x6811, 0x2001, BKPT]);
     core.state.r[2] = BASE + READ_INTO_CODE;
     translate(&mut translator, &mut core, PROBE);
@@ -199,7 +200,7 @@ fn a_read_callback_that_changes_translated_bytes_discards_the_code() {
 /// The run of `LDR r1, [r2]` (T1, §C2.4.78), `MOVS r0, #1` (T1, §C2.4.119), and BKPT from the device's start, r2
 /// `addr`, after a run that takes the core's key: its end, the core, and the flushes of the run.
 fn load(addr: u32) -> (RunEnd, Core<Armv8m, Bus<OneDevice>>, u64) {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x6811, 0x2001, BKPT]);
     core.state.r[2] = addr;
     translate(&mut translator, &mut core, PROBE);
@@ -214,7 +215,7 @@ fn load(addr: u32) -> (RunEnd, Core<Armv8m, Bus<OneDevice>>, u64) {
 
 /// The halfword at `offset` of the device's bytes.
 fn halfword(core: &Core<Armv8m, Bus<OneDevice>>, offset: usize) -> u16 {
-    let bytes = core.bus().view(BASE).unwrap();
+    let bytes = core.bus().view(BASE).expect("the device has a view");
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
@@ -277,11 +278,16 @@ fn a_split_load_past_the_device_faults_at_its_second_transfer() {
 /// A plain store into the translated code, outside the registers, changes it: the transfer's bytes are its change.
 #[test]
 fn a_plain_store_into_translated_code_changes_it() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[]);
     translate(&mut translator, &mut core, BASE);
     let flushes = stats(&translator).flushes;
-    write(&mut core, Transfer::new(BASE, Width::W16).unwrap(), 0x2001).unwrap();
+    write(
+        &mut core,
+        Transfer::new(BASE, Width::W16).expect("an aligned halfword transfer"),
+        0x2001,
+    )
+    .expect("the bus accepts the write");
     assert!(!marked(&core, BASE));
     translate(&mut translator, &mut core, PROBE);
     assert_eq!(stats(&translator).flushes, flushes + 1);

@@ -11,7 +11,7 @@ use super::{B_SELF, CODE, core, first_block, isa_with};
 
 /// The instance of `halfwords`, which must decode to one.
 fn instance(halfwords: [u16; 2]) -> super::super::Instance {
-    decode(halfwords[0], halfwords[1]).unwrap()
+    decode(halfwords[0], halfwords[1]).expect("halfwords that decode to an instance")
 }
 
 /// CBZ and CBNZ in an IT block [DDI0553 rB.z §C2.4.31 p.588]: `CBZ r4` and `CBNZ r0`, each to the instruction after

@@ -128,7 +128,7 @@ fn bkpt_without_halting_debug_ends_the_run_with_a_breakpoint() {
 /// The refill is charged by a block exit's charge, at most 2^23 - 1: a larger refill is the constructor's error.
 #[test]
 fn a_refill_a_charge_cannot_hold_is_an_error() {
-    let priority_bits = PriorityBits::new(4).unwrap();
+    let priority_bits = PriorityBits::new(4).expect("4 priority bits are valid");
     let config = Armv8mConfig {
         priority_bits,
         dsp: true,
@@ -140,12 +140,13 @@ fn a_refill_a_charge_cannot_hold_is_an_error() {
             } else {
                 1
             };
-            Cycles1::new(n).unwrap()
+            Cycles1::new(n).expect("a nonzero cost")
         }
     };
     let largest = (1 << 23) - 1;
     let too_large = largest + 1;
-    let error = Armv8m::new(config, refill(too_large)).unwrap_err();
+    let error =
+        Armv8m::new(config, refill(too_large)).expect_err("a refill too large for a charge");
     assert_eq!(error, RefillTooLarge(too_large));
     assert!(error.to_string().contains("8388608"));
     assert!(Armv8m::new(config, refill(largest)).is_ok());

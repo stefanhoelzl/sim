@@ -27,7 +27,7 @@ fn fetch(addr: u32) -> Fault {
 #[test]
 fn an_arena_below_256_kib_or_of_2_gib_or_more_is_an_error() {
     for bytes in [(256 << 10) - 1, 1 << 31, usize::MAX] {
-        let error = with_arena::<Armv8m, Memories>(bytes).unwrap_err();
+        let error = with_arena::<Armv8m, Memories>(bytes).expect_err("the arena size is refused");
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{bytes}");
     }
     assert!(with_arena::<Armv8m, Memories>(256 << 10).is_ok());
@@ -36,7 +36,7 @@ fn an_arena_below_256_kib_or_of_2_gib_or_more_is_an_error() {
 
 #[test]
 fn a_run_without_budget_runs_nothing() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x2001], &[]);
     assert_eq!(run(&mut translator, &mut core, 0), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.r[0]), (CODE, 0));
@@ -47,8 +47,10 @@ fn a_run_without_budget_runs_nothing() {
 fn a_32_bit_instruction_whose_second_halfword_is_unmapped_faults_its_fetch() {
     // The first halfword of MOV.W (T2, §C2.4.119) in the code region's last halfword.
     let mut program = vec![0; (CODE_SIZE / 2) as usize];
-    *program.last_mut().unwrap() = 0xF04F;
-    let mut translator = Translator::new().unwrap();
+    *program
+        .last_mut()
+        .expect("the code region has a last halfword") = 0xF04F;
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&program, &[]);
     let at = CODE + CODE_SIZE - 2;
     core.state.pc = at;
@@ -59,7 +61,7 @@ fn a_32_bit_instruction_whose_second_halfword_is_unmapped_faults_its_fetch() {
 
 #[test]
 fn a_run_that_starts_at_an_unmapped_pc_faults_its_fetch() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x2001], &[]);
     core.state.pc = 0x1000_0000;
     let fault = fetch(0x1000_0000);
@@ -77,7 +79,7 @@ fn a_run_that_starts_at_an_unmapped_pc_faults_its_fetch() {
 #[test]
 fn a_direct_branch_to_an_unmapped_address_faults_there() {
     // B.W to 64 KiB past the code's start (T4, §C2.4.19: imm32 0xFFFC): past the code region.
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0xF00F, 0xBFFE], &[]);
     let target = CODE + CODE_SIZE;
     let end = run(&mut translator, &mut core, 1000);
@@ -97,7 +99,7 @@ fn a_direct_branch_to_an_unmapped_address_faults_there() {
 
 #[test]
 fn an_indirect_branch_to_an_unmapped_address_faults_there() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x4700], &[(access!(r[0]), 0x1000_0001)]);
     let end = run(&mut translator, &mut core, 1000);
     assert_eq!(
@@ -114,8 +116,10 @@ fn an_indirect_branch_to_an_unmapped_address_faults_there() {
 fn a_block_ends_before_an_instruction_whose_fetch_faults() {
     // MOVS r0, #1 in the code region's last halfword.
     let mut program = vec![0; (CODE_SIZE / 2) as usize];
-    *program.last_mut().unwrap() = 0x2001;
-    let mut translator = Translator::new().unwrap();
+    *program
+        .last_mut()
+        .expect("the code region has a last halfword") = 0x2001;
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&program, &[]);
     core.state.pc = CODE + CODE_SIZE - 2;
     assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
@@ -153,13 +157,13 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
         (access!(r[4]), CODE),
         (access!(r[5]), CODE),
     ];
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = with_extra(&program, &regs);
     // The flash ignores the write: the program runs on to the deadline after the last STR, and the flash keeps its bytes.
     assert_eq!(run(&mut translator, &mut core, 14), RunEnd::BudgetSpent);
     assert_eq!((core.state.r[1], core.state.r[6]), (0x100, 0x6019_6811));
     assert_eq!(word(core.bus(), EXTRA, EXTRA + 4), 0x100);
-    let flash = core.bus().view(CODE).unwrap();
+    let flash = core.bus().view(CODE).expect("the code region has a view");
     assert_eq!(flash[..4], [0x11, 0x68, 0x19, 0x60]);
     // LDR 3, STR 4, LDR 3, STR 4.
     assert_eq!(
@@ -171,7 +175,7 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
 #[test]
 fn an_unaligned_word_of_a_load_multiple_faults() {
     // LDM r0!, {r1} (T1, §C2.4.76) at a halfword address: MemA[] faults.
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0xC802], &[(access!(r[0]), RAM + 2)]);
     let fault = Fault {
         kind: FaultKind::Unaligned,
@@ -208,7 +212,7 @@ fn an_instruction_misplaced_in_an_it_block_raises_undefined_whatever_its_conditi
             // condition passes or fails [100230 r1p0-08 §C.7 p.123-124], the state before it, ITSTATE IT's; IT 30,
             // the raise 40.
             let program = [&[0xBF04], misplaced, &[0x2001, B_SELF]].concat();
-            let mut translator = Translator::new().unwrap();
+            let mut translator = Translator::new().expect("the translator builds");
             let mut core = core(&program, &[(access!(z), z)]);
             let end = run(&mut translator, &mut core, 1000);
             assert_eq!(end, RunEnd::Sync, "{misplaced:04x?} Z {z}");
@@ -231,12 +235,12 @@ fn an_unshifted_mov_in_an_it_block_moves_where_its_condition_passes_on_the_m33()
     // tests/vectors/results/mov-register.txt, T2 it-unshifted-mov-run-1: r1 = r0], and the run reaches B .; with Z
     // clear, the MOV, in which the deadline falls (IT 30), is skipped.
     let program = [0xBF08, 0x0008, B_SELF];
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&program, &[(access!(z), 1), (access!(r[1]), 5)]);
     assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
     assert_eq!(core.state.exception, u32::from(Exception::None));
     assert_eq!((core.state.pc, core.state.r[0]), (CODE + 4, 5));
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = self::core(&program, &[(access!(z), 0), (access!(r[1]), 5)]);
     assert_eq!(run(&mut translator, &mut core, 31), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.r[0]), (CODE + 4, 0));
@@ -249,7 +253,7 @@ fn the_accesses_inside_a_stage_reach_the_context_and_a_fault_there_drops_it() {
     // LDM r0!, {r1, r2} from the flash; LDM r3!, {r4, r5} from EXTRA (T1, §C2.4.76); B .
     let program = [0xC806, 0xCB30, B_SELF];
     let regs = [(access!(r[0]), CODE), (access!(r[3]), EXTRA)];
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = with_extra(&program, &regs);
     assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
     let loaded = [0, 1, 2, 3, 4, 5].map(|r| core.state.r[r]);
@@ -296,7 +300,7 @@ fn the_accesses_inside_a_stage_reach_the_context_and_a_fault_there_drops_it() {
 fn a_stop_and_a_resume_after_a_stage_run_at_the_context_s_base() {
     // LDM r0!, {r1, r2} from the flash (7); ADDS r6, #1 (1); B .
     let program = [0xC806, 0x3601, B_SELF];
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = with_extra(&program, &[(access!(r[0]), CODE)]);
     assert_eq!(run(&mut translator, &mut core, 7), RunEnd::BudgetSpent);
     assert_eq!(

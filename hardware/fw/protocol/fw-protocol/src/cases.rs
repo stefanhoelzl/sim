@@ -57,7 +57,7 @@ fn bytes(len: usize) -> Bytes<'static> {
 
 /// The value of `edges` that the hash of `identity` picks.
 fn pick<T: Copy>(edges: &[T], identity: &[u64]) -> T {
-    edges[usize::try_from(hash(identity) % edges.len() as u64).unwrap()]
+    edges[usize::try_from(hash(identity) % edges.len() as u64).expect("the index fits a usize")]
 }
 
 /// Every op of the cases.
@@ -97,7 +97,7 @@ fn u16_ops() -> impl Iterator<Item = Op<'static>> {
         [
             Op::SessionStart { protocol: n },
             Op::PaceTimer {
-                timer: v(u8::try_from(i % 4).unwrap()),
+                timer: v(u8::try_from(i % 4).expect("a timer below 4")),
                 x: n,
                 y: u16::MAX - n,
             },
@@ -107,7 +107,7 @@ fn u16_ops() -> impl Iterator<Item = Op<'static>> {
 
 fn len_ops() -> impl Iterator<Item = Op<'static>> {
     let reads = LEN_EDGES.into_iter().enumerate().flat_map(|(i, n)| {
-        let addr = v(u8::try_from(i * 25).unwrap());
+        let addr = v(u8::try_from(i * 25).expect("an address fits a byte"));
         [
             Op::I2cRead { addr, len: v(n) },
             Op::I2cWriteRead {
@@ -209,15 +209,17 @@ fn streams() -> impl Iterator<Item = Op<'static>> {
             count: v(pick(&COUNT_EDGES, &id(3))),
             size: [Size::Byte, Size::Halfword, Size::Word][c[2]],
             pace: pace(c[3]),
-            chain_to: c[4].checked_sub(1).map(|n| v(u8::try_from(n).unwrap())),
+            chain_to: c[4]
+                .checked_sub(1)
+                .map(|n| v(u8::try_from(n).expect("a channel below 16"))),
         }
     })
 }
 
 fn endpoint(value: usize, identity: &[u64; 3]) -> Endpoint {
     let h = hash(identity);
-    let block = BLOCKS[usize::try_from(h % 3).unwrap()];
-    let sm: Sm = v(u8::try_from(h / 3 % 4).unwrap());
+    let block = BLOCKS[usize::try_from(h % 3).expect("a block index below 3")];
+    let sm: Sm = v(u8::try_from(h / 3 % 4).expect("a state machine below 4"));
     let offset = pick(&U32_EDGES, identity);
     let regs = [
         PioReg::Ctrl,
@@ -243,7 +245,7 @@ fn endpoint(value: usize, identity: &[u64; 3]) -> Endpoint {
         3 => Endpoint::RxFifo { block, sm },
         4 => Endpoint::InstrMem {
             block,
-            slot: v(u8::try_from(h / 12 % 32).unwrap()),
+            slot: v(u8::try_from(h / 12 % 32).expect("a slot below 32")),
         },
         5 => Endpoint::SmInstr { block, sm },
         reg => Endpoint::PioReg {
@@ -256,11 +258,15 @@ fn endpoint(value: usize, identity: &[u64; 3]) -> Endpoint {
 fn pace(value: usize) -> Pace {
     match value {
         0 => Pace::None,
-        1..=4 => Pace::Timer(v(u8::try_from(value - 1).unwrap())),
+        1..=4 => Pace::Timer(v(u8::try_from(value - 1).expect("a timer below 4"))),
         dreq => {
             let n = dreq - 5;
             let fifo = if n % 2 == 0 { Fifo::Tx } else { Fifo::Rx };
-            Pace::Dreq(BLOCKS[n / 8], v(u8::try_from(n / 2 % 4).unwrap()), fifo)
+            Pace::Dreq(
+                BLOCKS[n / 8],
+                v(u8::try_from(n / 2 % 4).expect("a state machine below 4")),
+                fifo,
+            )
         }
     }
 }
@@ -299,7 +305,7 @@ fn u16_results() -> impl Iterator<Item = OpResult<'static>> {
             max_request: n,
             max_response: u16::MAX - n,
             channels: Channels::from(n),
-            timers: v(u8::try_from(i * 3).unwrap()),
+            timers: v(u8::try_from(i * 3).expect("a timer count fits a byte")),
         };
         [
             OpResult::ProtocolMismatch { firmware: n },

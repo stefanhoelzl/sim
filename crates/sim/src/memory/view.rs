@@ -422,11 +422,14 @@ mod tests {
     fn the_record_is_the_hull_of_the_stores() {
         let mut bytes = [0; 16];
         let mut view = View::of(&mut bytes);
-        view.store(9, Width::W8, 0).unwrap();
+        view.store(9, Width::W8, 0)
+            .expect("a byte store at 9 fits the view");
         assert_eq!(view.changed(), Some(9..10));
-        view.store(2, Width::W16, 0).unwrap();
+        view.store(2, Width::W16, 0)
+            .expect("a halfword store at 2 fits the view");
         assert_eq!(view.changed(), Some(2..10));
-        view.store(4, Width::W32, 0).unwrap();
+        view.store(4, Width::W32, 0)
+            .expect("a word store at 4 fits the view");
         assert_eq!(view.store(16, Width::W8, 0), Err(BusFault::new()));
         assert_eq!(view.changed(), Some(2..10));
     }
@@ -435,10 +438,12 @@ mod tests {
     /// bus never builds, a store faults and records nothing.
     #[test]
     fn a_view_in_the_region_is_its_target_s_bytes() {
-        let mut region: [u8; 8] = core::array::from_fn(|k| u8::try_from(k).unwrap());
+        let mut region: [u8; 8] =
+            core::array::from_fn(|k| u8::try_from(k).expect("an index below 8 fits a byte"));
         let mut view = View::in_region(&mut region, 2, 4);
         assert_eq!(view.bytes(), [2, 3, 4, 5]);
-        view.store(0, Width::W16, 0xFFFF).unwrap();
+        view.store(0, Width::W16, 0xFFFF)
+            .expect("a halfword store at 0 fits the view");
         assert_eq!(view.changed(), Some(0..2));
         assert_eq!(region, [0, 1, 0xFF, 0xFF, 4, 5, 6, 7]);
         let mut past = View::in_region(&mut region, 6, 4);

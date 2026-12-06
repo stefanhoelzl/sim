@@ -34,7 +34,9 @@ impl Chip for OneFlash {
 /// The bus of [`OneFlash`] with `bytes` in the flash.
 fn flash_bus(bytes: [u8; 8]) -> Bus<OneFlash> {
     let mut bus = Bus::new(Flash);
-    bus.view_mut(0).unwrap().copy_from_slice(&bytes);
+    bus.view_mut(0)
+        .expect("the flash has a view")
+        .copy_from_slice(&bytes);
     bus
 }
 
@@ -162,7 +164,9 @@ const ENDS: [(u32, Width, bool); 8] = [
 #[test]
 fn ram_ends_at_its_last_byte() {
     for (offset, width, held) in ENDS {
-        let mut bytes: [u8; 6] = BYTES[..6].try_into().unwrap();
+        let mut bytes: [u8; 6] = BYTES[..6]
+            .try_into()
+            .expect("the first 6 bytes make an array of 6");
         let mut ram = View::of(&mut bytes);
         let at = access(offset, width);
         let answers = [
@@ -179,7 +183,9 @@ fn ram_ends_at_its_last_byte() {
 #[test]
 fn flash_ends_at_its_last_byte() {
     for (offset, width, held) in ENDS {
-        let mut bytes: [u8; 6] = BYTES[..6].try_into().unwrap();
+        let mut bytes: [u8; 6] = BYTES[..6]
+            .try_into()
+            .expect("the first 6 bytes make an array of 6");
         let mut flash = View::of(&mut bytes);
         let at = access(offset, width);
         let answers = [
@@ -217,7 +223,7 @@ fn a_write_to_flash_writes_nothing_and_keeps_its_bytes() {
     }
     assert_eq!(flash.bytes(), BYTES);
     let mut bus = flash_bus(BYTES);
-    bus.view_mut(0).unwrap()[0] = 0xAA;
+    bus.view_mut(0).expect("the flash has a view")[0] = 0xAA;
     assert_eq!(bus.fetch(0, Width::W8), Ok(0xAA));
 }
 
@@ -247,7 +253,7 @@ fn an_absent_window_faults_both_ways_through_the_bus() {
         (0, Width::W32),
         (4, Width::W32),
     ] {
-        let transfer = Transfer::new(offset, width).unwrap();
+        let transfer = Transfer::new(offset, width).expect("the offset is aligned to its width");
         let fault = Err(BusFault::new());
         assert_eq!(bus.read(transfer, || AT), fault, "{offset} {width:?}");
         let fault = Err(BusFault::new());

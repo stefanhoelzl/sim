@@ -29,7 +29,7 @@ impl Chip for Most {
 
 fn main() {
     let mut bus = Bus::<Most>::new(());
-    let word = Transfer::new(0, Width::W32).unwrap();
+    let word = Transfer::new(0, Width::W32).expect("an aligned word transfer at 0");
     let change = bus.write(word, 7, || Instant::from_ps(0));
     assert_eq!(change.map(|change| change.map(Change::target).map(usize::from)), Ok(Some(511)));
     assert_eq!(bus.read(word, || Instant::from_ps(0)).map(|(value, _)| value), Ok(7));

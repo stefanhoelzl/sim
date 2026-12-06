@@ -81,7 +81,7 @@ fn block(offset: u32) -> Option<(Block, u32)> {
 
 /// The access of `width` at `offset` in its block, its block; the instant plays no part, so each access gets another.
 fn access(offset: u32, width: Width, at: u64) -> (Block, Access) {
-    let (block, offset) = block(offset).unwrap();
+    let (block, offset) = block(offset).expect("the offset is inside a block");
     let access = Access::new(offset, width, Instant::from_ps(at * 6_250 + 17));
     (block, access)
 }
@@ -141,7 +141,8 @@ fn fault(p: &mut BenchPeripherals, offset: u32, width: Width) {
 /// bus: both fault and change nothing.
 fn gap(offset: u32, width: Width, what: &str) {
     let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset());
-    let transfer = Transfer::new(BENCH_PERIPHERALS + offset, width).unwrap();
+    let transfer = Transfer::new(BENCH_PERIPHERALS + offset, width)
+        .expect("the gap's offset is aligned to its width");
     let at = || Instant::from_ps(0);
     assert_eq!(bus.read(transfer, at), Err(BusFault::new()), "{what}");
     let written = bus.write(transfer, u32::MAX, at);
@@ -152,14 +153,20 @@ fn gap(offset: u32, width: Width, what: &str) {
         "{what} changed the state"
     );
     // The count is still 0: `UP` reads it, the bus's instant then taken.
-    let up = Transfer::new(BENCH_PERIPHERALS + CTR_UP, Width::W32).unwrap();
+    let up = Transfer::new(BENCH_PERIPHERALS + CTR_UP, Width::W32)
+        .expect("the address of UP is word-aligned");
     assert_eq!(bus.read(up, at), Ok((0, None)), "{what} counted");
 }
 
 /// Runs `ops` on `p`: each access that counts takes the next count, a faulting one none and changes nothing.
 fn run(p: &mut BenchPeripherals, ops: &[Op]) {
     for (k, &op) in ops.iter().enumerate() {
-        step(p, k, op, u64::try_from(k).unwrap());
+        step(
+            p,
+            k,
+            op,
+            u64::try_from(k).expect("the op's index fits a u64"),
+        );
     }
 }
 
@@ -190,7 +197,7 @@ fn reset() {
                 r,
                 t,
                 if r == CTR_UP {
-                    u32::try_from(t).unwrap()
+                    u32::try_from(t).expect("the instant fits a u32")
                 } else {
                     0
                 },
@@ -489,15 +496,16 @@ fn time_is_the_count_not_the_instant() {
     let mut early = BenchPeripherals::default();
     let mut late = BenchPeripherals::default();
     for (k, (offset, value)) in writes.into_iter().enumerate() {
-        let k = u64::try_from(k).unwrap();
-        write(&mut early, offset, Width::W32, k, value).unwrap();
-        write(&mut late, offset, Width::W32, 1_000_000 * k, value).unwrap();
+        let k = u64::try_from(k).expect("the write's index fits a u64");
+        write(&mut early, offset, Width::W32, k, value).expect("the early write is answered");
+        write(&mut late, offset, Width::W32, 1_000_000 * k, value)
+            .expect("the late write is answered");
     }
     for (k, register) in [CTR_VALUE, FLAG_STATUS, CTR_UP, CTR_STATUS, CTR_VALUE]
         .into_iter()
         .enumerate()
     {
-        let k = u64::try_from(k).unwrap();
+        let k = u64::try_from(k).expect("the read's index fits a u64");
         assert_eq!(
             read(&mut early, register, Width::W32, k),
             read(&mut late, register, Width::W32, 1_000_000_000 + k),

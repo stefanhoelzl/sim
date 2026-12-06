@@ -132,11 +132,15 @@ impl Fake {
         if self.results.is_empty() {
             return None;
         }
-        let request = decode_request(bytes).unwrap();
+        let request = decode_request(bytes).expect("the host's request decodes");
         let mut buf = vec![0; usize::from(MAX_RESPONSE)];
         let mut writer = ResponseWriter::new(&mut buf, &request);
         for _ in &request.ops {
-            let answer = self.results.0.pop_front().unwrap();
+            let answer = self
+                .results
+                .0
+                .pop_front()
+                .expect("the fake has a result for each op");
             let result = answer.result();
             writer.answer(&result);
             if result.stops_request() {
@@ -213,7 +217,7 @@ impl Shared {
 
     /// The fake.
     pub(crate) fn fake(&self) -> MutexGuard<'_, Fake> {
-        self.0.lock().unwrap()
+        self.0.lock().expect("the fake's lock isn't poisoned")
     }
 }
 

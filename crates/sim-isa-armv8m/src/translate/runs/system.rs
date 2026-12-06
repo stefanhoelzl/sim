@@ -509,7 +509,7 @@ fn each_stop_is_at_the_next_instruction_with_itstate_advanced() {
         let regs = [(access!(z), 1), (access!(r[1]), VALUE)];
         let mut core = core(&program, &regs);
         assert_eq!(first_block(&mut core), RunEnd::Sync, "{code:04x?}");
-        let next = CODE + 2 + 2 * u32::try_from(code.len()).unwrap();
+        let next = CODE + 2 + 2 * u32::try_from(code.len()).expect("a code length that fits u32");
         assert_eq!(core.state.pc, next, "{code:04x?}");
         assert_eq!(core.state.itstate, 0x08, "{code:04x?}");
         assert_eq!(*slot(&mut core.state), value, "{code:04x?}");
@@ -586,7 +586,7 @@ fn the_hints_and_barriers_are_nops_of_their_class() {
         let mut core = core(&program, &[(access!(exclusive), 1)]);
         let before = core.state;
         assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{code:04x?}");
-        let next = CODE + 2 * u32::try_from(code.len()).unwrap();
+        let next = CODE + 2 * u32::try_from(code.len()).expect("a code length that fits u32");
         assert_eq!(core.state.pc, next, "{code:04x?}");
         assert_eq!(
             core.state,

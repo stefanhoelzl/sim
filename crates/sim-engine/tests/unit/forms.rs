@@ -368,7 +368,7 @@ fn check_access(
     };
     let mut bus = Bus::new(chip);
     bus.view_mut(CODE)
-        .unwrap()
+        .expect("the code region has a view")
         .copy_from_slice(&bytes(&program(form), CHIP_CODE));
     let mut core = core(bus, CODE, VALUE, addr);
     let end = run(translator, &mut core, 200);
@@ -446,7 +446,7 @@ fn check_target_fault(translator: &mut Translator<Armv8m, Chip>, form: Form) {
 /// store writes the bytes of this code with `MOVS r0, #2` in it, at every address from which its bytes hold the byte
 /// that changes and the form may be. The run stops after the store, and the new code runs.
 fn check_code_change(form: Form) {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut program: Vec<u16> = instruction(form).collect();
     program.resize(4, 0xBF00);
     program.extend([0x2001, 0xBE00]);
@@ -455,10 +455,14 @@ fn check_code_change(form: Form) {
     let size = form.width.bytes();
     for offset in (9 - size..=8).filter(|offset| !form.natural || offset % size == 0) {
         let at = offset as usize;
-        let value = u32::from_le_bytes(changed[at..at + 4].try_into().unwrap());
+        let value = u32::from_le_bytes(
+            changed[at..at + 4]
+                .try_into()
+                .expect("four bytes at the offset"),
+        );
         let mut bus = Bus::<CodeInRam>::new(Ram);
         bus.view_mut(RAM)
-            .unwrap()
+            .expect("the RAM has a view")
             .copy_from_slice(&bytes(&program, WINDOW));
         let mut core = core(bus, RAM, value, RAM + offset);
         // A run with no time takes the core's key, so that a flush of the next run is a change of code.
@@ -478,7 +482,7 @@ fn check_code_change(form: Form) {
 type Check = fn(&mut Translator<Armv8m, Chip>, Form);
 
 fn check(check: Check, form: Form) {
-    check(&mut Translator::new().unwrap(), form);
+    check(&mut Translator::new().expect("the translator builds"), form);
 }
 
 mod transfers {
@@ -508,7 +512,7 @@ mod transfers {
 /// flash answers and keeps its bytes, so the store ends with no fault, the code is unchanged, and the translator
 /// flushes nothing (route.md, "Coverage": the covered store of the helper).
 fn check_store_over_code_in_flash(form: Form) {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let program = bytes(&program(form), CHIP_CODE);
     let chip = Chip {
         code: Flash,
@@ -516,14 +520,20 @@ fn check_store_over_code_in_flash(form: Form) {
         faults_at: None,
     };
     let mut bus = Bus::<Chip>::new(chip);
-    bus.view_mut(CODE).unwrap().copy_from_slice(&program);
+    bus.view_mut(CODE)
+        .expect("the code region has a view")
+        .copy_from_slice(&program);
     let mut core = core(bus, CODE, VALUE, CODE);
     // A run with no time takes the core's key, so that a flush of the next run is a change of code.
     assert_eq!(run(&mut translator, &mut core, 0), RunEnd::BudgetSpent);
     let flushes = stats(&translator).flushes;
     assert_eq!(run(&mut translator, &mut core, 200), RunEnd::BudgetSpent);
     assert_eq!(stats(&translator).flushes, flushes, "{form:?}");
-    assert_eq!(core.bus().view(CODE).unwrap(), &program[..], "{form:?}");
+    assert_eq!(
+        core.bus().view(CODE).expect("the code region has a view"),
+        &program[..],
+        "{form:?}"
+    );
     assert_eq!(core.bus().state().seen, [], "{form:?}");
 }
 

@@ -176,6 +176,8 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 ## Details and edge cases
 - Failure output reports the first divergence and a short context around it. Test output stays terse; the gate
   writes full logs to `target/gate-logs/`.
+- A test uses `expect` with a message that names what it expected, never `unwrap`, so that a failure says what broke;
+  `clippy.toml` enforces it.
 - Areas where other simulators have known bugs have a mark in the core's reference notes.
 - A peripheral with an external line can have tests with a loopback partner on that line.
 

@@ -50,7 +50,7 @@
 //!     }];
 //! }
 //! let mut bus = Bus::<OneFlash>::new(Flash);
-//! bus.view_mut(0).unwrap()[..code.len()].copy_from_slice(&code);
+//! bus.view_mut(0).expect("the flash has a view")[..code.len()].copy_from_slice(&code);
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let budget = CycleBudget::new(CycleAt::new(2));
@@ -1009,7 +1009,7 @@ mod tests {
     /// before. The tests of a full table use a smaller one (`__private::with_kept`).
     #[test]
     fn the_default_table_of_kept_blocks_keeps_1024() {
-        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         let span = |pc: u32| Span {
             key: BlockKey { pc, word: 1 << 8 },
             count: NonZeroUsize::MIN,
@@ -1051,7 +1051,10 @@ mod tests {
         assert_eq!((CHIP[0].base % 4, CHIP[0].shape.size() % 4), (0, 0));
         for code in [&[0x4770][..], &[0x3001, 0xE7FD]] {
             let core = core(code, 1);
-            assert_eq!(core.bus().view(0).unwrap().len() % 2, 0);
+            assert_eq!(
+                core.bus().view(0).expect("the flash has a view").len() % 2,
+                0
+            );
         }
     }
 
@@ -1065,17 +1068,18 @@ mod tests {
             priority_bits,
             dsp: true,
         };
-        let isa = Armv8m::new(config, |_| Cycles1::ONE).unwrap();
+        let isa = Armv8m::new(config, |_| Cycles1::ONE).expect("the Armv8m configuration is valid");
         let bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
         let mut bus = Bus::new(Flash);
-        bus.view_mut(0).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+        bus.view_mut(0).expect("the flash has a view")[..bytes.len()].copy_from_slice(&bytes);
         Core::new(
             isa,
             Armv8mState {
                 t: 1,
                 ..Armv8mState::default()
             },
-            Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+            Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+                .expect("a clock of 160 MHz"),
             CycleBudget::new(CycleAt::new(cycles)),
             bus,
         )
@@ -1085,12 +1089,15 @@ mod tests {
     fn the_stubs_and_a_patch_set_the_written_flag_and_an_entry_clears_it() {
         // ADDS r0, #1 (T2, §C2.4.5) and B back to it (T2, §C2.4.19), 1 and 2 cycles: 334 loops.
         let mut core = core(&[0x3001, 0xE7FD], 1002);
-        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         let stubs = translator.engine.stubs(&core.isa);
         assert!(translator.engine.arena.written());
         let mut out = translator.engine.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        let block = translator.engine.block(&mut core, &mut out, key).unwrap();
+        let block = translator
+            .engine
+            .block(&mut core, &mut out, key)
+            .expect("the block at the entry translates");
         let entry = translator.engine.arena.at(stubs.entry);
         // The block's back edge leaves at its first use: its patch writes after the entry.
         let end = translator.engine.enter(&mut core, &mut out, entry, block);
@@ -1106,7 +1113,7 @@ mod tests {
     fn a_stop_inside_a_block_leaves_the_written_flag_set() {
         // ADDS r0, #1, a cycle; B back to it, 2: the deadline falls between them, where the bytes are written back.
         let mut core = core(&[0x3001, 0xE7FD], 1000);
-        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
         assert_eq!((core.budget.now().get(), core.state.pc), (1000, 2));
         assert!(translator.engine.arena.written());
@@ -1117,11 +1124,14 @@ mod tests {
         // BX lr (§C2.4.29) to itself.
         let mut core = core(&[0x4770], 1000);
         core.state.lr = 1;
-        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         let stubs = translator.engine.stubs(&core.isa);
         let mut out = translator.engine.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        let block = translator.engine.block(&mut core, &mut out, key).unwrap();
+        let block = translator
+            .engine
+            .block(&mut core, &mut out, key)
+            .expect("the block of BX lr translates");
         let entry = translator.engine.arena.at(stubs.entry);
         let end = translator.engine.enter(&mut core, &mut out, entry, block);
         assert_eq!((end, translator.engine.stats.misses), (None, 1));
@@ -1136,7 +1146,7 @@ mod tests {
     fn a_run_s_start_arms_the_flag_and_its_first_entry_clears_it() {
         // ADDS r0, #1; B back to it, 3 cycles: 334 loops, the stop at a block's end.
         let mut core = core(&[0x3001, 0xE7FD], 1002);
-        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
         assert!(!translator.engine.arena.written());
         // A run whose budget is spent enters nothing: the flag stays as its start left it.
@@ -1158,14 +1168,17 @@ mod tests {
     fn the_steady_state_leaves_the_written_flag_clear() {
         // ADDS r0, #1; B back to it, 3 cycles: 334 loops, the stop at a block's end.
         let mut core = core(&[0x3001, 0xE7FD], 1002);
-        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
         let stats = translator.engine.stats;
         // Every step of a run before an entry, over a warm cache, but its arming: none writes.
         let stubs = translator.engine.stubs(&core.isa);
         let mut out = translator.engine.out(&core.isa, stubs);
         let key = core.isa.key(&core.state);
-        translator.engine.block(&mut core, &mut out, key).unwrap();
+        translator
+            .engine
+            .block(&mut core, &mut out, key)
+            .expect("the block at the entry translates");
         assert!(!translator.engine.arena.written());
         assert_eq!(translator.engine.stats, stats);
     }
@@ -1192,7 +1205,7 @@ mod tests {
 
     #[test]
     fn a_new_table_is_empty_before_and_after_the_stubs_and_a_branch_to_0_misses_it() {
-        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         assert!(table_is_empty(&translator));
         let mut core = branch_to_0(10);
         translator.engine.stubs(&core.isa);
@@ -1204,7 +1217,7 @@ mod tests {
 
     #[test]
     fn a_flush_empties_the_table_and_a_branch_to_0_misses_it_again() {
-        let mut translator = Translator::<Armv8m, FlashChip>::new().unwrap();
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
         assert!(!table_is_empty(&translator));
         translator.engine.flush();

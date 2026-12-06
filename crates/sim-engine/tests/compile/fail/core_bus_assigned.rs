@@ -17,13 +17,13 @@ impl Chip for Rom {
 fn main() {
     let config = Armv8mConfig { priority_bits: PriorityBits::Four, dsp: true };
     let mut core = Core::new(
-        Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
+        Armv8m::new(config, |_| Cycles1::ONE).expect("the Armv8m configuration is valid"),
         Armv8mState::default(),
-        Clock::new(Freq::from_hz(1).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(1).expect("1 Hz is a frequency")).expect("a clock of 1 Hz"),
         CycleBudget::new(CycleAt::ZERO),
         Bus::<Rom>::new(Flash),
     );
     let mut ones = Bus::<Rom>::new(Flash);
-    ones.view_mut(0).unwrap().fill(1);
+    ones.view_mut(0).expect("the flash has a view").fill(1);
     core.bus = ones;
 }

@@ -236,14 +236,14 @@ mod tests {
     use super::*;
 
     fn slot(n: u8) -> Slot {
-        Slot::try_from(n).unwrap()
+        Slot::try_from(n).expect("slot n exists")
     }
 
     #[test]
     fn a_program_fits_up_to_the_last_slot_and_one_slot_further_is_out_of_range() {
         let loopback = loopback();
         assert_eq!(loopback.code.len(), 3);
-        let last = Placed::new(&loopback, slot(29)).unwrap();
+        let last = Placed::new(&loopback, slot(29)).expect("the loopback fits from slot 29");
         assert_eq!(
             (last.wrap_bottom, last.wrap_top),
             (29, 31),
@@ -258,7 +258,7 @@ mod tests {
 
     #[test]
     fn a_jump_moves_by_the_origin_and_other_instructions_stay() {
-        let placed = Placed::new(&emitter(), slot(4)).unwrap();
+        let placed = Placed::new(&emitter(), slot(4)).expect("the emitter fits from slot 4");
         assert_eq!(placed.code[3], jmp(7), "jmp halt, at slot 3 of the program");
         assert_eq!(placed.code[..3], emitter().code[..3]);
         assert_eq!(
@@ -270,14 +270,15 @@ mod tests {
 
     #[test]
     fn the_wrap_moves_by_the_origin_into_execctrl() {
-        let loopback = Placed::new(&loopback(), slot(3)).unwrap();
+        let loopback = Placed::new(&loopback(), slot(3)).expect("the loopback fits from slot 3");
         assert_eq!((loopback.wrap_bottom, loopback.wrap_top), (3, 5));
         assert_eq!(loopback.execctrl(7), 7 << 24 | 5 << 12 | 3 << 7);
     }
 
     #[test]
     fn the_i2c_target_fits_its_block_and_wraps_over_its_bit_loop() {
-        let target = Placed::new(&i2c_target(), Slot::MIN).unwrap();
+        let target =
+            Placed::new(&i2c_target(), Slot::MIN).expect("the I2C target fits from slot 0");
         assert_eq!(target.code.len(), 21);
         assert_eq!((target.wrap_bottom, target.wrap_top), (14, 20));
         assert_eq!(target.code[3], 0x00C5, "jmp pin address");

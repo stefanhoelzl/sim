@@ -125,7 +125,10 @@ fn check(class: Range<usize>, cond: u16) {
         let mut sides = [start.isa.clone(), isa(1)].map(|isa| {
             let mut core = start.clone();
             core.isa = isa;
-            (with_arena(1 << 20).unwrap(), core)
+            (
+                with_arena(1 << 20).expect("a translator with a 1 MiB arena builds"),
+                core,
+            )
         });
         for values in VALUES {
             for flags in [0b0010, 0b1101] {

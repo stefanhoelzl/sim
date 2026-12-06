@@ -62,7 +62,9 @@ fn chip() -> Bus<Chip> {
     };
     let mut bus = Bus::new(state);
     for base in [FLASH, RAM, DATA] {
-        bus.view_mut(base).unwrap().copy_from_slice(&BYTES);
+        bus.view_mut(base)
+            .expect("each window has a view")
+            .copy_from_slice(&BYTES);
     }
     bus
 }
@@ -138,7 +140,7 @@ fn a_clone_equals_its_bus_and_view_mut_changes_its_bytes() {
     let mut bus = chip();
     let clone = bus.clone();
     assert_eq!(clone, bus);
-    bus.view_mut(RAM).unwrap()[..2].fill(0);
+    bus.view_mut(RAM).expect("RAM has a view")[..2].fill(0);
     assert_ne!(clone, bus);
     assert_eq!(bus.fetch(RAM, Width::W16), Ok(0));
     assert_eq!(clone.fetch(RAM, Width::W16), Ok(0x2211));

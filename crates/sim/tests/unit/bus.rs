@@ -92,7 +92,7 @@ fn parts(alignment: Alignment) -> Vec<Part> {
         Alignment::Split { transfers, then } => {
             transfers
                 .read(&mut |t| bus.read(t, || AT).map(|(value, _)| value))
-                .unwrap();
+                .expect("every transfer reads on a bus with a window everywhere");
             then
         }
         Alignment::Refused(kind) => Some(kind),
@@ -557,7 +557,7 @@ fn a_value_above_the_width_of_a_transfer_is_masked() {
 
 /// The transfer of `width` at `addr`.
 fn aligned(addr: u32, width: Width) -> Transfer {
-    Transfer::new(addr, width).unwrap()
+    Transfer::new(addr, width).expect("an aligned transfer")
 }
 
 /// Each width at each offset from a word boundary, at the start, in, and at the end of the address space: a transfer

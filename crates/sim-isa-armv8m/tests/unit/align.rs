@@ -242,7 +242,15 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         );
     }
     let edges = core(0x6000_0000);
-    assert_eq!(edges.bus().view(0x6000_0000).unwrap().len() % 2, 0);
+    assert_eq!(
+        edges
+            .bus()
+            .view(0x6000_0000)
+            .expect("the edge window has a view")
+            .len()
+            % 2,
+        0
+    );
 }
 
 impl Chip for Everywhere {
@@ -268,7 +276,9 @@ fn core(pc: u32) -> Core<Armv8m, Bus<Edges>> {
     let code: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     let mut bus = Bus::new(Edges { code: Flash });
     for target in EDGES {
-        bus.view_mut(target.base).unwrap().copy_from_slice(&code);
+        bus.view_mut(target.base)
+            .expect("each edge target has a view")
+            .copy_from_slice(&code);
     }
     Core::new(
         isa(),
@@ -277,7 +287,8 @@ fn core(pc: u32) -> Core<Armv8m, Bus<Edges>> {
             pc,
             ..Armv8mState::default()
         },
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+            .expect("a clock at 160 MHz"),
         CycleBudget::new(CycleAt::new(1)),
         bus,
     )
@@ -302,13 +313,17 @@ fn a_fetch_from_an_execute_never_address_faults_whatever_target_lies_there() {
             addr: pc,
             access: AccessKind::Fetch,
         };
-        let end = Translator::new().unwrap().run(&mut core);
+        let end = Translator::new()
+            .expect("the translator builds")
+            .run(&mut core);
         assert_eq!(end, RunEnd::Fault { pc, fault }, "{pc:#x}");
         assert_eq!((core.state.r[0], core.budget.now()), (0, CycleAt::ZERO));
     }
     for pc in [0x3FFF_FFFE, 0x6000_0000, 0x9FFF_FFFE] {
         let mut core = core(pc);
-        let end = Translator::new().unwrap().run(&mut core);
+        let end = Translator::new()
+            .expect("the translator builds")
+            .run(&mut core);
         assert_eq!((end, core.state.r[0]), (RunEnd::BudgetSpent, 1), "{pc:#x}");
     }
     let fault = Fault {

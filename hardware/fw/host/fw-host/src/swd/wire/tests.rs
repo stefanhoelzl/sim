@@ -27,7 +27,7 @@ const ID: u32 = 0x0BE1_2477;
 /// The setup of the driver on `pio`, then the state machine enabled.
 fn set_up(pio: Pio) -> Wire {
     let mut wire = Wire::new(pio);
-    for write in setup(Divider::new(1000).unwrap(), 0) {
+    for write in setup(Divider::new(1000).expect("1000 kHz is a divider"), 0) {
         wire.apply(&write);
     }
     wire.apply(&ctrl(ctrl_run(0)));
@@ -263,7 +263,10 @@ fn a_sequence_clocks_every_bit_low_then_high_and_holds_swclk_high_to_the_end() {
     let line_reset = (1 << 51) - 1;
     wire.apply(&ctrl(CTRL_STOP));
     wire.force(
-        &sequence(SequenceLen::try_from(64).unwrap(), line_reset),
+        &sequence(
+            SequenceLen::try_from(64).expect("64 is a sequence length"),
+            line_reset,
+        ),
         Pacing::HalfBit,
     );
     let samples = wire
@@ -393,7 +396,7 @@ fn a_change_of_either_fifo_join_flushes_both_fifos() {
 
 #[test]
 fn forced_instructions_under_a_stale_execctrl_would_release_swclk() {
-    let mut writes = setup(Divider::new(1000).unwrap(), 0);
+    let mut writes = setup(Divider::new(1000).expect("1000 kHz is a divider"), 0);
     let execctrl = writes.remove(1);
     writes.insert(6, execctrl);
     let mut wire = Wire::new(stale());
@@ -412,7 +415,7 @@ fn the_wire_reports_the_hosts_breaks_of_the_protocol() {
     let mut wire = ready();
     // SWDIO driven high, SWCLK high, then SWDIO low while SWCLK stays high.
     wire.force(
-        &sequence(SequenceLen::try_from(1).unwrap(), 1)[..3],
+        &sequence(SequenceLen::try_from(1).expect("1 is a sequence length"), 1)[..3],
         Pacing::Now,
     );
     wire.force(&[MOV_PINS_NULL], Pacing::Now);
@@ -476,14 +479,15 @@ fn the_restart_of_attach_leaves_nrst_asserted() {
 
 /// The idle packet of exactly `cycles` idle cycles.
 fn idle(cycles: u32) -> Packet {
-    let idle = Idle::within(cycles).unwrap();
+    let idle = Idle::within(cycles).expect("the cycles fit one idle packet");
     assert_eq!(idle.cycles(), cycles);
     Packet::Idle(idle)
 }
 
 /// The PIO cycles `Wire::send` counts for `packet` alone: the entry's refill, the packet, and the next entry's stall.
 fn lone(packet: Packet) -> usize {
-    usize::try_from(REFILL_CYCLES + packet.cycles() + 1).unwrap()
+    usize::try_from(REFILL_CYCLES + packet.cycles() + 1)
+        .expect("a lone packet's cycles fit a usize")
 }
 
 /// Sends a write and checks that it runs as sent and that neither side broke the protocol.
@@ -511,7 +515,7 @@ fn an_idle_packet_clocks_its_cycles_with_swdio_low_in_one_word_each_way() {
         assert_eq!(packet.cycles(), 4 * n + 4);
         assert_eq!(
             wire.target.edges,
-            vec![Some(false); usize::try_from(n).unwrap()],
+            vec![Some(false); usize::try_from(n).expect("n idle cycles fit a usize")],
             "{n}: n idle cycles, SWDIO driven low"
         );
         assert_eq!(wire.rx.len(), 1, "{n}");
@@ -565,7 +569,10 @@ fn an_idle_packet_after_a_sequence_of_ones_holds_swdio_low() {
     let mut wire = ready();
     wire.apply(&ctrl(CTRL_STOP));
     wire.force(
-        &sequence(SequenceLen::try_from(8).unwrap(), 0xFF),
+        &sequence(
+            SequenceLen::try_from(8).expect("8 is a sequence length"),
+            0xFF,
+        ),
         Pacing::HalfBit,
     );
     wire.apply(&ctrl(ctrl_run(0)));
@@ -719,7 +726,7 @@ fn steady(packet: Packet, prepare: impl Fn(&mut Wire)) -> u32 {
     let mut two = ready();
     prepare(&mut two);
     prepare(&mut two);
-    u32::try_from(two.send(&[packet, packet]) - single).unwrap()
+    u32::try_from(two.send(&[packet, packet]) - single).expect("a packet's cycles fit a u32")
 }
 
 #[test]

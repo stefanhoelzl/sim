@@ -223,7 +223,7 @@ fn addresses(windows: &[(u32, u32)]) -> Vec<u32> {
 fn filled<C: Chip<State = Seen>>(windows: &[(u32, u32)]) -> Bus<C> {
     let mut bus = Bus::<C>::new(Seen::new());
     for (index, &(base, size)) in (0..).zip(windows).step_by(2) {
-        let bytes = bus.view_mut(base).unwrap();
+        let bytes = bus.view_mut(base).expect("each even target has a view");
         for offset in (0..size).step_by(4) {
             let word = content(index, offset, Width::W32).to_le_bytes();
             bytes[offset as usize..][..4].copy_from_slice(&word);
@@ -254,9 +254,14 @@ fn check<C: Chip<State = Seen>>(_: C) {
     for addr in addresses(&windows) {
         for width in [Width::W8, Width::W16, Width::W32] {
             let addr = addr & !(width.bytes() - 1);
-            let transfer = sim::memory::Transfer::new(addr, width).unwrap();
+            let transfer = sim::memory::Transfer::new(addr, width).expect("an aligned transfer");
             let route = expected(&windows, addr, width.bytes());
-            let index = route.map(|(index, offset)| (u32::try_from(index).unwrap(), offset));
+            let index = route.map(|(index, offset)| {
+                (
+                    u32::try_from(index).expect("a target index fits a u32"),
+                    offset,
+                )
+            });
             let mask = u32::MAX >> (32 - 8 * width.bytes());
             let label = format!("{addr:#x} {width:?}");
             let even = |&(index, _): &(u32, u32)| index.is_multiple_of(2);
@@ -314,7 +319,8 @@ sim_test_support::test_each!(check; [
 fn a_chip_without_a_window_answers_each_access_and_fetch_with_a_bus_fault() {
     let mut bus = Bus::<NoWindow>::new(Seen::new());
     for addr in [0, 0x2000_0000, 0xFFFF_FFFC] {
-        let transfer = sim::memory::Transfer::new(addr, Width::W32).unwrap();
+        let transfer =
+            sim::memory::Transfer::new(addr, Width::W32).expect("an aligned word transfer");
         assert_eq!(bus.fetch(addr, Width::W32), Err(BusFault::new()));
         assert_eq!(bus.read(transfer, || AT), Err(BusFault::new()));
         assert_eq!(bus.write(transfer, 0, || AT), Err(BusFault::new()));

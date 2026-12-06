@@ -103,7 +103,7 @@ fn core() -> Core<Armv8m, Bus<Three>> {
     let mut bus = Bus::new(rams);
     for base in [LOW, HIGH, ACROSS] {
         bus.view_mut(base)
-            .unwrap()
+            .expect("each window has a view")
             .copy_from_slice(&BKPT.to_le_bytes().repeat(SIZE as usize / 2));
     }
     Core::new(
@@ -141,8 +141,8 @@ fn changes(
     addr: u32,
     value: u32,
 ) -> bool {
-    let transfer = Transfer::new(addr, Width::W16).unwrap();
-    write(core, transfer, value).unwrap();
+    let transfer = Transfer::new(addr, Width::W16).expect("an aligned halfword transfer");
+    write(core, transfer, value).expect("the bus accepts the write");
     let flushes = stats(translator).flushes;
     translate(translator, core, PROBE);
     stats(translator).flushes != flushes
@@ -152,10 +152,13 @@ fn changes(
 /// §C2.4.119), then BKPT, turned into `MOVS r0, #7`.
 #[test]
 fn a_host_write_through_bus_mut_into_translated_code_runs_the_new_code() {
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core();
     let mut run_with = |core: &mut Core<Armv8m, Bus<Three>>, movs: u16| {
-        core.bus_mut().view_mut(LOW).unwrap()[..2].copy_from_slice(&movs.to_le_bytes());
+        core.bus_mut()
+            .view_mut(LOW)
+            .expect("the low window has a view")[..2]
+            .copy_from_slice(&movs.to_le_bytes());
         core.state.pc = LOW;
         core.budget
             .set_deadline(CycleAt::new(core.budget.now().get() + 100));
@@ -174,7 +177,7 @@ fn a_host_write_through_bus_mut_into_translated_code_runs_the_new_code() {
 #[test]
 fn two_windows_in_one_16_mb_have_each_its_range_and_are_each_changed() {
     for (window, other) in [(LOW, HIGH), (HIGH, LOW)] {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
         translate(&mut translator, &mut core, window + 0x42);
         let label = format!("{window:#x}");
@@ -206,7 +209,7 @@ fn two_windows_in_one_16_mb_have_each_its_range_and_are_each_changed() {
 fn a_window_across_two_16_mb_is_widened_and_changed_on_each_side_of_the_line() {
     let line = ACROSS + 0x80;
     for (fetched, beside) in [(line - 2, line), (line, line - 2)] {
-        let mut translator = Translator::new().unwrap();
+        let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
         translate(&mut translator, &mut core, fetched);
         let label = format!("{fetched:#x}");
@@ -216,7 +219,7 @@ fn a_window_across_two_16_mb_is_widened_and_changed_on_each_side_of_the_line() {
         assert!(!marked(&core, fetched), "{label}");
     }
     // Both sides fetched: a change on either side empties the range of both.
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core();
     translate(&mut translator, &mut core, line - 2);
     translate(&mut translator, &mut core, line);
@@ -253,13 +256,15 @@ fn a_core_that_fetched_nothing_writes_and_widens_no_range() {
         Bus::<DataOnly>::new(Ram),
     );
     for addr in [0x2000_0004, 0x3000_0004] {
-        let transfer = Transfer::new(addr, Width::W32).unwrap();
+        let transfer = Transfer::new(addr, Width::W32).expect("an aligned word transfer");
         let written = write(&mut core, transfer, 0x1234_5678).is_ok();
         assert_eq!(written, addr == 0x2000_0004, "{addr:#x}");
         assert!(!marked(&core, addr), "{addr:#x}");
     }
     assert_eq!(
-        core.bus().view(0x2000_0000).unwrap()[4..8],
+        core.bus()
+            .view(0x2000_0000)
+            .expect("the RAM at 0x2000_0000 has a view")[4..8],
         [0x78, 0x56, 0x34, 0x12]
     );
 }

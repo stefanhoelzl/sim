@@ -133,7 +133,11 @@ fn a_carry_value_is_a_byte_zero_extended() {
     let (mut out, mut cold) = (BlockOut::new(layout()), Colds::new());
     let mut x = emitter_in(&mut out, &mut cold);
     x.carry();
-    let code: Vec<u8> = x.into_out().finish().unwrap().collect();
+    let code: Vec<u8> = x
+        .into_out()
+        .finish()
+        .expect("the carry code assembles")
+        .collect();
     assert_starts(&code, &x64(|a| movzx(a, RAX, C)), "carry");
 }
 
@@ -288,7 +292,8 @@ fn the_samples_chip_is_sorted_and_the_bus_holds_each_window_s_bytes() {
         .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let core = core_of(&[]);
-    let lengths = [CODE, RAM].map(|base| core.bus().view(base).unwrap().len());
+    let lengths =
+        [CODE, RAM].map(|base| core.bus().view(base).expect("each window has a view").len());
     let sizes: Vec<usize> = SAMPLES_CHIP
         .iter()
         .map(|t| t.shape.size() as usize)
@@ -311,12 +316,15 @@ fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Bus<Samples>> {
         code: Flash,
         ram: Ram,
     });
-    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
-    bus.view_mut(RAM).unwrap().fill(0x81);
+    bus.view_mut(CODE).expect("the code window has a view")[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(RAM)
+        .expect("the RAM window has a view")
+        .fill(0x81);
     Core::new(
         capped(1),
         Armv8mState::default(),
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+            .expect("a clock at 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
         bus,
     )
@@ -331,7 +339,9 @@ fn run_sample(
     flags: [u32; 6],
 ) -> (RunEnd, Armv8mState, [u32; 6]) {
     let mut state = Armv8mState {
-        r: core::array::from_fn(|k| base + 0x40 * u32::try_from(k).unwrap()),
+        r: core::array::from_fn(|k| {
+            base + 0x40 * u32::try_from(k).expect("a register index that fits u32")
+        }),
         exclusive,
         sp: RAM + 0x800,
         other_sp: RAM + 0xC00,
@@ -372,8 +382,10 @@ fn program(instance: &Instance) -> [u16; 4] {
 fn runs_of(samples: &[(String, Instance)]) -> ([bool; 6], [bool; 6]) {
     let code: Vec<[u16; 4]> = samples.iter().map(|(_, i)| program(i)).collect();
     // A translator for each core: each chip has a code key of its own, and a translator flushes at every change of it.
-    let [mut narrow_translator, mut wide_translator] =
-        [Translator::new().unwrap(), Translator::new().unwrap()];
+    let [mut narrow_translator, mut wide_translator] = [
+        Translator::new().expect("the narrow translator builds"),
+        Translator::new().expect("the wide translator builds"),
+    ];
     let [mut clear, mut set] = [core_of(&code), core_of(&code)];
     let (mut read, mut written) = ([false; 6], [false; 6]);
     let conditions = (0..14_u8).cycle().map(|cond| cond << 4 | 8);
@@ -431,7 +443,12 @@ fn each_flag_word_is_read_and_written() {
     ];
     let samples: Vec<(String, Instance)> = named
         .into_iter()
-        .map(|(hw1, hw2)| (format!("{hw1:04x} {hw2:04x}"), decode(hw1, hw2).unwrap()))
+        .map(|(hw1, hw2)| {
+            (
+                format!("{hw1:04x} {hw2:04x}"),
+                decode(hw1, hw2).expect("a sample that decodes"),
+            )
+        })
         .collect();
     assert_eq!(runs_of(&samples), ([true; 6], [true; 6]));
 }
@@ -446,15 +463,22 @@ fn offsets_taken(source: &str) -> impl Iterator<Item = &str> {
 
 /// The Rust files below `dir`, each its name and its text, but those of a directory of tests.
 fn sources(dir: &Path, into: &mut Vec<(String, String)>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_str().unwrap();
+    for entry in std::fs::read_dir(dir).expect("the source directory reads") {
+        let path = entry.expect("a directory entry").path();
+        let name = path
+            .file_name()
+            .expect("an entry with a file name")
+            .to_str()
+            .expect("a UTF-8 file name");
         if path.is_dir() {
             if name != "tests" {
                 sources(&path, into);
             }
         } else {
-            into.push((name.to_owned(), std::fs::read_to_string(&path).unwrap()));
+            into.push((
+                name.to_owned(),
+                std::fs::read_to_string(&path).expect("the source file reads"),
+            ));
         }
     }
 }
@@ -482,7 +506,8 @@ const ENDS: [u32; 5] = [2, 6, 8, 10, 12];
 
 /// The ISA with blocks of at most `cap` instructions.
 fn capped(cap: usize) -> Armv8m {
-    with_block_cap(isa(), NonZeroUsize::new(cap).unwrap()).unwrap()
+    with_block_cap(isa(), NonZeroUsize::new(cap).expect("a nonzero block cap"))
+        .expect("the capped ISA builds")
 }
 
 /// The code of the block of `PROGRAM`, or of its first `count` instructions, and the bytes its translation fetched:
@@ -500,15 +525,22 @@ fn fetched(isa: &Armv8m, count: Option<usize>) -> (Vec<u8>, u32) {
         None => isa.translate(&mut fetch, key, &mut out),
         Some(count) => isa.translate_first(&mut fetch, key, count, &mut out),
     }
-    .unwrap();
+    .expect("the program translates");
     let addresses: Vec<u32> = (CODE..CODE + ENDS[4])
         .step_by(2)
         .filter(|addr| fetch.fetched.contains(addr))
         .collect();
-    let end = addresses.last().unwrap() + 2 - CODE;
+    let end = addresses
+        .last()
+        .expect("the translation fetched a halfword")
+        + 2
+        - CODE;
     let halfwords: Vec<u32> = (0..end).step_by(2).map(|at| CODE + at).collect();
     assert_eq!(addresses, halfwords);
-    (out.finish().unwrap().collect(), end)
+    (
+        out.finish().expect("the block's code assembles").collect(),
+        end,
+    )
 }
 
 /// The block of a stop fetches no instruction past its count, and is the block of that cap.

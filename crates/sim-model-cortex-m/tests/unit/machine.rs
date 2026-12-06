@@ -30,7 +30,7 @@ fn the_cpu_only_description_is_sorted_and_its_ends_are_even() {
         assert_eq!((base % 4, size % 4), (0, 0));
     }
     let soc = Bus::<CpuOnly>::new(cpu_only());
-    let lengths = [FLASH, SRAM].map(|base| soc.view(base).unwrap().len());
+    let lengths = [FLASH, SRAM].map(|base| soc.view(base).expect("each memory has a view").len());
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
@@ -41,14 +41,18 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = CPU_ONLY);
 #[test]
 fn a_core_clock_whose_period_isn_t_whole_picoseconds_is_refused() {
     for hz in [48_000_000, 120_000_000] {
-        let clock = Freq::from_hz(hz).unwrap();
+        let clock = Freq::from_hz(hz).expect("the frequency is not 0");
         let config = CortexMConfig {
             clock,
             vtor: FLASH,
             halting_debug: true,
         };
         let soc = Bus::<CpuOnly>::new(cpu_only());
-        let core = CortexM::new(config, soc, Translator::new().unwrap());
+        let core = CortexM::new(
+            config,
+            soc,
+            Translator::new().expect("the translator builds"),
+        );
         assert_eq!(core.err(), Some(PeriodNotWhole(clock)), "{hz}");
     }
 }
@@ -58,7 +62,8 @@ fn a_core_clock_whose_period_isn_t_whole_picoseconds_is_refused() {
 #[test]
 fn the_cpu_only_flash_and_sram_answer_the_path() {
     let mut soc = Bus::<CpuOnly>::new(cpu_only());
-    soc.view_mut(FLASH).unwrap()[..4].copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
+    soc.view_mut(FLASH).expect("the flash has a view")[..4]
+        .copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
     let at = Instant::from_ps(0);
     let flash_end = FLASH + FLASH_SIZE - 4;
     assert_eq!(

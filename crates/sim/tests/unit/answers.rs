@@ -86,15 +86,15 @@ fn a_write_answers_the_id_of_the_target_whose_bytes_it_changed() {
         (CODE + 0xE, Width::W16),
         (CODE + 3, Width::W8),
     ] {
-        let transfer = Transfer::new(addr, width).unwrap();
+        let transfer = Transfer::new(addr, width).expect("an aligned transfer in the code");
         let id = bus
             .write(transfer, 0xA5A5_A5A5, || AT)
-            .unwrap()
+            .expect("the write to the code is in the window")
             .map(Change::target);
         assert_eq!(id.map(usize::from), Some(0), "{addr:#x}");
         assert_eq!(id, TargetId::holding::<Three>(addr), "{addr:#x}");
     }
-    let word = |addr| Transfer::new(addr, Width::W32).unwrap();
+    let word = |addr| Transfer::new(addr, Width::W32).expect("an aligned word transfer");
     let data = bus.write(word(DATA), 1, || AT);
     assert_eq!(
         data.map(|change| change.map(Change::target)),
@@ -106,8 +106,8 @@ fn a_write_answers_the_id_of_the_target_whose_bytes_it_changed() {
     );
     assert_eq!(bus.write(word(ROM), 1, || AT), Ok(None));
     assert_eq!(bus.write(word(ROM + 0x10), 1, || AT), Err(BusFault::new()));
-    assert_eq!(bus.view(DATA).unwrap()[0], 1);
-    assert_eq!(bus.view(ROM).unwrap(), [0; 0x10]);
+    assert_eq!(bus.view(DATA).expect("the data target has a view")[0], 1);
+    assert_eq!(bus.view(ROM).expect("the ROM has a view"), [0; 0x10]);
 }
 
 /// The target that holds an address is the one whose window holds its byte, by index; below, between, and past the

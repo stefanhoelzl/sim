@@ -7,7 +7,7 @@ use fw_protocol::{
 };
 
 fn sm(n: u8) -> Sm {
-    Sm::try_from(n).unwrap()
+    Sm::try_from(n).expect("sm n exists")
 }
 
 #[test]

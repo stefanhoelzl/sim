@@ -25,7 +25,7 @@ fn a_register_other_than_the_pc_excludes_15() {
     assert_eq!(RegNotPc::new(15), None);
     assert_eq!(RegNotPc::new(0x1F), None);
     assert_eq!(RegNotPc::new(0x10).map(RegNotPc::number), Some(0));
-    let r = RegNotPc::new(3).unwrap();
+    let r = RegNotPc::new(3).expect("r3 isn't the pc");
     assert_eq!(Reg::from(r).number(), 3);
 }
 
@@ -258,9 +258,11 @@ fn the_tables_find_each_encoding() {
 
 #[test]
 fn a_record_holds_its_instruction_and_its_length() {
-    let record = PROBE.decode16(0x46A5).unwrap();
+    let record = PROBE.decode16(0x46A5).expect("0x46A5 decodes");
     assert_eq!((record.entry().name(), record.length()), ("Move", 2));
-    let record = PROBE.decode32(0xF0F0, 0x0123).unwrap();
+    let record = PROBE
+        .decode32(0xF0F0, 0x0123)
+        .expect("0xF0F0 0x0123 decodes");
     assert_eq!((record.entry().name(), record.length()), ("Wide", 4));
     let copy: Record<Probe> = record;
     assert_eq!(copy.length(), 4);
@@ -296,7 +298,7 @@ fn with_a_large_stack(f: impl FnOnce() + Send) {
         let worker = std::thread::Builder::new()
             .stack_size(256 << 20)
             .spawn_scoped(scope, f)
-            .unwrap();
+            .expect("the thread with a large stack spawns");
         if let Err(panic) = worker.join() {
             std::panic::resume_unwind(panic);
         }
@@ -437,7 +439,7 @@ fn the_more_specific_pattern_wins_whatever_the_order() {
 
 #[test]
 fn the_types_clone_and_construct_at_run_time() {
-    let record = PROBE.decode16(0x46A5).unwrap();
+    let record = PROBE.decode16(0x46A5).expect("0x46A5 decodes");
     assert_eq!(Clone::clone(&record).length(), 2);
     let pattern = Pattern::new(0xFF00, 0x4600, 16);
     let field = EncodingField::<Probe>::new("Rd", &[(0, 4)], Kind::Register);

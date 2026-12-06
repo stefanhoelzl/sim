@@ -17,7 +17,7 @@ fn decodes_to_its_results(seq: u16, results: &[OpResult<'_>]) {
         writer.answer(result);
     }
     let len = writer.finish();
-    let response = decode_response(&buf[..len]).unwrap();
+    let response = decode_response(&buf[..len]).expect("the written response decodes");
     assert_eq!(response.seq, seq);
     assert_eq!(response.results.as_slice(), results);
 }
@@ -25,13 +25,15 @@ fn decodes_to_its_results(seq: u16, results: &[OpResult<'_>]) {
 /// An op that may get `result`, or `StopAll` where every op may.
 fn op_for(result: &OpResult<'_>) -> Op<'static> {
     let first = |n: usize| {
-        (0..u8::try_from(n).unwrap())
+        (0..u8::try_from(n).expect("a channel count fits a byte"))
             .map(tests::v::<_, Channel>)
             .collect::<Channels>()
     };
     match result {
-        OpResult::Data(bytes) => Len::try_from(u16::try_from(bytes.len()).unwrap())
-            .map_or(Op::StopAll, |len| Op::BufRead { offset: 0, len }),
+        OpResult::Data(bytes) => {
+            Len::try_from(u16::try_from(bytes.len()).expect("a data length fits a u16"))
+                .map_or(Op::StopAll, |len| Op::BufRead { offset: 0, len })
+        }
         OpResult::Session(_) => Op::SessionStart { protocol: 1 },
         OpResult::PioStatus(_) => Op::PioStatus { block: Block::Pio0 },
         OpResult::DmaStatus(list) => Op::DmaStatus {
@@ -90,7 +92,7 @@ fn fit(is_kind: fn(&OpResult<'_>) -> bool) {
     for result in of_kind(is_kind) {
         let worst = op_for(&result).worst_case_response();
         let len = postcard::to_slice(&result, &mut std::vec![0; 32 * 1024])
-            .unwrap()
+            .expect("the result encodes")
             .len();
         assert!(len <= worst, "{result:?}: {len} > {worst}");
     }

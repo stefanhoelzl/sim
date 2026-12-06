@@ -75,7 +75,9 @@ pub(super) fn chip(code: Vec<u8>, ram: Vec<u8>) -> Bus<Memories> {
     });
     for (base, bytes) in [(CODE, code), (0x2000_0000, ram)] {
         assert!(bytes.len() <= SIZE as usize, "{} bytes", bytes.len());
-        bus.view_mut(base).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+        bus.view_mut(base)
+            .expect("each window of the chip has a view")[..bytes.len()]
+            .copy_from_slice(&bytes);
     }
     bus
 }
@@ -124,7 +126,7 @@ pub(super) fn code_only(code: &[u8]) -> Bus<CodeOnly> {
         code: Flash,
         ram: Ram,
     });
-    bus.view_mut(CODE).unwrap()[..code.len()].copy_from_slice(code);
+    bus.view_mut(CODE).expect("the code window has a view")[..code.len()].copy_from_slice(code);
     bus
 }
 
@@ -155,7 +157,7 @@ fn the_code_only_chip_is_one_window_of_even_ends() {
     for size in LENGTHS {
         assert!(size <= CODE_ONLY[0].shape.size() && size % 2 == 0, "{size}");
         let soc = code_only(&vec![0xA5; size as usize]);
-        let bytes = soc.view(CODE).unwrap();
+        let bytes = soc.view(CODE).expect("the code window has a view");
         assert_eq!(
             bytes.iter().take_while(|&&b| b == 0xA5).count(),
             size as usize
@@ -172,7 +174,11 @@ sim_test_support::test_routes!(each_access_takes_its_route_of_the_code_only_chip
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let soc = chip(Vec::new(), Vec::new());
-    let lengths = [CODE, 0x2000_0000].map(|base| soc.view(base).unwrap().len());
+    let lengths = [CODE, 0x2000_0000].map(|base| {
+        soc.view(base)
+            .expect("each window of the chip has a view")
+            .len()
+    });
     for target in CHIP {
         assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
@@ -220,7 +226,7 @@ fn isa() -> Armv8m {
         },
         |_| Cycles1::ONE,
     )
-    .unwrap()
+    .expect("a valid Armv8-M configuration")
 }
 
 /// The options the emitter tests write with: the DSP extension, BASEPRI's top four bits, the cases resolved by
@@ -245,8 +251,8 @@ fn block(code: &[u16]) -> Vec<u8> {
     };
     isa()
         .translate(&mut Recorder::new(&space), key, &mut out)
-        .unwrap();
-    out.finish().unwrap().collect()
+        .expect("the block translates");
+    out.finish().expect("the block's code assembles").collect()
 }
 
 /// A block written into a `BlockOut` that wrote another before, finished or not, then was cleared, has the bytes of
@@ -269,19 +275,27 @@ fn a_cleared_block_out_writes_the_bytes_of_a_fresh_one() {
         out.clear();
         isa()
             .translate(&mut Recorder::new(space), key(CODE + 0x100), out)
-            .unwrap();
-        out.finish().unwrap().collect()
+            .expect("the second block translates");
+        out.finish()
+            .expect("the second block's code assembles")
+            .collect()
     };
     let fresh = write_second(&mut space, &mut BlockOut::new(layout()));
     let mut reused = BlockOut::new(layout());
     isa()
         .translate(&mut Recorder::new(&space), key(CODE), &mut reused)
-        .unwrap();
-    assert_ne!(reused.finish().unwrap().collect::<Vec<u8>>(), fresh);
+        .expect("the first block translates");
+    assert_ne!(
+        reused
+            .finish()
+            .expect("the first block's code assembles")
+            .collect::<Vec<u8>>(),
+        fresh
+    );
     assert_eq!(write_second(&mut space, &mut reused), fresh);
     isa()
         .translate(&mut Recorder::new(&space), key(CODE), &mut reused)
-        .unwrap();
+        .expect("the first block translates again");
     assert_eq!(write_second(&mut space, &mut reused), fresh);
 }
 
@@ -414,7 +428,13 @@ fn emit_at(instance: &Instance, live: Flags, itstate: u8, layout: Layout) -> (Ef
     x.instruction(instance.word(), instance.emit(), &instance.effects(), &site);
     x.end(CODE + 4, 1);
     let did = x.observed();
-    (did, x.into_out().finish().unwrap().collect())
+    (
+        did,
+        x.into_out()
+            .finish()
+            .expect("the instruction's code assembles")
+            .collect(),
+    )
 }
 
 /// What `instance`'s emitter did, written outside an IT block at the block's start with `live` flags read after it.
@@ -536,7 +556,7 @@ fn a_load_of_the_pc_tests_its_alignment_unless_the_core_executes_it() {
     let mut test = dynasmrt::VecAssembler::<dynasmrt::x64::X64Relocation>::new(0);
     let address = HostReg::Rcx.id();
     dynasm!(test ; .arch x64 ; test Rd(address), 3);
-    let test = test.finalize().unwrap();
+    let test = test.finalize().expect("the test instruction assembles");
     let written = |resolutions: crate::Resolutions| {
         let key = BlockKey {
             pc: CODE,
@@ -546,7 +566,10 @@ fn a_load_of_the_pc_tests_its_alignment_unless_the_core_executes_it() {
         let mut cold = Colds::new();
         let mut x = Emitter::new(&mut out, &mut cold, key, options(resolutions));
         x.instruction(load.word(), load.emit(), &load.effects(), &Site::default());
-        x.into_out().finish().unwrap().collect::<Vec<u8>>()
+        x.into_out()
+            .finish()
+            .expect("the load's code assembles")
+            .collect::<Vec<u8>>()
     };
     let (nop, raise) = (written(|_| crate::Resolution::Nop), written(undefined));
     let executed = written(|_| crate::Resolution::Execute);
@@ -658,7 +681,11 @@ fn a_store_of_rax_at_rdx_swaps_them() {
     let mut x = emitter_in(&mut out, &mut cold);
     let (rax, _, rdx) = (x.scratch(), x.scratch(), x.scratch());
     x.store(sim::memory::Width::W32, sim::Align::Any, rdx, rax);
-    let code: Vec<u8> = x.into_out().finish().unwrap().collect();
+    let code: Vec<u8> = x
+        .into_out()
+        .finish()
+        .expect("the store's code assembles")
+        .collect();
     let swap = x64(|a| dynasm!(a ; .arch x64 ; xchg eax, edx));
     assert_access(&code, &[swap], false, 4);
 }
@@ -700,7 +727,7 @@ const SP: HostReg = HostReg::R12;
 fn x64(write: impl FnOnce(&mut X64)) -> Vec<u8> {
     let mut a = X64::new(0);
     write(&mut a);
-    a.finalize().unwrap()
+    a.finalize().expect("the expected bytes assemble")
 }
 
 /// The REX prefix of a 32-bit instruction whose `ModRM` reg is `reg`, whose SIB index is `index`, and whose r/m or SIB
@@ -998,11 +1025,11 @@ fn a_load_from_the_stack_computes_its_address_in_eax() {
 /// store, `STRH r1, [r2]` (T1, §C2.4.228), in and outside an IT block, and no load, `LDRH r1, [r2]` (T1, §C2.4.82).
 #[test]
 fn a_store_and_no_load_tests_for_a_change_of_code() {
-    let changed = i8::try_from(layout().changed).unwrap();
+    let changed = i8::try_from(layout().changed).expect("the change flag's offset fits 8 bits");
     let test = x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [BYTE rsp + changed], 0));
     let (store, load) = (
-        super::decode(0x8011, 0).unwrap(),
-        super::decode(0x8811, 0).unwrap(),
+        super::decode(0x8011, 0).expect("STRH r1, [r2] decodes"),
+        super::decode(0x8811, 0).expect("LDRH r1, [r2] decodes"),
     );
     for itstate in [0, 0x08] {
         let (_, code) = emit_at(&store, Flags::ALL, itstate, layout());
@@ -1030,7 +1057,7 @@ fn no_span_holds_a_store() {
         };
         isa()
             .translate(&mut Recorder::new(&space), key, &mut out)
-            .unwrap();
+            .expect("the block translates");
         let span = |pc: u32| out.boundaries().iter().find(|b| b.pc == pc).map(|b| b.span);
         let spans = [span(CODE + 2), span(CODE + 4), span(CODE + 6)];
         assert_eq!(spans, [Some(1), Some(0), Some(0)], "{store:#06x}");

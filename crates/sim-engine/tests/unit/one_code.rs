@@ -22,7 +22,7 @@ const FILLER_BLOCK: u64 = 121;
 /// next (T2, §C2.4.19, -2: the next halfword pair), then `B .`: more blocks than the smallest arena, 256 KiB, holds.
 pub(crate) fn filler() -> Core<Armv8m, Bus<Memories>> {
     let blocks = (CODE + CODE_SIZE - FILL - 2) / 4;
-    let movs = |k: u32| 0x2000 | u16::try_from(k % 256).unwrap();
+    let movs = |k: u32| 0x2000 | u16::try_from(k % 256).expect("a value below 256 fits a halfword");
     let mut program = vec![0; ((FILL - CODE) / 2) as usize];
     program.extend((0..blocks).flat_map(|k| [movs(k), 0xE7FF]));
     program.push(B_SELF);
@@ -56,7 +56,8 @@ pub(crate) fn fill(translator: &mut Translator<Armv8m, Memories>) -> Core<Armv8m
 /// r0 is that block's `MOVS`'s.
 #[test]
 fn the_filler_fills_the_smallest_arena_once() {
-    let mut translator = with_arena(256 << 10).unwrap();
+    let mut translator =
+        with_arena(256 << 10).expect("a translator with the smallest arena builds");
     let filler = fill(&mut translator);
     let stats = stats(&translator);
     let blocks = (filler.state.pc - FILL) / 4;
@@ -69,12 +70,16 @@ fn the_filler_fills_the_smallest_arena_once() {
 #[test]
 fn a_core_run_in_slices_ends_as_on_a_fresh_translator() {
     let start = core(&ADDS_LOOP, &[]);
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut sliced = start.clone();
     run(&mut translator, &mut sliced, 500);
     run(&mut translator, &mut sliced, 1000);
     let mut whole = start;
-    run(&mut Translator::new().unwrap(), &mut whole, 1000);
+    run(
+        &mut Translator::new().expect("the translator builds"),
+        &mut whole,
+        1000,
+    );
     assert_eq!(sliced.state, whole.state);
     assert_eq!(sliced.budget.now(), whole.budget.now());
     assert_eq!(sliced.bus(), whole.bus());
@@ -85,7 +90,7 @@ fn a_core_run_in_slices_ends_as_on_a_fresh_translator() {
 /// full arena.
 #[test]
 fn a_core_of_other_code_runs_its_own_through_the_same_translator() {
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(1 << 20).expect("a translator with a 1 MiB arena builds");
     let mut first = core(&[0x2001, 0x2102, B_SELF], &[]);
     assert_eq!(run(&mut translator, &mut first, 3), RunEnd::BudgetSpent);
     assert_eq!((first.state.r[0], first.state.r[1]), (1, 2));

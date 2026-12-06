@@ -161,7 +161,7 @@ impl Lab {
 ///     }
 /// }
 ///
-/// let failure = fw_host::hardware_test::run(Gone, &mut Vec::new()).unwrap_err();
+/// let failure = fw_host::hardware_test::run(Gone, &mut Vec::new()).expect_err("a module that left the USB fails the session");
 /// assert_eq!(failure.to_string(), "session: the module left the USB");
 /// ```
 pub fn run(transport: impl Transport, out: &mut dyn Write) -> Result<(), Failure> {

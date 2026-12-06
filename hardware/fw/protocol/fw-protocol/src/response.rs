@@ -74,7 +74,7 @@ fn encode(buf: &mut [u8], value: &impl Serialize) -> usize {
 /// slot.bytes().copy_from_slice(b"ok");
 /// slot.commit();
 /// let written = writer.finish();
-/// let response = decode_response(&buf[..written]).unwrap();
+/// let response = decode_response(&buf[..written]).expect("the response decodes");
 /// assert_eq!(response.results, [OpResult::Done, OpResult::Data(b"ok"), OpResult::Skipped]);
 /// # Ok::<(), fw_protocol::OutOfRange>(())
 /// ```
@@ -187,7 +187,7 @@ impl DataSlot<'_, '_> {
 ///
 /// let mut buf = [0; 8];
 /// let len = write_malformed(&mut buf, &Malformed { seq: 3, reason: MalformedReason::TooManyOps });
-/// let response = decode_response(&buf[..len]).unwrap();
+/// let response = decode_response(&buf[..len]).expect("the malformed response decodes");
 /// assert_eq!((response.seq, response.results.as_slice()), (3, &[OpResult::Malformed(MalformedReason::TooManyOps)][..]));
 /// ```
 ///

@@ -45,7 +45,7 @@ impl Sequence {
     /// Runs the sequence in one run and split at every cycle; both give the expected final state.
     fn check(&self) {
         let mut one = self.start();
-        run_to_halt(&mut one, [1_000_000]).unwrap();
+        run_to_halt(&mut one, [1_000_000]).expect("the sequence halts in one run");
         for (i, &(field, value)) in self.last.iter().enumerate() {
             assert_eq!(*field(&mut one.state), value, "entry {i} of `last`");
         }
@@ -55,7 +55,8 @@ impl Sequence {
         assert_eq!(one.state.pc, CODE + self.bkpt);
         assert_eq!(now(&one), self.cycles());
         let mut split = self.start();
-        run_to_halt(&mut split, 1..=self.cycles()).unwrap();
+        run_to_halt(&mut split, 1..=self.cycles())
+            .expect("the sequence halts split at every cycle");
         assert_eq!(split.state, one.state);
         assert_eq!(split.bus(), one.bus());
         assert_eq!(now(&split), now(&one));
@@ -121,9 +122,9 @@ fn a_split_between_it_and_its_first_instruction() {
     let to_it = 2 * cycles(C::Alu) + cycles(C::It);
     assert_eq!(run(&mut core, to_it), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, core.state.itstate), (CODE + 6, 0x0A));
-    run_to_halt(&mut core, [1_000_000]).unwrap();
+    run_to_halt(&mut core, [1_000_000]).expect("the split run halts");
     let mut one = IT_BLOCK.start();
-    run_to_halt(&mut one, [1_000_000]).unwrap();
+    run_to_halt(&mut one, [1_000_000]).expect("the one run halts");
     assert_eq!(core.state, one.state);
     assert_eq!(now(&core), now(&one));
 }

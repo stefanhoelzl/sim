@@ -28,7 +28,7 @@
 //!     }];
 //! }
 //! let mut bus = Bus::<OneFlash>::new(Flash);
-//! bus.view_mut(0).unwrap()[..code.len()].copy_from_slice(&code);
+//! bus.view_mut(0).expect("the flash has a view")[..code.len()].copy_from_slice(&code);
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let mut core = Core::new(isa, state, clock, CycleBudget::new(CycleAt::new(2)), bus);

@@ -36,7 +36,7 @@ const R5: HostReg = HostReg::R11;
 
 /// The displacement of the state's field at byte `offset`, of 8 bits.
 fn at(offset: usize) -> i8 {
-    i8::try_from(offset).unwrap()
+    i8::try_from(offset).expect("a field offset that fits 8 bits")
 }
 
 /// What the block of `code` has between its boundaries: the code of each instruction, that of the last one with the
@@ -52,11 +52,11 @@ fn instructions(code: &[u16]) -> (Vec<Vec<u8>>, Vec<u32>) {
     };
     isa()
         .translate(&mut Recorder::new(&space), key, &mut out)
-        .unwrap();
+        .expect("the block translates");
     let spans = out.boundaries().iter().map(|b| b.span).collect();
     let mut starts = vec![out.entry() as usize];
     starts.extend(out.boundaries().iter().map(|b| b.code as usize));
-    let code: Vec<u8> = out.finish().unwrap().collect();
+    let code: Vec<u8> = out.finish().expect("the block's code assembles").collect();
     starts.push(code.len());
     let parts = starts.windows(2).map(|w| code[w[0]..w[1]].to_vec());
     (parts.collect(), spans)
@@ -172,7 +172,9 @@ fn a_clobber_stores_the_flags_read_behind_it() {
     // `mov eax, esi`, the stores, then `lzcnt eax, eax ; mov r9d, eax`.
     let clz = alone(&[0xFAB0, 0xF380]);
     let copy = x64(|a| mov(a, RAX, R0));
-    let rest = clz.strip_prefix(&copy[..]).unwrap();
+    let rest = clz
+        .strip_prefix(&copy[..])
+        .expect("the CLZ code starts with the copy");
     let saved = x64(|a| {
         let (eax, ecx) = (RAX.id(), super::RCX.id());
         mov(a, RAX, R0);
@@ -305,7 +307,7 @@ fn a_join_with_a_dropped_flag_fails() {
 #[test]
 fn a_flag_setting_shift_by_an_immediate_is_one_shift_of_a_copy() {
     for n in [1_u16, 31] {
-        let amount = i8::try_from(n).unwrap();
+        let amount = i8::try_from(n).expect("a shift amount that fits an i8");
         let shifts = [4, 5, 7].map(|digit| shift(digit, R0, amount));
         let copy = x64(|a| mov(a, R0, R1));
         for (kind, shift) in (0..3_u16).zip(shifts) {

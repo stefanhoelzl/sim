@@ -20,13 +20,17 @@ fn unaligned(translator: &Translator<Armv8m, Memories>) -> Vec<usize> {
 
 /// The end of the code last placed: the end of the block map's last block.
 fn end(translator: &Translator<Armv8m, Memories>) -> usize {
-    blocks(translator).last().unwrap().range.end
+    blocks(translator)
+        .last()
+        .expect("the block map has a block")
+        .range
+        .end
 }
 
 #[test]
 fn every_block_starts_at_a_64_byte_line() {
     let start = core(&long_span(FILLERS[0]), &[]);
-    let mut translator = with_arena(1 << 20).unwrap();
+    let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     // The stop after the ADDS: the program's first block, cut at the cap after the CMP, then the span of the ADDS, kept.
     run_from(&mut translator, &start, 1);
     let first = blocks(&translator)[0].range.start;
@@ -48,7 +52,7 @@ fn every_block_starts_at_a_64_byte_line() {
         run_from(&mut translator, &start, deadline);
         (stats(&translator).blocks > compiled).then_some(next)
     });
-    let taken = taken.unwrap();
+    let taken = taken.expect("a stop whose span the full table doesn't keep");
     run_from(&mut translator, &start, 100);
     let after = blocks(&translator);
     let movs = after.iter().find(|block| block.pc == super::CODE + 188);

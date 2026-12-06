@@ -69,7 +69,7 @@ fn cost(class: CostClass) -> Cycles1 {
         CostClass::Refill => 100,
         _ => 50,
     };
-    Cycles1::new(cycles).unwrap()
+    Cycles1::new(cycles).expect("a nonzero cost")
 }
 
 /// The ISA with the test's costs, the DSP extension present if `dsp`, the UNPREDICTABLE cases resolved by
@@ -77,7 +77,7 @@ fn cost(class: CostClass) -> Cycles1 {
 fn isa_with(dsp: bool, resolutions: Resolutions) -> Armv8m {
     let priority_bits = PriorityBits::Four;
     Armv8m::new(Armv8mConfig { priority_bits, dsp }, cost)
-        .unwrap()
+        .expect("the test's costs fit a charge")
         .with_unpredictable(resolutions)
 }
 
@@ -116,7 +116,8 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
     Core::new(
         isa_with(true, crate::unpredictable::undefined),
         state,
-        Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+            .expect("a clock at 160 MHz"),
         CycleBudget::new(CycleAt::ZERO),
         memory(code),
     )
@@ -125,7 +126,7 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
 /// Runs `core` on a new translator until the cycle `deadline`.
 fn run(core: &mut Core<Armv8m, Bus<Memories>>, deadline: u64) -> RunEnd {
     core.budget.set_deadline(CycleAt::new(deadline));
-    Translator::new().unwrap().run(core)
+    Translator::new().expect("the translator builds").run(core)
 }
 
 /// Runs the first block of `core`, which a program ends with `B .`, to its end: the deadline falls in its last
@@ -135,7 +136,7 @@ fn first_block(core: &mut Core<Armv8m, Bus<Memories>>) -> RunEnd {
     let key = core.isa.key(&core.state);
     core.isa
         .form(&mut Recorder::new(core.bus()), key, &mut items)
-        .unwrap();
+        .expect("the first block forms");
     let last = items.len() - 1;
     let before: u64 = items[..last].iter().map(|i| u64::from(i.cost)).sum();
     run(core, before + 1)

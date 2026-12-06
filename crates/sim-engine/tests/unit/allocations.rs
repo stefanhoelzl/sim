@@ -60,7 +60,7 @@ fn compiling_allocates_nothing_once_the_translator_is_warm() {
         (access!(r[5]), EXTRA),
     ];
     let mut core = with_extra(&program, &regs);
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     // The warm-up block alone: MOVS, a cycle, then B, in which the deadline falls; the run stops at its exit.
     assert_eq!(run(&mut translator, &mut core, 2), RunEnd::BudgetSpent);
     assert_eq!((core.state.pc, stats(&translator).blocks), (CODE + 4, 1));
@@ -85,7 +85,7 @@ fn compiling_allocates_nothing_once_the_translator_is_warm() {
 fn a_slow_path_load_and_store_allocate_nothing() {
     // LDR r4, [r5]; STR r4, [r5, #4] in EXTRA; B back to the LDR (T2, -8).
     let mut core = with_extra(&[0x682C, 0x606C, 0xE7FC], &[(access!(r[5]), EXTRA)]);
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     assert_eq!(run(&mut translator, &mut core, 10_000), RunEnd::BudgetSpent);
     core.budget.set_deadline(CycleAt::new(1_000_000));
     let mut end = None;
@@ -116,7 +116,7 @@ fn rerun(
 #[test]
 fn a_run_that_faults_and_one_that_raises_allocate_nothing() {
     // LDR r1, [r2] (T1, §C2.4.78) at an unmapped address.
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x6811], &[(access!(r[2]), 0x4000_0000)]);
     let fault = RunEnd::Fault {
         pc: CODE,
@@ -129,7 +129,7 @@ fn a_run_that_faults_and_one_that_raises_allocate_nothing() {
     assert_eq!(run(&mut translator, &mut core, 1_000_000), fault);
     assert_eq!(rerun(&mut translator, &mut core, fault), 0);
     // MOVS r0, #1; 0xB650, which no description describes: UNDEFINSTR.
-    let mut translator = Translator::new().unwrap();
+    let mut translator = Translator::new().expect("the translator builds");
     let mut core = self::core(&[0x2001, 0xB650], &[]);
     assert_eq!(run(&mut translator, &mut core, 1_000_000), RunEnd::Sync);
     assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
@@ -139,6 +139,7 @@ fn a_run_that_faults_and_one_that_raises_allocate_nothing() {
 /// A block cap above 48 is refused, a block's lists being fixed arrays of that bound; 48 is taken.
 #[test]
 fn a_block_cap_above_48_is_refused() {
-    let takes = |cap| with_block_cap(isa(1), NonZeroUsize::new(cap).unwrap()).is_some();
+    let takes =
+        |cap| with_block_cap(isa(1), NonZeroUsize::new(cap).expect("a cap above 0")).is_some();
     assert_eq!((takes(48), takes(49)), (true, false));
 }

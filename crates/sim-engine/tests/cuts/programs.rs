@@ -66,9 +66,13 @@ pub(crate) fn isa(cap: usize) -> Armv8m {
         dsp: true,
     };
     let isa = Armv8m::new(config, |_| Cycles1::ONE)
-        .unwrap()
+        .expect("the Armv8m configuration is valid")
         .with_unpredictable(m33);
-    with_block_cap(isa, NonZeroUsize::new(cap).unwrap()).unwrap()
+    with_block_cap(
+        isa,
+        NonZeroUsize::new(cap).expect("a block cap of at least 1"),
+    )
+    .expect("the block cap is valid")
 }
 
 /// The base and the bytes of each window of a chip that a program may write.
@@ -106,8 +110,9 @@ impl<C: Chip> Side<C> {
             .map(|(addr, (_, &byte))| (addr, byte))
             .collect();
         for (addr, byte) in writes {
-            let transfer = Transfer::new(addr, Width::W8).unwrap();
-            write(&mut self.core, transfer, u32::from(byte)).unwrap();
+            let transfer = Transfer::new(addr, Width::W8).expect("a byte transfer is aligned");
+            write(&mut self.core, transfer, u32::from(byte))
+                .expect("the byte of a window writes back");
         }
         assert!(self.core.bus() == start, "the chip's memory is the start's");
     }
@@ -149,7 +154,7 @@ pub(crate) fn stops_and_resumes<C: Chip>(
     windows: Windows<C>,
 ) -> Result<(), String> {
     // Each instruction costs a cycle, and so does each refill.
-    let last = u64::try_from(halfwords).unwrap() + 2;
+    let last = u64::try_from(halfwords).expect("the count of halfwords fits a u64") + 2;
     let mut sides = [start.isa.clone(), isa(1)].map(|isa| Side::new(start, isa, windows));
     for first in 0..=last {
         if compare(&mut sides, start, first)? != RunEnd::BudgetSpent {

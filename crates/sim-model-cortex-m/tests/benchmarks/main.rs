@@ -14,7 +14,6 @@
 //! lines of `bench/firmware/membench/expected.txt`.
 
 #![expect(
-    clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
     reason = "test helpers: a missing file, symbol, or stop fails its test"

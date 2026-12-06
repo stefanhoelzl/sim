@@ -9,7 +9,6 @@
 //! split at every 10 000 cycles, and split at deadlines from a fixed seed, with the same end.
 
 #![expect(
-    clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
     reason = "test helpers: a missing file, symbol, or stop fails its test"
@@ -81,8 +80,10 @@ struct End {
 /// Runs `name` on a fresh bench machine to its end, each run of the core to the next deadline of `deadlines` (in
 /// picoseconds, rising), resuming past `BKPT #1` and `#2` wherever a run stops at them; ends at `BKPT #0`.
 fn sliced(name: &str, mut deadlines: impl FnMut() -> u64) -> End {
-    let elf = std::fs::read(elf_dir().join(format!("{name}.elf"))).unwrap();
-    let (mut core, image) = machine::<BenchMachine>(&elf).unwrap();
+    let elf =
+        std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
+    let (mut core, image) =
+        machine::<BenchMachine>(&elf).expect("the benchmark ELF builds a machine");
     let limit = 2 * cycles::stored(name)[2] * PS_PER_CYCLE;
     for imm in [1, 2, 0] {
         loop {
@@ -96,13 +97,18 @@ fn sliced(name: &str, mut deadlines: impl FnMut() -> u64) -> End {
         // The core is stopped: `halt_at` checks the stop and runs nothing.
         halt_at(&mut core, Instant::from_ps(limit), imm, name);
         if imm != 0 {
-            core.resume(core.state().pc + 2).unwrap();
+            core.resume(core.state().pc + 2)
+                .expect("the core resumes past the BKPT");
         }
     }
     let out = output::<BenchMachine>(
         &core,
-        image.symbol("bench_out").unwrap(),
-        image.symbol("bench_out_len").unwrap(),
+        image
+            .symbol("bench_out")
+            .expect("the image has the symbol bench_out"),
+        image
+            .symbol("bench_out_len")
+            .expect("the image has the symbol bench_out_len"),
     );
     End { out, core }
 }

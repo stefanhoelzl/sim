@@ -10,11 +10,11 @@ use std::vec::Vec;
 const ADDR: u8 = 0x50;
 
 fn addr() -> I2cAddr {
-    I2cAddr::try_from(ADDR).unwrap()
+    I2cAddr::try_from(ADDR).expect("0x50 is a 7-bit I2C address")
 }
 
 fn speed(hz: u32) -> I2cSpeed {
-    I2cSpeed::try_from(Hz::new(hz)).unwrap()
+    I2cSpeed::try_from(Hz::new(hz)).expect("the speed is in the I2C range")
 }
 
 fn config(hz: u32) -> Op<'static> {
@@ -25,7 +25,7 @@ fn config(hz: u32) -> Op<'static> {
 fn write() -> Op<'static> {
     Op::I2cWrite {
         addr: addr(),
-        bytes: Bytes::try_from(&[0xA5][..]).unwrap(),
+        bytes: Bytes::try_from(&[0xA5][..]).expect("one byte fits a Bytes"),
     }
 }
 
@@ -210,7 +210,7 @@ fn a_write_read_counts_both_address_bytes_in_its_timeout() {
     let mut rig = scripted(&clock, 10_721, Ok(std::vec![0]));
     let op = Op::I2cWriteRead {
         addr: addr(),
-        bytes: Bytes::try_from(&[1][..]).unwrap(),
+        bytes: Bytes::try_from(&[1][..]).expect("one byte fits a Bytes"),
         len: Len::MIN,
     };
     assert!(matches!(rig.one(op), OpResult::Timeout { .. }));
@@ -239,7 +239,7 @@ fn a_read_answers_the_bytes_the_target_sent() {
     let mut rig = scripted(&clock, 100, Ok(std::vec![1, 2, 3]));
     let op = Op::I2cRead {
         addr: addr(),
-        len: Len::try_from(3).unwrap(),
+        len: Len::try_from(3).expect("3 is a length"),
     };
     assert_eq!(rig.one(op), OpResult::Data(&[1, 2, 3]));
     assert_eq!(rig.hw.take(), [Event::I2c(Seen::Read(ADDR, 3))]);
@@ -251,8 +251,8 @@ fn a_write_read_writes_its_bytes_then_answers_the_bytes_read() {
     let mut rig = scripted(&clock, 100, Ok(std::vec![9, 8]));
     let op = Op::I2cWriteRead {
         addr: addr(),
-        bytes: Bytes::try_from(&[0x10][..]).unwrap(),
-        len: Len::try_from(2).unwrap(),
+        bytes: Bytes::try_from(&[0x10][..]).expect("one byte fits a Bytes"),
+        len: Len::try_from(2).expect("2 is a length"),
     };
     assert_eq!(rig.one(op), OpResult::Data(&[9, 8]));
     assert_eq!(
@@ -315,7 +315,7 @@ fn a_failed_read_answers_its_failure_and_no_data() {
     let mut rig = scripted(&clock, 100, Err(I2cFailure::AddressNack));
     let read = Op::I2cRead {
         addr: addr(),
-        len: Len::try_from(4).unwrap(),
+        len: Len::try_from(4).expect("4 is a length"),
     };
     assert_eq!(
         rig.run(&[read, Op::StopAll]),

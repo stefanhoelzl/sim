@@ -55,9 +55,11 @@ const fn config() -> Armv8mConfig {
 }
 
 fn isa(cost: fn(CostClass) -> u64, resolutions: Resolutions) -> Armv8m {
-    Armv8m::new(config(), |class| Cycles1::new(cost(class)).unwrap())
-        .unwrap()
-        .with_unpredictable(resolutions)
+    Armv8m::new(config(), |class| {
+        Cycles1::new(cost(class)).expect("a nonzero cost")
+    })
+    .expect("the test's costs fit a charge")
+    .with_unpredictable(resolutions)
 }
 
 /// The halfwords of `instance`.
@@ -88,7 +90,7 @@ fn write(isa: &Armv8m, code: &[u16], word: u32, out: &mut BlockOut) {
         BlockKey { pc: CODE, word },
         out,
     )
-    .unwrap();
+    .expect("the code translates");
 }
 
 /// One in 32 of the samples of `encoding`, each its word's instance: the tables may decode a sample as a more specific
@@ -148,14 +150,16 @@ fn the_cycles_of_a_block_saturate() {
     let mut out = BlockOut::new(layout());
     for cost in [u64::from(u32::MAX), u64::MAX, u64::from(u32::MAX) / 2 - 1] {
         let isa = Armv8m::new(config(), |class| {
-            Cycles1::new(if class == CostClass::Refill { 1 } else { cost }).unwrap()
+            Cycles1::new(if class == CostClass::Refill { 1 } else { cost }).expect("a nonzero cost")
         })
-        .unwrap();
+        .expect("a refill of 1 fits a charge");
         write(&isa, &[NOP, NOP, B_SELF], OUTSIDE, &mut out);
         assert_eq!(out.max(), BlockCycles::MAX);
         let cycles: Vec<BlockCycles> = out.boundaries().iter().map(|b| b.cycles).collect();
         let most = u64::from(BlockCycles::MAX.get());
-        let expected = [cost.min(most), most].map(|c| BlockCycles::new(u32::try_from(c).unwrap()));
+        let expected = [cost.min(most), most].map(|c| {
+            BlockCycles::new(u32::try_from(c).expect("a cost of at most BlockCycles::MAX fits u32"))
+        });
         assert_eq!(cycles, expected);
         assert!(out.finish().is_ok());
     }
@@ -189,7 +193,9 @@ const DESCRIPTIONS: [&str; 21] = [
 /// The names of the local labels the descriptions jump to, as `jz >done` or `jmp <again`.
 fn local_names() -> Vec<&'static str> {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/src/descriptions");
-    let files = std::fs::read_dir(directory).unwrap().count();
+    let files = std::fs::read_dir(directory)
+        .expect("the descriptions directory reads")
+        .count();
     assert_eq!(
         files,
         DESCRIPTIONS.len(),
@@ -226,7 +232,7 @@ fn targets(out: &mut BlockOut, names: &[&'static str]) -> Vec<u32> {
     });
     dynamics
         .chain(locals)
-        .map(|offset| u32::try_from(offset.0).unwrap())
+        .map(|offset| u32::try_from(offset.0).expect("a label offset that fits u32"))
         .collect()
 }
 

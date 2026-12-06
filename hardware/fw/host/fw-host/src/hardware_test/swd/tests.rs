@@ -129,12 +129,16 @@ impl Target for Attached<'_> {
 
     fn pc(&mut self) -> Result<u32, String> {
         self.fake.call(Call::Pc)?;
-        Ok(self.fake.pcs.pop_front().unwrap())
+        Ok(self.fake.pcs.pop_front().expect("the fake has a PC left"))
     }
 
     fn read_u32(&mut self, address: u32) -> Result<u32, String> {
         self.fake.call(Call::ReadU32(address))?;
-        Ok(self.fake.counters.pop_front().unwrap())
+        Ok(self
+            .fake
+            .counters
+            .pop_front()
+            .expect("the fake has a counter left"))
     }
 
     fn write(&mut self, address: u32, data: &[u8]) -> Result<(), String> {
@@ -201,7 +205,7 @@ fn passing_calls() -> Vec<Call> {
 fn run_on(fake: &mut Fake) -> (String, Result<(), String>) {
     let mut out = Vec::new();
     let result = run(fake, &image(), &mut out).map_err(|failure| failure.to_string());
-    (String::from_utf8(out).unwrap(), result)
+    (String::from_utf8(out).expect("the output is UTF-8"), result)
 }
 
 #[test]
@@ -261,7 +265,7 @@ fn each_failing_action_ends_the_test_at_its_step_with_its_action() {
             ..Fake::good()
         };
         let (_, result) = run_on(&mut fake);
-        let message = result.unwrap_err();
+        let message = result.expect_err("the run fails at the failing call");
         assert_eq!(
             message,
             format!("{expected}: {:?} refused", calls[index]),
@@ -361,7 +365,8 @@ fn a_pc_other_than_the_reset_handler_ends_step_8() {
 
 #[test]
 fn an_output_that_refuses_the_first_line_ends_step_3() {
-    let failure = run(&mut Fake::good(), &image(), &mut Limited { left: 0 }).unwrap_err();
+    let failure = run(&mut Fake::good(), &image(), &mut Limited { left: 0 })
+        .expect_err("an output that refuses the first line fails the run");
     assert_eq!(
         failure.to_string(),
         "step 3, the DPIDR: writing the test's output failed: full"

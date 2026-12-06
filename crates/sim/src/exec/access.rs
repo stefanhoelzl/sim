@@ -96,7 +96,7 @@ impl Alignment {
     /// use sim::memory::{Transfer, Width};
     /// use sim::{Alignment, FaultKind, Transfers};
     ///
-    /// let word = Transfer::new(0x1000, Width::W32).unwrap();
+    /// let word = Transfer::new(0x1000, Width::W32).expect("an aligned word transfer at 0x1000");
     /// assert_eq!(Alignment::Aligned(word).transfers(), Ok((Transfers::split(0x1000, Width::W32), None)));
     /// assert_eq!(Alignment::Refused(FaultKind::Unaligned).transfers(), Err(FaultKind::Unaligned));
     /// ```

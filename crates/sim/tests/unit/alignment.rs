@@ -7,7 +7,7 @@ use sim::{Alignment, FaultKind, Transfers};
 
 #[test]
 fn an_alignment_is_its_transfers_and_the_fault_after_them_or_its_refusal() {
-    let word = Transfer::new(0x1000, Width::W32).unwrap();
+    let word = Transfer::new(0x1000, Width::W32).expect("an aligned word transfer at 0x1000");
     assert_eq!(
         Alignment::Aligned(word).transfers(),
         Ok((Transfers::split(0x1000, Width::W32), None))

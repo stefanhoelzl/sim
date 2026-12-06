@@ -21,7 +21,7 @@ fn without_dsp() -> Armv8m {
         },
         |_| Cycles1::ONE,
     )
-    .unwrap()
+    .expect("a valid configuration without DSP")
 }
 
 /// BLX r0 (T1, §C2.4.27) with NS 1: UNDEFINED without the Security Extension.

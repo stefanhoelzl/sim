@@ -18,7 +18,7 @@ fn every_result_survives_a_round_trip() {
         let mut writer = ResponseWriter::new(&mut buf, &request(u16::MAX, 1));
         writer.answer(&result);
         let len = writer.finish();
-        let response = decode_response(&buf[..len]).unwrap();
+        let response = decode_response(&buf[..len]).expect("the written response decodes");
         assert_eq!(
             (response.seq, response.results.as_slice()),
             (u16::MAX, &[result][..])
@@ -43,7 +43,7 @@ fn the_ops_without_a_result_answer_skipped() {
     let mut writer = ResponseWriter::new(&mut buf, &request(1, 3));
     writer.answer(&OpResult::Busy);
     let len = writer.finish();
-    let response = decode_response(&buf[..len]).unwrap();
+    let response = decode_response(&buf[..len]).expect("the written response decodes");
     assert_eq!(
         response.results,
         [OpResult::Busy, OpResult::Skipped, OpResult::Skipped]
@@ -60,7 +60,7 @@ fn a_committed_data_slot_is_the_answer_with_its_bytes() {
     writer.answer(&OpResult::Done);
     let len = writer.finish();
     assert_eq!(len, 2 + encoded_len(&OpResult::Data(&[0x5A; 300])) + 1);
-    let response = decode_response(&buf[..len]).unwrap();
+    let response = decode_response(&buf[..len]).expect("the written response decodes");
     assert_eq!(
         response.results,
         [OpResult::Data(&[0x5A; 300]), OpResult::Done]
@@ -75,7 +75,7 @@ fn a_data_slot_without_a_commit_leaves_the_writer_as_it_was() {
     slot.bytes().copy_from_slice(b"abc");
     writer.answer(&OpResult::Nack(crate::Nack::Address));
     let len = writer.finish();
-    let response = decode_response(&buf[..len]).unwrap();
+    let response = decode_response(&buf[..len]).expect("the written response decodes");
     assert_eq!(response.results, [OpResult::Nack(crate::Nack::Address)]);
 }
 
@@ -88,7 +88,7 @@ fn a_malformed_request_answers_its_sequence_number_and_the_single_result_malform
     };
     let len = write_malformed(&mut buf, &malformed);
     assert_eq!(len, 6);
-    let response = decode_response(&buf[..len]).unwrap();
+    let response = decode_response(&buf[..len]).expect("the malformed response decodes");
     assert_eq!(response.seq, u16::MAX);
     assert_eq!(
         response.results,

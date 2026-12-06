@@ -117,9 +117,13 @@ fn until_stops_after_the_transfers_before_its_stop() {
         (|addr| addr >= 0x106, &[0x103, 0x104]),
     ];
     for (stop, expected) in stops {
-        let (transfers, then) = word.until(kind, stop).unwrap();
+        let (transfers, then) = word
+            .until(kind, stop)
+            .expect("the first transfer passes the stop");
         assert_eq!((addrs(transfers), then), (expected.to_vec(), Some(kind)));
     }
-    let (all, then) = word.until(kind, |_| false).unwrap();
+    let (all, then) = word
+        .until(kind, |_| false)
+        .expect("a word with no stop splits");
     assert_eq!((all, then), (word, None));
 }

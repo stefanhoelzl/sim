@@ -25,7 +25,7 @@ impl AssembleFlags for Scope {}
 fn bytes(write: impl FnOnce(&mut Scope)) -> Vec<u8> {
     let mut scope = Scope(Assembler::new(0));
     write(&mut scope);
-    scope.0.finalize().unwrap()
+    scope.0.finalize().expect("the instructions assemble")
 }
 
 /// `mov r32, r32` is 89 /r, `ModRM` 11 from to: no REX between the low eight; REX.R for a source r8 to r15, REX.B for

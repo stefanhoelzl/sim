@@ -14,7 +14,9 @@ fn the_limits_are_32_ops_4096_bytes_each_way_and_a_wait_of_1_s() {
 
 /// `T`'s value `raw`, which is in its range.
 pub(crate) fn v<R, T: TryFrom<R>>(raw: R) -> T {
-    T::try_from(raw).ok().unwrap()
+    T::try_from(raw)
+        .ok()
+        .expect("the raw value is in the type's range")
 }
 
 /// A stream with the endpoints `from` and `to`.
@@ -330,5 +332,7 @@ pub(crate) fn every_result() -> std::vec::Vec<OpResult<'static>> {
 
 /// The encoded length of `value`.
 pub(crate) fn encoded_len(value: &impl serde::Serialize) -> usize {
-    postcard::to_slice(value, &mut [0; 8192]).unwrap().len()
+    postcard::to_slice(value, &mut [0; 8192])
+        .expect("the value fits 8192 bytes")
+        .len()
 }

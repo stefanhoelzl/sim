@@ -58,7 +58,7 @@ fn core(code: &[u16], halting_debug: bool) -> CortexM<Chip> {
         .collect();
     flash.extend(code.iter().flat_map(|h| h.to_le_bytes()));
     let config = CortexMConfig {
-        clock: Freq::from_hz(160_000_000).unwrap(),
+        clock: Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
         vtor: FLASH,
         halting_debug,
     };
@@ -66,8 +66,13 @@ fn core(code: &[u16], halting_debug: bool) -> CortexM<Chip> {
         flash: Flash,
         ram: Ram,
     });
-    bus.view_mut(FLASH).unwrap()[..flash.len()].copy_from_slice(&flash);
-    CortexM::new(config, bus, Translator::new().unwrap()).unwrap()
+    bus.view_mut(FLASH).expect("the flash has a view")[..flash.len()].copy_from_slice(&flash);
+    CortexM::new(
+        config,
+        bus,
+        Translator::new().expect("the translator builds"),
+    )
+    .expect("the core builds")
 }
 
 /// `movs r0, #1`, `bkpt`, `movs r0, #2`, `adds r0, #1`, `bkpt`.
@@ -144,7 +149,9 @@ fn the_test_chip_s_flash_and_ram_answer_the_path() {
         ram: Ram,
     };
     let (mut soc, at) = (Bus::<Chip>::new(chip), Instant::from_ps(0));
-    soc.view_mut(FLASH).unwrap().fill(0xA5);
+    soc.view_mut(FLASH)
+        .expect("the flash has a view")
+        .fill(0xA5);
     assert_eq!(
         Transfers::split(FLASH, Width::W8).write(0, &mut |t, v| soc.write(t, v, || at)),
         Ok(())
@@ -169,7 +176,8 @@ fn the_test_chip_s_flash_and_ram_answer_the_path() {
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let core = core(&[BKPT], true);
-    let lengths = [FLASH, RAM].map(|base| core.bus().view(base).unwrap().len());
+    let lengths =
+        [FLASH, RAM].map(|base| core.bus().view(base).expect("each memory has a view").len());
     for target in CHIP {
         assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }

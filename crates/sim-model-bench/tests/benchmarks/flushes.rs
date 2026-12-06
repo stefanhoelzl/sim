@@ -30,13 +30,15 @@ use crate::harness::{PS_PER_CYCLE, elf_dir, halt_at};
 
 /// The flushes of the translator of the CPU-only machine that runs the ELF `name` once, through its triggers to its end.
 fn flushes(name: &str) -> u64 {
-    let elf = std::fs::read(elf_dir().join(format!("{name}.elf"))).unwrap();
-    let (mut core, _) = machine::<CpuOnly>(&elf).unwrap();
+    let elf =
+        std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
+    let (mut core, _) = machine::<CpuOnly>(&elf).expect("the benchmark ELF builds a machine");
     let end = Instant::from_ps(1_000_000 * PS_PER_CYCLE);
     for imm in [1, 2, 0] {
         halt_at(&mut core, end, imm, name);
         if imm != 0 {
-            core.resume(core.state().pc + 2).unwrap();
+            core.resume(core.state().pc + 2)
+                .expect("the core resumes past the BKPT");
         }
     }
     stats(translator(&core)).flushes

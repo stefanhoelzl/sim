@@ -45,9 +45,15 @@ fn each_unit_converts_into_its_value() {
     assert_eq!(u64::from(SimDuration::from_ps(8)), 8);
     assert_eq!(u64::from(CycleAt::new(9)), 9);
     assert_eq!(u64::from(CycleCount::new(10)), 10);
-    assert_eq!(u64::from(Cycles1::new(11).unwrap()), 11);
+    assert_eq!(
+        u64::from(Cycles1::new(11).expect("11 cycles is a cost of at least 1")),
+        11
+    );
     assert_eq!(CycleCount::from(Cycles1::ONE), CycleCount::new(1));
-    assert_eq!(u64::from(Freq::from_hz(12).unwrap()), 12);
+    assert_eq!(
+        u64::from(Freq::from_hz(12).expect("12 Hz is a frequency")),
+        12
+    );
     assert_eq!(CycleAt::ZERO.get(), 0);
 }
 
@@ -75,12 +81,13 @@ fn a_frequency_is_1_hz_to_1_thz() {
 
 #[test]
 fn the_edge_of_a_cycle_is_whole_periods_and_none_past_the_last_instant() {
-    let four_hz = Clock::new(Freq::from_hz(4).unwrap()).unwrap();
+    let four_hz =
+        Clock::new(Freq::from_hz(4).expect("4 Hz is a frequency")).expect("a clock of 4 Hz");
     assert_eq!(
         four_hz.edge(CycleAt::new(2)),
         Some(Instant::from_ps(500_000_000_000))
     );
-    let one_hz = Clock::new(Freq::MIN).unwrap();
+    let one_hz = Clock::new(Freq::MIN).expect("a clock of the lowest frequency");
     assert_eq!(
         one_hz.edge(CycleAt::new(u64::MAX / 1_000_000_000_000)),
         Some(Instant::from_ps(18_446_744_000_000_000_000))
@@ -90,14 +97,17 @@ fn the_edge_of_a_cycle_is_whole_periods_and_none_past_the_last_instant() {
         None
     );
     assert_eq!(
-        Clock::new(Freq::MAX).unwrap().edge(CycleAt::new(u64::MAX)),
+        Clock::new(Freq::MAX)
+            .expect("a clock of the highest frequency")
+            .edge(CycleAt::new(u64::MAX)),
         Some(Instant::from_ps(u64::MAX))
     );
 }
 
 #[test]
 fn an_instant_goes_to_the_first_cycle_at_or_after_it() {
-    let four_hz = Clock::new(Freq::from_hz(4).unwrap()).unwrap();
+    let four_hz =
+        Clock::new(Freq::from_hz(4).expect("4 Hz is a frequency")).expect("a clock of 4 Hz");
     assert_eq!(
         four_hz.cycle_at_or_after(Instant::from_ps(0)),
         CycleAt::ZERO
@@ -110,7 +120,7 @@ fn an_instant_goes_to_the_first_cycle_at_or_after_it() {
         four_hz.cycle_at_or_after(Instant::from_ps(250_000_000_001)),
         CycleAt::new(2)
     );
-    let max = Clock::new(Freq::MAX).unwrap();
+    let max = Clock::new(Freq::MAX).expect("a clock of the highest frequency");
     assert_eq!(
         max.cycle_at_or_after(Instant::from_ps(u64::MAX)),
         CycleAt::new(u64::MAX)
@@ -129,8 +139,10 @@ fn a_cycle_is_the_first_at_or_after_its_edge() {
     // A clock's period is whole picoseconds (Clock::new refuses another). 4 Hz: the edges of cycles 1, 2, and 5 are
     // 250 000 000 000, 500 000 000 000, and 1 250 000 000 000 ps. 160 MHz: the edges of cycles 1 and 3 are 6250 and
     // 18 750 ps. One picosecond before an edge the first cycle at or after it is the edge's; one after, the next.
-    let four_hz = Clock::new(Freq::from_hz(4).unwrap()).unwrap();
-    let fast = Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap();
+    let four_hz =
+        Clock::new(Freq::from_hz(4).expect("4 Hz is a frequency")).expect("a clock of 4 Hz");
+    let fast = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+        .expect("a clock of 160 MHz");
     let edges = [
         (four_hz, 1, 250_000_000_000),
         (four_hz, 2, 500_000_000_000),
@@ -161,7 +173,8 @@ fn the_last_cycle_with_an_edge_is_the_last_below_2_to_the_64_ticks() {
     // The last cycle n with n * period < 2^64 is floor((2^64 - 1) / period). 4 Hz: the period is 250 000 000 000 ps,
     // so n is 73 786 976, whose edge is 18 446 744 * 10^12 ps; the next one's, 18 446 744 250 000 000 000, is past
     // u64::MAX.
-    let four_hz = Clock::new(Freq::from_hz(4).unwrap()).unwrap();
+    let four_hz =
+        Clock::new(Freq::from_hz(4).expect("4 Hz is a frequency")).expect("a clock of 4 Hz");
     assert_eq!(
         four_hz.edge(CycleAt::new(73_786_976)),
         Some(Instant::from_ps(18_446_744_000_000_000_000))
@@ -169,7 +182,8 @@ fn the_last_cycle_with_an_edge_is_the_last_below_2_to_the_64_ticks() {
     assert_eq!(four_hz.edge(CycleAt::new(73_786_977)), None);
     // 160 MHz: the period is 6250 ps, so n is 2 951 479 051 793 528, whose edge is 2^64 - 1616 ps; the next one's is
     // 4634 ps past u64::MAX.
-    let fast = Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap();
+    let fast = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+        .expect("a clock of 160 MHz");
     assert_eq!(
         fast.edge(CycleAt::new(2_951_479_051_793_528)),
         Some(Instant::from_ps(18_446_744_073_709_550_000))
