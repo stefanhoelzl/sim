@@ -73,8 +73,8 @@ Proposed; each design note may split or merge them.
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
-| 2 | The layout and the plan: the windows in the U575's SRAM, every access of every case inside them (today's 94 `-platform` cases: immediate offsets past SRAM4); QEMU goes | Unicorn's access lists show no access outside the windows | proposed |
-| 3 | The hardware oracle, after a spike of the runner (target: under 2 ms per run): `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, the rulings, and `disagreements/` go; every vector regenerated on the board | the board | proposed |
+| 2 | [The layout and the plan](layout.md): the windows in the 128 KB that are RAM on the U575 and the AN521, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4) | Unicorn's access lists show no access outside the windows | in progress |
+| 3 | The hardware oracle, after a spike of the runner (target: under 2 ms per run): `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board | proposed |
 | 4 | The format-2 files as inputs, results, and expected files, recorded on the board | the board | proposed |
 | 5 | The capture-queue items the vectors don't answer: 9 without a debugger (a capture image in flash), and the rest of 1, 4, 5, 6, 10, 11, and 23 | the board | proposed |
 
@@ -112,6 +112,9 @@ The human's, 2026-12-06, each with its reason where one was given.
 - Unicorn, QEMU, the rulings, and `disagreements/` go, and no emulator oracle is scored or kept. Why: unused once
   hardware decides; git history keeps them.
 - The windows may use any SRAM of the U575. Why: QEMU's AN521 no longer constrains the layout.
+- The windows lie in the 128 KB that are RAM on the U575 and on QEMU's AN521, and QEMU goes with Unicorn in feature 3.
+  Why: until then both emulators confirm that the new layout changes nothing but addresses (the human, 2026-12-06,
+  feature 2's note).
 - Scope: the vectors, the format-2 files, and the ISA items of the capture queue (1, 4, 5, 6, 9, 10, 11, 23); the
   peripheral and timing captures, and the characterization of the core's system blocks (item 8 among it), wait for a
   milestone of their own. Why: their registers decide no instruction's result (the human, 2026-12-06, after
