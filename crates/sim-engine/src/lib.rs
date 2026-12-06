@@ -69,7 +69,9 @@ mod arena;
 mod boundaries;
 mod cache;
 mod code;
+mod map;
 mod native;
+mod routine;
 mod stubs;
 
 use core::marker::PhantomData;
@@ -80,7 +82,7 @@ use sim::Fault;
 use sim::memory::{Bus, Chip, Code as BusCode};
 use sim::time::{Clock, CycleCount};
 use sim::{
-    AccessTable, BlockKey, BlockOut, Boundary, CycleBudget, ExitReason, HostFlags, Layout, RunEnd,
+    BlockKey, BlockOut, Boundary, CycleBudget, ExitReason, HostFlags, Layout, RoutineSlots, RunEnd,
     Translate,
 };
 
@@ -89,7 +91,7 @@ use arena::Arena;
 use boundaries::{Boundaries, Inside};
 use cache::{Span, TranslationCache};
 use code::{Code, CodeKey, Fetching};
-use native::{CodeStack, Entry};
+use native::{Chipset, CodeStack, Entry};
 use stubs::Stubs;
 
 /// The bytes of the default arena.
@@ -243,6 +245,15 @@ pub mod __private {
         Translator::with_tables(bytes, kept)
     }
 
+    /// A translator as [`Translator::new`]'s whose code calls the helper for every access: the fast path off, the
+    /// oracle of the fast path's tests (specs/planned/memory-access/fast-path.md, Decision 12).
+    ///
+    /// # Errors
+    /// As [`Translator::new`].
+    pub fn without_fast_path<I: Translate, C: Chip>() -> io::Result<Translator<I, C>> {
+        Translator::with_chipset(crate::ARENA, crate::ARENA / crate::KEPT, false)
+    }
+
     /// Flushes `translator`: it forgets every block, so that a test may run other code at the same addresses on it.
     pub fn flush<I: Translate, C: Chip>(translator: &mut Translator<I, C>) {
         translator.engine.flush();
@@ -369,17 +380,20 @@ impl<I: Translate, C: Chip> Translator<I, C> {
 
     /// A translator whose arena holds `bytes` and whose table of the blocks stops compile keeps `kept` of them.
     fn with_tables(bytes: usize, kept: usize) -> io::Result<Self> {
+        Self::with_chipset(bytes, kept, true)
+    }
+
+    /// A translator as [`Translator::with_tables`]'s, its map the chip's where `map` is true, else empty: the fast path
+    /// off.
+    fn with_chipset(bytes: usize, kept: usize, map: bool) -> io::Result<Self> {
         // invariant-not-enforced: space-is-the-core (bus.md): the engine gets the helpers of `I` and `C`, and only this
         // translator, whose cores are `Core<I, Bus<C>>`, runs it.
-        Engine::with_tables(
-            bytes,
-            kept,
-            (native::helpers::<I, C>(), Bus::<C>::READS_CHANGE),
-        )
-        .map(|engine| Self {
-            engine,
-            chip: PhantomData,
-        })
+        native::chipset::<I, C>(map)
+            .and_then(|chipset| Engine::with_tables(bytes, kept, chipset))
+            .map(|engine| Self {
+                engine,
+                chip: PhantomData,
+            })
     }
 
     /// Runs `core` from its pc until its budget is spent, at the first instruction boundary at or after its deadline, a
@@ -423,21 +437,20 @@ struct Engine<I: Translate> {
     kept: TranslationCache<Span>,
     boundaries: Boundaries,
     stats: Stats,
-    /// The access of each form the code calls: the helpers of the translator's chip type.
-    access: AccessTable,
-    /// Whether a load of the chip may change translated code (`Bus::READS_CHANGE`).
-    reads_change: bool,
+    /// The access of each form the code calls, the helpers of the translator's chip type, and its map.
+    chipset: Chipset,
+    /// The core, the key of its code, and the blocks compiled at the last refresh of the map's words: a core whose bus
+    /// changed has a fresh key, and only a translation lowers a write limit.
+    refreshed: Option<(CodeKey, usize, u64)>,
+    /// The offset in the arena of the routines' table, once the stubs and the routines are written.
+    table: usize,
     isa: PhantomData<fn() -> I>,
 }
 
 impl<I: Translate> Engine<I> {
     /// An engine whose arena holds `bytes`, whose table of the blocks stops compile keeps `kept` of them, and whose code
     /// calls `access`.
-    fn with_tables(
-        bytes: usize,
-        kept: usize,
-        (access, reads_change): (AccessTable, bool),
-    ) -> io::Result<Self> {
+    fn with_tables(bytes: usize, kept: usize, chipset: Chipset) -> io::Result<Self> {
         __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
             .and_then(|()| Arena::new(bytes))
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
@@ -455,8 +468,9 @@ impl<I: Translate> Engine<I> {
                 kept,
                 boundaries: Boundaries::with_capacity(bytes),
                 stats: Stats::default(),
-                access,
-                reads_change,
+                chipset,
+                refreshed: None,
+                table: 0,
                 isa: PhantomData,
             })
     }
@@ -474,6 +488,15 @@ impl<I: Translate> Engine<I> {
         )]
         let code = asm.finalize().expect("the stubs' labels resolve");
         self.arena.place(code.into_iter());
+        let context = self.stack.context_mut();
+        (context.code_run, context.code_write) =
+            (self.arena.base(), self.arena.memory().write_base());
+        if let Some(routines) = &self.chipset.routines {
+            let at = self.arena.place(routines.code.iter().copied());
+            let base = self.arena.base() + at;
+            self.stack.context_mut().routines = routines.entries.map(|entry| (base + entry) as u64);
+            self.table = at + routines.table;
+        }
         self.arena.fix();
         self.stop = stubs.stop;
         self.resume = stubs.resume;
@@ -490,9 +513,9 @@ impl<I: Translate> Engine<I> {
             table: native::TABLE_AT,
             table_mask: native::TABLE_MASK,
             exit: self.arena.base() + stubs.exit,
-            access: self.access.clone(),
-            changed: native::CHANGED,
-            reads_change: self.reads_change,
+            access: self.chipset.access.clone(),
+            changed_exit: native::EXIT,
+            reads_change: self.chipset.reads_change,
             word: native::WORD,
             saved: isa
                 .save_map()
@@ -500,6 +523,12 @@ impl<I: Translate> Engine<I> {
                 .copied()
                 .filter(|r| !r.host().callee_saved())
                 .collect(),
+            map: self.chipset.map.ranges(),
+            routines: self.chipset.routines.as_ref().map(|_| RoutineSlots {
+                read: core::array::from_fn(native::routine_at),
+                write: core::array::from_fn(|w| native::routine_at(3 + w)),
+            }),
+            region: native::REGION,
         }
     }
 
@@ -515,14 +544,13 @@ impl<I: Translate> Engine<I> {
     }
 
     /// The key check, at every return to Rust: the cache takes the key of `core`'s code, at the first run
-    /// without a flush, else after a flush where it held another, which also clears the context's `changed`.
+    /// without a flush, else after a flush where it held another.
     fn check(&mut self, core: &Core<I, dyn BusCode>) {
         let key = core.code.key();
         match self.code {
             Some(held) if held == key => {}
             Some(_) => {
                 self.flush();
-                self.stack.context_mut().changed = 0;
                 self.code = Some(key);
             }
             None => self.code = Some(key),
@@ -731,6 +759,7 @@ impl<I: Translate> Engine<I> {
         stop: Option<(Boundary, u32)>,
     ) -> ExitReason {
         let start = i64::try_from(left(core) - 1).unwrap_or(i64::MAX);
+        let key = core.code.key();
         let context = self.stack.context_mut();
         context.budget = start - i64::from(at.charged);
         // The cycle at which the budget is 0: an access's cycle is it less the budget less the access word
@@ -741,6 +770,15 @@ impl<I: Translate> Engine<I> {
         // invariant-not-enforced: space-is-the-core (bus.md): the address of the core's bus, of a `Core<I, Bus<C>>` of
         // the ISA and the chip type of the engine's access, without its type.
         context.space = native::bus_of(&raw mut *core);
+        let seen = (key, context.space.addr(), self.stats.blocks);
+        if self.refreshed != Some(seen) {
+            let all = self
+                .refreshed
+                .is_none_or(|(key, space, _)| (key, space) != (seen.0, seen.1));
+            let table = (self.arena.memory(), self.table);
+            self.chipset.refresh(&mut self.stack, table, all);
+            self.refreshed = Some(seen);
+        }
         native::enter(self.arena.memory(), at.stub, &mut self.stack, at.code);
         self.stats.entries += 1;
         #[expect(

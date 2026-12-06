@@ -753,11 +753,25 @@ fn run_filler(
     assert_eq!(end, RunEnd::BudgetSpent);
 }
 
+/// The bytes of the block of a filler of [`fillers_and_span`], measured on an arena of 1 MiB.
+fn filler_bytes() -> usize {
+    let (start, _) = fillers_and_span(1);
+    let mut measured = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
+    run_filler(&mut measured, &start, 0);
+    blocks(&measured)
+        .iter()
+        .find(|block| block.pc == CODE)
+        .expect("the filler compiled its block")
+        .code
+        .len()
+}
+
 #[test]
 fn a_stop_past_stale_flags_is_exact_past_the_flush_of_a_full_arena() {
     // The fillers fill the smallest arena, 256 KiB, once, on one chip of one key: the one flush is the full arena's, and
-    // the stop after it compiles its kept span again.
-    let fillers = 256;
+    // the stop after it compiles its kept span again. As many fillers as the arena holds of their blocks, and one more.
+    let fillers =
+        u32::try_from((256 << 10) / filler_bytes() + 1).expect("the fillers' count fits a u32");
     let (start, spanning) = fillers_and_span(fillers);
     let expected = at_cap_1(&spanning, 40)
         .pop()

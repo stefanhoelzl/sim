@@ -244,14 +244,40 @@ fn patched_wrongly(
     seen: &mut [usize; 2],
 ) -> Option<Boundary> {
     let targets = targets(out, names);
+    let ends: Vec<u32> = out
+        .changed_ends()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|end| {
+            let offset = out.asm().labels().resolve_dynamic(end);
+            let offset = offset.expect("an instruction's end is defined where its exit is");
+            u32::try_from(offset.0).expect("an end's offset that fits u32")
+        })
+        .collect();
     let boundaries = out.boundaries();
     seen[0] += targets.len();
     seen[1] += boundaries.len();
     let end = out.offset();
-    boundaries.iter().copied().find(|b| {
-        let patch = b.code + 1..b.code + PATCH;
+    let wrong = |code: u32| {
+        let patch = code + 1..code + PATCH;
         patch.end > end || targets.iter().any(|t| patch.contains(t))
-    })
+    };
+    // The end of an instruction whose access patches its exit there (fast-path.md, "The patched exit"), as a boundary.
+    let changed = ends
+        .iter()
+        .find(|&&code| wrong(code))
+        .map(|&code| Boundary {
+            code,
+            cycles: BlockCycles::new(0),
+            pc: 0,
+            word: 0,
+            span: 0,
+        });
+    boundaries
+        .iter()
+        .copied()
+        .find(|b| wrong(b.code))
+        .or(changed)
 }
 
 /// The descriptions' local labels the patch check reads include those of the saturating and the dividing code.

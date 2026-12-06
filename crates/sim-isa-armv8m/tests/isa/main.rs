@@ -48,6 +48,7 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionStat
 use sim_model_bench::memory::{Flash, Ram};
 
 mod old;
+mod scattered;
 
 /// The windows of the inputs: code, data, and stack (`sim_vectors_format::layout`).
 use sim_vectors_format::layout::{CODE, CODE_SIZE, DATA, DATA_SIZE, STACK, STACK_SIZE};
@@ -102,6 +103,28 @@ macro_rules! run_files {
                         super::run($file, Some(stringify!($encoding)));
                     }
                 )+
+
+                /// With the data in the map's second memory.
+                mod second {
+                    $(
+                        #[test]
+                        fn $encoding() {
+                            let variant = crate::Variant::Second;
+                            crate::run_on($file, Some(stringify!($encoding)), variant);
+                        }
+                    )+
+                }
+
+                /// With the fast path off.
+                mod off {
+                    $(
+                        #[test]
+                        fn $encoding() {
+                            let variant = crate::Variant::Off;
+                            crate::run_on($file, Some(stringify!($encoding)), variant);
+                        }
+                    )+
+                }
             }
         )*
 
@@ -590,6 +613,97 @@ impl Format for Windows {
     }
 }
 
+/// The bytes of RAM below the data window of [`Second`]: the data and the stack windows with them 64 KiB, a memory.
+const BELOW_SIZE: u32 = 0x1_0000 - DATA_SIZE - STACK_SIZE;
+/// The base and the bytes of the larger RAM of [`Second`], the map's first memory.
+const FIRST: u32 = 0x3000_0000;
+const FIRST_SIZE: u32 = 0x2_0000;
+
+/// The oracles' windows with RAM below the data window, so that the data and the stack lie in a memory of 64 KiB, and a
+/// larger RAM apart, the map's first memory: the data in the map's second memory, which an access tests in its cold
+/// path (specs/planned/memory-access/fast-path.md, "Coverage").
+#[derive(Clone, Debug, PartialEq)]
+struct Second {
+    code: Flash<CODE_SIZE>,
+    below: Ram<BELOW_SIZE>,
+    data: Ram<DATA_SIZE>,
+    stack: Ram<STACK_SIZE>,
+    first: Ram<FIRST_SIZE>,
+}
+
+impl Chip for Second {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = &[
+        Target {
+            base: CODE,
+            shape: Shape::of::<Flash<CODE_SIZE>>(),
+            read: |s, view, access| sim::memory::read(&mut s.code, view, access),
+            write: |s, view, access, value| sim::memory::write(&mut s.code, view, access, value),
+        },
+        Target {
+            base: DATA - BELOW_SIZE,
+            shape: Shape::of::<Ram<BELOW_SIZE>>(),
+            read: |s, view, access| sim::memory::read(&mut s.below, view, access),
+            write: |s, view, access, value| sim::memory::write(&mut s.below, view, access, value),
+        },
+        Target {
+            base: DATA,
+            shape: Shape::of::<Ram<DATA_SIZE>>(),
+            read: |s, view, access| sim::memory::read(&mut s.data, view, access),
+            write: |s, view, access, value| sim::memory::write(&mut s.data, view, access, value),
+        },
+        Target {
+            base: STACK,
+            shape: Shape::of::<Ram<STACK_SIZE>>(),
+            read: |s, view, access| sim::memory::read(&mut s.stack, view, access),
+            write: |s, view, access, value| sim::memory::write(&mut s.stack, view, access, value),
+        },
+        Target {
+            base: FIRST,
+            shape: Shape::of::<Ram<FIRST_SIZE>>(),
+            read: |s, view, access| sim::memory::read(&mut s.first, view, access),
+            write: |s, view, access, value| sim::memory::write(&mut s.first, view, access, value),
+        },
+    ];
+}
+
+impl Format for Second {
+    fn zeros() -> Bus<Self> {
+        Bus::new(Self {
+            code: Flash,
+            below: Ram,
+            data: Ram,
+            stack: Ram,
+            first: Ram,
+        })
+    }
+}
+
+/// The bus of [`Second`] holds each window's bytes, and each target's shape is its model's (`shape-is-the-model-s`).
+#[test]
+fn the_second_memory_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
+    let bus = Second::zeros();
+    let lengths: Vec<usize> = Second::TARGETS
+        .iter()
+        .map(|t| bus.view(t.base).expect("each window has a view").len())
+        .collect();
+    assert_eq!(
+        lengths,
+        [CODE_SIZE, BELOW_SIZE, DATA_SIZE, STACK_SIZE, FIRST_SIZE].map(|n| n as usize)
+    );
+    let shapes: Vec<Shape> = Second::TARGETS.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        shapes,
+        [
+            Shape::of::<Flash<CODE_SIZE>>(),
+            Shape::of::<Ram<BELOW_SIZE>>(),
+            Shape::of::<Ram<DATA_SIZE>>(),
+            Shape::of::<Ram<STACK_SIZE>>(),
+            Shape::of::<Ram<FIRST_SIZE>>(),
+        ]
+    );
+}
+
 /// The AN505 map of format 2 as a chip's state: the RAM below the code window, the code window's flash, and the RAM
 /// above.
 #[derive(Clone, Debug, PartialEq)]
@@ -907,6 +1021,16 @@ impl<C: Chip> Runner<C> {
         Self {
             translator: sim_engine::__private::with_arena(256 << 10)
                 .expect("a translator with an arena of 256 KiB"),
+            pcs: BTreeSet::new(),
+        }
+    }
+
+    /// A runner whose translator has the fast path off, every access through the helper: the oracle of the fast path
+    /// (specs/planned/memory-access/fast-path.md, "Tests that decide done").
+    fn off() -> Self {
+        Self {
+            translator: sim_engine::__private::without_fast_path()
+                .expect("a translator with the fast path off"),
             pcs: BTreeSet::new(),
         }
     }
@@ -1249,6 +1373,21 @@ fn a_pattern_fills_its_bytes_as_the_readme_writes_them() {
 /// no vector, with a vector of a class that doesn't decode to the class's instruction and the encoding, and with
 /// the first few divergences.
 fn run(file: &str, encoding: Option<&str>) {
+    run_on(file, encoding, Variant::Map);
+}
+
+/// The chip and the translator a test of the oracles' windows' vectors runs them on (specs/planned/memory-access/fast-path.md,
+/// "Tests that decide done"): the windows, the fast path on; the windows with their data in the map's second memory
+/// ([`Second`]); or the windows, the fast path off. A test of each, so that each keeps the unit tests' limits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Variant {
+    Map,
+    Second,
+    Off,
+}
+
+/// [`run`] on `variant`.
+fn run_on(file: &str, encoding: Option<&str>, variant: Variant) {
     let vectors = load(file, encoding);
     assert!(!vectors.is_empty(), "{file} {encoding:?}: no vector");
     if let Some(encoding) = encoding {
@@ -1258,7 +1397,7 @@ fn run(file: &str, encoding: Option<&str>) {
             assert_eq!(decoded(&v.insn), expected, "{}: decodes to", v.name);
         }
     }
-    let failures = divergences(vectors.iter());
+    let failures = divergences(vectors.iter(), variant);
     let mut report = String::new();
     for failure in failures.iter().take(10) {
         writeln!(report, "{failure}").expect("writing to a String succeeds");
@@ -1272,21 +1411,25 @@ fn run(file: &str, encoding: Option<&str>) {
 }
 
 /// The first difference of each of `vectors` from its outcome, run in order on one memory of their format, each
-/// vector's bytes written where they differ from what the last run left, and on one translator, flushed between them.
-fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>) -> Vec<String> {
+/// vector's bytes written where they differ from what the last run left, and on one translator, flushed between them;
+/// the oracles' windows' vectors on `variant`.
+fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>, variant: Variant) -> Vec<String> {
     let vectors: Vec<&Vector> = vectors.collect();
     match vectors.first() {
-        Some(v) if v.pattern.is_none() => divergences_on::<An505>(&vectors),
-        _ => divergences_on::<Windows>(&vectors),
+        Some(v) if v.pattern.is_none() => divergences_on(&vectors, Runner::<An505>::new()),
+        _ => match variant {
+            Variant::Map => divergences_on(&vectors, Runner::<Windows>::new()),
+            Variant::Second => divergences_on(&vectors, Runner::<Second>::new()),
+            Variant::Off => divergences_on(&vectors, Runner::<Windows>::off()),
+        },
     }
 }
 
-/// The same, on the chip `C` of the vectors' format.
-fn divergences_on<C: Format>(vectors: &[&Vector]) -> Vec<String> {
+/// The same, on the chip `C` of the vectors' format, on `runner`.
+fn divergences_on<C: Format>(vectors: &[&Vector], mut runner: Runner<C>) -> Vec<String> {
     let mut memory = Memory::default();
     let mut space = None;
     let mut failures = Vec::new();
-    let mut runner = Runner::<C>::new();
     for v in vectors {
         let before = memory.before(space.take(), v);
         let expected = after(&before, v);

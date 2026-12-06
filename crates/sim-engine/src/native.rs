@@ -30,6 +30,9 @@ use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
 
 use crate::Core;
 use crate::code::{self, Code};
+use crate::map::{MEMORIES, Map};
+use crate::routine::{self, Routines};
+use crate::stubs;
 use sim::{AccessKind, Alignment, Fault, FaultKind, Transfers};
 
 /// The clock of a context before its first entry, which sets the core's: any whole clock.
@@ -103,10 +106,30 @@ pub(crate) struct Context {
     pub(crate) fault: Fault,
     /// The word of the boundary an exit after a store that wrote into translated code leaves.
     pub(crate) word: u32,
-    /// Not 0 once a store wrote into translated code, until the engine flushes its cache.
-    pub(crate) changed: u8,
     /// The indirect table.
     pub(crate) table: [Entry; TABLE],
+    /// The host address of the region of the core's targets' bytes, which the code reads a memory's bytes at.
+    pub(crate) region: u64,
+    /// The limits of the chip's memories, in the order of the map (`map::Map::memories`).
+    pub(crate) map: [MapWords; MEMORIES],
+    /// The host addresses of the routines of the chip's small plain ranges, the loads' per width, then the stores';
+    /// 0 where it has none.
+    pub(crate) routines: [u64; 6],
+    /// The address of the exit of a change of code of the instruction of the access being made, 0 where it has none,
+    /// which an access that may change translated code writes before its call (`patched-exit`).
+    pub(crate) exit: usize,
+    /// The address the arena's first byte is written at, and the one it runs at: where the access patches a jump.
+    pub(crate) code_write: *mut u8,
+    pub(crate) code_run: usize,
+}
+
+/// The limits of a memory the code reads, per width ([`sim::MapRange::limit`]): an access at offset `o` is served where
+/// `o < limit`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MapWords {
+    pub(crate) read: [u32; 3],
+    pub(crate) write: [u32; 3],
 }
 
 impl Context {
@@ -196,7 +219,12 @@ impl CodeStack {
             });
             (&raw mut (*context).word).write(0);
             // A `let`, so that the block ends in a statement both semicolon lints accept.
-            let () = (&raw mut (*context).changed).write(0);
+            (&raw mut (*context).region).write(0);
+            (&raw mut (*context).map).write([MapWords::default(); MEMORIES]);
+            (&raw mut (*context).routines).write([0; 6]);
+            (&raw mut (*context).exit).write(0);
+            (&raw mut (*context).code_write).write(core::ptr::null_mut());
+            let () = (&raw mut (*context).code_run).write(0);
         }
         stack.context_mut().empty_table(miss);
         stack
@@ -246,8 +274,25 @@ pub(crate) const RSP: i32 = offset(offset_of!(Context, rsp));
 pub(crate) const FLAGS: i32 = offset(offset_of!(Context, flags));
 pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
 pub(crate) const WORD: i32 = offset(offset_of!(Context, word));
-pub(crate) const CHANGED: i32 = offset(offset_of!(Context, changed));
+pub(crate) const EXIT: i32 = offset(offset_of!(Context, exit));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
+pub(crate) const REGION: i32 = offset(offset_of!(Context, region));
+
+/// The offset in the context of the address of routine `k`, the loads' per width, then the stores'.
+pub(crate) const fn routine_at(k: usize) -> i32 {
+    offset(offset_of!(Context, routines) + 8 * k)
+}
+
+/// The offset in the context of memory `k`'s limit of width `w`, a write's if `write`.
+pub(crate) const fn limit_at(k: usize, write: bool, w: usize) -> i32 {
+    let words = offset_of!(Context, map) + k * size_of::<MapWords>();
+    let limits = if write {
+        offset_of!(MapWords, write)
+    } else {
+        offset_of!(MapWords, read)
+    };
+    offset(words + limits + 4 * w)
+}
 
 /// The name of the code's memfd, as /proc/self/maps shows it.
 const NAME: &CStr = c"sim-arena";
@@ -325,6 +370,12 @@ impl CodeMemory {
         self.run.as_ptr()
     }
 
+    /// The host address the first byte is written at: where an access patches a jump into the running code
+    /// ([`patch_exit`]).
+    pub(crate) fn write_base(&self) -> *mut u8 {
+        self.write.as_mut_ptr()
+    }
+
     /// Writes the bytes of `code` at `offset`.
     ///
     /// # Panics
@@ -381,7 +432,11 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     // past its check, or through the resume stub at one of its boundaries, the state and the host flags as the ISA
     // left them for it (`Translate::resumed`). A jump the engine wrote over a boundary's code leads to the stop
     // routine, which leaves as any exit does. The arena isn't written while the code runs, since writes take the
-    // memory by `&mut`, which this call holds; what was written before it runs after the serializing `CPUID` of the
+    // memory by `&mut`, which this call holds, but for one patch (`patched-exit`): an access that changed translated
+    // code writes, on this thread, between its call and its return, `jmp` to its instruction's exit over the 5 bytes at
+    // the end of that instruction, which the running code reaches only after the return, then runs `CPUID`; the exit
+    // leaves as any exit does, and the flush that follows drops the block. What was written before it runs after the
+    // serializing `CPUID` of the
     // first entry since, on this core; a thread moved to another core during the run returns there by `IRET`, which
     // serializes, or by `ERETU` on a host with FRED, the accepted exception (two-maps.md, "Risks"); one moved
     // between runs meets the `CPUID` of the next run's first entry. The context's pointers are the core's state and
@@ -446,8 +501,8 @@ fn faulted<const FORM: usize>(context: &mut Context, kind: FaultKind, address: u
 }
 
 /// The load at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
-/// one transfer: each transfer read in order through the core's read until a bus fault, which sets the context's
-/// `changed` where a transfer's read changed translated code. Generic over the chip alone, as [`split_write`].
+/// one transfer: each transfer read in order through the core's read until a bus fault, which patches its
+/// instruction's exit where a transfer's read changed translated code. Generic over the chip alone, as [`split_write`].
 #[cold]
 #[inline(never)]
 fn split_read<C: Chip>(
@@ -458,14 +513,17 @@ fn split_read<C: Chip>(
     at: Instant,
 ) -> u64 {
     let Space { code, bus } = space;
-    let changed = &mut context.changed;
-    let done = transfers.read(|t| code::read((&mut *code, &mut *bus), t, || at, changed));
+    let mut changed = 0;
+    let done = transfers.read(|t| code::read((&mut *code, &mut *bus), t, || at, &mut changed));
+    if changed != 0 {
+        patch_exit(context);
+    }
     ended(context, done, (Direction::Read, then, address))
 }
 
 /// The store at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
-/// one transfer: each transfer of `value` written in order through the core's write until a bus fault, which sets the
-/// context's `changed` where a transfer wrote into translated code.
+/// one transfer: each transfer of `value` written in order through the core's write until a bus fault, which patches
+/// its instruction's exit where a transfer wrote into translated code ([`patch_exit`]).
 ///
 /// Generic over the chip alone, a function per direction, so that one chip's tests run every arm in one instance
 /// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").
@@ -479,9 +537,12 @@ fn split_write<C: Chip>(
     at: Instant,
 ) -> u64 {
     let Space { code, bus } = space;
-    let changed = &mut context.changed;
-    let write = |t, bits| code::write((&mut *code, &mut *bus), (t, bits), || at, changed);
+    let mut changed = 0;
+    let write = |t, bits| code::write((&mut *code, &mut *bus), (t, bits), || at, &mut changed);
     let done = transfers.write(value, write).map(|()| 0);
+    if changed != 0 {
+        patch_exit(context);
+    }
     ended(context, done, (Direction::Write, then, address))
 }
 
@@ -584,8 +645,8 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
 }
 
 /// The end of [`read`] where a read callback changed its target's bytes, `value` read: where they lie
-/// in translated code, a change of the code and the context's `changed` set, which the generated code tests after the
-/// load where the chip's reads may change code ([`sim::Layout::reads_change`]). Out of the load's path: only a chip
+/// in translated code, a change of the code and its instruction's exit patched ([`patch_exit`]): only a load where the
+/// chip's reads may change code ([`sim::Layout::reads_change`]) passes one. Out of the load's path: only a chip
 /// whose target that backs bytes has a read callback reaches it (views.md, Decision 18).
 #[cold]
 #[inline(never)]
@@ -597,7 +658,7 @@ fn read_changed<C: Chip>(
 ) -> u64 {
     if code.touched(change, transfer.addr(), bus) {
         code.changed();
-        context.changed = 1;
+        patch_exit(context);
     }
     u64::from(value)
 }
@@ -630,7 +691,7 @@ unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
 
 /// The store of the form `FORM` that the generated code calls for every store of it, as [`read`]'s, through the core's
 /// write: `value` written, 0 or the fault bit. Where the store changed bytes of a target inside its
-/// translated range, the context's `changed` is set.
+/// translated range, it patches its instruction's exit ([`patch_exit`]).
 ///
 /// Its path is an aligned store's: any other leaves it by a tail call of [`write_cold`] with its own arguments, as
 /// [`read`]'s. After the bus's write, a store into translated code leaves it by a tail call of [`wiped`]: the bus's
@@ -668,8 +729,8 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
 }
 
 /// The end of [`write`] where a target accepted the store inside its translated range: a change of the code, and the
-/// context's `changed` set. Out of the store's path, with the helper's arguments, so that [`write`] reaches it by a tail
-/// call and keeps no frame; the bus's write is made, so it redoes nothing.
+/// exit patched ([`patch_exit`]). Out of the store's path, with the helper's arguments, so that [`write`] reaches it
+/// by a tail call and keeps no frame; the bus's write is made, so it redoes nothing.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -684,8 +745,8 @@ unsafe extern "C" fn wiped<I: Translate, C: Chip>(
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
-    context.changed = 1;
     space.code.changed();
+    patch_exit(context);
     // Opaque, so that the compiler doesn't fold the constant into `write`, which keeps the call a tail call there.
     core::hint::black_box(0)
 }
@@ -716,15 +777,122 @@ unsafe extern "C" fn write_cold<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
+/// Patches `jmp exit` over the end of the instruction of the access that changed translated code, where `exit` is the
+/// context's, that instruction's exit of a change of code (`patched-exit`): the end is the target of the `jmp` just
+/// before the exit, which the block writes there and never runs. The instruction completes its other transfers, reaches
+/// the jump, and leaves; the flush after the exit drops the block. Then `CPUID`, since the code is written at another
+/// address than it runs at (Intel SDM 325462-093, vol. 3A §11.3).
+///
+/// Where the instruction has no exit, 0, no code follows it: it ends every path in a branch, which the indirect table
+/// could lead into a block the access changed. The table is emptied instead, so that the branch misses and returns to
+/// the engine, whose key check flushes the blocks: the change takes effect at the next instruction.
+fn patch_exit(context: &mut Context) {
+    let exit = context.exit;
+    if exit == 0 {
+        context.empty_table(context.code_run + stubs::MISS);
+        return;
+    }
+    let at = |addr: usize| {
+        context
+            .code_write
+            .wrapping_add(addr.wrapping_sub(context.code_run))
+    };
+    // invariant-not-enforced: patched-exit (fast-path.md): `exit` is the address of an exit of a block of the arena,
+    // which the access's instruction wrote into the context before its call; the 5 bytes before it are its `jmp rel32`
+    // to the end of the instruction, and the 5 bytes there are free to overwrite once the access changed code.
+    // SAFETY: the write map holds the arena's bytes at the offsets of the run map, and maps them while the engine lives;
+    // the code runs on this thread, inside the access's call, and reaches the end of the instruction only after the
+    // return; no reference to the arena's bytes is alive during the run, whose entry holds the memory by `&mut`.
+    unsafe {
+        let back = at(exit - 4).cast::<i32>().read_unaligned();
+        let end = exit.wrapping_add_signed(back as isize);
+        let [a, b, c, d, ..] = exit.wrapping_sub(end + 5).to_le_bytes();
+        // A `let`, so that the block ends in a statement both semicolon lints accept.
+        let () = at(end)
+            .cast::<[u8; 5]>()
+            .write_unaligned([0xE9, a, b, c, d]);
+    }
+    __cpuid(0);
+}
+
 /// The host address of a helper, its provenance exposed: the generated code calls it with the context it is entered
 /// with.
 fn address(helper: unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64) -> usize {
     (helper as *const ()).expose_provenance()
 }
 
+/// What the engine's code reaches of a chip type: the helpers, whether a load may change translated code, the map, the
+/// routines of its small ranges, and the refresh of the map's words for the core being run.
+#[derive(Debug)]
+pub(crate) struct Chipset {
+    pub(crate) access: AccessTable,
+    pub(crate) reads_change: bool,
+    pub(crate) map: Map,
+    pub(crate) routines: Option<Routines>,
+    refresh: unsafe fn(*mut Context, &mut Map, bool),
+}
+
+impl Chipset {
+    /// Writes the map's words for the core the context of `stack` runs, its `space` written: every word where `all`,
+    /// else the write limits that a translation moved; the table's entries that changed into `memory`, at `table`.
+    pub(crate) fn refresh(
+        &mut self,
+        stack: &mut CodeStack,
+        (memory, table): (&mut CodeMemory, usize),
+        all: bool,
+    ) {
+        // SAFETY: the engine calls it in `execute` after writing the context's `space`, the core it runs, a
+        // `Core<I, Bus<C>>` of this chipset's `I` and `C` (invariant `space-is-the-core`), which it borrows mutably, and
+        // before it enters the code; nothing else refers to the context, the core's code tracking, or its bus.
+        unsafe { (self.refresh)(stack.base(), &mut self.map, all) };
+        self.map
+            .write_table(|at, bytes| memory.write(table + at, bytes.into_iter()));
+    }
+}
+
+/// The error of routines that don't assemble, `error` the assembler's.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the function `map_err` takes, which hands the error by value"
+)]
+fn unassembled(error: dynasmrt::DynasmError) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("the map's routines: {error}"),
+    )
+}
+
+/// The chipset of the ISA `I` and the chip type `C`; its map empty where `map` is false: the fast path off.
+///
+/// # Errors
+/// [`io::ErrorKind::InvalidData`] where the routines don't assemble: a short jump out of its range.
+pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
+    let map = if map { Map::of::<C>() } else { Map::default() };
+    routine::write(&map.small)
+        .map_err(unassembled)
+        .map(|routines| Chipset {
+            access: helpers::<I, C>(),
+            reads_change: Bus::<C>::READS_CHANGE,
+            map,
+            routines,
+            refresh: refresh::<I, C>,
+        })
+}
+
+/// [`Map::refresh`] for the core the context `entry` runs, a `Core<I, Bus<C>>`: its region's address and its code.
+///
+/// # Safety
+/// As [`entered`]'s.
+unsafe fn refresh<I: Translate, C: Chip>(entry: *mut Context, map: &mut Map, all: bool) {
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let region = space.bus.region_mut().as_mut_ptr().expose_provenance() as u64;
+    map.refresh(context, region, space.code, all);
+}
+
 /// The host addresses of [`read`] and [`write`] for the ISA `I` and the chip type `C`, one per form, in the order of
 /// [`AccessForm::ALL`].
-pub(crate) fn helpers<I: Translate, C: Chip>() -> AccessTable {
+fn helpers<I: Translate, C: Chip>() -> AccessTable {
     AccessTable::new([
         address(read::<I, C, 0>),
         address(write::<I, C, 1>),
@@ -836,6 +1004,19 @@ mod tests {
         assert_eq!(instant(context, -2, 3), Instant::from_ps(0));
     }
 
+    /// Routines that don't assemble, a short jump out of its range, are an error of invalid data that names them.
+    #[test]
+    fn routines_that_don_t_assemble_are_an_error_that_names_them() {
+        let error = unassembled(dynasmrt::DynasmError::ImpossibleRelocation(
+            dynasmrt::TargetKind::Dynamic(sim::Assembler::new(0).new_dynamic_label()),
+        ));
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            error.to_string().starts_with("the map's routines: "),
+            "{error}"
+        );
+    }
+
     /// An offset that isn't its field's, as an 8-bit one of a field past byte 127, is another address.
     #[test]
     fn the_offsets_are_the_fields() {
@@ -846,13 +1027,13 @@ mod tests {
     }
 
     /// The indirect table lies at offset 96, a multiple of 16, the size of its entries, so that the code's displacements
-    /// of the context's fields keep their lengths and each entry lies in one 16-byte line; the context holds 65 632
+    /// of the context's fields keep their lengths and each entry lies in one 16-byte line; the context holds 65 904
     /// bytes (specs/planned/memory-access/instant.md, "What changes").
     #[test]
     fn the_table_lies_at_offset_96_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
         assert_eq!((table, table % 16), (96, 0));
-        assert_eq!(size_of::<Context>(), 65_632);
+        assert_eq!(size_of::<Context>(), 65_904);
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

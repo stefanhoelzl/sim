@@ -98,9 +98,10 @@ pub(crate) const BLOCK_CAP: usize = 48;
 #[expect(clippy::cast_possible_truncation, reason = "the cap is 48")]
 const LONGEST: u32 = 4 * (BLOCK_CAP as u32 - 1);
 
-/// The most cold paths one instruction writes: a load of the pc's, the one cold path of the emitter; the faults of its
-/// accesses are the block's exits (the invariant `cold-paths-bounded`).
-const COLDS_PER_INSTRUCTION: usize = 1;
+/// The most cold paths one instruction writes: one per access, a load of 14 registers the most; a load of the pc from an
+/// unaligned address writes one more, beside one access; the faults of its accesses are the block's exits (the
+/// invariant `cold-paths-bounded`).
+const COLDS_PER_INSTRUCTION: usize = 14;
 
 /// The most cold paths of a block.
 pub(crate) const COLDS: usize = BLOCK_CAP * COLDS_PER_INSTRUCTION;

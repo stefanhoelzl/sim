@@ -84,7 +84,21 @@ use super::{Access, BusFault, Width};
 ///
 /// # Speed
 /// The bus reads and writes the bytes of an access outside every callback range itself, inside the load or store: it
-/// costs the model nothing. The ranges are constants of the model's type, so the bus finds an access's range by compares
+/// costs the model nothing.
+///
+/// A range of a view's bytes with no callback of a direction is plain for it. The translator reads the chip's plain
+/// ranges at translation, from the models' types: ranges adjacent in guest addresses with the same access are one.
+/// Generated code reads the bytes of a range plain for reads, and writes those of a range plain for both directions,
+/// without calling the bus. A range of 64 KiB or more, a memory, costs about 5 host instructions where the code tests it
+/// first (the ranges plain for both directions first, then the larger before the smaller) and about 4 more per range
+/// tested before it. A smaller range, such as a plain register, costs about 30: the code finds it in a search over the
+/// windows of the targets that have such ranges, then over the target's own ranges. Any other access calls the bus,
+/// about 20 more and the bus's own path; in a target with small plain ranges, a callback register pays the search
+/// first, about 28 more. A write at or above code translated from the target calls the bus. So a RAM is plain bytes, a
+/// flash plain for reads with a callback for writes, and a peripheral's registers that need no callback are plain bytes
+/// of its view.
+///
+/// The ranges are constants of the model's type, so the bus finds an access's range by compares
 /// against constants, and a model of one range or none pays nothing for the search. A callback runs inside every access
 /// to its range. A callback that firmware reaches often, such as a status register a driver polls or a FIFO, is marked
 /// `#[inline(always)]`, so that the compiler builds it into the access: the answer then costs nothing more, and the

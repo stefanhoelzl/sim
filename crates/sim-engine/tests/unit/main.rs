@@ -32,8 +32,11 @@ mod instants;
 mod maps;
 
 mod one_code;
+mod patched;
 mod ranges;
+mod served;
 mod stops;
+mod synthetic;
 mod wide;
 mod windows;
 

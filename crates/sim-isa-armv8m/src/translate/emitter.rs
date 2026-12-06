@@ -213,26 +213,32 @@ impl<'o> Emitter<'o> {
 
     /// Writes the instance of `word` with `effects` at `site`: the condition test of an IT block, its code, which `emit`
     /// writes, and ITSTATE after it; after an instance that writes memory, or one that accesses it where a load may
-    /// change translated code ([`BlockOut::reads_change`]), the exit where an access of it changed translated code.
+    /// change translated code ([`BlockOut::reads_change`]), where code follows, the exit where an access of it changed
+    /// translated code, which its accesses pass to the engine's access.
     pub(crate) fn instruction(&mut self, word: u32, emit: Emit, effects: &Effects, site: &Site) {
         self.begin(site);
+        let from = self.cold.len();
         if effects.unconditional() || !self.itstate.in_block() {
             emit(word, self);
         } else {
             self.conditional(|x| emit(word, x));
         }
         self.advance();
-        if effects.writes_memory || effects.memory && self.out.reads_change() {
-            self.code_changed();
+        if !self.ended && (effects.writes_memory || effects.memory && self.out.reads_change()) {
+            let changed = self.code_changed();
+            for cold in &mut self.cold[from..] {
+                cold.pass(changed);
+            }
         }
     }
 
-    /// The exit to the next instruction where a store changed translated code: the flags only in EFLAGS to their words
-    /// first, since the test changes EFLAGS, so that the boundary's word holds none there.
-    fn code_changed(&mut self) {
+    /// The exit to the next instruction where an access changed translated code, which the engine patches a jump to over
+    /// the code here (`patched-exit`): the flags only in EFLAGS to their words first, since the exit's give-back changes
+    /// EFLAGS, so that the boundary's word holds none there.
+    fn code_changed(&mut self) -> DynamicLabel {
         self.clobber();
         let (word, cycles) = (self.boundary_word(), self.cycles(false));
-        self.out.changed(self.site.next, cycles, word);
+        self.out.changed_exit(self.site.next, cycles, word)
     }
 
     /// Writes the instruction at `site` as `resolution` says, other than to execute it: UNDEFINSTR whatever the

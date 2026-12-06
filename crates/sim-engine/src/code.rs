@@ -93,6 +93,11 @@ pub(crate) struct Code {
     /// Per target of the description, by its id: its translated range. Inline, so that a constant id is a constant
     /// offset.
     ranges: [Range; MAX_TARGETS],
+    /// The ids of the targets whose range isn't empty, in the order of their first fetch, the first `count`: inline, so
+    /// that a warm run allocates nothing, and each below [`MAX_TARGETS`], so a `u16`, so that a core stays small.
+    translated: [u16; MAX_TARGETS],
+    /// The targets in [`Code::translated`].
+    count: usize,
     /// The target of the chip whose window holds an address: `TargetId::holding` of the core's chip.
     holding: fn(u32) -> Option<TargetId>,
 }
@@ -103,6 +108,8 @@ impl Code {
         Self {
             key: CodeKey::fresh(),
             ranges: [Range::default(); MAX_TARGETS],
+            translated: [0; MAX_TARGETS],
+            count: 0,
             holding: TargetId::holding::<C>,
         }
     }
@@ -127,7 +134,30 @@ impl Code {
     /// Widens the range of the target `id` over the fetch of `width` at `addr`.
     pub(crate) fn widen(&mut self, id: TargetId, addr: u32, width: Width) {
         let range = &mut self.ranges[usize::from(id)];
+        if range.len == 0 {
+            self.translated[self.count] = u16::from(id);
+            self.count += 1;
+        }
         *range = range.widened(addr, width.bytes());
+    }
+
+    /// The targets with a translated range, in the order of their first fetch since the last change: those whose
+    /// bytes may hold code, the only ones a translation moves a write limit of (fast-path.md, "The routines").
+    pub(crate) fn translated(&self) -> impl Iterator<Item = usize> + '_ {
+        self.translated[..self.count]
+            .iter()
+            .map(|&id| usize::from(id))
+    }
+
+    /// The bytes from `base` on that lie below the translated range of the target `id`: all where the range is empty or
+    /// ends at or below `base`, none where it holds `base` (`write-below-code`, fast-path.md).
+    pub(crate) fn below(&self, id: TargetId, base: u32) -> u32 {
+        let Range { lo, len } = self.ranges[usize::from(id)];
+        if len == 0 || u64::from(lo) + u64::from(len) <= u64::from(base) {
+            u32::MAX
+        } else {
+            lo.saturating_sub(base)
+        }
     }
 
     /// Whether the byte at `addr` lies in a translated range: the read-only seam of the tests.
@@ -139,12 +169,13 @@ impl Code {
     pub(crate) fn changed(&mut self) {
         self.key = CodeKey::fresh();
         self.ranges = [Range::default(); MAX_TARGETS];
+        self.count = 0;
     }
 }
 
 /// The core's write of `value` in `transfer` at the instant `at`: the bus's write, then the test of the target's range;
-/// where it changed bytes of a target inside its translated range, a change of the code, which sets
-/// `changed`, the context's flag that the generated code reads after the store.
+/// where it changed bytes of a target inside its translated range, a change of the code, which sets `changed`, from which
+/// the access patches its instruction's exit.
 ///
 /// Generic over the chip alone, so that each branch is one chip's, whatever form of an access calls it
 /// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").

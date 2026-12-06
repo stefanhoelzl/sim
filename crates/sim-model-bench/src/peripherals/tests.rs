@@ -555,3 +555,31 @@ fn each_bench_machine_target_s_shape_is_its_model_s() {
     assert_eq!(counts, [42, 1, 3]);
     assert_eq!(blocks, [Shape::of::<BlockView<'static>>(); 5]);
 }
+
+/// Each of `CFG0` to `CFG5` of both ports holds its own value: six values written, each read back from its register.
+#[test]
+fn each_port_s_cfg_registers_hold_their_own_values() {
+    let mut p = BenchPeripherals::default();
+    for base in [PORT, PORT2] {
+        let cfgs = || (0..6u32).map(|k| (base + 0x08 + 4 * k, 0x1000 * (k + 1) + base));
+        for (at, (offset, value)) in (0..).zip(cfgs()) {
+            assert_eq!(write(&mut p, offset, Width::W32, at, value), Ok(()));
+        }
+        for (at, (offset, value)) in (10..).zip(cfgs()) {
+            assert_eq!(
+                read(&mut p, offset, Width::W32, at),
+                Ok(value),
+                "{offset:#x}"
+            );
+        }
+    }
+}
+
+/// `SETCLR` sets the pins of its bits 15:0 whether or not they're set: a pin set twice stays set, beside one set once.
+#[test]
+fn setclr_keeps_a_pin_that_is_set_already_set() {
+    let mut p = BenchPeripherals::default();
+    assert_eq!(write(&mut p, PORT_SETCLR, Width::W32, 0, 0b01), Ok(()));
+    assert_eq!(write(&mut p, PORT_SETCLR, Width::W32, 1, 0b11), Ok(()));
+    assert_eq!(read(&mut p, PORT_OUT, Width::W32, 2), Ok(0b11));
+}

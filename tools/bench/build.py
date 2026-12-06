@@ -92,6 +92,10 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
                  "membench-code": "membench-system"}
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
+# The test firmware of the fast path's u585p map (bench/firmware/plainregs/, fast-path.md, Decision 17): never
+# benchmarks; {its name: its defines}.
+PLAINREGS = {"plainregs-reads": [], "plainregs-writes": ["-DWRITES"], "plainregs-callback-reads": ["-DCALLBACK"],
+             "plainregs-callback-writes": ["-DCALLBACK", "-DWRITES"]}
 # MEMBENCH_SCALE of the kernels and of the mixes, as CPU_MHZ 1 and 600; the competitor build's mixes at 150, since at
 # 600 the arrays mix is about 4 minutes of guest time (membench-data.md, "Changes after the agreement"). A part with
 # scales of its own has them under its name: registers' competitor build makes about 10 M accesses to the bench
@@ -195,8 +199,8 @@ def sizes(target=None):
 
 
 def build(stage, coremark, embench, build_sizes):
-    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, embench-*.elf, membench-*.elf, code-*.elf, and for
-    the bench build empty.elf."""
+    """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, embench-*.elf, membench-*.elf, code-*.elf,
+    plainregs-*.elf, and for the bench build empty.elf."""
     target = build_sizes["target"]
     trigger = FW / "targets" / target / "trigger.c"
     common = [FW / "common/startup.c", FW / "common/bench.c", *([trigger] if trigger.exists() else [])]
@@ -235,6 +239,8 @@ def build(stage, coremark, embench, build_sizes):
         stem = name.removeprefix("code-").replace("-", "_")
         link(stage / f"{name}.elf", target, [*common, code / f"{stem}.c", code / f"{stem}_code.S"], [],
              [code, FW / "common"], [])
+    for name, defs in PLAINREGS.items():
+        link(stage / f"{name}.elf", target, [*common, FW / "plainregs/plainregs.c"], [], [FW / "common"], defs)
 
 
 def elf_dir(target=None):

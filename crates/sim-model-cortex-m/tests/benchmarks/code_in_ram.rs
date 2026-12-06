@@ -5,7 +5,12 @@
 //! core state, and memory.
 
 use sim::time::Instant;
-use sim_model_bench::cpu_only::{CpuOnly, machine};
+use std::io;
+
+use sim_engine::__private::without_fast_path;
+use sim_engine::Translator;
+use sim_isa_armv8m::Armv8m;
+use sim_model_bench::cpu_only::{CpuOnly, machine_on};
 use sim_model_cortex_m::CortexM;
 
 use crate::harness::{PS_PER_CYCLE, elf_dir, halt_at, output};
@@ -30,9 +35,20 @@ fn lines(name: &str) -> Vec<&'static str> {
 /// Runs the ELF `name` through its triggers to its end, its window in one run or, if `split`, in a run to each cycle's
 /// edge; the core at its end.
 fn run(name: &str, split: bool) -> CortexM<CpuOnly> {
+    run_on(name, split, Translator::new())
+}
+
+/// [`run`] on `translator`: with the fast path off, the oracle of the fast path (specs/planned/memory-access/fast-path.md,
+/// "Tests that decide done").
+fn run_on(
+    name: &str,
+    split: bool,
+    translator: io::Result<Translator<Armv8m, CpuOnly>>,
+) -> CortexM<CpuOnly> {
     let elf =
         std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
-    let (mut core, image) = machine::<CpuOnly>(&elf).expect("the benchmark ELF builds a machine");
+    let (mut core, image) =
+        machine_on::<CpuOnly>(&elf, translator).expect("the benchmark ELF builds a machine");
     let end = Instant::from_ps(LIMIT * PS_PER_CYCLE);
     let start = halt_at(&mut core, end, 1, name);
     core.resume(core.state().pc + 2)
@@ -63,13 +79,17 @@ fn run(name: &str, split: bool) -> CortexM<CpuOnly> {
     core
 }
 
-/// `name` in one run and split at every cycle of its window: its lines, `r0` 1, and the same end.
+/// `name` in one run, split at every cycle of its window, and in one run with the fast path off: its lines, `r0` 1, and
+/// the same end.
 fn check(name: &str) {
     assert!(!lines(name).is_empty(), "{name}: no lines in expected.txt");
     let (one, split) = (run(name, false), run(name, true));
-    assert_eq!(split.cycles(), one.cycles(), "{name}");
-    assert_eq!(split.state(), one.state(), "{name}");
-    assert!(split.bus() == one.bus(), "{name}: the memory");
+    let off = run_on(name, false, without_fast_path());
+    for (other, label) in [(&split, "split"), (&off, "the fast path off")] {
+        assert_eq!(other.cycles(), one.cycles(), "{name}, {label}");
+        assert_eq!(other.state(), one.state(), "{name}, {label}");
+        assert!(other.bus() == one.bus(), "{name}, {label}: the memory");
+    }
 }
 
 /// Code copied from flash to RAM and called: a loop, an IT block, a `TBB` table, a 32-bit instruction at an odd

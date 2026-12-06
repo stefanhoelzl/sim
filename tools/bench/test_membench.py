@@ -122,6 +122,12 @@ class MembenchCodeTest(Work):
         self.assertFalse(set(build.CODE_IN_RAM) & set(common.BENCHMARKS))
         self.assertEqual(build.CODE_IN_RAM, ["code-ram-loaded", "code-self-modifying"])
 
+    def test_the_plainregs_firmware_is_no_benchmark(self):
+        """Guards: the u585p map's test firmware (fast-path.md, Decision 17) among the benchmarks of `./x bench`."""
+        self.assertFalse(set(build.PLAINREGS) & set(common.BENCHMARKS))
+        self.assertEqual(list(build.PLAINREGS), ["plainregs-reads", "plainregs-writes", "plainregs-callback-reads",
+                                                 "plainregs-callback-writes"])
+
     def test_its_lines_are_membench_system_s(self):
         """No result of a kernel depends on an absolute address, so the RAM link prints the flash link's lines."""
         for code, system in build.MEMBENCH_CODE.items():

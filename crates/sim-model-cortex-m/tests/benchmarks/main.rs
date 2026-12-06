@@ -22,6 +22,7 @@
 mod code_in_ram;
 mod cycles;
 mod harness;
+mod off;
 
 use sim_model_bench::cpu_only::CpuOnly;
 

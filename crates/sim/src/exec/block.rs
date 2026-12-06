@@ -30,7 +30,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssemble
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
 use super::{Align, Alignment, Fault};
-use crate::memory::Width;
+use crate::memory::{MapAccess, Width};
 
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
@@ -225,7 +225,7 @@ pub unsafe trait Translate {
     ) -> Result<(), Fault>;
 
     /// Completes `state` where a run stopped at a boundary inside a block: from the boundary's `word`, which the ISA gave
-    /// [`BlockOut::boundary`] or [`BlockOut::changed`], and the host flags the code held there. The engine sets the pc,
+    /// [`BlockOut::boundary`] or [`BlockOut::changed_exit`], and the host flags the code held there. The engine sets the pc,
     /// and the registers of the map are in the state already.
     fn stopped(state: &mut Self::State, word: u32, flags: HostFlags);
 
@@ -456,16 +456,71 @@ pub struct Layout {
     /// u32, budget: i64) -> u64`: every load and store of the code. The access word is a `u64`, which the code passes
     /// zero-extended in rdx.
     pub access: AccessTable,
-    /// The offset of the `u8` the access sets where a store changed translated code.
-    pub changed: i32,
+    /// The offset of the `u64` address of the exit of a change of code ([`BlockOut::changed_exit`]) that an access which
+    /// may change translated code writes before its call, 0 where its instruction has none: the engine patches a jump to
+    /// it over the end of the access's instruction where the access changed translated code (`patched-exit`), or, where
+    /// it is 0, empties the indirect table.
+    pub changed_exit: i32,
     /// Whether a load may change translated code too: a target of the chip that backs bytes has a range with a read callback
-    /// ([`Bus::READS_CHANGE`](crate::memory::Bus::READS_CHANGE)). The code then tests `changed` after a load as after a
-    /// store.
+    /// ([`Bus::READS_CHANGE`](crate::memory::Bus::READS_CHANGE)). A load then passes its exit as a store does.
     pub reads_change: bool,
     /// The offset of the `u32` boundary's word an exit after such a store leaves.
     pub word: i32,
     /// The host registers of the map that a call doesn't keep, which an access saves.
     pub saved: Vec<MapReg>,
+    /// The chip's memories, the plain ranges of 64 KiB or more that the code tests itself, in the order it tests them:
+    /// read-write first, then the larger before the smaller (specs/planned/memory-access/fast-path.md, "The site").
+    pub map: Vec<MapRange>,
+    /// The context's words of the routines of the chip's small plain ranges, none where it has none.
+    pub routines: Option<RoutineSlots>,
+    /// The offset of the `u64` host address of the region of the targets' bytes.
+    pub region: i32,
+}
+
+/// A memory of the chip as the code tests it: its guest addresses, its access, and where its bytes and limits lie.
+///
+/// The limits are the context's `u32` limits of an access's offset in it per width (a byte, a halfword, a word): an
+/// access at offset `o` is served where `o < limit`, its last byte in the range's bytes, and for a write below the code
+/// translated from its targets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapRange {
+    /// The guest address of the first byte.
+    pub base: u32,
+    /// The bytes.
+    pub len: u32,
+    /// Its access: a range plain for reads alone has no write limits the code reads.
+    pub access: MapAccess,
+    /// The offset of its first byte in the region; its last byte's fits an `i32`, a displacement.
+    pub at: u32,
+    /// The context offsets of the read limits, per width.
+    pub read_limit: [i32; 3],
+    /// The context offsets of the write limits, per width.
+    pub write_limit: [i32; 3],
+}
+
+impl MapRange {
+    /// The index of `width` in the limits.
+    #[must_use]
+    pub const fn limit(width: Width) -> usize {
+        match width {
+            Width::W8 => 0,
+            Width::W16 => 1,
+            Width::W32 => 2,
+        }
+    }
+}
+
+/// The context offsets of the `u64` addresses of the routines of the chip's small plain ranges.
+///
+/// One per direction and width ([`MapRange::limit`]). A routine takes the address in eax and a store's value in edx; it clobbers rax, rcx, rdx, and the
+/// host flags; it returns with CF set where it served the access, a load's value in eax zero-extended, and with CF
+/// clear, eax and edx as they came, where the access goes on to the helper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoutineSlots {
+    /// The loads'.
+    pub read: [i32; 3],
+    /// The stores'.
+    pub write: [i32; 3],
 }
 
 /// The code bytes a [`BlockOut`] reserves: more than a block of the largest size an ISA writes, the Armv8-M cap of 48
@@ -632,8 +687,8 @@ enum Cold {
     /// A fault of an access, which drops its label's depth before its exit.
     Fault(ColdLabel, FaultExit),
     /// A change of translated code: the exit to the pc after the cycles, the boundary's word in the context, after it
-    /// drops its label's depth.
-    Changed(ColdLabel, Changed),
+    /// drops its label's depth; written after a jump to the boundary at the third label, which never runs.
+    Changed(ColdLabel, Changed, DynamicLabel),
 }
 
 /// Where a store that changed translated code leaves: the next instruction's address, the block's cycles before it,
@@ -754,6 +809,31 @@ impl BlockOut {
     #[must_use]
     pub const fn reads_change(&self) -> bool {
         self.layout.reads_change
+    }
+
+    /// The chip's memories, in the order the code tests them ([`Layout::map`]).
+    #[must_use]
+    pub fn map(&self) -> &[MapRange] {
+        &self.layout.map
+    }
+
+    /// The context's words of the routines of the chip's small plain ranges, none where it has none.
+    #[must_use]
+    pub const fn routines(&self) -> Option<RoutineSlots> {
+        self.layout.routines
+    }
+
+    /// The displacement from the stack pointer of the region's host address ([`Layout::region`]), at the depth of the
+    /// code written next.
+    #[must_use]
+    pub const fn region(&self) -> i32 {
+        self.context_at(self.layout.region)
+    }
+
+    /// The displacement from the stack pointer of the context's byte `offset`, at the depth of the code written next.
+    #[must_use]
+    pub const fn context_at(&self, offset: i32) -> i32 {
+        offset + self.depth.0
     }
 
     /// The assembler.
@@ -991,11 +1071,29 @@ impl BlockOut {
         self.call(AccessForm::new(width, Direction::Read, align), fault);
     }
 
-    /// A store of the low `width` bytes of edx at the address in eax, through the core's alignment and the chip; a
-    /// fault stops the run at `fault`. Clobbers rax, rcx, rdx, and the host flags; keeps the map.
+    /// A store of the low `width` bytes of edx at the address in eax, through the core's alignment and the chip, with no
+    /// exit of a change of code ([`BlockOut::access_then`] of none): where it changes translated code, the engine patches
+    /// no exit and empties the indirect table, so that an exit through the table returns to the engine. A fault stops
+    /// the run at `fault`. Clobbers rax, rcx, rdx, and the host flags; keeps the map.
     pub fn write(&mut self, width: Width, align: Align, fault: FaultExit) {
-        x64!(self.asm ; mov ecx, edx);
-        self.call(AccessForm::new(width, Direction::Write, align), fault);
+        self.access_then(AccessForm::new(width, Direction::Write, align), fault, None);
+    }
+
+    /// An access of `form` that may change translated code, a store of the low bytes of edx or a load into eax, at the
+    /// address in eax, through the core's alignment and the chip; a fault stops the run at `fault`. Before its call it
+    /// writes into the context the address of `then`, its instruction's exit of a change of code
+    /// ([`BlockOut::changed_exit`]), 0 where none. Clobbers rax, rcx, rdx, and the host flags; keeps the map.
+    pub fn access_then(&mut self, form: AccessForm, fault: FaultExit, then: Option<DynamicLabel>) {
+        let at = self.layout.changed_exit + self.depth.0;
+        if let Some(then) = then {
+            x64!(self.asm ; lea rcx, [=>then] ; mov QWORD [rsp + at], rcx);
+        } else {
+            x64!(self.asm ; mov QWORD [rsp + at], 0);
+        }
+        if form.direction() == Direction::Write {
+            x64!(self.asm ; mov ecx, edx);
+        }
+        self.call(form, fault);
     }
 
     /// The call of the engine's access of `form` with the address in eax, a store's value in ecx, the budget in r8, the
@@ -1054,22 +1152,29 @@ impl BlockOut {
         saved as i32
     }
 
-    /// After an instruction that writes memory, at the boundary of the instruction at `pc`, `cycles` of the block before
-    /// it, of the word `word`: if a store of the instruction changed translated code, the exit to `pc` with
-    /// [`ExitReason::CodeChanged`], `word` in the context, from which [`Translate::stopped`] completes the state with no
-    /// host flag. The code holds no flag in the host flags here. It reads the context at the depth, in its shortest
-    /// form. Clobbers the host flags.
-    pub fn changed(&mut self, pc: u32, cycles: u32, word: u32) {
-        let label = self.cold_label();
-        let at = self.layout.changed + self.depth.0;
-        if let Ok(short) = i8::try_from(at) {
-            x64!(self.asm ; cmp BYTE [BYTE rsp + short], 0);
-        } else {
-            x64!(self.asm ; cmp BYTE [rsp + at], 0);
-        }
-        x64!(self.asm ; jne =>label.label);
+    /// The labels of the ends of the instructions whose exits of a change of code the block holds so far, where an
+    /// access patches a jump ([`BlockOut::changed_exit`]): the read-only seam of the check that no jump lands inside the
+    /// patch.
+    pub fn changed_ends(&self) -> impl Iterator<Item = DynamicLabel> + '_ {
+        self.cold.iter().filter_map(|cold| match cold {
+            Cold::Changed(_, _, end) => Some(*end),
+            _ => None,
+        })
+    }
+
+    /// The exit of a change of code after an instruction that may change translated code, at its boundary, of the
+    /// instruction at `pc`, `cycles` of the block before it, of the word `word`: no code here; its label, which the
+    /// instruction's accesses pass to the engine's access ([`BlockOut::access_then`]). Where an access of the
+    /// instruction changed translated code, the engine patches a jump to the exit over the code here, which the
+    /// instruction reaches once its accesses are done; the exit leaves to `pc` with [`ExitReason::CodeChanged`], `word`
+    /// in the context, from which [`Translate::stopped`] completes the state with no host flag. The code holds no flag in
+    /// the host flags here. The exit is written after a jump to here that never runs.
+    pub fn changed_exit(&mut self, pc: u32, cycles: u32, word: u32) -> DynamicLabel {
+        let (label, boundary) = (self.cold_label(), self.asm.new_dynamic_label());
+        x64!(self.asm ; =>boundary);
         self.cold
-            .push(Cold::Changed(label, Changed { pc, cycles, word }));
+            .push(Cold::Changed(label, Changed { pc, cycles, word }, boundary));
+        label.label
     }
 
     /// Writes the cold path `cold` at its label's depth: an exit's at depth 0, a fault's after it drops its depth.
@@ -1106,7 +1211,10 @@ impl BlockOut {
                     out.leave_at(exit.pc, ExitReason::Fault);
                 });
             }
-            Cold::Changed(label, exit) => {
+            Cold::Changed(label, exit, boundary) => {
+                // Never runs: the displacement of this jump to the boundary, just before the exit, names the boundary to
+                // the access that patches it.
+                x64!(self.asm ; jmp =>boundary);
                 self.bind_cold(label);
                 self.at_base(|out| {
                     let word = out.layout.word;
@@ -1186,10 +1294,13 @@ mod tests {
             access: AccessTable::new([
                 0x9000, 0x9100, 0x9200, 0x9300, 0x9400, 0x9500, 0x9600, 0x9700, 0x9800, 0x9900,
             ]),
-            changed: 24,
+            changed_exit: 24,
             reads_change: false,
             word: 28,
             saved: vec![map(HostReg::Rsi)],
+            map: Vec::new(),
+            routines: None,
+            region: 40,
         }
     }
 
@@ -1197,35 +1308,49 @@ mod tests {
         code.windows(needle.len()).filter(|w| *w == needle).count()
     }
 
-    /// The test for a change of code reads the byte at its offset past the depth: with 8 bits up to 127
-    /// (80 7C 24), with 32 past it (80 BC 24), where 8 would read another address.
+    /// An access passes its instruction's exit of a change of code at the context's offset past the depth: `lea rcx,
+    /// [rip + exit]` (48 8D 0D) and `mov [rsp + 64 + 24], rcx` (48 89 8C 24 58, 32 bits) in a stage; one with none 0, `mov QWORD
+    /// [rsp + 24], 0` (48 C7 84 24 18 and 32 bits each). The exit follows a `jmp` (E9) to the boundary, which writes no
+    /// code.
     #[test]
-    fn the_test_for_a_change_of_code_reads_its_byte_at_the_depth() {
-        let test = |changed: i32, staged: bool| {
-            let mut out = BlockOut::new(Layout {
-                changed,
-                ..layout()
-            });
-            out.begin(0x100, BlockCycles::new(10));
-            let stage = staged.then(|| out.stage());
-            out.changed(0x102, 1, 0);
-            if let Some(stage) = stage {
-                out.unstage(stage);
-            }
-            out.finish()
-                .expect("the block of one change finishes")
-                .collect::<Vec<u8>>()
+    fn an_access_passes_its_exit_which_follows_a_jump_to_its_boundary() {
+        let mut out = BlockOut::new(layout());
+        out.begin(0x100, BlockCycles::new(10));
+        let boundary = usize::try_from(out.offset()).expect("an offset fits a usize");
+        let exit = out.changed_exit(0x102, 1, 7);
+        assert_eq!(usize::try_from(out.offset()), Ok(boundary));
+        let fault = FaultExit {
+            pc: 0x100,
+            cycles: 0,
         };
-        // A stage is 64 bytes deep.
-        for (changed, staged) in [(127, false), (63, true)] {
-            let code = test(changed, staged);
-            assert_eq!(count(&code, &[0x80, 0x7C, 0x24, 127, 0]), 1, "{code:02x?}");
-        }
-        for (changed, staged) in [(128, false), (64, true)] {
-            let code = test(changed, staged);
-            let long = [0x80, 0xBC, 0x24, 128, 0, 0, 0, 0];
-            assert_eq!(count(&code, &long), 1, "{code:02x?}");
-        }
+        let stage = out.stage();
+        let store = AccessForm::new(Width::W32, Direction::Write, Align::Any);
+        out.access_then(store, fault, Some(exit));
+        out.unstage(stage);
+        let load = AccessForm::new(Width::W32, Direction::Read, Align::Any);
+        out.access_then(load, fault, None);
+        let code: Vec<u8> = out
+            .finish()
+            .expect("the block of two accesses finishes")
+            .collect();
+        let none = [0x48, 0xC7, 0x84, 0x24, 0x18, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(count(&code, &none), 1, "{code:02x?}");
+        let lea = code
+            .windows(3)
+            .position(|w| w == [0x48, 0x8D, 0x0D])
+            .expect("the store passes its exit");
+        assert_eq!(
+            code[lea + 7..lea + 15],
+            [0x48, 0x89, 0x8C, 0x24, 0x58, 0, 0, 0]
+        );
+        let displacement = |at: usize| {
+            let bytes = code[at..at + 4].try_into().expect("four bytes");
+            usize::try_from(i32::from_le_bytes(bytes)).ok()
+        };
+        let target = lea + 7 + displacement(lea + 3).expect("the exit lies after the access");
+        let back = i32::from_le_bytes(code[target - 4..target].try_into().expect("four bytes"));
+        assert_eq!(code[target - 5], 0xE9, "{code:02x?}");
+        assert_eq!(target.checked_add_signed(back as isize), Some(boundary));
     }
 
     /// An indirect exit and a raise exit to a target outside eax move it there first, `mov eax, ecx` (89 c8); one
@@ -1745,5 +1870,33 @@ mod tests {
                 assert_eq!(count(&code, &load), loads, "{form:?} {other:?}");
             }
         }
+    }
+
+    /// The seam of the patch check holds the end of each instruction with an exit of a change of code, and only those:
+    /// none before the first, one per exit after, each at its instruction's boundary.
+    #[test]
+    fn each_exit_of_a_change_of_code_gives_its_instruction_s_end() {
+        let mut out = BlockOut::new(layout());
+        out.begin(0x100, BlockCycles::new(10));
+        assert_eq!(out.changed_ends().count(), 0);
+        let mut boundaries = Vec::new();
+        for pc in [0x102, 0x104] {
+            boundaries.push(out.offset());
+            out.changed_exit(pc, 1, 7);
+        }
+        let ends: Vec<u32> = out
+            .changed_ends()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|end| {
+                let offset = out
+                    .asm()
+                    .labels()
+                    .resolve_dynamic(end)
+                    .expect("an end's label is defined");
+                u32::try_from(offset.0).expect("an offset fits a u32")
+            })
+            .collect();
+        assert_eq!(ends, boundaries);
     }
 }

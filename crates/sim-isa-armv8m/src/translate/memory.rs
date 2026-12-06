@@ -1,19 +1,33 @@
-//! Memory accesses of a byte, a halfword, or a word: each one a call of the engine's access through
-//! [`sim::BlockOut::read`] and [`sim::BlockOut::write`], which takes it through the core's alignment and the chip, and
-//! leaves the block at its fault. Before an access, the flags and ITSTATE go to their state words, so a fault leaves the
-//! state as before the instruction; the access clobbers every scratch register. A load of several words stages them
+//! Memory accesses of a byte, a halfword, or a word (specs/planned/memory-access/fast-path.md, "The site"): the inline
+//! test of the chip's first memory the access may take ([`sim::BlockOut::map`]: read-write first, the larger first),
+//! the others in the cold path, then the call of the engine's access through [`sim::BlockOut::read`] and
+//! [`sim::BlockOut::write`], which takes it through the core's alignment and the chip, and leaves the block at its
+//! fault. A memory's limits are words of the context the engine writes at an entry, a write's below the code translated
+//! from its targets, and its bytes lie at a constant offset in the region whose address the context holds. An access
+//! that may be unaligned takes a memory inline only where every byte of it is Normal memory, where one host access
+//! gives what its transfers give. Before an access, the flags and ITSTATE go to their state words, so a fault leaves
+//! the state as before the instruction; the access clobbers every scratch register. A load of several words stages them
 //! on the stack until the last access, so no register is written before it. Every cold path is written at the stack's
 //! depth of the code that jumps to it ([`ColdLabel`]).
+//!
+//! ```text
+//!       lea ecx, [rax - base] ; cmp ecx, [rsp + D + limit] ; jae cold    the first memory
+//!       mov rdx, [rsp + D + region] ; mov eax, [rdx + rcx + at]
+//! back: ...
+//! cold: the next memories, each as the first, then jmp back
+//! slow: the engine's access ; jmp back
+//! ```
 
-use dynasmrt::{DynasmApi, DynasmLabelApi};
+use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::__private::enc::{self, Index, Mem, Size};
 use sim::Align;
 use sim::desc::RegNotPc;
-use sim::memory::Width;
-use sim::{BlockOut, ColdLabel, FaultExit, HostReg, Raise, Stage};
+use sim::memory::{MapAccess, Width};
+use sim::{AccessForm, BlockOut, ColdLabel, Direction, FaultExit, HostReg, MapRange, Raise, Stage};
 
 use super::Site;
 use super::emitter::{Emitter, Rd, asm, mov};
+use crate::memory_map::normal;
 use crate::{Exception, Resolution, Unpredictable};
 
 /// The alignment in bytes of the address a load of the pc needs where the core doesn't execute another
@@ -40,18 +54,75 @@ pub(crate) enum Base {
     Address(u32),
 }
 
-/// The cold path of an instruction, written after the block's code: a load of the pc from an address that isn't a
-/// multiple of 4, unless the core executes it.
+/// An access as its site sees it: its width, whether it writes, and the alignment it asks of the core.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Form {
+    width: Width,
+    write: bool,
+    align: Align,
+}
+
+impl Form {
+    /// Whether the access may take `memory` inline: one plain for its direction; for an access that may be unaligned,
+    /// one of Normal memory alone.
+    fn takes(self, memory: &MapRange) -> bool {
+        let unaligned = self.align == Align::Any && self.width != Width::W8;
+        (!self.write || memory.access == MapAccess::ReadWrite)
+            && (!unaligned || normal(memory.base, memory.len))
+    }
+}
+
+/// What an access passes to the engine's access: nothing, for a load where no load changes translated code; else the
+/// exit of its instruction where it changes translated code ([`sim::BlockOut::changed_exit`]), its cold path's, none
+/// where no code follows its instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Passes {
+    Nothing,
+    Exit,
+}
+
+/// The cold path of an instruction, written after the block's code, and the exit of a change of code of its
+/// instruction, which an access that passes one passes ([`Passes`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Cold {
-    /// Where the load's test jumps to.
-    label: ColdLabel,
-    /// A NOP, or else UNDEFINSTR, at `site`.
-    nop: bool,
-    /// The instruction's site.
-    site: Site,
-    /// The ITSTATE after the instruction.
-    next_it: u8,
+    path: Path,
+    exit: Option<DynamicLabel>,
+}
+
+impl Cold {
+    /// The cold path of `path`, its instruction's exit not known yet.
+    const fn of(path: Path) -> Self {
+        Self { path, exit: None }
+    }
+
+    /// Its instruction's exit of a change of code, `exit`.
+    pub(crate) const fn pass(&mut self, exit: DynamicLabel) {
+        self.exit = Some(exit);
+    }
+}
+
+/// The code of a cold path.
+#[derive(Clone, Copy, Debug)]
+enum Path {
+    /// An access the first memory doesn't hold: the other memories, then the engine's access; a load's value filled as
+    /// `extend` says.
+    Access {
+        cold: ColdLabel,
+        slow: ColdLabel,
+        back: DynamicLabel,
+        form: Form,
+        extend: Extend,
+        fault: FaultExit,
+        passes: Passes,
+    },
+    /// A load of the pc from an address that isn't a multiple of 4, unless the core executes it: a NOP (`nop`) or
+    /// UNDEFINSTR at `site`, `next_it` the ITSTATE after it.
+    UnalignedPcLoad {
+        label: ColdLabel,
+        nop: bool,
+        site: Site,
+        next_it: u8,
+    },
 }
 
 impl Emitter<'_> {
@@ -71,15 +142,96 @@ impl Emitter<'_> {
         self.flags.forget_host();
     }
 
-    /// The value of `width` at the address in eax into eax, filled as `extend` says, through the engine's access.
-    fn load_value(&mut self, width: Width, extend: Extend, align: Align) {
-        let fault = self.fault();
-        self.out.read(width, align, fault);
-        match (width, extend) {
-            (Width::W8, Extend::Sign) => asm!(self; movsx eax, al),
-            (Width::W16, Extend::Sign) => asm!(self; movsx eax, ax),
-            _ => {}
+    /// The first memory of the map from index `from` on that `form` may take, with its index.
+    fn memory(&mut self, form: Form, from: usize) -> Option<(usize, MapRange)> {
+        let map = self.out.map();
+        (from..map.len())
+            .find(|&k| form.takes(&map[k]))
+            .map(|k| (k, map[k]))
+    }
+
+    /// The test of `memory` and its access of `form`, to `miss` where the memory doesn't hold it: a load's value into
+    /// eax, filled as `extend` says; a store's value, the low bytes of edx, into its bytes.
+    fn access_memory(
+        &mut self,
+        memory: MapRange,
+        form: Form,
+        (extend, miss): (Extend, DynamicLabel),
+    ) {
+        let base = memory.base.wrapping_neg().cast_signed();
+        let limits = if form.write {
+            memory.write_limit
+        } else {
+            memory.read_limit
+        };
+        let limit = self.out.context_at(limits[MapRange::limit(form.width)]);
+        asm!(self ; lea ecx, [rax + base] ; cmp ecx, DWORD [rsp + limit] ; jae =>miss);
+        let into = if form.write {
+            HostReg::Rax
+        } else {
+            HostReg::Rdx
+        };
+        let region = self.out.region();
+        enc::load(
+            self,
+            Size::Qword,
+            into,
+            Mem::base(BlockOut::CONTEXT, region),
+        );
+        let at = memory.at.cast_signed();
+        match (form.write, form.width, extend) {
+            (false, Width::W8, Extend::Zero) => asm!(self; movzx eax, BYTE [rdx + rcx + at]),
+            (false, Width::W8, Extend::Sign) => asm!(self; movsx eax, BYTE [rdx + rcx + at]),
+            (false, Width::W16, Extend::Zero) => asm!(self; movzx eax, WORD [rdx + rcx + at]),
+            (false, Width::W16, Extend::Sign) => asm!(self; movsx eax, WORD [rdx + rcx + at]),
+            (false, _, _) => asm!(self; mov eax, DWORD [rdx + rcx + at]),
+            (true, Width::W8, _) => asm!(self; mov BYTE [rax + rcx + at], dl),
+            (true, Width::W16, _) => asm!(self; mov WORD [rax + rcx + at], dx),
+            (true, _, _) => asm!(self; mov DWORD [rax + rcx + at], edx),
         }
+    }
+
+    /// The access of `form` at the address in eax, a store's value in edx: an alignment it asks for tested first, then
+    /// the first memory it may take inline, the others in its cold path; a load's value into eax, filled as `extend`
+    /// says.
+    fn access(&mut self, form: Form, extend: Extend) {
+        let (cold, slow) = (self.out.cold_label(), self.out.cold_label());
+        let back = self.out.asm().new_dynamic_label();
+        if form.align == Align::Natural && form.width != Width::W8 {
+            let low = form.width.bytes().cast_signed() - 1;
+            asm!(self ; test eax, low ; jnz =>slow.label());
+        }
+        if let Some((_, memory)) = self.memory(form, 0) {
+            self.access_memory(memory, form, (extend, cold.label()));
+        } else {
+            asm!(self; jmp =>cold.label());
+        }
+        asm!(self; =>back);
+        let fault = self.fault();
+        let passes = if form.write || self.out.reads_change() {
+            Passes::Exit
+        } else {
+            Passes::Nothing
+        };
+        self.push_cold(Cold::of(Path::Access {
+            cold,
+            slow,
+            back,
+            form,
+            extend,
+            fault,
+            passes,
+        }));
+    }
+
+    /// The value of `width` at the address in eax into eax, filled as `extend` says.
+    fn load_value(&mut self, width: Width, extend: Extend, align: Align) {
+        let form = Form {
+            width,
+            write: false,
+            align,
+        };
+        self.access(form, extend);
     }
 
     /// The value of `width` at the address in `addr`, which is rax, filled as `extend` says, in rax, the only scratch
@@ -100,8 +252,7 @@ impl Emitter<'_> {
         data
     }
 
-    /// Stores the low `width` bytes of `value` at the address in `addr` through the engine's access; no scratch
-    /// register is in use after it.
+    /// Stores the low `width` bytes of `value` at the address in `addr`; no scratch register is in use after it.
     pub(crate) fn store(&mut self, width: Width, align: Align, addr: Rd, value: Rd) {
         self.before_access();
         self.observed.writes_memory = true;
@@ -117,8 +268,12 @@ impl Emitter<'_> {
             }
             mov(self, rdx, value);
         }
-        let fault = self.fault();
-        self.out.write(width, align, fault);
+        let form = Form {
+            width,
+            write: true,
+            align,
+        };
+        self.access(form, Extend::Zero);
         self.after_access(false);
     }
 
@@ -178,12 +333,12 @@ impl Emitter<'_> {
         asm!(self ; test Rd(addr.id()), low ; jnz =>label.label());
         // Outside an IT block, ITSTATE 0 advances to 0.
         let next_it = self.itstate.advance().bits();
-        self.push_cold(Cold {
+        self.push_cold(Cold::of(Path::UnalignedPcLoad {
             label,
             nop: resolution == Resolution::Nop,
             site: self.site,
             next_it,
-        });
+        }));
     }
 
     /// Keeps the cold path `cold`, written after the block's code.
@@ -200,12 +355,93 @@ impl Emitter<'_> {
 
     /// Writes the cold path `cold` at the depth of the code that jumps to it.
     pub(super) fn write_cold(&mut self, cold: Cold) {
-        let Cold {
-            label,
-            nop,
-            site,
-            next_it,
-        } = cold;
+        let exit = cold.exit;
+        match cold.path {
+            Path::Access {
+                cold,
+                slow,
+                back,
+                form,
+                extend,
+                fault,
+                passes,
+            } => {
+                self.out.bind_cold(cold);
+                self.other_memories(form, (back, extend));
+                let signed = !form.write && form.width != Width::W32 && extend == Extend::Sign;
+                let served = (signed && self.out.routines().is_some())
+                    .then(|| self.out.asm().new_dynamic_label());
+                self.routine(form, served.unwrap_or(back));
+                self.out.bind_cold(slow);
+                self.call(form, (back, extend), (fault, passes, exit), served);
+            }
+            Path::UnalignedPcLoad {
+                label,
+                nop,
+                site,
+                next_it,
+            } => self.unaligned_pc_load(label, nop, (site, next_it)),
+        }
+    }
+
+    /// The memories after the first that `form` may take, each tested in turn, a hit's access done and a jump `back`; a
+    /// load's value filled as `extend` says.
+    fn other_memories(&mut self, form: Form, (back, extend): (DynamicLabel, Extend)) {
+        let mut next = self.memory(form, 0).map(|(k, _)| k + 1);
+        while let Some((k, memory)) = next.and_then(|from| self.memory(form, from)) {
+            let miss = self.out.asm().new_dynamic_label();
+            self.access_memory(memory, form, (extend, miss));
+            asm!(self ; jmp =>back ; =>miss);
+            next = Some(k + 1);
+        }
+    }
+
+    /// The call of the routine of `form`'s direction and width, where the chip has small ranges, and a jump to `served`
+    /// where it served the access, CF set.
+    fn routine(&mut self, form: Form, served: DynamicLabel) {
+        if let Some(slots) = self.out.routines() {
+            let slots = if form.write { slots.write } else { slots.read };
+            let at = self.out.context_at(slots[MapRange::limit(form.width)]);
+            asm!(self ; call QWORD [rsp + at] ; jb =>served);
+        }
+    }
+
+    /// The engine's access of `form`, a load's value filled as `extend` says, from `served` on where the routine served
+    /// it, then a jump `back`; its fault leaves at `fault`; it passes the exit `passes` names.
+    fn call(
+        &mut self,
+        form: Form,
+        (back, extend): (DynamicLabel, Extend),
+        (fault, passes, exit): (FaultExit, Passes, Option<DynamicLabel>),
+        served: Option<DynamicLabel>,
+    ) {
+        let direction = if form.write {
+            Direction::Write
+        } else {
+            Direction::Read
+        };
+        let access = AccessForm::new(form.width, direction, form.align);
+        match passes {
+            Passes::Exit if form.write && exit.is_none() => {
+                self.out.write(form.width, form.align, fault);
+            }
+            Passes::Exit => self.out.access_then(access, fault, exit),
+            Passes::Nothing => self.out.read(form.width, form.align, fault),
+        }
+        if let Some(served) = served {
+            asm!(self; =>served);
+        }
+        match (form.write, form.width, extend) {
+            (false, Width::W8, Extend::Sign) => asm!(self; movsx eax, al),
+            (false, Width::W16, Extend::Sign) => asm!(self; movsx eax, ax),
+            _ => {}
+        }
+        asm!(self; jmp =>back);
+    }
+
+    /// The cold path of a load of the pc from an unaligned address at `label`: a NOP if `nop`, ITSTATE `next_it` after
+    /// it, else UNDEFINSTR at `site`.
+    fn unaligned_pc_load(&mut self, label: ColdLabel, nop: bool, (site, next_it): (Site, u8)) {
         // The access left every flag and ITSTATE in the state words, the state as before the instruction.
         self.out.bind_cold(label);
         if nop {

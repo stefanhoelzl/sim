@@ -10,8 +10,8 @@ pub use access::{AccessKind, Align, Alignment, Fault, FaultKind, Transfers};
 pub use block::__private;
 pub use block::{
     AccessForm, AccessTable, Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel,
-    Direction, ExitReason, FaultExit, Fetch, HostFlags, HostReg, InvalidExitReason, Layout, MapReg,
-    Raise, SLOW_FAULT, Stage, Translate,
+    Direction, ExitReason, FaultExit, Fetch, HostFlags, HostReg, InvalidExitReason, Layout,
+    MapRange, MapReg, Raise, RoutineSlots, SLOW_FAULT, Stage, Translate,
 };
 
 /// Why a run ended.

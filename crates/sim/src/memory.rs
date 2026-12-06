@@ -158,12 +158,19 @@ pub const MAX_TARGETS: usize = 512;
 ///
 /// let id = TargetId::holding::<Two>(0x203).map(usize::from);
 /// assert_eq!(id, Some(1));
+/// assert_eq!(TargetId::holding::<Two>(0x203).map(u16::from), Some(1));
 /// assert_eq!(TargetId::holding::<Two>(0x104), None);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TargetId(Index);
 
 impl From<TargetId> for usize {
+    fn from(id: TargetId) -> Self {
+        id.0 as Self
+    }
+}
+
+impl From<TargetId> for u16 {
     fn from(id: TargetId) -> Self {
         id.0 as Self
     }
@@ -393,6 +400,90 @@ impl Shape {
     pub const fn size(self) -> u32 {
         self.size
     }
+
+    /// The model's plain ranges, sorted by start: its backed bytes outside every range with a callback of a direction,
+    /// each run of bytes of one access as one range; a byte plain for writes alone in none. The translator reads them at
+    /// its creation (specs/planned/memory-access/fast-path.md, "The plain ranges").
+    ///
+    /// ```
+    /// use sim::memory::{CallbackRange, MapAccess, Plain, Shape};
+    /// # use sim::memory::{Access, BusFault, MemoryView, View};
+    /// /// 16 bytes: a read-only word at 4, a computed word at 8.
+    /// struct Regs;
+    /// # impl MemoryView for Regs {
+    /// #     const SIZE: u32 = 16;
+    /// #     const BACKED: u32 = 16;
+    /// #     const RANGES: &'static [CallbackRange] = &[
+    /// #         CallbackRange { start: 4, end: 8, read: false, write: true },
+    /// #         CallbackRange { start: 8, end: 12, read: true, write: true },
+    /// #     ];
+    /// #     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> { Ok(0) }
+    /// #     fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> { Ok(()) }
+    /// # }
+    /// let plain: Vec<Plain> = Shape::of::<Regs>().plain().collect();
+    /// assert_eq!(plain, [
+    ///     Plain { start: 0, end: 4, access: MapAccess::ReadWrite },
+    ///     Plain { start: 4, end: 8, access: MapAccess::Read },
+    ///     Plain { start: 12, end: 16, access: MapAccess::ReadWrite },
+    /// ]);
+    /// ```
+    pub fn plain(&self) -> impl Iterator<Item = Plain> + use<> {
+        let shape = *self;
+        let first = (shape.backed > 0).then(|| (0, shape.run(0)));
+        let next = move |&(_, (end, _)): &(u32, (u32, Option<MapAccess>))| {
+            (end < shape.backed).then(|| (end, shape.run(end)))
+        };
+        core::iter::successors(first, next)
+            .filter_map(|(start, (end, access))| access.map(|access| Plain { start, end, access }))
+    }
+
+    /// The bytes from `at`, below the backed ones, of one access, as far as they go: their end, and the access, none
+    /// where a read runs a callback.
+    fn run(self, at: u32) -> (u32, Option<MapAccess>) {
+        let (mut end, access) = self.segment(at);
+        while end < self.backed && self.segment(end).1 == access {
+            end = self.segment(end).0;
+        }
+        (end, access)
+    }
+
+    /// The bytes from `at`, below the backed ones, of one access: their end, and the access, none where a read runs a
+    /// callback.
+    fn segment(self, at: u32) -> (u32, Option<MapAccess>) {
+        let next = self.ranges.iter().find(|range| at < range.end);
+        let (end, read, write) = match next {
+            Some(range) if range.start <= at => (range.end, !range.read, !range.write),
+            Some(range) => (range.start, true, true),
+            None => (self.backed, true, true),
+        };
+        let access = match (read, write) {
+            (true, true) => Some(MapAccess::ReadWrite),
+            (true, false) => Some(MapAccess::Read),
+            (false, _) => None,
+        };
+        (end.min(self.backed), access)
+    }
+}
+
+/// A plain range of a model's window, offsets `start` to `end`, and its access: what the translator's code reads and
+/// writes without calling the bus ([`Shape::plain`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plain {
+    /// The first offset.
+    pub start: u32,
+    /// The offset past the last.
+    pub end: u32,
+    /// Its access.
+    pub access: MapAccess,
+}
+
+/// The access of a plain range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MapAccess {
+    /// Plain for reads: its writes run a callback (a flash).
+    Read,
+    /// Plain for both directions.
+    ReadWrite,
 }
 
 /// The window of a target, as its check sees it.
@@ -940,6 +1031,22 @@ impl<C: Chip> Bus<C> {
         Some(bytes).filter(|bytes| !bytes.is_empty())
     }
 
+    /// The region of every target's bytes: the translator's code reads and writes a plain range's bytes at their
+    /// offset in it ([`Bus::at`]). It never moves while the bus lives.
+    pub fn region_mut(&mut self) -> &mut [u8] {
+        &mut self.region
+    }
+
+    /// The offset in the region of the bytes of the target at `index` of `C`'s description, a constant of the chip's
+    /// type: the targets' bytes lie in guest-address order with no gap.
+    ///
+    /// # Panics
+    /// Where `index` is [`MAX_TARGETS`] or more.
+    #[must_use]
+    pub const fn at(index: usize) -> u32 {
+        All::<C>::LAYOUT.at[index]
+    }
+
     /// The addresses from the lowest to past the highest that the last access answered with a recorded [`Change`]
     /// stored; what the core tests against its translated code where the change is recorded.
     #[must_use]
@@ -1064,8 +1171,8 @@ impl<C: Chip> Debug for Bus<C> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View,
-        Width,
+        Access, Bus, BusFault, CallbackRange, Chip, MapAccess, MemoryView, Shape, Target, Transfer,
+        View, Width,
     };
     use crate::time::Instant;
 
@@ -1312,5 +1419,100 @@ mod tests {
     fn reads_change_only_with_a_read_callback_over_bytes() {
         let reads = [Bus::<One>::READS_CHANGE, Bus::<Two>::READS_CHANGE];
         assert_eq!(reads, [true, false]);
+    }
+
+    /// The callback range of `start` to `end`, with a read callback if `read` and a write one if `write`.
+    const fn range(start: u32, end: u32, read: bool, write: bool) -> CallbackRange {
+        CallbackRange {
+            start,
+            end,
+            read,
+            write,
+        }
+    }
+
+    /// The plain ranges of the shape of `size` and `backed` bytes and `ranges`, as `(start, end, read-write)`.
+    fn plain(size: u32, backed: u32, ranges: &'static [CallbackRange]) -> Vec<(u32, u32, bool)> {
+        let shape = Shape {
+            size,
+            backed,
+            ranges,
+        };
+        shape
+            .plain()
+            .map(|p| (p.start, p.end, p.access == MapAccess::ReadWrite))
+            .collect()
+    }
+
+    /// A shape's plain ranges are its backed bytes outside each direction's callbacks: bytes of no range both ways; a
+    /// range of a write callback alone plain for reads, two such ranges side by side one; a range plain for writes alone,
+    /// or for neither, in none; nothing past the backed bytes, nor of a target that backs none.
+    #[test]
+    fn the_plain_ranges_are_the_backed_bytes_outside_each_direction_s_callbacks() {
+        static ALL: [CallbackRange; 1] = [range(0, 16, true, true)];
+        static RANGES: [CallbackRange; 5] = [
+            range(4, 8, false, true),
+            range(8, 12, false, true),
+            range(16, 20, true, false),
+            range(20, 24, true, true),
+            range(28, 40, true, true),
+        ];
+        static TAIL: [CallbackRange; 1] = [range(0, 8, false, true)];
+        assert_eq!(plain(16, 16, &[]), [(0, 16, true)]);
+        assert_eq!(plain(16, 0, &ALL), []);
+        assert_eq!(
+            plain(40, 32, &RANGES),
+            [(0, 4, true), (4, 12, false), (12, 16, true), (24, 28, true)]
+        );
+        assert_eq!(plain(8, 8, &TAIL), [(0, 8, false)]);
+        assert_eq!(range(0, 8, false, true), TAIL[0]);
+    }
+
+    /// The region is every target's bytes, each at its constant offset, with no gap: the second target's after the
+    /// first's none.
+    #[test]
+    fn a_target_s_bytes_lie_at_their_offset_in_the_region() {
+        let mut bus = Bus::<Two>::new(());
+        bus.view_mut(0x200).expect("the second target has a view")[4] = 0xAB;
+        let at = Bus::<Two>::at(1);
+        assert_eq!(
+            (
+                at,
+                bus.region_mut().len(),
+                bus.region_mut()[at as usize + 4]
+            ),
+            (0, 8, 0xAB)
+        );
+    }
+
+    /// A shape of no backed bytes has no plain range, whatever its first range's callbacks: one with a write callback
+    /// alone, plain for reads where it had bytes, gives none.
+    #[test]
+    fn a_shape_of_no_bytes_has_no_plain_range_even_without_a_read_callback() {
+        const WRITES: [CallbackRange; 1] = [range(0, 16, false, true)];
+        assert_eq!(plain(16, 0, &WRITES), []);
+    }
+
+    /// A store of plain bytes whose record is exactly its transfer's bytes is a change of its target by those bytes,
+    /// not a recorded one, past the target's first word and at each width.
+    #[test]
+    fn a_plain_store_is_a_change_by_its_transfer_s_bytes() {
+        let mut bus = Bus::<Two>::new(());
+        let at = || Instant::from_ps(0);
+        for (addr, width) in [(0x204, Width::W32), (0x206, Width::W16), (0x207, Width::W8)] {
+            let change = bus
+                .write(
+                    Transfer::new(addr, width).expect("an aligned transfer"),
+                    7,
+                    at,
+                )
+                .expect("the write at 0x204 to 0x207 is in the window")
+                .expect("a store of bytes changes its target");
+            assert_eq!(
+                (usize::from(change.target()), change.recorded()),
+                (1, false),
+                "{addr:#x} {width:?}"
+            );
+        }
     }
 }

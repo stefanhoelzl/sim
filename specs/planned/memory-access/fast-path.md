@@ -1,7 +1,8 @@
 # Feature 17: the fast path from the memory map
 
-Status: agreed by the human (2026-12-06, [Decisions](#decisions), 1 to 17); its design read is done, on the first draft
-(its findings in [Changes](#changes-after-the-design-read)), and the later changes are the human's decisions, so there is
+Status: built, on memory-access; agreed by the human (2026-12-06, [Decisions](#decisions), 1 to 18); its design read is
+done, on the first draft (its findings in [Changes](#changes-after-the-design-read)),
+and the later changes are the human's decisions, so there is
 no second read ([process](../../process/README.md#a-feature)). Milestone: [memory-access](README.md). It builds on
 feature 16's views ([views.md](views.md)), agreed, and on the decisions its author has taken with the human since
 ([Feature 16's later decisions](#feature-16s-later-decisions)); the code it cites is memory-access's at e8a27c27f with feature 16 as built.
@@ -527,6 +528,10 @@ The human's, 2026-12-06, recorded as taken:
 17. **Two kinds of maps**: (a) the synthetic maps, generated deterministically, one per systematic case, with the helper
     as the oracle, are the tests that decide "done" ([Tests](#tests-that-decide-done)); (b) the u585p map is a
     measurement for information, outside the regret's group, with `plainregs.c` as its benchmark.
+18. **The seven maps' worst regret, 5.25 % against the 1.7 % target, accepted** (the human, 2026-12-06): the register
+    benchmarks pay feature 16's view check, about 5 host instructions per access to a callback register (+7 to +9 % of
+    their windows), which the group's earlier variants never paid; the compute benchmarks are at or below them. The
+    maps' reference is now the tip; removing the 5 instructions is the backlog's `B-site-callback-answer`.
 
 ## Changes after the design read
 The design read's findings on the first draft (2026-12-06), each rewriting the section it names:
@@ -553,3 +558,31 @@ feature 16's later decisions ([above](#feature-16s-later-decisions)): `Code::fet
 The human's decisions on the third draft's Decisions 14 to 17 (2026-12-06): CoreMark within 2 % like every baseline;
 the routines' jumps to labels, the hand count and its exception gone; 8 slots; the synthetic maps as the tests that
 decide "done" and u585p for information.
+
+## Changes by the author
+Each from the author's work or the diff read, 2026-12-06; the first the human accepted as a departure.
+1. **A window's leaf tests alignment for every window** (the human's, departure 1): a halfword or a word tests its
+   alignment once at each window's leaf, `test al, width - 1; jnz miss`, not only where the window is Device memory;
+   an unaligned access to a small range goes to the helper, Normal memory or not.
+2. **The 2 GiB reach rule**: a memory is a merged plain range of 64 KiB or more whose bytes lie within `i32::MAX` of
+   the region's start (sim-engine map.rs, `REACH`, `Map::from_sources`), since the site reaches them at a 32-bit
+   signed displacement from the region's address; a range past them goes to the routines, which hold its host
+   address.
+3. **No exit where no code follows**: an instruction that ends every path, such as `LDR pc`, `POP` or `LDM` with the
+   pc in its list, TBB, or TBH, passes no exit of a change of code; its access writes 0 into the context's `exit`. A
+   branch after an access that changed code could leave through the indirect table, which matches the pc alone, into
+   a stale cached block; so `patch_exit`, where `exit` is 0, empties the indirect table: the branch misses, returns to
+   the engine, and the engine's key check flushes the blocks. The change takes effect at the next instruction, as
+   with a patched exit.
+4. **Added interfaces**: `BlockOut::region` (the displacement of the region's address at the code's depth);
+   `BlockOut::changed_ends` (the ends of the instructions with an exit of a change of code, the read-only seam of
+   `no_jump_into_a_patch`); `MapRange::limit(width)` (the index of a width in the limits); `BlockOut::access_then`
+   takes `Option<DynamicLabel>`, none where no code follows; `Code::translated` (sim-engine, the targets with a
+   translated range in the order of their first fetch).
+5. **Changed interfaces**: `Bus::at` answers the layout's `u32`; `TargetId` converts into a `u16`; the offset of the
+   context's `exit` in the layout is `Layout::changed_exit`, since `Layout::exit` is the exit stub's address.
+6. **The refresh visits only the ranges of translated targets**, as [The routines](#the-routines) states: the first
+   build visited every read-write range and wrote every table entry at each refresh, 303 of each on u585p. `Code`
+   keeps the ids of the targets with a translated range; the map keeps each target's read-write ranges; a refresh that
+   isn't a full one visits only the translated targets' ranges and writes only the table entries it changed. On u585p:
+   CoreMark 21.94 M to 17.50 M, `membench-code` 249.6 M to 232.5 M; `generated` equal on every benchmark.

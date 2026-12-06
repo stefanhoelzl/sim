@@ -248,6 +248,27 @@ impl Chip for Windows {
     const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
+/// Each window's functions read and write through the bus: the flash's bytes and no write, the RAMs' bytes. The
+/// translator's fast path serves these accesses without them (specs/planned/memory-access/fast-path.md).
+#[test]
+fn each_window_reads_and_writes_through_the_bus() {
+    let mut bus = Bus::<Windows>::new(Windows {
+        code: Flash,
+        data: Ram,
+        stack: Ram,
+    });
+    let at = || Instant::from_ps(0);
+    for (base, stored) in [(layout::CODE, 0), (layout::DATA, 7), (layout::STACK, 7)] {
+        let word = sim::memory::Transfer::new(base, Width::W32).expect("an aligned word");
+        bus.write(word, 7, at).expect("each window takes a write");
+        assert_eq!(
+            bus.read(word, at).map(|(value, _)| value),
+            Ok(stored),
+            "{base:#x}"
+        );
+    }
+}
+
 /// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of the chip of the oracles'
 /// memory.
 #[test]

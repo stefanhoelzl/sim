@@ -18,6 +18,25 @@ const fn device(addr: u32) -> bool {
     matches!(addr >> 29, 0b010 | 0b101 | 0b110 | 0b111)
 }
 
+/// Whether every byte of the `len` bytes from `base`, at least one, is Normal memory in the default memory map: an
+/// unaligned access inside them is its transfers in order with no fault, as one host access gives it.
+pub(crate) const fn normal(base: u32, len: u32) -> bool {
+    let last = base as u64 + len as u64 - 1;
+    let mut segment = base as u64 >> 29;
+    while segment <= last >> 29 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a segment of the 32-bit space, below 8, shifted back into it"
+        )]
+        let start = (segment << 29) as u32;
+        if device(start) {
+            return false;
+        }
+        segment += 1;
+    }
+    true
+}
+
 /// The core's alignment of a data access of `width` at `addr`: an aligned access is one transfer; an unaligned one under
 /// [`Align::Natural`] is refused as UNALIGNED before any transfer; one under [`Align::Any`] is split, its transfers kept
 /// up to the first in Device memory, where it stops as UNALIGNED, refused if that is the first. `ValidateAddress` raises
@@ -48,5 +67,25 @@ fn unaligned(
     match align {
         Align::Natural => Err(FaultKind::Unaligned),
         Align::Any => Transfers::split(addr, width).until(FaultKind::Unaligned, device),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normal;
+
+    /// Bytes are Normal memory where each 512 MB segment they touch is: the SRAM's, the last byte of Normal memory
+    /// alone; not where they reach Peripheral memory, nor bytes of Device or System memory.
+    #[test]
+    fn bytes_are_normal_where_every_segment_they_touch_is() {
+        let cases = [
+            (0x2000_0000, 0x1_0000),
+            (0x3FFF_FFFF, 1),
+            (0x3FFF_FFFC, 8),
+            (0x8000_0000, 0x4000_0000),
+            (0xFFFF_FFF0, 0x10),
+        ];
+        let normal = cases.map(|(base, len)| normal(base, len));
+        assert_eq!(normal, [true, true, false, false, false]);
     }
 }

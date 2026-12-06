@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use sim::memory::Width;
 use sim::time::Instant;
 
-use sim_model_bench::cpu_only::{SRAM, TestMachine, machine};
+use sim_engine::Translator;
+use sim_isa_armv8m::Armv8m;
+use sim_model_bench::cpu_only::{SRAM, TestMachine, machine_on};
 use sim_model_cortex_m::{CortexM, StopReason};
 
 /// The picoseconds of a cycle at 160 MHz, the test machines' clock: 10^12 / (160 * 10^6) = 6 250, exact.
@@ -79,9 +81,20 @@ pub(crate) fn output<M: TestMachine>(core: &CortexM<M>, base: u32, len_at: u32) 
 /// Runs the benchmark `name` on the machine `M` to its end within twice `measured` cycles, through its two triggers;
 /// checks `r0` = 1 and the cycles at each trigger and at the end against `stored`.
 pub(crate) fn run<M: TestMachine>(name: &str, measured: u64, stored: [u64; 3]) -> Run {
+    run_on::<M>(name, (measured, stored), Translator::new())
+}
+
+/// [`run`] on `translator`: with the fast path off (`sim_engine::__private::without_fast_path`), the milestone's
+/// oracle runs (specs/planned/memory-access/fast-path.md, "Tests that decide done").
+pub(crate) fn run_on<M: TestMachine>(
+    name: &str,
+    (measured, stored): (u64, [u64; 3]),
+    translator: std::io::Result<Translator<Armv8m, M>>,
+) -> Run {
     let elf =
         std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
-    let (mut core, image) = machine::<M>(&elf).expect("the benchmark ELF builds a machine");
+    let (mut core, image) =
+        machine_on::<M>(&elf, translator).expect("the benchmark ELF builds a machine");
     let end = Instant::from_ps(2 * measured * PS_PER_CYCLE);
     let start = halt_at(&mut core, end, 1, name);
     core.resume(core.state().pc + 2)

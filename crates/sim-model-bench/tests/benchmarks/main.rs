@@ -19,10 +19,14 @@ mod harness;
 
 mod cycles;
 mod flushes;
+mod off;
+mod u585p;
 
 use sim::time::Instant;
+use sim_engine::Translator;
+use sim_isa_armv8m::Armv8m;
 use sim_model_bench::BenchMachine;
-use sim_model_bench::cpu_only::machine;
+use sim_model_bench::cpu_only::machine_on;
 use sim_model_cortex_m::CortexM;
 
 use harness::{PS_PER_CYCLE, elf_dir, halt_at, membench_lines, output, run};
@@ -79,11 +83,21 @@ struct End {
 
 /// Runs `name` on a fresh bench machine to its end, each run of the core to the next deadline of `deadlines` (in
 /// picoseconds, rising), resuming past `BKPT #1` and `#2` wherever a run stops at them; ends at `BKPT #0`.
-fn sliced(name: &str, mut deadlines: impl FnMut() -> u64) -> End {
+fn sliced(name: &str, deadlines: impl FnMut() -> u64) -> End {
+    sliced_on(name, deadlines, Translator::new())
+}
+
+/// [`sliced`] on `translator`: with the fast path off (`sim_engine::__private::without_fast_path`), the milestone's
+/// oracle runs (specs/planned/memory-access/fast-path.md, "Tests that decide done").
+fn sliced_on(
+    name: &str,
+    mut deadlines: impl FnMut() -> u64,
+    translator: std::io::Result<Translator<Armv8m, BenchMachine>>,
+) -> End {
     let elf =
         std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
     let (mut core, image) =
-        machine::<BenchMachine>(&elf).expect("the benchmark ELF builds a machine");
+        machine_on::<BenchMachine>(&elf, translator).expect("the benchmark ELF builds a machine");
     let limit = 2 * cycles::stored(name)[2] * PS_PER_CYCLE;
     for imm in [1, 2, 0] {
         loop {

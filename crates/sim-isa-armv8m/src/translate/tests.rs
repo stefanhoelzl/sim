@@ -2,10 +2,11 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Bus, BusFault, Chip, Code, MemoryView, Shape, Target, Width};
+use sim::memory::{Bus, BusFault, Chip, Code, MapAccess, MemoryView, Shape, Target, Width};
 use sim::time::Cycles1;
 use sim::{
-    AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapReg, Translate,
+    AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapRange, MapReg,
+    RoutineSlots, Translate,
 };
 use sim::{AccessKind, Align, Fault, FaultKind, Fetch};
 use sim_model_bench::memory::{Flash, Ram};
@@ -22,6 +23,7 @@ mod encodings;
 mod flag_words;
 mod less_code;
 mod quiet;
+mod site;
 mod stops;
 mod verdicts;
 
@@ -242,7 +244,7 @@ fn layout() -> Layout {
         table_mask: 0xFF,
         exit: BASE + 0x8000,
         access: AccessTable::new(core::array::from_fn(|k| BASE + 0x9000 + 0x100 * k)),
-        changed: 32,
+        changed_exit: 32,
         reads_change: false,
         word: 36,
         saved: vec![
@@ -253,8 +255,39 @@ fn layout() -> Layout {
             MapReg::R10,
             MapReg::R11,
         ],
+        map: vec![RAM_MEMORY, FLASH_MEMORY],
+        routines: Some(ROUTINES),
+        region: REGION,
     }
 }
+
+/// The test layout's offset of the region's address, past 8 bits of displacement.
+const REGION: i32 = 0x1_0000;
+
+/// The test layout's offsets of the routines' addresses.
+const ROUTINES: RoutineSlots = RoutineSlots {
+    read: [0x1_0040, 0x1_0048, 0x1_0050],
+    write: [0x1_0058, 0x1_0060, 0x1_0068],
+};
+
+/// The memories of the test layout, the context's words of each past 8 bits of displacement: a RAM, read-write, then a
+/// flash, read-only.
+const RAM_MEMORY: MapRange = MapRange {
+    base: 0x2000_0000,
+    len: 0x1_0000,
+    access: MapAccess::ReadWrite,
+    at: 0x100,
+    read_limit: [0x1_0010, 0x1_0014, 0x1_0018],
+    write_limit: [0x1_001C, 0x1_0020, 0x1_0024],
+};
+const FLASH_MEMORY: MapRange = MapRange {
+    base: 0x0800_0000,
+    len: 0x2_0000,
+    access: MapAccess::Read,
+    at: 0x1_0100,
+    read_limit: [0x1_0028, 0x1_002C, 0x1_0030],
+    write_limit: [0x1_0034, 0x1_0038, 0x1_003C],
+};
 
 fn isa() -> Armv8m {
     let priority_bits = PriorityBits::Four;
@@ -365,14 +398,14 @@ fn check_cold_paths(encoding: &str) {
     }
 }
 
-/// A load of the pc, `LDR.W pc, [r0]` (T3, §C2.4.78), writes the bound of cold paths, its unaligned load of the pc's,
-/// which no instance passes (each encoding's test).
+/// A load of the pc, `LDM.W r0, {r0-r12, pc}` (T2, §C2.4.75), writes the bound of cold paths, one per access of its
+/// 14 registers, the most a load names, which no instance passes (each encoding's test).
 #[test]
 fn a_load_of_the_pc_writes_the_bound_of_cold_paths() {
-    let Ok(ldr) = super::decode(0xF8D0, 0xF000) else {
-        panic!("LDR.W pc, [r0] decodes");
+    let Ok(ldm) = super::decode(0xE890, 0x9FFF) else {
+        panic!("LDM.W r0, {{r0-r12, pc}} decodes");
     };
-    assert_eq!(cold_paths(&ldr), super::COLDS_PER_INSTRUCTION);
+    assert_eq!(cold_paths(&ldm), super::COLDS_PER_INSTRUCTION);
 }
 
 /// Whether `needle` occurs in `code`.
@@ -850,32 +883,31 @@ fn access_code(hw1: u16, hw2: u16) -> Vec<u8> {
     emit_at(&instance, Flags::NONE, 0, layout()).1
 }
 
-/// Asserts that `code` starts with `head`, then the call of the engine's access: a store's value moved from edx into
-/// ecx, the layout's saved registers pushed, the address moved into esi, into edx the access word, its constant: the
+/// Asserts that `code` starts with `head`, which leaves the address in eax, then, past the access's inline test of the
+/// memories and in its cold path, the call of the engine's access: a store's value moved from edx into ecx, the
+/// layout's saved registers pushed, the address moved into esi, into edx the access word, its constant: the
 /// block's max less the cycles before the instruction, 0 at its site, the max `BlockCycles::MAX` of a block the test
 /// doesn't begin; the context's base into rdi and the budget into r8; and into rax the address of the form of an access
 /// `bytes` wide, natural alignment if `aligned`, a write where the value moved.
 fn assert_access(code: &[u8], head: &[Vec<u8>], aligned: bool, bytes: u32) {
     let head = head.concat();
     assert_eq!(code.get(..head.len()), Some(&head[..]), "{code:02x?}");
-    let mut at = head.len();
-    let value = x64(|a| dynasm!(a ; .arch x64 ; mov ecx, edx));
-    let write = code.get(at..at + value.len()) == Some(&value[..]);
-    if write {
-        at += value.len();
-    }
     let mut saved: Vec<u8> = layout()
         .saved
         .iter()
         .flat_map(|r| x64(|a| dynasm!(a ; .arch x64 ; push Rq(r.host().id()))))
         .collect();
     saved.extend(x64(|a| dynasm!(a ; .arch x64 ; mov esi, eax)));
-    assert_eq!(
-        code.get(at..at + saved.len()),
-        Some(&saved[..]),
-        "{code:02x?}"
-    );
-    at += saved.len();
+    let Some(call) = code[head.len()..]
+        .windows(saved.len())
+        .position(|w| w == saved)
+        .map(|k| head.len() + k)
+    else {
+        panic!("the access's call follows its head: {code:02x?}");
+    };
+    let value = x64(|a| dynasm!(a ; .arch x64 ; mov ecx, edx));
+    let write = code.get(call.saturating_sub(value.len())..call) == Some(&value[..]);
+    let mut at = call + saved.len();
     // `mov edx, imm32`: BA and the word, little-endian.
     assert_eq!(code.get(at), Some(&0xBA), "{code:02x?}");
     let word = code
@@ -1060,22 +1092,35 @@ fn a_load_from_the_stack_computes_its_address_in_eax() {
     assert_access(&code, &[lea(RAX, SP, 4)], false, 4);
 }
 
-/// The test of the context's `changed` byte, `cmp BYTE [rsp + changed], 0` at the layout's offset at depth 0, follows a
-/// store, `STRH r1, [r2]` (T1, §C2.4.228), in and outside an IT block, and no load, `LDRH r1, [r2]` (T1, §C2.4.82).
+/// No test of a change of code, `cmp BYTE [rsp + changed], 0`, follows an access: a store's call, `STRH r1, [r2]` (T1,
+/// §C2.4.228), in and outside an IT block, and a load's where a load may change code, `LDRH r1, [r2]` (T1,
+/// §C2.4.82), pass their instruction's exit into the context, `lea rcx, [rip + exit]` (48 8D 0D) and `mov [rsp +
+/// changed], rcx`; a load's elsewhere none.
 #[test]
 fn a_store_and_no_load_tests_for_a_change_of_code() {
-    let changed = i8::try_from(layout().changed).expect("the change flag's offset fits 8 bits");
-    let test = x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [BYTE rsp + changed], 0));
+    let changed = layout().changed_exit;
+    let test = x64(|a| dynasm!(a ; .arch x64 ; cmp BYTE [rsp + changed], 0));
+    let pass = x64(|a| dynasm!(a ; .arch x64 ; mov QWORD [rsp + changed], rcx));
+    let passes = |code: &[u8]| holds(code, &[0x48, 0x8D, 0x0D]) && holds(code, &pass);
     let (store, load) = (
         super::decode(0x8011, 0).expect("STRH r1, [r2] decodes"),
         super::decode(0x8811, 0).expect("LDRH r1, [r2] decodes"),
     );
     for itstate in [0, 0x08] {
         let (_, code) = emit_at(&store, Flags::ALL, itstate, layout());
-        assert!(holds(&code, &test), "{itstate:#x}: {code:02x?}");
+        assert!(
+            passes(&code) && !holds(&code, &test),
+            "{itstate:#x}: {code:02x?}"
+        );
     }
     let (_, code) = emit_at(&load, Flags::ALL, 0, layout());
-    assert!(!holds(&code, &test), "{code:02x?}");
+    assert!(!passes(&code) && !holds(&code, &test), "{code:02x?}");
+    let reads_change = Layout {
+        reads_change: true,
+        ..layout()
+    };
+    let (_, code) = emit_at(&load, Flags::ALL, 0, reads_change);
+    assert!(passes(&code) && !holds(&code, &test), "{code:02x?}");
 }
 
 /// No span of a stop holds an instruction that writes memory, so no block run by `once` changes code: liveness keeps

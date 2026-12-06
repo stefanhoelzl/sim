@@ -198,4 +198,18 @@ mod tests {
         assert_eq!(bus.view(SRAM).expect("SRAM has a view")[0], 7);
         assert_eq!(bus.view(SRAM).map(<[u8]>::len), Some(SRAM_SIZE as usize));
     }
+
+    /// The memories are the U585's: 2 MB of flash at `0x0800_0000` to `0x081F_FFFF` and 768 KB of SRAM at
+    /// `0x2000_0000` to `0x200B_FFFF`, SRAM1 to SRAM3 [RM0456 Rev 7 §2.3.2 Figure 4 p.142, §2.3.3 Table 7 p.149]
+    /// (specs/hardware/stm32u585/ref/memory-map.md, "Memories"), the values themselves, not the constants.
+    #[test]
+    fn the_memories_are_the_u585_s_2_mb_of_flash_and_768_kb_of_sram() {
+        let bus = Bus::<CpuOnly>::new(CpuOnly::reset());
+        assert_eq!(bus.view(0x0800_0000).map(<[u8]>::len), Some(0x20_0000));
+        assert_eq!(bus.view(0x2000_0000).map(<[u8]>::len), Some(0xC_0000));
+        assert_eq!(
+            (FLASH, FLASH_SIZE, SRAM, SRAM_SIZE),
+            (0x0800_0000, 0x20_0000, 0x2000_0000, 0xC_0000)
+        );
+    }
 }
