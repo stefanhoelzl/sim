@@ -29,9 +29,8 @@ Done when:
 - `./x vectors expect` writes `tests/vectors/expected/<class>.txt` from the inputs and the hardware results alone,
   an outcome for every input, and fails with the ids of inputs that have no result;
 - the windows lie in the STM32U575's SRAM and every case's accesses stay inside them;
-- the format-2 files (`thumb/fp_*.json`, `thumb/stkof.json`) are inputs, results, and expected files too;
 - Unicorn, QEMU, the rulings, and `disagreements/` are gone; every vector is regenerated on the board;
-- the capture-queue items 1, 4, 5, 6, 9, 10, 11, and 23 are answered from the board
+- the capture-queue items 1, 4, 5, 6, 9, 10, and 11 are answered from the board
   ([capture queue](../../hardware/capture-queue.md));
 - `./x gate` passes on the tip.
 
@@ -58,7 +57,7 @@ which need a capture design of their own; the capture board; an emulator oracle 
   spike](spikes/runner.md): 2.65 ms per run at 32 MHz with the debugger stepping every run).
 - The code window is read-only to the case, as the simulator maps it: a store into it is an escape, and the runner
   compares only the data and stack windows.
-- The runner sets the state the debugger can't write: an LDREX of its own for an open monitor.
+- The runner sets the state the debugger can't write: an LDREX of its own for a monitor in Exclusive state.
 - Each case starts from a fully defined state: every register, the windows, a fixed clock, no interrupt or timer
   running, the caches in a fixed state. The silicon is deterministic from such a state (no run of 219 932 differed,
   [the runner spike](spikes/runner.md)), so `record --verify` steps every input twice, and two that differ are the
@@ -81,7 +80,7 @@ Proposed; each design note may split or merge them.
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
 | 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | done (gate passed on 69198874e's tree, 67442a300) |
-| 3 | The format-2 files as inputs, results, and expected files, recorded on the board, and the encodings of capture-queue item 4 the plan lacks (an IT with firstcond 1111, MRS and MSR with an invalid SYSm, set should-be bits) as plan rows; the WFI route decided by the decode with the should-be bits masked, not by exact words (feature 2's diff read) | the board | proposed |
+| 3 | [Item 4 and item 10](item4.md): the encodings of capture-queue item 4 the plan lacks (an IT with firstcond 1111, MRS and MSR with an invalid SYSm, set should-be bits) as plan rows, a misaligned STREX with the monitor in Exclusive state, the WFI route by decode with the should-be bits masked; items 4, 5, and 10 marked answered | the board | in progress |
 
 ## Measured
 Feature 1 (`tools/session-timing.py` from the milestone's start): the lead 1.5 h of wall time, the
@@ -96,8 +95,6 @@ and the board's runs), the three reads 0.5 h (10 % of agent time). A full `recor
 - Two stepping mechanisms: a run must give the same outcome under either. The host routes to the debugger the
   unmasked inputs the DebugMonitor step can't take ([the runner spike](spikes/runner.md)); a missed one would give a
   wrong outcome, which `record --verify` finds by running each unmasked input on both mechanisms.
-- The format-2 classes have no plan rows today (tests/vectors/README.md:31); feature 3 may need plan work for the FP
-  and stack-limit encodings.
 
 ## Decisions
 The human's, 2026-12-06, each with its reason where one was given.
@@ -132,10 +129,13 @@ The human's, 2026-12-06, each with its reason where one was given.
 - The layout moves in the feature that brings the hardware oracle, and Unicorn and QEMU go in the same commit. Why:
   keeping an emulator working on the new layout for one feature is work for a mechanism the milestone deletes (the
   human, 2026-12-06, feature 2's design read).
-- Scope: the vectors, the format-2 files, and the ISA items of the capture queue (1, 4, 5, 6, 9, 10, 11, 23); the
-  peripheral and timing captures, and the characterization of the core's system blocks (item 8 among it), wait for a
-  milestone of their own. Why: their registers decide no instruction's result (the human, 2026-12-06, after
-  feature 1).
+- Scope: the vectors and the ISA items of the capture queue (1, 4, 5, 6, 9, 10, 11); the peripheral and timing
+  captures, and the characterization of the core's system blocks (item 8 among it), wait for a milestone of their own.
+  Why: their registers decide no instruction's result (the human, 2026-12-06, after feature 1).
+- The format-2 files (`thumb/fp_*.json`, `thumb/stkof.json`) and item 23 leave the milestone for the backlog's
+  `A-thumb-fp-move` and `A-stack-limit-check`, which bring their classes into the pipeline and record them on the
+  board. Why: the simulator has no FPU and no stack-limit check yet, and the format, the plan, and the runner hold no
+  FP state and no limits, so their expected outcomes would test nothing (the human, 2026-12-06, before feature 3).
 - BKPT runs on the runner with halting debug and DebugMonitor off, so it escalates as on a device with no debugger
   (DDI0553 rB.z §B13.4.1 RDVCR), and the oracle's self-test runs a BKPT inside the HardFault handler; items 9 and 11
   need no flash image. Why: C_DEBUGEN and MON_EN decide a BKPT's behavior, not the attached probe (the human,
@@ -143,8 +143,8 @@ The human's, 2026-12-06, each with its reason where one was given.
 - The Arm FVP stays out until Arm answers the support case on its license (EULA for Arm Software Development Tools,
   LES-PRE-21260 v12.5, clauses 3.2(b), 3.1(e), and 7.1, and the MDK-Community supplementary terms); testing.md's
   reason follows those clauses.
-- Setup instructions, stepped from the oracle's own area, set the state the debugger can't write: an LDREX for an
-  open monitor (DDI0553 rB.z §B13.4.1 p.325). Why: 876 inputs have an open monitor. The `wfe` class needs no SEV: a
+- Setup instructions, stepped from the oracle's own area, set the state the debugger can't write: an LDREX for a
+  monitor in Exclusive state (DDI0553 rB.z §B13.4.1 p.325). Why: 876 inputs have it. The `wfe` class needs no SEV: a
   stepped WFE always retires on this core, an IMPLEMENTATION DEFINED choice (DDI0553 rB.z §B13.4.2 p.327 RTHTG, [the
   cost spike](spikes/cost.md)).
 - A value read on the board is cited as `[NUCLEO-U575ZI-Q, DBGMCU_IDCODE <value>, <report path>]`. Why: only
