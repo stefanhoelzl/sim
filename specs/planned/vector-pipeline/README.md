@@ -1,6 +1,6 @@
 # Milestone: the vector pipeline, inputs and results apart
 
-Status: its three features and the mutation run done, the merge left; the human agreed the milestone (2026-12-06)
+Status: done, merged into main with the human's approval (2026-12-06); the human agreed the milestone (2026-12-06)
 and, after feature 1's spikes, dropped the guest harness (2026-12-06). Builds on
 [fast-tests](../fast-tests/README.md) feature 12b, the generator's rows from a tree of field levels.
 
