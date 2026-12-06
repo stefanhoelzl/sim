@@ -1,100 +1,54 @@
-//! The classes of a step on several threads, each with an oracle of its own, which it makes when it first needs one,
-//! uses, and drops: no oracle may move to another thread.
+//! The classes of a step on several threads: each thread takes the next class until none is left.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::cases::Class;
-use crate::oracle::{MakeOracle, Oracle, OracleError};
 
-/// The oracle a thread makes once, by its name, when it first asks for one.
-pub(crate) struct Slot<'s, 'm> {
-    name: &'s str,
-    made: Option<Box<dyn Oracle>>,
-    make: &'s Mutex<&'s mut MakeOracle<'m>>,
-}
+/// The work on the class of an index.
+pub(crate) type Work<'w, T> = dyn Fn(usize) -> T + Sync + 'w;
 
-impl Slot<'_, '_> {
-    /// The thread's oracle, made if it has none yet; the maker is held while it makes one.
-    pub(crate) fn get(&mut self) -> Result<&mut dyn Oracle, OracleError> {
-        let made = match self.made.take() {
-            Some(made) => made,
-            None => (*lock(self.make))(self.name)?,
-        };
-        Ok(self.made.insert(made).as_mut())
-    }
-}
-
-/// What a thread runs for each class it takes, by its place in the list: the class's work on the thread's oracle,
-/// which ends at its next case once the flag is set.
-pub(crate) type Work<'w, T> =
-    dyn Fn(usize, &mut Slot<'_, '_>, &AtomicBool) -> Result<T, OracleError> + Sync + 'w;
-
-/// What the threads share: the classes, the next one to take, what those done gave, by their place, and whether one
-/// failed.
+/// The classes of a run, the next one to take, and the results by index.
 struct Classes<'a, T> {
     list: &'a [Class],
     next: AtomicUsize,
-    done: Mutex<BTreeMap<usize, Result<T, OracleError>>>,
-    stop: AtomicBool,
+    done: Mutex<BTreeMap<usize, T>>,
 }
 
-/// What `work` gives for each of `classes`, in their order, on `jobs` threads, each with the oracle `oracle` makes of
-/// `name` when it first needs one: what it gives on one, for a class shares nothing with another. The error is the
-/// first failed class's, in their order, with its name; a failure stops the other threads at their next case.
+/// `work` on each of `classes` on up to `jobs` threads; the results in the classes' order.
 pub(crate) fn each_class<T: Send>(
     classes: &[Class],
     jobs: NonZeroUsize,
-    (name, oracle): (&str, &mut MakeOracle<'_>),
     work: &Work<'_, T>,
-) -> Result<Vec<T>, String> {
+) -> Vec<T> {
     let run = Classes {
         list: classes,
         next: AtomicUsize::new(0),
         done: Mutex::default(),
-        stop: AtomicBool::new(false),
     };
-    let make = Mutex::new(oracle);
     std::thread::scope(|scope| {
         for _ in 0..jobs.get().min(classes.len()) {
-            scope.spawn(|| {
-                let mut slot = Slot {
-                    name,
-                    made: None,
-                    make: &make,
-                };
-                run.work(&mut slot, work);
-            });
+            scope.spawn(|| run.work(work));
         }
     });
-    let done = run
-        .done
+    run.done
         .into_inner()
-        .unwrap_or_else(PoisonError::into_inner);
-    let failed = done.iter().find_map(|(&i, result)| match result {
-        Ok(_) | Err(OracleError::Stopped) => None,
-        Err(e) => Some(format!("{}: {e}", classes[i].slug())),
-    });
-    match failed {
-        Some(message) => Err(message),
-        None => Ok(done.into_values().flatten().collect()),
-    }
+        .unwrap_or_else(PoisonError::into_inner)
+        .into_values()
+        .collect()
 }
 
 impl<T> Classes<'_, T> {
-    /// Takes one class after another and runs `work` on it, until none is left or one failed.
-    fn work(&self, slot: &mut Slot<'_, '_>, work: &Work<'_, T>) {
-        while !self.stop.load(Ordering::Relaxed) {
+    /// Takes one class after another and runs `work` on it, until none is left.
+    fn work(&self, work: &Work<'_, T>) {
+        loop {
             let i = self.next.fetch_add(1, Ordering::Relaxed);
             if i >= self.list.len() {
                 return;
             }
-            let result = work(i, slot, &self.stop);
-            if result.is_err() {
-                self.stop.store(true, Ordering::Relaxed);
-            }
+            let result = work(i);
             lock(&self.done).insert(i, result);
         }
     }

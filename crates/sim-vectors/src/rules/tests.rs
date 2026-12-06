@@ -12,7 +12,7 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 use super::*;
 use crate::design::design;
 use crate::format::Insn;
-use crate::oracle::layout;
+use crate::format::layout;
 use crate::plan::values::levels;
 use crate::rng::{Rng, hash};
 
@@ -129,10 +129,8 @@ fn seam_isa() -> Armv8m {
 /// single load or store with P 0 and W 0. One that is UNPREDICTABLE too is UNPREDICTABLE [DDI0553 rB.z §C1.3.4 p.463
 /// RNZWQ], and raising UNDEFINSTR, as the translator does, is one of what it may do [§C1.4.3 p.468].
 fn undefined(rule: &Rule, f: Fields) -> bool {
-    let stores = rule
-        .rulings
-        .iter()
-        .any(|o| o.reason.contains("Rn == '1111'"));
+    // The rules of a store with a pc base: those UNDEFINED by a ruling but not the dual accesses, UNALIGNED too.
+    let stores = rule.rules(&Exception::UndefInstr) && !rule.rules(&Exception::Unaligned);
     let single = rule.pattern.ends_with("1 P U W iiiiiiii");
     stores && pc(f, "n") || single && is(f, 'P', 0) && is(f, 'W', 0)
 }
@@ -651,15 +649,10 @@ fn never_and_always() {
 fn bkpts_rule_sets_the_escalated_breakpoint() {
     let rulings = rule("BKPT", "T1").unwrap().rulings;
     let ruling = rulings[0];
-    assert_eq!(ruling.exception(), Some(&crate::format::Exception::Bkpt));
-    assert!(
-        ruling.reason.contains("§B13.4.1 RDVCR"),
-        "{}",
-        ruling.reason
-    );
+    assert_eq!(ruling.exception(), &crate::format::Exception::Bkpt);
     let built = r("BKPT", "T1", "10111110 iiiiiiii").rulings(rulings);
     assert_eq!(built.rulings.len(), 1);
-    assert_eq!(built.rulings[0].reason, ruling.reason);
+    assert_eq!(built.rulings[0].exception(), ruling.exception());
 }
 
 #[test]

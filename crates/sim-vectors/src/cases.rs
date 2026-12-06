@@ -9,7 +9,7 @@ use sim_isa_armv8m::Armv8m;
 use sim_isa_armv8m::descriptions::TABLES;
 
 use crate::design::{design, pairs_of};
-use crate::format::{Exception, Insn, State};
+use crate::format::{Insn, State};
 use crate::items::Pair;
 use crate::rules::{Fields, Rule, rule};
 
@@ -180,38 +180,8 @@ fn foreign(insn: Insn) -> bool {
     }
 }
 
-/// The outcome the undefined word `insn` must have: NOCP in the coprocessor space (`hw1` 111x 11xx, but `hw1[9:8]`
-/// 11, the MVE's vector instructions [DDI0553 rB.z §C2.3.1]), else UNDEFINSTR. A word the oracles agree on another
-/// outcome isn't stored, as a case whose agreed outcome isn't the one its rule sets (`rules::Ruling`); the undefined
-/// class has no rule, so the two checks stay apart.
-pub(crate) fn undefined_outcome(insn: Insn) -> Exception {
-    match insn {
-        Insn::Wide(hw1, _) if hw1 & 0xEC00 == 0xEC00 && hw1 & 0x0300 != 0x0300 => Exception::NoCp,
-        _ => Exception::UndefInstr,
-    }
-}
-
-/// Whether the condition of the IT block's instruction passes, as ITSTATE and the flags of `xpsr` say [DDI0553 rB.z §C1.3.2
-/// p.462, §E2.1.56 p.1945-1946].
-pub(crate) fn condition_passed(xpsr: u32) -> bool {
-    if xpsr & 0x0600_FC00 == 0 {
-        return true; // no IT block
-    }
-    let flag = |bit: u32| xpsr >> bit & 1 == 1;
-    let (n, z, c, v) = (flag(31), flag(30), flag(29), flag(28));
-    // IT[7:5], the base condition, and IT[4], the inversion.
-    let holds = match xpsr >> 13 & 0b111 {
-        0 => z,
-        1 => c,
-        2 => n,
-        3 => v,
-        4 => c && !z,
-        5 => n == v,
-        6 => n == v && !z,
-        _ => return true,
-    };
-    holds != flag(12)
-}
+/// Whether the condition of the IT block's instruction passes: the format crate's, which the oracle routes by too.
+pub(crate) use sim_vectors_format::condition_passed;
 
 #[cfg(test)]
 mod tests;

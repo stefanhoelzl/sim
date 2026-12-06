@@ -1,6 +1,6 @@
 ---
 name: triage-divergence
-description: Analyze a failing test or oracle divergence (any test layer) down to its first divergence and classify the cause - model bug, test or spec defect, oracle disagreement, harness defect, flakiness, architecture gap. Use on any red test, gate failure, or Unicorn or QEMU mismatch.
+description: Analyze a failing test or oracle divergence (any test layer) down to its first divergence and classify the cause - model bug, test or spec defect, an oracle defect, harness defect, flakiness, architecture gap. Use on any red test, gate failure, or ISA vector that differs from the board.
 ---
 
 # triage-divergence
@@ -11,8 +11,8 @@ Read first: [testing](../../../specs/architecture/testing.md), for the five test
 1. Reproduce with the single failing test. Keep terse output on screen and full logs on disk.
 2. Find the first divergence, the earliest point where actual differs from expected, against the layer's oracle:
    - Unit tests: the first assertion that fails, with its inputs.
-   - ISA tests: the register, flag, or memory difference after the instruction against the stored vector, which the two
-     instruction oracles (Unicorn, QEMU) agreed on.
+   - ISA tests: the register, flag, or memory difference after the instruction against the stored vector, the
+     outcome the STM32U575 gave (`./x vectors record`).
    - Model tests of a core: the first step of exception entry, return, or fault handling that differs from the architecture
      pseudocode.
    - Model tests of a peripheral: the first register value, output, or time that differs from the requirement test.
@@ -30,7 +30,7 @@ Read first: [testing](../../../specs/architecture/testing.md), for the five test
 |---|---|---|
 | Model bug | The model contradicts the spec or source | Fix the model |
 | Test or spec defect | The expected value contradicts the cited source | A question to the lead, with the requirement ID and citation; a fresh reconciler decides; an oracle test stays unchanged until then |
-| Oracle disagreement | Unicorn and QEMU disagree | A hardware capture decides: an entry in `specs/hardware/capture-queue.md` |
+| Oracle defect | The board's result is wrong: two runs differ under `./x vectors record --verify`, or the self-test fails | Fix the oracle (`vectors-oracle`, `vectors-runner`) and record again |
 | Harness defect | The harness or an oracle wrapper is wrong | Fix it if it is in the feature's files; otherwise a backlog entry |
 | Flaky | Results differ between runs | A backlog entry; a quarantine counts as a skip and needs the human |
 | Architecture gap | The interfaces cannot express it | Goes to the human, through the lead |

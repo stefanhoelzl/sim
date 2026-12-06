@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::format::XPSR_T;
-use crate::oracle::layout;
+use crate::format::layout;
 
 /// A state with the base R2 at `offset` in the data window, the condition of no IT block or a failed one.
 fn state(offset: u32, skipped: bool) -> State {
@@ -26,7 +26,7 @@ fn state(offset: u32, skipped: bool) -> State {
 
 fn ruled(instruction: &str, word: u32, s: &State) -> Option<Exception> {
     let rule = rule(instruction, "T1").unwrap();
-    rule.ruling(word, s).and_then(|r| r.exception().cloned())
+    rule.ruling(word, s).map(|r| r.exception().clone())
 }
 
 #[test]
@@ -65,11 +65,6 @@ fn a_dual_access_keeps_its_alignment_ruling() {
             );
         }
     }
-    let reason = rule("LDRD (immediate)", "T1")
-        .and_then(|r| r.ruling(0xE8D2_017F, &state(0, false)))
-        .map(|r| r.reason)
-        .unwrap();
-    assert!(reason.contains("§C2.3.2.2"), "{reason}");
 }
 
 /// STM T1 with writeback is UNPREDICTABLE for an empty list and where Rn is in the list but not its lowest register

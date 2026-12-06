@@ -447,11 +447,6 @@ impl<'r> Plan<'r> {
             Column::Apsr => format!("A{l}"),
         }
     }
-
-    /// The names of the levels of `pair`.
-    pub(crate) fn pair_name(&self, (a, x, b, y): Pair) -> String {
-        format!("{},{}", self.level_name(a, x), self.level_name(b, y))
-    }
 }
 
 /// The columns of `rule` but its fields', and their levels; a column of one level is none.

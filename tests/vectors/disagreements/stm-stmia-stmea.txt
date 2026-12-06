@@ -1,7 +1,0 @@
-D|STM, STMIA, STMEA
-T1 unaligned1|qemu=!unaligned|unicorn=r0=28002001 w=28001ffd:fd1f0028
-T1 unaligned2|qemu=!unaligned|unicorn=r0=28001a6a w=28001a5a:d90e437881eb20555e93c8fd3b70a5da
-T1 unaligned3|qemu=!unaligned|unicorn=r0=28002003 w=28001fff:3b70a5da
-T2 unaligned1|qemu=!unaligned|unicorn=w=28001a59:591a0028d90e4378
-T2 unaligned2|qemu=!unaligned|unicorn=w=28001ffe:fe1f002881eb20558abff4293b70a5da0f4479aec0f52a5f94c9fe33
-T2 unaligned3|qemu=!unaligned|unicorn=w=28001a5b:5b1a0028ade2174c8abff42932679cd10f4479aeb7ec218b94c9fe333c71db10

@@ -1,2 +1,0 @@
-D|SMLAD, SMLADX
-T1 en:80008000,m:80008000,a:80000000|qemu=r14=0|unicorn=r14=0 xpsr=890d0000

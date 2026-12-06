@@ -54,12 +54,6 @@ RUN tar -xzf /dl/cmsis-toolbox-2.15.0/cmsis-toolbox-linux-amd64.tar.gz -C /opt \
     && ln -s /opt/cmsis-toolbox-linux-amd64 /opt/cmsis-toolbox
 ENV PATH=/opt/cmsis-toolbox/bin:$PATH CMSIS_PACK_ROOT=/cache/cmsis-packs
 
-# QEMU 11 (Arm system emulation only; oracle for mps2-an505 / Cortex-M33)
-RUN tar -xJf /dl/qemu-src-11.1.2/qemu-11.1.2.tar.xz -C /tmp && cd /tmp/qemu-11.1.2 \
-    && ./configure --prefix=/opt/qemu --target-list=arm-softmmu --enable-plugins --disable-docs --disable-werror \
-    && make -j"$(nproc)" && make install && cd / && rm -rf /tmp/qemu-11.1.2
-ENV PATH=/opt/qemu/bin:$PATH
-
 # Profiling tools (./x perf): perf (user-space cycles/instructions), taskset (util-linux)
 RUN apt-get update && apt-get install -y --no-install-recommends linux-perf util-linux \
     && rm -rf /var/lib/apt/lists/*

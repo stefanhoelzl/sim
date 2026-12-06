@@ -4,7 +4,7 @@
 use super::*;
 use crate::cases::{Class, Position, allowed};
 use crate::format::XPSR_T;
-use crate::oracle::layout;
+use crate::format::layout;
 use crate::plan::Plan;
 
 /// A state with every register `value`, the condition of no IT block.
@@ -29,8 +29,7 @@ const SKIPPED: u32 = XPSR_T | 0b10 << 10;
 /// The exception the rule of `instruction`'s `encoding` gives the case of `word` from `state`.
 fn ruled(instruction: &str, encoding: &str, word: u32, state: &State) -> Option<Exception> {
     let rule = rule(instruction, encoding).unwrap();
-    rule.ruling(word, state)
-        .and_then(|r| r.exception().cloned())
+    rule.ruling(word, state).map(|r| r.exception().clone())
 }
 
 /// Whether the rule lets `word` stand outside an IT block.
@@ -89,8 +88,7 @@ fn the_encodings_with_a_ruling() {
         ]
     );
     let all = RULES.iter().filter(|r| !r.rulings.is_empty()).count();
-    // And SMLAD's, which sets Q, and PLD's, which complete.
-    assert_eq!(all, 1 + 12 + 16 + 1 + 3);
+    assert_eq!(all, 1 + 12 + 16);
 }
 
 /// BKPT executes whatever its condition [DDI0553 rB.z §C2.4.25 p.579].
@@ -320,103 +318,6 @@ fn a_value_written_to_basepri_has_no_low_bits() {
             _ => 0xFF,
         };
         assert_eq!(low[sysm], expected, "{sysm}");
-    }
-}
-
-/// SMLAD's Q is that of the sum of both products and Ra [DDI0553 rB.z §C2.4.188 p.854]: two of 2^30 and -2^31 fit, 2^30 twice
-/// alone doesn't, nor -1 below the smallest; a Q that is set stays, SMLADX exchanges Rm's halves.
-#[test]
-fn smlads_q_is_that_of_the_whole_sum() {
-    let rule = rule("SMLAD, SMLADX", "T1").unwrap();
-    let min = 0x8000_0000u32;
-    // SMLAD R0, R1, R2, R3 and SMLADX.
-    for (word, n, m, a, q) in [
-        (0xFB21_3002, 0x8000_8000, 0x8000_8000, min, false),
-        (0xFB21_3002, 0x8000_8000, 0x8000_8000, 0, true),
-        (0xFB21_3002, 0x0000_FFFF, 0x0000_0001, min, true),
-        (0xFB21_3002, 0x0000_FFFF, 0x0000_0001, min + 1, false),
-        (0xFB21_3012, 0x0000_FFFF, 0x0001_0000, min, true),
-        (0xFB21_3002, 0x0000_FFFF, 0x0001_0000, min, false),
-        (0xFB21_3002, 0x7FFF_0000, 0x0002_0000, 0x7FFF_0001, false),
-        (0xFB21_3002, 0x7FFF_0000, 0x0002_0000, 0x7FFF_0002, true),
-    ] {
-        let mut s = state(0);
-        (s.regs[1], s.regs[2], s.regs[3]) = (n, m, a);
-        let f = rule.fields_of(word);
-        let ruling = rule.ruling(word, &s).unwrap();
-        let end = |q: bool| {
-            let end = Final {
-                regs: s.regs,
-                xpsr: XPSR_T | u32::from(q) << 27,
-                msp: 0,
-                psp: 0,
-                primask: 0,
-                faultmask: 0,
-                basepri: 0,
-                control: 0,
-                writes: Vec::new(),
-            };
-            Outcome::Final(Box::new(end))
-        };
-        assert!(ruling.gives(f, &s, &end(q)), "{n:x} {m:x} {a:x}");
-        assert!(!ruling.gives(f, &s, &end(!q)), "{n:x} {m:x} {a:x}");
-        assert!(!ruling.gives(f, &s, &Outcome::Exception(Exception::UndefInstr)));
-        s.xpsr |= 1 << 27;
-        assert!(ruling.gives(f, &s, &end(true)));
-        s.xpsr = SKIPPED;
-        assert!(rule.ruling(word, &s).is_none());
-    }
-    assert_eq!(rule.rulings[0].exception(), None);
-}
-
-/// PLD's end: the pc after it, ITSTATE a step on, and nothing else changed [DDI0553 rB.z §C2.4.140 p.789]; any other end is
-/// another outcome.
-#[test]
-fn a_preloads_end_is_the_state_moved_on() {
-    // ITSTATE before and after: none, the last of a block, EQ with three left (E T), and AL alone.
-    for (it, next) in [
-        (0, 0),
-        (0x08, 0),
-        (0x0A, 0x14),
-        (0x14, 0x08),
-        (0x06, 0x0C),
-        (0xE8, 0),
-    ] {
-        for (encoding, word, size) in [("T1", 0xF890_F001, 4), ("T2", 0xF810_FC01, 4)] {
-            let rule = rule("PLD, PLDW (immediate)", encoding).unwrap();
-            let of = |it: u32| XPSR_T | (it & 3) << 25 | (it >> 2) << 10 | 0xA80F_0000;
-            let mut s = state(0x1010_A5AC);
-            (s.xpsr, s.msp, s.psp, s.basepri, s.control) = (of(it), 4, 8, 0x10, 3);
-            let mut end = Final {
-                regs: s.regs,
-                xpsr: of(next),
-                msp: s.msp,
-                psp: s.psp,
-                primask: 0,
-                faultmask: 0,
-                basepri: s.basepri,
-                control: s.control,
-                writes: Vec::new(),
-            };
-            end.regs[15] += size;
-            let ruling = rule.ruling(word, &s).unwrap();
-            let f = rule.fields_of(word);
-            let gives = |end: &Final| ruling.gives(f, &s, &Outcome::Final(Box::new(end.clone())));
-            assert!(gives(&end), "{encoding} {it:#x}");
-            let others: [fn(&mut Final); 4] = [
-                |e| e.regs[15] += 2,
-                |e| e.regs[0] ^= 1,
-                |e| e.xpsr ^= 1 << 30,
-                |e| e.primask = 1,
-            ];
-            for change in others {
-                let mut other = end.clone();
-                change(&mut other);
-                assert!(!gives(&other), "{encoding} {it:#x}");
-            }
-            assert!(!ruling.gives(f, &s, &Outcome::Exception(Exception::UndefInstr)));
-            assert_eq!(ruling.exception(), None);
-        }
     }
 }
 

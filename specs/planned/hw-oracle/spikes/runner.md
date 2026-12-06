@@ -1,6 +1,6 @@
 # Spike report: the runner
 
-Status: a spike's report for [feature 2](../oracle.md#spike-first), measured on ab7f467fd with the spike code
+Status: a spike's report for [feature 2](../oracle.md#the-spikes), measured on ab7f467fd with the spike code
 uncommitted (`target/spikes/hw-oracle-runner/`), on the attached NUCLEO-U575ZI-Q (DBGMCU_IDCODE 0x2001_6482) through
 its STLINK-V3E at 24 000 kHz SWD, on a shared host (load average 13 to 15).
 

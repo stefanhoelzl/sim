@@ -13,8 +13,8 @@ use super::values::{
 };
 use super::{Column, Plan, Prepared, Row};
 use crate::cases::{Case, Position, condition_passed};
+use crate::format::layout;
 use crate::format::{Exclusive, SPSEL, State, XPSR_T};
-use crate::oracle::layout;
 use crate::rules::{Fields, Monitor, Rule};
 
 /// The address of an access that crosses no page: a multiple of 8, two bits of its low byte set.

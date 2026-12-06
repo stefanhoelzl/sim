@@ -14,7 +14,7 @@ use super::*;
 use crate::cases::Class;
 use crate::cases::{Position, allowed, found};
 use crate::format::Insn;
-use crate::oracle::layout;
+use crate::format::layout;
 use crate::plan::values::levels;
 use crate::rng::{Rng, hash};
 

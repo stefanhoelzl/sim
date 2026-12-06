@@ -5,8 +5,8 @@ use super::case::immediate_offset;
 use super::values::{Memory, levels};
 use super::*;
 use crate::cases::{condition_passed, found};
-use crate::format::{Expected, ExpectedFile, Input, InputFile, SPSEL, State};
-use crate::oracle::layout;
+use crate::format::layout;
+use crate::format::{ExpectedFile, Input, InputFile, SPSEL, State};
 use crate::plan::values::{DIVISION, MARKERS};
 use crate::rules::{self, Group, NEVER, rule};
 use std::collections::{BTreeMap, BTreeSet};
@@ -428,8 +428,8 @@ fn a_base_that_is_its_own_index_addresses_the_data_window() {
         if n == m && n < 13 {
             let base = prepared.case.state.regs[n];
             let address = base.wrapping_add(base << f.get('i'));
-            let window = crate::oracle::layout::DATA
-                ..crate::oracle::layout::DATA + crate::oracle::layout::DATA_SIZE;
+            let window = crate::format::layout::DATA
+                ..crate::format::layout::DATA + crate::format::layout::DATA_SIZE;
             assert!(window.contains(&address), "{}: {address:#x}", row.name);
             seen += 1;
         }
@@ -1570,7 +1570,7 @@ fn the_cases_of_the_committed_files_never_change() {
     );
     assert_eq!(
         (st.xpsr, st.msp, st.psp, st.basepri, st.control),
-        (0x0100_0000, 0x2800_3840, 0x2800_3984, 0, 0)
+        (0x0100_0000, 0x2001_B840, 0x2001_B984, 0, 0)
     );
     let p = plan("ADD (immediate)", "T1");
     let row = p
@@ -1589,7 +1589,7 @@ fn the_cases_of_the_committed_files_never_change() {
     );
 }
 
-/// The committed inputs of `encoding` in tests/vectors/inputs/`file` that have an outcome in tests/vectors/expected/,
+/// The committed inputs of `encoding` in tests/vectors/inputs/`file`, each with an outcome in tests/vectors/expected/,
 /// by their row's name.
 fn committed(file: &str, encoding: &str) -> BTreeMap<String, Input> {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors");
@@ -1598,7 +1598,7 @@ fn committed(file: &str, encoding: &str) -> BTreeMap<String, Input> {
     let expected = ExpectedFile::parse(&read("expected"), &inputs).unwrap();
     let with_outcome = inputs.inputs.into_iter().zip(expected.lines);
     with_outcome
-        .filter(|(i, l)| i.encoding == encoding && matches!(l.expected, Expected::Outcome(_)))
+        .filter(|(i, _)| i.encoding == encoding)
         .map(|(i, _)| (i.row.clone(), i))
         .collect()
 }
@@ -1747,7 +1747,7 @@ pub(crate) fn its_rows_at_an_offset_are_accesses(name: &str) {
     for row in offsets {
         let case = p.case(row).unwrap().case;
         let ruling = p.rule.ruling(case.insn.word(), &case.state);
-        let unaligned = ruling.is_none_or(|r| r.exception() == Some(&Exception::Unaligned));
+        let unaligned = ruling.is_none_or(|r| r.exception() == &Exception::Unaligned);
         let f = p.rule.fields_of(case.insn.word());
         assert!(unaligned && !p.unindexed(f), "{name} {}", row.name);
     }
@@ -1804,7 +1804,7 @@ fn check_it_row(p: &Plan<'_>, row: &Row, name: &str) {
     };
     let ruling = p.rule.ruling(case.insn.word(), &outside);
     let undefined =
-        ruling.is_some_and(|r| r.exception() == Some(&Exception::UndefInstr)) || p.unindexed(f);
+        ruling.is_some_and(|r| r.exception() == &Exception::UndefInstr) || p.unindexed(f);
     let at = format!("{name} {}", row.name);
     if row.name.starts_with("it-undefined") {
         assert!(undefined, "{at}");
@@ -1925,4 +1925,90 @@ fn the_stack_pointers_are_the_same_in_some_rows() {
         .map(|c| (c.state.msp == c.state.psp, c.state.control >> 1))
         .collect();
     assert_eq!(seen.len(), 4);
+}
+
+/// The bytes the access of an SP-based load or store of `instruction` takes from its first address on: a word, a byte,
+/// a halfword, a doubleword, or for LDM and STM 4 a register of its list.
+fn access_bytes(instruction: &str, f: Fields) -> u32 {
+    let name = instruction.split([' ', ',']).next().unwrap_or_default();
+    if name.starts_with("LDM")
+        || name.starts_with("STM")
+        || name.starts_with("PUSH")
+        || name.starts_with("POP")
+    {
+        return 4 * f.get('r').count_ones().max(1);
+    }
+    match name.trim_end_matches('T') {
+        n if n.ends_with('D') => 8,
+        n if n.ends_with('B') || n.ends_with("SB") => 1,
+        n if n.ends_with('H') || n.ends_with("SH") => 2,
+        _ => 4,
+    }
+}
+
+/// The cases of the SP-based loads and stores whose instruction `of` takes, each checked to stay inside the stack
+/// window: SP plus what the first word of its access adds to the base ([`Plan::added`]) and the access's bytes
+/// (layout.md "Tests that decide done"). How many.
+fn sp_based_cases_inside_the_stack_window(of: fn(&str) -> bool) -> usize {
+    let stack = u64::from(layout::STACK)..=u64::from(layout::STACK_TOP);
+    let memory = |r: &Rule| of(r.instruction);
+    let mut seen = 0;
+    for class in Class::all() {
+        let rules = (0..class.encodings().len()).filter_map(|e| class.rule(e).map(|r| (e, r)));
+        for (e, rule) in rules.filter(|(_, r)| memory(r)) {
+            let Some(base) = rule.roles.base else {
+                continue;
+            };
+            let p = Plan::new(class, e, rule);
+            let on_sp = cases(&p)
+                .into_iter()
+                .filter(|c| rule.fields_of(c.insn.word()).get(base) == 13);
+            for case in on_sp {
+                let f = rule.fields_of(case.insn.word());
+                let index = rule.roles.index.map(|c| case.state.regs[f.get(c) as usize]);
+                let first = case.state.regs[13].wrapping_add(p.added(f, index));
+                let end = u64::from(first) + u64::from(access_bytes(rule.instruction, f));
+                assert!(
+                    stack.contains(&u64::from(first)) && stack.contains(&end),
+                    "{} {} {}: SP {:#x}, {first:#x}..{end:#x}",
+                    rule.instruction,
+                    rule.encoding,
+                    case.insn,
+                    case.state.regs[13]
+                );
+                seen += 1;
+            }
+        }
+    }
+    seen
+}
+
+/// Every case of an SP-based LDR stays inside the stack window.
+#[test]
+fn an_sp_based_ldr_stays_inside_the_stack_window() {
+    let seen = sp_based_cases_inside_the_stack_window(|i| i.starts_with("LDR"));
+    assert!(seen > 300, "{seen}");
+}
+
+/// Every case of an SP-based load other than LDR stays inside the stack window.
+#[test]
+fn an_sp_based_other_load_stays_inside_the_stack_window() {
+    let seen =
+        sp_based_cases_inside_the_stack_window(|i| i.starts_with("LD") && !i.starts_with("LDR"));
+    assert!(seen > 100, "{seen}");
+}
+
+/// Every case of an SP-based STR stays inside the stack window.
+#[test]
+fn an_sp_based_str_stays_inside_the_stack_window() {
+    let seen = sp_based_cases_inside_the_stack_window(|i| i.starts_with("STR"));
+    assert!(seen > 300, "{seen}");
+}
+
+/// Every case of an SP-based store other than STR stays inside the stack window.
+#[test]
+fn an_sp_based_other_store_stays_inside_the_stack_window() {
+    let seen =
+        sp_based_cases_inside_the_stack_window(|i| i.starts_with("ST") && !i.starts_with("STR"));
+    assert!(seen > 100, "{seen}");
 }

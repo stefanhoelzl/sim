@@ -29,10 +29,17 @@ Questions only real silicon can settle; collected until a capture session is wor
    `A-hw-capture-design` ([hardware-captures](../backlog/hardware-captures.md)).
 9. BKPT without debugger (power-cycled board): expect HardFault, HFSR=0x80000000 (DEBUGEVT), stacked PC = BKPT,
    DFSR.BKPT; repeat inside HardFault to observe lockup.
+   **Answered** on the NUCLEO-U575ZI-Q, without a flash image: the runner of hw-oracle feature 2 runs the BKPT with
+   halting debug and DebugMonitor off (DHCSR.C_DEBUGEN 0, DEMCR.MON_EN 0). It escalates to a HardFault with HFSR
+   0x8000_0000 (DEBUGEVT), CFSR 0, and the stacked pc the BKPT's; DFSR reads 0, not BKPT. A BKPT inside the HardFault
+   handler locks the core up (DHCSR.S_LOCKUP) [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x2001_6482, the self-test of `./x vectors record`].
 10. STREX misaligned with an open monitor and FAULTMASK 0 (no ISA vector: the generator lists the case as `unexpected`,
     vectors-and-speed feature 16): QEMU-derived expectation is status 1, no
     fault; DDI0553 §E2.1.125 checks alignment first (UNALIGNED UsageFault). Capture which happens on the M33.
 11. BKPT in Thread mode without debugger vs Unicorn/QEMU disagreement (excluded from the ISA vectors' exceptions class).
+    **Answered** on the NUCLEO-U575ZI-Q: every input of the class `bkpt` runs on the runner's BKPT route (item 9) and
+    gives `!bkpt`, a HardFault with HFSR.DEBUGEVT; tests/vectors/expected/bkpt.txt [NUCLEO-U575ZI-Q, DBGMCU_IDCODE
+    0x2001_6482, `./x vectors record`].
 12. USART TE cleared mid-character (RM p.2765 vs p.2809): does the current character complete (spec: UNCLEAR, assumes yes, no Abort)?
 13. USART DDRE=0 outside smartcard with FIFO off and on: is the bad character dropped (C3; p.2819)?
 14. USART erratum ES0499 2.21.2: exact trigger conditions (OPEN-E1).

@@ -4,6 +4,7 @@
 resolver = "3"
 members = [
   "protocol/fw-protocol", "probe/fw-core", "probe/fw", "probe/fw-target-test", "host/fw-host", "host/fw-host-cli",
+  "protocol/vectors-protocol", "probe/vectors-runner", "host/vectors-oracle",
 ]
 
 [workspace.package]
@@ -18,8 +19,10 @@ license = "AGPL-3.0-or-later"
 # probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests.
 [workspace.metadata.gate]
 target = "thumbv8m.main-none-eabihf"
-target-only = ["fw", "fw-target-test"]
-coverage-exempt = ["fw", "fw-target-test", "fw-host-cli"]
+target-only = ["fw", "fw-target-test", "vectors-runner"]
+coverage-exempt = ["fw", "fw-target-test", "fw-host-cli", "vectors-runner"]
+# The binary of vectors-oracle: its probe-rs adapter on the STLINK-V3E and the command line, beside fw-host-cli's.
+coverage-exempt-files = ["hardware/fw/host/vectors-oracle/src/main.rs", "hardware/fw/host/vectors-oracle/src/adapter.rs"]
 
 # The crate groups of `./x mutants`: one run per group mutates its crates and counts a mutant killed by any test of its
 # test packages. fw-protocol, fw-core, and fw-host hold every decision of the firmware and its host side, and the tests
@@ -31,6 +34,14 @@ test-packages = ["fw-protocol", "fw-core", "fw-host"]
 [workspace.metadata.gate.mutant-groups.fw-core]
 crates = ["fw-core"]
 test-packages = ["fw-core"]
+
+[workspace.metadata.gate.mutant-groups.vectors-protocol]
+crates = ["vectors-protocol"]
+test-packages = ["vectors-protocol", "vectors-oracle"]
+
+[workspace.metadata.gate.mutant-groups.vectors-oracle]
+crates = ["vectors-oracle"]
+test-packages = ["vectors-oracle"]
 
 [workspace.metadata.gate.mutant-groups.fw-host]
 crates = ["fw-host"]
@@ -95,6 +106,9 @@ embassy-futures = "=0.1.2"
 trybuild = "1"
 # The unit tests' watchdog, the simulator's test support (specs/architecture/testing.md).
 sim-test-support = { path = "../../crates/sim-test-support" }
+# The ISA vectors' files and windows (crates/sim-vectors-format): the runner takes its core part, the oracle its files.
+sim-vectors-format = { path = "../../crates/sim-vectors-format", default-features = false }
+vectors-protocol = { path = "protocol/vectors-protocol" }
 probe-rs = { version = "=0.32.0", default-features = false, features = ["builtin-targets", "builtin-formats"] }
 
 # The firmware image: optimized, with symbols for the debugger.

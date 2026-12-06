@@ -602,3 +602,22 @@ fn a_coprocessor_instruction_raises_nocp() {
     assert_eq!(core.state.exception, u32::from(Exception::None));
     assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 6, 70));
 }
+
+/// An STC or LDC with P, U, D, and W 0 (op1 00000x) is UNDEFINED before the coprocessor check, as the STM32U575 raises
+/// it: `ec00 0000` and `ec01 5555` raise UNDEFINSTR; with D 1 it is MCRR (`ec40 0000`), and with P 1 an STC
+/// (`ed00 0000`), both NOCP [DDI0553 rB.z §C2.3.1 p.489, §C2.4.215] (specs/planned/hw-oracle/spikes/runner.md).
+#[test]
+fn an_stc_or_ldc_with_p_u_d_and_w_0_is_undefined() {
+    for (insn, raised) in [
+        ([0xEC00, 0x0000], Exception::UndefInstr),
+        ([0xEC01, 0x5555], Exception::UndefInstr),
+        ([0xFC00, 0x0000], Exception::UndefInstr),
+        ([0xEC40, 0x0000], Exception::NoCp),
+        ([0xED00, 0x0000], Exception::NoCp),
+    ] {
+        let mut core = core(&[insn[0], insn[1], B_SELF], &[]);
+        assert_eq!(first_block(&mut core), RunEnd::Sync, "{insn:04x?}");
+        assert_eq!(core.state.exception, u32::from(raised), "{insn:04x?}");
+        assert_eq!(core.state.pc, CODE, "{insn:04x?}");
+    }
+}

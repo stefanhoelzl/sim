@@ -1,3 +1,0 @@
-D|LDAH
-T1 unaligned1|qemu=!unaligned|unicorn=r1=ffff
-T1 unaligned3|qemu=!unaligned|unicorn=r1=ffff

@@ -1,4 +1,0 @@
-D|ISB
-T1 it-run-2|qemu=xpsr=41030800|unicorn=xpsr=41030000
-T1 it-run-3|qemu=xpsr=99060400|unicorn=xpsr=99060000
-T1 it-run-4|qemu=xpsr=cd050400|unicorn=xpsr=c9050000

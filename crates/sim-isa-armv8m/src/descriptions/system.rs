@@ -660,10 +660,17 @@ impl Nocp {
         CostClass::Exception
     }
 
-    /// `hw1[9:8]` 00 or 01.
+    /// `hw1[9:8]` 00 or 01. Its op1 `00000x` (P, U, D, and W 0, an STC or LDC with P, U, and W 0) is UNDEFINED before
+    /// any coprocessor check, as the board raises it: the 8 `nocp` inputs [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE`
+    /// `0x2001_6482`, specs/planned/hw-oracle/spikes/runner.md]. The board deviates from DDI0553's order, whose decode
+    /// of these words runs `CheckCPDecodeFaults` (a NOCP without a coprocessor) before its UNDEFINED [DDI0553 rB.z
+    /// §C2.3.1 p.489, §C2.4.215 p.893].
     #[encoding(0b111, o[1], 0b110, b[1], rest[8], hw2[16])]
     fn t1(o: u32, b: u32, rest: u32, hw2: u32) -> Decoded<Self> {
-        let _ = (o, b, rest, hw2);
+        let _ = (o, hw2);
+        if b == 0 && rest & 0xE0 == 0 {
+            return Err(Decode::Undefined);
+        }
         Ok(Self)
     }
 

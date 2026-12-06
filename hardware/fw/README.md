@@ -257,7 +257,12 @@ access, the hardware test, and the wiring of a NUCLEO-U575ZI-Q.
 - `fw` and `fw-target-test` run only on hardware, and `fw-host-cli` holds only the `nusb` adapter, the probe-rs
   `Session` adapter, and the command-line `main`: these three crates have no unit tests and count for no coverage. The
   gate builds and lints them, and the hardware test, run by hand during implementation, is their only check. This is the
-  one exception to the coverage guarantee of [testing](../../specs/architecture/testing.md#guarantees).
+  one exception to the coverage guarantee of [testing](../../specs/architecture/testing.md#guarantees), with the
+  ISA vectors' runner below.
+- `vectors-runner` runs only on the board, written into SRAM2 by `vectors-oracle`; it has no unit tests and counts
+  for no coverage, and `vectors-oracle`'s `main.rs` and `adapter.rs` (the command line and the probe-rs adapter on the
+  STLINK-V3E) neither. `vectors-protocol` and the rest of `vectors-oracle` are host-tested; `vectors-oracle selftest`
+  checks the runner and the adapter on the board before each record.
 - JTAG and SWO aren't built: the capture board wires no JTAG, and no capture needs SWO.
 - The hardware test runs SWD at 1 MHz and 10 MHz only; the test runs no faster clock.
 - The capture board's pin map in its EEPROM isn't read: the host assigns the pins itself.

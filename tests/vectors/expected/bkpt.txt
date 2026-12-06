@@ -1,41 +1,41 @@
-E|BKPT|unicorn qemu
-T1 000|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 001|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 002|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 003|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 004|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 005|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 006|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 007|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 008|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 009|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 00a|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 00b|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 00c|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 00d|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 00e|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 00f|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 010|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 011|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 012|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 013|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 014|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 015|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 016|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 017|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 018|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 019|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 01a|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 01b|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 01c|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 01d|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 01e|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 01f|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 it-run-1|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 it-skip-1|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 it-run-2|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 it-skip-2|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 it-run-3|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 it-skip-3|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 it-run-4|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
-T1 it-skip-4|0 0|!bkpt|BKPT T1: DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault with HFSR.DEBUGEVT|qemu=!other:ipsr=3 cfsr=0x0 hfsr=0x40000000 sfsr=0x0
+E|BKPT|stm32u575
+T1 000|0 0|!bkpt
+T1 001|0 0|!bkpt
+T1 002|0 0|!bkpt
+T1 003|0 0|!bkpt
+T1 004|0 0|!bkpt
+T1 005|0 0|!bkpt
+T1 006|0 0|!bkpt
+T1 007|0 0|!bkpt
+T1 008|0 0|!bkpt
+T1 009|0 0|!bkpt
+T1 00a|0 0|!bkpt
+T1 00b|0 0|!bkpt
+T1 00c|0 0|!bkpt
+T1 00d|0 0|!bkpt
+T1 00e|0 0|!bkpt
+T1 00f|0 0|!bkpt
+T1 010|0 0|!bkpt
+T1 011|0 0|!bkpt
+T1 012|0 0|!bkpt
+T1 013|0 0|!bkpt
+T1 014|0 0|!bkpt
+T1 015|0 0|!bkpt
+T1 016|0 0|!bkpt
+T1 017|0 0|!bkpt
+T1 018|0 0|!bkpt
+T1 019|0 0|!bkpt
+T1 01a|0 0|!bkpt
+T1 01b|0 0|!bkpt
+T1 01c|0 0|!bkpt
+T1 01d|0 0|!bkpt
+T1 01e|0 0|!bkpt
+T1 01f|0 0|!bkpt
+T1 it-run-1|0 0|!bkpt
+T1 it-skip-1|0 0|!bkpt
+T1 it-run-2|0 0|!bkpt
+T1 it-skip-2|0 0|!bkpt
+T1 it-run-3|0 0|!bkpt
+T1 it-skip-3|0 0|!bkpt
+T1 it-run-4|0 0|!bkpt
+T1 it-skip-4|0 0|!bkpt

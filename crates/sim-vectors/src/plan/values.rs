@@ -4,7 +4,7 @@
 //! The bytes a store can write (the markers', the lists', the edges', the addresses') have a low nibble other than 6;
 //! the memory under a store has no other low nibble, so every byte a store writes changes one.
 
-use crate::oracle::layout;
+use crate::format::layout;
 use crate::rules::Kind;
 
 /// A value of a list and the fault it shows.

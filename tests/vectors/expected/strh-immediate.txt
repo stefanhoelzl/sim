@@ -1,432 +1,432 @@
-E|STRH (immediate)|unicorn qemu
-T1 000|0 0|w=28001a58:0000||
-T1 001|1 0|w=28001ffd:fd1f||
-T1 002|0 1|w=28001ffe:ffff||
-T1 003|1 1|w=28001a99:5b1a||
-T1 004|1 0|w=28001a5b:ffff||
-T1 005|0 0|w=28001ffe:fc1f||
-T1 006|1 1|w=28001fff:0000||
-T1 007|0 1|w=28001ffc:dc1f||
-T1 008|1 1|w=28001a82:0080||
-T1 009|0 1|w=28001ffd:d31f||
-T1 00a|1 0|w=28001a66:0100||
-T1 00b|0 0|w=28001fff:f31f||
-T1 00c|0 1|w=28001a88:fdff||
-T1 00d|1 1|w=28001ffd:cd1f||
-T1 00e|0 0|w=28001a5a:0100||
-T1 00f|1 0|w=28001a5b:ffff||
-T1 010|0 1|w=28001a58:0000||
-T1 011|1 1|w=28001ffe:ffff||
-T1 012|0 0|w=28001a5a:ffff||
-T1 013|1 0|w=28001a58:0000||
-T1 014|1 1|w=28001a58:ff7f||
-T1 015|0 1|w=28001ffd:0080||
-T1 016|1 0|w=28001a5a:8000||
-T1 017|0 0|w=28001fff:0100||
-T1 018|1 0|w=28001a58:0300||
-T1 019|0 0|w=28001ffd:fdff||
-T1 01a|1 1|w=28001a5a:5ec9||
-T1 01b|0 1|w=28001fff:9d3a||
-T1 01c|0 0|w=28001a58:d4e8||
-T1 01d|1 0|w=28001ffd:0000||
-T1 01e|0 1|w=28001ffc:0100||
-T1 01f|1 1|w=28001fff:0000||
-T1 020|0 0|w=28001a96:ffff||
-T1 021|1 0|w=28001ffd:ffff||
-T1 022|0 1|w=28001a98:0000||
-T1 023|1 1|w=28001fff:ff7f||
-T1 024|1 0|w=28001a98:0080||
-T1 025|0 0|w=28001ffd:8000||
-T1 026|1 1|w=28001a96:0100||
-T1 027|0 1|w=28001fff:0300||
-T1 028|1 1|w=28001a98:fdff||
-T1 029|0 1|w=28001ffd:5ec9||
-T1 02a|1 0|w=28001a98:9d3a||
-T1 02b|0 0|w=28001fff:d4e8||
-T1 02c|0 1|w=28001a5d:0000||
-T1 02d|1 1|w=28001ffd:0100||
-T1 02e|0 0|w=28001a5a:ffff||
-T1 02f|1 0|w=28001ffd:0000||
-T1 030|0 1|w=28001a5a:ffff||
-T1 031|1 1|w=28001ffd:0000||
-T1 032|0 0|w=28001a5c:ff7f||
-T1 033|1 0|w=28001fff:0080||
-T1 034|1 1|w=28001a5a:8000||
-T1 035|0 1|w=28001ffd:0100||
-T1 036|1 0|w=28001a5c:0300||
-T1 037|0 0|w=28001fff:fdff||
-T1 038|1 0|w=28001a5a:5ec9||
-T1 039|0 0|w=28001ffd:9d3a||
-T1 03a|1 1|w=28001a5c:d4e8||
-T1 03b|0 1|w=28001a7a:0000||
-T1 03c|0 0|w=28001a79:0100||
-T1 03d|1 0|w=28001ffd:ffff||
-T1 03e|0 1|w=28001a7a:0000||
-T1 03f|1 1|w=28001fff:ffff||
-T1 040|0 0|w=28001a7b:ffff||
-T1 041|1 0|w=28001ffd:ff7f||
-T1 042|0 1|w=28001a7a:0080||
-T1 043|1 1|w=28001fff:8000||
-T1 044|1 0|w=28001a78:0100||
-T1 045|0 0|w=28001ffd:0300||
-T1 046|1 1|w=28001a7a:fdff||
-T1 047|0 1|w=28001fff:5ec9||
-T1 048|1 1|w=28001a78:9d3a||
-T1 049|0 1|w=28001ffd:d4e8||
-T1 04a|1 0|w=28001a84:0000||
-T1 04b|0 0|w=28001fff:0100||
-T1 04c|0 1|w=28001a82:ffff||
-T1 04d|1 1|w=28001ffd:0000||
-T1 04e|0 0|w=28001a84:ffff||
-T1 04f|1 0|w=28001fff:ffff||
-T1 050|0 1|w=28001a82:0000||
-T1 051|1 1|w=28001ffd:ff7f||
-T1 052|0 0|w=28001a84:8000||
-T1 053|1 0|w=28001fff:0100||
-T1 054|1 1|w=28001a82:0300||
-T1 055|0 1|w=28001ffd:fdff||
-T1 056|1 0|w=28001a84:5ec9||
-T1 057|0 0|w=28001fff:9d3a||
-T1 058|1 0|w=28001a82:d4e8||
-T1 059|0 0|w=28001ffd:0000||
-T1 05a|1 1|w=28001a64:0100||
-T1 05b|0 1|w=28001fff:ffff||
-T1 05c|0 0|w=28001a64:0000||
-T1 05d|1 0|w=28001ffd:ffff||
-T1 05e|0 1|w=28001a66:ffff||
-T1 05f|1 1|w=28001fff:0000||
-T1 060|0 0|w=28001a64:ff7f||
-T1 061|1 0|w=28001ffd:0080||
-T1 062|0 1|w=28001a66:8000||
-T1 063|1 1|w=28001fff:0300||
-T1 064|1 0|w=28001a64:fdff||
-T1 065|0 0|w=28001ffd:5ec9||
-T1 066|1 1|w=28001a66:9d3a||
-T1 067|0 1|w=28001fff:d4e8||
-T1 068|1 1|w=28001a8a:0000||
-T1 069|0 1|w=28001fff:0100||
-T1 06a|1 0|w=28001a8a:ffff||
-T1 06b|0 0|w=28001fff:0000||
-T1 06c|0 1|w=28001a88:ffff||
-T1 06d|1 1|w=28001ffd:ffff||
-T1 06e|0 0|w=28001a8a:0000||
-T1 06f|1 0|w=28001fff:ff7f||
-T1 070|0 1|w=28001a88:0080||
-T1 071|1 1|w=28001ffd:8000||
-T1 072|0 0|w=28001a8a:0100||
-T1 073|1 0|w=28001fff:0300||
-T1 074|1 1|w=28001a88:5ec9||
-T1 075|0 1|w=28001ffd:9d3a||
-T1 076|1 0|w=28001a8a:d4e8||
-T1 it-run-1|0 0|xpsr=e1000000 w=28001a5b:ffff||
-T1 it-skip-1|1 0|xpsr=1010000||
-T1 it-run-2|0 1|xpsr=61030800 w=28001a59:ffff||
-T1 it-skip-2|1 1|xpsr=f1022800||
-T1 it-run-3|1 0|xpsr=a9060400 w=28001a5b:0000||
-T1 it-skip-3|0 0|xpsr=39071c00||
-T1 it-run-4|1 1|xpsr=9d057400 w=28001a59:0080||
-T1 it-skip-4|0 1|xpsr=3d047c00||
-T2 000|0 0|w=28001a58:0000||
-T2 001|1 0|w=28001ffd:0100||
-T2 002|0 1|w=28001a5b:ffff||
-T2 003|1 1|w=28001fff:ff17||
-T2 004|1 0|w=28001fae:ffff||
-T2 005|0 0|w=28001ffe:ffff||
-T2 006|1 1|w=28002a5a:0000||
-T2 007|0 1|w=28001ffc:fb1f||
-T2 008|-platform
-T2 009|0 1|w=28003841:8000||
-T2 00a|1 0|w=28003984:0100||
-T2 00b|0 0|w=28001fff:0300||
-T2 00c|0 1|w=28001fad:fdff||
-T2 00d|1 1|w=28001a59:591a||
-T2 00e|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20007800:9d3a
-T2 00f|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000b530:d4e8
-T2 010|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000ab05:0000
-T2 011|1 1|w=28001ffe:a91a||
-T2 012|0 0|w=280020c1:0000||
-T2 013|1 0|w=28001ffc:ffff||
-T2 014|1 1|w=280029d8:581a||
-T2 015|0 1|w=28002259:ff7f||
-T2 016|1 0|w=28001ffd:0080||
-T2 017|0 0|w=280022d3:5b1a||
-T2 018|1 0|w=28001ffe:8000||
-T2 019|-platform
-T2 01a|1 1|w=28003d95:5ec9||
-T2 01b|0 1|w=28003ea6:fdff||
-T2 01c|-platform
-T2 01d|-platform
-T2 01e|0 1|w=28002a59:5a1a||
-T2 01f|1 1|w=28002258:0100||
-T2 020|0 0|w=280020be:581a||
-T2 021|1 0|w=28001ffd:ffff||
-T2 022|0 1|w=28001ffd:0000||
-T2 023|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2001e000:0000
-T2 024|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20003003:ffff
-T2 025|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2001e001:ff7f
-T2 026|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20007666:0100
-T2 027|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20007878:5ec9
-T2 028|1 1|w=28001a5a:ffff||
-T2 029|0 1|w=28001ffd:0000||
-T2 02a|1 0|w=28001fff:ff7f||
-T2 02b|0 0|w=2800225a:0080||
-T2 02c|0 1|w=28001a58:8000||
-T2 02d|1 1|w=28001ffe:0100||
-T2 02e|0 0|w=280022d2:0300||
-T2 02f|1 0|w=28001fff:fdff||
-T2 030|0 1|w=28001a58:5ec9||
-T2 031|1 1|w=28001ffd:9d3a||
-T2 032|0 0|w=28001a5b:d4e8||
-T2 033|1 0|w=28001fff:0000||
-T2 034|1 1|w=28001fb0:0100||
-T2 035|0 1|w=28001fff:ffff||
-T2 036|1 0|w=280022d2:0000||
-T2 037|0 0|w=280029db:0100||
-T2 038|1 0|w=28001a58:0300||
-T2 039|0 0|w=28001ffd:fdff||
-T2 03a|1 1|w=28001ffe:5ec9||
-T2 03b|0 1|w=28002a57:9d3a||
-T2 03c|0 0|w=28001ffc:d4e8||
-T2 03d|1 0|w=28003fea:0000||
-T2 03e|-platform
-T2 03f|-platform
-T2 040|0 0|w=28003984:0000||
-T2 041|1 0|w=28003840:ffff||
-T2 042|-platform
-T2 043|-platform
-T2 044|1 0|w=28003d95:ff7f||
-T2 045|0 0|w=28001ffd:0000||
-T2 046|1 1|w=28002a59:ffff||
-T2 047|0 1|w=28001fff:ffff||
-T2 048|1 1|w=28001fad:0000||
-T2 049|0 1|w=28001ffe:ff7f||
-T2 04a|1 0|w=28001a5c:0080||
-T2 04b|0 0|w=28001fff:8000||
-T2 04c|0 1|w=28001fad:0100||
-T2 04d|1 1|w=28001ffd:5ec9||
-T2 04e|0 0|w=280022d2:9d3a||
-T2 04f|1 0|w=28001fff:d4e8||
-T2 050|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20002004:0100
-T2 051|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000b5af:ffff
-T2 052|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20002005:0000
-T2 053|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20002804:ffff
-T2 054|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2001e555:0080
-T2 055|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2001e666:8000
-T2 056|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20007f80:0300
-T2 057|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000b530:fdff
-T2 058|1 0|w=28001a59:581a||
-T2 059|0 0|w=28001ffd:7d10||
-T2 05a|1 1|w=28001a58:0080||
-T2 05b|0 1|w=28001ffc:0000||
-T2 05c|-platform
-T2 05d|-platform
-T2 05e|-platform
-T2 05f|1 1|w=28003841:0100||
-T2 060|0 0|w=28001a5c:ffff||
-T2 061|1 0|w=28001ffd:0100||
-T2 062|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2001e001:fdff
-T2 063|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20007001:5ec9
-T2 064|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2001e001:9d3a
-T2 065|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20007800:0000
-T2 066|1 1|w=28002258:ffff||
-T2 067|0 1|w=28001fff:0000||
-T2 068|1 1|w=28002258:0100||
-T2 069|0 1|w=28001ffe:fdff||
-T2 06a|1 0|w=2800225b:5ec9||
-T2 06b|0 0|w=28001ffd:d4e8||
-T2 06c|0 1|w=28001fad:ffff||
-T2 06d|1 1|w=28003ed9:0000||
-T2 06e|0 0|w=28003d95:8000||
-T2 06f|1 0|w=28003d95:0300||
-T2 070|0 1|w=28003ed9:9d3a||
-T2 071|1 1|w=28001ffd:d4e8||
-T2 072|0 0|w=280020c0:0100||
-T2 073|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000266a:ffff
-T2 074|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2001e666:ffff
-T2 075|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000ac16:ffff
-T2 076|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20007666:0000
-T2 077|0 0|w=28001ffc:ff7f||
-T2 078|1 0|w=280020bf:0300||
-T2 079|0 0|w=28001fff:9d3a||
-T2 07a|1 1|w=280020c0:d4e8||
-T2 07b|0 1|w=28001ffe:0000||
-T2 07c|0 0|w=280022d0:ffff||
-T2 07d|1 0|w=28001ffe:0000||
-T2 07e|-platform
-T2 07f|-platform
-T2 080|-platform
-T2 081|-platform
-T2 082|0 1|w=280029da:0000||
-T2 083|1 1|w=28001fff:0100||
-T2 084|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20007f80:ffff
-T2 085|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000b530:ffff
-T2 086|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20002f84:0000
-T2 087|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20002f84:ff7f
-T2 088|1 1|w=280029d8:0080||
-T2 089|0 1|w=28001ffd:5ec9||
-T2 08a|1 0|w=28001a5a:8000||
-T2 08b|0 0|w=28001fff:0100||
-T2 08c|0 1|w=28001fad:ffff||
-T2 08d|1 1|w=28001ffd:0080||
-T2 08e|0 0|w=280022d2:9d3a||
-T2 it-run-1|0 0|xpsr=c1000000 w=28001ffc:0000||
-T2 it-skip-1|1 0|xpsr=91010000||
-T2 it-run-2|0 1|xpsr=31030800 w=28001ffe:ffff||
-T2 it-skip-2|1 1|xpsr=1023800||
-T2 it-run-3|1 0|xpsr=f9060c00 w=28001ffc:a71a||
-T2 it-skip-3|0 0|xpsr=c9071c00||
-T2 it-run-4|1 1|xpsr=ad057400 w=28001ffe:8000||
-T2 it-skip-4|0 1|xpsr=4d048000||
-T2 it-undefined-run-1|0 0|!undef_instr|STRH (immediate) T2: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=xpsr=c10c0000 w=2000a5b0:0300
-T2 it-undefined-skip-1|0 1|xpsr=910d0000||
-T3 000|0 0|!undef_instr||
-T3 001|1 0|r1=28001ffd w=28001ffd:0100||
-T3 002|0 1|r2=28001ffd w=28001ffe:ffff||
-T3 003|0 0|!undef_instr||
-T3 004|1 0|w=28001a04:ffff||
-T3 005|0 0|!undef_instr||
-T3 006|1 1|w=28001a5b:0000||
-T3 007|0 1|w=28001ffc:7420||
-T3 008|1 1|r13=280038b8 psp=280038b8 w=28003840:0080||
-T3 009|0 1|w=2800383f:8000||
-T3 00a|0 0|!undef_instr||
-T3 00b|0 0|r14=28001ffe w=28001ffe:0300||
-T3 00c|0 0|!undef_instr||
-T3 00d|0 0|!undef_instr||
-T3 00e|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000a54a:9d3a
-T3 00f|0 0|!undef_instr||
-T3 010|0 0|!undef_instr||
-T3 011|1 1|r4=28002053 w=28001ffe:0000||
-T3 012|0 0|r5=28001ffc w=28001ffc:ff7f||
-T3 013|1 0|r6=28001fff w=28001fff:fdff||
-T3 014|0 0|!undef_instr||
-T3 015|0 0|!undef_instr||
-T3 016|0 0|!undef_instr||
-T3 017|0 0|!undef_instr||
-T3 018|0 0|!undef_instr||
-T3 019|0 0|!undef_instr||
-T3 01a|0 0|!undef_instr||
-T3 01b|0 0|!undef_instr||
-T3 01c|0 0|!undef_instr||
-T3 01d|0 0|!undef_instr||
-T3 01e|0 0|!undef_instr||
-T3 01f|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2001df01:0080
-T3 020|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20002003:0000
-T3 021|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20006fab:ffff
-T3 022|0 0|!undef_instr||
-T3 023|1 1|w=28001ffd:ffff||
-T3 024|1 0|w=28001ffc:ffff||
-T3 025|0 0|r1=28001ffd w=28001ffd:0000||
-T3 026|0 0|!undef_instr||
-T3 027|0 1|w=28001fff:8000||
-T3 028|1 1|w=28001a58:0100||
-T3 029|0 0|!undef_instr||
-T3 02a|1 0|w=28001a5a:5ec9||
-T3 02b|0 0|w=28001fff:9d3a||
-T3 02c|0 1|r0=2800195b w=2800195b:d4e8||
-T3 02d|1 1|r8=280020fc w=28001ffd:0000||
-T3 02e|0 0|r11=28001ab0 w=28001ab0:0100||
-T3 02f|1 0|r12=28001ad1 w=28001ad1:ffff||
-T3 030|0 1|w=28001959:0000||
-T3 031|0 0|!undef_instr||
-T3 032|0 0|!undef_instr||
-T3 033|0 0|!undef_instr||
-T3 034|0 0|!undef_instr||
-T3 035|0 0|!undef_instr||
-T3 036|1 0|r9=28001959 w=28001a58:9d3a||
-T3 037|0 0|!undef_instr||
-T3 038|1 0|r13=280037c0 psp=280037c0 w=28003840:0000||
-T3 039|-unpredictable
-T3 03a|-unpredictable
-T3 03b|0 0|!undef_instr||
-T3 03c|-unpredictable
-T3 03d|1 0|r13=2800390c psp=2800390c w=28003984:ff7f||
-T3 03e|0 0|!undef_instr||
-T3 03f|0 0|!undef_instr||
-T3 040|0 0|!undef_instr||
-T3 041|0 0|!undef_instr||
-T3 042|0 0|!undef_instr||
-T3 043|1 1|w=28001fff:ffff||
-T3 044|0 0|!undef_instr||
-T3 045|0 0|r14=280020fd w=28001ffe:ffff||
-T3 046|1 1|r14=28001a5c w=28001a5b:ffff||
-T3 047|0 1|r14=280020fd w=28001ffe:0000||
-T3 048|1 1|r14=28001a5a w=28001a59:ff7f||
-T3 049|0 1|r14=2800207d w=28001ffd:0080||
-T3 04a|1 0|r14=28001aad w=28001a58:8000||
-T3 04b|0 0|r14=28002063 w=28001ffd:0100||
-T3 04c|0 1|r14=28001ad0 w=28001a58:5ec9||
-T3 04d|1 1|w=28001ffd:d4e8||
-T3 04e|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000a5af:0000
-T3 04f|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20006f80:ffff
-T3 050|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000a54a:0000
-T3 051|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000a55b:ff7f
-T3 052|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20001f9e:8000
-T3 053|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000a538:0100
-T3 054|0 0|!undef_instr||
-T3 055|0 0|!undef_instr||
-T3 056|0 0|!undef_instr||
-T3 057|0 0|!undef_instr||
-T3 058|0 0|!undef_instr||
-T3 059|0 0|!undef_instr||
-T3 05a|0 0|!undef_instr||
-T3 05b|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=20002004:0100
-T3 05c|0 0|!undef_instr||
-T3 05d|0 0|!undef_instr||
-T3 05e|0 0|!undef_instr|STRH (immediate) T3: DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"|unicorn=w=2000a530:ffff
-T3 05f|0 0|!undef_instr||
-T3 060|0 0|r2=280019d8 w=28001a58:ffff||
-T3 061|0 0|!undef_instr||
-T3 062|0 1|r4=28001ad9 w=28001a59:8000||
-T3 063|1 1|w=28001ffe:0100||
-T3 064|1 0|r6=280019da w=280019da:fdff||
-T3 065|0 0|r7=28001ffd w=28001ffd:9d3a||
-T3 066|0 0|!undef_instr||
-T3 067|0 1|r1=28001faa w=28001fff:0080||
-T3 068|0 0|!undef_instr||
-T3 069|0 1|r3=28002052 w=28001ffd:5ec9||
-T3 06a|1 0|w=28001a05:9d3a||
-T3 06b|0 0|r1=28001ffc w=28001ffc:d4e8||
-T3 06c|0 1|r6=28001ac1 w=28001ac1:0000||
-T3 06d|0 0|!undef_instr||
-T3 06e|0 0|r0=280019f4 w=28001a5a:0080||
-T3 06f|0 0|!undef_instr||
-T3 070|0 1|r2=28001abe w=28001a58:fdff||
-T3 071|1 1|w=28001ffd:5ec9||
-T3 072|0 0|r4=280019f4 w=280019f4:d4e8||
-T3 073|1 0|r5=28001fff w=28001fff:0000||
-T3 074|0 0|!undef_instr||
-T3 075|0 0|!undef_instr||
-T3 076|0 0|!undef_instr||
-T3 077|0 0|!undef_instr||
-T3 078|1 0|r9=280019e0 w=28001a58:8000||
-T3 079|0 0|!undef_instr||
-T3 07a|1 1|r6=28001ad8 w=28001a58:ffff||
-T3 07b|0 1|r7=28002054 w=28001fff:0000||
-T3 07c|0 0|r0=28001abe w=28001a58:0100||
-T3 07d|1 0|r1=28002075 w=28001ffd:0100||
-T3 07e|0 1|w=28001a5a:0000||
-T3 07f|1 1|w=28001fff:ffff||
-T3 080|0 0|w=28001a57:ffff||
-T3 081|1 0|w=28001ffd:ffff||
-T3 082|0 1|w=28001a05:0000||
-T3 083|1 1|w=28001fff:ff7f||
-T3 084|1 0|w=280019e0:0080||
-T3 085|0 0|w=28001ffd:8000||
-T3 086|1 1|r2=2800195b w=2800195b:8000||
-T3 087|0 1|r3=28001fff w=28001fff:0100||
-T3 088|1 1|r4=280019d8 w=280019d8:0300||
-T3 089|0 1|r5=28001ffd w=28001ffd:fdff||
-T3 08a|1 0|r6=280019f4 w=280019f4:5ec9||
-T3 08b|0 0|r7=28001fff w=28001fff:9d3a||
-T3 08c|0 1|w=28001a58:d4e8||
-T3 it-run-1|0 0|xpsr=91000000 w=28001a5b:0000||
-T3 it-skip-1|1 0|xpsr=41010000||
-T3 it-run-2|0 1|xpsr=c1031800 w=28001a59:0080||
-T3 it-skip-2|1 1|xpsr=31023800||
-T3 it-run-3|1 0|xpsr=9060c00 w=28001a5b:0100||
-T3 it-skip-3|0 0|xpsr=99072400||
-T3 it-run-4|1 1|xpsr=dd057800 w=28001a59:fdff||
-T3 it-skip-4|0 1|xpsr=bd048000||
-T3 it-undefined-run-1|0 0|!undef_instr||
-T3 it-undefined-skip-1|0 1|xpsr=410d0000||
+E|STRH (immediate)|stm32u575
+T1 000|0 0|w=20019a58:0000
+T1 001|1 0|w=20019ffd:fd9f
+T1 002|0 1|w=20019ffe:ffff
+T1 003|1 1|w=20019a99:5b9a
+T1 004|1 0|w=20019a5b:ffff
+T1 005|0 0|w=20019ffe:fc9f
+T1 006|1 1|w=20019fff:0000
+T1 007|0 1|w=20019ffc:dc9f
+T1 008|1 1|w=20019a82:0080
+T1 009|0 1|w=20019ffd:d39f
+T1 00a|1 0|w=20019a66:0100
+T1 00b|0 0|w=20019fff:f39f
+T1 00c|0 1|w=20019a88:fdff
+T1 00d|1 1|w=20019ffd:cd9f
+T1 00e|0 0|w=20019a5a:0100
+T1 00f|1 0|w=20019a5b:ffff
+T1 010|0 1|w=20019a58:0000
+T1 011|1 1|w=20019ffe:ffff
+T1 012|0 0|w=20019a5a:ffff
+T1 013|1 0|w=20019a58:0000
+T1 014|1 1|w=20019a58:ff7f
+T1 015|0 1|w=20019ffd:0080
+T1 016|1 0|w=20019a5a:8000
+T1 017|0 0|w=20019fff:0100
+T1 018|1 0|w=20019a58:0300
+T1 019|0 0|w=20019ffd:fdff
+T1 01a|1 1|w=20019a5a:5ec9
+T1 01b|0 1|w=20019fff:9d3a
+T1 01c|0 0|w=20019a58:d4e8
+T1 01d|1 0|w=20019ffd:0000
+T1 01e|0 1|w=20019ffc:0100
+T1 01f|1 1|w=20019fff:0000
+T1 020|0 0|w=20019a96:ffff
+T1 021|1 0|w=20019ffd:ffff
+T1 022|0 1|w=20019a98:0000
+T1 023|1 1|w=20019fff:ff7f
+T1 024|1 0|w=20019a98:0080
+T1 025|0 0|w=20019ffd:8000
+T1 026|1 1|w=20019a96:0100
+T1 027|0 1|w=20019fff:0300
+T1 028|1 1|w=20019a98:fdff
+T1 029|0 1|w=20019ffd:5ec9
+T1 02a|1 0|w=20019a98:9d3a
+T1 02b|0 0|w=20019fff:d4e8
+T1 02c|0 1|w=20019a5d:0000
+T1 02d|1 1|w=20019ffd:0100
+T1 02e|0 0|w=20019a5a:ffff
+T1 02f|1 0|w=20019ffd:0000
+T1 030|0 1|w=20019a5a:ffff
+T1 031|1 1|w=20019ffd:0000
+T1 032|0 0|w=20019a5c:ff7f
+T1 033|1 0|w=20019fff:0080
+T1 034|1 1|w=20019a5a:8000
+T1 035|0 1|w=20019ffd:0100
+T1 036|1 0|w=20019a5c:0300
+T1 037|0 0|w=20019fff:fdff
+T1 038|1 0|w=20019a5a:5ec9
+T1 039|0 0|w=20019ffd:9d3a
+T1 03a|1 1|w=20019a5c:d4e8
+T1 03b|0 1|w=20019a7a:0000
+T1 03c|0 0|w=20019a79:0100
+T1 03d|1 0|w=20019ffd:ffff
+T1 03e|0 1|w=20019a7a:0000
+T1 03f|1 1|w=20019fff:ffff
+T1 040|0 0|w=20019a7b:ffff
+T1 041|1 0|w=20019ffd:ff7f
+T1 042|0 1|w=20019a7a:0080
+T1 043|1 1|w=20019fff:8000
+T1 044|1 0|w=20019a78:0100
+T1 045|0 0|w=20019ffd:0300
+T1 046|1 1|w=20019a7a:fdff
+T1 047|0 1|w=20019fff:5ec9
+T1 048|1 1|w=20019a78:9d3a
+T1 049|0 1|w=20019ffd:d4e8
+T1 04a|1 0|w=20019a84:0000
+T1 04b|0 0|w=20019fff:0100
+T1 04c|0 1|w=20019a82:ffff
+T1 04d|1 1|w=20019ffd:0000
+T1 04e|0 0|w=20019a84:ffff
+T1 04f|1 0|w=20019fff:ffff
+T1 050|0 1|w=20019a82:0000
+T1 051|1 1|w=20019ffd:ff7f
+T1 052|0 0|w=20019a84:8000
+T1 053|1 0|w=20019fff:0100
+T1 054|1 1|w=20019a82:0300
+T1 055|0 1|w=20019ffd:fdff
+T1 056|1 0|w=20019a84:5ec9
+T1 057|0 0|w=20019fff:9d3a
+T1 058|1 0|w=20019a82:d4e8
+T1 059|0 0|w=20019ffd:0000
+T1 05a|1 1|w=20019a64:0100
+T1 05b|0 1|w=20019fff:ffff
+T1 05c|0 0|w=20019a64:0000
+T1 05d|1 0|w=20019ffd:ffff
+T1 05e|0 1|w=20019a66:ffff
+T1 05f|1 1|w=20019fff:0000
+T1 060|0 0|w=20019a64:ff7f
+T1 061|1 0|w=20019ffd:0080
+T1 062|0 1|w=20019a66:8000
+T1 063|1 1|w=20019fff:0300
+T1 064|1 0|w=20019a64:fdff
+T1 065|0 0|w=20019ffd:5ec9
+T1 066|1 1|w=20019a66:9d3a
+T1 067|0 1|w=20019fff:d4e8
+T1 068|1 1|w=20019a8a:0000
+T1 069|0 1|w=20019fff:0100
+T1 06a|1 0|w=20019a8a:ffff
+T1 06b|0 0|w=20019fff:0000
+T1 06c|0 1|w=20019a88:ffff
+T1 06d|1 1|w=20019ffd:ffff
+T1 06e|0 0|w=20019a8a:0000
+T1 06f|1 0|w=20019fff:ff7f
+T1 070|0 1|w=20019a88:0080
+T1 071|1 1|w=20019ffd:8000
+T1 072|0 0|w=20019a8a:0100
+T1 073|1 0|w=20019fff:0300
+T1 074|1 1|w=20019a88:5ec9
+T1 075|0 1|w=20019ffd:9d3a
+T1 076|1 0|w=20019a8a:d4e8
+T1 it-run-1|0 0|xpsr=e1000000 w=20019a5b:ffff
+T1 it-skip-1|1 0|xpsr=1010000
+T1 it-run-2|0 1|xpsr=61030800 w=20019a59:ffff
+T1 it-skip-2|1 1|xpsr=f1022800
+T1 it-run-3|1 0|xpsr=a9060400 w=20019a5b:0000
+T1 it-skip-3|0 0|xpsr=39071c00
+T1 it-run-4|1 1|xpsr=9d057400 w=20019a59:0080
+T1 it-skip-4|0 1|xpsr=3d047c00
+T2 000|0 0|w=20019a58:0000
+T2 001|1 0|w=20019ffd:0100
+T2 002|0 1|w=20019a5b:ffff
+T2 003|1 1|w=20019fff:ff97
+T2 004|1 0|w=20019fae:ffff
+T2 005|0 0|w=20019ffe:ffff
+T2 006|1 1|w=2001aa5a:0000
+T2 007|0 1|w=20019ffc:fb9f
+T2 008|1 1|w=2001c83f:0080
+T2 009|0 1|w=2001b841:8000
+T2 00a|1 0|w=2001b984:0100
+T2 00b|0 0|w=20019fff:0300
+T2 00c|0 1|w=20019fad:fdff
+T2 00d|1 1|w=20019a59:599a
+T2 00e|0 0|!undef_instr
+T2 00f|0 0|!undef_instr
+T2 010|0 0|!undef_instr
+T2 011|1 1|w=20019ffe:a99a
+T2 012|0 0|w=2001a0c1:0000
+T2 013|1 0|w=20019ffc:ffff
+T2 014|1 1|w=2001a9d8:589a
+T2 015|0 1|w=2001a259:ff7f
+T2 016|1 0|w=20019ffd:0080
+T2 017|0 0|w=2001a2d3:5b9a
+T2 018|1 0|w=20019ffe:8000
+T2 019|0 0|w=2001c184:0300
+T2 01a|1 1|w=2001bd95:5ec9
+T2 01b|0 1|w=2001bea6:fdff
+T2 01c|0 0|w=2001c1fc:d4e8
+T2 01d|1 0|w=2001c7c0:9d3a
+T2 01e|0 1|w=2001aa59:5a9a
+T2 01f|1 1|w=2001a258:0100
+T2 020|0 0|w=2001a0be:589a
+T2 021|1 0|w=20019ffd:ffff
+T2 022|0 1|w=20019ffd:0000
+T2 023|0 0|!undef_instr
+T2 024|0 0|!undef_instr
+T2 025|0 0|!undef_instr
+T2 026|0 0|!undef_instr
+T2 027|0 0|!undef_instr
+T2 028|1 1|w=20019a5a:ffff
+T2 029|0 1|w=20019ffd:0000
+T2 02a|1 0|w=20019fff:ff7f
+T2 02b|0 0|w=2001a25a:0080
+T2 02c|0 1|w=20019a58:8000
+T2 02d|1 1|w=20019ffe:0100
+T2 02e|0 0|w=2001a2d2:0300
+T2 02f|1 0|w=20019fff:fdff
+T2 030|0 1|w=20019a58:5ec9
+T2 031|1 1|w=20019ffd:9d3a
+T2 032|0 0|w=20019a5b:d4e8
+T2 033|1 0|w=20019fff:0000
+T2 034|1 1|w=20019fb0:0100
+T2 035|0 1|w=20019fff:ffff
+T2 036|1 0|w=2001a2d2:0000
+T2 037|0 0|w=2001a9db:0100
+T2 038|1 0|w=20019a58:0300
+T2 039|0 0|w=20019ffd:fdff
+T2 03a|1 1|w=20019ffe:5ec9
+T2 03b|0 1|w=2001aa57:9d3a
+T2 03c|0 0|w=20019ffc:d4e8
+T2 03d|1 0|w=2001bfea:0000
+T2 03e|0 1|w=2001c0b8:0100
+T2 03f|1 1|w=2001c7c0:ffff
+T2 040|0 0|w=2001b984:0000
+T2 041|1 0|w=2001b840:ffff
+T2 042|0 1|w=2001c040:ffff
+T2 043|1 1|w=2001c184:0000
+T2 044|1 0|w=2001bd95:ff7f
+T2 045|0 0|w=20019ffd:0000
+T2 046|1 1|w=2001aa59:ffff
+T2 047|0 1|w=20019fff:ffff
+T2 048|1 1|w=20019fad:0000
+T2 049|0 1|w=20019ffe:ff7f
+T2 04a|1 0|w=20019a5c:0080
+T2 04b|0 0|w=20019fff:8000
+T2 04c|0 1|w=20019fad:0100
+T2 04d|1 1|w=20019ffd:5ec9
+T2 04e|0 0|w=2001a2d2:9d3a
+T2 04f|1 0|w=20019fff:d4e8
+T2 050|0 0|!undef_instr
+T2 051|0 0|!undef_instr
+T2 052|0 0|!undef_instr
+T2 053|0 0|!undef_instr
+T2 054|0 0|!undef_instr
+T2 055|0 0|!undef_instr
+T2 056|0 0|!undef_instr
+T2 057|0 0|!undef_instr
+T2 058|1 0|w=20019a59:589a
+T2 059|0 0|w=20019ffd:7d90
+T2 05a|1 1|w=20019a58:0080
+T2 05b|0 1|w=20019ffc:0000
+T2 05c|0 0|w=2001c83f:8000
+T2 05d|1 0|w=2001c83f:0100
+T2 05e|0 1|w=2001c983:0300
+T2 05f|1 1|w=2001b841:0100
+T2 060|0 0|w=20019a5c:ffff
+T2 061|1 0|w=20019ffd:0100
+T2 062|0 0|!undef_instr
+T2 063|0 0|!undef_instr
+T2 064|0 0|!undef_instr
+T2 065|0 0|!undef_instr
+T2 066|1 1|w=2001a258:ffff
+T2 067|0 1|w=20019fff:0000
+T2 068|1 1|w=2001a258:0100
+T2 069|0 1|w=20019ffe:fdff
+T2 06a|1 0|w=2001a25b:5ec9
+T2 06b|0 0|w=20019ffd:d4e8
+T2 06c|0 1|w=20019fad:ffff
+T2 06d|1 1|w=2001bed9:0000
+T2 06e|0 0|w=2001bd95:8000
+T2 06f|1 0|w=2001bd95:0300
+T2 070|0 1|w=2001bed9:9d3a
+T2 071|1 1|w=20019ffd:d4e8
+T2 072|0 0|w=2001a0c0:0100
+T2 073|0 0|!undef_instr
+T2 074|0 0|!undef_instr
+T2 075|0 0|!undef_instr
+T2 076|0 0|!undef_instr
+T2 077|0 0|w=20019ffc:ff7f
+T2 078|1 0|w=2001a0bf:0300
+T2 079|0 0|w=20019fff:9d3a
+T2 07a|1 1|w=2001a0c0:d4e8
+T2 07b|0 1|w=20019ffe:0000
+T2 07c|0 0|w=2001a2d0:ffff
+T2 07d|1 0|w=20019ffe:0000
+T2 07e|0 1|w=2001c0b8:ff7f
+T2 07f|1 1|w=2001c1fc:0080
+T2 080|0 0|w=2001c0b8:8000
+T2 081|1 0|w=2001c0b8:fdff
+T2 082|0 1|w=2001a9da:0000
+T2 083|1 1|w=20019fff:0100
+T2 084|0 0|!undef_instr
+T2 085|0 0|!undef_instr
+T2 086|0 0|!undef_instr
+T2 087|0 0|!undef_instr
+T2 088|1 1|w=2001a9d8:0080
+T2 089|0 1|w=20019ffd:5ec9
+T2 08a|1 0|w=20019a5a:8000
+T2 08b|0 0|w=20019fff:0100
+T2 08c|0 1|w=20019fad:ffff
+T2 08d|1 1|w=20019ffd:0080
+T2 08e|0 0|w=2001a2d2:9d3a
+T2 it-run-1|0 0|xpsr=c1000000 w=20019ffc:0000
+T2 it-skip-1|1 0|xpsr=91010000
+T2 it-run-2|0 1|xpsr=31030800 w=20019ffe:ffff
+T2 it-skip-2|1 1|xpsr=1023800
+T2 it-run-3|1 0|xpsr=f9060c00 w=20019ffc:a79a
+T2 it-skip-3|0 0|xpsr=c9071c00
+T2 it-run-4|1 1|xpsr=ad057400 w=20019ffe:8000
+T2 it-skip-4|0 1|xpsr=4d048000
+T2 it-undefined-run-1|0 0|!undef_instr
+T2 it-undefined-skip-1|0 1|xpsr=910d0000
+T3 000|0 0|!undef_instr
+T3 001|1 0|r1=20019ffd w=20019ffd:0100
+T3 002|0 1|r2=20019ffd w=20019ffe:ffff
+T3 003|0 0|!undef_instr
+T3 004|1 0|w=20019a04:ffff
+T3 005|0 0|!undef_instr
+T3 006|1 1|w=20019a5b:0000
+T3 007|0 1|w=20019ffc:74a0
+T3 008|1 1|r13=2001b8b8 psp=2001b8b8 w=2001b840:0080
+T3 009|0 1|w=2001b83f:8000
+T3 00a|0 0|!undef_instr
+T3 00b|0 0|r14=20019ffe w=20019ffe:0300
+T3 00c|0 0|!undef_instr
+T3 00d|0 0|!undef_instr
+T3 00e|0 0|!undef_instr
+T3 00f|0 0|!undef_instr
+T3 010|0 0|!undef_instr
+T3 011|1 1|r4=2001a053 w=20019ffe:0000
+T3 012|0 0|r5=20019ffc w=20019ffc:ff7f
+T3 013|1 0|r6=20019fff w=20019fff:fdff
+T3 014|0 0|!undef_instr
+T3 015|0 0|!undef_instr
+T3 016|0 0|!undef_instr
+T3 017|0 0|!undef_instr
+T3 018|0 0|!undef_instr
+T3 019|0 0|!undef_instr
+T3 01a|0 0|!undef_instr
+T3 01b|0 0|!undef_instr
+T3 01c|0 0|!undef_instr
+T3 01d|0 0|!undef_instr
+T3 01e|0 0|!undef_instr
+T3 01f|0 0|!undef_instr
+T3 020|0 0|!undef_instr
+T3 021|0 0|!undef_instr
+T3 022|0 0|!undef_instr
+T3 023|1 1|w=20019ffd:ffff
+T3 024|1 0|w=20019ffc:ffff
+T3 025|0 0|r1=20019ffd w=20019ffd:0000
+T3 026|0 0|!undef_instr
+T3 027|0 1|w=20019fff:8000
+T3 028|1 1|w=20019a58:0100
+T3 029|0 0|!undef_instr
+T3 02a|1 0|w=20019a5a:5ec9
+T3 02b|0 0|w=20019fff:9d3a
+T3 02c|0 1|r0=2001995b w=2001995b:d4e8
+T3 02d|1 1|r8=2001a0fc w=20019ffd:0000
+T3 02e|0 0|r11=20019ab0 w=20019ab0:0100
+T3 02f|1 0|r12=20019ad1 w=20019ad1:ffff
+T3 030|0 1|w=20019959:0000
+T3 031|0 0|!undef_instr
+T3 032|0 0|!undef_instr
+T3 033|0 0|!undef_instr
+T3 034|0 0|!undef_instr
+T3 035|0 0|!undef_instr
+T3 036|1 0|r9=20019959 w=20019a58:9d3a
+T3 037|0 0|!undef_instr
+T3 038|1 0|r13=2001b7c0 psp=2001b7c0 w=2001b840:0000
+T3 039|0 0|r13=2001b83c msp=2001b83c w=2001b840:0100
+T3 03a|1 1|r13=2001b980 psp=2001b980 w=2001b984:ffff
+T3 03b|0 0|!undef_instr
+T3 03c|0 0|r13=2001b7e8 msp=2001b7e8 w=2001b840:0000
+T3 03d|1 0|r13=2001b90c psp=2001b90c w=2001b984:ff7f
+T3 03e|0 0|!undef_instr
+T3 03f|0 0|!undef_instr
+T3 040|0 0|!undef_instr
+T3 041|0 0|!undef_instr
+T3 042|0 0|!undef_instr
+T3 043|1 1|w=20019fff:ffff
+T3 044|0 0|!undef_instr
+T3 045|0 0|r14=2001a0fd w=20019ffe:ffff
+T3 046|1 1|r14=20019a5c w=20019a5b:ffff
+T3 047|0 1|r14=2001a0fd w=20019ffe:0000
+T3 048|1 1|r14=20019a5a w=20019a59:ff7f
+T3 049|0 1|r14=2001a07d w=20019ffd:0080
+T3 04a|1 0|r14=20019aad w=20019a58:8000
+T3 04b|0 0|r14=2001a063 w=20019ffd:0100
+T3 04c|0 1|r14=20019ad0 w=20019a58:5ec9
+T3 04d|1 1|w=20019ffd:d4e8
+T3 04e|0 0|!undef_instr
+T3 04f|0 0|!undef_instr
+T3 050|0 0|!undef_instr
+T3 051|0 0|!undef_instr
+T3 052|0 0|!undef_instr
+T3 053|0 0|!undef_instr
+T3 054|0 0|!undef_instr
+T3 055|0 0|!undef_instr
+T3 056|0 0|!undef_instr
+T3 057|0 0|!undef_instr
+T3 058|0 0|!undef_instr
+T3 059|0 0|!undef_instr
+T3 05a|0 0|!undef_instr
+T3 05b|0 0|!undef_instr
+T3 05c|0 0|!undef_instr
+T3 05d|0 0|!undef_instr
+T3 05e|0 0|!undef_instr
+T3 05f|0 0|!undef_instr
+T3 060|0 0|r2=200199d8 w=20019a58:ffff
+T3 061|0 0|!undef_instr
+T3 062|0 1|r4=20019ad9 w=20019a59:8000
+T3 063|1 1|w=20019ffe:0100
+T3 064|1 0|r6=200199da w=200199da:fdff
+T3 065|0 0|r7=20019ffd w=20019ffd:9d3a
+T3 066|0 0|!undef_instr
+T3 067|0 1|r1=20019faa w=20019fff:0080
+T3 068|0 0|!undef_instr
+T3 069|0 1|r3=2001a052 w=20019ffd:5ec9
+T3 06a|1 0|w=20019a05:9d3a
+T3 06b|0 0|r1=20019ffc w=20019ffc:d4e8
+T3 06c|0 1|r6=20019ac1 w=20019ac1:0000
+T3 06d|0 0|!undef_instr
+T3 06e|0 0|r0=200199f4 w=20019a5a:0080
+T3 06f|0 0|!undef_instr
+T3 070|0 1|r2=20019abe w=20019a58:fdff
+T3 071|1 1|w=20019ffd:5ec9
+T3 072|0 0|r4=200199f4 w=200199f4:d4e8
+T3 073|1 0|r5=20019fff w=20019fff:0000
+T3 074|0 0|!undef_instr
+T3 075|0 0|!undef_instr
+T3 076|0 0|!undef_instr
+T3 077|0 0|!undef_instr
+T3 078|1 0|r9=200199e0 w=20019a58:8000
+T3 079|0 0|!undef_instr
+T3 07a|1 1|r6=20019ad8 w=20019a58:ffff
+T3 07b|0 1|r7=2001a054 w=20019fff:0000
+T3 07c|0 0|r0=20019abe w=20019a58:0100
+T3 07d|1 0|r1=2001a075 w=20019ffd:0100
+T3 07e|0 1|w=20019a5a:0000
+T3 07f|1 1|w=20019fff:ffff
+T3 080|0 0|w=20019a57:ffff
+T3 081|1 0|w=20019ffd:ffff
+T3 082|0 1|w=20019a05:0000
+T3 083|1 1|w=20019fff:ff7f
+T3 084|1 0|w=200199e0:0080
+T3 085|0 0|w=20019ffd:8000
+T3 086|1 1|r2=2001995b w=2001995b:8000
+T3 087|0 1|r3=20019fff w=20019fff:0100
+T3 088|1 1|r4=200199d8 w=200199d8:0300
+T3 089|0 1|r5=20019ffd w=20019ffd:fdff
+T3 08a|1 0|r6=200199f4 w=200199f4:5ec9
+T3 08b|0 0|r7=20019fff w=20019fff:9d3a
+T3 08c|0 1|w=20019a58:d4e8
+T3 it-run-1|0 0|xpsr=91000000 w=20019a5b:0000
+T3 it-skip-1|1 0|xpsr=41010000
+T3 it-run-2|0 1|xpsr=c1031800 w=20019a59:0080
+T3 it-skip-2|1 1|xpsr=31023800
+T3 it-run-3|1 0|xpsr=9060c00 w=20019a5b:0100
+T3 it-skip-3|0 0|xpsr=99072400
+T3 it-run-4|1 1|xpsr=dd057800 w=20019a59:fdff
+T3 it-skip-4|0 1|xpsr=bd048000
+T3 it-undefined-run-1|0 0|!undef_instr
+T3 it-undefined-skip-1|0 1|xpsr=410d0000

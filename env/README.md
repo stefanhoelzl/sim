@@ -52,7 +52,6 @@ Pinned in the image:
 - Arm GNU toolchain;
 - Zephyr SDK, west, and twister;
 - CMSIS-Toolbox;
-- QEMU;
 - Unicorn, the source of the crate `unicorn-engine` pinned in `env/versions.toml`;
 - Playwright and Chromium;
 - valgrind, for callgrind in container runs;
@@ -81,8 +80,6 @@ hash. Adjustments for boards and runners live as overlays in the repository, and
   worktree's `target/` at `/target` and sets `CARGO_TARGET_DIR=/target` for every container build, so paths compiled
   into those binaries are the same in every worktree. Inside the container, `<worktree>/target` is the same directory,
   so paths shown to the host keep the worktree form.
-- The vector generator's crate `sim-vectors-unicorn` links the C library that `./x tools` builds, found through
-  `PKG_CONFIG_PATH`, which `./x cargo` sets.
 
 ## Persistence and cleanup
 Only data persists: container images and `~/.cache/sim-dev`, which holds the native tools, the cache volume (sccache,

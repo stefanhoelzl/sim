@@ -25,6 +25,8 @@ sim-model-cortex-m.workspace = true
 # The ISA vector runner reads tests/vectors/thumb/*.json.
 serde.workspace = true
 serde_json.workspace = true
+# The ISA vector runner reads tests/vectors' inputs and expected files with the format crate, and its windows.
+sim-vectors-format.workspace = true
 # The compile test of `x86!`, tests/compile.
 trybuild.workspace = true
 

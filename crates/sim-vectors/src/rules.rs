@@ -5,8 +5,8 @@
 //! implement, the roles of its registers, which the plan's case gives them, the chosen values of its first operand, and
 //! the outcome DDI0553 gives every case of the encoding or those of a condition (BKPT's, a store with the pc as its
 //! base, an unaligned access). They don't come from the translator's `effects()` and `case()`: a test compares the two.
-//! One case depends on the data, which `expect` finds in Unicorn's access trace instead: a load of the pc from an
-//! address that isn't a multiple of 4.
+//! One case depends on the data, which the board's outcome gives instead: a load of the pc from an address that
+//! isn't a multiple of 4.
 //!
 //! A pattern lists the encoding's bits, first halfword first; spaces are ignored. `0` and `1` are fixed bits, the
 //! should-be bits `(0)` and `(1)` included at their value; a letter is a field's bit, and the bits of one letter
@@ -29,7 +29,7 @@ mod table;
 pub(crate) use choose::{Choice, Chooser, Class, Group};
 pub(crate) use table::RULES;
 
-use crate::format::{Exception, Final, Outcome, State};
+use crate::format::{Exception, State};
 use crate::plan::values::{GENERAL, Listed};
 
 /// The field values of one instruction word of a pattern.
@@ -262,7 +262,7 @@ pub(crate) struct Roles {
     pub(crate) index: Option<char>,
     /// A branch target: into the code window, with each value of its low two bits.
     pub(crate) target: Option<char>,
-    /// A value written to SP: a multiple of 4 (Unicorn keeps SP\[1:0\], which the M33 and QEMU 11 ignore).
+    /// A value written to SP: a multiple of 4 (the M33 ignores SP\[1:0\]).
     pub(crate) aligned: Option<char>,
     /// The monitor.
     pub(crate) monitor: Monitor,
@@ -373,74 +373,21 @@ pub(crate) enum Reads {
     Apsr,
 }
 
-/// What a ruling sets.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Sets {
-    /// The exception, as raised, before escalation.
-    Raises(&'static Exception),
-    /// The instruction completes with Q as this says.
-    Q(fn(Fields, &State) -> bool),
-    /// The instruction completes: the pc moves on, ITSTATE advances, and nothing else changes.
-    Completes,
-}
-
-/// The outcome DDI0553 gives the cases of an encoding that `when` names: where the oracles disagree on one and one of
-/// them gives it, `expect` makes it the expected outcome, with the others' outcomes, and a disagreement. A case the
-/// oracles agree on another outcome is `-unexpected` and listed, as an undefined word whose agreed outcome isn't its
-/// own (`cases::undefined_outcome`), which has no rule.
+/// The exception DDI0553 raises for the cases of an encoding that `when` names: the plan reads it to tell an UNDEFINED
+/// word, and an access that must be aligned.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ruling {
-    /// The outcome.
-    pub(crate) sets: Sets,
-    /// Why, with DDI0553's section.
-    pub(crate) reason: &'static str,
+    /// The exception, as raised, before escalation.
+    pub(crate) raises: &'static Exception,
     /// The cases: a word the rules let stand, and its state. An instruction its condition skips raises nothing
     /// [DDI0553 rB.z §C1.3.3 p.463 RPCJZ], so it's none of them, but BKPT, which no condition skips [§C2.4.25 p.579].
     pub(crate) when: fn(Fields, &State) -> bool,
 }
 
 impl Ruling {
-    /// The exception it sets, if it sets one.
-    pub(crate) const fn exception(&self) -> Option<&'static Exception> {
-        match self.sets {
-            Sets::Raises(exception) => Some(exception),
-            Sets::Q(_) | Sets::Completes => None,
-        }
-    }
-
-    /// Whether `outcome` is the one it sets the case of `f` from `state`.
-    pub(crate) fn gives(&self, f: Fields, state: &State, outcome: &Outcome) -> bool {
-        match (self.sets, outcome) {
-            (Sets::Raises(exception), Outcome::Exception(raised)) => raised == exception,
-            (Sets::Q(q), Outcome::Final(end)) => q(f, state) == (end.xpsr >> 27 & 1 == 1),
-            (Sets::Completes, Outcome::Final(end)) => **end == moved_on(state),
-            _ => false,
-        }
-    }
-}
-
-/// The end of an instruction of 32 bits that from `state` only moves the pc on, and ITSTATE in a block [DDI0553 rB.z
-/// §E2.1.268 p.2034, `ITAdvance()`].
-fn moved_on(state: &State) -> Final {
-    let mut regs = state.regs;
-    // The instructions a ruling completes, PLD and PLDW, are 32 bits.
-    regs[15] += 4;
-    let it = state.xpsr >> 25 & 3 | (state.xpsr >> 10 & 0x3F) << 2;
-    let next = if it.trailing_zeros() >= 3 {
-        0
-    } else {
-        it & 0xE0 | it << 1 & 0x1F
-    };
-    Final {
-        regs,
-        xpsr: state.xpsr & !0x0600_FC00 | (next & 3) << 25 | (next >> 2) << 10,
-        msp: state.msp,
-        psp: state.psp,
-        primask: state.primask,
-        faultmask: state.faultmask,
-        basepri: state.basepri,
-        control: state.control,
-        writes: Vec::new(),
+    /// The exception it raises.
+    pub(crate) const fn exception(&self) -> &'static Exception {
+        self.raises
     }
 }
 
@@ -615,9 +562,7 @@ impl Rule {
 
     /// Whether a ruling of it sets `exception`.
     pub(crate) fn rules(&self, exception: &Exception) -> bool {
-        self.rulings
-            .iter()
-            .any(|r| r.exception() == Some(exception))
+        self.rulings.iter().any(|r| r.exception() == exception)
     }
 
     /// The register fields whose values it reads, in their order: n, m, a, s, and those of [`Rule::reads`], of 3 or 4

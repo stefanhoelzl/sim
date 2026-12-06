@@ -122,8 +122,8 @@ impl Plan<'_> {
         let named = self.fields.iter().any(|field| field.0 == 'n');
         let base = named && !matches!(f.get('n'), 13 | 15);
         let ruling = self.rule.ruling(case.insn.word(), &case.state);
-        let undefined = ruling.is_some_and(|r| r.exception() == Some(&Exception::UndefInstr))
-            || self.unindexed(f);
+        let undefined =
+            ruling.is_some_and(|r| r.exception() == &Exception::UndefInstr) || self.unindexed(f);
         match word {
             Word::Undefined => undefined,
             // An access that isn't UNDEFINED is the one that must be aligned.

@@ -45,8 +45,8 @@ version = "11.1.2"
 url = "https://download.qemu.org/qemu-11.1.2.tar.xz"
 sha256 = "731b5681e4bb18be313231579b8efd0296c5b015fa36dc533874b639ba838016"
 
-# Unicorn's C library for the instruction oracle (./x tools builds it): the source of the crate unicorn-engine, which holds it;
-# 2.1.3, the version sim-vectors-unicorn pins, and its sha256 is the checksum of that crate in Cargo.lock.
+# Unicorn's C library for ./x bench-reference's Unicorn runner (./x tools builds it): the source of the crate unicorn-engine,
+# which holds it; 2.1.3, with the sha256 of that crate on crates.io.
 [[download]]
 name = "unicorn-engine"
 version = "2.1.3"

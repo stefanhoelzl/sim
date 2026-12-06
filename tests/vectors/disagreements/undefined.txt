@@ -1,7 +1,0 @@
-D|undefined
-T32 14|qemu=!undef_instr|unicorn=r14=2000a5b3 pc=1f60d2c4 xpsr=600e0000
-T32 17|qemu=!undef_instr|unicorn=r14=20007001 pc=1fb21b60 xpsr=500c0000
-T32 2d|qemu=!undef_instr|unicorn=r14=20007001 pc=209c440c xpsr=880b0000
-T32 30|qemu=!undef_instr|unicorn=r14=20007001 pc=204ac278 xpsr=a8080000
-T32 51|qemu=!undef_instr|unicorn=r14=20002005 pc=201534c8 xpsr=78090000
-T32 55|qemu=!undef_instr|unicorn=r14=2001e003 pc=20c672b0 xpsr=b00f0000

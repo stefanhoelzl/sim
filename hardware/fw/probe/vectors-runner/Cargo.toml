@@ -1,0 +1,20 @@
+[package]
+name = "vectors-runner"
+description = "The ISA vectors' runner (specs/planned/hw-oracle/oracle.md): linked into the STM32U575's SRAM2 at 0x2003_0000, written into RAM and started by the debugger, never flashed. It fills the windows, runs each case, collects and compares it, and appends its outcome. Target-only; outside coverage."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "vectors-runner"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+sim-vectors-format.workspace = true
+vectors-protocol.workspace = true
+
+[lints]
+workspace = true

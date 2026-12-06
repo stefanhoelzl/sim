@@ -1,4 +1,0 @@
-D|LDA
-T1 unaligned1|qemu=!unaligned|unicorn=r1=ff7fffff
-T1 unaligned2|qemu=!unaligned|unicorn=r8=8000
-T1 unaligned3|qemu=!unaligned|unicorn=r1=ffffffff

@@ -13,14 +13,14 @@
 //! After a completed run the memory must be the one before it with the outcome's writes: a store the outcome doesn't
 //! name diverges.
 //!
-//! The memory is the oracles' windows (crates/sim-vectors/src/oracle.rs `layout`): the code window `0x2000_0000 +
-//! 128K`, read-only, since code runs only from read-only regions, the data window `0x2800_0000 + 12K` and the stack
-//! window `0x2800_3000 + 4K`, read-write, the rest unmapped. A JSON file of format 2 keeps the AN505 map its generator
+//! The memory is the vector windows (crates/sim-vectors-format/src/lib.rs `regions`): the code window `0x2000_0000 +
+//! 64K`, read-only, since code runs only from read-only regions, the data window `0x2001_8000 + 12K` and the stack
+//! window `0x2001_B000 + 8K`, read-write, the rest unmapped. A JSON file of format 2 keeps the AN505 map its generator
 //! had: RAM `0x1000_0000..0x1040_0000`, read-write but the code window `0x1010_0000 + 128K`, read-only. Thread mode; a
 //! case of the inputs sets CONTROL, PRIMASK, FAULTMASK (those its expected line holds with), BASEPRI, and both stack
 //! pointers and compares them after the instruction, a JSON file of format 2 runs privileged on the main stack with
-//! them 0. QEMU runs the cases in Non-secure state and Unicorn in Secure state; with no Security Extension the PE is
-//! Non-secure, which the generator's rules keep apart (an `_NS` register is UNPREDICTABLE to MRS and MSR).
+//! them 0. The board runs with TZEN 0, so the PE is Non-secure, and the generator's rules leave out an `_NS` register,
+//! UNPREDICTABLE to MRS and MSR. A WFI that sleeps on the board is `!sleep`, which a sleeping PE matches.
 
 #![expect(
     clippy::unwrap_used,
@@ -46,13 +46,9 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionStat
 
 mod old;
 
-/// The windows of the inputs: code, data, and stack.
-const CODE: u32 = 0x2000_0000;
-const CODE_SIZE: u32 = 0x2_0000;
-const DATA: u32 = 0x2800_0000;
-const DATA_SIZE: u32 = 0x3000;
-const STACK: u32 = 0x2800_3000;
-const STACK_SIZE: u32 = 0x1000;
+/// The windows of the inputs: code, data, and stack (`sim_vectors_format::layout`).
+use sim_vectors_format::layout::{CODE, CODE_SIZE, DATA, DATA_SIZE, STACK, STACK_SIZE};
+use sim_vectors_format::{self as format, Pattern, regions};
 /// The AN505 map of format 2: its RAM and, inside it, its code window.
 const AN505_RAM: u32 = 0x1000_0000;
 const AN505_RAM_END: u32 = 0x1040_0000;
@@ -334,6 +330,7 @@ run_files! {
         uxtb16 => "uxtb16" [t1],
         uxth => "uxth" [t1, t2],
         wfe => "wfe" [t1, t2],
+        wfi => "wfi" [t1, t2],
         r#yield => "yield" [t1, t2],
     }
     json {
@@ -411,132 +408,24 @@ struct Final {
     writes: Vec<Block>,
 }
 
-/// What the words of an input's memory hold (tests/vectors/README.md).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Fill {
-    /// `w<word>`: every word that word.
-    Word(u32),
-    /// `f<k>`: the function `k`.
-    Function(u32),
-    /// `t<bits>`: the branch-target words.
-    Targets(u32),
-    /// `s`: the store bytes.
-    Store,
-}
-
-/// An input's memory: its fill, and whether the `/sp` suffix clears the low two bits of every byte.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Pattern {
-    fill: Fill,
-    sp: bool,
-}
-
-impl Pattern {
-    /// The pattern of its token.
-    fn parse(token: &str) -> Result<Self, String> {
-        let (fill, sp) = token
-            .strip_suffix("/sp")
-            .map_or((token, false), |t| (t, true));
-        let (kind, value) = fill.split_at_checked(1).unwrap_or_default();
-        let fill = match (kind, numbers::<1>(value)) {
-            ("w", Ok([word])) => Fill::Word(word),
-            ("f", Ok([k @ 0..=3])) => Fill::Function(k),
-            ("t", Ok([bits @ 0..=3])) => Fill::Targets(bits),
-            ("s", _) if value.is_empty() => Fill::Store,
-            _ => return Err(format!("{token:?}: no memory pattern")),
-        };
-        Ok(Self { fill, sp })
-    }
-
-    /// The byte at `addr`, as tests/vectors/README.md writes it out.
-    fn byte(self, addr: u32) -> u8 {
-        let lane = |word: u32| word.to_le_bytes()[(addr % 4) as usize];
-        let byte = match self.fill {
-            Fill::Word(word) => lane(word),
-            Fill::Function(k) => {
-                let sign = [addr, addr.wrapping_add(1), addr >> 1, addr >> 2][k as usize] & 1;
-                let low = 2 + (u64::from(addr) * 37 % 125);
-                u8::try_from(low).unwrap() | u8::try_from(sign).unwrap() << 7
-            }
-            Fill::Targets(bits) => lane(CODE + 0x4000 + ((addr >> 2 & 0xFF) << 6) + bits),
-            Fill::Store => u8::try_from((addr % 16 * 5 + 3) % 16).unwrap() << 4 | 6,
-        };
-        if self.sp { byte & !3 } else { byte }
-    }
-}
-
-/// The regions of a case whose pc is `pc`, start and end: from the pc rounded down to 4 minus 0x1010, 0x2030 bytes
-/// within the code window; the whole data window; the whole stack window.
-fn regions(pc: u32) -> [(u32, u32); 3] {
-    let low = (pc & !3).saturating_sub(0x1010);
-    let start = low.clamp(CODE, CODE + CODE_SIZE);
-    [
-        (start, (low + 0x2030).clamp(start, CODE + CODE_SIZE)),
-        (DATA, DATA + DATA_SIZE),
-        (STACK, STACK + STACK_SIZE),
-    ]
-}
-
-/// Whether `text` is lower-case hex digits only: no sign, no upper case.
-fn lower_hex(text: &str) -> bool {
-    text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// The `N` hex numbers of a field, in lower case.
-fn numbers<const N: usize>(text: &str) -> Result<[u32; N], String> {
-    let values: Result<Vec<u32>, String> = text
-        .split(' ')
-        .map(|n| {
-            if !lower_hex(n) {
-                return Err(format!("{n:?}: not lower-case hex"));
-            }
-            u32::from_str_radix(n, 16).map_err(|e| format!("{n:?}: {e}"))
-        })
-        .collect();
-    values?
-        .try_into()
-        .map_err(|v: Vec<u32>| format!("{} numbers, not {N}", v.len()))
-}
-
-/// A block `<addr>:<bytes>`.
-fn block(text: &str) -> Result<Block, String> {
-    let (addr, data) = text
-        .split_once(':')
-        .ok_or(format!("{text:?}: no address"))?;
-    let [addr] = numbers::<1>(addr)?;
-    if data.len() % 2 != 0 || !lower_hex(data) {
-        return Err(format!("{data:?}: not bytes in hex"));
-    }
-    Ok(Block {
-        addr,
-        data: data.into(),
-    })
-}
-
 /// The encoding of an id `<encoding> <row>`, in lower case.
 fn encoding(id: &str) -> String {
     id.split(' ').next().unwrap_or_default().to_lowercase()
 }
 
-/// The vector of an input's line and its expected line, of the class `slug`, named `<slug>/<id>`; `None` where the
-/// expected line has no outcome (`-<reason>`).
-fn vector(slug: &str, input: &str, expected: &str) -> Result<Option<Vector>, String> {
-    let fields: Vec<&str> = input.split('|').collect();
-    let [id, insn, regs, special, memory, exclusive] = fields[..] else {
-        return Err(format!("{} fields of an input, not 6", fields.len()));
-    };
-    let lines: Vec<&str> = expected.split('|').collect();
-    if lines[0] != id {
-        return Err(format!("expected {:?}, not the input's {id:?}", lines[0]));
+/// The name the runs give an exception ([`exception`]): the format's.
+fn exception_name(e: &format::Exception) -> serde_json::Value {
+    match e {
+        format::Exception::Other(other) => serde_json::json!({ "other": other }),
+        named => named.name().unwrap_or_default().into(),
     }
-    let (masks, end, ruled) = match lines[1..] {
-        [reason] if reason.starts_with('-') => return Ok(None),
-        [masks, end, ref ruled @ ..] if ruled.len() >= 2 => (masks, end, ruled),
-        _ => return Err(format!("{expected:?}: not an expected line")),
-    };
-    let [xpsr, msp, psp, _, _, basepri, control] = numbers::<7>(special)?;
-    let [primask, faultmask] = numbers::<2>(masks)?;
-    let special = Special {
+}
+
+/// The vector of `input` and its expected line `e`, of the class `slug`, named `<slug>/<id>`: the input's state with the
+/// line's masks, and its outcome.
+fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
+    let s = input.state.with_masks(e.masks);
+    let special = |msp, psp, primask, faultmask, basepri, control| Special {
         msp,
         psp,
         primask,
@@ -545,97 +434,51 @@ fn vector(slug: &str, input: &str, expected: &str) -> Result<Option<Vector>, Str
         control,
     };
     let initial = Initial {
-        regs: numbers::<16>(regs)?,
-        xpsr,
-        special: Some(special),
+        regs: s.regs,
+        xpsr: s.xpsr,
+        special: Some(special(
+            s.msp,
+            s.psp,
+            s.primask,
+            s.faultmask,
+            s.basepri,
+            s.control,
+        )),
         mem: Vec::new(),
-        exclusive: (!exclusive.is_empty()).then(|| exclusive.into()),
+        exclusive: s
+            .exclusive
+            .map(|x| serde_json::json!({ "addr": x.addr, "size": x.size })),
     };
-    // R13 is the stack pointer CONTROL.SPSEL selects, as the generator's reader has it.
-    let selected = if control & SPSEL == 0 { msp } else { psp };
-    if initial.regs[13] != selected {
-        return Err("r13 isn't the stack pointer CONTROL.SPSEL selects".into());
-    }
-    let outcome = outcome(end, &initial, insn)?;
-    others(ruled, &initial, insn)?;
-    Ok(Some(Vector {
-        name: format!("{slug}/{id}"),
-        insn: insn.into(),
+    let outcome = match &e.outcome {
+        format::Outcome::Exception(x) => Outcome::Exception(exception_name(x)),
+        format::Outcome::Final(end) => Outcome::Final(Final {
+            regs: end.regs,
+            xpsr: end.xpsr,
+            special: Some(special(
+                end.msp,
+                end.psp,
+                end.primask,
+                end.faultmask,
+                end.basepri,
+                end.control,
+            )),
+            writes: end
+                .writes
+                .iter()
+                .map(|b| Block {
+                    addr: b.addr,
+                    data: format::to_hex(&b.data),
+                })
+                .collect(),
+        }),
+    };
+    Vector {
+        name: format!("{slug}/{}", input.id()),
+        insn: input.insn.to_string(),
         initial,
         outcome,
-        pattern: Some(Pattern::parse(memory)?),
-    }))
-}
-
-/// Checks the fields after the outcome: both empty, or the rule and at least one `<oracle>=<outcome>`; the runner
-/// compares the expected outcome only.
-fn others(fields: &[&str], initial: &Initial, insn: &str) -> Result<(), String> {
-    match fields {
-        ["", ""] => Ok(()),
-        [rule, others @ ..] if !rule.is_empty() => others.iter().try_for_each(|other| {
-            let (_, o) = other
-                .split_once('=')
-                .ok_or(format!("{other:?}: no oracle"))?;
-            outcome(o, initial, insn).map(|_| ())
-        }),
-        _ => Err("a rule without the others' outcomes, or the reverse".into()),
+        pattern: Some(input.pattern),
     }
-}
-
-/// The outcome of `insn` from `initial` of its text: `!<exception>`, or the changes of the state, each named once but
-/// `w`.
-fn outcome(text: &str, initial: &Initial, insn: &str) -> Result<Outcome, String> {
-    if let Some(name) = text.strip_prefix('!') {
-        let kind = match name.strip_prefix("other:") {
-            Some(other) => serde_json::json!({ "other": other }),
-            None => name.into(),
-        };
-        return Ok(Outcome::Exception(kind));
-    }
-    let size = u32::try_from(instruction(insn).len()).unwrap();
-    let mut end = Final {
-        regs: initial.regs,
-        xpsr: initial.xpsr,
-        special: initial.special,
-        writes: Vec::new(),
-    };
-    end.regs[15] = initial.regs[15].wrapping_add(size);
-    let mut named = Vec::new();
-    for change in text.split(' ').filter(|c| !c.is_empty()) {
-        let (name, value) = change
-            .split_once('=')
-            .ok_or(format!("{change:?}: no value"))?;
-        if name != "w" && named.contains(&name) {
-            return Err(format!("{name} named twice"));
-        }
-        named.push(name);
-        if name == "w" {
-            end.writes.push(block(value)?);
-            continue;
-        }
-        let [v] = numbers::<1>(value)?;
-        let special = end.special.as_mut().unwrap();
-        *match name {
-            "pc" => &mut end.regs[15],
-            "xpsr" => &mut end.xpsr,
-            "msp" => &mut special.msp,
-            "psp" => &mut special.psp,
-            "primask" => &mut special.primask,
-            "faultmask" => &mut special.faultmask,
-            "basepri" => &mut special.basepri,
-            "control" => &mut special.control,
-            r => {
-                // Decimal, as written: no sign, no leading zero.
-                let n = r
-                    .strip_prefix('r')
-                    .and_then(|n| n.parse::<usize>().ok().filter(|k| k.to_string() == n));
-                &mut end.regs[n
-                    .filter(|&n| n < 15)
-                    .ok_or(format!("{change:?}: no such register"))?]
-            }
-        } = v;
-    }
-    Ok(Outcome::Final(end))
 }
 
 fn hex(data: &str) -> Vec<u8> {
@@ -652,12 +495,12 @@ fn instruction(insn: &str) -> Vec<u8> {
         .collect()
 }
 
-/// The memory is the oracles' windows to the byte (crates/sim-vectors/src/oracle.rs `layout`): the code window's
-/// 128 KiB from `0x2000_0000`, read-only, the data window's 12 KiB from `0x2800_0000` and the stack window's 4 KiB after
-/// it, read-write; nothing mapped around them. Format 2 keeps the AN505 map: the RAM's 4 MiB from `0x1000_0000`,
-/// read-write but the code window's 128 KiB from `0x1010_0000`, read-only; nothing mapped on either side.
+/// The memory is the windows to the byte (`sim_vectors_format::layout`): the code window's 64 KiB from `0x2000_0000`,
+/// read-only, the data window's 12 KiB from `0x2001_8000` and the stack window's 8 KiB after it, read-write; nothing
+/// mapped around them, 32 KiB unmapped after the code window. Format 2 keeps the AN505 map: the RAM's 4 MiB from
+/// `0x1000_0000`, read-write but the code window's 128 KiB from `0x1010_0000`, read-only; nothing mapped on either side.
 #[test]
-fn the_memory_is_the_oracles_layout() {
+fn the_memory_is_the_windows_layout() {
     let check = |mut space: AddressSpace, cases: &[(u32, Result<(), FaultKind>)]| {
         for &(addr, access) in cases {
             let wrote = space
@@ -671,14 +514,14 @@ fn the_memory_is_the_oracles_layout() {
         &[
             (0x1FFF_FFFF, Err(FaultKind::Unmapped)),
             (0x2000_0000, Err(FaultKind::ReadOnly)),
-            (0x2001_FFFF, Err(FaultKind::ReadOnly)),
-            (0x2002_0000, Err(FaultKind::Unmapped)),
-            (0x27FF_FFFF, Err(FaultKind::Unmapped)),
-            (0x2800_0000, Ok(())),
-            (0x2800_2FFF, Ok(())),
-            (0x2800_3000, Ok(())),
-            (0x2800_3FFF, Ok(())),
-            (0x2800_4000, Err(FaultKind::Unmapped)),
+            (0x2000_FFFF, Err(FaultKind::ReadOnly)),
+            (0x2001_0000, Err(FaultKind::Unmapped)),
+            (0x2001_7FFF, Err(FaultKind::Unmapped)),
+            (0x2001_8000, Ok(())),
+            (0x2001_AFFF, Ok(())),
+            (0x2001_B000, Ok(())),
+            (0x2001_CFFF, Ok(())),
+            (0x2001_D000, Err(FaultKind::Unmapped)),
         ],
     );
     check(
@@ -1029,6 +872,7 @@ fn halfwords(insn: &str) -> Vec<u16> {
 /// The first difference of `run`, a run of `vector`, from `outcome`.
 fn verdict(vector: &Vector, outcome: &Outcome, run: &Run) -> Result<(), String> {
     match (outcome, &run.ran) {
+        (Outcome::Exception(kind), Ran::Sleeping) if kind.as_str() == Some("sleep") => Ok(()),
         (Outcome::Exception(kind), Ran::Sleeping) => {
             Err(format!("expected the exception {kind}, got a sleeping PE"))
         }
@@ -1130,81 +974,53 @@ fn load(file: &str, encoding: Option<&str>) -> Vec<Vector> {
 }
 
 /// The vectors of the class `slug` of the texts of its inputs and its expected file, the lines whose id `keep` takes:
-/// each input with its expected line, in order, those without an outcome left out.
+/// each input with its expected line, in order.
 fn parse(
     slug: &str,
     inputs: &str,
     expected: &str,
     keep: impl Fn(&str) -> bool,
 ) -> Result<Vec<Vector>, String> {
-    let (mut inputs, mut expected) = (inputs.lines(), expected.lines());
-    let (i, e) = (
-        inputs.next().unwrap_or_default(),
-        expected.next().unwrap_or_default(),
-    );
-    if !i.starts_with("I|") || !e.starts_with("E|") {
-        return Err(format!(
-            "{slug}: not the headers of the inputs and the expected outcomes: {i:?}, {e:?}"
-        ));
-    }
-    let (inputs, expected): (Vec<&str>, Vec<&str>) = (inputs.collect(), expected.collect());
-    if inputs.len() != expected.len() {
-        return Err(format!(
-            "{slug}: {} inputs, {} expected lines",
-            inputs.len(),
-            expected.len()
-        ));
-    }
-    let lines = (2..).zip(inputs.into_iter().zip(expected));
-    let kept = lines.filter(|(_, (i, _))| keep(i.split('|').next().unwrap_or_default()));
-    kept.filter_map(|(n, (i, e))| {
-        vector(slug, i, e)
-            .map_err(|e| format!("{slug} line {n}: {e}"))
-            .transpose()
-    })
-    .collect()
+    let inputs = format::InputFile::parse(inputs).map_err(|e| format!("{slug}: inputs: {e}"))?;
+    let expected = format::ExpectedFile::parse(expected, &inputs)
+        .map_err(|e| format!("{slug}: expected: {e}"))?;
+    Ok(inputs
+        .inputs
+        .iter()
+        .zip(&expected.lines)
+        .filter(|(i, _)| keep(&i.id()))
+        .map(|(i, e)| vector(slug, i, e))
+        .collect())
 }
 
-/// Two inputs and their expected lines: a completion with a monitor, a memory pattern, and changes, with the masks it
-/// holds with; a ruled exception; and one with no outcome.
+/// Three inputs and their expected lines: a completion with a monitor, a memory pattern, and changes, with the masks it
+/// holds with; an exception; and a lockup.
 const INPUTS: &str = "I|ADD (immediate)|armv8m.main+dsp\n\
-    T3 0c5|f102 0301|0 1 2 3 4 5 6 7 8 9 a b c 28003840 e 2000a5ac|1000000 28003840 28003984 1 0 20 0|w78563412|28001a58:4\n\
-    T3 0c6|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 28003984 0 2000a5ae|1000000 28003840 28003984 0 0 0 3|f2/sp|\n\
-    T3 0c7|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 28003840 0 2000a5ae|1000000 28003840 28003984 0 0 0 0|s|\n";
-const EXPECTED: &str = "E|ADD (immediate)|unicorn qemu\n\
-    T3 0c5|1 0|r3=2 xpsr=81000000 basepri=40 w=28000001:aa||\n\
-    T3 0c6|0 0|!undef_instr|a rule|unicorn=\n\
-    T3 0c7|-disagree\n";
+    T3 0c5|f102 0301|0 1 2 3 4 5 6 7 8 9 a b c 2001b840 e 2000a5ac|1000000 2001b840 2001b984 1 0 20 0|w78563412|20019a58:4\n\
+    T3 0c6|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b984 0 2000a5ae|1000000 2001b840 2001b984 0 0 0 3|f2/sp|\n\
+    T3 0c7|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 2000a5ae|1000000 2001b840 2001b984 0 1 0 0|s|\n";
+const EXPECTED: &str = "E|ADD (immediate)|stm32u575\n\
+    T3 0c5|1 0|r3=2 xpsr=81000000 basepri=40 w=20018001:aa\n\
+    T3 0c6|0 0|!undef_instr\n\
+    T3 0c7|0 1|!lockup\n";
 
-/// An input and its expected line give the state and the outcome their fields hold; a line without an outcome isn't
-/// a vector.
+/// An input and its expected line give the state and the outcome their fields hold.
 #[test]
 fn an_input_and_its_expected_line_are_read_as_the_readme_says() {
     let vectors = parse("add-immediate", INPUTS, EXPECTED, |_| true).unwrap();
-    assert_eq!(vectors.len(), 2);
+    assert_eq!(vectors.len(), 3);
     let v = &vectors[0];
     assert_eq!(v.name, "add-immediate/T3 0c5");
-    assert_eq!(v.initial.regs[13], 0x2800_3840);
+    assert_eq!(v.initial.regs[13], 0x2001_B840);
     let special = v.initial.special.unwrap();
     assert_eq!(
         (special.basepri, special.primask, special.faultmask),
         (0x20, 1, 0)
     );
-    assert_eq!(
-        v.pattern,
-        Some(Pattern {
-            fill: Fill::Word(0x7856_3412),
-            sp: false
-        })
-    );
+    assert_eq!(v.pattern, Some("w78563412".parse().unwrap()));
     assert!(v.initial.exclusive.is_some() && vectors[1].initial.exclusive.is_none());
-    assert_eq!(
-        vectors[1].pattern,
-        Some(Pattern {
-            fill: Fill::Function(2),
-            sp: true
-        })
-    );
+    assert_eq!(vectors[1].pattern, Some("f2/sp".parse().unwrap()));
+    assert_eq!(vectors[2].initial.special.unwrap().faultmask, 1);
 }
 
 /// An expected line's outcome holds with its masks; a line of an id `keep` leaves out isn't read.
@@ -1220,11 +1036,18 @@ fn an_expected_lines_outcome_is_read_as_the_readme_says() {
         (end.xpsr, end.special.unwrap().basepri),
         (0x8100_0000, 0x40)
     );
-    assert_eq!(end.writes[0].addr, 0x2800_0001);
+    assert_eq!(
+        (end.writes[0].addr, end.writes[0].data.as_str()),
+        (0x2001_8001, "aa")
+    );
     let Outcome::Exception(kind) = &vectors[1].outcome else {
         panic!("an exception")
     };
     assert_eq!(kind.as_str(), Some("undef_instr"));
+    let Outcome::Exception(kind) = &vectors[2].outcome else {
+        panic!("a lockup")
+    };
+    assert_eq!(kind.as_str(), Some("lockup"));
     let only = parse("add-immediate", INPUTS, EXPECTED, |id| id.ends_with("0c6")).unwrap();
     assert_eq!(only.len(), 1);
 }
@@ -1238,25 +1061,23 @@ fn a_malformed_line_is_an_error() {
         INPUTS.replacen("|w78563412|", "|f4|", 1),
         INPUTS.replacen("|w78563412|", "|sx|", 1),
         INPUTS.replacen("|w78563412|", "|wA|", 1),
-        INPUTS.replacen("|28001a58:4", "", 1),
-        INPUTS.replacen("1000000 28003840 28003984 1 0 20 0", "1000000 28003840 28003984 1 0 20 2", 1),
+        INPUTS.replacen("|20019a58:4", "", 1),
+        INPUTS.replacen("1000000 2001b840 2001b984 1 0 20 0", "1000000 2001b840 2001b984 1 0 20 2", 1),
         INPUTS.replacen("I|", "A|", 1),
         INPUTS.replacen("T3 0c7", "T3 0c8", 1),
-        INPUTS.replacen("T3 0c7|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 28003840 0 2000a5ae|1000000 28003840 28003984 0 0 0 0|s|\n", "", 1),
+        INPUTS.replacen("T3 0c7|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 2000a5ae|1000000 2001b840 2001b984 0 1 0 0|s|\n", "", 1),
     ];
     let bad_expected = [
         EXPECTED.replacen("r3=2", "r15=2", 1),
-        EXPECTED.replacen("w=28000001:aa", "w=28000001:a", 1),
+        EXPECTED.replacen("w=20018001:aa", "w=20018001:a", 1),
         EXPECTED.replacen("r3=2", "r3=2 r3=5", 1),
-        EXPECTED.replacen("|a rule|unicorn=", "|a rule|", 1),
-        EXPECTED.replacen("unicorn=", "unicorn", 1),
-        EXPECTED.replacen("|unicorn=", "|unicorn=r1=x", 1),
         EXPECTED.replacen("r3=2", "r3=2 r03=5", 1),
         EXPECTED.replacen("r3=2", "r3=A", 1),
-        EXPECTED.replacen("||\n", "|x|\n", 1),
+        EXPECTED.replacen("aa\n", "aa|x\n", 1),
         EXPECTED.replacen("|1 0|", "|1|", 1),
-        EXPECTED.replacen("-disagree", "disagree", 1),
+        EXPECTED.replacen("!lockup", "!nothing", 1),
         EXPECTED.replacen("E|", "A|", 1),
+        EXPECTED.replacen("|stm32u575", "|unicorn qemu", 1),
     ];
     for bad in &bad_inputs {
         assert!(
@@ -1282,20 +1103,20 @@ fn a_malformed_line_is_an_error() {
 /// tests/vectors/README.md's patterns, a byte of each written out, and the regions around a pc.
 #[test]
 fn a_pattern_fills_its_bytes_as_the_readme_writes_them() {
-    let p = |token: &str| Pattern::parse(token).unwrap();
+    let p = |token: &str| token.parse::<Pattern>().unwrap();
     assert_eq!(
         [0, 1, 2, 3].map(|a| p("w12345678").byte(DATA + a)),
         [0x78, 0x56, 0x34, 0x12]
     );
-    // 0x2800_0005 * 37 % 125 is 115: 117 (0x75), with the sign of an odd address, of an even one's successor, of the
+    // 0x2001_8005 * 37 % 125 is 52: 54 (0x36), with the sign of an odd address, of an even one's successor, of the
     // halfword's number, and of the word's.
     let at = DATA + 5;
     assert_eq!(
         [0, 1, 2, 3].map(|k| p(&format!("f{k}")).byte(at)),
-        [0xF5, 0x75, 0x75, 0xF5]
+        [0xB6, 0x36, 0x36, 0xB6]
     );
-    assert_eq!(p("f0/sp").byte(at), 0xF4);
-    // The word at 0x2800_0008, number 2: 0x2000_4000 + 2 * 64 + 3.
+    assert_eq!(p("f0/sp").byte(at), 0xB4);
+    // The word at 0x2001_8008, number 2: 0x2000_4000 + 2 * 64 + 3.
     let target = [0, 1, 2, 3].map(|a| p("t3").byte(DATA + 8 + a));
     assert_eq!(u32::from_le_bytes(target), 0x2000_4083);
     assert_eq!(
@@ -1430,7 +1251,7 @@ fn a_store_the_outcome_does_not_name_diverges() {
         .write(at, Width::W8, was ^ 1, Align::Any)
         .unwrap();
     let stray = strays(expected.as_ref(), &run).unwrap_err();
-    assert_eq!(stray, "a store the outcome doesn't name at 0x28003004");
+    assert_eq!(stray, "a store the outcome doesn't name at 0x2001b004");
     run.memory.write(at, Width::W8, was, Align::Any).unwrap();
     let mut b = AddressSpaceBuilder::from(run.memory);
     b.write(CODE, &[1]).unwrap();

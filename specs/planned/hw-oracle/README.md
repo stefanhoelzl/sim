@@ -81,8 +81,7 @@ Proposed; each design note may split or merge them.
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
 | 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | in progress |
-| 3 | The format-2 files as inputs, results, and expected files, recorded on the board | the board | proposed |
-| 4 | The capture-queue items the vectors don't answer: 9 without a debugger (a capture image in flash), and the rest of 1, 4, 5, 6, 10, 11, and 23 | the board | proposed |
+| 3 | The format-2 files as inputs, results, and expected files, recorded on the board, and the encodings of capture-queue item 4 the plan lacks (an IT with firstcond 1111, MRS and MSR with an invalid SYSm, set should-be bits) as plan rows | the board | proposed |
 
 ## Measured
 Feature 1 (`tools/session-timing.py` from the milestone's start): the lead 1.5 h of wall time, the
@@ -135,8 +134,10 @@ The human's, 2026-12-06, each with its reason where one was given.
   peripheral and timing captures, and the characterization of the core's system blocks (item 8 among it), wait for a
   milestone of their own. Why: their registers decide no instruction's result (the human, 2026-12-06, after
   feature 1).
-- Item 9 uses a capture image in flash; option bytes are never written. Why: it needs a power-on reset without a
-  debugger.
+- BKPT runs on the runner with halting debug and DebugMonitor off, so it escalates as on a device with no debugger
+  (DDI0553 rB.z §B13.4.1 RDVCR), and the oracle's self-test runs a BKPT inside the HardFault handler; items 9 and 11
+  need no flash image. Why: C_DEBUGEN and MON_EN decide a BKPT's behavior, not the attached probe (the human,
+  2026-12-06, feature 2's build).
 - The Arm FVP stays out until Arm answers the support case on its license (EULA for Arm Software Development Tools,
   LES-PRE-21260 v12.5, clauses 3.2(b), 3.1(e), and 7.1, and the MDK-Community supplementary terms); testing.md's
   reason follows those clauses.

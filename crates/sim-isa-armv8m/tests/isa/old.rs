@@ -66,7 +66,7 @@ fn differs(line: &str, new: &BTreeMap<String, (String, String)>) -> (Option<Stri
             0,
         );
     }
-    let pattern = Pattern::parse(i[4]).unwrap();
+    let pattern = i[4].parse::<Pattern>().unwrap();
     let pc = u32::from_str_radix(i[2].split(' ').nth(15).unwrap(), 16).unwrap();
     let insn = pc..pc + u32::try_from(instruction(i[1]).len()).unwrap();
     let mut checked = 0;

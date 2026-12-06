@@ -7,34 +7,30 @@
 
 use super::{
     Corner, Fields, Function, Kind, LIST, MOD, Monitor, NO_PC, NO_SP, NO_SP_PC, PLAIN, Pick, Reads,
-    Roles, Rule, Ruling, SHIFT, Sets, always, every_case, is, pc, r,
+    Roles, Rule, Ruling, SHIFT, always, every_case, is, pc, r,
 };
 use crate::cases::condition_passed;
 use crate::format::{Exception, State};
 use crate::plan::values::{BITS, BOUNDED, DIVISION, HALVES, IMMEDIATE, LANES, SATURATING, STATUS};
 
-/// BKPT with halting debug and `DebugMonitor` off escalates to a `HardFault` with HFSR.DEBUGEVT, which format 3
-/// records as raised: `bkpt`. Unicorn gives it; QEMU raises a FORCED `HardFault`.
+/// BKPT with halting debug and `DebugMonitor` off escalates to a `HardFault` with HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1
+/// RDVCR], which format 3 records as raised: `bkpt`.
 const BKPT: Ruling = Ruling {
-    sets: Sets::Raises(&Exception::Bkpt),
-    reason: "DDI0553 rB.z §B13.4.1 RDVCR: with halting debug and DebugMonitor off, BKPT escalates to a HardFault \
-             with HFSR.DEBUGEVT",
+    raises: &Exception::Bkpt,
     when: every_case,
 };
 
-/// A store with the pc as its base, of the words the rules let stand: no UNPREDICTABLE Rt or Rm, no writeback.
+/// A store with the pc as its base, of the words the rules let stand: no UNPREDICTABLE Rt or Rm, no writeback
+/// [DDI0553 rB.z §C2.4.224-236: "if Rn == '1111' then UNDEFINED"].
 const PC_BASE: Ruling = Ruling {
-    sets: Sets::Raises(&Exception::UndefInstr),
-    reason: "DDI0553 rB.z §C2.4.224-236: \"if Rn == '1111' then UNDEFINED\"",
+    raises: &Exception::UndefInstr,
     when: |f, s| pc(f, "n") && condition_passed(s.xpsr),
 };
 
 /// An access whose address must be a multiple of 4 and isn't: the alignment check comes before the access, and before
-/// a store-exclusive's check of the monitor.
+/// a store-exclusive's check of the monitor [DDI0553 rB.z §B7.6 p.228 RCWNS, §E2.1.294 p.2041, §E2.1.125 p.1976].
 const UNALIGNED: Ruling = Ruling {
-    sets: Sets::Raises(&Exception::Unaligned),
-    reason: "DDI0553 rB.z §B7.6 p.228 RCWNS, §E2.1.294 p.2041, §E2.1.125 p.1976: the alignment check comes before the \
-             access, and before a store-exclusive's check of the monitor",
+    raises: &Exception::Unaligned,
     when: |f, s| !base_is_multiple(f, s, 4) && condition_passed(s.xpsr),
 };
 
@@ -51,48 +47,15 @@ const UNALIGNED_DUAL: Ruling = Ruling {
 };
 
 /// A dual load or store's word of P 0 and W 0 whose sz, bits 5:4 of the second halfword, is 11: the exclusives' and
-/// the acquires' space has no instruction of sz 11, so the word is UNDEFINED.
+/// the acquires' space has no instruction of sz 11, so the word is UNDEFINED [DDI0553 rB.z §C2.3.2.2.2-3 p.506-507].
 const DUAL_UNDEFINED: Ruling = Ruling {
-    sets: Sets::Raises(&Exception::UndefInstr),
-    reason: "DDI0553 rB.z §C2.3.2.2.2-3 p.506-507: the load/store exclusive and load-acquire/store-release group has \
-             no instruction of sz 11",
+    raises: &Exception::UndefInstr,
     when: |f, s| not_dual(f) && f.get('i') >> 4 & 3 == 3 && condition_passed(s.xpsr),
-};
-
-/// PLD and PLDW, executed or skipped, only move the pc on: their operation is `if is_pldw then
-/// Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);`, which writes no register, flag, or pc, and "The
-/// effect of a PLD or PLDW is IMPLEMENTATION DEFINED" is the memory system's. QEMU 11 jumps to 0 on PLDW; Unicorn doesn't.
-const PRELOAD: Ruling = Ruling {
-    sets: Sets::Completes,
-    reason: "DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: \"if is_pldw then Hint_PreloadDataForWrite(address); else \
-             Hint_PreloadData(address);\"",
-    when: every_case,
 };
 
 /// SMLAD's and SMLADX's products of 2^30 each, whose sum doesn't fit 32 bits but does with an Ra of -2^31: no Q [DDI0553 rB.z
 /// §C2.4.188 p.854].
 const CANCELLED: Corner = [('n', 0x8000_8000), ('m', 0x8000_8000), ('a', 0x8000_0000)];
-
-/// SMLAD and SMLADX set Q where the sum of both products and Ra doesn't fit 32 bits, not where a part of it doesn't. QEMU
-/// 11 does, Unicorn (QEMU 5) adds the products in 32 bits.
-const SMLAD_Q: Ruling = Ruling {
-    sets: Sets::Q(|f, s| {
-        let [n, mut m, a] = ['n', 'm', 'a'].map(|c| s.regs[f.get(c) as usize]);
-        if f.get('M') == 1 {
-            m = m.rotate_right(16);
-        }
-        let product = |at: u32| {
-            let half = |v: u32| i64::from((v >> at) & 0xFFFF) << 48 >> 48;
-            half(n) * half(m)
-        };
-        let signed = i64::from(a) << 32 >> 32;
-        let sum = product(0) + product(16) + signed;
-        s.xpsr >> 27 & 1 == 1 || i32::try_from(sum).is_err()
-    }),
-    reason: "DDI0553 rB.z §C2.4.188 p.854: \"result = product1 + product2 + SInt(R[a])\", \"if result != \
-             SInt(result[31:0])\" then APSR.Q is 1",
-    when: |_, s| condition_passed(s.xpsr),
-};
 
 /// Whether the base `n` is a multiple of `size`, and so the address: the offsets are multiples of it.
 fn base_is_multiple(f: Fields, s: &State, size: u32) -> bool {
@@ -151,10 +114,10 @@ const FIRSTCOND: &[u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 /// the xPSR views, MSP, PSP, MSPLIM, PSPLIM, PRIMASK, BASEPRI, `BASEPRI_MAX`, FAULTMASK, CONTROL.
 const SYSM: &[u32] = &[0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20];
 
-/// The value MSR writes, without the bits the oracles keep and this ISA hasn't, as the cases' special registers are:
+/// The value MSR writes, without the bits this ISA hasn't, as the cases' special registers are:
 /// CONTROL's (`SYSm` 20) FPCA and SFPA, bits 2 and 3, the FPU's and the Security Extension's; the low 4 bits of BASEPRI
-/// and `BASEPRI_MAX` (17 and 18), of which this ISA has 4 priority bits and the oracles 8 [DDI0553 rB.z §B3.13]; bits 1:0
-/// of MSP and PSP (8 and 9), which the M33 and QEMU 11 ignore and Unicorn keeps [100230 r1p0-08 §C.3 p.121].
+/// and `BASEPRI_MAX` (17 and 18), of which this ISA has 4 priority bits [DDI0553 rB.z §B3.13]; bits 1:0
+/// of MSP and PSP (8 and 9), which the M33 ignores [100230 r1p0-08 §C.3 p.121].
 fn msr_value(f: Fields, regs: &mut [u32; 16]) {
     let clear = match f.get('x') {
         8 | 9 => 0b11,
@@ -697,7 +660,7 @@ pub(crate) static RULES: [Rule; 309] = [
     mla("SMLAWB, SMLAWT", "111110110011 nnnn aaaa dddd 000 M mmmm").values(HALVES),
     dsp3("SMUAD, SMUADX", "111110110010 nnnn 1111 dddd 000 M mmmm").values(HALVES),
     dsp3("SMUSD, SMUSDX", "111110110100 nnnn 1111 dddd 000 M mmmm").values(HALVES),
-    mla("SMLAD, SMLADX", "111110110010 nnnn aaaa dddd 000 M mmmm").values(HALVES).rulings(&[SMLAD_Q]).corners(&[CANCELLED]),
+    mla("SMLAD, SMLADX", "111110110010 nnnn aaaa dddd 000 M mmmm").values(HALVES).corners(&[CANCELLED]),
     mla("SMLSD, SMLSDX", "111110110100 nnnn aaaa dddd 000 M mmmm").values(HALVES),
     dsp3("SMMUL, SMMULR", "111110110101 nnnn 1111 dddd 000 R mmmm"),
     // SMMLA with Rd 15 is PACBTI's AUTG and BXAUT. p.868: "if d == 13 || n IN {13,15} || m IN {13,15} || a == 13 then
@@ -826,12 +789,12 @@ pub(crate) static RULES: [Rule; 309] = [
     r("PLD (literal)", "T1", "11111000 U 0 0 11111 1111 iiiiiiiiiiii").state(&[Reads::Pc]),
     // Rn 15 is PLD (literal), whose bit 21 is (0): PLDW's is UNPREDICTABLE [§C2.4.139 p.787, §C1.4.1 p.467 RJMVZ].
     r("PLD, PLDW (immediate)", "T1", "1111100010 W 1 nnnn 1111 iiiiiiiiiiii")
-        .functions(&[("n", PLDW_LITERAL)]).roles(LOAD).rulings(&[PRELOAD]),
+        .functions(&[("n", PLDW_LITERAL)]).roles(LOAD),
     r("PLD, PLDW (immediate)", "T2", "1111100000 W 1 nnnn 1111 1100 iiiiiiii")
-        .functions(&[("n", PLDW_LITERAL)]).roles(LOAD).rulings(&[PRELOAD]),
+        .functions(&[("n", PLDW_LITERAL)]).roles(LOAD),
     // "if m IN {13,15} then UNPREDICTABLE" [§C2.4.141 p.790]; with Rn 15 it is "SEE \"PLD (literal)\"", whose imm12 Rm is.
     r("PLD, PLDW (register)", "T1", "1111100000 W 1 nnnn 1111 000000 ii mmmm")
-        .functions(&[("n", PLDW_LITERAL), ("m", INDEX)]).roles(INDEXED).rulings(&[PRELOAD]),
+        .functions(&[("n", PLDW_LITERAL), ("m", INDEX)]).roles(INDEXED),
     r("PLI (immediate, literal)", "T1", "111110011001 nnnn 1111 iiiiiiiiiiii").roles(LOAD),
     r("PLI (immediate, literal)", "T2", "111110010001 nnnn 1111 1100 iiiiiiii").roles(LOAD),
     r("PLI (immediate, literal)", "T3", "11111001 U 0011111 1111 iiiiiiiiiiii").state(&[Reads::Pc]),

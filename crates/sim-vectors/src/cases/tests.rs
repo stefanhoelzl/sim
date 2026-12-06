@@ -81,27 +81,6 @@ fn sg_tt_bxns_and_blxns_are_left_out_by_the_tables() {
     assert!(!foreign(Insn::Narrow(0x4730)));
 }
 
-#[test]
-fn an_undefined_word_raises_undefinstr_but_nocp_in_the_coprocessor_space() {
-    assert_eq!(
-        undefined_outcome(Insn::Narrow(0xB650)),
-        Exception::UndefInstr
-    );
-    assert_eq!(
-        undefined_outcome(Insn::Wide(0xEE00, 0x0000)),
-        Exception::NoCp
-    );
-    // hw1[9:8] 11: the vector instructions of the MVE, not a coprocessor's [DDI0553 rB.z §C2.3.1].
-    assert_eq!(
-        undefined_outcome(Insn::Wide(0xEF00, 0x0000)),
-        Exception::UndefInstr
-    );
-    assert_eq!(
-        undefined_outcome(Insn::Wide(0xF7F0, 0x8000)),
-        Exception::UndefInstr
-    );
-}
-
 /// A 32-bit word's first halfword starts with 0b11101, 0b11110, or 0b11111 [DDI0553 rB.z §C2.1 p.478]; its second one's
 /// nibbles have each value, with each value of every other's.
 #[test]

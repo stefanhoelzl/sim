@@ -1,0 +1,16 @@
+[package]
+name = "vectors-protocol"
+description = "The protocol of the ISA vectors' runner in the STM32U575's SRAM (specs/planned/hw-oracle/oracle.md): the batch and outcome records, the messages in DCRDR, the fill of the windows from the pattern, and the compare that yields the changed bytes. no_std; tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+sim-vectors-format.workspace = true
+
+[dev-dependencies]
+sim-test-support.workspace = true
+
+[lints]
+workspace = true

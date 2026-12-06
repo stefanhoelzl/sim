@@ -1,0 +1,265 @@
+R|ORN (immediate)|stm32u575
+T1 000|55a227ea64c32490|r1=fffffffe|-
+T1 001|4102e041ccb03a7c|r9=ffffffff xpsr=b1010000|r9=ffffffff xpsr=b1010000
+T1 002|43586000a5198166|r14=ffffffff|r14=ffffffff
+T1 003|902b5f4f3d011d86|r14=fffffffe|r14=fffffffe
+T1 004|cff9e34dba390c3c|r14=ffffffff xpsr=a9060000|r14=ffffffff xpsr=a9060000
+T1 005|8927c932894c8a56|r1=ffffffff xpsr=99070000|-
+T1 006|bc879b16bb0d7fad|r9=fffffffe|r9=fffffffe
+T1 007|f028ebefd60d8d56|r2=ffffffff xpsr=99040000|r2=ffffffff xpsr=99040000
+T1 008|d960de1e97c83b6b|r10=fffffffe|r10=fffffffe
+T1 009|10c2652b1f0b6717|r2=ffffffff xpsr=a10d0000|r2=ffffffff xpsr=a10d0000
+T1 00a|602f72304c79967d|r11=fffffffe xpsr=910f0000|r11=fffffffe xpsr=910f0000
+T1 00b|0b354c60722b2f76|r3=ffffffff|-
+T1 00c|23de78fd344c5dd2|r11=ffffffff xpsr=990a0000|r11=ffffffff xpsr=990a0000
+T1 00d|51551ed8a5f8bd67|r14=fffffffe|r14=fffffffe
+T1 00e|db43e6d92fde0008||-
+T1 00f|0ca3b755f87344b5|r4=fffffffe xpsr=a9080000|r4=fffffffe xpsr=a9080000
+T1 010|1cc59f131b35707a|r6=ffffff01|r6=ffffff01
+T1 011|47282b2d6914ac68|r14=ffffff00 xpsr=b9090000|r14=ffffff00 xpsr=b9090000
+T1 012|23175ba2767562aa|r12=ffffff00 xpsr=a90b0000|-
+T1 013|c6937ab36f3b06d9|r7=ffffffff|r7=ffffffff
+T1 014|7b489694a356b4f2|r4=ffffffff|r4=ffffffff
+T1 015|82182944968c5d34|r7=ffffffff|r7=ffffffff
+T1 016|ea5254384369ccda|r3=ffffff01|r3=ffffff01
+T1 017|260fdc164c3d395e|r6=ffffff00 xpsr=b10c0000|-
+T1 018|4471245a4e8e5137|r14=ffffff03|r14=ffffff03
+T1 019|465b0005bfe317b0|r5=ffffff80|-
+T1 01a|7824772d3fad385a|r10=ffffff9d|r10=ffffff9d
+T1 01b|e0708102169566a6|r6=ffffff5e|r6=ffffff5e
+T1 01c|32be700f06ae8205|r10=fffffffe|-
+T1 01d|8b08996158cd2afb|r11=ffffffff|r11=ffffffff
+T1 01e|03b406dd0977cd85|r8=ffffff00|r8=ffffff00
+T1 01f|bd604c475d393247|r10=ffffff01|r10=ffffff01
+T1 020|01cf8ea90c2833c9|r11=ffffffff xpsr=81000000|-
+T1 021|45fd67d17fb8fd41|r1=ffffff7f|r1=ffffff7f
+T1 022|fc4f08fd4ed422e5|r14=ffffff7f xpsr=81030000|r14=ffffff7f xpsr=81030000
+T1 023|98fafb085f2b19b4|r14=ffffff7f xpsr=b1020000|r14=ffffff7f xpsr=b1020000
+T1 024|72e939ba5051df38|r14=ffffff7f xpsr=89060000|r14=ffffff7f xpsr=89060000
+T1 025|620b312b60002d1f|r11=ffffff7f xpsr=b9070000|-
+T1 026|a4f9606d7f912e1d|r11=ffffffff xpsr=89050000|r11=ffffffff xpsr=89050000
+T1 027|d874183fe3574628|r14=ffffffff xpsr=b9040000|r14=ffffffff xpsr=b9040000
+T1 028|0bfb01b70cc3165d|r12=ffffff7f|r12=ffffff7f
+T1 029|0266f524de107279|r14=ffffffff xpsr=a10d0000|r14=ffffffff xpsr=a10d0000
+T1 02a|082f6486eaf44dbb|r14=ffffffff xpsr=910f0000|r14=ffffffff xpsr=910f0000
+T1 02b|c379e5ddf822d3b6|r14=ffffff7f|-
+T1 02c|81a750f8915a8498|r0=ffffffff|r0=ffffffff
+T1 02d|7dd792067ee12065|r14=ffffff7f|r14=ffffff7f
+T1 02e|b55f54ee07c0a003|r0=ffffffff|-
+T1 02f|254eb3a3f3cb46d8|r2=ffffff7f|r2=ffffff7f
+T1 030|a7d13bcebf2731f4|r8=ffffffaa|r8=ffffffaa
+T1 031|ade854500070e659|r14=ffffffff xpsr=b9090000|r14=ffffffff xpsr=b9090000
+T1 032|70e09f2d04f091c4|r3=ffffffab|-
+T1 033|0c588ab1c8f4df5e|r8=ffffffaa|r8=ffffffaa
+T1 034|2a933a5f7e68304c|r14=ffffffab xpsr=810e0000|r14=ffffffab xpsr=810e0000
+T1 035|9e3461738f115bfa|r14=ffffffaa|r14=ffffffaa
+T1 036|3d7ed48dff1996ac|r9=ffffffff|r9=ffffffff
+T1 037|5fdd116f66e2a14f|xpsr=b10c0000|-
+T1 038|9a4f5198a9704289|r14=ffffffbf xpsr=99040000|r14=ffffffbf xpsr=99040000
+T1 039|cd7a5a44a09e8aca|r14=fffffffe xpsr=a9050000|-
+T1 03a|4ef67eb39cd269ac|r10=ffffffab xpsr=99070000|r10=ffffffab xpsr=99070000
+T1 03b|e9de901ca6215547|r14=ffffffaa xpsr=a9060000|r14=ffffffaa xpsr=a9060000
+T1 03c|73f56aa1152fd1a1|xpsr=91020000|-
+T1 03d|d58294d42cce7a57|r14=ffffffab xpsr=a1030000|r14=ffffffab xpsr=a1030000
+T1 03e|73c24305ab75b213|r11=fffffffe xpsr=91010000|r11=fffffffe xpsr=91010000
+T1 03f|13be73333a4860c9|r14=ffffffff|r14=ffffffff
+T1 040|1c50a2febbe2f64b|r10=ffffffff xpsr=81000000|-
+T1 041|597513f2d4fdb714|r2=ff7fffff|r2=ff7fffff
+T1 042|bcd84e41111e3fd6|r14=ff7fff7f|r14=ff7fff7f
+T1 043|8406d48470f30067|r7=ff7fff7f|r7=ff7fff7f
+T1 044|faa3cc5c0891ee52|r14=ff7fff7f|r14=ff7fff7f
+T1 045|ceefb9488ce4d215|r1=ff7fff7f|-
+T1 046|eebe55f46ec13e2a|r0=ffffffff|r0=ffffffff
+T1 047|60edb28f4678a227|r12=ff7fff7f|r12=ff7fff7f
+T1 048|96726c5edea7b1d1|r14=ffffffff|r14=ffffffff
+T1 049|4f1e48d18cd25e46|r9=ffffff7f|r9=ffffff7f
+T1 04a|d63a7b6dcc8feebb|r4=ff7fffff|r4=ff7fffff
+T1 04b|3ab3a3d47672079f|r12=ff7fff7f|-
+T1 04c|5e0cc332fcf3bfbd|r14=ff7fffff|r14=ff7fffff
+T1 04d|8dd6213b0170f50c|r6=ff7fff7f|r6=ff7fff7f
+T1 04e|0d18223080c90f1e|r8=ff7fff7f|-
+T1 04f|f9185a221991ecac|r14=ffffffff xpsr=a9080000|r14=ffffffff xpsr=a9080000
+T1 050|6952ef90892cdb41|r5=ffaaffff|r5=ffaaffff
+T1 051|702e6594d88a88ea|r3=ffffffff|r3=ffffffff
+T1 052|e26edb3f5e468e50|r9=ffaaffab xpsr=890b0000|-
+T1 053|bd48fe800398943c|r14=ffabffaa|r14=ffabffaa
+T1 054|9bb1aa9e0c869443|r12=ffaaffab xpsr=810e0000|r12=ffaaffab xpsr=810e0000
+T1 055|b653825527d1fc99|r5=ffaaffaa|r5=ffaaffaa
+T1 056|7077b4a4a55321f3|r10=ffaaffaa|r10=ffaaffaa
+T1 057|291615cd78bcda96|r14=ffffffff xpsr=b10c0000|-
+T1 058|3c052b68bf198067|r2=fffffffe|r2=fffffffe
+T1 059|db53ec73cad71643|r11=ffffffff|-
+T1 05a|170a5eb9e1c9dfa8|r14=ffaaffaa|r14=ffaaffaa
+T1 05b|98d20db3c2b071a0||
+T1 05c|4dbf4bcd9fff297b|r1=ffaaffab|-
+T1 05d|0004d0847f444461|r10=ffaaffaa|r10=ffaaffaa
+T1 05e|bb9a17bd6089fc0c|r14=ffebffbf|r14=ffebffbf
+T1 05f|9dd19bf8e0abbfe8|r8=ffbefffe|r8=ffbefffe
+T1 060|19f40ad9d688ab0c|r7=7fff7fff|-
+T1 061|303bdbb591a4548e|r11=ffff7fff xpsr=b1010000|r11=ffff7fff xpsr=b1010000
+T1 062|b6e0d2c015d14649|r14=ffffffff xpsr=81030000|r14=ffffffff xpsr=81030000
+T1 063|60a85d795e387bd8|r5=7fffffff|r5=7fffffff
+T1 064|8f67f96c7137f4ca|r12=7fffffff xpsr=9060000|r12=7fffffff xpsr=9060000
+T1 065|78e10d6f6d0d51f7|r14=ffff7fff xpsr=b9070000|-
+T1 066|814b8b411b49a614|r2=7fff7fff|r2=7fff7fff
+T1 067|ab52571a507a4119|r3=7fff7fff xpsr=39040000|r3=7fff7fff xpsr=39040000
+T1 068|7c48fa03a3df47bc|r12=7fffffff xpsr=110c0000|r12=7fffffff xpsr=110c0000
+T1 069|0eb74347b1346c62|r14=7fff7fff xpsr=210d0000|r14=7fff7fff xpsr=210d0000
+T1 06a|03beaa021d51a0ee|r8=ffffffff xpsr=910f0000|r8=ffffffff xpsr=910f0000
+T1 06b|259200e5350b97f3|r4=ffff7fff|-
+T1 06c|4d0a6b6cc6590c65|r9=ffffffff xpsr=990a0000|r9=ffffffff xpsr=990a0000
+T1 06d|39b7fc893718fa21|r14=7fff7fff xpsr=290b0000|r14=7fff7fff xpsr=290b0000
+T1 06e|5a73322035759578|r2=7fff7fff|-
+T1 06f|95215dc5fbea26af|r10=7fff7fff|r10=7fff7fff
+T1 070|aebbdb0f01a2bed4|r14=aaffaaff|r14=aaffaaff
+T1 071|ba45ae22cc67d1c6|r6=aaffaaff xpsr=b9090000|r6=aaffaaff xpsr=b9090000
+T1 072|3dd25d3e42d284fa|r11=aaffffff|-
+T1 073|c24026f81c188056||
+T1 074|e4735c671c059c27|r14=aaffaaff|r14=aaffaaff
+T1 075|919aa3467cdb9a40|r9=ffffffff|r9=ffffffff
+T1 076|127d2693e36246ce|r7=aaffaaff|r7=aaffaaff
+T1 077|887da8f5d2d421b5|r12=aaffaaff|-
+T1 078|e018c96dd3fa9f14||
+T1 079|dbeb71585ab1b711|r5=aaffabff xpsr=a9050000|-
+T1 07a|04c7393da1a0bc7b|r8=fffffeff xpsr=99070000|r8=fffffeff xpsr=99070000
+T1 07b|fc4e30c5a69b423c|r14=ffffffff xpsr=a9060000|r14=ffffffff xpsr=a9060000
+T1 07c|d450ecef16306c81|r1=fbffbaff xpsr=91020000|-
+T1 07d|df750135f201d5ed|r4=afffebff xpsr=a1030000|r4=afffebff xpsr=a1030000
+T1 07e|5ec7cf6c73672329|r8=aaffaaff xpsr=91010000|r8=aaffaaff xpsr=91010000
+T1 07f|e88b09cb65ea885a|r14=aaffaaff xpsr=a1000000|r14=aaffaaff xpsr=a1000000
+T1 080|aa20262b185273ce|r8=7f7f7fff|-
+T1 081|fed1281c6a56003d|r3=7f7f7f7f|r3=7f7f7f7f
+T1 082|d2a6634a4a38c6cf|r8=ff7fff7f xpsr=81030000|r8=ff7fff7f xpsr=81030000
+T1 083|6aabd782de4cd2b8|r14=7fff7fff|r14=7fff7fff
+T1 084|b6eb9c8f6746d220|r4=ffffffff|r4=ffffffff
+T1 085|bf4624410b0bf1ec|r9=ffffff7f|-
+T1 086|76da2fcf01249f69|r14=7f7f7fff|r14=7f7f7fff
+T1 087|67f955b236896609||
+T1 088|7bf6e0aee63e40c1|r7=7f7f7f7f|r7=7f7f7f7f
+T1 089|9e51fa253a851c1e|r12=7f7f7f7f|r12=7f7f7f7f
+T1 08a|6fe36b189d0cb07a|r14=7fffffff|r14=7fffffff
+T1 08b|33ca2c8232231d73|r9=ff7f7f7f|-
+T1 08c|c1ae7f6821b1f292|r0=ffffffff|r0=ffffffff
+T1 08d|7fc21091324e0236|r11=7f7fffff|r11=7f7fffff
+T1 08e|d26257fbdf758e18|r14=7f7f7f7f|-
+T1 08f|4191afd9d5a9a30d|r0=ff7f7f7f xpsr=a9080000|r0=ff7f7f7f xpsr=a9080000
+T1 090|d944a122073c0609|r12=aaaaaaab|r12=aaaaaaab
+T1 091|88bc36b96edd1909|r2=aaaaaaaa|r2=aaaaaaaa
+T1 092|900adc15e68a4911|r14=fbebbabf xpsr=890b0000|-
+T1 093|68ab7d49b5160391|r14=afbeebfe|r14=afbeebfe
+T1 094|1f3e8a506a471e63|r10=fffffffe xpsr=810e0000|r10=fffffffe xpsr=810e0000
+T1 095|5e02ae74c4c5dd1d|r14=ffffffff|r14=ffffffff
+T1 096|fef2109091b18145||
+T1 097|527bc7fbff1bd07e|r3=aaaaaaab xpsr=b10c0000|-
+T1 098|0753e50d802d4e45|r9=aaaaaaab xpsr=99040000|r9=aaaaaaab xpsr=99040000
+T1 099|d824620309c3d03c|r14=aaaaaaaa xpsr=a9050000|-
+T1 09a|83c1f3fbdc858efe|r7=aaaaaaaa|r7=aaaaaaaa
+T1 09b|862f90b97645a484|r8=ffffffff|r8=ffffffff
+T1 09c|ebd9b129d58e11ce|r14=aaaaffff|-
+T1 09d|cd2be724d8f43f24||
+T1 09e|ada842fe966e6c83|r0=aaaaaaab|r0=aaaaaaab
+T1 09f|827c4510f45bab3b|r9=aaabaaaa|r9=aaabaaaa
+T1 0a0|9f4a9cd6a6900b2c|r14=ffffffff|-
+T1 0a1|c27c5943cdf8244c|r1=7fffffff xpsr=31010000|r1=7fffffff xpsr=31010000
+T1 0a2|47820eb589dc4bf7|r10=7fffffff|r10=7fffffff
+T1 0a3|c72dffd3e45c5651|r14=7fffffff|r14=7fffffff
+T1 0a4|19d3be7900beafa2|r14=ffffffff|r14=ffffffff
+T1 0a5|6d0b3ba16a14c161|r2=7fffffff|-
+T1 0a6|3975159d3a5c8e16|r11=ffffffff xpsr=a9050000|r11=ffffffff xpsr=a9050000
+T1 0a7|09e3b476db96e386|r14=7fffffff xpsr=39040000|r14=7fffffff xpsr=39040000
+T1 0a8|98b801d7ba632f06|xpsr=310c0000|xpsr=310c0000
+T1 0a9|ac66ede834fac1c6|r3=ffffffff xpsr=a10d0000|r3=ffffffff xpsr=a10d0000
+T1 0aa|65e1710d76900c0d|r11=7fffffff xpsr=310f0000|r11=7fffffff xpsr=310f0000
+T1 0ab|6fea43628e83c808|r14=7fffffff xpsr=210e0000|-
+T1 0ac|994666d020426d6e|r8=7fffffff xpsr=390a0000|r8=7fffffff xpsr=390a0000
+T1 0ad|205334dad9163708|r4=ffffffff|r4=ffffffff
+T1 0ae|deea5a6403d247cf|r8=ffffffff xpsr=b9090000|-
+T1 0af|0b2c2229489d9f0a|r14=7fffffff xpsr=29080000|r14=7fffffff xpsr=29080000
+T1 0b0|2729cbfdc5b681ee|r6=dbffffff|r6=dbffffff
+T1 0b1|8631f1123a83476f|r11=a57fffff xpsr=99090000|r11=a57fffff xpsr=99090000
+T1 0b2|4667055dcc3e83b3|r14=807fffff|-
+T1 0b3|65e01c581056d53d|r14=807fffff|r14=807fffff
+T1 0b4|e72878ad34506ba2|r6=807fffff|r6=807fffff
+T1 0b5|2a239e6355724727|r11=80ffffff|r11=80ffffff
+T1 0b6|e1eb22015cf9e7e3|r14=ff7fffff|r14=ff7fffff
+T1 0b7|d72006faa7b179f2|r11=ffffffff|-
+T1 0b8|783eebb451188b40|r2=807fffff|r2=807fffff
+T1 0b9|43c11b70110040fa|r9=ffffffff|-
+T1 0ba|ca57e086ab6dbf64|r14=807fffff|r14=807fffff
+T1 0bb|c275ef2531e5fc1c|r5=807fffff xpsr=89060000|r5=807fffff xpsr=89060000
+T1 0bc|9cb70c256dfc3686|r10=807fffff xpsr=91020000|-
+T1 0bd|6b64147b019c8c5b|r14=807fffff xpsr=81030000|r14=807fffff xpsr=81030000
+T1 0be|6e2b41056f2589ec|r5=807fffff xpsr=91010000|r5=807fffff xpsr=91010000
+T1 0bf|ed5d910a0eaf73e3|r4=ffffffff xpsr=81000000|r4=ffffffff xpsr=81000000
+T1 0c0|67dc80903b1cc7ca|r9=ffffffff xpsr=81000000|-
+T1 0c1|2615326fb43cc098|r7=fff7ffff|r7=fff7ffff
+T1 0c2|d7ba1607838fa979|r14=fd5fffff xpsr=81030000|r14=fd5fffff xpsr=81030000
+T1 0c3|2082a5865e1fe542|r14=fd57ffff|r14=fd57ffff
+T1 0c4|644b2b9460277b2d|r12=fd57ffff xpsr=89060000|r12=fd57ffff xpsr=89060000
+T1 0c5|d4cc0f16cfcc0d7d|r14=fd57ffff xpsr=99070000|-
+T1 0c6|24563d81d7cfd4a8|r0=fd7fffff|r0=fd7fffff
+T1 0c7|e3563f657a6a5cd2|r8=ffd7ffff|r8=ffd7ffff
+T1 0c8|caa40102b7adbe9d|r14=ffffffff|r14=ffffffff
+T1 0c9|c0cd40c363551bfd|r5=fd57ffff|r5=fd57ffff
+T1 0ca|1f1e3420e7f07b4d|r7=fd57ffff|r7=fd57ffff
+T1 0cb|814021924cef6c4a|r8=fd57ffff|-
+T1 0cc|44e2a41e6298d725|r14=fd57ffff|r14=fd57ffff
+T1 0cd|1cfbe67863b32500|r9=fd57ffff|r9=fd57ffff
+T1 0ce|4e3ce5ab1ae1637b|r0=ffffffff|-
+T1 0cf|1c13c670c69613ff|r10=fd57ffff|r10=fd57ffff
+T1 0d0|34b5e8baacf3a636|r14=fffff7ff|r14=fffff7ff
+T1 0d1|ceb2cb5ab8667341|r3=ffffffff xpsr=99090000|r3=ffffffff xpsr=99090000
+T1 0d2|f22ab105d120f895|r9=fff807ff xpsr=890b0000|-
+T1 0d3|0b08aa1f378155f1|r14=fff80fff xpsr=990a0000|r14=fff80fff xpsr=990a0000
+T1 0d4|7f2385d5d9f3ad65|r0=fff807ff xpsr=810e0000|r0=fff807ff xpsr=810e0000
+T1 0d5|c0e00f242f94ddf5|r5=fff807ff xpsr=910f0000|r5=fff807ff xpsr=910f0000
+T1 0d6|54f9e58f35dd180b|r8=fffb3fff|r8=fffb3fff
+T1 0d7|ac5001b62dd238cf|r14=fffccfff xpsr=910c0000|-
+T1 0d8|52edf0896ae45b56|r9=fff8ffff xpsr=99040000|r9=fff8ffff xpsr=99040000
+T1 0d9|bbd053d1fe4492c1|r6=ffffffff xpsr=89050000|-
+T1 0da|2817a3c754a85e9e|r11=fff807ff xpsr=99070000|r11=fff807ff xpsr=99070000
+T1 0db|b539b06c88eaf3aa|r14=fff907ff xpsr=89060000|r14=fff907ff xpsr=89060000
+T1 0dc|05129ee9a9ab61c2|r3=fff807ff|-
+T1 0dd|274b5748e0088e81|r12=fff807ff|r12=fff807ff
+T1 0de|49c957ed8ff1a6e5|r14=fff807ff|r14=fff807ff
+T1 0df|3559a2b4a05f9a62|r6=ffffffff|r6=ffffffff
+T1 0e0|a7be7ad7fbdec675|r0=ffff2bff|-
+T1 0e1|12e6e6ad1756411e|r8=ffff2aff xpsr=91010000|r8=ffff2aff xpsr=91010000
+T1 0e2|61b43a812e05beae|r14=ffffffff|r14=ffffffff
+T1 0e3|00be0c3cc722bcc5|r14=fffffeff xpsr=91020000|r14=fffffeff xpsr=91020000
+T1 0e4|aad68cb1e3db4312|r1=ffffebff|r1=ffffebff
+T1 0e5|47f6450ea5e51f8d|r9=ffff3aff|-
+T1 0e6|42ec09ea465277d2|r14=ffff2aff|r14=ffff2aff
+T1 0e7|9b86109e8d5f9506|r6=ffff2aff xpsr=99040000|r6=ffff2aff xpsr=99040000
+T1 0e8|01addebcf1bc5fba|r10=ffff2aff|r10=ffff2aff
+T1 0e9|93b7fa01887dc85c|r14=ffff2aff xpsr=810d0000|r14=ffff2aff xpsr=810d0000
+T1 0ea|dc6d9c6cf5742fe2|xpsr=910f0000|xpsr=910f0000
+T1 0eb|b5adc1e7bc9b8de5|r3=ffffffff xpsr=810e0000|-
+T1 0ec|fcef092fe25203ab|r12=ffffffff xpsr=990a0000|r12=ffffffff xpsr=990a0000
+T1 0ed|eb23a9c875704741|r14=ffff2aff xpsr=890b0000|r14=ffff2aff xpsr=890b0000
+T1 0ee|77b1472cdcf45b1f|r11=ffff2aff|-
+T1 0ef|fa62971ebdbe4944|r4=ffff2aff xpsr=89080000|r4=ffff2aff xpsr=89080000
+T1 0f0|3bdc61b18b7520c7|r12=fffffeff|r12=fffffeff
+T1 0f1|3b64c04cd991bc58|r4=ffffffff|r4=ffffffff
+T1 0f2|0e14ce867d70bd02|r14=fffffeff|-
+T1 0f3|e95c42d30eb116af|r0=ffffffff|r0=ffffffff
+T1 0f4|2a3c3003822f00fc|r14=fffffeff|r14=fffffeff
+T1 0f5|a3e456c8c0fbc003|r2=ffffffff|r2=ffffffff
+T1 0f6|f702130c716ca5ae|r1=fffffeff|r1=fffffeff
+T1 0f7|fd3cc6e43792f132|r8=fffffeff|-
+T1 0f8|7c35a77eefecd56c|r14=fffffeff|r14=fffffeff
+T1 0f9|55215c5fb04e70b6|r8=fffffeff|-
+T1 0fa|89670d450370f681|r2=ffffffff|r2=ffffffff
+T1 0fb|8a71f3e550dc1a59|r12=ffffffff|r12=ffffffff
+T1 0fc|d3ea7f81be9129ed|r14=fffffeff|-
+T1 0fd|947e473643256730|r0=ffffffff xpsr=81030000|r0=ffffffff xpsr=81030000
+T1 0fe|58376479052c4c6d|r8=fffffeff xpsr=91010000|r8=fffffeff xpsr=91010000
+T1 0ff|8732ac975550b0f7|r14=fffffeff xpsr=81000000|r14=fffffeff xpsr=81000000
+T1 it-run-1|0a77a33325b4c172|r1=ffffffff xpsr=a1000000|-
+T1 it-skip-1|f53eb570a1ce2f7c|xpsr=b1010000|xpsr=b1010000
+T1 it-run-2|805b1a1fdbb6145e|r0=fffffffe xpsr=81032800|r0=fffffffe xpsr=81032800
+T1 it-skip-2|c7db4958a5115ce4|xpsr=71025800|xpsr=71025800
+T1 it-run-3|3bf0e9089250d789|r14=ffffff80 xpsr=a9068c00|r14=ffffff80 xpsr=a9068c00
+T1 it-skip-3|308a09813e9f89c4|xpsr=b9079c00|-
+T1 it-run-4|5599f6b6896d5384|r8=ffffff5e xpsr=bd054400|r8=ffffff5e xpsr=bd054400
+T1 it-skip-4|7cafa2df6b431067|xpsr=d045000|xpsr=d045000

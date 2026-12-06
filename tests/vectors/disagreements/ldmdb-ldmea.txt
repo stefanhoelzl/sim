@@ -1,4 +1,0 @@
-D|LDMDB, LDMEA
-T1 unaligned1|qemu=!unaligned|unicorn=r0=3e9971cc r1=55b00be3
-T1 unaligned2|qemu=!unaligned|unicorn=r0=53ae09e1 r3=6ac520f8 r4=4dc3792 r7=1bf34ea9 r8=328d65c0 r11=49a47cd7 r12=60bb16ee
-T1 unaligned3|qemu=!unaligned|unicorn=r0=fb56318c r2=956d48a3 r4=ac075fba r6=c31e76d1 r8=da3510e8 r10=f14c2782 r12=8b633e99 r14=a27a55b0

@@ -1,17 +1,22 @@
 [package]
 name = "sim-vectors"
-description = "The ISA vector generator (tests/vectors/README.md): cases from sim-isa-armv8m's decode tables in three steps linked by files, inputs from the plan, each oracle's results, and the expected outcomes; the files, the QEMU oracle (mps2-an521, Non-secure) over its gdbstub, and the commands inputs, record, expect, gen, and list. Dev-only: no product crate depends on it."
+description = "The ISA vector generator (tests/vectors/README.md): cases from sim-isa-armv8m's decode tables in three steps linked by files, inputs from the plan, the board's results (vectors-oracle in hardware/fw), and the expected outcomes from them alone; the commands inputs, expect, and list. Dev-only: no product crate depends on it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[[bin]]
+name = "sim-vectors"
+path = "src/main.rs"
+
 [dependencies]
 sim.workspace = true
 # The decode tables the cases come from.
 sim-isa-armv8m.workspace = true
-thiserror.workspace = true
+# The files and the windows.
+sim-vectors-format.workspace = true
 
 [dev-dependencies]
 sim-test-support.workspace = true

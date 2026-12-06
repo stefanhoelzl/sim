@@ -63,8 +63,8 @@ each case where the target holds; else the report states what an on-chip runner 
 the results against today's `expected/` lines of the two classes.
 
 ## Spike 4: the MPU
-The MPU's regions cover the code, data, and stack windows ([`layout`](../../../crates/sim-vectors/src/oracle.rs),
-oracle.rs:18-56) and the spikes' area, each read and write at any privilege, XN = 0 (MPU_RBAR, DDI0553 rB.z
+The MPU's regions cover the code, data, and stack windows (`layout` in crates/sim-vectors/src/oracle.rs:18-56 at
+966ea64cd) and the spikes' area, each read and write at any privilege, XN = 0 (MPU_RBAR, DDI0553 rB.z
 §D1.2.171 p.1747), with the default map's attributes for SRAM (DDI0553 rB.z §B8.1 p.265); PRIVDEFENA = 0, MemManage
 enabled. HFNMIENA = 1, since with 0 the MPU is off while FAULTMASK is 1 (DDI0553 rB.z §D1.2.168 p.1744), and many
 inputs have FAULTMASK 1. Spike 3's two classes run with and without the MPU. Measured: identical results for every

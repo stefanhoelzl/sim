@@ -444,7 +444,7 @@ type Shown = BTreeMap<String, (BTreeSet<Pair>, BTreeSet<(usize, u32)>, usize)>;
 /// What the cases with an outcome of the class file `file` of the vectors root `dir` (its `inputs/` and `expected/`)
 /// show, by encoding.
 fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
-    use crate::format::{Expected, ExpectedFile, InputFile};
+    use crate::format::{ExpectedFile, InputFile};
     let read = |sub: &str| std::fs::read_to_string(dir.join(sub).join(file)).unwrap();
     let inputs = InputFile::parse(&read("inputs")).unwrap();
     let expected = ExpectedFile::parse(&read("expected"), &inputs).unwrap();
@@ -454,9 +454,7 @@ fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
     };
     let mut plans = BTreeMap::new();
     for (v, line) in inputs.inputs.iter().zip(&expected.lines) {
-        let Expected::Outcome(o) = &line.expected else {
-            continue;
-        };
+        let o = line;
         let initial = v.state.with_masks(o.masks);
         let Some(e) = class.encodings().iter().position(|n| *n == v.encoding) else {
             continue;

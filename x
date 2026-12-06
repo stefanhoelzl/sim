@@ -22,8 +22,10 @@
   ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
                                        missed mutant; target/mutants/
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
-  ./x vectors ARGS                     the ISA vector generator (inputs, record, expect, gen, list, conformance) on
-                                       tests/vectors, natively
+  ./x vectors ARGS                     the ISA vectors on tests/vectors: inputs, expect, and list natively; record
+                                       [--class C] [--all] [--verify] steps the inputs without a result line of their
+                                       hash on the board under ./x hw, every input again with --all, each run twice
+                                       with --verify; gen [--class C]: inputs, the board's self-test, record, expect
   ./x fuzz SECONDS                     random cases of the translator's cut properties for SECONDS, natively, in the
                                        fuzz profile; a failure prints the line of its fixed case, exit 1
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
@@ -442,8 +444,8 @@ def link_programs(bin_dir, programs):
 
 
 ARM, QEMU, SOFTFLOAT, TESTFLOAT = "arm-gnu-toolchain", "qemu-src", "berkeley-softfloat", "berkeley-testfloat"
-# The Containerfile's configure flags of QEMU: Arm system emulation (the instruction oracle on mps2-an505), TCG
-# plugins, no docs, and no -Werror for a newer host compiler.
+# The configure flags of the native QEMU `./x tools` builds: Arm system emulation (`./x bench-reference` on
+# mps2-an505), TCG plugins, no docs, and no -Werror for a newer host compiler.
 QEMU_FLAGS = ["--target-list=arm-softmmu", "--enable-plugins", "--disable-docs", "--disable-werror"]
 QEMU_PROGRAM = "bin/qemu-system-arm"
 TESTFLOAT_PROGRAM = "bin/testfloat_gen"
@@ -626,12 +628,10 @@ def gate_command(args, unit):
 
 def cargo_env(base):
     """The environment of `./x cargo`: a copy of `base` with the polite containers' jobs unless it sets its own, the
-    native tools first on PATH, and the Unicorn of build_unicorn first on PKG_CONFIG_PATH, which the unicorn-engine
-    crate's build script links instead of compiling its QEMU core again."""
+    native tools first on PATH."""
     env = dict(base)
     env.setdefault("CARGO_BUILD_JOBS", str(polite_cpus()))
     env["PATH"] = prepend(CACHE / "bin", base.get("PATH"))
-    env["PKG_CONFIG_PATH"] = prepend(CACHE / "native/unicorn/lib/pkgconfig", base.get("PKG_CONFIG_PATH"))
     return env
 
 
@@ -865,18 +865,45 @@ def run_tool_tests(argvs, cwd):
 PERF_OPTS = ["--security-opt", f"seccomp={ROOT / 'env/seccomp-perf.json'}", "--security-opt", "label=disable"]
 
 
+# The vectors' board side (hardware/fw): the runner's target and the host binary vectors-oracle, built and run in the
+# dev container under ./x hw.
+VECTORS_RUNNER_TARGET = "thumbv8m.main-none-eabihf"
+VECTORS_RUNNER = f"{TARGET}/{VECTORS_RUNNER_TARGET}/release/vectors-runner"
+
+
+def vectors_hw_command(args):
+    """The shell command `./x hw` runs for vectors-oracle ARGS: the runner built for its target and the host binary run
+    from hardware/fw, on tests/vectors."""
+    build = ["cargo", "build", "--release", "--quiet", "--locked", "-p", "vectors-runner", "--target",
+             VECTORS_RUNNER_TARGET]
+    run = ["cargo", "run", "--release", "--quiet", "--locked", "-p", "vectors-oracle", "--", *args, "--root",
+           str(ROOT / "tests/vectors"), "--runner", VECTORS_RUNNER]
+    return ["bash", "-c", f"cd {shlex.quote(str(ROOT / 'hardware/fw'))} && {shlex.join(build)} && {shlex.join(run)}"]
+
+
 def vectors_code(rest):
-    """`./x vectors ARGS`: the vector generator, the binary `sim-vectors` of the crate sim-vectors-unicorn, built and
-    run by `./x cargo run` in the release profile in the repository's root (it reads and writes tests/vectors there),
-    with the native tools (QEMU, Unicorn) of cargo_env; its exit code. `record` and `gen` run the cases every oracle
-    must reproduce first, and end with their exit code where an oracle doesn't."""
+    """`./x vectors ARGS`: the ISA vectors on tests/vectors. `inputs`, `expect`, and `list` run the binary `sim-vectors`
+    natively by `./x cargo run` in the release profile in the repository's root; `record [--class C] [--all] [--verify]`
+    runs vectors-oracle on the board under `./x hw`, its self-test first; `gen [--class C]` runs inputs, record, then
+    expect. Its exit code, the first that isn't 0."""
     os.chdir(ROOT)
-    run = ["run", "--release", "--quiet", "--locked", "-p", "sim-vectors-unicorn", "--bin", "sim-vectors", "--"]
-    if rest[:1] in (["record"], ["gen"]):
-        code = cargo_code([*run, "conformance"])
-        if code:
+    native = ["run", "--release", "--quiet", "--locked", "-p", "sim-vectors", "--bin", "sim-vectors", "--"]
+    cmd, args = (rest[0], rest[1:]) if rest else ("", [])
+    if cmd == "record":
+        return hw_code(vectors_hw_command(["record", *args]))
+    if cmd != "gen":
+        return cargo_code([*native, *rest])
+    at = args.index("--class") + 1 if "--class" in args else None
+    if at == len(args):
+        sys.exit("x vectors gen: --class needs a class")
+    classes = args[at] if at else "all"
+    steps = [lambda: cargo_code([*native, "inputs", "--class", classes]),
+             lambda: hw_code(vectors_hw_command(["record", *args])),
+             lambda: cargo_code([*native, "expect", "--class", classes])]
+    for step in steps:
+        if code := step():
             return code
-    return cargo_code([*run, *rest])
+    return 0
 
 
 def fuzz_code(rest):

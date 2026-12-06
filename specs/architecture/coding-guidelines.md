@@ -61,8 +61,8 @@ Tests and coverage: see [testing](testing.md).
   - No comparison logic for the product's own invariants in product code, under any switch (`cfg(debug_assertions)`,
     a debug or audit mode): a run-time switch is a debug check by another name. Oracles are tests: they compare
     independent results from outside (the translator at block cap 1 vs the full cap, cache on vs off, the core of sim vs
-    Unicorn/QEMU); where a test must see an internal value, the product offers a read-only inspection seam (a port),
-    not a checking mode.
+    the STM32U575's results); where a test must see an internal value, the product offers a read-only inspection seam
+    (a port), not a checking mode.
 
 ## Clean code
 - `rustfmt`; `clippy -D warnings` plus a selected pedantic set.

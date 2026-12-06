@@ -5,7 +5,7 @@ Read first: [coding guidelines](coding-guidelines.md), [the gate](../process/REA
 
 The test concept: five layers, from one Rust function to whole firmware images and system properties, each with
 the oracle that decides what's right. Each kind of part has its own way in: an instruction set and a core have
-tests by instruction vectors against two independent oracles, a peripheral model by the requirement tests of
+tests by instruction vectors recorded on the silicon, an STM32U575, a peripheral model by the requirement tests of
 its spec, a board by firmware runs, and the engine configurations by comparing the guest's behavior with the
 reference configuration. Adding a core, a peripheral, or a board adds tests in its layer; the concept stays the
 same. The tests belong to the development harness, not to the product.
@@ -15,8 +15,8 @@ same. The tests belong to the development harness, not to the product.
  ─────────────────────────────────────────────────────────────────────────────────────────────
  unit tests           Rust tests per module, compile         the test's own assertions  yes
                       tests, doctests
- ISA tests            one instruction from a given state     two instruction oracles;   yes
-                      (stored vectors, replayed)             hardware where they differ
+ ISA tests            one instruction from a given state     the STM32U575, recorded    yes
+                      (stored vectors, replayed)             by the hardware oracle
  model tests          core and machine tests                 the architecture           yes
                                                              pseudocode
                       register stimulus on one peripheral    the requirement spec       yes
@@ -28,12 +28,8 @@ same. The tests belong to the development harness, not to the product.
                       configuration, split runs, snapshots;  configuration; the bench   speed too
                                                              numbers
 
- ISA vector plan ──► inputs ──► record on oracle 1 ──► results ─┐
-                          └──► record on oracle 2 ──► results ─┤
-                                                               ├─► expect ──► expected outcomes
-                                                               │                ──► replayed by the tests
-                                                               └─► expect ──► disagreements
-                                                                                ──► hardware capture
+ ISA vector plan ──► inputs ──► record on the board (./x hw) ──► results ──► expect ──► expected outcomes
+                                                                                            ──► replayed by the tests
 ```
 
 A check marked "later" in the table joins the gate with the first code it checks.
@@ -42,8 +38,7 @@ A check marked "later" in the table joins the gate with the first code it checks
 - **Test layers**: the five layers of the table, unit tests, ISA tests, model tests, firmware tests, and system
   tests, each a kind of test with its own oracle.
 - **Oracle**: another implementation, or the hardware, whose result decides whether the simulator's result is right.
-- **ISA vector**: one instruction run from a given state with the outcome both instruction oracles produced.
-- **Disagreements**: the cases the instruction oracles disagree on, waiting for a capture on real silicon.
+- **ISA vector**: one instruction run from a given state with the outcome the STM32U575 gave.
 - **Test machine**: a machine with a test core in place of a CPU, fake time, and recorded outputs, which runs a
   model without firmware.
 - **Requirement test**: a model test named after its requirement ID that drives one model through its registers on
@@ -99,14 +94,13 @@ a thread's CPU. The gate also runs the compile tests and the doctests. See [the 
   of levels of every two columns that a word can show and each register field every allowed register, the triples of
   an operation with two edges, and places in IT blocks; a rule fixes every other part of a case: each value of a list with the fault
   it shows, a marker, or a function of the row's number, no random draw. Three steps link only by files
-  (tests/vectors/README.md): `inputs` writes the cases from the plan alone; `record` runs a class's cases on one
-  instruction oracle, Unicorn (in-process) or QEMU (over its gdbstub), single-step, and writes their results; `expect`
-  compares the registers, the flags, the special registers and both stack pointers, and the memory writes.
-- Agreeing outcomes become the expected outcomes, a line per input; the inputs and the expected outcomes change only
+  (tests/vectors/README.md): `inputs` writes the cases from the plan alone; `record` steps a class's cases on the
+  board, an STM32U575 (`vectors-oracle` in hardware/fw, its runner in SRAM, under `./x hw`), and writes its results;
+  `expect` takes the expected outcomes from those results alone. A case compares the registers, the flags, the special
+  registers and both stack pointers, and the memory writes.
+- The board's outcomes are the expected outcomes, a line per input; the inputs and the expected outcomes change only
   by the human's decision (the integer vectors, vectors-and-speed features 3 and 17, fast-tests features 8 and 12b,
-  vector-pipeline features 2 and 3). The ISA tests replay them.
-- `expect` lists the disagreements apart; a hardware capture decides them, and a hardware result, once recorded, is
-  the expected one.
+  vector-pipeline features 2 and 3, hw-oracle feature 2). The ISA tests replay them.
 
 ### Model tests: a core and a peripheral
 A model test runs one model without firmware: a core and its machine against the architecture's pseudocode, a
@@ -166,10 +160,9 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   the timeout, because it runs only the tests of the mutated packages.
 - Scope: the mutant groups the workspace data names. The execution, machine, and front-end crates are in no group,
   because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
-  check cover them. `sim-macros`, `sim-vectors-unicorn`, and `sim-test-support` are in no group either: the tests of the
-  crates that use the macros cover their code, a wrong oracle disagrees with the other one, which the generator
-  records, and a wrong count of the counting allocator fails its own unit tests and the allocation tests of the crates
-  that use it.
+  check cover them. `sim-macros` and `sim-test-support` are in no group either: the tests of the crates that use the
+  macros cover their code, and a wrong count of the counting allocator fails its own unit tests and the allocation
+  tests of the crates that use it.
 - The mutants build in a copy under `target/mutants/`, so the source tree stays untouched; the output per group is
   cargo-mutants' own. The command prints a first line with its job count and the count's inputs (cores, available
   memory, the host's share), then per group a line with its test timeout and a line with the path of its missed
@@ -195,7 +188,9 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 - Branch (condition-level) coverage isn't measured: it needs a nightly toolchain.
 - The driver-module firmware's binaries `fw` and `fw-target-test` and its host binary `fw-host-cli` are outside the
   coverage guarantee; see [driver-module firmware](../../hardware/fw/README.md#limits).
-- The repository holds no hardware capture yet; the disagreements wait for one.
+- The ISA vectors' runner (`vectors-runner`) runs only on the board, and `vectors-oracle`'s probe-rs adapter and
+  command line need the board: they count for no coverage (`coverage-exempt-files`); `vectors-oracle selftest` checks
+  them on the board before each record. See [driver-module firmware](../../hardware/fw/README.md#limits).
 - Firmware tests that compare the output of test firmware with QEMU's golden outputs aren't built; the vector
   generator compares single instructions (ISA tests) only.
 - Not built: assembly tests in the style of QEMU, transcribed Renode robot tests, the firmware tests that need an RTT reader
@@ -218,8 +213,8 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 ## Decisions
 - The authors transcribe exception logic from the architecture's pseudocode, with its function names. Why: it's
   reviewable line by line against the specification.
-- Two oracles, and hardware decides where they disagree. Why: neither oracle holds ground truth for the exception
-  model.
+- The STM32U575 is the only oracle of the ISA vectors. Why: silicon is the ground truth the emulators only
+  approximate (the hw-oracle milestone).
 - The Arm FVP stays out. Why: its license forbids this use.
 - Coverage counts regions, not branches. Why: branch coverage needs a nightly toolchain.
 - Only unit tests count for coverage. Why: a compile test checks the compiler's verdict, and a benchmark runs in the

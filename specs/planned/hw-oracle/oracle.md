@@ -43,6 +43,15 @@ DebugMonitor step, 160 MHz, the read-only code window, and one run per case.
   decoding them: an open monitor, which the exception return into the case clears; an access within 0x24 bytes under
   SP, where the step's frame lies; a case that sets PRIMASK or FAULTMASK (MSR, CPSID); an MSR to MSP, PSP, MSPLIM, or
   PSPLIM ([runner.md](spikes/runner.md), 2 706 inputs).
+- A BKPT input runs on the runner with halting debug and DebugMonitor off and no step: the BKPT escalates to a
+  HardFault with HFSR.DEBUGEVT, as on a device with no debugger (DDI0553 rB.z §B13.4.1 RDVCR), and the HardFault
+  handler collects it; a masked one locks up. The self-test runs a BKPT inside the HardFault handler, expecting a
+  lockup (capture-queue items 9 and 11).
+- A WFI that executes, its IT condition passing, runs the same way: the runner executes it without a step and with
+  debug off; with no interrupt pending the core sleeps, which the debugger sees in DHCSR.S_SLEEP after a wait,
+  records as a sleeping core, and ends with a halt. A WFI its IT block skips retires on the normal route.
+  A stepped WFI retires instead, an IMPLEMENTATION DEFINED choice of a step (DDI0553 rB.z §B13.4.2 p.327 RTHTG)
+  that firmware never meets ([runner.md](spikes/runner.md)).
 - A masked run stops at a BKPT at the case's pc. The debugger writes the instruction, and the xPSR where IT bits are
   set, steps once with halting debug, and pends an NMI, whose stacking frees the runner's registers; the NMI handler
   collects it. The debugger reads SP and the frame under it only where the runner asks.
@@ -77,7 +86,8 @@ mechanisms give the same outcomes with the routing above; a full run of every cl
   0>|<outcome with the case's own, or ->`. The accesses field goes.
 - `expected/<class>.txt`: header `E|<class name>|stm32u575`; a line `<id>|<primask faultmask>|<outcome>`: the case's
   masks where its masked run completed, else 0 0. The `<rule>|<others>` fields, the `-<reason>` lines, and
-  `disagreements/` go.
+  `disagreements/` go. An outcome may be `!lockup`, a case that locks the core up, or `!sleep`, a WFI that puts the
+  core to sleep.
 - tests/vectors/README.md, "Fixed context": "Thread mode, Non-secure state (an STM32U575 with TZEN = 0), the event
   register set, …; Memory map (RAM on the STM32U575): code window `0x2000_0000 + 64K`, data window `0x2001_8000 +
   12K`, stack window `0x2001_B000 + 8K`; the oracle's runner and vector table lie outside them
@@ -90,8 +100,9 @@ mechanisms give the same outcomes with the routing above; a full run of every cl
   (conformance.rs:124-285), its expected lines in the format crate's files.
 - Unit tests: the format crate's round trips (moved), the layout's headroom test ([layout.md](layout.md)),
   `vectors-protocol`'s fill and compare, and `vectors-oracle` against the fakes: a batch, a fault, an SVC, a BKPT
-  case, a `b .` case, an IT state, a lockup, a run under `--verify` that differs, a run on each stepping mechanism,
-  an escape, a stale input, a refused board (TZEN 1, RDP not 0xAA), and `expect` failing on a missing result.
+  case on its own route, a `b .` case, an IT state, a lockup, a run under `--verify` that differs, a run on each
+  stepping mechanism, an escape, a stale input, a refused board (TZEN 1, RDP not 0xAA), and `expect` failing on a
+  missing result.
 
 ## What it deletes
 `crates/sim-vectors-unicorn/`; qemu.rs, rsp.rs, conformance.rs, record.rs, toy.rs, and their tests; the prelude and

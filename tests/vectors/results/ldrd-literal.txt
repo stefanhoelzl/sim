@@ -1,0 +1,92 @@
+R|LDRD (literal)|stm32u575
+T1 000|b4e9dff454d5c35b|!undef_instr|-
+T1 001|30bd9916dd028efa|!undef_instr|-
+T1 002|b2cc3ecee817948a|r9=9e01e95f r14=7fffffff|r9=9e01e95f r14=7fffffff
+T1 003|8cd80c563c839deb|r1=80000000 r14=80000000|r1=80000000 r14=80000000
+T1 004|fab924de087b687f|!undef_instr|-
+T1 005|23a7e558e1a69413|!undef_instr|-
+T1 006|be70beb4a37f1ddc|!undef_instr|-
+T1 007|0d9a3735e508c847|r1=724d2803 r9=8ce4bf9a|r1=724d2803 r9=8ce4bf9a
+T1 008|014f7d926fb032b9|!undef_instr|-
+T1 009|8ba23dd2205611df|!undef_instr|-
+T1 00a|ed82a41018708a0d|r2=ffffffff r14=ffffffff|r2=ffffffff r14=ffffffff
+T1 00b|59e6d762dc1e705c|r3=f752ad08 r4=9169c41f|-
+T1 00c|9b5a69ce20724854|r4=bf9a724d r10=a8835b36|r4=bf9a724d r10=a8835b36
+T1 00d|1e4e400ae3d5adff|r10=0 r14=0|r10=0 r14=0
+T1 00e|9d46f0647462ed78|!undef_instr|-
+T1 00f|6b3d4926d7eaa4f7|!undef_instr|-
+T1 010|50efab283301b72d|r4=1 r14=1|r4=1 r14=1
+T1 011|0083cefbc6d3bf76|r5=6cc722fa r11=6de3994|r5=6cc722fa r11=6de3994
+T1 012|b242f2e44e2c5e9d|!undef_instr|-
+T1 013|33e75b2c6d5e69a0|!undef_instr|-
+T1 014|db63303ae830fd6c|!undef_instr|-
+T1 015|0c6243c9c22684f3|!undef_instr|-
+T1 016|a5b2027fd1028b8a|!undef_instr|-
+T1 017|846aa18fdaa2d8bb|!undef_instr|-
+T1 018|41564bdf4960fd52|!undef_instr|-
+T1 019|fc6aa80374719418|!undef_instr|-
+T1 01a|5c18795642b7fee3|!undef_instr|-
+T1 01b|3f50e5296d6bf776|!undef_instr|-
+T1 01c|ebe35e28bcfde170|!undef_instr|-
+T1 01d|1592829d0e7f4a41|!undef_instr|-
+T1 01e|295f7bd7da0a835f|!undef_instr|-
+T1 01f|2391685aa686fca9|!undef_instr|-
+T1 020|9984ebfadbd368b5|!undef_instr|-
+T1 021|670052c7d365900d|!undef_instr|-
+T1 022|1bc4664b996b3798|!undef_instr|-
+T1 023|214a4b6aded7702a|!undef_instr|-
+T1 024|75b720a86257c108|!undef_instr|-
+T1 025|4eb136eb42884993|!undef_instr|-
+T1 026|f07c641a413a7d03|!undef_instr|-
+T1 027|ea06da3473b950be|!undef_instr|-
+T1 028|615c0361eeaee0bd|!undef_instr|-
+T1 029|49e2ba26b5d5abab|r8=ec47a27a r14=d5308b63|r8=ec47a27a r14=d5308b63
+T1 02a|5e42f4f2b4c4421c|!undef_instr|-
+T1 02b|919087b2f911251e|!undef_instr|-
+T1 02c|bb9968723639f79f|!undef_instr|-
+T1 02d|550a7dd4fc227941|!undef_instr|-
+T1 02e|6f8ec877a1843b25|!undef_instr|-
+T1 02f|dd26a1fcd6c1f9d9|!undef_instr|-
+T1 030|009a8dc5a9f2f856|!undef_instr|-
+T1 031|4fe72c14a5fdf941|!undef_instr|-
+T1 032|5574240c44913060|!undef_instr|-
+T1 033|e3f7bc4370cd82c3|!undef_instr|-
+T1 034|dcf52f77be8eaf04|r0=701e95f r7=1|r0=701e95f r7=1
+T1 035|94ec89dcf424b2ec|r1=a8835b36 r11=bf9a724d|r1=a8835b36 r11=bf9a724d
+T1 036|c97560578abc444b|!undef_instr|-
+T1 037|a9a7a8932fd08128|!undef_instr|-
+T1 038|328407b575ebee81|!undef_instr|-
+T1 039|5e2cbac9f94dbde7|!undef_instr|-
+T1 03a|8d95e0ac7a999689|!undef_instr|-
+T1 03b|084c7c1bb9e0ae53|!undef_instr|-
+T1 03c|911d1b9ba0d2b80d|!undef_instr|-
+T1 03d|113f6dd3082fd748|!undef_instr|-
+T1 03e|939c0764af5b408e|!undef_instr|-
+T1 03f|64c9ea36dcdd9742|!undef_instr|-
+T1 040|f4f2576304e0e713|!undef_instr|-
+T1 041|96e424c7c4b1f7a2|r0=67421d75 r12=d0ab86de|r0=67421d75 r12=d0ab86de
+T1 042|fa6293ed9d7ac781|r8=f7d22d08 r12=91e9441f|r8=f7d22d08 r12=91e9441f
+T1 043|989bceb0f1383a09|r8=80000000 r14=80000000|r8=80000000 r14=80000000
+T1 044|1b266b5a55995c05|!undef_instr|-
+T1 045|2a624ee9371ed11c|!undef_instr|-
+T1 046|2433f9542d8c9f0a|!undef_instr|-
+T1 047|323f13a5b367df82|!undef_instr|-
+T1 048|abb7016f5efffe8a|!undef_instr|-
+T1 049|309563d30d122b36|!undef_instr|-
+T1 04a|97914745192d6742|!undef_instr|-
+T1 04b|7c00b9e9e2cba8ce|!undef_instr|-
+T1 04c|4fbd0ded68e10d66|!undef_instr|-
+T1 04d|eaee9d371237cb0f|!undef_instr|-
+T1 04e|1ff707b391435c8a|!undef_instr|-
+T1 04f|580e7ea14c575bce|!undef_instr|-
+T1 050|a7fe520c57748c33|!undef_instr|-
+T1 it-run-1|d47c42c91d45ab5b|r0=fc57b20d r1=966ec924 xpsr=11000000|-
+T1 it-skip-1|526c7503c08c2bc6|xpsr=c1010000|xpsr=c1010000
+T1 it-run-2|3480f515c2e53a74|r0=edc8237b r1=87df3a15 xpsr=21033800|r0=edc8237b r1=87df3a15 xpsr=21033800
+T1 it-skip-2|e5e92b2e15781a1f|xpsr=d1025800|xpsr=d1025800
+T1 it-run-3|26eb5eee421bab3a|r0=0 r1=0 xpsr=89061c00|r0=0 r1=0 xpsr=89061c00
+T1 it-skip-3|f974d50b828d2634|xpsr=19073400|-
+T1 it-run-4|601f02e336be57a3|r0=7fffffff r1=7fffffff xpsr=ad058000|r0=7fffffff r1=7fffffff xpsr=ad058000
+T1 it-skip-4|24f1ecdd9511738e|xpsr=bd048800|xpsr=bd048800
+T1 it-undefined-run-1|afa3efb5c5e3965c|!undef_instr|-
+T1 it-undefined-skip-1|82f7a46273e5e9a8|xpsr=c10d0000|xpsr=c10d0000
