@@ -28,7 +28,7 @@ use sim_test_support as _;
 mod uc;
 
 use sim_vectors::format::{Block, Exception, Final, Insn, Outcome, State, XPSR_T, changed_runs};
-use sim_vectors::oracle::{Access, Oracle, OracleError, Oracles, Prelude, TracingOracle, layout};
+use sim_vectors::oracle::{Access, Oracle, OracleError, Prelude, layout};
 use sim_vectors::qemu::{Qemu, QemuConfig};
 
 /// What the oracle needs of the emulator: a port, so the tests inject the engine's failures.
@@ -282,27 +282,22 @@ impl Oracle for Unicorn {
             writes: changed_runs(&initial.mem, &after),
         })))
     }
-}
 
-impl TracingOracle for Unicorn {
     fn accesses(&self) -> &[Access] {
         self.engine.accesses()
     }
 }
 
-/// The oracles of the generator: Unicorn, which traces the accesses, and QEMU (`qemu-system-arm` on PATH).
+/// The oracle of `name`: `unicorn`, which traces its accesses, or `qemu` (`qemu-system-arm` on PATH).
 ///
 /// # Errors
-/// Either can't start.
-pub fn oracles() -> Result<Oracles, OracleError> {
-    both(|| Qemu::spawn(&QemuConfig::default()))
-}
-
-/// Unicorn and the oracle that `start` starts.
-fn both<O: Oracle + 'static>(
-    start: impl FnOnce() -> Result<O, OracleError>,
-) -> Result<Oracles, OracleError> {
-    Unicorn::new().and_then(|unicorn| start().map(|second| Oracles::new(unicorn, second)))
+/// Another name, or the oracle can't start.
+pub fn oracle(name: &str) -> Result<Box<dyn Oracle>, OracleError> {
+    match name {
+        "unicorn" => Unicorn::new().map(|u| Box::new(u) as Box<dyn Oracle>),
+        "qemu" => Qemu::spawn(&QemuConfig::default()).map(|q| Box::new(q) as Box<dyn Oracle>),
+        _ => Err(OracleError::Engine(format!("no oracle {name}"))),
+    }
 }
 
 #[cfg(test)]

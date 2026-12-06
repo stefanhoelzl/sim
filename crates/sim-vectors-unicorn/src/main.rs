@@ -8,7 +8,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = sim_vectors::cli::run(
         &args,
-        &mut sim_vectors_unicorn::oracles,
+        &mut sim_vectors_unicorn::oracle,
         &mut std::io::stdout(),
     );
     std::process::exit(code);

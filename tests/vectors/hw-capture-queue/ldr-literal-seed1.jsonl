@@ -1,2 +1,0 @@
-{"class":"LDR (literal)","encoding":"T2","file":"disagreements/ldr-literal-s1-T2-1.json","id":"ldr-literal-s1-T2-1","insn":"f8df dfff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"LDR (literal)","encoding":"T2","file":"disagreements/ldr-literal-s1-T2-2.json","id":"ldr-literal-s1-T2-2","insn":"f85f d45c","reason":"oracles disagree: qemu vs unicorn"}

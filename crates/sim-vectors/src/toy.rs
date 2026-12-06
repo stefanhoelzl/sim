@@ -2,7 +2,7 @@
 //! length and every other register as it was, unless the script says otherwise.
 
 use crate::format::{Exception, Final, Insn, Outcome, State, changed_runs};
-use crate::oracle::{Access, Oracle, OracleError, TracingOracle, layout};
+use crate::oracle::{Access, Oracle, OracleError, layout};
 
 /// The toy.
 #[derive(Debug, Default)]
@@ -11,8 +11,6 @@ pub(crate) struct Toy {
     pub(crate) name: &'static str,
     /// The address it reads instead of the word at the first register in the data window, if any.
     pub(crate) read_at: Option<u32>,
-    /// Whether it reads at that register's value itself, not at its word.
-    pub(crate) unmasked: bool,
     /// Raises `Other("quirk")` where R1 is odd and N set: a disagreement with a toy without it.
     pub(crate) quirk: bool,
     /// Sets these bits of the xPSR.
@@ -40,7 +38,7 @@ impl Toy {
         let data = layout::DATA..layout::DATA + layout::DATA_SIZE;
         let addr = self.read_at.or_else(|| {
             let base = initial.regs[..13].iter().find(|r| data.contains(r))?;
-            Some(if self.unmasked { *base } else { base & !3 })
+            Some(base & !3)
         })?;
         Some(Access {
             addr,
@@ -84,9 +82,7 @@ impl Oracle for Toy {
             writes: changed_runs(&initial.mem, &initial.mem),
         })))
     }
-}
 
-impl TracingOracle for Toy {
     fn accesses(&self) -> &[Access] {
         &self.trace
     }

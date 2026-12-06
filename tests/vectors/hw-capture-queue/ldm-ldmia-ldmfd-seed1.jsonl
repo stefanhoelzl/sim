@@ -1,3 +1,0 @@
-{"class":"LDM, LDMIA, LDMFD","encoding":"T1","file":"disagreements/ldm-ldmia-ldmfd-s1-T1-1.json","id":"ldm-ldmia-ldmfd-s1-T1-1","insn":"c9ff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"LDM, LDMIA, LDMFD","encoding":"T2","file":"disagreements/ldm-ldmia-ldmfd-s1-T2-1.json","id":"ldm-ldmia-ldmfd-s1-T2-1","insn":"e8be 1714","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"LDM, LDMIA, LDMFD","encoding":"T2","file":"disagreements/ldm-ldmia-ldmfd-s1-T2-2.json","id":"ldm-ldmia-ldmfd-s1-T2-2","insn":"e896 5fff","reason":"oracles disagree: qemu vs unicorn"}

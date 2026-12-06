@@ -111,7 +111,7 @@ impl Plan<'_> {
 
     /// Whether the word of `row` stands at its place and is the one `word` asks for.
     fn asked(&self, row: &Row, word: Word) -> bool {
-        self.case(row, 0)
+        self.case(row)
             .is_some_and(|prepared| self.asks(row, &prepared.case, word))
     }
 

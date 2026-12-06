@@ -1,2 +1,0 @@
-{"class":"PLD, PLDW (register)","encoding":"T1","file":"disagreements/pld-pldw-register-T1-3.json","id":"pld-pldw-register-T1-3","insn":"f831 f031","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"PLD, PLDW (register)","encoding":"T1","file":"disagreements/pld-pldw-register-T1-4.json","id":"pld-pldw-register-T1-4","insn":"f830 f022","reason":"oracles disagree: qemu vs unicorn"}

@@ -1,8 +1,6 @@
 # Feature 3: the three steps and their files
 
-Status: agreed by the human (2026-12-06) after its design read: the results carry both outcomes, a spike of
-QEMU's cost and stray stores first, the files section is the formats' agreed text.
-Milestone: [vector-pipeline](README.md).
+Status: done (gate passed on 4b0ca2af9; [the spike](spikes/regions.md)). Milestone: [vector-pipeline](README.md).
 
 ## Goal
 `./x vectors gen` becomes three commands linked only by files: `inputs` writes each class's cases from the plan with
@@ -52,8 +50,11 @@ unique per class. An outcome is format A's field 7: `!<kind>`, or the changes, e
   `<id>|<primask faultmask>|<outcome>|<rule>|<others>`, the masks the outcome holds with, the rule and the
   `<oracle>=<outcome>` of the others empty unless a ruling set the outcome; or `<id>|-<reason>` with the reasons
   `disagree`, `unpredictable`, `platform`, `unexpected`.
-- **`disagreements/<class>.txt`:** header `D|<class name>`; a line `<id>|<oracle>=<outcome> ...`, the outcomes with
-  PRIMASK and FAULTMASK 0, for each case whose expected line is `-disagree` or ruled.
+- **`disagreements/<class>.txt`:** header `D|<class name>`; a line `<id>|<oracle>=<outcome>|<oracle>=<outcome>`,
+  the outcomes with PRIMASK and FAULTMASK 0, for each case whose expected line is `-disagree` or ruled.
+
+Each `<oracle>=<outcome>` is a `|` field of its own, in `expected/` as in `disagreements/`: an outcome contains
+spaces (the human, 2026-12-06).
 
 tests/vectors/README.md takes this section's text as its format description, with each pattern's byte at an address
 written out as `Memory::byte` computes it (crates/sim-vectors/src/plan/values.rs:437-460); its "add-only" policy

@@ -193,7 +193,7 @@ fn sufficing(plan: &Plan<'_>, rows: &[crate::plan::Row], two: &[(usize, usize)])
 fn cases_show_their_rows(plan: &Plan<'_>, rows: &[crate::plan::Row]) -> Vec<(String, usize)> {
     let mut out = Vec::new();
     for row in rows {
-        let Some(prepared) = plan.case(row, 0) else {
+        let Some(prepared) = plan.case(row) else {
             out.push((row.name.clone(), usize::MAX));
             continue;
         };
@@ -422,8 +422,7 @@ fn vector_sets(plan: &Plan<'_>, (word, s): (u32, &crate::format::State)) -> Opti
 
 /// The state's parts of the vector `v`, each with its value: N, Z, C, V, Q, the GE bits, SPSEL, MSP the same as PSP,
 /// nPRIV, BASEPRI, PRIMASK, FAULTMASK, and whether in an IT block.
-fn state_parts(v: &crate::format::Vector) -> Vec<(usize, u32)> {
-    let s = &v.initial;
+fn state_parts(s: &crate::format::State) -> Vec<(usize, u32)> {
     let it = s.xpsr >> 25 & 3 | (s.xpsr >> 10 & 0x3F) << 2;
     let mut parts: Vec<u32> = (27..32).map(|b| s.xpsr >> b & 1).collect();
     parts.extend((16..20).map(|b| s.xpsr >> b & 1));
@@ -442,16 +441,23 @@ fn state_parts(v: &crate::format::Vector) -> Vec<(usize, u32)> {
 /// The pairs and the state's parts of the vectors by encoding, and the vectors whose fields have no class.
 type Shown = BTreeMap<String, (BTreeSet<Pair>, BTreeSet<(usize, u32)>, usize)>;
 
-/// What the vectors of the format A file `file` of `dir` show, by encoding.
+/// What the cases with an outcome of the class file `file` of the vectors root `dir` (its `inputs/` and `expected/`)
+/// show, by encoding.
 fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
-    let text = std::fs::read_to_string(dir.join(file)).unwrap();
-    let vectors = crate::format::VectorFile::parse(&text).unwrap();
+    use crate::format::{Expected, ExpectedFile, InputFile};
+    let read = |sub: &str| std::fs::read_to_string(dir.join(sub).join(file)).unwrap();
+    let inputs = InputFile::parse(&read("inputs")).unwrap();
+    let expected = ExpectedFile::parse(&read("expected"), &inputs).unwrap();
     let mut out = Shown::new();
-    let Some(class) = Class::all().into_iter().find(|c| c.name() == vectors.class) else {
+    let Some(class) = Class::all().into_iter().find(|c| c.name() == inputs.class) else {
         return out;
     };
     let mut plans = BTreeMap::new();
-    for v in &vectors.tests {
+    for (v, line) in inputs.inputs.iter().zip(&expected.lines) {
+        let Expected::Outcome(o) = &line.expected else {
+            continue;
+        };
+        let initial = v.state.with_masks(o.masks);
         let Some(e) = class.encodings().iter().position(|n| *n == v.encoding) else {
             continue;
         };
@@ -460,8 +466,8 @@ fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
         };
         let plan = plans.entry(e).or_insert_with(|| Plan::new(class, e, rule));
         let entry = out.entry(v.encoding.clone()).or_default();
-        entry.1.extend(state_parts(v));
-        let Some(sets) = vector_sets(plan, (v.insn.word(), &v.initial)) else {
+        entry.1.extend(state_parts(&initial));
+        let Some(sets) = vector_sets(plan, (v.insn.word(), &initial)) else {
             entry.2 += 1;
             continue;
         };
@@ -470,21 +476,18 @@ fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
     out
 }
 
-/// The old set (`SIM_OLD`, a directory of format A files) against the new one (`tests/vectors/thumb`): the old pairs,
-/// mapped to the classes, counted on the new set, and the state's parts the old set has and the new one hasn't.
+/// The old set (`SIM_OLD`, a vectors root with `inputs/` and `expected/`) against the new one (`tests/vectors`): the
+/// old pairs, mapped to the classes, counted on the new set, and the state's parts the old set has and the new one
+/// hasn't.
 #[test]
 #[ignore = "the detection's comparison of two sets, by hand"]
 fn the_new_set_shows_the_old_ones_pairs_and_states() {
     let old = std::path::PathBuf::from(std::env::var("SIM_OLD").unwrap());
-    let new =
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/thumb");
+    let new = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors");
     let (mut pairs, mut kept, mut states, mut lost_states) = (0, 0, 0, 0);
-    for entry in std::fs::read_dir(&old).unwrap() {
+    for entry in std::fs::read_dir(old.join("inputs")).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
-        let text = std::path::Path::new(&name)
-            .extension()
-            .is_some_and(|x| x == "txt");
-        if name == "undefined.txt" || !text {
+        if name == "undefined.txt" {
             continue;
         }
         let (before, after) = (shown_by(&old, &name), shown_by(&new, &name));

@@ -1,0 +1,4 @@
+D|LDRD (immediate)
+T1 unaligned1|qemu=!unaligned|unicorn=r1=6cc7a27a r2=6deb914
+T1 unaligned2|qemu=!unaligned|unicorn=r1=4924fcd7 r8=e0bb166e
+T1 unaligned3|qemu=!unaligned|unicorn=r1=0 r14=0

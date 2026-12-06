@@ -1,0 +1,118 @@
+E|PLD, PLDW (immediate)|unicorn qemu
+T1 000|0 0|||
+T1 001|1 0|||
+T1 002|0 1|||
+T1 003|1 1|||
+T1 004|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=5606 xpsr=e8060000
+T1 005|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=36e6 xpsr=38070000
+T1 006|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=!bus_fault
+T1 007|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=46f6 xpsr=f8040000
+T1 008|1 1|||
+T1 009|0 1|||
+T1 00a|1 0|||
+T1 00b|0 0|||
+T1 00c|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=9646 xpsr=580a0000
+T1 00d|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=a656 xpsr=a80b0000
+T1 00e|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=26d6 xpsr=b8090000
+T1 00f|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=36e6 xpsr=48080000
+T1 010|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=5606 xpsr=88080000
+T1 011|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=a656 xpsr=78090000
+T1 012|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=a656 xpsr=480b0000
+T1 013|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=d686 xpsr=b80a0000
+T1 014|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=46f6 xpsr=400e0000
+T1 015|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=e696 xpsr=b00f0000
+T1 016|1 0|||
+T1 017|0 0|||
+T1 018|1 0|||
+T1 019|0 0|||
+T1 01a|1 1|||
+T1 01b|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=16c6 xpsr=28060000
+T1 01c|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=!bus_fault
+T1 01d|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=36e6 xpsr=20030000
+T1 01e|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=e696 xpsr=10010000
+T1 01f|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=46f6 xpsr=e0000000
+T1 020|0 0|||
+T1 021|1 0|||
+T1 022|0 1|||
+T1 023|1 1|||
+T1 024|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=8636 xpsr=c8060000
+T1 025|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=9646 xpsr=38070000
+T1 026|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=d686 xpsr=8050000
+T1 027|0 0||PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=e696 xpsr=f8040000
+T1 it-run-1|0 0|xpsr=51000000||
+T1 it-skip-1|1 0|xpsr=11010000||
+T1 it-run-2|0 1|xpsr=d1035800||
+T1 it-skip-2|1 1|xpsr=51027800||
+T1 it-run-3|1 0|xpsr=89069c00||
+T1 it-skip-3|0 0|xpsr=e907b400||
+T1 it-run-4|0 0|xpsr=2d05c000|PLD, PLDW (immediate) T1: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=a656 xpsr=2c05c000
+T1 it-skip-4|0 1|xpsr=9d04c800||
+T2 000|0 0|||
+T2 001|1 0|||
+T2 002|0 1|||
+T2 003|1 1|||
+T2 004|1 0|||
+T2 005|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=e696 xpsr=38070000
+T2 006|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=f6a6 xpsr=28050000
+T2 007|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=8636 xpsr=f8040000
+T2 008|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=b666 xpsr=b00c0000
+T2 009|0 1|||
+T2 00a|1 0|||
+T2 00b|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=36e6 xpsr=a00e0000
+T2 00c|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=46f6 xpsr=580a0000
+T2 00d|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=9646 xpsr=a80b0000
+T2 00e|0 0|||
+T2 00f|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=f6a6 xpsr=48080000
+T2 010|0 1|||
+T2 011|1 1|||
+T2 012|0 0|||
+T2 013|1 0|||
+T2 014|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=7626 xpsr=400e0000
+T2 015|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=c676 xpsr=b00f0000
+T2 016|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=a656 xpsr=a00d0000
+T2 017|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=6b6 xpsr=700c0000
+T2 018|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=9646 xpsr=18040000
+T2 019|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=f6a6 xpsr=e8050000
+T2 01a|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=16c6 xpsr=d8070000
+T2 01b|0 1|||
+T2 01c|0 0|||
+T2 01d|1 0|||
+T2 01e|0 1|||
+T2 01f|1 1|||
+T2 020|0 0|||
+T2 021|1 0|||
+T2 022|0 1|||
+T2 023|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=36e6 xpsr=30020000
+T2 024|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=5606 xpsr=c8060000
+T2 025|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=9646 xpsr=38070000
+T2 026|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=a656 xpsr=8050000
+T2 027|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=36e6 xpsr=f8040000
+T2 028|1 1|||
+T2 029|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=e696 xpsr=600d0000
+T2 02a|1 0|||
+T2 02b|0 0|||
+T2 02c|0 1|||
+T2 02d|1 1|||
+T2 02e|0 0|||
+T2 02f|1 0|||
+T2 030|0 1|||
+T2 031|1 1|||
+T2 032|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=f6a6 xpsr=480b0000
+T2 033|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=9646 xpsr=b80a0000
+T2 034|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=c676 xpsr=400e0000
+T2 035|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=46f6 xpsr=b00f0000
+T2 036|1 0|||
+T2 037|0 0|||
+T2 038|1 0|||
+T2 039|0 0|||
+T2 03a|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=b666 xpsr=d8070000
+T2 03b|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=e696 xpsr=28060000
+T2 03c|0 0||PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=6616 xpsr=d0020000
+T2 it-run-1|0 0|xpsr=91000000||
+T2 it-skip-1|1 0|xpsr=61010000||
+T2 it-run-2|0 1|xpsr=61035800||
+T2 it-skip-2|1 1|xpsr=51028800||
+T2 it-run-3|1 0|xpsr=6906a400||
+T2 it-skip-3|0 0|xpsr=907b400||
+T2 it-run-4|0 0|xpsr=8d05c000|PLD, PLDW (immediate) T2: DDI0553 rB.z §C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"|qemu=pc=5606 xpsr=8c05c000
+T2 it-skip-4|0 1|xpsr=fd04cc00||

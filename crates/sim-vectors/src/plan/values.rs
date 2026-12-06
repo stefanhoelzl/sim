@@ -400,18 +400,8 @@ pub(crate) const TARGETS: [u32; 4] = [
 /// for each value of the low two bits, the next the same words of [`TARGETS`] with the Thumb bit, all words alike.
 pub(crate) const LOADED_TARGETS: usize = TARGET_BITS.len() + TARGETS.len();
 
-/// What the words of memory hold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Memory {
-    /// Every word this.
-    Word(u32),
-    /// Every byte of the function of this number.
-    Function(usize),
-    /// Words that are branch targets in the code window, their low two bits these.
-    Targets(u32),
-    /// The bytes no store writes: low nibble 6, the high nibble stepping by 5 from byte to byte.
-    Store,
-}
+/// What the words of memory hold, an input's pattern.
+pub(crate) use crate::format::Memory;
 
 /// The functions of a load's memory, each with the fault it shows. The low 7 bits of a byte are 2 to 126 and differ from
 /// those of the 124 bytes on either side, so a wrong address shows; the sign alternates.
@@ -433,31 +423,6 @@ pub(crate) const FUNCTIONS: [(&str, &str); 4] = [
         "every second word negative in every byte: the sign of the next word",
     ),
 ];
-
-impl Memory {
-    /// The byte at `addr`; without its low two bits where a word of it is loaded to SP (`sp`), so that the word is a
-    /// multiple of 4 at any alignment.
-    pub(crate) fn byte(self, addr: u32, sp: bool) -> u8 {
-        let lane = |word: u32| word.to_le_bytes()[addr as usize % 4];
-        let byte = match self {
-            Self::Word(word) => lane(word),
-            Self::Function(k) => {
-                let sign = match k {
-                    0 => addr,
-                    1 => addr + 1,
-                    2 => addr >> 1,
-                    _ => addr >> 2,
-                } & 1;
-                // Below 128.
-                let low = u8::try_from(2 + u64::from(addr) * 37 % 125).unwrap_or(0);
-                if sign == 1 { low | 0x80 } else { low }
-            }
-            Self::Targets(bits) => lane(layout::CODE + 0x4000 + ((addr >> 2 & 0xFF) << 6) + bits),
-            Self::Store => u8::try_from(((addr % 16 * 5 + 3) % 16) << 4 | 6).unwrap_or(0),
-        };
-        if sp { byte & !3 } else { byte }
-    }
-}
 
 /// Bit `k` of the state an instruction preserves, in the row `number`: the parity of the bits of `number` that `k` has. The
 /// columns of the k are those of an orthogonal array: within any 32 rows from a multiple of 32, every two of the 31 take

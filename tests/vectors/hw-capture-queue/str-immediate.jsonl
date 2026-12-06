@@ -1,4 +1,0 @@
-{"class":"STR (immediate)","encoding":"T3","file":"disagreements/str-immediate-T3-1.json","id":"str-immediate-T3-1","insn":"f8cf efff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STR (immediate)","encoding":"T3","file":"disagreements/str-immediate-T3-2.json","id":"str-immediate-T3-2","insn":"f8cf d184","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STR (immediate)","encoding":"T4","file":"disagreements/str-immediate-T4-1.json","id":"str-immediate-T4-1","insn":"f84f acff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STR (immediate)","encoding":"T4","file":"disagreements/str-immediate-T4-2.json","id":"str-immediate-T4-2","insn":"f84f 8cff","reason":"oracles disagree: qemu vs unicorn"}

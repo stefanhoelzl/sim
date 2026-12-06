@@ -28,13 +28,12 @@ same. The tests belong to the development harness, not to the product.
                       configuration, split runs, snapshots;  configuration; the bench   speed too
                                                              numbers
 
- ISA vector generator ──► oracle 1 ─┐
-                      └─► oracle 2 ─┤
-                                    ├─ agree ────► stored vectors
-                                    │                ──► replayed by the tests
-                                    └─ disagree ─► disagreement records
-                                                   hardware-capture queue
-                                                     ──► hardware capture
+ ISA vector plan ──► inputs ──► record on oracle 1 ──► results ─┐
+                          └──► record on oracle 2 ──► results ─┤
+                                                               ├─► expect ──► expected outcomes
+                                                               │                ──► replayed by the tests
+                                                               └─► expect ──► disagreements
+                                                                                ──► hardware capture
 ```
 
 A check marked "later" in the table joins the gate with the first code it checks.
@@ -44,7 +43,7 @@ A check marked "later" in the table joins the gate with the first code it checks
   tests, each a kind of test with its own oracle.
 - **Oracle**: another implementation, or the hardware, whose result decides whether the simulator's result is right.
 - **ISA vector**: one instruction run from a given state with the outcome both instruction oracles produced.
-- **Hardware-capture queue**: the disagreements waiting for a capture on real silicon.
+- **Disagreements**: the cases the instruction oracles disagree on, waiting for a capture on real silicon.
 - **Test machine**: a machine with a test core in place of a CPU, fake time, and recorded outputs, which runs a
   model without firmware.
 - **Requirement test**: a model test named after its requirement ID that drives one model through its registers on
@@ -99,13 +98,15 @@ a thread's CPU. The gate also runs the compile tests and the doctests. See [the 
   registers it reads with five edges and a list each, the flags, the state it reads), so that a row shows every pair
   of levels of every two columns that a word can show and each register field every allowed register, the triples of
   an operation with two edges, and places in IT blocks; a rule fixes every other part of a case: each value of a list with the fault
-  it shows, a marker, or a function of the row's number, no random draw. It runs each single-step against the two
-  instruction oracles, Unicorn (in-process) and QEMU (over its gdbstub), compares the registers, the flags, the
-  special registers and both stack pointers, and the memory writes, and shrinks a disagreeing case.
-- Agreeing outcomes become vectors, a line each with the complete inputs (format A), add-only, except a
-  regeneration the human decides (the integer vectors, vectors-and-speed features 3 and 17, fast-tests features 8 and 12b). The ISA tests replay
-  them.
-- The vector generator stores a disagreement on its own and queues it for a hardware capture; a hardware capture decides.
+  it shows, a marker, or a function of the row's number, no random draw. Three steps link only by files
+  (tests/vectors/README.md): `inputs` writes the cases from the plan alone; `record` runs a class's cases on one
+  instruction oracle, Unicorn (in-process) or QEMU (over its gdbstub), single-step, and writes their results; `expect`
+  compares the registers, the flags, the special registers and both stack pointers, and the memory writes.
+- Agreeing outcomes become the expected outcomes, a line per input; the inputs and the expected outcomes change only
+  by the human's decision (the integer vectors, vectors-and-speed features 3 and 17, fast-tests features 8 and 12b,
+  vector-pipeline features 2 and 3). The ISA tests replay them.
+- `expect` lists the disagreements apart; a hardware capture decides them, and a hardware result, once recorded, is
+  the expected one.
 
 ### Model tests: a core and a peripheral
 A model test runs one model without firmware: a core and its machine against the architecture's pseudocode, a
@@ -194,7 +195,7 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 - Branch (condition-level) coverage isn't measured: it needs a nightly toolchain.
 - The driver-module firmware's binaries `fw` and `fw-target-test` and its host binary `fw-host-cli` are outside the
   coverage guarantee; see [driver-module firmware](../../hardware/fw/README.md#limits).
-- The repository holds no hardware capture yet; the queued disagreements wait for one.
+- The repository holds no hardware capture yet; the disagreements wait for one.
 - Firmware tests that compare the output of test firmware with QEMU's golden outputs aren't built; the vector
   generator compares single instructions (ISA tests) only.
 - Not built: assembly tests in the style of QEMU, transcribed Renode robot tests, the firmware tests that need an RTT reader

@@ -10,6 +10,11 @@
 //! shows as an exception entry, IPSR not 0 after the step, and its kind comes from CFSR, HFSR, and SFSR;
 //! `system_reset` (which keeps the RAM) then returns to Secure Thread mode, as it does before a step after one that
 //! dropped the privilege, which no MSR can raise again.
+//!
+//! Before every case the session writes the case's three regions in full ([`crate::oracle::regions`]), each byte its
+//! block's or zero, and the oracles' Non-secure area, which a store from a small base can reach: what the last case or
+//! its exception entry wrote is gone. Every other Non-secure address a case can store to faults or reads as zero (the
+//! memory protection controllers); the system control space keeps a store until the next reset.
 
 use std::os::linux::net::SocketAddrExt as _;
 use std::os::unix::net::{SocketAddr, UnixStream};
@@ -19,7 +24,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crate::format::{Block, Exception, Final, Insn, Outcome, State, XPSR_T, changed_runs};
-use crate::oracle::{Oracle, OracleError, Prelude, layout, prelude_secure};
+use crate::oracle::{Oracle, OracleError, Prelude, layout, prelude_secure, regions};
 use crate::rsp::{Rsp, Transport};
 
 /// The GDB number of xPSR in QEMU's M-profile core description.
@@ -58,8 +63,6 @@ pub(crate) const SETUP: [(u32, u32); 9] = [
 pub(crate) const RESET_POLLS: usize = 1000;
 /// Steps of the prelude QEMU may answer before it ran one (the first after a reset), counted like [`RESET_POLLS`].
 pub(crate) const STEP_POLLS: usize = 1000;
-/// The bytes below R13 an exception entry may have written, zeroed before the next step.
-pub(crate) const FRAME_AREA: u32 = 0x100;
 /// The special registers the debugger reads back, by their names in the target description, in the order of
 /// `State`'s fields: those of the core's security state.
 pub(crate) const SPECIAL: [&str; 6] = ["msp", "psp", "primask", "faultmask", "basepri", "control"];
@@ -79,7 +82,6 @@ pub(crate) enum Core {
 #[derive(Debug)]
 pub(crate) struct Session {
     rsp: Rsp,
-    dirty: Vec<(u32, usize)>,
     /// The GDB numbers of [`SPECIAL`].
     special: [u32; 6],
     core: Core,
@@ -96,6 +98,35 @@ fn vector_table(handlers: u32) -> Vec<u8> {
         .collect()
 }
 
+/// The handlers, `b .` loops, a word each.
+fn handlers() -> Vec<u8> {
+    [0xFE, 0xE7].repeat(128)
+}
+
+/// The oracles' Non-secure area: its vector table and its handlers, the rest zero; the prelude is written over it.
+pub(crate) fn non_secure_area() -> Vec<u8> {
+    let mut area = vec![0; layout::NON_SECURE_SIZE as usize];
+    let table = vector_table(layout::HANDLERS_NS);
+    area[..table.len()].copy_from_slice(&table);
+    let at = (layout::HANDLERS_NS - layout::NON_SECURE) as usize;
+    let loops = handlers();
+    area[at..at + loops.len()].copy_from_slice(&loops);
+    area
+}
+
+/// The bytes of the region `start..end`: those of `blocks` inside it, the rest zero.
+pub(crate) fn filled((start, end): (u32, u32), blocks: &[Block]) -> Vec<u8> {
+    let mut data = vec![0; (end - start) as usize];
+    for b in blocks {
+        for (addr, byte) in (b.addr..).zip(&b.data) {
+            if (start..end).contains(&addr) {
+                data[(addr - start) as usize] = *byte;
+            }
+        }
+    }
+    data
+}
+
 impl Session {
     /// Takes a new connection over: reads the special registers' numbers, writes the vector tables, the handlers,
     /// and the prelude's Secure part, and resets the machine. The core is Secure and the SAU off, so every address
@@ -104,7 +135,7 @@ impl Session {
         let mut rsp = Rsp::new(stream);
         rsp.command("?")?;
         let special = special_numbers(&mut rsp)?;
-        let loops = [0xFE, 0xE7].repeat(128);
+        let loops = handlers();
         rsp.write_mem(layout::VECTOR_TABLE, &vector_table(layout::HANDLERS))?;
         rsp.write_mem(layout::HANDLERS, &loops)?;
         rsp.write_mem(layout::PRELUDE_SECURE, &prelude_secure())?;
@@ -112,7 +143,6 @@ impl Session {
         rsp.write_mem(layout::HANDLERS_NS, &loops)?;
         let mut session = Self {
             rsp,
-            dirty: Vec::new(),
             special,
             core: Core::Reset,
         };
@@ -152,9 +182,6 @@ impl Session {
         if ipsr != 0 {
             let kind = self.exception(ipsr)?;
             self.reset()?;
-            let sp = initial.regs[13];
-            self.dirty
-                .push((sp.saturating_sub(FRAME_AREA), FRAME_AREA as usize));
             return Ok(Outcome::Exception(kind));
         }
         let mut after = Vec::with_capacity(initial.mem.len());
@@ -203,21 +230,28 @@ impl Session {
         ))
     }
 
-    /// Writes the state of a step: a reset first if the last step dropped the privilege, then memory, the instruction,
-    /// the prelude, and the registers.
+    /// Writes the state of a step: a reset first if the last step dropped the privilege, then the three regions in
+    /// full, each byte its block's or zero, a block outside them, the instruction, the Non-secure area, the prelude,
+    /// and the registers.
     fn load(&mut self, initial: &State, insn: Insn) -> Result<(), OracleError> {
         if self.core == Core::Unprivileged {
             self.reset()?;
         }
-        for (addr, len) in std::mem::take(&mut self.dirty) {
-            self.rsp.write_mem(addr, &vec![0; len])?;
-        }
         let pc = initial.regs[15];
-        let code = insn.bytes();
-        let blocks = initial.mem.iter().map(|b| (b.addr, &b.data[..]));
-        for (addr, data) in blocks.chain([(pc, &code[..])]) {
-            self.rsp.write_mem(addr, data)?;
-            self.dirty.push((addr, data.len()));
+        let regions = regions(pc);
+        let inside = |b: &&Block| {
+            regions
+                .iter()
+                .any(|&(start, end)| b.addr >= start && b.end() <= u64::from(end))
+        };
+        let filled = regions.map(|(start, end)| (start, filled((start, end), &initial.mem)));
+        let outside = initial.mem.iter().filter(|b| !inside(b));
+        let writes = filled
+            .into_iter()
+            .chain(outside.map(|b| (b.addr, b.data.clone())))
+            .chain([(pc, insn.bytes()), (layout::NON_SECURE, non_secure_area())]);
+        for (addr, data) in writes {
+            self.rsp.write_mem(addr, &data)?;
         }
         self.prelude(&Prelude::of(initial))?;
         for (n, value) in (0u32..).zip(initial.regs) {

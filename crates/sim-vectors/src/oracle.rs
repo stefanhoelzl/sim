@@ -99,52 +99,43 @@ pub trait Oracle {
     /// # Errors
     /// Failures on the host only.
     fn step(&mut self, initial: &State, insn: Insn) -> Result<Outcome, OracleError>;
-}
 
-/// An instruction oracle that traces its memory accesses.
-pub trait TracingOracle: Oracle {
-    /// The memory accesses of the last [`Oracle::step`].
-    fn accesses(&self) -> &[Access];
-}
-
-/// The oracles whose outcomes are compared: one that traces its accesses, and the others.
-pub struct Oracles {
-    /// The one whose accesses give a case its memory.
-    pub tracing: Box<dyn TracingOracle>,
-    /// The others.
-    pub others: Vec<Box<dyn Oracle>>,
-}
-
-impl Oracles {
-    /// `tracing` and one `other`.
-    pub fn new(tracing: impl TracingOracle + 'static, other: impl Oracle + 'static) -> Self {
-        Self {
-            tracing: Box::new(tracing),
-            others: vec![Box::new(other)],
-        }
+    /// The memory accesses of the last [`Oracle::step`], of an oracle that traces them; none of the others.
+    fn accesses(&self) -> &[Access] {
+        &[]
     }
+}
 
-    /// All, the tracing one first.
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut dyn Oracle> {
-        let tracing: &mut dyn Oracle = &mut *self.tracing;
-        let others = self.others.iter_mut().map(|o| {
-            let other: &mut dyn Oracle = &mut **o;
-            other
-        });
-        std::iter::once(tracing).chain(others)
-    }
+/// What makes an oracle by its name, for a thread that asks: `unicorn` or `qemu`.
+pub type MakeOracle<'a> = dyn FnMut(&str) -> Result<Box<dyn Oracle>, OracleError> + Send + 'a;
 
-    /// Their names, in the order of [`Oracles::iter_mut`].
+/// The regions of a case whose pc is `pc`, start and end.
+///
+/// From the pc rounded down to 4 minus 0x1010, 0x2030 bytes within the code window; the whole data window; the whole
+/// stack window. An input's pattern fills them, the instruction is written at the pc, and the rest of the memory is
+/// zero.
+#[must_use]
+pub fn regions(pc: u32) -> [(u32, u32); 3] {
+    let low = (pc & !3).saturating_sub(0x1010);
+    let code_end = layout::CODE + layout::CODE_SIZE;
+    let start = low.clamp(layout::CODE, code_end);
+    [
+        (start, low.saturating_add(0x2030).clamp(start, code_end)),
+        (layout::DATA, layout::DATA + layout::DATA_SIZE),
+        (layout::STACK, layout::STACK_TOP),
+    ]
+}
+
+impl OracleError {
+    /// The error of the case `id`: its message names the case; [`OracleError::Stopped`] stays as it is.
     #[must_use]
-    pub fn names(&self) -> Vec<&'static str> {
-        let others = self.others.iter().map(|o| o.name());
-        std::iter::once(self.tracing.name()).chain(others).collect()
-    }
-}
-
-impl std::fmt::Debug for Oracles {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Oracles").field(&self.names()).finish()
+    pub fn of_case(self, id: &str) -> Self {
+        match self {
+            Self::Io(m) => Self::Io(format!("{id}: {m}")),
+            Self::Protocol(m) => Self::Protocol(format!("{id}: {m}")),
+            Self::Engine(m) => Self::Engine(format!("{id}: {m}")),
+            Self::Stopped => Self::Stopped,
+        }
     }
 }
 

@@ -1,9 +1,9 @@
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Barrier};
 
 use super::*;
 use crate::format::{Insn, Outcome, State};
-use crate::oracle::{Access, Oracle, TracingOracle};
+use crate::inputs::inputs;
+use crate::record::record;
 use crate::toy::Toy;
 
 /// The class `slug`.
@@ -39,12 +39,6 @@ impl Oracle for Counted {
     }
 }
 
-impl TracingOracle for Counted {
-    fn accesses(&self) -> &[Access] {
-        self.toy.accesses()
-    }
-}
-
 impl Drop for Counted {
     fn drop(&mut self) {
         self.living.fetch_sub(1, Ordering::SeqCst);
@@ -57,50 +51,44 @@ struct Toys {
     living: Arc<AtomicUsize>,
     made: Arc<AtomicUsize>,
     meet: Option<Arc<Barrier>>,
-    /// The step the tracing one fails at, 0 for none.
+    /// The step the toy fails at, 0 for none.
     fail_at: usize,
-    /// The instruction the tracing one fails on.
+    /// The instruction the toy fails on.
     fails_on: Option<Insn>,
 }
 
 impl Toys {
-    fn make(&self) -> Oracles {
+    #[expect(clippy::unnecessary_wraps, reason = "an oracle maker, which may fail")]
+    fn make(&self, name: &str) -> Result<Box<dyn Oracle>, OracleError> {
+        assert_eq!(name, "a");
         self.made.fetch_add(1, Ordering::SeqCst);
-        let counted = |name| {
-            self.living.fetch_add(1, Ordering::SeqCst);
-            let mut toy = Toy::new(name);
-            toy.fail_at = if name == "a" { self.fail_at } else { 0 };
-            Counted {
-                toy,
-                living: Arc::clone(&self.living),
-                meet: self.meet.clone().filter(|_| name == "a"),
-                fails_on: self.fails_on,
-            }
-        };
-        Oracles::new(counted("a"), counted("b"))
+        self.living.fetch_add(1, Ordering::SeqCst);
+        let mut toy = Toy::new("a");
+        toy.fail_at = self.fail_at;
+        Ok(Box::new(Counted {
+            toy,
+            living: Arc::clone(&self.living),
+            meet: self.meet.clone(),
+            fails_on: self.fails_on,
+        }))
     }
 
-    /// The run of `classes` on `n` threads, each with toys of its own; the classes' texts, or the error.
+    /// The results of the inputs of `classes` on `n` threads, each with a toy of its own; their texts, or the error.
     fn run(&self, classes: &[&str], n: usize) -> Result<Vec<String>, String> {
-        let config = Config {
-            records: 1,
-            stop: &AtomicBool::new(false),
-        };
         let classes: Vec<Class> = classes.iter().map(|slug| class(slug)).collect();
+        let all: Vec<_> = classes.iter().map(|c| inputs(*c)).collect();
         let toys = self.clone();
-        let generated =
-            generate_all(&classes, &config, jobs(n), &mut || Ok(toys.make())).map(|all| {
-                let texts = all
-                    .iter()
-                    .map(|g| format!("{} {g:?}", g.file.to_text().unwrap()));
-                texts.collect()
-            });
+        let work = |i: usize, slot: &mut Slot<'_, '_>, stop: &AtomicBool| {
+            let results = record(&all[i], slot.get()?, stop)?;
+            Ok(results.to_text(&all[i]).unwrap())
+        };
+        let texts = each_class(&classes, jobs(n), ("a", &mut |name| toys.make(name)), &work);
         assert_eq!(
             self.living.load(Ordering::SeqCst),
             0,
             "every toy is dropped"
         );
-        generated
+        texts
     }
 }
 
@@ -114,7 +102,6 @@ mod several_threads_give_what_one_gives_in_the_classes_order {
         fewer_threads_than_classes = (&CLASSES, 4),
         more_threads_than_classes = (&CLASSES, 20),
         undefined_words = (&["sdiv", "undefined"], 2),
-        compares_and_products = (&["cmp-register", "mul"], 2),
     ]);
 }
 
@@ -123,13 +110,13 @@ fn give_what_one_gives((classes, n): (&[&str], usize)) {
     assert_eq!(one.len(), classes.len());
     for (text, slug) in one.iter().zip(classes) {
         let name = class(slug).name();
-        assert!(text.contains(&format!("class: \"{name}\"")), "{name}");
+        assert!(text.starts_with(&format!("R|{name}|a\n")), "{name}");
     }
     assert_eq!(Toys::default().run(classes, n).unwrap(), one, "{n} threads");
 }
 
 #[test]
-fn a_thread_makes_its_oracles_once_and_no_thread_is_without_a_class() {
+fn a_thread_makes_its_oracle_once_and_no_thread_is_without_a_class() {
     let one = Toys::default();
     one.run(&CLASSES, 1).unwrap();
     assert_eq!(one.made.load(Ordering::SeqCst), 1);
@@ -142,6 +129,17 @@ fn a_thread_makes_its_oracles_once_and_no_thread_is_without_a_class() {
     assert_eq!(two.made.load(Ordering::SeqCst), 2);
 }
 
+/// A thread that never asks for its oracle makes none.
+#[test]
+fn a_thread_that_needs_no_oracle_makes_none() {
+    let classes = [class("nop"), class("clrex")];
+    let mut never = |_: &str| -> Result<Box<dyn Oracle>, OracleError> { panic!("made") };
+    let names = each_class(&classes, jobs(2), ("", &mut never), &|i, _, _| {
+        Ok(classes[i].slug())
+    });
+    assert_eq!(names.unwrap(), ["nop", "clrex"]);
+}
+
 /// Both classes fail in the step they meet in; the first in their order is named, either way around.
 #[test]
 fn the_first_failed_class_in_their_order_is_named_with_its_error() {
@@ -151,9 +149,12 @@ fn the_first_failed_class_in_their_order_is_named_with_its_error() {
             fail_at: 1,
             ..Toys::default()
         };
-        let failed = failing.run(&classes, 2);
-        let error = format!("{}: oracle engine: injected", classes[0]);
-        assert_eq!(failed, Err(error));
+        let failed = failing.run(&classes, 2).unwrap_err();
+        let prefix = format!("{}: oracle engine: ", classes[0]);
+        assert!(
+            failed.starts_with(&prefix) && failed.ends_with(": injected"),
+            "{failed}"
+        );
     }
 }
 
@@ -165,8 +166,11 @@ fn a_class_another_ones_failure_stops_is_not_named() {
         fails_on: Some(Insn::Narrow(0xBF00)),
         ..Toys::default()
     };
-    let failed = failing.run(&["adr", "nop"], 2);
-    assert_eq!(failed, Err("nop: oracle engine: this one".into()));
+    let failed = failing.run(&["adr", "nop"], 2).unwrap_err();
+    assert!(
+        failed.starts_with("nop: oracle engine: T1 ") && failed.ends_with(": this one"),
+        "{failed}"
+    );
 }
 
 /// On one thread the second class fails: the first's result is dropped, the third isn't begun.
@@ -180,21 +184,24 @@ fn after_a_failure_no_class_is_begun() {
         toys.run(&["clrex", "nop", "sev"], 1)
     };
     let failed = (1..).step_by(17).map_while(|at| steps(at).err());
-    let mut named: Vec<String> = failed.collect();
+    let mut named: Vec<String> = failed
+        .map(|e| e.split(':').next().unwrap().to_owned())
+        .collect();
     named.dedup();
-    let error = |slug| format!("{slug}: oracle engine: injected");
-    assert_eq!(named, ["clrex", "nop", "sev"].map(error));
+    assert_eq!(named, ["clrex", "nop", "sev"]);
 }
 
 #[test]
-fn oracles_that_dont_start_are_the_classes_error() {
-    let config = Config {
-        records: 1,
-        stop: &AtomicBool::new(false),
-    };
-    let failed = generate_all(&[class("adr"), class("nop")], &config, jobs(2), &mut || {
+fn an_oracle_that_doesnt_start_is_the_classes_error() {
+    let classes = [class("adr"), class("nop")];
+    let mut no_qemu = |_: &str| -> Result<Box<dyn Oracle>, OracleError> {
         Err(OracleError::Io("no qemu".into()))
-    });
+    };
+    let failed = each_class(
+        &classes,
+        jobs(2),
+        ("qemu", &mut no_qemu),
+        &|i, slot, stop| record(&inputs(classes[i]), slot.get()?, stop),
+    );
     assert_eq!(failed.unwrap_err(), "adr: oracle I/O: no qemu");
-    assert!(config.stop.load(Ordering::Relaxed));
 }

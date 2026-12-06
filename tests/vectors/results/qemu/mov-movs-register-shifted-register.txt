@@ -1,0 +1,720 @@
+R|MOV, MOVS (register-shifted register)|qemu
+T1 000|xpsr=41000000|-|
+T1 001|xpsr=31010000|xpsr=31010000|
+T1 002|xpsr=1030000|xpsr=1030000|
+T1 003|xpsr=b1020000|xpsr=b1020000|
+T1 004|xpsr=a9060000|xpsr=a9060000|
+T1 005||-|
+T1 006|||
+T1 007|xpsr=39040000|xpsr=39040000|
+T1 008|||
+T1 009|xpsr=10d0000|xpsr=10d0000|
+T1 00a|xpsr=910f0000|xpsr=910f0000|
+T1 00b|xpsr=210e0000|-|
+T1 00c|xpsr=990a0000|xpsr=990a0000|
+T1 00d|||
+T1 00e|xpsr=19090000|-|
+T1 00f|xpsr=29080000|xpsr=29080000|
+T1 010|r7=2 xpsr=9080000|r7=2 xpsr=9080000|
+T1 011|xpsr=59090000|xpsr=59090000|
+T1 012|r1=c0000000 xpsr=890b0000|-|
+T1 013|r2=bfffffff|r2=bfffffff|
+T1 014|r3=7fff xpsr=210e0000|r3=7fff xpsr=210e0000|
+T1 015|xpsr=b10f0000|xpsr=b10f0000|
+T1 016|r6=80003fff xpsr=a10d0000|r6=80003fff xpsr=a10d0000|
+T1 017|r7=20000 xpsr=110c0000|-|
+T1 018|r2=100 xpsr=19040000|r2=100 xpsr=19040000|
+T1 019|r3=7fffc000 xpsr=9050000|-|
+T1 01a|r4=1 xpsr=39070000|r4=1 xpsr=39070000|
+T1 01b|r5=c0000000 xpsr=a9060000|r5=c0000000 xpsr=a9060000|
+T1 01c|r6=d29e64af xpsr=91020000|-|
+T1 01d|r1=fffffffe xpsr=a1030000|r1=fffffffe xpsr=a1030000|
+T1 01e|r2=939f46a|r2=939f46a|
+T1 01f|r3=b786753a xpsr=81000000|r3=b786753a xpsr=81000000|
+T1 020|r6=80000000 xpsr=a1000000|-|
+T1 021|r7=1 xpsr=11010000|r7=1 xpsr=11010000|
+T1 022|xpsr=41030000|xpsr=41030000|
+T1 023|r1=2 xpsr=11020000|r1=2 xpsr=11020000|
+T1 024|r3=0 xpsr=49060000|r3=0 xpsr=49060000|
+T1 025|r4=0 xpsr=59070000|-|
+T1 026|r5=80000000 xpsr=a9050000|r5=80000000 xpsr=a9050000|
+T1 027|r6=80000000 xpsr=b9040000|r6=80000000 xpsr=b9040000|
+T1 028|r1=80000000|r1=80000000|
+T1 029|r2=6 xpsr=10d0000|r2=6 xpsr=10d0000|
+T1 02a|r3=ffffffff xpsr=b10f0000|r3=ffffffff xpsr=b10f0000|
+T1 02b|r5=0 xpsr=410e0000|-|
+T1 02c|r6=0 xpsr=790a0000|r6=0 xpsr=790a0000|
+T1 02d|r7=0 xpsr=490b0000|r7=0 xpsr=490b0000|
+T1 02e|r0=80000000|-|
+T1 02f|r1=0|r1=0|
+T1 030|r4=0 xpsr=49080000|r4=0 xpsr=49080000|
+T1 031|r5=0 xpsr=59090000|r5=0 xpsr=59090000|
+T1 032|r7=0|-|
+T1 033|xpsr=590a0000|xpsr=590a0000|
+T1 034|r1=0|r1=0|
+T1 035|r2=0 xpsr=510f0000|r2=0 xpsr=510f0000|
+T1 036|r3=0 xpsr=410d0000|r3=0 xpsr=410d0000|
+T1 037|r4=0|-|
+T1 038|r0=0 xpsr=79040000|r0=0 xpsr=79040000|
+T1 039|xpsr=a9050000|-|
+T1 03a|xpsr=19070000|xpsr=19070000|
+T1 03b|xpsr=a9060000|xpsr=a9060000|
+T1 03c|r5=0 xpsr=51020000|-|
+T1 03d|r6=0 xpsr=41030000|r6=0 xpsr=41030000|
+T1 03e|r7=0 xpsr=71010000|r7=0 xpsr=71010000|
+T1 03f|r0=0 xpsr=61000000|r0=0 xpsr=61000000|
+T1 040|r4=0 xpsr=41000000|-|
+T1 041|r5=0 xpsr=51010000|r5=0 xpsr=51010000|
+T1 042|r6=0 xpsr=41030000|r6=0 xpsr=41030000|
+T1 043|r7=80003fff xpsr=b1020000|r7=80003fff xpsr=b1020000|
+T1 044|xpsr=49060000|xpsr=49060000|
+T1 045|r1=80000000 xpsr=b9070000|-|
+T1 046|r2=bfffffff xpsr=a9050000|r2=bfffffff xpsr=a9050000|
+T1 047|r3=0 xpsr=59040000|r3=0 xpsr=59040000|
+T1 048|r7=0 xpsr=510c0000|r7=0 xpsr=510c0000|
+T1 049|r0=0 xpsr=410d0000|r0=0 xpsr=410d0000|
+T1 04a|r1=0|r1=0|
+T1 04b|r2=0 xpsr=410e0000|-|
+T1 04c|r3=ffffffff xpsr=b90a0000|r3=ffffffff xpsr=b90a0000|
+T1 04d|r4=40 xpsr=90b0000|r4=40 xpsr=90b0000|
+T1 04e|r5=c0000000 xpsr=b9090000|-|
+T1 04f|r7=0 xpsr=49080000|r7=0 xpsr=49080000|
+T1 050|r3=ffe00000 xpsr=a9080000|r3=ffe00000 xpsr=a9080000|
+T1 051|r4=7ff xpsr=39090000|r4=7ff xpsr=39090000|
+T1 052|r5=0|-|
+T1 053|r6=8000000 xpsr=190a0000|r6=8000000 xpsr=190a0000|
+T1 054|r7=0|r7=0|
+T1 055|xpsr=510f0000|xpsr=510f0000|
+T1 056|r2=400 xpsr=10d0000|r2=400 xpsr=10d0000|
+T1 057|r3=ffe00000 xpsr=b10c0000|-|
+T1 058|r6=2bc00000 xpsr=39040000|r6=2bc00000 xpsr=39040000|
+T1 059|r7=7ff xpsr=29050000|-|
+T1 05a|r0=93 xpsr=39070000|r0=93 xpsr=39070000|
+T1 05b|r1=2de xpsr=9060000|r1=2de xpsr=9060000|
+T1 05c|r2=0 xpsr=51020000|-|
+T1 05d|r4=fc0007ff xpsr=a1030000|r4=fc0007ff xpsr=a1030000|
+T1 05e|r5=1800|r5=1800|
+T1 05f|r6=200000 xpsr=1000000|r6=200000 xpsr=1000000|
+T1 060|r1=400000|-|
+T1 061|r2=1ff xpsr=31010000|r2=1ff xpsr=31010000|
+T1 062|xpsr=a1030000|xpsr=a1030000|
+T1 063|r4=fc0003ff xpsr=b1020000|r4=fc0003ff xpsr=b1020000|
+T1 064|r6=1ffffff xpsr=29060000|r6=1ffffff xpsr=29060000|
+T1 065|r7=2000000 xpsr=19070000|-|
+T1 066|xpsr=49050000|xpsr=49050000|
+T1 067|r1=40 xpsr=19040000|r1=40 xpsr=19040000|
+T1 068|r4=f0cea740|r4=f0cea740|
+T1 069|r5=49cfa3 xpsr=10d0000|r5=49cfa3 xpsr=10d0000|
+T1 06a|r6=3ffffff xpsr=310f0000|r6=3ffffff xpsr=310f0000|
+T1 06b|r1=fe94f325 xpsr=810e0000|-|
+T1 06c|r2=fe000000 xpsr=990a0000|r2=fe000000 xpsr=990a0000|
+T1 06d|r3=c000000 xpsr=90b0000|r3=c000000 xpsr=90b0000|
+T1 06e|r4=3fffe00 xpsr=19090000|-|
+T1 06f|r5=2000 xpsr=9080000|r5=2000 xpsr=9080000|
+T1 070|r0=ff000000 xpsr=a9080000|r0=ff000000 xpsr=a9080000|
+T1 071|r1=0 xpsr=59090000|r1=0 xpsr=59090000|
+T1 072|r3=0|-|
+T1 073|||
+T1 074|r5=ffffff80 xpsr=810e0000|r5=ffffff80 xpsr=810e0000|
+T1 075|r6=ffffff7f|r6=ffffff7f|
+T1 076|r7=100 xpsr=10d0000|r7=100 xpsr=10d0000|
+T1 077|xpsr=510c0000|-|
+T1 078|r3=d4000000 xpsr=99040000|r3=d4000000 xpsr=99040000|
+T1 079|r5=5b xpsr=29050000|-|
+T1 07a|r6=a5 xpsr=19070000|r6=a5 xpsr=19070000|
+T1 07b|r7=ffffffff xpsr=a9060000|r7=ffffffff xpsr=a9060000|
+T1 07c|r0=0 xpsr=51020000|-|
+T1 07d|r1=180 xpsr=1030000|r1=180 xpsr=1030000|
+T1 07e|r2=8000|r2=8000|
+T1 07f|r3=0 xpsr=41000000|r3=0 xpsr=41000000|
+T1 080|r7=0 xpsr=41000000|-|
+T1 081|r0=0 xpsr=51010000|r0=0 xpsr=51010000|
+T1 082|r1=ffffffff xpsr=a1030000|r1=ffffffff xpsr=a1030000|
+T1 083|xpsr=11020000|xpsr=11020000|
+T1 084|r3=ffffffff xpsr=a9060000|r3=ffffffff xpsr=a9060000|
+T1 085|xpsr=b9070000|-|
+T1 086|||
+T1 087|r6=0 xpsr=59040000|r6=0 xpsr=59040000|
+T1 088|xpsr=510c0000|xpsr=510c0000|
+T1 089|r4=0 xpsr=410d0000|r4=0 xpsr=410d0000|
+T1 08a|r5=0|r5=0|
+T1 08b|r6=ffffffff|-|
+T1 08c|xpsr=b90a0000|xpsr=b90a0000|
+T1 08d|xpsr=90b0000|xpsr=90b0000|
+T1 08e|xpsr=19090000|-|
+T1 08f|r3=0 xpsr=49080000|r3=0 xpsr=49080000|
+T1 090|r6=0 xpsr=49080000|r6=0 xpsr=49080000|
+T1 091|r7=0 xpsr=59090000|r7=0 xpsr=59090000|
+T1 092|r0=0|-|
+T1 093|||
+T1 094|r2=ffffffff xpsr=a10e0000|r2=ffffffff xpsr=a10e0000|
+T1 095|||
+T1 096|xpsr=10d0000|xpsr=10d0000|
+T1 097|r6=0 xpsr=510c0000|-|
+T1 098|r1=0 xpsr=59040000|r1=0 xpsr=59040000|
+T1 099|xpsr=49050000|-|
+T1 09a|r3=0 xpsr=59070000|r3=0 xpsr=59070000|
+T1 09b|r4=0 xpsr=49060000|r4=0 xpsr=49060000|
+T1 09c|r5=0 xpsr=51020000|-|
+T1 09d|xpsr=a1030000|xpsr=a1030000|
+T1 09e|||
+T1 09f|r1=0 xpsr=41000000|r1=0 xpsr=41000000|
+T1 0a0|r5=0 xpsr=41000000|-|
+T1 0a1|r6=0 xpsr=51010000|r6=0 xpsr=51010000|
+T1 0a2|r7=ffffffff xpsr=a1030000|r7=ffffffff xpsr=a1030000|
+T1 0a3|r0=100 xpsr=11020000|r0=100 xpsr=11020000|
+T1 0a4|r2=0 xpsr=49060000|r2=0 xpsr=49060000|
+T1 0a5|r3=24e7d1a8 xpsr=19070000|-|
+T1 0a6|r4=fffffffb xpsr=a9050000|r4=fffffffb xpsr=a9050000|
+T1 0a7|r5=0 xpsr=59040000|r5=0 xpsr=59040000|
+T1 0a8|r0=0 xpsr=510c0000|r0=0 xpsr=510c0000|
+T1 0a9|r1=0 xpsr=410d0000|r1=0 xpsr=410d0000|
+T1 0aa|||
+T1 0ab|r4=0 xpsr=410e0000|-|
+T1 0ac|r5=0|r5=0|
+T1 0ad|r6=fffe xpsr=90b0000|r6=fffe xpsr=90b0000|
+T1 0ae|xpsr=b9090000|-|
+T1 0af|r0=0 xpsr=49080000|r0=0 xpsr=49080000|
+T1 0b0|xpsr=9080000|xpsr=9080000|
+T1 0b1|xpsr=b9090000|xpsr=b9090000|
+T1 0b2|xpsr=90b0000|-|
+T1 0b3|||
+T1 0b4|xpsr=10e0000|xpsr=10e0000|
+T1 0b5|xpsr=310f0000|xpsr=310f0000|
+T1 0b6|||
+T1 0b7|xpsr=b10c0000|-|
+T1 0b8|xpsr=99040000|xpsr=99040000|
+T1 0b9|xpsr=29050000|-|
+T1 0ba|xpsr=19070000|xpsr=19070000|
+T1 0bb|xpsr=69060000|xpsr=69060000|
+T1 0bc|xpsr=11020000|-|
+T1 0bd|||
+T1 0be|||
+T1 0bf|xpsr=a1000000|xpsr=a1000000|
+T1 0c0|xpsr=81000000|-|
+T1 0c1|xpsr=b1010000|xpsr=b1010000|
+T1 0c2|xpsr=1030000|xpsr=1030000|
+T1 0c3|||
+T1 0c4|xpsr=89060000|xpsr=89060000|
+T1 0c5||-|
+T1 0c6|xpsr=89050000|xpsr=89050000|
+T1 0c7|xpsr=39040000|xpsr=39040000|
+T1 0c8|||
+T1 0c9|xpsr=210d0000|xpsr=210d0000|
+T1 0ca|xpsr=110f0000|xpsr=110f0000|
+T1 0cb|xpsr=210e0000|-|
+T1 0cc|||
+T1 0cd|xpsr=290b0000|xpsr=290b0000|
+T1 0ce|xpsr=19090000|-|
+T1 0cf|xpsr=a9080000|xpsr=a9080000|
+T1 0d0|r1=4a7992bc xpsr=29080000|r1=4a7992bc xpsr=29080000|
+T1 0d1|r2=7ffffffe xpsr=39090000|r2=7ffffffe xpsr=39090000|
+T1 0d2|r3=939f46a xpsr=90b0000|-|
+T1 0d3|r4=ade19d4e|r4=ade19d4e|
+T1 0d4|r5=40 xpsr=10e0000|r5=40 xpsr=10e0000|
+T1 0d5|r6=7fffc000 xpsr=110f0000|r6=7fffc000 xpsr=110f0000|
+T1 0d6|r1=80000001 xpsr=a10d0000|r1=80000001 xpsr=a10d0000|
+T1 0d7|r2=2 xpsr=310c0000|-|
+T1 0d8|r5=1fffe|r5=1fffe|
+T1 0d9|r6=7fffffff xpsr=29050000|-|
+T1 0da|r7=3fff xpsr=39070000|r7=3fff xpsr=39070000|
+T1 0db|r0=8000 xpsr=9060000|r0=8000 xpsr=9060000|
+T1 0dc|r1=0 xpsr=71020000|-|
+T1 0dd|xpsr=41030000|xpsr=41030000|
+T1 0de|r4=40000000|r4=40000000|
+T1 0df|r5=fffffffe xpsr=81000000|r5=fffffffe xpsr=81000000|
+T1 0e0|r0=0 xpsr=61000000|-|
+T1 0e1|r1=0 xpsr=51010000|r1=0 xpsr=51010000|
+T1 0e2|r2=ffffffff xpsr=a1030000|r2=ffffffff xpsr=a1030000|
+T1 0e3|xpsr=b1020000|xpsr=b1020000|
+T1 0e4|r5=ffffffff xpsr=a9060000|r5=ffffffff xpsr=a9060000|
+T1 0e5|xpsr=19070000|-|
+T1 0e6|xpsr=a9050000|xpsr=a9050000|
+T1 0e7|r0=0 xpsr=59040000|r0=0 xpsr=59040000|
+T1 0e8|r3=0 xpsr=510c0000|r3=0 xpsr=510c0000|
+T1 0e9|r4=0 xpsr=410d0000|r4=0 xpsr=410d0000|
+T1 0ea|r5=0 xpsr=710f0000|r5=0 xpsr=710f0000|
+T1 0eb|r7=0 xpsr=410e0000|-|
+T1 0ec|r0=0|r0=0|
+T1 0ed|||
+T1 0ee|xpsr=59090000|-|
+T1 0ef|r3=0|r3=0|
+T1 0f0|r7=0 xpsr=49080000|r7=0 xpsr=49080000|
+T1 0f1|r0=0 xpsr=59090000|r0=0 xpsr=59090000|
+T1 0f2|r2=ffffffff xpsr=a90b0000|-|
+T1 0f3|r3=fffffffe|r3=fffffffe|
+T1 0f4|r4=0|r4=0|
+T1 0f5|r5=c0000000|r5=c0000000|
+T1 0f6|r6=40 xpsr=10d0000|r6=40 xpsr=10d0000|
+T1 0f7|r7=0 xpsr=510c0000|-|
+T1 0f8|r2=0 xpsr=59040000|r2=0 xpsr=59040000|
+T1 0f9|r4=0 xpsr=49050000|-|
+T1 0fa|r5=0 xpsr=59070000|r5=0 xpsr=59070000|
+T1 0fb|xpsr=a9060000|xpsr=a9060000|
+T1 0fc|r7=ffffffff xpsr=b1020000|-|
+T1 0fd|r0=bfffffff xpsr=a1030000|r0=bfffffff xpsr=a1030000|
+T1 0fe|r1=80000000 xpsr=b1010000|r1=80000000 xpsr=b1010000|
+T1 0ff|xpsr=41000000|xpsr=41000000|
+T1 100|xpsr=41000000|-|
+T1 101|r1=0 xpsr=71010000|r1=0 xpsr=71010000|
+T1 102|r2=0 xpsr=41030000|r2=0 xpsr=41030000|
+T1 103|xpsr=11020000|xpsr=11020000|
+T1 104|r4=0 xpsr=49060000|r4=0 xpsr=49060000|
+T1 105|r5=0 xpsr=59070000|-|
+T1 106|r6=0 xpsr=49050000|r6=0 xpsr=49050000|
+T1 107|r7=1800 xpsr=19040000|r7=1800 xpsr=19040000|
+T1 108|r1=0 xpsr=510c0000|r1=0 xpsr=510c0000|
+T1 109|r2=0 xpsr=410d0000|r2=0 xpsr=410d0000|
+T1 10a|r3=0|r3=0|
+T1 10b|xpsr=210e0000|-|
+T1 10c|xpsr=990a0000|xpsr=990a0000|
+T1 10d|r6=7fffff80 xpsr=290b0000|r6=7fffff80 xpsr=290b0000|
+T1 10e|r7=ffffffff xpsr=b9090000|-|
+T1 10f|r0=80000090 xpsr=a9080000|r0=80000090 xpsr=a9080000|
+T1 eo=2,s:0,d:1||-|
+T1 eo=2,s:0,d:7fffffff|xpsr=31010000|xpsr=31010000|
+T1 eo=2,s:0,d:80000000|xpsr=81030000|xpsr=81030000|
+T1 eo=2,s:0,d:ffffffff|xpsr=b1020000|xpsr=b1020000|
+T1 eo=2,s:1,d:0|xpsr=49060000|xpsr=49060000|
+T1 eo=2,s:1,d:7fffffff|r1=fffffffe xpsr=99070000|-|
+T1 eo=2,s:1,d:80000000|r1=0 xpsr=69050000|r1=0 xpsr=69050000|
+T1 eo=2,s:1,d:ffffffff|r1=fffffffe xpsr=b9040000|r1=fffffffe xpsr=b9040000|
+T1 eo=2,s:1f,d:0|xpsr=510c0000|xpsr=510c0000|
+T1 eo=2,s:1f,d:1|r1=80000000 xpsr=810d0000|r1=80000000 xpsr=810d0000|
+T1 eo=2,s:1f,d:80000000|r1=0|r1=0|
+T1 eo=2,s:20,d:0|xpsr=410e0000|-|
+T1 eo=2,s:20,d:1|r1=0 xpsr=790a0000|r1=0 xpsr=790a0000|
+T1 eo=2,s:20,d:7fffffff|r1=0 xpsr=690b0000|r1=0 xpsr=690b0000|
+T1 eo=2,s:20,d:ffffffff|r1=0 xpsr=79090000|-|
+T1 eo=2,s:21,d:0|xpsr=49080000|xpsr=49080000|
+T1 eo=2,s:21,d:1|r1=0 xpsr=49080000|r1=0 xpsr=49080000|
+T1 eo=2,s:21,d:7fffffff|r1=0 xpsr=59090000|r1=0 xpsr=59090000|
+T1 eo=3,s:0,d:0||-|
+T1 eo=3,s:0,d:7fffffff|xpsr=390a0000|xpsr=390a0000|
+T1 eo=3,s:0,d:80000000|xpsr=810e0000|xpsr=810e0000|
+T1 eo=3,s:0,d:ffffffff|||
+T1 eo=3,s:1,d:1|r1=0 xpsr=610d0000|r1=0 xpsr=610d0000|
+T1 eo=3,s:1,d:7fffffff|r1=3fffffff xpsr=310c0000|-|
+T1 eo=3,s:1,d:80000000|r1=40000000|r1=40000000|
+T1 eo=3,s:1,d:ffffffff|r1=7fffffff xpsr=29050000|-|
+T1 eo=3,s:1f,d:0|xpsr=59070000|xpsr=59070000|
+T1 eo=3,s:1f,d:1|r1=0 xpsr=49060000|r1=0 xpsr=49060000|
+T1 eo=3,s:1f,d:7fffffff|r1=0 xpsr=71020000|-|
+T1 eo=3,s:1f,d:ffffffff|r1=1|r1=1|
+T1 eo=3,s:20,d:0|xpsr=51010000|xpsr=51010000|
+T1 eo=3,s:20,d:1|r1=0 xpsr=41000000|r1=0 xpsr=41000000|
+T1 eo=3,s:20,d:80000000|r1=0 xpsr=61000000|-|
+T1 eo=3,s:21,d:0|xpsr=51010000|xpsr=51010000|
+T1 eo=3,s:21,d:1|r1=0 xpsr=41030000|r1=0 xpsr=41030000|
+T1 eo=3,s:21,d:7fffffff|r1=0 xpsr=51020000|r1=0 xpsr=51020000|
+T1 eo=3,s:21,d:80000000|r1=0 xpsr=49060000|r1=0 xpsr=49060000|
+T1 eo=3,s:21,d:ffffffff|r1=0 xpsr=59070000|-|
+T1 eo=4,s:0,d:0|xpsr=49050000|xpsr=49050000|
+T1 eo=4,s:0,d:1|xpsr=39040000|xpsr=39040000|
+T1 eo=4,s:0,d:80000000|||
+T1 eo=4,s:1,d:0|xpsr=410d0000|xpsr=410d0000|
+T1 eo=4,s:1,d:1|r1=0 xpsr=710f0000|r1=0 xpsr=710f0000|
+T1 eo=4,s:1,d:7fffffff|r1=3fffffff xpsr=210e0000|-|
+T1 eo=4,s:1,d:ffffffff|xpsr=b90a0000|xpsr=b90a0000|
+T1 eo=4,s:1f,d:1|r1=0 xpsr=490b0000|r1=0 xpsr=490b0000|
+T1 eo=4,s:1f,d:7fffffff|r1=0 xpsr=79090000|-|
+T1 eo=4,s:1f,d:80000000|r1=ffffffff xpsr=89080000|r1=ffffffff xpsr=89080000|
+T1 eo=4,s:1f,d:ffffffff|xpsr=a9080000|xpsr=a9080000|
+T1 eo=4,s:20,d:0|xpsr=59090000|xpsr=59090000|
+T1 eo=4,s:20,d:7fffffff|r1=0|-|
+T1 eo=4,s:20,d:80000000|r1=ffffffff|r1=ffffffff|
+T1 eo=4,s:20,d:ffffffff|xpsr=a10e0000|xpsr=a10e0000|
+T1 eo=4,s:21,d:1|r1=0 xpsr=510f0000|r1=0 xpsr=510f0000|
+T1 eo=4,s:21,d:7fffffff|r1=0 xpsr=410d0000|r1=0 xpsr=410d0000|
+T1 eo=4,s:21,d:80000000|r1=ffffffff xpsr=b10c0000|-|
+T1 eo=4,s:21,d:ffffffff|xpsr=b9040000|xpsr=b9040000|
+T1 eo=7,s:0,d:0|xpsr=69050000|-|
+T1 eo=7,s:0,d:1|xpsr=19070000|xpsr=19070000|
+T1 eo=7,s:0,d:7fffffff|||
+T1 eo=7,s:0,d:ffffffff|xpsr=91020000|-|
+T1 eo=7,s:1,d:0|xpsr=41030000|xpsr=41030000|
+T1 eo=7,s:1,d:1|r1=80000000 xpsr=b1010000|r1=80000000 xpsr=b1010000|
+T1 eo=7,s:1,d:80000000|r1=40000000 xpsr=1000000|r1=40000000 xpsr=1000000|
+T1 eo=7,s:1f,d:0|xpsr=41000000|-|
+T1 eo=7,s:1f,d:7fffffff|r1=fffffffe xpsr=b1010000|r1=fffffffe xpsr=b1010000|
+T1 eo=7,s:1f,d:80000000|r1=1 xpsr=1030000|r1=1 xpsr=1030000|
+T1 eo=7,s:1f,d:ffffffff|xpsr=b1020000|xpsr=b1020000|
+T1 eo=7,s:20,d:1|xpsr=9060000|xpsr=9060000|
+T1 eo=7,s:20,d:7fffffff|xpsr=19070000|-|
+T1 eo=7,s:20,d:80000000|xpsr=a9050000|xpsr=a9050000|
+T1 eo=7,s:20,d:ffffffff|xpsr=b9040000|xpsr=b9040000|
+T1 eo=7,s:21,d:0|xpsr=510c0000|xpsr=510c0000|
+T1 eo=7,s:21,d:80000000|r1=40000000 xpsr=10d0000|r1=40000000 xpsr=10d0000|
+T1 eo=7,s:21,d:ffffffff|xpsr=b10f0000|xpsr=b10f0000|
+T1 it-run-1|r1=0 xpsr=31000000|-|
+T1 it-skip-1|xpsr=d1010000|xpsr=d1010000|
+T1 it-run-2|r1=80007fff xpsr=e103a800|r1=80007fff xpsr=e103a800|
+T1 it-skip-2|xpsr=1102d800|xpsr=1102d800|
+T1 it-run-3|r1=1ff xpsr=f9065c00|r1=1ff xpsr=f9065c00|
+T1 it-skip-3|xpsr=99076c00|-|
+T1 it-run-4|r1=0 xpsr=9d059c00|r1=0 xpsr=9d059c00|
+T1 it-skip-4|xpsr=8d04a800|xpsr=8d04a800|
+T2 000|r1=0|-|
+T2 001|r12=0 xpsr=51010000|r12=0 xpsr=51010000|
+T2 002|r14=0|r14=0|
+T2 003|||
+T2 004|xpsr=49060000|xpsr=49060000|
+T2 005|r1=0 xpsr=59070000|-|
+T2 006|r14=0 xpsr=49050000|r14=0 xpsr=49050000|
+T2 007|r9=0|r9=0|
+T2 008|r10=0|r10=0|
+T2 009|r11=0|r11=0|
+T2 00a|||
+T2 00b|r2=0|-|
+T2 00c|r14=0|r14=0|
+T2 00d|r3=0|r3=0|
+T2 00e|r4=0|-|
+T2 00f|r12=0|r12=0|
+T2 010|r7=2|r7=2|
+T2 011|r14=1 xpsr=39090000|r14=1 xpsr=39090000|
+T2 012|r6=0|-|
+T2 013|r8=2 xpsr=190a0000|r8=2 xpsr=190a0000|
+T2 014|r8=0|r8=0|
+T2 015|r6=0|r6=0|
+T2 016|r0=0 xpsr=410d0000|r0=0 xpsr=410d0000|
+T2 017|r12=40|-|
+T2 018|r4=0 xpsr=59040000|r4=0 xpsr=59040000|
+T2 019|r4=0 xpsr=49050000|-|
+T2 01a|r9=1 xpsr=39070000|r9=1 xpsr=39070000|
+T2 01b|r6=0 xpsr=49060000|r6=0 xpsr=49060000|
+T2 01c|r10=2 xpsr=11020000|-|
+T2 01d|r6=1|r6=1|
+T2 01e|r7=0 xpsr=51010000|r7=0 xpsr=51010000|
+T2 01f|r9=0 xpsr=61000000|r9=0 xpsr=61000000|
+T2 020|r0=80000000 xpsr=a1000000|-|
+T2 021|r10=0|r10=0|
+T2 022|r8=7fffffff|r8=7fffffff|
+T2 023|r14=bfffffff|r14=bfffffff|
+T2 024|r5=1ffffff|r5=1ffffff|
+T2 025|r14=7f|-|
+T2 026|r9=0|r9=0|
+T2 027|r14=3ff|r14=3ff|
+T2 028|r10=0|r10=0|
+T2 029|||
+T2 02a|r14=0|r14=0|
+T2 02b|r14=0|-|
+T2 02c|r14=0|r14=0|
+T2 02d|r14=0|r14=0|
+T2 02e|r11=7fffffff|-|
+T2 02f|r14=3fffffff|r14=3fffffff|
+T2 030|r14=0 xpsr=49080000|r14=0 xpsr=49080000|
+T2 031|r8=1|r8=1|
+T2 032|r0=c0000000|-|
+T2 033|r10=80000000|r10=80000000|
+T2 034|r14=80|r14=80|
+T2 035|r2=fe000000|r2=fe000000|
+T2 036|r2=400|r2=400|
+T2 037|r14=40000000|-|
+T2 038|r14=80000000|r14=80000000|
+T2 039|r0=1|-|
+T2 03a|||
+T2 03b|r3=80000000|r3=80000000|
+T2 03c|r4=ffffffff|-|
+T2 03d|||
+T2 03e|r4=40000000|r4=40000000|
+T2 03f|||
+T2 040|r1=0 xpsr=41000000|-|
+T2 041|r11=7ff|r11=7ff|
+T2 042|r14=ffffffff|r14=ffffffff|
+T2 043|||
+T2 044|xpsr=89060000|xpsr=89060000|
+T2 045|r2=fffffffe xpsr=b9070000|-|
+T2 046|r8=80000000 xpsr=a9050000|r8=80000000 xpsr=a9050000|
+T2 047|r9=0 xpsr=79040000|r9=0 xpsr=79040000|
+T2 048|r11=ffffffff|r11=ffffffff|
+T2 049|r12=fffffffe xpsr=a10d0000|r12=fffffffe xpsr=a10d0000|
+T2 04a|r4=0 xpsr=710f0000|r4=0 xpsr=710f0000|
+T2 04b|r14=0 xpsr=410e0000|-|
+T2 04c|r14=0|r14=0|
+T2 04d|r14=0 xpsr=490b0000|r14=0 xpsr=490b0000|
+T2 04e|r14=0 xpsr=59090000|-|
+T2 04f|xpsr=a9080000|xpsr=a9080000|
+T2 050|r12=ffe00000 xpsr=a9080000|r12=ffe00000 xpsr=a9080000|
+T2 051|r2=0|r2=0|
+T2 052|r11=0|-|
+T2 053|r6=fc0003ff|r6=fc0003ff|
+T2 054|r14=7fff|r14=7fff|
+T2 055|r1=ffff xpsr=310f0000|r1=ffff xpsr=310f0000|
+T2 056|r2=0 xpsr=610d0000|r2=0 xpsr=610d0000|
+T2 057|r12=80000000 xpsr=b10c0000|-|
+T2 058|r8=1fffe|r8=1fffe|
+T2 059|r12=ffff xpsr=29050000|-|
+T2 05a|r8=0 xpsr=59070000|r8=0 xpsr=59070000|
+T2 05b|r14=0 xpsr=69060000|r14=0 xpsr=69060000|
+T2 05c|r14=0 xpsr=51020000|-|
+T2 05d|r0=0|r0=0|
+T2 05e|r1=ffff|r1=ffff|
+T2 05f|r3=0|r3=0|
+T2 060|r4=400|-|
+T2 061|r8=0 xpsr=51010000|r8=0 xpsr=51010000|
+T2 062|r14=8000|r14=8000|
+T2 063|r14=0|r14=0|
+T2 064|r10=0|r10=0|
+T2 065|r11=0|-|
+T2 066|r12=10000|r12=10000|
+T2 067|r8=8000|r8=8000|
+T2 068|r14=0|r14=0|
+T2 069|r14=0|r14=0|
+T2 06a|r14=10000|r14=10000|
+T2 06b|r14=8000|-|
+T2 06c|r7=0|r7=0|
+T2 06d|||
+T2 06e|r1=0|-|
+T2 06f|r3=0|r3=0|
+T2 070|r0=0|r0=0|
+T2 071|r9=1ff xpsr=39090000|r9=1ff xpsr=39090000|
+T2 072|r14=3fff800|-|
+T2 073|r6=0|r6=0|
+T2 074|r5=0|r5=0|
+T2 075|r10=0|r10=0|
+T2 076|r11=3fff|r11=3fff|
+T2 077|r12=7fff|-|
+T2 078|r8=0|r8=0|
+T2 079|r9=0|-|
+T2 07a|r14=3fff|r14=3fff|
+T2 07b|r14=7fff|r14=7fff|
+T2 07c|r14=7fff|-|
+T2 07d|r14=0|r14=0|
+T2 07e|r9=0|r9=0|
+T2 07f|r10=0|r10=0|
+T2 080|r11=0|-|
+T2 081|r3=ffffffff xpsr=b1010000|r3=ffffffff xpsr=b1010000|
+T2 082|r8=ffff0001|r8=ffff0001|
+T2 083|r14=ffff8000|r14=ffff8000|
+T2 084|r6=ffff8000|r6=ffff8000|
+T2 085|r7=7fffc000|-|
+T2 086|r9=0|r9=0|
+T2 087|r11=0|r11=0|
+T2 088|r9=ffff8000|r9=ffff8000|
+T2 089|r10=7fffc000|r10=7fffc000|
+T2 08a|r14=1|r14=1|
+T2 08b|r14=0|-|
+T2 08c|r2=0|r2=0|
+T2 08d|r1=7ff xpsr=290b0000|r1=7ff xpsr=290b0000|
+T2 08e|r1=3fffe00 xpsr=19090000|-|
+T2 08f|r2=ff xpsr=29080000|r2=ff xpsr=29080000|
+T2 090|r7=0 xpsr=49080000|r7=0 xpsr=49080000|
+T2 091|r10=0|r10=0|
+T2 092||-|
+T2 093|r1=0|r1=0|
+T2 094|r14=40 xpsr=10e0000|r14=40 xpsr=10e0000|
+T2 095|r12=80 xpsr=310f0000|r12=80 xpsr=310f0000|
+T2 096|r8=0 xpsr=410d0000|r8=0 xpsr=410d0000|
+T2 097|r14=0 xpsr=510c0000|-|
+T2 098|r14=40|r14=40|
+T2 099|r14=80 xpsr=29050000|-|
+T2 09a|r14=0 xpsr=59070000|r14=0 xpsr=59070000|
+T2 09b|r2=0 xpsr=49060000|r2=0 xpsr=49060000|
+T2 09c|r3=0 xpsr=51020000|-|
+T2 09d|r4=0 xpsr=41030000|r4=0 xpsr=41030000|
+T2 09e|r2=0 xpsr=51010000|r2=0 xpsr=51010000|
+T2 09f|r2=2 xpsr=1000000|r2=2 xpsr=1000000|
+T2 0a0|r3=0 xpsr=41000000|-|
+T2 0a1|r9=80000001|r9=80000001|
+T2 0a2|r14=80000001|r14=80000001|
+T2 0a3|r7=0|r7=0|
+T2 0a4|r4=0 xpsr=69060000|r4=0 xpsr=69060000|
+T2 0a5|r8=0 xpsr=59070000|-|
+T2 0a6|r11=80000001 xpsr=89050000|r11=80000001 xpsr=89050000|
+T2 0a7|r12=40000000 xpsr=39040000|r12=40000000 xpsr=39040000|
+T2 0a8|r8=1 xpsr=110c0000|r8=1 xpsr=110c0000|
+T2 0a9|r14=0|r14=0|
+T2 0aa|r14=80000001 xpsr=910f0000|r14=80000001 xpsr=910f0000|
+T2 0ab|r14=40000000 xpsr=210e0000|-|
+T2 0ac|r14=2000000 xpsr=190a0000|r14=2000000 xpsr=190a0000|
+T2 0ad|r8=80 xpsr=90b0000|r8=80 xpsr=90b0000|
+T2 0ae|r9=0 xpsr=59090000|-|
+T2 0af|r10=400 xpsr=9080000|r10=400 xpsr=9080000|
+T2 0b0|r5=3 xpsr=9080000|r5=3 xpsr=9080000|
+T2 0b1|r12=0|r12=0|
+T2 0b2|r14=3|-|
+T2 0b3|r1=0|r1=0|
+T2 0b4|r6=0|r6=0|
+T2 0b5|r10=0 xpsr=510f0000|r10=0 xpsr=510f0000|
+T2 0b6|r10=1 xpsr=210d0000|r10=1 xpsr=210d0000|
+T2 0b7|r10=3 xpsr=310c0000|-|
+T2 0b8|r11=0 xpsr=59040000|r11=0 xpsr=59040000|
+T2 0b9|r14=0 xpsr=49050000|-|
+T2 0ba|r14=1 xpsr=39070000|r14=1 xpsr=39070000|
+T2 0bb|r6=3|r6=3|
+T2 0bc|r1=0|-|
+T2 0bd|r5=0|r5=0|
+T2 0be|r6=0|r6=0|
+T2 0bf|r1=0|r1=0|
+T2 0c0|r2=fffffffd|-|
+T2 0c1|r11=fffffffe xpsr=b1010000|r11=fffffffe xpsr=b1010000|
+T2 0c2|r14=0|r14=0|
+T2 0c3|r2=0|r2=0|
+T2 0c4|r14=ffffffff|r14=ffffffff|
+T2 0c5|r11=ffffffff|-|
+T2 0c6|r14=ffffffff|r14=ffffffff|
+T2 0c7|r14=fffffffd|r14=fffffffd|
+T2 0c8|r14=ffffffff|r14=ffffffff|
+T2 0c9|r14=ffffffff|r14=ffffffff|
+T2 0ca|r3=ffffffff|r3=ffffffff|
+T2 0cb|r4=ffffffff|-|
+T2 0cc|||
+T2 0cd|r1=fffffffe|r1=fffffffe|
+T2 0ce|r2=ffffffff|-|
+T2 0cf|r6=ffffffff|r6=ffffffff|
+T2 0d0|r7=d29e64af|r7=d29e64af|
+T2 0d1|r12=a53cc95e xpsr=b9090000|r12=a53cc95e xpsr=b9090000|
+T2 0d2|r14=0|-|
+T2 0d3|r14=0|r14=0|
+T2 0d4|r8=ffffffff|r8=ffffffff|
+T2 0d5|r9=ffffffff|r9=ffffffff|
+T2 0d6|r10=a53cc95e|r10=a53cc95e|
+T2 0d7|r11=ffffffff|-|
+T2 0d8|r14=fffffd29|r14=fffffd29|
+T2 0d9|r14=ffffffff|-|
+T2 0da|r14=ffffffa5|r14=ffffffa5|
+T2 0db|r14=fe94f325|r14=fe94f325|
+T2 0dc|r9=d29e64af|-|
+T2 0dd|||
+T2 0de|r11=ffffffff|r11=ffffffff|
+T2 0df|r4=ffffffff|r4=ffffffff|
+T2 0e0|r0=0|-|
+T2 0e1|r12=ade19d4e xpsr=b1010000|r12=ade19d4e xpsr=b1010000|
+T2 0e2|r14=5bc33a9d|r14=5bc33a9d|
+T2 0e3|r3=2de19d4e|r3=2de19d4e|
+T2 0e4|r11=0|r11=0|
+T2 0e5|r11=5bc33a9d|-|
+T2 0e6|r8=0|r8=0|
+T2 0e7|r9=0|r9=0|
+T2 0e8|r14=16f0cea|r14=16f0cea|
+T2 0e9|r14=5b|r14=5b|
+T2 0ea|r6=0|r6=0|
+T2 0eb|r7=2de xpsr=10e0000|-|
+T2 0ec|r0=0 xpsr=790a0000|r0=0 xpsr=790a0000|
+T2 0ed|r4=0 xpsr=490b0000|r4=0 xpsr=490b0000|
+T2 0ee|r6=5bc33a9d xpsr=19090000|-|
+T2 0ef|r7=2de19d4e xpsr=29080000|r7=2de19d4e xpsr=29080000|
+T2 0f0|r10=0 xpsr=49080000|r10=0 xpsr=49080000|
+T2 0f1|r5=1273e8d4|r5=1273e8d4|
+T2 0f2|r14=24e7d1a8|-|
+T2 0f3|||
+T2 0f4|r4=1273e8d4 xpsr=10e0000|r4=1273e8d4 xpsr=10e0000|
+T2 0f5|r14=0 xpsr=510f0000|r14=0 xpsr=510f0000|
+T2 0f6|r14=0 xpsr=410d0000|r14=0 xpsr=410d0000|
+T2 0f7|r14=0 xpsr=510c0000|-|
+T2 0f8|r14=12|r14=12|
+T2 0f9|r5=49cfa3 xpsr=9050000|-|
+T2 0fa|r6=93 xpsr=39070000|r6=93 xpsr=39070000|
+T2 0fb|r7=0 xpsr=49060000|r7=0 xpsr=49060000|
+T2 0fc|r5=0 xpsr=51020000|-|
+T2 0fd|r0=0 xpsr=41030000|r0=0 xpsr=41030000|
+T2 0fe|r7=939f46a|r7=939f46a|
+T2 0ff|r3=1273e8d4 xpsr=21000000|r3=1273e8d4 xpsr=21000000|
+T2 100|r3=0|-|
+T2 101|r9=0 xpsr=71010000|r9=0 xpsr=71010000|
+T2 102|r14=0|r14=0|
+T2 103|r14=80000000 xpsr=b1020000|r14=80000000 xpsr=b1020000|
+T2 104|xpsr=a9060000|xpsr=a9060000|
+T2 105|r5=1fffe xpsr=19070000|-|
+T2 106|r12=10000|r12=10000|
+T2 107|r14=fffe xpsr=19040000|r14=fffe xpsr=19040000|
+T2 108|r5=ffff8000|r5=ffff8000|
+T2 109|r8=0|r8=0|
+T2 10a|r14=2|r14=2|
+T2 10b|r6=18|-|
+T2 10c|r0=0|r0=0|
+T2 10d|r12=0|r12=0|
+T2 10e|r14=0|-|
+T2 10f|r8=0|r8=0|
+T2 ey=0,m:0,s:1|r1=0 xpsr=41000000|-|
+T2 ey=0,m:0,s:1f|r8=0 xpsr=51010000|r8=0 xpsr=51010000|
+T2 ey=0,m:0,s:20|xpsr=41030000|xpsr=41030000|
+T2 ey=0,m:0,s:21|r0=0 xpsr=51020000|r0=0 xpsr=51020000|
+T2 ey=0,m:1,s:0|r14=1 xpsr=29060000|r14=1 xpsr=29060000|
+T2 ey=0,m:1,s:1f|r0=80000000 xpsr=99070000|-|
+T2 ey=0,m:1,s:20|r8=0 xpsr=69050000|r8=0 xpsr=69050000|
+T2 ey=0,m:7fffffff,s:0|r1=7fffffff|r1=7fffffff|
+T2 ey=0,m:7fffffff,s:1|r1=fffffffe|r1=fffffffe|
+T2 ey=0,m:7fffffff,s:20|r1=0|r1=0|
+T2 ey=0,m:7fffffff,s:21|r1=0|r1=0|
+T2 ey=0,m:80000000,s:0|r1=80000000|-|
+T2 ey=0,m:80000000,s:1|r1=0|r1=0|
+T2 ey=0,m:80000000,s:1f|r1=0|r1=0|
+T2 ey=0,m:80000000,s:21|r1=0|-|
+T2 ey=1,m:0,s:0|||
+T2 ey=1,m:0,s:1f|r0=0 xpsr=49080000|r0=0 xpsr=49080000|
+T2 ey=1,m:0,s:20|r9=0|r9=0|
+T2 ey=1,m:0,s:21|xpsr=490b0000|-|
+T2 ey=1,m:1,s:1|r8=0 xpsr=790a0000|r8=0 xpsr=790a0000|
+T2 ey=1,m:1,s:1f|r1=0|r1=0|
+T2 ey=1,m:1,s:20|r1=0|r1=0|
+T2 ey=1,m:1,s:21|r1=0|r1=0|
+T2 ey=1,m:7fffffff,s:0|r1=7fffffff|-|
+T2 ey=1,m:7fffffff,s:1|r1=3fffffff|r1=3fffffff|
+T2 ey=1,m:7fffffff,s:1f|r1=0|-|
+T2 ey=1,m:80000000,s:0|r1=80000000|r1=80000000|
+T2 ey=1,m:80000000,s:1|r1=40000000|r1=40000000|
+T2 ey=1,m:80000000,s:20|r1=0|-|
+T2 ey=1,m:80000000,s:21|r1=0|r1=0|
+T2 ey=1,m:ffffffff,s:0|r1=ffffffff|r1=ffffffff|
+T2 ey=1,m:ffffffff,s:1|r1=7fffffff|r1=7fffffff|
+T2 ey=1,m:ffffffff,s:1f|r1=1|-|
+T2 ey=1,m:ffffffff,s:20|r1=0|r1=0|
+T2 ey=1,m:ffffffff,s:21|r1=0|r1=0|
+T2 ey=2,m:0,s:0|r1=0|r1=0|
+T2 ey=2,m:0,s:1|r1=0|r1=0|
+T2 ey=2,m:0,s:20|r1=0|-|
+T2 ey=2,m:1,s:0|r1=1|r1=1|
+T2 ey=2,m:1,s:1|r1=0|r1=0|
+T2 ey=2,m:1,s:1f|r1=0|r1=0|
+T2 ey=2,m:1,s:21|r1=0|r1=0|
+T2 ey=2,m:7fffffff,s:1|r1=3fffffff|r1=3fffffff|
+T2 ey=2,m:7fffffff,s:1f|r1=0|-|
+T2 ey=2,m:7fffffff,s:20|r1=0|r1=0|
+T2 ey=2,m:7fffffff,s:21|r1=0|r1=0|
+T2 ey=2,m:80000000,s:0|r1=80000000|-|
+T2 ey=2,m:80000000,s:1f|r1=ffffffff|r1=ffffffff|
+T2 ey=2,m:80000000,s:20|r1=ffffffff|r1=ffffffff|
+T2 ey=2,m:80000000,s:21|r1=ffffffff|r1=ffffffff|
+T2 ey=2,m:ffffffff,s:0|r1=ffffffff|-|
+T2 ey=2,m:ffffffff,s:1|r1=ffffffff|r1=ffffffff|
+T2 ey=2,m:ffffffff,s:1f|r1=ffffffff|r1=ffffffff|
+T2 ey=2,m:ffffffff,s:20|r1=ffffffff|r1=ffffffff|
+T2 ey=2,m:ffffffff,s:21|r1=ffffffff|r1=ffffffff|
+T2 ey=3,m:0,s:0|r1=0|-|
+T2 ey=3,m:0,s:1|r1=0|r1=0|
+T2 ey=3,m:0,s:1f|r1=0|-|
+T2 ey=3,m:0,s:21|r1=0|r1=0|
+T2 ey=3,m:1,s:0|r1=1|r1=1|
+T2 ey=3,m:1,s:1|r1=80000000|-|
+T2 ey=3,m:1,s:20|r1=1|r1=1|
+T2 ey=3,m:1,s:21|r1=80000000|r1=80000000|
+T2 ey=3,m:7fffffff,s:0|r1=7fffffff|r1=7fffffff|
+T2 ey=3,m:7fffffff,s:1f|r1=fffffffe|-|
+T2 ey=3,m:7fffffff,s:20|r1=7fffffff|r1=7fffffff|
+T2 ey=3,m:7fffffff,s:21|r1=bfffffff|r1=bfffffff|
+T2 ey=3,m:80000000,s:1|r1=40000000|r1=40000000|
+T2 ey=3,m:80000000,s:1f|r1=1|r1=1|
+T2 ey=3,m:80000000,s:20|r1=80000000|-|
+T2 ey=3,m:ffffffff,s:0|r1=ffffffff|r1=ffffffff|
+T2 ey=3,m:ffffffff,s:1|r1=ffffffff|r1=ffffffff|
+T2 ey=3,m:ffffffff,s:1f|r1=ffffffff|r1=ffffffff|
+T2 ey=3,m:ffffffff,s:20|r1=ffffffff|r1=ffffffff|
+T2 ey=3,m:ffffffff,s:21|r1=ffffffff|r1=ffffffff|
+T2 eS=1,m:1,s:21|r1=0 xpsr=410e0000|-|
+T2 eS=1,m:7fffffff,s:0|r1=7fffffff xpsr=390a0000|r1=7fffffff xpsr=390a0000|
+T2 eS=1,m:7fffffff,s:1|r1=3fffffff xpsr=290b0000|r1=3fffffff xpsr=290b0000|
+T2 eS=1,m:7fffffff,s:20|r1=0 xpsr=59090000|-|
+T2 eS=1,m:7fffffff,s:21|r1=0|r1=0|
+T2 eS=1,m:80000000,s:0|r1=80000000|r1=80000000|
+T2 eS=1,m:80000000,s:1|r1=c0000000 xpsr=99090000|r1=c0000000 xpsr=99090000|
+T2 eS=1,m:80000000,s:1f|r14=ffffffff xpsr=890b0000|-|
+T2 eS=1,m:80000000,s:21|r0=ffffffff xpsr=b90a0000|r0=ffffffff xpsr=b90a0000|
+T2 it-run-1|r1=3fffc0 xpsr=41000000|-|
+T2 it-skip-1|xpsr=51010000|xpsr=51010000|
+T2 it-run-2|r0=0 xpsr=103b800|r0=0 xpsr=103b800|
+T2 it-skip-2|xpsr=2102d800|xpsr=2102d800|
+T2 it-run-3|r14=0 xpsr=9065c00|r14=0 xpsr=9065c00|
+T2 it-skip-3|xpsr=a9077400|-|
+T2 it-run-4|r8=18 xpsr=d05a000|r8=18 xpsr=d05a000|
+T2 it-skip-4|xpsr=bd04a800|xpsr=bd04a800|

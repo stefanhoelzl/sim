@@ -74,24 +74,76 @@ fn an_io_error_is_an_oracle_io_error() {
     assert_eq!(e.to_string(), "oracle I/O: boom");
 }
 
-/// The tracing oracle first, then the others; each runs as an oracle.
+/// An oracle that traces its accesses gives those of its last step; one that doesn't, none.
 #[test]
-fn the_oracles_are_the_tracing_one_and_the_others() {
-    let mut oracles = Oracles::new(Toy::new("a"), Toy::new("b"));
-    assert_eq!(oracles.names(), ["a", "b"]);
-    assert_eq!(format!("{oracles:?}"), "Oracles([\"a\", \"b\"])");
-    assert_eq!(oracles.tracing.accesses(), []);
+fn an_oracle_gives_the_accesses_it_traces() {
+    struct Silent;
+    impl Oracle for Silent {
+        fn name(&self) -> &'static str {
+            "silent"
+        }
+        fn step(&mut self, initial: &State, insn: Insn) -> Result<Outcome, OracleError> {
+            Toy::new("t").step(initial, insn)
+        }
+    }
     let mut state = initial(None);
     state.regs[0] = layout::DATA;
-    for oracle in oracles.iter_mut() {
-        assert!(oracle.step(&state, Insn::Narrow(0xbf00)).is_ok());
-    }
+    let mut toy = Toy::new("a");
+    assert_eq!(toy.accesses(), []);
+    assert!(toy.step(&state, Insn::Narrow(0xbf00)).is_ok());
     let read = Access {
         addr: layout::DATA,
         size: 4,
         write: false,
     };
-    assert_eq!(oracles.tracing.accesses(), [read]);
+    assert_eq!(toy.accesses(), [read]);
+    let mut silent = Silent;
+    assert!(silent.step(&state, Insn::Narrow(0xbf00)).is_ok());
+    assert_eq!((silent.name(), silent.accesses()), ("silent", &[][..]));
+}
+
+/// The regions of a pc: 0x1010 bytes below it rounded down to 4 and 0x2030 bytes from there, within the code
+/// window; the data window; the stack window.
+#[test]
+fn the_regions_of_a_pc_lie_in_the_windows() {
+    let code_end = layout::CODE + layout::CODE_SIZE;
+    let windows = [
+        (layout::DATA, layout::DATA + layout::DATA_SIZE),
+        (layout::STACK, layout::STACK_TOP),
+    ];
+    let pc = layout::CODE + 0xA5AE;
+    let [code, data, stack] = regions(pc);
+    assert_eq!(code, (layout::CODE + 0x959C, layout::CODE + 0xB5CC));
+    assert_eq!([data, stack], windows);
+    assert_eq!(
+        regions(layout::CODE + 2)[0],
+        (layout::CODE, layout::CODE + 0x1020)
+    );
+    assert_eq!(regions(code_end - 2)[0], (code_end - 0x1014, code_end));
+    assert_eq!(regions(0x10)[0], (layout::CODE, layout::CODE));
+}
+
+/// A case's error names it, but a stop.
+#[test]
+fn an_error_of_a_case_names_it() {
+    let id = "T1 00";
+    for (e, named) in [
+        (
+            OracleError::Io("x".into()),
+            OracleError::Io("T1 00: x".into()),
+        ),
+        (
+            OracleError::Protocol("x".into()),
+            OracleError::Protocol("T1 00: x".into()),
+        ),
+        (
+            OracleError::Engine("x".into()),
+            OracleError::Engine("T1 00: x".into()),
+        ),
+        (OracleError::Stopped, OracleError::Stopped),
+    ] {
+        assert_eq!(e.of_case(id), named);
+    }
 }
 
 /// MOVW R8 (MOV T3), MOVT R8, and BXNS R8 to the Non-secure part, its bit 0 clear: checked with the pinned

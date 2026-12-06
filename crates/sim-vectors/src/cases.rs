@@ -103,10 +103,8 @@ pub(crate) struct Case {
     pub(crate) encoding: &'static str,
     /// The instruction.
     pub(crate) insn: Insn,
-    /// The state before it; PRIMASK and FAULTMASK 0, which the generator sets only where the case completes.
+    /// The state before it; PRIMASK and FAULTMASK 0, which the inputs set to the case's own ([`crate::plan::Prepared`]).
     pub(crate) state: State,
-    /// The registers that hold an address, which shrinking keeps.
-    pub(crate) keep: Vec<usize>,
 }
 
 /// What the tables find for `insn`.

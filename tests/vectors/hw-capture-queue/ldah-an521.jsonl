@@ -1,2 +1,0 @@
-{"class":"LDAH","encoding":"T1","file":"disagreements/ldah-T1-7.json","id":"ldah-T1-7","insn":"e8d0 1f9f","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"LDAH","encoding":"T1","file":"disagreements/ldah-T1-8.json","id":"ldah-T1-8","insn":"e8d0 1f9f","reason":"oracles disagree: qemu vs unicorn"}

@@ -1,4 +1,0 @@
-{"class":"STM, STMIA, STMEA","encoding":"T1","file":"disagreements/stm-stmia-stmea-T1-5.json","id":"stm-stmia-stmea-T1-5","insn":"c001","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STM, STMIA, STMEA","encoding":"T1","file":"disagreements/stm-stmia-stmea-T1-6.json","id":"stm-stmia-stmea-T1-6","insn":"c0aa","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STM, STMIA, STMEA","encoding":"T2","file":"disagreements/stm-stmia-stmea-T2-5.json","id":"stm-stmia-stmea-T2-5","insn":"e880 0003","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STM, STMIA, STMEA","encoding":"T2","file":"disagreements/stm-stmia-stmea-T2-6.json","id":"stm-stmia-stmea-T2-6","insn":"e880 1999","reason":"oracles disagree: qemu vs unicorn"}

@@ -5,7 +5,7 @@
 //! implement, the roles of its registers, which the plan's case gives them, the chosen values of its first operand, and
 //! the outcome DDI0553 gives every case of the encoding or those of a condition (BKPT's, a store with the pc as its
 //! base, an unaligned access). They don't come from the translator's `effects()` and `case()`: a test compares the two.
-//! One case depends on the data, which the generator finds in the access trace instead: a load of the pc from an
+//! One case depends on the data, which `expect` finds in Unicorn's access trace instead: a load of the pc from an
 //! address that isn't a multiple of 4.
 //!
 //! A pattern lists the encoding's bits, first halfword first; spaces are ignored. `0` and `1` are fixed bits, the
@@ -385,9 +385,9 @@ pub(crate) enum Sets {
 }
 
 /// The outcome DDI0553 gives the cases of an encoding that `when` names: where the oracles disagree on one and one of
-/// them gives it, the generator stores it and records the others' outcomes as the disagreement. A case the oracles
-/// agree on another outcome isn't stored but listed, as an undefined word whose agreed outcome isn't its own
-/// (`cases::undefined_outcome`), which has no rule.
+/// them gives it, `expect` makes it the expected outcome, with the others' outcomes, and a disagreement. A case the
+/// oracles agree on another outcome is `-unexpected` and listed, as an undefined word whose agreed outcome isn't its
+/// own (`cases::undefined_outcome`), which has no rule.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ruling {
     /// The outcome.

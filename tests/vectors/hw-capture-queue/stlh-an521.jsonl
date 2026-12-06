@@ -1,2 +1,0 @@
-{"class":"STLH","encoding":"T1","file":"disagreements/stlh-T1-7.json","id":"stlh-T1-7","insn":"e8c0 1f9f","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STLH","encoding":"T1","file":"disagreements/stlh-T1-8.json","id":"stlh-T1-8","insn":"e8c0 1f9f","reason":"oracles disagree: qemu vs unicorn"}

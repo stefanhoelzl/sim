@@ -1,2 +1,0 @@
-{"class":"STL","encoding":"T1","file":"disagreements/stl-T1-7.json","id":"stl-T1-7","insn":"e8c0 1faf","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STL","encoding":"T1","file":"disagreements/stl-T1-8.json","id":"stl-T1-8","insn":"e8c8 8faf","reason":"oracles disagree: qemu vs unicorn"}

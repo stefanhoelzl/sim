@@ -64,9 +64,10 @@ pub(crate) const fn masks(number: usize) -> (u32, u32) {
 }
 
 impl Plan<'_> {
-    /// The case of `row`, `None` if the row doesn't stand at its place. The second alternative (`attempt` 1) is for a word
-    /// that loads the pc from an address that isn't a multiple of 4, which is UNPREDICTABLE: the address is aligned.
-    pub(crate) fn case(&self, row: &Row, attempt: u32) -> Option<Prepared> {
+    /// The case of `row`, `None` if the row doesn't stand at its place. A word that loads the pc from an address that
+    /// isn't a multiple of 4, which is UNPREDICTABLE [DDI0553 rB.z §C2.4.78 p.670], gets its base moved so that the
+    /// address is one.
+    pub(crate) fn case(&self, row: &Row) -> Option<Prepared> {
         let insn = self.word(row)?;
         let f = self.rule.fields_of(insn.word());
         let mut state = preserved_state(row.number);
@@ -76,7 +77,7 @@ impl Plan<'_> {
         }
         // After the state's columns: SP is one of them.
         self.values(row, f, &mut state.regs);
-        let keep = self.roles(row, f, attempt, &mut state.regs);
+        self.roles(row, f, &mut state.regs);
         if let Some(fix) = self.rule.roles.fix {
             fix(f, &mut state.regs);
         }
@@ -86,7 +87,6 @@ impl Plan<'_> {
             encoding: self.rule.encoding,
             insn,
             state,
-            keep,
         };
         Some(Prepared {
             case,
@@ -178,6 +178,13 @@ impl Plan<'_> {
         index.map_or_else(|| immediate_offset(self.rule, f), |v| v << self.shift(f))
     }
 
+    /// Whether the word of `f` is UNDEFINED by its fields P and W, both 0, so that it loads nothing [DDI0553 rB.z
+    /// §C2.4.78 p.668: "if P == '0' && W == '0' then UNDEFINED"].
+    fn undefined(&self, f: Fields) -> bool {
+        let has = |c: char| self.fields.iter().any(|field| field.0 == c);
+        has('P') && has('W') && f.get('P') == 0 && f.get('W') == 0
+    }
+
     /// The shift of the index of the word of `f`.
     fn shift(&self, f: Fields) -> u32 {
         let table = self.rule.instruction.starts_with("TB");
@@ -202,37 +209,35 @@ impl Plan<'_> {
         MIDDLE + offset
     }
 
-    /// Gives the index, the base, the target, and the value written to SP their roles; the registers that hold
-    /// addresses. Of a second attempt (`attempt` 1) the base makes the address a multiple of 4.
-    fn roles(&self, row: &Row, f: Fields, attempt: u32, regs: &mut [u32; 16]) -> Vec<usize> {
+    /// Gives the index, the base, the target, and the value written to SP their roles. A load of the pc whose address
+    /// isn't a multiple of 4 gets the base that makes it one: the base's low bits cleared where it is its own index,
+    /// else what it adds taken off the address made a multiple.
+    fn roles(&self, row: &Row, f: Fields, regs: &mut [u32; 16]) {
         let roles = &self.rule.roles;
         let plain = |c: Option<char>| c.map(|c| f.get(c) as usize).filter(|&n| n < 13 || n == 14);
-        let mut keep = Vec::new();
         let mut index = None;
         if let Some((n, l)) = plain(roles.index).zip(self.level(row, Column::Index)) {
             regs[n] = INDEXES[l].value;
             index = Some(regs[n]);
-            keep.push(n);
         }
         if let Some(n) = plain(roles.base) {
             let own_index = plain(roles.index) == Some(n);
             regs[n] = self.base(row, f, index, own_index);
-            if attempt == 1 && own_index {
-                regs[n] &= !3;
-            } else if attempt == 1 {
-                let added = self.added(f, index);
-                regs[n] = (regs[n].wrapping_add(added) & !3).wrapping_sub(added);
+            let added = if own_index {
+                regs[n] << self.shift(f)
+            } else {
+                self.added(f, index)
+            };
+            if self.loads_pc(f) && !self.undefined(f) {
+                regs[n] = aligned(regs[n], added, own_index);
             }
-            keep.push(n);
         }
         if let Some((n, l)) = plain(roles.target).zip(self.level(row, Column::Target)) {
             regs[n] = TARGETS[l / 4] + TARGET_BITS[l % 4];
-            keep.push(n);
         }
         if let Some(n) = plain(self.masked(f)) {
             regs[n] &= !3;
         }
-        keep
     }
 
     /// The monitor: a store-exclusive's at its own address and size where its column's level is 1, a load-exclusive's or
@@ -299,6 +304,18 @@ fn itstates(n: u8) -> Vec<u32> {
                 .flat_map(move |p| [0, 1].map(|inverted| condition << 5 | inverted << 4 | p))
         })
         .collect()
+}
+
+/// The base whose address, the base plus `added`, is a multiple of 4: `base` where it is one, else the base with its
+/// low bits cleared where it is its own index, or what it adds taken off the address made a multiple.
+pub(super) const fn aligned(base: u32, added: u32, own_index: bool) -> u32 {
+    if base.wrapping_add(added).is_multiple_of(4) {
+        base
+    } else if own_index {
+        base & !3
+    } else {
+        (base.wrapping_add(added) & !3).wrapping_sub(added)
+    }
 }
 
 /// The immediate offset of a load's or store's address of `rule` in the word of `f`, 0 of none [DDI0553 rB.z §C2.4, each

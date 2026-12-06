@@ -70,29 +70,56 @@ fn unicorn_traces_the_accesses_of_a_step() {
     );
 }
 
-/// The stand-in for QEMU: an oracle that raises UNDEFINSTR for every instruction.
-struct StandIn;
-
-impl Oracle for StandIn {
-    fn name(&self) -> &'static str {
-        "qemu"
+/// The oracles by name: Unicorn and QEMU; another name is an error.
+#[test]
+fn the_oracles_are_unicorn_and_qemu_by_name() {
+    for name in ["unicorn", "qemu"] {
+        assert_eq!(oracle(name).unwrap().name(), name);
     }
-
-    fn step(&mut self, _: &State, _: Insn) -> Result<Outcome, OracleError> {
-        Ok(Outcome::Exception(Exception::UndefInstr))
-    }
+    assert_eq!(
+        oracle("hw").err(),
+        Some(OracleError::Engine("no oracle hw".into()))
+    );
 }
 
-/// Unicorn, which traces, and the other; one that doesn't start is the error.
+/// An input's filled regions are the same bytes on both oracles: a load from each region, a word of the pattern's
+/// function, gives the same R0 on Unicorn and on QEMU, the word the pattern holds there.
 #[test]
-fn the_oracles_are_unicorn_and_qemu() {
-    let mut oracles = both(|| Ok(StandIn)).unwrap();
-    assert_eq!(oracles.names(), ["unicorn", "qemu"]);
-    assert_eq!(oracles.tracing.name(), "unicorn");
-    let second = oracles.others[0].step(&initial(), Insn::Narrow(0xbf00));
-    assert_eq!(second, Ok(Outcome::Exception(Exception::UndefInstr)));
-    let failed = both(|| Err::<StandIn, _>(OracleError::Io("no qemu".into())));
-    assert_eq!(failed.err(), Some(OracleError::Io("no qemu".into())));
+fn both_oracles_hold_the_same_filled_bytes() {
+    use sim_vectors::format::{Input, Memory, Pattern};
+    let mut state = initial();
+    state.mem.clear();
+    let pc = layout::CODE + 0xA5AC;
+    state.regs[15] = pc;
+    let pattern = Pattern {
+        memory: Memory::Function(3),
+        sp: false,
+    };
+    let mut oracles = [oracle("unicorn").unwrap(), oracle("qemu").unwrap()];
+    for addr in [
+        pc - 0x1000,
+        pc + 0x1000,
+        layout::DATA + 0x2FFC,
+        layout::STACK + 0x10,
+    ] {
+        state.regs[2] = addr;
+        // LDR r0, [r2]
+        let input = Input {
+            encoding: "T1".into(),
+            row: "00".into(),
+            insn: Insn::Narrow(0x6810),
+            state: state.clone(),
+            pattern,
+        };
+        let filled = input.filled((0, 0));
+        let word = u32::from_le_bytes([0, 1, 2, 3].map(|k| pattern.byte(addr + k)));
+        for o in &mut oracles {
+            let Ok(Outcome::Final(end)) = o.step(&filled, input.insn) else {
+                panic!("{}: a completion", o.name())
+            };
+            assert_eq!(end.regs[0], word, "{} {addr:#x}", o.name());
+        }
+    }
 }
 
 #[test]

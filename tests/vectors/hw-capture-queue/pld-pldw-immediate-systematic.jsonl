@@ -1,4 +1,0 @@
-{"class":"PLD, PLDW (immediate)","encoding":"T1","file":"disagreements/pld-pldw-immediate-T1-3.json","id":"pld-pldw-immediate-T1-3","insn":"f8b3 f800","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"PLD, PLDW (immediate)","encoding":"T1","file":"disagreements/pld-pldw-immediate-T1-4.json","id":"pld-pldw-immediate-T1-4","insn":"f8b2 ffff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"PLD, PLDW (immediate)","encoding":"T2","file":"disagreements/pld-pldw-immediate-T2-3.json","id":"pld-pldw-immediate-T2-3","insn":"f830 fc01","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"PLD, PLDW (immediate)","encoding":"T2","file":"disagreements/pld-pldw-immediate-T2-4.json","id":"pld-pldw-immediate-T2-4","insn":"f832 fc55","reason":"oracles disagree: qemu vs unicorn"}

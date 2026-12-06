@@ -305,13 +305,11 @@ fn a_value_written_to_basepri_has_no_low_bits() {
         })
     });
     for row in rows {
-        for attempt in 0..8 {
-            let case = plan.case(&row, attempt).unwrap().case;
-            let f = msr.fields_of(case.insn.word());
-            let sysm = f.get('x') as usize;
-            drawn[sysm] += 1;
-            low[sysm] |= case.state.regs[f.get('n') as usize] & 0xFF;
-        }
+        let case = plan.case(&row).unwrap().case;
+        let f = msr.fields_of(case.insn.word());
+        let sysm = f.get('x') as usize;
+        drawn[sysm] += 1;
+        low[sysm] |= case.state.regs[f.get('n') as usize] & 0xFF;
     }
     for sysm in [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20] {
         assert!(drawn[sysm] > 20, "{sysm}");

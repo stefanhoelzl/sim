@@ -1,2 +1,0 @@
-{"class":"STMDB, STMFD","encoding":"T1","file":"disagreements/stmdb-stmfd-T1-7.json","id":"stmdb-stmfd-T1-7","insn":"e900 0003","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STMDB, STMFD","encoding":"T1","file":"disagreements/stmdb-stmfd-T1-8.json","id":"stmdb-stmfd-T1-8","insn":"e900 1999","reason":"oracles disagree: qemu vs unicorn"}

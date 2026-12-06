@@ -1,2 +1,0 @@
-{"class":"undefined","encoding":"T32","file":"disagreements/undefined-T32-1.json","id":"undefined-T32-1","insn":"f90f 786d","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"undefined","encoding":"T32","file":"disagreements/undefined-T32-2.json","id":"undefined-T32-2","insn":"f460 e1aa","reason":"oracles disagree: qemu vs unicorn"}

@@ -1,16 +1,18 @@
-//! The ISA vector generator (specs/planned/vectors-and-speed/vector-generator.md, the format in
-//! tests/vectors/README.md): for every encoding of sim-isa-armv8m's decode tables a plan of rows that show every pair
-//! of levels of two columns (fields, operand values, flags), the triples of an operation with two edges, and places in
-//! IT blocks, each case calculated from its row's identity; it runs each on two instruction oracles, Unicorn and QEMU,
-//! and stores the outcomes they agree on as vectors; a disagreement is shrunk, stored, and queued for a hardware capture.
+//! The ISA vector generator (the files in tests/vectors/README.md): for every encoding of sim-isa-armv8m's decode tables
+//! a plan of rows that show every pair of levels of two columns (fields, operand values, flags), the triples of an
+//! operation with two edges, and places in IT blocks, each case calculated from its row's identity. Three steps linked
+//! only by files: the inputs come from the plan alone, each oracle records a result for every input of a class in one
+//! call, and a merge gives the expected outcomes and the disagreements.
 //!
 //! ```text
-//!  decode tables, rules ──► plan: columns, design, standing words ──► rows ──► case of a row ──► probe on oracle 1
-//!       ──► memory blocks ──► every oracle ──► agree ──► vector file (format A)
-//!                                         └─► disagree ──► shrink ──► record, capture queue
+//!  decode tables, rules ──► plan ──► inputs/<class>.txt ──► record on an oracle ──► results/<oracle>/<class>.txt
+//!                                          │                                                 │
+//!                                          └──────────────────► expect ◄─────────────────────┘
+//!                                                                 ├──► expected/<class>.txt
+//!                                                                 └──► disagreements/<class>.txt
 //! ```
 //!
-//! This crate holds the generator, the format, the QEMU oracle, and the commands; `sim-vectors-unicorn` holds the
+//! This crate holds the plan, the steps, the files, the QEMU oracle, and the commands; `sim-vectors-unicorn` holds the
 //! Unicorn oracle and the binary, the GPL side apart.
 //!
 //! ```
@@ -31,13 +33,15 @@ mod cases;
 pub mod cli;
 pub mod conformance;
 pub mod design;
+mod expect;
 pub mod format;
-mod generate;
+mod inputs;
 pub mod items;
 pub mod oracle;
 mod parallel;
 mod plan;
 pub mod qemu;
+mod record;
 pub mod rng;
 mod rsp;
 mod rules;

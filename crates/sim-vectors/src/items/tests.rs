@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::cases::Class;
-use crate::format::text::instruction;
+use crate::format::Insn;
 use crate::plan::values::levels;
 use crate::rules::{self, Chooser, Kind, RULES, Rule, rule};
 
@@ -113,14 +113,11 @@ fn a_value_has_its_class() {
 }
 
 #[test]
-fn every_committed_word_of_format_a_classifies() {
-    let thumb = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/thumb");
+fn every_committed_word_of_the_inputs_classifies() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/inputs");
     let mut words = 0;
-    for entry in std::fs::read_dir(thumb).unwrap() {
+    for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
-        if path.extension().is_none_or(|x| x != "txt") {
-            continue;
-        }
         let text = std::fs::read_to_string(&path).unwrap();
         let mut lines = text.lines();
         let class = lines.next().unwrap().split('|').nth(1).unwrap();
@@ -129,13 +126,16 @@ fn every_committed_word_of_format_a_classifies() {
         }
         let mut rules = BTreeMap::new();
         for line in lines {
-            let (encoding, name, insn) = instruction(line).unwrap();
+            let mut fields = line.split('|');
+            let id = fields.next().unwrap();
+            let insn: Insn = fields.next().unwrap().parse().unwrap();
+            let encoding = id.split_once(' ').unwrap().0;
             let (rule, choosers) = rules.entry(encoding).or_insert_with(|| {
                 let rule = rule(class, encoding).unwrap();
                 (rule, rule.choosers())
             });
             let classes = classify_fields(rule, choosers, insn.word());
-            assert!(classes.iter().all(|c| !c.is_empty()), "{name}");
+            assert!(classes.iter().all(|c| !c.is_empty()), "{id}");
             words += 1;
         }
     }

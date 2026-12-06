@@ -1,19 +1,22 @@
-//! The vector files, format A (tests/vectors/README.md), and the disagreement records.
+//! The files of the three steps (tests/vectors/README.md): the inputs, an oracle's results, the expected outcomes, and
+//! the disagreements, and what they hold.
 //!
-//! A file is a header line and one line per vector, each one instruction run from a given state, all of it in hex,
-//! with the outcome both oracles produced, or that a rule of the generator set where they disagree, as what differs
-//! from the state. The records are JSON.
+//! Every file is a header line and one line per case, its fields separated by `|`, every number in hex. An input is
+//! an instruction, the state it runs from, and the pattern its memory holds ([`Pattern`]); an outcome is format A's
+//! field 7, what differs from the state it ran from.
 
+mod files;
 pub(crate) mod text;
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+pub use files::{
+    DisagreementFile, Expected, ExpectedFile, ExpectedLine, ExpectedOutcome, Fills, Input,
+    InputFile, Reason, Recorded, ResultFile, Ruled,
+};
 
-/// The format this generator writes and reads.
-pub const FORMAT: &str = "A";
+use crate::oracle::layout;
 
 /// The architecture profile of the vectors.
 pub const ISA: &str = "armv8m.main+dsp";
@@ -24,18 +27,18 @@ pub const XPSR_T: u32 = 1 << 24;
 /// CONTROL.SPSEL, bit 1: the process stack is R13 in Thread mode.
 pub const SPSEL: u32 = 1 << 1;
 
-/// Why a text isn't a vector file, an instruction, or hex.
+/// Why a text isn't one of the files, an instruction, or hex.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FormatError {
-    /// A value of a record JSON can't hold.
-    #[error("{0}")]
-    Json(String),
-    /// A first line that isn't the header of format [`FORMAT`].
-    #[error("not a header of format A: {0:?}")]
-    Header(String),
-    /// A line of a vector that isn't one, with its number from 1 and why.
+    /// A first line that isn't the header of its file.
+    #[error("not a header of {0}: {1:?}")]
+    Header(&'static str, String),
+    /// A line that isn't one of its file, with its number from 1 and why.
     #[error("line {0}: {1}")]
     Line(usize, String),
+    /// A file whose lines aren't one for each input, in the inputs' order.
+    #[error("{0}")]
+    Inputs(String),
     /// A text the format can't hold: one with the separator `|` or a line break.
     #[error("{0:?} has a separator or a line break")]
     Text(String),
@@ -125,27 +128,12 @@ impl FromStr for Insn {
     }
 }
 
-impl Serialize for Insn {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(self)
-    }
-}
-
-impl<'de> Deserialize<'de> for Insn {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        String::deserialize(d)?
-            .parse()
-            .map_err(serde::de::Error::custom)
-    }
-}
-
-/// Bytes of memory from `addr` upwards, stored as hex.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Bytes of memory from `addr` upwards.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     /// The address of the first byte.
     pub addr: u32,
     /// The bytes.
-    #[serde(with = "hex_bytes")]
     pub data: Vec<u8>,
 }
 
@@ -164,7 +152,7 @@ impl Block {
 }
 
 /// The local exclusive monitor in Exclusive Access state, as after a load-exclusive of `size` bytes from `addr`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Exclusive {
     /// The address.
     pub addr: u32,
@@ -172,8 +160,8 @@ pub struct Exclusive {
     pub size: u8,
 }
 
-/// The state before an instruction: the registers, the special registers, the memory it touches, and the monitor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The state before an instruction: the registers, the special registers, the memory, and the monitor.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
     /// R0 to R15; R13 is the stack pointer CONTROL.SPSEL selects, R15 the instruction's address.
     pub regs: [u32; 16],
@@ -191,16 +179,14 @@ pub struct State {
     pub basepri: u32,
     /// CONTROL.nPRIV (bit 0) and CONTROL.SPSEL (bit 1).
     pub control: u32,
-    /// The memory the instruction reads or writes, widened to aligned words; the rest is zero.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The memory an oracle writes before the step and compares after it; the rest is zero.
     pub mem: Vec<Block>,
     /// The monitor; absent, Open Access.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclusive: Option<Exclusive>,
 }
 
 /// The state after an instruction that completed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Final {
     /// R0 to R15; R15 the next instruction's address.
     pub regs: [u32; 16],
@@ -219,13 +205,11 @@ pub struct Final {
     /// CONTROL.nPRIV and CONTROL.SPSEL.
     pub control: u32,
     /// The bytes of the initial blocks whose value changed, as runs.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub writes: Vec<Block>,
 }
 
 /// The exception an instruction raised, as raised, before any escalation.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Exception {
     /// `UsageFault`, UNDEFINSTR.
     UndefInstr,
@@ -256,68 +240,12 @@ pub enum Exception {
 }
 
 /// What an instruction did.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// It completed.
     Final(Box<Final>),
     /// It raised an exception; the state after the exception entry isn't compared.
     Exception(Exception),
-}
-
-/// One vector.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Vector {
-    /// Its row's name, unique among the vectors of its encoding.
-    pub name: String,
-    /// The encoding's name in the decode tables, `T1` and so on.
-    pub encoding: String,
-    /// The instruction.
-    pub insn: Insn,
-    /// The state before it.
-    pub initial: State,
-    /// What both oracles gave, or what a rule of the generator set ([`Vector::ruled`]).
-    pub outcome: Outcome,
-    /// The rule that set the outcome, where the oracles disagree; absent, both oracles gave it.
-    pub ruled: Option<Ruled>,
-}
-
-/// An outcome a rule of the generator set from DDI0553 where the oracles disagree: one oracle gave it, the others
-/// gave what their entries hold, also recorded as a disagreement.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ruled {
-    /// The rule: `<instruction> <encoding>`, then its reason with DDI0553's section.
-    pub rule: String,
-    /// The outcome of each oracle that doesn't give the rule's.
-    pub others: BTreeMap<String, Outcome>,
-}
-
-/// A file of vectors of one class, of [`ISA`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VectorFile {
-    /// The class: a described instruction's name, or `undefined`.
-    pub class: String,
-    /// The oracles that agreed on every outcome, but where a rule set it ([`Vector::ruled`]).
-    pub oracles: Vec<String>,
-    /// The vectors.
-    pub tests: Vec<Vector>,
-}
-
-/// A case on which the oracles disagree, shrunk: the input of a hardware capture.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Disagreement {
-    /// `<class>-<encoding>-<n>`, also its file's name.
-    pub id: String,
-    /// The class.
-    pub class: String,
-    /// The encoding.
-    pub encoding: String,
-    /// The instruction.
-    pub insn: Insn,
-    /// The state before it, shrunk.
-    pub initial: State,
-    /// Each oracle's outcome.
-    pub outcomes: BTreeMap<String, Outcome>,
 }
 
 impl State {
@@ -331,21 +259,110 @@ impl State {
         };
         self.regs[13] == selected
     }
-}
 
-impl Disagreement {
-    /// The record's text, pretty-printed.
-    ///
-    /// # Errors
-    /// A value JSON can't hold.
-    pub fn to_json(&self) -> Result<String, FormatError> {
-        serde_json::to_string_pretty(self).map_err(FormatError::from)
+    /// The state with PRIMASK and FAULTMASK `masks`.
+    #[must_use]
+    pub fn with_masks(&self, (primask, faultmask): (u32, u32)) -> Self {
+        Self {
+            primask,
+            faultmask,
+            ..self.clone()
+        }
     }
 }
 
-impl From<serde_json::Error> for FormatError {
-    fn from(e: serde_json::Error) -> Self {
-        Self::Json(e.to_string())
+/// What the words of memory hold, the pattern's function of the address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Memory {
+    /// Every word this.
+    Word(u32),
+    /// Every byte of the function of this number: 0 odd, 1 even, 2 half, 3 word.
+    Function(usize),
+    /// Words that are branch targets in the code window, their low two bits these.
+    Targets(u32),
+    /// The bytes no store writes: low nibble 6, the high nibble stepping by 5 from byte to byte.
+    Store,
+}
+
+impl Memory {
+    /// The byte at `addr`; without its low two bits where a word of it is loaded to SP (`sp`), so that the word is a
+    /// multiple of 4 at any alignment.
+    #[must_use]
+    pub fn byte(self, addr: u32, sp: bool) -> u8 {
+        let lane = |word: u32| word.to_le_bytes()[addr as usize % 4];
+        let byte = match self {
+            Self::Word(word) => lane(word),
+            Self::Function(k) => {
+                let sign = match k {
+                    0 => addr,
+                    1 => addr + 1,
+                    2 => addr >> 1,
+                    _ => addr >> 2,
+                } & 1;
+                // Below 128.
+                let low = u8::try_from(2 + u64::from(addr) * 37 % 125).unwrap_or(0);
+                if sign == 1 { low | 0x80 } else { low }
+            }
+            Self::Targets(bits) => lane(layout::CODE + 0x4000 + ((addr >> 2 & 0xFF) << 6) + bits),
+            Self::Store => u8::try_from(((addr % 16 * 5 + 3) % 16) << 4 | 6).unwrap_or(0),
+        };
+        if sp { byte & !3 } else { byte }
+    }
+}
+
+/// The memory of an input: a [`Memory`], each byte without its low two bits where `sp` is set.
+///
+/// Its token: `w<word>` every word that word, `f<k>` the function `k`, `t<bits>` the branch-target words, `s` the
+/// store bytes, and a `/sp` suffix where `sp` is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Pattern {
+    /// What the words hold.
+    pub memory: Memory,
+    /// Whether the low two bits of every byte are clear.
+    pub sp: bool,
+}
+
+impl Pattern {
+    /// The byte at `addr`.
+    #[must_use]
+    pub fn byte(self, addr: u32) -> u8 {
+        self.memory.byte(addr, self.sp)
+    }
+}
+
+impl fmt::Display for Pattern {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let token = match self.memory {
+            Memory::Word(word) => format!("w{word:x}"),
+            Memory::Function(k) => format!("f{k}"),
+            Memory::Targets(bits) => format!("t{bits:x}"),
+            Memory::Store => "s".into(),
+        };
+        let suffix = if self.sp { "/sp" } else { "" };
+        f.write_str(&(token + suffix))
+    }
+}
+
+impl FromStr for Pattern {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let (token, sp) = text
+            .strip_suffix("/sp")
+            .map_or((text, false), |t| (t, true));
+        let (kind, value) = token.split_at_checked(1).unwrap_or_default();
+        let memory = match kind {
+            "w" => Memory::Word(text::number(value)?),
+            "f" if matches!(value, "0" | "1" | "2" | "3") => {
+                Memory::Function(value.parse().unwrap_or_default())
+            }
+            "t" if matches!(value, "0" | "1" | "2" | "3") => {
+                Memory::Targets(value.parse().unwrap_or_default())
+            }
+            "s" if value.is_empty() => Memory::Store,
+            _ => return Err(format!("{text:?}: no memory pattern")),
+        };
+        Ok(Self { memory, sp })
     }
 }
 
@@ -408,20 +425,5 @@ pub fn from_hex(text: &str) -> Result<Vec<u8>, FormatError> {
         .ok_or_else(|| FormatError::Hex(text.to_owned()))
 }
 
-/// Serde of a byte string as hex.
-mod hex_bytes {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&super::to_hex(bytes))
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
-        super::from_hex(&String::deserialize(d)?).map_err(serde::de::Error::custom)
-    }
-}
-
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_a;

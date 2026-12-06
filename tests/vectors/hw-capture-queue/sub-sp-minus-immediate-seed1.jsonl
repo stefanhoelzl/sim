@@ -1,4 +1,0 @@
-{"class":"SUB (SP minus immediate)","encoding":"T2","file":"disagreements/sub-sp-minus-immediate-s1-T2-1.json","id":"sub-sp-minus-immediate-s1-T2-1","insn":"f1ad 0d01","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"SUB (SP minus immediate)","encoding":"T2","file":"disagreements/sub-sp-minus-immediate-s1-T2-2.json","id":"sub-sp-minus-immediate-s1-T2-2","insn":"f1bd 1dff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"SUB (SP minus immediate)","encoding":"T3","file":"disagreements/sub-sp-minus-immediate-s1-T3-1.json","id":"sub-sp-minus-immediate-s1-T3-1","insn":"f6ad 7dff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"SUB (SP minus immediate)","encoding":"T3","file":"disagreements/sub-sp-minus-immediate-s1-T3-2.json","id":"sub-sp-minus-immediate-s1-T3-2","insn":"f2ad 2df1","reason":"oracles disagree: qemu vs unicorn"}

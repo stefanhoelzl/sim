@@ -1,10 +1,11 @@
 //! The tests of an encoding's plan: its columns, the rows that show every pair, the rows of the triples, the other
 //! rows, and the cases calculated from a row.
 
+use super::case::immediate_offset;
 use super::values::{Memory, levels};
 use super::*;
 use crate::cases::{condition_passed, found};
-use crate::format::{SPSEL, State, Vector, VectorFile};
+use crate::format::{Expected, ExpectedFile, Input, InputFile, SPSEL, State};
 use crate::oracle::layout;
 use crate::plan::values::{DIVISION, MARKERS};
 use crate::rules::{self, Group, NEVER, rule};
@@ -272,10 +273,7 @@ fn the_rows_and_their_cases_are_the_same_every_time() {
     };
     assert_eq!(names(&a), names(&b));
     for row in a.design().rows.iter().take(20) {
-        assert_eq!(
-            a.case(row, 0).map(|p| p.case),
-            b.case(row, 0).map(|p| p.case)
-        );
+        assert_eq!(a.case(row).map(|p| p.case), b.case(row).map(|p| p.case));
     }
 }
 
@@ -303,7 +301,7 @@ fn a_value_columns_edge_is_held_by_its_register() {
         .unwrap();
     let mut held = BTreeSet::new();
     for row in p.design().rows {
-        let prepared = p.case(&row, 0).unwrap();
+        let prepared = p.case(&row).unwrap();
         let f = p.rule().fields_of(prepared.case.insn.word());
         let r = f.get('m') as usize;
         if r < 13 && f.get('n') as usize != r {
@@ -331,7 +329,7 @@ fn a_shift_amounts_edges_are_its_own() {
     let p = plan("MOV, MOVS (register-shifted register)", "T2");
     let mut amounts = BTreeSet::new();
     for row in p.design().rows {
-        let prepared = p.case(&row, 0).unwrap();
+        let prepared = p.case(&row).unwrap();
         let f = p.rule().fields_of(prepared.case.insn.word());
         if f.get('s') != f.get('m') {
             amounts.insert(prepared.case.state.regs[f.get('s') as usize]);
@@ -373,7 +371,7 @@ fn lsr_by_32_of_the_smallest_has_a_row() {
     let rows = p.design().rows;
     let triples = p.triples(&rows);
     let found = rows.iter().chain(&triples.rows).any(|row| {
-        let Some(prepared) = p.case(row, 0) else {
+        let Some(prepared) = p.case(row) else {
             return false;
         };
         let f = p.rule().fields_of(prepared.case.insn.word());
@@ -392,7 +390,7 @@ fn an_aligned_access_has_three_rows_of_offsets() {
     for (instruction, encoding) in [("LDA", "T1"), ("LDREX", "T1")] {
         let p = plan(instruction, encoding);
         for row in p.design().rows.iter().take(50) {
-            let prepared = p.case(row, 0).unwrap();
+            let prepared = p.case(row).unwrap();
             let f = p.rule().fields_of(prepared.case.insn.word());
             let n = f.get('n') as usize;
             if n < 13 {
@@ -405,7 +403,7 @@ fn an_aligned_access_has_three_rows_of_offsets() {
                 .iter()
                 .find(|r| r.name == format!("unaligned{offset}"))
                 .unwrap();
-            let prepared = p.case(row, 0).unwrap();
+            let prepared = p.case(row).unwrap();
             let f = p.rule().fields_of(prepared.case.insn.word());
             assert_eq!(prepared.case.state.regs[f.get('n') as usize] % 4, offset);
         }
@@ -424,7 +422,7 @@ fn a_base_that_is_its_own_index_addresses_the_data_window() {
     let p = plan("LDR (register)", "T2");
     let mut seen = 0;
     for row in p.design().rows {
-        let prepared = p.case(&row, 0).unwrap();
+        let prepared = p.case(&row).unwrap();
         let f = p.rule().fields_of(prepared.case.insn.word());
         let (n, m) = (f.get('n') as usize, f.get('m') as usize);
         if n == m && n < 13 {
@@ -445,7 +443,7 @@ fn a_value_is_masked_only_where_the_word_writes_sp() {
     let p = plan("MOV (register)", "T1");
     let (mut sp, mut other) = (0, 0);
     for row in p.design().rows {
-        let prepared = p.case(&row, 0).unwrap();
+        let prepared = p.case(&row).unwrap();
         let f = p.rule().fields_of(prepared.case.insn.word());
         let m = f.get('m') as usize;
         if m >= 13 {
@@ -462,7 +460,7 @@ fn a_value_is_masked_only_where_the_word_writes_sp() {
     assert!(sp > 0 && other > 0, "{sp} {other}");
     let msr = plan("MSR (register)", "T1");
     for row in msr.design().rows {
-        let prepared = msr.case(&row, 0).unwrap();
+        let prepared = msr.case(&row).unwrap();
         let f = msr.rule().fields_of(prepared.case.insn.word());
         if matches!(f.get('x'), 8 | 9) && f.get('n') < 13 {
             assert_eq!(
@@ -485,7 +483,7 @@ fn an_encoding_has_eight_rows_in_it_blocks() {
         for (kind, executes) in [("run", true), ("skip", false)] {
             let name = format!("it-{kind}-{left}");
             let row = others.iter().find(|r| r.name == name).unwrap();
-            let prepared = p.case(row, 0).unwrap();
+            let prepared = p.case(row).unwrap();
             let xpsr = prepared.case.state.xpsr;
             assert_eq!(condition_passed(xpsr), executes, "{name}");
             let it = (xpsr >> 25 & 3) | (xpsr >> 10 & 0x3F) << 2;
@@ -507,7 +505,7 @@ fn mov_immediate_has_every_condition_and_itstate() {
         .iter()
         .filter(|r| r.name.starts_with("it") && r.xpsr.is_some())
     {
-        let prepared = p.case(row, 0).unwrap();
+        let prepared = p.case(row).unwrap();
         let x = prepared.case.state.xpsr;
         states.insert((
             (x >> 25 & 3) | (x >> 10 & 0x3F) << 2,
@@ -534,7 +532,7 @@ fn mov_immediate_has_every_condition_and_itstate() {
 fn cases(p: &Plan<'_>) -> Vec<Case> {
     let rows: Vec<Row> = p.design().rows.into_iter().chain(p.others()).collect();
     rows.iter()
-        .filter_map(|row| Some(p.case(row, 0)?.case))
+        .filter_map(|row| Some(p.case(row)?.case))
         .collect()
 }
 
@@ -659,7 +657,7 @@ fn the_carry_and_the_flags_are_their_columns() {
         let at = p.columns.iter().position(|c| *c == column).unwrap();
         let mut others = BTreeSet::new();
         for row in p.design().rows {
-            let x = p.case(&row, 0).unwrap().case.state.xpsr;
+            let x = p.case(&row).unwrap().case.state.xpsr;
             assert_eq!(
                 x >> shift & mask,
                 u32::try_from(row.levels[at]).unwrap(),
@@ -682,7 +680,7 @@ fn a_store_exclusives_monitor_follows_its_column() {
         .position(|c| *c == Column::Monitor)
         .unwrap();
     for row in p.design().rows {
-        let case = p.case(&row, 0).unwrap().case;
+        let case = p.case(&row).unwrap().case;
         let aligned = store_address(&p, &case).is_multiple_of(2);
         let expected = row.levels[at] == 1 && aligned;
         assert_eq!(case.state.exclusive.is_some(), expected, "{}", row.name);
@@ -718,7 +716,7 @@ fn itstate_takes_only_the_values_an_it_instruction_produces() {
             let Position::Left(n) = row.position else {
                 continue;
             };
-            let x = p.case(row, 0).unwrap().case.state.xpsr;
+            let x = p.case(row).unwrap().case.state.xpsr;
             let it = (x >> 25 & 3) | (x >> 10 & 0x3F) << 2;
             let mark = 1 << (4 - u32::from(n));
             assert_eq!(
@@ -845,7 +843,7 @@ fn a_table_branchs_base_that_is_its_own_index_addresses_the_data_window() {
     let p = plan("TBB, TBH", "T1");
     let mut seen = 0;
     for row in p.design().rows {
-        let prepared = p.case(&row, 0).unwrap();
+        let prepared = p.case(&row).unwrap();
         let f = p.rule().fields_of(prepared.case.insn.word());
         let (n, m) = (f.get('n') as usize, f.get('m') as usize);
         if n == m && n < 13 {
@@ -871,7 +869,7 @@ fn an_edge_the_rules_fix_changes_isnt_shown() {
         .unwrap();
     let (mut shown, mut lost) = (0, 0);
     for row in p.design().rows {
-        let prepared = p.case(&row, 0).unwrap();
+        let prepared = p.case(&row).unwrap();
         let insn = prepared.case.insn;
         let f = p.rule().fields_of(insn.word());
         let held = p.held(&row.levels, insn)[n];
@@ -926,7 +924,7 @@ fn a_rule_without_a_word_names_every_pair() {
         offset: 0,
         xpsr: None,
     };
-    assert!(p.case(&row, 0).is_none());
+    assert!(p.case(&row).is_none());
 }
 
 /// Nor an IT block's row.
@@ -1027,10 +1025,11 @@ fn a_base_has_its_columns_offset_and_crossing_and_an_index_its_value() {
     let p = plan("LDR (register)", "T2");
     let (mut addresses, mut indexes) = (BTreeSet::new(), BTreeSet::new());
     for row in p.design().rows {
-        let case = p.case(&row, 0).unwrap().case;
+        let case = p.case(&row).unwrap().case;
         let f = p.rule().fields_of(case.insn.word());
         let (n, m) = (f.get('n') as usize, f.get('m') as usize);
-        if n >= 13 || n == m || m >= 13 {
+        // A load of the pc has its address aligned (a_load_of_the_pc_is_from_an_aligned_address).
+        if n >= 13 || n == m || m >= 13 || f.get('t') == 15 {
             continue;
         }
         let level = |c: Column| level_of(&p, &row, c).unwrap();
@@ -1080,7 +1079,7 @@ fn an_access_at_a_pages_end_begins_there_with_its_immediate() {
         .rows
         .into_iter()
         .find(|r| level_of(&p, r, Column::Crossing) == Some(1));
-    let case = p.case(&row.unwrap(), 0).unwrap().case;
+    let case = p.case(&row.unwrap()).unwrap().case;
     let n = p.rule().fields_of(case.insn.word()).get('n') as usize;
     assert!(n == 13 || case.state.regs[n] == layout::DATA + 0x2004);
 }
@@ -1092,7 +1091,7 @@ fn a_loads_memory_is_its_columns_edge_or_function() {
     let p = plan("LDR (immediate)", "T4");
     let mut seen = BTreeSet::new();
     for row in p.design().rows {
-        let prepared = p.case(&row, 0).unwrap();
+        let prepared = p.case(&row).unwrap();
         let t = p.rule().fields_of(prepared.case.insn.word()).get('t');
         let l = level_of(&p, &row, Column::Memory).unwrap();
         let expected = match (t, EDGES.get(l)) {
@@ -1108,7 +1107,7 @@ fn a_loads_memory_is_its_columns_edge_or_function() {
     assert_eq!(seen.len(), 5 + 4 + 8, "{seen:?}");
     let store = plan("STRT", "T1");
     let row = &store.design().rows[0];
-    assert_eq!(store.case(row, 0).unwrap().memory, Memory::Store);
+    assert_eq!(store.case(row).unwrap().memory, Memory::Store);
     // A table branch reads its table.
     assert!(plan("TBB, TBH", "T1").columns.contains(&Column::Memory));
 }
@@ -1125,7 +1124,7 @@ fn the_unprivileged_column_is_controls_npriv() {
             .unwrap();
         let mut spsel = BTreeSet::new();
         for row in p.design().rows {
-            let control = p.case(&row, 0).unwrap().case.state.control;
+            let control = p.case(&row).unwrap().case.state.control;
             assert_eq!(
                 control & 1,
                 u32::try_from(row.levels[at]).unwrap(),
@@ -1179,30 +1178,90 @@ fn a_load_of_the_pc_shows_its_targets() {
     assert_eq!(seen, (0..8).collect());
 }
 
-/// The alternative of a load of the pc from an address that isn't a multiple of 4 is the same case at one that is; own
-/// index included.
+/// A load of the pc gets the address that is a multiple of 4 up front, its own index included; a load of another
+/// register keeps an unaligned one.
 #[test]
-fn the_alternative_of_an_unaligned_load_of_the_pc_is_aligned() {
+fn a_load_of_the_pc_is_from_an_aligned_address() {
     let p = plan("LDR (register)", "T2");
-    let (mut aligned, mut own) = (0, 0);
-    for row in p.design().rows {
-        let insn = p.word(&row).unwrap();
+    let (mut aligned, mut own, mut other) = (0, 0, 0);
+    let design = p.design();
+    let mut rows = p.triples(&design.rows).rows;
+    rows.extend(design.rows);
+    rows.extend(p.others());
+    // A row whose base is its own index, again as a load of the pc: Rt (hw2[15:12]) 15.
+    let own_row = rows.iter().find_map(|row| {
+        let f = p.rule().fields_of(p.word(row)?.word());
+        let own = f.get('n') == f.get('m') && f.get('n') < 13 && f.get('t') != 15;
+        own.then(|| Row {
+            word: Insn::from_word(row.word.word() | 0xF000, true),
+            ..row.clone()
+        })
+    });
+    rows.extend(own_row);
+    for row in rows {
+        let Some(insn) = p.word(&row) else {
+            continue;
+        };
         let f = p.rule().fields_of(insn.word());
         let (n, m) = (f.get('n') as usize, f.get('m') as usize);
         if n >= 13 {
             continue;
         }
-        let state = p.case(&row, 1).unwrap().case.state;
+        let state = p.case(&row).unwrap().case.state;
         let address = state.regs[n].wrapping_add(state.regs[m] << f.get('i'));
-        if n == m {
-            assert_eq!(state.regs[n] % 4, 0);
-            own += 1;
+        match (f.get('t') == 15, n == m) {
+            (true, true) => {
+                assert_eq!(state.regs[n] % 4, 0, "{}", row.name);
+                own += 1;
+            }
+            (true, false) => {
+                assert_eq!(address % 4, 0, "{}", row.name);
+                aligned += 1;
+            }
+            (false, _) => other += usize::from(!address.is_multiple_of(4)),
+        }
+    }
+    assert!(
+        aligned > 0 && own > 0 && other > 0,
+        "{aligned} {own} {other}"
+    );
+}
+
+/// The base that makes an address a multiple of 4: kept where it is one, its low bits cleared where it is its own index,
+/// else what it adds taken off the aligned address.
+#[test]
+fn an_aligned_base_makes_the_address_a_multiple_of_4() {
+    use super::case::aligned;
+    assert_eq!(aligned(0x100, 4, false), 0x100);
+    assert_eq!(aligned(0x101, 0x202, true), 0x100);
+    assert_eq!(aligned(0x101, 2, false), 0xFE);
+}
+
+/// LDR (immediate) T4 of P and W 0 is UNDEFINED [DDI0553 rB.z §C2.4.78 p.668]: it loads nothing, so its base stays as
+/// its row has it, a load's of the pc with the other P and W is aligned.
+#[test]
+fn an_undefined_load_of_the_pc_keeps_its_base() {
+    let p = plan("LDR (immediate)", "T4");
+    let (mut kept, mut aligned) = (0, 0);
+    for row in p.design().rows {
+        let Some(prepared) = p.case(&row) else {
+            continue;
+        };
+        let f = p.rule().fields_of(prepared.case.insn.word());
+        let n = f.get('n') as usize;
+        if f.get('t') != 15 || n >= 13 {
+            continue;
+        }
+        let base = prepared.case.state.regs[n];
+        let address = base.wrapping_add(immediate_offset(p.rule(), f));
+        if f.get('P') == 0 && f.get('W') == 0 {
+            kept += usize::from(base % 4 != 0);
         } else {
             assert_eq!(address % 4, 0, "{}", row.name);
             aligned += 1;
         }
     }
-    assert!(aligned > 0 && own > 0);
+    assert!(kept > 0 && aligned > 0, "{kept} {aligned}");
 }
 
 /// The registers a row sets nothing of hold their markers, and the preserved state takes both values of every bit.
@@ -1251,7 +1310,7 @@ fn msr_has_every_value_with_the_state_its_write_reads() {
     let col = |c: Column| p.columns.iter().position(|x| *x == c).unwrap();
     let mut seen = BTreeSet::new();
     for row in rows.iter().chain(&triples.rows) {
-        let case = p.case(row, 0).unwrap().case;
+        let case = p.case(row).unwrap().case;
         let f = p.rule().fields_of(case.insn.word());
         if f.get('x') == 18 && case.state.control & 1 == 0 {
             seen.insert((row.levels[col(Column::Value('n'))], case.state.basepri));
@@ -1274,7 +1333,7 @@ fn mrs_reads_the_state_of_its_columns() {
     let p = plan("MRS", "T1");
     let (mut apsrs, mut masks) = (BTreeSet::new(), BTreeSet::new());
     for row in p.design().rows {
-        let prepared = p.case(&row, 0).unwrap();
+        let prepared = p.case(&row).unwrap();
         let x = prepared.case.state.xpsr;
         apsrs.insert((x >> 27) << 4 | x >> 16 & 0xF);
         masks.insert(prepared.masks);
@@ -1310,14 +1369,14 @@ fn an_encoding_that_names_sp_or_the_pc_has_their_columns() {
 fn ge_and_the_relative_values_are_their_columns() {
     let p = plan("SEL", "T1");
     for row in p.design().rows {
-        let x = p.case(&row, 0).unwrap().case.state.xpsr;
+        let x = p.case(&row).unwrap().case.state.xpsr;
         let ge = level_of(&p, &row, Column::Ge);
         assert_eq!(Some((x >> 16 & 0xF) as usize), ge, "{}", row.name);
     }
     let p = plan("CMP (immediate)", "T1");
     let mut seen = BTreeSet::new();
     for row in p.design().rows {
-        let case = p.case(&row, 0).unwrap().case;
+        let case = p.case(&row).unwrap().case;
         let f = p.rule().fields_of(case.insn.word());
         let l = level_of(&p, &row, Column::Value('n')).unwrap();
         if let Some(k) = l.checked_sub(12) {
@@ -1464,7 +1523,7 @@ fn the_cases_of_the_committed_files_never_change() {
     let p = plan("ADD (immediate)", "T3");
     let rows = p.design().rows;
     let row = rows.iter().find(|r| r.name == "000").unwrap();
-    let s = p.case(row, 0).unwrap().case;
+    let s = p.case(row).unwrap().case;
     // The first combination: the byte 1, S 0, Rn the low group's first (R0), Rd its first free one (R1) = 0 + 1.
     assert_eq!(s.insn, Insn::Wide(0xF100, 0x0101));
     let st = &s.state;
@@ -1482,7 +1541,7 @@ fn the_cases_of_the_committed_files_never_change() {
         .into_iter()
         .find(|r| r.name == "it-run-1")
         .unwrap();
-    let s = p.case(&row, 0).unwrap().case;
+    let s = p.case(&row).unwrap().case;
     // The first place, the last of its block: the second ITSTATE, NE, and the second of the flags it passes with, V alone;
     // the first combination (imm3 0, Rn R0, Rd R1), Rn's value its column's level from the row's number 0 on, the
     // column's place 2: the largest.
@@ -1493,27 +1552,23 @@ fn the_cases_of_the_committed_files_never_change() {
     );
 }
 
-/// The committed vectors of `encoding` in tests/vectors/thumb/`file`, by their row's name.
-fn committed(file: &str, encoding: &str) -> BTreeMap<String, Vector> {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/vectors/thumb")
-        .join(file);
-    let text = std::fs::read_to_string(path).unwrap();
-    // Its lines alone, after the header.
-    let of = format!("{encoding} ");
-    let lines = text.lines().enumerate();
-    let lines = lines.filter(|(i, l)| *i == 0 || l.starts_with(&of));
-    let lines: Vec<&str> = lines.map(|(_, l)| l).collect();
-    let file = VectorFile::parse(&lines.join("\n")).unwrap();
-    file.tests
-        .into_iter()
-        .map(|v| (v.name.clone(), v))
+/// The committed inputs of `encoding` in tests/vectors/inputs/`file` that have an outcome in tests/vectors/expected/,
+/// by their row's name.
+fn committed(file: &str, encoding: &str) -> BTreeMap<String, Input> {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors");
+    let read = |dir: &str| std::fs::read_to_string(root.join(dir).join(file)).unwrap();
+    let inputs = InputFile::parse(&read("inputs")).unwrap();
+    let expected = ExpectedFile::parse(&read("expected"), &inputs).unwrap();
+    let with_outcome = inputs.inputs.into_iter().zip(expected.lines);
+    with_outcome
+        .filter(|(i, l)| i.encoding == encoding && matches!(l.expected, Expected::Outcome(_)))
+        .map(|(i, _)| (i.row.clone(), i))
         .collect()
 }
 
-/// Whether a case of `row` or its alternative is the committed `v`: its word and its whole state but what the run
-/// adds, the memory whose bytes the oracles' trace places and PRIMASK and FAULTMASK, set where both oracles complete.
-fn is_committed(p: &Plan<'_>, row: &Row, v: &Vector) -> bool {
+/// Whether the case of `row` is the committed `v`: its word and its whole state but PRIMASK and FAULTMASK, which the
+/// expected line's masks set.
+fn is_committed(p: &Plan<'_>, row: &Row, v: &Input) -> bool {
     let key = |s: &State| {
         (
             s.regs,
@@ -1525,12 +1580,9 @@ fn is_committed(p: &Plan<'_>, row: &Row, v: &Vector) -> bool {
             s.exclusive,
         )
     };
-    [0, 1]
-        .into_iter()
-        .filter_map(|attempt| p.case(row, attempt))
-        .any(|prepared| {
-            prepared.case.insn == v.insn && key(&prepared.case.state) == key(&v.initial)
-        })
+    p.case(row).is_some_and(|prepared| {
+        prepared.case.insn == v.insn && key(&prepared.case.state) == key(&v.state)
+    })
 }
 
 /// Pins the first `n` rows of the plan of `instruction` `encoding` that `pick` takes, of its design, its triples, and
@@ -1656,7 +1708,7 @@ pub(crate) fn its_rows_at_an_offset_are_accesses(name: &str) {
     let base = must_align(p.rule) && p.rule.pattern.contains("nnn");
     assert_eq!(offsets.len(), if base { 3 } else { 0 }, "{name}");
     for row in offsets {
-        let case = p.case(row, 0).unwrap().case;
+        let case = p.case(row).unwrap().case;
         let ruling = p.rule.ruling(case.insn.word(), &case.state);
         let unaligned = ruling.is_none_or(|r| r.exception() == Some(&Exception::Unaligned));
         let f = p.rule.fields_of(case.insn.word());
@@ -1707,7 +1759,7 @@ fn an_encoding_with_an_undefined_word_has_its_rows_in_it_blocks() {
 
 /// [`rows_in_it_blocks_have_an_effect`] of one row.
 fn check_it_row(p: &Plan<'_>, row: &Row, name: &str) {
-    let case = p.case(row, 0).unwrap().case;
+    let case = p.case(row).unwrap().case;
     let f = p.rule.fields_of(case.insn.word());
     let outside = State {
         xpsr: case.state.xpsr & !0x0600_FC00,
@@ -1755,7 +1807,7 @@ fn the_stack_pointers_are_spsels_levels() {
     let p = plan("STRT", "T1");
     let mut seen = BTreeSet::new();
     for row in p.design().rows {
-        let s = p.case(&row, 0).unwrap().case.state;
+        let s = p.case(&row).unwrap().case.state;
         let level = level_of(&p, &row, Column::Spsel).unwrap();
         assert_eq!(
             (s.control >> 1 == 0, s.msp == s.psp),
@@ -1791,7 +1843,7 @@ fn a_corner_has_a_row() {
     let rows = p.design().rows;
     let triples = p.triples(&rows);
     let found = rows.iter().chain(&triples.rows).any(|row| {
-        let case = p.case(row, 0).unwrap().case;
+        let case = p.case(row).unwrap().case;
         let f = p.rule().fields_of(case.insn.word());
         let value = |c| case.state.regs[f.get(c) as usize];
         ['n', 'm', 'a'].map(value) == [0x8000_8000, 0x8000_8000, 0x8000_0000]

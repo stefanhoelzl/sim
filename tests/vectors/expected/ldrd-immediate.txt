@@ -1,0 +1,104 @@
+E|LDRD (immediate)|unicorn qemu
+T1 000|0 0|r1=0 r4=0||
+T1 001|-unexpected
+T1 002|0 1|r1=7fffffff r14=7fffffff||
+T1 003|1 1|r1=80000000 r13=28003a40 r14=80000000 psp=28003a40||
+T1 004|0 0|!undef_instr||
+T1 005|0 0|!undef_instr||
+T1 006|1 1|r1=ee6419c r9=74cf2a85||
+T1 007|0 1|r8=fcd7320d r9=96ee4924 r14=28001ffc||
+T1 008|1 1|r2=28001bac r10=deb994ec r14=47227a55||
+T1 009|0 0|!undef_instr||
+T1 00a|1 0|r1=28001878 r10=ffffffff r14=ffffffff||
+T1 00b|0 0|!undef_instr||
+T1 00c|0 1|r2=74cf2a85 r11=5db813eb r13=28003844 psp=28003844||
+T1 00d|1 1|r3=966ec924 r11=28001dfc r14=fc57b20d||
+T1 00e|0 0|r12=fcd7b28d r14=166e4924||
+T1 00f|1 0|r3=1 r11=1 r13=28003444 psp=28003444||
+T1 010|0 1|r4=80000000 r12=80000000||
+T1 011|0 0|!undef_instr||
+T1 012|0 0|!undef_instr||
+T1 013|1 0|r9=0 r14=0||
+T1 014|1 1|r4=ffffffff r5=ffffffff||
+T1 015|0 1|r6=fc57b20d r14=966ec924||
+T1 016|1 0|r5=d1ac87df r6=68431e76 r13=280037a4 psp=280037a4||
+T1 017|0 0|r8=7fffffff r14=7fffffff||
+T1 018|0 0|!undef_instr||
+T1 019|0 0|!undef_instr||
+T1 01a|0 0|!undef_instr||
+T1 01b|0 0|!undef_instr||
+T1 01c|0 0|!undef_instr||
+T1 01d|0 0|!undef_instr||
+T1 01e|0 0|!undef_instr||
+T1 01f|0 0|!undef_instr||
+T1 020|0 0|!undef_instr||
+T1 021|1 0|r5=7cd7328d r9=16ee49a4||
+T1 022|0 1|r9=ffffffff r12=ffffffff||
+T1 023|1 1|r7=0 r13=28003994 r14=0 psp=28003994||
+T1 024|1 0|r11=80000000 r14=80000000||
+T1 025|0 0|r8=1 r14=1||
+T1 026|1 1|r7=80000000 r8=280018c0 r14=80000000||
+T1 027|0 0|!undef_instr||
+T1 028|0 0|!undef_instr||
+T1 029|0 0|!undef_instr||
+T1 02a|0 0|!undef_instr||
+T1 02b|0 0|!undef_instr||
+T1 02c|0 0|!undef_instr||
+T1 02d|0 0|!undef_instr||
+T1 02e|0 0|!undef_instr||
+T1 02f|0 0|!undef_instr||
+T1 030|0 0|!undef_instr||
+T1 031|0 0|!undef_instr||
+T1 032|0 0|r0=dd38936b r13=2800383c r14=f44faa05 msp=2800383c||
+T1 033|0 0|!undef_instr||
+T1 034|0 0|!undef_instr||
+T1 035|0 0|!undef_instr||
+T1 036|0 0|!undef_instr||
+T1 037|0 0|!undef_instr||
+T1 038|1 0|r7=1 r14=1||
+T1 039|0 0|r0=7fffffff r1=7fffffff||
+T1 03a|1 1|r2=ffffffff r13=28003784 r14=ffffffff psp=28003784||
+T1 03b|0 1|r11=1 r12=1 r14=28001ff8||
+T1 03c|0 0|r1=ffffffff r8=ffffffff||
+T1 03d|0 0|!undef_instr||
+T1 03e|0 0|!undef_instr||
+T1 03f|1 1|r2=96ee4924 r14=fcd7320d||
+T1 040|0 0|!undef_instr||
+T1 041|1 0|r3=ffffffff r5=ffffffff||
+T1 042|0 0|!undef_instr||
+T1 043|0 0|!undef_instr||
+T1 044|0 0|!undef_instr||
+T1 045|0 0|!undef_instr||
+T1 046|1 1|r3=47a27ad5 r14=5eb914ec||
+T1 047|0 0|!undef_instr||
+T1 048|0 0|!undef_instr||
+T1 049|0 0|!undef_instr||
+T1 04a|1 0|r4=28001a5c r5=80000000 r14=80000000||
+T1 04b|0 0|!undef_instr||
+T1 04c|0 1|r10=c722fa55 r14=de39946c||
+T1 04d|1 1|r9=0 r11=0||
+T1 04e|0 0|r0=c7a27a55 r14=b08b633e||
+T1 04f|1 0|r11=166e4924 r14=fcd7b28d||
+T1 050|0 1|r12=1 r14=1||
+T1 051|1 1|r0=96ee4924 r11=fcd7320d||
+T1 052|0 0|r8=99f1cca7 r12=25a3510||
+T1 053|1 0|r8=7fffffff r14=7fffffff||
+T1 054|1 1|r4=80000000 r7=80000000||
+T1 055|0 1|r6=ffffffff r9=ffffffff||
+T1 056|1 0|r4=8d65c01b r14=a47cd732||
+T1 057|0 0|r0=a4fc5732 r12=8de5401b||
+T1 058|0 0|!undef_instr||
+T1 059|0 0|r8=7cd7328d r10=28001e64 r11=16ee49a4||
+T1 unaligned1|0 0|!unaligned|LDRD (immediate) T1: DDI0553 rB.z §B7.6 p.228 RCWNS, §E2.1.294 p.2041, §E2.1.125 p.1976: the alignment check comes before the access, and before a store-exclusive's check of the monitor|unicorn=r1=6cc7a27a r2=6deb914
+T1 unaligned2|0 0|!unaligned|LDRD (immediate) T1: DDI0553 rB.z §B7.6 p.228 RCWNS, §E2.1.294 p.2041, §E2.1.125 p.1976: the alignment check comes before the access, and before a store-exclusive's check of the monitor|unicorn=r1=4924fcd7 r8=e0bb166e
+T1 unaligned3|0 0|!unaligned|LDRD (immediate) T1: DDI0553 rB.z §B7.6 p.228 RCWNS, §E2.1.294 p.2041, §E2.1.125 p.1976: the alignment check comes before the access, and before a store-exclusive's check of the monitor|unicorn=r1=0 r14=0
+T1 it-run-1|1 1|r1=1 r8=1 xpsr=81020000||
+T1 it-skip-1|1 0|xpsr=39060000||
+T1 it-run-2|0 0|r8=80000000 r14=80000000 xpsr=d9072800||
+T1 it-skip-2|1 1|xpsr=49055800||
+T1 it-run-3|0 1|r8=966ec924 r14=fc57b20d xpsr=79041c00||
+T1 it-skip-3|1 1|xpsr=210c2c00||
+T1 it-run-4|0 1|r0=fcd7320d r9=96ee4924 xpsr=250d7c00||
+T1 it-skip-4|1 0|xpsr=850f8800||
+T1 it-undefined-run-1|-unexpected
+T1 it-undefined-skip-1|0 1|xpsr=390a0000||

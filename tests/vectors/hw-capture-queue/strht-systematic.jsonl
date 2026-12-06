@@ -1,2 +1,0 @@
-{"class":"STRHT","encoding":"T1","file":"disagreements/strht-T1-3.json","id":"strht-T1-3","insn":"f82f ee78","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STRHT","encoding":"T1","file":"disagreements/strht-T1-4.json","id":"strht-T1-4","insn":"f82f ce01","reason":"oracles disagree: qemu vs unicorn"}

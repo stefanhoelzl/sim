@@ -88,36 +88,83 @@ fn a_block_knows_its_extent() {
     assert_eq!(top.end(), 1 << 32);
 }
 
+/// A pattern's token, `w<word>`, `f<k>`, `t<bits>`, or `s`, with `/sp` where the low two bits of every byte are clear,
+/// is read and written back; anything else is no token.
 #[test]
-fn a_disagreement_record_serializes_each_oracles_outcome() {
-    let d = Disagreement {
-        id: "adr-T1-1".into(),
-        class: "ADR".into(),
-        encoding: "T1".into(),
-        insn: Insn::Narrow(0xa000),
-        initial: state(3),
-        outcomes: BTreeMap::from([
-            (
-                "qemu".to_owned(),
-                Outcome::Exception(Exception::Other("x".into())),
-            ),
-            ("unicorn".to_owned(), Outcome::Exception(Exception::Svc)),
-        ]),
-    };
-    let text = serde_json::to_string(&d).unwrap();
-    assert!(text.contains(
-        "\"qemu\":{\"exception\":{\"other\":\"x\"}},\"unicorn\":{\"exception\":\"svc\"}"
-    ));
-    assert_eq!(serde_json::from_str::<Disagreement>(&text).unwrap(), d);
-    let pretty = d.to_json().unwrap();
-    assert!(pretty.contains("\n  \"class\": "), "{pretty}");
-    assert_eq!(serde_json::from_str::<Disagreement>(&pretty).unwrap(), d);
+fn a_patterns_token_is_read_and_written_back() {
+    let tokens = [
+        ("w78563412", Memory::Word(0x7856_3412), false),
+        ("w0", Memory::Word(0), false),
+        ("f3/sp", Memory::Function(3), true),
+        ("f0", Memory::Function(0), false),
+        ("t2", Memory::Targets(2), false),
+        ("s", Memory::Store, false),
+    ];
+    for (token, memory, sp) in tokens {
+        let pattern = Pattern { memory, sp };
+        assert_eq!(token.parse(), Ok(pattern), "{token}");
+        assert_eq!(pattern.to_string(), token);
+    }
+    for bad in ["", "w", "wX1", "f4", "f", "t4", "s1", "x1", "w1/SP", "/sp"] {
+        assert!(bad.parse::<Pattern>().is_err(), "{bad}");
+    }
 }
 
+/// The pattern's byte is its memory's, its low two bits clear with `/sp`.
 #[test]
-fn a_value_json_cannot_hold_is_an_error_not_an_empty_text() {
-    let keyed_by_pairs = BTreeMap::from([((1u8, 2u8), 3u8)]);
-    let json = |m: &BTreeMap<(u8, u8), u8>| serde_json::to_string(m).map_err(FormatError::from);
-    assert!(matches!(json(&keyed_by_pairs), Err(FormatError::Json(_))));
-    assert_eq!(json(&BTreeMap::<(u8, u8), u8>::new()), Ok("{}".to_owned()));
+fn a_patterns_byte_is_its_memorys() {
+    let addr = crate::oracle::layout::DATA + 5;
+    let all = [
+        Memory::Word(0x7856_3412),
+        Memory::Function(0),
+        Memory::Targets(3),
+        Memory::Store,
+    ];
+    for memory in all {
+        let byte = memory.byte(addr, false);
+        assert_eq!(Pattern { memory, sp: false }.byte(addr), byte);
+        assert_eq!(Pattern { memory, sp: true }.byte(addr), byte & !3);
+    }
+    assert_eq!(Memory::Word(0x7856_3412).byte(addr, false), 0x34);
+}
+
+/// Each error says what isn't its file, line, or text.
+#[test]
+fn each_format_error_names_its_text() {
+    let errors = [
+        (
+            FormatError::Header("inputs", "X".into()),
+            "not a header of inputs: \"X\"",
+        ),
+        (FormatError::Line(2, "bad".into()), "line 2: bad"),
+        (FormatError::Inputs("3 lines".into()), "3 lines"),
+        (
+            FormatError::Text("a|b".into()),
+            "\"a|b\" has a separator or a line break",
+        ),
+        (FormatError::Hex("z".into()), "bad hex string \"z\""),
+    ];
+    for (e, text) in errors {
+        assert_eq!(e.to_string(), text);
+    }
+    assert!(
+        FormatError::Insn("x".into())
+            .to_string()
+            .starts_with("instruction \"x\"")
+    );
+}
+
+/// A state with other masks keeps everything else.
+#[test]
+fn a_state_with_masks_keeps_the_rest() {
+    let s = state(7);
+    let masked = s.with_masks((0, 1));
+    assert_eq!((masked.primask, masked.faultmask), (0, 1));
+    assert_eq!(masked.with_masks((1, 0)), s);
+    assert!(s.sp_is_selected());
+    let process = State {
+        control: SPSEL,
+        ..s
+    };
+    assert!(!process.sp_is_selected());
 }

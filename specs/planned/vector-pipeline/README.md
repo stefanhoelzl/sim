@@ -1,8 +1,8 @@
 # Milestone: the vector pipeline, inputs and results apart
 
-Status: planning; the human agreed the milestone (2026-12-06) and, after feature 1's spikes, dropped the guest
-harness (2026-12-06); its features get their design notes one by one. Builds on [fast-tests](../fast-tests/README.md)
-feature 12b, the generator's rows from a tree of field levels.
+Status: its three features done, the mutation run and the merge left; the human agreed the milestone (2026-12-06)
+and, after feature 1's spikes, dropped the guest harness (2026-12-06). Builds on
+[fast-tests](../fast-tests/README.md) feature 12b, the generator's rows from a tree of field levels.
 
 The ISA vector generator (`crates/sim-vectors`, `crates/sim-vectors-unicorn`) runs every case on every oracle one by
 one, and decides the next case from the last result. This milestone splits generation into three steps whose only
@@ -65,13 +65,18 @@ Proposed; each design note may split or merge them.
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the stop after one instruction, the common layout, QEMU's transport, and the baseline (reports: [baseline](spikes/baseline.md), [stop](spikes/stop.md), [layout](spikes/layout.md), [transport](spikes/transport.md)) | the spike reports | done |
 | 2 | [The machine and the layout](machine-and-layout.md): QEMU on `mps2-an521` with DSP and FPU, every case in Non-secure state (the prelude sets up the SAU and the memory protection controllers), the windows at addresses that are RAM on the AN521 and the STM32U585, Unicorn's map the same; every vector regenerated in today's format | Unicorn and QEMU; the classes the spike found byte-identical stay so where the layout doesn't change them | done (gate passed on 9dddb0eaf) |
-| 3 | [The three steps and their files](three-steps.md): `inputs`, `record`, `expect`, the memory pattern, the mask probe in each oracle, the ISA tests' reader; `check`, the `again` rows, shrinking, the alternatives, and `hw-capture-queue/` gone; every vector regenerated | every outcome of feature 2's vectors in `expected/`, unchanged, but the `again` rows' | not started |
+| 3 | [The three steps and their files](three-steps.md): `inputs`, `record`, `expect`, the memory pattern, the mask probe in each oracle, the ISA tests' reader; `check`, the `again` rows, shrinking, the alternatives, and `hw-capture-queue/` gone; every vector regenerated (report: [regions](spikes/regions.md)) | every outcome of feature 2's vectors in `expected/`, unchanged, but the `again` rows' | done (gate passed on 4b0ca2af9) |
 
 ## Measured
 Feature 1's [baseline](spikes/baseline.md): `gen --class all` takes 61.2 s on 14 threads and 211.2 s on one
 (308 cases per second, 64 638 cases), at a load average of 14 to 24 on 16 cores.
 Feature 2: QEMU costs 1.35 to 1.5 times as much per case on the AN521 in Non-secure state ([the
 spike](spikes/non-secure.md)); the regeneration gives 64 415 vectors and 430 disagreements (64 311 and 502 before).
+Feature 3: writing and reading back the full regions costs QEMU 1.76 times feature 2's round trips per case ([the
+spike](spikes/regions.md)); the regeneration gives 64 305 cases, 64 058 expected outcomes (feature 2's vectors but its
+357 `again` rows, each unchanged), and `-disagree` 9, `-unpredictable` 127, `-platform` 94, `-unexpected` 17; 430
+disagreements, 421 of them ruled; pairs 204 082 of 209 953 shown, triples 10 149 of 10 535; `gen --class all` 180 s on
+`./x`'s threads, on a loaded host.
 
 ## Decisions
 The human's, 2026-12-06, each with its reason where one was given.

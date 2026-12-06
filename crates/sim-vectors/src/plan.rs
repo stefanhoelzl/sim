@@ -229,27 +229,6 @@ impl<'r> Plan<'r> {
         }
     }
 
-    /// The row `n` of `pair`, whose rows gave no vector, named `again<n>+` and the pair: the `n`-th of the rows of the
-    /// combinations that show it, else the first, its other columns' levels from `n` on, so that its rows differ.
-    pub(crate) fn again(&self, pair: Pair, n: usize) -> Option<Row> {
-        let name = format!("again{n}+{}", self.pair_name(pair));
-        let (first, at_first, second, at_second) = pair;
-        let mut pins = vec![None; self.counts.len()];
-        (pins[first], pins[second]) = (Some(at_first), Some(at_second));
-        let nth = |n: usize| {
-            let mut found = 0;
-            self.chosen_row((&name, n), &pins, Position::Outside, |row| {
-                let shows = self.shows_pair(row, pair);
-                found += usize::from(shows);
-                shows && found > n
-            })
-        };
-        nth(n).or_else(|| {
-            let shows = |row: &Row| self.shows_pair(row, pair);
-            self.chosen_row((&name, n), &pins, Position::Outside, shows)
-        })
-    }
-
     /// The pairs `row` shows, `None` if it doesn't stand.
     pub(crate) fn shows(&self, row: &Row) -> Option<Vec<Pair>> {
         let sets = self.shown_sets(row)?;
@@ -261,16 +240,6 @@ impl<'r> Plan<'r> {
                 .filter(|&(a, _, b, _)| effect.is_none_or(|e| a == e || b == e))
                 .collect(),
         )
-    }
-
-    /// Whether `row` shows `pair`.
-    fn shows_pair(&self, row: &Row, (a, x, b, y): Pair) -> bool {
-        self.shown_sets(row).is_some_and(|sets| {
-            let fields = self.rule.fields_of(row.word.word());
-            let effect = self.without_effect(&row.levels, fields);
-            let shown = effect.is_none_or(|column| a == column || b == column);
-            shown && sets[a] >> x & 1 == 1 && sets[b] >> y & 1 == 1
-        })
     }
 
     /// The levels each column of `row` shows, a bit each: a field's classes, another column's level where its word

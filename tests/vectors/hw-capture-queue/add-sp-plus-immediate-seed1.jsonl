@@ -1,4 +1,0 @@
-{"class":"ADD (SP plus immediate)","encoding":"T3","file":"disagreements/add-sp-plus-immediate-s1-T3-1.json","id":"add-sp-plus-immediate-s1-T3-1","insn":"f11d 0d01","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"ADD (SP plus immediate)","encoding":"T3","file":"disagreements/add-sp-plus-immediate-s1-T3-2.json","id":"add-sp-plus-immediate-s1-T3-2","insn":"f10d 1dff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"ADD (SP plus immediate)","encoding":"T4","file":"disagreements/add-sp-plus-immediate-s1-T4-1.json","id":"add-sp-plus-immediate-s1-T4-1","insn":"f60d 7dff","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"ADD (SP plus immediate)","encoding":"T4","file":"disagreements/add-sp-plus-immediate-s1-T4-2.json","id":"add-sp-plus-immediate-s1-T4-2","insn":"f20d 7dea","reason":"oracles disagree: qemu vs unicorn"}

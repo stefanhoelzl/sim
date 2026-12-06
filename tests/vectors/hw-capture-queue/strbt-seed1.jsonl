@@ -1,2 +1,0 @@
-{"class":"STRBT","encoding":"T1","file":"disagreements/strbt-s1-T1-1.json","id":"strbt-s1-T1-1","insn":"f80f 6ea5","reason":"oracles disagree: qemu vs unicorn"}
-{"class":"STRBT","encoding":"T1","file":"disagreements/strbt-s1-T1-2.json","id":"strbt-s1-T1-2","insn":"f80f beff","reason":"oracles disagree: qemu vs unicorn"}

@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixListener;
 use std::rc::Rc;
@@ -665,6 +666,106 @@ fn a_case_in_each_window_writes_and_reads_its_blocks() {
     let written: Vec<u32> = done.writes.iter().map(|b| b.addr).collect();
     let addrs: Vec<u32> = state.mem.iter().map(|b| b.addr).collect();
     assert_eq!(written, addrs);
+}
+
+/// The bytes the packets of `log` from `from` on write, by address, the last write of each.
+fn written_bytes(log: &[String], from: usize) -> BTreeMap<u32, u8> {
+    let mut out = BTreeMap::new();
+    for p in &log[from..] {
+        let Some((head, data)) = p.strip_prefix('M').and_then(|m| m.split_once(':')) else {
+            continue;
+        };
+        let addr = u32::from_str_radix(head.split(',').next().unwrap(), 16).unwrap();
+        out.extend((addr..).zip(from_hex(data).unwrap()));
+    }
+    out
+}
+
+/// A case after a fault, whose entry wrote a frame below R13, and with its pc in another part of the code window: the
+/// session writes its three regions in full, each byte its block's or zero, its instruction, and the Non-secure area,
+/// so nothing of the last case or its exception entry is left in them.
+#[test]
+fn a_case_after_a_fault_and_after_the_pc_moved_gets_its_regions_in_full() {
+    let faults = Script {
+        after: XPSR_T | 3,
+        ..SCRIPT
+    };
+    let stub = Stub::new(target(faults));
+    let log = Rc::clone(&stub.state);
+    let mut s = Session::new(stub).unwrap();
+    let mut first = initial();
+    first.regs[15] = layout::CODE + 0x2000;
+    first.mem = vec![Block {
+        addr: layout::STACK + 0x20,
+        data: vec![0xAA; 4],
+    }];
+    assert_eq!(
+        s.step(&first, Insn::Narrow(0xbf00)),
+        Ok(Outcome::Exception(Exception::UndefInstr))
+    );
+    let from = log.borrow().log.len();
+    let mut second = initial();
+    second.regs[15] = layout::CODE + 0x1_0000;
+    second.mem = vec![Block {
+        addr: layout::DATA + 8,
+        data: vec![0x55; 2],
+    }];
+    s.step(&second, Insn::Narrow(0xbf00)).unwrap();
+    let bytes = written_bytes(&log.borrow().log, from);
+    let pc = second.regs[15];
+    for (start, end) in regions(pc) {
+        let want = (start..end).map(|a| (a, second_byte(pc, a)));
+        let got = (start..end).map(|a| (a, bytes.get(&a).copied().unwrap_or(0xFF)));
+        assert!(want.eq(got), "{start:#x}");
+    }
+    let prelude = crate::oracle::Prelude::of(&second);
+    let area = non_secure_area();
+    let want = (layout::NON_SECURE..).zip(area).map(|(a, byte)| {
+        let at = a.wrapping_sub(layout::PRELUDE) as usize;
+        (a, prelude.code.get(at).copied().unwrap_or(byte))
+    });
+    let got = (layout::NON_SECURE..)
+        .take(layout::NON_SECURE_SIZE as usize)
+        .map(|a| (a, bytes[&a]));
+    assert!(want.eq(got));
+}
+
+/// The byte of the second case of [`a_case_after_a_fault_and_after_the_pc_moved_gets_its_regions_in_full`] at
+/// `addr`: its NOP at `pc`, its block's, else zero.
+fn second_byte(pc: u32, addr: u32) -> u8 {
+    match addr {
+        a if a == pc + 1 => 0xBF,
+        a if (layout::DATA + 8..layout::DATA + 10).contains(&a) => 0x55,
+        _ => 0,
+    }
+}
+
+/// A block outside the regions is written as it is; the regions' bytes are their blocks' or zero.
+#[test]
+fn a_block_outside_the_regions_is_written_too() {
+    let stub = Stub::new(target(SCRIPT));
+    let log = Rc::clone(&stub.state);
+    let mut s = Session::new(stub).unwrap();
+    let mut state = initial();
+    let far = layout::CODE + 0x1_8000;
+    state.mem.push(Block {
+        addr: far,
+        data: vec![0x12, 0x34],
+    });
+    s.step(&state, Insn::Narrow(0xbf00)).unwrap();
+    let bytes = written_bytes(&log.borrow().log, 0);
+    assert_eq!(
+        (bytes.get(&far), bytes.get(&(far + 1))),
+        (Some(&0x12), Some(&0x34))
+    );
+    let blocks = [Block {
+        addr: 0x10,
+        data: vec![1, 2, 3],
+    }];
+    assert_eq!(filled((0x11, 0x14), &blocks), [2, 3, 0]);
+    let area = non_secure_area();
+    assert_eq!(area.len(), layout::NON_SECURE_SIZE as usize);
+    assert_eq!(&area[0x400..0x402], &[0xFE, 0xE7]);
 }
 
 /// The target of `script` with CFSR's Secure view reading `secure` and its Non-secure view `non_secure`.
