@@ -22,7 +22,7 @@ go, and with them the rulings, the disagreements, and every reason a case goes u
 Every ISA vector's expected outcome comes from an STM32U575, and every input has one.
 
 Done when:
-- `./x hw ./x vectors record --oracle stm32u575` (the exact form is feature 3's) steps a class's inputs on the board
+- `./x hw ./x vectors record --oracle stm32u575` (the exact form is feature 2's) steps a class's inputs on the board
   that have no result yet, each twice from a fully defined state, and writes `tests/vectors/results/<class>.txt`; a
   difference between the two steps, or an access outside the windows, fails the call with the case's id;
 - `./x vectors expect` writes `tests/vectors/expected/<class>.txt` from the inputs and the hardware results alone,
@@ -64,7 +64,7 @@ which need a capture design of their own; the capture board; an emulator oracle 
 - After each step the oracle checks for the lockup address 0xEFFF_FFFE in the pc: a halting step ends a lockup, so
   DHCSR.S_LOCKUP reads 0 (DDI0553 rB.z §D1.2.39 p.1534).
 - `record` is incremental: it steps only inputs that have no result, so a plan edit costs seconds. A full run follows
-  a change of the oracle's setup: under 8 minutes at feature 3's target of 2 ms per run, about 3.5 runs per input
+  a change of the oracle's setup: under 8 minutes at feature 2's target of 2 ms per run, about 3.5 runs per input
   over 64 305 inputs.
 
 ## Features
@@ -73,20 +73,19 @@ Proposed; each design note may split or merge them.
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
-| 2 | [The layout and the plan](layout.md): the windows in the 128 KB that are RAM on the U575 and the AN521, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4) | Unicorn's access lists show no access outside the windows | in progress |
-| 3 | The hardware oracle, after a spike of the runner (target: under 2 ms per run): `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board | proposed |
-| 4 | The format-2 files as inputs, results, and expected files, recorded on the board | the board | proposed |
-| 5 | The capture-queue items the vectors don't answer: 9 without a debugger (a capture image in flash), and the rest of 1, 4, 5, 6, 10, 11, and 23 | the board | proposed |
+| 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | in progress |
+| 3 | The format-2 files as inputs, results, and expected files, recorded on the board | the board | proposed |
+| 4 | The capture-queue items the vectors don't answer: 9 without a debugger (a capture image in flash), and the rest of 1, 4, 5, 6, 10, 11, and 23 | the board | proposed |
 
 ## Measured
 Feature 1 (`tools/session-timing.py` from the milestone's start): the lead 1.5 h of wall time, the
 agents 1.7 h in all: the author 1.2 h, the verification and others 0.3 h, the two reads 0.2 h (12 % of agent time).
 
 ## Risks
-- The runner's cost is an estimate from the cost spike's transaction times; feature 3's spike measures it.
+- The runner's cost is an estimate from the cost spike's transaction times; feature 2's spike measures it.
 - A slow HCLK breaks the probe's memory access at 24 MHz SWD ([the board spike](spikes/board.md)); the oracle keeps the
   reset clock.
-- The format-2 classes have no plan rows today (tests/vectors/README.md:31); feature 4 may need plan work for the FP
+- The format-2 classes have no plan rows today (tests/vectors/README.md:31); feature 3 may need plan work for the FP
   and stack-limit encodings.
 
 ## Decisions
@@ -112,9 +111,9 @@ The human's, 2026-12-06, each with its reason where one was given.
 - Unicorn, QEMU, the rulings, and `disagreements/` go, and no emulator oracle is scored or kept. Why: unused once
   hardware decides; git history keeps them.
 - The windows may use any SRAM of the U575. Why: QEMU's AN521 no longer constrains the layout.
-- The windows lie in the 128 KB that are RAM on the U575 and on QEMU's AN521, and QEMU goes with Unicorn in feature 3.
-  Why: until then both emulators confirm that the new layout changes nothing but addresses (the human, 2026-12-06,
-  feature 2's note).
+- The layout moves in the feature that brings the hardware oracle, and Unicorn and QEMU go in the same commit. Why:
+  keeping an emulator working on the new layout for one feature is work for a mechanism the milestone deletes (the
+  human, 2026-12-06, feature 2's design read).
 - Scope: the vectors, the format-2 files, and the ISA items of the capture queue (1, 4, 5, 6, 9, 10, 11, 23); the
   peripheral and timing captures, and the characterization of the core's system blocks (item 8 among it), wait for a
   milestone of their own. Why: their registers decide no instruction's result (the human, 2026-12-06, after
