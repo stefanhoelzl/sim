@@ -1,7 +1,7 @@
 # Feature 15: models inlined into the access
 
-Status: draft; its public API text agreed by the human (2026-12-05), with facts for the human to decide
-([Decisions](#decisions)); its design read's findings are in ([Changes](#changes-after-the-design-read)). Milestone:
+Status: agreed by the human (2026-12-06, [Decisions](#decisions)), its public API text included; its design read's
+findings are in ([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 13's frameless helper ([route.md](route.md)) and feature 14's answer
 of a write ([code-tracking.md](code-tracking.md)). The code it cites is memory-access's at 1e2059198 (features 1 to
 14), the base of the numbers. Evidence, none of it merged:
@@ -42,8 +42,8 @@ compiler's own choice. Done when:
 Out: the engine, the bus, and the route; the CPU-only machine's RAM and flash, which the compiler builds in today; the
 cost of a split read on a chip with a built-in model ([Decisions](#decisions), 3); the fast path.
 
-## Public API
 `MemoryMapped`'s doc (`crates/sim/src/memory.rs`) gets this section after its example, word for word (the human,
+2026-12-05; its call cost and `#[cold]` sentences corrected by the human, 2026-12-06, Decisions 1 and 2):
 2026-12-05):
 
 ```rust
@@ -51,11 +51,11 @@ cost of a split read on a chip with a built-in model ([Decisions](#decisions), 3
 /// A model's `read` and `write` run inside every load and store that reaches its target. A model that firmware
 /// accesses often, such as a status register a driver polls or a FIFO, marks both `#[inline(always)]`, so that the
 /// compiler builds them into the access: the width test and the answer then cost nothing, and the access keeps no
-/// stack frame. The attribute is the model's choice. A model without it is called as a function: about 15 host
-/// instructions more per access to it, and the reads of the chip's other targets keep a frame of 3 pushes as well.
-/// Rare work, such as a reconfiguration, goes into a function of its own marked `#[cold]`, so that the inlined part
-/// stays small; each access form the target answers holds a copy of it.
-```
+/// stack frame. The attribute is the model's choice. Without it, the compiler builds the model in or calls it, at its
+/// own choice; called, it costs about 20 host instructions more per access to it, and the reads of the chip's other
+/// targets keep a frame of 3 pushes as well. Rare work, such as a reconfiguration, may go into a function of its own
+/// marked `#[cold]`, so that the inlined part stays small; its call costs the access forms that hold it a push, and
+/// each access form the target answers holds a copy of the rest.
 
 Checked on 1e2059198 (the bench machine and the seven maps):
 - "the reads of the chip's other targets keep a frame of 3 pushes as well": holds. Forms 6 and 7 push three at their
@@ -232,7 +232,7 @@ None: two attributes; one mechanism per concept stays.
 Nothing. For the lead: route.md's and code-tracking.md's "feature 15 inlines it" are done by this feature.
 
 ## Decisions
-For the human, with the recommendation:
+The human's, 2026-12-06, each as recommended:
 1. **The agreed `# Speed` text's call cost and writes**: features 13 and 14 changed two facts it states (the cost and
    "called as a function"). Recommended: in place of "A model without it is called as a function: about 15 host
    instructions more per access to it, and the reads of the chip's other targets keep a frame of 3 pushes as well."
