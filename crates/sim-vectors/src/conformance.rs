@@ -26,6 +26,8 @@ const MSP: u32 = layout::STACK_TOP - 0x100;
 const PSP: u32 = layout::STACK_TOP - 0x400;
 const DATA: u32 = layout::DATA + 0x100;
 const EXCL: u32 = layout::DATA + 0x200;
+/// The first word after the code window, which no oracle maps.
+const UNMAPPED: u32 = layout::CODE + layout::CODE_SIZE;
 /// APSR.N, APSR.Z, APSR.V.
 const N: u32 = 1 << 31;
 const Z: u32 = 1 << 30;
@@ -293,6 +295,24 @@ fn fault_cases() -> Vec<Case> {
             state(&[], vec![], None),
             Insn::Narrow(0xDF00),
             |_| Outcome::Exception(Exception::Svc),
+        ),
+        // LDR r0, [r1] from an address with no memory: a precise BusFault on a data access [DDI0553 rB.z §B3.12,
+        // IKJPM]. Nothing is mapped right after the code window: the AN521's SRAM ends there (qemu-11.1.2
+        // hw/arm/armsse.c:534-542), and Unicorn maps the windows alone.
+        case(
+            "LDR from unmapped memory raises BusFault",
+            state(&[(1, UNMAPPED)], vec![], None),
+            Insn::Narrow(0x6808),
+            |_| Outcome::Exception(Exception::BusFault),
+        ),
+        // LDR r0, [r1] from the word after the stack window: the same BusFault. The STM32U585's SRAM4 ends there,
+        // Unicorn maps nothing there, and QEMU's SSRAM1 faults there: its memory protection controller passes only
+        // the windows and answers a blocked access with a bus error (hw/misc/tz-mpc.c:385).
+        case(
+            "LDR past the stack window raises BusFault",
+            state(&[(1, layout::STACK_TOP)], vec![], None),
+            Insn::Narrow(0x6808),
+            |_| Outcome::Exception(Exception::BusFault),
         ),
         // BX r1 to an even address clears EPSR.T [DDI0553 rB.z §C2.4.29, BXWritePC].
         case(

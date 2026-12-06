@@ -1,0 +1,79 @@
+{
+  "id": "stl-T1-8",
+  "class": "STL",
+  "encoding": "T1",
+  "insn": "e8c8 8faf",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      671095386,
+      0,
+      0,
+      0,
+      0,
+      671103040,
+      0,
+      536993788
+    ],
+    "xpsr": 16777216,
+    "msp": 671103040,
+    "psp": 671103040,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 671095384,
+        "data": "b60656a6f64696e6"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "unaligned"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          671095386,
+          0,
+          0,
+          0,
+          0,
+          671103040,
+          0,
+          536993792
+        ],
+        "xpsr": 16777216,
+        "msp": 671103040,
+        "psp": 671103040,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 671095386,
+            "data": "5a1a0028"
+          }
+        ]
+      }
+    }
+  }
+}

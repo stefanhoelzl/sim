@@ -1,12 +1,15 @@
-//! The QEMU oracle: `qemu-system-arm -M mps2-an505` (a Cortex-M33) driven through its gdbstub, on an abstract Unix
-//! socket of its own (no file).
+//! The QEMU oracle: `qemu-system-arm -M mps2-an521` (the SSE-200, its first Cortex-M33 with the DSP extension and the
+//! FPU) driven through its gdbstub, on an abstract Unix socket of its own (no file).
 //!
 //! The debugger writes the core registers, ITSTATE included, and memory, and steps exactly one instruction: no guest
 //! code loads the state, and nothing in a stub can mask a fault. It can't write the special registers (qemu-11.1.2
-//! target/arm/gdbstub.c:419-422), so the prelude sets them (`Prelude`) and the debugger reads them back. A fault shows
-//! as an exception entry, IPSR not 0 after the step, and its kind comes from CFSR, HFSR, and SFSR; `system_reset`
-//! (which keeps the RAM) then returns to Thread mode, as it does before a step after one that dropped the privilege,
-//! which no MSR can raise again.
+//! target/arm/gdbstub.c:419-422), so the prelude sets them (`Prelude`) and the debugger reads them back. Every case
+//! runs in Non-secure state: after each reset, which leaves the core Secure, the debugger writes the setup
+//! ([`SETUP`]) and the prelude runs its Secure part, whose BXNS enters Non-secure state, then its Non-secure part;
+//! after a case that completed privileged, the core is still Non-secure and only the Non-secure part runs. A fault
+//! shows as an exception entry, IPSR not 0 after the step, and its kind comes from CFSR, HFSR, and SFSR;
+//! `system_reset` (which keeps the RAM) then returns to Secure Thread mode, as it does before a step after one that
+//! dropped the privilege, which no MSR can raise again.
 
 use std::os::linux::net::SocketAddrExt as _;
 use std::os::unix::net::{SocketAddr, UnixStream};
@@ -16,17 +19,40 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crate::format::{Block, Exception, Final, Insn, Outcome, State, XPSR_T, changed_runs};
-use crate::oracle::{Oracle, OracleError, Prelude, layout};
+use crate::oracle::{Oracle, OracleError, Prelude, layout, prelude_secure};
 use crate::rsp::{Rsp, Transport};
 
 /// The GDB number of xPSR in QEMU's M-profile core description.
 pub(crate) const XPSR_REG: u32 = 25;
-/// The Configurable Fault Status Register.
+/// The Configurable Fault Status Register, the view of the debugger's security state.
 pub(crate) const CFSR: u32 = 0xE000_ED28;
+/// CFSR's Non-secure view from Secure state: the Non-secure UFSR and MMFSR (the Non-secure view masks BFSR while
+/// AIRCR.BFHFNMINS is 0, qemu-11.1.2 hw/intc/armv7m_nvic.c:2350-2356).
+pub(crate) const CFSR_NS: u32 = 0xE002_ED28;
 /// The `HardFault` Status Register.
 pub(crate) const HFSR: u32 = 0xE000_ED2C;
 /// The `SecureFault` Status Register.
 pub(crate) const SFSR: u32 = 0xE000_EDE4;
+/// The words the debugger writes after each reset, Secure, so that the cases run Non-secure.
+///
+/// `SAU_CTRL.ALLNS` 1: with the SAU off, every address the IDAU doesn't make Secure (bit 28 clear) is Non-secure
+/// [DDI0553 rB.z §D1.2.225]. `VTOR_NS`, through the SCS's Non-secure alias. The LUT word 0 (`BLK_LUT` at 0x1C,
+/// `BLK_IDX` 0 at reset) of the memory protection controllers of the SRAM's four banks (qemu-11.1.2
+/// hw/arm/armsse.c:1181), of SSRAM1, and of SSRAM0 (hw/arm/mps2-tz.c:938-939), whose set bits make their 1 KiB blocks
+/// Non-secure; SSRAM1's only the data and stack windows' ([`layout::SSRAM1_LUT`]), and its `CTRL.SEC_RESP` 1 makes an
+/// access past them a bus error (hw/misc/tz-mpc.c:385), as on Unicorn and the STM32U585, whose memory ends there.
+/// `AIRCR.BFHFNMINS` stays 0, so `HardFault` and `BusFault` stay Secure.
+pub(crate) const SETUP: [(u32, u32); 9] = [
+    (0xE000_EDD0, 0b10),
+    (0xE002_ED08, layout::VECTOR_TABLE_NS),
+    (0x5008_301C, u32::MAX),
+    (0x5008_401C, u32::MAX),
+    (0x5008_501C, u32::MAX),
+    (0x5008_601C, u32::MAX),
+    (0x5800_801C, layout::SSRAM1_LUT),
+    (0x5800_8000, 1 << 4),
+    (0x5800_701C, layout::SSRAM0_LUT),
+];
 /// Register reads after `system_reset` before the reset counts as lost: a count, not a time, so the verdict doesn't
 /// depend on the host's load.
 pub(crate) const RESET_POLLS: usize = 1000;
@@ -35,8 +61,19 @@ pub(crate) const STEP_POLLS: usize = 1000;
 /// The bytes below R13 an exception entry may have written, zeroed before the next step.
 pub(crate) const FRAME_AREA: u32 = 0x100;
 /// The special registers the debugger reads back, by their names in the target description, in the order of
-/// `State`'s fields.
+/// `State`'s fields: those of the core's security state.
 pub(crate) const SPECIAL: [&str; 6] = ["msp", "psp", "primask", "faultmask", "basepri", "control"];
+
+/// Where the core is between two steps, which decides what the next step's load runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Core {
+    /// Secure after a reset, the setup written: the prelude runs both parts.
+    Reset,
+    /// Non-secure and privileged after a completed case: the prelude runs its Non-secure part.
+    NonSecure,
+    /// Non-secure and unprivileged, where no MSR takes effect: a reset first.
+    Unprivileged,
+}
 
 /// The oracle's logic on a GDB connection to an M-profile target with the oracles' memory map.
 #[derive(Debug)]
@@ -45,49 +82,65 @@ pub(crate) struct Session {
     dirty: Vec<(u32, usize)>,
     /// The GDB numbers of [`SPECIAL`].
     special: [u32; 6],
-    /// Whether the last step left the PE privileged, so the prelude's MSRs take effect.
-    privileged: bool,
+    core: Core,
+}
+
+/// The vector table whose handlers are at `handlers`, a word each, entry 0 the stack's top.
+fn vector_table(handlers: u32) -> Vec<u8> {
+    (0..64u32)
+        .map(|i| match i {
+            0 => layout::STACK_TOP,
+            _ => (handlers + 4 * i) | 1,
+        })
+        .flat_map(u32::to_le_bytes)
+        .collect()
 }
 
 impl Session {
-    /// Takes a new connection over: reads the special registers' numbers, writes the vector table and the handlers,
-    /// and resets the machine.
+    /// Takes a new connection over: reads the special registers' numbers, writes the vector tables, the handlers,
+    /// and the prelude's Secure part, and resets the machine. The core is Secure and the SAU off, so every address
+    /// is Secure and every block of the memory protection controllers passes it.
     pub(crate) fn new(stream: impl Transport + 'static) -> Result<Self, OracleError> {
         let mut rsp = Rsp::new(stream);
         rsp.command("?")?;
         let special = special_numbers(&mut rsp)?;
-        let table: Vec<u8> = (0..64u32)
-            .map(|i| match i {
-                0 => layout::STACK_TOP,
-                _ => (layout::HANDLERS + 4 * i) | 1,
-            })
-            .flat_map(u32::to_le_bytes)
-            .collect();
-        rsp.write_mem(layout::VECTOR_TABLE, &table)?;
-        rsp.write_mem(layout::HANDLERS, &[0xFE, 0xE7].repeat(128))?;
+        let loops = [0xFE, 0xE7].repeat(128);
+        rsp.write_mem(layout::VECTOR_TABLE, &vector_table(layout::HANDLERS))?;
+        rsp.write_mem(layout::HANDLERS, &loops)?;
+        rsp.write_mem(layout::PRELUDE_SECURE, &prelude_secure())?;
+        rsp.write_mem(layout::VECTOR_TABLE_NS, &vector_table(layout::HANDLERS_NS))?;
+        rsp.write_mem(layout::HANDLERS_NS, &loops)?;
         let mut session = Self {
             rsp,
             dirty: Vec::new(),
             special,
-            privileged: false,
+            core: Core::Reset,
         };
         session.reset()?;
         Ok(session)
     }
 
-    /// Resets the machine and waits until the reset shows: QEMU acknowledges `system_reset` before it applies it,
-    /// and a step in between races it. The pc at the reset handler, where no step goes, shows it.
+    /// Resets the machine, waits until the reset shows, and writes the setup: QEMU acknowledges `system_reset` before
+    /// it applies it, and a step in between races it. The pc at the reset handler, where no step goes, shows it.
     fn reset(&mut self) -> Result<(), OracleError> {
         self.rsp.monitor("system_reset")?;
         for _ in 0..RESET_POLLS {
             if self.rsp.read_regs(16)?[15] & !1 == layout::HANDLERS + 4 {
-                self.privileged = true;
-                return Ok(());
+                return self.setup();
             }
         }
         Err(OracleError::Protocol(format!(
             "system_reset not observable after {RESET_POLLS} register reads"
         )))
+    }
+
+    /// Writes [`SETUP`] after a reset.
+    fn setup(&mut self) -> Result<(), OracleError> {
+        for (addr, value) in SETUP {
+            self.rsp.write_mem(addr, &value.to_le_bytes())?;
+        }
+        self.core = Core::Reset;
+        Ok(())
     }
 
     /// Runs `insn` from `initial` (see [`Oracle::step`]).
@@ -97,12 +150,7 @@ impl Session {
         let regs = self.rsp.read_regs(17)?;
         let ipsr = regs[16] & 0x1FF;
         if ipsr != 0 {
-            let kind = classify(
-                ipsr,
-                self.rsp.read_word(CFSR)?,
-                self.rsp.read_word(HFSR)?,
-                self.rsp.read_word(SFSR)?,
-            );
+            let kind = self.exception(ipsr)?;
             self.reset()?;
             let sp = initial.regs[13];
             self.dirty
@@ -122,7 +170,11 @@ impl Session {
             *value = self.rsp.read_reg(n)?;
         }
         let [msp, psp, primask, faultmask, basepri, control] = special;
-        self.privileged = control & 1 == 0;
+        self.core = if control & 1 == 0 {
+            Core::NonSecure
+        } else {
+            Core::Unprivileged
+        };
         let mut out = [0; 16];
         out.copy_from_slice(&regs[..16]);
         Ok(Outcome::Final(Box::new(Final {
@@ -138,9 +190,25 @@ impl Session {
         })))
     }
 
-    /// Writes the state of a step: memory, the instruction, the privilege back if the last step dropped it, the
-    /// prelude, and the registers.
+    /// The kind of the exception number `ipsr` the step entered. A fault escalates to the Secure `HardFault`, where the
+    /// debugger reads both views of CFSR: a Non-secure case's UFSR and MMFSR are in the Non-secure view, BFSR and a
+    /// NOCP that NSACR raises in the Secure one [DDI0553 rB.z §B3.11, RDXYK]; a reset clears both.
+    fn exception(&mut self, ipsr: u32) -> Result<Exception, OracleError> {
+        let cfsr = self.rsp.read_word(CFSR)? | self.rsp.read_word(CFSR_NS)?;
+        Ok(classify(
+            ipsr,
+            cfsr,
+            self.rsp.read_word(HFSR)?,
+            self.rsp.read_word(SFSR)?,
+        ))
+    }
+
+    /// Writes the state of a step: a reset first if the last step dropped the privilege, then memory, the instruction,
+    /// the prelude, and the registers.
     fn load(&mut self, initial: &State, insn: Insn) -> Result<(), OracleError> {
+        if self.core == Core::Unprivileged {
+            self.reset()?;
+        }
         for (addr, len) in std::mem::take(&mut self.dirty) {
             self.rsp.write_mem(addr, &vec![0; len])?;
         }
@@ -151,9 +219,6 @@ impl Session {
             self.rsp.write_mem(addr, data)?;
             self.dirty.push((addr, data.len()));
         }
-        if !self.privileged {
-            self.reset()?;
-        }
         self.prelude(&Prelude::of(initial))?;
         for (n, value) in (0u32..).zip(initial.regs) {
             self.rsp.set_reg(n, value)?;
@@ -161,18 +226,30 @@ impl Session {
         self.rsp.set_reg(XPSR_REG, initial.xpsr)
     }
 
-    /// Runs `prelude` from its start to its end. The first step after a reset may be answered before it ran (the
-    /// pc where it was); such a step is taken again, at most [`STEP_POLLS`] times.
+    /// Runs `prelude` from its start to its end, after its Secure part if the core is [`Core::Reset`].
     fn prelude(&mut self, prelude: &Prelude) -> Result<(), OracleError> {
         self.rsp.write_mem(layout::PRELUDE, &prelude.code)?;
         for (n, value) in (0u32..).zip(prelude.regs) {
             self.rsp.set_reg(n, value)?;
         }
-        self.rsp.set_reg(15, layout::PRELUDE)?;
+        if self.core == Core::Reset {
+            let len = u32::try_from(prelude_secure().len()).unwrap_or(0);
+            self.run(
+                layout::PRELUDE_SECURE,
+                layout::PRELUDE_SECURE + len,
+                layout::PRELUDE,
+            )?;
+        }
+        self.run(layout::PRELUDE, prelude.end(), prelude.end())
+    }
+
+    /// Steps from `start` while the pc is in `start..code_end` until it is at `end`. The first step after a reset may
+    /// be answered before it ran (the pc where it was); such a step is taken again, at most [`STEP_POLLS`] times.
+    fn run(&mut self, start: u32, code_end: u32, end: u32) -> Result<(), OracleError> {
+        self.rsp.set_reg(15, start)?;
         self.rsp.set_reg(XPSR_REG, XPSR_T)?;
-        let end = prelude.end();
-        let (mut pc, mut stalls, mut stop) = (layout::PRELUDE, 0, String::new());
-        while pc != end && stalls < STEP_POLLS && (layout::PRELUDE..end).contains(&pc) {
+        let (mut pc, mut stalls, mut stop) = (start, 0, String::new());
+        while pc != end && stalls < STEP_POLLS && (start..code_end).contains(&pc) {
             stop = self.rsp.step()?;
             let next = self.rsp.read_regs(16)?[15];
             stalls += usize::from(next == pc);
@@ -295,7 +372,11 @@ impl Qemu {
         let child = Command::new(&config.binary)
             .args([
                 "-M",
-                "mps2-an505",
+                "mps2-an521",
+                "-global",
+                "sse-200.CPU0_DSP=on",
+                "-global",
+                "sse-200.CPU0_FPU=on",
                 "-display",
                 "none",
                 "-serial",

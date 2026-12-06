@@ -524,13 +524,30 @@ fn unaligned_word(trace: &[Access]) -> bool {
     trace.iter().any(|a| a.size == 4 && a.addr % 4 != 0)
 }
 
-/// The memory a case may touch: around the pc, the data window's middle, and around R13.
+/// The memory a case may touch: around the pc within the code window, the whole data window, and around R13 within
+/// the stack window.
 fn windows(state: &State) -> [(u32, u32); 3] {
-    let around = |at: u32, below: u32, len: u32| ((at & !3) - below, (at & !3) - below + len);
+    let around = |at: u32, below: u32, len: u32, start: u32, size: u32| {
+        let low = (at & !3).saturating_sub(below).max(start);
+        let high = (at & !3).saturating_sub(below).saturating_add(len);
+        (low, high.min(start + size))
+    };
     [
-        around(state.regs[15], 0x1010, 0x2030),
-        around(layout::DATA + layout::DATA_SIZE / 2, 0x2400, 0x4800),
-        around(state.regs[13], 0x1100, 0x2200),
+        around(
+            state.regs[15],
+            0x1010,
+            0x2030,
+            layout::CODE,
+            layout::CODE_SIZE,
+        ),
+        (layout::DATA, layout::DATA + layout::DATA_SIZE),
+        around(
+            state.regs[13],
+            0x1100,
+            0x2200,
+            layout::STACK,
+            layout::STACK_SIZE,
+        ),
     ]
 }
 

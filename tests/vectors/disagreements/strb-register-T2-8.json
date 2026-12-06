@@ -1,0 +1,79 @@
+{
+  "id": "strb-register-T2-8",
+  "class": "STRB (register)",
+  "encoding": "T2",
+  "insn": "f80f c00c",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      4294967295,
+      671103040,
+      0,
+      536913324
+    ],
+    "xpsr": 16777216,
+    "msp": 671103040,
+    "psp": 671103364,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 536913324,
+        "data": "0ff80cc0"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "undef_instr"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          4294967295,
+          671103040,
+          0,
+          536913328
+        ],
+        "xpsr": 16777216,
+        "msp": 671103040,
+        "psp": 671103364,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 536913327,
+            "data": "ff"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,2 @@
+{"class":"LDA","encoding":"T1","file":"disagreements/lda-T1-7.json","id":"lda-T1-7","insn":"e8d0 1faf","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"LDA","encoding":"T1","file":"disagreements/lda-T1-8.json","id":"lda-T1-8","insn":"e8d8 8faf","reason":"oracles disagree: qemu vs unicorn"}

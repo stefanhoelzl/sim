@@ -5,28 +5,50 @@
 
 use crate::format::{Insn, Outcome, State};
 
-/// The memory every oracle provides, inside the Secure alias of the AN505 SSRAM: all of it zero but a step's blocks.
+/// The memory map every oracle provides.
+///
+/// The code, data, and stack windows are RAM on QEMU's AN521 and on an STM32U585 alike, all of it zero but a step's
+/// blocks; apart from them lies the oracles' own area in the AN521's SSRAM0.
+///
+/// The oracles' area: SSRAM0's Secure alias at `0x1000_0000` and its Non-secure alias at `0x0000_0000` are the same
+/// bytes, and each 1 KiB block passes only the security its memory protection controller's LUT bit gives (qemu-11.1.2
+/// hw/misc/tz-mpc.c:445, 483; `BLK_CFG` reads 5, so a block is 2^(5 + 5) bytes, tz-mpc.c:163-168). The first 4 KiB
+/// stay Secure: the Secure vector table, its handlers, and the prelude's Secure part. The next 4 KiB are Non-secure
+/// ([`SSRAM0_LUT`]): the Non-secure vector table, its handlers, and the prelude's Non-secure part.
 pub mod layout {
-    /// The start of the memory.
-    pub const RAM: u32 = 0x1000_0000;
-    /// Its size.
-    pub const RAM_SIZE: u32 = 0x40_0000;
-    /// The vector table (QEMU's Secure VTOR at reset).
+    /// The Secure vector table, QEMU's Secure VTOR at reset (qemu-11.1.2 hw/arm/mps2-tz.c:1368).
     pub const VECTOR_TABLE: u32 = 0x1000_0000;
-    /// The exception handlers, `b .` loops, a word each.
+    /// The Secure exception handlers, `b .` loops, a word each.
     pub const HANDLERS: u32 = 0x1000_0400;
-    /// Where an oracle runs the prelude.
-    pub const PRELUDE: u32 = 0x1000_8000;
-    /// The code window: the instruction under test is in it.
-    pub const CODE: u32 = 0x1010_0000;
+    /// The prelude's Secure part, which ends in a BXNS to [`PRELUDE`].
+    pub const PRELUDE_SECURE: u32 = 0x1000_0800;
+    /// The oracles' Non-secure area, at SSRAM0's Non-secure alias.
+    pub const NON_SECURE: u32 = 0x0000_1000;
+    /// Its size, four blocks of the memory protection controller.
+    pub const NON_SECURE_SIZE: u32 = 0x1000;
+    /// The Non-secure vector table (`VTOR_NS`).
+    pub const VECTOR_TABLE_NS: u32 = NON_SECURE;
+    /// The Non-secure exception handlers, `b .` loops, a word each.
+    pub const HANDLERS_NS: u32 = NON_SECURE + 0x400;
+    /// Where an oracle runs the prelude's Non-secure part.
+    pub const PRELUDE: u32 = NON_SECURE + 0x800;
+    /// The LUT word 0 of SSRAM0's memory protection controller: its blocks 4 to 7, [`NON_SECURE`], Non-secure.
+    pub const SSRAM0_LUT: u32 = 0xF0;
+    /// The LUT word 0 of SSRAM1's memory protection controller: its blocks 0 to 15, the data and stack windows,
+    /// Non-secure.
+    pub const SSRAM1_LUT: u32 = 0xFFFF;
+    /// The code window, in the SSE-200's SRAM (qemu-11.1.2 hw/arm/armsse.c:534-542) and the STM32U585's SRAM1: the
+    /// instruction under test is in it.
+    pub const CODE: u32 = 0x2000_0000;
     /// Its size; the translator's runner maps it read-only.
     pub const CODE_SIZE: u32 = 0x2_0000;
-    /// The data window: the base registers of loads and stores point into it.
-    pub const DATA: u32 = 0x1020_0000;
+    /// The data window, in the AN521's SSRAM1 (qemu-11.1.2 hw/arm/mps2-tz.c:217-220) and the STM32U585's SRAM4: the
+    /// base registers of loads and stores point into it.
+    pub const DATA: u32 = 0x2800_0000;
     /// Its size.
-    pub const DATA_SIZE: u32 = 0x1_0000;
-    /// The stack window: both stack pointers point into it.
-    pub const STACK: u32 = 0x1030_0000;
+    pub const DATA_SIZE: u32 = 0x3000;
+    /// The stack window, after the data window: both stack pointers point into it.
+    pub const STACK: u32 = 0x2800_3000;
     /// Its size.
     pub const STACK_SIZE: u32 = 0x1000;
     /// The main stack pointer at reset, the top of the stack window.
@@ -126,8 +148,33 @@ impl std::fmt::Debug for Oracles {
     }
 }
 
-/// The prelude of a step: its code, which an oracle writes at [`layout::PRELUDE`] and runs to its end, and the
-/// registers R0 to R7 it reads.
+/// The prelude's Secure part, which an oracle that starts Secure runs after each reset.
+///
+/// It is written at [`layout::PRELUDE_SECURE`] and runs before the Non-secure part, a [`Prelude`]: MOVW and MOVT of
+/// [`layout::PRELUDE`] into R8, then BXNS R8, which enters Non-secure state there, its bit 0 clear [DDI0553 rB.z
+/// §C2.4.119 (T3), §C2.4.122, §C2.4.29]. It ends where the Non-secure part starts.
+#[must_use]
+pub fn prelude_secure() -> Vec<u8> {
+    // MOVW (MOV T3) and MOVT T1: `F2x0 | i << 10 | imm4`, `imm3 << 12 | Rd << 8 | imm8`; BXNS: `4704 | Rm << 3`.
+    let wide = |top: u16, imm: u32| {
+        let imm = (imm & 0xFFFF) as u16;
+        [
+            0xF240 | top | (imm >> 11 & 1) << 10 | imm >> 12,
+            (imm >> 8 & 7) << 12 | 8 << 8 | (imm & 0xFF),
+        ]
+    };
+    wide(0, layout::PRELUDE)
+        .into_iter()
+        .chain(wide(0x80, layout::PRELUDE >> 16))
+        .chain([0x4704 | 8 << 3])
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+/// The prelude of a step, its Non-secure part: its code and the registers R0 to R7 it reads.
+///
+/// An oracle writes the code at [`layout::PRELUDE`] and runs it to its end; one that starts Secure runs
+/// [`prelude_secure`] before it after each reset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prelude {
     /// The instructions' bytes, in memory order.

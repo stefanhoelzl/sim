@@ -14,7 +14,7 @@ written down with the fault it shows (`sim_vectors::plan::values`).
 `gen` counts the pairs and triples shown and names the others with their reasons.
 
 Protected path: add-only, except a regeneration the human decides (the integer vectors, vectors-and-speed features 3
-and 17 and fast-tests features 8 and 12b; BKPT's, in place, vectors-and-speed feature 4). New vectors go into new files (`./x vectors gen ... --out <new
+and 17, fast-tests features 8 and 12b, and vector-pipeline feature 2; BKPT's, in place, vectors-and-speed feature 4). New vectors go into new files (`./x vectors gen ... --out <new
 file>`, or another `--root`); `gen` never overwrites a file.
 
 ## Layout
@@ -24,7 +24,7 @@ file>`, or another `--root`); `gen` never overwrites a file.
 | `thumb/<class>.txt` | format A: the agreeing vectors of one class, a described instruction (`add-immediate.txt` for `ADD (immediate)`) or `undefined`; the generator writes them |
 | `thumb/fp_*.json`, `thumb/stkof.json` | format 2: the vectors of the FP and stack-limit classes of the legacy generator, kept until a feature that describes those instructions regenerates them |
 | `disagreements/<id>.json` | the cases where the oracles disagree (shrunk), one file each |
-| `hw-capture-queue/<class>.jsonl` | one file per class with new disagreements, a line per disagreement: input for a hardware capture; never appended to, `gen` refuses to overwrite it; the lines of a regeneration that found a class's file there go into `<class>-systematic.jsonl` (fast-tests feature 8) and `<class>-tree.jsonl` (feature 12b) |
+| `hw-capture-queue/<class>.jsonl` | one file per class with new disagreements, a line per disagreement: input for a hardware capture; never appended to, `gen` refuses to overwrite it; the lines of a regeneration that found a class's file there go into `<class>-systematic.jsonl` (fast-tests feature 8) and `<class>-tree.jsonl` (feature 12b), and every line of vector-pipeline feature 2's regeneration into `<class>-an521.jsonl` |
 
 The records and queue files of earlier generators (`<class>-s<seed>-...`, `<class>-seed<N>.jsonl`, and `<class>`
 with `_`, the legacy generator's) stay with their earlier state format.
@@ -70,10 +70,11 @@ T1 0fc|f80f 3eff|5d5372ea a863e463 ff287720 0 baa9d77e bc7ea7c5 96653f9a eef94a 
      (`<instruction> <encoding>: <reason>`), then for each oracle that doesn't give the outcome
      `<oracle>=<outcome>`, as in field 7.
 
-Fixed context (not stored): Thread mode, the event register set, MSPLIM and PSPLIM 0, no FP context, CCR at reset
-(`UNALIGN_TRP` and `DIV_0_TRP` 0), no MPU or SAU regions. Memory map (both oracles, in the Secure alias of the AN505
-SSRAM): code window `0x1010_0000 + 128K`, data window `0x1020_0000 + 64K`, stack window `0x1030_0000 + 4K`, prelude at
-`0x1000_8000` (`sim_vectors::oracle::layout`).
+Fixed context (not stored): Thread mode, Non-secure state on QEMU (Unicorn stays Secure: it has no SAU, so every
+address is Secure to it), the event register set, MSPLIM and PSPLIM 0, no FP context, CCR at reset (`UNALIGN_TRP`
+and `DIV_0_TRP` 0), no MPU regions. Memory map (RAM on QEMU's AN521, Unicorn, and an STM32U585 alike): code window
+`0x2000_0000 + 128K`, data window `0x2800_0000 + 12K`, stack window `0x2800_3000 + 4K`; the oracles' prelude and
+vector tables lie outside them (`sim_vectors::oracle::layout`).
 
 Consuming a vector: set R0 to R15, the xPSR, the special registers, and both stack pointers; load the blocks, then
 `insn` at the pc; set the monitor; run exactly one instruction; compare the registers, the xPSR, the special
@@ -111,7 +112,7 @@ outcomes are format 3's JSON (`regs`, `xpsr`, `msp`, `psp`, `primask`, `faultmas
 - A rule's outcome (a ruling). Where the oracles disagree and one gives it, the case is a vector with that outcome and
   `ruled`, and a disagreement, counted and recorded as any other; a case the oracles agree on another outcome isn't
   stored, `gen` lists it (`unexpected ...`). A ruling sets an exception, a Q flag, or a completion in which only the pc
-  moves on (and ITSTATE advances). The rulings, all but BKPT's, YIELD's, and PLD's only where the instruction's
+  moves on (and ITSTATE advances). The rulings, all but BKPT's and PLD's only where the instruction's
   condition passes; of two, the first whose case it is:
   - BKPT's is `bkpt`, the HardFault with HFSR.DEBUGEVT it escalates to with halting debug and DebugMonitor off [DDI0553
     rB.z §B13.4.1 RDVCR], which Unicorn gives and QEMU doesn't (a FORCED HardFault).
@@ -127,8 +128,6 @@ outcomes are format 3's JSON (`regs`, `xpsr`, `msp`, `psp`, `primask`, `faultmas
     UNALIGNED on both and is a vector.
   - SMLAD and SMLADX set Q where the sum of both products and Ra doesn't fit 32 bits [§C2.4.188 p.854: "result =
     product1 + product2 + SInt(R[a])"], which QEMU gives and Unicorn doesn't, adding the products in 32 bits.
-  - YIELD completes and only the pc moves [§C2.4.493 p.1440: "This is a NOP-compatible hint"], which Unicorn gives;
-    QEMU's single step runs the next instruction too.
   - PLD and PLDW (immediate, register) complete and only the pc moves [§C2.4.140 p.789, §C2.4.141 p.790: "if is_pldw
     then Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);"], which Unicorn gives; QEMU's PLDW jumps
     to 0 and leaves the Thumb state.
@@ -188,7 +187,8 @@ outcomes are format 3's JSON (`regs`, `xpsr`, `msp`, `psp`, `primask`, `faultmas
   QEMU of its own; the files are the same on any number. No file is written before every class is done, and none if
   one fails.
 - Memory: a case first runs on Unicorn without memory blocks; the bytes it touched, of the windows around the pc
-  (±4 KiB), the data window (±9 KiB), and R13 (±4 KiB), become the vector's blocks. A case is dropped that touches
+  (±4 KiB) within the code window, the whole data window, and R13 (±4 KiB) within the stack window, become the
+  vector's blocks. A case is dropped that touches
   memory outside the windows, that both oracles fault with a bus, memory-management, or secure fault (the oracles'
   memory map, not the instruction), that loads the pc from an address that isn't a multiple of 4 (UNPREDICTABLE), or
   that leaves bits 1:0 of SP set on an oracle (UNPREDICTABLE [§C1.4.4 RDSDB]).
@@ -221,19 +221,26 @@ oracle in a vector's `ruled` fields must give the outcome stored there, the othe
   register API leaves CONTROL's cached privilege stale), runs the prelude, writes the registers, and runs until the
   address after the instruction (the instruction count doesn't stop inside an IT block). Exceptions are caught by
   the interrupt hook, not delivered; Unicorn reports a fault of the *next* instruction too (INVSTATE after `BX` to an
-  even address), so an exception counts only if the pc didn't move, SVC excepted. With all memory mapped and no MPU,
-  a data abort is an alignment fault. The special registers are read in Handler mode, where Unicorn's register API
-  reads them unprivileged too.
-- **QEMU 11.1.2** (`qemu-system-arm -M mps2-an505`, a Cortex-M33), driven through its gdbstub on an abstract Unix
+  even address), so an exception counts only if the pc didn't move, SVC excepted. Unicorn maps the windows and the
+  oracles' Non-secure area alone; an access elsewhere stops it with an error, so with no MPU a data abort is an
+  alignment fault. Unicorn stays Secure: it has no SAU and compiles its security lookup out, so every address is
+  Secure to it and a Non-secure fetch faults ([the spike](../../specs/planned/vector-pipeline/spikes/non-secure.md)).
+  The special registers are read in Handler mode, where Unicorn's register API reads them unprivileged too.
+- **QEMU 11.1.2** (`qemu-system-arm -M mps2-an521 -global sse-200.CPU0_DSP=on -global sse-200.CPU0_FPU=on`, the
+  SSE-200's first Cortex-M33 with the DSP extension and the FPU), driven through its gdbstub on an abstract Unix
   socket of its own: the debugger writes the core registers (ITSTATE included) and memory and steps exactly one
   instruction. It can't write the special registers (target/arm/gdbstub.c:419-422), so the prelude sets them and the
-  debugger reads them back (the `m-system` feature). A fault shows as an exception entry (IPSR not 0), classified
-  from CFSR, HFSR, and SFSR; `monitor system_reset` (RAM kept) then returns to Thread mode, as it does before a step
-  that follows one that dropped the privilege. The memory a step wrote is zeroed before the next.
-- The prelude, at `0x1000_8000`: SEV, so the event register is set (QEMU's would otherwise carry over from the last
-  step: an exception entry sets it, only a reset clears it), MSR MSPLIM and PSPLIM 0 (no limit of an earlier case
-  holds), MSP, PSP, PRIMASK, BASEPRI, FAULTMASK, and CONTROL last (once it drops the privilege an MSR does nothing),
-  then CLREX or a load-exclusive of the monitor's size from its address; R13 is written after it.
+  debugger reads them back (the `m-system` feature, the current security state's). Every case runs in Non-secure
+  state: after each reset, Secure, the debugger writes SAU_CTRL.ALLNS, VTOR_NS, and the LUTs of the memory protection
+  controllers of the windows' RAM and of the oracles' Non-secure area (AIRCR.BFHFNMINS stays 0), and the prelude's
+  Secure part enters Non-secure state by a BXNS. A fault shows as an exception entry (IPSR not 0), classified from
+  both views of CFSR, HFSR, and SFSR; `monitor system_reset` (RAM kept) then returns to Secure Thread mode, as it
+  does before a step that follows one that dropped the privilege. The memory a step wrote is zeroed before the next.
+- The prelude: on QEMU after a reset its Secure part, MOVW and MOVT of the Non-secure part's address and BXNS. Its
+  Non-secure part, which both oracles run: SEV, so the event register is set (QEMU's would otherwise carry over from
+  the last step: an exception entry sets it, only a reset clears it), MSR MSPLIM and PSPLIM 0 (no limit of an earlier
+  case holds), MSP, PSP, PRIMASK, BASEPRI, FAULTMASK, and CONTROL last (once it drops the privilege an MSR does
+  nothing), then CLREX or a load-exclusive of the monitor's size from its address; R13 is written after it.
 - WFE: QEMU models the event register (without the SEV its WFE sleeps); on Unicorn WFE is a YIELD and SEV a no-op
   (unicorn op_helper.c:311-333), so its agreement on WFE says nothing about the event register.
 - Both oracles derive from QEMU, so agreement is evidence, not proof; disagreements and the M33-specific behavior
@@ -247,7 +254,8 @@ oracle in a vector's `ruled` fields must give the outcome stored there, the othe
 - Unicorn checks no alignment for LDRD/STRD, LDM/STM/PUSH/POP, and LDA/STL (the M33 and QEMU 11: an UNALIGNED
   fault, the ruled outcome), executes a store with the pc as its base (UNDEFINED, the ruled outcome), and clears ITSTATE
   at an ISB in an IT block.
-- QEMU 11's single step of YIELD runs the next instruction too, and its PLDW (immediate, register) jumps to 0 and
-  leaves the Thumb state: both ruled.
+- QEMU 11's PLDW (immediate, register) jumps to 0 and leaves the Thumb state: ruled.
 - Unicorn adds SMLAD's and SMLADX's products in 32 bits, setting Q where only the whole sum fits: ruled.
+- A load or store from SP plus 0x800 to 0xFFF reaches past the stack window, where the STM32U585's SRAM4 ends,
+  Unicorn maps nothing, and QEMU's SSRAM1 faults: the case is dropped (outside the windows).
 

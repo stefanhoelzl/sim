@@ -89,8 +89,8 @@ fn the_encodings_with_a_ruling() {
         ]
     );
     let all = RULES.iter().filter(|r| !r.rulings.is_empty()).count();
-    // And SMLAD's, which sets Q, YIELD's and PLD's, which complete.
-    assert_eq!(all, 1 + 12 + 16 + 1 + 2 + 3);
+    // And SMLAD's, which sets Q, and PLD's, which complete.
+    assert_eq!(all, 1 + 12 + 16 + 1 + 3);
 }
 
 /// BKPT executes whatever its condition [DDI0553 rB.z §C2.4.25 p.579].
@@ -371,10 +371,10 @@ fn smlads_q_is_that_of_the_whole_sum() {
     assert_eq!(rule.rulings[0].exception(), None);
 }
 
-/// YIELD's end: the pc after it, ITSTATE a step on, and nothing else changed [DDI0553 rB.z §C2.4.493 p.1440]; any other end is
+/// PLD's end: the pc after it, ITSTATE a step on, and nothing else changed [DDI0553 rB.z §C2.4.140 p.789]; any other end is
 /// another outcome.
 #[test]
-fn yields_end_is_the_state_moved_on() {
+fn a_preloads_end_is_the_state_moved_on() {
     // ITSTATE before and after: none, the last of a block, EQ with three left (E T), and AL alone.
     for (it, next) in [
         (0, 0),
@@ -384,8 +384,8 @@ fn yields_end_is_the_state_moved_on() {
         (0x06, 0x0C),
         (0xE8, 0),
     ] {
-        for (encoding, word, size) in [("T1", 0xBF10, 2), ("T2", 0xF3AF_8001, 4)] {
-            let rule = rule("YIELD", encoding).unwrap();
+        for (encoding, word, size) in [("T1", 0xF890_F001, 4), ("T2", 0xF810_FC01, 4)] {
+            let rule = rule("PLD, PLDW (immediate)", encoding).unwrap();
             let of = |it: u32| XPSR_T | (it & 3) << 25 | (it >> 2) << 10 | 0xA80F_0000;
             let mut s = state(0x1010_A5AC);
             (s.xpsr, s.msp, s.psp, s.basepri, s.control) = (of(it), 4, 8, 0x10, 3);

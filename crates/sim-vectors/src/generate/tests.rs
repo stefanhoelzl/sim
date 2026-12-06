@@ -123,7 +123,7 @@ fn primask_is_set_only_where_the_case_completes() {
 #[test]
 fn a_load_of_the_pc_from_an_unaligned_address_is_dropped() {
     let mut a = Toy::new("a");
-    a.read_at = Some(crate::oracle::layout::DATA + 0x8002);
+    a.read_at = Some(crate::oracle::layout::DATA + 0x2002);
     let mut oracles = Oracles::new(a, Toy::new("b"));
     let g = generate(class("LDR (immediate)"), &config(), &mut oracles).unwrap();
     // Only the pc's loads: the other loads from the same address stay.
@@ -389,8 +389,8 @@ fn only_a_word_read_is_an_unaligned_word() {
     assert!(!unaligned_word(&[]));
 }
 
-/// tests/vectors/README.md: ±4 KiB around the pc and R13, ±9 KiB around the data window's middle; the instruction's bytes
-/// before the memory's.
+/// tests/vectors/README.md: ±4 KiB around the pc within the code window, the whole data window, and ±4 KiB around R13
+/// within the stack window; the instruction's bytes before the memory's.
 #[test]
 fn the_windows_have_their_reach_and_the_instruction_at_the_pc() {
     let adr = class("ADR");
@@ -400,18 +400,24 @@ fn the_windows_have_their_reach_and_the_instruction_at_the_pc() {
     state.regs[15] = layout::CODE + 0x5002;
     state.regs[13] = layout::STACK + 0x804;
     let windows = windows(state);
-    let data = layout::DATA + layout::DATA_SIZE / 2;
-    for (at, reach) in [
-        (state.regs[15], 0x1000),
-        (state.regs[13], 0x1000),
-        (data, 0x2400),
+    let pc = state.regs[15];
+    for (low, high) in [
+        (pc - 0x1000, pc + 0x1000),
+        (layout::STACK, layout::STACK_TOP),
+        (layout::DATA, layout::DATA + layout::DATA_SIZE),
     ] {
-        for addr in [at - reach, at, at + reach - 4] {
+        for addr in [low, high - 4] {
             assert!(
                 windows.iter().any(|w| w.0 <= addr && addr + 4 <= w.1),
                 "{addr:#x}"
             );
         }
+    }
+    for outside in [layout::DATA - 4, layout::STACK_TOP] {
+        assert!(
+            windows.iter().all(|w| outside + 4 <= w.0 || w.1 <= outside),
+            "{outside:#x}"
+        );
     }
     prepared.case.insn = Insn::Wide(0x1234, 0x5678);
     prepared.memory = Memory::Word(0xA1B2_C3D4);
@@ -446,7 +452,7 @@ fn primask_and_faultmask_take_their_four_pairs() {
 #[test]
 fn every_case_tried_is_a_vector_a_rejected_one_or_a_disagreement() {
     let mut unaligned = Toy::new("a");
-    unaligned.read_at = Some(layout::DATA + 0x8002);
+    unaligned.read_at = Some(layout::DATA + 0x2002);
     let mut quirky = Toy::new("b");
     quirky.quirk = true;
     let mut oracles = Oracles::new(unaligned, quirky);
@@ -501,4 +507,40 @@ fn a_byte_a_load_exclusive_and_an_agreed_unaligned_are_vectors() {
         let unaligned = |v: &Vector| !exclusive_address(v).is_multiple_of(4);
         assert!(g.file.tests.iter().any(unaligned), "{name}");
     }
+}
+
+/// The windows of a state whose pc is `pc` and R13 `sp`, and whether a word at `addr` is inside one.
+fn word_inside(pc: u32, sp: u32, addr: u32) -> bool {
+    let class = class("ADR");
+    let plan = Plan::new(class, 1, class.rule(1).unwrap());
+    let mut state = plan.case(&plan.design().rows[0], 0).unwrap().case.state;
+    (state.regs[15], state.regs[13]) = (pc, sp);
+    windows(&state)
+        .iter()
+        .any(|w| w.0 <= addr && addr + 4 <= w.1)
+}
+
+/// The reach around the pc ends at the code window's ends: a word below it or after it is outside every window.
+#[test]
+fn the_reach_around_the_pc_stops_at_the_code_windows_ends() {
+    let (first, last) = (layout::CODE + 0x10, layout::CODE + layout::CODE_SIZE - 0x10);
+    let sp = layout::STACK + 0x800;
+    assert!(word_inside(first, sp, layout::CODE));
+    assert!(!word_inside(first, sp, layout::CODE - 4));
+    assert!(word_inside(last, sp, layout::CODE + layout::CODE_SIZE - 4));
+    assert!(!word_inside(last, sp, layout::CODE + layout::CODE_SIZE));
+}
+
+/// The reach around R13 ends at the stack window's ends: a word after it is outside every window, and so is one that
+/// crosses from the data window into the stack window.
+#[test]
+fn the_reach_around_r13_stops_at_the_stack_windows_ends() {
+    let pc = layout::CODE + 0x8000;
+    let top = layout::STACK_TOP - 0x10;
+    assert!(word_inside(pc, top, layout::STACK_TOP - 4));
+    assert!(!word_inside(pc, top, layout::STACK_TOP));
+    let bottom = layout::STACK + 0x10;
+    assert!(word_inside(pc, bottom, layout::STACK));
+    assert!(word_inside(pc, bottom, layout::STACK - 4));
+    assert!(!word_inside(pc, bottom, layout::STACK - 2));
 }

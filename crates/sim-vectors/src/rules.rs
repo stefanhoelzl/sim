@@ -413,18 +413,18 @@ impl Ruling {
         match (self.sets, outcome) {
             (Sets::Raises(exception), Outcome::Exception(raised)) => raised == exception,
             (Sets::Q(q), Outcome::Final(end)) => q(f, state) == (end.xpsr >> 27 & 1 == 1),
-            (Sets::Completes, Outcome::Final(end)) => **end == moved_on(f, state),
+            (Sets::Completes, Outcome::Final(end)) => **end == moved_on(state),
             _ => false,
         }
     }
 }
 
-/// The end of an instruction of the word of `f` that from `state` only moves the pc on, and ITSTATE in a block [DDI0553 rB.z
+/// The end of an instruction of 32 bits that from `state` only moves the pc on, and ITSTATE in a block [DDI0553 rB.z
 /// §E2.1.268 p.2034, `ITAdvance()`].
-fn moved_on(f: Fields, state: &State) -> Final {
+fn moved_on(state: &State) -> Final {
     let mut regs = state.regs;
-    // A first halfword of 32 bits is 0b11101 and above in its top five bits, and no halfword is that.
-    regs[15] += if f.word >> 16 == 0 { 2 } else { 4 };
+    // The instructions a ruling completes, PLD and PLDW, are 32 bits.
+    regs[15] += 4;
     let it = state.xpsr >> 25 & 3 | (state.xpsr >> 10 & 0x3F) << 2;
     let next = if it.trailing_zeros() >= 3 {
         0

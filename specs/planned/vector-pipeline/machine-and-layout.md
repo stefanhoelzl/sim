@@ -1,7 +1,7 @@
 # Feature 2: the machine and the layout
 
-Status: agreed by the human (2026-12-06) after its design read: a spike first, of QEMU's Non-secure path and of a
-Non-secure Unicorn. Milestone: [vector-pipeline](README.md).
+Status: done (gate passed on 9dddb0eaf): QEMU on the AN521 runs Non-secure, Unicorn stays Secure ([the
+spike](spikes/non-secure.md)). Milestone: [vector-pipeline](README.md).
 
 ## Goal
 The ISA vectors run unchanged on QEMU, Unicorn, and later an STM32U585 with TZEN = 0. QEMU moves to `mps2-an521`,

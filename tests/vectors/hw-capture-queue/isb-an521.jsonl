@@ -1,0 +1,2 @@
+{"class":"ISB","encoding":"T1","file":"disagreements/isb-T1-6.json","id":"isb-T1-6","insn":"f3bf 8f61","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"ISB","encoding":"T1","file":"disagreements/isb-T1-7.json","id":"isb-T1-7","insn":"f3bf 8f65","reason":"oracles disagree: qemu vs unicorn"}

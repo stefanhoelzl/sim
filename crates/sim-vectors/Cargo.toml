@@ -1,6 +1,6 @@
 [package]
 name = "sim-vectors"
-description = "The ISA vector generator (specs/planned/vectors-and-speed/vector-generator.md): cases from sim-isa-armv8m's decode tables, run on two instruction oracles, stored where they agree; the vector format, the QEMU oracle over its gdbstub, and the commands gen, check, and list. Dev-only: no product crate depends on it."
+description = "The ISA vector generator (specs/planned/vectors-and-speed/vector-generator.md): cases from sim-isa-armv8m's decode tables, run on two instruction oracles, stored where they agree; the vector format, the QEMU oracle (mps2-an521, Non-secure) over its gdbstub, and the commands gen, check, and list. Dev-only: no product crate depends on it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

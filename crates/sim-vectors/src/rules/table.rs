@@ -59,14 +59,6 @@ const DUAL_UNDEFINED: Ruling = Ruling {
     when: |f, s| not_dual(f) && f.get('i') >> 4 & 3 == 3 && condition_passed(s.xpsr),
 };
 
-/// YIELD, executed or skipped, only moves the pc on. QEMU 11's single step of it runs the next instruction too; Unicorn's
-/// doesn't.
-const NO_OPERATION: Ruling = Ruling {
-    sets: Sets::Completes,
-    reason: "DDI0553 rB.z §C2.4.493 p.1440: \"This is a NOP-compatible hint\"",
-    when: every_case,
-};
-
 /// PLD and PLDW, executed or skipped, only move the pc on: their operation is `if is_pldw then
 /// Hint_PreloadDataForWrite(address); else Hint_PreloadData(address);`, which writes no register, flag, or pc, and "The
 /// effect of a PLD or PLDW is IMPLEMENTATION DEFINED" is the memory system's. QEMU 11 jumps to 0 on PLDW; Unicorn doesn't.
@@ -883,8 +875,8 @@ pub(crate) static RULES: [Rule; 309] = [
     // SVC [§C2.4.242]
     r("SVC", "T1", "11011111 iiiiiiii"),
     // The hints [§C2.4.493, §C2.4.179, §C2.4.490, §C2.4.491]
-    r("YIELD", "T1", "1011111100010000").rulings(&[NO_OPERATION]),
-    r("YIELD", "T2", "111100111010 1111 10 0 0 0 000 00000001").rulings(&[NO_OPERATION]),
+    r("YIELD", "T1", "1011111100010000"),
+    r("YIELD", "T2", "111100111010 1111 10 0 0 0 000 00000001"),
     r("SEV", "T1", "1011111101000000"),
     r("SEV", "T2", "111100111010 1111 10 0 0 0 000 00000100"),
     r("WFE", "T1", "1011111100100000"),

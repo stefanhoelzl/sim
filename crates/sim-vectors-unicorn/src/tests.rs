@@ -15,7 +15,7 @@ fn unicorn_reproduces_the_conformance_cases() {
 fn a_store_outside_the_ram_is_a_bus_fault_and_leaves_nothing_to_zero() {
     let mut unicorn = Unicorn::new().unwrap();
     let mut state = initial();
-    state.regs[2] = 0x2000_0000;
+    state.regs[2] = 0x3000_0000;
     state.mem.clear();
     // STR r1, [r2]
     assert_eq!(
@@ -23,12 +23,12 @@ fn a_store_outside_the_ram_is_a_bus_fault_and_leaves_nothing_to_zero() {
         Ok(Outcome::Exception(Exception::BusFault))
     );
     assert!(in_ram(&Access {
-        addr: layout::RAM,
+        addr: layout::DATA,
         size: 4,
         write: true
     }));
     assert!(!in_ram(&Access {
-        addr: layout::RAM + layout::RAM_SIZE - 2,
+        addr: layout::STACK_TOP - 2,
         size: 4,
         write: true
     }));
@@ -269,4 +269,121 @@ fn a_prelude_that_doesnt_end_where_its_code_does_is_an_error() {
     let mut unicorn = Unicorn::with_engine(Counted(std::cell::RefCell::new(fake)));
     let err = unicorn.step(&initial(), Insn::Narrow(0xbf00)).unwrap_err();
     assert!(err.to_string().contains("prelude"), "{err}");
+}
+
+/// A store in each window and in the oracles' Non-secure area completes; one just outside them, or in the Secure
+/// area, which Unicorn doesn't map, is a bus fault.
+#[test]
+fn unicorn_maps_the_windows_and_the_non_secure_area_alone() {
+    let mut unicorn = Unicorn::new().unwrap();
+    let store = |unicorn: &mut Unicorn, at: u32| {
+        let mut state = initial();
+        state.regs[2] = at;
+        state.mem.clear();
+        // STR r1, [r2]
+        unicorn.step(&state, Insn::Narrow(0x6011)).unwrap()
+    };
+    for (start, size) in MAPPED {
+        for at in [start, start + size - 4] {
+            let outcome = store(&mut unicorn, at);
+            assert!(matches!(outcome, Outcome::Final(_)), "{at:#x}: {outcome:?}");
+        }
+    }
+    for at in [
+        layout::CODE - 4,
+        layout::CODE + layout::CODE_SIZE,
+        layout::DATA - 4,
+        layout::STACK_TOP,
+        layout::NON_SECURE - 4,
+        layout::NON_SECURE + layout::NON_SECURE_SIZE,
+        layout::PRELUDE_SECURE,
+    ] {
+        assert_eq!(
+            store(&mut unicorn, at),
+            Outcome::Exception(Exception::BusFault),
+            "{at:#x}"
+        );
+    }
+    assert_eq!(
+        MAPPED,
+        [
+            (layout::CODE, layout::CODE_SIZE),
+            (layout::DATA, layout::DATA_SIZE),
+            (layout::STACK, layout::STACK_SIZE),
+            (layout::NON_SECURE, layout::NON_SECURE_SIZE),
+        ]
+    );
+}
+
+/// The engine of the fake, which records the addresses written in the list it shares.
+struct Recorded(Counted, std::rc::Rc<std::cell::RefCell<Vec<u32>>>);
+
+impl Engine for Recorded {
+    fn restore(&mut self) -> Result<(), OracleError> {
+        self.0.restore()
+    }
+
+    fn write_mem(&mut self, addr: u32, data: &[u8]) -> Result<(), OracleError> {
+        self.1.borrow_mut().push(addr);
+        self.0.write_mem(addr, data)
+    }
+
+    fn read_mem(&self, addr: u32, len: usize) -> Result<Vec<u8>, OracleError> {
+        self.0.read_mem(addr, len)
+    }
+
+    fn write_reg(&mut self, reg: Reg, value: u32) -> Result<(), OracleError> {
+        self.0.write_reg(reg, value)
+    }
+
+    fn read_reg(&self, reg: Reg) -> Result<u32, OracleError> {
+        self.0.read_reg(reg)
+    }
+
+    fn run(&mut self, pc: u32, until: u32) -> Result<Ran, OracleError> {
+        self.0.run(pc, until)
+    }
+
+    fn accesses(&self) -> &[Access] {
+        self.0.accesses()
+    }
+}
+
+/// Unicorn runs only the prelude's Non-secure part, at its Non-secure address, so it stays Secure; it never writes
+/// the Secure part.
+#[test]
+fn unicorn_runs_only_the_preludes_non_secure_part() {
+    let written = std::rc::Rc::default();
+    let fake = Counted(std::cell::RefCell::new(Fake::default()));
+    let mut unicorn = Unicorn::with_engine(Recorded(fake, std::rc::Rc::clone(&written)));
+    assert!(matches!(
+        unicorn.step(&initial(), Insn::Narrow(0xbf00)),
+        Ok(Outcome::Final(_))
+    ));
+    let written = written.borrow();
+    assert!(written.contains(&layout::PRELUDE));
+    assert!(!written.contains(&layout::PRELUDE_SECURE));
+}
+
+/// A load from the word after the stack window, which Unicorn doesn't map, is traced, so the generator drops its case
+/// as outside the windows; the step is a bus fault.
+#[test]
+fn unicorn_traces_a_load_from_unmapped_memory() {
+    let mut unicorn = Unicorn::new().unwrap();
+    let mut state = initial();
+    state.regs[2] = layout::STACK_TOP;
+    state.mem.clear();
+    // LDR r0, [r2]
+    assert_eq!(
+        unicorn.step(&state, Insn::Narrow(0x6810)),
+        Ok(Outcome::Exception(Exception::BusFault))
+    );
+    assert_eq!(
+        unicorn.accesses(),
+        [Access {
+            addr: layout::STACK_TOP,
+            size: 4,
+            write: false
+        }]
+    );
 }

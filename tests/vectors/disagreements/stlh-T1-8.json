@@ -1,0 +1,79 @@
+{
+  "id": "stlh-T1-8",
+  "class": "STLH",
+  "encoding": "T1",
+  "insn": "e8c0 1f9f",
+  "initial": {
+    "regs": [
+      671095387,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      671103040,
+      0,
+      536879106
+    ],
+    "xpsr": 16777216,
+    "msp": 671103040,
+    "psp": 671103364,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 671095384,
+        "data": "b60656a6f64696e6"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "unaligned"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          671095387,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          671103040,
+          0,
+          536879110
+        ],
+        "xpsr": 16777216,
+        "msp": 671103040,
+        "psp": 671103364,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0,
+        "writes": [
+          {
+            "addr": 671095387,
+            "data": "0000"
+          }
+        ]
+      }
+    }
+  }
+}

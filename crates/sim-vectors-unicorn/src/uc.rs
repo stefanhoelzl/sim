@@ -1,10 +1,10 @@
-//! The engine: Unicorn's RAM of the oracles' layout, its hooks, and the context every step restores.
+//! The engine: Unicorn's memory of the oracles' layout, its hooks, and the context every step restores.
 
 use sim_vectors::oracle::{Access, OracleError, layout};
 use unicorn_engine::unicorn_const::{Arch, HookType, MemType, Mode, Permission, uc_error};
 use unicorn_engine::{ArmCpuModel, Context, RegisterARM, Unicorn};
 
-use crate::{Engine, Ran, Reg, Stop};
+use crate::{Engine, MAPPED, Ran, Reg, Stop};
 
 /// What the hooks record during a run.
 #[derive(Debug, Default)]
@@ -66,25 +66,28 @@ fn caught(uc: &mut Unicorn<'_, Trace>, intno: u32) {
     uc.get_data_mut().intr = Some(intno);
 }
 
-/// The memory hook: records the access.
+/// The memory hook: records the access, an unmapped read too, which it leaves unhandled (the run stops with its error).
 fn traced(uc: &mut Unicorn<'_, Trace>, kind: MemType, addr: u64, size: usize, _: i64) -> bool {
     uc.get_data_mut().accesses.push(Access {
         addr: u32::try_from(addr).unwrap_or(u32::MAX),
         size: u32::try_from(size).unwrap_or(u32::MAX),
         write: kind == MemType::WRITE,
     });
-    true
+    kind != MemType::READ_UNMAPPED
 }
 
-/// Sets `uc` up: the Cortex-M33, the RAM, the hooks; its context then.
+/// Sets `uc` up: the Cortex-M33, the memory of [`MAPPED`], the hooks; its context then.
 fn setup(uc: &mut Unicorn<'static, Trace>) -> Result<Context, uc_error> {
-    let ram = usize::try_from(layout::RAM_SIZE).unwrap_or_default();
     uc.ctl_set_cpu_model(ArmCpuModel::UC_CPU_ARM_CORTEX_M33 as i32)
-        .and_then(|()| uc.mem_map(u64::from(layout::RAM), ram, Permission::ALL))
+        .and_then(|()| {
+            MAPPED.iter().try_for_each(|&(start, size)| {
+                uc.mem_map(u64::from(start), size as usize, Permission::ALL)
+            })
+        })
         .and_then(|()| uc.add_intr_hook(caught))
         .and_then(|_| {
             uc.add_mem_hook(
-                HookType::MEM_READ | HookType::MEM_WRITE,
+                HookType::MEM_READ | HookType::MEM_WRITE | HookType::MEM_READ_UNMAPPED,
                 0,
                 u64::MAX,
                 traced,

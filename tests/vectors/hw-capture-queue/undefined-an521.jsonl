@@ -1,0 +1,6 @@
+{"class":"undefined","encoding":"T32","file":"disagreements/undefined-T32-9.json","id":"undefined-T32-9","insn":"f602 ce8a","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"undefined","encoding":"T32","file":"disagreements/undefined-T32-10.json","id":"undefined-T32-10","insn":"f71a e5b0","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"undefined","encoding":"T32","file":"disagreements/undefined-T32-11.json","id":"undefined-T32-11","insn":"f1bd ca06","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"undefined","encoding":"T32","file":"disagreements/undefined-T32-12.json","id":"undefined-T32-12","insn":"f0a5 e13c","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"undefined","encoding":"T32","file":"disagreements/undefined-T32-13.json","id":"undefined-T32-13","insn":"f151 ea62","reason":"oracles disagree: qemu vs unicorn"}
+{"class":"undefined","encoding":"T32","file":"disagreements/undefined-T32-14.json","id":"undefined-T32-14","insn":"f049 c158","reason":"oracles disagree: qemu vs unicorn"}

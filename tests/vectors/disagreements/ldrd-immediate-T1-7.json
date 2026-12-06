@@ -1,0 +1,73 @@
+{
+  "id": "ldrd-immediate-T1-7",
+  "class": "LDRD (immediate)",
+  "encoding": "T1",
+  "insn": "e870 1200",
+  "initial": {
+    "regs": [
+      671095385,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      671103040,
+      0,
+      536879106
+    ],
+    "xpsr": 16777216,
+    "msp": 671103040,
+    "psp": 671103364,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0,
+    "mem": [
+      {
+        "addr": 671095384,
+        "data": "557aa2c76c14b9de062bd0f5"
+      }
+    ]
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "unaligned"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          671095385,
+          1825022586,
+          115259668,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          671103040,
+          0,
+          536879110
+        ],
+        "xpsr": 16777216,
+        "msp": 671103040,
+        "psp": 671103364,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

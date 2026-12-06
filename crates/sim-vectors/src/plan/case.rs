@@ -18,10 +18,10 @@ use crate::oracle::layout;
 use crate::rules::{Fields, Monitor, Rule};
 
 /// The address of an access that crosses no page: a multiple of 8, two bits of its low byte set.
-pub(super) const MIDDLE: u32 = layout::DATA + 0x7A58;
+pub(super) const MIDDLE: u32 = layout::DATA + 0x1A58;
 
 /// The last word of a page of 4 KiB.
-pub(super) const PAGE_END: u32 = layout::DATA + 0x7FFC;
+pub(super) const PAGE_END: u32 = layout::DATA + 0x1FFC;
 
 /// MSP and PSP, different in many bits, a multiple of 8 and one of 4: the stack window's middle, which a load or store at
 /// an offset of SP stays around.

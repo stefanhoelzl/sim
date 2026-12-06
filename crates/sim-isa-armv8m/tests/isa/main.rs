@@ -6,15 +6,18 @@
 //! directory is run or skipped and that every encoding of a file has its test. Unit tests, counted for coverage.
 //!
 //! A test's vectors share one memory: after a run, the bytes the vector's blocks, instruction, and outcome named are
-//! zero again before the next vector's are written, which costs a vector its bytes rather than the 4 MiB of the RAM;
-//! and one translator, flushed before each vector, so that no block of the last vector runs in its place.
+//! zero again before the next vector's are written, which costs a vector its bytes rather than the whole memory; and one
+//! translator, flushed before each vector, so that no block of the last vector runs in its place.
 //!
-//! The memory is the oracles' (crates/sim-vectors/src/oracle.rs `layout`): RAM `0x1000_0000..0x1040_0000`, all zero
-//! but the vector's blocks, read-write except the code window `0x1010_0000 + 128K`, read-only, since code runs only
-//! from read-only regions. Thread mode; a vector of format A (`.txt`) sets CONTROL, PRIMASK, FAULTMASK, BASEPRI, and
-//! both stack pointers and compares them after the instruction, a JSON file of format 2 runs privileged on the main
-//! stack with them 0. The oracles run in Secure state; with no Security Extension the PE is Non-secure, which the
-//! generator's rules keep apart (an `_NS` register is UNPREDICTABLE to MRS and MSR).
+//! The memory of format A is the oracles' windows (crates/sim-vectors/src/oracle.rs `layout`), all zero but the
+//! vector's blocks: the code window `0x2000_0000 + 128K`, read-only, since code runs only from read-only regions, the
+//! data window `0x2800_0000 + 12K` and the stack window `0x2800_3000 + 4K`, read-write, the rest unmapped. A JSON file of
+//! format 2 keeps the AN505 map its generator had: RAM `0x1000_0000..0x1040_0000`, read-write but the code window
+//! `0x1010_0000 + 128K`, read-only. Thread mode; a vector of format A (`.txt`) sets CONTROL, PRIMASK, FAULTMASK,
+//! BASEPRI, and both stack pointers and compares them after the instruction, a JSON file of format 2 runs privileged on
+//! the main stack with them 0. QEMU runs the cases of format A in Non-secure state and Unicorn in Secure state; with no
+//! Security Extension the PE is Non-secure, which the generator's rules keep apart (an `_NS` register is UNPREDICTABLE
+//! to MRS and MSR).
 
 #![expect(
     clippy::unwrap_used,
@@ -38,10 +41,18 @@ use sim_engine::Translator;
 use sim_isa_armv8m::descriptions::TABLES;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits};
 
-const RAM: u32 = 0x1000_0000;
-const RAM_END: u32 = 0x1040_0000;
-const CODE: u32 = 0x1010_0000;
-const CODE_END: u32 = CODE + 0x2_0000;
+/// The windows of format A: code, data, and stack.
+const CODE: u32 = 0x2000_0000;
+const CODE_SIZE: u32 = 0x2_0000;
+const DATA: u32 = 0x2800_0000;
+const DATA_SIZE: u32 = 0x3000;
+const STACK: u32 = 0x2800_3000;
+const STACK_SIZE: u32 = 0x1000;
+/// The AN505 map of format 2: its RAM and, inside it, its code window.
+const AN505_RAM: u32 = 0x1000_0000;
+const AN505_RAM_END: u32 = 0x1040_0000;
+const AN505_CODE: u32 = 0x1010_0000;
+const AN505_CODE_END: u32 = AN505_CODE + 0x2_0000;
 
 /// The files of `tests/vectors/thumb/` this feature doesn't run, with the reason.
 const SKIPPED: [(&str, &str); 14] = [
@@ -567,46 +578,95 @@ fn instruction(insn: &str) -> Vec<u8> {
         .collect()
 }
 
-/// The memory is the oracles' layout to the byte (crates/sim-vectors/src/oracle.rs `layout`): the RAM's 4 MiB from
-/// `0x1000_0000`, read-write but the code window's 128 KiB from `0x1010_0000`, read-only; nothing mapped on either
-/// side.
+/// The memory of format A is the oracles' windows to the byte (crates/sim-vectors/src/oracle.rs `layout`): the code
+/// window's 128 KiB from `0x2000_0000`, read-only, the data window's 12 KiB from `0x2800_0000` and the stack window's
+/// 4 KiB after it, read-write; nothing mapped around them. Format 2 keeps the AN505 map: the RAM's 4 MiB from
+/// `0x1000_0000`, read-write but the code window's 128 KiB from `0x1010_0000`, read-only; nothing mapped on either side.
 #[test]
 fn the_memory_is_the_oracles_layout() {
-    let mut space = zeros();
-    let mut write = |addr| {
-        space
-            .write(addr, Width::W8, 1, Align::Any)
-            .map_err(|f| f.kind)
+    let check = |mut space: AddressSpace, cases: &[(u32, Result<(), FaultKind>)]| {
+        for &(addr, access) in cases {
+            let wrote = space
+                .write(addr, Width::W8, 1, Align::Any)
+                .map_err(|f| f.kind);
+            assert_eq!(wrote, access, "{addr:#010x}");
+        }
     };
-    for (addr, access) in [
-        (0x0FFF_FFFF, Err(FaultKind::Unmapped)),
-        (0x1000_0000, Ok(())),
-        (0x100F_FFFF, Ok(())),
-        (0x1010_0000, Err(FaultKind::ReadOnly)),
-        (0x1011_FFFF, Err(FaultKind::ReadOnly)),
-        (0x1012_0000, Ok(())),
-        (0x103F_FFFF, Ok(())),
-        (0x1040_0000, Err(FaultKind::Unmapped)),
-    ] {
-        assert_eq!(write(addr), access, "{addr:#010x}");
-    }
+    check(
+        zeros(),
+        &[
+            (0x1FFF_FFFF, Err(FaultKind::Unmapped)),
+            (0x2000_0000, Err(FaultKind::ReadOnly)),
+            (0x2001_FFFF, Err(FaultKind::ReadOnly)),
+            (0x2002_0000, Err(FaultKind::Unmapped)),
+            (0x27FF_FFFF, Err(FaultKind::Unmapped)),
+            (0x2800_0000, Ok(())),
+            (0x2800_2FFF, Ok(())),
+            (0x2800_3000, Ok(())),
+            (0x2800_3FFF, Ok(())),
+            (0x2800_4000, Err(FaultKind::Unmapped)),
+        ],
+    );
+    check(
+        an505_zeros(),
+        &[
+            (0x0FFF_FFFF, Err(FaultKind::Unmapped)),
+            (0x1000_0000, Ok(())),
+            (0x100F_FFFF, Ok(())),
+            (0x1010_0000, Err(FaultKind::ReadOnly)),
+            (0x1011_FFFF, Err(FaultKind::ReadOnly)),
+            (0x1012_0000, Ok(())),
+            (0x103F_FFFF, Ok(())),
+            (0x1040_0000, Err(FaultKind::Unmapped)),
+        ],
+    );
 }
 
-/// The three regions of the oracles' RAM, all zero.
+/// The oracles' windows of format A, all zero.
 fn zeros() -> AddressSpace {
     let mut builder = AddressSpaceBuilder::new();
     builder
-        .region(RAM, Access::ReadWrite, vec![0; (CODE - RAM) as usize])
-        .and_then(|b| b.region(CODE, Access::ReadOnly, vec![0; (CODE_END - CODE) as usize]))
+        .region(CODE, Access::ReadOnly, vec![0; CODE_SIZE as usize])
+        .and_then(|b| b.region(DATA, Access::ReadWrite, vec![0; DATA_SIZE as usize]))
+        .and_then(|b| b.region(STACK, Access::ReadWrite, vec![0; STACK_SIZE as usize]))
+        .unwrap();
+    builder.build()
+}
+
+/// The three regions of the AN505 RAM of format 2, all zero.
+fn an505_zeros() -> AddressSpace {
+    let mut builder = AddressSpaceBuilder::new();
+    builder
+        .region(
+            AN505_RAM,
+            Access::ReadWrite,
+            vec![0; (AN505_CODE - AN505_RAM) as usize],
+        )
         .and_then(|b| {
             b.region(
-                CODE_END,
+                AN505_CODE,
+                Access::ReadOnly,
+                vec![0; (AN505_CODE_END - AN505_CODE) as usize],
+            )
+        })
+        .and_then(|b| {
+            b.region(
+                AN505_CODE_END,
                 Access::ReadWrite,
-                vec![0; (RAM_END - CODE_END) as usize],
+                vec![0; (AN505_RAM_END - AN505_CODE_END) as usize],
             )
         })
         .unwrap();
     builder.build()
+}
+
+/// The memory of `vector`'s format, all zero: format A carries the special registers, format 2 doesn't.
+fn zeros_of(vector: &Vector) -> AddressSpace {
+    if vector.initial.special.is_some() {
+        zeros()
+    } else {
+        an505_zeros()
+    }
 }
 
 /// `space` with the bytes `(addr, byte)` written into it.
@@ -646,7 +706,7 @@ const fn itstate(xpsr: u32) -> u32 {
 
 /// The core of `vector`, its memory all zero but the vector's bytes.
 fn core(vector: &Vector) -> Core<Armv8m> {
-    core_on(vector, zeros())
+    core_on(vector, zeros_of(vector))
 }
 
 /// The core of `vector` on `space`, all zero, with the vector's bytes written into it.
@@ -1019,18 +1079,20 @@ fn run(file: &str, encoding: Option<&str>) {
     );
 }
 
-/// The first difference of each of `vectors` from its outcome, run in order on one memory: each vector's bytes are
-/// written into it, and after its run the bytes it named are zero again; and one translator, flushed between them.
+/// The first difference of each of `vectors` from its outcome, run in order on one memory of their format: each
+/// vector's bytes are written into it, and after its run the bytes it named are zero again; and one translator,
+/// flushed between them.
 fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>) -> Vec<String> {
-    let mut space = zeros();
+    let mut space = None;
     let mut failures = Vec::new();
     let mut translator = translator_of_a_test();
     for v in vectors {
-        let run = ran_on(&mut translator, core_on(v, space));
+        let memory = space.take().unwrap_or_else(|| zeros_of(v));
+        let run = ran_on(&mut translator, core_on(v, memory));
         if let Err(e) = verdict(v, &v.outcome, &run) {
             failures.push(format!("{}: {e}", v.name));
         }
-        space = cleared(run.memory, v);
+        space = Some(cleared(run.memory, v));
     }
     failures
 }

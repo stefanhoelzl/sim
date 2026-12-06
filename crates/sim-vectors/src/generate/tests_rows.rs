@@ -134,7 +134,7 @@ fn a_row_dropped_without_an_alternative_is_left() {
 #[test]
 fn a_row_dropped_for_an_unaligned_pc_tries_its_alternative() {
     let mut a = Toy::new("a");
-    a.read_at = Some(layout::DATA + 0x8002);
+    a.read_at = Some(layout::DATA + 0x2002);
     let class = class("ldr-literal");
     let g = generate(class, &config(), &mut Oracles::new(a, Toy::new("b"))).unwrap();
     // Each such row's two cases dropped, every other row's one a vector.

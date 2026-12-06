@@ -183,7 +183,7 @@ fn state(rng: &mut Rng, rule: &Rule, insn: Insn) -> State {
     let roles = &rule.roles;
     let plain = |c: Option<char>| c.map(|c| f.get(c) as usize).filter(|&n| n < 13 || n == 14);
     if let Some(n) = plain(roles.base) {
-        regs[n] = layout::DATA + 0x6000 + (rng.below(0x1000) & !3);
+        regs[n] = layout::DATA + 0x1000 + (rng.below(0x1000) & !3);
     }
     if let Some(n) = plain(roles.index) {
         regs[n] = 4;

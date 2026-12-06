@@ -93,3 +93,47 @@ fn the_oracles_are_the_tracing_one_and_the_others() {
     };
     assert_eq!(oracles.tracing.accesses(), [read]);
 }
+
+/// MOVW R8 (MOV T3), MOVT R8, and BXNS R8 to the Non-secure part, its bit 0 clear: checked with the pinned
+/// `arm-none-eabi-as` [DDI0553 rB.z §C2.4.119, §C2.4.122, §C2.4.29].
+#[test]
+fn the_secure_part_enters_non_secure_state_at_the_non_secure_part() {
+    assert_eq!(layout::PRELUDE, 0x1800);
+    assert_eq!(
+        halfwords(&prelude_secure()),
+        [
+            0xF641, 0x0800, // MOVW r8, #0x1800
+            0xF2C0, 0x0800, // MOVT r8, #0
+            0x4744, // BXNS r8
+        ]
+    );
+}
+
+/// The windows and the oracles' areas: the windows in RAM of both the AN521 and the STM32U585, the stack after the
+/// data; the Secure area's first 4 KiB of SSRAM0's Secure alias, the Non-secure area the next 4 KiB of its
+/// Non-secure alias.
+#[test]
+fn the_layout_keeps_the_windows_and_the_oracles_areas_apart() {
+    assert_eq!((layout::CODE, layout::CODE_SIZE), (0x2000_0000, 128 << 10));
+    assert_eq!((layout::DATA, layout::DATA_SIZE), (0x2800_0000, 12 << 10));
+    assert_eq!(
+        (layout::STACK, layout::STACK_TOP),
+        (layout::DATA + layout::DATA_SIZE, 0x2800_4000)
+    );
+    for secure in [
+        layout::VECTOR_TABLE,
+        layout::HANDLERS,
+        layout::PRELUDE_SECURE,
+    ] {
+        assert!((0x1000_0000..0x1000_1000).contains(&secure), "{secure:#x}");
+    }
+    let non_secure = layout::NON_SECURE..layout::NON_SECURE + layout::NON_SECURE_SIZE;
+    for at in [
+        layout::VECTOR_TABLE_NS,
+        layout::HANDLERS_NS,
+        layout::PRELUDE,
+    ] {
+        assert!(non_secure.contains(&at), "{at:#x}");
+    }
+    assert_eq!(non_secure, 0x1000..0x2000);
+}

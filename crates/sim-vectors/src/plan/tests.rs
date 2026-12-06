@@ -1040,7 +1040,7 @@ fn a_base_has_its_columns_offset_and_crossing_and_an_index_its_value() {
         let address = base.wrapping_add(index << f.get('i'));
         let offset = u32::try_from(level(Column::Offset)).unwrap();
         if level(Column::Crossing) == 1 {
-            assert_eq!(address, layout::DATA + 0x7FFC + offset);
+            assert_eq!(address, layout::DATA + 0x1FFC + offset);
         } else {
             assert_eq!(base % 4, offset);
         }
@@ -1082,7 +1082,7 @@ fn an_access_at_a_pages_end_begins_there_with_its_immediate() {
         .find(|r| level_of(&p, r, Column::Crossing) == Some(1));
     let case = p.case(&row.unwrap(), 0).unwrap().case;
     let n = p.rule().fields_of(case.insn.word()).get('n') as usize;
-    assert!(n == 13 || case.state.regs[n] == layout::DATA + 0x8004);
+    assert!(n == 13 || case.state.regs[n] == layout::DATA + 0x2004);
 }
 
 /// A load's memory is its column's edge or function, a load's of the pc a branch target of the code window, a store's bytes
@@ -1470,11 +1470,11 @@ fn the_cases_of_the_committed_files_never_change() {
     let st = &s.state;
     assert_eq!(
         (st.regs[0], st.regs[1], st.regs[14], st.regs[15]),
-        (0, 0x7843_0ED9, 0x10DB_713C, 0x1010_A5AC)
+        (0, 0x7843_0ED9, 0x10DB_713C, 0x2000_A5AC)
     );
     assert_eq!(
         (st.xpsr, st.msp, st.psp, st.basepri, st.control),
-        (0x0100_0000, 0x1030_0840, 0x1030_0984, 0, 0)
+        (0x0100_0000, 0x2800_3840, 0x2800_3984, 0, 0)
     );
     let p = plan("ADD (immediate)", "T1");
     let row = p

@@ -196,6 +196,14 @@ fn regs_reply(sp: u32, pc: u32, xpsr: u32) -> String {
     )
 }
 
+/// Where a step of the prelude's Secure part at `pc` goes: MOVW and MOVT on by 4, the BXNS to the Non-secure part.
+fn secure_step(pc: u32) -> u32 {
+    match pc - layout::PRELUDE_SECURE {
+        8 => layout::PRELUDE,
+        _ => pc + 4,
+    }
+}
+
 /// A scripted QEMU: it keeps the pc and the xPSR; a step of the prelude goes on by 4 (or as the script says), one of
 /// the instruction under test by 2 to the script's xPSR; CFSR reads UNDEFINSTR, other memory 0x11, the special
 /// register n reads n, CONTROL the script's. After `system_reset` the reset state shows at the `reset_lag + 1`-th
@@ -219,9 +227,12 @@ fn target(script: Script) -> impl FnMut(&str) -> String {
                 "OK".to_owned()
             }
             b's' => {
+                let secure = (layout::PRELUDE_SECURE..layout::PRELUDE_SECURE + 10).contains(&pc);
                 let prelude = (layout::PRELUDE..layout::PRELUDE + 38).contains(&pc);
-                if prelude && skips > 0 {
+                if (secure || prelude) && skips > 0 {
                     skips -= 1;
+                } else if secure {
+                    pc = secure_step(pc);
                 } else if prelude {
                     let length = 2 + 2 * u32::from(pc != layout::PRELUDE);
                     pc = script.prelude_to.unwrap_or(pc + length);
@@ -394,8 +405,8 @@ fn the_prelude_runs_with_its_registers_and_ends_where_its_code_ends() {
     assert!(log.contains(&format!("P3={}", to_hex(&1u32.to_le_bytes()))));
     // R7, the limits' value: no MSPLIM or PSPLIM of an earlier case holds.
     assert!(log.contains(&format!("P7={}", to_hex(&0u32.to_le_bytes()))));
-    // The prelude's ten instructions and the case's.
-    assert_eq!(log.iter().filter(|p| *p == "s").count(), 11, "{log:?}");
+    // The Secure part's three instructions after the reset, the Non-secure part's ten, and the case's.
+    assert_eq!(log.iter().filter(|p| *p == "s").count(), 14, "{log:?}");
 }
 
 #[test]
@@ -410,7 +421,7 @@ fn a_prelude_step_answered_before_it_ran_is_stepped_again() {
         ..SCRIPT
     };
     let err = two_steps(never).unwrap_err().to_string();
-    assert!(err.contains("prelude stopped at 0x10008000"), "{err}");
+    assert!(err.contains("prelude stopped at 0x10000800"), "{err}");
 }
 
 #[test]
@@ -515,4 +526,178 @@ fn a_step_that_kept_the_privilege_needs_no_reset() {
     // The new connection's.
     let resets = log.iter().filter(|p| p.starts_with("qRcmd")).count();
     assert_eq!(resets, 1);
+}
+
+/// The packets the stub of `session` received, by `step`'s calls: the session's start, then each step's.
+fn steps_logged(script: Script, states: &[State]) -> Vec<Vec<String>> {
+    let stub = Stub::new(target(script));
+    let log = Rc::clone(&stub.state);
+    let mut s = Session::new(stub).unwrap();
+    let mut parts = vec![log.borrow().log.clone()];
+    for state in states {
+        s.step(state, Insn::Narrow(0xbf00)).unwrap();
+        let all = log.borrow().log.clone();
+        let before: usize = parts.iter().map(Vec::len).sum();
+        parts.push(all[before..].to_vec());
+    }
+    parts
+}
+
+/// The `M` packet that writes the word `value` at `addr`.
+fn word_written(addr: u32, value: u32) -> String {
+    format!("M{addr:x},4:{}", to_hex(&value.to_le_bytes()))
+}
+
+/// The setup: `SAU_CTRL.ALLNS`, `VTOR_NS` at the Non-secure vector table, the LUTs of the SRAM's banks all
+/// Non-secure, SSRAM1's blocks of the data and stack windows with a bus error past them, and SSRAM0's blocks of the
+/// oracles' Non-secure area.
+#[test]
+fn the_setup_makes_the_windows_and_the_oracles_non_secure_area_non_secure() {
+    assert_eq!(SETUP[0], (0xE000_EDD0, 0b10));
+    assert_eq!(SETUP[1], (0xE002_ED08, layout::VECTOR_TABLE_NS));
+    for bank in 0..4 {
+        assert!(SETUP.contains(&(0x5008_301C + 0x1000 * bank, u32::MAX)));
+    }
+    // 1 KiB blocks from SSRAM1's start: the data and stack windows' sixteen, then CTRL.SEC_RESP.
+    let lut = |start: u32, end: u32| (start / 0x400..end / 0x400).fold(0, |lut, b| lut | 1 << b);
+    let ssram1 = layout::DATA;
+    let windows = lut(layout::DATA - ssram1, layout::STACK_TOP - ssram1);
+    assert_eq!(layout::SSRAM1_LUT, windows);
+    assert!(SETUP.contains(&(0x5800_801C, layout::SSRAM1_LUT)));
+    assert!(SETUP.contains(&(0x5800_8000, 1 << 4)));
+    // The Non-secure area's four.
+    let area = lut(
+        layout::NON_SECURE,
+        layout::NON_SECURE + layout::NON_SECURE_SIZE,
+    );
+    assert_eq!(layout::SSRAM0_LUT, area);
+    assert!(SETUP.contains(&(0x5800_701C, layout::SSRAM0_LUT)));
+}
+
+/// Every reset, the session's own and the one after a fault, writes the setup before the next step.
+#[test]
+fn each_reset_writes_the_setup_before_the_next_step() {
+    let faults = Script {
+        after: XPSR_T | 3,
+        ..SCRIPT
+    };
+    let log: Vec<String> = steps_logged(faults, &[initial()]).concat();
+    let resets: Vec<usize> = (0..log.len())
+        .filter(|&i| log[i].starts_with("qRcmd"))
+        .collect();
+    assert_eq!(resets.len(), 2, "{log:?}");
+    for at in resets {
+        let after = &log[at..];
+        let next_step = after.iter().position(|p| p == "s").unwrap_or(after.len());
+        for (addr, value) in SETUP {
+            let written = word_written(addr, value);
+            assert!(after[..next_step].contains(&written), "{written}");
+        }
+    }
+}
+
+/// The session writes both vector tables, both handlers, and the Secure part once, at its start.
+#[test]
+fn the_session_writes_both_vector_tables_and_the_secure_part() {
+    let start = &steps_logged(SCRIPT, &[])[0];
+    let secure = format!(
+        "M{:x},a:{}",
+        layout::PRELUDE_SECURE,
+        to_hex(&prelude_secure())
+    );
+    assert!(start.contains(&secure), "{start:?}");
+    for (table, handlers) in [
+        (layout::VECTOR_TABLE, layout::HANDLERS),
+        (layout::VECTOR_TABLE_NS, layout::HANDLERS_NS),
+    ] {
+        let reset = (handlers + 4) | 1;
+        let entry = to_hex(&[layout::STACK_TOP, reset].map(u32::to_le_bytes).concat());
+        let prefix = format!("M{table:x},100:{entry}");
+        assert!(start.iter().any(|p| p.starts_with(&prefix)), "{prefix}");
+        let loops = format!("M{handlers:x},100:{}", "fee7".repeat(128));
+        assert!(start.contains(&loops), "{handlers:#x}");
+    }
+}
+
+/// After a reset the prelude runs its Secure part, then its Non-secure part; after a case that completed privileged,
+/// the core is still Non-secure, and only the Non-secure part runs; after one that dropped the privilege, both again.
+#[test]
+fn the_secure_part_runs_after_a_reset_and_the_non_secure_part_before_every_case() {
+    let mut unprivileged = initial();
+    unprivileged.control = 1;
+    let script = Script {
+        control: 1,
+        ..SCRIPT
+    };
+    let privileged = steps_logged(SCRIPT, &[initial(), initial()]);
+    let dropped = steps_logged(script, &[unprivileged.clone(), unprivileged]);
+    let steps = |log: &[String]| log.iter().filter(|p| *p == "s").count();
+    let secure_pc = format!("Pf={}", to_hex(&layout::PRELUDE_SECURE.to_le_bytes()));
+    let enters = |log: &[String]| log.contains(&secure_pc);
+    // The Secure part's three, the Non-secure part's ten, and the case's.
+    assert_eq!((steps(&privileged[1]), enters(&privileged[1])), (14, true));
+    assert_eq!((steps(&privileged[2]), enters(&privileged[2])), (11, false));
+    assert_eq!((steps(&dropped[2]), enters(&dropped[2])), (14, true));
+    let non_secure = format!("Pf={}", to_hex(&layout::PRELUDE.to_le_bytes()));
+    assert!(privileged[2].contains(&non_secure));
+}
+
+/// A case's blocks in each window are written before the step and read back after it.
+#[test]
+fn a_case_in_each_window_writes_and_reads_its_blocks() {
+    let mut state = initial();
+    state.regs[15] = layout::CODE + 0x1_0000;
+    state.mem = [
+        layout::CODE + 0x1_0100,
+        layout::DATA + layout::DATA_SIZE - 4,
+        layout::STACK + 0x20,
+    ]
+    .map(|addr| Block {
+        addr,
+        data: vec![0; 4],
+    })
+    .to_vec();
+    let mut s = Session::new(Stub::new(target(SCRIPT))).unwrap();
+    let Ok(Outcome::Final(done)) = s.step(&state, Insn::Narrow(0xbf00)) else {
+        panic!("a completion")
+    };
+    // The scripted target reads 0x11 everywhere: each block is a write.
+    let written: Vec<u32> = done.writes.iter().map(|b| b.addr).collect();
+    let addrs: Vec<u32> = state.mem.iter().map(|b| b.addr).collect();
+    assert_eq!(written, addrs);
+}
+
+/// The target of `script` with CFSR's Secure view reading `secure` and its Non-secure view `non_secure`.
+fn with_cfsr(script: Script, secure: u32, non_secure: u32) -> impl FnMut(&str) -> String {
+    let mut inner = target(script);
+    move |p: &str| {
+        let word = |v: u32| frame(&to_hex(&v.to_le_bytes()));
+        if p.starts_with("me000ed28,") {
+            word(secure)
+        } else if p.starts_with("me002ed28,") {
+            word(non_secure)
+        } else {
+            inner(p)
+        }
+    }
+}
+
+/// A fault's kind comes from both views of CFSR: BFSR from the Secure view, the Non-secure UFSR from the other.
+#[test]
+fn a_fault_is_classified_from_both_views_of_cfsr() {
+    let faults = Script {
+        after: XPSR_T | 3,
+        ..SCRIPT
+    };
+    for (secure, non_secure, kind) in [
+        (0x8200, 0, Exception::BusFault),
+        (0, 1 << 16, Exception::UndefInstr),
+        (1 << 19, 0, Exception::NoCp),
+    ] {
+        let mut s = Session::new(Stub::new(with_cfsr(faults, secure, non_secure))).unwrap();
+        assert_eq!(
+            s.step(&initial(), Insn::Narrow(0xbf00)),
+            Ok(Outcome::Exception(kind))
+        );
+    }
 }

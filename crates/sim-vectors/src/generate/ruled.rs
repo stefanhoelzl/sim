@@ -255,31 +255,3 @@ fn smlads_q_is_the_rulings() {
     assert!(kept.is_disjoint(&by("a")) && kept.is_superset(&by("b")));
     assert!(agreeing.unexpected[0].contains("SInt(R[a])"));
 }
-
-/// YIELD's ruling: of a toy that only moves the pc on and one that changes R0, the first's outcome is the vector's.
-#[test]
-fn yields_end_is_the_rulings() {
-    let config = Config {
-        records: 1,
-        stop: &GO_ON,
-    };
-    let mut other = Toy::new("b");
-    other.r0 = Some(0xDEAD);
-    let class = Class::find("yield").unwrap();
-    let g = generate(class, &config, &mut Oracles::new(Toy::new("a"), other)).unwrap();
-    // The toy keeps ITSTATE: outside a block the ruling takes its end.
-    let outside = |v: &&Vector| v.initial.xpsr & 0x0600_FC00 == 0;
-    assert!(g.file.tests.iter().filter(outside).count() > 0);
-    assert_eq!(
-        g.file.tests.iter().filter(outside).count(),
-        g.file.tests.len()
-    );
-    for v in &g.file.tests {
-        assert!(
-            v.ruled.as_ref().unwrap().others.contains_key("b"),
-            "{}",
-            v.name
-        );
-        assert!(matches!(&v.outcome, Outcome::Final(end) if end.regs[0] == v.initial.regs[0]));
-    }
-}

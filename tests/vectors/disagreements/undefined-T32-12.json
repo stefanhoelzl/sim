@@ -1,0 +1,67 @@
+{
+  "id": "undefined-T32-12",
+  "class": "undefined",
+  "encoding": "T32",
+  "insn": "f0a5 e13c",
+  "initial": {
+    "regs": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      671103040,
+      0,
+      536899580
+    ],
+    "xpsr": 16777216,
+    "msp": 671103040,
+    "psp": 671103364,
+    "primask": 0,
+    "faultmask": 0,
+    "basepri": 0,
+    "control": 0
+  },
+  "outcomes": {
+    "qemu": {
+      "exception": "undef_instr"
+    },
+    "unicorn": {
+      "final": {
+        "regs": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          671103040,
+          536899585,
+          541770360
+        ],
+        "xpsr": 0,
+        "msp": 671103040,
+        "psp": 671103364,
+        "primask": 0,
+        "faultmask": 0,
+        "basepri": 0,
+        "control": 0
+      }
+    }
+  }
+}

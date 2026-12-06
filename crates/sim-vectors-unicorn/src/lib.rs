@@ -7,8 +7,9 @@
 //! registers and the monitor; writes the registers; and runs the instruction until the address after it (Unicorn's
 //! instruction count doesn't stop inside an IT block). An exception is caught by the interrupt hook, not delivered;
 //! Unicorn reports the fault of the next instruction too (INVSTATE after a BX to an even address, a fetch from
-//! unmapped memory after a branch), so an exception counts only if the pc didn't move, SVC excepted. With all memory
-//! mapped and no MPU, a data abort is an alignment fault.
+//! unmapped memory after a branch), so an exception counts only if the pc didn't move, SVC excepted. An access to
+//! unmapped memory stops the engine with an error, so with no MPU a data abort is an alignment fault. Unicorn stays
+//! Secure (`MAPPED`).
 //!
 //! ```no_run
 //! use sim_vectors::oracle::Oracle as _;
@@ -184,14 +185,26 @@ impl Unicorn {
     }
 }
 
-/// Whether the access is inside the mapped RAM: one outside it failed, wrote nothing, and has nothing to zero.
+/// The memory Unicorn maps, start and size: the code, data, and stack windows, and the oracles' Non-secure block, where
+/// the prelude runs. Unicorn runs only the prelude's Non-secure part, so it stays Secure; it has no SAU or IDAU, so
+/// every address is Secure to it (unicorn-engine-2.1.3 qemu/target/arm/helper.c:10491-10556 compiles the lookup out).
+pub(crate) const MAPPED: [(u32, u32); 4] = [
+    (layout::CODE, layout::CODE_SIZE),
+    (layout::DATA, layout::DATA_SIZE),
+    (layout::STACK, layout::STACK_SIZE),
+    (layout::NON_SECURE, layout::NON_SECURE_SIZE),
+];
+
+/// Whether the access is inside the mapped memory: one outside it failed, wrote nothing, and has nothing to zero.
 fn in_ram(a: &Access) -> bool {
     let end = u64::from(a.addr) + u64::from(a.size);
-    a.addr >= layout::RAM && end <= u64::from(layout::RAM) + u64::from(layout::RAM_SIZE)
+    MAPPED
+        .iter()
+        .any(|&(start, size)| a.addr >= start && end <= u64::from(start) + u64::from(size))
 }
 
-/// The exception of Unicorn's (QEMU 5's) number `intno`. A data abort can only be an alignment fault here (all memory
-/// mapped, no MPU or SAU regions), which QEMU 5 raises as one before it makes it an UNALIGNED `UsageFault`.
+/// The exception of Unicorn's (QEMU 5's) number `intno`. A data abort can only be an alignment fault here (unmapped
+/// memory stops the engine, no MPU or SAU regions), which QEMU 5 raises as one before it makes it an UNALIGNED `UsageFault`.
 pub(crate) fn exception(intno: u32) -> Exception {
     match intno {
         1 => Exception::UndefInstr,
