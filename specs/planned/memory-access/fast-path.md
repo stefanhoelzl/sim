@@ -1,10 +1,10 @@
 # Feature 17: the fast path from the memory map
 
-Status: draft, third; the human's decisions of 2026-12-06 are recorded as taken ([Decisions](#decisions), 1 to 13), the
-new ones wait for the human (14 to 17); the design read's findings on the first draft are in
-([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It builds on feature 16's views
-([views.md](views.md)), agreed, and on the decisions its author has taken with the human since ([Feature 16's later
-decisions](#feature-16s-later-decisions)); the code it cites is memory-access's at e8a27c27f with feature 16 as built.
+Status: agreed by the human (2026-12-06, [Decisions](#decisions), 1 to 17); its design read is done, on the first draft
+(its findings in [Changes](#changes-after-the-design-read)), and the later changes are the human's decisions, so there is
+no second read ([process](../../process/README.md#a-feature)). Milestone: [memory-access](README.md). It builds on
+feature 16's views ([views.md](views.md)), agreed, and on the decisions its author has taken with the human since
+([Feature 16's later decisions](#feature-16s-later-decisions)); the code it cites is memory-access's at e8a27c27f with feature 16 as built.
 Evidence, none of it merged, all in this repository:
 - the fast-path study, `target/scratch/fastpath-study.md` of worktree `agent-add0d76e449a3feb7` (scripts and tables in
   its `target/scratch/fps/`): step 1 `fastpath-step1` (0d608ab02), the map `fastpath-map` (aaec3e1dd), the cache
@@ -109,8 +109,8 @@ impl BlockOut {
 }
 ```
 
-Private (sim-engine): `routine.rs`, the routines' writer (the tree over windows, its leaves, the reckoning of short
-jumps); the routines' table, 32 bytes per small range after the routines in the arena (host address, read and write
+Private (sim-engine): `routine.rs`, the routines' writer (the tree over windows, its leaves, every jump to a dynasm
+label); the routines' table, 32 bytes per small range after the routines in the arena (host address, read and write
 limits per width), read rip-relative; `Context.region`, `Context.map: [MapWords; MEMORIES]`, `Context.routines`,
 `Context.exit`, `code_write` and `code_run`; `Chipset { access, memories, small, refresh }`; `sources::<C>()`,
 `refresh::<I, C>`; `Code::below(id, base)`; `patch_exit`. The helpers keep their five arguments. Private
@@ -191,8 +191,13 @@ site calls it through a context word, so block code stays position-independent.
   range's limit test; an address below a leaf's base wraps past every limit, so no lower bound is tested.
 - **A range's leaf** (read): `lea ecx, [rax - base]; cmp ecx, [rip + entry.read[w]]; jae miss; mov rdx, [rip +
   entry.host]; mov eax, [rdx + rcx]; ret`; a write's stores edx at `[rax + rcx]` after `mov rax, [rip + entry.host]`.
-- **Short jumps**: every tree `jae`, alignment `jnz`, and leaf jump is rel8 where its target lies within 127 bytes; the
-  writer reckons each subtree's bytes before it writes it.
+- **Short jumps by the assembler** (Decision 15): every jump is written to a dynasm label, and the assembler resolves
+  it; no byte is counted by hand. A jump inside a leaf, to the leaf's own `ret` or miss, and a tree jump over a subtree
+  of at most a few leaves (`SHORT_LEAVES`, a constant of the writer) are written in their short form (`BYTE`); every
+  other jump is rel32. A short jump whose target lies out of range is the assembler's error when the routines are
+  written, an error of the translator's creation, never wrong code. Labels can't express one thing: dynasm doesn't
+  choose a jump's size by its distance, so `SHORT_LEAVES` is the writer's choice; the synthetic maps and u585p write
+  their routines at every translator's creation, and a choice too large fails there.
 - **The calling convention**: in, the address in eax and a store's value in edx; it clobbers rax, rcx, rdx, which every
   access already clobbers, and the flags, which the site spilled before; out, CF set where served (a load's value in
   eax), CF clear where not, eax and edx as they came in. A hit's CF comes from its leaf's `cmp` and survives the `mov`s;
@@ -246,11 +251,6 @@ flush drops the block. A change of code takes effect at the next instruction.
   Exit: a missed access taken as served returns garbage, or a served one is made twice by the helper. Tests from
   outside: the ISA vectors on a chip whose data lies in small ranges; the u585p firmware, plain and callback registers,
   against the helper alone.
-- **`routine-reckoning`**, new: the writer's reckoning of each subtree's bytes equals the bytes it writes, so every
-  short jump reaches its target. No type carries it: the sizes of x86 encodings. Sites: `routine.rs`'s reckoning and its
-  emission. Exit: a short jump off by some bytes, a wrong routine. Tests from outside: a unit test that writes the
-  routines of the test chips and of u585p and compares the reckoning with the bytes (Decision 15), and the u585p
-  firmware.
 - **`patched-exit`**: the 5 bytes at the end of an access's instruction in the running block are free to overwrite once
   that access changed code. No type carries it: machine code. Sites: `patch_exit` (sim-engine native.rs: the write and
   `CPUID`), `enter` (its SAFETY), `Cold::ChangedAt` (sim exec/block.rs), and the ISA's accesses that write the exit.
@@ -291,9 +291,24 @@ with `--smc-check=all`, as feature 14's.
   helper, one flush, the patched exit, the next instruction sees the new code); an `STM` whose first word changes
   code; a load that changes code where `reads_change`; an access as a block's last instruction; an `ADDS` before a
   code-changing store; a run after `bus_mut` and after a clone; the steady-state allocation test with routines; the
-  reckoning test; the ISA's test layout with two memories and routines, under which every encoding's
+  ISA's test layout with two memories and routines, under which every encoding's
   `no_jump_into_a_patch`, extended to changed-exit boundaries, and the shape tests run; the u585p firmware
   (`fw/plainregs.c`, as a benchmark test, its checksums from the helper alone).
+- **The synthetic maps** (Decision 17), the tests that decide "done" for the map and the routines: chips generated
+  deterministically by the engine's tests, one per systematic case, not a property test:
+  - no small plain range (no routine, no `call`); exactly one small range; many targets with small ranges; one target
+    with many ranges;
+  - a gap between two windows of small ranges just below 64 KiB and one just above (a window leaf, a gap leaf);
+  - adjacent plain ranges that merge (same access, one target's end at the next's start) and ones that don't (another
+    access, or a range short of its window's end);
+  - a window at the top of the address space (its last byte at 0xFFFF_FFFF);
+  - unaligned accesses at a range's edge, in Normal and in Device memory;
+  - a callback range between plain ones, in a memory and in a small target.
+
+  Each runs, at every address of interest (each range's first and last byte, one before, one past, and the edges'
+  straddles), a load and a store of every width, aligned and not, through the fast path and through a translator with
+  an empty map; the oracle is the helper: the fast path gives exactly the helper's answers, values, faults, and the
+  bytes after each store.
 - **Other authors' tests this feature edits** (the author drafts them uncommitted, the lead commits them):
   - **the access no longer starts with the call**, 17 of sim-isa-armv8m src/translate/tests.rs, through `assert_access`
     (:775): `a_base_or_an_index_in_a_state_word_computes_the_address_in_its_scratch`,
@@ -392,10 +407,11 @@ and the table 9 760 bytes; none on a chip with no small range. A site's cold pat
 Generated code over the 53 CPU-only benchmarks 9.21 MB, +26 % over step 1: the inline path and the cold paths.
 
 **Targets**, against main's translator and measured at step 5 with `./x bench` and the route maps from the author's
-tree: each of the 22 within 2 %, CoreMark at most +1.85 % (its margin 0.15, the fast miss's +1.78 % plus a tolerance of
-0.07); `generated` on CoreMark at most main's 14 407 989; the seven maps' worst regret at most 1.7 % in the group of
-`fastpath-map`, `fastpath-cache`, `fastpath-merge`, `fastpath-own`, `fastmiss`, and the tip; on u585p, a plain register
-at most +30 per access over the SRAM loop and a callback register at most +30 over the helper; the register benchmarks
+tree: each of the 22 within 2 %, CoreMark included (Decision 14); `generated` on CoreMark at most main's 14 407 989;
+the seven maps' worst regret at most 1.7 % in the group of `fastpath-map`, `fastpath-cache`, `fastpath-merge`,
+`fastpath-own`, `fastmiss`, and the tip; the synthetic maps give exactly the helper's answers (Decision 17); on u585p,
+for information, a plain register at most +30 per access over the SRAM loop and a callback register at most +30 over
+the helper; the register benchmarks
 and `membench-code` below their baselines; the listing check. A miss goes to the lead
 ([principles](../../architecture/principles.md#measured-not-assumed)). Before the merge into `main`, `./x
 bench-reference --simulator sim` on a quiet machine measures the wall time the counts don't see.
@@ -403,8 +419,8 @@ bench-reference --simulator sim` on a quiet machine measures the wall time the c
 ### The listing check
 Feature 15's ([inline-models.md](inline-models.md#the-listing-check)) for the helpers: 0 pushes before the route on all
 ten forms of both runners. For the generated code, the ISA's unit tests assert each form's inline head, its cold path's
-`call` and `jb` where routines exist and none where not, and no test after an access; the reckoning test checks the
-routines' bytes.
+`call` and `jb` where routines exist and none where not, and no test after an access; the assembler resolves every jump
+of the routines.
 
 ## Steps
 Commits in the author's worktree, which the lead squashes; each compiles, passes `./x check`, and is measured with
@@ -413,8 +429,8 @@ Commits in the author's worktree, which the lead squashes; each compiles, passes
    the context's words and the refresh; the emitter unchanged, so `generated` equal.
 2. The site: the first memory inline, the others in the cold path, then the helper; unaligned accesses inline in Normal
    memory; the ISA's shape tests and the vectors with data in the second memory.
-3. The routines: the tree over windows, the leaves, the short jumps and their reckoning, the table and its refresh; the
-   site's `call`; u585p added to the route maps' scripts as an eighth map (Decision 17).
+3. The routines: the tree over windows, the leaves, the jumps to labels, the table and its refresh; the site's `call`;
+   the synthetic maps; u585p added to the route maps' scripts as a map for information (Decision 17).
 4. The patched exit through the context's `exit`, for stores and for loads where `reads_change`; the tests after
    accesses deleted; `enter`'s SAFETY; the stop, slicing, flags, last-instruction, and memcheck tests.
 5. The fast path off: the oracle runs; the other authors' test edits; the seven maps and u585p, `bench/numbers.toml`;
@@ -500,20 +516,17 @@ The human's, 2026-12-06, recorded as taken:
 13. **The exit through the context**, so the helpers keep five arguments; the claims that change as drafted (the code
     test's, the stop test's filler count); the page tests unedited.
 
-New, for the human, each with its recommendation:
-14. **The targets**: CoreMark at most +1.85 % (the fast miss's +1.78 % and a tolerance of 0.07), every other baseline
-    within 2 %, the seven maps' worst regret at most 1.7 % in the group named, u585p's plain and callback registers at
-    most +30 per access. Recommended. Why: the measured margins, with room for the Rust the production code adds.
-15. **The routines' reckoning checked by a test, not in product code**: the writer reckons each subtree's bytes and the
-    prototype asserted that the emitted bytes equal them; the assertion becomes the named exception
-    `routine-reckoning`, its test over the test chips' and u585p's routines. Recommended. Why: product code has no
-    run-time checks; the reckoning is a pure function of the map, the same at every run.
-16. **The memories' slots, 8 in the context**, the rest of the memories through the routine. Recommended. Why: no chip
-    of the measured maps has more than 2 after the merge; past 8 a memory is still served, through the routine, at its
-    ~30.
-17. **u585p as an eighth map** of the route maps' scripts, information beside the seven (not in the regret's group),
-    and its firmware `plainregs.c` as a benchmark test. Recommended. Why: the seven maps have no small plain range, so
-    only u585p exercises the routines; a benchmark of it keeps them measured.
+14. **The targets**: every one of the 22 baselines within 2 % of main's translator, CoreMark like every other, with no
+    tighter limit; the seven maps' worst regret at most 1.7 % in the group named; on u585p a plain register at most
+    +30 per access over the SRAM loop, a callback register at most +30 over the helper.
+15. **The routines' jumps to dynasm labels**: the assembler resolves every jump, and a short jump out of range is its
+    error at emission; no hand count of bytes and no named exception or test of one. The size of a jump is the writer's
+    choice (`SHORT_LEAVES`), the one thing labels don't express; the routines written for the synthetic maps and u585p
+    meet a wrong choice.
+16. **8 context slots for memories**; more memories are served through the routine.
+17. **Two kinds of maps**: (a) the synthetic maps, generated deterministically, one per systematic case, with the helper
+    as the oracle, are the tests that decide "done" ([Tests](#tests-that-decide-done)); (b) the u585p map is a
+    measurement for information, outside the regret's group, with `plainregs.c` as its benchmark.
 
 ## Changes after the design read
 The design read's findings on the first draft (2026-12-06), each rewriting the section it names:
@@ -534,6 +547,9 @@ The design read's findings on the first draft (2026-12-06), each rewriting the s
 13. The public text states the order and the routine's cost.
 14. The cited lines are e8a27c27f's.
 
-This draft, on the human's decisions of 2026-12-06: the fast-miss routine (Decision 10) in place of the cap of 8;
+The third draft, on the human's decisions of 2026-12-06: the fast-miss routine (Decision 10) in place of the cap of 8;
 feature 16's later decisions ([above](#feature-16s-later-decisions)): `Code::fetch` in place of `Peek`, `Shape` and
 `BACKED`, `Bus::read`'s `Change`, the load's change test where `reads_change`, which the patched exit replaces too.
+The human's decisions on the third draft's Decisions 14 to 17 (2026-12-06): CoreMark within 2 % like every baseline;
+the routines' jumps to labels, the hand count and its exception gone; 8 slots; the synthetic maps as the tests that
+decide "done" and u585p for information.
