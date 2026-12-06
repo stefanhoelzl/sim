@@ -1,8 +1,7 @@
 # Feature 16: every target's view
 
-Status: draft, after its design read and the human's decisions on it (2026-12-06, [Decisions](#decisions), 1 to 20);
-the public texts wait for the human's word-for-word agreement; the findings are in
-([Changes](#changes-after-the-design-read)). Milestone:
+Status: agreed by the human (2026-12-06, [Decisions](#decisions), 1 to 20), its public texts word for word; the
+design read's findings are in ([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 15's tip ([inline-models.md](inline-models.md)), and feature 17
 ([fast-path.md](fast-path.md)) builds on it. The code it cites is memory-access's at e8a27c27f (features 1 to 15; its
 code is df1c8ae8a's, the base of the numbers). Evidence, none of it merged, all in this repository:
