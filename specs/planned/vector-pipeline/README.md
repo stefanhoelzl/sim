@@ -64,7 +64,7 @@ Proposed; each design note may split or merge them.
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the stop after one instruction, the common layout, QEMU's transport, and the baseline (reports: [baseline](spikes/baseline.md), [stop](spikes/stop.md), [layout](spikes/layout.md), [transport](spikes/transport.md)) | the spike reports | done |
-| 2 | The machine and the layout: QEMU on `mps2-an521` with DSP and FPU, every case in Non-secure state (the prelude sets up the SAU and the memory protection controllers), the windows at addresses that are RAM on the AN521 and the STM32U585, Unicorn's map the same; every vector regenerated in today's format | Unicorn and QEMU; the classes the spike found byte-identical stay so where the layout doesn't change them | not started |
+| 2 | [The machine and the layout](machine-and-layout.md): QEMU on `mps2-an521` with DSP and FPU, every case in Non-secure state (the prelude sets up the SAU and the memory protection controllers), the windows at addresses that are RAM on the AN521 and the STM32U585, Unicorn's map the same; every vector regenerated in today's format | Unicorn and QEMU; the classes the spike found byte-identical stay so where the layout doesn't change them | not started |
 | 3 | The three steps and their files: `inputs`, `record`, `expect`, the memory pattern, the mask probe in each oracle, the ISA tests' reader; `check`, the `again` rows, shrinking, the alternatives, and `hw-capture-queue/` gone; every vector regenerated | every outcome of feature 2's vectors in `expected/`, unchanged, but the `again` rows' | not started |
 
 ## Measured
@@ -85,6 +85,10 @@ The human's, 2026-12-06, each with its reason where one was given.
 - Every case runs in Non-secure state. Why: the sim's core has no Security Extension, nor has an STM32U585 with
   TZEN = 0; QEMU's core still has it and differs where it shows (TT, SG, banked registers, SecureFault, EXC_RETURN),
   which hardware settles.
+- Unicorn runs Non-secure if feature 2's spike finds a way without `unsafe` in the project's crates, else Secure;
+  its disagreements where the Security Extension shows are then named, not ruled. Why: Unicorn 2.1.3 has no SAU and
+  no register for the security state, so it can't simply run
+  Non-secure ([feature 2](machine-and-layout.md#unicorn-non-secure-if-the-spike-finds-a-way-else-secure)).
 - One memory layout, the same on every oracle. Why: absolute addresses reach the outcomes (the flags of an ADD on a
   pointer, LR, ADR, the memory patterns), so placeholders that each target fills in would make the results
   incomparable.
