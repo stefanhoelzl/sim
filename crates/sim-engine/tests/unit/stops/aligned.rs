@@ -6,11 +6,10 @@ use sim_engine::__private::{blocks, code_range, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
-use super::{FILLERS, core, long_span, run_from};
-use crate::Memories;
+use super::{FILLERS, Small, core, long_span, run_from};
 
 /// The host addresses of the starts of `translator`'s blocks that aren't multiples of 64.
-fn unaligned(translator: &Translator<Armv8m, Memories>) -> Vec<usize> {
+fn unaligned(translator: &Translator<Armv8m, Small>) -> Vec<usize> {
     blocks(translator)
         .iter()
         .map(|block| block.range.start)
@@ -19,7 +18,7 @@ fn unaligned(translator: &Translator<Armv8m, Memories>) -> Vec<usize> {
 }
 
 /// The end of the code last placed: the end of the block map's last block.
-fn end(translator: &Translator<Armv8m, Memories>) -> usize {
+fn end(translator: &Translator<Armv8m, Small>) -> usize {
     blocks(translator)
         .last()
         .expect("the block map has a block")

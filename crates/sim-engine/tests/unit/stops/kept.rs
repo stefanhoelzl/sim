@@ -8,23 +8,22 @@ use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
-use super::{FILLERS, at_cap_1, core, difference, long_span, memory, run_from};
-use crate::Memories;
+use super::{FILLERS, Small, at_cap_1, core, difference, long_span, memory, run_from};
 
 /// The deadlines of [`long_span`]'s stale boundaries: those after the ADDS, whose flags only the CMP after the 46 fillers
 /// overwrites, to the one before the CMP; each fillers a cycle, the ADDS one.
 const STALE: core::ops::RangeInclusive<u64> = 1..=47;
 
 /// The blocks `translator` compiled so far.
-fn compiled(translator: &Translator<Armv8m, Memories>) -> u64 {
+fn compiled(translator: &Translator<Armv8m, Small>) -> u64 {
     stats(translator).blocks
 }
 
 /// `start` run on `translator` to each deadline of `deadlines`, each run equal to `expected`'s at its deadline: the
 /// blocks the runs compiled.
 fn stops(
-    translator: &mut Translator<Armv8m, Memories>,
-    start: &Core<Armv8m, Bus<Memories>>,
+    translator: &mut Translator<Armv8m, Small>,
+    start: &Core<Armv8m, Bus<Small>>,
     deadlines: impl Iterator<Item = u64>,
     expected: &[super::Outcome],
 ) -> u64 {
@@ -168,7 +167,7 @@ fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
         with_kept(1 << 20, 64).expect("the translator with a small table of kept blocks builds");
     // One chip for every pass: a clone takes a fresh code key, which flushes the cache.
     let mut kept = Some(start.clone());
-    let mut pass = |translator: &mut Translator<Armv8m, Memories>| {
+    let mut pass = |translator: &mut Translator<Armv8m, Small>| {
         let mut core = kept.take().expect("the core of the last pass");
         core.isa = start.isa.clone();
         (core.state, core.clock, core.budget) = (start.state, start.clock, start.budget);

@@ -113,11 +113,13 @@ fn isa_resolving(cap: usize, resolutions: Resolutions) -> Armv8m {
     .expect("the block cap is valid")
 }
 
-/// The memories of a test's chip: the flash that holds the code, the RAM, and the third RAM some tests add.
+/// The memories of a test's chip: the flash of `CODE_BYTES` that holds the code, the RAM of `RAM_BYTES`, and the third
+/// RAM some tests add. The tests' chip by default; the stop tests take a smaller one (stops.rs, `Small`), since they
+/// clone and compare a core's every byte at each deadline.
 #[derive(Clone, Debug, PartialEq)]
-struct Memories {
-    code: Flash<CODE_SIZE>,
-    ram: Ram<RAM_SIZE>,
+struct Memories<const CODE_BYTES: u32 = CODE_SIZE, const RAM_BYTES: u32 = RAM_SIZE> {
+    code: Flash<CODE_BYTES>,
+    ram: Ram<RAM_BYTES>,
     extra: Ram<EXTRA_SIZE>,
 }
 
@@ -128,30 +130,30 @@ const EXTRA_SIZE: u32 = 0x100;
 /// The test chip: the flash at [`CODE`], the RAM at [`RAM`], and the third RAM at [`EXTRA`], each window of the
 /// largest size a test gives its memory, every byte of it the memory's; a test that gives fewer bytes leaves the rest
 /// zero.
-const DESCRIPTION: &[Target<Memories>] = &[
-    Target {
-        base: CODE,
-        shape: Shape::of::<Flash<CODE_SIZE>>(),
-        read: |m, view, access| sim::memory::read(&mut m.code, view, access),
-        write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
-    },
-    Target {
-        base: RAM,
-        shape: Shape::of::<Ram<RAM_SIZE>>(),
-        read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
-        write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
-    },
-    Target {
-        base: EXTRA,
-        shape: Shape::of::<Ram<EXTRA_SIZE>>(),
-        read: |m, view, access| sim::memory::read(&mut m.extra, view, access),
-        write: |m, view, access, value| sim::memory::write(&mut m.extra, view, access, value),
-    },
-];
+const DESCRIPTION: &[Target<Memories>] = <Memories as Chip>::TARGETS;
 
-impl Chip for Memories {
+impl<const CODE_BYTES: u32, const RAM_BYTES: u32> Chip for Memories<CODE_BYTES, RAM_BYTES> {
     type State = Self;
-    const TARGETS: &'static [Target<Self>] = DESCRIPTION;
+    const TARGETS: &'static [Target<Self>] = &[
+        Target {
+            base: CODE,
+            shape: Shape::of::<Flash<CODE_BYTES>>(),
+            read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
+        },
+        Target {
+            base: RAM,
+            shape: Shape::of::<Ram<RAM_BYTES>>(),
+            read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
+        },
+        Target {
+            base: EXTRA,
+            shape: Shape::of::<Ram<EXTRA_SIZE>>(),
+            read: |m, view, access| sim::memory::read(&mut m.extra, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.extra, view, access, value),
+        },
+    ];
 }
 
 /// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the flash's and the two
@@ -172,21 +174,22 @@ fn each_target_s_shape_is_its_model_s() {
 /// The bytes of a test chip's flash, RAM, and third RAM.
 type Sizes = (u32, u32, u32);
 
-/// The sizes the tests use, `(code, RAM, third RAM)`: the general tests', the third RAM of the tests of an access
-/// beside the RAM, and the stop tests' small memories (stops.rs), whose code is 0x100 bytes or, for a longer program,
-/// `CODE_SIZE`.
-const SIZES: [Sizes; 6] = [
-    (CODE_SIZE, RAM_SIZE, 0),
-    (CODE_SIZE, RAM_SIZE, 0x100),
-    (0x100, 0x80, 0x40),
-    (0x100, 0x100, 0x40),
-    (CODE_SIZE, 0x80, 0x40),
-    (CODE_SIZE, 0x100, 0x40),
-];
+/// The sizes the tests use, `(code, RAM, third RAM)`: the general tests', and the third RAM of the tests of an access
+/// beside the RAM. The stop tests' sizes are those of their own chip (stops.rs).
+const SIZES: [Sizes; 2] = [(CODE_SIZE, RAM_SIZE, 0), (CODE_SIZE, RAM_SIZE, 0x100)];
 
 /// The test chip of `code`, `ram`, and `extra`: the flash at [`CODE`], the RAM at [`RAM`], and the third RAM at
 /// [`EXTRA`], each given at its window's start.
 fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Bus<Memories> {
+    chip_of(code, ram, extra)
+}
+
+/// [`chip`] with a flash of `CODE_BYTES` and a RAM of `RAM_BYTES`.
+fn chip_of<const CODE_BYTES: u32, const RAM_BYTES: u32>(
+    code: Vec<u8>,
+    ram: Vec<u8>,
+    extra: Vec<u8>,
+) -> Bus<Memories<CODE_BYTES, RAM_BYTES>> {
     let memories = Memories {
         code: Flash,
         ram: Ram,
@@ -203,22 +206,29 @@ fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Bus<Memories> {
 /// even, and each model's length of the chip built with each test's sizes even and no longer than its window.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
-    let sorted = DESCRIPTION
+    check_sorted_and_even::<CODE_SIZE, RAM_SIZE>(&SIZES);
+}
+
+/// The checks of [`the_test_chip_s_description_is_sorted_and_its_ends_are_even`] on the chip of `CODE_BYTES` and
+/// `RAM_BYTES`, built with each of `sizes`.
+fn check_sorted_and_even<const CODE_BYTES: u32, const RAM_BYTES: u32>(sizes: &[Sizes]) {
+    let description = <Memories<CODE_BYTES, RAM_BYTES> as Chip>::TARGETS;
+    let sorted = description
         .windows(2)
         .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
-    let even = DESCRIPTION
+    let even = description
         .iter()
         .all(|t| t.base % 4 == 0 && t.shape.size() % 4 == 0);
     assert!(even);
-    for (code, ram, extra) in SIZES {
+    for &(code, ram, extra) in sizes {
         let bytes = |n: u32| vec![0; n as usize];
-        let soc = chip(bytes(code), bytes(ram), bytes(extra));
+        let soc = chip_of::<CODE_BYTES, RAM_BYTES>(bytes(code), bytes(ram), bytes(extra));
         let lengths =
             [CODE, RAM, EXTRA].map(|base| soc.view(base).expect("each window has a view").len());
         let label = format!("{code:#x} {ram:#x} {extra:#x}");
         assert_eq!(lengths.map(|n| n % 2), [0, 0, 0], "{label}");
-        let windows = DESCRIPTION.iter().map(|t| t.shape.size() as usize);
+        let windows = description.iter().map(|t| t.shape.size() as usize);
         assert!(
             lengths.into_iter().zip(windows).all(|(n, size)| n <= size),
             "{label}"
@@ -269,9 +279,17 @@ fn clock() -> Clock {
 
 /// A core at the start of `code`, in Thumb state, with the registers `regs` set.
 fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
+    core_on(memory(code, RAM_SIZE, &[]), regs)
+}
+
+/// A core on `bus` at the start of its code, in Thumb state, the stack pointer in the middle of its RAM, with the
+/// registers `regs` set.
+fn core_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<C>> {
+    let ram = u32::try_from(bus.view(RAM).expect("the RAM has a view").len())
+        .expect("the RAM's length fits a u32");
     let mut state = Armv8mState {
         t: 1,
-        sp: RAM + RAM_SIZE / 2,
+        sp: RAM + ram / 2,
         ..Armv8mState::default()
     };
     for &(slot, value) in regs {
@@ -283,7 +301,7 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
         state,
         clock(),
         CycleBudget::new(CycleAt::ZERO),
-        memory(code, RAM_SIZE, &[]),
+        bus,
     )
 }
 

@@ -9,9 +9,10 @@ mod aligned;
 mod flags;
 mod kept;
 
+use core::any::Any;
 use core::cell::RefCell;
 
-use sim::memory::{Bus, Transfer, Width};
+use sim::memory::{Bus, Chip, Transfer, Width};
 use sim::time::{CycleAt, CycleCount, Cycles1};
 use sim::{AccessKind, Fault, FaultKind};
 use sim::{CycleBudget, RunEnd};
@@ -21,7 +22,29 @@ use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_test_support::allocations;
 
-use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, CODE_SIZE, Field, Memories, RAM, chip, isa, run};
+use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, Memories, RAM, chip_of, core_on, isa, run};
+
+/// The flash of the stop tests' chip: room for their longest program.
+const SMALL_CODE: u32 = 0x1000;
+/// The RAM of the stop tests' chip: their data, and the stack in its middle.
+const SMALL_RAM: u32 = 0x1000;
+
+/// The stop tests' chip, of windows of [`SMALL_CODE`] and [`SMALL_RAM`]: a check clones and compares a core's every
+/// byte at each deadline, a few thousand times a test, where the general tests' windows of 64 KiB took most of its time.
+type Small = Memories<SMALL_CODE, SMALL_RAM>;
+
+/// The checks of the general tests' chip on the stop tests' chip, built with the sizes [`memory`] gives: the flash's
+/// longest program, 0x80 or 0x100 bytes of the RAM, and 0x40 of the third RAM.
+#[test]
+fn the_stop_chip_s_description_is_sorted_and_its_ends_are_even() {
+    crate::check_sorted_and_even::<SMALL_CODE, SMALL_RAM>(&[
+        (SMALL_CODE, 0x80, 0x40),
+        (SMALL_CODE, 0x100, 0x40),
+    ]);
+}
+
+// The route of each access of the stop tests' chip (slow-path.md, "The route tests").
+sim_test_support::test_routes!(each_access_takes_its_window_s_route = <Small as Chip>::TARGETS);
 
 /// A region beside the code and the RAM.
 const EXTRA: u32 = 0x3000_0000;
@@ -33,38 +56,30 @@ const UNMAPPED: u32 = 0x1000_0000;
 /// NOP (T1, §C2.4.128), which writes no code.
 const NOP: u16 = 0xBF00;
 
-/// The code, 0x100 bytes or `CODE_SIZE` for a longer program, `ram` bytes of the RAM, and 0x40 bytes of the extra
-/// region at [`EXTRA`], each at its window's start, the rest of the windows zero: each memory fills its window, which a
-/// check copies and compares at each deadline.
-fn memory(code: &[u16], ram: usize) -> Bus<Memories> {
-    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    let size = if bytes.len() <= 0x100 {
-        0x100
-    } else {
-        CODE_SIZE as usize
-    };
-    bytes.resize(size, 0);
-    chip(bytes, vec![0; ram], vec![0x81; 0x40])
+/// The code, `ram` bytes of the RAM, and 0x40 bytes of the extra region at [`EXTRA`], each at its window's start, the
+/// rest of the windows zero: each memory fills its window, which a check copies and compares at each deadline.
+fn memory(code: &[u16], ram: usize) -> Bus<Small> {
+    let bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+    chip_of(bytes, vec![0; ram], vec![0x81; 0x40])
 }
 
 /// A core at the start of `code` with the small memory and the registers `regs` set.
-fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
-    let mut small = crate::core(code, regs);
-    *small.bus_mut() = memory(code, 0x80);
-    small
+fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Small>> {
+    core_on(memory(code, 0x80), regs)
 }
 
 /// What a run leaves: its end and the core.
-type Outcome = (RunEnd, Ran);
+type Outcome<C = Small> = (RunEnd, Ran<C>);
 
 /// A core of the tests.
-type Ran = Core<Armv8m, Bus<Memories>>;
+type Ran<C = Small> = Core<Armv8m, Bus<C>>;
 
 thread_local! {
     /// The core each translator of the test ran last, by the translator's address: a run from a core of the same code
     /// runs on that core, its memory and its state set to the start's, so that the translator keeps its blocks; a clone
-    /// of the start would take a fresh key of its code and flush them (specs/planned/memory-access/code-in-ram.md).
-    static RAN: RefCell<Vec<(usize, Ran)>> = const { RefCell::new(Vec::new()) };
+    /// of the start would take a fresh key of its code and flush them (specs/planned/memory-access/code-in-ram.md). A
+    /// core of another chip, of a translator dropped at the same address, counts as none.
+    static RAN: RefCell<Vec<(usize, Box<dyn Any>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The bytes [`ran_with`] compares at once, so that it looks for bytes only in the lines that differ.
@@ -73,15 +88,13 @@ const LINE: usize = 16;
 /// The core `translator` ran last with the memory and the state of `start`, if it holds `start`'s code: the RAM and the
 /// extra region written byte by byte through the core's write, which no mark covers, so that its key stays; else a
 /// clone of `start`.
-fn ran_with(
-    translator: &Translator<Armv8m, Memories>,
-    start: &Core<Armv8m, Bus<Memories>>,
-) -> Core<Armv8m, Bus<Memories>> {
+fn ran_with<C: Chip>(translator: &Translator<Armv8m, C>, start: &Ran<C>) -> Ran<C> {
     let at = core::ptr::from_ref(translator) as usize;
     let ran = RAN.with_borrow_mut(|ran| {
         ran.iter()
             .position(|&(of, _)| of == at)
-            .map(|k| ran.swap_remove(k).1)
+            .and_then(|k| ran.swap_remove(k).1.downcast::<Ran<C>>().ok())
+            .map(|ran| *ran)
     });
     let theirs = start.bus();
     let Some(mut ran) = ran.filter(|ran| {
@@ -137,21 +150,24 @@ fn ran_with(
 
 /// `start` run to `deadline` on `translator`, on the core it ran last where that holds `start`'s code
 /// ([`ran_with`]); the outcome's core a clone.
-fn run_from(
-    translator: &mut Translator<Armv8m, Memories>,
-    start: &Core<Armv8m, Bus<Memories>>,
+fn run_from<C: Chip>(
+    translator: &mut Translator<Armv8m, C>,
+    start: &Ran<C>,
     deadline: u64,
-) -> Outcome {
+) -> Outcome<C> {
     let mut core = ran_with(translator, start);
     let end = run(translator, &mut core, deadline);
     let outcome = core.clone();
     let at = core::ptr::from_ref(translator) as usize;
-    RAN.with_borrow_mut(|cores| cores.push((at, core)));
+    RAN.with_borrow_mut(|cores| cores.push((at, Box::new(core))));
     (end, outcome)
 }
 
 /// The first difference of `ours` from `theirs`, the run at block cap 1 to the same deadline.
-fn difference((end, ours): &Outcome, (expected, theirs): &Outcome) -> Option<String> {
+fn difference<C: Chip>(
+    (end, ours): &Outcome<C>,
+    (expected, theirs): &Outcome<C>,
+) -> Option<String> {
     let same = (end, &ours.state, ours.budget, ours.bus())
         == (expected, &theirs.state, theirs.budget, theirs.bus());
     (!same).then(|| {
@@ -165,7 +181,7 @@ fn difference((end, ours): &Outcome, (expected, theirs): &Outcome) -> Option<Str
 }
 
 /// `start`'s runs at block cap 1 to each deadline from its now on to `last`.
-fn at_cap_1(start: &Core<Armv8m, Bus<Memories>>, last: u64) -> Vec<Outcome> {
+fn at_cap_1<C: Chip>(start: &Ran<C>, last: u64) -> Vec<Outcome<C>> {
     on_reference(
         &mut with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds"),
         start,
@@ -174,11 +190,11 @@ fn at_cap_1(start: &Core<Armv8m, Bus<Memories>>, last: u64) -> Vec<Outcome> {
 }
 
 /// As [`at_cap_1`], on `reference`, which runs no other code there and at no other cap.
-fn on_reference(
-    reference: &mut Translator<Armv8m, Memories>,
-    start: &Core<Armv8m, Bus<Memories>>,
+fn on_reference<C: Chip>(
+    reference: &mut Translator<Armv8m, C>,
+    start: &Ran<C>,
     last: u64,
-) -> Vec<Outcome> {
+) -> Vec<Outcome<C>> {
     let mut start = start.clone();
     start.isa = isa(1);
     (start.budget.now().get()..=last)
@@ -188,7 +204,7 @@ fn on_reference(
 
 /// `start` stops at each deadline from its now on to `last` as the run at block cap 1 does: from the start, and after
 /// a stop at each of the deadlines `firsts`, from which it goes on.
-fn check_from(start: &Core<Armv8m, Bus<Memories>>, last: u64, firsts: &[u64]) {
+fn check_from(start: &Core<Armv8m, Bus<Small>>, last: u64, firsts: &[u64]) {
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let now = start.budget.now().get();
     for (deadline, expected) in (now..=last).zip(at_cap_1(start, last)) {
@@ -211,13 +227,13 @@ fn check_from(start: &Core<Armv8m, Bus<Memories>>, last: u64, firsts: &[u64]) {
 }
 
 /// As [`check_from`], with each deadline before `last` as a first one.
-fn check(start: &Core<Armv8m, Bus<Memories>>, last: u64) {
+fn check(start: &Core<Armv8m, Bus<Small>>, last: u64) {
     let firsts: Vec<u64> = (start.budget.now().get()..last).collect();
     check_from(start, last, &firsts);
 }
 
 /// `code` with r0 to r3 as `values` and each setting of the flags N, Z, C, V.
-fn each_flags(code: &[u16], values: [u32; 4]) -> impl Iterator<Item = Core<Armv8m, Bus<Memories>>> {
+fn each_flags(code: &[u16], values: [u32; 4]) -> impl Iterator<Item = Core<Armv8m, Bus<Small>>> {
     let registers: [Field; 4] = [access!(r[0]), access!(r[1]), access!(r[2]), access!(r[3])];
     let flags: [Field; 4] = [access!(n), access!(z), access!(c), access!(v)];
     (0..16_u32).map(move |bits| {
@@ -548,15 +564,14 @@ fn a_stop_after_a_flush_is_exact() {
     // The first core's three blocks are flushed, their boundaries with them, by the filler's key (one_code.rs), whose
     // blocks a full arena flushes, and whose last block the second core's key flushes: the second core's blocks take
     // the first's places in the arena, in other sizes. ADDS r0, #1; ADDS r1, #1; B to the next; MOVS r2, #3; MOVS r3,
-    // #4; B .
+    // #4; B .: on the general tests' chip, whose flash holds the filler.
     let program = [0x3001, 0x3101, 0xE7FF, 0x2203, 0x2304, B_SELF];
     let mut translator =
         with_arena(256 << 10).expect("the translator with an arena of 256 KiB builds");
-    let mut first = core(&CALL_LOOP, &[]);
+    let mut first = crate::core(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut first, 1000), RunEnd::BudgetSpent);
     crate::one_code::fill(&mut translator);
-    let mut second = core(&program, &[]);
-    *second.bus_mut() = memory(&program, 0x100);
+    let second = crate::core(&program, &[]);
     for (deadline, expected) in (0..=126).zip(at_cap_1(&second, 126)) {
         let ours = run_from(&mut translator, &second, deadline);
         assert_eq!(difference(&ours, &expected), None);
@@ -716,7 +731,7 @@ fn a_stop_past_stale_flags_compiles_its_span_once() {
 
 /// `fillers` blocks of STMDB r0, {r0-r12, lr} (T1, §C2.4.223) and B to the next (T2), then the program of a long span: a
 /// core at the first block and one at the span's program.
-fn fillers_and_span(fillers: u32) -> (Core<Armv8m, Bus<Memories>>, Core<Armv8m, Bus<Memories>>) {
+fn fillers_and_span(fillers: u32) -> (Core<Armv8m, Bus<Small>>, Core<Armv8m, Bus<Small>>) {
     let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers as usize);
     let span_at = CODE + 2 * u32::try_from(program.len()).expect("the program's length fits a u32");
     program.extend(long_span(FILLERS[0]));
@@ -728,8 +743,8 @@ fn fillers_and_span(fillers: u32) -> (Core<Armv8m, Bus<Memories>>, Core<Armv8m, 
 
 /// Runs the `k`-th of the fillers of [`fillers_and_span`] on the chip `translator` ran last.
 fn run_filler(
-    translator: &mut Translator<Armv8m, Memories>,
-    start: &Core<Armv8m, Bus<Memories>>,
+    translator: &mut Translator<Armv8m, Small>,
+    start: &Core<Armv8m, Bus<Small>>,
     k: u32,
 ) {
     let mut filling = start.clone();
@@ -808,8 +823,8 @@ fn boundaries_that_fill_their_room_flush_the_arena() {
 
 /// `start` run to `first`, its state altered by `alter`, and run on to each deadline to `last`, as the runs at block cap 1.
 fn check_altered(
-    (translator, reference): &mut (Translator<Armv8m, Memories>, Translator<Armv8m, Memories>),
-    start: &Core<Armv8m, Bus<Memories>>,
+    (translator, reference): &mut (Translator<Armv8m, Small>, Translator<Armv8m, Small>),
+    start: &Core<Armv8m, Bus<Small>>,
     (first, last): (u64, u64),
     alter: &impl Fn(&mut Armv8mState),
 ) {
@@ -831,9 +846,9 @@ fn check_altered(
 /// A translator whose arena holds the blocks of `start`'s program up to `last` from its start, and one for the runs at cap
 /// 1.
 fn translators(
-    start: &Core<Armv8m, Bus<Memories>>,
+    start: &Core<Armv8m, Bus<Small>>,
     last: u64,
-) -> (Translator<Armv8m, Memories>, Translator<Armv8m, Memories>) {
+) -> (Translator<Armv8m, Small>, Translator<Armv8m, Small>) {
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     run_from(&mut translator, start, last);
     (
@@ -1107,8 +1122,8 @@ fn a_run_interrupted_at_each_boundary_comes_back_to_it() {
         0x3001, 0x2805, 0x4141, 0x2300, 0x6010, B_SELF, 0x3401, 0x2C09, 0x4770,
     ];
     let start = core(&program, &[(access!(r[2]), RAM), (access!(c), 1)]);
-    let interrupted = |core: &mut Core<Armv8m, Bus<Memories>>,
-                       translator: &mut Translator<Armv8m, Memories>,
+    let interrupted = |core: &mut Core<Armv8m, Bus<Small>>,
+                       translator: &mut Translator<Armv8m, Small>,
                        at: u64| {
         let mut ends = vec![run(translator, core, at)];
         // As an exception entry and return do: the pc, the link register, and the flags put aside.
