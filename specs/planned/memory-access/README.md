@@ -25,6 +25,8 @@ Done when:
 - CoreMark, the 19 Embench kernels, and the membench benchmarks keep their guest cycles, and the ISA vectors and
   slicing still pass;
 - `./x gate` passes on the tip;
+- a quiet `./x bench-reference` run at the milestone's end measures sim's wall time and realtime factor against the
+  competitors; until then they are estimates scaled by instructions (the human, 2026-12-06);
 - before the merge into `main`, `common.RENAMED` and its uses are deleted: the Embench kernels' old names serve only
   the comparisons with `main` and `865aa8648` until then (the human, 2026-12-03).
 
