@@ -1,7 +1,8 @@
 # Feature 16: every target's view
 
-Status: draft, after its design read and the human's decisions on it (2026-12-06, [Decisions](#decisions), 1 to 16);
-the new ones wait for the human (17 to 19); the findings are in ([Changes](#changes-after-the-design-read)). Milestone:
+Status: draft, after its design read and the human's decisions on it (2026-12-06, [Decisions](#decisions), 1 to 20);
+the public texts wait for the human's word-for-word agreement; the findings are in
+([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 15's tip ([inline-models.md](inline-models.md)), and feature 17
 ([fast-path.md](fast-path.md)) builds on it. The code it cites is memory-access's at e8a27c27f (features 1 to 15; its
 code is df1c8ae8a's, the base of the numbers). Evidence, none of it merged, all in this repository:
@@ -185,29 +186,26 @@ pub trait MemoryView {
 **`View`**, the handle:
 
 ```rust
-/// A target's bytes, as a callback or a model's test reaches them: it reads and changes them, never replaces them, and
-/// records which of them it changed.
+/// A target's bytes, as a callback or a model's test reaches them: it reads and changes them, never replaces them.
 ///
 /// The bus owns every target's bytes in one region, which never moves while the bus lives. A callback gets the view of
-/// its own target's bytes; host code reaches a target's bytes through [`Bus::view_mut`]. The view keeps the lowest and
-/// the highest offset it wrote, [`changed`](View::changed): the bus tells the core of them, so that code translated from
-/// those bytes is discarded, whichever register of the target the callback changed.
+/// its own target's bytes; host code reaches a target's bytes through [`Bus::view_mut`]. The bus sees every byte a
+/// callback stores through the view, so that code translated from those bytes is discarded, whichever register of the
+/// target the callback changed.
 ///
 /// ```
 /// use sim::memory::{View, Width};
 ///
 /// let mut bytes = [0; 8];
 /// let mut view = View::of(&mut bytes);
-/// assert_eq!(view.changed(), None);
 /// view.store(4, Width::W32, 0xCAFE_F00D)?;
 /// assert_eq!(view.load(6, Width::W16), Ok(0xCAFE));
-/// assert_eq!(view.changed(), Some(4..8));
 /// assert_eq!(view.bytes(), &[0, 0, 0, 0, 0x0D, 0xF0, 0xFE, 0xCA]);
 /// assert!(view.load(8, Width::W8).is_err());
 /// # Ok::<(), sim::memory::BusFault>(())
 /// ```
 #[derive(Debug)]
-pub struct View<'a> { /* private: the region, the target's offset and length in it, the offsets changed */ }
+pub struct View<'a> { /* private: the region, the target's offset and length in it, the offsets stored to */ }
 
 impl<'a> View<'a> {
     /// The view of `bytes`, for a model's tests: what the bus hands a callback, over the caller's bytes.
@@ -220,22 +218,27 @@ impl<'a> View<'a> {
     /// # Errors
     /// A [`BusFault`] where the bytes end before the value does.
     pub fn load(&self, offset: u32, width: Width) -> Result<u32, BusFault>;
-    /// Writes the low bytes of `value`, of `width`, at `offset`, in the bus's byte lanes, and records them as changed.
+    /// Writes the low bytes of `value`, of `width`, at `offset`, in the bus's byte lanes. A change of many bytes is a
+    /// loop of stores.
     ///
     /// # Errors
     /// A [`BusFault`] where the bytes end before the value does; nothing is written then.
     pub fn store(&mut self, offset: u32, width: Width, value: u32) -> Result<(), BusFault>;
-    /// Writes `bytes` from `offset` on, and records them as changed.
-    ///
-    /// # Errors
-    /// A [`BusFault`] where the view's bytes end before `bytes` do; nothing is written then.
-    pub fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), BusFault>;
-    /// The offsets from the lowest to past the highest that the view wrote, whether or not their values changed; none
+}
+
+// The bus's own, crate-private (sim), a second impl block of the same type:
+impl<'a> View<'a> {
+    /// The view of the target's bytes at `at` of the bus's region, `len` of them, nothing stored yet.
+    pub(crate) fn in_region(region: &'a mut [u8], at: usize, len: u32) -> Self;
+    /// The offsets from the lowest to past the highest that `store` wrote, whether or not their values changed; none
     /// where it wrote nothing.
-    #[must_use]
-    pub fn changed(&self) -> Option<core::ops::Range<u32>>;
+    pub(crate) fn changed(&self) -> Option<core::ops::Range<u32>>;
 }
 ```
+
+The record is the bus's alone: the bus's leaf builds the view over the region, hands it to the callback, reads
+`changed()` after it, and passes the result to the core in its answer, `Change` ([Code tracking](#code-tracking));
+sim-engine never sees `View`'s internals, and a model neither reads nor resets the record.
 
 **`CallbackRange`**:
 
@@ -278,7 +281,7 @@ pub fn read<M: MemoryView>(model: &mut M, view: &mut View<'_>, access: Access) -
 
 /// The write of `value` at `access` on `model` over `view`, exactly as the bus makes it: the write callback of the
 /// range that holds the access's offset, if it has one, which writes through `view` what it takes in; else the bytes,
-/// written through `view`. `view.changed()` then says which bytes the write changed.
+/// written through `view`. A model's test observes the write in the bytes, `view.bytes()`.
 ///
 /// # Errors
 /// The callback's [`BusFault`], or one where the bytes end before the access does and no callback runs; then the bus
@@ -466,8 +469,9 @@ go through the helper, as every callback access does, and reach the core by the 
 - **Oracle tests:** as listed; no data, count, or assertion changes; all 58 benchmark tests with their stored cycles,
   the code-in-RAM firmware at every slicing, and the `flushes` test (2 and 79).
 - **New**, the author's: the test model above through `read` and `write`, among them a write callback's fault after it
-  wrote, a callback that writes nothing leaves `changed()` empty, and a write masked to the access's width by the
-  callback; the view's record over two stores at different offsets (their hull); the scan that misses before the first
+  wrote, a callback that writes nothing leaves the record empty (a unit test inside sim, the record being
+  crate-private), and a write masked to the access's width by the callback; the view's record over two stores at
+  different offsets (their hull); the scan that misses before the first
   range, between two, and past the last; a peek of a range with a read callback gives the bytes, not the callback; the
   core's flush where a write callback changes translated bytes of another register than the access's, and none where it
   writes nothing or writes outside the translated range; a read callback that changes translated bytes; the region's
@@ -509,7 +513,7 @@ go through the helper, as every callback access does, and reach the core by the 
     or `Flash`, and the bytes through `view_mut`;
   - `ReadResponse::new(v)` to `v`, 15 files; `WriteResponse::Accepted` and `::Ignored` to `()`; `Ram`'s and `Flash`'s
     own tests call `sim::memory::read` and `::write` over a `View::of`, the flash's "ignored" claim becoming "writes
-    nothing, `changed()` empty";
+    nothing, its bytes as they were";
   - the doctests of sim's memory.rs and lib.rs, sim-engine's, the ISA's, and sim-model-cortex-m's lib.rs.
 
 ## Speed
@@ -669,20 +673,22 @@ The human's, 2026-12-06, recorded as taken:
 15. **`ReadResponse` goes**, a read callback answering `u32`; **`sim::memory::read` and `::write` are public test
     helpers**, one access exactly as the bus makes it; **`Target::absent`** for the dummies.
 16. **The type of the range is `CallbackRange`**, which doesn't shadow `core::ops::Range`.
-
-New, for the human, each with its recommendation:
 17. **A callback names its range by its index in `RANGES`**, and `CallbackRange` holds `read: bool` and `write: bool` in
-    place of the model's keys. Recommended. Why: the literal's `ranges: Model::RANGES` field has one type for every
-    model, which a range generic over the model's keys can't give without a type per target; a callback matches its
-    index against named constants of its own, as the example does.
-18. **A read callback's changes are tracked as a write's**: on a target with `peek` the leaf reports the view's record of
-    a read callback through the read's answer, and the core checks it. Recommended. Why: a read that clears a register
-    changes bytes; without it, code translated from them would stay, the exactness Decision 14 asks for. It costs only
-    read callbacks of targets with `peek`, none in this milestone's chips.
+    place of the model's keys. Why: the literal's `ranges: Model::RANGES` field has one type for every model, which a
+    range generic over the model's keys can't give without a type per target; a callback matches its index against
+    named constants of its own, as the example does.
+18. **A read callback's changes are tracked by the same record**: on a target with `peek` the leaf reports the view's
+    record of a read callback through the read's answer, and the core checks it. Why: a read that clears a register
+    changes bytes; without it, code translated from them would stay. It costs only read callbacks of targets with
+    `peek`, none in this milestone's chips.
 19. **`Change`, one `u16`, in place of feature 14's `Option<TargetId>`**: the id and a flag "the record is in the bus".
-    Recommended. Why: feature 14 measured one scalar against two values, 0.12 % against 10.10 % worst regret, the
-    threading of the core's test into each leaf; a plain write keeps its constant answer, and only a callback write of a
-    target with `peek` reads the record.
+    Why: feature 14 measured one scalar against two values, 0.12 % against 10.10 % worst regret, the threading of the
+    core's test into each leaf; a plain write keeps its constant answer, and only a callback write of a target with
+    `peek` reads the record.
+20. **`View`'s public methods are `of`, `bytes`, `load`, and `store`**; a change of many bytes loops `store`. `changed`
+    and the constructor over the region are `pub(crate)`, in a second impl block of the same type: the bus builds the
+    view, hands it to the callback, reads `changed` after it, and passes the result to the core in `Change`, so
+    sim-engine never needs `View`'s internals.
 
 ## Changes after the design read
 The design read's findings (2026-12-06), each rewriting the section it names, and the human's decisions on them:
@@ -691,7 +697,8 @@ The design read's findings (2026-12-06), each rewriting the section it names, an
 2. The size is the description's, `Ram` and `Flash` not generic (Decision 13).
 3. No macro: the `Target` literal (Decision 11), its `ranges` field a named exception, `ranges-are-the-model-s`.
 4. The checks in `All::KEYS`, `even-ends` retired (Decision 12).
-5. The public API completed: the module doc, `View::of`, `load`, `store`, `write`, `changed`; peek is the bus's.
+5. The public API completed: the module doc; `View::of`, `bytes`, `load`, and `store` public, `changed` and the
+   constructor over the region crate-private (Decision 20); peek is the bus's.
 6. Every other author's test edit with its new form, the oracle files' lines as drafts for the human
    ([Tests](#tests-that-decide-done)).
 7. The bench write keeps the attribute, and the seven maps get a target (Decision 4, [Speed](#speed)).
@@ -707,4 +714,5 @@ The design read's findings (2026-12-06), each rewriting the section it names, an
     are free functions; `View` has no `Default` (a handle over bytes it doesn't own); the range type is `CallbackRange`.
 16. The human's decisions on the second draft: attributes constant (10), no macro (11), the checks (12), the attribute
     (4), `CallbackRange` (16), callbacks through the handle with its record and `WriteResponse` gone (14), and the rest
-    as recommended (15); code tracking from the record ([Code tracking](#code-tracking), Decisions 17 to 19).
+    as recommended (15); code tracking from the record ([Code tracking](#code-tracking), Decisions 17 to 19);
+    `View`'s public impl (Decision 20).
