@@ -23,8 +23,9 @@ Every ISA vector's expected outcome comes from an STM32U575, and every input has
 
 Done when:
 - `./x vectors record` (under `./x hw`, [feature 2](oracle.md)) steps a class's inputs on the board
-  that have no result yet, each twice from a fully defined state, and writes `tests/vectors/results/<class>.txt`; a
-  difference between the two steps, or an access outside the windows, fails the call with the case's id;
+  that have no result yet, each from a fully defined state, and writes `tests/vectors/results/<class>.txt`; a
+  difference under `--verify`, which steps every input twice, or an access outside the windows fails the call with
+  the case's id;
 - `./x vectors expect` writes `tests/vectors/expected/<class>.txt` from the inputs and the hardware results alone,
   an outcome for every input, and fails with the ids of inputs that have no result;
 - the windows lie in the STM32U575's SRAM and every case's accesses stay inside them;
@@ -41,22 +42,27 @@ which need a capture design of their own; the capture board; an emulator oracle 
 - The NUCLEO-U575ZI-Q (USB `0483:374e`, mass-storage label `NOD_U575ZI`) shares RM0456, the memory map, and the
   Cortex-M33 with the STM32U585; the U585 adds AES, PKA, and OTFDEC. The oracle is named `stm32u575` after the silicon
   that gives the results; a U585 board would be an oracle of its own.
-- The oracle runs from SRAM. It never writes flash or option bytes, refuses a board with TZEN = 1 or an RDP level
+- The oracle runs from SRAM. It never writes flash, option bytes, or a FLASH register but FLASH_ACR's LATENCY, the read
+  wait states the core clock needs (volatile, reset with the chip), refuses a board with TZEN = 1 or an RDP level
   other than 0, and halts the core at reset before the flash image runs.
 - The probe is probe-rs on the STLINK-V3E, under `./x hw` and its lock `fw-probe`. The oracle uses a probe-rs
   session, so the capture board's SWD driver (`hardware/fw/`) can open it instead later.
 
 ## A case on the board
 - A runner in the oracle's own area in SRAM2 fills the windows from the pattern, loads the case's registers, and
-  stops at a BKPT at the case's address. The debugger writes the instruction and the xPSR, steps it once with halting
-  debug, and resumes the runner, which compares the windows on the chip and keeps only the outcome. The stop after
-  one instruction stays the debugger's halting step, which masks don't block. The host moves inputs and outcomes in
-  batches ([the cost spike](spikes/cost.md): 370 ms per input when the debugger moves every byte, about 1 ms with
-  the runner).
+  keeps only the outcome, compared on the chip. A run with PRIMASK and FAULTMASK 0 the runner steps itself with the
+  DebugMonitor step (DEMCR.MON_STEP), without the debugger. A run with either set, which blocks that step
+  ([the stop spike](../vector-pipeline/spikes/stop.md)), stops at a BKPT at the case's address, and the debugger
+  steps it once with halting debug, which masks don't block. The host moves inputs and outcomes in batches
+  ([the cost spike](spikes/cost.md): 370 ms per input when the debugger moves every byte; [the runner
+  spike](spikes/runner.md): 2.65 ms per run at 32 MHz with the debugger stepping every run).
+- The code window is read-only to the case, as the simulator maps it: a store into it is an escape, and the runner
+  compares only the data and stack windows.
 - The runner sets the state the debugger can't write: an LDREX of its own for an open monitor.
 - Each case starts from a fully defined state: every register, the windows, a fixed clock, no interrupt or timer
-  running, the caches in a fixed state. The silicon is deterministic from such a state, so two steps that differ are
-  the oracle's defect, never a result.
+  running, the caches in a fixed state. The silicon is deterministic from such a state (no run of 219 932 differed,
+  [the runner spike](spikes/runner.md)), so `record --verify` steps every input twice, and two that differ are the
+  oracle's defect, never a result.
 - The MPU confines the case to the windows (the background region off, MemManage on, the regions with the default
   map's attributes). An access outside them faults, and the call fails: the plan or the layout has a defect. Stores
   into the system control space pass the MPU; the runner reads back the MPU and SCB setup after each case, and the
@@ -65,8 +71,8 @@ which need a capture design of their own; the capture board; an emulator oracle 
 - After each step the oracle checks for the lockup address 0xEFFF_FFFE in the pc: a halting step ends a lockup, so
   DHCSR.S_LOCKUP reads 0 (DDI0553 rB.z §D1.2.39 p.1534).
 - `record` is incremental: it steps only inputs without a result line of their hash, so a plan edit costs seconds. A
-  full run follows a change of the oracle's setup: under 8 minutes at feature 2's target of 2 ms per run, about 3.5
-  runs per input over 64 305 inputs.
+  full run follows a change of the oracle's setup: about a minute at 160 MHz, bound by the debugger's steps of the
+  masked runs (about 45 000 inputs).
 
 ## Features
 Proposed; each design note may split or merge them.
@@ -86,6 +92,9 @@ agents 1.7 h in all: the author 1.2 h, the verification and others 0.3 h, the tw
 - The runner's cost is an estimate from the cost spike's transaction times; feature 2's spike measures it.
 - A slow HCLK breaks the probe's memory access at 24 MHz SWD ([the board spike](spikes/board.md)); the runner's clock
   never goes below the reset clock.
+- Two stepping mechanisms: a run must give the same outcome under either. The DebugMonitor step needs halting debug
+  off (DHCSR.C_DEBUGEN 0), and a BKPT or other debug event then raises DebugMonitor instead of halting; feature 2's
+  spike settles which inputs stay with the debugger.
 - The format-2 classes have no plan rows today (tests/vectors/README.md:31); feature 3 may need plan work for the FP
   and stack-limit encodings.
 
@@ -102,8 +111,13 @@ The human's, 2026-12-06, each with its reason where one was given.
   2026-12-06, after feature 1).
 - `record` steps only inputs without a result line of their hash. Why: a plan edit then costs seconds on the board,
   and a changed input keeps no stale result (the human, 2026-12-06, feature 2's design read).
-- Each case runs twice from a fully defined state; a difference fails `record`. Why: the MCU is deterministic, so a
-  difference is the oracle's defect.
+- Each case runs once from a fully defined state; `record --verify` runs every input twice, and a difference fails
+  it. Why: the MCU is deterministic, and no run of 219 932 differed; a second run of every case halves a record (the
+  human, 2026-12-06, after the runner spike).
+- The runner steps the runs with PRIMASK and FAULTMASK 0 itself (DebugMonitor), the debugger only the masked ones;
+  the core runs at 160 MHz, FLASH_ACR.LATENCY its one FLASH write; the code window is read-only to the case. Why: the
+  debugger's USB round trips and the runner's compare of 28 KB were the cost of a run (the human, 2026-12-06, after
+  the runner spike).
 - The MPU confines each case to the windows; the plan and the layout keep every access inside them. Why: an access
   outside tests the memory map, which belongs to the SoC tests, not the ISA vectors; the MPU also stops stray stores
   into RCC, FLASH, and GTZC.

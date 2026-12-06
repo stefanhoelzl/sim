@@ -1,14 +1,15 @@
 # Feature 2: the hardware oracle on the new layout
 
-Status: agreed by the human (2026-12-06); the design read's findings are folded in with the human's decisions on
-them.
+Status: agreed by the human (2026-12-06); the design read's findings and the runner spike are folded in with the
+human's decisions on them.
 Milestone: [hw-oracle](README.md). Its layout part: [layout.md](layout.md).
 
 ## Goal
 The NUCLEO-U575ZI-Q records every class, and the expected outcomes come from it alone; Unicorn, QEMU, the rulings of
 `expect`, and `disagreements/` go. Done when `./x vectors gen` regenerates every class on the board with no access
-outside the windows and no two runs of a case that differ, `expected/` has an outcome for every input, the ISA tests
-of `sim-isa-armv8m` pass on them, and `./x gate` passes.
+outside the windows, `record --verify` finds no two runs of a case that differ, `expected/` has an outcome for every
+input, the ISA tests of `sim-isa-armv8m` pass on them, and `./x gate` passes. The one model change they need: an
+STC or LDC with P, U, and W 0 raises UNDEFINSTR before the coprocessor check, as the board does.
 
 ## Crates and commands
 - `sim-vectors-format` (new, `no_std`): the windows (oracle.rs:18-56, 117-127) and the pattern's bytes
@@ -31,18 +32,24 @@ of `sim-isa-armv8m` pass on them, and `./x gate` passes.
 - `./x vectors record` and `gen` run `vectors-oracle` under `./x hw`; `inputs` and `expect` run natively as today.
 
 ## A run on the board
-- The runner raises the core clock (the spike picks it; the probe failed only below the reset clock,
-  [board.md](spikes/board.md)), reads the batch from SRAM3, and per run fills the windows' changed bytes from the
-  pattern, sets the monitor with its own LDREX, sets the registers and CONTROL, and stops at a BKPT at the case's pc.
-- The debugger writes the instruction and the xPSR (IT bits included), steps once with halting debug, reads DFSR,
-  and resumes the runner at its collect entry with the pc it read. The runner saves the registers and the changed
-  bytes, reads back the MPU and SCB, and appends the outcome.
-- A fault or an SVC is the runner's: its vector table's handlers record the exception number, CFSR, HFSR, and the
-  stacked frame, clear the sticky bits, and return into the runner. A lockup, pc 0xEFFF_FFFE after the step, records
-  the outcome a lockup is in the files and resets the core, the runner and the MPU written again.
-- The MPU confines the case to the windows while it runs; how the runner's area and the batch are closed to the case
-  during the step, MPU regions the debugger turns off or a DWT watchpoint over them, the spike decides by cost.
-- Each input runs with PRIMASK and FAULTMASK 0, then with its own where the first completed; each run twice.
+The runner spike ([runner.md](spikes/runner.md)) built and measured this run; the human's changes after it are the
+DebugMonitor step, 160 MHz, the read-only code window, and one run per case.
+- The runner sets the core clock to 160 MHz (PLL1, voltage range 1, FLASH_ACR.LATENCY 4, the oracle's one FLASH
+  write), reads the batch from SRAM3, and per run fills the data and stack windows' changed bytes from the pattern,
+  sets the monitor with its own LDREX, sets the registers and CONTROL, and closes its own area and the batch with
+  MPU regions, leaving a 1 KiB gate; the code window is read-only to the case.
+- A run with PRIMASK and FAULTMASK 0: the runner steps it itself with the DebugMonitor step (DEMCR.MON_STEP, halting
+  debug off), and the DebugMonitor handler collects it.
+- A masked run stops at a BKPT at the case's pc. The debugger writes the instruction, and the xPSR where IT bits are
+  set, steps once with halting debug, and pends an NMI, whose stacking frees the runner's registers; the NMI handler
+  collects it. The debugger reads SP and the frame under it only where the runner asks.
+- Collecting: the runner reads DFSR, saves the registers and the changed bytes of the data and stack windows,
+  reads back the MPU and SCB, and appends the outcome.
+- A fault or an SVC is the runner's: its handlers record the exception number, CFSR, HFSR, and the stacked frame,
+  clear the sticky bits, and return into the runner. A lockup, pc 0xEFFF_FFFE, records the lockup and resets the
+  core, the runner and the MPU written again.
+- Each input runs with PRIMASK and FAULTMASK 0, then with its own where the first completed; `--verify` runs each
+  twice and fails on a difference.
 
 ## Incremental record
 A results line carries a hash of its input line: `<id>|<hash>|<outcome>|<outcome with the case's own>`. `record`
@@ -50,17 +57,18 @@ steps every input without a line of its id and hash, keeps the others, and write
 line of a removed id goes.
 
 ## Spike first
-On two classes, before the rest: the time per run against under 2 ms (go), above 5 ms back to the human; the core
-clock; the cost of closing the runner's area; the restore after a case leaves nPRIV, PSP, or a changed MPU; whether a
-stepped WFI retires, so that `wfi` is recorded or stays out; and every class on the board against today's
-`expected/` and the ISA tests, so the human sees how many model changes "the ISA tests pass" needs and decides
-whether they are this feature or one before it.
+The runner spike is done ([runner.md](spikes/runner.md)): every class on the board, the simulator differing only in
+the 8 `nocp` inputs of a coprocessor store with P, U, and W 0, which the board raises as UNDEFINSTR before the
+coprocessor check (DDI0553 rB.z §C2.4.215 orders them the other way); `wfi` retires when stepped and is recorded.
+Before the rest, the author measures the DebugMonitor step: the same outcomes as the halting step on two classes,
+the inputs that must stay with the debugger (BKPT, the debug events), and a full run's time at 160 MHz.
 
 ## Public API, for the human word for word
 - `./x vectors record [--class C]`: the inputs of the classes (all but none left out, without `--class`) without a
-  result line of their hash, on the board under `./x hw`; `--all` records every input again. `--oracle` goes, and so
-  do `conformance` and `list`'s oracle column. `./x vectors gen [--class C]`: inputs, the board's self-test, record,
-  expect. The usage text (cli.rs:27-32) and x's help (x:25-26) say the same.
+  result line of their hash, on the board under `./x hw`; `--all` records every input again; `--verify` runs each
+  input twice and fails on a difference. `--oracle` goes, and so do `conformance` and `list`'s oracle column.
+  `./x vectors gen [--class C]`: inputs, the board's self-test, record, expect. The usage text (cli.rs:27-32) and
+  x's help (x:25-26) say the same.
 - `results/<class>.txt`: header `R|<class name>|stm32u575`; a line `<id>|<hash>|<outcome with PRIMASK and FAULTMASK
   0>|<outcome with the case's own, or ->`. The accesses field goes.
 - `expected/<class>.txt`: header `E|<class name>|stm32u575`; a line `<id>|<primask faultmask>|<outcome>`: the case's
@@ -78,8 +86,8 @@ whether they are this feature or one before it.
   (conformance.rs:124-285), its expected lines in the format crate's files.
 - Unit tests: the format crate's round trips (moved), the layout's headroom test ([layout.md](layout.md)),
   `vectors-protocol`'s fill and compare, and `vectors-oracle` against the fakes: a batch, a fault, an SVC, a BKPT
-  case, a `b .` case, an IT state, a lockup, a run that differs, an escape, a stale input, a refused board (TZEN 1,
-  RDP not 0xAA), and `expect` failing on a missing result.
+  case, a `b .` case, an IT state, a lockup, a run under `--verify` that differs, a run on each stepping mechanism,
+  an escape, a stale input, a refused board (TZEN 1, RDP not 0xAA), and `expect` failing on a missing result.
 
 ## What it deletes
 `crates/sim-vectors-unicorn/`; qemu.rs, rsp.rs, conformance.rs, record.rs, toy.rs, and their tests; the prelude and
