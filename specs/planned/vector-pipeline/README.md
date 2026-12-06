@@ -65,7 +65,7 @@ Proposed; each design note may split or merge them.
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the stop after one instruction, the common layout, QEMU's transport, and the baseline (reports: [baseline](spikes/baseline.md), [stop](spikes/stop.md), [layout](spikes/layout.md), [transport](spikes/transport.md)) | the spike reports | done |
 | 2 | [The machine and the layout](machine-and-layout.md): QEMU on `mps2-an521` with DSP and FPU, every case in Non-secure state (the prelude sets up the SAU and the memory protection controllers), the windows at addresses that are RAM on the AN521 and the STM32U585, Unicorn's map the same; every vector regenerated in today's format | Unicorn and QEMU; the classes the spike found byte-identical stay so where the layout doesn't change them | done (gate passed on 9dddb0eaf) |
-| 3 | The three steps and their files: `inputs`, `record`, `expect`, the memory pattern, the mask probe in each oracle, the ISA tests' reader; `check`, the `again` rows, shrinking, the alternatives, and `hw-capture-queue/` gone; every vector regenerated | every outcome of feature 2's vectors in `expected/`, unchanged, but the `again` rows' | not started |
+| 3 | [The three steps and their files](three-steps.md): `inputs`, `record`, `expect`, the memory pattern, the mask probe in each oracle, the ISA tests' reader; `check`, the `again` rows, shrinking, the alternatives, and `hw-capture-queue/` gone; every vector regenerated | every outcome of feature 2's vectors in `expected/`, unchanged, but the `again` rows' | not started |
 
 ## Measured
 Feature 1's [baseline](spikes/baseline.md): `gen --class all` takes 61.2 s on 14 threads and 211.2 s on one
