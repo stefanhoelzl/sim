@@ -148,6 +148,8 @@ struct Script {
     control: u32,
     /// A special register the target description leaves out.
     without: &'static str,
+    /// Where the Secure part's BXNS goes: `None`, to the Non-secure part.
+    secure_to: Option<u32>,
 }
 
 const SCRIPT: Script = Script {
@@ -158,6 +160,7 @@ const SCRIPT: Script = Script {
     skips: 0,
     control: 0,
     without: "",
+    secure_to: None,
 };
 
 /// The target description: the core registers and the special ones at 26 to 31.
@@ -197,10 +200,11 @@ fn regs_reply(sp: u32, pc: u32, xpsr: u32) -> String {
     )
 }
 
-/// Where a step of the prelude's Secure part at `pc` goes: MOVW and MOVT on by 4, the BXNS to the Non-secure part.
-fn secure_step(pc: u32) -> u32 {
+/// Where a step of the prelude's Secure part at `pc` goes: MOVW and MOVT on by 4, the BXNS to the Non-secure part, or
+/// where `script` sends it.
+fn secure_step(pc: u32, script: &Script) -> u32 {
     match pc - layout::PRELUDE_SECURE {
-        8 => layout::PRELUDE,
+        8 => script.secure_to.unwrap_or(layout::PRELUDE),
         _ => pc + 4,
     }
 }
@@ -233,7 +237,7 @@ fn target(script: Script) -> impl FnMut(&str) -> String {
                 if (secure || prelude) && skips > 0 {
                     skips -= 1;
                 } else if secure {
-                    pc = secure_step(pc);
+                    pc = secure_step(pc, &script);
                 } else if prelude {
                     let length = 2 + 2 * u32::from(pc != layout::PRELUDE);
                     pc = script.prelude_to.unwrap_or(pc + length);
@@ -435,6 +439,41 @@ fn a_prelude_that_goes_elsewhere_is_an_error() {
         two_steps(script).unwrap_err(),
         OracleError::Protocol("prelude stopped at 0x00001234 (stop reply \"T05\")".into())
     );
+}
+
+/// A Secure part whose BXNS lands just past its own code, not at the Non-secure part, is an error too.
+#[test]
+fn a_secure_part_that_steps_past_its_end_is_an_error() {
+    let len = u32::try_from(prelude_secure().len()).unwrap();
+    let past = layout::PRELUDE_SECURE + len;
+    let script = Script {
+        secure_to: Some(past),
+        ..SCRIPT
+    };
+    assert_eq!(
+        two_steps(script).unwrap_err(),
+        OracleError::Protocol(format!(
+            "prelude stopped at {past:#010x} (stop reply \"T05\")"
+        ))
+    );
+}
+
+/// Every entry of a vector table but the stack's top is its handler's address with the Thumb bit: entry i at
+/// `handlers + 4 * i`.
+#[test]
+fn every_vector_table_entry_is_its_handler() {
+    for handlers in [layout::HANDLERS, layout::HANDLERS_NS] {
+        let table = vector_table(handlers);
+        let words: Vec<u32> = table
+            .chunks(4)
+            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+            .collect();
+        assert_eq!(words.len(), 64);
+        assert_eq!(words[0], layout::STACK_TOP);
+        for (i, &word) in (0u32..).zip(&words).skip(1) {
+            assert_eq!(word, (handlers + 4 * i) | 1, "{handlers:#x} {i}");
+        }
+    }
 }
 
 #[test]

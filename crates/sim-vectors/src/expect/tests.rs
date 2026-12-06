@@ -346,6 +346,45 @@ fn the_pairs_are_shown_or_left() {
     assert_eq!(never + e.left.len(), e.pairs.left, "{:?}", e.never);
 }
 
+/// Only the design's rows count for the pairs: where the oracles disagree on every design row and agree on the
+/// triples' and the other rows, no pair is shown and every pair left has the design rows' reason.
+#[test]
+fn only_the_design_rows_show_pairs() {
+    let class = class("mov-movs-register-shifted-register");
+    let inputs = inputs_rules(class, &rules_of(class));
+    let mut design = BTreeSet::new();
+    for (e, rule) in rules_of(class).iter().enumerate() {
+        let plan = Plan::new(class, e, rule.as_ref().unwrap());
+        let rows = Rows::of(&plan);
+        let encoding = plan.rule().encoding;
+        design.extend(
+            rows.design
+                .rows
+                .iter()
+                .map(|r| format!("{encoding} {}", r.name)),
+        );
+        assert!(!rows.triples.rows.is_empty() || !rows.others.is_empty());
+    }
+    let mut results: Vec<ResultFile> = ["a", "b"]
+        .into_iter()
+        .map(|name| record(&inputs, &mut Toy::new(name), &GO_ON).unwrap())
+        .collect();
+    for r in &mut results[1].results {
+        if design.contains(&r.id) {
+            r.plain = Outcome::Exception(Exception::Svc);
+        }
+    }
+    let e = expect(class, &inputs, &results).unwrap();
+    assert_eq!(e.pairs.shown, 0, "{:?}", e.pairs);
+    assert_ne!(e.left.len(), 0);
+    assert!(
+        e.left.iter().all(|l| l.ends_with(": 1 disagree")),
+        "{:?}",
+        e.left
+    );
+    assert_ne!(e.totals().0, 0, "the other rows have their outcome");
+}
+
 mod the_triples_are_counted {
     use super::check_triples;
 

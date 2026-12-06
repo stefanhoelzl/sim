@@ -1227,6 +1227,43 @@ fn a_load_of_the_pc_is_from_an_aligned_address() {
     );
 }
 
+/// A load of the pc whose base is its own index, of each shift and each unaligned offset: the base is the middle
+/// divided by 1 + 2^shift, a multiple of 4, plus the offset, its low bits cleared where the address, the base plus the
+/// base shifted, isn't a multiple of 4.
+#[test]
+fn an_own_index_load_of_the_pc_is_aligned_for_each_shift_and_offset() {
+    let p = plan("LDR (register)", "T2");
+    let own = p.design().rows.into_iter().find(|row| {
+        let f = p.rule().fields_of(row.word.word());
+        f.get('n') == f.get('m') && f.get('n') < 13
+    });
+    let own = own.unwrap();
+    let offset_column = p.columns.iter().position(|c| *c == Column::Offset);
+    let (mut cleared, mut kept) = (0, 0);
+    for (shift, offset) in (0..4).flat_map(|s| (1..4).map(move |o| (s, o))) {
+        let mut row = own.clone();
+        row.word = Insn::from_word(row.word.word() & !0x30 | 0xF000 | shift << 4, true);
+        row.offset = offset;
+        if let Some(c) = offset_column {
+            row.levels[c] = 0;
+        }
+        let f = p.rule().fields_of(row.word.word());
+        let n = f.get('n') as usize;
+        let base = ((super::case::MIDDLE / (1 + (1 << shift))) & !3) + offset;
+        let address = base.wrapping_add(base << shift);
+        let want = if address.is_multiple_of(4) {
+            base
+        } else {
+            base & !3
+        };
+        cleared += usize::from(want != base);
+        kept += usize::from(want == base);
+        let state = p.case(&row).unwrap().case.state;
+        assert_eq!(state.regs[n], want, "shift {shift} offset {offset}");
+    }
+    assert!(cleared > 0 && kept > 0, "{cleared} {kept}");
+}
+
 /// The base that makes an address a multiple of 4: kept where it is one, its low bits cleared where it is its own index,
 /// else what it adds taken off the aligned address.
 #[test]

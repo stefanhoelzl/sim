@@ -283,6 +283,41 @@ fn gen_prints_the_disagreements_and_the_pairs_left() {
     );
 }
 
+/// The six counts of an `expect` line: the cases, the expected outcomes, and each reason's, in their order.
+fn counts(line: &str) -> Vec<usize> {
+    let (_, rest) = line.split_once(": ").unwrap();
+    let parts = rest.split(", ").take(6);
+    let number = |part: &str| -> usize {
+        let digits = part
+            .split(' ')
+            .find(|w| w.bytes().all(|b| b.is_ascii_digit()));
+        digits.unwrap().parse().unwrap()
+    };
+    parts.map(number).collect()
+}
+
+/// `expect`'s last line holds the sums of its classes' lines: the cases, the expected outcomes, and each reason's.
+#[test]
+fn expects_totals_are_the_sums_of_its_classes() {
+    let root = scratch("totals");
+    let r = root.display();
+    let (code, out) = cli(&format!("gen --class udiv,clz --root {r}"), &mut quirky);
+    assert_eq!(code, 0, "{out}");
+    let classes: Vec<Vec<usize>> = out
+        .lines()
+        .filter(|l| l.starts_with("expect udiv: ") || l.starts_with("expect clz: "))
+        .map(counts)
+        .collect();
+    assert_eq!(classes.len(), 2, "{out}");
+    let sums: Vec<usize> = (0..6).map(|k| classes[0][k] + classes[1][k]).collect();
+    let last = counts(out.lines().last().unwrap());
+    assert_eq!(last, sums, "{out}");
+    assert!(
+        classes.iter().all(|c| c[0] > 0 && c[1] > 0) && sums[2] > 0,
+        "{out}"
+    );
+}
+
 /// `gen` writes nothing it can't: a directory of the root that is a file is a host error, at each kind of file.
 #[test]
 fn gen_fails_where_a_file_cant_be_written() {

@@ -154,6 +154,31 @@ fn each_format_error_names_its_text() {
     );
 }
 
+/// Each pattern's bytes at `0x2800_0104` to `0x2800_0107`, worked by hand from tests/vectors/README.md "The patterns'
+/// bytes": `f<k>` is `2 + (a × 37 mod 125)` with bit 7 the k-th sign, `t2` a lane of
+/// `0x2000_4000 + ((a >> 2) mod 256) × 64 + 2`, `s` the nibble `(a mod 16) × 5 + 3 mod 16` over 6.
+#[test]
+fn each_patterns_bytes_are_the_readmes() {
+    let bytes = [
+        (0x2800_0104, [0x34, 0xb4, 0x34, 0xb4, 0x42, 0x76]),
+        (0x2800_0105, [0xd9, 0x59, 0x59, 0xd9, 0x50, 0xc6]),
+        (0x2800_0106, [0x7e, 0xfe, 0xfe, 0xfe, 0x00, 0x16]),
+        (0x2800_0107, [0xa6, 0x26, 0xa6, 0xa6, 0x20, 0x66]),
+    ];
+    let memories = [
+        Memory::Function(0),
+        Memory::Function(1),
+        Memory::Function(2),
+        Memory::Function(3),
+        Memory::Targets(2),
+        Memory::Store,
+    ];
+    for (addr, want) in bytes {
+        let got = memories.map(|m| m.byte(addr, false));
+        assert_eq!(got, want, "{addr:#x}");
+    }
+}
+
 /// A state with other masks keeps everything else.
 #[test]
 fn a_state_with_masks_keeps_the_rest() {
