@@ -68,7 +68,9 @@ Proposed; each design note may split or merge them.
 | 13 | The bus's route and the frameless helper (the human, 2026-12-05): the realistic bench machine and its baseline, then one comparison tree over all windows built at compile time from the description, for `read`, `write`, and `peek`, the slot table and every 16 MB structure of the bus deleted, then the helper without a frame (`A-frameless-helper`, [ideas](../../backlog/ideas.md)) ([note](route.md)) | as 3 to 6 | done |
 | 14 | Code tracking by the target's answer (the human, 2026-12-05): `WriteResponse` accepted or ignored, a translated range per target discarded by an accepted write into it, `TargetId`, `ExecutableMemory` renamed `Peek`, executability the ISA's by region; the core's marks and their 16 MB flag deleted; after 13 ([note](code-tracking.md)) | as 3 to 6 | done |
 | 15 | Models inlined into the access: the public API text of `MemoryMapped`'s speed section agreed (the human, 2026-12-05); after 13 ([note](inline-models.md)) | as 3 to 6 | done |
-| 16 and on | Open: whether and how there is a fast path is the human's decision on the numbers after 15. The study's assembly stub per access form, the register map of the call site (the studies' 4a), and the ideas of feature 7's reports wait for it | | open |
+| 16 | Every target's view (the human, 2026-12-06): `MemoryView` in place of `MemoryMapped`, one mechanism; the view's bytes a `View<N>`, its ranges constants of the model's type, the callbacks before the access; RAM, flash, the bench blocks, and every test chip as views; after 15 ([note](views.md)) | as 3 to 6 | draft |
+| 17 | The fast path from the memory map (the human, 2026-12-06): the chip's plain ranges with their access handed to the translator, one inline at main's shape, the others in cold code, then the helper; a write limit per range below its translated code; a store that changes code patches its instruction's exit; after 16 ([note](fast-path.md)) | as 3 to 6; the same observations with the map empty | draft |
+| 18 and on | Open: the study's assembly stub per access form, the register map of the call site (the studies' 4a), the per-site cache, and the ideas of feature 7's reports, if a measurement after 17 asks for them | | open |
 
 Feature 1 may reshuffle the benchmarks' parts, and features 2, 5, and 6 follow it. Features 5a and 6a need no code of
 sim and run beside feature 4; 5b and 6b build on 4 and on them (the human, 2026-12-02,
@@ -103,6 +105,8 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
   `frameless-helper.md`, which stays on its branch `feature-13-draft` as evidence
 - [code-tracking.md](code-tracking.md): feature 14's design note, code tracking by the target's answer
 - [inline-models.md](inline-models.md): feature 15's design note, models inlined into the access
+- [views.md](views.md): feature 16's design note, every target's view
+- [fast-path.md](fast-path.md): feature 17's design note, the fast path from the memory map
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
