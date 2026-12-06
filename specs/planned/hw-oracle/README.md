@@ -65,8 +65,8 @@ which need a capture design of their own; the capture board; an emulator oracle 
 - After each step the oracle checks for the lockup address 0xEFFF_FFFE in the pc: a halting step ends a lockup, so
   DHCSR.S_LOCKUP reads 0 (DDI0553 rB.z §D1.2.39 p.1534).
 - `record` is incremental: it steps only inputs without a result line of their hash, so a plan edit costs seconds. A
-  full run follows a change of the oracle's setup: under 8 minutes at feature 2's target of 2 ms per run, about 3.5 runs per input
-  over 64 305 inputs.
+  full run follows a change of the oracle's setup: under 8 minutes at feature 2's target of 2 ms per run, about 3.5
+  runs per input over 64 305 inputs.
 
 ## Features
 Proposed; each design note may split or merge them.
