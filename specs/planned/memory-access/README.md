@@ -1,6 +1,7 @@
 # Milestone: memory access, one path for load, store, and fetch
 
-Status: planning; its features get their design notes one by one. Builds on
+Status: done, features 1 to 17, on main 9c5e37f5a, the gate passing at b8706ddda; the merge into `main` waits for the
+human's approval. Builds on
 [handler-tier](../handler-tier/README.md) and [vectors-and-speed](../vectors-and-speed/README.md). Concept:
 [concept.md](concept.md).
 
