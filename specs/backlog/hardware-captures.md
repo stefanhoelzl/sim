@@ -19,5 +19,4 @@ capture: the firmware knows only the driver module, the host tool the SoC board 
 How values measured on a real STM32U585 settle the HW-CHECK deviations. The process keeps only the HW-CHECK tag
 and specs/hardware/capture-queue.md (.claude/agents/reconciler.md).
 
-- `A-hw-capture-design`: the capture design: which board and probe, how a capture is recorded, cited and turned into a test; input: the questions in specs/hardware/capture-queue.md (human 2026-11-02 Hardware captures)
-- `A-vectors-hw-oracle`: the hardware oracle of the ISA vectors: `./x vectors record --oracle stm32u585` steps each case on the STM32U585 (TZEN = 0, Non-secure) over SWD through `./x hw`, no guest harness; its results replace the emulators' (specs/planned/vector-pipeline/README.md, the human 2026-12-06)
+- `A-hw-capture-design`: the capture design: which board and probe, how a capture is recorded, cited and turned into a test; input: the questions in specs/hardware/capture-queue.md but the ISA items 1, 4, 5, 6, 8, 9, 10, 11, and 23, which the hw-oracle milestone answers on a NUCLEO-U575ZI-Q (specs/planned/hw-oracle/README.md): the peripheral and timing captures (TIM, GPDMA, RCC, ICACHE, cycle costs, USART) (human 2026-11-02 Hardware captures, 2026-12-06)
