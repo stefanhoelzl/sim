@@ -1,6 +1,6 @@
 # Milestone: the vector pipeline, inputs and results apart
 
-Status: its three features done, the mutation run and the merge left; the human agreed the milestone (2026-12-06)
+Status: its three features and the mutation run done, the merge left; the human agreed the milestone (2026-12-06)
 and, after feature 1's spikes, dropped the guest harness (2026-12-06). Builds on
 [fast-tests](../fast-tests/README.md) feature 12b, the generator's rows from a tree of field levels.
 
@@ -77,6 +77,17 @@ spike](spikes/regions.md)); the regeneration gives 64 305 cases, 64 058 expected
 357 `again` rows, each unchanged), and `-disagree` 9, `-unpredictable` 127, `-platform` 94, `-unexpected` 17; 430
 disagreements, 421 of them ruled; pairs 204 082 of 209 953 shown, triples 10 149 of 10 535; `gen --class all` 180 s on
 `./x`'s threads, on a loaded host.
+
+## Mutation run
+`./x mutants --base de3834e99` on 330b79e35: sim-vectors 337 caught, 14 missed, 115 unviable; the other crates had
+none. The missed, none a missing test (the diff read of the survivors):
+- `conformance.rs:30`: only the conformance run on QEMU can see it (tooling backlog `A-vectors-conformance-unmapped`).
+- `format.rs:304:36` (`|` to `^`): the low byte is at most 126, so bit 7 is clear and both give the same byte.
+- `format.rs:307:73` (`|` to `^`): the shifted nibble's low four bits are 0.
+- `oracle.rs:105`: `Vec::leak(Vec::new())` is the same empty slice as `&[]`.
+- `oracle.rs:153-160`, nine in `prelude_secure`: each `|` joins bit fields that don't overlap, and for `PRELUDE`
+  (0x1800, pinned by oracle/tests.rs) the shifted bits are 0, so every mutant gives the same bytes.
+- `qemu.rs:95:37` (`|` to `^`): a handler's address is even, so both set bit 0.
 
 ## Decisions
 The human's, 2026-12-06, each with its reason where one was given.

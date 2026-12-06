@@ -10,3 +10,6 @@ the items it touches.
 ## Topic: build
 - `A-container-cut-down`: the container image keeps its Rust and cargo tools only for the corpus build and `./x hw` (its tag is the corpus key, human 2026-11-24); when the last Rust user leaves it, cut the image down to what remains (milestone-process-tooling.md feature 3)
 - `A-cargo-incremental`: decide whether `./x cargo` sets `CARGO_INCREMENTAL=0`: the native dev build's target was 20 GB against the spike's 14 GB, most likely from the incremental data; measure it, about 6 GB per worktree (specs/planned/process-tooling/measurements.md "What stayed open")
+
+## Topic: vectors
+- `A-vectors-conformance-unmapped`: crates/sim-vectors/src/conformance.rs:30 `UNMAPPED`: only `./x vectors conformance` on QEMU can see a wrong value; Unicorn maps neither 0x2002_0000 nor 0x1FFE_0000, and the mutation run starts no QEMU (vector-pipeline's mutation run, 2026-12-06)
