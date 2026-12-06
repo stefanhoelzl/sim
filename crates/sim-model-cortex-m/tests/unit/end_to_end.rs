@@ -6,7 +6,7 @@ use object::Endianness;
 use object::elf::{EM_ARM, ET_EXEC, PF_R, PT_LOAD, STB_GLOBAL, STT_FUNC, STT_OBJECT};
 use object::write::StringId;
 use object::write::elf::{FileHeader, ProgramHeader, Sym, Writer};
-use sim::memory::{Peek, Width};
+use sim::memory::Width;
 use sim::time::{CycleAt, Instant};
 
 use sim_model_bench::cpu_only::{
@@ -217,11 +217,11 @@ fn the_machine_has_the_u585_s_flash_and_sram() {
     }
     // Code runs from the flash and from the SRAM: a fetch from either reads.
     assert_eq!(
-        space.peek(FLASH + FLASH_SIZE - 4, Width::W32),
+        space.fetch(FLASH + FLASH_SIZE - 4, Width::W32),
         Ok(0xA5A5_A5A5)
     );
     assert_eq!(
-        space.peek(SRAM + SRAM_SIZE - 4, Width::W32),
+        space.fetch(SRAM + SRAM_SIZE - 4, Width::W32),
         Ok(0xA5A5_A5A5)
     );
     for end in [FLASH + FLASH_SIZE, SRAM + SRAM_SIZE] {

@@ -159,8 +159,8 @@ fn an_access_outside_the_ram_and_the_flash_takes_the_slow_path() {
     assert_eq!(run(&mut translator, &mut core, 14), RunEnd::BudgetSpent);
     assert_eq!((core.state.r[1], core.state.r[6]), (0x100, 0x6019_6811));
     assert_eq!(word(core.bus(), EXTRA, EXTRA + 4), 0x100);
-    let flash = &core.bus().state().code;
-    assert_eq!(flash.bytes()[..4], [0x11, 0x68, 0x19, 0x60]);
+    let flash = core.bus().view(CODE).unwrap();
+    assert_eq!(flash[..4], [0x11, 0x68, 0x19, 0x60]);
     // LDR 3, STR 4, LDR 3, STR 4.
     assert_eq!(
         (core.state.pc, core.budget.now()),

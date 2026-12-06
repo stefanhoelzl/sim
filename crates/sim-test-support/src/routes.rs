@@ -84,16 +84,34 @@ macro_rules! test_routes {
         $(
             #[test]
             fn $name() {
-                use ::sim::memory::{Chip, ReadResponse, Bus, Target, Width, WriteResponse};
+                use ::sim::memory::{Access, BusFault, CallbackRange, Chip, Bus, MemoryView, Target, View, Width};
                 use ::sim::{AccessKind, Fault, FaultKind, Transfers};
 
                 /// The offset and the bytes of each access the targets saw.
                 type Seen = Vec<(u32, u32)>;
+                /// A model that records each access in its window, all of it one callback range both ways: a read
+                /// answers 0, a write stores nothing. Each recording target takes its description target's shape, so
+                /// that its window is the description's; its callbacks take every access in it.
+                struct Recorder<'a>(&'a mut Seen);
+                impl MemoryView for Recorder<'_> {
+                    const SIZE: u32 = u32::MAX & !3;
+                    const BACKED: u32 = 0;
+                    const RANGES: &'static [CallbackRange] =
+                        &[CallbackRange { start: 0, end: u32::MAX & !3, read: true, write: true }];
+                    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+                        self.0.push((access.offset(), access.width().bytes()));
+                        Ok(0)
+                    }
+                    fn write(&mut self, _: &mut View<'_>, _: usize, access: Access, _: u32) -> Result<(), BusFault> {
+                        self.0.push((access.offset(), access.width().bytes()));
+                        Ok(())
+                    }
+                }
                 const WINDOWS: [(u32, u32); $description.len()] = {
                     let mut windows = [(0, 0); $description.len()];
                     let mut k = 0;
                     while k < windows.len() {
-                        windows[k] = ($description[k].base, $description[k].size);
+                        windows[k] = ($description[k].base, $description[k].shape.size());
                         k += 1;
                     }
                     windows
@@ -101,20 +119,15 @@ macro_rules! test_routes {
                 const RECORDING: &[Target<Seen>] = &{
                     let mut targets = [Target::<Seen> {
                         base: 0,
-                        size: 0,
-                        peek: None,
-                        read: |seen, access| {
-                            seen.push((access.offset(), access.width().bytes()));
-                            Ok(ReadResponse::new(0))
-                        },
-                        write: |seen, access, _| {
-                            seen.push((access.offset(), access.width().bytes()));
-                            Ok(WriteResponse::Accepted)
+                        shape: ::sim::memory::Shape::of::<Recorder<'static>>(),
+                        read: |seen, view, access| ::sim::memory::read(&mut Recorder(seen), view, access),
+                        write: |seen, view, access, value| {
+                            ::sim::memory::write(&mut Recorder(seen), view, access, value)
                         },
                     }; WINDOWS.len()];
                     let mut k = 0;
                     while k < targets.len() {
-                        (targets[k].base, targets[k].size) = WINDOWS[k];
+                        (targets[k].base, targets[k].shape) = ($description[k].base, $description[k].shape);
                         k += 1;
                     }
                     targets
@@ -136,7 +149,7 @@ macro_rules! test_routes {
                     let route = $crate::routes::expected(&WINDOWS, addr, bytes);
                     let fault = |access| Fault { kind: FaultKind::Bus, addr, access };
                     let transfers = Transfers::split(addr, width);
-                    let read = transfers.read(&mut |t| soc.read(t, || at));
+                    let read = transfers.read(&mut |t| soc.read(t, || at).map(|(value, _)| value));
                     let write = transfers.write(0, &mut |t, v| soc.write(t, v, || at));
                     let reads = route.map(|_| 0).ok_or(fault(AccessKind::Read));
                     let writes = route.map(|_| ()).ok_or(fault(AccessKind::Write));

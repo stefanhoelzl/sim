@@ -5,7 +5,7 @@
 //!
 //! The encodings follow DDI0553 rB.z, each at its instruction.
 
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Transfer, Width};
+use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
 use sim::time::CycleAt;
 use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::{marked, stats, write};
@@ -25,25 +25,23 @@ const SIZE: u32 = 0x100;
 /// The test chip's state: a RAM per target.
 #[derive(Clone, Debug, PartialEq)]
 struct Pair {
-    low: Ram,
-    high: Ram,
+    low: Ram<SIZE>,
+    high: Ram<SIZE>,
 }
 
-/// The test chip: two RAMs with `peek` in one 16 MB, a gap between them.
+/// The test chip: two RAMs in one 16 MB, a gap between them.
 const DESCRIPTION: &[Target<Pair>] = &[
     Target {
         base: LOW,
-        size: SIZE,
-        peek: Some(|c, offset, width| c.low.peek(offset, width)),
-        read: |c, access| c.low.read(access),
-        write: |c, access, value| c.low.write(access, value),
+        shape: Shape::of::<Ram<SIZE>>(),
+        read: |c, view, access| sim::memory::read(&mut c.low, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.low, view, access, value),
     },
     Target {
         base: HIGH,
-        size: SIZE,
-        peek: Some(|c, offset, width| c.high.peek(offset, width)),
-        read: |c, access| c.high.read(access),
-        write: |c, access, value| c.high.write(access, value),
+        shape: Shape::of::<Ram<SIZE>>(),
+        read: |c, view, access| sim::memory::read(&mut c.high, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.high, view, access, value),
     },
 ];
 
@@ -55,12 +53,27 @@ impl Chip for Two {
     const TARGETS: &'static [Target<Pair>] = DESCRIPTION;
 }
 
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): each RAM's.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = DESCRIPTION.iter().map(|t| t.shape).collect();
+    assert_eq!(shapes, [Shape::of::<Ram<SIZE>>(); 2]);
+}
+
 /// `BKPT #0` (§C2.4.25): a block of one instruction, which the run ends at.
 const BKPT: u16 = 0xBE00;
 
 /// A core on the test chip whose every halfword is a BKPT, and a translator.
 fn machine() -> (Translator<Armv8m, Two>, Core<Armv8m, Bus<Two>>) {
-    let ram = || Ram::new(BKPT.to_le_bytes().repeat(SIZE as usize / 2));
+    let mut bus = Bus::new(Pair {
+        low: Ram,
+        high: Ram,
+    });
+    for base in [LOW, HIGH] {
+        bus.view_mut(base)
+            .unwrap()
+            .copy_from_slice(&BKPT.to_le_bytes().repeat(SIZE as usize / 2));
+    }
     let core = Core::new(
         isa(48),
         Armv8mState {
@@ -69,10 +82,7 @@ fn machine() -> (Translator<Armv8m, Two>, Core<Armv8m, Bus<Two>>) {
         },
         clock(),
         CycleBudget::new(CycleAt::ZERO),
-        Bus::new(Pair {
-            low: ram(),
-            high: ram(),
-        }),
+        bus,
     );
     (Translator::new().unwrap(), core)
 }

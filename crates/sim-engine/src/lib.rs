@@ -18,8 +18,8 @@
 //!
 //! The [`Core`] is the bus's one master (specs/planned/memory-access/bus.md): it keeps the code tracking, per target of
 //! its chip the range of the bytes a translator fetched through it, and the key of its code. The bus answers each write
-//! of the core with the target that accepted it; one that a target with `peek` accepted into its range takes a fresh
-//! key, whether or not its bytes changed (specs/planned/memory-access/code-tracking.md). The cache holds the code of one
+//! of the core with what it changed of a target's bytes; a change in the target's range takes a fresh key, whether or
+//! not the bytes' values changed (specs/planned/memory-access/views.md, "Code tracking"). The cache holds the code of one
 //! key: every return to Rust compares the core's key with it and flushes the cache where they differ, a new core, a
 //! clone, a change through [`Core::bus_mut`], or a store into translated code, which leaves the block at the next
 //! instruction (specs/planned/memory-access/code-in-ram.md).
@@ -27,7 +27,7 @@
 //! ```
 //! use core::num::NonZeroUsize;
 //!
-//! use sim::memory::{Bus, Chip, Peek, MemoryMapped, Target};
+//! use sim::memory::{Bus, Chip, Shape, Target};
 //! use sim_model_bench::memory::Flash;
 //! use sim::time::{Clock, CycleAt, Cycles1, Freq};
 //! use sim::{CycleBudget, RunEnd};
@@ -37,20 +37,20 @@
 //! let priority_bits = PriorityBits::Four;
 //! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
 //! // MOVS r0, #42; ADDS r0, #1; B .
-//! let code = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
+//! let code: Vec<u8> = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
 //! // A chip of one flash at 0 that holds the code.
 //! struct OneFlash;
 //! impl Chip for OneFlash {
-//!     type State = Flash;
-//!     const TARGETS: &'static [Target<Flash>] = &[Target {
+//!     type State = Flash<8>;
+//!     const TARGETS: &'static [Target<Flash<8>>] = &[Target {
 //!         base: 0,
-//!         size: 6,
-//!         peek: Some(|flash, offset, width| flash.peek(offset, width)),
-//!         read: |flash, access| flash.read(access),
-//!         write: |flash, access, value| flash.write(access, value),
+//!         shape: Shape::of::<Flash<8>>(),
+//!         read: sim::memory::read,
+//!         write: sim::memory::write,
 //!     }];
 //! }
-//! let bus = Bus::<OneFlash>::new(Flash::new(code));
+//! let mut bus = Bus::<OneFlash>::new(Flash);
+//! bus.view_mut(0).unwrap()[..code.len()].copy_from_slice(&code);
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let budget = CycleBudget::new(CycleAt::new(2));
@@ -77,7 +77,7 @@ use core::num::NonZeroUsize;
 use std::io;
 
 use sim::Fault;
-use sim::memory::{Bus, Chip, Peek};
+use sim::memory::{Bus, Chip, Code as BusCode};
 use sim::time::{Clock, CycleCount};
 use sim::{
     AccessTable, BlockKey, BlockOut, Boundary, CycleBudget, ExitReason, HostFlags, Layout, RunEnd,
@@ -106,7 +106,7 @@ const KEPT: usize = 64 << 10;
 ///
 /// The bus is private: it changes only through [`Core::bus_mut`], which forgets what was translated, or through the
 /// core's own writes, whose answers it tests against the ranges. It is the last field, so that a core coerces to one of `dyn`
-/// [`Peek`], as the engine runs it.
+/// [`Code`](sim::memory::Code), as the engine runs it.
 #[derive(Debug)]
 pub struct Core<I: Translate, B: ?Sized> {
     /// The instruction set and the cost of its classes.
@@ -371,7 +371,12 @@ impl<I: Translate, C: Chip> Translator<I, C> {
     fn with_tables(bytes: usize, kept: usize) -> io::Result<Self> {
         // invariant-not-enforced: space-is-the-core (bus.md): the engine gets the helpers of `I` and `C`, and only this
         // translator, whose cores are `Core<I, Bus<C>>`, runs it.
-        Engine::with_tables(bytes, kept, native::helpers::<I, C>()).map(|engine| Self {
+        Engine::with_tables(
+            bytes,
+            kept,
+            (native::helpers::<I, C>(), Bus::<C>::READS_CHANGE),
+        )
+        .map(|engine| Self {
             engine,
             chip: PhantomData,
         })
@@ -420,13 +425,19 @@ struct Engine<I: Translate> {
     stats: Stats,
     /// The access of each form the code calls: the helpers of the translator's chip type.
     access: AccessTable,
+    /// Whether a load of the chip may change translated code (`Bus::READS_CHANGE`).
+    reads_change: bool,
     isa: PhantomData<fn() -> I>,
 }
 
 impl<I: Translate> Engine<I> {
     /// An engine whose arena holds `bytes`, whose table of the blocks stops compile keeps `kept` of them, and whose code
     /// calls `access`.
-    fn with_tables(bytes: usize, kept: usize, access: AccessTable) -> io::Result<Self> {
+    fn with_tables(
+        bytes: usize,
+        kept: usize,
+        (access, reads_change): (AccessTable, bool),
+    ) -> io::Result<Self> {
         __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
             .and_then(|()| Arena::new(bytes))
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
@@ -445,6 +456,7 @@ impl<I: Translate> Engine<I> {
                 boundaries: Boundaries::with_capacity(bytes),
                 stats: Stats::default(),
                 access,
+                reads_change,
                 isa: PhantomData,
             })
     }
@@ -480,6 +492,7 @@ impl<I: Translate> Engine<I> {
             exit: self.arena.base() + stubs.exit,
             access: self.access.clone(),
             changed: native::CHANGED,
+            reads_change: self.reads_change,
             word: native::WORD,
             saved: isa
                 .save_map()
@@ -503,7 +516,7 @@ impl<I: Translate> Engine<I> {
 
     /// The key check, at every return to Rust: the cache takes the key of `core`'s code, at the first run
     /// without a flush, else after a flush where it held another, which also clears the context's `changed`.
-    fn check(&mut self, core: &Core<I, dyn Peek>) {
+    fn check(&mut self, core: &Core<I, dyn BusCode>) {
         let key = core.code.key();
         match self.code {
             Some(held) if held == key => {}
@@ -526,7 +539,7 @@ impl<I: Translate> Engine<I> {
     /// The code of the block at `key`, written into `out` at its first execution: code that runs at any address.
     fn block(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         key: BlockKey,
     ) -> Result<usize, Fault> {
@@ -544,7 +557,7 @@ impl<I: Translate> Engine<I> {
     /// Writes the block at `key` into `out`, or its first `count` instructions; the core widens its ranges over what they
     /// were fetched from.
     fn write(
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         key: BlockKey,
         count: Option<NonZeroUsize>,
@@ -591,7 +604,7 @@ impl<I: Translate> Engine<I> {
     /// indirect table, so that the run goes on from the state.
     fn once(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
         count: NonZeroUsize,
@@ -622,7 +635,7 @@ impl<I: Translate> Engine<I> {
     /// is full, where it was placed, for the arena to take it back after its run.
     fn compile(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         span: Span,
         entry: *const u8,
@@ -644,7 +657,7 @@ impl<I: Translate> Engine<I> {
     /// run's entry and at each return to Rust.
     fn run_with(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
     ) -> RunEnd {
@@ -679,7 +692,7 @@ impl<I: Translate> Engine<I> {
     /// Runs the code at `block` from Rust until it returns; the end of the run, or `None` to go on.
     fn enter(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
         block: usize,
@@ -696,7 +709,7 @@ impl<I: Translate> Engine<I> {
     /// What the run does after an exit for `reason`.
     fn left(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
         reason: ExitReason,
@@ -713,7 +726,7 @@ impl<I: Translate> Engine<I> {
     /// its word.
     fn execute(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         at: At,
         stop: Option<(Boundary, u32)>,
     ) -> ExitReason {
@@ -761,7 +774,7 @@ impl<I: Translate> Engine<I> {
     #[inline(never)]
     fn partial(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
     ) -> Option<RunEnd> {
@@ -778,7 +791,7 @@ impl<I: Translate> Engine<I> {
 
     /// The cached block that holds the pc of the state of `core` at one of its boundaries, where it can go on from the
     /// state: its offset in the arena, the boundary's number, the state it goes on from, and the host flags.
-    fn holding(&self, core: &Core<I, dyn Peek>) -> Option<(usize, usize, I::State, HostFlags)> {
+    fn holding(&self, core: &Core<I, dyn BusCode>) -> Option<(usize, usize, I::State, HostFlags)> {
         let (base, pc) = (self.arena.base(), core.isa.key(&core.state).pc);
         core.isa.earlier_keys(&core.state).find_map(|key| {
             let start = self.cache.get(key)? - base;
@@ -794,7 +807,7 @@ impl<I: Translate> Engine<I> {
     #[inline(never)]
     fn resumed(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
     ) -> Option<RunEnd> {
@@ -814,7 +827,7 @@ impl<I: Translate> Engine<I> {
     /// it where it does, and goes on with the instructions between them.
     fn run_inside(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         stub: *const u8,
         inside: Inside,
     ) -> Option<ExitReason> {
@@ -847,7 +860,7 @@ impl<I: Translate> Engine<I> {
     /// What the run does after an exit for `reason`: one only Rust can take goes on to its target while there is time.
     fn exited(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         reason: ExitReason,
     ) -> Option<RunEnd> {
@@ -865,7 +878,7 @@ impl<I: Translate> Engine<I> {
     /// Patches the unchained exit the context names to the block of the state, unless finding it flushed the arena.
     fn chain(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         pc: u32,
     ) -> Option<RunEnd> {
@@ -886,7 +899,7 @@ impl<I: Translate> Engine<I> {
     /// Fills the table's entry of `pc` with the block of the state.
     fn fill(
         &mut self,
-        core: &mut Core<I, dyn Peek>,
+        core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         pc: u32,
     ) -> Option<RunEnd> {
@@ -947,7 +960,7 @@ struct Placed {
 }
 
 /// The cycles before the deadline of `core`, which isn't reached.
-fn left<I: Translate>(core: &Core<I, dyn Peek>) -> u64 {
+fn left<I: Translate>(core: &Core<I, dyn BusCode>) -> u64 {
     core.budget.deadline().get() - core.budget.now().get()
 }
 
@@ -970,7 +983,7 @@ fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
 
 impl<I: Translate> Engine<I> {
     /// Runs `core` as [`Translator::run`] does, its bus that of the engine's access.
-    fn run(&mut self, core: &mut Core<I, dyn Peek>) -> RunEnd {
+    fn run(&mut self, core: &mut Core<I, dyn BusCode>) -> RunEnd {
         self.arena.memory().arm();
         let stubs = self.stubs(&core.isa);
         let mut out = self.out(&core.isa, stubs);
@@ -985,7 +998,7 @@ impl<I: Translate> Engine<I> {
 /// the indirect table after a start and a flush.
 #[cfg(test)]
 mod tests {
-    use sim::memory::{MemoryMapped, Target};
+    use sim::memory::{Shape, Target};
     use sim::time::{CycleAt, Cycles1, Freq};
     use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
     use sim_model_bench::memory::Flash;
@@ -1009,31 +1022,36 @@ mod tests {
     }
 
     /// The chip of the codes the tests run, one halfword or two: a flash at 0, its window 4 bytes.
-    const CHIP: &[Target<Flash>] = &[Target {
+    const CHIP: &[Target<Flash<4>>] = &[Target {
         base: 0,
-        size: 4,
-        peek: Some(Flash::peek),
-        read: Flash::read,
-        write: Flash::write,
+        shape: Shape::of::<Flash<4>>(),
+        read: sim::memory::read,
+        write: sim::memory::write,
     }];
 
     /// The test chip's type.
     struct FlashChip;
 
     impl Chip for FlashChip {
-        type State = Flash;
-        const TARGETS: &'static [Target<Flash>] = CHIP;
+        type State = Flash<4>;
+        const TARGETS: &'static [Target<Flash<4>>] = CHIP;
     }
 
-    /// Sorted and apart, checked at compile time; `even-ends` of the test chip: one window, its base and size
+    /// The target's shape is that of the model its functions reach (`shape-is-the-model-s`): the flash's.
+    #[test]
+    fn the_target_s_shape_is_its_model_s() {
+        assert_eq!(CHIP[0].shape, Shape::of::<Flash<4>>());
+    }
+
+    /// Sorted and apart, checked at compile time, of the test chip: one window, its base and size
     /// multiples of 4, and the flash of each code of an even length.
     #[test]
     fn the_test_chip_s_window_and_flashes_have_even_ends() {
         assert_eq!(CHIP.len(), 1);
-        assert_eq!((CHIP[0].base % 4, CHIP[0].size % 4), (0, 0));
+        assert_eq!((CHIP[0].base % 4, CHIP[0].shape.size() % 4), (0, 0));
         for code in [&[0x4770][..], &[0x3001, 0xE7FD]] {
             let core = core(code, 1);
-            assert_eq!(core.bus().state().bytes().len() % 2, 0);
+            assert_eq!(core.bus().view(0).unwrap().len() % 2, 0);
         }
     }
 
@@ -1048,7 +1066,9 @@ mod tests {
             dsp: true,
         };
         let isa = Armv8m::new(config, |_| Cycles1::ONE).unwrap();
-        let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+        let bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+        let mut bus = Bus::new(Flash);
+        bus.view_mut(0).unwrap()[..bytes.len()].copy_from_slice(&bytes);
         Core::new(
             isa,
             Armv8mState {
@@ -1057,7 +1077,7 @@ mod tests {
             },
             Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
             CycleBudget::new(CycleAt::new(cycles)),
-            Bus::new(Flash::new(bytes)),
+            bus,
         )
     }
 

@@ -3,9 +3,7 @@
 //! instruction's first cycle, as the instant tests (instants.rs) work out; a warm run of accesses allocates nothing.
 //! Each count and instant is worked out by hand from the test's costs (main.rs, `cost`) at 160 MHz, 6 250 ps a cycle.
 
-use sim::memory::{
-    Access, Bus, BusFault, MemoryMapped, Peek, ReadResponse, Target, Width, WriteResponse,
-};
+use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
@@ -28,57 +26,125 @@ enum Seen {
     Write(Access, u32),
 }
 
-/// A model that records each access before its model answers it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Recording<M> {
-    model: M,
+/// What a recording model saw, in the chip's state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Record {
     seen: Vec<Seen>,
 }
 
-impl<M: MemoryMapped> Recording<M> {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
-        self.seen.push(Seen::Read(access));
-        self.model.read(access)
+/// A model that records each access before its model answers it: one callback range both ways, from `FROM` to the
+/// window's end, over the bytes of the model `M`.
+struct Recording<'a, M, const FROM: u32> {
+    model: M,
+    record: &'a mut Record,
+}
+
+impl<M: MemoryView, const FROM: u32> MemoryView for Recording<'_, M, FROM> {
+    const SIZE: u32 = M::SIZE;
+    const BACKED: u32 = M::BACKED;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: FROM,
+        end: M::SIZE,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, view: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        self.record.seen.push(Seen::Read(access));
+        sim::memory::read(&mut self.model, view, access)
     }
 
-    fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
-        self.seen.push(Seen::Write(access, value));
-        self.model.write(access, value)
+    fn write(
+        &mut self,
+        view: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        self.record.seen.push(Seen::Write(access, value));
+        sim::memory::write(&mut self.model, view, access, value)
     }
 }
+
+/// The start of the recording flash's range: below it, the code's bytes, which the translator fetches, and a fetch
+/// faults in a range with a read callback.
+const FLASH_FROM: u32 = 0x40;
+
+/// The recording flash.
+type RecordingFlash<'a> = Recording<'a, Flash<CHIP_CODE>, FLASH_FROM>;
+
+/// The recording RAM.
+type RecordingRam<'a> = Recording<'a, Ram<CHIP_RAM>, 0>;
 
 /// The test chip: the code in a recording flash at `CODE`, a recording RAM at `RAM`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Chip {
-    flash: Recording<Flash>,
-    ram: Recording<Ram>,
+    flash: Record,
+    ram: Record,
 }
 
 const CHIP: &[Target<Chip>] = &[
     Target {
         base: CODE,
-        size: CHIP_CODE,
-        peek: Some(|c, offset, width| c.flash.model.peek(offset, width)),
-        read: |c, access| c.flash.read(access),
-        write: |c, access, value| c.flash.write(access, value),
+        shape: Shape::of::<RecordingFlash<'static>>(),
+        read: |c, view, access| {
+            let mut flash = RecordingFlash {
+                model: Flash,
+                record: &mut c.flash,
+            };
+            sim::memory::read(&mut flash, view, access)
+        },
+        write: |c, view, access, value| {
+            let mut flash = RecordingFlash {
+                model: Flash,
+                record: &mut c.flash,
+            };
+            sim::memory::write(&mut flash, view, access, value)
+        },
     },
     Target {
         base: RAM,
-        size: CHIP_RAM,
-        peek: None,
-        read: |c, access| c.ram.read(access),
-        write: |c, access, value| c.ram.write(access, value),
+        shape: Shape::of::<RecordingRam<'static>>(),
+        read: |c, view, access| {
+            let mut ram = RecordingRam {
+                model: Ram,
+                record: &mut c.ram,
+            };
+            sim::memory::read(&mut ram, view, access)
+        },
+        write: |c, view, access, value| {
+            let mut ram = RecordingRam {
+                model: Ram,
+                record: &mut c.ram,
+            };
+            sim::memory::write(&mut ram, view, access, value)
+        },
     },
 ];
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the recording flash's and the
+/// recording RAM's.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = CHIP.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        shapes,
+        [
+            Shape::of::<RecordingFlash<'static>>(),
+            Shape::of::<RecordingRam<'static>>()
+        ]
+    );
+}
+
+/// Sorted and apart, checked at compile time, of the test chip: each base and size a multiple of 4, and its
+/// bytes of even lengths.
 #[test]
 fn the_chip_s_description_is_sorted_and_its_ends_are_even() {
-    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let chip = chip(&[]);
-    let lengths = [chip.flash.model.bytes().len(), chip.ram.model.bytes().len()];
+    let lengths = [CODE, RAM].map(|base| chip.view(base).unwrap().len());
     for target in CHIP {
-        assert_eq!((target.base % 4, target.size % 4), (0, 0));
+        assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
@@ -91,19 +157,15 @@ impl sim::memory::Chip for Chip {
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
-fn chip(code: &[u16]) -> Chip {
+fn chip(code: &[u16]) -> Bus<Chip> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CHIP_CODE as usize, 0);
-    Chip {
-        flash: Recording {
-            model: Flash::new(bytes),
-            seen: Vec::new(),
-        },
-        ram: Recording {
-            model: Ram::new(vec![0; CHIP_RAM as usize]),
-            seen: Vec::new(),
-        },
-    }
+    let mut bus = Bus::new(Chip {
+        flash: Record::default(),
+        ram: Record::default(),
+    });
+    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    bus
 }
 
 /// A core at 160 MHz at the start of `code` on the chip, r2 at `base`.
@@ -120,7 +182,7 @@ fn core(code: &[u16], base: u32) -> Core<Armv8m, Bus<Chip>> {
         state,
         Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         CycleBudget::new(CycleAt::ZERO),
-        Bus::new(chip(code)),
+        chip(code),
     )
 }
 

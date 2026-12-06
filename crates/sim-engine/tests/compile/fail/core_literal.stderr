@@ -4,8 +4,8 @@ error: cannot construct `Core<_, _>` with struct literal syntax due to private f
 19 |     let _core = Core {
    |                 ^^^^
 ...
-24 |         bus: Bus::<Rom>::new(Flash::new(vec![0; 4])),
-   |         -------------------------------------------- private field
+24 |         bus: Bus::<Rom>::new(Flash),
+   |         --------------------------- private field
    |
    = note: ...and other private field `code` that was not provided
 help: you might have meant to use the `new` associated function
@@ -15,7 +15,7 @@ help: you might have meant to use the `new` associated function
 21 -         state: Armv8mState::default(),
 22 -         clock: Clock::new(Freq::from_hz(1).unwrap()).unwrap(),
 23 -         budget: CycleBudget::new(CycleAt::ZERO),
-24 -         bus: Bus::<Rom>::new(Flash::new(vec![0; 4])),
+24 -         bus: Bus::<Rom>::new(Flash),
 25 -     };
 19 +     let _core = Core::new(_, _, _, _, _);
    |

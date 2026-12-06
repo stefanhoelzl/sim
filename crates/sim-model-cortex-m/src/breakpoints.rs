@@ -5,7 +5,7 @@
 //! each.
 
 use sim::Transfers;
-use sim::memory::{Bus, MemoryMapped, Peek, Target};
+use sim::memory::{Bus, Shape, Target};
 use sim::time::{CycleAt, Freq, Instant};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Exception, ExecutionState};
@@ -23,25 +23,25 @@ const BKPT: u16 = 0xBE00;
 /// The test chip's state: its flash and its RAM.
 #[derive(Clone, Debug, PartialEq)]
 struct Chip {
-    flash: Flash,
-    ram: Ram,
+    flash: Flash<0x1000>,
+    ram: Ram<0x800>,
 }
 
 /// The test chip: 4 KiB of flash at [`FLASH`], 2 KiB of RAM at [`RAM`].
 const CHIP: &[Target<Chip>] = &[
     Target {
         base: FLASH,
-        size: 0x1000,
-        peek: Some(|c, offset, width| c.flash.peek(offset, width)),
-        read: |c, access| c.flash.read(access),
-        write: |c, access, value| c.flash.write(access, value),
+        shape: Shape::of::<Flash<0x1000>>(),
+        read: |c: &mut Chip, view, access| sim::memory::read(&mut c.flash, view, access),
+        write: |c: &mut Chip, view, access, value| {
+            sim::memory::write(&mut c.flash, view, access, value)
+        },
     },
     Target {
         base: RAM,
-        size: 0x800,
-        peek: None,
-        read: |c, access| c.ram.read(access),
-        write: |c, access, value| c.ram.write(access, value),
+        shape: Shape::of::<Ram<0x800>>(),
+        read: |c, view, access| sim::memory::read(&mut c.ram, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.ram, view, access, value),
     },
 ];
 
@@ -57,17 +57,17 @@ fn core(code: &[u16], halting_debug: bool) -> CortexM<Chip> {
         .flat_map(|w| w.to_le_bytes())
         .collect();
     flash.extend(code.iter().flat_map(|h| h.to_le_bytes()));
-    flash.resize(0x1000, 0);
     let config = CortexMConfig {
         clock: Freq::from_hz(160_000_000).unwrap(),
         vtor: FLASH,
         halting_debug,
     };
-    let chip = Chip {
-        flash: Flash::new(flash),
-        ram: Ram::new(vec![0; 0x800]),
-    };
-    CortexM::new(config, Bus::new(chip), Translator::new().unwrap()).unwrap()
+    let mut bus = Bus::new(Chip {
+        flash: Flash,
+        ram: Ram,
+    });
+    bus.view_mut(FLASH).unwrap()[..flash.len()].copy_from_slice(&flash);
+    CortexM::new(config, bus, Translator::new().unwrap()).unwrap()
 }
 
 /// `movs r0, #1`, `bkpt`, `movs r0, #2`, `adds r0, #1`, `bkpt`.
@@ -140,16 +140,17 @@ fn a_raise_is_no_breakpoint() {
 fn the_test_chip_s_flash_and_ram_answer_the_path() {
     use sim::memory::Width;
     let chip = Chip {
-        flash: Flash::new(vec![0xA5; 0x1000]),
-        ram: Ram::new(vec![0; 0x800]),
+        flash: Flash,
+        ram: Ram,
     };
     let (mut soc, at) = (Bus::<Chip>::new(chip), Instant::from_ps(0));
+    soc.view_mut(FLASH).unwrap().fill(0xA5);
     assert_eq!(
         Transfers::split(FLASH, Width::W8).write(0, &mut |t, v| soc.write(t, v, || at)),
         Ok(())
     );
     assert_eq!(
-        Transfers::split(FLASH, Width::W8).read(&mut |t| soc.read(t, || at)),
+        Transfers::split(FLASH, Width::W8).read(&mut |t| soc.read(t, || at).map(|(v, _)| v)),
         Ok(0xA5)
     );
     assert_eq!(
@@ -157,23 +158,30 @@ fn the_test_chip_s_flash_and_ram_answer_the_path() {
         Ok(())
     );
     assert_eq!(
-        Transfers::split(RAM, Width::W8).read(&mut |t| soc.read(t, || at)),
+        Transfers::split(RAM, Width::W8).read(&mut |t| soc.read(t, || at).map(|(v, _)| v)),
         Ok(0x5A)
     );
 }
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chip: the flash below the RAM, each window's ends
-/// and each model's length of the core built on it even.
+/// Sorted and apart, checked at compile time; the test chip: the flash below the RAM, each window's ends and each
+/// target's bytes of the core built on it even.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
-    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let core = core(&[BKPT], true);
-    let chip = core.bus().state();
-    let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
+    let lengths = [FLASH, RAM].map(|base| core.bus().view(base).unwrap().len());
     for target in CHIP {
-        assert_eq!((target.base % 4, target.size % 4), (0, 0));
+        assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the flash's and the RAM's.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes = [Shape::of::<Flash<0x1000>>(), Shape::of::<Ram<0x800>>()];
+    let described: Vec<Shape> = CHIP.iter().map(|target| target.shape).collect();
+    assert_eq!(described, shapes);
 }
 
 impl sim::memory::Chip for Chip {

@@ -9,7 +9,7 @@
 //! another boundary.
 
 use sim::CycleBudget;
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target};
+use sim::memory::{Bus, Chip, Shape, Target};
 use sim::time::{Clock, CycleAt, Freq};
 use sim_engine::Core;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
@@ -278,25 +278,23 @@ fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
 /// The memories: the code's flash and the RAM.
 #[derive(Clone, Debug, PartialEq)]
 struct Memories {
-    code: Flash,
-    ram: Ram,
+    code: Flash<CODE_SIZE>,
+    ram: Ram<SIZE>,
 }
 
 /// The chip: the flash at [`CODE`] and the RAM at [`RAM`].
 const CHIP: &[Target<Memories>] = &[
     Target {
         base: CODE,
-        size: CODE_SIZE,
-        peek: Some(|m, offset, width| m.code.peek(offset, width)),
-        read: |m, access| m.code.read(access),
-        write: |m, access, value| m.code.write(access, value),
+        shape: Shape::of::<Flash<CODE_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
     },
     Target {
         base: RAM,
-        size: SIZE,
-        peek: None,
-        read: |m, access| m.ram.read(access),
-        write: |m, access, value| m.ram.write(access, value),
+        shape: Shape::of::<Ram<SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
     },
 ];
 
@@ -305,29 +303,30 @@ fn memory(code: &[u16]) -> Bus<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
     let memories = Memories {
-        code: Flash::new(bytes),
-        ram: Ram::new(vec![0x81; SIZE as usize]),
+        code: Flash,
+        ram: Ram,
     };
-    Bus::new(memories)
+    let mut bus = Bus::new(memories);
+    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(RAM).unwrap().fill(0x81);
+    bus
 }
 
 /// The windows of the chip that a program may write: the RAM.
 fn windows(soc: &Bus<Memories>) -> Vec<(u32, &[u8])> {
-    let memories = soc.state();
-    vec![(RAM, memories.ram.bytes())]
+    vec![(RAM, soc.view(RAM).unwrap())]
 }
 
-/// Sorted and apart, checked at compile time; `window-is-bytes` of the chip.
+/// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of the chip.
 #[test]
-fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_chip_s_description_is_sorted_and_the_bus_holds_each_window_s_bytes() {
     let sorted = CHIP
         .windows(2)
-        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let soc = memory(&[]);
-    let memories = soc.state();
-    let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
-    let sizes: Vec<usize> = CHIP.iter().map(|t| t.size as usize).collect();
+    let lengths = [CODE, RAM].map(|base| soc.view(base).unwrap().len());
+    let sizes: Vec<usize> = CHIP.iter().map(|t| t.shape.size() as usize).collect();
     assert_eq!(sizes, lengths);
 }
 

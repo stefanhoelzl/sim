@@ -3,15 +3,18 @@
 //! instruction are its class's in `costs::m4` [100166 r0p1-04 §3.3.1 Table 3-1 p.3-30 to 3-34], cited by row; a
 //! faulting instruction is charged nothing (framework-core.md, "The traits and the core").
 
-use sim::memory::{Peek, Width};
+use sim::memory::{
+    Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
+};
 use sim::time::{CycleAt, Instant};
 
 use sim_engine::__private::blocks;
+use sim_engine::Translator;
 use sim_isa_armv8m::Exception;
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, Stop, StopReason};
 
-use crate::{BKPT, ENTRY, PS_PER_CYCLE, STACK, at, core, core_with};
+use crate::{BKPT, ENTRY, FLASH, Flash, PS_PER_CYCLE, RAM, STACK, at, config, core, core_with};
 
 /// A deadline past every test program's end.
 const LATE: u64 = 1_000;
@@ -197,6 +200,112 @@ fn a_fetch_from_unmapped_memory_stops_with_ibuserr() {
     assert_eq!(core.state().pc, 0);
 }
 
+/// The status word's value, which its read callback answers, whatever its bytes hold.
+const STATUS_READ: u32 = 0x5A5A_5A5A;
+
+/// A RAM of 8 bytes whose first word is a status register: a range with callbacks both ways, whose read answers
+/// [`STATUS_READ`] and whose write stores into the bytes; the bus holds all 8 bytes.
+#[derive(Clone, Debug, PartialEq)]
+struct Status;
+
+impl MemoryView for Status {
+    const SIZE: u32 = 8;
+    const BACKED: u32 = 8;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: 4,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+        Ok(STATUS_READ)
+    }
+
+    fn write(
+        &mut self,
+        view: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        view.store(access.offset(), access.width(), value)
+    }
+}
+
+/// The chip of the status RAM's test: the flash at [`FLASH`], the status RAM at [`RAM`], in executable memory.
+#[derive(Clone, Debug, PartialEq)]
+struct WithStatus {
+    flash: sim_model_bench::memory::Flash<0x1000>,
+    status: Status,
+}
+
+impl Chip for WithStatus {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = &[
+        Target {
+            base: FLASH,
+            shape: Shape::of::<sim_model_bench::memory::Flash<0x1000>>(),
+            read: |c: &mut Self, view, access| sim::memory::read(&mut c.flash, view, access),
+            write: |c: &mut Self, view, access, value| {
+                sim::memory::write(&mut c.flash, view, access, value)
+            },
+        },
+        Target {
+            base: RAM,
+            shape: Shape::of::<Status>(),
+            read: |c, view, access| sim::memory::read(&mut c.status, view, access),
+            write: |c, view, access, value| sim::memory::write(&mut c.status, view, access, value),
+        },
+    ];
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the flash's and the status
+/// RAM's.
+#[test]
+fn each_target_of_the_status_chip_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = WithStatus::TARGETS.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        shapes,
+        [
+            Shape::of::<sim_model_bench::memory::Flash<0x1000>>(),
+            Shape::of::<Status>()
+        ]
+    );
+}
+
+/// A fetch from a range with a read callback is a bus error on the instruction fetch, IBUSERR [DDI0553 rB.z §D1.2.7
+/// p.1469], though the bus holds bytes there (specs/planned/memory-access/views.md: a fetch reads only bytes, and
+/// faults in a range with a read callback): `ldr r0, [pc, #8]` loads `RAM`, `ldr r1, [r0]` reads the status through
+/// its callback, `str r1, [r0]` stores it into the bytes through the write callback, so that the bytes there are not
+/// zero, `adds r0, #1` sets the Thumb bit, `bx r0` branches to the status word, whose fetch faults, charged nothing.
+/// LDR literal 2, LDR 2 (p.3-32), STR 2, BX 1+P = 3 (p.3-33), ADDS 1 (p.3-31): the stop at cycle 10.
+#[test]
+fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
+    // ldr r0, [pc, #8]; ldr r1, [r0]; str r1, [r0]; adds r0, #1; bx r0; bkpt, never reached; the word RAM.
+    let program = [0x4802, 0x6801, 0x6001, 0x3001, 0x4700, BKPT, 0x0000, 0x2000];
+    let mut bus = Bus::<WithStatus>::new(WithStatus {
+        flash: sim_model_bench::memory::Flash,
+        status: Status,
+    });
+    let flash = Flash::table().code(ENTRY, &program);
+    bus.view_mut(FLASH).unwrap().copy_from_slice(&flash.0);
+    let mut core = CortexM::new(config(FLASH, true), bus, Translator::new().unwrap()).unwrap();
+    run(&mut core);
+    assert_eq!(
+        core.stop(),
+        Some(stop(
+            StopReason::Exception(Exception::InstructionBusError),
+            10
+        ))
+    );
+    assert_eq!((core.state().pc, core.state().r[1]), (RAM, STATUS_READ));
+    assert_eq!(
+        core.bus().view(RAM).unwrap()[..4],
+        STATUS_READ.to_le_bytes()
+    );
+}
+
 /// A data access outside every region is a precise bus error, PRECISERR [DDI0553 rB.z §D1.2.7 p.1469]; `movs` 1, the
 /// faulting LDR nothing.
 #[test]
@@ -219,17 +328,23 @@ fn a_write_to_flash_is_ignored_and_the_program_runs_on() {
     run(&mut core);
     assert_eq!(core.stop(), Some(stop(StopReason::Halted, 4)));
     assert_eq!(core.state().pc, ENTRY + 4);
-    assert_eq!(core.bus().peek(ENTRY + 4, Width::W16), Ok(u32::from(BKPT)));
+    assert_eq!(core.bus().fetch(ENTRY + 4, Width::W16), Ok(u32::from(BKPT)));
 }
 
-/// The test chip's RAM has no `peek`: the fetch from it is a bus fault, and the core stops with IBUSERR [DDI0553 rB.z
-/// §D1.2.7 p.1469] (code-in-ram.md). `mov r0, sp` 1, `adds r0, #1` 1, `bx r0` 1+P = 3.
+/// The test chip's RAM has no range with a read callback, so a fetch reads its bytes as the flash's
+/// (specs/planned/memory-access/views.md, "No `Peek`"): code there runs, and the core halts at the BKPT at `STACK`
+/// (code-in-ram.md). `mov r0, sp` 1, `adds r0, #1` 1, `bx r0` 1+P = 3, BKPT 1.
 #[test]
-fn code_in_a_ram_without_peek_stops_with_ibuserr() {
-    let mut core = core(&[0x4668, 0x3001, 0x4700]); // mov r0, sp; adds r0, #1; bx r0
+fn code_in_the_test_chip_s_ram_runs_to_its_bkpt() {
+    // mov r0, sp; adds r0, #1; bx r0
+    let mut soc = Flash::table()
+        .code(ENTRY, &[0x4668, 0x3001, 0x4700])
+        .space();
+    let offset = (STACK - RAM) as usize;
+    soc.view_mut(RAM).unwrap()[offset..offset + 2].copy_from_slice(&BKPT.to_le_bytes());
+    let mut core = CortexM::new(config(FLASH, true), soc, Translator::new().unwrap()).unwrap();
     run(&mut core);
-    let ibuserr = StopReason::Exception(Exception::InstructionBusError);
-    assert_eq!(core.stop(), Some(stop(ibuserr, 5)));
+    assert_eq!(core.stop(), Some(stop(StopReason::Halted, 6)));
     assert_eq!(core.state().pc, STACK);
 }
 

@@ -8,7 +8,7 @@
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
 use sim::Transfers;
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Width};
+use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{CycleAt, Instant};
 use sim::{AccessKind, Fault, FaultKind};
 use sim::{CycleBudget, RunEnd};
@@ -25,20 +25,19 @@ use crate::{B_SELF, Field, RAM, clock, isa};
 const SIZE: u32 = 0x100;
 
 /// The test chip: one RAM at [`RAM`], executable.
-const CHIP: &[Target<Ram>] = &[Target {
+const CHIP: &[Target<Ram<SIZE>>] = &[Target {
     base: RAM,
-    size: SIZE,
-    peek: Some(Ram::peek),
-    read: Ram::read,
-    write: Ram::write,
+    shape: Shape::of::<Ram<SIZE>>(),
+    read: sim::memory::read,
+    write: sim::memory::write,
 }];
 
 /// The test chip's type.
 struct RamChip;
 
 impl Chip for RamChip {
-    type State = Ram;
-    const TARGETS: &'static [Target<Ram>] = CHIP;
+    type State = Ram<SIZE>;
+    const TARGETS: &'static [Target<Ram<SIZE>>] = CHIP;
 }
 
 /// `BKPT #0` (§C2.4.25): the run ends at it.
@@ -54,7 +53,9 @@ fn chip(code: &[u16], at: u32) -> Bus<RamChip> {
         let offset = at as usize + 2 * k;
         bytes[offset..offset + 2].copy_from_slice(&halfword.to_le_bytes());
     }
-    Bus::new(Ram::new(bytes))
+    let mut bus = Bus::new(Ram);
+    bus.view_mut(RAM).unwrap().copy_from_slice(&bytes);
+    bus
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
@@ -264,7 +265,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     );
     assert_eq!(stats(&translator).flushes, 0);
     // The byte written, r1's 0: `MOVS r0, #1` became 0x0001.
-    let ram = core.bus().state().bytes();
+    let ram = core.bus().view(RAM).unwrap();
     assert_eq!(ram[(SIZE - 2) as usize..], [0x01, 0x00]);
     // A loop at the start, outside the translated range: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
     // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once and clears the changed
@@ -318,8 +319,11 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
 /// core's writes, through `__private::write`, the function the helpers call, that change its code, read as the flush of
 /// the next run, and those that keep it; a clone and `bus_mut`.
 mod tracking {
-    use sim::memory::{Bus, BusFault, Chip, MemoryMapped, Peek, Target, Transfer, Width};
-    use sim::time::CycleAt;
+    use sim::memory::{
+        Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View,
+        Width,
+    };
+    use sim::time::{CycleAt, Instant};
     use sim::{AccessKind, CycleBudget, Fault, FaultKind, RunEnd, Transfers};
     use sim_engine::__private::{marked, stats, write};
     use sim_engine::Core;
@@ -336,38 +340,59 @@ mod tracking {
     const PROBE: u32 = FLASH + 8;
     /// The RAM's window, executable.
     const RAM: u32 = 0x100;
-    /// The window of a RAM without `peek`.
+    /// The window of registers of no bytes.
     const DATA: u32 = 0x200;
 
-    /// The test chip's state: a flash, a RAM, and a RAM that isn't executable.
+    /// Registers of no bytes, which nothing can fetch: one callback range both ways over the window; a read answers 0,
+    /// a write takes nothing.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Registers;
+
+    impl MemoryView for Registers {
+        const SIZE: u32 = 8;
+        const BACKED: u32 = 0;
+        const RANGES: &'static [CallbackRange] = &[CallbackRange {
+            start: 0,
+            end: 8,
+            read: true,
+            write: true,
+        }];
+
+        fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+            Ok(0)
+        }
+
+        fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+            Ok(())
+        }
+    }
+
+    /// The test chip's state: a flash, a RAM, and registers of no bytes.
     #[derive(Clone, Debug, PartialEq)]
     struct Memories {
-        flash: Flash,
-        ram: Ram,
-        data: Ram,
+        flash: Flash<12>,
+        ram: Ram<8>,
+        data: Registers,
     }
 
     const DESCRIPTION: &[Target<Memories>] = &[
         Target {
             base: FLASH,
-            size: 12,
-            peek: Some(|c, offset, width| c.flash.peek(offset, width)),
-            read: |c, access| c.flash.read(access),
-            write: |c, access, value| c.flash.write(access, value),
+            shape: Shape::of::<Flash<12>>(),
+            read: |c, view, access| sim::memory::read(&mut c.flash, view, access),
+            write: |c, view, access, value| sim::memory::write(&mut c.flash, view, access, value),
         },
         Target {
             base: RAM,
-            size: 8,
-            peek: Some(|c, offset, width| c.ram.peek(offset, width)),
-            read: |c, access| c.ram.read(access),
-            write: |c, access, value| c.ram.write(access, value),
+            shape: Shape::of::<Ram<8>>(),
+            read: |c, view, access| sim::memory::read(&mut c.ram, view, access),
+            write: |c, view, access, value| sim::memory::write(&mut c.ram, view, access, value),
         },
         Target {
             base: DATA,
-            size: 8,
-            peek: None,
-            read: |c, access| c.data.read(access),
-            write: |c, access, value| c.data.write(access, value),
+            shape: Shape::of::<Registers>(),
+            read: |c, view, access| sim::memory::read(&mut c.data, view, access),
+            write: |c, view, access, value| sim::memory::write(&mut c.data, view, access, value),
         },
     ];
 
@@ -382,15 +407,15 @@ mod tracking {
     // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
     sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
 
-    /// Sorted and apart, checked at compile time; `even-ends` of the test chips.
+    /// Sorted and apart, checked at compile time, of the test chips: each base and size a multiple of 4.
     #[test]
     fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         for description in [DESCRIPTION
             .iter()
-            .map(|t| (t.base, t.size))
+            .map(|t| (t.base, t.shape.size()))
             .collect::<Vec<_>>()]
         .into_iter()
-        .chain([ON_WORDS, BELOW].map(|d| d.iter().map(|t| (t.base, t.size)).collect()))
+        .chain([ON_WORDS, BELOW].map(|d| d.iter().map(|t| (t.base, t.shape.size())).collect()))
         {
             let sorted = description.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0);
             let even = description
@@ -398,6 +423,33 @@ mod tracking {
                 .all(|&(base, size)| base % 4 == 0 && size % 4 == 0);
             assert!(sorted && even, "{description:x?}");
         }
+    }
+
+    /// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the RAM chip's RAM's; the
+    /// flash's, the RAM's, and the registers' of the three; the ROM's refusing model's; and each window of [`ram_of`]
+    /// its RAM's.
+    #[test]
+    fn each_target_s_shape_is_its_model_s() {
+        assert_eq!(super::CHIP[0].shape, Shape::of::<Ram<{ super::SIZE }>>());
+        let three: Vec<Shape> = DESCRIPTION.iter().map(|t| t.shape).collect();
+        assert_eq!(
+            three,
+            [
+                Shape::of::<Flash<12>>(),
+                Shape::of::<Ram<8>>(),
+                Shape::of::<Registers>()
+            ]
+        );
+        assert_eq!(ROM[0].shape, Shape::of::<Refusing>());
+        let rams: Vec<Shape> = ON_WORDS.iter().chain(BELOW).map(|t| t.shape).collect();
+        assert_eq!(
+            rams,
+            [
+                Shape::of::<Ram<0x200>>(),
+                Shape::of::<Ram<0x10>>(),
+                Shape::of::<Ram<0x200>>()
+            ]
+        );
     }
 
     /// `n` bytes of BKPTs.
@@ -422,11 +474,14 @@ mod tracking {
 
     /// A core on the test chip, its flash and its RAM all BKPTs.
     fn core() -> Core<Armv8m, Bus<Three>> {
-        core_on(Bus::new(Memories {
-            flash: Flash::new(bkpts(12)),
-            ram: Ram::new(bkpts(8)),
-            data: Ram::new(vec![0; 8]),
-        }))
+        let mut bus = Bus::new(Memories {
+            flash: Flash,
+            ram: Ram,
+            data: Registers,
+        });
+        bus.view_mut(FLASH).unwrap().copy_from_slice(&bkpts(12));
+        bus.view_mut(RAM).unwrap().copy_from_slice(&bkpts(8));
+        core_on(bus)
     }
 
     /// Runs the BKPT at `pc` on `translator`, which compiles its block and widens its target's range over its halfword, unless cached.
@@ -466,14 +521,14 @@ mod tracking {
     }
 
     /// A translated block widens its target's range over each halfword it fetched, the start down to a word, and the
-    /// range spans the gaps between them; the bus's peek reads the same and widens none (study codetrack: a range per
+    /// range spans the gaps between them; the bus's fetch reads the same and widens none (study codetrack: a range per
     /// target).
     #[test]
-    fn a_fetch_widens_its_target_s_range_and_a_peek_none() {
+    fn a_fetch_widens_its_target_s_range_and_the_bus_s_fetch_none() {
         let mut translator = Translator::new().unwrap();
         let mut core = core();
-        assert_eq!(core.bus().peek(RAM + 4, Width::W32), Ok(0xBE00_BE00));
-        assert_eq!(core.bus().peek(FLASH + 1, Width::W8), Ok(0xBE));
+        assert_eq!(core.bus().fetch(RAM + 4, Width::W32), Ok(0xBE00_BE00));
+        assert_eq!(core.bus().fetch(FLASH + 1, Width::W8), Ok(0xBE));
         assert_eq!(
             (in_range(&core, RAM), in_range(&core, FLASH)),
             (vec![], vec![])
@@ -487,8 +542,8 @@ mod tracking {
         assert!(marked(&core, RAM + 1) && marked(&core, FLASH + 3) && !marked(&core, FLASH + 4));
     }
 
-    /// A run whose pc lies in a target without `peek` or outside every window ends in its fetch's bus fault and widens
-    /// no range; the bus's peek there is a bus fault.
+    /// A run whose pc lies in a target of no bytes or outside every window ends in its fetch's bus fault and widens no
+    /// range; the bus's fetch there is a bus fault, and a read of the registers answers 0.
     #[test]
     fn a_fetch_that_reads_nothing_is_a_bus_fault_and_widens_no_range() {
         let mut translator = Translator::new().unwrap();
@@ -507,16 +562,19 @@ mod tracking {
                 "{addr:#x}"
             );
             assert_eq!(
-                core.bus().peek(addr, Width::W16),
+                core.bus().fetch(addr, Width::W16),
                 Err(BusFault::new()),
                 "{addr:#x}"
             );
         }
         assert!(!marked(&core, DATA) && !marked(&core, 0x80));
         assert_eq!(in_range(&core, RAM), [] as [u32; 0]);
+        let word = Transfer::new(DATA, Width::W32).unwrap();
+        let read = core.bus_mut().read(word, || Instant::from_ps(0));
+        assert_eq!(read, Ok((0, None)));
     }
 
-    /// A write past the range's end, or to a target without `peek`, keeps the code; one below the fetched halfword in
+    /// A write past the range's end, or to a target of no bytes, keeps the code; one below the fetched halfword in
     /// the range's first word wipes it (study codetrack: the range starts on a word).
     #[test]
     fn a_write_beside_the_range_keeps_the_key() {
@@ -618,8 +676,8 @@ mod tracking {
             (in_range(&core, RAM), in_range(&core, FLASH)),
             (vec![], vec![])
         );
-        assert_eq!(core.bus().peek(RAM, Width::W32), Ok(0));
-        assert_eq!(core.bus().peek(RAM + 4, Width::W16), Ok(0xBE00));
+        assert_eq!(core.bus().fetch(RAM, Width::W32), Ok(0));
+        assert_eq!(core.bus().fetch(RAM + 4, Width::W16), Ok(0xBE00));
         assert!(!changes(
             &mut translator,
             &mut core,
@@ -653,7 +711,7 @@ mod tracking {
         assert_eq!(stats(&translator).flushes, 2);
         // The translator holds the original's key: a change through `bus_mut` is seen by no write, and its next run
         // flushes once.
-        core.bus_mut().state_mut().ram.bytes_mut()[..2].fill(0);
+        core.bus_mut().view_mut(RAM).unwrap()[..2].fill(0);
         assert_eq!(in_range(&core, RAM), [] as [u32; 0]);
         translate(&mut translator, &mut core, PROBE);
         translate(&mut translator, &mut core, PROBE);
@@ -661,31 +719,69 @@ mod tracking {
         assert_ne!(clone.bus(), core.bus());
     }
 
+    /// A ROM of 8 bytes, all held by the bus: one range over its window with a write callback, which refuses every
+    /// write with a bus fault; a read, and a fetch, read the bytes.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Refusing;
+
+    impl MemoryView for Refusing {
+        const SIZE: u32 = 8;
+        const BACKED: u32 = 8;
+        const RANGES: &'static [CallbackRange] = &[CallbackRange {
+            start: 0,
+            end: 8,
+            read: false,
+            write: true,
+        }];
+
+        /// Its bytes, as a read outside every callback range: the range runs no read callback.
+        fn read(&mut self, view: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+            view.load(access.offset(), access.width())
+        }
+
+        fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+            Err(BusFault::new())
+        }
+    }
+
     /// A ROM whose writes are bus faults, of 8 bytes of BKPTs at 0.
-    const ROM: &[Target<Flash>] = &[Target {
+    const ROM: &[Target<Refusing>] = &[Target {
         base: 0,
-        size: 8,
-        peek: Some(Flash::peek),
-        read: Flash::read,
-        write: |_, _, _| Err(BusFault::new()),
+        shape: Shape::of::<Refusing>(),
+        read: sim::memory::read,
+        write: sim::memory::write,
     }];
 
     /// The chip of the ROM.
     struct Rom;
 
     impl Chip for Rom {
-        type State = Flash;
-        const TARGETS: &'static [Target<Flash>] = ROM;
+        type State = Refusing;
+        const TARGETS: &'static [Target<Refusing>] = ROM;
     }
 
     // The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
     sim_test_support::test_routes!(each_access_takes_its_route_to_the_rom = ROM);
 
+    /// The refusing model's read callback reads its bytes, as the bus's read outside a callback range does.
+    #[test]
+    fn the_refusing_model_s_read_reads_its_bytes() {
+        let mut bytes = bkpts(8);
+        let mut view = View::of(&mut bytes);
+        let access = Access::new(2, Width::W16, Instant::from_ps(0));
+        assert_eq!(
+            MemoryView::read(&mut Refusing, &mut view, 0, access),
+            Ok(u32::from(BKPT))
+        );
+    }
+
     /// A write over translated code that its target refuses is the write's bus fault, and changes no code.
     #[test]
     fn a_refused_write_over_translated_code_is_a_bus_fault_and_keeps_the_key() {
         let mut translator = Translator::new().unwrap();
-        let mut core = core_on(Bus::<Rom>::new(Flash::new(bkpts(8))));
+        let mut bus = Bus::<Rom>::new(Refusing);
+        bus.view_mut(0).unwrap().copy_from_slice(&bkpts(8));
+        let mut core = core_on(bus);
         translate(&mut translator, &mut core, 0);
         let halfword = Transfer::new(0, Width::W16).unwrap();
         assert_eq!(write(&mut core, halfword, 0), Err(BusFault::new()));
@@ -694,43 +790,41 @@ mod tracking {
     }
 
     /// A RAM's window of 0x200 bytes at `base`.
-    const fn ram_at(base: u32) -> Target<Ram> {
+    const fn ram_at(base: u32) -> Target<()> {
+        ram_of::<0x200>(base)
+    }
+
+    /// A RAM's window of `N` bytes at `base`.
+    const fn ram_of<const N: u32>(base: u32) -> Target<()> {
         Target {
             base,
-            size: 0x200,
-            peek: Some(Ram::peek),
-            read: Ram::read,
-            write: Ram::write,
+            shape: Shape::of::<Ram<N>>(),
+            read: |(), view, access| sim::memory::read(&mut Ram::<N>, view, access),
+            write: |(), view, access, value| sim::memory::write(&mut Ram::<N>, view, access, value),
         }
     }
 
     /// A RAM's window based at a multiple of 4, alone in its 16 MB.
-    const ON_WORDS: &[Target<Ram>] = &[ram_at(0x1000_0000)];
+    const ON_WORDS: &[Target<()>] = &[ram_at(0x1000_0000)];
 
     /// The window of [`ON_WORDS`] 0x10 bytes higher, a second window below it in its 16 MB: the higher window's range
     /// is its own, apart from the lower window's.
-    const BELOW: &[Target<Ram>] = &[
-        Target {
-            size: 0x10,
-            ..ram_at(0x1000_0000)
-        },
-        ram_at(0x1000_0010),
-    ];
+    const BELOW: &[Target<()>] = &[ram_of::<0x10>(0x1000_0000), ram_at(0x1000_0010)];
 
     /// The chip of the RAM based at a multiple of 4.
     struct OnWords;
 
     impl Chip for OnWords {
-        type State = Ram;
-        const TARGETS: &'static [Target<Ram>] = ON_WORDS;
+        type State = ();
+        const TARGETS: &'static [Target<()>] = ON_WORDS;
     }
 
     /// The chip of the RAM with a window below it.
     struct Below;
 
     impl Chip for Below {
-        type State = Ram;
-        const TARGETS: &'static [Target<Ram>] = BELOW;
+        type State = ();
+        const TARGETS: &'static [Target<()>] = BELOW;
     }
 
     // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
@@ -772,8 +866,20 @@ mod tracking {
     /// window alone, and in one with a window below it in the same 16 MB.
     #[test]
     fn a_word_at_halfword_63_or_64_into_the_range_changes_the_key_whatever_its_value() {
-        let ram = || Ram::new(bkpts(0x200));
-        word_beside(|| Bus::<OnWords>::new(ram()), 0x1000_0000, 0x1000_0100);
-        word_beside(|| Bus::<Below>::new(ram()), 0x1000_0000, 0x1000_0100);
+        word_beside(
+            || bkpts_on(Bus::<OnWords>::new(())),
+            0x1000_0000,
+            0x1000_0100,
+        );
+        word_beside(|| bkpts_on(Bus::<Below>::new(())), 0x1000_0000, 0x1000_0100);
+    }
+
+    /// `bus` with every byte of each of its targets' a BKPT's.
+    fn bkpts_on<C: Chip>(mut bus: Bus<C>) -> Bus<C> {
+        for target in C::TARGETS {
+            let bytes = bus.view_mut(target.base).unwrap();
+            bytes.copy_from_slice(&bkpts(bytes.len()));
+        }
+        bus
     }
 }

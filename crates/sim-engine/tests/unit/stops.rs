@@ -33,8 +33,9 @@ const UNMAPPED: u32 = 0x1000_0000;
 /// NOP (T1, §C2.4.128), which writes no code.
 const NOP: u16 = 0xBF00;
 
-/// Small regions, since a check copies and compares them at each deadline: the code, 0x100 bytes or `CODE_SIZE` for a
-/// longer program, the RAM of `ram` bytes, and the extra region at [`EXTRA`].
+/// The code, 0x100 bytes or `CODE_SIZE` for a longer program, `ram` bytes of the RAM, and 0x40 bytes of the extra
+/// region at [`EXTRA`], each at its window's start, the rest of the windows zero: each memory fills its window, which a
+/// check copies and compares at each deadline.
 fn memory(code: &[u16], ram: usize) -> Bus<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     let size = if bytes.len() <= 0x100 {
@@ -66,11 +67,6 @@ thread_local! {
     static RAN: RefCell<Vec<(usize, Ran)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The memories of the test chip `soc`.
-fn memories(soc: &Bus<Memories>) -> &Memories {
-    soc.state()
-}
-
 /// The bytes [`ran_with`] compares at once, so that it looks for bytes only in the lines that differ.
 const LINE: usize = 16;
 
@@ -87,22 +83,29 @@ fn ran_with(
             .position(|&(of, _)| of == at)
             .map(|k| ran.swap_remove(k).1)
     });
-    let theirs = memories(start.bus());
+    let theirs = start.bus();
     let Some(mut ran) = ran.filter(|ran| {
-        let ours = memories(ran.bus());
-        (&ours.code, ours.ram.bytes().len(), ours.extra.bytes().len())
-            == (
-                &theirs.code,
-                theirs.ram.bytes().len(),
-                theirs.extra.bytes().len(),
-            )
+        let ours = ran.bus();
+        (
+            ours.view(CODE),
+            ours.view(RAM).unwrap().len(),
+            ours.view(EXTRA).unwrap().len(),
+        ) == (
+            theirs.view(CODE),
+            theirs.view(RAM).unwrap().len(),
+            theirs.view(EXTRA).unwrap().len(),
+        )
     }) else {
         return start.clone();
     };
-    let ours = memories(ran.bus());
+    let ours = ran.bus();
     let windows = [
-        (RAM, ours.ram.bytes(), theirs.ram.bytes()),
-        (EXTRA, ours.extra.bytes(), theirs.extra.bytes()),
+        (RAM, ours.view(RAM).unwrap(), theirs.view(RAM).unwrap()),
+        (
+            EXTRA,
+            ours.view(EXTRA).unwrap(),
+            theirs.view(EXTRA).unwrap(),
+        ),
     ];
     let writes: Vec<(u32, u8)> = windows
         .into_iter()

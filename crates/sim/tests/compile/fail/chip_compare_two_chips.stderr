@@ -1,7 +1,7 @@
 error[E0308]: mismatched types
-  --> tests/compile/fail/chip_compare_two_chips.rs:23:22
+  --> tests/compile/fail/chip_compare_two_chips.rs:28:22
    |
-23 |     let _ = first == second;
+28 |     let _ = first == second;
    |                      ^^^^^^ expected `Bus<First>`, found `Bus<Second>`
    |
    = note: expected struct `Bus<First>`

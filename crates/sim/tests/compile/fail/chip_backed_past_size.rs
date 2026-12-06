@@ -1,0 +1,34 @@
+// A model's BACKED is at most its SIZE: 8 bytes of a window of 4 don't compile once a bus reads the chip
+// (specs/planned/memory-access/views.md, Decision 13).
+use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width};
+use sim::time::Instant;
+
+struct Model;
+impl MemoryView for Model {
+    const SIZE: u32 = 4;
+    const BACKED: u32 = 8;
+    const RANGES: &'static [CallbackRange] = &[];
+    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+        Ok(0)
+    }
+    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+        Ok(())
+    }
+}
+
+struct One;
+impl Chip for One {
+    type State = ();
+    const TARGETS: &'static [Target<()>] = &[Target {
+        base: 0,
+        shape: Shape::of::<Model>(),
+        read: |_, view, access| sim::memory::read(&mut Model, view, access),
+        write: |_, view, access, value| sim::memory::write(&mut Model, view, access, value),
+    }];
+}
+
+fn main() {
+    let mut bus = Bus::<One>::new(());
+    let word = Transfer::new(0, Width::W32).unwrap();
+    let _ = bus.read(word, || Instant::from_ps(0));
+}

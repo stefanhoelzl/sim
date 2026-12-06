@@ -76,7 +76,7 @@ pub struct Stop {
 /// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock, the translator that runs it, and its stop.
 ///
 /// ```
-/// use sim::memory::{Bus, Chip, Peek, MemoryMapped, Target};
+/// use sim::memory::{Bus, Chip, Shape, Target};
 /// use sim_model_bench::memory::{Flash, Ram};
 /// use sim::time::{Freq, Instant};
 /// use sim_engine::Translator;
@@ -84,8 +84,8 @@ pub struct Stop {
 ///
 /// #[derive(Clone, Debug, PartialEq)]
 /// struct MyChip {
-///     flash: Flash,
-///     ram: Ram,
+///     flash: Flash<12>,
+///     ram: Ram<0x400>,
 /// }
 ///
 /// impl Chip for MyChip {
@@ -93,17 +93,15 @@ pub struct Stop {
 ///     const TARGETS: &'static [Target<Self>] = &[
 ///         Target {
 ///             base: 0,
-///             size: 12,
-///             peek: Some(|c, offset, width| c.flash.peek(offset, width)),
-///             read: |c, access| c.flash.read(access),
-///             write: |c, access, value| c.flash.write(access, value),
+///             shape: Shape::of::<Flash<12>>(),
+///             read: |c, view, access| sim::memory::read(&mut c.flash, view, access),
+///             write: |c, view, access, value| sim::memory::write(&mut c.flash, view, access, value),
 ///         },
 ///         Target {
 ///             base: 0x2000_0000,
-///             size: 0x400,
-///             peek: None,
-///             read: |c, access| c.ram.read(access),
-///             write: |c, access, value| c.ram.write(access, value),
+///             shape: Shape::of::<Ram<0x400>>(),
+///             read: |c, view, access| sim::memory::read(&mut c.ram, view, access),
+///             write: |c, view, access, value| sim::memory::write(&mut c.ram, view, access, value),
 ///         },
 ///     ];
 /// }
@@ -111,7 +109,8 @@ pub struct Stop {
 /// // The vector table: the stack, then the reset handler at 8, Thumb; movs r0, #42; bkpt.
 /// let mut flash: Vec<u8> = [0x2000_0400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
 /// flash.extend([0x2A, 0x20, 0x00, 0xBE]);
-/// let bus = Bus::<MyChip>::new(MyChip { flash: Flash::new(flash), ram: Ram::new(vec![0; 0x400]) });
+/// let mut bus = Bus::<MyChip>::new(MyChip { flash: Flash, ram: Ram });
+/// bus.view_mut(0).unwrap().copy_from_slice(&flash);
 /// let config = CortexMConfig { clock: Freq::from_hz(160_000_000)?, vtor: 0, halting_debug: true };
 /// let mut core = CortexM::new(config, bus, Translator::new()?)?;
 /// core.run_until(Instant::from_ps(1_000_000));
@@ -392,8 +391,8 @@ mod tests {
     }
 
     /// Each end of a run that isn't the budget's, and what it stops the core with: the state's reason after a sync;
-    /// a fault's exception (an unaligned access: UNALIGNED [DDI0553 rB.z §B3.27 p.130]; a fetch's bus fault, a target
-    /// without `peek` among them: IBUSERR [DDI0553 rB.z §D1.2.7 p.1469]); and UNDEFINSTR for an UNPREDICTABLE
+    /// a fault's exception (an unaligned access: UNALIGNED [DDI0553 rB.z §B3.27 p.130]; a fetch's bus fault, one
+    /// in a range with a read callback among them: IBUSERR [DDI0553 rB.z §D1.2.7 p.1469]); and UNDEFINSTR for an UNPREDICTABLE
     /// instruction, the M33's choice [100230 r1p0-08 §C.2 p.121].
     #[test]
     fn each_end_of_a_run_stops_the_core_as_the_m33_does() {

@@ -458,6 +458,10 @@ pub struct Layout {
     pub access: AccessTable,
     /// The offset of the `u8` the access sets where a store changed translated code.
     pub changed: i32,
+    /// Whether a load may change translated code too: a target of the chip that backs bytes has a range with a read callback
+    /// ([`Bus::READS_CHANGE`](crate::memory::Bus::READS_CHANGE)). The code then tests `changed` after a load as after a
+    /// store.
+    pub reads_change: bool,
     /// The offset of the `u32` boundary's word an exit after such a store leaves.
     pub word: i32,
     /// The host registers of the map that a call doesn't keep, which an access saves.
@@ -744,6 +748,12 @@ impl BlockOut {
         // Each failed drain drops what failed it: the error the assembler held, the static relocations, or the dynamic
         // ones, in that order; the fourth drain succeeds at the latest.
         while self.asm.drain().is_err() {}
+    }
+
+    /// Whether a load may change translated code, as the layout says ([`Layout::reads_change`]).
+    #[must_use]
+    pub const fn reads_change(&self) -> bool {
+        self.layout.reads_change
     }
 
     /// The assembler.
@@ -1177,6 +1187,7 @@ mod tests {
                 0x9000, 0x9100, 0x9200, 0x9300, 0x9400, 0x9500, 0x9600, 0x9700, 0x9800, 0x9900,
             ]),
             changed: 24,
+            reads_change: false,
             word: 28,
             saved: vec![map(HostReg::Rsi)],
         }

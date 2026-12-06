@@ -38,7 +38,7 @@ mod system;
 use core::num::NonZeroUsize;
 
 use sim::Transfers;
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Width};
+use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
@@ -110,8 +110,8 @@ fn isa() -> Armv8m {
 /// The memories of a test's chip: the flash that holds the code and the RAM.
 #[derive(Clone, Debug, PartialEq)]
 struct Memories {
-    code: Flash,
-    ram: Ram,
+    code: Flash<CODE_SIZE>,
+    ram: Ram<RAM_SIZE>,
 }
 
 /// The bytes of the test chip's flash: every test's code, zero after it.
@@ -121,17 +121,15 @@ const CODE_SIZE: u32 = 0x1000;
 const CHIP: &[Target<Memories>] = &[
     Target {
         base: CODE,
-        size: CODE_SIZE,
-        peek: Some(|m, offset, width| m.code.peek(offset, width)),
-        read: |m, access| m.code.read(access),
-        write: |m, access, value| m.code.write(access, value),
+        shape: Shape::of::<Flash<CODE_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
     },
     Target {
         base: RAM,
-        size: RAM_SIZE,
-        peek: None,
-        read: |m, access| m.ram.read(access),
-        write: |m, access, value| m.ram.write(access, value),
+        shape: Shape::of::<Ram<RAM_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
     },
 ];
 
@@ -149,21 +147,23 @@ fn chip(mut code: Vec<u8>) -> Bus<Memories> {
     );
     code.resize(CODE_SIZE as usize, 0);
     let memories = Memories {
-        code: Flash::new(code),
-        ram: Ram::new(vec![0; RAM_SIZE as usize]),
+        code: Flash,
+        ram: Ram,
     };
-    Bus::new(memories)
+    let mut bus = Bus::new(memories);
+    bus.view_mut(CODE).unwrap().copy_from_slice(&code);
+    bus
 }
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
+/// Sorted and apart, checked at compile time, of the test chip: each base and size a multiple of 4, and its
+/// bytes of even lengths.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
-    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let soc = chip(Vec::new());
-    let memories = soc.state();
-    let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
+    let lengths = [soc.view(CODE).unwrap().len(), soc.view(RAM).unwrap().len()];
     for target in CHIP {
-        assert_eq!((target.base % 4, target.size % 4), (0, 0));
+        assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
@@ -213,7 +213,7 @@ fn now(core: &Core<Armv8m, Bus<Memories>>) -> u64 {
 fn word(core: &Core<Armv8m, Bus<Memories>>, addr: u32) -> u32 {
     let mut soc = core.bus().clone();
     Transfers::split(addr, Width::W32)
-        .read(&mut |t| soc.read(t, || Instant::from_ps(0)))
+        .read(&mut |t| soc.read(t, || Instant::from_ps(0)).map(|(v, _)| v))
         .unwrap()
 }
 

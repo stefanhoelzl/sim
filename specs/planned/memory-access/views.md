@@ -1,7 +1,7 @@
 # Feature 16: every target's view
 
-Status: agreed by the human (2026-12-06, [Decisions](#decisions), 1 to 20), its public texts word for word; the
-design read's findings are in ([Changes](#changes-after-the-design-read)). Milestone:
+Status: built, on memory-access; agreed by the human (2026-12-06, [Decisions](#decisions), 1 to 20), its public texts
+word for word; the design read's findings are in ([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 15's tip ([inline-models.md](inline-models.md)), and feature 17
 ([fast-path.md](fast-path.md)) builds on it. The code it cites is memory-access's at e8a27c27f (features 1 to 15; its
 code is df1c8ae8a's, the base of the numbers). Evidence, none of it merged, all in this repository:
@@ -29,15 +29,17 @@ so code tracking stays exact. One mechanism in place of `MemoryMapped`: RAM, fla
 test chip are views. The ranges are constants of the model's type, so the bus finds an access's range by compares
 against constants, and feature 17 hands the plain ranges to the translator as data. Done when:
 - `MemoryView`, `View`, `CallbackRange`, `sim::memory::read` and `::write` are in sim, their docs word for word as the
-  human agrees them ([Public API](#public-api)); `MemoryMapped`, `ReadResponse`, `WriteResponse`, and every `impl Peek`
-  of a model are gone;
+  human agrees them ([Public API](#public-api)); `MemoryMapped`, `ReadResponse`, `WriteResponse`, and `Peek` are
+  gone;
 - `Bus::new` allocates the region, zeroed, with no large value on the stack; `Bus::view` and `Bus::view_mut` give host
-  code a target's bytes;
-- a chip writes each target once, a `Target { base, size, ranges: Model::RANGES, peek, read, write }` literal, its
-  ranges checked at compile time ([Interfaces](#interfaces));
-- `Bus::write` answers what code tracking needs from the handle's record ([Code tracking](#code-tracking));
-- `Ram` and `Flash` (sim-model-bench) are models of no bytes; the flash's write is a callback that stores nothing; the
-  five bench blocks are each one callback range over its 4 KB, the tick in the model;
+  code a target's bytes; `Bus::fetch` reads code from them;
+- a chip writes each target once, a `Target { base, shape: Shape::of::<Model>(), read, write }` literal, the model's
+  `SIZE`, `BACKED`, and `RANGES` checked at compile time ([Interfaces](#interfaces));
+- `Bus::read` and `Bus::write` answer what code tracking needs from the handle's record
+  ([Code tracking](#code-tracking));
+- `Ram<N>`, `Flash<N>`, and `Absent<N>` (sim-model-bench) are models of no bytes; the flash's write is a callback that
+  stores nothing; `Absent` refuses every access; the five bench blocks are each one callback range over its 4 KB, the
+  tick in the model;
 - the [targets](#speed) hold, `generated` and the guest cycles are equal, the [listing check](#the-listing-check)
   passes, and `./x bench --write` wrote `bench/numbers.toml` anew;
 - the oracle tests pass with their data and assertions unedited; only the [drafted lines](#tests-that-decide-done)
@@ -291,9 +293,8 @@ pub fn write<M: MemoryView>(model: &mut M, view: &mut View<'_>, access: Access, 
 They are free functions, not provided methods of the trait: the trait's `read` and `write` are the callbacks, and a
 provided method a model could override would let a model replace the bus's own path.
 
-`Peek` stays, as the bus's: no model implements it; its second sentence becomes "A translator reads code ahead of the
-run through the bus's, so a target that peeks can be fetched from where the core's memory map lets it execute; it says
-nothing more about execution." Its example becomes the bus of a one-target chip.
+`Peek` goes ([Changes by the author](#changes-by-the-author), 1). The translator, the reset, and host code read code by
+`Bus::fetch` ([Interfaces](#interfaces)): a target's bytes only, never a model's code.
 
 ## Interfaces
 Crate interfaces (sim, `sim::memory`), temporary until the public API for building machines, as `Target` is today. A
@@ -302,55 +303,76 @@ target is written out as a literal (Decision 11):
 ```rust
 Target {
     base: 0x2000_0000,
-    size: 0x100,
-    ranges: Ram::RANGES,
-    peek: true,
+    shape: Shape::of::<Ram<0x100>>(),
     read: |c: &mut MyChip, view, access| sim::memory::read(&mut c.ram, view, access),
     write: |c: &mut MyChip, view, access, value| sim::memory::write(&mut c.ram, view, access, value),
 }
 
 pub struct Target<S> {
     pub base: u32,
-    pub size: u32,
-    /// The model's ranges, `Model::RANGES` of the model that `read` and `write` reach (`ranges-are-the-model-s`).
-    pub ranges: &'static [CallbackRange],
-    /// A fetch may read the target's bytes ahead, and a write that changes them may change code.
-    pub peek: bool,
+    /// The model's shape, `Shape::of::<Model>()` of the model that `read` and `write` reach (`shape-is-the-model-s`).
+    pub shape: Shape,
     pub read: fn(&mut S, &mut View<'_>, Access) -> Result<u32, BusFault>,
     pub write: fn(&mut S, &mut View<'_>, Access, u32) -> Result<(), BusFault>,
 }
-impl<S> Target<S> {
-    /// A window with no model: every access a bus fault (the bench machine's dummies).
-    pub const fn absent(base: u32, size: u32) -> Self;
+
+/// A model's constants as a target holds them: its `SIZE`, `BACKED`, and `RANGES`. Only `Shape::of` makes one.
+pub struct Shape { /* private: size, backed, ranges */ }
+impl Shape {
+    pub const fn of<M: MemoryView>() -> Self;
+    /// The bytes of the window.
+    pub const fn size(self) -> u32;
 }
 
 impl<C: Chip> Bus<C> {
+    /// Whether a read may change bytes a fetch reads: a target of `C` that backs bytes has a range with a read
+    /// callback.
+    pub const READS_CHANGE: bool;
     /// The bus of `state`, with every target's bytes zero, in one region the bus allocates.
     pub fn new(state: C::State) -> Self;                       // as today, now allocating the region (calloc)
     /// The bytes of the target whose window holds `addr`; none where no target does or it backs none.
     pub fn view(&self, addr: u32) -> Option<&[u8]>;
     /// The same, to change them: the loader and the tests write a chip's bytes through it.
     pub fn view_mut(&mut self, addr: u32) -> Option<&mut [u8]>;
-    /// Writes ...; `Some` where a target with `peek` changed bytes, its `Change` saying which (below).
+    /// Reads ...; with it, `Some` where a read callback changed its target's bytes, its `Change` saying which (below);
+    /// host code ignores it.
+    pub fn read(&mut self, transfer: Transfer, at: impl Fn() -> Instant)
+        -> Result<(u32, Option<Change>), BusFault>;
+    /// Writes ...; `Some` where the write changed bytes, its `Change` saying which (below).
     pub fn write(&mut self, transfer: Transfer, value: u32, at: impl Fn() -> Instant)
         -> Result<Option<Change>, BusFault>;
+    /// The addresses from the lowest to past the highest that the last access answered with a recorded `Change`
+    /// stored.
+    pub const fn changed(&self) -> &Range<u64>;
+    /// The value of `width` at `addr` as a fetch reads it: the target's bytes, with no instant and no model run; a bus
+    /// fault where no window holds it, it lies in a range with a read callback, or the target's bytes end before it.
+    pub fn fetch(&self, addr: u32, width: Width) -> Result<u32, BusFault>;
+}
+
+/// `Bus::fetch` without the chip's type, for the engine (`Core<I, dyn Code>`): sealed, `#[doc(hidden)]`, implemented
+/// by `Bus<C>` alone.
+pub trait Code: sealed::Sealed {
+    fn fetch(&self, addr: u32, width: Width) -> Result<u32, BusFault>;
 }
 ```
 
+The engine's `Layout::reads_change` is `Bus::<C>::READS_CHANGE`: where it holds, the ISA's emitter tests `changed`
+after every instruction that accesses memory, as after a store. No chip of this milestone has a target it holds for.
+
 **The region.** `Bus::new` computes, from the description, each target's bytes and their offset in one region, in
-guest-address order with no gap: a target's bytes are its window up to the start of a last range that runs callbacks
-both ways to the window's end (the bench block: none; RAM and flash: the window). The offsets are constants of the
+guest-address order with no gap: a target's bytes are the first `BACKED` bytes of its window, its model's (the bench
+block and `Absent`: none; RAM and flash: the window). The offsets are constants of the
 chip's type, computed by the compiler beside `All::KEYS`; the bus allocates the region zeroed (`calloc`, untouched pages
 cost nothing), so no state of megabytes is built on the stack, and a model holds no bytes. The region is a private field
 of `Bus`; `Bus::new`, a clone, and `Core::bus_mut` (which takes a fresh code key) are the only ways to a new one, so it
-never moves while a run borrows the core. The bus's leaf hands the target's functions a `View` of the region at the
-target's constant offset; the bus's own load and store check once against the region's end, as the ownership prototype
-measured ([fast-path.md](fast-path.md#speed)).
+never moves while a run borrows the core. The bus's leaf hands the target's functions a `View` of the whole layout with
+the target's bytes at their constant offset; a target that backs bytes compares the region's length with the layout's
+size after its window's check (`region-is-the-layout`; [Changes by the author](#changes-by-the-author), 7).
 
-**The checks**, each a `const` assertion in `All::KEYS`, beside its sorted-and-apart check (Decision 12): each base and
-size a multiple of 4; each target's `ranges` sorted, apart, each `start < end`, both multiples of 4, the last end at most
-the size. A range then never straddles an access, since a naturally aligned transfer of at most 4 bytes lies in one
-word.
+**The checks**, each a `const` assertion in `All::KEYS`, beside its sorted-and-apart check (Decision 12): each base,
+`SIZE`, and `BACKED` a multiple of 4; `BACKED` at most `SIZE`; each model's `RANGES` sorted, apart, each `start < end`,
+both multiples of 4, each end at most `SIZE`; every byte of the window from `BACKED` on in a range. A range then never
+straddles an access, since a naturally aligned transfer of at most 4 bytes lies in one word.
 
 Private (sim): `range::<M>(offset)`, the scan of `M::RANGES`, which the compiler unrolls into compares with immediates
 or folds away; the leaf as today, its answer made from the view's record.
@@ -358,26 +380,27 @@ or folds away; the leaf as today, its answer made from the view's record.
 ### Code tracking
 Feature 14's `Bus::write` answers `Result<Option<TargetId>, BusFault>`, one `u16`: `Some` where a target with `peek`
 accepted the write, and the core tests the transfer's address against that target's translated range. With no
-`WriteResponse`, the answer comes from what changed:
-- **A plain write** stores the transfer's bytes: they changed. The leaf answers `Some` for a target with `peek`, as
-  today, and the core tests the transfer's address, as today. The leaf's answer is a constant, so LLVM still threads
-  the core's test into each leaf.
+`WriteResponse` and no `Peek`, every target has a translated range, and the answer comes from what changed:
+- **A plain write** stores the transfer's bytes: they changed. The leaf answers `Some`, and the core tests the
+  transfer's address, as feature 14's. The leaf's answer is a constant, so LLVM still threads the core's test into each
+  leaf.
 - **A write callback** changes what it wrote through its view, which the view records, lowest to highest offset; the
-  bytes outside the access too, such as another register of the target. The leaf of a target with `peek` answers `None`
-  where the record is empty (a flash outside programming writes nothing) and `Some` with the record where it isn't. The
-  core tests the record's range, `[base + lo, base + hi)`, against the target's translated range (an overlap, two
-  compares), in place of the transfer's address.
-- **A read callback** may change bytes too (a register that a read clears): on a target with `peek` the leaf reports
-  its record the same way, through the read's answer (Decision 18).
+  bytes outside the access too, such as another register of the target. The leaf answers `None` where the record is
+  empty (a flash outside programming writes nothing) and `Some` with the record where it isn't. The core tests the
+  record's range, `[base + lo, base + hi)`, against the target's translated range (an overlap, two compares), in place
+  of the transfer's address.
+- **A read callback** may change bytes too (a register that a read clears): the leaf reports its record the same way,
+  through the read's answer, `Bus::read`'s `(u32, Option<Change>)` (Decision 18).
 
 `Change` (crate interface) replaces `Option<TargetId>`'s payload: the target's id and a flag "the record is in the bus",
 packed in one `u16` (the id below 512, the flag a bit above it), so that `Result<Option<Change>, BusFault>` stays one
 `u16` with its niches (a `const` assertion, as feature 14's). A plain write's leaf answers the constant `Change` of its
 target with the flag clear: the address is the transfer's. A callback's leaf copies the record into the bus
-(`Bus::changed() -> Range<u32>`) and answers the flag set; the core's test then reads the record. This keeps feature 14's
-one scalar and its threading on the plain path, and puts the record's load only on callback writes of targets with
-`peek`. A peekless target answers `None` whatever changed: nothing is translated from it. The `ignored-keeps-content`
-exception goes: the bus no longer trusts an answer about content; it sees every byte written.
+as addresses (`Bus::changed() -> &Range<u64>`, since a record can end at 2^32) and answers the flag set; the core's test
+then reads the record. This keeps feature 14's one scalar and its threading on the plain path, and puts the record's
+load only on callback accesses that stored bytes. A fetch reads a target's bytes only, so a target that backs none
+changes no code whatever its callbacks do; `Bus::READS_CHANGE` names the chips whose reads may. The
+`ignored-keeps-content` exception goes: the bus no longer trusts an answer about content; it sees every byte written.
 
 The fast path (feature 17) serves only plain writes, inside ranges with no callback, below the write limit; its check is
 unchanged, since a callback range is never in the map and a served store never reaches code. A write callback's changes
@@ -389,16 +412,16 @@ go through the helper, as every callback access does, and reach the core by the 
 | `MemoryMapped`, its doc and `# Speed` (memory.rs:175-248) | `MemoryView` | sim, public |
 | `ReadResponse` (memory.rs:330-361) | deleted: a read callback answers `u32` | sim, public |
 | `WriteResponse { Accepted, Ignored }` (memory.rs:363-383) and its text | deleted: a write callback writes through the view and answers `()` | sim, public |
-| `Peek`'s doc (memory.rs:251-280), its impls on `Ram`, `Flash`, and the doc models | the bus's only, its doc | sim, public |
+| `Peek`, its doc (memory.rs:251-280), its impls on `Ram`, `Flash`, and the doc models | deleted: `Bus::fetch`, and `Code` for the engine | sim, public |
 | none | `View`, `CallbackRange`, `sim::memory::read` and `::write` | sim, public |
-| `Bus { state }` (memory.rs:733), `Bus::write -> Result<Option<TargetId>, BusFault>` | `Bus { state, region }`, `view`, `view_mut`; `-> Result<Option<Change>, BusFault>`, `Bus::changed` | sim |
-| `Target { base, size, peek: Option<fn>, read, write }` (memory.rs:416-436), 42 files | `Target { base, size, ranges, peek: bool, read, write }`, the functions taking a `View`; `Target::absent` | sim |
+| `Bus { state }` (memory.rs:733), `Bus::write -> Result<Option<TargetId>, BusFault>` | `Bus { state, region, changed }`, `view`, `view_mut`, `fetch`; `read -> Result<(u32, Option<Change>), BusFault>`, `write -> Result<Option<Change>, BusFault>`, `Bus::changed`, `Bus::READS_CHANGE` | sim |
+| `Target { base, size, peek: Option<fn>, read, write }` (memory.rs:416-436), 42 files | `Target { base, shape, read, write }`, the functions taking a `View`; `Shape` | sim |
 | `answer(response, peeks, id)` (memory.rs:677) | the leaf's `Change` from a plain write or the view's record | sim |
 | the core's test of the transfer's address (sim-engine code.rs `holds`) | the same for a plain write; the record's overlap for a callback's | sim-engine |
-| `Ram`, `Flash` holding a `Vec<u8>`, as `MemoryMapped` and `Peek` (sim-model-bench memory.rs:79-180) | models of no bytes; the flash's write a callback that writes nothing | sim-model-bench |
+| `Ram`, `Flash` holding a `Vec<u8>`, as `MemoryMapped` and `Peek` (sim-model-bench memory.rs:79-180) | `Ram<N>`, `Flash<N>`: models of no bytes, their size in the type; the flash's write a callback that writes nothing | sim-model-bench |
 | the CPU-only constructor copies segments into the models (cpu_only.rs) | into `Bus::view_mut` after `Bus::new` | sim-model-bench |
 | `BenchPeripherals` as `MemoryMapped`, `block!` closures (peripherals.rs:184, machine.rs:96-108) | one callback range per block, `BlockView`, a literal per block | sim-model-bench |
-| `DUMMY` (machine.rs:86) | `Target::absent` | sim-model-bench |
+| `DUMMY` (machine.rs:86) | `Absent<N>`, a model of no bytes that refuses every access | sim-model-bench |
 
 ## How it works
 ```text
@@ -412,7 +435,7 @@ go through the helper, as every callback access does, and reach the core by the 
                                               │ no                   the view what it takes in; the view's record
                                               ▼                         │
                                        region ◄── v                     ▼
-                                       Some(Change(i)) if i peeks    record empty: None; else Some(Change(i, record))
+                                       Some(Change(i))               record empty: None; else Some(Change(i, record))
 ```
 - **The ranges are constants.** The scan unrolls into compares against immediates: the bench block's one range over its
   4 KB folds into the window's own check; RAM's empty list folds away; the flash's one range over its bytes makes every
@@ -430,7 +453,8 @@ go through the helper, as every callback access does, and reach the core by the 
   while it is stopped is a callback range for good, its callback branching on the state; that its read could turn plain
   and be served without the model while the timer is stopped, and turn back when it starts, is a range valid until an
   instant: expiry, which comes later (`B-view-expiry`).
-- **Peek** reads the region's bytes of a target whose `peek` is set.
+- **A fetch** reads a target's bytes in the region and runs no model: a bus fault in a range with a read callback, past
+  the bytes, or outside every window.
 
 ## Invariants
 - Instants, transfers and their order, faults at the access's address, values masked both ways, and changes of code:
@@ -443,13 +467,27 @@ go through the helper, as every callback access does, and reach the core by the 
 - **The ranges by construction**: the checks above, at compile time.
 
 ### Invariants not enforced by types
-- **`ranges-are-the-model-s`**, new: a target's `ranges` are the `RANGES` of the model its `read` and `write` reach. No
-  type carries it: the literal's three fields are written apart, and `Target<S>` names no model (Decision 11). The bus's
-  own path doesn't depend on it, since `sim::memory::read` and `::write` take `M::RANGES`; the compile-time checks and
-  feature 17's map read the field. Exit: a range with a callback taken as plain by the map, whose accesses then run no
-  callback, observable. Sites: each literal of a description, and `All::KEYS`' check. Exit of the exception: the public
-  API for building machines, which names the model once. Tests from outside: each description's test asserts every
-  target's `ranges` against its model's (sim-model-bench's machines, sim's and sim-engine's test chips).
+- **`shape-is-the-model-s`**, new: a target's `shape` is `Shape::of` of the model its `read` and `write` reach. No type
+  carries it: the literal's `shape` and its functions are written apart, and `Target<S>` names no model (Decision 11).
+  The bus's own callback path doesn't depend on it, since `sim::memory::read` and `::write` take `M::RANGES`; the
+  window's check, the region's layout, the compile-time checks, the fetch, and feature 17's map read the field. Exit: a
+  window or a view of another size than the model's, or a range with a callback taken as plain by the fetch or the map,
+  whose accesses then run no callback, observable. Sites: each literal of a description, and `All::KEYS`' check. Exit
+  of the exception: the public API for building machines, which names the model once. Tests from outside: each
+  description's test asserts every target's `shape` against its model's (sim-model-bench's machines, sim's,
+  sim-engine's, the ISA's, and sim-model-cortex-m's test chips).
+- **`region-is-the-layout`**, new (its read/write exit a bus fault: the human, 2026-12-06, option A):
+  the bus's region is at least the layout's size (`All::<C>::LAYOUT.size`): `Bus::new`
+  and the clone allocate it at that size and nothing else replaces it (`region` is a private field). No type carries
+  it: the region is a `Box<[u8]>` whose length the type doesn't fix (an array of the layout's size would need the size
+  as a const generic, which stable Rust can't compute from the chip's description). Exit: a sim bug; the fetch,
+  `Bus::view`, `Bus::view_mut`, and `View::bytes` panic, and a read's or a write's leaf answers a bus fault, since a
+  panic reachable from an access costs every access a frame (the core's helpers are `extern "C"` and guard each call
+  that may unwind; measured, CoreMark +3.8 % to +15.9 %). Sites: `Leaf::view` in crates/sim/src/memory.rs (the compare
+  with the layout's size), the fetch's bytes, `Bus::view` and `Bus::view_mut`, and `View::bytes`. Exit of the
+  exception: a region typed by its size, once Rust's const generics allow it. Tests from outside: sim's unit tests that
+  a read and a write over a region shorter than the layout fault, and a fetch, `view`, and `view_mut` panic (memory.rs
+  tests), and `View::bytes` past its region panics (view.rs tests); every bus test, whose accesses would fail.
 - **`ignored-keeps-content`** goes ([Code tracking](#code-tracking)).
 - **`even-ends`** goes (Decision 12): `All::KEYS` asserts every base and size at compile time; the description tests
   stay, passing by construction.
@@ -460,7 +498,7 @@ go through the helper, as every callback access does, and reach the core by the 
   tests reaches every arm in one instance: a plain range read and written, a read callback, a write callback that writes
   at the access, one that writes another register, one that writes nothing, a callback's fault, and an access past the
   bytes with no callback, by direction. `range` is reached through them; the bus's leaf and its `Change`, through a chip
-  of that model with `peek` and one without.
+  of that model.
 - The checks are in `All::KEYS`; the compile tests show each error.
 - `View`, `Change`, and the region's layout aren't generic over a model; their unit tests reach every method.
 
@@ -471,14 +509,14 @@ go through the helper, as every callback access does, and reach the core by the 
   wrote, a callback that writes nothing leaves the record empty (a unit test inside sim, the record being
   crate-private), and a write masked to the access's width by the callback; the view's record over two stores at
   different offsets (their hull); the scan that misses before the first
-  range, between two, and past the last; a peek of a range with a read callback gives the bytes, not the callback; the
+  range, between two, and past the last; a fetch in a range with a read callback faults and runs no callback; the
   core's flush where a write callback changes translated bytes of another register than the access's, and none where it
   writes nothing or writes outside the translated range; a read callback that changes translated bytes; the region's
   layout of a chip of three adjacent RAMs, a block of no bytes, and a dummy; `Bus::view` and `view_mut` at each
   target's first and last byte and past it; a clone's region apart from the original's; `Change` and the answer's size
   (the `const` assertion); the compile tests (ranges out of order, overlapping, `start >= end`, an end past the size, a
-  start, end, base, or size not a multiple of 4); `Target::absent` faults both ways; each description's `ranges` equal
-  its models' (`ranges-are-the-model-s`); the bench blocks' answers through the bus equal df1c8ae8a's.
+  start, end, base, `SIZE`, or `BACKED` not a multiple of 4); `Absent` faults both ways; each description's `shape`
+  equal its models' (`shape-is-the-model-s`); the bench blocks' answers through the bus equal df1c8ae8a's.
 - **Other authors' tests this feature edits**: the drafts below, for the human; the author writes them uncommitted, the
   lead commits them after the approval. A model of no bytes is `Ram` or `Flash`; a test's bytes are written after
   `Bus::new` through `bus.view_mut(BASE)`.
@@ -662,7 +700,11 @@ The human's, 2026-12-06, recorded as taken:
     interface temporary until the public API for building machines; the macro or a trait-based form is decided then.
 12. **The compile-time checks**, each a `const` assertion: the ranges sorted, apart, `start < end`, multiples of 4,
     within the size; each base and size a multiple of 4. `even-ends` retires.
-13. **The size is the description's**: `Ram` and `Flash` take no size parameter.
+13. **The model owns its size** (2026-12-06, reversing the first Decision 13): `MemoryView` has `const SIZE` (the
+    window) and `const BACKED` (the bytes the bus holds, from offset 0; every byte from `BACKED` to `SIZE` lies in a
+    range); `Target` has no `size`, its window is `base .. base + M::SIZE`; `Ram<N>`, `Flash<N>`, and `Absent<N>` for
+    the dummies, in place of `Target::absent`; the bench blocks back no bytes. Why: a range then never needs to reach
+    past a window, and the flash's one range is exact.
 14. **Callbacks change the view only through the handle**: for a callback range the framework stores nothing; the write
     callback writes what it takes in through the view (a plain behavior is `view.store(offset, width, value)`) and
     answers `Result<(), BusFault>`; the view records the lowest and highest offset it changed, and after the callback
@@ -715,3 +757,62 @@ The design read's findings (2026-12-06), each rewriting the section it names, an
     (4), `CallbackRange` (16), callbacks through the handle with its record and `WriteResponse` gone (14), and the rest
     as recommended (15); code tracking from the record ([Code tracking](#code-tracking), Decisions 17 to 19);
     `View`'s public impl (Decision 20).
+
+## Changes by the author
+Each agreed with the lead, 2026-12-06; the public texts among them are drafts for the human, word for word as in the
+code.
+1. **No `Peek`** (the human's decision): the trait, `Target`'s `peek`, and feature 14's `Peek` text go. The translator,
+   the reset, and host code read code by `Bus::fetch(addr, width)` (crate interface): the view's bytes only, a bus fault
+   in a range with a read callback, past the bytes, or outside every window; a fetch never runs a model. The engine,
+   which has no chip type, reaches it through `sim::memory::Code`, a sealed, `#[doc(hidden)]` trait only `Bus<C>`
+   implements (`Core<I, dyn Code>`). Every target has a translated range; a plain write answers the transfer's
+   `Change`, a callback's write its record or `None`.
+2. **A read's change** (Decision 18): `Bus::read` answers `Result<(u32, Option<Change>), BusFault>`, host code ignoring
+   the change; no second read method. The engine's `Layout::reads_change` is a constant of the chip, `Bus::READS_CHANGE`:
+   a target that backs bytes has a range with a read callback (a fetch reads only bytes, and a callback of a target of
+   none stores none). Where it holds, the ISA's emitter tests `changed` after every instruction that accesses memory, as
+   after a store; no chip of this milestone has such a target, so `generated` stays. Feature 17's patched exit replaces
+   both tests.
+3. **`Bus::changed` is `Range<u64>` of addresses**: a record can end at 2^32.
+4. **The model owns its size** (Decision 13, as the human reversed it): `Target { base, shape: Shape::of::<M>(), read,
+   write }`, `Shape` (crate interface) holding the model's `SIZE`, `BACKED`, and `RANGES`, made only by `Shape::of`;
+   `ranges-are-the-model-s` becomes `shape-is-the-model-s`.
+5. **`MemoryView`'s text with `SIZE` and `BACKED`** (agreed by the human word for word,
+   2026-12-06; the code's doc in crates/sim/src/memory/view.rs): the trait's second paragraph opens "The model's type
+   names, as constants, the size of its window, `SIZE`; the bytes the bus holds for it from the window's start,
+   `BACKED`, its view; and the ranges whose accesses run it, `RANGES`: ..."; `SIZE`: "The bytes of the model's window, a
+   multiple of 4."; `BACKED`: "The bytes of the window that the bus holds for the model, from its start: a multiple of
+   4, at most `SIZE`; every byte from it to `SIZE` lies in a range of `RANGES`."; `RANGES` adds "each end at most
+   `SIZE`". The example's timer declares `SIZE` and `BACKED` 12.
+6. **`sim::memory::read` and `::write` are `#[inline(always)]`**, and the bench blocks' target functions named
+   `#[inline(always)]` functions in place of closures: measured, the compiler otherwise calls two blocks' reads, whose
+   word reads keep a frame.
+7. **The region's length compared in place**, the one bounded attempt at step 2's speed miss (sum over the 55 +2.80 %
+   against df1c8ae8a; the CPU-only windows +0.8 % to +4.5 %, CoreMark +2.42 %; the register benchmarks +3.5 % to
+   +10.6 %). Each leaf sliced its target's bytes out of the region, so the compiler loaded the region's length once
+   before the tree, compared it in each leaf, and built the load's address in two adds. Now a leaf's view is the whole
+   layout at the target's constant offset, and a target that backs bytes compares the region's length, read in place,
+   with the layout's size after its window's check; a target of none compares nothing. Pointer and length per target
+   in the bus, as the lead proposed, need `unsafe` (a slice into the bus's own region); measured on the way: a check
+   before the tree costs every access of the bench blocks 2 (`poll-short` +2.10 %), a view over the region with the
+   offset in its check costs the word reads a compare, an early fault in each leaf on a slice taken before the tree
+   gives the bench machine's word reads 3 pushes. `./x bench` against df1c8ae8a: sum over the 55 +0.52 %; the CPU-only
+   windows -2.88 % (`crc32`) to +0.66 % (`qrduino`), CoreMark -0.28 %, `statemate` +0.27 %, `arrays-dot` -0.28 %;
+   the register benchmarks `items` +0.89 %, `config` +1.56 %, `status` +2.72 %, `timebase` +3.12 %, `registers`
+   +3.59 %, `poll-short` +4.70 %, `poll-long` +5.05 %, `writes` +7.29 %; no push before the route on either runner.
+   The seven maps (route.md's rule, the group df1c8ae8a, B, and the tip): worst regret of the tip 4.30 % (U585 with
+   SRAM apart; the others 2.12 % to 2.64 %), df1c8ae8a 0.45 %, B 1.08 %; no push before the route on any form of any
+   map.
+8. **The remaining miss is accepted for this feature** (the human's decision, 2026-12-06): the register benchmarks
+   above the [targets](#speed), the sum over the 55 above df1c8ae8a's, and the seven maps' worst regret above 0.9 %;
+   speed is judged after feature 17.
+9. **The oracle harness's lines that read a chip's bytes** (cafab86f8, approved by the human, 2026-12-06): the halt
+   check fetches the instruction with `Bus::fetch`, and the output buffer is read through `bus.view(SRAM)`.
+10. **`Wide` and `WideCode`** (the human's decision, 2026-12-06): a fetch reads no bytes in a range with a read
+    callback, so code can't run on the recording `Wide`, whose targets `Seeing<'_, INDEX>` see every read. `Wide`
+    stays for the route and access tests, reads and writes seen, no code; `WideCode` (sim-test-support,
+    `wide_code_chip!`) has the same windows and bytes as plain RAMs, for the engine's tests that run code, which no
+    longer assert what a target saw.
+11. **A refused write over a mark on `Wide` goes** (the human's decision, 2026-12-06): it shortened a target to 0x82
+    bytes, and a model owns its window now; the same assertions hold on the ROM of sim-engine's code.rs,
+    `a_refused_write_over_translated_code_is_a_bus_fault_and_keeps_the_key`.

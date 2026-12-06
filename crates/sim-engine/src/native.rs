@@ -24,7 +24,7 @@ use std::os::fd::FromRawFd;
 
 use memmap2::{MmapOptions, MmapRaw};
 
-use sim::memory::{Bus, BusFault, Chip, Peek};
+use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, Transfer};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
 
@@ -446,17 +446,20 @@ fn faulted<const FORM: usize>(context: &mut Context, kind: FaultKind, address: u
 }
 
 /// The load at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
-/// one transfer: each transfer read in order until a bus fault. Generic over the chip alone, as [`split_write`].
+/// one transfer: each transfer read in order through the core's read until a bus fault, which sets the context's
+/// `changed` where a transfer's read changed translated code. Generic over the chip alone, as [`split_write`].
 #[cold]
 #[inline(never)]
 fn split_read<C: Chip>(
     context: &mut Context,
-    bus: &mut Bus<C>,
+    space: Space<'_, C>,
     transfers: &Transfers,
     (then, address): (Option<FaultKind>, u32),
     at: Instant,
 ) -> u64 {
-    let done = transfers.read(|t| bus.read(t, || at));
+    let Space { code, bus } = space;
+    let changed = &mut context.changed;
+    let done = transfers.read(|t| code::read((&mut *code, &mut *bus), t, || at, changed));
     ended(context, done, (Direction::Read, then, address))
 }
 
@@ -502,7 +505,7 @@ fn ended(
 ///
 /// It takes the core as a raw pointer, which `execute` makes from its reference with no reborrow, so that the
 /// context's `state`, made from the same reference, stays valid.
-pub(crate) const fn bus_of<I: Translate>(core: *mut Core<I, dyn Peek>) -> *mut () {
+pub(crate) const fn bus_of<I: Translate>(core: *mut Core<I, dyn BusCode>) -> *mut () {
     // SAFETY: `execute` makes `core` from the reference to the core it runs, so it points to a live core; the projection
     // computes the field's address from the bus's vtable, which the pointer carries, and reads and writes no memory of
     // the core.
@@ -574,9 +577,29 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     match space.bus.read(transfer, || instant(context, budget, word)) {
-        Ok(value) => u64::from(value),
+        Ok((value, None)) => u64::from(value),
+        Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
         Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
     }
+}
+
+/// The end of [`read`] where a read callback changed its target's bytes, `value` read: where they lie
+/// in translated code, a change of the code and the context's `changed` set, which the generated code tests after the
+/// load where the chip's reads may change code ([`sim::Layout::reads_change`]). Out of the load's path: only a chip
+/// whose target that backs bytes has a read callback reaches it (views.md, Decision 18).
+#[cold]
+#[inline(never)]
+fn read_changed<C: Chip>(
+    context: &mut Context,
+    Space { code, bus }: Space<'_, C>,
+    (change, transfer): (Change, Transfer),
+    value: u32,
+) -> u64 {
+    if code.touched(change, transfer.addr(), bus) {
+        code.changed();
+        context.changed = 1;
+    }
+    u64::from(value)
 }
 
 /// The load of [`read`] that the core's alignment doesn't answer with one transfer, split or refused, from the start:
@@ -599,15 +622,15 @@ unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
     match I::align(address, form.width(), form.align()).transfers() {
         Ok((transfers, then)) => {
             let at = instant(context, budget, word);
-            split_read::<C>(context, space.bus, &transfers, (then, address), at)
+            split_read::<C>(context, space, &transfers, (then, address), at)
         }
         Err(kind) => faulted::<FORM>(context, kind, address),
     }
 }
 
 /// The store of the form `FORM` that the generated code calls for every store of it, as [`read`]'s, through the core's
-/// write: `value` written, 0 or the fault bit. Where a target with `peek` accepted the store inside its translated
-/// range, the context's `changed` is set.
+/// write: `value` written, 0 or the fault bit. Where the store changed bytes of a target inside its
+/// translated range, the context's `changed` is set.
 ///
 /// Its path is an aligned store's: any other leaves it by a tail call of [`write_cold`] with its own arguments, as
 /// [`read`]'s. After the bus's write, a store into translated code leaves it by a tail call of [`wiped`]: the bus's
@@ -633,7 +656,7 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let at = || edge((context.end, context.clock), budget, word);
     match space.bus.write(transfer, value, at) {
-        Ok(Some(id)) if space.code.holds(id, transfer.addr()) => {
+        Ok(Some(change)) if space.code.touched(change, transfer.addr(), space.bus) => {
             // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
             // takes them anew from `entry`.
             // SAFETY: the caller's contract, which is `wiped`'s.

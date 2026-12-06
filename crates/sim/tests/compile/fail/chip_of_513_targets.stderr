@@ -13,6 +13,24 @@ error[E0080]: evaluation panicked: a chip's description has at most 512 targets
   | |_________- in this macro invocation
 
 note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = <Self as tree::List>::KEYS;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
+  |                             ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Crowded>::new`
+  --> tests/compile/fail/chip_of_513_targets.rs:21:19
+   |
+21 |     let mut bus = Bus::<Crowded>::new(Ram);
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
  --> src/memory/tree.rs
   |
   |     const HI: usize = L::KEYS.len;
@@ -29,9 +47,3 @@ note: erroneous constant encountered
   |
   |     (Node::<Whole<L>, V>::FIND)(addr, visit)
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: the above error was encountered while instantiating `fn sim::memory::tree::find::<sim::memory::All<Crowded>, sim::memory::ReadLeaf<'_, Crowded, {closure@$DIR/tests/compile/fail/chip_of_513_targets.rs:18:28: 18:30}>>`
- --> src/memory.rs
-  |
-  |         tree::find::<All<C>, _>(transfer.addr, leaf)
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

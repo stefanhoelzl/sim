@@ -1,19 +1,24 @@
-//! The core's code tracking (specs/planned/memory-access/code-tracking.md, "How it works"): per target of the chip's
-//! description, the range of the bytes the translator read code from, and the key of the code; the core's write of one
-//! transfer, which the bus answers with the id of a target with `peek` that accepted it, and the fetch the translator
-//! reads code through.
+//! The core's code tracking (specs/planned/memory-access/code-tracking.md, "How it works"; views.md, "Code tracking"):
+//! per target of the chip's description, the range of the bytes the translator read code from, and the key of the code;
+//! the core's write of one transfer, which the bus answers with the [`Change`] of a target whose bytes it
+//! changed, and the fetch the translator reads code through.
 //!
 //! ```text
-//!  write ──► Bus::write(t) ──► Some(id)? ──► ranges[id] holds t? ──yes──► wiped: fresh key, every range empty
-//!  fetch ──► Bus::peek ──► ranges[TargetId::holding(addr)] widened
+//!  write ──► Bus::write(t) ──► Some(change)? ──► ranges[change's target] touched? ──yes──► wiped: fresh key,
+//!                                                 the transfer's bytes, or the record           every range empty
+//!  fetch ──► Bus::fetch ──► ranges[TargetId::holding(addr)] widened
 //! ```
 //!
-//! A write that a target ignores changes no code; one it accepts into its range discards the code, whether or not its
-//! bytes changed: the core needs no content before the write.
+//! A write that changes no byte changes no code; one that stores into a range discards the code, whether or not the
+//! bytes' values changed: the core needs no content before the write. A read callback that stores is answered the same
+//! way.
 
+use core::ops::Range as Addresses;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sim::memory::{Bus, BusFault, Chip, MAX_TARGETS, Peek, TargetId, Transfer, Width};
+use sim::memory::{
+    Bus, BusFault, Change, Chip, Code as BusCode, MAX_TARGETS, TargetId, Transfer, Width,
+};
 use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind, Fetch};
 
@@ -49,6 +54,13 @@ impl Range {
     #[inline]
     pub(crate) const fn holds(self, addr: u32) -> bool {
         addr.wrapping_sub(self.lo) < self.len
+    }
+
+    /// Whether the range and the addresses `addresses` share a byte.
+    pub(crate) fn overlaps(self, addresses: &Addresses<u64>) -> bool {
+        let lo = u64::from(self.lo);
+        let hi = lo + u64::from(self.len);
+        lo < hi && addresses.start < hi && lo < addresses.end
     }
 
     /// The range widened over the `bytes` at `addr`, its start on a word: the hull of both, so that the bytes between
@@ -100,10 +112,16 @@ impl Code {
         self.key
     }
 
-    /// Whether the naturally aligned transfer at `addr` touches the translated range of the target `id`.
+    /// Whether `change` of an access, the naturally aligned transfer at `addr`, touches the translated range of its
+    /// target: the transfer's bytes, or the record `bus` holds where the change is recorded.
     #[inline]
-    pub(crate) fn holds(&self, id: TargetId, addr: u32) -> bool {
-        self.ranges[usize::from(id)].holds(addr)
+    pub(crate) fn touched<C: Chip>(&self, change: Change, addr: u32, bus: &Bus<C>) -> bool {
+        let range = self.ranges[usize::from(change.target())];
+        if change.recorded() {
+            range.overlaps(bus.changed())
+        } else {
+            range.holds(addr)
+        }
     }
 
     /// Widens the range of the target `id` over the fetch of `width` at `addr`.
@@ -125,8 +143,8 @@ impl Code {
 }
 
 /// The core's write of `value` in `transfer` at the instant `at`: the bus's write, then the test of the target's range;
-/// where a target with `peek` accepted it inside its translated range, a change of the code, which sets `changed`, the
-/// context's flag that the generated code reads after the store.
+/// where it changed bytes of a target inside its translated range, a change of the code, which sets
+/// `changed`, the context's flag that the generated code reads after the store.
 ///
 /// Generic over the chip alone, so that each branch is one chip's, whatever form of an access calls it
 /// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").
@@ -140,8 +158,8 @@ pub(crate) fn write<C: Chip>(
     at: impl Fn() -> Instant,
     changed: &mut u8,
 ) -> Result<(), BusFault> {
-    if let Some(id) = bus.write(transfer, value, at)?
-        && code.holds(id, transfer.addr())
+    if let Some(change) = bus.write(transfer, value, at)?
+        && code.touched(change, transfer.addr(), bus)
     {
         code.changed();
         *changed = 1;
@@ -149,11 +167,33 @@ pub(crate) fn write<C: Chip>(
     Ok(())
 }
 
+/// The core's read of `transfer` at the instant `at`: the bus's read, then the test of the target's range, as
+/// [`write`]'s: the value read.
+///
+/// # Errors
+/// The [`BusFault`] of the bus's read.
+#[inline]
+pub(crate) fn read<C: Chip>(
+    (code, bus): (&mut Code, &mut Bus<C>),
+    transfer: Transfer,
+    at: impl Fn() -> Instant,
+    changed: &mut u8,
+) -> Result<u32, BusFault> {
+    let (value, change) = bus.read(transfer, at)?;
+    if let Some(change) = change
+        && code.touched(change, transfer.addr(), bus)
+    {
+        code.changed();
+        *changed = 1;
+    }
+    Ok(value)
+}
+
 /// What the translator reads code through: the bus's content, each fetch widening its target's range in the core's
 /// code.
 pub(crate) struct Fetching<'a> {
     pub(crate) code: &'a mut Code,
-    pub(crate) bus: &'a dyn Peek,
+    pub(crate) bus: &'a dyn BusCode,
 }
 
 impl Fetch for Fetching<'_> {
@@ -165,9 +205,9 @@ impl Fetch for Fetching<'_> {
         };
         let word = self
             .bus
-            .peek(addr, width)
+            .fetch(addr, width)
             .map_err(|BusFault { .. }| fault)?;
-        // A peek that answered lies in a window, so the tree finds its target; no branch of its own here.
+        // A fetch that answered lies in a window, so the tree finds its target; no branch of its own here.
         let holding = self.code.holding;
         holding(addr).inspect(|&id| self.code.widen(id, addr, width));
         Ok(word)

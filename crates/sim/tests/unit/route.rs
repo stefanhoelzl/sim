@@ -4,7 +4,9 @@
 //! functions of its own, which record its index, so that a wrong target shows.
 
 use sim::Transfers;
-use sim::memory::{Bus, Chip, ReadResponse, Target, Width, WriteResponse};
+use sim::memory::{
+    Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
+};
 use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind};
 use sim_test_support::routes::{accesses, expected};
@@ -15,63 +17,96 @@ const AT: Instant = Instant::from_ps(5);
 /// What the targets saw: each access's target, offset, and width, and a write's value.
 type Seen = Vec<(u32, u32, Width, Option<u32>)>;
 
-/// The target `INDEX` of a description, `size` bytes at `base`, which records the accesses it sees. A read answers its
+/// The model of the target `INDEX`, `SIZE` bytes, which records the accesses it sees: one callback range both ways over
+/// its window, and no bytes. A read answers its index.
+struct Recorder<'a, const INDEX: u32, const SIZE: u32>(&'a mut Seen);
+
+impl<const INDEX: u32, const SIZE: u32> MemoryView for Recorder<'_, INDEX, SIZE> {
+    const SIZE: u32 = SIZE;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = if SIZE == 0 {
+        &[]
+    } else {
+        &[CallbackRange {
+            start: 0,
+            end: SIZE,
+            read: true,
+            write: true,
+        }]
+    };
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        self.0.push((INDEX, access.offset(), access.width(), None));
+        Ok(INDEX)
+    }
+
+    fn write(
+        &mut self,
+        _: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        self.0
+            .push((INDEX, access.offset(), access.width(), Some(value)));
+        Ok(())
+    }
+}
+
+/// The target `INDEX` of a description, `SIZE` bytes at `base`, which records the accesses it sees. A read answers its
 /// index.
-const fn target<const INDEX: u32>(base: u32, size: u32) -> Target<Seen> {
+const fn target<const INDEX: u32, const SIZE: u32>(base: u32) -> Target<Seen> {
     Target {
         base,
-        size,
-        peek: None,
-        read: |seen, access| {
-            seen.push((INDEX, access.offset(), access.width(), None));
-            Ok(ReadResponse::new(INDEX))
+        shape: Shape::of::<Recorder<'static, INDEX, SIZE>>(),
+        read: |seen, view, access| {
+            sim::memory::read(&mut Recorder::<INDEX, SIZE>(seen), view, access)
         },
-        write: |seen, access, value| {
-            seen.push((INDEX, access.offset(), access.width(), Some(value)));
-            Ok(WriteResponse::Accepted)
+        write: |seen, view, access, value| {
+            sim::memory::write(&mut Recorder::<INDEX, SIZE>(seen), view, access, value)
         },
     }
 }
 
 /// One window in 16 MB, which meets no end of them.
-const ONE: &[Target<Seen>] = &[target::<0>(0x2000_1000, 0x100)];
+const ONE: &[Target<Seen>] = &[target::<0, 0x100>(0x2000_1000)];
 
 /// Three windows in the same 16 MB, apart.
 const SEVERAL: &[Target<Seen>] = &[
-    target::<0>(0x2000_0000, 0x100),
-    target::<1>(0x2000_1000, 0x200),
-    target::<2>(0x20FF_FF00, 0x80),
+    target::<0, 0x100>(0x2000_0000),
+    target::<1, 0x200>(0x2000_1000),
+    target::<2, 0x80>(0x20FF_FF00),
 ];
 
 /// One window across a boundary of 16 MB.
-const ACROSS: &[Target<Seen>] = &[target::<0>(0x20FF_FF00, 0x200)];
+const ACROSS: &[Target<Seen>] = &[target::<0, 0x200>(0x20FF_FF00)];
 
 /// One window over many 16 MB, from inside its first to inside its last.
-const OVER_MANY: &[Target<Seen>] = &[target::<0>(0x2080_0000, 0x0400_0000)];
+const OVER_MANY: &[Target<Seen>] = &[target::<0, 0x0400_0000>(0x2080_0000)];
 
 /// Two adjacent windows in the same 16 MB.
 const ADJACENT: &[Target<Seen>] = &[
-    target::<0>(0x2000_0000, 0x100),
-    target::<1>(0x2000_0100, 0x100),
+    target::<0, 0x100>(0x2000_0000),
+    target::<1, 0x100>(0x2000_0100),
 ];
 
 /// Two adjacent windows with a boundary of 16 MB between them.
 const AT_A_BOUNDARY: &[Target<Seen>] = &[
-    target::<0>(0x20FF_FF00, 0x100),
-    target::<1>(0x2100_0000, 0x100),
+    target::<0, 0x100>(0x20FF_FF00),
+    target::<1, 0x100>(0x2100_0000),
 ];
 
 /// The top of memory: a window whose end is 2^32.
-const TOP: &[Target<Seen>] = &[target::<0>(0xFFFF_FF00, 0x100)];
+const TOP: &[Target<Seen>] = &[target::<0, 0x100>(0xFFFF_FF00)];
 
 /// An empty window alone.
-const EMPTY: &[Target<Seen>] = &[target::<0>(0x2000_0000, 0)];
+const EMPTY: &[Target<Seen>] = &[target::<0, 0>(0x2000_0000)];
 
 /// An empty window before another, at its base, and one after it, at its end.
 const EMPTY_BESIDE: &[Target<Seen>] = &[
-    target::<0>(0x2000_0000, 0),
-    target::<1>(0x2000_0000, 0x100),
-    target::<2>(0x2000_0100, 0),
+    target::<0, 0>(0x2000_0000),
+    target::<1, 0x100>(0x2000_0000),
+    target::<2, 0>(0x2000_0100),
 ];
 
 /// No window.
@@ -80,9 +115,9 @@ const NONE: &[Target<Seen>] = &[];
 /// Window `INDEX` of [`MANY`].
 const fn crowded<const INDEX: u32>() -> Target<Seen> {
     if INDEX < 253 {
-        target::<INDEX>(0x2000_0000 + INDEX * 0x1_0000, 0x10)
+        target::<INDEX, 0x10>(0x2000_0000 + INDEX * 0x1_0000)
     } else {
-        target::<INDEX>((0x30 + INDEX - 253) << 24, 0x10)
+        target::<INDEX, 0x10>((0x30 + INDEX - 253) << 24)
     }
 }
 
@@ -169,7 +204,43 @@ chips!(
     Many = MANY,
 );
 
-/// Sorted and apart, checked at compile time; `even-ends` of the descriptions.
+/// Each target's shape is that of the recorder its functions reach (`shape-is-the-model-s`), of its index and size:
+/// those of three windows apart, of an empty window beside others, of one over many 16 MB, and of the crowd.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes = |description: &[Target<Seen>]| -> Vec<Shape> {
+        description.iter().map(|t| t.shape).collect()
+    };
+    assert_eq!(
+        shapes(SEVERAL),
+        [
+            Shape::of::<Recorder<'static, 0, 0x100>>(),
+            Shape::of::<Recorder<'static, 1, 0x200>>(),
+            Shape::of::<Recorder<'static, 2, 0x80>>()
+        ]
+    );
+    assert_eq!(
+        shapes(EMPTY_BESIDE),
+        [
+            Shape::of::<Recorder<'static, 0, 0>>(),
+            Shape::of::<Recorder<'static, 1, 0x100>>(),
+            Shape::of::<Recorder<'static, 2, 0>>()
+        ]
+    );
+    assert_eq!(
+        shapes(OVER_MANY),
+        [Shape::of::<Recorder<'static, 0, 0x0400_0000>>()]
+    );
+    assert_eq!(
+        (MANY[0].shape, MANY[256].shape),
+        (
+            Shape::of::<Recorder<'static, 0, 0x10>>(),
+            Shape::of::<Recorder<'static, 256, 0x10>>()
+        )
+    );
+}
+
+/// Sorted and apart, checked at compile time, of the descriptions: each base and size a multiple of 4.
 #[test]
 fn the_descriptions_are_sorted_and_their_ends_are_even() {
     for description in [
@@ -187,11 +258,11 @@ fn the_descriptions_are_sorted_and_their_ends_are_even() {
     ] {
         let sorted = description
             .windows(2)
-            .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+            .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
         assert!(sorted);
         let even = description
             .iter()
-            .all(|t| t.base.is_multiple_of(4) && t.size.is_multiple_of(4));
+            .all(|t| t.base.is_multiple_of(4) && t.shape.size().is_multiple_of(4));
         assert!(even);
     }
 }
@@ -199,7 +270,10 @@ fn the_descriptions_are_sorted_and_their_ends_are_even() {
 /// Each access of `width` around the ends of the windows of the chip `C` and the 16 MB boundaries, read and written: the
 /// target the scan finds sees it, at the offset and with the width and the value, or none does and it is a bus fault.
 fn check<C: Chip<State = Seen>>(_: C, width: Width) {
-    let windows: Vec<(u32, u32)> = C::TARGETS.iter().map(|t| (t.base, t.size)).collect();
+    let windows: Vec<(u32, u32)> = C::TARGETS
+        .iter()
+        .map(|t| (t.base, t.shape.size()))
+        .collect();
     let mut soc = Bus::<C>::new(Seen::new());
     let mask = u32::MAX >> (32 - 8 * width.bytes());
     let mut held = 0;
@@ -215,7 +289,7 @@ fn check<C: Chip<State = Seen>>(_: C, width: Width) {
         let read = route.map(|(index, _)| index & mask);
         let written = route.map(|_| ());
         assert_eq!(
-            pieces.read(&mut |t| soc.read(t, || AT)),
+            pieces.read(&mut |t| soc.read(t, || AT).map(|(value, _)| value)),
             read.ok_or(fault(AccessKind::Read))
         );
         assert_eq!(
@@ -263,11 +337,17 @@ fn a_clone_takes_the_same_routes_and_the_states_are_compared() {
     let mut clone = soc.clone();
     assert_eq!(clone, soc);
     let word = |addr| Transfers::split(addr, Width::W32);
-    assert_eq!(word(0x2000_1000).read(&mut |t| clone.read(t, || AT)), Ok(1));
-    assert_eq!(word(0x20FF_FF00).read(&mut |t| clone.read(t, || AT)), Ok(2));
+    assert_eq!(
+        word(0x2000_1000).read(&mut |t| clone.read(t, || AT).map(|(value, _)| value)),
+        Ok(1)
+    );
+    assert_eq!(
+        word(0x20FF_FF00).read(&mut |t| clone.read(t, || AT).map(|(value, _)| value)),
+        Ok(2)
+    );
     assert!(
         word(0x2100_0000)
-            .read(&mut |t| clone.read(t, || AT))
+            .read(&mut |t| clone.read(t, || AT).map(|(value, _)| value))
             .is_err()
     );
     assert_ne!(clone, soc);
@@ -278,7 +358,7 @@ struct PastTheTop;
 
 impl Chip for PastTheTop {
     type State = Seen;
-    const TARGETS: &'static [Target<Seen>] = &[target::<0>(0xFFFF_FF00, 0x200)];
+    const TARGETS: &'static [Target<Seen>] = &[target::<0, 0x200>(0xFFFF_FF00)];
 }
 
 /// The window past 2^32 holds each access up to the last address, and its target sees it there; address 0, which its
@@ -289,7 +369,7 @@ fn a_window_past_the_top_holds_the_last_address_and_not_address_0() {
     for width in [Width::W8, Width::W16, Width::W32] {
         let last = 0_u32.wrapping_sub(width.bytes());
         assert_eq!(
-            Transfers::split(last, width).read(&mut |t| soc.read(t, || AT)),
+            Transfers::split(last, width).read(&mut |t| soc.read(t, || AT).map(|(value, _)| value)),
             Ok(0)
         );
         assert_eq!(
@@ -302,7 +382,7 @@ fn a_window_past_the_top_holds_the_last_address_and_not_address_0() {
             access,
         };
         assert_eq!(
-            Transfers::split(0, width).read(&mut |t| soc.read(t, || AT)),
+            Transfers::split(0, width).read(&mut |t| soc.read(t, || AT).map(|(value, _)| value)),
             Err(fault(AccessKind::Read))
         );
         assert_eq!(
@@ -324,7 +404,7 @@ struct FromTheBottom;
 
 impl Chip for FromTheBottom {
     type State = Seen;
-    const TARGETS: &'static [Target<Seen>] = &[target::<0>(0x00FF_FFFC, 0xFF00_0008)];
+    const TARGETS: &'static [Target<Seen>] = &[target::<0, 0xFF00_0008>(0x00FF_FFFC)];
 }
 
 /// The window from the bottom refuses each access at 0, 4, and its base less 4, though address 0's offset modulo 2^32,
@@ -340,7 +420,8 @@ fn a_window_from_the_bottom_past_the_top_refuses_the_addresses_below_its_base() 
                 access,
             };
             assert_eq!(
-                Transfers::split(addr, width).read(&mut |t| soc.read(t, || AT)),
+                Transfers::split(addr, width)
+                    .read(&mut |t| soc.read(t, || AT).map(|(value, _)| value)),
                 Err(fault(AccessKind::Read)),
                 "{addr:#x}"
             );
@@ -352,7 +433,7 @@ fn a_window_from_the_bottom_past_the_top_refuses_the_addresses_below_its_base() 
         }
         let last = 0_u32.wrapping_sub(width.bytes());
         assert_eq!(
-            Transfers::split(last, width).read(&mut |t| soc.read(t, || AT)),
+            Transfers::split(last, width).read(&mut |t| soc.read(t, || AT).map(|(value, _)| value)),
             Ok(0)
         );
         assert_eq!(

@@ -20,7 +20,7 @@ mod machine;
 mod reset;
 mod run;
 
-use sim::memory::{Bus, MemoryMapped, Peek, Target};
+use sim::memory::{Bus, Shape, Target};
 use sim::time::{Freq, Instant};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
@@ -31,7 +31,7 @@ const FLASH: u32 = 0x0800_0000;
 const FLASH_SIZE: usize = 0x1000;
 /// The read-write region, 64 KiB.
 const RAM: u32 = 0x2000_0000;
-const RAM_SIZE: usize = 0x1_0000;
+const RAM_SIZE: u32 = 0x1_0000;
 /// The stack pointer at reset: the middle of the RAM.
 const STACK: u32 = RAM + 0x8000;
 /// The reset handler: right after the two words of the vector table the tests use.
@@ -86,49 +86,62 @@ impl Flash {
     /// The chip of the flash and a zeroed RAM.
     fn space(self) -> Bus<Chip> {
         let chip = Chip {
-            flash: sim_model_bench::memory::Flash::new(self.0),
-            ram: Ram::new(vec![0; RAM_SIZE]),
+            flash: sim_model_bench::memory::Flash,
+            ram: Ram,
         };
-        Bus::new(chip)
+        let mut bus = Bus::new(chip);
+        bus.view_mut(FLASH).unwrap().copy_from_slice(&self.0);
+        bus
     }
 }
 
 /// The test chip's state: its flash and its RAM.
 #[derive(Clone, Debug, PartialEq)]
 struct Chip {
-    flash: sim_model_bench::memory::Flash,
-    ram: Ram,
+    flash: sim_model_bench::memory::Flash<0x1000>,
+    ram: Ram<RAM_SIZE>,
 }
 
-/// The test chip: the flash at [`FLASH`], executable, and the RAM at [`RAM`].
+/// The test chip: the flash at [`FLASH`] and the RAM at [`RAM`], both executable.
 const CHIP: &[Target<Chip>] = &[
     Target {
         base: FLASH,
-        size: 0x1000,
-        peek: Some(|c, offset, width| c.flash.peek(offset, width)),
-        read: |c, access| c.flash.read(access),
-        write: |c, access, value| c.flash.write(access, value),
+        shape: Shape::of::<sim_model_bench::memory::Flash<0x1000>>(),
+        read: |c: &mut Chip, view, access| sim::memory::read(&mut c.flash, view, access),
+        write: |c: &mut Chip, view, access, value| {
+            sim::memory::write(&mut c.flash, view, access, value)
+        },
     },
     Target {
         base: RAM,
-        size: 0x1_0000,
-        peek: None,
-        read: |c, access| c.ram.read(access),
-        write: |c, access, value| c.ram.write(access, value),
+        shape: Shape::of::<Ram<RAM_SIZE>>(),
+        read: |c, view, access| sim::memory::read(&mut c.ram, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.ram, view, access, value),
     },
 ];
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
+/// Sorted and apart, checked at compile time, of the test chip: each base and size a multiple of 4, and its
+/// bytes of even lengths.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
-    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let soc = Flash::new().space();
-    let chip = soc.state();
     for target in CHIP {
-        assert_eq!((target.base % 4, target.size % 4), (0, 0));
+        assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
-    let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
+    let lengths = [FLASH, RAM].map(|base| soc.view(base).unwrap().len());
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the flash's and the RAM's.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes = [
+        Shape::of::<sim_model_bench::memory::Flash<0x1000>>(),
+        Shape::of::<Ram<RAM_SIZE>>(),
+    ];
+    let described: Vec<Shape> = CHIP.iter().map(|target| target.shape).collect();
+    assert_eq!(described, shapes);
 }
 
 impl sim::memory::Chip for Chip {
@@ -139,16 +152,12 @@ impl sim::memory::Chip for Chip {
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
-/// The word at `addr` of the CPU-only machine's flash or SRAM, from the models' bytes: no access, no time; `None`
+/// The word at `addr` of the CPU-only machine's flash or SRAM, from the bus's bytes: no access, no time; `None`
 /// outside them.
 fn word(core: &CortexM<sim_model_bench::cpu_only::CpuOnly>, addr: u32) -> Option<u32> {
     use sim_model_bench::cpu_only::{FLASH as CPU_FLASH, SRAM};
-    let machine = core.bus().state();
-    let (base, bytes) = if addr >= SRAM {
-        (SRAM, machine.sram.bytes())
-    } else {
-        (CPU_FLASH, machine.flash.bytes())
-    };
+    let base = if addr >= SRAM { SRAM } else { CPU_FLASH };
+    let bytes = core.bus().view(base)?;
     let at = usize::try_from(addr.checked_sub(base)?).ok()?;
     let word = bytes.get(at..at.checked_add(4)?)?;
     Some(u32::from_le_bytes(word.try_into().ok()?))

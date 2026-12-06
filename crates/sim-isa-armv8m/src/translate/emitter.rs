@@ -212,8 +212,8 @@ impl<'o> Emitter<'o> {
     }
 
     /// Writes the instance of `word` with `effects` at `site`: the condition test of an IT block, its code, which `emit`
-    /// writes, and ITSTATE after it; after an instance that writes memory, the exit where a store of it changed
-    /// translated code.
+    /// writes, and ITSTATE after it; after an instance that writes memory, or one that accesses it where a load may
+    /// change translated code ([`BlockOut::reads_change`]), the exit where an access of it changed translated code.
     pub(crate) fn instruction(&mut self, word: u32, emit: Emit, effects: &Effects, site: &Site) {
         self.begin(site);
         if effects.unconditional() || !self.itstate.in_block() {
@@ -222,7 +222,7 @@ impl<'o> Emitter<'o> {
             self.conditional(|x| emit(word, x));
         }
         self.advance();
-        if effects.writes_memory {
+        if effects.writes_memory || effects.memory && self.out.reads_change() {
             self.code_changed();
         }
     }

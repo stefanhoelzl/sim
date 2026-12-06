@@ -13,6 +13,24 @@ error[E0080]: evaluation panicked: a chip's description is sorted by base and it
   | |_____________- in this macro invocation
 
 note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = <Self as tree::List>::KEYS;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
+  |                             ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<OutOfOrder>::new`
+  --> tests/compile/fail/chip_windows_out_of_order.rs:24:19
+   |
+24 |     let mut bus = Bus::<OutOfOrder>::new(Ram);
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
  --> src/memory/tree.rs
   |
   |     const HI: usize = L::KEYS.len;
@@ -29,9 +47,3 @@ note: erroneous constant encountered
   |
   |     (Node::<Whole<L>, V>::FIND)(addr, visit)
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: the above error was encountered while instantiating `fn sim::memory::tree::find::<sim::memory::All<OutOfOrder>, sim::memory::ReadLeaf<'_, OutOfOrder, {closure@$DIR/tests/compile/fail/chip_windows_out_of_order.rs:19:28: 19:30}>>`
- --> src/memory.rs
-  |
-  |         tree::find::<All<C>, _>(transfer.addr, leaf)
-  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

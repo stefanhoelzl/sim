@@ -14,8 +14,8 @@ use sim_engine::Translator;
 use sim_model_bench::memory::{Flash, Ram};
 
 use super::{
-    BlockKey, BlockOut, CHIP, CODE, Colds, Flags, HostReg, Instance, Memories, RAX, RCX, Recorder,
-    Translate, X64, chip, emit_at, emitter_in, holds, instances_of, isa, layout, x64,
+    BlockKey, BlockOut, CODE, Colds, Flags, HostReg, Instance, Memories, RAX, RCX, Recorder,
+    Translate, X64, chip, emit_at, emitter_in, flash, holds, instances_of, isa, layout, ram, x64,
 };
 use crate::__private::with_block_cap;
 use crate::translate::decode;
@@ -270,33 +270,29 @@ const SETUPS: [(u32, u32); 4] = [(RAM, 0), (RAM, 1), (0x4000_0000, 1), (RAM + 1,
 const SAMPLES: u32 = 0x1_0000;
 
 /// The chip of the samples: a flash of [`SAMPLES`] bytes at [`CODE`], the test chip's RAM after it.
-const SAMPLES_CHIP: &[Target<Memories>] = &[
-    Target {
-        size: SAMPLES,
-        ..CHIP[0]
-    },
-    CHIP[1],
-];
+const SAMPLES_CHIP: &[Target<Memories<SAMPLES>>] = &[flash::<SAMPLES>(), ram::<SAMPLES>()];
 
 /// The samples' chip.
 struct Samples;
 
 impl Chip for Samples {
-    type State = Memories;
-    const TARGETS: &'static [Target<Memories>] = SAMPLES_CHIP;
+    type State = Memories<SAMPLES>;
+    const TARGETS: &'static [Target<Memories<SAMPLES>>] = SAMPLES_CHIP;
 }
 
-/// Sorted and apart, checked at compile time; `window-is-bytes` of the samples' chip.
+/// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of the samples' chip.
 #[test]
-fn the_samples_chip_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_samples_chip_is_sorted_and_the_bus_holds_each_window_s_bytes() {
     let sorted = SAMPLES_CHIP
         .windows(2)
-        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let core = core_of(&[]);
-    let memories = core.bus().state();
-    let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
-    let sizes: Vec<usize> = SAMPLES_CHIP.iter().map(|t| t.size as usize).collect();
+    let lengths = [CODE, RAM].map(|base| core.bus().view(base).unwrap().len());
+    let sizes: Vec<usize> = SAMPLES_CHIP
+        .iter()
+        .map(|t| t.shape.size() as usize)
+        .collect();
     assert_eq!(sizes, lengths);
 }
 
@@ -305,23 +301,24 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = SAMPLES_CH
 
 /// A core with the samples `code`, 8 bytes each, which runs blocks of one instruction.
 fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Bus<Samples>> {
-    let mut bytes: Vec<u8> = code
+    let bytes: Vec<u8> = code
         .iter()
         .flatten()
         .flat_map(|h| h.to_le_bytes())
         .collect();
     assert!(bytes.len() <= SAMPLES as usize, "{} bytes", bytes.len());
-    bytes.resize(SAMPLES as usize, 0);
-    let memories = Memories {
-        code: Flash::new(bytes),
-        ram: Ram::new(vec![0x81; CHIP[1].size as usize]),
-    };
+    let mut bus = Bus::new(Memories {
+        code: Flash,
+        ram: Ram,
+    });
+    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(RAM).unwrap().fill(0x81);
     Core::new(
         capped(1),
         Armv8mState::default(),
         Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         CycleBudget::new(CycleAt::ZERO),
-        Bus::new(memories),
+        bus,
     )
 }
 

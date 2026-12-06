@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use sim::memory::{Peek, Width};
+use sim::memory::Width;
 use sim::time::Instant;
 
 use sim_model_bench::cpu_only::{SRAM, TestMachine, machine};
@@ -50,7 +50,7 @@ pub(crate) fn halt_at<M: TestMachine>(
         StopReason::Halted,
         "{name}: stopped at {pc:#010x}, waiting for BKPT #{imm}"
     );
-    let insn = core.bus().peek(pc, Width::W16).unwrap();
+    let insn = core.bus().fetch(pc, Width::W16).unwrap();
     assert_eq!(
         insn,
         BKPT | imm,
@@ -62,7 +62,7 @@ pub(crate) fn halt_at<M: TestMachine>(
 /// The output buffer `bench_out` of the image's symbols `base` and `len_at`, read from the SRAM's bytes of the
 /// machine `M`: no access, no time.
 pub(crate) fn output<M: TestMachine>(core: &CortexM<M>, base: u32, len_at: u32) -> String {
-    let sram = core.bus().state().memories().sram.bytes();
+    let sram = core.bus().view(SRAM).unwrap();
     let at = |addr: u32| (addr - SRAM) as usize;
     let len = u32::from_le_bytes(sram[at(len_at)..at(len_at) + 4].try_into().unwrap());
     let bytes = sram[at(base)..at(base) + len as usize].to_vec();

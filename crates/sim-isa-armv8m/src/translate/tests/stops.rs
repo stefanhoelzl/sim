@@ -72,7 +72,12 @@ fn halfwords(instance: &Instance) -> Vec<u16> {
 }
 
 fn space(code: &[u16]) -> Bus<CodeOnly> {
-    code_only(code.iter().flat_map(|h| h.to_le_bytes()).collect())
+    code_only(
+        &code
+            .iter()
+            .flat_map(|h| h.to_le_bytes())
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// Writes the block of `code` at key word `word` into `out`, up to its finish.

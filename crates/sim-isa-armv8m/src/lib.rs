@@ -5,7 +5,7 @@
 //! (specs/planned/handler-tier/translator.md).
 //!
 //! ```
-//! use sim::memory::{Bus, Chip, Peek, MemoryMapped, Target};
+//! use sim::memory::{Bus, Chip, Shape, Target};
 //! use sim_model_bench::memory::Flash;
 //! use sim::time::{Clock, CycleAt, Cycles1, Freq};
 //! use sim::{CycleBudget, RunEnd};
@@ -15,20 +15,20 @@
 //! let priority_bits = PriorityBits::Four;
 //! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
 //! // MOVS r0, #42; ADDS r0, #1; B .
-//! let code = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
+//! let code: Vec<u8> = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
 //! // A chip of one flash at 0 that holds the code.
 //! struct OneFlash;
 //! impl Chip for OneFlash {
-//!     type State = Flash;
-//!     const TARGETS: &'static [Target<Flash>] = &[Target {
+//!     type State = Flash<8>;
+//!     const TARGETS: &'static [Target<Flash<8>>] = &[Target {
 //!         base: 0,
-//!         size: 6,
-//!         peek: Some(|flash, offset, width| flash.peek(offset, width)),
-//!         read: |flash, access| flash.read(access),
-//!         write: |flash, access, value| flash.write(access, value),
+//!         shape: Shape::of::<Flash<8>>(),
+//!         read: |flash, view, access| sim::memory::read(flash, view, access),
+//!         write: |flash, view, access, value| sim::memory::write(flash, view, access, value),
 //!     }];
 //! }
-//! let bus = Bus::<OneFlash>::new(Flash::new(code));
+//! let mut bus = Bus::<OneFlash>::new(Flash);
+//! bus.view_mut(0).unwrap()[..code.len()].copy_from_slice(&code);
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
 //! let state = Armv8mState { t: 1, ..Armv8mState::default() };
 //! let mut core = Core::new(isa, state, clock, CycleBudget::new(CycleAt::new(2)), bus);

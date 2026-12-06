@@ -5,7 +5,7 @@
 //! `Transfer` (slow-path.md): which are naturally aligned, and `Bus::read` and `Bus::write` of one.
 
 use sim::memory::{
-    Access, Bus, BusFault, Chip, MemoryMapped, ReadResponse, Target, Transfer, Width, WriteResponse,
+    Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
 };
 use sim::time::Instant;
 use sim::{AccessKind, Alignment, Fault, FaultKind, Transfers};
@@ -31,28 +31,50 @@ struct Everywhere {
 }
 
 impl Everywhere {
-    fn read(&mut self, base: u32, access: Access) -> ReadResponse {
+    fn read(&mut self, base: u32, access: Access) -> u32 {
         self.seen.push((base + access.offset(), access.width()));
-        ReadResponse::new(0)
+        0
     }
 }
 
 const HALF: u32 = 0x8000_0000;
 
+/// The model of the half at `BASE` over [`Everywhere`]: one callback range both ways over its window, and no bytes.
+struct Half<'a, const BASE: u32>(&'a mut Everywhere);
+
+impl<const BASE: u32> MemoryView for Half<'_, BASE> {
+    const SIZE: u32 = HALF;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: HALF,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        Ok(self.0.read(BASE, access))
+    }
+
+    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+        Ok(())
+    }
+}
+
 const EVERYWHERE: &[Target<Everywhere>] = &[
     Target {
         base: 0,
-        size: HALF,
-        peek: None,
-        read: |e, access| Ok(e.read(0, access)),
-        write: |_, _, _| Ok(WriteResponse::Accepted),
+        shape: Shape::of::<Half<'static, 0>>(),
+        read: |e, view, access| sim::memory::read(&mut Half::<0>(e), view, access),
+        write: |e, view, access, value| sim::memory::write(&mut Half::<0>(e), view, access, value),
     },
     Target {
         base: HALF,
-        size: HALF,
-        peek: None,
-        read: |e, access| Ok(e.read(HALF, access)),
-        write: |_, _, _| Ok(WriteResponse::Accepted),
+        shape: Shape::of::<Half<'static, HALF>>(),
+        read: |e, view, access| sim::memory::read(&mut Half::<HALF>(e), view, access),
+        write: |e, view, access, value| {
+            sim::memory::write(&mut Half::<HALF>(e), view, access, value)
+        },
     },
 ];
 
@@ -68,7 +90,9 @@ fn parts(alignment: Alignment) -> Vec<Part> {
     let then = match alignment {
         Alignment::Aligned(transfer) => bus.read(transfer, || AT).err().map(|_| FaultKind::Bus),
         Alignment::Split { transfers, then } => {
-            transfers.read(&mut |t| bus.read(t, || AT)).unwrap();
+            transfers
+                .read(&mut |t| bus.read(t, || AT).map(|(value, _)| value))
+                .unwrap();
             then
         }
         Alignment::Refused(kind) => Some(kind),
@@ -225,8 +249,18 @@ impl Recorder {
     }
 }
 
-impl MemoryMapped for Recorder {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
+/// One callback range both ways over its window of 16 bytes, and no bytes.
+impl MemoryView for Recorder {
+    const SIZE: u32 = 0x10;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: 0x10,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         self.seen.push(Seen::Read(access));
         let bytes = 0..access.width().bytes();
         let value = bytes.fold(0, |value, k| {
@@ -235,13 +269,18 @@ impl MemoryMapped for Recorder {
         let above = u32::MAX
             .checked_shl(8 * access.width().bytes())
             .unwrap_or(0);
-        self.answer(access)
-            .map(|()| ReadResponse::new(value | above))
+        self.answer(access).map(|()| value | above)
     }
 
-    fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
+    fn write(
+        &mut self,
+        _: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
         self.seen.push(Seen::Write(access, value));
-        self.answer(access).map(|()| WriteResponse::Accepted)
+        self.answer(access)
     }
 }
 
@@ -258,17 +297,15 @@ const HIGH: u32 = 0x210;
 const PAIR: &[Target<Pair>] = &[
     Target {
         base: LOW,
-        size: 0x10,
-        peek: None,
-        read: |p, access| p.low.read(access),
-        write: |p, access, value| p.low.write(access, value),
+        shape: Shape::of::<Recorder>(),
+        read: |p, view, access| sim::memory::read(&mut p.low, view, access),
+        write: |p, view, access, value| sim::memory::write(&mut p.low, view, access, value),
     },
     Target {
         base: HIGH,
-        size: 0x10,
-        peek: None,
-        read: |p, access| p.high.read(access),
-        write: |p, access, value| p.high.write(access, value),
+        shape: Shape::of::<Recorder>(),
+        read: |p, view, access| sim::memory::read(&mut p.high, view, access),
+        write: |p, view, access, value| sim::memory::write(&mut p.high, view, access, value),
     },
 ];
 
@@ -296,16 +333,35 @@ fn access(offset: u32, width: Width) -> Access {
     Access::new(offset, width, AT)
 }
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chips, the pair and the whole address space.
+/// Sorted and apart, checked at compile time, of the test chips, the pair and the whole address space: each base and
+/// size a multiple of 4.
 #[test]
 fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
-    let sorted = PAIR.windows(2).all(|w| w[0].base + w[0].size <= w[1].base);
+    let sorted = PAIR
+        .windows(2)
+        .all(|w| w[0].base + w[0].shape.size() <= w[1].base);
     assert!(sorted);
-    assert!(EVERYWHERE[0].base + EVERYWHERE[0].size <= EVERYWHERE[1].base);
-    let windows = PAIR.iter().map(|t| (t.base, t.size));
-    for (base, size) in windows.chain(EVERYWHERE.iter().map(|t| (t.base, t.size))) {
+    assert!(EVERYWHERE[0].base + EVERYWHERE[0].shape.size() <= EVERYWHERE[1].base);
+    let windows = PAIR.iter().map(|t| (t.base, t.shape.size()));
+    for (base, size) in windows.chain(EVERYWHERE.iter().map(|t| (t.base, t.shape.size()))) {
         assert_eq!((base % 4, size % 4), (0, 0));
     }
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): each half's, and each
+/// recorder's of the pair.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let everywhere: Vec<Shape> = EVERYWHERE.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        everywhere,
+        [
+            Shape::of::<Half<'static, 0>>(),
+            Shape::of::<Half<'static, HALF>>()
+        ]
+    );
+    let pair: Vec<Shape> = PAIR.iter().map(|t| t.shape).collect();
+    assert_eq!(pair, [Shape::of::<Recorder>(); 2]);
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
@@ -320,7 +376,10 @@ sim_test_support::test_routes!(
 fn each_transfer_is_routed_alone_to_its_own_target() {
     let mut bus = bus();
     let across = Transfers::split(HIGH - 1, Width::W32);
-    assert_eq!(across.read(&mut |t| bus.read(t, || AT)), Ok(0x1211_100F));
+    assert_eq!(
+        across.read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
+        Ok(0x1211_100F)
+    );
     assert_eq!(pair(&bus).low.seen, [Seen::Read(access(0xF, Width::W8))]);
     let high = [
         Seen::Read(access(0, Width::W16)),
@@ -359,7 +418,7 @@ fn a_later_transfer_s_bus_fault_leaves_the_earlier_transfers_taken() {
         Err(fault(AccessKind::Write))
     );
     assert_eq!(
-        past.read(&mut |t| bus.read(t, || AT)),
+        past.read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Err(fault(AccessKind::Read))
     );
     assert_eq!(
@@ -405,7 +464,10 @@ fn the_core_s_fault_stops_the_access_after_the_transfers_before_it() {
         panic!("a split stopped at its second transfer");
     };
     assert_eq!(then, Some(FaultKind::Unaligned));
-    assert_eq!(transfers.read(&mut |t| bus.read(t, || AT)), Ok(0x0F0E));
+    assert_eq!(
+        transfers.read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
+        Ok(0x0F0E)
+    );
     assert_eq!(
         transfers.write(0x4433_2211, &mut |t, v| bus.write(t, v, || AT)),
         Ok(())
@@ -427,15 +489,18 @@ fn the_core_s_fault_stops_the_access_after_the_transfers_before_it() {
 fn the_value_is_the_transfers_bytes_little_endian() {
     let mut bus = bus();
     assert_eq!(
-        Transfers::split(LOW + 1, Width::W32).read(&mut |t| bus.read(t, || AT)),
+        Transfers::split(LOW + 1, Width::W32)
+            .read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(0x0403_0201)
     );
     assert_eq!(
-        Transfers::split(LOW + 6, Width::W16).read(&mut |t| bus.read(t, || AT)),
+        Transfers::split(LOW + 6, Width::W16)
+            .read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(0x0706)
     );
     assert_eq!(
-        Transfers::split(LOW + 5, Width::W8).read(&mut |t| bus.read(t, || AT)),
+        Transfers::split(LOW + 5, Width::W8)
+            .read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(0x05)
     );
     assert_eq!(
@@ -473,7 +538,7 @@ fn a_value_above_the_width_of_a_transfer_is_masked() {
         let mut bus = bus();
         let transfers = Transfers::split(LOW + 4, width);
         assert_eq!(
-            transfers.read(&mut |t| bus.read(t, || AT)),
+            transfers.read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
             Ok(read),
             "{width:?}"
         );
@@ -531,7 +596,11 @@ fn a_transfer_reaches_the_window_that_holds_it() {
     ] {
         let mut bus = bus();
         let transfer = aligned(addr, width);
-        assert_eq!(bus.read(transfer, || AT), Ok(read), "{addr:#x}");
+        assert_eq!(
+            bus.read(transfer, || AT).map(|(value, _)| value),
+            Ok(read),
+            "{addr:#x}"
+        );
         assert_eq!(bus.write(transfer, 0xA1B2_C3D4, || AT), Ok(None));
         let seen = [
             Seen::Read(access(offset, width)),

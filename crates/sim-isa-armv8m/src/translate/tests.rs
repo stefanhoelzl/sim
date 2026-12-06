@@ -2,7 +2,7 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Bus, BusFault, Chip, MemoryMapped, Peek, Target, Width};
+use sim::memory::{Bus, BusFault, Chip, Code, Shape, Target, Width};
 use sim::time::Cycles1;
 use sim::{
     AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapReg, Translate,
@@ -29,33 +29,38 @@ const CODE: u32 = 0x0800_0000;
 /// Where the test's block is written.
 const BASE: usize = 0x10_0000;
 
-/// The memories of a test's chip: the flash that holds the code and the RAM.
+/// The memories of a test's chip: the flash of `N` bytes that holds the code and the RAM.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Memories {
-    pub(super) code: Flash,
-    pub(super) ram: Ram,
+pub(super) struct Memories<const N: u32 = SIZE> {
+    pub(super) code: Flash<N>,
+    pub(super) ram: Ram<SIZE>,
 }
 
 /// The bytes of the test chip's flash and of its RAM: every test's code, zero after it.
 const SIZE: u32 = 0x1000;
 
-/// The test chip: the flash at [`CODE`] and the RAM at `0x2000_0000`, [`SIZE`] bytes each.
-const CHIP: &[Target<Memories>] = &[
+/// The flash of `N` bytes at [`CODE`]: the target of a chip whose state is `Memories<N>`.
+const fn flash<const N: u32>() -> Target<Memories<N>> {
     Target {
         base: CODE,
-        size: SIZE,
-        peek: Some(|m, offset, width| m.code.peek(offset, width)),
-        read: |m, access| m.code.read(access),
-        write: |m, access, value| m.code.write(access, value),
-    },
+        shape: Shape::of::<Flash<N>>(),
+        read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
+    }
+}
+
+/// The RAM at `0x2000_0000`, [`SIZE`] bytes: the target of a chip whose state is `Memories<N>`.
+const fn ram<const N: u32>() -> Target<Memories<N>> {
     Target {
         base: 0x2000_0000,
-        size: SIZE,
-        peek: None,
-        read: |m, access| m.ram.read(access),
-        write: |m, access, value| m.ram.write(access, value),
-    },
-];
+        shape: Shape::of::<Ram<SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
+    }
+}
+
+/// The test chip: the flash at [`CODE`] and the RAM at `0x2000_0000`, [`SIZE`] bytes each.
+const CHIP: &[Target<Memories>] = &[flash::<SIZE>(), ram::<SIZE>()];
 
 impl Chip for Memories {
     type State = Self;
@@ -63,29 +68,29 @@ impl Chip for Memories {
 }
 
 /// The test chip with `code` and `ram` at the starts of its flash and its RAM, zero after them.
-pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Bus<Memories> {
-    for bytes in [&mut code, &mut ram] {
+pub(super) fn chip(code: Vec<u8>, ram: Vec<u8>) -> Bus<Memories> {
+    let mut bus = Bus::new(Memories {
+        code: Flash,
+        ram: Ram,
+    });
+    for (base, bytes) in [(CODE, code), (0x2000_0000, ram)] {
         assert!(bytes.len() <= SIZE as usize, "{} bytes", bytes.len());
-        bytes.resize(SIZE as usize, 0);
+        bus.view_mut(base).unwrap()[..bytes.len()].copy_from_slice(&bytes);
     }
-    let memories = Memories {
-        code: Flash::new(code),
-        ram: Ram::new(ram),
-    };
-    Bus::new(memories)
+    bus
 }
 
-/// The tests' `Fetch`: it peeks `memory`, a bus, and records the address of each halfword it fetched, in place of the
-/// engine's fetch, which marks them in a core. Its list holds a block of the cap without an allocation.
+/// The tests' `Fetch`: it fetches from `memory`, a bus, and records the address of each halfword it fetched, in place
+/// of the engine's fetch, which marks them in a core. Its list holds a block of the cap without an allocation.
 pub(crate) struct Recorder<'a> {
-    memory: &'a dyn Peek,
+    memory: &'a dyn Code,
     /// The address of each fetch, in order.
     pub(crate) fetched: Vec<u32>,
 }
 
 impl<'a> Recorder<'a> {
     /// A recorder of `memory` that fetched nothing yet.
-    pub(crate) fn new(memory: &'a dyn Peek) -> Self {
+    pub(crate) fn new(memory: &'a dyn Code) -> Self {
         Self {
             memory,
             fetched: Vec::with_capacity(256),
@@ -97,7 +102,7 @@ impl Fetch for Recorder<'_> {
     fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault> {
         let word = self
             .memory
-            .peek(addr, width)
+            .fetch(addr, width)
             .map_err(|BusFault { .. }| Fault {
                 kind: FaultKind::Bus,
                 addr,
@@ -108,67 +113,75 @@ impl Fetch for Recorder<'_> {
     }
 }
 
-/// The chip of a flash that holds `code` and no more, whose end ends a block: the stop tests' samples (stops.rs).
-pub(super) fn code_only(code: Vec<u8>) -> Bus<CodeOnly> {
+/// The chip of a flash that holds `code` at its start, zero after it: the stop tests' samples (stops.rs).
+pub(super) fn code_only(code: &[u8]) -> Bus<CodeOnly> {
     assert!(
-        code.len() <= CODE_ONLY[0].size as usize,
+        code.len() <= CODE_ONLY[0].shape.size() as usize,
         "{} bytes",
         code.len()
     );
-    let memories = Memories {
-        code: Flash::new(code),
-        ram: Ram::new(Vec::new()),
-    };
-    Bus::new(memories)
+    let mut bus = Bus::new(Memories {
+        code: Flash,
+        ram: Ram,
+    });
+    bus.view_mut(CODE).unwrap()[..code.len()].copy_from_slice(code);
+    bus
 }
 
-/// The code-only chip: a flash at [`CODE`], its window that of the longest sample; past a shorter flash's bytes the
-/// flash faults as no window would.
-const CODE_ONLY: &[Target<Memories>] = &[Target {
-    size: 192,
-    ..CHIP[0]
-}];
+/// The code-only chip: a flash at [`CODE`], its window that of the longest sample.
+const CODE_ONLY: &[Target<Memories<192>>] = &[flash::<192>()];
 
 /// The code-only chip's type.
 pub(super) struct CodeOnly;
 
 impl Chip for CodeOnly {
-    type State = Memories;
-    const TARGETS: &'static [Target<Memories>] = CODE_ONLY;
+    type State = Memories<192>;
+    const TARGETS: &'static [Target<Memories<192>>] = CODE_ONLY;
 }
 
 /// The samples' lengths in bytes: an instruction of one or two halfwords alone, with the instructions around it
 /// (stops.rs `programs`, stops/native.rs, and the flag tests), or 48 times (stops/allocations.rs).
 const LENGTHS: [u32; 8] = [2, 6, 8, 10, 12, 14, 96, 192];
 
-/// Sorted and apart, checked at compile time; `even-ends` of the code-only chip: one window, its base and size
-/// multiples of 4, the flash of each sample's length even and no longer than the window.
+/// Sorted and apart, checked at compile time; the code-only chip: one window, its base and size multiples of 4, each
+/// sample's length even and no longer than the window, the sample at the flash's start.
 #[test]
 fn the_code_only_chip_is_one_window_of_even_ends() {
     assert_eq!(CODE_ONLY.len(), 1);
-    assert_eq!((CODE_ONLY[0].base % 4, CODE_ONLY[0].size % 4), (0, 0));
+    assert_eq!(
+        (CODE_ONLY[0].base % 4, CODE_ONLY[0].shape.size() % 4),
+        (0, 0)
+    );
     for size in LENGTHS {
-        assert!(size <= CODE_ONLY[0].size && size % 2 == 0, "{size}");
-        let soc = code_only(vec![0; size as usize]);
-        let memories = soc.state();
-        assert_eq!(memories.code.bytes().len(), size as usize);
+        assert!(size <= CODE_ONLY[0].shape.size() && size % 2 == 0, "{size}");
+        let soc = code_only(&vec![0xA5; size as usize]);
+        let bytes = soc.view(CODE).unwrap();
+        assert_eq!(
+            bytes.iter().take_while(|&&b| b == 0xA5).count(),
+            size as usize
+        );
     }
 }
 
 // The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_route_of_the_code_only_chip = CODE_ONLY);
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
+/// Sorted and apart, checked at compile time; the test chip's ends are multiples of 4; each description's ranges are
+/// its models' (`shape-is-the-model-s`).
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
-    assert!(CHIP[0].base + CHIP[0].size <= CHIP[1].base);
+    assert!(CHIP[0].base + CHIP[0].shape.size() <= CHIP[1].base);
     let soc = chip(Vec::new(), Vec::new());
-    let memories = soc.state();
-    let lengths = [memories.code.bytes().len(), memories.ram.bytes().len()];
+    let lengths = [CODE, 0x2000_0000].map(|base| soc.view(base).unwrap().len());
     for target in CHIP {
-        assert_eq!((target.base % 4, target.size % 4), (0, 0));
+        assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
+    assert_eq!(
+        [CHIP[0].shape, CHIP[1].shape],
+        [Shape::of::<Flash<SIZE>>(), Shape::of::<Ram<SIZE>>()]
+    );
+    assert_eq!(CODE_ONLY[0].shape, Shape::of::<Flash<192>>());
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
@@ -185,6 +198,7 @@ fn layout() -> Layout {
         exit: BASE + 0x8000,
         access: AccessTable::new(core::array::from_fn(|k| BASE + 0x9000 + 0x100 * k)),
         changed: 32,
+        reads_change: false,
         word: 36,
         saved: vec![
             MapReg::RSI,

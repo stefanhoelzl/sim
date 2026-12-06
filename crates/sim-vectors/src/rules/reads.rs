@@ -15,7 +15,7 @@ use core::num::NonZeroUsize;
 use sim::Transfers;
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Width};
+use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
@@ -216,33 +216,30 @@ fn differ((rest, (last, first)): &Ran, (other, (other_last, other_first)): &Ran)
 /// The oracles' memories: the code, data, and stack windows.
 #[derive(Clone, Debug, PartialEq)]
 struct Windows {
-    code: Flash,
-    data: Ram,
-    stack: Ram,
+    code: Flash<{ layout::CODE_SIZE }>,
+    data: Ram<{ layout::DATA_SIZE }>,
+    stack: Ram<{ layout::STACK_SIZE }>,
 }
 
 /// The chip of the oracles' memory: the code window a flash, the data and stack windows RAMs.
 const CHIP: &[Target<Windows>] = &[
     Target {
         base: layout::CODE,
-        size: layout::CODE_SIZE,
-        peek: Some(|m, offset, width| m.code.peek(offset, width)),
-        read: |m, access| m.code.read(access),
-        write: |m, access, value| m.code.write(access, value),
+        shape: Shape::of::<Flash<{ layout::CODE_SIZE }>>(),
+        read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
     },
     Target {
         base: layout::DATA,
-        size: layout::DATA_SIZE,
-        peek: None,
-        read: |m, access| m.data.read(access),
-        write: |m, access, value| m.data.write(access, value),
+        shape: Shape::of::<Ram<{ layout::DATA_SIZE }>>(),
+        read: |m, view, access| sim::memory::read(&mut m.data, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.data, view, access, value),
     },
     Target {
         base: layout::STACK,
-        size: layout::STACK_SIZE,
-        peek: None,
-        read: |m, access| m.stack.read(access),
-        write: |m, access, value| m.stack.write(access, value),
+        shape: Shape::of::<Ram<{ layout::STACK_SIZE }>>(),
+        read: |m, view, access| sim::memory::read(&mut m.stack, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.stack, view, access, value),
     },
 ];
 
@@ -251,23 +248,31 @@ impl Chip for Windows {
     const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
-/// Sorted and apart, checked at compile time; `window-is-bytes` of the chip of the oracles' memory.
+/// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of the chip of the oracles'
+/// memory.
 #[test]
-fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_chip_s_description_is_sorted_and_the_bus_holds_each_window_s_bytes() {
     let sorted = CHIP
         .windows(2)
-        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let insn = Insn::from_word(0xBF00, false);
     let soc = memory(layout::CODE, insn);
-    let windows = soc.state();
-    let lengths = [
-        windows.code.bytes().len(),
-        windows.data.bytes().len(),
-        windows.stack.bytes().len(),
-    ];
-    let sizes: Vec<usize> = CHIP.iter().map(|t| t.size as usize).collect();
+    let lengths: Vec<usize> = CHIP
+        .iter()
+        .map(|t| soc.view(t.base).unwrap().len())
+        .collect();
+    let sizes: Vec<usize> = CHIP.iter().map(|t| t.shape.size() as usize).collect();
     assert_eq!(sizes, lengths);
+    let shapes = CHIP.iter().map(|t| t.shape).collect::<Vec<_>>();
+    assert_eq!(
+        shapes,
+        [
+            Shape::of::<Flash<{ layout::CODE_SIZE }>>(),
+            Shape::of::<Ram<{ layout::DATA_SIZE }>>(),
+            Shape::of::<Ram<{ layout::STACK_SIZE }>>(),
+        ]
+    );
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
@@ -290,24 +295,22 @@ fn a_write_to_the_code_window_changes_nothing() {
 /// The code window, zero but for the instruction at the pc, and the data and stack windows, each word a function of its
 /// address, so that two stacks or two addresses load other values.
 fn memory(pc: u32, insn: Insn) -> Bus<Windows> {
-    let mut code = vec![0; layout::CODE_SIZE as usize];
+    let mut soc = Bus::new(Windows {
+        code: Flash,
+        data: Ram,
+        stack: Ram,
+    });
     let offset = (pc - layout::CODE) as usize;
     let bytes = insn.bytes();
+    let code = soc.view_mut(layout::CODE).unwrap();
     code[offset..offset + bytes.len()].copy_from_slice(&bytes);
-    let patterned = |base: u32, size: u32| {
-        let words = (base..base + size).step_by(4);
-        Ram::new(
-            words
-                .flat_map(|a| a.wrapping_mul(0x9E37_79B9).to_le_bytes())
-                .collect(),
-        )
-    };
-    let windows = Windows {
-        code: Flash::new(code),
-        data: patterned(layout::DATA, layout::DATA_SIZE),
-        stack: patterned(layout::STACK, layout::STACK_SIZE),
-    };
-    Bus::new(windows)
+    for base in [layout::DATA, layout::STACK] {
+        let window = soc.view_mut(base).unwrap();
+        for (word, a) in window.chunks_exact_mut(4).zip((base..).step_by(4)) {
+            word.copy_from_slice(&a.wrapping_mul(0x9E37_79B9).to_le_bytes());
+        }
+    }
+    soc
 }
 
 /// The ISA the words run on: the DSP extension and four priority bits, as the vectors' board has, at a block cap of 1.

@@ -6,9 +6,12 @@ use object::Endianness;
 use object::elf::{EM_ARM, ET_EXEC, PF_R, PT_LOAD};
 use object::write::elf::{FileHeader, ProgramHeader, Writer};
 use sim::elf::parse;
+use sim::memory::{Bus, Shape};
 use sim_model_bench::cpu_only::{
-    CpuOnly, FLASH, FLASH_SIZE, MachineError, SRAM, SRAM_SIZE, TestMachine, machine, machine_on,
+    CPU_ONLY, CpuOnly, FLASH, FLASH_SIZE, MachineError, SRAM, SRAM_SIZE, TestMachine, load,
+    machine, machine_on,
 };
+use sim_model_bench::memory::{Flash, Ram};
 
 /// An ELF32 little-endian Arm executable of `segments`, each its bytes loaded at its address.
 fn elf(segments: &[(u32, &[u8])]) -> Vec<u8> {
@@ -49,11 +52,12 @@ fn elf(segments: &[(u32, &[u8])]) -> Vec<u8> {
     out
 }
 
-/// The memories at reset with the segments of `file` loaded, or the constructor's placement error.
-fn loaded(file: &[u8]) -> Result<CpuOnly, MachineError> {
+/// The memories at reset with the segments of `file` loaded, the bus that holds their bytes, or the constructor's
+/// placement error.
+fn loaded(file: &[u8]) -> Result<Bus<CpuOnly>, MachineError> {
     let firmware = parse(file, EM_ARM).unwrap();
-    let mut memories = CpuOnly::reset();
-    memories.load(&firmware).map(|()| memories)
+    let mut memories = Bus::new(CpuOnly::reset());
+    load(&mut memories, &firmware).map(|()| memories)
 }
 
 /// The segment no memory holds of `file`: its program header's index and its address.
@@ -69,8 +73,11 @@ fn outside(file: &[u8]) -> Option<(usize, u32)> {
 fn each_segment_goes_into_the_memory_that_holds_it() {
     let file = elf(&[(FLASH + 4, &[1, 2, 3]), (SRAM + SRAM_SIZE - 2, &[9, 9])]);
     let memories = loaded(&file).unwrap();
-    assert_eq!(memories.flash.bytes()[..8], [0, 0, 0, 0, 1, 2, 3, 0]);
-    assert_eq!(memories.sram.bytes()[SRAM_SIZE as usize - 3..], [0, 9, 9]);
+    assert_eq!(memories.view(FLASH).unwrap()[..8], [0, 0, 0, 0, 1, 2, 3, 0]);
+    assert_eq!(
+        memories.view(SRAM).unwrap()[SRAM_SIZE as usize - 3..],
+        [0, 9, 9]
+    );
 }
 
 /// Below, between, and past the memories, and across a memory's end, each its index and address: one in no memory,
@@ -97,15 +104,15 @@ fn an_error_leaves_the_memories_as_they_were() {
         (0x1000_0000, &[9]),
     ]);
     let firmware = parse(&file, EM_ARM).unwrap();
-    let mut memories = CpuOnly::reset();
+    let mut memories = Bus::<CpuOnly>::new(CpuOnly::reset());
     assert!(matches!(
-        memories.load(&firmware),
+        load(&mut memories, &firmware),
         Err(MachineError::OutsideMemories {
             index: 2,
             addr: 0x1000_0000
         })
     ));
-    assert_eq!(memories, CpuOnly::reset());
+    assert_eq!(memories, Bus::new(CpuOnly::reset()));
 }
 
 /// The machine's errors: the file's, the placement's, each with what is wrong.
@@ -130,8 +137,21 @@ fn the_machine_s_errors_say_what_is_wrong() {
     assert!(error.to_string().starts_with("the ELF file: "), "{error}");
     // The same instance builds a machine of a file that loads, so that it takes every path of the constructor.
     let (core, _) = machine::<CpuOnly>(&elf(&[(SRAM, &[7])])).unwrap();
-    assert_eq!(core.bus().state().sram.bytes()[0], 7);
+    assert_eq!(core.bus().view(SRAM).unwrap()[0], 7);
     let host = machine_on::<CpuOnly>(&[], Err(std::io::Error::other("no BMI2")));
     let error = host.err().unwrap();
     assert_eq!(error.to_string(), "the translator: no BMI2");
+}
+
+/// `shape-is-the-model-s` of the CPU-only machine: each target's shape is its model's, the flash's and the SRAM's.
+#[test]
+fn each_cpu_only_target_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = CPU_ONLY.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        shapes,
+        [
+            Shape::of::<Flash<FLASH_SIZE>>(),
+            Shape::of::<Ram<SRAM_SIZE>>()
+        ]
+    );
 }

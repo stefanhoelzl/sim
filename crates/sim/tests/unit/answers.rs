@@ -1,22 +1,20 @@
-//! The bus's answer to a write (specs/planned/memory-access/code-tracking.md, "Tests that decide done"): the id of a
-//! target with `peek` that accepted it, none for a target without `peek` or one that ignored it; and the target that
-//! holds an address, by the bus's tree.
+//! The bus's answer to a write (specs/planned/memory-access/code-tracking.md, "Tests that decide done"; views.md,
+//! "Code tracking"): the id of the target whose bytes it changed, none for a target that stored nothing; and the
+//! target that holds an address, by the bus's tree.
 
-use sim::memory::{
-    BusFault, Chip, MAX_TARGETS, MemoryMapped, Peek, Target, TargetId, Transfer, Width,
-};
+use sim::memory::{BusFault, Change, Chip, MAX_TARGETS, Shape, Target, TargetId, Transfer, Width};
 use sim::time::Instant;
 use sim_model_bench::memory::{Flash, Ram};
 
 /// The instant of the writes: none of the targets reads it.
 const AT: Instant = Instant::from_ps(0);
 
-/// The test chip's state: a RAM with `peek`, a RAM without, and a flash with `peek`, which ignores a write.
+/// The test chip's state: two RAMs, and a flash, which stores nothing of a write.
 #[derive(Clone, Debug, PartialEq)]
 struct Three {
-    code: Ram,
-    data: Ram,
-    rom: Flash,
+    code: Ram<0x10>,
+    data: Ram<0x10>,
+    rom: Flash<0x10>,
 }
 
 const CODE: u32 = 0x2000_0000;
@@ -28,26 +26,38 @@ impl Chip for Three {
     const TARGETS: &'static [Target<Self>] = &[
         Target {
             base: CODE,
-            size: 0x10,
-            peek: Some(|c, offset, width| c.code.peek(offset, width)),
-            read: |c, access| c.code.read(access),
-            write: |c, access, value| c.code.write(access, value),
+            shape: Shape::of::<Ram<0x10>>(),
+            read: |c, view, access| sim::memory::read(&mut c.code, view, access),
+            write: |c, view, access, value| sim::memory::write(&mut c.code, view, access, value),
         },
         Target {
             base: DATA,
-            size: 0x10,
-            peek: None,
-            read: |c, access| c.data.read(access),
-            write: |c, access, value| c.data.write(access, value),
+            shape: Shape::of::<Ram<0x10>>(),
+            read: |c, view, access| sim::memory::read(&mut c.data, view, access),
+            write: |c, view, access, value| sim::memory::write(&mut c.data, view, access, value),
         },
         Target {
             base: ROM,
-            size: 0x10,
-            peek: Some(|c, offset, width| c.rom.peek(offset, width)),
-            read: |c, access| c.rom.read(access),
-            write: |c, access, value| c.rom.write(access, value),
+            shape: Shape::of::<Flash<0x10>>(),
+            read: |c, view, access| sim::memory::read(&mut c.rom, view, access),
+            write: |c, view, access, value| sim::memory::write(&mut c.rom, view, access, value),
         },
     ];
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the two RAMs' and the
+/// flash's.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = Three::TARGETS.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        shapes,
+        [
+            Shape::of::<Ram<0x10>>(),
+            Shape::of::<Ram<0x10>>(),
+            Shape::of::<Flash<0x10>>()
+        ]
+    );
 }
 
 /// A chip without a window.
@@ -60,16 +70,16 @@ impl Chip for Empty {
 
 fn bus() -> sim::memory::Bus<Three> {
     sim::memory::Bus::new(Three {
-        code: Ram::new(vec![0; 0x10]),
-        data: Ram::new(vec![0; 0x10]),
-        rom: Flash::new(vec![0; 0x10]),
+        code: Ram,
+        data: Ram,
+        rom: Flash,
     })
 }
 
-/// A write that a target with `peek` accepts answers its id, whatever the width; a target without `peek` and one that
-/// ignores the write answer none; a refused write is a bus fault.
+/// A write that changes a target's bytes answers its id, whatever the width, of either RAM; one that writes nothing,
+/// the flash's, answers none; a refused write is a bus fault.
 #[test]
-fn a_write_answers_the_id_of_a_target_with_peek_that_accepted_it() {
+fn a_write_answers_the_id_of_the_target_whose_bytes_it_changed() {
     let mut bus = bus();
     for (addr, width) in [
         (CODE, Width::W32),
@@ -77,16 +87,27 @@ fn a_write_answers_the_id_of_a_target_with_peek_that_accepted_it() {
         (CODE + 3, Width::W8),
     ] {
         let transfer = Transfer::new(addr, width).unwrap();
-        let id = bus.write(transfer, 0xA5A5_A5A5, || AT).unwrap();
+        let id = bus
+            .write(transfer, 0xA5A5_A5A5, || AT)
+            .unwrap()
+            .map(Change::target);
         assert_eq!(id.map(usize::from), Some(0), "{addr:#x}");
         assert_eq!(id, TargetId::holding::<Three>(addr), "{addr:#x}");
     }
     let word = |addr| Transfer::new(addr, Width::W32).unwrap();
-    assert_eq!(bus.write(word(DATA), 1, || AT), Ok(None));
+    let data = bus.write(word(DATA), 1, || AT);
+    assert_eq!(
+        data.map(|change| change.map(Change::target)),
+        Ok(TargetId::holding::<Three>(DATA))
+    );
+    assert_eq!(
+        data.map(|change| change.map(Change::target).map(usize::from)),
+        Ok(Some(1))
+    );
     assert_eq!(bus.write(word(ROM), 1, || AT), Ok(None));
     assert_eq!(bus.write(word(ROM + 0x10), 1, || AT), Err(BusFault::new()));
-    assert_eq!(bus.state().data.bytes()[0], 1);
-    assert_eq!(bus.state().rom.bytes(), [0; 0x10]);
+    assert_eq!(bus.view(DATA).unwrap()[0], 1);
+    assert_eq!(bus.view(ROM).unwrap(), [0; 0x10]);
 }
 
 /// The target that holds an address is the one whose window holds its byte, by index; below, between, and past the

@@ -19,7 +19,7 @@ use std::borrow::Cow;
 
 use core::num::NonZeroUsize;
 
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target};
+use sim::memory::{Bus, Chip, Shape, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::with_arena;
@@ -371,51 +371,43 @@ fn schedule(levels: &Levels, last: u64, rng: &mut Rng) -> Cuts {
 /// The memories: the code's flash, the RAM, and the extra region.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Memories {
-    code: Flash,
-    ram: Ram,
-    extra: Ram,
+    code: Flash<CODE_SIZE>,
+    ram: Ram<RAM_SIZE>,
+    extra: Ram<EXTRA_SIZE>,
 }
 
 /// The chip: the flash at [`CODE`], the RAM at [`RAM`], and the extra region at [`EXTRA`].
 const CHIP: &[Target<Memories>] = &[
     Target {
         base: CODE,
-        size: CODE_SIZE,
-        peek: Some(|m, offset, width| m.code.peek(offset, width)),
-        read: |m, access| m.code.read(access),
-        write: |m, access, value| m.code.write(access, value),
+        shape: Shape::of::<Flash<CODE_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
     },
     Target {
         base: RAM,
-        size: RAM_SIZE,
-        peek: None,
-        read: |m, access| m.ram.read(access),
-        write: |m, access, value| m.ram.write(access, value),
+        shape: Shape::of::<Ram<RAM_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
     },
     Target {
         base: EXTRA,
-        size: EXTRA_SIZE,
-        peek: None,
-        read: |m, access| m.extra.read(access),
-        write: |m, access, value| m.extra.write(access, value),
+        shape: Shape::of::<Ram<EXTRA_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.extra, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.extra, view, access, value),
     },
 ];
 
-/// Sorted and apart, checked at compile time; `window-is-bytes` of the chip.
+/// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of the chip.
 #[test]
-fn the_chip_s_description_is_sorted_and_its_windows_are_its_models_bytes() {
+fn the_chip_s_description_is_sorted_and_the_bus_holds_each_window_s_bytes() {
     let sorted = CHIP
         .windows(2)
-        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let soc = memory(&[]);
-    let memories = soc.state();
-    let lengths = [
-        memories.code.bytes().len(),
-        memories.ram.bytes().len(),
-        memories.extra.bytes().len(),
-    ];
-    let sizes: Vec<usize> = CHIP.iter().map(|t| t.size as usize).collect();
+    let lengths = [CODE, RAM, EXTRA].map(|base| soc.view(base).unwrap().len());
+    let sizes: Vec<usize> = CHIP.iter().map(|t| t.shape.size() as usize).collect();
     assert_eq!(sizes, lengths);
 }
 
@@ -437,11 +429,19 @@ fn memory(code: &[u16]) -> Bus<Memories> {
             .collect()
     };
     let memories = Memories {
-        code: Flash::new(bytes),
-        ram: Ram::new(pattern(RAM, RAM_SIZE)),
-        extra: Ram::new(pattern(EXTRA, EXTRA_SIZE)),
+        code: Flash,
+        ram: Ram,
+        extra: Ram,
     };
-    Bus::new(memories)
+    let mut bus = Bus::new(memories);
+    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    bus.view_mut(RAM)
+        .unwrap()
+        .copy_from_slice(&pattern(RAM, RAM_SIZE));
+    bus.view_mut(EXTRA)
+        .unwrap()
+        .copy_from_slice(&pattern(EXTRA, EXTRA_SIZE));
+    bus
 }
 
 /// The core of `case` at its code's start, in Thumb state, the SP in the middle of the RAM, the inactive one in its

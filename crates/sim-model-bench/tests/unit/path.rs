@@ -7,7 +7,7 @@ use object::write::elf::{FileHeader, ProgramHeader, Writer};
 use sim::time::Instant;
 use sim_engine::__private::stats;
 use sim_model_bench::BenchMachine;
-use sim_model_bench::cpu_only::{FLASH, SRAM, SRAM_SIZE, TestMachine, machine};
+use sim_model_bench::cpu_only::{FLASH, SRAM, SRAM_SIZE, machine};
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, StopReason};
 
@@ -91,7 +91,7 @@ fn run(read: u32) -> (CortexM<BenchMachine>, Vec<u32>) {
     let (mut core, _) = machine::<BenchMachine>(&image(read)).unwrap();
     core.run_until(Instant::from_ps(1_000_000_000));
     assert_eq!(core.stop().map(|s| s.reason), Some(StopReason::Halted));
-    let sram = core.bus().state().memories().sram.bytes();
+    let sram = core.bus().view(SRAM).unwrap();
     let at = (BUFFER - SRAM) as usize;
     let words = sram[at..at + 4 * N as usize]
         .as_chunks::<4>()

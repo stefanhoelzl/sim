@@ -1,0 +1,49 @@
+error[E0080]: evaluation panicked: a model's ranges are sorted, apart, and each starts below its end
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<sim::memory::All<One> as sim::memory::tree::List>::KEYS` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /                 assert!(
+  | |                     past <= start && start < end,
+  | |                     "a model's ranges are sorted, apart, and each starts below its end"
+  | |                 );
+  | |_________________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = <Self as tree::List>::KEYS;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
+  |                             ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<One>::new`
+  --> tests/compile/fail/chip_ranges_out_of_order.rs:34:19
+   |
+34 |     let mut bus = Bus::<One>::new(());
+   |                   ^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/tree.rs
+  |
+  |     const HI: usize = L::KEYS.len;
+  |                       ^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/tree.rs
+  |
+  |     const FIND: fn(u32, V) -> V::Out = match N::HI - N::LO {
+  |                                              ^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/tree.rs
+  |
+  |     (Node::<Whole<L>, V>::FIND)(addr, visit)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^

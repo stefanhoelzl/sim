@@ -1,178 +1,136 @@
-//! The test machines' memories: RAM and flash as plain bytes, models of sim's `MemoryMapped` and `Peek`.
+//! The test machines' memories: RAM, flash, and an absent window, models of sim's `MemoryView` of `N` bytes that hold
+//! no bytes; the bus holds them (specs/planned/memory-access/views.md).
 //!
 //! RAM and flash are concepts every chip has, but their behavior differs per chip; these are the CPU-only machine's,
 //! which the bench machine and the tests reuse (specs/planned/memory-access/code-tracking.md, "RAM, flash, and the
 //! loader").
 
-use core::ops::Range;
+use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
 
-use sim::memory::{Access, BusFault, MemoryMapped, Peek, ReadResponse, Width, WriteResponse};
-
-/// The indices of the `N` bytes at `offset`.
-fn range<const N: usize>(offset: u32) -> Range<usize> {
-    offset as usize..offset as usize + N
-}
-
-/// The `N` bytes at `offset` of `bytes`, or a bus fault past them.
-fn array<const N: usize>(bytes: &[u8], offset: u32) -> Result<[u8; N], BusFault> {
-    bytes
-        .get(range::<N>(offset))
-        .and_then(<[u8]>::first_chunk)
-        .copied()
-        .ok_or(BusFault::new())
-}
-
-/// Writes `value` over the `N` bytes at `offset` of `bytes`, or gives a bus fault past them.
-fn set<const N: usize>(bytes: &mut [u8], offset: u32, value: [u8; N]) -> Result<(), BusFault> {
-    bytes
-        .get_mut(range::<N>(offset))
-        .and_then(<[u8]>::first_chunk_mut)
-        .map(|at| *at = value)
-        .ok_or(BusFault::new())
-}
-
-/// The little-endian value of `width` at `offset` of `bytes`.
-///
-/// Outside sim `Width` is `#[non_exhaustive]`, so a `match` needs a wildcard arm that no test reaches: a byte, a
-/// halfword, else a word, the widths there are. "Else a word" is sound: every value of `MemoryMapped` and `Peek` is a
-/// `u32`, so no wider width can appear without changing those signatures and revisiting every model.
-fn load(bytes: &[u8], offset: u32, width: Width) -> Result<u32, BusFault> {
-    if width == Width::W8 {
-        array(bytes, offset).map(u8::from_le_bytes).map(u32::from)
-    } else if width == Width::W16 {
-        array(bytes, offset).map(u16::from_le_bytes).map(u32::from)
-    } else {
-        array(bytes, offset).map(u32::from_le_bytes)
-    }
-}
-
-/// Writes the low bytes of `value`, of `width`, little-endian, at `offset` of `bytes`; the widths as [`load`]'s.
-fn store(bytes: &mut [u8], offset: u32, width: Width, value: u32) -> Result<(), BusFault> {
-    let word @ [low, high, ..] = value.to_le_bytes();
-    if width == Width::W8 {
-        set(bytes, offset, [low])
-    } else if width == Width::W16 {
-        set(bytes, offset, [low, high])
-    } else {
-        set(bytes, offset, word)
-    }
-}
-
-/// RAM: bytes that reads and writes reach, little-endian; past them a bus fault. It accepts every write it holds
-/// ([`WriteResponse::Accepted`]), and a peek gives its bytes as a read does.
+/// RAM of `N` bytes: its bytes, which reads and writes reach and the bus alone reads and writes, in the bus's byte
+/// lanes; past them a bus fault. It has no callback range.
 ///
 /// ```
-/// use sim::memory::{Access, Peek, MemoryMapped, ReadResponse, Width};
+/// use sim::memory::{Access, View, Width};
 /// use sim::time::Instant;
 /// use sim_model_bench::memory::Ram;
 ///
-/// let mut ram = Ram::new(vec![0; 4]);
+/// let mut bytes = [0; 4];
+/// let mut view = View::of(&mut bytes);
 /// let at = Instant::from_ps(0);
-/// ram.write(Access::new(2, Width::W16, at), 0xBEEF)?;
-/// assert_eq!(ram.read(Access::new(0, Width::W32, at)), Ok(ReadResponse::new(0xBEEF_0000)));
-/// assert_eq!(ram.peek(2, Width::W16), Ok(0xBEEF));
-/// assert_eq!(ram.bytes(), [0, 0, 0xEF, 0xBE]);
-/// assert!(ram.read(Access::new(4, Width::W8, at)).is_err());
+/// sim::memory::write(&mut Ram::<4>, &mut view, Access::new(2, Width::W16, at), 0xBEEF)?;
+/// assert_eq!(sim::memory::read(&mut Ram::<4>, &mut view, Access::new(0, Width::W32, at)), Ok(0xBEEF_0000));
+/// assert_eq!(view.bytes(), [0, 0, 0xEF, 0xBE]);
+/// assert!(sim::memory::read(&mut Ram::<4>, &mut view, Access::new(4, Width::W8, at)).is_err());
 /// # Ok::<(), sim::memory::BusFault>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ram {
-    bytes: Vec<u8>,
-}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ram<const N: u32>;
 
-impl Ram {
-    /// The RAM of `bytes`.
-    #[must_use]
-    pub const fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes }
+/// No range: every access reads or writes the bytes. The callbacks, which no access runs, do the same.
+impl<const N: u32> MemoryView for Ram<N> {
+    const SIZE: u32 = N;
+    const BACKED: u32 = N;
+    const RANGES: &'static [CallbackRange] = &[];
+
+    fn read(&mut self, view: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        view.load(access.offset(), access.width())
     }
 
-    /// The bytes.
-    #[must_use]
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    /// The bytes, to load or change them without an access.
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
-        &mut self.bytes
-    }
-}
-
-impl MemoryMapped for Ram {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
-        load(&self.bytes, access.offset(), access.width()).map(ReadResponse::new)
-    }
-
-    fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
-        store(&mut self.bytes, access.offset(), access.width(), value)
-            .map(|()| WriteResponse::Accepted)
+    fn write(
+        &mut self,
+        view: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        view.store(access.offset(), access.width(), value)
     }
 }
 
-impl Peek for Ram {
-    fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
-        load(&self.bytes, offset, width)
-    }
-}
-
-/// Flash: a generic model of read-only memory.
+/// Flash of `N` bytes: a generic model of read-only memory.
 ///
-/// Reads and peeks give its bytes, little-endian; a write is ignored ([`WriteResponse::Ignored`]) and leaves them;
-/// past them a bus fault. It keeps no state of programming: a flash controller's model that enables programming would
-/// accept the writes it programs, and only those.
+/// Reads give its bytes, in the bus's byte lanes; a write runs its one callback, which stores nothing, so its bytes stay
+/// as they were; past them a bus fault. It keeps no state of programming: a flash controller's model that enables
+/// programming would store the writes it programs, and only those.
 ///
 /// ```
-/// use sim::memory::{Access, Peek, MemoryMapped, ReadResponse, Width, WriteResponse};
+/// use sim::memory::{Access, View, Width};
 /// use sim::time::Instant;
 /// use sim_model_bench::memory::Flash;
 ///
-/// let mut flash = Flash::new(vec![0x78, 0x56, 0x34, 0x12]);
+/// let mut bytes = [0x78, 0x56, 0x34, 0x12];
+/// let mut view = View::of(&mut bytes);
 /// let at = Instant::from_ps(0);
-/// assert_eq!(flash.read(Access::new(0, Width::W32, at)), Ok(ReadResponse::new(0x1234_5678)));
-/// assert_eq!(flash.peek(2, Width::W16), Ok(0x1234));
-/// assert_eq!(flash.write(Access::new(0, Width::W8, at), 0), Ok(WriteResponse::Ignored));
-/// assert_eq!(flash.bytes(), [0x78, 0x56, 0x34, 0x12]);
+/// let mut flash = Flash::<4>;
+/// assert_eq!(sim::memory::read(&mut flash, &mut view, Access::new(0, Width::W32, at)), Ok(0x1234_5678));
+/// assert_eq!(sim::memory::write(&mut flash, &mut view, Access::new(0, Width::W8, at), 0), Ok(()));
+/// assert_eq!(view.bytes(), [0x78, 0x56, 0x34, 0x12]);
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Flash {
-    bytes: Vec<u8>,
-}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flash<const N: u32>;
 
-impl Flash {
-    /// The flash of `bytes`.
-    #[must_use]
-    pub const fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes }
+/// One range over the window whose writes run the callback: a constant of the type, so that the compiler folds every
+/// write of a flash to its fault check and nothing stored.
+impl<const N: u32> MemoryView for Flash<N> {
+    const SIZE: u32 = N;
+    const BACKED: u32 = N;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: N,
+        read: false,
+        write: true,
+    }];
+
+    /// Its bytes, as a read outside every callback range: the range runs no read callback.
+    fn read(&mut self, view: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        view.load(access.offset(), access.width())
     }
 
-    /// The bytes.
-    #[must_use]
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    /// The bytes, to load or change them without an access.
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
-        &mut self.bytes
-    }
-}
-
-impl MemoryMapped for Flash {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
-        self.peek(access.offset(), access.width())
-            .map(ReadResponse::new)
-    }
-
-    fn write(&mut self, access: Access, _: u32) -> Result<WriteResponse, BusFault> {
-        // invariant-not-enforced: ignored-keeps-content (code-tracking.md): the write changes no byte, so every byte
-        // `peek` gives stays as it was.
-        load(&self.bytes, access.offset(), access.width()).map(|_| WriteResponse::Ignored)
+    /// Nothing stored; a write past the bytes is a bus fault, as a read there.
+    fn write(
+        &mut self,
+        view: &mut View<'_>,
+        _: usize,
+        access: Access,
+        _: u32,
+    ) -> Result<(), BusFault> {
+        view.load(access.offset(), access.width()).map(|_| ())
     }
 }
 
-impl Peek for Flash {
-    fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
-        load(&self.bytes, offset, width)
+/// A window of `N` bytes with no model behind it: every access a bus fault, no bytes held (the bench machine's
+/// dummies).
+///
+/// ```
+/// use sim::memory::{Access, BusFault, View, Width};
+/// use sim::time::Instant;
+/// use sim_model_bench::memory::Absent;
+///
+/// let mut view = View::of(&mut []);
+/// let word = Access::new(0, Width::W32, Instant::from_ps(0));
+/// assert_eq!(sim::memory::read(&mut Absent::<4>, &mut view, word), Err(BusFault::new()));
+/// assert_eq!(sim::memory::write(&mut Absent::<4>, &mut view, word, 1), Err(BusFault::new()));
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Absent<const N: u32>;
+
+/// One range over the window, both ways, whose callbacks refuse every access.
+impl<const N: u32> MemoryView for Absent<N> {
+    const SIZE: u32 = N;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: N,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+        Err(BusFault::new())
+    }
+
+    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+        Err(BusFault::new())
     }
 }

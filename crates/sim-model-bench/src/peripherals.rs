@@ -1,6 +1,9 @@
 //! The bench peripherals: the five blocks at bench-board.md's offsets from the fixed base, each a target of the bench
 //! machine, and their clock, the count of the accesses to them. The rules are bench-board.md's "The behavior the models
 //! share"; each lives at the register function that keeps it.
+//!
+//! Each block is a view of no bytes with one callback range over its 4 KB, both ways: every register counts its
+//! access, so every access runs the block (specs/planned/memory-access/views.md).
 
 mod counter;
 mod fifo;
@@ -9,7 +12,7 @@ mod port;
 #[cfg(test)]
 mod tests;
 
-use sim::memory::{Access, BusFault, MemoryMapped, ReadResponse, Width, WriteResponse};
+use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View, Width};
 
 use counter::BenchCounter;
 use fifo::BenchFifo;
@@ -27,8 +30,6 @@ pub(crate) const PORT: u32 = 0x4000;
 pub(crate) const PORT2: u32 = 0xD000;
 /// The bytes of a block.
 pub(crate) const BLOCK: u32 = 0x1000;
-/// The bits of an offset in its block.
-const IN_BLOCK: u32 = BLOCK - 1;
 
 /// The bench peripherals' clock: the accesses to them since reset, in `PCLK` cycles. An access happens at the count of
 /// the accesses before it.
@@ -102,22 +103,10 @@ impl BenchPeripherals {
         }
     }
 
-    /// The block of an access at `offset` from the base; a gap between the blocks is a bus fault.
-    fn decode(offset: u32) -> Result<Block, BusFault> {
-        match offset & !IN_BLOCK {
-            FLAG => Ok(Block::Flag),
-            COUNTER => Ok(Block::Counter),
-            FIFO => Ok(Block::Fifo),
-            PORT => Ok(Block::Port),
-            PORT2 => Ok(Block::Port2),
-            _ => Err(BusFault::new()),
-        }
-    }
-
     /// The register's offset in its block of a word access; a narrower access is a bus fault.
     fn register(access: Access) -> Result<u32, BusFault> {
         if access.width() == Width::W32 {
-            Ok(access.offset() & IN_BLOCK)
+            Ok(access.offset())
         } else {
             Err(BusFault::new())
         }
@@ -130,47 +119,12 @@ impl BenchPeripherals {
         t
     }
 
-    /// The read of `access` in the block `block`, at its offset in the block: the bench machine's target of the
-    /// block.
-    #[inline(always)]
-    #[expect(
-        clippy::inline_always,
-        reason = "measured: with BenchCounter::read's, built into the word reads, whose three pushes go on every path (callgrind, membench-registers-poll-long -22.94 and -poll-short -19.81 host instructions per access; called, the pushes stay)"
-    )]
-    pub(crate) fn read_block(
-        &mut self,
-        block: Block,
-        access: Access,
-    ) -> Result<ReadResponse, BusFault> {
-        let register = Self::register(access)?;
-        let t = self.tick();
-        let value = match block {
-            Block::Flag => self.flag.read(register, t),
-            Block::Counter => self.counter.read(register, t),
-            Block::Fifo => self.fifo.read(register),
-            Block::Port => self.port.read(register),
-            Block::Port2 => self.port2.read(register),
-        };
-        Ok(ReadResponse::new(value))
-    }
-
-    /// The write of `access` in the block `block`, as [`BenchPeripherals::read_block`]'s.
-    pub(crate) fn write_block(
-        &mut self,
-        block: Block,
-        access: Access,
-        value: u32,
-    ) -> Result<WriteResponse, BusFault> {
-        let register = Self::register(access)?;
-        let t = self.tick();
-        match block {
-            Block::Flag => self.flag.write(register, value, t),
-            Block::Counter => self.counter.write(register, value, t),
-            Block::Fifo => self.fifo.write(register, value),
-            Block::Port => self.port.write(register, value),
-            Block::Port2 => self.port2.write(register, value),
+    /// The block `block` as the bus's model of its target.
+    pub(crate) const fn block(&mut self, block: Block) -> BlockView<'_> {
+        BlockView {
+            peripherals: self,
+            block,
         }
-        Ok(WriteResponse::Accepted)
     }
 }
 
@@ -180,13 +134,66 @@ impl Default for BenchPeripherals {
     }
 }
 
-/// The five blocks as one window from the base: the block an offset names, then its block's access.
-impl MemoryMapped for BenchPeripherals {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
-        self.read_block(Self::decode(access.offset())?, access)
+/// A block as the bus sees it: one callback range over its 4 KB, both ways, and no bytes; its callbacks are the block's
+/// read and write, at the offset in the block.
+#[derive(Debug)]
+pub(crate) struct BlockView<'a> {
+    peripherals: &'a mut BenchPeripherals,
+    block: Block,
+}
+
+impl MemoryView for BlockView<'_> {
+    const SIZE: u32 = BLOCK;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: BLOCK,
+        read: true,
+        write: true,
+    }];
+
+    /// The read of `access` in the block, at its offset in the block: a word, counted.
+    #[inline(always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: with BenchCounter::read's, built into the word reads, whose three pushes go on every path (callgrind, membench-registers-poll-long -22.94 and -poll-short -19.81 host instructions per access; called, the pushes stay)"
+    )]
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        let register = BenchPeripherals::register(access)?;
+        let p = &mut *self.peripherals;
+        let t = p.tick();
+        Ok(match self.block {
+            Block::Flag => p.flag.read(register, t),
+            Block::Counter => p.counter.read(register, t),
+            Block::Fifo => p.fifo.read(register),
+            Block::Port => p.port.read(register),
+            Block::Port2 => p.port2.read(register),
+        })
     }
 
-    fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
-        self.write_block(Self::decode(access.offset())?, access, value)
+    /// The write of `access` in the block, as [`BlockView::read`]'s; it writes no byte, the block having none.
+    #[inline(always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured in the fast-path study (s1-f): called, the word writes keep 3 to 5 pushes on the g0 and U585-with-SRAM-apart maps, the seven maps' worst regret 6.02 % against 0.82 % (views.md, Decision 4)"
+    )]
+    fn write(
+        &mut self,
+        _: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        let register = BenchPeripherals::register(access)?;
+        let p = &mut *self.peripherals;
+        let t = p.tick();
+        match self.block {
+            Block::Flag => p.flag.write(register, value, t),
+            Block::Counter => p.counter.write(register, value, t),
+            Block::Fifo => p.fifo.write(register, value),
+            Block::Port => p.port.write(register, value),
+            Block::Port2 => p.port2.write(register, value),
+        }
+        Ok(())
     }
 }

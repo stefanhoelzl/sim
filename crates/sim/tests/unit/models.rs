@@ -3,11 +3,11 @@
 //! recording target, the fetch, the chip's state, and its clones and equality.
 
 use sim::memory::{
-    Access, Bus, BusFault, Chip, MemoryMapped, Peek, ReadResponse, Target, Width, WriteResponse,
+    Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
 };
 use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind};
-use sim_model_bench::memory::{Flash, Ram};
+use sim_model_bench::memory::{Absent, Flash, Ram};
 
 /// The instant of the tests' accesses: any, as long as it reaches the target.
 const AT: Instant = Instant::from_ps(7);
@@ -32,14 +32,11 @@ fn an_access_gives_what_it_was_made_of_and_fits_two_registers() {
         (0x10, Width::W16, Instant::from_ps(9))
     );
     assert_eq!(size_of::<Access>(), 16);
-    assert_eq!(size_of::<Result<ReadResponse, BusFault>>(), 8);
+    assert_eq!(size_of::<Result<u32, BusFault>>(), 8);
 }
 
 #[test]
-fn a_response_and_a_bus_fault_are_values() {
-    assert_eq!(ReadResponse::from(5), ReadResponse::new(5));
-    assert_ne!(ReadResponse::new(5), ReadResponse::new(6));
-    assert_ne!(WriteResponse::Accepted, WriteResponse::Ignored);
+fn a_bus_fault_is_a_value() {
     assert_eq!(BusFault::default(), BusFault::new());
     assert_eq!(BusFault::new().to_string(), "bus fault");
 }
@@ -77,8 +74,18 @@ impl Recorder {
     }
 }
 
-impl MemoryMapped for Recorder {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
+/// One callback range both ways over its window of 16 bytes, and no bytes.
+impl MemoryView for Recorder {
+    const SIZE: u32 = 0x10;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: 0x10,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         self.seen.push(Seen::Read(access));
         let bytes = 0..access.width().bytes();
         let value = bytes.fold(0, |value, k| {
@@ -87,21 +94,26 @@ impl MemoryMapped for Recorder {
         let above = u32::MAX
             .checked_shl(8 * access.width().bytes())
             .unwrap_or(0);
-        self.answer(access)
-            .map(|()| ReadResponse::new(value | above))
+        self.answer(access).map(|()| value | above)
     }
 
-    fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
+    fn write(
+        &mut self,
+        _: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
         self.seen.push(Seen::Write(access, value));
-        self.answer(access).map(|()| WriteResponse::Accepted)
+        self.answer(access)
     }
 }
 
 /// The test chip's state: a flash at 0x100, a RAM right after it at 0x108, and a recording target at 0x200.
 #[derive(Clone, Debug, PartialEq)]
 struct Board {
-    flash: Flash,
-    ram: Ram,
+    flash: Flash<8>,
+    ram: Ram<8>,
     recorder: Recorder,
 }
 
@@ -109,28 +121,25 @@ const FLASH: u32 = 0x100;
 const RAM: u32 = 0x108;
 const RECORDER: u32 = 0x200;
 
-/// The test chip's description: the flash executable, the RAM and the recorder not.
+/// The test chip's description: the flash and the RAM executable, the recorder not.
 const BOARD: &[Target<Board>] = &[
     Target {
         base: FLASH,
-        size: 8,
-        peek: Some(|b, offset, width| b.flash.peek(offset, width)),
-        read: |b, access| b.flash.read(access),
-        write: |b, access, value| b.flash.write(access, value),
+        shape: Shape::of::<Flash<8>>(),
+        read: |b, view, access| sim::memory::read(&mut b.flash, view, access),
+        write: |b, view, access, value| sim::memory::write(&mut b.flash, view, access, value),
     },
     Target {
         base: RAM,
-        size: 8,
-        peek: None,
-        read: |b, access| b.ram.read(access),
-        write: |b, access, value| b.ram.write(access, value),
+        shape: Shape::of::<Ram<8>>(),
+        read: |b, view, access| sim::memory::read(&mut b.ram, view, access),
+        write: |b, view, access, value| sim::memory::write(&mut b.ram, view, access, value),
     },
     Target {
         base: RECORDER,
-        size: 0x10,
-        peek: None,
-        read: |b, access| b.recorder.read(access),
-        write: |b, access, value| b.recorder.write(access, value),
+        shape: Shape::of::<Recorder>(),
+        read: |b, view, access| sim::memory::read(&mut b.recorder, view, access),
+        write: |b, view, access, value| sim::memory::write(&mut b.recorder, view, access, value),
     },
 ];
 
@@ -141,14 +150,21 @@ impl Chip for Board {
 
 fn board() -> Board {
     Board {
-        flash: Flash::new(BYTES.to_vec()),
-        ram: Ram::new(vec![0; 8]),
+        flash: Flash,
+        ram: Ram,
         recorder: Recorder::default(),
     }
 }
 
+/// The bus of `board`, the flash holding [`BYTES`].
+fn bus_of(board: Board) -> Bus<Board> {
+    let mut bus = Bus::new(board);
+    bus.view_mut(FLASH).unwrap().copy_from_slice(&BYTES);
+    bus
+}
+
 fn bus() -> Bus<Board> {
-    Bus::new(board())
+    bus_of(board())
 }
 
 /// The recorder's log.
@@ -164,28 +180,28 @@ fn fault(kind: FaultKind, addr: u32, access: AccessKind) -> Fault {
 fn sorted<S>(targets: &[Target<S>]) -> bool {
     targets
         .windows(2)
-        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base))
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base))
 }
 
-/// Whether every window of `targets` has a base and a size that are multiples of 4 (invariant `even-ends`).
+/// Whether every window of `targets` has a base and a size that are multiples of 4.
 fn even<S>(targets: &[Target<S>]) -> bool {
     targets
         .iter()
-        .all(|t| t.base.is_multiple_of(4) && t.size.is_multiple_of(4))
+        .all(|t| t.base.is_multiple_of(4) && t.shape.size().is_multiple_of(4))
 }
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chips: their windows, and the lengths of their
-/// RAMs and flashes.
+/// Sorted and apart, checked at compile time, of the test chips: each base and size a multiple of 4, and the lengths of
+/// their RAMs and flashes.
 #[test]
 fn the_test_socs_descriptions_are_sorted_and_their_ends_even() {
     assert!(sorted(BOARD) && even(BOARD));
-    let board = board();
+    let bus = bus();
     assert_eq!(
-        [board.flash.bytes().len(), board.ram.bytes().len()].map(|n| n % 2),
+        [bus.view(FLASH).unwrap().len(), bus.view(RAM).unwrap().len()].map(|n| n % 2),
         [0, 0]
     );
     assert!(sorted(TOP) && even(TOP) && even(TOP_FLASH) && even(LONG_WINDOW));
-    assert_eq!(top().bytes().len() % 2, 0);
+    assert_eq!(top().view(0xFFFF_FFFC).unwrap().len() % 2, 0);
     // The checks themselves: windows that overlap, or that aren't in order, aren't sorted; an odd end isn't even.
     assert!(!sorted(&[BOARD[1], BOARD[0]]));
     let overlapping = Target {
@@ -195,9 +211,32 @@ fn the_test_socs_descriptions_are_sorted_and_their_ends_even() {
     assert!(!sorted(&[BOARD[0], overlapping]));
     assert!(!even(&[overlapping]));
     assert!(!even(&[Target {
-        size: 7,
+        shape: Shape::of::<Ram<7>>(),
         ..BOARD[1]
     }]));
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the board's flash's, RAM's,
+/// and recorder's; the top RAM's and flash's; and the long window's flash's and the absent model's after it.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let board: Vec<Shape> = BOARD.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        board,
+        [
+            Shape::of::<Flash<8>>(),
+            Shape::of::<Ram<8>>(),
+            Shape::of::<Recorder>()
+        ]
+    );
+    assert_eq!(
+        (TOP[0].shape, TOP_FLASH[0].shape),
+        (Shape::of::<Ram<4>>(), Shape::of::<Flash<4>>())
+    );
+    assert_eq!(
+        (LONG_WINDOW[0].shape, LONG_WINDOW[1].shape),
+        (Shape::of::<Flash<4>>(), Shape::of::<Absent<4>>())
+    );
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
@@ -221,7 +260,7 @@ fn the_route_finds_each_window_from_its_first_to_its_last_byte() {
         (RECORDER + 0xF, 0xAF),
     ] {
         assert_eq!(
-            split(addr, Width::W8).read(&mut |t| bus.read(t, || AT)),
+            split(addr, Width::W8).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
             Ok(value),
             "{addr:#x}"
         );
@@ -240,8 +279,9 @@ fn the_route_finds_each_window_from_its_first_to_its_last_byte() {
 #[test]
 fn a_transfer_no_window_holds_is_a_bus_fault() {
     let mut bus = bus();
-    let read =
-        |bus: &mut Bus<Board>, addr, width| split(addr, width).read(&mut |t| bus.read(t, || AT));
+    let read = |bus: &mut Bus<Board>, addr, width| {
+        split(addr, width).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value))
+    };
     for (addr, width) in [
         (0, Width::W8),
         (FLASH - 1, Width::W8),
@@ -281,52 +321,56 @@ fn a_transfer_no_window_holds_is_a_bus_fault() {
 #[test]
 fn an_access_across_two_adjacent_windows_reaches_both() {
     let mut bus = bus();
-    bus.state_mut().ram.bytes_mut()[..2].copy_from_slice(&[0xAA, 0xBB]);
+    bus.view_mut(RAM).unwrap()[..2].copy_from_slice(&[0xAA, 0xBB]);
     assert_eq!(
-        split(FLASH + 6, Width::W32).read(&mut |t| bus.read(t, || AT)),
+        split(FLASH + 6, Width::W32).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(0xBBAA_8877)
     );
     assert_eq!(
-        split(FLASH + 7, Width::W16).read(&mut |t| bus.read(t, || AT)),
+        split(FLASH + 7, Width::W16).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(0xAA88)
     );
     assert_eq!(
         split(FLASH + 7, Width::W16).write(0x1122, &mut |t, v| bus.write(t, v, || AT)),
         Ok(())
     );
-    let board = bus.state();
     assert_eq!(
-        (board.flash.bytes(), board.ram.bytes()[0]),
+        (bus.view(FLASH).unwrap(), bus.view(RAM).unwrap()[0]),
         (&BYTES[..], 0x11)
     );
 }
 
 /// A RAM at the top of the address space: a window may end at 4 GiB, and nothing passes it.
-const TOP: &[Target<Ram>] = &[Target {
+const TOP: &[Target<Ram<4>>] = &[Target {
     base: 0xFFFF_FFFC,
-    size: 4,
-    peek: None,
-    read: Ram::read,
-    write: Ram::write,
+    shape: Shape::of::<Ram<4>>(),
+    read: |ram, view, access| sim::memory::read(ram, view, access),
+    write: |ram, view, access, value| sim::memory::write(ram, view, access, value),
 }];
 
 /// The chip of the RAM at the top.
 struct TopRam;
 
 impl Chip for TopRam {
-    type State = Ram;
-    const TARGETS: &'static [Target<Ram>] = TOP;
+    type State = Ram<4>;
+    const TARGETS: &'static [Target<Ram<4>>] = TOP;
 }
 
-fn top() -> Ram {
-    Ram::new(vec![1, 2, 3, 4])
+/// The bus of the RAM at the top, holding the bytes 1 to 4.
+fn top() -> Bus<TopRam> {
+    let mut bus = Bus::<TopRam>::new(Ram);
+    bus.view_mut(0xFFFF_FFFC)
+        .unwrap()
+        .copy_from_slice(&[1, 2, 3, 4]);
+    bus
 }
 
 #[test]
 fn a_window_ends_at_4_gib_at_most() {
-    let mut bus = Bus::<TopRam>::new(top());
-    let read =
-        |bus: &mut Bus<TopRam>, addr, width| split(addr, width).read(&mut |t| bus.read(t, || AT));
+    let mut bus = top();
+    let read = |bus: &mut Bus<TopRam>, addr, width| {
+        split(addr, width).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value))
+    };
     assert_eq!(read(&mut bus, 0xFFFF_FFFC, Width::W32), Ok(0x0403_0201));
     assert_eq!(read(&mut bus, 0xFFFF_FFFF, Width::W8), Ok(4));
     assert_eq!(
@@ -348,8 +392,9 @@ fn reads_and_writes_through_the_soc_are_little_endian_by_width() {
     split(RAM + 7, Width::W8)
         .write(0x99, &mut |t, v| bus.write(t, v, || AT))
         .unwrap();
-    let read =
-        |bus: &mut Bus<Board>, addr, width| split(addr, width).read(&mut |t| bus.read(t, || AT));
+    let read = |bus: &mut Bus<Board>, addr, width| {
+        split(addr, width).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value))
+    };
     assert_eq!(read(&mut bus, RAM, Width::W8), Ok(0x78));
     assert_eq!(read(&mut bus, RAM, Width::W32), Ok(0x1234_5678));
     assert_eq!(read(&mut bus, RAM + 4, Width::W32), Ok(0x9900_EF01));
@@ -411,7 +456,8 @@ const CASES: [(u32, Width, Expected); 9] = [
 fn an_unaligned_read_is_split_into_aligned_transfers() {
     for (offset, width, transfers) in CASES {
         let mut bus = bus();
-        let value = split(RECORDER + offset, width).read(&mut |t| bus.read(t, || AT));
+        let value = split(RECORDER + offset, width)
+            .read(&mut |t| bus.read(t, || AT).map(|(value, _)| value));
         let bytes = 0..width.bytes();
         let expected = bytes.fold(0, |value, k| value | (0xA0 + offset + k) << (8 * k));
         assert_eq!(value, Ok(expected), "{offset} {width:?}");
@@ -459,8 +505,7 @@ fn a_store_with_a_transfer_outside_its_target_writes_the_transfers_before_it() {
             "{addr:#x}"
         );
     }
-    let board = bus.state();
-    assert_eq!(board.ram.bytes(), [0, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
+    assert_eq!(bus.view(RAM).unwrap(), [0, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
     assert_eq!(
         seen(&bus),
         [
@@ -481,7 +526,7 @@ fn a_target_s_fault_after_a_written_transfer_leaves_that_transfer() {
         Err(fault(FaultKind::Bus, RECORDER + 3, AccessKind::Write))
     );
     assert_eq!(
-        split(RECORDER + 2, Width::W32).read(&mut |t| bus.read(t, || AT)),
+        split(RECORDER + 2, Width::W32).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Err(fault(FaultKind::Bus, RECORDER + 2, AccessKind::Read))
     );
     assert_eq!(
@@ -495,32 +540,32 @@ fn a_target_s_fault_after_a_written_transfer_leaves_that_transfer() {
     );
 }
 
-/// The bus's peek: the flash's bytes; a target without `peek` is not executable; a miss, or a peek across two
-/// windows, a bus fault. No fetch reaches a target's `read`.
+/// The bus's fetch: the flash's bytes and the RAM's; a target whose range has a read callback is not executable; a
+/// miss, or a fetch across two windows, a bus fault. No fetch reaches a target's `read`.
 #[test]
-fn a_fetch_peeks_executable_memory() {
+fn a_fetch_reads_executable_memory() {
     let bus = bus();
-    assert_eq!(bus.peek(FLASH + 4, Width::W32), Ok(0x8877_6655));
-    assert_eq!(bus.peek(FLASH + 2, Width::W16), Ok(0x4433));
+    assert_eq!(bus.fetch(FLASH + 4, Width::W32), Ok(0x8877_6655));
+    assert_eq!(bus.fetch(FLASH + 2, Width::W16), Ok(0x4433));
+    assert_eq!(bus.fetch(RAM, Width::W16), Ok(0));
     for (addr, width) in [
-        (RAM, Width::W16),
         (RECORDER, Width::W8),
         (0x50, Width::W32),
         (FLASH + 6, Width::W32),
     ] {
-        assert_eq!(bus.peek(addr, width), Err(BusFault::new()), "{addr:#x}");
+        assert_eq!(bus.fetch(addr, width), Err(BusFault::new()), "{addr:#x}");
     }
     assert_eq!(seen(&bus), [] as [Seen; 0]);
 }
 
-/// A chip's state is its own type's, read and changed through the chip.
+/// A chip's state is its own type's, read through the chip; its bytes are changed through `view_mut`.
 #[test]
 fn the_state_is_reached_through_the_chip() {
     let mut bus = bus();
     assert_eq!(bus.state(), &board());
-    bus.state_mut().ram.bytes_mut()[0] = 5;
+    bus.view_mut(RAM).unwrap()[0] = 5;
     assert_eq!(
-        split(RAM, Width::W8).read(&mut |t| bus.read(t, || AT)),
+        split(RAM, Width::W8).read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(5)
     );
 }
@@ -535,45 +580,56 @@ fn a_clone_is_equal_and_independent() {
         .write(1, &mut |t, v| bus.write(t, v, || AT))
         .unwrap();
     assert_ne!(clone, bus);
-    assert_eq!(clone.state().ram.bytes(), [0; 8]);
+    assert_eq!(clone.view(RAM).unwrap(), [0; 8]);
     let mut other = board();
     other.recorder.faults_at = Some(0);
-    assert_ne!(Bus::new(other), self::bus());
+    assert_ne!(bus_of(other), self::bus());
     assert!(format!("{bus:?}").contains("recorder"));
 }
 
 /// [`TOP`]'s window with a flash for its state.
-const TOP_FLASH: &[Target<Flash>] = &[Target {
+const TOP_FLASH: &[Target<Flash<4>>] = &[Target {
     base: 0xFFFF_FFFC,
-    size: 4,
-    peek: None,
-    read: Flash::read,
-    write: Flash::write,
+    shape: Shape::of::<Flash<4>>(),
+    read: |flash, view, access| sim::memory::read(flash, view, access),
+    write: |flash, view, access, value| sim::memory::write(flash, view, access, value),
 }];
 
-/// A window of 8 bytes over a flash of 4: the fetch past the flash's bytes reaches its `peek`, whose bus fault is the
-/// fetch's.
-const LONG_WINDOW: &[Target<Flash>] = &[Target {
-    base: 0x100,
-    size: 8,
-    peek: Some(Flash::peek),
-    read: Flash::read,
-    write: Flash::write,
-}];
+/// 8 bytes from 0x100 over a flash of 4: a model owns its window, so the 4 bytes past the flash's are a window of
+/// their own with no model behind it, where the fetch past the flash's bytes is a bus fault.
+const LONG_WINDOW: &[Target<Flash<4>>] = &[
+    Target {
+        base: 0x100,
+        shape: Shape::of::<Flash<4>>(),
+        read: sim::memory::read::<Flash<4>>,
+        write: sim::memory::write::<Flash<4>>,
+    },
+    Target {
+        base: 0x104,
+        shape: Shape::of::<Absent<4>>(),
+        read: |_, view, access| sim::memory::read(&mut Absent::<4>, view, access),
+        write: |_, view, access, value| sim::memory::write(&mut Absent::<4>, view, access, value),
+    },
+];
 
 /// The chip of the long window.
 struct LongWindow;
 
 impl Chip for LongWindow {
-    type State = Flash;
-    const TARGETS: &'static [Target<Flash>] = LONG_WINDOW;
+    type State = Flash<4>;
+    const TARGETS: &'static [Target<Flash<4>>] = LONG_WINDOW;
 }
 
+/// The fetch past the flash's bytes is a bus fault, as a read and a write there.
 #[test]
-fn a_peek_s_bus_fault_is_the_fetch_s() {
-    let bus = Bus::<LongWindow>::new(Flash::new(vec![1, 2, 3, 4]));
-    assert_eq!(bus.peek(0x102, Width::W16), Ok(0x0403));
-    assert_eq!(bus.peek(0x104, Width::W16), Err(BusFault::new()));
+fn a_fetch_past_a_flash_s_bytes_is_a_bus_fault() {
+    let mut bus = Bus::<LongWindow>::new(Flash);
+    bus.view_mut(0x100).unwrap().copy_from_slice(&[1, 2, 3, 4]);
+    assert_eq!(bus.fetch(0x102, Width::W16), Ok(0x0403));
+    assert_eq!(bus.fetch(0x104, Width::W16), Err(BusFault::new()));
+    let past = Transfer::new(0x104, Width::W16).unwrap();
+    assert_eq!(bus.read(past, || AT), Err(BusFault::new()));
+    assert_eq!(bus.write(past, 0, || AT), Err(BusFault::new()));
 }
 
 /// A clone of a target is the same target: the same window, the same calls.
@@ -585,12 +641,18 @@ fn a_peek_s_bus_fault_is_the_fetch_s() {
 fn a_cloned_target_behaves_as_the_original() {
     let target = BOARD[0];
     let copy = target.clone();
-    assert_eq!((copy.base, copy.size), (target.base, target.size));
+    assert_eq!((copy.base, copy.shape), (target.base, target.shape));
     let (mut ours, mut theirs) = (board(), board());
+    let (mut our_bytes, mut their_bytes) = (BYTES, BYTES);
     let at = access(4, Width::W32);
-    assert_eq!((copy.read)(&mut ours, at), (target.read)(&mut theirs, at));
     assert_eq!(
-        (copy.peek.unwrap())(&ours, 0, Width::W16),
-        (target.peek.unwrap())(&theirs, 0, Width::W16)
+        (copy.read)(&mut ours, &mut View::of(&mut our_bytes), at),
+        (target.read)(&mut theirs, &mut View::of(&mut their_bytes), at)
     );
+    let half = access(0, Width::W16);
+    assert_eq!(
+        (copy.write)(&mut ours, &mut View::of(&mut our_bytes), half, 0),
+        (target.write)(&mut theirs, &mut View::of(&mut their_bytes), half, 0)
+    );
+    assert_eq!(our_bytes, their_bytes);
 }

@@ -8,7 +8,10 @@
 /// ISA, and an `Imm<N>` of another width than its field's don't compile. The encoder's forms that change the host
 /// flags (`enc_*`) don't compile outside a scope that may change them. A chip's description (`chip_*`) of more than
 /// 512 targets, or whose windows are out of order or overlap, doesn't compile once a bus reads it; one of 512 builds.
-/// The case that passes makes trybuild build every case, not only check it, so that the errors that come at
+/// Nor does one whose window's base, model's `SIZE`, or `BACKED` isn't a multiple of 4, whose `BACKED` is past its
+/// `SIZE`, whose ranges are out of order, overlap, are empty, end past the `SIZE`, or start or end off a multiple of 4,
+/// or that has a byte past `BACKED` in no range, between two ranges or after the last. The case that passes makes
+/// trybuild build every case, not only check it, so that the errors that come at
 /// monomorphization show.
 #[test]
 fn compile_rules() {

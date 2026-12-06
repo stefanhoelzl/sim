@@ -6,7 +6,7 @@
 
 use sim::Translate;
 use sim::memory::{
-    Access, Bus, Chip, MemoryMapped, Peek, ReadResponse, Target, Width, WriteResponse,
+    Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
 };
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
@@ -32,30 +32,50 @@ struct Everywhere {
 }
 
 impl Everywhere {
-    fn read(&mut self, base: u32, access: Access) -> ReadResponse {
+    fn read(&mut self, base: u32, access: Access) -> u32 {
         self.seen.push((base + access.offset(), access.width()));
-        ReadResponse::new(0)
+        0
     }
 }
 
 const HALF: u32 = 0x8000_0000;
 
-const EVERYWHERE: &[Target<Everywhere>] = &[
+/// The half of the address space at `BASE` as a model over [`Everywhere`]: no bytes, one callback range both ways over
+/// its window, whose read records the piece and answers 0, and whose write stores nothing.
+struct Half<'a, const BASE: u32>(&'a mut Everywhere);
+
+impl<const BASE: u32> MemoryView for Half<'_, BASE> {
+    const SIZE: u32 = HALF;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: HALF,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        Ok(self.0.read(BASE, access))
+    }
+
+    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+        Ok(())
+    }
+}
+
+/// The target of the half at `BASE`.
+const fn half<const BASE: u32>() -> Target<Everywhere> {
     Target {
-        base: 0,
-        size: HALF,
-        peek: None,
-        read: |e, access| Ok(e.read(0, access)),
-        write: |_, _, _| Ok(WriteResponse::Accepted),
-    },
-    Target {
-        base: HALF,
-        size: HALF,
-        peek: None,
-        read: |e, access| Ok(e.read(HALF, access)),
-        write: |_, _, _| Ok(WriteResponse::Accepted),
-    },
-];
+        base: BASE,
+        shape: Shape::of::<Half<'static, BASE>>(),
+        read: |e, view, access| sim::memory::read(&mut Half::<BASE>(e), view, access),
+        write: |e, view, access, value| {
+            sim::memory::write(&mut Half::<BASE>(e), view, access, value)
+        },
+    }
+}
+
+const EVERYWHERE: &[Target<Everywhere>] = &[half::<0>(), half::<HALF>()];
 
 /// The parts of the core's alignment of the access as a read takes them on [`EVERYWHERE`]: the pieces its targets
 /// saw, then its fault, which is the core's, since no target faults and every piece has one.
@@ -63,9 +83,12 @@ fn parts(addr: u32, width: Width, align: Align) -> Vec<Part> {
     let mut soc = Bus::<Everywhere>::new(Everywhere::default());
     let at = Instant::from_ps(0);
     let end = match Armv8m::align(addr, width, align) {
-        Alignment::Aligned(transfer) => soc.read(transfer, || at).map_err(|_bus| FaultKind::Bus),
+        Alignment::Aligned(transfer) => soc
+            .read(transfer, || at)
+            .map(|(v, _)| v)
+            .map_err(|_bus| FaultKind::Bus),
         Alignment::Split { transfers, then } => transfers
-            .read(&mut |t| soc.read(t, || at))
+            .read(&mut |t| soc.read(t, || at).map(|(v, _)| v))
             .map_err(|f| f.kind)
             .and_then(|value| then.map_or(Ok(value), Err)),
         Alignment::Refused(kind) => Err(kind),
@@ -164,20 +187,19 @@ fn an_access_into_device_memory_stops_at_its_first_piece_there() {
     }
 }
 
-/// One flash of 8 bytes behind every window of [`EDGES`]: each would answer a peek.
+/// One flash of 8 bytes behind every window of [`EDGES`], each window with bytes of its own: each would answer a fetch.
 #[derive(Clone, Debug, PartialEq)]
 struct Edges {
-    code: Flash,
+    code: Flash<8>,
 }
 
 /// A window of 8 bytes at `base` onto the flash.
 const fn window(base: u32) -> Target<Edges> {
     Target {
         base,
-        size: 8,
-        peek: Some(|e, offset, width| e.code.peek(offset, width)),
-        read: |e, access| e.code.read(access),
-        write: |e, access, value| e.code.write(access, value),
+        shape: Shape::of::<Flash<8>>(),
+        read: |e, view, access| sim::memory::read(&mut e.code, view, access),
+        write: |e, view, access, value| sim::memory::write(&mut e.code, view, access, value),
     }
 }
 
@@ -196,13 +218,19 @@ const EDGES: &[Target<Edges>] = &[
     window(0xFFFF_FFF8),
 ];
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chips: the edges' windows and their flash, and
-/// the two halves of the address space.
+/// Sorted and apart, checked at compile time, of the test chips: the edges' windows and the two halves of the address
+/// space, each base and size a multiple of 4, and the edges' flash of an even length.
 #[test]
 fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
     for chip in [
-        EDGES.iter().map(|t| (t.base, t.size)).collect::<Vec<_>>(),
-        EVERYWHERE.iter().map(|t| (t.base, t.size)).collect(),
+        EDGES
+            .iter()
+            .map(|t| (t.base, t.shape.size()))
+            .collect::<Vec<_>>(),
+        EVERYWHERE
+            .iter()
+            .map(|t| (t.base, t.shape.size()))
+            .collect(),
     ] {
         let sorted = chip
             .windows(2)
@@ -214,7 +242,7 @@ fn the_test_chips_descriptions_are_sorted_and_their_ends_are_even() {
         );
     }
     let edges = core(0x6000_0000);
-    assert_eq!(edges.bus().state().code.bytes().len() % 2, 0);
+    assert_eq!(edges.bus().view(0x6000_0000).unwrap().len() % 2, 0);
 }
 
 impl Chip for Everywhere {
@@ -237,7 +265,11 @@ sim_test_support::test_routes!(
 /// and `MOVS r0, #1` twice, so that a pc at a window's start or 6 past it runs a `MOVS`; its deadline cycle 1.
 fn core(pc: u32) -> Core<Armv8m, Bus<Edges>> {
     let code = [0x2001_u16, 0xE7FE, 0x2001, 0x2001];
-    let code = Flash::new(code.iter().flat_map(|h| h.to_le_bytes()).collect());
+    let code: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+    let mut bus = Bus::new(Edges { code: Flash });
+    for target in EDGES {
+        bus.view_mut(target.base).unwrap().copy_from_slice(&code);
+    }
     Core::new(
         isa(),
         Armv8mState {
@@ -247,12 +279,12 @@ fn core(pc: u32) -> Core<Armv8m, Bus<Edges>> {
         },
         Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         CycleBudget::new(CycleAt::new(1)),
-        Bus::new(Edges { code }),
+        bus,
     )
 }
 
 /// A fetch at the first and the last halfwords of the execute-never ranges faults `ExecuteNever` before the route,
-/// though a target with a `peek` lies there and would answer it; its exception is IACCVIOL. Next to them, the fetch
+/// though a target whose bytes a fetch reads lies there and would answer it; its exception is IACCVIOL. Next to them, the fetch
 /// reaches the target and its `MOVS` runs.
 #[test]
 fn a_fetch_from_an_execute_never_address_faults_whatever_target_lies_there() {

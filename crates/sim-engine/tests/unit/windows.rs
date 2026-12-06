@@ -1,12 +1,12 @@
-//! The translated range of each target (specs/planned/memory-access/code-tracking.md, "How it works"): two windows with
-//! `peek` in one 16 MB, each widened by a translated block and each changed by a write, and a window across a 16 MB
+//! The translated range of each target (specs/planned/memory-access/code-tracking.md, "How it works"): two windows
+//! in one 16 MB, each widened by a translated block and each changed by a write, and a window across a 16 MB
 //! line, widened and changed on each side of it; and a host's write through `bus_mut` into translated code. The ranges
 //! are read through the read-only seam `__private::marked`, a write is the core's, `__private::write`, and a change of
 //! code is the flush of the next run.
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Transfer, Width};
+use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
 use sim::time::CycleAt;
 use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::{marked, stats, write};
@@ -29,33 +29,30 @@ const SIZE: u32 = 0x100;
 /// The test chip's state: a RAM per window.
 #[derive(Clone, Debug, PartialEq)]
 struct Rams {
-    low: Ram,
-    high: Ram,
-    across: Ram,
+    low: Ram<SIZE>,
+    high: Ram<SIZE>,
+    across: Ram<SIZE>,
 }
 
 /// The test chip: three executable RAMs, two in one 16 MB, one across a 16 MB line.
 const DESCRIPTION: &[Target<Rams>] = &[
     Target {
         base: LOW,
-        size: SIZE,
-        peek: Some(|c, offset, width| c.low.peek(offset, width)),
-        read: |c, access| c.low.read(access),
-        write: |c, access, value| c.low.write(access, value),
+        shape: Shape::of::<Ram<SIZE>>(),
+        read: |c, view, access| sim::memory::read(&mut c.low, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.low, view, access, value),
     },
     Target {
         base: HIGH,
-        size: SIZE,
-        peek: Some(|c, offset, width| c.high.peek(offset, width)),
-        read: |c, access| c.high.read(access),
-        write: |c, access, value| c.high.write(access, value),
+        shape: Shape::of::<Ram<SIZE>>(),
+        read: |c, view, access| sim::memory::read(&mut c.high, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.high, view, access, value),
     },
     Target {
         base: ACROSS,
-        size: SIZE,
-        peek: Some(|c, offset, width| c.across.peek(offset, width)),
-        read: |c, access| c.across.read(access),
-        write: |c, access, value| c.across.write(access, value),
+        shape: Shape::of::<Ram<SIZE>>(),
+        read: |c, view, access| sim::memory::read(&mut c.across, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.across, view, access, value),
     },
 ];
 
@@ -70,18 +67,27 @@ impl Chip for Three {
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
+/// Sorted and apart, checked at compile time, of the test chip: each base and size a multiple of 4.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     let sorted = DESCRIPTION
         .windows(2)
-        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     assert!(
         DESCRIPTION
             .iter()
-            .all(|t| t.base % 4 == 0 && t.size % 4 == 0)
+            .all(|t| t.base % 4 == 0 && t.shape.size() % 4 == 0)
     );
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): each RAM's of the three, and
+/// the data-only chip's RAM's.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = DESCRIPTION.iter().map(|t| t.shape).collect();
+    assert_eq!(shapes, [Shape::of::<Ram<SIZE>>(); 3]);
+    assert_eq!(DataOnly::TARGETS[0].shape, Shape::of::<Ram<0x10>>());
 }
 
 /// `BKPT #0` (§C2.4.25): a block of one instruction, which the run ends at.
@@ -89,12 +95,17 @@ const BKPT: u16 = 0xBE00;
 
 /// A core on the test chip whose every halfword is a BKPT.
 fn core() -> Core<Armv8m, Bus<Three>> {
-    let ram = || Ram::new(BKPT.to_le_bytes().repeat(SIZE as usize / 2));
     let rams = Rams {
-        low: ram(),
-        high: ram(),
-        across: ram(),
+        low: Ram,
+        high: Ram,
+        across: Ram,
     };
+    let mut bus = Bus::new(rams);
+    for base in [LOW, HIGH, ACROSS] {
+        bus.view_mut(base)
+            .unwrap()
+            .copy_from_slice(&BKPT.to_le_bytes().repeat(SIZE as usize / 2));
+    }
     Core::new(
         isa(48),
         Armv8mState {
@@ -103,7 +114,7 @@ fn core() -> Core<Armv8m, Bus<Three>> {
         },
         clock(),
         CycleBudget::new(CycleAt::ZERO),
-        Bus::new(rams),
+        bus,
     )
 }
 
@@ -144,7 +155,7 @@ fn a_host_write_through_bus_mut_into_translated_code_runs_the_new_code() {
     let mut translator = Translator::new().unwrap();
     let mut core = core();
     let mut run_with = |core: &mut Core<Armv8m, Bus<Three>>, movs: u16| {
-        core.bus_mut().state_mut().low.bytes_mut()[..2].copy_from_slice(&movs.to_le_bytes());
+        core.bus_mut().view_mut(LOW).unwrap()[..2].copy_from_slice(&movs.to_le_bytes());
         core.state.pc = LOW;
         core.budget
             .set_deadline(CycleAt::new(core.budget.now().get() + 100));
@@ -157,7 +168,7 @@ fn a_host_write_through_bus_mut_into_translated_code_runs_the_new_code() {
     assert_eq!(stats(&translator).flushes, 1);
 }
 
-/// Each of two windows with `peek` in one 16 MB is widened by a block translated from it, the other window's halfword at
+/// Each of two windows in one 16 MB is widened by a block translated from it, the other window's halfword at
 /// the same offset not; a write to the other's halfword or past the range keeps the code, one to the fetched halfword
 /// changes it and empties the range (a range per target, its start on a word).
 #[test]
@@ -214,33 +225,32 @@ fn a_window_across_two_16_mb_is_widened_and_changed_on_each_side_of_the_line() {
     assert!(!marked(&core, line - 2) && !marked(&core, line));
 }
 
-/// A chip of one RAM without `peek`: nothing is fetched from it, so it has no range.
+/// A chip of one RAM, from which no test fetches: it has no range.
 struct DataOnly;
 
 impl Chip for DataOnly {
-    type State = Ram;
-    const TARGETS: &'static [Target<Ram>] = &[Target {
+    type State = Ram<0x10>;
+    const TARGETS: &'static [Target<Ram<0x10>>] = &[Target {
         base: 0x2000_0000,
-        size: 0x10,
-        peek: None,
-        read: Ram::read,
-        write: Ram::write,
+        shape: Shape::of::<Ram<0x10>>(),
+        read: sim::memory::read,
+        write: sim::memory::write,
     }];
 }
 
 // The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_route_to_the_data = DataOnly::TARGETS);
 
-/// A core whose chip has no target with `peek` has no range: its writes reach the bus, and no byte lies in a
+/// A core that fetched nothing from its chip has no range: its writes reach the bus, and no byte lies in a
 /// translated range, in its window's 16 MB or any other.
 #[test]
-fn a_core_without_peek_writes_and_widens_no_range() {
+fn a_core_that_fetched_nothing_writes_and_widens_no_range() {
     let mut core = Core::new(
         isa(48),
         Armv8mState::default(),
         clock(),
         CycleBudget::new(CycleAt::ZERO),
-        Bus::<DataOnly>::new(Ram::new(vec![0; 0x10])),
+        Bus::<DataOnly>::new(Ram),
     );
     for addr in [0x2000_0004, 0x3000_0004] {
         let transfer = Transfer::new(addr, Width::W32).unwrap();
@@ -248,5 +258,8 @@ fn a_core_without_peek_writes_and_widens_no_range() {
         assert_eq!(written, addr == 0x2000_0004, "{addr:#x}");
         assert!(!marked(&core, addr), "{addr:#x}");
     }
-    assert_eq!(core.bus().state().bytes()[4..8], [0x78, 0x56, 0x34, 0x12]);
+    assert_eq!(
+        core.bus().view(0x2000_0000).unwrap()[4..8],
+        [0x78, 0x56, 0x34, 0x12]
+    );
 }

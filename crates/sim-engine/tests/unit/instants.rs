@@ -5,9 +5,7 @@
 //! `cost`) at 160 MHz, 6 250 ps a cycle. At the extremes of the clocks and the cycle line, with every class 1 cycle,
 //! each instant is the edge of its cycle (instant.md, "Tests that decide done").
 
-use sim::memory::{
-    Access, Bus, BusFault, MemoryMapped, Peek, ReadResponse, Target, Width, WriteResponse,
-};
+use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
@@ -25,66 +23,97 @@ const DEVICE_SIZE: u32 = 0x100;
 /// The picoseconds of a cycle at 160 MHz.
 const PERIOD: u64 = 6_250;
 
-/// A target that records each access: its offset, its width, and its instant. A read answers 0.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Recorder {
-    seen: Vec<Access>,
-}
+/// A target that records each access: its offset, its width, and its instant. A read answers 0. One callback range
+/// both ways over its window, no bytes.
+struct Recorder<'a>(&'a mut Vec<Access>);
 
-impl MemoryMapped for Recorder {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
-        self.seen.push(access);
-        Ok(ReadResponse::new(0))
+impl MemoryView for Recorder<'_> {
+    const SIZE: u32 = DEVICE_SIZE;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: DEVICE_SIZE,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        self.0.push(access);
+        Ok(0)
     }
 
-    fn write(&mut self, access: Access, _: u32) -> Result<WriteResponse, BusFault> {
-        self.seen.push(access);
-        Ok(WriteResponse::Accepted)
+    fn write(
+        &mut self,
+        _: &mut View<'_>,
+        _: usize,
+        access: Access,
+        _: u32,
+    ) -> Result<(), BusFault> {
+        self.0.push(access);
+        Ok(())
     }
 }
 
-/// The test chip: the code in a flash at `CODE`, a RAM at `RAM`, and the recorder at `DEVICE`.
+/// The test chip: the code in a flash at `CODE`, a RAM at `RAM`, and the recorder at `DEVICE`, which records into
+/// `seen`.
 #[derive(Clone, Debug, PartialEq)]
 struct Chip {
-    flash: Flash,
-    ram: Ram,
-    device: Recorder,
+    flash: Flash<CHIP_CODE>,
+    ram: Ram<CHIP_RAM>,
+    seen: Vec<Access>,
 }
 
 const CHIP: &[Target<Chip>] = &[
     Target {
         base: CODE,
-        size: CHIP_CODE,
-        peek: Some(|c, offset, width| c.flash.peek(offset, width)),
-        read: |c, access| c.flash.read(access),
-        write: |c, access, value| c.flash.write(access, value),
+        shape: Shape::of::<Flash<CHIP_CODE>>(),
+        read: |c, view, access| sim::memory::read(&mut c.flash, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.flash, view, access, value),
     },
     Target {
         base: RAM,
-        size: CHIP_RAM,
-        peek: None,
-        read: |c, access| c.ram.read(access),
-        write: |c, access, value| c.ram.write(access, value),
+        shape: Shape::of::<Ram<CHIP_RAM>>(),
+        read: |c, view, access| sim::memory::read(&mut c.ram, view, access),
+        write: |c, view, access, value| sim::memory::write(&mut c.ram, view, access, value),
     },
     Target {
         base: DEVICE,
-        size: DEVICE_SIZE,
-        peek: None,
-        read: |c, access| c.device.read(access),
-        write: |c, access, value| c.device.write(access, value),
+        shape: Shape::of::<Recorder<'static>>(),
+        read: |c, view, access| sim::memory::read(&mut Recorder(&mut c.seen), view, access),
+        write: |c, view, access, value| {
+            sim::memory::write(&mut Recorder(&mut c.seen), view, access, value)
+        },
     },
 ];
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chip.
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the flash's, the RAM's, and
+/// the recorder's.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = CHIP.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        shapes,
+        [
+            Shape::of::<Flash<CHIP_CODE>>(),
+            Shape::of::<Ram<CHIP_RAM>>(),
+            Shape::of::<Recorder<'static>>()
+        ]
+    );
+}
+
+/// Sorted and apart, checked at compile time, of the test chip: each base and size a multiple of 4, and its
+/// bytes of even lengths.
 #[test]
 fn the_chip_s_description_is_sorted_and_its_ends_are_even() {
-    let ends = CHIP.windows(2).all(|w| w[0].base + w[0].size <= w[1].base);
+    let ends = CHIP
+        .windows(2)
+        .all(|w| w[0].base + w[0].shape.size() <= w[1].base);
     assert!(ends);
     let chip = chip(&[]);
     for target in CHIP {
-        assert_eq!((target.base % 4, target.size % 4), (0, 0));
+        assert_eq!((target.base % 4, target.shape.size() % 4), (0, 0));
     }
-    let lengths = [chip.flash.bytes().len(), chip.ram.bytes().len()];
+    let lengths = [CODE, RAM].map(|base| chip.view(base).unwrap().len());
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
@@ -96,14 +125,16 @@ impl sim::memory::Chip for Chip {
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
-fn chip(code: &[u16]) -> Chip {
+fn chip(code: &[u16]) -> Bus<Chip> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CHIP_CODE as usize, 0);
-    Chip {
-        flash: Flash::new(bytes),
-        ram: Ram::new(vec![0; CHIP_RAM as usize]),
-        device: Recorder::default(),
-    }
+    let mut bus = Bus::new(Chip {
+        flash: Flash,
+        ram: Ram,
+        seen: Vec::new(),
+    });
+    bus.view_mut(CODE).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    bus
 }
 
 /// A core at 160 MHz on the chip, at the start of `code`, r2 the recorder's base, with the ISA `isa`.
@@ -120,7 +151,7 @@ fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m, Bus<Chip>> {
         state,
         Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
         CycleBudget::new(CycleAt::ZERO),
-        Bus::new(chip(code)),
+        chip(code),
     )
 }
 
@@ -131,8 +162,7 @@ fn core(code: &[u16]) -> Core<Armv8m, Bus<Chip>> {
 /// What the recorder saw: each access's offset, width, and instant in ps.
 fn seen(core: &Core<Armv8m, Bus<Chip>>) -> Vec<(u32, Width, u64)> {
     let chip = core.bus().state();
-    chip.device
-        .seen
+    chip.seen
         .iter()
         .map(|a| (a.offset(), a.width(), a.instant().as_ps()))
         .collect()

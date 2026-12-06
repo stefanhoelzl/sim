@@ -1,5 +1,5 @@
 error[E0616]: field `bus` of struct `Core` is private
-  --> tests/compile/fail/core_bus_assigned.rs:26:10
+  --> tests/compile/fail/core_bus_assigned.rs:28:10
    |
-26 |     core.bus = Bus::<Rom>::new(Flash::new(vec![1; 4]));
+28 |     core.bus = ones;
    |          ^^^ private field

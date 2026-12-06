@@ -1,23 +1,23 @@
 //! The chip's access on `Wide` (specs/planned/memory-access/chip-type.md, "Tests that decide done"): ten targets, which
 //! reach every way the route leads an access (`sim_test_support::wide`), through `Bus::read` and `Bus::write` at each
-//! width, at both ends of each window and past them, and past a model's bytes, each access with the instant its
-//! target sees; and the bus's peek.
+//! width, at both ends of each window and past them, each access with the instant its target sees; and the bus's
+//! fetch, past a RAM's bytes too.
 
 use sim::Transfers;
-use sim::memory::{Access, Bus, BusFault, Chip, Peek, Width};
+use sim::memory::{Access, Bus, BusFault, Chip, Shape, Width};
 use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind};
-use sim_model_bench::memory::Ram;
+use sim_model_bench::memory::{Absent, Ram};
 use sim_test_support::wide::{WINDOWS, byte};
 
 sim_test_support::wide_chip!();
 
-/// The chip `Wide`, its RAMs filled.
+/// The chip `Wide`, its bytes filled.
 fn chip() -> Bus<Wide> {
-    Bus::new(Wide::new())
+    Wide::bus()
 }
 
-/// The value of `width` at `offset` of target `index`'s RAM as `Wide::new` fills it.
+/// The value of `width` at `offset` of target `index`'s bytes as `Wide::bus` fills them.
 fn value(index: usize, offset: u32, width: Width) -> u32 {
     (0..width.bytes()).fold(0, |value, k| {
         value | u32::from(byte(index, offset + k)) << (8 * k)
@@ -47,7 +47,7 @@ fn reach(bus: &mut Bus<Wide>, index: usize, offset: u32, width: Width) {
         Instant::from_ps(u64::from(addr) + 1),
     );
     assert_eq!(
-        transfers.read(&mut |t| bus.read(t, || read_at)),
+        transfers.read(&mut |t| bus.read(t, || read_at).map(|(value, _)| value)),
         Ok(value(index, offset, width))
     );
     let written = 0x9876_5432 ^ addr;
@@ -62,7 +62,7 @@ fn reach(bus: &mut Bus<Wide>, index: usize, offset: u32, width: Width) {
     ];
     assert_eq!(seen(bus), both, "{addr:#x}");
     assert_eq!(
-        transfers.read(&mut |t| bus.read(t, || AT)),
+        transfers.read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
         Ok(written & mask(width))
     );
     assert_eq!(seen(bus), [(index, access(AT), None)]);
@@ -85,7 +85,7 @@ fn check(index: usize, width: Width) {
         };
         let transfers = Transfers::split(addr, width);
         assert_eq!(
-            transfers.read(&mut |t| bus.read(t, || AT)),
+            transfers.read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
             Err(fault(AccessKind::Read))
         );
         assert_eq!(
@@ -114,10 +114,13 @@ sim_test_support::test_each!(check; [
 ]);
 
 /// The windows are those of `sim_test_support::wide`, sorted and apart, their bases and sizes multiples of 4
-/// (sorted and apart, checked at compile time; invariant `even-ends`), and each RAM fills its window.
+/// (sorted and apart, checked at compile time), and each target's bytes fill its window.
 #[test]
 fn the_description_is_the_windows_sorted_and_even() {
-    let windows: Vec<(u32, u32)> = Wide::TARGETS.iter().map(|t| (t.base, t.size)).collect();
+    let windows: Vec<(u32, u32)> = Wide::TARGETS
+        .iter()
+        .map(|t| (t.base, t.shape.size()))
+        .collect();
     assert_eq!(windows, WINDOWS);
     assert!(
         windows
@@ -129,10 +132,41 @@ fn the_description_is_the_windows_sorted_and_even() {
             .iter()
             .all(|&(base, size)| base % 4 == 0 && size % 4 == 0)
     );
-    let wide = Wide::new();
-    for (ram, (_, size)) in wide.rams.iter().zip(WINDOWS) {
-        assert_eq!(ram.bytes().len(), size as usize);
+    let bus = chip();
+    for (base, size) in WINDOWS {
+        assert_eq!(bus.view(base).unwrap().len(), size as usize);
     }
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): each of `Wide`'s its own
+/// recorder's, and [`Fetches`]' its RAMs' and its absent model's.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let wide: Vec<Shape> = Wide::TARGETS.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        wide,
+        [
+            Shape::of::<Seeing<'static, 0>>(),
+            Shape::of::<Seeing<'static, 1>>(),
+            Shape::of::<Seeing<'static, 2>>(),
+            Shape::of::<Seeing<'static, 3>>(),
+            Shape::of::<Seeing<'static, 4>>(),
+            Shape::of::<Seeing<'static, 5>>(),
+            Shape::of::<Seeing<'static, 6>>(),
+            Shape::of::<Seeing<'static, 7>>(),
+            Shape::of::<Seeing<'static, 8>>(),
+            Shape::of::<Seeing<'static, 9>>()
+        ]
+    );
+    let fetches: Vec<Shape> = Fetches::TARGETS.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        fetches,
+        [
+            Shape::of::<Ram<8>>(),
+            Shape::of::<Absent<8>>(),
+            Shape::of::<Ram<0x10>>()
+        ]
+    );
 }
 
 /// No window holds the access: past the last window, the top of memory, the gap between targets 8 and 9 in one 16 MB,
@@ -148,7 +182,7 @@ fn an_access_no_window_holds_is_a_bus_fault_no_target_sees() {
         };
         let transfers = Transfers::split(addr, Width::W32);
         assert_eq!(
-            transfers.read(&mut |t| bus.read(t, || AT)),
+            transfers.read(&mut |t| bus.read(t, || AT).map(|(value, _)| value)),
             Err(fault(AccessKind::Read))
         );
         assert_eq!(
@@ -157,33 +191,6 @@ fn an_access_no_window_holds_is_a_bus_fault_no_target_sees() {
         );
     }
     assert_eq!(seen(&mut bus), []);
-}
-
-/// A RAM shorter than its window: its target sees an access past its bytes and answers a bus fault; below them it
-/// answers.
-#[test]
-fn a_model_shorter_than_its_window_faults_past_its_bytes() {
-    for (index, (base, size)) in WINDOWS.into_iter().enumerate() {
-        let mut wide = Wide::new();
-        wide.rams[index] = Ram::new(vec![0; (size / 2) as usize]);
-        let mut bus = Bus::<Wide>::new(wide);
-        let past = base + size / 2;
-        let fault = Fault {
-            kind: FaultKind::Bus,
-            addr: past,
-            access: AccessKind::Read,
-        };
-        assert_eq!(
-            Transfers::split(past - 4, Width::W32).read(&mut |t| bus.read(t, || AT)),
-            Ok(0)
-        );
-        assert_eq!(
-            Transfers::split(past, Width::W32).read(&mut |t| bus.read(t, || AT)),
-            Err(fault)
-        );
-        let access = |offset| (index, Access::new(offset, Width::W32, AT), None);
-        assert_eq!(seen(&mut bus), [access(size / 2 - 4), access(size / 2)]);
-    }
 }
 
 /// An access the core refused has no transfer; the transfers of a split that the core stops go to their target, and
@@ -206,42 +213,49 @@ fn the_core_s_fault_ends_the_access_after_its_transfers() {
     assert_eq!(seen(&mut bus), [byte, half]);
 }
 
-/// A chip of an executable RAM of 8 bytes in a window of 16 at 0, and a RAM that isn't executable at 0x100.
-struct Peeks;
+/// A chip of an executable RAM of 8 bytes at 0, the 8 bytes after it a window with no model behind it, and a second
+/// RAM, executable as well, at 0x100.
+struct Fetches;
 
-impl Chip for Peeks {
-    type State = (Ram, Ram);
-    const TARGETS: &'static [sim::memory::Target<(Ram, Ram)>] = &[
+impl Chip for Fetches {
+    type State = ();
+    const TARGETS: &'static [sim::memory::Target<()>] = &[
         sim::memory::Target {
             base: 0,
-            size: 0x10,
-            peek: Some(|rams, offset, width| sim::memory::Peek::peek(&rams.0, offset, width)),
-            read: |rams, access| sim::memory::MemoryMapped::read(&mut rams.0, access),
-            write: |rams, access, value| {
-                sim::memory::MemoryMapped::write(&mut rams.0, access, value)
+            shape: sim::memory::Shape::of::<Ram<8>>(),
+            read: |(), view, access| sim::memory::read(&mut Ram::<8>, view, access),
+            write: |(), view, access, value| sim::memory::write(&mut Ram::<8>, view, access, value),
+        },
+        sim::memory::Target {
+            base: 8,
+            shape: sim::memory::Shape::of::<Absent<8>>(),
+            read: |(), view, access| sim::memory::read(&mut Absent::<8>, view, access),
+            write: |(), view, access, value| {
+                sim::memory::write(&mut Absent::<8>, view, access, value)
             },
         },
         sim::memory::Target {
             base: 0x100,
-            size: 0x10,
-            peek: None,
-            read: |rams, access| sim::memory::MemoryMapped::read(&mut rams.1, access),
-            write: |rams, access, value| {
-                sim::memory::MemoryMapped::write(&mut rams.1, access, value)
+            shape: sim::memory::Shape::of::<Ram<0x10>>(),
+            read: |(), view, access| sim::memory::read(&mut Ram::<0x10>, view, access),
+            write: |(), view, access, value| {
+                sim::memory::write(&mut Ram::<0x10>, view, access, value)
             },
         },
     ];
 }
 
-/// One bus's peek, its `Peek`: the content of executable memory, and a bus fault where no window holds the
-/// address, where the target has no `peek`, and where its `peek` answers a bus fault past its bytes.
+/// One bus's fetch: the content of executable memory, every RAM's, and a bus fault where no window holds the address,
+/// and past a RAM's bytes, where no model is behind the window.
 #[test]
-fn a_peek_reads_content_and_faults_without_window_peek_or_bytes() {
-    let bus = Bus::<Peeks>::new((Ram::new(vec![7; 8]), Ram::new(vec![0; 0x10])));
-    assert_eq!(bus.peek(4, Width::W32), Ok(0x0707_0707));
-    for addr in [0x50, 0x100, 8] {
+fn a_fetch_reads_content_and_faults_without_window_or_bytes() {
+    let mut bus = Bus::<Fetches>::new(());
+    bus.view_mut(0).unwrap().fill(7);
+    assert_eq!(bus.fetch(4, Width::W32), Ok(0x0707_0707));
+    assert_eq!(bus.fetch(0x100, Width::W32), Ok(0));
+    for addr in [0x50, 8] {
         assert_eq!(
-            bus.peek(addr, Width::W32),
+            bus.fetch(addr, Width::W32),
             Err(BusFault::new()),
             "{addr:#x}"
         );

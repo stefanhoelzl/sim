@@ -150,9 +150,9 @@ impl Transfers {
     /// The largest naturally aligned transfers of the access of `width` at `addr`, in ascending address order: one
     /// for an aligned access; for an unaligned one, bytes and halfwords.
     ///
-    /// A halfword transfer crosses no end of a window or of a model, `Ram`'s or `Flash`'s, since every one is even: the
-    /// invariant `even-ends` (helper.md, "Invariants not enforced by types"), which each description's test checks.
-    /// Were one odd, the model would fault the whole halfword where the architecture accesses its first byte.
+    /// A halfword transfer crosses no end of a window or of a callback range, since every one is a multiple of 4, which
+    /// the chip's description checks at compile time ([`Chip`](crate::memory::Chip)). Were one odd, the target would
+    /// fault the whole halfword where the architecture accesses its first byte.
     #[must_use]
     pub const fn split(addr: u32, width: Width) -> Self {
         // What each transfer leaves; a transfer made of none is past the first `len`.

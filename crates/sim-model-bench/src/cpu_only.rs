@@ -9,7 +9,7 @@
 use std::io;
 
 use sim::elf::{ElfError, Firmware, Image, parse};
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target};
+use sim::memory::{Bus, Chip, Shape, Target};
 use sim::time::Freq;
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
@@ -36,88 +36,72 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Err(_) => panic!("160 MHz is a frequency"),
 };
 
-/// A test machine: a chip whose state is the machine, with its state at reset and the flash and the SRAM in it, which
-/// the constructor fills and a harness reads.
+/// A test machine: a chip whose state is the machine, with its state at reset.
+///
+/// The flash at [`FLASH`] and the SRAM at [`SRAM`] are among its targets, whose bytes the constructor fills and a
+/// harness reads through its bus.
 pub trait TestMachine: Chip<State = Self> {
-    /// The state at reset, the memories zero.
+    /// The state at reset.
     fn reset() -> Self;
-
-    /// The flash and the SRAM.
-    fn memories(&self) -> &CpuOnly;
-
-    /// The flash and the SRAM, to load them.
-    fn memories_mut(&mut self) -> &mut CpuOnly;
 }
 
-/// The CPU-only machine's state: its flash and its SRAM.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The CPU-only machine's state: its flash and its SRAM, whose bytes the bus holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CpuOnly {
     /// The flash, [`FLASH_SIZE`] bytes.
-    pub flash: Flash,
+    pub flash: Flash<FLASH_SIZE>,
     /// The SRAM, [`SRAM_SIZE`] bytes.
-    pub sram: Ram,
+    pub sram: Ram<SRAM_SIZE>,
 }
 
-impl CpuOnly {
-    /// Copies each segment of `firmware` into the memory that holds all of its bytes, the flash or the SRAM, at its
-    /// physical address.
-    ///
-    /// # Errors
-    /// [`MachineError::OutsideMemories`] for the first segment that no memory holds whole. Every segment's place is
-    /// checked before the first byte is written, so an error leaves the memories as they were.
-    pub fn load(&mut self, firmware: &Firmware<'_>) -> Result<(), MachineError> {
-        let (flash, sram) = (self.flash.bytes().len(), self.sram.bytes().len());
-        let places = firmware
-            .segments()
-            .iter()
-            .map(|segment| {
-                let (addr, len) = (segment.addr(), segment.bytes().len());
-                let held = |base: u32, size: usize| {
-                    let offset = addr.checked_sub(base)? as usize;
-                    (offset + len <= size).then_some(offset..offset + len)
-                };
-                held(FLASH, flash)
-                    .map(|range| (Memory::Flash, range))
-                    .or_else(|| held(SRAM, sram).map(|range| (Memory::Sram, range)))
-                    .ok_or(MachineError::OutsideMemories {
-                        index: segment.index(),
-                        addr,
-                    })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        for ((memory, range), segment) in places.into_iter().zip(firmware.segments()) {
-            let bytes = match memory {
-                Memory::Flash => self.flash.bytes_mut(),
-                Memory::Sram => self.sram.bytes_mut(),
+/// Copies each segment of `firmware` into the bytes of `bus`'s memory that holds all of them, the flash or the SRAM,
+/// at its physical address.
+///
+/// # Errors
+/// [`MachineError::OutsideMemories`] for the first segment that no memory holds whole. Every segment's place is
+/// checked before the first byte is written, so an error leaves the memories as they were.
+pub fn load<M: TestMachine>(bus: &mut Bus<M>, firmware: &Firmware<'_>) -> Result<(), MachineError> {
+    let places = firmware
+        .segments()
+        .iter()
+        .map(|segment| {
+            let (addr, len) = (segment.addr(), segment.bytes().len());
+            let held = |base: u32, size: u32| {
+                let offset = addr.checked_sub(base)? as usize;
+                (offset + len <= size as usize).then_some((base, offset..offset + len))
             };
-            bytes[range].copy_from_slice(segment.bytes());
-        }
-        Ok(())
+            held(FLASH, FLASH_SIZE)
+                .or_else(|| held(SRAM, SRAM_SIZE))
+                .ok_or(MachineError::OutsideMemories {
+                    index: segment.index(),
+                    addr,
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    for ((base, range), segment) in places.into_iter().zip(firmware.segments()) {
+        let bytes = bus.view_mut(base).unwrap_or_default();
+        bytes[range].copy_from_slice(segment.bytes());
     }
+    Ok(())
 }
 
-/// The memory of the CPU-only machine that a segment goes into.
-#[derive(Clone, Copy, Debug)]
-enum Memory {
-    Flash,
-    Sram,
-}
-
-/// The CPU-only machine's description: the flash at [`FLASH`] and the SRAM at [`SRAM`], both with `peek`.
+/// The CPU-only machine's description: the flash at [`FLASH`] and the SRAM at [`SRAM`].
 pub const CPU_ONLY: &[Target<CpuOnly>] = &[
     Target {
         base: FLASH,
-        size: FLASH_SIZE,
-        peek: Some(|m, offset, width| m.flash.peek(offset, width)),
-        read: |m, access| m.flash.read(access),
-        write: |m, access, value| m.flash.write(access, value),
+        shape: Shape::of::<Flash<FLASH_SIZE>>(),
+        read: |m: &mut CpuOnly, view, access| sim::memory::read(&mut m.flash, view, access),
+        write: |m: &mut CpuOnly, view, access, value| {
+            sim::memory::write(&mut m.flash, view, access, value)
+        },
     },
     Target {
         base: SRAM,
-        size: SRAM_SIZE,
-        peek: Some(|m, offset, width| m.sram.peek(offset, width)),
-        read: |m, access| m.sram.read(access),
-        write: |m, access, value| m.sram.write(access, value),
+        shape: Shape::of::<Ram<SRAM_SIZE>>(),
+        read: |m: &mut CpuOnly, view, access| sim::memory::read(&mut m.sram, view, access),
+        write: |m: &mut CpuOnly, view, access, value| {
+            sim::memory::write(&mut m.sram, view, access, value)
+        },
     },
 ];
 
@@ -128,18 +112,7 @@ impl Chip for CpuOnly {
 
 impl TestMachine for CpuOnly {
     fn reset() -> Self {
-        Self {
-            flash: Flash::new(vec![0; FLASH_SIZE as usize]),
-            sram: Ram::new(vec![0; SRAM_SIZE as usize]),
-        }
-    }
-
-    fn memories(&self) -> &CpuOnly {
-        self
-    }
-
-    fn memories_mut(&mut self) -> &mut CpuOnly {
-        self
+        Self::default()
     }
 }
 
@@ -189,8 +162,8 @@ pub fn machine_on<M: TestMachine>(
 ) -> Result<(CortexM<M>, Image), MachineError> {
     let translator = translator?;
     let firmware = parse(elf, EM_ARM)?;
-    let mut machine = M::reset();
-    machine.memories_mut().load(&firmware)?;
+    let mut bus = Bus::new(M::reset());
+    load(&mut bus, &firmware)?;
     let config = CortexMConfig {
         clock: CLOCK,
         vtor: FLASH,
@@ -200,23 +173,24 @@ pub fn machine_on<M: TestMachine>(
         clippy::expect_used,
         reason = "invariant-not-enforced: cpu-only-clock (160 MHz has a whole period, 6250 ps)"
     )]
-    let core =
-        CortexM::new(config, Bus::new(machine), translator).expect("160 MHz has a whole period");
+    let core = CortexM::new(config, bus, translator).expect("160 MHz has a whole period");
     Ok((core, firmware.image().clone()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CpuOnly, FLASH_SIZE, SRAM_SIZE, TestMachine};
+    use sim::memory::Bus;
 
-    /// The CPU-only machine is its own memories, zero at reset.
+    use super::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
+
+    /// The CPU-only machine's memories are its bus's bytes, zero at reset, of their sizes.
     #[test]
-    fn the_cpu_only_machine_is_its_own_memories() {
-        let mut machine = CpuOnly::reset();
-        assert_eq!(machine.memories().flash.bytes().len(), FLASH_SIZE as usize);
-        assert!(machine.memories().sram.bytes().iter().all(|&b| b == 0));
-        machine.memories_mut().sram.bytes_mut()[0] = 7;
-        assert_eq!(machine.sram.bytes()[0], 7);
-        assert_eq!(machine.memories().sram.bytes().len(), SRAM_SIZE as usize);
+    fn the_cpu_only_machine_s_memories_are_its_bus_s_bytes() {
+        let mut bus = Bus::<CpuOnly>::new(CpuOnly::reset());
+        assert_eq!(bus.view(FLASH).map(<[u8]>::len), Some(FLASH_SIZE as usize));
+        assert!(bus.view(SRAM).unwrap().iter().all(|&b| b == 0));
+        bus.view_mut(SRAM).unwrap()[0] = 7;
+        assert_eq!(bus.view(SRAM).unwrap()[0], 7);
+        assert_eq!(bus.view(SRAM).map(<[u8]>::len), Some(SRAM_SIZE as usize));
     }
 }

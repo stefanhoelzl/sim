@@ -22,6 +22,7 @@ macro_rules! access {
 use sim_test_support as _;
 
 mod allocations;
+mod callbacks;
 mod code;
 mod conditions;
 mod edges;
@@ -41,7 +42,7 @@ use core::num::NonZeroUsize;
 use core::ops::Range;
 use std::os::unix::fs::FileExt;
 
-use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target};
+use sim::memory::{Bus, Chip, Shape, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{AccessKind, Fault, FaultKind};
 use sim::{CycleBudget, RunEnd};
@@ -111,43 +112,57 @@ fn isa_resolving(cap: usize, resolutions: Resolutions) -> Armv8m {
 /// The memories of a test's chip: the flash that holds the code, the RAM, and the third RAM some tests add.
 #[derive(Clone, Debug, PartialEq)]
 struct Memories {
-    code: Flash,
-    ram: Ram,
-    extra: Ram,
+    code: Flash<CODE_SIZE>,
+    ram: Ram<RAM_SIZE>,
+    extra: Ram<EXTRA_SIZE>,
 }
 
 /// The base of the third RAM some tests add, beside the RAM.
 const EXTRA: u32 = 0x3000_0000;
+const EXTRA_SIZE: u32 = 0x100;
 
 /// The test chip: the flash at [`CODE`], the RAM at [`RAM`], and the third RAM at [`EXTRA`], each window of the
-/// largest size a test gives its memory; past a shorter memory's bytes the memory faults as no window would.
+/// largest size a test gives its memory, every byte of it the memory's; a test that gives fewer bytes leaves the rest
+/// zero.
 const DESCRIPTION: &[Target<Memories>] = &[
     Target {
         base: CODE,
-        size: CODE_SIZE,
-        peek: Some(|m, offset, width| m.code.peek(offset, width)),
-        read: |m, access| m.code.read(access),
-        write: |m, access, value| m.code.write(access, value),
+        shape: Shape::of::<Flash<CODE_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
     },
     Target {
         base: RAM,
-        size: RAM_SIZE,
-        peek: None,
-        read: |m, access| m.ram.read(access),
-        write: |m, access, value| m.ram.write(access, value),
+        shape: Shape::of::<Ram<RAM_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.ram, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.ram, view, access, value),
     },
     Target {
         base: EXTRA,
-        size: 0x100,
-        peek: None,
-        read: |m, access| m.extra.read(access),
-        write: |m, access, value| m.extra.write(access, value),
+        shape: Shape::of::<Ram<EXTRA_SIZE>>(),
+        read: |m, view, access| sim::memory::read(&mut m.extra, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.extra, view, access, value),
     },
 ];
 
 impl Chip for Memories {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = DESCRIPTION;
+}
+
+/// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`): the flash's and the two
+/// RAMs'.
+#[test]
+fn each_target_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = DESCRIPTION.iter().map(|t| t.shape).collect();
+    assert_eq!(
+        shapes,
+        [
+            Shape::of::<Flash<CODE_SIZE>>(),
+            Shape::of::<Ram<RAM_SIZE>>(),
+            Shape::of::<Ram<EXTRA_SIZE>>()
+        ]
+    );
 }
 
 /// The bytes of a test chip's flash, RAM, and third RAM.
@@ -166,40 +181,39 @@ const SIZES: [Sizes; 6] = [
 ];
 
 /// The test chip of `code`, `ram`, and `extra`: the flash at [`CODE`], the RAM at [`RAM`], and the third RAM at
-/// [`EXTRA`].
+/// [`EXTRA`], each given at its window's start.
 fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Bus<Memories> {
     let memories = Memories {
-        code: Flash::new(code),
-        ram: Ram::new(ram),
-        extra: Ram::new(extra),
+        code: Flash,
+        ram: Ram,
+        extra: Ram,
     };
-    Bus::new(memories)
+    let mut bus = Bus::new(memories);
+    for (base, bytes) in [(CODE, code), (RAM, ram), (EXTRA, extra)] {
+        bus.view_mut(base).unwrap()[..bytes.len()].copy_from_slice(&bytes);
+    }
+    bus
 }
 
-/// Sorted and apart, checked at compile time; `even-ends` of the test chip: its windows in order, each window's ends
+/// Sorted and apart, checked at compile time, of the test chip: its windows in order, each window's ends
 /// even, and each model's length of the chip built with each test's sizes even and no longer than its window.
 #[test]
 fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     let sorted = DESCRIPTION
         .windows(2)
-        .all(|w| u64::from(w[0].base) + u64::from(w[0].size) <= u64::from(w[1].base));
+        .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
     let even = DESCRIPTION
         .iter()
-        .all(|t| t.base % 4 == 0 && t.size % 4 == 0);
+        .all(|t| t.base % 4 == 0 && t.shape.size() % 4 == 0);
     assert!(even);
     for (code, ram, extra) in SIZES {
         let bytes = |n: u32| vec![0; n as usize];
         let soc = chip(bytes(code), bytes(ram), bytes(extra));
-        let memories = soc.state();
-        let lengths = [
-            memories.code.bytes().len(),
-            memories.ram.bytes().len(),
-            memories.extra.bytes().len(),
-        ];
+        let lengths = [CODE, RAM, EXTRA].map(|base| soc.view(base).unwrap().len());
         let label = format!("{code:#x} {ram:#x} {extra:#x}");
         assert_eq!(lengths.map(|n| n % 2), [0, 0, 0], "{label}");
-        let windows = DESCRIPTION.iter().map(|t| t.size as usize);
+        let windows = DESCRIPTION.iter().map(|t| t.shape.size() as usize);
         assert!(
             lengths.into_iter().zip(windows).all(|(n, size)| n <= size),
             "{label}"
@@ -212,12 +226,8 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTIO
 
 /// The word at `addr` of the RAM or the third RAM at `extra`, read from the memory's bytes: no access, no time.
 fn word(soc: &Bus<Memories>, extra: u32, addr: u32) -> u32 {
-    let memories = soc.state();
-    let (base, bytes) = if addr >= extra {
-        (extra, memories.extra.bytes())
-    } else {
-        (RAM, memories.ram.bytes())
-    };
+    let base = if addr >= extra { extra } else { RAM };
+    let bytes = soc.view(base).unwrap();
     let at = (addr - base) as usize;
     u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
 }

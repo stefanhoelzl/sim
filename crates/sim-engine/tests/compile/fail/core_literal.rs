@@ -1,6 +1,6 @@
 // A core is made only by `Core::new`, which gives it its code tracking: no literal outside the engine
 // (specs/planned/memory-access/bus.md, "Interfaces").
-use sim::memory::{Bus, Chip, MemoryMapped, Target};
+use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::Flash;
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::CycleBudget;
@@ -9,9 +9,9 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 
 struct Rom;
 impl Chip for Rom {
-    type State = Flash;
-    const TARGETS: &'static [Target<Flash>] =
-        &[Target { base: 0, size: 4, peek: None, read: Flash::read, write: Flash::write }];
+    type State = Flash<4>;
+    const TARGETS: &'static [Target<Flash<4>>] =
+        &[Target { base: 0, shape: Shape::of::<Flash<4>>(), read: sim::memory::read, write: sim::memory::write }];
 }
 
 fn main() {
@@ -21,6 +21,6 @@ fn main() {
         state: Armv8mState::default(),
         clock: Clock::new(Freq::from_hz(1).unwrap()).unwrap(),
         budget: CycleBudget::new(CycleAt::ZERO),
-        bus: Bus::<Rom>::new(Flash::new(vec![0; 4])),
+        bus: Bus::<Rom>::new(Flash),
     };
 }

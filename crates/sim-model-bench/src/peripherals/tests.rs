@@ -1,12 +1,20 @@
-//! The bench peripherals through their one target: every register at reset, written and read back, the accesses that
+//! The bench peripherals through their five targets: every register at reset, written and read back, the accesses that
 //! fault and don't count, the offsets that name no register, and the hand-worked cases of
 //! specs/planned/memory-access/bench-peripherals-competitors.md ("Hand-worked cases"), which the C model's test runs too.
-//! The register offsets in a block are bench-board.md's, written here as the tables give them.
+//! The register offsets from the base are bench-board.md's, written here as the tables give them. An access reaches its
+//! block's view as the bus makes it, by `sim::memory::read` and `write` over the block's bytes, none; a gap between the
+//! blocks is no target's, so its access goes through the bench machine's bus.
 
-use sim::memory::{Access, BusFault, MemoryMapped, ReadResponse, Width, WriteResponse};
+use sim::memory::{Access, Bus, BusFault, Chip, Shape, Transfer, View, Width};
 use sim::time::Instant;
 
-use super::{AccessCount, BenchPeripherals, COUNTER, FIFO, FLAG, PORT, PORT2};
+use super::{
+    AccessCount, BENCH_PERIPHERALS, BLOCK, BenchPeripherals, Block, BlockView, COUNTER, FIFO, FLAG,
+    PORT, PORT2,
+};
+use crate::BenchMachine;
+use crate::cpu_only::{FLASH_SIZE, SRAM_SIZE, TestMachine};
+use crate::memory::{Absent, Flash, Ram};
 
 const FLAG_CTRL: u32 = FLAG;
 const FLAG_START: u32 = FLAG + 0x04;
@@ -58,9 +66,42 @@ enum Op {
 
 use Op::{Fault, R, W};
 
-/// The access of `width` at `offset`; the instant plays no part, so each access gets another.
-fn access(offset: u32, width: Width, at: u64) -> Access {
-    Access::new(offset, width, Instant::from_ps(at * 6_250 + 17))
+/// The block that holds `offset` from the base and the offset in it; `None` in a gap between the blocks.
+fn block(offset: u32) -> Option<(Block, u32)> {
+    let block = match offset & !(BLOCK - 1) {
+        FLAG => Block::Flag,
+        COUNTER => Block::Counter,
+        FIFO => Block::Fifo,
+        PORT => Block::Port,
+        PORT2 => Block::Port2,
+        _ => return None,
+    };
+    Some((block, offset & (BLOCK - 1)))
+}
+
+/// The access of `width` at `offset` in its block, its block; the instant plays no part, so each access gets another.
+fn access(offset: u32, width: Width, at: u64) -> (Block, Access) {
+    let (block, offset) = block(offset).unwrap();
+    let access = Access::new(offset, width, Instant::from_ps(at * 6_250 + 17));
+    (block, access)
+}
+
+/// The read of `width` at `offset` from the base on `p`, at the instant of `at`, through its block's view.
+fn read(p: &mut BenchPeripherals, offset: u32, width: Width, at: u64) -> Result<u32, BusFault> {
+    let (block, access) = access(offset, width, at);
+    sim::memory::read(&mut p.block(block), &mut View::of(&mut []), access)
+}
+
+/// The write of `value`, as [`read`].
+fn write(
+    p: &mut BenchPeripherals,
+    offset: u32,
+    width: Width,
+    at: u64,
+    value: u32,
+) -> Result<(), BusFault> {
+    let (block, access) = access(offset, width, at);
+    sim::memory::write(&mut p.block(block), &mut View::of(&mut []), access, value)
 }
 
 /// Step `k` of a case on `p`, `op` at the instant of `at`.
@@ -68,32 +109,51 @@ fn step(p: &mut BenchPeripherals, k: usize, op: Op, at: u64) {
     let before = p.count;
     match op {
         W(offset, value) => {
-            let written = p.write(access(offset, Width::W32, at), value);
-            assert_eq!(written, Ok(WriteResponse::Accepted), "op {k}: {op:?}");
+            let written = write(p, offset, Width::W32, at, value);
+            assert_eq!(written, Ok(()), "op {k}: {op:?}");
             assert_eq!(p.count, AccessCount::new(before.get() + 1), "op {k}");
         }
         R(offset, t, value) => {
             assert_eq!(before, AccessCount::new(t), "op {k}: {op:?}, its t");
-            let read = p.read(access(offset, Width::W32, at));
-            assert_eq!(read, Ok(ReadResponse::new(value)), "op {k}: {op:?}");
+            let read = read(p, offset, Width::W32, at);
+            assert_eq!(read, Ok(value), "op {k}: {op:?}");
             assert_eq!(p.count, AccessCount::new(t + 1), "op {k}");
         }
         Fault(offset, width) => fault(p, offset, width),
     }
 }
 
-/// A read and a write of `width` at `offset` both fault and change nothing, the count included.
+/// A read and a write of `width` at `offset` both fault and change nothing, the count included: in a block, through
+/// its view; in a gap, through the bench machine's bus, whose state is the bench peripherals' with the memories'.
 fn fault(p: &mut BenchPeripherals, offset: u32, width: Width) {
-    let state = p.clone();
     let what = format!("{width:?} at {offset:#x}");
-    assert_eq!(
-        p.read(access(offset, width, 0)),
-        Err(BusFault::new()),
-        "{what}"
-    );
-    let written = p.write(access(offset, width, 0), u32::MAX);
+    if block(offset).is_none() {
+        return gap(offset, width, &what);
+    }
+    let state = p.clone();
+    assert_eq!(read(p, offset, width, 0), Err(BusFault::new()), "{what}");
+    let written = write(p, offset, width, 0, u32::MAX);
     assert_eq!(written, Err(BusFault::new()), "{what}");
     assert_eq!(*p, state, "{what} changed the state");
+}
+
+/// A read and a write of `width` at `offset` from the base, in a gap between the blocks, through the bench machine's
+/// bus: both fault and change nothing.
+fn gap(offset: u32, width: Width, what: &str) {
+    let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset());
+    let transfer = Transfer::new(BENCH_PERIPHERALS + offset, width).unwrap();
+    let at = || Instant::from_ps(0);
+    assert_eq!(bus.read(transfer, at), Err(BusFault::new()), "{what}");
+    let written = bus.write(transfer, u32::MAX, at);
+    assert_eq!(written, Err(BusFault::new()), "{what}");
+    assert_eq!(
+        bus,
+        Bus::new(BenchMachine::reset()),
+        "{what} changed the state"
+    );
+    // The count is still 0: `UP` reads it, the bus's instant then taken.
+    let up = Transfer::new(BENCH_PERIPHERALS + CTR_UP, Width::W32).unwrap();
+    assert_eq!(bus.read(up, at), Ok((0, None)), "{what} counted");
 }
 
 /// Runs `ops` on `p`: each access that counts takes the next count, a faulting one none and changes nothing.
@@ -430,9 +490,8 @@ fn time_is_the_count_not_the_instant() {
     let mut late = BenchPeripherals::default();
     for (k, (offset, value)) in writes.into_iter().enumerate() {
         let k = u64::try_from(k).unwrap();
-        early.write(access(offset, Width::W32, k), value).unwrap();
-        late.write(access(offset, Width::W32, 1_000_000 * k), value)
-            .unwrap();
+        write(&mut early, offset, Width::W32, k, value).unwrap();
+        write(&mut late, offset, Width::W32, 1_000_000 * k, value).unwrap();
     }
     for (k, register) in [CTR_VALUE, FLAG_STATUS, CTR_UP, CTR_STATUS, CTR_VALUE]
         .into_iter()
@@ -440,8 +499,8 @@ fn time_is_the_count_not_the_instant() {
     {
         let k = u64::try_from(k).unwrap();
         assert_eq!(
-            early.read(access(register, Width::W32, k)),
-            late.read(access(register, Width::W32, 1_000_000_000 + k)),
+            read(&mut early, register, Width::W32, k),
+            read(&mut late, register, Width::W32, 1_000_000_000 + k),
             "{register:#x}"
         );
     }
@@ -465,4 +524,26 @@ fn wrap_is_held_with_value_while_en_is_clear() {
         R(CTR_VALUE, 7, 1),
         R(CTR_CTRL, 8, 0),
     ]);
+}
+
+/// `shape-is-the-model-s` of the bench machine: the flash's and the SRAM's shapes are their models', each of the 46
+/// dummies' an absent window's of its size (42 of 1 KB, the DMA2D's 3 KB, and 3 of 4 KB), and each of the five blocks'
+/// the block's view's.
+#[test]
+fn each_bench_machine_target_s_shape_is_its_model_s() {
+    let shapes: Vec<Shape> = BenchMachine::TARGETS.iter().map(|t| t.shape).collect();
+    let memories = [
+        Shape::of::<Flash<FLASH_SIZE>>(),
+        Shape::of::<Ram<SRAM_SIZE>>(),
+    ];
+    assert_eq!(shapes[..2], memories);
+    let (dummies, blocks) = shapes[2..].split_at(46);
+    let absent = [
+        Shape::of::<Absent<0x400>>(),
+        Shape::of::<Absent<0xC00>>(),
+        Shape::of::<Absent<0x1000>>(),
+    ];
+    let counts = absent.map(|shape| dummies.iter().filter(|&&d| d == shape).count());
+    assert_eq!(counts, [42, 1, 3]);
+    assert_eq!(blocks, [Shape::of::<BlockView<'static>>(); 5]);
 }

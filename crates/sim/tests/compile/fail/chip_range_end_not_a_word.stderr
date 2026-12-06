@@ -1,0 +1,49 @@
+error[E0080]: evaluation panicked: a range's start and end are multiples of 4
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<sim::memory::All<One> as sim::memory::tree::List>::KEYS` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /                 assert!(
+  | |                     start.is_multiple_of(4) && end.is_multiple_of(4),
+  | |                     "a range's start and end are multiples of 4"
+  | |                 );
+  | |_________________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = <Self as tree::List>::KEYS;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
+  |                             ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<One>::new`
+  --> tests/compile/fail/chip_range_end_not_a_word.rs:31:19
+   |
+31 |     let mut bus = Bus::<One>::new(());
+   |                   ^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/tree.rs
+  |
+  |     const HI: usize = L::KEYS.len;
+  |                       ^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/tree.rs
+  |
+  |     const FIND: fn(u32, V) -> V::Out = match N::HI - N::LO {
+  |                                              ^^^^^
+
+note: erroneous constant encountered
+ --> src/memory/tree.rs
+  |
+  |     (Node::<Whole<L>, V>::FIND)(addr, visit)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^

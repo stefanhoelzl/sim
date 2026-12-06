@@ -98,7 +98,7 @@ fn memory(code: &[u16]) -> Bus<Memories> {
 /// The little-endian word of `width` at `addr` of `soc`, read on a clone: the test's memory as the run left it.
 fn read(soc: &Bus<Memories>, addr: u32, width: Width) -> Result<u32, Fault> {
     let mut soc = soc.clone();
-    Transfers::split(addr, width).read(&mut |t| soc.read(t, || Instant::from_ps(0)))
+    Transfers::split(addr, width).read(&mut |t| soc.read(t, || Instant::from_ps(0)).map(|(v, _)| v))
 }
 
 /// A core at the start of `code`, in Thumb state, the stack in the middle of the RAM, the registers `regs` set; the

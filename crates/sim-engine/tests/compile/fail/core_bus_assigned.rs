@@ -1,6 +1,6 @@
 // A core's bus changes only through `Core::bus_mut`, which takes a fresh key of its code: no assignment to its field
 // (specs/planned/memory-access/bus.md, "Interfaces").
-use sim::memory::{Bus, Chip, MemoryMapped, Target};
+use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::Flash;
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::CycleBudget;
@@ -9,9 +9,9 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 
 struct Rom;
 impl Chip for Rom {
-    type State = Flash;
-    const TARGETS: &'static [Target<Flash>] =
-        &[Target { base: 0, size: 4, peek: None, read: Flash::read, write: Flash::write }];
+    type State = Flash<4>;
+    const TARGETS: &'static [Target<Flash<4>>] =
+        &[Target { base: 0, shape: Shape::of::<Flash<4>>(), read: sim::memory::read, write: sim::memory::write }];
 }
 
 fn main() {
@@ -21,7 +21,9 @@ fn main() {
         Armv8mState::default(),
         Clock::new(Freq::from_hz(1).unwrap()).unwrap(),
         CycleBudget::new(CycleAt::ZERO),
-        Bus::<Rom>::new(Flash::new(vec![0; 4])),
+        Bus::<Rom>::new(Flash),
     );
-    core.bus = Bus::<Rom>::new(Flash::new(vec![1; 4]));
+    let mut ones = Bus::<Rom>::new(Flash);
+    ones.view_mut(0).unwrap().fill(1);
+    core.bus = ones;
 }
