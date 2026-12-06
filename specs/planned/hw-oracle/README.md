@@ -80,12 +80,14 @@ Proposed; each design note may split or merge them.
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
-| 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | in progress |
-| 3 | The format-2 files as inputs, results, and expected files, recorded on the board, and the encodings of capture-queue item 4 the plan lacks (an IT with firstcond 1111, MRS and MSR with an invalid SYSm, set should-be bits) as plan rows | the board | proposed |
+| 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | done (gate passed on 69198874e's tree, 67442a300) |
+| 3 | The format-2 files as inputs, results, and expected files, recorded on the board, and the encodings of capture-queue item 4 the plan lacks (an IT with firstcond 1111, MRS and MSR with an invalid SYSm, set should-be bits) as plan rows; the WFI route decided by the decode with the should-be bits masked, not by exact words (feature 2's diff read) | the board | proposed |
 
 ## Measured
 Feature 1 (`tools/session-timing.py` from the milestone's start): the lead 1.5 h of wall time, the
 agents 1.7 h in all: the author 1.2 h, the verification and others 0.3 h, the two reads 0.2 h (12 % of agent time).
+Feature 2 (from feature 1's end): the lead 4.9 h of wall time, the agents 4.8 h in all: the author 4.3 h (spikes, build,
+and the board's runs), the three reads 0.5 h (10 % of agent time). A full `record --all --verify` takes 905 s.
 
 ## Risks
 - The runner's cost is an estimate from the cost spike's transaction times; feature 2's spike measures it.
