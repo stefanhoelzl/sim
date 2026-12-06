@@ -179,3 +179,95 @@ completed):
 ## First divergence
 `nocp T1 000`, `ec00 0000`: the board raises UNDEFINSTR, today's `expected/` (Unicorn and QEMU agreeing) and the
 simulator raise NOCP.
+
+## The DebugMonitor step, after the human's decisions
+Measured on 06ac39077 with the same uncommitted spike code, changed for the human's decisions (one run per case,
+`--verify` twice, 160 MHz, the code window read-only, only the data and stack windows compared). Host load average
+6 to 9.
+
+### Question
+Does the DebugMonitor step (DEMCR.MON_STEP, halting debug off) give the same outcomes as the halting step? Which
+inputs must stay with the debugger? What does switching C_DEBUGEN between the two kinds of batch cost, and how long
+does a full run take at 160 MHz?
+
+### What was built
+- **160 MHz.** PLL1 from MSIS 4 MHz (N 80, R 2), voltage range 1 with the booster, FLASH_ACR.LATENCY 4 written and
+  read back before the switch [RM0456 r7 §7.3.3 Table 54 p.295] [RM0456 r7 §10.5.4 pp.410-411]. FLASH_ACR's LATENCY
+  is the only FLASH write. The vector table moved to the area's start (vector reads use the system map), and the
+  gate's stubs reopen the area and clear MON_STEP and MON_PEND for every exception the case can take.
+- **A DebugMonitor run.** The runner writes the case's exception frame under its SP and pends DebugMonitor
+  (MON_PEND, priority 0). The handler sets BASEPRI, nPRIV, MSP, PSP, and R4 to R11, closes the area, and sets
+  MON_STEP. The exception return, from the gate, enters the case. After one instruction the step's DebugMonitor
+  exception collects it, as the NMI does.
+- **A DebugMonitor batch.** The host writes the batch, clears C_DEBUGEN, and polls the header until the runner marks
+  it done. It then halts the core with C_DEBUGEN set and reads the outcomes.
+- **Redo.** The DebugMonitor step's exception can fail to reach the runner:
+  - its stacking faults, because SP left the windows;
+  - the case set PRIMASK and ran on to a later fault (stacked pc past the case's);
+  - the case blocks it for good: the batch times out.
+  
+  Each of these comes back as "redo", and the host runs the input with the debugger.
+- **`--equiv`** runs every input's run with masks 0 by both steps and compares the outcomes. `--verify` runs every
+  input twice.
+
+### Numbers
+**The DebugMonitor step against the halting step.** The `--equiv` comparison over all 218 classes and all 64 305
+inputs found three causes of difference.
+- **The launch frame.** It lies in the 0x24 bytes under the case's SP during the step: a load from there reads the
+  frame, and a store there is lost under the collect's frame. 214 inputs differed, all in load and store classes:
+  `stmdb-stmfd` 145, `ldmdb-ldmea` 30, `stm-stmia-stmea` 8, `strb-register` 7, `strh-register` 7, `str-register` 4,
+  and 1 or 2 in eight more.
+- **The monitor.** Exception return clears it [DDI0553 rB.z §B7 p.272 RHRHC], so every `strex` with an open monitor
+  differed: 123 inputs.
+- **A mask the case sets.** PRIMASK or FAULTMASK raises the execution priority to 0 or -1, so the step's
+  DebugMonitor (priority 0, the highest a configurable exception gets) is never taken. The case runs on: `msr`
+  PRIMASK and FAULTMASK, and `cps`. Some MSRs to MSP, PSP, MSPLIM, and PSPLIM never return either; their cause
+  wasn't pinned down.
+
+With the host's route below and the redo, every one of these went to the debugger. In the 14 classes that differed,
+DebugMonitor and debugger then agree on every input. The probe cases agree too: BKPT (a DebugMonitor exception with
+halting debug off, DFSR.BKPT), SVC, WFE, WFI (it retires, as under halting), `b .`, nPRIV, PSP, the escapes, and an
+MPU_CTRL store. The same holds for `bkpt`, `svc`, `wfe`, `udf`, `undefined`, `nop`, `sev`, `yield`, and `ldrex` in
+full. There is no `wfi` class in today's inputs.
+
+**The inputs that stay with the debugger**, routed by the host before the run (2 706 of 64 305):
+- an open monitor;
+- `msr` to PRIMASK, FAULTMASK, MSP, PSP, MSPLIM, or PSPLIM;
+- CPSID;
+- a load or store with SP as its base, or with a base register holding an address in the stack window (16-bit
+  0x9xxx, PUSH, POP, low-register bases; 32-bit 0xE8, 0xE9, 0xF8, 0xF9 with Rn SP or in the stack window).
+
+The redo catches the rest without a rule: SP left the windows, and 24 SP writes (`mov`, `ldr`, `ldrt` into SP)
+whose DebugMonitor never returns, by a timeout and a reset. BKPT needs no route, since its outcome is the same.
+
+**A full run at 160 MHz** (`run --route all`): 64 305 inputs in 140.5 s, and 164.4 s a second time.
+- DebugMonitor: 61 599 runs, 27.9 s, about 0.45 ms per run of chip time.
+- The debugger: 2 920 runs with masks 0 and 45 699 masked runs, 48 619 in all at about 1.6 ms per run. They are the
+  larger part.
+- Switching C_DEBUGEN: 0.67 ms per DebugMonitor batch of up to 1024 inputs (a DHCSR write, then the halt with its
+  poll), 0.17 s per full run.
+- Runner cycles per collected run: compare 26 800 (the data and stack windows), prepare 34 000.
+- No run lost, and no pair differed.
+
+**`--verify`** on 20 inputs of every class (4 360 inputs, each twice): no difference, 20.8 s.
+
+**Against the simulator**: the board's outcomes of the full run, on the same machinery as above, differ only in the
+8 `nocp` inputs.
+
+### Verdict
+- **Go.** Both steps give the same outcome wherever both apply, once the host routes the inputs above to the
+  debugger. A full run takes 2.3 to 2.7 minutes at 160 MHz, under 3.
+- **The DebugMonitor step has limits** the human's decision didn't list:
+  - it can't hold an open monitor;
+  - it can't keep the bytes under SP, where the launch frame lies;
+  - it can't step a case that sets PRIMASK or FAULTMASK.
+  
+  The route and the redo make the debugger take those, so feature 2 needs them.
+- **Most of a full run is now the debugger's masked runs** (45 699 at 1.6 ms). A full run could drop under 1.5
+  minutes in either of two ways:
+  - step a masked run with DebugMonitor at a priority above the masks, which isn't possible: FAULTMASK -1 blocks it;
+  - drop the masked run where the case's masks can't change the outcome, which is a plan question for the human.
+
+### First divergence
+`stmdb-stmfd`, the first of the 214 launch-frame differences: a store just under SP, lost under the collect's frame
+in the DebugMonitor run. Routed to the debugger, none remain.
