@@ -48,7 +48,9 @@ which need a capture design of their own; the capture board; an emulator oracle 
 
 ## A case on the board
 - The debugger writes the case's state, steps once with halting debug, and reads the result: the core, FP, and
-  special registers over DCRSR, the windows over the memory access port. No guest code runs but the instruction.
+  special registers over DCRSR, the windows over the memory access port. No guest code runs but the instruction and,
+  stepped from the oracle's own area before it, the setup instructions for the state the debugger can't write: an
+  LDREX for an open monitor, an SEV for the event register.
 - Each case starts from a fully defined state: every register, the windows, fixed clocks, no interrupt or timer
   running, the caches in a fixed state. The silicon is deterministic from such a state, so two steps that differ are
   the oracle's defect, never a result.
@@ -64,7 +66,7 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Oracle tests | Status |
 |---|---|---|---|
-| 1 | Spikes: the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | proposed |
+| 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | in progress |
 | 2 | The layout and the plan: the windows in the U575's SRAM, every access of every case inside them (today's 94 `-platform` cases: immediate offsets past SRAM4); QEMU goes | Unicorn's access lists show no access outside the windows | proposed |
 | 3 | The hardware oracle: `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, the rulings, and `disagreements/` go; every vector regenerated on the board | the board | proposed |
 | 4 | The format-2 files as inputs, results, and expected files, recorded on the board | the board | proposed |
@@ -107,3 +109,8 @@ The human's, 2026-12-06, each with its reason where one was given.
 - The Arm FVP stays out until Arm answers the support case on its license (EULA for Arm Software Development Tools,
   LES-PRE-21260 v12.5, clauses 3.2(b), 3.1(e), and 7.1, and the MDK-Community supplementary terms); testing.md's
   reason follows those clauses.
+- Setup instructions, stepped from the oracle's own area, set the state the debugger can't write: the monitor and
+  the event register (DDI0553 rB.z §B13.4.1 p.325). Why: 876 inputs have an open monitor and the `wfe` class needs
+  the event register set.
+- A value read on the board is cited as `[NUCLEO-U575ZI-Q, DBGMCU_IDCODE <value>, <report path>]`. Why: only
+  manifest documents are citations so far, and a U585 note names the U575 silicon a value was read on.
