@@ -62,12 +62,12 @@ Nothing else public changes.
 Crate interfaces:
 
 ```rust
-// sim::memory: each target carries its plain ranges, computed by Target::of from M::RANGES and the target's bytes,
-// and the offset of its bytes in the bus's region, a constant of the chip's type (views.md, "The region").
+// sim::memory: a target's plain ranges, computed from its literal's `ranges` (its model's RANGES) and its bytes
+// (views.md, "Interfaces"), and the offset of its bytes in the bus's region, a constant of the chip's type.
 pub struct Plain { pub start: u32, pub end: u32, pub access: MapAccess }   // offsets in the target's window
 pub enum MapAccess { Read, ReadWrite }                                      // plain for reads; for both
 impl<S> Target<S> {
-    pub const fn plain(&self) -> &[Plain];
+    pub fn plain(&self) -> impl Iterator<Item = Plain>;   // at the translator's creation, from `ranges` and `size`
 }
 impl<C: Chip> Bus<C> {
     pub fn region_mut(&mut self) -> &mut [u8];         // the engine takes its address at an entry
@@ -109,7 +109,7 @@ first draft, Decision 9 there) go.
 | every load and store calls the helper (translate/memory.rs:83-120) | the map's first range inline, the others in cold code, then the call | sim-isa-armv8m |
 | `cmp byte [rsp + changed], 0; jne` after each store instruction (emitter.rs:226-235, block.rs:1052, `Cold::Changed` :1099) | none; a store's call passes its exit through the context (`changed_exit`, `write_then`, `Cold::ChangedAt`) | sim-isa-armv8m, sim |
 | `Layout` with the helpers only | `Layout::map`, `Layout::region` | sim |
-| `Target` without plain ranges | `Target::plain` from `Target::of`; `Bus::region_mut`, `Bus::at` | sim |
+| `Target` without plain ranges | `Target::plain` from the literal's `ranges`; `Bus::region_mut`, `Bus::at` | sim |
 | `Context` of 65 632 bytes (native.rs:78, :822) | `region`, `map: [MapWords; 8]`, `exit`, `code_write`, `code_run` | sim-engine |
 | `Engine.access: AccessTable` | `Chipset`, refreshed at an entry where the core, its code key, or the blocks changed | sim-engine |
 | `wiped`, `write_cold`: `changed`, fresh key, ranges emptied | the same, then `patch_exit` | sim-engine |
@@ -131,7 +131,7 @@ first draft, Decision 9 there) go.
                      instruction's end, CPUID; the instruction completes, jumps, leaves with CodeChanged
 ```
 
-**The map.** `Target::of` computes a target's plain ranges from its model's type: the target's bytes outside every range
+**The map.** `Target::plain` computes a target's plain ranges from its `ranges`, its model's: the target's bytes outside every range
 with a callback of a direction are plain for it; a range plain for reads alone is `Read` (the flash, whose writes are a
 callback), one plain for both `ReadWrite`; a range plain for writes alone is left out. A target has as many plain
 ranges as its type gives; the cap is the map's. The engine, at the translator's creation, takes every target's plain
@@ -243,7 +243,12 @@ effect at the next instruction, as the milestone requires.
   slicing, a store-multiple whose first word changes code, a store as a block's last instruction, a store whose boundary
   holds a stop's patch, `no_jump_into_a_patch` over every changed-exit boundary, and memcheck with `--smc-check=all`.
 - **`space-is-the-core`** (bus.md) gains `refresh` and `patch_exit` as sites; **`rare-from-scratch`** (route.md):
-  unchanged, the exit being in the context; **`ignored-keeps-content`**: unchanged.
+  unchanged, the exit being in the context; **`ranges-are-the-model-s`** (views.md) gains the map as a reader: a
+  target whose `ranges` aren't its model's would have callback bytes served inline.
+
+A served store is a plain write into a range with no callback, below the write limit, so feature 16's code tracking by
+the view's record ([views.md](views.md#code-tracking)) changes nothing on it: a callback range is never in the map, and
+a callback's writes reach the core through the helper and the record.
 
 `unsafe` stays in the engine's module: the generated code's dereference of the region's address (the named exception
 "guest memory arena / baked host pointers") and `patch_exit`'s write; the prototype's `assert_eq!` on the opcode goes,
